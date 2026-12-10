@@ -1587,6 +1587,24 @@ export const harnessVersionsQueryOptions = (tediId: string) =>
 		input: { tediId, limit: 100 },
 	});
 
+/** Components of one harness version that differ from the tedi's active version. */
+export const harnessCompareQueryOptions = (
+	tediId: string,
+	candidateHarnessVersionId: string,
+) =>
+	osQuery.harness.compareHarnessVersions.queryOptions({
+		input: { tediId, candidateHarnessVersionId },
+	});
+
+/** Eval summary and promotion-gate decision of one harness version. */
+export const harnessEvalSummaryQueryOptions = (
+	tediId: string,
+	harnessVersionId: string,
+) =>
+	osQuery.harness.getEvalSummaryForVersion.queryOptions({
+		input: { tediId, harnessVersionId },
+	});
+
 /** Eval runs of one tedi across its harness versions. */
 export const harnessEvalRunsQueryOptions = (tediId: string) =>
 	osQuery.harness.listEvalRuns.queryOptions({

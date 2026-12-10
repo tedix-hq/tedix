@@ -2,8 +2,36 @@ import type {
 	HarnessEvalRun,
 	HarnessVersion,
 } from "@tedix/api-contract/schemas/harness-version";
-import { describe, expect, it } from "vite-plus/test";
-import { filterRuns, filterVersions } from "./harness-history";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+const queries = vi.hoisted(() => ({
+	compare: vi.fn(),
+	summary: vi.fn(),
+}));
+vi.mock("@/lib/os-query-options", () => ({
+	harnessVersionsQueryOptions: vi.fn(),
+	harnessEvalRunsQueryOptions: vi.fn(),
+	harnessCompareQueryOptions: (tediId: string, id: string) => ({
+		queryKey: ["compare", tediId, id],
+		queryFn: () => queries.compare(tediId, id),
+	}),
+	harnessEvalSummaryQueryOptions: (tediId: string, id: string) => ({
+		queryKey: ["summary", tediId, id],
+		queryFn: () => queries.summary(tediId, id),
+	}),
+}));
+import {
+	filterRuns,
+	filterVersions,
+	HarnessVersionRow,
+} from "./harness-history";
+
+(
+	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 const version = (
 	id: string,
@@ -62,5 +90,68 @@ describe("harness history lists", () => {
 		expect(filterRuns(rows, "all").map((r) => r.id)).toEqual(["b", "a"]);
 		expect(filterRuns(rows, "passed").map((r) => r.id)).toEqual(["a"]);
 		expect(filterRuns(rows, "failed").map((r) => r.id)).toEqual(["b"]);
+	});
+});
+
+describe("harness version comparison", () => {
+	it("loads the diff and gate only after Compare with active is opened", async () => {
+		queries.compare.mockResolvedValue({
+			base: version("base", "2026-11-01T00:00:00.000Z", "active"),
+			candidate: version("v2", "2026-12-01T00:00:00.000Z", "proposed"),
+			componentDiffs: [
+				{
+					component: "prompt",
+					base: "aaa",
+					candidate: "bbb",
+					status: "changed",
+				},
+			],
+			changed: true,
+		});
+		queries.summary.mockResolvedValue({
+			summary: {
+				harnessVersionId: "v2",
+				total: 3,
+				passedCount: 2,
+				failedCount: 1,
+				latestScore: 0.5,
+				latestCreatedAt: null,
+				lanes: ["validation"],
+				latestPassByLane: { validation: false },
+			},
+			gate: { eligible: false, reasons: ["Lane validation failed"] },
+		});
+		const container = document.createElement("div");
+		document.body.append(container);
+		const root = createRoot(container);
+		await act(async () => {
+			root.render(
+				<QueryClientProvider
+					client={
+						new QueryClient({ defaultOptions: { queries: { retry: false } } })
+					}
+				>
+					<HarnessVersionRow
+						tediId="tedi-1"
+						version={version("v2", "2026-12-01T00:00:00.000Z", "proposed")}
+					/>
+				</QueryClientProvider>,
+			);
+		});
+		expect(queries.compare).not.toHaveBeenCalled();
+		const button = container.querySelector("button");
+		await act(async () => button?.click());
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		expect(queries.compare).toHaveBeenCalledWith("tedi-1", "v2");
+		expect(queries.summary).toHaveBeenCalledWith("tedi-1", "v2");
+		expect(
+			container.querySelector("[data-component-diff='prompt']")?.textContent,
+		).toContain("aaa → bbb");
+		expect(container.textContent).toContain("Not eligible");
+		expect(container.textContent).toContain("Lane validation failed");
+		await act(async () => root.unmount());
+		container.remove();
 	});
 });

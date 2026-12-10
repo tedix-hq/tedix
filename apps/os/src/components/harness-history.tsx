@@ -32,7 +32,9 @@ import {
 } from "@/lib/format";
 import { isAuthorizationError } from "@/lib/orpc-error";
 import {
+	harnessCompareQueryOptions,
 	harnessEvalRunsQueryOptions,
+	harnessEvalSummaryQueryOptions,
 	harnessVersionsQueryOptions,
 } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
@@ -109,8 +111,148 @@ function Created({ at }: { at: string }) {
 	);
 }
 
-export function HarnessVersionRow({ version }: { version: HarnessVersion }) {
+const DIFF_STATUS = {
+	added: "Added",
+	removed: "Removed",
+	changed: "Changed",
+} as const;
+
+export function shortValue(value: string | null): string {
+	if (value === null) return "none";
+	return value.length > 16 ? `${value.slice(0, 16)}…` : value;
+}
+
+/** What differs from the active version, plus the promotion gate. Loaded on demand. */
+export function HarnessVersionDetails({
+	tediId,
+	versionId,
+}: {
+	tediId: string;
+	versionId: string;
+}) {
+	const compare = useQuery({
+		...harnessCompareQueryOptions(tediId, versionId),
+		staleTime: 60_000,
+	});
+	const evalSummary = useQuery({
+		...harnessEvalSummaryQueryOptions(tediId, versionId),
+		staleTime: 60_000,
+	});
+	return (
+		<div data-slot="harness-version-details" className="grid min-w-0 gap-2">
+			<div data-slot="harness-compare" className="grid min-w-0 gap-1">
+				<Text as="span" role="label" tone="secondary">
+					Compared with the active version
+				</Text>
+				{compare.isPending && <ListSkeleton rows={1} />}
+				{compare.isError && (
+					<LoadError
+						title={
+							isAuthorizationError(compare.error)
+								? "The comparison is not readable with your access"
+								: "The comparison could not be loaded"
+						}
+						error={compare.error}
+						onRetry={() => {
+							void compare.refetch();
+						}}
+						retrying={compare.isFetching}
+					/>
+				)}
+				{compare.isSuccess &&
+					(compare.data.base === null ? (
+						<Text as="span" role="label" tone="secondary">
+							This tedi has no active version to compare with.
+						</Text>
+					) : compare.data.componentDiffs.length === 0 ? (
+						<Text as="span" role="label" tone="secondary">
+							No component differs from version {compare.data.base.version}.
+						</Text>
+					) : (
+						<ul className="m-0 grid list-none gap-0.5 p-0">
+							{compare.data.componentDiffs.map((diff) => (
+								<li
+									key={diff.component}
+									data-component-diff={diff.component}
+									data-status={diff.status}
+									className="flex min-w-0 flex-wrap items-center gap-1.5"
+								>
+									<Badge variant="outline">{DIFF_STATUS[diff.status]}</Badge>
+									<Text as="span" role="label" tone="strong">
+										{diff.component}
+									</Text>
+									<span
+										className="min-w-0 break-all text-sm"
+										title={`${diff.base ?? "none"} → ${diff.candidate ?? "none"}`}
+									>
+										{shortValue(diff.base)} → {shortValue(diff.candidate)}
+									</span>
+								</li>
+							))}
+						</ul>
+					))}
+			</div>
+			<div data-slot="harness-gate" className="grid min-w-0 gap-1">
+				<Text as="span" role="label" tone="secondary">
+					Promotion gate
+				</Text>
+				{evalSummary.isPending && <ListSkeleton rows={1} />}
+				{evalSummary.isError && (
+					<LoadError
+						title={
+							isAuthorizationError(evalSummary.error)
+								? "The promotion gate is not readable with your access"
+								: "The promotion gate could not be loaded"
+						}
+						error={evalSummary.error}
+						onRetry={() => {
+							void evalSummary.refetch();
+						}}
+						retrying={evalSummary.isFetching}
+					/>
+				)}
+				{evalSummary.isSuccess && (
+					<div className="grid min-w-0 gap-0.5">
+						<span className="flex min-w-0 flex-wrap items-center gap-1.5">
+							<Badge
+								variant={evalSummary.data.gate.eligible ? "success" : "warning"}
+							>
+								{evalSummary.data.gate.eligible ? "Eligible" : "Not eligible"}
+							</Badge>
+							<Text
+								as="span"
+								role="label"
+								tone="secondary"
+								className="tabular-nums"
+							>
+								{formatCount(evalSummary.data.summary.passedCount)} passed ·{" "}
+								{formatCount(evalSummary.data.summary.failedCount)} failed
+								{evalSummary.data.summary.latestScore === null
+									? ""
+									: ` · latest score ${formatPercent(evalSummary.data.summary.latestScore)}`}
+							</Text>
+						</span>
+						{evalSummary.data.gate.reasons.map((reason) => (
+							<Text key={reason} as="span" role="label" tone="secondary">
+								{reason}
+							</Text>
+						))}
+					</div>
+				)}
+			</div>
+		</div>
+	);
+}
+
+export function HarnessVersionRow({
+	version,
+	tediId,
+}: {
+	version: HarnessVersion;
+	tediId?: string;
+}) {
 	useOsFormattingPreferences();
+	const [open, setOpen] = useState(false);
 	const status = PROMOTION_STATUS[version.promotionStatus];
 	return (
 		<li
@@ -129,6 +271,21 @@ export function HarnessVersionRow({ version }: { version: HarnessVersion }) {
 				<Created at={version.createdAt} />
 				{version.reason ? ` · ${version.reason}` : ""}
 			</Text>
+			{tediId && (
+				<>
+					<button
+						type="button"
+						aria-expanded={open}
+						onClick={() => setOpen((value) => !value)}
+						className="w-fit cursor-pointer border-0 bg-transparent p-0 text-left text-sm underline"
+					>
+						{open ? "Hide comparison" : "Compare with active"}
+					</button>
+					{open && (
+						<HarnessVersionDetails tediId={tediId} versionId={version.id} />
+					)}
+				</>
+			)}
 		</li>
 	);
 }
@@ -251,7 +408,11 @@ export function HarnessHistory({ tediId }: { tediId: string }) {
 					) : (
 						<ul className="m-0 grid list-none gap-0.5 p-0">
 							{versionRows.map((version) => (
-								<HarnessVersionRow key={version.id} version={version} />
+								<HarnessVersionRow
+									key={version.id}
+									version={version}
+									tediId={tediId}
+								/>
 							))}
 						</ul>
 					))}
