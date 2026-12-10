@@ -145,9 +145,6 @@ const [starterCloudflareFile, starterEmdashFile] = Object.values(
 const [marketingCloudflareFile, marketingEmdashFile] = Object.values(
 	patchFiles(marketingVersion),
 );
-// The one hunk marketing carries beyond the root emdash patch: it drops the
-// deferred prefetchLayoutData() after anonymous HTML responses.
-const MARKETING_ONLY_EMDASH_SECTIONS = ["a/dist/astro/middleware.mjs"];
 
 const [
 	templateContentUrl,
@@ -318,13 +315,9 @@ const checks: Check[] = [
 			[...corePatchSections].every(
 				([header, section]) => marketingPatchSections.get(header) === section,
 			) &&
-			[...marketingPatchSections.keys()]
-				.filter((header) => !corePatchSections.has(header))
-				.every((header) =>
-					MARKETING_ONLY_EMDASH_SECTIONS.some((file) =>
-						header.startsWith(`${file} `),
-					),
-				) &&
+			[...marketingPatchSections.keys()].every((header) =>
+				corePatchSections.has(header),
+			) &&
 			hasCollectionDeletionGuard(runtimeCloudflarePatch, runtimeEmdashPatch) &&
 			hasCollectionDeletionGuard(starterCloudflarePatch, starterEmdashPatch) &&
 			hasCollectionDeletionGuard(
@@ -345,7 +338,7 @@ const checks: Check[] = [
 				"this.stub().executeCollectionDeletionGuardWithRestorePermit(",
 			),
 		detail:
-			"The runtime and both starters must carry the guard for their pinned versions. Marketing may add its layout-prefetch hunk. The parent WorkerEntrypoint delegates to a checkpoint inside the owning DO transaction.",
+			"The runtime and both starters must carry the guard for their pinned versions. The parent WorkerEntrypoint delegates to a checkpoint inside the owning DO transaction.",
 	},
 	checkLockfile("bun.lock", lockfile, runtimeVersion),
 	checkLockfile(`${TEMPLATE_DIR}/bun.lock`, tedixLockfile, starterVersion),

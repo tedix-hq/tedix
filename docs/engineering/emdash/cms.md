@@ -204,8 +204,8 @@ Delete a hunk only when its fix ships in the release the starters pin:
 | Canonical sitemap URLs (`X-EmDash-Sitemap-Canonical: 1`)             | Not filed                                 | Upstream passes `emdash-sitemap-canonical.test` |
 
 Not filed yet: external-auth first-user role, missing registry bundle in R2,
-import/seed fencing, taxonomy locale fallback, marketing layout-prefetch
-removal. After changing patches, regenerate lockfiles and the snapshot and
+import/seed fencing, taxonomy locale fallback.
+After changing patches, regenerate lockfiles and the snapshot and
 prove a fresh install.
 
 Emdash contracts Tedix relies on:
