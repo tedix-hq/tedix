@@ -152,8 +152,10 @@ Tedix's estimate of their cost reaches it.
 An organization's own Amazon Bedrock, Azure OpenAI, Anthropic, OpenAI or
 Workers AI key can also offer models that Tedix's chat model list does not
 have. On the key's card in **Settings > Providers**, add the model by its id,
-for example `us.amazon.nova-micro-v1:0` on a Bedrock key. It then appears in
-the chat model picker, and its calls run on your key. On a Bedrock,
+for example `us.amazon.nova-micro-v1:0` on a Bedrock key. It joins your
+organization's chat model list, and its calls run on your key. Chat's own
+model picker shows added Anthropic and OpenAI models. An added Bedrock model
+can be chosen as a tedi's model and answers in chats with that tedi. On a Bedrock,
 Anthropic, OpenAI or Azure OpenAI key, a model Tedix has no published price
 for is estimated in the billing ledger from the public
 [models.dev](https://models.dev) price list.
