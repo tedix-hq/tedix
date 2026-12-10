@@ -3,8 +3,9 @@ import { localModelUrl } from "./local-model";
 
 const identifier = z.string().min(1).max(300);
 const bedrockRegion = /^[a-z]{2}(?:-[a-z]+)+-\d+$/;
+/** A Bedrock model or inference profile id, e.g. `us.amazon.nova-micro-v1:0`. */
 const bedrockModel =
-	/^(?:(?:us|global)\.)?anthropic\.claude-[a-z0-9.-]+(?::\d+)?$/;
+	/^(?:(?:us|eu|apac|global)\.)?[a-z0-9-]+\.[a-z0-9][a-z0-9.-]*(?::\d+)?$/;
 
 export function bedrockDeploymentScope(
 	account: string,

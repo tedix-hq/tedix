@@ -1039,3 +1039,73 @@ test("offers every Azure entry of the catalog and runs a tedi turn on the chat d
 		turnPricingIdentity(configuredEnv, "azure-openai/fixture-second"),
 	).toMatchObject({ modelId: "fixture-second" });
 });
+
+test("Bedrock chat runs on the own AWS key through the gateway and settles its hold", async () => {
+	const requests: Request[] = [];
+	spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+		requests.push(new Request(input, init));
+		return Response.json({
+			output: { message: { role: "assistant", content: [{ text: "42" }] } },
+			stopReason: "end_turn",
+			usage: { inputTokens: 9, outputTokens: 2 },
+		});
+	});
+	const execution = {
+		provider: "aws-bedrock" as const,
+		requestModel: "us.amazon.nova-micro-v1:0",
+		gatewayAccountId: "fixture-account",
+		gatewayId: "fixture-gateway",
+		transportKind: "gateway-https" as const,
+		apiKind: "bedrock-converse" as const,
+		providerResource: "111122223333",
+		providerOrigin: "https://bedrock-runtime.eu-west-1.amazonaws.com",
+		deployment: "us.amazon.nova-micro-v1:0",
+	};
+	const admitted = admission(() =>
+		allowed({
+			tenantPaid: true,
+			providerKeyId: "key-1",
+			providerExecution: execution,
+			providerAwsCredentials: {
+				accessKeyId: "AKIAFIXTUREFIXTURE1",
+				secretAccessKey: "fixture-secret-access-key",
+			},
+		}),
+	);
+	const model = createWorkspaceModel(
+		workersEnv,
+		attribution,
+		admitted.port,
+		"aws-bedrock/us.amazon.nova-micro-v1:0",
+	);
+	const result = await model.stream(context).result();
+	expect(result.stopReason).toBe("stop");
+	expect(JSON.stringify(result.content)).toContain("42");
+	expect(admitted.authorized[0]?.execution.provider).toBe("aws-bedrock");
+	const sent = requests[0]!;
+	expect(sent.url).toBe(
+		"https://gateway.ai.cloudflare.com/v1/fixture-account/fixture-gateway/aws-bedrock/bedrock-runtime/eu-west-1/model/us.amazon.nova-micro-v1%3A0/converse",
+	);
+	expect(sent.headers.get("authorization")).toContain("AWS4-HMAC-SHA256");
+	expect(
+		decodeAiGatewayAttribution(
+			JSON.parse(sent.headers.get("cf-aig-metadata")!).attribution,
+		)?.executionId,
+	).toBe(EXECUTION_ID);
+});
+
+test("Bedrock chat without an own key is refused and its hold released", async () => {
+	spyOn(globalThis, "fetch").mockImplementation(async () => {
+		throw new Error("must not be sent");
+	});
+	const admitted = admission();
+	const model = createWorkspaceModel(
+		workersEnv,
+		attribution,
+		admitted.port,
+		"aws-bedrock/us.amazon.nova-micro-v1:0",
+	);
+	await model.stream(context).result();
+	expect(model.admissionRefusal?.()).toContain("own Amazon Bedrock key");
+	expect(admitted.released).toHaveLength(1);
+});

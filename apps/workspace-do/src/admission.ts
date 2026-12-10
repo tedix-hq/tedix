@@ -248,6 +248,16 @@ async function ownKeyWorkersAiResponse(input: {
 	});
 }
 
+/** What admission handed the sender for one call. */
+export interface AdmittedCall {
+	executionId: string;
+	/** The organization's own AWS key and the execution in its account and region. */
+	aws?: {
+		credentials: { accessKeyId: string; secretAccessKey: string };
+		execution: ProviderExecutionIdentity;
+	};
+}
+
 /**
  * Reserve, send and settle one provider request. The refusal stays with the
  * caller (`onRefused`) because the provider SDK replaces a thrown fetch error
@@ -260,10 +270,7 @@ export async function admittedProviderFetch(input: {
 	request: Request;
 	maxOutputTokens: number;
 	imageCount?: number;
-	send: (
-		request: Request,
-		admitted: { executionId: string },
-	) => Promise<Response>;
+	send: (request: Request, admitted: AdmittedCall) => Promise<Response>;
 	onRefused: (error: InferenceRefusedError) => void;
 }): Promise<Response> {
 	const body = await input.request.clone().text();
@@ -327,6 +334,20 @@ export async function admittedProviderFetch(input: {
 		}
 	}
 
+	// Amazon Bedrock chat runs only on the organization's own AWS key.
+	if (
+		input.execution.provider === "aws-bedrock" &&
+		!decision.providerAwsCredentials
+	) {
+		await release("provider_request_not_sent");
+		const refused = new InferenceRefusedError(
+			"provider_key_unavailable",
+			"Amazon Bedrock models run in chat only on your organization's own Amazon Bedrock key. An organization owner can add one on Settings > Providers.",
+		);
+		input.onRefused(refused);
+		throw refused;
+	}
+
 	const headers = new Headers(input.request.headers);
 	// A call to the organization's own gateway carries its key and nothing of
 	// Tedix's gateway: no metadata, no custom cost.
@@ -379,7 +400,17 @@ export async function admittedProviderFetch(input: {
 				signal: input.request.signal,
 				redirect: decision.providerApiKey ? "manual" : "follow",
 			}),
-			{ executionId: decision.executionId },
+			{
+				executionId: decision.executionId,
+				...(decision.providerAwsCredentials && decision.providerExecution
+					? {
+							aws: {
+								credentials: decision.providerAwsCredentials,
+								execution: decision.providerExecution,
+							},
+						}
+					: {}),
+			},
 		);
 	} catch (error) {
 		// A stopped turn may already have reached the provider; settle it then.
