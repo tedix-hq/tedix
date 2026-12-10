@@ -41,6 +41,10 @@ import {
 	dispositionVariant,
 	workOwnerName,
 } from "@/components/work-factory-pages";
+import {
+	listRowProps,
+	useListShortcuts,
+} from "@/components/use-list-shortcuts";
 import { useWorkPrincipalNames } from "@/components/work-operations-shared";
 import {
 	TruncatedWorkLink,
@@ -369,212 +373,219 @@ export function AllWorkTable({
 		items.some((item) => item.disposition === "accepted"),
 		60_000,
 	);
+	const { activeId, sheet } = useListShortcuts(items.map((item) => item.id));
 	return (
-		<Table
-			scrollLabel="All work"
-			mobileLayout="stacked"
-			className="table-fixed sm:min-w-[54rem]"
-		>
-			<TableHeader>
-				<TableRow>
-					<TableHead scope="col" sticky="left" className="w-[24%]">
-						Title
-					</TableHead>
-					<TableHead scope="col" className="w-[12%]">
-						{OS_COPY.work.status}
-					</TableHead>
-					<TableHead scope="col" className="w-[25%]">
-						Next action
-					</TableHead>
-					<TableHead scope="col" className="w-[15%]">
-						{OS_COPY.work.project}
-					</TableHead>
-					<TableHead scope="col" className="w-[14%]">
-						{OS_COPY.work.owner}
-					</TableHead>
-					<TableHead scope="col" className="w-[10%]">
-						{OS_COPY.work.due}
-					</TableHead>
-				</TableRow>
-			</TableHeader>
-			<TableBody>
-				{items.map((item) => {
-					const project = item.projectId
-						? projectNames.get(item.projectId)
-						: undefined;
-					const owner = workOwnerName(
-						item.accountableOwnerType,
-						item.accountableOwnerId,
-						principalNames,
-					);
-					const executor = executorLabel(item);
-					const dueOn = due(item);
-					const epic = epicOf(item, items);
-					const next = nextWorkAction(item, owner, now, principalNames);
-					const elapsed = formatDurationBetween(
-						next?.since,
-						new Date(now).toISOString(),
-					);
-					const delivery = item.latestAttempt?.delivery;
-					const verification = formatDurationBetween(
-						delivery?.landedAt,
-						delivery?.verifiedAt,
-					);
-					const closeout = formatDurationBetween(
-						delivery?.verifiedAt,
-						item.completedAt,
-					);
-					return (
-						<TableRow key={item.id}>
-							<TableCell sticky="left" className="py-2! whitespace-normal">
-								<Link
-									variant="record"
-									href={`/work/items/${item.id}`}
-									className="font-medium"
+		<>
+			{sheet}
+			<Table
+				scrollLabel="All work"
+				mobileLayout="stacked"
+				className="table-fixed sm:min-w-[54rem]"
+			>
+				<TableHeader>
+					<TableRow>
+						<TableHead scope="col" sticky="left" className="w-[24%]">
+							Title
+						</TableHead>
+						<TableHead scope="col" className="w-[12%]">
+							{OS_COPY.work.status}
+						</TableHead>
+						<TableHead scope="col" className="w-[25%]">
+							Next action
+						</TableHead>
+						<TableHead scope="col" className="w-[15%]">
+							{OS_COPY.work.project}
+						</TableHead>
+						<TableHead scope="col" className="w-[14%]">
+							{OS_COPY.work.owner}
+						</TableHead>
+						<TableHead scope="col" className="w-[10%]">
+							{OS_COPY.work.due}
+						</TableHead>
+					</TableRow>
+				</TableHeader>
+				<TableBody>
+					{items.map((item) => {
+						const project = item.projectId
+							? projectNames.get(item.projectId)
+							: undefined;
+						const owner = workOwnerName(
+							item.accountableOwnerType,
+							item.accountableOwnerId,
+							principalNames,
+						);
+						const executor = executorLabel(item);
+						const dueOn = due(item);
+						const epic = epicOf(item, items);
+						const next = nextWorkAction(item, owner, now, principalNames);
+						const elapsed = formatDurationBetween(
+							next?.since,
+							new Date(now).toISOString(),
+						);
+						const delivery = item.latestAttempt?.delivery;
+						const verification = formatDurationBetween(
+							delivery?.landedAt,
+							delivery?.verifiedAt,
+						);
+						const closeout = formatDurationBetween(
+							delivery?.verifiedAt,
+							item.completedAt,
+						);
+						return (
+							<TableRow key={item.id} {...listRowProps(item.id, activeId)}>
+								<TableCell sticky="left" className="py-2! whitespace-normal">
+									<Link
+										variant="record"
+										href={`/work/items/${item.id}`}
+										className="font-medium"
+									>
+										<span className="line-clamp-2">
+											{plainWorkText(item.title)}
+										</span>
+									</Link>
+								</TableCell>
+								<TableCell
+									className="py-2! whitespace-normal align-top!"
+									label={OS_COPY.work.status}
 								>
-									<span className="line-clamp-2">
-										{plainWorkText(item.title)}
-									</span>
-								</Link>
-							</TableCell>
-							<TableCell
-								className="py-2! whitespace-normal align-top!"
-								label={OS_COPY.work.status}
-							>
-								<div className="grid gap-1 max-sm:justify-items-end">
-									<Badge variant={dispositionVariant(item.disposition)}>
-										{OS_COPY.work.dispositions[item.disposition]}
-									</Badge>
-									<Text as="span" role="caption" tone="secondary">
-										{PRIORITY_LABELS[item.priority]}
-									</Text>
-								</div>
-							</TableCell>
-							<TableCell
-								className="py-2! whitespace-normal align-top!"
-								label="Next action"
-							>
-								{next && (
-									<div className="grid gap-0.5">
-										<span className="font-medium">{next.label}</span>
+									<div className="grid gap-1 max-sm:justify-items-end">
+										<Badge variant={dispositionVariant(item.disposition)}>
+											{OS_COPY.work.dispositions[item.disposition]}
+										</Badge>
 										<Text as="span" role="caption" tone="secondary">
-											{next.who}
-											{elapsed ? ` · ${elapsed}` : ""}
+											{PRIORITY_LABELS[item.priority]}
 										</Text>
-										{next.missing && (
-											<Text
-												as="span"
-												role="caption"
-												tone="secondary"
-												className="line-clamp-3 break-words"
-												title={plainWorkText(next.missing)}
-											>
-												Needs · {plainWorkText(next.missing)}
-											</Text>
-										)}
 									</div>
-								)}
-								{(verification || closeout) && (
-									<div className="mt-1 grid gap-0.5">
-										{verification && (
+								</TableCell>
+								<TableCell
+									className="py-2! whitespace-normal align-top!"
+									label="Next action"
+								>
+									{next && (
+										<div className="grid gap-0.5">
+											<span className="font-medium">{next.label}</span>
 											<Text as="span" role="caption" tone="secondary">
-												Landed to verified · {verification}
+												{next.who}
+												{elapsed ? ` · ${elapsed}` : ""}
 											</Text>
-										)}
-										{closeout && (
-											<Text as="span" role="caption" tone="secondary">
-												Verified to closed · {closeout}
-											</Text>
-										)}
-									</div>
-								)}
-							</TableCell>
-							<TableCell
-								className="py-2! whitespace-normal align-top!"
-								label={OS_COPY.work.project}
-							>
-								<div className="grid min-w-0 gap-0.5">
-									<div className="min-w-0">
-										{item.projectId ? (
-											<TruncatedWorkLink
-												href={`/work/projects/${item.projectId}`}
-												className="sm:block sm:max-w-full sm:truncate"
-											>
-												{project ?? "Open project"}
-											</TruncatedWorkLink>
-										) : (
-											<Text
-												as="span"
-												tone="secondary"
-												className="sm:block sm:truncate"
-											>
-												No project
-											</Text>
-										)}
-									</div>
-									<Text
-										as="span"
-										role="caption"
-										tone="secondary"
-										className="min-w-0 sm:truncate"
-									>
-										{epic ? (
-											<>
-												<TruncatedWorkLink
-													href={`/work/items/${epic.id}`}
-													className="sm:inline-block sm:max-w-full sm:align-bottom sm:truncate"
+											{next.missing && (
+												<Text
+													as="span"
+													role="caption"
+													tone="secondary"
+													className="line-clamp-3 break-words"
+													title={plainWorkText(next.missing)}
 												>
-													{epic.title
-														? plainWorkText(epic.title)
-														: "Open parent item"}
+													Needs · {plainWorkText(next.missing)}
+												</Text>
+											)}
+										</div>
+									)}
+									{(verification || closeout) && (
+										<div className="mt-1 grid gap-0.5">
+											{verification && (
+												<Text as="span" role="caption" tone="secondary">
+													Landed to verified · {verification}
+												</Text>
+											)}
+											{closeout && (
+												<Text as="span" role="caption" tone="secondary">
+													Verified to closed · {closeout}
+												</Text>
+											)}
+										</div>
+									)}
+								</TableCell>
+								<TableCell
+									className="py-2! whitespace-normal align-top!"
+									label={OS_COPY.work.project}
+								>
+									<div className="grid min-w-0 gap-0.5">
+										<div className="min-w-0">
+											{item.projectId ? (
+												<TruncatedWorkLink
+													href={`/work/projects/${item.projectId}`}
+													className="sm:block sm:max-w-full sm:truncate"
+												>
+													{project ?? "Open project"}
 												</TruncatedWorkLink>
-												{epic.due ? (
-													<>
-														{" "}
-														· target{" "}
-														<time dateTime={epic.due}>
-															{workDate(epic.due)}
-														</time>
-													</>
-												) : null}
-											</>
-										) : (
-											"No parent item"
-										)}
-									</Text>
-								</div>
-							</TableCell>
-							<TableCell
-								className="py-2! whitespace-normal align-top!"
-								label={OS_COPY.work.owner}
-								title={owner}
-							>
-								<div className="grid min-w-0 gap-0.5">
-									<span className="min-w-0 sm:truncate">{owner}</span>
-									<Text
-										as="span"
-										role="caption"
-										tone="secondary"
-										className="min-w-0 sm:truncate"
-									>
-										{executor}
-									</Text>
-								</div>
-							</TableCell>
-							<TableCell className="py-2! align-top!" label={OS_COPY.work.due}>
-								{dueOn ? (
-									<time dateTime={dueOn}>{workDate(dueOn)}</time>
-								) : (
-									<Text as="span" tone="secondary">
-										{OS_COPY.work.noDue}
-									</Text>
-								)}
-							</TableCell>
-						</TableRow>
-					);
-				})}
-			</TableBody>
-		</Table>
+											) : (
+												<Text
+													as="span"
+													tone="secondary"
+													className="sm:block sm:truncate"
+												>
+													No project
+												</Text>
+											)}
+										</div>
+										<Text
+											as="span"
+											role="caption"
+											tone="secondary"
+											className="min-w-0 sm:truncate"
+										>
+											{epic ? (
+												<>
+													<TruncatedWorkLink
+														href={`/work/items/${epic.id}`}
+														className="sm:inline-block sm:max-w-full sm:align-bottom sm:truncate"
+													>
+														{epic.title
+															? plainWorkText(epic.title)
+															: "Open parent item"}
+													</TruncatedWorkLink>
+													{epic.due ? (
+														<>
+															{" "}
+															· target{" "}
+															<time dateTime={epic.due}>
+																{workDate(epic.due)}
+															</time>
+														</>
+													) : null}
+												</>
+											) : (
+												"No parent item"
+											)}
+										</Text>
+									</div>
+								</TableCell>
+								<TableCell
+									className="py-2! whitespace-normal align-top!"
+									label={OS_COPY.work.owner}
+									title={owner}
+								>
+									<div className="grid min-w-0 gap-0.5">
+										<span className="min-w-0 sm:truncate">{owner}</span>
+										<Text
+											as="span"
+											role="caption"
+											tone="secondary"
+											className="min-w-0 sm:truncate"
+										>
+											{executor}
+										</Text>
+									</div>
+								</TableCell>
+								<TableCell
+									className="py-2! align-top!"
+									label={OS_COPY.work.due}
+								>
+									{dueOn ? (
+										<time dateTime={dueOn}>{workDate(dueOn)}</time>
+									) : (
+										<Text as="span" tone="secondary">
+											{OS_COPY.work.noDue}
+										</Text>
+									)}
+								</TableCell>
+							</TableRow>
+						);
+					})}
+				</TableBody>
+			</Table>
+		</>
 	);
 }
 

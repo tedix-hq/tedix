@@ -10,6 +10,7 @@ import {
 	FolderOpen,
 	GearSix,
 	House,
+	Keyboard,
 	Lightning,
 	MagnifyingGlass,
 	PencilSimple,
@@ -42,6 +43,7 @@ import {
 	CommandPalette,
 	CommandPaletteTitle,
 } from "@/components/kumo/command-palette";
+import { SHOW_LIST_SHORTCUTS_EVENT } from "@/components/use-list-shortcuts";
 import { Kbd } from "@/components/kumo/kbd";
 import {
 	appListQueryOptions,
@@ -856,6 +858,14 @@ export function OsCommandPalette({
 				},
 			},
 		];
+		const listShortcuts: PaletteCommand = {
+			id: "list-shortcuts",
+			title: "Keyboard shortcuts for lists",
+			description: "Show the keys for moving through the open Work list",
+			icon: Keyboard,
+			shortcut: "?",
+			run: () => window.dispatchEvent(new Event(SHOW_LIST_SHORTCUTS_EVENT)),
+		};
 		const commands: PaletteCommand[] = [];
 		const {
 			closeTab,
@@ -977,6 +987,7 @@ export function OsCommandPalette({
 					})),
 					...create,
 					...accountCommands,
+					listShortcuts,
 				],
 			},
 			{ id: "pages", label: "OS", items: pages },

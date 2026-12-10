@@ -356,3 +356,61 @@ describe("All work list", () => {
 		}
 	});
 });
+
+describe("All work list keyboard", () => {
+	async function mount() {
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		await act(async () => {
+			root.render(
+				<TooltipProvider>
+					<input data-testid="field" />
+					<AllWorkTable
+						items={[item("one"), item("two")]}
+						projectNames={new Map()}
+					/>
+				</TooltipProvider>,
+			);
+		});
+		const press = (key: string, target: EventTarget = document.body) =>
+			act(async () => {
+				target.dispatchEvent(
+					new KeyboardEvent("keydown", { key, bubbles: true, composed: true }),
+				);
+			});
+		const active = () =>
+			[...host.querySelectorAll("[data-active]")].map((row) =>
+				row.querySelector("a")?.getAttribute("href"),
+			);
+		return { host, root, press, active };
+	}
+
+	it("moves the highlight with j and k and opens the row with Enter", async () => {
+		const { host, root, press, active } = await mount();
+		expect(active()).toEqual([]);
+		await press("j");
+		expect(active()).toEqual(["/work/items/one"]);
+		await press("ArrowDown");
+		expect(active()).toEqual(["/work/items/two"]);
+		await press("k");
+		expect(active()).toEqual(["/work/items/one"]);
+		const clicked: string[] = [];
+		host.addEventListener("click", (e) => {
+			e.preventDefault();
+			clicked.push((e.target as HTMLAnchorElement).getAttribute("href") ?? "");
+		});
+		await press("Enter");
+		expect(clicked).toEqual(["/work/items/one"]);
+		await act(async () => root.unmount());
+		host.remove();
+	});
+
+	it("ignores keys typed in an input", async () => {
+		const { host, root, press, active } = await mount();
+		await press("j", host.querySelector("input") as HTMLInputElement);
+		expect(active()).toEqual([]);
+		await act(async () => root.unmount());
+		host.remove();
+	});
+});
