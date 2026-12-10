@@ -12,6 +12,17 @@ export function delegationRequestContent(content: string): string {
 	return content.split(/\n\nLocal terminal context:\n- cwd: /, 1)[0] ?? content;
 }
 
+const OWN_MACHINE =
+	/\b(?:my|our)\s+(?:own\s+)?(?:mac(?:book)?(?:\s+(?:pro|air|mini|studio))?|imac|laptop|computer|machine|desktop|pc)\b/i;
+
+/**
+ * "On my Mac" names a computer the organization connected to Tedix, which the
+ * delegated tedi reaches with its machine command tools, not a cloud computer.
+ */
+export function isOwnMachineRequest(content: string): boolean {
+	return OWN_MACHINE.test(delegationRequestContent(content));
+}
+
 const WORKSPACE_APP_TOOL =
 	/(?:^|[._])(?:gadgets_get_code|propose_(?:os_app_)?edit|accept_os_app_edit|(?:get|list|revise)_os_gadgets?|list_os_app_revisions|preview_os_app_draft)$/;
 
@@ -128,6 +139,9 @@ export function deriveDelegationCapabilityPlan(input: {
 	// App tool names differ between organization catalogs; the child finds
 	// them through Code Mode under its supervised ceiling.
 	if (isWorkspaceAppRequest(content, route)) return undefined;
+	// The machine command tools the runtime adds to every delegated run are the
+	// only path to the person's computer; an exact plan would leave them out.
+	if (isOwnMachineRequest(content)) return undefined;
 	// An explicitly read-only request never derives a Work write capability.
 	const readOnly = /\bread-only\b/i.test(content);
 	const scopedCloseout = Boolean(

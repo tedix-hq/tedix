@@ -1150,6 +1150,10 @@ export async function handleRuntimeRequest(
 								...(personChatConversationId
 									? { personChatConversationId }
 									: {}),
+								...(typeof metadata?.homeConversationId === "string" &&
+								metadata.homeConversationId.startsWith("home:")
+									? { homeConversationId: metadata.homeConversationId }
+									: {}),
 								...(isHomeWorkOrderTurn(metadata)
 									? { homeWorkOrder: true }
 									: {}),

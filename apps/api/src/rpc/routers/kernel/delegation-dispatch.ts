@@ -63,6 +63,7 @@ import type { TediCapabilityCard } from "./tedi-capabilities";
 import {
 	delegationRequestContent,
 	buildDelegationCapabilityPlan,
+	isOwnMachineRequest,
 	isWorkspaceAppRequest,
 } from "./delegation-capabilities";
 
@@ -254,6 +255,17 @@ export function deriveExecutionRequirement(
 			fallbackSurface: null,
 			prohibitedSurfaces,
 			satisfiable: !nativeOnlyConflict,
+		};
+	}
+	if (isOwnMachineRequest(requestContent)) {
+		return {
+			surface: "native",
+			requiredCapabilities,
+			reason:
+				"the request names the person's own computer, which the machine command tools reach",
+			fallbackSurface: null,
+			prohibitedSurfaces,
+			satisfiable: true,
 		};
 	}
 	if (
@@ -787,17 +799,25 @@ export function buildDelegationWorkOrder(input: {
 	// Native work stays native until a concrete runtime ceiling returns a typed
 	// workstation fallback. Do not turn lease warmth into a second routing
 	// authority.
+	const ownMachine = isOwnMachineRequest(sourceContent);
+	if (ownMachine)
+		guidanceSeeds.push(
+			"This is the person's own computer connected to Tedix: find it with list_machines and use run_machine_command there. open_computer is a cloud computer and cannot reach it.",
+			"For work over a minute, start it in the background and create a one-time event trigger (create_tedi_event_trigger) to be woken when it ends, rather than waiting in this turn.",
+		);
 	const codingTask =
 		input.requiredProofKind === "code" ||
 		executionRequirement.requiredCapabilities.includes("repository_edit");
 	const checkoutCodingTask =
 		codingTask &&
+		!ownMachine &&
 		!executionRequirement.prohibitedSurfaces.includes("workstation");
 	const workstationUnusable =
 		card?.hasWarmWorkstationLease !== true || card?.environmentReady !== true;
 	if (
 		executionRequirement.surface === "native" &&
 		!checkoutCodingTask &&
+		!ownMachine &&
 		card?.hasRepository === true &&
 		executionRequirement.requiredCapabilities.some(
 			(capability) =>

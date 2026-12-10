@@ -17,6 +17,8 @@ import type {
 	TediScheduleListResponse,
 } from "@tedix/api-contract/schemas/tedi";
 import { listProviderEventSubscriptions } from "@tedix/db/queries/provider-events";
+import { listAppsReferencingConnectionProvider } from "@tedix/db/queries/app-reference-maintenance";
+import { listConnectionInstances } from "@tedix/db/queries/connection-instances";
 import { listSkillSchedules } from "@tedix/db/queries/skill-schedules";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { eventArgumentsReadback } from "../../../services/provider-events/types";
@@ -188,13 +190,13 @@ export const createEventTriggerProcedure = authedTedisOs.createEventTrigger
 			tediId: tedi.id,
 			skillId: input.skillId,
 			skillRevision: input.skillRevision,
-			connectionInstanceId: input.connectionInstanceId,
 			connectionScope: "tenant" as const,
 		};
 		switch (input.event) {
 			case "pull_request_opened":
 				return registerSubscription(context, tedi.organizationId, {
 					...target,
+					connectionInstanceId: input.connectionInstanceId,
 					adapter: "github_webhook",
 					providerId: input.providerId,
 					resourceKey: input.repository.toLowerCase(),
@@ -208,6 +210,7 @@ export const createEventTriggerProcedure = authedTedisOs.createEventTrigger
 			case "new_email":
 				return registerSubscription(context, tedi.organizationId, {
 					...target,
+					connectionInstanceId: input.connectionInstanceId,
 					adapter: "gmail_inbox",
 					providerId: "google-gmail",
 					resourceKey: "INBOX",
@@ -216,15 +219,22 @@ export const createEventTriggerProcedure = authedTedisOs.createEventTrigger
 			case "new_channel_message":
 				return registerSubscription(context, tedi.organizationId, {
 					...target,
+					connectionInstanceId: input.connectionInstanceId,
 					adapter: "slack_channel",
 					providerId: "slack",
 					resourceKey: input.channelId,
 					deliveryMode: "poll",
 				});
-			case "mcp_event":
+			case "mcp_event": {
+				const source = await resolveMcpEventSource(
+					context.db,
+					tedi.organizationId,
+					input,
+				);
 				try {
 					return await registerSubscription(context, tedi.organizationId, {
 						...target,
+						connectionInstanceId: source.connectionInstanceId,
 						...(input.conversationId
 							? {
 									skillId: undefined,
@@ -237,7 +247,7 @@ export const createEventTriggerProcedure = authedTedisOs.createEventTrigger
 						providerId: input.providerId,
 						deliveryMode: input.deliveryMode,
 						mcpEvents: {
-							appId: input.appId,
+							appId: source.appId,
 							eventName: input.eventName,
 							arguments: input.arguments,
 							maxWakesPerHour: input.maxWakesPerHour,
@@ -250,5 +260,58 @@ export const createEventTriggerProcedure = authedTedisOs.createEventTrigger
 						throw createError(ErrorCodes.BAD_REQUEST, error.message);
 					throw error;
 				}
+			}
 		}
 	});
+
+/** Fill in the app and account a tedi left out when only one of each fits. */
+async function resolveMcpEventSource(
+	db: Parameters<typeof listConnectionInstances>[0] &
+		Parameters<typeof listAppsReferencingConnectionProvider>[0],
+	organizationId: string,
+	input: {
+		providerId: string;
+		appId?: string;
+		connectionInstanceId?: string;
+	},
+) {
+	const pick = (kind: string, ids: string[], labels: string[]) => {
+		if (ids.length === 1) return ids[0]!;
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			ids.length
+				? `Several ${kind}s use ${input.providerId}; pass one: ${labels.join(", ")}`
+				: `No ${kind} uses ${input.providerId} in this organization`,
+		);
+	};
+	const [apps, accounts] = await Promise.all([
+		input.appId
+			? []
+			: listAppsReferencingConnectionProvider(db, input.providerId, {
+					organizationId,
+				}).then((rows) =>
+					rows.filter((row) => row.connectionProviderId === input.providerId),
+				),
+		input.connectionInstanceId
+			? []
+			: listConnectionInstances(db, { organizationId }).then((rows) =>
+					rows.filter((row) => row.providerId === input.providerId),
+				),
+	]);
+	return {
+		appId:
+			input.appId ??
+			pick(
+				"app",
+				apps.map((app) => app.id),
+				apps.map((app) => `appId ${app.id} (${app.slug})`),
+			),
+		connectionInstanceId:
+			input.connectionInstanceId ??
+			pick(
+				"account",
+				accounts.map((account) => account.id),
+				accounts.map((account) => `connectionInstanceId ${account.id}`),
+			),
+	};
+}

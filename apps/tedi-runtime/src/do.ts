@@ -4017,6 +4017,7 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		workItemId?: string;
 		homeRunId?: string;
 		personChatConversationId?: string;
+		homeConversationId?: string;
 		homeWorkOrder?: boolean;
 		taskReference?: string;
 		trustedInstructionOrigin?: ChatTurnParams["trustedInstructionOrigin"];

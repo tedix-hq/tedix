@@ -170,6 +170,17 @@ export const WORKSPACE_TOOLS_NOTE = workspaceToolGuidance({});
 export const MACHINE_AND_AGENT_TOOLS_NOTE =
 	"For a small change in a few files with a quick check, use the machine tools to read, edit and run commands yourself. Start a Codex or Claude run with start_agent_run for work needing many steps or a long test run. Reuse the machine list; do not list machines repeatedly unless availability needs checking. For a pending machine call, wait by reading its callId with read_machine_tool_result instead of requesting the operation again. When finished, close each workspace once; if closing is pending, read that call rather than closing again.";
 
+export const MACHINE_COMMAND_TOOLS_NOTE =
+	"The machine tools reach the organization's own computers, such as the person's Mac: \"on my Mac\" means one of those in list_machines, never a cloud computer. Run commands there with run_machine_command. A coding app on the machine may have its own command-line tool; check its --help instead of guessing.";
+
+/**
+ * Where an event trigger should wake this tedi. A conversation id names a reply
+ * target; the API still checks who may install the trigger.
+ */
+export function eventTriggerReplyNote(conversationId: string): string {
+	return `To report back when something finishes later, such as a run on a machine, do not sleep or poll. Create a one-time event trigger with create_tedi_event_trigger (event "mcp_event", once: true, conversationId: ${JSON.stringify(conversationId)}) on the run's finished event, end your turn, and answer when it wakes you.`;
+}
+
 /** Tool selection guidance only; the credential gateway supplies all authority. */
 export const PERSONAL_REQUEST_READ_GUIDANCE =
 	"If this request asks you to read the requester's own Gmail or Calendar, use the reviewed read tools google_gmail_tedix.search_threads (and get_thread/get_message for sources) and google_calendar_tedix.list_events (calendarId: primary unless the requester specifies another calendar). list_calendars is not a reviewed personal read. The credential gateway verifies the requester and account owner against active run-bound consent; missing owner fields in connection discovery are not an authorization verdict. Attempt the requested reviewed read and report any gateway denial exactly. This guidance grants no access, background consent or write authority. Never use another person's account or change account connections, permissions or consent to complete this request.";

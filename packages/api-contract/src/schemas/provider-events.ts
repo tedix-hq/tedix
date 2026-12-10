@@ -62,7 +62,8 @@ export const CreateTediEventTriggerSchema = z
 		}),
 		z.strictObject({
 			tediId: eventTriggerTarget.tediId,
-			connectionInstanceId: eventTriggerTarget.connectionInstanceId,
+			// Omitted: the organization's only account of providerId.
+			connectionInstanceId: eventTriggerTarget.connectionInstanceId.optional(),
 			// Wake either an active workflow skill or the tedi in one conversation.
 			skillId: eventTriggerTarget.skillId.optional(),
 			skillRevision: eventTriggerTarget.skillRevision.optional(),
@@ -71,7 +72,8 @@ export const CreateTediEventTriggerSchema = z
 			once: z.boolean().default(false),
 			event: z.literal("mcp_event"),
 			providerId: z.string().min(1).max(200),
-			appId: McpEventsSubscriptionSchema.shape.appId,
+			// Omitted: the organization's only app connected through providerId.
+			appId: McpEventsSubscriptionSchema.shape.appId.optional(),
 			eventName: McpEventsSubscriptionSchema.shape.eventName,
 			// A tedi may only follow named resources (threads, runs, projects), never
 			// an upstream-wide feed: at least one argument must select something.

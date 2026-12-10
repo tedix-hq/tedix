@@ -504,6 +504,22 @@ ${source}
 		expect(wo.executionRequirement.surface).toBe("native");
 	});
 
+	it("sends a request for the person's own Mac to the machine tools, not a cloud computer", () => {
+		const route = makeRoute({ effortClass: "embodied" });
+		const content =
+			"On my Mac, run the full test suite in ~/Documents/GitHub/tedix and tell me the result";
+		const wo = buildDelegationWorkOrder({
+			route,
+			card: makeCard({ embodied: true, hasWarmWorkstationLease: true }),
+			userContent: content,
+		});
+		expect(wo.kind).toBe("tedi.delegate");
+		expect(wo.executionRequirement.surface).toBe("native");
+		expect(wo.capabilityPlan).toBeUndefined();
+		expect(wo.toolGuidance.join(" ")).toContain("run_machine_command");
+		expect(wo.toolGuidance.join(" ")).not.toContain("open_computer({");
+	});
+
 	it("requires a workstation for explicit shell, install, and full-test work", () => {
 		const requirement = deriveExecutionRequirement(
 			"Install dependencies and run the full test suite in the shell",

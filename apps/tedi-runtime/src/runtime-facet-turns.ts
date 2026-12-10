@@ -171,7 +171,9 @@ import { markFacetToolDispatch } from "./runtime-latency-markers";
 import {
 	type RepositoryMode,
 	MACHINE_AND_AGENT_TOOLS_NOTE,
+	MACHINE_COMMAND_TOOLS_NOTE,
 	PERSONAL_REQUEST_READ_GUIDANCE,
+	eventTriggerReplyNote,
 	selectRepositoryToolSurface,
 	settledDelegatedReply,
 	workspaceToolGuidance,
@@ -1079,6 +1081,7 @@ export const runtimeFacetTurns = {
 			homeRunId?: string;
 			/** Set only when a person picked this tedi in the chat. */
 			personChatConversationId?: string;
+			homeConversationId?: string;
 			/** Set by the API when this turn is a work order Home wrote. */
 			homeWorkOrder?: boolean;
 			/** Tasks a picked tedi's message names; context beside the message. */
@@ -1588,12 +1591,23 @@ export const runtimeFacetTurns = {
 				toolsNote,
 				tools.run_machine_command && tools.start_agent_run
 					? MACHINE_AND_AGENT_TOOLS_NOTE
-					: "",
+					: tools.run_machine_command
+						? MACHINE_COMMAND_TOOLS_NOTE
+						: "",
 				isolatedRequest ? PERSONAL_REQUEST_READ_GUIDANCE : "",
 				CODE_MODE_BATCHING_NOTE,
 				trust === "untrusted" ? untrustedTurnSystemAddendum("mcp") : "",
 			],
-			[coreMemory, addenda, input.taskReference ?? ""],
+			[
+				coreMemory,
+				addenda,
+				input.taskReference ?? "",
+				tools.tedix_mcp_code && (input.homeConversationId || !supervised)
+					? eventTriggerReplyNote(
+							input.homeConversationId ?? input.conversationId,
+						)
+					: "",
+			],
 		);
 		// Runtime-authored consent block: appended to the
 		// SYSTEM prompt, never the user message, so the one trustworthy consent
@@ -2913,6 +2927,7 @@ export const runtimeFacetTurns = {
 			workItemId: input.workItemId,
 			homeRunId: input.homeRunId,
 			personChatConversationId: input.personChatConversationId,
+			homeConversationId: input.homeConversationId,
 			homeWorkOrder: input.homeWorkOrder,
 			taskReference: input.taskReference,
 			trustedInstructionOrigin: input.trustedInstructionOrigin,

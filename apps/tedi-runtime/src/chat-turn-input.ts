@@ -56,6 +56,8 @@ export interface ChatTurnParams {
 	 * this tedi in the chat. Such a delegated turn is offered the agent-run tools.
 	 */
 	personChatConversationId?: string;
+	/** The Home conversation a delegated turn reports to; names a reply target, grants nothing. */
+	homeConversationId?: string;
 	/**
 	 * Set when the API dispatched this turn as a work order Home wrote. Read
 	 * from the dispatch metadata, never from the wording of the message.
