@@ -165,6 +165,15 @@ const appRuntimeTriggerBase = {
 	),
 };
 
+/** The Work states a `work` trigger can wait for. */
+export const APP_RUNTIME_WORK_TRIGGER_STATES = [
+	"stuck",
+	"needs_you",
+	"landed_unchecked",
+] as const;
+export type AppRuntimeWorkTriggerState =
+	(typeof APP_RUNTIME_WORK_TRIGGER_STATES)[number];
+
 /**
  * Something that runs an app method without anyone clicking. The method is
  * called with `args` followed by one event object
@@ -212,6 +221,28 @@ export const AppRuntimeTriggerSchema = z.discriminatedUnion("kind", [
 			.max(160)
 			.describe(
 				"Workspace resource slot bound to the skill whose finished runs fire this trigger",
+			),
+		...appRuntimeTriggerBase,
+	}),
+	z.strictObject({
+		kind: z.literal("work"),
+		slot: z
+			.string()
+			.min(1)
+			.max(160)
+			.describe(
+				"Workspace resource slot bound to the Tedix project whose Work fires this trigger; the app needs a work.read grant on it",
+			),
+		when: z
+			.array(z.enum(APP_RUNTIME_WORK_TRIGGER_STATES))
+			.min(1)
+			.max(APP_RUNTIME_WORK_TRIGGER_STATES.length)
+			.refine(
+				(states) => new Set(states).size === states.length,
+				"when must not repeat a state",
+			)
+			.describe(
+				"Which Work states fire it: stuck, needs_you (waiting on a person) or landed_unchecked; each item and state fires once",
 			),
 		...appRuntimeTriggerBase,
 	}),
@@ -357,7 +388,7 @@ export const AppRuntimeConfigSchema = z.strictObject({
 		)
 		.optional()
 		.describe(
-			"Interactions, schedules, webhooks and skill results that run an app method",
+			"Interactions, schedules, webhooks, skill results and Work states that run an app method",
 		),
 });
 export type AppRuntimeConfig = z.infer<typeof AppRuntimeConfigSchema>;

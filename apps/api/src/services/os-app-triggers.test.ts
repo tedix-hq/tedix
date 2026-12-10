@@ -53,6 +53,20 @@ async function insertGadgetCode(
 	await db.insert(osGadgetCode).values(code);
 }
 
+const workProgress = vi.hoisted(() => ({
+	exceptions: [] as Array<Record<string, unknown>>,
+	reads: 0,
+}));
+vi.mock("./os-app-work-progress", () => ({
+	computeWorkProgress: async () => {
+		workProgress.reads++;
+		return {
+			readAt: "2026-10-26T09:30:00.000Z",
+			exceptions: workProgress.exceptions,
+		};
+	},
+}));
+
 const workspaceId = "11111111-1111-4111-8111-111111111111";
 const gadgetId = "22222222-2222-4222-8222-222222222222";
 const revisionId = "33333333-3333-4333-8333-333333333333";
@@ -77,6 +91,7 @@ async function fixture(
 		triggers?: unknown[];
 		choices?: Record<string, boolean>;
 		connectionGrant?: boolean;
+		workGrant?: boolean;
 	} = {},
 ) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
@@ -139,6 +154,9 @@ async function fixture(
 				{ slot: "sheet", operations: ["outputs.patch"] },
 				...(options.connectionGrant
 					? [{ slot: "feed", operations: ["connections.call"] }]
+					: []),
+				...(options.workGrant
+					? [{ slot: "board", operations: ["work.read"] }]
 					: []),
 			],
 		}),
@@ -616,6 +634,123 @@ describe("workspace app triggers", () => {
 					run: { id: "run-1", status: "completed", cards: 3 },
 				},
 			],
+		});
+	});
+
+	describe("work triggers", () => {
+		const board = {
+			id: "attention",
+			kind: "work",
+			slot: "board",
+			when: ["stuck", "needs_you"],
+			method: "triage",
+		};
+		const later = nineUtc + 30 * 60_000;
+		const exception = (
+			id: string,
+			states: string[],
+			interactionId?: string,
+		) => ({
+			id,
+			title: `Item ${id}`,
+			states,
+			interactionId: interactionId ?? null,
+		});
+		async function workFixture(
+			options: Parameters<typeof fixture>[0] = {},
+			trigger: Record<string, unknown> = board,
+		) {
+			const f = await fixture({
+				triggers: [trigger],
+				choices: {},
+				workGrant: true,
+				...options,
+			});
+			await f.db.insert(osWorkspaceResources).values({
+				id: crypto.randomUUID(),
+				organizationId: "org-1",
+				workspaceId,
+				slot: "board",
+				providerId: "tedix",
+				connectionScope: "tenant",
+				resourceType: "project",
+				providerResourceId: "project-1",
+				name: "Board",
+				createdByKind: "user",
+				createdById: "user-1",
+			});
+			workProgress.reads = 0;
+			workProgress.exceptions = [];
+			return f;
+		}
+
+		it("runs once per item and state, with the interaction in the event", async () => {
+			const f = await workFixture();
+			workProgress.exceptions = [
+				exception("w1", ["stuck", "needs_you"], "i1"),
+				exception("w2", ["landed_unchecked"]),
+			];
+			expect(await dispatchDueAppTriggers(f.env, later)).toMatchObject({
+				ran: 2,
+				duplicate: 0,
+			});
+			expect(await dispatchDueAppTriggers(f.env, later)).toMatchObject({
+				ran: 0,
+				duplicate: 2,
+			});
+			const calls = await f.calls();
+			expect(calls.map((call) => call.args[0])).toMatchObject([
+				{ kind: "work", itemId: "w1", state: "stuck", interactionId: "i1" },
+				{ kind: "work", itemId: "w1", state: "needs_you", interactionId: "i1" },
+			]);
+			expect(calls[0]).toMatchObject({
+				method: "triage",
+				session: { role: "build", actorUserId: "user-1" },
+			});
+			// A new question on the same item is new; the state alone is not.
+			workProgress.exceptions = [exception("w1", ["stuck", "needs_you"], "i2")];
+			expect(await dispatchDueAppTriggers(f.env, later)).toMatchObject({
+				ran: 1,
+				duplicate: 1,
+			});
+		});
+
+		it("reads nothing and runs nothing while switched off, ungranted or after the saver left", async () => {
+			workProgress.exceptions = [exception("w1", ["stuck"])];
+			const off = await workFixture({ choices: { attention: false } });
+			workProgress.exceptions = [exception("w1", ["stuck"])];
+			expect(await dispatchDueAppTriggers(off.env, later)).toMatchObject({
+				ran: 0,
+			});
+			expect(workProgress.reads).toBe(0);
+			const ungranted = await workFixture({ workGrant: false });
+			workProgress.exceptions = [exception("w1", ["stuck"])];
+			await dispatchDueAppTriggers(ungranted.env, later);
+			const gone = await workFixture({ author: "user-gone" });
+			workProgress.exceptions = [exception("w1", ["stuck"])];
+			await dispatchDueAppTriggers(gone.env, later);
+			expect(workProgress.reads).toBe(0);
+			for (const f of [off, ungranted, gone])
+				expect(await f.calls()).toEqual([]);
+		});
+
+		it("starts at most ten runs per scan and finishes the rest on the next", async () => {
+			const f = await workFixture();
+			workProgress.exceptions = Array.from({ length: 25 }, (_, index) =>
+				exception(`w${index}`, ["stuck"]),
+			);
+			const first = await dispatchDueAppTriggers(f.env, later);
+			expect(first.ran).toBe(10);
+			const second = await dispatchDueAppTriggers(f.env, later);
+			expect(second).toMatchObject({ ran: 10, duplicate: 10 });
+		});
+
+		it("does not fire for states outside when", async () => {
+			const f = await workFixture();
+			workProgress.exceptions = [exception("w1", ["landed_unchecked"])];
+			expect(await dispatchDueAppTriggers(f.env, later)).toMatchObject({
+				ran: 0,
+			});
 		});
 	});
 

@@ -1088,7 +1088,7 @@ The function runs in the open app with the access of the person who clicks
 **Export**. It can use what they can see and call the host with their usual
 permissions.
 
-### Run app methods after an interaction, schedule, webhook or skill result
+### Run app methods after an interaction, schedule, webhook, skill result or Work state
 
 An app method can also run without anyone clicking. List the triggers in
 the manifest's `config.triggers`; each one names an `id`, the `method` to
@@ -1099,7 +1099,8 @@ call and optional leading `args`:
 	{ "id": "save-follow-up", "kind": "interaction", "methods": ["save", "reset"], "method": "sync" },
 	{ "id": "morning", "kind": "schedule", "cron": "0 7 * * 1-5", "method": "sweep" },
 	{ "id": "inbound", "kind": "webhook", "method": "receive" },
-	{ "id": "scouted", "kind": "skill", "slot": "scout", "method": "review" }
+	{ "id": "scouted", "kind": "skill", "slot": "scout", "method": "review" },
+	{ "id": "attention", "kind": "work", "slot": "board", "when": ["stuck", "needs_you"], "method": "triage" }
 ]
 ```
 
@@ -1120,11 +1121,22 @@ call and optional leading `args`:
   changes its secret.
 - `skill` runs when the skill bound to the workspace slot finishes a run.
   It runs once for the newest finished run at each two-minute check.
+- `work` runs when Work in the Tedix project bound to `slot` is in one of the
+  `when` states: `stuck` (stalled, held, waiting for approval or blocked),
+  `needs_you` (waiting on a person) or `landed_unchecked` (landed but not yet
+  checked). It runs once for each item and state, and a `needs_you` item that
+  asks a new question runs again. It only runs when the app's grants include
+  `work.read` on that slot and the person who saved the revision is still a
+  member; otherwise nothing is read or run. Each two-minute check reads at most
+  20 projects, looks at the first 100 open items per trigger and starts at most
+  10 runs, so a large backlog catches up over several checks. Work that was
+  already stuck when you add the trigger counts as new.
 
 The method receives the trigger's `args`, then one event object:
 `{trigger, kind, firedAt}` plus `callId` and `method` for an interaction,
-`body` for a webhook and `run` (`id`,
-`status`, `cards`, `summary`, `error`) for a skill. Each event runs once.
+`body` for a webhook, `run` (`id`,
+`status`, `cards`, `summary`, `error`) for a skill and `projectId`, `itemId`,
+`title`, `state` and `interactionId` (or `null`) for Work. Each event runs once.
 Every run appears in the app's Runs, as an app call made by
 `app-trigger:<id>`.
 

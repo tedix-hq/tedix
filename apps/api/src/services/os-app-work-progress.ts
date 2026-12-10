@@ -1,6 +1,7 @@
 import { listLiveWorkAttemptHolders } from "@tedix/db/queries/work-items/attempts";
 import { readWorkMapSnapshot } from "@tedix/db/queries/work-items/map";
 import { readWorkProgress } from "@tedix/db/queries/work-items/progress";
+import type { DbQueryClient } from "@tedix/db/query-client";
 import { requireOrgId } from "../rpc/org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import { excludedAgentReviewProjectId } from "./agent-review-access";
@@ -25,18 +26,40 @@ export async function readWorkspaceWorkProgress(
 			ErrorCodes.FORBIDDEN,
 			"Work read is not permitted for this slot",
 		);
+	return computeWorkProgress(context.db, {
+		orgId,
+		projectId,
+		epicId,
+		excludeProjectId,
+	});
+}
 
+/** The progress read without a request context, for the trigger scan. */
+export async function computeWorkProgress(
+	db: DbQueryClient,
+	{
+		orgId,
+		projectId,
+		epicId,
+		excludeProjectId,
+	}: {
+		orgId: string;
+		projectId: string;
+		epicId?: string;
+		excludeProjectId?: string;
+	},
+) {
 	const now = Date.now();
 	const readAt = new Date(now).toISOString();
 	const [progress, snapshot, active] = await Promise.all([
-		readWorkProgress(context.db, { orgId, projectId, epicId }),
-		readWorkMapSnapshot(context.db, {
+		readWorkProgress(db, { orgId, projectId, epicId }),
+		readWorkMapSnapshot(db, {
 			orgId,
 			now: readAt,
 			excludeProjectId,
 			preferProjectId: projectId,
 		}),
-		listLiveWorkAttemptHolders(context.db, { orgId }),
+		listLiveWorkAttemptHolders(db, { orgId }),
 	]);
 	if (!progress)
 		throw createError(
@@ -93,6 +116,11 @@ export async function readWorkspaceWorkProgress(
 					),
 				],
 				landedUnverified: Boolean(item.landedUnverified),
+				states: [
+					...(stuck ? ["stuck" as const] : []),
+					...(waitingOnPerson ? ["needs_you" as const] : []),
+					...(item.landedUnverified ? ["landed_unchecked" as const] : []),
+				],
 				retryFailed,
 				interactionId:
 					mapped?.signals.find(

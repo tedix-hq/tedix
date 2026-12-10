@@ -352,6 +352,8 @@ function automaticRunWhen(trigger: AppRuntimeTrigger): string {
 			return "When someone uses the app";
 		case "skill":
 			return "When the linked skill finishes";
+		case "work":
+			return "When Work in the linked project needs attention";
 	}
 }
 

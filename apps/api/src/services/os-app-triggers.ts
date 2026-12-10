@@ -1,6 +1,6 @@
 /**
- * Triggers for workspace apps: interactions, schedules, signed webhooks and
- * finished skill runs call a named method with its own execution receipt.
+ * Triggers for workspace apps: interactions, schedules, signed webhooks,
+ * finished skill runs and Work that is stuck or waiting call a named method with its own execution receipt.
  *
  * Triggers are data in the app's manifest (`config.triggers`). Each event runs
  * through the same host call as a click (`runAppRuntimeCall`), so it lands in
@@ -11,7 +11,7 @@
  * who left the organization cannot invoke even app-local mutations.
  *
  * Every event derives its receipt id from what happened (fire time, skill run
- * id, signed webhook delivery), so a repeat is recognised and skipped.
+ * id, signed webhook delivery, Work item and state), so a repeat is recognised and skipped.
  */
 import { readTextCapped } from "@tedix/worker-kit/capped-body";
 import type { Context } from "hono";
@@ -32,6 +32,7 @@ import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import { ROLE_PERMISSION_GRANTS, type Role } from "@tedix/auth/rbac";
 import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
 import { type DbQueryClient } from "@tedix/db/query-client";
+import { agentReviewProjectId } from "./agent-review-config";
 import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
 import { getOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 import {
@@ -44,6 +45,7 @@ import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resour
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getLatestReportedSkillRun } from "@tedix/db/queries/skill-runs";
 import {
+	loadAppRuntimeManifest,
 	loadAppRuntimeRevision,
 	runAppRuntimeCall,
 	type AppRuntimeRevision,
@@ -57,6 +59,11 @@ const APP_TRIGGER_TICK_MS = 120_000;
 /** A signed webhook delivery older or newer than this is refused. */
 export const APP_TRIGGER_WEBHOOK_SKEW_SECONDS = 300;
 const APP_LIMIT = 200;
+/** Work projects one scan reads, shared by every work trigger bound to them. */
+const WORK_PROJECT_LIMIT = 20;
+/** Work items one trigger looks at per scan, and how many it may start. */
+const WORK_ITEM_LIMIT = 100;
+const WORK_RUN_LIMIT = 10;
 const WEBHOOK_BODY_LIMIT = 60_000;
 
 type Db = DbQueryClient;
@@ -184,6 +191,23 @@ export async function fireAppTrigger(
 	return "ran";
 }
 
+/**
+ * The person a trigger acts for: the author of the current revision while they
+ * are an active member with build access to the workspace. Undefined once they
+ * have left, so nothing runs with their authority.
+ */
+async function appTriggerActor(db: Db, app: TriggeredApp) {
+	const member =
+		app.createdByKind === "user"
+			? await getMemberAccessByUserId(db, app.organizationId, app.createdById)
+			: undefined;
+	return member?.status === "active" &&
+		(await readWorkspaceSessionRole(db, app.workspaceId, app.createdById)) ===
+			"build"
+		? member
+		: undefined;
+}
+
 export async function invokeAppTrigger(
 	env: Pick<
 		CloudflareEnv,
@@ -210,16 +234,7 @@ export async function invokeAppTrigger(
 		)
 	)
 		throw new Error("App revision has no grant for the subscribed connection");
-	const member =
-		app.createdByKind === "user"
-			? await getMemberAccessByUserId(db, app.organizationId, app.createdById)
-			: undefined;
-	const actor =
-		member?.status === "active" &&
-		(await readWorkspaceSessionRole(db, app.workspaceId, app.createdById)) ===
-			"build"
-			? member
-			: undefined;
+	const actor = await appTriggerActor(db, app);
 	// `use` can mutate app-local storage. A revoked author must not run code.
 	const role = actor ? "build" : "viewer";
 	const session = await mintWorkspaceAppSession(env.SECRETS_MASTER_KEY, {
@@ -408,11 +423,107 @@ async function dispatchAppSchedule(
 	return outcome;
 }
 
+type WorkProgress = Awaited<
+	ReturnType<typeof import("./os-app-work-progress").computeWorkProgress>
+>;
+
+/**
+ * Run a work trigger once for each item and state in `when` that the bound
+ * project shows now. It reads Work only for an app whose saved revision grants
+ * `work.read` on the slot and whose author is still a member with build access;
+ * otherwise nothing is read and nothing runs.
+ */
+async function dispatchAppWork(
+	env: Parameters<typeof fireAppTrigger>[0] &
+		Pick<CloudflareEnv, "DESCOPE_PROJECT_ID" | "AGENT_REVIEW_PROJECT_ID">,
+	db: Db,
+	app: TriggeredApp,
+	trigger: Extract<AppRuntimeTrigger, { kind: "work" }>,
+	gadget: { triggerEnabled: Record<string, AppTriggerChoice> },
+	resources: Awaited<ReturnType<typeof listOsWorkspaceResources>>,
+	reads: Map<string, Promise<WorkProgress | null>>,
+	result: AppTriggerScanResult,
+) {
+	if (!appTriggerEnabled(trigger, gadget.triggerEnabled)) return;
+	const resource = resources.find(
+		(row) =>
+			row.slot === trigger.slot &&
+			row.providerId === "tedix" &&
+			row.resourceType === "project" &&
+			row.connectionScope === "tenant",
+	);
+	if (!resource || resource.providerResourceId === agentReviewProjectId(env))
+		return;
+	const { grants } = await loadAppRuntimeManifest(db, app, app.revisionId);
+	if (
+		!grants.some(
+			(grant) =>
+				grant.slot === trigger.slot && grant.operations.includes("work.read"),
+		) ||
+		!(await appTriggerActor(db, app))
+	)
+		return;
+	const key = `${app.organizationId}:${resource.providerResourceId}`;
+	if (!reads.has(key) && reads.size >= WORK_PROJECT_LIMIT) return;
+	if (!reads.has(key))
+		reads.set(
+			key,
+			import("./os-app-work-progress").then(({ computeWorkProgress }) =>
+				computeWorkProgress(db, {
+					orgId: app.organizationId,
+					projectId: resource.providerResourceId,
+				}).catch(() => null),
+			),
+		);
+	const progress = await reads.get(key)!;
+	if (!progress) return;
+	let started = 0;
+	for (const item of progress.exceptions.slice(0, WORK_ITEM_LIMIT)) {
+		for (const state of trigger.when) {
+			if (started >= WORK_RUN_LIMIT) return;
+			if (!(item.states as string[]).includes(state)) continue;
+			// A new question on the same item is a new event; the same one is not.
+			const executionId = await appTriggerExecutionId([
+				app.gadgetId,
+				trigger.id,
+				"work",
+				item.id,
+				state,
+				state === "needs_you" ? (item.interactionId ?? "") : "",
+			]);
+			const outcome = await fireAppTrigger(
+				env,
+				db,
+				app,
+				trigger,
+				{
+					trigger: trigger.id,
+					kind: "work",
+					firedAt: progress.readAt,
+					projectId: resource.providerResourceId,
+					itemId: item.id,
+					title: item.title,
+					state,
+					interactionId: item.interactionId ?? null,
+				},
+				executionId,
+			);
+			if (outcome === "ran") started++;
+			if (outcome !== "disabled") result[outcome]++;
+		}
+	}
+}
+
 /** Run due app schedules and deliver finished skill runs. Webhooks fire on delivery. */
 export async function dispatchDueAppTriggers(
 	env: Pick<
 		CloudflareEnv,
-		"DB" | "TEDI_SERVICE" | "ENVIRONMENT" | "SECRETS_MASTER_KEY"
+		| "DB"
+		| "TEDI_SERVICE"
+		| "ENVIRONMENT"
+		| "SECRETS_MASTER_KEY"
+		| "DESCOPE_PROJECT_ID"
+		| "AGENT_REVIEW_PROJECT_ID"
 	>,
 	scheduledTime: number,
 ): Promise<AppTriggerScanResult> {
@@ -428,6 +539,7 @@ export async function dispatchDueAppTriggers(
 		string,
 		Awaited<ReturnType<typeof listOsWorkspaceResources>>
 	>();
+	const workReads = new Map<string, Promise<WorkProgress | null>>();
 	for (const { gadget, revision } of rows) {
 		const app: TriggeredApp = {
 			organizationId: gadget.organizationId,
@@ -451,6 +563,30 @@ export async function dispatchDueAppTriggers(
 						scheduledTime,
 					);
 					if (outcome !== "disabled") result[outcome]++;
+					continue;
+				}
+				if (trigger.kind === "work") {
+					const key = `${app.organizationId}:${app.workspaceId}`;
+					if (!resources.has(key))
+						resources.set(
+							key,
+							await listOsWorkspaceResources(db, {
+								organizationId: app.organizationId,
+								workspaceId: app.workspaceId,
+								status: "active",
+								limit: 200,
+							}),
+						);
+					await dispatchAppWork(
+						env,
+						db,
+						app,
+						trigger,
+						gadget,
+						resources.get(key)!,
+						workReads,
+						result,
+					);
 					continue;
 				}
 				let event: Record<string, JsonValue> | null = null;
