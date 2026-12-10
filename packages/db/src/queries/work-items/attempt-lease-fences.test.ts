@@ -1,5 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { WorkAttemptPendingMessageSchema } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { organizationMembers } from "../../schema/organization-members";
@@ -237,6 +238,29 @@ it.each(["session", "other-session"])(
 		}
 	},
 );
+
+it("keeps a long owner comment's run message within the step report limit", async () => {
+	// 9 Dec 2026: 6,000-character owner comments failed every step report of
+	// the run, so the agent never saw them and closeout stayed refused.
+	const { db } = await fixture();
+	await db
+		.update(workItems)
+		.set({ accountableOwnerType: "user", accountableOwnerId: "owner" });
+	await addWorkItemComment(db, {
+		id: "long-owner-update",
+		orgId: "org",
+		workItemId: "work",
+		authorType: "user",
+		authorId: "owner",
+		body: "x".repeat(10_000),
+		createdAt: "2026-10-01T00:01:00.000Z",
+	});
+	const [saved] = await db.select().from(workAttemptMessages);
+	expect(
+		WorkAttemptPendingMessageSchema.shape.body.safeParse(saved!.body).success,
+	).toBe(true);
+	expect(saved!.body).toContain("read comment long-owner-update on the Work");
+});
 
 it("keeps owner-update saving, native delivery and explicit current-session acknowledgment separate before closeout", async () => {
 	const { db } = await fixture();

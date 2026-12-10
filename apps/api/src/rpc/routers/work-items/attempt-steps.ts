@@ -15,7 +15,10 @@ import {
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import { findWorkToolApprovalWait } from "@tedix/db/queries/work-items/tool-approval-wait";
 import { verifiedActiveWorkActor } from "../work-items-principal";
-import { WORK_RUN_STEER_SCOPE } from "@tedix/api-contract/schemas/work-attempt-steps";
+import {
+	WORK_ATTEMPT_MESSAGE_BODY_MAX,
+	WORK_RUN_STEER_SCOPE,
+} from "@tedix/api-contract/schemas/work-attempt-steps";
 import { describeWorkAttemptRun } from "@tedix/api-contract/utils/work-attempt-run";
 import type { WorkAttemptMessageRow } from "@tedix/db/schema/work-items";
 import { writeRunSteeringRecord } from "../../../services/machine-change-records";
@@ -76,7 +79,12 @@ function pendingMessage(row: WorkAttemptMessageRow) {
 	return {
 		id: row.id,
 		kind: row.kind,
-		body: row.body,
+		// Rows saved before owner-update prompts were bounded can be longer; an
+		// over-limit body would fail every step report and turn-end read.
+		body:
+			row.body.length > WORK_ATTEMPT_MESSAGE_BODY_MAX
+				? `${row.body.slice(0, WORK_ATTEMPT_MESSAGE_BODY_MAX - 1)}…`
+				: row.body,
 		senderType: row.senderType,
 		senderId: row.senderId,
 		interrupt: row.interrupt,

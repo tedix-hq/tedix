@@ -1,4 +1,5 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { WORK_ATTEMPT_MESSAGE_BODY_MAX } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import {
@@ -20,6 +21,18 @@ import {
 import type { AddWorkItemCommentParams } from "./comments";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 
+/**
+ * The run message carries this prompt, so it must fit the run message limit:
+ * a longer one fails every step report of the run and its turn-end read.
+ */
+export function ownerUpdatePrompt(commentId: string, body: string) {
+	const head = "Owner update on this Work:\n";
+	const tail = `\n\nRead the current Work context before closeout. Acknowledge this update through Work Interaction ${commentId} with responseKind coordination_update; describe any continued execution separately. This update changes no admission, budget or provider permission.`;
+	const room = WORK_ATTEMPT_MESSAGE_BODY_MAX - head.length - tail.length;
+	const shortened = ` … [shortened; read comment ${commentId} on the Work for the full text]`;
+	return `${head}${body.length > room ? `${body.slice(0, room - shortened.length)}${shortened}` : body}${tail}`;
+}
+
 /** Batched with the owner comment: a saved request is not a delivery or an acknowledgment. */
 export function ownerCommentUpdateStatements(
 	db: DbQueryClient,
@@ -29,7 +42,7 @@ export function ownerCommentUpdateStatements(
 	const items = coreTable(db, d1Items);
 	const requests = coreTable(db, d1Interactions);
 	const messages = coreTable(db, d1Messages);
-	const prompt = `Owner update on this Work:\n${p.body}\n\nRead the current Work context before closeout. Acknowledge this update through Work Interaction ${p.id} with responseKind coordination_update; describe any continued execution separately. This update changes no admission, budget or provider permission.`;
+	const prompt = ownerUpdatePrompt(p.id, p.body);
 	const liveAttempt = and(
 		eq(attempts.orgId, p.orgId),
 		eq(attempts.workItemId, p.workItemId),

@@ -1504,6 +1504,17 @@ class LaneResultRevisionError extends Error {}
  * hours. The Attempt settles failed with the refusal recorded instead.
  */
 class LaneResultRefusedError extends Error {}
+/** Subject of the Interaction an owner comment opens for the live run. */
+const OWNER_UPDATE_SUBJECT = "Acknowledge the owner update before closeout";
+/** Closeout refused because the run has not acknowledged an owner comment. */
+function ownerUpdateRefusal(error: unknown) {
+	return (
+		error instanceof CliReadError &&
+		/acknowledge its owner-update Interactions before closeout/.test(
+			error.message,
+		)
+	);
+}
 /** A stopping runner hands prepared Work back instead of launching it. */
 class DispatcherStoppingError extends Error {
 	constructor() {
@@ -13887,7 +13898,7 @@ ${message.body}`,
 		} catch (error) {
 			if (error instanceof LaneResultRefusedError) {
 				lease.stop();
-				const declared = receipt.laneResult?.outcome;
+				const declared = receipt.laneResult?.outcome ?? receipt.outcome;
 				receipt.outcome = "failed";
 				receipt.failure = {
 					category: "runner_error",
@@ -14472,12 +14483,25 @@ ${message.body}`,
 		];
 		try {
 			let result: z.infer<typeof WorkAttemptCloseoutResultSchema> | undefined;
-			const settleOnce = () =>
+			const closeout = () =>
 				this.call<z.infer<typeof WorkAttemptCloseoutResultSchema>>(
 					settleArgs(),
 					receipt.session,
 					receipt.executorKey,
 				);
+			// An owner comment that lands after the agent's last turn holds
+			// closeout with nobody left to answer it; on 9-10 Dec five Work
+			// Items retried like this every few minutes. Record it once as
+			// received but unread, then close out; a second refusal settles failed.
+			const settleOnce = async () => {
+				try {
+					return await closeout();
+				} catch (error) {
+					if (!ownerUpdateRefusal(error)) throw error;
+					await this.acknowledgeLateOwnerUpdates(receipt);
+					return await closeout();
+				}
+			};
 			try {
 				result = await settleOnce();
 			} catch (error) {
@@ -14593,7 +14617,7 @@ ${message.body}`,
 				throw error;
 			if (
 				!settled &&
-				receipt.laneResult &&
+				(receipt.laneResult || ownerUpdateRefusal(error)) &&
 				error instanceof CliReadError &&
 				/\bNOT_READY:/.test(error.message)
 			)
@@ -14624,6 +14648,81 @@ ${message.body}`,
 		}
 		this.save(path, receipt);
 		if (settled) this.reportProviderAllowances();
+	}
+	/**
+	 * Answers, as this run's own session, the owner updates the agent never
+	 * saw, saying so. A transient read failure is retried on the next pass;
+	 * any other failure leaves the refusal to settle the Attempt failed.
+	 */
+	private async acknowledgeLateOwnerUpdates(receipt: Receipt) {
+		const body = `Received by the runner after this run's agent had finished (Attempt ${receipt.attemptId}). The agent did not read or act on this update; the Attempt settles with the result it already had. A new run is needed to act on it.`;
+		let acknowledged = 0;
+		try {
+			let cursor: unknown;
+			for (let page = 0; page < 4; page++) {
+				const listed = await this.call<{
+					data?: Array<{
+						request?: { id?: unknown; version?: unknown; subject?: unknown };
+					}>;
+					hasMore?: boolean;
+					nextCursor?: unknown;
+				}>(
+					[
+						"work",
+						"interaction-list",
+						"--input",
+						JSON.stringify({
+							workItemId: receipt.itemId,
+							kinds: ["coordination"],
+							subjectSearch: OWNER_UPDATE_SUBJECT,
+							limit: 5,
+							...(cursor ? { cursor } : {}),
+						}),
+					],
+					receipt.session,
+					receipt.executorKey,
+				);
+				for (const { request } of listed.data ?? []) {
+					if (
+						typeof request?.id !== "string" ||
+						typeof request.version !== "number" ||
+						request.subject !== OWNER_UPDATE_SUBJECT
+					)
+						continue;
+					await this.call(
+						[
+							"work",
+							"interaction-respond",
+							request.id,
+							"--input",
+							JSON.stringify({
+								expectedRequestVersion: request.version,
+								responseKind: "coordination_update",
+								resolvesRequest: false,
+								body,
+							}),
+						],
+						receipt.session,
+						receipt.executorKey,
+					);
+					acknowledged++;
+				}
+				if (!listed.hasMore || !listed.nextCursor) break;
+				cursor = listed.nextCursor;
+			}
+		} catch (error) {
+			if (transientReadFailure(error)) throw error;
+			this.log(
+				"owner-update-acknowledgment-failed",
+				receipt.itemId,
+				String(error).slice(0, 400),
+			);
+		}
+		this.log(
+			"owner-update-acknowledged",
+			receipt.itemId,
+			`${acknowledged} owner update(s) arrived after the agent finished Attempt ${receipt.attemptId}; recorded as unread`,
+		);
 	}
 	private async complete(receipt: Receipt, recovered = false) {
 		if (receipt.phase !== "settled" || receipt.outcome !== "succeeded") return;

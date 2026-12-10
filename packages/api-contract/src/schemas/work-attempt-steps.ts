@@ -68,11 +68,14 @@ export const WorkAttemptMessageSenderTypeSchema = z.enum([
 	"external_agent",
 ]);
 
+/** Longest run message body a runner receives or a person sends. */
+export const WORK_ATTEMPT_MESSAGE_BODY_MAX = 4_000;
+
 /** A message as the runner receives it with its step report. */
 export const WorkAttemptPendingMessageSchema = z.object({
 	id: z.uuid(),
 	kind: WorkAttemptMessageKindSchema,
-	body: z.string().max(4_000),
+	body: z.string().max(WORK_ATTEMPT_MESSAGE_BODY_MAX),
 	senderType: WorkAttemptMessageSenderTypeSchema,
 	senderId: z.string().min(1).max(300),
 	interrupt: z
@@ -272,7 +275,7 @@ export const SendWorkAttemptMessageInputSchema = z.strictObject({
 		.string()
 		.trim()
 		.min(1)
-		.max(4_000)
+		.max(WORK_ATTEMPT_MESSAGE_BODY_MAX)
 		.describe(
 			"The follow-up for the agent. It is applied after the agent's current turn ends, unless interrupt is set.",
 		),

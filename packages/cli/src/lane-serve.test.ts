@@ -285,6 +285,7 @@ function fixture({
 		proofError: undefined as Error | undefined,
 		settlementError: undefined as Error | undefined,
 		closeoutRefusal: undefined as Error | undefined,
+		ownerUpdates: [] as Record<string, unknown>[],
 		evidenceError: undefined as Error | undefined,
 		evidence: {
 			data: [] as Record<string, unknown>[],
@@ -558,6 +559,10 @@ function fixture({
 				};
 			else if (verb === "interaction-create")
 				response = { id: "fictional-request" };
+			else if (verb === "interaction-list")
+				response = {
+					data: control.ownerUpdates.map((request) => ({ request })),
+				};
 			else if (verb === "get")
 				response = {
 					workItem: {
@@ -4168,6 +4173,60 @@ describe("dispatcher admission", () => {
 			failure: { step: "settlement_refused" },
 		});
 		expect(saved.laneResult).toBeUndefined();
+	});
+
+	it.each([
+		["acknowledges a late owner update once and keeps the outcome", false],
+		["settles failed when the owner update still holds closeout", true],
+	])("%s", async (_name, persistent) => {
+		// 9-10 Dec 2026: owner comments that arrived after the agent finished
+		// held closeout, and five Work Items retried it every few minutes.
+		const { dispatcher, items, control, events, releases } = fixture();
+		items.splice(1);
+		control.ownerUpdates = [
+			{
+				id: "fictional-owner-update",
+				version: 1,
+				subject: "Acknowledge the owner update before closeout",
+			},
+		];
+		const refusal = new CliReadError(
+			'Tedix CLI read failed (exit 2): {"message":"MCP tool error: CONFLICT: NOT_READY: Read the current Work context and explicitly acknowledge its owner-update Interactions before closeout. Delivery is not acknowledgment."}',
+		);
+		Object.defineProperty(control, "settlementError", {
+			get: () =>
+				persistent ||
+				!events.some((event) => event.verb === "interaction-respond")
+					? events.filter((event) => event.verb === "settle").length <= 2
+						? refusal
+						: undefined
+					: undefined,
+		});
+		await dispatcher.tick();
+		await until(() => releases.length === 1);
+		releases[0]!();
+		await dispatcher.drain();
+		const settles = events.filter((event) => event.verb === "settle");
+		const answers = events.filter(
+			(event) => event.verb === "interaction-respond",
+		);
+		expect(answers).toHaveLength(1);
+		expect(answers[0]!.args).toContain("fictional-owner-update");
+		expect(answers[0]!.env.TEDIX_AGENT_SESSION).toBe(
+			settles[0]!.env.TEDIX_AGENT_SESSION,
+		);
+		expect(answers[0]!.input).toMatchObject({
+			expectedRequestVersion: 1,
+			responseKind: "coordination_update",
+			resolvesRequest: false,
+			body: expect.stringContaining("did not read or act on this update"),
+		});
+		const outcome = (index: number) =>
+			settles[index]!.args[settles[index]!.args.indexOf("--outcome") + 1];
+		expect(settles).toHaveLength(persistent ? 3 : 2);
+		expect(outcome(settles.length - 1)).toBe(
+			persistent ? "failed" : outcome(0),
+		);
 	});
 
 	it("settles the Attempt when only the Work closeout is refused", async () => {
