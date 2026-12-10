@@ -53,6 +53,7 @@ export function registerThemeArtifactTools(
 			title: "Provision Theme Artifact Repo",
 			description:
 				"Create or read the tenant's Cloudflare Artifacts Git repo and mint a short-lived Git token for editable theme source handoff. " +
+				"Handing out a token asks a person. To only read the source, use read_theme_artifact_head, read_theme_artifact_file, read_theme_artifact_log and read_theme_artifact_diff instead; they need no token and no approval. " +
 				"The repo is for agent/operator authoring and review; site styling ships through stage_theme and theme_deploy. " +
 				"Pass seedFromSandbox:true with scope:'write' to start a pollable seed job that pushes the current sandbox theme source into the repo.",
 			inputSchema: schema(
