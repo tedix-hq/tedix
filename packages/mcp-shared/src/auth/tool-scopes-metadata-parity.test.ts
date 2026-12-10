@@ -598,7 +598,6 @@ describe("shared persisted-tool namespace resolution", () => {
 		["items", "mcp:apps.read"],
 		["listings", "mcp:apps.read"],
 		["model", "mcp:apps.read"],
-		["plugins", "mcp:apps.read"],
 		["seo", "mcp:apps.read"],
 		["snapshots", "mcp:apps.read"],
 		["widget", "mcp:apps.read"],

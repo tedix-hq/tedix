@@ -614,8 +614,6 @@ export const NON_TENANT_BY_CONSTRUCTION: Record<string, string> = {
 		"Descope MCP servers and Resources are project-global provider records; callers separately bind them to a tenant-owned app through an exact canonical audience or stored D1 ownership reference.",
 	loadExistingStaticOAuthProvider:
 		"Descope outbound-app definitions are project-global provider records; initiateConnection first proves the exact provider is referenced by the caller organization before loading it.",
-	getPluginById:
-		"tedi_plugins is the global marketplace registry; per-tenant installs are scoped separately.",
 	getProviderModelRateReceipt:
 		"provider_model_rate_versions holds platform-global provider evidence with no organization column; readProviderModelRateReceipt first requires an admitted Check Attempt whose system policy lists the exact rate version id.",
 	getTemplateById:

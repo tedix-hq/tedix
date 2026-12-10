@@ -245,9 +245,6 @@ export const apiRouter = {
 	appGating: lazyRouter(() =>
 		import("./app-gating").then((m) => m.appGatingContractRouter),
 	),
-	plugins: lazyRouter(() =>
-		import("./plugins").then((m) => m.pluginsContractRouter),
-	),
 	mcpHealth: lazyRouter(() =>
 		import("./mcp-health").then((m) => m.mcpHealthContractRouter),
 	),

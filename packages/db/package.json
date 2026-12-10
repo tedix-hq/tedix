@@ -233,7 +233,6 @@
 		"./queries/skill-schedules": "./src/queries/skill-schedules.ts",
 		"./queries/skill-run-artifacts": "./src/queries/skill-run-artifacts.ts",
 		"./queries/skill-run-epochs": "./src/queries/skill-run-epochs.ts",
-		"./queries/plugins": "./src/queries/plugins.ts",
 		"./queries/audit": "./src/queries/audit.ts",
 		"./queries/audit-delivery": "./src/queries/audit-delivery.ts",
 		"./queries/personal-request-consent": "./src/queries/personal-request-consent.ts",

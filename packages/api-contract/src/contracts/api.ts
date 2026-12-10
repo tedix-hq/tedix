@@ -82,7 +82,6 @@ import { orgUsageContract } from "./org-usage";
 import { decisionGraphContract } from "./decision-graph";
 import { organizationPurposeContract } from "./organization-purpose";
 import { organizationsContract } from "./organizations";
-import { pluginsContract } from "./plugins";
 import { projectsContract } from "./projects";
 import { rationaleRecordsContract } from "./rationale-records";
 import { roleTemplatesContract } from "./role-templates";
@@ -208,9 +207,6 @@ export const apiContract = oc.route({ prefix: "/v1" }).router({
 
 	// App gating (eligibility checking for apps and tools)
 	appGating: appGatingContract,
-
-	// Plugin system (marketplace, installation, events)
-	plugins: pluginsContract,
 
 	// MCP payments (read-only x402 requirement/settlement ledger)
 	mcpPayments: mcpPaymentsContract,

@@ -176,15 +176,6 @@ import {
 	findOpenCmsTemplateUpstreamWork,
 } from "./cms-template-upstream";
 
-import { tediPlugins } from "../schema/plugins";
-import {
-	createPluginInstall,
-	getPluginInstall,
-	updatePluginInstall,
-	createPluginEvent,
-	listPluginEvents,
-	listPlugins,
-} from "./plugins";
 import { userConfigs } from "../schema/user-configs";
 import {
 	savePushConfig,
@@ -1340,53 +1331,6 @@ for (const store of stores) {
 					"Absent",
 				),
 			).toBeNull();
-		});
-
-		it("paginates plugin installs and events with isolated JSON values", async () => {
-			await db.insert(coreTable(db, tediPlugins)).values({
-				id: "parity-plugin",
-				slug: "parity-plugin",
-				name: "ÄLPHA plugin",
-				type: "tool",
-				version: "1.0",
-				manifest: { nested: [true] },
-			});
-			expect(await listPlugins(db, { query: "Älpha" })).toMatchObject({
-				total: 1,
-				data: [{ manifest: { nested: [true] } }],
-			});
-			expect(await listPlugins(db, { query: "älpha" })).toMatchObject({
-				total: 0,
-				data: [],
-			});
-			await createPluginInstall(db, {
-				id: "parity-install",
-				orgId: "org",
-				pluginId: "parity-plugin",
-				config: { enabled: true },
-			});
-			expect(
-				await getPluginInstall(db, "parity-install", "other"),
-			).toBeUndefined();
-			expect(
-				await updatePluginInstall(db, "parity-install", {
-					config: { nested: [null, true] },
-				}),
-			).toMatchObject({ config: { nested: [null, true] } });
-			await createPluginEvent(db, {
-				id: "parity-event",
-				orgId: "org",
-				pluginId: "parity-plugin",
-				eventType: "read",
-				payload: { input: [1] },
-			});
-			expect(
-				await listPluginEvents(db, { orgId: "org", pluginId: "parity-plugin" }),
-			).toMatchObject({ total: 1, data: [{ payload: { input: [1] } }] });
-			expect(await listPluginEvents(db, { orgId: "other" })).toEqual({
-				total: 0,
-				data: [],
-			});
 		});
 
 		it("deletes push subscription sets once while keeping other tenants and active visibility", async () => {

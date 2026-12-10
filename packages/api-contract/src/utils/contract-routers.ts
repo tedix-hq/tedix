@@ -84,7 +84,6 @@ import { providerEventsContract } from "../contracts/provider-events";
 import { personalResourceDelegationsContract } from "../contracts/personal-resource-delegations";
 import { calendarCoordinatorContract } from "../contracts/calendar-coordinator";
 import { modelCatalogContract } from "../contracts/model-catalog";
-import { pluginsContract } from "../contracts/plugins";
 import { projectsContract } from "../contracts/projects";
 import { rationaleRecordsContract } from "../contracts/rationale-records";
 import { roleTemplatesContract } from "../contracts/role-templates";
@@ -199,7 +198,6 @@ export const ROUTERS: Record<string, unknown> = {
 	modelCatalog: modelCatalogContract,
 	organizationPurpose: organizationPurposeContract,
 	decisionGraph: decisionGraphContract,
-	plugins: pluginsContract,
 	projects: projectsContract,
 	rationaleRecords: rationaleRecordsContract,
 	roleTemplates: roleTemplatesContract,

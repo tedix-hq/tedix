@@ -359,7 +359,6 @@ const NAMESPACE_SCOPE_FALLBACKS: Record<string, string> = {
 	items: "mcp:apps",
 	listings: "mcp:apps",
 	model: "mcp:apps",
-	plugins: "mcp:apps",
 	seo: "mcp:apps",
 	snapshots: "mcp:apps",
 	widget: "mcp:apps",
