@@ -57,7 +57,7 @@ const SHARED_LOCKED_PLUGIN_FILES = [
 	"src/plugins/tedix-site-builder/admin.tsx",
 ] as const;
 
-// Registered only by sites built from the retired Tedix marketing starter.
+// The Landing site keeps its publication checks after moving starters.
 const HOMEPAGE_POLICY_PLUGIN: PluginContract = {
 	id: "tedix-homepage-policy",
 	format: "standard",
@@ -68,6 +68,7 @@ const HOMEPAGE_POLICY_PLUGIN: PluginContract = {
 };
 
 const LOCKED_PLUGIN_CONTRACTS: readonly PluginContract[] = [
+	HOMEPAGE_POLICY_PLUGIN,
 	{
 		id: "tedix-seo-aeo",
 		format: "standard",
@@ -222,10 +223,13 @@ export function extractPluginDescriptors(
 	const descriptors = new Map<string, PluginDescriptor>();
 	const file = parseModule(path, source);
 
-	const visit = (node: AstNode) => {
+	const visit = (node: AstNode, landingOnly = false) => {
 		if (node.type === "ObjectExpression") {
 			const id = stringLiteralValue(propertyInitializer(node, "id"));
 			if (id) {
+				if (id === HOMEPAGE_POLICY_PLUGIN.id && !landingOnly) {
+					throw new Error(`${path}: ${id} must be scoped to tedix-landing`);
+				}
 				if (
 					((node.properties ?? []) as unknown[]).some(
 						(property) =>
@@ -245,7 +249,22 @@ export function extractPluginDescriptors(
 				});
 			}
 		}
-		for (const child of childNodes(node)) visit(child);
+		const test = node.test;
+		const isLandingCondition =
+			node.type === "ConditionalExpression" &&
+			isAstNode(test) &&
+			test.type === "BinaryExpression" &&
+			test.operator === "===" &&
+			isAstNode(test.left) &&
+			test.left.type === "Identifier" &&
+			test.left.name === "cmsDatabaseName" &&
+			stringValue(test.right) === "tedix-landing";
+		for (const child of childNodes(node)) {
+			visit(
+				child,
+				landingOnly || (isLandingCondition && child === node.consequent),
+			);
+		}
 	};
 
 	visit(file);
@@ -425,18 +444,6 @@ async function main(): Promise<void> {
 	const marketingSnapshotFailures = LOCKED_PLUGIN_CONTRACTS.flatMap(
 		(contract) => compareDescriptor(marketingSnapshotDescriptors, contract),
 	);
-	if (
-		starterDescriptors.has(HOMEPAGE_POLICY_PLUGIN.id) ||
-		marketingDescriptors.has(HOMEPAGE_POLICY_PLUGIN.id)
-	)
-		starterFailures.push("homepage policy must not be registered in a starter");
-	if (
-		snapshotDescriptors.has(HOMEPAGE_POLICY_PLUGIN.id) ||
-		marketingSnapshotDescriptors.has(HOMEPAGE_POLICY_PLUGIN.id)
-	)
-		snapshotFailures.push(
-			"homepage policy must not be registered in a starter snapshot",
-		);
 	const declaredAccessFailures = LOCKED_PLUGIN_CONTRACTS.flatMap((contract) => {
 		const derived = capabilitiesToDeclaredAccess(contract.capabilities, []);
 		return stable(canonicalizeDeclaredAccess(derived)) ===
@@ -444,17 +451,6 @@ async function main(): Promise<void> {
 			? []
 			: [`${contract.id} derives ${stable(derived)}`];
 	});
-	const homepageAccess = capabilitiesToDeclaredAccess(
-		HOMEPAGE_POLICY_PLUGIN.capabilities,
-		[],
-	);
-	if (
-		stable(canonicalizeDeclaredAccess(homepageAccess)) !==
-		stable(canonicalizeDeclaredAccess(HOMEPAGE_POLICY_PLUGIN.declaredAccess))
-	)
-		declaredAccessFailures.push(
-			`${HOMEPAGE_POLICY_PLUGIN.id} derives ${stable(homepageAccess)}`,
-		);
 
 	const checks: Check[] = [
 		{

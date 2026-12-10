@@ -96,6 +96,24 @@ describe("plugin descriptor extraction", () => {
 			/p\.ts: plugin descriptor a contains a spread/,
 		);
 	});
+
+	test("requires the homepage policy to be in the Landing-only branch", () => {
+		const policy = '{ id: "tedix-homepage-policy" }';
+		const condition = 'cmsDatabaseName === "tedix-landing"';
+		const allowed = `const plugins = [...(${condition} ? [${policy}] : [])];`;
+		expect(
+			extractPluginDescriptors("p.mjs", allowed).has("tedix-homepage-policy"),
+		).toBe(true);
+
+		for (const source of [
+			`const plugins = [${policy}];`,
+			`const plugins = [...(${condition} ? [] : [${policy}])];`,
+		]) {
+			expect(() => extractPluginDescriptors("p.mjs", source)).toThrow(
+				"tedix-homepage-policy must be scoped to tedix-landing",
+			);
+		}
+	});
 });
 
 describe("snapshot file extraction", () => {
