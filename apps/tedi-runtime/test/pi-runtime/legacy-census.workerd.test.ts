@@ -42,10 +42,12 @@ describe("legacy census", () => {
 		expect(result).toEqual({
 			receiver: "agent",
 			lifecycleStarted: false,
+			legacyFacetWakeRowCount: 1,
 			predicates: {
 				thinkScheduledTasks: true,
 				maintenanceLegacyUncancelled: true,
 				declaredScheduleRows: true,
+				legacyFacetWakeRows: true,
 				unimportedLegacyHistory: true,
 				// judge:b has parent history and no completed facet turn.
 				preCutoverFacetHistory: true,
@@ -69,10 +71,13 @@ describe("legacy census", () => {
 				{ ...facets[1]!, turnCount: 1 },
 			],
 		});
-		expect((await stub.census()).predicates).toEqual({
+		const result = await stub.census();
+		expect(result.legacyFacetWakeRowCount).toBe(0);
+		expect(result.predicates).toEqual({
 			thinkScheduledTasks: false,
 			maintenanceLegacyUncancelled: false,
 			declaredScheduleRows: false,
+			legacyFacetWakeRows: false,
 			unimportedLegacyHistory: false,
 			preCutoverFacetHistory: false,
 		});

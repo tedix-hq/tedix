@@ -50,6 +50,8 @@ export const LEGACY_CENSUS_PREDICATES = [
 	 * An upper bound: the D1 half of that history is not read here.
 	 */
 	"preCutoverFacetHistory",
+	/** (6) A pre-0.35 facet wake still needs the Agents patch migration. */
+	"legacyFacetWakeRows",
 ] as const;
 export type LegacyCensusPredicate = (typeof LEGACY_CENSUS_PREDICATES)[number];
 
@@ -68,6 +70,7 @@ export interface LegacyObjectCensus {
 	receiver: "agent" | "inert";
 	/** True when the object was already running before the census reached it. */
 	lifecycleStarted: boolean;
+	legacyFacetWakeRowCount: number | null;
 	predicates: Partial<Record<LegacyCensusPredicate, boolean>>;
 	/** Predicates whose storage could not be read; absent from `predicates`. */
 	unreadable: LegacyCensusPredicate[];
@@ -162,6 +165,7 @@ interface FacetRow {
 }
 
 interface ParentRead {
+	legacyFacetWakeRowCount: number | null;
 	predicates: Partial<Record<LegacyCensusPredicate, boolean>>;
 	unreadable: LegacyCensusPredicate[];
 	sessionKeys: Set<string> | null;
@@ -214,6 +218,22 @@ export function readParentLegacyCensus(storage: CensusStorage): ParentRead {
 				DECLARED_TASK_CALLBACK,
 			),
 	);
+	let legacyFacetWakeRowCount: number | null = null;
+	record("legacyFacetWakeRows", () => {
+		const prefix = "cf-agents:facet-lifecycle:";
+		legacyFacetWakeRowCount = tables.has("cf_agents_jobs")
+			? storage.sql
+					.exec<{ count: number }>(
+						"SELECT count(*) AS count FROM cf_agents_jobs WHERE capability = ? AND fn = ? AND substr(id, 1, ?) = ?",
+						"dynamic-agents",
+						"facet-lifecycle-alarm",
+						prefix.length,
+						prefix,
+					)
+					.one().count
+			: 0;
+		return legacyFacetWakeRowCount > 0;
+	});
 	const sessionKeys = attempt(() => {
 		if (!tables.has("session_entries")) return new Set<string>();
 		const rows = storage.sql
@@ -241,6 +261,7 @@ export function readParentLegacyCensus(storage: CensusStorage): ParentRead {
 		return rows.map((row) => ({ className: row.class, name: row.name }));
 	});
 	return {
+		legacyFacetWakeRowCount,
 		predicates,
 		unreadable,
 		sessionKeys: sessionKeys.ok ? sessionKeys.value : null,
@@ -333,6 +354,7 @@ export function censusLegacyObject(
 		return {
 			receiver,
 			lifecycleStarted,
+			legacyFacetWakeRowCount: parent.legacyFacetWakeRowCount,
 			predicates,
 			unreadable,
 			facetsInspected: results.length,
@@ -365,6 +387,7 @@ export interface LegacyCensusPageResult {
 	/** Objects with at least one predicate it could not read. */
 	partial: number;
 	counts: Record<LegacyCensusPredicate, number>;
+	legacyFacetWakeRowCount: number;
 	/** Objects for which any readable predicate is true. */
 	union: number;
 	unreadableByPredicate: Record<LegacyCensusPredicate, number>;
@@ -392,6 +415,7 @@ export function aggregateLegacyCensus(
 		lifecycleStarted: 0,
 		partial: 0,
 		counts: zeroCounts(),
+		legacyFacetWakeRowCount: 0,
 		union: 0,
 		unreadableByPredicate: zeroCounts(),
 		facets: { inspected: 0, unreadable: 0 },
@@ -402,6 +426,7 @@ export function aggregateLegacyCensus(
 			continue;
 		}
 		page.inspected += 1;
+		page.legacyFacetWakeRowCount += object.legacyFacetWakeRowCount ?? 0;
 		if (object.receiver === "inert") page.inert += 1;
 		if (object.lifecycleStarted) page.lifecycleStarted += 1;
 		if (object.unreadable.length > 0) page.partial += 1;

@@ -800,6 +800,8 @@ const LegacyCensusCountsSchema = z.object({
 	maintenanceLegacyUncancelled: z.number().int().nonnegative(),
 	declaredScheduleRows: z.number().int().nonnegative(),
 	preCutoverFacetHistory: z.number().int().nonnegative(),
+	// Older runtime deployments do not report the wake predicate.
+	legacyFacetWakeRows: z.number().int().nonnegative().optional(),
 });
 export const TediLegacyCensusResponseSchema = z.object({
 	ok: z.literal(true),
@@ -814,6 +816,7 @@ export const TediLegacyCensusResponseSchema = z.object({
 		lifecycleStarted: z.number().int().nonnegative(),
 		partial: z.number().int().nonnegative(),
 		counts: LegacyCensusCountsSchema,
+		legacyFacetWakeRowCount: z.number().int().nonnegative().optional(),
 		union: z.number().int().nonnegative(),
 		unreadableByPredicate: LegacyCensusCountsSchema,
 		facets: z.object({

@@ -92,6 +92,9 @@ export class LegacyCensusParentFixture extends DurableObject<Cloudflare.Env> {
 			sql.exec(
 				"INSERT INTO cf_agents_jobs VALUES ('old', 'scheduler', '_runDeclaredScheduledTask', 1, '{}')",
 			);
+			sql.exec(
+				"INSERT INTO cf_agents_jobs VALUES ('cf-agents:facet-lifecycle:example', 'dynamic-agents', 'facet-lifecycle-alarm', 1, '{}')",
+			);
 		}
 		for (const facet of input.facets) {
 			sql.exec(

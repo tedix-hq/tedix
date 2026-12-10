@@ -37,6 +37,8 @@ function isObjectCensus(value: unknown): value is LegacyObjectCensus {
 	return (
 		(v.receiver === "agent" || v.receiver === "inert") &&
 		typeof v.lifecycleStarted === "boolean" &&
+		(v.legacyFacetWakeRowCount === null ||
+			Number.isSafeInteger(v.legacyFacetWakeRowCount)) &&
 		!!predicates &&
 		typeof predicates === "object" &&
 		Object.entries(predicates).every(
