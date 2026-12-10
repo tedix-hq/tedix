@@ -6,6 +6,7 @@ import type { WorkDashboardConfig } from "@tedix/api-contract/schemas/os-work-da
 import type { WorkMapSignalKind } from "@tedix/api-contract/schemas/work-map";
 import { useEffect, useMemo, useState } from "react";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { Meter } from "@/components/kumo/meter";
 import { SectionTitle } from "@/components/kumo/page";
@@ -156,6 +157,7 @@ export function WorkDashboardApp({
 			? scope.projectId
 			: undefined;
 	const [now, setNow] = useState(() => Date.now());
+	const [showAllEpics, setShowAllEpics] = useState(false);
 	useEffect(() => {
 		const timer = setInterval(() => setNow(Date.now()), 15_000);
 		return () => clearInterval(timer);
@@ -215,17 +217,16 @@ export function WorkDashboardApp({
 					? epic.objectiveId === scope.objectiveId
 					: true,
 		);
-		return rows
-			.sort(
-				(a, b) =>
-					(a.targetResolutionAt ?? "9999").localeCompare(
-						b.targetResolutionAt ?? "9999",
-					) || a.title.localeCompare(b.title),
-			)
-			.slice(0, EPIC_LIMIT);
+		return rows.sort(
+			(a, b) =>
+				(a.targetResolutionAt ?? "9999").localeCompare(
+					b.targetResolutionAt ?? "9999",
+				) || a.title.localeCompare(b.title),
+		);
 	}, [cases.data, scope]);
+	const shownEpics = showAllEpics ? epics : epics.slice(0, EPIC_LIMIT);
 	const epicDetails = useQueries({
-		queries: epics.map((epic) => ({
+		queries: shownEpics.map((epic) => ({
 			...osQuery.workItems.getCase.queryOptions({
 				input: { caseId: epic.id, itemLimit: 100 },
 			}),
@@ -442,7 +443,7 @@ export function WorkDashboardApp({
 					<Text tone="secondary">No open work groups here.</Text>
 				) : (
 					<ul className="grid gap-2">
-						{epics.map((epic, index) => {
+						{shownEpics.map((epic, index) => {
 							const ids = epicDetails[index]?.data?.items.data ?? [];
 							const total = ids.length;
 							const open = ids.filter((row) =>
@@ -489,6 +490,17 @@ export function WorkDashboardApp({
 						})}
 					</ul>
 				)}
+				{epics.length > EPIC_LIMIT ? (
+					<div>
+						<Button
+							variant="secondary"
+							className="min-h-11"
+							onClick={() => setShowAllEpics(!showAllEpics)}
+						>
+							{showAllEpics ? "Show fewer" : `Show all ${epics.length}`}
+						</Button>
+					</div>
+				) : null}
 			</section>
 
 			<section aria-labelledby="dash-running" className="grid gap-2">
