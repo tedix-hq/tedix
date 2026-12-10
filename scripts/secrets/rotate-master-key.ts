@@ -36,7 +36,7 @@ import {
 	encryptTediSecret,
 	splitMasterKeys,
 } from "../../packages/db/src/utils/secrets-encryption";
-import { remoteD1CfQuery } from "../lib/remote-d1.ts";
+import { remoteD1CfQuery, remoteDatabaseId } from "../lib/remote-d1.ts";
 
 // ---------------------------------------------------------------------------
 // Table inventory: every column holding a master-key-encrypted value, with the
@@ -381,34 +381,6 @@ export function defaultDatabaseFromConfig(configPath: string): string {
 	const binding = parsed.d1_databases?.[0]?.binding;
 	if (!binding) throw new Error(`${configPath} declares no d1_databases`);
 	return binding;
-}
-
-export function remoteDatabaseId(configPath: string, database: string): string {
-	const uuid =
-		/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-	let id = database;
-	if (!uuid.test(database)) {
-		const parsed = parseJsonc(readFileSync(configPath, "utf8")) as {
-			d1_databases?: {
-				binding?: string;
-				database_name?: string;
-				database_id?: string;
-			}[];
-		};
-		const matches = parsed.d1_databases?.filter(
-			(entry) => entry.binding === database || entry.database_name === database,
-		);
-		if (matches?.length !== 1) {
-			throw new Error(
-				`${configPath} must declare exactly one D1 target for ${database}`,
-			);
-		}
-		id = matches[0]?.database_id ?? "";
-	}
-	if (!uuid.test(id) || id === "00000000-0000-0000-0000-000000000000") {
-		throw new Error("Remote rotation requires a configured D1 database UUID");
-	}
-	return id;
 }
 
 export function localRotationCommand(

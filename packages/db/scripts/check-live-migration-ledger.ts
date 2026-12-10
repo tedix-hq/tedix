@@ -6,8 +6,12 @@ import {
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseWranglerJson, runWrangler } from "./wrangler-command";
+import { parseWranglerJson, type runWrangler } from "./wrangler-command";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import {
+	remoteD1CfQuerySync,
+	remoteDatabaseId,
+} from "../../../scripts/lib/remote-d1";
 
 // Resolve the installation's database through its explicit Wrangler binding.
 export const D1_DATABASE_NAME = "DB";
@@ -18,7 +22,7 @@ const DB_ROOT = path.resolve(
 	"..",
 );
 const MANIFEST_PATH = path.join(DB_ROOT, "migration-integrity.json");
-const D1_CPU_RESET_CODE = /(?:code:\s*7429|\[code:\s*7429\])/i;
+const D1_CPU_RESET_CODE = /\bcode"?\s*:\s*7429\b/i;
 const D1_LEDGER_READ_ATTEMPTS = 4;
 
 function waitSynchronously(delayMs: number): void {
@@ -101,30 +105,50 @@ export function readMigrationManifest(
 	return parseMigrationIntegrityManifest(readFileSync(manifestPath, "utf8"));
 }
 
+export function readInstallationD1(sql: string): unknown {
+	const databaseId = remoteDatabaseId(
+		path.join(DB_ROOT, "wrangler.jsonc"),
+		D1_DATABASE_NAME,
+	);
+	return remoteD1CfQuerySync({
+		databaseId,
+		sql,
+		env: {
+			...process.env,
+			CLOUDFLARE_ACCOUNT_ID:
+				process.env.CLOUDFLARE_ACCOUNT_ID?.trim() ||
+				process.env.CF_ACCOUNT_ID?.trim(),
+		},
+	});
+}
+
 export function checkLiveMigrationLedger(options: {
 	allowPending: boolean;
 	run?: typeof runWrangler;
 	manifest?: MigrationIntegrityManifest;
 }): { appliedCount: number; pending: string[] } {
 	const manifest = options.manifest ?? readMigrationManifest();
-	const command = options.run ?? runWrangler;
-	const stdout = withD1LedgerReadRetry(() =>
+	const sql = `SELECT name FROM ${D1_MIGRATIONS_TABLE} ORDER BY id`;
+	const command = options.run;
+	const payload = withD1LedgerReadRetry(() => {
+		if (!command) return readInstallationD1(sql);
 		// remote-d1: runWrangler audits this argv before executing it.
-		command([
-			"d1",
-			"execute",
-			D1_DATABASE_NAME,
-			"--remote",
-			"--config",
-			"wrangler.jsonc",
-			"--command",
-			`SELECT name FROM ${D1_MIGRATIONS_TABLE} ORDER BY id`,
-			"--json",
-		]),
-	);
-	const applied = parseAppliedMigrationNames(
-		parseWranglerJson(stdout, "D1 migration ledger query"),
-	);
+		return parseWranglerJson(
+			command([
+				"d1",
+				"execute",
+				D1_DATABASE_NAME,
+				"--remote",
+				"--config",
+				"wrangler.jsonc",
+				"--command",
+				sql,
+				"--json",
+			]),
+			"D1 migration ledger query",
+		);
+	});
+	const applied = parseAppliedMigrationNames(payload);
 	return compareMigrationLedger(
 		manifest.migrations.map(({ name }) => name),
 		applied,

@@ -17,10 +17,11 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse as parseJsonc } from "jsonc-parser";
 
 export const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 export const D1_AUDIT_LOG_ENV = "TEDIX_D1_AUDIT_LOG";
@@ -208,7 +209,7 @@ function remoteD1ExecuteArgv(options: {
 }
 
 /** `cf d1 query <uuid> --sql <sql>` argv for the pinned project `cf` binary. */
-function cfD1QueryArgv(options: { databaseId: string }): string[] {
+function cfD1QueryArgv(options: { databaseId: string }): [string, ...string[]] {
 	return [projectBin("cf"), "d1", "query", options.databaseId, "--sql"];
 }
 
@@ -288,16 +289,42 @@ export async function remoteD1Execute(
 	return parseD1JsonEnvelope(stdout, "wrangler d1 execute");
 }
 
-/**
- * Run one remote statement through the pinned `cf d1 query` (Cloudflare REST
- * under the hood), audited. Takes the database UUID directly.
- */
-export async function remoteD1CfQuery(options: {
+export function remoteDatabaseId(configPath: string, database: string): string {
+	const uuid =
+		/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+	let id = database;
+	if (!uuid.test(database)) {
+		const parsed = parseJsonc(readFileSync(configPath, "utf8")) as {
+			d1_databases?: {
+				binding?: string;
+				database_name?: string;
+				database_id?: string;
+			}[];
+		};
+		const matches = parsed.d1_databases?.filter(
+			(entry) => entry.binding === database || entry.database_name === database,
+		);
+		if (matches?.length !== 1) {
+			throw new Error(
+				`${configPath} must declare exactly one D1 target for ${database}`,
+			);
+		}
+		id = matches[0]?.database_id ?? "";
+	}
+	if (!uuid.test(id) || id === "00000000-0000-0000-0000-000000000000") {
+		throw new Error("Remote query requires a configured D1 database UUID");
+	}
+	return id;
+}
+
+interface CfQueryOptions {
 	databaseId: string;
 	sql: string;
 	caller?: string;
 	env?: NodeJS.ProcessEnv;
-}): Promise<RemoteD1StatementResult[]> {
+}
+
+function auditedCfQuery(options: CfQueryOptions): [string, ...string[]] {
 	recordRemoteD1Audit(
 		{
 			transport: "cf-d1-query",
@@ -307,10 +334,32 @@ export async function remoteD1CfQuery(options: {
 		},
 		options.env ?? process.env,
 	);
-	const stdout = await collectStdout([...cfD1QueryArgv(options), options.sql], {
+	return [...cfD1QueryArgv(options), options.sql];
+}
+
+/** Run one remote statement through the project-installed cf CLI. */
+export async function remoteD1CfQuery(
+	options: CfQueryOptions,
+): Promise<RemoteD1StatementResult[]> {
+	const stdout = await collectStdout(auditedCfQuery(options), {
 		env: options.env ?? process.env,
 	});
 	return parseD1JsonEnvelope(stdout, "cf d1 query");
+}
+
+export function remoteD1CfQuerySync(
+	options: CfQueryOptions,
+): RemoteD1StatementResult[] {
+	const [command, ...args] = auditedCfQuery(options);
+	const result = spawnSync(command, args, {
+		encoding: "utf8",
+		env: options.env ?? process.env,
+		maxBuffer: MAX_BUFFER,
+	});
+	if (result.error) throw result.error;
+	if (result.status !== 0)
+		throw new Error(`cf d1 query failed: ${result.stderr || result.stdout}`);
+	return parseD1JsonEnvelope(result.stdout, "cf d1 query");
 }
 
 export interface RemoteD1RestResult {

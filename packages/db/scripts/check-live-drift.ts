@@ -5,23 +5,12 @@
  * A DETECTED difference fails closed. A FAILURE TO OBTAIN A VERDICT does not,
  * and that distinction is the point of this file.
  *
- * This does not use `drizzle-kit push --explain`. It started because
- * drizzle-kit 1.0.0-rc.4 could not introspect an index built over an
- * expression and aborted the whole pull. 1.0.0-rc.5 (the pinned version)
- * pulls both an expression unique index (`coalesce(attempt_id, "")`) and a
- * partial index (checked 26 Oct 2026), so that reason is gone; this path
- * stays because it reuses the migration's own Wrangler transport and
- * reports UNVERIFIED and ACKNOWLEDGED outcomes that a push diff cannot.
- *
- * Both sides are instead read the way SQLite describes a schema —
- * `sqlite_master` + `pragma_table_info`:
+ * The checker reports UNVERIFIED and ACKNOWLEDGED outcomes that a schema
+ * push diff cannot. It compares SQLite's own schema descriptions, including
+ * expression and partial indexes:
  *
  *   expected: the reviewed migration chain replayed into an in-memory database
- *   actual:   live production D1 over `wrangler d1 execute --remote --json`
- *
- * This reuses the SAME Wrangler transport and the SAME credentials the
- * migration apply step already needs, so a run that can migrate can also
- * certify. Expression indexes are ordinary rows on this path.
+ *   actual:   live production D1 over the audited Cloudflare CLI
  *
  * UNVERIFIED REMAINS A REAL OUTCOME. A remote read that fails, a chain that
  * will not replay, or a malformed envelope all produce UNVERIFIED with the
@@ -38,7 +27,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-	D1_DATABASE_NAME,
+	readInstallationD1,
 	withD1LedgerReadRetry,
 } from "./check-live-migration-ledger";
 import { readExpectedSchema } from "./expected-schema";
@@ -57,7 +46,6 @@ import {
 	type SchemaDifference,
 	type SchemaObjectRow,
 } from "./schema-description";
-import { parseWranglerJson, runWrangler } from "./wrangler-command";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export type LiveDriftOutcome =
@@ -106,31 +94,18 @@ export function parseD1Rows(payload: unknown, context: string): unknown[] {
 	return result.results;
 }
 
-function queryLive(
-	sql: string,
-	context: string,
-	run: typeof runWrangler,
-): unknown[] {
-	const stdout = withD1LedgerReadRetry(() =>
-		// remote-d1: runWrangler audits this argv before executing it.
-		run([
-			"d1",
-			"execute",
-			D1_DATABASE_NAME,
-			"--remote",
-			"--config",
-			"wrangler.jsonc",
-			"--command",
-			sql,
-			"--json",
-		]),
+type QuerySchema = (sql: string) => unknown;
+
+function queryLive(sql: string, context: string, run: QuerySchema): unknown[] {
+	return parseD1Rows(
+		withD1LedgerReadRetry(() => run(sql)),
+		context,
 	);
-	return parseD1Rows(parseWranglerJson(stdout, context), context);
 }
 
 /** Read the live production schema. Throws when it cannot be obtained. */
 export function readLiveSchema(
-	run: typeof runWrangler = runWrangler,
+	run: QuerySchema = readInstallationD1,
 ): SchemaDescription {
 	const objectRows = queryLive(
 		SCHEMA_OBJECT_SQL,
@@ -218,7 +193,7 @@ export function classifyLiveDrift(
 }
 
 export function checkLiveDrift(
-	options: { run?: typeof runWrangler } = {},
+	options: { run?: QuerySchema } = {},
 ): LiveDriftOutcome {
 	const startedAt = Date.now();
 	let expected: SchemaDescription;
@@ -236,7 +211,7 @@ export function checkLiveDrift(
 
 	let actual: SchemaDescription;
 	try {
-		actual = readLiveSchema(options.run ?? runWrangler);
+		actual = readLiveSchema(options.run);
 	} catch (error) {
 		// Everything an owner needs to reproduce with real credentials. The CI log
 		// otherwise shows one sentence and no way to tell a credential failure
@@ -246,7 +221,7 @@ export function checkLiveDrift(
 			message:
 				`Could not read the live production schema: ${error instanceof Error ? error.message : String(error)}\n` +
 				// remote-d1: operator reproduction text, not an invocation.
-				`command: wrangler d1 execute ${D1_DATABASE_NAME} --remote --config wrangler.jsonc --json --command "<sqlite_master / pragma_table_info>" (cwd packages/db)\n` +
+				`command: cf d1 query <DB database_id from packages/db/wrangler.jsonc> --sql "<sqlite_master / pragma_table_info>"\n` +
 				`requires: CLOUDFLARE_API_TOKEN with D1:read on account ${process.env.CLOUDFLARE_ACCOUNT_ID?.trim() || process.env.CF_ACCOUNT_ID?.trim() || "<CLOUDFLARE_ACCOUNT_ID is unset>"}\n` +
 				`elapsed: ${Date.now() - startedAt}ms`,
 		};

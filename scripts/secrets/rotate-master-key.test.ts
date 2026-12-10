@@ -15,10 +15,10 @@ import {
 	ENCRYPTED_TABLES,
 	localRotationCommand,
 	parseCli,
-	remoteDatabaseId,
 	rotateAll,
 	rotateTable,
 } from "./rotate-master-key";
+import { remoteDatabaseId } from "../lib/remote-d1";
 
 const newKey = generateMasterKey();
 const oldKey = generateMasterKey();
