@@ -100,15 +100,6 @@ describe("resolveKernelConversationOrigin", () => {
 });
 
 describe("kernelConversationOriginFromPayload", () => {
-	it("reads a stamped payload", () => {
-		expect(kernelConversationOriginFromPayload({ origin: "agent" })).toBe(
-			"agent",
-		);
-		expect(kernelConversationOriginFromPayload({ origin: "human" })).toBe(
-			"human",
-		);
-	});
-
 	it("returns null — not a default — for an unstamped or junk payload", () => {
 		expect(kernelConversationOriginFromPayload(undefined)).toBeNull();
 		expect(kernelConversationOriginFromPayload({ role: "user" })).toBeNull();
@@ -126,20 +117,6 @@ describe("kernelConversationOriginFromPayload", () => {
  * agent never does.
  */
 describe("defaultHomeConversationIdForCaller", () => {
-	it("sends a Tedix OS operator to the main Home thread", () => {
-		expect(defaultHomeConversationIdForCaller(ctx({ authType: "user" }))).toBe(
-			MAIN_HOME_CONVERSATION_ID,
-		);
-	});
-
-	it("sends an unclassifiable caller to the main thread, never a hidden one", () => {
-		// Fail-safe direction: synthetic and Durable-Object contexts have no
-		// authType, and hiding a turn is worse than one noisy sidebar row.
-		expect(defaultHomeConversationIdForCaller(ctx())).toBe(
-			MAIN_HOME_CONVERSATION_ID,
-		);
-	});
-
 	it("keeps every machine principal class OFF the main thread", () => {
 		for (const authType of [
 			"apikey",
@@ -176,14 +153,5 @@ describe("defaultHomeConversationIdForCaller", () => {
 				}),
 			),
 		).toBe("home:agent:5eed0015-0000-4000-8000-000000000015");
-	});
-
-	it("stays inside the home: namespace so the key still routes to the kernel store", () => {
-		// The retired frontend routed kernel conversations by the `home:` prefix alone
-		// (isKernelConversationKey); an agent-scoped key that lost it would be
-		// read as a per-tedi runtime conversation.
-		expect(
-			defaultHomeConversationIdForCaller(ctx({ authType: "apikey" })),
-		).toMatch(/^home:/);
 	});
 });

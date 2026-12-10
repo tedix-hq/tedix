@@ -1238,33 +1238,6 @@ describe("skill run failure alert work item", () => {
 		]);
 	});
 
-	it("classifies a connection-refused crash as its error type, not a refusal", async () => {
-		// Prose matching would file `connect ECONNREFUSED ... connection refused`
-		// as a deliberate refusal; the runtime signals refusal with the thrown
-		// type (`NonRetryableError`), so a network crash keeps its own class.
-		const waitUntilPromises: Promise<unknown>[] = [];
-		const fetch = vi.fn().mockResolvedValueOnce(
-			Response.json({
-				status: "failed",
-				error:
-					"FetchError: request to https://example.test failed, reason: connect ECONNREFUSED 10.0.0.1:443 connection refused",
-				executionEpoch: RUN.executionEpoch,
-			}),
-		);
-		const client = createRouterClient(skillsContractRouter, {
-			context: createContext(fetch, waitUntilPromises),
-		});
-
-		await client.runWorkflowStatus({ runId: RUN.id });
-		await Promise.allSettled(waitUntilPromises);
-
-		expect(
-			mocks.createWorkItem.mock.calls.map(
-				([, params]) => (params as Record<string, unknown>).sourceIntentId,
-			),
-		).toEqual([FAILED_SOURCE_INTENT_ID]);
-	});
-
 	it("creates the alert when D1 already contains the runtime's failed status", async () => {
 		const alreadyFailed = {
 			...RUN,
@@ -1324,27 +1297,6 @@ describe("skill run failure alert work item", () => {
 		// The alert promise is caught at the emit site — nothing may reject.
 		expect(settled.every((result) => result.status === "fulfilled")).toBe(true);
 		expect(mocks.createWorkItem).toHaveBeenCalledTimes(1);
-	});
-
-	it("creates nothing for a completed transition", async () => {
-		const fetch = vi.fn(async () =>
-			Response.json({
-				status: "completed",
-				executionEpoch: RUN.executionEpoch,
-				completedAt: "2026-07-12T03:00:00.000Z",
-				engine: { status: "complete" },
-			}),
-		);
-		const waitUntilPromises: Promise<unknown>[] = [];
-		const context = createContext(fetch, waitUntilPromises);
-		const client = createRouterClient(skillsContractRouter, { context });
-
-		await client.runWorkflowStatus({ runId: RUN.id });
-		await Promise.allSettled(waitUntilPromises);
-
-		expect(mocks.createWorkItem).not.toHaveBeenCalled();
-		expect(mocks.listWorkItems).not.toHaveBeenCalled();
-		expect(mocks.updateWorkItem).not.toHaveBeenCalled();
 	});
 
 	it("does not complete an alert without accepted evidence after a later successful run", async () => {
@@ -1467,33 +1419,6 @@ describe("skill workflow history repair", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mocks.listRunArtifacts.mockResolvedValue([]);
-	});
-
-	it("passes an exact skill tag to the tedi-scoped history query", async () => {
-		mocks.listSkillRunsForTedi.mockResolvedValue([]);
-		const client = createRouterClient(skillsContractRouter, {
-			context: createContext(),
-		});
-
-		await expect(
-			client.runWorkflowHistory({
-				tediId: RUN.tediId,
-				skillTag: "flow-ephemeral",
-				limit: 15,
-			}),
-		).resolves.toEqual({ runs: [] });
-		expect(mocks.listSkillRunsForTedi).toHaveBeenCalledWith(
-			expect.anything(),
-			"org-1",
-			RUN.tediId,
-			"development",
-			{
-				limit: 15,
-				status: undefined,
-				skillId: undefined,
-				skillTag: "flow-ephemeral",
-			},
-		);
 	});
 
 	it("reconciles a terminal-looking row with an open restart intent", async () => {

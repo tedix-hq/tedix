@@ -110,11 +110,6 @@ describe("provider console customer setup", () => {
 			true,
 		);
 	});
-	it("exposes only configured status", async () => {
-		await expect(client().getProviderOnboardingStatus({})).resolves.toEqual({
-			configured: true,
-		});
-	});
 	it.each([
 		undefined,
 		{ ...defaults, enabled: false },

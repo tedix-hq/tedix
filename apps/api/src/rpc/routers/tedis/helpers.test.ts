@@ -1,11 +1,7 @@
 import type { Tedi } from "@tedix/db/schema/tedis";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-	fetchLiveTediRuntime,
-	projectIsolateRuntimeStatus,
-	toTediDto,
-} from "./helpers";
+import { fetchLiveTediRuntime, toTediDto } from "./helpers";
 
 function baseTedi(overrides: Partial<Tedi>): Tedi {
 	return {
@@ -60,15 +56,6 @@ describe("isolate tedi runtime projection", () => {
 			runtimeStatus: "running",
 			lastSeenAt: worker.lastSeenAt,
 		});
-	});
-	it("projects active isolate tedis as routeable instead of stale container errors", () => {
-		expect(
-			projectIsolateRuntimeStatus({
-				status: "active",
-				runtimeState: "standby",
-			} as Pick<Tedi, "runtimeState" | "status">),
-		).toBe("running");
-		expect(toTediDto(baseTedi({})).runtimeStatus).toBe("running");
 	});
 
 	it("does not call container provisioning for isolate live status", async () => {

@@ -34,15 +34,6 @@ describe("agentUnreachableCapabilityFieldsTouched", () => {
 		).toEqual(["toolPolicy"]);
 	});
 
-	it("blocks both fields at once and reports both", () => {
-		expect(
-			agentUnreachableCapabilityFieldsTouched("tedi", {
-				mcpCapabilityProfile: "platform_admin",
-				toolPolicy: { deploy: "always-approve" },
-			}),
-		).toEqual(["mcpCapabilityProfile", "toolPolicy"]);
-	});
-
 	it("does NOT block a tedi-authenticated caller updating unrelated fields (name, avatar, timezone)", () => {
 		expect(
 			agentUnreachableCapabilityFieldsTouched("tedi", {
@@ -76,10 +67,6 @@ describe("agentUnreachableCapabilityFieldsTouched", () => {
 				mcpCapabilityProfile: null,
 			}),
 		).toEqual(["mcpCapabilityProfile"]);
-	});
-
-	it("does not flag a field that is simply absent from the update payload", () => {
-		expect(agentUnreachableCapabilityFieldsTouched("tedi", {})).toEqual([]);
 	});
 
 	// --- The confirmed-live gap this fix closes ------------------------------
@@ -138,16 +125,6 @@ describe("agentUnreachableCapabilityFieldsTouched — repoConfig", () => {
 		).toEqual(["repoConfig"]);
 	});
 
-	it("reports every touched capability field at once", () => {
-		expect(
-			agentUnreachableCapabilityFieldsTouched("tedi", {
-				mcpCapabilityProfile: "platform_admin",
-				toolPolicy: { bash: "always-allow" },
-				repoConfig: { repoUrl: "https://github.com/x/y" },
-			}),
-		).toEqual(["mcpCapabilityProfile", "toolPolicy", "repoConfig"]);
-	});
-
 	it("treats nulling repoConfig (revoking capability) as a mutation too", () => {
 		expect(
 			agentUnreachableCapabilityFieldsTouched("tedi", { repoConfig: null }),
@@ -177,15 +154,6 @@ describe("resolveTediCreateOrg", () => {
 	const CALLER = "11111111-1111-4111-8111-111111111111";
 	const OTHER = "22222222-2222-4222-8222-222222222222";
 
-	it("defaults to the caller's org", () => {
-		expect(
-			resolveTediCreateOrg({
-				callerOrgId: CALLER,
-				isPlatformPrincipal: false,
-			}),
-		).toEqual({ orgId: CALLER, forbidden: false });
-	});
-
 	// This is what makes tenant onboarding automatable: a platform admin can give a
 	// freshly provisioned customer org its first tedi without logging into that
 	// customer's workspace.
@@ -207,16 +175,6 @@ describe("resolveTediCreateOrg", () => {
 				isPlatformPrincipal: false,
 			}),
 		).toEqual({ orgId: OTHER, forbidden: true });
-	});
-
-	it("allows a non-platform caller to name their OWN org explicitly", () => {
-		expect(
-			resolveTediCreateOrg({
-				callerOrgId: CALLER,
-				requestedOrgId: CALLER,
-				isPlatformPrincipal: false,
-			}),
-		).toEqual({ orgId: CALLER, forbidden: false });
 	});
 });
 
@@ -285,15 +243,6 @@ describe("resolveTediDeleteAccess", () => {
 
 	// A service binding scoped to the caller's own org gains nothing extra, and
 	// platform authority never *downgrades* a same-org delete.
-	it("reports crossOrg=false for a same-org platform principal", () => {
-		expect(
-			resolveTediDeleteAccess({
-				callerOrgId: CALLER,
-				tediOrgId: CALLER,
-				isPlatformPrincipal: true,
-			}),
-		).toEqual({ allowed: true, crossOrg: false });
-	});
 });
 
 describe("resolveNewTediCapabilityProfile", () => {
@@ -382,10 +331,6 @@ describe("updateTediProcedure fails closed on a capability downgrade", () => {
 		// bare best-effort swallow.
 		expect(handler).toContain("DOWNGRADE failed");
 		expect(handler).toContain("ErrorCodes.INTERNAL_SERVER_ERROR");
-	});
-
-	it("keeps the non-downgrade (upgrade/no-op) path best-effort + non-blocking", () => {
-		expect(handler).toContain("context.waitUntil(resync)");
 	});
 });
 

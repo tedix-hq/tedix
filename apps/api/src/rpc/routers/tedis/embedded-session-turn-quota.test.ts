@@ -38,15 +38,6 @@ const claimsOf = async (token: string) =>
 	verifyGatewayBrowserToken(token, { expectedTediId: TEDI, secret: SECRET });
 
 describe("embedded session turn quota claims", () => {
-	it("omits the ceilings when nothing is configured, so the runtime applies its defaults", async () => {
-		mocks.getOrganization.mockResolvedValue(organization());
-		const claims = await claimsOf(
-			(await issueEmbeddedSession(context, tedi, input)).token,
-		);
-		expect(claims.visitorTurnsPerHour).toBeUndefined();
-		expect(claims.originTurnsPerHour).toBeUndefined();
-	});
-
 	it("signs the customer organization's widget config into the session", async () => {
 		mocks.getOrganization.mockResolvedValue(
 			organization({

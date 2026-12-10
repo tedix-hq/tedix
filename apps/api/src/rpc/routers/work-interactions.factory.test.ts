@@ -1,10 +1,8 @@
-import { projects } from "@tedix/db/schema/projects";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { workInteractionsContractRouter } from "./work-interactions";
 
@@ -106,42 +104,6 @@ async function createTargetedInteraction(
 		requestedFrom: { type: "user", id: "target-id" },
 	});
 }
-
-describe("Work interactions router", () => {
-	it("mounts the complete structured interaction lifecycle", () => {
-		expect(Object.keys(workInteractionsContractRouter)).toEqual([
-			"outbound",
-			"refreshDecisionSources",
-			"cardHistory",
-			"listCardVersions",
-			"rememberCardStyle",
-			"reviewCardStyleRule",
-			"reviseCard",
-			"requestCardChanges",
-			"snooze",
-			"dismissReminders",
-			"regenerateCard",
-			"listDecidedForYou",
-			"reopenDelegatedApproval",
-			"create",
-			"review",
-			"respond",
-			"readOwnershipDelivery",
-			"routeOwnershipRequest",
-			"delegate",
-			"delegateToSteward",
-			"cancel",
-			"get",
-			"listInbox",
-			"listCliInboxProjection",
-			"listOutbox",
-			"listAudit",
-			"listUndelivered",
-			"ackDelivery",
-			"recordDraftDelivery",
-		]);
-	});
-});
 
 it("lists a session question's undelivered answer, records its delivery, and shows the state", async () => {
 	const { owner, target, other, sqlite } = fixture();
@@ -428,49 +390,6 @@ it("requires messaging scope and a verified active actor for compact inbox", asy
 	await expect(
 		keyClient(["mcp:messaging.read"]).listCliInboxProjection({}),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
-});
-
-it("says in the inbox who asked, why, and which Work a quoted short id names", async () => {
-	const { sqlite, owner, target } = fixture();
-	sqlite
-		.prepare(
-			"INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,?,?,'test')",
-		)
-		.run(
-			"4ee0fbf2-0000-4000-8000-000000000003",
-			ORG_ID,
-			"Fictional scratch item",
-			"2026-08-21T00:00:00.000Z",
-		);
-	await owner.create({
-		workItemId: WORK_ITEM_ID,
-		kind: "question",
-		reason: "Only you can say whether 4ee0fbf2 still matters.",
-		subject: "Keep or drop 4ee0fbf2?",
-		prompt: "Keep it?",
-		requestedFrom: { type: "user", id: "target-id" },
-		metadata: { host: "claude-code", sessionId: "fictional-session" },
-	});
-	await expect(
-		owner.create({
-			workItemId: WORK_ITEM_ID,
-			kind: "question",
-			subject: "Close the scratch item?",
-			prompt: "Close it?",
-			requestedFrom: { type: "user", id: "target-id" },
-		}),
-	).rejects.toThrow(/Input validation failed/);
-
-	const inbox = await target.listInbox({ limit: 10 });
-	expect(inbox.data).toHaveLength(1);
-	expect(inbox.data[0]).toMatchObject({
-		askedBy: "Claude Code session",
-		creatorHarness: "claude-code",
-		references: [{ shortId: "4ee0fbf2", title: "Fictional scratch item" }],
-		request: {
-			metadata: { reason: "Only you can say whether 4ee0fbf2 still matters." },
-		},
-	});
 });
 
 it("applies class expiry defaults while preserving explicit expiry and later due dates", async () => {

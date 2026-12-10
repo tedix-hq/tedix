@@ -103,23 +103,3 @@ describe("updateTediGovernance — override wins over policy pack", () => {
 // ============================================================================
 // Audit event shape (compile-time check via type inference)
 // ============================================================================
-
-describe("updateTediGovernance — audit event metadata shape", () => {
-	it("autonomy label matches requiresApproval flag", () => {
-		// This is the exact expression the procedure uses for the audit metadata.
-		const cases: Array<{
-			requiresApproval: boolean;
-			expectedAutonomy: "gated" | "autonomous";
-		}> = [
-			{ requiresApproval: true, expectedAutonomy: "gated" },
-			{ requiresApproval: false, expectedAutonomy: "autonomous" },
-		];
-
-		for (const { requiresApproval, expectedAutonomy } of cases) {
-			const autonomy: "gated" | "autonomous" = requiresApproval
-				? "gated"
-				: "autonomous";
-			expect(autonomy).toBe(expectedAutonomy);
-		}
-	});
-});

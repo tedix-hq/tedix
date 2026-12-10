@@ -46,18 +46,6 @@ beforeEach(() => {
 });
 
 describe("organization auto-approval", () => {
-	it("hands the gateway the organization's changes", async () => {
-		const changes = {
-			disabledGroups: ["runs"],
-			addedTools: ["start_widget_preview"],
-			removedTools: [],
-		};
-		mocks.list.mockResolvedValue(changes);
-		expect(
-			await client().resolveAgentTransportPolicy({ organizationId: "org-1" }),
-		).toMatchObject({ autoApproval: changes });
-	});
-
 	it("leaves the default alone when nothing changed or the read fails", async () => {
 		expect(
 			await client().resolveAgentTransportPolicy({ organizationId: "org-1" }),

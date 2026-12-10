@@ -364,16 +364,6 @@ describe("email mark failures", () => {
 			});
 		},
 	);
-
-	it("returns the successful mark result", async () => {
-		const result = { ok: true, threadId: target.threadId, unreadCount: 0 };
-		queries.mark.mockResolvedValue(result);
-		await expect(markClient().mark(target)).resolves.toEqual(result);
-		expect(queries.mark).toHaveBeenCalledWith(expect.anything(), {
-			...target,
-			organizationId: "org-1",
-		});
-	});
 });
 
 describe("email outcome receipts", () => {

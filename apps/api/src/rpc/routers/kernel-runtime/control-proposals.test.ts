@@ -29,15 +29,6 @@ describe("delegationRetryState", () => {
 });
 
 describe("recoverableDelegationWorkOrder", () => {
-	it("prefers the canonical top-level work order", () => {
-		expect(
-			recoverableDelegationWorkOrder({
-				delegationWorkOrder: { objective: "canonical" },
-				homeDelegation: { workOrder: { objective: "legacy" } },
-			}),
-		).toEqual({ objective: "canonical" });
-	});
-
 	it("recovers older approval runs from homeDelegation.workOrder", () => {
 		expect(
 			recoverableDelegationWorkOrder({

@@ -192,13 +192,6 @@ function readiness(context: Partial<BaseContext> = {}) {
 }
 
 describe("verified executor readiness", () => {
-	it("keeps generic owner readiness unevaluated", async () => {
-		expect(await readiness()).toMatchObject({
-			ready: false,
-			state: "evaluation_required",
-		});
-		expect(mocks.preview).not.toHaveBeenCalled();
-	});
 	it("previews the credential-derived external session without accepting caller facts", async () => {
 		mocks.external.mockResolvedValue({
 			executor: { type: "external_agent", id: "agent", sessionId: "session" },

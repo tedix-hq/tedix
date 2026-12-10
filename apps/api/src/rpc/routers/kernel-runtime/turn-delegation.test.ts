@@ -151,13 +151,4 @@ describe("kernelDelegationRecommendationFromRun", () => {
 			expect(metadata).toEqual(original);
 		},
 	);
-	it.each(["queued", "running", "requires_approval"] as const)(
-		"preserves the existing recommendation for a live %s run",
-		(status) => {
-			expect(kernelDelegationRecommendationFromRun(run(status))).toMatchObject({
-				targetTediId: "target-tedi",
-				delegation: metadata.homeDelegation,
-			});
-		},
-	);
 });

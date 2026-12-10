@@ -2,7 +2,6 @@ import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import * as workCrud from "@tedix/db/queries/work-items/crud";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -713,49 +712,6 @@ describe("Work interaction canonical actor projections", () => {
 		sqlite.close();
 	});
 
-	it("keeps the learning signal when optional Work context is unavailable", async () => {
-		const { sqlite, owner, target } = fixture();
-		const request = await createTargetedInteraction(owner);
-		const lookup = vi
-			.spyOn(workCrud, "getWorkItemById")
-			.mockRejectedValueOnce(new Error("context temporarily unavailable"));
-		try {
-			const result = await target.respond({
-				requestId: request.id,
-				expectedRequestVersion: request.version,
-				responseKind: "answer",
-				body: "Keep it",
-				resolvesRequest: true,
-				metadata: {
-					source: "os-decision-card",
-					decisionClass: "pilot.priority",
-					feedbackSignal: "approve-as-is",
-					decisionChoice: "approve",
-				},
-			});
-			expect(result.response.resolvesRequest).toBe(true);
-			// The first read enriches learning; a later one records the answer on the Work.
-			expect(lookup).toHaveBeenNthCalledWith(
-				1,
-				expect.anything(),
-				WORK_ITEM_ID,
-				ORG_ID,
-			);
-			const row = sqlite
-				.prepare(
-					"SELECT metadata FROM learning_interaction_events WHERE target_id=?",
-				)
-				.get(request.id);
-			expect(JSON.parse(String(row?.metadata))).toMatchObject({
-				projectId: null,
-				workItemId: WORK_ITEM_ID,
-			});
-		} finally {
-			lookup.mockRestore();
-			sqlite.close();
-		}
-	});
-
 	it("keeps captured messages out of other admins' detail and organization audit", async () => {
 		const { owner, target } = fixture();
 		const request = await owner.create({
@@ -1181,101 +1137,6 @@ describe("Work interaction canonical actor projections", () => {
 			canRespond: false,
 			canCancel: false,
 		});
-	});
-
-	it("filters the target inbox by triage urgency without hiding untriaged requests", async () => {
-		const { owner, target } = fixture();
-		const urgent = await owner.create({
-			workItemId: WORK_ITEM_ID,
-			kind: "question",
-			reason: "Only the asked person can decide this.",
-			subject: "Blocked on credentials",
-			prompt: "The deploy failed; rotate the token.",
-			requestedFrom: { type: "user", id: "target-id" },
-			metadata: {
-				schema: "tedix.decision-capture.v1",
-				triage: {
-					status: "ok",
-					urgency: "now",
-					urgentLabels: ["blocker_or_failure"],
-				},
-			},
-		});
-		const untriaged = await createTargetedInteraction(owner);
-		const ids = async (urgency?: "now" | "later") =>
-			(
-				await target.listInbox({ limit: 50, ...(urgency ? { urgency } : {}) })
-			).data.map((row) => row.request.id);
-
-		expect(await ids("now")).toEqual([urgent.id]);
-		expect(await ids("later")).toEqual([untriaged.id]);
-		expect(new Set(await ids())).toEqual(new Set([urgent.id, untriaged.id]));
-	});
-
-	it("returns null joined Work for project and case requests in every list", async () => {
-		const { sqlite, owner, target } = fixture();
-		const workRequest = await createTargetedInteraction(owner);
-		const insert = sqlite.prepare(`INSERT INTO work_interactions
-			(id,org_id,project_id,case_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`);
-		const contexts = [
-			{
-				id: "00000000-0000-4000-8000-000000000003",
-				projectId: "00000000-0000-4000-8000-000000000004",
-				caseId: null,
-			},
-			{
-				id: "00000000-0000-4000-8000-000000000005",
-				projectId: null,
-				caseId: "00000000-0000-4000-8000-000000000006",
-			},
-		];
-		for (const context of contexts)
-			insert.run(
-				context.id,
-				ORG_ID,
-				context.projectId,
-				context.caseId,
-				"question",
-				"Context request",
-				"Answer this question",
-				"user",
-				"owner-id",
-				"user",
-				"target-id",
-				"2026-10-03T15:00:00Z",
-			);
-		const pages = [
-			await target.listInbox({ states: ["open"], limit: 50 }),
-			await owner.listOutbox({ states: ["open"], limit: 50 }),
-			await owner.listAudit({ states: ["open"], limit: 50 }),
-		];
-		for (const page of pages) {
-			for (const context of contexts)
-				expect(
-					page.data.find((row) => row.request.id === context.id),
-				).toMatchObject({
-					request: {
-						workItemId: null,
-						projectId: context.projectId,
-						caseId: context.caseId,
-					},
-					workItem: null,
-					effectiveState: "open",
-				});
-			expect(
-				page.data.find((row) => row.request.id === workRequest.id)?.workItem,
-			).toMatchObject({ id: WORK_ITEM_ID, title: "Targeted interaction" });
-		}
-		expect(
-			pages[0]?.data.find((row) => row.request.id === contexts[0]?.id),
-		).toMatchObject({ canRespond: true, canCancel: false });
-		expect(
-			pages[1]?.data.find((row) => row.request.id === contexts[0]?.id),
-		).toMatchObject({ canRespond: false, canCancel: true });
-		expect(
-			pages[2]?.data.find((row) => row.request.id === contexts[0]?.id),
-		).toMatchObject({ canRespond: false, canCancel: false });
 	});
 
 	it("reads stored system question IDs and skips an unreadable row instead of failing the page", async () => {

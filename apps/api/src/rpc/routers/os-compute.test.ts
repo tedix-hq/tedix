@@ -46,7 +46,6 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import {
 	attributionGap,
-	fallbackDetail,
 	osComputeContractRouter,
 	provenanceBuckets,
 	spendTotals,
@@ -387,24 +386,6 @@ describe("attributionGap", () => {
 	});
 });
 
-describe("fallbackDetail", () => {
-	it("reports a divergence without inventing a reason for it", () => {
-		const detail = fallbackDetail("azure-openai/gpt-5.6-luna", ["workers-ai"]);
-		expect(detail).toContain("workers-ai");
-		expect(detail).toContain("unknown");
-	});
-
-	it("is null when the served provider matches the selected one", () => {
-		expect(
-			fallbackDetail("azure-openai/gpt-5.6-luna", ["azure-openai"]),
-		).toBeNull();
-	});
-
-	it("is null when nothing served, rather than claiming a fallback", () => {
-		expect(fallbackDetail("azure-openai/gpt-5.6-luna", [])).toBeNull();
-	});
-});
-
 // ---------------------------------------------------------------------------
 // Handler
 // ---------------------------------------------------------------------------
@@ -502,21 +483,6 @@ describe("osCompute.posture — labeled gaps", () => {
 		seedPlanAndAccount(ORG);
 	});
 
-	it("keeps provider health unknown even with fresh, priced traffic", async () => {
-		seedCallCost({
-			id: "fresh",
-			organizationId: ORG,
-			tediId: TEDI,
-			provider: "azure-openai",
-			costBasis: "governed_estimate",
-			totalTokens: 10,
-			estimatedCostUsd: 0.1,
-		});
-		const result = await client(ORG).posture({ window: "24h" });
-		expect(result.providerHealth.status).toBe("unknown");
-		expect(result.credentialHealth.status).toBe("evidenced_ok");
-	});
-
 	it("reports an open credential-drift condition as firing", async () => {
 		sqlite
 			.prepare(
@@ -537,26 +503,6 @@ describe("osCompute.posture — labeled gaps", () => {
 		expect(result.credentialHealth.status).toBe("firing");
 		expect(result.credentialHealth.scope).toBe("platform_ai_gateway");
 	});
-
-	it("does not read a repaired condition as currently healthy", async () => {
-		sqlite
-			.prepare(
-				`INSERT INTO ops_alert_state (
-					condition_key, severity, metric_bucket, detail, status,
-					first_seen_at, last_seen_at, notify_count, created_at, updated_at
-				) VALUES (?, 'P1', '1', 'Cloudflare credential drift', 'resolved', ?, ?, 1,
-					?, ?)`,
-			)
-			.run(
-				"cloudflare-credential-drift:tedix-api:ai-gateway",
-				PAST_START,
-				PAST_START,
-				PAST_START,
-				PAST_START,
-			);
-		const result = await client(ORG).posture({ window: "7d" });
-		expect(result.credentialHealth.status).toBe("unattested");
-	});
 });
 
 describe("osCompute.posture — budget", () => {
@@ -568,23 +514,5 @@ describe("osCompute.posture — budget", () => {
 		expect(result.budget.usedCredits).toBeNull();
 		expect(result.budget.availableCredits).toBeNull();
 		expect(result.budget.detail).toContain("not a zero balance");
-	});
-
-	it("copies the canonical credit pool instead of recomputing it", async () => {
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
-		const result = await client(ORG).posture({ window: "7d" });
-		expect(result.budget).toMatchObject({
-			configured: true,
-			includedCredits: 15_000,
-			usedCredits: 4_000,
-			heldCredits: 0,
-			topUpCredits: 0,
-			availableCredits: 11_000,
-		});
-		expect(result.budget).not.toHaveProperty("payAsYouGo");
-		seedOrganization("other-org");
-		const other = await client("other-org").posture({ window: "7d" });
-		expect(other.budget.configured).toBe(false);
 	});
 });

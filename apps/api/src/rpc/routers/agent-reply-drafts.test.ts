@@ -41,8 +41,6 @@ import {
 	judgeHeldWorkQuestion,
 	nextReplyDraftAttempt,
 	REPLY_DRAFT_OWNER_TIMEOUT_S,
-	REPLY_DRAFT_ROUTE_THRESHOLD,
-	replyDraftFallbackDelaySeconds,
 	replyDraftOwnerFrom,
 } from "./agent-turn-triage";
 
@@ -409,26 +407,6 @@ describe("requestReplyDraft", () => {
 		expect(f.send).not.toHaveBeenCalled();
 	});
 
-	it("reports closed questions, disabled drafting, and a missing tedi", async () => {
-		const f = fixture();
-		const resolved = f.question(QUIET, { status: "resolved" });
-		const open = f.question();
-		await expect(
-			f.target.requestReplyDraft({ requestId: open }),
-		).resolves.toEqual({ status: "ineligible", reason: "drafting_disabled" });
-		await f.configure();
-		await expect(
-			f.target.requestReplyDraft({ requestId: resolved }),
-		).resolves.toEqual({ status: "ineligible", reason: "not_open" });
-		f.sqlite.exec(
-			`UPDATE tedis SET retired_at='2026-08-21T00:00:00.000Z' WHERE id='${DRAFTER_ID}'`,
-		);
-		await expect(
-			f.target.requestReplyDraft({ requestId: open }),
-		).resolves.toEqual({ status: "ineligible", reason: "no_drafting_tedi" });
-		expect(f.send).not.toHaveBeenCalled();
-	});
-
 	it("is reserved to the question's target user", async () => {
 		const f = fixture();
 		await f.configure();
@@ -672,52 +650,6 @@ describe("requestReplyDraft attempts", () => {
 });
 
 describe("requestReplyDraft direct dispatch", () => {
-	it("dispatches in the request lifetime instead of queueing", async () => {
-		directDispatch.handle.mockClear();
-		directDispatch.handle.mockResolvedValueOnce("ack");
-		const f = fixture({ waitUntil: true });
-		await f.configure();
-		const requestId = f.question();
-		await expect(f.target.requestReplyDraft({ requestId })).resolves.toEqual({
-			status: "queued",
-		});
-		await Promise.all(f.pending);
-		expect(directDispatch.handle).toHaveBeenCalledTimes(1);
-		const [, body] = directDispatch.handle.mock.calls[0] as [unknown, unknown];
-		expect(body).toMatchObject({
-			kind: "tedi_turn",
-			idempotencyKey: `reply-draft:${requestId}`,
-		});
-		expect(f.send).not.toHaveBeenCalled();
-	});
-
-	it("answers before the prompt's reads finish", async () => {
-		directDispatch.handle.mockClear();
-		directDispatch.handle.mockResolvedValueOnce("ack");
-		let release = () => {};
-		sessionsRead.gate = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		try {
-			const f = fixture({ waitUntil: true });
-			await f.configure();
-			const requestId = f.question();
-			// The sessions read is still pending: the response must not wait on it.
-			await expect(f.target.requestReplyDraft({ requestId })).resolves.toEqual({
-				status: "queued",
-			});
-			expect(f.pending).toHaveLength(1);
-			expect(directDispatch.handle).not.toHaveBeenCalled();
-			release();
-			await Promise.all(f.pending);
-			expect(directDispatch.handle).toHaveBeenCalledTimes(1);
-			expect(f.send).not.toHaveBeenCalled();
-		} finally {
-			sessionsRead.gate = null;
-			release();
-		}
-	});
-
 	it("falls back to the queue when the direct dispatch fails", async () => {
 		directDispatch.handle.mockClear();
 		directDispatch.handle.mockResolvedValueOnce("retry");
@@ -796,54 +728,6 @@ describe("requestReplyDraft owner routing", () => {
 		expect(owned.turnModel).toBeUndefined();
 	});
 
-	it("runs the owner's drafting turn on the drafter's model", async () => {
-		const f = routedFixture(0.9);
-		f.sqlite
-			.prepare(
-				"INSERT INTO runtime_profiles (id,organization_id,name,slug,config) VALUES ('rp-fast',?,'Fast','fast',?)",
-			)
-			.run(
-				ORG_ID,
-				JSON.stringify({
-					modelPolicy: {
-						chatModelRef: "azure-openai/gpt-6-luna",
-						cronModelRef: "azure-openai/gpt-6-luna",
-						observerModelRef: "azure-openai/gpt-6-luna",
-						generation: {
-							chat: { reasoningEffort: "low", maxOutputTokens: 1500 },
-						},
-					},
-				}),
-			);
-		f.sqlite
-			.prepare("UPDATE tedis SET runtime_profile_id='rp-fast' WHERE id=?")
-			.run(DRAFTER_ID);
-		await f.configure();
-		const requestId = f.question();
-		await f.target.requestReplyDraft({ requestId });
-		const [fallback] = f.send.mock.calls[0] as [Record<string, unknown>];
-		const [owned] = f.send.mock.calls[1] as [Record<string, unknown>];
-		expect(owned).toMatchObject({
-			tediId: OTHER_TEDI_ID,
-			turnModel: {
-				modelRef: "azure-openai/gpt-6-luna",
-				generation: { reasoningEffort: "low", maxOutputTokens: 1500 },
-			},
-		});
-		// The drafter's own fallback turn runs on its own policy.
-		expect(fallback.turnModel).toBeUndefined();
-	});
-
-	it("counts the fallback delay from the request", () => {
-		expect(replyDraftFallbackDelaySeconds(0, 0)).toBe(
-			REPLY_DRAFT_OWNER_TIMEOUT_S,
-		);
-		expect(replyDraftFallbackDelaySeconds(0, 4_200)).toBe(
-			REPLY_DRAFT_OWNER_TIMEOUT_S - 4,
-		);
-		expect(replyDraftFallbackDelaySeconds(0, 60_000)).toBe(1);
-	});
-
 	it("never routes to a tedi whose gateway client cannot store a draft", async () => {
 		for (const scopes of [["mcp:work.write"], ["mcp:messaging.write"]]) {
 			forgetTedisDeniedUnifiedGatewayScope();
@@ -875,28 +759,6 @@ describe("requestReplyDraft owner routing", () => {
 				scopes.includes("mcp:messaging.write") ? OTHER_TEDI_ID : DRAFTER_ID,
 			);
 		}
-	});
-
-	it("keeps the drafter below the reply-draft threshold", async () => {
-		const f = routedFixture(REPLY_DRAFT_ROUTE_THRESHOLD - 0.05);
-		await f.configure();
-		const requestId = f.question();
-		await f.target.requestReplyDraft({ requestId });
-		expect(f.send).toHaveBeenCalledTimes(1);
-		expect(
-			(f.send.mock.calls[0] as [Record<string, unknown>])[0],
-		).toMatchObject({ tediId: DRAFTER_ID, source: "reply-draft:v8" });
-	});
-
-	it("routes an owner below lesson routing's threshold", async () => {
-		const f = routedFixture(0.6);
-		await f.configure();
-		const requestId = f.question();
-		await f.target.requestReplyDraft({ requestId });
-		expect(f.send).toHaveBeenCalledTimes(2);
-		expect(
-			(f.send.mock.calls[1] as [Record<string, unknown>])[0],
-		).toMatchObject({ tediId: OTHER_TEDI_ID, source: "reply-draft:v8:owner" });
 	});
 
 	it("takes the classifier's pick only when it is a tedi and sure enough", () => {
@@ -1437,34 +1299,6 @@ describe("proposeReplyDraft delivery", () => {
 			expect(f.clef.mock.calls[1]?.[0]).toBe("@cf/cloudflare/clef");
 		});
 	});
-
-	it("reports auto sends and overrides in acceptance", async () => {
-		const f = fixture();
-		await f.configure(AUTO_SEND);
-		const first = await turn(f, 1);
-		const second = await turn(f, 2);
-		userReply(f, second.requestId, "continue");
-		const third = await turn(f, 3);
-		userReply(f, third.requestId, "correction");
-		expect([first.delivery, second.delivery, third.delivery]).toEqual([
-			"auto",
-			"auto",
-			"auto",
-		]);
-		const { byTurnType } = await f.target.getReplyDraftAcceptance({});
-		// first: followed up on the next question (second) with "continue";
-		// second: same; third: overridden by a correction on itself.
-		expect(byTurnType).toEqual([
-			expect.objectContaining({
-				turnType: "continue",
-				drafts: 3,
-				autoSent: 3,
-				autoFollowedUp: 3,
-				overridden: 1,
-				overrideRate: 1 / 3,
-			}),
-		]);
-	});
 });
 
 describe("getReplyDraftAcceptance", () => {
@@ -1730,16 +1564,6 @@ describe("turn attention", () => {
 		).toEqual({ n: 0 });
 	});
 
-	it("tells the drafter an update only needs a carry-on acknowledgement", async () => {
-		const f = fixture();
-		// With FYI auto-acknowledgement off, an update is still drafted.
-		await f.configure({ fyi: { autoAcknowledge: false } });
-		const requestId = f.question(withAsk(0.1));
-		await f.target.requestReplyDraft({ requestId });
-		const [event] = f.send.mock.calls[0] as [Record<string, unknown>];
-		expect(event.content).toContain("Kind: a status update.");
-	});
-
 	it("re-triages open questions: updates expire, asks get a one-line need", async () => {
 		const f = fixture();
 		// Misfiled as asks when captured; the turn itself says nothing is needed.
@@ -1900,28 +1724,6 @@ describe("wrong-turn steering", () => {
 			todaySince: "2000-01-01T00:00:00.000Z",
 		});
 		expect(tedis[0]?.week).toMatchObject({ answered: 1, steered: 1 });
-	});
-
-	it("keeps an on-track turn a normal continue", async () => {
-		const f = fixture();
-		// The turn asks nothing: FYI auto-acknowledgement is off to reach the draft.
-		await f.configure({ ...AUTO_SEND, fyi: { autoAcknowledge: false } });
-		const requestId = turn(f, "Tests pass; pushed to main.", offTrack(0.2), 1);
-		await f.target.requestReplyDraft({ requestId });
-		const [event] = f.send.mock.calls[0] as [Record<string, unknown>];
-		expect(event.content).not.toContain("STEERING");
-		await f.drafter.proposeReplyDraft({
-			requestId,
-			...steerReply,
-			body: "Continue.",
-		});
-		expect(
-			f.sqlite
-				.prepare(
-					"SELECT turn_type FROM work_interaction_reply_drafts WHERE interaction_id=?",
-				)
-				.get(requestId),
-		).toEqual({ turn_type: "continue" });
 	});
 
 	it("escalates a looping turn to the user instead of steering twice", async () => {

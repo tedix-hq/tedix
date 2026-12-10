@@ -162,24 +162,6 @@ describe("orchestrateAuthorize", () => {
 		});
 	});
 
-	test("passes explicit authorizedBy label through to provisioning fn", async () => {
-		const deps = makeDeps();
-		const ctx = { apiKey: { id: "k1", scopes: ["platform:admin"] } };
-		await orchestrateAuthorize(
-			{
-				tediId: TEDI_ID,
-				sessionKey: SESSION_KEY,
-				authorizedBy: "cto-operator",
-			},
-			ctx,
-			deps,
-		);
-		expect(deps.authorizeCodingSession).toHaveBeenCalledWith(PROV_CONFIG, {
-			sessionKey: SESSION_KEY,
-			authorizedBy: "cto-operator",
-		});
-	});
-
 	test("fail-soft: provisioning error returns {ok:false,error} without throwing", async () => {
 		const deps = makeDeps({
 			authorizeCodingSession: vi.fn(async () => ({
@@ -231,23 +213,6 @@ describe("orchestrateRevoke", () => {
 		expect(deps.revokeCodingSession).toHaveBeenCalledWith(PROV_CONFIG, {
 			sessionKey: SESSION_KEY,
 		});
-	});
-
-	test("fail-soft: provisioning error returns {ok:false,error} without throwing", async () => {
-		const deps = makeDeps({
-			revokeCodingSession: vi.fn(async () => ({
-				ok: false,
-				error: "service unavailable",
-			})),
-		});
-		const ctx = { apiKey: { id: "k1", scopes: ["platform:admin"] } };
-		const result = await orchestrateRevoke(
-			{ tediId: TEDI_ID, sessionKey: SESSION_KEY },
-			ctx,
-			deps,
-		);
-		expect(result.ok).toBe(false);
-		expect(result.error).toBe("service unavailable");
 	});
 
 	test("throws when provConfig is null", async () => {

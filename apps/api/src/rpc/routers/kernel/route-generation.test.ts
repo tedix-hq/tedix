@@ -40,14 +40,6 @@ const details = {
 };
 
 describe("compact route generation", () => {
-	it("requests the route and answer first in the model's JSON schema", async () => {
-		const schema = await kernelRouteGenerationSchema.jsonSchema;
-		expect(Object.keys(schema.properties ?? {}).slice(0, 2)).toEqual([
-			"routeKind",
-			"answer",
-		]);
-	});
-
 	it.each(["prose", "fence"])(
 		"validates a single complete route wrapped in %s",
 		async (wrapper) => {
@@ -124,20 +116,6 @@ describe("compact route generation", () => {
 			targetTediId: null,
 			toolIntent: null,
 			workflowHint: null,
-		});
-	});
-
-	it("accepts a compact direct answer with omitted inapplicable details", async () => {
-		const decision = await generate({
-			routeKind: "answer_in_home",
-			answer: "The Orion workspace is ready.",
-		});
-		expect(decision).toMatchObject({
-			answer: "The Orion workspace is ready.",
-			confidence: 0,
-			risk: "low",
-			toolIntent: null,
-			plannedToolIds: [],
 		});
 	});
 

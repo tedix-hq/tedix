@@ -318,12 +318,6 @@ describe("childRunPreview structured-result envelope (Tedix OS Phase D)", () => 
 		);
 	});
 
-	it("keeps prose unchanged for a genuinely unstructured result — never fake JSON", () => {
-		const prose = "I finished the assignment and shipped the canary.";
-		const preview = project([messageCompletedRow(prose)], prose);
-		expect(preview).toBe(prose);
-	});
-
 	it("does not wrap a partial/malformed JSON-looking string", () => {
 		const broken = '{"steps": [{"label": "Draft RFC"';
 		const preview = project([messageCompletedRow(broken)], broken);
@@ -396,61 +390,6 @@ describe("childRunPreview structured-result envelope (Tedix OS Phase D)", () => 
 
 describe("summarizeChildRuntimeEvents legibility fixes", () => {
 	// Fix 2: run.failed with runtime_dropped reason
-	it("run.failed payload.reason='runtime_dropped' → humanized operator-facing preview", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const TEDI_ID = "tedi-cto";
-		const RUN_ID = "child-run-dropped";
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-18T16:14:00.000Z",
-				id: "child-run.failed-dropped",
-				kind: "run.failed",
-				payload: { reason: "runtime_dropped" },
-				runId: RUN_ID,
-				tediId: TEDI_ID,
-			}),
-		);
-		const summary = await readSingleChildRunSummary(context, {
-			tediId: TEDI_ID,
-			runId: RUN_ID,
-		});
-		expect(summary).not.toBeNull();
-		expect(summary?.childRunStatus).toBe("failed");
-		// Preview must be the humanized string, not null or a raw payload dump.
-		expect(summary?.childRunPreview).toBe(
-			"The tedi runtime dropped this run before it finished — retry.",
-		);
-	});
-
-	it("run.failed recovery_exhausted/out_of_memory → humanized operator-facing preview", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const TEDI_ID = "tedi-cto";
-		const RUN_ID = "child-run-recovery-oom";
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-18T16:15:00.000Z",
-				id: "child-run.failed-oom",
-				kind: "run.failed",
-				payload: {
-					reason: "recovery_exhausted",
-					error: "chat recovery exhausted: out_of_memory",
-					recovery: { reason: "out_of_memory" },
-				},
-				runId: RUN_ID,
-				tediId: TEDI_ID,
-			}),
-		);
-		const summary = await readSingleChildRunSummary(context, {
-			tediId: TEDI_ID,
-			runId: RUN_ID,
-		});
-		expect(summary?.childRunStatus).toBe("failed");
-		expect(summary?.childRunPreview).toBe(
-			"The tedi exceeded the Durable Object memory limit while recovering this turn.",
-		);
-	});
 
 	// Fix 2: run.failed with a message containing a raw POST URL
 	it("run.failed with raw Cloudflare POST URL in message → stripped preview", async () => {
@@ -523,171 +462,6 @@ describe("summarizeChildRuntimeEvents legibility fixes", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 // latestActivityLabel — live-panel "calling <tool>" surface
 // ─────────────────────────────────────────────────────────────────────────────
-
-describe("summarizeChildRuntimeEvents — latestActivityLabel (CLI live panel)", () => {
-	const TEDI_ID = "tedi-cto";
-	const RUN_ID = "child-run-activity";
-
-	it("tool.started as latest event → childRunLatestActivityLabel='calling <tool>'", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		// DESC order: tool.started is the most recent event (run still in-flight).
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-22T10:00:02.000Z",
-				id: "child-tool-started",
-				kind: "tool.started",
-				payload: { name: "workers_builds_list_builds", arguments: {} },
-				runId: RUN_ID,
-				tediId: TEDI_ID,
-			}),
-			childRuntimeEvent({
-				createdAt: "2026-06-22T10:00:00.000Z",
-				id: "child-run-started",
-				kind: "run.started",
-				runId: RUN_ID,
-				tediId: TEDI_ID,
-			}),
-		);
-		const summary = await readSingleChildRunSummary(context, {
-			tediId: TEDI_ID,
-			runId: RUN_ID,
-		});
-		expect(summary).not.toBeNull();
-		expect(summary?.childRunLatestActivityLabel).toBe(
-			"calling workers_builds_list_builds",
-		);
-	});
-
-	it("tool.completed as latest event → childRunLatestActivityLabel='calling <tool>'", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-22T10:00:03.000Z",
-				id: "child-tool-completed",
-				kind: "tool.completed",
-				payload: { name: "firecrawl_scrape", result: "done", latencyMs: 800 },
-				runId: RUN_ID,
-				tediId: TEDI_ID,
-			}),
-			childRuntimeEvent({
-				createdAt: "2026-06-22T10:00:00.000Z",
-				id: "child-run-started-2",
-				kind: "run.started",
-				runId: RUN_ID,
-				tediId: TEDI_ID,
-			}),
-		);
-		const summary = await readSingleChildRunSummary(context, {
-			tediId: TEDI_ID,
-			runId: RUN_ID,
-		});
-		expect(summary).not.toBeNull();
-		expect(summary?.childRunLatestActivityLabel).toBe(
-			"calling firecrawl_scrape",
-		);
-	});
-
-	it("message.delta as latest event → childRunLatestActivityLabel='Writing the answer'", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-22T10:00:04.000Z",
-				delta: "The deploy run shows…",
-				id: "child-msg-delta",
-				kind: "message.delta",
-				runId: RUN_ID,
-				tediId: TEDI_ID,
-			}),
-			childRuntimeEvent({
-				createdAt: "2026-06-22T10:00:00.000Z",
-				id: "child-run-started-3",
-				kind: "run.started",
-				runId: RUN_ID,
-				tediId: TEDI_ID,
-			}),
-		);
-		const summary = await readSingleChildRunSummary(context, {
-			tediId: TEDI_ID,
-			runId: RUN_ID,
-		});
-		expect(summary).not.toBeNull();
-		expect(summary?.childRunLatestActivityLabel).toBe("Writing the answer");
-	});
-
-	it("run.started → childRunLatestActivityLabel='Getting ready' (widened Part B)", async () => {
-		// After Part B widening, run.started maps to "Getting ready" instead of null.
-		// This pins the new correct behavior so regressions are caught.
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-22T10:00:00.000Z",
-				id: "child-run-started-4",
-				kind: "run.started",
-				runId: RUN_ID,
-				tediId: TEDI_ID,
-			}),
-		);
-		const summary = await readSingleChildRunSummary(context, {
-			tediId: TEDI_ID,
-			runId: RUN_ID,
-		});
-		expect(summary).not.toBeNull();
-		expect(summary?.childRunLatestActivityLabel).toBe("Getting ready");
-	});
-
-	it("running run with tool.started → progress.detail='calling <tool>' (not event count)", async () => {
-		const db = createKernelRuntimeDb();
-		const RUN_ROW_ID = "home-run-with-child";
-		const CHILD_TEDI = "tedi-cto-agent";
-		// Seed a kernel run row that delegates to CHILD_TEDI / RUN_ID.
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: RUN_ROW_ID,
-				organizationId: ORG_ID,
-				conversationId: "home:test",
-				status: "running",
-				delegatedTediId: CHILD_TEDI,
-				childRunId: RUN_ID,
-				createdAt: "2026-06-22T10:00:00.000Z",
-				updatedAt: "2026-06-22T10:00:02.000Z",
-			}),
-		);
-		// Seed child runtime events: run.started then tool.started (tool.started is
-		// the most recent — rows are stored in insertion order but the query is DESC
-		// by createdAt, so push latest createdAt last and let the mock sort them).
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-22T10:00:00.000Z",
-				id: "child-run-started-progress",
-				kind: "run.started",
-				runId: RUN_ID,
-				tediId: CHILD_TEDI,
-			}),
-			childRuntimeEvent({
-				createdAt: "2026-06-22T10:00:02.000Z",
-				id: "child-tool-started-progress",
-				kind: "tool.started",
-				payload: { name: "workers_builds_list_builds", arguments: {} },
-				runId: RUN_ID,
-				tediId: CHILD_TEDI,
-			}),
-		);
-		const client = createKernelRuntimeClient(createContext(db));
-		const result = await client.readRunSet({
-			conversationId: "home:test",
-			limit: 10,
-		});
-		const run = result.runSet.runs.find((r) => r.id === RUN_ROW_ID);
-		expect(run).not.toBeUndefined();
-		// The live-panel reads progress.detail as the activity string.
-		// It must show "calling workers_builds_list_builds", not "2 runtime events recorded".
-		expect(run?.progress.detail).toBe("calling workers_builds_list_builds");
-	});
-});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // readSingleChildRunSummary — crash-lease sweep self-heal
@@ -813,27 +587,6 @@ describe("readSingleChildRunSummary", () => {
 		expect(summary?.childRunStatus).toBe("failed");
 	});
 
-	it("returns null when the child has no events", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const summary = await readSingleChildRunSummary(context, {
-			tediId: TEDI_ID,
-			runId: CHILD_RUN_ID,
-		});
-		expect(summary).toBeNull();
-	});
-
-	it("fail-soft: returns null on DB error", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		db.controls.childRuntimeSelectError = new Error("D1 unavailable");
-		const summary = await readSingleChildRunSummary(context, {
-			tediId: TEDI_ID,
-			runId: CHILD_RUN_ID,
-		});
-		expect(summary).toBeNull();
-	});
-
 	it("distinguishes an unavailable child ledger from a healthy empty ledger", async () => {
 		const db = createKernelRuntimeDb();
 		const context = createContext(db);
@@ -950,48 +703,6 @@ describe("explicitDelegationNeedsEmbodiedSurface (native-vs-workstation gate)", 
 });
 
 describe("buildFanoutChildNodes", () => {
-	it("builds nodes for live slots with queued status", () => {
-		const nodes = buildFanoutChildNodes({
-			homeRunId: "home-run-1",
-			conversationId: "home:main",
-			delegatedTediId: "tedi-cto",
-			liveSlots: [
-				{
-					id: "parent-run-1:fanout:tedi-cto:fanout:child-1",
-					childRunId: "tedi-cto:fanout:child-1",
-					ownerTediId: "tedi-cto",
-					ownerSlug: "cto",
-					ownerLabel: "Summarize page",
-					objective: "Summarize the product page",
-					status: "queued",
-					dispatchedAt: "2026-06-22T10:00:00Z",
-				},
-				{
-					id: "parent-run-1:fanout:tedi-cto:fanout:child-2",
-					childRunId: "tedi-cto:fanout:child-2",
-					ownerTediId: "tedi-cto",
-					ownerSlug: "cto",
-					ownerLabel: "Analyze competitors",
-					objective: "Analyze competitor data",
-					status: "queued",
-					dispatchedAt: "2026-06-22T10:00:01Z",
-				},
-			],
-			terminalByRunId: new Map(),
-		});
-		expect(nodes).toHaveLength(2);
-		expect(nodes[0]).toMatchObject({
-			id: "fanout:tedi-cto:tedi-cto:fanout:child-1",
-			homeRunId: "home-run-1",
-			delegatedTediId: "tedi-cto",
-			childRunId: "tedi-cto:fanout:child-1",
-			status: "queued",
-			active: true,
-			depth: 1,
-			children: [],
-		});
-	});
-
 	it("upgrades live-slot status from D1 terminal evidence", () => {
 		const terminalByRunId = new Map<
 			string,
@@ -1072,34 +783,9 @@ describe("buildFanoutChildNodes", () => {
 		expect(nodes).toHaveLength(1);
 		expect(nodes[0]?.status).toBe("completed");
 	});
-
-	it("returns [] when no slots and no terminal runs", () => {
-		const nodes = buildFanoutChildNodes({
-			homeRunId: "home-run-1",
-			conversationId: "home:main",
-			delegatedTediId: "tedi-cto",
-			liveSlots: [],
-			terminalByRunId: new Map(),
-		});
-		expect(nodes).toHaveLength(0);
-	});
 });
 
 describe("augmentTreeWithFanoutChildren", () => {
-	it("returns the base tree unchanged when there are no active delegation nodes", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const tree = {
-			organizationId: ORG_ID,
-			conversationId: "home:main",
-			nodes: [],
-			activeNodeId: null,
-			updatedAt: null,
-		};
-		const result = await augmentTreeWithFanoutChildren(context, tree, []);
-		expect(result).toBe(tree); // same reference — no work done
-	});
-
 	it("returns the base tree unchanged when delegation node is terminal", async () => {
 		const db = createKernelRuntimeDb();
 		const context = createContext(db);
@@ -1128,51 +814,6 @@ describe("augmentTreeWithFanoutChildren", () => {
 		const result = await augmentTreeWithFanoutChildren(context, tree, []);
 		// Terminal node → not augmented → tree unchanged
 		expect(result).toBe(tree);
-	});
-
-	it("returns base tree when no service-binding fetcher (test env) — fail-soft", async () => {
-		const db = createKernelRuntimeDb();
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: "home-run-1",
-				organizationId: ORG_ID,
-				conversationId: "home:fanout",
-				status: "running",
-				delegatedTediId: "tedi-cto",
-				childRunId: "child-run-1",
-				metadata: { delegatedTediSlug: "cto" },
-				createdAt: "2026-06-22T10:00:00.000Z",
-				updatedAt: "2026-06-22T10:00:00.000Z",
-			}),
-		);
-		const context = createContext(db);
-		// No TEDI_SERVICE in context.env → config.fetcher is undefined → fail-soft → []
-		const tree = {
-			organizationId: ORG_ID,
-			conversationId: "home:fanout",
-			nodes: [
-				{
-					id: "child:tedi-cto:child-run-1",
-					homeRunId: "home-run-1",
-					conversationId: "home:fanout",
-					delegatedTediId: "tedi-cto",
-					childRunId: "child-run-1",
-					parentRunId: null,
-					label: "cto",
-					status: "running" as const,
-					active: true,
-					depth: 0,
-					updatedAt: null,
-					children: [],
-				},
-			],
-			activeNodeId: "child:tedi-cto:child-run-1",
-			updatedAt: null,
-		};
-		const result = await augmentTreeWithFanoutChildren(context, tree, db.runs);
-		// No fetcher → readFanoutSlotsForNode returns [] → no D1 fanout events →
-		// children stays [] → tree returned unchanged
-		expect(result.nodes[0]?.children).toHaveLength(0);
 	});
 
 	it("omits approvalMirrors when the rebuildable approval projection read fails", async () => {

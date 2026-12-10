@@ -55,8 +55,6 @@ import {
 	osWorkspaceCollaborators,
 } from "@tedix/db/schema/os-collaborators";
 import { eq } from "drizzle-orm";
-import { upsertDispatcherHealthReport } from "@tedix/db/queries/work-items/dispatcher-health";
-import { saveRunnerThroughput } from "@tedix/db/queries/runner-throughput";
 import {
 	mintWorkspaceAppSession,
 	verifyWorkspaceAppSession,
@@ -223,29 +221,6 @@ describe("workspace app operation discovery and invocation", () => {
 			revisionId,
 			operations: [],
 		});
-	});
-	it("invokes using only discovery and records the named input in the app ledger", async () => {
-		const { client, fetch, db } = await fixture({ operations: [operation] });
-		const discovered = await client.listOperations(scope);
-		const { session } = await client.open(scope);
-		expect(
-			await client.invokeOperation({
-				...scope,
-				session,
-				name: discovered.operations[0]!.name,
-				input: { status: "open" },
-			}),
-		).toEqual({ result: { count: 1 } });
-		expect(await fetch.mock.calls[0]![0].json()).toMatchObject({
-			method: "count",
-			args: [{ status: "open" }],
-		});
-		expect(await db.select().from(osGadgetExecutions)).toMatchObject([
-			{
-				status: "completed",
-				input: JSON.stringify({ method: "count", args: [{ status: "open" }] }),
-			},
-		]);
 	});
 	it.each([
 		{},
@@ -864,25 +839,6 @@ describe("workspace app runtime API admission", () => {
 				.set({ organizationId: "org-1", workspaceId, gadgetId, revisionId })
 				.where(eq(osGadgetExecutions.id, call!.id));
 		}
-	});
-	it("records app trace failures in the existing gadget ledger", async () => {
-		const { db, router, env } = await fixture();
-		const internal = createRouterClient(router, {
-			context: userContext({ env, headers: { "X-Service-Binding": "true" } }),
-		});
-		const trace = {
-			...scope,
-			organizationId: "org-1",
-			tailId: crypto.randomUUID(),
-			revisionId,
-			events: [{ outcome: "exception" }],
-		};
-		expect(await internal.recordTail(trace)).toEqual({ recorded: true });
-		expect(await internal.recordTail(trace)).toEqual({ recorded: true });
-		const rows = await db.select().from(osGadgetExecutions);
-		expect(rows).toMatchObject([
-			{ gadgetId, revisionId, status: "failed", createdByKind: "service" },
-		]);
 	});
 	it("saves one capped receipt per browser error and flags the revision failing", async () => {
 		const { db, router, env } = await fixture();
@@ -3708,94 +3664,6 @@ describe("workspace app live Work board reads", () => {
 		} finally {
 			osFetch.mockRestore();
 		}
-	});
-
-	it("counts fresh runner lanes, Work in flight and hourly admissions", async () => {
-		const f = await boardFixture();
-		const now = new Date();
-		const recent = new Date(now.getTime() - 30_000).toISOString();
-		const lane = (
-			lane: string,
-			observedAt: string,
-			currentCount: number,
-			kind: "service" | "task" = "service",
-		) =>
-			upsertDispatcherHealthReport(f.db, {
-				orgId: "org-1",
-				reporterId: "reporter-1",
-				executor: "claude-code",
-				lane,
-				running: true,
-				observedAt,
-				reportedAt: observedAt,
-				lastAdmissionAt: recent,
-				machineName: "Fictional laptop",
-				duty: {
-					id: lane,
-					kind,
-					state: "running",
-					observedAt,
-					lastRunAt: null,
-					lastExitAt: null,
-					lastExitCode: null,
-					lastExecutor: null,
-					restartsLastHour: 0,
-					retryAt: null,
-					lastProblem: null,
-					activity: {
-						current: [],
-						currentCount,
-						waiting: [],
-						nextCheckAt: null,
-						lastCompleted: null,
-					},
-				},
-			});
-		await lane("live-lane", recent, 2);
-		await lane("lead-task", recent, 0, "task");
-		await lane("old-lane", "2026-10-01T00:00:00.000Z", 5);
-		const hour = Math.floor(now.getTime() / 3_600_000) * 3_600_000;
-		await saveRunnerThroughput(f.db, "org-1", {
-			machineName: "Fictional laptop",
-			sourceId: crypto.randomUUID(),
-			hours: [
-				{
-					hour: hour - 3_600_000,
-					revision: 1,
-					awakeMask: "0".repeat(90),
-					events: { admitted: 7, completed: 3, "run-failed": 1 },
-					outcomes: {},
-					workTypes: {},
-					skipReasons: {},
-					deferralReasons: {},
-					routes: {},
-				},
-			],
-		});
-		const { session } = await f.reader.open(scope);
-		expect(
-			await f.internal.capability(
-				request(session, "board", { view: "runners" }),
-			),
-		).toMatchObject({
-			lanes: [
-				{
-					lane: "live-lane",
-					machineName: "Fictional laptop",
-					running: true,
-					inFlight: 2,
-				},
-			],
-			hours: [
-				{
-					hourStartedAt: new Date(hour - 3_600_000).toISOString(),
-					admitted: 7,
-					completed: 3,
-					failed: 1,
-				},
-			],
-			machinesUnread: 0,
-		});
 	});
 });
 

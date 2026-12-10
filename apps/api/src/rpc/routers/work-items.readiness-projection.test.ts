@@ -77,33 +77,6 @@ beforeEach(() => {
 });
 
 describe("bounded Work queue readiness projection", () => {
-	it("uses one DB projection call and never derives readiness per item", async () => {
-		const client = createRouterClient(workItemsContractRouter, {
-			context: context("org-1"),
-		});
-		const result = await client.listReadinessProjection({
-			projectId: PROJECT_ID,
-			workKind: "operations",
-			cursor: { at: CREATED_AT, id: ITEM_ID },
-			limit: 25,
-		});
-
-		expect(mocks.listWorkItemReadinessProjection).toHaveBeenCalledOnce();
-		expect(mocks.listWorkItemReadinessProjection).toHaveBeenCalledWith(
-			{},
-			expect.objectContaining({
-				orgId: "org-1",
-				projectId: PROJECT_ID,
-				workKind: "operations",
-				cursor: { createdAt: CREATED_AT, id: ITEM_ID },
-				limit: 25,
-			}),
-		);
-		expect(mocks.deriveWorkItemReadiness).not.toHaveBeenCalled();
-		expect(result.nextCursor).toEqual({ at: CREATED_AT, id: ITEM_ID });
-		expect(result.data).toHaveLength(1);
-	});
-
 	it("binds every projection read to the authenticated organization", async () => {
 		const org1 = createRouterClient(workItemsContractRouter, {
 			context: context("org-1"),

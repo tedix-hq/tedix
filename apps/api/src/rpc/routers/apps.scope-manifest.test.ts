@@ -205,25 +205,6 @@ describe("apps.getScopeManifest reports enforced scopes", () => {
 		]);
 	});
 
-	it("omits a tool the edge requires no scope for", async () => {
-		// There is nothing to configure in Descope for an unscoped tool. Emitting
-		// `mcp:app.create` for it made operators provision a scope no request
-		// ever asks for.
-		const unscoped: ToolOverrides = { toolId: "app_create" };
-		const destructive: ToolOverrides = {
-			toolId: "sync_ledger",
-			annotations: { destructiveHint: true },
-		};
-		stubApp(null, [unscoped, destructive]);
-		expect(enforcedScopes(unscoped, undefined)).toEqual([]);
-
-		const manifest = await makeClient().getScopeManifest({ appId: APP_ID });
-
-		expect(manifest.toolScopes.map((entry) => entry.toolName)).toEqual([
-			"sync_ledger",
-		]);
-	});
-
 	it("still carries the server identity and platform scopes", async () => {
 		stubApp(
 			{

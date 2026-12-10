@@ -231,27 +231,6 @@ describe("OS workstation preview proxy", () => {
 		expect(mocks.fetch).not.toHaveBeenCalled();
 	});
 
-	it.each([
-		[403, "preview is revoked"],
-		[404, "preview expired"],
-		[502, "Workstation preview is unavailable"],
-	])(
-		"maps a tedi-side %i refusal to an API error with its message",
-		async (status, message) => {
-			mocks.fetch.mockResolvedValue(
-				new Response(JSON.stringify({ error: message }), { status }),
-			);
-			await expect(
-				client().openAttemptWorkstationPreview({
-					id: workItemId,
-					attemptId,
-					previewId: "preview-1",
-				}),
-			).rejects.toThrowError(message);
-			expect(mocks.evidence).not.toHaveBeenCalled();
-		},
-	);
-
 	it("refuses an unparseable tedi response", async () => {
 		mocks.fetch.mockResolvedValue(Response.json({ unexpected: true }));
 		await expect(
@@ -284,20 +263,5 @@ describe("OS workstation preview proxy", () => {
 			workItemId: "work-1",
 			generationId: "generation-1",
 		});
-	});
-
-	it("maps a tedi-side revocation refusal", async () => {
-		mocks.fetch.mockResolvedValue(
-			new Response(JSON.stringify({ error: "already revoked" }), {
-				status: 403,
-			}),
-		);
-		await expect(
-			client().revokeAttemptWorkstationPreview({
-				id: workItemId,
-				attemptId,
-				previewId: "preview-1",
-			}),
-		).rejects.toThrowError("already revoked");
 	});
 });

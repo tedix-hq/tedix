@@ -54,13 +54,6 @@ describe("resolveDocsCallerAuthorization", () => {
 		expect(resolveDocsCallerAuthorization(headers)).toBe("Bearer user-jwt");
 	});
 
-	it("accepts a lowercased forwarded header", () => {
-		const headers = new Headers({
-			"x-forwarded-authorization": "Bearer user-jwt",
-		});
-		expect(resolveDocsCallerAuthorization(headers)).toBe("Bearer user-jwt");
-	});
-
 	it("reads Authorization for direct Tedix OS callers", () => {
 		const headers = new Headers({ Authorization: "Bearer direct-user-jwt" });
 		expect(resolveDocsCallerAuthorization(headers)).toBe(

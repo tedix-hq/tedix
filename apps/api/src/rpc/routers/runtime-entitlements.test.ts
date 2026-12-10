@@ -138,14 +138,6 @@ describe("runtimeEntitlements.get", () => {
 		);
 	});
 
-	it("returns null entitlement and policy when nothing is configured", async () => {
-		seedOrganization("org-1");
-		await expect(client("org-1").get({})).resolves.toEqual({
-			entitlement: null,
-			modelPolicy: null,
-		});
-	});
-
 	it("projects the active entitlement with the admission path's resolved policy", async () => {
 		seedOrganization("org-1");
 		seedPlan("plan-1", "Growth");

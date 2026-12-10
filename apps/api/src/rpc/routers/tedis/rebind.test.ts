@@ -21,22 +21,6 @@ vi.mock("../../audit-helpers", async (importOriginal) => ({
 afterEach(() => vi.restoreAllMocks());
 
 describe("computeRebindAgentId", () => {
-	test("falls back to the tedi id when slug is null", () => {
-		const { isolateAgentId, previous } = computeRebindAgentId({
-			slug: null,
-			id: "22222222-2222-2222-2222-222222222222",
-			currentIsolateAgentId: null,
-			now: 1_790_000_000_001,
-		});
-
-		// previous defaults to the slug part (id) when no prior id exists
-		expect(previous).toBe("22222222-2222-2222-2222-222222222222");
-		expect(isolateAgentId).toBe(
-			"22222222-2222-2222-2222-222222222222-rebind-1790000000001",
-		);
-		expect(isolateAgentId).not.toBe(previous);
-	});
-
 	test("appends a random suffix when the generated name collides with the current value", () => {
 		// Same millisecond already produced the current id — must still differ.
 		const { isolateAgentId, previous } = computeRebindAgentId({

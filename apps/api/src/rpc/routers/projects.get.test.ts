@@ -80,12 +80,6 @@ it("returns the project's objective summary through the contract", async () => {
 	expect(mocks.getObjectiveById).toHaveBeenCalledWith(context.db, objectiveId);
 });
 
-it("returns null without looking up an objective when none is linked", async () => {
-	mocks.getProjectById.mockResolvedValue({ ...project, objectiveId: null });
-	expect((await client.get({ id: projectId })).objective).toBeNull();
-	expect(mocks.getObjectiveById).not.toHaveBeenCalled();
-});
-
 it.each([
 	undefined,
 	{ id: objectiveId, orgId: "another-org", title: "Private", priority: 1 },

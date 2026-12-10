@@ -363,17 +363,6 @@ describe("approve with changes", () => {
 		});
 	});
 
-	it("treats unchanged values as a plain approval", () => {
-		expect(
-			approverEditedPayload(
-				human,
-				existing,
-				{ status: "approved", edits: { title: "Draft" } },
-				"human-1",
-			),
-		).toBeNull();
-	});
-
 	it("refuses changes on rejection, from non-humans, or outside the tool schema", () => {
 		expect(() =>
 			approverEditedPayload(

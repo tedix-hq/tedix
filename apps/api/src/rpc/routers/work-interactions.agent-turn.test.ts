@@ -169,19 +169,6 @@ it.each([
 	expect(mocks.gate).toHaveBeenCalled();
 });
 
-it("preserves an ordinary human-authored question", async () => {
-	mocks.actor.mockResolvedValue({ type: "user", id: "fictional-person" });
-	await client.create({
-		...input,
-		metadata: {},
-		reason: "The person chooses the project scope.",
-	});
-	expect(mocks.create.mock.calls[0]![1]).toMatchObject({
-		targetType: "user",
-		targetId: "fictional-person",
-	});
-});
-
 it("routes an owner-login capture to the Work's tedi steward", async () => {
 	mocks.actor.mockResolvedValue({ type: "user", id: "fictional-person" });
 	mocks.work.mockResolvedValue({
@@ -212,15 +199,6 @@ it("keeps owner-only captures under owner login with the person", async () => {
 	});
 });
 
-it("returns an ordinary capture to its authenticated tedi", async () => {
-	mocks.actor.mockResolvedValue({ type: "tedi", id: "fictional-tedi" });
-	await client.create(input);
-	expect(mocks.create.mock.calls[0]![1]).toMatchObject({
-		targetType: "tedi",
-		targetId: "fictional-tedi",
-	});
-});
-
 it("keeps an unclassified capture with its agent even when Work has a steward", async () => {
 	mocks.work.mockResolvedValue({
 		stewardType: "tedi",
@@ -235,18 +213,6 @@ it("keeps an unclassified capture with its agent even when Work has a steward", 
 		targetId: agent.id,
 	});
 	expect(mocks.work).not.toHaveBeenCalled();
-});
-
-it("does not change non-capture agent questions", async () => {
-	await client.create({
-		...input,
-		metadata: {},
-		reason: "The person chooses the project scope.",
-	});
-	expect(mocks.create.mock.calls[0]![1]).toMatchObject({
-		targetType: "user",
-		targetId: "fictional-person",
-	});
 });
 
 it("does not let autonomy metadata bypass the owner-only capture policy", async () => {

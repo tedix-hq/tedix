@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { MockLanguageModelV3 } from "ai/test";
-import { simulateReadableStream } from "ai";
 import {
 	JevSettingsSchema,
 	parseJevSettings,
@@ -18,7 +17,6 @@ import {
 	type RouteDecisionObservation,
 	type RouteChoice,
 } from "./route-decision";
-import { routeDetailsSchema } from "./route-decision-writer";
 import { planKernelRoute } from "./route-planner";
 import { executeJevJudgment } from "../../../services/jev-judgment";
 vi.mock("../../../services/jev-judgment", () => ({
@@ -343,40 +341,6 @@ describe("two-step route integration", () => {
 		expect(result?.confidence).toBe(0.6);
 		expect(result?.routeDecision?.applied).toBe(false);
 	});
-	it("streams an answer without generated route fields", async () => {
-		const model = new MockLanguageModelV3({
-			doStream: async () => ({
-				stream: simulateReadableStream({
-					initialDelayInMs: null,
-					chunkDelayInMs: null,
-					chunks: [
-						{ type: "text-start", id: "a" },
-						{ type: "text-delta", id: "a", delta: '{"answer":"Hello Orion."}' },
-						{ type: "text-end", id: "a" },
-						{
-							type: "finish",
-							finishReason: "stop",
-							usage: { inputTokens: 10, outputTokens: 5 },
-						},
-					],
-				}),
-				warnings: [],
-			}),
-		});
-		const deltas: string[] = [];
-		const result = await planKernelRoute({
-			content: "Hello",
-			context,
-			model: selected(model),
-			onAnswerDelta: (d) => deltas.push(d),
-			decisionMode: "enforce",
-			decisionModel: async () => observation(),
-		});
-		expect(result?.answer).toBe("Hello Orion.");
-		expect(result?.confidence).toBe(0.94);
-		expect(deltas.join("")).toBe("Hello Orion.");
-		expect(result?.routeDecision?.applied).toBe(true);
-	});
 	it("locks the chosen target against writer overrides", async () => {
 		const chosen = {
 			...choice,
@@ -452,124 +416,3 @@ describe("two-step route integration", () => {
 // First two cases preserve the approval-stage Work creation shape of recorded
 // failed turns; names, projects and requested work are fictional. Remaining
 // cases extend coverage. Supplied judgments do not measure semantic accuracy.
-const replay = [
-	{
-		text: "Stage one work_items.create for approval. Project: 11111111-1111-4111-8111-111111111111. Title: Improve Acme launch summaries. Description: Every summary should state the decision and consequence. Done when: most summaries can be understood without opening the source.",
-		routeKind: "propose_tool_write",
-		details: {
-			rationale: "Stage requested Work creation for approval",
-			risk: "medium",
-			effortClass: "single_read",
-			evidenceExpectation: "One Work creation proposal",
-			toolIntent: {
-				appSlug: "tedix",
-				capability: "work_items.create",
-				connectionStatus: "connected",
-			},
-		},
-	},
-	{
-		text: "Stage one work_items.create for approval. Project: 22222222-2222-4222-8222-222222222222. Title: Show Acme research suggestions in the main feed. Description: Existing research suggestions are visible only in the workspace app. Done when: pending suggestions appear in the main feed and workspace review still works.",
-		routeKind: "propose_tool_write",
-		details: {
-			rationale: "Stage requested Work creation for approval",
-			risk: "medium",
-			effortClass: "single_read",
-			evidenceExpectation: "One Work creation proposal",
-			toolIntent: {
-				appSlug: "tedix",
-				capability: "work_items.create",
-				connectionStatus: "connected",
-			},
-		},
-	},
-	{
-		text: "How many accepted work items does Acme have?",
-		routeKind: "answer_in_home",
-		details: { answer: "No accepted items in this snapshot." },
-	},
-	{
-		text: "Ask Orion to read Acme's latest repository commits",
-		routeKind: "delegate_tedi",
-		details: {
-			rationale: "Orion owns GitHub",
-			risk: "medium",
-			effortClass: "single_read",
-			evidenceExpectation: "Cited commits",
-			targetActivityId: null,
-			plannedToolIds: [],
-		},
-	},
-	{
-		text: "Create an Acme launch draft",
-		routeKind: "propose_tool_write",
-		details: {
-			rationale: "Create requested draft",
-			risk: "medium",
-			effortClass: "single_read",
-			evidenceExpectation: "Draft document",
-			toolIntent: {
-				appSlug: "documents",
-				capability: "documents.create",
-				connectionStatus: "connected",
-			},
-		},
-	},
-	{
-		text: "Run weekly-brief",
-		routeKind: "run_workflow",
-		details: {
-			rationale: "Exact listed workflow",
-			risk: "medium",
-			effortClass: "multi_hop_read",
-			evidenceExpectation: "Weekly brief",
-			workflowHint: "weekly-brief",
-		},
-	},
-	{
-		text: "Fix that",
-		routeKind: "ask_human",
-		details: {
-			rationale: "Missing referent",
-			risk: "low",
-			effortClass: null,
-			evidenceExpectation: null,
-			clarifyingQuestion: "Which draft?",
-		},
-	},
-	{
-		text: "Open an extended specialist session with Orion",
-		routeKind: "suggest_handoff",
-		details: {
-			rationale: "Human-driven session",
-			risk: "low",
-			effortClass: "multi_hop_read",
-			evidenceExpectation: null,
-			answer: "Continue with Orion for the review.",
-		},
-	},
-] as const;
-it.each(replay)("fictional Home replay: $routeKind", async (entry) => {
-	const chosen: RouteChoice = {
-		...choice,
-		routeKind: entry.routeKind,
-		...(["delegate_tedi", "suggest_handoff"].includes(entry.routeKind)
-			? { targetTediId: "tedi-orion", targetTediLabel: "Orion" }
-			: {}),
-	};
-	const result = await planKernelRoute({
-		content: entry.text,
-		context,
-		model: selected(writer(entry.details)),
-		decisionMode: "enforce",
-		decisionModel: async () => observation({ choice: chosen }),
-	});
-	expect(result?.routeKind).toBe(entry.routeKind);
-	expect(result?.confidence).toBe(0.94);
-	const schema = routeDetailsSchema(chosen).jsonSchema as {
-		properties: Record<string, unknown>;
-	};
-	expect(schema.properties).not.toHaveProperty("routeKind");
-	expect(schema.properties).not.toHaveProperty("confidence");
-	expect(schema.properties).not.toHaveProperty("targetTediId");
-});

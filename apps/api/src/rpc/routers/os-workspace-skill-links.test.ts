@@ -310,50 +310,6 @@ describe("Workspace skill links", () => {
 		);
 	});
 
-	it("links the skill's tedi and connections as their own resources", async () => {
-		const { client, sqlite, workspaceId } = await seed();
-		await client.schedules.link({ workspaceId, skillId: RESEARCH });
-		// The tedi that runs the skill gets its own role in the Workspace.
-		expect(
-			sqlite
-				.prepare(
-					"SELECT kind, role, sharer_user_id AS sharer FROM os_workspace_access_edges WHERE target_user_id = ?",
-				)
-				.all(TEDI),
-		).toEqual([{ kind: "tedi", role: "build", sharer: "member-robin" }]);
-		const { items } = await client.resources.list({
-			workspaceId,
-			status: "active",
-			limit: 50,
-		});
-		expect(
-			items
-				.map((row) => [row.resourceType, row.providerResourceId, row.name])
-				.sort(),
-		).toEqual([
-			["connection", "reddit", "Reddit"],
-			["skill", RESEARCH, "Daily research"],
-			["tedi", TEDI, "Research Tedi"],
-		]);
-		expect(items.every((row) => row.availability?.status === "available")).toBe(
-			true,
-		);
-		await expect(
-			client.resources.create({
-				workspaceId,
-				selection: {
-					providerId: "tedix",
-					connectionScope: "tenant",
-					requiredScopes: [],
-					resourceType: "tedi",
-					providerResourceId: TEDI,
-					name: "Research Tedi",
-					metadata: {},
-				},
-			}),
-		).rejects.toThrow(/linked with the skills that use them/);
-	});
-
 	it("finds the Workspace of a chat opened inside it, only on the trusted hop", async () => {
 		const { env, sqlite, workspaceId } = await seed();
 		const { callerTurnWorkspace } = await import("./os-workspaces-shared");

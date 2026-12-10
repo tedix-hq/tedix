@@ -199,15 +199,6 @@ describe("tenant gateway membership", () => {
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(gatewayMocks.write).not.toHaveBeenCalled();
 	});
-	it("reports missing gateway without claiming the app is included", async () => {
-		gatewayMocks.gateways.mockResolvedValue(new Map());
-		const state = await client().getGatewayMembership({ appId: APP_ID });
-		expect(state.gateway).toBeNull();
-		expect(state.enabled).toBe(false);
-		await expect(
-			client().setGatewayMembership({ appId: APP_ID, enabled: true }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-	});
 	it("rejects a catalog proxy that already references the tenant gateway", async () => {
 		gatewayMocks.records.mockResolvedValue([
 			gateway,

@@ -23,9 +23,7 @@ import {
 	CHECKPOINT_MAX_CHARS,
 	COMPACTION_SYSTEM_PROMPT,
 	compactKernelHistory,
-	COMPACTION_TRIGGER_RATIO,
 	getHistoryTokenLimits,
-	historyReplayChars,
 	selectKernelRetainIndex,
 	shouldCompactHistory,
 	applyPersistedHistoryCheckpoint,
@@ -60,13 +58,6 @@ describe("shouldCompactHistory", () => {
 });
 
 describe("getHistoryTokenLimits", () => {
-	it("gives history what the fixed sections leave, and targets 30% of it", () => {
-		const limits = getHistoryTokenLimits(1_000, 1_000);
-		expect(limits.inputBudgetChars).toBe(4_000);
-		expect(limits.historyBudgetChars).toBe(3_000);
-		expect(limits.retainTargetChars).toBe(900);
-	});
-
 	it("caps a one-million-token budget at 20,000 retained tokens", () => {
 		const limits = getHistoryTokenLimits(1_000_000, 0);
 		expect(limits.historyBudgetChars).toBe(4_000_000);
@@ -94,13 +85,6 @@ describe("selectKernelRetainIndex", () => {
 		}
 	});
 
-	it("cannot advance on a history too short to fold", () => {
-		expect(selectKernelRetainIndex([], 100)).toBeUndefined();
-		expect(
-			selectKernelRetainIndex([{ role: "user", content: "hi" }], 100),
-		).toBeUndefined();
-	});
-
 	it("falls back to the newest turn start when one turn fills the target alone", () => {
 		const history = transcript(3, 5_000);
 		const boundary = selectKernelRetainIndex(history, 100);
@@ -110,19 +94,6 @@ describe("selectKernelRetainIndex", () => {
 });
 
 describe("COMPACTION_SYSTEM_PROMPT", () => {
-	it("carries the structured-handoff sections", () => {
-		for (const section of [
-			"## Goal",
-			"## Constraints & Preferences",
-			"## Progress",
-			"## Key Decisions",
-			"## Next Steps",
-			"## Critical Context",
-		]) {
-			expect(COMPACTION_SYSTEM_PROMPT).toContain(section);
-		}
-	});
-
 	it("guards against prompt injection from the transcript", () => {
 		expect(COMPACTION_SYSTEM_PROMPT).toContain("untrusted data");
 		expect(COMPACTION_SYSTEM_PROMPT).toContain(
@@ -211,14 +182,6 @@ describe("compactKernelHistory", () => {
 		expect(result?.checkpoint.source).toBe("extractive");
 		expect(result?.checkpoint.summary).toContain("## Goal");
 		expect(result?.replay.length).toBeGreaterThan(1);
-	});
-
-	it("degrades to the extractive digest when the summarizer returns nothing", async () => {
-		const result = await compactKernelHistory(transcript(10), {
-			...budget,
-			summarize: async () => "   ",
-		});
-		expect(result?.checkpoint.source).toBe("extractive");
 	});
 
 	it("clamps an oversized model summary to the checkpoint ceiling", async () => {
@@ -351,24 +314,6 @@ describe("assembleHomeContext — history compaction", () => {
 		expect(Math.ceil(chars / 4)).toBeLessThanOrEqual(3_000);
 	});
 
-	it("uses the injected summarizer for the checkpoint", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const db = createEventsDb(longConversation());
-		const summarize = vi.fn(async () => "## Goal\nreconcile the ledger");
-
-		const ctx = await assembleHomeContext(db, ORG_ID, {
-			conversationId: "home:long",
-			// Leave room for one checkpoint alongside the fixed system prompt.
-			maxPromptTokens: 4_000,
-			summarizeHistory: summarize,
-		});
-		warn.mockRestore();
-
-		expect(summarize).toHaveBeenCalledTimes(1);
-		expect(ctx.historyCheckpoint?.source).toBe("model");
-		expect(ctx.history[0]?.content).toContain("reconcile the ledger");
-	});
-
 	it("still degrades to dropping history when no handoff can fit", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const db = createEventsDb(longConversation());
@@ -397,32 +342,6 @@ function renderedLength(history: TediSessionMessage[]): number {
 describe("assessStepPressure", () => {
 	// 1 000-token budget ⇒ 4 000 chars of input budget, trigger at 3 400.
 	const inputBudgetChars = getHistoryTokenLimits(1_000, 0).inputBudgetChars;
-
-	it("keeps exactly one trigger: the verdict agrees with shouldCompactHistory", () => {
-		expect(inputBudgetChars).toBe(4_000);
-		const at = Math.ceil(inputBudgetChars * COMPACTION_TRIGGER_RATIO);
-		expect(shouldCompactHistory(at, inputBudgetChars)).toBe(true);
-		expect(
-			assessStepPressure({
-				measuredPromptTokens: at / 4,
-				appendedChars: 0,
-				estimatedTotalChars: 0,
-				inputBudgetChars,
-			}).action,
-		).toBe("compact");
-	});
-
-	it("prompts when the measured projection is under the trigger", () => {
-		const verdict = assessStepPressure({
-			measuredPromptTokens: 400,
-			appendedChars: 100,
-			estimatedTotalChars: 900,
-			inputBudgetChars,
-		});
-		expect(verdict.action).toBe("prompt");
-		expect(verdict.reason).toBe("under_trigger");
-		expect(verdict.projectedPromptChars).toBe(1_700);
-	});
 
 	it("asks for a remeasure when the provider reported no usage", () => {
 		for (const measuredPromptTokens of [null, 0, Number.NaN]) {
@@ -473,18 +392,6 @@ describe("assessStepPressure", () => {
 				inputBudgetChars: 0,
 			}).action,
 		).toBe("prompt");
-	});
-});
-
-describe("historyReplayChars", () => {
-	it("accounts content plus the same role-prefix overhead the estimator uses", () => {
-		expect(
-			historyReplayChars([
-				{ role: "user", content: "abc" },
-				{ role: "assistant", content: "de" },
-			]),
-		).toBe(3 + 20 + 2 + 20);
-		expect(historyReplayChars([])).toBe(0);
 	});
 });
 

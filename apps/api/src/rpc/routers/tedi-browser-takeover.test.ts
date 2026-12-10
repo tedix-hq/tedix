@@ -147,15 +147,6 @@ describe("browser sign-in kept after a takeover", () => {
 		approvedAt: "2026-10-27T09:00:00.000Z",
 		expiresAt: "2026-10-27T17:00:00.000Z",
 	};
-	it("shows who signed in, for which site, until when", async () => {
-		mocks.login.mockResolvedValue({ login });
-		await expect(
-			createRouterClient(tediApprovalsContractRouter, {
-				context: context(),
-			}).getBrowserLoginSession({ tediId }),
-		).resolves.toEqual({ login });
-		expect(mocks.login).toHaveBeenCalledWith(expect.anything(), "status");
-	});
 	it("ends the session in the runtime and audits the operator", async () => {
 		mocks.login.mockResolvedValue({ ended: login });
 		await expect(

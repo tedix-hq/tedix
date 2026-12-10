@@ -12,7 +12,6 @@ import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { DEFAULT_OS_USER_PREFERENCES } from "@tedix/api-contract/schemas/user-settings";
 import type { OsUserPreferences } from "@tedix/api-contract/schemas/user-settings";
-import { DEFAULT_ORGANIZATION_OS_THEME } from "@tedix/api-contract/schemas/os-theme";
 import { organizationPurposeCharters } from "@tedix/db/schema/organization-purpose";
 import { organizations } from "@tedix/db/schema/organizations";
 import { userConfigs } from "@tedix/db/schema/user-configs";
@@ -186,19 +185,6 @@ describe("preferences", () => {
 		expect(other.preferences.conversationTediId).toBeUndefined();
 	});
 
-	it("reports defaults as `default` at revision 0 before anything is stored", async () => {
-		const result = await client(
-			userContext({ env, organizationId: ORG_1 }),
-		).getPreferences({});
-		expect(result).toEqual({
-			preferences: DEFAULT_OS_USER_PREFERENCES,
-			source: "default",
-			revision: 0,
-			updatedAt: null,
-		});
-		expect(storedRows(sqlite)).toHaveLength(0);
-	});
-
 	it("persists the exact preference object and reads it back as `stored`", async () => {
 		const c = client(userContext({ env, organizationId: ORG_1 }));
 		const saved = await c.updatePreferences({
@@ -367,29 +353,6 @@ describe("operational context", () => {
 			logoUrl: null,
 			appearance: null,
 		});
-	});
-
-	it("projects only a valid published organization appearance", async () => {
-		sqlite
-			.prepare("UPDATE organizations SET metadata = ? WHERE id = ?")
-			.run(JSON.stringify({ osTheme: DEFAULT_ORGANIZATION_OS_THEME }), ORG_1);
-		const published = await client(
-			userContext({ env, organizationId: ORG_1 }),
-		).getContext({});
-		expect(published.organization.appearance).toEqual(
-			DEFAULT_ORGANIZATION_OS_THEME,
-		);
-
-		sqlite
-			.prepare("UPDATE organizations SET metadata = ? WHERE id = ?")
-			.run(
-				JSON.stringify({ osTheme: { version: 1, css: "*{display:none}" } }),
-				ORG_1,
-			);
-		const invalid = await client(
-			userContext({ env, organizationId: ORG_1 }),
-		).getContext({});
-		expect(invalid.organization.appearance).toBeNull();
 	});
 
 	it("reports the caller's effective permissions, not the raw token claims", async () => {

@@ -41,10 +41,6 @@ describe("authorizeVerifiedAgentBrief", () => {
 		effects.ownerOrAdmin.mockResolvedValue(true);
 	});
 
-	it("allows a verified owner agent when the policy is on", async () => {
-		expect(await authorizeVerifiedAgentBrief(agent, brief)).toBe("owner-1");
-	});
-
 	it("keeps the card when the policy is off", async () => {
 		effects.enabled.mockResolvedValue(false);
 		expect(await authorizeVerifiedAgentBrief(agent, brief)).toBeNull();

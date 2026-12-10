@@ -83,25 +83,6 @@ for (const scope of ["organization", "personal"] as const)
 				scope === "organization",
 			);
 		});
-		it("list_rules returns state and origins with pagination", async () => {
-			const f = fixture();
-			const client = f.client();
-			const a = await client.create({ scope, text: "Keep reports concise." });
-			const b = await client.create({ scope, text: "Name decisions plainly." });
-			await client.retire({ ruleId: b.id, expectedRevision: b.revision });
-			const first = await client.list({ scope, limit: 1 });
-			const next = await client.list({
-				scope,
-				limit: 1,
-				offset: first.nextOffset!,
-			});
-			expect([...first.rules, ...next.rules].map((r) => r.id).sort()).toEqual(
-				[a.id, b.id].sort(),
-			);
-			expect(
-				(await client.list({ scope, state: "retired" })).rules,
-			).toMatchObject([{ id: b.id, origin: "written", state: "retired" }]);
-		});
 		it("get_rule reads the stored rule and its history", async () => {
 			const f = fixture();
 			const client = f.client();

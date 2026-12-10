@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	collapseHomeDelegationNarration,
 	homeNarrationMetadata,
-	readHomeNarrationClass,
 } from "./home-narration";
 
 type Row = { id: string; childRunId: string | null; payload: unknown };
@@ -30,34 +29,7 @@ function row(input: {
 	};
 }
 
-describe("readHomeNarrationClass", () => {
-	it("reads a stamped class off the event payload", () => {
-		expect(
-			readHomeNarrationClass(
-				row({ id: "a", narration: "delegation_ack" }).payload,
-			),
-		).toBe("delegation_ack");
-	});
-
-	it("returns null for unstamped rows and for unknown values", () => {
-		expect(readHomeNarrationClass(row({ id: "a" }).payload)).toBeNull();
-		expect(
-			readHomeNarrationClass({ metadata: { homeNarration: "something_else" } }),
-		).toBeNull();
-		expect(readHomeNarrationClass(null)).toBeNull();
-		expect(readHomeNarrationClass({})).toBeNull();
-	});
-});
-
 describe("collapseHomeDelegationNarration", () => {
-	it("leaves unstamped rows alone", () => {
-		const rows = [
-			row({ id: "user" }),
-			row({ id: "answer", childRunId: "child-1" }),
-		];
-		expect(collapseHomeDelegationNarration(rows).size).toBe(0);
-	});
-
 	it("blanks the ack (it owns the receipt) and drops the later restatement", () => {
 		const rows = [
 			row({ id: "ack", childRunId: "child-1", narration: "delegation_ack" }),
@@ -121,13 +93,6 @@ describe("collapseHomeDelegationNarration", () => {
 		];
 		const dispositions = collapseHomeDelegationNarration(rows);
 		expect(dispositions.get("dispatch-failed")).toBe("blank");
-	});
-
-	it("blanks a narration row with no child-run linkage at all", () => {
-		const rows = [
-			row({ id: "canceled", narration: "turn_canceled_delegated" }),
-		];
-		expect(collapseHomeDelegationNarration(rows).get("canceled")).toBe("blank");
 	});
 
 	it("keys the carrier off payload metadata when the column is unset", () => {

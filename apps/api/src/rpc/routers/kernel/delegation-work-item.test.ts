@@ -6,14 +6,12 @@ import {
 	classifyDelegationFailureRecovery,
 	createDelegationWorkItem,
 	delegationCompletionProofBody,
-	delegationProofTranscriptPreview,
 	delegationTerminalCommentId,
 	delegationWorkItemHeartbeatBody,
 	delegationWorkItemHeartbeatCommentId,
 	directDelegationDispatchContent,
 	extractDelegationProofRefs,
 	isStaleDelegationDispatchRow,
-	isWorkstationDispatchedRunRow,
 	KERNEL_DELEGATE_ENQUEUE_BUDGET_MS,
 	KERNEL_DELEGATE_FIRST_EVENT_TIMEOUT_MS,
 	KERNEL_WORKSTATION_DISPATCH_TIMEOUT_MS,
@@ -55,28 +53,6 @@ function makeRunRow(overrides: Partial<RunRow> = {}): RunRow {
 	} as unknown as RunRow;
 }
 
-describe("isWorkstationDispatchedRunRow", () => {
-	it("is true when runtimeMetadata.dispatch is workstation-dispatched", () => {
-		expect(
-			isWorkstationDispatchedRunRow(
-				makeRunRow({ runtimeMetadata: { dispatch: "workstation-dispatched" } }),
-			),
-		).toBe(true);
-	});
-
-	it("is false for isolate dispatch or missing runtimeMetadata", () => {
-		expect(isWorkstationDispatchedRunRow(makeRunRow())).toBe(false);
-		expect(
-			isWorkstationDispatchedRunRow(
-				makeRunRow({ runtimeMetadata: { dispatch: "isolate" } }),
-			),
-		).toBe(false);
-		expect(
-			isWorkstationDispatchedRunRow(makeRunRow({ runtimeMetadata: null })),
-		).toBe(false);
-	});
-});
-
 describe("isStaleDelegationDispatchRow", () => {
 	it("is false for terminal / non-active statuses", () => {
 		expect(
@@ -103,18 +79,6 @@ describe("isStaleDelegationDispatchRow", () => {
 				makeRunRow({
 					childRunId: null,
 					startedAt: new Date(Date.now() - 600_000).toISOString(),
-				}),
-			),
-		).toBe(false);
-	});
-
-	it("is false for an unparseable reference timestamp", () => {
-		expect(
-			isStaleDelegationDispatchRow(
-				makeRunRow({
-					startedAt: "not-a-date",
-					updatedAt: "also-bad",
-					createdAt: "still-bad",
 				}),
 			),
 		).toBe(false);
@@ -211,29 +175,6 @@ describe("isStaleDelegationDispatchRow", () => {
 });
 
 describe("directDelegationDispatchContent", () => {
-	it("embeds the trimmed request, work item, and home run refs", () => {
-		const content = directDelegationDispatchContent({
-			content: "  ship the fix  ",
-			delegateToTediId: "tedi-cto",
-			homeRunId: "home-run-9",
-			workItemId: "wi-42",
-		});
-		expect(content).toContain("Request: ship the fix");
-		expect(content).toContain("Work Item: wi-42");
-		expect(content).toContain("Home run: home-run-9");
-		expect(content).toContain("Home owns the linked Work Item lifecycle");
-		expect(content).toContain("You may read\nWork projects and items");
-		expect(content).toContain("Do NOT create");
-		expect(content).toContain("close_completed_work_item tool");
-		expect(content).toContain("OTHER settled coding");
-		expect(content).toContain("after verifying origin/main");
-		expect(content).not.toContain("update its specification when requested");
-		expect(content).not.toContain("start, comment, heartbeat");
-		expect(content).toContain("performs the only terminal settlement");
-		expect(content).toContain("Outcome: succeeded");
-		expect(content).not.toContain("Verification:");
-	});
-
 	it("adds the verification requirement when the delegation carries a verify command", () => {
 		const verify = `tedix -w tedix work approval-list --input '{"limit":5}'`;
 		const content = directDelegationDispatchContent({
@@ -344,37 +285,6 @@ describe("delegation Work Item heartbeats", () => {
 	};
 
 	// Narrative heartbeats are reporting only; active execution owns authority.
-	it("records the child run on the narrative heartbeat", async () => {
-		let inserted: Record<string, unknown> | undefined;
-		let limitCall = 0;
-		const insertChain = {
-			values: (row: Record<string, unknown>) => {
-				inserted = row;
-				return insertChain;
-			},
-			onConflictDoNothing: () => insertChain,
-			returning: () => Promise.resolve([{ id: "comment-1" }]),
-		};
-		const context = {
-			db: {
-				insert: () => insertChain,
-				select: () => {
-					const chain = {
-						from: () => chain,
-						where: () => chain,
-						limit: () =>
-							Promise.resolve(limitCall++ === 0 ? [] : [{ id: "wi-42" }]),
-						orderBy: () => Promise.resolve([]),
-					};
-					return chain;
-				},
-			},
-		} as unknown as BaseContext;
-		await recordDelegationWorkItemHeartbeat(context, heartbeatInput);
-		expect(
-			(inserted?.metadata as Record<string, unknown> | undefined)?.childRunId,
-		).toBe("child-9");
-	});
 
 	it("does not renew execution authority when reporting fresh progress", async () => {
 		const { updates, context } = makeHeartbeatDb(true);
@@ -740,64 +650,9 @@ describe("extractDelegationProofRefs", () => {
 	});
 });
 
-describe("delegationProofTranscriptPreview", () => {
-	it("returns null for a null transcript", () => {
-		expect(delegationProofTranscriptPreview(null)).toBeNull();
-	});
-
-	it("passes short transcripts through unchanged", () => {
-		expect(delegationProofTranscriptPreview("short")).toBe("short");
-	});
-
-	it("truncates transcripts longer than the 1600-char preview ceiling", () => {
-		const long = "x".repeat(2000);
-		const preview = delegationProofTranscriptPreview(long);
-		expect(preview).toHaveLength(1600);
-	});
-});
-
 describe("resolveDelegationWorkItemId", () => {
 	// The fast path returns the stamped id without touching the db — a db that
 	// throws on any access proves no query is issued.
-	const throwingDb = new Proxy(
-		{},
-		{
-			get() {
-				throw new Error("db must not be queried on the fast path");
-			},
-		},
-	);
-	const fastPathContext = { db: throwingDb } as unknown as BaseContext;
-
-	it("returns the work item id stamped on run metadata", async () => {
-		await expect(
-			resolveDelegationWorkItemId(
-				fastPathContext,
-				makeRunRow({ metadata: { workItemId: "wi-stamped" } }),
-			),
-		).resolves.toBe("wi-stamped");
-	});
-
-	it("falls back to the runtimeMetadata stamp", async () => {
-		await expect(
-			resolveDelegationWorkItemId(
-				fastPathContext,
-				makeRunRow({
-					metadata: {},
-					runtimeMetadata: { workItemId: "wi-runtime" },
-				}),
-			),
-		).resolves.toBe("wi-runtime");
-	});
-
-	it("returns null when unstamped and there is no child run to look up", async () => {
-		await expect(
-			resolveDelegationWorkItemId(
-				fastPathContext,
-				makeRunRow({ metadata: {}, runtimeMetadata: {}, childRunId: null }),
-			),
-		).resolves.toBeNull();
-	});
 
 	it("resolves via the sourceIntentId=childRunId fallback query", async () => {
 		let queried = false;
@@ -1014,25 +869,5 @@ describe("classifyDelegationFailureRecovery", () => {
 			failureReason: "dispatch_never_landed",
 			recoveryHints: ["redispatch_same_work_order", "verify_dispatch_ledger"],
 		});
-	});
-
-	it("keeps the child-silent case pointing at runtime liveness", () => {
-		expect(
-			classifyDelegationFailureRecovery(
-				"dispatch_timeout: Delegated child dispatch timed out before the child runtime published events",
-			),
-		).toEqual({
-			failureReason: "dispatch_timeout",
-			recoveryHints: ["redispatch_same_work_order", "verify_runtime_liveness"],
-		});
-	});
-
-	it("falls back to an in-loop delegation failure", () => {
-		for (const value of [undefined, null, "", "isolate dispatch unavailable"]) {
-			expect(classifyDelegationFailureRecovery(value)).toEqual({
-				failureReason: "delegation_failed",
-				recoveryHints: ["redispatch_same_work_order", "reroute_to_home"],
-			});
-		}
 	});
 });

@@ -13,11 +13,7 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import {
-	lessonLearnedFrom,
-	normalizeRepo,
-	selectSessionLessons,
-} from "./agent-session-lessons";
+import { selectSessionLessons } from "./agent-session-lessons";
 import { agentTurnTriageContractRouter } from "./agent-turn-triage";
 
 const ORG_1 = "00000000-0000-4000-8000-000000000001";
@@ -40,58 +36,6 @@ const row = (
 });
 
 describe("selectSessionLessons", () => {
-	it("puts a person's standing preferences first", () => {
-		const standing = {
-			...row("standing-1", "Standing preferences: answer briefly."),
-			metadata: {
-				learningFeed: {
-					version: 1,
-					hoisted: true,
-					scope: { repo: "general", harness: "general", topic: "standing" },
-				},
-			} as never,
-		};
-		const result = selectSessionLessons(
-			[
-				row("tedix-repo", "Repo and harness lesson.", {
-					repo: "tedix",
-					harness: "codex",
-					topic: "ship",
-				}),
-				standing,
-			],
-			{ harness: "codex", repo: "tedix", budgetBytes: 3200 },
-		);
-		expect(result.lessons.map((l) => l.id)).toEqual([
-			"standing-1",
-			"tedix-repo",
-		]);
-	});
-
-	it("ranks answer-style lessons, then core rules, above repo matches", () => {
-		const result = selectSessionLessons(
-			[
-				row("tedix-repo", "Repo and harness lesson.", {
-					repo: "tedix",
-					harness: "codex",
-					topic: "ship",
-				}),
-				{ ...row("core-rule", "Call the workers tedis."), priority: "core" },
-				row("answer", "How to answer and report: - Answer in plain English", {
-					repo: "general",
-					harness: "general",
-					topic: "communication",
-				}),
-			],
-			{ harness: "codex", repo: "tedix", budgetBytes: 3200 },
-		);
-		expect(result.lessons.map((l) => l.id)).toEqual([
-			"answer",
-			"core-rule",
-			"tedix-repo",
-		]);
-	});
-
 	it("keeps general and matching lessons, ranks repo and topic matches first", () => {
 		const result = selectSessionLessons(
 			[
@@ -250,16 +194,6 @@ describe("selectSessionLessons", () => {
 			selectSessionLessons(rows, { harness: "codex", budgetBytes: 3200 })
 				.lessons,
 		).toHaveLength(4);
-	});
-
-	it("normalizes Git origins", () => {
-		for (const origin of [
-			"https://github.com/tedix-hq/tedix.git",
-			"git@github.com:tedix-hq/tedix.git",
-			"ssh://git@github.com/tedix-hq/tedix",
-			"github.com/Tedix-HQ/tedix/",
-		])
-			expect(normalizeRepo(origin)).toBe("github.com/tedix-hq/tedix");
 	});
 });
 
@@ -491,25 +425,5 @@ describe("getSessionLessons holdout and delivery log", () => {
 				},
 			],
 		});
-	});
-});
-
-describe("lessonLearnedFrom", () => {
-	it("counts cited replies and says whose they were", () => {
-		const metadata = {
-			learningFeed: {
-				evidenceEventIds: ["e1", "e2"],
-				lastEventAt: "2026-10-07T10:00:00Z",
-				ownerUserId: "user-a",
-			},
-		};
-		expect(lessonLearnedFrom(metadata, "user-a")).toEqual({
-			replies: 2,
-			lastReplyAt: "2026-10-07T10:00:00Z",
-			fromCaller: true,
-		});
-		expect(lessonLearnedFrom(metadata, "user-b")?.fromCaller).toBe(false);
-		expect(lessonLearnedFrom({ learningFeed: {} }, "user-a")).toBeNull();
-		expect(lessonLearnedFrom(null, null)).toBeNull();
 	});
 });

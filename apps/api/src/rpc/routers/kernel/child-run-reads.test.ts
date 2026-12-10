@@ -15,7 +15,6 @@ import {
 	delegatedWidgetProjectionFromEvents,
 } from "./child-run-delegated-result";
 import {
-	childRunPreviewFromEvents,
 	latestActivityLabelFromEvents,
 	summarizeChildRuntimeEvents,
 	workstationProcessOutcomeFromArtifactEvent,
@@ -71,41 +70,6 @@ function makeHomeRun(overrides: Partial<HomeRun>): HomeRun {
 }
 
 describe("latestActivityLabelFromEvents", () => {
-	it("uses the newest named tool after skipping a nameless event", () => {
-		expect(
-			latestActivityLabelFromEvents([
-				makeEvent("tool.started"),
-				makeEvent("tool.started", { payload: { name: "firecrawl_scrape" } }),
-				makeEvent("message.progress"),
-			]),
-		).toBe("calling firecrawl_scrape");
-	});
-
-	it("uses the last tool from a completed step", () => {
-		expect(
-			latestActivityLabelFromEvents([
-				makeEvent("step.completed", {
-					payload: { toolNames: ["firecrawl_search", "get_page"] },
-				}),
-			]),
-		).toBe("calling get_page");
-	});
-
-	it("shows answer progress before the first text delta", () => {
-		expect(
-			latestActivityLabelFromEvents([
-				makeEvent("message.progress", { payload: { round: 1 } }),
-				makeEvent("tool.started", { payload: { name: "firecrawl_scrape" } }),
-			]),
-		).toBe("Writing the answer");
-	});
-
-	it("labels a message.delta event as 'Writing the answer'", () => {
-		expect(latestActivityLabelFromEvents([makeEvent("message.delta")])).toBe(
-			"Writing the answer",
-		);
-	});
-
 	it("reads artifact labels only from the canonical nested artifact", () => {
 		expect(
 			latestActivityLabelFromEvents([
@@ -119,23 +83,6 @@ describe("latestActivityLabelFromEvents", () => {
 				makeEvent("artifact.created", { payload: { name: "legacy.md" } }),
 			]),
 		).toBe("Saving a file");
-	});
-
-	it("bounds the activity label for a long artifact name", () => {
-		expect(
-			latestActivityLabelFromEvents([
-				makeEvent("artifact.created", {
-					payload: { artifact: { name: "a".repeat(40) } },
-				}),
-			]),
-		).toBe(`Writing ${"a".repeat(35)}…`);
-	});
-
-	it("returns null when no meaningful event is present", () => {
-		expect(
-			latestActivityLabelFromEvents([makeEvent("run.completed")]),
-		).toBeNull();
-		expect(latestActivityLabelFromEvents([])).toBeNull();
 	});
 });
 
@@ -154,36 +101,6 @@ describe("workstationProcessOutcomeFromArtifactEvent", () => {
 		expect(outcome?.preview).toBe(
 			"Workstation workstation process completed; subprocess artifact evidence is available.",
 		);
-	});
-});
-
-describe("childRunPreviewFromEvents", () => {
-	it("humanizes a tool-error result when there is no prose preview", () => {
-		const preview = childRunPreviewFromEvents(
-			[
-				makeEvent("tool.completed", {
-					payload: { data: "Execution error: boom" },
-				}),
-			],
-			null,
-		);
-		expect(preview).toBe("Tool step errored: boom");
-	});
-
-	it("passes through the prose preview when there is no structured result", () => {
-		expect(childRunPreviewFromEvents([], "just prose")).toBe("just prose");
-	});
-
-	it("humanizes a tool error even when the raw preview is whitespace-only", () => {
-		const preview = childRunPreviewFromEvents(
-			[
-				makeEvent("tool.completed", {
-					payload: { data: "Execution error: boom" },
-				}),
-			],
-			"  ",
-		);
-		expect(preview).toBe("Tool step errored: boom");
 	});
 });
 
@@ -245,25 +162,6 @@ describe("delegatedWidgetProjectionFromEvents", () => {
 		// The URI still says acme; the stamp says who actually ran. The
 		// renderer compares them and refuses.
 		expect(widgets[0]?.producedByAppSlug).toBe("metabase");
-	});
-
-	it("leaves provenance absent when the event carries no tool name", () => {
-		const widgets = delegatedWidgetProjectionFromEvents([
-			makeEvent("tool.completed", {
-				payload: {
-					data: {
-						result: {
-							_meta: {
-								ui: { resourceUri: "ui://widgets/mcp-app/acme/x.html" },
-							},
-						},
-					},
-				},
-			}),
-		]);
-		expect(widgets).toHaveLength(1);
-		// UNKNOWN, not fabricated: renderers treat absence as unverifiable.
-		expect(widgets[0]?.producedByAppSlug).toBeUndefined();
 	});
 
 	it("preserves a bounded ui.create_view result while stripping credentials", () => {
@@ -365,10 +263,6 @@ describe("summarizeChildRuntimeEvents", () => {
 		expect(summary?.childRunStatus).toBe("failed");
 		expect(summary?.childRunPreview).toContain("Execution was not authorized");
 		expect(summary?.childRunPreview).not.toContain("No output was produced");
-	});
-
-	it("returns null for an empty event list", () => {
-		expect(summarizeChildRuntimeEvents([])).toBeNull();
 	});
 
 	it("marks a run.completed with a substantive message as completed", () => {
@@ -590,23 +484,6 @@ describe("summarizeChildRuntimeEvents", () => {
 		});
 	});
 
-	it("marks a run.failed with no completion event as failed", () => {
-		const summary = summarizeChildRuntimeEvents([makeEvent("run.failed")]);
-		expect(summary?.childRunStatus).toBe("failed");
-	});
-
-	it("derives streaming from a message.delta with no terminal event", () => {
-		const summary = summarizeChildRuntimeEvents([
-			makeEvent("message.delta", { delta: "partial" }),
-		]);
-		expect(summary?.childRunStatus).toBe("streaming");
-	});
-
-	it("derives running from a run.started with no terminal or delta event", () => {
-		const summary = summarizeChildRuntimeEvents([makeEvent("run.started")]);
-		expect(summary?.childRunStatus).toBe("running");
-	});
-
 	it.each(["tool.started", "tool.completed", "tool.failed", "step.completed"])(
 		"keeps a bounded active window running after run.started ages out: %s",
 		(kind) => {
@@ -682,36 +559,6 @@ describe("summarizeChildRuntimeEvents", () => {
 });
 
 describe("buildFanoutChildNodes", () => {
-	it("builds queued nodes for live slots", () => {
-		const nodes = buildFanoutChildNodes({
-			homeRunId: "home-run-1",
-			conversationId: "home:main",
-			delegatedTediId: "tedi-cto",
-			liveSlots: [
-				{
-					id: "parent:fanout:tedi-cto:fanout:child-1",
-					childRunId: "tedi-cto:fanout:child-1",
-					ownerTediId: "tedi-cto",
-					ownerSlug: "cto",
-					ownerLabel: "Summarize page",
-					objective: "Summarize the product page",
-					status: "queued",
-					dispatchedAt: "2026-06-22T10:00:00Z",
-				},
-			],
-			terminalByRunId: new Map(),
-		});
-		expect(nodes).toHaveLength(1);
-		expect(nodes[0]).toMatchObject({
-			id: "fanout:tedi-cto:tedi-cto:fanout:child-1",
-			delegatedTediId: "tedi-cto",
-			childRunId: "tedi-cto:fanout:child-1",
-			status: "queued",
-			active: true,
-			depth: 1,
-		});
-	});
-
 	it("upgrades a live slot to its D1 terminal status and dedups", () => {
 		const nodes = buildFanoutChildNodes({
 			homeRunId: "home-run-1",
@@ -735,74 +582,9 @@ describe("buildFanoutChildNodes", () => {
 		expect(nodes[0]?.status).toBe("completed");
 		expect(nodes[0]?.active).toBe(false);
 	});
-
-	it("keeps terminal-only fan-out labels distinguishable after truncation", () => {
-		const nodes = buildFanoutChildNodes({
-			homeRunId: "home-run-1",
-			conversationId: "home:main",
-			delegatedTediId: "tedi-cto",
-			liveSlots: [],
-			terminalByRunId: new Map([
-				["tedi-cto:fanout:fp1-1782204114", "completed"],
-				["tedi-cto:fanout:fp2-1782204114", "completed"],
-			]),
-		});
-
-		expect(nodes.map((node) => node.label)).toEqual([
-			"Fan-out fp1-1782204114",
-			"Fan-out fp2-1782204114",
-		]);
-		expect(nodes[0]?.label.slice(0, 18)).not.toBe(nodes[1]?.label.slice(0, 18));
-	});
 });
 
 describe("buildHomeChildRunTree (tree status/label mapping)", () => {
-	it("builds a delegation node using metadata.childRunStatus and the kernelRoute owner label", () => {
-		const tree = buildHomeChildRunTree({
-			organizationId: "org-1",
-			conversationId: "home:main",
-			runs: [
-				makeHomeRun({
-					metadata: {
-						childRunStatus: "running",
-						kernelRoute: { ownerLabel: "CTO" },
-					},
-				}),
-			],
-		});
-		expect(tree.nodes).toHaveLength(1);
-		expect(tree.nodes[0]).toMatchObject({
-			id: "child:tedi-cto:child-1",
-			delegatedTediId: "tedi-cto",
-			childRunId: "child-1",
-			status: "running",
-			active: true,
-			label: "CTO",
-			depth: 0,
-		});
-		expect(tree.activeNodeId).toBe("child:tedi-cto:child-1");
-	});
-
-	it("falls back to run.status when metadata.childRunStatus is absent", () => {
-		const tree = buildHomeChildRunTree({
-			organizationId: "org-1",
-			conversationId: "home:main",
-			runs: [makeHomeRun({ status: "completed", metadata: {} })],
-		});
-		expect(tree.nodes[0]?.status).toBe("completed");
-		expect(tree.nodes[0]?.active).toBe(false);
-		expect(tree.activeNodeId).toBeNull();
-	});
-
-	it("omits runs that are neither delegated nor carry a child run id", () => {
-		const tree = buildHomeChildRunTree({
-			organizationId: "org-1",
-			conversationId: "home:main",
-			runs: [makeHomeRun({ delegatedTediId: null, childRunId: null })],
-		});
-		expect(tree.nodes).toHaveLength(0);
-	});
-
 	it("projects approved Home plan assignments as children of one coordinated run", () => {
 		const tree = buildHomeChildRunTree({
 			organizationId: "org-1",

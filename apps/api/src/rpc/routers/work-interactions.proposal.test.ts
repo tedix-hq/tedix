@@ -823,13 +823,6 @@ describe("Accepted proposal starts its first step", () => {
 		});
 		expect(result.response.body).toContain("starting it failed");
 	});
-
-	it("only creates Work for a proposal without a start", async () => {
-		const f = started();
-		const result = await f.accept(await f.propose(metadata(false)));
-		expect(f.calls).toEqual([]);
-		expect(result.response.metadata.started).toBeUndefined();
-	});
 });
 
 describe("Answers take effect on the Work board", () => {

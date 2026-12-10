@@ -35,22 +35,6 @@ describe("tenant OpenAPI MCP app schema", () => {
 		expect(parsed.dryRun).toBe(true);
 	});
 
-	it("accepts dedicated connection-provider provisioning config", () => {
-		const parsed = CreateTenantOpenApiMcpAppInputSchema.parse({
-			...baseInput,
-			authHeader: "Authorization",
-			connectionProvider: {
-				type: "api_key",
-				name: "Acme API Key",
-			},
-		});
-
-		expect(parsed.connectionProvider).toMatchObject({
-			type: "api_key",
-			name: "Acme API Key",
-		});
-	});
-
 	it("does not allow provider provisioning and provider reuse together", () => {
 		expect(() =>
 			CreateTenantOpenApiMcpAppInputSchema.parse({

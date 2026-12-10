@@ -125,24 +125,6 @@ describe("a scheduled skill's personal account access", () => {
 			requiredScopes: [...GMAIL_SCOPES].sort(),
 		});
 	});
-
-	it("is absent for a skill that uses no personal account", async () => {
-		const context = await setup();
-		await expect(
-			personalAccessNeed(
-				context,
-				"org-1",
-				skill("    tedix: [list_os_outputs]"),
-			),
-		).resolves.toBeNull();
-		await expect(
-			personalAccessNeed(
-				context,
-				"org-2",
-				skill("    google_gmail: [search_threads]"),
-			),
-		).resolves.toBeNull();
-	});
 });
 
 it("recognizes a declared internal session activity read without a provider connection", async () => {

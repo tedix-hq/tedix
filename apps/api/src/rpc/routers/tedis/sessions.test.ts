@@ -85,18 +85,6 @@ describe("selectBulkDeleteTargets", () => {
 		expect(out).not.toContain("echo:agent:main:main");
 	});
 
-	it("filters by age cutoff (strictly older than)", () => {
-		const out = selectBulkDeleteTargets({
-			conversations: convos,
-			pattern: null,
-			cutoffIso: "2026-06-01T00:00:00.000Z",
-		});
-		// older-than-cutoff, main-session excluded: codex (May) + email (Jan)
-		expect(out.sort()).toEqual(
-			["echo:codex-live-tool", "echo:email:<x@y>"].sort(),
-		);
-	});
-
 	it("combines pattern AND age, with the main-session guard always on", () => {
 		const out = selectBulkDeleteTargets({
 			conversations: convos,

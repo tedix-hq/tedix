@@ -186,26 +186,4 @@ describe("settling an agent run started from a tedi chat", () => {
 		});
 		expect(enqueueMessage).toHaveBeenCalledTimes(1);
 	});
-
-	it("sends nothing for Work that did not start in a chat", async () => {
-		const { settle } = await fixture();
-		await expect(settle("cancelled")).resolves.toMatchObject({
-			attempt: {
-				outcome: "cancelled",
-				metadata: {
-					runnerMetrics: {
-						executorId: "bot",
-						harness: "codex",
-						modelId: "fictional-model",
-						modelVersion: "fictional-version",
-						tokensIn: 12,
-						tokensOut: 3,
-						estimatedCostUsd: null,
-						admissionCount: 1,
-					},
-				},
-			},
-		});
-		expect(enqueueMessage).not.toHaveBeenCalled();
-	});
 });

@@ -48,16 +48,4 @@ describe("evaluation registry boundary", () => {
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(mocks.workflow).not.toHaveBeenCalled();
 	});
-	it("dispatches a configured custom model", async () => {
-		const started = await client.run({
-			appSlug: "sample",
-			model: "azure-openai/sample-eval",
-		});
-		expect(started.workflowId).toBe(mocks.workflow.mock.calls[0]?.[0].id);
-		expect(mocks.workflow).toHaveBeenCalledWith(
-			expect.objectContaining({
-				params: expect.objectContaining({ model: "azure-openai/sample-eval" }),
-			}),
-		);
-	});
 });

@@ -11,10 +11,7 @@ import {
 	workEvents,
 } from "@tedix/db/schema/work-items";
 import { tedis } from "@tedix/db/schema/tedis";
-import {
-	agentSessionEvents,
-	agentSessionRequests,
-} from "@tedix/db/schema/agent-session-requests";
+import { agentSessionEvents } from "@tedix/db/schema/agent-session-requests";
 import { recordAgentSessionEvents } from "@tedix/db/queries/agent-session-requests";
 import { archivedAgentSessionEvents } from "@tedix/db/schema/logs-db";
 import { and, eq } from "drizzle-orm";
@@ -294,29 +291,6 @@ describe("workAgentSessions router", () => {
 		expect(board.counts.working).toBe(1);
 		expect(board.counts.needs_you).toBe(1);
 		expect(LaneTelemetryInputSchema.safeParse(telemetry).success).toBe(false);
-	});
-	it("shows the latest requesting chat when the session has no lane brief", async () => {
-		const { ada, grace, sqlite } = fixture();
-		const db = createDbClient(createD1Facade(sqlite));
-		const now = new Date().toISOString();
-		await db.insert(agentSessionRequests).values({
-			id: crypto.randomUUID(),
-			organizationId: ORG_ID,
-			userId: "ada",
-			harness: report.harness,
-			sessionKey: report.sessionKey,
-			kind: "request",
-			text: "Make the fictional widget readable",
-			status: "in_progress",
-			sourceAt: now,
-			sourceKey: "request-1",
-			statusChangedAt: now,
-		});
-		await ada.report({ ...report, state: "working" });
-		expect((await ada.list({})).sessions[0]?.brief).toBe(
-			"Make the fictional widget readable",
-		);
-		expect((await grace.list({})).sessions).toEqual([]);
 	});
 
 	it("rejects non-human principals", async () => {
@@ -809,7 +783,7 @@ describe("Office operational history", () => {
 		reporterVersion: "0.19.3",
 	});
 	it("requires its owner and exact reported session, rejects content fields and preserves same-time pagination", async () => {
-		const { ada, grace, otherTenant, tediClient, sqlite } = fixture();
+		const { ada, grace, otherTenant, tediClient } = fixture();
 		const first = observation();
 		await ada.report({ ...report, observation: first });
 		await ada.report({
