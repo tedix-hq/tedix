@@ -593,16 +593,30 @@ export function resolveLocalPersistPath(
 
 async function run(): Promise<void> {
 	const rawArguments = process.argv.slice(2);
-	const command =
+	const requested =
 		rawArguments[0] === "--" ? rawArguments.slice(1) : rawArguments;
-	if (command.length === 0) {
+	if (requested.length === 0) {
 		throw new Error("usage: bun scripts/dev-local.ts -- <command> [args...]");
 	}
 
+	const seedDemo = requested.length === 1 && requested[0] === "seed-demo";
+	const command = seedDemo
+		? [
+				"cf",
+				"d1",
+				"raw",
+				LOCAL_D1_DATABASE_ID,
+				"--local",
+				"--persist-to",
+				resolveLocalPersistPath(),
+				`--sql=${readFileSync(join(import.meta.dir, "local-demo-seed.sql"), "utf8")}`,
+			]
+		: requested;
 	const wranglerConfigPath = join(process.cwd(), "wrangler.jsonc");
-	const configPath = existsSync(wranglerConfigPath)
-		? writeLocalWranglerConfig()
-		: null;
+	const configPath =
+		!seedDemo && existsSync(wranglerConfigPath)
+			? writeLocalWranglerConfig()
+			: null;
 	let executable = command[0];
 	if (!executable) throw new Error("missing command");
 	const args = command.slice(1);
