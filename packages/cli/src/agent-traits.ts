@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";
 import { antigravityCommand } from "./antigravity-config";
 import { createDevinLaneThread } from "./devin-lane-thread";
+import localExecutorModels from "./local-executor-models.json";
 import { CLI_VERSION } from "./shared";
 
 /**
@@ -88,6 +89,10 @@ export interface AgentTraits {
 	precreatesAcpThread: boolean;
 	/** Uses the default model from localExecutorModels when no --model is passed. */
 	usesDefaultLocalModel: boolean;
+	/** Fallback model when the route and executor definition have none. */
+	defaultRoutingModel?: string;
+	/** Uses the routing policy model override ahead of the route model. */
+	usesPolicyModelOverride: boolean;
 	/** Matches transcript session IDs against the runtime nativeId first. */
 	transcriptMatchesNativeId: boolean;
 	/** Fails the run if the ACP turn did not produce a completed result. */
@@ -258,6 +263,7 @@ const DEFAULTS: AgentTraits = {
 	providerFailureDiagnostics: false,
 	precreatesAcpThread: false,
 	usesDefaultLocalModel: false,
+	usesPolicyModelOverride: false,
 	transcriptMatchesNativeId: false,
 	requiresAcpResult: false,
 	streamsStepJson: false,
@@ -341,6 +347,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 			permission!.mode!,
 		],
 		modelCatalog: "devin-models",
+		defaultRoutingModel: "swe-2-1-high",
 		ownsWorkspace: true,
 		sandboxedWorkBridge: true,
 		stepLog: true,
@@ -378,6 +385,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		usageLimits: true,
 		precreatesAcpThread: true,
 		usesDefaultLocalModel: true,
+		defaultRoutingModel: localExecutorModels.antigravity,
 		transcriptMatchesNativeId: true,
 		requiresAcpResult: true,
 		streamsStepJson: true,
@@ -413,6 +421,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		executionFlags: ({ permission }) =>
 			permission!.mode === "auto" ? ["--auto"] : [],
 		modelCatalog: "opencode-models",
+		usesPolicyModelOverride: true,
 		usageLimits: true,
 		stripModelVariant: true,
 		providerFromModelPrefix: true,

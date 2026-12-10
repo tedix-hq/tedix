@@ -6,6 +6,7 @@ import {
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { agentTraits } from "./agent-traits";
 import { loadT3 } from "./t3";
 import { probeExecutorVersion, probeTediLane } from "./lane-executor-probe";
 import { readRunnerDuties } from "./supervise-runners";
@@ -160,14 +161,14 @@ export async function runLaneRouting(
 	const description = describeRoutingPolicy(policy);
 	const settings = policy.rules.flatMap((rule) =>
 		rule.routes
-			.filter((route) => route.executor !== "tedi")
+			.filter((route) => !agentTraits(route.executor).remoteTurn)
 			.map((route) => ({
 				rule: rule.name,
 				executor: route.executor,
 				...(configuredExecutor(policy, route.executor)
 					? { effort: route.effort }
 					: executionSettings(route.executor, route)),
-				...(route.executor === "t3" && {
+				...(agentTraits(route.executor).hostedMultiProvider && {
 					effort:
 						route.options?.reasoningEffort ??
 						route.options?.effort ??
@@ -178,6 +179,7 @@ export async function runLaneRouting(
 	const tools = await Promise.all(
 		toolAvailability(env, Date.now(), undefined, policy).map(async (tool) => {
 			const definition = configuredExecutor(policy, tool.executor);
+			const { probeKind } = agentTraits(tool.executor);
 			if (definition && tool.available) {
 				const probe = await probeExecutorVersion(definition.command[0]);
 				if (!probe.available)
@@ -187,13 +189,15 @@ export async function runLaneRouting(
 						description: `${definition.name}: ${probe.reason}`,
 					};
 			}
-			if (tool.executor === "t3") {
+			if (probeKind === "hosted") {
 				try {
 					const { environmentId, providers } = await (await loadT3()).probe();
 					const selections = new Map(
 						policy.rules.flatMap((rule) =>
 							rule.routes
-								.filter((route) => route.executor === "t3")
+								.filter(
+									(route) => agentTraits(route.executor).hostedMultiProvider,
+								)
 								.map(
 									(route) => [route.model!, parseT3Model(route.model)] as const,
 								),
@@ -224,7 +228,7 @@ export async function runLaneRouting(
 					return { ...tool, available: false, description: String(error) };
 				}
 			}
-			if (tool.executor !== "tedi") return tool;
+			if (probeKind !== "remote-workspace") return tool;
 			let slug = policy.tedi;
 			if (!slug) {
 				try {

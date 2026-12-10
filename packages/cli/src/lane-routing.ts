@@ -2,7 +2,6 @@ import {
 	currentExecutorName,
 	mapRunnerExecutorNames,
 } from "@tedix/api-contract/utils/legacy-executor-name";
-import localExecutorModels from "./local-executor-models.json";
 import * as z from "zod";
 import { LANE_PROMPT_CONTEXT_TOKENS } from "./local-model-servers";
 import { readFileSync } from "node:fs";
@@ -1650,7 +1649,7 @@ function routeMatchesModel(
 ) {
 	return (
 		route.model === model ||
-		(route.executor === "t3" &&
+		(agentTraits(route.executor).hostedMultiProvider &&
 			route.model &&
 			parseT3Model(route.model).model === model)
 	);
@@ -1730,9 +1729,11 @@ export function routeLocalWork(
 			: ruleFor(work, policy, now);
 	const difficulty = taskDifficulty(work);
 	const executorKind = work.required?.executor ?? work.executor;
+	const assignedTraits = agentTraits(executorKind);
 	const configuredTiers = rule.routes.some((route) => route.tier);
 	const tiered =
-		configuredTiers && (executorKind === "t3" || executorKind === "any-local");
+		configuredTiers &&
+		(assignedTraits.hostedMultiProvider || executorKind === "any-local");
 	const startAt = Math.max(
 		routingTiers.indexOf(difficulty),
 		options?.retry
@@ -1760,8 +1761,7 @@ export function routeLocalWork(
 	// The menu lists no local model server's models; a pin to one is its route.
 	for (const pin of pins) {
 		const model =
-			pin.executor === executorKind &&
-			agentTraits(executorKind).hostedMultiProvider
+			pin.executor === executorKind && assignedTraits.hostedMultiProvider
 				? pinnedLocalModel(pin.model, options?.localModels)
 				: undefined;
 		if (model && !assigned.some((route) => routeMatchesModel(route, pin.model)))
@@ -1773,7 +1773,7 @@ export function routeLocalWork(
 	if (
 		work.required &&
 		work.required.executor === executorKind &&
-		agentTraits(executorKind).hostedMultiProvider &&
+		assignedTraits.hostedMultiProvider &&
 		!assigned.some((route) => routeMatchesModel(route, work.required!.model))
 	)
 		try {
@@ -1791,13 +1791,13 @@ export function routeLocalWork(
 	let primary =
 		executorKind === "any-local"
 			? rule.routes
-			: executorKind === "t3" && assigned.length
+			: assignedTraits.hostedMultiProvider && assigned.length
 				? assigned
 				: [
 						assigned[0] ??
 							fallback ?? { executor: executorSchema.parse(executorKind) },
 					];
-	if (work.required && agentTraits(executorKind).hostedMultiProvider) {
+	if (work.required && assignedTraits.hostedMultiProvider) {
 		const exactRoutes = primary.filter((route) =>
 			routeMatchesModel(route, work.required!.model),
 		);
@@ -1816,7 +1816,7 @@ export function routeLocalWork(
 		primary.find(
 			(route) =>
 				route.executor === executorKind &&
-				route.executor === "t3" &&
+				assignedTraits.hostedMultiProvider &&
 				route.model?.split("/", 1)[0] === modelChoice.model.split("/", 1)[0],
 		);
 	if (modelChoice && primary[0] && !tiered) {
@@ -1868,6 +1868,7 @@ export function routeLocalWork(
 		paceFallbackChoice?: RunnerModelChoice,
 	) => {
 		const modelChoice = lowerTier ? undefined : startingModelChoice;
+		const traits = agentTraits(route.executor);
 		if (work.excludedExecutors?.includes(route.executor)) {
 			rejected.push(
 				`${route.executor}: reported the current capability blocker`,
@@ -1878,9 +1879,9 @@ export function routeLocalWork(
 		// A pin to a model this route does not name runs on the pinned model.
 		if (
 			pinned &&
-			(agentTraits(route.executor).hostedMultiProvider
+			(traits.hostedMultiProvider
 				? Boolean(route.model)
-				: agentTraits(route.executor).providerPrefixedModel) &&
+				: traits.providerPrefixedModel) &&
 			!routeMatchesModel(route, pinned)
 		)
 			route = { ...route, model: pinned };
@@ -1921,20 +1922,14 @@ export function routeLocalWork(
 		const model =
 			modelChoice?.model ??
 			tier?.model ??
-			(route.executor === "t3" && route.model ? route.model : pinned) ??
-			(route.executor === "tedi"
+			(traits.hostedMultiProvider && route.model ? route.model : pinned) ??
+			(traits.requiresPolicyWorkspaceModel
 				? policy.tedi
-				: route.executor === "opencode"
+				: traits.usesPolicyModelOverride
 					? (policy.opencodeModel ??
 						route.model ??
-						rule.routes.find((r) => r.executor === "opencode")?.model)
-					: (route.model ??
-						definition?.model ??
-						(route.executor === "devin"
-							? "swe-2-1-high"
-							: route.executor === "antigravity"
-								? localExecutorModels.antigravity
-								: undefined)));
+						rule.routes.find((r) => r.executor === route.executor)?.model)
+					: (route.model ?? definition?.model ?? traits.defaultRoutingModel));
 		const probe = available[route.executor];
 		const modelFailure = probe?.modelFailures?.get(model);
 		if (modelFailure) {
@@ -1975,7 +1970,7 @@ export function routeLocalWork(
 		);
 		// Backup credits can absorb a spent included window unless the operator set a floor.
 		const nearLimitLeft =
-			(!agentTraits(route.executor).planLimits?.backupCredits ||
+			(!traits.planLimits?.backupCredits ||
 				policy.nearLimitPercentByExecutor?.[route.executor] !== undefined) &&
 			fresh
 				? executorAllowance.nearLimitLeft
@@ -1997,7 +1992,7 @@ export function routeLocalWork(
 		let pace = executorAllowance.pace;
 		const capabilities = new Set(route.capabilities ?? []);
 		if (work.machine) capabilities.add(`machine:${work.machine}`);
-		if (route.executor === "t3" && probe.t3) {
+		if (traits.hostedMultiProvider && probe.t3) {
 			capabilities.add(`t3-environment:${probe.t3.environmentId}`);
 			if (!probe.t3.capabilities.includes("browser-use"))
 				capabilities.delete("browser-use");
@@ -2031,7 +2026,6 @@ export function routeLocalWork(
 		}
 		let headroom: number | undefined;
 		let providerId: string | undefined;
-		const traits = agentTraits(route.executor);
 		let providerName =
 			definition?.provider ??
 			traits.provider ??
@@ -2042,7 +2036,7 @@ export function routeLocalWork(
 			fresh && (budget?.resetAt ?? Infinity) > now ? budget : undefined;
 		let allowanceLeft = quota?.remainingPercent;
 		let backoffUntil = budget?.backoffUntil ?? 0;
-		if (route.executor === "t3") {
+		if (traits.hostedMultiProvider) {
 			if (work.requiresRepository === false) {
 				rejected.push("t3: needs a registered Git project");
 				return;
@@ -2187,7 +2181,7 @@ export function routeLocalWork(
 					}
 				} else if (
 					!definition &&
-					agentTraits(route.executor).supportsReasoningEffort &&
+					traits.supportsReasoningEffort &&
 					!route.options?.effort &&
 					!route.options?.reasoningEffort
 				) {
@@ -2481,7 +2475,9 @@ export function routeLocalWork(
 		/** Earlier tools in the rule that could not take it, and why. */
 		skipped: tiered ? rejected : skipped,
 		model,
-		...(route.executor === "t3" ? { headroom: headroom ?? null } : {}),
+		...(agentTraits(route.executor).hostedMultiProvider
+			? { headroom: headroom ?? null }
+			: {}),
 		providerCapacity: pick.providerCapacity,
 		pace,
 		...(creditPace ? { creditPace } : {}),

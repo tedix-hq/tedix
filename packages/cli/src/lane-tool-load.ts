@@ -1,5 +1,6 @@
 import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { agentTraits } from "./agent-traits";
 import { localExecutors, type LocalExecutor } from "./lane-routing";
 
 export interface ProviderRecent {
@@ -225,7 +226,10 @@ export function readToolLoad(
 	for (const pick of picks.values()) {
 		const tool = load[pick.executor]!;
 		tool.picks++;
-		if (pick.executor === "t3" && typeof pick.provider === "string") {
+		if (
+			agentTraits(pick.executor).tracksProviderLoad &&
+			typeof pick.provider === "string"
+		) {
 			tool.providerPicks ??= Object.create(null) as Record<string, number>;
 			tool.providerPicks[pick.provider] =
 				(tool.providerPicks[pick.provider] ?? 0) + 1;
