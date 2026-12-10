@@ -1,7 +1,6 @@
 /**
  * Pure, ink-independent composer editing logic for the tedix CLI's REPL
- * input line. Kept free of ink/React imports so the key-binding contract is
- * unit-testable in isolation (see composer-editor.test.ts).
+ * input line. Kept free of ink/React imports.
  *
  * This module owns EVERYTHING that happens to a single keystroke once it
  * reaches the composer's own text field: character insertion, cursor

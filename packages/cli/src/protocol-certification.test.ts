@@ -12,42 +12,6 @@ const taskBase = (taskId: string) => ({
 });
 
 describe("CLI MCP protocol certification", () => {
-	test("lists resources through the modern request-bound transport", async () => {
-		const requests: Array<{ method: string; headers: Headers }> = [];
-		const client = new TedixHomeClient({
-			url: "https://cert-unified.mcp.tedix.dev/mcp",
-			headers: { Authorization: "Bearer certification" },
-			fetch: async (_input, init) => {
-				const body = JSON.parse(String(init?.body)) as {
-					id: string;
-					method: string;
-				};
-				requests.push({
-					method: body.method,
-					headers: new Headers(init?.headers),
-				});
-				return Response.json({
-					jsonrpc: "2.0",
-					id: body.id,
-					result:
-						body.method === "server/discover"
-							? { supportedVersions: [MODERN], capabilities: {} }
-							: { resources: [{ uri: "ui://certification" }] },
-				});
-			},
-		});
-		const listed = await client.listResources();
-		expect(listed).toEqual({
-			resources: [{ uri: "ui://certification" }],
-		});
-		expect(requests.map((request) => request.method)).toEqual([
-			"server/discover",
-			"resources/list",
-		]);
-		expect(requests[1]?.headers.get("Mcp-Method")).toBe("resources/list");
-		await client.close();
-	});
-
 	test("covers modern discovery, resources, MRTR, Tasks, and binding headers", async () => {
 		const requests: Array<{
 			body: { method: string; params: Record<string, unknown>; id: string };

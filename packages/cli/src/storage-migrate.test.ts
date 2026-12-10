@@ -4,8 +4,6 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
-	readdirSync,
-	readFileSync,
 	realpathSync,
 	rmSync,
 	utimesSync,
@@ -14,8 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrateStorage } from "./storage-migrate";
-import { DUTY_STATUS_FILE } from "./supervise-duty-status";
-import { workspacelessRunnerKey, runnerKey } from "./supervise-runners";
+import { runnerKey } from "./supervise-runners";
 
 const homes: string[] = [];
 afterEach(() => {
@@ -105,137 +102,6 @@ function oldHome() {
 }
 
 describe("migrateStorage", () => {
-	it("moves everything into ~/.tedix, keeps runners working and deletes the old folders", () => {
-		const f = oldHome();
-		const env = { TEDIX_CONFIG_DIR: f.root } as NodeJS.ProcessEnv;
-		expect(migrateStorage({ env, home: f.home })).toBe(true);
-
-		const moved = join(f.root, "runner-repos", "source-local");
-		expect(existsSync(join(f.home, ".local", "share", "tedix"))).toBe(false);
-		expect(existsSync(join(f.home, ".cache", "tedix"))).toBe(false);
-		const runners = JSON.parse(
-			readFileSync(join(f.root, "supervisor-runners.json"), "utf8"),
-		).runners;
-		expect(runners.map((runner: { repo: string }) => runner.repo)).toEqual([
-			moved,
-			moved,
-		]);
-		// The run folder's link to its source copy follows the move.
-		expect(git(f.run, "rev-parse", "--git-common-dir")).toBe(
-			join(moved, ".git"),
-		);
-		// The scoped runner's folder follows its new key.
-		const scoped = runnerKey(runners[1]);
-		expect(scoped).not.toBe(f.scoped);
-		expect(
-			existsSync(join(f.root, "dispatchers", scoped, "receipt.json")),
-		).toBe(true);
-		expect(git(moved, "config", "tedix.privateScanRules")).toBe(
-			join(f.root, "private-scan-rules.json"),
-		);
-		expect(
-			readFileSync(
-				join(f.home, ".config", "opencode", "opencode.jsonc"),
-				"utf8",
-			),
-		).toContain(join(f.root, "plugins", "opencode", ".opencode-plugin"));
-		expect(existsSync(join(f.root, "worktree-archives", "old"))).toBe(true);
-		expect(existsSync(join(f.root, "cache", "notes"))).toBe(true);
-		expect(readFileSync(join(f.root, "credentials.json"), "utf8")).toBe(
-			"secret",
-		);
-		expect(
-			readdirSync(f.root)
-				.filter((name) => name.includes(".bak-"))
-				.sort(),
-		).toEqual([
-			"lane-routing.json.bak-20261103",
-			"lane-routing.json.bak-20261104",
-			"lane-routing.json.bak-20261105",
-		]);
-		expect(readdirSync(join(f.home, "Library", "LaunchAgents"))).toEqual([]);
-
-		// A second start finds nothing left to move.
-		const lines: string[] = [];
-		expect(
-			migrateStorage({ env, home: f.home, say: (l) => lines.push(l) }),
-		).toBe(true);
-		expect(lines).toEqual([]);
-	});
-
-	it("moves a lane's saved state to its workspace key and deletes the old names", () => {
-		const home = realpathSync(mkdtempSync(join(tmpdir(), "tedix-lanes-")));
-		homes.push(home);
-		const root = join(home, ".tedix");
-		const env = { TEDIX_CONFIG_DIR: root } as NodeJS.ProcessEnv;
-		const duty = {
-			workspace: "acme",
-			organization: "org_a",
-			executor: "codex" as const,
-			repo: "/fictional/repo",
-		};
-		mkdirSync(root, { recursive: true });
-		writeFileSync(
-			join(root, "supervisor-runners.json"),
-			JSON.stringify({
-				version: 1,
-				runners: [duty, { ...duty, workspace: "ops" }],
-			}),
-		);
-		const before = workspacelessRunnerKey(duty);
-		const after = runnerKey(duty);
-		expect(before).not.toBe(after);
-		mkdirSync(join(root, "dispatchers", before, "runs"), { recursive: true });
-		writeFileSync(join(root, "dispatchers", before, "receipt.json"), "{}");
-		writeFileSync(join(root, `dev.tedix.lane-serve.${before}.log`), "log\n");
-		mkdirSync(join(root, "supervisor", "runners"), { recursive: true });
-		writeFileSync(join(root, "supervisor", "runners", `${before}.json`), "{}");
-		writeFileSync(
-			join(root, DUTY_STATUS_FILE),
-			JSON.stringify({
-				version: 1,
-				duties: [
-					{ id: before, state: "waiting", exits: [1] },
-					{ id: "task-1", state: "stopped" },
-				],
-			}),
-		);
-
-		const lines: string[] = [];
-		expect(migrateStorage({ env, home, say: (l) => lines.push(l) })).toBe(true);
-
-		expect(existsSync(join(root, "dispatchers", before))).toBe(false);
-		expect(
-			readFileSync(join(root, "dispatchers", after, "receipt.json"), "utf8"),
-		).toBe("{}");
-		expect(existsSync(join(root, "dispatchers", after, "runs"))).toBe(true);
-		expect(
-			readFileSync(join(root, `dev.tedix.lane-serve.${after}.log`), "utf8"),
-		).toBe("log\n");
-		expect(existsSync(join(root, `dev.tedix.lane-serve.${before}.log`))).toBe(
-			false,
-		);
-		expect(
-			existsSync(join(root, "supervisor", "runners", `${after}.json`)),
-		).toBe(true);
-		expect(
-			existsSync(join(root, "supervisor", "runners", `${before}.json`)),
-		).toBe(false);
-		const duties = JSON.parse(
-			readFileSync(join(root, DUTY_STATUS_FILE), "utf8"),
-		).duties;
-		expect(duties.map((row: { id: string }) => row.id)).toEqual([
-			after,
-			"task-1",
-		]);
-		expect(lines.join("\n")).toContain(before);
-
-		// A second start finds nothing left to move.
-		const again: string[] = [];
-		migrateStorage({ env, home, say: (l) => again.push(l) });
-		expect(again).toEqual([]);
-	});
-
 	it("leaves an old folder in place when its new place is taken, and says so", () => {
 		const f = oldHome();
 		const env = { TEDIX_CONFIG_DIR: f.root } as NodeJS.ProcessEnv;

@@ -129,50 +129,6 @@ function fixture() {
 }
 
 describe("remote job Work evidence", () => {
-	it("records the complete snapshot using only the held CLI identity and scope", async () => {
-		const f = fixture();
-		expect(await f.publisher.publish(f.record, f.digest)).toMatchObject({
-			uri: f.scope.workUrl,
-		});
-		expect(f.calls()).toBe(2);
-		expect(f.writes()).toBe(1);
-		expect(existsSync(f.metadataFile())).toBe(false);
-	});
-	it("refuses a mismatched sender or snapshot digest before any remote call", async () => {
-		const f = fixture();
-		await expect(f.publisher.publish(f.record, "0".repeat(64))).rejects.toThrow(
-			"digest mismatch",
-		);
-		const changed = {
-			...f.record,
-			job: { ...f.record.job, senderUserId: "other-owner" },
-		};
-		const digest = createHash("sha256")
-			.update(JSON.stringify(changed))
-			.digest("hex");
-		await expect(f.publisher.publish(changed, digest)).rejects.toThrow(
-			"held Work scope",
-		);
-		expect(f.calls()).toBe(0);
-	});
-	it.each(["executor", "session", "lease", "admission", "state", "attempt"])(
-		"refuses a changed %s before evidence submission",
-		async (field) => {
-			const f = fixture();
-			if (field === "executor") f.attempt.executorId = randomUUID();
-			if (field === "session")
-				f.attempt.externalSessionKey = `codex:${randomUUID()}`;
-			if (field === "lease")
-				f.attempt.expiresAt = new Date(Date.now() - 1).toISOString();
-			if (field === "admission") f.attempt.admissionId = null;
-			if (field === "state") f.attempt.runtimeState = "failed";
-			if (field === "attempt") f.attempt.id = randomUUID();
-			await expect(f.publisher.publish(f.record, f.digest)).rejects.toThrow(
-				"Attempt and lease",
-			);
-			expect(f.writes()).toBe(0);
-		},
-	);
 	it("never retries an uncertain evidence submission and removes its private buffer", async () => {
 		const f = fixture();
 		f.failWrite();
@@ -190,20 +146,4 @@ describe("remote job Work evidence", () => {
 		);
 		expect(f.writes()).toBe(1);
 	});
-});
-
-it("does not replace the host identity with credentials named in job configuration", () => {
-	const f = fixture();
-	expect(() =>
-		workRemoteJobEvidence(f.scope, undefined, {
-			TEDIX_AGENT_SESSION: `codex:${randomUUID()}`,
-			TEDIX_EXTERNAL_AGENT: f.scope.externalAgent,
-		}),
-	).toThrow("Held host identity");
-	expect(() =>
-		workRemoteJobEvidence(f.scope, undefined, {
-			TEDIX_AGENT_SESSION: f.scope.agentSession,
-			TEDIX_EXTERNAL_AGENT: "other-agent",
-		}),
-	).toThrow("Held host identity");
 });

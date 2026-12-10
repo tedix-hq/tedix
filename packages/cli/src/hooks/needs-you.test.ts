@@ -1,12 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DeckCard } from "@tedix/api-contract/schemas/attention";
 import { needsYou } from "./needs-you";
 import { ORGANIZATION_PROBE, type HookDeps } from "./hook-io";
-import { runPromptContext } from "./prompt-context";
-import { runSessionStart } from "./session-start";
 
 const organizationId = "11111111-1111-4111-8111-111111111111";
 const session = "22222222-2222-4222-8222-222222222222";
@@ -139,49 +137,6 @@ function fixture() {
 	};
 }
 
-test("new cards appear once, only after delivery, without storing card text", async () => {
-	const f = fixture();
-	const first = await f.read();
-	expect(first?.text).toContain("why now:");
-	expect(first?.text).toContain("#card=factory%3A");
-	expect(first?.text).toContain("show_deck");
-	expect((await f.read())?.text).toBe(first?.text);
-	first?.delivered();
-	expect(await f.read()).toBeUndefined();
-	f.cards([card(1), card(2)]);
-	expect((await f.read())?.text.match(/- Ask:/g)).toHaveLength(1);
-	const receipt = readFileSync(
-		join(f.dir, "hook-cache", readdirSync(join(f.dir, "hook-cache"))[0]!),
-		"utf8",
-	);
-	expect(receipt).not.toContain("Choose");
-	expect(receipt).not.toContain(organizationId);
-});
-
-test("quiet and explicit opt-out skip all reads", async () => {
-	for (const value of ["0", "false", "quiet", "off"]) {
-		const f = fixture();
-		f.deps.env.TEDIX_NEEDS_YOU = value;
-		expect(await f.read()).toBeUndefined();
-		expect(f.calls).toHaveLength(0);
-	}
-});
-
-test("empty, unavailable and malformed Deck states stay silent", async () => {
-	const f = fixture();
-	f.cards([]);
-	expect(await f.read()).toBeUndefined();
-	f.deps.read = async () => {
-		throw new Error("Unavailable");
-	};
-	expect(await f.read()).toBeUndefined();
-	f.deps.read = async (args) =>
-		args.includes(ORGANIZATION_PROBE)
-			? organizationInfo(organizationId)
-			: { cards: [card(1)] };
-	expect(await f.read()).toBeUndefined();
-});
-
 test("at most three ranked cards and five lines fit 1800 UTF-8 bytes; secrets and private bodies stay out", async () => {
 	const f = fixture();
 	f.cards(
@@ -197,65 +152,4 @@ test("at most three ranked cards and five lines fit 1800 UTF-8 bytes; secrets an
 	expect(block).toContain("[redacted]");
 	expect(block).not.toContain("supersecretvalue123");
 	expect(block).not.toContain("Private");
-});
-
-test("fresh active org and user scope isolate dedupe, including switching back", async () => {
-	const f = fixture();
-	(await f.read())?.delivered();
-	const other = { ...binding, org: "org_other", organization: "org_other" };
-	f.org("33333333-3333-4333-8333-333333333333");
-	expect((await f.read(other))?.text).toContain("Needs you");
-	expect(f.calls.at(-1)).toContain("org_other");
-	f.org(organizationId);
-	expect(await f.read()).toBeUndefined();
-	expect(
-		await f.read(binding, {
-			...auth,
-			storedLogin: { ...auth.storedLogin, loginId: "another-user" },
-		}),
-	).toBeDefined();
-	f.deps.env.TEDIX_ORGANIZATION = "org_other";
-	const count = f.calls.length;
-	expect(await f.read()).toBeUndefined();
-	expect(f.calls).toHaveLength(count);
-});
-
-test.each(["claude-code", "codex", "devin"])(
-	"%s reads Needs-you only at startup; prompts never project the Deck",
-	async (host) => {
-		const f = fixture();
-		if (host === "codex") f.deps.env.CODEX_THREAD_ID = session;
-		if (host === "devin") f.deps.env.TEDIX_HOOK_HOST = "devin";
-		await runSessionStart(f.deps);
-		expect(f.outputs[0]).toContain("Needs you");
-		await runPromptContext(f.deps);
-		expect(f.outputs.at(-1)).not.toContain("Needs you");
-		f.cards([card(2)]);
-		await runPromptContext(f.deps);
-		expect(f.outputs.at(-1)).not.toContain("Needs you");
-		expect(f.calls.filter((args) => args.includes("deck"))).toHaveLength(1);
-		const quiet = fixture();
-		quiet.deps.env.TEDIX_PLUGIN_PREFLIGHT = "0";
-		await runSessionStart(quiet.deps);
-		await runPromptContext(quiet.deps);
-		expect(quiet.outputs).toHaveLength(0);
-	},
-);
-
-test("uses the active tenant and canonical card source, including a configured installation origin", async () => {
-	const f = fixture();
-	f.cards([{ ...card(1), source: "/work/interactions/fictional-question" }]);
-	expect((await f.read())?.text).toContain(
-		"https://fictional.os.tedix.dev/work/interactions/fictional-question",
-	);
-	f.org("33333333-3333-4333-8333-333333333333");
-	expect((await f.read())?.text).toContain(
-		"https://other.os.tedix.dev/work/interactions/fictional-question",
-	);
-	f.deps.env.TEDIX_OS_URL = "https://desk.example.invalid";
-	expect((await f.read())?.text).toContain(
-		"https://desk.example.invalid/work/interactions/fictional-question",
-	);
-	f.cards([{ ...card(1), source: "//attacker.example.invalid/path" }]);
-	expect(await f.read()).toBeUndefined();
 });

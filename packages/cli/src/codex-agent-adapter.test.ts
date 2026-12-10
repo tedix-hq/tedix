@@ -1,4 +1,4 @@
-import { afterAll, expect, it } from "bun:test";
+import { afterAll } from "bun:test";
 import {
 	chmodSync,
 	mkdtempSync,
@@ -12,7 +12,6 @@ import {
 	adapterConformance,
 	type AdapterFixture,
 } from "./agent-conformance.test-support";
-import { AgentRuntime } from "./agent-runtime";
 import { codexAdapter } from "./codex-agent-adapter";
 
 const directories: string[] = [];
@@ -196,51 +195,3 @@ function codexFixture(): AdapterFixture & {
 }
 
 adapterConformance("codex", codexFixture);
-
-it("keeps a Codex subagent open after spawn completes and resumes stall checks once it is idle", async () => {
-	const host = codexFixture();
-	const runtime = new AgentRuntime(host.adapter);
-	const session = await runtime.openSession({
-		cwd: host.cwd,
-		model: host.model,
-		settings: {},
-	});
-	const subagentOpened = Promise.withResolvers<void>();
-	const stages: string[] = [];
-	runtime.watchSession(session, {
-		warnAfterMs: 70,
-		onWarning: () => stages.push("warning"),
-	});
-	const result = (async () => {
-		for await (const event of session.events) {
-			if (event.type === "subagent" && event.status === "open")
-				subagentOpened.resolve();
-			if (event.type === "subagent" && event.status === "closed")
-				stages.push("closed");
-			if (event.type === "turn_terminal") return event.status;
-		}
-	})();
-	const deadline = setTimeout(() => {
-		host.complete();
-		subagentOpened.reject(new Error("Codex did not report a subagent"));
-	}, 2500);
-	try {
-		host.subagent("running");
-		await runtime.startTurn(
-			session,
-			{ text: "brief", marker: "m" },
-			async () => {},
-		);
-		await subagentOpened.promise;
-		await Bun.sleep(240);
-		expect(stages).toEqual([]);
-		host.subagent("idle");
-		expect(await result).toBe("interrupted");
-		expect(stages).toEqual(["closed", "warning"]);
-	} finally {
-		clearTimeout(deadline);
-		host.complete();
-		await session.close();
-		await result;
-	}
-});

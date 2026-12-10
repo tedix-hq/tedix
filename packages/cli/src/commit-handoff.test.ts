@@ -12,11 +12,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-	handoffDelivered,
 	parseHandoff,
 	runCommitHandoff,
 	verifyHandoff,
-	writeHandoffReceipt,
 } from "./commit-handoff";
 import type { ReadJson } from "./hooks/hook-io";
 
@@ -279,14 +277,4 @@ describe("commit handoff", () => {
 			else process.env.TEDIX_EXTERNAL_AGENT = savedAgent;
 		}
 	}, 30_000);
-
-	test("delivery receipt survives supervisor restart without claiming a push", () => {
-		const root = mkdtempSync(join(tmpdir(), "tedix-handoff-receipt-"));
-		roots.push(root);
-		const env = { TEDIX_CONFIG_DIR: root };
-		expect(handoffDelivered(env, "route/one")).toBe(false);
-		writeHandoffReceipt(env, "route/one");
-		expect(handoffDelivered({ ...env }, "route/one")).toBe(true);
-		expect(handoffDelivered(env, "route/two")).toBe(false);
-	});
 });

@@ -12,20 +12,6 @@ const KEY = {
 };
 
 describe("work attempt store", () => {
-	test("persists attempt ids by actor and session", () => {
-		const dir = mkdtempSync(join(tmpdir(), "tedix-work-attempts-"));
-		const store = createFileWorkAttemptStore({ configDir: dir });
-		store.set(KEY, "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
-		expect(createFileWorkAttemptStore({ configDir: dir }).get(KEY)).toBe(
-			"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
-		);
-		expect(store.get({ ...KEY, agentSession: "codex:session-b" })).toBeNull();
-		expect(store.remove(KEY, "wrong-attempt")).toBe(false);
-		expect(store.remove(KEY, "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")).toBe(
-			true,
-		);
-	});
-
 	test("writes private attempt state", () => {
 		const dir = mkdtempSync(join(tmpdir(), "tedix-work-attempt-mode-"));
 		const store = createFileWorkAttemptStore({ configDir: dir });

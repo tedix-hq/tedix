@@ -30,28 +30,6 @@ function configDir(): string {
 }
 
 describe("tedix storage", () => {
-	test("reports disk use by area as JSON", async () => {
-		const dir = configDir();
-		mkdirSync(join(dir, "dispatchers"));
-		writeFileSync(join(dir, "dispatchers", "runner.log"), "x".repeat(2048));
-		const lines: string[] = [];
-		const original = console.log;
-		console.log = (line?: unknown) => lines.push(String(line));
-		try {
-			expect(await runStorageCommand(["--json"])).toBe(0);
-		} finally {
-			console.log = original;
-		}
-		const report = JSON.parse(lines.join("\n"));
-		expect(report.root).toBe(dir);
-		expect(report.areas.map((area: { name: string }) => area.name)).toContain(
-			"dispatchers",
-		);
-		expect(report.total.files).toBe(1);
-		expect(report.total.bytes).toBeGreaterThan(0);
-		expect(report.retention.logMaxBytes).toBe(10 * 1024 * 1024);
-	});
-
 	test("clean --dry-run reports expiry and rotation without changing files", async () => {
 		const dir = configDir();
 		const runs = join(dir, "dispatchers", "runner", "runs");

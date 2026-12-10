@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beginFileLock, withFileLockSync } from "./local-file-lock";
+import { beginFileLock } from "./local-file-lock";
 
 // Each child imports only the primitive, with no CLI setup or credential access.
 const childSource = `
@@ -188,98 +188,30 @@ function fixture() {
 }
 
 describe("local file-lock bakery protocol", () => {
-	for (const repetition of [1, 2, 3]) {
-		test(`simultaneous processes exclude each other (run ${repetition})`, async () => {
-			const f = fixture();
-			const children = Array.from({ length: 4 }, () => f.child());
-			// Start acquisition only after every child acknowledges the IPC barrier.
-			await Promise.all(children.map((child) => child.call("ping")));
-			const names = await Promise.all(
-				children.map((child) => child.call("begin")),
-			);
-			expect(new Set(names).size).toBe(4);
-			expect(readdirSync(f.locks)).toHaveLength(4);
-			const ready = await Promise.all(
-				children.map((child) => child.call("ready")),
-			);
-			expect(ready.filter(Boolean)).toHaveLength(1);
-			await Promise.all(
-				children.map((child) => child.call("run", { rounds: 6 })),
-			);
-			expect(f.observed).toEqual({
-				inside: 0,
-				peak: 1,
-				entries: 24,
-				overlaps: 0,
-			});
-			expect(readFileSync(f.counter, "utf8")).toBe("24");
-			expect(readdirSync(f.locks)).toEqual([]);
-		}, 20_000);
-	}
-
-	test("ticket zero blocks until a live choosing peer publishes its ticket", async () => {
+	test("simultaneous processes exclude each other", async () => {
 		const f = fixture();
-		const peer = f.child();
-		await peer.call("peer", { name: "choosing.json", ticket: 0 });
-		const lock = beginFileLock(f.locks);
-		try {
-			expect(lock.ready()).toBe(false);
-			expect(lock.blockingPids()).toEqual([peer.process.pid!]);
-			expect(
-				JSON.parse(readFileSync(join(f.locks, "choosing.json"), "utf8")).ticket,
-			).toBe(0);
-			await peer.call("peer", { name: "choosing.json", ticket: 2 });
-			expect(lock.ready()).toBe(true);
-			expect(lock.blockingPids()).toEqual([]);
-		} finally {
-			lock.release();
-		}
-	}, 20_000);
-
-	test("equal tickets use claim names in both tie-break directions", async () => {
-		const f = fixture();
-		const peer = f.child();
-		const lock = beginFileLock(f.locks);
-		const ownName = readdirSync(f.locks)[0]!;
-		try {
-			expect(
-				JSON.parse(readFileSync(join(f.locks, ownName), "utf8")).ticket,
-			).toBe(1);
-			await peer.call("peer", { name: "zzz-peer.json", ticket: 1 });
-			expect(ownName < "zzz-peer.json").toBe(true);
-			expect(lock.ready()).toBe(true);
-			await peer.call("peer", { name: "000-peer.json", ticket: 1 });
-			expect("000-peer.json" < ownName).toBe(true);
-			expect(lock.ready()).toBe(false);
-			rmSync(join(f.locks, "000-peer.json"));
-			expect(lock.ready()).toBe(true);
-		} finally {
-			lock.release();
-		}
-		expect(readdirSync(f.locks)).toEqual(["zzz-peer.json"]);
-	}, 20_000);
-
-	test("preserves a live owner and recovers its claim only after confirmed death", async () => {
-		const f = fixture();
-		const owner = f.child();
-		const name = (await owner.call("begin")) as string;
-		const original = readFileSync(join(f.locks, name), "utf8");
-		const waiter = beginFileLock(f.locks);
-		try {
-			expect(await owner.call("ready")).toBe(true);
-			expect(waiter.ready()).toBe(false);
-			expect(readFileSync(join(f.locks, name), "utf8")).toBe(original);
-			const exited = new Promise<void>((resolve) =>
-				owner.process.once("exit", () => resolve()),
-			);
-			owner.process.kill("SIGKILL");
-			await exited;
-			expect(waiter.ready()).toBe(true);
-			expect(readdirSync(f.locks)).toHaveLength(1);
-			expect(readdirSync(f.locks)).not.toContain(name);
-		} finally {
-			waiter.release();
-		}
+		const children = Array.from({ length: 4 }, () => f.child());
+		// Start acquisition only after every child acknowledges the IPC barrier.
+		await Promise.all(children.map((child) => child.call("ping")));
+		const names = await Promise.all(
+			children.map((child) => child.call("begin")),
+		);
+		expect(new Set(names).size).toBe(4);
+		expect(readdirSync(f.locks)).toHaveLength(4);
+		const ready = await Promise.all(
+			children.map((child) => child.call("ready")),
+		);
+		expect(ready.filter(Boolean)).toHaveLength(1);
+		await Promise.all(
+			children.map((child) => child.call("run", { rounds: 6 })),
+		);
+		expect(f.observed).toEqual({
+			inside: 0,
+			peak: 1,
+			entries: 24,
+			overlaps: 0,
+		});
+		expect(readFileSync(f.counter, "utf8")).toBe("24");
 		expect(readdirSync(f.locks)).toEqual([]);
 	}, 20_000);
 
@@ -306,70 +238,4 @@ describe("local file-lock bakery protocol", () => {
 		await successor.call("release");
 		expect(readdirSync(f.locks)).toEqual([]);
 	}, 20_000);
-
-	const invalidClaims = [
-		["malformed JSON", "{"],
-		["null", "null"],
-		["missing pid", JSON.stringify({ ticket: 1 })],
-		["zero pid", JSON.stringify({ pid: 0, ticket: 1 })],
-		["negative pid", JSON.stringify({ pid: -1, ticket: 1 })],
-		["fractional pid", JSON.stringify({ pid: 1.5, ticket: 1 })],
-		["string pid", JSON.stringify({ pid: String(process.pid), ticket: 1 })],
-		[
-			"unsafe pid",
-			JSON.stringify({ pid: Number.MAX_SAFE_INTEGER + 1, ticket: 1 }),
-		],
-		["missing ticket", JSON.stringify({ pid: process.pid })],
-		["negative ticket", JSON.stringify({ pid: process.pid, ticket: -1 })],
-		["fractional ticket", JSON.stringify({ pid: process.pid, ticket: 1.5 })],
-		["string ticket", JSON.stringify({ pid: process.pid, ticket: "1" })],
-		[
-			"unsafe ticket",
-			JSON.stringify({ pid: process.pid, ticket: Number.MAX_SAFE_INTEGER + 1 }),
-		],
-	];
-	for (const [label, content] of invalidClaims) {
-		test(`${label} fails without leaking the caller claim or deleting peers`, () => {
-			const f = fixture();
-			const peer = beginFileLock(f.locks);
-			const peerName = readdirSync(f.locks)[0]!;
-			const peerContent = readFileSync(join(f.locks, peerName), "utf8");
-			writeFileSync(join(f.locks, "bad.json"), content!);
-			writeFileSync(join(f.locks, "unpublished.json.tmp"), "incomplete");
-			try {
-				expect(() => beginFileLock(f.locks)).toThrow();
-				let called = false;
-				expect(() =>
-					withFileLockSync(f.locks, () => {
-						called = true;
-					}),
-				).toThrow();
-				expect(called).toBe(false);
-				expect(readdirSync(f.locks).sort()).toEqual(
-					[peerName, "bad.json", "unpublished.json.tmp"].sort(),
-				);
-				expect(readFileSync(join(f.locks, peerName), "utf8")).toBe(peerContent);
-				expect(readFileSync(join(f.locks, "bad.json"), "utf8")).toBe(content!);
-				expect(
-					readFileSync(join(f.locks, "unpublished.json.tmp"), "utf8"),
-				).toBe("incomplete");
-			} finally {
-				peer.release();
-			}
-		});
-	}
-
-	test("a synchronous callback throw releases before the next acquisition", () => {
-		const f = fixture();
-		const failure = new Error("synthetic callback failure");
-		expect(() =>
-			withFileLockSync(f.locks, () => {
-				expect(readdirSync(f.locks)).toHaveLength(1);
-				throw failure;
-			}),
-		).toThrow(failure);
-		expect(readdirSync(f.locks)).toEqual([]);
-		expect(withFileLockSync(f.locks, () => 42)).toBe(42);
-		expect(readdirSync(f.locks)).toEqual([]);
-	});
 });

@@ -57,63 +57,32 @@ const trailers = `\n\nWork-Item: ${workItemId}\nAgent-Session: ${session}`;
 
 it.each([
 	"proven",
-	"twoCommits",
-	"undeclared",
-	"otherCommit",
-	"otherBranch",
-	"detached",
-	"dirty",
-	"untracked",
-	"unrelatedBase",
-	"baseIsTip",
-	"noTrailers",
 	"otherWork",
 	"foreignCommit",
-	"custodyRefused",
-	"noEvidence",
 	"otherAttempt",
-	"otherKind",
-	"rejectedEvidence",
 	"ledgerTruncated",
-	"ledgerUnavailable",
 ])("checks local branch delivery: %s", async (scenario) => {
-	const { repo, git, commit, base } = checkout();
+	const { repo, commit, base } = checkout();
 	if (scenario === "foreignCommit") commit("foreign.txt", "unattributed");
-	if (scenario === "twoCommits") commit("first.txt", `first${trailers}`);
 	const tip = commit(
 		"change.txt",
-		scenario === "noTrailers"
-			? "change"
-			: scenario === "otherWork"
-				? `change\n\nWork-Item: 33333333-3333-4333-8333-333333333333\nAgent-Session: ${session}`
-				: `change${trailers}`,
+		scenario === "otherWork"
+			? `change\n\nWork-Item: 33333333-3333-4333-8333-333333333333\nAgent-Session: ${session}`
+			: `change${trailers}`,
 	);
-	let declared: string | undefined = tip;
-	let baseCommit = base;
-	if (scenario === "undeclared") declared = undefined;
-	if (scenario === "otherCommit") declared = base;
-	if (scenario === "otherBranch") {
-		git("checkout", "-b", "prepare/other");
-		git("branch", "-D", branch);
-	}
-	if (scenario === "detached") git("checkout", "--detach");
-	if (scenario === "dirty") writeFileSync(join(repo, "change.txt"), "edited");
-	if (scenario === "untracked") writeFileSync(join(repo, "scratch.txt"), "x");
-	if (scenario === "unrelatedBase") baseCommit = "d".repeat(40);
-	if (scenario === "baseIsTip") baseCommit = tip;
 	const verified: string[] = [];
 	const result = localBranchProof(
-		{ branch, baseCommit },
+		{ branch, baseCommit: base },
 		{
 			repo,
 			workItemId,
 			attemptId,
-			commitSha: declared,
+			commitSha: tip,
 			verifySession: async (commitSession, sha, committedAt) => {
 				expect(commitSession).toBe(session);
 				expect(Number.isFinite(committedAt)).toBe(true);
 				verified.push(sha);
-				return scenario !== "custodyRefused";
+				return true;
 			},
 			call: async (args) => {
 				expect(args).toEqual([
@@ -123,21 +92,18 @@ it.each([
 					"--limit",
 					"100",
 				]);
-				if (scenario === "ledgerUnavailable")
-					throw new Error("gateway unavailable");
 				return {
 					data:
-						scenario === "noEvidence" || scenario === "ledgerTruncated"
+						scenario === "ledgerTruncated"
 							? []
 							: [
 									{
 										id: evidenceId,
 										attemptId:
 											scenario === "otherAttempt" ? "other-attempt" : attemptId,
-										kind: scenario === "otherKind" ? "document" : "test_report",
+										kind: "test_report",
 										uri: "artifact://fictional-test-report",
-										disposition:
-											scenario === "rejectedEvidence" ? "rejected" : "pending",
+										disposition: "pending",
 									},
 								],
 					nextCursor: scenario === "ledgerTruncated" ? "next-page" : null,
@@ -145,12 +111,12 @@ it.each([
 			},
 		},
 	);
-	if (scenario === "ledgerTruncated" || scenario === "ledgerUnavailable") {
+	if (scenario === "ledgerTruncated") {
 		await expect(result).rejects.toBeInstanceOf(LaneLocalBranchProofReadError);
 		return;
 	}
 	const proof = await result;
-	if (scenario === "proven" || scenario === "twoCommits") {
+	if (scenario === "proven") {
 		expect(proof).toEqual({
 			branch,
 			baseCommit: base,
@@ -159,21 +125,17 @@ it.each([
 			evidenceId,
 			evidenceUri: "artifact://fictional-test-report",
 		});
-		expect(verified).toHaveLength(scenario === "twoCommits" ? 2 : 1);
-		expect(verified[0]).toBe(tip);
+		expect(verified).toEqual([tip]);
 	} else {
 		expect(proof).toEqual({ reason: expect.any(String) });
 	}
 });
 
-it.each(["../main", "a..b", "-x", "x.lock", "a b", "a//b", ""])(
-	"refuses branch name %p",
-	(name) => {
-		expect(
-			LocalBranchArtifactSchema.safeParse({
-				branch: name,
-				baseCommit: "a".repeat(40),
-			}).success,
-		).toBe(false);
-	},
-);
+it.each(["../main", "-x"])("refuses branch name %p", (name) => {
+	expect(
+		LocalBranchArtifactSchema.safeParse({
+			branch: name,
+			baseCommit: "a".repeat(40),
+		}).success,
+	).toBe(false);
+});

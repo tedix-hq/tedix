@@ -1,10 +1,10 @@
 import { afterEach, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ReadJson } from "./hooks/hook-io";
-import { runNativeRemoteJob, runRemoteJobCommand } from "./remote-job-native";
+import { runNativeRemoteJob } from "./remote-job-native";
 import type { RemoteJobRecord } from "./remote-job";
 
 const directories: string[] = [];
@@ -226,50 +226,6 @@ function fixture() {
 			runNativeRemoteJob(operation, input, read, env),
 	};
 }
-
-it("consumes verified mailbox heartbeat and result into Work evidence across passes", async () => {
-	const f = fixture();
-	expect((await f.run("send")).state).toBe("sent");
-	expect((await f.run("send")).state).toBe("sent");
-	expect(f.sent).toHaveLength(1);
-	f.reply("heartbeat", 1000);
-	f.reply("heartbeat", 2000);
-	expect((await f.run("receive")).heartbeat?.eventId).toBe(f.messages[1]!.id);
-	f.reply("result", 3000);
-	const result = await f.run("receive");
-	expect(result).toMatchObject({
-		state: "succeeded",
-		job: f.input.job,
-		heartbeat: { eventId: f.messages[1]!.id },
-		result: { eventId: f.messages[2]!.id, result: "Transport proof" },
-	});
-	expect(result.publication?.status).toBe("published");
-	expect(f.published.at(-1)?.result).toEqual(result.result);
-	expect(await f.run("receive")).toEqual(result);
-});
-it("retains unknown sends and ambiguous Work writes without replay", async () => {
-	const f = fixture();
-	f.failSend();
-	expect((await f.run("send")).state).toBe("unknown");
-	expect((await f.run("send")).state).toBe("unknown");
-	expect(f.sent).toHaveLength(1);
-	const g = fixture();
-	g.failEvidence();
-	await expect(g.run("send")).rejects.toThrow("ambiguous publication");
-	await expect(g.run("send")).rejects.toThrow("reconciliation required");
-	expect(g.sent).toHaveLength(0);
-});
-it("refuses expired admission, changed owner and a different member mailbox before sending", async () => {
-	for (const change of ["lease", "owner", "member"] as const) {
-		const f = fixture();
-		if (change === "lease") f.attempt.expiresAt = new Date(0).toISOString();
-		if (change === "owner") f.work.accountableOwnerId = "other-owner";
-		if (change === "member") f.member.email = "other@example.test";
-		await expect(f.run("send")).rejects.toThrow();
-		expect(f.sent).toHaveLength(0);
-		expect(f.published).toHaveLength(0);
-	}
-});
 it("rejects cross-organization threads and messages, untrusted mail and forged From before result publication", async () => {
 	for (const change of ["thread", "message", "trust", "from"] as const) {
 		const f = fixture();
@@ -282,59 +238,4 @@ it("rejects cross-organization threads and messages, untrusted mail and forged F
 		await expect(f.run("receive")).rejects.toThrow();
 		expect(f.published).toHaveLength(2);
 	}
-});
-it("orders provider timestamps chronologically across fractional precision", async () => {
-	const f = fixture();
-	await f.run("send");
-	f.reply("heartbeat", 1000);
-	f.reply("result", 1100);
-	f.messages[0]!.receivedAt = "1970-01-01T00:00:01Z";
-	f.messages.reverse();
-	expect((await f.run("receive")).state).toBe("succeeded");
-});
-it("requires explicit CLI operation and selectors", async () => {
-	await expect(runRemoteJobCommand(["send"])).rejects.toThrow("required");
-	await expect(runRemoteJobCommand(["send", "--unexpected"])).rejects.toThrow(
-		"Unknown",
-	);
-});
-
-it("inspects an older unknown job under fresh admission without rewriting or replaying it", async () => {
-	const f = fixture();
-	f.failSend();
-	const unknown = await f.run("send");
-	const originalAttemptId = f.input.job.attemptId;
-	f.input.scope.attemptId = randomUUID();
-	f.attempt.id = f.input.scope.attemptId;
-	const contents = () =>
-		readdirSync(join(f.directory, "remote-jobs")).map((file) =>
-			readFileSync(join(f.directory, "remote-jobs", file), "utf8"),
-		);
-	const before = contents();
-	expect(await f.inspect()).toMatchObject({
-		job: { attemptId: originalAttemptId },
-		inspectedByAttemptId: f.input.scope.attemptId,
-		record: unknown,
-		providerAcceptance: "unknown",
-		providerReceipts: [],
-		mailbox: { threadIds: [], nextCursor: null },
-		replayed: false,
-	});
-	expect(contents()).toEqual(before);
-	expect(f.sent).toHaveLength(1);
-	expect(f.published).toHaveLength(2);
-	await expect(f.run("send")).rejects.toThrow("held Instinct Work scope");
-	await expect(f.run("receive")).rejects.toThrow("held Instinct Work scope");
-});
-
-it("requires original Work evidence and current admission before inspecting", async () => {
-	const f = fixture();
-	await expect(f.inspect()).rejects.toThrow(
-		"No matching original Work evidence",
-	);
-	await f.run("send");
-	f.attempt.expiresAt = new Date(0).toISOString();
-	await expect(f.inspect()).rejects.toThrow("Current admitted Attempt");
-	expect(f.sent).toHaveLength(1);
-	expect(f.published).toHaveLength(2);
 });

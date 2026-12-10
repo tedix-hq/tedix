@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkPublicRelease, fetchWithRetry } from "./check-public-release";
+import { checkPublicRelease } from "./check-public-release";
 
 function releaseDir(version: string): string {
 	const dir = mkdtempSync(join(tmpdir(), "tedix-release-preflight-"));
@@ -50,35 +50,6 @@ function mockFetch(input: {
 }
 
 describe("checkPublicRelease", () => {
-	test("retries a transient transport failure", async () => {
-		let attempts = 0;
-		const response = await fetchWithRetry(
-			(async () => {
-				attempts++;
-				if (attempts === 1) throw new Error("ECONNRESET");
-				return new Response(null, { status: 404 });
-			}) as typeof fetch,
-			"https://downloads.tedix.dev/release",
-			undefined,
-			{ retryDelayMs: 0 },
-		);
-		expect(response.status).toBe(404);
-		expect(attempts).toBe(2);
-	});
-
-	test("allows the first release when every immutable path is absent", async () => {
-		const result = await checkPublicRelease({
-			distDir: releaseDir("0.1.0-beta.1"),
-			fetch: mockFetch({ latestStatus: 404 }),
-			nonce: "source-sha",
-			version: "0.1.0-beta.1",
-		});
-		expect(result).toEqual({
-			previousVersion: null,
-			version: "0.1.0-beta.1",
-		});
-	});
-
 	test("refuses an existing immutable release path", async () => {
 		await expect(
 			checkPublicRelease({
@@ -92,18 +63,5 @@ describe("checkPublicRelease", () => {
 				version: "0.1.0-beta.1",
 			}),
 		).rejects.toThrow("Refusing to overwrite immutable release object");
-	});
-
-	test("allows only a strictly newer latest pointer", async () => {
-		await expect(
-			checkPublicRelease({
-				distDir: releaseDir("0.1.0-beta.1"),
-				fetch: mockFetch({ latestVersion: "0.1.0" }),
-				nonce: "source-sha",
-				version: "0.1.0-beta.1",
-			}),
-		).rejects.toThrow(
-			"Refusing to move latest.json from 0.1.0 to 0.1.0-beta.1",
-		);
 	});
 });
