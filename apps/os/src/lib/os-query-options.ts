@@ -1378,7 +1378,11 @@ export const workResourcePoolsQueryOptions = (
 
 export const workBudgetEnvelopesQueryOptions = (cursor?: string) =>
 	osQuery.workItems.listBudgetEnvelopes.queryOptions({
-		input: { limit: WORK_CAPACITY_LIMIT, ...(cursor ? { cursor } : {}) },
+		input: {
+			limit: WORK_CAPACITY_LIMIT,
+			includeDisabled: true,
+			...(cursor ? { cursor } : {}),
+		},
 	});
 
 /** `memoryGraph.health` declares no `.input()`. */

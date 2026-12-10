@@ -911,6 +911,52 @@ describe("Computer limits", () => {
 		expect(page.host.textContent).not.toContain("Scope id");
 		expect(page.host.textContent).not.toContain("micros");
 	});
+
+	it("edits a turned-off credit budget and turns it back on", async () => {
+		viewport(true);
+		asApprover();
+		api.reads["workItems.listBudgetEnvelopes"] = {
+			data: [
+				{
+					envelope: {
+						id: "33333333-3333-4333-8333-333333333333",
+						scopeType: "project",
+						scopeId: "44444444-4444-4444-8444-444444444444",
+						currency: "credits",
+						mode: "alert",
+						enabled: false,
+						limitMicros: 500_000_000,
+						reservationMicros: 0,
+						version: 7,
+					},
+					committedMicros: 0,
+					availableMicros: 500_000_000,
+				},
+			],
+			nextCursor: null,
+		};
+		const page = await mount(<UsageBudgets />);
+		expect(page.host.textContent).toContain("Off");
+		expect(mutations("workItems.listBudgetEnvelopes")[0]).toMatchObject({
+			includeDisabled: true,
+		});
+		const edit = [
+			...page.host.querySelectorAll<HTMLButtonElement>("button"),
+		].find((button) => button.textContent?.trim() === "Edit")!;
+		await act(async () => edit.click());
+		await page.type("Spending limit (credits)", "750");
+		const toggle = page.host.querySelector<HTMLElement>('[role="switch"]')!;
+		await act(async () => toggle.click());
+		await page.submit("Save budget");
+		expect(mutations("workItems.putBudgetEnvelope")[0]).toMatchObject({
+			currency: "credits",
+			mode: "alert",
+			enabled: true,
+			limitMicros: 750_000_000,
+			reservationMicros: 0,
+			expectedVersion: 7,
+		});
+	});
 });
 
 describe("Work case detail", () => {

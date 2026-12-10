@@ -22,6 +22,7 @@ import {
 import { ResponsiveFormSurface } from "@/components/kumo/responsive-form-surface";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { SelectItem } from "@/components/kumo/select";
+import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import {
 	FormPicker,
@@ -49,33 +50,58 @@ import {
 	useCursorPaging,
 } from "./work-operations-shared";
 
-/** Dollars typed by a person, stored as millionths of a dollar. */
-const usdToMicros = z
-	.string()
-	.trim()
-	.regex(/^\d+(\.\d{1,6})?$/, "Enter an amount in dollars, like 25 or 12.50.")
-	.transform((value) => Math.round(Number(value) * 1_000_000));
-
-const microsToUsd = (micros: number) => String(micros / 1_000_000);
+const microsToAmount = (micros: number) => String(micros / 1_000_000);
 
 const creditAmount = (micros: number) =>
 	formatNumber(micros / 1_000_000, { maximumFractionDigits: 1 });
+
+/** Amounts are typed in dollars or credits and stored as millionths. */
+const amountPattern = /^\d+(\.\d{1,6})?$/;
+const toMicros = (value: string) => Math.round(Number(value) * 1_000_000);
 
 const budgetSchema = z
 	.object({
 		scopeType: z.enum(["organization", "project", "case", "work_item"]),
 		scopeId: z.string().trim(),
-		limitUsd: usdToMicros,
-		reservationUsd: usdToMicros,
+		currency: z.enum(["USD", "credits"]),
+		mode: z.enum(["alert", "stop"]),
+		enabled: z.boolean(),
+		limitUsd: z.string().trim(),
+		reservationUsd: z.string().trim(),
 	})
-	.refine((value) => value.scopeType === "organization" || value.scopeId, {
-		message: "Choose what the budget applies to.",
-		path: ["scopeId"],
+	.superRefine((value, ctx) => {
+		if (value.scopeType !== "organization" && !value.scopeId)
+			ctx.addIssue({
+				code: "custom",
+				message: "Choose what the budget applies to.",
+				path: ["scopeId"],
+			});
+		const message =
+			value.currency === "credits"
+				? "Enter an amount in credits, like 500 or 12.5."
+				: "Enter an amount in dollars, like 25 or 12.50.";
+		if (!amountPattern.test(value.limitUsd))
+			ctx.addIssue({ code: "custom", message, path: ["limitUsd"] });
+		if (value.currency === "USD") {
+			if (!amountPattern.test(value.reservationUsd))
+				ctx.addIssue({ code: "custom", message, path: ["reservationUsd"] });
+			else if (
+				amountPattern.test(value.limitUsd) &&
+				toMicros(value.reservationUsd) > toMicros(value.limitUsd)
+			)
+				ctx.addIssue({
+					code: "custom",
+					message: "The amount set aside cannot be more than the limit.",
+					path: ["reservationUsd"],
+				});
+		}
 	})
-	.refine((value) => value.reservationUsd <= value.limitUsd, {
-		message: "The amount set aside cannot be more than the limit.",
-		path: ["reservationUsd"],
-	});
+	.transform((value) => ({
+		...value,
+		limitMicros: toMicros(value.limitUsd),
+		reservationMicros:
+			value.currency === "credits" ? 0 : toMicros(value.reservationUsd),
+	}));
 
 export function BudgetScopeLink({
 	scopeType,
@@ -141,8 +167,11 @@ export function UsageBudgets() {
 				scopeType: value.scopeType,
 				scopeId:
 					value.scopeType === "organization" ? organizationId : value.scopeId,
-				limitMicros: value.limitUsd,
-				reservationMicros: value.reservationUsd,
+				currency: value.currency,
+				mode: value.mode,
+				enabled: value.enabled,
+				limitMicros: value.limitMicros,
+				reservationMicros: value.reservationMicros,
 				...(version ? { expectedVersion: version } : {}),
 			}),
 		onSuccess: async () => {
@@ -165,6 +194,9 @@ export function UsageBudgets() {
 		defaultValues: {
 			scopeType: "organization",
 			scopeId: "",
+			currency: "USD",
+			mode: "alert",
+			enabled: true,
 			limitUsd: "0",
 			reservationUsd: "0",
 		},
@@ -172,6 +204,8 @@ export function UsageBudgets() {
 		onSubmit: ({ value }) => save.mutate(value),
 	});
 	const scopeType = useStore(form.store, (state) => state.values.scopeType);
+	const currency = useStore(form.store, (state) => state.values.currency);
+	const unit = currency === "credits" ? "credits" : "US dollars";
 	useEffect(() => {
 		if (!version) form.setFieldValue("scopeId", "");
 	}, [scopeType, version, form]);
@@ -224,7 +258,7 @@ export function UsageBudgets() {
 			{formOpen ? (
 				<ResponsiveFormSurface
 					title={version ? "Edit budget" : "Add a budget"}
-					description="Choose what the budget applies to and set a spending limit in US dollars."
+					description={`Choose what the budget applies to, what happens at the limit, and the spending limit in ${unit}.`}
 					mobileOpen={formOpen}
 					onMobileOpenChange={setFormOpen}
 				>
@@ -292,21 +326,44 @@ export function UsageBudgets() {
 						<FormField
 							form={form}
 							name="limitUsd"
-							label="Spending limit (US dollars)"
+							label={`Spending limit (${unit})`}
 						>
 							{(field, meta) => (
 								<FormInput field={field} {...meta} inputMode="decimal" />
 							)}
 						</FormField>
-						<FormField
-							form={form}
-							name="reservationUsd"
-							label="Amount set aside (US dollars)"
-						>
+						{currency === "USD" ? (
+							<FormField
+								form={form}
+								name="reservationUsd"
+								label="Amount set aside (US dollars)"
+							>
+								{(field, meta) => (
+									<FormInput field={field} {...meta} inputMode="decimal" />
+								)}
+							</FormField>
+						) : null}
+						<FormField form={form} name="mode" label="At the limit">
 							{(field, meta) => (
-								<FormInput field={field} {...meta} inputMode="decimal" />
+								<FormSelect field={field} {...meta}>
+									<SelectItem value="alert">
+										Keep going and tell owners
+									</SelectItem>
+									<SelectItem value="stop">Stop work at the limit</SelectItem>
+								</FormSelect>
 							)}
 						</FormField>
+						{version ? (
+							<form.Field name="enabled">
+								{(field) => (
+									<Switch
+										label="Budget is on"
+										checked={field.state.value}
+										onCheckedChange={(on) => field.handleChange(on)}
+									/>
+								)}
+							</form.Field>
+						) : null}
 						<Button type="submit" disabled={save.isPending}>
 							{version ? "Save budget" : "Add budget"}
 						</Button>
@@ -346,6 +403,9 @@ export function UsageBudgets() {
 													/>
 												</strong>
 												<div className="flex flex-wrap items-center gap-2">
+													{envelope.enabled ? null : (
+														<Badge variant="outline">Off</Badge>
+													)}
 													<Badge
 														variant={availableMicros <= 0 ? "error" : "outline"}
 													>
@@ -369,28 +429,30 @@ export function UsageBudgets() {
 													</Text>
 												) : null}
 											</div>
-											{envelope.currency === "USD" &&
-											envelope.scopeType !== "objective" ? (
+											{envelope.scopeType !== "objective" ? (
 												<Button
 													size="sm"
 													variant="outline"
 													onClick={() => {
 														form.setFieldValue(
 															"scopeType",
-															// Shown only for USD budgets, which have no objective scope.
+															// Objective budgets are not editable here.
 															envelope.scopeType as Exclude<
 																typeof envelope.scopeType,
 																"objective"
 															>,
 														);
 														form.setFieldValue("scopeId", envelope.scopeId);
+														form.setFieldValue("currency", envelope.currency);
+														form.setFieldValue("mode", envelope.mode);
+														form.setFieldValue("enabled", envelope.enabled);
 														form.setFieldValue(
 															"limitUsd",
-															microsToUsd(envelope.limitMicros),
+															microsToAmount(envelope.limitMicros),
 														);
 														form.setFieldValue(
 															"reservationUsd",
-															microsToUsd(envelope.reservationMicros),
+															microsToAmount(envelope.reservationMicros),
 														);
 														setVersion(envelope.version);
 														setFormOpen(true);
