@@ -49,7 +49,6 @@ contract-validated `/api` fixtures; an uncovered endpoint fails explicitly.
 bun run-local --smoke
 bun run dev:health:os
 bun run dev:health:full
-bun run dev:local:test
 ```
 
 Also run the affected workspaces' tests and typechecks. A green health command

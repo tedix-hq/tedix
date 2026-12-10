@@ -67,5 +67,4 @@ Re-score saved traces and output readbacks without live calls:
 
 ```sh
 bun scripts/eval/chat-latency.mjs --recheck --out /tmp/chat-latency-before
-bun test scripts/eval/chat-latency.test.ts
 ```

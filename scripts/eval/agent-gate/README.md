@@ -6,8 +6,7 @@ used because its custom provider, exact-output assertions, repeat option and
 CLI exit status fit this bounded check without an experiment tracking server.
 The tool version is pinned to 0.126.0 in `run.ts`.
 
-Nine cases come from the task shapes in
-`packages/cli/src/hooks/lesson-selection.test.ts`: numbered release targets,
+Nine cases cover these task shapes: numbered release targets,
 short database names, misleading branch context, short requests with a Work
 title, and UTF-8 context limits. All names and instructions are fictional.
 No organization memory, customer prompts, credentials or live tools are read.
@@ -16,7 +15,6 @@ Run from the repository root after `bun install --frozen-lockfile`:
 
 ```sh
 bun scripts/eval/agent-gate/run.ts check
-bun test scripts/eval/agent-gate/gate.test.ts scripts/eval/agent-gate/metrics.test.ts
 bunx tsc -p scripts/eval/agent-gate/tsconfig.json --noEmit
 ```
 
@@ -28,11 +26,8 @@ provider errors and changed case fingerprints fail closed. The runner never
 updates a baseline during a check. Raw promptfoo exports and the latest summary
 are working buffers under ignored `.runs/`.
 
-The existing scripts test discovery includes `gate.test.ts`. Default CI repeats
-the same production selector and exact-output scoring against the frozen
-baseline without downloading promptfoo or making model calls. The explicit
-promptfoo command also makes zero model calls: its custom provider runs only
-the local selector. Three deterministic trials check repeatability, not model
+The gate runs on demand; CI does not run it. The promptfoo command makes zero
+model calls: its custom provider runs only the local selector. Three deterministic trials check repeatability, not model
 variance or statistical confidence. This gate measures instruction selection;
 it does not measure generated answers or certify all agent behavior. Future
 model evaluations need separate providers and reviewed cases.

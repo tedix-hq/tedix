@@ -2,9 +2,9 @@
 
 /**
  * Public quality gate. Every tracked text file is matched against the rules in
- * `public-quality-rules.json`: AI-generated filler in public prose (`slop`),
- * information that should not be public such as developer paths and private
- * links (`internal`), and behavior hardcoded in source that belongs in
+ * `public-quality-rules.json`: information that should not be public such as
+ * developer paths and private links (`internal`), and behavior hardcoded in
+ * source that belongs in
  * configuration or D1 rows (`config`). Existing debt lives in
  * `public-quality-baseline.json`, which may only shrink; `--update-baseline`
  * rewrites it from the current findings. `--strict` exits 1 on a new finding;
@@ -24,7 +24,7 @@ const TEXT_PATH =
 	/\.(?:[cm]?[jt]sx?|astro|jsonc?|mdx?|ya?ml|toml|sh|txt|sql|css|html|svg|env\.example)$|(?:^|\/)(?:Dockerfile|AGENTS\.md|README\.md)$/i;
 const MAX_FILE_BYTES = 1024 * 1024;
 
-export type Category = "slop" | "internal" | "config";
+export type Category = "internal" | "config";
 
 export interface QualityRule {
 	id: string;

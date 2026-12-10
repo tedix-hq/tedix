@@ -8,7 +8,6 @@ Run fictional fixtures without credentials or model calls:
 
 ```sh
 bun scripts/eval/decision-graph/run.mjs --fixture --out /tmp/decision-graph-fixture
-bun test scripts/eval/decision-graph/measure.test.ts
 ```
 
 For live measurement, supply the actual writer, backfill and stored-reader

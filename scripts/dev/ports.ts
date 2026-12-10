@@ -32,8 +32,7 @@ export type DevPortReservation = {
  * The Astro Cloudflare adapter's inspector port is computed inside
  * `apps/<app>/astro.config.mjs` as `Number(process.env.<X>_INSPECTOR_PORT ?? N)`
  * — an expression, not data, so it cannot be read without executing the
- * config. The literal `N` lives there; this is the single mirror of it, and
- * `ports.test.ts` asserts the two still agree.
+ * config. The literal `N` lives there; this is the single mirror of it.
  */
 const DECLARED_ADAPTER_PORTS: Readonly<Record<string, number>> = {
 	"mcp-ui": 9231,

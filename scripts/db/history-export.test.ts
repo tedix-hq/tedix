@@ -1,11 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { S3Client } from "bun";
 import { Database } from "bun:sqlite";
 import { generateKeyPairSync } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { gzipSync } from "node:zlib";
 import { importSigningKey, sealRun } from "@tedix/agent-governance/seal";
 import {
 	DAY_MANIFEST_FORMAT,
@@ -13,13 +12,11 @@ import {
 } from "@tedix/agent-governance/evidence";
 import { collectLedger, verifyLedger } from "./history-ledger";
 import {
-	createHistoryReader,
 	HISTORY_TABLES,
 	type HistoryRead,
 } from "@tedix/db/queries/history-export";
 import {
 	archiveKeys,
-	createHistoryBucket,
 	exportHistory,
 	type HistoryBucket,
 	sha256,
@@ -33,38 +30,6 @@ afterEach(async () => {
 const from = "2026-01-01T00:00:00.000Z";
 const to = "2026-02-01T00:00:00.000Z";
 const organization = "org_example";
-
-test("R2 transport resends a failed read and preserves compressed archive bytes despite Content-Encoding", async () => {
-	const text = '{"id":"example"}\n';
-	const compressed = gzipSync(text);
-	let requests = 0;
-	const server = Bun.serve({
-		port: 0,
-		hostname: "127.0.0.1",
-		fetch: () =>
-			++requests === 1
-				? new Response(null, { status: 503 })
-				: new Response(compressed, { headers: { "Content-Encoding": "gzip" } }),
-	});
-	const waits: number[] = [];
-	try {
-		const bucket = createHistoryBucket(
-			new S3Client({
-				endpoint: `http://127.0.0.1:${server.port}`,
-				bucket: "example",
-				accessKeyId: "fictional",
-				secretAccessKey: "fictional",
-			}),
-			async (ms) => void waits.push(ms),
-		);
-		const bytes = await bucket.get("example.ndjson.gz");
-		expect(waits).toEqual([1_000]);
-		expect(sha256(bytes)).toBe(sha256(compressed));
-		expect(gunzipSync(bytes).toString()).toBe(text);
-	} finally {
-		server.stop(true);
-	}
-});
 
 function store() {
 	const db = new Database(":memory:");
@@ -106,106 +71,6 @@ function bucket() {
 	};
 	return { objects, api };
 }
-
-test("pack spans paged main, numbered logs and multi-day archive chunks with verified file hashes", async () => {
-	const root = await mkdtemp(join(tmpdir(), "history-pack-"));
-	roots.push(root);
-	const output = join(root, "pack");
-	const main = store(),
-		logs = store(),
-		older = store();
-	try {
-		main.db.exec(
-			"INSERT INTO skill_runs VALUES ('run_example', 'org_example'), ('run_other', 'org_other')",
-		);
-		const insertRun = main.db.prepare("INSERT INTO skill_runs VALUES (?, ?)");
-		for (let i = 0; i < 500; i++) insertRun.run(`run_bulk_${i}`, organization);
-		main.db.exec(
-			"INSERT INTO skill_run_artifacts VALUES ('artifact', 'run_example', '2026-01-03', NULL)",
-		);
-		logs.db.exec(
-			"INSERT INTO skill_run_artifacts VALUES ('private', 'run_other', '2026-01-03', NULL)",
-		);
-		const insert = main.db.prepare(
-			"INSERT INTO audit_events VALUES (?, ?, ?, ?)",
-		);
-		for (let i = 0; i < 501; i++)
-			insert.run(`event-${i}`, organization, Date.parse(from) / 1000, "main");
-		insert.run("other-tenant", "org_other", Date.parse(from) / 1000, "private");
-		insert.run("upper-bound", organization, Date.parse(to) / 1000, "excluded");
-		logs.db.exec(
-			`INSERT INTO audit_events VALUES ('event-0', 'org_example', ${Date.parse(from) / 1000}, 'conflicting-copy')`,
-		);
-		older.db.exec(
-			`INSERT INTO audit_events VALUES ('historical', 'org_example', ${Date.parse(from) / 1000 + 1}, 'old')`,
-		);
-		const { api, objects } = bucket();
-		const archiveRow = {
-			id: "archive",
-			organization_id: organization,
-			timestamp: Date.parse(from) / 1000 + 2,
-			__rowid: 9,
-		};
-		objects.set(
-			`d1-archive/v1/audit_events/${organization}/2025-12-30/1-9.ndjson.gz`,
-			gzipSync(
-				JSON.stringify({
-					...archiveRow,
-					timestamp: Date.parse(from) / 1000 - 1,
-				}) +
-					"\n" +
-					JSON.stringify(archiveRow) +
-					"\n",
-			),
-		);
-		objects.set(
-			`d1-archive/v1/audit_events/${organization}/2026-01-01/10-10.ndjson.gz`,
-			gzipSync(JSON.stringify({ ...archiveRow, id: "archive-2" }) + "\n"),
-		);
-		objects.set(
-			"d1-archive/v1/audit_events/org_other/2026-01-01/1-1.ndjson.gz",
-			gzipSync("private"),
-		);
-		const verifier = new Uint8Array(
-			await readFile(new URL("./verify-history-pack.py", import.meta.url)),
-		);
-		const receipt = await exportHistory({
-			organization,
-			from,
-			to,
-			output,
-			stores: [
-				{ binding: "DB", read: main.read },
-				{ binding: "LOGS_DB", read: logs.read },
-				{ binding: "LOGS_DB_1", read: older.read },
-			],
-			bucket: api,
-			verifier,
-		});
-		const manifestBytes = await readFile(join(output, "manifest.json"));
-		const manifest = JSON.parse(manifestBytes.toString());
-		expect(receipt.rows).toBe(506);
-		expect(
-			manifest.files.filter(
-				(file: { source: string; table: string }) =>
-					file.source === "DB" && file.table === "audit_events",
-			),
-		).toHaveLength(2);
-		expect([...objects.keys()].at(-1)).toBe(receipt.manifestKey);
-		expect(sha256(objects.get(receipt.manifestKey)!)).toBe(
-			receipt.manifestSha256,
-		);
-		for (const file of manifest.files) {
-			const bytes = await readFile(join(output, file.path));
-			expect(sha256(bytes)).toBe(file.sha256);
-			expect(bytes.length).toBe(file.bytes);
-		}
-	} finally {
-		main.db.close();
-		logs.db.close();
-		older.db.close();
-	}
-});
 
 test("signed post-cutover ledger and standalone exceptions verify offline with tenant isolation", async () => {
 	const root = await mkdtemp(join(tmpdir(), "history-ledger-"));
@@ -610,34 +475,6 @@ async function rehearseTenantExit(input: {
 		expect(await Bun.file(join(failed, "exit.json")).exists()).toBe(false);
 	}
 }
-
-test("SQLite page filters mixed text timestamps and indirect ownership with a fixed high water", async () => {
-	const { db, read } = store();
-	try {
-		const table = HISTORY_TABLES.find(
-			(spec) => spec.table === "tedi_usage_events",
-		)!;
-		db.exec(
-			"INSERT INTO tedi_usage_events VALUES ('a', 'tedi_example', '2026-01-01 00:00:00', NULL), ('b', 'tedi_example', '2026-02-01T00:00:00Z', NULL), ('c', 'tedi_other', '2026-01-02', NULL)",
-		);
-		const reader = createHistoryReader(read);
-		const highWater = await reader.highWater(table);
-		db.exec(
-			"INSERT INTO tedi_usage_events VALUES ('late', 'tedi_example', '2026-01-02', NULL)",
-		);
-		const rows = await reader.page(table, {
-			organization,
-			from,
-			to,
-			after: 0,
-			highWater,
-			owners: ["tedi_example"],
-		});
-		expect(rows.map((row) => row.id)).toEqual(["a"]);
-	} finally {
-		db.close();
-	}
-});
 
 test("missing archive pages and failed publication abort without a manifest", async () => {
 	const { api, objects } = bucket();

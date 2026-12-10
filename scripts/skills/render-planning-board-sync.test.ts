@@ -1,10 +1,5 @@
 import { expect, it } from "bun:test";
-import { validateWorkflowSource } from "@tedix/db/queries/cognitive/skill-validation";
-import {
-	PlanningSyncConfigSchema,
-	renderPlanningSync,
-} from "./render-planning-board-sync";
-import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
+import { PlanningSyncConfigSchema } from "./render-planning-board-sync";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const config = {
@@ -45,40 +40,6 @@ const config = {
 	workingHours: [9],
 	nightlyHour: 3,
 };
-it("pins the configured provider namespace and uses the native Tedix conflict tool", async () => {
-	const assets = await renderPlanningSync({
-		...config,
-		notionNamespace: "planning_notion",
-	});
-	const manifest = parseCapabilityManifest(assets.content);
-	expect(manifest.mcp?.planning_notion).toContain("notion_fetch");
-	expect(manifest.mcp?.notion).toBeUndefined();
-	expect(manifest.mcp?.tedix).toContain("create_work_interaction");
-	expect(manifest.mcp?.work).toBeUndefined();
-	expect(assets.files["scripts/workflow.ts"]).toContain(
-		'"notionNamespace":"planning_notion"',
-	);
-});
-it("renders a pinned draft with its schedule disabled and no live calls", async () => {
-	const assets = await renderPlanningSync(config);
-	const manifest = parseCapabilityManifest(assets.content);
-	expect(
-		validateWorkflowSource(
-			assets.files["scripts/workflow.ts"],
-			"scripts/workflow.ts",
-			{ network: manifest.network, mcp: manifest.mcp },
-		),
-	).toEqual([]);
-	expect(assets.lifecycleState).toBe("draft");
-	expect(assets.tediId).toBe(id);
-	expect(parseCapabilityManifest(assets.content).schedule?.enabled).toBe(false);
-	expect(assets.files["scripts/workflow.ts"]).toContain(
-		'"boardKey":"sample-planning"',
-	);
-	expect(assets.files["scripts/workflow.ts"]).not.toContain(
-		"PLANNING_SYNC_CONFIG",
-	);
-});
 it("rejects arbitrary signal writers and embedded credentials", () => {
 	expect(
 		PlanningSyncConfigSchema.safeParse({

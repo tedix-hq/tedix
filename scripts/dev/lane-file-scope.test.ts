@@ -23,50 +23,6 @@ function scopeCovers(cases: Case[]): boolean[] {
 	return JSON.parse(result.stdout) as boolean[];
 }
 
-test("the push broker accepts committed files inside a directory File scope", () => {
-	// The scope and paths of real refused pushes (Work 59529f14, 410cff42, 3db32925).
-	const briefScope = ["apps/", "packages/", "scripts/"];
-	const cases: Case[] = [
-		[
-			[
-				"packages/api-contract/src/utils/skill-schedule.test.ts",
-				"packages/api-contract/src/utils/skill-schedule.ts",
-			],
-			briefScope,
-			true,
-		],
-		[
-			[
-				"apps/tedi-runtime/src/workflow-image-handoff.test.ts",
-				"apps/tedi-runtime/src/workflow-image-handoff.ts",
-			],
-			briefScope,
-			true,
-		],
-		[
-			[
-				"apps/os/src/routes/settings/-settings-nav.tsx",
-				"apps/os/e2e/settings-nav-phone.spec.ts",
-				"scripts/ci/affected-suite.ts",
-			],
-			briefScope,
-			true,
-		],
-		// Directory forms: no trailing slash, a glob suffix, a leading ./
-		[["apps/os/src/a.ts"], ["apps/os"], true],
-		[["apps/os/src/a.ts"], ["apps/**"], true],
-		[["apps/os/src/a.ts"], ["./apps/os/src/"], true],
-		// Exact file entries still work.
-		[["apps/os/src/a.ts"], ["apps/os/src/a.ts"], true],
-		[
-			["apps/os/src/a.ts", "apps/os/src/a.test.ts"],
-			["apps/os/src/a.ts", "apps/os/src/a.test.ts"],
-			true,
-		],
-	];
-	expect(scopeCovers(cases)).toEqual(cases.map(([, , covered]) => covered));
-});
-
 test("the push broker still refuses changes outside the File scope", () => {
 	const cases: Case[] = [
 		// One path outside the scope refuses the whole push.

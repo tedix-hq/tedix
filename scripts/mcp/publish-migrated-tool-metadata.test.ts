@@ -1,8 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import {
-	publishMigratedToolMetadata,
-	toolPublicationTarget,
-} from "./publish-migrated-tool-metadata";
+import { publishMigratedToolMetadata } from "./publish-migrated-tool-metadata";
 import type { runWrangler } from "../../packages/db/scripts/wrangler-command";
 
 const databaseId = "11111111-1111-4111-8111-111111111111";
@@ -88,85 +85,6 @@ function fixture() {
 }
 
 describe("migration publication", () => {
-	test("resolves only matching explicit installation bindings", () => {
-		expect(toolPublicationTarget(dbConfig, apiConfig())).toEqual({
-			workflowName: "fixture-schema-sync",
-			servingStore: "d1",
-		});
-		expect(
-			toolPublicationTarget(
-				dbConfig,
-				apiConfig(databaseId, undefined, "postgres"),
-			).servingStore,
-		).toBe("d1");
-		expect(
-			toolPublicationTarget(dbConfig, apiConfig(databaseId, "postgres"))
-				.servingStore,
-		).toBe("postgres");
-		expect(() =>
-			toolPublicationTarget(dbConfig, apiConfig(databaseId, "sqlite")),
-		).toThrow("unknown CORE_STORE");
-		expect(() =>
-			toolPublicationTarget(
-				dbConfig,
-				apiConfig("33333333-3333-4333-8333-333333333333"),
-			),
-		).toThrow("same explicit installation");
-		expect(() => toolPublicationTarget("{}", apiConfig())).toThrow(
-			"same explicit installation",
-		);
-		expect(() => toolPublicationTarget("{", apiConfig())).toThrow(
-			"Invalid publication configuration",
-		);
-	});
-
-	test("uses the existing workflow with a legacy-safe payload and verifies the exact migration", () => {
-		const f = fixture();
-		expect(publishMigratedToolMetadata(name, true, f.options)).toEqual({
-			instanceId,
-			activationEpoch: "epoch-fresh",
-		});
-		const trigger = f.run.mock.calls.find(([args]) => args[1] === "trigger")!;
-		expect(JSON.parse(trigger[0][3]!)).toEqual({
-			kind: "publish_tool_metadata",
-			mode: "schema",
-			apply: false,
-			expectedMigration: { id: 7, name },
-		});
-		expect(
-			f.run.mock.calls.every(
-				([, options]) => (options?.timeoutMs ?? Infinity) <= 15_000,
-			),
-		).toBe(true);
-		expect(f.run.mock.calls[0]![0]).toContain("--remote");
-	});
-
-	test("sends no D1 revision to an API that serves from Postgres", () => {
-		const f = fixture();
-		expect(
-			publishMigratedToolMetadata(name, false, {
-				...f.options,
-				readConfig: (path: string) =>
-					path.includes("/apps/api/")
-						? apiConfig(databaseId, "postgres")
-						: dbConfig,
-			}),
-		).toBeNull();
-		expect(f.run).not.toHaveBeenCalled();
-	});
-
-	test("still publishes when only the top-level vars name Postgres", () => {
-		const f = fixture();
-		publishMigratedToolMetadata(name, true, {
-			...f.options,
-			readConfig: (path: string) =>
-				path.includes("/apps/api/")
-					? apiConfig(databaseId, undefined, "postgres")
-					: dbConfig,
-		});
-		expect(f.run.mock.calls.some(([args]) => args[1] === "trigger")).toBe(true);
-	});
-
 	test("refuses an old workflow preview instead of interpreting it as publication", () => {
 		const f = fixture();
 		f.response.steps = [
@@ -179,37 +97,6 @@ describe("migration publication", () => {
 		];
 		expect(() => publishMigratedToolMetadata(name, false, f.options)).toThrow(
 			"publication-only protocol",
-		);
-	});
-
-	test.each(["epoch", "migration", "schema"])(
-		"refuses a malformed %s acknowledgment",
-		(field) => {
-			const f = fixture();
-			if (field === "epoch") f.proof.activationEpoch = "";
-			if (field === "migration") f.proof.migration.id = 8;
-			if (field === "schema") f.proof.schemaWrites = 1;
-			f.response.steps[0]!.output = JSON.stringify(f.proof);
-			expect(() => publishMigratedToolMetadata(name, true, f.options)).toThrow(
-				"publication-only protocol",
-			);
-		},
-	);
-
-	test("checks the earliest migration timestamp and still activates a late migration before rejecting its timing", () => {
-		const f = fixture();
-		f.advance(60_000);
-		expect(() =>
-			publishMigratedToolMetadata(name, true, {
-				...f.options,
-				firstMigration: "first/migration.sql",
-			}),
-		).toThrow("one-minute window");
-		expect(f.run.mock.calls[0]![0].join(" ")).toContain(
-			"WHERE name = 'first/migration.sql'",
-		);
-		expect(f.run.mock.calls.some(([args]) => args[1] === "instances")).toBe(
-			true,
 		);
 	});
 

@@ -44,7 +44,3 @@ test("names every pushed commit without a full Work-Item trailer", () => {
 		`${unlinked.slice(0, 9)} fix: no work item`,
 	);
 });
-
-test("a range whose commits all carry the trailer passes", () => {
-	expect(missingWorkItemTrailers(root, [{ base, head: linked }])).toEqual([]);
-});

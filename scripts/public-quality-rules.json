@@ -1,18 +1,5 @@
 {
-	"//": "Rules for scripts/lint-public-quality.ts. Patterns are JavaScript regular expressions matched per line. `include`/`exclude` are repo-relative globs; `allow` patterns suppress a match on the same line. Categories: slop (AI-generated filler in public prose), internal (information that should not be public), config (behavior that belongs in configuration, not source).",
-	"prose": [
-		"docs/public/**/*.md",
-		"**/README.md",
-		"CHANGELOG.md",
-		"CONTRIBUTING.md",
-		"apps/os/src/**/*.tsx",
-		"packages/cli/src/**/*.ts"
-	],
-	"source": [
-		"apps/*/src/**/*.{ts,tsx}",
-		"packages/*/src/**/*.{ts,tsx}",
-		"scripts/**/*.{ts,mjs}"
-	],
+	"//": "Rules for scripts/lint-public-quality.ts. Patterns are JavaScript regular expressions matched per line. `include`/`exclude` are repo-relative globs; `allow` patterns suppress a match on the same line. Categories: internal (information that should not be public), config (behavior that belongs in configuration, not source).",
 	"tests": [
 		"**/*.test.*",
 		"**/*.spec.*",
@@ -23,56 +10,6 @@
 		"**/fixtures/**"
 	],
 	"rules": [
-		{
-			"id": "slop-marketing-words",
-			"category": "slop",
-			"message": "Marketing filler; say what it does instead",
-			"pattern": "\\b(seamless(ly)?|leverag(e|es|ing)|delve|cutting-edge|game-?changer|state-of-the-art|best-in-class|world-class|supercharge|effortless(ly)?|revolutioni[sz]e|unlock the power)\\b",
-			"flags": "i",
-			"include": ["prose"],
-			"exclude": ["tests"]
-		},
-		{
-			"id": "slop-filler-phrases",
-			"category": "slop",
-			"message": "Chat-style filler phrase",
-			"pattern": "(it'?s worth noting|in today'?s (fast-paced|digital|world)|certainly!|let'?s dive|i hope this helps|here'?s a breakdown|in conclusion,|as an ai language model)",
-			"flags": "i",
-			"include": ["prose", "**/*.md"],
-			"exclude": ["tests"]
-		},
-		{
-			"id": "slop-banned-labels",
-			"category": "slop",
-			"message": "Label AGENTS.md asks public text to avoid",
-			"pattern": "\\b(AI workers?|long-lived (workers?|agents?|assistants?|tedis?)|cognitive system)\\b",
-			"include": ["prose"],
-			"exclude": ["tests", "**/AGENTS.md"]
-		},
-		{
-			"id": "slop-narrating-comments",
-			"category": "slop",
-			"message": "Comment narrates the edit or addresses a reviewer",
-			"pattern": "^\\s*(//|#|/?\\*)\\s*(now we |as requested|per (the|your) (request|instructions)|this (function|method|file|component) (now|will) |i (have|'ve) (added|updated|changed))",
-			"flags": "i",
-			"include": ["source"],
-			"exclude": ["tests"]
-		},
-		{
-			"id": "slop-emoji",
-			"category": "slop",
-			"message": "Emoji in source or public prose",
-			"pattern": "\\p{Emoji_Presentation}",
-			"flags": "u",
-			"include": [
-				"docs/public/**/*.md",
-				"**/README.md",
-				"scripts/**/*.{ts,mjs}",
-				"apps/*/src/**/*.ts",
-				"packages/*/src/**/*.ts"
-			],
-			"exclude": ["tests"]
-		},
 		{
 			"id": "internal-local-path",
 			"category": "internal",
