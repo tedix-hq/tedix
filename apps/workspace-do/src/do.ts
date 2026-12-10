@@ -9753,6 +9753,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						event: "workspace.turn_failed",
 						traceId: turnId,
 						reason: cancelled ? "cancelled" : failure.errorKind,
+						// A test chat holds no private text, so its cause can be logged.
+						...(!cancelled && isAgentBrowserTurn(input.actorKind, input.actorId)
+							? { cause: message.slice(0, 300) }
+							: {}),
 						...(guestProfileFailed && !cancelled
 							? { stage: "guest_profile" }
 							: {}),
