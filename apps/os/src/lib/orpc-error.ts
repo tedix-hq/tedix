@@ -90,3 +90,25 @@ export function errorDetails(error: unknown): string[] {
 		return [`${prefix}${message}${where}`];
 	});
 }
+
+/** One use the server named when it refused to archive or delete a row. */
+export type RowInUseDependent = { key: string; label: string };
+
+/**
+ * The uses listed by a `ROW_IN_USE` refusal, ready to show and to send back
+ * as `acknowledgeDependents`. Empty for any other error.
+ */
+export function rowInUseDependents(error: unknown): RowInUseDependent[] {
+	if (typeof error !== "object" || error === null) return [];
+	const data = (error as { data?: unknown }).data;
+	if (typeof data !== "object" || data === null) return [];
+	const { code, dependents } = data as Record<string, unknown>;
+	if (code !== "ROW_IN_USE" || !Array.isArray(dependents)) return [];
+	return dependents.flatMap((dependent) => {
+		if (typeof dependent !== "object" || dependent === null) return [];
+		const { key, label } = dependent as Record<string, unknown>;
+		return typeof key === "string" && typeof label === "string"
+			? [{ key, label }]
+			: [];
+	});
+}

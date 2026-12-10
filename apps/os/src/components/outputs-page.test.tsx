@@ -19,6 +19,7 @@ const outputsApi = vi.hoisted(() => ({
 	rename: vi.fn(),
 	archive: vi.fn(),
 	restore: vi.fn(),
+	delete: vi.fn(),
 }));
 const libraryApps = vi.hoisted(() => ({
 	items: [],
@@ -270,6 +271,118 @@ describe("OutputsPage", () => {
 		expect(container.textContent).toContain("Old plan");
 		expect(container.textContent).not.toContain("Weekly report");
 		expect(archivedTab.textContent).toContain("Archived 1");
+	});
+
+	it("permanently deletes an archived file for an admin after confirming its dependents", async () => {
+		access.permissions = ["os:admin"];
+		const archivedItem = libraryItem({
+			output: { ...output, title: "Old plan", status: "archived" },
+		});
+		let archived = [archivedItem];
+		outputsApi.library.mockImplementation(
+			async ({ status }: { status?: string }) =>
+				status === "archived"
+					? { items: archived, truncated: false }
+					: { items: [libraryItem()], truncated: false },
+		);
+		const container = renderPage();
+		await flush();
+		const menuLabels = async (title: string) => {
+			await act(async () => {
+				container
+					.querySelector<HTMLButtonElement>(
+						`button[aria-label="More actions for ${title}"]`,
+					)!
+					.click();
+			});
+			await flush();
+			const items = [...document.querySelectorAll('[role="menuitem"]')];
+			return items.map((item) => item.textContent?.trim());
+		};
+		expect(await menuLabels("Weekly report")).not.toContain(
+			"Delete permanently",
+		);
+		await act(async () => {
+			document.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+			);
+		});
+		await flush();
+
+		act(() =>
+			[...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+				.find((tab) => tab.textContent?.startsWith("Archived"))!
+				.click(),
+		);
+		await flush();
+		expect(await menuLabels("Old plan")).toContain("Delete permanently");
+		act(() =>
+			[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+				.find((item) => item.textContent?.includes("Delete permanently"))!
+				.click(),
+		);
+		await flush();
+		const dialog = () => document.querySelector('[role="dialog"]')!;
+		expect(dialog().textContent).toContain("Delete “Old plan” permanently?");
+		expect(outputsApi.delete).not.toHaveBeenCalled();
+
+		outputsApi.delete.mockRejectedValueOnce(
+			Object.assign(new Error("This output is still in use"), {
+				code: "CONFLICT",
+				data: {
+					code: "ROW_IN_USE",
+					dependents: [
+						{ key: "work_item:w-1", label: "Linked from Work “Ship Q3”" },
+					],
+				},
+			}),
+		);
+		clickButton(dialog(), "Delete permanently");
+		await flush();
+		expect(outputsApi.delete.mock.calls[0]?.[0]).toEqual({
+			outputId: OUTPUT_ID,
+		});
+		expect(dialog().textContent).toContain("Linked from Work “Ship Q3”");
+
+		outputsApi.delete.mockImplementationOnce(async () => {
+			archived = [];
+			return { deleted: true };
+		});
+		clickButton(dialog(), "Delete anyway");
+		await flush();
+		expect(outputsApi.delete.mock.calls[1]?.[0]).toEqual({
+			outputId: OUTPUT_ID,
+			acknowledgeDependents: ["work_item:w-1"],
+		});
+		expect(document.querySelector('[role="dialog"]')).toBeNull();
+		expect(container.textContent).not.toContain("Old plan");
+	});
+
+	it("never offers permanent delete without os:admin", async () => {
+		access.permissions = ["os:author"];
+		outputsApi.library.mockResolvedValue({
+			items: [
+				libraryItem({
+					output: { ...output, title: "Old plan", status: "archived" },
+				}),
+			],
+			truncated: false,
+		});
+		const container = renderPage();
+		await flush();
+		await act(async () => {
+			container
+				.querySelector<HTMLButtonElement>(
+					'button[aria-label="More actions for Old plan"]',
+				)!
+				.click();
+		});
+		await flush();
+		const labels = [...document.querySelectorAll('[role="menuitem"]')].map(
+			(item) => item.textContent?.trim(),
+		);
+		expect(labels).toContain("Restore");
+		expect(labels).not.toContain("Delete permanently");
 	});
 
 	it("opens an active workspace-backed output in the collaborative workbench", async () => {

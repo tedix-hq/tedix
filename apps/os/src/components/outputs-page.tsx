@@ -19,6 +19,7 @@ import {
 	ShareNetwork,
 	SquaresFour,
 	Table as TableIcon,
+	Trash,
 	User,
 	VideoCamera,
 } from "@phosphor-icons/react";
@@ -43,6 +44,7 @@ import { FormInput } from "@/components/forms/form-input";
 import { LoadError } from "@/components/kumo/alert";
 import { toast } from "@/components/kumo/toast";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
+import { type RowInUseDependent, rowInUseDependents } from "@/lib/orpc-error";
 import { Button } from "@/components/kumo/button";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
@@ -186,6 +188,8 @@ type OutputActions = {
 	onShare: () => void;
 	onArchive: () => void;
 	onRestore: () => void;
+	/** Set only where the person may permanently delete (os:admin). */
+	onDelete?: () => void;
 };
 
 /**
@@ -269,9 +273,16 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 						</DropdownMenuItem>
 					) : null}
 					{archived ? (
-						<DropdownMenuItem onClick={props.onRestore}>
-							<ArrowCounterClockwise size={14} /> Restore
-						</DropdownMenuItem>
+						<>
+							<DropdownMenuItem onClick={props.onRestore}>
+								<ArrowCounterClockwise size={14} /> Restore
+							</DropdownMenuItem>
+							{props.onDelete ? (
+								<DropdownMenuItem variant="danger" onClick={props.onDelete}>
+									<Trash size={14} /> Delete permanently
+								</DropdownMenuItem>
+							) : null}
+						</>
 					) : (
 						<DropdownMenuItem onClick={props.onArchive}>
 							<Archive size={14} /> Archive
@@ -527,6 +538,71 @@ function RenameDialog(props: {
 		</Dialog>
 	);
 }
+/**
+ * Asks before a permanent delete. When the server refuses because something
+ * still uses the file, the same dialog lists those uses and a second confirm
+ * sends them back as acknowledgeDependents.
+ */
+function DeleteOutputDialog(props: {
+	item: OsOutputLibraryItem | null;
+	dependents: RowInUseDependent[];
+	busy: boolean;
+	onClose: () => void;
+	onConfirm: () => void;
+}) {
+	const title = props.item?.output.title ?? "";
+	const inUse = props.dependents.length > 0;
+	return (
+		<Dialog
+			open={props.item !== null}
+			onOpenChange={(open) => {
+				if (!open && !props.busy) props.onClose();
+			}}
+		>
+			<DialogContent>
+				<DialogHeader>
+					<DialogTitle>Delete “{title}” permanently?</DialogTitle>
+					<DialogDescription>
+						{inUse
+							? "This file is still in use. Deleting it stops these uses from working:"
+							: "The file and all its versions are removed for everyone in the organization. This cannot be undone."}
+					</DialogDescription>
+				</DialogHeader>
+				{inUse ? (
+					<ul className="m-0 grid list-disc gap-1 pl-5">
+						{props.dependents.map((dependent) => (
+							<li key={dependent.key}>
+								<Text as="span" role="body">
+									{dependent.label}
+								</Text>
+							</li>
+						))}
+					</ul>
+				) : null}
+				<DialogFooter>
+					<Button
+						type="button"
+						variant="outline"
+						disabled={props.busy}
+						onClick={props.onClose}
+					>
+						Cancel
+					</Button>
+					<Button
+						type="button"
+						variant="destructive"
+						loading={props.busy}
+						disabled={props.busy}
+						onClick={props.onConfirm}
+					>
+						{inUse ? "Delete anyway" : "Delete permanently"}
+					</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
+	);
+}
+
 export function OutputsPage() {
 	useOsFormattingPreferences();
 	useOutputsWebMcpTools();
@@ -534,10 +610,10 @@ export function OutputsPage() {
 	const EmptyIcon = SURFACE_ICONS.outputs;
 	const navigate = useNavigate();
 	const apps = useLibraryApps();
-	// Until permissions load, nobody is promised editing.
-	const canEdit = canEditOutputs(
-		useOsOperationalContext().data?.authority.permissions,
-	);
+	// Until permissions load, nobody is promised editing or deleting.
+	const permissions = useOsOperationalContext().data?.authority.permissions;
+	const canEdit = canEditOutputs(permissions);
+	const canDelete = permissions?.includes("os:admin") ?? false;
 	const queryClient = useQueryClient();
 	const [query, setQuery] = useState("");
 	const [kind, setKind] = useState<KindFilter>("all");
@@ -549,6 +625,12 @@ export function OutputsPage() {
 	);
 	const [shareTarget, setShareTarget] = useState<OsOutputLibraryItem | null>(
 		null,
+	);
+	const [deleteTarget, setDeleteTarget] = useState<OsOutputLibraryItem | null>(
+		null,
+	);
+	const [deleteDependents, setDeleteDependents] = useState<RowInUseDependent[]>(
+		[],
 	);
 	useEffect(() => persistLayout(layout), [layout]);
 	const outputLibraryOptions = activeOutputLibraryQueryOptions();
@@ -636,6 +718,37 @@ export function OutputsPage() {
 							}
 						: current,
 			);
+			void invalidate();
+		},
+	});
+	const remove = useMutation({
+		...osQuery.osWorkspaces.outputs.delete.mutationOptions(),
+		onError: (error) => {
+			const dependents = rowInUseDependents(error);
+			if (dependents.length > 0) {
+				setDeleteDependents(dependents);
+				return;
+			}
+			toast.error("Could not delete file", {
+				description: fileActionRefusal(error, "delete this file"),
+			});
+		},
+		onSuccess: (_, { outputId }) => {
+			toast.success(`Deleted ${deleteTarget?.output.title ?? "file"}`);
+			queryClient.setQueryData<OutputLibraryData>(
+				archivedLibraryOptions.queryKey,
+				(current) =>
+					current
+						? {
+								...current,
+								items: current.items.filter(
+									(item) => item.output.id !== outputId,
+								),
+							}
+						: current,
+			);
+			setDeleteTarget(null);
+			setDeleteDependents([]);
 			void invalidate();
 		},
 	});
@@ -955,6 +1068,15 @@ export function OutputsPage() {
 											archive.mutate({ outputId: item.output.id });
 									}}
 									onRestore={() => restore.mutate({ outputId: item.output.id })}
+									onDelete={
+										canDelete
+											? () => {
+													remove.reset();
+													setDeleteDependents([]);
+													setDeleteTarget(item);
+												}
+											: undefined
+									}
 								/>
 							))}
 						</ul>
@@ -995,6 +1117,25 @@ export function OutputsPage() {
 				onSave={(title) =>
 					renameTarget &&
 					rename.mutate({ outputId: renameTarget.output.id, title })
+				}
+			/>
+			<DeleteOutputDialog
+				item={deleteTarget}
+				dependents={deleteDependents}
+				busy={remove.isPending}
+				onClose={() => {
+					setDeleteTarget(null);
+					setDeleteDependents([]);
+				}}
+				onConfirm={() =>
+					deleteTarget &&
+					remove.mutate({
+						outputId: deleteTarget.output.id,
+						acknowledgeDependents:
+							deleteDependents.length > 0
+								? deleteDependents.map((dependent) => dependent.key)
+								: undefined,
+					})
 				}
 			/>
 			{shareTarget ? (
