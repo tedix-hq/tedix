@@ -106,6 +106,12 @@ const ORGANIZATION_OWNER_SECTION_ITEMS = [
 	["Danger", "organization-danger"],
 ] as const;
 
+const ArchivedCleanupPreview = lazy(() =>
+	import("@/components/archived-cleanup-preview").then((mod) => ({
+		default: mod.ArchivedCleanupPreview,
+	})),
+);
+
 const DangerZone = lazy(() =>
 	import("@/components/organization-danger-zone").then((mod) => ({
 		default: mod.DangerZone,
@@ -324,6 +330,12 @@ function AdminOrganizationBody({
 					/>
 				</div>
 			)}
+
+			<div id="organization-archived-cleanup" className="scroll-mt-24">
+				<Suspense fallback={<LoadingArea className="h-24" />}>
+					<ArchivedCleanupPreview />
+				</Suspense>
+			</div>
 
 			{isOwner && (
 				<div id="organization-danger" className="scroll-mt-24">
