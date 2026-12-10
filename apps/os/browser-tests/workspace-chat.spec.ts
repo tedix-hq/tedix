@@ -457,7 +457,20 @@ return focusClipAudit();
 		await tray.getByText("Waiting for you (1)").waitFor();
 		await tray.getByRole("button", { name: "Dismiss", exact: true }).click();
 		assert.equal(await tray.getByRole("alert").count(), 0);
-		// The agent asks for an account: one card with one link, inside the page.
+		// The agent asks to reconnect the exact account without leaving chat.
+		const accountId = "11111111-1111-4111-8111-111111111111";
+		await page.route("**/auth/session-broker/status", (route) =>
+			route.fulfill({ json: { authenticated: true } }),
+		);
+		await page.route("**/auth/descope/v1/outbound/oauth/connect", (route) => {
+			assert.equal(
+				route.request().postDataJSON().connectionInstanceId,
+				accountId,
+			);
+			return route.fulfill({
+				json: { url: `${server.origin}/oauth/callback?status=success` },
+			});
+		});
 		push({
 			type: "connection.requested",
 			seq: 40,
@@ -467,22 +480,22 @@ return focusClipAudit();
 			requestId: "connect-1",
 			resourceId: "calendar",
 			resourceName: "Team calendar with a long descriptive name",
-			providerId: "example-calendar",
-			service: "Example Calendar",
+			providerId: "gmail",
+			service: "Gmail",
 			connectionScope: "personal",
+			reconnect: true,
+			connectionInstanceId: accountId,
 			reason: "To check the dates of the open challenges.",
 		});
 		const connect = page.getByTestId("workspace-chat-connect");
-		await connect.getByText("Connect Example Calendar").waitFor();
+		await connect.getByText("Reconnect Gmail").waitFor();
 		await connect
 			.getByText("To check the dates of the open challenges.")
 			.waitFor();
-		const connectLink = connect.getByTestId("workspace-chat-connect-link");
-		assert.equal(
-			await connectLink.getAttribute("href"),
-			"/account/connections?connect=example-calendar",
-		);
-		await connectLink.scrollIntoViewIfNeeded();
+		const reconnect = connect.getByRole("button", {
+			name: "Reconnect account",
+		});
+		await reconnect.scrollIntoViewIfNeeded();
 		await page.keyboard.press("Shift");
 		assert.deepEqual(
 			await page.evaluate(`(() => {
@@ -500,6 +513,19 @@ return focusClipAudit();
 			),
 			`${width} ${theme}: horizontal overflow with a Connect card`,
 		);
+		const chatUrl = page.url();
+		const chatDocument = await page.evaluate(() => performance.timeOrigin);
+		const [popup] = await Promise.all([
+			page.waitForEvent("popup"),
+			reconnect.click(),
+		]);
+		await connect.getByText("Connected", { exact: true }).waitFor();
+		assert.equal(page.url(), chatUrl);
+		assert.equal(
+			await page.evaluate(() => performance.timeOrigin),
+			chatDocument,
+		);
+		await popup.close();
 		const message = page.getByRole("textbox", {
 			name: "Message the workspace",
 		});

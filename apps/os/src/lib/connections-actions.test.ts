@@ -530,6 +530,19 @@ describe("startOauthConnect", () => {
 		);
 	});
 
+	it("keeps chat open and does not stage consent when its popup is blocked", async () => {
+		popup = null;
+		await expect(
+			startOauthConnect({
+				appId: "acme-api",
+				effectiveScope: "user",
+				stayOnPage: true,
+			}),
+		).rejects.toThrow("Allow popups");
+		expect(stageTicketMock).not.toHaveBeenCalled();
+		expect(location.href).toBe(`${ORIGIN}/apps`);
+	});
+
 	it("ignores a completion message from a foreign origin and reports abandonment", async () => {
 		const started = startOauthConnect({
 			appId: "acme-api",

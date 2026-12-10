@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { WithTooltip } from "@/components/kumo/tooltip";
+import { toast } from "@/components/kumo/toast";
 import {
 	connectionsOverviewQueryOptions,
 	userProfileQueryOptions,
@@ -475,15 +476,54 @@ export function OsShell({
 	workspaceContent?: ReactNode;
 }) {
 	const profile = useQuery(userProfileQueryOptions());
-	const personalAttention = useQuery({
+	const attentionQuery = useQuery({
 		...connectionsOverviewQueryOptions({
 			scope: "my_accounts",
 			status: "attention",
 			limit: 100,
 		}),
 		refetchOnWindowFocus: "always",
-	}).data;
-	useConnectionCompleteListener();
+		refetchOnMount: "always",
+	});
+	const personalAttention = attentionQuery.data;
+	const expiredAccounts = useRef<Set<string> | undefined>(undefined);
+	useEffect(() => {
+		// The first fresh snapshot establishes the baseline. An incomplete read
+		// must not turn an unverified account into a new expiry on the next focus.
+		if (
+			!attentionQuery.isFetchedAfterMount ||
+			!personalAttention?.verificationComplete
+		)
+			return;
+		const previous = expiredAccounts.current;
+		const next = new Set(
+			personalAttention.rows
+				.filter((row) => row.accountState === "expired")
+				.map((row) =>
+					JSON.stringify([row.provider.appId, row.connectionInstanceId]),
+				),
+		);
+		expiredAccounts.current = next;
+		if (!previous) return;
+		const count = [...next].filter((key) => !previous.has(key)).length;
+		if (count)
+			toast.warning(
+				count === 1
+					? "A personal connection expired"
+					: `${count} personal connections expired`,
+			);
+	}, [attentionQuery.isFetchedAfterMount, personalAttention]);
+	useConnectionCompleteListener(
+		useCallback(({ appId, effectiveScope, connectionInstanceId }) => {
+			if (
+				effectiveScope === "user" &&
+				expiredAccounts.current?.has(
+					JSON.stringify([appId, connectionInstanceId]),
+				)
+			)
+				toast.success("Personal connection restored");
+		}, []),
+	);
 	const attentionAccount =
 		personalAttention?.rows.find((row) => row.accountState === "expired") ??
 		personalAttention?.rows[0];

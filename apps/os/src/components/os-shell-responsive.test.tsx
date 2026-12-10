@@ -129,6 +129,7 @@ vi.mock("@/lib/os-query-options", async (importOriginal) => ({
 import { OsShell } from "./os-shell";
 import { CONNECTION_COMPLETE_MESSAGE } from "@/lib/connections-actions";
 import { userProfileQueryOptions } from "@/lib/os-query-options";
+import { toast } from "@/components/kumo/toast";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -180,12 +181,17 @@ beforeEach(() => {
 	api.workspaces.list.mockResolvedValue({ items: [], truncated: false });
 	api.workspacePreferences.list.mockResolvedValue({ items: [] });
 	unreadSummary.read.mockResolvedValue({ total: 0, workspaces: [] });
-	connectionOverview.mockResolvedValue({ total: 0, rows: [] });
+	connectionOverview.mockResolvedValue({
+		total: 0,
+		rows: [],
+		verificationComplete: true,
+	});
 });
 
 afterEach(() => {
 	for (const root of roots.splice(0)) act(() => root.unmount());
 	focusManager.setFocused(undefined);
+	vi.restoreAllMocks();
 	document.body.replaceChildren();
 });
 
@@ -245,7 +251,21 @@ describe("OS shell chrome", () => {
 	});
 
 	it("links Connections to the expired slot on focus and clears the count on OAuth completion", async () => {
+		const warn = vi.spyOn(toast, "warning").mockImplementation(() => "expiry");
+		const success = vi
+			.spyOn(toast, "success")
+			.mockImplementation(() => "restored");
 		focusManager.setFocused(false);
+		const stale = (id: string) => ({
+			accountState: "expired",
+			provider: { appId: "calendar" },
+			connectionInstanceId: id,
+		});
+		connectionOverview.mockResolvedValue({
+			total: 1,
+			rows: [stale("originally-expired")],
+			verificationComplete: true,
+		});
 		const container = renderShell();
 		const link = () =>
 			rail(container).querySelector<HTMLAnchorElement>(
@@ -256,19 +276,19 @@ describe("OS shell chrome", () => {
 				expect(link()?.getAttribute("aria-label")).toBe(label),
 			);
 		};
-		await waitForLabel("Connections");
+		await waitForLabel("Connections, 1 account needs attention");
+		expect(warn).not.toHaveBeenCalled();
+		expect(success).not.toHaveBeenCalled();
 		connectionOverview.mockResolvedValue({
-			total: 1,
-			rows: [
-				{
-					accountState: "expired",
-					provider: { appId: "calendar" },
-					connectionInstanceId: "work-calendar",
-				},
-			],
+			total: 2,
+			rows: [stale("work-calendar"), stale("originally-expired")],
+			verificationComplete: true,
 		});
 		await act(async () => focusManager.setFocused(true));
-		await waitForLabel("Connections, 1 account needs attention");
+		await waitForLabel("Connections, 2 accounts need attention");
+		expect(warn).toHaveBeenCalledExactlyOnceWith(
+			"A personal connection expired",
+		);
 		expect(connectionOverview).toHaveBeenLastCalledWith(
 			{ scope: "my_accounts", status: "attention", limit: 100 },
 			expect.anything(),
@@ -276,17 +296,31 @@ describe("OS shell chrome", () => {
 		expect(link()?.getAttribute("href")).toBe(
 			"/account/connections?connect=calendar&connectionInstanceId=work-calendar",
 		);
-		connectionOverview.mockResolvedValue({ total: 0, rows: [] });
+		connectionOverview.mockResolvedValue({
+			total: 1,
+			rows: [stale("originally-expired")],
+			verificationComplete: true,
+		});
 		await act(async () => {
 			window.dispatchEvent(
 				new MessageEvent("message", {
 					origin: window.location.origin,
-					data: { type: CONNECTION_COMPLETE_MESSAGE },
+					data: {
+						type: CONNECTION_COMPLETE_MESSAGE,
+						appId: "calendar",
+						effectiveScope: "user",
+						connectionInstanceId: "work-calendar",
+					},
 				}),
 			);
 		});
-		await waitForLabel("Connections");
-		expect(link()?.getAttribute("href")).toBe("/account/connections");
+		await waitForLabel("Connections, 1 account needs attention");
+		expect(link()?.getAttribute("href")).toBe(
+			"/account/connections?connect=calendar&connectionInstanceId=originally-expired",
+		);
+		expect(success).toHaveBeenCalledExactlyOnceWith(
+			"Personal connection restored",
+		);
 	});
 
 	it("lets keyboard users bypass the shell navigation", () => {

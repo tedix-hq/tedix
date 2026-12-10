@@ -1,9 +1,21 @@
 import { Plugs } from "@phosphor-icons/react";
 import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { ChatCard } from "@/components/workspace-chat-card";
+import {
+	startOauthConnect,
+	useCanManageConnections,
+	useCanManagePersonalOauthConnections,
+} from "@/lib/connections-actions";
+import {
+	connectionProvidersQueryOptions,
+	connectionsOverviewQueryOptions,
+} from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 import type { ChatConnectionRequest } from "@/lib/workspace-chat-state";
 
 /**
@@ -25,8 +37,8 @@ export function connectionRequestHref(
 
 /**
  * The agent's ask for an account a workspace source needs. The source is
- * named beside the title, the agent's reason sits under it, and one action
- * leads to the page where that account is connected.
+ * named beside the title. When the person can connect it here, consent opens
+ * beside the chat and the card updates when the exact account is confirmed.
  */
 export function ConnectionRequestCard({
 	request,
@@ -34,30 +46,112 @@ export function ConnectionRequestCard({
 	request: ChatConnectionRequest;
 }) {
 	const personal = request.connectionScope === "personal";
+	const scope = personal ? "user" : "tenant";
 	const verb = request.reconnect ? "Reconnect" : "Connect";
+	const canManagePersonal = useCanManagePersonalOauthConnections();
+	const canManageShared = useCanManageConnections();
+	const canManage = personal ? canManagePersonal : canManageShared;
+	const providers = useQuery({
+		...connectionProvidersQueryOptions(),
+		enabled: canManage,
+	});
+	const provider = providers.data?.data.find(
+		(item) => item.appId === request.providerId,
+	);
+	const canConnect =
+		canManage &&
+		provider?.enabled &&
+		provider?.connectionType === "oauth" &&
+		provider.registrationMode !== "invalid" &&
+		provider.supportedScopes.includes(scope);
+	const [opening, setOpening] = useState(false);
+	const [popupCompleted, setPopupCompleted] = useState(false);
+	const [failure, setFailure] = useState<string>();
+	const [externalStartedAt, setExternalStartedAt] = useState(0);
+	const connect = async () => {
+		setOpening(true);
+		setFailure(undefined);
+		try {
+			const result = await startOauthConnect({
+				appId: request.providerId,
+				effectiveScope: scope,
+				connectionInstanceId: request.connectionInstanceId,
+				registrationMode: provider?.registrationMode,
+				stayOnPage: true,
+			});
+			if (result === "external") setExternalStartedAt(Date.now());
+			else setPopupCompleted(true);
+		} catch (error) {
+			setFailure(errorMessage(error, "Could not open the connection window."));
+		} finally {
+			setOpening(false);
+		}
+	};
+	// The Desktop handoff has no window.opener. Confirm the exact account
+	// from a fresh inventory read when the OS window regains focus.
+	const inventory = useQuery({
+		...connectionsOverviewQueryOptions({
+			scope: personal ? "personal" : "organization",
+			providerId: request.providerId,
+		}),
+		enabled: externalStartedAt > 0,
+		refetchOnWindowFocus: "always",
+	});
+	const connected =
+		popupCompleted ||
+		(externalStartedAt > 0 &&
+			inventory.dataUpdatedAt >= externalStartedAt &&
+			inventory.data?.rows.some(
+				(row) =>
+					row.provider.appId === request.providerId &&
+					row.connectionInstanceId === request.connectionInstanceId &&
+					row.connection?.status === "connected",
+			));
 	return (
 		<ChatCard
 			data-testid="workspace-chat-connect"
 			data-scope={request.connectionScope}
 			icon={<Plugs />}
-			title={`${verb} ${request.service}`}
-			status={<Badge variant="secondary">{request.resourceName}</Badge>}
+			title={connected ? request.service : `${verb} ${request.service}`}
+			status={
+				<Badge variant={connected ? "success" : "secondary"} aria-live="polite">
+					{connected ? "Connected" : request.resourceName}
+				</Badge>
+			}
 			actions={
-				<Button
-					size="sm"
-					render={<a href={connectionRequestHref(request)} />}
-					data-testid="workspace-chat-connect-link"
-				>
-					{personal ? `${verb} account` : "Open connections"}
-				</Button>
+				connected ? null : canConnect ? (
+					<Button size="sm" disabled={opening} onClick={connect}>
+						{opening ? "Waiting for sign-in…" : `${verb} account`}
+					</Button>
+				) : !canManage || !providers.isPending ? (
+					<Button
+						size="sm"
+						render={<a href={connectionRequestHref(request)} />}
+						data-testid="workspace-chat-connect-link"
+					>
+						Open connections
+					</Button>
+				) : null
 			}
 		>
 			{request.reason ? <Text role="body">{request.reason}</Text> : null}
 			<Text role="caption" tone="secondary">
-				{personal
-					? `${request.resourceName} is read through each person's own ${request.service} account. ${verb} yours to use it here.`
-					: `${request.resourceName} uses a ${request.service} account your organization shares. An organization admin ${request.reconnect ? "can reconnect" : "connects"} it.`}
+				{connected
+					? `You can try ${request.resourceName} again.`
+					: personal
+						? `${request.resourceName} is read through each person's own ${request.service} account. ${verb} yours to use it here.`
+						: `${request.resourceName} uses a ${request.service} account your organization shares. An organization admin ${request.reconnect ? "can reconnect" : "connects"} it.`}
 			</Text>
+			{!connected && externalStartedAt ? (
+				<Text role="caption" tone="secondary">
+					Finish signing in in your browser, then return here.
+				</Text>
+			) : null}
+			{failure ? (
+				<Text role="body">
+					<span role="alert">{failure}</span>
+				</Text>
+			) : null}
 		</ChatCard>
 	);
 }

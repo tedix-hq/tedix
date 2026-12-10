@@ -402,8 +402,9 @@ function awaitConnectionComplete(
  *
  * Consent runs in a popup so the caller keeps the page — and the conversation —
  * it started from, and resolves only once `/oauth/callback` posts back. When
- * the browser blocks the popup the flow degrades to a top-level navigation,
- * which the callback route still handles.
+ * the browser blocks the popup, callers that can leave their page may fall
+ * back to top-level navigation. Desktop opens personal consent in the system
+ * browser; callers can verify the result when the OS window regains focus.
  */
 export async function startOauthConnect(input: {
 	appId: string;
@@ -411,7 +412,8 @@ export async function startOauthConnect(input: {
 	registrationMode?: ConnectionProvider["registrationMode"];
 	connectionInstanceId?: string;
 	scopes?: string[];
-}): Promise<void> {
+	stayOnPage?: boolean;
+}): Promise<"external" | void> {
 	const flow: ConnectionFlow = {
 		appId: input.appId,
 		effectiveScope: input.effectiveScope,
@@ -442,10 +444,12 @@ export async function startOauthConnect(input: {
 			returnTo: `${pathname}${search}${hash}`,
 		});
 		window.location.href = `/oauth/desktop#${parameters}`;
-		return;
+		return "external";
 	}
 	let popup = openConnectPopup(flow);
 	try {
+		if (input.stayOnPage && (!popup || popup.closed))
+			throw new Error("Allow popups for Tedix, then try again.");
 		await stageConnectTicket(flow);
 		if (popup && !popup.closed && !keepConnectionFlow(popup, flow)) {
 			popup.close();
@@ -453,6 +457,7 @@ export async function startOauthConnect(input: {
 		}
 		const authorizeUrl = await resolveAuthorizeUrl(input);
 		if (!popup || popup.closed) {
+			if (input.stayOnPage) throw new Error(CONNECT_POPUP_ABANDONED_REASON);
 			rememberConnectReturnTo();
 			keepConnectionFlow(window, flow);
 			window.location.href = authorizeUrl;
@@ -462,6 +467,7 @@ export async function startOauthConnect(input: {
 			popup.location.href = authorizeUrl;
 		} catch {
 			popup.close();
+			if (input.stayOnPage) throw new Error(CONNECT_POPUP_ABANDONED_REASON);
 			rememberConnectReturnTo();
 			keepConnectionFlow(window, flow);
 			window.location.href = authorizeUrl;
@@ -608,7 +614,14 @@ async function resolveAuthorizeUrl(input: {
  * Listen for the OAuth popup's completion message and refresh the domain.
  * Strictly same-origin: any other source is ignored.
  */
-export function useConnectionCompleteListener(): void {
+export function useConnectionCompleteListener(
+	onComplete?: (
+		account: Pick<
+			ConnectionFlow,
+			"appId" | "effectiveScope" | "connectionInstanceId"
+		>,
+	) => void,
+): void {
 	const queryClient = useQueryClient();
 	useEffect(() => {
 		const handler = (event: MessageEvent) => {
@@ -617,11 +630,19 @@ export function useConnectionCompleteListener(): void {
 				void queryClient.invalidateQueries({
 					queryKey: osQueryKeys.connections(),
 				});
+				const { appId, effectiveScope, connectionInstanceId } = event.data;
+				if (
+					typeof appId === "string" &&
+					(effectiveScope === "user" || effectiveScope === "tenant") &&
+					(connectionInstanceId === undefined ||
+						typeof connectionInstanceId === "string")
+				)
+					onComplete?.({ appId, effectiveScope, connectionInstanceId });
 			}
 		};
 		window.addEventListener("message", handler);
 		return () => window.removeEventListener("message", handler);
-	}, [queryClient]);
+	}, [queryClient, onComplete]);
 }
 
 /**
