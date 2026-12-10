@@ -142,7 +142,7 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "supervise",
-		argHint: "[--once|install|uninstall]",
+		argHint: "[--once|install|uninstall|logs [--app] [--follow]]",
 		surface: "mixed",
 		summary: "Deliver late tedi auto replies to idle Codex sessions",
 		mutability: "write",

@@ -119,6 +119,7 @@ import {
 } from "./supervise-runners";
 import { machineToolsIdentity } from "./lane-machine-tools";
 import { MachineToolsDuty } from "./supervise-machine-tools";
+import { parseLogsArgs, runLogs } from "./supervise-logs";
 import { LeadDuty, type LeadRun } from "./supervise-lead";
 import { readDutyStatuses } from "./supervise-duty-status";
 import { laneProcessIdentity } from "./lane-process-recovery";
@@ -1299,7 +1300,12 @@ references and existing executor sessions in fallback order, including thread ho
 The supervisor also runs every runner listed in
 ~/.tedix/supervisor-runners.json (written by tedix lane serve --install) as a
 child it restarts and stops; tedix supervise runners lists them.
-Requires decision capture for answer delivery. Log: ~/.tedix/supervisor.log.`;
+Requires decision capture for answer delivery. Log: ~/.tedix/supervisor.log.
+
+tedix supervise logs [--app] [--follow|-f] [-n <lines>]
+  Print the last lines (default 50) of ~/.tedix/supervisor.log, or of
+  supervisor.app.log (the Desktop app's output) with --app. --follow keeps
+  printing new lines and survives the file being rotated or not yet created.`;
 
 export async function runSuperviseCommand(args: string[]): Promise<number> {
 	const [first] = args;
@@ -1312,6 +1318,20 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		return runLaunchAgentReload(args.slice(1), env);
 	if (first === "install" && args.length === 1) return install(env);
 	if (first === "uninstall" && args.length === 1) return uninstall();
+	if (first === "logs") {
+		const options = parseLogsArgs(args.slice(1));
+		if (typeof options === "string") {
+			console.error(`${options} Run tedix supervise --help.`);
+			return 1;
+		}
+		const controller = new AbortController();
+		process.once("SIGINT", () => controller.abort());
+		return runLogs(configDir(env), options, {
+			write: (text) => process.stdout.write(text),
+			error: (text) => console.error(text),
+			signal: controller.signal,
+		});
+	}
 	if (first === "runners") {
 		const rest = args.slice(1);
 		const json = rest.includes("--json");
