@@ -64,8 +64,16 @@ import {
 	workCaseListQueryOptions,
 	workItemDetailQueryOptions,
 	workItemListQueryOptions,
+	workItemsReadinessQueryOptions,
+	workMapQueryOptions,
 	osQueryKeys,
 } from "@/lib/os-query-options";
+import {
+	WORK_ITEM_STATE_LABELS,
+	WORK_ITEM_STATE_VARIANTS,
+	workItemState,
+	type WorkItemState,
+} from "@/components/work-item-state";
 import {
 	OperationActor,
 	OperationPicker,
@@ -665,7 +673,14 @@ function useTaskTitles(ids: readonly string[]) {
 	});
 	return new Map(
 		ids.map(
-			(id, index) => [id, reads[index]?.data?.workItem?.title ?? null] as const,
+			(id, index) =>
+				[
+					id,
+					{
+						title: reads[index]?.data?.workItem?.title ?? null,
+						disposition: reads[index]?.data?.workItem?.disposition,
+					},
+				] as const,
 		),
 	);
 }
@@ -709,6 +724,37 @@ function RemoveCaseItem({
 	);
 }
 
+/** Each item's state, from the disposition, Work map Attempt and readiness its own page reads. */
+function useTaskStates(
+	items: ReadonlyMap<
+		string,
+		{ disposition: Parameters<typeof workItemState>[0]["disposition"] }
+	>,
+) {
+	const ids = [...items.keys()];
+	const map = useQuery(workMapQueryOptions(12));
+	const readiness = useQuery({
+		...workItemsReadinessQueryOptions(ids),
+		enabled: ids.length > 0,
+	});
+	const attempts = new Map(
+		(map.data?.items ?? []).map((item) => [item.id, item.attemptState]),
+	);
+	const checks = new Map(
+		(readiness.data?.data ?? []).map((row) => [row.workItem.id, row.readiness]),
+	);
+	return new Map<string, WorkItemState | null>(
+		ids.map((id) => [
+			id,
+			workItemState({
+				disposition: items.get(id)?.disposition,
+				attemptState: attempts.get(id),
+				readiness: checks.get(id),
+			}),
+		]),
+	);
+}
+
 export function WorkCasePage({ caseId }: { caseId: string }) {
 	const client = useQueryClient();
 	const itemPaging = useCursorPaging<string>();
@@ -719,7 +765,8 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 	const attachedIds = (query.data?.items.data ?? []).map(
 		(item) => item.workItemId,
 	);
-	const taskTitles = useTaskTitles(attachedIds);
+	const taskDetails = useTaskTitles(attachedIds);
+	const taskStates = useTaskStates(taskDetails);
 	const [taskSearch, setTaskSearch] = useState("");
 	const [taskId, setTaskId] = useState("");
 	const [taskLabel, setTaskLabel] = useState("");
@@ -1013,12 +1060,26 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 					? query.data.items.data.map((item) => (
 							<Text as="li" role="body" key={item.id} data-case-task>
 								<Link href={`/work/items/${item.workItemId}`}>
-									{taskTitles.get(item.workItemId) ?? "Work Item"}
-								</Link>
+									{taskDetails.get(item.workItemId)?.title ?? "Work Item"}
+								</Link>{" "}
+								{(() => {
+									const state = taskStates.get(item.workItemId);
+									return state ? (
+										<Badge
+											variant={WORK_ITEM_STATE_VARIANTS[state]}
+											data-work-item-state={state}
+										>
+											{WORK_ITEM_STATE_LABELS[state]}
+										</Badge>
+									) : null;
+								})()}
 								{item.rationale ? ` — ${item.rationale}` : ""}
 								{canMove ? (
 									<RemoveCaseItem
-										title={taskTitles.get(item.workItemId) ?? "this Work Item"}
+										title={
+											taskDetails.get(item.workItemId)?.title ??
+											"this Work Item"
+										}
 										onRemove={(onDone) =>
 											detach.mutate(item.workItemId, { onSuccess: onDone })
 										}
