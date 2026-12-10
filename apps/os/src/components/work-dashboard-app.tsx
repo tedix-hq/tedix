@@ -18,6 +18,8 @@ import {
 	projectListQueryOptions,
 	workMapQueryOptions,
 } from "@/lib/os-query-options";
+import { formatCount } from "@/lib/format";
+import { readWorkAttemptTelemetry } from "@/lib/work-attempt-telemetry";
 import { useCardSchedule } from "@/lib/use-card-schedule";
 import { useDeckInbox } from "@/lib/shared-deck-inbox";
 import { projectDecisionDeck } from "./decision-deck-projection";
@@ -483,6 +485,7 @@ export function WorkDashboardApp({
 								<th className="py-1 font-normal">Work</th>
 								<th className="py-1 font-normal">Who</th>
 								<th className="py-1 font-normal">Model</th>
+								<th className="py-1 text-right font-normal">Usage so far</th>
 								<th className="py-1 text-right font-normal">Minutes</th>
 								<th className="py-1 text-right font-normal">Typical</th>
 							</tr>
@@ -514,6 +517,9 @@ export function WorkDashboardApp({
 											</td>
 											<td className="py-1 pr-2">
 												{attemptModel(attempt.metadata) ?? "—"}
+											</td>
+											<td className="py-1 pr-2 text-right">
+												{attemptUsageSoFar(attempt.metadata) ?? ""}
 											</td>
 											<td
 												className={`py-1 text-right ${
@@ -708,6 +714,21 @@ export function attemptModel(metadata: Record<string, unknown>): string | null {
 	);
 	if (typeof model !== "string") return null;
 	return typeof provider === "string" ? `${provider} / ${model}` : model;
+}
+
+/** Tokens and estimated cost the runner has reported so far, or null when unknown. */
+export function attemptUsageSoFar(
+	metadata: Record<string, unknown>,
+): string | null {
+	const { usage, costValueLabel } = readWorkAttemptTelemetry({ metadata });
+	const total = usage
+		? (usage.input ?? 0) + (usage.output ?? 0) + (usage.reasoning ?? 0)
+		: 0;
+	const parts = [
+		total > 0 ? `${formatCount(total)} tokens` : null,
+		costValueLabel ? `est. ${costValueLabel}` : null,
+	].filter(Boolean);
+	return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 function record(value: unknown): Record<string, unknown> {
