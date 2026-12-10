@@ -116,8 +116,7 @@ describe("server lane lifecycle", () => {
 	it("backs off repeated environment failures and holds only after task failures on the same revision", async () => {
 		const { db, sqlite } = await fixture();
 		sqlite.exec(`
-			UPDATE work_items SET version=3, dispatch_state='held',
-				metadata='{"laneLifecycle":{"state":"blocked"},"laneDispatch":{"reason":"Run 21 of this task stopped before it finished (its time ran out). The task''s retry budget of 2 runs is spent. Check the last run, then edit the task to have an agent start it again."}}';
+			UPDATE work_items SET version=3;
 			UPDATE work_attempts SET attempt_number=21, metadata='{"lane":true,"dispatchVersion":3}';
 		`);
 		await sweepElapsedWorkAttempts(db, { now: expiry });
@@ -127,10 +126,6 @@ describe("server lane lifecycle", () => {
 			targetType: "external_agent",
 			targetId: "agent",
 			prompt: expect.stringContaining("Runner lost contact"),
-		});
-		expect((await db.select().from(workItems))[0]).toMatchObject({
-			dispatchState: "ready",
-			metadata: { laneDispatch: null },
 		});
 		const addFailure = (
 			attemptNumber: number,

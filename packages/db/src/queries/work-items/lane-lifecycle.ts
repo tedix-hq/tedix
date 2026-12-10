@@ -13,11 +13,9 @@ import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import {
 	anyIds,
-	containsText,
 	coreStore,
 	jsonParameter,
 	jsonRead,
-	jsonWrite,
 } from "../../core-store/dialect";
 import {
 	workAttempts as d1WorkAttempts,
@@ -166,59 +164,6 @@ const STOPPED_LANE_CHECKPOINT = "stopped-lane-notices";
 /** Events one call notifies at most; the rest wait for the next call. */
 const STOPPED_LANE_NOTICES_PER_CALL = 100;
 
-/** Release only holds written by the old lifetime-count lease rule. */
-async function releaseLegacyLeaseHolds(db: DbQueryClient) {
-	const items = coreTable(db, d1WorkItems);
-	const checkpoints = coreTable(db, d1PlatformCronCheckpoints);
-	const scheduleId = "release-legacy-lane-lease-holds";
-	const [done] = await db
-		.select({ id: checkpoints.scheduleId })
-		.from(checkpoints)
-		.where(eq(checkpoints.scheduleId, scheduleId))
-		.limit(1);
-	if (done) return;
-	const reason = jsonRead(db, items.metadata, ["laneDispatch", "reason"]);
-	const legacyHold = and(
-		eq(items.disposition, "accepted"),
-		eq(items.dispatchState, "held"),
-		eq(items.executorType, "external_agent"),
-		sql`${jsonRead(db, items.metadata, ["laneLifecycle", "state"])} = 'blocked'`,
-		sql`substr(${reason}, 1, 4) = 'Run '`,
-		containsText(db, reason, "of this task stopped before it finished ("),
-		containsText(db, reason, "The task's retry budget of "),
-		containsText(
-			db,
-			reason,
-			"is spent. Check the last run, then edit the task to have an agent start it again.",
-		),
-	);
-	const released = await db
-		.update(items)
-		.set({
-			dispatchState: "ready",
-			metadata: jsonWrite(
-				db,
-				jsonWrite(db, items.metadata, ["laneDispatch"], null),
-				["laneLifecycle"],
-				null,
-			),
-		})
-		.where(
-			and(
-				legacyHold,
-				sql`(${items.orgId}, ${items.id}) IN ${db.select({ orgId: items.orgId, id: items.id }).from(items).where(legacyHold).limit(STOPPED_LANE_NOTICES_PER_CALL)}`,
-			),
-		)
-		.returning({ orgId: items.orgId, id: items.id });
-	for (const item of released) noteWorkItemChange(item.orgId, item.id);
-	if (released.length < STOPPED_LANE_NOTICES_PER_CALL)
-		await advancePlatformCronCheckpoint(db, {
-			scheduleId,
-			through: "1",
-			mode: "numeric",
-		});
-}
-
 /**
  * Retry notifications from the ledger even if a previous tick died after commit.
  *
@@ -247,7 +192,6 @@ export async function notifyStoppedLanes(
 	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const platformCronCheckpoints = coreTable(db, d1PlatformCronCheckpoints);
 	const stoppedLaneEvent = sql`${workEvents.eventType} IN ('lane.stale', 'attempt.expired')`;
-	if (options.wholeLedger) await releaseLegacyLeaseHolds(db);
 	let examinedThrough = 0;
 	if (!options.wholeLedger) {
 		const [checkpoint] = await db
