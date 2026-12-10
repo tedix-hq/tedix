@@ -306,7 +306,7 @@ describe("agent Workspace checks", () => {
 			toolCalls.push(code);
 			const value = code.includes("billing.get_billing_overview({})")
 				? billingHandlers["billing/getOverview"]!(undefined as never)
-				: rows;
+				: { data: rows };
 			return Response.json({
 				id: body.id,
 				result: {

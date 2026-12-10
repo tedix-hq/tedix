@@ -1,3 +1,4 @@
+import { BillingDailyUsageSchema } from "@tedix/api-contract/schemas/billing";
 import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-workspaces";
 import * as z from "zod";
 import { McpProxyError } from "../widgets/proxy";
@@ -295,7 +296,15 @@ async function pageReads(): Promise<Map<string, Read>> {
 		],
 		[
 			"/api/rpc/billing/getDailyUsage",
-			read("billing.get_daily_usage", billingContract.getDailyUsage["~orpc"]),
+			{
+				...read(
+					"billing.get_daily_usage",
+					billingContract.getDailyUsage["~orpc"],
+				),
+				output: z
+					.object({ data: BillingDailyUsageSchema })
+					.transform(({ data }) => data)["~standard"].validate,
+			},
 		],
 		// Payments: the ledger, spend, budgets, receipts, accounts and
 		// reservations. The gateway checks the agent's own settings read grant.
