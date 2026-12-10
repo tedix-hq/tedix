@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 
 import { parseArgs } from "node:util";
+import { CMS_TEMPLATE_SLUGS } from "../src/template-policy";
 
 type Check = {
 	detail: string;
@@ -243,7 +244,51 @@ function hasCollectionDeletionGuard(
 	);
 }
 
+const variantChecks = await Promise.all(
+	CMS_TEMPLATE_SLUGS.filter(
+		(slug) => slug !== "tedix" && slug !== "marketing",
+	).map(async (slug): Promise<Check[]> => {
+		const directory = `apps/cms/templates/${slug}`;
+		const manifest = await readJson<typeof templatePackage>(
+			`${directory}/package.json`,
+		);
+		const version = dependencyRange(manifest, "emdash");
+		if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
+			return [
+				{
+					name: `${slug} EmDash package line`,
+					ok: false,
+					detail: "The starter must pin an exact EmDash release.",
+				},
+			];
+		}
+
+		const patches = await Promise.all(
+			Object.values(patchFiles(version)).map(async (path) => {
+				const [canonical, bundled] = await Promise.all([
+					read(path),
+					read(`${directory}/${path}`),
+				]);
+				return bundled === canonical;
+			}),
+		);
+		const lockPath = `${directory}/bun.lock`;
+		return [
+			{
+				name: `${slug} EmDash package line and patches`,
+				ok:
+					dependencyRange(manifest, "@emdash-cms/cloudflare") === version &&
+					declaresPatches(manifest, version) &&
+					patches.every(Boolean),
+				detail: `The starter must carry the canonical EmDash ${version} patch pair.`,
+			},
+			checkLockfile(lockPath, await read(lockPath), version),
+		];
+	}),
+);
+
 const checks: Check[] = [
+	...variantChecks.flat(),
 	{
 		name: "runtime and starter EmDash package lines",
 		ok:
