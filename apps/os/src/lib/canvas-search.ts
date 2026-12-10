@@ -24,13 +24,14 @@ export type CanvasMobilePane =
 
 /**
  * The open item's views: the item itself, Edit (an app's code and the drafts
- * waiting on it), History (an app's runs), and two views reached from the
- * workspace menu rather than a tab.
+ * waiting on it), History (an app's runs), Data (the records an app saved),
+ * and two views reached from the workspace menu rather than a tab.
  */
 export type CanvasWorkpieceMode =
 	| "workpiece"
 	| "edit"
 	| "history"
+	| "data"
 	| "connections"
 	| "activity";
 
@@ -73,6 +74,7 @@ const CANVAS_WORKPIECE_MODES = new Set<CanvasWorkpieceMode>([
 	"workpiece",
 	"edit",
 	"history",
+	"data",
 	"connections",
 	"activity",
 ]);
@@ -260,5 +262,8 @@ export function canvasModeIsValidForDoc(
 	doc: CanvasWorkpieceSelection,
 ): boolean {
 	if (doc.type === "repository") return mode === "workpiece";
-	return (mode !== "edit" && mode !== "history") || doc.type === "gadget";
+	return (
+		(mode !== "edit" && mode !== "history" && mode !== "data") ||
+		doc.type === "gadget"
+	);
 }

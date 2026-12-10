@@ -14,7 +14,7 @@ vi.mock("@/lib/api", () => ({
 	},
 }));
 
-import { AppDataDialog } from "./app-data-browser";
+import { AppDataBrowser } from "./app-data-browser";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -71,18 +71,17 @@ async function setup() {
 	await act(async () => {
 		createRoot(host).render(
 			<QueryClientProvider client={client}>
-				<AppDataDialog
+				<AppDataBrowser
 					workspaceId={workspaceId}
 					gadgetId={gadgetId}
 					title="Coordinator"
-					onClose={() => {}}
 				/>
 			</QueryClientProvider>,
 		);
 	});
 }
 
-describe("AppDataDialog", () => {
+describe("AppDataBrowser", () => {
 	it("says when the app has saved nothing, and hides deleted records", async () => {
 		api.list.mockResolvedValue({
 			items: [record("gone", 2, { deleted: true, value: null })],

@@ -1055,10 +1055,11 @@ Outputs and keep each request within that limit.
 
 An app that declares `os.gadget.state.read` or `os.gadget.state.write` in its
 manifest `capabilities` keeps durable records, one value per key. The app's
-owner and people with the build role see an **App data** button in the app's
-toolbar. People with the use role and viewers do not.
+owner and people with the build role see a **Data** tab next to **History**
+when they open the app. People with the use role and viewers do not, and the
+API refuses their deletions.
 
-**App data** lists the saved records in key order. Type the start of a key,
+**Data** lists the saved records in key order. Type the start of a key,
 such as `sync:`, to show only matching keys. Each record shows its revision
 and when it last changed; **Open** shows its value. **Download JSON** saves
 every listed record, with its key, value, revision and last change, to one
@@ -1073,7 +1074,7 @@ workspace audit trail records who deleted which key (`os.gadget_state.deleted`).
 Outside the OS, the same deletion is `delete_os_gadget_state_as_owner`.
 
 Data that `server.js` keeps with `ctx.storage.kv` is stored inside the app's
-own server and does not appear in **App data**.
+own server and does not appear in **Data**.
 
 ### Offer file downloads
 

@@ -78,10 +78,11 @@ export type CanvasWorkpieceModeOption = {
 
 /**
  * The open item's views: the item, then for an app Code (counting the drafts
- * waiting there), History (its runs), and Connections. The editor of a Doc,
- * Sheet or Slides file is named after its file and has no History: editing a
- * file is not a run. For other items, Connections and Review join the row
- * when opened from the menu.
+ * waiting there), History (its runs), Data (the records it saved, for the
+ * people who build it) and Connections. The editor of a Doc, Sheet or Slides
+ * file is named after its file and has no History: editing a file is not a
+ * run. For other items, Connections and Review join the row when opened from
+ * the menu.
  */
 export function canvasWorkpieceModeOptions(
 	doc: CanvasWorkpieceSelection,
@@ -91,6 +92,8 @@ export function canvasWorkpieceModeOptions(
 	activeMode: CanvasWorkpieceMode = "workpiece",
 	/** The kind of file this app edits, when it is a file's editor. */
 	fileEditorKind?: OsOutputKind | null,
+	/** The app saves records and the viewer is its owner or a builder. */
+	showData = false,
 ): CanvasWorkpieceModeOption[] {
 	const itemLabel =
 		doc.type === "gadget"
@@ -128,6 +131,9 @@ export function canvasWorkpieceModeOptions(
 									text: "History",
 								},
 							]),
+					...(showData
+						? [{ value: "data" as const, label: "Data", text: "Data" }]
+						: []),
 				]
 			: []),
 		...(doc.type === "gadget" || activeMode === "connections"

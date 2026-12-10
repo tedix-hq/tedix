@@ -12,13 +12,6 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { toast } from "@/components/kumo/toast";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogHeader,
-	DialogTitle,
-} from "@/components/kumo/dialog";
 import { SearchInput } from "@/components/kumo/search-input";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
@@ -62,16 +55,14 @@ function exportFileName(title: string) {
  * A delete names the revision it saw, so a record that changed in the
  * meantime is reported, never overwritten.
  */
-export function AppDataDialog({
+export function AppDataBrowser({
 	workspaceId,
 	gadgetId,
 	title,
-	onClose,
 }: {
 	workspaceId: string;
 	gadgetId: string;
 	title: string;
-	onClose: () => void;
 }) {
 	const queryClient = useQueryClient();
 	const [prefixText, setPrefixText] = useState("");
@@ -170,147 +161,136 @@ export function AppDataDialog({
 	}
 
 	return (
-		<Dialog open onOpenChange={(open) => !open && onClose()}>
-			<DialogContent size="lg">
-				<DialogHeader>
-					<DialogTitle>App data</DialogTitle>
-					<DialogDescription>
-						{`What “${title}” saved. Only people who can build this app see it.`}
-					</DialogDescription>
-				</DialogHeader>
-				<div className="flex flex-wrap items-center gap-2">
-					<SearchInput
-						aria-label="Key starts with"
-						containerClassName="min-w-0 flex-1"
-						placeholder="Key starts with…"
-						value={prefixText}
-						maxLength={160}
-						onChange={(event) => setPrefixText(event.target.value)}
-					/>
-					<Button
-						variant="outline"
-						size="sm"
-						disabled={exporting || !prefixValid}
-						onClick={() => void exportAll()}
-					>
-						{exporting ? "Preparing file…" : "Download JSON"}
-					</Button>
-				</div>
-				{!prefixValid ? (
-					<Text as="p" role="label" tone="secondary" data-app-data-prefix-hint>
-						Keys start with a letter or digit and use only letters, digits and .
-						_ : / -
-					</Text>
-				) : records.isPending ? (
-					<ListSkeleton rows={3} rowClassName="h-12" />
-				) : records.isError ? (
-					<Alert variant="destructive">
-						<AlertDescription>
-							{fileActionRefusal(records.error, "show this app's data")}
-						</AlertDescription>
-					</Alert>
-				) : rows.length === 0 ? (
-					<Text as="p" role="body" tone="secondary" data-app-data-empty>
-						{prefix
-							? `No saved records start with “${prefix}”.`
-							: `“${title}” has not saved any data yet.`}
-					</Text>
-				) : (
-					<ol
-						className="grid max-h-[60vh] gap-1 overflow-y-auto"
-						aria-label="Saved records"
-					>
-						{rows.map((record) => (
-							<Surface
-								render={<li />}
-								key={record.key}
-								data-app-data-key={record.key}
-								className="grid gap-2 p-3"
-							>
-								<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-									<div className="grid min-w-0 gap-0.5">
-										<code className="truncate font-mono text-sm">
-											{record.key}
-										</code>
-										<Text as="span" role="label" tone="secondary">
-											Revision {record.revision} · changed{" "}
-											<time
-												dateTime={record.updatedAt}
-												title={absoluteTime(record.updatedAt)}
-											>
-												{relativeTime(record.updatedAt)}
-											</time>
-										</Text>
-									</div>
-									<div className="flex gap-1">
-										<Button
-											variant="ghost"
-											size="sm"
-											aria-expanded={openKey === record.key}
-											aria-label={`${openKey === record.key ? "Close" : "Open"} ${record.key}`}
-											onClick={() =>
-												setOpenKey(openKey === record.key ? null : record.key)
-											}
-										>
-											{openKey === record.key ? "Close" : "Open"}
-										</Button>
-										<Button
-											variant="ghost"
-											size="sm"
-											aria-label={`Delete ${record.key}`}
-											onClick={() => {
-												remove.reset();
-												setAsked({
-													key: record.key,
-													revision: record.revision,
-													idempotencyKey: crypto.randomUUID(),
-													conflict: false,
-												});
-											}}
-										>
-											Delete
-										</Button>
-									</div>
-								</div>
-								{openKey === record.key && (
-									<pre className="max-h-64 overflow-auto rounded-md bg-kumo-recessed p-2 font-mono text-xs whitespace-pre-wrap break-all">
-										{JSON.stringify(record.value, null, 2)}
-									</pre>
-								)}
-							</Surface>
-						))}
-					</ol>
-				)}
-				{records.hasNextPage && (
-					<Button
-						variant="outline"
-						size="sm"
-						className="justify-self-start"
-						disabled={records.isFetchingNextPage}
-						onClick={() => void records.fetchNextPage()}
-					>
-						{records.isFetchingNextPage ? "Loading…" : "Show more"}
-					</Button>
-				)}
-				<ConfirmDialog
-					open={asked !== null}
-					onOpenChange={(open) => !open && setAsked(null)}
-					title={`Delete “${asked?.key ?? ""}”?`}
-					description={
-						asked?.conflict
-							? `“${asked.key}” changed after you opened it, so nothing was deleted. The list now shows its latest version; check it and delete again if you still want to.`
-							: `“${title}” loses this saved record. The app can save it again later; the deletion cannot be undone.`
-					}
-					confirmLabel="Delete"
-					pendingLabel="Deleting…"
-					retryLabel="Try again"
-					destructive
-					confirmDisabled={asked?.conflict === true}
-					isPending={remove.isPending}
-					error={remove.error}
-					onConfirm={() => asked && remove.mutate(asked)}
+		<div className="grid min-w-0 gap-3" data-app-data>
+			<div className="flex flex-wrap items-center gap-2">
+				<SearchInput
+					aria-label="Key starts with"
+					containerClassName="min-w-0 flex-1"
+					placeholder="Key starts with…"
+					value={prefixText}
+					maxLength={160}
+					onChange={(event) => setPrefixText(event.target.value)}
 				/>
-			</DialogContent>
-		</Dialog>
+				<Button
+					variant="outline"
+					size="sm"
+					disabled={exporting || !prefixValid}
+					onClick={() => void exportAll()}
+				>
+					{exporting ? "Preparing file…" : "Download JSON"}
+				</Button>
+			</div>
+			{!prefixValid ? (
+				<Text as="p" role="label" tone="secondary" data-app-data-prefix-hint>
+					Keys start with a letter or digit and use only letters, digits and . _
+					: / -
+				</Text>
+			) : records.isPending ? (
+				<ListSkeleton rows={3} rowClassName="h-12" />
+			) : records.isError ? (
+				<Alert variant="destructive">
+					<AlertDescription>
+						{fileActionRefusal(records.error, "show this app's data")}
+					</AlertDescription>
+				</Alert>
+			) : rows.length === 0 ? (
+				<Text as="p" role="body" tone="secondary" data-app-data-empty>
+					{prefix
+						? `No saved records start with “${prefix}”.`
+						: `“${title}” has not saved any data yet.`}
+				</Text>
+			) : (
+				<ol className="grid gap-1" aria-label="Saved records">
+					{rows.map((record) => (
+						<Surface
+							render={<li />}
+							key={record.key}
+							data-app-data-key={record.key}
+							className="grid gap-2 p-3"
+						>
+							<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+								<div className="grid min-w-0 gap-0.5">
+									<code className="truncate font-mono text-sm">
+										{record.key}
+									</code>
+									<Text as="span" role="label" tone="secondary">
+										Revision {record.revision} · changed{" "}
+										<time
+											dateTime={record.updatedAt}
+											title={absoluteTime(record.updatedAt)}
+										>
+											{relativeTime(record.updatedAt)}
+										</time>
+									</Text>
+								</div>
+								<div className="flex gap-1">
+									<Button
+										variant="ghost"
+										size="sm"
+										aria-expanded={openKey === record.key}
+										aria-label={`${openKey === record.key ? "Close" : "Open"} ${record.key}`}
+										onClick={() =>
+											setOpenKey(openKey === record.key ? null : record.key)
+										}
+									>
+										{openKey === record.key ? "Close" : "Open"}
+									</Button>
+									<Button
+										variant="ghost"
+										size="sm"
+										aria-label={`Delete ${record.key}`}
+										onClick={() => {
+											remove.reset();
+											setAsked({
+												key: record.key,
+												revision: record.revision,
+												idempotencyKey: crypto.randomUUID(),
+												conflict: false,
+											});
+										}}
+									>
+										Delete
+									</Button>
+								</div>
+							</div>
+							{openKey === record.key && (
+								<pre className="max-h-64 overflow-auto rounded-md bg-kumo-recessed p-2 font-mono text-xs whitespace-pre-wrap break-all">
+									{JSON.stringify(record.value, null, 2)}
+								</pre>
+							)}
+						</Surface>
+					))}
+				</ol>
+			)}
+			{records.hasNextPage && (
+				<Button
+					variant="outline"
+					size="sm"
+					className="justify-self-start"
+					disabled={records.isFetchingNextPage}
+					onClick={() => void records.fetchNextPage()}
+				>
+					{records.isFetchingNextPage ? "Loading…" : "Show more"}
+				</Button>
+			)}
+			<ConfirmDialog
+				open={asked !== null}
+				onOpenChange={(open) => !open && setAsked(null)}
+				title={`Delete “${asked?.key ?? ""}”?`}
+				description={
+					asked?.conflict
+						? `“${asked.key}” changed after you opened it, so nothing was deleted. The list now shows its latest version; check it and delete again if you still want to.`
+						: `“${title}” loses this saved record. The app can save it again later; the deletion cannot be undone.`
+				}
+				confirmLabel="Delete"
+				pendingLabel="Deleting…"
+				retryLabel="Try again"
+				destructive
+				confirmDisabled={asked?.conflict === true}
+				isPending={remove.isPending}
+				error={remove.error}
+				onConfirm={() => asked && remove.mutate(asked)}
+			/>
+		</div>
 	);
 }

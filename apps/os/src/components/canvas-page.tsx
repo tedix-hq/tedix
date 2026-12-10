@@ -54,6 +54,7 @@ import {
 } from "react";
 import { CanvasStagePending } from "@/routes/-pending";
 import { EditorOpening } from "@/components/app-loading";
+import { AppDataBrowser } from "@/components/app-data-browser";
 import { AppReviewRounds } from "@/components/app-review-rounds";
 import { CanvasProposals } from "@/components/canvas-proposals";
 import { CanvasPresence } from "@/components/canvas-presence";
@@ -71,6 +72,10 @@ import { CanvasWorkspaceControls } from "@/components/canvas-workspace-controls"
 import { WorkspaceShareDialog } from "@/components/workspace-share-dialog";
 import { useAppDrafts } from "@/components/app-runtime-drafts";
 import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
+import {
+	GADGET_STATE_READ,
+	GADGET_STATE_WRITE,
+} from "@tedix/api-contract/schemas/os-gadget-state";
 import { outputWorkshopKindLabel } from "@/components/output-workshop";
 import { ApprovalNotifications } from "@/components/approval-notifications";
 import { ChatOutputLinkContext } from "@/components/chat-markdown";
@@ -1464,6 +1469,24 @@ export function CanvasPage({
 	const selectedDraftCount = selectedIsRuntimeApp
 		? selectedAppDrafts.length
 		: 0;
+	// The Data tab: records an app keeps through its declared state, shown to
+	// its owner and builders. Storage inside the app's own server is not part of
+	// it. This is the same open read the app view makes.
+	const selectedSavesAppState =
+		selectedDoc?.type === "gadget" &&
+		(selectedGadgetDetail.data?.currentRevision?.manifest.capabilities.some(
+			(capability) =>
+				capability === GADGET_STATE_READ || capability === GADGET_STATE_WRITE,
+		) ??
+			false);
+	const selectedAppOpen = useQuery({
+		...workspaceOpenQueryOptions(workspaceId ?? "", selectedAppId ?? ""),
+		enabled: workspaceId !== null && selectedSavesAppState,
+	});
+	const selectedAppDataVisible =
+		selectedSavesAppState &&
+		(selectedAppOpen.data?.isOwner === true ||
+			selectedAppOpen.data?.role === "build");
 	const selectedMediaKind =
 		selectedDoc?.type === "output" ? mediaFiles.get(selectedDoc.id) : undefined;
 	const selectedOutputKind =
@@ -2778,9 +2801,12 @@ export function CanvasPage({
 		}
 		return null;
 	}, [outputEditors, outputs.data?.items, selectedDoc]);
-	/* A file editor has no History; an old link to it shows the editor. */
+	const showSelectedAppData = selectedAppDataVisible && !selectedFileEditorKind;
+	/* A file editor has no History; an old link to it shows the editor. A link
+	   to Data shows the app to someone who cannot see its data. */
 	const shownWorkpieceMode =
-		workpieceMode === "history" && selectedFileEditorKind
+		(workpieceMode === "history" && selectedFileEditorKind) ||
+		(workpieceMode === "data" && !showSelectedAppData)
 			? "workpiece"
 			: workpieceMode;
 	const fileEditorIds = new Set(outputEditors.values());
@@ -2793,6 +2819,7 @@ export function CanvasPage({
 		selectedDoc?.type === "gadget" &&
 		workpieceMode !== "connections" &&
 		workpieceMode !== "activity" &&
+		shownWorkpieceMode !== "data" &&
 		(!narrow || mobilePane === "workpiece");
 
 	const workpieceViewOptions = selectedDoc
@@ -2802,6 +2829,7 @@ export function CanvasPage({
 				selectedDraftCount,
 				workpieceMode,
 				selectedFileEditorKind,
+				showSelectedAppData,
 			)
 		: [];
 	// A phone has room for one row above the open item, so the view tabs fold
@@ -3366,6 +3394,27 @@ export function CanvasPage({
 														selectedDoc.type === "gadget"
 															? selectedDoc.id
 															: undefined
+													}
+												/>
+											</div>
+										) : shownWorkpieceMode === "data" &&
+										  selectedDoc.type === "gadget" ? (
+											<div className="canvas-secondary-view">
+												<SectionHeader className="border-b border-kumo-line pb-4">
+													<SectionHeading>
+														<SectionTitle>Data</SectionTitle>
+														<SectionDescription className="max-w-3xl">
+															What this app saved. Only its owner and the people
+															who can build it see this.
+														</SectionDescription>
+													</SectionHeading>
+												</SectionHeader>
+												<AppDataBrowser
+													key={selectedDoc.id}
+													workspaceId={workspaceId}
+													gadgetId={selectedDoc.id}
+													title={
+														selectedGadgetDetail.data?.gadget.name ?? "This app"
 													}
 												/>
 											</div>

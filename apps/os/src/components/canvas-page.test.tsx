@@ -109,7 +109,7 @@ const routing = vi.hoisted(() => ({
 		conversation?: string;
 		workpiece?: string;
 		workpieces?: string;
-		view?: "workpiece" | "edit" | "history" | "connections" | "activity";
+		view?: CanvasWorkpieceMode;
 		pane?: "files" | "resources" | "work" | "agents" | "chat" | "workpiece";
 		focus?: true;
 	},
@@ -166,6 +166,10 @@ const chatHarness = vi.hoisted(() => ({
 		| null,
 }));
 
+const collaboratorsOpen = vi.hoisted(() =>
+	vi.fn(async () => ({ role: "build", isOwner: false })),
+);
+
 const organization = vi.hoisted(() => ({
 	logoUrl: "https://images.example.test/org.png" as string | null,
 	name: "Example",
@@ -177,7 +181,14 @@ vi.mock("@/components/os-organization-identity", () => ({
 vi.mock("@/lib/api", () => ({
 	osAppRuntimeCall: vi.fn(),
 	osApi: {
-		osAppRuntime: { listTriggers: vi.fn(async () => ({ items: [] })) },
+		osAppRuntime: {
+			listTriggers: vi.fn(async () => ({ items: [] })),
+			// App cards ask whether the app's browser code has failed.
+			clientErrorStatus: vi.fn(async () => ({
+				revision: null,
+				failingSinceRevision: null,
+			})),
+		},
 		osWorkspaces: osWorkspacesApi,
 		osCompute: osComputeApi,
 		osShares: osSharesApi,
@@ -209,7 +220,11 @@ vi.mock("@/lib/api", () => ({
 		// The chat asks for the person's role, to disable itself for view-only access.
 		osCollaborators: {
 			access: vi.fn(async () => ({ role: "build" })),
-			open: vi.fn(async () => ({ role: "build", isOwner: false })),
+			open: collaboratorsOpen,
+		},
+		// The Data tab lists what an app saved.
+		osGadgetState: {
+			list: vi.fn(async () => ({ items: [], nextAfter: null })),
 		},
 		// Connected source cards read app logos from the provider catalog.
 		connections: { listProviders: vi.fn(async () => ({ data: [] })) },
@@ -430,6 +445,7 @@ import { WORKSPACE_OUTPUTS_PANEL_KEY } from "./workspace-outputs-panel";
 import { parseOutputDraft } from "@/lib/canvas-draft";
 import {
 	type CanvasDocSelection,
+	type CanvasWorkpieceMode,
 	canvasDocKey,
 	validateWorkspaceSearch,
 } from "@/lib/canvas-search";
@@ -976,6 +992,7 @@ async function openDoc(label: string): Promise<HTMLElement> {
 
 beforeEach(() => {
 	signedIn.permissions = [];
+	collaboratorsOpen.mockResolvedValue({ role: "build", isOwner: false });
 	for (const namespace of Object.values(osWorkspacesApi)) {
 		for (const mock of Object.values(namespace)) {
 			mock.mockReset();
@@ -2615,6 +2632,51 @@ describe("CanvasPage listing", () => {
 		expect(
 			container.querySelectorAll('button[aria-label="Share this file"]'),
 		).toHaveLength(1);
+	});
+
+	it("shows an app's Data tab to its builders and hides it from the use role", async () => {
+		const workpieceViews = (container: Element) =>
+			[
+				...container.querySelectorAll(
+					'[aria-label="Active workpiece view"] button',
+				),
+			].map((button) => button.textContent?.trim());
+		mockLists();
+		const currentRevision = gadgetRevisionFixture({
+			manifest: {
+				capabilities: ["orders.read", "os.gadget.state.read"],
+				entry: "ui://widgets/mcp-app/acme/r/orders.html",
+			},
+		});
+		osWorkspacesApi.gadgets.get.mockResolvedValue({
+			gadget: gadgetFixture(),
+			currentRevision,
+		});
+		mockCollab({ initial: docJson(currentRevision.manifest) });
+
+		const container = await openDoc("Report gadget");
+		expect(workpieceViews(container)).toEqual([
+			"App",
+			"Code",
+			"History",
+			"Data",
+			"Connections",
+		]);
+		click(findButton(container, "Data"));
+		await vi.waitFor(() =>
+			expect(container.querySelector("[data-app-data-empty]")).not.toBeNull(),
+		);
+		expect(container.querySelector("[data-widget-frame]")).toBeNull();
+		while (cleanups.length > 0) cleanups.pop()?.();
+
+		collaboratorsOpen.mockResolvedValue({ role: "use", isOwner: false });
+		const viewer = await openDoc("Report gadget");
+		expect(workpieceViews(viewer)).toEqual([
+			"App",
+			"Code",
+			"History",
+			"Connections",
+		]);
 	});
 
 	it("previews a standard MCP Apps Gadget and preserves its source editor", async () => {
