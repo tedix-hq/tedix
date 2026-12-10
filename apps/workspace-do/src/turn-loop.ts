@@ -18,6 +18,7 @@ import { describeBinding } from "./declarations";
 import type { ModelPort } from "./model";
 import type {
 	WorkspaceImageAttachment,
+	WorkspaceToolResultMessage,
 	WorkspaceUserMessage,
 } from "./attachments";
 import type { TurnUsage } from "./wire";
@@ -38,7 +39,7 @@ export const STEP_DETAIL_CHARS = 4_000;
 export interface TurnPorts {
 	model: ModelPort;
 	prepareMessages?(messages: Message[]): Promise<Message[]>;
-	runCode(code: string): Promise<SandboxRunResult>;
+	runCode(code: string): Promise<CodeResult>;
 	emit(event: Omit<WorkspaceEventInput, "turnId">): void;
 	/** Summarise `messages` into a compaction summary (model call). */
 	summarize(
@@ -62,6 +63,10 @@ export interface TurnPorts {
 	signal?: AbortSignal;
 	now?: () => number;
 }
+
+type CodeResult = SandboxRunResult & {
+	imageAttachments?: WorkspaceImageAttachment[];
+};
 
 /** A message that joins a turn already running. */
 export interface AddedMessage {
@@ -547,7 +552,7 @@ export async function runTurn(
 			// model reads why and the turn goes on.
 			const run = await ports
 				.runCode(code)
-				.catch((error: unknown): SandboxRunResult => ({
+				.catch((error: unknown): CodeResult => ({
 					ok: false,
 					logs: [],
 					error: callFailureText(error),
@@ -569,7 +574,15 @@ export async function runTurn(
 					result: detail(rendered),
 				},
 			});
-			await keep(toolResult(call, rendered, !run.ok, now()));
+			const result: WorkspaceToolResultMessage = toolResult(
+				call,
+				rendered,
+				!run.ok,
+				now(),
+			);
+			if (run.imageAttachments?.length)
+				result.imageAttachments = run.imageAttachments;
+			await keep(result);
 		}
 		if (waitForApprovalId) break;
 		// What the person sent meanwhile joins this turn before the next model

@@ -184,6 +184,12 @@ interface Outputs {
   /** One output with its current body. Read-only. */
   get(outputId: string): Promise<OutputDetail | null>;
   /**
+   * View an active PNG, JPEG or WebP Output by ID, even if it is not attached.
+   * The picture is delivered in the tool result on models that support images.
+   * JavaScript receives only the ID and title. Images share the chat's 5-image, 8 MiB budget. Read-only.
+   */
+  viewImage(input: { outputId: string }): Promise<{ outputId: string; title: string }>;
+  /**
    * Read an uploaded file's text in parts by its output ID. Use this for text, Markdown, JSON, code, CSV, spreadsheets, Word, PowerPoint and PDFs. Read-only.
    * Returns whole lines from startLine (default 1): at most lineCount lines and about 28,000 characters a call.
    * Continue with startLine: nextStartLine until it is null. A sheet row is one line that starts with its row number;

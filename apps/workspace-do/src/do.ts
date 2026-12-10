@@ -311,6 +311,9 @@ import {
 } from "./web";
 import {
 	hydrateWorkspaceImages,
+	IMAGE_BYTES,
+	IMAGE_COUNT,
+	isPublishedChatUpload,
 	resolveAttachments,
 	workspaceImageAttachment,
 	workspaceChatUpload,
@@ -986,7 +989,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	/** The code run each running turn is waiting for; no entry between runs. */
 	readonly #codeRuns = new Map<
 		string,
-		{ id: string; files: Array<() => Promise<string>> }
+		{
+			id: string;
+			supportsImages: boolean;
+			files: Array<() => Promise<string>>;
+			imageAttachments: WorkspaceImageAttachment[];
+		}
 	>();
 	/** Views each running turn has put in its answer. */
 	readonly #viewsShown = new Map<string, number>();
@@ -5067,6 +5075,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				scope,
 				{
 					turnId: input.turnId,
+					runId: input.runId,
 					conversationId: turn.conversation_id,
 					actor: {
 						id: turn.tedi_id ?? turn.actor_id,
@@ -5558,7 +5567,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	 * A turn is about to run code: from now on only this run's calls are
 	 * accepted for the turn. A turn runs one piece of code at a time.
 	 */
-	startCodeRun(scope: WorkspaceScope, turnId: string, runId: string): void {
+	startCodeRun(
+		scope: WorkspaceScope,
+		turnId: string,
+		runId: string,
+		supportsImages: boolean,
+	): void {
 		this.bindScope(scope);
 		const turn = this.#turn(turnId);
 		if (turn && isAgentBrowserTurn(turn.actor_kind, turn.actor_id))
@@ -5569,7 +5583,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				"This reply only reports on the run: it cannot run code. Write the report.",
 			);
 		if (turn?.status === "running")
-			this.#codeRuns.set(turnId, { id: runId, files: [] });
+			this.#codeRuns.set(turnId, {
+				id: runId,
+				supportsImages,
+				files: [],
+				imageAttachments: [],
+			});
 	}
 
 	/** The turn stopped waiting for this run: its later calls are refused. */
@@ -5577,12 +5596,15 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		turnId: string,
 		runId: string,
-	): Promise<string[]> {
+	): Promise<CodeRunEffects | undefined> {
 		this.bindScope(scope);
 		const run = this.#codeRuns.get(turnId);
-		if (run?.id !== runId) return [];
+		if (run?.id !== runId) return;
 		this.#codeRuns.delete(turnId);
-		return Promise.all(run.files.map((read) => read()));
+		return {
+			files: await Promise.all(run.files.map((read) => read())),
+			imageAttachments: run.imageAttachments,
+		};
 	}
 
 	/** Facet callback: an event produced while the turn ran elsewhere. */
@@ -7695,6 +7717,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		turn: {
 			turnId: string;
+			runId?: string;
 			conversationId: string;
 			actor: { id: string; kind: ActorKind };
 		},
@@ -7779,6 +7802,43 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				this.#events.hasChatFile(turn.conversationId, resourceId)
 					? workspaceChatUpload(this.env.SKILL_ARTIFACTS, scope, resourceId)
 					: Promise.resolve(null),
+			viewOutputImage:
+				codeRun && codeRun.id === turn.runId
+					? async (outputId, file) => {
+							if (!codeRun.supportsImages)
+								throw new Error("This model cannot view images");
+							const image = await workspaceImageAttachment(
+								this.env.SKILL_ARTIFACTS,
+								scope,
+								file,
+								() => isPublishedChatUpload(data, outputId, file.resourceId),
+							);
+							if (!image)
+								throw new Error(
+									"This Output is not a readable PNG, JPEG or WebP image",
+								);
+							if (this.#codeRuns.get(turn.turnId) !== codeRun)
+								throw new Error(ENDED_CODE_RUN_ERROR);
+							const images = codeRun.imageAttachments;
+							if (
+								images.some(
+									(ref) =>
+										ref.outputId === outputId &&
+										ref.resourceId === image.resourceId,
+								)
+							)
+								return;
+							if (
+								images.length >= IMAGE_COUNT ||
+								images.reduce((total, ref) => total + ref.size, image.size) >
+									IMAGE_BYTES
+							)
+								throw new Error(
+									"This Output image exceeds the image budget for this request",
+								);
+							images.push({ ...image, outputId });
+						}
+					: undefined,
 			screenshotLink: async (attachmentId) => {
 				const seq = this.#events.chatFileSequence(
 					turn.conversationId,
@@ -8107,6 +8167,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		turn: {
 			turnId: string;
+			runId?: string;
 			conversationId: string;
 			actor: { id: string; kind: ActorKind };
 			tediId?: string | null;
@@ -9739,7 +9800,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 											turnId,
 											runId,
 										}),
-									start: (runId) => this.startCodeRun(scope, turnId, runId),
+									start: (runId, supportsImages) =>
+										this.startCodeRun(scope, turnId, runId, supportsImages),
 									end: (runId) => this.endCodeRun(scope, turnId, runId),
 									timeoutMs: this.codeTimeoutMs(),
 								},
@@ -10317,9 +10379,14 @@ export const ENDED_CODE_RUN_ERROR =
 export interface CodeRuns {
 	/** Sandbox `env` for one run: one loopback stub per binding. */
 	env(runId: string): Record<string, unknown>;
-	start(runId: string): void | Promise<void>;
-	end(runId: string): Promise<string[]>;
+	start(runId: string, supportsImages: boolean): void | Promise<void>;
+	end(runId: string): Promise<CodeRunEffects | undefined>;
 	timeoutMs: number;
+}
+
+interface CodeRunEffects {
+	files: string[];
+	imageAttachments: WorkspaceImageAttachment[];
 }
 
 function loopbackEnv(
@@ -10362,11 +10429,12 @@ export async function executeTurn(
 			prepareMessages,
 			runCode: async (code) => {
 				const runId = crypto.randomUUID();
-				await host.codeRuns.start(runId);
+				await host.codeRuns.start(runId, host.model.supportsImages === true);
 				// However the run ends, its id stops being accepted before the
 				// model reads the result: code still executing after a timeout
 				// cannot change anything behind the model's back.
 				let result: SandboxRunResult | undefined;
+				let effects: CodeRunEffects | undefined;
 				try {
 					result = await host.sandbox.run({
 						code,
@@ -10374,10 +10442,10 @@ export async function executeTurn(
 						timeoutMs: host.codeRuns.timeoutMs,
 					});
 				} finally {
-					const files = await host.codeRuns.end(runId);
-					if (result && files.length) result.logs.push(...files);
+					effects = await host.codeRuns.end(runId);
 				}
-				return result;
+				if (effects?.files.length) result.logs.push(...effects.files);
+				return { ...result, imageAttachments: effects?.imageAttachments };
 			},
 			emit: host.emit,
 			save: host.save,
@@ -10474,12 +10542,13 @@ export class TurnFacet extends DurableObject<WorkspaceEnv> {
 				scope: WorkspaceScope,
 				turnId: string,
 				runId: string,
+				supportsImages: boolean,
 			): Promise<void>;
 			endCodeRun(
 				scope: WorkspaceScope,
 				turnId: string,
 				runId: string,
-			): Promise<string[]>;
+			): Promise<CodeRunEffects | undefined>;
 		};
 		return executeTurn(plan, {
 			env: this.env,
@@ -10493,7 +10562,8 @@ export class TurnFacet extends DurableObject<WorkspaceEnv> {
 						turnId: plan.turnId,
 						runId,
 					}),
-				start: (runId) => parent.startCodeRun(plan.scope, plan.turnId, runId),
+				start: (runId, supportsImages) =>
+					parent.startCodeRun(plan.scope, plan.turnId, runId, supportsImages),
 				end: (runId) => parent.endCodeRun(plan.scope, plan.turnId, runId),
 				timeoutMs: await this.codeTimeoutMs(plan),
 			},
@@ -10664,6 +10734,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	}
 	get(...args: unknown[]) {
 		return this.#call("get", args);
+	}
+	viewImage(...args: unknown[]) {
+		return this.#call("viewImage", args);
 	}
 	readFileText(...args: unknown[]) {
 		return this.#call("readFileText", args);

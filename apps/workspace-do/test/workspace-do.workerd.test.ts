@@ -7323,9 +7323,11 @@ describe("WorkspaceDO", () => {
 		},
 	);
 
-	test.each([false, true])(
-		"sends confirmed screenshots to the model and replays them by reference in a facet (chat only: %s)",
-		async (chatOnly) => {
+	test.each(["workspace attachment", "chat attachment", "unattached Output"])(
+		"sends a %s image to the model and replays it by reference in a facet",
+		async (source) => {
+			const chatOnly = source === "chat attachment";
+			const unattached = source === "unattached Output";
 			await seedCore();
 			const fileScope = { ...scope, workspaceId: crypto.randomUUID() };
 			await seedWorkspaceRows([fileScope]);
@@ -7393,9 +7395,22 @@ describe("WorkspaceDO", () => {
 					},
 				});
 			}
-			await ws.scriptModel(fileScope, [
-				{ text: "I see it.", expectedImage: png },
-			]);
+			const answer: ScriptStep = {
+				text: "I see it.",
+				expectedImage: png,
+				expectedImageRole: unattached ? "toolResult" : "user",
+			};
+			await ws.scriptModel(
+				fileScope,
+				unattached
+					? [
+							{
+								code: `export default async env => env.outputs.viewImage({ outputId: ${JSON.stringify(resourceId)} })`,
+							},
+							answer,
+						]
+					: [answer],
+			);
 			const sender = { actorId: "u1", actorKind: "user" as const };
 			const attachment = {
 				outputId: resourceId,
@@ -7422,7 +7437,7 @@ describe("WorkspaceDO", () => {
 			const first = await ws.sendTurn(fileScope, {
 				...sender,
 				text: "Look at this screenshot",
-				attachments: [attachment],
+				...(unattached ? { isolate: true } : { attachments: [attachment] }),
 			});
 			expect(await ws.awaitTurn(fileScope, first.turnId, 20_000)).toMatchObject(
 				{
@@ -7436,17 +7451,38 @@ describe("WorkspaceDO", () => {
 			expect(events).toContainEqual(
 				expect.objectContaining({
 					type: "turn.started",
-					attachments: [
-						expect.objectContaining({
-							...attachment,
-							revisionId: resourceId,
-						}),
-					],
+					...(unattached
+						? {}
+						: {
+								attachments: [
+									expect.objectContaining({
+										...attachment,
+										revisionId: resourceId,
+									}),
+								],
+							}),
 				}),
 			);
 			const saved = await ws.readMessages(fileScope, first.conversationId);
 			expect(JSON.stringify(saved)).not.toContain(png);
+			expect(JSON.stringify(events)).not.toContain(png);
+			if (unattached) {
+				expect(saved).toContainEqual(
+					expect.objectContaining({
+						role: "toolResult",
+						imageAttachments: [
+							{
+								outputId: resourceId,
+								resourceId,
+								mimeType: "image/png",
+								size: bytes.length,
+							},
+						],
+					}),
+				);
+			}
 
+			await ws.scriptModel(fileScope, [answer]);
 			const followUp = await ws.sendTurn(fileScope, {
 				...sender,
 				...(chatOnly ? { actorId: "other", attachments: [attachment] } : {}),
@@ -7460,6 +7496,7 @@ describe("WorkspaceDO", () => {
 				status: "finished",
 				text: "I see it.",
 			});
+			if (unattached) return;
 
 			await testEnv.DB.prepare(
 				"INSERT INTO os_workspace_projects (id, organization_id, workspace_id, project_id, status, created_by_kind, created_by_id, created_at) VALUES (?, ?, ?, 'proj1', 'active', 'user', 'u1', ?)",

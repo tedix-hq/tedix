@@ -1,8 +1,109 @@
 import { expect, test } from "bun:test";
-import { resolveAttachments } from "./attachments";
+import {
+	hydrateWorkspaceImages,
+	IMAGE_BYTES,
+	resolveAttachments,
+	type WorkspaceToolResultMessage,
+	type WorkspaceUserMessage,
+} from "./attachments";
+import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import type { WorkspaceFileText } from "@tedix/api-contract/utils/workspace-file-text";
 import type { OutputDetail, WorkspaceDataPort } from "./data-port";
 import { FILE_TEXT_INLINE_CHARS } from "./file-text";
+
+test.each([
+	{
+		sizes: [1, 1, 1, 1, 1],
+		mimeTypes: [
+			"image/png",
+			"image/jpeg",
+			"image/webp",
+			"image/png",
+			"image/jpeg",
+		],
+	},
+	{ sizes: [IMAGE_BYTES], mimeTypes: ["image/webp"] },
+])(
+	"Output images share the attachment budget ($sizes bytes)",
+	async ({ sizes, mimeTypes }) => {
+		const scope = { organizationId: "org_test", workspaceId: "workspace" };
+		const user: WorkspaceUserMessage = {
+			role: "user",
+			content: "An older attachment",
+			timestamp: 1,
+			imageAttachments: [
+				{ resourceId: "attached", mimeType: "image/png", size: 1 },
+			],
+		};
+		const refs = sizes.map((size, index) => ({
+			resourceId: `resource-${index}`,
+			outputId: `output-${index}`,
+			mimeType: mimeTypes[index]!,
+			size,
+		}));
+		const result: WorkspaceToolResultMessage = {
+			role: "toolResult",
+			toolCallId: "call",
+			toolName: "run_code",
+			isError: false,
+			content: [{ type: "text", text: "viewImage result" }],
+			timestamp: 2,
+			imageAttachments: refs,
+		};
+		const files = new Map(
+			refs.map((ref) => [
+				workspaceFileKey(
+					scope.organizationId,
+					scope.workspaceId,
+					ref.resourceId,
+				),
+				ref.size,
+			]),
+		);
+		const reads: string[] = [];
+		const bucket = {
+			get: async (key: string) => {
+				reads.push(key);
+				const size = files.get(key);
+				return size === undefined
+					? null
+					: { size, arrayBuffer: async () => new ArrayBuffer(size) };
+			},
+		} as unknown as R2Bucket;
+		const textOnly = await hydrateWorkspaceImages(
+			[user, result],
+			bucket,
+			scope,
+			false,
+		);
+		expect(textOnly[1]?.content).toContainEqual({
+			type: "text",
+			text: "[Image from Output output-0 is unavailable to this model.]",
+		});
+		expect(reads).toEqual([]);
+
+		const [attachment, viewed] = await hydrateWorkspaceImages(
+			[user, result],
+			bucket,
+			scope,
+			true,
+		);
+		expect(attachment?.content).toContainEqual({
+			type: "text",
+			text: "[An attached image exceeded the image budget for this request.]",
+		});
+		expect(
+			viewed?.role === "toolResult" &&
+				viewed.content.flatMap((part) =>
+					part.type === "image" ? [part.mimeType] : [],
+				),
+		).toEqual(mimeTypes);
+		expect(reads).toEqual([...files.keys()]);
+		expect(result.content).toEqual([
+			{ type: "text", text: "viewImage result" },
+		]);
+	},
+);
 
 test("inline budget counts UTF-8 bytes across files and deduplicates references", async () => {
 	const outputs: OutputDetail[] = ["first", "second", "large"].map((id) => ({

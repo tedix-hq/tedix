@@ -57,7 +57,12 @@ export { OrganizationInteractionStore } from "../src/organization-interaction-st
 export type ScriptStep =
 	| { code: string; tokensPerSecond?: number }
 	| { waitForApprovalId: string; reply: string; tokensPerSecond?: number }
-	| { text: string; tokensPerSecond?: number; expectedImage?: string };
+	| {
+			text: string;
+			tokensPerSecond?: number;
+			expectedImage?: string;
+			expectedImageRole?: "user" | "toolResult";
+	  };
 
 export function workSubscriptionKey(
 	conversationId: string,
@@ -547,25 +552,29 @@ function scriptedModel(script: ScriptStep[], modelId?: string): ModelPort {
 			),
 		);
 		const model = core.getModel();
-		const expectedImage =
-			script[0] && "text" in script[0] ? script[0].expectedImage : undefined;
+		let stepIndex = 0;
 		return {
 			id: modelId ?? "faux-default",
-			supportsImages: expectedImage !== undefined,
+			supportsImages: script.some(
+				(step) => "text" in step && !!step.expectedImage,
+			),
 			contextWindow: 128_000,
 			maxOutputTokens: 4_000,
 			stream: (context, options) => {
+				const step = script[stepIndex++];
 				if (
-					expectedImage &&
+					step &&
+					"text" in step &&
+					step.expectedImage &&
 					!context.messages.some(
 						(message) =>
-							message.role === "user" &&
+							message.role === (step.expectedImageRole ?? "user") &&
 							Array.isArray(message.content) &&
 							message.content.some(
 								(part) =>
 									part.type === "image" &&
 									part.mimeType === "image/png" &&
-									part.data === expectedImage,
+									part.data === step.expectedImage,
 							),
 					)
 				)

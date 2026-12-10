@@ -1,4 +1,8 @@
-import type { Message, UserMessage } from "@earendil-works/pi-ai";
+import type {
+	Message,
+	ToolResultMessage,
+	UserMessage,
+} from "@earendil-works/pi-ai";
 import {
 	WorkspaceFileManifestSchema,
 	workspaceFileKey,
@@ -31,21 +35,26 @@ const AttachmentsSchema = z
 	.max(5);
 
 const INLINE_BYTES = 8_000;
-const IMAGE_BYTES = 8 * 1024 * 1024;
-const IMAGE_COUNT = 5;
+export const IMAGE_BYTES = 8 * 1024 * 1024;
+export const IMAGE_COUNT = 5;
 const IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 export interface WorkspaceImageAttachment {
 	resourceId: string;
 	mimeType: string;
 	size: number;
+	outputId?: string;
 }
 
 export type WorkspaceUserMessage = UserMessage & {
 	imageAttachments?: WorkspaceImageAttachment[];
 };
 
-type FileReference = { workspaceId: string; resourceId: string };
+export type WorkspaceToolResultMessage = ToolResultMessage & {
+	imageAttachments?: WorkspaceImageAttachment[];
+};
+
+export type FileReference = { workspaceId: string; resourceId: string };
 
 export async function workspaceUploadManifest(
 	bucket: Pick<R2Bucket, "get">,
@@ -100,6 +109,21 @@ export async function workspaceImageAttachment(
 	};
 }
 
+/** A chat upload becomes workspace-readable when published as an Output. */
+export async function isPublishedChatUpload(
+	data: WorkspaceDataPort,
+	outputId: string,
+	resourceId: string,
+): Promise<boolean> {
+	if (outputId === resourceId) return true;
+	const original = await data.getOutput(resourceId);
+	return (
+		original?.status === "active" &&
+		original.content?.kind === "document" &&
+		original.content.file?.resourceId === resourceId
+	);
+}
+
 function chatAttachmentOutput(file: WorkspaceFileManifest): OutputDetail {
 	return {
 		id: file.resourceId,
@@ -132,25 +156,30 @@ export async function hydrateWorkspaceImages(
 	let count = IMAGE_COUNT;
 	for (let index = messages.length - 1; index >= 0; index--) {
 		const message = messages[index];
-		if (message?.role !== "user") continue;
-		const { imageAttachments, ...user } = message as WorkspaceUserMessage;
+		if (message?.role !== "user" && message?.role !== "toolResult") continue;
+		const { imageAttachments, ...plain } = message as
+			| WorkspaceUserMessage
+			| WorkspaceToolResultMessage;
 		if (!imageAttachments?.length) continue;
 		const content: Exclude<UserMessage["content"], string> =
-			typeof user.content === "string"
-				? [{ type: "text", text: user.content }]
-				: [...user.content];
+			typeof plain.content === "string"
+				? [{ type: "text", text: plain.content }]
+				: [...plain.content];
 		for (const image of imageAttachments) {
+			const label = image.outputId
+				? `Image from Output ${image.outputId}`
+				: "An attached image";
 			if (!supportsImages) {
 				content.push({
 					type: "text",
-					text: "[An attached image is unavailable to this model.]",
+					text: `[${label} is unavailable to this model.]`,
 				});
 				break;
 			}
 			if (image.size > room || count === 0) {
 				content.push({
 					type: "text",
-					text: "[An attached image exceeded the image budget for this request.]",
+					text: `[${label} exceeded the image budget for this request.]`,
 				});
 				continue;
 			}
@@ -168,19 +197,20 @@ export async function hydrateWorkspaceImages(
 			if (!bytes) {
 				content.push({
 					type: "text",
-					text: "[An attached image could not be loaded.]",
+					text: `[${label} could not be loaded.]`,
 				});
 				continue;
 			}
 			room -= bytes.byteLength;
 			count--;
+			if (image.outputId) content.push({ type: "text", text: `[${label}]` });
 			content.push({
 				type: "image",
 				data: new Uint8Array(bytes).toBase64(),
 				mimeType: image.mimeType,
 			});
 		}
-		hydrated[index] = { ...user, content };
+		hydrated[index] = { ...plain, content };
 	}
 	return hydrated;
 }
@@ -240,15 +270,12 @@ export async function resolveAttachments(
 			const image =
 				stored?.status === "text"
 					? null
-					: await readImage?.(file, async () => {
-							if (chatOnly || output.id === file.resourceId) return true;
-							const original = await data.getOutput(file.resourceId);
-							return (
-								original?.status === "active" &&
-								original.content?.kind === "document" &&
-								original.content.file?.resourceId === file.resourceId
-							);
-						});
+					: await readImage?.(
+							file,
+							async () =>
+								chatOnly === true ||
+								isPublishedChatUpload(data, output.id, file.resourceId),
+						);
 			if (image) {
 				images.push(image);
 				contents.push(JSON.stringify({ ...attachment, image: true }));

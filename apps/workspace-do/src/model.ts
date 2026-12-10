@@ -458,7 +458,8 @@ export function createAzureGatewayModel(
 				? context.messages.reduce(
 						(count, message) =>
 							count +
-							(message.role === "user" && Array.isArray(message.content)
+							((message.role === "user" || message.role === "toolResult") &&
+							Array.isArray(message.content)
 								? message.content.filter((part) => part.type === "image").length
 								: 0),
 						0,

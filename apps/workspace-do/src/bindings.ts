@@ -49,6 +49,7 @@ import {
 	type WorkspaceWorkInboxInput,
 } from "@tedix/api-contract/schemas/workspace-work-inbox";
 import type { BindingName } from "./declarations";
+import type { FileReference } from "./attachments";
 import { buildMemoryBinding } from "./memory-binding";
 import type { SqlMemoryAdapter } from "./memory-adapter";
 import {
@@ -104,6 +105,7 @@ export interface BindingDeps {
 		workspaceId: string;
 		filename: string;
 	} | null>;
+	viewOutputImage?: (outputId: string, file: FileReference) => Promise<void>;
 	screenshotLink?: (attachmentId: string) => Promise<string>;
 	runs?: WorkspaceRunPort;
 	linkWork?: (workItemId: string) => Promise<{ workItemId: string }>;
@@ -254,6 +256,21 @@ export function buildWorkspaceBindings(
 			status?: OutputSummary["status"];
 		}) => data.listOutputs(options),
 		get: (outputId: string) => data.getOutput(outputId),
+		viewImage: async (input: { outputId: string }) => {
+			if (typeof input?.outputId !== "string" || !input.outputId)
+				throw new Error("Name the image by its outputId");
+			if (!deps.viewOutputImage)
+				throw new Error(
+					"Output images can only be viewed during a chat code run",
+				);
+			const output = await data.getOutput(input.outputId);
+			if (output?.status !== "active")
+				throw new Error("Output not found or unavailable");
+			const file = output.content?.kind === "document" && output.content.file;
+			if (!file) throw new Error("This Output is not an uploaded image");
+			await deps.viewOutputImage(output.id, file);
+			return { outputId: output.id, title: output.title };
+		},
 		readFileText: async (input: {
 			outputId: string;
 			startLine?: number;
@@ -1047,6 +1064,7 @@ export function buildWorkspaceBindings(
 				duplicate: fileActionWrite,
 				list: { riskTier: "read", blastRadius: "none" },
 				get: { riskTier: "read", blastRadius: "none" },
+				viewImage: { riskTier: "read", blastRadius: "none" },
 				readFileText: { riskTier: "read", blastRadius: "none" },
 				searchFileText: { riskTier: "read", blastRadius: "none" },
 				create: {

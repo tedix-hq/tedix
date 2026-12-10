@@ -825,6 +825,7 @@ export function stepLabel(
 			duplicate: "Duplicating a file",
 			list: "Listing documents and sheets",
 			get: "Reading a document or sheet",
+			viewImage: "Viewing an image",
 			readFileText: "Reading part of an uploaded file",
 			searchFileText: "Searching an uploaded file",
 			create: "Creating a new output",

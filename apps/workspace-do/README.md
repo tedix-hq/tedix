@@ -180,6 +180,12 @@ text says why: a scanned PDF has no readable text (nothing here reads text in
 images). An Office document or PDF without a retained conversion may need
 to be uploaded again.
 
+An agent can also view a PNG, JPEG or WebP Output without attaching it:
+`env.outputs.viewImage({ outputId })` makes the picture available to an
+image-capable model. These pictures and attached images share a limit of
+five images and 8 MiB per model request. Chat history keeps file references;
+the image bytes are loaded for the model request.
+
 ## Surfaces
 
 - RPC through the `InternalEntrypoint` service binding: `sendTurn`,
