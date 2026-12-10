@@ -7,7 +7,12 @@ import { OrganizationPurposeSection } from "./organization-purpose-section";
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
-		organizationPurpose: { getActive: vi.fn(), listRevisions: vi.fn() },
+		organizationPurpose: {
+			getActive: vi.fn(),
+			listRevisions: vi.fn(),
+			createRevision: vi.fn(),
+		},
+		userSettings: { getContext: vi.fn() },
 	},
 }));
 
@@ -104,4 +109,77 @@ it("shows an empty-state message when there is no charter", async () => {
 
 	expect(host.textContent).toContain("No Purpose Charter has been written");
 	expect(osApi.organizationPurpose.listRevisions).not.toHaveBeenCalled();
+});
+
+function mockContext(permissions: string[]) {
+	vi.mocked(osApi.userSettings.getContext).mockResolvedValue({
+		authority: { permissions },
+	} as never);
+}
+
+function setField(label: string, value: string) {
+	const el = document.body.querySelector<
+		HTMLInputElement | HTMLTextAreaElement
+	>(`[aria-label="${label}"]`);
+	if (!el) throw new Error(`No field ${label}`);
+	const proto =
+		el instanceof HTMLTextAreaElement
+			? HTMLTextAreaElement.prototype
+			: HTMLInputElement.prototype;
+	Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, value);
+	el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function button(label: string) {
+	return [...document.body.querySelectorAll("button")].find(
+		(b) => b.textContent === label,
+	);
+}
+
+it("hides the revise control without settings-write access", async () => {
+	mockContext(["settings:read"]);
+	vi.mocked(osApi.organizationPurpose.getActive).mockResolvedValue({
+		charter: charter(1, "active", "First draft"),
+	});
+	vi.mocked(osApi.organizationPurpose.listRevisions).mockResolvedValue({
+		data: [charter(1, "active", "First draft")],
+	});
+	await mount();
+	await settled("No earlier revisions");
+	expect(button("Revise charter")).toBeUndefined();
+});
+
+it("saves a revised charter with a reason", async () => {
+	mockContext(["settings:manage"]);
+	vi.mocked(osApi.organizationPurpose.getActive).mockResolvedValue({
+		charter: charter(1, "active", "First draft"),
+	});
+	vi.mocked(osApi.organizationPurpose.listRevisions).mockResolvedValue({
+		data: [charter(1, "active", "First draft")],
+	});
+	vi.mocked(osApi.organizationPurpose.createRevision).mockResolvedValue(
+		charter(2, "active", "Tightened scope"),
+	);
+	await mount();
+	await vi.waitFor(async () => {
+		await act(async () => {});
+		expect(button("Revise charter")).toBeDefined();
+	});
+	await act(async () => button("Revise charter")?.click());
+	await act(async () => {
+		setField("Purpose", "A sharper purpose for the whole organization.");
+		setField("Principles", "Ship small changes\nReview weekly");
+		setField("Reason for this revision", "Tightened scope");
+	});
+	await act(async () => button("Save revision")?.click());
+	await vi.waitFor(() =>
+		expect(osApi.organizationPurpose.createRevision).toHaveBeenCalledWith(
+			expect.objectContaining({
+				purpose: "A sharper purpose for the whole organization.",
+				principles: ["Ship small changes", "Review weekly"],
+				reviewCadenceDays: 90,
+				revisionReason: "Tightened scope",
+			}),
+		),
+	);
 });
