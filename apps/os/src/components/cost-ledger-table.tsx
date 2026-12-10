@@ -70,7 +70,10 @@ export function CostLedgerTable({
 						</TableHeader>
 						<TableBody>
 							{data.rows.map((row) => {
-								const at = row.createdAt ?? row.snapshotAt;
+								// snapshotAt is when the call happened, and the period and order
+								// use it. createdAt is when the row was stored, in SQLite's
+								// zoneless format, so browsers misread it as local time.
+								const at = row.snapshotAt;
 								return (
 									<TableRow key={row.id}>
 										<TableCell title={absoluteTime(at)}>

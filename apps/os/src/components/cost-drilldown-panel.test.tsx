@@ -23,6 +23,7 @@ vi.mock("@/lib/use-os-preferences", () => ({
 	}),
 }));
 
+import { absoluteTime } from "@/lib/time";
 import { CostDrilldownPanel } from "./cost-drilldown-panel";
 
 const aggregate = (label: string, usd: number) => ({
@@ -145,7 +146,8 @@ describe("CostDrilldownPanel", () => {
 		calls.getBillingLedger.mockResolvedValue(
 			ledger(
 				[
-					ledgerRow("r1"),
+					// Stored an hour after the call, in SQLite's zoneless format.
+					ledgerRow("r1", { createdAt: "2026-12-09 11:00:00" }),
 					ledgerRow("r2", {
 						sessionType: "unattributed",
 						tediName: "",
@@ -169,6 +171,9 @@ describe("CostDrilldownPanel", () => {
 			[...row.querySelectorAll("td")].slice(1).map((td) => td.textContent),
 		);
 		expect(cells[0]).toEqual(["Pricey", "chat", "model-a", "$0.25"]);
+		expect(
+			ledgerSection(container).querySelector("tbody td")!.getAttribute("title"),
+		).toBe(absoluteTime("2026-12-09T10:00:00.000Z"));
 		expect(cells[1]).toEqual([
 			"Unattributed",
 			"gateway",
