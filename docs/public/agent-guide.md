@@ -476,6 +476,23 @@ keep a page load within the session's request budget, the gateway leaves out
 provider model lists and attempt details Computers does not show and sends
 each read compressed. Names of tedis and members appear as IDs.
 
+### Check an app's secret bindings in headless Playwright
+
+The OS Worker must have a test app configured in
+`TEDIX_AGENT_BROWSER_APP_FIXTURE`, as a JSON object with `organizationId`,
+`appId`, `adapterIds` and `secretIds`. Use a dedicated test app with bound and
+unbound app secrets and adapters. Put the configured adapters on the first
+page of the app's adapter list. The runner uses its own gateway credential
+with the app and secret metadata reads and the usual Work session-status read.
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --app-bindings <app-id>
+```
+
+The check opens App Settings and App Tools and waits for bound and unbound
+entries on both pages. It reports gateway execution IDs and checks that
+the secret value and binding write endpoints refuse the browser credential.
+
 ### Check a Workspace Timeline in headless Playwright
 
 A runner can open a Workspace's **Work** panel on the **Timeline**, the same

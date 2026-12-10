@@ -143,7 +143,7 @@ describe("agent Workspace checks", () => {
 		return { gzipBase64: btoa(String.fromCharCode(...new Uint8Array(gzip))) };
 	}
 
-	async function agentToken(organizationId = "acme-org") {
+	async function agentToken(organizationId = "acme-org", target = audience) {
 		return (
 			await exchangeToken({
 				secret: "fictional signing key for the agent check tests",
@@ -154,14 +154,141 @@ describe("agent Workspace checks", () => {
 					expiresAt: Math.floor(Date.now() / 1000) + 300,
 				},
 				actor: "external-agent:agent",
-				audience,
-				allowedAudiences: [audience],
+				audience: target,
+				allowedAudiences: [target],
 				requestedScopes: scope,
 				consentedScopes: scope,
 				actorEntitlement: scope,
 			})
 		).token;
 	}
+
+	it("admits only the configured app pages and binding metadata reads under the agent bearer", async () => {
+		const organizationId = "55555555-5555-4555-8555-555555555555";
+		const appId = "33333333-3333-4333-8333-333333333333";
+		const secretId = "44444444-4444-4444-8444-444444444444";
+		const adapterId = "test-adapter";
+		const token = await agentToken(
+			organizationId,
+			"https://app-fixture-unified.mcp.tedix.dev/mcp",
+		);
+		const gateway = vi.fn(async (request: Request) => {
+			expect(request.headers.get("Authorization")).toBe(`Bearer ${token}`);
+			expect(request.headers.get("Cookie")).toBeNull();
+			const body = (await request.json()) as {
+				id: number;
+				method: string;
+				params: { arguments: { code: string } };
+			};
+			if (body.method === "server/discover")
+				return Response.json({
+					id: body.id,
+					result: { supportedVersions: [MCP_MODERN_PROTOCOL_VERSION] },
+				});
+			const code = body.params.arguments.code;
+			const calls = {
+				[`apps.get_apps_by_id_with_tools(${JSON.stringify({ appId })})`]: {
+					app: {
+						id: appId,
+						organizationId,
+						name: "Test app",
+						slug: "test-app",
+						metadata: { credential: "discarded" },
+					},
+				},
+				[`adapter.list_adapters_using_secret(${JSON.stringify({ secretId, secretScope: "app" })})`]:
+					{
+						adapterIds: [adapterId],
+					},
+				[`adapter.list_adapter_bindings_by_adapter(${JSON.stringify({ adapterId })})`]:
+					{ bindings: [] },
+			};
+			const result = Object.entries(calls).find(([call]) =>
+				code.includes(call),
+			)?.[1];
+			expect(result).toBeDefined();
+			return Response.json({
+				id: body.id,
+				result: {
+					structuredContent: { executionId, result: await packed(result) },
+				},
+			});
+		});
+		const api = vi.fn(async () => Response.json({}));
+		const env = {
+			ASSETS: { fetch: async () => new Response("OS shell") },
+			API_SERVICE: { fetch: api },
+			MCP_SERVICE: { fetch: gateway },
+			TEDIX_AGENT_BROWSER_APP_FIXTURE: JSON.stringify({
+				organizationId,
+				appId,
+				secretIds: [secretId],
+				adapterIds: [adapterId],
+			}),
+		};
+		const resolve = async () => ({
+			provisioned: true,
+			organizationId,
+			descopeTenantId: "tenant-acme",
+		});
+		const call = (
+			path: string,
+			input?: object,
+			fixture = env.TEDIX_AGENT_BROWSER_APP_FIXTURE,
+		) =>
+			handleOsRequest(
+				new Request(`https://app-fixture.os.tedix.dev${path}`, {
+					headers: {
+						Authorization: `Bearer ${token}`,
+						Cookie: "__Host-tedix-os-session=human",
+						Accept: input ? "application/json" : "text/html",
+					},
+					...(input
+						? { method: "POST", body: JSON.stringify({ json: input }) }
+						: {}),
+				}),
+				{ ...env, TEDIX_AGENT_BROWSER_APP_FIXTURE: fixture },
+				resolve,
+			);
+		for (const tab of ["settings", "tools"]) {
+			const response = await call(`/apps/${appId}/${tab}`);
+			expect(response.status).toBe(200);
+			expect(response.headers.get("X-Tedix-Gateway-Execution-Id")).toBe(
+				executionId,
+			);
+		}
+		const app = await call("/api/rpc/apps/getByIdWithTools", { appId });
+		expect(await app.text()).not.toContain("discarded");
+		const usagePath = "/api/rpc/adapterBindings/listAdaptersUsingSecret";
+		const bindingsPath = "/api/rpc/adapterBindings/listByAdapter";
+		expect(
+			await (await call(usagePath, { secretId, secretScope: "app" })).json(),
+		).toEqual({ json: { adapterIds: [adapterId] } });
+		expect(await (await call(bindingsPath, { adapterId })).json()).toEqual({
+			json: { bindings: [] },
+		});
+		gateway.mockClear();
+		expect((await call(`/apps/${secretId}/settings`)).status).toBe(403);
+		expect((await call(`/apps/${appId}/settings`, undefined, "")).status).toBe(
+			403,
+		);
+		expect(
+			(await call("/api/rpc/apps/getByIdWithTools", { appId: secretId }))
+				.status,
+		).toBe(400);
+		expect(
+			(await call(usagePath, { secretId, secretScope: "organization" })).status,
+		).toBe(400);
+		expect(
+			(await call(bindingsPath, { adapterId: "other-adapter" })).status,
+		).toBe(400);
+		expect(
+			(await call("/api/rpc/appSecrets/get", { appId, secretId })).status,
+		).toBe(403);
+		expect((await call("/api/rpc/adapterBindings/set", {})).status).toBe(403);
+		expect(gateway).not.toHaveBeenCalled();
+		expect(api).not.toHaveBeenCalled();
+	});
 
 	it("uses only the agent bearer for fixed Workspace reads and renders an uncached, cookieless page", async () => {
 		const token = await agentToken();

@@ -29,7 +29,7 @@
  * an inventory screen into an oversized response or an incomplete local search.
  */
 
-import { Fragment, useDeferredValue, useId, useState } from "react";
+import { Fragment, useContext, useDeferredValue, useId, useState } from "react";
 import {
 	useMutation,
 	useQueryClient,
@@ -74,6 +74,7 @@ import {
 	AdapterRemoveButton,
 } from "./app-adapter-actions";
 import { osApi } from "@/lib/api";
+import { OsIdentityContext } from "@/lib/os-identity-context";
 import { relativeTime } from "@/lib/time";
 import {
 	APPS_MANAGE_DENIED_REASON,
@@ -805,8 +806,24 @@ function PendingToolReviews({ appId }: { appId: string }) {
 export function AppToolsPage() {
 	const params = useParams({ from: "/_session/_tenant/apps_/$appId" });
 	const appId = params.appId ?? "";
-	const canManage = useCanManageApps();
-	const [addingAdapter, setAddingAdapter] = useState(false);
+	const agent = useContext(OsIdentityContext)?.agentSession === true;
+	const hasManagePermission = useCanManageApps();
+	const canManage = !agent && hasManagePermission;
+	return (
+		<div className="grid gap-6">
+			{!agent && <AppToolInventory appId={appId} canManage={canManage} />}
+			<AppAdapters appId={appId} canManage={canManage} />
+		</div>
+	);
+}
+
+function AppToolInventory({
+	appId,
+	canManage,
+}: {
+	appId: string;
+	canManage: boolean;
+}) {
 	const [gatewayQuery, setGatewayQuery] = useState("");
 	const [gatewayPage, setGatewayPage] = useState(1);
 	const [toolQuery, setToolQuery] = useState("");
@@ -819,11 +836,6 @@ export function AppToolsPage() {
 
 	const tools = useQuery({
 		...toolsQueryOptions,
-		enabled: appId.length > 0,
-		staleTime: 30_000,
-	});
-	const adapters = useQuery({
-		...appAdaptersListQueryOptions(appId),
 		enabled: appId.length > 0,
 		staleTime: 30_000,
 	});
@@ -842,7 +854,6 @@ export function AppToolsPage() {
 	);
 
 	const toolRows = tools.data?.data ?? [];
-	const adapterRows = adapters.data?.data ?? [];
 	const undeclaredToolCount = toolRows.filter((t) => !t.writeCapability).length;
 
 	// `pagination.total` is the exact search result count. `inventoryTotal`
@@ -855,7 +866,7 @@ export function AppToolsPage() {
 	const currentToolPage = Math.min(toolPage, toolPageCount);
 
 	return (
-		<div className="grid gap-6">
+		<>
 			{canManage && <PendingToolReviews appId={appId} />}
 			<PageSection aria-labelledby="app-tools-title">
 				<AppTabHeader
@@ -1081,76 +1092,93 @@ export function AppToolsPage() {
 					</>
 				)}
 			</PageSection>
+		</>
+	);
+}
 
-			<PageSection aria-labelledby="app-adapters-title">
-				<AppTabHeader
-					id="app-adapters-title"
-					title="Adapters"
-					description="Execution adapters available to route tool calls."
-					actions={
+function AppAdapters({
+	appId,
+	canManage,
+}: {
+	appId: string;
+	canManage: boolean;
+}) {
+	const [addingAdapter, setAddingAdapter] = useState(false);
+	const adapters = useQuery({
+		...appAdaptersListQueryOptions(appId),
+		enabled: appId.length > 0,
+		staleTime: 30_000,
+	});
+	const adapterRows = adapters.data?.data ?? [];
+	return (
+		<PageSection aria-labelledby="app-adapters-title">
+			<AppTabHeader
+				id="app-adapters-title"
+				title="Adapters"
+				description="Execution adapters available to route tool calls."
+				actions={
+					<>
+						<Badge variant="secondary">
+							{adapters.data
+								? adapterRows.filter((adapter) => adapter.enabled !== false)
+										.length
+								: "—"}
+						</Badge>
+						<Button
+							size="sm"
+							variant="outline"
+							icon={<Plus size={14} />}
+							title={canManage ? undefined : APPS_MANAGE_DENIED_REASON}
+							disabled={!canManage}
+							onClick={() => setAddingAdapter(true)}
+						>
+							Add adapter
+						</Button>
+					</>
+				}
+			/>
+			<AdapterCreateDialog
+				appId={appId}
+				open={addingAdapter}
+				onOpenChange={setAddingAdapter}
+			/>
+			{adapters.isPending && <AppTabLoading label="Loading adapters" />}
+			{adapters.isError && (
+				<AppTabError title="Adapters are unavailable" query={adapters}>
+					{adapters.error.message}
+				</AppTabError>
+			)}
+			{adapters.data && adapterRows.length === 0 && (
+				<AppTabEmpty
+					icon={<Plugs size={20} />}
+					title="No adapters configured"
+					description="No adapters configured for this app."
+				/>
+			)}
+			{adapterRows.length > 0 && (
+				<AppTabTable
+					label="Adapters"
+					headings={
 						<>
-							<Badge variant="secondary">
-								{adapters.data
-									? adapterRows.filter((adapter) => adapter.enabled !== false)
-											.length
-									: "—"}
-							</Badge>
-							<Button
-								size="sm"
-								variant="outline"
-								icon={<Plus size={14} />}
-								title={canManage ? undefined : APPS_MANAGE_DENIED_REASON}
-								disabled={!canManage}
-								onClick={() => setAddingAdapter(true)}
-							>
-								Add adapter
-							</Button>
+							<TableHead>Adapter</TableHead>
+							<TableHead className="text-right">Priority</TableHead>
+							<TableHead className="text-right">Enabled</TableHead>
+							<TableHead className="text-right">
+								<span className="sr-only">Remove</span>
+							</TableHead>
 						</>
 					}
-				/>
-				<AdapterCreateDialog
-					appId={appId}
-					open={addingAdapter}
-					onOpenChange={setAddingAdapter}
-				/>
-				{adapters.isPending && <AppTabLoading label="Loading adapters" />}
-				{adapters.isError && (
-					<AppTabError title="Adapters are unavailable" query={adapters}>
-						{adapters.error.message}
-					</AppTabError>
-				)}
-				{adapters.data && adapterRows.length === 0 && (
-					<AppTabEmpty
-						icon={<Plugs size={20} />}
-						title="No adapters configured"
-						description="No adapters configured for this app."
-					/>
-				)}
-				{adapterRows.length > 0 && (
-					<AppTabTable
-						label="Adapters"
-						headings={
-							<>
-								<TableHead>Adapter</TableHead>
-								<TableHead className="text-right">Priority</TableHead>
-								<TableHead className="text-right">Enabled</TableHead>
-								<TableHead className="text-right">
-									<span className="sr-only">Remove</span>
-								</TableHead>
-							</>
-						}
-					>
-						{adapterRows.map((adapter) => (
-							<AdapterRow
-								key={adapter.id}
-								adapter={adapter}
-								appId={appId}
-								canManage={canManage}
-							/>
-						))}
-					</AppTabTable>
-				)}
-			</PageSection>
-		</div>
+				>
+					{adapterRows.map((adapter) => (
+						<AdapterRow
+							key={adapter.id}
+							adapter={adapter}
+							appId={appId}
+							canManage={canManage}
+						/>
+					))}
+				</AppTabTable>
+			)}
+		</PageSection>
 	);
 }

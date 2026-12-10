@@ -43,10 +43,12 @@ import {
 } from "./auth/agent-browser-work";
 import { handleAgentBrowserChat } from "./auth/agent-browser-chat";
 import {
+	agentAppDocument,
 	agentSidebarDocument,
 	agentWorkspaceDocument,
 	handleAgentBrowserPage,
 	isAgentPageRead,
+	parseAgentAppFixture,
 } from "./auth/agent-browser-pages";
 import { handleTediConsole } from "./auth/tedi-console";
 import {
@@ -145,6 +147,7 @@ export interface OsRouterEnv extends OsSessionBrokerEnv {
 	 * subrequest), not the MCP worker.
 	 */
 	readonly MCP_SERVICE?: FetcherLike;
+	readonly TEDIX_AGENT_BROWSER_APP_FIXTURE?: string;
 	readonly TEDIX_LOCAL_DEMO_ENABLED?: string;
 	/**
 	 * Service binding to the workspace objects worker (`apps/workspace-do`,
@@ -1219,6 +1222,13 @@ export async function handleOsRequest(
 	// into a human cookie or let an agent request fall through to a human RPC.
 	const authorization = request.headers.get("Authorization");
 	const agentClaims = authorization ? agentBrowserClaims(authorization) : null;
+	const configuredFixture = agentClaims
+		? parseAgentAppFixture(env.TEDIX_AGENT_BROWSER_APP_FIXTURE)
+		: null;
+	const appFixture =
+		configuredFixture?.organizationId === hostOrganizationId
+			? configuredFixture
+			: null;
 	const chatDocument =
 		(url.pathname === "/chat" || url.pathname === "/chat/") &&
 		isDocumentNavigation(request);
@@ -1232,7 +1242,9 @@ export async function handleOsRequest(
 		? { sidebar: sidebarPage }
 		: workspacePage
 			? { workspaceId: workspacePage }
-			: null;
+			: isDocumentNavigation(request)
+				? agentAppDocument(url, appFixture)
+				: null;
 	const agentDocument = Boolean(
 		agentClaims &&
 		agentGateway &&
@@ -1257,7 +1269,7 @@ export async function handleOsRequest(
 					agentGateway,
 					"document",
 				)
-			: pageDocument || isAgentPageRead(url)
+			: pageDocument || isAgentPageRead(url, appFixture)
 				? await handleAgentBrowserPage(
 						request,
 						url,
@@ -1265,6 +1277,7 @@ export async function handleOsRequest(
 						agentClaims,
 						agentGateway,
 						pageDocument,
+						appFixture,
 					)
 				: await handleAgentBrowserWork(
 						request,

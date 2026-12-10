@@ -27,6 +27,31 @@ export function agentSidebarDocument(url: URL): OsSidebarPage | null {
 }
 
 const uuid = z.uuid();
+const appFixture = z.strictObject({
+	organizationId: uuid,
+	appId: uuid,
+	adapterIds: z.array(z.string().min(1)).min(1).max(50),
+	secretIds: z.array(uuid).min(1).max(50),
+});
+export type AgentAppFixture = z.infer<typeof appFixture>;
+
+export function parseAgentAppFixture(value: string | undefined) {
+	try {
+		return value ? appFixture.parse(JSON.parse(value)) : null;
+	} catch {
+		return null;
+	}
+}
+
+export function agentAppDocument(url: URL, fixture: AgentAppFixture | null) {
+	return fixture &&
+		!url.search &&
+		(url.pathname === `/apps/${fixture.appId}/settings` ||
+			url.pathname === `/apps/${fixture.appId}/tools`)
+		? { appId: fixture.appId }
+		: null;
+}
+
 const workspaceDocument = /^\/workspace\/([^/]+)$/;
 const workspaceSearch: Record<string, (value: string) => boolean> = {
 	pane: (value) => value === "work",
@@ -53,7 +78,8 @@ export function agentWorkspaceDocument(url: URL): string | null {
 /** A page an agent may open: a sidebar page or a Workspace's Work panel. */
 export type AgentPageDocument =
 	| { sidebar: OsSidebarPage }
-	| { workspaceId: string };
+	| { workspaceId: string }
+	| { appId: string };
 
 // These run inside the gateway sandbox. A gateway result arrives in pages of
 // about 12,000 characters, each a separate call against the agent's
@@ -84,6 +110,109 @@ async function contractInput(schema: { validate: Validate }, raw: unknown) {
 	const validated = await schema.validate(raw);
 	if (validated.issues) throw new Error("Invalid page read");
 	return (validated.value ?? {}) as Record<string, unknown>;
+}
+
+const appDetailPath = "/api/rpc/apps/getByIdWithTools";
+const appAdaptersPath = "/api/rpc/appAdapters/list";
+const appSecretsPath = "/api/rpc/appSecrets/list";
+const usagePath = "/api/rpc/adapterBindings/listAdaptersUsingSecret";
+const bindingsPath = "/api/rpc/adapterBindings/listByAdapter";
+const fixturePaths = new Set([
+	appDetailPath,
+	appAdaptersPath,
+	appSecretsPath,
+	usagePath,
+	bindingsPath,
+]);
+
+const appIdentity = z.object({
+	app: z
+		.object({
+			id: uuid,
+			organizationId: uuid,
+			name: z.string(),
+			slug: z.string(),
+		})
+		.nullable(),
+});
+
+async function fixtureRead(
+	path: string,
+	fixture: AgentAppFixture,
+): Promise<Read> {
+	const { appId, adapterIds, secretIds } = fixture;
+	const allowedApp = z.strictObject({ appId: z.literal(appId) });
+	const read = (
+		tool: string,
+		input: z.ZodType,
+		output: { "~standard": { validate: Validate } },
+		keep: string,
+	): Read => ({
+		tool,
+		input: (raw) => contractInput(input["~standard"], raw),
+		output: output["~standard"].validate,
+		keep,
+	});
+
+	switch (path) {
+		case appDetailPath:
+			return read(
+				"apps.get_apps_by_id_with_tools",
+				allowedApp,
+				appIdentity,
+				`({ app }) => ({ app: app && { id: app.id, organizationId: app.organizationId, name: app.name, slug: app.slug } })`,
+			);
+		case appAdaptersPath: {
+			const { appAdaptersContract } =
+				await import("@tedix/api-contract/contracts/app-adapters");
+			return read(
+				"app_config.list_app_adapters",
+				allowedApp.extend({
+					offset: z.literal(0).optional(),
+				}),
+				appAdaptersContract.list["~orpc"].outputSchemas![0]!,
+				`({ data, pagination }) => ({ data: data.filter(row => row.appId === ${JSON.stringify(appId)} && ${JSON.stringify(adapterIds)}.includes(row.id)), pagination: { ...pagination, hasMore: false } })`,
+			);
+		}
+		case appSecretsPath: {
+			const { SecretsListResponseSchema } =
+				await import("@tedix/api-contract/contracts/secrets");
+			return read(
+				"app_config.list_app_secrets",
+				allowedApp,
+				SecretsListResponseSchema,
+				`({ data, pagination }) => ({ data: data.filter(row => ${JSON.stringify(secretIds)}.includes(row.id)).map(row => ({ id: row.id, name: row.name, hint: null, keyVersion: row.keyVersion, createdBy: null, createdAt: row.createdAt, updatedAt: row.updatedAt })), pagination })`,
+			);
+		}
+		case usagePath: {
+			const { adapterBindingsContract } =
+				await import("@tedix/api-contract/contracts/adapter-bindings");
+			return read(
+				"adapter.list_adapters_using_secret",
+				z.strictObject({
+					secretId: z.literal(secretIds),
+					secretScope: z.literal("app"),
+				}),
+				adapterBindingsContract.listAdaptersUsingSecret["~orpc"]
+					.outputSchemas![0]!,
+				`({ adapterIds }) => ({ adapterIds: adapterIds.filter(id => ${JSON.stringify(adapterIds)}.includes(id)) })`,
+			);
+		}
+		case bindingsPath: {
+			const { adapterBindingsContract } =
+				await import("@tedix/api-contract/contracts/adapter-bindings");
+			return read(
+				"adapter.list_adapter_bindings_by_adapter",
+				z.strictObject({
+					adapterId: z.literal(adapterIds),
+				}),
+				adapterBindingsContract.listByAdapter["~orpc"].outputSchemas![0]!,
+				`({ bindings }) => ({ bindings: bindings.filter(row => row.appId === ${JSON.stringify(appId)} && row.secretScope === "app" && ${JSON.stringify(secretIds)}.includes(row.secretId)).map(row => ({ id: row.id, adapterId: row.adapterId, appId: row.appId, configPath: row.configPath, secretId: row.secretId, secretScope: row.secretScope, secretName: row.secretName, secretHint: null, createdAt: row.createdAt, updatedAt: row.updatedAt })) })`,
+			);
+		}
+		default:
+			throw new Error("Unknown fixture read");
+	}
 }
 
 /** The OS RPCs these pages make, each mapped to one gateway read. */
@@ -285,8 +414,14 @@ async function unpackResult(value: unknown): Promise<unknown> {
 }
 
 /** Whether this is one of the reads an agent page makes. */
-export function isAgentPageRead(url: URL): boolean {
-	return readPaths.has(url.pathname);
+export function isAgentPageRead(
+	url: URL,
+	fixture?: AgentAppFixture | null,
+): boolean {
+	return (
+		readPaths.has(url.pathname) ||
+		Boolean(fixture && !url.search && fixturePaths.has(url.pathname))
+	);
 }
 
 /**
@@ -302,8 +437,9 @@ export async function handleAgentBrowserPage(
 	claims: NonNullable<ReturnType<typeof agentBrowserClaims>>,
 	gateway?: AgentBrowserGateway,
 	document: AgentPageDocument | null = null,
+	fixture: AgentAppFixture | null = null,
 ): Promise<Response> {
-	if (!document && !isAgentPageRead(url))
+	if (!document && !isAgentPageRead(url, fixture))
 		return failure(403, "FORBIDDEN", "This agent browser path is not allowed.");
 	if (!gateway || !matchesAgentBrowserGateway(claims, gateway))
 		return failure(
@@ -318,14 +454,17 @@ export async function handleAgentBrowserPage(
 	)
 		return failure(405, "METHOD_NOT_SUPPORTED", "Expected a page read.");
 
-	const reads = await pageReads();
-	const read = reads.get(
-		!document
-			? url.pathname
+	const path = !document
+		? url.pathname
+		: "appId" in document
+			? appDetailPath
 			: "sidebar" in document
 				? "/api/rpc/osWorkspaces/gadgets/workApps"
-				: "/api/rpc/osWorkspaces/workspaces/get",
-	)!;
+				: "/api/rpc/osWorkspaces/workspaces/get";
+	const read =
+		fixture && fixturePaths.has(path)
+			? await fixtureRead(path, fixture)
+			: (await pageReads()).get(path)!;
 	let code: string;
 	try {
 		const input = !read.input
@@ -333,9 +472,11 @@ export async function handleAgentBrowserPage(
 			: await read.input(
 					!document
 						? await readAgentBrowserRpcInput(request, url)
-						: "sidebar" in document
-							? { limit: 1, sidebar: document.sidebar }
-							: { workspaceId: document.workspaceId },
+						: "appId" in document
+							? { appId: document.appId }
+							: "sidebar" in document
+								? { limit: 1, sidebar: document.sidebar }
+								: { workspaceId: document.workspaceId },
 				);
 		const call = `await ${read.tool}(${JSON.stringify(input)})`;
 		const keep =
@@ -363,6 +504,16 @@ export async function handleAgentBrowserPage(
 			"Cache-Control": "private, no-store",
 			"X-Tedix-Gateway-Execution-Id": result.executionId,
 		};
+		if (fixture && path === appDetailPath) {
+			const { app } = appIdentity.parse(validated.value);
+			if (
+				app?.id !== fixture.appId ||
+				app.organizationId !== gateway.organizationId
+			)
+				return failure(404, "NOT_FOUND", "Test app not found.");
+			if (!document)
+				return Response.json({ json: { app, tools: [] } }, { headers });
+		}
 		if (document && "workspaceId" in document) {
 			const { workspace } = openedWorkspace.parse(validated.value);
 			if (

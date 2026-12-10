@@ -16,7 +16,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import type { App } from "@tedix/api-contract/schemas/app";
 import { Key, Trash } from "@phosphor-icons/react";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useContext, useState, type ReactNode } from "react";
 import { LoadingArea } from "@/components/loading-area";
 import { toast } from "@/components/kumo/toast";
 import * as z from "zod";
@@ -81,6 +81,7 @@ import {
 	osQueryKeys,
 } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
+import { OsIdentityContext } from "@/lib/os-identity-context";
 
 const McpOAuthSettings = lazy(() =>
 	import("@/components/app-mcp-oauth-settings").then((mod) => ({
@@ -127,6 +128,19 @@ const APP_SETTINGS_SECTION_ITEMS = [
 export function AppSettingsPage() {
 	const params = useParams({ from: "/_session/_tenant/apps_/$appId" });
 	const appId = params.appId ?? "";
+	const agent = useContext(OsIdentityContext)?.agentSession === true;
+	if (agent) {
+		return (
+			<Grid gap="none" className="gap-tedix-section">
+				<AppTabHeader title="Settings" />
+				<SecretsSection appId={appId} readOnly />
+			</Grid>
+		);
+	}
+	return <AppSettings appId={appId} />;
+}
+
+function AppSettings({ appId }: { appId: string }) {
 	const canManage = useCanManageApps();
 
 	const detail = useQuery({
@@ -504,8 +518,15 @@ function StaleReadNotice({
 // SECRETS SECTION
 // =============================================================================
 
-function SecretsSection({ appId }: { appId: string }) {
-	const canManageSecrets = useCanManageSecrets();
+function SecretsSection({
+	appId,
+	readOnly = false,
+}: {
+	appId: string;
+	readOnly?: boolean;
+}) {
+	const hasManagePermission = useCanManageSecrets();
+	const canManageSecrets = !readOnly && hasManagePermission;
 	const secrets = useQuery({
 		...appSecretsListQueryOptions(appId),
 		enabled: appId.length > 0,
