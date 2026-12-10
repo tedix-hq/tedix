@@ -1135,6 +1135,31 @@ export const workItemRelationsQueryOptions = (
 ) =>
 	osQuery.workItems.listRelations.queryOptions({ input: { ...scope, limit } });
 
+/** Verification results (completed, reopened, would-block) for a window of up to 90 days. */
+export const workVerificationOutcomesQueryOptions = (window: {
+	since: string;
+	until: string;
+}) => osQuery.workItems.getVerificationOutcomes.queryOptions({ input: window });
+
+/** Settled Attempt outcomes per task kind for a window. */
+export const workAttemptOutcomesQueryOptions = (window: {
+	since: string;
+	until: string;
+}) =>
+	osQuery.workItems.getAttemptOutcomeSummary.queryOptions({
+		input: { ...window, limit: 1000 },
+	});
+
+/** Latest failed or rejected Attempts, newest first, each carrying its Work item. */
+export const workFailedAttemptsQueryOptions = (limit = 20) =>
+	osQuery.workItems.listAttemptProjection.queryOptions({
+		input: {
+			outcomes: ["failed", "rejected"],
+			includeLaneState: false,
+			limit,
+		},
+	});
+
 /** Coherence report: duplicates, idle accepted work, naming and expired runs. */
 export const workGraphHealthQueryOptions = () =>
 	osQuery.workItems.getWorkGraphHealth.queryOptions({ input: {} });
