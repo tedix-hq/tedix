@@ -14,6 +14,7 @@ import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { formatCount } from "@/lib/format";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 
 type Provisioning = NonNullable<OsBlueprintDefinition["provisioning"]>;
@@ -280,16 +281,14 @@ export function BlueprintProvisioningApply({
 			{previewPlan.isError && (
 				<Alert variant="destructive">
 					<AlertTitle>Couldn't preview the plan</AlertTitle>
-					<AlertDescription>
-						{(previewPlan.error as Error).message}
-					</AlertDescription>
+					<AlertDescription>{errorMessage(previewPlan.error)}</AlertDescription>
 				</Alert>
 			)}
 			{currentPreview && <PlanPreview preview={currentPreview} />}
 			{apply.isError && (
 				<Alert variant="destructive">
 					<AlertTitle>Couldn't apply the plan</AlertTitle>
-					<AlertDescription>{(apply.error as Error).message}</AlertDescription>
+					<AlertDescription>{errorMessage(apply.error)}</AlertDescription>
 				</Alert>
 			)}
 			{apply.isSuccess && (
