@@ -17,6 +17,12 @@
  * in the identity provider, which `userHoldsPermission` also honors. We cannot
  * read another user's token, so the footnote says so rather than implying this
  * list is exhaustive.
+ *
+ * It also lists the MCP capability scopes those permissions grant, through the
+ * same `BROWSER_MCP_PERMISSION_POLICY` the API uses for a member's browser
+ * session, with the descriptions from `members.listCapabilityScopes`. The
+ * member is re-read with `members.getMember` so a role changed since the list
+ * loaded is reflected.
  */
 
 import type { MemberRole } from "@tedix/api-contract/schemas/organization";
@@ -29,6 +35,8 @@ import {
 	ROLE_METADATA,
 	TENANT_GRANTABLE_PERMISSIONS,
 } from "@tedix/auth/rbac";
+import { useQuery } from "@tanstack/react-query";
+import { browserMcpScopes } from "@tedix/auth/browser-mcp-scopes";
 import { useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -42,6 +50,10 @@ import {
 } from "@/components/kumo/dialog";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import {
+	capabilityScopesQueryOptions,
+	memberQueryOptions,
+} from "@/lib/os-query-options";
 
 const GROUP_LABELS: Record<PermissionGroup, string> = {
 	apps: "Apps",
@@ -62,12 +74,14 @@ interface MemberAccessSubject {
 
 export function MemberAccessDialog({
 	member,
+	organizationId,
 	onClose,
 	canManage,
 	onSave,
 	isSaving,
 }: {
 	member: MemberAccessSubject | null;
+	organizationId: string;
 	onClose: () => void;
 	/** Whether the viewer may edit overrides (`team:manage`). */
 	canManage: boolean;
@@ -83,23 +97,30 @@ export function MemberAccessDialog({
 			member={member}
 			onClose={onClose}
 			onSave={onSave}
+			organizationId={organizationId}
 		/>
 	);
 }
 
 function MemberAccessDialogBody({
-	member,
+	member: listedMember,
+	organizationId,
 	onClose,
 	canManage,
 	onSave,
 	isSaving,
 }: {
 	member: MemberAccessSubject;
+	organizationId: string;
 	onClose: () => void;
 	canManage: boolean;
 	onSave: (memberId: string, permissions: Permission[]) => void;
 	isSaving: boolean;
 }) {
+	const memberQuery = useQuery(
+		memberQueryOptions({ organizationId, memberId: listedMember.id }),
+	);
+	const member: MemberAccessSubject = memberQuery.data?.data ?? listedMember;
 	const role = ROLE_METADATA[member.role];
 	const permissions = describeRolePermissions(member.role);
 	const roleGrants = new Set<Permission>(
@@ -253,6 +274,11 @@ function MemberAccessDialogBody({
 						</div>
 					) : null}
 
+					<CapabilityScopesSection
+						organizationId={organizationId}
+						permissions={[...roleGrants, ...(member.customPermissions ?? [])]}
+					/>
+
 					<Text className="leading-relaxed" role="label" tone="secondary">
 						Change the baseline by changing the role. Permissions granted
 						directly in the identity provider are honored by the API but are not
@@ -261,5 +287,68 @@ function MemberAccessDialogBody({
 				</div>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+/** The MCP capability scopes a member's role and saved overrides grant. */
+function CapabilityScopesSection({
+	organizationId,
+	permissions,
+}: {
+	organizationId: string;
+	permissions: readonly Permission[];
+}) {
+	const scopesQuery = useQuery(capabilityScopesQueryOptions(organizationId));
+	const held = new Set<Permission>(permissions);
+	const granted = new Set<string>(
+		browserMcpScopes((permission) => held.has(permission)),
+	);
+	const scopes = (scopesQuery.data?.data ?? []).filter((entry) =>
+		granted.has(entry.scope),
+	);
+
+	return (
+		<section aria-label="Capability scopes">
+			<Text as="h3" className="mb-1" weight="medium">
+				Capability scopes
+			</Text>
+			<Text className="mb-2" role="label" tone="secondary">
+				The MCP scopes these permissions grant in Tedix OS. An app or agent this
+				member connects gets only the scopes they approve for it.
+			</Text>
+			{scopesQuery.isPending ? (
+				<Text role="body" tone="secondary">
+					Loading capability scopes…
+				</Text>
+			) : scopesQuery.isError ? (
+				<Text role="body" tone="error">
+					Capability scopes could not be loaded.
+				</Text>
+			) : scopes.length === 0 ? (
+				<Text role="body" tone="secondary">
+					These permissions grant no capability scopes.
+				</Text>
+			) : (
+				<Surface className="max-h-80 overflow-y-auto p-3">
+					<ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+						{scopes.map((entry) => (
+							<li key={entry.scope}>
+								<div className="flex flex-wrap items-baseline gap-2">
+									<Text as="span" weight="medium">
+										{entry.label}
+									</Text>
+									<Text as="code" role="label" tone="secondary">
+										{entry.scope}
+									</Text>
+								</div>
+								<Text role="label" tone="secondary">
+									{entry.description}
+								</Text>
+							</li>
+						))}
+					</ul>
+				</Surface>
+			)}
+		</section>
 	);
 }

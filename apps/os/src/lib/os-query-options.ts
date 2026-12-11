@@ -1721,6 +1721,18 @@ export const membersListQueryOptions = (
 	input: ClientInput<typeof osApi.members.listMembers>,
 ) => osQuery.members.listMembers.queryOptions({ input });
 
+/** One member's live role and saved permission overrides. */
+export const memberQueryOptions = (
+	input: ClientInput<typeof osApi.members.getMember>,
+) => osQuery.members.getMember.queryOptions({ input });
+
+/** The exact MCP capability scopes and what each permits. */
+export const capabilityScopesQueryOptions = (organizationId: string) =>
+	osQuery.members.listCapabilityScopes.queryOptions({
+		input: { organizationId },
+		staleTime: Number.POSITIVE_INFINITY,
+	});
+
 /** Read-only D1 vs Descope membership comparison for admins. */
 export const membershipReconciliationQueryOptions = (
 	input: ClientInput<typeof osApi.members.getMembershipReconciliation>,
@@ -2449,6 +2461,7 @@ export const osQueryKeys = {
 	homeMessages: () => osQuery.kernelRuntime.readMessages.key({ type: "query" }),
 	homeRunSet: () => osQuery.kernelRuntime.readRunSet.key({ type: "query" }),
 	members: () => osQuery.members.listMembers.key({ type: "query" }),
+	member: () => osQuery.members.getMember.key({ type: "query" }),
 	modelCatalog: () => osQuery.modelCatalog.key({ type: "query" }),
 	outputs: () => osQuery.osWorkspaces.outputs.key({ type: "query" }),
 	/** Connected sources: an uploaded file leaves them when its Output is archived. */

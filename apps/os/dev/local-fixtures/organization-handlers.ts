@@ -420,6 +420,37 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 			),
 			input,
 		),
+	"members/getMember": (input: {
+		organizationId: string;
+		memberId: string;
+	}) => {
+		const member = TEAM_MEMBERS.find(
+			(row) =>
+				row.id === input.memberId &&
+				row.organizationId === input.organizationId,
+		);
+		if (!member) throw new RpcError("NOT_FOUND", "Member not found");
+		return { data: member };
+	},
+	// A sample of the real catalog; the Vite config loads these fixtures in
+	// Node, which cannot import the shared scope catalog.
+	"members/listCapabilityScopes": () => ({
+		data: [
+			["mcp:tedis.read", "List and read tedis."],
+			["mcp:tedis.write", "Create and update tedis."],
+			["mcp:apps.read", "List and read apps and their tools."],
+			["mcp:apps.write", "Install and configure apps."],
+			["mcp:work.read", "Read Work items and their history."],
+			["mcp:work.write", "Create and update Work items."],
+			["mcp:work.admin", "Accept, cancel and complete Work items."],
+			["mcp:settings.admin", "Manage organization settings and members."],
+		].map(([scope = "", description = ""]) => ({
+			scope,
+			label: scope.replace("mcp:", "").replace(".", " "),
+			description,
+			humanOnly: scope.startsWith("mcp:settings."),
+		})),
+	}),
 	"members/suspendAgentSeat": (input: {
 		organizationId: string;
 		memberId: string;

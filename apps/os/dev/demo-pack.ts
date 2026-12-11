@@ -979,6 +979,11 @@ export function applyDemoPack(
 	h["workApprovals/listInbox"] = empty;
 	h["tediApprovals/list"] = () => page([]);
 	h["members/listMembers"] = () => page(members);
+	h["members/getMember"] = (input: { memberId: string }) => {
+		const member = members.find((row) => row.id === input.memberId);
+		if (!member) throw new Error("Member not found");
+		return { data: member };
+	};
 	h["userProfile/getMine"] = () => ({
 		welcomeCompleted: true,
 		revision: 1,

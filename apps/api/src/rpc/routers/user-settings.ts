@@ -33,7 +33,11 @@ import {
 	OS_PREFERENCES_NAMESPACE,
 } from "@tedix/api-contract/schemas/user-settings";
 import { OrganizationOsThemeSchema } from "@tedix/api-contract/schemas/os-theme";
-import { ALL_PERMISSIONS, type Permission } from "@tedix/auth/rbac";
+import {
+	BROWSER_MCP_POLICY_VERSION,
+	browserMcpScopes,
+} from "@tedix/auth/browser-mcp-scopes";
+import { ALL_PERMISSIONS } from "@tedix/auth/rbac";
 import { getActivePurposeCharter } from "@tedix/db/queries/organization-purpose";
 import {
 	getOrganizationOsTheme,
@@ -108,56 +112,18 @@ export function callerAuthority(context: BaseContext): OsCallerAuthority {
 	};
 }
 
-/**
- * Explicit, versioned human-permission -> browser MCP capability policy.
- *
- * This is deliberately not a role mapping: every entry is evaluated through
- * `userHoldsPermission`, the same tenant-aware predicate used by API guards.
- * A browser session receives only these named tenant capabilities, never a
- * wildcard, and the MCP edge still resolves the exact scopes required by each
- * tool on every call.
- */
-const BROWSER_MCP_PERMISSION_POLICY = {
-	"mcp:tedis.read": ["tedis:read"],
-	"mcp:tedis.write": ["tedis:update", "tedis:create"],
-	"mcp:apps.read": ["apps:read"],
-	"mcp:apps.write": ["apps:update", "apps:create"],
-	"mcp:memory.read": ["tedis:read"],
-	"mcp:memory.write": ["tedis:update"],
-	"mcp:memory.admin": ["os:approve", "settings:manage"],
-	"mcp:skills.read": ["tedis:read"],
-	"mcp:skills.write": ["tedis:update"],
-	"mcp:content.read": ["apps:read"],
-	"mcp:content.write": ["apps:update"],
-	"mcp:catalog.read": ["apps:read"],
-	"mcp:catalog.write": ["apps:update", "catalog:manage"],
-	"mcp:observe.read": ["analytics:read"],
-	"mcp:messaging.read": ["tedis:read"],
-	"mcp:messaging.write": ["tedis:update"],
-	"mcp:settings.read": ["settings:manage"],
-	"mcp:settings.write": ["settings:manage"],
-	"mcp:settings.admin": ["settings:manage"],
-	"mcp:work.read": ["os:read", "settings:manage"],
-	"mcp:work.write": ["os:author", "os:run", "settings:manage"],
-	"mcp:work.admin": ["os:admin", "os:approve", "settings:manage"],
-} as const satisfies Partial<
-	Record<McpGranularCapabilityScopeName, readonly Permission[]>
->;
-
 export function browserMcpAuthorization(context: BaseContext): {
-	policyVersion: 1;
+	policyVersion: typeof BROWSER_MCP_POLICY_VERSION;
 	scopes: McpGranularCapabilityScopeName[];
 } {
-	if (context.authType !== "user") return { policyVersion: 1, scopes: [] };
 	return {
-		policyVersion: 1,
-		scopes: Object.entries(BROWSER_MCP_PERMISSION_POLICY)
-			.filter(([, permissions]) =>
-				permissions.some((permission) =>
-					userHoldsPermission(context, permission),
-				),
-			)
-			.map(([scope]) => scope as McpGranularCapabilityScopeName),
+		policyVersion: BROWSER_MCP_POLICY_VERSION,
+		scopes:
+			context.authType === "user"
+				? browserMcpScopes((permission) =>
+						userHoldsPermission(context, permission),
+					)
+				: [],
 	};
 }
 

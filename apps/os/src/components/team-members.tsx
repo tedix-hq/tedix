@@ -493,7 +493,10 @@ function TeamMembersPanelBody({
 	});
 
 	function invalidateMembers() {
-		return queryClient.invalidateQueries({ queryKey: osQueryKeys.members() });
+		return Promise.all([
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.members() }),
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.member() }),
+		]);
 	}
 
 	const permissionsMutation = useMutation({
@@ -855,6 +858,7 @@ function TeamMembersPanelBody({
 				canManage={canManage}
 				isSaving={permissionsMutation.isPending}
 				member={memberToAudit}
+				organizationId={organizationId}
 				onClose={() => setMemberToAudit(null)}
 				onSave={(memberId, permissions) =>
 					permissionsMutation.mutate({ memberId, permissions })
