@@ -40,6 +40,7 @@ import { dispatchRequestsDirectory } from "./lane-dispatch-wake";
 import { writeWorkspaceCredentials } from "./credential-store";
 import { CliReadError } from "./hooks/hook-io";
 import { beginFileLock } from "./local-file-lock";
+import { refusalSentence } from "../../../scripts/dev/push-gate-failure";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
 const dirs: string[] = [];
@@ -2080,6 +2081,71 @@ describe("structured dispatcher outcomes", () => {
 		expect(f.events.some((e) => e.verb === "approval-audit-list")).toBe(false);
 		expect(f.events.some(requestsCompletion)).toBe(false);
 	});
+});
+
+describe("push conflict recovery", () => {
+	it.each([
+		{ reason: "conflict", turns: 2, recovered: true },
+		{ reason: "conflict", turns: 3, recovered: false },
+		{ reason: "replaced-history", turns: 1, recovered: false },
+	] as const)(
+		"$reason settles after $turns turn(s), recovered $recovered",
+		async ({ reason, turns, recovered }) => {
+			const f = fixture();
+			f.items.splice(1);
+			f.items[0]!.workKind = "coding";
+			const result = completedResult(f.items[0]!);
+			f.control.codexResultFile = JSON.stringify({
+				...result,
+				outcome: "incomplete",
+				remaining: refusalSentence({ reason }),
+			});
+			const sessions: string[] = [];
+			f.control.duringTurn = ({ sessionKey }) => {
+				sessions.push(sessionKey);
+			};
+			await f.dispatcher.tick();
+			for (let turn = 1; turn <= turns; turn++) {
+				await until(() => f.releases.length === turn);
+				if (turn > 1) {
+					expect(f.briefs[turn - 1]).toContain("rebase your existing commits");
+					expect(f.briefs[turn - 1]).toContain("run bun run push again");
+					expect(
+						f.events.filter((event) => event.verb === "settle"),
+					).toHaveLength(0);
+				}
+				if (recovered && turn === turns) {
+					f.control.commits = ["b".repeat(40)];
+					f.control.codexResultFile = JSON.stringify({
+						...result,
+						outcome: "landed_unverified",
+						unverified: "Awaiting live verification",
+					});
+				}
+				f.releases[turn - 1]!();
+			}
+			await f.dispatcher.drain();
+			expect(sessions).toHaveLength(turns);
+			expect(new Set(sessions).size).toBe(1);
+			expect(
+				f.events.filter(
+					(event) => event.args[4] === "work" && event.verb === "start",
+				),
+			).toHaveLength(1);
+			const settlements = f.events.filter((event) => event.verb === "settle");
+			expect(settlements).toHaveLength(1);
+			const settle = settlements[0]!;
+			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
+				recovered ? "landed_unverified" : "rejected",
+			);
+			if (!recovered)
+				expect(settle.input?.metadata).toMatchObject(
+					reason === "conflict"
+						? { failureCategory: "push_conflict", failureClass: "environment" }
+						: { failureCategory: "agent_gave_up", failureClass: "task" },
+				);
+		},
+	);
 });
 
 describe("stale hold recovery", () => {
