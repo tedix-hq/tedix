@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { readMemory } from "./memory";
+import { readMemory, readMemoryRevisions } from "./memory";
+import { parseOptions } from "./options";
 import type { NativeToolContext } from "./work";
 
 function fixture(
@@ -141,4 +142,45 @@ test("memory domains reads the organization domain list", async () => {
 	expect(await readMemory({ ...ctx, json: false })).toBe(
 		"Orchard  Seasonal operations",
 	);
+});
+
+test("memory revisions forwards the limit and renders recent revisions as text or JSON", async () => {
+	const revision = {
+		factId: "guide",
+		factPreview: "Current guide",
+		revisionId: "guide-v2",
+		revision: 2,
+		writtenAt: "2026-12-11T12:02:00Z",
+		actorId: "guide-editor",
+		actorKind: "user",
+		source: "memory_graph_review",
+	};
+	const client = {
+		runCode: async (source: string) => {
+			expect(source).toBe(
+				'async () => await home.list_memory_revisions({"limit":5})',
+			);
+			return { revisions: [revision] };
+		},
+	};
+	const { command, options } = parseOptions([
+		"-w",
+		"connect",
+		"memory",
+		"revisions",
+		"--limit",
+		"5",
+	]);
+	expect(command).toBe("memory");
+	const args = options.positionals ?? [];
+	expect(await readMemoryRevisions(client, args, options)).toContain(
+		'2026-12-11T12:02:00Z  user guide-editor  memory_graph_review  guide #2  "Current guide"',
+	);
+	expect(
+		JSON.parse(
+			await readMemoryRevisions(client, args, { ...options, json: true }),
+		),
+	).toEqual({
+		revisions: [revision],
+	});
 });

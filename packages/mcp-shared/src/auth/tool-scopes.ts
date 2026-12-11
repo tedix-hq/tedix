@@ -67,6 +67,8 @@ const RPC_ENDPOINT_CAPABILITY_SCOPES: Record<string, string> = {
 	"skills/withdrawWorkspaceDraftProposal": "mcp:skills.write",
 	"workItems/fileAgentReview": "mcp:work.write",
 	"workMap/read": "mcp:work.read",
+	"memoryGraph/listRecentRevisions":
+		REVIEWED_RPC_ENDPOINT_SCOPES["memoryGraph/listRecentRevisions"]!,
 	"tediMemory/readCore": "mcp:memory.read",
 	"tediMemory/editCore": "mcp:memory.write",
 	"tediMemory/listCoreVersions": "mcp:memory.read",

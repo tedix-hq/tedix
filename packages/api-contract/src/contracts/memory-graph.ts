@@ -39,6 +39,8 @@ import {
 	MemoryUsePolicySchema,
 	PrioritySchema,
 	RelationTypeSchema,
+	RecentMemoryRevisionsInputSchema,
+	RecentMemoryRevisionsOutputSchema,
 	RecallProvenanceSchema,
 	SearchResultSchema,
 	VisibilitySchema,
@@ -714,6 +716,14 @@ export const memoryGraphContract = base.router({
 		})
 		.input(MemoryFactHistoryInputSchema)
 		.output(MemoryRevisionHistorySchema),
+	listRecentRevisions: oc
+		.route({
+			method: "GET",
+			path: "/memory/revisions/recent",
+			summary: "List recorded organization memory revisions, newest first",
+		})
+		.input(RecentMemoryRevisionsInputSchema)
+		.output(RecentMemoryRevisionsOutputSchema),
 	rollbackRevision: oc
 		.route({
 			method: "POST",

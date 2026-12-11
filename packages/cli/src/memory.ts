@@ -1,10 +1,18 @@
 import {
 	DomainSchema,
+	RecentMemoryRevisionsInputSchema,
+	RecentMemoryRevisionsOutputSchema,
 	MemoryHealthFindingsSchema,
 	type MemoryHealthFinding,
 	type MemoryHealthFindings,
 } from "@tedix/api-contract/schemas/memory-graph";
 import * as z from "zod";
+import {
+	innerFailureMessage,
+	resolveCodeResult,
+	truncationErrorMessage,
+} from "./code-result";
+import type { GatewayProjectionClient } from "./gateway-projection";
 import { parseServerResponse } from "./server-response";
 import { stripControlChars } from "./terminal";
 import type { NativeToolContext } from "./work";
@@ -15,9 +23,11 @@ const DomainsSchema = z.object({ domains: z.array(DomainSchema) });
 export function memoryUsage(): string {
 	return `tedix memory domains [--json]
 tedix memory health [--json]
+tedix memory revisions [--limit <1–100>] [--json]
 
 domains lists the organization's memory domains.
-health shows the findings from Brain, including counts and sample facts.`;
+health shows the findings from Brain, including counts and sample facts.
+revisions lists recorded organization memory changes, newest first (default limit 20).`;
 }
 
 function oneLine(text: string): string {
@@ -79,4 +89,40 @@ export async function readMemory(
 		"The memory health response",
 	);
 	return ctx.json ? JSON.stringify(result, null, 2) : formatHealth(result);
+}
+
+export async function readMemoryRevisions(
+	client: GatewayProjectionClient,
+	args: string[],
+	options: { limit?: number; json: boolean },
+): Promise<string> {
+	if (args.length !== 1 || args[0] !== "revisions")
+		throw new Error(memoryUsage());
+	const input = RecentMemoryRevisionsInputSchema.safeParse({
+		limit: options.limit,
+	});
+	if (!input.success)
+		throw new Error("--limit must be an integer from 1 to 100");
+	const program = `async () => await home.list_memory_revisions(${JSON.stringify(input.data)})`;
+	const response = await resolveCodeResult(
+		(page) => client.runCode(page),
+		await client.runCode(program),
+	);
+	if (response.failures)
+		throw new Error(innerFailureMessage(response.failures));
+	if (response.truncated) throw new Error(truncationErrorMessage(response));
+	const result = parseServerResponse(
+		RecentMemoryRevisionsOutputSchema,
+		response.value,
+		"The memory revisions response",
+	);
+	if (options.json) return JSON.stringify(result, null, 2);
+	if (!result.revisions.length)
+		return "No organization memory revisions found.";
+	return result.revisions
+		.map(
+			(revision) =>
+				`${oneLine(revision.writtenAt)}  ${oneLine(revision.actorKind)} ${oneLine(revision.actorId)}  ${oneLine(revision.source)}  ${oneLine(revision.factId)} #${revision.revision}  ${JSON.stringify(revision.factPreview)}`,
+		)
+		.join("\n");
 }

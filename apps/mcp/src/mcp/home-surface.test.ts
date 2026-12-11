@@ -6,6 +6,24 @@ import { isMcpToolVisibleToCaller } from "@tedix/mcp-shared/auth/tool-scopes";
 describe("home surface tools", () => {
 	const tools = buildHomeSurfaceTools();
 
+	it("requires the memory read scope for organization revision history", () => {
+		const tool = tools.find(
+			(entry) => entry.toolId === "home__list_memory_revisions",
+		)!;
+		const canRead = (scopes: string[]) =>
+			isMcpToolVisibleToCaller(
+				tool,
+				"home",
+				undefined,
+				{ authType: "oauth", scopes },
+				{
+					fallbackOnAuthenticatedAuthMode: true,
+				},
+			);
+		expect(canRead(["mcp:work.read"])).toBe(false);
+		expect(canRead(["mcp:memory.read"])).toBe(true);
+	});
+
 	it("never carries a tedi identity (org resolves from caller header)", () => {
 		// read_delegated_tedi_traces takes a `tediId` INPUT that references the
 		// delegated tedi whose bundles to read — not the caller's identity. It is

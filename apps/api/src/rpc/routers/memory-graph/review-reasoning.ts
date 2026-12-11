@@ -2,6 +2,7 @@ import { auditActor } from "../../audit-helpers";
 import {
 	OrganizationMemoryAdapter,
 	OrganizationMemoryRevisionError,
+	listRecentOrganizationMemoryRevisions,
 	type FactMutationUpdates,
 } from "@tedix/db/queries/memory-graph/memory-adapter";
 import {
@@ -416,6 +417,17 @@ export const listRevisions = authed.listRevisions
 				.slice(0, input.limit),
 		};
 	});
+
+export const listRecentRevisions = authed.listRecentRevisions
+	.use(AUTHZ.memoryRead)
+	.use(withOrg)
+	.handler(async ({ input, context }) => ({
+		revisions: await listRecentOrganizationMemoryRevisions(
+			context.db,
+			{ organizationId: context.organizationId },
+			input.limit,
+		),
+	}));
 
 export const rollbackRevision = authed.rollbackRevision
 	.use(AUTHZ.tedisWrite)

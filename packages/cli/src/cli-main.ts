@@ -2,7 +2,7 @@ import { runStatusWatch } from "./status-watch";
 import { migrateExternalAgentStore } from "./external-agent-store";
 import { runAttentionCommand } from "./attention";
 import { runCapabilitiesCommand } from "./capabilities";
-import { readMemory } from "./memory";
+import { readMemory, readMemoryRevisions } from "./memory";
 import { runMachinesCommand } from "./machines";
 import { runAppsCommand } from "./apps-stats";
 import { runMembersCommand } from "./members";
@@ -1638,6 +1638,12 @@ export async function main() {
 			return;
 		}
 		if (command === "memory") {
+			if (options.positionals?.[0] === "revisions") {
+				console.log(
+					await readMemoryRevisions(client, options.positionals, options),
+				);
+				return;
+			}
 			console.log(
 				await readMemory({
 					client,

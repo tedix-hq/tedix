@@ -24,6 +24,7 @@ import { learn } from "./memory-graph/retrieval-learning";
 import {
 	review,
 	listRevisions,
+	listRecentRevisions,
 	rollbackRevision,
 	promote,
 	opine,
@@ -262,6 +263,89 @@ it("records a fact review as a new organization memory revision with a readable 
 	await expect(
 		client.rollbackRevision({ factId: fact.id, revisionId: prior!.revisionId }),
 	).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+it("lists the newest recorded organization revisions across facts with tenant and visibility filters", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
+	sqlite.exec("PRAGMA foreign_keys = OFF");
+	sqlite.exec(schemaDdl(memoryFacts));
+	const db = createDbClient(createD1Facade(sqlite));
+	const organizationId = "00000000-0000-4000-8000-000000000503";
+	const fact = {
+		organizationId,
+		content: "Current guide",
+		factType: "technical",
+		memoryScope: "org",
+		visibility: "org",
+	} as const;
+	const receipt = (id: string, writtenAt: string, revision = 1) => ({
+		revisionId: id,
+		revision,
+		writtenAt,
+		provenance: {
+			actor: { id: "guide-editor", kind: "user" },
+			source: { surface: "memory_graph_review" },
+		},
+	});
+	const newer = {
+		memoryAdapterRevisions: [receipt("hidden", "2026-12-11T12:05:00Z")],
+	};
+	await db.insert(memoryFacts).values([
+		{
+			...fact,
+			id: "older-fact",
+			metadata: {
+				memoryAdapterRevisions: [
+					receipt("first", "2026-12-11T12:00:00Z"),
+					receipt("third", "2026-12-11T12:02:00Z", 2),
+				],
+			},
+		},
+		{
+			...fact,
+			id: "shared-fact",
+			visibility: "shared",
+			metadata: {
+				memoryAdapterRevisions: [receipt("second", "2026-12-11 12:01:00")],
+			},
+		},
+		{ ...fact, id: "private-fact", visibility: "private", metadata: newer },
+		{ ...fact, id: "tedi-fact", tediId: "example-tedi", metadata: newer },
+		{
+			...fact,
+			id: "other-org-fact",
+			organizationId: "another-org",
+			metadata: newer,
+		},
+		{ ...fact, id: "legacy-fact" },
+	]);
+	const client = createRouterClient(listRecentRevisions, {
+		context: {
+			db,
+			organizationId,
+			authType: "user",
+			userId: "reader",
+			user: { sub: "reader", permissions: ["tedis:read"] },
+			headers: new Headers(),
+			env: { ENVIRONMENT: "test" } as CloudflareEnv,
+			url: new URL("https://api.tedix.test/rpc/memoryGraph"),
+		} as BaseContext,
+	});
+	const { revisions } = await client({ limit: 2 });
+	expect(revisions.map((revision) => revision.revisionId)).toEqual([
+		"third",
+		"second",
+	]);
+	expect(revisions[0]).toMatchObject({
+		factId: "older-fact",
+		factPreview: "Current guide",
+		revision: 2,
+		writtenAt: "2026-12-11T12:02:00Z",
+		actorKind: "user",
+		actorId: "guide-editor",
+		source: "memory_graph_review",
+	});
 });
 
 it("records procedure fact lifecycles with matching revisions and preserves fact defaults", async () => {

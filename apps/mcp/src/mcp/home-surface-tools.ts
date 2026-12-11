@@ -18,6 +18,7 @@ import type {
 	NativeProjectionTransportConfig,
 	ToolInputJsonSchema,
 } from "@tedix/api-contract/schemas/tools";
+import { RecentMemoryRevisionsInputSchema } from "@tedix/api-contract/schemas/memory-graph";
 import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
 import { builtinToolPolicyMetadata } from "@tedix/api-contract/utils/approval-policy";
 import { RetryHomeRunInputSchema } from "@tedix/api-contract/schemas/kernel-runtime";
@@ -512,6 +513,13 @@ type HomeSurfaceToolSpec = {
 const HOME_SURFACE_NAMESPACE = "home";
 
 const HOME_SURFACE_TOOL_SPECS: HomeSurfaceToolSpec[] = [
+	{
+		name: "list_memory_revisions",
+		description: "List recorded organization memory revisions, newest first.",
+		inputSchema: zodToToolInputJsonSchema(RecentMemoryRevisionsInputSchema),
+		annotations: READ_ONLY,
+		rpcEndpoint: "memoryGraph/listRecentRevisions",
+	},
 	{
 		name: "read_turn_context",
 		description:

@@ -13,6 +13,25 @@ export const MemoryFactHistoryInputSchema =
 		limit: z.number().int().min(1).max(100).default(20),
 	});
 
+export const RecentMemoryRevisionsInputSchema = z.strictObject({
+	limit: z.number().int().min(1).max(100).default(20),
+});
+
+export const RecentMemoryRevisionsOutputSchema = z.object({
+	revisions: z.array(
+		z.object({
+			factId: z.string(),
+			factPreview: z.string(),
+			revisionId: MemoryRevisionIdSchema,
+			revision: z.number().int().positive(),
+			writtenAt: z.string(),
+			actorId: z.string(),
+			actorKind: z.string(),
+			source: z.string(),
+		}),
+	),
+});
+
 export const MemoryFactRollbackInputSchema =
 	MemoryFactRevisionTargetSchema.extend({
 		revisionId: MemoryRevisionIdSchema,

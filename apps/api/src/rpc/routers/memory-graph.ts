@@ -29,6 +29,7 @@ import {
 	reindex,
 	review,
 	listRevisions,
+	listRecentRevisions,
 	rollbackRevision,
 	synthesize,
 } from "./memory-graph/review-reasoning";
@@ -51,6 +52,7 @@ export const memoryGraphContractRouter = memoryGraphOs.router({
 	promote,
 	review,
 	listRevisions,
+	listRecentRevisions,
 	rollbackRevision,
 	reindex,
 	stats: statsRoute,
