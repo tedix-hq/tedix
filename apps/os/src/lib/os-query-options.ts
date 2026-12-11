@@ -1175,6 +1175,13 @@ export const workstationInspectionStatusQueryOptions = (
 		retryDelay: repositoryInspectionRetryDelay,
 	});
 
+export const workstationPreviewQueryOptions = (id: string, attemptId: string) =>
+	osQuery.workItems.openAttemptWorkstationPreview.queryOptions({
+		input: { id, attemptId },
+		retry: false,
+		refetchOnWindowFocus: false,
+	});
+
 export const attemptRepositoryLogQueryOptions = (
 	id: string,
 	attemptId: string,

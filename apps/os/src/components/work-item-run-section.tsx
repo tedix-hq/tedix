@@ -32,6 +32,7 @@ import {
 	WorkRunStopConfirm,
 } from "@/components/work-item-run";
 import { WorkstationInspectionPanel } from "@/components/workstation-inspection-panel";
+import { WorkstationPreviewPanel } from "@/components/workstation-preview-panel";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { isLocalSession } from "@/lib/local-inference";
 import { errorMessage } from "@/lib/orpc-error";
@@ -517,6 +518,17 @@ function WorkItemRunView({
 							? addReference
 							: undefined
 					}
+				/>
+			) : null}
+			{!followUpOnly &&
+			workItemId &&
+			run.live &&
+			!readOnly &&
+			attempt?.executorType === "tedi" &&
+			attempt.id === run.attemptId ? (
+				<WorkstationPreviewPanel
+					workItemId={workItemId}
+					attemptId={attempt.id}
 				/>
 			) : null}
 			{entries.length ? (

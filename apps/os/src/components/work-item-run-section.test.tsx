@@ -24,6 +24,9 @@ vi.mock("@/components/work-item-run", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./work-item-run")>()),
 	useWorkItemRun: useRun,
 }));
+vi.mock("@/components/workstation-preview-panel", () => ({
+	WorkstationPreviewPanel: () => null,
+}));
 vi.mock("@/components/workstation-inspection-panel", () => ({
 	WorkstationInspectionPanel: ({
 		workItemId,
