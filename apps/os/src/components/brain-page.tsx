@@ -2,6 +2,7 @@ import { getRouteApi, useLocation } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import type { MemoryHealth } from "@tedix/api-contract/schemas/memory-graph";
+import { BrainSharedKnowledge } from "./brain-shared-knowledge";
 import { FactLifecycleChart } from "./fact-lifecycle-chart";
 import { MemoryBrowser } from "./memory-browser";
 import { MemoryEntityList } from "./memory-entity-list";
@@ -166,6 +167,7 @@ export function BrainPage() {
 					})
 				}
 			/>
+			<BrainSharedKnowledge />
 			<MemoryEntityList />
 			<MemoryEntityProposals />
 		</Page>
