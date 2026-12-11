@@ -30,6 +30,7 @@ import {
 import { type ComponentProps, type ReactNode, type Ref, useState } from "react";
 import * as z from "zod";
 import { WorkItemDescription } from "@/components/work-item-description";
+import { WorkItemSources } from "@/components/work-item-sources";
 import {
 	commentEditedAt,
 	WorkItemCommentBody,
@@ -1976,6 +1977,14 @@ export function WorkItemPage({
 					</CardContent>
 				</Card>
 			) : null}
+			<Card>
+				<CardHeader>
+					<CardTitle>Sources</CardTitle>
+				</CardHeader>
+				<CardContent>
+					<WorkItemSources itemId={item.id} />
+				</CardContent>
+			</Card>
 			<PageSection aria-label={OS_COPY.work.activity}>
 				<SectionHeader>
 					<SectionHeading>
