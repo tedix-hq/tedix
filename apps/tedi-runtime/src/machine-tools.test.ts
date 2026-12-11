@@ -204,6 +204,12 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 		/^Studio is online but did not take the call in time.*cloud computer/,
 	);
 
+	assert.equal((asleep as { offerTask?: string }).offerTask, "bun test");
+	assert.equal(
+		(asleep as { offerLabel?: string }).offerLabel,
+		"Run on a cloud computer",
+	);
+
 	// One that already finished still returns only its call id: the wake when
 	// it ends is the single report of its result.
 	const quick = (await build({

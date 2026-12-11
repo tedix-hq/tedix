@@ -2129,6 +2129,11 @@ export function ChatThread({
 	const latestAssistantIndex = displayMessages.findLastIndex(
 		(message) => message.role === "assistant",
 	);
+	// The "Run on a cloud computer" card sends this as the person's own message.
+	const runInCloud = (task: string, machine: string) =>
+		void startSend(
+			`Run this on a cloud computer instead of ${machine || "the machine"}: ${task}`,
+		);
 	const regenerateSource =
 		latestAssistantIndex > 0
 			? displayMessages
@@ -2296,6 +2301,11 @@ export function ChatThread({
 												actions={agentRuns.machineActions.forMessage(
 													message.id,
 												)}
+												onRunInCloud={
+													message.id === latestAssistantMessageId
+														? runInCloud
+														: undefined
+												}
 											/>
 											{agentRuns.forMessage(message.id).map((agentRun) => (
 												<AgentRunCard
@@ -2368,6 +2378,7 @@ export function ChatThread({
 									})()}
 									<MachineActivity
 										actions={agentRuns.machineActions.fromStream}
+										onRunInCloud={runInCloud}
 									/>
 									{agentRuns.fromStream.map((agentRun) => (
 										<AgentRunCard
@@ -2396,6 +2407,7 @@ export function ChatThread({
 												actions={agentRuns.machineActions.forActive(
 													work.childRunId,
 												)}
+												onRunInCloud={runInCloud}
 											/>
 											{agentRuns.forActive(work.childRunId).map((agentRun) => (
 												<AgentRunCard

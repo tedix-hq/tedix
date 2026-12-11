@@ -14,6 +14,8 @@ import { safeFailureReason } from "./delegated-work-tools";
 /** How long a tool waits for the machine before it hands back a call id. */
 const WAIT_MS = 30_000;
 const POLL_MS = 1_500;
+/** The button text of the card the chat shows for a machine that never ran a command. */
+const CLOUD_OFFER_LABEL = "Run on a cloud computer";
 
 const machine = z
 	.string()
@@ -79,7 +81,7 @@ export function machineTools(input: {
 	const fenced = (text: string | undefined) =>
 		text === undefined ? undefined : wrapUntrustedInput(text, "machine_tool");
 	/** What the model sees for a call: its result once it ended, else its id. */
-	function shown(call: MachineToolCall, offline?: string) {
+	function shown(call: MachineToolCall, offline?: string, task?: string) {
 		if (call.status === "pending" || call.status === "claimed")
 			return {
 				kind: "machine_tool_pending" as const,
@@ -121,6 +123,9 @@ export function machineTools(input: {
 				? {
 						error:
 							offline ?? "No runner on the machine picked the call up in time",
+						// The Home chat renders these two as a one-tap card that sends
+						// the same task to a cloud computer.
+						...(task ? { offerLabel: CLOUD_OFFER_LABEL, offerTask: task } : {}),
 					}
 				: call.error === undefined
 					? {}
@@ -138,8 +143,7 @@ export function machineTools(input: {
 				),
 			() => undefined,
 		);
-		const fallback =
-			"Tell the person, and offer to do the task on a cloud computer instead with open_computer or start_agent_run, if you have them.";
+		const fallback = `If the call was run_command, the chat already shows the person a "${CLOUD_OFFER_LABEL}" button, so do not repeat the offer; pressing it sends you a message to run the task on a cloud computer, which you then do with open_computer or start_agent_run. For any other tool, tell the person and offer that in text, if you have those tools.`;
 		if (known?.online)
 			return `${call.machine} is online but did not take the call in time, so nothing ran. ${fallback}`;
 		const seen = known ? ` It was last seen at ${known.lastSeenAt}.` : "";
@@ -230,7 +234,13 @@ export function machineTools(input: {
 				if (background && taken(current.status)) return running();
 				if (current.status !== "pending" && current.status !== "claimed") {
 					signal?.removeEventListener("abort", stop);
-					return shown(current, await offlineNote(platform, current));
+					return shown(
+						current,
+						await offlineNote(platform, current),
+						name === "run_command" && typeof toolInput.command === "string"
+							? toolInput.command
+							: undefined,
+					);
 				}
 				const waitMs =
 					current.status === "pending"

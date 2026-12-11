@@ -37,6 +37,8 @@ export type MachineAction = {
 	change: { removed: string; added: string } | null;
 	/** Set when the machine's call can be read again for its full result. */
 	callId: string | null;
+	/** The command to run on a cloud computer when its machine never ran it. */
+	cloudOffer?: string;
 };
 
 export type MachineDiffLine = { sign: " " | "+" | "-"; text: string };
@@ -257,6 +259,9 @@ export function machineActionsFromEvents(
 		action.cut = result.cut;
 		action.exitCode = exitCodeOf(result, payload, action.text);
 		action.error = error || null;
+		const offerTask = oneLine(String(result.get("offerTask") ?? ""));
+		if (status === "expired" && result.get("offerLabel") && offerTask)
+			action.cloudOffer = offerTask;
 		action.status =
 			kind === "machine_tool_pending" ||
 			kind === "machine_tool_awaiting_approval"

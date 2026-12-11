@@ -1,6 +1,7 @@
 import {
 	CaretRight,
 	Check,
+	Cloud,
 	Desktop,
 	FileText,
 	GitCommit,
@@ -367,12 +368,19 @@ function MachineActionRow({
 export function MachineActivity({
 	actions,
 	loadFull = readMachineToolCallResult,
+	onRunInCloud,
 }: {
 	actions: readonly MachineAction[];
 	loadFull?: (callId: string) => Promise<MachineToolCallResult>;
+	/** Set while the offers may still be taken; pressing sends the task to a cloud computer. */
+	onRunInCloud?: (task: string, machine: string) => void;
 }) {
 	const [open, setOpen] = useState(false);
+	const [taken, setTaken] = useState<ReadonlySet<string>>(new Set());
 	if (actions.length === 0) return null;
+	const offers = onRunInCloud
+		? actions.filter((action) => action.cloudOffer && !taken.has(action.key))
+		: [];
 	const rows = (
 		<ul
 			aria-label="Actions on the machine"
@@ -393,6 +401,28 @@ export function MachineActivity({
 		(action) => action.status === "waiting",
 	).length;
 	const machines = [...new Set(actions.map((action) => action.machine))];
+	const offerCards = offers.map((action) => (
+		<Surface
+			key={action.key}
+			tier="panel"
+			data-slot="cloud-computer-offer"
+			className="mt-1.5 flex w-full min-w-0 flex-wrap items-center gap-3 px-3.5 py-2.5"
+		>
+			<Text as="span" className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+				{action.machine || "The machine"} is offline or asleep, so nothing ran.
+			</Text>
+			<Button
+				size="sm"
+				icon={<Cloud size={14} />}
+				onClick={() => {
+					setTaken((prev) => new Set(prev).add(action.key));
+					onRunInCloud?.(action.cloudOffer ?? "", action.machine);
+				}}
+			>
+				Run on a cloud computer
+			</Button>
+		</Surface>
+	));
 	return (
 		<li data-slot="machine-activity" className="flex w-full min-w-0">
 			<div className="min-w-0 max-w-[860px] flex-1">
@@ -445,6 +475,7 @@ export function MachineActivity({
 						</CollapsibleContent>
 					</Collapsible>
 				)}
+				{offerCards}
 			</div>
 		</li>
 	);
