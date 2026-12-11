@@ -11,6 +11,7 @@ import { absoluteTime } from "@/lib/time";
 import { OS_COPY } from "@/shared/os-copy";
 import { Button } from "./kumo/button";
 import { Text } from "./kumo/text";
+import { MutationError } from "./work-operations-shared";
 
 /** "Last cleaned HH:MM", the staleness alarm, week-1 numbers and removable learned rules. */
 export function DeckCurationFooter() {
@@ -69,6 +70,7 @@ export function DeckCurationFooter() {
 								</li>
 							))}
 						</ul>
+						<MutationError error={remove.error} />
 					</CollapsibleDefaultContent>
 				</Collapsible>
 			)}
