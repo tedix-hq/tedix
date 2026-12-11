@@ -1,4 +1,9 @@
 import { TEDI_DURABLE_CODE_GATEWAY_TIMEOUT_MS } from "@tedix/api-contract/schemas/tedi-durable-code";
+import {
+	TediCoreMemorySchema,
+	TediMemoryNoteNameSchema,
+	TediMemoryNoteSchema,
+} from "@tedix/api-contract/schemas/tedi-memory";
 import { ListAgentRunsResultSchema } from "@tedix/api-contract/schemas/work-agent-runs";
 /**
  * `tedix tedi <slug|id> …` verb: direct tedi ask + durable Code Mode
@@ -28,6 +33,7 @@ Use a worker slug or UUID in the selected organization:
   tedix tedi <slug|id> ask "<message>"  Route a durable Home delegation
   tedix tedi <slug|id> code "<js>"     Run durable code on that worker
   tedix tedi <slug|id> runs [--json]  List recent agent runs (requires Work read)
+  tedix tedi <slug|id> notes [<name>] [--json]  List notes or print one by name
   tedix tedi <slug|id> export <path>    Create a full-history portable Git bundle
   tedix tedi <new-slug> import <path>   Restore a bundle into a paused tedi
 
@@ -84,6 +90,51 @@ async function resolveDelegationTediId(
 	return resolved;
 }
 
+async function showTediNotes(
+	target: string,
+	name: string,
+	client: TedixHomeClient,
+	json: boolean,
+): Promise<number> {
+	if (name && !TediMemoryNoteNameSchema.safeParse(name).success) {
+		throw new Error(
+			"Use one note name of 1–48 lowercase letters, digits or hyphens, starting with a letter or digit.",
+		);
+	}
+	const tediId = await resolveDelegationTediId(target, client);
+	const call = name
+		? `tedi.read_note(${JSON.stringify({ tediId, name })})`
+		: `tedi.read_core(${JSON.stringify({ tediId, _fields: ["notes"] })})`;
+	const runCode = (source: string) => client.runCode(source);
+	const result = await resolveCodeResult(
+		runCode,
+		await runCode(`async () => await ${call}`),
+	);
+	if (result.failures) throw new Error(innerFailureMessage(result.failures));
+	if (result.truncated) throw new Error(truncationErrorMessage(result));
+	if (name) {
+		const note = TediMemoryNoteSchema.safeParse(result.value);
+		if (!note.success) throw new Error("Could not read tedi note");
+		console.log(json ? JSON.stringify(note.data) : note.data.content);
+	} else {
+		const memory = TediCoreMemorySchema.pick({ notes: true })
+			.required()
+			.safeParse(result.value);
+		if (!memory.success) throw new Error("Could not list tedi notes");
+		const { notes } = memory.data;
+		if (json) {
+			console.log(JSON.stringify(notes));
+		} else if (notes.length === 0) {
+			console.log("No notes.");
+		} else {
+			for (const { name, description } of notes) {
+				console.log(`${name}\t${description}`);
+			}
+		}
+	}
+	return 0;
+}
+
 export async function runTediCommand(
 	args: string | undefined,
 	ctx: CommandContext,
@@ -94,6 +145,9 @@ export async function runTediCommand(
 	const [subcommand, tail] = firstWord(rest);
 	if (!target || !subcommand) {
 		throw new Error(tediUsage());
+	}
+	if (subcommand === "notes") {
+		return showTediNotes(target, tail, ctx.client, options.json);
 	}
 	if (subcommand === "runs") {
 		if (tail.trim()) {

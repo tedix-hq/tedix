@@ -109,6 +109,7 @@ describe("direct worker routing", () => {
 					executor: "example-agent",
 					tediId,
 					projectId: null,
+					chatId: null,
 					state: "ended",
 					outcome: "cancelled",
 					createdAt: at,
@@ -167,4 +168,55 @@ describe("direct worker routing", () => {
 			log.mockRestore();
 		}
 	});
+});
+
+test("lists note summaries and reads named notes in text and JSON", async () => {
+	const tediId = "22abd514-0025-4067-a019-0051d2271be0";
+	const summary = { name: "deploy-steps", description: "Release checklist" };
+	const note = {
+		...summary,
+		content: "# Deploy\n\nRun the checks.",
+		version: 1,
+		updatedAt: "2026-12-11T00:00:00Z",
+	};
+	const ctx = makeContext({
+		onRunCode: async (source) => {
+			if (source.includes("tedis.list_tedis")) return { result: tediId };
+			if (source.includes("tedi.read_core")) {
+				expect(source).toContain(
+					JSON.stringify({ tediId, _fields: ["notes"] }),
+				);
+				return { result: { notes: [summary] } };
+			}
+			expect(source).toContain(
+				`tedi.read_note(${JSON.stringify({ tediId, name: note.name })})`,
+			);
+			return { result: note };
+		},
+		onSend: async () => {
+			throw new Error("unexpected send");
+		},
+	});
+	const auth = { headers: {}, source: "test" } as AuthResolution;
+	const output = spyOn(console, "log").mockImplementation(() => {});
+	try {
+		for (const [args, json, expected] of [
+			["notes", false, "deploy-steps\tRelease checklist"],
+			["notes", true, JSON.stringify([summary])],
+			["notes deploy-steps", false, note.content],
+			["notes deploy-steps", true, JSON.stringify(note)],
+		] as const) {
+			expect(
+				await runTediCommand(
+					`worker ${args}`,
+					ctx,
+					{ ...makeOptions(), json },
+					auth,
+				),
+			).toBe(0);
+			expect(output).toHaveBeenLastCalledWith(expected);
+		}
+	} finally {
+		output.mockRestore();
+	}
 });
