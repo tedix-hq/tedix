@@ -3,6 +3,7 @@ import * as z from "zod";
 import {
 	CodexLaneResultJsonSchema,
 	parseCodexLaneResult,
+	parseLaneResult,
 	laneWaitResponse,
 	laneWaitTerminal,
 	reconcileLaneResultFence,
@@ -10,6 +11,7 @@ import {
 	verifyRepositoryLaneResult,
 	type ExistingLaneResult,
 	type LaneResult,
+	type LaneResultDeclaration,
 	type LaneWait,
 } from "./lane-result";
 
@@ -123,6 +125,30 @@ describe("structured lane results", () => {
 			expect(schema.safeParse(output).success).toBe(true);
 			expect(parseCodexLaneResult(JSON.stringify(output))).toEqual(result);
 		}
+	});
+	it("keeps the Check verdict and truncates each oversized finding", () => {
+		const atLimit = "b".repeat(600);
+		const result = {
+			workItemId: wait.workItemId,
+			workVersion: wait.workVersion,
+			outcomeText: wait.outcomeText,
+			outcome: "review_verdict",
+			verdict: "fail",
+			coversVersion: "result-1",
+			findings: ["a".repeat(601), atLimit, "c".repeat(800)],
+		} satisfies LaneResultDeclaration;
+		const suffix = "… (see the Attempt log)";
+		const expected = {
+			...result,
+			findings: [
+				"a".repeat(600 - suffix.length) + suffix,
+				atLimit,
+				"c".repeat(600 - suffix.length) + suffix,
+			],
+		};
+		const json = JSON.stringify(result);
+		expect(parseCodexLaneResult(json)).toEqual(expected);
+		expect(parseLaneResult(`TEDIX_LANE_RESULT ${json}`)).toEqual(expected);
 	});
 	it("settles a verdict whose echo drifted but fails one naming another Work Item", () => {
 		const admitted = {

@@ -53,6 +53,21 @@ const checkEvidence = z.union([
 		.transform((entries) => entries.join("\n"))
 		.pipe(checkEvidenceText),
 ]);
+const checkFindingLimit = 600;
+const checkFindingSuffix = "… (see the Attempt log)";
+const checkFinding = z
+	.string()
+	.trim()
+	.overwrite((finding) => {
+		if (finding.length <= checkFindingLimit) return finding;
+		const prefix = finding
+			.slice(0, checkFindingLimit - checkFindingSuffix.length)
+			.replace(/[\uD800-\uDBFF]$/u, "")
+			.trimEnd();
+		return prefix + checkFindingSuffix;
+	})
+	.min(1)
+	.max(checkFindingLimit);
 const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 	z.strictObject({
 		...commonFields,
@@ -106,7 +121,7 @@ const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 			// pass: what was checked. fail: the unmet parts of the contract.
 			// cannot_judge: what evidence or access is missing.
 			evidence: checkEvidence.optional(),
-			findings: z.array(z.string().trim().min(1).max(600)).max(20).optional(),
+			findings: z.array(checkFinding).max(20).optional(),
 			missing: z.string().trim().min(1).max(1800).optional(),
 			missingCapability: z.string().trim().min(1).max(200).optional(),
 			// Older prompts asked for this; Tedix now adds it to what is missing.
