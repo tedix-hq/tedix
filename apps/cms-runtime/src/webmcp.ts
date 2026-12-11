@@ -183,6 +183,13 @@ export function ensureWebMcpBridge(html: string, org: WebMcpOrgInfo): string {
 	);
 }
 
+/** Request paths, possibly under a public path prefix, that only WebMCP serves. */
+export function isWebMcpRequestPath(pathname: string): boolean {
+	return (
+		pathname.endsWith(WEBMCP_MCP_PATH) || pathname.endsWith(WEBMCP_BRIDGE_PATH)
+	);
+}
+
 interface WebMcpRateLimiter {
 	limit(options: { key: string }): Promise<{ success: boolean }>;
 }

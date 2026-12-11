@@ -178,7 +178,6 @@ describe("early public restore gate", () => {
 		"/.well-known/security.txt",
 		"/_astro/site.js",
 		"/_image?href=%2Fhero.png",
-		"/_tedix/webmcp/mcp",
 		"/_tedix/internal/unrecognized",
 	])("checks the exact site before public path %s", async (path) => {
 		const response = await cmsRuntime.fetch(
@@ -209,6 +208,47 @@ describe("early public restore gate", () => {
 				? expect.any(Function)
 				: undefined,
 		);
+	});
+
+	it("serves WebMCP without a restore permit and never falls through to the tenant", async () => {
+		const env = {
+			PLATFORM_DB: {},
+			MARKETING_DOMAINS: "tedix.dev",
+			MARKETING_SITE_SLUG: "tedix-landing",
+			CF_ACCOUNT_ID: "test-account",
+			CLOUDFLARE_R2_API_TOKEN: "test-token",
+			WEBMCP_RATE_LIMITER: { limit: async () => ({ success: true }) },
+			LOADER: { get: vi.fn() },
+		} as never;
+		mocks.lookupOrg.mockResolvedValue({
+			siteId: "site-1",
+			slug: "tedix-landing",
+			publicSiteUrl: "https://tedix.dev",
+			publicPathPrefix: null,
+			webMcpToolPacks: ["site-search"],
+		});
+		const mcp = await cmsRuntime.fetch(
+			new Request("https://tedix.dev/_tedix/webmcp/mcp", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: "{}",
+			}),
+			env,
+			{ waitUntil: vi.fn() } as never,
+		);
+		expect(mcp.headers.get("content-type")).toContain("application/json");
+		const unmatched = await cmsRuntime.fetch(
+			new Request("https://tedix.dev/other/_tedix/webmcp/mcp", {
+				method: "POST",
+			}),
+			env,
+			{ waitUntil: vi.fn() } as never,
+		);
+		expect(unmatched.status).toBe(404);
+		expect(mocks.permit).not.toHaveBeenCalled();
+		expect(
+			(env as { LOADER: { get: unknown } }).LOADER.get,
+		).not.toHaveBeenCalled();
 	});
 
 	it("serves warm campaign requests and falls through if admission closes", async () => {

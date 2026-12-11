@@ -135,7 +135,11 @@ import {
 	handleCmsSessionBroker,
 	withCmsProductSession,
 } from "./session-broker";
-import { ensureWebMcpBridge, handleWebMcpRequest } from "./webmcp";
+import {
+	ensureWebMcpBridge,
+	handleWebMcpRequest,
+	isWebMcpRequestPath,
+} from "./webmcp";
 import {
 	type DoQueryResult,
 	type DoQueryStatement,
@@ -1304,6 +1308,7 @@ async function fetchCmsSite(
 	knownPageCacheConfig?: PageCacheRevisions,
 	knownBundle?: TenantBundle | null,
 	onPage?: (page: WarmMarketingPage) => void,
+	webMcpOnly = false,
 ): Promise<Response> {
 	const url = new URL(request.url);
 	// authz: public — liveness + deployed-sha probe; serves no tenant data.
@@ -1524,6 +1529,8 @@ async function fetchCmsSite(
 		env.WEBMCP_RATE_LIMITER,
 	);
 	if (webMcp) return webMcp;
+	// Dispatched without a restore permit, so it must never reach tenant code.
+	if (webMcpOnly) return new Response("Not Found", { status: 404 });
 
 	// ── Static assets (/_astro/*) ─────────────────────────────────────────
 	// Astro's SSR bundle can't serve static assets on its own — it needs an
@@ -2293,6 +2300,24 @@ const runtime = {
 					dispatched = true;
 					return poppyDiscoveryResponse(request, document);
 				}
+			}
+			// WebMCP answers from platform metadata and reads pages through the
+			// public site, whose own requests hold restore permits. Holding one
+			// here only added ledger writes whose failures broke the response.
+			if (isWebMcpRequestPath(url.pathname)) {
+				dispatched = true;
+				return fetchCmsSite(
+					request,
+					env,
+					ctx,
+					resolved,
+					alias,
+					site.restoreEpoch,
+					site.config ?? {},
+					bundle,
+					undefined,
+					true,
+				);
 			}
 			const identity = {
 				siteId: site.id,
