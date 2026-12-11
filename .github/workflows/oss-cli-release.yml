@@ -101,7 +101,29 @@ jobs:
       - name: Write checksums
         working-directory: dist
         run: sha256sum tedix-* > SHA256SUMS
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+      # Retry transient transparency-log failures. The last attempt must pass.
+      - name: Attest build provenance
+        id: attest_first
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: dist/*
+      - name: Wait 15 seconds before retrying attestation
+        if: steps.attest_first.outcome == 'failure'
+        run: sleep 15
+      - name: Retry build provenance attestation
+        id: attest_retry
+        if: steps.attest_first.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: dist/*
+      - name: Wait 45 seconds before the final attestation attempt
+        if: steps.attest_retry.outcome == 'failure'
+        run: sleep 45
+      - name: Attest build provenance on the final attempt
+        if: steps.attest_retry.outcome == 'failure'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: dist/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
