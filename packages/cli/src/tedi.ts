@@ -1,5 +1,10 @@
+import { TediSetupSchema } from "@tedix/api-contract/contracts/tedis";
 import { MemoryRevisionHistorySchema } from "@tedix/api-contract/schemas/memory-revision";
-import { TediScheduleListResponseSchema } from "@tedix/api-contract/schemas/tedi";
+import {
+	TediModelPolicyResponseSchema,
+	TediRuntimeStatusSchema,
+	TediScheduleListResponseSchema,
+} from "@tedix/api-contract/schemas/tedi";
 import { TEDI_DURABLE_CODE_GATEWAY_TIMEOUT_MS } from "@tedix/api-contract/schemas/tedi-durable-code";
 import {
 	TediCoreMemorySchema,
@@ -35,6 +40,7 @@ Use a worker slug or UUID in the selected organization:
   tedix tedi <slug|id> ask "<message>"  Route a durable Home delegation
   tedix tedi <slug|id> code "<js>"     Run durable code on that worker
   tedix tedi <slug|id> runs [--json]  List recent agent runs (requires Work read)
+  tedix tedi <slug|id> status [--json]  Show state, model, setup items and live runs
   tedix tedi <slug|id> schedules [--json]  List schedules and next run times
   tedix tedi <slug|id> notes [<name>] [--json]  List notes or print one by name
   tedix tedi <slug|id> memory [--revisions] [--json]
@@ -136,6 +142,137 @@ async function showTediNotes(
 			for (const { name, description } of notes) {
 				console.log(`${name}\t${description}`);
 			}
+		}
+	}
+	return 0;
+}
+
+const TediStatusSetupSchema = TediSetupSchema.pick({ items: true });
+
+function sectionError(reason: unknown): string {
+	const message = reason instanceof Error ? reason.message : String(reason);
+	return message || "unavailable";
+}
+
+async function showTediStatus(
+	target: string,
+	client: TedixHomeClient,
+	json: boolean,
+): Promise<number> {
+	const tediId = await resolveDelegationTediId(target, client);
+	const id = JSON.stringify({ tediId });
+	const runCode = (source: string) => client.runCode(source);
+	const result = await resolveCodeResult(
+		runCode,
+		await runCode(`async () => {
+  const read = async (call) => {
+    try { return { ok: true, value: await call() }; }
+    catch (error) { return { ok: false, error: error?.message ?? String(error) }; }
+  };
+  const status = await read(async () => {
+    try { return await tedis.get_tedi_runtime_status(${id}); }
+    catch (error) {
+      if (!/not found/i.test(error?.message ?? "")) throw error;
+      return await tedis.get_tedis_status(${id});
+    }
+  });
+  const model = await read(() => tedis.get_model_policy(${id}));
+  const setup = await read(() => tedis.get_setup(${id}));
+  const runs = await read(() => work.list_agent_runs(${JSON.stringify({ tediId, state: "live" })}));
+  return { status, model, setup, runs };
+}`),
+	);
+	if (result.failures) throw new Error(innerFailureMessage(result.failures));
+	if (result.truncated) throw new Error(truncationErrorMessage(result));
+	const raw = result.value as Record<
+		string,
+		{ ok: boolean; value?: unknown; error?: string }
+	>;
+	const section = <T>(
+		name: string,
+		parse: (value: unknown) => T,
+	): { value: T | null; error: string | null } => {
+		const entry = raw?.[name];
+		if (!entry?.ok) {
+			return {
+				value: null,
+				error: sectionError(entry?.error ?? "unavailable"),
+			};
+		}
+		try {
+			return { value: parse(entry.value), error: null };
+		} catch (error) {
+			return {
+				value: null,
+				error: `unexpected response (${sectionError(error)})`,
+			};
+		}
+	};
+	const status = section("status", (v) => TediRuntimeStatusSchema.parse(v));
+	const model = section("model", (v) => TediModelPolicyResponseSchema.parse(v));
+	const setup = section("setup", (v) => TediStatusSetupSchema.parse(v));
+	const runs = section("runs", (v) => ListAgentRunsResultSchema.parse(v));
+	if (json) {
+		console.log(
+			JSON.stringify(
+				{
+					tedi: target,
+					tediId,
+					state: status.value?.runtimeStatus ?? null,
+					status: status.value,
+					model: model.value?.chatModelRef ?? null,
+					modelPolicy: model.value,
+					setup: setup.value?.items ?? null,
+					liveRuns: runs.value?.runs ?? null,
+					errors: Object.fromEntries(
+						Object.entries({ status, model, setup, runs })
+							.filter(([, v]) => v.error)
+							.map(([k, v]) => [k, v.error]),
+					),
+				},
+				null,
+				2,
+			),
+		);
+		return 0;
+	}
+	console.log(`Tedi ${target} (${tediId})`);
+	console.log(
+		status.value
+			? `State: ${status.value.runtimeStatus}${
+					status.value.lastSeenAt
+						? ` (last seen ${status.value.lastSeenAt})`
+						: ""
+				}`
+			: `State: unavailable (${status.error})`,
+	);
+	console.log(
+		model.value
+			? `Model: ${model.value.chatModelRef ?? "default"}`
+			: `Model: unavailable (${model.error})`,
+	);
+	if (!setup.value) {
+		console.log(`Setup: unavailable (${setup.error})`);
+	} else {
+		const items = setup.value.items;
+		const open = items.filter((item) => item.state !== "ready").length;
+		console.log(
+			`Setup: ${items.length === 0 ? "no items" : `${items.length - open} of ${items.length} ready`}`,
+		);
+		for (const item of items) {
+			console.log(`  [${item.state}] ${item.kind} ${item.label}`);
+			if (item.state !== "ready") console.log(`    ${item.detail}`);
+		}
+	}
+	if (!runs.value) {
+		console.log(`Live runs: unavailable (${runs.error})`);
+	} else if (runs.value.runs.length === 0) {
+		console.log("Live runs: none");
+	} else {
+		console.log(`Live runs: ${runs.value.runs.length}`);
+		for (const run of runs.value.runs) {
+			console.log(`  ${run.workItemId}  ${run.state}  ${run.title}`);
+			if (run.lastStep) console.log(`    Newest step: ${run.lastStep.text}`);
 		}
 	}
 	return 0;
@@ -261,6 +398,12 @@ export async function runTediCommand(
 	}
 	if (subcommand === "notes") {
 		return showTediNotes(target, tail, ctx.client, options.json);
+	}
+	if (subcommand === "status") {
+		if (tail.trim()) {
+			throw new Error("Usage: tedix tedi <slug|id> status [--json]");
+		}
+		return showTediStatus(target, ctx.client, options.json);
 	}
 	if (subcommand === "schedules") {
 		if (tail.trim()) {
