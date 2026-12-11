@@ -865,6 +865,7 @@ export const WORK_HIERARCHY_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"workItems/getCase": "get_work_case",
 	"workItems/getMany": "get_work_items",
 	"workItems/setParent": "set_work_item_parent",
+	"workItems/addRelation": "add_relation",
 	"workItems/removeRelation": "remove_work_relation",
 	"workItems/updateCase": "update_work_case",
 	"workItems/reopenCase": "reopen_epic",

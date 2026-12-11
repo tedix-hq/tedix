@@ -1433,6 +1433,13 @@ describe("Work Item router collaboration ledgers", () => {
 			WorkItemRelationEdgeSchema.strict().parse(listed.relations[0]),
 		).not.toThrow();
 		expect(listed.truncated).toBe(false);
+		expect((await client().getById({ id: from.id })).relationPage).toEqual(
+			listed,
+		);
+		expect((await client().getById({ id: to.id })).relationPage).toEqual({
+			relations: [],
+			truncated: false,
+		});
 	});
 	it("returns the existing relation when the same relation is added twice", async () => {
 		const from = await client().create({ ...PURPOSE, title: "Dup from" });

@@ -206,6 +206,58 @@ async function capture(
 	}
 }
 
+test("work relate adds an outgoing relation that work context shows", async () => {
+	const other = "44444444-4444-4444-8444-444444444444";
+	const edge = {
+		id: "55555555-5555-4555-8555-555555555555",
+		fromWorkItemId: ITEM,
+		toWorkItemId: other,
+		relationType: "blocks",
+		createdAt: "2026-10-07T12:00:00Z",
+	};
+	const { options } = parseOptions([
+		"work",
+		"relate",
+		ITEM,
+		other,
+		"--kind",
+		"blocks",
+	]);
+	let relations: (typeof edge)[] = [];
+	const { ctx, nativeCalls } = makeContext(
+		{ kind: options.workKind },
+		undefined,
+		(source) => {
+			if (source.startsWith("work.add_relation(")) {
+				relations = [edge];
+				return edge;
+			}
+			if (source.startsWith("work.get_work_items_by_id(")) {
+				return {
+					workItem: { id: ITEM, title: "Work with a relation" },
+					relationPage: { relations, truncated: false },
+				};
+			}
+			return { data: [], nextCursor: null };
+		},
+		{ json: false },
+	);
+
+	const result = await capture(`relate ${ITEM} ${other}`, ctx);
+	expect(result.code).toBe(0);
+	expect(nativeCalls).toContainEqual(
+		expect.objectContaining({
+			name: "configured_work__add_relation",
+			args: { id: ITEM, toWorkItemId: other, relationType: "blocks" },
+		}),
+	);
+	const context = await capture(`context ${ITEM}`, ctx);
+	expect(context.code).toBe(0);
+	expect(context.out).toContain(`  · blocks ${other}`);
+	const json = await capture(`context ${ITEM}`, { ...ctx, json: true });
+	expect(JSON.parse(json.out.join("\n")).relations).toEqual([edge]);
+});
+
 test("work find sends search words to the resolve projection", async () => {
 	const query = "resource pools requirements reservations";
 	const { ctx, nativeCalls } = makeContext({}, undefined, () => ({

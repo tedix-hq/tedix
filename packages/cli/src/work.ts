@@ -60,6 +60,7 @@ import {
 	workMove,
 	workDuplicate,
 	workParent,
+	workRelate,
 	workUnrelate,
 	workNotBefore,
 	workPriority,
@@ -299,6 +300,7 @@ Lifecycle:
   cancel <id> [--reason <summary>]
   duplicate <id> --of <other> [--reason <why>]   (closes a proposed item as a duplicate of <other>)
   parent <id> <parent|none>
+  relate <id> <other> --kind blocks|supersedes|duplicates|references
   unrelate <id> <related> --kind <kind>
   move <id> --project <id>   (owner/admin; objective Work takes that project's objective)
   not-before <id> <time|clear>   (start date, UTC: 2026-12-01 or 2026-12-01T09:00:00Z;
@@ -483,6 +485,7 @@ const VERBS: Record<string, VerbHandler> = {
 	move: (ctx, id) => workMove(ctx, id),
 	duplicate: (ctx, id) => workDuplicate(ctx, id),
 	parent: (ctx, id, text) => workParent(ctx, id, text),
+	relate: (ctx, id, text) => workRelate(ctx, id, text),
 	unrelate: (ctx, id, text) => workUnrelate(ctx, id, text),
 	"not-before": (ctx, id, text) => workNotBefore(ctx, id, text),
 	priority: (ctx, id, text) => workPriority(ctx, id, text),

@@ -7,7 +7,7 @@ import { decisionEdges } from "../../schema/decision-graph";
 import { getWorkItemById, lifecycleEventInsert } from "./crud";
 import { dependencyBlocks } from "./dependency-readiness";
 import { WorkFactoryError, type WorkActor } from "./factory-state";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkItemDisposition,
@@ -207,7 +207,10 @@ export async function listWorkItemRelations(
 					: undefined,
 			),
 		)
-		.orderBy(asc(relations.createdAt))
+		.orderBy(
+			params.workItemId ? desc(relations.createdAt) : asc(relations.createdAt),
+			relations.id,
+		)
 		.limit(params.limit ?? 200);
 }
 

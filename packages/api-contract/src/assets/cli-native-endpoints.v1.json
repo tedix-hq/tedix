@@ -103,6 +103,7 @@
 		"workItems/updateCase",
 		"workItems/updateSpecification",
 		"workItems/setParent",
+		"workItems/addRelation",
 		"workItems/removeRelation",
 		"workItems/reportAttemptRepositoryInspection",
 		"workScheduler/listReady",

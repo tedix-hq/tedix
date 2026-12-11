@@ -1,3 +1,4 @@
+import { ListWorkItemRelationsResultSchema } from "@tedix/api-contract/schemas/work-items";
 import { cyan, dim, green, red, yellow } from "./format";
 import { type ColorMode, stripControlChars } from "./terminal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -236,6 +237,21 @@ export function renderContextBrief(
 		}
 	}
 
+	const relationPage = ListWorkItemRelationsResultSchema.safeParse(
+		value.relationPage,
+	);
+	if (relationPage.success && relationPage.data.relations.length > 0) {
+		const { relations, truncated } = relationPage.data;
+		console.log(dim("\nOutgoing relations:", color));
+		for (const { relationType, toWorkItemId } of relations) {
+			console.log(`  · ${relationType} ${toWorkItemId}`);
+		}
+		if (truncated)
+			console.log(
+				dim(`  Showing the newest ${relations.length} relations.`, color),
+			);
+	}
+
 	const last = lastAttemptBrief(value.lastAttempt);
 	if (last) {
 		console.log(
@@ -381,6 +397,9 @@ export function contextBriefJson(value: Record<string, unknown>): unknown {
 		? value.projections.filter(isRecord)
 		: [];
 	const project = isRecord(value.project) ? value.project : null;
+	const relationPage = ListWorkItemRelationsResultSchema.safeParse(
+		value.relationPage,
+	);
 	return {
 		id: item.id ?? null,
 		orgId: item.orgId ?? null,
@@ -410,6 +429,10 @@ export function contextBriefJson(value: Record<string, unknown>): unknown {
 			provider: p.provider ?? null,
 			ref: p.externalUrl ?? p.externalId ?? null,
 		})),
+		...(relationPage.success && {
+			relations: relationPage.data.relations,
+			relationsTruncated: relationPage.data.truncated,
+		}),
 		lastAttempt: lastAttemptBrief(value.lastAttempt),
 		readiness: readinessBrief(value.readiness),
 		commentCount: comments.length,

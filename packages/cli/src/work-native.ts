@@ -270,6 +270,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	update_work_case: "workItems/updateCase",
 	update_work_item_specification: "workItems/updateSpecification",
 	set_work_item_parent: "workItems/setParent",
+	add_relation: "workItems/addRelation",
 	remove_work_relation: "workItems/removeRelation",
 };
 

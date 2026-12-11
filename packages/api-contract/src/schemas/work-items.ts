@@ -3212,6 +3212,9 @@ export const SendBackWorkHandInInputSchema = z.object({
 
 export const GetWorkItemResultSchema = z.object({
 	workItem: WorkItemSchema,
+	relationPage: ListWorkItemRelationsResultSchema.optional().describe(
+		"The newest outgoing Work Item relations.",
+	),
 	canComplete: z
 		.boolean()
 		.optional()

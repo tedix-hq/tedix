@@ -2,6 +2,7 @@ import {
 	WorkAttemptSettlementSchema,
 	WorkItemPrioritySchema,
 	WorkItemRiskLevelSchema,
+	WorkItemRelationTypeSchema,
 	WorkItemReviewPolicySchema,
 } from "@tedix/api-contract/schemas/work-items";
 import { readFileSync } from "node:fs";
@@ -794,6 +795,33 @@ export async function workParent(
 	if (call.error) return fail(ctx, call.error, call.error.message);
 	return ok(ctx, call.value, () =>
 		console.log(`Set parent of ${id} to ${parentWorkItemId ?? "none"}.`),
+	);
+}
+
+export async function workRelate(
+	ctx: WorkContext,
+	id: string,
+	related: string,
+): Promise<number> {
+	const target = related.trim();
+	const kind = WorkItemRelationTypeSchema.safeParse(ctx.work.kind);
+	if (!id || !target || /\s/.test(target) || !kind.success)
+		throw new Error(
+			`work relate requires <id> <other> --kind <${WorkItemRelationTypeSchema.options.join("|")}>`,
+		);
+	const callable = mutationCallable(ctx.work.as?.trim(), "work.add_relation");
+	const fromWorkItemId = await resolveWorkItemId(ctx, id);
+	const toWorkItemId = await resolveWorkItemId(ctx, target);
+	const call = await boardCall(ctx, callable, {
+		id: fromWorkItemId,
+		toWorkItemId,
+		relationType: kind.data,
+	});
+	if (call.error) return fail(ctx, call.error, call.error.message);
+	return ok(ctx, call.value, () =>
+		console.log(
+			`Added ${kind.data} relation from ${fromWorkItemId} to ${toWorkItemId}.`,
+		),
 	);
 }
 

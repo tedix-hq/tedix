@@ -16,6 +16,7 @@ import {
 	WorkCliResolveRowSchema,
 	WorkCheckpointProjectionSchema,
 	WorkCaseSchema,
+	type WorkItemRelationEdge,
 	isLaneReadyExecutorReference,
 	storedWorkExecutorReference,
 } from "@tedix/api-contract/schemas/work-items";
@@ -586,6 +587,16 @@ export const getManyProcedure = authOs.getMany
 		};
 	});
 
+function workRelationEdge({
+	id,
+	fromWorkItemId,
+	toWorkItemId,
+	relationType,
+	createdAt,
+}: WorkItemRelationEdge) {
+	return { id, fromWorkItemId, toWorkItemId, relationType, createdAt };
+}
+
 export const getByIdProcedure = authOs.getById.handler(
 	async ({ input, context }) => {
 		const request =
@@ -619,23 +630,34 @@ export const getByIdProcedure = authOs.getById.handler(
 			id = matches.data[0]!.id;
 		}
 		const workItem = await assertWorkItemAccess(context, id);
-		const [comments, evidencePage, project, epics] = await Promise.all([
-			listWorkItemComments(context.db, id),
-			listWorkItemEvidence(context.db, {
-				orgId: workItem.orgId,
-				workItemId: id,
-				limit: 100,
-			}),
-			workItem.projectId
-				? getProjectById(context.db, workItem.projectId)
-				: undefined,
-			listWorkCasesForWorkItem(context.db, {
-				orgId: workItem.orgId,
-				workItemId: id,
-			}),
-		]);
+		const relationLimit = 50;
+		const [comments, evidencePage, project, epics, relations] =
+			await Promise.all([
+				listWorkItemComments(context.db, id),
+				listWorkItemEvidence(context.db, {
+					orgId: workItem.orgId,
+					workItemId: id,
+					limit: 100,
+				}),
+				workItem.projectId
+					? getProjectById(context.db, workItem.projectId)
+					: undefined,
+				listWorkCasesForWorkItem(context.db, {
+					orgId: workItem.orgId,
+					workItemId: id,
+				}),
+				listWorkItemRelations(context.db, {
+					orgId: workItem.orgId,
+					workItemId: id,
+					limit: relationLimit + 1,
+				}),
+			]);
 		return {
 			workItem,
+			relationPage: {
+				relations: relations.slice(0, relationLimit).map(workRelationEdge),
+				truncated: relations.length > relationLimit,
+			},
 			canComplete: await canShowWorkItemCompletion(
 				context,
 				workItem,
@@ -748,15 +770,7 @@ export const listRelationsProcedure = authOs.listRelations.handler(
 			limit,
 		});
 		return {
-			relations: relations.map(
-				({ id, fromWorkItemId, toWorkItemId, relationType, createdAt }) => ({
-					id,
-					fromWorkItemId,
-					toWorkItemId,
-					relationType,
-					createdAt,
-				}),
-			),
+			relations: relations.map(workRelationEdge),
 			truncated: relations.length === limit,
 		};
 	},
