@@ -1,8 +1,3 @@
-import {
-	currentExecutorName,
-	LEGACY_T3_EXECUTOR,
-	storedExecutorName,
-} from "../utils/legacy-executor-name";
 import * as z from "zod";
 import {
 	BuiltInLocalExecutorSchema,
@@ -2143,7 +2138,6 @@ export const BuiltInWorkExecutorSchema = z.enum([
 	"opencode",
 	"devin",
 	"t3",
-	LEGACY_T3_EXECUTOR,
 	"any-local",
 ]);
 export const WorkExecutorSchema = z.union([
@@ -2172,15 +2166,6 @@ export function localWorkExecutorReference(
 	executor: string,
 ): WorkExecutorReference {
 	return { type: "external_agent", id: executor };
-}
-
-/** Keep shared Work assignments readable by the previous runner release. */
-export function storedWorkExecutorReference(
-	executor: WorkExecutorReference | undefined,
-): WorkExecutorReference | undefined {
-	return executor?.type === "external_agent"
-		? { ...executor, id: storedExecutorName(executor.id) }
-		: executor;
 }
 
 export function isLaneReadyExecutorReference(
@@ -2223,7 +2208,6 @@ export const LaneDispatchPlanSchema = z
 		executor: z
 			.union([
 				BuiltInLocalExecutorSchema.exclude(["tedi"]),
-				z.literal(LEGACY_T3_EXECUTOR),
 				ConfiguredLocalExecutorSchema,
 			])
 			.optional()
@@ -2274,8 +2258,7 @@ export function laneDispatchModelRequirement(
 	};
 	if (executor === undefined && model === undefined) return undefined;
 	return {
-		executor:
-			typeof executor === "string" ? currentExecutorName(executor.trim()) : "",
+		executor: typeof executor === "string" ? executor.trim() : "",
 		model: typeof model === "string" ? model.trim() : "",
 	};
 }

@@ -576,11 +576,11 @@ for (const store of ["d1", "postgres"] as const)
 			await db
 				.update(items)
 				.set({
-					executorId: "thread-host",
+					executorId: "t3",
 					metadata: {
 						laneDispatch: {
 							state: "ready",
-							executor: "thread-host",
+							executor: "t3",
 							model: "fixture",
 						},
 					},

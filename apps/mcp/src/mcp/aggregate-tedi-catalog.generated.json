@@ -5506,8 +5506,7 @@
 												"antigravity",
 												"opencode",
 												"devin",
-												"t3",
-												"thread-host"
+												"t3"
 											]
 										}
 									}
@@ -8695,10 +8694,6 @@
 																	},
 																	{
 																		"type": "string",
-																		"const": "thread-host"
-																	},
-																	{
-																		"type": "string",
 																		"pattern": "^local-[a-z0-9]+(?:-[a-z0-9]+)*$"
 																	}
 																]
@@ -8899,10 +8894,6 @@
 												},
 												{
 													"type": "string",
-													"const": "thread-host"
-												},
-												{
-													"type": "string",
 													"pattern": "^local-[a-z0-9]+(?:-[a-z0-9]+)*$"
 												}
 											]
@@ -9065,10 +9056,6 @@
 														},
 														{
 															"type": "string",
-															"const": "thread-host"
-														},
-														{
-															"type": "string",
 															"pattern": "^local-[a-z0-9]+(?:-[a-z0-9]+)*$"
 														}
 													]
@@ -9110,10 +9097,6 @@
 														"t3",
 														"tedi"
 													]
-												},
-												{
-													"type": "string",
-													"const": "thread-host"
 												},
 												{
 													"type": "string",
@@ -9554,10 +9537,6 @@
 												},
 												{
 													"type": "string",
-													"const": "thread-host"
-												},
-												{
-													"type": "string",
 													"pattern": "^local-[a-z0-9]+(?:-[a-z0-9]+)*$"
 												}
 											]
@@ -9789,7 +9768,6 @@
 											"opencode",
 											"devin",
 											"t3",
-											"thread-host",
 											"any-local"
 										]
 									},
@@ -9817,7 +9795,6 @@
 												"opencode",
 												"devin",
 												"t3",
-												"thread-host",
 												"any-local"
 											]
 										},
@@ -13304,7 +13281,6 @@
 											"opencode",
 											"devin",
 											"t3",
-											"thread-host",
 											"any-local"
 										]
 									},
@@ -13347,10 +13323,6 @@
 													"t3",
 													"tedi"
 												]
-											},
-											{
-												"type": "string",
-												"const": "thread-host"
 											},
 											{
 												"type": "string",
@@ -13498,10 +13470,6 @@
 											"devin",
 											"t3"
 										]
-									},
-									{
-										"type": "string",
-										"const": "thread-host"
 									},
 									{
 										"type": "string",

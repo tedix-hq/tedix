@@ -1,4 +1,3 @@
-import { isT3Executor } from "./legacy-executor-name";
 import type { RunnerProviders } from "../schemas/runner-policy";
 import { providerFor, routeGoodAt } from "./runner-providers";
 
@@ -38,13 +37,14 @@ export function describeOfferedRoute(
 	]
 		.filter(Boolean)
 		.join(" ");
-	const gist = isT3Executor(route.tool)
-		? (routeGoodAt(providers, route) ?? "general coding")
-		: strengths
-				.replace(/\s+/g, " ")
-				.split(/(?<=[.!?;])\s+/)
-				.map((part) => part.trim().replace(/[.!?;]+$/, ""))
-				.find((part) => part && !STALE_NOTE.test(part));
+	const gist =
+		route.tool === "t3"
+			? (routeGoodAt(providers, route) ?? "general coding")
+			: strengths
+					.replace(/\s+/g, " ")
+					.split(/(?<=[.!?;])\s+/)
+					.map((part) => part.trim().replace(/[.!?;]+$/, ""))
+					.find((part) => part && !STALE_NOTE.test(part));
 	const line = gist ? `${head}, ${gist}` : head;
 	return line.length > ROUTE_LINE_MAX
 		? `${line.slice(0, ROUTE_LINE_MAX - 1).trimEnd()}…`
@@ -111,7 +111,7 @@ export function routeIdentity(
 ): RouteIdentity {
 	const tool = route.tool ?? "unknown";
 	const model = route.model;
-	if (!isT3Executor(tool)) {
+	if (tool !== "t3") {
 		const slash = model?.indexOf("/") ?? -1;
 		// A direct harness's provider key is the provider ("azure" for OpenCode).
 		return {
@@ -181,7 +181,7 @@ export function offeredRouteIdentity(
 ): RouteIdentity {
 	const slash = route.model?.indexOf("/") ?? -1;
 	return routeIdentity(
-		isT3Executor(route.tool) && !route.provider && slash > 0
+		route.tool === "t3" && !route.provider && slash > 0
 			? { ...route, provider: route.model!.slice(0, slash) }
 			: route,
 		providers,

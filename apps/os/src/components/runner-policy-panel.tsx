@@ -1,7 +1,3 @@
-import {
-	currentExecutorName,
-	mapRunnerExecutorNames,
-} from "@tedix/api-contract/utils/legacy-executor-name";
 import { formatNumber, formatPercentPoints } from "@/lib/format";
 import { ListLayout } from "@/components/kumo/page-shell";
 import {
@@ -157,12 +153,7 @@ export function RunnerPolicyPanel({
 	});
 	const healthQuery = useQuery(dispatcherHealthQueryOptions());
 	const currentRevision = policyQuery.data?.current;
-	const storedPolicy = currentRevision?.policy ?? policyQuery.data?.inherited;
-	const activePolicy = storedPolicy && {
-		...storedPolicy,
-		routing: mapRunnerExecutorNames(storedPolicy.routing, currentExecutorName),
-		runners: mapRunnerExecutorNames(storedPolicy.runners, currentExecutorName),
-	};
+	const activePolicy = currentRevision?.policy ?? policyQuery.data?.inherited;
 	const revisions = historyQuery.data?.revisions ?? [];
 	const pinnedWorkIds = new Set(
 		[
@@ -252,7 +243,7 @@ export function RunnerPolicyPanel({
 		);
 	}
 
-	if (!activePolicy || !storedPolicy) {
+	if (!activePolicy) {
 		return (
 			<Alert variant="destructive">
 				<AlertTitle>No runner policy available</AlertTitle>
@@ -396,7 +387,7 @@ export function RunnerPolicyPanel({
 						busy={saveMutation.isPending}
 						onMachineWritesChange={(allow) =>
 							commitPolicy({
-								...storedPolicy,
+								...activePolicy,
 								machineWriteMode: allow ? "allow" : "off",
 							})
 						}

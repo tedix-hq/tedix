@@ -1,7 +1,3 @@
-import {
-	currentExecutorName,
-	mapRunnerExecutorNames,
-} from "@tedix/api-contract/utils/legacy-executor-name";
 import * as z from "zod";
 import { LANE_PROMPT_CONTEXT_TOKENS } from "./local-model-servers";
 import { readFileSync } from "node:fs";
@@ -81,10 +77,7 @@ export const defaultRoutingPolicy: RoutingPolicy = {
 	budgetFiles: {},
 };
 export function parseRoutingPolicy(raw: string): RoutingPolicy {
-	return mapRunnerExecutorNames(
-		routingPolicySchema.parse(JSON.parse(raw)),
-		currentExecutorName,
-	);
+	return routingPolicySchema.parse(JSON.parse(raw));
 }
 export function readRoutingPolicy(path?: string): RoutingPolicy {
 	return path

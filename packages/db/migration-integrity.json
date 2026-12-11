@@ -2440,6 +2440,10 @@
 		{
 			"name": "20261212055529_provider_key_instance/migration.sql",
 			"sha256": "35b2ec111cefef7163540f3ef0eb3dde8aada1559a11db654df86514a2df1377"
+		},
+		{
+			"name": "20261212083800_t3-executor-cutover/migration.sql",
+			"sha256": "0f7ea67ec9909e4e7263eec63cab8bcb881b537d6c27a5d0f89ef361e73e8781"
 		}
 	]
 }

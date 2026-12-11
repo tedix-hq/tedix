@@ -3,11 +3,7 @@ import {
 	runnerExecutorSchema,
 	tediSlugSchema,
 } from "@tedix/api-contract/schemas/runner-policy";
-import {
-	isT3Executor,
-	LEGACY_T3_EXECUTOR,
-	storedExecutorName,
-} from "@tedix/api-contract/utils/legacy-executor-name";
+import { agentTraits } from "./agent-traits";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -240,12 +236,13 @@ function laneScope(
 	runner: Pick<RunnerDuty, "executor"> &
 		Partial<Pick<RunnerDuty, "project" | "repo">>,
 ) {
-	const stored = storedExecutorName(runner.executor);
-	if (isT3Executor(runner.executor) && runner.project)
-		return `${stored}:${runner.project}`;
+	const traits = agentTraits(runner.executor);
+	const name = traits.dispatcherKeyName ?? runner.executor;
+	if (traits.dispatcherPerProject && runner.project)
+		return `${name}:${runner.project}`;
 	if (runner.executor === "any-local" && (runner.project ?? runner.repo))
 		return `${runner.executor}:${runner.project ?? "-"}:${runner.repo ?? "-"}`;
-	return stored;
+	return name;
 }
 
 function laneHash(input: string) {
@@ -424,13 +421,7 @@ function runnersPath(env: NodeJS.ProcessEnv): string {
 export function readRunnerDuties(env: NodeJS.ProcessEnv): RunnerDuty[] {
 	const path = runnersPath(env);
 	if (!existsSync(path)) return [];
-	const { runners } = fileSchema.parse(JSON.parse(readFileSync(path, "utf8")));
-	// Keep the installed configuration readable by the previous CLI during rollout.
-	return runners.map((runner) =>
-		runner.executor === LEGACY_T3_EXECUTOR
-			? { ...runner, executor: "t3" }
-			: runner,
-	);
+	return fileSchema.parse(JSON.parse(readFileSync(path, "utf8"))).runners;
 }
 
 function writeRunnerDuties(
@@ -444,10 +435,7 @@ function writeRunnerDuties(
 		`${JSON.stringify(
 			{
 				version: 1,
-				runners: runners.map((runner) => ({
-					...runner,
-					executor: storedExecutorName(runner.executor),
-				})),
+				runners,
 			},
 			null,
 			"\t",

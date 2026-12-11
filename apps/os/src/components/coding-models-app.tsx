@@ -1,8 +1,4 @@
 import {
-	currentExecutorName,
-	mapRunnerExecutorNames,
-} from "@tedix/api-contract/utils/legacy-executor-name";
-import {
 	CaretDown,
 	Check,
 	DotsThree,
@@ -232,12 +228,7 @@ export function CodingModelsApp() {
 	const routing = useQuery(osQuery.routingMode.get.queryOptions({ input: {} }));
 	const canEdit = routing.data?.canEdit ?? false;
 	const current = policyQuery.data?.current;
-	const storedPolicy = current?.policy ?? policyQuery.data?.inherited;
-	const policy = storedPolicy && {
-		...storedPolicy,
-		routing: mapRunnerExecutorNames(storedPolicy.routing, currentExecutorName),
-		runners: mapRunnerExecutorNames(storedPolicy.runners, currentExecutorName),
-	};
+	const policy = current?.policy ?? policyQuery.data?.inherited;
 	const [message, setMessage] = useState<string | null>(null);
 	const [importing, setImporting] = useState(false);
 	const [adding, setAdding] = useState<{

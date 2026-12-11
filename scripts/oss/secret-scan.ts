@@ -228,7 +228,7 @@ const EXECUTOR_LABEL = new RegExp(
 	"gi",
 );
 const EXECUTOR_SOURCE =
-	/^(?:apps\/(?:api|desktop|mcp|os)\/(?:dev|scripts|src)\/|packages\/(?:api-contract|cli|db)\/(?:scripts|src)\/|scripts\/(?:agent-names-baseline\.json|lint-agent-names\.ts)$)/;
+	/^(?:apps\/(?:api|desktop|mcp|os)\/(?:dev|scripts|src)\/|packages\/(?:api-contract|cli|db)\/(?:scripts|src)\/|packages\/db\/drizzle(?:-pg)?\/[^/]+\/migration\.sql$|apps\/core-copy\/src\/migrations\.generated\.ts$|scripts\/(?:agent-names-baseline\.json|lint-agent-names\.ts)$)/;
 const EXECUTOR_IDENTIFIER =
 	/(?<=[.|/:"'`$\\-])[t]3\b(?!\s*code\b)(?=[-.:|/?$"'`\\,\]){}])|\b[t]3(?=\??\s*[:=]|\/[\w-])|--[t]3\b|(?<=\})[t]3(?=`)|(?<=Local · )[t]3(?=")/gi;
 const EXECUTOR_ROUTE_SUMMARY =

@@ -46,8 +46,8 @@ describe("member specification policy", () => {
 	it("lets an owner clear an executor pin and return accepted Work to Clef", async () => {
 		const { context, sqlite } = await fixture();
 		sqlite.exec(`UPDATE work_items SET disposition='accepted', work_kind='coding',
-			dispatch_state='ready', executor_type='external_agent', executor_id='thread-host',
-			metadata='{"onlyExecutor":true,"laneDispatch":{"executor":"thread-host","model":"example"}}';`);
+			dispatch_state='ready', executor_type='external_agent', executor_id='t3',
+			metadata='{"onlyExecutor":true,"laneDispatch":{"executor":"t3","model":"example"}}';`);
 		const clear = () =>
 			updateSpecificationProcedure["~orpc"].handler!({
 				context,

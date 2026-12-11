@@ -918,11 +918,11 @@ it("routes with Clef, records the full distribution and falls back to measured r
 					budgetEnvelopeIds: ["execution-budget"],
 					executors: [
 						{
-							id: "thread-host",
-							kind: "thread-host",
+							id: "t3",
+							kind: "t3",
 							principalType: "external_agent",
-							principalId: "thread-host",
-							resourceKey: "executor:thread-host",
+							principalId: "t3",
+							resourceKey: "executor:t3",
 							costMicros: null,
 							capabilities: [],
 						},
@@ -975,8 +975,8 @@ it("prices a Bedrock route with no results of its own at Bedrock rates", async (
 			workKind: "coding" as const,
 			riskLevel: "low" as const,
 			executorType: "external_agent" as const,
-			executorId: "thread-host",
-			tool: "thread-host",
+			executorId: "t3",
+			tool: "t3",
 			model: "claudeAgent/claude-haiku-5-5",
 			tokensIn: 1_500,
 			tokensOut: 200,
@@ -1015,7 +1015,7 @@ it("prices a Bedrock route with no results of its own at Bedrock rates", async (
 		workKind: "coding",
 		tools: [
 			{
-				executor: "thread-host",
+				executor: "t3",
 				strengths: "Native threads",
 				examples: [],
 				menu: [{ model: bedrock }, { model: "claudeAgent/claude-haiku-5-5" }],

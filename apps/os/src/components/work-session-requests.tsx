@@ -1,4 +1,3 @@
-import { LEGACY_T3_EXECUTOR } from "@tedix/api-contract/utils/legacy-executor-name";
 import { errorMessage } from "@/lib/orpc-error";
 import type { AgentSessionRequestSchema } from "@tedix/api-contract/schemas/agent-session-requests";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -61,7 +60,6 @@ const HARNESS: Record<SessionRequest["harness"], string> = {
 	devin: "Devin",
 	opencode: "OpenCode",
 	t3: "T3",
-	[LEGACY_T3_EXECUTOR]: "T3",
 	tedi: "Tedi",
 	skill: "Skill",
 };

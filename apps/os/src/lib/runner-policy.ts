@@ -1,7 +1,3 @@
-import {
-	currentExecutorName,
-	mapRunnerExecutorNames,
-} from "@tedix/api-contract/utils/legacy-executor-name";
 import type {
 	DispatcherHealthReport,
 	ReportedProviderModel,
@@ -831,14 +827,6 @@ export function diffRunnerPolicies(
 	if (!previous) {
 		return ["Created initial organization runner policy."];
 	}
-	previous = {
-		...previous,
-		routing: mapRunnerExecutorNames(previous.routing, currentExecutorName),
-	};
-	next = {
-		...next,
-		routing: mapRunnerExecutorNames(next.routing, currentExecutorName),
-	};
 	const lines: string[] = [];
 
 	if (previous.backgroundModelRef !== next.backgroundModelRef)

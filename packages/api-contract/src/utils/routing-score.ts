@@ -1,4 +1,3 @@
-import { isT3Executor, currentExecutorName } from "./legacy-executor-name";
 import type * as z from "zod";
 import {
 	offeredRouteIdentity,
@@ -118,12 +117,10 @@ export function pickRoute(input: {
 		return identity;
 	};
 	const same = (row: RouteSettings, choice: ScoringChoice) => {
-		const sameTool =
-			row.tool !== null &&
-			currentExecutorName(row.tool) === currentExecutorName(choice.tool);
+		const sameTool = row.tool !== null && row.tool === choice.tool;
 		if (choice.model === null) return sameTool;
 		if (!sameTool || effortOf(row) !== effortOf(choice)) return false;
-		if (isT3Executor(choice.tool) && row.model)
+		if (choice.tool === "t3" && row.model)
 			return t3RouteRecorded(
 				{ model: choice.model, provider: choice.provider },
 				row.model,

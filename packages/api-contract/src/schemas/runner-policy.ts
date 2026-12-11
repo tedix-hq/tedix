@@ -1,9 +1,3 @@
-import {
-	isT3Executor,
-	LEGACY_T3_EXECUTOR,
-	currentExecutorName,
-	storedExecutorName,
-} from "../utils/legacy-executor-name";
 import * as z from "zod";
 import { DecisionModelSchema } from "./jev";
 import {
@@ -334,7 +328,7 @@ const routingPolicyFields = z.strictObject({
 										.success
 								)
 									executionSettings(route.executor, route);
-								if (isT3Executor(route.executor)) parseT3Model(route.model);
+								if (route.executor === "t3") parseT3Model(route.model);
 								else if (route.options)
 									throw new Error(
 										"Model options are supported only by the T3 runner",
@@ -463,7 +457,7 @@ function validateRoutingPolicy(
 				const key = JSON.stringify([choice.model, runnerChoiceEffort(choice)]);
 				if (seen.has(key)) throw new Error("Duplicate model and effort");
 				seen.add(key);
-				if (isT3Executor(executor)) {
+				if (executor === "t3") {
 					parseT3Model(choice.model);
 					if (
 						choice.effort ||
@@ -563,7 +557,7 @@ export function isMeteredT3Provider(
 	provider: string | null | undefined,
 ): boolean {
 	return (
-		isT3Executor(executor) &&
+		executor === "t3" &&
 		(provider === "opencode" ||
 			provider === "azure" ||
 			provider === "azure-openai")
@@ -578,10 +572,7 @@ export function resolveAttemptPricing(
 ): AttemptPricing | undefined {
 	if (!policy?.attemptPricing || !executor) return undefined;
 	const terms = policy.attemptPricing;
-	const lookup = (key: string) =>
-		terms[key] ??
-		terms[storedExecutorName(key)] ??
-		terms[currentExecutorName(key)];
+	const lookup = (key: string) => terms[key];
 	const providerTerms = provider
 		? lookup(`${executor}/${provider}`)
 		: undefined;
@@ -591,7 +582,7 @@ export function resolveAttemptPricing(
 		const pricing = modelTerms ?? providerTerms ?? lookup(executor);
 		return pricing?.basis === "metered_rate" ? pricing : undefined;
 	}
-	if (isT3Executor(executor) && provider === "claudeAgent")
+	if (executor === "t3" && provider === "claudeAgent")
 		return (
 			modelTerms ?? providerTerms ?? terms["claude-code"] ?? lookup(executor)
 		);
@@ -1086,12 +1077,12 @@ export type OrganizationRunnerPolicy = z.infer<
 const frontierRoutes: OrganizationRunnerPolicy["routing"]["rules"][number]["routes"] =
 	[
 		{
-			executor: LEGACY_T3_EXECUTOR,
+			executor: "t3",
 			model: "codex/gpt-6.2-sol",
 			options: { reasoningEffort: "high" },
 		},
 		{
-			executor: LEGACY_T3_EXECUTOR,
+			executor: "t3",
 			model: "claudeAgent/claude-opus-5-5",
 			options: { effort: "high" },
 		},
@@ -1257,19 +1248,14 @@ const platformProviders: RunnerProviders = {
 
 export const platformRunnerPolicy: OrganizationRunnerPolicy = {
 	providers: platformProviders,
-	runners: [
-		"any-local",
-		...localExecutors.map((name) =>
-			name === "t3" ? LEGACY_T3_EXECUTOR : name,
-		),
-	],
+	runners: ["any-local", ...localExecutors],
 	routing: {
 		version: 1,
 		nearLimitPercent: 10,
 		signalMaxAgeMs: 300_000,
 		decide: "clef",
 		tools: {
-			[LEGACY_T3_EXECUTOR]: {
+			t3: {
 				strengths:
 					"Can choose a model for quick routine tasks or for work that needs deep analysis and careful judgment.",
 			},
@@ -1305,11 +1291,11 @@ export const platformRunnerPolicy: OrganizationRunnerPolicy = {
 				risks: [],
 				routes: [
 					{
-						executor: LEGACY_T3_EXECUTOR,
+						executor: "t3",
 						model: "claudeAgent/claude-haiku-5-5",
 					},
 					{
-						executor: LEGACY_T3_EXECUTOR,
+						executor: "t3",
 						model: "codex/gpt-6.2-sol",
 						options: { reasoningEffort: "low" },
 					},
@@ -1324,12 +1310,12 @@ export const platformRunnerPolicy: OrganizationRunnerPolicy = {
 				risks: [],
 				routes: [
 					{
-						executor: LEGACY_T3_EXECUTOR,
+						executor: "t3",
 						model: "codex/gpt-6.2-sol",
 						options: { reasoningEffort: "medium" },
 					},
 					{
-						executor: LEGACY_T3_EXECUTOR,
+						executor: "t3",
 						model: "claudeAgent/claude-sonnet-5-5",
 						options: { effort: "medium" },
 					},

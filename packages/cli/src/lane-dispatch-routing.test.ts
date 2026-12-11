@@ -1,4 +1,3 @@
-import { storedExecutorName } from "@tedix/api-contract/utils/legacy-executor-name";
 import {
 	type LaneExecutionSettings,
 	type OrganizationRunnerPolicy,
@@ -254,9 +253,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					const matches = allItems().filter(
 						(row) =>
 							executors.includes(
-								storedExecutorName(
-									String(row.executorId ?? row.metadata?.executor),
-								),
+								String(row.executorId ?? row.metadata?.executor),
 							) &&
 							(!query.idPrefix || row.id.startsWith(query.idPrefix)),
 					);
@@ -637,7 +634,7 @@ it("offers Bedrock routes from a stored executor policy and lists them in the sh
 				nearLimitPercent: 10,
 				signalMaxAgeMs: 300_000,
 				tools: {
-					"thread-host": {
+					[executor]: {
 						strengths: "Runs provider models",
 						menu: [
 							{ model: sonnet, difficulty: "general" },
@@ -651,7 +648,7 @@ it("offers Bedrock routes from a stored executor policy and lists them in the sh
 						tags: [],
 						sizes: [],
 						risks: ["high"],
-						routes: [{ executor: "thread-host", model: opus, tier: "hard" }],
+						routes: [{ executor, model: opus, tier: "hard" }],
 					},
 					{
 						name: "general",
@@ -659,7 +656,7 @@ it("offers Bedrock routes from a stored executor policy and lists them in the sh
 						sizes: [],
 						risks: [],
 						routes: [
-							{ executor: "thread-host", model: sonnet, tier: "general" },
+							{ executor, model: sonnet, tier: "general" },
 						],
 					},
 				],

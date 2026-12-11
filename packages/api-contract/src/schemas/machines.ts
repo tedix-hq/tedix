@@ -1,4 +1,3 @@
-import { LEGACY_T3_EXECUTOR } from "../utils/legacy-executor-name";
 /**
  * Machines and their tool calls: a runner reports a readable machine name and
  * the tools that machine accepts; a member or a tedi queues a call for a named
@@ -371,7 +370,6 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 			"cursor",
 			"antigravity",
 			"t3",
-			LEGACY_T3_EXECUTOR,
 			"any-local",
 		]),
 	}),

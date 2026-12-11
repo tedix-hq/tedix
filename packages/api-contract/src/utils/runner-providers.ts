@@ -1,4 +1,3 @@
-import { isT3Executor } from "./legacy-executor-name";
 import {
 	buildModelRef,
 	findCatalogEntry,
@@ -114,7 +113,7 @@ export function routeProvider(
 	providers: RunnerProviders,
 	route: { tool: string; model: string | null },
 ): { id: string; provider: RunnerProvider; slug: string | null } | null {
-	if (!isT3Executor(route.tool)) {
+	if (route.tool !== "t3") {
 		// A coding route on an own key or gateway names it:
 		// key/aws-bedrock/<model>, gateway/<name>/<model>.
 		const key = /^((?:key|gateway)\/[a-z0-9-]+)\/(.+)$/.exec(route.model ?? "");

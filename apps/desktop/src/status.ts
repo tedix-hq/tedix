@@ -1,4 +1,3 @@
-import { isT3Executor } from "@tedix/api-contract/utils/legacy-executor-name";
 import { createHash } from "node:crypto";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
@@ -193,12 +192,7 @@ export async function readActiveRuns(
 		if (!name.endsWith(".json") || name === "health-source.json") continue;
 		const filePath = join(folder, name);
 		const text = await readFile(filePath, "utf8").catch(() => "");
-		if (
-			!text.includes('"pid"') &&
-			!text.includes('"t3Turn"') &&
-			!text.includes('"threadHostTurn"')
-		)
-			continue;
+		if (!text.includes('"pid"') && !text.includes('"t3Turn"')) continue;
 		try {
 			const record = JSON.parse(text) as {
 				phase?: unknown;
@@ -206,7 +200,6 @@ export async function readActiveRuns(
 				itemId?: unknown;
 				session?: unknown;
 				t3Turn?: { runId?: unknown };
-				threadHostTurn?: { runId?: unknown };
 				title?: unknown;
 				limitState?: { startedAt?: unknown };
 				telemetry?: { startedAt?: unknown };
@@ -214,8 +207,8 @@ export async function readActiveRuns(
 			};
 			const observedT3 =
 				typeof record.session === "string" &&
-				isT3Executor(record.session.split(":", 1)[0]) &&
-				typeof (record.t3Turn ?? record.threadHostTurn)?.runId === "string" &&
+				record.session.split(":", 1)[0] === "t3" &&
+				typeof record.t3Turn?.runId === "string" &&
 				isAlive(dispatcher?.pid);
 			if (isLivePhase(record.phase) && (isAlive(record.pid) || observedT3)) {
 				const startedAt =
@@ -343,8 +336,8 @@ export function resolveRunnerOnlineStatus(
 			(report.executor !== runner.executor &&
 				!(
 					typeof report.executor === "string" &&
-					isT3Executor(report.executor) &&
-					isT3Executor(runner.executor)
+					report.executor === "t3" &&
+					runner.executor === "t3"
 				))
 		)
 			continue;

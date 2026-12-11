@@ -1,7 +1,3 @@
-import {
-	currentExecutorName,
-	LEGACY_T3_EXECUTOR,
-} from "../utils/legacy-executor-name";
 import { z } from "zod";
 import { ConfiguredLocalExecutorSchema } from "./local-executor";
 import { ApprovalModeSchema } from "./workspace-agent-access";
@@ -32,7 +28,6 @@ export const LaneExecutorSchema = z
 				"opencode",
 				"devin",
 				"t3",
-				LEGACY_T3_EXECUTOR,
 				"tedi",
 				"skill",
 			]),
@@ -103,10 +98,7 @@ export function laneRouteUnpriced(
 	policy: Pick<LaneExecutionPolicy, "executors">,
 	executorKind: string,
 ) {
-	const kind = currentExecutorName(executorKind);
-	const ofKind = policy.executors.filter(
-		(e) => currentExecutorName(e.kind) === kind,
-	);
+	const ofKind = policy.executors.filter((e) => e.kind === executorKind);
 	return ofKind.length > 0 && ofKind.every((e) => e.costMicros === null);
 }
 

@@ -18,7 +18,6 @@ import {
 	WorkCaseSchema,
 	type WorkItemRelationEdge,
 	isLaneReadyExecutorReference,
-	storedWorkExecutorReference,
 } from "@tedix/api-contract/schemas/work-items";
 import { AUTHZ, withAuthorization } from "../../orpc";
 import { isWorkReminder } from "../../../services/work-reminders";
@@ -165,9 +164,7 @@ export const createProcedure = authOs.create.handler(
 			const existing = await replayFactoryCycle(context.db, orgId, input);
 			if (existing) return existing;
 			attemptedCreate = true;
-			const executorReference = storedWorkExecutorReference(
-				input.executorReference,
-			);
+			const executorReference = input.executorReference;
 			if (
 				parent &&
 				(context.externalAgentPrincipalId ||

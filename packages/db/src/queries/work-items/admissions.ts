@@ -1,4 +1,3 @@
-import { currentExecutorName } from "@tedix/api-contract/utils/legacy-executor-name";
 import {
 	capabilityKeys,
 	findMissingCapability,
@@ -661,8 +660,8 @@ async function evaluate(
 						})
 					)[0]
 				: undefined;
-		const harness = session ? currentExecutorName(session.harness) : undefined;
-		if (assignedHarness && harness !== currentExecutorName(assignedHarness))
+		const harness = session?.harness;
+		if (assignedHarness && harness !== assignedHarness)
 			return {
 				...empty,
 				rejection: {
@@ -676,7 +675,7 @@ async function evaluate(
 		if (
 			modelRequirement &&
 			(!session ||
-				harness !== currentExecutorName(modelRequirement.executor ?? "") ||
+				harness !== (modelRequirement.executor ?? "") ||
 				!modelRequirement.model ||
 				(session.modelId !== modelRequirement.model &&
 					reported !== modelRequirement.model))

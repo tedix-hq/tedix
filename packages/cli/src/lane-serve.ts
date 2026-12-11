@@ -1,7 +1,3 @@
-import {
-	currentExecutorName,
-	storedExecutorName,
-} from "@tedix/api-contract/utils/legacy-executor-name";
 import { agentTraits, type OwnKeyCredential } from "./agent-traits";
 import { openCodingAttemptLocalRelay } from "./coding-attempt-local-relay";
 import {
@@ -571,10 +567,7 @@ function assignedExecutor(item: {
 	executorType?: WorkItem["executorType"];
 	metadata?: WorkItem["metadata"];
 }) {
-	const executor = item.executorId ?? item.metadata?.executor;
-	return typeof executor === "string"
-		? currentExecutorName(executor)
-		: executor;
+	return item.executorId ?? item.metadata?.executor;
 }
 
 function isLocalAssignment(
@@ -1136,9 +1129,7 @@ export function parseServeOptions(
 			throw new Error(`${key} needs a value`);
 		if (key === "--executor")
 			result.executor =
-				value === "any-local"
-					? value
-					: LocalExecutorSchema.parse(currentExecutorName(value));
+				value === "any-local" ? value : LocalExecutorSchema.parse(value);
 		if (key === "--idle-takeover-minutes")
 			result.idleTakeoverMinutes = Number(value);
 		if (key === "--checkout-cap-gb")
@@ -5881,15 +5872,12 @@ export class LaneDispatcher {
 							disposition: "accepted",
 							...(this.options.executor === "any-local"
 								? {
-										executor: [
-											...policyExecutors(this.policy).map(storedExecutorName),
-											"any-local",
-										],
+										executor: [...policyExecutors(this.policy), "any-local"],
 									}
 								: {
 										executor: this.isCoordinated
-											? [storedExecutorName(this.options.executor), "any-local"]
-											: storedExecutorName(this.options.executor),
+											? [this.options.executor, "any-local"]
+											: this.options.executor,
 									}),
 							dispatchReadyOnly,
 							...(this.options.project
@@ -6534,15 +6522,12 @@ export class LaneDispatcher {
 							disposition: "accepted",
 							...(this.options.executor === "any-local"
 								? {
-										executor: [
-											...policyExecutors(this.policy).map(storedExecutorName),
-											"any-local",
-										],
+										executor: [...policyExecutors(this.policy), "any-local"],
 									}
 								: {
 										executor: this.isCoordinated
-											? [storedExecutorName(this.options.executor), "any-local"]
-											: storedExecutorName(this.options.executor),
+											? [this.options.executor, "any-local"]
+											: this.options.executor,
 									}),
 							dispatchReadyOnly: true,
 							...(this.options.project
@@ -7323,11 +7308,8 @@ export class LaneDispatcher {
 							disposition: "accepted",
 							executor:
 								this.options.executor === "any-local"
-									? [
-											...policyExecutors(this.policy).map(storedExecutorName),
-											"any-local",
-										]
-									: storedExecutorName(this.options.executor),
+									? [...policyExecutors(this.policy), "any-local"]
+									: this.options.executor,
 							...(this.options.project
 								? { projectId: this.options.project }
 								: {}),
@@ -7426,7 +7408,7 @@ export class LaneDispatcher {
 					// metadata (the dispatch plan pin, tags, run block).
 					detail: "full",
 					disposition: "accepted",
-					executor: storedExecutorName(donor),
+					executor: donor,
 					dispatchReadyOnly: true,
 					...(this.options.project ? { projectId: this.options.project } : {}),
 					limit: 25,
@@ -8351,8 +8333,8 @@ export class LaneDispatcher {
 				detail: "full",
 				disposition: "proposed",
 				...(this.options.executor === "any-local"
-					? { executor: policyExecutors(this.policy).map(storedExecutorName) }
-					: { executor: storedExecutorName(this.options.executor) }),
+					? { executor: policyExecutors(this.policy) }
+					: { executor: this.options.executor }),
 				projectId: this.options.project,
 				limit: 25,
 				offset: 0,
@@ -9398,14 +9380,11 @@ export class LaneDispatcher {
 				  reassignment.version === item.version &&
 				  reassignment.reason === "chosen" &&
 				  typeof reassignment.to === "string" &&
-				  currentExecutorName(reassignment.to) === assignedExecutor(item)
+				  reassignment.to === assignedExecutor(item)
 				? reassignment.routingPick
 				: undefined;
 		const parsed = runnerRoutingPickSchema.safeParse(saved);
-		if (
-			!parsed.success ||
-			currentExecutorName(parsed.data.executor) !== assignedExecutor(item)
-		)
+		if (!parsed.success || parsed.data.executor !== assignedExecutor(item))
 			return {};
 		const pick = parsed.data;
 		const menu = this.clefMenu(item, policy, pick.executor);
@@ -9898,14 +9877,11 @@ export class LaneDispatcher {
 					item.id,
 					"--input",
 					JSON.stringify({
-						executorReference: localWorkExecutorReference(
-							storedExecutorName(executor),
-						),
+						executorReference: localWorkExecutorReference(executor),
 						expectedWorkItemVersion: current.version,
 						idleReassignment: {
 							fromExecutor:
-								current.executorId ??
-								storedExecutorName(String(assignedExecutor(current))),
+								current.executorId ?? String(assignedExecutor(current)),
 							unavailableSince: new Date(now).toISOString(),
 							minimumIdleMinutes: 1,
 							reason: "chosen",
@@ -10184,12 +10160,10 @@ export class LaneDispatcher {
 			item.id,
 			"--input",
 			JSON.stringify({
-				executorReference: localWorkExecutorReference(
-					storedExecutorName(target),
-				),
+				executorReference: localWorkExecutorReference(target),
 				expectedWorkItemVersion: item.version,
 				idleReassignment: {
-					fromExecutor: item.executorId ?? storedExecutorName(from),
+					fromExecutor: item.executorId ?? from,
 					unavailableSince: new Date(since).toISOString(),
 					minimumIdleMinutes:
 						reason === "chosen" ? 1 : FAILOVER_WAIT_MS / 60_000,

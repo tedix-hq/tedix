@@ -1,4 +1,3 @@
-import { LEGACY_T3_EXECUTOR } from "../utils/legacy-executor-name";
 /**
  * Run log and steering for a Work Item Attempt: the steps a run reports while
  * it works, and the follow-ups or stop a person or tedi sends to it.
@@ -396,7 +395,6 @@ export const NativeProviderApprovalProviderSchema = z.enum([
 	"claude-code",
 	"opencode",
 	"t3",
-	LEGACY_T3_EXECUTOR,
 ]);
 export type NativeProviderApprovalProvider = z.infer<
 	typeof NativeProviderApprovalProviderSchema

@@ -7,6 +7,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -162,6 +163,27 @@ describe("running the dispatchers", () => {
 			supervisor.stop();
 			lock.release();
 		}
+	});
+
+	test("T3 runners keep the dispatcher folders named before the T3 rename", () => {
+		// A new key would leave each lane's runs, receipts and checkouts behind.
+		const t3 = {
+			organization: "org-a",
+			workspace: "connect",
+			executor: "t3",
+		} as const;
+		expect(runnerKey(t3)).toBe(
+			createHash("sha256")
+				.update("org-a:connect:thread-host")
+				.digest("hex")
+				.slice(0, 16),
+		);
+		expect(runnerKey({ ...t3, project: "p1" })).toBe(
+			createHash("sha256")
+				.update("org-a:connect:thread-host:p1")
+				.digest("hex")
+				.slice(0, 16),
+		);
 	});
 
 	test("status lists disabled runners together and shows the restart countdown", () => {

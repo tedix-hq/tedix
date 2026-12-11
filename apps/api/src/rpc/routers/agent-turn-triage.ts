@@ -1,4 +1,3 @@
-import { isT3Executor } from "@tedix/api-contract/utils/legacy-executor-name";
 import { clefWorkTriageChoice } from "../../services/work-triage-choice";
 import { announceCommittedSupervisorChange } from "@tedix/db/core-store/work-change";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
@@ -969,7 +968,7 @@ async function decideTool(
 					}
 					const provider =
 						capacity?.provider ??
-						(isT3Executor(tool.executor) && settings
+						(tool.executor === "t3" && settings
 							? settings.model.split("/", 1)[0]
 							: undefined);
 					// A route keeps its key when the runner filters or reorders the menu.
@@ -1006,7 +1005,7 @@ async function decideTool(
 				// "opencode/azure" prices as "opencode".
 				const inferredProvider =
 					provider?.split("/", 1)[0] ??
-					(tool.executor === "tedi" || isT3Executor(tool.executor)
+					(tool.executor === "tedi" || tool.executor === "t3"
 						? undefined
 						: tool.executor);
 				const orgPricing = await resolveOrganizationAttemptPricing(
@@ -1023,7 +1022,7 @@ async function decideTool(
 				} else if (inferredProvider) {
 					const choiceModel = settings?.model ?? null;
 					const bareChoiceModel =
-						isT3Executor(tool.executor) && choiceModel?.includes("/")
+						tool.executor === "t3" && choiceModel?.includes("/")
 							? choiceModel.slice(choiceModel.indexOf("/") + 1)
 							: choiceModel;
 					const choiceEffort = settings
@@ -1222,7 +1221,7 @@ async function decideTool(
 				scoring.choices.map((choice) => {
 					// A t3 model path already starts with the runner name.
 					const name =
-						isT3Executor(choice.tool) && choice.model?.includes("/")
+						choice.tool === "t3" && choice.model?.includes("/")
 							? choice.model
 							: [choice.tool, choice.model].filter(Boolean).join("-");
 					const base =

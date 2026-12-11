@@ -546,7 +546,7 @@ describe("lane list-price estimates", () => {
 					{
 						runnerTelemetry: {
 							...runnerTelemetry,
-							executor: "thread-host",
+							executor: "t3",
 							provider: "opencode",
 							model: "amazon-bedrock/us.anthropic.claude-haiku-5-5",
 							usageSamples: undefined,

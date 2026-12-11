@@ -1,8 +1,4 @@
 import {
-	currentExecutorName,
-	mapRunnerExecutorNames,
-} from "@tedix/api-contract/utils/legacy-executor-name";
-import {
 	getRunnerPolicyResultSchema,
 	type OrganizationRunnerPolicy,
 	type RunnerPolicyRevision,
@@ -34,18 +30,9 @@ export function parseRunnerPolicyResult(
 	value: unknown,
 ): EffectiveRunnerPolicy | null {
 	const { current, inherited } = getRunnerPolicyResultSchema.parse(value);
-	const result =
-		current ?? (inherited ? { revision: 0 as const, policy: inherited } : null);
-	if (!result) return null;
-	const { routing, runners } = result.policy;
-	return {
-		...result,
-		policy: {
-			...result.policy,
-			routing: mapRunnerExecutorNames(routing, currentExecutorName),
-			runners: mapRunnerExecutorNames(runners, currentExecutorName),
-		},
-	};
+	return (
+		current ?? (inherited ? { revision: 0 as const, policy: inherited } : null)
+	);
 }
 
 const scopeKey = ({ workspace, organization }: RunnerPolicyScope) =>

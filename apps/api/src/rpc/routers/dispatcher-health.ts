@@ -1,7 +1,3 @@
-import {
-	mapRunnerExecutorNames,
-	storedExecutorName,
-} from "@tedix/api-contract/utils/legacy-executor-name";
 import { gatewayEndpoint } from "@tedix/api-contract/utils/gateway-endpoint";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import {
@@ -227,11 +223,7 @@ const setRunnerPolicy = os.setRunnerPolicy
 			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
 				message: "Runner policy requires the Postgres core store",
 			});
-		const policy = {
-			...input.policy,
-			routing: mapRunnerExecutorNames(input.policy.routing, storedExecutorName),
-			runners: mapRunnerExecutorNames(input.policy.runners, storedExecutorName),
-		};
+		const policy = input.policy;
 		const conflict = () =>
 			baseErrorConstructors.CONFLICT({
 				message:
