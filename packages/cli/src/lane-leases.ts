@@ -4,11 +4,7 @@ import type { infer as Infer } from "zod";
 import type { createLaneHeartbeat } from "./lane-heartbeat";
 import { inDarkWake } from "./oauth-provider";
 import { LEASE_WORKER_ENV, selfCommand } from "./shared";
-import {
-	createLeaseRenewer,
-	leaseRenewalDelayMs,
-	type LeaseRenewer,
-} from "./lease-renewer";
+import { createLeaseRenewer, type LeaseRenewer } from "./lease-renewer";
 
 type LeaseReceipt = Parameters<ReturnType<typeof createLaneHeartbeat>>[0];
 type LeaseState = {
@@ -31,11 +27,21 @@ type LeaseWatch = (
 	stop: () => void;
 };
 
+const HEARTBEAT_CALL_BUDGET_MS = 15_000;
+const INITIAL_HEARTBEAT_RETRY_MS = 2_000;
+const MAX_HEARTBEAT_RETRY_MS = 15_000;
+
 export function createLeaseWatch(
 	renew: ReturnType<typeof createLaneHeartbeat>,
 	latestAttempt: (
 		id: string,
-	) => Promise<Infer<typeof WorkAttemptSchema> | undefined>,
+	) => Promise<
+		| Pick<
+				Infer<typeof WorkAttemptSchema>,
+				"id" | "externalSessionKey" | "runtimeState" | "expiresAt"
+		  >
+		| undefined
+	>,
 	darkWake: () => boolean | Promise<boolean> = inDarkWake,
 	timing?: { now?: () => number; wait?: (ms: number) => Promise<void> },
 ): LeaseWatch {
@@ -47,6 +53,7 @@ export function createLeaseWatch(
 		let nextLeaseProbe = 0;
 		let checking = false;
 		let stopped = false;
+		let retryDelayMs = INITIAL_HEARTBEAT_RETRY_MS;
 		const emit: Notify = (event) => {
 			if (!stopped) notify(event);
 		};
@@ -61,6 +68,20 @@ export function createLeaseWatch(
 			stopped = true;
 			renewer.stop();
 			if (check) clearInterval(check);
+		};
+		const confirmAttempt = async () => {
+			const latest = await latestAttempt(receipt.itemId);
+			const confirmed = Date.parse(latest?.expiresAt ?? "");
+			if (
+				latest &&
+				latest.id === receipt.attemptId &&
+				latest.externalSessionKey === receipt.session &&
+				["queued", "running", "waiting", "retrying"].includes(
+					latest.runtimeState,
+				) &&
+				confirmed > now()
+			)
+				return confirmed;
 		};
 		const checkLease = async () => {
 			const at = now();
@@ -82,17 +103,9 @@ export function createLeaseWatch(
 			try {
 				if (await darkWake()) return;
 				// A renewal may have reached the server even if its reply was lost.
-				const latest = await latestAttempt(receipt.itemId);
-				const confirmed = Date.parse(latest?.expiresAt ?? "");
-				if (
-					latest &&
-					latest.id === receipt.attemptId &&
-					latest.externalSessionKey === receipt.session &&
-					["queued", "running", "waiting", "retrying"].includes(
-						latest.runtimeState,
-					) &&
-					confirmed > now()
-				) {
+				const confirmed = await confirmAttempt();
+				if (expiry > now()) return;
+				if (confirmed !== undefined) {
 					expiry = confirmed;
 					renewer.confirm(confirmed);
 					emit({ kind: "confirmed", expiry });
@@ -116,6 +129,7 @@ export function createLeaseWatch(
 			now,
 			wait: timing?.wait,
 			onRenewed: (expiresAt) => {
+				retryDelayMs = INITIAL_HEARTBEAT_RETRY_MS;
 				expiry = expiresAt;
 				emit({ kind: "renewed", expiry });
 			},
@@ -128,13 +142,21 @@ export function createLeaseWatch(
 			onExpired: async () => ((await darkWake()) ? 60_000 : "step"),
 			step: async () => {
 				if (await darkWake()) return { kind: "retry", delayMs: 60_000 };
+				const startedAt = now();
+				const remaining = (expiry ?? startedAt) - startedAt;
+				// Leave room for another request inside the last confirmed lease.
+				const timeoutMs =
+					remaining > 0
+						? Math.min(HEARTBEAT_CALL_BUDGET_MS, remaining / 2)
+						: HEARTBEAT_CALL_BUDGET_MS;
 				try {
-					const renewed = await renew(receipt);
+					const renewed = await renew(receipt, timeoutMs);
 					const renewedExpiry = Date.parse(renewed.expiresAt);
 					// A reply without an expiry still proves the lease is held;
 					// keep the last confirmed horizon rather than reporting loss.
 					return {
 						kind: "renewed",
+						elapsedMs: now() - startedAt,
 						expiresAt: Number.isFinite(renewedExpiry)
 							? renewedExpiry
 							: expiry !== undefined && expiry > now()
@@ -153,14 +175,30 @@ export function createLeaseWatch(
 						) ||
 							(error.code === "CONFLICT" &&
 								error.message.includes("STALE_ATTEMPT")))
-					)
-						return { kind: "lost", reason: String(error) };
-					const remaining = expiry !== undefined ? expiry - now() : NaN;
+					) {
+						if (retryDelayMs === INITIAL_HEARTBEAT_RETRY_MS)
+							return { kind: "lost", reason: String(error) };
+						// A timed-out request can commit out of order. Check that the
+						// same Attempt still holds a lease before stopping its child.
+						try {
+							const confirmed = await confirmAttempt();
+							return confirmed === undefined
+								? { kind: "lost", reason: String(error) }
+								: { kind: "renewed", expiresAt: confirmed };
+						} catch (probeError) {
+							log("lease-check-failed", String(probeError));
+						}
+					}
+					const retryAt = now();
+					const timeLeft = (expiry ?? retryAt) - retryAt;
+					const delayMs =
+						timeLeft > 0
+							? Math.max(500, Math.min(retryDelayMs, timeLeft / 3))
+							: retryDelayMs;
+					retryDelayMs = Math.min(MAX_HEARTBEAT_RETRY_MS, retryDelayMs * 2);
 					return {
 						kind: "retry",
-						delayMs: Number.isFinite(remaining)
-							? leaseRenewalDelayMs(remaining) || 60_000
-							: 60_000,
+						delayMs,
 					};
 				}
 			},

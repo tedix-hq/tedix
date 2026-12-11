@@ -5,6 +5,7 @@ import { CliReadError } from "./hooks/hook-io";
 import { TedixHomeClient, type TedixHomeClientOptions } from "./home-client";
 import { fileNativeBootstrapCache } from "./native-bootstrap-cache";
 import { recordSessionScope } from "./session-scope";
+import { withTimeout } from "./shared";
 import {
 	RUN_STEP_SEND_BUDGET_MS,
 	RunStepsUnavailableError,
@@ -127,14 +128,14 @@ export function createLaneHeartbeat(
 		attemptId: string,
 		session: string,
 		executorKey: string,
+		timeoutMs: number,
 	) {
-		const deadlineAt = Date.now() + heartbeatTimeoutMs;
+		const deadlineAt = Date.now() + timeoutMs;
 		const id = receipt.itemId;
-		const { connection, ctx } = await gateway.open(
-			receipt,
-			session,
-			executorKey,
-			deadlineAt,
+		const { connection, ctx } = await withTimeout(
+			gateway.open(receipt, session, executorKey, deadlineAt),
+			timeoutMs,
+			"Heartbeat gateway connection timed out",
 		);
 		const { auth } = connection;
 		const costMicros = leaseCostMicros(receipt);
@@ -180,7 +181,10 @@ export function createLaneHeartbeat(
 		return { expiresAt };
 	}
 
-	return (receipt: LeaseReceipt): Promise<{ expiresAt: string }> => {
+	return (
+		receipt: LeaseReceipt,
+		timeoutMs = heartbeatTimeoutMs,
+	): Promise<{ expiresAt: string }> => {
 		const { attemptId, session, executorKey } = receipt;
 		if (!attemptId || !session || !executorKey)
 			return Promise.reject(
@@ -188,11 +192,15 @@ export function createLaneHeartbeat(
 			);
 		const pending = inFlight.get(attemptId);
 		if (pending) return pending;
-		const renewal = renew(receipt, attemptId, session, executorKey).finally(
-			() => {
-				inFlight.delete(attemptId);
-			},
-		);
+		const renewal = renew(
+			receipt,
+			attemptId,
+			session,
+			executorKey,
+			timeoutMs,
+		).finally(() => {
+			inFlight.delete(attemptId);
+		});
 		inFlight.set(attemptId, renewal);
 		return renewal;
 	};

@@ -4,7 +4,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TedixHomeClient, type TedixHomeClientOptions } from "./home-client";
-import { createLaneStepSender } from "./lane-heartbeat";
+import { createLaneHeartbeat, createLaneStepSender } from "./lane-heartbeat";
+import { createLeaseWatch } from "./lane-leases";
 import { createRunStepLog } from "./lane-steps";
 import { parseOptions } from "./options";
 import type { WorkAttemptKey, WorkAttemptStore } from "./work-attempt-store";
@@ -900,6 +901,124 @@ function modernContext(
 }
 
 describe("native Work transport", () => {
+	test("retries a late runner heartbeat inside the confirmed lease and counts reply time in the next cadence", async () => {
+		const start = Date.now();
+		let now = start;
+		const clock = spyOn(Date, "now").mockImplementation(() => now);
+		const calls: { source: string; at: number }[] = [];
+		const fixture = modernContext({}, (source) => {
+			calls.push({ source, at: now - start });
+			const expiresAt = new Date(now + 300_000).toISOString();
+			now += calls.length === 1 ? 12_001 : 3_000;
+			return { expiresAt };
+		});
+		const heartbeat = createLaneHeartbeat(
+			["--workspace", "heartbeat-test", "--organization", TEST_ORG],
+			{
+				auth: async () => ({
+					headers: { Authorization: "Bearer fictional-fixture" },
+					mcpUrl: fixture.ctx.mcpUrl,
+					source: "external-agent:heartbeat-fixture",
+				}),
+				fetch: fixture.fetch,
+			},
+		);
+		const waits: number[] = [];
+		const receipt = {
+			itemId: ITEM,
+			attemptId: ATTEMPT,
+			session: "codex:33333333-3333-4333-8333-000000000001",
+			executorKey: "heartbeat-fixture",
+		};
+		const { promise: scheduled, resolve: onScheduled } =
+			Promise.withResolvers();
+		const watch = createLeaseWatch(
+			heartbeat,
+			async () => undefined,
+			() => false,
+			{
+				now: () => now,
+				wait: (ms) => {
+					waits.push(ms);
+					if (waits.length === 3) {
+						onScheduled(undefined);
+						return new Promise<void>(() => {});
+					}
+					now += ms;
+					return Promise.resolve();
+				},
+			},
+		);
+		const events: string[] = [];
+		const watcher = watch(
+			{ receipt, expiry: start + 36_000, spawned: true },
+			(event) => events.push(event.kind === "log" ? event.event : event.kind),
+		);
+		try {
+			await scheduled;
+			const source = `work.heartbeat_work_attempt(${JSON.stringify({ id: ITEM, attemptId: ATTEMPT })})`;
+			expect(calls).toEqual([
+				{ source, at: 12_000 },
+				{ source, at: 26_001 },
+			]);
+			expect(events).toEqual(["heartbeat-failed", "renewed"]);
+			expect(waits).toEqual([12_000, 2_000, 97_000]);
+		} finally {
+			watcher.stop();
+			clock.mockRestore();
+			await fixture.client.close();
+		}
+	});
+
+	test.each(["renewed", "lost"] as const)(
+		"reports %s after checking who owns a lease rejected following a lost reply",
+		async (outcome) => {
+			const start = Date.now();
+			let now = start;
+			let calls = 0;
+			const session = "codex:33333333-3333-4333-8333-000000000001";
+			const { promise, resolve } = Promise.withResolvers<string>();
+			const watch = createLeaseWatch(
+				async () => {
+					if (++calls === 1) throw new Error("Heartbeat reply timed out");
+					throw Object.assign(new Error("Attempt is no longer authoritative"), {
+						code: "STALE_ATTEMPT",
+					});
+				},
+				async () => ({
+					id: outcome === "renewed" ? ATTEMPT : ITEM,
+					externalSessionKey: session,
+					runtimeState: "running",
+					expiresAt: new Date(start + 300_000).toISOString(),
+				}),
+				() => false,
+				{
+					now: () => now,
+					wait: (ms) => {
+						now += ms;
+						return Promise.resolve();
+					},
+				},
+			);
+			const watcher = watch(
+				{
+					receipt: { itemId: ITEM, attemptId: ATTEMPT, session },
+					expiry: start + 36_000,
+					spawned: true,
+				},
+				(event) => {
+					if (event.kind !== "log") resolve(event.kind);
+				},
+			);
+			try {
+				expect(await promise).toBe(outcome);
+				expect(calls).toBe(2);
+			} finally {
+				watcher.stop();
+			}
+		},
+	);
+
 	test.each([19_000, 21_000])(
 		"replays an unconfirmed step batch with a retry response at %i ms",
 		async (retryResponseMs) => {

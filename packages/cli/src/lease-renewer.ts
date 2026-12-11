@@ -21,6 +21,8 @@ export type LeaseRenewalStep =
 			/** The server confirmed a new lease expiry, in epoch milliseconds. */
 			kind: "renewed";
 			expiresAt: number;
+			/** Time already spent waiting for this renewal, when counted in the cadence. */
+			elapsedMs?: number;
 	  }
 	| {
 			/** A transient failure; try again after this delay. */
@@ -163,11 +165,18 @@ export function createLeaseRenewer(options: LeaseRenewerOptions): LeaseRenewer {
 				case "retry":
 					delay = capDelay(step.delayMs);
 					break;
-				case "renewed":
+				case "renewed": {
 					expiry = step.expiresAt;
 					options.onRenewed?.(step.expiresAt);
-					delay = capDelay(leaseRenewalDelayMs(step.expiresAt - now()));
+					const elapsed = Math.max(0, step.elapsedMs ?? 0);
+					delay = capDelay(
+						Math.max(
+							0,
+							leaseRenewalDelayMs(step.expiresAt - now() + elapsed) - elapsed,
+						),
+					);
 					break;
+				}
 			}
 		}
 	})();
