@@ -521,6 +521,11 @@ interface Settings {
 	localFolder?: string;
 	/** Each chosen folder's workspace in the local Tedix. */
 	localFolders?: Record<string, FolderWorkspace>;
+	/**
+	 * The person chose Tedix on this Mac in the setup and has not signed in
+	 * since: a start opens it and leaves Tedix Cloud alone.
+	 */
+	onThisMac?: boolean;
 	appearance?: "system" | "light" | "dark";
 	/** False when the person turned off notices about tasks on this Mac. */
 	taskNotifications?: boolean;

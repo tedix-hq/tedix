@@ -980,6 +980,12 @@ async function readAppSignIn(): Promise<void> {
 	} catch {
 		/* Offline or Tedix OS did not answer: keep what was known. */
 	}
+	// Tedix OS waits to be opened: nobody signed in to this app since the
+	// setup or since Tedix on this Mac was chosen.
+	if (osPageOnShow && next.state === "unknown") next.state = "out";
+	// Signed in: the next start opens Tedix again instead of Tedix on this Mac.
+	if (next.state === "in" && settings().onThisMac)
+		saveSettings({ onThisMac: undefined });
 	if (next.state === "in" && pendingBrowserSignIn()) {
 		// Signed in another way while the browser sign-in was still waiting.
 		rmSync(browserSignInFile(), { force: true });
@@ -1262,6 +1268,25 @@ function finishSignIn(link: string): void {
 const windowFile = () => join(app.getPath("userData"), "window.json");
 /** The person chose Try it on this Mac in the first-run setup. */
 let localChosen = false;
+/** Tedix on this Mac was chosen in the setup and nobody signed in since. */
+const onThisMacOnly = () =>
+	settings().onThisMac === true && appSignIn.state !== "in";
+/**
+ * While the first-run setup waits for a choice, and after Tedix on this Mac
+ * was chosen, the app asks nothing of Tedix Cloud by itself until the person
+ * opens the Tedix window or signs in: no Tedix OS page, no sign-in check and
+ * no update check.
+ */
+const cloudWaits = () =>
+	onThisMacOnly() || (firstRun() && appSignIn.state !== "in");
+/** The Tedix OS page the main window loads once it is first shown. */
+let osPageOnShow: string | undefined;
+/** Closing Tedix on this Mac brings back the setup, except on the way out. */
+function backToSetup(): void {
+	if (quitting) return;
+	localChosen = false;
+	openSetup();
+}
 /** There once the person has been through the first-run setup. */
 const setUpFile = () => join(app.getPath("userData"), "set-up");
 /**
@@ -1384,6 +1409,9 @@ async function sayUpdated(): Promise<void> {
 function showMain(): void {
 	const window = mainWindow;
 	if (!window || window.isDestroyed()) return;
+	const page = osPageOnShow;
+	osPageOnShow = undefined;
+	if (page) void os?.webContents.loadURL(page).catch(() => {});
 	void app.dock?.show();
 	window.show();
 	window.focus();
@@ -1638,9 +1666,13 @@ function createMainWindow(): void {
 		view.webContents.once("did-fail-load", hideRestarting);
 		setTimeout(hideRestarting, 20_000);
 	}
-	void view.webContents.loadURL(
-		page && isOsPage(page) ? page : `${osOrigin()}/chat`,
-	);
+	const start = page && isOsPage(page) ? page : `${osOrigin()}/chat`;
+	// Any page loaded in the meantime, such as a sign-in, replaces it.
+	view.webContents.on("did-start-navigation", (details) => {
+		if (details.isMainFrame) osPageOnShow = undefined;
+	});
+	if (!restoring && cloudWaits()) osPageOnShow = start;
+	else void view.webContents.loadURL(start).catch(() => {});
 	view.webContents.focus();
 }
 
@@ -1822,6 +1854,8 @@ async function checkForUpdates(
 	inSettings = false,
 ): Promise<void> {
 	if (checking) return;
+	// While Tedix Cloud waits (see cloudWaits), only Check for Updates… looks.
+	if (!asked && cloudWaits()) return;
 	// One look at a time: a look by itself (timer, window focus) runs
 	// without "Checking…", and a second one would download twice.
 	if (looking && !asked) return;
@@ -2738,7 +2772,11 @@ else if (process.argv.includes("--local-model")) {
 			log("start: first run; the setup opens first");
 			openSetup();
 		} else if (atLogin) app.dock?.hide();
-		else {
+		else if (!restoring && onThisMacOnly() && bundledLocalAvailable()) {
+			log("start: Tedix on this Mac opens; Tedix Cloud is not asked");
+			localChosen = true;
+			openLocalTedix([], backToSetup, "workspace");
+		} else {
 			routingLaunch = true;
 			void showLaunchWindow().finally(() => {
 				routingLaunch = false;
@@ -2873,12 +2911,7 @@ else if (process.argv.includes("--local-model")) {
 			if (name === "setup-window") return openSetup();
 			if (name === "check-updates") return checkForUpdates(true, true);
 			if (name === "apply-update") return applyUpdate();
-			const returnToSetup = () => {
-				if (quitting) return;
-				localChosen = false;
-				openSetup();
-			};
-			if (name === "local-workspace") return openLocalTedix([], returnToSetup);
+			if (name === "local-workspace") return openLocalTedix([], backToSetup);
 			if (name === "check-local-models") {
 				await scanLocalModels(true);
 				return void refresh();
@@ -2892,11 +2925,13 @@ else if (process.argv.includes("--local-model")) {
 					!bundledLocalAvailable()
 				)
 					return;
-				// Trying it on this Mac: the Cloud window waits until asked for.
+				// Trying it on this Mac: the Cloud window waits until asked for,
+				// at this start and the next ones.
 				localChosen = true;
+				saveSettings({ onThisMac: true });
 				openLocalTedix(
 					[],
-					returnToSetup,
+					backToSetup,
 					name === "start-local-cloudflare" ? "cloudflare" : "workspace",
 				);
 				setupWindow.close();
