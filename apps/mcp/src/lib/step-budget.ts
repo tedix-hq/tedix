@@ -22,6 +22,10 @@
  *    request retries fresh instead of joining a poisoned promise.
  *  - {@link joinInFlightLoad} — bound each caller in its own request context,
  *    including callers whose shared load outlives its originating request.
+ *
+ * Background cache writes are not budgeted steps: {@link runCacheWrite} limits
+ * how many one request uploads at once, so budgeted reads keep a free
+ * connection slot, and reports a write that is still slow as `cache_write.slow`.
  */
 
 import { createMcpLogger } from "../log";
@@ -92,21 +96,83 @@ export function withStepBudget<T>(
 	});
 }
 
-/** Keep a background cache write running and report when it crosses the threshold. */
-export function observeCacheWrite<T>(
+/**
+ * Background snapshot writes one request may upload at a time.
+ *
+ * A Worker invocation has six subrequests waiting for response headers, and a
+ * cache or R2 put waits until its whole body is uploaded. A root rebuild queued
+ * dozens of multi-MB nested snapshot puts, so the budgeted reads behind them
+ * (R2 head, revalidation lease, skill summaries) waited for a free slot and
+ * tripped their 2.5 s budget (11 Dec 2026). Two writes leave four slots for reads.
+ */
+export const MAX_CONCURRENT_CACHE_WRITES = 2;
+/**
+ * A background write is not on the request path, so it has no step budget.
+ * Report one that is still uploading after 10 s: `waitUntil` ends 30 s after
+ * the response, and a write cut off there leaves the tier empty.
+ */
+export const CACHE_WRITE_SLOW_MS = 10_000;
+
+type CacheWriteLane = { active: number; waiting: Array<() => void> };
+const cacheWriteLanes = new WeakMap<object, CacheWriteLane>();
+
+/**
+ * Run one background cache write in its request's write lane and report it if
+ * it is still running after {@link CACHE_WRITE_SLOW_MS}. `start` runs only when
+ * the lane has room, so build the body inside it. `immediate` starts at once
+ * (still holding a slot) for a body that is already streaming, such as a teed
+ * branch that would otherwise buffer in memory. Without a request context the
+ * write starts at once.
+ */
+export async function runCacheWrite<T>(
 	step: string,
-	write: Promise<T>,
-	resource?: string,
+	start: () => Promise<T>,
+	options: {
+		ctx?: object;
+		resource?: string;
+		immediate?: boolean;
+	} = {},
 ): Promise<T> {
+	let lane: CacheWriteLane | undefined;
+	if (options.ctx) {
+		lane = cacheWriteLanes.get(options.ctx);
+		if (!lane) {
+			lane = { active: 0, waiting: [] };
+			cacheWriteLanes.set(options.ctx, lane);
+		}
+	}
+	const queuedAt = Date.now();
+	if (lane) {
+		if (options.immediate || lane.active < MAX_CONCURRENT_CACHE_WRITES) {
+			lane.active++;
+		} else {
+			// The finishing write hands its slot over; see release below.
+			await new Promise<void>((resolve) => lane!.waiting.push(resolve));
+		}
+	}
+	const startedAt = Date.now();
 	const timer = setTimeout(() => {
-		log.warn("Background cache write exceeded threshold", {
-			event: "step_budget.exceeded",
+		log.warn("Background cache write is slow", {
+			event: "cache_write.slow",
 			step,
-			budgetMs: CACHE_TIER_BUDGET_MS,
-			resourceKey: resource,
+			thresholdMs: CACHE_WRITE_SLOW_MS,
+			queuedMs: startedAt - queuedAt,
+			resourceKey: options.resource,
 		});
-	}, CACHE_TIER_BUDGET_MS);
-	return write.finally(() => clearTimeout(timer));
+	}, CACHE_WRITE_SLOW_MS);
+	try {
+		return await start();
+	} finally {
+		clearTimeout(timer);
+		if (lane) {
+			const next =
+				lane.active <= MAX_CONCURRENT_CACHE_WRITES
+					? lane.waiting.shift()
+					: undefined;
+			if (next) next();
+			else lane.active--;
+		}
+	}
 }
 
 /**

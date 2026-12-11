@@ -197,7 +197,12 @@ export async function loadInternalTools(
 			const resolved = toInternalResolveResult(upstreamSlug, result);
 			rememberInternalTools(cacheKey, resolved);
 			if (result.app) {
-				const write = writeToolDefinitionsL2(cacheKey, result, upstreamSlug);
+				const write = writeToolDefinitionsL2(
+					cacheKey,
+					result,
+					upstreamSlug,
+					ctx,
+				);
 				ctx?.waitUntil(write);
 			}
 			return resolved;

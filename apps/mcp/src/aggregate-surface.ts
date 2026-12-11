@@ -107,7 +107,7 @@ async function revalidateAggregate(
 				snapshot.generation,
 			);
 			await Promise.all([
-				writeAggregateL2(cacheKey, snapshot),
+				writeAggregateL2(cacheKey, snapshot, ctx),
 				visited.size === 0
 					? writeAggregateR2(
 							env,
@@ -115,7 +115,7 @@ async function revalidateAggregate(
 							snapshot,
 							rootSlug,
 							fresh.tools.length,
-							{ skipIfFresh: unchanged },
+							{ skipIfFresh: unchanged, ctx },
 						)
 					: undefined,
 			]);
@@ -329,7 +329,7 @@ async function aggregateAndPrefixToolsCached(
 			rememberAggregateSurface(cacheKey, result, retain, snapshot.generation);
 			// Persist only the composed root in R2 to limit concurrent writes.
 			const writes = Promise.all([
-				writeAggregateL2(cacheKey, snapshot),
+				writeAggregateL2(cacheKey, snapshot, ctx),
 				visited.size === 0
 					? writeAggregateR2(
 							env,
@@ -337,6 +337,7 @@ async function aggregateAndPrefixToolsCached(
 							snapshot,
 							rootSlug,
 							result.tools.length,
+							{ ctx },
 						)
 					: undefined,
 			]);

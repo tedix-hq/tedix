@@ -1,7 +1,7 @@
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
 import {
 	CACHE_TIER_BUDGET_MS,
-	observeCacheWrite,
+	runCacheWrite,
 	StepBudgetExceededError,
 	withStepBudget,
 } from "./lib/step-budget";
@@ -95,20 +95,26 @@ export async function writeToolDefinitionsL2(
 	cacheKey: string,
 	payload: unknown,
 	resource?: string,
+	ctx?: object,
 ): Promise<void> {
 	try {
 		if (typeof caches === "undefined" || !caches.default) return;
-		const put = caches.default.put(
-			toolDefinitionsRequest(cacheKey),
-			new Response(JSON.stringify(payload), {
-				headers: {
-					"Content-Type": "application/json",
-					"Cache-Control": `max-age=${TOOL_DEFINITIONS_HARD_TTL_SECONDS}`,
-					[TOOL_DEFINITIONS_CACHED_AT_HEADER]: String(Date.now()),
-				},
-			}),
+		const cachedAt = Date.now();
+		await runCacheWrite(
+			"tool_definitions_l2_write",
+			() =>
+				caches.default.put(
+					toolDefinitionsRequest(cacheKey),
+					new Response(JSON.stringify(payload), {
+						headers: {
+							"Content-Type": "application/json",
+							"Cache-Control": `max-age=${TOOL_DEFINITIONS_HARD_TTL_SECONDS}`,
+							[TOOL_DEFINITIONS_CACHED_AT_HEADER]: String(cachedAt),
+						},
+					}),
+				),
+			{ ctx, resource },
 		);
-		await observeCacheWrite("tool_definitions_l2_write", put, resource);
 	} catch (error) {
 		log.warn("Tool definitions cache write failed", {
 			event: "aggregate.tool_definitions_write_failed",

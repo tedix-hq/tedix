@@ -82,6 +82,9 @@ export type McpLogFields = {
 	step: string;
 	budgetMs: number;
 	resourceKey: string;
+	/** A slow background write: when it is reported and how long it queued. */
+	thresholdMs: number;
+	queuedMs: number;
 	/**
 	 * How the operation ended. A closed union so a dashboard can group on it
 	 * without a free-text taxonomy drifting per call site.

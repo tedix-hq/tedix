@@ -13,7 +13,7 @@ import { pruneExpiredCacheEntries } from "./lib/bounded-cache";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
 import {
 	CACHE_TIER_BUDGET_MS,
-	observeCacheWrite,
+	runCacheWrite,
 	StepBudgetExceededError,
 	withStepBudget,
 } from "./lib/step-budget";
@@ -376,19 +376,31 @@ export async function writeAggregateL2(
 	snapshot: Omit<SerializedAggregateSnapshot, "body"> & {
 		body: string | ReadableStream<Uint8Array>;
 	},
+	ctx?: object,
 ): Promise<void> {
 	try {
 		if (typeof caches === "undefined" || !caches.default) return;
-		const body = new Response(snapshot.body, {
-			headers: {
-				"Content-Type": "application/json",
-				"Cache-Control": `max-age=${AGGREGATE_L2_HARD_TTL_SECONDS}`,
-				[AGGREGATE_CACHED_AT_HEADER]: String(snapshot.cachedAt),
-				[AGGREGATE_GENERATION_HEADER]: snapshot.generation,
+		await runCacheWrite(
+			"aggregate_l2_write",
+			() =>
+				caches.default.put(
+					aggregateL2Request(cacheKey),
+					new Response(snapshot.body, {
+						headers: {
+							"Content-Type": "application/json",
+							"Cache-Control": `max-age=${AGGREGATE_L2_HARD_TTL_SECONDS}`,
+							[AGGREGATE_CACHED_AT_HEADER]: String(snapshot.cachedAt),
+							[AGGREGATE_GENERATION_HEADER]: snapshot.generation,
+						},
+					}),
+				),
+			{
+				ctx,
+				resource: cacheKey,
+				// A teed R2 branch buffers in memory until it is read.
+				immediate: typeof snapshot.body !== "string",
 			},
-		});
-		const put = caches.default.put(aggregateL2Request(cacheKey), body);
-		await observeCacheWrite("aggregate_l2_write", put, cacheKey);
+		);
 	} catch (error) {
 		log.warn("Aggregate cache write failed", {
 			event: "aggregate.cache_write_failed",
@@ -563,6 +575,7 @@ export async function readAggregateR2(
 							cachedAt: Date.now(),
 						}
 					: serializeAggregateSnapshot(result.surface),
+				options.ctx,
 			);
 			options.ctx?.waitUntil(write);
 		} else if (promotionBody) cancelSnapshotBody(() => promotionBody?.cancel());
@@ -588,6 +601,8 @@ export type AggregateR2WriteOptions = {
 	 * from re-uploading unchanged multi-MB snapshots to R2.
 	 */
 	skipIfFresh?: boolean;
+	/** The request whose write lane runs the upload. */
+	ctx?: object;
 };
 export async function writeAggregateR2(
 	env: CloudflareEnv,
@@ -619,19 +634,26 @@ export async function writeAggregateR2(
 				return;
 			}
 		}
-		const compressed = await compressAggregateSnapshotBody(snapshot.body);
-		const put = env.AGGREGATE_CACHE.put(r2Key, compressed ?? snapshot.body, {
-			httpMetadata: {
-				contentType: "application/json",
-				...(compressed ? { contentEncoding: "gzip" } : {}),
+		const bucket = env.AGGREGATE_CACHE;
+		await runCacheWrite(
+			"aggregate_r2_write",
+			async () => {
+				// Compress inside the lane so a queued write holds no gzip copy.
+				const compressed = await compressAggregateSnapshotBody(snapshot.body);
+				return bucket.put(r2Key, compressed ?? snapshot.body, {
+					httpMetadata: {
+						contentType: "application/json",
+						...(compressed ? { contentEncoding: "gzip" } : {}),
+					},
+					customMetadata: {
+						cachedAt: String(snapshot.cachedAt),
+						generation: snapshot.generation,
+						...(compressed ? { encoding: "gzip" } : {}),
+					},
+				});
 			},
-			customMetadata: {
-				cachedAt: String(snapshot.cachedAt),
-				generation: snapshot.generation,
-				...(compressed ? { encoding: "gzip" } : {}),
-			},
-		});
-		await observeCacheWrite("aggregate_r2_write", put, cacheKey);
+			{ ctx: options?.ctx, resource: cacheKey },
+		);
 	} catch (error) {
 		log.warn("Aggregate cache write failed", {
 			event: "aggregate.cache_write_failed",
