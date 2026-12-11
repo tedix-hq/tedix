@@ -326,6 +326,10 @@ export const LOGS_DB_INDEXES: readonly {
 		table: "external_agent_attributions",
 		ddl: `CREATE INDEX "idx_external_agent_attribution_org_occurred" ON "external_agent_attributions" ("organization_id", "occurred_at", "principal_id");`,
 	},
+	{
+		table: "external_agent_attributions",
+		ddl: `CREATE INDEX "idx_external_agent_attribution_org_principal_occurred" ON "external_agent_attributions" ("organization_id", "principal_id", "occurred_at");`,
+	},
 	// Dropped from main on 21 Nov 2026 as a prefix of
 	// idx_tedi_runtime_events_org_unfinished; the logs databases keep it.
 	{

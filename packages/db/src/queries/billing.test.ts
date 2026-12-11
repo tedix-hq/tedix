@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
+import { renderLogsDbSchema } from "../../scripts/logs-db-schema";
 import { configureLogStore, createDbClient } from "../client";
 import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
 import { skillRuns } from "../schema/cognitive";
@@ -1893,19 +1894,34 @@ describe("active billing agents", () => {
 		});
 
 		const logs = new DatabaseSync(":memory:");
-		logs.exec(
-			tableDdl(externalAgentAttributions, { foreignKeys: false }).join("\n"),
-		);
+		logs.exec(renderLogsDbSchema("external_agent_attributions"));
 		logs.exec(`INSERT INTO external_agent_attributions (
 			id, organization_id, principal_id, session_id, target_type,
 			target_id, role, metadata, occurred_at
 		) VALUES ('attr-1','org-1','ext-1','sess-1','mcp_execution',
 			'exec-1','executor','{}','2026-07-15T12:00:00.000Z'),
 			('logs-only','org-1','ext-2','sess-2','mcp_execution',
-			'logs-exec','executor','{}','2026-07-16T12:00:00.000Z'),
+			'logs-exec','executor','{}','${PERIOD_START}'),
+			('logs-latest','org-1','ext-1','sess-1','mcp_execution',
+			'logs-exec-latest','executor','{}','2026-07-17T12:00:00.000Z'),
+			('logs-end','org-1','ext-1','sess-1','mcp_execution',
+			'logs-exec-end','executor','{}','${PERIOD_END}'),
+			('logs-outside','org-1','ext-3','sess-3','mcp_execution',
+			'logs-exec-outside','executor','{}','${PERIOD_END}'),
 			('other-org','org-2','ext-9','sess-9','mcp_execution',
 			'other-exec','executor','{}','2026-07-16T12:00:00.000Z')`);
-		configureLogStore(db, { LOGS_DB_1: createD1Facade(logs) });
+		const logsQueryPlans: unknown[] = [];
+		configureLogStore(db, {
+			LOGS_DB_1: createD1Facade(logs, {
+				onPrepare(query) {
+					logsQueryPlans.push(
+						...logs
+							.prepare(`EXPLAIN QUERY PLAN ${query}`)
+							.all("org-1", "org-1", "org-1", PERIOD_START, PERIOD_END),
+					);
+				},
+			}),
+		});
 
 		const agents = await listActiveBillingAgents(db, {
 			organizationId: "org-1",
@@ -1922,7 +1938,22 @@ describe("active billing agents", () => {
 		expect(agents.find((agent) => agent.id === "ext-1")).toMatchObject({
 			kind: "external_agent",
 			name: "Devin local",
+			lastActivityAt: "2026-07-17T12:00:00.000Z",
 		});
+		expect(logsQueryPlans).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					detail: expect.stringMatching(
+						/SEARCH receipt USING COVERING INDEX idx_external_agent_attribution_org_principal_occurred \(organization_id=\? AND principal_id>\?\)/,
+					),
+				}),
+				expect.objectContaining({
+					detail: expect.stringMatching(
+						/SEARCH receipt USING COVERING INDEX idx_external_agent_attribution_org_principal_occurred \(organization_id=\? AND principal_id=\? AND occurred_at>\? AND occurred_at<\?\)/,
+					),
+				}),
+			]),
+		);
 		expect(agents.find((agent) => agent.id === "tedi-2")).toMatchObject({
 			kind: "tedi",
 			name: "Research",

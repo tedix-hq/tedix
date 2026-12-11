@@ -156,31 +156,63 @@ async function activeExternalPrincipalIds(
 	db: DbClient,
 	params: ListActiveBillingAgentsParams,
 ): Promise<Map<string, string>> {
-	const read = (store: DbClient) => {
-		const attributions = coreTable(store, schemaExternalAgentAttributions);
-		return store
-			.select({
-				agentId: attributions.principalId,
-				lastAt: sql<string | null>`MAX(${attributions.occurredAt})`.as(
-					"last_at",
-				),
-			})
-			.from(attributions)
-			.where(
-				and(
-					eq(attributions.organizationId, params.organizationId),
-					...inPeriod(store, sql`${attributions.occurredAt}`, params, false),
-				),
-			)
-			.groupBy(attributions.principalId);
-	};
+	const attributions = coreTable(db, schemaExternalAgentAttributions);
 	// Read core first so a retention copy racing the query is visible in at
 	// least one store. MAX per principal also deduplicates overlapping copies.
-	const core = await read(db);
+	const core = await db
+		.select({
+			agentId: attributions.principalId,
+			lastAt: sql<string | null>`MAX(${attributions.occurredAt})`.as("last_at"),
+		})
+		.from(attributions)
+		.where(
+			and(
+				eq(attributions.organizationId, params.organizationId),
+				...inPeriod(db, sql`${attributions.occurredAt}`, params, false),
+			),
+		)
+		.groupBy(attributions.principalId);
 	const logs = await Promise.all(
-		(getLogStores(db)?.partitions ?? []).map(({ db: store }) => read(store)),
+		(getLogStores(db)?.partitions ?? []).map(({ db: store }) =>
+			readLogsPrincipalActivity(store, params),
+		),
 	);
 	return mergeActivity([...core, ...logs.flat()]);
+}
+
+function readLogsPrincipalActivity(
+	store: DbClient,
+	{ organizationId, periodStart, periodEnd }: ListActiveBillingAgentsParams,
+) {
+	// Seek to the next principal, then seek to its last receipt in the period.
+	// Both lookups use the organization/principal/time index, so the work
+	// grows with the number of principals even when each has many receipts.
+	return store.all<ActivityRow>(sql`
+		WITH RECURSIVE principals(principal_id) AS (
+			SELECT MIN(principal_id)
+			FROM ${schemaExternalAgentAttributions}
+			WHERE organization_id = ${organizationId}
+			UNION ALL
+			SELECT (
+				SELECT MIN(receipt.principal_id)
+				FROM ${schemaExternalAgentAttributions} AS receipt
+				WHERE receipt.organization_id = ${organizationId}
+					AND receipt.principal_id > principals.principal_id
+			)
+			FROM principals
+			WHERE principal_id IS NOT NULL
+		)
+		SELECT principals.principal_id AS "agentId", (
+			SELECT MAX(receipt.occurred_at)
+			FROM ${schemaExternalAgentAttributions} AS receipt
+			WHERE receipt.organization_id = ${organizationId}
+				AND receipt.principal_id = principals.principal_id
+				AND receipt.occurred_at >= ${periodStart}
+				AND receipt.occurred_at < ${periodEnd}
+		) AS "lastAt"
+		FROM principals
+		WHERE principal_id IS NOT NULL
+	`);
 }
 
 /**
