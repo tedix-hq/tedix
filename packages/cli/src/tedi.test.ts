@@ -170,6 +170,86 @@ describe("direct worker routing", () => {
 	});
 });
 
+test("lists the selected tedi's next run and paused schedules in text and JSON", async () => {
+	const tediId = "c50b6eb2-97c3-4f69-91a5-dcff1b1b296b";
+	const nextRunAt = "2026-12-12T09:00:00Z";
+	const ctx = makeContext({
+		onRunCode: async (source) => {
+			if (source.includes("tedis.list_tedis")) {
+				expect(source).toContain('const target = "example-tedi"');
+				return { result: tediId };
+			}
+			expect(source).toContain(
+				'tedis.list_schedules({"tediId":"' + tediId + '"',
+			);
+			return {
+				result: {
+					schedules: [
+						{
+							id: "runtime-job",
+							callback: "onCronFire",
+							name: "Daily review",
+							kind: "cron",
+							expr: "0 9 * * *",
+							everyMs: null,
+							nextRunAt,
+							message: null,
+							sessionTarget: null,
+						},
+					],
+					skillSchedules: [
+						{
+							id: "skill-schedule",
+							organizationId: "example-org",
+							tediId,
+							skillId: "weekly-summary",
+							cron: "0 10 * * 1",
+							enabled: false,
+							nextFireAt: nextRunAt,
+							params: {},
+						},
+					],
+				},
+			};
+		},
+		onSend: async () => {
+			throw new Error("unexpected send");
+		},
+	});
+	const auth: AuthResolution = { headers: {}, source: "test" };
+	const output = spyOn(console, "log").mockImplementation(() => {});
+	try {
+		const options = makeOptions();
+		expect(
+			await runTediCommand(
+				"example-tedi schedules",
+				ctx,
+				{ ...options, json: false },
+				auth,
+			),
+		).toBe(0);
+		expect(output.mock.calls.flat()).toEqual([
+			"Schedule\tTiming\tNext run (UTC)\tStatus",
+			`Daily review\t0 9 * * *\t${nextRunAt}\tscheduled`,
+			"weekly-summary\t0 10 * * 1\t—\tpaused",
+		]);
+		expect(
+			await runTediCommand("example-tedi schedules", ctx, options, auth),
+		).toBe(0);
+		expect(JSON.parse(output.mock.lastCall![0]).schedules).toMatchObject([
+			{ id: "runtime-job", cron: "0 9 * * *", nextRunAt, paused: false },
+			{
+				id: "skill-schedule",
+				cron: "0 10 * * 1",
+				nextRunAt: null,
+				paused: true,
+			},
+		]);
+	} finally {
+		output.mockRestore();
+	}
+});
+
 test("lists note summaries and reads named notes in text and JSON", async () => {
 	const tediId = "22abd514-0025-4067-a019-0051d2271be0";
 	const summary = { name: "deploy-steps", description: "Release checklist" };

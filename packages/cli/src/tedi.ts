@@ -1,3 +1,4 @@
+import { TediScheduleListResponseSchema } from "@tedix/api-contract/schemas/tedi";
 import { TEDI_DURABLE_CODE_GATEWAY_TIMEOUT_MS } from "@tedix/api-contract/schemas/tedi-durable-code";
 import {
 	TediCoreMemorySchema,
@@ -33,6 +34,7 @@ Use a worker slug or UUID in the selected organization:
   tedix tedi <slug|id> ask "<message>"  Route a durable Home delegation
   tedix tedi <slug|id> code "<js>"     Run durable code on that worker
   tedix tedi <slug|id> runs [--json]  List recent agent runs (requires Work read)
+  tedix tedi <slug|id> schedules [--json]  List schedules and next run times
   tedix tedi <slug|id> notes [<name>] [--json]  List notes or print one by name
   tedix tedi <slug|id> export <path>    Create a full-history portable Git bundle
   tedix tedi <new-slug> import <path>   Restore a bundle into a paused tedi
@@ -135,6 +137,67 @@ async function showTediNotes(
 	return 0;
 }
 
+async function showTediSchedules(
+	target: string,
+	client: TedixHomeClient,
+	json: boolean,
+): Promise<number> {
+	const tediId = await resolveDelegationTediId(target, client);
+	const input = JSON.stringify({
+		tediId,
+		_fields: ["schedules", "skillSchedules", "warning"],
+	});
+	const runCode = (source: string) => client.runCode(source);
+	const result = await resolveCodeResult(
+		runCode,
+		await runCode(`async () => await tedis.list_schedules(${input})`),
+	);
+	if (result.failures) throw new Error(innerFailureMessage(result.failures));
+	if (result.truncated) throw new Error(truncationErrorMessage(result));
+	const listing = TediScheduleListResponseSchema.parse(result.value);
+	const schedules = [
+		...listing.schedules.map((schedule) => ({
+			id: schedule.id,
+			name: schedule.name ?? schedule.callback,
+			kind: schedule.kind,
+			cron: schedule.expr,
+			everyMs: schedule.everyMs,
+			nextRunAt: schedule.nextRunAt,
+			// The runtime list has no pause flag. A missing time is inconclusive.
+			paused: schedule.nextRunAt === null ? null : false,
+		})),
+		...(listing.skillSchedules ?? []).map((schedule) => ({
+			id: schedule.id,
+			name: schedule.skillId,
+			kind: "cron",
+			cron: schedule.cron,
+			everyMs: null,
+			nextRunAt: schedule.enabled ? schedule.nextFireAt : null,
+			paused: !schedule.enabled,
+		})),
+	];
+	if (json) {
+		console.log(
+			JSON.stringify({ schedules, warning: listing.warning }, null, 2),
+		);
+		return 0;
+	}
+	if (listing.warning) console.error(`Warning: ${listing.warning}`);
+	if (schedules.length === 0) {
+		console.log(listing.warning ? "No schedules returned." : "No schedules.");
+		return 0;
+	}
+	console.log("Schedule\tTiming\tNext run (UTC)\tStatus");
+	for (const { name, kind, cron, everyMs, nextRunAt, paused } of schedules) {
+		const timing =
+			cron ?? (everyMs === null ? kind : `Every ${everyMs / 1000}s`);
+		const status =
+			paused === null ? "unknown" : paused ? "paused" : "scheduled";
+		console.log(`${name}\t${timing}\t${nextRunAt ?? "—"}\t${status}`);
+	}
+	return 0;
+}
+
 export async function runTediCommand(
 	args: string | undefined,
 	ctx: CommandContext,
@@ -148,6 +211,12 @@ export async function runTediCommand(
 	}
 	if (subcommand === "notes") {
 		return showTediNotes(target, tail, ctx.client, options.json);
+	}
+	if (subcommand === "schedules") {
+		if (tail.trim()) {
+			throw new Error("Usage: tedix tedi <slug|id> schedules [--json]");
+		}
+		return showTediSchedules(target, ctx.client, options.json);
 	}
 	if (subcommand === "runs") {
 		if (tail.trim()) {
