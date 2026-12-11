@@ -7,6 +7,7 @@ import { TediSetupChecklist } from "@/components/tedi-setup";
 import type { MachineCallsSearch } from "@/lib/machine-calls-search";
 import { MachineToolCallHistoryPanel } from "@/components/machine-activity";
 import { TediCodeExecutions } from "@/components/tedi-code-executions";
+import { TediHealth } from "@/components/tedi-health";
 import { TediOperations } from "@/components/tedi-operations";
 import { TediAgentRuns } from "@/components/tedi-agent-runs";
 import { TediSessions } from "@/components/tedi-sessions";
@@ -232,6 +233,7 @@ export function TediOverview({
 	return (
 		<div className="grid min-w-0 gap-8">
 			<TediSetupChecklist tediId={tediId} />
+			{tediQuery.data && <TediHealth key={tediId} tediId={tediId} />}
 			{tediQuery.data && (
 				<TediWiringView tedi={tediQuery.data} setup={setupQuery.data} />
 			)}

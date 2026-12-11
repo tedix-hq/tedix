@@ -1,0 +1,88 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vite-plus/test";
+
+const { getSnapshot } = vi.hoisted(() => ({ getSnapshot: vi.fn() }));
+vi.mock("@/lib/api", () => ({
+	osApi: { analytics: { getTediObservabilitySnapshot: getSnapshot } },
+}));
+
+import { TediHealth } from "./tedi-health";
+
+(
+	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+it("shows a read failure without reporting zero counts, then renders the retried snapshot", async () => {
+	const tediId = "00000000-0000-4000-8000-000000000001";
+	const traceTime = "2026-12-10T12:00:00.000Z";
+	getSnapshot
+		.mockRejectedValueOnce(new Error("Snapshot unavailable"))
+		.mockImplementationOnce(({ to }: { to: string }) =>
+			Promise.resolve({
+				to,
+				truncated: true,
+				metrics: { invocations: 12, failedInvocations: 3 },
+				traces: [
+					{
+						traceId: "trace-recent",
+						lastAt: traceTime,
+						eventCount: 6,
+						invocationCount: 4,
+						failureCount: 2,
+					},
+				],
+			}),
+		);
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<TediHealth tediId={tediId} />
+				</QueryClientProvider>,
+			),
+		);
+		await vi.waitFor(() => {
+			expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+				"Health could not be loaded",
+			);
+		});
+		expect(host.querySelector("dl")).toBeNull();
+
+		const retry = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Retry",
+		);
+		expect(retry).toBeDefined();
+		await act(async () => retry?.click());
+
+		await vi.waitFor(() => {
+			expect(
+				[...host.querySelectorAll("dd")].map((dd) => dd.textContent),
+			).toEqual(["12", "3"]);
+		});
+		const input = getSnapshot.mock.calls[0]?.[0];
+		expect(input.tediId).toBe(tediId);
+		expect(Date.parse(input.to) - Date.parse(input.from)).toBe(86_400_000);
+		expect(getSnapshot.mock.calls[1]?.[0]).toEqual(input);
+		expect(host.querySelector('[role="alert"]')).toBeNull();
+		expect(host.textContent).toContain(
+			"The counts and traces may be incomplete.",
+		);
+		expect(host.querySelector("li")?.textContent).toContain("trace-recent");
+		expect(host.querySelector("li")?.textContent).toContain("2 failures");
+		expect(host.querySelector("li time")?.getAttribute("datetime")).toBe(
+			traceTime,
+		);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});

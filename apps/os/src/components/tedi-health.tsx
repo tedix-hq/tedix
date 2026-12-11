@@ -1,0 +1,105 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { LoadError } from "@/components/kumo/alert";
+import {
+	PageSection,
+	SectionDescription,
+	SectionTitle,
+} from "@/components/kumo/page";
+import { Text } from "@/components/kumo/text";
+import { formatCount, useOsFormattingPreferences } from "@/lib/format";
+import { osQuery } from "@/lib/os-query-options";
+import { formatDateTime } from "@/lib/time";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function TediHealth({ tediId }: { tediId: string }) {
+	useOsFormattingPreferences();
+	const [windowEnd] = useState(Date.now);
+	const query = useQuery(
+		osQuery.analytics.getTediObservabilitySnapshot.queryOptions({
+			input: {
+				tediId,
+				from: new Date(windowEnd - DAY_MS).toISOString(),
+				to: new Date(windowEnd).toISOString(),
+				limit: 100,
+			},
+			staleTime: Infinity,
+		}),
+	);
+	const snapshot = query.data;
+
+	return (
+		<PageSection aria-labelledby="tedi-health-title">
+			<SectionTitle id="tedi-health-title">Health</SectionTitle>
+			{query.isPending && <Text role="label">Loading health…</Text>}
+			{query.isError && (
+				<LoadError
+					title="Health could not be loaded"
+					error={query.error}
+					onRetry={() => void query.refetch()}
+					retrying={query.isFetching}
+				/>
+			)}
+			{snapshot && (
+				<>
+					<SectionDescription>
+						24 hours ending{" "}
+						<time dateTime={snapshot.to}>{formatDateTime(snapshot.to)}</time>
+					</SectionDescription>
+					{snapshot.truncated && (
+						<Text role="body" tone="secondary">
+							The snapshot reached its record limit. The counts and traces may
+							be incomplete.
+						</Text>
+					)}
+					<dl className="flex flex-wrap gap-x-8 gap-y-2">
+						<div>
+							<dt className="type-tedix-label text-kumo-subtle">Tool calls</dt>
+							<dd className="type-tedix-metric">
+								{formatCount(snapshot.metrics.invocations)}
+							</dd>
+						</div>
+						<div>
+							<dt className="type-tedix-label text-kumo-subtle">Tool errors</dt>
+							<dd className="type-tedix-metric">
+								{formatCount(snapshot.metrics.failedInvocations)}
+							</dd>
+						</div>
+					</dl>
+					<h3 className="type-tedix-body font-semibold">Recent traces</h3>
+					{snapshot.traces.length === 0 ? (
+						<Text role="body" tone="secondary">
+							No traces in this snapshot.
+						</Text>
+					) : (
+						<ul className="divide-y divide-kumo-line">
+							{snapshot.traces.slice(0, 5).map((trace) => (
+								<li
+									key={trace.traceId}
+									className="grid gap-1 py-2 [overflow-wrap:anywhere]"
+								>
+									<Text role="label" weight="semibold">
+										{trace.traceId}
+									</Text>
+									<Text role="caption" tone="secondary">
+										Last event{" "}
+										<time dateTime={trace.lastAt}>
+											{formatDateTime(trace.lastAt)}
+										</time>
+										{" · "}
+										{formatCount(trace.eventCount)} events
+										{" · "}
+										{formatCount(trace.invocationCount)} tool calls
+										{" · "}
+										{formatCount(trace.failureCount)} failures
+									</Text>
+								</li>
+							))}
+						</ul>
+					)}
+				</>
+			)}
+		</PageSection>
+	);
+}
