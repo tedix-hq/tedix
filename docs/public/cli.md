@@ -577,6 +577,10 @@ tedix code 'async () => await discover.search({ query: "calendar", limit: 3 })'
 
 ### Find Work
 
+Run `tedix work portfolio` to see each area's health and counts from Tedix.
+Open counts include proposed and accepted Work Items. Ready counts show how
+many accepted items can start now. Add `--json` to use the result in a script.
+
 `tedix work list` and `tedix work find <query>` shorten titles to fit your
 terminal. When the output is piped or redirected, titles print in full.
 `work find` accepts `--project <id>`, `--disposition <value>`, `--kind <kind>`

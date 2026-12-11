@@ -1,3 +1,4 @@
+import { ProjectHealthSchema } from "@tedix/api-contract/contracts/projects";
 import { TaskContractTermsSchema } from "@tedix/api-contract/schemas/task-contract-terms";
 import {
 	WorkItemDispositionSchema,
@@ -6,12 +7,14 @@ import {
 	WorkItemRiskLevelSchema,
 	WorkItemClassSchema,
 	WorkExecutorSchema,
+	ListWorkCliProjectionResultSchema,
 	localWorkExecutorReference,
 	workExecutorReference,
 	type WorkExecutorReference,
 } from "@tedix/api-contract/schemas/work-items";
 import { WorkInteractionInboxCursorSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { readFileSync } from "node:fs";
+import * as z from "zod";
 import { resolveAgentContext } from "./agent-context";
 import { dim, green } from "./format";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -25,6 +28,7 @@ import {
 	withSession,
 } from "./work-identity";
 import { nativeBootstrap, boardCall } from "./work-native";
+import { stripControlChars } from "./terminal";
 import {
 	fail,
 	ok,
@@ -404,6 +408,138 @@ function workListExecutorFilter(executor: string | undefined) {
 	return executor === LOCAL_TEDI_EXECUTOR
 		? { executor: "tedi", executorType: "external_agent" }
 		: { executor };
+}
+
+const PortfolioSchema = z.object({
+	data: z.array(
+		z.object({
+			project: z.object({
+				id: z.string(),
+				name: z.string(),
+				metadata: z.record(z.string(), z.unknown()).nullable(),
+			}),
+			byDisposition: z.record(z.string(), z.number().int().nonnegative()),
+			health: ProjectHealthSchema.nullable(),
+		}),
+	),
+});
+
+async function readPortfolioReadyCount(ctx: WorkContext, projectId: string) {
+	const filters = {
+		projectId,
+		disposition: "accepted",
+		includeReadiness: true,
+	};
+	const first = await listBoardPage(ctx, "work.list_work_items", {
+		...filters,
+		limit: 1,
+	});
+	if (first.error) return { error: first.error };
+	const parsed = ListWorkCliProjectionResultSchema.safeParse(first.value);
+	const counts =
+		parsed.success &&
+		parsed.data.view === "board" &&
+		parsed.data.readinessCounts;
+	if (!counts)
+		return { error: { message: "Tedix returned no readiness counts" } };
+	let ready = counts.ready;
+	if (counts.truncated) {
+		// The first page counts up to 500 accepted items in list order.
+		// Later pages include readiness per item without recounting the first 500.
+		let offset = counts.ready + counts.notReady;
+		for (;;) {
+			const result = await listBoardPage(ctx, "work.list_work_items", {
+				...filters,
+				limit: LIST_PAGE_SIZE,
+				offset,
+			});
+			if (result.error) return { error: result.error };
+			const page = ListWorkCliProjectionResultSchema.safeParse(result.value);
+			if (
+				!page.success ||
+				page.data.view !== "board" ||
+				page.data.data.some((row) => row.readiness == null) ||
+				(page.data.pagination.hasMore && page.data.data.length === 0)
+			)
+				return {
+					error: { message: "Tedix returned an incomplete readiness page" },
+				};
+			ready += page.data.data.filter((row) => row.readiness?.ready).length;
+			if (!page.data.pagination.hasMore) break;
+			offset += page.data.data.length;
+		}
+	}
+	return { ready };
+}
+
+export async function workPortfolio(
+	ctx: WorkContext,
+	arg: string,
+): Promise<number> {
+	if (arg || ctx.work.as || ctx.work.input)
+		throw new Error("Use tedix work portfolio [--json]");
+	const portfolio = await boardCall(ctx, "projects.get_project_portfolio", {});
+	if (portfolio.error)
+		return fail(
+			ctx,
+			portfolio.error,
+			`Could not read the portfolio: ${portfolio.error.message}`,
+		);
+	const parsed = PortfolioSchema.safeParse(portfolio.value);
+	if (!parsed.success) {
+		const message = "Tedix returned an incomplete portfolio";
+		return fail(ctx, { message }, message);
+	}
+
+	const rows = parsed.data.data.map(({ project, byDisposition, health }) => {
+		const title = project.metadata?.portfolioTitle;
+		const accepted = byDisposition.accepted ?? 0;
+		return {
+			accepted,
+			summary: {
+				projectId: project.id,
+				name: (typeof title === "string" && title.trim()) || project.name,
+				health,
+				open: (byDisposition.proposed ?? 0) + accepted,
+				ready: 0,
+			},
+		};
+	});
+
+	// Each first page counts accepted Work for the whole area. Bound the number
+	// of concurrent reads and skip areas with no accepted Work.
+	const withAccepted = rows.filter(({ accepted }) => accepted > 0);
+	const batchSize = 6;
+	for (let start = 0; start < withAccepted.length; start += batchSize) {
+		const results = await Promise.all(
+			withAccepted.slice(start, start + batchSize).map(async ({ summary }) => {
+				const result = await readPortfolioReadyCount(ctx, summary.projectId);
+				if (result.error) return result.error;
+				summary.ready = result.ready;
+			}),
+		);
+		const error = results.find((result) => result !== undefined);
+		if (error)
+			return fail(ctx, error, `Could not count ready Work: ${error.message}`);
+	}
+
+	const data = rows.map(({ summary }) => summary);
+	return ok(ctx, { data }, () => {
+		if (!data.length) {
+			console.log("No areas in the portfolio.");
+			return;
+		}
+		console.log("HEALTH         OPEN  READY  AREA");
+		for (const { name, health, open, ready } of data) {
+			const label = health
+				? health[0]!.toUpperCase() + health.slice(1).replaceAll("_", " ")
+				: "Not recorded";
+			const area = stripControlChars(name).replace(/\s+/g, " ").trim();
+			console.log(
+				`${label.padEnd(13)} ${String(open).padStart(5)} ${String(ready).padStart(6)}  ${area}`,
+			);
+		}
+	});
 }
 
 /** One `work list` enum filter; a typo must error, not silently widen the page. */

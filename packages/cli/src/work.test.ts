@@ -293,6 +293,84 @@ test("work find sends search words to the resolve projection", async () => {
 	).toEqual([ITEM]);
 });
 
+test("work portfolio uses OS health and open counts and the area's full readiness count", async () => {
+	const { options } = parseOptions(["work", "portfolio", "--json"]);
+	const { ctx, sources } = makeContext(
+		{},
+		undefined,
+		(source) => {
+			if (source.startsWith("projects.get_project_portfolio("))
+				return {
+					data: [
+						{
+							project: {
+								id: ITEM,
+								name: "Orchard",
+								metadata: { portfolioTitle: "Orchard research" },
+							},
+							byDisposition: { accepted: 501, proposed: 2, completed: 8 },
+							health: "at_risk",
+						},
+						{
+							project: { id: ATTEMPT, name: "Planning", metadata: null },
+							byDisposition: { proposed: 1 },
+							health: null,
+						},
+					],
+				};
+			if (
+				source.startsWith("work.list_work_item_cli_rows(") &&
+				source.includes('"offset":500')
+			)
+				return {
+					view: "board",
+					data: [
+						{
+							id: ITEM,
+							title: "Ready item after the first page of counts",
+							disposition: "accepted",
+							workKind: "coding",
+							riskLevel: "low",
+							priority: "normal",
+							projectId: ITEM,
+							createdAt: "2026-10-07T12:00:00.000Z",
+							landedAt: null,
+							activeAttempt: null,
+							readiness: { state: "ready", ready: true, reason: null },
+						},
+					],
+					pagination: { limit: 50, offset: 500, total: 501, hasMore: false },
+				};
+			if (source.startsWith("work.list_work_item_cli_rows("))
+				return {
+					view: "board",
+					data: [],
+					pagination: { limit: 1, offset: 0, total: 501, hasMore: true },
+					readinessCounts: { ready: 3, notReady: 497, truncated: true },
+				};
+			throw new Error(`Unexpected call ${source}`);
+		},
+		{ json: options.json },
+	);
+	const result = await capture("portfolio", ctx);
+	expect(result.code).toBe(0);
+	expect(JSON.parse(result.out[0]!)).toEqual({
+		data: [
+			{
+				projectId: ITEM,
+				name: "Orchard research",
+				health: "at_risk",
+				open: 503,
+				ready: 4,
+			},
+			{ projectId: ATTEMPT, name: "Planning", health: null, open: 1, ready: 0 },
+		],
+	});
+	expect(sources).toHaveLength(3);
+	expect(sources[1]).toContain(`"projectId":"${ITEM}"`);
+	expect(sources[1]).toContain('"includeReadiness":true');
+});
+
 test("work list ends with reason totals even when more rows are available", async () => {
 	const { ctx, sources } = makeContext(
 		{ disposition: "accepted", limit: 1 },

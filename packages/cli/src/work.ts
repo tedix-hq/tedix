@@ -38,6 +38,7 @@ import { nativeCommands } from "./work-native";
 import {
 	workFind,
 	workList,
+	workPortfolio,
 	workCreate,
 	workReadiness,
 	workContext,
@@ -325,6 +326,7 @@ Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
                 [--project <id>] [--objective <id>] [--executor <exec>] [--offset <n>]
                 [--changed-since <iso>] [--changed-until <iso>] [--readiness ready|not-ready]
            · find <query> [--project <id>] [--disposition <value>] [--kind <kind>] [--limit <n>]
+           · portfolio [--json] (health and open and ready Work counts by area)
            · get <id> · context <id>
            In a terminal, list and find shorten titles to fit the width; piped output keeps
            them whole.
@@ -466,6 +468,7 @@ const VERBS: Record<string, VerbHandler> = {
 	checkpoint: (ctx, id, text) => workCheckpoint(ctx, id, text),
 	"claim-files": (ctx, id, text) => workClaimFiles(ctx, id, text),
 	list: (ctx, id) => workList(ctx, id),
+	portfolio: (ctx, id) => workPortfolio(ctx, id),
 	find: (ctx, id, text) => workFind(ctx, text ? `${id} ${text}` : id),
 	create: (ctx, id, text) => workCreate(ctx, text ? `${id} ${text}` : id),
 	accept: (ctx, id) => workAccept(ctx, id),

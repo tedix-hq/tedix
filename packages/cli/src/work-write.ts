@@ -13,6 +13,7 @@ import { memoryGraphContract } from "@tedix/api-contract/contracts/memory-graph"
 import { workFleetContract } from "@tedix/api-contract/contracts/work-fleet";
 import { workSchedulerContract } from "@tedix/api-contract/contracts/work-scheduler";
 import { membersContract } from "@tedix/api-contract/contracts/members";
+import { projectsContract } from "@tedix/api-contract/contracts/projects";
 import { providerEventsContract } from "@tedix/api-contract/contracts/provider-events";
 import { rulesContract } from "@tedix/api-contract/contracts/rules";
 import { roleTemplatesContract } from "@tedix/api-contract/contracts/role-templates";
@@ -39,6 +40,7 @@ const contracts = {
 	workScheduler: workSchedulerContract,
 	providerEvents: providerEventsContract,
 	members: membersContract,
+	projects: { getPortfolio: projectsContract.getPortfolio },
 	rules: rulesContract,
 	roleTemplates: roleTemplatesContract,
 };

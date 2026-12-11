@@ -162,6 +162,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	list_roles: "members/listRoles",
 	list_capability_scopes: "members/listCapabilityScopes",
 	list_permissions: "members/listPermissions",
+	get_project_portfolio: "projects/getPortfolio",
 	list_rules: "rules/list",
 	get_rule: "rules/get",
 	list_domains: "memoryGraph/listDomains",
