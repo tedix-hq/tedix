@@ -483,13 +483,13 @@ function ReviewApp({
 						>
 							{batch.title}
 						</Text>
-						<p className="m-0 text-sm text-kumo-subtle max-sm:text-xs">
+						<p className="m-0 type-tedix-body text-kumo-subtle">
 							Your feedback is saved for the team under your name. Nothing is
 							posted anywhere and the source research stays unchanged.
 						</p>
 					</div>
 					<p
-						className="m-0 shrink-0 text-sm font-medium text-kumo-default"
+						className="m-0 shrink-0 type-tedix-label font-medium text-kumo-default"
 						aria-live="polite"
 					>
 						{reviewedCount} of {total} reviewed
@@ -530,7 +530,9 @@ function ReviewApp({
 						/>
 						{recommendationOptions.length > 0 && (
 							<div className="grid min-w-0 gap-1">
-								<span className="text-xs text-kumo-subtle">Suggested</span>
+								<span className="type-tedix-caption text-kumo-subtle">
+									Suggested
+								</span>
 								<SegmentedControl<string>
 									ariaLabel="Filter by suggestion"
 									className="w-full flex-wrap"
@@ -571,7 +573,7 @@ function ReviewApp({
 									>
 										<span className="flex items-start gap-2">
 											<StatusIcon saved={cardSaved} dirty={dirty} />
-											<span className="min-w-0 flex-1 text-sm font-medium text-kumo-default">
+											<span className="min-w-0 flex-1 type-tedix-label font-medium text-kumo-default">
 												{card.title}
 											</span>
 										</span>
@@ -587,7 +589,7 @@ function ReviewApp({
 												{card.effort} effort
 											</Badge>
 										</span>
-										<span className="pl-6 text-xs text-kumo-subtle">
+										<span className="pl-6 type-tedix-caption text-kumo-subtle">
 											{dirty
 												? "Unsaved changes"
 												: cardSaved.revision > 0
@@ -599,7 +601,7 @@ function ReviewApp({
 							);
 						})}
 						{visible.length === 0 && (
-							<li className="p-3 text-sm text-kumo-subtle">
+							<li className="p-3 type-tedix-body text-kumo-subtle">
 								Nothing matches this filter.
 							</li>
 						)}
@@ -723,7 +725,7 @@ function CardDetail({
 				>
 					<ArrowLeft size={14} aria-hidden /> All suggestions
 				</Button>
-				<span className="text-xs text-kumo-subtle max-lg:hidden">
+				<span className="type-tedix-caption text-kumo-subtle max-lg:hidden">
 					Suggestion {position + 1} of {total}
 				</span>
 				<span className="flex items-center gap-1">
@@ -778,7 +780,7 @@ function CardDetail({
 						</Badge>
 					</div>
 					<Link
-						className="inline-flex w-fit items-center gap-1 text-sm font-medium"
+						className="inline-flex w-fit items-center gap-1 type-tedix-label font-medium"
 						href={card.url}
 						target="_blank"
 						rel="noopener noreferrer"
@@ -790,13 +792,13 @@ function CardDetail({
 
 				{recommendation.rationale && (
 					<section className="grid gap-1">
-						<h4 className="m-0 text-sm font-semibold text-kumo-default">
+						<h4 className="m-0 type-tedix-label font-semibold text-kumo-default">
 							Why this suggestion
 						</h4>
-						<p className="m-0 whitespace-pre-wrap text-sm leading-relaxed text-kumo-default">
+						<p className="m-0 whitespace-pre-wrap type-tedix-body leading-relaxed text-kumo-default">
 							{recommendation.rationale}
 						</p>
-						<p className="m-0 text-xs text-kumo-subtle">
+						<p className="m-0 type-tedix-caption text-kumo-subtle">
 							Effort says how much work a reply takes. It does not mean the
 							thread is suitable to reply to.
 						</p>
@@ -805,10 +807,10 @@ function CardDetail({
 
 				{card.checks.length > 0 && (
 					<Alert variant="warning" className="gap-1 p-3">
-						<h4 className="m-0 text-sm font-semibold text-kumo-warning">
+						<h4 className="m-0 type-tedix-label font-semibold text-kumo-warning">
 							Still to check
 						</h4>
-						<ul className="m-0 grid list-disc gap-1 pl-5 text-sm text-kumo-default">
+						<ul className="m-0 grid list-disc gap-1 pl-5 type-tedix-body text-kumo-default">
 							{card.checks.map((check, index) => (
 								<li key={index}>{check}</li>
 							))}
@@ -818,7 +820,7 @@ function CardDetail({
 
 				{card.evidence.length > 0 && (
 					<section className="grid gap-1">
-						<h4 className="m-0 text-sm font-semibold text-kumo-default">
+						<h4 className="m-0 type-tedix-label font-semibold text-kumo-default">
 							Sources
 						</h4>
 						<ul className="m-0 flex flex-wrap gap-2 p-0">
@@ -850,7 +852,7 @@ function CardDetail({
 					<div className="flex flex-wrap items-baseline justify-between gap-2">
 						<Label
 							htmlFor={`reply-${card.id}`}
-							className="text-sm font-semibold text-kumo-default"
+							className="type-tedix-label font-semibold text-kumo-default"
 						>
 							Suggested reply
 						</Label>
@@ -881,7 +883,7 @@ function CardDetail({
 					disabled={busy}
 					className="m-0 grid min-w-0 gap-2 border-0 p-0"
 				>
-					<legend className="mb-1 p-0 text-sm font-semibold text-kumo-default">
+					<legend className="mb-1 p-0 type-tedix-label font-semibold text-kumo-default">
 						Your decision
 					</legend>
 					<SegmentedControl
@@ -894,7 +896,7 @@ function CardDetail({
 							if (!busy) onChange({ decision });
 						}}
 					/>
-					<p className="m-0 text-xs text-kumo-subtle">
+					<p className="m-0 type-tedix-caption text-kumo-subtle">
 						“Looks good” records your opinion only. It does not post anything or
 						start any research.
 					</p>
@@ -904,7 +906,7 @@ function CardDetail({
 					<Label
 						htmlFor={`reason-${card.id}`}
 						showOptional
-						className="text-sm font-semibold text-kumo-default"
+						className="type-tedix-label font-semibold text-kumo-default"
 					>
 						Feedback
 					</Label>
@@ -960,7 +962,7 @@ function CardDetail({
 					<span
 						role="status"
 						className={cn(
-							"flex min-w-0 flex-1 items-center gap-1.5 text-sm",
+							"flex min-w-0 flex-1 items-center gap-1.5 type-tedix-body",
 							justSaved
 								? "font-medium text-kumo-success"
 								: dirty

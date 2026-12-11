@@ -141,7 +141,7 @@ export function CreateReviewBatch({
 						}))}
 						onValueChange={(value) => setSourceId(value ?? "")}
 					/>
-					<Label className="grid gap-1.5 text-sm">
+					<Label className="grid gap-1.5 type-tedix-label">
 						Name of this review
 						<Input
 							value={title}
@@ -155,7 +155,9 @@ export function CreateReviewBatch({
 							key={card.id}
 							className="grid gap-2 p-3"
 						>
-							<legend className="px-1 text-sm">Item {index + 1}</legend>
+							<legend className="px-1 type-tedix-label">
+								Item {index + 1}
+							</legend>
 							<Input
 								aria-label={`Item ${index + 1} title`}
 								placeholder="What it is"
@@ -180,7 +182,7 @@ export function CreateReviewBatch({
 								value={card.draft}
 								onChange={(e) => change(index, { draft: e.target.value })}
 							/>
-							<Label className="grid gap-1.5 text-sm">
+							<Label className="grid gap-1.5 type-tedix-label">
 								How much work
 								<KumoSelect
 									aria-label={`Item ${index + 1} how much work`}
@@ -241,7 +243,10 @@ export function CreateReviewBatch({
 					</Button>
 				</div>
 			)}
-			<p role="status" className="m-0 text-sm text-kumo-subtle empty:hidden">
+			<p
+				role="status"
+				className="m-0 type-tedix-body text-kumo-subtle empty:hidden"
+			>
 				{status}
 			</p>
 		</div>
