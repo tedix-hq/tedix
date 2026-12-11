@@ -1,15 +1,9 @@
-import {
-	CaretDown,
-	CaretRight,
-	Info,
-	Warning,
-	WarningCircle,
-} from "@phosphor-icons/react";
+import { CaretDown, CaretRight } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
 import { Fragment, useEffect, useId, useState } from "react";
 import { Badge } from "@/components/kumo/badge";
-import { Banner } from "@/components/kumo/banner";
+import { ProblemBanner } from "@/components/runner-problem-banner";
 import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,
@@ -118,31 +112,6 @@ const queueLabels = new Map([
 
 function plural(count: number, singular: string, pluralForm = `${singular}s`) {
 	return `${count} ${count === 1 ? singular : pluralForm}`;
-}
-
-function ProblemBanner({ problem }: { problem: RunnerProblemGroup }) {
-	const icon =
-		problem.variant === "error" ? (
-			<WarningCircle aria-hidden size={18} weight="fill" />
-		) : problem.variant === "alert" ? (
-			<Warning aria-hidden size={18} weight="fill" />
-		) : (
-			<Info aria-hidden size={18} weight="fill" />
-		);
-	return (
-		<Banner
-			data-runner-problem={problem.id}
-			variant={problem.variant}
-			icon={icon}
-			title={problem.title}
-			description={problem.description}
-			action={
-				<Link href={problem.actionHref} className="shrink-0 font-medium">
-					{problem.actionLabel}
-				</Link>
-			}
-		/>
-	);
 }
 
 function skipBadgeVariant(

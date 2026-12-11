@@ -12,6 +12,7 @@ import {
 	formatPercent,
 	useOsFormattingPreferences,
 } from "@/lib/format";
+import { groupRunnerProblems, isAgentLane } from "@/lib/work-runners";
 import { absoluteTime, formatDurationMs } from "@/lib/time";
 import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
 import { Badge } from "./kumo/badge";
@@ -27,6 +28,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "./kumo/table";
+import { ProblemBanner } from "./runner-problem-banner";
 import { RunnerThroughputPanel } from "./runner-throughput-panel";
 import { Text } from "./kumo/text";
 
@@ -307,6 +309,10 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 			.filter(({ workItem }) => workItem.disposition === "accepted")
 			.map(({ workItem }) => workItem.id),
 	);
+	const problems = groupRunnerProblems(
+		(health.data?.data ?? []).filter(isAgentLane),
+		now,
+	);
 	const reports = reporting(health.data?.data ?? [], now);
 	const machines = new Map<string, DispatcherHealthReport[]>();
 	for (const report of reports) {
@@ -525,6 +531,9 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 					Some data could not be refreshed. Values may be out of date.
 				</Text>
 			)}
+			{problems.map((problem) => (
+				<ProblemBanner key={problem.id} problem={problem} />
+			))}
 			<MetricGrid columns={4} appearance="bounded">
 				{[
 					{
