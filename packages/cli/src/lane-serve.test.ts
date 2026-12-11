@@ -1819,9 +1819,18 @@ describe("dispatcher admission", () => {
 		releases[0]!();
 		await dispatcher.drain();
 	});
-	it("cancels an admitted Attempt instead of launching it once the runner is stopping", async () => {
+	it("hands an admitted Attempt and its checkout to the replacement for its first turn", async () => {
 		const f = fixture();
 		f.items.splice(1);
+		f.control.uniqueAttempts = true;
+		f.control.heartbeatExpiry = true;
+		f.control.cleanupRemoves = true;
+		const checkouts: string[] = [];
+		f.deps.provision = (_source, destination) => {
+			checkouts.push(destination);
+			mkdirSync(destination, { recursive: true });
+			return destination;
+		};
 		const recall = f.deps.recall!;
 		let runner!: ReturnType<typeof f.restart>;
 		f.deps.recall = async (...args) => {
@@ -1830,15 +1839,46 @@ describe("dispatcher admission", () => {
 			return recall(...args);
 		};
 		runner = f.restart();
+		const starts = () =>
+			f.events.filter((e) => e.verb === "start" && e.args[4] === "work");
 		await runner.tick();
 		await runner.drain();
-		expect(
-			f.events.filter((e) => e.verb === "start" && e.args[4] === "work"),
-		).toHaveLength(1);
+		expect(starts()).toHaveLength(1);
 		expect(f.releases).toHaveLength(0);
-		const settle = f.events.filter((e) => e.verb === "settle");
-		expect(settle).toHaveLength(1);
-		expect(settle[0]!.args).toContain("cancelled");
+		expect(f.events.filter((e) => e.verb === "settle")).toHaveLength(0);
+		const path = join(f.dir, `${item(1).id}-2.json`);
+		const saved = JSON.parse(readFileSync(path, "utf8"));
+		expect(saved).toMatchObject({
+			phase: "admitted",
+			admissionState: "admitted",
+			firstTurnPending: true,
+		});
+		expect(existsSync(saved.repo)).toBe(true);
+
+		f.control.history.data = [
+			{
+				id: saved.attemptId,
+				externalSessionKey: saved.session,
+				outcome: null,
+				expiresAt: new Date(Date.now() + 300_000).toISOString(),
+				metadata: { dispatchVersion: 2 },
+			},
+		];
+		f.deps.recall = recall;
+		const replacement = f.restart();
+		await replacement.tick();
+		await until(() => f.releases.length === 1);
+		expect(starts()).toHaveLength(1);
+		expect(checkouts).toEqual([saved.repo]);
+		expect(f.control.threadSessions.at(-1)).toBe(saved.session.split(":")[1]);
+		expect(f.briefs[0]).toContain(`already holds Attempt ${saved.attemptId}`);
+		expect(f.briefs[0]).toContain(saved.repo);
+		expect(
+			JSON.parse(readFileSync(path, "utf8")).firstTurnPending,
+		).toBeUndefined();
+		f.releases[0]!();
+		await replacement.drain();
+		expect(f.events.filter((e) => e.verb === "settle")).toHaveLength(1);
 	});
 	it("retains the exact fence, outcome and retry deadline when settlement fails", async () => {
 		const { dispatcher, releases, dir } = fixture({ failSettle: true });

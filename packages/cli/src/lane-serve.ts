@@ -1557,9 +1557,7 @@ function ownerUpdateRefusal(error: unknown) {
 /** A stopping runner hands prepared Work back instead of launching it. */
 class DispatcherStoppingError extends Error {
 	constructor() {
-		super(
-			"This runner was told to stop while it prepared the Work; the replacement runner admits it next. No model turn launched",
-		);
+		super("The runner stopped during Work preparation. No model turn launched");
 	}
 }
 /** A run left by a stopped runner cannot continue where it stopped. */
@@ -1737,6 +1735,7 @@ interface Receipt {
 		| "failed";
 	retentionSettledAt?: number;
 	machineReservation?: string;
+	firstTurnPending?: boolean;
 	pid?: number;
 	processIdentity?: string;
 	t3Turn?: T3TurnReceipt;
@@ -6962,7 +6961,7 @@ export class LaneDispatcher {
 		}
 		// Historical delivery must not queue ahead of admission or lease renewal.
 		// Live orphan fences above remain synchronous even while Work is running.
-		if (!this.preparing.size) {
+		if (!this.stopping && !this.preparing.size) {
 			for (let n = 0; n < retained.length; n++) {
 				const row = retained[this.reconciliationCursor++ % retained.length]!;
 				if (!hasSettledOutcome(row) && row.pid && alive(row.pid)) continue;
@@ -10188,11 +10187,13 @@ export class LaneDispatcher {
 						phase: "admitted" as const,
 						admissionState: "admitted" as const,
 						attemptId: adopted.attemptId,
+						firstTurnPending: adopted.firstTurnPending,
 						session: adopted.session,
 						acpSessionId: adopted.acpSessionId,
 						executorKey: adopted.executorKey,
 						model: adopted.model,
 						nativeAgentTurn: adopted.nativeAgentTurn,
+						pendingTurnEnd,
 						pushConflictFollowUps: adopted.pushConflictFollowUps,
 						resultCorrectionRequested: adopted.resultCorrectionRequested,
 						answerBeforeResultCorrection: adopted.answerBeforeResultCorrection,
@@ -11036,7 +11037,8 @@ export class LaneDispatcher {
 					: undefined;
 			const previousSession =
 				!forceFreshProviderRecovery &&
-				(!definition || (adopted && pendingTurnEnd)) &&
+				(!definition ||
+					(adopted && (pendingTurnEnd || adopted.firstTurnPending))) &&
 				(!executorTraits.freshSessionPerAttempt || adopted) &&
 				retainedSession?.startsWith(`${executor}:`)
 					? ((adopted ? undefined : sessionLane?.acpSessionId) ??
@@ -11514,6 +11516,7 @@ export class LaneDispatcher {
 					return;
 				}
 				receipt.admissionState = "unknown";
+				receipt.firstTurnPending = true;
 				this.save(path, receipt);
 				admissionSent = true;
 				started = await this.call<{
@@ -12133,17 +12136,18 @@ If work remains, use "incomplete" and add "remaining" with what still needs doin
 If waiting on an existing canonical user request, use "waiting_on_user" and include its interactionId, requestVersion, orgId and userId. For a known blocker, use "blocked" and include the blocker object. For an explicit future start use "deferred" with reason and notBefore (UTC). Follow the standing rules for requests and approvals.`;
 			const resultInstruction = `${verificationInstruction}\n\n${localResearch ? localResultInstruction : (checkResultInstruction ?? standardResultInstruction)}`;
 			// A continued session already has the task; it only learns why it stopped.
-			let firstBrief = adopted
-				? `The Tedix app restarted while you were working on Work ${item.id}, so your last turn was cut off. Continue where you stopped in ${repo}: ${receipt.repoFree ? "check your earlier output and working files" : "check Git and what you already did"} before repeating anything. You still hold Attempt ${receipt.attemptId}; do not start, settle or complete it.\n\n${isCheck && item.description ? `${item.description}\n\n` : ""}${resultInstruction}`
-				: (
-						await this.deps.recall(
-							`${rawBrief}\n${resultInstruction}`,
-							this.options.scope,
-							executor,
-							undefined,
-							repo,
-						)
-					).brief;
+			let firstBrief =
+				adopted && !adopted.firstTurnPending
+					? `The Tedix app restarted while you were working on Work ${item.id}, so your last turn was cut off. Continue where you stopped in ${repo}: ${receipt.repoFree ? "check your earlier output and working files" : "check Git and what you already did"} before repeating anything. You still hold Attempt ${receipt.attemptId}; do not start, settle or complete it.\n\n${isCheck && item.description ? `${item.description}\n\n` : ""}${resultInstruction}`
+					: (
+							await this.deps.recall(
+								`${rawBrief}\n${resultInstruction}`,
+								this.options.scope,
+								executor,
+								undefined,
+								repo,
+							)
+						).brief;
 			if (!resumedTediTurn) writeFileSync(brief, firstBrief, { mode: 0o600 });
 			const outputDirectory = join(dirname(repo), receipt.attemptId!);
 			mkdirSync(outputDirectory, { recursive: true, mode: 0o700 });
@@ -12171,7 +12175,10 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			// A stop that arrived during preparation must not start a model turn
 			// the drain deadline would then abandon to the next runner.
 			if (this.stopping) throw new DispatcherStoppingError();
-			if ((resumed && resumingInterrupted) || (adopted && !pendingTurnEnd)) {
+			if (
+				(resumed && resumingInterrupted) ||
+				(adopted && !adopted.firstTurnPending && !pendingTurnEnd)
+			) {
 				receipt.nativeResumeCount = (receipt.nativeResumeCount ?? 0) + 1;
 				this.save(path, receipt);
 			}
@@ -12279,8 +12286,13 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 						),
 					)
 				: undefined;
-			const launchTurn = (turnBrief: string, command: string[]) =>
-				this.deps.launch(
+			const launchTurn = (turnBrief: string, command: string[]) => {
+				if (receipt.firstTurnPending) {
+					if (this.stopping) throw new DispatcherStoppingError();
+					delete receipt.firstTurnPending;
+					this.save(path, receipt);
+				}
+				return this.deps.launch(
 					[
 						"run",
 						...this.options.scope,
@@ -12610,6 +12622,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 						},
 					},
 				);
+			};
 			const runTurn = async (turnBrief: string) => {
 				if (nativeAgent) {
 					const result = await launchTurn(turnBrief, []);
@@ -13152,6 +13165,16 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				}
 			}
 		} catch (error) {
+			if (error instanceof DispatcherStoppingError && admitted) {
+				// Leave the live fence and checkout for the replacement runner.
+				preflightPaused = true;
+				this.log(
+					"restart-handoff",
+					candidate.id,
+					`Retained Attempt ${receipt.attemptId}`,
+				);
+				return;
+			}
 			if (error instanceof RunnerIdentityApprovalError) {
 				receipt.note = error.message;
 				await this.failOver(candidate, error);
@@ -13360,7 +13383,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					});
 				}
 			}
-			if (receipt.admissionState === "unknown") {
+			if (receipt.admissionState === "unknown" && !this.stopping) {
 				try {
 					await this.resolveUnknownAdmission(receipt);
 				} catch (error) {
