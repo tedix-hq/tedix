@@ -6272,15 +6272,17 @@ export class LaneDispatcher {
 						const detail = await this.call<{
 							workItem: DispatchItem;
 							comments: WorkItemComment[];
-						}>(["work", "get", item.id, "--input", "{}"]).catch((error) => {
-							this.holdRecheck(heldKey);
-							deferItemRead(
-								item,
-								"delegation-read-deferred",
-								error,
-								this.recheckAfter.get(heldKey),
-							);
-						});
+						}>(["work", "get", item.id, "--input", '{"detail":"full"}']).catch(
+							(error) => {
+								this.holdRecheck(heldKey);
+								deferItemRead(
+									item,
+									"delegation-read-deferred",
+									error,
+									this.recheckAfter.get(heldKey),
+								);
+							},
+						);
 						if (!detail) continue;
 						current = { ...item, ...detail.workItem };
 						reason = dispatchSkip(
@@ -9889,7 +9891,7 @@ export class LaneDispatcher {
 			"get",
 			row.itemId,
 			"--input",
-			"{}",
+			'{"detail":"full"}',
 		])
 			.then(({ workItem }) => {
 				if (!workItem) throw new Error("Work read returned no item");
@@ -9931,7 +9933,7 @@ export class LaneDispatcher {
 			"get",
 			row.itemId,
 			"--input",
-			"{}",
+			'{"detail":"full"}',
 		])
 			.then(({ workItem }) => {
 				if (!workItem) throw new Error("Work read returned no item");
@@ -10113,7 +10115,7 @@ export class LaneDispatcher {
 			const detail = await this.call<{
 				workItem: DispatchItem;
 				comments: WorkItemComment[];
-			}>(["work", "get", candidate.id, "--input", "{}"]);
+			}>(["work", "get", candidate.id, "--input", '{"detail":"full"}']);
 			const item = detail.workItem;
 			if (item?.id !== candidate.id)
 				throw new Error("Work read did not return the selected item");
@@ -10288,14 +10290,31 @@ export class LaneDispatcher {
 				(gatewayRoute && !("problem" in gatewayRoute)
 					? { ...gatewayRoute, vendor: "gateway" as const }
 					: gatewayRoute);
-			if (keyRoute && "problem" in keyRoute)
-				throw new Error(`${selection.model}: ${keyRoute.problem}`);
 			const keyHarnessProvider =
-				keyRoute && executorTraits.ownKeys?.providers[keyRoute.vendor];
-			if (keyRoute && !keyHarnessProvider)
-				throw new Error(
-					`${executor} cannot run on ${keyRoute.provider.name}; use OpenCode`,
-				);
+				keyRoute &&
+				!("problem" in keyRoute) &&
+				executorTraits.ownKeys?.providers[keyRoute.vendor];
+			if (keyRoute && !keyHarnessProvider) {
+				const reason =
+					"problem" in keyRoute
+						? `${selection.model}: ${keyRoute.problem}`
+						: `${executor} cannot run on ${keyRoute.provider.name}; use OpenCode`;
+				// A pinned route has no other route to fall back to: say why it
+				// waits, once per revision, and back off before any checkout.
+				if (laneDispatchModelRequirement(item.metadata?.laneDispatch))
+					await this.call([
+						"work",
+						"comment",
+						item.id,
+						"--idempotency-key",
+						`pinned-route-hold:${item.version}`,
+						"--body",
+						`This Work is pinned to ${executor} on ${selection.model}, which cannot run on ${machineToolsIdentity(this.ownerEnv).machineName}: ${reason}. It waits here and is tried again later; change the pin or fix the route to run it.`,
+					]).catch((error) =>
+						this.log("pinned-route-hold-note-failed", item.id, String(error)),
+					);
+				throw new Error(reason);
+			}
 			const ownKey = keyRoute
 				? {
 						...keyRoute,
@@ -11312,7 +11331,7 @@ export class LaneDispatcher {
 					"get",
 					item.id,
 					"--input",
-					"{}",
+					'{"detail":"full"}',
 				]);
 				if (current.workItem?.version !== item.version)
 					throw new WorkRevisedDuringPreparationError(
@@ -12216,7 +12235,13 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 												workItem: WorkItem;
 												comments: WorkItemComment[];
 											}>(
-												["work", "get", item.id, "--input", "{}"],
+												[
+													"work",
+													"get",
+													item.id,
+													"--input",
+													'{"detail":"full"}',
+												],
 												receipt.session,
 												receipt.executorKey,
 											);
@@ -13190,7 +13215,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				"get",
 				receipt.itemId,
 				"--input",
-				"{}",
+				'{"detail":"full"}',
 			]);
 			if (workItem?.id !== receipt.itemId)
 				throw new Error("Hold could not read its Work");
@@ -13274,7 +13299,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				"get",
 				receipt.itemId,
 				"--input",
-				"{}",
+				'{"detail":"full"}',
 			]);
 			if (workItem?.id !== receipt.itemId)
 				throw new Error("Start date could not read its Work");
@@ -13799,7 +13824,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		let history: { data: WorkAttempt[] };
 		try {
 			detail = await this.call(
-				["work", "get", receipt.itemId, "--input", "{}"],
+				["work", "get", receipt.itemId, "--input", '{"detail":"full"}'],
 				receipt.session,
 				receipt.executorKey,
 			);
@@ -13928,7 +13953,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		let detail: { workItem?: DispatchItem; comments?: WorkItemComment[] };
 		try {
 			detail = await this.call(
-				["work", "get", receipt.itemId, "--input", "{}"],
+				["work", "get", receipt.itemId, "--input", '{"detail":"full"}'],
 				receipt.session,
 				receipt.executorKey,
 			);
@@ -14107,7 +14132,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			"get",
 			receipt.itemId,
 			"--input",
-			"{}",
+			'{"detail":"full"}',
 		]);
 		const item = detail.workItem;
 		if (item?.id !== receipt.itemId)
@@ -15100,7 +15125,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				const { workItem } = await this.call<{
 					workItem: DispatchItem & { completedAt?: string | null };
 				}>(
-					["work", "get", receipt.itemId, "--input", "{}"],
+					["work", "get", receipt.itemId, "--input", '{"detail":"full"}'],
 					receipt.session,
 					receipt.executorKey,
 				);
@@ -15450,7 +15475,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				disposition: string;
 				completedAt?: string | null;
 			};
-		}>(["work", "get", receipt.itemId, "--input", "{}"]);
+		}>(["work", "get", receipt.itemId, "--input", '{"detail":"full"}']);
 		if (
 			["completed", "cancelled"].includes(detail.workItem?.disposition ?? "")
 		) {

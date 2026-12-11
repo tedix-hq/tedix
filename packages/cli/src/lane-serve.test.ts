@@ -486,7 +486,19 @@ function fixture({
 				response = {
 					data: control.ownerUpdates.map((request) => ({ request })),
 				};
-			else if (verb === "get")
+			else if (verb === "get" && input.detail !== "full") {
+				// Like the gateway: a compact read has no dispatch plan or comments.
+				const row = items.find((row) => row.id === args[6]);
+				response = {
+					workItem: row && {
+						...row,
+						metadata: {
+							reviewStep: row.metadata?.reviewStep,
+							reviewVersion: row.metadata?.reviewVersion,
+						},
+					},
+				};
+			} else if (verb === "get")
 				response = {
 					workItem: {
 						...items.find((row) => row.id === args[6]),
