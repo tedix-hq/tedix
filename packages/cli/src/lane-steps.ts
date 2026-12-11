@@ -18,6 +18,7 @@ export interface RunMessage {
 
 const STEP_BATCH = 50;
 const STEP_BUFFER = 500;
+export const RUN_STEP_SEND_BUDGET_MS = 20_000;
 /** How often the runner calls `tick`, and a run with new steps sends them. */
 export const RUN_STEP_FLUSH_MS = 5_000;
 /**
@@ -79,8 +80,15 @@ export class TurnEndFollowUpReadError extends Error {
 	}
 }
 
+type QueuedStep = LaneStep & { seq: number; at: number };
+
+export interface RunStepQueue {
+	steps: QueuedStep[];
+	appliedMessageIds: string[];
+}
+
 export type SendRunSteps = (
-	steps: Array<LaneStep & { seq: number; at: number }>,
+	steps: QueuedStep[],
 	appliedMessageIds: string[],
 ) => Promise<unknown>;
 
@@ -93,6 +101,7 @@ export type SendRunSteps = (
  */
 export function createRunStepLog(options: {
 	seq?: number;
+	queued?: RunStepQueue;
 	send: SendRunSteps;
 	onSeq?: (seq: number) => void;
 	onMessage: (message: RunMessage) => void;
@@ -103,8 +112,8 @@ export function createRunStepLog(options: {
 }) {
 	const now = options.now ?? Date.now;
 	let seq = options.seq ?? 0;
-	let buffer: Array<LaneStep & { seq: number; at: number }> = [];
-	let applied: string[] = [];
+	let buffer = [...(options.queued?.steps ?? [])];
+	let applied = [...(options.queued?.appliedMessageIds ?? [])];
 	let unavailable = false;
 	let failing = false;
 	let lastError: string | undefined;
@@ -238,6 +247,9 @@ export function createRunStepLog(options: {
 		applied(ids: string[]) {
 			if (!unavailable) applied.push(...ids);
 		},
+		snapshot(): RunStepQueue {
+			return { steps: [...buffer], appliedMessageIds: [...applied] };
+		},
 		/**
 		 * Called on a timer. Sends when a send is due: every 5 seconds while
 		 * there are steps to send, every 15 seconds to read messages and
@@ -264,19 +276,25 @@ export function createRunStepLog(options: {
 		 */
 		async flush(fresh = false, waitMs = 10_000): Promise<boolean> {
 			if (unavailable) return true;
+			let expired = false;
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			const work = (async () => {
 				if (fresh && inFlight) await inFlight;
-				return unavailable || (await round());
+				return !expired && (unavailable || (await round()));
 			})();
-			const sent = await Promise.race([
-				work,
-				new Promise<false>((done) => {
-					timer = setTimeout(() => done(false), waitMs);
-				}),
-			]);
-			if (timer) clearTimeout(timer);
-			return sent;
+			try {
+				return await Promise.race([
+					work,
+					new Promise<false>((done) => {
+						timer = setTimeout(() => {
+							expired = true;
+							done(false);
+						}, waitMs);
+					}),
+				]);
+			} finally {
+				clearTimeout(timer);
+			}
 		},
 		async endTurn(): Promise<void> {
 			for (let tries = 0; tries < 3; tries++) {

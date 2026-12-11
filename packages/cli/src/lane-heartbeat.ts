@@ -5,7 +5,10 @@ import { CliReadError } from "./hooks/hook-io";
 import { TedixHomeClient, type TedixHomeClientOptions } from "./home-client";
 import { fileNativeBootstrapCache } from "./native-bootstrap-cache";
 import { recordSessionScope } from "./session-scope";
-import { RunStepsUnavailableError } from "./lane-steps";
+import {
+	RUN_STEP_SEND_BUDGET_MS,
+	RunStepsUnavailableError,
+} from "./lane-steps";
 import { isHeartbeatCredentialRejected } from "./work-lifecycle";
 import { boardCall, nativeCommands } from "./work-native";
 import type { NativeToolContext } from "./work";
@@ -194,8 +197,6 @@ export function createLaneHeartbeat(
 	};
 }
 
-const stepTimeoutMs = 20_000;
-
 /**
  * Sends a run's steps under the Attempt the run holds and returns the server's
  * answer, which carries the messages people sent to the run. A server without
@@ -221,20 +222,37 @@ export function createLaneStepSender(
 		const { attemptId, session, executorKey } = receipt;
 		if (!attemptId || !session || !executorKey)
 			throw new Error("Run steps require an admitted Attempt and executor");
-		const { connection, ctx } = await gateway.open(
-			receipt,
-			session,
-			executorKey,
-			Date.now() + stepTimeoutMs,
-		);
-		const result = await boardCall(ctx, "work.append_work_attempt_steps", {
-			id: receipt.itemId,
-			attemptId,
-			steps,
-			...(appliedMessageIds.length ? { appliedMessageIds } : {}),
-		});
+		const startedAt = Date.now();
+		const deadlineAt = startedAt + RUN_STEP_SEND_BUDGET_MS;
+		const send = async (callDeadlineAt: number) => {
+			const { connection, ctx } = await gateway.open(
+				receipt,
+				session,
+				executorKey,
+				callDeadlineAt,
+			);
+			const result = await boardCall(ctx, "work.append_work_attempt_steps", {
+				id: receipt.itemId,
+				attemptId,
+				steps,
+				...(appliedMessageIds.length ? { appliedMessageIds } : {}),
+			});
+			if (result.error) connection.protocolSequence = {};
+			return result;
+		};
+		let result = await send(startedAt + RUN_STEP_SEND_BUDGET_MS / 2);
+		// A lost response can follow a committed append. The server deduplicates
+		// step sequence numbers per Attempt, so replay the same batch and IDs.
+		if (
+			result.error &&
+			/Native call deadline elapsed|Work native command deadline exceeded/i.test(
+				result.error.message,
+			) &&
+			Date.now() < deadlineAt
+		) {
+			result = await send(deadlineAt);
+		}
 		if (!result.error) return result.value;
-		connection.protocolSequence = {};
 		if (runStepToolMissing(result.error.message))
 			throw new RunStepsUnavailableError(result.error.message.slice(0, 300));
 		throw new CliReadError(
@@ -271,7 +289,7 @@ export function createLaneInspectionReporter(
 			receipt,
 			session,
 			executorKey,
-			Date.now() + stepTimeoutMs,
+			Date.now() + RUN_STEP_SEND_BUDGET_MS,
 		);
 		const result = await boardCall(
 			ctx,

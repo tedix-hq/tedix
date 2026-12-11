@@ -2270,6 +2270,45 @@ describe("watching and steering a run", () => {
 			).values(),
 		];
 
+	it("sends the original queued steps when a deferred turn-end read recovers", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		f.control.uniqueAttempts = true;
+		f.deps.provision = (_source, destination) => {
+			mkdirSync(destination, { recursive: true });
+			return destination;
+		};
+		f.deps.turnEndRetryMs = () => 0;
+		const dispatcher = f.restart();
+		f.control.stepReplies = Array.from(
+			{ length: 3 },
+			() => new Error("Work native command deadline exceeded"),
+		);
+		await dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await dispatcher.drain();
+		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+		const [original] = f.control.stepCalls;
+		expect(original?.steps.length).toBeGreaterThan(0);
+		const retryOffset = f.control.stepCalls.length;
+		f.control.history.data = [
+			{
+				id: "fictional-attempt-1",
+				externalSessionKey: "codex:33333333-3333-4333-8333-000000000001",
+				runtimeState: "running",
+				outcome: null,
+				expiresAt: new Date(Date.now() + 300_000).toISOString(),
+			},
+		];
+		await dispatcher.tick();
+		await dispatcher.drain();
+		expect(f.control.stepCalls[retryOffset]).toEqual(original!);
+		expect(f.events.find((event) => event.verb === "settle")?.args).toContain(
+			"succeeded",
+		);
+	});
+
 	it("cannot settle succeeded when all turn-end reads fail", async () => {
 		const f = fixture();
 		f.items.splice(1);

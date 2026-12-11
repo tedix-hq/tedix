@@ -308,7 +308,9 @@ import {
 import {
 	createRunStepLog,
 	RUN_STEP_FLUSH_MS,
+	RUN_STEP_SEND_BUDGET_MS,
 	type RunMessage,
+	type RunStepQueue,
 	TurnEndFollowUpReadError,
 } from "./lane-steps";
 import type { LaneObservation } from "./lane-telemetry";
@@ -1849,6 +1851,7 @@ interface Receipt {
 		turnStopped: boolean;
 		followUpTurns: number;
 		stop?: RunMessage;
+		queuedSteps?: RunStepQueue;
 		failedAt: string;
 		retryAt: number;
 		retries: number;
@@ -11813,6 +11816,7 @@ ${message.body}`,
 			};
 			const steps = createRunStepLog({
 				seq: receipt.stepSeq,
+				queued: pendingTurnEnd?.queuedSteps,
 				send: async (batch, applied) => {
 					const result = await this.sendSteps(receipt, batch, applied);
 					readPending = isRecord(result) && Array.isArray(result.pending);
@@ -12617,6 +12621,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 						lastFile: last,
 						turnStopped,
 						followUpTurns: run.followUpTurns,
+						queuedSteps: steps.snapshot(),
 						...(run.stop ? { stop: run.stop } : {}),
 						failedAt:
 							activePendingTurnEnd?.failedAt ?? new Date().toISOString(),
@@ -13206,7 +13211,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			try {
 				if (admitted && stepLog && !preflightPaused && !turnEndDeferred) {
 					stepLog.add("finished", `Agent run ended: ${receipt.outcome}`);
-					await stepLog.flush(true);
+					await stepLog.flush(false, RUN_STEP_SEND_BUDGET_MS);
 				}
 				await recordingCommits;
 				if (admitted && !turnEndDeferred)

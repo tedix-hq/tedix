@@ -1,9 +1,11 @@
 import { type DiscoveryCache } from "./discovery-cache";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TedixHomeClient, type TedixHomeClientOptions } from "./home-client";
+import { createLaneStepSender } from "./lane-heartbeat";
+import { createRunStepLog } from "./lane-steps";
 import { parseOptions } from "./options";
 import type { WorkAttemptKey, WorkAttemptStore } from "./work-attempt-store";
 import { WORK_EXIT_FAIL } from "./work-identity";
@@ -898,6 +900,66 @@ function modernContext(
 }
 
 describe("native Work transport", () => {
+	test.each([19_000, 21_000])(
+		"replays an unconfirmed step batch with a retry response at %i ms",
+		async (retryResponseMs) => {
+			const initialTime = Date.now();
+			let now = initialTime;
+			const clock = spyOn(Date, "now").mockImplementation(() => now);
+			const calls: string[] = [];
+			const fixture = modernContext({}, (source) => {
+				calls.push(source);
+				// The server accepted the append, but the reply arrived after its slice.
+				now = initialTime + (calls.length === 1 ? 12_000 : retryResponseMs);
+				return { accepted: 1, pending: [] };
+			});
+			const send = createLaneStepSender(
+				["--workspace", `test-${retryResponseMs}`, "--organization", TEST_ORG],
+				{
+					auth: async () => ({
+						headers: { Authorization: "Bearer fictional-fixture" },
+						mcpUrl: fixture.ctx.mcpUrl,
+						source: "external-agent:step-fixture",
+					}),
+					fetch: fixture.fetch,
+				},
+			);
+			const receipt = {
+				itemId: ITEM,
+				attemptId: ATTEMPT,
+				session: "codex:33333333-3333-4333-8333-000000000001",
+				executorKey: "step-fixture",
+			};
+			const logs: string[] = [];
+			const steps = createRunStepLog({
+				send: (batch, applied) => send(receipt, batch, applied),
+				onMessage: () => {},
+				log: (event) => logs.push(event),
+			});
+			const step = steps.add("message", "Completed a check");
+			steps.applied(["44444444-4444-4444-8444-444444444444"]);
+			try {
+				const queued = steps.snapshot();
+				const inBudget = retryResponseMs < 20_000;
+				expect(await steps.flush()).toBe(inBudget);
+				const payload = `work.append_work_attempt_steps(${JSON.stringify({
+					id: ITEM,
+					attemptId: ATTEMPT,
+					...queued,
+				})})`;
+				expect(calls).toEqual([payload, payload]);
+				expect(queued.steps).toEqual([step!]);
+				expect(steps.snapshot()).toEqual(
+					inBudget ? { steps: [], appliedMessageIds: [] } : queued,
+				);
+				expect(logs).toEqual(inBudget ? [] : ["run-steps-failed"]);
+			} finally {
+				clock.mockRestore();
+				await fixture.client.close();
+			}
+		},
+	);
+
 	test("epics reports progress and target dates in the table and JSON", async () => {
 		const epic = {
 			id: ITEM,
