@@ -17,6 +17,7 @@ import {
 	ROUTING_MODE_LABELS,
 } from "@tedix/api-contract/utils/routing-mode";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { errorMessage } from "@/lib/orpc-error";
 import { Button } from "@/components/kumo/button";
 import { SettingsForm } from "@/components/kumo/forms/settings-form";
 import { Input } from "@/components/kumo/input";
@@ -115,7 +116,12 @@ export function RoutingModeApp() {
 						{change.error && (
 							<Alert variant="destructive">
 								<AlertTitle>Routing mode was not changed</AlertTitle>
-								<AlertDescription>{change.error.message}</AlertDescription>
+								<AlertDescription>
+									{errorMessage(
+										change.error,
+										"The change could not be saved. Try again.",
+									)}
+								</AlertDescription>
 							</Alert>
 						)}
 						<ModeSection
@@ -163,7 +169,10 @@ function RoutingModeStatus({
 		<Alert variant="destructive">
 			<AlertTitle>Routing mode could not be loaded</AlertTitle>
 			<AlertDescription>
-				{state.error.message}{" "}
+				{errorMessage(
+					state.error,
+					"Routing settings could not be loaded. Check your connection and try again.",
+				)}{" "}
 				<Button variant="outline" onClick={() => void state.refetch()}>
 					Retry
 				</Button>

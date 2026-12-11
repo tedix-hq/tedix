@@ -10,6 +10,7 @@ import {
 	type SetRoutingProfileInput,
 } from "@tedix/api-contract/schemas/routing-profile";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { errorMessage } from "@/lib/orpc-error";
 import { Button } from "@/components/kumo/button";
 import { SettingsForm } from "@/components/kumo/forms/settings-form";
 import { Input } from "@/components/kumo/input";
@@ -130,7 +131,10 @@ function ProfileEditor({ target }: { target: RoutingProfileTarget }) {
 			<Alert variant="destructive">
 				<AlertTitle>Routing profile could not be loaded</AlertTitle>
 				<AlertDescription>
-					{state.error.message}{" "}
+					{errorMessage(
+						state.error,
+						"Routing settings could not be loaded. Check your connection and try again.",
+					)}{" "}
 					<Button variant="outline" onClick={() => void state.refetch()}>
 						Retry
 					</Button>
@@ -143,7 +147,12 @@ function ProfileEditor({ target }: { target: RoutingProfileTarget }) {
 			{save.error && (
 				<Alert variant="destructive">
 					<AlertTitle>Routing profile could not be saved</AlertTitle>
-					<AlertDescription>{save.error.message}</AlertDescription>
+					<AlertDescription>
+						{errorMessage(
+							save.error,
+							"The change could not be saved. Try again.",
+						)}
+					</AlertDescription>
 				</Alert>
 			)}
 			<ProfileFields

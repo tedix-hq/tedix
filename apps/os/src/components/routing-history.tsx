@@ -4,6 +4,7 @@ import type { RoutingHistoryResult } from "@tedix/api-contract/schemas/routing-m
 import { ROUTING_MODE_LABELS } from "@tedix/api-contract/utils/routing-mode";
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { errorMessage } from "@/lib/orpc-error";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import {
@@ -153,7 +154,10 @@ function RoutingHistoryList({ workItemId }: { workItemId?: string }) {
 				<Alert variant="destructive">
 					<AlertTitle>Routing history could not be loaded</AlertTitle>
 					<AlertDescription>
-						{history.error.message}{" "}
+						{errorMessage(
+							history.error,
+							"Routing history could not be loaded. Check your connection and try again.",
+						)}{" "}
 						<Button variant="outline" onClick={() => void history.refetch()}>
 							Retry
 						</Button>
