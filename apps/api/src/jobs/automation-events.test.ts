@@ -5,6 +5,7 @@ import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { enqueueApiKeyUsage } from "../services/request-write-queue";
+import { installOrganizationLogFixture } from "../../test/organization-log-fixture";
 import {
 	buildAutomationSkillWorkflowInput,
 	consumeAutomationEvents,
@@ -103,5 +104,52 @@ describe("consumeAutomationEvents", () => {
 		await consumeAutomationEvents(env, deliveries);
 		expect(counts()).toEqual({ total_requests: 2 });
 		expect(deliveries.map(({ ack }) => ack.mock.calls.length)).toEqual([2, 2]);
+	});
+
+	it("appends one organization's change records one at a time", async () => {
+		const store = installOrganizationLogFixture();
+		const append = store.runtime.organizationLogAppend.bind(store.runtime);
+		let inFlight = 0;
+		let peak = 0;
+		vi.spyOn(store.runtime, "organizationLogAppend").mockImplementation(
+			async (organizationId, input) => {
+				peak = Math.max(peak, ++inFlight);
+				await new Promise((done) => setTimeout(done, 1));
+				inFlight--;
+				return append(organizationId, input);
+			},
+		);
+		const deliveries = [1, 2, 3].map((n) => ({
+			body: {
+				kind: "gateway_change_record",
+				organizationId: ORG,
+				record: {
+					id: `00000000-0000-4000-8000-00000000000${n}`,
+					recordedAt: "2026-12-11T10:00:00.000Z",
+					resource: "tool:get_example",
+					operation: "get_example",
+					actor: { id: "user", kind: "user", organizationId: ORG },
+					source: { surface: "mcp_gateway" },
+					decision: {
+						verdict: "allow",
+						gate: "tool_scope",
+						reason: "allowed",
+						riskTier: "read",
+						blastRadius: "none",
+					},
+					outcome: "applied",
+					argsHash: `hash-${n}`,
+				},
+			},
+			ack: vi.fn(),
+			retry: vi.fn(),
+		}));
+		vi.spyOn(console, "log").mockImplementation(() => {});
+		await consumeAutomationEvents(env, deliveries);
+		expect(deliveries.map(({ ack }) => ack.mock.calls.length)).toEqual([
+			1, 1, 1,
+		]);
+		expect(peak).toBe(1);
+		expect(store.records(ORG)).toHaveLength(3);
 	});
 });

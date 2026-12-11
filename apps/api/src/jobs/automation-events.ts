@@ -130,6 +130,17 @@ export interface AutomationEventDeps {
 		organizationId: string,
 		interactionId: string,
 	) => Promise<boolean>;
+	/** Wait between store attempts; tests pass an instant one. */
+	sleep?: (ms: number) => Promise<void>;
+}
+
+const OVERLOADED_BACKOFF_MS = [250, 1000, 3000] as const;
+
+function isOverloaded(error: unknown): boolean {
+	const { messageClass, causeChain } = safeErrorClassification(error);
+	return [messageClass, ...(causeChain ?? []).map((c) => c.messageClass)].some(
+		(classes) => classes?.includes("overloaded"),
+	);
 }
 
 /** Canonical queue-event → skill-workflow admission mapping. */
@@ -211,7 +222,21 @@ export async function handleAutomationEventMessage(
 		try {
 			const { appendChangeRecord } =
 				await import("../services/organization-log");
-			await appendChangeRecord(organizationId, record);
+			const sleep =
+				deps.sleep ??
+				((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+			// An overloaded store sheds load briefly; waiting here lets the first
+			// delivery succeed instead of sending the record back to the queue.
+			for (let attempt = 0; ; attempt++) {
+				try {
+					await appendChangeRecord(organizationId, record);
+					break;
+				} catch (error) {
+					const backoff = OVERLOADED_BACKOFF_MS[attempt];
+					if (backoff === undefined || !isOverloaded(error)) throw error;
+					await sleep(backoff);
+				}
+			}
 			console.log(
 				JSON.stringify({
 					event: "gateway_change_record_queue.stored",
@@ -650,12 +675,26 @@ export async function consumeAutomationEvents(
 	// Let a preceding wake's ingress receipt become visible before checking
 	// whether the next commitment for that session must wait. Other work stays concurrent.
 	let commitmentTail = Promise.resolve();
+	// One organization's change records go to one store; sending a batch of
+	// them at once overloads it, so each organization's appends run in order.
+	const changeRecordTails = new Map<string, Promise<void>>();
 	const usage: AutomationQueueMessage[] = [];
 	const other = messages.map((message) => {
 		const body = message.body;
-		if (normalizeReceivedQueueKind(body) === "api_key_usage") {
+		const kind = normalizeReceivedQueueKind(body);
+		if (kind === "api_key_usage") {
 			usage.push(message);
 			return;
+		}
+		if (kind === "gateway_change_record") {
+			const organizationId = (body as { organizationId?: unknown })
+				.organizationId;
+			if (typeof organizationId !== "string") return settle(message);
+			const tail = (
+				changeRecordTails.get(organizationId) ?? Promise.resolve()
+			).then(() => settle(message));
+			changeRecordTails.set(organizationId, tail);
+			return tail;
 		}
 		if (
 			body &&

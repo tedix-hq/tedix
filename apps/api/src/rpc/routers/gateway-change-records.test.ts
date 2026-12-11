@@ -92,12 +92,18 @@ it("stores gateway change records under the gateway's organization only", async 
 		expect(record.sequence).toBe(0);
 		expect(await first.getChangeRecord({ id: record.id })).toBeNull();
 		const message = messages.shift();
-		vi.spyOn(store.runtime, "organizationLogAppend").mockRejectedValueOnce(
-			new Error("The Durable Object is overloaded: private log details"),
-		);
+		const instant = { sleep: async () => {} };
+		const append = vi.spyOn(store.runtime, "organizationLogAppend");
+		const overloaded = () =>
+			new Error("The Durable Object is overloaded: private log details");
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		try {
-			expect(await handleAutomationEventMessage(env, message)).toBe("retry");
+			// A store that keeps shedding load sends the record back to the queue.
+			for (let attempt = 0; attempt < 4; attempt++)
+				append.mockRejectedValueOnce(overloaded());
+			expect(
+				await handleAutomationEventMessage(env, message, {}, instant),
+			).toBe("retry");
 			const [rawLog] = warn.mock.lastCall ?? [];
 			expect(JSON.parse(String(rawLog))).toMatchObject({
 				event: "gateway_change_record_queue.retry",
@@ -105,8 +111,16 @@ it("stores gateway change records under the gateway's organization only", async 
 				messageClass: ["overloaded"],
 			});
 			expect(rawLog).not.toContain("private log details");
+			// A brief overload is waited out within the same delivery.
+			append.mockRejectedValueOnce(overloaded());
+			warn.mockClear();
+			expect(
+				await handleAutomationEventMessage(env, message, {}, instant),
+			).toBe("ack");
+			expect(warn).not.toHaveBeenCalled();
 		} finally {
 			warn.mockRestore();
+			append.mockRestore();
 		}
 		expect(await handleAutomationEventMessage(env, message)).toBe("ack");
 		expect(await handleAutomationEventMessage(env, message)).toBe("ack");
