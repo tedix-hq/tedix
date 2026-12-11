@@ -85,6 +85,11 @@ export const TediMemoryDocumentInputSchema = z.strictObject({
 	name: TediMemoryNoteNameSchema.optional(),
 });
 
+export const TediMemoryExportInputSchema = z.strictObject({
+	/** A tedi's id or its slug. */
+	tedi: TediIdSchema,
+});
+
 export const TediMemoryRevisionInputSchema =
 	TediMemoryDocumentInputSchema.extend({ revisionId: MemoryRevisionIdSchema });
 

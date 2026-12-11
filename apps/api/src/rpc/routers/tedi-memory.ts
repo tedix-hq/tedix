@@ -11,7 +11,11 @@ import {
 	listTediMemoryDocumentVersions,
 	TEDI_CORE_MEMORY_NAME,
 } from "@tedix/db/queries/tedi-memory";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
+import {
+	getTediByIdForOrganization,
+	getTediBySlug,
+} from "@tedix/db/queries/tedis";
 import {
 	TediMemoryAdapter,
 	TediMemoryRevisionError,
@@ -195,6 +199,23 @@ const listRevisions = ownerOs.listRevisions.handler(
 	},
 );
 
+const exportBundle = ownerOs.exportBundle.handler(
+	async ({ input, context }) => {
+		personOnly(context);
+		const organizationId = requireOrgId(context, "tedi memory");
+		const tedi =
+			(await getTediByIdForOrganization(
+				context.db,
+				input.tedi,
+				organizationId,
+			)) ?? (await getTediBySlug(context.db, organizationId, input.tedi));
+		if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
+		return exportMemoryBundle(
+			new TediMemoryAdapter(context.db, { organizationId, tediId: tedi.id }),
+		);
+	},
+);
+
 const reviewRevision = ownerOs.reviewRevision.handler(
 	async ({ input, context }) => {
 		const document = await revisionDocument(context, input);
@@ -242,6 +263,7 @@ export const tediMemoryContractRouter = os.router({
 	listCoreVersions,
 	restoreCoreVersion,
 	listRevisions,
+	exportBundle,
 	reviewRevision,
 	rollbackRevision,
 });

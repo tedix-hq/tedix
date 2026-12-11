@@ -76,6 +76,7 @@ const RPC_ENDPOINT_CAPABILITY_SCOPES: Record<string, string> = {
 	"tediMemory/writeNote": "mcp:memory.write",
 	"tediMemory/restoreCoreVersion": "mcp:memory.write",
 	"tediMemory/listRevisions": "mcp:memory.write",
+	"tediMemory/exportBundle": "mcp:memory.write",
 	"tediMemory/reviewRevision": "mcp:memory.write",
 	"tediMemory/rollbackRevision": "mcp:memory.write",
 	"workItems/listCliProjection": "mcp:work.read",

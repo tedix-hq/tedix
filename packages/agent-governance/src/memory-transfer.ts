@@ -1,15 +1,28 @@
 import { hashValue } from "./hash";
 import type { MemoryAdapter, MemoryRevision } from "./types";
 
-/** One JSON revision per line, with each key's history oldest first. */
-export async function exportMemory(memory: MemoryAdapter): Promise<string> {
+/** The bundle text with how many keys and revisions it holds. */
+export async function exportMemoryBundle(
+	memory: MemoryAdapter,
+): Promise<{ bundle: string; keys: number; revisions: number }> {
 	const lines: string[] = [];
+	let keys = 0;
 	for (const { key } of await memory.list()) {
+		keys += 1;
 		for (const revision of await memory.history(key)) {
 			lines.push(JSON.stringify(revision));
 		}
 	}
-	return lines.length ? `${lines.join("\n")}\n` : "";
+	return {
+		bundle: lines.length ? `${lines.join("\n")}\n` : "",
+		keys,
+		revisions: lines.length,
+	};
+}
+
+/** One JSON revision per line, with each key's history oldest first. */
+export async function exportMemory(memory: MemoryAdapter): Promise<string> {
+	return (await exportMemoryBundle(memory)).bundle;
 }
 
 /**

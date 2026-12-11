@@ -269,6 +269,34 @@ describe("tedi core memory", () => {
 		expect(store.records(ORG)).toHaveLength(1);
 	});
 
+	it("exports every retained revision with its hash, by id or slug, for owners only", async () => {
+		const { runtime, person } = fixture();
+		const mine = runtime("mine");
+		const owner = person("owner");
+		const note = { tediId: "mine", name: "export", description: "Notes" };
+		await mine.writeNote({ ...note, content: "First." });
+		await mine.writeNote({ ...note, content: "Second." });
+		const { revisions: newestFirst } = await owner.listRevisions({
+			tediId: "mine",
+			name: "export",
+		});
+		const exported = await owner.exportBundle({ tedi: "mine" });
+		const rows = exported.bundle
+			.split("\n")
+			.filter(Boolean)
+			.map((line) => JSON.parse(line) as { hash: string; revision: number });
+		expect(rows.filter((row) => row.revision).length).toBe(exported.revisions);
+		expect(rows.slice(-2).map((row) => row.hash)).toEqual(
+			newestFirst.map((revision) => revision.hash).reverse(),
+		);
+		await expect(mine.exportBundle({ tedi: "mine" })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			person("owner", OTHER_ORG).exportBundle({ tedi: "mine" }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
+
 	it("reads back a note review and rollback with distinct matching change records", async () => {
 		const { runtime, person } = fixture();
 		const mine = runtime("mine");

@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { readMemory, readMemoryRevisions } from "./memory";
+import { mkdtemp, readFile, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { exportMemoryBundle, readMemory, readMemoryRevisions } from "./memory";
 import { parseOptions } from "./options";
 import type { NativeToolContext } from "./work";
 
@@ -183,4 +186,48 @@ test("memory revisions forwards the limit and renders recent revisions as text o
 	).toEqual({
 		revisions: [revision],
 	});
+});
+
+test("memory export keeps -w as the profile and writes the workspace bundle privately", async () => {
+	const row = {
+		revisionId: "r1",
+		key: "guide",
+		revision: 1,
+		hash: "abc",
+		value: "x",
+	};
+	const bundle = `${JSON.stringify(row)}\n`;
+	const client = {
+		runCode: async (source: string) => {
+			expect(source).toBe(
+				'async () => await os.export_os_workspace_memory({"workspaceId":"w-1"})',
+			);
+			return { bundle, keys: 1, revisions: 1 };
+		},
+	};
+	const dir = await mkdtemp(join(tmpdir(), "memory-export-"));
+	const out = join(dir, "mem.json");
+	const { options } = parseOptions([
+		"-w",
+		"connect",
+		"memory",
+		"export",
+		"--workspace",
+		"w-1",
+		"-o",
+		out,
+	]);
+	expect(options.workspace).toBe("connect");
+	expect(options.memoryExport).toEqual({ workspace: "w-1", out });
+	expect(
+		await exportMemoryBundle(client as never, ["export"], {
+			...options.memoryExport,
+			json: false,
+		}),
+	).toContain("Wrote 1 revisions of 1 memory keys");
+	expect(await readFile(out, "utf8")).toBe(bundle);
+	expect((await stat(out)).mode & 0o777).toBe(0o600);
+	await expect(
+		exportMemoryBundle(client as never, ["export"], { out, json: false }),
+	).rejects.toThrow("exactly one of --workspace");
 });

@@ -6,6 +6,8 @@ import {
 	type MemoryHealthFinding,
 	type MemoryHealthFindings,
 } from "@tedix/api-contract/schemas/memory-graph";
+import { MemoryExportBundleSchema } from "@tedix/api-contract/schemas/memory-revision";
+import { writeFile } from "node:fs/promises";
 import * as z from "zod";
 import {
 	innerFailureMessage,
@@ -25,11 +27,16 @@ export function memoryUsage(): string {
 tedix memory health [--json]
 tedix memory revisions [--limit <1–100>] [--json]
 tedix memory expertise "<topic>" [--json]
+tedix memory export (--workspace <id> | --tedi <id-or-slug>) -o <file>
 
 domains lists the organization's memory domains.
 health shows the findings from Brain, including counts and sample facts.
 revisions lists recorded organization memory changes, newest first (default limit 20).
-expertise finds people and tedis who may know about a topic and shows why they matched.`;
+expertise finds people and tedis who may know about a topic and shows why they matched.
+export saves a workspace's or a tedi's memory to a file: one JSON revision per
+line, each key's history oldest first, every revision with its content hash.
+It needs workspace admin (workspace) or tedi edit (tedi) access. Pick the
+login profile with the global -w; --workspace here names the workspace to export.`;
 }
 
 function oneLine(text: string): string {
@@ -127,4 +134,53 @@ export async function readMemoryRevisions(
 				`${oneLine(revision.writtenAt)}  ${oneLine(revision.actorKind)} ${oneLine(revision.actorId)}  ${oneLine(revision.source)}  ${oneLine(revision.factId)} #${revision.revision}  ${JSON.stringify(revision.factPreview)}`,
 		)
 		.join("\n");
+}
+
+export async function exportMemoryBundle(
+	client: GatewayProjectionClient,
+	args: string[],
+	options: { workspace?: string; tedi?: string; out?: string; json: boolean },
+): Promise<string> {
+	if (args.length !== 1 || args[0] !== "export") throw new Error(memoryUsage());
+	if (!options.out || Boolean(options.workspace) === Boolean(options.tedi))
+		throw new Error(
+			"Use exactly one of --workspace <id> or --tedi <id-or-slug>, and -o <file>.",
+		);
+	const program = options.workspace
+		? `async () => await os.export_os_workspace_memory(${JSON.stringify({ workspaceId: options.workspace })})`
+		: `async () => await tedi.export_bundle(${JSON.stringify({ tedi: options.tedi })})`;
+	const response = await resolveCodeResult(
+		(page) => client.runCode(page),
+		await client.runCode(program),
+	);
+	if (response.failures)
+		throw new Error(innerFailureMessage(response.failures));
+	if (response.truncated) throw new Error(truncationErrorMessage(response));
+	const result = parseServerResponse(
+		MemoryExportBundleSchema,
+		response.value,
+		"The memory export response",
+	);
+	const lines = result.bundle.split("\n").filter((line) => line.trim());
+	const rows = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+	if (
+		rows.length !== result.revisions ||
+		rows.some(
+			(row) =>
+				typeof row.key !== "string" ||
+				typeof row.revisionId !== "string" ||
+				typeof row.hash !== "string",
+		)
+	)
+		throw new Error("The memory export did not match its revision count");
+	// Memory can hold private notes: keep the file readable by its owner only.
+	await writeFile(options.out, result.bundle, { mode: 0o600 });
+	const summary = {
+		file: options.out,
+		keys: result.keys,
+		revisions: result.revisions,
+	};
+	return options.json
+		? JSON.stringify(summary, null, 2)
+		: `Wrote ${result.revisions} revisions of ${result.keys} memory keys to ${options.out}`;
 }

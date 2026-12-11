@@ -299,6 +299,7 @@ import {
 	type GuestTurnScope,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { SqlMemoryAdapter } from "./memory-adapter";
+import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
 import { callFailureText, unsavableTextError } from "./call-failure";
 import type { CreatedApp, WorkspaceSnapshot } from "./data-port";
 import { MAX_VIEWS_PER_TURN } from "./views";
@@ -3718,6 +3719,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			records: page.map((record) => ({ ...record })),
 			nextAfterSequence: records.length > limit ? page.at(-1)!.sequence : null,
 		};
+	}
+
+	/** The workspace's memory as a portable bundle; the api checks who may export. */
+	exportMemory(scope: WorkspaceScope) {
+		this.bindScope(scope);
+		return exportMemoryBundle(this.#memory);
 	}
 
 	/** The accountability ledger: one record per binding call. */
@@ -10414,6 +10421,9 @@ export interface WorkspaceRpc
 		scope: WorkspaceScope,
 		query: OsWorkspaceChangeRecordsQuery,
 	): Promise<OsWorkspaceChangeRecordsExport>;
+	exportMemory(
+		scope: WorkspaceScope,
+	): Promise<{ bundle: string; keys: number; revisions: number }>;
 	readChangeRecords(
 		scope: WorkspaceScope,
 		query?: ChangeRecordQuery,

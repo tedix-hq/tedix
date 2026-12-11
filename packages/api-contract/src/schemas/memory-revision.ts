@@ -19,3 +19,10 @@ export const MemoryRevisionReceiptSchema = z.object({
 export const MemoryRevisionHistorySchema = z.object({
 	revisions: z.array(MemoryRevisionReceiptSchema),
 });
+
+/** A portable memory bundle: one JSON revision per line, history oldest first. */
+export const MemoryExportBundleSchema = z.object({
+	bundle: z.string(),
+	keys: z.number().int().nonnegative(),
+	revisions: z.number().int().nonnegative(),
+});

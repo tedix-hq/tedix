@@ -5,6 +5,10 @@ const timestamp = z
 	.datetime({ offset: true })
 	.transform((value) => new Date(value).toISOString());
 
+export const OsWorkspaceMemoryExportInputSchema = z.object({
+	workspaceId: z.string().uuid(),
+});
+
 export const OsWorkspaceChangeRecordsInputSchema = z
 	.object({
 		workspaceId: z.string().uuid(),

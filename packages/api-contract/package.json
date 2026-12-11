@@ -390,6 +390,7 @@
 		"./schemas/mcp-tasks": "./src/schemas/mcp-tasks.ts",
 		"./schemas/tool-factory-artifact": "./src/schemas/tool-factory-artifact.ts",
 		"./schemas/memory-graph": "./src/schemas/memory-graph.ts",
+		"./schemas/memory-revision": "./src/schemas/memory-revision.ts",
 		"./schemas/metric-tile": "./src/schemas/metric-tile.ts",
 		"./schemas/model-generation": "./src/schemas/model-generation.ts",
 		"./schemas/model-catalog": "./src/schemas/model-catalog.ts",

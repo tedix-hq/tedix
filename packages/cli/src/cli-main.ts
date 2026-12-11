@@ -2,7 +2,7 @@ import { runStatusWatch } from "./status-watch";
 import { migrateExternalAgentStore } from "./external-agent-store";
 import { runAttentionCommand } from "./attention";
 import { runCapabilitiesCommand } from "./capabilities";
-import { readMemory, readMemoryRevisions } from "./memory";
+import { exportMemoryBundle, readMemory, readMemoryRevisions } from "./memory";
 import { runMemoryExpertise } from "./memory-expertise";
 import { runMachinesCommand } from "./machines";
 import { runAppsCommand } from "./apps-stats";
@@ -1656,6 +1656,15 @@ export async function main() {
 					json: options.json,
 					positionals: options.positionals,
 				});
+				return;
+			}
+			if (options.positionals?.[0] === "export") {
+				console.log(
+					await exportMemoryBundle(client, options.positionals, {
+						...options.memoryExport,
+						json: options.json,
+					}),
+				);
 				return;
 			}
 			if (options.positionals?.[0] === "revisions") {

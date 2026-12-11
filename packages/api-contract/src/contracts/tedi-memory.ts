@@ -2,6 +2,7 @@ import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import {
+	MemoryExportBundleSchema,
 	MemoryRevisionHistorySchema,
 	MemoryRevisionReceiptSchema,
 } from "../schemas/memory-revision";
@@ -18,6 +19,7 @@ import {
 	RestoreTediCoreMemoryVersionInputSchema,
 	TediCoreMemorySchema,
 	TediMemoryDocumentInputSchema,
+	TediMemoryExportInputSchema,
 	TediMemoryReviewInputSchema,
 	TediMemoryRevisionInputSchema,
 } from "../schemas/tedi-memory";
@@ -87,6 +89,15 @@ export const tediMemoryContract = oc
 			})
 			.input(TediMemoryDocumentInputSchema)
 			.output(MemoryRevisionHistorySchema),
+		exportBundle: oc
+			.route({
+				method: "GET",
+				path: "/export",
+				summary:
+					"Export all of a tedi's memory, with every retained revision and its content hash, as a portable bundle",
+			})
+			.input(TediMemoryExportInputSchema)
+			.output(MemoryExportBundleSchema),
 		reviewRevision: oc
 			.route({
 				method: "POST",

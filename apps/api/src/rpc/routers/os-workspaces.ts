@@ -507,6 +507,31 @@ const workspacesChangeRecords = readOs.workspaces.changeRecords.handler(
 	},
 );
 
+const workspacesExportMemory = authed
+	.use(AUTHZ.osAdmin)
+	.workspaces.exportMemory.handler(async ({ input, context }) => {
+		const workspace = await requireWorkspace(context, input.workspaceId);
+		const runtime = (
+			env as unknown as {
+				WORKSPACE_RUNTIME?: {
+					exportMemory(scope: {
+						organizationId: string;
+						workspaceId: string;
+					}): Promise<{ bundle: string; keys: number; revisions: number }>;
+				};
+			}
+		).WORKSPACE_RUNTIME;
+		if (!runtime)
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"Workspace runtime unavailable",
+			);
+		return runtime.exportMemory({
+			organizationId: workspace.organizationId,
+			workspaceId: workspace.id,
+		});
+	});
+
 const undoFileAction = authorOs.workspaces.undoFileAction.handler(
 	async ({ input, context }) => {
 		const userId = context.authType === "user" ? context.user?.sub : undefined;
@@ -3311,6 +3336,7 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		...workspaceLibrary.osWorkspaceProcedures,
 		...workspaceActivity.osWorkspaceActivityProcedures,
 		changeRecords: workspacesChangeRecords,
+		exportMemory: workspacesExportMemory,
 		undoFileAction,
 		conversationCharges: workspaceConversationCharges,
 		previewBlueprintUpgrade: workspacesPreviewBlueprintUpgrade,

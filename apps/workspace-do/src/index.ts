@@ -783,6 +783,9 @@ export class InternalEntrypoint
 	awaitTurn(scope: WorkspaceScope, turnId: string, timeoutMs: number) {
 		return stubFor(this.env, scope).awaitTurn(scope, turnId, timeoutMs);
 	}
+	exportMemory(scope: WorkspaceScope) {
+		return stubFor(this.env, scope).exportMemory(scope);
+	}
 	exportChangeRecords(
 		scope: WorkspaceScope,
 		query: OsWorkspaceChangeRecordsQuery,

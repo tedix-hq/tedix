@@ -18,11 +18,13 @@ import {
 } from "../schemas/workspace-available-connections";
 import {
 	OsWorkspaceChangeRecordsInputSchema,
+	OsWorkspaceMemoryExportInputSchema,
 	OsWorkspaceChangeRecordsExportSchema,
 } from "../schemas/os-workspace-change-records";
 import { OS_SHEET_MAX_COLUMNS } from "../utils/os-output-limits";
 import { OsOutputContentPatchSchema } from "../schemas/os-output-patch";
 import "@orpc/openapi/extensions/route";
+import { MemoryExportBundleSchema } from "../schemas/memory-revision";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
@@ -468,6 +470,16 @@ export const osWorkspacesContract = oc
 				})
 				.input(OsWorkspaceChangeRecordsInputSchema)
 				.output(OsWorkspaceChangeRecordsExportSchema),
+			exportMemory: oc
+				.route({
+					method: "GET",
+					path: "/workspaces/{workspaceId}/memory-export",
+					summary: "Export a workspace's memory as a portable bundle",
+					description:
+						"Return every retained memory revision of the workspace, one JSON revision per line with each key's history oldest first. Each revision carries the content hash of its value. Requires workspace admin access.",
+				})
+				.input(OsWorkspaceMemoryExportInputSchema)
+				.output(MemoryExportBundleSchema),
 			undoFileAction: oc
 				.route({
 					method: "POST",
