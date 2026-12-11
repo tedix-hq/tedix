@@ -871,7 +871,17 @@ export class ToolHandler {
 		) {
 			// Fallback: human callers (OAuth without tediId in JWT) or unauthenticated
 			// public access — resolve from app's tediPolicy config. This handles cases
-			// where index.ts resolution didn't fire or silently failed.
+			// where index.ts resolution didn't fire or silently failed. A person
+			// acting as themselves needs no tedi, so an app without a tediPolicy is
+			// expected for them and is not logged as misconfigured.
+			const caller = ctx.callerIdentity;
+			const humanActingAsSelf = Boolean(
+				caller?.userId &&
+				!caller.skillRunId &&
+				(caller.authType === "oauth" ||
+					caller.authType === "user" ||
+					caller.authType === "external_agent"),
+			);
 			if (ctx.appMetadata) {
 				const mcpConfig = ctx.appMetadata.mcpConfig as
 					| Record<string, unknown>
@@ -884,7 +894,7 @@ export class ToolHandler {
 						`[handler] Resolved tediId from tediPolicy: ${policyTediId} for endpoint: ${endpoint}`,
 					);
 					params.tediId = policyTediId;
-				} else {
+				} else if (!humanActingAsSelf) {
 					log.warn("Tedi identity missing from policy", {
 						event: "handler.tedi_identity_missing_policy",
 						appId: ctx.appId,
@@ -892,7 +902,7 @@ export class ToolHandler {
 						outcome: "misconfigured",
 					});
 				}
-			} else {
+			} else if (!humanActingAsSelf) {
 				log.warn("Tedi identity missing from app metadata", {
 					event: "handler.tedi_identity_missing_metadata",
 					appId: ctx.appId,
