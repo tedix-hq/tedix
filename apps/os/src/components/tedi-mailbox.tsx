@@ -6,6 +6,7 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { TediMailboxReply } from "@/components/tedi-mailbox-reply";
+import { ViewOriginal } from "@/components/tedi-mailbox-original";
 import { SettingsRecordRow } from "@/components/tedi-settings-forms";
 import { EnvelopeSimple, Plus, Trash } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -889,6 +890,7 @@ function ThreadMessages({
 								tediId={tediId}
 								attachments={message.attachments}
 							/>
+							<ViewOriginal tediId={tediId} messageId={message.id} />
 						</Surface>
 					</li>
 				))}
