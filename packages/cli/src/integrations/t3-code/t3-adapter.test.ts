@@ -51,19 +51,50 @@ it("only accepts a terminal response from the run sent by the admitted Attempt",
 				sent,
 			),
 		).toBeUndefined();
-	// A later run means another turn took the thread.
-	expect(() =>
+	// The provider continued on its own after the sent run finished: settle
+	// from the sent run once the later run stops, never from the later run.
+	const continued = {
+		...state,
+		messages: [
+			{ role: "assistant", runId: sent, text: "Sent run reply" },
+			{
+				role: "assistant",
+				runId: "run:thread:thread-1:ordinal:4",
+				text: "Background task note",
+			},
+		],
+	};
+	const later = {
+		...state.thread,
+		latestRunId: "run:thread:thread-1:ordinal:4",
+	};
+	expect(
 		t3TurnResult(
 			{
-				...state,
+				...continued,
 				thread: {
-					...state.thread,
-					latestRunId: "run:thread:thread-1:ordinal:4",
+					...later,
+					status: "running",
+					activeRunId: "run:thread:thread-1:ordinal:4",
 				},
 			},
 			sent,
 		),
-	).toThrow("different latest run");
+	).toBeUndefined();
+	expect(t3TurnResult({ ...continued, thread: later }, sent)).toEqual({
+		exit: 0,
+		message: "Sent run reply",
+	});
+	expect(
+		t3TurnResult(
+			{
+				...continued,
+				attempts: [{ id: "attempt-3", runId: sent, status: "failed" }],
+				thread: later,
+			},
+			sent,
+		),
+	).toMatchObject({ exit: 1 });
 	expect(isCompatibleT3Version("t3 v0.1.13")).toBe(true);
 	expect(isCompatibleT3Version("0.1.13")).toBe(true);
 	expect(isCompatibleT3Version("t3 v0.1.14")).toBe(true);

@@ -57,6 +57,8 @@ const resumeReadBudget = 2 * 60_000;
 const fullReadInterval = 60_000;
 /** How long a sent run may take to show up as the thread's latest run. */
 const runRecordGrace = 60_000;
+/** Messages read to find a run's answer once later runs follow it. */
+const laterRunMessages = 40;
 /** One bearer per runner process; T3 closes the socket when it expires. */
 const sessionTtl = "12h";
 /** How long a read waits for the shared connection before using the T3 CLI. */
@@ -846,32 +848,64 @@ export function t3RunNotRecorded(
 	return latest !== undefined && sent !== undefined && latest < sent;
 }
 
+/**
+ * A later run on the thread: the provider continued on its own (for example
+ * after a background task finished) or a message was queued behind the run.
+ */
+function t3LaterRun(thread: T3ThreadState["thread"], runId: string) {
+	if (!thread.latestRunId || thread.latestRunId === runId) return false;
+	const latest = runOrdinal(thread.latestRunId);
+	const sent = runOrdinal(runId);
+	return latest !== undefined && sent !== undefined && latest > sent;
+}
+
+const failedRunStatuses = ["failed", "interrupted", "cancelled", "rolled_back"];
+
+function ownRunResult(state: T3ThreadState, runId: string) {
+	if (
+		state.attempts?.some(
+			(attempt) =>
+				attempt.runId === runId &&
+				failedRunStatuses.includes(attempt.status ?? ""),
+		)
+	)
+		return { exit: 1, message: state.error ?? "T3 run did not complete" };
+	const message = state.messages
+		.filter((row) => row.role === "assistant" && row.runId === runId)
+		.at(-1);
+	// Some providers finish after committing without a final message. The
+	// run is finished: settle it from the checkout's evidence rather than
+	// resuming it.
+	if (!message)
+		return {
+			exit: 0,
+			message: "T3 run completed without a final assistant message",
+		};
+	return { exit: 0, message: message.text };
+}
+
 export function t3TurnResult(state: T3ThreadState, runId: string) {
 	const { thread } = state;
 	if (t3RunNotRecorded(thread, runId)) return undefined;
+	if (t3LaterRun(thread, runId)) {
+		// Runs on a thread are sequential: once a later run has started, this
+		// one has ended. Its result settles the Attempt after the later run
+		// stops changing the checkout, or once it waits on a person.
+		if (thread.activeRunId === runId) return undefined;
+		if (
+			t3Idle(thread) ||
+			(thread.status === "waiting" && thread.pendingRequestCount > 0)
+		)
+			return ownRunResult(state, runId);
+		return undefined;
+	}
 	if (thread.latestRunId !== runId)
 		throw new Error(
 			"T3 thread has a different latest run; its result cannot settle this Attempt",
 		);
-	if (thread.status === "completed" && thread.activeRunId === null) {
-		const message = state.messages
-			.filter((row) => row.role === "assistant" && row.runId === runId)
-			.at(-1);
-		// Some providers finish after committing without a final message. The
-		// run is finished: settle it from the checkout's evidence rather than
-		// resuming it.
-		if (!message)
-			return {
-				exit: 0,
-				message: "T3 run completed without a final assistant message",
-			};
-		return { exit: 0, message: message.text };
-	}
-	if (
-		["failed", "interrupted", "cancelled", "rolled_back"].includes(
-			thread.status,
-		)
-	)
+	if (thread.status === "completed" && thread.activeRunId === null)
+		return ownRunResult(state, runId);
+	if (failedRunStatuses.includes(thread.status))
 		return { exit: 1, message: state.error ?? `T3 run ${thread.status}` };
 	if (thread.status === "waiting" && thread.pendingRequestCount > 0)
 		return {
@@ -937,6 +971,13 @@ function watchT3Turn(
 				}
 				reading = true;
 				void showT3Thread(threadId)
+					// A later run's messages can push this run's answer out of the
+					// default window.
+					.then((state) =>
+						t3LaterRun(state.thread, runId)
+							? showT3Thread(threadId, laterRunMessages)
+							: state,
+					)
 					.then((state) => {
 						if (stopped) return;
 						lastAnswer = Date.now();
@@ -1292,7 +1333,10 @@ function t3Session(
 					state.thread.model !== thread.model
 				)
 					throw new Error("T3 thread model changed during this Attempt");
-				terminal = state.thread.status;
+				// A later run's status says nothing about how this turn ended.
+				terminal = t3LaterRun(state.thread, turnId)
+					? undefined
+					: state.thread.status;
 				liveness = t3Liveness(state, turnId);
 				events.push({
 					type: "turn_snapshot",
@@ -1300,7 +1344,10 @@ function t3Session(
 					telemetry: extractT3RunTelemetry(state, turnId),
 					liveness,
 				});
-				const pending = state.thread.pendingRequestCount > 0;
+				// A request from a later run is not this turn's to answer.
+				const pending =
+					state.thread.pendingRequestCount > 0 &&
+					!t3LaterRun(state.thread, turnId);
 				events.push({
 					type: "session_status",
 					status: pending ? "waiting" : "running",
