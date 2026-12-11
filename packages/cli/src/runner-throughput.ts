@@ -12,8 +12,14 @@ import { routingTierSchema } from "@tedix/api-contract/schemas/runner-policy";
 import type { z } from "zod";
 import { laneCommand } from "./lane-command";
 import { createLaneReporter } from "./lane-reporter";
+import { errorMessageText } from "./lane-step-text";
 
 const REPORT_MS = 3 * 60_000;
+// Unsent hours stay pending and go with the next report, so one failed call
+// (a wake before the network is back, a stalled event loop) loses nothing.
+// Only a failure that outlasts several awake report intervals is worth a log.
+const FAILURES_BEFORE_LOG = 5;
+const FAILING_MS_BEFORE_LOG = 15 * 60_000;
 const MAX_PENDING_HOURS = 8;
 type Admission = {
 	title: string;
@@ -191,13 +197,30 @@ export function startRunnerThroughput(
 	scope: string[],
 	darkWake: () => boolean | Promise<boolean>,
 	signal: AbortSignal,
-	reportError: () => void,
+	reportError: (reason: string) => void,
 ) {
 	const reporter = createLaneReporter("dispatcher.report_runner_throughput");
 	const sourceId = crypto.randomUUID();
 	let sampling = false;
 	let reporting = false;
 	let lastReport = Date.now();
+	let failures = 0;
+	let failingSince = 0;
+	let failureLogged = false;
+	const reportFailed = (error: unknown) => {
+		const now = Date.now();
+		if (failures++ === 0) failingSince = now;
+		if (
+			failureLogged ||
+			failures < FAILURES_BEFORE_LOG ||
+			now - failingSince < FAILING_MS_BEFORE_LOG
+		)
+			return;
+		failureLogged = true;
+		reportError(
+			`${failures} reports failed since ${new Date(failingSince).toISOString()}: ${errorMessageText(error) || "unknown error"}`,
+		);
+	};
 	const sample = async () => {
 		if (sampling || signal.aborted) return;
 		sampling = true;
@@ -213,7 +236,11 @@ export function startRunnerThroughput(
 			reporting = true;
 			void reporter
 				.report({ machineName, sourceId, hours }, scope)
-				.then(() => data.acknowledge(hours), reportError)
+				.then(() => {
+					data.acknowledge(hours);
+					failures = 0;
+					failureLogged = false;
+				}, reportFailed)
 				.finally(() => {
 					reporting = false;
 				});
@@ -221,14 +248,17 @@ export function startRunnerThroughput(
 			sampling = false;
 		}
 	};
-	const tick = () => void sample().catch(reportError);
+	const tick = () =>
+		void sample().catch((error) =>
+			reportError(`sampling failed: ${errorMessageText(error)}`),
+		);
 	const timer = setInterval(tick, RUNNER_AWAKE_SLOT_MS);
 	timer.unref();
 	signal.addEventListener(
 		"abort",
 		() => {
 			clearInterval(timer);
-			void reporter.close().catch(reportError);
+			void reporter.close().catch(() => {});
 		},
 		{ once: true },
 	);

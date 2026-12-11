@@ -5209,11 +5209,11 @@ export class LaneDispatcher {
 			this.options.scope,
 			this.deps.darkWake,
 			signal,
-			() =>
+			(reason) =>
 				this.log(
 					"throughput-report-failed",
 					undefined,
-					"Runner throughput reporting unavailable",
+					`Runner throughput reporting unavailable: ${reason}`,
 				),
 		);
 	}
