@@ -397,7 +397,7 @@ function FailNote({
 }) {
 	if (!error) return null;
 	return (
-		<div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-kumo-danger">
+		<div className="mt-2 flex flex-wrap items-center gap-2 type-tedix-body text-kumo-danger">
 			<span>{error}</span>
 			{retry ? (
 				<Button
@@ -477,7 +477,7 @@ function AccountFoot({
 				.filter(Boolean)
 				.join(" · ")}
 			icon={
-				<span className="grid size-8 place-items-center rounded-full bg-kumo-tint text-sm font-semibold text-kumo-default">
+				<span className="grid size-8 place-items-center rounded-full bg-kumo-tint type-tedix-label font-semibold text-kumo-default">
 					{name.slice(0, 1).toUpperCase()}
 				</span>
 			}
@@ -586,7 +586,7 @@ function SessionsPanel({
 				disabled={Boolean(ran?.working)}
 				label={
 					<span className="flex min-w-0 flex-1 items-center gap-2">
-						<span className="min-w-0 flex-1 truncate text-sm">
+						<span className="min-w-0 flex-1 truncate type-tedix-body">
 							{project.name}
 						</span>
 						<small className="shrink-0 text-kumo-subtle">
@@ -634,7 +634,7 @@ function SessionsPanel({
 						placeholder="Search projects"
 						value={query}
 					/>
-					<span className="text-xs text-kumo-subtle">
+					<span className="type-tedix-caption text-kumo-subtle">
 						{count} of {projects.length}
 					</span>
 					<Button
@@ -666,13 +666,13 @@ function SessionsPanel({
 				</div>
 				<Surface className="max-h-72 overflow-y-auto">
 					{fresh.length > 0 && older.length > 0 ? (
-						<div className="px-4 pt-2 text-xs font-medium text-kumo-subtle">
+						<div className="px-4 pt-2 type-tedix-caption font-medium text-kumo-subtle">
 							Recent
 						</div>
 					) : null}
 					{fresh.map(row)}
 					{fresh.length > 0 && older.length > 0 ? (
-						<div className="px-4 pt-2 text-xs font-medium text-kumo-subtle">
+						<div className="px-4 pt-2 type-tedix-caption font-medium text-kumo-subtle">
 							Older
 						</div>
 					) : null}
@@ -720,7 +720,7 @@ function CopyButton({
 
 function ChatGptChatSteps({ api }: { api: DesktopShellApi }) {
 	return (
-		<ol className="m-0 grid list-decimal gap-2 pl-5 text-sm text-kumo-subtle">
+		<ol className="m-0 grid list-decimal gap-2 pl-5 type-tedix-body text-kumo-subtle">
 			<li className="flex flex-wrap items-center gap-2">
 				<span>Copy the Tedix address.</span>
 				<CopyButton api={api} text={TEDIX_MCP_ADDRESS} />
@@ -741,7 +741,7 @@ function ChatGptChatSteps({ api }: { api: DesktopShellApi }) {
 
 function ClaudeCoworkFallback({ api }: { api: DesktopShellApi }) {
 	return (
-		<p className="m-0 text-sm text-kumo-subtle">
+		<p className="m-0 type-tedix-body text-kumo-subtle">
 			Can’t add a connector?{" "}
 			<Button
 				onClick={() => void api.action("save-claude-plugin")}
@@ -1455,7 +1455,9 @@ function agentRows(
 				</Button>
 			) : (
 				<span className="inline-flex items-center gap-2" key="tasks">
-					<span className="text-sm text-kumo-subtle">Tasks on this Mac</span>
+					<span className="type-tedix-body text-kumo-subtle">
+						Tasks on this Mac
+					</span>
 					<PanelToggle
 						checked={on}
 						disabled={Boolean(view.working)}
@@ -1559,7 +1561,9 @@ function agentRows(
 			lines: [],
 			controls: [
 				<span className="inline-flex items-center gap-2" key="tasks">
-					<span className="text-sm text-kumo-subtle">Tasks on this Mac</span>
+					<span className="type-tedix-body text-kumo-subtle">
+						Tasks on this Mac
+					</span>
 					<PanelToggle
 						checked={runner.enabled}
 						label={`Let ${EXECUTOR_NAMES[runner.executor] ?? "this tool"} work on Tedix tasks from this Mac`}
