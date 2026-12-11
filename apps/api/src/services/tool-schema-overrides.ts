@@ -860,6 +860,8 @@ export const WORK_HIERARCHY_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"projects/inspectFactoryHealth": "inspect_factory_health",
 	"workItems/listCliProjection": "list_work_item_cli_rows",
 	"workItems/getCheckpointProjection": "get_work_item_checkpoint",
+	"workItems/getItemVerificationOutcomes":
+		"get_work_item_verification_outcomes",
 	"workItems/listAttemptCliProjection": "list_work_attempt_cli_rows",
 	"workItems/listEvidenceCliProjection": "list_work_evidence_cli_rows",
 	"workItems/listEventCliProjection": "list_work_event_cli_rows",

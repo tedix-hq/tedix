@@ -178,6 +178,8 @@ import {
 	WorkItemReviewPolicySchema,
 	WorkVerificationOutcomesInputSchema,
 	WorkVerificationOutcomesResultSchema,
+	WorkItemVerificationInputSchema,
+	WorkItemVerificationResultSchema,
 	WorkItemReadinessSchema,
 	WorkItemReadinessProjectionSchema,
 	WorkItemRelationSchema,
@@ -937,6 +939,15 @@ export const workItemsContract = oc
 			})
 			.input(WorkVerificationOutcomesInputSchema)
 			.output(WorkVerificationOutcomesResultSchema),
+
+		getItemVerificationOutcomes: oc
+			.route({
+				method: "GET",
+				path: "/{id}/verification",
+				summary: "Read a Work Item's Check verdict and later outcomes",
+			})
+			.input(WorkItemVerificationInputSchema)
+			.output(WorkItemVerificationResultSchema),
 
 		listAttemptProjection: oc
 			.route({

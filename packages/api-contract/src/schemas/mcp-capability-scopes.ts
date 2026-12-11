@@ -175,6 +175,7 @@ const EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	list_machine_tool_calls: "mcp:observe",
 	export_machine_state: "mcp:observe",
 	get_work_item_checkpoint: "mcp:work",
+	get_work_item_verification_outcomes: "mcp:work",
 	list_work_attempt_cli_rows: "mcp:work",
 	list_work_evidence_cli_rows: "mcp:work",
 	list_work_event_cli_rows: "mcp:work",

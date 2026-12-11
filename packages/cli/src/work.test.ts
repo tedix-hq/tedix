@@ -258,6 +258,43 @@ test("work relate adds an outgoing relation that work context shows", async () =
 	expect(JSON.parse(json.out.join("\n")).relations).toEqual([edge]);
 });
 
+test("work verification reads one item and reports its verdict and later outcomes", async () => {
+	const report = {
+		workItemId: ITEM,
+		observedAt: "2026-10-09T12:00:00Z",
+		delivery: {
+			completedAt: "2026-10-08T12:00:00Z",
+			reviewPolicy: "check",
+			verificationMethod: "check",
+			checkVerdict: "fail",
+			reopened: true,
+			fixes: 1,
+			incidents: 2,
+			observedChecks: 1,
+			personWaitSeconds: 30,
+		},
+	};
+	const { ctx, sources } = makeContext({}, undefined, () => report, {
+		json: false,
+	});
+	const result = await capture(`verification ${ITEM}`, ctx);
+	expect(result.code).toBe(0);
+	expect(sources).toEqual([
+		`work.get_work_item_verification_outcomes(${JSON.stringify({ id: ITEM })})`,
+	]);
+	expect(result.out.join("\n")).toContain("Check verdict: fail");
+	expect(result.out.join("\n")).toContain(
+		"reopened yes · fixes 1 · incidents 2",
+	);
+	expect(result.out.join("\n")).toContain("Time waiting on people: 30s");
+	const { options } = parseOptions(["work", "verification", ITEM, "--json"]);
+	const json = await capture(`verification ${ITEM}`, {
+		...ctx,
+		json: options.json === true,
+	});
+	expect(JSON.parse(json.out.join("\n"))).toEqual(report);
+});
+
 test("work activity follows history pages until it reaches the requested hour", async () => {
 	const project = "55555555-5555-4555-8555-555555555555";
 	const { options } = parseOptions([

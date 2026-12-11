@@ -1,12 +1,14 @@
 import {
 	and,
 	count,
+	desc,
 	eq,
 	exists,
 	gt,
 	gte,
 	inArray,
 	isNotNull,
+	isNull,
 	lt,
 	lte,
 	min,
@@ -55,24 +57,28 @@ type OutcomeRow = {
 	personWaitSeconds: number;
 };
 
-/** Latest completion per item in the cohort. Follow-ups are counted through observedAt. */
-export async function summarizeWorkVerificationOutcomes(
+type CompletionWindow = { since: string; until: string; projectId?: string };
+type VerificationScope = { orgId: string; observedAt: string };
+
+function verificationOutcomesQuery(
 	db: DbQueryClient,
-	input: {
-		orgId: string;
-		since: string;
-		until: string;
-		observedAt: string;
-		projectId?: string;
-	},
-): Promise<OutcomeRow[]> {
+	input: VerificationScope & (CompletionWindow | { workItemId: string }),
+) {
 	const items = coreTable(db, workItems);
 	const events = coreTable(db, workEvents);
 	const relations = coreTable(db, workItemRelations);
 	const interactions = coreTable(db, workInteractions);
 	const cases = coreTable(db, workCases);
 	const caseLinks = coreTable(db, workCaseItems);
-	const { orgId, since, until, observedAt, projectId } = input;
+	const { orgId, observedAt } = input;
+	const window = "since" in input ? input : undefined;
+	const workItemId = "workItemId" in input ? input.workItemId : undefined;
+	const inWindow = (
+		column: typeof events.occurredAt | typeof items.completedAt,
+	) =>
+		window
+			? and(gte(column, window.since), lt(column, window.until))
+			: lte(column, observedAt);
 	const completionEvents = db.$with("completion_events").as(
 		db
 			.select({
@@ -96,8 +102,8 @@ export async function summarizeWorkVerificationOutcomes(
 				and(
 					eq(events.orgId, orgId),
 					eq(events.eventType, "work.completed"),
-					gte(events.occurredAt, since),
-					lt(events.occurredAt, until),
+					inWindow(events.occurredAt),
+					workItemId ? eq(events.workItemId, workItemId) : undefined,
 				),
 			),
 	);
@@ -114,6 +120,11 @@ export async function summarizeWorkVerificationOutcomes(
 					string | null
 				>`${jsonRead(db, payload, ["reviewWorkItemId"])}`.as(
 					"observed_check_id",
+				),
+				completionCheckId: sql<
+					string | null
+				>`${jsonRead(db, payload, ["verification", "reviewWorkItemId"])}`.as(
+					"completion_check_id",
 				),
 				completedAt:
 					sql<string>`coalesce(${completionEvents.occurredAt}, ${items.completedAt})`.as(
@@ -156,10 +167,8 @@ export async function summarizeWorkVerificationOutcomes(
 			.where(
 				and(
 					eq(items.orgId, orgId),
-					or(
-						isNotNull(completionEvents.sequence),
-						and(gte(items.completedAt, since), lt(items.completedAt, until)),
-					),
+					workItemId ? eq(items.id, workItemId) : undefined,
+					or(isNotNull(completionEvents.sequence), inWindow(items.completedAt)),
 				),
 			),
 	);
@@ -168,7 +177,9 @@ export async function summarizeWorkVerificationOutcomes(
 			.select()
 			.from(cohort)
 			.where(
-				projectId === undefined ? undefined : eq(cohort.projectId, projectId),
+				window?.projectId === undefined
+					? undefined
+					: eq(cohort.projectId, window.projectId),
 			),
 	);
 
@@ -184,15 +195,13 @@ export async function summarizeWorkVerificationOutcomes(
 				kind: sql<string>`'fix'`.as("follow_up_kind"),
 			})
 			.from(focused)
-			.innerJoin(
-				items,
+			// Bind the completion time before looking up fixes in the org's
+			// created-at index. D1 can otherwise search the entire organization.
+			.crossJoin(items)
+			.where(
 				and(
 					eq(items.orgId, focused.orgId),
 					eq(items.reviewOfWorkItemId, focused.id),
-				),
-			)
-			.where(
-				and(
 					eq(jsonRead(db, items.metadata, ["reviewStep"]), "fix"),
 					gte(items.createdAt, focused.firstCompletedAt),
 					lte(items.createdAt, observedAt),
@@ -262,15 +271,12 @@ export async function summarizeWorkVerificationOutcomes(
 							eq(caseLinks.workItemId, focused.id),
 						),
 					)
-					.innerJoin(
-						cases,
+					// Seek the item's case links before looking up the cases.
+					.crossJoin(cases)
+					.where(
 						and(
 							eq(cases.orgId, caseLinks.orgId),
 							eq(cases.id, caseLinks.caseId),
-						),
-					)
-					.where(
-						and(
 							eq(cases.kind, "incident"),
 							lte(caseLinks.discoveredAt, observedAt),
 							gte(cases.openedAt, focused.firstCompletedAt),
@@ -278,6 +284,16 @@ export async function summarizeWorkVerificationOutcomes(
 						),
 					),
 			),
+	);
+	const checkObservation = and(
+		eq(events.orgId, focused.orgId),
+		eq(events.workItemId, focused.id),
+		eq(events.eventType, "work.check_observed"),
+		gte(events.occurredAt, focused.completedAt),
+		lte(events.occurredAt, observedAt),
+		workItemId
+			? or(isNull(focused.sequence), gt(events.sequence, focused.sequence))
+			: undefined,
 	);
 	const observedChecks = db.$with("observed_checks").as(
 		db
@@ -289,20 +305,14 @@ export async function summarizeWorkVerificationOutcomes(
 				then 1 else 0 end)`.as("would_block"),
 			})
 			.from(focused)
-			.innerJoin(
-				events,
-				and(eq(events.orgId, focused.orgId), eq(events.workItemId, focused.id)),
-			)
+			.innerJoin(events, checkObservation)
 			.where(
-				and(
-					eq(events.eventType, "work.check_observed"),
-					eq(
-						jsonRead(db, events.payload, ["checkWorkItemId"]),
-						focused.observedCheckId,
-					),
-					gte(events.occurredAt, focused.completedAt),
-					lte(events.occurredAt, observedAt),
-				),
+				workItemId
+					? undefined
+					: eq(
+							jsonRead(db, events.payload, ["checkWorkItemId"]),
+							focused.observedCheckId,
+						),
 			)
 			.groupBy(focused.id),
 	);
@@ -424,8 +434,8 @@ export async function summarizeWorkVerificationOutcomes(
 			.from(events)
 			.where(
 				and(
-					eq(events.orgId, focused.orgId),
-					eq(events.workItemId, focused.id),
+					eq(events.orgId, workItemId ? orgId : focused.orgId),
+					eq(events.workItemId, workItemId ?? focused.id),
 					inArray(events.eventType, ["work.reopened", "work.accepted"]),
 					lte(events.occurredAt, observedAt),
 					or(
@@ -443,11 +453,14 @@ export async function summarizeWorkVerificationOutcomes(
 			.select({ total: count() })
 			.from(followUps)
 			.where(and(eq(followUps.sourceId, focused.id), eq(followUps.kind, kind)));
-	const incidents = followUpCount("incident");
-	const summed = (value: SQLWrapper) =>
-		sql<number>`coalesce(sum(${value}), 0)`.mapWith(Number);
-	return db
-		.with(
+	return {
+		focused,
+		personWait,
+		observedChecks,
+		reopened,
+		followUpCount,
+		checkObservation,
+		query: db.with(
 			completionEvents,
 			cohort,
 			focused,
@@ -456,7 +469,27 @@ export async function summarizeWorkVerificationOutcomes(
 			waitIntervals,
 			waitSweep,
 			personWait,
-		)
+		),
+	};
+}
+
+/** Latest completion per item in the cohort. Follow-ups are counted through observedAt. */
+export async function summarizeWorkVerificationOutcomes(
+	db: DbQueryClient,
+	input: VerificationScope & CompletionWindow,
+): Promise<OutcomeRow[]> {
+	const {
+		focused,
+		personWait,
+		observedChecks,
+		reopened,
+		followUpCount,
+		query,
+	} = verificationOutcomesQuery(db, input);
+	const incidents = followUpCount("incident");
+	const summed = (value: SQLWrapper) =>
+		sql<number>`coalesce(sum(${value}), 0)`.mapWith(Number);
+	return query
 		.select({
 			projectId: focused.projectId,
 			reviewPolicy: focused.reviewPolicy,
@@ -493,4 +526,68 @@ export async function summarizeWorkVerificationOutcomes(
 			focused.reviewPolicy,
 			focused.verificationMethod,
 		);
+}
+
+/** Latest delivery for this item, with later outcomes through observedAt. */
+export async function readWorkVerificationOutcomes(
+	db: DbQueryClient,
+	input: VerificationScope & { workItemId: string },
+) {
+	const {
+		focused,
+		personWait,
+		observedChecks,
+		reopened,
+		followUpCount,
+		checkObservation,
+		query,
+	} = verificationOutcomesQuery(db, input);
+	const events = coreTable(db, workEvents);
+	const items = coreTable(db, workItems);
+	const observedVerdict = db
+		.select({ verdict: jsonRead(db, events.payload, ["verdict"]) })
+		.from(events)
+		.where(checkObservation)
+		.orderBy(desc(events.sequence))
+		.limit(1);
+	const completionVerdict = db
+		.select({
+			verdict: jsonRead(db, items.metadata, ["reviewVerdict", "verdict"]),
+		})
+		.from(items)
+		.where(
+			and(
+				eq(items.orgId, focused.orgId),
+				eq(items.id, focused.completionCheckId),
+				eq(items.reviewOfWorkItemId, focused.id),
+			),
+		);
+	const [row] = await query
+		.select({
+			completedAt: focused.completedAt,
+			reviewPolicy: focused.reviewPolicy,
+			verificationMethod: focused.verificationMethod,
+			checkVerdict: sql<
+				string | null
+			>`coalesce((${observedVerdict}), (${completionVerdict}))`.as(
+				"check_verdict",
+			),
+			reopened: sql<number>`case when ${reopened} then 1 else 0 end`
+				.mapWith(Boolean)
+				.as("reopened"),
+			fixes: sql<number>`(${followUpCount("fix")})`.mapWith(Number).as("fixes"),
+			incidents: sql<number>`(${followUpCount("incident")})`
+				.mapWith(Number)
+				.as("incidents"),
+			observedChecks: sql<number>`coalesce(${observedChecks.checked}, 0)`
+				.mapWith(Number)
+				.as("observed_checks_total"),
+			personWaitSeconds: sql<number>`coalesce(${personWait.seconds}, 0)`
+				.mapWith(Number)
+				.as("person_wait_seconds"),
+		})
+		.from(focused)
+		.leftJoin(personWait, eq(personWait.id, focused.id))
+		.leftJoin(observedChecks, eq(observedChecks.id, focused.id));
+	return row ?? null;
 }

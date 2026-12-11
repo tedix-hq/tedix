@@ -1059,6 +1059,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"workItems/reportAttemptRepositoryInspection": "mcp:work.write",
 	"workItems/reviewAttemptRepository": "mcp:work.read",
 	"workItems/getAttemptOutcomeSummary": "mcp:work.read",
+	"workItems/getItemVerificationOutcomes": "mcp:work.read",
 	"workItems/getVerificationOutcomes": "mcp:work.read",
 	"workItems/listAttemptProjection": "mcp:work.read",
 	"workItems/listCases": "mcp:work.read",

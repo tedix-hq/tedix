@@ -8,6 +8,7 @@ import {
 	WorkItemKindSchema,
 	WorkItemReviewPolicySchema,
 	WorkItemRiskLevelSchema,
+	WorkItemVerificationResultSchema,
 	WorkItemClassSchema,
 	WorkExecutorSchema,
 	ListWorkCliProjectionResultSchema,
@@ -1082,6 +1083,52 @@ export async function workReadiness(
 	return ok(ctx, call.value, () =>
 		console.log(JSON.stringify(call.value, null, 2)),
 	);
+}
+
+export async function workVerification(
+	ctx: WorkContext,
+	id: string,
+	extra: string,
+): Promise<number> {
+	if (!id || extra)
+		throw new Error("Usage: tedix work verification <id> [--json]");
+	const resolvedId = await resolveWorkItemId(ctx, id);
+	const call = await boardCall(
+		ctx,
+		"work.get_work_item_verification_outcomes",
+		{
+			id: resolvedId,
+		},
+	);
+	if (call.error) {
+		return fail(
+			ctx,
+			call.error,
+			`Could not read verification for ${resolvedId}: ${call.error.message}`,
+		);
+	}
+	const report = WorkItemVerificationResultSchema.parse(call.value);
+	return ok(ctx, report, () => {
+		const { delivery } = report;
+		if (!delivery) {
+			console.log(`No completed delivery found for ${report.workItemId}.`);
+			return;
+		}
+		const verdict =
+			delivery.checkVerdict === "cannot_judge"
+				? "cannot judge"
+				: (delivery.checkVerdict ?? "none recorded");
+		console.log(
+			`Work ${report.workItemId} completed ${stripControlChars(delivery.completedAt)}`,
+		);
+		console.log(
+			`Verification: ${delivery.verificationMethod} · Check verdict: ${verdict}`,
+		);
+		console.log(
+			`Later outcomes: reopened ${delivery.reopened ? "yes" : "no"} · fixes ${delivery.fixes} · incidents ${delivery.incidents} · Check observations ${delivery.observedChecks}`,
+		);
+		console.log(`Time waiting on people: ${delivery.personWaitSeconds}s`);
+	});
 }
 
 export async function workContext(

@@ -41,6 +41,7 @@ import {
 	workPortfolio,
 	workActivity,
 	workHealth,
+	workVerification,
 	workCreate,
 	workReadiness,
 	workContext,
@@ -349,6 +350,7 @@ Ledgers: attempts <id> · events <id>  (one bounded page; --limit 1–100, defau
 Activity: activity [--since <duration|iso>] [--project <id>] [--json]
           Lists recent Work changes, newest first. For example, --since 1h lists
           the last hour. Without --since, shows the latest page (up to 100 changes).
+Verification: verification <id> [--json]  Show the Check verdict and later outcomes.
 Wait: wait <id> [--input '{"timeoutMs":20000,"cursor":{…}}'] [--json]
       Starts from now without a cursor; returns changed record IDs or reason timeout.
       Preserve the cursor for the next wait. Maximum timeout: 25000 ms.
@@ -486,6 +488,7 @@ const VERBS: Record<string, VerbHandler> = {
 	portfolio: (ctx, id) => workPortfolio(ctx, id),
 	activity: (ctx, id) => workActivity(ctx, id),
 	health: (ctx, id) => workHealth(ctx, id),
+	verification: workVerification,
 	find: (ctx, id, text) => workFind(ctx, text ? `${id} ${text}` : id),
 	create: (ctx, id, text) => workCreate(ctx, text ? `${id} ${text}` : id),
 	accept: (ctx, id) => workAccept(ctx, id),

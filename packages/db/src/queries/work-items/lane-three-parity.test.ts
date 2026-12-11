@@ -72,7 +72,10 @@ import {
 	listOpenWorkItemsAcrossProjects,
 } from "./crud";
 import { listOrgWorkAttempts, listOrgWorkRecovery } from "./projections";
-import { summarizeWorkVerificationOutcomes } from "./verification-outcomes";
+import {
+	readWorkVerificationOutcomes,
+	summarizeWorkVerificationOutcomes,
+} from "./verification-outcomes";
 
 const at = "2026-11-25T12:00:00.000Z";
 const expires = "2099-01-01T00:00:00.000Z";
@@ -776,6 +779,81 @@ for (const store of ["d1", "postgres"] as const)
 					personWaitSeconds: 0,
 				},
 			]);
+		});
+		it("reports the scoped delivery verdict and later outcomes for one Work Item", async () => {
+			const workItemId = "verified-delivery";
+			const checkId = "delivery-check";
+			const nextDay = "2026-11-26T12:00:00.000Z";
+			const scope = { orgId: "orchard", workItemId, observedAt: nextDay };
+			await createWorkItem(db, {
+				id: workItemId,
+				orgId: scope.orgId,
+				title: "Deliver picked fruit",
+				createdAt: at,
+			});
+			const items = coreTable(db, workItems);
+			await createWorkItem(db, {
+				id: checkId,
+				orgId: scope.orgId,
+				title: "Check picked fruit",
+				createdAt: at,
+			});
+			await db
+				.update(items)
+				.set({
+					reviewOfWorkItemId: workItemId,
+					metadata: { reviewStep: "check", reviewVerdict: { verdict: "pass" } },
+				})
+				.where(eq(items.id, checkId));
+			const events = coreTable(db, workEvents);
+			const event = {
+				orgId: scope.orgId,
+				workItemId,
+				actorType: "system" as const,
+				actorId: "test",
+			};
+			await db.insert(events).values({
+				...event,
+				id: "delivery-completed",
+				eventType: "work.completed",
+				occurredAt: at,
+				payload: {
+					reviewPolicy: "check",
+					verification: { method: "check", reviewWorkItemId: checkId },
+				},
+			});
+			expect(await readWorkVerificationOutcomes(db, scope)).toMatchObject({
+				completedAt: at,
+				checkVerdict: "pass",
+				observedChecks: 0,
+				reopened: false,
+			});
+			await db.insert(events).values([
+				{
+					...event,
+					id: "delivery-observed",
+					eventType: "work.check_observed",
+					occurredAt: nextDay,
+					payload: { verdict: "fail", wouldBlock: true },
+				},
+				{
+					...event,
+					id: "delivery-reopened",
+					eventType: "work.reopened",
+					occurredAt: nextDay,
+				},
+			]);
+			expect(await readWorkVerificationOutcomes(db, scope)).toMatchObject({
+				checkVerdict: "fail",
+				observedChecks: 1,
+				reopened: true,
+			});
+			expect(
+				await readWorkVerificationOutcomes(db, {
+					...scope,
+					orgId: "different-org",
+				}),
+			).toBeNull();
 		});
 		it("creates admitted children with inherited resources and cases, and atomically refuses budget overflow", async () => {
 			const terms = {

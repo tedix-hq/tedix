@@ -7,6 +7,8 @@ import {
 	WorkCheckpointProjectionSchema,
 	WorkCliLedgerInputSchema,
 	WorkCliEventInputSchema,
+	WorkItemVerificationInputSchema,
+	WorkItemVerificationResultSchema,
 	ListWorkAttemptCliProjectionResultSchema,
 	ListWorkEvidenceCliProjectionResultSchema,
 	ListWorkEventCliProjectionResultSchema,
@@ -152,6 +154,10 @@ const CLI_PROJECTION_SCHEMAS: Record<
 		input: ListWorkActivityInputSchema,
 		output: ListWorkActivityResultSchema,
 	},
+	"workItems/getItemVerificationOutcomes": {
+		input: WorkItemVerificationInputSchema,
+		output: WorkItemVerificationResultSchema,
+	},
 	"workInteractions/listCliInboxProjection": {
 		input: ListWorkInteractionCliInboxInputSchema,
 		output: ListWorkInteractionCliInboxResultSchema,
@@ -263,6 +269,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	list_work_item_attempts: "workItems/listAttempts",
 	list_work_item_events: "workItems/listEvents",
 	list_activity: "workItems/listActivity",
+	get_work_item_verification_outcomes: "workItems/getItemVerificationOutcomes",
 	wait_work_item: "workItems/wait",
 	// Deprecated alias of wait_work_item; remove once no caller uses it.
 	wait_work_items: "workItems/wait",

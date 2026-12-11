@@ -90,6 +90,7 @@ import { fileAgentReviewProcedure } from "./work-items/agent-review";
 import {
 	getAgentScorecardProcedure,
 	getAttemptOutcomeSummaryProcedure,
+	getItemVerificationOutcomesProcedure,
 	getVerificationOutcomesProcedure,
 	listAttemptProjectionProcedure,
 	listReadinessProjectionProcedure,
@@ -163,6 +164,7 @@ export const workItemsContractRouter = workItemsOs.router({
 	listActivity: listActivityRoute,
 	getAgentScorecard: getAgentScorecardProcedure,
 	getAttemptOutcomeSummary: getAttemptOutcomeSummaryProcedure,
+	getItemVerificationOutcomes: getItemVerificationOutcomesProcedure,
 	getVerificationOutcomes: getVerificationOutcomesProcedure,
 	listAttemptProjection: listAttemptProjectionProcedure,
 	listRecoveryProjection: listRecoveryProjectionProcedure,

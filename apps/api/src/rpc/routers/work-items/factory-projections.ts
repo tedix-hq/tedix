@@ -13,7 +13,11 @@ import {
 	summarizeWorkAttemptOutcomes,
 	summarizeWorkCostVariance,
 } from "@tedix/db/queries/work-items/attempt-outcomes";
-import { summarizeWorkVerificationOutcomes } from "@tedix/db/queries/work-items/verification-outcomes";
+import { WorkItemCheckVerdictSchema } from "@tedix/api-contract/schemas/work-items";
+import {
+	readWorkVerificationOutcomes,
+	summarizeWorkVerificationOutcomes,
+} from "@tedix/db/queries/work-items/verification-outcomes";
 import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness";
 import { requireOrgId } from "../../org-scope";
 import { withAuthorization } from "../../orpc";
@@ -174,6 +178,30 @@ export const getVerificationOutcomesProcedure =
 					until: new Date(input.until).toISOString(),
 					observedAt,
 				}),
+			};
+		},
+	);
+
+export const getItemVerificationOutcomesProcedure =
+	workReadProjectionOs.getItemVerificationOutcomes.handler(
+		async ({ input, context }) => {
+			const observedAt = new Date().toISOString();
+			const delivery = await readWorkVerificationOutcomes(context.db, {
+				orgId: requireOrgId(context),
+				workItemId: input.id,
+				observedAt,
+			});
+			return {
+				workItemId: input.id,
+				observedAt,
+				delivery: delivery
+					? {
+							...delivery,
+							checkVerdict:
+								WorkItemCheckVerdictSchema.safeParse(delivery.checkVerdict)
+									.data ?? null,
+						}
+					: null,
 			};
 		},
 	);

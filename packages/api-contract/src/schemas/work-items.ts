@@ -153,6 +153,34 @@ export const WorkVerificationOutcomesResultSchema = z.object({
 	),
 });
 
+export const WorkItemVerificationInputSchema = z.object({ id: z.uuid() });
+
+export const WorkItemCheckVerdictSchema = z.enum([
+	"pass",
+	"fail",
+	"cannot_judge",
+]);
+
+export const WorkItemVerificationResultSchema = z.object({
+	workItemId: z.uuid(),
+	observedAt: z.iso.datetime(),
+	delivery: WorkVerificationOutcomesResultSchema.shape.rows.element
+		.pick({
+			reviewPolicy: true,
+			verificationMethod: true,
+			fixes: true,
+			incidents: true,
+			observedChecks: true,
+			personWaitSeconds: true,
+		})
+		.extend({
+			completedAt: z.string(),
+			checkVerdict: WorkItemCheckVerdictSchema.nullable(),
+			reopened: z.boolean(),
+		})
+		.nullable(),
+});
+
 export const WorkItemAcceptanceContractSchema = z
 	.object({
 		version: z.literal(1),

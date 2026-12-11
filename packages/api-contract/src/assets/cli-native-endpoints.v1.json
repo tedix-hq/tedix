@@ -76,6 +76,7 @@
 		"workItems/getCase",
 		"workItems/getCheckpointProjection",
 		"workItems/getWorkGraphHealth",
+		"workItems/getItemVerificationOutcomes",
 		"workItems/getReadiness",
 		"workItems/matchRules",
 		"workItems/grantLaneAttempt",
