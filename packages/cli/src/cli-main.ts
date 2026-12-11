@@ -2016,6 +2016,7 @@ export async function main() {
 						? { worktreeRoot: options.workWorktreeRoot }
 						: {}),
 					...(options.workSession ? { session: options.workSession } : {}),
+					since: options.workSince,
 					...(options.workChangedSince
 						? { changedSince: options.workChangedSince }
 						: {}),

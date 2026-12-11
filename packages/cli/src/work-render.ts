@@ -2,6 +2,7 @@ import { ListWorkItemRelationsResultSchema } from "@tedix/api-contract/schemas/w
 import { cyan, dim, green, red, yellow } from "./format";
 import { type ColorMode, stripControlChars } from "./terminal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import type { WorkActivityEvent } from "@tedix/api-contract/schemas/work-items";
 import type { WorkContext } from "./work";
 import { workErrorDetails } from "./work-error";
 import { WORK_EXIT_FAIL, type BoardError } from "./work-identity";
@@ -591,6 +592,19 @@ export function renderWorkEventsTable(
 		);
 	}
 	return lines.join("\n");
+}
+
+export function renderWorkActivity(
+	events: WorkActivityEvent[],
+	color: ColorMode,
+): string {
+	if (events.length === 0) return dim("No Work activity.", color);
+	return events
+		.map((event) => {
+			const title = stripControlChars(event.workItemTitle).replace(/\s+/g, " ");
+			return `${timestampCell(event.createdAt)} UTC  ${stripControlChars(event.eventType)}  ${shortId(event.workItemId)}  ${title}`;
+		})
+		.join("\n");
 }
 
 /** `2026-08-28T18:00:00.000Z` → `2026-08-28 18:00` (16 visible columns). */

@@ -39,6 +39,7 @@ import {
 	workFind,
 	workList,
 	workPortfolio,
+	workActivity,
 	workCreate,
 	workReadiness,
 	workContext,
@@ -195,6 +196,8 @@ export interface WorkOptions {
 	worktree?: boolean;
 	/** Optional parent directory for the provisioned worktree. */
 	worktreeRoot?: string;
+	/** `activity`: lookback duration or ISO timestamp. */
+	since?: string;
 	/** `list`: keep items created or changed at or after this instant. */
 	changedSince?: string;
 	/** `list`: keep items created or changed at or before this instant. */
@@ -338,6 +341,9 @@ Rules: rules <id> [--changes-from <git checkout>] [--path <file or document> ...
        check while verifying your result. Reads changes from Git in --changes-from or here.
 Ledgers: attempts <id> · events <id>  (one bounded page; --limit 1–100, default 25;
          events also takes --cursor <nextSequence> for the following page)
+Activity: activity [--since <duration|iso>] [--project <id>] [--json]
+          Lists recent Work changes, newest first. For example, --since 1h lists
+          the last hour. Without --since, shows the latest page (up to 100 changes).
 Wait: wait <id> [--input '{"timeoutMs":20000,"cursor":{…}}'] [--json]
       Starts from now without a cursor; returns changed record IDs or reason timeout.
       Preserve the cursor for the next wait. Maximum timeout: 25000 ms.
@@ -469,6 +475,7 @@ const VERBS: Record<string, VerbHandler> = {
 	"claim-files": (ctx, id, text) => workClaimFiles(ctx, id, text),
 	list: (ctx, id) => workList(ctx, id),
 	portfolio: (ctx, id) => workPortfolio(ctx, id),
+	activity: (ctx, id) => workActivity(ctx, id),
 	find: (ctx, id, text) => workFind(ctx, text ? `${id} ${text}` : id),
 	create: (ctx, id, text) => workCreate(ctx, text ? `${id} ${text}` : id),
 	accept: (ctx, id) => workAccept(ctx, id),
@@ -596,6 +603,8 @@ export async function runWork(args: string, ctx: WorkContext): Promise<number> {
 	}
 	if (ctx.work.repoKey !== undefined && verb !== "claim-files")
 		throw new Error("--repo-key is only valid with work claim-files");
+	if (ctx.work.since !== undefined && verb !== "activity")
+		throw new Error("--since is only valid with work activity");
 	if (ctx.work.epic !== undefined && verb !== "create")
 		throw new Error("--epic is only valid with work create");
 	if (

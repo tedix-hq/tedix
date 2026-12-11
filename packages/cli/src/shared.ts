@@ -209,6 +209,8 @@ export interface CliOptions {
 	workExecutor?: string;
 	/** `work create`/`edit`: exact model the executor must run (`key/aws-bedrock/<model>`). */
 	workModel?: string;
+	/** `work activity`: lookback duration or ISO timestamp. */
+	workSince?: string;
 	/** `work list`: keep items created or changed at or after this instant. */
 	workChangedSince?: string;
 	/** `work list`: keep items created or changed at or before this instant. */

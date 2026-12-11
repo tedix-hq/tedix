@@ -258,6 +258,60 @@ test("work relate adds an outgoing relation that work context shows", async () =
 	expect(JSON.parse(json.out.join("\n")).relations).toEqual([edge]);
 });
 
+test("work activity follows history pages until it reaches the requested hour", async () => {
+	const project = "55555555-5555-4555-8555-555555555555";
+	const { options } = parseOptions([
+		"work",
+		"activity",
+		"--since",
+		"1h",
+		"--project",
+		project,
+		"--json",
+	]);
+	const now = Date.now();
+	const event = (id: string, minutesAgo: number) => ({
+		id,
+		workItemId: ITEM,
+		workItemTitle: "Check board history",
+		workItemDisposition: "accepted",
+		eventType: "comment",
+		authorType: "user",
+		authorId: null,
+		agentSession: null,
+		agentHarness: null,
+		settlement: null,
+		body: "Work changed",
+		createdAt: new Date(now - minutesAgo * 60_000).toISOString(),
+	});
+	const newest = event("event-newest", 10);
+	const recent = event("event-recent", 30);
+	const old = event("event-old", 90);
+	const cursor = { at: newest.createdAt, id: newest.id };
+	const olderCursor = { at: old.createdAt, id: old.id };
+	const fixture = makeContext(
+		{ since: options.workSince, project: options.workProject },
+		undefined,
+		(source) =>
+			source.includes('"cursor"')
+				? { events: [recent, old], truncated: true, nextCursor: olderCursor }
+				: { events: [newest], truncated: true, nextCursor: cursor },
+		{ json: options.json },
+	);
+
+	const result = await capture("activity", fixture.ctx);
+	expect(result.code).toBe(0);
+	expect(JSON.parse(result.out.join("\n"))).toEqual({
+		events: [newest, recent],
+		truncated: false,
+		nextCursor: null,
+	});
+	expect(fixture.sources).toEqual([
+		`work.list_activity(${JSON.stringify({ projectId: project, limit: 100 })})`,
+		`work.list_activity(${JSON.stringify({ projectId: project, limit: 100, cursor })})`,
+	]);
+});
+
 test("work find sends search words to the resolve projection", async () => {
 	const query = "resource pools requirements reservations";
 	const { ctx, nativeCalls } = makeContext({}, undefined, () => ({

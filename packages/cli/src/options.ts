@@ -198,7 +198,8 @@ export function parseOptions(argv: string[]): {
 			args.splice(index, 1, arg, value);
 		}
 		const consumed =
-			(command === "output" && arg === "--kind"
+			((command === "output" && arg === "--kind") ||
+			(arg === "--since" && command !== "work")
 				? undefined
 				: parseWorkOption(args, index, options)) ??
 			parseFlowOption(args, index, options) ??

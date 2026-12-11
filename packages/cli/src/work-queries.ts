@@ -1,6 +1,9 @@
 import { ProjectHealthSchema } from "@tedix/api-contract/contracts/projects";
 import { TaskContractTermsSchema } from "@tedix/api-contract/schemas/task-contract-terms";
 import {
+	ListWorkActivityResultSchema,
+	type ListWorkActivityInput,
+	type WorkActivityEvent,
 	WorkItemDispositionSchema,
 	WorkItemKindSchema,
 	WorkItemReviewPolicySchema,
@@ -44,6 +47,7 @@ import {
 	renderWorkEvidenceTable,
 	renderWorkAttemptsTable,
 	renderWorkEventsTable,
+	renderWorkActivity,
 } from "./work-render";
 
 // Keep default board output bounded; native projections enforce per-page limits.
@@ -729,6 +733,15 @@ export function expiresToIso(
 	now = Date.now(),
 	flag = "--expires",
 ): string {
+	return relativeTimeToIso(raw, now, flag, 1);
+}
+
+function relativeTimeToIso(
+	raw: string,
+	now: number,
+	flag: string,
+	direction: 1 | -1,
+): string {
 	const t = raw.trim();
 	const duration = t.match(/^(\d+)\s*([mhdw])$/i);
 	let parsed: number;
@@ -736,7 +749,7 @@ export function expiresToIso(
 		const unitMs = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 }[
 			duration[2]!.toLowerCase() as "m" | "h" | "d" | "w"
 		];
-		parsed = new Date(now + Number(duration[1]) * unitMs).getTime();
+		parsed = new Date(now + direction * Number(duration[1]) * unitMs).getTime();
 	} else {
 		parsed = Date.parse(t);
 	}
@@ -746,6 +759,69 @@ export function expiresToIso(
 		);
 	}
 	return new Date(parsed).toISOString();
+}
+
+export async function workActivity(
+	ctx: WorkContext,
+	positional: string,
+): Promise<number> {
+	if (positional)
+		throw new Error("work activity takes no positional arguments");
+	const since =
+		ctx.work.since === undefined
+			? undefined
+			: Date.parse(
+					relativeTimeToIso(ctx.work.since, Date.now(), "--since", -1),
+				);
+	const scope = projectArg(ctx.work.project);
+	const events: WorkActivityEvent[] = [];
+	let cursor: ListWorkActivityInput["cursor"];
+
+	for (;;) {
+		const call = await boardCall(ctx, "work.list_activity", {
+			...scope,
+			limit: 100,
+			cursor,
+		});
+		if (call.error)
+			return fail(
+				ctx,
+				call.error,
+				`Could not list Work activity: ${call.error.message}`,
+			);
+
+		const page = ListWorkActivityResultSchema.parse(call.value);
+		const matching =
+			since === undefined
+				? page.events
+				: page.events.filter((event) => Date.parse(event.createdAt) >= since);
+		events.push(...matching);
+
+		// History pages are newest first, so older pages cannot reenter the window.
+		const truncated = page.truncated && since === undefined;
+		if (
+			since === undefined ||
+			!page.truncated ||
+			matching.length < page.events.length
+		) {
+			return ok(
+				ctx,
+				{ events, truncated, nextCursor: truncated ? page.nextCursor : null },
+				() => {
+					console.log(renderWorkActivity(events, ctx.color));
+					if (truncated)
+						console.log("Use --since to list all changes in a time window.");
+				},
+			);
+		}
+
+		const next = page.nextCursor;
+		if (!next || (next.id === cursor?.id && next.at === cursor.at))
+			throw new Error(
+				"Could not continue Work activity history: the page cursor did not advance",
+			);
+		cursor = next;
+	}
 }
 
 /**
