@@ -48,6 +48,18 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 	);
 	const tedis = useQuery(tediRosterQueryOptions(DIRECTORY_LIMIT));
 	const skills = useQuery(skillCatalogQueryOptions(DIRECTORY_LIMIT));
+	// Names come from the other two reads, so a failure in any of them would
+	// otherwise show as "Unknown agent" or "No connected accounts yet".
+	const reads = [access, tedis, skills];
+	const combined = {
+		isPending: reads.some((read) => read.isPending),
+		isError: reads.some((read) => read.isError),
+		isFetching: reads.some((read) => read.isFetching),
+		error: reads.find((read) => read.isError)?.error ?? null,
+		data: access.data,
+		refetch: () =>
+			Promise.all(reads.filter((read) => read.isError).map((r) => r.refetch())),
+	};
 	const [staleOnly, setStaleOnly] = useState(false);
 
 	const tediName = (id: string) => {
@@ -118,9 +130,7 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 									</td>
 									<td>
 										{policies
-											.map((policy) =>
-												policyLabel(policy, tediName, skillName),
-											)
+											.map((policy) => policyLabel(policy, tediName, skillName))
 											.join("; ")}
 									</td>
 									<td>
