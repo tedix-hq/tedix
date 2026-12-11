@@ -135,6 +135,51 @@ it("shows no filler rows for facts the run did not report", async () => {
 	}
 });
 
+it("shows the latest step's exact time when its live header fact is focused", async () => {
+	const attempt = {
+		id: ATTEMPT_ID,
+		executorType: "external_agent",
+		executorId: "agent-1",
+		outcome: null,
+	};
+	useRun.mockReturnValue({
+		run: run({
+			steps: [
+				{ seq: 0, at: START, kind: "started", text: "The agent started." },
+				{
+					seq: 1,
+					at: START + 87_000,
+					kind: "command",
+					text: "Checked the result.",
+				},
+			],
+		}),
+		attempt,
+		attempts: [attempt],
+		send: {},
+		stop: {},
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	try {
+		await act(async () =>
+			root.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
+		);
+		const lastStep = Array.from(host.querySelectorAll("dt")).find(
+			(term) => term.textContent === "Last step",
+		)?.parentElement;
+		expect(lastStep?.tabIndex).toBe(0);
+		await act(async () => lastStep?.focus());
+		expect(document.querySelector('[role="tooltip"]')?.textContent).toMatch(
+			/:01:27\b/,
+		);
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+	}
+});
+
 it("labels earlier runs with the run outcome and elapsed time", async () => {
 	const attempt = {
 		id: ATTEMPT_ID,

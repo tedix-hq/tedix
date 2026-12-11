@@ -15,6 +15,7 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { Textarea } from "@/components/kumo/textarea";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	Select,
 	SelectContent,
@@ -33,7 +34,11 @@ import {
 import { WorkstationInspectionPanel } from "@/components/workstation-inspection-panel";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
-import { formatDurationBetween, relativeTime } from "@/lib/time";
+import {
+	formatDateTime,
+	formatDurationBetween,
+	relativeTime,
+} from "@/lib/time";
 import {
 	readWorkAttemptTelemetry,
 	sumWorkRunCost,
@@ -50,6 +55,18 @@ import {
 /** How close to the end of the list still counts as reading the newest step. */
 const FOLLOW_NEWEST_WITHIN_PX = 24;
 const FOLLOW_UP_MAX_LENGTH = 4_000;
+
+function formatRunTime(timestamp: number | string) {
+	return formatDateTime(timestamp, {
+		month: "short",
+		day: "numeric",
+		year: "numeric",
+		hour: "numeric",
+		minute: "2-digit",
+		second: "2-digit",
+		timeZoneName: "short",
+	});
+}
 
 type FeedbackDraft = {
 	reference: string;
@@ -109,7 +126,10 @@ function RunHeader({
 			? now
 			: run.steps.at(-1)?.at;
 	const seconds =
-		start !== undefined && end !== undefined
+		start !== undefined &&
+		end !== undefined &&
+		Number.isFinite(start) &&
+		Number.isFinite(end)
 			? Math.max(0, Math.floor((end - start) / 1000))
 			: null;
 	const last = run.steps.at(-1)?.at;
@@ -120,7 +140,11 @@ function RunHeader({
 	const runner =
 		telemetry.runner ??
 		(launchedRunner ? runnerExecutorName(launchedRunner) : undefined);
-	const headerFacts = [
+	const headerFacts: [
+		label: string,
+		value: string | null | undefined,
+		tooltip?: React.ReactNode,
+	][] = [
 		[
 			"Agent",
 			agent ?? (attempt?.executorType === "tedi" ? "Tedi" : "External agent"),
@@ -134,16 +158,25 @@ function RunHeader({
 			seconds === null
 				? undefined
 				: `${Math.floor(seconds / 60)}m ${seconds % 60}s`,
+			start === undefined ? undefined : (
+				<>
+					<span>Started {formatRunTime(start)}</span>
+					{attempt?.finishedAt ? (
+						<span>Finished {formatRunTime(attempt.finishedAt)}</span>
+					) : null}
+				</>
+			),
 		],
 		[
 			"Last step",
 			last === undefined
 				? undefined
 				: relativeTime(new Date(last).toISOString(), new Date(now)),
+			last === undefined ? undefined : formatRunTime(last),
 		],
 		["Tokens", telemetry.usageLabel],
 		["Estimated cost", telemetry.costValueLabel],
-	].filter((fact): fact is [string, string] => Boolean(fact[1]));
+	];
 	const next = run.live
 		? null
 		: attempt?.outcome === "landed_unverified"
@@ -171,12 +204,26 @@ function RunHeader({
 				</SectionDescription>
 			) : null}
 			<dl className="m-0 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
-				{headerFacts.map(([label, value]) => (
-					<div key={label} className="min-w-0">
-						<dt className="text-kumo-subtle">{label}</dt>
-						<dd className="m-0 break-words tabular-nums">{value}</dd>
-					</div>
-				))}
+				{headerFacts.map(([label, value, tooltip]) => {
+					if (!value) return null;
+					const fact = (
+						<div
+							key={label}
+							className="min-w-0"
+							tabIndex={tooltip ? 0 : undefined}
+						>
+							<dt className="text-kumo-subtle">{label}</dt>
+							<dd className="m-0 break-words tabular-nums">{value}</dd>
+						</div>
+					);
+					return tooltip ? (
+						<WithTooltip key={label} label={tooltip}>
+							{fact}
+						</WithTooltip>
+					) : (
+						fact
+					);
+				})}
 				{telemetry.routingReason ? (
 					<div className="col-span-full min-w-0">
 						<dt className="text-kumo-subtle">Why it was chosen</dt>
