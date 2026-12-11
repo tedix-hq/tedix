@@ -64,6 +64,11 @@ export function auditUsage(): string {
 		"  tedix audit change <id> [--since <t>] [--until <t>] [--json]",
 		"        One change record, found in the same range (default last 30 days).",
 		"",
+		"  tedix audit activity [--since <24h|7d|YYYY-MM-DD|ISO time>] [--until <t>] [--actor <id>]",
+		"        [--limit <1-500>] [--json]",
+		"        Readable review of recent MCP activity, grouped into episodes with who",
+		"        acted, on whose behalf, which tools ran and what was denied. Default 24h.",
+		"",
 		"Filters: --actor <id>  --action <name>  --resource-type <type>",
 		"         --resource-id <id>  --since <YYYY-MM-DD|ISO time>  --until <same>",
 		"Needs the mcp:observe.read scope.",
@@ -364,6 +369,127 @@ async function runChangeCommand(
 	}
 }
 
+const ACTIVITY_DEFAULT_SINCE = "24h";
+const ACTIVITY_MAX_LIMIT = 500;
+
+/** Accepts a relative span such as 90m, 24h or 7d, a date, or an ISO time. */
+function activityTime(flag: string, value: string, now: number): string {
+	const span = /^(\d+)([mhd])$/.exec(value);
+	if (span) {
+		const unit = { m: 60_000, h: 3_600_000, d: 86_400_000 }[
+			span[2] as "m" | "h" | "d"
+		];
+		return new Date(now - Number(span[1]) * unit).toISOString();
+	}
+	return isoTime(flag, value) as string;
+}
+
+interface ActivityGroup {
+	title?: string;
+	summary?: string;
+	startedAt?: string;
+	endedAt?: string;
+	totalEvents?: number;
+	errorEvents?: number;
+	actor?: { label?: string };
+	subject?: { label?: string } | null;
+	agent?: { label?: string } | null;
+	topTools?: { tool?: { label?: string }; count?: number; errors?: number }[];
+	securityPosture?: { disposition?: string; denialReasons?: string[] };
+}
+
+interface ActivityReview {
+	windowStart?: string;
+	windowEnd?: string;
+	totalEvents?: number;
+	groups?: ActivityGroup[];
+	coverage?: {
+		unresolvedActorGroups?: number;
+		missingSubjectGroups?: number;
+		unresolvedToolGroups?: number;
+		warnings?: string[];
+	};
+}
+
+function renderActivity(review: ActivityReview): string {
+	const groups = review.groups ?? [];
+	const out = [
+		`MCP activity ${review.windowStart ?? "?"} to ${review.windowEnd ?? "?"}: ${review.totalEvents ?? 0} events in ${groups.length} episodes`,
+	];
+	if (groups.length === 0) out.push("", "No MCP activity in this window.");
+	for (const group of groups) {
+		const tools = (group.topTools ?? [])
+			.map(
+				(t) =>
+					`${t.tool?.label ?? "?"} x${t.count ?? 0}${t.errors ? ` (${t.errors} failed)` : ""}`,
+			)
+			.join(", ");
+		const posture = group.securityPosture;
+		out.push(
+			"",
+			group.title ?? "Activity",
+			`  when     ${group.startedAt ?? "?"} to ${group.endedAt ?? "?"}`,
+			`  who      ${group.actor?.label ?? "unknown"}${group.subject ? ` for ${group.subject.label}` : ""}${group.agent ? ` via ${group.agent.label}` : ""}`,
+			`  events   ${group.totalEvents ?? 0}${group.errorEvents ? `, ${group.errorEvents} errors` : ""}${posture?.disposition && posture.disposition !== "executed" ? `, ${posture.disposition}` : ""}`,
+		);
+		if (tools) out.push(`  tools    ${tools}`);
+		if (posture?.denialReasons?.length) {
+			out.push(`  denied   ${posture.denialReasons.join("; ")}`);
+		}
+		if (group.summary) out.push(`  ${group.summary}`);
+	}
+	const cov = review.coverage;
+	if (cov) {
+		const gaps = [
+			cov.unresolvedActorGroups
+				? `${cov.unresolvedActorGroups} unresolved actors`
+				: "",
+			cov.missingSubjectGroups
+				? `${cov.missingSubjectGroups} without a subject`
+				: "",
+			cov.unresolvedToolGroups
+				? `${cov.unresolvedToolGroups} unresolved tools`
+				: "",
+		].filter(Boolean);
+		if (gaps.length) out.push("", `Identity gaps: ${gaps.join(", ")}`);
+		for (const warning of cov.warnings ?? []) out.push(`Note: ${warning}`);
+	}
+	return out.join("\n");
+}
+
+async function runActivityCommand(ctx: AuditContext): Promise<number> {
+	try {
+		checkLimit(ctx.limit, ACTIVITY_MAX_LIMIT);
+		const now = Date.now();
+		const audit = ctx.audit ?? {};
+		const to = audit.until
+			? activityTime("--until", audit.until, now)
+			: undefined;
+		const from = activityTime(
+			"--since",
+			audit.since ?? ACTIVITY_DEFAULT_SINCE,
+			now,
+		);
+		const review = (await readGatewayProjection(
+			ctx.client,
+			"analytics.get_human_activity_review",
+			{
+				from,
+				...(to ? { to } : {}),
+				...(audit.actorId ? { actorId: audit.actorId } : {}),
+				...(ctx.limit !== undefined ? { limit: ctx.limit } : {}),
+			},
+		)) as ActivityReview;
+		console.log(
+			ctx.json ? JSON.stringify(review, null, 2) : renderActivity(review),
+		);
+		return 0;
+	} catch (error) {
+		console.error(errorText(error));
+		return 1;
+	}
+}
+
 export async function runAuditCommand(ctx: AuditContext): Promise<number> {
 	const [verb, ...rest] = ctx.positionals;
 	if (verb === "changes" && rest.length === 0) {
@@ -372,6 +498,7 @@ export async function runAuditCommand(ctx: AuditContext): Promise<number> {
 	if (verb === "change" && rest.length === 1) {
 		return runChangeCommand(ctx, "change", rest[0]);
 	}
+	if (verb === "activity" && rest.length === 0) return runActivityCommand(ctx);
 	try {
 		if (rest.length > 0) throw new Error(`Unexpected argument: ${rest[0]}`);
 		if (verb === "search") {
