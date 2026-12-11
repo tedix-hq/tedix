@@ -1864,6 +1864,17 @@ export const WorkCaseNoteSchema = z
 export const WorkCaseDetailSchema = z
 	.object({
 		workCase: WorkCaseSchema,
+		timeline: z
+			.array(
+				z.strictObject({
+					id: z.uuid(),
+					title: z.string(),
+					disposition: WorkItemDispositionSchema,
+					startedAt: z.string().nullable(),
+					endedAt: z.string().nullable(),
+				}),
+			)
+			.optional(),
 		notes: z
 			.array(WorkCaseNoteSchema)
 			.describe("Epic comments, oldest first; the newest 200 are kept."),

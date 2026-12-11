@@ -1,13 +1,10 @@
 import type { AppRuntimeFormatters } from "../../lib/app-runtime-formatting";
-import { CustomChart } from "echarts/charts";
-import { GridComponent } from "echarts/components";
-import { graphic, init, use } from "echarts/core";
-import { SVGRenderer } from "echarts/renderers";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "../../components/kumo/button";
 
-use([GridComponent, CustomChart, SVGRenderer]);
+import { WaveChart } from "../../lib/work-wave-chart";
+import type { WorkWave } from "../../lib/work-wave-bars";
 
 const metrics = [
 	"total",
@@ -19,17 +16,12 @@ const metrics = [
 ] as const;
 type Metric = (typeof metrics)[number];
 type Work = { id: string; title: string };
-type Wave = Work & {
-	disposition: string;
-	startedAt: string | null;
-	endedAt: string | null;
-};
 type Progress = {
 	readAt: string;
 	counts: Record<Metric, number>;
 	signalCoverage: number;
 	epic: Work | null;
-	waves: Wave[];
+	waves: (Work & WorkWave)[];
 	exceptions: (Work & { signalKinds: string[]; landedUnverified: boolean })[];
 	blockers: {
 		blockedId: string;
@@ -104,108 +96,8 @@ declare const tedix: {
 	call(method: "app.openLink", args: { url: string }): Promise<unknown>;
 };
 
-function WaveChart({ data, label }: { data: Progress; label: string }) {
-	const node = useRef<HTMLDivElement>(null);
-	useEffect(() => {
-		const container = node.current;
-		if (!container) return;
-		const chart = init(container, undefined, { renderer: "svg" });
-		const bars = data.waves.flatMap((wave, index) => {
-			const end =
-				wave.endedAt ?? (wave.disposition === "accepted" ? data.readAt : null);
-			if (
-				!wave.startedAt ||
-				!end ||
-				Date.parse(end) < Date.parse(wave.startedAt)
-			)
-				return [];
-			return [[index, Date.parse(wave.startedAt), Date.parse(end)]];
-		});
-		const draw = () => {
-			const styles = getComputedStyle(document.documentElement);
-			const fg = styles.getPropertyValue("--tedix-fg").trim() || "CanvasText";
-			const border =
-				styles.getPropertyValue("--tedix-border").trim() || "GrayText";
-			const accent =
-				styles.getPropertyValue("--tedix-primary").trim() || "AccentColor";
-			chart.setOption({
-				animation: false,
-				grid: { left: 70, right: 24, top: 8, bottom: 36 },
-				xAxis: {
-					type: "time",
-					axisLabel: {
-						color: fg,
-						hideOverlap: true,
-						formatter: (value: number) =>
-							tedix.format.date(value, { dateStyle: "medium" }),
-					},
-					splitLine: { lineStyle: { color: border } },
-				},
-				yAxis: {
-					type: "category",
-					inverse: true,
-					axisLabel: { color: fg },
-					data: data.waves.map(
-						({ title }) => title.match(/^wave\s+\d+[a-z0-9]*/i)?.[0] ?? title,
-					),
-				},
-				series: [
-					{
-						type: "custom",
-						data: bars,
-						encode: { x: [1, 2], y: 0 },
-						renderItem: (
-							params: { coordSys: unknown },
-							api: {
-								coord(value: number[]): number[];
-								value(index: number): number;
-							},
-						) => {
-							const start = api.coord([api.value(1), api.value(0)]);
-							const end = api.coord([api.value(2), api.value(0)]);
-							const shape = graphic.clipRectByRect(
-								{
-									x: start[0]!,
-									y: start[1]! - 6,
-									width: Math.max(2, end[0]! - start[0]!),
-									height: 12,
-								},
-								params.coordSys as {
-									x: number;
-									y: number;
-									width: number;
-									height: number;
-								},
-							);
-							return shape
-								? { type: "rect", shape, style: { fill: accent } }
-								: undefined;
-						},
-					},
-				],
-			});
-		};
-		draw();
-		const resize = new ResizeObserver(() => chart.resize());
-		resize.observe(container);
-		const theme = new MutationObserver(draw);
-		window.addEventListener("tedix/formatting", draw);
-		theme.observe(document.documentElement, { attributes: true });
-		return () => {
-			resize.disconnect();
-			theme.disconnect();
-			window.removeEventListener("tedix/formatting", draw);
-			chart.dispose();
-		};
-	}, [data]);
-	return (
-		<div
-			ref={node}
-			role="img"
-			aria-label={label}
-			style={{ height: Math.max(140, data.waves.length * 22 + 48) }}
-		/>
-	);
+function formatWaveDate(value: number) {
+	return tedix.format.date(value, { dateStyle: "medium" });
 }
 
 function Dashboard({ settings }: { settings: Settings }) {
@@ -451,7 +343,15 @@ function Dashboard({ settings }: { settings: Settings }) {
 										(wave) =>
 											wave.startedAt &&
 											(wave.endedAt || wave.disposition === "accepted"),
-									) && <WaveChart data={data} label={labels.waves} />}
+									) && (
+										<WaveChart
+											waves={data.waves}
+											now={Date.parse(data.readAt)}
+											label={labels.waves}
+											formatDate={formatWaveDate}
+											compactLabels
+										/>
+									)}
 									<div className="table">
 										<table>
 											<thead>

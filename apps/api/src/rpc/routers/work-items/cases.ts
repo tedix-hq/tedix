@@ -12,6 +12,7 @@ import {
 	listWorkCases,
 	updateWorkCase,
 } from "@tedix/db/queries/work-items/cases";
+import { listEpicWorkWaves } from "@tedix/db/queries/work-items/progress";
 import {
 	WorkCaseItemSchema,
 	WorkCaseSchema,
@@ -159,15 +160,21 @@ export const getCaseProcedure = caseReadOs.getCase.handler(
 				orgId,
 				caseId: input.caseId,
 			});
-			const items = await listWorkCaseItems(context.db, {
-				orgId,
-				caseId: workCase.id,
-				cursor: input.itemCursor,
-				limit: input.itemLimit,
-			});
+			const [items, timeline] = await Promise.all([
+				listWorkCaseItems(context.db, {
+					orgId,
+					caseId: workCase.id,
+					cursor: input.itemCursor,
+					limit: input.itemLimit,
+				}),
+				input.includeTimeline
+					? listEpicWorkWaves(context.db, orgId, workCase.id)
+					: undefined,
+			]);
 			return {
 				workCase: caseOutput(workCase),
 				notes: workCaseNotes(workCase),
+				...(timeline && { timeline }),
 				items: {
 					data: items.data.map(caseItemOutput),
 					nextCursor: items.nextCursor,

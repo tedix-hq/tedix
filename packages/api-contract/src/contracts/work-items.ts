@@ -654,6 +654,7 @@ export const workItemsContract = oc
 								"Opaque attachment cursor; omit to read the first bounded item page.",
 							),
 						itemLimit: z.number().int().min(1).max(100).default(50),
+						includeTimeline: z.boolean().optional(),
 					})
 					.strict(),
 			)

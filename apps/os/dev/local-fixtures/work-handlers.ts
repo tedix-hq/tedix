@@ -428,14 +428,30 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 	}),
 	"workItems/getCase": (input: {
 		caseId: string;
+		includeTimeline?: boolean;
 	}): z.output<typeof WorkCaseDetailSchema> => {
 		const workCase = localCases().find((row) => row.id === input.caseId);
 		if (!workCase) throw new RpcError("NOT_FOUND", "Case not found");
+		const links = LOCAL_CASE_ITEMS.filter((row) => row.caseId === input.caseId);
 		return {
 			workCase,
 			notes: [],
+			...(input.includeTimeline && {
+				timeline: WORK_ITEMS.filter((item) =>
+					links.some((link) => link.workItemId === item.id),
+				).map(({ id, title, disposition, completedAt, cancelledAt }) => ({
+					id,
+					title,
+					disposition,
+					startedAt:
+						WORK_ATTEMPTS.filter((attempt) => attempt.workItemId === id)
+							.map((attempt) => attempt.startedAt)
+							.sort()[0] ?? null,
+					endedAt: completedAt ?? cancelledAt,
+				})),
+			}),
 			items: {
-				data: LOCAL_CASE_ITEMS.filter((row) => row.caseId === input.caseId),
+				data: links,
 				nextCursor: null,
 			},
 		};

@@ -20,6 +20,7 @@ import {
 	reopenWorkCase,
 	updateWorkCase,
 } from "./cases";
+import { listEpicWorkWaves } from "./progress";
 import { listActiveWorkItemBlockers } from "./relations";
 import {
 	listContinuityScopes,
@@ -357,6 +358,51 @@ for (const store of ["d1", "postgres"] as const)
 				discoveredAt: at,
 			};
 			await linkWorkItemToCase(db, link);
+			const firstStart = "2026-11-25T10:00:00.000Z";
+			const starts = [firstStart, "2026-11-25T11:00:00.000Z"];
+			const held = await getWorkItemById(db, "held", "orchard");
+			await db.insert(coreTable(db, workAdmissions)).values(
+				starts.map((startedAt, index) => ({
+					id: `held-admission-${index}`,
+					orgId: "orchard",
+					workItemId: "held",
+					workItemVersion: held!.version,
+					admissionSpecRevision: held!.admissionSpecRevision!,
+					executorType: "tedi" as const,
+					executorId: "gardener",
+					decision: "admitted" as const,
+					decidedAt: startedAt,
+					expiresAt: expires,
+					createdAt: startedAt,
+				})),
+			);
+			await db.insert(coreTable(db, workAttempts)).values(
+				starts.map((startedAt, index) => ({
+					id: `held-attempt-${index}`,
+					admissionId: `held-admission-${index}`,
+					orgId: "orchard",
+					workItemId: "held",
+					executorType: "tedi" as const,
+					executorId: "gardener",
+					attemptNumber: index + 1,
+					runtimeState: "failed" as const,
+					outcome: "failed" as const,
+					startedAt,
+					heartbeatAt: startedAt,
+					expiresAt: expires,
+					finishedAt: startedAt,
+				})),
+			);
+			expect(await listEpicWorkWaves(db, "orchard", "first")).toEqual([
+				{
+					id: "held",
+					title: "Held",
+					disposition: "accepted",
+					startedAt: firstStart,
+					endedAt: null,
+				},
+			]);
+			expect(await listEpicWorkWaves(db, "river", "first")).toEqual([]);
 			expect(
 				await detachWorkItemFromCase(db, {
 					...link,
@@ -364,6 +410,7 @@ for (const store of ["d1", "postgres"] as const)
 					now: at,
 				}),
 			).toMatchObject(link);
+			expect(await listEpicWorkWaves(db, "orchard", "first")).toEqual([]);
 			await linkWorkItemToCase(db, link);
 			await db.insert(items).values({
 				id: "cancelled-epic-item",
@@ -396,6 +443,10 @@ for (const store of ["d1", "postgres"] as const)
 			expect(await countWorkCaseItems(db, epicPage)).toEqual(
 				new Map([["first", { openItemCount: 0, finishedItemCount: 1 }]]),
 			);
+			expect(await listEpicWorkWaves(db, "orchard", "first")).toMatchObject([
+				{ id: "cancelled-epic-item", startedAt: null, endedAt: at },
+				{ id: "held", startedAt: firstStart, endedAt: at },
+			]);
 			expect(
 				await updateWorkCase(db, {
 					orgId: "orchard",

@@ -1334,6 +1334,7 @@ export const workCaseDetailQueryOptions = (
 		input: {
 			caseId,
 			itemLimit: 50,
+			includeTimeline: true,
 			...(itemCursor ? { itemCursor } : {}),
 		},
 	});

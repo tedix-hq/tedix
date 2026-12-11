@@ -1,4 +1,4 @@
-import { and, count, eq, getTableName, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, getTableName, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
@@ -12,11 +12,50 @@ import { dependencyBlocks, landedAndUnverified } from "./dependency-readiness";
 
 type Scope = { orgId: string; projectId: string; epicId?: string };
 
+function workWaveRows(
+	db: DbQueryClient,
+	items: ReturnType<typeof coreTable<typeof workItems>>,
+) {
+	const attempts = coreTable(db, workAttempts);
+	// Drizzle unqualifies outer columns inside single-table SELECT projections.
+	const itemTable = sql.identifier(getTableName(items));
+	const itemId = sql`${itemTable}.${sql.identifier(items.id.name)}`;
+	const itemOrgId = sql`${itemTable}.${sql.identifier(items.orgId.name)}`;
+	return db.select({
+		id: items.id,
+		title: items.title,
+		disposition: items.disposition,
+		startedAt: sql<string | null>`(
+				SELECT min(attempt.started_at) FROM ${attempts} attempt
+				WHERE attempt.org_id = ${itemOrgId} AND attempt.work_item_id = ${itemId}
+			)`.as("wave_started_at"),
+		endedAt: sql<
+			string | null
+		>`coalesce(${items.completedAt}, ${items.cancelledAt})`.as("wave_ended_at"),
+	});
+}
+
+export async function listEpicWorkWaves(
+	db: DbQueryClient,
+	orgId: string,
+	caseId: string,
+) {
+	const items = coreTable(db, workItems);
+	const links = coreTable(db, workCaseItems);
+	return workWaveRows(db, items)
+		.from(links)
+		.innerJoin(
+			items,
+			and(eq(items.orgId, links.orgId), eq(items.id, links.workItemId)),
+		)
+		.where(and(eq(links.orgId, orgId), eq(links.caseId, caseId)))
+		.orderBy(asc(links.discoveredAt), asc(links.id));
+}
+
 export async function readWorkProgress(db: DbQueryClient, scope: Scope) {
 	const items = coreTable(db, workItems);
 	const cases = coreTable(db, workCases);
 	const links = coreTable(db, workCaseItems);
-	const attempts = coreTable(db, workAttempts);
 	const relations = coreTable(db, workItemRelations);
 	const blocker = alias(items, "blocker");
 	// Drizzle unqualifies outer columns inside single-table SELECT projections.
@@ -80,21 +119,7 @@ export async function readWorkProgress(db: DbQueryClient, scope: Scope) {
 			})
 			.from(items)
 			.where(openScope),
-		db
-			.select({
-				id: items.id,
-				title: items.title,
-				disposition: items.disposition,
-				startedAt: sql<string | null>`(
-					SELECT min(attempt.started_at) FROM ${attempts} attempt
-					WHERE attempt.org_id = ${itemOrgId} AND attempt.work_item_id = ${itemId}
-				)`.as("wave_started_at"),
-				endedAt: sql<
-					string | null
-				>`coalesce(${items.completedAt}, ${items.cancelledAt})`.as(
-					"wave_ended_at",
-				),
-			})
+		workWaveRows(db, items)
 			.from(items)
 			.where(
 				and(

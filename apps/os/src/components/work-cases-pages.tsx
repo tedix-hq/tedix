@@ -58,7 +58,10 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { osApi } from "@/lib/api";
 import { orpcErrorCode } from "@/lib/orpc-error";
 import { useOsFormattingPreferences } from "@/lib/format";
-import { absoluteDate, absoluteTime } from "@/lib/time";
+import { absoluteDate, absoluteTime, formatDateTime } from "@/lib/time";
+import { useNow } from "@/lib/use-now";
+import { WaveChart } from "@/lib/work-wave-chart";
+import type { WorkWave } from "@/lib/work-wave-bars";
 import {
 	membersListQueryOptions,
 	projectPortfolioQueryOptions,
@@ -760,28 +763,21 @@ function useTaskStates(
 
 /** Finished of total (cancelled apart) and pace, computed like the Engineering dashboard. */
 function EpicProgress({
-	caseId,
+	waves,
 	openedAt,
 	target,
 }: {
-	caseId: string;
+	waves: readonly WorkWave[];
 	openedAt: string;
 	target: string | null;
 }) {
-	const list = useQuery(
-		osQuery.workItems.getCase.queryOptions({
-			input: { caseId, itemLimit: 100 },
-		}),
-	);
-	const ids = (list.data?.items.data ?? []).map((row) => row.workItemId);
-	const reads = useQueries({
-		queries: ids.map((id) => workItemDetailQueryOptions(id)),
-	});
-	if (list.isPending || reads.some((read) => read.isPending)) return null;
-	const dispositions = reads.map((read) => read.data?.workItem?.disposition);
-	const cancelled = dispositions.filter((d) => d === "cancelled").length;
-	const finished = dispositions.filter((d) => d === "completed").length;
-	const total = ids.length - cancelled;
+	const cancelled = waves.filter(
+		(wave) => wave.disposition === "cancelled",
+	).length;
+	const finished = waves.filter(
+		(wave) => wave.disposition === "completed",
+	).length;
+	const total = waves.length - cancelled;
 	const percent = total ? Math.round((finished / total) * 100) : 0;
 	const pace = target ? paceLabel(openedAt, target, percent, Date.now()) : null;
 	return (
@@ -798,11 +794,53 @@ function EpicProgress({
 	);
 }
 
+function EpicTimeline({ waves }: { waves: readonly WorkWave[] }) {
+	const formatting = useOsFormattingPreferences();
+	const formatDate = useMemo(
+		() => (timestamp: number) =>
+			formatDateTime(
+				timestamp,
+				{ dateStyle: "medium", timeStyle: "short" },
+				formatting.locale ?? undefined,
+			),
+		[formatting],
+	);
+	const ongoing = waves.some(
+		(wave) =>
+			wave.startedAt && !wave.endedAt && wave.disposition === "accepted",
+	);
+	const now = useNow(ongoing, 60_000);
+	return (
+		<PageSection aria-label="Wave timeline">
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Wave timeline</SectionTitle>
+				</SectionHeading>
+			</SectionHeader>
+			{waves.some((wave) => wave.startedAt) ? (
+				<WaveChart
+					waves={waves}
+					now={ongoing ? now : 0}
+					label="Work Item timelines"
+					formatDate={formatDate}
+				/>
+			) : (
+				<Text tone="secondary">
+					Bars appear when linked Work starts its first Attempt.
+				</Text>
+			)}
+		</PageSection>
+	);
+}
+
 export function WorkCasePage({ caseId }: { caseId: string }) {
 	const client = useQueryClient();
 	const itemPaging = useCursorPaging<string>();
 	const detailOptions = workCaseDetailQueryOptions(caseId, itemPaging.cursor);
-	const query = useQuery(detailOptions);
+	const query = useQuery({
+		...detailOptions,
+		refetchInterval: 60_000,
+	});
 	const projects = useProjectNames();
 
 	const attachedIds = (query.data?.items.data ?? []).map(
@@ -976,11 +1014,16 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 						}
 					: {})}
 			/>
-			<EpicProgress
-				caseId={caseId}
-				openedAt={record.openedAt}
-				target={record.targetResolutionAt}
-			/>
+			{query.data.timeline && (
+				<>
+					<EpicProgress
+						waves={query.data.timeline}
+						openedAt={record.openedAt}
+						target={record.targetResolutionAt}
+					/>
+					<EpicTimeline waves={query.data.timeline} />
+				</>
+			)}
 			<EpicDelivery
 				key={`${record.targetResolutionAt}|${record.proofRef}`}
 				record={record}
