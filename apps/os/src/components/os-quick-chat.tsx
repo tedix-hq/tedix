@@ -5,7 +5,7 @@ import {
 	type PortableRouteContext,
 	type PortableToolCaller,
 } from "@tedix/webmcp-core/portable-profile";
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
 import { osApi, osChatMutationApi, osChatReadApi } from "@/lib/api";
 import { getPageFocus, subscribePageFocus } from "@/lib/page-focus";
 import {
@@ -19,6 +19,7 @@ import {
 	type QuickChatHomeDeps,
 } from "@/lib/quick-chat-home";
 import { reportOsIssue } from "@/lib/error-reporting/install";
+import { OsIdentityContext } from "@/lib/os-identity-context";
 import { isOsDocumentLeaving } from "@/lib/reload-safety";
 import {
 	defaultTediWidgetConfig,
@@ -466,8 +467,16 @@ function applyLauncherSuppression(pathname: string): void {
  * surface. The full `/chat` route remains the durable conversation workbench;
  * the widget receives an OS-minted embedded capability instead of inventing a
  * second browser authentication scheme.
+ *
+ * An agent browser may read only the pages it was opened for, so the widget's
+ * organization and session reads are refused there: it gets no quick chat.
  */
 export function OsQuickChat() {
+	const agent = useContext(OsIdentityContext)?.agentSession === true;
+	return agent ? null : <OsQuickChatWidget />;
+}
+
+function OsQuickChatWidget() {
 	const identity = useOsIdentity();
 	// Read at session time: re-running the effect when identity resolves tore
 	// the widget down mid-load and stranded its launcher in "loading".
@@ -587,6 +596,9 @@ export function OsQuickChat() {
 				};
 				disposers.push(
 					window.Tedix.on("error", ({ code = "unknown" }) => {
+						// Leaving the page aborts an in-flight session request; the
+						// next page starts its own.
+						if (disposed || isOsDocumentLeaving(document)) return;
 						recordLifecycle({ event: "error", code });
 						reportOsIssue(
 							"widget.lifecycle",

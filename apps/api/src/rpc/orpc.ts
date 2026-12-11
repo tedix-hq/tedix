@@ -1031,6 +1031,16 @@ export const withAuth = base.middleware(async (options, input) => {
 							authenticateApiKey(context),
 						);
 					} catch (apiKeyError) {
+						// A key was presented but its lookup did not finish. Answering
+						// 401 would tell the host its working key is invalid.
+						if (
+							apiKeyError instanceof D1ReadTimeoutError ||
+							isTransientD1ReadError(apiKeyError)
+						)
+							throw createError(
+								ErrorCodes.SERVICE_UNAVAILABLE,
+								"Database temporarily unavailable; retry shortly",
+							);
 						// All strategies failed
 						const details = {
 							userJwt:

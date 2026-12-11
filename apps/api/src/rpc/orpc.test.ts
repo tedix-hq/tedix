@@ -364,6 +364,32 @@ describe("user authentication infrastructure failures", () => {
 	});
 });
 
+describe("API key lookup failures", () => {
+	it("answers a database outage as unavailable, not as a bad key", async () => {
+		const guarded = os
+			.$context<BaseContext>()
+			.use(withAuth)
+			.handler(() => "ok");
+		const ctx = {
+			url: new URL("https://api/rpc/tedis/getEmbeddedProviderAvailability"),
+			env: { ENVIRONMENT: "production" },
+			headers: new Headers({ "X-API-Key": "sk_live_provider" }),
+			db: {
+				query: {
+					apiKeys: {
+						findFirst: async () => {
+							throw new Error("D1_ERROR: Network connection lost.");
+						},
+					},
+				},
+			},
+		} as unknown as BaseContext;
+		await expect(
+			call(guarded, undefined, { context: ctx }),
+		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+	});
+});
+
 describe("forwarded MCP authentication failures", () => {
 	afterEach(() => vi.restoreAllMocks());
 	const handler = vi.fn(async () => "ok");
