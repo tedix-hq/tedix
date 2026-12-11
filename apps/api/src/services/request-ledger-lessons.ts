@@ -94,17 +94,23 @@ export function ledgerLessonNoveltyModel(
 			reportMissingRate: options?.reportMissingRate,
 		});
 		const novel: number[] = [];
+		const review: number[] = [];
 		for (const candidate of input.candidates) {
 			const answer = result?.answers[`candidate_${candidate.index}`];
 			if (
 				answer?.type !== "choice" ||
-				!["novel", "duplicate", "contradictory"].includes(answer.choice)
+				!["novel", "duplicate", "contradictory", "unclear"].includes(
+					answer.choice,
+				)
 			)
 				return null;
-			if (answer.choice !== "duplicate") novel.push(candidate.index);
+			if (answer.choice === "duplicate") continue;
+			novel.push(candidate.index);
+			// An undecided or contradicting candidate is kept, but only for review.
+			if (answer.choice !== "novel") review.push(candidate.index);
 		}
 		// Existing feedback consumers accept indices; only validated decisions produce them.
-		return JSON.stringify({ novel });
+		return JSON.stringify({ novel, review });
 	};
 }
 

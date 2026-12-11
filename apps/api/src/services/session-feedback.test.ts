@@ -11,6 +11,13 @@ vi.mock("@tedix/db/queries/memory-graph/agent-lessons", () => ({
 vi.mock("@tedix/db/queries/memory-graph/session-feedback", () => ({
 	insertSessionFeedbackLesson: vi.fn(),
 }));
+vi.mock("./jev-memory-policy", () => ({
+	resolveMemoryJudgmentRoute: vi.fn(async () => ({ mode: "enforce" })),
+}));
+vi.mock("./jev-judgment", async (original) => ({
+	...(await original<typeof import("./jev-judgment")>()),
+	executeJevJudgment: vi.fn(),
+}));
 import {
 	getLearningInteractionsByIds,
 	recordLearningInteraction,
@@ -20,6 +27,8 @@ import {
 	listApprovedAgentLessons,
 } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { insertSessionFeedbackLesson } from "@tedix/db/queries/memory-graph/session-feedback";
+import { executeJevJudgment } from "./jev-judgment";
+import { ledgerLessonNoveltyModel } from "./request-ledger-lessons";
 import { recordSessionFeedback } from "./session-feedback";
 const scope = { organizationId: "fixture-org", ownerUserId: "fixture-user" };
 const candidate = {
@@ -91,4 +100,28 @@ it("project notes stay pending and a replay uses the same fact identity", async 
 	expect(vi.mocked(insertSessionFeedbackLesson).mock.calls[1]![1].id).toBe(
 		first.id,
 	);
+});
+it("keeps feedback the comparison judges unclear for review instead of failing", async () => {
+	vi.mocked(executeJevJudgment).mockResolvedValue({
+		answers: {
+			candidate_0: { type: "choice", choice: "novel" },
+			candidate_1: { type: "choice", choice: "unclear" },
+		},
+	} as never);
+	const result = await recordSessionFeedback(
+		{} as never,
+		scope,
+		[candidate, { ...candidate, text: "Always cite the source file." }],
+		ledgerLessonNoveltyModel({} as never, { db: {} as never, ...scope }),
+	);
+	expect(result.lessons.map((lesson) => lesson.status)).toEqual([
+		"confirmed",
+		"pending",
+	]);
+	expect(
+		vi.mocked(insertSessionFeedbackLesson).mock.calls[1]![1],
+	).toMatchObject({
+		reviewStatus: "pending",
+		usePolicy: "requires_user_confirmation",
+	});
 });

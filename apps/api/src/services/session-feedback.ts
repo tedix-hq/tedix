@@ -124,6 +124,7 @@ export async function recordSessionFeedback(
 			),
 	);
 	let novel: number[] = [];
+	let review: number[] = [];
 	let comparisonSkipped = false;
 	if (pending.length) {
 		let result: unknown;
@@ -160,6 +161,8 @@ export async function recordSessionFeedback(
 				message: "Feedback comparison unavailable",
 			});
 		novel = result.novel;
+		if ("review" in result && Array.isArray(result.review))
+			review = result.review.filter((i) => Number.isInteger(i));
 	}
 	for (const candidate of candidates) {
 		const quote = candidate.quote.replace(/\s+/g, " ").trim();
@@ -211,7 +214,10 @@ export async function recordSessionFeedback(
 				sourceHash: candidate.sourceHash ?? null,
 			},
 		});
-		const confirmed = !comparisonSkipped && candidate.kind !== "project";
+		const confirmed =
+			!comparisonSkipped &&
+			candidate.kind !== "project" &&
+			!review.includes(pending.indexOf(candidate));
 		if (confirmed && !candidate.sourceFile)
 			await holdLessonsForCorrection(db, event);
 		// A concurrent import may already have recorded the first extraction.
