@@ -3,6 +3,7 @@ import { useState } from "react";
 import { osQuery } from "@/lib/os-query-options";
 import { osApi } from "@/lib/api";
 import { LoadingArea } from "@/components/loading-area";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Card,
@@ -13,6 +14,7 @@ import {
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { useOsFormattingPreferences } from "@/lib/format";
+import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime } from "@/lib/time";
 
 export function SupportAttention() {
@@ -24,11 +26,12 @@ export function SupportAttention() {
 		refetchInterval: 30_000,
 		retry: false,
 	});
+	const showQueue = staff && mine.data?.canReview === true;
 	const queue = useQuery({
 		...osQuery.support.queue.queryOptions({
 			input: { limit: 100, includeClosed: false },
 		}),
-		enabled: staff && mine.data?.canReview === true,
+		enabled: showQueue,
 		refetchInterval: 30_000,
 		retry: false,
 	});
@@ -43,9 +46,10 @@ export function SupportAttention() {
 				queryKey: osQuery.support.key({ type: "query" }),
 			}),
 	});
-	const items = staff
+	const items = showQueue
 		? (queue.data ?? []).map((row) => row.receipt)
 		: (mine.data?.items ?? []);
+	const activeQuery = showQueue ? queue : mine;
 	return (
 		<Card>
 			<CardHeader>
@@ -57,16 +61,28 @@ export function SupportAttention() {
 				) : null}
 			</CardHeader>
 			<CardContent className="grid gap-4">
-				{mine.isError ? (
-					<Text tone="secondary">
-						Support tickets are unavailable. Use Get help to retry.
-					</Text>
+				{activeQuery.isError ? (
+					<LoadError
+						title={
+							showQueue
+								? "The support queue could not be loaded"
+								: "Support tickets could not be loaded"
+						}
+						error={activeQuery.error}
+						onRetry={activeQuery.refetch}
+						retrying={activeQuery.isFetching}
+					/>
 				) : null}
-				{queue.isError || publish.isError ? (
-					<p role="alert">{queue.error?.message ?? publish.error?.message}</p>
+				{showQueue && publish.isError ? (
+					<p role="alert">
+						{errorMessage(
+							publish.error,
+							"The support answer could not be published.",
+						)}
+					</p>
 				) : null}
 				{items.map((row) => {
-					const staffTicket = staff
+					const staffTicket = showQueue
 						? queue.data?.find((x) => x.receipt.ticketId === row.ticketId)
 						: null;
 					const draft = staffTicket?.draft;
@@ -114,12 +130,12 @@ export function SupportAttention() {
 						</article>
 					);
 				})}
-				{mine.isPending ? (
+				{activeQuery.isPending ? (
 					<LoadingArea className="h-24" label="Loading tickets" />
-				) : !mine.isError && !items.length ? (
+				) : !activeQuery.isError && !items.length ? (
 					<Text tone="secondary">No support tickets to review.</Text>
 				) : null}
-				{items.length === (staff ? 100 : 50) ? (
+				{items.length === (showQueue ? 100 : 50) ? (
 					<Text tone="secondary">
 						Showing the first page. Open the Support project for the complete
 						Work history.

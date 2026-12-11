@@ -28,8 +28,13 @@ import type {
 } from "@tedix/api-contract/schemas/runner-policy";
 import { localExecutors } from "@tedix/api-contract/schemas/runner-policy";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
-import { useContext, useState } from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { type ReactNode, useContext, useState } from "react";
+import {
+	Alert,
+	AlertDescription,
+	AlertTitle,
+	LoadError,
+} from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -77,6 +82,7 @@ import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	dispatcherHealthQueryOptions,
 	osQuery,
@@ -237,19 +243,12 @@ export function RunnerPolicyPanel({
 
 	if (policyQuery.isError) {
 		return (
-			<Alert variant="destructive">
-				<AlertTitle>Runner routing policy could not be loaded</AlertTitle>
-				<AlertDescription>
-					{policyQuery.error.message}{" "}
-					<Button
-						size="sm"
-						variant="outline"
-						onClick={() => void policyQuery.refetch()}
-					>
-						Retry
-					</Button>
-				</AlertDescription>
-			</Alert>
+			<LoadError
+				title="Runner routing policy could not be loaded"
+				error={policyQuery.error}
+				onRetry={policyQuery.refetch}
+				retrying={policyQuery.isFetching}
+			/>
 		);
 	}
 
@@ -335,13 +334,24 @@ export function RunnerPolicyPanel({
 					<AlertDescription>
 						{isRevisionConflict(saveMutation.error)
 							? "The latest revision has been reloaded. Review it and apply your change again."
-							: (saveMutation.error as Error).message}
+							: errorMessage(
+									saveMutation.error,
+									"The change could not be saved. Try again.",
+								)}
 					</AlertDescription>
 				</Alert>
 			)}
 
 			{section === "rules" ? (
 				<>
+					{healthQuery.isError && (
+						<LoadError
+							title="Runner health could not be loaded"
+							error={healthQuery.error}
+							onRetry={healthQuery.refetch}
+							retrying={healthQuery.isFetching}
+						/>
+					)}
 					<ProvidersSection
 						providers={providers}
 						canEdit={canEdit}
@@ -433,6 +443,16 @@ export function RunnerPolicyPanel({
 					editorName={editorName}
 					currentRevisionNumber={currentRevision?.revision ?? null}
 					isPending={historyQuery.isPending}
+					loadError={
+						historyQuery.isError ? (
+							<LoadError
+								title="Policy history could not be loaded"
+								error={historyQuery.error}
+								onRetry={historyQuery.refetch}
+								retrying={historyQuery.isFetching}
+							/>
+						) : null
+					}
 					canEdit={canEdit}
 					busy={saveMutation.isPending}
 					onRevert={(target) =>
@@ -1491,6 +1511,7 @@ function PolicyHistorySection({
 	editorName,
 	currentRevisionNumber,
 	isPending,
+	loadError,
 	canEdit,
 	busy,
 	onRevert,
@@ -1500,6 +1521,7 @@ function PolicyHistorySection({
 	editorName: (userId: string) => string;
 	currentRevisionNumber: number | null;
 	isPending: boolean;
+	loadError: ReactNode;
 	canEdit: boolean;
 	busy: boolean;
 	onRevert: (revision: RunnerPolicyRevision) => void;
@@ -1516,12 +1538,15 @@ function PolicyHistorySection({
 				</SectionHeading>
 			</SectionHeader>
 			<SettingsSectionContent>
+				{loadError}
 				{isPending ? (
 					<LoadingArea className="h-24" label="Loading policy history" />
 				) : revisions.length === 0 ? (
-					<Text as="p" tone="secondary">
-						No policy revisions saved yet.
-					</Text>
+					!loadError && (
+						<Text as="p" tone="secondary">
+							No policy revisions saved yet.
+						</Text>
+					)
 				) : (
 					<div className="grid gap-2">
 						{revisions.map((rev, index) => {

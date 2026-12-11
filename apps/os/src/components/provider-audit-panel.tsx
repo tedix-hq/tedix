@@ -1,6 +1,11 @@
 import type { AuditConnectionProviderSettingsOutput } from "@tedix/api-contract/schemas/connections";
 import { useMutation } from "@tanstack/react-query";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import {
+	Alert,
+	AlertDescription,
+	AlertTitle,
+	LoadError,
+} from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { providerAuditMutationOptions } from "@/lib/os-query-options";
@@ -27,14 +32,11 @@ export function ProviderAuditPanel() {
 				</Button>
 			</div>
 			{audit.isError ? (
-				<Alert variant="destructive">
-					<AlertTitle>Audit failed</AlertTitle>
-					<AlertDescription>
-						{audit.error instanceof Error
-							? audit.error.message
-							: "Could not run the audit."}
-					</AlertDescription>
-				</Alert>
+				<LoadError
+					title="Provider settings could not be checked"
+					error={audit.error}
+					onRetry={() => audit.mutate()}
+				/>
 			) : null}
 			{result && result.issues.length === 0 ? (
 				<Alert>

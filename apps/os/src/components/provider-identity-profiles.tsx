@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
@@ -21,6 +22,7 @@ import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { appListQueryOptions, osQuery } from "@/lib/os-query-options";
 
 export function ProviderIdentityProfiles({
@@ -98,9 +100,12 @@ export function ProviderIdentityProfiles({
 				does not run it or enable automatic approval.
 			</Text>
 			{profiles.isError ? (
-				<Text as="p" role="label" tone="error">
-					Could not load account checks.
-				</Text>
+				<LoadError
+					title="Account checks could not be loaded"
+					error={profiles.error}
+					onRetry={profiles.refetch}
+					retrying={profiles.isFetching}
+				/>
 			) : profiles.data && profiles.data.items.length === 0 ? (
 				<Text as="p" role="label" tone="secondary">
 					No account checks yet.
@@ -136,8 +141,11 @@ export function ProviderIdentityProfiles({
 				))}
 			</ul>
 			{revoke.error ? (
-				<Text as="p" role="label" tone="error">
-					{revoke.error.message}
+				<Text as="p" role="label" tone="error" aria-live="polite">
+					{errorMessage(
+						revoke.error,
+						"The account check could not be revoked.",
+					)}
 				</Text>
 			) : null}
 			{canChange ? (
@@ -164,6 +172,14 @@ export function ProviderIdentityProfiles({
 							</SheetDescription>
 						</SheetHeader>
 						<div className="grid gap-3 px-4 pb-6 sm:px-6">
+							{apps.isError && (
+								<LoadError
+									title="Apps could not be loaded"
+									error={apps.error}
+									onRetry={apps.refetch}
+									retrying={apps.isFetching}
+								/>
+							)}
 							<Label>App</Label>
 							<Select
 								value={rootAppId}
@@ -189,6 +205,14 @@ export function ProviderIdentityProfiles({
 									))}
 								</SelectContent>
 							</Select>
+							{toolPreview.isError && (
+								<LoadError
+									title="Action suggestions could not be loaded"
+									error={toolPreview.error}
+									onRetry={toolPreview.refetch}
+									retrying={toolPreview.isFetching}
+								/>
+							)}
 							<Label htmlFor="identity-write-tool">Action to protect</Label>
 							<Input
 								id="identity-write-tool"
@@ -279,8 +303,16 @@ export function ProviderIdentityProfiles({
 								</div>
 							) : null}
 							{prepare.error || create.error ? (
-								<Text as="p" role="label" tone="error">
-									{(prepare.error ?? create.error)?.message}
+								<Text as="p" role="label" tone="error" aria-live="polite">
+									{prepare.error
+										? errorMessage(
+												prepare.error,
+												"The account check could not be prepared.",
+											)
+										: errorMessage(
+												create.error,
+												"The account check could not be saved.",
+											)}
 								</Text>
 							) : null}
 						</div>

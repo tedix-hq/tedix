@@ -69,6 +69,7 @@ import {
 	sentenceCase,
 } from "@/lib/format";
 import { auditSearchQueryOptions } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import {
 	WorkActorAvatar,
@@ -777,7 +778,10 @@ export function AuditExportButton({ search }: { search: AuditSearch }) {
 					className="min-w-0 max-w-full text-sm text-kumo-danger [overflow-wrap:anywhere]"
 					role="alert"
 				>
-					Export failed: {exportEvents.error.message}
+					{errorMessage(
+						exportEvents.error,
+						"Audit events could not be exported.",
+					)}
 				</span>
 			) : null}
 		</>
