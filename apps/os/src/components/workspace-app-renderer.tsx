@@ -177,6 +177,12 @@ const AgentWorkManagementApp = lazy(() =>
 	})),
 );
 
+const AgentValidationReliabilityApp = lazy(() =>
+	import("./agent-validation-reliability-app").then((m) => ({
+		default: m.AgentValidationReliabilityApp,
+	})),
+);
+
 const OrganizationDomainApp = lazy(() =>
 	import("./organization-domain-app").then((m) => ({
 		default: m.OrganizationDomainApp,
@@ -324,6 +330,16 @@ function InstalledApp({
 	)
 		return (
 			<AgentWorkManagementApp organizationId={manifest.config.organizationId} />
+		);
+	if (
+		entry === "tedix:app/agent-validation-reliability" &&
+		typeof manifest.config?.organizationId === "string"
+	)
+		return (
+			<AgentValidationReliabilityApp
+				key={manifest.config.organizationId}
+				organizationId={manifest.config.organizationId}
+			/>
 		);
 	if (entry === "tedix:app/account-organizations")
 		return <AccountOrganizationsApp />;

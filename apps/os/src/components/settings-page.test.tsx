@@ -18,12 +18,16 @@ const userSettingsApi = vi.hoisted(() => ({
 }));
 const runtimeEntitlementsApi = vi.hoisted(() => ({ get: vi.fn() }));
 const connectionsApi = vi.hoisted(() => ({ getUserConnections: vi.fn() }));
+const analyticsApi = vi.hoisted(() => ({
+	getExternalAgentValidationSlo: vi.fn(),
+}));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		userSettings: userSettingsApi,
 		runtimeEntitlements: runtimeEntitlementsApi,
 		connections: connectionsApi,
+		analytics: analyticsApi,
 		organizations: {
 			listAllMine: vi.fn(async () => ({
 				data: [],
@@ -93,7 +97,7 @@ function StubMembersLink({
 	);
 }
 
-function render(): HTMLElement {
+function render(section?: "connected-agents"): HTMLElement {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -103,7 +107,10 @@ function render(): HTMLElement {
 	act(() => {
 		root.render(
 			<QueryClientProvider client={client}>
-				<SettingsPage MembersLinkComponent={StubMembersLink} />
+				<SettingsPage
+					section={section}
+					MembersLinkComponent={StubMembersLink}
+				/>
 			</QueryClientProvider>,
 		);
 	});
@@ -130,6 +137,7 @@ describe("SettingsPage", () => {
 			userSettingsApi.getContext,
 			runtimeEntitlementsApi.get,
 			connectionsApi.getUserConnections,
+			analyticsApi.getExternalAgentValidationSlo,
 		]) {
 			fn.mockReset();
 		}
@@ -150,7 +158,7 @@ describe("SettingsPage", () => {
 			authority: {
 				authType: "user",
 				role: "member",
-				permissions: ["apps:read", "os:read", "os:run"],
+				permissions: ["apps:read", "analytics:read", "os:read", "os:run"],
 				machineScopes: [],
 				crossTenantOverrideActive: false,
 			},
@@ -166,6 +174,49 @@ describe("SettingsPage", () => {
 	afterEach(() => {
 		while (cleanups.length > 0) cleanups.pop()?.();
 	});
+
+	it.each([
+		{
+			status: "degraded",
+			hasData: true,
+			expected: ["99.5%", "24 ms", "200 checks", "198 successful"],
+		},
+		{
+			status: "no_data",
+			hasData: false,
+			expected: ["No credential validations were recorded in this period."],
+		},
+	])(
+		"shows the validation period when analytics reports $status",
+		async ({ status, hasData, expected }) => {
+			analyticsApi.getExternalAgentValidationSlo.mockResolvedValue({
+				status,
+				configured: true,
+				hasData,
+				availabilityPercent: hasData ? 99.5 : 0,
+				avgLatencyMs: hasData ? 24 : 0,
+				totalValidations: hasData ? 200 : 0,
+				successfulValidations: hasData ? 198 : 0,
+				inactiveValidations: hasData ? 1 : 0,
+				unavailableValidations: hasData ? 1 : 0,
+			});
+			const container = render("connected-agents");
+			await vi.waitFor(async () => {
+				await flush();
+				const panel = container.querySelector(
+					'section[aria-labelledby="agent-validation-reliability"]',
+				);
+				expect(panel?.textContent).toContain("last 30 days");
+				for (const text of expected) expect(panel?.textContent).toContain(text);
+				if (!hasData) expect(panel?.querySelector("dl")).toBeNull();
+			});
+			const { from, to } =
+				analyticsApi.getExternalAgentValidationSlo.mock.calls[0]?.[0];
+			const start = new Date(to);
+			start.setDate(start.getDate() - 30);
+			expect(from).toBe(start.toISOString());
+		},
+	);
 
 	it("explains a lost compare-and-swap instead of silently retrying it", async () => {
 		userSettingsApi.getPreferences.mockResolvedValue({

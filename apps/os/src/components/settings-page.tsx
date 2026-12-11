@@ -680,6 +680,17 @@ export function SettingsPage({
 					/>
 				</SettingsSection>
 			)}
+			{section === "connected-agents" &&
+				!localEvaluation &&
+				organization?.authority.permissions.includes("analytics:read") && (
+					<WorkspaceAppRenderer
+						manifest={{
+							entry: "tedix:app/agent-validation-reliability",
+							capabilities: [],
+							config: { organizationId: organization.organization.id },
+						}}
+					/>
+				)}
 			{section === "connected-agents" && (
 				<SettingsSection
 					heading="Command line"
