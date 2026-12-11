@@ -37,6 +37,7 @@ import {
 	REVIEWABLE_DOCS_CHANGE_STATUSES,
 } from "@/components/docs-change-review";
 import { CmsDomainManager } from "@/components/site-domain";
+import { SiteAgentReadiness } from "@/components/site-agent-readiness";
 import { storeDeprovisionReceipt } from "@/components/site-delete-status";
 import { osApi, osSiteDeprovisionApi } from "@/lib/api";
 import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
@@ -313,6 +314,7 @@ export function SitePage({ siteId }: { siteId: string }) {
 					) : null}
 					<TabsTrigger value="versions">Versions</TabsTrigger>
 					<TabsTrigger value="domain">Domain</TabsTrigger>
+					<TabsTrigger value="readiness">Agent readiness</TabsTrigger>
 					{site.type === "cms" ? (
 						<TabsTrigger value="settings">Settings</TabsTrigger>
 					) : null}
@@ -576,6 +578,9 @@ export function SitePage({ siteId }: { siteId: string }) {
 							</>
 						)}
 					</PageSection>
+				</TabsContent>
+				<TabsContent value="readiness">
+					<SiteAgentReadiness url={site.url} brand={site.name} />
 				</TabsContent>
 				<TabsContent value="domain">
 					<PageSection>
