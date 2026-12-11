@@ -18,10 +18,15 @@ import {
 import { groupRunnerProblems, isAgentLane } from "@/lib/work-runners";
 import { absoluteTime, formatDurationMs } from "@/lib/time";
 import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
+import {
+	TEDIX_DESKTOP_DOWNLOAD_URL,
+	TEDIX_SUPERVISE_SETUP_URL,
+} from "@/lib/public-links-config";
 import { useNow } from "@/lib/use-now";
 import { Badge } from "./kumo/badge";
 import { Button } from "./kumo/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./kumo/card";
+import { Empty } from "./kumo/empty";
 import { Link } from "./kumo/link";
 import { MetricGrid, MetricItem } from "./kumo/metric-grid";
 import {
@@ -177,7 +182,7 @@ function TableSection({
 	title: string;
 	columns: string[];
 	rows: TableSectionRow[];
-	empty: string;
+	empty?: string;
 }) {
 	return (
 		<Card className="min-w-0">
@@ -215,9 +220,9 @@ function TableSection({
 							))}
 						</TableBody>
 					</Table>
-				) : (
+				) : empty ? (
 					<Text tone="secondary">{empty}</Text>
-				)}
+				) : null}
 			</CardContent>
 		</Card>
 	);
@@ -671,6 +676,27 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 					Some data could not be refreshed. Values may be out of date.
 				</Text>
 			)}
+			{health.isPending && (
+				<Text as="p" tone="secondary">
+					Reading machine reports…
+				</Text>
+			)}
+			{health.isSuccess && machines.size === 0 && (
+				<Empty
+					title="Connect a machine"
+					description="Set up Tedix Desktop or the CLI on the computer where you want to run agents."
+					contents={
+						<div className="flex flex-wrap justify-center gap-x-4 gap-y-2">
+							<Link href={TEDIX_DESKTOP_DOWNLOAD_URL}>
+								Download Tedix Desktop
+							</Link>
+							<Link href={TEDIX_SUPERVISE_SETUP_URL}>
+								<code>tedix supervise</code> setup
+							</Link>
+						</div>
+					}
+				/>
+			)}
 			{problems.map((problem) => (
 				<ProblemBanner key={problem.id} problem={problem} />
 			))}
@@ -714,45 +740,40 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 					/>
 				))}
 			</MetricGrid>
-			<TableSection
-				title="Machines"
-				columns={[
-					"Status",
-					"Machine",
-					"Runners",
-					"CLI version",
-					"Last report",
-					"Write tools",
-					"Available RAM",
-					"Admission floor",
-					"Admission",
-				]}
-				rows={machinesRows}
-				empty={
-					health.isPending
-						? "Reading machine reports…"
-						: "No machines reporting."
-				}
-			/>
-			<RunnerThroughputPanel machines={throughputMachines} />
-			<TableSection
-				title="Providers"
-				columns={[
-					"Provider",
-					"Machine",
-					"Quota left",
-					"Reset",
-					"Status",
-					"Fast failures · 24 h",
-					"Runs",
-				]}
-				rows={providerRows}
-				empty={
-					health.isPending
-						? "Reading provider reports…"
-						: "No providers reporting."
-				}
-			/>
+			{machines.size > 0 && (
+				<>
+					<TableSection
+						title="Machines"
+						columns={[
+							"Status",
+							"Machine",
+							"Runners",
+							"CLI version",
+							"Last report",
+							"Write tools",
+							"Available RAM",
+							"Admission floor",
+							"Admission",
+						]}
+						rows={machinesRows}
+					/>
+					<RunnerThroughputPanel machines={throughputMachines} />
+					<TableSection
+						title="Providers"
+						columns={[
+							"Provider",
+							"Machine",
+							"Quota left",
+							"Reset",
+							"Status",
+							"Fast failures · 24 h",
+							"Runs",
+						]}
+						rows={providerRows}
+						empty="No providers reporting."
+					/>
+				</>
+			)}
 			<TableSection
 				title="Live runs"
 				columns={[

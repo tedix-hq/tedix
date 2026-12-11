@@ -14,6 +14,44 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 	},
 }));
 
+it("offers setup links once the machine reports have loaded empty", async () => {
+	const client = new QueryClient({
+		defaultOptions: { queries: { enabled: false } },
+	});
+	client.setQueryData(dispatcherHealthQueryOptions().queryKey, {
+		reportedAt: new Date().toISOString(),
+		data: [],
+	});
+	const container = document.createElement("div");
+	const root = createRoot(container);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<RunnerSupervisorApp dailyGoal={7} />
+				</QueryClientProvider>,
+			),
+		);
+		const empty = container.querySelectorAll('[data-slot="empty"]');
+		expect(empty).toHaveLength(1);
+		expect(empty[0]?.querySelector("h2")?.textContent).toBe(
+			"Connect a machine",
+		);
+		expect(
+			Array.from(empty[0]!.querySelectorAll("a"), (link) => link.href),
+		).toEqual([
+			"https://docs.tedix.dev/download#desktop-for-macos",
+			"https://docs.tedix.dev/cli#set-up-codex-and-claude-code",
+		]);
+		expect(container.textContent).not.toMatch(
+			/No machines reporting|No providers reporting|No runner throughput reported/,
+		);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+	}
+});
+
 it("keeps a machine visible as its latest report ages from online to offline", async () => {
 	vi.useFakeTimers();
 	const reportedAt = "2026-07-14T10:00:00.000Z";
