@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Alert, LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -51,6 +52,24 @@ export function TediConnectionsSection({
 		},
 		onError: (error) =>
 			toast.error(errorMessage(error, "API key could not be saved")),
+	});
+
+	const [disconnectTarget, setDisconnectTarget] =
+		useState<ConnectionProvider | null>(null);
+	const disconnect = useMutation({
+		mutationFn: (appId: string) =>
+			osApi.connections.disconnectTediProvider({
+				tediId,
+				appId,
+				confirmDestructive: true,
+			}),
+		onSuccess: async () => {
+			setDisconnectTarget(null);
+			await queryClient.invalidateQueries({
+				queryKey: osQueryKeys.connections(),
+			});
+			toast.success("Provider disconnected");
+		},
 	});
 
 	const apiKeyProviders = (providers.data?.data ?? []).filter(
@@ -185,6 +204,15 @@ export function TediConnectionsSection({
 									) : (
 										<Badge variant="neutral">Not connected</Badge>
 									)}
+									{status && canManage && !open ? (
+										<Button
+											variant="secondary"
+											size="sm"
+											onClick={() => setDisconnectTarget(provider)}
+										>
+											Disconnect
+										</Button>
+									) : null}
 									{!open ? (
 										<Button
 											variant="secondary"
@@ -204,6 +232,22 @@ export function TediConnectionsSection({
 					);
 				})}
 			</Collection>
+			<ConfirmDialog
+				open={disconnectTarget !== null}
+				onOpenChange={(next) => {
+					if (!next) setDisconnectTarget(null);
+				}}
+				title={`Disconnect ${disconnectTarget?.name ?? "provider"}?`}
+				description="The stored tokens or API keys for this tedi are deleted. Reconnect to use the provider again."
+				confirmLabel="Disconnect"
+				pendingLabel="Disconnecting…"
+				destructive
+				isPending={disconnect.isPending}
+				error={disconnect.error}
+				onConfirm={() =>
+					disconnectTarget && disconnect.mutate(disconnectTarget.appId)
+				}
+			/>
 			{providers.isSuccess && apiKeyProviders.length === 0 ? (
 				<Text as="p" role="body" tone="secondary">
 					No providers that accept an API key are set up for this organization.
