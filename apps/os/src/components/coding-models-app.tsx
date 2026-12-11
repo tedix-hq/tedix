@@ -3,23 +3,25 @@ import {
 	mapRunnerExecutorNames,
 } from "@tedix/api-contract/utils/legacy-executor-name";
 import {
-	ArrowDown,
-	ArrowUp,
 	CaretDown,
-	CaretRight,
+	Check,
+	DotsThree,
+	Info,
+	PencilSimple,
 	Plus,
 } from "@phosphor-icons/react";
 import { ListLayout } from "@/components/kumo/page-shell";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type {
-	OrganizationRunnerPolicy,
-	RunnerProvider,
-	RunnerProviders,
+import {
+	type OrganizationRunnerPolicy,
+	platformRunnerPolicy,
+	type RunnerProvider,
+	type RunnerProviderKind,
+	type RunnerProviders,
 } from "@tedix/api-contract/schemas/runner-policy";
 import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
 import {
 	formatContextTokens,
-	formatModelsDevPrice,
 	modelsDevProviderFor,
 } from "@tedix/api-contract/utils/models-dev";
 import {
@@ -31,6 +33,17 @@ import {
 } from "@tedix/api-contract/utils/runner-providers";
 import { type ReactNode, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@/components/kumo/alert-dialog";
+import { AppLogo } from "@/components/app-logo";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
@@ -42,7 +55,22 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuGroup,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@/components/kumo/dropdown-menu";
 import { Input } from "@/components/kumo/input";
+import { Meter } from "@/components/kumo/meter";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@/components/kumo/popover";
+import { SearchInput } from "@/components/kumo/search-input";
 import {
 	Select,
 	SelectContent,
@@ -50,9 +78,31 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
+import {
+	Sheet,
+	SheetContent,
+	SheetDescription,
+	SheetHeader,
+	SheetTitle,
+} from "@/components/kumo/sheet";
 import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/kumo/table";
+import {
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
+} from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { osApi } from "@/lib/api";
 import { formatUsd } from "@/lib/format";
@@ -80,7 +130,6 @@ import {
 	gatewaySecretName,
 	gatewaySecretRef,
 	moveSource,
-	PROVIDER_KIND_LABELS,
 	PROVIDER_TEMPLATES,
 	type ProviderSummary,
 	removeProvider,
@@ -99,8 +148,38 @@ import { isRevisionConflict } from "@/lib/use-os-preferences";
 
 type ProviderTestStatus = Parameters<typeof describeProviderTest>[0];
 
+type ProviderSpend = {
+	costUsd: number;
+	calls: number;
+	lastSuccessAt: string | null;
+	lastErrorAt: string | null;
+	lastErrorModel: string | null;
+};
+
+/** A connection test of one provider, started from its menu or its details. */
+type ProviderTestRun = {
+	id: string;
+	running: boolean;
+	result?: { status: ProviderTestStatus; models: string[] };
+	error?: string;
+};
+
+type StatusVariant = "success" | "error" | "warning" | "secondary";
+
 const CONFLICT_MESSAGE =
 	"Someone saved a newer version of these settings first. The page now shows their version; make your change again.";
+
+/** Short kind labels for the compact rows. */
+const KIND_LABELS: Record<RunnerProviderKind, string> = {
+	tedix_included: "Included",
+	api_key: "Your key",
+	gateway: "Your gateway",
+	subscription: "Subscription",
+	local: "This Mac",
+};
+
+/** Models listed in the details table before "Show more". */
+const MODELS_SHOWN = 50;
 
 /**
  * The organization's providers and the models each one offers, for coding
@@ -131,13 +210,36 @@ export function CodingModelsApp() {
 		runners: mapRunnerExecutorNames(storedPolicy.runners, currentExecutorName),
 	};
 	const [message, setMessage] = useState<string | null>(null);
-	const [adding, setAdding] = useState(false);
+	const [adding, setAdding] = useState<{
+		open: boolean;
+		kind: "subscription" | "local";
+	}>({ open: false, kind: "subscription" });
 	const [keyDialog, setKeyDialog] = useState<{
 		replacing?: ProviderKeySettings;
 	} | null>(null);
 	const [gatewayDialog, setGatewayDialog] = useState<{
 		replacing?: { id: string; name: string; settings: GatewaySettings };
 	} | null>(null);
+	// Each overlay keeps its provider id after closing, so its content stays
+	// in place during the exit animation.
+	const [details, setDetails] = useState<{
+		id: string | null;
+		open: boolean;
+		tab: DetailsTab;
+	}>({ id: null, open: false, tab: "overview" });
+	const [limitFor, setLimitFor] = useState<{
+		id: string | null;
+		open: boolean;
+	}>({ id: null, open: false });
+	const [removing, setRemoving] = useState<{
+		id: string | null;
+		open: boolean;
+	}>({ id: null, open: false });
+	const [codingWorkFor, setCodingWorkFor] = useState<{
+		id: string | null;
+		open: boolean;
+	}>({ id: null, open: false });
+	const [test, setTest] = useState<ProviderTestRun | null>(null);
 	const organizationId = useQuery(operationalContextQueryOptions()).data
 		?.organization?.id;
 	// Only owners and admins may read secret hints; others see no hint.
@@ -166,7 +268,7 @@ export function CodingModelsApp() {
 			}),
 		onSuccess: async (saved) => {
 			setMessage(null);
-			setAdding(false);
+			setAdding((state) => ({ ...state, open: false }));
 			queryClient.setQueryData(
 				osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
 				{ current: saved },
@@ -184,7 +286,7 @@ export function CodingModelsApp() {
 					queryKey: osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
 				});
 			} else {
-				setMessage(error instanceof Error ? error.message : String(error));
+				setMessage(errorText(error));
 			}
 		},
 	});
@@ -194,7 +296,7 @@ export function CodingModelsApp() {
 			<ListState
 				query={policyQuery}
 				label="providers"
-				rowClassName="h-24"
+				rowClassName="h-14"
 				isEmpty
 				empty={
 					<ListEmpty
@@ -222,10 +324,16 @@ export function CodingModelsApp() {
 		try {
 			save.mutate({ previous: policy, policy: edit() });
 		} catch (error) {
-			setMessage(error instanceof Error ? error.message : String(error));
+			setMessage(errorText(error));
 		}
 	};
 	const secrets = secretsQuery.data?.data ?? [];
+	const spendFor = (id: string): ProviderSpend | undefined =>
+		spendQuery.data?.providers.find((p) => p.providerId === id);
+	const hintFor = (provider: RunnerProvider) => {
+		const name = providerSecret(provider);
+		return name ? (secrets.find((s) => s.name === name)?.hint ?? null) : null;
+	};
 	const refreshSecrets = () =>
 		queryClient.invalidateQueries({
 			queryKey: osQuery.secrets.list.key(),
@@ -244,17 +352,17 @@ export function CodingModelsApp() {
 		});
 		await refreshSecrets();
 		const apiKey = { ...input.settings, secretRef };
-		const test = await osApi.dispatcherHealth.testProviderKey({ apiKey });
+		const result = await osApi.dispatcherHealth.testProviderKey({ apiKey });
 		await save.mutateAsync({
 			previous: policy,
 			policy: setProviderKey(policy, {
-				apiKey: test.accountId
-					? { ...apiKey, accountId: test.accountId }
+				apiKey: result.accountId
+					? { ...apiKey, accountId: result.accountId }
 					: apiKey,
-				enabled: test.ok,
+				enabled: result.ok,
 			}).policy,
 		});
-		return test;
+		return result;
 	};
 	/**
 	 * Store the gateway's key, list its models and test one call, then save the
@@ -283,7 +391,7 @@ export function CodingModelsApp() {
 			value: input.secret,
 		});
 		await refreshSecrets();
-		const test = await osApi.dispatcherHealth.testRunnerGateway({
+		const result = await osApi.dispatcherHealth.testRunnerGateway({
 			gateway,
 			...(input.model ? { model: input.model } : {}),
 		});
@@ -293,57 +401,151 @@ export function CodingModelsApp() {
 				id,
 				name: input.name,
 				gateway,
-				enabled: test.call.ok,
-				models: test.call.model ? [test.call.model] : [],
+				enabled: result.call.ok,
+				models: result.call.model ? [result.call.model] : [],
 			}),
 		});
-		return { id, test };
+		return { id, test: result };
 	};
 	/** Remove the provider first, so no call reads a key that is being deleted. */
-	const removeKey = async (id: string, secretRef: string) => {
-		if (!organizationId) return;
+	const remove = async (id: string) => {
+		const provider = providers[id];
 		await save.mutateAsync({
 			previous: policy,
 			policy: removeProvider(policy, id),
 		});
+		const secretRef = provider && providerSecret(provider);
+		if (!organizationId || !secretRef) return;
 		const secret = secrets.find((s) => s.name === secretRef);
 		if (secret)
 			await osApi.secrets.delete({ organizationId, secretId: secret.id });
 		await refreshSecrets();
 	};
+	/** One short call through the provider; lists the models it can use. */
+	const runTest = (id: string) => {
+		const provider = providers[id];
+		if (!provider) return;
+		setTest({ id, running: true });
+		const call = async () => {
+			if (provider.kind === "gateway" && provider.gateway) {
+				const model = Object.keys(provider.models).find(
+					(slug) => !provider.models[slug]?.hidden,
+				);
+				const result = await osApi.dispatcherHealth.testRunnerGateway({
+					gateway: provider.gateway,
+					model,
+				});
+				if (!provider.enabled && result.call.ok && result.call.model) {
+					await save.mutateAsync({
+						previous: policy,
+						policy: setProviderEnabled(
+							addCustomModel(policy, id, result.call.model),
+							id,
+							true,
+						),
+					});
+				}
+				return {
+					status: result.call.ok ? ("ok" as const) : result.status,
+					models: result.models,
+				};
+			}
+			if (provider.apiKey) {
+				const result = await osApi.dispatcherHealth.testProviderKey({
+					apiKey: provider.apiKey,
+				});
+				return { status: result.status, models: result.models };
+			}
+			throw new Error("Only your own keys and gateways can be tested here.");
+		};
+		call()
+			.then((result) => setTest({ id, running: false, result }))
+			.catch((error) =>
+				setTest({ id, running: false, error: errorText(error) }),
+			);
+	};
+	const replace = (id: string) => {
+		const provider = providers[id];
+		if (provider?.gateway) {
+			const gateway = provider.gateway;
+			setGatewayDialog({
+				replacing: {
+					id,
+					name: provider.name,
+					settings:
+						gateway.type === "cloudflare-ai-gateway"
+							? {
+									type: gateway.type,
+									accountId: gateway.accountId,
+									gatewayId: gateway.gatewayId,
+								}
+							: { type: gateway.type, baseUrl: gateway.baseUrl },
+				},
+			});
+		} else if (provider?.apiKey) {
+			const { secretRef: _ref, ...settings } = provider.apiKey;
+			setKeyDialog({ replacing: settings });
+		}
+	};
+	const openDetails = (id: string, tab: DetailsTab = "overview") =>
+		setDetails({ id, open: true, tab });
+	const actionsFor = (
+		id: string,
+		provider: RunnerProvider,
+		index: number,
+	): ProviderActions => ({
+		onDetails: () => openDetails(id),
+		onTest: hasOwnCredential(provider)
+			? () => {
+					openDetails(id);
+					runTest(id);
+				}
+			: undefined,
+		onReplace: hasOwnCredential(provider) ? () => replace(id) : undefined,
+		onLimit: hasOwnCredential(provider)
+			? () => setLimitFor({ id, open: true })
+			: undefined,
+		onCodingWork: offersCodingWork(provider)
+			? () =>
+					provider.useForCodingWork
+						? commit(() => setProviderUseForCodingWork(policy, id, false))
+						: setCodingWorkFor({ id, open: true })
+			: undefined,
+		onMove:
+			listed[id] !== undefined
+				? (direction) =>
+						commit(() => moveSource(policy, providers, id, direction))
+				: undefined,
+		canMoveUp: index > 0,
+		canMoveDown: index < ordered.length - 1,
+		onRemove: canRemove(id, provider, listed)
+			? () => setRemoving({ id, open: true })
+			: undefined,
+	});
+
+	const detailsProvider = details.id ? providers[details.id] : undefined;
+	const limitProvider = limitFor.id ? providers[limitFor.id] : undefined;
+	const removingProvider = removing.id ? providers[removing.id] : undefined;
+	const codingWorkProvider = codingWorkFor.id
+		? providers[codingWorkFor.id]
+		: undefined;
 
 	return (
 		<ListLayout
 			toolbar={
 				<>
 					<Text role="caption" tone="secondary">
-						Chat and coding use only providers that are on and models that are
-						not hidden.{" "}
+						Sources are tried from the top. Chat and coding use only providers
+						that are on and models that are not hidden.{" "}
 						{current ? `Revision #${current.revision}.` : "Not customized yet."}
 					</Text>
 					{canEdit && (
-						<div className="flex items-center gap-2">
-							<Button
-								size="sm"
-								variant="outline"
-								onClick={() => setKeyDialog({})}
-							>
-								<Plus size={14} />
-								Your key
-							</Button>
-							<Button
-								size="sm"
-								variant="outline"
-								onClick={() => setGatewayDialog({})}
-							>
-								<Plus size={14} />
-								Your gateway
-							</Button>
-							<Button size="sm" onClick={() => setAdding(true)}>
-								<Plus size={14} />
-								Add provider
-							</Button>
-						</div>
+						<AddProviderMenu
+							busy={save.isPending}
+							onKey={() => setKeyDialog({})}
+							onGateway={() => setGatewayDialog({})}
+							onTemplate={(kind) => setAdding({ open: true, kind })}
+						/>
 					)}
 				</>
 			}
@@ -354,198 +556,204 @@ export function CodingModelsApp() {
 					<AlertDescription>{message}</AlertDescription>
 				</Alert>
 			)}
-			<TedixCreditsCard
+			<TedixCreditsRow
 				off={tedixCreditsOff(policy)}
 				canEdit={canEdit}
 				busy={save.isPending}
 				onChange={(on) => commit(() => setTedixCredits(policy, on))}
 			/>
-			<Text role="caption" tone="secondary">
-				Sources, in the order they are tried.
-			</Text>
 			<ListState
 				query={policyQuery}
 				label="providers"
-				rowClassName="h-24"
+				rowClassName="h-14"
 				isEmpty={ordered.length === 0}
 				empty={
 					<ListEmpty
 						title="No providers yet"
 						description={
 							canEdit
-								? "Choose Add provider, Your key or Your gateway to add one."
+								? "Choose Add provider to add your key, your gateway, a subscription or a model on your Mac."
 								: "Ask an organization owner or admin to add a provider."
 						}
 					/>
 				}
 			>
-				{ordered.map(([id, provider], index, all) => (
-					<ProviderCard
-						key={id}
-						id={id}
-						position={index + 1}
-						onMove={
-							canEdit
-								? (direction) =>
-										commit(() => moveSource(policy, providers, id, direction))
-								: undefined
-						}
-						canMoveUp={index > 0}
-						canMoveDown={index < all.length - 1}
-						provider={provider}
-						live={summaries.get(id)}
-						catalog={catalogModels.filter(
-							(m) => m.provider === modelsDevProviderFor(provider),
-						)}
-						canEdit={canEdit}
-						busy={save.isPending}
-						onToggle={(enabled) =>
-							commit(() =>
-								setProviderEnabled(policy, id, enabled, providers[id]),
-							)
-						}
-						onHidden={(slug, hidden) =>
-							commit(() => setModelHidden(policy, id, slug, hidden))
-						}
-						onGoodAt={(slug, line) =>
-							commit(() => setModelGoodAt(policy, id, slug, line))
-						}
-						onAddModel={(slug) =>
-							commit(() => addCustomModel(policy, id, slug))
-						}
-						keyPanel={
-							provider.kind === "gateway" && provider.gateway ? (
-								<ProviderKeyPanel
-									provider={provider}
-									hint={
-										secrets.find(
-											(s) => s.name === gatewaySecretRef(provider.gateway!),
-										)?.hint ?? null
-									}
-									spend={spendQuery.data?.providers.find(
-										(p) => p.providerId === id,
-									)}
-									canEdit={canEdit}
-									busy={save.isPending}
-									onReplace={() => {
-										const gateway = provider.gateway!;
-										setGatewayDialog({
-											replacing: {
-												id,
-												name: provider.name,
-												settings:
-													gateway.type === "cloudflare-ai-gateway"
-														? {
-																type: gateway.type,
-																accountId: gateway.accountId,
-																gatewayId: gateway.gatewayId,
-															}
-														: { type: gateway.type, baseUrl: gateway.baseUrl },
-											},
-										});
-									}}
-									onRemove={() =>
-										removeKey(id, gatewaySecretRef(provider.gateway!)).catch(
-											(error) =>
-												setMessage(
-													error instanceof Error
-														? error.message
-														: String(error),
-												),
-										)
-									}
-									onLimit={(limit) =>
-										commit(() => setProviderSpendLimit(policy, id, limit))
-									}
-									onUseForCodingWork={(on) =>
-										commit(() => setProviderUseForCodingWork(policy, id, on))
-									}
-									onTest={async () => {
-										const model = Object.keys(provider.models).find(
-											(id) => !provider.models[id]?.hidden,
-										);
-										const test = await osApi.dispatcherHealth.testRunnerGateway(
-											{
-												gateway: provider.gateway!,
-												model,
-											},
-										);
-										if (!provider.enabled && test.call.ok && test.call.model) {
-											await save.mutateAsync({
-												previous: policy,
-												policy: setProviderEnabled(
-													addCustomModel(policy, id, test.call.model),
-													id,
-													true,
-												),
-											});
-										}
-										return {
-											status: test.call.ok ? "ok" : test.status,
-											models: test.models,
-										};
-									}}
-									onEnableModels={(models) =>
-										commit(() =>
-											models.reduce(
-												(next, model) => addCustomModel(next, id, model),
-												policy,
-											),
-										)
-									}
-								/>
-							) : provider.kind === "api_key" && provider.apiKey ? (
-								<ProviderKeyPanel
-									provider={provider}
-									hint={
-										secrets.find((s) => s.name === provider.apiKey?.secretRef)
-											?.hint ?? null
-									}
-									spend={spendQuery.data?.providers.find(
-										(p) => p.providerId === id,
-									)}
-									canEdit={canEdit}
-									busy={save.isPending}
-									onReplace={() => {
-										const { secretRef: _ref, ...settings } = provider.apiKey!;
-										setKeyDialog({ replacing: settings });
-									}}
-									onRemove={() =>
-										removeKey(id, provider.apiKey!.secretRef).catch((error) =>
-											setMessage(
-												error instanceof Error ? error.message : String(error),
-											),
-										)
-									}
-									onLimit={(limit) =>
-										commit(() => setProviderSpendLimit(policy, id, limit))
-									}
-									onUseForCodingWork={(on) =>
-										commit(() => setProviderUseForCodingWork(policy, id, on))
-									}
-									onTest={async () => {
-										const test = await osApi.dispatcherHealth.testProviderKey({
-											apiKey: provider.apiKey!,
-										});
-										return {
-											status: test.status,
-											models: test.models,
-										};
-									}}
-									onEnableModels={(models) =>
-										commit(() =>
-											models.reduce(
-												(next, model) => addCustomModel(next, id, model),
-												policy,
-											),
-										)
-									}
-								/>
-							) : null
-						}
-					/>
-				))}
+				<Surface className="overflow-hidden p-0">
+					<ul aria-label="Providers, in the order they are tried">
+						{ordered.map(([id, provider], index) => (
+							<ProviderRow
+								key={id}
+								position={index + 1}
+								provider={provider}
+								status={providerStatus(
+									provider,
+									summaries.get(id),
+									spendFor(id),
+								)}
+								spend={spendFor(id)}
+								testing={test?.id === id && test.running}
+								canEdit={canEdit}
+								busy={save.isPending}
+								onToggle={(enabled) =>
+									commit(() =>
+										setProviderEnabled(policy, id, enabled, providers[id]),
+									)
+								}
+								actions={actionsFor(id, provider, index)}
+							/>
+						))}
+					</ul>
+				</Surface>
 			</ListState>
+			<Sheet
+				open={details.open}
+				onOpenChange={(open) => setDetails((state) => ({ ...state, open }))}
+			>
+				<SheetContent size="2xl">
+					{details.id && detailsProvider && (
+						<ProviderDetails
+							key={details.id}
+							id={details.id}
+							tab={details.tab}
+							onTab={(tab) => setDetails((state) => ({ ...state, tab }))}
+							provider={detailsProvider}
+							live={summaries.get(details.id)}
+							status={providerStatus(
+								detailsProvider,
+								summaries.get(details.id),
+								spendFor(details.id),
+							)}
+							spend={spendFor(details.id)}
+							spendState={spendQuery}
+							hint={hintFor(detailsProvider)}
+							catalog={catalogModels.filter(
+								(m) => m.provider === modelsDevProviderFor(detailsProvider),
+							)}
+							catalogState={catalogQuery}
+							test={test?.id === details.id ? test : null}
+							canEdit={canEdit}
+							busy={save.isPending}
+							onToggle={(enabled) =>
+								commit(() =>
+									setProviderEnabled(
+										policy,
+										details.id!,
+										enabled,
+										providers[details.id!],
+									),
+								)
+							}
+							actions={actionsFor(
+								details.id,
+								detailsProvider,
+								ordered.findIndex(([id]) => id === details.id),
+							)}
+							onHidden={(slugs, hidden) =>
+								commit(() =>
+									slugs.reduce(
+										(next, slug) =>
+											setModelHidden(next, details.id!, slug, hidden),
+										policy,
+									),
+								)
+							}
+							onGoodAt={(slug, line) =>
+								commit(() => setModelGoodAt(policy, details.id!, slug, line))
+							}
+							onAddModels={(slugs) =>
+								commit(() =>
+									slugs.reduce(
+										(next, slug) => addCustomModel(next, details.id!, slug),
+										policy,
+									),
+								)
+							}
+						/>
+					)}
+				</SheetContent>
+			</Sheet>
+			<SpendLimitDialog
+				open={limitFor.open}
+				onOpenChange={(open) => setLimitFor((state) => ({ ...state, open }))}
+				provider={limitProvider}
+				busy={save.isPending}
+				onSave={(limit) => {
+					if (!limitFor.id) return;
+					const id = limitFor.id;
+					setLimitFor((state) => ({ ...state, open: false }));
+					commit(() => setProviderSpendLimit(policy, id, limit));
+				}}
+			/>
+			<AlertDialog
+				open={removing.open}
+				onOpenChange={(open) => setRemoving((state) => ({ ...state, open }))}
+			>
+				<AlertDialogContent size="sm">
+					<AlertDialogHeader>
+						<AlertDialogTitle>
+							Remove {removingProvider?.name ?? "provider"}?
+						</AlertDialogTitle>
+						<AlertDialogDescription>
+							{removingProvider && providerSecret(removingProvider)
+								? "Chat and coding stop using it right away, and Tedix deletes its stored key. To use it again, add it with a new key."
+								: "Chat and coding stop using it right away. You can add it again from Add provider."}
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel size="sm">Cancel</AlertDialogCancel>
+						<AlertDialogAction
+							size="sm"
+							variant="destructive"
+							disabled={save.isPending}
+							onClick={() => {
+								const id = removing.id;
+								if (!id) return;
+								if (details.id === id)
+									setDetails((state) => ({ ...state, open: false }));
+								remove(id).catch((error) => setMessage(errorText(error)));
+							}}
+						>
+							{removingProvider && providerSecret(removingProvider)
+								? "Remove provider and key"
+								: "Remove provider"}
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
+			<AlertDialog
+				open={codingWorkFor.open}
+				onOpenChange={(open) =>
+					setCodingWorkFor((state) => ({ ...state, open }))
+				}
+			>
+				<AlertDialogContent size="sm">
+					<AlertDialogHeader>
+						<AlertDialogTitle>
+							Use {codingWorkProvider?.name ?? "this provider"} for coding Work?
+						</AlertDialogTitle>
+						<AlertDialogDescription>
+							A runner working on a Work Item routed here gets its temporary
+							credential without asking you each time. The provider must stay
+							on, list the model and stay under its spend limit. You can turn
+							this off again from the menu.
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel size="sm">Cancel</AlertDialogCancel>
+						<AlertDialogAction
+							size="sm"
+							disabled={save.isPending}
+							onClick={() => {
+								const id = codingWorkFor.id;
+								if (id)
+									commit(() => setProviderUseForCodingWork(policy, id, true));
+							}}
+						>
+							Use for coding Work
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 			{keyDialog && (
 				<ProviderKeyDialog
 					open
@@ -576,17 +784,182 @@ export function CodingModelsApp() {
 				/>
 			)}
 			<AddProviderDialog
-				open={adding}
-				onOpenChange={setAdding}
-				onGateway={() => {
-					setAdding(false);
-					setGatewayDialog({});
-				}}
+				open={adding.open}
+				kind={adding.kind}
+				onOpenChange={(open) => setAdding((state) => ({ ...state, open }))}
 				busy={save.isPending}
 				onAdd={(input) => commit(() => addProvider(policy, input).policy)}
 				catalogModels={catalogModels}
 			/>
 		</ListLayout>
+	);
+}
+
+function errorText(error: unknown) {
+	return error instanceof Error ? error.message : String(error);
+}
+
+/** The organization secret a provider reads, by name only; never its value. */
+function providerSecret(provider: RunnerProvider) {
+	if (provider.apiKey) return provider.apiKey.secretRef;
+	if (provider.gateway) return gatewaySecretRef(provider.gateway);
+	return undefined;
+}
+
+function hasOwnCredential(provider: RunnerProvider) {
+	return Boolean(
+		(provider.kind === "api_key" && provider.apiKey) ||
+		(provider.kind === "gateway" && provider.gateway),
+	);
+}
+
+/** Gateways and Bedrock keys can hand runners a temporary credential. */
+function offersCodingWork(provider: RunnerProvider) {
+	return Boolean(
+		provider.gateway ||
+		(provider.kind === "api_key" && provider.apiKey?.vendor === "aws-bedrock"),
+	);
+}
+
+/**
+ * Your own keys and gateways, and providers the organization added itself.
+ * Tedix's built-in sources and model servers runners report are turned off
+ * instead.
+ */
+function canRemove(
+	id: string,
+	provider: RunnerProvider,
+	listed: RunnerProviders,
+) {
+	if (!listed[id] || provider.kind === "tedix_included") return false;
+	return hasOwnCredential(provider) || !platformRunnerPolicy.providers?.[id];
+}
+
+const LOGO_DOMAINS: Record<string, string> = {
+	anthropic: "anthropic.com",
+	openai: "openai.com",
+	"azure-openai": "azure.microsoft.com",
+	azure: "azure.microsoft.com",
+	"aws-bedrock": "aws.amazon.com",
+	"amazon-bedrock": "aws.amazon.com",
+	"workers-ai": "cloudflare.com",
+	cloudflare: "cloudflare.com",
+	google: "gemini.google.com",
+	"google-vertex": "cloud.google.com",
+	codex: "openai.com",
+	"claude-code": "claude.ai",
+	claude: "claude.ai",
+	devin: "devin.ai",
+	antigravity: "antigravity.google",
+	cursor: "cursor.com",
+	opencode: "opencode.ai",
+	openrouter: "openrouter.ai",
+};
+
+/** The website whose icon stands for a provider, when one is known. */
+function providerDomain(provider: RunnerProvider): string | null {
+	if (provider.gateway?.type === "cloudflare-ai-gateway")
+		return "cloudflare.com";
+	if (provider.gateway?.type === "openai-compatible") {
+		try {
+			return new URL(provider.gateway.baseUrl).hostname
+				.split(".")
+				.slice(-2)
+				.join(".");
+		} catch {
+			return null;
+		}
+	}
+	for (const key of [
+		provider.apiKey?.vendor,
+		provider.executor === "opencode" ? undefined : provider.executor,
+		provider.vendor,
+		provider.priceList?.provider,
+		provider.executor,
+	])
+		if (key && LOGO_DOMAINS[key]) return LOGO_DOMAINS[key];
+	return null;
+}
+
+function ProviderLogo({
+	provider,
+	className,
+}: {
+	provider: RunnerProvider;
+	className?: string;
+}) {
+	return (
+		<AppLogo
+			id={provider.name}
+			name={provider.name}
+			domain={providerDomain(provider)}
+			size="sm"
+			decorative
+			className={className}
+		/>
+	);
+}
+
+type ProviderStatus = {
+	label: string;
+	variant: StatusVariant;
+	/** One plain sentence on what the status is based on. */
+	detail: string;
+};
+
+/**
+ * Working, Error or Off from the newest evidence: this month's calls through
+ * your own key or gateway, then what runners report.
+ */
+function providerStatus(
+	provider: RunnerProvider,
+	live: ProviderSummary | undefined,
+	spend: ProviderSpend | undefined,
+): ProviderStatus {
+	if (!provider.enabled)
+		return {
+			label: "Off",
+			variant: "secondary",
+			detail: "Chat and coding skip this provider.",
+		};
+	if (
+		spend?.lastErrorAt &&
+		(!spend.lastSuccessAt || spend.lastErrorAt > spend.lastSuccessAt)
+	)
+		return {
+			label: "Error",
+			variant: "error",
+			detail: `The last call failed ${absoluteTime(spend.lastErrorAt)}${spend.lastErrorModel ? ` (${spend.lastErrorModel})` : ""}.`,
+		};
+	if (live?.statusTone === "error")
+		return { label: "Error", variant: "error", detail: live.statusLabel };
+	if (spend?.lastSuccessAt)
+		return {
+			label: "Working",
+			variant: "success",
+			detail: `The last call worked ${absoluteTime(spend.lastSuccessAt)}.`,
+		};
+	if (live?.connected === true)
+		return { label: "Working", variant: "success", detail: live.statusLabel };
+	if (live?.connected === false)
+		return { label: "Not ready", variant: "warning", detail: live.statusLabel };
+	return {
+		label: "Not checked",
+		variant: "secondary",
+		detail:
+			"On. No calls or runner reports this month show whether it works yet.",
+	};
+}
+
+function StatusBadge({ status }: { status: ProviderStatus }) {
+	return (
+		<WithTooltip label={status.detail}>
+			<span className="inline-flex cursor-default">
+				<Badge appearance="dot" variant={status.variant}>
+					{status.label}
+				</Badge>
+			</span>
+		</WithTooltip>
 	);
 }
 
@@ -596,7 +969,7 @@ export function CodingModelsApp() {
  * the sender's own computer, and anything else needs the organization's own
  * key or gateway.
  */
-function TedixCreditsCard({
+function TedixCreditsRow({
 	off,
 	canEdit,
 	busy,
@@ -608,15 +981,33 @@ function TedixCreditsCard({
 	onChange: (on: boolean) => void;
 }) {
 	return (
-		<Surface className="flex flex-wrap items-center justify-between gap-3 p-4">
-			<span className="grid max-w-prose">
+		<Surface className="flex items-center justify-between gap-3 px-4 py-3">
+			<span className="flex min-w-0 items-center gap-2">
 				<Text as="span" weight="medium">
-					Tedix credits: {off ? "off" : "on"}
+					Tedix credits
 				</Text>
+				<Popover>
+					<PopoverTrigger
+						render={
+							<Button
+								size="icon-xs"
+								variant="ghost"
+								aria-label="What Tedix credits pay for"
+							/>
+						}
+					>
+						<Info aria-hidden size={14} />
+					</PopoverTrigger>
+					<PopoverContent className="max-w-80 p-3" align="start">
+						<Text role="caption">
+							{off
+								? "Tedix runs no AI billed to your credits. Chat answers through Claude Code signed in on each person's own computer, and waits while that computer is offline. Other AI features need your own key or gateway."
+								: "Tedix may run AI for this organization and bill it to your credits. Turn this off to use only your own subscriptions, keys and gateways."}
+						</Text>
+					</PopoverContent>
+				</Popover>
 				<Text as="span" role="caption" tone="secondary">
-					{off
-						? "Tedix runs no AI billed to your credits. Chat answers through Claude Code signed in on each person's own computer, and waits while that computer is offline. Other AI features need your own API key or gateway."
-						: "Tedix may run AI for this organization and bill it to your credits. Turn this off to use only your own subscriptions, keys and gateways."}
+					{off ? "Off" : "On"}
 				</Text>
 			</span>
 			<Switch
@@ -629,54 +1020,779 @@ function TedixCreditsCard({
 	);
 }
 
-function ProviderCard({
-	id,
-	position,
-	onMove,
-	canMoveUp,
-	canMoveDown,
-	provider,
-	live,
-	catalog,
-	canEdit,
+function AddProviderMenu({
 	busy,
-	onToggle,
-	onHidden,
-	onGoodAt,
-	onAddModel,
-	keyPanel,
+	onKey,
+	onGateway,
+	onTemplate,
 }: {
-	id: string;
-	/** Its place in the order sources are tried, from 1. */
-	position: number;
+	busy: boolean;
+	onKey: () => void;
+	onGateway: () => void;
+	onTemplate: (kind: "subscription" | "local") => void;
+}) {
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger render={<Button size="sm" disabled={busy} />}>
+				<Plus aria-hidden size={14} />
+				Add provider
+				<CaretDown aria-hidden size={12} />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end" className="w-72">
+				<DropdownMenuGroup>
+					<MenuChoice
+						onClick={onKey}
+						title="Your key"
+						detail="Anthropic, OpenAI, Azure, Bedrock or Workers AI. The vendor bills you."
+					/>
+					<MenuChoice
+						onClick={onGateway}
+						title="Your gateway"
+						detail="Cloudflare AI Gateway, OpenRouter, LiteLLM or Portkey."
+					/>
+					<MenuChoice
+						onClick={() => onTemplate("subscription")}
+						title="Subscription"
+						detail="A Codex, Claude, Devin or Antigravity plan signed in on a runner."
+					/>
+					<MenuChoice
+						onClick={() => onTemplate("local")}
+						title="Local"
+						detail="OpenCode with a model server on your own machines."
+					/>
+				</DropdownMenuGroup>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
+function MenuChoice({
+	title,
+	detail,
+	onClick,
+}: {
+	title: string;
+	detail: string;
+	onClick: () => void;
+}) {
+	return (
+		<DropdownMenuItem onClick={onClick} className="items-start py-2">
+			<span className="grid gap-0.5">
+				<Text as="span" role="control" weight="medium">
+					{title}
+				</Text>
+				<Text as="span" role="caption" tone="secondary">
+					{detail}
+				</Text>
+			</span>
+		</DropdownMenuItem>
+	);
+}
+
+type ProviderActions = {
+	onDetails: () => void;
+	onTest?: () => void;
+	onReplace?: () => void;
+	onLimit?: () => void;
+	onCodingWork?: () => void;
 	onMove?: (direction: -1 | 1) => void;
 	canMoveUp: boolean;
 	canMoveDown: boolean;
+	onRemove?: () => void;
+};
+
+function ProviderRow({
+	position,
+	provider,
+	status,
+	spend,
+	testing,
+	canEdit,
+	busy,
+	onToggle,
+	actions,
+}: {
+	/** Its place in the order sources are tried, from 1. */
+	position: number;
 	provider: RunnerProvider;
-	/** Key, usage and spend limit of an own-key provider. */
-	keyPanel?: ReactNode;
-	live: ProviderSummary | undefined;
-	/** models.dev models of this provider's vendor. */
-	catalog: ModelsDevModel[];
+	status: ProviderStatus;
+	spend: ProviderSpend | undefined;
+	testing: boolean;
 	canEdit: boolean;
 	busy: boolean;
 	onToggle: (enabled: boolean) => void;
-	onHidden: (slug: string, hidden: boolean) => void;
-	onGoodAt: (slug: string, line: string) => void;
-	onAddModel: (slug: string) => void;
+	actions: ProviderActions;
 }) {
-	const [open, setOpen] = useState(false);
-	const [newModel, setNewModel] = useState("");
+	const limit = provider.monthlySpendLimitUsd;
+	return (
+		<li className="flex items-center gap-1 border-kumo-hairline border-b pe-2 last:border-b-0 hover:bg-kumo-tint">
+			<button
+				type="button"
+				onClick={actions.onDetails}
+				aria-label={`${position}. ${provider.name}: details`}
+				className="flex min-w-0 flex-1 items-center gap-3 py-2.5 ps-3 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus"
+			>
+				<Text
+					as="span"
+					role="caption"
+					tone="secondary"
+					className="w-5 shrink-0 text-end tabular-nums max-sm:hidden"
+				>
+					{position}
+				</Text>
+				<ProviderLogo provider={provider} className="size-7" />
+				<span className="grid min-w-0 flex-1 gap-0.5 sm:flex sm:items-center sm:gap-3">
+					<span className="flex min-w-0 items-center gap-2">
+						<Text as="span" weight="medium" className="truncate">
+							{provider.name}
+						</Text>
+						<Badge variant="outline" className="shrink-0">
+							{KIND_LABELS[provider.kind]}
+						</Badge>
+					</span>
+					<span className="flex items-center gap-3 sm:ms-auto">
+						{testing ? (
+							<Badge appearance="dot" variant="info">
+								Testing…
+							</Badge>
+						) : (
+							<StatusBadge status={status} />
+						)}
+						{hasOwnCredential(provider) && (
+							<Text
+								as="span"
+								role="caption"
+								tone="secondary"
+								className="tabular-nums sm:w-28 sm:text-end"
+							>
+								{formatUsd(spend?.costUsd ?? 0)}
+								{limit !== undefined ? ` of ${formatUsd(limit)}` : ""}
+							</Text>
+						)}
+					</span>
+				</span>
+			</button>
+			<Switch
+				aria-label={`Enable ${provider.name}`}
+				checked={provider.enabled}
+				disabled={!canEdit || busy}
+				onCheckedChange={(checked) => onToggle(checked === true)}
+			/>
+			<ProviderMenu
+				provider={provider}
+				canEdit={canEdit}
+				busy={busy}
+				testing={testing}
+				actions={actions}
+			/>
+		</li>
+	);
+}
+
+function ProviderMenu({
+	provider,
+	canEdit,
+	busy,
+	testing,
+	actions,
+}: {
+	provider: RunnerProvider;
+	canEdit: boolean;
+	busy: boolean;
+	testing: boolean;
+	actions: ProviderActions;
+}) {
+	const edits = canEdit
+		? [
+				actions.onTest && (
+					<DropdownMenuItem
+						key="test"
+						disabled={busy || testing}
+						onClick={actions.onTest}
+					>
+						{testing ? "Testing…" : "Test connection"}
+					</DropdownMenuItem>
+				),
+				actions.onReplace && (
+					<DropdownMenuItem
+						key="replace"
+						disabled={busy}
+						onClick={actions.onReplace}
+					>
+						Replace key
+					</DropdownMenuItem>
+				),
+				actions.onLimit && (
+					<DropdownMenuItem
+						key="limit"
+						disabled={busy}
+						onClick={actions.onLimit}
+					>
+						Set spend limit…
+					</DropdownMenuItem>
+				),
+				actions.onCodingWork && (
+					<DropdownMenuItem
+						key="coding"
+						disabled={busy}
+						onClick={actions.onCodingWork}
+					>
+						<Check
+							aria-hidden
+							size={14}
+							className={provider.useForCodingWork ? "" : "invisible"}
+						/>
+						Use for coding Work
+					</DropdownMenuItem>
+				),
+			].filter(Boolean)
+		: [];
+	const move =
+		canEdit && actions.onMove
+			? [
+					<DropdownMenuItem
+						key="up"
+						disabled={busy || !actions.canMoveUp}
+						onClick={() => actions.onMove?.(-1)}
+					>
+						Move up
+					</DropdownMenuItem>,
+					<DropdownMenuItem
+						key="down"
+						disabled={busy || !actions.canMoveDown}
+						onClick={() => actions.onMove?.(1)}
+					>
+						Move down
+					</DropdownMenuItem>,
+				]
+			: [];
+	return (
+		<DropdownMenu>
+			<WithTooltip label="More actions">
+				<DropdownMenuTrigger
+					render={
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label={`Actions for ${provider.name}`}
+						/>
+					}
+				>
+					<DotsThree aria-hidden weight="bold" className="size-5" />
+				</DropdownMenuTrigger>
+			</WithTooltip>
+			<DropdownMenuContent align="end" className="min-w-48">
+				<DropdownMenuGroup>
+					<DropdownMenuItem onClick={actions.onDetails}>
+						Details
+					</DropdownMenuItem>
+					{edits}
+				</DropdownMenuGroup>
+				{move.length > 0 && (
+					<>
+						<DropdownMenuSeparator />
+						<DropdownMenuGroup>{move}</DropdownMenuGroup>
+					</>
+				)}
+				{canEdit && actions.onRemove && (
+					<>
+						<DropdownMenuSeparator />
+						<DropdownMenuItem
+							variant="destructive"
+							disabled={busy}
+							onClick={actions.onRemove}
+						>
+							Remove…
+						</DropdownMenuItem>
+					</>
+				)}
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
+type DetailsTab = "overview" | "models" | "usage";
+
+type QueryState = {
+	isPending: boolean;
+	isError: boolean;
+};
+
+function ProviderDetails({
+	id,
+	tab,
+	onTab,
+	provider,
+	live,
+	status,
+	spend,
+	spendState,
+	hint,
+	catalog,
+	catalogState,
+	test,
+	canEdit,
+	busy,
+	onToggle,
+	actions,
+	onHidden,
+	onGoodAt,
+	onAddModels,
+}: {
+	id: string;
+	tab: DetailsTab;
+	onTab: (tab: DetailsTab) => void;
+	provider: RunnerProvider;
+	live: ProviderSummary | undefined;
+	status: ProviderStatus;
+	spend: ProviderSpend | undefined;
+	spendState: QueryState;
+	hint: string | null;
+	/** models.dev models of this provider's vendor. */
+	catalog: ModelsDevModel[];
+	catalogState: QueryState;
+	test: ProviderTestRun | null;
+	canEdit: boolean;
+	busy: boolean;
+	onToggle: (enabled: boolean) => void;
+	actions: ProviderActions;
+	onHidden: (slugs: string[], hidden: boolean) => void;
+	onGoodAt: (slug: string, line: string) => void;
+	onAddModels: (slugs: string[]) => void;
+}) {
+	return (
+		<>
+			<SheetHeader className="gap-3 pe-16">
+				<div className="flex items-center gap-3">
+					<ProviderLogo provider={provider} className="size-9" />
+					<div className="grid min-w-0 gap-0.5">
+						<SheetTitle className="truncate">{provider.name}</SheetTitle>
+						<SheetDescription className="flex flex-wrap items-center gap-2">
+							<Badge variant="outline">{KIND_LABELS[provider.kind]}</Badge>
+							<StatusBadge status={status} />
+						</SheetDescription>
+					</div>
+				</div>
+				<div className="flex flex-wrap items-center gap-2">
+					<Switch
+						label={provider.enabled ? "On" : "Off"}
+						checked={provider.enabled}
+						disabled={!canEdit || busy}
+						onCheckedChange={(checked) => onToggle(checked === true)}
+					/>
+					<span className="ms-auto flex items-center gap-2">
+						{canEdit && actions.onTest && (
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={busy || test?.running}
+								onClick={actions.onTest}
+							>
+								{test?.running
+									? "Testing…"
+									: provider.gateway && !provider.enabled
+										? "Test and turn on"
+										: "Test connection"}
+							</Button>
+						)}
+						<ProviderMenu
+							provider={provider}
+							canEdit={canEdit}
+							busy={busy}
+							testing={test?.running ?? false}
+							actions={actions}
+						/>
+					</span>
+				</div>
+			</SheetHeader>
+			<Tabs
+				value={tab}
+				onValueChange={(value) => onTab(value as DetailsTab)}
+				className="px-4 pb-6 sm:px-6"
+			>
+				<TabsList aria-label={`${provider.name} details`} variant="line">
+					<TabsTrigger value="overview">Overview</TabsTrigger>
+					<TabsTrigger value="models">Models</TabsTrigger>
+					<TabsTrigger value="usage">Usage</TabsTrigger>
+				</TabsList>
+				<TabsContent value="overview" className="pt-4">
+					<OverviewTab
+						id={id}
+						provider={provider}
+						live={live}
+						spend={spend}
+						hint={hint}
+						test={test}
+						canEdit={canEdit}
+						busy={busy}
+						onCodingWork={actions.onCodingWork}
+						onAddModels={onAddModels}
+					/>
+				</TabsContent>
+				<TabsContent value="models" className="pt-4">
+					<ModelsTab
+						provider={provider}
+						live={live}
+						catalog={catalog}
+						catalogState={catalogState}
+						canEdit={canEdit}
+						busy={busy}
+						onHidden={onHidden}
+						onGoodAt={onGoodAt}
+						onAddModels={onAddModels}
+					/>
+				</TabsContent>
+				<TabsContent value="usage" className="pt-4">
+					<UsageTab
+						provider={provider}
+						live={live}
+						spend={spend}
+						spendState={spendState}
+					/>
+				</TabsContent>
+			</Tabs>
+		</>
+	);
+}
+
+function Fact({ term, children }: { term: string; children: ReactNode }) {
+	return (
+		<div className="grid gap-0.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
+			<dt className="text-kumo-subtle type-tedix-label">{term}</dt>
+			<dd className="m-0 flex min-w-0 flex-wrap items-center gap-2 break-words type-tedix-body">
+				{children}
+			</dd>
+		</div>
+	);
+}
+
+/** A small "i" button that shows a secondary fact in a popover. */
+function MoreInfo({ label, children }: { label: string; children: ReactNode }) {
+	return (
+		<Popover>
+			<PopoverTrigger
+				render={<Button size="icon-xs" variant="ghost" aria-label={label} />}
+			>
+				<Info aria-hidden size={14} />
+			</PopoverTrigger>
+			<PopoverContent className="max-w-80 p-3" align="start">
+				<Text role="caption">{children}</Text>
+			</PopoverContent>
+		</Popover>
+	);
+}
+
+function SpendBar({
+	costUsd,
+	limitUsd,
+}: {
+	costUsd: number;
+	limitUsd: number;
+}) {
+	return (
+		<Meter
+			className="w-full max-w-72"
+			label={`${formatUsd(costUsd)} of ${formatUsd(limitUsd)} this month`}
+			value={Math.min(costUsd, limitUsd)}
+			max={limitUsd}
+			indicatorClassName={costUsd >= limitUsd ? "bg-kumo-danger" : undefined}
+		/>
+	);
+}
+
+function OverviewTab({
+	id,
+	provider,
+	live,
+	spend,
+	hint,
+	test,
+	canEdit,
+	busy,
+	onCodingWork,
+	onAddModels,
+}: {
+	id: string;
+	provider: RunnerProvider;
+	live: ProviderSummary | undefined;
+	spend: ProviderSpend | undefined;
+	hint: string | null;
+	test: ProviderTestRun | null;
+	canEdit: boolean;
+	busy: boolean;
+	onCodingWork?: () => void;
+	onAddModels: (slugs: string[]) => void;
+}) {
+	const key = provider.apiKey;
+	const gateway = provider.gateway;
+	const secret = providerSecret(provider);
+	const limit = provider.monthlySpendLimitUsd;
+	const usedFor =
+		provider.chatProviders?.length || provider.kind === "gateway"
+			? provider.executor
+				? "Chat and coding"
+				: "Chat"
+			: "Coding";
+	return (
+		<div className="grid gap-5">
+			{test && (
+				<TestResult
+					test={test}
+					provider={provider}
+					canEdit={canEdit}
+					busy={busy}
+					onAddModels={onAddModels}
+				/>
+			)}
+			<dl className="grid gap-3">
+				<Fact term="Paid by">{provider.billing}</Fact>
+				<Fact term="Used for">{usedFor}</Fact>
+				{secret && (
+					<Fact term="Key">
+						<Text as="span" tone="mono">
+							{hint ?? "Hidden"}
+						</Text>
+						<MoreInfo label="Where the key is stored">
+							Stored as the organization secret {secret}. Tedix shows only its
+							last characters.
+						</MoreInfo>
+					</Fact>
+				)}
+				{key?.region && <Fact term="Region">{key.region}</Fact>}
+				{key?.accountId && <Fact term="Account">{key.accountId}</Fact>}
+				{key?.deployment && <Fact term="Deployment">{key.deployment}</Fact>}
+				{key?.endpoint && <Fact term="Address">{key.endpoint}</Fact>}
+				{gateway?.type === "cloudflare-ai-gateway" && (
+					<Fact term="Gateway">
+						{gateway.gatewayId} in account {gateway.accountId}
+					</Fact>
+				)}
+				{gateway?.type === "openai-compatible" && (
+					<Fact term="Address">{gateway.baseUrl}</Fact>
+				)}
+				{hasOwnCredential(provider) && (
+					<>
+						<Fact term="Last call">
+							{spend?.lastSuccessAt
+								? absoluteTime(spend.lastSuccessAt)
+								: "None recorded this month"}
+						</Fact>
+						<Fact term="Last error">
+							{spend?.lastErrorAt ? (
+								<>
+									{absoluteTime(spend.lastErrorAt)}
+									<MoreInfo label="About the last error">
+										The call asked for{" "}
+										{spend.lastErrorModel ?? "an unknown model"}. Tedix records
+										when calls fail, not the provider's message; see your
+										provider's logs for the full error.
+									</MoreInfo>
+								</>
+							) : (
+								"None recorded this month"
+							)}
+						</Fact>
+						<Fact term="This month">
+							{limit !== undefined ? (
+								<SpendBar costUsd={spend?.costUsd ?? 0} limitUsd={limit} />
+							) : (
+								<>{formatUsd(spend?.costUsd ?? 0)} · no spend limit</>
+							)}
+						</Fact>
+					</>
+				)}
+				{onCodingWork && (
+					<Fact term="Coding Work">
+						{provider.useForCodingWork
+							? "Runners get its credential without asking"
+							: "Each run asks you to approve its credential"}
+						<MoreInfo label="About coding Work">
+							{provider.useForCodingWork
+								? `A runner working on a Work Item routed to ${provider.name} gets its temporary credential without asking you each time. Change this from the menu.`
+								: `Each coding run routed to ${provider.name} asks you to approve its temporary credential. Choose Use for coding Work in the menu to decide once.`}
+						</MoreInfo>
+					</Fact>
+				)}
+				{(provider.kind === "subscription" || provider.kind === "local") && (
+					<Fact term="Machines">
+						<MachineList provider={provider} live={live} />
+					</Fact>
+				)}
+				<Fact term="Provider id">
+					<Text as="span" tone="mono-secondary">
+						{id}
+					</Text>
+				</Fact>
+			</dl>
+		</div>
+	);
+}
+
+function MachineList({
+	provider,
+	live,
+}: {
+	provider: RunnerProvider;
+	live: ProviderSummary | undefined;
+}) {
+	const machines = live?.machines ?? [];
+	if (machines.length === 0)
+		return (
+			<span>
+				No machine reports this right now.{" "}
+				{provider.kind === "local"
+					? "Tedix only reads what runners report."
+					: "Tedix never holds these logins."}
+			</span>
+		);
+	return (
+		<ul className="grid gap-1">
+			{machines.map((machine) => (
+				<li key={machine.source} className="flex flex-wrap items-center gap-2">
+					<Badge
+						appearance="dot"
+						variant={machine.connected ? "success" : "warning"}
+					>
+						{machine.source}
+					</Badge>
+					<Text as="span" role="caption" tone="secondary">
+						{machine.connected ? "Ready" : "Not signed in"}
+						{machine.plan ? ` · ${machine.plan}` : ""}
+						{provider.kind === "local"
+							? ` · ${machine.models.length} ${machine.models.length === 1 ? "model" : "models"}`
+							: ""}
+					</Text>
+				</li>
+			))}
+		</ul>
+	);
+}
+
+function TestResult({
+	test,
+	provider,
+	canEdit,
+	busy,
+	onAddModels,
+}: {
+	test: ProviderTestRun;
+	provider: RunnerProvider;
+	canEdit: boolean;
+	busy: boolean;
+	onAddModels: (slugs: string[]) => void;
+}) {
+	const [picked, setPicked] = useState<Set<string>>(new Set());
+	if (test.running)
+		return (
+			<Alert role="status">
+				<AlertTitle>Testing the connection…</AlertTitle>
+				<AlertDescription>
+					Tedix makes one short call through {provider.name}.
+				</AlertDescription>
+			</Alert>
+		);
+	if (test.error)
+		return (
+			<Alert variant="destructive" role="status">
+				<AlertTitle>The test did not run</AlertTitle>
+				<AlertDescription>{test.error}</AlertDescription>
+			</Alert>
+		);
+	if (!test.result) return null;
+	const { status, models } = test.result;
+	const newModels = models.filter((model) => !(model in provider.models));
+	return (
+		<Alert variant={status === "ok" ? "default" : "destructive"} role="status">
+			<AlertTitle>
+				{status === "ok" ? "Connection works" : "Test failed"}
+			</AlertTitle>
+			<AlertDescription className="grid gap-2">
+				<span>{describeProviderTest(status, models.length)}</span>
+				{canEdit && newModels.length > 0 && (
+					<>
+						<div className="grid max-h-48 gap-1.5 overflow-y-auto">
+							{newModels.map((model) => (
+								<Checkbox
+									key={model}
+									label={model}
+									checked={picked.has(model)}
+									disabled={busy}
+									onCheckedChange={(checked) =>
+										setPicked((current) => {
+											const next = new Set(current);
+											if (checked) next.add(model);
+											else next.delete(model);
+											return next;
+										})
+									}
+								/>
+							))}
+						</div>
+						<div>
+							<Button
+								size="sm"
+								disabled={busy || picked.size === 0}
+								onClick={() => {
+									onAddModels([...picked]);
+									setPicked(new Set());
+								}}
+							>
+								Turn on {picked.size || ""}{" "}
+								{picked.size === 1 ? "model" : "models"}
+							</Button>
+						</div>
+					</>
+				)}
+			</AlertDescription>
+		</Alert>
+	);
+}
+
+/** "$3.00 / $15.00" per 1M tokens, input then output. */
+function shortPrice(model: ModelsDevModel | undefined) {
+	if (
+		!model ||
+		model.inputUsdPerMillion === null ||
+		model.outputUsdPerMillion === null
+	)
+		return null;
+	return `${formatUsd(model.inputUsdPerMillion)} / ${formatUsd(model.outputUsdPerMillion)}`;
+}
+
+function ModelsTab({
+	provider,
+	live,
+	catalog,
+	catalogState,
+	canEdit,
+	busy,
+	onHidden,
+	onGoodAt,
+	onAddModels,
+}: {
+	provider: RunnerProvider;
+	live: ProviderSummary | undefined;
+	catalog: ModelsDevModel[];
+	catalogState: QueryState;
+	canEdit: boolean;
+	busy: boolean;
+	onHidden: (slugs: string[], hidden: boolean) => void;
+	onGoodAt: (slug: string, line: string) => void;
+	onAddModels: (slugs: string[]) => void;
+}) {
 	const [filter, setFilter] = useState("");
-	const [showAll, setShowAll] = useState(false);
+	const [shown, setShown] = useState(MODELS_SHOWN);
+	const [selected, setSelected] = useState<Set<string>>(new Set());
+	const [newModel, setNewModel] = useState("");
 	const catalogById = new Map(catalog.map((m) => [m.modelId, m]));
+	const reported = new Set(live?.liveModels.map((m) => m.id) ?? []);
 	// Models the policy lists, then models runners report, then the rest of the
 	// models.dev list. A model a gateway reports that none of them know still gets a row.
 	// Your own gateway offers chat only the models it lists.
 	const slugs = [
 		...new Set([
 			...Object.keys(provider.models),
-			...(live?.liveModels.map((m) => m.id) ?? []),
+			...reported,
 			...(provider.kind === "gateway" ? [] : catalog.map((m) => m.modelId)),
 		]),
 	];
@@ -688,402 +1804,200 @@ function ProviderCard({
 					catalogById.get(slug)?.name.toLowerCase().includes(needle),
 			)
 		: slugs;
-	const visible = showAll ? matching : matching.slice(0, MODELS_SHOWN);
+	const visible = matching.slice(0, shown);
+	const allVisibleSelected =
+		visible.length > 0 && visible.every((slug) => selected.has(slug));
+	const someVisibleSelected = visible.some((slug) => selected.has(slug));
+	const toggle = (slug: string, on: boolean) =>
+		setSelected((current) => {
+			const next = new Set(current);
+			if (on) next.add(slug);
+			else next.delete(slug);
+			return next;
+		});
+	const shownCount = slugs.filter(
+		(slug) => !provider.models[slug]?.hidden,
+	).length;
 	return (
-		<Surface className="grid gap-3 p-4">
-			<div className="flex flex-wrap items-center justify-between gap-3">
-				<Button
-					type="button"
-					variant="ghost"
-					multiline
-					className="flex items-center gap-2 !justify-start text-start"
-					aria-expanded={open}
-					onClick={() => setOpen(!open)}
-				>
-					{open ? <CaretDown size={14} /> : <CaretRight size={14} />}
-					<span className="grid">
-						<Text as="span" weight="medium">
-							{position}. {provider.name}
-						</Text>
-						<Text as="span" role="caption" tone="secondary">
-							{provider.billing}
-							{provider.chatProviders?.length || provider.kind === "gateway"
-								? provider.executor
-									? " · chat and coding"
-									: " · chat"
-								: ""}
-							{providerSecret(provider)
-								? ` · secret ${providerSecret(provider)}`
-								: ""}
-						</Text>
-					</span>
-				</Button>
-				<div className="flex items-center gap-3">
-					{onMove && (
-						<span className="flex items-center gap-1">
-							<Button
-								size="sm"
-								variant="ghost"
-								aria-label={`Try ${provider.name} earlier`}
-								disabled={!canMoveUp || busy}
-								onClick={() => onMove(-1)}
-							>
-								<ArrowUp size={14} />
-							</Button>
-							<Button
-								size="sm"
-								variant="ghost"
-								aria-label={`Try ${provider.name} later`}
-								disabled={!canMoveDown || busy}
-								onClick={() => onMove(1)}
-							>
-								<ArrowDown size={14} />
-							</Button>
-						</span>
-					)}
-					<Badge variant="outline">{PROVIDER_KIND_LABELS[provider.kind]}</Badge>
-					<Badge variant="secondary">
-						{slugs.length} {slugs.length === 1 ? "model" : "models"}
-					</Badge>
-					<Switch
-						aria-label={`Enable ${provider.name}`}
-						checked={provider.enabled}
-						disabled={!canEdit || busy}
-						onCheckedChange={(checked) => onToggle(checked === true)}
-					/>
-				</div>
+		<div className="grid gap-3">
+			<div className="flex flex-wrap items-center gap-2">
+				<SearchInput
+					containerClassName="min-w-0 flex-1 sm:max-w-72"
+					aria-label={`Search ${provider.name} models`}
+					placeholder={`Search ${slugs.length} ${slugs.length === 1 ? "model" : "models"}`}
+					value={filter}
+					onChange={(event) => {
+						setFilter(event.target.value);
+						setShown(MODELS_SHOWN);
+					}}
+				/>
+				<Text role="caption" tone="secondary" className="ms-auto">
+					{shownCount} of {slugs.length} on
+				</Text>
 			</div>
-			{keyPanel}
-			{open && (
-				<div className="grid gap-3 border-t border-kumo-hairline pt-3">
-					{(provider.kind === "subscription" || provider.kind === "local") && (
-						<div className="grid gap-1">
-							<Text role="caption" tone="secondary">
-								{provider.kind === "local"
-									? "Runs on these machines. Tedix only reads what they report."
-									: "Signed in on these machines. Tedix never holds these logins."}
-							</Text>
-							{(live?.machines ?? []).length === 0 && (
-								<Text role="caption" tone="secondary">
-									No machine reports this right now.
-								</Text>
-							)}
-							{(live?.machines ?? []).map((machine) => (
-								<Text key={machine.source} role="caption">
-									{machine.source}
-									{" · "}
-									{machine.connected ? "ready" : "not signed in"}
-									{machine.plan ? ` · ${machine.plan}` : ""}
-									{provider.kind === "local"
-										? ` · ${machine.models.length} ${machine.models.length === 1 ? "model" : "models"}`
-										: ""}
-								</Text>
-							))}
-						</div>
-					)}
-					{slugs.length === 0 && (
-						<Text role="caption" tone="secondary">
-							No models yet. Add one by its id, or start a runner on a Mac that
-							reports them.
-						</Text>
-					)}
-					{slugs.length > MODELS_SHOWN && (
-						<Input
-							size="sm"
-							aria-label={`Search ${provider.name} models`}
-							placeholder={`Search ${slugs.length} models`}
-							value={filter}
-							onChange={(event) => setFilter(event.target.value)}
-						/>
-					)}
-					{visible.map((slug) => (
-						<ModelRow
-							key={slug}
-							providerName={provider.name}
-							slug={slug}
-							info={catalogById.get(slug)}
-							model={provider.models[slug] ?? {}}
-							reported={live?.liveModels.some((m) => m.id === slug) ?? false}
-							canEdit={canEdit}
-							busy={busy}
-							onHidden={(hidden) => onHidden(slug, hidden)}
-							onGoodAt={(line) => onGoodAt(slug, line)}
-						/>
-					))}
-					{!showAll && matching.length > MODELS_SHOWN && (
-						<Button size="sm" variant="ghost" onClick={() => setShowAll(true)}>
-							Show {matching.length - MODELS_SHOWN} more
-						</Button>
-					)}
-					{canEdit && (
-						<form
-							className="flex items-center gap-2"
-							onSubmit={(event) => {
-								event.preventDefault();
-								if (!newModel.trim()) return;
-								onAddModel(newModel);
-								setNewModel("");
-							}}
-						>
-							<Input
-								size="sm"
-								aria-label={`Add a ${provider.name} model by id`}
-								placeholder="Add a model by id"
-								value={newModel}
-								onChange={(event) => setNewModel(event.target.value)}
-							/>
-							<Button
-								type="submit"
-								size="sm"
-								variant="outline"
-								disabled={busy || !newModel.trim()}
-							>
-								Add model
-							</Button>
-						</form>
-					)}
-					<Text role="caption" tone="secondary">
-						Provider id: {id}
-					</Text>
-				</div>
-			)}
-		</Surface>
-	);
-}
-
-const MODELS_SHOWN = 25;
-
-/** An own-key provider's key hint, this month's spend and its spend limit. */
-function ProviderKeyPanel({
-	provider,
-	hint,
-	spend,
-	canEdit,
-	busy,
-	onReplace,
-	onRemove,
-	onLimit,
-	onUseForCodingWork,
-	onTest,
-	onEnableModels,
-}: {
-	provider: RunnerProvider;
-	hint: string | null;
-	spend:
-		| {
-				costUsd: number;
-				calls: number;
-				lastSuccessAt: string | null;
-				lastErrorAt: string | null;
-				lastErrorModel: string | null;
-		  }
-		| undefined;
-	canEdit: boolean;
-	busy: boolean;
-	onReplace: () => void;
-	onRemove: () => void;
-	onLimit: (limitUsd: number | null) => void;
-	onUseForCodingWork: (on: boolean) => void;
-	/** One short call through the provider; lists the models it can use. */
-	onTest: () => Promise<{ status: ProviderTestStatus; models: string[] }>;
-	onEnableModels: (models: string[]) => void;
-}) {
-	const [testing, setTesting] = useState(false);
-	const [tested, setTested] = useState<{
-		status: ProviderTestStatus;
-		models: string[];
-	} | null>(null);
-	const [testError, setTestError] = useState<string | null>(null);
-	const [picked, setPicked] = useState<Set<string>>(new Set());
-	const saved = provider.monthlySpendLimitUsd;
-	const [limit, setLimit] = useState(saved === undefined ? "" : String(saved));
-	const [confirmRemove, setConfirmRemove] = useState(false);
-	const parsed = limit.trim() === "" ? null : Number(limit);
-	const valid = parsed === null || (Number.isFinite(parsed) && parsed > 0);
-	const changed = (parsed ?? undefined) !== saved;
-	const key = provider.apiKey;
-	const gateway = provider.gateway;
-	return (
-		<div className="grid gap-2 border-t border-kumo-hairline pt-3">
-			<Text role="caption">
-				Key {hint ?? "hidden"}
-				{key?.region ? ` · ${key.region}` : ""}
-				{key?.accountId ? ` · account ${key.accountId}` : ""}
-				{key?.deployment ? ` · ${key.deployment}` : ""}
-				{gateway?.type === "cloudflare-ai-gateway"
-					? ` · Cloudflare AI Gateway ${gateway.gatewayId} in account ${gateway.accountId}`
-					: gateway
-						? ` · ${gateway.baseUrl}`
-						: ""}
-			</Text>
-			<Text role="caption" tone="secondary">
-				{spend
-					? `This month: ${formatUsd(spend.costUsd)} across ${spend.calls} ${spend.calls === 1 ? "call" : "calls"}`
-					: key?.vendor === "aws-bedrock"
-						? "This month: no calls yet"
-						: "Usage shows here once chat routes through this key"}
-				{saved !== undefined ? ` · limit ${formatUsd(saved)} a month` : ""}
-				{gateway ? "" : " · updates about every 15 minutes"}
-			</Text>
-			{spend && (
+			{catalogState.isPending && (
 				<Text role="caption" tone="secondary">
-					Last successful call:{" "}
-					{spend.lastSuccessAt
-						? absoluteTime(spend.lastSuccessAt)
-						: "none recorded"}
-					{" · "}Last error:{" "}
-					{spend.lastErrorAt
-						? `${absoluteTime(spend.lastErrorAt)} (${spend.lastErrorModel ?? "unknown model"})`
-						: "none recorded"}
+					Loading context sizes and prices from models.dev…
 				</Text>
 			)}
-			{(gateway || key?.vendor === "aws-bedrock") && (
-				<div className="flex flex-wrap items-center justify-between gap-3">
-					<span className="grid max-w-prose">
-						<Text as="span" weight="medium">
-							Use for coding Work: {provider.useForCodingWork ? "on" : "off"}
-						</Text>
-						<Text as="span" role="caption" tone="secondary">
-							{provider.useForCodingWork
-								? `A runner working on a Work Item routed to ${provider.name} gets its temporary credential without asking you each time. The key must stay on, list the model and stay under its spend limit.`
-								: `Each coding run routed to ${provider.name} asks you to approve its temporary credential. Turn this on to decide once for this ${gateway ? "gateway" : "key"}.`}
-						</Text>
-					</span>
-					<Switch
-						aria-label={`Use ${provider.name} for coding Work`}
-						checked={provider.useForCodingWork === true}
-						disabled={!canEdit || busy}
-						onCheckedChange={(checked) => onUseForCodingWork(checked === true)}
-					/>
-				</div>
+			{catalogState.isError && (
+				<Text role="caption" tone="secondary">
+					Prices from models.dev could not be loaded; the models below still
+					work.
+				</Text>
 			)}
-			{canEdit && (
-				<div className="flex flex-wrap items-center gap-2">
-					<Input
-						size="sm"
-						className="w-40"
-						inputMode="decimal"
-						aria-label={`Monthly spend limit for ${provider.name} in US dollars`}
-						placeholder="No spend limit"
-						value={limit}
-						onChange={(event) => setLimit(event.target.value)}
-					/>
-					{changed && (
-						<Button
-							size="sm"
-							variant="outline"
-							disabled={busy || !valid}
-							onClick={() => onLimit(parsed)}
-						>
-							{parsed === null ? "Remove limit" : "Save limit"}
-						</Button>
-					)}
+			{canEdit && selected.size > 0 && (
+				<div
+					role="toolbar"
+					aria-label="Selected models"
+					className="flex flex-wrap items-center gap-2 rounded-lg bg-kumo-recessed px-3 py-2"
+				>
+					<Text as="span" role="caption">
+						{selected.size} selected
+					</Text>
 					<Button
 						size="sm"
 						variant="outline"
-						disabled={busy || testing}
+						disabled={busy}
 						onClick={() => {
-							setTesting(true);
-							setTestError(null);
-							setTested(null);
-							setPicked(new Set());
-							onTest()
-								.then(setTested)
-								.catch((error) =>
-									setTestError(
-										error instanceof Error ? error.message : String(error),
-									),
-								)
-								.finally(() => setTesting(false));
+							onHidden([...selected], false);
+							setSelected(new Set());
 						}}
 					>
-						{testing
-							? "Testing…"
-							: gateway && !provider.enabled
-								? "Test and turn on"
-								: "Test"}
+						Turn on
 					</Button>
 					<Button
 						size="sm"
 						variant="outline"
 						disabled={busy}
-						onClick={onReplace}
+						onClick={() => {
+							onHidden([...selected], true);
+							setSelected(new Set());
+						}}
 					>
-						Replace key
+						Turn off
 					</Button>
 					<Button
 						size="sm"
-						variant={confirmRemove ? "destructive" : "ghost"}
-						disabled={busy}
-						onClick={() => {
-							if (!confirmRemove) return setConfirmRemove(true);
-							setConfirmRemove(false);
-							onRemove();
-						}}
+						variant="ghost"
+						className="ms-auto"
+						onClick={() => setSelected(new Set())}
 					>
-						{confirmRemove ? "Remove provider and key" : "Remove"}
+						Clear
 					</Button>
 				</div>
 			)}
-			{testError && (
+			{slugs.length === 0 ? (
+				<ListEmpty
+					title="No models yet"
+					description={
+						canEdit
+							? "Add one by its id below, or start a runner on a Mac that reports them."
+							: "Start a runner on a Mac that reports them, or ask an owner to add one."
+					}
+				/>
+			) : matching.length === 0 ? (
 				<Text role="caption" tone="secondary">
-					The test did not run: {testError}
+					No models match “{filter.trim()}”.
 				</Text>
-			)}
-			{tested && (
-				<div className="grid gap-2" role="status">
-					<Text role="caption">
-						{describeProviderTest(tested.status, tested.models.length)}
-					</Text>
-					{canEdit && (
-						<div className="grid max-h-64 gap-1.5 overflow-y-auto">
-							{tested.models.map((model) => {
-								const on = model in provider.models;
-								return (
+			) : (
+				<Table scrollLabel={`${provider.name} models`}>
+					<TableHeader>
+						<TableRow>
+							{canEdit && (
+								<TableHead className="w-8">
 									<Checkbox
-										key={model}
-										label={model}
-										checked={on || picked.has(model)}
-										disabled={on || busy}
+										aria-label="Select all models shown"
+										checked={allVisibleSelected}
+										indeterminate={someVisibleSelected && !allVisibleSelected}
 										onCheckedChange={(checked) =>
-											setPicked((current) => {
+											setSelected((current) => {
 												const next = new Set(current);
-												if (checked) next.add(model);
-												else next.delete(model);
+												for (const slug of visible)
+													if (checked) next.add(slug);
+													else next.delete(slug);
 												return next;
 											})
 										}
 									/>
-								);
-							})}
-						</div>
-					)}
-					{canEdit && picked.size > 0 && (
-						<div>
-							<Button
-								size="sm"
-								disabled={busy}
-								onClick={() => {
-									onEnableModels([...picked]);
-									setPicked(new Set());
-								}}
-							>
-								Turn on {picked.size} {picked.size === 1 ? "model" : "models"}
-							</Button>
-						</div>
-					)}
+								</TableHead>
+							)}
+							<TableHead>Model</TableHead>
+							<TableHead className="max-sm:hidden">Context</TableHead>
+							<TableHead>
+								<span className="inline-flex items-center gap-1">
+									Price per 1M
+									<MoreInfo label="Where prices come from">
+										Input / output price in US dollars per million tokens, from
+										models.dev. Your provider's own price list decides what you
+										pay.
+									</MoreInfo>
+								</span>
+							</TableHead>
+							<TableHead className="w-14 text-end">On</TableHead>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{visible.map((slug) => (
+							<ModelRow
+								key={slug}
+								providerName={provider.name}
+								slug={slug}
+								info={catalogById.get(slug)}
+								model={provider.models[slug] ?? {}}
+								reported={reported.has(slug)}
+								selected={selected.has(slug)}
+								onSelect={canEdit ? (on) => toggle(slug, on) : undefined}
+								canEdit={canEdit}
+								busy={busy}
+								onHidden={(hidden) => onHidden([slug], hidden)}
+								onGoodAt={(line) => onGoodAt(slug, line)}
+							/>
+						))}
+					</TableBody>
+				</Table>
+			)}
+			{matching.length > shown && (
+				<div>
+					<Button
+						size="sm"
+						variant="ghost"
+						onClick={() => setShown((count) => count + MODELS_SHOWN)}
+					>
+						Show more ({matching.length - shown} left)
+					</Button>
 				</div>
+			)}
+			{canEdit && (
+				<form
+					className="flex items-center gap-2"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (!newModel.trim()) return;
+						onAddModels([newModel.trim()]);
+						setNewModel("");
+					}}
+				>
+					<Input
+						size="sm"
+						className="min-w-0 flex-1 sm:max-w-72"
+						aria-label={`Add a ${provider.name} model by id`}
+						placeholder="Add a model by id"
+						value={newModel}
+						onChange={(event) => setNewModel(event.target.value)}
+					/>
+					<Button
+						type="submit"
+						size="sm"
+						variant="outline"
+						disabled={busy || !newModel.trim()}
+					>
+						Add model
+					</Button>
+				</form>
 			)}
 		</div>
 	);
-}
-
-/** The organization secret a provider reads, by name only; never its value. */
-function providerSecret(provider: RunnerProvider) {
-	if (provider.apiKey) return provider.apiKey.secretRef;
-	if (provider.gateway?.type === "cloudflare-ai-gateway")
-		return provider.gateway.tokenSecretRef;
-	return provider.gateway?.keySecretRef;
 }
 
 function ModelRow({
@@ -1092,6 +2006,8 @@ function ModelRow({
 	info,
 	model,
 	reported,
+	selected,
+	onSelect,
 	canEdit,
 	busy,
 	onHidden,
@@ -1103,186 +2019,324 @@ function ModelRow({
 	info: ModelsDevModel | undefined;
 	model: { goodAt?: string; hidden?: boolean };
 	reported: boolean;
+	selected: boolean;
+	onSelect?: (on: boolean) => void;
 	canEdit: boolean;
 	busy: boolean;
 	onHidden: (hidden: boolean) => void;
 	onGoodAt: (line: string) => void;
 }) {
-	const [line, setLine] = useState(model.goodAt ?? "");
-	const saved = model.goodAt ?? "";
+	const price = shortPrice(info);
 	return (
-		<div className="grid gap-1.5">
-			<div className="flex items-center justify-between gap-2">
-				<Text as="span" role="label" weight="medium">
-					{info?.name ?? slug}
+		<TableRow data-state={selected ? "selected" : undefined}>
+			{onSelect && (
+				<TableCell className="w-8">
+					<Checkbox
+						aria-label={`Select ${info?.name ?? slug}`}
+						checked={selected}
+						onCheckedChange={(checked) => onSelect(checked === true)}
+					/>
+				</TableCell>
+			)}
+			<TableCell className="min-w-48 whitespace-normal">
+				<span className="flex flex-wrap items-center gap-1.5">
+					<Text as="span" weight="medium">
+						{info?.name ?? slug}
+					</Text>
 					{model.goodAt && (
-						<Badge variant="outline" className="ms-2">
-							Recommended
-						</Badge>
+						<WithTooltip label={`Good at: ${model.goodAt}`}>
+							<span className="inline-flex cursor-default">
+								<Badge variant="success">Recommended</Badge>
+							</span>
+						</WithTooltip>
 					)}
 					{reported && (
-						<Badge variant="secondary" className="ms-2">
-							Reported by a runner
-						</Badge>
+						<WithTooltip label="A runner reports this model on its machine.">
+							<span className="inline-flex cursor-default">
+								<Badge variant="secondary">Reported</Badge>
+							</span>
+						</WithTooltip>
 					)}
+					<GoodAtPopover
+						slug={slug}
+						saved={model.goodAt ?? ""}
+						canEdit={canEdit}
+						busy={busy}
+						onSave={onGoodAt}
+					/>
+				</span>
+				{info && info.name !== slug && (
+					<Text
+						as="span"
+						role="caption"
+						tone="mono-secondary"
+						className="block break-all"
+					>
+						{slug}
+					</Text>
+				)}
+			</TableCell>
+			<TableCell className="max-sm:hidden">
+				<Text as="span" role="caption" tone="secondary">
+					{formatContextTokens(info?.contextTokens ?? null)?.replace(
+						" context",
+						"",
+					) ?? "—"}
 				</Text>
+			</TableCell>
+			<TableCell>
+				<Text
+					as="span"
+					role="caption"
+					tone="secondary"
+					className="tabular-nums"
+				>
+					{price ?? "—"}
+				</Text>
+			</TableCell>
+			<TableCell className="text-end">
 				<Switch
 					aria-label={`Show ${slug} for ${providerName}`}
 					checked={!model.hidden}
 					disabled={!canEdit || busy}
 					onCheckedChange={(checked) => onHidden(checked !== true)}
 				/>
-			</div>
-			{info && (
-				<Text as="span" role="caption" tone="secondary">
-					{[
-						info.name === slug ? null : slug,
-						formatContextTokens(info.contextTokens),
-						info.imageInput ? "image input" : null,
-						info.reasoningEfforts.length
-							? `reasoning: ${info.reasoningEfforts.join(", ")}`
-							: info.reasoning
-								? "reasoning"
-								: null,
-						formatModelsDevPrice(info),
-					]
-						.filter(Boolean)
-						.join(" · ")}
-				</Text>
-			)}
-			<div className="flex items-center gap-2">
-				<Input
-					size="sm"
-					aria-label={`What ${slug} is good at`}
-					placeholder="Good at (general coding when empty)"
-					maxLength={160}
-					value={line}
-					disabled={!canEdit}
-					onChange={(event) => setLine(event.target.value)}
-				/>
-				{line.trim() !== saved && (
-					<Button
-						size="sm"
-						variant="outline"
-						disabled={busy}
-						onClick={() => onGoodAt(line)}
-					>
-						Save
-					</Button>
-				)}
-			</div>
-		</div>
+			</TableCell>
+		</TableRow>
 	);
 }
 
-/** The Add provider choice that opens the gateway screen. */
-const GATEWAY_CHOICE = "gateway";
-const GATEWAY_CHOICE_LABEL =
-	"Your gateway (Cloudflare AI Gateway, OpenRouter, LiteLLM, Portkey)";
+/** Edit the one line Clef reads about what a model is good at. */
+function GoodAtPopover({
+	slug,
+	saved,
+	canEdit,
+	busy,
+	onSave,
+}: {
+	slug: string;
+	saved: string;
+	canEdit: boolean;
+	busy: boolean;
+	onSave: (line: string) => void;
+}) {
+	const [open, setOpen] = useState(false);
+	const [line, setLine] = useState(saved);
+	if (!canEdit) return null;
+	return (
+		<Popover
+			open={open}
+			onOpenChange={(next) => {
+				setOpen(next);
+				if (next) setLine(saved);
+			}}
+		>
+			<WithTooltip label="What it is good at">
+				<PopoverTrigger
+					render={
+						<Button
+							size="icon-xs"
+							variant="ghost"
+							aria-label={`Edit what ${slug} is good at`}
+						/>
+					}
+				>
+					<PencilSimple aria-hidden size={12} />
+				</PopoverTrigger>
+			</WithTooltip>
+			<PopoverContent className="w-80 p-3" align="start">
+				<form
+					className="grid gap-2"
+					onSubmit={(event) => {
+						event.preventDefault();
+						onSave(line);
+						setOpen(false);
+					}}
+				>
+					<Text role="label" weight="medium">
+						Good at
+					</Text>
+					<Input
+						size="sm"
+						aria-label={`What ${slug} is good at`}
+						placeholder="General coding when empty"
+						maxLength={160}
+						value={line}
+						onChange={(event) => setLine(event.target.value)}
+					/>
+					<Text role="caption" tone="secondary">
+						A model with this line shows as Recommended, and Clef reads it when
+						it picks a model.
+					</Text>
+					<div className="flex justify-end gap-2">
+						<Button
+							type="button"
+							size="sm"
+							variant="ghost"
+							onClick={() => setOpen(false)}
+						>
+							Cancel
+						</Button>
+						<Button
+							type="submit"
+							size="sm"
+							disabled={busy || line.trim() === saved}
+						>
+							Save
+						</Button>
+					</div>
+				</form>
+			</PopoverContent>
+		</Popover>
+	);
+}
 
-function AddProviderDialog({
+function UsageTab({
+	provider,
+	live,
+	spend,
+	spendState,
+}: {
+	provider: RunnerProvider;
+	live: ProviderSummary | undefined;
+	spend: ProviderSpend | undefined;
+	spendState: QueryState;
+}) {
+	if (hasOwnCredential(provider)) {
+		if (spendState.isPending)
+			return (
+				<Text role="caption" tone="secondary" aria-busy="true">
+					Loading this month's usage…
+				</Text>
+			);
+		if (spendState.isError)
+			return (
+				<Alert variant="destructive">
+					<AlertTitle>Usage could not be loaded</AlertTitle>
+					<AlertDescription>Try again in a moment.</AlertDescription>
+				</Alert>
+			);
+		const limit = provider.monthlySpendLimitUsd;
+		return (
+			<div className="grid gap-4">
+				<div className="grid grid-cols-2 gap-3">
+					<Surface className="grid gap-1 p-3">
+						<Text role="caption" tone="secondary">
+							Spend this month
+						</Text>
+						<Text role="metric">{formatUsd(spend?.costUsd ?? 0)}</Text>
+					</Surface>
+					<Surface className="grid gap-1 p-3">
+						<Text role="caption" tone="secondary">
+							Calls this month
+						</Text>
+						<Text role="metric">{spend?.calls ?? 0}</Text>
+					</Surface>
+				</div>
+				{limit !== undefined ? (
+					<SpendBar costUsd={spend?.costUsd ?? 0} limitUsd={limit} />
+				) : (
+					<Text role="caption" tone="secondary">
+						No spend limit. Set one from the menu.
+					</Text>
+				)}
+				<Text role="caption" tone="secondary">
+					{spend
+						? provider.gateway
+							? "Estimated from calls Tedix sent through this gateway."
+							: "Estimated from priced calls; updates about every 15 minutes."
+						: "No calls recorded yet this month. Usage shows here once chat or coding routes through this provider."}
+				</Text>
+			</div>
+		);
+	}
+	if (provider.kind === "subscription" && live?.allowanceLeftPercent != null)
+		return (
+			<div className="grid gap-2">
+				<Meter
+					className="max-w-72"
+					label="Allowance left"
+					value={live.allowanceLeftPercent}
+					max={100}
+				/>
+				{live.resetsAt && (
+					<Text role="caption" tone="secondary">
+						Resets {absoluteTime(live.resetsAt)}.
+					</Text>
+				)}
+			</div>
+		);
+	return (
+		<Text role="caption" tone="secondary">
+			{provider.kind === "tedix_included"
+				? "Billed to your Tedix credits. See Usage in the sidebar for totals."
+				: provider.kind === "subscription"
+					? "Your plan's allowance shows here once a runner reports it."
+					: "Runs on your own machines; Tedix does not bill or count these calls."}
+		</Text>
+	);
+}
+
+function SpendLimitDialog({
 	open,
 	onOpenChange,
-	onGateway,
+	provider,
 	busy,
-	onAdd,
-	catalogModels,
+	onSave,
 }: {
-	catalogModels: ModelsDevModel[];
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	/** Continue on the Your gateway screen. */
-	onGateway: () => void;
+	provider: RunnerProvider | undefined;
 	busy: boolean;
-	onAdd: (input: { templateKey: string; name: string }) => void;
+	onSave: (limitUsd: number | null) => void;
 }) {
-	const [templateKey, setTemplateKey] = useState(PROVIDER_TEMPLATES[0]!.key);
-	const gateway = templateKey === GATEWAY_CHOICE;
-	const [name, setName] = useState("");
-	const template = PROVIDER_TEMPLATES.find((t) => t.key === templateKey);
-	const listed = template
-		? catalogModels.filter(
-				(m) => m.provider === modelsDevProviderFor(template.provider),
-			)
-		: [];
+	const saved = provider?.monthlySpendLimitUsd;
+	const [limit, setLimit] = useState("");
+	const parsed = limit.trim() === "" ? null : Number(limit);
+	const valid = parsed === null || (Number.isFinite(parsed) && parsed > 0);
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (next) setLimit(saved === undefined ? "" : String(saved));
+				onOpenChange(next);
+			}}
+		>
 			<DialogContent size="sm" showCloseButton>
 				<DialogHeader>
-					<DialogTitle>Add provider</DialogTitle>
+					<DialogTitle>
+						Spend limit for {provider?.name ?? "provider"}
+					</DialogTitle>
 					<DialogDescription>
-						Pick the kind of provider and give it a name. Runners sign in to it
-						on your machines; your own gateway serves chat from Tedix. Saving
-						creates a new runner policy revision.
+						Tedix stops sending calls here once this month's spend reaches the
+						limit. Leave it empty for no limit.
 					</DialogDescription>
 				</DialogHeader>
 				<form
 					className="grid gap-4"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (gateway) onGateway();
-						else onAdd({ templateKey, name });
+						if (valid) onSave(parsed);
 					}}
 				>
 					<label className="grid gap-1.5">
 						<Text role="label" weight="medium">
-							Provider type
+							US dollars a month
 						</Text>
-						<Select
-							value={templateKey}
-							onValueChange={(value) => setTemplateKey(String(value))}
-						>
-							<SelectTrigger aria-label="Provider type" size="sm">
-								<SelectValue>
-									{(value) =>
-										value === GATEWAY_CHOICE
-											? GATEWAY_CHOICE_LABEL
-											: (PROVIDER_TEMPLATES.find((t) => t.key === value)
-													?.label ?? String(value))
-									}
-								</SelectValue>
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value={GATEWAY_CHOICE}>
-									{GATEWAY_CHOICE_LABEL}
-								</SelectItem>
-								{PROVIDER_TEMPLATES.map((t) => (
-									<SelectItem key={t.key} value={t.key}>
-										{t.label}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-					</label>
-					{gateway && (
-						<Text role="caption" tone="secondary">
-							Chat calls go straight to your gateway with your key, so they show
-							in its own logs. Next, enter its address and key.
-						</Text>
-					)}
-					{!gateway && listed.length > 0 && (
-						<Text role="caption" tone="secondary">
-							{listed.length} models from models.dev will be listed, for example{" "}
-							{listed
-								.slice(0, 3)
-								.map((m) => m.name)
-								.join(", ")}
-							.
-						</Text>
-					)}
-					{!gateway && (
-						<label className="grid gap-1.5">
-							<Text role="label" weight="medium">
-								Name
+						<Input
+							size="sm"
+							inputMode="decimal"
+							autoFocus
+							placeholder="No spend limit"
+							value={limit}
+							onChange={(event) => setLimit(event.target.value)}
+						/>
+						{!valid && (
+							<Text role="caption" tone="error">
+								Enter an amount above zero, or leave it empty.
 							</Text>
-							<Input
-								size="sm"
-								value={name}
-								onChange={(event) => setName(event.target.value)}
-								placeholder="e.g. Team Codex"
-							/>
-						</label>
-					)}
+						)}
+					</label>
 					<DialogFooter>
 						<Button
 							type="button"
@@ -1295,10 +2349,139 @@ function AddProviderDialog({
 						<Button
 							type="submit"
 							size="sm"
-							disabled={busy || (!gateway && !name.trim())}
+							disabled={busy || !valid || (parsed ?? undefined) === saved}
+						>
+							{parsed === null && saved !== undefined
+								? "Remove limit"
+								: "Save limit"}
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function AddProviderDialog({
+	open,
+	kind,
+	onOpenChange,
+	busy,
+	onAdd,
+	catalogModels,
+}: {
+	catalogModels: ModelsDevModel[];
+	open: boolean;
+	kind: "subscription" | "local";
+	onOpenChange: (open: boolean) => void;
+	busy: boolean;
+	onAdd: (input: { templateKey: string; name: string }) => void;
+}) {
+	const templates = PROVIDER_TEMPLATES.filter((t) => t.provider.kind === kind);
+	const [templateKey, setTemplateKey] = useState("");
+	const [name, setName] = useState("");
+	const template = templates.find((t) => t.key === templateKey) ?? templates[0];
+	const listed = template
+		? catalogModels.filter(
+				(m) => m.provider === modelsDevProviderFor(template.provider),
+			)
+		: [];
+	return (
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (next) {
+					setTemplateKey("");
+					setName("");
+				}
+				onOpenChange(next);
+			}}
+		>
+			<DialogContent size="sm" showCloseButton>
+				<DialogHeader>
+					<DialogTitle>
+						{kind === "local" ? "Add a local model" : "Add a subscription"}
+					</DialogTitle>
+					<DialogDescription>
+						{kind === "local"
+							? "OpenCode runs the model on your own machines. Pick where it gets its model and give it a name."
+							: "Runners sign in to the plan on your machines; Tedix never holds the login. Pick the plan and give it a name."}
+					</DialogDescription>
+				</DialogHeader>
+				<form
+					className="grid gap-4"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (template) onAdd({ templateKey: template.key, name });
+					}}
+				>
+					<label className="grid gap-1.5">
+						<Text role="label" weight="medium">
+							{kind === "local" ? "Model source" : "Plan"}
+						</Text>
+						<Select
+							value={template?.key ?? ""}
+							onValueChange={(value) => setTemplateKey(String(value))}
+						>
+							<SelectTrigger
+								aria-label={kind === "local" ? "Model source" : "Plan"}
+								size="sm"
+							>
+								<SelectValue>
+									{(value) =>
+										templates.find((t) => t.key === value)?.label ??
+										String(value)
+									}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								{templates.map((t) => (
+									<SelectItem key={t.key} value={t.key}>
+										{t.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</label>
+					{listed.length > 0 && (
+						<Text role="caption" tone="secondary">
+							{listed.length} models from models.dev will be listed, for example{" "}
+							{listed
+								.slice(0, 3)
+								.map((m) => m.name)
+								.join(", ")}
+							.
+						</Text>
+					)}
+					<label className="grid gap-1.5">
+						<Text role="label" weight="medium">
+							Name
+						</Text>
+						<Input
+							size="sm"
+							value={name}
+							onChange={(event) => setName(event.target.value)}
+							placeholder={
+								kind === "local" ? "e.g. Studio Mac" : "e.g. Team Codex"
+							}
+						/>
+					</label>
+					<DialogFooter>
+						<Button
+							type="button"
+							size="sm"
+							variant="ghost"
+							onClick={() => onOpenChange(false)}
+						>
+							Cancel
+						</Button>
+						<Button
+							type="submit"
+							size="sm"
+							disabled={busy || !template || !name.trim()}
 							loading={busy}
 						>
-							{gateway ? "Continue" : "Add provider"}
+							Add provider
 						</Button>
 					</DialogFooter>
 				</form>
