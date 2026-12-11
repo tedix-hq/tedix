@@ -119,6 +119,33 @@ describe.each(["d1", "postgres"] as const)("%s core store", (store) => {
 				expect(await readRuntimeBodyGeneration(db, missing)).toBeNull();
 			});
 
+			it("allows only one issuer to replace an observed generation", async () => {
+				const { db, record } = await fixture(kind);
+				const next = { ...generation, generationId: "generation-2" };
+				const results = await Promise.all([
+					armRuntimeBodyGeneration(db, record, generation, NOW, null),
+					armRuntimeBodyGeneration(db, record, next, NOW, null),
+				]);
+				expect(results.filter(Boolean)).toHaveLength(1);
+				const current = results[0] ? generation : next;
+				expect(await readRuntimeBodyGeneration(db, record)).toMatchObject({
+					bodyGenerationId: current.generationId,
+				});
+				const refresh = { ...generation, generationId: "generation-3" };
+				expect(
+					await armRuntimeBodyGeneration(
+						db,
+						record,
+						refresh,
+						LATER,
+						current.generationId,
+					),
+				).toBe(true);
+				expect(await readRuntimeBodyGeneration(db, record)).toMatchObject({
+					bodyGenerationId: refresh.generationId,
+				});
+			});
+
 			it("arms and replaces a generation, resetting its heartbeat and credentials", async () => {
 				const { db, record } = await fixture(kind);
 				expect(

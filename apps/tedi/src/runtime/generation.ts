@@ -187,9 +187,17 @@ async function armGenerationRecord(
 	db: TediGenerationDb,
 	record: RuntimeBodyGenerationRecord,
 	generation: RuntimeBodyGeneration,
+	expectedGenerationId?: string | null,
 ): Promise<boolean> {
 	const store = await safeStore(
-		() => armRuntimeBodyGeneration(db, record, generation, nowIso()),
+		() =>
+			armRuntimeBodyGeneration(
+				db,
+				record,
+				generation,
+				nowIso(),
+				expectedGenerationId,
+			),
 		false,
 	);
 	return store.ok && store.value;
@@ -273,11 +281,14 @@ export async function verifyArmedBodyGeneration(
 
 export function attachBodyGenerationHeaders(
 	headers: Headers,
-	generation: RuntimeBodyGeneration,
+	generation: RuntimeBodyGeneration | null,
 ): Headers {
-	if (generation.token) {
+	if (generation?.token && isUnexpired(generation.tokenExpiresAt)) {
 		headers.set(BODY_GENERATION_ID_HEADER, generation.generationId);
 		headers.set(BODY_GENERATION_TOKEN_HEADER, generation.token);
+	} else {
+		headers.delete(BODY_GENERATION_ID_HEADER);
+		headers.delete(BODY_GENERATION_TOKEN_HEADER);
 	}
 	return headers;
 }
@@ -291,6 +302,28 @@ export function attachBodyGenerationSecrets<
 	tediConfig.secrets.TEDIX_BODY_GENERATION_EXPIRES_AT =
 		generation.tokenExpiresAt;
 	return tediConfig;
+}
+
+async function createGeneration(params: {
+	bodyKind: TediBodyKind;
+	externalId: string;
+	record: RuntimeBodyGenerationRecord;
+	tokenTtlMs?: number;
+}): Promise<RuntimeBodyGeneration> {
+	const now = new Date();
+	const credential = await createTediBodyGenerationCredential({
+		now,
+		tokenTtlMs: params.tokenTtlMs ?? DEFAULT_BODY_GENERATION_TTL_MS,
+	});
+	return {
+		...credential,
+		bodyKind: params.bodyKind,
+		externalId: params.externalId,
+		issuedAt: nowIso(now),
+		status: "armed",
+		tediId: params.record.tediId,
+		trackingEnabled: false,
+	};
 }
 
 export class RuntimeGeneration {
@@ -408,19 +441,7 @@ export class RuntimeGeneration {
 			}
 		}
 
-		const issuedAt = nowIso();
-		const credential = await createTediBodyGenerationCredential({
-			tokenTtlMs: this.params.tokenTtlMs ?? DEFAULT_BODY_GENERATION_TTL_MS,
-		});
-		const generation: RuntimeBodyGeneration = {
-			...credential,
-			bodyKind: this.params.bodyKind,
-			externalId: this.params.externalId,
-			issuedAt,
-			status: "armed",
-			tediId: this.params.record.tediId,
-			trackingEnabled: false,
-		};
+		const generation = await createGeneration(this.params);
 		generation.trackingEnabled = await armGenerationRecord(
 			this.params.db,
 			this.params.record,
@@ -495,9 +516,33 @@ export class RuntimeGeneration {
 export async function armAgentGeneration(params: {
 	db: TediGenerationDb;
 	externalId: string;
-	record: RuntimeBodyGenerationRecord;
-}): Promise<RuntimeBodyGeneration> {
-	return new RuntimeGeneration({ ...params, bodyKind: "agent" }).arm({
-		requireToken: true,
-	});
+	record: Extract<RuntimeBodyGenerationRecord, { kind: "tedi" }>;
+}): Promise<RuntimeBodyGeneration | null> {
+	const { db, record } = params;
+	const store = await safeStore(() => readGenerationRow(db, record), null);
+	if (!store.ok || !store.value) return null;
+	const row = store.value;
+	const cacheKey = generationCacheKey(record);
+	if (row.bodyGenerationKind === "agent" && isReusableGeneration(row)) {
+		// A cold isolate has no plaintext token. Leave the live generation
+		// in place so another isolate can still present its proof.
+		const cached = getCachedGeneration(cacheKey, { requireToken: true });
+		return cached?.generationId === row.bodyGenerationId &&
+			cached.tokenHash === row.bodyGenerationTokenHash
+			? applyGenerationRow(cached, row)
+			: null;
+	}
+
+	const generation = await createGeneration({ ...params, bodyKind: "agent" });
+	// If another request has already armed a replacement, this token was
+	// never current and must not be sent to the runtime.
+	generation.trackingEnabled = await armGenerationRecord(
+		db,
+		record,
+		generation,
+		row.bodyGenerationId,
+	);
+	if (!generation.trackingEnabled) return null;
+	setCachedGeneration(cacheKey, generation);
+	return generation;
 }

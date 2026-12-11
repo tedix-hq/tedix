@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import { tedis } from "../schema/tedis";
@@ -64,6 +64,7 @@ export async function armRuntimeBodyGeneration(
 	record: RuntimeBodyGenerationRecord,
 	generation: RuntimeBodyGenerationWrite,
 	now: string,
+	expectedGenerationId?: string | null,
 ): Promise<boolean> {
 	const table = coreTable(
 		db,
@@ -82,7 +83,16 @@ export async function armRuntimeBodyGeneration(
 			updatedAt:
 				record.kind === "workstationLease" ? now : sql`CURRENT_TIMESTAMP`,
 		})
-		.where(eq(table.id, record.id))
+		.where(
+			and(
+				eq(table.id, record.id),
+				expectedGenerationId === null
+					? isNull(table.bodyGenerationId)
+					: expectedGenerationId === undefined
+						? undefined
+						: eq(table.bodyGenerationId, expectedGenerationId),
+			),
+		)
 		.returning({ id: table.id });
 	return rows.length > 0;
 }

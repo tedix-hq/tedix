@@ -490,7 +490,7 @@ describe("WorkstationGeneration", () => {
 });
 
 describe("agent generation without a body launcher", () => {
-	it("reuses only a D1-current credential and forwards the armed proof", async () => {
+	it("forwards the current proof, preserves a live proof from another isolate, and refreshes it after expiry", async () => {
 		const db = createMockD1();
 		const params = {
 			db,
@@ -501,7 +501,9 @@ describe("agent generation without a body launcher", () => {
 				tediId: "agent-generation-fixture",
 			},
 		};
+		db.setFirstRow({ bodyGenerationId: null });
 		const first = await armAgentGeneration(params);
+		if (!first) throw new Error("Expected an armed agent generation");
 		expect(first.bodyKind).toBe("agent");
 		expect(first.trackingEnabled).toBe(true);
 		expect(first.token).toBeTruthy();
@@ -512,22 +514,48 @@ describe("agent generation without a body launcher", () => {
 			bodyGenerationTokenExpiresAt: first.tokenExpiresAt,
 			bodyGenerationTokenHash: first.tokenHash,
 		});
-		expect((await armAgentGeneration(params)).generationId).toBe(
+		expect((await armAgentGeneration(params))?.generationId).toBe(
 			first.generationId,
 		);
 		expect(db.runs).toHaveLength(1);
 		const headers = attachBodyGenerationHeaders(new Headers(), first);
 		expect(headers.get("X-Tedix-Body-Generation-Id")).toBe(first.generationId);
 		expect(headers.get("X-Tedix-Body-Generation-Token")).toBe(first.token);
-		db.setFirstRow({
+		const otherIsolate = {
 			bodyGenerationId: "replacement-generation",
-			bodyGenerationStatus: "armed",
+			bodyGenerationKind: "agent" as const,
+			bodyGenerationStatus: "armed" as const,
 			bodyGenerationTokenExpiresAt: first.tokenExpiresAt,
 			bodyGenerationTokenHash: first.tokenHash,
+		};
+		db.setFirstRow(otherIsolate);
+		const unknownProof = await armAgentGeneration(params);
+		expect(unknownProof).toBeNull();
+		attachBodyGenerationHeaders(headers, unknownProof);
+		expect(headers.has("X-Tedix-Body-Generation-Id")).toBe(false);
+		expect(headers.has("X-Tedix-Body-Generation-Token")).toBe(false);
+		expect(db.runs).toHaveLength(1);
+
+		db.setFirstRow({
+			...otherIsolate,
+			bodyGenerationTokenExpiresAt: "2000-01-01T00:00:00.000Z",
 		});
 		const replacement = await armAgentGeneration(params);
-		expect(replacement.generationId).not.toBe(first.generationId);
-		expect(replacement.token).not.toBe(first.token);
+		expect(replacement?.generationId).toBeTruthy();
+		expect(replacement?.generationId).not.toBe(otherIsolate.bodyGenerationId);
+		expect(replacement?.token).not.toBe(first.token);
 		expect(db.runs).toHaveLength(2);
+	});
+
+	it("does not forward a candidate when another request wins issuance", async () => {
+		const db = createMockD1({ changes: 0 });
+		db.setFirstRow({ bodyGenerationId: null });
+		await expect(
+			armAgentGeneration({
+				db,
+				externalId: "racing-agent",
+				record: { kind: "tedi", id: "racing-agent", tediId: "racing-agent" },
+			}),
+		).resolves.toBeNull();
 	});
 });
