@@ -605,12 +605,13 @@ function ReadinessStatus({ state }: { state?: WorkItemReadiness }) {
 	return <span className="text-kumo-subtle">Not evaluated</span>;
 }
 
-function WorkItemStatusSummary({
+export function WorkItemStatusSummary({
 	disposition,
 	accountableOwnerType,
 	accountableOwnerId,
 	principalNames,
 	readiness,
+	requirements: { requiredCapabilities, requiredAuthorities },
 	needsExecutor,
 	readyForRunner,
 	acceptAction,
@@ -634,6 +635,7 @@ function WorkItemStatusSummary({
 		ready: boolean;
 		reasons: Array<{ detail: string }>;
 	};
+	requirements: Pick<WorkItem, "requiredCapabilities" | "requiredAuthorities">;
 	needsExecutor?: boolean;
 	readyForRunner?: boolean;
 	acceptAction?: ReactNode;
@@ -654,10 +656,10 @@ function WorkItemStatusSummary({
 			: owner.split(/\s+/)[0]!;
 	// Say what is still needed, such as a second person's approval, unless the
 	// reason only names the missing authority.
-	const approvalReason = readiness?.reasons[0]?.detail;
+	const readinessDetail = readiness?.reasons[0]?.detail;
 	const approvalDetail =
-		approvalReason && !/^Missing approval \S+$/.test(approvalReason)
-			? approvalReason
+		readinessDetail && !/^Missing approval \S+$/.test(readinessDetail)
+			? readinessDetail
 			: null;
 	return (
 		<Surface
@@ -717,14 +719,38 @@ function WorkItemStatusSummary({
 				</div>
 			) : disposition === "accepted" ? (
 				<Text as="p" tone="secondary">
-					{needsExecutor
+					{needsExecutor && !readinessDetail
 						? OS_COPY.work.needsExecutor
 						: readyForRunner && readiness?.ready
 							? OS_COPY.work.queuedForRunner
 							: readiness?.ready
 								? OS_COPY.work.ready
-								: OS_COPY.work.waitingNextStep}
+								: (readinessDetail ?? OS_COPY.work.waitingNextStep)}
 				</Text>
+			) : null}
+			{requiredCapabilities.length || requiredAuthorities.length ? (
+				<dl className="m-0 grid gap-2">
+					{requiredCapabilities.length > 0 && (
+						<div>
+							<Text as="dt" role="label" tone="secondary">
+								Required capabilities
+							</Text>
+							<Text as="dd" className="m-0 wrap-anywhere">
+								{requiredCapabilities.join(", ")}
+							</Text>
+						</div>
+					)}
+					{requiredAuthorities.length > 0 && (
+						<div>
+							<Text as="dt" role="label" tone="secondary">
+								Required authorities
+							</Text>
+							<Text as="dd" className="m-0 wrap-anywhere">
+								{requiredAuthorities.join(", ")}
+							</Text>
+						</div>
+					)}
+				</dl>
 			) : null}
 			{completeAction}
 			{escalatedReviewAction}
@@ -1651,6 +1677,7 @@ export function WorkItemPage({
 				accountableOwnerId={item.accountableOwnerId}
 				principalNames={principalNames}
 				readiness={readiness.data}
+				requirements={item}
 				needsExecutor={
 					item.workKind === "coding" &&
 					!item.executorId &&

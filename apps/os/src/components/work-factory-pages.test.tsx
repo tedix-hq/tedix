@@ -1,6 +1,30 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vite-plus/test";
-import { EvidenceReference } from "./work-factory-pages";
+import { EvidenceReference, WorkItemStatusSummary } from "./work-factory-pages";
+
+it("explains the executor wait alongside the required capabilities and authorities", () => {
+	const html = renderToStaticMarkup(
+		<WorkItemStatusSummary
+			disposition="accepted"
+			accountableOwnerId={null}
+			needsExecutor
+			readiness={{
+				state: "capability_blocked",
+				ready: false,
+				reasons: [{ detail: "Waiting for an executor with browser.read" }],
+			}}
+			requirements={{
+				requiredCapabilities: ["browser.read", "repo.read"],
+				requiredAuthorities: ["release:approve"],
+			}}
+		/>,
+	);
+	expect(html).toContain("Waiting for an executor with browser.read");
+	expect(html).toContain("Required capabilities");
+	expect(html).toContain("browser.read, repo.read");
+	expect(html).toContain("Required authorities");
+	expect(html).toContain("release:approve");
+});
 
 it.each([
 	"javascript:alert(1)",
