@@ -1266,6 +1266,20 @@ export function setProviderSpendLimit(
 	});
 }
 
+/** Turn the owner's standing approval of coding Work on an own key or gateway on or off. */
+export function setProviderUseForCodingWork(
+	policy: OrganizationRunnerPolicy,
+	providerId: string,
+	on: boolean,
+) {
+	return withProviders(policy, (providers) => {
+		const provider = providers[providerId];
+		if (!provider) throw new Error("That provider no longer exists.");
+		const { useForCodingWork: _old, ...rest } = provider;
+		providers[providerId] = on ? { ...rest, useForCodingWork: true } : rest;
+	});
+}
+
 export function removeProvider(
 	policy: OrganizationRunnerPolicy,
 	providerId: string,
@@ -1397,6 +1411,13 @@ export function diffRunnerProviders(
 				provider.monthlySpendLimitUsd === undefined
 					? `${provider.name}: removed spend limit`
 					: `${provider.name}: spend limit $${provider.monthlySpendLimitUsd} a month`,
+			);
+		if (
+			(was.useForCodingWork === true) !==
+			(provider.useForCodingWork === true)
+		)
+			lines.push(
+				`${provider.name}: ${provider.useForCodingWork ? "used for coding Work without asking each time" : "coding Work asks for approval again"}`,
 			);
 		if (was.enabled !== provider.enabled)
 			lines.push(

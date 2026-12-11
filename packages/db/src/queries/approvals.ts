@@ -1713,6 +1713,30 @@ export async function findPendingAgentToolApproval(
 	return row;
 }
 
+/** Cancel one still-pending request that can no longer run. */
+export async function cancelPendingApprovalRequest(
+	db: DbClient,
+	input: { id: string; organizationId: string; resolution: string },
+): Promise<boolean> {
+	const table = coreTable(db, d1TediApprovalRequests);
+	const rows = await db
+		.update(table)
+		.set({
+			status: "cancelled",
+			resolvedAt: new Date().toISOString(),
+			resolution: input.resolution,
+		})
+		.where(
+			and(
+				eq(table.id, input.id),
+				eq(table.orgId, input.organizationId),
+				eq(table.status, "pending"),
+			),
+		)
+		.returning({ id: table.id });
+	return rows.length === 1;
+}
+
 /**
  * Move a still-pending agent request to the agent's current Attempt and Work
  * revision. The stored call, and so what approving runs, stays the same.

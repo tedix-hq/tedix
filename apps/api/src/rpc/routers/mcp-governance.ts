@@ -23,6 +23,7 @@ import {
 	getApprovalRequestById,
 	consumeHomeToolApprovalCall,
 	consumeOwnerToolApproval,
+	cancelPendingApprovalRequest,
 	findPendingAgentToolApproval,
 	findPendingOwnerToolApproval,
 	getApprovalAnchor,
@@ -30,7 +31,10 @@ import {
 	resolveApprovalRequest,
 } from "@tedix/db/queries/approvals";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
-import { findAgentApprovalWork } from "@tedix/db/queries/work-items/attempts";
+import {
+	findAgentApprovalWork,
+	getRecordedWorkItemAttempt,
+} from "@tedix/db/queries/work-items/attempts";
 import { getScopedWorkItem } from "@tedix/db/queries/work-items/factory-state";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import {
@@ -187,6 +191,12 @@ const serviceOs = mcpGovernanceOs.use(withServiceAuth);
 const authOs = mcpGovernanceOs.use(withAuth);
 const RESERVED_SKILL_NAMESPACES = new Set(["tedi", "home", "kernel", "os"]);
 const RUNNABLE_SKILL_STATES = new Set(["active", "proven", "crystallized"]);
+const LIVE_ATTEMPT_STATES = new Set([
+	"queued",
+	"running",
+	"waiting",
+	"retrying",
+]);
 
 /** withServiceAuth leaves the organization to the gateway's X-Tedix-Org-Id. */
 async function assertGatewayOrganization(
@@ -2378,7 +2388,7 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 				requestingWorkVersion !== undefined &&
 				requestingWorkScopeDigest
 			) {
-				const open = await findPendingAgentToolApproval(context.db, {
+				let open = await findPendingAgentToolApproval(context.db, {
 					organizationId: input.organizationId,
 					workItemId,
 					principalId: input.requestingAgent.principalId,
@@ -2386,6 +2396,35 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 					toolId: input.toolId,
 					now,
 				});
+				// A call bound to an Attempt that has ended can never run, so its
+				// card no longer blocks this Attempt: cancel it and ask afresh.
+				const earlierArgs = (open?.payload as Record<string, unknown>)?.args as
+					| Record<string, unknown>
+					| undefined;
+				const earlierAttemptId = earlierArgs?.attemptId;
+				if (
+					open &&
+					typeof earlierAttemptId === "string" &&
+					earlierAttemptId !== input.args.attemptId
+				) {
+					const earlier = await getRecordedWorkItemAttempt(context.db, {
+						orgId: input.organizationId,
+						workItemId,
+						attemptId: earlierAttemptId,
+					});
+					if (
+						!earlier ||
+						!LIVE_ATTEMPT_STATES.has(earlier.runtimeState) ||
+						(earlier.expiresAt !== null && earlier.expiresAt <= now)
+					) {
+						await cancelPendingApprovalRequest(context.db, {
+							id: open.id,
+							organizationId: input.organizationId,
+							resolution: `Superseded: Attempt ${earlierAttemptId} ended, so this call can no longer run.`,
+						});
+						open = undefined;
+					}
+				}
 				const stored = open?.payload as Record<string, unknown> | undefined;
 				if (
 					open &&

@@ -92,6 +92,7 @@ import {
 	setProviderEnabled,
 	setProviderKey,
 	setProviderSpendLimit,
+	setProviderUseForCodingWork,
 	setTedixCredits,
 } from "@/lib/runner-policy";
 import { isRevisionConflict } from "@/lib/use-os-preferences";
@@ -456,6 +457,9 @@ export function CodingModelsApp() {
 									onLimit={(limit) =>
 										commit(() => setProviderSpendLimit(policy, id, limit))
 									}
+									onUseForCodingWork={(on) =>
+										commit(() => setProviderUseForCodingWork(policy, id, on))
+									}
 									onTest={async () => {
 										const model = Object.keys(provider.models).find(
 											(id) => !provider.models[id]?.hidden,
@@ -515,6 +519,9 @@ export function CodingModelsApp() {
 									}
 									onLimit={(limit) =>
 										commit(() => setProviderSpendLimit(policy, id, limit))
+									}
+									onUseForCodingWork={(on) =>
+										commit(() => setProviderUseForCodingWork(policy, id, on))
 									}
 									onTest={async () => {
 										const test = await osApi.dispatcherHealth.testProviderKey({
@@ -856,6 +863,7 @@ function ProviderKeyPanel({
 	onReplace,
 	onRemove,
 	onLimit,
+	onUseForCodingWork,
 	onTest,
 	onEnableModels,
 }: {
@@ -875,6 +883,7 @@ function ProviderKeyPanel({
 	onReplace: () => void;
 	onRemove: () => void;
 	onLimit: (limitUsd: number | null) => void;
+	onUseForCodingWork: (on: boolean) => void;
 	/** One short call through the provider; lists the models it can use. */
 	onTest: () => Promise<{ status: ProviderTestStatus; models: string[] }>;
 	onEnableModels: (models: string[]) => void;
@@ -927,6 +936,26 @@ function ProviderKeyPanel({
 						? `${absoluteTime(spend.lastErrorAt)} (${spend.lastErrorModel ?? "unknown model"})`
 						: "none recorded"}
 				</Text>
+			)}
+			{(gateway || key?.vendor === "aws-bedrock") && (
+				<div className="flex flex-wrap items-center justify-between gap-3">
+					<span className="grid max-w-prose">
+						<Text as="span" weight="medium">
+							Use for coding Work: {provider.useForCodingWork ? "on" : "off"}
+						</Text>
+						<Text as="span" role="caption" tone="secondary">
+							{provider.useForCodingWork
+								? `A runner working on a Work Item routed to ${provider.name} gets its temporary credential without asking you each time. The key must stay on, list the model and stay under its spend limit.`
+								: `Each coding run routed to ${provider.name} asks you to approve its temporary credential. Turn this on to decide once for this ${gateway ? "gateway" : "key"}.`}
+						</Text>
+					</span>
+					<Switch
+						aria-label={`Use ${provider.name} for coding Work`}
+						checked={provider.useForCodingWork === true}
+						disabled={!canEdit || busy}
+						onCheckedChange={(checked) => onUseForCodingWork(checked === true)}
+					/>
+				</div>
 			)}
 			{canEdit && (
 				<div className="flex flex-wrap items-center gap-2">

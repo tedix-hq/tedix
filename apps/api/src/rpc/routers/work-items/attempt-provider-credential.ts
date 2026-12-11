@@ -69,6 +69,15 @@ export const issueAttemptProviderCredentialProcedure =
 				context.db,
 				workItem.orgId,
 			);
+			// The owner decides once per key or gateway, not per Attempt.
+			const chosen = Object.hasOwn(providers, input.provider)
+				? providers[input.provider]
+				: undefined;
+			if (chosen && chosen.useForCodingWork !== true)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					`${chosen.name} is not turned on for coding Work. An organization owner can turn on "Use for coding Work" for it on Settings > Providers.`,
+				);
 			if (input.provider.startsWith("gateway/")) {
 				const gateway = gatewayCodingRoute(
 					providers,

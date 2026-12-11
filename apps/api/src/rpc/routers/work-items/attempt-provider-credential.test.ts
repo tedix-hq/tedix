@@ -43,6 +43,7 @@ const key = {
 	kind: "api_key",
 	enabled: true,
 	billing: "Your own AWS account",
+	useForCodingWork: true,
 	apiKey: {
 		vendor: "aws-bedrock",
 		region: "us-east-1",
@@ -116,11 +117,20 @@ describe("own-key credentials for an Attempt", () => {
 		);
 	});
 
-	it("refuses another executor and an Attempt routed elsewhere before reading the key", async () => {
+	it("refuses another executor, an Attempt routed elsewhere and a key not turned on for coding before reading the key", async () => {
 		const as = fixture({ modelProvider: "amazon-bedrock", model: "x" });
 		await expect(call(as("other"))).rejects.toThrow();
 		await expect(call(as("runner"))).rejects.toThrow(
 			"This Attempt was not routed to key/aws-bedrock",
+		);
+		const routed = fixture({
+			modelProvider: "key/aws-bedrock",
+			model: "us.amazon.nova-micro-v1:0",
+		});
+		const { useForCodingWork: _on, ...off } = key;
+		mocks.providers.mockResolvedValue({ "key/aws-bedrock": off });
+		await expect(call(routed("runner"))).rejects.toThrow(
+			'turn on "Use for coding Work"',
 		);
 		expect(mocks.secret).not.toHaveBeenCalled();
 		expect(mocks.session).not.toHaveBeenCalled();
@@ -137,6 +147,7 @@ describe("own-key credentials for an Attempt", () => {
 				kind: "gateway",
 				enabled: true,
 				billing: "Your own gateway",
+				useForCodingWork: true,
 				monthlySpendLimitUsd: 50,
 				gateway: {
 					type: "openai-compatible",

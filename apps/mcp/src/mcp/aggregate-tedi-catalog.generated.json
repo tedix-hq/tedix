@@ -9340,6 +9340,9 @@
 											"exclusiveMinimum": 0,
 											"maximum": 10000000
 										},
+										"useForCodingWork": {
+											"type": "boolean"
+										},
 										"apiKey": {
 											"type": "object",
 											"properties": {

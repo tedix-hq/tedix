@@ -826,6 +826,12 @@ export const runnerProviderSchema = z
 		billing: z.string().trim().min(1).max(200),
 		/** Spend this provider may use in a month, in US dollars. */
 		monthlySpendLimitUsd: z.number().positive().max(10_000_000).optional(),
+		/**
+		 * The owner's standing decision for an own key or gateway: a runner
+		 * holding a live Attempt routed here gets its credential without asking
+		 * for approval each time. The key, model and spend checks still apply.
+		 */
+		useForCodingWork: z.boolean().optional(),
 		/** Settings of an `api_key` provider. */
 		apiKey: RunnerProviderApiKeySchema.optional(),
 		/** Settings of a `gateway` provider. */
