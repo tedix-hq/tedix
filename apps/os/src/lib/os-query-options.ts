@@ -2235,6 +2235,11 @@ export const catalogAppChangelogQueryOptions = (catalogAppId: string) =>
 export const appDetailQueryOptions = (appId: string) =>
 	osQuery.apps.getByIdWithTools.queryOptions({ input: { appId } });
 
+export const appEffectiveConfigQueryOptions = (appId: string) =>
+	osQuery.controlPlane.getEffectiveAppConfig.queryOptions({
+		input: { appId },
+	});
+
 export const appConfigVersionsQueryOptions = (appId: string) =>
 	osQuery.apps.listConfigVersions.queryOptions({ input: { appId } });
 

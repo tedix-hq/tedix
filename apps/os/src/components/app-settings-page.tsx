@@ -27,6 +27,7 @@ import { FormSelect } from "@/components/forms/form-select";
 import { FormTextarea } from "@/components/forms/form-textarea";
 import { AppGatewayMembership } from "@/components/app-gateway-membership";
 import { AppConfigVersions } from "@/components/app-config-versions";
+import { AppEffectiveConfig } from "@/components/app-effective-config";
 import { AppImageUpload } from "@/components/app-image-upload";
 import { SecretAdapterUsage } from "@/components/app-adapter-secret-usage";
 import { mcpEndpointUrl } from "@/components/app-detail";
@@ -226,6 +227,9 @@ function AppSettings({ appId }: { appId: string }) {
 				<TabsList aria-label="App settings tabs" variant="line">
 					<TabsTrigger value="general">General</TabsTrigger>
 					<TabsTrigger value="config-versions">Config versions</TabsTrigger>
+					<TabsTrigger value="effective-config">
+						Effective configuration
+					</TabsTrigger>
 				</TabsList>
 				<TabsContent key={appId} value="general" className="pt-4" keepMounted>
 					<SettingsSectionLayout
@@ -275,6 +279,9 @@ function AppSettings({ appId }: { appId: string }) {
 				</TabsContent>
 				<TabsContent value="config-versions" className="pt-4">
 					<AppConfigVersions key={appId} app={app} canManage={canManage} />
+				</TabsContent>
+				<TabsContent value="effective-config" className="pt-4">
+					<AppEffectiveConfig key={appId} appId={appId} />
 				</TabsContent>
 			</Tabs>
 		</Grid>
