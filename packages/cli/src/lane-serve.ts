@@ -2195,6 +2195,21 @@ function retainsInterruptedWork(receipt: Receipt): boolean {
 			: !!receipt.retainedAttemptId && receipt.admissionState !== "unknown")
 	);
 }
+/** How long a failed run's checkout waits for the retry that reuses it. */
+const RETRY_CHECKOUT_MS = 24 * 60 * 60_000;
+/**
+ * A failed or rejected Attempt leaves its Work open, and the next try reuses
+ * its checkout. In the 24 h to 11 Dec 2026 dispatchers removed such checkouts
+ * right after settling and logged 39 retries provisioning a fresh worktree.
+ */
+function awaitsRetry(receipt: Receipt): boolean {
+	return (
+		receipt.phase === "settled" &&
+		(receipt.outcome === "failed" || receipt.outcome === "rejected") &&
+		receipt.retentionSettledAt !== undefined &&
+		Date.now() - receipt.retentionSettledAt < RETRY_CHECKOUT_MS
+	);
+}
 /** A resumed run needs time to renew its lease before the lease runs out. */
 const RESTART_RESUME_MIN_LEASE_MS = 30_000;
 /**
@@ -2585,7 +2600,7 @@ export function retainedLaneWorktree(
 		externalSessionKey?: string | null;
 		metadata?: Record<string, unknown> | null;
 	}>,
-	onMissing?: (repo: string) => void,
+	onMissing?: (repo: string, attemptId: string) => void,
 	hasRepository = (repo: string) => existsSync(join(repo, ".git")),
 ) {
 	// A rejected Attempt is a run that ended incomplete (its push refused, a
@@ -2627,7 +2642,7 @@ export function retainedLaneWorktree(
 				!existsSync(row.repo) ||
 				(!row.repoFree && !hasRepository(row.repo))
 			) {
-				onMissing?.(row.repo);
+				onMissing?.(row.repo, attemptId);
 				return false;
 			}
 			return true;
@@ -4745,6 +4760,8 @@ export class LaneDispatcher {
 	private passRules?: { pass: number; rules: Promise<RunRules> };
 	private receipts = new Map<string, { stamp: string; row: Receipt }>();
 	private reportedInvalidReceipts = new Set<string>();
+	/** Missing checkouts already logged, by Attempt and path, once per loss. */
+	private reportedMissingCheckouts = new Set<string>();
 	private releasedAttempts = new Map<string, Receipt>();
 	private cleanupCursor = 0;
 	private orphanCursor = 0;
@@ -7609,8 +7626,9 @@ export class LaneDispatcher {
 		renameSync(`${path}.tmp`, path);
 	}
 	/**
-	 * Keeps `runs/` under the configured cap by evicting the oldest removable
-	 * checkouts first. Runs a receipt still protects, live process groups and
+	 * Keeps `runs/` under the configured cap by evicting removable checkouts,
+	 * settled ones oldest first and those a retry may reuse last. Runs a
+	 * receipt still protects, live process groups and
 	 * checkouts with unpushed commits count toward the total. Protected
 	 * checkouts can keep usage above the cap until they are safe to remove.
 	 */
@@ -7643,6 +7661,8 @@ export class LaneDispatcher {
 			itemId: string;
 			at: number;
 			size: number;
+			/** A retry may reuse it; evicted only after every settled folder. */
+			retry: boolean;
 			remove: (refused: (reason: string) => void) => Promise<void>;
 		}> = [];
 		const held = new Map<string, { itemId: string; reason: string }>();
@@ -7686,6 +7706,7 @@ export class LaneDispatcher {
 						itemId: row.itemId,
 						at,
 						size,
+						retry: !this.checkoutCleanupReady(row),
 						// Earlier tries of this revision left sibling checkouts no
 						// receipt names; under the cap they are evicted the same way.
 						remove: async (refused) => {
@@ -7731,6 +7752,7 @@ export class LaneDispatcher {
 						itemId,
 						at,
 						size,
+						retry: false,
 						remove: async (refused) => {
 							await this.cleanupUnreferencedCheckouts(
 								run,
@@ -7751,6 +7773,7 @@ export class LaneDispatcher {
 					itemId,
 					at,
 					size,
+					retry: false,
 					remove: (refused) =>
 						this.cleanupOrphanRun(run, itemId, true, refused),
 				});
@@ -7758,12 +7781,13 @@ export class LaneDispatcher {
 		}
 		this.saveRunSizes(names);
 		if (total <= cap) return;
+		const retries = candidates.filter((candidate) => candidate.retry).length;
 		this.log(
 			"checkout-cap",
 			undefined,
-			`runs/ holds ${(total / 1024 ** 3).toFixed(1)} GB, above the ${(cap / 1024 ** 3).toFixed(1)} GB retained-checkout cap; ${candidates.length} of ${names.length} run folders may be evicted, oldest first`,
+			`runs/ holds ${(total / 1024 ** 3).toFixed(1)} GB, above the ${(cap / 1024 ** 3).toFixed(1)} GB retained-checkout cap; ${candidates.length} of ${names.length} run folders may be evicted, settled ones oldest first, then the ${retries} a retry may reuse`,
 		);
-		candidates.sort((a, b) => a.at - b.at);
+		candidates.sort((a, b) => Number(a.retry) - Number(b.retry) || a.at - b.at);
 		for (const candidate of candidates) {
 			if (this.stopping || total <= cap) break;
 			if (
@@ -10809,7 +10833,7 @@ export class LaneDispatcher {
 			mkdirSync(dir, { recursive: true, mode: 0o700 });
 			// A checkout evicted to free disk left its work under a Git ref.
 			const evicted: string[] = [];
-			const missing: string[] = [];
+			const missing: Array<{ repo: string; attemptId: string }> = [];
 			// Checkouts from before main's history was replaced; never resumed.
 			const replaced: string[] = [];
 			if (
@@ -10825,8 +10849,8 @@ export class LaneDispatcher {
 						this.directory,
 						item.id,
 						history.data,
-						(repo) => {
-							missing.push(repo);
+						(repo, attemptId) => {
+							missing.push({ repo, attemptId });
 						},
 						this.deps.hasRepository,
 					);
@@ -10872,10 +10896,15 @@ export class LaneDispatcher {
 					item.id,
 					`Retained run checkout ${previousLane?.repo} stopped inside an unfinished Git operation and is left untouched; provisioning a fresh worktree`,
 				);
-			for (const repo of missing) {
+			for (const { repo, attemptId } of missing) {
 				if (basename(repo) === "task") continue;
 				const ref = await this.deps.evictedWork(this.options.repo, repo);
 				if (ref) evicted.push(ref);
+				// A preparation that stops before launch leaves the receipt naming
+				// the same gone checkout; each later try is not a new loss.
+				const loss = `${attemptId}:${repo}`;
+				if (this.reportedMissingCheckouts.has(loss)) continue;
+				this.reportedMissingCheckouts.add(loss);
 				this.log(
 					"run-folder-missing",
 					item.id,
@@ -13703,14 +13732,17 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 	 * A checkout may be removed once its run is terminal, admission is resolved,
 	 * proof collection and reporting finished, and no live process owns it.
 	 * Terminal Attempts save remaining work in Git refs before removal. Cap
-	 * pressure may also evict a checkout retained for a retry (`retained`).
+	 * pressure may also evict a checkout retained for a retry (`retained`),
+	 * including a failed run's checkout kept for the next try.
 	 */
 	private checkoutCleanupReady(receipt: Receipt, retained = false): boolean {
 		return (
 			["settled", "deferred", "failed"].includes(receipt.phase) &&
 			(retained ||
 				(receipt.outcome === "expired" && !receipt.transportInterrupted) ||
-				(!retainsInterruptedWork(receipt) && !hasRetiredQuestion(receipt))) &&
+				(!retainsInterruptedWork(receipt) &&
+					!hasRetiredQuestion(receipt) &&
+					!awaitsRetry(receipt))) &&
 			receipt.admissionState !== "unknown" &&
 			// An expired Attempt cannot report its result. If its checkout is
 			// evicted, a fresh Attempt restores the saved work from the Git ref.

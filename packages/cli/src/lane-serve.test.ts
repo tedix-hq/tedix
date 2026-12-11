@@ -11,6 +11,7 @@ import {
 	readFileSync,
 	readdirSync,
 	rmSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -2072,6 +2073,58 @@ it("never sweeps or evicts a checkout whose Attempt process is still live", asyn
 		process.kill(-child.pid!, "SIGTERM");
 		await exited;
 	}
+});
+
+it("keeps a failed run's checkout for its retry and evicts settled folders first under the cap", async () => {
+	const { dispatcher, dir, items, control } = fixture({
+		capBytes: 3 * 1024 ** 3,
+	});
+	items.splice(0);
+	const failed = join(dir, "runs", `${item(1).id}-2`, "repo");
+	const settled = join(dir, "runs", `${item(2).id}-2`, "repo");
+	for (const [repo, id, outcome] of [
+		[failed, item(1).id, "failed"],
+		[settled, item(2).id, "succeeded"],
+	] as const) {
+		mkdirSync(repo, { recursive: true });
+		writeFileSync(
+			join(dir, `${id}-2.json`),
+			JSON.stringify({
+				itemId: id,
+				version: 2,
+				phase: "settled",
+				outcome,
+				admissionState: "admitted",
+				attemptId: `attempt-${id}`,
+				session: "codex:done",
+				repo,
+				retentionSettledAt: Date.now(),
+			}),
+		);
+		control.runSizes.set(dirname(repo), 2 * 1024 ** 3);
+	}
+	// The retry's folder is the older one, which oldest-first eviction took.
+	const old = new Date(Date.now() - 3 * 60 * 60_000);
+	utimesSync(dirname(failed), old, old);
+	const tried = new Set<string>();
+	const { deps } = dispatcher as unknown as {
+		deps: { cleanup: (source: string, destination: string) => boolean };
+	};
+	deps.cleanup = (_source, destination) => {
+		control.cleanups++;
+		// The ordinary sweep refuses once; only the cap's eviction removes.
+		if (!tried.has(destination)) {
+			tried.add(destination);
+			return false;
+		}
+		rmSync(destination, { recursive: true });
+		return true;
+	};
+	await dispatcher.tick();
+	await dispatcher.drain();
+	expect(existsSync(settled)).toBe(false);
+	expect(existsSync(failed)).toBe(true);
+	expect(tried.has(failed)).toBe(false);
 });
 
 describe("structured dispatcher outcomes", () => {
