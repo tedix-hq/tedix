@@ -1,5 +1,6 @@
 import { formatCount, formatUsdMicros } from "@/lib/format";
 import { useState } from "react";
+import { absoluteTime } from "@/lib/time";
 import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -129,7 +130,7 @@ export function CloudflarePlatformCosts() {
 													? "Unavailable"
 													: `${formatCount(row.consumedQuantity)} ${row.consumedUnit ?? ""}`}
 											</TableCell>
-											<TableCell>{row.fetchedAt}</TableCell>
+											<TableCell>{absoluteTime(row.fetchedAt)}</TableCell>
 										</TableRow>
 									))}
 								</TableBody>

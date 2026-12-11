@@ -36,6 +36,7 @@ import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
+import { absoluteTime } from "@/lib/time";
 import { appListQueryOptions, osQuery } from "@/lib/os-query-options";
 
 type FieldChoice = {
@@ -416,7 +417,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 									{
 										id: rule.id,
 										mode: rule.revokedAt ? ("revoked" as const) : null,
-										label: `${rule.revokedAt ? "Revoked" : "Active"} revision ${rule.id} (${rule.createdAt})`,
+										label: `${rule.revokedAt ? "Revoked" : "Active"} revision from ${absoluteTime(rule.createdAt)}`,
 									},
 								]
 							: [];
