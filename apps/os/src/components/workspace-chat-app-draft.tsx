@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/orpc-error";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -174,7 +175,7 @@ export function WorkspaceChatAppDraft({
 				))}
 			{review && base.error && (
 				<Text as="p" role="caption" tone="error">
-					{base.error.message}
+					{errorMessage(base.error)}
 				</Text>
 			)}
 		</ChatCard>

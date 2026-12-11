@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	formatCount,
 	formatNumber,
@@ -191,7 +192,7 @@ export function AppAnalyticsPage() {
 			<div className="space-y-6">
 				{header}
 				<AppTabError title="Analytics are unavailable" query={query}>
-					Analytics could not be loaded: {query.error?.message}
+					Analytics could not be loaded: {errorMessage(query.error)}
 				</AppTabError>
 			</div>
 		);

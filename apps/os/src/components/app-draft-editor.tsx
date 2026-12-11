@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/orpc-error";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
@@ -53,7 +54,7 @@ export function AppDraftEditor({
 	);
 	const error = save.error && (
 		<Text as="p" tone="error" role="label" className="m-0">
-			{save.error.message}
+			{errorMessage(save.error)}
 		</Text>
 	);
 	// In the Code view the file list sits beside the editor: show the open file

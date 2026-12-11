@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/orpc-error";
 import { useRef, useState } from "react";
 import {
 	useMutation,
@@ -573,7 +574,7 @@ export function CreateAppDialog({
 				{create.isError && (
 					<Alert variant="destructive">
 						<AlertTitle>App not added</AlertTitle>
-						<AlertDescription>{create.error.message}</AlertDescription>
+						<AlertDescription>{errorMessage(create.error)}</AlertDescription>
 					</Alert>
 				)}
 				{outputs.isError && (

@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/orpc-error";
 /**
  * "Edit safety" on one Tools tab row: state what the tool does so Tedix can
  * decide when a person has to approve a call.
@@ -403,7 +404,7 @@ export function ToolSafetyDialog({
 					{save.isError && (
 						<Alert variant="destructive">
 							<AlertTitle>Not saved</AlertTitle>
-							<AlertDescription>{save.error.message}</AlertDescription>
+							<AlertDescription>{errorMessage(save.error)}</AlertDescription>
 						</Alert>
 					)}
 
@@ -455,7 +456,7 @@ function PreflightResult({
 			<Alert variant="destructive" data-testid="tool-safety-preflight">
 				<AlertTitle>Could not check this tool</AlertTitle>
 				<AlertDescription>
-					{error.message}{" "}
+					{errorMessage(error)}{" "}
 					<Button type="button" variant="link" onClick={onRetry}>
 						Check again
 					</Button>
