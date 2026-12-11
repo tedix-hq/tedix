@@ -84,6 +84,37 @@ export const CATALOG_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"catalog/createTenantOpenApiMcpApp": "create_tenant_openapi_mcp_app",
 };
 
+// Pin the IDs previously assigned by full-sync collision resolution so a
+// scoped sync or a change to the candidate set cannot change these names.
+export const DISAMBIGUATED_TOOL_ID_OVERRIDES: Record<string, string> = {
+	"apps/isSlugAvailable": "is_apps_slug_available",
+	"cognitiveRuntime/enqueueMessage": "enqueue_cognitive_runtime_message",
+	"cognitiveRuntime/getStatus": "get_cognitive_runtime_status",
+	"cognitiveRuntime/listConversations": "list_cognitive_runtime_conversations",
+	"cognitiveRuntime/listEvents": "list_cognitive_runtime_events",
+	"cognitiveRuntime/readMessages": "read_cognitive_runtime_messages",
+	"earnedDelegation/listPermissions": "list_earned_delegation_permissions",
+	"kernelRuntime/enqueueMessage": "enqueue_kernel_runtime_message",
+	"kernelRuntime/listConversations": "list_kernel_runtime_conversations",
+	"kernelRuntime/readMessages": "read_kernel_runtime_messages",
+	"mcpPayments/listEvents": "list_mcp_payments_events",
+	"mcpServer/getStatus": "get_mcp_server_status",
+	"members/listPermissions": "list_members_permissions",
+	"memoryGraph/listRevisions": "list_memory_graph_revisions",
+	"memoryGraph/rollbackRevision": "rollback_memory_graph_revision",
+	"organizations/inventoryDeletion": "inventory_organizations_deletion",
+	"organizations/isSlugAvailable": "is_organizations_slug_available",
+	"organizations/removeCustomDomain": "remove_organizations_custom_domain",
+	"seo/getStatus": "get_seo_status",
+	"tediMemory/listRevisions": "list_tedi_memory_revisions",
+	"tediMemory/rollbackRevision": "rollback_tedi_memory_revision",
+	"tedis/getStatus": "get_tedis_status",
+	"tedis/inventoryDeletion": "inventory_tedis_deletion",
+	"tedis/removeCustomDomain": "remove_tedis_custom_domain",
+	"webPush/getStatus": "get_web_push_status",
+	"workflows/getStatus": "get_workflows_status",
+};
+
 /**
  * Stored tool ids that a projection renames in place to the endpoint's
  * current override. A stored row otherwise keeps its tool_id when its

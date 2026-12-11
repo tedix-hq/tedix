@@ -432,6 +432,32 @@ describe("oRPC tool projection sync", () => {
 		expect(inserts).toEqual([]);
 	});
 
+	it("plans the full admin projection without tool ID collisions and keeps scoped names stable", () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const full = planToolSchemaSyncProjection({}, TEST_ADMIN_APP_ID);
+			expect(warn.mock.calls.flat()).not.toContainEqual(
+				expect.stringContaining("[tool-schema-sync] tool id collision"),
+			);
+
+			const scoped = planToolSchemaSyncProjection(
+				{ router: "organizations" },
+				TEST_ADMIN_APP_ID,
+			);
+			expect(scoped.toolIds["organizations/removeCustomDomain"]).toBe(
+				"remove_organizations_custom_domain",
+			);
+			expect(full.toolIds["organizations/removeCustomDomain"]).toBe(
+				"remove_organizations_custom_domain",
+			);
+			expect(full.toolIds["tedis/removeCustomDomain"]).toBe(
+				"remove_tedis_custom_domain",
+			);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
 	it.each(["workItems/closeoutDelegated", "workItems/copySettledAttemptSteps"])(
 		"never projects RPC-only endpoint %s, including explicit repair",
 		(endpoint) => {
@@ -609,18 +635,17 @@ describe("oRPC tool projection sync", () => {
 	});
 
 	it("rejects the sync when an override collides with a generated tool id", async () => {
-		// workflows/getStatus is pinned to `get_status`; tedis/getStatus generates
-		// `get_status` and — being alone in its bucket — is never disambiguated.
+		// workflows/listRuns still generates `list_runs`, claimed by the override.
 		const { db, inserts } = makeDb([]);
 
 		await expect(
 			runToolSchemaSync(db, {
 				mode: "projection",
 				apply: true,
-				endpoints: ["workflows/getStatus", "tedis/getStatus"],
-				toolIdOverrides: { "workflows/getStatus": "get_status" },
+				endpoints: ["workflows/getStatus", "workflows/listRuns"],
+				toolIdOverrides: { "workflows/getStatus": "list_runs" },
 			}),
-		).rejects.toThrow(/TOOL_ID_COLLISION.*"get_status"/);
+		).rejects.toThrow(/TOOL_ID_COLLISION.*"list_runs"/);
 		expect(inserts).toHaveLength(0);
 	});
 });
