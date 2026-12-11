@@ -31,7 +31,10 @@ export async function summarizeContextEntries(
 	// #7 incremental compaction: the prior rolling summary (if any).
 	previousSummary?: string,
 	metadata?: AigMetadata,
-	model?: Pick<ConfiguredObserverCallOptions, "modelRef" | "deployment">,
+	model?: Pick<
+		ConfiguredObserverCallOptions,
+		"modelRef" | "deployment" | "beforeDispatch"
+	>,
 	completion: ContextCompactionCompletion = observerCompletion,
 ): Promise<string | null> {
 	if (entries.length === 0) return null;

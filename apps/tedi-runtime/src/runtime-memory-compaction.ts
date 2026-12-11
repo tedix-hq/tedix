@@ -99,6 +99,7 @@ export async function summarizeAdmittedCompaction(
 	previousSummary: string | undefined,
 	sessionKey: string,
 	options: { modelRef: string | null; deployment: string | null },
+	operationId: string,
 ) {
 	return summarizeContextEntries(
 		this.env,
@@ -108,6 +109,8 @@ export async function summarizeAdmittedCompaction(
 		{
 			modelRef: options.modelRef ?? undefined,
 			deployment: options.deployment ?? undefined,
+			// Paid inference refuses a call without the accepted operation's origin.
+			beforeDispatch: this.observerBeforeDispatch(operationId),
 		},
 	);
 }
@@ -206,6 +209,7 @@ export async function runCompaction(
 				previousSummary,
 				sessionKey,
 				original.input.options,
+				operationId,
 			);
 			if (!summary?.trim())
 				throw new Error(

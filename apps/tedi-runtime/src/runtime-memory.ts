@@ -277,6 +277,7 @@ export interface RuntimeMemoryHost {
 		previousSummary: string | undefined,
 		sessionKey: string,
 		options: { modelRef: string | null; deployment: string | null },
+		operationId: string,
 	): Promise<string | null>;
 }
 

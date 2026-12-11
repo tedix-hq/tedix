@@ -11,6 +11,7 @@ import { TediSessionRepo } from "@tedix/tedi-session/session-repo";
 import type { PiStorageFixture, PiStorageSnapshot } from "./storage-fixture";
 import type { PiFacetMediaFixture } from "./media-fixture";
 import { PiTurnAccounting } from "../../src/pi-turn-accounting";
+import { readPrivateInferenceOrigin } from "../../src/runtime-inference-origin";
 const bindings = env as unknown as {
 	PI_STORAGE: DurableObjectNamespace<PiStorageFixture>;
 	PI_FACET_MEDIA: DurableObjectNamespace<PiFacetMediaFixture>;
@@ -995,8 +996,23 @@ it("commits a known compaction summary and its original ledger receipt exactly o
 			});
 		let modelCalls = 0;
 		const summary = "Known scripted summary preserves the first complete turn.";
-		parent.summarizeAdmittedCompaction = async (entries: unknown[]) => {
+		Object.defineProperty(parent, "name", { value: "known-tedi" });
+		Object.defineProperty(parent, "selfPath", { value: [] });
+		parent.runtimeConfigCache = { generation: 1 };
+		parent.observerDeploymentForTurn = () => undefined;
+		parent.summarizeAdmittedCompaction = async (
+			entries: unknown[],
+			_previousSummary: unknown,
+			_sessionKey: string,
+			_options: unknown,
+			acceptedOperationId: string,
+		) => {
 			modelCalls++;
+			// Paid inference refuses a provider call without this origin.
+			expect(acceptedOperationId).toBe(operationId);
+			const guard = parent.observerBeforeDispatch(acceptedOperationId);
+			guard();
+			expect(readPrivateInferenceOrigin(guard)).not.toBeNull();
 			expect(entries).toHaveLength(2);
 			return summary;
 		};
