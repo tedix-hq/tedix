@@ -107,6 +107,7 @@ import {
 	collectSupervisorBeats,
 	type LocalDispatcherHealth,
 } from "./dispatcher-health";
+import { DISPATCHER_HEALTH_REPORT_INTERVAL_MS } from "@tedix/api-contract/schemas/dispatcher-health";
 import {
 	RUNNER_RECORDS_DIR,
 	RUNNERS_FILE,
@@ -142,7 +143,6 @@ const DETAIL_TIMEOUT_MS = 15_000;
 /** Recheck a question without a deliverable draft at most this often. */
 const RECHECK_MAX_MS = 10 * 60 * 1000;
 const PRUNE_EVERY_MS = 60 * 60 * 1000;
-export const HEALTH_REPORT_INTERVAL_MS = 2 * 60 * 1000;
 const LIVE_HEALTH_INTERVAL_MS = 4_000;
 const LIVE_MEMORY_INTERVAL_MS = 20_000;
 /** The supervisor's own beat; Tedix OS shows it down after 45 s of silence. */
@@ -299,7 +299,8 @@ export class Supervisor {
 
 	refreshHealth(live = false): void {
 		const now = this.now();
-		const full = now - this.healthReportedAt >= HEALTH_REPORT_INTERVAL_MS;
+		const full =
+			now - this.healthReportedAt >= DISPATCHER_HEALTH_REPORT_INTERVAL_MS;
 		if (this.healthPass || (!full && !live)) return;
 		const reports = collectDispatcherHealth(
 			this.deps.env,

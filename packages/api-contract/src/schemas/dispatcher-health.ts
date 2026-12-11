@@ -70,6 +70,9 @@ export type DispatcherHealthSettings = z.infer<
 	typeof DispatcherHealthSettingsSchema
 >;
 
+/** Cadence of the supervisor's full machine health report. */
+export const DISPATCHER_HEALTH_REPORT_INTERVAL_MS = 2 * 60 * 1000;
+
 export const DEFAULT_DISPATCHER_HEALTH_SETTINGS = {
 	staleAfterMinutes: 45,
 	reportStaleAfterSeconds: 300,

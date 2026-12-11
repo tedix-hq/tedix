@@ -1,7 +1,10 @@
 import { PageShell } from "@/components/kumo/page-shell";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
-import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
+import {
+	DISPATCHER_HEALTH_REPORT_INTERVAL_MS,
+	type DispatcherHealthReport,
+} from "@tedix/api-contract/schemas/dispatcher-health";
 import type { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-items";
 import { RoutingScoreSchema } from "@tedix/api-contract/schemas/routing-mode";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -15,6 +18,7 @@ import {
 import { groupRunnerProblems, isAgentLane } from "@/lib/work-runners";
 import { absoluteTime, formatDurationMs } from "@/lib/time";
 import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
+import { useNow } from "@/lib/use-now";
 import { Badge } from "./kumo/badge";
 import { Button } from "./kumo/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./kumo/card";
@@ -31,6 +35,7 @@ import {
 import { ProblemBanner } from "./runner-problem-banner";
 import { RunnerThroughputPanel } from "./runner-throughput-panel";
 import { Text } from "./kumo/text";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./kumo/tooltip";
 
 const EVENT_PAGE = 40;
 const MINUTE_MS = 60_000;
@@ -306,7 +311,7 @@ function reporting(reports: DispatcherHealthReport[], now: number) {
 
 export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 	useOsFormattingPreferences();
-	const [now, setNow] = useState(Date.now);
+	const now = useNow(true, 5_000);
 	const [eventLimit, setEventLimit] = useState(EVENT_PAGE);
 	const [eventType, setEventType] = useState<string | null>(null);
 	const day = new Date(now);
@@ -355,12 +360,11 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 		activity,
 		landings,
 	];
-	const live = useSupervisorUpdates(() => {
-		setNow(Date.now());
-		return Promise.all(
+	const live = useSupervisorUpdates(() =>
+		Promise.all(
 			queries.map((query) => query.refetch({ cancelRefetch: false })),
-		);
-	});
+		),
+	);
 
 	const active = (runs.data?.data ?? [])
 		.filter(
@@ -382,13 +386,15 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 		now,
 	);
 	const reports = reporting(health.data?.data ?? [], now);
+	const liveReports = new Set(reports);
 	const machines = new Map<string, DispatcherHealthReport[]>();
-	for (const report of reports) {
+	for (const report of health.data?.data ?? []) {
 		const rows = machines.get(report.reporterId) ?? [];
 		rows.push(report);
 		machines.set(report.reporterId, rows);
 	}
 	const events: SupervisorEvent[] = [];
+	const throughputMachines: { name: string; lastSeen: string }[] = [];
 	const machinesRows = [...machines].map<TableSectionRow>(([id, rows]) => {
 		const sorted = rows.sort((a, b) =>
 			b.reportedAt.localeCompare(a.reportedAt),
@@ -396,14 +402,30 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 		const name =
 			sorted.find(({ machineName }) => machineName)?.machineName ?? id;
 		const cliVersion = sorted.find(({ cliVersion }) => cliVersion)?.cliVersion;
-		const lastReport = sorted[0]!.reportedAt;
+		const latest = sorted[0]!;
+		const lastReport = latest.reportedAt;
+		const age = now - Date.parse(lastReport);
+		const offlineAfter = Math.max(
+			2 * DISPATCHER_HEALTH_REPORT_INTERVAL_MS,
+			latest.staleAfterSeconds * 1_000,
+		);
+		const [status, variant] =
+			age >= offlineAfter
+				? (["Offline", "secondary"] as const)
+				: age >= DISPATCHER_HEALTH_REPORT_INTERVAL_MS
+					? (["Stale", "warning"] as const)
+					: (["Online", "success"] as const);
 		const writeEnabled = sorted.find(
 			({ machineWriteEnabled }) => typeof machineWriteEnabled === "boolean",
 		)?.machineWriteEnabled;
-		const machine = sorted.find(
+		const fresh = sorted.filter((report) => liveReports.has(report));
+		if (fresh[0]) {
+			throughputMachines.push({ name, lastSeen: fresh[0].reportedAt });
+		}
+		const machine = fresh.find(
 			(report) => report.running && report.duty?.admission,
 		)?.duty?.admission;
-		const lanes = sorted.filter((report) => report.duty?.kind === "service");
+		const lanes = fresh.filter((report) => report.duty?.kind === "service");
 		for (const report of lanes) {
 			for (const stamp of report.duty?.recentRestarts ?? []) {
 				events.push({
@@ -434,6 +456,16 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 		return {
 			id,
 			cells: [
+				<Tooltip>
+					<TooltipTrigger
+						render={<span tabIndex={0} className="inline-block" />}
+					>
+						<Badge variant={variant}>{status}</Badge>
+					</TooltipTrigger>
+					<TooltipContent>
+						Last report <time dateTime={lastReport}>{lastReport}</time>
+					</TooltipContent>
+				</Tooltip>,
 				name,
 				lanes.length
 					? `${lanes.filter((lane) => lane.running).length}/${lanes.length} runners running`
@@ -656,6 +688,7 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 			<TableSection
 				title="Machines"
 				columns={[
+					"Status",
 					"Machine",
 					"Runners",
 					"CLI version",
@@ -672,16 +705,7 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 						: "No machines reporting."
 				}
 			/>
-			<RunnerThroughputPanel
-				machines={[...machines].map(([id, rows]) => ({
-					name: rows.find(({ machineName }) => machineName)?.machineName ?? id,
-					lastSeen: rows.reduce(
-						(latest, { reportedAt }) =>
-							reportedAt > latest ? reportedAt : latest,
-						"",
-					),
-				}))}
-			/>
+			<RunnerThroughputPanel machines={throughputMachines} />
 			<TableSection
 				title="Providers"
 				columns={[
