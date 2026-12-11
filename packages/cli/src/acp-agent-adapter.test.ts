@@ -130,6 +130,32 @@ it("reuses the Antigravity executable while its version check leaves timers runn
 	}
 });
 
+it("probes ACP without authenticating or allocating a session", async () => {
+	const calls: string[] = [];
+	const adapter = new AcpAgentAdapter(
+		{ ...acpAgents.devin, authMethods: ["test_auth"] },
+		{
+			connect: () => ({
+				async call(method) {
+					calls.push(method);
+					return { authMethods: [{ id: "test_auth" }] };
+				},
+				notify() {},
+				async stop() {
+					calls.push("stop");
+				},
+			}),
+		},
+	);
+	expect(await adapter.probe()).toEqual({
+		installed: true,
+		signedIn: null,
+		models: null,
+		quota: null,
+	});
+	expect(calls).toEqual(["initialize", "stop"]);
+});
+
 it("leaves a lost prompt delivery unknown and never replays it", async () => {
 	let sends = 0;
 	const connection: AcpConnection = {

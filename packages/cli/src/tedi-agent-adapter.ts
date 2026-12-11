@@ -1,6 +1,10 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { createHash } from "node:crypto";
-import type { AgentAdapter, AgentSessionSnapshot } from "./agent-adapter";
+import type {
+	AgentAdapter,
+	AgentCapabilities,
+	AgentSessionSnapshot,
+} from "./agent-adapter";
 import { agentFailure } from "./agent-failure";
 import { AgentEvents } from "./agent-runtime";
 import { AgentUnavailable } from "./agent-unavailable";
@@ -8,6 +12,18 @@ import { transientReadFailure } from "./read-retry";
 
 function tediRequestId(marker: string) {
 	return createHash("sha256").update(marker).digest("hex");
+}
+
+export function tediCapabilities(): AgentCapabilities {
+	return {
+		resume: "native",
+		interrupt: false,
+		steering: false,
+		longLivedProcess: false,
+		pushesStatus: false,
+		terminalStatusQuality: "strong",
+		approvals: false,
+	};
 }
 
 /** The caller owns authentication; snapshots contain no gateway credentials. */
@@ -20,15 +36,7 @@ export function createTediAgentAdapter(provider: {
 	wait(ms: number, signal: AbortSignal): Promise<unknown>;
 }): AgentAdapter {
 	return {
-		capabilities: () => ({
-			resume: "native",
-			interrupt: false,
-			steering: false,
-			longLivedProcess: false,
-			pushesStatus: false,
-			terminalStatusQuality: "strong",
-			approvals: false,
-		}),
+		capabilities: tediCapabilities,
 		probe: async () => {
 			await provider.call("messages_read", {
 				session_key: provider.sessionKey,

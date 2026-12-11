@@ -1,18 +1,28 @@
 import { statSync } from "node:fs";
+import { AcpAgentAdapter } from "./acp-agent-adapter";
+import { acpAgentRow, acpAgents } from "./acp-agents";
+import type { AgentAdapter, AgentProbe } from "./agent-adapter";
 import {
 	assertSessionWorkspaceBinding,
 	readMcpAuthHeaders,
 } from "./auth-resolve";
+import { claudeAdapter } from "./claude-agent-adapter";
+import { codexAdapter } from "./codex-agent-adapter";
 import { readWorkspaceCredentials } from "./credential-store";
+import { cursorAdapter } from "./cursor-agent-adapter";
+import { cursorCommand } from "./cursor-config";
 import { readCachedAgentAuth } from "./external-agent";
 import { externalAgentStorePath } from "./external-agent-store";
 import { TedixHomeClient } from "./home-client";
+import t3Adapter, { t3Command } from "./integrations/t3-code/t3-adapter";
 import { decodeJwtPayload } from "./jwt-payload";
 import { builtInExecutors } from "./lane-routing";
+import { openCodeAdapter } from "./opencode-agent-adapter";
 import { resolveCliSelectors, resolveCliTarget } from "./organization-target";
 import { parseRunnerPolicyResult } from "./runner-policy-client";
 import { CLI_VERSION, type CliOptions } from "./shared";
 import { storedLoginHealth } from "./stored-login-health";
+import { tediCapabilities } from "./tedi-agent-adapter";
 import { compareVersions, readLatestReleaseVersion } from "./update";
 import { callConfiguredNativeTool } from "./work-native";
 
@@ -199,6 +209,59 @@ function storeCheck() {
 	}
 }
 
+type AgentId = keyof typeof builtInExecutors;
+type DiagnosticAdapter = Pick<AgentAdapter, "capabilities"> &
+	Partial<Pick<AgentAdapter, "probe">>;
+
+async function agentDiagnostics(which: (command: string) => string | null) {
+	const timeoutMs = 5_000;
+	const cursor = cursorCommand() ?? "agent";
+	const local = {
+		codex: [codexAdapter({ requestTimeoutMs: timeoutMs }), "codex"],
+		"claude-code": [claudeAdapter({ requestTimeoutMs: timeoutMs }), "claude"],
+		opencode: [openCodeAdapter({ setupTimeoutMs: timeoutMs }), "opencode"],
+		cursor: [
+			cursorAdapter({ executable: cursor, setupTimeoutMs: timeoutMs }),
+			cursor,
+		],
+		// These probes require issuing a credential or selecting a session.
+		t3: [{ capabilities: t3Adapter.capabilities }, t3Command()],
+		tedi: [{ capabilities: tediCapabilities }, undefined],
+	} satisfies Record<
+		Exclude<AgentId, keyof typeof acpAgents>,
+		[DiagnosticAdapter, string | undefined]
+	>;
+	const adapters = new Map<string, [DiagnosticAdapter, string | undefined]>(
+		Object.entries(local),
+	);
+	for (const [id, row] of Object.entries(acpAgents)) {
+		const resolved = acpAgentRow(id) ?? row;
+		adapters.set(id, [
+			new AcpAgentAdapter(resolved, { setupTimeoutMs: timeoutMs }),
+			resolved.command,
+		]);
+	}
+	return Promise.all(
+		[...adapters].map(async ([id, [adapter, command]]) => {
+			let probe: AgentProbe | null = null;
+			try {
+				probe = (await adapter.probe?.()) ?? null;
+			} catch {
+				// Installation can still be checked when a provider fails to answer.
+			}
+			return {
+				id,
+				name: builtInExecutors[id as AgentId].name,
+				installed:
+					probe?.installed ??
+					(command === undefined || Boolean(which(command))),
+				probe,
+				capabilities: adapter.capabilities(),
+			};
+		}),
+	);
+}
+
 export async function doctorChecks(
 	options: CliOptions,
 	reads = {
@@ -282,13 +345,17 @@ export async function doctorChecks(
 			: tools.join(", ") || "No built-in agent CLI found on PATH.",
 		"tedix setup agents --help",
 	);
-	const [policy, version] = await Promise.all([policyCheck(), versionCheck()]);
+	const [policy, version, agents] = await Promise.all([
+		policyCheck(),
+		versionCheck(),
+		agentDiagnostics(reads.which),
+	]);
 	return [
 		access.row,
 		workspaceCheck,
 		policy,
 		storeCheck(),
-		toolsCheck,
+		{ ...toolsCheck, agents },
 		version,
 	];
 }
@@ -296,10 +363,32 @@ export async function doctorChecks(
 export async function runDoctor(options: CliOptions) {
 	const checks = await doctorChecks(options);
 	if (options.json) console.log(JSON.stringify(checks));
-	else
-		for (const row of checks)
+	else {
+		for (const row of checks) {
 			console.log(
 				`${row.status}  ${row.name}: ${row.detail}\n    Next: ${row.next}`,
 			);
+			if (!("agents" in row) || !row.agents) continue;
+			console.log("\nCoding agents");
+			for (const { name, installed, probe, capabilities } of row.agents) {
+				const facts = probe?.installed
+					? [
+							`signed in: ${probe.signedIn ?? "unknown"}`,
+							`models: ${probe.models?.join(", ") ?? "unknown"}`,
+							`quota: ${probe.quota?.map(({ model, remainingPercent }) => `${model} ${remainingPercent}%`).join(", ") ?? "unknown"}`,
+						].join(", ")
+					: probe
+						? "agent unavailable"
+						: "unknown";
+				const declared = Object.entries(capabilities)
+					.map(([key, value]) => `${key}=${value}`)
+					.join(", ");
+				console.log(
+					`  ${name}: ${installed ? "installed" : "not installed"}\n    Probe: ${facts}\n    Capabilities: ${declared}`,
+				);
+			}
+			console.log();
+		}
+	}
 	return checks.some((row) => row.status === "fail") ? 1 : 0;
 }

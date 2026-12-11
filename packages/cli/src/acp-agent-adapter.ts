@@ -87,6 +87,14 @@ function record(value: unknown): Record<string, unknown> {
 	return isRecord(value) ? value : {};
 }
 
+function initialize(connection: AcpConnection) {
+	return connection.call("initialize", {
+		protocolVersion: 1,
+		clientCapabilities: {},
+		clientInfo: { name: "tedix", version: "1" },
+	});
+}
+
 export class AcpAgentAdapter implements AgentAdapter {
 	private opening = new Map<string, Promise<Opened>>();
 	private sessions = new Set<Opened>();
@@ -114,40 +122,30 @@ export class AcpAgentAdapter implements AgentAdapter {
 		};
 	}
 	async probe() {
-		const isolated = new AcpAgentAdapter(this.row, this.config);
+		const cwd = process.cwd();
+		const connection = this.connect(cwd, this.row.args);
 		try {
-			const session = await isolated.openSession({
-				cwd: process.cwd(),
-				settings: {},
-				setupId: "probe",
-			});
-			await session.close();
+			await this.deadline(initialize(connection), "ACP probe timed out");
 			return { installed: true, signedIn: null, models: null, quota: null };
 		} catch (error) {
-			const failure = agentFailure(error, "setup");
-			return {
-				installed: !String(error).includes("ENOENT"),
-				signedIn: failure.kind === "auth" ? false : null,
-				models: null,
-				quota: null,
-			};
+			if ((error as NodeJS.ErrnoException).code === "ENOENT")
+				return { installed: false, signedIn: null, models: null, quota: null };
+			throw error;
 		} finally {
-			await isolated.shutdown();
+			await connection.stop();
 		}
 	}
 
-	private deadline<T>(promise: Promise<T>) {
+	private deadline<T>(
+		promise: Promise<T>,
+		message = "ACP setup timed out; allocation remains unconfirmed and is not repeated",
+	) {
 		let timer: ReturnType<typeof setTimeout>;
 		return Promise.race([
 			promise,
 			new Promise<never>((_, reject) => {
 				timer = setTimeout(
-					() =>
-						reject(
-							new AgentUnavailable(
-								"ACP setup timed out; allocation remains unconfirmed and is not repeated",
-							),
-						),
+					() => reject(new AgentUnavailable(message)),
 					this.config.setupTimeoutMs ?? 30_000,
 				);
 			}),
@@ -176,8 +174,24 @@ export class AcpAgentAdapter implements AgentAdapter {
 		return this.observe(opened);
 	}
 
-	private async open(input: AgentOpenSession): Promise<Opened> {
+	private connect(cwd: string, args: string[], sessionId?: string) {
 		const env = { ...(this.config.env ?? laneChildEnv()), ...this.row.env };
+		for (const key of Object.keys(env))
+			if (env[key] === undefined) delete env[key];
+		return (
+			this.config.connect?.(cwd, env) ??
+			acpProcess(
+				this.row.command,
+				args,
+				cwd,
+				env,
+				this.row.cancelGraceMs,
+				sessionId,
+			)
+		);
+	}
+
+	private async open(input: AgentOpenSession): Promise<Opened> {
 		const permission = input.settings.permissionMode;
 		const mapping =
 			typeof permission === "string"
@@ -187,18 +201,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 			...this.row.args,
 			...(typeof mapping === "object" ? (mapping.args ?? []) : []),
 		];
-		for (const key of Object.keys(env))
-			if (env[key] === undefined) delete env[key];
-		const connection =
-			this.config.connect?.(input.cwd, env) ??
-			acpProcess(
-				this.row.command,
-				args,
-				input.cwd,
-				env,
-				this.row.cancelGraceMs,
-				input.resume?.sessionId,
-			);
+		const connection = this.connect(input.cwd, args, input.resume?.sessionId);
 		const opened: Opened = {
 			connection,
 			snapshot: {
@@ -264,11 +267,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 			if (opened.active) this.finish(opened, undefined, error);
 		};
 		try {
-			const initialized = await connection.call("initialize", {
-				protocolVersion: 1,
-				clientCapabilities: {},
-				clientInfo: { name: "tedix", version: "1" },
-			});
+			const initialized = await initialize(connection);
 			opened.info = record(initialized.agentInfo);
 			const capabilities = record(initialized.agentCapabilities);
 			opened.capabilities = capabilities;

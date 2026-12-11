@@ -114,6 +114,7 @@ export function acpLaneAdapter(
 			new AcpAgentAdapter(profile.row, {
 				env: setupEnv(),
 				connect: options.connect,
+				setupTimeoutMs: options.setupTimeoutMs,
 			}).probe(),
 		async openSession(open) {
 			profile.validate?.(open);
