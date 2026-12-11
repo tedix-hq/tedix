@@ -16,6 +16,7 @@ import {
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { usePrincipalOptions } from "./work-form-pickers";
@@ -86,7 +87,10 @@ export function WorkItemOwnerEditor({ item }: { item: WorkItem }) {
 					</Button>
 					{save.error ? (
 						<Text tone="error" role="label">
-							{save.error.message}
+							{errorMessage(
+								save.error,
+								"The owner could not be changed. Try again.",
+							)}
 						</Text>
 					) : null}
 					{save.isSuccess ? <Text aria-live="polite">Owner saved.</Text> : null}

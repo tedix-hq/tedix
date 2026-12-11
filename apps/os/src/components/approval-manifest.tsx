@@ -27,6 +27,7 @@ import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { ApprovalProvenanceDisclosure } from "./approval-provenance";
 import { BrowserTakeoverLiveView } from "./browser-takeover-live-view";
@@ -304,9 +305,9 @@ export function ApprovalManifestReview({
 				<Alert variant="destructive">
 					<AlertTitle>Review needs refreshing</AlertTitle>
 					<AlertDescription>
-						{resolve.error.message} A response failure does not prove that no
-						action ran. Refresh to read current state; decisions are never
-						retried automatically.
+						{errorMessage(resolve.error, "Your response could not be sent.")} A
+						response failure does not prove that no action ran. Refresh to read
+						current state; decisions are never retried automatically.
 					</AlertDescription>
 				</Alert>
 			) : null}

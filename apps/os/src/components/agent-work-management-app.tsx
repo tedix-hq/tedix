@@ -19,6 +19,7 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime } from "@/lib/time";
 import {
 	disableExternalAgentPrincipalMutationOptions,
@@ -285,7 +286,14 @@ function GrantControl({
 						{sessions.isPending && <LoadingArea label="Loading sessions" />}
 						{sessions.error && (
 							<Text as="p" aria-live="assertive" tone="error">
-								{sessions.error.message}
+								{errorMessage(sessions.error, "Sessions could not be loaded.")}{" "}
+								<Button
+									size="sm"
+									variant="secondary"
+									onClick={() => void sessions.refetch()}
+								>
+									Retry
+								</Button>
 							</Text>
 						)}
 						{sessions.data?.length === 0 && (
@@ -359,7 +367,10 @@ function GrantControl({
 			)}
 			{change.error && (
 				<Text as="p" aria-live="assertive" tone="error">
-					{change.error.message}
+					{errorMessage(
+						change.error,
+						"The change could not be saved. Try again.",
+					)}
 				</Text>
 			)}
 			{change.isSuccess && (

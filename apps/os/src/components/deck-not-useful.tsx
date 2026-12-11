@@ -2,6 +2,7 @@ import { useContext, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { DeckNotUsefulReason } from "@tedix/api-contract/schemas/deck-pipeline";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { answerTime } from "@/lib/decision-outcome";
 import { osQuery } from "@/lib/os-query-options";
 import {
@@ -63,10 +64,7 @@ export function DeckNotUseful({
 			} catch (error) {
 				return {
 					ok: false,
-					error:
-						error instanceof Error
-							? error.message
-							: "The card could not be marked.",
+					error: errorMessage(error, "The card could not be marked."),
 				};
 			}
 		},
@@ -117,7 +115,12 @@ export function DeckNotUseful({
 			)}
 			{mark.error && (
 				<div role="alert">
-					<Text tone="error">{mark.error.message}</Text>
+					<Text tone="error">
+						{errorMessage(
+							mark.error,
+							"The card could not be marked. Try again.",
+						)}
+					</Text>
 				</div>
 			)}
 		</div>

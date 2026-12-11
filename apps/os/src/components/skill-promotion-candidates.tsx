@@ -15,6 +15,7 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { SkillChip } from "@/components/skill-chip";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { formatCount, useOsFormattingPreferences } from "@/lib/format";
 import {
 	osQueryKeys,
@@ -168,7 +169,8 @@ export function SkillPromotionCandidates() {
 					{preview.isPending && <Text role="body">Checking the skill…</Text>}
 					{preview.isError && (
 						<Text as="p" role="body" aria-live="polite">
-							Couldn’t preview this promotion: {preview.error.message}
+							Couldn’t preview this promotion:{" "}
+							{errorMessage(preview.error, "Try again.")}
 						</Text>
 					)}
 					{preview.isSuccess && !promote.data && (
@@ -201,7 +203,8 @@ export function SkillPromotionCandidates() {
 					)}
 					{promote.isError && (
 						<Text as="p" role="body" aria-live="polite">
-							Couldn’t promote this skill: {promote.error.message}
+							Couldn’t promote this skill:{" "}
+							{errorMessage(promote.error, "Try again.")}
 						</Text>
 					)}
 					{promote.data && (

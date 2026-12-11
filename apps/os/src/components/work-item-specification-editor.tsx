@@ -20,6 +20,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { sentenceCase } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
 
@@ -108,7 +109,12 @@ export function WorkItemSpecificationEditor({ item }: { item: WorkItem }) {
 					</Select>
 					{save.error ? (
 						<Alert variant="destructive">
-							<AlertDescription>{save.error.message}</AlertDescription>
+							<AlertDescription>
+								{errorMessage(
+									save.error,
+									"The specification could not be saved. Try again.",
+								)}
+							</AlertDescription>
 						</Alert>
 					) : null}
 					{save.isSuccess ? (
