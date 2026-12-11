@@ -47,7 +47,7 @@ import {
 	isOwnedArtifactR2Uri,
 } from "../../../lib/artifact-uri-ownership";
 import { readOptionalHomePlanFromRun } from "../kernel/home-plan";
-import { toJsonRecord } from "@tedix/db/utils/json";
+import { sameJsonValue, toJsonRecord } from "@tedix/db/utils/json";
 import {
 	DEFAULT_RUNTIME_BACKEND,
 	authed,
@@ -377,8 +377,7 @@ export const recordEventRoute = authed.recordEvent
 						priorContributionEvent.createdAt !== input.createdAt) ||
 					(priorContributionEvent.toolCallId ?? undefined) !==
 						input.toolCallId ||
-					JSON.stringify(priorContributionEvent.payload) !==
-						JSON.stringify(incomingPayload))
+					!sameJsonValue(priorContributionEvent.payload, incomingPayload))
 			)
 				throw createError(
 					ErrorCodes.CONFLICT,
@@ -398,8 +397,10 @@ export const recordEventRoute = authed.recordEvent
 					input.runtime?.externalId &&
 				(priorContributionEvent.runtimeExternalUrl ?? undefined) ===
 					input.runtime?.externalUrl &&
-				JSON.stringify(priorContributionEvent.runtimeMetadata ?? null) ===
-					JSON.stringify(input.runtime?.metadata ?? null);
+				sameJsonValue(
+					priorContributionEvent.runtimeMetadata,
+					input.runtime?.metadata,
+				);
 			const candidate = {
 				id: input.id ?? "",
 				tediId: input.tediId,
@@ -490,7 +491,7 @@ export const recordEventRoute = authed.recordEvent
 				!event.conversationId ||
 				!event.runId ||
 				!incomingContribution ||
-				JSON.stringify(eventPayload) !== JSON.stringify(incomingPayload)
+				!sameJsonValue(eventPayload, incomingPayload)
 			) {
 				throw createError(
 					ErrorCodes.CONFLICT,

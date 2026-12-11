@@ -7,6 +7,7 @@ import {
 	tediRuntimeEvents,
 } from "../../schema/cognitive-runtime";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { sameJsonValue } from "../../utils/json";
 
 export type TediArtifactContributionReceiptRow =
 	typeof tediArtifactContributionReceipts.$inferSelect;
@@ -30,9 +31,6 @@ export class TediArtifactContributionReceiptConflictError extends Error {
 	}
 }
 
-const sameJson = (left: unknown, right: unknown): boolean =>
-	JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
-
 function hasCanonicalContributionClaim(
 	payload: Record<string, JsonValue>,
 	input: RecordArtifactContributionReceiptInput,
@@ -46,7 +44,7 @@ function hasCanonicalContributionClaim(
 		artifactIds.every((value) => typeof value === "string") &&
 		artifactIds.includes(input.artifactId) &&
 		claim.completeness === input.completeness &&
-		sameJson(claim.observations, input.observations)
+		sameJsonValue(claim.observations, input.observations)
 	);
 }
 
@@ -172,7 +170,7 @@ export async function recordTediArtifactContributionReceipt(
 		existing.runId !== (input.runId ?? null) ||
 		existing.contentDigest !== input.contentDigest ||
 		existing.observationDigest !== input.observationDigest ||
-		!sameJson(existing.observations, input.observations) ||
+		!sameJsonValue(existing.observations, input.observations) ||
 		existing.completeness !== input.completeness ||
 		existing.createdAt !== input.createdAt
 	) {

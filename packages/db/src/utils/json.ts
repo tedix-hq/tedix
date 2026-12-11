@@ -51,3 +51,14 @@ export function normalizeStoredJsonText(value: string | null): string | null {
 		return value;
 	}
 }
+
+/**
+ * JSON equality that ignores object key order. Postgres jsonb returns keys in
+ * its own order, so a persisted value never round-trips byte-for-byte.
+ */
+export function sameJsonValue(left: unknown, right: unknown): boolean {
+	return (
+		normalizeStoredJsonText(JSON.stringify(left ?? null) ?? null) ===
+		normalizeStoredJsonText(JSON.stringify(right ?? null) ?? null)
+	);
+}

@@ -3205,6 +3205,81 @@ describe("cognitive runtime router invariants", () => {
 		);
 	});
 
+	it("accepts a trusted retry whose persisted payload came back in jsonb key order", async () => {
+		const db = createRuntimeDb();
+		await db.insert(tediArtifacts).values({
+			id: "jsonb-artifact",
+			organizationId: ORG_ID,
+			tediId: TEDI_ID,
+			conversationId: "agent:main:qa",
+			runId: "run-jsonb",
+			kind: "document",
+			name: "jsonb.md",
+			contentDigest: "a".repeat(64),
+			accessClassification: "runtime_private",
+			publicationState: "ready",
+			createdAt: "2026-09-23T00:00:00.000Z",
+		});
+		const input = {
+			id: "run-jsonb:native-tool.call-1.completed",
+			tediId: TEDI_ID,
+			kind: "tool.completed" as const,
+			conversationId: "agent:main:qa",
+			runId: "run-jsonb",
+			createdAt: "2026-09-23T00:00:01.000Z",
+			payload: {
+				surface: "native_tool",
+				name: "exec",
+				ok: true,
+				producedArtifactIds: ["jsonb-artifact"],
+				artifactContributionReceipt: {
+					version: 1,
+					artifactIds: ["jsonb-artifact"],
+					completeness: "observed_prefix",
+					observations: [],
+				},
+			},
+		};
+		// Postgres jsonb orders keys by length, then bytes.
+		await db.insert(tediRuntimeEvents).values({
+			...input,
+			payload: {
+				ok: true,
+				name: "exec",
+				surface: "native_tool",
+				producedArtifactIds: ["jsonb-artifact"],
+				artifactContributionReceipt: {
+					version: 1,
+					artifactIds: ["jsonb-artifact"],
+					observations: [],
+					completeness: "observed_prefix",
+				},
+			},
+			organizationId: ORG_ID,
+			runtimeBackend: "cloudflare-agents",
+		});
+		const context = createContext(db);
+		context.authType = "service-binding";
+		context.tediId = TEDI_ID;
+		context.tediScopes = ["tedis:write"];
+		context.headers = new Headers({
+			"X-Tedix-Caller": "brain-bridge",
+			"X-Tedix-Caller-Source": "http-platform-client",
+			"X-Tedix-Tedi-Id": TEDI_ID,
+		});
+		mocks.recordContribution.mockResolvedValueOnce({ created: true });
+		await expect(
+			createRuntimeClient(context).recordEvent(input),
+		).resolves.toMatchObject({ event: { id: input.id } });
+		expect(mocks.recordContribution).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				artifactId: "jsonb-artifact",
+				producerRuntimeEventId: input.id,
+			}),
+		);
+	});
+
 	it("replays only an exact-run legacy workstation claim with no conversation", async () => {
 		const db = createRuntimeDb();
 		const artifactId = "run-legacy:artifact:workstation_process:job:stdout";
