@@ -48,6 +48,7 @@ import {
 import { OfficeReadError } from "@/components/office-read-error";
 import { OfficeLeaderboard } from "@/components/office-leaderboard";
 import { SessionRequestsSection } from "@/components/work-session-requests";
+import { SessionRequestsSort } from "@/components/work-session-requests-sort";
 import { SupportAttention } from "@/components/support-attention";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
@@ -910,10 +911,13 @@ export function OfficeApp() {
 			<Notebook since={since} />
 			<SupportAttention />
 			{requests.data && (
-				<SessionRequestsSection
-					rows={requests.data.data}
-					unprocessedEvents={requests.data.unprocessedEvents}
-				/>
+				<>
+					<SessionRequestsSort rows={requests.data.data} />
+					<SessionRequestsSection
+						rows={requests.data.data}
+						unprocessedEvents={requests.data.unprocessedEvents}
+					/>
+				</>
 			)}
 			{requests.isError && (
 				<OfficeReadError resource="your requests" error={requests.error} />
