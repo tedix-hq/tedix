@@ -2,6 +2,7 @@ import { CaretRight } from "@phosphor-icons/react";
 import { Link } from "@/components/kumo/link";
 import { useQuery } from "@tanstack/react-query";
 import { AdminAutomationInventory } from "@/components/admin-automation-inventory";
+import { AdminScheduleHealth } from "@/components/admin-schedule-health";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import {
 	Collection,
@@ -268,6 +269,9 @@ export function AdminPage() {
 			</PageSection>
 			{authority?.permissions.includes("platform:admin") ? (
 				<AdminAutomationInventory />
+			) : null}
+			{authority?.permissions.includes("platform:admin") ? (
+				<AdminScheduleHealth />
 			) : null}
 		</Page>
 	);

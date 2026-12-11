@@ -1,0 +1,98 @@
+import { useQuery } from "@tanstack/react-query";
+import { Badge, type BadgeVariant } from "@/components/kumo/badge";
+import {
+	PageSection,
+	SectionDescription,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+} from "@/components/kumo/page";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/kumo/table";
+import { osQuery } from "@/lib/os-query-options";
+import { absoluteTime, relativeTime } from "@/lib/time";
+
+const STATE_VARIANT: Record<string, BadgeVariant> = {
+	healthy: "success",
+	running: "secondary",
+	failed: "warning",
+	stale: "warning",
+	missing: "warning",
+	disabled: "outline",
+};
+
+/** Read-only freshness table for API maintenance schedules (platform admins). */
+export function AdminScheduleHealth() {
+	const health = useQuery(
+		osQuery.controlPlane.listPlatformCronHealth.queryOptions(),
+	);
+	const schedules = health.data?.schedules ?? [];
+	return (
+		<PageSection>
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Maintenance schedule health</SectionTitle>
+					<SectionDescription>
+						Each maintenance job with its last run and whether it is on time.
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
+			{health.isPending ? (
+				<p>Loading schedule health…</p>
+			) : health.isError ? (
+				<p>Schedule health could not be loaded.</p>
+			) : schedules.length === 0 ? (
+				<p>No maintenance schedules are registered.</p>
+			) : (
+				<Table scrollLabel="Maintenance schedule health">
+					<TableHeader>
+						<TableRow>
+							<TableHead>Job</TableHead>
+							<TableHead>Freshness</TableHead>
+							<TableHead>Last run</TableHead>
+							<TableHead>Last success</TableHead>
+							<TableHead>Next expected</TableHead>
+							<TableHead>Last 24 h (ok / failed / running)</TableHead>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{schedules.map((job) => (
+							<TableRow key={job.id}>
+								<TableCell>
+									{job.id}
+									<div className="text-xs text-kumo-subtle">{job.cron}</div>
+								</TableCell>
+								<TableCell>
+									<Badge variant={STATE_VARIANT[job.state] ?? "secondary"}>
+										{job.state}
+									</Badge>
+								</TableCell>
+								<TableCell>
+									{job.latest
+										? `${job.latest.status} · ${relativeTime(job.latest.startedAt)}`
+										: "Never"}
+								</TableCell>
+								<TableCell>
+									{job.lastSuccessAt ? absoluteTime(job.lastSuccessAt) : "—"}
+								</TableCell>
+								<TableCell>
+									{job.nextExpectedAt ? absoluteTime(job.nextExpectedAt) : "—"}
+								</TableCell>
+								<TableCell>
+									{job.countsLast24h.success} / {job.countsLast24h.failure} /{" "}
+									{job.countsLast24h.running}
+								</TableCell>
+							</TableRow>
+						))}
+					</TableBody>
+				</Table>
+			)}
+		</PageSection>
+	);
+}
