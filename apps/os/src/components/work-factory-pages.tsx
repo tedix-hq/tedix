@@ -72,6 +72,7 @@ import {
 	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
+import { attemptCommits } from "@/components/agent-run-card";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import {
 	Card,
@@ -1513,31 +1514,6 @@ function attemptOutcomeLabel(attempt: {
 		: "No recorded outcome";
 }
 
-function recordedSettlementCommits(
-	metadata?: Record<string, unknown>,
-): string[] {
-	const settlement = metadata?.settlement;
-	if (
-		typeof settlement !== "object" ||
-		settlement === null ||
-		Array.isArray(settlement)
-	)
-		return [];
-	const { commitSha, commitShas } = settlement as {
-		commitSha?: unknown;
-		commitShas?: unknown;
-	};
-	const values = [...(Array.isArray(commitShas) ? commitShas : []), commitSha];
-	return [
-		...new Set(
-			values.filter(
-				(value): value is string =>
-					typeof value === "string" && /^[a-f0-9]{40,64}$/i.test(value),
-			),
-		),
-	];
-}
-
 function WorkRecordedOutcome({
 	onRetry,
 	retrying,
@@ -1554,7 +1530,7 @@ function WorkRecordedOutcome({
 	onRetry?: () => unknown;
 	retrying?: boolean;
 }) {
-	const commits = recordedSettlementCommits(attempt?.metadata);
+	const commits = attemptCommits(attempt);
 	return (
 		<SectionCollection
 			title="Recorded outcome"
@@ -1592,15 +1568,28 @@ function WorkRecordedOutcome({
 						<Text as="p" role="label" tone="secondary">
 							Recorded commits
 						</Text>
-						{commits.length ? (
-							commits.map((sha) => (
-								<ClipboardText
-									key={sha}
-									text={sha}
-									textToCopy={sha}
-									size="sm"
-									className="max-w-full"
-								/>
+						{commits.shas.length ? (
+							commits.shas.map((sha) => (
+								<span key={sha} className="flex flex-wrap items-center gap-2">
+									{commits.repository ? (
+										<Link
+											href={`https://github.com/${commits.repository}/commit/${sha}`}
+											target="_blank"
+											rel="noreferrer"
+											className="font-mono"
+										>
+											{sha.slice(0, 7)}
+										</Link>
+									) : (
+										<code>{sha.slice(0, 7)}</code>
+									)}
+									<ClipboardText
+										text={sha}
+										textToCopy={sha}
+										size="sm"
+										className="max-w-full"
+									/>
+								</span>
 							))
 						) : (
 							<Text as="p" role="label" tone="secondary">

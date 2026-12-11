@@ -99,7 +99,9 @@ export type AgentRunTaskLinkProps = {
 const DefaultTaskLink: ComponentType<AgentRunTaskLinkProps> = OsRouterLink;
 
 /** The commits a settled Attempt recorded, and the GitHub repository when it named one. */
-export function attemptCommits(attempt: WorkRunAttempt | undefined): {
+export function attemptCommits(
+	attempt: { metadata?: Record<string, unknown> } | undefined,
+): {
 	shas: string[];
 	repository: string | null;
 } {
