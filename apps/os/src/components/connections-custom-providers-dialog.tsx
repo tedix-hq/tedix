@@ -102,12 +102,12 @@ export function CustomProvidersDialog({
 				{mode.kind === "list" && (
 					<ul className="space-y-2">
 						{custom.length === 0 && (
-							<li className="text-sm">No custom servers yet.</li>
+							<li className="type-tedix-body">No custom servers yet.</li>
 						)}
 						{custom.map((provider) => (
 							<li
 								key={provider.appId}
-								className="flex items-center justify-between gap-2 text-sm"
+								className="flex items-center justify-between gap-2 type-tedix-body"
 								data-custom-provider={provider.appId}
 							>
 								<span>{provider.name}</span>
@@ -138,7 +138,7 @@ export function CustomProvidersDialog({
 							if (name.trim() && !pending) save.mutate(mode.provider);
 						}}
 					>
-						<label className="block space-y-1 text-sm">
+						<label className="block space-y-1 type-tedix-label">
 							<span>Name</span>
 							<input
 								className="w-full rounded border px-2 py-1"
@@ -148,7 +148,7 @@ export function CustomProvidersDialog({
 								onChange={(event) => setName(event.target.value)}
 							/>
 						</label>
-						<label className="block space-y-1 text-sm">
+						<label className="block space-y-1 type-tedix-label">
 							<span>Description</span>
 							<input
 								className="w-full rounded border px-2 py-1"
@@ -158,7 +158,7 @@ export function CustomProvidersDialog({
 								onChange={(event) => setDescription(event.target.value)}
 							/>
 						</label>
-						<label className="block space-y-1 text-sm">
+						<label className="block space-y-1 type-tedix-label">
 							<span>Logo URL</span>
 							<input
 								className="w-full rounded border px-2 py-1"
@@ -193,7 +193,7 @@ export function CustomProvidersDialog({
 
 				{mode.kind === "delete" && (
 					<div className="space-y-4">
-						<p className="text-sm">
+						<p className="type-tedix-body">
 							Delete {mode.provider.name}? Every account connected through it is
 							removed, and apps that use it stop working until you add it again.
 							This cannot be undone.

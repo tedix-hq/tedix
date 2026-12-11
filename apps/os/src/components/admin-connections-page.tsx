@@ -669,8 +669,16 @@ export function AdminConnectionsPage({
 					aria-label="Connections view"
 					size="sm"
 					tabs={[
-						{ value: "accounts", label: "Accounts", className: "text-xs" },
-						{ value: "access", label: "Account access", className: "text-xs" },
+						{
+							value: "accounts",
+							label: "Accounts",
+							className: "type-tedix-control",
+						},
+						{
+							value: "access",
+							label: "Account access",
+							className: "type-tedix-control",
+						},
 					]}
 				/>
 			) : null}
@@ -715,14 +723,26 @@ export function AdminConnectionsPage({
 								aria-label="Account status"
 								size="sm"
 								tabs={[
-									{ value: "all", label: "All", className: "text-xs" },
+									{
+										value: "all",
+										label: "All",
+										className: "type-tedix-control",
+									},
 									{
 										value: "attention",
 										label: "Needs attention",
-										className: "text-xs",
+										className: "type-tedix-control",
 									},
-									{ value: "used", label: "In use", className: "text-xs" },
-									{ value: "unused", label: "Unused", className: "text-xs" },
+									{
+										value: "used",
+										label: "In use",
+										className: "type-tedix-control",
+									},
+									{
+										value: "unused",
+										label: "Unused",
+										className: "type-tedix-control",
+									},
 								]}
 							/>
 						}
