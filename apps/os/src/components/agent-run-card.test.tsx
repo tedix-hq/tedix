@@ -43,6 +43,39 @@ async function mount(element: React.ReactElement) {
 }
 
 describe("AgentRunCardView", () => {
+	it("names the agent and machine once admitted, and waits before", async () => {
+		const admitted = await mount(
+			<AgentRunCardView
+				agentRun={agentRun}
+				run={run(1)}
+				attempt={{
+					id: "a",
+					executorType: "external_agent",
+					executorId: "x",
+					outcome: null,
+					metadata: { machineName: "Aaron's MacBook" },
+				}}
+				LinkComponent={TaskLink}
+			/>,
+		);
+		expect(
+			admitted.host.querySelector("[data-slot=agent-run-executor]")
+				?.textContent,
+		).toContain("Codex on Aaron's MacBook");
+		admitted.unmount();
+		const waiting = await mount(
+			<AgentRunCardView
+				agentRun={agentRun}
+				run={run(0, { live: false, attemptId: null })}
+				LinkComponent={TaskLink}
+			/>,
+		);
+		expect(
+			waiting.host.querySelector("[data-slot=agent-run-executor]")?.textContent,
+		).toContain("Waiting for a runner");
+		waiting.unmount();
+	});
+
 	it("shows model, duration, tokens and cost once the run finished", async () => {
 		const { host, unmount } = await mount(
 			<AgentRunCardView

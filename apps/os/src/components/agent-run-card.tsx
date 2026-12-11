@@ -185,7 +185,25 @@ export function AgentRunCardView({
 			}),
 		[steps, messages, launch],
 	);
-	const executor = executorLabel(agentRun.executor);
+	const routed = attempt?.metadata?.routing;
+	const routedExecutor =
+		routed && typeof routed === "object" && "executor" in routed
+			? String((routed as { executor: unknown }).executor)
+			: "";
+	const agentName =
+		executorLabel(routedExecutor) ?? executorLabel(agentRun.executor);
+	const machineName =
+		typeof attempt?.metadata?.machineName === "string"
+			? attempt.metadata.machineName.trim()
+			: "";
+	// Before a runner admits the run there is no machine to name.
+	const executor = attempt
+		? [agentName ?? "Agent", machineName && `on ${machineName}`]
+				.filter(Boolean)
+				.join(" ")
+		: waiting || (run && !run.live && !run.attemptId)
+			? "Waiting for a runner"
+			: agentName;
 	const status = failed
 		? "The run could not be loaded. Open the task to see it."
 		: !run
