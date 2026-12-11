@@ -827,6 +827,7 @@ function DecisionDeckContent({
 																(option) => option.effect,
 															)) ? (
 														<DecisionEnvelopeCard
+															cardId={selected.id}
 															revisionTarget={
 																selected.row
 																	? {

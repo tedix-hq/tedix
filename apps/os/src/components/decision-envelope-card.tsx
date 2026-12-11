@@ -16,11 +16,13 @@ import {
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
+import { DecisionAlternatives } from "@/components/decision-alternatives";
 import { FeedDeckDisclosure } from "@/components/feed-deck-primitives";
 import { OS_COPY, decisionText } from "@/shared/os-copy";
 
 export function DecisionEnvelopeCard({
 	decision,
+	cardId,
 	requestSources,
 	askedBy,
 	revisionTarget,
@@ -31,6 +33,7 @@ export function DecisionEnvelopeCard({
 	onPrevious,
 }: {
 	decision: DecisionEnvelope;
+	cardId?: string;
 	requestSources?: unknown;
 	askedBy: string;
 	revisionTarget?: CardRevisionTarget;
@@ -179,6 +182,7 @@ export function DecisionEnvelopeCard({
 					) : (
 						<Text>{decisionText("No cited lessons yet.")}</Text>
 					)}
+					{cardId && <DecisionAlternatives cardId={cardId} />}
 				</div>
 			}
 			actions={decision.options.map((option) => ({
