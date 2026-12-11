@@ -610,11 +610,10 @@ function leaseMayBeLive(attempt: unknown): boolean {
 	return !Number.isFinite(expiry) || expiry > Date.now();
 }
 
-export function dispatchSkip(
+function revisionDispatchSkip(
 	item: DispatchItem,
-	comments: Pick<WorkItemComment, "authorType" | "authorId" | "body">[] = [],
-	executor: ServeOptions["executor"] = "codex",
-	coordinated = false,
+	executor: ServeOptions["executor"],
+	coordinated: boolean,
 	repository?: string,
 ): string | undefined {
 	if (item.disposition !== "accepted") return "Work is not accepted";
@@ -636,6 +635,25 @@ export function dispatchSkip(
 	const modelPin = laneDispatchModelRequirement(item.metadata?.laneDispatch);
 	if (modelPin && executor !== "any-local" && modelPin.executor !== executor)
 		return `Work requires ${modelPin.executor || "another executor"} on model ${modelPin.model || "(unset)"}`;
+}
+
+export function dispatchSkip(
+	item: DispatchItem,
+	comments: Pick<WorkItemComment, "authorType" | "authorId" | "body">[] = [],
+	executor: ServeOptions["executor"] = "codex",
+	coordinated = false,
+	repository?: string,
+): string | undefined {
+	return (
+		revisionDispatchSkip(item, executor, coordinated, repository) ??
+		liveDispatchSkip(item, comments)
+	);
+}
+
+function liveDispatchSkip(
+	item: DispatchItem,
+	comments: Pick<WorkItemComment, "authorType" | "authorId" | "body">[],
+): string | undefined {
 	if (item.startAt && Date.parse(item.startAt) > Date.now())
 		return `Work is scheduled for ${item.startAt}`;
 	if (item.activeAttempt && leaseMayBeLive(item.activeAttempt))
@@ -4935,6 +4953,10 @@ export class LaneDispatcher {
 	/** Work revisions already told that every tool for them is unavailable. */
 	private limitNotes?: Set<string>;
 	private idleItems = new Map<string, ReturnType<typeof idleReason>>();
+	private revisionSkips = new Map<
+		string,
+		{ version: number; reason: string }
+	>();
 	/** The reason and time of each item's last written state log. */
 	private loggedStates = new Map<string, { reason: string; at: number }>();
 	/** Last Attempt logged as admitted per item, so a re-poll logs it once. */
@@ -5001,6 +5023,7 @@ export class LaneDispatcher {
 		deps: Partial<DispatcherDeps> = {},
 	) {
 		this.deps = { ...defaultDeps, ...deps };
+		this.restoreRecentSkipLogs();
 		const antigravity = antigravityCommand();
 		if (antigravity && !LaneDispatcher.antigravityPathLogged) {
 			LaneDispatcher.antigravityPathLogged = true;
@@ -5346,11 +5369,52 @@ export class LaneDispatcher {
 		);
 	}
 
+	/** Carry the one-hour log limit through a dispatcher restart. */
+	private restoreRecentSkipLogs() {
+		const cutoff = Date.now() - STATE_LOG_REPEAT_MS;
+		for (const file of ["dispatcher.log.1", "dispatcher.log"]) {
+			let contents: string;
+			try {
+				contents = readFileSync(join(this.directory, file), "utf8");
+			} catch {
+				continue;
+			}
+			for (const line of contents.split("\n")) {
+				if (!line.includes('"event":"skipped"')) continue;
+				try {
+					const row: unknown = JSON.parse(line);
+					if (
+						!isRecord(row) ||
+						row.event !== "skipped" ||
+						typeof row.itemId !== "string" ||
+						typeof row.workVersion !== "number" ||
+						typeof row.reason !== "string" ||
+						typeof row.at !== "string"
+					)
+						continue;
+					const at = Date.parse(row.at);
+					if (at > cutoff)
+						this.loggedStates.set(`skipped:${row.itemId}:${row.workVersion}`, {
+							reason: row.reason,
+							at,
+						});
+				} catch {
+					// A partial line must not prevent the dispatcher from starting.
+				}
+			}
+		}
+	}
+
+	private logSkipped(item: DispatchItem, reason: string) {
+		this.log("skipped", item.id, reason, undefined, item.version);
+	}
+
 	private log(
 		event: string,
 		itemId?: string,
 		reason?: string,
 		admission?: Parameters<RunnerThroughput["record"]>[3],
+		workVersion?: number,
 	) {
 		const now = Date.now();
 		const at = new Date(now).toISOString();
@@ -5382,13 +5446,19 @@ export class LaneDispatcher {
 		}
 		if (event === "skipped-or-failed" && !itemId && reason)
 			this.admissionErrors.set("runner", reason);
-		// A state that repeats every pass is written once, then again when its
-		// reason changes or the repeat window passes; idle reporting above still
-		// counts it on every pass.
+		// Idle reporting still sees every skip. A reason change is only
+		// a new log event for states that are not tied to a Work revision.
 		if (itemId && reason && STATE_LOG_EVENTS.has(event)) {
-			const key = `${event}:${itemId}`;
+			const key =
+				workVersion === undefined
+					? `${event}:${itemId}`
+					: `${event}:${itemId}:${workVersion}`;
 			const prior = this.loggedStates.get(key);
-			if (prior?.reason === reason && now - prior.at < STATE_LOG_REPEAT_MS)
+			if (
+				prior &&
+				(workVersion !== undefined || prior.reason === reason) &&
+				now - prior.at < STATE_LOG_REPEAT_MS
+			)
 				return;
 			if (this.loggedStates.size > 2048)
 				for (const [state, last] of this.loggedStates)
@@ -5404,6 +5474,7 @@ export class LaneDispatcher {
 			organization:
 				this.options.scope[this.options.scope.indexOf("--organization") + 1],
 			itemId,
+			workVersion,
 			reason,
 		});
 		const path = join(this.directory, "dispatcher.log");
@@ -5445,6 +5516,20 @@ export class LaneDispatcher {
 		return (this.repositoryPromise ??= this.deps
 			.repository(this.options.repo)
 			.catch(() => undefined));
+	}
+	private async pollRevisionSkip(item: DispatchItem) {
+		const cached = this.revisionSkips.get(item.id);
+		if (cached?.version === item.version) return cached.reason;
+		const reason = revisionDispatchSkip(
+			item,
+			this.options.executor,
+			this.isCoordinated,
+			await this.runnerRepository(),
+		);
+		if (reason)
+			this.revisionSkips.set(item.id, { version: item.version, reason });
+		else this.revisionSkips.delete(item.id);
+		return reason;
 	}
 	private path(item: Pick<DispatchItem, "id" | "version">) {
 		return join(this.directory, `${item.id}-${item.version}.json`);
@@ -6503,13 +6588,8 @@ export class LaneDispatcher {
 					}
 					let reason =
 						this.needsProjectFolder(item) ??
-						dispatchSkip(
-							item,
-							[],
-							this.options.executor,
-							this.isCoordinated,
-							await this.runnerRepository(),
-						);
+						(await this.pollRevisionSkip(item)) ??
+						liveDispatchSkip(item, []);
 					let current = item;
 					// The owner's answer arrives as a comment, which only the per-item
 					// read shows; an unanswered item is read again after the window.
@@ -6520,6 +6600,8 @@ export class LaneDispatcher {
 						reason = undefined;
 					if (
 						reason?.startsWith(OWNER_HOLD) &&
+						item.accountableOwnerType === "user" &&
+						item.accountableOwnerId &&
 						Date.now() >= (this.recheckAfter.get(heldKey) ?? 0)
 					) {
 						if (!recheckRound) {
@@ -6567,7 +6649,7 @@ export class LaneDispatcher {
 						const status = await this.devinStatus();
 						if (!status.available) {
 							observeSkip(item, status.reason);
-							this.log("skipped", item.id, status.reason);
+							this.logSkipped(item, status.reason);
 							continue;
 						}
 					}
@@ -6581,12 +6663,12 @@ export class LaneDispatcher {
 							this.availability[assigned as LocalExecutor]?.reason ??
 							`${assigned} is unavailable`;
 						observeSkip(item, detail);
-						this.log("skipped", item.id, detail);
+						this.logSkipped(item, detail);
 						continue;
 					}
 					if (reason) {
 						observeSkip(current, reason);
-						this.log("skipped", item.id, reason);
+						this.logSkipped(current, reason);
 						await this.requestDelegation(current, reason);
 						continue;
 					}
@@ -6601,7 +6683,7 @@ export class LaneDispatcher {
 						const reason =
 							"Existing outcome proof or completion remains retained";
 						observeSkip(item, reason);
-						this.log("skipped", item.id, reason);
+						this.logSkipped(item, reason);
 						continue;
 					}
 					const waits = retained.filter(
@@ -6934,7 +7016,7 @@ export class LaneDispatcher {
 						// which re-reads the Work and stops before admission.
 						const reason = "Already preparing or running here";
 						observeSkip(item, reason);
-						this.log("skipped", item.id, reason);
+						this.logSkipped(item, reason);
 						continue;
 					}
 					if (
@@ -6963,9 +7045,8 @@ export class LaneDispatcher {
 								? previous.recheckAt
 								: undefined,
 						);
-						this.log(
-							"skipped",
-							item.id,
+						this.logSkipped(
+							item,
 							`${reason}${previous.note ? `: ${previous.note}` : ""}`,
 						);
 						continue;
@@ -7028,7 +7109,7 @@ export class LaneDispatcher {
 							observeSkip(item, "The executor preflight check failed");
 						} else {
 							observeSkip(item, paused.message);
-							this.log("skipped", item.id, String(paused));
+							this.logSkipped(item, String(paused));
 						}
 						if (this.options.executor === "any-local")
 							await this.noteAllAtLimits(item);
@@ -7040,7 +7121,7 @@ export class LaneDispatcher {
 						route && (await this.reassignRoutedWork(item, route));
 					if (reassignment) {
 						observeSkip(item, reassignment.reason, reassignment.retryAt);
-						this.log("skipped", item.id, reassignment.reason);
+						this.logSkipped(item, reassignment.reason);
 						continue;
 					}
 					if (
@@ -7119,6 +7200,10 @@ export class LaneDispatcher {
 			offset += page.data.length;
 			if (!page.data.length)
 				throw new Error("Dispatch pagination made no progress");
+		}
+		if (!admissionPause && !this.stopping) {
+			for (const itemId of this.revisionSkips.keys())
+				if (!listed.has(itemId)) this.revisionSkips.delete(itemId);
 		}
 		// Historical delivery must not queue ahead of admission or lease renewal.
 		// Live orphan fences above remain synchronous even while Work is running.
@@ -10884,7 +10969,7 @@ export class LaneDispatcher {
 						gate.gate === "dependencies" && gate.evaluation === "failed",
 				);
 				if (dependency) {
-					this.log("skipped", item.id, dependency.detail);
+					this.logSkipped(item, dependency.detail);
 					preflightPaused = true;
 					return;
 				}
@@ -10951,7 +11036,7 @@ export class LaneDispatcher {
 				const reassignment = await this.reassignRoutedWork(item, selection);
 				if (reassignment) {
 					preflightPaused = true;
-					this.log("skipped", item.id, reassignment.reason);
+					this.logSkipped(item, reassignment.reason);
 					return;
 				}
 			}
@@ -13393,7 +13478,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			}
 			if (error instanceof LocalExecutorPreflightError) {
 				preflightPaused = true;
-				this.log("skipped", candidate.id, error.message);
+				this.logSkipped(candidate, error.message);
 				if (adopted) {
 					receipt.phase = "admitted";
 					delete receipt.outcome;

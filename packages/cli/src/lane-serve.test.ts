@@ -1321,6 +1321,70 @@ it("lets active Codex Work finish before restarting onto an updated CLI", async 
 });
 
 describe("dispatcher admission", () => {
+	it("logs a skip at most once per Work revision per hour", async () => {
+		const { dispatcher, dir, items, events, restart } = fixture();
+		items.splice(2);
+		const [unfiled, legal] = [items[0]!, items[1]!];
+		unfiled.projectId = null;
+		legal.workKind = "legal";
+		legal.accountableOwnerId = null;
+		let now = Date.now();
+		const clock = spyOn(Date, "now").mockImplementation(() => now);
+		legal.startAt = new Date(now + 60_000).toISOString();
+		const skips = () =>
+			readFileSync(join(dir, "dispatcher.log"), "utf8")
+				.trim()
+				.split("\n")
+				.map((line) => JSON.parse(line))
+				.filter((row) => row.event === "skipped");
+		try {
+			await dispatcher.tick();
+			expect(skips()).toEqual([
+				expect.objectContaining({
+					itemId: unfiled.id,
+					workVersion: 2,
+					reason: "Work has no project",
+				}),
+				expect.objectContaining({
+					itemId: legal.id,
+					workVersion: 2,
+					reason: expect.stringContaining("Work is scheduled for"),
+				}),
+			]);
+
+			now += 59 * 60_000;
+			await dispatcher.tick(); // The legal item now waits for an owner.
+			const restarted = restart();
+			await restarted.tick();
+			expect(skips()).toHaveLength(2);
+			expect(events.filter((event) => event.verb === "get")).toHaveLength(0);
+
+			unfiled.version++;
+			unfiled.projectId = projectId;
+			unfiled.workKind = "finance";
+			unfiled.accountableOwnerId = null;
+			await restarted.tick();
+			expect(skips().at(-1)).toMatchObject({
+				itemId: unfiled.id,
+				workVersion: 3,
+				reason: expect.stringContaining(
+					"Needs the owner: it is a finance task",
+				),
+			});
+
+			now += 60_000;
+			await restarted.tick();
+			expect(skips()).toHaveLength(4);
+			expect(skips().at(-1)).toMatchObject({
+				itemId: legal.id,
+				workVersion: 2,
+				reason: expect.stringContaining("Needs the owner: it is a legal task"),
+			});
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	it("scales the call queue across 42 active runs and starts settlement ahead of reads", async () => {
 		const f = fixture();
 		const work = Array.from({ length: 42 }, (_, index) => item(index + 1));
