@@ -80,6 +80,11 @@ import { lazy, Suspense } from "react";
 import { AppLoading } from "@/components/app-loading";
 
 export const SKILL_LOW_QUALITY_ENTRY = "tedix:app/skill-low-quality";
+export const SKILL_WORKSHOP_ENTRY = "tedix:app/skill-workshop";
+
+const SkillWorkshop = lazy(() =>
+	import("./skill-workshop").then((m) => ({ default: m.SkillWorkshop })),
+);
 
 const SkillLowQualityReview = lazy(() =>
 	import("./skill-low-quality-review").then((m) => ({
@@ -285,6 +290,17 @@ function InstalledApp({
 	sessionControls?: boolean;
 }) {
 	const entry = manifest.entry.trim();
+	if (
+		entry === SKILL_WORKSHOP_ENTRY &&
+		typeof manifest.config?.organizationId === "string" &&
+		typeof manifest.config.tediId === "string"
+	)
+		return (
+			<SkillWorkshop
+				key={`${manifest.config.organizationId}:${manifest.config.tediId}`}
+				tediId={manifest.config.tediId}
+			/>
+		);
 	if (
 		entry === SKILL_LOW_QUALITY_ENTRY &&
 		typeof manifest.config?.organizationId === "string"
