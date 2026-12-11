@@ -4,6 +4,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import type { WorkDashboardConfig } from "@tedix/api-contract/schemas/os-work-dashboard";
 import type { WorkMapSignalKind } from "@tedix/api-contract/schemas/work-map";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -40,6 +41,45 @@ const OPEN_STAGES = [
 const LIVE_STATES = ["queued", "running", "waiting", "retrying"] as const;
 const EPIC_LIMIT = 8;
 const LIST_LIMIT = 12;
+
+const AGENT_NAMES: Record<string, string> = {
+	codex: "Codex",
+	"claude-code": "Claude Code",
+	opencode: "OpenCode",
+	devin: "Devin",
+	cursor: "Cursor",
+	antigravity: "Antigravity",
+	t3: "T3",
+	tedi: "tedi",
+	human: "Person",
+};
+
+/** The agent behind a try, from its executor: the harness, else the executor kind. */
+export function attemptAgent(attempt: {
+	executorType: string;
+	executorId: string | null;
+	metadata: Record<string, unknown>;
+	externalSessionKey?: string | null;
+}): string {
+	const actor = workActorReference(
+		attempt.executorType,
+		attempt.executorId,
+		attempt.metadata,
+		attempt.externalSessionKey,
+	);
+	return actor.harness || attempt.executorType;
+}
+
+/** A well-formed `?agent=` value, or undefined. Whether anyone ran as it is checked later. */
+export function validAgentParam(value: unknown): string | undefined {
+	return typeof value === "string" && /^[a-z0-9_-]{1,40}$/i.test(value)
+		? value
+		: undefined;
+}
+
+function agentName(key: string) {
+	return AGENT_NAMES[key] ?? key;
+}
 
 const SIGNAL_LABEL: Partial<
 	Record<WorkMapSignalKind | RecoverySignal, string>
@@ -178,6 +218,22 @@ export function WorkDashboardApp({
 			? scope.projectId
 			: undefined;
 	const [area, setArea] = useState<string | undefined>();
+	const search = useSearch({ strict: false }) as { agent?: unknown };
+	const navigate = useNavigate();
+	const [agentChoice, setAgentChoice] = useState<string | undefined>(() =>
+		validAgentParam(search.agent),
+	);
+	const chooseAgent = (next: string | undefined) => {
+		setAgentChoice(next);
+		void navigate({
+			to: ".",
+			search: ((prev: Record<string, unknown>) => ({
+				...prev,
+				agent: next,
+			})) as never,
+			replace: true,
+		});
+	};
 	const [now, setNow] = useState(() => Date.now());
 	const [showAllEpics, setShowAllEpics] = useState(false);
 	useEffect(() => {
@@ -247,8 +303,11 @@ export function WorkDashboardApp({
 		);
 	}, [cases.data, scope]);
 	const shownEpics = showAllEpics ? epics : epics.slice(0, EPIC_LIMIT);
+	// Which Work group holds an agent's Work is only known from each group's
+	// items, so with a filter on every group is read, not just the first few.
+	const detailEpics = agentChoice ? epics.slice(0, 50) : shownEpics;
 	const epicDetails = useQueries({
-		queries: shownEpics.map((epic) => ({
+		queries: detailEpics.map((epic) => ({
 			...osQuery.workItems.getCase.queryOptions({
 				input: { caseId: epic.id, itemLimit: 100 },
 			}),
@@ -304,6 +363,7 @@ export function WorkDashboardApp({
 	const finished = (recent.data?.data ?? []).filter(
 		(row) =>
 			inScope(row.workItem) &&
+			byAgent(row.attempt) &&
 			row.attempt.finishedAt &&
 			(row.attempt.outcome === "succeeded" ||
 				row.attempt.outcome === "landed_unverified"),
@@ -332,8 +392,49 @@ export function WorkDashboardApp({
 			Math.max(tries.get(row.workItem.id) ?? 0, row.attempt.attemptNumber),
 		);
 
+	// The agent of each item's latest known try; Work with none has no agent.
+	const agentOf = new Map<string, string>();
+	let agentOptions: string[] = [];
+	{
+		const latest = new Map<string, number>();
+		const allAgents = new Set<string>();
+		for (const row of [
+			...(recent.data?.data ?? []),
+			...(running.data?.data ?? []),
+			...(landed.data?.data ?? []),
+		]) {
+			const agent = attemptAgent(row.attempt);
+			allAgents.add(agent);
+			if ((latest.get(row.workItem.id) ?? -1) < row.attempt.attemptNumber) {
+				latest.set(row.workItem.id, row.attempt.attemptNumber);
+				agentOf.set(row.workItem.id, agent);
+			}
+		}
+		if (agentChoice) allAgents.add(agentChoice);
+		agentOptions = [...allAgents].sort((a, b) =>
+			agentName(a).localeCompare(agentName(b)),
+		);
+	}
+	const byAgent = (attempt: Parameters<typeof attemptAgent>[0]) =>
+		!agentChoice || attemptAgent(attempt) === agentChoice;
+
+	const epicRows = agentChoice
+		? detailEpics.flatMap((epic, index) => {
+				const items = epicDetails[index]?.data?.items.data ?? [];
+				return items.some((row) => agentOf.get(row.workItemId) === agentChoice)
+					? [{ epic, items }]
+					: [];
+			})
+		: shownEpics.map((epic, index) => ({
+				epic,
+				items: epicDetails[index]?.data?.items.data ?? [],
+			}));
+	const epicTotal = agentChoice ? epicRows.length : epics.length;
+
 	const runningRows = latestPerItem(
-		(running.data?.data ?? []).filter((row) => inScope(row.workItem)),
+		(running.data?.data ?? []).filter(
+			(row) => inScope(row.workItem) && byAgent(row.attempt),
+		),
 	).sort((a, b) => a.attempt.startedAt.localeCompare(b.attempt.startedAt));
 	const runningIds = new Set(runningRows.map((row) => row.workItem.id));
 
@@ -341,12 +442,15 @@ export function WorkDashboardApp({
 		(landed.data?.data ?? []).filter(
 			(row) =>
 				inScope(row.workItem) &&
+				byAgent(row.attempt) &&
 				(row.workItem.disposition === "accepted" ||
 					row.workItem.disposition === "proposed") &&
 				!runningIds.has(row.workItem.id),
 		),
 	);
 
+	const agentMatches = (id: string) =>
+		!agentChoice || agentOf.get(id) === agentChoice;
 	const stuck = new Map<string, Stuck>();
 	const addStuck = (
 		item: { id: string; title: string },
@@ -366,7 +470,8 @@ export function WorkDashboardApp({
 		stuck.set(item.id, row);
 	};
 	for (const item of openItems.values()) {
-		if (!inScope(item) || runningIds.has(item.id)) continue;
+		if (!inScope(item) || runningIds.has(item.id) || !agentMatches(item.id))
+			continue;
 		for (const signal of item.signals)
 			if (STUCK_MAP_SIGNALS.has(signal.kind))
 				addStuck(
@@ -376,7 +481,8 @@ export function WorkDashboardApp({
 				);
 	}
 	for (const row of recovery.data?.data ?? []) {
-		if (!inScope(row) || runningIds.has(row.id)) continue;
+		if (!inScope(row) || runningIds.has(row.id) || !agentMatches(row.id))
+			continue;
 		for (const signal of row.signals)
 			addStuck(
 				row,
@@ -457,17 +563,35 @@ export function WorkDashboardApp({
 				/>
 			)}
 
+			<label className="flex items-center gap-2 text-sm">
+				<span>Agent</span>
+				<select
+					data-agent-filter
+					className="rounded border border-kumo-line bg-kumo-base px-2 py-1"
+					value={agentChoice ?? ""}
+					onChange={(event) => chooseAgent(event.target.value || undefined)}
+				>
+					<option value="">All agents</option>
+					{agentOptions.map((key) => (
+						<option key={key} value={key}>
+							{agentName(key)}
+						</option>
+					))}
+				</select>
+			</label>
+
 			<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
 				<Tile label="Running now" value={runningRows.length} />
 				<Tile label="Stuck" value={stuckRows.length} tone="warning" />
 				<Tile label="Landed, not checked" value={landedRows.length} />
-				<Tile label="Open work groups" value={epics.length} />
+				<Tile label="Open work groups" value={epicTotal} />
 			</div>
 
 			<section aria-labelledby="dash-needs-you" className="grid gap-2">
 				<SectionTitle id="dash-needs-you">Needs you</SectionTitle>
 				<Text tone="secondary" role="caption">
-					Decisions only a person can make. Answer them here.
+					Decisions only a person can make. Answer them here. These are not
+					filtered by agent.
 				</Text>
 				{scope.kind === "organization" && (
 					<AreaDecisions
@@ -504,12 +628,11 @@ export function WorkDashboardApp({
 
 			<section aria-labelledby="dash-epics" className="grid gap-2">
 				<SectionTitle id="dash-epics">Work groups</SectionTitle>
-				{epics.length === 0 ? (
+				{epicTotal === 0 ? (
 					<Text tone="secondary">No open work groups here.</Text>
 				) : (
 					<ul className="grid gap-2">
-						{shownEpics.map((epic, index) => {
-							const ids = epicDetails[index]?.data?.items.data ?? [];
+						{epicRows.map(({ epic, items: ids }) => {
 							const total = ids.length;
 							const open = ids.filter((row) =>
 								openItems.has(row.workItemId),
@@ -555,7 +678,7 @@ export function WorkDashboardApp({
 						})}
 					</ul>
 				)}
-				{epics.length > EPIC_LIMIT ? (
+				{!agentChoice && epics.length > EPIC_LIMIT ? (
 					<div>
 						<Button
 							variant="secondary"

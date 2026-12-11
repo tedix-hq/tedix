@@ -86,6 +86,7 @@ export function SidebarApp({
 							view.section === "computers" ? undefined : view.section,
 							{
 								resourceKey: undefined,
+								agent: undefined,
 								full: view.fullOnly || undefined,
 							},
 						),

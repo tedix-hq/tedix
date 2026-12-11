@@ -19,6 +19,11 @@ export function sidebarAppSearch(search: Record<string, unknown>) {
 			: undefined;
 	return {
 		resourceKey,
+		agent:
+			typeof search.agent === "string" &&
+			/^[a-z0-9_-]{1,40}$/i.test(search.agent)
+				? search.agent
+				: undefined,
 		full: search.full === true || search.full === "true" ? true : undefined,
 	};
 }
