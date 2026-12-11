@@ -61,6 +61,7 @@ import {
 	workCancel,
 	workMove,
 	workDuplicate,
+	workRecheck,
 	workParent,
 	workRelate,
 	workUnrelate,
@@ -305,6 +306,7 @@ Lifecycle:
   complete <id> [--note "<reason for completing checked Work>"]
   decide-review <id> close|recheck --reason "<reason>" (accountable owner, after an escalated Check failure)
   cancel <id> [--reason <summary>]
+  recheck <id> [--reason <why>]   (owner/admin: opens an independent Check of a completed item)
   duplicate <id> --of <other> [--reason <why>]   (closes a proposed item as a duplicate of <other>)
   parent <id> <parent|none>
   relate <id> <other> --kind blocks|supersedes|duplicates|references
@@ -503,6 +505,7 @@ const VERBS: Record<string, VerbHandler> = {
 	cancel: (ctx, id) => workCancel(ctx, id),
 	move: (ctx, id) => workMove(ctx, id),
 	duplicate: (ctx, id) => workDuplicate(ctx, id),
+	recheck: (ctx, id) => workRecheck(ctx, id),
 	parent: (ctx, id, text) => workParent(ctx, id, text),
 	relate: (ctx, id, text) => workRelate(ctx, id, text),
 	unrelate: (ctx, id, text) => workUnrelate(ctx, id, text),
