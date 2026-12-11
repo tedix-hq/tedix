@@ -33,6 +33,12 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "settle_work_attempt",
 		endpoint: "workItems/settleAttempt",
 	},
+	// Stored skill workflows call the work app's pre-851d492a1d comment name
+	// (github-workflow-runs-report failed on it, Work 3e95d5e9).
+	add_comment: {
+		current: "add_work_item_comment",
+		endpoint: "workItems/addComment",
+	},
 };
 
 const RETIRED_ALIAS_OF = "_retiredAliasOf";

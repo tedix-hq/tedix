@@ -86,7 +86,8 @@ export const TOOL_ID_RENAMES: Record<string, string> = {
 	// Collided with the Docs MCP connector's docs.list_docs_sites in Code Mode.
 	"docs/listSites": "list_docs_sites",
 	// One name for commenting on a Work Item: the MCP aggregate already
-	// exposes add_work_item_comment, so the work app row follows it.
+	// exposes add_work_item_comment, so the work app row follows it. The MCP
+	// gateway keeps add_comment as a hidden alias for stored skill workflows.
 	"workItems/addComment": "add_comment",
 	// One name for Work evidence, matching the MCP aggregate tools.
 	"workItems/submitEvidence": "submit_work_item_evidence",
