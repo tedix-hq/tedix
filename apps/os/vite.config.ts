@@ -245,6 +245,9 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 			// concurrent local lanes do not multiply the CPU-heavy DOM fixtures.
 			maxWorkers: 2,
 			environment: "happy-dom",
+			// Run Kumo through the icon import transform too so one component
+			// doesn't load the entire Phosphor catalog in the test worker.
+			server: { deps: { inline: ["@cloudflare/kumo"] } },
 			setupFiles: ["./src/test-setup.ts"],
 			// happy-dom 21 blocks iframe loads by default; widget frame tests need one.
 			environmentOptions: {

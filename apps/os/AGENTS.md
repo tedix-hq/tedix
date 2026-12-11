@@ -24,6 +24,14 @@ routes, `autoCodeSplitting`) and TanStack Query, served by a hand-written
 Cloudflare Worker at `src/worker.ts`. It is not a framework app and deliberately
 so. Change that only for a measured need; the current boundaries are below.
 
+## Run a unit test file
+
+From the repository root, pass the path relative to `apps/os`:
+
+```sh
+bun run --cwd apps/os test:unit src/components/decision-deck-app.test.tsx
+```
+
 ## One key namespace per domain
 
 This is the rule that breaks silently.

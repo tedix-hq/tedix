@@ -827,7 +827,7 @@ function DecisionDeckContent({
 																(option) => option.effect,
 															)) ? (
 														<DecisionEnvelopeCard
-															cardId={selected.id}
+															cardId={practiceMode ? undefined : selected.id}
 															revisionTarget={
 																selected.row
 																	? {
