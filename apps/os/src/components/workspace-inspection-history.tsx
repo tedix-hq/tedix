@@ -1,5 +1,6 @@
 import { Eye } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
@@ -24,6 +25,28 @@ export function WorkspaceInspectionHistory({
 			retry: false,
 		}),
 	);
+	if (history.isError) {
+		return (
+			<section
+				aria-label="Inspections by organization admins"
+				className="flex items-center gap-2"
+				data-workspace-inspections=""
+				role="alert"
+			>
+				<Text as="p" role="caption" tone="secondary" className="m-0">
+					Inspection history could not be loaded
+				</Text>
+				<Button
+					size="sm"
+					variant="ghost"
+					disabled={history.isFetching}
+					onClick={() => void history.refetch()}
+				>
+					Retry
+				</Button>
+			</section>
+		);
+	}
 	const items = history.data?.items ?? [];
 	if (items.length === 0) return null;
 	return (
