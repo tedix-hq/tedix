@@ -329,7 +329,9 @@ export function CodingModelsApp() {
 	};
 	const secrets = secretsQuery.data?.data ?? [];
 	const spendFor = (id: string): ProviderSpend | undefined =>
-		spendQuery.data?.providers.find((p) => p.providerId === id);
+		spendQuery.isSuccess
+			? spendQuery.data.providers.find((p) => p.providerId === id)
+			: undefined;
 	const hintFor = (provider: RunnerProvider) => {
 		const name = providerSecret(provider);
 		return name ? (secrets.find((s) => s.name === name)?.hint ?? null) : null;
@@ -591,6 +593,7 @@ export function CodingModelsApp() {
 									spendFor(id),
 								)}
 								spend={spendFor(id)}
+								spendState={spendQuery}
 								testing={test?.id === id && test.running}
 								canEdit={canEdit}
 								busy={save.isPending}
@@ -946,8 +949,7 @@ function providerStatus(
 	return {
 		label: "Not checked",
 		variant: "secondary",
-		detail:
-			"On. No calls or runner reports this month show whether it works yet.",
+		detail: "On. No recent check shows whether this provider works.",
 	};
 }
 
@@ -1106,6 +1108,7 @@ function ProviderRow({
 	provider,
 	status,
 	spend,
+	spendState,
 	testing,
 	canEdit,
 	busy,
@@ -1117,6 +1120,7 @@ function ProviderRow({
 	provider: RunnerProvider;
 	status: ProviderStatus;
 	spend: ProviderSpend | undefined;
+	spendState: QueryState;
 	testing: boolean;
 	canEdit: boolean;
 	busy: boolean;
@@ -1124,6 +1128,10 @@ function ProviderRow({
 	actions: ProviderActions;
 }) {
 	const limit = provider.monthlySpendLimitUsd;
+	const spendLabel =
+		limit === undefined
+			? formatUsd(spend?.costUsd ?? 0)
+			: `${formatUsd(spend?.costUsd ?? 0)} of ${formatUsd(limit)}`;
 	return (
 		<li className="flex items-center gap-1 border-kumo-hairline border-b pe-2 last:border-b-0 hover:bg-kumo-tint">
 			<button
@@ -1165,8 +1173,11 @@ function ProviderRow({
 								tone="secondary"
 								className="tabular-nums sm:w-28 sm:text-end"
 							>
-								{formatUsd(spend?.costUsd ?? 0)}
-								{limit !== undefined ? ` of ${formatUsd(limit)}` : ""}
+								{spendState.isPending
+									? "Loading spend…"
+									: spendState.isError
+										? "Spend unavailable"
+										: spendLabel}
 							</Text>
 						)}
 					</span>
@@ -1421,6 +1432,7 @@ function ProviderDetails({
 						provider={provider}
 						live={live}
 						spend={spend}
+						spendState={spendState}
 						hint={hint}
 						test={test}
 						canEdit={canEdit}
@@ -1505,6 +1517,7 @@ function OverviewTab({
 	provider,
 	live,
 	spend,
+	spendState,
 	hint,
 	test,
 	canEdit,
@@ -1516,6 +1529,7 @@ function OverviewTab({
 	provider: RunnerProvider;
 	live: ProviderSummary | undefined;
 	spend: ProviderSpend | undefined;
+	spendState: QueryState;
 	hint: string | null;
 	test: ProviderTestRun | null;
 	canEdit: boolean;
@@ -1570,37 +1584,44 @@ function OverviewTab({
 				{gateway?.type === "openai-compatible" && (
 					<Fact term="Address">{gateway.baseUrl}</Fact>
 				)}
-				{hasOwnCredential(provider) && (
-					<>
-						<Fact term="Last call">
-							{spend?.lastSuccessAt
-								? absoluteTime(spend.lastSuccessAt)
-								: "None recorded this month"}
-						</Fact>
-						<Fact term="Last error">
-							{spend?.lastErrorAt ? (
-								<>
-									{absoluteTime(spend.lastErrorAt)}
-									<MoreInfo label="About the last error">
-										The call asked for{" "}
-										{spend.lastErrorModel ?? "an unknown model"}. Tedix records
-										when calls fail, not the provider's message; see your
-										provider's logs for the full error.
-									</MoreInfo>
-								</>
-							) : (
-								"None recorded this month"
-							)}
-						</Fact>
+				{hasOwnCredential(provider) &&
+					(spendState.isPending || spendState.isError ? (
 						<Fact term="This month">
-							{limit !== undefined ? (
-								<SpendBar costUsd={spend?.costUsd ?? 0} limitUsd={limit} />
-							) : (
-								<>{formatUsd(spend?.costUsd ?? 0)} · no spend limit</>
-							)}
+							{spendState.isPending
+								? "Loading this month's usage…"
+								: "Usage could not be loaded"}
 						</Fact>
-					</>
-				)}
+					) : (
+						<>
+							<Fact term="Last call">
+								{spend?.lastSuccessAt
+									? absoluteTime(spend.lastSuccessAt)
+									: "None recorded this month"}
+							</Fact>
+							<Fact term="Last error">
+								{spend?.lastErrorAt ? (
+									<>
+										{absoluteTime(spend.lastErrorAt)}
+										<MoreInfo label="About the last error">
+											The call asked for{" "}
+											{spend.lastErrorModel ?? "an unknown model"}. Tedix
+											records when calls fail, not the provider's message; see
+											your provider's logs for the full error.
+										</MoreInfo>
+									</>
+								) : (
+									"None recorded this month"
+								)}
+							</Fact>
+							<Fact term="This month">
+								{limit !== undefined ? (
+									<SpendBar costUsd={spend?.costUsd ?? 0} limitUsd={limit} />
+								) : (
+									<>{formatUsd(spend?.costUsd ?? 0)} · no spend limit</>
+								)}
+							</Fact>
+						</>
+					))}
 				{onCodingWork && (
 					<Fact term="Coding Work">
 						{provider.useForCodingWork
@@ -1901,7 +1922,12 @@ function ModelsTab({
 					No models match “{filter.trim()}”.
 				</Text>
 			) : (
-				<Table scrollLabel={`${provider.name} models`}>
+				// Keep horizontal table gestures and mouse presses out of the
+				// drawer's pointer capture while allowing vertical touch swipes.
+				<Table
+					scrollLabel={`${provider.name} models`}
+					data-base-ui-swipe-ignore="x"
+				>
 					<TableHeader>
 						<TableRow>
 							{canEdit && (
