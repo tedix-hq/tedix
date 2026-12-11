@@ -9,6 +9,7 @@ import { MachineToolCallHistoryPanel } from "@/components/machine-activity";
 import { TediCodeExecutions } from "@/components/tedi-code-executions";
 import { TediHealth } from "@/components/tedi-health";
 import { TediLearning } from "@/components/tedi-learning";
+import { TediRuntimeStability } from "@/components/tedi-runtime-stability";
 import { TediOperations } from "@/components/tedi-operations";
 import { TediAgentRuns } from "@/components/tedi-agent-runs";
 import { TediSessions } from "@/components/tedi-sessions";
@@ -309,6 +310,7 @@ export function TediOverview({
 			{tediQuery.data && (
 				<TediWiringView tedi={tediQuery.data} setup={setupQuery.data} />
 			)}
+			<TediRuntimeStability tediId={tediId} />
 			<TediOperations tediId={tediId} />
 			<TediAgentRuns tediId={tediId} />
 			<TediSessions tediId={tediId} />
