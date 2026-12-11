@@ -175,7 +175,10 @@ export const claudeTranscriptParser: TranscriptParser = {
 			const content = textContent(msg.content);
 			if (content && !telemetry.brief) telemetry.brief = bounded(content);
 		}
-		if (row.type === "assistant" && msg) {
+		// Claude Code writes locally generated assistant entries (API errors,
+		// interrupts) with model "<synthetic>"; they carry no model or usage.
+		const synthetic = msg?.model === "<synthetic>";
+		if (row.type === "assistant" && msg && !synthetic) {
 			telemetry.model = msg.model ?? telemetry.model;
 			const key = msg.id ?? row.uuid;
 			const prior: NonNullable<LaneObservation["usageSamples"]>[number] =

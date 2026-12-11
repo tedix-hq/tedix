@@ -84,6 +84,32 @@ describe("lane transcript observations", () => {
 		});
 		expect(result.telemetry.usageSamples).toHaveLength(1);
 	});
+	it("keeps the real Claude model when Claude Code appends a synthetic entry", async () => {
+		const assistant = (id: string, model: string, output: number) => ({
+			type: "assistant",
+			sessionId: "example-session",
+			cwd: "/fictional/repo",
+			uuid: id,
+			message: {
+				id,
+				role: "assistant",
+				model,
+				content: [{ type: "text", text: "done" }],
+				usage: { input_tokens: 10, output_tokens: output },
+			},
+		});
+		const { telemetry } = await transcript(
+			[
+				assistant("msg_1", "claude-opus-5-5", 20),
+				assistant("msg_2", "<synthetic>", 0),
+			],
+			"claude-code",
+		);
+		expect(telemetry.model).toBe("claude-opus-5-5");
+		expect(telemetry.usageSamples?.map((sample) => sample.model)).toEqual([
+			"claude-opus-5-5",
+		]);
+	});
 	it("rejects token partitions that would double-count or under-price usage", async () => {
 		const { telemetry } = await transcript([meta, tokens(100)]);
 		expect(
