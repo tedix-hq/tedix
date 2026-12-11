@@ -16,8 +16,8 @@ import { probeGateway } from "../../services/gateway-probe";
 import { testProviderKey as runProviderKeyTest } from "../../services/provider-key-test";
 import {
 	lastProviderKeyCalls,
+	listProviderKeyUsage,
 	providerKeySpendMonthStart,
-	sumProviderKeySpend,
 } from "@tedix/db/queries/billing/provider-key-spend";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
@@ -439,18 +439,49 @@ const getProviderKeySpend = os.getProviderKeySpend
 		return {
 			since,
 			providers: await Promise.all(
-				keyed.map(async ({ providerId, ...attribution }) => ({
-					providerId,
-					...(await sumProviderKeySpend(context.db, {
+				keyed.map(async ({ providerId, ...attribution }) => {
+					const usage = await listProviderKeyUsage(context.db, {
 						organizationId,
 						...attribution,
 						since,
-					})),
-					...(await lastProviderKeyCalls(context.db, {
-						organizationId,
-						...attribution,
-					})),
-				})),
+					});
+					// The totals are the sum of the same rows the chart and table show.
+					const byDay = new Map<string, { costUsd: number; calls: number }>();
+					const byModel = new Map<
+						string,
+						{ tokens: number; calls: number; costUsd: number }
+					>();
+					for (const r of usage) {
+						const d = byDay.get(r.day) ?? { costUsd: 0, calls: 0 };
+						d.costUsd += r.costUsd;
+						d.calls += r.calls;
+						byDay.set(r.day, d);
+						const m = byModel.get(r.model) ?? {
+							tokens: 0,
+							calls: 0,
+							costUsd: 0,
+						};
+						m.tokens += r.tokens;
+						m.calls += r.calls;
+						m.costUsd += r.costUsd;
+						byModel.set(r.model, m);
+					}
+					return {
+						providerId,
+						costUsd: usage.reduce((n, r) => n + r.costUsd, 0),
+						calls: usage.reduce((n, r) => n + r.calls, 0),
+						...(await lastProviderKeyCalls(context.db, {
+							organizationId,
+							...attribution,
+						})),
+						daily: [...byDay]
+							.map(([day, v]) => ({ day, ...v }))
+							.sort((a, b) => a.day.localeCompare(b.day)),
+						models: [...byModel]
+							.map(([model, v]) => ({ model, ...v }))
+							.sort((a, b) => b.costUsd - a.costUsd),
+					};
+				}),
 			),
 		};
 	});

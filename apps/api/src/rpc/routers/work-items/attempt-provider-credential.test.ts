@@ -1,7 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
 import { BEDROCK_METER_GATEWAY_ID } from "@tedix/db/queries/billing/bedrock-usage";
-import { sumProviderKeySpend } from "@tedix/db/queries/billing/provider-key-spend";
+import {
+	listProviderKeyUsage,
+	sumProviderKeySpend,
+} from "@tedix/db/queries/billing/provider-key-spend";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -247,6 +250,17 @@ describe("own-key credentials for an Attempt", () => {
 				since: new Date(Date.now() - 3_600_000).toISOString(),
 			}),
 		).resolves.toMatchObject({ calls: 1 });
+		await expect(
+			listProviderKeyUsage(context.db, {
+				organizationId: org,
+				provider: "tenant",
+				providerResource: null,
+				gatewayProviderId: "gateway/acme",
+				since: new Date(Date.now() - 3_600_000).toISOString(),
+			}),
+		).resolves.toMatchObject([
+			{ model: "gateway/acme/openai/gpt-6-mini", calls: 1, tokens: 1500 },
+		]);
 		expect((await relay("openai/gpt-6")).status).toBe(400);
 		// The key outlives the Attempt's lease; the relay still refuses it.
 		expect((await relay(undefined, Date.now() + 600_000)).status).toBe(403);

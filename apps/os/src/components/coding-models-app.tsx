@@ -156,6 +156,8 @@ type ProviderSpend = {
 	lastSuccessAt: string | null;
 	lastErrorAt: string | null;
 	lastErrorModel: string | null;
+	daily: { day: string; costUsd: number; calls: number }[];
+	models: { model: string; tokens: number; calls: number; costUsd: number }[];
 };
 
 /** A connection test of one provider, started from its menu or its details. */
@@ -2330,6 +2332,37 @@ function GoodAtPopover({
 	);
 }
 
+function DailySpendChart({ daily }: { daily: ProviderSpend["daily"] }) {
+	const max = Math.max(...daily.map((d) => d.costUsd), 0.000001);
+	return (
+		<div className="grid gap-1">
+			<Text role="caption" tone="secondary">
+				Spend per day (UTC)
+			</Text>
+			<div
+				className="flex h-24 items-end gap-0.5"
+				role="img"
+				aria-label={`Daily spend this month: ${daily
+					.map((d) => `${d.day} ${formatUsd(d.costUsd)}`)
+					.join(", ")}`}
+			>
+				{daily.map((d) => (
+					<div
+						key={d.day}
+						title={`${d.day}: ${formatUsd(d.costUsd)}, ${d.calls} calls`}
+						className="min-w-1 flex-1 rounded-t bg-kumo-brand"
+						style={{ height: `${Math.max((d.costUsd / max) * 100, 2)}%` }}
+					/>
+				))}
+			</div>
+			<div className="flex justify-between text-xs text-kumo-subtle">
+				<span>{daily[0]?.day}</span>
+				<span>{daily[daily.length - 1]?.day}</span>
+			</div>
+		</div>
+	);
+}
+
 function UsageTab({
 	provider,
 	live,
@@ -2378,6 +2411,35 @@ function UsageTab({
 					<Text role="caption" tone="secondary">
 						No spend limit. Set one from the menu.
 					</Text>
+				)}
+				{spend && spend.daily.length > 0 && (
+					<DailySpendChart daily={spend.daily} />
+				)}
+				{spend && spend.models.length > 0 && (
+					<table className="w-full text-left text-sm">
+						<thead>
+							<tr className="text-kumo-subtle">
+								<th className="py-1 font-medium">Model</th>
+								<th className="py-1 text-right font-medium">Tokens</th>
+								<th className="py-1 text-right font-medium">Calls</th>
+								<th className="py-1 text-right font-medium">Cost</th>
+							</tr>
+						</thead>
+						<tbody>
+							{spend.models.map((m) => (
+								<tr key={m.model} className="border-t border-kumo-hairline">
+									<td className="py-1 break-all">{m.model}</td>
+									<td className="py-1 text-right tabular-nums">
+										{m.tokens.toLocaleString()}
+									</td>
+									<td className="py-1 text-right tabular-nums">{m.calls}</td>
+									<td className="py-1 text-right tabular-nums">
+										{formatUsd(m.costUsd)}
+									</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
 				)}
 				<Text role="caption" tone="secondary">
 					{spend

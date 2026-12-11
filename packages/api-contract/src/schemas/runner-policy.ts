@@ -1387,6 +1387,23 @@ export const providerKeySpendResultSchema = z.strictObject({
 			/** Newest recorded failed call, with the model it asked for. */
 			lastErrorAt: z.string().nullable(),
 			lastErrorModel: z.string().nullable(),
+			/** This month's spend per UTC day (`YYYY-MM-DD`), oldest first. */
+			daily: z.array(
+				z.strictObject({
+					day: z.string(),
+					costUsd: z.number().nonnegative(),
+					calls: z.int().nonnegative(),
+				}),
+			),
+			/** This month's tokens, calls and spend per model, costliest first. */
+			models: z.array(
+				z.strictObject({
+					model: z.string(),
+					tokens: z.int().nonnegative(),
+					calls: z.int().nonnegative(),
+					costUsd: z.number().nonnegative(),
+				}),
+			),
 		}),
 	),
 });
