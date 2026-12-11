@@ -93,6 +93,7 @@ const commandOptions: Record<string, string[]> = {
 	tedi: ["--revisions"],
 	harness: ["--base"],
 	open: ["--print"],
+	skill: ["--compare"],
 	flow: ["--file", "--skill", "--params", "--title", "--watch", "--param"],
 	factory: [
 		"--goal",
@@ -239,6 +240,16 @@ export function parseOptions(argv: string[]): {
 				else options.outputRevision = readNumberOption(arg, value);
 				break;
 			}
+			case "--compare":
+				if (command !== "skill" || positional[0] !== "revisions") {
+					throw new Error("--compare is only valid with skill revisions");
+				}
+				positional.push(
+					arg,
+					requireValue(arg, args[++index]),
+					requireValue(arg, args[++index]),
+				);
+				break;
 			case "--until":
 				if (command !== "deck" || positional[0] !== "snooze")
 					throw new Error("--until is only valid with deck snooze or audit");

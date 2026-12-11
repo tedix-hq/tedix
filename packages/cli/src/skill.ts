@@ -19,6 +19,8 @@ import {
 const UUID_RE =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const REVISIONS_USAGE =
+	"tedix skill revisions <skillUuid|slug> [--compare <a> <b>] [--json]";
 
 /** Fields kept per listed skill, so a long list fits the gateway result cap. */
 const SKILL_ROW_FIELDS = ["id", "slug", "title", "lifecycleState"] as const;
@@ -58,6 +60,7 @@ export function skillUsage(): string {
 		"  tedix skill list [--limit <n>] [--json]",
 		"  tedix skill find <query> [--limit <n>] [--json]",
 		"  tedix skill show <skillUuid|slug> [--file SKILL.md|<path>] [--json]",
+		`  ${REVISIONS_USAGE}`,
 		"  tedix skill schedule <skillUuid|slug> [--json]",
 		"  tedix skill pause <skillUuid|slug> [--json]  stop the skill's schedule (keeps cron and params)",
 		"  tedix skill resume <skillUuid|slug> [--json]  start a paused schedule again (does not run now)",
@@ -74,6 +77,7 @@ export function skillUsage(): string {
 		"durable execution path as `flow run --skill`; it never creates a draft.",
 		"`skill inspect` lists a run's steps, failed first, without step output;",
 		"`tedix flow inspect <runId>` returns the full evidence.",
+		"`skill revisions` lists revisions from recent runs and compares their pinned SKILL.md and scripts/workflow.ts.",
 		"`skill edit` writes a new revision: SKILL.md replaces the content, other",
 		"files are added or replaced by their path relative to SKILL.md.",
 		"Use `tedix flow run --file <plan.ts>` for a one-off authored flow and",
@@ -210,6 +214,152 @@ async function showSkill(ctx: SkillContext, id: string): Promise<number> {
 				ctx.color,
 			),
 		);
+	return 0;
+}
+
+async function showRevisions(
+	ctx: SkillContext,
+	[id, flag, from = "", to = "", ...extra]: string[],
+): Promise<number> {
+	if (
+		!id ||
+		(flag !== undefined &&
+			(flag !== "--compare" || !from || !to || extra.length))
+	) {
+		throw new Error(`Usage: ${REVISIONS_USAGE}`);
+	}
+	const numbers = flag
+		? [from, to].map((value) => {
+				const revision = Number(value);
+				if (
+					!/^\d+$/.test(value) ||
+					!Number.isSafeInteger(revision) ||
+					revision < 1
+				) {
+					throw new Error(
+						"--compare requires two positive integer revision numbers",
+					);
+				}
+				return revision;
+			})
+		: [];
+	const result = await readGatewayProjection(
+		ctx.client,
+		"skills.list_skill_workflow_revisions",
+		{
+			...skillSelector(id, "revisions"),
+			limit: 200,
+			_fields: [
+				"revisions.revision",
+				"revisions.runId",
+				"revisions.lastObservedAt",
+				"mayBeTruncated",
+			],
+		},
+	);
+	if (
+		!result ||
+		typeof result !== "object" ||
+		!("revisions" in result) ||
+		!Array.isArray(result.revisions)
+	) {
+		throw new Error("The gateway did not return skill revisions");
+	}
+	const mayBeTruncated =
+		"mayBeTruncated" in result && result.mayBeTruncated === true;
+	// The API returns the newest observations first. Use one run per revision.
+	const byNumber = new Map<number, Record<string, unknown>>();
+	for (const row of rowsFrom(result, "revisions")) {
+		if (typeof row.revision === "number" && !byNumber.has(row.revision)) {
+			byNumber.set(row.revision, row);
+		}
+	}
+	if (!numbers.length) {
+		const revisions = [...byNumber.values()].sort(
+			(a, b) => Number(b.revision) - Number(a.revision),
+		);
+		if (ctx.json) {
+			console.log(
+				JSON.stringify({
+					provenance: "observed_executed_runs",
+					mayBeTruncated,
+					revisions,
+				}),
+			);
+		} else {
+			console.log(
+				revisions.length
+					? "Revisions observed in workflow runs"
+					: "No revisions observed in workflow runs",
+			);
+			for (const row of revisions) {
+				console.log(
+					`${row.revision}  ${row.lastObservedAt ?? ""}  ${row.runId}`,
+				);
+			}
+			if (mayBeTruncated)
+				console.log("Earlier revisions may be outside the run sample.");
+		}
+		return 0;
+	}
+	const [baselineRunId, candidateRunId] = numbers.map((revision) => {
+		const runId = byNumber.get(revision)?.runId;
+		if (typeof runId !== "string") {
+			throw new Error(
+				`Revision ${revision} was not observed in the sampled workflow runs for ${id}`,
+			);
+		}
+		return runId;
+	});
+	const comparison = (await readGatewayProjection(
+		ctx.client,
+		"skills.compare_skill_workflow_revisions",
+		{
+			baselineRunId,
+			candidateRunId,
+			includeSource: false,
+			_fields: ["changes.skillDocChanged", "changes.workflowSourceChanged"],
+		},
+	)) as
+		| {
+				changes?: {
+					skillDocChanged?: boolean;
+					workflowSourceChanged?: boolean;
+				};
+		  }
+		| undefined;
+	const changes = comparison?.changes;
+	if (
+		typeof changes?.skillDocChanged !== "boolean" ||
+		typeof changes.workflowSourceChanged !== "boolean"
+	) {
+		throw new Error(
+			"The gateway did not return a workflow revision comparison",
+		);
+	}
+	const changedFiles = [
+		...(changes.skillDocChanged ? ["SKILL.md"] : []),
+		...(changes.workflowSourceChanged ? ["scripts/workflow.ts"] : []),
+	];
+	if (ctx.json) {
+		console.log(
+			JSON.stringify({
+				provenance: "observed_executed_runs",
+				baseline: { revision: numbers[0], runId: baselineRunId },
+				candidate: { revision: numbers[1], runId: candidateRunId },
+				changedFiles,
+			}),
+		);
+	} else {
+		console.log(
+			`Revision ${numbers[0]} → ${numbers[1]} (files pinned by workflow runs)`,
+		);
+		console.log(
+			changedFiles.length
+				? changedFiles.join("\n")
+				: "No pinned files changed.",
+		);
+	}
 	return 0;
 }
 
@@ -540,6 +690,8 @@ export async function runSkillCommand(
 				if (!target)
 					throw new Error("Usage: tedix skill show <skillUuid|slug>");
 				return await showSkill(ctx, target);
+			case "revisions":
+				return await showRevisions(ctx, rest);
 			case "schedule":
 				if (!target)
 					throw new Error("Usage: tedix skill schedule <skillUuid|slug>");
@@ -589,7 +741,7 @@ export async function runSkillCommand(
 				return await showReliability(ctx, target);
 			default:
 				throw new Error(
-					`unknown skill verb "${verb}" — expected list, find, show, schedule, pause, resume, edit, run, status, cancel, inspect, runs, failed, or reliability`,
+					`unknown skill verb "${verb}" — expected list, find, show, revisions, schedule, pause, resume, edit, run, status, cancel, inspect, runs, failed, or reliability`,
 				);
 		}
 	} catch (error) {
