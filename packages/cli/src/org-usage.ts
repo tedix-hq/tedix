@@ -25,7 +25,7 @@ export function orgUsageHelp(): string {
 		"  tedix usage daily [--period <month|7d|30d>] [--json]",
 		"        Show each day's share of the monthly credit allowance used by AI, tool runs and tools. The period defaults to month. Needs platform:admin.",
 		"  tedix usage agents [--period <24h|7d|30d|90d>] [--json]",
-		"        Show coding agent runs, tokens, estimated cost, unpriced runs and cost per success by agent and by model, as on the Compute page. The period defaults to 7d.",
+		"        Show coding agent runs, tokens, estimated cost, unpriced runs and cost per success by agent and by model, then the Work that cost more than its estimate, as on the Compute page. The period defaults to 7d.",
 	].join("\n");
 }
 
@@ -188,7 +188,11 @@ const byCost = (a: AgentUsageRow, b: AgentUsageRow) =>
 	(b.costUsd ?? -1) - (a.costUsd ?? -1);
 
 /** Groups `billing.get_agent_usage` the way the OS Compute page does. */
-export function summarizeAgentUsage(period: string, usage: AgentUsage) {
+export function summarizeAgentUsage(
+	period: string,
+	usage: AgentUsage,
+	titles: Record<string, string | null> = {},
+) {
 	const outcomes = new Map(usage.modelOutcomes.map((row) => [row.model, row]));
 	return {
 		period,
@@ -210,7 +214,34 @@ export function summarizeAgentUsage(period: string, usage: AgentUsage) {
 				};
 			}),
 		total: agentUsageTotals(usage.groups),
+		overEstimate: usage.overEstimate.map((row) => ({
+			workItemId: row.workItemId,
+			title: titles[row.workItemId] ?? null,
+			expectedUsd: row.expectedUsd,
+			actualUsd: row.actualUsd,
+			ratio: row.actualUsd / row.expectedUsd,
+		})),
 	};
+}
+
+function renderOverEstimate(
+	rows: ReturnType<typeof summarizeAgentUsage>["overEstimate"],
+) {
+	if (!rows.length)
+		return "Over estimate\nNo Work cost more than its estimate.";
+	return [
+		"Over estimate",
+		table(
+			["Work", "Title", "Estimated USD", "Actual USD", "Ratio"],
+			rows.map((row) => [
+				row.workItemId.slice(0, 8),
+				row.title ?? "—",
+				usd(row.expectedUsd),
+				usd(row.actualUsd),
+				`${row.ratio.toFixed(1)}x`,
+			]),
+		),
+	].join("\n");
 }
 
 function usd(value: number | null): string {
@@ -228,7 +259,14 @@ function usageCells(row: AgentUsageRow): string[] {
 
 function renderAgentUsage(value: ReturnType<typeof summarizeAgentUsage>) {
 	const heading = `Coding agent usage, ${value.from} to ${value.to} (${value.period})`;
-	if (!value.total.runs) return `${heading}\nNo agent runs in this period.`;
+	if (!value.total.runs) {
+		return [
+			heading,
+			"No agent runs in this period.",
+			"",
+			renderOverEstimate(value.overEstimate),
+		].join("\n");
+	}
 	const columns = ["Runs", "Tokens", "Estimated USD", "Unpriced runs"];
 	const total = ["Total", ...usageCells(value.total)];
 	return [
@@ -255,6 +293,8 @@ function renderAgentUsage(value: ReturnType<typeof summarizeAgentUsage>) {
 		),
 		"",
 		"Estimated USD sums priced runs only. Success rate and cost per success cover settled Work Attempts.",
+		"",
+		renderOverEstimate(value.overEstimate),
 	].join("\n");
 }
 
@@ -270,18 +310,41 @@ async function runAgentUsage(
 	if ([tediId, source, model, limit].some((value) => value !== undefined)) {
 		throw new Error("usage agents only accepts --period and --json");
 	}
-	const program = `async () => await billing.get_agent_usage({ period: ${JSON.stringify(period)} })`;
+	// Titles come from the Work rows; a Work the caller cannot read keeps a null title.
+	const program = `async () => {
+		const usage = await billing.get_agent_usage({ period: ${JSON.stringify(period)} });
+		const titles = {};
+		await Promise.all((usage?.overEstimate ?? []).map(async ({ workItemId }) => {
+			try {
+				const item = await work.get_work_items_by_id({ id: workItemId });
+				titles[workItemId] = item?.workItem?.title ?? null;
+			} catch {
+				titles[workItemId] = null;
+			}
+		}));
+		return { usage, titles };
+	}`;
 	const result = await resolveCodeResult(
 		(page) => client.runCode(page),
 		await client.runCode(program),
 	);
-	if (result.failures) throw new Error(innerFailureMessage(result.failures));
+	const failures = result.failures?.filter(
+		(failure) => failure.tool !== "work.get_work_items_by_id",
+	);
+	if (failures?.length) throw new Error(innerFailureMessage(failures));
 	if (result.truncated) throw new Error(truncationErrorMessage(result));
-	const value = result.value as AgentUsage | null;
-	if (!Array.isArray(value?.groups) || !Array.isArray(value.modelOutcomes)) {
+	const { usage: value, titles } = (result.value ?? {}) as {
+		usage?: AgentUsage | null;
+		titles?: Record<string, string | null>;
+	};
+	if (
+		!Array.isArray(value?.groups) ||
+		!Array.isArray(value.modelOutcomes) ||
+		!Array.isArray(value.overEstimate)
+	) {
 		throw new Error("The gateway returned an unexpected usage agents result");
 	}
-	const summary = summarizeAgentUsage(period, value);
+	const summary = summarizeAgentUsage(period, value, titles);
 	return options.json
 		? JSON.stringify(summary, null, 2)
 		: renderAgentUsage(summary);
