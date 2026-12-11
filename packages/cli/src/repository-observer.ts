@@ -20,11 +20,11 @@ export function observerUsage(): string {
 		"tedix observer — see repository observations and send a repair",
 		"",
 		"Verbs:",
-		"  tedix observer pending --project <uuid>",
+		"  tedix observer pending --project <uuid> [--json]",
 		"        Observations awaiting diagnosis, with deadline and Work Item.",
-		"  tedix observer configure --project <uuid> '<json>'",
+		"  tedix observer configure --project <uuid> '<json>' [--json]",
 		"        Set the project's advisory commit and Ship observer.",
-		"  tedix observer repair <observation> <lesson> [--path <file>]...",
+		"  tedix observer repair <observation> <lesson> [--path <file>]... [--json]",
 		"        Ask for one configured safe source repair; prints the run id.",
 	].join("\n");
 }
