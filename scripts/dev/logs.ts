@@ -144,6 +144,18 @@ export function compactRow(event: LogEvent) {
 					sqlShape: source.sqlShape,
 				}
 			: {}),
+		...(source.event === "db.query.failed" ||
+		source.event === "db.query.budget_exceeded"
+			? {
+					operation: source.operation,
+					query: source.query,
+					sqlState: source.sqlState,
+					dbCode: source.dbCode,
+					dbMessage: source.dbMessage,
+					parameter: source.parameter,
+					column: source.column,
+				}
+			: {}),
 		workerOutcome: event.$workers?.outcome,
 		httpStatus: event.$workers?.event?.response?.status,
 		message:

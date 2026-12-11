@@ -7,7 +7,11 @@ import { getPostgresRelations } from "../schema-pg/relations";
 import postgres from "postgres";
 import type { DbClient } from "../client";
 import * as schema from "../schema-pg/core";
-import { logQueryFailure } from "../utils/query-failure";
+import {
+	isOwnStatementTimeout,
+	logQueryBudgetExceeded,
+	logQueryFailure,
+} from "../utils/query-failure";
 import { postgresBatch, type BatchResult, type RunAtomicBatch } from "./batch";
 import { registerPostgresClient } from "./client";
 
@@ -209,9 +213,15 @@ export function createPostgresStore(connectionString: string, poolSize: 1 | 3) {
 		const results = await sql.batch(queries).catch((error: unknown) => {
 			// postgres.js identifies the failed member of a pipelined batch.
 			const index = (error as { index?: number } | null)?.index;
-			logQueryFailure(error, "postgres.batch", {
-				text: index === undefined ? undefined : statements[index]?.sql,
-			});
+			const text = index === undefined ? undefined : statements[index]?.sql;
+			if (
+				isOwnStatementTimeout(
+					error,
+					statements.map((statement) => statement.sql),
+				)
+			)
+				logQueryBudgetExceeded(error, "postgres.batch", text);
+			else logQueryFailure(error, "postgres.batch", { text });
 			throw error;
 		});
 		return results.map((result) => ({

@@ -97,6 +97,14 @@ function diagnostics(error: unknown, timedOut: boolean) {
 // SQLite and can be malformed in the very queries we are trying to log.
 const SQL_VALUE_START = /--|\/\*|['"`\[]|\$(?:[a-z_]\w*)?\$|(?<!\$)\b\d|\.\d/i;
 
+function queryShape(text: string | undefined): string | undefined {
+	return text
+		?.split(SQL_VALUE_START, 1)[0]
+		?.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, 200);
+}
+
 export function logQueryFailure(
 	error: unknown,
 	operation: string,
@@ -112,12 +120,44 @@ export function logQueryFailure(
 	logger.error("[DB] query failed", {
 		event: "db.query.failed",
 		operation,
-		query: text
-			?.split(SQL_VALUE_START, 1)[0]
-			?.replace(/\s+/g, " ")
-			.trim()
-			.slice(0, 200),
+		query: queryShape(text),
 		...diagnostics(error, fields.timedOut ?? false),
 		...timing,
+	});
+}
+
+/**
+ * Postgres cancelled a statement at the statement_timeout its own batch set
+ * (SQLSTATE 57014). The caller chose that budget and handles the cancellation,
+ * so this is a budget outcome, not a failed query.
+ */
+export function isOwnStatementTimeout(
+	error: unknown,
+	batchSql: readonly string[],
+): boolean {
+	if (
+		!batchSql.some((text) => /set_config\(\s*'statement_timeout'/i.test(text))
+	)
+		return false;
+	for (const cause of causes(error))
+		if (
+			cause.code === "57014" &&
+			cause.message === "canceling statement due to statement timeout"
+		)
+			return true;
+	return false;
+}
+
+export function logQueryBudgetExceeded(
+	error: unknown,
+	operation: string,
+	text: string | undefined,
+): void {
+	if (error instanceof Error) reported.add(error);
+	logger.warn("[DB] query stopped at its time budget", {
+		event: "db.query.budget_exceeded",
+		operation,
+		query: queryShape(text),
+		sqlState: "57014",
 	});
 }
