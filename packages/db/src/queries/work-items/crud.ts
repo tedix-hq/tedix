@@ -568,6 +568,7 @@ export interface ListWorkItemsPageOptions {
 	idPrefix?: string;
 	/** Case-insensitive title substring; LIKE wildcards stay literal. */
 	titleContains?: string;
+	searchText?: string;
 	/** Exactly this priority. */
 	priority?: WorkItemPriority;
 	/**
@@ -616,6 +617,26 @@ function titleSubstringFilter(
 		coreStore(db) === "d1"
 			? containsText(db, sql`lower(${items.title})`, titleContains)
 			: sql`translate(${items.title}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE ${`%${titleContains.replace(/[\\%_]/g, "\\$&")}%`} ESCAPE '\\'`,
+	);
+}
+
+function workTextFilter(db: DbQueryClient, query: string | undefined) {
+	if (query === undefined) return undefined;
+	const words = query.match(/[\p{L}\p{N}]+/gu);
+	if (!words) return sql`false`;
+	const items = coreTable(db, workItems);
+	if (coreStore(db) === "d1") {
+		const terms = words.map((word) => `"${word}"`).join(" AND ");
+		return sql`${items}.rowid IN (
+			SELECT rowid FROM work_item_text_search
+			WHERE work_item_text_search MATCH ${`title : (${terms}) OR description : (${terms})`}
+		)`;
+	}
+	const terms = words.join(" & ");
+	// Match the expressions in the Postgres text search indexes.
+	return or(
+		sql`to_tsvector('simple', regexp_replace(${items.title}, '[^[:alnum:]]+', ' ', 'g')) @@ to_tsquery('simple', ${terms})`,
+		sql`to_tsvector('simple', regexp_replace(${items.description}, '[^[:alnum:]]+', ' ', 'g')) @@ to_tsquery('simple', ${terms})`,
 	);
 }
 
@@ -830,6 +851,7 @@ export async function listWorkItemsPage(
 					)
 			: undefined,
 		titleSubstringFilter(db, titleContains),
+		workTextFilter(db, options.searchText),
 		options.priority
 			? eq(storeWorkItems.priority, options.priority)
 			: undefined,
@@ -899,7 +921,12 @@ export async function listWorkItemsPage(
 				)
 			: undefined,
 	];
-	const where = and(eq(storeWorkItems.orgId, options.orgId), ...filters);
+	// Drive D1 text search from FTS rowids instead of scanning the org index.
+	const orgFilter =
+		options.searchText !== undefined && coreStore(db) === "d1"
+			? sql`+${storeWorkItems.orgId} = ${options.orgId}`
+			: eq(storeWorkItems.orgId, options.orgId);
+	const where = and(orgFilter, ...filters);
 	// Priority precedes the existing source, due-date and age ordering.
 	const listOrder = options.dispatchReadyOnly
 		? [

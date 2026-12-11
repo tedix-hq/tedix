@@ -918,6 +918,7 @@ export const listCliProjectionProcedure = cliReadOs.listCliProjection.handler(
 				executorType: input.executorType,
 				idPrefix: input.idPrefix,
 				titleContains: input.titleContains,
+				searchText: input.searchText,
 				customerVisiblePreFilter: input.customerVisibleOnly,
 				changedSince: input.changedSince,
 				changedUntil: input.changedUntil,

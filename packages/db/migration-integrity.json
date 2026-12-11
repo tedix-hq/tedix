@@ -2412,6 +2412,10 @@
 		{
 			"name": "20261210200700_cms-landing-tedix-starter/migration.sql",
 			"sha256": "0c0d59b662c235f957ac3e9d4e7bdbc24ea6b8cc2d419aa238e14110885776f2"
+		},
+		{
+			"name": "20261211101051_work-find-text-search/migration.sql",
+			"sha256": "29beaff78a9a30ea707c7c0ddc90d860b27abd2f0353bbf6ee7686c10d5f5e94"
 		}
 	]
 }

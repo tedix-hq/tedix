@@ -2979,6 +2979,14 @@ export const ListWorkCliProjectionInputSchema = z.strictObject({
 		.regex(/^[0-9a-f-]{6,36}$/)
 		.optional(),
 	titleContains: z.string().min(1).max(200).optional(),
+	searchText: z
+		.string()
+		.min(1)
+		.max(200)
+		.optional()
+		.describe(
+			"Match every query word in the title or description, ignoring case, punctuation and order.",
+		),
 	customerVisibleOnly: z.boolean().optional(),
 	changedSince: z.iso
 		.datetime()

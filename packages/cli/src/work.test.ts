@@ -206,6 +206,41 @@ async function capture(
 	}
 }
 
+test("work find sends search words to the resolve projection", async () => {
+	const query = "resource pools requirements reservations";
+	const { ctx, nativeCalls } = makeContext({}, undefined, () => ({
+		view: "resolve",
+		data: [
+			{
+				id: ITEM,
+				title:
+					"Decide the fate of resource pools, requirements and reservations",
+				workKind: "research",
+				disposition: "completed",
+				riskLevel: "low",
+				priority: "low",
+				projectId: null,
+				createdAt: "2026-10-07T12:00:00.000Z",
+				landedAt: null,
+			},
+		],
+		pagination: { limit: 20, offset: 0, total: 1, hasMore: false },
+	}));
+	const result = await capture(`find ${query}`, ctx);
+	expect(result.code, [...result.out, ...result.err].join("\n")).toBe(0);
+	expect(
+		nativeCalls.find(
+			({ name }) => name === "configured_work__list_work_item_cli_rows",
+		)?.args,
+	).toMatchObject({
+		view: "resolve",
+		searchText: query,
+	});
+	expect(
+		JSON.parse(result.out.join("\n")).data.map((row: { id: string }) => row.id),
+	).toEqual([ITEM]);
+});
+
 test("work list ends with reason totals even when more rows are available", async () => {
 	const { ctx, sources } = makeContext(
 		{ disposition: "accepted", limit: 1 },

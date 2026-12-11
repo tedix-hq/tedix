@@ -139,6 +139,52 @@ for (const store of ["d1", "postgres"] as const)
 			}
 		});
 
+		it("finds all search words in either field before paging", async () => {
+			const { db } = fixture;
+			const base = {
+				orgId: "orchard",
+				disposition: "proposed" as const,
+				createdAt: "2026-11-01T00:00:00.000Z",
+				admissionSpecRevision: "search-spec",
+			};
+			const title =
+				"Decide the fate of resource pools, requirements and reservations";
+			await db.insert(coreTable(db, workItems)).values([
+				{ ...base, id: "search-title", title },
+				{
+					...base,
+					id: "search-description",
+					title: "Decide",
+					description: title,
+				},
+				{
+					...base,
+					id: "search-partial",
+					title: "Resource pools, prerequirements and reservations",
+					priority: "urgent",
+				},
+				{ ...base, id: "search-other-org", orgId: "river", title },
+			]);
+			const search = (offset: number) =>
+				listWorkItemsPage(db, {
+					orgId: "orchard",
+					searchText: "RESERVATIONS, requirements: RESOURCE pools",
+					limit: 1,
+					offset,
+				});
+			const first = await search(0);
+			const second = await search(1);
+			expect(first.total).toBe(2);
+			expect(second.total).toBe(2);
+			expect(first.data.map((row) => row.id)).toEqual(["search-title"]);
+			expect(second.data.map((row) => row.id)).toEqual(["search-description"]);
+			await db
+				.update(coreTable(db, workItems))
+				.set({ description: null })
+				.where(eq(coreTable(db, workItems).id, "search-description"));
+			expect((await search(0)).total).toBe(1);
+		});
+
 		it("excludes dependency-blocked Work before dispatch paging and restores it when the blocker closes", async () => {
 			const { db } = fixture;
 			const items = coreTable(db, workItems);

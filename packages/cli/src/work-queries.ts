@@ -122,7 +122,9 @@ async function listBoardPage(
 		? tediNamespace(ctx.work.as)
 		: callable.slice(0, callable.indexOf("."));
 	const view =
-		typeof args.idPrefix === "string" || typeof args.titleContains === "string"
+		typeof args.idPrefix === "string" ||
+		typeof args.titleContains === "string" ||
+		typeof args.searchText === "string"
 			? "resolve"
 			: "board";
 	const tool = `${namespace}.list_work_item_cli_rows`;
@@ -284,19 +286,17 @@ export async function resolveWorkItemId(
 
 /**
  * `find` — discover a full work-item id when you only remember a fragment.
- * A hex-shaped query filters server-side by `idPrefix` (falling back to a
- * title search when no id starts with it); anything else filters server-side
- * by `titleContains` (case-insensitive). Prints the FULL id so it can be
- * copied straight into lifecycle writes.
+ * Try IDs first, then match the query words in the title or description.
+ * Print the full ID for use in lifecycle commands.
  */
 export async function workFind(
 	ctx: WorkContext,
 	query: string,
 ): Promise<number> {
 	const q = query.trim();
-	if (!q) {
+	if (!/[\p{L}\p{N}]/u.test(q)) {
 		throw new Error(
-			"work find requires a <query> (an id prefix or a title substring)",
+			"work find requires a <query> (an ID prefix or search words)",
 		);
 	}
 	const limit = ctx.work.limit ?? FIND_MAX_RESULTS;
@@ -319,18 +319,17 @@ export async function workFind(
 		),
 	};
 	let call: BoardResult | undefined;
-	if (isResolvablePrefix(q)) {
+	if (isUuid(q) || isResolvablePrefix(q)) {
 		call = await listWorkItems(ctx, {
 			idPrefix: q.toLowerCase(),
 			...filters,
 		});
-		// A hex-looking fragment that matches no id may still live in a title
-		// (e.g. a sha pasted into one) — retry as a title search before giving up.
+		// A hex fragment may also be a commit SHA in the Work text.
 		if (!call.error && itemsFromList(call.value).length === 0) call = undefined;
 	}
 	if (!call) {
 		call = await listWorkItems(ctx, {
-			titleContains: q,
+			searchText: q,
 			...filters,
 		});
 	}

@@ -101,4 +101,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261210190302_catalog-search-trgm",
 	"20261210193917_catalog-search-ascii-lower",
 	"20261210200714_cms-landing-tedix-starter",
+	"20261211101051_work-find-text-search",
 ];
