@@ -7,9 +7,12 @@ import {
 	type OrganizationRunnerPolicy,
 	type RunnerPolicyRevision,
 } from "@tedix/api-contract/schemas/runner-policy";
+import { ResolvedRoutingModeSchema } from "@tedix/api-contract/schemas/routing-mode";
+import { RoutingProfileStateSchema } from "@tedix/api-contract/schemas/routing-profile";
 import { readWorkspaceCredentials } from "./credential-store";
-import { cliRead } from "./hooks/hook-io";
+import { cliRead, type ReadJson } from "./hooks/hook-io";
 import { isMultiOrganizationMcpUrl } from "./oauth-provider";
+import { parseServerResponse } from "./server-response";
 import type { RunnerDuty } from "./supervise-runners";
 
 export interface RunnerPolicyScope {
@@ -48,7 +51,7 @@ export function parseRunnerPolicyResult(
 const scopeKey = ({ workspace, organization }: RunnerPolicyScope) =>
 	JSON.stringify([workspace, organization]);
 
-export function runnerPolicyReadArgs(
+function organizationReadArgs(
 	scope: RunnerPolicyScope,
 	env: NodeJS.ProcessEnv,
 ): string[] {
@@ -64,10 +67,55 @@ export function runnerPolicyReadArgs(
 		...(passOrganization && scope.organization
 			? ["--organization", scope.organization]
 			: []),
+	];
+}
+
+export function runnerPolicyReadArgs(
+	scope: RunnerPolicyScope,
+	env: NodeJS.ProcessEnv,
+): string[] {
+	return [
+		...organizationReadArgs(scope, env),
 		"work",
 		"runner-policy-get",
 		"--json",
 	];
+}
+
+export async function readOrganizationRoutingProfile(
+	scope: RunnerPolicyScope,
+	env: NodeJS.ProcessEnv,
+	read: ReadJson = cliRead,
+) {
+	const profile = await read(
+		[
+			...organizationReadArgs(scope, env),
+			"code",
+			`async () => {
+				const [mode, profile] = await Promise.all([
+					routing.resolve_routing_mode({}),
+					routing.get_profile({scope: "organization", _fields: ["effective"]}),
+				]);
+				return {mode, profile};
+			}`,
+			"--json",
+		],
+		10_000,
+		undefined,
+		{ env, includeErrorMessage: true },
+	);
+	return {
+		...parseServerResponse(
+			ResolvedRoutingModeSchema,
+			profile.mode,
+			"The organization routing mode",
+		),
+		...parseServerResponse(
+			RoutingProfileStateSchema.pick({ effective: true }),
+			profile.profile,
+			"The organization routing profile",
+		).effective,
+	};
 }
 
 export async function readRunnerPolicy(

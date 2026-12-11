@@ -3,6 +3,8 @@ import {
 	executionSettings,
 	parseT3Model,
 } from "@tedix/api-contract/schemas/runner-policy";
+import type { RoutingRouteRef } from "@tedix/api-contract/schemas/routing-profile";
+import { ROUTING_MODE_LABELS } from "@tedix/api-contract/utils/routing-mode";
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,9 +13,11 @@ import { loadT3 } from "./t3";
 import { probeExecutorVersion, probeTediLane } from "./lane-executor-probe";
 import { readRunnerDuties } from "./supervise-runners";
 import {
+	readOrganizationRoutingProfile,
 	readRunnerPolicy,
 	type EffectiveRunnerPolicy,
 } from "./runner-policy-client";
+import { stripControlChars } from "./terminal";
 import { resolveStoredCliTarget } from "./organization-target";
 import { machineAdmission } from "./lane-machine-admission";
 import {
@@ -99,7 +103,16 @@ export function routingConfigPath(
 	return undefined;
 }
 
-/** `tedix lane routing` shows the effective policy and local availability. */
+function routingProfileRouteName(route: RoutingRouteRef | null): string {
+	return route
+		? stripControlChars(
+				[route.tool, route.model ?? "any model", route.effort ?? "any effort"]
+					.join(" · ")
+					.replace(/\s+/g, " "),
+			)
+		: "None (first offered route)";
+}
+
 export async function runLaneRouting(
 	args: string[],
 	options: { json?: boolean; workspace?: string; organization?: string } = {},
@@ -116,13 +129,22 @@ export async function runLaneRouting(
 			policyError = String(error);
 	}
 	let current: EffectiveRunnerPolicy | null = null;
+	let organizationRoutingProfile: Awaited<
+		ReturnType<typeof readOrganizationRoutingProfile>
+	> | null = null;
+	let routingProfileError: string | undefined;
 	if (scope) {
-		try {
-			current = await readRunnerPolicy(scope, env);
-		} catch (error) {
-			policyError = String(error);
-		}
+		const [runnerPolicy, profile] = await Promise.allSettled([
+			readRunnerPolicy(scope, env),
+			readOrganizationRoutingProfile(scope, env),
+		]);
+		if (runnerPolicy.status === "fulfilled") current = runnerPolicy.value;
+		else policyError = String(runnerPolicy.reason);
+		if (profile.status === "fulfilled")
+			organizationRoutingProfile = profile.value;
+		else routingProfileError = String(profile.reason);
 	}
+	const exitCode = policyError || routingProfileError ? 1 : 0;
 	const saved = current?.revision ? current : null;
 	const remote = saved ?? (path ? null : current);
 	const routingSource = remote
@@ -165,6 +187,7 @@ export async function runLaneRouting(
 			.map((route) => ({
 				rule: rule.name,
 				executor: route.executor,
+				model: route.model,
 				...(configuredExecutor(policy, route.executor)
 					? { effort: route.effort }
 					: executionSettings(route.executor, route)),
@@ -263,13 +286,15 @@ export async function runLaneRouting(
 				runnerMenuOverrides: menuOverrides,
 				routingOverrides,
 				policyError,
+				organizationRoutingProfile,
+				routingProfileError,
 				policy,
 				description,
 				settings,
 				tools,
 			}),
 		);
-		return policyError ? 1 : 0;
+		return exitCode;
 	}
 	console.log(
 		`Machine runs: ${machine.count}/${machine.cap}; ${machine.holdReason ?? "admissions open"}`,
@@ -297,16 +322,38 @@ export async function runLaneRouting(
 		console.log(`Runner menu machine overrides: ${menuOverrides.join(", ")}`);
 	if (policyError)
 		console.error(`Could not read organization runner policy: ${policyError}`);
+	if (routingProfileError)
+		console.error(
+			`Could not read organization routing profile: ${routingProfileError}`,
+		);
+	if (organizationRoutingProfile) {
+		const { mode, source, economySuccessFloor, defaultRoute, routes } =
+			organizationRoutingProfile;
+		console.log("\nOrganization routing profile");
+		console.log(
+			`- Routing mode: ${ROUTING_MODE_LABELS[mode]}${source === "default" ? " (default)" : ""}`,
+		);
+		if (mode === "economy")
+			console.log(
+				`- Lowest success rate: ${Math.round(economySuccessFloor * 100)}%`,
+			);
+		console.log(`- Default route: ${routingProfileRouteName(defaultRoute)}`);
+		for (const route of routes)
+			console.log(
+				`- ${routingProfileRouteName(route)}: ${route.enabled ? "on" : "off"}`,
+			);
+		console.log();
+	}
 	for (const line of description) console.log(`- ${line}`);
 	console.log("\nExecution settings:");
 	for (const route of settings)
 		console.log(
-			`- ${route.rule} / ${executorName(route.executor, policy)}: effort ${route.effort ?? "model-default"}${route.permission ? `; permissions ${JSON.stringify(route.permission)}` : ""}`,
+			`- ${route.rule} / ${executorName(route.executor, policy)}${route.model ? ` (${route.model})` : ""}: effort ${route.effort ?? "model-default"}${route.permission ? `; permissions ${JSON.stringify(route.permission)}` : ""}`,
 		);
 	console.log("\nRight now:");
 	for (const tool of tools) {
 		console.log(`- ${tool.description}`);
 		if (tool.usage) console.log(`  ${tool.usage}`);
 	}
-	return policyError ? 1 : 0;
+	return exitCode;
 }

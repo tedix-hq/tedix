@@ -2,6 +2,34 @@ import { routingPolicySchema } from "@tedix/api-contract/schemas/runner-policy";
 import { describe, expect, it } from "bun:test";
 import { routeLocalWork } from "./lane-routing";
 import { testRoutingPolicy } from "./lane-routing.fixture";
+import { readOrganizationRoutingProfile } from "./runner-policy-client";
+
+it("reads the selected organization's routing mode and saved route preferences", async () => {
+	const mode = {
+		mode: "economy",
+		source: "organization",
+		economySuccessFloor: 0.9,
+	} as const;
+	const defaultRoute = { tool: "codex", model: "gpt-6", effort: "high" };
+	const routes = [
+		{ tool: "claude-code", model: null, effort: null, enabled: false },
+	];
+	const result = await readOrganizationRoutingProfile(
+		{ workspace: "connect", organization: "org_example" },
+		{ TEDIX_EXTERNAL_AGENT: "test-agent" },
+		async (args) => {
+			expect(args.slice(0, 5)).toEqual([
+				"--workspace",
+				"connect",
+				"--organization",
+				"org_example",
+				"code",
+			]);
+			return { mode, profile: { effective: { defaultRoute, routes } } };
+		},
+	);
+	expect(result).toEqual({ ...mode, defaultRoute, routes });
+});
 
 const available = {
 	codex: { available: true },
