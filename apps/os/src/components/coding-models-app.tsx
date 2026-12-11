@@ -105,7 +105,7 @@ import { Text } from "@/components/kumo/text";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { osApi } from "@/lib/api";
-import { formatUsd } from "@/lib/format";
+import { formatCount, formatUsd } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
 import {
 	dispatcherHealthQueryOptions,
@@ -2430,7 +2430,7 @@ function UsageTab({
 								<tr key={m.model} className="border-t border-kumo-hairline">
 									<td className="py-1 break-all">{m.model}</td>
 									<td className="py-1 text-right tabular-nums">
-										{m.tokens.toLocaleString()}
+										{formatCount(m.tokens)}
 									</td>
 									<td className="py-1 text-right tabular-nums">{m.calls}</td>
 									<td className="py-1 text-right tabular-nums">
