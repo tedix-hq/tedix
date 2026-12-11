@@ -19,6 +19,7 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { ChartPalette } from "@/components/kumo/event-chart";
+import { LayerCard, LayerCardPrimary } from "@/components/kumo/layer-card";
 import { Link } from "@/components/kumo/link";
 import {
 	PageActions,
@@ -29,6 +30,13 @@ import {
 } from "@/components/kumo/page";
 import { RestrictedNotice } from "@/components/restricted-notice";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import {
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
+} from "@/components/kumo/tabs";
+import { UsageBudgets } from "@/components/usage-budgets";
 import { useTheme } from "@/hooks/use-theme";
 import {
 	formatCount,
@@ -43,7 +51,17 @@ import { OsIdentityContext } from "@/lib/os-identity-context";
 import { osQuery } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
-const modes = ["Cost", "Tokens", "Limits"] as const;
+const modes = ["Cost", "Tokens"] as const;
+const sections = [
+	"Overview",
+	"Models",
+	"Projects",
+	"Results",
+	"Providers",
+	"Limits",
+	"Budgets",
+] as const;
+type Section = (typeof sections)[number];
 type Mode = (typeof modes)[number];
 const PERIOD_NAMES: Record<AgentUsagePeriod, string> = {
 	"24h": "Last 24 hours",
@@ -132,6 +150,7 @@ export function ComputePage({
 	defaultPeriod?: AgentUsagePeriod;
 }) {
 	useOsFormattingPreferences();
+	const [section, setSection] = useState<Section>("Overview");
 	const [mode, setMode] = useState<Mode>("Cost");
 	const [period, setPeriod] = useState(defaultPeriod);
 	const context = useOsOperationalContext();
@@ -140,9 +159,13 @@ export function ComputePage({
 	// checks its own billing read grant instead.
 	const agent = useContext(OsIdentityContext)?.agentSession === true;
 	const canRead = agent || permissions.includes("billing:read");
+	const usageSections = canRead ? sections : (["Overview", "Budgets"] as const);
+	const activeSection = canRead || section === "Budgets" ? section : "Overview";
+	const showPeriod =
+		canRead && activeSection !== "Limits" && activeSection !== "Budgets";
 	const usage = useQuery({
 		...osQuery.billing.getAgentUsage.queryOptions({ input: { period } }),
-		enabled: canRead,
+		enabled: canRead && activeSection !== "Budgets",
 	});
 	return (
 		<div className="grid min-w-0 gap-5">
@@ -165,15 +188,20 @@ export function ComputePage({
 					</PageActions>
 				)}
 			</PageHeader>
-			{canRead && (
-				<div className="flex flex-wrap items-center gap-2">
-					<SegmentedControl
-						ariaLabel="Usage metric"
-						value={mode}
-						onValueChange={setMode}
-						options={modes.map((value) => ({ value, label: value }))}
-					/>
-					{mode !== "Limits" && (
+			<Tabs
+				value={activeSection}
+				onValueChange={(value) => setSection(value as Section)}
+				className="gap-4"
+			>
+				<TabsList aria-label="Usage sections" variant="line">
+					{usageSections.map((value) => (
+						<TabsTrigger key={value} value={value}>
+							{value}
+						</TabsTrigger>
+					))}
+				</TabsList>
+				{showPeriod && (
+					<div className="flex flex-wrap items-center justify-between gap-2">
 						<SegmentedControl
 							ariaLabel="Usage period"
 							value={period}
@@ -184,40 +212,64 @@ export function ComputePage({
 								ariaLabel: PERIOD_NAMES[value],
 							}))}
 						/>
-					)}
-				</div>
-			)}
-			{!agent && context.isPending ? (
-				<AppLoading />
-			) : !agent && context.isError ? (
-				<LoadError
-					title="Usage is unavailable"
-					error={context.error}
-					onRetry={() => void context.refetch()}
-				/>
-			) : !canRead ? (
-				<RestrictedNotice
-					title="You don’t have access to usage"
-					description="Ask an organization owner for help."
-				/>
-			) : usage.isPending ? (
-				<AppLoading />
-			) : usage.isError ? (
-				<LoadError
-					title="Usage could not be loaded"
-					error={usage.error}
-					onRetry={() => void usage.refetch()}
-				/>
-			) : mode === "Limits" ? (
-				<PlanLimits usage={usage.data} />
-			) : (
-				<UsageMetrics
-					key={period}
-					usage={usage.data}
-					mode={mode}
-					hourly={period === "24h"}
-				/>
-			)}
+						{(activeSection === "Overview" || activeSection === "Models") && (
+							<SegmentedControl
+								ariaLabel="Usage metric"
+								value={mode}
+								onValueChange={setMode}
+								options={modes.map((value) => ({ value, label: value }))}
+							/>
+						)}
+					</div>
+				)}
+				<TabsContent value="Budgets">
+					<UsageBudgets />
+				</TabsContent>
+				{activeSection === "Budgets" ? null : !agent && context.isPending ? (
+					<TabsContent value={activeSection}>
+						<AppLoading />
+					</TabsContent>
+				) : !agent && context.isError ? (
+					<TabsContent value={activeSection}>
+						<LoadError
+							title="Usage is unavailable"
+							error={context.error}
+							onRetry={() => void context.refetch()}
+						/>
+					</TabsContent>
+				) : !canRead ? (
+					<TabsContent value="Overview">
+						<RestrictedNotice
+							title="You don’t have access to usage"
+							description="Ask an organization owner for help."
+						/>
+					</TabsContent>
+				) : usage.isPending ? (
+					<TabsContent value={activeSection}>
+						<AppLoading />
+					</TabsContent>
+				) : usage.isError ? (
+					<TabsContent value={activeSection}>
+						<LoadError
+							title="Usage could not be loaded"
+							error={usage.error}
+							onRetry={() => void usage.refetch()}
+						/>
+					</TabsContent>
+				) : activeSection === "Limits" ? (
+					<TabsContent value="Limits">
+						<PlanLimits usage={usage.data} />
+					</TabsContent>
+				) : (
+					<UsageMetrics
+						key={period}
+						usage={usage.data}
+						mode={mode}
+						hourly={period === "24h"}
+						canManageRouting={permissions.includes("settings:manage")}
+					/>
+				)}
+			</Tabs>
 		</div>
 	);
 }
@@ -226,10 +278,12 @@ function UsageMetrics({
 	usage,
 	mode,
 	hourly,
+	canManageRouting,
 }: {
 	usage: AgentUsage;
 	mode: "Cost" | "Tokens";
 	hourly: boolean;
+	canManageRouting: boolean;
 }) {
 	const [detail, setDetail] = useState<
 		{ model: string | null } | "unpriced" | null
@@ -343,325 +397,376 @@ function UsageMetrics({
 	const unpriced = summary.runs - summary.priced;
 	return (
 		<>
-			<section
-				aria-label={showCost ? "Cost estimate" : "Measured tokens"}
-				className="grid min-w-0 gap-3"
-			>
-				<div className="flex flex-wrap items-baseline gap-x-3">
-					<p className="text-4xl font-semibold tabular-nums">
-						{showCost ? formatUsd(totalCost) : formatCompact(summary.tokens)}
-					</p>
-					<span className="type-tedix-body text-kumo-subtle">
-						{showCost ? "estimate" : "measured tokens"}
-					</span>
-					{summary.runs > 0 && (
-						<Button
-							variant="ghost"
-							size="sm"
-							disabled={unpriced === 0}
-							onClick={() => setDetail("unpriced")}
+			<TabsContent value="Overview" keepMounted>
+				<LayerCard>
+					<LayerCardPrimary className="grid gap-4">
+						<section
+							aria-label={showCost ? "Cost estimate" : "Measured tokens"}
+							className="grid min-w-0 gap-3"
 						>
-							{formatPercent(unpriced / summary.runs)} of runs unpriced
-						</Button>
-					)}
-				</div>
-				{showCost && (
-					<p className="type-tedix-body text-kumo-subtle">
-						Agent runs {formatUsd(summary.cost)}
-						{creditCount > 0 && (
-							<>
-								{" "}
-								· {creditsName} {formatCount(creditCount)}{" "}
-								{creditCost === null
-									? "(USD estimate unavailable)"
-									: `(${formatUsd(creditCost)} estimated)`}
-							</>
-						)}
-					</p>
-				)}
-				{range > 0 ? (
-					<figure
-						aria-label={`${mode} by provider and ${chartHourly ? "hour" : "day"} (UTC)`}
-					>
-						<div
-							className="flex h-40 items-stretch gap-px border-b border-kumo-hairline pt-1 sm:gap-1"
-							role="list"
-						>
-							{bars.map(({ bucket, values, positive, negative }) => (
-								<div
-									key={bucket}
-									role="listitem"
-									className="relative min-w-0 flex-1"
-									title={[
-										label(bucket),
-										...(incompleteCloudflareDays.has(bucket)
-											? ["Cloudflare billing pending"]
-											: []),
-										...Array.from(
-											values,
-											([name, value]) => `${name} ${describeValue(value)}`,
-										),
-									].join(" · ")}
-									aria-label={[
-										label(bucket),
-										...(incompleteCloudflareDays.has(bucket)
-											? ["Cloudflare billing pending"]
-											: []),
-										...Array.from(
-											values,
-											([name, value]) => `${name} ${describeValue(value)}`,
-										),
-									].join(", ")}
+							<div className="flex flex-wrap items-baseline gap-x-3">
+								<p className="text-4xl font-semibold tabular-nums">
+									{showCost
+										? formatUsd(totalCost)
+										: formatCompact(summary.tokens)}
+								</p>
+								<span className="type-tedix-body text-kumo-subtle">
+									{showCost ? "estimate" : "measured tokens"}
+								</span>
+								{summary.runs > 0 && (
+									<Button
+										variant="ghost"
+										size="sm"
+										disabled={unpriced === 0}
+										onClick={() => setDetail("unpriced")}
+									>
+										{formatPercent(unpriced / summary.runs)} of runs unpriced
+									</Button>
+								)}
+							</div>
+							{showCost && (
+								<p className="type-tedix-body text-kumo-subtle">
+									Agent runs {formatUsd(summary.cost)}
+									{creditCount > 0 && (
+										<>
+											{" "}
+											· {creditsName} {formatCount(creditCount)}{" "}
+											{creditCost === null
+												? "(USD estimate unavailable)"
+												: `(${formatUsd(creditCost)} estimated)`}
+										</>
+									)}
+								</p>
+							)}
+							{range > 0 ? (
+								<figure
+									aria-label={`${mode} by provider and ${chartHourly ? "hour" : "day"} (UTC)`}
 								>
 									<div
-										className="absolute flex w-full flex-col-reverse overflow-hidden rounded-t-sm"
-										style={{
-											bottom: `${(-100 * min) / range}%`,
-											height: `${(100 * positive) / range}%`,
-										}}
+										className="flex h-40 items-stretch gap-px border-b border-kumo-hairline pt-1 sm:gap-1"
+										role="list"
 									>
-										{series.map((name) => {
-											const value = values.get(name) ?? 0;
-											return (
-												value > 0 && (
+										{bars.map(({ bucket, values, positive, negative }) => (
+											<div
+												key={bucket}
+												role="listitem"
+												className="relative min-w-0 flex-1"
+												title={[
+													label(bucket),
+													...(incompleteCloudflareDays.has(bucket)
+														? ["Cloudflare billing pending"]
+														: []),
+													...Array.from(
+														values,
+														([name, value]) =>
+															`${name} ${describeValue(value)}`,
+													),
+												].join(" · ")}
+												aria-label={[
+													label(bucket),
+													...(incompleteCloudflareDays.has(bucket)
+														? ["Cloudflare billing pending"]
+														: []),
+													...Array.from(
+														values,
+														([name, value]) =>
+															`${name} ${describeValue(value)}`,
+													),
+												].join(", ")}
+											>
+												<div
+													className="absolute flex w-full flex-col-reverse overflow-hidden rounded-t-sm"
+													style={{
+														bottom: `${(-100 * min) / range}%`,
+														height: `${(100 * positive) / range}%`,
+													}}
+												>
+													{series.map((name) => {
+														const value = values.get(name) ?? 0;
+														return (
+															value > 0 && (
+																<div
+																	key={name}
+																	style={{
+																		backgroundColor: colors.get(name),
+																		height: `${(100 * value) / positive}%`,
+																	}}
+																/>
+															)
+														);
+													})}
+												</div>
+												{negative < 0 && (
 													<div
-														key={name}
+														className="absolute w-full rounded-b-sm"
 														style={{
-															backgroundColor: colors.get(name),
-															height: `${(100 * value) / positive}%`,
+															top: `${(100 * max) / range}%`,
+															height: `${(-100 * negative) / range}%`,
+															backgroundColor: colors.get(cloudflareName),
 														}}
 													/>
-												)
-											);
-										})}
+												)}
+											</div>
+										))}
 									</div>
-									{negative < 0 && (
+									<figcaption className="flex justify-between pt-2 type-tedix-caption text-kumo-subtle">
+										<span>{label(bars[0]!.bucket)}</span>
+										<span>UTC</span>
+										<span>{label(bars.at(-1)!.bucket)}</span>
+									</figcaption>
+								</figure>
+							) : (
+								<p className="border-y border-kumo-hairline py-5 type-tedix-body text-kumo-subtle">
+									No {showCost ? "priced usage" : "measured tokens"} to chart in
+									this period.
+								</p>
+							)}
+						</section>
+						{total > 0 && (
+							<section
+								aria-label="Usage share by provider"
+								className="grid gap-2"
+							>
+								<div
+									className="flex h-2 overflow-hidden rounded-full"
+									aria-hidden="true"
+								>
+									{series.map((name) => (
 										<div
-											className="absolute w-full rounded-b-sm"
+											key={name}
 											style={{
-												top: `${(100 * max) / range}%`,
-												height: `${(-100 * negative) / range}%`,
-												backgroundColor: colors.get(cloudflareName),
+												backgroundColor: colors.get(name),
+												width: `${(100 * (shares.get(name) ?? 0)) / total}%`,
 											}}
 										/>
-									)}
+									))}
 								</div>
-							))}
-						</div>
-						<figcaption className="flex justify-between pt-2 type-tedix-caption text-kumo-subtle">
-							<span>{label(bars[0]!.bucket)}</span>
-							<span>UTC</span>
-							<span>{label(bars.at(-1)!.bucket)}</span>
-						</figcaption>
-					</figure>
-				) : (
-					<p className="border-y border-kumo-hairline py-5 type-tedix-body text-kumo-subtle">
-						No {showCost ? "priced usage" : "measured tokens"} to chart in this
-						period.
-					</p>
-				)}
-			</section>
-			{total > 0 && (
-				<section aria-label="Usage share by provider" className="grid gap-2">
+								<ul className="flex flex-wrap gap-x-4 gap-y-1 type-tedix-caption">
+									{series
+										.filter((name) => (shares.get(name) ?? 0) > 0)
+										.map((name) => (
+											<li key={name} className="flex items-center gap-1.5">
+												<span
+													aria-hidden="true"
+													className="size-2 rounded-full"
+													style={{ backgroundColor: colors.get(name) }}
+												/>
+												{name}{" "}
+												<span className="text-kumo-subtle">
+													{formatPercent((shares.get(name) ?? 0) / total)}
+												</span>
+											</li>
+										))}
+								</ul>
+							</section>
+						)}
+					</LayerCardPrimary>
+				</LayerCard>
+			</TabsContent>
+			<TabsContent value="Models" keepMounted>
+				{models.length > 0 ? (
 					<div
-						className="flex h-2 overflow-hidden rounded-full"
-						aria-hidden="true"
+						className="min-w-0 overflow-x-auto"
+						role="region"
+						aria-label="Usage by model"
+						tabIndex={0}
 					>
-						{series.map((name) => (
-							<div
-								key={name}
-								style={{
-									backgroundColor: colors.get(name),
-									width: `${(100 * (shares.get(name) ?? 0)) / total}%`,
-								}}
-							/>
-						))}
-					</div>
-					<ul className="flex flex-wrap gap-x-4 gap-y-1 type-tedix-caption">
-						{series
-							.filter((name) => (shares.get(name) ?? 0) > 0)
-							.map((name) => (
-								<li key={name} className="flex items-center gap-1.5">
-									<span
-										aria-hidden="true"
-										className="size-2 rounded-full"
-										style={{ backgroundColor: colors.get(name) }}
-									/>
-									{name}{" "}
-									<span className="text-kumo-subtle">
-										{formatPercent((shares.get(name) ?? 0) / total)}
-									</span>
-								</li>
-							))}
-					</ul>
-				</section>
-			)}
-			{models.length > 0 && (
-				<div
-					className="min-w-0 overflow-x-auto"
-					role="region"
-					aria-label="Usage by model"
-					tabIndex={0}
-				>
-					<table className="w-full border-collapse type-tedix-body tabular-nums">
-						<thead className="text-kumo-subtle">
-							<tr>
-								{[
-									"Model",
-									"Runs",
-									"Tokens",
-									"Cached %",
-									"Cost",
-									"Cost per run",
-									"Cost per 1M tokens",
-									"Unpriced runs",
-								].map((heading) => (
-									<th
-										scope="col"
-										key={heading}
-										className="whitespace-nowrap px-2 py-2 text-right font-medium first:pl-0 first:text-left"
-									>
-										{heading}
-									</th>
-								))}
-							</tr>
-						</thead>
-						<tbody>
-							{models.map((row) => (
-								<tr
-									key={JSON.stringify(row.model)}
-									className="border-t border-kumo-hairline hover:bg-kumo-recessed"
-									onClick={() => setDetail({ model: row.model })}
-								>
-									<th scope="row" className="py-2 text-left font-medium">
-										<Button
-											type="button"
-											variant="link"
-											multiline
-											className="break-all !font-medium text-left text-inherit"
-											onClick={(event) => {
-												event.stopPropagation();
-												setDetail({ model: row.model });
-											}}
-										>
-											{row.model ?? "Unknown model"}
-										</Button>
-									</th>
-									<td className="px-2 text-right">{formatCount(row.runs)}</td>
-									<td className="px-2 text-right">
-										{row.tokens === null ? "—" : formatCount(row.tokens)}
-									</td>
-									<td className="px-2 text-right">
-										{row.cachedShare === null
-											? "—"
-											: formatPercent(row.cachedShare)}
-									</td>
-									<td className="px-2 text-right">{formatUsd(row.cost)}</td>
-									<td className="px-2 text-right">
-										{formatUsd(
-											row.cost === null ? null : row.cost / row.priced,
-										)}
-									</td>
-									<td className="px-2 text-right">
-										{formatUsd(row.costPerMillion)}
-									</td>
-									<td className="px-2 text-right">
-										{formatPercent((row.runs - row.priced) / row.runs)}
-									</td>
-								</tr>
-							))}
-						</tbody>
-					</table>
-				</div>
-			)}
-			{showCost && usage.projects.length > 0 && (
-				<ProjectCosts rows={usage.projects} />
-			)}
-			{usage.modelOutcomes.length > 0 && (
-				<section className="grid min-w-0 gap-2" aria-label="Success by model">
-					<h2 className="font-semibold">Success by model</h2>
-					<div className="min-w-0 overflow-x-auto" tabIndex={0}>
 						<table className="w-full border-collapse type-tedix-body tabular-nums">
 							<thead className="text-kumo-subtle">
 								<tr>
-									{["Model", "Runs", "Success rate", "Cost per success"].map(
-										(heading) => (
-											<th
-												key={heading}
-												scope="col"
-												className="whitespace-nowrap px-2 py-2 text-right font-medium first:pl-0 first:text-left"
-											>
-												{heading}
-											</th>
-										),
-									)}
+									{[
+										"Model",
+										"Runs",
+										"Tokens",
+										"Cached %",
+										"Cost",
+										"Cost per run",
+										"Cost per 1M tokens",
+										"Unpriced runs",
+									].map((heading) => (
+										<th
+											scope="col"
+											key={heading}
+											className="whitespace-nowrap px-2 py-2 text-right font-medium first:pl-0 first:text-left"
+										>
+											{heading}
+										</th>
+									))}
 								</tr>
 							</thead>
 							<tbody>
-								{usage.modelOutcomes.map((row) => (
+								{models.map((row) => (
 									<tr
 										key={JSON.stringify(row.model)}
-										className="border-t border-kumo-hairline"
+										className="border-t border-kumo-hairline hover:bg-kumo-recessed"
+										onClick={() => setDetail({ model: row.model })}
 									>
-										<th
-											scope="row"
-											className="break-all py-2 text-left font-medium"
-										>
-											{row.model ?? "Unknown model"}
+										<th scope="row" className="py-2 text-left font-medium">
+											<Button
+												type="button"
+												variant="link"
+												multiline
+												className="break-all !font-medium text-left text-inherit"
+												onClick={(event) => {
+													event.stopPropagation();
+													setDetail({ model: row.model });
+												}}
+											>
+												{row.model ?? "Unknown model"}
+											</Button>
 										</th>
+										<td className="px-2 text-right">{formatCount(row.runs)}</td>
 										<td className="px-2 text-right">
-											{formatCount(row.attempts)}
+											{row.tokens === null ? "—" : formatCount(row.tokens)}
 										</td>
 										<td className="px-2 text-right">
-											{formatPercent(row.successRate)}{" "}
-											<span className="text-kumo-subtle">
-												({formatCount(row.succeeded)})
-											</span>
+											{row.cachedShare === null
+												? "—"
+												: formatPercent(row.cachedShare)}
+										</td>
+										<td className="px-2 text-right">{formatUsd(row.cost)}</td>
+										<td className="px-2 text-right">
+											{formatUsd(
+												row.cost === null ? null : row.cost / row.priced,
+											)}
 										</td>
 										<td className="px-2 text-right">
-											{formatUsd(row.costPerSuccessUsd)}
+											{formatUsd(row.costPerMillion)}
+										</td>
+										<td className="px-2 text-right">
+											{formatPercent((row.runs - row.priced) / row.runs)}
 										</td>
 									</tr>
 								))}
 							</tbody>
 						</table>
 					</div>
-				</section>
-			)}
-			{usage.bedrock && (
-				<section className="grid gap-2" aria-label="aws-bedrock usage">
-					<h2 className="font-semibold">aws-bedrock</h2>
-					<p className="type-tedix-body">
-						Calls: {formatCount(usage.bedrock.calls)} · Tokens:{" "}
-						{formatCount(usage.bedrock.tokens)}
-						{showCost &&
-							` · ${formatUsd(usage.bedrock.estimatedCostUsd)} estimated AWS cost`}
-						{showCost &&
-							usage.bedrock.unpricedCalls > 0 &&
-							` · Unpriced calls: ${formatCount(usage.bedrock.unpricedCalls)}`}
-					</p>
-				</section>
-			)}
-			{cloudflare && <CloudflareCostTable usage={cloudflare} />}
-			{usage.overEstimate.length > 0 && (
-				<section aria-label="Over estimate">
-					<h2 className="font-semibold">Over estimate</h2>
-					<ul className="divide-y divide-kumo-hairline type-tedix-body">
-						{usage.overEstimate.map((row) => (
-							<li
-								key={row.workItemId}
-								className="flex flex-wrap justify-between gap-2 py-2"
+				) : (
+					<p className="text-kumo-subtle">No model usage in this period.</p>
+				)}
+			</TabsContent>
+			<TabsContent value="Projects" keepMounted>
+				{usage.projects.length > 0 ? (
+					<ProjectCosts rows={usage.projects} />
+				) : (
+					<p className="text-kumo-subtle">No project costs in this period.</p>
+				)}
+			</TabsContent>
+			<TabsContent value="Results" keepMounted>
+				<div className="grid gap-4">
+					{canManageRouting && (
+						<div>
+							<Button
+								render={<a href="/account/settings/routing" />}
+								size="sm"
+								variant="secondary"
 							>
-								<WorkLink id={row.workItemId} />
-								<span>
-									{formatUsd(row.actualUsd)} used · {formatUsd(row.expectedUsd)}{" "}
-									estimated
-								</span>
-							</li>
-						))}
-					</ul>
-				</section>
-			)}
+								Routing settings
+							</Button>
+						</div>
+					)}
+					{usage.modelOutcomes.length > 0 ? (
+						<section
+							className="grid min-w-0 gap-2"
+							aria-label="Success by model"
+						>
+							<h2 className="font-semibold">Success by model</h2>
+							<div className="min-w-0 overflow-x-auto" tabIndex={0}>
+								<table className="w-full border-collapse type-tedix-body tabular-nums">
+									<thead className="text-kumo-subtle">
+										<tr>
+											{[
+												"Model",
+												"Runs",
+												"Success rate",
+												"Cost per success",
+											].map((heading) => (
+												<th
+													key={heading}
+													scope="col"
+													className="whitespace-nowrap px-2 py-2 text-right font-medium first:pl-0 first:text-left"
+												>
+													{heading}
+												</th>
+											))}
+										</tr>
+									</thead>
+									<tbody>
+										{usage.modelOutcomes.map((row) => (
+											<tr
+												key={JSON.stringify(row.model)}
+												className="border-t border-kumo-hairline"
+											>
+												<th
+													scope="row"
+													className="break-all py-2 text-left font-medium"
+												>
+													{row.model ?? "Unknown model"}
+												</th>
+												<td className="px-2 text-right">
+													{formatCount(row.attempts)}
+												</td>
+												<td className="px-2 text-right">
+													{formatPercent(row.successRate)}{" "}
+													<span className="text-kumo-subtle">
+														({formatCount(row.succeeded)})
+													</span>
+												</td>
+												<td className="px-2 text-right">
+													{formatUsd(row.costPerSuccessUsd)}
+												</td>
+											</tr>
+										))}
+									</tbody>
+								</table>
+							</div>
+						</section>
+					) : (
+						<p className="text-kumo-subtle">No model results in this period.</p>
+					)}
+					{usage.overEstimate.length > 0 && (
+						<section aria-label="Over estimate">
+							<h2 className="font-semibold">Over estimate</h2>
+							<ul className="divide-y divide-kumo-hairline type-tedix-body">
+								{usage.overEstimate.map((row) => (
+									<li
+										key={row.workItemId}
+										className="flex flex-wrap justify-between gap-2 py-2"
+									>
+										<WorkLink id={row.workItemId} />
+										<span>
+											{formatUsd(row.actualUsd)} used ·{" "}
+											{formatUsd(row.expectedUsd)} estimated
+										</span>
+									</li>
+								))}
+							</ul>
+						</section>
+					)}
+				</div>
+			</TabsContent>
+			<TabsContent value="Providers" keepMounted>
+				<div className="grid gap-4">
+					{usage.bedrock && (
+						<section className="grid gap-2" aria-label="aws-bedrock usage">
+							<h2 className="font-semibold">Amazon Bedrock</h2>
+							<p className="type-tedix-body">
+								Calls: {formatCount(usage.bedrock.calls)} · Tokens:{" "}
+								{formatCount(usage.bedrock.tokens)}
+								{` · ${formatUsd(usage.bedrock.estimatedCostUsd)} estimated AWS cost`}
+								{usage.bedrock.unpricedCalls > 0 &&
+									` · Unpriced calls: ${formatCount(usage.bedrock.unpricedCalls)}`}
+							</p>
+						</section>
+					)}
+					{usage.cloudflare && <CloudflareCostTable usage={usage.cloudflare} />}
+					{!usage.bedrock && !usage.cloudflare && (
+						<p className="text-kumo-subtle">
+							No provider billing data in this period.
+						</p>
+					)}
+				</div>
+			</TabsContent>
 			<Dialog
 				open={detail !== null}
 				onOpenChange={(open) => {

@@ -115,9 +115,6 @@ const AgentsApp = lazy(() =>
 const UsageApp = lazy(() =>
 	import("./compute-page").then((m) => ({ default: m.ComputePage })),
 );
-const UsageBudgets = lazy(() =>
-	import("./usage-budgets").then((m) => ({ default: m.UsageBudgets })),
-);
 const ComputersApp = lazy(() =>
 	import("./computers-app").then((m) => ({ default: m.ComputersApp })),
 );
@@ -291,14 +288,11 @@ function InstalledApp({
 	if (entry === AGENT_BROWSER_CHAT_ENTRY) return <AgentBrowserChatApp />;
 	if (entry === AGENT_USAGE_ENTRY)
 		return (
-			<div className="grid min-w-0 gap-8">
-				<UsageApp
-					defaultPeriod={
-						AgentUsagePeriodSchema.safeParse(manifest.config?.period).data
-					}
-				/>
-				<UsageBudgets />
-			</div>
+			<UsageApp
+				defaultPeriod={
+					AgentUsagePeriodSchema.safeParse(manifest.config?.period).data
+				}
+			/>
 		);
 	if (entry === COMPUTERS_ENTRY) {
 		const config = ComputersConfigSchema.safeParse(manifest.config);

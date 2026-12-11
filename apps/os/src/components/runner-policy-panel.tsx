@@ -123,17 +123,24 @@ interface CellEditorTarget {
 	tier: RoutingTier;
 }
 
-export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
+export function RunnerPolicyPanel({
+	canEdit,
+	section,
+}: {
+	canEdit: boolean;
+	section: "rules" | "history";
+}) {
 	const queryClient = useQueryClient();
 	const directory = useContext(WorkActorDirectoryContext);
 	const policyQuery = useQuery(
 		osQuery.dispatcherHealth.getRunnerPolicy.queryOptions(),
 	);
-	const historyQuery = useQuery(
-		osQuery.dispatcherHealth.listRunnerPolicyRevisions.queryOptions({
+	const historyQuery = useQuery({
+		...osQuery.dispatcherHealth.listRunnerPolicyRevisions.queryOptions({
 			input: {},
 		}),
-	);
+		enabled: section === "history",
+	});
 	const healthQuery = useQuery(dispatcherHealthQueryOptions());
 	const currentRevision = policyQuery.data?.current;
 	const storedPolicy = currentRevision?.policy ?? policyQuery.data?.inherited;
@@ -325,96 +332,102 @@ export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
 				</Alert>
 			)}
 
-			<ProvidersSection
-				providers={providers}
-				canEdit={canEdit}
-				busy={saveMutation.isPending}
-				onToggleDirect={(executor, enabled) =>
-					commitPolicy(toggleDirectRunner(activePolicy, executor, enabled))
-				}
-			/>
+			{section === "rules" ? (
+				<>
+					<ProvidersSection
+						providers={providers}
+						canEdit={canEdit}
+						busy={saveMutation.isPending}
+						onToggleDirect={(executor, enabled) =>
+							commitPolicy(toggleDirectRunner(activePolicy, executor, enabled))
+						}
+					/>
 
-			<TierProviderGridSection
-				policy={activePolicy}
-				providers={gridProviders}
-				canEdit={canEdit}
-				busy={saveMutation.isPending}
-				onEditCell={(provider, tier) => {
-					setEditorTarget({ provider, tier });
-					setEditorOpen(true);
-				}}
-			/>
+					<TierProviderGridSection
+						policy={activePolicy}
+						providers={gridProviders}
+						canEdit={canEdit}
+						busy={saveMutation.isPending}
+						onEditCell={(provider, tier) => {
+							setEditorTarget({ provider, tier });
+							setEditorOpen(true);
+						}}
+					/>
 
-			<ClefAndFallbackSection
-				policy={activePolicy}
-				canEdit={canEdit}
-				busy={saveMutation.isPending}
-				onUpdateClef={(next) =>
-					commitPolicy(updateClefDecisionSettings(activePolicy, next))
-				}
-				onMoveRoute={(tier, fromIndex, toIndex) =>
-					commitPolicy(
-						moveTierFallbackRoute(activePolicy, tier, fromIndex, toIndex),
-						{
-							summary: `Reordered ${TIER_LABELS[tier].toLowerCase()} fallback order`,
-						},
-					)
-				}
-			/>
+					<ClefAndFallbackSection
+						policy={activePolicy}
+						canEdit={canEdit}
+						busy={saveMutation.isPending}
+						onUpdateClef={(next) =>
+							commitPolicy(updateClefDecisionSettings(activePolicy, next))
+						}
+						onMoveRoute={(tier, fromIndex, toIndex) =>
+							commitPolicy(
+								moveTierFallbackRoute(activePolicy, tier, fromIndex, toIndex),
+								{
+									summary: `Reordered ${TIER_LABELS[tier].toLowerCase()} fallback order`,
+								},
+							)
+						}
+					/>
 
-			<SupervisionDefaultsSection
-				policy={activePolicy}
-				canEdit={canEdit}
-				busy={saveMutation.isPending}
-				onUpdate={(next) =>
-					commitPolicy(
-						updateOrganizationSupervisionSettings(activePolicy, next),
-					)
-				}
-			/>
+					<SupervisionDefaultsSection
+						policy={activePolicy}
+						canEdit={canEdit}
+						busy={saveMutation.isPending}
+						onUpdate={(next) =>
+							commitPolicy(
+								updateOrganizationSupervisionSettings(activePolicy, next),
+							)
+						}
+					/>
 
-			<WorkModelPinsSection
-				policy={activePolicy}
-				workTitles={workTitles}
-				canEdit={canEdit}
-				busy={saveMutation.isPending}
-				onAddPin={(pin) => commitPolicy(addWorkModelPin(activePolicy, pin))}
-				onRemovePin={(workItemId, executor) =>
-					commitPolicy(removeWorkModelPin(activePolicy, workItemId, executor))
-				}
-			/>
+					<WorkModelPinsSection
+						policy={activePolicy}
+						workTitles={workTitles}
+						canEdit={canEdit}
+						busy={saveMutation.isPending}
+						onAddPin={(pin) => commitPolicy(addWorkModelPin(activePolicy, pin))}
+						onRemovePin={(workItemId, executor) =>
+							commitPolicy(
+								removeWorkModelPin(activePolicy, workItemId, executor),
+							)
+						}
+					/>
 
-			<PolicyHistorySection
-				revisions={revisions}
-				workTitles={workTitles}
-				editorName={editorName}
-				currentRevisionNumber={currentRevision?.revision ?? null}
-				isPending={historyQuery.isPending}
-				canEdit={canEdit}
-				busy={saveMutation.isPending}
-				onRevert={(target) =>
-					commitPolicy(target.policy, {
-						reason: `Reverted to revision #${target.revision}`,
-						summary: `Reverted runner routing to revision #${target.revision}.`,
-					})
-				}
-			/>
-
-			<CellEditorDialog
-				open={editorOpen}
-				onOpenChange={setEditorOpen}
-				target={editorTarget}
-				policy={activePolicy}
-				busy={saveMutation.isPending}
-				onSave={(providerId, tier, next, reason) =>
-					commitPolicy(
-						updateTierProviderCell(activePolicy, providerId, tier, next),
-						{
-							reason: reason || undefined,
-						},
-					)
-				}
-			/>
+					<CellEditorDialog
+						open={editorOpen}
+						onOpenChange={setEditorOpen}
+						target={editorTarget}
+						policy={activePolicy}
+						busy={saveMutation.isPending}
+						onSave={(providerId, tier, next, reason) =>
+							commitPolicy(
+								updateTierProviderCell(activePolicy, providerId, tier, next),
+								{
+									reason: reason || undefined,
+								},
+							)
+						}
+					/>
+				</>
+			) : (
+				<PolicyHistorySection
+					revisions={revisions}
+					workTitles={workTitles}
+					editorName={editorName}
+					currentRevisionNumber={currentRevision?.revision ?? null}
+					isPending={historyQuery.isPending}
+					canEdit={canEdit}
+					busy={saveMutation.isPending}
+					onRevert={(target) =>
+						commitPolicy(target.policy, {
+							reason: `Reverted to revision #${target.revision}`,
+							summary: `Reverted runner routing to revision #${target.revision}.`,
+						})
+					}
+				/>
+			)}
 		</ListLayout>
 	);
 }

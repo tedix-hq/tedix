@@ -30,6 +30,12 @@ import {
 	SettingsSectionContent,
 } from "@/components/kumo/page";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import {
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
+} from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
 import {
 	Table,
@@ -89,46 +95,80 @@ export function RoutingModeApp() {
 	});
 	const data = state.data;
 	return (
-		<div className="grid gap-6">
+		<Tabs defaultValue="rules" className="gap-4">
 			<RunnersNowBlock />
-			<RunnerPolicyPanel canEdit={data?.canEdit ?? false} />
-			{state.isPending ? (
-				<LoadingArea className="h-40" label="Loading routing mode" />
-			) : state.isError ? (
-				<Alert variant="destructive">
-					<AlertTitle>Routing mode could not be loaded</AlertTitle>
-					<AlertDescription>
-						{state.error.message}{" "}
-						<Button variant="outline" onClick={() => void state.refetch()}>
-							Retry
-						</Button>
-					</AlertDescription>
-				</Alert>
-			) : (
-				<>
-					{change.error && (
-						<Alert variant="destructive">
-							<AlertTitle>Routing mode was not changed</AlertTitle>
-							<AlertDescription>{change.error.message}</AlertDescription>
-						</Alert>
-					)}
-					<ModeSection
-						data={state.data}
-						busy={change.isPending}
-						onChange={(input) => change.mutate(input)}
-					/>
-					<RoutingProfilePanel />
-					<PinsSection
-						data={state.data}
-						busy={change.isPending}
-						onChange={(input) => change.mutate(input)}
-					/>
-					<OutcomesSection outcomes={state.data.outcomes} />
-					<KindOutcomesSection rows={state.data.outcomes.byKind} />
-				</>
-			)}
-			<RoutingHistory />
-		</div>
+			<TabsList aria-label="Routing sections" variant="line">
+				<TabsTrigger value="rules">Rules</TabsTrigger>
+				<TabsTrigger value="preferences">Preferences</TabsTrigger>
+				<TabsTrigger value="results">Results</TabsTrigger>
+				<TabsTrigger value="decisions">Decisions</TabsTrigger>
+				<TabsTrigger value="history">Policy history</TabsTrigger>
+			</TabsList>
+			<TabsContent value="rules">
+				<RunnerPolicyPanel canEdit={data?.canEdit ?? false} section="rules" />
+			</TabsContent>
+			<TabsContent value="preferences" className="space-y-6">
+				{!data ? (
+					<RoutingModeStatus state={state} />
+				) : (
+					<>
+						{change.error && (
+							<Alert variant="destructive">
+								<AlertTitle>Routing mode was not changed</AlertTitle>
+								<AlertDescription>{change.error.message}</AlertDescription>
+							</Alert>
+						)}
+						<ModeSection
+							data={data}
+							busy={change.isPending}
+							onChange={(input) => change.mutate(input)}
+						/>
+						<RoutingProfilePanel />
+						<PinsSection
+							data={data}
+							busy={change.isPending}
+							onChange={(input) => change.mutate(input)}
+						/>
+					</>
+				)}
+			</TabsContent>
+			<TabsContent value="results" className="space-y-6">
+				{!data ? (
+					<RoutingModeStatus state={state} />
+				) : (
+					<>
+						<OutcomesSection outcomes={data.outcomes} />
+						<KindOutcomesSection rows={data.outcomes.byKind} />
+					</>
+				)}
+			</TabsContent>
+			<TabsContent value="decisions">
+				<RoutingHistory />
+			</TabsContent>
+			<TabsContent value="history">
+				<RunnerPolicyPanel canEdit={data?.canEdit ?? false} section="history" />
+			</TabsContent>
+		</Tabs>
+	);
+}
+
+function RoutingModeStatus({
+	state,
+}: {
+	state: { error: Error | null; refetch: () => Promise<unknown> };
+}) {
+	if (!state.error)
+		return <LoadingArea className="h-40" label="Loading routing mode" />;
+	return (
+		<Alert variant="destructive">
+			<AlertTitle>Routing mode could not be loaded</AlertTitle>
+			<AlertDescription>
+				{state.error.message}{" "}
+				<Button variant="outline" onClick={() => void state.refetch()}>
+					Retry
+				</Button>
+			</AlertDescription>
+		</Alert>
 	);
 }
 
