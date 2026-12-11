@@ -12,6 +12,7 @@ import { TediLearning } from "@/components/tedi-learning";
 import { TediOperations } from "@/components/tedi-operations";
 import { TediAgentRuns } from "@/components/tedi-agent-runs";
 import { TediSessions } from "@/components/tedi-sessions";
+import { TediArtifacts } from "@/components/tedi-artifacts";
 import { TediRecoveryDiagnostic } from "@/components/tedi-recovery-diagnostic";
 import { useQuery } from "@tanstack/react-query";
 import type { TediSetup } from "@tedix/api-contract/contracts/tedis";
@@ -311,6 +312,7 @@ export function TediOverview({
 			<TediOperations tediId={tediId} />
 			<TediAgentRuns tediId={tediId} />
 			<TediSessions tediId={tediId} />
+			<TediArtifacts tediId={tediId} />
 			<TediCodeExecutions tediId={tediId} />
 			<MachineToolCallHistoryPanel
 				search={machineCalls}
