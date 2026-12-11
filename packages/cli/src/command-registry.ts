@@ -42,6 +42,7 @@ import { factoryUsage } from "./factory";
 import { auditUsage } from "./audit";
 import { residencyUsage } from "./residency";
 import { growthUsage } from "./growth";
+import { connectionsUsage } from "./connections";
 import { harnessUsage } from "./harness";
 import { orgUsageHelp } from "./org-usage";
 import { poppyUsage } from "./poppy";
@@ -410,6 +411,15 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		mutability: "mixed",
 		output: HUMAN_JSON,
 		help: harnessUsage,
+	},
+	{
+		name: "connections",
+		argHint: "list",
+		surface: "gateway-recipe",
+		summary: "List your connected apps and accounts",
+		mutability: "read",
+		output: HUMAN_JSON,
+		help: connectionsUsage,
 	},
 	{
 		name: "growth",

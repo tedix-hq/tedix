@@ -147,6 +147,7 @@ import { runResidencyCommand } from "./residency";
 import { runGrowthCommand } from "./growth";
 import { runHarnessCommand } from "./harness";
 import { runOrgUsageCommand } from "./org-usage";
+import { runConnectionsCommand } from "./connections";
 import { runObserverCommand } from "./repository-observer";
 import { resolvePublicCliWorkspace } from "./workspace-resolver";
 
@@ -1760,6 +1761,14 @@ export async function main() {
 				positionals: options.positionals ?? [],
 				limit: options.limit,
 				base: options.harnessBase,
+			});
+			return;
+		}
+		if (command === "connections") {
+			process.exitCode = await runConnectionsCommand({
+				client,
+				json: options.json,
+				positionals: options.positionals ?? [],
 			});
 			return;
 		}
