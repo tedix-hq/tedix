@@ -30,6 +30,7 @@ import { CodeBlock } from "@/components/kumo/code";
 import { Loader } from "@/components/kumo/loader";
 import { Link } from "@/components/kumo/link";
 import { HomeRunIdentity } from "@/components/home-run-identity";
+import { HomeToolResult } from "@/components/home-tool-result";
 import {
 	Collection,
 	Page,
@@ -490,13 +491,16 @@ export function HomeExecutionDetailView({
 
 	const toolNames = [
 		...new Set(
-			(events ?? [])
-				.filter((event) => event.kind.startsWith("tool."))
-				.flatMap((event) => {
-					const payload = asRecord(event.payload);
-					const name = safeText(payload?.name) ?? safeText(payload?.toolName);
-					return name ? [name] : [];
-				}),
+			[
+				safeText(asRecord(metadata?.kernelEvidence)?.toolName),
+				...(events ?? [])
+					.filter((event) => event.kind.startsWith("tool."))
+					.flatMap((event) => {
+						const payload = asRecord(event.payload);
+						const name = safeText(payload?.name) ?? safeText(payload?.toolName);
+						return name ? [name] : [];
+					}),
+			].filter(Boolean),
 		),
 	];
 	const personalReads = [
@@ -593,6 +597,10 @@ export function HomeExecutionDetailView({
 								: events
 									? "None used"
 									: "Not available yet")}
+						<HomeToolResult
+							conversationId={run.conversationId}
+							reference={metadata?.kernelToolResultReference}
+						/>
 					</dd>
 					<dt className="text-kumo-subtle">Time</dt>
 					<dd>{runTime(run, trace, now)}</dd>

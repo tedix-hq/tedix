@@ -1,8 +1,15 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReadKernelToolResultInputSchema } from "@tedix/api-contract/schemas/kernel-runtime";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import type { input as ZodInput } from "zod";
 
-const reads = vi.hoisted(() => ({ run: vi.fn(), trace: vi.fn() }));
+const reads = vi.hoisted(() => ({
+	run: vi.fn(),
+	trace: vi.fn(),
+	toolResult: vi.fn(),
+}));
 vi.mock("@/lib/os-query-options", () => ({
 	homeRunQueryOptions: (runId: string) => ({
 		queryKey: ["run", runId],
@@ -18,6 +25,16 @@ vi.mock("@/lib/os-query-options", () => ({
 	}),
 	osQuery: {
 		kernelRuntime: {
+			readToolResult: {
+				queryOptions: ({
+					input,
+				}: {
+					input: ZodInput<typeof ReadKernelToolResultInputSchema>;
+				}) => ({
+					queryKey: ["tool result", input],
+					queryFn: () => reads.toolResult(input),
+				}),
+			},
 			readRunEvents: {
 				queryOptions: () => ({
 					queryKey: ["events"],
@@ -78,8 +95,8 @@ afterEach(() => {
 	host.remove();
 });
 
-it("shows the delegated run's settled cost instead of the kernel's routing cost", async () => {
-	const props: Parameters<typeof HomeExecutionDetailView>[0] = {
+function detailProps(): Parameters<typeof HomeExecutionDetailView>[0] {
+	return {
 		embedded: true,
 		run: {
 			id: RUN_ID,
@@ -131,6 +148,10 @@ it("shows the delegated run's settled cost instead of the kernel's routing cost"
 		},
 		events: [],
 	};
+}
+
+it("shows the delegated run's settled cost instead of the kernel's routing cost", async () => {
+	const props = detailProps();
 	act(() => root.render(<HomeExecutionDetailView {...props} />));
 	await flush();
 	const summary = host.querySelector('[aria-label="Response summary"]');
@@ -138,4 +159,81 @@ it("shows the delegated run's settled cost instead of the kernel's routing cost"
 		"4% of this month's credits, settled for the delegated run",
 	);
 	expect(summary?.textContent).not.toContain("Home only");
+});
+
+it("opens a retained result, pages with the server offset, and finds exact text", async () => {
+	const props = detailProps();
+	const reference = {
+		id: "22222222-2222-4222-8222-222222222222",
+		sha256: "a".repeat(64),
+		byteSize: 64_000,
+		expiresAt: "2026-10-24T12:00:00Z",
+	};
+	const literal = "a[b]. 🧪";
+	reads.toolResult
+		.mockResolvedValueOnce({ content: "Opening page", nextOffset: 48_317 })
+		.mockResolvedValueOnce({
+			content: `Final page with ${literal}`,
+			nextOffset: null,
+		})
+		.mockResolvedValueOnce({
+			content: `${literal} found here`,
+			matchOffset: 48_333,
+			nextOffset: null,
+		});
+	const run = {
+		...props.run,
+		metadata: {
+			kernelEvidence: { toolName: "save_record" },
+			kernelToolResultReference: reference,
+		},
+	};
+	act(() =>
+		root.render(
+			<QueryClientProvider client={new QueryClient()}>
+				<HomeExecutionDetailView {...props} run={run} />
+			</QueryClientProvider>,
+		),
+	);
+	expect(reads.toolResult).not.toHaveBeenCalled();
+	const button = (label: string) =>
+		Array.from(host.querySelectorAll("button")).find(
+			(element) => element.textContent?.trim() === label,
+		)!;
+	act(() => button("Open full result").click());
+	await flush();
+	expect(host.querySelector("pre")?.textContent).toBe("Opening page");
+	act(() => button("Next page").click());
+	await flush();
+	expect(reads.toolResult).toHaveBeenLastCalledWith({
+		conversationId: run.conversationId,
+		resultId: reference.id,
+		sha256: reference.sha256,
+		mode: "page",
+		offset: 48_317,
+	});
+	expect(host.querySelector("pre")?.textContent).toBe(
+		`Final page with ${literal}`,
+	);
+	expect(button("Next page").disabled).toBe(true);
+
+	const field = host.querySelector('input[aria-label="Search full result"]')!;
+	act(() => {
+		Object.getOwnPropertyDescriptor(
+			HTMLInputElement.prototype,
+			"value",
+		)?.set?.call(field, literal);
+		field.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	act(() => button("Search").click());
+	await flush();
+	expect(reads.toolResult).toHaveBeenLastCalledWith({
+		conversationId: run.conversationId,
+		resultId: reference.id,
+		sha256: reference.sha256,
+		mode: "search",
+		offset: 0,
+		query: literal,
+	});
+	expect(host.querySelector("mark")?.textContent).toBe(literal);
 });

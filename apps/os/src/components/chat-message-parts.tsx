@@ -21,6 +21,7 @@ import { Text } from "@/components/kumo/text";
 import { Badge } from "@/components/kumo/badge";
 import { ChatMessageActions } from "@/components/chat-message-actions";
 import { ChatMarkdown } from "@/components/chat-markdown";
+import { HomeToolResult } from "@/components/home-tool-result";
 import {
 	ChatErrorLine,
 	chatErrorCategory,
@@ -203,6 +204,13 @@ export function ChatMessageBubble({
 						<StructuredReadResult value={structuredResult} />
 					</Surface>
 				) : null}
+				<HomeToolResult
+					conversationId={message.conversationId}
+					reference={
+						message.metadata?.directReadResultReference ??
+						asRecord(message.metadata?.metadata)?.directReadResultReference
+					}
+				/>
 				{readFailure ? (
 					<Alert
 						variant="destructive"
