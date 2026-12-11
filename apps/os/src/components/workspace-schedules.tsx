@@ -20,6 +20,7 @@ import { Text } from "@/components/kumo/text";
 import { WorkspaceSkillLinkDialog } from "@/components/workspace-skill-link-dialog";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
 import {
 	osQuery,
@@ -278,7 +279,7 @@ function PauseScheduleButton({
 			</Button>
 			{toggle.isError && (
 				<Text as="p" role="label" tone="error" className="m-0">
-					{toggle.error.message}
+					{errorMessage(toggle.error, "Could not change that schedule. Try again.")}
 				</Text>
 			)}
 		</>
@@ -323,7 +324,7 @@ function UnlinkSkillButton({
 			</Button>
 			{unlink.isError && (
 				<Text as="p" role="label" tone="error" className="m-0">
-					{unlink.error.message}
+					{errorMessage(unlink.error, "Could not unlink that skill. Try again.")}
 				</Text>
 			)}
 		</>
@@ -396,7 +397,7 @@ function PersonalReadControl({
 					<span role="alert">
 						<Text as="span" role="label" tone="error">
 							{" "}
-							{error.message}
+							{errorMessage(error, "Could not change read access. Try again.")}
 						</Text>
 					</span>
 				)}
@@ -432,7 +433,7 @@ function PersonalReadControl({
 					className="m-0"
 					aria-live="polite"
 				>
-					{error.message}
+					{errorMessage(error, "Could not change read access. Try again.")}
 				</Text>
 			)}
 		</div>

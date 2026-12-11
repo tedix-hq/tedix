@@ -40,6 +40,14 @@ export function isNotFoundError(error: unknown): boolean {
 	return orpcErrorCode(error) === "NOT_FOUND";
 }
 
+/** Browser/transport texts that tell a person nothing. */
+const RAW_TRANSPORT_MESSAGES = new Set([
+	"Malformed Orpc Error Response",
+	"Failed to fetch",
+	"Load failed",
+	"NetworkError when attempting to fetch resource.",
+]);
+
 /**
  * Human-readable failure text. Prefers the server's message, falls back to the
  * caller's phrase — never renders "undefined" or "[object Object]".
@@ -51,11 +59,11 @@ export function errorMessage(
 	if (typeof error === "object" && error !== null) {
 		const message = (error as { message?: unknown }).message;
 		if (typeof message === "string" && message.trim().length > 0) {
-			return message === "Malformed Orpc Error Response" ? fallback : message;
+			return RAW_TRANSPORT_MESSAGES.has(message) ? fallback : message;
 		}
 	}
 	if (typeof error === "string" && error.trim().length > 0) {
-		return error === "Malformed Orpc Error Response" ? fallback : error;
+		return RAW_TRANSPORT_MESSAGES.has(error) ? fallback : error;
 	}
 	return fallback;
 }

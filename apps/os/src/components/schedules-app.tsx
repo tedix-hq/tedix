@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { useState } from "react";
-import { Alert, AlertDescription } from "@/components/kumo/alert";
+import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -30,6 +30,7 @@ import { Label } from "@/components/kumo/label";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { scheduleCadence } from "@/lib/schedule-cadence";
 import { formatDateTime } from "@/lib/time";
@@ -228,11 +229,12 @@ export function SchedulesApp() {
 			) : null}
 			{list.isPending ? <ListSkeleton /> : null}
 			{list.isError ? (
-				<Alert variant="warning">
-					<AlertDescription>
-						Could not read schedules. Reload to try again.
-					</AlertDescription>
-				</Alert>
+				<LoadError
+					title="Could not read schedules"
+					error={list.error}
+					onRetry={() => void list.refetch()}
+					retrying={list.isFetching}
+				/>
 			) : null}
 			{[...warnings].map((warning) => (
 				<Alert key={warning} variant="warning">
@@ -241,7 +243,7 @@ export function SchedulesApp() {
 			))}
 			{change.isError && !confirm ? (
 				<Alert variant="warning">
-					<AlertDescription>{change.error.message}</AlertDescription>
+					<AlertDescription>{errorMessage(change.error, "Could not save that change. Try again.")}</AlertDescription>
 				</Alert>
 			) : null}
 			{items.length ? (
@@ -357,7 +359,7 @@ export function SchedulesApp() {
 					</DialogHeader>
 					{change.isError ? (
 						<Alert variant="warning">
-							<AlertDescription>{change.error.message}</AlertDescription>
+							<AlertDescription>{errorMessage(change.error, "Could not save that change. Try again.")}</AlertDescription>
 						</Alert>
 					) : null}
 					<DialogFooter>
@@ -566,7 +568,7 @@ function NewTriggerDialog({
 					</Label>
 					{create.isError ? (
 						<Alert variant="warning">
-							<AlertDescription>{create.error.message}</AlertDescription>
+							<AlertDescription>{errorMessage(create.error, "Could not create the schedule. Try again.")}</AlertDescription>
 						</Alert>
 					) : null}
 					<DialogFooter>
