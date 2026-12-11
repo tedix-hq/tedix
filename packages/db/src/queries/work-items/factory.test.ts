@@ -1506,14 +1506,24 @@ describe("artifact-neutral work factory", () => {
 
 	it("counts list readiness from the readiness check, not the dispatch column", async () => {
 		const { sqlite, db } = fixture();
-		for (const id of ["runnable", "dated", "held"]) seed(sqlite, id);
+		for (const id of ["runnable", "dated", "held", "executor-wait"])
+			seed(sqlite, id);
 		sqlite.exec(`
 			UPDATE work_items SET executor_type='external_agent', executor_id='codex', dispatch_state='ready';
 			UPDATE work_items SET start_at='2026-08-21T09:00:00.000Z' WHERE id='dated';
 			UPDATE work_items SET dispatch_state='held' WHERE id='held';
+			UPDATE work_items SET metadata = json_object('runBlock', json_object(
+				'kind', 'capability', 'version', version, 'reroute', json('false'),
+				'detail', 'Waiting for an executor with inventory access'
+			)) WHERE id='executor-wait';
 		`);
 		const scan = await scanWorkListReadiness(db, { orgId: "org" }, NOW);
-		expect(scan.counts).toEqual({ ready: 1, notReady: 2, truncated: false });
+		expect(scan.counts).toEqual({
+			ready: 1,
+			notReady: 3,
+			notReadyByReason: { not_before: 1, held: 1, waiting_for_executor: 1 },
+			truncated: false,
+		});
 		for (const { item, readiness } of scan.rows) {
 			const single = await deriveWorkItemReadiness(db, {
 				orgId: "org",
@@ -1537,7 +1547,12 @@ describe("artifact-neutral work factory", () => {
 					NOW,
 				)
 			).counts,
-		).toEqual({ ready: 0, notReady: 0, truncated: false });
+		).toEqual({
+			ready: 0,
+			notReady: 0,
+			notReadyByReason: {},
+			truncated: false,
+		});
 	});
 });
 

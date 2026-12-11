@@ -24,13 +24,18 @@ const WORK_LIST_READINESS_LIMIT = 500;
 const PROJECTION_PAGE = 50;
 const LIST_PAGE = 100;
 
+interface WorkListReadinessEntry {
+	row: WorkListReadiness;
+	summaryReason: string;
+}
+
 /** Readiness of each accepted Work Item among `workItemIds`; others are absent. */
 export async function readWorkListReadiness(
 	db: DbQueryClient,
 	params: { orgId: string; workItemIds: readonly string[]; observedAt: string },
-): Promise<Map<string, WorkListReadiness>> {
+) {
 	const ids = [...new Set(params.workItemIds)];
-	const result = new Map<string, WorkListReadiness>();
+	const result = new Map<string, WorkListReadinessEntry>();
 	const starts = Array.from(
 		{ length: Math.ceil(ids.length / PROJECTION_PAGE) },
 		(_, i) => i * PROJECTION_PAGE,
@@ -49,11 +54,14 @@ export async function readWorkListReadiness(
 	for (const page of pages)
 		for (const { workItem, readiness } of page.data)
 			result.set(workItem.id, {
-				state: readiness.state,
-				ready: readiness.ready,
-				reason: readiness.ready
-					? null
-					: (readiness.reasons[0]?.detail ?? "Readiness gave no reason"),
+				row: {
+					state: readiness.state,
+					ready: readiness.ready,
+					reason: readiness.ready
+						? null
+						: (readiness.reasons[0]?.detail ?? "Readiness gave no reason"),
+				},
+				summaryReason: readiness.listReason ?? readiness.state,
 			});
 	return result;
 }
@@ -61,7 +69,12 @@ export async function readWorkListReadiness(
 export interface WorkListReadinessScan {
 	/** Accepted rows in list order with their readiness. */
 	rows: { item: WorkItem; readiness: WorkListReadiness }[];
-	counts: { ready: number; notReady: number; truncated: boolean };
+	counts: {
+		ready: number;
+		notReady: number;
+		notReadyByReason: Record<string, number>;
+		truncated: boolean;
+	};
 }
 
 /**
@@ -74,7 +87,12 @@ export async function scanWorkListReadiness(
 	options: Omit<ListWorkItemsPageOptions, "limit" | "offset">,
 	observedAt: string,
 ): Promise<WorkListReadinessScan> {
-	const counts = { ready: 0, notReady: 0, truncated: false };
+	const counts: WorkListReadinessScan["counts"] = {
+		ready: 0,
+		notReady: 0,
+		notReadyByReason: {},
+		truncated: false,
+	};
 	if (
 		(options.disposition && options.disposition !== "accepted") ||
 		options.excludeDisposition === "accepted"
@@ -104,11 +122,16 @@ export async function scanWorkListReadiness(
 		observedAt,
 	});
 	const rows = items.flatMap((item) => {
-		const value = readiness.get(item.id);
-		if (!value) return [];
-		if (value.ready) counts.ready++;
-		else counts.notReady++;
-		return [{ item, readiness: value }];
+		const entry = readiness.get(item.id);
+		if (!entry) return [];
+		const { row, summaryReason } = entry;
+		if (row.ready) counts.ready++;
+		else {
+			counts.notReady++;
+			counts.notReadyByReason[summaryReason] =
+				(counts.notReadyByReason[summaryReason] ?? 0) + 1;
+		}
+		return [{ item, readiness: row }];
 	});
 	return { rows, counts };
 }

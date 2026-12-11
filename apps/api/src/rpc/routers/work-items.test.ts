@@ -1599,8 +1599,22 @@ describe("bounded CLI projections using owning D1 reads", () => {
 			view: "board",
 			disposition: "accepted",
 			includeReadiness: true,
+			includeReadinessReasons: true,
+			limit: 1,
 		});
+		expect(all.data).toHaveLength(1);
 		expect(all.view === "board" && all.readinessCounts).toEqual({
+			ready: 1,
+			notReady: 2,
+			notReadyByReason: { not_before: 2 },
+			truncated: false,
+		});
+		const legacy = await c.listCliProjection({
+			view: "board",
+			disposition: "accepted",
+			includeReadiness: true,
+		});
+		expect(legacy.view === "board" && legacy.readinessCounts).toEqual({
 			ready: 1,
 			notReady: 2,
 			truncated: false,

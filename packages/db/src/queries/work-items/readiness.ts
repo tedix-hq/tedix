@@ -3,6 +3,7 @@ import {
 	findMissingCapability,
 } from "@tedix/api-contract/utils/capability-match";
 import { workRunBlockWait } from "./run-block";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { workReviewWaitDetail } from "./hand-in";
 import {
 	decodeOrganizationApprovalPolicy,
@@ -106,6 +107,8 @@ export interface WorkItemReadinessResult {
 	state: WorkItemReadiness;
 	ready: boolean;
 	reasons: WorkItemReadinessReason[];
+	/** Distinguishes list summary reasons that share a readiness state. */
+	listReason?: string;
 	derivedAt: string;
 	gates: WorkItemReadinessGate[];
 }
@@ -139,6 +142,7 @@ export interface WorkItemReadinessProjectionRow {
 interface ReadinessFacts {
 	approvalPolicy: OrganizationApprovalPolicy;
 	humanWait: boolean;
+	runBlockWait?: string | null;
 	deferralWait?: string;
 	contractRefusal?: string;
 	item: WorkItem;
@@ -512,7 +516,8 @@ function evaluateWorkItemReadiness(
 		facts.openCheck?.wait,
 	);
 	let state: WorkItemReadiness = "ready",
-		detail: string | undefined;
+		detail: string | undefined,
+		listReason: string | undefined;
 	if (terminal) {
 		state = "terminal";
 		detail = `Disposition is ${item.disposition}`;
@@ -522,9 +527,11 @@ function evaluateWorkItemReadiness(
 	} else if (item.dispatchState === "held") {
 		state = "evaluation_required";
 		detail = workHeldDispatchDetail(item, reviewWait);
+		listReason = reviewWait ? "waiting_for_review" : "held";
 	} else if (reviewWait) {
 		state = "evaluation_required";
 		detail = reviewWait;
+		listReason = "waiting_for_review";
 	} else if (facts.contractRefusal) {
 		state = "task_contract_blocked";
 		detail = facts.contractRefusal;
@@ -534,6 +541,7 @@ function evaluateWorkItemReadiness(
 	} else if (!facts.attemptLimitAvailable) {
 		state = "evaluation_required";
 		detail = workAttemptLimitReason(item, facts.latestTaskFailureId);
+		listReason = "failure_limit";
 	} else if (!eligibility.eligible) {
 		state = eligibility.blocker!;
 		detail =
@@ -545,9 +553,18 @@ function evaluateWorkItemReadiness(
 	} else if (facts.humanWait) {
 		state = "evaluation_required";
 		detail = HUMAN_WAIT_DETAIL;
+		listReason = "waiting_for_person";
 	} else if (notBefore || facts.deferralWait) {
 		state = "not_before";
 		detail = notBefore ? notBeforeDetail(notBefore) : facts.deferralWait;
+		if (!notBefore) {
+			const block = item.metadata?.runBlock;
+			listReason = facts.runBlockWait
+				? isRecord(block) && block.kind === "capability"
+					? "waiting_for_executor"
+					: "run_blocked"
+				: "deferred";
+		}
 	}
 	const reasons: WorkItemReadinessReason[] =
 		state === "ready" ? [] : [{ code: state, detail: detail! }];
@@ -568,6 +585,7 @@ function evaluateWorkItemReadiness(
 			workItemId: item.id,
 			state: "landed_verifying",
 			ready: false,
+			listReason: "waiting_for_check",
 			reasons,
 			derivedAt,
 			gates,
@@ -577,6 +595,7 @@ function evaluateWorkItemReadiness(
 		workItemId: item.id,
 		state,
 		ready: state === "ready",
+		listReason,
 		reasons,
 		derivedAt,
 		gates,
@@ -998,6 +1017,7 @@ async function deriveReadiness(
 		: null;
 	return evaluateWorkItemReadiness({
 		approvalPolicy: capacity.approvalPolicy,
+		runBlockWait: capacity.runBlockWait,
 		deferralWait:
 			capacity.runBlockWait ??
 			capacity.laneRetryWait ??
@@ -1324,6 +1344,7 @@ export async function listWorkItemReadinessProjection(
 			readiness: evaluateWorkItemReadiness({
 				approvalPolicy,
 				humanWait: Boolean(rows[index]?.humanWait),
+				runBlockWait: rows[index]?.runBlockWait,
 				deferralWait:
 					rows[index]?.runBlockWait ??
 					rows[index]?.laneRetryWait ??

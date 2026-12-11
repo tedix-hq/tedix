@@ -206,6 +206,45 @@ async function capture(
 	}
 }
 
+test("work list ends with reason totals even when more rows are available", async () => {
+	const { ctx, sources } = makeContext(
+		{ disposition: "accepted", limit: 1 },
+		undefined,
+		() => ({
+			view: "board",
+			data: [
+				{
+					id: ITEM,
+					title: "Work",
+					disposition: "accepted",
+					workKind: "coding",
+					riskLevel: "low",
+					projectId: null,
+					createdAt: "2026-10-07T12:00:00.000Z",
+					landedAt: null,
+					activeAttempt: null,
+				},
+			],
+			pagination: { limit: 1, offset: 0, total: 501, hasMore: true },
+			readinessCounts: {
+				ready: 497,
+				notReady: 3,
+				notReadyByReason: { waiting_for_check: 1, failure_limit: 2 },
+				truncated: true,
+			},
+		}),
+		{ json: false },
+	);
+	const { code, out, err } = await capture("list", ctx);
+	expect(err).toEqual([]);
+	expect(code).toBe(0);
+	expect(sources[0]).toContain('"includeReadinessReasons":true');
+	expect(out.at(-2)).toContain("Showing 1 of 501");
+	expect(out.at(-1)).toBe(
+		"Readiness: 497 ready, 3 not ready of 500 accepted (first 500 evaluated). Not-ready reasons: 2 failure limit, 1 waiting for check.",
+	);
+});
+
 test.each([
 	[1.23, "$1.23"],
 	[null, "cost unknown"],

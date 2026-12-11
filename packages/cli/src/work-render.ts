@@ -186,7 +186,16 @@ function readinessCell(readiness: unknown, color: ColorMode): string {
 export function renderReadinessCounts(counts: Record<string, unknown>): string {
 	const ready = Number(counts.ready ?? 0);
 	const notReady = Number(counts.notReady ?? 0);
-	return `Readiness: ${ready} ready, ${notReady} not ready of ${ready + notReady} accepted${counts.truncated === true ? " (first 500 evaluated)" : ""}. Not-ready rows show why; tedix work readiness <id> has every gate.`;
+	const breakdown = isRecord(counts.notReadyByReason)
+		? Object.entries(counts.notReadyByReason)
+				.sort(
+					([a, aCount], [b, bCount]) =>
+						Number(bCount) - Number(aCount) || a.localeCompare(b),
+				)
+				.map(([reason, count]) => `${count} ${reason.replaceAll("_", " ")}`)
+				.join(", ")
+		: "";
+	return `Readiness: ${ready} ready, ${notReady} not ready of ${ready + notReady} accepted${counts.truncated === true ? " (first 500 evaluated)" : ""}.${breakdown ? ` Not-ready reasons: ${breakdown}.` : ""}`;
 }
 
 export function renderContextBrief(

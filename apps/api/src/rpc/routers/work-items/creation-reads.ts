@@ -917,6 +917,7 @@ export const listCliProjectionProcedure = cliReadOs.listCliProjection.handler(
 			{
 				filter: input.readiness,
 				rows: withReadiness,
+				reasonCounts: input.includeReadinessReasons,
 				// Counting evaluates every accepted match, so only accepted lists pay for it.
 				counts:
 					withReadiness &&

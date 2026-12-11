@@ -2902,6 +2902,12 @@ export const WorkListReadinessCountsSchema = z
 	.strictObject({
 		ready: z.number().int().nonnegative(),
 		notReady: z.number().int().nonnegative(),
+		notReadyByReason: z
+			.record(z.string(), z.number().int().positive())
+			.optional()
+			.describe(
+				"Each not-ready item is counted once under its primary reason.",
+			),
 		truncated: z
 			.boolean()
 			.describe(
@@ -2976,6 +2982,12 @@ export const ListWorkCliProjectionInputSchema = z.strictObject({
 		.optional()
 		.describe(
 			"Board view: add each accepted row's readiness and, on the first page of an accepted or readiness-filtered list, readinessCounts.",
+		),
+	includeReadinessReasons: z
+		.boolean()
+		.optional()
+		.describe(
+			"Include the per-reason breakdown when returning readiness totals.",
 		),
 	limit: z.number().int().min(1).max(50).default(50),
 	offset: z.number().int().nonnegative().default(0),

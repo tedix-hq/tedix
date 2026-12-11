@@ -125,10 +125,20 @@ async function listBoardPage(
 		typeof args.idPrefix === "string" || typeof args.titleContains === "string"
 			? "resolve"
 			: "board";
-	const call = await boardCall(ctx, `${namespace}.list_work_item_cli_rows`, {
-		...args,
-		view,
+	const tool = `${namespace}.list_work_item_cli_rows`;
+	const { includeReadinessReasons, ...filters } = args;
+	const request = { ...filters, view };
+	let call = await boardCall(ctx, tool, {
+		...request,
+		...(includeReadinessReasons && !args.offset
+			? { includeReadinessReasons }
+			: {}),
 	});
+	if (
+		call.error &&
+		/does not accept [^.]*\bincludeReadinessReasons\b/.test(call.error.message)
+	)
+		call = await boardCall(ctx, tool, request);
 	if (call.error) return call;
 	if (
 		!isRecord(call.value) ||
@@ -464,6 +474,9 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 		...listInstantArg("--changed-until", ctx.work.changedUntil, "changedUntil"),
 		...(readiness ? { readiness: readiness.replace("-", "_") } : {}),
 		includeReadiness: true,
+		...(disposition === "accepted" || readiness
+			? { includeReadinessReasons: true }
+			: {}),
 	};
 	const objective = ctx.work.objective?.trim();
 	if (objective && !isUuid(objective)) {
@@ -505,6 +518,7 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 		call.error.message.includes("does not accept includeReadiness")
 	) {
 		delete base.includeReadiness;
+		delete base.includeReadinessReasons;
 		call = mine
 			? await listBoard(
 					ctx,
@@ -537,7 +551,6 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 			: undefined;
 	return ok(ctx, call.value, () => {
 		console.log(renderWorkItemsTable(items, ctx.color, terminalWidth()));
-		if (counts) console.log(renderReadinessCounts(counts));
 		if (pagination?.hasMore === true && total !== undefined) {
 			console.log(
 				dim(
@@ -546,6 +559,7 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 				),
 			);
 		}
+		if (counts) console.log(renderReadinessCounts(counts));
 	});
 }
 

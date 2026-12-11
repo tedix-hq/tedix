@@ -321,7 +321,8 @@ Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
            In a terminal, list and find shorten titles to fit the width; piped output keeps
            them whole.
            Each accepted row shows its readiness, the same check runners use: ready, or why it
-           cannot start yet. --disposition accepted also counts ready and not-ready Work.
+           cannot start yet. The first page of --disposition accepted or --readiness also shows
+           readiness totals and counts by reason.
 Rules: rules <id> [--changes-from <git checkout>] [--path <file or document> ...] [--tool <name> ...]
        The organization's incident rules that apply to what this Work changed; apply each
        check while verifying your result. Reads changes from Git in --changes-from or here.

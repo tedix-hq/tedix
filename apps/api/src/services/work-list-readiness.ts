@@ -5,12 +5,9 @@ import {
 import {
 	readWorkListReadiness,
 	scanWorkListReadiness,
-	type WorkListReadiness,
 	type WorkListReadinessFilter,
-	type WorkListReadinessScan,
 } from "@tedix/db/queries/work-items/list-readiness";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import type { WorkItem } from "@tedix/db/schema/work-items";
 
 /**
  * One Work list page with readiness from the check `work readiness` and
@@ -24,20 +21,22 @@ export async function readWorkListPage(
 		filter?: WorkListReadinessFilter;
 		rows: boolean;
 		counts: boolean;
+		reasonCounts?: boolean;
 	},
-): Promise<{
-	data: WorkItem[];
-	total: number;
-	readiness: Map<string, WorkListReadiness>;
-	readinessCounts?: WorkListReadinessScan["counts"];
-}> {
+) {
 	const observedAt = new Date().toISOString();
 	const { limit, offset, ...filters } = options;
 	const scan =
 		request.filter || (request.counts && offset === 0)
 			? await scanWorkListReadiness(db, filters, observedAt)
 			: undefined;
-	const readinessCounts = scan && offset === 0 ? scan.counts : undefined;
+	let readinessCounts;
+	if (scan && offset === 0) {
+		const { notReadyByReason, ...totals } = scan.counts;
+		readinessCounts = request.reasonCounts
+			? { ...totals, notReadyByReason }
+			: totals;
+	}
 	if (request.filter && scan) {
 		const ready = request.filter === "ready";
 		const matching = scan.rows.filter((row) => row.readiness.ready === ready);
@@ -60,11 +59,11 @@ export async function readWorkListPage(
 				.map((item) => item.id)
 		: [];
 	if (missing.length)
-		for (const [id, value] of await readWorkListReadiness(db, {
+		for (const [id, { row }] of await readWorkListReadiness(db, {
 			orgId: options.orgId,
 			workItemIds: missing,
 			observedAt,
 		}))
-			readiness.set(id, value);
+			readiness.set(id, row);
 	return { ...page, readiness, readinessCounts };
 }
