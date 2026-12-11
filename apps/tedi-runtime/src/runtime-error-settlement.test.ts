@@ -24,6 +24,7 @@ for (const message of [
 	"Model turn failed: Inference admission service temporarily unavailable: Database temporarily unavailable; retry shortly",
 	"Durable provider-call ceiling reached",
 	"Interrupted tool effects require reconciliation before recovery",
+	"Conflicting inference receipt",
 	"Paid inference requires private native origin capture",
 	"Delegation preflight failed: work.add_work_item_comment is unauthorized; missing scopes: mcp:work.write",
 	"capability tool unavailable: web_search; return to Home for rerouting",

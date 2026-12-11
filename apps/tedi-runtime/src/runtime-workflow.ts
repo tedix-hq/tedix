@@ -65,6 +65,7 @@ import {
 	WORKFLOW_TERMINAL_RECONCILE_DELAY_SECONDS,
 	WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS,
 	workflowRetryOwnershipPayload,
+	workflowTerminalReconcileDelaySeconds,
 } from "./workflow-terminal-reconciliation";
 import { type WorkstationProcessCancelInput } from "./workstation";
 import { type WorkstationTurnContext } from "./workstation-turn-context";
@@ -478,7 +479,7 @@ export const runtimeWorkflow = {
 		}
 		try {
 			await this.schedule(
-				WORKFLOW_TERMINAL_RECONCILE_DELAY_SECONDS,
+				workflowTerminalReconcileDelaySeconds(input.attempt + 1),
 				"reconcileChatWorkflowTerminal",
 				{
 					workflowInstanceId: input.workflowInstanceId,

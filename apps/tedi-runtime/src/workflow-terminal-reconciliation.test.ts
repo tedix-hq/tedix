@@ -5,6 +5,8 @@ import {
 	turnFailureNoticeText,
 	WORKFLOW_TERMINAL_MAX_REDRIVES,
 	WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS,
+	WORKFLOW_RETRY_OWNERSHIP_MS,
+	workflowTerminalReconcileDelaySeconds,
 } from "./workflow-terminal-reconciliation";
 
 for (const status of [
@@ -28,7 +30,19 @@ for (const status of ["errored", "terminated"]) {
 		action: "fail",
 	});
 }
-assert.equal(WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS, 20);
+// Healthy turns run past 10 minutes; the poll window must outlast them while
+// staying inside the retry ownership that keeps the orphan sweep away.
+{
+	let windowSeconds = 0;
+	for (
+		let attempt = 1;
+		attempt <= WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS;
+		attempt++
+	)
+		windowSeconds += workflowTerminalReconcileDelaySeconds(attempt);
+	assert.ok(windowSeconds >= 20 * 60, `poll window ${windowSeconds}s`);
+	assert.ok(windowSeconds * 1000 < WORKFLOW_RETRY_OWNERSHIP_MS);
+}
 
 // (b) DEPLOY-WINDOW DO RESETS: a native errored/terminated whose terminal error
 // is a transient reset RE-DRIVES (not fail) while re-drives remain.

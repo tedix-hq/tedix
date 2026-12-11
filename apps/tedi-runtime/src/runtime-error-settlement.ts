@@ -36,6 +36,8 @@ export function runtimeErrorWorkflowResult(
 		message !==
 			"Pending Think facet receipt requires reconciliation before Pi migration" &&
 		message !== "Pending Pi submission lost its original run configuration" &&
+		// Pi accounting persists receipt faults per run, so every retry rereads them.
+		message !== "Conflicting inference receipt" &&
 		!message.startsWith(MODEL_TURN_FAILED_PREFIX) &&
 		!message.startsWith("Delegation preflight failed: ") &&
 		!message.startsWith("capability tool unavailable: ") &&

@@ -6,6 +6,18 @@ import { scrubText } from "@tedix/context-core/trace-safety";
 export const WORKFLOW_TERMINAL_RECONCILE_DELAY_SECONDS = 30;
 export const WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS = 20;
 
+/**
+ * Delay before poll `attempt`. Polls start every 30 s, then slow to 60 s and
+ * 120 s, so the 20 polls watch a turn for about 29 minutes. Healthy turns can
+ * run longer than 10 minutes and must still be watched when they finish.
+ */
+export function workflowTerminalReconcileDelaySeconds(attempt: number): number {
+	return (
+		WORKFLOW_TERMINAL_RECONCILE_DELAY_SECONDS *
+		Math.min(2 ** Math.floor(Math.max(0, attempt) / 5), 4)
+	);
+}
+
 /** Arms the bounded native-status safety net after a workflow starts. */
 export async function armWorkflowTerminalReconciliation(
 	workflowInstanceId: string,
@@ -45,7 +57,7 @@ export const WORKFLOW_TERMINAL_MAX_REDRIVES = 3;
 /**
  * How long a pending retry owns its run against the platform orphan sweep.
  * Covers the native step retry backoff plus the full terminal-reconcile poll
- * window (20 x 30 s); a run that is still silent afterwards is swept.
+ * window (about 29 minutes); a run that is still silent afterwards is swept.
  */
 export const WORKFLOW_RETRY_OWNERSHIP_MS = 30 * 60_000;
 
