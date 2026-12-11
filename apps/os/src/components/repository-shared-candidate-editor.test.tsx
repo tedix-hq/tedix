@@ -149,6 +149,24 @@ it("binds the editor to the executor candidate's Work-scoped document", async ()
 		},
 	});
 });
+it("offers a readable retry for a failed read and keeps the sharing instructions", async () => {
+	h.read
+		.mockRejectedValueOnce(new Error("Malformed Orpc Error Response"))
+		.mockRejectedValueOnce(new Error("Candidate not initialized"));
+	render();
+	await click("Open shared code candidate");
+	expect(host.textContent).toContain(
+		"The shared code candidate couldn't be loaded.",
+	);
+	expect(host.textContent).not.toContain("Malformed Orpc Error Response");
+	await click("Retry");
+	expect(host.textContent).toContain(
+		"Ask whoever is working on this task to share the text files you need.",
+	);
+	await click("Retry");
+	expect(host.querySelector("[data-code-path]")).not.toBeNull();
+	expect(h.read).toHaveBeenCalledTimes(3);
+});
 it("retains unsynced full file-map recovery and blocks editing until the copy is reviewed", async () => {
 	h.room.recoverableFiles = {
 		"client.js": "retained local edit",

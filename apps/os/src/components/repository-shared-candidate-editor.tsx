@@ -5,10 +5,12 @@ import type {
 	RepositoryCandidateState,
 } from "@tedix/api-contract/schemas/repository-candidate";
 import { CanvasCodeEditor } from "@/components/canvas-editor";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { repositoryCandidateQueryOptions } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 import { useWorkspaceVerificationPaused } from "@/lib/workspace-verification";
 import { useCollabDoc } from "@/lib/use-collab-doc";
 import { LoadingArea } from "@/components/loading-area";
@@ -54,12 +56,18 @@ export function RepositorySharedCandidate({
 			aria-label="Shared repository candidate"
 		>
 			{candidate.isError && (
-				<Text tone="warning">
-					{candidate.error.message}
-					{candidate.error.message.includes("not initialized")
-						? " Ask whoever is working on this task to share the text files you need."
-						: " Shared editing is unavailable. Keep a copy of your edits before retrying."}
-				</Text>
+				<LoadError
+					title="The shared code candidate couldn't be loaded."
+					error={candidate.error}
+					help={
+						errorMessage(candidate.error, "").includes("not initialized")
+							? "Ask whoever is working on this task to share the text files you need."
+							: "Shared editing is unavailable. Keep a copy of your edits before retrying."
+					}
+					onRetry={() => candidate.refetch()}
+					retrying={candidate.isFetching}
+					retryDisabled={!active || verificationPaused}
+				/>
 			)}
 			{candidate.data ? (
 				<RepositorySharedCandidateEditor

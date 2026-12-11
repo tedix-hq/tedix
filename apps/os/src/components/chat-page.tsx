@@ -37,6 +37,7 @@ import { LoadError } from "@/components/kumo/alert";
 import { Page } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import type { ChatSearch } from "@/lib/canvas-search";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { LoadingArea } from "@/components/loading-area";
@@ -91,9 +92,7 @@ function SaveAsWorkspaceButton({ conversationId }: { conversationId: string }) {
 		<div className="flex min-w-0 shrink-0 items-center justify-end gap-2">
 			{save.isError ? (
 				<Text as="span" role="caption" tone="error">
-					{save.error instanceof Error
-						? save.error.message
-						: "The workspace could not be created."}
+					{errorMessage(save.error, "The workspace could not be created.")}
 				</Text>
 			) : null}
 			<Button
@@ -446,8 +445,13 @@ function ChatConversations() {
 						<LoadError
 							title="This conversation couldn't be loaded"
 							error={conversationLookup.error}
-							help="It may have been removed, or you may no longer have access."
+							help={
+								conversationLookup.isError
+									? undefined
+									: "It may have been removed, or you may no longer have access."
+							}
 							onRetry={() => conversationLookup.refetch()}
+							retrying={conversationLookup.isFetching}
 						/>
 					) : (
 						<ChatThread

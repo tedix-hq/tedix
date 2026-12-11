@@ -13,6 +13,7 @@ import {
 import { usePickableTedis } from "@/lib/use-tedi-names";
 import { useChatMentionPeople } from "@/lib/use-chat-mention-people";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, workItemDetailQueryOptions } from "@/lib/os-query-options";
 import type { WorkItemCommentMention } from "@tedix/api-contract/schemas/work-items";
 
@@ -229,7 +230,8 @@ export function WorkItemCommentComposer({
 					role="alert"
 					className={reply ? "col-span-full row-start-2" : undefined}
 				>
-					{comment.error.message}. Your draft is saved here.
+					{errorMessage(comment.error, "Your comment couldn't be posted.")}
+					<span className="block">Your draft is saved here.</span>
 				</p>
 			) : null}
 			<Button

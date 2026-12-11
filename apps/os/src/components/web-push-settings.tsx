@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	activeWorkspacesQueryOptions,
 	osQuery,
 	projectListQueryOptions,
 } from "@/lib/os-query-options";
 import { Button } from "@/components/kumo/button";
+import { LoadError } from "@/components/kumo/alert";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import {
@@ -114,7 +116,9 @@ export function WebPushSettings() {
 								? "Push is unavailable in this browser. On iPhone, open Tedix from your Home Screen."
 								: status.data?.enabled
 									? "Enable notifications for this browser or installed app."
-									: "Push is not configured for this installation."
+									: status.isSuccess
+										? "Push is not configured for this installation."
+										: undefined
 						}
 					>
 						<Button
@@ -148,13 +152,39 @@ export function WebPushSettings() {
 						</Button>
 					</SettingsRow>
 				</SettingsRows>
-				{(device.error || test.error || status.error) && (
+				{status.isError && (
+					<LoadError
+						title="Push settings could not be loaded."
+						error={status.error}
+						onRetry={() => status.refetch()}
+						retrying={status.isFetching}
+					/>
+				)}
+				{device.error && (
 					<Text role="label" tone="error">
-						{(device.error ?? test.error)?.message ??
-							"Push settings could not be loaded."}
+						{errorMessage(
+							device.error,
+							"Notifications could not be changed for this device.",
+						)}
+					</Text>
+				)}
+				{test.error && (
+					<Text role="label" tone="error">
+						{errorMessage(
+							test.error,
+							"The test notification could not be sent.",
+						)}
 					</Text>
 				)}
 			</PageSection>
+			{projects.isError && (
+				<LoadError
+					title="Projects could not be loaded."
+					error={projects.error}
+					onRetry={() => projects.refetch()}
+					retrying={projects.isFetching}
+				/>
+			)}
 			{(projects.data?.data.length ?? 0) > 0 && (
 				<PageSection>
 					<SectionHeader>
@@ -192,6 +222,14 @@ export function WebPushSettings() {
 						))}
 					</SettingsRows>
 				</PageSection>
+			)}
+			{workspaces.isError && (
+				<LoadError
+					title="Workspaces could not be loaded."
+					error={workspaces.error}
+					onRetry={() => workspaces.refetch()}
+					retrying={workspaces.isFetching}
+				/>
 			)}
 			{(workspaces.data?.items.length ?? 0) > 0 && (
 				<PageSection>
@@ -241,7 +279,10 @@ export function WebPushSettings() {
 			)}
 			{mute.error && (
 				<Text role="label" tone="error">
-					{mute.error.message}
+					{errorMessage(
+						mute.error,
+						"Notification preferences could not be saved.",
+					)}
 				</Text>
 			)}
 		</>
