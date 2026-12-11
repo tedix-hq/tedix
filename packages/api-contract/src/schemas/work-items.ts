@@ -960,6 +960,15 @@ export const WorkAttemptSummarySchema = z.object({
 	outcome: WorkAttemptOutcomeSchema.nullable(),
 	finishedAt: z.iso.datetime().nullable(),
 	workItemVersion: z.number().int().nullable(),
+	commitProof: z
+		.object({
+			shas: SettlementCommitsSchema,
+			repository: z
+				.string()
+				.regex(/^[\w.-]+\/[\w.-]+$/)
+				.nullable(),
+		})
+		.optional(),
 	delivery: z
 		.object({
 			landedAt: z.iso.datetime().nullable(),

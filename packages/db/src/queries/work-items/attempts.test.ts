@@ -122,7 +122,12 @@ describe("latest Work Attempt summaries", () => {
 						workItemIds: [IDS.workItemId],
 						includeDelivery: true,
 						includeFirstStart: true,
+						includeCommitProof: true,
 					});
+				expect((await query()).get(IDS.workItemId)?.commitProof).toEqual({
+					shas: [commit],
+					repository: null,
+				});
 				expect((await query()).get(IDS.workItemId)?.delivery).toEqual({
 					landedAt,
 					verifiedAt: null,
@@ -134,14 +139,19 @@ describe("latest Work Attempt summaries", () => {
 				await exec(`
 			INSERT INTO work_attempts
 				(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,metadata)
-			VALUES ('verified','${IDS.workItemId}','org','tedi','worker','finished','succeeded',4,'${verifiedAt}','${verifiedAt}','${verifiedAt}','{"settlement":{"mode":"existing_commits","commitShas":["${commit}"]},"laneResult":{"evidenceRefs":["proof"]}}');
+			VALUES ('verified','${IDS.workItemId}','org','tedi','worker','finished','succeeded',4,'${verifiedAt}','${verifiedAt}','${verifiedAt}','{"settlement":{"mode":"existing_commits","commitShas":["${commit}"]},"repositoryLifecycle":{"merge":{"repository":"example/repo"}},"laneResult":{"evidenceRefs":["proof"]}}');
 			${evidence("foreign-proof", "other", "proof")}
 		`);
 				expect(
 					(await query()).get(IDS.workItemId)?.delivery?.verifiedAt,
 				).toBeNull();
 				await exec(evidence("proof", "org", "https://example.com/proof"));
-				expect((await query()).get(IDS.workItemId)?.delivery).toEqual({
+				const verified = (await query()).get(IDS.workItemId);
+				expect(verified?.commitProof).toEqual({
+					shas: [commit],
+					repository: "example/repo",
+				});
+				expect(verified?.delivery).toEqual({
 					landedAt,
 					verifiedAt,
 					remaining: null,

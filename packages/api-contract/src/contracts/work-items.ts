@@ -353,6 +353,8 @@ export const workItemsContract = oc
 								"Add each accepted row's readiness (the `work readiness` result and its one-line reason) and, on the first page, readinessCounts over the accepted Work these filters select.",
 							),
 						includeDelivery: z.boolean().optional(),
+						includeCommitProof: z.boolean().optional(),
+						sortBy: z.literal("completion").optional(),
 						includeRelationships: z
 							.boolean()
 							.optional()
@@ -369,6 +371,7 @@ export const workItemsContract = oc
 						objectiveId: z.uuid().optional(),
 						workClass: WorkItemClassSchema.optional(),
 						projectId: z.uuid().optional(),
+						epicId: z.uuid().optional(),
 						accountableOwnerId: z
 							.string()
 							.trim()

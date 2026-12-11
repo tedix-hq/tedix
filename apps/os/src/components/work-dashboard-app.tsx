@@ -1,8 +1,16 @@
 import { formatPercentPoints } from "@/lib/format";
 import { formatDateTime } from "@/lib/time";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	useQueries,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
-import type { WorkDashboardConfig } from "@tedix/api-contract/schemas/os-work-dashboard";
+import type {
+	WorkDashboardConfig,
+	WorkDashboardScope,
+} from "@tedix/api-contract/schemas/os-work-dashboard";
 import type { WorkMapSignalKind } from "@tedix/api-contract/schemas/work-map";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
@@ -41,6 +49,7 @@ const OPEN_STAGES = [
 const LIVE_STATES = ["queued", "running", "waiting", "retrying"] as const;
 const EPIC_LIMIT = 8;
 const LIST_LIMIT = 12;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1_000;
 
 const AGENT_NAMES: Record<string, string> = {
 	codex: "Codex",
@@ -538,12 +547,17 @@ export function WorkDashboardApp({
 	const refreshing = [...queries, landedReadiness].some(
 		(query) => query.isFetching,
 	);
+	const queryClient = useQueryClient();
+	const finishedOptions = finishedWorkQueryOptions(scope, now);
 	const refreshAll = () =>
-		Promise.all(
-			[...queries, ...(shownLandedIds.length > 0 ? [landedReadiness] : [])].map(
-				(query) => query.refetch(),
-			),
-		);
+		Promise.all([
+			...queries.map((query) => query.refetch()),
+			...(shownLandedIds.length > 0 ? [landedReadiness.refetch()] : []),
+			queryClient.refetchQueries({
+				queryKey: finishedOptions.queryKey,
+				exact: true,
+			}),
+		]);
 	if (queries.some((query) => query.isPending))
 		return <WorkListSkeleton rows={6} label="Reading live Work" />;
 
@@ -875,6 +889,8 @@ export function WorkDashboardApp({
 				)}
 			</section>
 
+			<FinishedThisWeek key={JSON.stringify(scope)} options={finishedOptions} />
+
 			<section aria-labelledby="dash-estimate" className="grid gap-2">
 				<SectionTitle id="dash-estimate">Estimate and actual</SectionTitle>
 				<Text tone="secondary" role="caption">
@@ -920,6 +936,79 @@ export function WorkDashboardApp({
 				)}
 			</section>
 		</div>
+	);
+}
+
+function finishedWorkQueryOptions(scope: WorkDashboardScope, now: number) {
+	return osQuery.workItems.list.queryOptions({
+		input: {
+			disposition: "completed",
+			changedSince: new Date(
+				Math.floor(now / REFRESH_MS) * REFRESH_MS - WEEK_MS,
+			).toISOString(),
+			sortBy: "completion",
+			includeCommitProof: true,
+			limit: 20,
+			...(scope.kind === "project" || scope.kind === "epic"
+				? { projectId: scope.projectId }
+				: {}),
+			...(scope.kind === "epic" ? { epicId: scope.epicId } : {}),
+			...(scope.kind === "goal" ? { objectiveId: scope.objectiveId } : {}),
+		},
+	});
+}
+
+function FinishedThisWeek({
+	options,
+}: {
+	options: ReturnType<typeof finishedWorkQueryOptions>;
+}) {
+	const recent = useQuery({ ...options, placeholderData: keepPreviousData });
+	return (
+		<section aria-labelledby="dash-finished" className="grid gap-2">
+			<SectionTitle id="dash-finished">Finished this week</SectionTitle>
+			{recent.isPending ? (
+				<WorkListSkeleton rows={3} label="Reading completed Work" />
+			) : recent.isError ? (
+				<WorkReadFailure
+					title="Completed Work could not be read"
+					error={recent.error}
+					onRetry={() => recent.refetch()}
+				/>
+			) : recent.data.data.length ? (
+				<ol className="grid gap-2">
+					{recent.data.data.map(({ id, title, latestAttempt }) => {
+						const proof = latestAttempt?.commitProof;
+						return (
+							<li key={id} className="grid gap-0.5">
+								<WorkLink id={id} title={title} />
+								{proof && (
+									<div className="flex flex-wrap gap-x-3 gap-y-1">
+										{proof.shas.map((sha) => (
+											<Link
+												key={sha}
+												href={
+													proof.repository
+														? `https://github.com/${proof.repository}/commit/${sha}`
+														: `https://github.com/search?q=hash%3A${sha}&type=commits`
+												}
+												target="_blank"
+												rel="noreferrer"
+												className="break-all font-mono text-xs"
+											>
+												{sha}
+											</Link>
+										))}
+									</div>
+								)}
+							</li>
+						);
+					})}
+				</ol>
+			) : (
+				<Text tone="secondary">No Work finished here in the last 7 days.</Text>
+			)}
+		</section>
 	);
 }
 

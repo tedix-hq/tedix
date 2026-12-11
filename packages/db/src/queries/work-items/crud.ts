@@ -45,6 +45,7 @@ import {
 	asc,
 	desc,
 	eq,
+	exists,
 	gt,
 	gte,
 	inArray,
@@ -62,7 +63,7 @@ import {
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
 import { policyPacks } from "../../schema/control-plane";
-import { workAdmissions } from "../../schema/work-factory";
+import { workAdmissions, workCaseItems } from "../../schema/work-factory";
 import { kernelRequests } from "../../schema/kernel-requests";
 import {
 	type WorkItem,
@@ -551,6 +552,7 @@ export interface ListWorkItemsPageOptions {
 	/** The instant `dispatchReadyOnly` compares start dates with; defaults to now. */
 	now?: string;
 	projectId?: string | null;
+	epicId?: string;
 	parentWorkItemId?: string | null;
 	disposition?: WorkItem["disposition"];
 	/** Leave out rows with this disposition, e.g. proposals still in triage. */
@@ -585,6 +587,7 @@ export interface ListWorkItemsPageOptions {
 	/** Keep rows whose last change (updated_at, else created_at) is at or before this instant. */
 	changedUntil?: string;
 	openOrFinishedSince?: string;
+	sortBy?: "completion";
 	limit?: number;
 	offset?: number;
 }
@@ -636,6 +639,7 @@ export async function listWorkItemsPage(
 	const relation = alias(coreTable(db, workItemRelations), "relation");
 	const blocker = alias(storeWorkItems, "blocker");
 	const liveAttempt = alias(coreTable(db, workAttempts), "live_attempt");
+	const caseItems = coreTable(db, workCaseItems);
 	const limit = Math.min(Math.max(Math.trunc(options.limit ?? 50), 1), 100);
 	const offset = Math.max(Math.trunc(options.offset ?? 0), 0);
 	const idPrefix = options.idPrefix?.trim().toLowerCase();
@@ -661,6 +665,20 @@ export async function listWorkItemsPage(
 		isNull(storeWorkItems.dispatchState),
 	);
 	const filters = [
+		options.epicId
+			? exists(
+					db
+						.select({ one: sql`1` })
+						.from(caseItems)
+						.where(
+							and(
+								eq(caseItems.orgId, options.orgId),
+								eq(caseItems.caseId, options.epicId),
+								eq(caseItems.workItemId, storeWorkItems.id),
+							),
+						),
+				)
+			: undefined,
 		options.projectId === undefined
 			? undefined
 			: options.projectId === null
@@ -892,11 +910,16 @@ export async function listWorkItemsPage(
 				asc(storeWorkItems.createdAt),
 				asc(storeWorkItems.id),
 			]
-		: [
-				sql`CASE ${storeWorkItems.priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`,
-				desc(storeWorkItems.createdAt),
-				desc(storeWorkItems.id),
-			];
+		: options.sortBy === "completion"
+			? [
+					sql`COALESCE(${storeWorkItems.completedAt}, ${storeWorkItems.landedAt}, ${storeWorkItems.updatedAt}, ${storeWorkItems.createdAt}) DESC`,
+					desc(storeWorkItems.id),
+				]
+			: [
+					sql`CASE ${storeWorkItems.priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`,
+					desc(storeWorkItems.createdAt),
+					desc(storeWorkItems.id),
+				];
 	const filtered = filters.some((filter) => filter !== undefined);
 	// A filtered page carries its exact total in a windowed count over the
 	// matching set, computed before LIMIT/OFFSET: the page and the count used

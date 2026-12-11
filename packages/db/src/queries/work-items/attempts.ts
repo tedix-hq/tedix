@@ -25,6 +25,8 @@ import type {
 } from "@tedix/api-contract/schemas/repository-candidate";
 import {
 	WorkAttemptRepositorySchema,
+	WorkAttemptSettlementSchema,
+	workSettlementCommits,
 	type WorkAttemptRepository,
 	type WorkAttemptRepositoryLifecycle,
 	type WorkItemReviewPolicy,
@@ -38,6 +40,7 @@ import {
 	coreStore,
 	jsonParameter,
 	jsonRead,
+	jsonType,
 	jsonWrite,
 } from "../../core-store/dialect";
 import { getRunnerChecks } from "../runner-policy";
@@ -2235,6 +2238,7 @@ export async function listLatestWorkAttemptSummaries(
 		orgId: string;
 		workItemIds: string[];
 		includeDelivery?: boolean;
+		includeCommitProof?: boolean;
 		includeFirstStart?: boolean;
 		includeAttemptNumber?: boolean;
 	},
@@ -2249,6 +2253,7 @@ export async function listLatestWorkAttemptSummaries(
 			workItemVersion: number | null;
 			firstAttemptStartedAt?: string | null;
 			attemptNumber?: number;
+			commitProof?: { shas: string[]; repository: string | null };
 			delivery?: {
 				landedAt: string | null;
 				verifiedAt: string | null;
@@ -2261,6 +2266,7 @@ export async function listLatestWorkAttemptSummaries(
 		: undefined;
 	const ids = [...new Set(params.workItemIds)];
 	const workAttempts = coreTable(db, d1WorkAttempts);
+	const settlementPath = ["settlement"];
 	const firstAttempt = alias(workAttempts, "first_attempt");
 	const firstStart = params.includeFirstStart
 		? db
@@ -2307,6 +2313,19 @@ export async function listLatestWorkAttemptSummaries(
 				outcome: workAttempts.outcome,
 				finishedAt: workAttempts.finishedAt,
 				...delivery,
+				...(params.includeCommitProof
+					? {
+							settlementJson: sql<
+								string | null
+							>`CASE WHEN ${jsonType(db, workAttempts.metadata, settlementPath)} = 'object'
+								THEN ${jsonRead(db, workAttempts.metadata, settlementPath)} END`,
+							mergeRepository: jsonRead(db, workAttempts.metadata, [
+								"repositoryLifecycle",
+								"merge",
+								"repository",
+							]),
+						}
+					: {}),
 				...(params.includeAttemptNumber
 					? { attemptNumber: workAttempts.attemptNumber }
 					: {}),
@@ -2331,9 +2350,37 @@ export async function listLatestWorkAttemptSummaries(
 					db.select({ id: sql<string>`(${latestId})` }).from(requested),
 				),
 			);
-		for (const { workItemId, landedAt, verifiedAt, remaining, ...row } of rows)
+		for (const {
+			workItemId,
+			landedAt,
+			verifiedAt,
+			remaining,
+			settlementJson,
+			mergeRepository,
+			...row
+		} of rows) {
+			const settlement = settlementJson
+				? WorkAttemptSettlementSchema.safeParse(JSON.parse(settlementJson)).data
+				: undefined;
+			const shas = [...new Set(workSettlementCommits(settlement))];
+			const repository =
+				settlement && "repository" in settlement
+					? (settlement.repository ?? mergeRepository)
+					: mergeRepository;
 			summaries.set(workItemId, {
 				...row,
+				...(shas.length
+					? {
+							commitProof: {
+								shas,
+								repository:
+									typeof repository === "string" &&
+									/^[\w.-]+\/[\w.-]+$/.test(repository)
+										? repository
+										: null,
+							},
+						}
+					: {}),
 				...(delivery
 					? {
 							delivery: {
@@ -2347,6 +2394,7 @@ export async function listLatestWorkAttemptSummaries(
 					? row.workItemVersion
 					: null,
 			});
+		}
 	}
 	return summaries;
 }

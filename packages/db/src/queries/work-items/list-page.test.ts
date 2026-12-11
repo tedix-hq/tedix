@@ -622,3 +622,41 @@ it("selects high-priority and due Work before paging", async () => {
 		[idFor(1), idFor(2)].sort(),
 	);
 });
+
+it("filters recent completed Work to the epic before taking the newest completion", async () => {
+	const update = sqlite.prepare(
+		"UPDATE work_items SET completed_at = ?, updated_at = ? WHERE id = ?",
+	);
+	const attach = sqlite.prepare(
+		"INSERT INTO work_case_items (id, org_id, case_id, work_item_id, discovered_at) VALUES (?, ?, 'epic', ?, ?)",
+	);
+	const cutoff = "2026-12-01T00:00:00.000Z";
+	for (const [id, completedAt, changedAt, disposition, memberOrg] of [
+		["with-recent-edit", "2026-11-28", "2026-12-05", "completed", ORG],
+		["newest-completion", "2026-12-03", "2026-12-03", "completed", ORG],
+		["old", "2026-11-28", "2026-11-28", "completed", ORG],
+		["open", "2026-12-05", "2026-12-05", "accepted", ORG],
+		["wrong-epic", "2026-12-05", "2026-12-05", "completed", OTHER_ORG],
+	] as const) {
+		insert({ id, disposition, projectId: PROJECT });
+		update.run(
+			`${completedAt}T12:00:00.000Z`,
+			`${changedAt}T12:00:00.000Z`,
+			id,
+		);
+		attach.run(id, memberOrg, id, cutoff);
+	}
+
+	const result = await listWorkItemsPage(db, {
+		orgId: ORG,
+		projectId: PROJECT,
+		epicId: "epic",
+		disposition: "completed",
+		changedSince: cutoff,
+		sortBy: "completion",
+		limit: 1,
+	});
+
+	expect(result.total).toBe(2);
+	expect(result.data.map((row) => row.id)).toEqual(["newest-completion"]);
+});

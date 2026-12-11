@@ -465,6 +465,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 			dispatchReadyOnly: input?.dispatchReadyOnly,
 			workKind: input?.workKind,
 			projectId: input?.projectId,
+			epicId: input?.epicId,
 			objectiveId: input?.objectiveId,
 			workClass: input?.workClass,
 			accountableOwnerId: input?.accountableOwnerId,
@@ -486,6 +487,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 			changedSince: input?.changedSince,
 			changedUntil: input?.changedUntil,
 			openOrFinishedSince: input?.openOrFinishedSince,
+			sortBy: input?.sortBy,
 			limit,
 			offset,
 		},
@@ -508,6 +510,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 			orgId,
 			workItemIds,
 			includeDelivery: input?.includeDelivery,
+			includeCommitProof: input?.includeCommitProof,
 			includeFirstStart: input?.openOrFinishedSince !== undefined,
 		}),
 		includeRelationships
