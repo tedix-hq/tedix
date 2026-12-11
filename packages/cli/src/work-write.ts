@@ -36,6 +36,7 @@ const contracts = {
 	memoryGraph: {
 		listDomains: memoryGraphContract.listDomains,
 		healthFindings: memoryGraphContract.healthFindings,
+		"graph/similarDecisions": memoryGraphContract.graph.similarDecisions,
 	},
 	workFleet: workFleetContract,
 	workScheduler: workSchedulerContract,

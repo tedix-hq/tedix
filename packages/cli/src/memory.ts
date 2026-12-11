@@ -21,18 +21,30 @@ import type { NativeToolContext } from "./work";
 import { callConfiguredNativeTool } from "./work-native";
 
 const DomainsSchema = z.object({ domains: z.array(DomainSchema) });
+const SimilarDecisionsSchema = z.looseObject({
+	decisions: z.array(
+		z.looseObject({
+			decisionId: z.string(),
+			action: z.string(),
+			outcomeStatus: z.string(),
+		}),
+	),
+	meta: z.looseObject({ degraded: z.boolean() }).optional(),
+});
 
 export function memoryUsage(): string {
 	return `tedix memory domains [--json]
 tedix memory health [--json]
 tedix memory revisions [--limit <1–100>] [--json]
 tedix memory expertise "<topic>" [--json]
+tedix memory similar <decision-id> [--json]
 tedix memory export (--workspace <id> | --tedi <id-or-slug>) -o <file>
 
 domains lists the organization's memory domains.
 health shows the findings from Brain, including counts and sample facts.
 revisions lists recorded organization memory changes, newest first (default limit 20).
 expertise finds people and tedis who may know about a topic and shows why they matched.
+similar lists past decisions that share evidence with the given decision, with their outcomes.
 export saves a workspace's or a tedi's memory to a file: one JSON revision per
 line, each key's history oldest first, every revision with its content hash.
 It needs workspace admin (workspace) or tedi edit (tedi) access. Pick the
@@ -68,7 +80,32 @@ function formatHealth(report: MemoryHealthFindings): string {
 export async function readMemory(
 	ctx: NativeToolContext & { json: boolean; positionals: string[] },
 ): Promise<string> {
-	const [verb] = ctx.positionals;
+	const [verb, decisionId] = ctx.positionals;
+	if (verb === "similar") {
+		if (ctx.positionals.length !== 2 || !decisionId?.trim())
+			throw new Error("Usage: tedix memory similar <decision-id> [--json]");
+		const raw = await callConfiguredNativeTool(
+			ctx,
+			"memory.graph_similar_decisions",
+			{ decisionId },
+		);
+		const result = parseServerResponse(
+			SimilarDecisionsSchema,
+			raw,
+			"The similar decisions response",
+		);
+		if (ctx.json) return JSON.stringify(result, null, 2);
+		if (result.meta?.degraded) return "The memory graph is unavailable.";
+		return (
+			result.decisions
+				.map(
+					(decision) =>
+						`${oneLine(decision.decisionId)}  ${oneLine(decision.outcomeStatus)}  ${oneLine(decision.action)}`,
+				)
+				.join("\n") || "No similar decisions found."
+		);
+	}
+
 	if (ctx.positionals.length !== 1 || (verb !== "domains" && verb !== "health"))
 		throw new Error(memoryUsage());
 

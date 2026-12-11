@@ -11,7 +11,9 @@ function fixture(
 	tool: string,
 	endpoint: string,
 	response: unknown,
+	decisionId?: string,
 ) {
+	const expectedInput = decisionId ? { decisionId } : {};
 	const descriptor = (name: string, endpoint: string) => ({
 		name,
 		endpoint,
@@ -31,7 +33,11 @@ function fixture(
 		authorized: true,
 		native,
 		schemaFreshness: native.schemaFreshness,
-		parameters: { type: "object", additionalProperties: false },
+		parameters: {
+			type: "object",
+			properties: decisionId ? { decisionId: { type: "string" } } : {},
+			additionalProperties: false,
+		},
 		outputSchema: { type: "object" },
 	};
 	const client = {
@@ -62,7 +68,7 @@ function fixture(
 					expect(input).toEqual({ callable: row.callable });
 					return row;
 				case native.name:
-					expect(input).toEqual({});
+					expect(input).toEqual(expectedInput);
 					return response;
 				default:
 					throw new Error(`Unexpected tool ${name}`);
@@ -144,6 +150,39 @@ test("memory domains reads the organization domain list", async () => {
 	expect(JSON.parse(await readMemory({ ...ctx, json: true }))).toEqual(result);
 	expect(await readMemory({ ...ctx, json: false })).toBe(
 		"Orchard  Seasonal operations",
+	);
+});
+
+test("memory similar forwards the decision ID and includes the precedent outcome", async () => {
+	const result = {
+		decisions: [
+			{
+				decisionId: "orchard-plan",
+				action: "Open the orchard in March",
+				rationale: "The trees are ready",
+				outcomeStatus: "success",
+				confidence: 0.9,
+				score: 0.2,
+			},
+		],
+		meta: { degraded: false, source: "neo4j" },
+	};
+	const ctx = fixture(
+		"similar",
+		"graph_similar_decisions",
+		"memoryGraph/graph/similarDecisions",
+		result,
+		"spring-plan",
+	);
+	const args = ["-w", "connect", "memory", "similar", "spring-plan"];
+	const { command, options } = parseOptions([...args, "--json"]);
+	expect(command).toBe("memory");
+	const positionals = options.positionals ?? [];
+	expect(
+		JSON.parse(await readMemory({ ...ctx, positionals, json: options.json })),
+	).toEqual(result);
+	expect(await readMemory({ ...ctx, positionals, json: false })).toBe(
+		"orchard-plan  success  Open the orchard in March",
 	);
 });
 

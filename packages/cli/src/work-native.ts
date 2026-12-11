@@ -182,6 +182,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	get_rule: "rules/get",
 	list_domains: "memoryGraph/listDomains",
 	health_findings: "memoryGraph/healthFindings",
+	graph_similar_decisions: "memoryGraph/graph/similarDecisions",
 	list_provider_event_subscriptions: "providerEvents/list",
 	get_provider_event_subscription: "providerEvents/get",
 	disable_provider_event_subscription: "providerEvents/disable",
