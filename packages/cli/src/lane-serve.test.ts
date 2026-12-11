@@ -23,6 +23,7 @@ import {
 	canPushRetainedLane,
 	followUpRefusal,
 	provisionLaneWorktree,
+	refreshRetainedLaneWorktree,
 	landedDeployments,
 	parseServeOptions,
 	runLaneServe,
@@ -142,6 +143,7 @@ function fixture({
 		acpSessionId: undefined as string | undefined,
 		telemetryOutcome: "succeeded" as "succeeded" | "stopped" | "failed",
 		exitCode: 0,
+		releaseTurnsImmediately: false,
 		finalMessage: "Result recorded in OS.",
 		declareCompleted: true,
 		codexResultFile: undefined as string | null | undefined,
@@ -315,6 +317,7 @@ function fixture({
 			if (control.provisionError) throw control.provisionError;
 			return destination;
 		},
+		refreshRetainedCheckout: async () => undefined,
 		baseCommit: () => "a".repeat(40),
 		installDependencies: async (repo) => {
 			if (control.installError) throw control.installError;
@@ -772,7 +775,7 @@ function fixture({
 			);
 			await new Promise<void>((done) => {
 				releases.push(done);
-				if (cleaning) done();
+				if (cleaning || control.releaseTurnsImmediately) done();
 			});
 			if (control.deliverNote) {
 				const bridge = deps!.devinWorkBridge!;
@@ -2078,10 +2081,70 @@ it("keeps a registered worktree holding unlanded commits and provisions beside i
 		destination,
 	);
 	const local = git(["rev-parse", "HEAD"], destination);
+	expect(await refreshRetainedLaneWorktree(repo, destination)).toBeUndefined();
 	expect(await provisionLaneWorktree(repo, destination)).toBe(
 		`${destination}-2`,
 	);
 	expect(git(["rev-parse", "HEAD"], destination)).toBe(local);
+}, 30_000);
+
+it("reuses and refreshes the same checkout after a failed Attempt", async () => {
+	const { repo: source, git } = gitFixture(true);
+	const f = fixture();
+	f.items.splice(1);
+	f.config.repo = source;
+	const provision = spyOn(f.deps, "provision").mockImplementation(
+		(source, destination) => provisionLaneWorktree(source, destination),
+	);
+	f.deps.refreshRetainedCheckout = refreshRetainedLaneWorktree;
+	f.deps.baseCommit = (repo) => git(["rev-parse", "HEAD"], repo);
+	f.control.cleanupRemoves = true;
+	f.control.uniqueAttempts = true;
+	f.control.declareCompleted = false;
+	f.control.exitCode = 1;
+	f.control.releaseTurnsImmediately = true;
+	const runner = f.restart();
+	const receiptPath = join(f.dir, `${item().id}-2.json`);
+	const readReceipt = () => JSON.parse(readFileSync(receiptPath, "utf8"));
+
+	await runner.tick();
+	await runner.drain();
+	const first = readReceipt();
+	expect(first.outcome).toBe("failed");
+	expect(f.control.cleanups).toBe(0);
+	expect(existsSync(first.repo)).toBe(true);
+
+	git([
+		"-c",
+		"commit.gpgsign=false",
+		"commit",
+		"--allow-empty",
+		"-m",
+		"advance main",
+	]);
+	git(["push", "origin", "main"]);
+	const main = git(["rev-parse", "HEAD"]);
+	f.control.history.data = [
+		{
+			id: first.attemptId,
+			externalSessionKey: first.session,
+			outcome: "failed",
+			metadata: { dispatchVersion: 2 },
+		},
+	];
+	await runner.tick();
+	await runner.drain();
+	const retry = readReceipt();
+	expect(retry).toMatchObject({
+		repo: first.repo,
+		baseCommit: main,
+		outcome: "failed",
+	});
+	expect(retry.attemptId).not.toBe(first.attemptId);
+	expect(f.releases).toHaveLength(2);
+	expect(git(["rev-parse", "HEAD"], first.repo)).toBe(main);
+	expect(provision).toHaveBeenCalledTimes(1);
+	expect(f.control.cleanups).toBe(0);
 }, 30_000);
 
 it("never sweeps or evicts a checkout whose Attempt process is still live", async () => {

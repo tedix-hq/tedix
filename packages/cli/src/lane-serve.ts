@@ -2199,15 +2199,17 @@ function retainsInterruptedWork(receipt: Receipt): boolean {
 }
 /** How long a failed run's checkout waits for the retry that reuses it. */
 const RETRY_CHECKOUT_MS = 24 * 60 * 60_000;
-/**
- * A failed or rejected Attempt leaves its Work open, and the next try reuses
- * its checkout. In the 24 h to 11 Dec 2026 dispatchers removed such checkouts
- * right after settling and logged 39 retries provisioning a fresh worktree.
- */
+
+function hasRetryCheckout(receipt: Receipt): boolean {
+	return (
+		!receipt.repoFree &&
+		(retryableCheckoutOutcome(receipt.outcome) || !!receipt.retainedAttemptId)
+	);
+}
+
 function awaitsRetry(receipt: Receipt): boolean {
 	return (
-		receipt.phase === "settled" &&
-		(receipt.outcome === "failed" || receipt.outcome === "rejected") &&
+		hasRetryCheckout(receipt) &&
 		receipt.retentionSettledAt !== undefined &&
 		Date.now() - receipt.retentionSettledAt < RETRY_CHECKOUT_MS
 	);
@@ -2593,6 +2595,12 @@ export function laneLandingBrief(repo: string): string {
 	return `To land a change in this repository: run the type-check and the focused tests of what you changed, then ${push}. Do not run a whole workspace's or the whole repository's test suite locally unless this task asks for it. If the push is refused, do not wait and do not keep retrying: copy its one-sentence reason into a comment on this Work and end the turn. The dispatcher can send a follow-up for a push conflict. If your commits are not on origin/main, end with outcome=incomplete and that sentence as remaining. If the change is on main and only a later check is open, end with outcome=landed_unverified. If the work was already on origin/main before you started, change nothing and name those commits in existingCommits: if they are already deployed (or no deploy is owed) and you verified the live outcome with Attempt evidence (\`work submit-evidence <id> --claim-key verification --evidence-kind test_report --evidence <uri>\` cited in evidenceRefs), end with outcome=completed and existingCommits; otherwise end with outcome=landed_unverified, existingCommits and unverified. If the accepted result instead lands in another repository under the same GitHub owner, add repositoryProof with repository, commitSha, runId and workflowName; settlement verifies target-main ancestry and its latest successful CI run.\n`;
 }
 
+function retryableCheckoutOutcome(outcome: string | null | undefined): boolean {
+	return (
+		outcome === "failed" || outcome === "expired" || outcome === "rejected"
+	);
+}
+
 export function retainedLaneWorktree(
 	directory: string,
 	itemId: string,
@@ -2612,9 +2620,7 @@ export function retainedLaneWorktree(
 		history
 			.filter(
 				(row) =>
-					row.outcome === "failed" ||
-					row.outcome === "expired" ||
-					row.outcome === "rejected" ||
+					retryableCheckoutOutcome(row.outcome) ||
 					(row.outcome === "cancelled" && isRecord(row.metadata?.approvalWait)),
 			)
 			.map((row) => row.id),
@@ -2651,12 +2657,7 @@ export function retainedLaneWorktree(
 			return true;
 		})
 		.sort((a, b) => b.version - a.version)[0];
-	if (
-		previous?.pid &&
-		alive(previous.pid) &&
-		!hasSettledOutcome(previous) &&
-		!hasRetiredQuestion(previous)
-	)
+	if (previous?.pid && alive(previous.pid))
 		throw new Error(
 			"The previous lane process group is still alive; its worktree cannot be reused",
 		);
@@ -3446,22 +3447,8 @@ async function addLaneWorktree(
 	}
 }
 
-/**
- * Provisions the checkout for one dispatch of a Work revision and returns its
- * path. The caller only passes a path inside this dispatcher's own `runs/`
- * directory and has already excluded a live lane process for that receipt.
- *
- * A worktree still registered there was left by an earlier dispatch of the
- * same revision that failed before any model turn. It is reused when it is
- * clean and holds no commit origin/main lacks; otherwise it stays untouched for
- * inspection and the retry gets the next free sibling path.
- */
-export async function provisionLaneWorktree(
-	source: string,
-	destination: string,
-	addTimeoutMs = 5 * 60_000,
-): Promise<string> {
-	const head = await withLaneSourceLock(source, async () => {
+function fetchLaneMain(source: string): Promise<string> {
+	return withLaneSourceLock(source, async () => {
 		const originMain = ["origin", "refs/heads/main:refs/remotes/origin/main"];
 		try {
 			await gitOutput(source, ["fetch", ...originMain]);
@@ -3499,6 +3486,52 @@ export async function provisionLaneWorktree(
 			await gitOutput(source, ["merge", "--ff-only", fetched]);
 		return fetched;
 	});
+}
+
+async function checkoutCleanLaneMain(
+	repo: string,
+	head: string,
+): Promise<boolean> {
+	if (
+		(await gitOutput(repo, ["status", "--porcelain"])) ||
+		(await laneCheckoutInterrupted(repo)) ||
+		!(await gitSucceeds(repo, ["merge-base", "--is-ancestor", "HEAD", head]))
+	)
+		return false;
+	await gitOutput(repo, [
+		"checkout",
+		"--detach",
+		"--no-overwrite-ignore",
+		head,
+	]);
+	return true;
+}
+
+/** Refresh a retry's base when doing so leaves all unfinished work intact. */
+export async function refreshRetainedLaneWorktree(
+	source: string,
+	repo: string,
+) {
+	const head = await fetchLaneMain(source);
+	return (await checkoutCleanLaneMain(repo, head)) ? head : undefined;
+}
+
+/**
+ * Provisions the checkout for one dispatch of a Work revision and returns its
+ * path. The caller only passes a path inside this dispatcher's own `runs/`
+ * directory and has already excluded a live lane process for that receipt.
+ *
+ * A worktree still registered there was left by an earlier dispatch of the
+ * same revision that failed before any model turn. It is reused when it is
+ * clean and holds no commit origin/main lacks; otherwise it stays untouched for
+ * inspection and the retry gets the next free sibling path.
+ */
+export async function provisionLaneWorktree(
+	source: string,
+	destination: string,
+	addTimeoutMs = 5 * 60_000,
+): Promise<string> {
+	const head = await fetchLaneMain(source);
 	await withLaneWorktreeLock(source, () => pruneLaneWorktrees(source));
 	const registered = new Set(
 		(await gitOutput(source, ["worktree", "list", "--porcelain", "-z"]))
@@ -3511,18 +3544,10 @@ export async function provisionLaneWorktree(
 		// A locked or stale registration survives `worktree prune` after its
 		// folder was removed; `git -C` into it fails, so it is not reusable and
 		// falls through to the next free suffix like a dirty checkout.
-		const reusable =
+		if (
 			existsSync(destination) &&
-			!(await gitOutput(destination, ["status", "--porcelain"])) &&
-			!(await laneCheckoutInterrupted(destination)) &&
-			(await gitSucceeds(source, [
-				"merge-base",
-				"--is-ancestor",
-				await gitOutput(destination, ["rev-parse", "HEAD"]),
-				head,
-			]));
-		if (reusable) {
-			await gitOutput(destination, ["checkout", "--detach", head]);
+			(await checkoutCleanLaneMain(destination, head))
+		) {
 			await lockLaneWorktree(source, destination);
 			return destination;
 		}
@@ -4624,6 +4649,7 @@ interface DispatcherDeps {
 	waitForIdentity: typeof waitForLaneProcessIdentity;
 	darkWake: () => boolean | Promise<boolean>;
 	provision: (source: string, destination: string) => string | Promise<string>;
+	refreshRetainedCheckout: typeof refreshRetainedLaneWorktree;
 	installDependencies: typeof installLaneDependencies;
 	/** Pause between setup attempts while an agent is unavailable. */
 	prepareRetryWait?: (ms: number) => Promise<void>;
@@ -4781,6 +4807,7 @@ const defaultDeps: DispatcherDeps = {
 	},
 	provision: (source, destination) =>
 		provisionLaneWorktree(source, destination),
+	refreshRetainedCheckout: refreshRetainedLaneWorktree,
 	installDependencies: installLaneDependencies,
 	baseCommit: (repo) => gitOutput(repo, ["rev-parse", "HEAD"]),
 	evictedWork: evictedLaneWork,
@@ -5445,7 +5472,11 @@ export class LaneDispatcher {
 			this.releasedAttempts.get(receipt.attemptId) !== receipt
 		)
 			return;
-		if (receipt.phase === "settled" || receipt.phase === "failed")
+		if (
+			receipt.phase === "settled" ||
+			receipt.phase === "failed" ||
+			(receipt.phase === "deferred" && hasRetryCheckout(receipt))
+		)
 			receipt.retentionSettledAt ??= Date.now();
 		else delete receipt.retentionSettledAt;
 		let previouslyHeld = false;
@@ -11030,9 +11061,14 @@ export class LaneDispatcher {
 			else delete receipt.retainedAttemptId;
 			receipt.unpushedCommits = previousLane?.unpushedCommits;
 			receipt.unpushedReason = previousLane?.unpushedReason;
+			const refreshedBase =
+				!adopted && !receipt.repoFree && !wedgedLane && previousLane?.repo
+					? await this.deps.refreshRetainedCheckout(this.options.repo, repo)
+					: undefined;
 			receipt.baseCommit = receipt.repoFree
 				? undefined
-				: ((!wedgedLane ? previousLane?.baseCommit : undefined) ??
+				: (refreshedBase ??
+					(!wedgedLane ? previousLane?.baseCommit : undefined) ??
 					(await this.deps.baseCommit(repo)));
 			receipt.expectsCode = item.workKind === "coding";
 			const artifactSkillId = item.metadata?.artifactSkillId;
@@ -13829,10 +13865,10 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		return (
 			["settled", "deferred", "failed"].includes(receipt.phase) &&
 			(retained ||
-				(receipt.outcome === "expired" && !receipt.transportInterrupted) ||
-				(!retainsInterruptedWork(receipt) &&
-					!hasRetiredQuestion(receipt) &&
-					!awaitsRetry(receipt))) &&
+				(!awaitsRetry(receipt) &&
+					((receipt.outcome === "expired" && !receipt.transportInterrupted) ||
+						(!retainsInterruptedWork(receipt) &&
+							!hasRetiredQuestion(receipt))))) &&
 			receipt.admissionState !== "unknown" &&
 			// An expired Attempt cannot report its result. If its checkout is
 			// evicted, a fresh Attempt restores the saved work from the Git ref.
