@@ -918,6 +918,16 @@ export const skillPromotionRequestsQueryOptions = () =>
 		},
 	});
 
+/**
+ * Read-only audit of which skills use an app's tools and which of those tools
+ * lack skill coverage or an output schema. Without an app it can only list
+ * skills that name no tool.
+ */
+export const skillToolCoverageQueryOptions = (appId?: string) =>
+	osQuery.skills.auditToolCoverage.queryOptions({
+		input: { limit: 500, ...(appId ? { appId } : {}) },
+	});
+
 /** Active or proven tedi skills an owner or admin can promote to the org library. */
 export const skillPromotionCandidatesQueryOptions = () =>
 	osQuery.skills.listPromotionCandidates.queryOptions({

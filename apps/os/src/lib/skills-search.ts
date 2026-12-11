@@ -1,7 +1,12 @@
 import type { SearchSchemaInput } from "@tanstack/react-router";
 import * as z from "zod/mini";
 
-export const SKILLS_SECTION_IDS = ["skills", "triggers", "workflows"] as const;
+export const SKILLS_SECTION_IDS = [
+	"skills",
+	"triggers",
+	"workflows",
+	"coverage",
+] as const;
 export const SKILLS_PAGE_SIZE = 20;
 export const SKILL_CATALOG_VIEWS = ["reusable", "lessons", "scripts"] as const;
 export type SkillsSection = (typeof SKILLS_SECTION_IDS)[number];
@@ -11,6 +16,7 @@ export const SKILLS_SECTIONS: readonly { id: SkillsSection; label: string }[] =
 		{ id: "skills", label: "Skills" },
 		{ id: "triggers", label: "Triggers" },
 		{ id: "workflows", label: "Automations" },
+		{ id: "coverage", label: "Tool coverage" },
 	];
 
 export const skillsSearchSchema = z.object({

@@ -683,14 +683,16 @@ export async function prefetchSkillsRoute(
 				]
 			: search.section === "triggers"
 				? [queryClient.ensureQueryData(skillSchedulesQueryOptions(input))]
-				: [
-						queryClient.ensureQueryData(
-							workflowDefinitionsQueryOptions({
-								...input,
-								excludeImprovements: true,
-							}),
-						),
-					];
+				: search.section === "workflows"
+					? [
+							queryClient.ensureQueryData(
+								workflowDefinitionsQueryOptions({
+									...input,
+									excludeImprovements: true,
+								}),
+							),
+						]
+					: [];
 	await Promise.allSettled(reads);
 }
 

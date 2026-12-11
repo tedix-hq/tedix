@@ -34,6 +34,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { SkillBundleImportDialog } from "@/components/skill-bundle-import-dialog";
 import { SkillPromotionCandidates } from "@/components/skill-promotion-candidates";
+import { SkillToolCoverage } from "@/components/skill-tool-coverage";
 import { SkillDuplicateDialog } from "@/components/skill-duplicate-dialog";
 import { osApi } from "@/lib/api";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
@@ -791,6 +792,11 @@ export function SkillsPage({
 	const canManage = useCanManageTedis();
 	const role = useOsOperationalContext().data?.authority.role;
 	const canRestore = role === "owner" || role === "admin";
+	const section =
+		search.section === "coverage" && !canRestore ? "skills" : search.section;
+	const sections = SKILLS_SECTIONS.filter(
+		({ id }) => id !== "coverage" || canRestore,
+	);
 	const queryClient = useQueryClient();
 	const restore = useMutation({
 		mutationFn: (skill: SkillEntry) => osApi.skills.restore({ id: skill.id }),
@@ -813,7 +819,7 @@ export function SkillsPage({
 			excludeImprovements: true,
 			catalogView: search.catalogView,
 		}),
-		enabled: search.section === "skills",
+		enabled: section === "skills",
 	});
 	const archived = useQuery({
 		...skillCatalogQueryOptions({
@@ -824,35 +830,35 @@ export function SkillsPage({
 			excludeImprovements: true,
 			catalogView: search.catalogView,
 		}),
-		enabled: search.section === "skills",
+		enabled: section === "skills",
 	});
 	const linkageDefinitions = useQuery({
 		...workflowDefinitionsQueryOptions({
 			limit: 200,
 			excludeImprovements: true,
 		}),
-		enabled: search.section === "skills",
+		enabled: section === "skills",
 	});
 	const definitions = useQuery({
 		...workflowDefinitionsQueryOptions({
 			...input,
 			excludeImprovements: true,
 		}),
-		enabled: search.section === "workflows",
+		enabled: section === "workflows",
 	});
 	const health = useQuery({
 		...workflowDefinitionHealthQueryOptions({
 			...input,
 			excludeImprovements: true,
 		}),
-		enabled: search.section === "workflows",
+		enabled: section === "workflows",
 		staleTime: 60_000,
 	});
 	const schedules = useQuery({
 		// Schedule state enriches the displayed definitions and therefore must
 		// not inherit the independent definition page offset.
 		...skillSchedulesQueryOptions(SKILL_SCHEDULES_LIMIT),
-		enabled: search.section === "workflows",
+		enabled: section === "workflows",
 		staleTime: 60_000,
 	});
 	const tediNames = useTediNames();
@@ -893,11 +899,11 @@ export function SkillsPage({
 		restoringId: restore.isPending ? restore.variables.id : null,
 	};
 	const workflowDefinitions = definitions.data?.definitions ?? [];
-	const searchLabel = `Search ${search.section}`;
+	const searchLabel = `Search ${section}`;
 	const resultCount =
-		search.section === "skills"
+		section === "skills"
 			? skills.data?.total
-			: search.section === "workflows"
+			: section === "workflows"
 				? definitions.data?.counts.total
 				: undefined;
 
@@ -908,7 +914,7 @@ export function SkillsPage({
 			title={surface.label}
 			description="Reusable instructions and scheduled automations your tedis can run."
 			actions={
-				canManage && search.section === "skills" ? (
+				canManage && section === "skills" ? (
 					<>
 						<Button variant="outline" onClick={() => setShowImport(true)}>
 							<UploadSimple size={14} /> Import bundle
@@ -922,14 +928,14 @@ export function SkillsPage({
 			tabs={
 				<KumoTabs
 					aria-label="Skills sections"
-					value={search.section}
+					value={section}
 					onValueChange={(section) =>
 						onSearchChange({
 							section: section as SkillsSearch["section"],
 							page: 1,
 						})
 					}
-					tabs={SKILLS_SECTIONS.map(({ id, label }) => ({ value: id, label }))}
+					tabs={sections.map(({ id, label }) => ({ value: id, label }))}
 				/>
 			}
 		>
@@ -939,64 +945,66 @@ export function SkillsPage({
 						"flex-row flex-wrap items-center justify-between lg:flex-wrap",
 				}}
 				toolbar={
-					<>
-						<SearchInput
-							aria-label={searchLabel}
-							placeholder={`Search ${search.section} by name or purpose…`}
-							containerClassName="w-full sm:w-md"
-							value={search.q}
-							onChange={(event) =>
-								onSearchChange({ q: event.target.value, page: 1 })
-							}
-							trailing={
-								resultCount == null ? undefined : (
-									<span
-										aria-label={`${resultCount} results`}
-										className="whitespace-nowrap text-kumo-subtle type-tedix-label"
+					section === "coverage" ? undefined : (
+						<>
+							<SearchInput
+								aria-label={searchLabel}
+								placeholder={`Search ${section} by name or purpose…`}
+								containerClassName="w-full sm:w-md"
+								value={search.q}
+								onChange={(event) =>
+									onSearchChange({ q: event.target.value, page: 1 })
+								}
+								trailing={
+									resultCount == null ? undefined : (
+										<span
+											aria-label={`${resultCount} results`}
+											className="whitespace-nowrap text-kumo-subtle type-tedix-label"
+										>
+											{formatCount(resultCount)} results
+										</span>
+									)
+								}
+							/>
+							{section === "skills" ? (
+								<>
+									<KumoSelect
+										aria-label="Skill type"
+										className="max-w-52"
+										value={search.catalogView}
+										renderValue={(view) => CATALOG_VIEW_LABELS[view]}
+										onValueChange={(catalogView) => {
+											if (catalogView) onSearchChange({ catalogView, page: 1 });
+										}}
 									>
-										{formatCount(resultCount)} results
-									</span>
-								)
-							}
-						/>
-						{search.section === "skills" ? (
-							<>
-								<KumoSelect
-									aria-label="Skill type"
-									className="max-w-52"
-									value={search.catalogView}
-									renderValue={(view) => CATALOG_VIEW_LABELS[view]}
-									onValueChange={(catalogView) => {
-										if (catalogView) onSearchChange({ catalogView, page: 1 });
-									}}
-								>
-									{SKILL_CATALOG_VIEWS.map((view) => (
-										<KumoSelect.Option key={view} value={view}>
-											{CATALOG_VIEW_LABELS[view]}
-										</KumoSelect.Option>
-									))}
-								</KumoSelect>
-								<Button
-									variant="ghost"
-									size="sm"
-									className="shrink-0"
-									aria-pressed={search.showArchived}
-									onClick={() =>
-										onSearchChange({
-											showArchived: !search.showArchived,
-											page: 1,
-										})
-									}
-								>
-									{search.showArchived ? "Hide archived" : "Show archived"}
-									{archived.data ? ` (${archived.data.total})` : ""}
-								</Button>
-							</>
-						) : null}
-					</>
+										{SKILL_CATALOG_VIEWS.map((view) => (
+											<KumoSelect.Option key={view} value={view}>
+												{CATALOG_VIEW_LABELS[view]}
+											</KumoSelect.Option>
+										))}
+									</KumoSelect>
+									<Button
+										variant="ghost"
+										size="sm"
+										className="shrink-0"
+										aria-pressed={search.showArchived}
+										onClick={() =>
+											onSearchChange({
+												showArchived: !search.showArchived,
+												page: 1,
+											})
+										}
+									>
+										{search.showArchived ? "Hide archived" : "Show archived"}
+										{archived.data ? ` (${archived.data.total})` : ""}
+									</Button>
+								</>
+							) : null}
+						</>
+					)
 				}
 			>
-				{search.section === "skills" ? (
+				{section === "skills" ? (
 					<PageSection>
 						<SkillPromotionRequests />
 						{restore.isError ? (
@@ -1054,14 +1062,16 @@ export function SkillsPage({
 					</PageSection>
 				) : null}
 
-				{search.section === "triggers" ? (
+				{section === "coverage" ? <SkillToolCoverage /> : null}
+
+				{section === "triggers" ? (
 					<TriggersPanel
 						search={search}
 						onPageChange={(page) => onSearchChange({ page })}
 					/>
 				) : null}
 
-				{search.section === "workflows" ? (
+				{section === "workflows" ? (
 					<PageSection>
 						<ListState
 							query={definitions}
