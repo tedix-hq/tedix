@@ -21,7 +21,7 @@
  */
 
 import { readdir } from "node:fs/promises";
-import { Procedure, unlazyRouter } from "@orpc/server";
+import { Procedure, unlazy } from "@orpc/server";
 import { apiContract } from "@tedix/api-contract/contracts/api";
 import {
 	ROUTERS,
@@ -82,10 +82,28 @@ interface ProcedureGuardState {
 	guarded: boolean;
 }
 
+/**
+ * `unlazyRouter` awaits every namespace loader in turn, so the ~75 router
+ * module graphs are transformed one after another. Load siblings concurrently
+ * instead: the same modules are imported, but wall time no longer stacks up
+ * when the machine is busy.
+ */
+async function unlazyConcurrently(node: unknown): Promise<unknown> {
+	if (node instanceof Procedure) return node;
+	if (!node || typeof node !== "object") return node;
+	const entries = await Promise.all(
+		Object.entries(node).map(async ([key, item]) => {
+			const { default: loaded } = await unlazy(item);
+			return [key, await unlazyConcurrently(loaded)] as const;
+		}),
+	);
+	return Object.fromEntries(entries);
+}
+
 let implemented: Map<string, object>;
 let inventory: ProcedureGuardState[];
 beforeAll(async () => {
-	implemented = procedures(await unlazyRouter(apiRouter));
+	implemented = procedures(await unlazyConcurrently(apiRouter));
 	inventory = [...implemented].map(([path, procedure]) => {
 		const [namespace = "", ...parts] = path.split("/");
 		const internal = (
