@@ -101,6 +101,25 @@ function assertNodeAvailable(): void {
 	assertSupportedNodeRuntime(runtime);
 }
 
+/**
+ * macOS guests of Apple's Virtualization framework (Tart, UTM) report no
+ * per-thread JIT write protection (pthread_jit_write_protect_supported_np is
+ * 0), so workerd's V8 aborts with "Failed to reserve virtual memory for
+ * CodeRange" before any Worker starts, whatever the guest's memory. Apple
+ * silicon Macs themselves support it. In a VM the local Workers run without
+ * JIT: slower, and without WebAssembly. An explicit MINIFLARE_WORKERD_V8_FLAGS
+ * value wins.
+ */
+function workerdV8FlagsForThisMac(): string | null {
+	if (process.platform !== "darwin" || process.arch !== "arm64") return null;
+	if (process.env.MINIFLARE_WORKERD_V8_FLAGS?.trim()) return null;
+	const vm = spawnSync("/usr/sbin/sysctl", ["-n", "kern.hv_vmm_present"], {
+		encoding: "utf8",
+		timeout: 5000,
+	});
+	return vm.stdout?.trim() === "1" ? "--jitless" : null;
+}
+
 export interface RunLocalOptions {
 	install: boolean;
 	smoke: boolean;
@@ -497,6 +516,14 @@ async function main(): Promise<void> {
 	}
 	const options = parseRunLocalOptions(process.argv.slice(2));
 	assertNodeAvailable();
+	const v8Flags = workerdV8FlagsForThisMac();
+	if (v8Flags) {
+		// Every Wrangler and Vite child inherits this; Miniflare passes it to workerd.
+		process.env.MINIFLARE_WORKERD_V8_FLAGS = v8Flags;
+		console.log(
+			"→ This Mac is a virtual machine without JIT support; local Workers run without JIT (slower, no WebAssembly)",
+		);
+	}
 	// CLI selection is authoritative. These explicit disabled/empty values mask
 	// stale ambient exports for every child, including the restart smoke.
 	const inferenceEnvironment = localInferenceEnvironment(options);

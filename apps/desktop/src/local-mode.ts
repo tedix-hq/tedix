@@ -23,6 +23,7 @@ import {
 	demoInference,
 	type DemoCloudflare,
 	signInToCloudflare,
+	LocalStartError,
 	startBundledLocal,
 } from "./local-service";
 import { findApiKeySources } from "./local-api-keys";
@@ -304,12 +305,14 @@ async function openWorkspace(cloudflare: DemoCloudflare | null) {
 		runFolderTasks(folder, target, sources, folderTasks.signal);
 		workspacePath = folderWorkspacePath(target);
 		if (window && bundled) loadWorkspace();
-	} catch {
+	} catch (error) {
 		if (window && bundled)
 			showError(
-				cloudflare
-					? "Check that your Cloudflare account has Workers AI access and the gateway name is correct, then try again."
-					: "Try again. If it still won’t open, quit and reopen Tedix.",
+				error instanceof LocalStartError
+					? error.message
+					: cloudflare
+						? "Check that your Cloudflare account has Workers AI access and the gateway name is correct, then try again."
+						: "Try again. If it still won’t open, quit and reopen Tedix.",
 			);
 	} finally {
 		busy = false;

@@ -161,6 +161,33 @@ export async function signInToCloudflare(): Promise<void> {
 
 export const demoInference = () => activeInference;
 
+/** A start failure whose message names the cause, for the "Couldn't open" page. */
+export class LocalStartError extends Error {}
+
+/**
+ * Picks the line that explains why the local runtime stopped: a fatal runtime
+ * error first, then a Wrangler or script error, from the newest output.
+ */
+export function startupFailureReason(output: string): string {
+	const lines = output
+		.replace(/\x1b\[[0-9;]*m/g, "")
+		.split("\n")
+		.map((line) => line.replace(/^[#\s]+/, "").trim())
+		.filter(Boolean)
+		.reverse();
+	const line =
+		lines.find((text) => text.startsWith("Fatal ")) ??
+		lines
+			.find((text) => /^✘ \[ERROR\]/.test(text))
+			?.replace(/^✘ \[ERROR\]\s*/, "") ??
+		lines.find((text) => /^error:/i.test(text) && !/exited with/.test(text));
+	if (line?.includes("CodeRange"))
+		return "The Workers runtime couldn’t reserve memory for compiled code (V8 CodeRange), which happens in macOS virtual machines without JIT support.";
+	return line
+		? `Tedix on this Mac stopped while starting: ${line.slice(0, 300)}`
+		: "Tedix on this Mac stopped while starting.";
+}
+
 async function start(progress: DemoProgress, inference?: DemoInference | null) {
 	const state = localData();
 	progress("Getting Tedix ready on this Mac");
@@ -242,7 +269,11 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 	await new Promise<void>((resolve, reject) => {
 		const timeout = setTimeout(() => {
 			stop(child);
-			finish(new Error("Local workspace did not finish starting"));
+			finish(
+				new LocalStartError(
+					`Tedix on this Mac didn’t finish starting within 10 minutes. The full log is in ${join(state, "startup.log")}.`,
+				),
+			);
 		}, 600_000);
 		let tail = "";
 		let phase = -1;
@@ -271,10 +302,16 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 		function finish(error?: Error) {
 			clearTimeout(timeout);
 			child.stdout.off("data", read);
+			child.stderr.off("data", keepOutput);
 			if (error) reject(error);
 			else resolve();
 		}
+		let output = "";
+		function keepOutput(chunk: Buffer) {
+			output = (output + chunk.toString()).slice(-32_768);
+		}
 		function read(chunk: Buffer) {
+			keepOutput(chunk);
 			tail = (tail + chunk.toString()).slice(-4096);
 			for (const [index, [marker, message]] of milestones.entries())
 				if (index > phase && tail.includes(marker)) {
@@ -287,8 +324,15 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 			finish();
 		}
 		child.stdout.on("data", read);
+		child.stderr.on("data", keepOutput);
 		child.once("error", finish);
-		child.once("close", () => finish(new Error("Local workspace stopped")));
+		child.once("close", () =>
+			finish(
+				new LocalStartError(
+					`${startupFailureReason(output)} The full log is in ${join(state, "startup.log")}.`,
+				),
+			),
+		);
 	});
 }
 
