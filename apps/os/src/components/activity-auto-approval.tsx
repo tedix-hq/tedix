@@ -19,6 +19,7 @@ import {
 	RuleDurationPicker,
 	type RuleDuration,
 } from "@/components/rule-duration-picker";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -33,6 +34,7 @@ import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { appLabel, plainToolTitle } from "@/lib/approval-titles";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	approvalRulesQueryOptions,
 	osQuery,
@@ -306,7 +308,7 @@ function SavedRuleRow({
 						: renew.error
 							? "Couldn't renew this rule."
 							: "Couldn't change this rule."}{" "}
-					{(error as Error).message}
+					{errorMessage(error, "Try again in a moment.")}
 				</Text>
 			) : null}
 		</li>
@@ -382,7 +384,8 @@ function ActionGrantRow({
 			</Text>
 			{turnOff.error ? (
 				<Text as="p" className="m-0" role="label" tone="error">
-					Couldn't change this rule. {(turnOff.error as Error).message}
+					Couldn't change this rule.{" "}
+					{errorMessage(turnOff.error, "Try again in a moment.")}
 				</Text>
 			) : null}
 		</li>
@@ -478,9 +481,13 @@ export function ActivityAutoApproval({ canChange }: { canChange: boolean }) {
 			{rules.isPending ? (
 				<LoadingArea className="h-20" label="Loading saved rules" />
 			) : rules.isError ? (
-				<Text className="m-0 px-4 py-3" role="label" tone="error">
-					Saved rules could not be loaded.
-				</Text>
+				<LoadError
+					className="mx-4 my-3"
+					title="Saved rules could not be loaded."
+					error={rules.error}
+					onRetry={() => void rules.refetch()}
+					retrying={rules.isFetching}
+				/>
 			) : savedRules.length === 0 && actionGrants.length === 0 ? (
 				<Empty
 					appearance="inline"
