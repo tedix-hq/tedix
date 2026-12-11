@@ -9,6 +9,7 @@ import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspa
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
 import { useState } from "react";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -118,13 +119,20 @@ export function WorkspaceSkillDrafts({
 	const allowed = access.data?.effective === true;
 	return (
 		<div className="mt-2 grid gap-2" data-workspace-skill-drafts>
-			<Text as="p" role="label" tone="secondary" className="m-0">
-				{allowed
-					? "You can propose draft changes. An owner reviews them before use."
-					: access.isError
-						? "Draft access could not be checked."
+			{access.isError ? (
+				<LoadError
+					title="Draft access could not be checked."
+					error={access.error}
+					onRetry={access.refetch}
+					retrying={access.isFetching}
+				/>
+			) : (
+				<Text as="p" role="label" tone="secondary" className="m-0">
+					{allowed
+						? "You can propose draft changes. An owner reviews them before use."
 						: "An owner can allow draft changes to this skill in this workspace."}
-			</Text>
+				</Text>
+			)}
 			<Button
 				loading={load.isPending}
 				size="sm"
@@ -135,9 +143,12 @@ export function WorkspaceSkillDrafts({
 				Propose changes
 			</Button>
 			{load.isError && (
-				<Text role="label" tone="error">
-					{errorMessage(load.error)}
-				</Text>
+				<LoadError
+					title="The linked skill could not be loaded."
+					error={load.error}
+					onRetry={() => load.mutate()}
+					retryDisabled={!allowed}
+				/>
 			)}
 			{canManage && (
 				<div className="grid gap-2">
@@ -219,7 +230,7 @@ export function WorkspaceSkillDrafts({
 					</div>
 					{grant.isError && (
 						<Text role="label" tone="error">
-							{grant.error.message}
+							{errorMessage(grant.error, "Draft access could not be updated.")}
 						</Text>
 					)}
 					{grant.isSuccess &&
@@ -243,19 +254,13 @@ export function WorkspaceSkillDrafts({
 				/>
 			)}
 			{history.isError && (
-				<div>
-					<Text role="label" tone="error">
-						Saved drafts could not be loaded. Check again before creating
-						another proposal.
-					</Text>
-					<Button
-						size="sm"
-						variant="ghost"
-						onClick={() => void history.refetch()}
-					>
-						Retry saved drafts
-					</Button>
-				</div>
+				<LoadError
+					title="Saved drafts could not be loaded."
+					help="Check again before creating another proposal."
+					error={history.error}
+					onRetry={history.refetch}
+					retrying={history.isFetching}
+				/>
 			)}
 			{history.data?.proposals.map((proposal) => (
 				<Button
@@ -521,10 +526,19 @@ function WorkspaceSkillDraftReviewBody(target: {
 			]),
 	});
 	const proposal = detail.data?.proposal;
+	if (detail.isError && !proposal)
+		return (
+			<LoadError
+				title="The saved draft could not be loaded."
+				error={detail.error}
+				onRetry={detail.refetch}
+				retrying={detail.isFetching}
+			/>
+		);
 	if (!proposal)
 		return (
-			<Text role="label" tone={detail.isError ? "error" : "secondary"}>
-				{detail.isError ? detail.error.message : "Reading saved draft…"}
+			<Text role="label" tone="secondary">
+				Reading saved draft…
 			</Text>
 		);
 	return (
@@ -756,6 +770,14 @@ export function WorkspaceSkillDraftPanel({
 									setSkillId("");
 								}}
 							/>
+							{skills.isError && (
+								<LoadError
+									title="Skills could not be loaded."
+									error={skills.error}
+									onRetry={skills.refetch}
+									retrying={skills.isFetching}
+								/>
+							)}
 							<Select
 								value={skillId}
 								onValueChange={(value) => value && setSkillId(value)}
@@ -781,7 +803,7 @@ export function WorkspaceSkillDraftPanel({
 							</Button>
 							{attach.isError && (
 								<Text role="label" tone="error">
-									{attach.error.message}
+									{errorMessage(attach.error, "The skill could not be linked.")}
 								</Text>
 							)}
 						</div>

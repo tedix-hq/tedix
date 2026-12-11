@@ -72,6 +72,7 @@ import { RunAgainContext } from "@/components/skill-runs-page";
 import { SkillDuplicateDialog } from "@/components/skill-duplicate-dialog";
 import { useSkillsWebMcpTools } from "@/components/skills-webmcp-tools";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
 	osQueryKeys,
@@ -533,7 +534,7 @@ export function SkillDetailLayout() {
 				{restore.error ? (
 					<div role="alert">
 						<Text role="label" tone="error">
-							Couldn't restore this skill: {(restore.error as Error).message}
+							{errorMessage(restore.error, "The skill could not be restored.")}
 						</Text>
 					</div>
 				) : null}
@@ -542,10 +543,10 @@ export function SkillDetailLayout() {
 						<Text role="label" tone="error">
 							{needsTest
 								? "This version hasn't passed a test run yet; run a test first, then turn it back on."
-								: `Couldn't turn this skill back on: ${
-										(turnBackOn.error as Error).message ||
-										"try again or ask an owner for help."
-									}`}
+								: errorMessage(
+										turnBackOn.error,
+										"The skill could not be turned back on.",
+									)}
 						</Text>
 						{needsTest && executable && canRun && canTurnBackOn ? (
 							<Button variant="outline" onClick={openTest}>
@@ -597,7 +598,10 @@ export function SkillDetailLayout() {
 					</AlertDialogHeader>
 					{turnOff.error ? (
 						<Text role="label" tone="error">
-							Couldn't turn it off: {(turnOff.error as Error).message}
+							{errorMessage(
+								turnOff.error,
+								"The skill could not be turned off.",
+							)}
 						</Text>
 					) : null}
 					<AlertDialogFooter>
@@ -642,7 +646,7 @@ export function SkillDetailLayout() {
 					) : null}
 					{archive.error ? (
 						<Text role="label" tone="error">
-							Couldn't archive it: {(archive.error as Error).message}
+							{errorMessage(archive.error, "The skill could not be archived.")}
 						</Text>
 					) : null}
 					<AlertDialogFooter>
@@ -720,7 +724,10 @@ export function SkillDetailLayout() {
 						{moveSkill.error ? (
 							<div role="alert">
 								<Text role="label" tone="error">
-									{(moveSkill.error as Error).message}
+									{errorMessage(
+										moveSkill.error,
+										"The skill could not be moved.",
+									)}
 								</Text>
 							</div>
 						) : null}
@@ -792,7 +799,10 @@ export function SkillDetailLayout() {
 								<Text role="label" tone="error">
 									{testRun
 										? "Couldn't start the test; check the selected tedi and try again."
-										: runNow.error.message}
+										: errorMessage(
+												runNow.error,
+												"The run could not be started.",
+											)}
 								</Text>
 							</div>
 						) : null}

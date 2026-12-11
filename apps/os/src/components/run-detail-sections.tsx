@@ -422,10 +422,12 @@ export function RunTechnicalSection({
 							}
 						/>
 						{definitionHealth.isError && (
-							<Text as="p" role="label" tone="secondary" aria-live="polite">
-								The skill's version check is unavailable:{" "}
-								{definitionHealth.error?.message}
-							</Text>
+							<LoadError
+								title="The skill's version could not be checked."
+								error={definitionHealth.error}
+								onRetry={definitionHealth.refetch}
+								retrying={definitionHealth.isFetching}
+							/>
 						)}
 					</div>
 				</CollapsibleDefaultContent>

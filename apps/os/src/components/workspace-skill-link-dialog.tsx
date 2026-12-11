@@ -5,6 +5,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useState } from "react";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -19,6 +20,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	skillCatalogQueryOptions,
 	workspaceResourcesQueryOptions,
@@ -107,6 +109,14 @@ export function WorkspaceSkillLinkDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<div className="grid gap-6" data-workspace-skill-link-dialog>
+					{suggestions.isError && (
+						<LoadError
+							title="Suggested skills could not be loaded."
+							error={suggestions.error}
+							onRetry={suggestions.refetch}
+							retrying={suggestions.isFetching}
+						/>
+					)}
 					{pending.length > 0 && (
 						<section className="grid gap-3" aria-label="Suggested skills">
 							<SectionEyebrow
@@ -149,9 +159,12 @@ export function WorkspaceSkillLinkDialog({
 						/>
 						{catalog.isPending && <ListSkeleton rows={3} rowClassName="h-9" />}
 						{catalog.isError && (
-							<Text as="p" role="label" tone="error" className="m-0">
-								Skills are unavailable: {catalog.error.message}
-							</Text>
+							<LoadError
+								title="Skills could not be loaded."
+								error={catalog.error}
+								onRetry={catalog.refetch}
+								retrying={catalog.isFetching}
+							/>
 						)}
 						{catalog.data && catalog.data.entries.length === 0 && (
 							<Empty
@@ -210,7 +223,7 @@ export function WorkspaceSkillLinkDialog({
 							className="m-0"
 							aria-live="polite"
 						>
-							{error.message}
+							{errorMessage(error, "Skills could not be linked.")}
 						</Text>
 					)}
 				</div>

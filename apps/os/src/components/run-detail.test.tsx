@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { SkillRun } from "@tedix/api-contract/schemas/cognitive";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -63,6 +64,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 const { RunDetailPage } = await import("./run-detail");
+const { RunTechnicalSection } = await import("./run-detail-sections");
 const q = await import("@/lib/os-query-options");
 
 const cleanups: Array<() => void> = [];
@@ -116,6 +118,30 @@ async function mount(element: ReactNode, seed: (client: QueryClient) => void) {
 }
 
 describe("run recovery actions", () => {
+	it("shows a readable version check error and retries the read", async () => {
+		const refetch = vi.fn();
+		const { click } = await mount(
+			<RunTechnicalSection
+				run={{ skillId: "skill-1", status: "completed" } as SkillRun}
+				definitionHealth={{
+					data: undefined,
+					error: new TypeError("Failed to fetch"),
+					isError: true,
+					isPending: false,
+					refetch,
+				}}
+			/>,
+			() => {},
+		);
+		await click("Technical details");
+		expect(document.body.textContent).toContain(
+			"The skill's version could not be checked.",
+		);
+		expect(document.body.textContent).not.toContain("Failed to fetch");
+		await click("Retry");
+		expect(refetch).toHaveBeenCalledOnce();
+	});
+
 	it("retries a failed run only through the engine-verified token", async () => {
 		const { click, invalidated } = await mount(<RunDetailPage />, (client) => {
 			client.setQueryData(q.workflowRunInspectQueryOptions("run-1").queryKey, {

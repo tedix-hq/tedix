@@ -237,6 +237,26 @@ afterEach(() => {
 });
 
 describe("workspace skill draft safety and usability", () => {
+	it("shows a readable error and retries the saved draft read", async () => {
+		harness.listProposals.mockResolvedValue({
+			proposals: [receipt().proposal],
+		});
+		harness.getProposal.mockRejectedValueOnce(
+			new Error("Malformed Orpc Error Response"),
+		);
+		await mount();
+		await click(button("View pending draft"));
+		expect(document.body.textContent).toContain(
+			"The saved draft could not be loaded.",
+		);
+		expect(document.body.textContent).not.toContain(
+			"Malformed Orpc Error Response",
+		);
+		await click(button("Retry"));
+		expect(document.body.textContent).toContain("Withdraw my draft");
+		expect(harness.getProposal).toHaveBeenCalledTimes(2);
+	});
+
 	it("reuses the same request receipt after an uncertain failure and retains the proposed edits", async () => {
 		harness.propose.mockRejectedValueOnce(
 			new Error(
