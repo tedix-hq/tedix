@@ -20,6 +20,18 @@ export const SupervisorRoutingEventSchema = z.object({
 	likelihood: z.number().min(0).max(1).nullable(),
 });
 
+export const SupervisorActivityResultSchema = z.object({
+	total: z.number().int().nonnegative(),
+	recent: z.array(
+		z.object({
+			id: z.uuid(),
+			title: z.string(),
+			liveAt: z.iso.datetime(),
+		}),
+	),
+	routing: z.array(SupervisorRoutingEventSchema),
+});
+
 export const DispatcherHealthSettingsSchema = z.strictObject({
 	staleAfterMinutes: z.number().int().min(1).max(10080).optional(),
 	reportStaleAfterSeconds: z.number().int().min(1).max(604800).optional(),

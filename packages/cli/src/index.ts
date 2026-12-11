@@ -240,20 +240,24 @@ async function main() {
 	// Installation lifecycle commands are local and never resolve gateway auth.
 	const argv = localCommandArgs(process.argv.slice(2));
 	const localCommand = argv[0];
+	const supervisorActivity =
+		localCommand === "supervise" &&
+		withoutJsonFlag(argv.slice(1))[0] === "activity";
 	const separator = argv.indexOf("--");
 	const flags = separator < 0 ? argv : argv.slice(0, separator);
 	if (
 		await rejectUnsupportedJson(
 			localCommand ?? "",
 			flags.includes("--json"),
-			localCommand === "setup" &&
-				!(
-					argv[1] === "agents" &&
-					(argv[2] === "context" ||
-						argv[2] === "sync-opencode" ||
-						flags.includes("--status") ||
-						flags.includes("--sign-ins"))
-				),
+			(localCommand === "supervise" && !supervisorActivity) ||
+				(localCommand === "setup" &&
+					!(
+						argv[1] === "agents" &&
+						(argv[2] === "context" ||
+							argv[2] === "sync-opencode" ||
+							flags.includes("--status") ||
+							flags.includes("--sign-ins"))
+					)),
 		)
 	)
 		return;
@@ -268,7 +272,7 @@ async function main() {
 		process.exitCode = await runHooksCommand(withoutJsonFlag(argv.slice(1)));
 		return;
 	}
-	if (localCommand === "supervise") {
+	if (localCommand === "supervise" && !supervisorActivity) {
 		const { runSuperviseCommand } = await import("./supervise");
 		process.exitCode = await runSuperviseCommand(argv.slice(1));
 		return;

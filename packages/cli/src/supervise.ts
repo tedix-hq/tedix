@@ -1281,6 +1281,8 @@ open and removes the LaunchAgent; install is for Macs without the app.
                               List the runners it keeps running (table in a terminal)
   tedix supervise runners disable|enable|remove|restart <key>
                               Change one runner; the supervisor applies it at its next check
+  tedix supervise activity [--json]
+                              Show today's live deployments and recent routing decisions
 
 A Codex session's await-input hook waits 90 seconds for a tedi auto reply. When
 one arrives later for a Codex chat still waiting on its question, the

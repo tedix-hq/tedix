@@ -194,6 +194,8 @@ export async function main() {
 
 	const parsed = parseOptions(process.argv.slice(2));
 	const { command, options } = parsed;
+	const supervisorActivity =
+		command === "supervise" && options.positionals?.[0] === "activity";
 	// Agent identities are kept per organization, and the store reads the
 	// target from the environment, so the flag wins over an inherited value.
 	if (options.organization)
@@ -244,7 +246,7 @@ export async function main() {
 		process.stdout.write(completionScript(options.prompt?.trim() ?? ""));
 		return;
 	}
-	if (LOCAL_COMMANDS.includes(command))
+	if (LOCAL_COMMANDS.includes(command) && !supervisorActivity)
 		throw new Error(
 			`Put local options after the command: tedix ${command} --help`,
 		);
@@ -255,6 +257,8 @@ export async function main() {
 		);
 	}
 	// Validate before any login work so a usage error never touches credentials.
+	if (supervisorActivity && options.positionals?.length !== 1)
+		throw new Error("Usage: tedix supervise activity [--json]");
 	const mcpRequest =
 		command === "mcp"
 			? parseMcpCallRequest({
@@ -1627,6 +1631,26 @@ export async function main() {
 				]),
 				signal: commandAbort.signal,
 			});
+			return;
+		}
+		if (supervisorActivity) {
+			const { readSupervisorActivity } = await import("./supervise-activity");
+			console.log(
+				await readSupervisorActivity(
+					{
+						client,
+						workspace: organizationContext.workspace,
+						mcpUrl: options.url,
+						bootstrapCache: fileNativeBootstrapCache(),
+						nativeCacheScope: JSON.stringify([
+							organizationContext.workspace,
+							auth.source,
+						]),
+						signal: commandAbort.signal,
+					},
+					options.json,
+				),
+			);
 			return;
 		}
 		if (command === "events") {

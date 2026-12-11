@@ -178,6 +178,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	report_dispatcher_health: "dispatcherHealth/report",
 	report_runner_throughput: "dispatcherHealth/reportRunnerThroughput",
 	list_dispatcher_health: "dispatcherHealth/list",
+	get_supervisor_activity: "dispatcherHealth/getSupervisorActivity",
 	get_runner_rules: "dispatcherHealth/getRunnerRules",
 	get_skills_for_mcp: "skills/getForMcp",
 	get_runner_policy: "dispatcherHealth/getRunnerPolicy",

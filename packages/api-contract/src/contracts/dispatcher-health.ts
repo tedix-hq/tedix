@@ -5,7 +5,7 @@ import {
 	DispatcherHealthReportSchema,
 	ListDispatcherHealthResultSchema,
 	ReportDispatcherHealthInputSchema,
-	SupervisorRoutingEventSchema,
+	SupervisorActivityResultSchema,
 } from "../schemas/dispatcher-health";
 import {
 	getRunnerPolicyResultSchema,
@@ -61,19 +61,7 @@ export const dispatcherHealthContract = oc
 				summary: "Read live deployments and recent routing decisions",
 			})
 			.input(z.object({ since: z.iso.datetime() }))
-			.output(
-				z.object({
-					total: z.number().int().nonnegative(),
-					recent: z.array(
-						z.object({
-							id: z.uuid(),
-							title: z.string(),
-							liveAt: z.iso.datetime(),
-						}),
-					),
-					routing: z.array(SupervisorRoutingEventSchema),
-				}),
-			),
+			.output(SupervisorActivityResultSchema),
 		reportRunnerThroughput: oc
 			.route({
 				method: "POST",

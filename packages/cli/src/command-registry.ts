@@ -189,11 +189,13 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "supervise",
-		argHint: "[--once|install|uninstall|logs [--app] [--follow]]",
+		argHint:
+			"[--once|install|uninstall|logs [--app] [--follow]|activity [--json]]",
 		surface: "mixed",
-		summary: "Deliver late tedi auto replies to idle Codex sessions",
-		mutability: "write",
-		output: ["human"],
+		summary:
+			"Run the local supervisor or read the organization's runner activity",
+		mutability: "mixed",
+		output: HUMAN_JSON,
 		help: () => superviseUsage,
 	},
 	{

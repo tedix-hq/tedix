@@ -11,6 +11,8 @@ async function installTransportFixtures(src: string) {
 	const org = "99999999-9999-4999-8999-999999999999";
 	const endpoints: Record<string, string> = {
 		"work.list_work_item_cli_rows": "workItems/listCliProjection",
+		"dispatcher.get_supervisor_activity":
+			"dispatcherHealth/getSupervisorActivity",
 		"catalog.search": "catalog/search",
 		"catalog.describe": "catalog/describe",
 	};
@@ -32,6 +34,23 @@ async function installTransportFixtures(src: string) {
 			view: "board",
 			data: [],
 			pagination: { limit: 20, offset: 0, total: 0, hasMore: false },
+		},
+		"dispatcher.get_supervisor_activity": {
+			total: 1,
+			recent: [
+				{ id: org, title: "Released fixture", liveAt: "2026-01-02T03:04:05Z" },
+			],
+			routing: [
+				{
+					id: "route-1",
+					at: "2026-01-02T01:02:03Z",
+					workItemId: org,
+					title: "Routed fixture",
+					decisionModel: "clef",
+					executor: "local:codex",
+					likelihood: 0.8,
+				},
+			],
 		},
 	};
 	spyOn(TedixHomeClient.prototype, "callTool").mockImplementation(
@@ -222,6 +241,26 @@ describe("registry JSON contract", () => {
 			}
 		}, 15_000);
 	}
+
+	test("supervise activity reads live deployments and routing in both formats", async () => {
+		const args = ["-w", "fixture", "supervise", "activity"];
+		const [text, json] = await Promise.all([
+			run(args),
+			run([...args, "--json"]),
+		]);
+		expect(text.code, text.stderr).toBe(0);
+		expect(text.stdout).toContain("Live deployments today (1)");
+		expect(text.stdout).toContain("Released fixture");
+		expect(text.stdout).toContain(
+			"Clef chose local:codex  Routed fixture · 80% likelihood",
+		);
+		expect(json.code, json.stderr).toBe(0);
+		expect(JSON.parse(json.stdout)).toMatchObject({
+			total: 1,
+			recent: [{ title: "Released fixture" }],
+			routing: [{ id: "route-1", executor: "local:codex", likelihood: 0.8 }],
+		});
+	}, 15_000);
 
 	test("JSON errors stay on stderr and honor the literal separator", async () => {
 		const [failure, literal] = await Promise.all([
