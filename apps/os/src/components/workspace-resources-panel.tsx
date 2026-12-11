@@ -54,6 +54,7 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import { osApi, osChatMutationApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	projectListQueryOptions,
 	osQuery,
@@ -687,7 +688,10 @@ export function WorkspaceResourcesPanel({
 						) : null}
 						{startRepositoryWork.isError ? (
 							<Text role="body" tone="error">
-								{startRepositoryWork.error.message}
+								{errorMessage(
+									startRepositoryWork.error,
+									"Could not create and dispatch repository work.",
+								)}
 							</Text>
 						) : null}
 					</div>
@@ -725,7 +729,10 @@ export function WorkspaceResourcesPanel({
 					/>
 					{attachCalendar.isError && (
 						<Text as="p" tone="error">
-							{attachCalendar.error.message}
+							{errorMessage(
+								attachCalendar.error,
+								"Could not attach the calendar.",
+							)}
 						</Text>
 					)}
 				</DialogContent>

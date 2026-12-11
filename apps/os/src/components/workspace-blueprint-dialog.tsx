@@ -14,6 +14,7 @@ import {
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 
 export function WorkspaceBlueprintDialog({
@@ -74,9 +75,7 @@ export function WorkspaceBlueprintDialog({
 							<Alert variant="destructive">
 								<AlertTitle>Blueprint not saved</AlertTitle>
 								<AlertDescription>
-									{save.error instanceof Error
-										? save.error.message
-										: "Try saving again."}
+									{errorMessage(save.error, "Try saving again.")}
 								</AlertDescription>
 							</Alert>
 						) : null}

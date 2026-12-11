@@ -28,6 +28,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { Toolbar } from "@/components/kumo/toolbar";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	blueprintDetailQueryOptions,
 	osQuery,
@@ -264,7 +265,7 @@ export function BlueprintUpdateDialog({
 									: "Choice not saved"}
 							</AlertTitle>
 							<AlertDescription>
-								{(decide.error as Error).message}
+								{errorMessage(decide.error, "Could not save your choice.")}
 							</AlertDescription>
 						</Alert>
 					) : null}
@@ -381,7 +382,12 @@ export function BlueprintAppUpdateDialog({
 				{prepare.isError && !conflict && (
 					<Alert variant="destructive">
 						<AlertTitle>Couldn't prepare this update</AlertTitle>
-						<AlertDescription>{prepare.error.message}</AlertDescription>
+						<AlertDescription>
+							{errorMessage(
+								prepare.error,
+								"Could not prepare an update draft.",
+							)}
+						</AlertDescription>
 					</Alert>
 				)}
 				<DialogFooter>

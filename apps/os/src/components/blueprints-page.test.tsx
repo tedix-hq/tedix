@@ -228,6 +228,41 @@ afterEach(() => {
 	}
 });
 
+it("shows a readable version history failure and retries the read", async () => {
+	blueprintsApi.list.mockResolvedValue({
+		items: [blueprintFixture()],
+		truncated: false,
+	});
+	blueprintsApi.get.mockResolvedValue({
+		blueprint: blueprintFixture(),
+		currentRevision: revisionFixture(),
+	});
+	blueprintsApi.revisions
+		.mockRejectedValueOnce(new Error("Malformed Orpc Error Response"))
+		.mockResolvedValueOnce({
+			currentRevisionId: REVISION_ID,
+			revisions: [revisionFixture()],
+		});
+	const container = renderPage();
+	await flush();
+	click(findButton(container, "Reporting workspace"));
+	await flush();
+
+	const failure = container.querySelector('[data-slot="load-error"]');
+	expect(failure?.textContent).toContain(
+		"Template versions could not be loaded.",
+	);
+	expect(failure?.textContent).not.toContain("Malformed Orpc Error Response");
+	click(findButton(failure!, "Retry"));
+	await flush();
+
+	expect(container.querySelector('[data-slot="load-error"]')).toBeNull();
+	expect(
+		container.querySelector('[data-slot="blueprint-versions"]')?.textContent,
+	).toContain("Version 2");
+	expect(blueprintsApi.revisions).toHaveBeenCalledTimes(2);
+});
+
 describe("definition draft mapping", () => {
 	it("preserves runtime files, settings and grants while editing a saved template", () => {
 		const definition = {

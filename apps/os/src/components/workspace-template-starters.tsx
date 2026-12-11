@@ -1,12 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { OsBlueprintGalleryItem } from "@tedix/api-contract/contracts/os-workspaces";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import {
+	Alert,
+	AlertDescription,
+	AlertTitle,
+	LoadError,
+} from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { Link } from "@/components/kumo/link";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	BLUEPRINT_GALLERY_LIMIT,
 	blueprintGalleryQueryOptions,
@@ -34,8 +40,8 @@ function isNameTaken(error: unknown): boolean {
 
 /**
  * Template cards for a person with no workspace yet. One click creates a
- * workspace named after the template and opens it. When the gallery is empty
- * or cannot load, nothing shows and the list keeps its plain empty state.
+ * workspace named after the template and opens it. An empty gallery leaves
+ * the workspace list's empty state visible.
  */
 export function WorkspaceTemplateStarters({
 	onCreated,
@@ -64,6 +70,16 @@ export function WorkspaceTemplateStarters({
 		},
 	});
 	const starters = pickTemplateStarters(gallery.data?.items ?? []);
+	if (gallery.isError && starters.length === 0) {
+		return (
+			<LoadError
+				title="Starter templates could not be loaded."
+				error={gallery.error}
+				onRetry={gallery.refetch}
+				retrying={gallery.isFetching}
+			/>
+		);
+	}
 	if (starters.length === 0) return null;
 	const TemplateIcon = SURFACE_ICONS.blueprints;
 
@@ -147,7 +163,10 @@ export function WorkspaceTemplateStarters({
 					<AlertDescription className="break-words">
 						{isNameTaken(create.error)
 							? `A workspace named “${create.variables.name}” already exists.`
-							: create.error.message}{" "}
+							: errorMessage(
+									create.error,
+									"Could not create a workspace from this template.",
+								)}{" "}
 						<Link
 							href={`/blueprints?view=explore&install=${create.variables.id}`}
 						>

@@ -500,7 +500,9 @@ function CreateBlueprintForm({
 			{create.isError && (
 				<Alert variant="destructive">
 					<AlertTitle>Creating the template failed</AlertTitle>
-					<AlertDescription>{(create.error as Error).message}</AlertDescription>
+					<AlertDescription>
+						{errorMessage(create.error, "Could not create a draft template.")}
+					</AlertDescription>
 				</Alert>
 			)}
 		</Surface>
@@ -682,7 +684,10 @@ function DefinitionEditor({
 					<Alert variant="destructive">
 						<AlertTitle>Saving the definition failed</AlertTitle>
 						<AlertDescription>
-							{(revise.error as Error).message}
+							{errorMessage(
+								revise.error,
+								"Could not save your template changes.",
+							)}
 						</AlertDescription>
 					</Alert>
 				))}
@@ -1074,7 +1079,10 @@ function InstantiateForm({
 					<Alert variant="destructive">
 						<AlertTitle>Couldn't create workspace</AlertTitle>
 						<AlertDescription>
-							{(instantiate.error as Error).message}
+							{errorMessage(
+								instantiate.error,
+								"Could not create a workspace from this template.",
+							)}
 						</AlertDescription>
 					</Alert>
 				))}
@@ -1280,12 +1288,23 @@ function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
 					<Alert variant="destructive">
 						<AlertTitle>Exporting the package failed</AlertTitle>
 						<AlertDescription>
-							{(exportPackage.error as Error).message}
+							{errorMessage(
+								exportPackage.error,
+								"Could not download the template package.",
+							)}
 						</AlertDescription>
 					</Alert>
 				)}
 			</div>
 
+			{revisions.isError && (
+				<LoadError
+					title="Template versions could not be loaded."
+					error={revisions.error}
+					onRetry={revisions.refetch}
+					retrying={revisions.isFetching}
+				/>
+			)}
 			{revisions.data && revisions.data.revisions.length > 0 && (
 				<div className="grid gap-2" data-slot="blueprint-versions">
 					<EditorLabel>Versions</EditorLabel>
@@ -1381,7 +1400,7 @@ function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
 				<Alert variant="destructive">
 					<AlertTitle>Publishing failed</AlertTitle>
 					<AlertDescription>
-						{(publish.error as Error).message}
+						{errorMessage(publish.error, "Could not publish the template.")}
 					</AlertDescription>
 				</Alert>
 			)}
@@ -1425,7 +1444,10 @@ function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
 							<Alert variant="destructive">
 								<AlertTitle>Updating gallery visibility failed</AlertTitle>
 								<AlertDescription>
-									{(setVisibility.error as Error).message}
+									{errorMessage(
+										setVisibility.error,
+										"Could not change who can see this template.",
+									)}
 								</AlertDescription>
 							</Alert>
 						)}
@@ -1718,30 +1740,42 @@ function GalleryInstallForm({ item }: { item: OsBlueprintGalleryItem }) {
 	});
 	const blueprint = page.data?.blueprint;
 	return (
-		<InstantiateForm
-			additions={
-				blueprint
-					? {
-							apps: blueprint.apps.map((app) => app.name),
-							documents: blueprint.needs.outputs.map((output) => output.title),
-							skills: blueprint.needs.skills.map((skill) => skill.slug),
-						}
-					: undefined
-			}
-			nameFieldLabel={`Workspace name for ${item.name}`}
-			successNote="The template was copied into your organization."
-			request={async (workspaceName) => {
-				const result =
-					await osApi.osWorkspaces.blueprints.instantiateFromGallery({
-						blueprintId: item.id,
-						workspaceName,
+		<>
+			{page.isError && (
+				<LoadError
+					title="Template setup details could not be loaded."
+					error={page.error}
+					onRetry={page.refetch}
+					retrying={page.isFetching}
+				/>
+			)}
+			<InstantiateForm
+				additions={
+					blueprint
+						? {
+								apps: blueprint.apps.map((app) => app.name),
+								documents: blueprint.needs.outputs.map(
+									(output) => output.title,
+								),
+								skills: blueprint.needs.skills.map((skill) => skill.slug),
+							}
+						: undefined
+				}
+				nameFieldLabel={`Workspace name for ${item.name}`}
+				successNote="The template was copied into your organization."
+				request={async (workspaceName) => {
+					const result =
+						await osApi.osWorkspaces.blueprints.instantiateFromGallery({
+							blueprintId: item.id,
+							workspaceName,
+						});
+					queryClient.invalidateQueries({
+						queryKey: osQueryKeys.blueprints(),
 					});
-				queryClient.invalidateQueries({
-					queryKey: osQueryKeys.blueprints(),
-				});
-				return result;
-			}}
-		/>
+					return result;
+				}}
+			/>
+		</>
 	);
 }
 
@@ -1775,7 +1809,10 @@ function GalleryFeaturedToggle({ item }: { item: OsBlueprintGalleryItem }) {
 				<Alert variant="destructive">
 					<AlertTitle>Updating Featured failed</AlertTitle>
 					<AlertDescription>
-						{(setFeatured.error as Error).message}
+						{errorMessage(
+							setFeatured.error,
+							"Could not change whether this template is featured.",
+						)}
 					</AlertDescription>
 				</Alert>
 			)}
@@ -1966,12 +2003,13 @@ function BlueprintImportForm({
 	});
 	const file = useStore(form.store, (state) => state.values.file);
 
-	const errorMessage = importPackage.isError
+	const importError = importPackage.isError
 		? isConflictError(importPackage.error)
 			? "A Template with that name already exists. Enter a different imported name."
-			: importPackage.error instanceof Error
-				? importPackage.error.message
-				: "Importing the Template package failed."
+			: errorMessage(
+					importPackage.error,
+					"Could not import the template package.",
+				)
 		: null;
 
 	return (
@@ -2038,10 +2076,10 @@ function BlueprintImportForm({
 					Cancel
 				</Button>
 			</div>
-			{errorMessage && (
+			{importError && (
 				<Alert variant="destructive">
 					<AlertTitle>Importing the package failed</AlertTitle>
-					<AlertDescription>{errorMessage}</AlertDescription>
+					<AlertDescription>{importError}</AlertDescription>
 				</Alert>
 			)}
 		</Surface>
