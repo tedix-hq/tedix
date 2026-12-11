@@ -8,6 +8,7 @@ import {
 } from "@tedix/api-contract/schemas/tenant-tool-policy";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
+import { LoadError } from "@/components/kumo/alert";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { CodeBlock } from "@/components/kumo/code";
 import { Input } from "@/components/kumo/input";
@@ -603,9 +604,12 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 				</Text>
 			) : null}
 			{policies.isError ? (
-				<Text as="p" role="label" tone="error">
-					Could not load tool rules.
-				</Text>
+				<LoadError
+					title="Could not load tool rules"
+					error={policies.error}
+					onRetry={() => void policies.refetch()}
+					retrying={policies.isFetching}
+				/>
 			) : policies.data && policies.data.items.length === 0 ? (
 				<Text as="p" role="label" tone="secondary">
 					No rules for connected apps yet.
@@ -764,9 +768,12 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 				})}
 			</ul>
 			{deletedPolicies.isError ? (
-				<Text as="p" role="label" tone="error">
-					Could not load deleted rules.
-				</Text>
+				<LoadError
+					title="Could not load deleted rules"
+					error={deletedPolicies.error}
+					onRetry={() => void deletedPolicies.refetch()}
+					retrying={deletedPolicies.isFetching}
+				/>
 			) : null}
 			{(deletedPolicies.data?.items ?? []).map((fence) => (
 				<div key={fence.revisionId}>

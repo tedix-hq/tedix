@@ -6,6 +6,7 @@ import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { Button } from "@/components/kumo/button";
+import { LoadError } from "@/components/kumo/alert";
 import { Label } from "@/components/kumo/label";
 import {
 	Select,
@@ -86,7 +87,12 @@ function DelegatedApprovalSettings({
 			{organization.isPending ? (
 				<p>Loading approval settings…</p>
 			) : organization.isError ? (
-				<p role="alert">Approval settings could not be loaded.</p>
+				<LoadError
+					title="Approval settings could not be loaded"
+					error={organization.error}
+					onRetry={() => void organization.refetch()}
+					retrying={organization.isFetching}
+				/>
 			) : (
 				<>
 					<Switch
@@ -101,9 +107,15 @@ function DelegatedApprovalSettings({
 						on their behalf.
 					</p>
 					{members.isError || agents.isError ? (
-						<p role="alert">
-							People or agents could not be loaded. Reload to edit lead agents.
-						</p>
+						<LoadError
+							title="People or agents could not be loaded"
+							error={members.error ?? agents.error}
+							onRetry={() => {
+								void members.refetch();
+								void agents.refetch();
+							}}
+							retrying={members.isFetching || agents.isFetching}
+						/>
 					) : members.isPending || agents.isPending ? (
 						<p>Loading people and agents…</p>
 					) : (
