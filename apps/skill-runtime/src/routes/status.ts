@@ -8,6 +8,7 @@ import {
 	updateSkillRunAfterControl,
 } from "../db";
 import { logRunEvent } from "../observability";
+import { isWorkflowInstanceMissing } from "../reconciler";
 import { isAdmissionCreateFailureMarker } from "../workflow-admission";
 import {
 	type WorkflowEngineErrorValue,
@@ -144,15 +145,28 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
 
 		if (run.instanceId) {
 			try {
-				const handle = await c.env.WORKFLOWS.get(run.instanceId);
-				const engine = (await handle.status()) as {
+				// Instances expire after the engine's retention window, while the D1
+				// row stays. A missing instance leaves the row as the answer; the cron
+				// reconciler ends a still-active run whose engine is gone.
+				const engine = (await c.env.WORKFLOWS.get(run.instanceId)
+					.then((handle) => handle.status())
+					.catch((lookupError: unknown) => {
+						if (!isWorkflowInstanceMissing(lookupError)) throw lookupError;
+						logRunEvent("run.engine_instance_missing", {
+							runId: run.runId,
+							workflowInstanceId: run.instanceId,
+							status: run.status,
+							executionEpoch: run.executionEpoch,
+						});
+						return null;
+					})) as {
 					status?: string;
 					output?: unknown;
 					error?: WorkflowEngineErrorValue;
-				};
-				engineSnapshot = engine as unknown as Record<string, unknown>;
-				const mapped = mapWorkflowEngineStatus(engine.status);
-				if (mapped) {
+				} | null;
+				engineSnapshot = engine as unknown as Record<string, unknown> | null;
+				const mapped = engine ? mapWorkflowEngineStatus(engine.status) : null;
+				if (engine && mapped) {
 					// The raw message is the epoch-fence fingerprint input the dispatcher
 					// already used; `errText` is the persisted projection and carries the
 					// thrown type name. The cron reconciler derives both the same way.

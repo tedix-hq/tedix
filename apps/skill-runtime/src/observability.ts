@@ -20,6 +20,7 @@ export type SkillRunEvent =
 	| "run.restarted"
 	| "run.restart_fenced"
 	| "run.terminal_submission_pending"
+	| "run.engine_instance_missing"
 	| "run.abort_termination_requested"
 	| "run.canceled"
 	| "run.failed"
