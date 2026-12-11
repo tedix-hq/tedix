@@ -427,12 +427,8 @@ describe("run-scoped runtime event reads under production statistics", () => {
 			limit: 1,
 		});
 		const statement = statements.at(-1)!;
-		expect(statement).toContain('+"tedi_runtime_events"."organization_id" = ?');
-		expect(statement).toContain(
-			'+"tedi_runtime_events"."kind" in (?, ?, ?, ?)',
-		);
-		expect(queryPlan(sqlite, statement)).toMatch(
-			/USING INDEX idx_tedi_runtime_events_run(_kind)?_created \(tedi_id=\? AND run_id=\?\)/,
+		expect(queryPlan(sqlite, statement)).toContain(
+			"USING INDEX idx_tedi_runtime_events_run_kind_created (tedi_id=? AND run_id=? AND kind=?)",
 		);
 	});
 
@@ -475,10 +471,9 @@ describe("run-scoped runtime event reads under production statistics", () => {
 		});
 		expect(routerRows.map((row) => row.id)).toEqual(["e-3", "e-2"]);
 		expect(statements.slice(1)).toHaveLength(1);
-		for (const statement of statements.slice(1)) {
-			expect(statement).toContain('+"tedi_runtime_events"."kind" in (?)');
-			expect(statement).not.toContain('"run_id" in (');
-		}
+		expect(queryPlan(sqlite, statements[1]!)).toContain(
+			"USING INDEX idx_tedi_runtime_events_run_created (tedi_id=? AND run_id=?)",
+		);
 	});
 
 	it("leaves kind on the index for reads that are not run-scoped", async () => {
@@ -493,16 +488,38 @@ describe("run-scoped runtime event reads under production statistics", () => {
 		});
 		expect(statements.at(-1)).toContain('"tedi_runtime_events"."kind" in (?)');
 		expect(statements.at(-1)).not.toContain("+");
-		await listTediRuntimeEventsForRouter(db, {
+	});
+
+	it("seeks the conversation and kind cursor without sorting a tedi's history", async () => {
+		const { db, sqlite } = fixture();
+		seedProductionRuntimeEventStatistics(sqlite);
+		const createdAt = "2026-07-31T10:00:00Z";
+		const conversationId = "conversation-1";
+		await insertTediRuntimeEvent(db, {
+			id: "e-1",
 			organizationId: "org-1",
 			tediId: "tedi-1",
-			conversationId: "conversation-1",
+			conversationId,
 			kind: "message.completed",
+			runtimeBackend: "custom",
+			createdAt,
+		});
+		const statements = captureStatements(sqlite);
+		const rows = await listTediRuntimeEventsForRouter(db, {
+			organizationId: "org-1",
+			tediId: "tedi-1",
+			conversationId,
+			kind: "message.completed",
+			before: { createdAt, id: "e-2" },
 			order: "desc",
 			limit: 25,
 		});
-		expect(statements.at(-1)).toContain('"tedi_runtime_events"."kind" = ?');
-		expect(statements.at(-1)).not.toContain("+");
+		expect(rows.map((row) => row.id)).toEqual(["e-1"]);
+		const plan = queryPlan(sqlite, statements[0]!);
+		expect(plan).toContain(
+			"USING INDEX idx_tedi_runtime_events_conversation_kind_cursor (tedi_id=? AND conversation_id=? AND kind=? AND (created_at,id)<(?,?))",
+		);
+		expect(plan).not.toContain("TEMP B-TREE");
 	});
 });
 

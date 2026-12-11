@@ -2420,6 +2420,10 @@
 		{
 			"name": "20261211203215_identity-routing-cache-expiry/migration.sql",
 			"sha256": "3424543a884a08e7a1b597fb048402163947d60cbb6a165f45cca564f8d1ad85"
+		},
+		{
+			"name": "20261211204428_tedi_runtime_event_cursors/migration.sql",
+			"sha256": "768d09997d83f4a24d836ac04dbed4a0dc436c57ceb338e992dc585ae6c836d0"
 		}
 	]
 }

@@ -42,11 +42,6 @@ import {
 	readLogStores,
 	readLogStoresAndArchives,
 } from "../utils/log-store";
-import {
-	unindexedKind,
-	unindexedKindIn,
-	unindexedOrganizationId,
-} from "../utils/tedi-runtime-event-predicates";
 import { searchAuditEvents } from "./audit";
 import { normalizeStoredJsonText } from "../utils/json";
 
@@ -370,12 +365,21 @@ export async function listTediRuntimeEventsForRouter(
 			compare: input.order ? compareCreatedAtId(input.order) : undefined,
 			limit: input.limit,
 		});
-	const runScoped = Boolean(input.runId || input.runIds);
-	const sqliteRunScoped = runScoped && coreStore(db) === "d1";
+	// D1 can choose a broad tedi/kind or organization scan when ORDER BY and
+	// LIMIT dominate the estimate. Pin the selective prefix for scoped reads.
+	let source: typeof tediRuntimeEvents | SQL = tediRuntimeEvents;
+	if (coreStore(db) === "d1") {
+		if (input.runId || input.runIds) {
+			source =
+				input.kind || (input.kinds && !input.order)
+					? sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_run_kind_created`
+					: sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_run_created`;
+		} else if (input.conversationId && input.kind) {
+			source = sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_conversation_kind_cursor`;
+		}
+	}
 	const conditions = [
-		sqliteRunScoped
-			? unindexedOrganizationId(input.organizationId)
-			: eq(tediRuntimeEvents.organizationId, input.organizationId),
+		eq(tediRuntimeEvents.organizationId, input.organizationId),
 		eq(tediRuntimeEvents.tediId, input.tediId),
 		...(input.conversationId
 			? [eq(tediRuntimeEvents.conversationId, input.conversationId)]
@@ -384,32 +388,17 @@ export async function listTediRuntimeEventsForRouter(
 		...(input.runIds
 			? [anyIds(db, tediRuntimeEvents.runId, [...new Set(input.runIds)])]
 			: []),
-		// A run read keeps kind out of index selection (see the predicate owner).
-		...(input.kind
-			? [
-					sqliteRunScoped
-						? unindexedKind(input.kind)
-						: eq(tediRuntimeEvents.kind, input.kind),
-				]
-			: []),
+		...(input.kind ? [eq(tediRuntimeEvents.kind, input.kind)] : []),
 		...(input.kinds
 			? [
-					sqliteRunScoped
-						? unindexedKindIn(input.kinds)
-						: // bound-params: kinds is a subset of the closed TediRuntimeEventKind enum
-							inArray(tediRuntimeEvents.kind, input.kinds),
+					// bound-params: kinds is a subset of the closed TediRuntimeEventKind enum
+					inArray(tediRuntimeEvents.kind, input.kinds),
 				]
 			: []),
 		...(input.since ? [gte(tediRuntimeEvents.createdAt, input.since)] : []),
 		...(input.before
 			? [
-					or(
-						lt(tediRuntimeEvents.createdAt, input.before.createdAt),
-						and(
-							eq(tediRuntimeEvents.createdAt, input.before.createdAt),
-							lt(tediRuntimeEvents.id, input.before.id),
-						),
-					)!,
+					sql`(${tediRuntimeEvents.createdAt}, ${tediRuntimeEvents.id}) < (${input.before.createdAt}, ${input.before.id})`,
 				]
 			: []),
 	];
@@ -424,11 +413,7 @@ export async function listTediRuntimeEventsForRouter(
 				[Key in keyof TediRuntimeEventRow]: SQL<TediRuntimeEventRow[Key]>;
 			},
 		)
-		.from(
-			sqliteRunScoped && input.runIds
-				? sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_run_created`
-				: tediRuntimeEvents,
-		)
+		.from(source)
 		.where(and(...conditions));
 	const ordered =
 		input.order === "asc"

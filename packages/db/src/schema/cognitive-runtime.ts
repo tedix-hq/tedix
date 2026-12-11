@@ -193,6 +193,14 @@ export const tediRuntimeEvents = sqliteTable(
 			table.conversationId,
 			table.createdAt,
 		),
+		// Seek directly to a conversation's events of one kind in cursor order.
+		index("idx_tedi_runtime_events_conversation_kind_cursor").on(
+			table.tediId,
+			table.conversationId,
+			table.kind,
+			table.createdAt,
+			table.id,
+		),
 		// Covering index for the hottest D1 query on the platform:
 		// `WHERE tedi_id=? AND run_id=? ORDER BY created_at DESC LIMIT ?`.
 		// Without created_at in the key, SQLite preferred

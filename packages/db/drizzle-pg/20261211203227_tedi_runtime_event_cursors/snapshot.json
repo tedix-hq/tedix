@@ -1,0 +1,87 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "06c45afa-5e32-482c-9af5-6b5bce16cac3",
+	"prevIds": ["d7aae07f-8b34-481a-9fe1-32d32d60502e"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_runtime_events",
+				"idx_tedi_runtime_events_conversation_kind_cursor"
+			],
+			"writes": [
+				"s|idx|public.idx_tedi_runtime_events_conversation_kind_cursor",
+				"n|idx|public.idx_tedi_runtime_events_conversation_kind_cursor",
+				"e|idx|public.idx_tedi_runtime_events_conversation_kind_cursor",
+				"n|rel|public.idx_tedi_runtime_events_conversation_kind_cursor"
+			],
+			"reads": [
+				"n|tbl|public.tedi_runtime_events",
+				"n|sch|public",
+				"n|col|public.tedi_runtime_events.tedi_id",
+				"n|col|public.tedi_runtime_events.conversation_id",
+				"n|col|public.tedi_runtime_events.kind",
+				"n|col|public.tedi_runtime_events.created_at",
+				"n|col|public.tedi_runtime_events.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_runtime_events",
+				"name": "idx_tedi_runtime_events_conversation_kind_cursor",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "tedi_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "conversation_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "kind",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		}
+	]
+}

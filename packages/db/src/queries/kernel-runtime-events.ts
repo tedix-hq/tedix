@@ -386,6 +386,8 @@ export async function listTediRuntimeEvents(
 	const order =
 		input.order === "asc" ? asc : input.order === "desc" ? desc : null;
 	const runScoped = Boolean(input.runId || input.runIds) && !input.runIdPrefix;
+	const useRunKindIndex =
+		runScoped && Boolean(input.kinds) && !order && coreStore(db) === "d1";
 	const conditions = [
 		...(input.organizationId
 			? [
@@ -405,14 +407,18 @@ export async function listTediRuntimeEvents(
 			: []),
 		...(input.kinds
 			? [
-					runScoped && coreStore(db) === "d1"
+					runScoped && coreStore(db) === "d1" && !useRunKindIndex
 						? unindexedKindIn(input.kinds)
 						: // bound-params: kinds is a subset of the closed TediRuntimeEventKind enum
 							inArray(tediRuntimeEvents.kind, input.kinds),
 				]
 			: []),
 	];
-	const indexedSet = input.runIds && coreStore(db) === "d1";
+	const source = useRunKindIndex
+		? sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_run_kind_created`
+		: input.runIds && coreStore(db) === "d1"
+			? sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_run_created`
+			: undefined;
 	const columns = getColumns(tediRuntimeEvents);
 	// A raw INDEXED BY source needs SQL projections, with the column decoders
 	// retained so JSON and numeric fields keep their row contract.
@@ -425,12 +431,8 @@ export async function listTediRuntimeEvents(
 		[K in keyof TediRuntimeEventRow]: SQL.Aliased<TediRuntimeEventRow[K]>;
 	};
 	const base = db
-		.select(indexedSet ? projection : columns)
-		.from(
-			indexedSet
-				? sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_run_created`
-				: tediRuntimeEvents,
-		)
+		.select(source ? projection : columns)
+		.from(source ?? tediRuntimeEvents)
 		.where(and(...conditions));
 	const query = order
 		? base.orderBy(

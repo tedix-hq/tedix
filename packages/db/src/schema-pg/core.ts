@@ -11222,6 +11222,13 @@ export const tediRuntimeEvents = pgTable(
 			t["conversationId"],
 			t["createdAt"],
 		),
+		index("idx_tedi_runtime_events_conversation_kind_cursor").on(
+			t["tediId"],
+			t["conversationId"],
+			t["kind"],
+			t["createdAt"],
+			t["id"],
+		),
 		index("idx_tedi_runtime_events_run_created").on(
 			t["tediId"],
 			t["runId"],

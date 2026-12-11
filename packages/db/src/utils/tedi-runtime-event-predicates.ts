@@ -15,18 +15,13 @@ import {
  * rows per call on 23 Oct 2026, the top D1 query by total time). A unary
  * plus keeps the filter but makes the term unusable for an index, which
  * leaves only the tedi-led indexes; with equal estimates SQLite keeps the
- * loop that satisfies more terms, the run index. `INDEXED BY` would need an
- * SQL source in FROM, which the router test fakes cannot dispatch on.
+ * loop that satisfies more terms, the run index.
  */
 export function unindexedOrganizationId(organizationId: string): SQL {
 	return sql`+${tediRuntimeEvents.organizationId} = ${sql.param(
 		organizationId,
 		tediRuntimeEvents.organizationId,
 	)}`;
-}
-
-export function unindexedKind(kind: TediRuntimeEventKind): SQL {
-	return sql`+${tediRuntimeEvents.kind} = ${sql.param(kind, tediRuntimeEvents.kind)}`;
 }
 
 /** Caller guarantees a non-empty subset of the closed kind enum. */
