@@ -875,7 +875,10 @@ function ComputerCard({
 	].filter(Boolean);
 
 	return (
-		<LayerCard data-computer={group.reporterId}>
+		<LayerCard
+			id={`computer-${group.reporterId}`}
+			data-computer={group.reporterId}
+		>
 			<LayerCardSecondary className="grid gap-3">
 				<div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
 					<div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">

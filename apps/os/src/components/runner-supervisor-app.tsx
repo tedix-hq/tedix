@@ -12,7 +12,7 @@ import {
 	formatPercent,
 	useOsFormattingPreferences,
 } from "@/lib/format";
-import { absoluteTime } from "@/lib/time";
+import { absoluteTime, formatDurationMs } from "@/lib/time";
 import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
 import { Badge } from "./kumo/badge";
 import { Button } from "./kumo/button";
@@ -614,7 +614,14 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 			/>
 			<TableSection
 				title="Live runs"
-				columns={["Work", "Machine", "Provider", "Model", "Routing decision"]}
+				columns={[
+					"Work",
+					"Machine",
+					"Elapsed",
+					"Provider",
+					"Model",
+					"Routing decision",
+				]}
 				empty={runs.isPending ? "Reading runs…" : "No active runs reported."}
 				rows={active.map((row) => ({
 					id: row.attempt.id,
