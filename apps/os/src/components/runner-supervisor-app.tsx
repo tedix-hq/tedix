@@ -33,6 +33,9 @@ import { RunnerThroughputPanel } from "./runner-throughput-panel";
 import { Text } from "./kumo/text";
 
 const EVENT_PAGE = 40;
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
 const MISSING_CLI_REPORT = Symbol();
 const MISSING_CLI_REPORT_TOOLTIP =
 	"this machine runs an older CLI that does not report this";
@@ -49,6 +52,15 @@ function memory(bytes: number | undefined) {
 	return bytes === undefined
 		? "Unknown"
 		: `${formatNumber(bytes / 1024 ** 3, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GiB`;
+}
+
+function resetsIn(iso: string, now: number) {
+	const ahead = Math.max(0, Date.parse(iso) - now);
+	if (ahead < HOUR_MS)
+		return `in ${formatNumber(Math.max(1, Math.round(ahead / MINUTE_MS)))} min`;
+	if (ahead < DAY_MS)
+		return `in ${formatNumber(Math.round(ahead / HOUR_MS))} h`;
+	return `in ${formatNumber(Math.round(ahead / DAY_MS))} d`;
 }
 
 function useSupervisorUpdates(refresh: () => Promise<unknown>) {
@@ -504,7 +516,16 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 				provider.allowanceLeftPercent == null || !quotaValid
 					? "Unknown"
 					: formatPercent(provider.allowanceLeftPercent / 100, 0),
-				quotaValid && provider.resetsAt ? absoluteTime(provider.resetsAt) : "—",
+				quotaValid && provider.resetsAt ? (
+					<time
+						dateTime={provider.resetsAt}
+						title={absoluteTime(provider.resetsAt)}
+					>
+						{resetsIn(provider.resetsAt, now)}
+					</time>
+				) : (
+					"—"
+				),
 				activePause ? (
 					<>
 						<Badge variant="warning">{pause}</Badge>{" "}
@@ -516,7 +537,9 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 					"Unavailable"
 				),
 				failure?.attempts
-					? `${formatPercent(failure.fastFailures / failure.attempts, 0)} (${failure.fastFailures}/${failure.attempts})`
+					? failure.fastFailures > 0
+						? `${formatPercent(failure.fastFailures / failure.attempts, 0)} (${failure.fastFailures}/${failure.attempts})`
+						: null
 					: "No sample",
 				runs.data ? `${activeCount}${runs.data.hasMore ? "+" : ""}` : "—",
 			],
