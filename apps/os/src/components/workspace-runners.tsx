@@ -1,3 +1,4 @@
+import { errorMessage } from "../lib/orpc-error";
 import { LinkBreak, PlugsConnected, Robot } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -96,7 +97,10 @@ function RunnerRow({
 				</Text>
 				{unlink.isError && (
 					<Text as="p" role="label" tone="error" className="m-0">
-						{unlink.error.message}
+						{errorMessage(
+							unlink.error,
+							"The runner could not be unlinked. Try again.",
+						)}
 					</Text>
 				)}
 			</div>

@@ -1,3 +1,4 @@
+import { errorMessage } from "../lib/orpc-error";
 import { CreateAppDialog } from "./create-app-dialog";
 import { CreateOutputAppDialog } from "./create-doc-app-dialog";
 import {
@@ -296,7 +297,12 @@ export function CreateDocumentDialog({
 					{create.isError && (
 						<Alert variant="destructive">
 							<AlertTitle>{label} not created</AlertTitle>
-							<AlertDescription>{create.error.message}</AlertDescription>
+							<AlertDescription>
+								{errorMessage(
+									create.error,
+									"It could not be created. Try again.",
+								)}
+							</AlertDescription>
 						</Alert>
 					)}
 					<DialogFooter>

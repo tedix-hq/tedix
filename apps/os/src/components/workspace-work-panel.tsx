@@ -1,3 +1,4 @@
+import { errorMessage } from "../lib/orpc-error";
 import { formatDateTime } from "@/lib/time";
 import { LinkSimple } from "@phosphor-icons/react";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
@@ -241,7 +242,12 @@ function ScheduleDialog({
 					</div>
 					{save.isError ? (
 						<div className="grid gap-2">
-							<Text tone="error">{save.error.message}</Text>
+							<Text tone="error">
+								{errorMessage(
+									save.error,
+									"Your changes could not be saved. Try again.",
+								)}
+							</Text>
 							<Button
 								type="button"
 								variant="secondary"
@@ -949,7 +955,12 @@ export function WorkspaceWorkPanel({
 						/>
 					) : null}
 					{attach.isError ? (
-						<Text tone="error">{attach.error?.message}</Text>
+						<Text tone="error">
+							{errorMessage(
+								attach.error,
+								"The project could not be attached. Try again.",
+							)}
+						</Text>
 					) : null}
 					{projectResults.isPending ? (
 						<LoadingArea

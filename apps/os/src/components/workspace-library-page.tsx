@@ -1,3 +1,4 @@
+import { errorMessage } from "../lib/orpc-error";
 import { WorkspaceMutedIcon } from "@/components/workspace-muted-icon";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { WorkspaceUnreadBadge } from "@/components/workspace-unread-badge";
@@ -223,7 +224,10 @@ export function WorkspaceLibraryPage({
 						<Alert variant="destructive">
 							<AlertTitle>Could not save favorite</AlertTitle>
 							<AlertDescription className="break-words">
-								{favorite.error.message}
+								{errorMessage(
+									favorite.error,
+									"The favorite could not be saved. Try again.",
+								)}
 							</AlertDescription>
 						</Alert>
 					) : null}
@@ -559,7 +563,12 @@ function ArchivedWorkspaces({
 			{restore.isError ? (
 				<Alert variant="destructive">
 					<AlertTitle>Could not restore the workspace</AlertTitle>
-					<AlertDescription>{restore.error.message}</AlertDescription>
+					<AlertDescription>
+						{errorMessage(
+							restore.error,
+							"The workspace could not be restored. Try again.",
+						)}
+					</AlertDescription>
 				</Alert>
 			) : null}
 			{restoredAt.size > 0 && visibleArchived.length === 0 ? (

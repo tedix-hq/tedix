@@ -1,3 +1,4 @@
+import { errorMessage } from "../lib/orpc-error";
 import { useContext, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -91,7 +92,7 @@ export function OfficeFilePreview({
 						status: "error",
 						message:
 							error instanceof Error
-								? error.message
+								? errorMessage(error, "The file could not be read.")
 								: "The file could not be read.",
 					});
 			}
@@ -196,7 +197,7 @@ function EditableCopy({
 			</Button>
 			<Text as="span" role="caption" tone={error ? "error" : "secondary"}>
 				{error
-					? `The copy could not be made. ${error.message}`
+					? `The copy could not be made. ${errorMessage(error, "Try again.")}`
 					: createdId && !pending
 						? `Saved as a Tedix ${KIND_LABEL[kind]} in this workspace.`
 						: `Saves a Tedix ${KIND_LABEL[kind]} you can edit. The upload stays as it is.`}

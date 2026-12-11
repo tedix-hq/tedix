@@ -1,3 +1,4 @@
+import { errorMessage } from "../lib/orpc-error";
 import { formatDateTime } from "@/lib/time";
 import {
 	Collapsible,
@@ -1250,7 +1251,12 @@ export function WorkspaceCalendarCoordinator({
 				{error && (
 					<Alert variant="destructive">
 						<AlertTitle>Calendar setup needs attention</AlertTitle>
-						<AlertDescription>{error.message}</AlertDescription>
+						<AlertDescription>
+							{errorMessage(
+								error,
+								"Calendar setup could not be loaded. Try again.",
+							)}
+						</AlertDescription>
 					</Alert>
 				)}
 			</CardContent>
