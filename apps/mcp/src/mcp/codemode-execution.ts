@@ -452,18 +452,25 @@ export function buildConnectPlatformGroup(
 	if (names.size === 0) return undefined;
 	return {
 		schemas: {},
-		fns: lazyRecord([...names], (name) => async (input) => {
-			const wrapped = recordFrom(input);
-			const target = mounts.resolve(wrapped?.organization);
-			const args = wrapped?.args === undefined ? {} : recordFrom(wrapped.args);
+		fns: lazyRecord([...names], (name) => async (...inputs: unknown[]) => {
+			const input = recordFrom(inputs[0]);
+			const wrapped = input && Object.hasOwn(input, "args");
+			const args = wrapped ? recordFrom(input.args) : input;
+			const argsPrototype = args && Object.getPrototypeOf(args);
 			if (
+				inputs.length !== 1 ||
 				!args ||
-				Object.keys(wrapped ?? {}).some(
-					(key) => key !== "organization" && key !== "args",
-				)
+				(argsPrototype !== Object.prototype && argsPrototype !== null) ||
+				(wrapped &&
+					Object.keys(input).some(
+						(key) => key !== "organization" && key !== "args",
+					))
 			) {
-				throw new Error("Pass platform tool arguments inside args.");
+				throw new Error(
+					`Pass one argument, for example tedix.${name}({ organization: "your-org", args: {} }).`,
+				);
 			}
+			const target = mounts.resolve(wrapped ? input.organization : undefined);
 			const binding = groups.get(target.namespace)?.fns[name];
 			if (!binding)
 				throw new Error("Tool is unavailable in the selected organization.");

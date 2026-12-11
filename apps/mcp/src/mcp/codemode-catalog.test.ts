@@ -255,6 +255,8 @@ describe("discover.search on a multi-organization surface", () => {
 		};
 		const switchedList = buildConnectPlatformGroup(switched, groups)!.fns
 			.list_records!;
+		expect(await switchedList({ beta: "bare" })).toBe("beta");
+		expect(beta).toHaveBeenLastCalledWith({ beta: "bare" });
 		expect(await switchedList({ args: { beta: "default" } })).toBe("beta");
 		expect(
 			await switchedList({
@@ -262,6 +264,19 @@ describe("discover.search on a multi-organization surface", () => {
 				args: { alpha: "explicit" },
 			}),
 		).toBe("alpha");
+		for (const inputs of [
+			[["not an object"]],
+			[new Date(0)],
+			[{ args: null }],
+			[{ args: {}, beta: "mixed" }],
+			[{ beta: "first" }, { beta: "second" }],
+		]) {
+			await expect(
+				Reflect.apply(switchedList, undefined, inputs),
+			).rejects.toThrow(
+				'tedix.list_records({ organization: "your-org", args: {} })',
+			);
+		}
 		const switchedCatalog = buildCatalogProvider(switched, undefined);
 		const defaultRows = await runSearch(switchedCatalog, "list records", 1, {
 			includeParameters: true,
