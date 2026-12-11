@@ -7,6 +7,7 @@ import type { BaseContext } from "../orpc";
 
 const mocks = vi.hoisted(() => ({
 	createWorkItem: vi.fn(),
+	getWorkItemBySourceIntentId: vi.fn(),
 	deleteFactsByRunId: vi.fn(),
 	deleteRunArtifacts: vi.fn(),
 	getOrganizationById: vi.fn(),
@@ -89,6 +90,7 @@ vi.mock("@tedix/db/queries/work-items/crud", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/work-items/crud")
 	>()),
 	createWorkItem: mocks.createWorkItem,
+	getWorkItemBySourceIntentId: mocks.getWorkItemBySourceIntentId,
 	listWorkItems: mocks.listWorkItems,
 	updateWorkItem: mocks.updateWorkItem,
 }));
@@ -1091,6 +1093,7 @@ describe("skill run failure alert work item", () => {
 		vi.clearAllMocks();
 		mocks.getSkillRun.mockResolvedValue(RUN);
 		mocks.createWorkItem.mockResolvedValue({ id: "wi-alert-1" });
+		mocks.getWorkItemBySourceIntentId.mockResolvedValue(null);
 		mocks.listWorkItems.mockResolvedValue({ data: [], total: 0 });
 		mocks.updateWorkItem.mockResolvedValue(undefined);
 		mocks.getOrganizationById.mockResolvedValue({
@@ -1112,7 +1115,7 @@ describe("skill run failure alert work item", () => {
 		});
 		await Promise.allSettled(waitUntilPromises);
 
-		// Dedup is the createWorkItem (orgId, sourceIntentId) upsert, not a
+		// Dedup is a sourceIntentId lookup before the insert.
 		// read-then-write pre-check.
 		expect(mocks.createWorkItem).toHaveBeenCalledTimes(1);
 		const [, params] = mocks.createWorkItem.mock.calls[0] as [
@@ -1151,26 +1154,20 @@ describe("skill run failure alert work item", () => {
 		);
 	});
 
-	it("converges a second reconcile of the same failed run on the same upsert key", async () => {
+	it("reuses the existing alert Work Item instead of inserting a duplicate", async () => {
+		mocks.getWorkItemBySourceIntentId.mockResolvedValue({ id: "wi-alert-1" });
 		const waitUntilPromises: Promise<unknown>[] = [];
 		const context = createContext(failedStatusFetch(), waitUntilPromises);
 		const client = createRouterClient(skillsContractRouter, { context });
 
 		await client.runWorkflowStatus({ runId: RUN.id });
 		await Promise.allSettled(waitUntilPromises);
-		await client.runWorkflowStatus({ runId: RUN.id });
-		await Promise.allSettled(waitUntilPromises);
 
-		// Each observation re-runs the upsert (refreshing metadata), but both
-		// carry the same deterministic sourceIntentId — one row, no duplicates.
-		expect(mocks.createWorkItem).toHaveBeenCalledTimes(2);
-		const intentIds = mocks.createWorkItem.mock.calls.map(
-			([, params]) => (params as Record<string, unknown>).sourceIntentId,
+		expect(mocks.getWorkItemBySourceIntentId).toHaveBeenCalledWith(
+			expect.anything(),
+			{ orgId: "org-1", sourceIntentId: FAILED_SOURCE_INTENT_ID },
 		);
-		expect(intentIds).toEqual([
-			FAILED_SOURCE_INTENT_ID,
-			FAILED_SOURCE_INTENT_ID,
-		]);
+		expect(mocks.createWorkItem).not.toHaveBeenCalled();
 	});
 
 	it("uses the durable error when a later observation omits its preview", async () => {

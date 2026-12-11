@@ -19,8 +19,10 @@ import {
 import {
 	getWorkItemById,
 	createWorkItem,
+	getWorkItemBySourceIntentId,
 } from "@tedix/db/queries/work-items/crud";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
+import { isUniqueConstraintError } from "../os-workspaces-shared";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";
 import {
@@ -441,12 +443,10 @@ function skillRunErrorClass(errorPreview: string | null): string {
  *
  * Idempotency/no-spam: the sourceIntentId is deterministic per
  * skill, and
- * `uniq_work_items_org_source_intent` makes (orgId, sourceIntentId) unique —
- * `createWorkItem` upserts on that key, so even racing reconciles that both
- * observe the failed transition converge on ONE row, ever. A repeat
- * observation refreshes metadata via the conflict-set, which never touches
- * `status`, so an operator's triage survives and a resolved item is never
- * reopened.
+ * `uniq_work_items_org_source_intent` makes (orgId, sourceIntentId) unique.
+ * `createWorkItem` is a plain insert, so an existing item is reused as-is (its
+ * status and an operator's triage survive; a resolved item is never reopened)
+ * and a racing insert that loses on the unique index is treated as reuse.
  *
  * Fail-soft: runs inside waitUntil with a catch at the call site — alerting
  * must never break reconciliation.
@@ -471,11 +471,7 @@ async function createSkillRunFailedWorkItem(
 	// Dedup key is per skill, not per run or error class: a skill that fails on a
 	// cron cadence (or with shifting error text) would otherwise mint many
 	// high-severity items. The latest error class lives in metadata.
-	// createWorkItem upserts on (orgId, sourceIntentId) — the conflict-set refreshes
-	// metadata + updatedAt on recurrence but never touches `status`, so all
-	// all failures of one skill converge on ONE row and an operator's triage
-	// survives. Precedent: upsertCronDarknessWorkItems (flywheel.ts). Dropping the
-	// prior existence pre-check is what lets a recurrence refresh (not skip) the row.
+	// All failures of one skill converge on ONE row; reuse it when it exists.
 	const errorClass = skillRunErrorClass(input.errorPreview);
 	const sourceIntentId = `skill-run-failed:${input.run.skillId}`;
 
@@ -505,37 +501,47 @@ async function createSkillRunFailedWorkItem(
 		skillSlug: input.run.skillSlug ?? null,
 		workflowInstanceId: input.run.workflowInstanceId ?? null,
 	};
-	await createWorkItem(context.db, {
-		id: crypto.randomUUID(),
+	const existing = await getWorkItemBySourceIntentId(context.db, {
 		orgId: input.orgId,
-		title: `Skill run failed: ${skillLabel}`,
-		description: [
-			`Skill workflow run ${input.run.id} failed unattended.`,
-			...(input.errorPreview ? [`Error: ${input.errorPreview}`] : []),
-			...(runUrl ? [`Run: ${runUrl}`] : []),
-		].join("\n"),
-		workKind: "incident",
-		priority: "high",
-		accountableOwnerType: input.run.tediId ? "tedi" : "system",
-		accountableOwnerId: input.run.tediId ?? "skills",
-		...workItemPurposeFor({
-			workClass: "incident",
-			now: new Date(input.observedAt),
-		}),
 		sourceIntentId,
-		provenance,
-		metadata: {
-			...provenance,
-			errorClass,
-			errorPreview: input.errorPreview,
-			// Refreshed each recurrence via the createWorkItem json_patch merge, so
-			// the single row always reflects the latest failing run.
-			lastRunId: input.run.id,
-			lastFailedAt: input.observedAt,
-			...(runUrl ? { runUrl } : {}),
-		},
-		createdAt: input.observedAt,
 	});
+	if (existing) return;
+	try {
+		await createWorkItem(context.db, {
+			id: crypto.randomUUID(),
+			orgId: input.orgId,
+			title: `Skill run failed: ${skillLabel}`,
+			description: [
+				`Skill workflow run ${input.run.id} failed unattended.`,
+				...(input.errorPreview ? [`Error: ${input.errorPreview}`] : []),
+				...(runUrl ? [`Run: ${runUrl}`] : []),
+			].join("\n"),
+			workKind: "incident",
+			priority: "high",
+			accountableOwnerType: input.run.tediId ? "tedi" : "system",
+			accountableOwnerId: input.run.tediId ?? "skills",
+			...workItemPurposeFor({
+				workClass: "incident",
+				now: new Date(input.observedAt),
+			}),
+			sourceIntentId,
+			provenance,
+			metadata: {
+				...provenance,
+				errorClass,
+				errorPreview: input.errorPreview,
+				// Refreshed each recurrence via the createWorkItem json_patch merge, so
+				// the single row always reflects the latest failing run.
+				lastRunId: input.run.id,
+				lastFailedAt: input.observedAt,
+				...(runUrl ? { runUrl } : {}),
+			},
+			createdAt: input.observedAt,
+		});
+	} catch (error) {
+		// A racing reconcile inserted the same source intent first: reuse it.
+		if (!isUniqueConstraintError(error)) throw error;
+	}
 }
 
 /**
