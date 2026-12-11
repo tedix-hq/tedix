@@ -12168,6 +12168,20 @@
 			"rpcEndpoint": "workItems/addRelation"
 		},
 		{
+			"name": "get_active_harness_version",
+			"remoteName": "get_active_harness_version",
+			"description": "Get this tedi's active harness version, if one is set.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {},
+				"required": []
+			},
+			"annotations": {
+				"readOnlyHint": true
+			},
+			"rpcEndpoint": "harness/getActiveHarnessVersion"
+		},
+		{
 			"name": "list_harness_versions",
 			"remoteName": "list_harness_versions",
 			"description": "List this tedi's harness versions, optionally filtered by promotion status or runtime kind.",

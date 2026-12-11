@@ -405,7 +405,7 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "harness",
-		argHint: "<traces|evals|versions|compare|promote>",
+		argHint: "<traces|evals|versions|active|compare|promote>",
 		surface: "gateway-recipe",
 		summary:
 			"List a tedi's traces and evals, or list, compare and promote versions",

@@ -44,6 +44,18 @@ const HARNESS_PROMOTE_SCHEMA: ToolInputJsonSchema = zodToToolInputJsonSchema(
 
 export const HARNESS_TOOLS: TediToolSpec[] = [
 	{
+		name: "get_active_harness_version",
+		remoteName: "get_active_harness_version",
+		description: "Get this tedi's active harness version, if one is set.",
+		inputSchema: withoutTediId(
+			zodToToolInputJsonSchema(
+				procedureInputSchema(harnessContract.getActiveHarnessVersion),
+			),
+		),
+		annotations: READ_ONLY,
+		rpcEndpoint: "harness/getActiveHarnessVersion",
+	},
+	{
 		name: "list_harness_versions",
 		remoteName: "list_harness_versions",
 		description:

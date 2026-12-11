@@ -1,5 +1,7 @@
 import { PromoteHarnessVersionOutputSchema } from "@tedix/api-contract/contracts/harness";
+import { HarnessVersionSchema } from "@tedix/api-contract/schemas/harness-version";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { z } from "zod";
 import { errorText } from "./format";
 import {
 	callGatewayTool,
@@ -26,6 +28,8 @@ export function harnessUsage(): string {
 		"",
 		"  tedix harness versions <tedi> [--limit <1-200>] [--json]",
 		"        Harness versions with promotion status, newest first.",
+		"  tedix harness active <tedi> [--json]",
+		"        The active harness version ID and promotion time.",
 		"  tedix harness compare <tedi> <version> [--base <version>] [--json]",
 		"        Component changes of <version> against --base (default: the active version).",
 		"  tedix harness promote <tedi> <version> [--json]",
@@ -173,6 +177,9 @@ const TOOLS = {
 } as const;
 
 const SLUG = /^[A-Za-z0-9_-]+$/;
+const ActiveHarnessOutputSchema = z.object({
+	version: HarnessVersionSchema.pick({ id: true, createdAt: true }).nullable(),
+});
 
 export async function runHarnessCommand(ctx: HarnessContext): Promise<number> {
 	const [verb, tedi, candidate] = ctx.positionals;
@@ -181,11 +188,12 @@ export async function runHarnessCommand(ctx: HarnessContext): Promise<number> {
 			verb !== "traces" &&
 			verb !== "evals" &&
 			verb !== "versions" &&
+			verb !== "active" &&
 			verb !== "compare" &&
 			verb !== "promote"
 		) {
 			throw new Error(
-				"Use tedix harness traces|evals|versions <tedi> or tedix harness compare|promote <tedi> <version>",
+				"Use tedix harness traces|evals|versions|active <tedi> or tedix harness compare|promote <tedi> <version>",
 			);
 		}
 		if (!tedi || !SLUG.test(tedi)) {
@@ -216,6 +224,38 @@ export async function runHarnessCommand(ctx: HarnessContext): Promise<number> {
 		}
 		if (ctx.base !== undefined) {
 			throw new Error("--base only applies to tedix harness compare");
+		}
+		if (verb === "active") {
+			if (ctx.positionals.length !== 2) {
+				throw new Error("Pass one tedi slug to tedix harness active <tedi>");
+			}
+			if (ctx.limit !== undefined) {
+				throw new Error("--limit does not apply to tedix harness active");
+			}
+			const value = await readGatewayProjection(
+				ctx.client,
+				`${namespace}.get_active_harness_version`,
+				{},
+			);
+			const parsed = ActiveHarnessOutputSchema.safeParse(value);
+			if (!parsed.success) {
+				throw new Error(
+					"The gateway returned an invalid active harness version response",
+				);
+			}
+			const { version } = parsed.data;
+			// The API creates the version when it becomes active.
+			const result = version
+				? { id: version.id, promotedAt: version.createdAt }
+				: null;
+			console.log(
+				ctx.json
+					? JSON.stringify(result, null, 2)
+					: result
+						? `Active version: ${result.id}\nPromoted at: ${result.promotedAt}`
+						: "No active harness version.",
+			);
+			return 0;
 		}
 		if (verb === "promote") {
 			if (!candidate || !SLUG.test(candidate) || ctx.positionals.length !== 3) {
