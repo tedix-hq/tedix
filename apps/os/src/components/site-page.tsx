@@ -39,6 +39,7 @@ import {
 import { CmsDomainManager } from "@/components/site-domain";
 import { SiteAgentReadiness } from "@/components/site-agent-readiness";
 import { SiteSearchConsole } from "@/components/site-search-console";
+import { SiteSitemapsIndexing } from "@/components/site-sitemaps-indexing";
 import { SiteImportRepository } from "@/components/site-import-repository";
 import { storeDeprovisionReceipt } from "@/components/site-delete-status";
 import { osApi, osSiteDeprovisionApi } from "@/lib/api";
@@ -627,6 +628,11 @@ export function SitePage({ siteId }: { siteId: string }) {
 						<PageSection>
 							<SectionTitle>Search Console</SectionTitle>
 							<SiteSearchConsole
+								appId={site.authoringAppId}
+								siteUrl={site.url}
+								canManage={canManage}
+							/>
+							<SiteSitemapsIndexing
 								appId={site.authoringAppId}
 								siteUrl={site.url}
 								canManage={canManage}
