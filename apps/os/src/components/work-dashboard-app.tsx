@@ -236,6 +236,7 @@ export function WorkDashboardApp({
 	};
 	const [now, setNow] = useState(() => Date.now());
 	const [showAllEpics, setShowAllEpics] = useState(false);
+	const [stuckReason, setStuckReason] = useState<string>();
 	useEffect(() => {
 		const timer = setInterval(() => setNow(Date.now()), 15_000);
 		return () => clearInterval(timer);
@@ -497,6 +498,20 @@ export function WorkDashboardApp({
 	const stuckRows = [...stuck.values()].sort((a, b) =>
 		(a.since ?? "9999").localeCompare(b.since ?? "9999"),
 	);
+	const stuckCounts = new Map<string, number>();
+	for (const row of stuckRows)
+		for (const { label } of row.reasons)
+			stuckCounts.set(label, (stuckCounts.get(label) ?? 0) + 1);
+	const stuckReasons = [...stuckCounts].sort(
+		([a, aCount], [b, bCount]) => bCount - aCount || a.localeCompare(b),
+	);
+	const selectedReason =
+		stuckReason && stuckCounts.has(stuckReason) ? stuckReason : undefined;
+	const filteredStuckRows = selectedReason
+		? stuckRows.filter((row) =>
+				row.reasons.some(({ label }) => label === selectedReason),
+			)
+		: stuckRows;
 
 	const shownLanded = landedRows.slice(0, LIST_LIMIT);
 	const shownLandedIds = shownLanded.map((row) => row.workItem.id);
@@ -760,11 +775,40 @@ export function WorkDashboardApp({
 
 			<section aria-labelledby="dash-stuck" className="grid gap-2">
 				<SectionTitle id="dash-stuck">Stuck ({stuckRows.length})</SectionTitle>
+				{stuckReasons.length > 0 && (
+					<div
+						role="group"
+						aria-label="Stuck reasons"
+						className="flex flex-wrap gap-2"
+					>
+						<Button
+							type="button"
+							size="sm"
+							variant={selectedReason ? "outline" : "secondary"}
+							aria-pressed={!selectedReason}
+							onClick={() => setStuckReason(undefined)}
+						>
+							All {stuckRows.length}
+						</Button>
+						{stuckReasons.map(([label, count]) => (
+							<Button
+								key={label}
+								type="button"
+								size="sm"
+								variant={selectedReason === label ? "secondary" : "outline"}
+								aria-pressed={selectedReason === label}
+								onClick={() => setStuckReason(label)}
+							>
+								{label} {count}
+							</Button>
+						))}
+					</div>
+				)}
 				{stuckRows.length === 0 ? (
 					<Text tone="secondary">Nothing is stuck here.</Text>
 				) : (
 					<ul className="grid gap-2">
-						{stuckRows.slice(0, LIST_LIMIT).map((row) => (
+						{filteredStuckRows.slice(0, LIST_LIMIT).map((row) => (
 							<Surface key={row.id} render={<li />} className="grid gap-1 p-3">
 								<WorkLink id={row.id} title={row.title} />
 								<div className="flex flex-wrap items-center gap-1">
@@ -798,9 +842,9 @@ export function WorkDashboardApp({
 						))}
 					</ul>
 				)}
-				{stuckRows.length > LIST_LIMIT && (
+				{filteredStuckRows.length > LIST_LIMIT && (
 					<Text tone="secondary" role="caption">
-						Showing the {LIST_LIMIT} stuck longest of {stuckRows.length}.
+						{`Showing the ${LIST_LIMIT} stuck longest of ${filteredStuckRows.length}.`}
 					</Text>
 				)}
 			</section>
