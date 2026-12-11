@@ -654,13 +654,6 @@ const worker = {
 			}
 		}
 
-		if (
-			request.method === "POST" &&
-			url.pathname === "/__internal/subscriptions/publish"
-		) {
-			return handleInternalSubscriptionPublish(request, env);
-		}
-
 		// skill-runtime reports a flow.watch run's terminal state here.
 		if (
 			request.method === "POST" &&
@@ -2282,22 +2275,29 @@ async function fetchWithCorrelation(
 ): Promise<Response> {
 	const traceId = requestTraceId(request.headers);
 	const traffic: { door?: PoppyDoorTraffic } = {};
-	const { withCoreStore, trackedExecutionContext, TRACKED_CLOSE_DELAY_MS } =
-		await import("@tedix/db/core-store/scope");
 	const route = `${request.method} ${new URL(request.url).pathname}`;
 	// The MCP handler owns SEP-414 body metadata; don't override it with a generated header.
 	const response = await correlatedErrorResponse(
 		await withD1Ledger(
 			route,
-			() =>
-				withCoreStore(
+			async () => {
+				// Publication forwards to the subscription object without querying the core store.
+				if (route === "POST /__internal/subscriptions/publish")
+					return handleInternalSubscriptionPublish(request, env);
+				const {
+					withCoreStore,
+					trackedExecutionContext,
+					TRACKED_CLOSE_DELAY_MS,
+				} = await import("@tedix/db/core-store/scope");
+				return withCoreStore(
 					env,
 					() =>
 						worker.fetch(request, env, trackedExecutionContext(ctx), traffic),
 					(promise) => ctx.waitUntil(promise),
 					TRACKED_CLOSE_DELAY_MS,
 					route,
-				),
+				);
+			},
 			{ analytics: { sink: env.D1_REQUESTS, worker: "tedix-mcp" } },
 		)
 			.then(formatGatewayAuthResponse)

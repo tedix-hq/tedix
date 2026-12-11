@@ -353,6 +353,12 @@ export class McpSubscriptionDurableObject {
 	}
 
 	async fetch(request: Request): Promise<Response> {
+		// App notifications fan out to live streams without querying the core store.
+		if (
+			request.method === "POST" &&
+			new URL(request.url).pathname === "/publish"
+		)
+			return this.handlePublish(request);
 		const { withCoreStore } = await import("@tedix/db/core-store/scope");
 		return withCoreStore(
 			this.env,
@@ -425,10 +431,6 @@ export class McpSubscriptionDurableObject {
 				});
 			}
 		}
-		if (url.pathname.endsWith("/publish")) {
-			return this.handlePublish(request);
-		}
-
 		let input: SubscriptionRequest;
 		try {
 			input = (await request.json()) as SubscriptionRequest;

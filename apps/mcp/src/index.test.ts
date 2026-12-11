@@ -8,8 +8,9 @@ import { createMcpServer } from "@tedix/mcp-shared/server";
 import { mountMcp } from "@tedix/mcp-shared/transport";
 import { NATIVE_CATALOG_TOOLS } from "./mcp/native-catalog-tools";
 import { describe, expect, it, vi } from "vite-plus/test";
-import worker from "./index";
+import worker, { InternalEntrypoint } from "./index";
 import { handleMcpRequest } from "./mcp-request";
+import { McpSubscriptionDurableObject } from "./subscriptions";
 import {
 	resolveAihM2mClientScopeContext,
 	resolveHumanMcpSelection,
@@ -52,6 +53,60 @@ function createEnv(overrides: Record<string, unknown> = {}) {
 		...overrides,
 	} as unknown as CloudflareEnv;
 }
+
+it("delivers an internal tool-list change while the core store is unavailable", async () => {
+	const env = createEnv();
+	const subscription = new McpSubscriptionDurableObject(
+		{} as DurableObjectState,
+		env,
+	);
+	const stream = await subscription.fetch(
+		new Request("https://mcp-subscriptions.internal/listen", {
+			method: "POST",
+			body: JSON.stringify({
+				requestId: 7,
+				params: { notifications: { toolsListChanged: true } },
+				mcpUrl: "https://mcp.example.test/mcp",
+				authHeaders: {},
+				corsOrigin: "https://client.example.test",
+			}),
+		}),
+	);
+	const reader = stream.body?.getReader();
+	if (!reader) throw new Error("Missing subscription stream");
+	try {
+		await reader.read(); // Subscription acknowledgement
+		Object.assign(env, {
+			CORE_STORE: "postgres", // No connection configured after the stream opens.
+			MCP_SUBSCRIPTIONS: {
+				getByName: () => ({
+					fetch: (url: string, init: RequestInit) =>
+						subscription.fetch(new Request(url, init)),
+				}),
+			},
+		});
+		const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
+		const request = () =>
+			new Request("https://mcp/__internal/subscriptions/publish", {
+				method: "POST",
+				headers: { "X-Service-Binding": "true" },
+				body: JSON.stringify({
+					appId: "app-fixture",
+					method: "notifications/tools/list_changed",
+				}),
+			});
+		expect((await worker.fetch(request(), env, ctx)).status).toBe(403);
+		const response = await new InternalEntrypoint(ctx, env).fetch(request());
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({ ok: true, delivered: 1 });
+		const { value } = await reader.read();
+		expect(new TextDecoder().decode(value)).toContain(
+			'"method":"notifications/tools/list_changed"',
+		);
+	} finally {
+		await reader.cancel();
+	}
+});
 
 describe("hybrid MCP first authorization", () => {
 	const resource = "https://hybrid.mcp.tedix.dev/mcp";
