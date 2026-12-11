@@ -783,9 +783,7 @@ function PendingToolReviews({ appId }: { appId: string }) {
 	});
 	if (reviews.isError) {
 		return (
-			<AppTabError title="Held tool changes are unavailable" query={reviews}>
-				{reviews.error.message}
-			</AppTabError>
+			<AppTabError title="Held tool changes are unavailable" query={reviews} />
 		);
 	}
 	const data = reviews.data;
@@ -993,9 +991,7 @@ function AppToolInventory({
 				/>
 				{tools.isPending && <AppTabLoading label="Loading tools" />}
 				{tools.isError && (
-					<AppTabError title="Tools are unavailable" query={tools}>
-						{tools.error.message}
-					</AppTabError>
+					<AppTabError title="Tools are unavailable" query={tools} />
 				)}
 				{/*
 				 * One empty state, two claims. Only the unfiltered branch may say the
@@ -1090,9 +1086,7 @@ function AppToolInventory({
 				/>
 				{gateway.isPending && <AppTabLoading label="Loading gateway preview" />}
 				{gateway.isError && (
-					<AppTabError title="Gateway preview is unavailable" query={gateway}>
-						{gateway.error.message}
-					</AppTabError>
+					<AppTabError title="Gateway preview is unavailable" query={gateway} />
 				)}
 				{gateway.data && (
 					<>
@@ -1235,9 +1229,7 @@ function AppAdapters({
 			/>
 			{adapters.isPending && <AppTabLoading label="Loading adapters" />}
 			{adapters.isError && (
-				<AppTabError title="Adapters are unavailable" query={adapters}>
-					{adapters.error.message}
-				</AppTabError>
+				<AppTabError title="Adapters are unavailable" query={adapters} />
 			)}
 			{adapters.data && adapterRows.length === 0 && (
 				<AppTabEmpty

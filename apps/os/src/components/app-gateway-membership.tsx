@@ -8,6 +8,7 @@ import { Switch } from "@/components/kumo/switch";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { APPS_MANAGE_DENIED_REASON } from "@/lib/app-permissions";
 import {
 	appGatewayMembershipQueryOptions,
@@ -104,7 +105,12 @@ export function AppGatewayMembership({
 				) : null}
 				{mutation.isError && (
 					<Alert variant="destructive">
-						<AlertDescription>{mutation.error.message}</AlertDescription>
+						<AlertDescription>
+							{errorMessage(
+								mutation.error,
+								"The gateway setting could not be saved.",
+							)}
+						</AlertDescription>
 					</Alert>
 				)}
 				<Text as="p" role="body" tone="secondary">

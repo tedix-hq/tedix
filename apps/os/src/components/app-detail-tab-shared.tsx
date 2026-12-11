@@ -86,7 +86,7 @@ export function AppTabError({
 	query,
 }: {
 	title: string;
-	children: ReactNode;
+	children?: ReactNode;
 	query: ReadQuery;
 }) {
 	return (

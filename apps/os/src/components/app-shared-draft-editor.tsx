@@ -11,6 +11,7 @@ import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { useCollabDoc } from "@/lib/use-collab-doc";
 
@@ -179,7 +180,7 @@ export function AppSharedDraftEditor({
 			)}
 			{save.error && (
 				<Text as="p" role="label" tone="error">
-					{save.error.message}
+					{errorMessage(save.error, "The shared draft could not be saved.")}
 				</Text>
 			)}
 			<Button

@@ -62,6 +62,7 @@ vi.mock("@/components/app-detail", () => ({
 vi.mock("@/components/kumo/toast", () => ({
 	toast: { success: vi.fn(), error: vi.fn() },
 }));
+import { toast } from "@/components/kumo/toast";
 import { AppSettingsPage } from "./app-settings-page";
 
 const APP_ID = "11111111-1111-4111-8111-111111111111";
@@ -160,6 +161,19 @@ beforeEach(() => {
 afterEach(async () => {
 	for (const cleanup of cleanups.splice(0)) await cleanup();
 	vi.unstubAllGlobals();
+});
+
+it("shows a readable message when saving app settings fails", async () => {
+	api.update.mockRejectedValue(new Error("Malformed Orpc Error Response"));
+	const { host } = await mount();
+	await changeName(host);
+	await act(async () => save(host).click());
+	await settles(() =>
+		expect(toast.error).toHaveBeenCalledWith(
+			"The app settings could not be saved.",
+		),
+	);
+	expect(input(host, "Name").value).toBe("Updated app");
 });
 
 it("lists and publishes config versions without discarding General edits", async () => {

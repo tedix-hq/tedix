@@ -62,6 +62,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	osQueryKeys,
 	TEDI_ROSTER_LIMIT,
@@ -129,7 +130,7 @@ export function AppTediAssignments({ appId }: { appId: string }) {
 			toast.success("Tedi assigned to app");
 		},
 		onError: (error) => {
-			toast.error(error.message || "Failed to assign tedi");
+			toast.error(errorMessage(error, "The tedi could not be assigned."));
 		},
 	});
 	const assignmentForm = useZodForm({
@@ -184,7 +185,9 @@ export function AppTediAssignments({ appId }: { appId: string }) {
 			toast.success("Assignment role updated");
 		},
 		onError: (error) => {
-			toast.error(error.message || "Failed to update role");
+			toast.error(
+				errorMessage(error, "The assignment role could not be updated."),
+			);
 		},
 	});
 

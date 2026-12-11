@@ -117,9 +117,7 @@ export function AppContentPage() {
 		},
 		onError: (error) => {
 			toast.error(
-				error instanceof Error
-					? error.message
-					: "Failed to update sync interval",
+				errorMessage(error, "The sync interval could not be updated."),
 			);
 		},
 	});
@@ -168,9 +166,7 @@ export function AppContentPage() {
 			toast.success("Re-ingestion started for all sources");
 		},
 		onError: (error) => {
-			toast.error(
-				error instanceof Error ? error.message : "Failed to start ingestion",
-			);
+			toast.error(errorMessage(error, "Ingestion could not be started."));
 		},
 	});
 
@@ -334,9 +330,7 @@ function SourceRow({
 			toast.success("Ingestion started");
 		},
 		onError: (error) => {
-			toast.error(
-				error instanceof Error ? error.message : "Failed to start ingestion",
-			);
+			toast.error(errorMessage(error, "Ingestion could not be started."));
 		},
 	});
 
@@ -533,9 +527,7 @@ function AddSourceDialog({
 			form.reset();
 		},
 		onError: (error) => {
-			toast.error(
-				error instanceof Error ? error.message : "Failed to add source",
-			);
+			toast.error(errorMessage(error, "The source could not be added."));
 		},
 	});
 
@@ -624,7 +616,10 @@ function AddSourceDialog({
 					{addMutation.isError ? (
 						<Alert variant="destructive">
 							<AlertDescription>
-								{addMutation.error.message || "Failed to add source"}
+								{errorMessage(
+									addMutation.error,
+									"The source could not be added.",
+								)}
 							</AlertDescription>
 						</Alert>
 					) : null}

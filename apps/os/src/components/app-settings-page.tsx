@@ -318,9 +318,7 @@ function AppDetailsForm({ app, canManage }: { app: App; canManage: boolean }) {
 			toast.success("App updated");
 		},
 		onError: (error) => {
-			toast.error(
-				error instanceof Error ? error.message : "Failed to update app",
-			);
+			toast.error(errorMessage(error, "The app settings could not be saved."));
 		},
 	});
 

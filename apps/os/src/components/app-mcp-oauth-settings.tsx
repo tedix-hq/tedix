@@ -55,6 +55,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 
 // =============================================================================
@@ -827,7 +828,10 @@ export function McpOAuthSettings({
 			{updateMutation.isError && (
 				<Alert variant="destructive">
 					<AlertDescription>
-						Failed to save: {updateMutation.error?.message ?? "Unknown error"}
+						{errorMessage(
+							updateMutation.error,
+							"MCP settings could not be saved.",
+						)}
 					</AlertDescription>
 				</Alert>
 			)}
