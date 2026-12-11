@@ -455,49 +455,51 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 	// filtered set. This used to prefetch 1,000 rows and filter/page them in
 	// memory, which made `total` the window size and hid every row older than
 	// the newest 1,000 of its disposition from `idPrefix`.
-	const { data, total, readiness, readinessCounts } = await readWorkListPage(
-		context.db,
-		{
-			orgId,
-			disposition: input?.disposition,
-			excludeDisposition: input?.excludeDisposition,
-			executor: input?.executor,
-			executorType: input?.executorType,
-			dispatchReadyOnly: input?.dispatchReadyOnly,
-			workKind: input?.workKind,
-			projectId: input?.projectId,
-			epicId: input?.epicId,
-			objectiveId: input?.objectiveId,
-			workClass: input?.workClass,
-			accountableOwnerId: input?.accountableOwnerId,
-			objectiveLinked: input?.objectiveLinked,
-			parentWorkItemId: input?.parentWorkItemId,
-			idPrefix: input?.idPrefix,
-			titleContains: input?.titleContains,
-			priority: input?.priority,
-			customerVisiblePreFilter: input?.customerVisibleOnly,
-			mattersThrough: input?.mattersThrough,
-			needsProject: input?.needsProject,
-			awaitingApprovalBy:
-				input?.awaitingApprovalBy === "me"
-					? context.authType === "user" && context.user?.sub
-						? context.user.sub
-						: // No person is calling, so nothing waits for "me".
-							"-"
-					: input?.awaitingApprovalBy,
-			changedSince: input?.changedSince,
-			changedUntil: input?.changedUntil,
-			openOrFinishedSince: input?.openOrFinishedSince,
-			sortBy: input?.sortBy,
-			limit,
-			offset,
-		},
-		{
-			filter: input?.readiness,
-			rows: input?.includeReadiness === true || input?.readiness !== undefined,
-			counts: input?.includeReadiness === true,
-		},
-	);
+	const { data, total, readiness, readinessCounts, readyByProject } =
+		await readWorkListPage(
+			context.db,
+			{
+				orgId,
+				disposition: input?.disposition,
+				excludeDisposition: input?.excludeDisposition,
+				executor: input?.executor,
+				executorType: input?.executorType,
+				dispatchReadyOnly: input?.dispatchReadyOnly,
+				workKind: input?.workKind,
+				projectId: input?.projectId,
+				objectiveId: input?.objectiveId,
+				workClass: input?.workClass,
+				accountableOwnerId: input?.accountableOwnerId,
+				objectiveLinked: input?.objectiveLinked,
+				parentWorkItemId: input?.parentWorkItemId,
+				idPrefix: input?.idPrefix,
+				titleContains: input?.titleContains,
+				priority: input?.priority,
+				customerVisiblePreFilter: input?.customerVisibleOnly,
+				mattersThrough: input?.mattersThrough,
+				needsProject: input?.needsProject,
+				awaitingApprovalBy:
+					input?.awaitingApprovalBy === "me"
+						? context.authType === "user" && context.user?.sub
+							? context.user.sub
+							: // No person is calling, so nothing waits for "me".
+								"-"
+						: input?.awaitingApprovalBy,
+				changedSince: input?.changedSince,
+				changedUntil: input?.changedUntil,
+				openOrFinishedSince: input?.openOrFinishedSince,
+				sortBy: input?.sortBy,
+				limit,
+				offset,
+			},
+			{
+				filter: input?.readiness,
+				rows:
+					input?.includeReadiness === true || input?.readiness !== undefined,
+				counts: input?.includeReadiness === true,
+				groupReadyByProject: input?.groupReadyByProject,
+			},
+		);
 	// Who holds each row, in one extra org-scoped read rather than a join —
 	// see listLiveWorkAttemptHolders for why a join here is a D1 hazard. A row
 	// with no live Attempt gets an explicit null so "nobody holds this" is
@@ -566,6 +568,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 			hasMore: offset + data.length < total,
 		},
 		...(readinessCounts ? { readinessCounts } : {}),
+		...(readyByProject ? { readyByProject } : {}),
 	};
 });
 

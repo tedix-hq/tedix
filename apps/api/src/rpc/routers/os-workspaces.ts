@@ -571,20 +571,25 @@ const workApps = readOs.gadgets.workApps.handler(async ({ input, context }) => {
 	const { resolveOsWorkspaceViewer } =
 		await import("../../services/os-workspace-visibility");
 	const viewer = await resolveOsWorkspaceViewer(context);
-	const rows = input.sidebar
-		? await listOsWorkApps(
-				queryDb(context),
-				requireOrgId(context),
-				viewer,
-				input.limit + 1,
-				{ sidebar: input.sidebar },
-			)
-		: await readWorkApps(
-				queryDb(context),
-				requireOrgId(context),
-				viewer,
-				input.limit + 1,
-			);
+	const rows =
+		input.sidebar || input.projectDashboardsInWorkspace
+			? await listOsWorkApps(
+					queryDb(context),
+					requireOrgId(context),
+					viewer,
+					input.limit + 1,
+					{
+						sidebar: input.sidebar,
+						workspaceId: input.projectDashboardsInWorkspace,
+						projectDashboards: !!input.projectDashboardsInWorkspace,
+					},
+				)
+			: await readWorkApps(
+					queryDb(context),
+					requireOrgId(context),
+					viewer,
+					input.limit + 1,
+				);
 	return {
 		items: rows.slice(0, input.limit).map((row) => ({
 			gadget: mapGadget(row.gadget),

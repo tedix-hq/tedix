@@ -22,12 +22,14 @@ export async function readWorkListPage(
 		rows: boolean;
 		counts: boolean;
 		reasonCounts?: boolean;
+		groupReadyByProject?: boolean;
 	},
 ) {
 	const observedAt = new Date().toISOString();
 	const { limit, offset, ...filters } = options;
 	const scan =
-		request.filter || (request.counts && offset === 0)
+		request.filter ||
+		((request.counts || request.groupReadyByProject) && offset === 0)
 			? await scanWorkListReadiness(db, filters, observedAt)
 			: undefined;
 	let readinessCounts;
@@ -37,6 +39,23 @@ export async function readWorkListPage(
 			? { ...totals, notReadyByReason }
 			: totals;
 	}
+	const projectCounts = new Map<string | null, number>();
+	if (request.groupReadyByProject && scan && offset === 0) {
+		for (const { item, readiness } of scan.rows) {
+			if (readiness.ready)
+				projectCounts.set(
+					item.projectId,
+					(projectCounts.get(item.projectId) ?? 0) + 1,
+				);
+		}
+	}
+	const readyByProject =
+		request.groupReadyByProject && readinessCounts
+			? Array.from(projectCounts, ([projectId, ready]) => ({
+					projectId,
+					ready,
+				}))
+			: undefined;
 	if (request.filter && scan) {
 		const ready = request.filter === "ready";
 		const matching = scan.rows.filter((row) => row.readiness.ready === ready);
@@ -45,6 +64,7 @@ export async function readWorkListPage(
 			total: matching.length,
 			readiness: new Map(scan.rows.map((row) => [row.item.id, row.readiness])),
 			readinessCounts,
+			readyByProject,
 		};
 	}
 	const page = await listWorkItemsPage(db, options);
@@ -65,5 +85,5 @@ export async function readWorkListPage(
 			observedAt,
 		}))
 			readiness.set(id, row);
-	return { ...page, readiness, readinessCounts };
+	return { ...page, readiness, readinessCounts, readyByProject };
 }

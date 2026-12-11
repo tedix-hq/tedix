@@ -346,6 +346,12 @@ export const workItemsContract = oc
 							),
 						dispatchReadyOnly: z.boolean().optional(),
 						readiness: WorkListReadinessFilterSchema.optional(),
+						groupReadyByProject: z
+							.literal(true)
+							.optional()
+							.describe(
+								"On the first page, include readiness counts and break down the ready count by project.",
+							),
 						includeReadiness: z
 							.boolean()
 							.optional()
@@ -458,6 +464,17 @@ export const workItemsContract = oc
 					data: z.array(WorkItemListRowSchema),
 					pagination: PaginationMetaSchema,
 					readinessCounts: WorkListReadinessCountsSchema.optional(),
+					readyByProject: z
+						.array(
+							z.object({
+								projectId: z.uuid().nullable(),
+								ready: z.number().int().positive(),
+							}),
+						)
+						.optional()
+						.describe(
+							"The ready count broken down by project from the same readiness scan.",
+						),
 				}),
 			),
 

@@ -7,9 +7,10 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
-import type {
-	WorkDashboardConfig,
-	WorkDashboardScope,
+import {
+	workDashboardSettings,
+	type WorkDashboardConfig,
+	type WorkDashboardScope,
 } from "@tedix/api-contract/schemas/os-work-dashboard";
 import type { WorkMapSignalKind } from "@tedix/api-contract/schemas/work-map";
 import { useNavigate, useSearch } from "@tanstack/react-router";
@@ -26,6 +27,7 @@ import { workPrincipalTooltip, workStatusDetail } from "@/lib/work-display";
 import {
 	osQuery,
 	projectListQueryOptions,
+	workDashboardReadyQueryOptions,
 	workItemsReadinessQueryOptions,
 	workMapQueryOptions,
 } from "@/lib/os-query-options";
@@ -38,6 +40,7 @@ import { workRefreshOptions } from "@/lib/work-refresh";
 import { DecisionDeckApp } from "./decision-deck-app";
 import { useWorkPrincipalNames } from "./work-operations-shared";
 import { WorkListSkeleton, WorkReadFailure } from "./work-surface-primitives";
+import { WorkDashboardAreas } from "./work-dashboard-areas";
 
 const REFRESH_MS = 30_000;
 const OPEN_STAGES = [
@@ -121,6 +124,7 @@ type RecoverySignal =
 type Stuck = {
 	id: string;
 	title: string;
+	projectId: string | null;
 	reasons: { label: string; detail?: string }[];
 	since: string | null;
 	tries: number | null;
@@ -251,6 +255,19 @@ export function WorkDashboardApp({
 		return () => clearInterval(timer);
 	}, []);
 	const poll = { ...workRefreshOptions, refetchInterval: REFRESH_MS };
+	const organizationScope = scope.kind === "organization";
+	const ready = useQuery({
+		...workDashboardReadyQueryOptions(),
+		...poll,
+		enabled: organizationScope,
+	});
+	const areaApps = useQuery({
+		...osQuery.osWorkspaces.gadgets.workApps.queryOptions({
+			input: { limit: 200, projectDashboardsInWorkspace: workspaceId },
+		}),
+		...poll,
+		enabled: organizationScope && !!workspaceId,
+	});
 
 	const map = useQuery({
 		...workMapQueryOptions(config.stalledAfterHours),
@@ -464,13 +481,14 @@ export function WorkDashboardApp({
 		!agentChoice || agentOf.get(id) === agentChoice;
 	const stuck = new Map<string, Stuck>();
 	const addStuck = (
-		item: { id: string; title: string },
+		item: { id: string; title: string; projectId: string | null },
 		reason: { label: string; detail?: string },
 		since: string | null,
 	) => {
 		const row = stuck.get(item.id) ?? {
 			id: item.id,
 			title: item.title,
+			projectId: item.projectId,
 			reasons: [],
 			since,
 			tries: tries.get(item.id) ?? null,
@@ -540,20 +558,23 @@ export function WorkDashboardApp({
 	);
 
 	const queries = [map, cases, running, recent, landed, recovery];
-	const failed = queries.find((query) => query.isError);
+	const dashboardQueries = [
+		...queries,
+		...(organizationScope ? [ready] : []),
+		...(organizationScope && workspaceId ? [areaApps] : []),
+		...(shownLandedIds.length > 0 ? [landedReadiness] : []),
+	];
+	const failed = dashboardQueries.find((query) => query.isError);
 	const lastReadAt = Math.max(
 		0,
-		...[...queries, landedReadiness].map((query) => query.dataUpdatedAt),
+		...dashboardQueries.map((query) => query.dataUpdatedAt),
 	);
-	const refreshing = [...queries, landedReadiness].some(
-		(query) => query.isFetching,
-	);
+	const refreshing = dashboardQueries.some((query) => query.isFetching);
 	const queryClient = useQueryClient();
 	const finishedOptions = finishedWorkQueryOptions(scope, now);
 	const refreshAll = () =>
 		Promise.all([
-			...queries.map((query) => query.refetch()),
-			...(shownLandedIds.length > 0 ? [landedReadiness.refetch()] : []),
+			...dashboardQueries.map((query) => query.refetch()),
 			queryClient.refetchQueries({
 				queryKey: finishedOptions.queryKey,
 				exact: true,
@@ -561,6 +582,23 @@ export function WorkDashboardApp({
 		]);
 	if (queries.some((query) => query.isPending))
 		return <WorkListSkeleton rows={6} label="Reading live Work" />;
+
+	const projectNames = new Map(
+		map.data?.projects.map((project) => [project.id, project.name]),
+	);
+	const areas = (areaApps.data?.items ?? []).flatMap(
+		({ gadget, currentRevision }) => {
+			const areaScope = workDashboardSettings(currentRevision.manifest)?.scope;
+			if (areaScope?.kind !== "project") return [];
+			return [
+				{
+					projectId: areaScope.projectId,
+					name: projectNames.get(areaScope.projectId) ?? gadget.name,
+					href: `/workspace/${gadget.workspaceId}?workpiece=gadget:${gadget.id}&pane=workpiece`,
+				},
+			];
+		},
+	);
 
 	return (
 		<div className="grid min-w-0 gap-6 p-4" data-work-dashboard={scope.kind}>
@@ -589,7 +627,7 @@ export function WorkDashboardApp({
 				<WorkReadFailure
 					title="Part of this dashboard could not be read"
 					error={failed.error}
-					onRetry={() => Promise.all(queries.map((query) => query.refetch()))}
+					onRetry={refreshAll}
 				/>
 			)}
 
@@ -610,12 +648,39 @@ export function WorkDashboardApp({
 				</select>
 			</label>
 
-			<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+			<div
+				className={
+					organizationScope
+						? "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
+						: "grid grid-cols-2 gap-3 sm:grid-cols-4"
+				}
+			>
+				{organizationScope && (
+					<Tile
+						label={
+							agentChoice ? "Ready to start (all agents)" : "Ready to start"
+						}
+						value={ready.data?.count}
+					/>
+				)}
 				<Tile label="Running now" value={runningRows.length} />
 				<Tile label="Stuck" value={stuckRows.length} tone="warning" />
 				<Tile label="Landed, not checked" value={landedRows.length} />
 				<Tile label="Open work groups" value={epicTotal} />
 			</div>
+
+			{organizationScope && areaApps.data && (
+				<WorkDashboardAreas
+					areas={areas}
+					areasTruncated={areaApps.data.truncated}
+					readyForAllAgents={!!agentChoice}
+					ready={ready.data?.byProject}
+					readyTruncated={ready.data?.truncated}
+					running={runningRows.map((row) => row.workItem)}
+					stuck={stuckRows}
+					landed={landedRows.map((row) => row.workItem)}
+				/>
+			)}
 
 			<section aria-labelledby="dash-needs-you" className="grid gap-2">
 				<SectionTitle id="dash-needs-you">Needs you</SectionTitle>
@@ -1019,7 +1084,7 @@ function Tile({
 	tone,
 }: {
 	label: string;
-	value: number;
+	value: number | undefined;
 	tone?: "warning";
 }) {
 	return (
@@ -1029,9 +1094,13 @@ function Tile({
 			</Text>
 			<Text
 				role="metric"
-				className={tone && value > 0 ? "text-kumo-warning" : undefined}
+				className={
+					tone && value !== undefined && value > 0
+						? "text-kumo-warning"
+						: undefined
+				}
 			>
-				{value}
+				{value === undefined ? "—" : formatCount(value)}
 			</Text>
 		</Surface>
 	);

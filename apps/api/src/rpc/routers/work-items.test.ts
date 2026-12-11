@@ -1646,6 +1646,37 @@ describe("bounded CLI projections using owning D1 reads", () => {
 		const plain = await c.listCliProjection({ view: "board" });
 		expect(plain.data[0]).not.toHaveProperty("readiness");
 	});
+	it("groups the total ready count by project before paging", async () => {
+		const objectiveId = "00000000-0000-4000-8000-000000000020";
+		const projectId = "00000000-0000-4000-8000-000000000030";
+		for (const [index, project] of [
+			projectId,
+			projectId,
+			undefined,
+		].entries()) {
+			seed({
+				id: `00000000-0000-4000-8000-00000000003${index + 1}`,
+				disposition: "accepted",
+				workClass: "objective",
+				objectiveId,
+				projectId: project,
+			});
+		}
+		const result = await projectionClient().list({
+			disposition: "accepted",
+			readiness: "ready",
+			groupReadyByProject: true,
+			limit: 1,
+		});
+		expect(result.data).toHaveLength(1);
+		expect(result.readinessCounts?.ready).toBe(3);
+		expect(result.readyByProject).toEqual(
+			expect.arrayContaining([
+				{ projectId, ready: 2 },
+				{ projectId: null, ready: 1 },
+			]),
+		);
+	});
 	it("retains org and scope refusals instead of returning empty data", async () => {
 		const id = "00000000-0000-4000-8000-000000000009";
 		seed({ id, orgId: "00000000-0000-4000-8000-000000000099" });

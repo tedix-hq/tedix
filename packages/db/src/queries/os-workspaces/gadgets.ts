@@ -10,6 +10,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
+import { APP_RUNTIME_ENTRY } from "@tedix/api-contract/schemas/os-app-runtime";
 import { coreTable } from "../../core-store/client";
 import {
 	booleanValue,
@@ -709,7 +710,11 @@ export async function listOsWorkApps(
 	organizationId: string,
 	viewer: OsWorkspaceViewer,
 	limit: number,
-	filter: { workspaceId?: string; sidebar?: string } = {},
+	filter: {
+		workspaceId?: string;
+		sidebar?: string;
+		projectDashboards?: boolean;
+	} = {},
 ) {
 	const { workspaceId, sidebar } = filter;
 	const osGadgets = coreTable(db, d1OsGadgets);
@@ -719,6 +724,23 @@ export async function listOsWorkApps(
 		coreStore(db) === "postgres"
 			? sql`(${osGadgetRevisions.manifest}::jsonb #>> '{navigation,sidebar}')`
 			: jsonRead(db, osGadgetRevisions.manifest, ["navigation", "sidebar"]);
+	const manifest =
+		coreStore(db) === "postgres"
+			? sql`(${osGadgetRevisions.manifest}::jsonb)`
+			: osGadgetRevisions.manifest;
+	const projectDashboard = filter.projectDashboards
+		? and(
+				eq(jsonRead(db, manifest, ["entry"]), APP_RUNTIME_ENTRY),
+				eq(
+					jsonRead(db, manifest, ["config", "settings", "workView"]),
+					"dashboard",
+				),
+				eq(
+					jsonRead(db, manifest, ["config", "settings", "scope", "kind"]),
+					"project",
+				),
+			)
+		: eq(osGadgets.hasWorkNavigation, true);
 	// CROSS JOIN keeps the ordered gadget seek ahead of workspace and revision lookups.
 	return db
 		.select({
@@ -744,7 +766,7 @@ export async function listOsWorkApps(
 				workspaceId ? eq(osGadgets.workspaceId, workspaceId) : undefined,
 				eq(osWorkspaces.status, "active"),
 				osWorkspaceVisibleToPredicate(viewer, db),
-				eq(osGadgets.hasWorkNavigation, true),
+				projectDashboard,
 				sidebar ? sql`${sidebarPage} = ${sidebar}` : undefined,
 			),
 		)

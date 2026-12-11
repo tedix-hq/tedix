@@ -1431,6 +1431,10 @@ export const osWorkspacesContract = oc
 						sidebar: OsSidebarPageSchema.optional().describe(
 							"Only apps placed on this sidebar page, oldest first",
 						),
+						projectDashboardsInWorkspace: z
+							.uuid()
+							.optional()
+							.describe("Only project dashboard copies in this workspace."),
 					}),
 				)
 				.output(

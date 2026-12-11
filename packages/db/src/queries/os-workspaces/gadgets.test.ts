@@ -21,6 +21,7 @@ import {
 	getOsGadgetCode,
 	getOsGadgetCodeHash,
 	listOsGadgetRevisions,
+	listOsWorkApps,
 } from "./gadgets";
 import { osGadgetCodeSha256 } from "./gadget-code";
 import { OsGadgetManifestUnrenderableError } from "./gadget-manifest-guard";
@@ -151,6 +152,41 @@ function revisionParams(id: string, expectedRevision?: number) {
 
 for (const store of ["d1", "postgres"] as const) {
 	describe(`os gadgets: ${store}`, () => {
+		it("finds project dashboard copies without navigation flags in a visible workspace", async () => {
+			const { db } = await fixture(store);
+			const projectId = "00000000-0000-4000-8000-000000000020";
+			for (const [id, scope] of [
+				["area", { kind: "project", projectId }],
+				["overview", { kind: "organization" }],
+			] as const) {
+				await createOsGadget(db, { ...gadget, id, name: id });
+				await createOsGadgetRevision(db, {
+					...revisionParams(`${id}-revision`),
+					gadgetId: id,
+					manifest: JSON.stringify({
+						entry: "tedix:runtime/v1",
+						capabilities: [],
+						config: { version: 1, settings: { workView: "dashboard", scope } },
+					}),
+				});
+			}
+			const filter = {
+				workspaceId: gadget.workspaceId,
+				projectDashboards: true,
+			};
+			const list = (onlyWorkspaceIds: string[]) =>
+				listOsWorkApps(
+					db,
+					gadget.organizationId,
+					{ userIds: [], onlyWorkspaceIds },
+					10,
+					filter,
+				);
+			expect(
+				(await list([gadget.workspaceId])).map(({ gadget }) => gadget.id),
+			).toEqual(["area"]);
+			expect(await list(["other-workspace"])).toEqual([]);
+		});
 		it("refuses Work dashboard settings the panel cannot render", async () => {
 			const { db } = await fixture(store);
 			await createOsGadget(db, gadget);

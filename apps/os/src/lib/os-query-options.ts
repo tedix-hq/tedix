@@ -992,6 +992,21 @@ let workListRead: typeof osQuery | undefined;
 const workListReadQuery = () =>
 	(workListRead ??= createTanstackQueryUtils(osWorkListReadApi));
 
+export const workDashboardReadyQueryOptions = () =>
+	workListReadQuery().workItems.list.queryOptions({
+		input: {
+			disposition: "accepted",
+			readiness: "ready",
+			groupReadyByProject: true,
+			limit: 1,
+		},
+		select: ({ readinessCounts, readyByProject }) => ({
+			count: readinessCounts?.ready,
+			truncated: readinessCounts?.truncated,
+			byProject: readyByProject,
+		}),
+	});
+
 /** All work: 100 newest items per page under the same server-side filters.
  * Same cache keys as `osQuery.workItems.list`, with the longer Work list
  * timeout so a readiness first page is not cut off and retried. */

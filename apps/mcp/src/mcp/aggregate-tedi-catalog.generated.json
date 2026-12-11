@@ -9099,6 +9099,10 @@
 							"coordinated": {
 								"type": "boolean"
 							},
+							"machineWriteMode": {
+								"type": "string",
+								"enum": ["allow", "off"]
+							},
 							"workCostAlertHeadroom": {
 								"type": "number",
 								"minimum": 1,
@@ -9713,6 +9717,11 @@
 						"type": "string",
 						"enum": ["ready", "not_ready"],
 						"description": "Keep only accepted Work whose readiness is ready, or only accepted Work that cannot start yet. Evaluates at most 500 accepted Work Items."
+					},
+					"groupReadyByProject": {
+						"description": "On the first page, include readiness counts and break down the ready count by project.",
+						"type": "boolean",
+						"const": true
 					},
 					"includeReadiness": {
 						"description": "Add each accepted row's readiness (the `work readiness` result and its one-line reason) and, on the first page, readinessCounts over the accepted Work these filters select.",
