@@ -53,6 +53,34 @@ type SupervisorEvent = {
 	workItemId?: string;
 };
 
+function groupRecentEvents(events: SupervisorEvent[]) {
+	const groups: {
+		event: SupervisorEvent;
+		oldestAt: string;
+		count: number;
+		workItemIds: Set<string>;
+	}[] = [];
+	for (const event of events) {
+		const previous = groups.at(-1);
+		if (
+			previous?.event.label === event.label &&
+			previous.event.description === event.description
+		) {
+			previous.oldestAt = event.at;
+			previous.count++;
+			if (event.workItemId) previous.workItemIds.add(event.workItemId);
+		} else {
+			groups.push({
+				event,
+				oldestAt: event.at,
+				count: 1,
+				workItemIds: new Set(event.workItemId ? [event.workItemId] : []),
+			});
+		}
+	}
+	return groups;
+}
+
 function memory(bytes: number | undefined) {
 	return bytes === undefined
 		? "Unknown"
@@ -616,9 +644,10 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 	const eventTypes = [...new Set(events.map(({ label }) => label))].sort();
 	const shownType =
 		eventType && eventTypes.includes(eventType) ? eventType : null;
+	const eventGroups = groupRecentEvents(events);
 	const filteredEvents = shownType
-		? events.filter(({ label }) => label === shownType)
-		: events;
+		? eventGroups.filter(({ event }) => event.label === shownType)
+		: eventGroups;
 	const inboxCount = (page?: { data: unknown[]; hasMore: boolean }) =>
 		page ? `${page.data.length}${page.hasMore ? "+" : ""}` : "—";
 	const accepted = backlog.data?.pagination.total;
@@ -773,20 +802,42 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 				title="Recent events"
 				columns={["Time", "Event", "Details"]}
 				empty="No recent events reported."
-				rows={filteredEvents.slice(0, eventLimit).map((event) => ({
-					id: event.id,
-					cells: [
-						<time dateTime={event.at}>{absoluteTime(event.at)}</time>,
-						event.label,
-						event.workItemId ? (
-							<Link href={`/work/items/${event.workItemId}`}>
-								{event.description}
-							</Link>
-						) : (
-							event.description
-						),
-					],
-				}))}
+				rows={filteredEvents.slice(0, eventLimit).map((group) => {
+					const { event, oldestAt, count } = group;
+					const workItemIds = [...group.workItemIds];
+					return {
+						id: event.id,
+						cells: [
+							<>
+								<time dateTime={oldestAt}>{absoluteTime(oldestAt)}</time>
+								{oldestAt !== event.at && (
+									<>
+										{" – "}
+										<time dateTime={event.at}>{absoluteTime(event.at)}</time>
+									</>
+								)}
+							</>,
+							count > 1 ? `${event.label} ×${count}` : event.label,
+							workItemIds.length === 1 ? (
+								<Link href={`/work/items/${workItemIds[0]}`}>
+									{event.description}
+								</Link>
+							) : (
+								<>
+									{event.description}
+									{workItemIds.map((id, index) => (
+										<span key={id}>
+											{" · "}
+											<Link href={`/work/items/${id}`}>
+												Work item {index + 1}
+											</Link>
+										</span>
+									))}
+								</>
+							),
+						],
+					};
+				})}
 			/>
 			{(eventTypes.length > 1 || filteredEvents.length > eventLimit) && (
 				<div className="flex flex-wrap items-center gap-2">

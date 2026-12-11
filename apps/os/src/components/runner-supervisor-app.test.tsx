@@ -3,7 +3,7 @@ import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatc
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { dispatcherHealthQueryOptions } from "@/lib/os-query-options";
+import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
 import { TooltipProvider } from "./kumo/tooltip";
 import { RunnerSupervisorApp } from "./runner-supervisor-app";
 
@@ -72,6 +72,92 @@ it("keeps a machine visible as its latest report ages from online to offline", a
 		await act(async () => vi.advanceTimersByTimeAsync(185_000));
 		expect(firstCell()?.textContent).toContain("Offline");
 		expect(table()?.querySelectorAll("tbody tr")).toHaveLength(1);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		vi.useRealTimers();
+	}
+});
+
+it("folds a full run before filtering or paginating recent events", async () => {
+	vi.useFakeTimers();
+	const now = new Date(2026, 6, 14, 12);
+	vi.setSystemTime(now);
+	const day = new Date(now);
+	day.setHours(0, 0, 0, 0);
+	const at = (minutesAgo: number) =>
+		new Date(now.getTime() - minutesAgo * 60_000).toISOString();
+	const firstWork = "00000000-0000-4000-8000-000000000001";
+	const secondWork = "00000000-0000-4000-8000-000000000002";
+	const routingEvent = {
+		workItemId: firstWork,
+		title: "Review queue",
+		decisionModel: "clef",
+		executor: "codex",
+		likelihood: null,
+	};
+	const client = new QueryClient({
+		defaultOptions: { queries: { enabled: false } },
+	});
+	client.setQueryData(
+		osQuery.dispatcherHealth.getSupervisorActivity.queryOptions({
+			input: { since: day.toISOString() },
+		}).queryKey,
+		{
+			total: 1,
+			recent: [{ id: secondWork, title: "Review queue", liveAt: at(42) }],
+			routing: [
+				...Array.from({ length: 41 }, (_, index) => ({
+					...routingEvent,
+					id: `route-${index}`,
+					at: at(index + 1),
+					workItemId: index === 1 ? secondWork : firstWork,
+				})),
+				{ ...routingEvent, id: "older-route", at: at(43) },
+			],
+		},
+	);
+	const container = document.createElement("div");
+	const root = createRoot(container);
+	const eventRows = () =>
+		Array.from(
+			container.querySelectorAll<HTMLTableRowElement>(
+				'table[aria-label="Recent events"] tbody tr',
+			),
+		);
+	const eventLabels = () =>
+		eventRows().map((row) => row.cells[1]?.lastElementChild?.textContent);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<TooltipProvider>
+						<RunnerSupervisorApp dailyGoal={7} />
+					</TooltipProvider>
+				</QueryClientProvider>,
+			),
+		);
+		expect(eventLabels()).toEqual([
+			"Clef chose codex ×41",
+			"Went live",
+			"Clef chose codex",
+		]);
+		const [groupedRow] = eventRows();
+		if (!groupedRow) throw new Error("Missing grouped recent-events row");
+		expect(
+			Array.from(groupedRow.querySelectorAll("time"), (time) => time.dateTime),
+		).toEqual([at(41), at(1)]);
+		expect(
+			Array.from(groupedRow.querySelectorAll("a"), (link) =>
+				link.getAttribute("href"),
+			),
+		).toEqual([`/work/items/${firstWork}`, `/work/items/${secondWork}`]);
+		const filter = Array.from(container.querySelectorAll("button")).find(
+			(button) => button.textContent === "Clef chose codex",
+		);
+		expect(filter).toBeDefined();
+		await act(async () => filter?.click());
+		expect(eventLabels()).toEqual(["Clef chose codex ×41", "Clef chose codex"]);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
