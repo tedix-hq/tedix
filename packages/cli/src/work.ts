@@ -81,6 +81,7 @@ import {
 	workStructuredFactory,
 	workClaimFiles,
 	workEpics,
+	workEpicChange,
 } from "./work-factory";
 
 export interface WorkOptions {
@@ -413,6 +414,8 @@ Factory controls (--input accepts inline JSON or @path):
   agent-turn-triage · agent-reply-label · agent-reply-draft-request · agent-session-report · choose-tool
   epics [--all] [--project <id>] [--limit <n>] [--json] (open epics; --all includes closed)
   epic-get · epic-create · epic-stage · epic-close · epic-attach
+  epic-reopen <id> [--input '{"stage":"planning"}'] (owner/admin; within 30 days of closing; default stage investigating)
+  epic-move <id> --project <id> (owner/admin; to another project in this organization)
     (the API calls epics cases).
     epic-create kind: delivery (a feature or other result due by a date) · investigation · incident
     · customer · opportunity · legal · operations · other
@@ -471,6 +474,8 @@ const VERBS: Record<string, VerbHandler> = {
 		]),
 	),
 	epics: (ctx) => workEpics(ctx),
+	"epic-reopen": (ctx, id) => workEpicChange(ctx, "epic-reopen", id),
+	"epic-move": (ctx, id) => workEpicChange(ctx, "epic-move", id),
 	checkpoint: (ctx, id, text) => workCheckpoint(ctx, id, text),
 	"claim-files": (ctx, id, text) => workClaimFiles(ctx, id, text),
 	list: (ctx, id) => workList(ctx, id),

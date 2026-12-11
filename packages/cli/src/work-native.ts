@@ -281,6 +281,8 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	start_work_attempt: "workItems/startAttempt",
 	submit_work_evidence: "workItems/submitEvidence",
 	update_work_case: "workItems/updateCase",
+	reopen_epic: "workItems/reopenCase",
+	move_epic: "workItems/moveCase",
 	update_work_item_specification: "workItems/updateSpecification",
 	set_work_item_parent: "workItems/setParent",
 	add_relation: "workItems/addRelation",

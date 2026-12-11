@@ -391,6 +391,50 @@ export async function workClaimFiles(
 	);
 }
 
+export async function workEpicChange(
+	ctx: WorkContext,
+	verb: "epic-reopen" | "epic-move",
+	caseId: string,
+): Promise<number> {
+	if (!caseId) throw new Error(`work ${verb} requires an epic id`);
+	const reopen = verb === "epic-reopen";
+	const tool = reopen ? "work.reopen_epic" : "work.move_epic";
+	mutationCallable(ctx.work.as?.trim(), tool);
+	const extra = ctx.work.input
+		? parseObjectArgument(ctx.work.input, "--input")
+		: {};
+	if (!reopen && !ctx.work.project?.trim())
+		throw new Error("work epic-move requires --project <id>");
+	const read = await boardCall(ctx, "work.get_work_case", {
+		caseId,
+		itemLimit: 1,
+	});
+	if (read.error)
+		return fail(
+			ctx,
+			read.error,
+			`Could not read epic ${caseId}: ${read.error.message}`,
+		);
+	const record = isRecord(read.value) ? read.value.workCase : undefined;
+	if (!isRecord(record) || typeof record.version !== "number")
+		throw new Error(`Epic ${caseId} returned no version`);
+	const call = await boardCall(ctx, tool, {
+		...extra,
+		caseId,
+		expectedVersion: record.version,
+		...(reopen ? {} : { projectId: ctx.work.project?.trim() }),
+	});
+	if (call.error)
+		return fail(
+			ctx,
+			call.error,
+			`Could not run work ${verb}: ${call.error.message}`,
+		);
+	return ok(ctx, call.value, () =>
+		console.log(JSON.stringify(call.value, null, 2)),
+	);
+}
+
 export async function workEpics(ctx: WorkContext): Promise<number> {
 	if (ctx.work.as)
 		throw new Error(
