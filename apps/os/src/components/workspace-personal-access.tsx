@@ -9,10 +9,10 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
-import { Alert } from "@/components/kumo/alert";
-import { Button } from "@/components/kumo/button";
+import { Alert, LoadError } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	osQuery,
 	workspaceSchedulesQueryOptions,
@@ -97,19 +97,12 @@ export function WorkspacePersonalAccess({
 					Checking access…
 				</Text>
 			) : unverified ? (
-				<div className="flex flex-wrap items-center gap-2">
-					<Text as="p" role="body" tone="error" className="m-0">
-						Access could not be verified.
-					</Text>
-					<Button
-						size="sm"
-						variant="ghost"
-						disabled={grants.isFetching}
-						onClick={() => void grants.refetch()}
-					>
-						Retry access
-					</Button>
-				</div>
+				<LoadError
+					title="Access could not be verified"
+					error={grants.error}
+					onRetry={() => grants.refetch()}
+					retrying={grants.isFetching}
+				/>
 			) : (
 				<Select
 					value={shown}
@@ -132,7 +125,10 @@ export function WorkspacePersonalAccess({
 				</Select>
 			)}
 			{change.isError && (
-				<Alert variant="destructive" description={change.error.message} />
+				<Alert
+					variant="destructive"
+					description={errorMessage(change.error, "Could not change access.")}
+				/>
 			)}
 		</div>
 	);

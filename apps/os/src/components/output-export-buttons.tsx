@@ -23,6 +23,7 @@ import {
 } from "@/components/save-to-drive";
 import { OS_OUTPUT_CONTENT_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import { osApi, OS_API_URL } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 
 /**
  * A format is offered only for the kinds it can actually carry — there is no
@@ -237,7 +238,7 @@ export function OutputExportButtons({
 					}
 					role="alert"
 				>
-					Export failed: {(exportOutput.error as Error).message}
+					{errorMessage(exportOutput.error, "Could not export the output.")}
 				</span>
 			) : null}
 			{saveToDrive.isError ? (
@@ -249,7 +250,7 @@ export function OutputExportButtons({
 					}
 					role="alert"
 				>
-					Could not save to the drive: {saveToDrive.error.message}
+					{errorMessage(saveToDrive.error, "Could not save to the drive.")}
 				</span>
 			) : null}
 		</div>

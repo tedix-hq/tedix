@@ -52,6 +52,7 @@ import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
 import {
 	gadgetExecutionsQueryOptions,
@@ -547,7 +548,10 @@ function RunDetails({
 					))}
 					{exportExecution.isError && (
 						<Text as="span" role="label" tone="error">
-							Download unavailable: {exportExecution.error.message}
+							{errorMessage(
+								exportExecution.error,
+								"Could not download the file.",
+							)}
 						</Text>
 					)}
 				</div>
@@ -990,7 +994,7 @@ function RunManuallyForm({
 			{run.isError && (
 				<Alert variant="destructive">
 					<AlertTitle>The run could not start</AlertTitle>
-					<AlertDescription>{(run.error as Error).message}</AlertDescription>
+					<AlertDescription>{errorMessage(run.error)}</AlertDescription>
 				</Alert>
 			)}
 			<div className="flex justify-end">

@@ -22,10 +22,12 @@ import {
 	CARD_SECRET_MESSAGE,
 	containsCardSecret,
 } from "@tedix/api-contract/utils/card-secrets";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 import { cardRevisionDiff } from "@/lib/card-revision-diff";
 import { LoadingArea } from "@/components/loading-area";
 
@@ -159,6 +161,7 @@ export function FactoryCardRevisionPanel({
 			enabled: !version.content && (historyOpen || index < comparisonCount),
 		})),
 	});
+	const failedBodies = bodies.filter((body) => body.isError);
 	const versions = metadata
 		.map((version, index) => bodies[index]?.data?.revisions[0] ?? version)
 		.flatMap((version) =>
@@ -306,7 +309,7 @@ export function FactoryCardRevisionPanel({
 							</article>
 						))}
 					</div>
-					{history.hasNextPage && (
+					{history.hasNextPage && !history.isFetchNextPageError && (
 						<Button
 							variant="ghost"
 							onClick={() => void history.fetchNextPage()}
@@ -316,11 +319,32 @@ export function FactoryCardRevisionPanel({
 					)}
 				</CollapsibleDefaultContent>
 			</Collapsible>
-			{(mutate.error || history.error) && (
-				<p role="alert">{(mutate.error || history.error)?.message}</p>
+			{mutate.isError && (
+				<p role="alert">
+					{errorMessage(mutate.error, "Could not update the draft.")}
+				</p>
 			)}
-			{bodies.find((body) => body.error)?.error && (
-				<p role="alert">{bodies.find((body) => body.error)?.error?.message}</p>
+			{history.isError && (
+				<LoadError
+					title="Could not load version history"
+					error={history.error}
+					onRetry={() =>
+						history.isFetchNextPageError
+							? history.fetchNextPage()
+							: history.refetch()
+					}
+					retrying={history.isFetching}
+				/>
+			)}
+			{failedBodies.length > 0 && (
+				<LoadError
+					title="Could not load all version contents"
+					error={failedBodies[0]?.error}
+					onRetry={() =>
+						Promise.all(failedBodies.map((body) => body.refetch()))
+					}
+					retrying={bodies.some((body) => body.isFetching)}
+				/>
 			)}
 		</section>
 	);

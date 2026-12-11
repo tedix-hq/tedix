@@ -26,24 +26,22 @@ import { WidgetFrame } from "@/components/widget-frame";
 import { ROLE_LABEL } from "@/components/workspace-share-dialog";
 import { osApi, osAppRuntimeCall } from "@/lib/api";
 import { gadgetWidgetTargetFromManifest } from "@/lib/gadget-widget-target";
+import { errorMessage, isNotFoundError } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { isWorkspaceAccessDenied } from "@/lib/workspace-verification";
 import { useWorkspacePresence } from "@/lib/workspace-presence";
 
 type Opened = Awaited<ReturnType<typeof osApi.osCollaborators.open>>;
 
 type PageState =
 	| { status: "loading" }
+	| { status: "error"; error: unknown }
 	| { status: "ready"; opened: Opened }
 	| { status: "denied" }
 	| { status: "archived"; workspace: ArchivedWorkspace }
 	| { status: "missing" };
 
 type ArchivedWorkspace = { id: string; name: string; updatedAt: string };
-
-const errorCode = (error: unknown): unknown =>
-	typeof error === "object" && error !== null && "code" in error
-		? (error as { code: unknown }).code
-		: null;
 
 /** Read and strip the `#share=` key so it never lingers in the address bar. */
 export function takeShareKey(): string | undefined {
@@ -229,7 +227,9 @@ function ArchivedWorkspaceNotice({
 				{restore.isError ? (
 					<Alert variant="destructive">
 						<AlertTitle>Could not restore the workspace</AlertTitle>
-						<AlertDescription>{restore.error.message}</AlertDescription>
+						<AlertDescription>
+							{errorMessage(restore.error, "Try again in a moment.")}
+						</AlertDescription>
 					</Alert>
 				) : null}
 				<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -256,6 +256,7 @@ function ArchivedWorkspaceNotice({
  */
 export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 	const [state, setState] = useState<PageState>({ status: "loading" });
+	const [openingAttempt, setOpeningAttempt] = useState(0);
 	const queryClient = useQueryClient();
 	// The key is redeemed once; a reconnect must never silently re-redeem it.
 	const opening = useRef<Promise<Opened> | null>(null);
@@ -275,9 +276,13 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 	);
 	useEffect(() => {
 		if (state.status !== "ready") return;
-		if (access.isError) {
+		if (isWorkspaceAccessDenied(access.error)) {
 			setState({ status: "denied" });
-		} else if (access.data && access.data.role !== state.opened.role) {
+		} else if (
+			!access.isError &&
+			access.data &&
+			access.data.role !== state.opened.role
+		) {
 			setState({
 				status: "ready",
 				opened: {
@@ -286,7 +291,7 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 				},
 			});
 		}
-	}, [access.data, access.isError, state]);
+	}, [access.data, access.error, access.isError, state]);
 
 	useEffect(() => {
 		let alive = true;
@@ -305,8 +310,12 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 			},
 			(error: unknown) => {
 				if (!alive) return;
-				if (errorCode(error) !== "NOT_FOUND") {
-					setState({ status: "denied" });
+				if (!isNotFoundError(error)) {
+					setState(
+						isWorkspaceAccessDenied(error)
+							? { status: "denied" }
+							: { status: "error", error },
+					);
 					return;
 				}
 				// Opening answers "not found" for an archived workspace too. The
@@ -321,8 +330,13 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 								: { status: "missing" },
 						);
 					},
-					() => {
-						if (alive) setState({ status: "missing" });
+					(error: unknown) => {
+						if (!alive) return;
+						setState(
+							isWorkspaceAccessDenied(error)
+								? { status: "missing" }
+								: { status: "error", error },
+						);
 					},
 				);
 			},
@@ -330,7 +344,7 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 		return () => {
 			alive = false;
 		};
-	}, [workspaceId, queryClient]);
+	}, [workspaceId, queryClient, openingAttempt]);
 
 	if (state.status === "loading") {
 		return (
@@ -343,6 +357,21 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 	}
 	if (state.status === "archived")
 		return <ArchivedWorkspaceNotice workspace={state.workspace} />;
+	if (state.status === "error") {
+		return (
+			<main className="mx-auto grid min-h-dvh w-full max-w-xl place-items-center px-4">
+				<LoadError
+					title="Could not open the workspace"
+					error={state.error}
+					onRetry={() => {
+						opening.current = null;
+						setState({ status: "loading" });
+						setOpeningAttempt((attempt) => attempt + 1);
+					}}
+				/>
+			</main>
+		);
+	}
 	if (state.status !== "ready") {
 		return (
 			<main className="mx-auto grid min-h-dvh w-full max-w-xl place-items-center px-4">
@@ -358,6 +387,18 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 							: "Ask the person who shared it to add you again."}
 					</AlertDescription>
 				</Alert>
+			</main>
+		);
+	}
+	if (access.isError || (access.isPending && access.errorUpdateCount > 0)) {
+		return (
+			<main className="mx-auto grid min-h-dvh w-full max-w-xl place-items-center px-4">
+				<LoadError
+					title="Could not verify workspace access"
+					error={access.error}
+					onRetry={() => access.refetch()}
+					retrying={access.isFetching}
+				/>
 			</main>
 		);
 	}

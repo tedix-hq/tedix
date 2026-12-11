@@ -31,6 +31,7 @@ import {
 } from "@/components/workspace-file-preview";
 import { refreshWorkspaceFileLists } from "@/components/workspace-file-upload";
 import { osQuery } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 
 export function WorkspaceChatMessageFiles({
 	workspaceId,
@@ -339,9 +340,7 @@ function ChatUpload({
 			</div>
 			{save.isError ? (
 				<Text as="p" role="caption" tone="error" aria-live="polite">
-					{save.error instanceof Error
-						? save.error.message
-						: "Could not save the file."}
+					{errorMessage(save.error, "Could not save the file.")}
 				</Text>
 			) : null}
 		</>

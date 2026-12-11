@@ -58,6 +58,48 @@ afterEach(() => {
 	vi.clearAllMocks();
 });
 
+it("shows readable errors and retries opening and checking workspace access", async () => {
+	api.open
+		.mockRejectedValueOnce(new Error("Malformed Orpc Error Response"))
+		.mockResolvedValue({
+			workspace: { id: WORKSPACE_ID, title: "Launch plan" },
+			role: "use",
+			apps: [],
+		});
+	api.access
+		.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+		.mockResolvedValue({ role: "use" });
+	const container = await renderPage();
+
+	expect(container.textContent).toContain("Could not open the workspace");
+	expect(container.textContent).not.toContain("Malformed Orpc Error Response");
+	const retry = async () => {
+		const button = Array.from(container.querySelectorAll("button")).find(
+			(button) => button.textContent === "Retry",
+		);
+		expect(button).toBeDefined();
+		await act(async () => button!.click());
+	};
+
+	await retry();
+	await act(() =>
+		vi.waitFor(() =>
+			expect(container.textContent).toContain(
+				"Could not verify workspace access",
+			),
+		),
+	);
+	expect(container.textContent).not.toContain("Failed to fetch");
+	expect(container.textContent).not.toContain("Launch plan");
+
+	await retry();
+	await act(() =>
+		vi.waitFor(() => expect(container.textContent).toContain("Launch plan")),
+	);
+	expect(api.open).toHaveBeenCalledTimes(2);
+	expect(api.access).toHaveBeenCalledTimes(2);
+});
+
 it("pauses access reads while hidden and shows revoked access on return", async () => {
 	api.open.mockResolvedValue({
 		workspace: { id: WORKSPACE_ID, title: "Launch plan" },
