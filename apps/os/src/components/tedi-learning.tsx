@@ -13,6 +13,7 @@ import {
 	useOsFormattingPreferences,
 } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
+import { formatDurationMs } from "@/lib/time";
 
 const METRIC_LABELS = {
 	success_rate: "Success rate",
@@ -29,7 +30,7 @@ const DIRECTION_LABELS = {
 } as const;
 
 function seconds(ms: number | null): string {
-	return ms === null ? "—" : `${(ms / 1000).toFixed(1)} s`;
+	return formatDurationMs(ms) ?? "—";
 }
 
 function tokens(value: number | null): string {
@@ -123,7 +124,7 @@ export function TediLearning({ tediId }: { tediId: string }) {
 														{formatCount(point.episodeCount)})
 													</td>
 													<td>{formatPercent(point.successRate, 0)}</td>
-													<td>{point.averageSteps.toFixed(1)}</td>
+													<td>{formatCount(Math.round(point.averageSteps))}</td>
 													<td>{seconds(point.averageDurationMs)}</td>
 													<td>{tokens(point.averageTokenCost)}</td>
 												</tr>
