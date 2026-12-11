@@ -1199,12 +1199,12 @@ function MoreDetails({
 					{provider.description && (
 						<DetailRow term="Provider note">{provider.description}</DetailRow>
 					)}
-					<DetailRow term="Provider ID">
-						<code>{provider.appId}</code>
+					<DetailRow term="App">
+						<span title={provider.appId}>{friendlyProviderName(provider)}</span>
 					</DetailRow>
 					{row.connectionInstanceId && (
-						<DetailRow term="Account ID">
-							<code>{row.connectionInstanceId}</code>
+						<DetailRow term="Connection">
+							<span title={row.connectionInstanceId}>{accountLabel(row)}</span>
 						</DetailRow>
 					)}
 					{scopes.length > 0 && (
