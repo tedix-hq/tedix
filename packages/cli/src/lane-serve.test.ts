@@ -1348,6 +1348,45 @@ describe("dispatcher admission", () => {
 			await dispatcher.drain();
 		}
 	});
+	it("renews a run the previous runner left before its first pass reads finish", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		writeFileSync(
+			join(f.dir, `${item().id}-2.json`),
+			JSON.stringify({
+				itemId: item().id,
+				version: 2,
+				phase: "running",
+				admissionState: "admitted",
+				attemptId: "fictional-left-attempt",
+				session: "codex:left-session",
+				executorKey: "local-acme",
+				repo: f.dir,
+			}),
+		);
+		let release!: () => void;
+		const blocked = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		f.deps.budgets = async () => {
+			await blocked;
+			return {};
+		};
+		const tick = f.restart().tick();
+		try {
+			await until(() =>
+				f.events.some(
+					(event) =>
+						event.verb === "heartbeat" &&
+						event.env.TEDIX_AGENT_SESSION === "codex:left-session",
+				),
+			);
+			expect(f.events.some((event) => event.verb === "attempts")).toBe(false);
+		} finally {
+			release();
+			await tick.catch(() => {});
+		}
+	});
 	describe("unknown admission after a transient error", () => {
 		const stuck = (f: ReturnType<typeof fixture>) => {
 			const path = join(f.dir, `${item(1).id}-2.json`);

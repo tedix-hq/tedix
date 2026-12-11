@@ -2174,6 +2174,12 @@ function retainsInterruptedWork(receipt: Receipt): boolean {
 }
 /** A resumed run needs time to renew its lease before the lease runs out. */
 const RESTART_RESUME_MIN_LEASE_MS = 30_000;
+/**
+ * How long after it starts a runner renews the leases of runs a previous
+ * runner left, until it takes each one up. A run it has not taken up by then
+ * is left to the orphan sweep, so a run no runner can continue still expires.
+ */
+const LEASE_BRIDGE_WINDOW_MS = 20 * 60_000;
 
 const SETTLEMENT_OUTCOMES = new Set<string>([
 	"waiting_on_user",
@@ -2380,6 +2386,16 @@ function readOpenCodeTerminalEvidence(
  * of letting the lease run out and starting the Work again.
  */
 function resumableAfterRestart(row: Receipt, attempt: WorkAttempt): boolean {
+	return (
+		resumableReceipt(row) &&
+		attempt.externalSessionKey === row.session &&
+		!attempt.outcome &&
+		!!attempt.expiresAt &&
+		Date.parse(attempt.expiresAt) > Date.now() + RESTART_RESUME_MIN_LEASE_MS
+	);
+}
+/** A run a previous runner left that a later runner continues under its Attempt. */
+function resumableReceipt(row: Receipt): boolean {
 	const executor = row.session?.split(":")[0];
 	return (
 		(row.phase === "admitted" ||
@@ -2394,10 +2410,7 @@ function resumableAfterRestart(row: Receipt, attempt: WorkAttempt): boolean {
 		!row.pendingTurnEnd &&
 		row.pendingCommitProof === undefined &&
 		!row.completionPending &&
-		attempt.externalSessionKey === row.session &&
-		!attempt.outcome &&
-		!!attempt.expiresAt &&
-		Date.parse(attempt.expiresAt) > Date.now() + RESTART_RESUME_MIN_LEASE_MS
+		!!row.attemptId
 	);
 }
 /** Old unanswered receipts must not silently restart when their creation path is retired. */
@@ -4793,6 +4806,9 @@ export class LaneDispatcher {
 	private preflight: ReturnType<typeof cachedExecutorPreflight>;
 	private renewLease: ReturnType<typeof createLaneHeartbeat>;
 	private watchLease: ReturnType<typeof createLeaseWatch>;
+	private readonly startedAt = Date.now();
+	/** Lease renewals for runs a previous runner left, by Attempt ID. */
+	private bridgedLeases = new Map<string, () => void>();
 	private sendSteps: ReturnType<typeof createLaneStepSender>;
 	private reportInspection: ReturnType<typeof createLaneInspectionReporter>;
 	private policy: RoutingPolicy;
@@ -4919,6 +4935,8 @@ export class LaneDispatcher {
 	}
 	stop = () => {
 		this.stopping = true;
+		for (const stop of this.bridgedLeases.values()) stop();
+		this.bridgedLeases.clear();
 	};
 	/** Pause pickup while runs that need this process reach a durable outcome. */
 	canRestartForCliUpdate(version?: string): boolean {
@@ -5275,6 +5293,44 @@ export class LaneDispatcher {
 	}
 	private path(item: Pick<DispatchItem, "id" | "version">) {
 		return join(this.directory, `${item.id}-${item.version}.json`);
+	}
+	/**
+	 * Renews the leases of runs a previous runner left until this runner takes
+	 * each one up. The orphan sweep that continues them comes after the policy,
+	 * probe and budget reads of a pass. On 11 Dec 2026 a runner restarting onto
+	 * an updated CLI reached it after more than six minutes; nine T3 runs that
+	 * were still working lost their five-minute leases and expired.
+	 */
+	private bridgeLeftLeases() {
+		const wanted = new Set<string>();
+		if (Date.now() - this.startedAt < LEASE_BRIDGE_WINDOW_MS)
+			for (const row of readLaneReceipts(this.directory, this.receipts)
+				.receipts) {
+				const attemptId = row.attemptId;
+				if (
+					!attemptId ||
+					!resumableReceipt(row) ||
+					this.running.has(row.itemId) ||
+					this.preparing.has(row.itemId)
+				)
+					continue;
+				wanted.add(attemptId);
+				if (this.bridgedLeases.has(attemptId)) continue;
+				this.renewLease(this.leaseIdentity(row)).catch((error) =>
+					this.log("lease-bridge-failed", row.itemId, String(error)),
+				);
+				this.bridgedLeases.set(attemptId, this.keepLease(row));
+				this.log(
+					"lease-bridged",
+					row.itemId,
+					`Renewing Attempt ${attemptId} until this runner continues ${row.session}`,
+				);
+			}
+		for (const [attemptId, stop] of this.bridgedLeases)
+			if (!wanted.has(attemptId)) {
+				stop();
+				this.bridgedLeases.delete(attemptId);
+			}
 	}
 	private scanReceipts() {
 		const scan = readLaneReceipts(this.directory, this.receipts);
@@ -5738,6 +5794,7 @@ export class LaneDispatcher {
 			this.log("deferred", undefined, "Stopping or macOS dark wake");
 			return;
 		}
+		this.bridgeLeftLeases();
 		if (await this.holdForLogin()) return;
 		// A read started now only queues behind the machine-wide gateway
 		// cooldown, and each queued read joins the burst that renews it.
