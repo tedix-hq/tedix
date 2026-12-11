@@ -85,6 +85,7 @@ import {
 	TelegramSecretPilotReceiptSchema,
 	PrivateDelegationCheckReceiptSchema,
 	TediSchema,
+	TediRosterSortSchema,
 	TediStatusSchema,
 	TediSendMessageResponseSchema,
 	TediSessionDeleteResponseSchema,
@@ -345,6 +346,13 @@ export const tedisContract = oc
 						.optional(),
 					status: TediStatusSchema.or(z.literal("unknown")).optional(),
 					includePrimaryModel: z.boolean().optional(),
+					sort: TediRosterSortSchema.optional().describe(
+						"Order of live tedis: name (display name, else name), status, or lastActivity (last activity, else last seen; tedis with neither come last). Absent keeps the slug order. Ignored with includeRetired.",
+					),
+					order: z
+						.enum(["asc", "desc"])
+						.optional()
+						.describe("Direction for sort; defaults to asc."),
 				}).optional(),
 			)
 			.output(

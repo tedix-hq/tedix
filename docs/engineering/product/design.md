@@ -69,8 +69,62 @@ Choose one before composing a route; width comes from the `Page` lanes in
 | Settings / forms          | Settings, focused detail                 | `md`          | Single lane, named sections, sticky rail with one `aria-current`  |
 
 `Page` owns the gutters (16px phone, 24px from `sm`, 40px desktop); routes never
-override its padding. Detail shells compose `PageBack`, `PageHeading`, and
-`PageMeta`, and the back control restores the list context.
+override its padding. The back control restores the list context.
+
+### Shared page layouts
+
+Pages use one of three layouts from
+`apps/os/src/components/kumo/page-shell.tsx`. Team (`/team`) and a tedi's page
+(`/team/<id>`) are the reference pages.
+
+- **`PageShell`** — a top-level page: title, one-line description, the
+  primary action on the right, then tabs, then the body.
+- **`ListLayout` + `DataTable`** (operational table) — the toolbar holds
+  search, filters and the primary action. Rows are a `DataTable` with columns
+  for name, status, owner and last activity (plus spend or other facts the list
+  is about). Headers with a `sortKey` sort; sort lives in the URL and is applied
+  by the API so it holds across pages. Each row ends in a '⋯' menu
+  (`rowActions`). Below `md` the table becomes a `Collection` (`collectionItem`)
+  with the same name, status, link and '⋯' menu.
+- **`DetailLayout`** (master-detail) — `PageBack`, then the heading with
+  avatar, status badge and short facts, the primary action and a '⋯' menu
+  (`menu`), then tabs with Overview first. Key facts sit in a summary panel
+  (`DetailFacts`) on the right; on phones it moves above the tab content. IDs
+  are secondary: `CopyableId` shows them in mono with a copy button.
+
+`scripts/lint-os.ts` (in `lint:repo`) rejects a new page that imports
+`PageHeader` or `PageTitle` to build its own header. Older pages are listed in
+`PAGE_LAYOUT_BASELINE`; the list only shrinks.
+
+### Menus, panels and dialogs: when to use which
+
+| Need                                             | Use                                               | Not                                |
+| ------------------------------------------------ | ------------------------------------------------- | ---------------------------------- |
+| Actions on one row or on the page's object       | `DropdownMenu` behind a '⋯' button                | a row of buttons per row           |
+| Quick details of a list row without leaving it   | `Sheet` (side panel)                              | a `Dialog`, or a new page          |
+| A decision or a short form                       | `Dialog`                                          | a `Sheet` with a form in it        |
+| Confirming something destructive or irreversible | `AlertDialog`                                     | `window.confirm`, a plain `Dialog` |
+| A secondary fact about something on screen       | `Tooltip` (text) or `Popover` (rich, interactive) | a `Dialog`                         |
+| Long text such as a runner report or raw output  | `Collapsible`, closed by default                  | full text inline                   |
+
+A `Sheet` keeps the list visible and its URL; open the full page for editing.
+Each overlay has one primary action.
+
+### Loading, empty and error
+
+- Loading shows skeletons shaped like the final layout: lists draw skeleton
+  rows (`ListState`, or `DataTable` with `isLoading`) and `DetailLayout`
+  draws its header in skeleton form. Never a full-page spinner.
+- Empty states use `Empty`/`ListEmpty` and name the next action ("Add a
+  tedi", "Clear filters").
+- Errors stay inline where the content would be, as `LoadError` with a retry.
+  A failed section never blanks the rest of the page.
+
+### Navigation
+
+- Each destination appears once: a sidebar item is never also a tab elsewhere.
+- Tab bars never nest. A tab's content uses sections, not a second tab bar.
+- The sidebar never shows skeletons after first paint.
 
 ### Composition rules
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 
 /**
- * Tedix OS source contracts (`bun scripts/lint-os.ts`, part of `lint:repo`): the query-key namespace and
- * the shared formatting boundary and the WebMCP tool-module rules below. Findings exit 1.
+ * Tedix OS source contracts (`bun scripts/lint-os.ts`, part of `lint:repo`): the query-key namespace,
+ * the shared formatting boundary, the WebMCP tool-module rules and the shared page layouts below. Findings exit 1.
  */
 
 /**
@@ -18,6 +18,16 @@
  * (use `import type` or `await import()` inside `execute`), and must not register
  * agent-invocable admission/approval tools (`accept_`, `decide_`, `approve_`,
  * `settle_`, `start_attempt`).
+ */
+
+/**
+ * PAGE LAYOUTS: a page's header (title, description, status, actions) comes
+ * from `PageShell`, `DetailLayout` or `ListLayout` in
+ * `apps/os/src/components/kumo/page-shell.tsx`. Outside the Kumo adapters, a
+ * value import of `PageHeader` or `PageTitle` from `@/components/kumo/page`
+ * hand-builds that header and is rejected. Files that did so before the shared
+ * layouts existed are listed in `PAGE_LAYOUT_BASELINE`; the list only
+ * shrinks, so moving a file onto a shared layout requires removing its entry.
  */
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -578,9 +588,128 @@ function formattingMain(): number {
 	return 1;
 }
 
+// ── Page layouts ────────────────────────────────────────────────────────────
+
+const PAGE_FRAME_MODULE = "@/components/kumo/page";
+const PAGE_FRAME_PIECES = new Set(["PageHeader", "PageTitle"]);
+
+/**
+ * Pages that still build their own header. Move one onto `PageShell` or
+ * `DetailLayout` and delete its line; never add one.
+ */
+const PAGE_LAYOUT_BASELINE = new Set([
+	"apps/os/src/account/account-frame.tsx",
+	"apps/os/src/account/identity-journey.tsx",
+	"apps/os/src/account/organization-launcher-page.tsx",
+	"apps/os/src/components/admin-layout.tsx",
+	"apps/os/src/components/admin-organization-page.tsx",
+	"apps/os/src/components/admin-page.tsx",
+	"apps/os/src/components/admin-policy-packs-page.tsx",
+	"apps/os/src/components/admin-runtime-profiles-page.tsx",
+	"apps/os/src/components/agent-install-page.tsx",
+	"apps/os/src/components/agent-scorecard-app.tsx",
+	"apps/os/src/components/app-detail-layout.tsx",
+	"apps/os/src/components/app-store-detail-page.tsx",
+	"apps/os/src/components/blueprints-page.tsx",
+	"apps/os/src/components/brain-page.tsx",
+	"apps/os/src/components/canvas-page.tsx",
+	"apps/os/src/components/compute-page.tsx",
+	"apps/os/src/components/computers-app.tsx",
+	"apps/os/src/components/create-tedi-page.tsx",
+	"apps/os/src/components/home-execution-detail.tsx",
+	"apps/os/src/components/os-home.tsx",
+	"apps/os/src/components/output-detail.tsx",
+	"apps/os/src/components/run-detail.tsx",
+	"apps/os/src/components/site-page.tsx",
+	"apps/os/src/components/sites-page.tsx",
+	"apps/os/src/components/skill-detail-layout.tsx",
+	"apps/os/src/components/unread-page.tsx",
+	"apps/os/src/components/widget-management-page.tsx",
+	"apps/os/src/components/work-agents-page.tsx",
+	"apps/os/src/components/work-office-page.tsx",
+	"apps/os/src/components/work-surface-primitives.tsx",
+	"apps/os/src/components/workspace-inspection.tsx",
+	"apps/os/src/components/workspace-library-page.tsx",
+	"apps/os/src/routes/-pending.tsx",
+]);
+
+/** Lines of value imports that hand-build a page header. */
+export function scanPageLayoutSource(file: string, source: string): number[] {
+	if (!source.includes(PAGE_FRAME_MODULE)) return [];
+	const lines: number[] = [];
+	walk(parseModule(file, source), (node) => {
+		if (
+			node.type !== "ImportDeclaration" ||
+			moduleSpecifier(node) !== PAGE_FRAME_MODULE ||
+			node.importKind === "type"
+		)
+			return;
+		for (const specifier of (node.specifiers ?? []) as AstNode[]) {
+			const imported = specifier.imported as AstNode | undefined;
+			const name =
+				imported?.type === "Identifier"
+					? (imported.name as string)
+					: stringValue(imported);
+			if (
+				specifier.type === "ImportSpecifier" &&
+				specifier.importKind !== "type" &&
+				name &&
+				PAGE_FRAME_PIECES.has(name)
+			) {
+				lines.push(lineAt(source, specifier.start));
+			}
+		}
+	});
+	return lines;
+}
+
+function pageLayoutsMain(): number {
+	try {
+		statSync(OS_SRC);
+	} catch {
+		console.log("os page layouts: SKIP — apps/os/src absent");
+		return 0;
+	}
+	const kumo = join(OS_SRC, "components/kumo");
+	const offenders = new Map<string, number[]>();
+	for (const path of sourceFiles(OS_SRC)) {
+		if (path.startsWith(kumo)) continue;
+		const file = relative(REPO_ROOT, path);
+		const lines = scanPageLayoutSource(file, readFileSync(path, "utf8"));
+		if (lines.length > 0) offenders.set(file, lines);
+	}
+	const added = [...offenders].filter(
+		([file]) => !PAGE_LAYOUT_BASELINE.has(file),
+	);
+	const stale = [...PAGE_LAYOUT_BASELINE].filter(
+		(file) => !offenders.has(file),
+	);
+	if (added.length === 0 && stale.length === 0) {
+		console.log(
+			`os page layouts: OK — ${PAGE_LAYOUT_BASELINE.size} older pages still build their own header`,
+		);
+		return 0;
+	}
+	if (added.length > 0) {
+		console.error(
+			"FAIL os page layouts: build the page with PageShell, DetailLayout or ListLayout (apps/os/src/components/kumo/page-shell.tsx), not PageHeader/PageTitle:",
+		);
+		for (const [file, lines] of added)
+			for (const line of lines) console.error(`  ${file}:${line}`);
+	}
+	if (stale.length > 0) {
+		console.error(
+			"FAIL os page layouts: these pages use the shared layouts now; delete them from PAGE_LAYOUT_BASELINE in scripts/lint-os.ts:",
+		);
+		for (const file of stale) console.error(`  ${file}`);
+	}
+	return 1;
+}
+
 if (import.meta.main) {
 	const queryKeys = queryKeysMain();
 	const webMcp = webMcpMain();
 	const formatting = formattingMain();
-	process.exit(queryKeys || webMcp || formatting);
+	const pageLayouts = pageLayoutsMain();
+	process.exit(queryKeys || webMcp || formatting || pageLayouts);
 }

@@ -34,6 +34,10 @@ export const MEMBER_STATUS_FILTERS = [
 	"deactivated",
 ] as const;
 
+/** Roster columns the Tedis tab sorts by; absent keeps the API's name order. */
+export const TEDI_ROSTER_SORTS = ["name", "status", "lastActivity"] as const;
+export type TediRosterSort = (typeof TEDI_ROSTER_SORTS)[number];
+
 const teamSearchSchema = z.object({
 	tab: z.catch(z.enum(TEAM_TAB_IDS), "tedis"),
 	/** 1-based page for the Tedis and Members tabs. */
@@ -41,6 +45,9 @@ const teamSearchSchema = z.object({
 	/** Members tab filters; an unrecognized value falls back to "all". */
 	role: z.catch(z.optional(z.enum(MEMBER_ROLE_FILTERS)), undefined),
 	status: z.catch(z.optional(z.enum(MEMBER_STATUS_FILTERS)), undefined),
+	/** Tedis tab sort column and direction. */
+	sort: z.catch(z.optional(z.enum(TEDI_ROSTER_SORTS)), undefined),
+	order: z.catch(z.optional(z.enum(["asc", "desc"])), undefined),
 });
 
 export type TeamSearch = z.infer<typeof teamSearchSchema>;
@@ -56,7 +63,20 @@ export function validateTeamSearch(
 		page?: number;
 		role?: TeamSearch["role"];
 		status?: TeamSearch["status"];
+		sort?: TeamSearch["sort"];
+		order?: TeamSearch["order"];
 	} & SearchSchemaInput,
 ): TeamSearch {
 	return teamSearchSchema.parse(search);
+}
+
+/**
+ * The roster read's sort input. The route loader and the page both build it
+ * here so the prefetched query and the page's query share one key.
+ */
+export function tediRosterSortInput(search: {
+	sort?: TediRosterSort;
+	order?: "asc" | "desc";
+}): { sort?: TediRosterSort; order?: "asc" | "desc" } {
+	return search.sort ? { sort: search.sort, order: search.order ?? "asc" } : {};
 }

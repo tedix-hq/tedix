@@ -43,6 +43,8 @@ describe("listTediRoster", () => {
 				slug: `worker-${String(index).padStart(3, "0")}`,
 				displayName: index === 54 ? "Finance 100%" : `Worker ${index}`,
 				status: index === 54 ? null : "active",
+				lastActivityAt: index === 3 ? "2026-09-02T00:00:00.000Z" : null,
+				lastSeenAt: index === 7 ? "2026-09-03T00:00:00.000Z" : null,
 			});
 		}
 		await db.insert(tedis).values([
@@ -106,6 +108,29 @@ describe("listTediRoster", () => {
 		});
 		expect(retired.data.map((row) => row.id)).toEqual(["retired-finance"]);
 		expect(retired.total).toBe(1);
+
+		// Sorting applies before paging, and tedis with no activity stay last
+		// in both directions.
+		for (const order of ["desc", "asc"] as const) {
+			const first = await listTediRoster(db, {
+				organizationId: "org-1",
+				limit: 50,
+				offset: 0,
+				sort: "lastActivity",
+				order,
+			});
+			expect(first.data.slice(0, 2).map((row) => row.id)).toEqual(
+				order === "desc" ? ["tedi-7", "tedi-3"] : ["tedi-3", "tedi-7"],
+			);
+		}
+		const lastByName = await listTediRoster(db, {
+			organizationId: "org-1",
+			limit: 50,
+			offset: 50,
+			sort: "name",
+			order: "desc",
+		});
+		expect(lastByName.data.at(-1)?.id).toBe("tedi-54");
 		sqlite.close();
 	});
 });

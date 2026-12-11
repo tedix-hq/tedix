@@ -11,6 +11,8 @@ export const Route = createFileRoute("/_session/_tenant/team")({
 		page: search.page,
 		role: search.role,
 		status: search.status,
+		sort: search.sort,
+		order: search.order,
 	}),
 	loader: ({ context, deps }) => prefetchTeamRoute(context.queryClient, deps),
 	component: TeamRoute,
@@ -18,13 +20,24 @@ export const Route = createFileRoute("/_session/_tenant/team")({
 });
 
 function TeamRoute() {
-	const { tab, page, role, status } = Route.useSearch();
+	const { tab, page, role, status, sort, order } = Route.useSearch();
 	const navigate = Route.useNavigate();
 	return (
 		<TeamPage
 			tab={tab}
 			page={page}
 			memberFilters={{ role, status }}
+			rosterSort={sort ? { key: sort, direction: order ?? "asc" } : undefined}
+			onRosterSortChange={(next) =>
+				void navigate({
+					search: (previous) => ({
+						...previous,
+						sort: next.key,
+						order: next.direction,
+						page: 1,
+					}),
+				})
+			}
 			onMemberFiltersChange={(filters) =>
 				void navigate({
 					search: (previous) => ({ ...previous, ...filters, page: 1 }),

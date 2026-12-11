@@ -1,14 +1,18 @@
 import type { ComponentProps, ReactNode } from "react";
 
+import { InlineCopyText } from "@/components/kumo/clipboard-text";
+import { RowActionsMenu } from "@/components/kumo/data-table";
 import {
 	Page,
 	PageActions,
 	PageDescription,
 	PageHeader,
 	PageHeading,
+	PageMeta,
 	PageTitle,
 	PageToolbar,
 } from "@/components/kumo/page";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { cn } from "@/lib/utils";
 
 /**
@@ -112,4 +116,185 @@ function ListLayout({
 	);
 }
 
-export { ListLayout, PageShell };
+/**
+ * The one layout for an object's page (master-detail): a back link to the
+ * list, the heading with status and facts, the primary action and a '⋯' menu,
+ * tabs with Overview first, then the tab's content beside a summary panel of
+ * key facts. While the object loads the header is a skeleton of the same
+ * shape; a failed read shows `error` in its place.
+ */
+function DetailLayout({
+	back,
+	leading,
+	title,
+	description,
+	status,
+	meta,
+	actions,
+	menu,
+	menuLabel = "More actions",
+	tabs,
+	summary,
+	summaryLabel = "Summary",
+	isPending = false,
+	error,
+	width = "xl",
+	children,
+	...props
+}: Omit<ComponentProps<typeof Page>, "title"> & {
+	/** `PageBack` that restores the list the person came from. */
+	back: ReactNode;
+	/** An avatar or icon before the title. */
+	leading?: ReactNode;
+	title?: ReactNode;
+	description?: ReactNode;
+	/** The object's state as one badge. */
+	status?: ReactNode;
+	/** Short facts after the status, one `<li>` each. */
+	meta?: ReactNode;
+	/** The one primary action. */
+	actions?: ReactNode;
+	/** `DropdownMenuItem`s for the '⋯' menu beside the primary action. */
+	menu?: ReactNode;
+	menuLabel?: string;
+	/** Tabs, Overview first. Never nest a second tab bar inside a tab. */
+	tabs?: ReactNode;
+	/** Key facts (`DetailFacts`) shown to the right; above the content on phones. */
+	summary?: ReactNode;
+	summaryLabel?: string;
+	isPending?: boolean;
+	/** An inline error with a retry, shown when the object could not be read. */
+	error?: ReactNode;
+}) {
+	return (
+		<Page width={width} data-layout="detail" {...props}>
+			{back}
+			<div className="grid min-w-0 gap-4">
+				{isPending ? (
+					<div
+						data-slot="detail-header-skeleton"
+						aria-busy="true"
+						className="flex min-w-0 items-start gap-3"
+					>
+						{leading !== undefined ? (
+							<Skeleton className="size-10 shrink-0 rounded-full" />
+						) : null}
+						<div className="grid min-w-0 flex-1 gap-2">
+							<Skeleton className="h-7 w-56 max-w-full" />
+							<Skeleton className="h-5 w-80 max-w-full" />
+							<Skeleton className="h-5 w-40" />
+						</div>
+					</div>
+				) : error ? (
+					error
+				) : (
+					<PageHeader>
+						<div className="flex min-w-0 items-start gap-3">
+							{leading}
+							<PageHeading>
+								<PageTitle className="break-words">{title}</PageTitle>
+								{description ? (
+									<PageDescription className="break-words">
+										{description}
+									</PageDescription>
+								) : null}
+								{status || meta ? (
+									<PageMeta>
+										{status ? <li>{status}</li> : null}
+										{meta}
+									</PageMeta>
+								) : null}
+							</PageHeading>
+						</div>
+						{actions || menu ? (
+							<PageActions className="max-sm:ms-0">
+								{actions}
+								{menu ? (
+									<RowActionsMenu label={menuLabel}>{menu}</RowActionsMenu>
+								) : null}
+							</PageActions>
+						) : null}
+					</PageHeader>
+				)}
+				{tabs}
+			</div>
+			<div
+				data-slot="detail-body"
+				className={cn(
+					"grid min-w-0 gap-8",
+					summary && "lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-start",
+				)}
+			>
+				<div data-slot="detail-content" className="grid min-w-0 gap-8">
+					{children}
+				</div>
+				{summary ? (
+					<aside
+						data-slot="detail-summary"
+						aria-label={summaryLabel}
+						className="max-lg:order-first lg:sticky lg:top-0"
+					>
+						{summary}
+					</aside>
+				) : null}
+			</div>
+		</Page>
+	);
+}
+
+/** Key facts as label and value rows, for `DetailLayout`'s summary panel. */
+function DetailFacts({ className, ...props }: ComponentProps<"dl">) {
+	return (
+		<dl
+			data-slot="detail-facts"
+			className={cn(
+				"m-0 grid min-w-0 divide-y divide-kumo-hairline rounded-lg border border-kumo-line px-3",
+				"max-lg:grid-cols-2 max-lg:divide-y-0 max-lg:gap-x-4 max-lg:py-2",
+				className,
+			)}
+			{...props}
+		/>
+	);
+}
+
+function DetailFact({
+	label,
+	children,
+}: {
+	label: ReactNode;
+	children: ReactNode;
+}) {
+	return (
+		<div
+			data-slot="detail-fact"
+			className="grid min-w-0 gap-0.5 py-2.5 max-lg:py-1.5"
+		>
+			<dt className="text-kumo-subtle type-tedix-label">{label}</dt>
+			<dd className="m-0 min-w-0 break-words text-kumo-default type-tedix-body">
+				{children}
+			</dd>
+		</div>
+	);
+}
+
+/** An ID: mono and secondary, behind a copy button. Never the primary label. */
+function CopyableId({ value, label }: { value: string; label: string }) {
+	return (
+		<InlineCopyText
+			value={value}
+			labels={{ copyAction: `Copy ${label}`, copied: `${label} copied` }}
+			className="max-w-full min-w-0 justify-start rounded-md font-mono text-kumo-subtle type-tedix-label hover:bg-kumo-tint"
+		>
+			<span className="min-w-0 truncate">{value}</span>
+		</InlineCopyText>
+	);
+}
+
+export {
+	CopyableId,
+	DetailFact,
+	DetailFacts,
+	DetailLayout,
+	ListLayout,
+	PageShell,
+};

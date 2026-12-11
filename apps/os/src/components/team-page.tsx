@@ -1,6 +1,7 @@
 import { tediRoleLabel } from "@/lib/tedi-description";
 import { EntityAvatar } from "@/shared/entity-avatar";
-import { CaretRight, MagnifyingGlass, UsersThree } from "@phosphor-icons/react";
+import { MagnifyingGlass, UsersThree } from "@phosphor-icons/react";
+import { copyText } from "@/hooks/use-copy-text";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import { useQuery } from "@tanstack/react-query";
 import { getOsSurface } from "@/lib/os-navigation";
@@ -16,7 +17,18 @@ import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { Pagination } from "@/components/kumo/pagination";
 import { OsRouterLink } from "@/components/kumo/link-provider";
-import { Collection } from "@/components/kumo/page";
+import {
+	DataTable,
+	type DataTableSort,
+	RowActionsMenu,
+	type TableColumn,
+} from "@/components/kumo/data-table";
+import {
+	DropdownMenuItem,
+	DropdownMenuLinkItem,
+	DropdownMenuSeparator,
+} from "@/components/kumo/dropdown-menu";
+import { toast } from "@/components/kumo/toast";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import { SearchInput } from "@/components/kumo/search-input";
 import {
@@ -40,7 +52,12 @@ import {
 } from "@/components/team-members";
 import { TeamRolesPanel } from "@/components/team-roles";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
-import { TEAM_TABS, type TeamTab } from "@/lib/team-tabs";
+import {
+	TEAM_TABS,
+	type TediRosterSort,
+	type TeamTab,
+	tediRosterSortInput,
+} from "@/lib/team-tabs";
 import {
 	TEDI_ROSTER_LIMIT,
 	runtimeEntitlementsQueryOptions,
@@ -49,6 +66,12 @@ import {
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 type TediStatusFilter = "all" | NonNullable<TediType["status"]> | "unknown";
+
+const ROSTER_SORT_KEYS: readonly TediRosterSort[] = [
+	"name",
+	"status",
+	"lastActivity",
+];
 
 const STATUS_FILTERS: readonly { value: TediStatusFilter; label: string }[] = [
 	{ value: "all", label: "All statuses" },
@@ -116,7 +139,7 @@ export function TediLastActive({ tedi }: { tedi: TediType }) {
 }
 
 /**
- * One roster row: a single link into the tedi's page. Everything it shows
+ * One roster row on phones: a link into the tedi's page and its '⋯' menu. Everything it shows
  * comes from the roster read, so a page of rows renders at once.
  */
 export function TediRow({ tedi }: { tedi: TediType }) {
@@ -124,11 +147,11 @@ export function TediRow({ tedi }: { tedi: TediType }) {
 	const name = tedi.displayName ?? tedi.name;
 	const model = tedi.primaryModel?.label;
 	return (
-		<li className="min-w-0">
+		<li className="flex min-w-0 items-center">
 			<Link
 				variant="collection"
 				href={`/team/${encodeURIComponent(tedi.id)}`}
-				className="flex min-h-16 w-full min-w-0 items-start gap-3! px-4 py-3"
+				className="flex min-h-16 w-full min-w-0 flex-1 items-start gap-3! py-3 ps-4 pe-2"
 			>
 				<TediAvatar tedi={tedi} />
 				<span className="grid min-w-0 flex-1 gap-1">
@@ -159,13 +182,109 @@ export function TediRow({ tedi }: { tedi: TediType }) {
 						{model ? ` · ${model}` : ""}
 					</Text>
 				</span>
-				<CaretRight
-					size={14}
-					aria-hidden
-					className="shrink-0 self-center text-kumo-subtle"
-				/>
 			</Link>
+			<span className="shrink-0 pe-2">
+				<RowActionsMenu label={`Actions for ${name}`}>
+					<TediRowActions tedi={tedi} />
+				</RowActionsMenu>
+			</span>
 		</li>
+	);
+}
+
+/** Who a tedi works for: one person, a named team, or the organization. */
+export function tediOwnerLabel(tedi: TediType) {
+	if (tedi.scope === "personal") return "Personal";
+	return tedi.ownerTeam?.trim() || "Organization";
+}
+
+function tediHref(tedi: TediType) {
+	return `/team/${encodeURIComponent(tedi.id)}`;
+}
+
+const ROSTER_COLUMNS: TableColumn<TediType>[] = [
+	{
+		header: "Name",
+		sortKey: "name",
+		cellClassName: "whitespace-normal",
+		accessor: (tedi) => (
+			<span className="flex min-w-0 items-center gap-3">
+				<TediAvatar tedi={tedi} className="size-8" />
+				<span className="grid min-w-0 gap-0.5">
+					<Link
+						href={tediHref(tedi)}
+						className="min-w-0 truncate font-medium text-kumo-strong"
+					>
+						{tedi.displayName ?? tedi.name}
+					</Link>
+					<Text
+						as="span"
+						role="label"
+						tone="secondary"
+						className="line-clamp-1 max-w-md break-words"
+					>
+						{tediRoleLabel(tedi)}
+					</Text>
+				</span>
+			</span>
+		),
+	},
+	{
+		header: "Status",
+		sortKey: "status",
+		width: "10rem",
+		accessor: (tedi) => <TediStatusBadge status={tedi.status} />,
+	},
+	{
+		header: "Owner",
+		width: "10rem",
+		cellClassName: "text-kumo-subtle",
+		accessor: (tedi) => tediOwnerLabel(tedi),
+	},
+	{
+		header: "Model",
+		width: "11rem",
+		cellClassName: "text-kumo-subtle",
+		accessor: (tedi) => tedi.primaryModel?.label ?? "Default model",
+	},
+	{
+		header: "Last activity",
+		sortKey: "lastActivity",
+		width: "10rem",
+		cellClassName: "text-kumo-subtle",
+		accessor: (tedi) => <TediLastActive tedi={tedi} />,
+	},
+];
+
+function TediRowActions({ tedi }: { tedi: TediType }) {
+	const params = { tediId: tedi.id };
+	return (
+		<>
+			<DropdownMenuLinkItem
+				render={<OsRouterLink to="/team/$tediId" params={params} />}
+			>
+				Open
+			</DropdownMenuLinkItem>
+			<DropdownMenuLinkItem
+				render={<OsRouterLink to="/team/$tediId/authority" params={params} />}
+			>
+				Permissions
+			</DropdownMenuLinkItem>
+			<DropdownMenuLinkItem
+				render={<OsRouterLink to="/team/$tediId/settings" params={params} />}
+			>
+				Settings
+			</DropdownMenuLinkItem>
+			<DropdownMenuSeparator />
+			<DropdownMenuItem
+				onClick={async () => {
+					if (await copyText(tedi.id)) toast.success("Tedi ID copied");
+					else toast.warning("Copy it by hand; the clipboard is blocked");
+				}}
+			>
+				Copy tedi ID
+			</DropdownMenuItem>
+		</>
 	);
 }
 
@@ -190,8 +309,16 @@ export function TeamPage({
 	onPageChange,
 	memberFilters,
 	onMemberFiltersChange,
+	rosterSort,
+	onRosterSortChange,
 }: {
 	memberFilters?: MemberFilters;
+	/** Tedis tab sort from the route's search; absent keeps name order. */
+	rosterSort?: { key: TediRosterSort; direction: "asc" | "desc" };
+	onRosterSortChange?: (sort: {
+		key: TediRosterSort;
+		direction: "asc" | "desc";
+	}) => void;
 	onMemberFiltersChange?: (filters: MemberFilters) => void;
 	/** URL-validated tab from the route's search — never component state. */
 	tab?: TeamTab;
@@ -250,7 +377,12 @@ export function TeamPage({
 					) : tab === "roles" ? (
 						<TeamRolesPanel />
 					) : (
-						<TediRosterPanel page={page} onPageChange={onPageChange} />
+						<TediRosterPanel
+							page={page}
+							onPageChange={onPageChange}
+							sort={rosterSort}
+							onSortChange={onRosterSortChange}
+						/>
 					)}
 				</TabsContent>
 			</PageShell>
@@ -262,9 +394,16 @@ export function TeamPage({
 function TediRosterPanel({
 	page = 1,
 	onPageChange,
+	sort,
+	onSortChange,
 }: {
 	page?: number;
 	onPageChange?: (page: number) => void;
+	sort?: { key: TediRosterSort; direction: "asc" | "desc" };
+	onSortChange?: (sort: {
+		key: TediRosterSort;
+		direction: "asc" | "desc";
+	}) => void;
 }) {
 	useOsFormattingPreferences();
 	const [search, setSearch] = useState("");
@@ -279,6 +418,7 @@ function TediRosterPanel({
 		tediRosterQueryOptions(TEDI_ROSTER_LIMIT, {
 			offset: (page - 1) * TEDI_ROSTER_LIMIT,
 			includePrimaryModel: true,
+			...tediRosterSortInput({ sort: sort?.key, order: sort?.direction }),
 			...(debouncedSearch ? { search: debouncedSearch } : {}),
 			...(status !== "all" ? { status } : {}),
 		}),
@@ -373,11 +513,23 @@ function TediRosterPanel({
 						)
 					}
 				>
-					<Collection aria-label="Tedis">
-						{roster.map((tedi) => (
-							<TediRow key={tedi.id} tedi={tedi} />
-						))}
-					</Collection>
+					<DataTable
+						data={roster}
+						columns={ROSTER_COLUMNS}
+						rowKey="id"
+						scrollLabel="Tedis"
+						sort={sort ?? { key: "name", direction: "asc" }}
+						onSortChange={(next: DataTableSort) => {
+							const key = ROSTER_SORT_KEYS.find((entry) => entry === next.key);
+							if (key) onSortChange?.({ key, direction: next.direction });
+						}}
+						rowActions={(tedi) => <TediRowActions tedi={tedi} />}
+						rowActionsLabel={(tedi) =>
+							`Actions for ${tedi.displayName ?? tedi.name}`
+						}
+						collectionItem={(tedi) => <TediRow tedi={tedi} />}
+						collectionLabel="Tedis"
+					/>
 					{total > TEDI_ROSTER_LIMIT ? (
 						<div aria-live="polite">
 							<Pagination

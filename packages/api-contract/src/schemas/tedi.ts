@@ -293,6 +293,10 @@ export type RepoConfig = z.infer<typeof RepoConfigSchema>;
 // =============================================================================
 
 export const TediScopeSchema = z.enum(["personal", "organization"]);
+
+/** Columns the Team roster can sort by. */
+export const TediRosterSortSchema = z.enum(["name", "status", "lastActivity"]);
+export type TediRosterSort = z.infer<typeof TediRosterSortSchema>;
 export type TediScope = z.infer<typeof TediScopeSchema>;
 
 export const TediSchema = z

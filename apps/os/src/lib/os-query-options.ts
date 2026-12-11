@@ -1901,7 +1901,7 @@ export const tediRosterQueryOptions = (
 	options: Partial<
 		Pick<
 			ClientInput<typeof osApi.tedis.list>,
-			"offset" | "search" | "status" | "includePrimaryModel"
+			"offset" | "search" | "status" | "includePrimaryModel" | "sort" | "order"
 		>
 	> = {},
 ) =>

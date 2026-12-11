@@ -203,6 +203,31 @@ export async function getTedisByOrganization(
 }
 
 /** Complete tenant-scoped roster search with a bounded page and matching total. */
+function rosterOrder(
+	tedis: typeof schemaTedis,
+	options: {
+		includeRetired?: boolean;
+		sort?: "name" | "status" | "lastActivity";
+		order?: "asc" | "desc";
+	},
+): SQL[] {
+	if (options.includeRetired) return [desc(tedis.retiredAt)];
+	if (!options.sort) return [asc(tedis.slug)];
+	const direction = options.order === "desc" ? sql`desc` : sql`asc`;
+	// Rows without a value sort last in both directions, on SQLite and Postgres.
+	const column =
+		options.sort === "name"
+			? sql`lower(coalesce(${tedis.displayName}, ${tedis.name}))`
+			: options.sort === "status"
+				? sql`${tedis.status}`
+				: sql`coalesce(${tedis.lastActivityAt}, ${tedis.lastSeenAt})`;
+	return [
+		sql`case when ${column} is null then 1 else 0 end`,
+		sql`${column} ${direction}`,
+		asc(tedis.slug),
+	];
+}
+
 export async function listTediRoster(
 	db: DbClient,
 	options: {
@@ -212,6 +237,8 @@ export async function listTediRoster(
 		search?: string;
 		status?: TediStatus | "unknown";
 		includeRetired?: boolean;
+		sort?: "name" | "status" | "lastActivity";
+		order?: "asc" | "desc";
 	},
 ): Promise<{ data: Tedi[]; total: number }> {
 	const tedis = coreTable(db, schemaTedis);
@@ -264,10 +291,7 @@ export async function listTediRoster(
 		.select()
 		.from(tedis)
 		.where(where)
-		.orderBy(
-			options.includeRetired ? desc(tedis.retiredAt) : asc(tedis.slug),
-			asc(tedis.id),
-		)
+		.orderBy(...rosterOrder(tedis, options), asc(tedis.id))
 		.limit(options.limit)
 		.offset(options.offset);
 	const total = await db.$count(tedis, where);

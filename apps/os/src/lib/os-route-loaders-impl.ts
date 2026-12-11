@@ -5,6 +5,7 @@ import type {
 } from "@tedix/api-contract/schemas/organization";
 import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-workspaces";
 import { isLocalSession } from "@/lib/local-inference";
+import { type TediRosterSort, tediRosterSortInput } from "@/lib/team-tabs";
 import { notFound, redirect } from "@tanstack/react-router";
 import {
 	AUDIT_DEFAULT_SEARCH,
@@ -329,6 +330,8 @@ export async function prefetchTeamRoute(
 		page: number;
 		role?: MemberRole;
 		status?: MemberStatus;
+		sort?: TediRosterSort;
+		order?: "asc" | "desc";
 	} = {
 		tab: "tedis",
 		page: 1,
@@ -341,6 +344,7 @@ export async function prefetchTeamRoute(
 				tediRosterQueryOptions(TEDI_ROSTER_LIMIT, {
 					offset: (deps.page - 1) * TEDI_ROSTER_LIMIT,
 					includePrimaryModel: true,
+					...tediRosterSortInput(deps),
 				}),
 			),
 		);

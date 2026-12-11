@@ -29,26 +29,31 @@ import {
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import { LoadError } from "@/components/kumo/alert";
 import {
-	Page,
+	DropdownMenuItem,
+	DropdownMenuLinkItem,
+} from "@/components/kumo/dropdown-menu";
+import {
 	PageBack,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageMeta,
 	PageSection,
-	PageTitle,
 	SectionDescription,
 	SectionHeader,
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import {
+	CopyableId,
+	DetailFact,
+	DetailFacts,
+	DetailLayout,
+} from "@/components/kumo/page-shell";
 import { KumoTabs } from "@/components/kumo/tabs";
-import { ListSkeleton } from "@/components/list-skeleton";
 import {
 	TediAvatar,
 	TediLastActive,
 	TediStatusBadge,
+	tediOwnerLabel,
 } from "@/components/team-page";
+import { absoluteTime, relativeTime } from "@/lib/time";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { isLocalSession } from "@/lib/local-inference";
 import {
@@ -57,44 +62,37 @@ import {
 } from "@/lib/os-query-options";
 import { tediRoleLabel } from "@/lib/tedi-description";
 
-function TediDetailHeader({ tedi }: { tedi: TediType }) {
+/** Key facts beside every tab: what a person checks before acting. */
+function TediSummary({ tedi }: { tedi: TediType }) {
 	useOsFormattingPreferences();
 	const local = isLocalSession();
-	const model =
-		tedi.primaryModel?.label ??
-		(tedi.primaryModel === null ? "Default model" : null);
 	return (
-		<PageHeader>
-			<div className="flex min-w-0 items-start gap-3">
-				<TediAvatar tedi={tedi} className="size-10" />
-				<PageHeading>
-					<PageTitle className="break-words">
-						{tedi.displayName ?? tedi.name}
-					</PageTitle>
-					<PageDescription className="break-words">
-						{tediRoleLabel(tedi)}
-					</PageDescription>
-					<PageMeta>
-						<li>
-							{local ? (
-								<Badge variant="secondary">Configured</Badge>
-							) : (
-								<TediStatusBadge status={tedi.status} />
-							)}
-						</li>
-						{tedi.scope === "personal" ? <li>Personal</li> : null}
-						{model ? <li>{model}</li> : null}
-						<li>
-							{local ? (
-								"Does not run in local mode"
-							) : (
-								<TediLastActive tedi={tedi} />
-							)}
-						</li>
-					</PageMeta>
-				</PageHeading>
-			</div>
-		</PageHeader>
+		<DetailFacts>
+			<DetailFact label="Status">
+				{local ? (
+					<Badge variant="secondary">Configured</Badge>
+				) : (
+					<TediStatusBadge status={tedi.status} />
+				)}
+			</DetailFact>
+			<DetailFact label="Owner">{tediOwnerLabel(tedi)}</DetailFact>
+			<DetailFact label="Model">
+				{tedi.primaryModel?.label ?? "Default model"}
+			</DetailFact>
+			<DetailFact label="Last activity">
+				{local ? "Does not run in local mode" : <TediLastActive tedi={tedi} />}
+			</DetailFact>
+			{tedi.createdAt ? (
+				<DetailFact label="Created">
+					<time dateTime={tedi.createdAt} title={absoluteTime(tedi.createdAt)}>
+						{relativeTime(tedi.createdAt)}
+					</time>
+				</DetailFact>
+			) : null}
+			<DetailFact label="Tedi ID">
+				<CopyableId value={tedi.id} label="Tedi ID" />
+			</DetailFact>
+		</DetailFacts>
 	);
 }
 
@@ -130,13 +128,17 @@ export function TediDetailPage() {
 	const tediQuery = useQuery(tediDetailQueryOptions(tediId));
 	const tedi = tediQuery.data;
 
-	return (
-		<Page width="lg">
-			<PageBack render={<Link to="/team" />}>Team</PageBack>
+	const copyId = async () => {
+		if (await copyText(tediId)) toast.success("Tedi ID copied");
+		else toast.warning("Copy it by hand; the clipboard is blocked");
+	};
 
-			<div className="grid min-w-0 gap-4">
-				{tediQuery.isPending && <ListSkeleton rows={1} rowClassName="h-20" />}
-				{tediQuery.isError && (
+	return (
+		<DetailLayout
+			back={<PageBack render={<Link to="/team" />}>Team</PageBack>}
+			isPending={tediQuery.isPending}
+			error={
+				tediQuery.isError ? (
 					<LoadError
 						title="This tedi could not be loaded"
 						error={tediQuery.error}
@@ -145,9 +147,47 @@ export function TediDetailPage() {
 						}}
 						retrying={tediQuery.isFetching}
 					/>
-				)}
-				{tedi && <TediDetailHeader tedi={tedi} />}
-
+				) : null
+			}
+			leading={tedi ? <TediAvatar tedi={tedi} className="size-10" /> : null}
+			title={tedi ? (tedi.displayName ?? tedi.name) : null}
+			description={tedi ? tediRoleLabel(tedi) : null}
+			status={
+				tedi ? (
+					isLocalSession() ? (
+						<Badge variant="secondary">Configured</Badge>
+					) : (
+						<TediStatusBadge status={tedi.status} />
+					)
+				) : null
+			}
+			meta={tedi?.scope === "personal" ? <li>Personal</li> : null}
+			actions={
+				tedi ? (
+					<Button
+						variant="outline"
+						render={<Link to="/team/$tediId/settings" params={{ tediId }} />}
+					>
+						Edit settings
+					</Button>
+				) : null
+			}
+			menuLabel="More tedi actions"
+			menu={
+				tedi ? (
+					<>
+						<DropdownMenuLinkItem
+							render={<Link to="/team/$tediId/authority" params={{ tediId }} />}
+						>
+							Permissions
+						</DropdownMenuLinkItem>
+						<DropdownMenuItem onClick={() => void copyId()}>
+							Copy tedi ID
+						</DropdownMenuItem>
+					</>
+				) : null
+			}
+			tabs={
 				<KumoTabs
 					aria-label="Tedi sections"
 					variant="underline"
@@ -161,10 +201,12 @@ export function TediDetailPage() {
 						),
 					}))}
 				/>
-			</div>
-
+			}
+			summary={tedi ? <TediSummary tedi={tedi} /> : null}
+			summaryLabel="Tedi summary"
+		>
 			<Outlet />
-		</Page>
+		</DetailLayout>
 	);
 }
 
@@ -249,9 +291,6 @@ export function TediOverview({
 				<CollapsibleDefaultTrigger>Technical details</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>
 					<div className="grid gap-4 p-1 -m-1">
-						<Text role="label" tone="secondary" className="break-all">
-							Tedi ID: {tediId}
-						</Text>
 						<TediRecoveryDiagnostic tediId={tediId} />
 					</div>
 				</CollapsibleDefaultContent>

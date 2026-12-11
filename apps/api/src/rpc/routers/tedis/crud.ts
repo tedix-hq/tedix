@@ -51,6 +51,8 @@ export const listTedis = authedTedisOs.list
 			search,
 			status,
 			includePrimaryModel = false,
+			sort,
+			order,
 		} = input || {};
 
 		// Disjoint by design: the default view is the org's operating workers, and
@@ -64,6 +66,8 @@ export const listTedis = authedTedisOs.list
 			includeRetired,
 			search: search?.trim(),
 			status,
+			sort,
+			order,
 		});
 
 		// Use D1-cached status columns (written by heartbeat cron) instead of
