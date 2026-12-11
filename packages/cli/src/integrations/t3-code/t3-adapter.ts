@@ -330,9 +330,29 @@ const configSchema = z.object({
 			installed: z.boolean(),
 			enabled: z.boolean(),
 			status: z.string(),
+			/** The provider's own CLI version, as T3 detected it. */
+			version: z.string().nullish().catch(undefined),
 			auth: z
-				.object({ status: z.string(), label: z.string().optional() })
+				.object({
+					status: z.string(),
+					label: z.string().optional(),
+					email: z.string().optional(),
+				})
 				.optional(),
+			versionAdvisory: z
+				.object({
+					status: z.string(),
+					latestVersion: z.string().nullish(),
+				})
+				.optional()
+				.catch(undefined),
+			compatibilityAdvisory: z
+				.object({
+					status: z.string(),
+					recommendedVersion: z.string().nullish(),
+				})
+				.optional()
+				.catch(undefined),
 			models: z
 				.array(z.object({ slug: z.string(), name: z.string().optional() }))
 				.optional(),
@@ -352,6 +372,31 @@ export async function probeT3() {
 	const endpoint = await t3Endpoint();
 	const config = await t3Rpc(endpoint, "server.getConfig", {});
 	return configSchema.parse(config);
+}
+
+/** The CLI version and signed-in account T3 reads from the agent on this machine. */
+export function t3AgentIdentity(provider: T3Config["providers"][number]) {
+	const version = provider.version?.trim() || undefined;
+	const account =
+		provider.auth?.email?.trim() || provider.auth?.label?.trim() || undefined;
+	const unsupported =
+		provider.compatibilityAdvisory?.status === "unsupported" ||
+		provider.compatibilityAdvisory?.status === "broken";
+	const updateAvailable = provider.versionAdvisory?.status === "behind_latest";
+	const versionIssue = unsupported
+		? ("unsupported" as const)
+		: updateAvailable
+			? ("update-available" as const)
+			: undefined;
+	const recommended = unsupported
+		? provider.compatibilityAdvisory?.recommendedVersion
+		: provider.versionAdvisory?.latestVersion;
+	return {
+		...(version ? { version } : {}),
+		...(account ? { account } : {}),
+		...(versionIssue ? { versionIssue } : {}),
+		...(versionIssue && recommended ? { recommendedVersion: recommended } : {}),
+	};
 }
 
 export function t3Headroom(
@@ -1192,6 +1237,7 @@ const adapter: T3Adapter = {
 				id: provider.instanceId,
 				driver: provider.driver,
 				...(provider.displayName ? { name: provider.displayName } : {}),
+				...t3AgentIdentity(provider),
 				available:
 					provider.enabled &&
 					provider.installed &&

@@ -9134,6 +9134,14 @@ export class LaneDispatcher {
 					connected: provider.available,
 					planUsage: runnerPlanUsage(provider.planQuota?.()),
 					...(provider.status ? { status: provider.status } : {}),
+					...(provider.version ? { version: provider.version } : {}),
+					...(provider.account ? { account: provider.account } : {}),
+					...(provider.versionIssue
+						? { versionIssue: provider.versionIssue }
+						: {}),
+					...(provider.recommendedVersion
+						? { recommendedVersion: provider.recommendedVersion }
+						: {}),
 					allowanceLeftPercent: window
 						? Math.max(0, Math.min(100, 100 - window.usedPercent!))
 						: null,

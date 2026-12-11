@@ -2,6 +2,7 @@ import { afterEach, expect, it } from "bun:test";
 import { rmSync } from "node:fs";
 import {
 	isCompatibleT3Version,
+	t3AgentIdentity,
 	t3TurnResult,
 	type T3ThreadState,
 } from "./t3-adapter";
@@ -103,4 +104,41 @@ it("only accepts a terminal response from the run sent by the admitted Attempt",
 	expect(isCompatibleT3Version("t3 v0.1.12")).toBe(false);
 	expect(isCompatibleT3Version("0.0.9")).toBe(false);
 	expect(isCompatibleT3Version("unknown")).toBe(false);
+});
+
+it("reads an agent's version, account and version flag from T3's provider row", () => {
+	const row = {
+		instanceId: "codex",
+		installed: true,
+		enabled: true,
+		status: "ready",
+		version: "0.30.0",
+		auth: { status: "authenticated", email: "dev@example.com" },
+		compatibilityAdvisory: {
+			status: "unsupported",
+			recommendedVersion: "0.37.0",
+		},
+		versionAdvisory: { status: "behind_latest", latestVersion: "0.40.0" },
+	};
+	expect(t3AgentIdentity(row)).toEqual({
+		version: "0.30.0",
+		account: "dev@example.com",
+		versionIssue: "unsupported",
+		recommendedVersion: "0.37.0",
+	});
+	expect(
+		t3AgentIdentity({ ...row, compatibilityAdvisory: undefined }),
+	).toMatchObject({
+		versionIssue: "update-available",
+		recommendedVersion: "0.40.0",
+	});
+	expect(
+		t3AgentIdentity({
+			...row,
+			version: null,
+			auth: undefined,
+			compatibilityAdvisory: undefined,
+			versionAdvisory: undefined,
+		}),
+	).toEqual({});
 });

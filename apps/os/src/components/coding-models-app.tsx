@@ -1758,7 +1758,16 @@ function MachineList({
 						{provider.kind === "local"
 							? ` · ${machine.models.length} ${machine.models.length === 1 ? "model" : "models"}`
 							: ""}
+						{machine.version ? ` · ${provider.name} ${machine.version}` : ""}
+						{machine.account ? ` · ${machine.account}` : ""}
 					</Text>
+					{machine.versionIssue && (
+						<Badge variant="warning">
+							{machine.versionIssue === "unsupported"
+								? `Older than Tedix supports${machine.recommendedVersion ? ` · use ${machine.recommendedVersion}` : ""}`
+								: `Update available${machine.recommendedVersion ? ` · ${machine.recommendedVersion}` : ""}`}
+						</Badge>
+					)}
 				</li>
 			))}
 		</ul>

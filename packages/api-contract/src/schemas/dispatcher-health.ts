@@ -255,6 +255,13 @@ export const ReportedProviderStatusSchema = z.object({
 	name: z.string().trim().min(1).max(100),
 	connected: z.boolean(),
 	status: z.string().trim().min(1).max(80).optional(),
+	/** The agent CLI's version on this machine, e.g. Codex "0.130.0". */
+	version: z.string().trim().min(1).max(64).optional(),
+	/** The signed-in account the CLI reports (email or label), never a key. */
+	account: z.string().trim().min(1).max(200).optional(),
+	/** `unsupported`: older than the runner supports; `update-available`: newer exists. */
+	versionIssue: z.enum(["unsupported", "update-available"]).optional(),
+	recommendedVersion: z.string().trim().min(1).max(64).optional(),
 	allowanceLeftPercent: z.number().min(0).max(100).nullable().optional(),
 	resetsAt: z.iso.datetime().nullable().optional(),
 	backoffUntil: z.iso.datetime().nullable().optional(),

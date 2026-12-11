@@ -22,6 +22,10 @@ export interface T3Status {
 		name?: string;
 		available: boolean;
 		status?: string;
+		version?: string;
+		account?: string;
+		versionIssue?: "unsupported" | "update-available";
+		recommendedVersion?: string;
 		models?: Array<{ id: string; label?: string }>;
 		headroom(model: string, now: number, maxAgeMs: number): number | undefined;
 		quota?(model: string): BudgetSnapshot | undefined;

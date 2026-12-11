@@ -222,6 +222,10 @@ export interface ProviderSummary {
 		source: string;
 		connected: boolean;
 		plan?: string;
+		version?: string;
+		account?: string;
+		versionIssue?: ReportedProviderStatus["versionIssue"];
+		recommendedVersion?: string;
 		models: string[];
 	}[];
 	liveModelCount: number;
@@ -428,6 +432,10 @@ export function resolveProviderSummaries(
 				source,
 				connected: provider.connected,
 				plan: provider.planUsage?.plan,
+				version: provider.version,
+				account: provider.account,
+				versionIssue: provider.versionIssue,
+				recommendedVersion: provider.recommendedVersion,
 				models: (provider.models ?? []).map((model) => model.id),
 			})),
 			connected,
