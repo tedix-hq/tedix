@@ -226,6 +226,29 @@ describe("aggregate entry resolution is batched", () => {
 		vi.restoreAllMocks();
 	});
 
+	it("resolves a large aggregate without overlapping full-schema prefetch batches", async () => {
+		const entries = Array.from({ length: 41 }, (_, i) => `batch-bound-${i}`);
+		installFixtures(hostWith("batch-bound-host", entries));
+		const fetchBatch = getBySlugsWithTools.getMockImplementation()!;
+		const firstBatchStarted = Promise.withResolvers<void>();
+		const releaseFirstBatch = Promise.withResolvers<void>();
+		getBySlugsWithTools.mockImplementationOnce(async (input) => {
+			firstBatchStarted.resolve();
+			await releaseFirstBatch.promise;
+			return fetchBatch(input);
+		});
+		const request = serveAndCaptureTools("batch-bound-host");
+		await firstBatchStarted.promise;
+		try {
+			expect(getBySlugsWithTools).toHaveBeenCalledTimes(1);
+		} finally {
+			releaseFirstBatch.resolve();
+		}
+		expect(await request).toHaveLength(entries.length);
+		expect(getBySlugsWithTools).toHaveBeenCalledTimes(3);
+		expect(singleResolveSlugs("batch-bound-host")).toEqual([]);
+	});
+
 	it("does not share a warm source cache across host organizations", async () => {
 		const entries = ["warm-a", "warm-b"];
 		installFixtures(hostWith("warm-host", entries));

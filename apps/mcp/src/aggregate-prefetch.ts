@@ -60,11 +60,8 @@ type AggregatePrefetchBatch = {
 const aggregatePrefetchBatches = new WeakMap<Fetcher, AggregatePrefetchBatch>();
 
 /**
- * Deadline for the batched prefetch. Same budget as one ordinary upstream
- * attempt ({@link UPSTREAM_ATTEMPT_TIMEOUT_MS}), because that is exactly what it
- * is: one apps/api call that may land on a cold isolate. On timeout the prefetch
- * simply seeds nothing and every entry falls back to its own resolve, which is
- * the pre-batch behaviour — never a rebuild failure.
+ * The batch shares one upstream-attempt budget. Entries that did not finish
+ * prefetching fall back to direct resolution.
  */
 const AGGREGATE_PREFETCH_TIMEOUT_MS = UPSTREAM_ATTEMPT_TIMEOUT_MS;
 
@@ -79,51 +76,52 @@ async function flushAggregatePrefetch(
 
 	const requests = [...buffered.entries()];
 	const started = Date.now();
-	try {
-		const client = getApiClient({
-			serviceFetch,
-		});
-		const chunks: Array<typeof requests> = [];
-		for (let i = 0; i < requests.length; i += AGGREGATE_PREFETCH_CHUNK) {
-			chunks.push(requests.slice(i, i + AGGREGATE_PREFETCH_CHUNK));
+	const client = getApiClient({ serviceFetch });
+	let calls = 0;
+	// Each response can contain megabytes of schemas. Starting every chunk
+	// together keeps those response bodies beside the live aggregate graph.
+	for (
+		let offset = 0;
+		offset < requests.length;
+		offset += AGGREGATE_PREFETCH_CHUNK
+	) {
+		const chunk = requests.slice(offset, offset + AGGREGATE_PREFETCH_CHUNK);
+		try {
+			const remaining = AGGREGATE_PREFETCH_TIMEOUT_MS - (Date.now() - started);
+			if (remaining <= 0)
+				throw new Error("Aggregate prefetch deadline elapsed");
+			calls++;
+			const { results } = await withUpstreamAttemptDeadline(
+				client.apps.getBySlugsWithTools(
+					{ apps: chunk.map(([, item]) => item.request) },
+					{ signal: AbortSignal.timeout(remaining) },
+				),
+				remaining,
+			);
+			for (const [index, [, item]] of chunk.entries()) {
+				const result = results[index];
+				if (result?.slug === item.request.slug) item.resolve(result);
+				else item.reject(new Error("Incomplete tool definitions batch"));
+			}
+		} catch (error) {
+			for (const [, item] of chunk) item.reject(error);
+			log.warn("Aggregate prefetch failed", {
+				event: "aggregate.prefetch_failed",
+				outcome: "unavailable",
+				durationMs: Date.now() - started,
+				error: contentFreeMcpException(error),
+			});
 		}
-		await Promise.all(
-			chunks.map(async (chunk) => {
-				try {
-					const { results } = await withUpstreamAttemptDeadline(
-						client.apps.getBySlugsWithTools({
-							apps: chunk.map(([, item]) => item.request),
-						}),
-						AGGREGATE_PREFETCH_TIMEOUT_MS,
-					);
-					for (const [index, [, item]] of chunk.entries()) {
-						const result = results[index];
-						if (result?.slug === item.request.slug) item.resolve(result);
-						else item.reject(new Error("Incomplete tool definitions batch"));
-					}
-				} catch (error) {
-					for (const [, item] of chunk) item.reject(error);
-					throw error;
-				}
-			}),
-		);
-		console.log(
-			JSON.stringify({
-				_cm: "aggregate",
-				event: "prefetch",
-				apps: requests.length,
-				calls: chunks.length,
-				ms: Date.now() - started,
-			}),
-		);
-	} catch (error) {
-		log.warn("Aggregate prefetch failed", {
-			event: "aggregate.prefetch_failed",
-			outcome: "unavailable",
-			durationMs: Date.now() - started,
-			error: contentFreeMcpException(error),
-		});
 	}
+	console.log(
+		JSON.stringify({
+			_cm: "aggregate",
+			event: "prefetch",
+			apps: requests.length,
+			calls,
+			ms: Date.now() - started,
+		}),
+	);
 }
 
 export async function prefetchAggregateEntries(

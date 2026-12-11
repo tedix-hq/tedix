@@ -15,6 +15,7 @@ import {
 import {
 	AGGREGATE_SURFACE_CACHE_TTL_MS,
 	aggregateSurfaceRetainedRows,
+	releaseAggregateSchemaCaches,
 } from "./aggregate-surface-cache";
 import { aggregateAndPrefixTools } from "./aggregate-surface";
 import { readAggregateActivationEpoch } from "./aggregate-activation-epoch";
@@ -36,6 +37,7 @@ import {
 	directToolCallNamespaces,
 	filterAggregateAppsForCodeNamespaces,
 	filterAggregateTedisForCodeNamespaces,
+	selectDiscoveryMounts,
 } from "./codemode-targeting";
 import { mcpToolsListResultTransform } from "./mcp-result-transform";
 import { withWorkReadDetail } from "./mcp/work-read-detail";
@@ -671,6 +673,16 @@ export async function handleMcpRequest(
 		requestedToolName !== "get_info" &&
 		requestedCodeModeNamespaces?.size !== 0 &&
 		!directHomeKernelCall;
+	const discoveryMounts = useDiscoveryIndex
+		? selectDiscoveryMounts(
+				aggregateApps,
+				cachedData.metadata?.mcpConfig?.codeModeNamespaces
+					? null
+					: aggregateNamespaces,
+			)
+		: [];
+	// Release warm full schemas before reading and decoding the compact index.
+	if (useDiscoveryIndex) releaseAggregateSchemaCaches();
 	const activation = useDiscoveryIndex
 		? await readAggregateActivationEpoch(env)
 		: undefined;
@@ -688,7 +700,7 @@ export async function handleMcpRequest(
 						: "targeted",
 				configuredAppCount: aggregateApps.length,
 				filteredAppCount: useDiscoveryIndex
-					? aggregateApps.length
+					? discoveryMounts.length
 					: filteredAggregateApps.length,
 				namespaceCount: aggregateNamespaces?.size ?? null,
 				shardNamespaceCount: useDiscoveryIndex ? 0 : null,
@@ -701,7 +713,7 @@ export async function handleMcpRequest(
 		useDiscoveryIndex && activation?.cacheable
 			? await loadDiscoveryShards(
 					env,
-					aggregateApps,
+					discoveryMounts,
 					new Set(),
 					activation.value,
 				)
@@ -716,9 +728,7 @@ export async function handleMcpRequest(
 				...shardDiscovery.rebuild,
 				...(shardDiscovery.refresh ? [shardDiscovery.refresh] : []),
 			]
-		: useDiscoveryIndex
-			? aggregateApps
-			: [];
+		: discoveryMounts;
 	for (const refresh of refreshEntries) {
 		if (!activation?.cacheable) break;
 		refreshDiscoveryShard(

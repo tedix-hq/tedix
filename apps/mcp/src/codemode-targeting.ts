@@ -123,6 +123,24 @@ export function filterAggregateAppsForCodeNamespaces(
 	return filtered;
 }
 
+/** A bounded Connect request still reads shards, only for the named mounts. */
+export function selectDiscoveryMounts(
+	mounts: AggregateAppEntry[],
+	namespaces: Set<string> | null,
+): AggregateAppEntry[] {
+	if (!namespaces?.size) return mounts;
+	const selected = new Set<AggregateAppEntry>();
+	for (const namespace of namespaces) {
+		const matches = mounts.filter((mount) =>
+			isOrganizationMountNamespace(mount.prefix ?? mount.slug, namespace),
+		);
+		// An unresolved name may need a built-in or runtime-selected binding.
+		if (!matches.length) return mounts;
+		for (const mount of matches) selected.add(mount);
+	}
+	return mounts.filter((mount) => selected.has(mount));
+}
+
 export function filterAggregateTedisForCodeNamespaces(
 	entries: AggregateTediEntry[] | undefined,
 	namespaces: Set<string> | null,

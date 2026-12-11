@@ -7,6 +7,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import type { AggregateAppEntry } from "./aggregate-types";
+import { selectDiscoveryMounts } from "./codemode-targeting";
 
 const { resolveUpstreamToolsInternally } = vi.hoisted(() => ({
 	resolveUpstreamToolsInternally: vi.fn(),
@@ -212,6 +213,32 @@ describe("aggregate snapshot memory", () => {
 				activation,
 				false,
 			);
+
+		it("loads only the indexed organization named by a bounded request", async () => {
+			await loadConnect();
+			await settleBackground();
+			discoveryShardCache.clear();
+			r2.bucket.get.mockClear();
+			const targeted = selectDiscoveryMounts(
+				mounts,
+				new Set(["acme_unified_source"]),
+			);
+			const shards = await loadDiscoveryShards(
+				env,
+				targeted,
+				new Set(),
+				activation.value,
+			);
+			expect(r2.bucket.get).toHaveBeenCalledTimes(1);
+			expect(shards?.tools.length).toBeGreaterThan(0);
+			expect(
+				new Set(
+					shards?.tools.map((tool) => tool.config?._multiOrgOrganizationId),
+				),
+			).toEqual(new Set(["org-acme-unified"]));
+			expect(selectDiscoveryMounts(mounts, null)).toBe(mounts);
+			expect(selectDiscoveryMounts(mounts, new Set(["flow"]))).toBe(mounts);
+		});
 
 		it("reads exactly one selected source schema and checks its row and organization identity", async () => {
 			await loadConnect();
