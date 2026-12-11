@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
 	laneLimitsSchema,
 	type LaneLimits,
@@ -42,8 +43,12 @@ export async function runSessionTurn(
 		providerStallMs?: number;
 		stopAfterMs?: number;
 	} = {},
-) {
+): Promise<Partial<AgentTurnTelemetry> & { exit: number; message: string }> {
 	const limits = laneLimitsSchema.parse(options.limits ?? {});
+	const stopAt =
+		options.stopAfterMs === undefined
+			? undefined
+			: Date.now() + options.stopAfterMs;
 	const state = options.limitState ?? {
 		startedAt: Date.now(),
 		turns: 0,
@@ -105,6 +110,14 @@ export async function runSessionTurn(
 		}
 		return state.reason;
 	};
+	const checkStart = () => {
+		const reason = checkLimits(true);
+		if (reason) return { exit: 1, message: reason };
+		if (options.canStart?.() === false || delivery.shouldStop?.())
+			return { exit: 1, message: "" };
+		if (stopAt !== undefined && Date.now() >= stopAt)
+			return { exit: 1, message: "Timed out waiting to start the agent turn" };
+	};
 	const save = (snapshot: AgentSessionSnapshot) => {
 		if (!snapshot.pending) return;
 		delivery.checkpoint?.(snapshot.pending);
@@ -122,13 +135,18 @@ export async function runSessionTurn(
 				);
 			save(session.snapshot());
 		} else {
-			const reason = checkLimits(true);
-			if (reason) return { exit: 1, message: reason };
+			for (;;) {
+				const blocked = checkStart();
+				if (blocked) return blocked;
+				if (!session.isIdle || (await runtime.read(session.isIdle))) break;
+				// Only a turn with a confirmed ID may be interrupted.
+				await sleep(1000);
+			}
+			let blocked = checkStart();
+			if (blocked) return blocked;
 			await delivery.beforeSend?.();
-			if (options.canStart?.() === false) return { exit: 1, message: "" };
-			if (session.isIdle && !(await runtime.read(session.isIdle)))
-				throw new Error("Agent session already has an active turn");
-			if (options.canStart?.() === false) return { exit: 1, message: "" };
+			blocked = checkStart();
+			if (blocked) return blocked;
 			await runtime.startTurn(
 				session,
 				{ text, marker: `[Tedix turn ${randomUUID()}]` },
@@ -143,8 +161,8 @@ export async function runSessionTurn(
 		};
 		checkStop();
 		checkTimer = setInterval(checkStop, 1000);
-		if (options.stopAfterMs !== undefined)
-			turnTimer = setTimeout(stop, options.stopAfterMs);
+		if (stopAt !== undefined)
+			turnTimer = setTimeout(stop, Math.max(0, stopAt - Date.now()));
 		const events = session.events[Symbol.asyncIterator]();
 		for (;;) {
 			const { value: event, done } = await events.next();
