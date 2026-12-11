@@ -2014,7 +2014,7 @@ function SwipeCard({
 			)}
 			{rules.length > 0 && (
 				<Details summary={decisionText("Details")}>
-					{rules.map((rule) => (
+					{rules.map((rule, index) => (
 						<Text
 							key={rule.id}
 							as="p"
@@ -2022,7 +2022,10 @@ function SwipeCard({
 							tone="secondary"
 							className="m-0"
 						>
-							<span className="font-medium">{rule.id}</span> {rule.text}
+							<span className="font-medium" title={rule.id}>
+								{index + 1}.
+							</span>{" "}
+							{rule.text}
 						</Text>
 					))}
 				</Details>
