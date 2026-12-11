@@ -37,8 +37,8 @@ async function generationFor(
 		CACHE_TIER_BUDGET_MS,
 		(async () => {
 			if (!env.AGGREGATE_CACHE) return "local";
-			const marker = await env.AGGREGATE_CACHE.get(markerKey(orgId));
-			return marker ? await marker.text() : "initial";
+			const marker = await env.AGGREGATE_CACHE.head(markerKey(orgId));
+			return marker?.etag ?? "initial";
 		})(),
 	);
 	const entry = { value, expiresAt: Date.now() + GENERATION_TTL_MS };
@@ -96,13 +96,16 @@ export async function invalidateOrgSkillDiscovery(
 	env: CloudflareEnv,
 	orgId: string,
 ): Promise<void> {
-	const generation = crypto.randomUUID();
+	let generation = "local";
 	if (env.AGGREGATE_CACHE) {
-		await withStepBudget(
+		// Keep unique marker bodies for older workers still reading the body.
+		const marker = await withStepBudget(
 			"skill_discovery_generation_write",
 			CACHE_TIER_BUDGET_MS,
-			env.AGGREGATE_CACHE.put(markerKey(orgId), generation),
+			env.AGGREGATE_CACHE.put(markerKey(orgId), crypto.randomUUID()),
 		);
+		if (!marker) throw new Error("Skill discovery generation was not written");
+		generation = marker.etag;
 	}
 	entries.delete(orgId);
 	setBoundedExpiringCacheEntry(

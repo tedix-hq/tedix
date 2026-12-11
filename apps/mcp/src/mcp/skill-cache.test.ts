@@ -1,9 +1,8 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { ApiClient } from "../lib/api-client";
-import { StepBudgetExceededError } from "../lib/step-budget";
 import {
-	__resetSkillSummaryBreaker,
 	getCachedSkillSummaries,
+	getCachedSkillSummariesForApps,
 } from "./skill-cache";
 
 /**
@@ -50,4 +49,61 @@ describe("getCachedSkillSummaries org partitioning", () => {
 		});
 		expect(second.map((s) => s.id)).toEqual(["skill-b"]);
 	});
+});
+
+it("reuses one compact durable entry for a cold batch in either app order", async () => {
+	const durable = new Map<string, Response>();
+	const match = vi.fn(async (request: Request) =>
+		durable.get(request.url)?.clone(),
+	);
+	const put = vi.fn(async (request: Request, response: Response) => {
+		durable.set(request.url, response);
+	});
+	const listSummariesByApps = vi.fn(async () => ({
+		summariesByApp: {
+			"app-a": [
+				{
+					id: "skill-a",
+					title: "Skill A",
+					description: "Fallback guidance",
+					toolIds: ["tool-a"],
+					tags: ["unused"],
+					revision: 1,
+				},
+			],
+		},
+	}));
+	const input = {
+		apiClient: { skills: { listSummariesByApps } } as unknown as ApiClient,
+		appIds: ["app-a", "app-b"],
+		orgId: crypto.randomUUID(),
+	};
+	vi.stubGlobal("caches", { default: { match, put } });
+	const now = Date.now();
+	const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+	try {
+		await getCachedSkillSummariesForApps(input);
+		expect(put).toHaveBeenCalledTimes(1);
+
+		// Expire the isolate-local entries and leave the colo entry available.
+		clock.mockReturnValue(now + 300_001);
+		const hit = await getCachedSkillSummariesForApps({
+			...input,
+			appIds: ["app-b", "app-a"],
+		});
+		expect(match).toHaveBeenCalledTimes(2);
+		expect(listSummariesByApps).toHaveBeenCalledTimes(1);
+		expect(hit.get("app-a")).toEqual([
+			{
+				id: "skill-a",
+				title: "Skill A",
+				summary: "Fallback guidance",
+				toolIds: ["tool-a"],
+			},
+		]);
+		expect(hit.get("app-b")).toEqual([]);
+	} finally {
+		clock.mockRestore();
+		vi.unstubAllGlobals();
+	}
 });

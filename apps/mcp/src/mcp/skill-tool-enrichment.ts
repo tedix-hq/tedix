@@ -95,7 +95,7 @@ export async function enrichToolsWithSkills(
 				const summaries = batchedSummaries.get(appId) ?? [];
 				for (const skill of summaries) {
 					if (!skill.toolIds?.length) continue;
-					const summary = skill.summary ?? skill.description ?? skill.title;
+					const summary = skill.summary ?? skill.title;
 					const skillSlug = skill.slug ?? skill.id;
 					const aggregateSlug = readableGuidanceApps.get(appId);
 					const skillUri = aggregateSlug
