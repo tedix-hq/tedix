@@ -326,6 +326,30 @@ origin, not the truth of user-authored content or permission to execute work.
 
 ## Read Work with fewer tokens
 
+Discover the callable in the same Connect session you will use to call it.
+Search by tool name, for example
+`discover.search({ query: "list_work_items", limit: 3 })`. To inspect its input,
+pass the full callable returned by search to `discover.describe`.
+
+If discovery returns `work.list_work_items`, as it does with an
+organization-scoped Connect CLI call, pass the Work arguments directly.
+
+```js
+await work.list_work_items({ limit: 1, _fields: ["pagination.limit"] });
+```
+
+If discovery returns `tedix.list_work_items`, pass the selected organization
+and put the Work arguments inside `args`. Replace `acme` with your organization
+slug.
+
+```js
+await tedix.list_work_items({
+	organization: "acme",
+	args: { limit: 1, _fields: ["pagination.limit"] },
+});
+```
+
+Use the same discovery and argument pattern for the other Work tools.
 Use `work.list_work_items` to scan titles, disposition and Attempt state. Use
 `work.get_work_items_by_id` for one item and its accepted outcome, or
 `home.read_work_boundary` for its project and objective IDs.
