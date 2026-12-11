@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/orpc-error";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -91,7 +92,9 @@ export function OrganizationDomainApp({
 				{error && (
 					<Alert variant="destructive">
 						<AlertTitle>Domain could not be updated</AlertTitle>
-						<AlertDescription>{error.message}</AlertDescription>
+						<AlertDescription>
+							{errorMessage(error, "The request failed. Try again.")}
+						</AlertDescription>
 					</Alert>
 				)}
 				{domain.isPending ? (

@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/orpc-error";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	PrepareTenantToolPolicyInputSchema,
@@ -810,7 +811,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 			))}
 			{revoke.error ? (
 				<Text as="p" role="label" tone="error">
-					{revoke.error.message}
+					{errorMessage(revoke.error, "The change could not be saved.")}
 				</Text>
 			) : null}
 			{canChange ? (
@@ -1468,7 +1469,11 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 								) : null}
 								{error || prepare.error || create.error ? (
 									<Text as="p" role="label" tone="error">
-										{error || (prepare.error ?? create.error)?.message}
+										{error ||
+											errorMessage(
+												prepare.error ?? create.error,
+												"The change could not be saved.",
+											)}
 									</Text>
 								) : null}
 							</div>

@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/orpc-error";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DelegatedApprovalsPolicySchema } from "@tedix/api-contract/schemas/delegated-approvals";
@@ -186,7 +187,8 @@ function DelegatedApprovalSettings({
 					)}
 					{save.isError && (
 						<p role="alert">
-							Approval settings could not be saved: {save.error.message}
+							Approval settings could not be saved:{" "}
+							{errorMessage(save.error, "Try again.")}
 						</p>
 					)}
 				</>

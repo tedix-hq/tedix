@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/orpc-error";
 import { formatDateTime } from "@/lib/time";
 import { WidgetTediSelection } from "@/components/widget-tedi-selection";
 import { WidgetAudiencePicker } from "@/components/widget-audience-picker";
@@ -409,7 +410,9 @@ function InstallationAccess({
 				</Button>
 				{save.isError && (
 					<Alert variant="destructive">
-						<AlertDescription>{save.error.message}</AlertDescription>
+						<AlertDescription>
+							{errorMessage(save.error, "Access settings could not be saved.")}
+						</AlertDescription>
 					</Alert>
 				)}
 				<p className="text-sm text-kumo-subtle">
@@ -450,7 +453,9 @@ function InstallationAccess({
 				)}
 				{preview.isError && (
 					<Alert variant="destructive">
-						<AlertDescription>{preview.error.message}</AlertDescription>
+						<AlertDescription>
+							{errorMessage(preview.error, "The preview could not be loaded.")}
+						</AlertDescription>
 					</Alert>
 				)}
 			</CardContent>
