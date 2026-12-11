@@ -88,6 +88,37 @@ describe("organization model residency authorization", () => {
 		expect(mocks.set).not.toHaveBeenCalled();
 		expect(mocks.get.mock.calls[0]![1]).toBe("org_lark");
 	});
+	it("lists unique current catalog providers for unrestricted settings", async () => {
+		const current = {
+			enabled: true,
+			expiresAt: "9999-01-01T00:00:00.000Z",
+		};
+		const regional = {
+			...current,
+			jurisdiction: "eu",
+			execution: { provider: "azure-openai" },
+		};
+		mocks.list.mockResolvedValue([
+			{ ...current, jurisdiction: "global", execution: { provider: "openai" } },
+			regional,
+			regional,
+			{ ...current, enabled: false, execution: { provider: "anthropic" } },
+			{
+				...current,
+				expiresAt: "2000-01-01T00:00:00.000Z",
+				execution: { provider: "aws-bedrock" },
+			},
+		]);
+		expect(
+			await client().getDataResidency({ includeAllowedProviders: true }),
+		).toEqual({
+			mode: "unrestricted",
+			revision: 0,
+			updatedBy: null,
+			updatedAt: null,
+			allowedProviders: ["azure-openai", "openai"],
+		});
+	});
 	it("reports only providers with a current supported EU route when requested", async () => {
 		const policy = {
 			mode: "eu",

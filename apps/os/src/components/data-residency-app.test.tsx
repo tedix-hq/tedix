@@ -8,7 +8,8 @@ it.each([
 	{
 		mode: "unrestricted" as const,
 		label: "Unrestricted",
-		providers: "No restrictions by region.",
+		providers: "Azure OpenAI, openai",
+		allowedProviders: ["azure-openai", "openai"],
 	},
 	{
 		mode: "eu" as const,

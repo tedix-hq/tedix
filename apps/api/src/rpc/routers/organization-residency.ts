@@ -17,7 +17,7 @@ import {
 } from "@tedix/db/queries/organization-members";
 import { AUTHZ, withAuth, type BaseContext } from "../orpc";
 import { requireOrgId } from "../org-scope";
-import { allowedEuResidencyProviders } from "../../services/data-residency";
+import { allowedResidencyProviders } from "../../services/data-residency";
 
 function primaryResidencyDb(context: BaseContext) {
 	return !isD1CoreStore(context.env) || context.env.DB
@@ -42,11 +42,15 @@ export const getDataResidency = os.getDataResidency
 			updatedAt: null,
 			updatedBy: null,
 		};
-		if (!input.includeAllowedProviders || policy.mode !== "eu") return policy;
+		if (!input.includeAllowedProviders) return policy;
 		const members = await listResidencyProviders(db);
 		return {
 			...policy,
-			allowedProviders: allowedEuResidencyProviders(members, Date.now()),
+			allowedProviders: allowedResidencyProviders(
+				members,
+				policy.mode,
+				Date.now(),
+			),
 		};
 	});
 export const setDataResidency = os.setDataResidency

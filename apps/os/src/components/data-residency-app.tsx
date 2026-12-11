@@ -16,10 +16,11 @@ function allowedProvidersText({
 	mode,
 	allowedProviders,
 }: Infer<typeof DataResidencySettingsSchema>) {
-	if (mode === "unrestricted") return "No restrictions by region.";
 	if (!allowedProviders) return "Provider information is unavailable.";
 	if (allowedProviders.length === 0)
-		return "No verified EU providers are currently available.";
+		return mode === "eu"
+			? "No verified EU providers are currently available."
+			: "No active providers in the residency catalog.";
 	return allowedProviders
 		.map((provider) =>
 			provider === "azure-openai" ? "Azure OpenAI" : provider,
@@ -59,7 +60,11 @@ export function DataResidencyApp() {
 							<dd>{policy.data.mode === "eu" ? "EU only" : "Unrestricted"}</dd>
 						</div>
 						<div>
-							<dt className="font-medium">Allowed providers</dt>
+							<dt className="font-medium">
+								{policy.data.mode === "eu"
+									? "Allowed providers"
+									: "Allowed providers in the residency catalog"}
+							</dt>
 							<dd>{allowedProvidersText(policy.data)}</dd>
 						</div>
 					</dl>

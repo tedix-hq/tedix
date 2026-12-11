@@ -1,5 +1,8 @@
 import type { ProviderExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
-import type { ResidencyProvider } from "@tedix/api-contract/schemas/data-residency";
+import type {
+	DataResidencyPolicy,
+	ResidencyProvider,
+} from "@tedix/api-contract/schemas/data-residency";
 import type { DbClient } from "@tedix/db/client";
 import {
 	getOrganizationResidencyPolicy,
@@ -27,18 +30,26 @@ export class DataResidencyError extends Error {
 
 const EU_RESIDENCY_PROVIDER = "azure-openai";
 
-function isCurrentEuProvider(member: ResidencyProvider, now: number) {
-	return (
-		member.enabled &&
-		member.jurisdiction === "eu" &&
-		Date.parse(member.expiresAt) > now
-	);
+function isCurrentProvider(member: ResidencyProvider, now: number) {
+	return member.enabled && Date.parse(member.expiresAt) > now;
 }
 
-export function allowedEuResidencyProviders(
+function isCurrentEuProvider(member: ResidencyProvider, now: number) {
+	return member.jurisdiction === "eu" && isCurrentProvider(member, now);
+}
+
+export function allowedResidencyProviders(
 	members: ResidencyProvider[],
+	mode: DataResidencyPolicy["mode"],
 	now: number,
 ) {
+	if (mode === "unrestricted") {
+		const providers = members
+			.filter((member) => isCurrentProvider(member, now))
+			.map((member) => member.execution.provider);
+		return [...new Set(providers)].sort();
+	}
+
 	return members.some(
 		(member) =>
 			isCurrentEuProvider(member, now) &&
