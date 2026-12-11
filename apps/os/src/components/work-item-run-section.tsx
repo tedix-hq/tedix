@@ -1,5 +1,6 @@
 import type { ListWorkAttemptStepsResult } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
@@ -670,6 +671,9 @@ export function WorkItemRunSection({
 		attempt,
 		attempts,
 		failed,
+		runError,
+		retry,
+		retrying,
 		viewerId,
 		ownMessageIds,
 		send,
@@ -741,9 +745,12 @@ export function WorkItemRunSection({
 		return (
 			<>
 				<PageSection aria-label="Run">
-					<p role="alert">
-						The run could not be loaded. Reload the page to try again.
-					</p>
+					<LoadError
+						title="The run could not be loaded"
+						error={runError}
+						onRetry={retry}
+						retrying={retrying}
+					/>
 				</PageSection>
 				{recovery}
 			</>

@@ -495,6 +495,12 @@ export function useWorkItemRun(
 		run: run.data,
 		/** The run could not be read at all (no cached steps to show). */
 		failed: run.isError && !run.data,
+		runError: run.error,
+		retry: () => {
+			void run.refetch();
+			void attempts.refetch();
+		},
+		retrying: run.isFetching,
 		attempt,
 		attempts: attempts.data?.data ?? [],
 		viewerId: viewer.data?.id,
