@@ -85,19 +85,9 @@ export interface ChatTurnProgress {
 	[key: string]: unknown;
 }
 
-type DisposableRpcValue = {
-	dispose?: () => void;
-	[Symbol.dispose]?: () => void;
-};
-
 function disposeRpcValue(value: unknown): void {
-	const disposable = value as DisposableRpcValue | null | undefined;
-	const dispose =
-		typeof disposable?.[Symbol.dispose] === "function"
-			? disposable[Symbol.dispose]
-			: disposable?.dispose;
-	if (typeof dispose !== "function") return;
-	dispose.call(disposable);
+	// A string-keyed "dispose" lookup on a DO binding can create a remote call.
+	(value as Partial<Disposable> | null | undefined)?.[Symbol.dispose]?.();
 }
 
 export class ChatTurnWorkflow extends AgentWorkflow<

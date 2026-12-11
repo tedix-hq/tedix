@@ -314,20 +314,10 @@ async function probeVoiceProviders(env: Cloudflare.Env): Promise<Response> {
 
 const GATEWAY_COOKIE_NAME = "tedix_gateway_token";
 
-type DisposableRpcValue = {
-	dispose?: () => void;
-	[Symbol.dispose]?: () => void;
-};
-
 function disposeRpcValue(value: unknown): void {
-	const disposable = value as DisposableRpcValue | null | undefined;
-	const dispose =
-		typeof disposable?.[Symbol.dispose] === "function"
-			? disposable[Symbol.dispose]
-			: disposable?.dispose;
-	if (typeof dispose !== "function") return;
 	try {
-		dispose.call(disposable);
+		// A string-keyed "dispose" lookup on a DO binding can create a remote call.
+		(value as Partial<Disposable> | null | undefined)?.[Symbol.dispose]?.();
 	} catch (error) {
 		console.warn("[isolate.rpc] failed to dispose RPC value", {
 			exception: exceptionTopology(error),

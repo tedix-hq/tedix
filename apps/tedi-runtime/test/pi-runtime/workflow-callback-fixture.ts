@@ -24,6 +24,7 @@ export interface CallbackFixtureOptions {
 	facet?: boolean;
 	otherBinding?: boolean;
 	rpcShapedId?: boolean;
+	nonDisposableStub?: boolean;
 	poisonCached?: boolean;
 	freshCallbackError?: string;
 	turnError?: string;
@@ -48,6 +49,7 @@ function fixture(
 		facet?: boolean;
 		otherBinding?: boolean;
 		rpcShapedId?: boolean;
+		nonDisposableStub?: boolean;
 		poisonCached?: boolean;
 		freshCallbackError?: Error;
 		turnError?: Error;
@@ -158,8 +160,15 @@ function fixture(
 					if (method === "runFacetWorkflowTurn")
 						return turn(args[0] as FacetWorkflowTurnInput);
 				},
-				[Symbol.dispose]: () => {
-					disposed.push(index);
+				...(options.nonDisposableStub
+					? {}
+					: {
+							[Symbol.dispose]: () => {
+								disposed.push(index);
+							},
+						}),
+				get dispose() {
+					throw new Error("Looked up a remote RPC member during disposal");
 				},
 			};
 		},

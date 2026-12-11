@@ -70,6 +70,13 @@ it("returns a settled native turn only for its original dispatch", async () => {
 	expect(f.stats.modelCalls).toBe(0);
 });
 
+it("completes through a Durable Object binding with no local disposer", async () => {
+	const f = await probe({ nonDisposableStub: true });
+	expect(f.error).toBeUndefined();
+	expect(f.result?.text).toBe("fixture response");
+	expect(f.callbacks).toHaveLength(1);
+});
+
 it("renews the SDK workflow stub after a reset and delivers completion once", async () => {
 	const f = await probe({ cached: true, poisonCached: true });
 	expect(f.error).toBeUndefined();
