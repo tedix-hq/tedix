@@ -36,6 +36,7 @@ import {
 } from "@/components/work-item-comment-body";
 import { WorkItemCommentComposer } from "@/components/work-item-comment-composer";
 import { WorkHandInSendBack } from "@/components/work-hand-in-send-back";
+import { WorkRequestCheck } from "@/components/work-request-check";
 import { WorkItemEscalatedReviewDecision } from "@/components/work-item-escalated-review";
 import { WorkItemRunSection } from "@/components/work-item-run-section";
 import { WorkItemRulesSection } from "@/components/work-item-rules-section";
@@ -1828,6 +1829,9 @@ export function WorkItemPage({
 				item={item}
 			/>
 			<WorkItemRulesSection itemId={item.id} />
+			{detail.data?.canRequestCheck ? (
+				<WorkRequestCheck key={`check:${item.id}`} itemId={item.id} />
+			) : null}
 			{item.disposition === "completed" ? (
 				<WorkRecordedOutcome
 					attempt={latestAttempt}

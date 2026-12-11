@@ -3231,6 +3231,12 @@ export const GetWorkItemResultSchema = z.object({
 		.describe(
 			"Whether this Work Item waits on an escalated Check decision that the signed-in user, its accountable owner, may make.",
 		),
+	canRequestCheck: z
+		.boolean()
+		.optional()
+		.describe(
+			"Whether the signed-in owner or admin may request an independent Check of this completed Work Item.",
+		),
 	project: z
 		.object({
 			id: z.string(),

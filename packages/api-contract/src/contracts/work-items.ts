@@ -985,7 +985,20 @@ export const workItemsContract = oc
 				description:
 					"An organization owner or admin can request a Check of a completed delivery, or replace a terminal legacy Check of that delivery. The Check records its findings without changing the existing closeout. Returns the existing Check if one is already open.",
 			})
-			.input(z.strictObject({ id: z.uuid() }))
+			.input(
+				z.strictObject({
+					id: z.uuid(),
+					reason: z
+						.string()
+						.trim()
+						.min(1)
+						.max(4000)
+						.optional()
+						.describe(
+							"Why the delivery needs another Check. Saved in the source Work's activity.",
+						),
+				}),
+			)
 			.output(WorkItemSchema),
 
 		restoreFiling: oc

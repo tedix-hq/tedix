@@ -1307,6 +1307,7 @@ export async function openHistoricalWorkCheck(
 	source: WorkItem,
 	actorId: string,
 	at: string,
+	reason?: string,
 ) {
 	const checks = await getRunnerChecks(db, source.orgId);
 	const items = coreTable(db, d1WorkItems);
@@ -1362,6 +1363,7 @@ export async function openHistoricalWorkCheck(
 				checkWorkItemId: id,
 				sourceWorkItemId: source.id,
 				deliveryAttemptId: delivery.id,
+				...(reason ? { reason } : {}),
 			},
 		}),
 	]);

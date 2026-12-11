@@ -74,6 +74,30 @@ export async function canShowEscalatedReviewDecision(
 	}
 }
 
+/** Advisory: a signed-in owner or admin may request a Check of completed Work. */
+export async function canShowHistoricalCheckRequest(
+	context: BaseContext,
+	item: WorkItem,
+): Promise<boolean> {
+	if (
+		item.disposition !== "completed" ||
+		item.reviewOfWorkItemId ||
+		context.authType !== "user" ||
+		context.tediId ||
+		context.ownerHostSessionId ||
+		context.externalAgentPrincipalId ||
+		context.externalAgentSessionId ||
+		context.externalAgentClientRecordId
+	)
+		return false;
+	try {
+		const membership = await verifiedActiveUserMembership(context, item.orgId);
+		return membership.role === "owner" || membership.role === "admin";
+	} catch {
+		return false;
+	}
+}
+
 /** Advisory permission for the signed-in person's Work detail page. */
 export async function canShowWorkItemCompletion(
 	context: BaseContext,

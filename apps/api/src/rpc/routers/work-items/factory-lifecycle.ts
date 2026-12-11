@@ -941,6 +941,7 @@ export const openHistoricalCheckProcedure = authOs.openHistoricalCheck
 				item,
 				actorId,
 				new Date().toISOString(),
+				input.reason,
 			);
 		} catch (error) {
 			rethrowWorkItemWriteError(error);

@@ -93,6 +93,7 @@ export async function handleAgentBrowserWork(
 					"epics",
 					"canComplete",
 					"canDecideEscalatedReview",
+					"canRequestCheck",
 					"comments",
 					"ownCommentIds",
 					"evidence",

@@ -81,6 +81,7 @@ import { requireOrgId } from "../../org-scope";
 import { ErrorCodes, createError } from "../../orpc";
 import {
 	canShowEscalatedReviewDecision,
+	canShowHistoricalCheckRequest,
 	canShowWorkItemCompletion,
 } from "./operator-policy";
 import {
@@ -670,6 +671,7 @@ export const getByIdProcedure = authOs.getById.handler(
 				context,
 				workItem,
 			),
+			canRequestCheck: await canShowHistoricalCheckRequest(context, workItem),
 			project:
 				project && project.orgId === workItem.orgId
 					? {
