@@ -1,3 +1,4 @@
+import { SkillWorkflowReliabilitySchema } from "@tedix/api-contract/schemas/cognitive";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { readFileSync } from "node:fs";
 import { basename, dirname, relative } from "node:path";
@@ -67,6 +68,7 @@ export function skillUsage(): string {
 		"  tedix skill inspect <runId> [--limit <n>] [--json]",
 		"  tedix skill runs [--limit <n>] [--json]",
 		"  tedix skill failed [--json]   list recent retryable failures and their failed steps",
+		"  tedix skill reliability <skillUuid|slug> [--json]",
 		"",
 		"Skills are persistent, revisioned capabilities. `skill run` uses the same",
 		"durable execution path as `flow run --skill`; it never creates a draft.",
@@ -472,6 +474,51 @@ async function listFailedRuns(ctx: SkillContext): Promise<number> {
 	return 0;
 }
 
+const reliabilitySummarySchema = SkillWorkflowReliabilitySchema.pick({
+	runCount: true,
+	successRate: true,
+	failedSteps: true,
+	warnings: true,
+});
+
+async function showReliability(ctx: SkillContext, id: string): Promise<number> {
+	const selector = skillSelector(id, "reliability");
+	const summary = reliabilitySummarySchema.parse(
+		await runSkillProjection(
+			ctx,
+			`async () => {
+				const report = await skills.get_skill_workflow_reliability(${codeModeLiteral(selector)});
+				return {
+					runCount: report.runCount,
+					successRate: report.successRate,
+					failedSteps: report.failedSteps.slice(0, 5),
+					warnings: report.warnings,
+				};
+			}`,
+		),
+	);
+	if (ctx.json) {
+		console.log(JSON.stringify(summary));
+		return 0;
+	}
+
+	const rate =
+		summary.successRate === null
+			? "n/a (no finished runs)"
+			: `${Number((summary.successRate * 100).toFixed(1))}%`;
+	console.log(`${id} · Runs: ${summary.runCount} · Success rate: ${rate}`);
+	if (summary.failedSteps.length > 0) {
+		console.log("Top failing steps");
+		for (const { name, failures } of summary.failedSteps) {
+			console.log(`  ${name}  ${failures} failed`);
+		}
+	} else {
+		console.log("No failing steps recorded.");
+	}
+	for (const warning of summary.warnings) console.log(`Warning: ${warning}`);
+	return 0;
+}
+
 export async function runSkillCommand(
 	args: string,
 	ctx: SkillContext,
@@ -534,9 +581,15 @@ export async function runSkillCommand(
 			case "failed":
 				if (target) throw new Error("Usage: tedix skill failed [--json]");
 				return await listFailedRuns(ctx);
+			case "reliability":
+				if (rest.length !== 1)
+					throw new Error(
+						"Usage: tedix skill reliability <skillUuid|slug> [--json]",
+					);
+				return await showReliability(ctx, target);
 			default:
 				throw new Error(
-					`unknown skill verb "${verb}" — expected list, find, show, schedule, pause, resume, edit, run, status, cancel, inspect, runs, or failed`,
+					`unknown skill verb "${verb}" — expected list, find, show, schedule, pause, resume, edit, run, status, cancel, inspect, runs, failed, or reliability`,
 				);
 		}
 	} catch (error) {

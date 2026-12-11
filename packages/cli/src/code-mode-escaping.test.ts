@@ -95,3 +95,56 @@ it("cancels the requested skill run and keeps the reason as data", async () => {
 		stdout.mockRestore();
 	}
 });
+
+it("reports recent reliability for the selected skill in text and JSON", async () => {
+	const slug = "daily-report";
+	const report = {
+		runCount: 4,
+		successRate: 0.75,
+		failedSteps: [{ name: "fetch-report", count: 4, failures: 1 }],
+		warnings: [],
+	};
+	const ctx: SkillContext = {
+		client: {
+			runCodeWithDestructiveApproval: async () => {
+				throw new Error("reliability should be read-only");
+			},
+			runCode: async (source) =>
+				execute(source, "skills", {
+					get_skill_workflow_reliability: (input: unknown) => {
+						expect(input).toEqual({ slug });
+						return report;
+					},
+				}),
+		},
+		color: { enabled: false },
+		json: false,
+		workspace: "connect",
+		flow: {},
+	};
+	const stdout = spyOn(console, "log").mockImplementation(() => {});
+	try {
+		const { command, options } = parseOptions([
+			"skill",
+			"reliability",
+			slug,
+			"--json",
+		]);
+		expect(command).toBe("skill");
+		expect(
+			await runSkillCommand(options.prompt ?? "", {
+				...ctx,
+				json: options.json,
+			}),
+		).toBe(0);
+		expect(stdout).toHaveBeenLastCalledWith(JSON.stringify(report));
+
+		expect(await runSkillCommand(options.prompt ?? "", ctx)).toBe(0);
+		expect(stdout).toHaveBeenCalledWith(
+			"daily-report · Runs: 4 · Success rate: 75%",
+		);
+		expect(stdout).toHaveBeenLastCalledWith("  fetch-report  1 failed");
+	} finally {
+		stdout.mockRestore();
+	}
+});
