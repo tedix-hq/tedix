@@ -4,6 +4,7 @@ import {
 	BrowserViewApp,
 	BROWSER_VIEW_ENTRY,
 } from "@/components/browser-view-app";
+import { ASK_MEMORY_ENTRY } from "@tedix/api-contract/schemas/memory-graph";
 import { AGENT_BROWSER_CHAT_ENTRY } from "@tedix/api-contract/schemas/agent-browser-chat";
 import {
 	AGENT_USAGE_ENTRY,
@@ -249,6 +250,9 @@ const CatalogSurfaceApp = lazy(() =>
 		default: m.CatalogSurfaceApp,
 	})),
 );
+const AskMemoryApp = lazy(() =>
+	import("./ask-memory-app").then((m) => ({ default: m.AskMemoryApp })),
+);
 const AgentBrowserChatApp = lazy(() =>
 	import("./agent-browser-chat-app").then((m) => ({
 		default: m.AgentBrowserChatApp,
@@ -351,6 +355,11 @@ function InstalledApp({
 				organizationId={manifest.config.organizationId}
 			/>
 		);
+	if (
+		entry === ASK_MEMORY_ENTRY &&
+		typeof manifest.config?.organizationId === "string"
+	)
+		return <AskMemoryApp key={manifest.config.organizationId} />;
 	if (entry === AGENT_BROWSER_CHAT_ENTRY) return <AgentBrowserChatApp />;
 	if (entry === AGENT_USAGE_ENTRY)
 		return (

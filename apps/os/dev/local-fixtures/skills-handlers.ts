@@ -880,6 +880,17 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 	}),
 
 	// --- brain ---
+	"memoryGraph/ask": ({ question }: { question: string }) => {
+		const fact = memoryBrowseFixture({ view: "observations" }).facts.find(
+			(candidate) => candidate.content.includes("staging workspace"),
+		);
+		return fact && /staging|validat(e|ion)/i.test(question)
+			? {
+					answer: "Validate your changes in the staging workspace.",
+					citations: [{ factId: fact.id, excerpt: fact.content }],
+				}
+			: { answer: null, citations: [] };
+	},
 	"memoryGraph/browse": memoryBrowseFixture,
 	"memoryGraph/listDomains": () => memoryDomainFixture,
 	"memoryGraph/optimize/backlog": () => ({

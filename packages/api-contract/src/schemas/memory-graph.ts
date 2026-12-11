@@ -3,6 +3,20 @@ import { MEMORY_FACT_TYPES, MEMORY_FEEDBACK_SIGNALS } from "../constants/enums";
 import { JsonValueSchema } from "./common";
 import { MemoryRevisionIdSchema } from "./memory-revision";
 
+export const ASK_MEMORY_ENTRY = "tedix:app/ask-memory";
+export const MEMORY_QUESTION_MAX_LENGTH = 2_000;
+
+export const MemoryQuestionInputSchema = z.strictObject({
+	question: z.string().trim().min(1).max(MEMORY_QUESTION_MAX_LENGTH),
+});
+
+export const MemoryQuestionOutputSchema = z.strictObject({
+	answer: z.string().nullable(),
+	citations: z.array(
+		z.strictObject({ factId: z.string(), excerpt: z.string() }),
+	),
+});
+
 const MemoryFactRevisionTargetSchema = z.strictObject({
 	factId: z.string().trim().min(1).max(128),
 });

@@ -32,6 +32,8 @@ import {
 	MemoryHealthSchema,
 	MemoryHealthFindingsSchema,
 	MemoryReviewStatusSchema,
+	MemoryQuestionInputSchema,
+	MemoryQuestionOutputSchema,
 	MemoryFactHistoryInputSchema,
 	MemoryFactRollbackInputSchema,
 	MemoryScopeSchema,
@@ -434,6 +436,8 @@ export const memoryGraphContract = base.router({
 			}),
 		)
 		.output(z.strictObject({ observations: z.number(), overflow: z.number() })),
+	ask: oc.input(MemoryQuestionInputSchema).output(MemoryQuestionOutputSchema),
+
 	// ---- Search (the main entry point) ----
 	search: oc
 		.route({ method: "POST", path: "/memory/search", tags: ["memory-graph"] })

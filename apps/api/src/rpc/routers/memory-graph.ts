@@ -19,6 +19,7 @@ import {
 	searchRoute,
 	statsRoute,
 } from "./memory-graph/graph-operations";
+import { ask } from "./memory-graph/ask";
 import { learn, reflect } from "./memory-graph/retrieval-learning";
 import {
 	feedback,
@@ -41,6 +42,7 @@ import { memoryGraphOs } from "./memory-graph/policy-operations";
 
 export const memoryGraphContractRouter = memoryGraphOs.router({
 	browse,
+	ask,
 	listObservations,
 	consolidateObservations,
 	search: searchRoute,

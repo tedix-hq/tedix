@@ -30,6 +30,9 @@ import {
 import { MEMORY_PAGE_SIZE } from "@/lib/memory-browser";
 import { getOsSurface } from "@/lib/os-navigation";
 import { memoryHealthQueryOptions } from "@/lib/os-query-options";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
+import { ASK_MEMORY_ENTRY } from "@tedix/api-contract/schemas/memory-graph";
 
 type MemoryVital = {
 	id: string;
@@ -126,6 +129,7 @@ const brainRoute = getRouteApi("/_session/_tenant/brain");
 
 export function BrainPage() {
 	const surface = getOsSurface("brain");
+	const organizationId = useOsOperationalContext().data?.organization.id;
 	const routeSearch = brainRoute.useSearch();
 	const hash = useLocation({ select: (location) => location.hash });
 	const search = hash.startsWith("lesson-")
@@ -141,6 +145,15 @@ export function BrainPage() {
 					<PageDescription>{surface.description}</PageDescription>
 				</PageHeading>
 			</PageHeader>
+			{organizationId && (
+				<WorkspaceAppRenderer
+					manifest={{
+						entry: ASK_MEMORY_ENTRY,
+						capabilities: [],
+						config: { organizationId },
+					}}
+				/>
+			)}
 			{health.isPending && (
 				<div role="status" aria-label="Loading memory overview">
 					<ListSkeleton rows={1} rowClassName="h-48" />
