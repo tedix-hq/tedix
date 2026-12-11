@@ -1,11 +1,17 @@
 import { TEDI_DURABLE_CODE_GATEWAY_TIMEOUT_MS } from "@tedix/api-contract/schemas/tedi-durable-code";
+import { ListAgentRunsResultSchema } from "@tedix/api-contract/schemas/work-agent-runs";
 /**
  * `tedix tedi <slug|id> …` verb: direct tedi ask + durable Code Mode
  * commands through the selected organization gateway.
  */
 
 import { type CommandContext, reportSendResult } from "./commands";
-import { normalizeCodeResult } from "./code-result";
+import {
+	innerFailureMessage,
+	normalizeCodeResult,
+	resolveCodeResult,
+	truncationErrorMessage,
+} from "./code-result";
 import { printUnknownPayload } from "./format";
 import type { TedixHomeClient } from "./home-client";
 import {
@@ -21,6 +27,7 @@ export function tediUsage(): string {
 Use a worker slug or UUID in the selected organization:
   tedix tedi <slug|id> ask "<message>"  Route a durable Home delegation
   tedix tedi <slug|id> code "<js>"     Run durable code on that worker
+  tedix tedi <slug|id> runs [--json]  List recent agent runs (requires Work read)
   tedix tedi <slug|id> export <path>    Create a full-history portable Git bundle
   tedix tedi <new-slug> import <path>   Restore a bundle into a paused tedi
 
@@ -87,6 +94,36 @@ export async function runTediCommand(
 	const [subcommand, tail] = firstWord(rest);
 	if (!target || !subcommand) {
 		throw new Error(tediUsage());
+	}
+	if (subcommand === "runs") {
+		if (tail.trim()) {
+			throw new Error("Usage: tedix tedi <slug|id> runs [--json]");
+		}
+		const tediId = await resolveDelegationTediId(target, ctx.client);
+		const input = JSON.stringify({ tediId, state: "all" });
+		const runCode = (source: string) => ctx.client.runCode(source);
+		const result = await resolveCodeResult(
+			runCode,
+			await runCode(`async () => await work.list_agent_runs(${input})`),
+		);
+		if (result.failures) throw new Error(innerFailureMessage(result.failures));
+		if (result.truncated) throw new Error(truncationErrorMessage(result));
+		const listing = ListAgentRunsResultSchema.parse(result.value);
+		if (options.json) {
+			console.log(JSON.stringify(listing, null, 2));
+		} else if (listing.runs.length === 0) {
+			console.log(`No agent runs in the last ${listing.windowDays} days.`);
+		} else {
+			for (const run of listing.runs) {
+				console.log(`${run.workItemId}  ${run.state}  ${run.title}`);
+				if (run.lastStep) {
+					console.log(`  Newest step: ${run.lastStep.text}`);
+				}
+				if (run.outcome) console.log(`  Outcome: ${run.outcome}`);
+				if (run.reason) console.log(`  Reason: ${run.reason.detail}`);
+			}
+		}
+		return 0;
 	}
 	if (subcommand === "export") {
 		if (!tail.trim()) {
