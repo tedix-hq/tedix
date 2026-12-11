@@ -38,6 +38,7 @@ import {
 	browserMcpScopes,
 } from "@tedix/auth/browser-mcp-scopes";
 import { ALL_PERMISSIONS } from "@tedix/auth/rbac";
+import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getActivePurposeCharter } from "@tedix/db/queries/organization-purpose";
 import {
 	getOrganizationOsTheme,
@@ -104,7 +105,9 @@ export function callerAuthority(context: BaseContext): OsCallerAuthority {
 		role: context.userRole ?? null,
 		permissions: isUser
 			? ALL_PERMISSIONS.filter((permission) =>
-					userHoldsPermission(context, permission),
+					permission === "platform:admin"
+						? isPlatformPrincipal(context)
+						: userHoldsPermission(context, permission),
 				)
 			: [],
 		machineScopes: machineScopes(context),

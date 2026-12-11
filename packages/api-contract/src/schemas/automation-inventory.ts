@@ -34,6 +34,7 @@ export const AutomationInventoryResultSchema = z.object({
 				pending: count,
 			}),
 			cmsTenantSites: count,
+			skillSchedules: count,
 			disabledSchedules: count,
 		}),
 	),

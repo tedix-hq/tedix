@@ -106,14 +106,15 @@ export async function listAutomationInventory(
 						),
 					),
 				db
-					.select({ count: sql<number>`count(*)` })
+					.select({
+						total: sql<number>`count(*)`.as("total_schedules"),
+						disabled:
+							sql<number>`count(case when ${skillSchedules.enabled} = ${booleanValue(db, false)} then 1 end)`.as(
+								"disabled_schedules",
+							),
+					})
 					.from(skillSchedules)
-					.where(
-						and(
-							eq(skillSchedules.organizationId, organizationId),
-							eq(skillSchedules.enabled, false),
-						),
-					),
+					.where(eq(skillSchedules.organizationId, organizationId)),
 				db
 					.select({ count: sql<number>`count(*)` })
 					.from(skillEntries)
@@ -195,7 +196,8 @@ export async function listAutomationInventory(
 				mcpSubscriptions: Number(subscriptions[0]!.count),
 				factories,
 				cmsTenantSites: Number(sites[0]!.count),
-				disabledSchedules: Number(schedules[0]!.count),
+				skillSchedules: Number(schedules[0]!.total),
+				disabledSchedules: Number(schedules[0]!.disabled),
 			};
 		}),
 	);

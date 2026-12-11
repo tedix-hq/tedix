@@ -457,7 +457,7 @@ export const organizationsContract = oc
 				tags: ["internal"],
 				summary: "Count organization automations (platform admin)",
 				description:
-					"Read-only keyset page of automation counts. Returns organization IDs and counts only. Factory health uses delivery verdicts; disabledSchedules counts skill schedules. Expired MCP subscriptions are excluded.",
+					"Read-only keyset page of automation counts. Returns organization IDs and counts only. Factory health uses delivery verdicts. skillSchedules counts all skill schedules, including disabledSchedules. Expired MCP subscriptions are excluded.",
 			})
 			.input(AutomationInventoryInputSchema)
 			.output(AutomationInventoryResultSchema),

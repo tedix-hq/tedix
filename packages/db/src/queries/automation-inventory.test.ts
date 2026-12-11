@@ -185,6 +185,7 @@ it("counts each automation source without leaking rows, separates delivery healt
 					pending: 0,
 				},
 				cmsTenantSites: 1,
+				skillSchedules: 4,
 				disabledSchedules: 2,
 			},
 		],
@@ -198,6 +199,7 @@ it("counts each automation source without leaking rows, separates delivery healt
 	expect(empty.nextCursor).toBeNull();
 	expect(empty.organizations[0]).toMatchObject({
 		organizationId: "b",
+		skillSchedules: 0,
 		commitmentWakesPending: 0,
 		workDueByKind: { "approval-expiry": 1 },
 	});
