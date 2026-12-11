@@ -1,10 +1,15 @@
-import type { AgentUsage } from "@tedix/api-contract/schemas/billing";
-import { agentHarnessName } from "@tedix/api-contract/utils/agent-harness-name";
 import type {
 	BillingLedgerOutput,
 	CostDrilldownOutput,
 	OrgUsageOutput,
 } from "@tedix/api-contract/contracts/org-usage";
+import {
+	type AgentUsage,
+	type BillingDailyUsage,
+	BillingDailyUsageSchema,
+} from "@tedix/api-contract/schemas/billing";
+import { agentHarnessName } from "@tedix/api-contract/utils/agent-harness-name";
+import { z } from "zod";
 import {
 	innerFailureMessage,
 	resolveCodeResult,
@@ -92,14 +97,9 @@ function renderCost(value: CostDrilldownOutput): string {
 	return table(["Tedi", "Tokens", "Estimated USD", "Billable USD"], rows);
 }
 
-interface DailyShare {
-	day: string;
-	aiPercent: number;
-	toolRunPercent: number;
-	toolPercent: number;
-}
+const dailyUsageResultSchema = z.object({ data: BillingDailyUsageSchema });
 
-function renderDaily(value: DailyShare[]): string {
+function renderDaily(value: BillingDailyUsage): string {
 	if (!value.length) return "No credit usage in this period.";
 	return table(
 		["Day", "AI %", "Tool runs %", "Tools %"],
@@ -130,10 +130,11 @@ async function runDailyUsage(
 	);
 	if (result.failures) throw new Error(innerFailureMessage(result.failures));
 	if (result.truncated) throw new Error(truncationErrorMessage(result));
-	if (!Array.isArray(result.value)) {
+	const parsed = dailyUsageResultSchema.safeParse(result.value);
+	if (!parsed.success) {
 		throw new Error("The gateway returned an unexpected usage daily result");
 	}
-	const value = result.value as DailyShare[];
+	const { data: value } = parsed.data;
 	return options.json ? JSON.stringify(value, null, 2) : renderDaily(value);
 }
 
