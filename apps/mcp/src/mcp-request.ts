@@ -311,6 +311,7 @@ export async function handleMcpRequest(
 		const gateway = await resolveAppFromHostname(
 			{ type: "subdomain", appSlug: selected.gatewaySlug },
 			env,
+			ctx,
 		);
 		if (
 			!gateway ||

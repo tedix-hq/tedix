@@ -11,6 +11,7 @@ import {
 	CACHE_TIER_BUDGET_MS,
 	StepBudgetExceededError,
 	joinInFlightLoad,
+	runCacheWrite,
 	trackInFlightLoad,
 	withStepBudget,
 } from "./lib/step-budget";
@@ -99,10 +100,14 @@ const appResolutionInFlight = new Map<string, Promise<ResolvedApp | null>>();
 // Fully fail-safe: any R2 error falls through to the live resolve.
 const APP_RESOLUTION_R2_HARD_TTL_MS = 600_000;
 
+// Give the cache fence a short head start over a live API resolve. A slow
+// fence makes both cache tiers ineligible for this request.
+const APP_RESOLUTION_EPOCH_PROBE_MS = 200;
+
 /**
  * Wedge-eviction bound for one shared resolver in `appResolutionInFlight`.
  *
- * Every await inside the resolver is budgeted (L2 read/write at
+ * Every await inside the resolver is budgeted (L2 read at
  * {@link CACHE_TIER_BUDGET_MS}; the live resolve inside `withUpstreamRetry` at
  * 2 × UPSTREAM_ATTEMPT_TIMEOUT_MS + 150ms ≈ 24.2s), so a resolver that has not
  * settled by 30s is wedged, not slow. A never-settling shared promise here
@@ -125,30 +130,38 @@ async function readAppResolutionEpoch(
 	env: CloudflareEnv,
 	cacheKey: string,
 ): Promise<string | null | undefined> {
-	if (!("AGGREGATE_CACHE" in env) || !env.AGGREGATE_CACHE) return null;
+	const bucket = env.AGGREGATE_CACHE;
+	if (!bucket) return null;
+	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
-		const value = await withStepBudget(
-			"app_resolution_epoch_read",
-			CACHE_TIER_BUDGET_MS,
+		return await Promise.race([
 			(async () => {
-				const object = await env.AGGREGATE_CACHE!.get(
-					appResolutionEpochR2Key(cacheKey),
-				);
+				const object = await bucket.get(appResolutionEpochR2Key(cacheKey));
 				if (!object) return null;
-				return (await object.json()) as { epoch?: unknown };
+				const value = (await object.json()) as { epoch?: unknown };
+				return typeof value?.epoch === "string" ? value.epoch : undefined;
 			})(),
-			cacheKey,
-		);
-		return typeof value?.epoch === "string" ? value.epoch : null;
+			new Promise<undefined>((resolve) => {
+				timer = setTimeout(() => {
+					log.warn("App resolution epoch probe is slow, resolving from API", {
+						event: "resolution.epoch_probe_bypassed",
+						step: "app_resolution_epoch_read",
+						budgetMs: APP_RESOLUTION_EPOCH_PROBE_MS,
+						resourceKey: cacheKey,
+					});
+					resolve(undefined);
+				}, APP_RESOLUTION_EPOCH_PROBE_MS);
+			}),
+		]);
 	} catch (error) {
-		if (!(error instanceof StepBudgetExceededError)) {
-			log.warn("App resolution epoch read failed", {
-				event: "resolution.epoch_read_failed",
-				outcome: "unavailable",
-				error: contentFreeMcpException(error),
-			});
-		}
+		log.warn("App resolution epoch read failed", {
+			event: "resolution.epoch_read_failed",
+			outcome: "unavailable",
+			error: contentFreeMcpException(error),
+		});
 		return undefined;
+	} finally {
+		if (timer) clearTimeout(timer);
 	}
 }
 
@@ -158,8 +171,8 @@ async function readAppResolutionEpoch(
  * are built from this resolution cache first; purging only Workers Cache left
  * OAuth metadata stale for up to the durable cache horizon.
  *
- * Await an existing single-flight resolver before deletion so it cannot write
- * the old value back after the purge completes.
+ * Drain local resolvers before clearing L1. The epoch also fences background
+ * writes that finish after the L2 deletion, including in this isolate.
  */
 export async function purgeAppResolutionCacheKeys(
 	env: CloudflareEnv,
@@ -263,29 +276,28 @@ async function writeAppResolutionR2(
 	cacheKey: string,
 	value: ResolvedApp,
 	epoch: string | null,
+	ctx: Pick<ExecutionContext, "waitUntil">,
 ): Promise<void> {
 	try {
-		if (!("AGGREGATE_CACHE" in env) || !env.AGGREGATE_CACHE) return;
-		// Budgeted: this write is awaited on the request path (see the caller), so
-		// a wedged R2 put must fail open, not hang the resolve.
-		await withStepBudget(
+		const bucket = env.AGGREGATE_CACHE;
+		if (!bucket) return;
+		const cachedAt = Date.now();
+		await runCacheWrite(
 			"app_resolution_l2_write",
-			CACHE_TIER_BUDGET_MS,
-			env.AGGREGATE_CACHE.put(
-				appResolutionR2Key(cacheKey),
-				JSON.stringify({ cachedAt: Date.now(), app: value, epoch }),
-				{ httpMetadata: { contentType: "application/json" } },
-			),
-			cacheKey,
+			() =>
+				bucket.put(
+					appResolutionR2Key(cacheKey),
+					JSON.stringify({ cachedAt, app: value, epoch }),
+					{ httpMetadata: { contentType: "application/json" } },
+				),
+			{ ctx, resource: cacheKey },
 		);
 	} catch (error) {
-		if (!(error instanceof StepBudgetExceededError)) {
-			log.warn("App resolution cache write failed", {
-				event: "resolution.cache_write_failed",
-				outcome: "unavailable",
-				error: contentFreeMcpException(error),
-			});
-		}
+		log.warn("App resolution cache write failed", {
+			event: "resolution.cache_write_failed",
+			outcome: "unavailable",
+			error: contentFreeMcpException(error),
+		});
 	}
 }
 
@@ -362,6 +374,7 @@ async function serveStaleResolutionOrThrow(
 export async function resolveAppFromHostname(
 	hostnameInfo: HostnameInfo,
 	env: CloudflareEnv,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<ResolvedApp | null> {
 	if (hostnameInfo.type === "base_domain") {
 		return null;
@@ -515,12 +528,10 @@ export async function resolveAppFromHostname(
 			},
 		);
 		if (canUseCache) setCachedResolvedApp(cacheKey, resolved, epoch);
-		// Positive results only — see the L2 comment on why negatives never go
-		// durable. Awaited rather than fired-and-forgotten: this function has no
-		// ExecutionContext, so an un-awaited write can be cancelled with the
-		// request, and a write that never lands is a cache that never helps.
-		if (canUseCache && resolved && !servedFromDurable) {
-			await writeAppResolutionR2(env, cacheKey, resolved, epoch);
+		// Only live, epoch-checked positive results may seed L2. Callers without
+		// a request lifetime for background work warm L1 alone.
+		if (ctx && canUseCache && resolved && !servedFromDurable) {
+			ctx.waitUntil(writeAppResolutionR2(env, cacheKey, resolved, epoch, ctx));
 		}
 		return resolved;
 	} catch (error) {

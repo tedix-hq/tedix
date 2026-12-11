@@ -921,7 +921,7 @@ const worker = {
 		) {
 			try {
 				earlyResolvedApp = await phaseTimings.measure("catalogResolution", () =>
-					resolveAppFromHostname(hostnameInfo, env),
+					resolveAppFromHostname(hostnameInfo, env, ctx),
 				);
 				markAuth("resolve");
 				earlyAuthMode = earlyResolvedApp?.metadata?.mcpConfig?.authMode as
@@ -1518,7 +1518,8 @@ const worker = {
 			let resolvedApp: ResolvedApp | null;
 			try {
 				resolvedApp =
-					earlyResolvedApp ?? (await resolveAppFromHostname(hostnameInfo, env));
+					earlyResolvedApp ??
+					(await resolveAppFromHostname(hostnameInfo, env, ctx));
 				earlyResolvedApp = null; // allow GC
 			} catch (error) {
 				// Transient apps/api unavailability (warming 5xx / dropped service
