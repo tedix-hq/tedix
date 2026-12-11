@@ -1284,6 +1284,61 @@ it("lets active Codex Work finish before restarting onto an updated CLI", async 
 });
 
 describe("dispatcher admission", () => {
+	it("scales the call queue across 42 active runs and starts settlement ahead of reads", async () => {
+		const f = fixture();
+		const work = Array.from({ length: 42 }, (_, index) => item(index + 1));
+		const reads = ["get", "attempts", "readiness"];
+		const started: Array<{ verb: string; waitMs: number }> = [];
+		let now = Date.now();
+		const clock = spyOn(Date, "now").mockImplementation(() => now);
+		let wave = Promise.withResolvers<void>();
+		f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+			started.push({
+				verb: args[5]!,
+				waitMs: Date.now() - Number(env.TEDIX_DISPATCH_QUEUED_AT ?? now),
+			});
+			await wave.promise;
+			return {} as T;
+		};
+		const dispatcher = f.restart();
+		const running = dispatcher["running"];
+		const call = (verb: string, id: string) =>
+			dispatcher["call"](["work", verb, id]);
+		try {
+			for (const row of work) running.set(row.id, Promise.resolve());
+			const calls = work.map((row, i) =>
+				call(reads[i % reads.length]!, row.id),
+			);
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			expect(started).toHaveLength(11);
+			calls.push(call("settle", work[0]!.id), call("complete", work[1]!.id));
+
+			// Model a burst whose gateway calls each occupy their slot for 400 ms.
+			for (let batch = 0; batch < 4; batch++) {
+				now += 400;
+				const finished = wave;
+				wave = Promise.withResolvers<void>();
+				finished.resolve();
+				await new Promise<void>((resolve) => setImmediate(resolve));
+			}
+			expect(started).toHaveLength(calls.length);
+			await Promise.all(calls);
+			expect(started.slice(11, 13).map(({ verb }) => verb)).toEqual([
+				"settle",
+				"complete",
+			]);
+			const waits = started
+				.filter(({ verb }) => reads.includes(verb))
+				.map(({ waitMs }) => waitMs)
+				.sort((a, b) => a - b);
+			expect(waits[Math.floor(waits.length / 2)]!).toBeLessThan(2_000);
+		} finally {
+			wave.resolve();
+			running.clear();
+			clock.mockRestore();
+		}
+	});
+
 	it("renews while a pickup read is blocked", async () => {
 		const f = fixture();
 		f.items.splice(1);

@@ -1149,12 +1149,12 @@ export function parseServeOptions(
  */
 const REQUEST_READ_ATTEMPTS = 3;
 const requestedRun = new AsyncLocalStorage<{ direct: boolean }>();
-export function serialCalls(concurrency = 1) {
+export function serialCalls(concurrency: () => number = () => 1) {
 	const pending: Array<{ critical: boolean; run: () => Promise<void> }> = [];
 	let active = 0;
 	let urgentBurst = 0;
 	const drain = () => {
-		while (pending.length && active < concurrency) {
+		while (pending.length && active < concurrency()) {
 			const urgent = pending.findIndex((entry) => entry.critical);
 			const normal = pending.findIndex((entry) => !entry.critical);
 			// Prioritize settlement without letting it starve admission.
@@ -4751,7 +4751,11 @@ export class LaneDispatcher {
 		string,
 		{ key: string; bytes: number; at: number; failed?: boolean }
 	> = {};
-	private queue = serialCalls(3);
+	// Active runs share this queue with pickup and settlement. Bound the number
+	// of concurrent gateway calls even when the dispatcher is at full load.
+	private queue = serialCalls(() =>
+		Math.min(16, Math.max(3, Math.ceil(this.running.size / 4))),
+	);
 	private stopping = false;
 	private proposalsSweptAt = 0;
 	private ticking = false;
