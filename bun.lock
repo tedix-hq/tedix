@@ -701,7 +701,6 @@
       "dependencies": {
         "@orpc/contract": "catalog:",
         "@orpc/openapi": "catalog:",
-        "@tedix/chat-transport": "workspace:*",
         "@tedix/context-core": "workspace:*",
         "@tedix/tenant-directory": "workspace:*",
         "acorn": "8.19.0",

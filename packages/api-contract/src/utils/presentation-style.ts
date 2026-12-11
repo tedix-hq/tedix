@@ -9,6 +9,7 @@ import {
 	DEFAULT_ORGANIZATION_OS_THEME,
 	type OrganizationOsTheme,
 } from "../schemas/os-theme";
+import { escapeHtml } from "./escape-html";
 import {
 	OS_SLIDE_MAX_X,
 	OS_SLIDE_MAX_Y,
@@ -240,15 +241,7 @@ export function slideArrowPath(element: OsPresentationElement): string {
 	return `M ${inset} ${middle} H ${tip} M ${tip - head} ${middle - head} L ${tip} ${middle} L ${tip - head} ${middle + head}`;
 }
 
-export function escapeSlideHtml(value: string): string {
-	return value.replace(
-		/[&<>"']/g,
-		(character) =>
-			({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-				character
-			]!,
-	);
-}
+export const escapeSlideHtml = escapeHtml;
 
 /** Reject declaration injection and CSS network loads before serializing HTML. */
 export function slideCss(

@@ -1,5 +1,5 @@
-import { escapeHtml } from "@tedix/chat-transport/escape-html";
 import type { OsRichTextNode } from "../schemas/os-workspaces";
+import { escapeHtml } from "./escape-html";
 import { documentColorCss } from "./os-document";
 
 export const OS_EXPORT_IMAGE_PATTERN =
