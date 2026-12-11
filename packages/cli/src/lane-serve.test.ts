@@ -20,6 +20,7 @@ import { laneTurnOutputPaths } from "./lane-output";
 import { machineAdmission } from "./lane-machine-admission";
 import {
 	LaneDispatcher,
+	canPushRetainedLane,
 	followUpRefusal,
 	provisionLaneWorktree,
 	landedDeployments,
@@ -158,6 +159,9 @@ function fixture({
 		existingRefusal: undefined as string | undefined,
 		existingChecks: [] as string[][],
 		unpushedCommits: [] as string[],
+		recoveryPush: undefined as
+			| ((repo: string, env: NodeJS.ProcessEnv) => Promise<string | undefined>)
+			| undefined,
 		unpushedWait: undefined as Promise<string[]> | undefined,
 		heartbeatExpiry: false,
 		heartbeatError: undefined as Error | undefined,
@@ -348,6 +352,8 @@ function fixture({
 		},
 		unpushedCommits: async () =>
 			control.unpushedWait ?? control.unpushedCommits,
+		canPushRetained: async () => !!control.recoveryPush,
+		pushRetained: async (repo, env) => control.recoveryPush!(repo, env),
 		recall: async (brief, scope, harness, _organization, cwd) => {
 			recalls.push({ brief, scope, harness, cwd });
 			return {
@@ -2321,6 +2327,107 @@ describe("push conflict recovery", () => {
 				);
 		},
 	);
+});
+
+describe("push recovery when the final result is missing", () => {
+	it.each([
+		{ message: "", lands: true },
+		{ message: "Error: Codex app-server closed", lands: true },
+		{ message: "Claude exited without a result", lands: false },
+	])(
+		"checks main after one push for '$message'",
+		async ({ message, lands }) => {
+			const f = fixture();
+			f.items.splice(1);
+			const work = f.items[0]!;
+			work.workKind = "coding";
+			const original = "b".repeat(40);
+			const rebased = "c".repeat(40);
+			f.deps.provision = (_source, destination) => {
+				mkdirSync(destination, { recursive: true });
+				return destination;
+			};
+			f.control.finalMessage = message;
+			f.control.declareCompleted = false;
+			f.control.telemetryOutcome = "failed";
+			f.control.exitCode = 1;
+			f.control.unpushedCommits = [original];
+			f.control.duringTurn = () => {
+				const start = f.events.find((event) => event.verb === "start")!;
+				f.control.history.data = [
+					{
+						id: "fictional-attempt",
+						externalSessionKey: start.env.TEDIX_AGENT_SESSION,
+						metadata: { dispatchVersion: work.version },
+						expiresAt: new Date(Date.now() + 300000).toISOString(),
+					},
+				];
+			};
+			let pushes = 0;
+			const refusal = "Push refused: this change conflicts with origin/main.";
+			f.control.recoveryPush = async (repo, env) => {
+				expect(env.TEDIX_WORK_ID).toBe(work.id);
+				expect(repo).toContain(work.id);
+				pushes++;
+				if (!lands) return refusal;
+				f.control.commits = [rebased];
+				f.control.unpushedCommits = [];
+			};
+			const dispatcher = f.restart();
+			await dispatcher.tick();
+			await until(() => f.releases.length === 1);
+			f.releases[0]!();
+			await dispatcher.drain();
+			expect(pushes).toBe(1);
+			const settle = f.events.find((event) => event.verb === "settle")!;
+			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
+				lands ? "landed_unverified" : "failed",
+			);
+			if (lands) {
+				expect(settle.input?.settlement).toEqual({
+					mode: "commit",
+					commitShas: [rebased],
+				});
+				expect(settle.args[settle.args.indexOf("--note") + 1]).not.toContain(
+					"Unlanded:",
+				);
+			} else {
+				expect(settle.input?.settlement).toBeUndefined();
+				expect(settle.args[settle.args.indexOf("--note") + 1]).toContain(
+					refusal,
+				);
+			}
+		},
+	);
+
+	it("requires clean local commits belonging to the Work Item", async () => {
+		const { repo, git } = gitFixture(true);
+		const workId = item().id;
+		writeFileSync(join(repo, "bun.lock"), "");
+		git(["add", "bun.lock"]);
+		git([
+			"-c",
+			"commit.gpgsign=false",
+			"commit",
+			"-m",
+			"Work change",
+			"-m",
+			`Work-Item: ${workId}`,
+		]);
+		expect(await canPushRetainedLane(repo, workId)).toBe(true);
+		writeFileSync(join(repo, "bun.lock"), "uncommitted");
+		expect(await canPushRetainedLane(repo, workId)).toBe(false);
+		git(["restore", "bun.lock"]);
+		git([
+			"-c",
+			"commit.gpgsign=false",
+			"commit",
+			"--allow-empty",
+			"-m",
+			"Unrelated change",
+		]);
+		expect(await canPushRetainedLane(repo, workId)).toBe(false);
+	});
 });
 
 describe("stale hold recovery", () => {

@@ -1796,6 +1796,9 @@ interface Receipt {
 	commits?: string[];
 	unpushedCommits?: string[];
 	unpushedCommented?: string;
+	/** Persist the push decision before running it so settlement retries only recheck proof. */
+	missingResultPush?: "pending" | "attempted";
+	missingResultPushRefusal?: string;
 	/** Why the last finished run left `unpushedCommits` off origin/main. */
 	unpushedReason?: string;
 	/** The earlier Attempt whose checkout `repo` names, while this try has none. */
@@ -2567,7 +2570,8 @@ function recordUnlandedCommits(receipt: Receipt): string {
 					? result.unverified
 					: receipt.outcome === "expired"
 						? "The runner lost contact before it pushed."
-						: "The run ended without saying why.";
+						: (receipt.missingResultPushRefusal ??
+							"The run ended without saying why.");
 	receipt.unpushedReason = /[.!?]$/.test(reason) ? reason : `${reason}.`;
 	return `Unlanded: ${commits.length} commit${commits.length === 1 ? " is" : "s are"} not on origin/main (${commits.slice(0, 5).join(", ")}${commits.length > 5 ? ` and ${commits.length - 5} more` : ""}), kept in ${receipt.repo}. Reason: ${receipt.unpushedReason}\n`;
 }
@@ -4515,6 +4519,50 @@ export async function installLaneDependencies(repo: string) {
 	});
 }
 
+export async function canPushRetainedLane(repo: string, workItemId: string) {
+	if (!existsSync(join(repo, ".git")) || !existsSync(join(repo, "bun.lock")))
+		return false;
+	if (
+		(await gitOutput(repo, ["status", "--porcelain"])) ||
+		(await laneCheckoutInterrupted(repo))
+	)
+		return false;
+	const commits = await unpushedLaneCommits(repo);
+	for (const sha of commits) {
+		const trailers = (
+			await gitOutput(repo, [
+				"show",
+				"-s",
+				"--format=%(trailers:only,unfold)",
+				sha,
+			])
+		)
+			.split("\n")
+			.filter((line) => /^Work-Item:/i.test(line));
+		if (trailers.length !== 1 || trailers[0] !== `Work-Item: ${workItemId}`)
+			return false;
+	}
+	return commits.length > 0;
+}
+
+async function pushRetainedLane(repo: string, env: NodeJS.ProcessEnv) {
+	try {
+		await promisify(execFile)("bun", ["run", "push"], {
+			cwd: repo,
+			env: detachedGitEnv(env),
+			maxBuffer: 16 * 1024 * 1024,
+		});
+	} catch (error) {
+		const stderr = (error as { stderr?: string }).stderr;
+		return (
+			stderr
+				?.split("\n")
+				.find((line) => line.startsWith("Push refused:"))
+				?.slice(0, 400) || "The runner's push command failed."
+		);
+	}
+}
+
 interface DispatcherDeps {
 	/** Whether the runner's folder is a Git repository it can make checkouts of. */
 	hasRepository: (folder: string) => boolean;
@@ -4596,6 +4644,8 @@ interface DispatcherDeps {
 	existingCommits: typeof existingLaneCommits;
 	landedDeployments: typeof landedDeployments;
 	unpushedCommits: typeof unpushedLaneCommits;
+	canPushRetained: typeof canPushRetainedLane;
+	pushRetained: typeof pushRetainedLane;
 	verifyExisting: typeof verifyExistingLaneResult;
 	verifyRepository: (
 		...args: Parameters<typeof verifyRepositoryLaneResult>
@@ -4740,6 +4790,8 @@ const defaultDeps: DispatcherDeps = {
 	existingCommits: existingLaneCommits,
 	landedDeployments,
 	unpushedCommits: unpushedLaneCommits,
+	canPushRetained: canPushRetainedLane,
+	pushRetained: pushRetainedLane,
 	verifyExisting: verifyExistingLaneResult,
 	verifyRepository: verifyRepositoryLaneResult,
 	localBranch: localBranchProof,
@@ -13059,6 +13111,21 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				receipt.interrupted = true;
 			if (receipt.interrupted) receipt.outcome = "expired";
 			const finalMessage = turnMessage();
+			if (
+				landsSource &&
+				!run.stop &&
+				!receipt.interrupted &&
+				!receipt.approvalWait &&
+				!receipt.limitState?.reason &&
+				!providerFault &&
+				!receipt.routing?.capacityRefused &&
+				(!executorTraits.schemaResult || !existsSync(last)) &&
+				/^(?:(?:Error: )?(?:Codex app-server closed|Claude exited without a result|Native agent disconnected before reporting its result)|No final message)?$/.test(
+					finalMessage.trim(),
+				)
+			) {
+				receipt.missingResultPush = "pending";
+			}
 			const lostContact = receipt.interrupted && leaseContactFailed;
 			receipt.transportInterrupted =
 				lostContact ||
@@ -14842,6 +14909,33 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 						receipt.itemId,
 						receipt.baseCommit,
 					);
+					if (
+						receipt.outcome === "failed" &&
+						receipt.missingResultPush === "pending" &&
+						!receipt.laneResult &&
+						receipt.repo === workCommitsRepo &&
+						(await this.deps.canPushRetained(workCommitsRepo, receipt.itemId))
+					) {
+						await this.checkResultFence(receipt);
+						receipt.missingResultPush = "attempted";
+						this.save(path, receipt);
+						receipt.missingResultPushRefusal = await this.deps.pushRetained(
+							workCommitsRepo,
+							{
+								...this.ownerEnv,
+								TEDIX_WORK_ID: receipt.itemId,
+								TEDIX_AGENT_SESSION: receipt.session,
+							},
+						);
+						this.save(path, receipt);
+						landed = await this.deps.workCommits(
+							workCommitsRepo,
+							receipt.itemId,
+							receipt.baseCommit,
+						);
+					}
+					if (receipt.missingResultPush === "attempted")
+						await this.recordUnpushedCommits(receipt);
 				} catch (error) {
 					this.log("settlement-proof-deferred", receipt.itemId, String(error));
 					this.save(path, receipt);
