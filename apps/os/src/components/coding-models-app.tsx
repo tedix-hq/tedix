@@ -1973,12 +1973,12 @@ function ModelsTab({
 			)}
 			{catalogState.isPending && (
 				<Text role="caption" tone="secondary">
-					Loading context sizes and prices from models.dev…
+					Loading model details from models.dev…
 				</Text>
 			)}
 			{catalogState.isError && (
 				<Text role="caption" tone="secondary">
-					Prices from models.dev could not be loaded; the models below still
+					Model details from models.dev are unavailable. The models below still
 					work.
 				</Text>
 			)}
@@ -2184,6 +2184,17 @@ function ModelRow({
 					<Text as="span" weight="medium">
 						{info?.name ?? slug}
 					</Text>
+					{info?.reasoning && <Badge variant="outline">Reasoning</Badge>}
+					{info?.imageInput && (
+						<Badge variant="outline" title="Accepts images as input">
+							Images
+						</Badge>
+					)}
+					{info && info.reasoningEfforts.length > 0 && (
+						<Badge variant="outline">
+							Effort ({info.reasoningEfforts.join(", ")})
+						</Badge>
+					)}
 					{model.goodAt && (
 						<WithTooltip label={`Good at: ${model.goodAt}`}>
 							<span className="inline-flex cursor-default">
