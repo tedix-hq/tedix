@@ -11,6 +11,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { listWorkActivity } from "./activity";
 import { workAgentSessions } from "../../schema/work-agent-sessions";
 import {
+	countWorkCaseItems,
 	createWorkCase,
 	listWorkCases,
 	linkWorkItemToCase,
@@ -364,6 +365,24 @@ for (const store of ["d1", "postgres"] as const)
 				}),
 			).toMatchObject(link);
 			await linkWorkItemToCase(db, link);
+			await db.insert(items).values({
+				id: "cancelled-epic-item",
+				orgId: "orchard",
+				title: "Cancelled item",
+				disposition: "cancelled",
+				cancelledAt: at,
+				admissionSpecRevision: "spec-cancelled-epic-item",
+				createdAt: at,
+			});
+			await linkWorkItemToCase(db, {
+				...link,
+				id: "cancelled-link",
+				workItemId: "cancelled-epic-item",
+			});
+			const epicPage = { orgId: "orchard", caseIds: ["first", "second"] };
+			expect(await countWorkCaseItems(db, epicPage)).toEqual(
+				new Map([["first", { openItemCount: 1, finishedItemCount: 0 }]]),
+			);
 			await expect(
 				db
 					.update(cases)
@@ -374,6 +393,9 @@ for (const store of ["d1", "postgres"] as const)
 				.update(items)
 				.set({ disposition: "completed", completedAt: at, version: 2 })
 				.where(eq(items.id, "held"));
+			expect(await countWorkCaseItems(db, epicPage)).toEqual(
+				new Map([["first", { openItemCount: 0, finishedItemCount: 1 }]]),
+			);
 			expect(
 				await updateWorkCase(db, {
 					orgId: "orchard",

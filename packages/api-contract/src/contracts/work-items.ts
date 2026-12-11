@@ -598,6 +598,16 @@ export const workItemsContract = oc
 									.int()
 									.min(0)
 									.describe("Linked Work Items not completed or cancelled."),
+								finishedItemCount: z
+									.number()
+									.int()
+									.min(0)
+									.describe("Linked Work Items with completed disposition."),
+								totalItemCount: z
+									.number()
+									.int()
+									.min(0)
+									.describe("Linked Work Items excluding cancelled items."),
 							}),
 						),
 						nextCursor: WorkFactoryProjectionCursorSchema.nullable().describe(

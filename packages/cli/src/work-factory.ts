@@ -407,15 +407,23 @@ export async function workEpics(ctx: WorkContext): Promise<number> {
 	const call = await boardCall(ctx, "work.list_work_cases", input);
 	if (call.error) return fail(ctx, call.error, call.error.message);
 	const rows = itemsFromList(call.value) as (Record<string, unknown> & {
-		openItemCount: number;
+		finishedItemCount?: number;
+		totalItemCount?: number;
+		targetResolutionAt: string | null;
 	})[];
 	const nextCursor = isRecord(call.value) ? call.value.nextCursor : null;
 	return ok(ctx, { data: rows, nextCursor }, () => {
-		console.log("ID\tTITLE\tKIND\tSTAGE\tOPEN ITEMS");
-		for (const epic of rows)
+		console.log("ID\tTITLE\tKIND\tSTAGE\tOPEN ITEMS\tPROGRESS\tTARGET DATE");
+		for (const epic of rows) {
+			const progress =
+				typeof epic.finishedItemCount === "number" &&
+				typeof epic.totalItemCount === "number"
+					? `${epic.finishedItemCount}/${epic.totalItemCount}`
+					: "—";
 			console.log(
-				`${epic.id}\t${epic.title}\t${epic.kind}\t${epic.stage}\t${epic.openItemCount}`,
+				`${epic.id}\t${epic.title}\t${epic.kind}\t${epic.stage}\t${epic.openItemCount}\t${progress}\t${epic.targetResolutionAt?.slice(0, 10) ?? "—"}`,
 			);
+		}
 		if (nextCursor)
 			console.log(
 				`More epics: tedix work epics${ctx.work.all ? " --all" : ""}${ctx.work.project ? ` --project ${ctx.work.project}` : ""} --input '${JSON.stringify({ cursor: nextCursor })}'`,

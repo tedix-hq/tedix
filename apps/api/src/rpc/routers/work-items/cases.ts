@@ -8,7 +8,7 @@ import {
 	getWorkCase,
 	linkWorkItemToCase,
 	listWorkCaseItems,
-	countOpenWorkCaseItems,
+	countWorkCaseItems,
 	listWorkCases,
 	updateWorkCase,
 } from "@tedix/db/queries/work-items/cases";
@@ -119,8 +119,9 @@ export const createCaseProcedure = caseWriteOs.createCase.handler(
 export const listCasesProcedure = caseReadOs.listCases.handler(
 	async ({ input, context }) => {
 		const limit = input?.limit ?? 50;
+		const orgId = requireOrgId(context);
 		const result = await listWorkCases(context.db, {
-			orgId: requireOrgId(context),
+			orgId,
 			projectId: input?.projectId,
 			stages: input?.stages,
 			limit,
@@ -128,16 +129,21 @@ export const listCasesProcedure = caseReadOs.listCases.handler(
 				? { createdAt: input.cursor.at, id: input.cursor.id }
 				: undefined,
 		});
-		const orgId = requireOrgId(context);
-		const openCounts = await countOpenWorkCaseItems(context.db, {
+		const counts = await countWorkCaseItems(context.db, {
 			orgId,
 			caseIds: result.data.map((row) => row.id),
 		});
 		return {
-			data: result.data.map((row) => ({
-				...caseOutput(row),
-				openItemCount: openCounts.get(row.id) ?? 0,
-			})),
+			data: result.data.map((row) => {
+				const { openItemCount = 0, finishedItemCount = 0 } =
+					counts.get(row.id) ?? {};
+				return {
+					...caseOutput(row),
+					openItemCount,
+					finishedItemCount,
+					totalItemCount: openItemCount + finishedItemCount,
+				};
+			}),
 			nextCursor: result.nextCursor
 				? { at: result.nextCursor.createdAt, id: result.nextCursor.id }
 				: null,

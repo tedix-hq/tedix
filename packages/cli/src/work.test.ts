@@ -489,6 +489,46 @@ function modernContext(
 }
 
 describe("native Work transport", () => {
+	test("epics reports progress and target dates in the table and JSON", async () => {
+		const epic = {
+			id: ITEM,
+			title: "Launch",
+			kind: "delivery",
+			stage: "executing",
+			openItemCount: 3,
+			finishedItemCount: 12,
+			totalItemCount: 15,
+			targetResolutionAt: "2026-12-15T16:00:00Z",
+		};
+		const empty = {
+			...epic,
+			id: ATTEMPT,
+			title: "New epic",
+			openItemCount: 0,
+			finishedItemCount: 0,
+			totalItemCount: 0,
+			targetResolutionAt: null,
+		};
+		const page = { data: [epic, empty], nextCursor: null };
+		const reply = () => page;
+		const table = await capture(
+			"epics",
+			makeContext({}, undefined, reply, { json: false }).ctx,
+		);
+		expect(table.code).toBe(0);
+		expect(table.out).toEqual([
+			"ID\tTITLE\tKIND\tSTAGE\tOPEN ITEMS\tPROGRESS\tTARGET DATE",
+			`${ITEM}\tLaunch\tdelivery\texecuting\t3\t12/15\t2026-12-15`,
+			`${ATTEMPT}\tNew epic\tdelivery\texecuting\t0\t0/0\t—`,
+		]);
+		const json = await capture(
+			"epics",
+			makeContext({}, undefined, reply, { json: true }).ctx,
+		);
+		expect(json.code).toBe(0);
+		expect(JSON.parse(json.out.join("\n"))).toEqual(page);
+	});
+
 	test("epic-detach sends the epic and Work Item IDs to the detach tool", async () => {
 		const caseId = "44444444-4444-4444-8444-444444444444";
 		const { ctx, sources } = makeContext({

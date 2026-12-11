@@ -397,19 +397,28 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					(!input?.stages || input.stages.includes(row.stage)) &&
 					(!input?.projectId || input.projectId === row.projectId),
 			)
-			.map((row) => ({
-				...row,
-				openItemCount: LOCAL_CASE_ITEMS.filter((item) => {
-					if (item.caseId !== row.id) return false;
-					const linked = WORK_ITEMS.find(
-						(workItem) => workItem.id === item.workItemId,
-					);
-					return (
-						linked?.disposition === "proposed" ||
-						linked?.disposition === "accepted"
-					);
-				}).length,
-			})),
+			.map((row) => {
+				const dispositions = LOCAL_CASE_ITEMS.filter(
+					(item) => item.caseId === row.id,
+				).map(
+					(item) =>
+						WORK_ITEMS.find((workItem) => workItem.id === item.workItemId)
+							?.disposition,
+				);
+				const openItemCount = dispositions.filter(
+					(disposition) =>
+						disposition === "proposed" || disposition === "accepted",
+				).length;
+				const finishedItemCount = dispositions.filter(
+					(disposition) => disposition === "completed",
+				).length;
+				return {
+					...row,
+					openItemCount,
+					finishedItemCount,
+					totalItemCount: openItemCount + finishedItemCount,
+				};
+			}),
 		nextCursor: null,
 	}),
 	"workItems/getCase": (input: {

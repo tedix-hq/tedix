@@ -354,33 +354,42 @@ export async function listWorkCases(
 	};
 }
 
-/** Open (not completed/cancelled) linked Work Item count per epic, in one grouped query. */
-export async function countOpenWorkCaseItems(
+/** Progress counts for a page of epics, excluding cancelled Work Items. */
+export async function countWorkCaseItems(
 	db: DbQueryClient,
 	p: { orgId: string; caseIds: string[] },
-): Promise<Map<string, number>> {
-	const counts = new Map<string, number>(p.caseIds.map((id) => [id, 0]));
-	if (!p.caseIds.length) return counts;
+): Promise<Map<string, { openItemCount: number; finishedItemCount: number }>> {
+	if (!p.caseIds.length) return new Map();
 	const workCaseItems = coreTable(db, d1WorkCaseItems);
 	const workItems = coreTable(db, d1WorkItems);
 	const rows = await db
 		.select({
 			caseId: workCaseItems.caseId,
-			openItemCount: sql<number>`count(*)`,
+			openItemCount:
+				sql<number>`count(*) filter (where ${inArray(workItems.disposition, ["proposed", "accepted"])})`
+					.mapWith(Number)
+					.as("open_item_count"),
+			finishedItemCount:
+				sql<number>`count(*) filter (where ${eq(workItems.disposition, "completed")})`
+					.mapWith(Number)
+					.as("finished_item_count"),
 		})
 		.from(workCaseItems)
-		.innerJoin(workItems, eq(workItems.id, workCaseItems.workItemId))
+		.innerJoin(
+			workItems,
+			and(
+				eq(workItems.id, workCaseItems.workItemId),
+				eq(workItems.orgId, workCaseItems.orgId),
+			),
+		)
 		.where(
 			and(
 				eq(workCaseItems.orgId, p.orgId),
-				// bound-params: listWorkCases returns at most 100 epics
-				inArray(workCaseItems.caseId, p.caseIds),
-				inArray(workItems.disposition, ["proposed", "accepted"]),
+				anyIds(db, workCaseItems.caseId, p.caseIds),
 			),
 		)
 		.groupBy(workCaseItems.caseId);
-	for (const row of rows) counts.set(row.caseId, Number(row.openItemCount));
-	return counts;
+	return new Map(rows.map(({ caseId, ...counts }) => [caseId, counts]));
 }
 
 export async function listWorkCasesForWorkItem(
