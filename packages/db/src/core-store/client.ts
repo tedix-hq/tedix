@@ -64,14 +64,22 @@ export function postgresClientView(db: DbClient): DbClient {
 	return view;
 }
 
+export interface CoreStoreStats {
+	queries: number;
+	firstQueryQueuedMs?: number;
+	firstStatementDispatchedMs?: number;
+	firstQuerySettledMs?: number;
+}
+
 export async function createCoreStore(
 	env: CoreStoreEnv,
 	poolSize: 1 | 3 = 1,
+	firstQueryTimingStart?: number,
 ): Promise<{
 	db: DbClient;
 	close(): Promise<void>;
-	/** Statement count, Postgres only. */
-	stats?: { queries: number };
+	/** Statement count and optional request-relative timings, Postgres only. */
+	stats?: CoreStoreStats;
 }> {
 	if (!env.CORE_STORE || env.CORE_STORE === "d1")
 		return {
@@ -86,5 +94,5 @@ export async function createCoreStore(
 			"CORE_STORE=postgres requires CORE_HYPERDRIVE or CORE_DATABASE_URL",
 		);
 	const { createPostgresStore } = await import("./postgres");
-	return createPostgresStore(connectionString, poolSize);
+	return createPostgresStore(connectionString, poolSize, firstQueryTimingStart);
 }

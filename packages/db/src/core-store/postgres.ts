@@ -13,7 +13,7 @@ import {
 	logQueryFailure,
 } from "../utils/query-failure";
 import { postgresBatch, type BatchResult, type RunAtomicBatch } from "./batch";
-import { registerPostgresClient } from "./client";
+import { registerPostgresClient, type CoreStoreStats } from "./client";
 
 const pgTables = new Map<string, Parameters<typeof getTableName>[0]>(
 	Object.values(schema)
@@ -95,14 +95,18 @@ class PostgresRaw<T> extends QueryPromise<T> {
 		return this.mapResult(result);
 	}
 }
-export function createPostgresStore(connectionString: string, poolSize: 1 | 3) {
+export function createPostgresStore(
+	connectionString: string,
+	poolSize: 1 | 3,
+	firstQueryTimingStart?: number,
+) {
 	// Per request: Hyperdrive owns pooling. Ordinary queries use node-postgres,
 	// Cloudflare's recommended Hyperdrive driver, which sends a parameterized
 	// query in one round trip; postgres.js 4 waited for a Describe first, two
 	// round trips per query. The pool connects on first use and
 	// discards a client whose connection died: pg.Client marks it non-queryable
 	// forever, while the pool checks out a fresh client for the next query.
-	const stats = { queries: 0 };
+	const stats: CoreStoreStats = { queries: 0 };
 	class CountingPgClient extends pg.Client {
 		constructor(config?: pg.ClientConfig) {
 			super(config);
@@ -111,6 +115,9 @@ export function createPostgresStore(connectionString: string, poolSize: 1 | 3) {
 			this.on("error", () => undefined);
 		}
 		override query(...args: unknown[]): never {
+			// pg.Pool calls this only after acquiring a connected client.
+			if (firstQueryTimingStart !== undefined && stats.queries === 0)
+				stats.firstStatementDispatchedMs = Date.now() - firstQueryTimingStart;
 			stats.queries++;
 			return (super.query as (...a: unknown[]) => Promise<unknown>).apply(
 				this,
@@ -120,21 +127,39 @@ export function createPostgresStore(connectionString: string, poolSize: 1 | 3) {
 	}
 	class ObservedPgPool extends pg.Pool {
 		override query(...args: unknown[]): never {
+			const timingStart =
+				stats.firstQueryQueuedMs === undefined
+					? firstQueryTimingStart
+					: undefined;
+			if (timingStart !== undefined)
+				stats.firstQueryQueuedMs = Date.now() - timingStart;
 			const config = args[0] as string | pg.QueryConfig;
 			const text = typeof config === "string" ? config : config.text;
 			const run = super.query as (...args: unknown[]) => Promise<unknown>;
 			const callback = args.at(-1);
 			if (typeof callback === "function") {
 				args[args.length - 1] = (error: unknown, result: unknown) => {
+					if (timingStart !== undefined)
+						stats.firstQuerySettledMs = Date.now() - timingStart;
 					if (error) logQueryFailure(error, "postgres.query", { text });
 					callback(error, result);
 				};
 				return run.apply(this, args) as never;
 			}
-			return run.apply(this, args).catch((error: unknown) => {
+			const result = run.apply(this, args).catch((error: unknown) => {
+				if (timingStart !== undefined)
+					stats.firstQuerySettledMs = Date.now() - timingStart;
 				logQueryFailure(error, "postgres.query", { text });
 				throw error;
-			}) as never;
+			});
+			return (
+				timingStart === undefined
+					? result
+					: result.then((value) => {
+							stats.firstQuerySettledMs = Date.now() - timingStart;
+							return value;
+						})
+			) as never;
 		}
 	}
 	const client: pg.Pool = new ObservedPgPool({

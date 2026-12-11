@@ -82,12 +82,21 @@ function requestCorePoolSize(env: CloudflareEnv, pathname: string): 1 | 3 {
 		: 1;
 }
 
+function tediReadTimingStart(method: string, pathname: string) {
+	return method === "POST" &&
+		(pathname === "/rpc/tedis/get" ||
+			pathname === "/rpc/tedis/listRuntimeMetaBySlugs")
+		? Date.now()
+		: undefined;
+}
+
 async function serveFetch(
 	request: Request,
 	env: CloudflareEnv,
 	ctx: ExecutionContext,
 ): Promise<Response> {
 	const { pathname } = new URL(request.url);
+	const firstQueryTimingStart = tediReadTimingStart(request.method, pathname);
 	if (pathname === "/release-manifest.json") {
 		const headers = { "Cache-Control": "no-store" };
 		if (request.method !== "GET")
@@ -148,6 +157,7 @@ async function serveFetch(
 				`${request.method} ${pathname}`,
 				false,
 				requestCorePoolSize(env, pathname),
+				firstQueryTimingStart,
 			),
 		{
 			maxInFlight: 6,
@@ -278,6 +288,7 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 
 	override async fetch(request: Request): Promise<Response> {
 		const { pathname } = new URL(request.url);
+		const firstQueryTimingStart = tediReadTimingStart(request.method, pathname);
 		if (
 			(request.method === "GET" && pathname === "/health") ||
 			pathname === "/release-manifest.json"
@@ -296,6 +307,7 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 			`internal ${request.method} ${pathname}`,
 			false,
 			requestCorePoolSize(this.env, pathname),
+			firstQueryTimingStart,
 		);
 	}
 

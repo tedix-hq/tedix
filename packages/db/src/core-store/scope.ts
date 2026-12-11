@@ -92,6 +92,8 @@ export async function withCoreStore<T>(
 	 */
 	fresh = false,
 	poolSize: 1 | 3 = 1,
+	/** Request ingress timestamp when the caller needs first-query timing. */
+	firstQueryTimingStart?: number,
 ): Promise<T> {
 	if (isD1CoreStore(env)) {
 		const notes = collectWorkItemChanges(() => withAuditDelivery(env, fn));
@@ -104,7 +106,7 @@ export async function withCoreStore<T>(
 	// A nested scope (an entrypoint wrapping serveFetch, say) reuses the open
 	// client instead of holding a second one for the same request.
 	if (!fresh && storage.getStore()) return await fn();
-	const store = await createCoreStore(env, poolSize);
+	const store = await createCoreStore(env, poolSize, firstQueryTimingStart);
 	// Audit and telemetry history stays in the LOGS_DB partitions.
 	configureLogStore(store.db, env, [], postgresClientView(store.db));
 	// Audit writes queue on the core outbox, drained to the organization log
@@ -122,14 +124,29 @@ export async function withCoreStore<T>(
 	} finally {
 		notes.flush();
 		const queries = store.stats?.queries ?? 0;
-		const wallMs = Date.now() - startedAt;
-		if (queries >= HEAVY_SCOPE_QUERIES || wallMs >= HEAVY_SCOPE_WALL_MS)
+		const finishedAt = Date.now();
+		const wallMs = finishedAt - startedAt;
+		const requestWallMs =
+			firstQueryTimingStart === undefined
+				? undefined
+				: finishedAt - firstQueryTimingStart;
+		if (
+			queries >= HEAVY_SCOPE_QUERIES ||
+			wallMs >= HEAVY_SCOPE_WALL_MS ||
+			(requestWallMs !== undefined && requestWallMs >= 800)
+		)
 			console.info({
 				event: "core_store_scope",
 				label: label ?? null,
 				queries,
 				wallMs,
 				poolSize,
+				...(requestWallMs !== undefined && {
+					requestWallMs,
+					firstQueryQueuedMs: store.stats?.firstQueryQueuedMs,
+					firstStatementDispatchedMs: store.stats?.firstStatementDispatchedMs,
+					firstQuerySettledMs: store.stats?.firstQuerySettledMs,
+				}),
 			});
 		if (schedule) {
 			// Each open client holds ~190 KB, so a fixed linger multiplied by
