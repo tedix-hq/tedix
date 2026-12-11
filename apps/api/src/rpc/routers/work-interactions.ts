@@ -109,7 +109,10 @@ import {
 	LANE_DELEGATION_SOURCE,
 	settleLaneDelegationRequests,
 } from "@tedix/db/queries/work-items/lane-delegation-requests";
-import { routeWorkOwnershipRequest } from "@tedix/db/queries/work-items/route-ownership-request";
+import {
+	listWorkOwnershipRecipients,
+	routeWorkOwnershipRequest,
+} from "@tedix/db/queries/work-items/route-ownership-request";
 import { reviewWorkInteraction } from "@tedix/db/queries/work-items/interaction-reviews";
 import {
 	listUndeliveredWorkInteractionResponses,
@@ -1591,6 +1594,20 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 		const last = data.at(-1);
 		const observedAt = new Date().toISOString();
 		const state = effectiveState(request, observedAt);
+		const ownershipRecipients =
+			isCreator &&
+			actor.type === "user" &&
+			state === "open" &&
+			request.kind === "coordination" &&
+			request.workItemId &&
+			request.targetType === "tedi" &&
+			request.targetId
+				? await listWorkOwnershipRecipients(context.db, {
+						orgId,
+						workItemId: request.workItemId,
+						stewardId: request.targetId,
+					})
+				: undefined;
 		const [outbound] = await outboundInteractionOverlays(context.db, orgId, [
 			request.id,
 		]);
@@ -1630,6 +1647,7 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 					(review) => review.current || Boolean(review.reviewable),
 				)),
 			canCancel: isCreator && state === "open",
+			ownershipRecipients,
 			latestDraft: latestDraft
 				? {
 						id: latestDraft.id,

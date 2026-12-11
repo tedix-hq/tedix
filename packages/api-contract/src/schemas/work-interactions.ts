@@ -118,6 +118,13 @@ export const WorkInteractionCursorSchema = WorkFactoryProjectionCursorSchema;
 export const RouteWorkOwnershipRequestInputSchema = z.strictObject({
 	requestId: z.uuid(),
 	expectedRequestVersion: z.number().int().positive(),
+	recipientId: z
+		.string()
+		.min(1)
+		.optional()
+		.describe(
+			"Active organization owner or admin to receive the request. Omit to use the default recipient.",
+		),
 });
 
 export const ReadOwnershipDeliveryInputSchema =
@@ -614,6 +621,17 @@ export const GetWorkInteractionResultSchema = z.strictObject({
 	effectiveState: WorkInteractionStateSchema,
 	canRespond: z.boolean(),
 	canCancel: z.boolean(),
+	ownershipRecipients: z
+		.array(
+			z.object({
+				id: z.string().min(1),
+				label: z.string().min(1),
+			}),
+		)
+		.optional()
+		.describe(
+			"Eligible recipients when the requester can send this proposal for its first owner.",
+		),
 	latestDraft: WorkInteractionReplyDraftSchema.nullable()
 		.optional()
 		.describe(

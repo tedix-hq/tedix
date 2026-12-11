@@ -6,9 +6,59 @@ import {
 	workInteractions as d1WorkInteractions,
 	workInteractionStoredColumns,
 } from "../../schema/work-factory";
+import { getWorkItemById } from "./crud";
 import { selectedStoredColumns } from "./factory-state";
 import { requireWorkItem, WorkControlError } from "./factory-validation";
 import { getWorkInteraction, type InteractionActor } from "./interactions";
+
+function ownershipRecipients(
+	db: DbQueryClient,
+	orgId: string,
+	userId?: string,
+) {
+	const members = coreTable(db, organizationMembers);
+	return db
+		.select({
+			id: members.userId,
+			name: members.name,
+			email: members.email,
+			role: members.role,
+		})
+		.from(members)
+		.where(
+			and(
+				eq(members.organizationId, orgId),
+				eq(members.kind, "human"),
+				eq(members.status, "active"),
+				isNotNull(members.userId),
+				inArray(members.role, ["owner", "admin"]),
+				userId === undefined ? undefined : eq(members.userId, userId),
+			),
+		)
+		.orderBy(
+			sql`case when ${members.role}='owner' then 0 else 1 end`,
+			asc(members.userId),
+		);
+}
+
+export async function listWorkOwnershipRecipients(
+	db: DbQueryClient,
+	input: { orgId: string; workItemId: string; stewardId: string },
+) {
+	const work = await getWorkItemById(db, input.workItemId, input.orgId);
+	if (
+		!work ||
+		work.disposition !== "proposed" ||
+		work.accountableOwnerId ||
+		work.stewardType !== "tedi" ||
+		work.stewardId !== input.stewardId
+	)
+		return undefined;
+	const recipients = await ownershipRecipients(db, input.orgId);
+	return recipients.flatMap((member) =>
+		member.id ? [{ id: member.id, label: member.name || member.email }] : [],
+	);
+}
 
 export async function routeWorkOwnershipRequest(
 	db: DbQueryClient,
@@ -16,6 +66,7 @@ export async function routeWorkOwnershipRequest(
 		orgId: string;
 		requestId: string;
 		expectedRequestVersion: number;
+		recipientId?: string;
 		actor: InteractionActor;
 		now: string;
 	},
@@ -76,30 +127,27 @@ export async function routeWorkOwnershipRequest(
 			"CONFLICT",
 			"Read the current request addressed to the Work steward",
 		);
-	const members = coreTable(db, organizationMembers);
+	if (
+		alreadyRouted &&
+		input.recipientId !== undefined &&
+		input.recipientId !== req.targetId
+	)
+		throw new WorkControlError(
+			"CONFLICT",
+			"This request was already sent to someone else",
+		);
+	const [recipient] = await ownershipRecipients(
+		db,
+		orgId,
+		alreadyRouted ? req.targetId! : input.recipientId,
+	).limit(1);
 	const workInteractions = coreTable(db, d1WorkInteractions);
-	const [recipient] = await db
-		.select({ id: members.userId, name: members.name, role: members.role })
-		.from(members)
-		.where(
-			and(
-				eq(members.organizationId, orgId),
-				eq(members.kind, "human"),
-				eq(members.status, "active"),
-				isNotNull(members.userId),
-				inArray(members.role, ["owner", "admin"]),
-				alreadyRouted ? eq(members.userId, req.targetId!) : undefined,
-			),
-		)
-		.orderBy(
-			sql`case when ${members.role}='owner' then 0 else 1 end`,
-			asc(members.userId),
-		)
-		.limit(1);
 	if (!recipient?.id)
 		throw new WorkControlError(
 			"NOT_ELIGIBLE",
-			"No eligible organization owner or admin was found",
+			input.recipientId === undefined
+				? "No eligible organization owner or admin was found"
+				: "Choose an active organization owner or admin",
 		);
 	if (alreadyRouted) return req;
 	const [routed] = await db
@@ -113,7 +161,7 @@ export async function routeWorkOwnershipRequest(
 				ownershipRoute: {
 					fromTediId: req.targetId,
 					recipientId: recipient.id,
-					recipientName: recipient.name,
+					recipientName: recipient.name || recipient.email,
 					recipientRole: recipient.role,
 					routedByType: actor.type,
 					routedById: actor.id,

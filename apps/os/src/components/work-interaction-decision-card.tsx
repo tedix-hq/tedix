@@ -28,7 +28,7 @@ import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/
 import { OS_COPY, decisionText } from "@/shared/os-copy";
 import { renderDecisionCardDates } from "@tedix/api-contract/utils/decision-card-copy";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
-import { createElement, useContext, useRef } from "react";
+import { createElement, useContext, useRef, useState } from "react";
 import { OutboundCard } from "@/components/outbound-card";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as z from "zod";
@@ -54,6 +54,7 @@ import {
 } from "@/components/work-interaction-draft";
 import { rowReviewSpec } from "@tedix/api-contract/utils/row-review";
 import { WorkRowReviewCard } from "@/components/work-row-review-card";
+import { OperationPicker } from "@/components/work-operations-shared";
 import { osApi } from "@/lib/api";
 import {
 	osQuery,
@@ -110,6 +111,66 @@ const offeredChoices = z.object({
 		.optional()
 		.catch(undefined),
 });
+
+function SendOwnershipRequest({
+	requestId,
+	version,
+	recipients,
+}: {
+	requestId: string;
+	version: number;
+	recipients: { id: string; label: string }[];
+}) {
+	const client = useQueryClient();
+	const [recipientId, setRecipientId] = useState("");
+	const send = useMutation({
+		mutationFn: (id: string) =>
+			osApi.workInteractions.routeOwnershipRequest({
+				requestId,
+				expectedRequestVersion: version,
+				recipientId: id,
+			}),
+		onSuccess: (request) => {
+			client.setQueryData(
+				workInteractionDetailQueryOptions(requestId).queryKey,
+				(detail) =>
+					detail && detail.request.version < request.version
+						? { ...detail, request, ownershipRecipients: undefined }
+						: detail,
+			);
+			return client.invalidateQueries({
+				queryKey: osQuery.workInteractions.key({ type: "query" }),
+			});
+		},
+	});
+	if (!recipients.length)
+		return (
+			<p>No active organization owner or admin can receive this request.</p>
+		);
+	const options = recipients.map(({ id, label }) => ({ value: id, label }));
+	return (
+		<div className="grid gap-2">
+			<div className="flex flex-wrap items-center gap-2">
+				<OperationPicker
+					label="Send to…"
+					options={options}
+					value={recipientId}
+					onSelect={setRecipientId}
+				/>
+				<Button
+					disabled={
+						!options.some(({ value }) => value === recipientId) ||
+						send.isPending
+					}
+					onClick={() => send.mutate(recipientId)}
+				>
+					{send.isPending ? "Sending…" : "Send request"}
+				</Button>
+			</div>
+			{send.error && <p role="alert">{send.error.message}</p>}
+		</div>
+	);
+}
 
 function manualStep(metadata: unknown) {
 	const choices = offeredChoices.parse(metadata ?? {});
@@ -376,6 +437,9 @@ export function WorkInteractionDecisionCard({
 		);
 	if (!detail) return readNotice;
 	const { request, effectiveState, canRespond, canCancel, responses } = detail;
+	const ownershipRoute = z
+		.object({ recipientName: z.string().nullable() })
+		.safeParse(request.metadata.ownershipRoute).data;
 	const outcome = decisionOutcome(request, effectiveState);
 	const rowReview = rowReviewSpec(request.metadata);
 	if (rowReview && effectiveState === "open" && canRespond)
@@ -652,6 +716,26 @@ export function WorkInteractionDecisionCard({
 						{pastDeadline && (
 							<p role="status">{OS_COPY.decisionDeck.revalidate}</p>
 						)}
+						{query.data?.ownershipRecipients && (
+							<SendOwnershipRequest
+								key={`${request.id}:${request.version}`}
+								requestId={request.id}
+								version={request.version}
+								recipients={query.data.ownershipRecipients}
+							/>
+						)}
+						{ownershipRoute &&
+							(canRespond && effectiveState === "open" && request.workItemId ? (
+								<Link href={`/work/items/${request.workItemId}`}>
+									Open Work Item to choose an owner
+								</Link>
+							) : (
+								<p role="status">
+									{ownershipRoute.recipientName
+										? `Request sent to ${ownershipRoute.recipientName}.`
+										: "Request sent."}
+								</p>
+							))}
 						{reminder ? (
 							<p>
 								Open the original request to take the next step. This reminder

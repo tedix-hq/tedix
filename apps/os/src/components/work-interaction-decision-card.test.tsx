@@ -6,9 +6,10 @@ import { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-
 import { workInteractionDetailQueryOptions } from "@/lib/os-query-options";
 import { WorkInteractionDecisionCard } from "./work-interaction-decision-card";
 
-const { get, respond } = vi.hoisted(() => ({
+const { get, respond, routeOwnershipRequest } = vi.hoisted(() => ({
 	get: vi.fn(() => new Promise<never>(() => {})),
 	respond: vi.fn(),
+	routeOwnershipRequest: vi.fn(),
 }));
 vi.mock("@/lib/api", async (original) => {
 	const actual = await original<typeof import("@/lib/api")>();
@@ -23,7 +24,9 @@ vi.mock("@/lib/api", async (original) => {
 									? get
 									: name === "respond"
 										? respond
-										: Reflect.get(interactions, name),
+										: name === "routeOwnershipRequest"
+											? routeOwnershipRequest
+											: Reflect.get(interactions, name),
 						})
 					: Reflect.get(target, key),
 		}),
@@ -70,6 +73,66 @@ const preview = WorkInteractionInboxRowSchema.parse({
 	canCancel: false,
 	workItem: null,
 	responseCount: 0,
+});
+
+it("sends the original request to the person chosen on its card", async () => {
+	client = new QueryClient({
+		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+	});
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	const request = {
+		...preview.request,
+		kind: "coordination" as const,
+		workItemId: "33333333-3333-4333-8333-333333333333",
+		requestedFromType: "tedi" as const,
+		requestedFromId: "steward",
+	};
+	client.setQueryData(workInteractionDetailQueryOptions(request.id).queryKey, {
+		request,
+		effectiveState: "open",
+		canRespond: false,
+		canCancel: true,
+		ownershipRecipients: [{ id: "admin", label: "Avery Admin" }],
+		responses: { data: [], nextCursor: null, hasMore: false },
+	});
+	routeOwnershipRequest.mockResolvedValue({
+		...request,
+		version: 4,
+		requestedFromType: "user",
+		requestedFromId: "admin",
+		metadata: { ownershipRoute: { recipientName: "Avery Admin" } },
+	});
+	await act(async () =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<WorkInteractionDecisionCard requestId={request.id} />
+			</QueryClientProvider>,
+		),
+	);
+	await act(async () =>
+		host.querySelector<HTMLButtonElement>('[aria-label="Send to…"]')!.click(),
+	);
+	await act(async () =>
+		[...document.querySelectorAll<HTMLElement>('[role="option"]')]
+			.find((option) => option.textContent === "Avery Admin")!
+			.click(),
+	);
+	await act(async () =>
+		[...host.querySelectorAll("button")]
+			.find((button) => button.textContent === "Send request")!
+			.click(),
+	);
+	await vi.waitFor(() => {
+		expect(routeOwnershipRequest).toHaveBeenCalledWith({
+			requestId: request.id,
+			expectedRequestVersion: 3,
+			recipientId: "admin",
+		});
+		expect(host.textContent).toContain("Request sent to Avery Admin.");
+		expect(host.querySelector('[aria-label="Send to…"]')).toBeNull();
+	});
 });
 
 it("opens the original lane ask instead of offering a misleading Yes", async () => {

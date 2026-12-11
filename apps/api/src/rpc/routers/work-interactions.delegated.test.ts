@@ -310,6 +310,85 @@ describe("standing approval delegation", () => {
 			sqlite.close();
 		}
 	});
+	it("delivers an ownerless proposal to the admin selected by the requester", async () => {
+		const { db, sqlite, base, owner } = await fixture(false);
+		try {
+			sqlite
+				.prepare(
+					"INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,name,role,status) VALUES ('admin-member',?,'admin','admin-sub','admin@acme.test','Avery Admin','admin','active')",
+				)
+				.run(org);
+			const asPerson = (id: string, role: "member" | "admin") =>
+				createRouterClient(workInteractionsContractRouter, {
+					context: {
+						...base,
+						authType: "user",
+						userId: id,
+						userRole: role,
+						user: { sub: `${id}-sub` } as BaseContext["user"],
+					},
+				});
+			const creator = asPerson("requester", "member");
+			const admin = asPerson("admin", "admin");
+			const workItemId = crypto.randomUUID();
+			await createWorkItem(db, {
+				id: workItemId,
+				orgId: org,
+				title: "Ownerless proposal",
+				stewardType: "tedi",
+				stewardId: tedi,
+				createdAt: now(),
+			});
+			const request = await createWorkInteraction(db, {
+				id: crypto.randomUUID(),
+				orgId: org,
+				workItemId,
+				kind: "coordination",
+				subject: "Choose an owner",
+				prompt: "Who should own this?",
+				creator: { type: "user", id: "requester" },
+				targetType: "tedi",
+				targetId: tedi,
+				now: now(),
+			});
+			const args = {
+				requestId: request.id,
+				expectedRequestVersion: request.version,
+			};
+			expect(
+				(await creator.get({ requestId: request.id })).ownershipRecipients,
+			).toEqual([
+				{ id: "owner", label: "owner@acme.test" },
+				{ id: "admin", label: "Avery Admin" },
+			]);
+			await expect(
+				creator.routeOwnershipRequest({ ...args, recipientId: "requester" }),
+			).rejects.toThrow("Choose an active organization owner or admin");
+			const sent = await creator.routeOwnershipRequest({
+				...args,
+				recipientId: "admin",
+			});
+			expect(
+				await creator.routeOwnershipRequest({ ...args, recipientId: "admin" }),
+			).toEqual(sent);
+			await expect(
+				creator.routeOwnershipRequest({ ...args, recipientId: "owner" }),
+			).rejects.toThrow("already sent");
+			expect(
+				(await creator.get({ requestId: request.id })).ownershipRecipients,
+			).toBeUndefined();
+			const inbox = await admin.listInbox({ workItemId, states: ["open"] });
+			expect(inbox.data.map((row) => row.request)).toMatchObject([
+				{ id: request.id, requestedFromType: "user", requestedFromId: "admin" },
+			]);
+			expect(
+				(await owner.listInbox({ workItemId, states: ["open"] })).data,
+			).toEqual([]);
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it.each([false, undefined])(
 		"preserves legacy runtime machine deciders when delegation is %s",
 		async (enabled) => {
