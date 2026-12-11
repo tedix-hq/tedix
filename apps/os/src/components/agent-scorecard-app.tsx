@@ -13,6 +13,7 @@ import { WorkReadFailure } from "@/components/work-surface-primitives";
 import {
 	Table,
 	TableBody,
+	TableCaption,
 	TableCell,
 	TableHead,
 	TableHeader,
@@ -68,6 +69,8 @@ export function AgentScorecardApp({
 		refetchInterval: 60_000,
 	});
 	const weekly = query.data?.weekly;
+	const missingModelCount =
+		weekly?.rows.filter((row) => !row.model).length ?? 0;
 	return (
 		<div
 			className="grid min-w-0 gap-4"
@@ -97,8 +100,14 @@ export function AgentScorecardApp({
 				<Table
 					scrollLabel="Weekly agent scorecard"
 					mobileLayout="stacked"
-					className="w-full table-fixed [&_td]:whitespace-normal [&_td]:break-words [&_th]:whitespace-normal"
+					className="w-full table-fixed max-sm:flex max-sm:flex-col [&_td]:whitespace-normal [&_td]:break-words [&_th]:whitespace-normal"
 				>
+					{missingModelCount > 0 && (
+						<TableCaption className="text-left max-sm:order-last">
+							Model not reported for {missingModelCount}{" "}
+							{missingModelCount === 1 ? "row" : "rows"}.
+						</TableCaption>
+					)}
 					<TableHeader>
 						<TableRow>
 							{[
@@ -134,8 +143,12 @@ export function AgentScorecardApp({
 								<TableCell label="Agent">
 									<div>
 										{names[row.executor] ?? row.executor}
-										<br />
-										<Text tone="secondary">{row.model ?? "Model unknown"}</Text>
+										{row.model && (
+											<>
+												<br />
+												<Text tone="secondary">{row.model}</Text>
+											</>
+										)}
 									</div>
 								</TableCell>
 								<TableCell label="Kind of task">{kindLabel(row)}</TableCell>

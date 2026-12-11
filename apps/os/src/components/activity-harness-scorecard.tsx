@@ -13,6 +13,7 @@ import { WorkReadFailure } from "./work-surface-primitives";
 import {
 	Table,
 	TableBody,
+	TableCaption,
 	TableCell,
 	TableHead,
 	TableHeader,
@@ -60,6 +61,8 @@ export function ActivityHarnessScorecard({
 	const failed =
 		query.isError || query.failureCount > 0 || (!query.isPending && !history);
 	const window = history?.windows.find((window) => window.days === days);
+	const missingModelCount =
+		window?.rows.filter((row) => !row.model).length ?? 0;
 	return (
 		<section aria-label="Agent scorecard" className="grid min-w-0 gap-2">
 			<SegmentedControl
@@ -89,8 +92,14 @@ export function ActivityHarnessScorecard({
 				<Table
 					scrollLabel={`Agent scorecard for the last ${days} days`}
 					mobileLayout="stacked"
-					className="w-full table-fixed [&_td]:whitespace-normal [&_td]:break-words [&_th]:whitespace-normal"
+					className="w-full table-fixed max-sm:flex max-sm:flex-col [&_td]:whitespace-normal [&_td]:break-words [&_th]:whitespace-normal"
 				>
+					{missingModelCount > 0 && (
+						<TableCaption className="text-left max-sm:order-last">
+							Model not reported for {missingModelCount}{" "}
+							{missingModelCount === 1 ? "row" : "rows"}.
+						</TableCaption>
+					)}
 					<TableHeader>
 						<TableRow>
 							{[
@@ -111,8 +120,12 @@ export function ActivityHarnessScorecard({
 								<TableCell label="Agent / model">
 									<div>
 										{names[row.executor] ?? row.executor}
-										<br />
-										<Text tone="secondary">{row.model ?? "Model unknown"}</Text>
+										{row.model && (
+											<>
+												<br />
+												<Text tone="secondary">{row.model}</Text>
+											</>
+										)}
 									</div>
 								</TableCell>
 								<TableCell label="Outcomes">
