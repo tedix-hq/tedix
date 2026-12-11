@@ -33,7 +33,7 @@ import {
 import { WorkstationInspectionPanel } from "@/components/workstation-inspection-panel";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
-import { absoluteTime, relativeTime } from "@/lib/time";
+import { formatDurationBetween, relativeTime } from "@/lib/time";
 import {
 	readWorkAttemptTelemetry,
 	sumWorkRunCost,
@@ -57,8 +57,8 @@ type FeedbackDraft = {
 	requestId?: string;
 };
 
-function runOutcome(run: ListWorkAttemptStepsResult, attempt?: WorkRunAttempt) {
-	if (run.live)
+function runOutcome(live: boolean, attempt?: WorkRunAttempt) {
+	if (live)
 		return attempt?.runtimeState === "retrying" ? "Retrying" : "Running";
 	switch (attempt?.outcome) {
 		case "succeeded":
@@ -69,6 +69,8 @@ function runOutcome(run: ListWorkAttemptStepsResult, attempt?: WorkRunAttempt) {
 			return "Waiting on your answer";
 		case "failed":
 			return "Failed";
+		case "rejected":
+			return "Rejected";
 		case "cancelled":
 			return "Stopped";
 		case "expired":
@@ -97,7 +99,7 @@ function RunHeader({
 	const launch = run.steps
 		.find((step) => step.kind === "started")
 		?.text.match(/^Started (\S+) (.+?) on (.+) with model (.+)$/);
-	const state = runOutcome(run, attempt);
+	const state = runOutcome(run.live, attempt);
 	const start = attempt?.startedAt
 		? Date.parse(attempt.startedAt)
 		: run.steps[0]?.at;
@@ -807,13 +809,23 @@ export function WorkItemRunSection({
 							</SelectTrigger>
 							<SelectContent>
 								<SelectItem value="">Latest run</SelectItem>
-								{attempts.slice(1).map((row) => (
-									<SelectItem key={row.id} value={row.id}>
-										Run {row.attemptNumber} ·{" "}
-										{row.outcome?.replaceAll("_", " ") ?? row.runtimeState} ·{" "}
-										{absoluteTime(row.startedAt)}
-									</SelectItem>
-								))}
+								{attempts.slice(1).map((row) => {
+									const live =
+										row.runtimeState === "running" ||
+										row.runtimeState === "retrying";
+									const label = [
+										`Run ${row.attemptNumber}`,
+										runOutcome(live, row),
+										formatDurationBetween(row.startedAt, row.finishedAt),
+									]
+										.filter(Boolean)
+										.join(" · ");
+									return (
+										<SelectItem key={row.id} value={row.id}>
+											{label}
+										</SelectItem>
+									);
+								})}
 							</SelectContent>
 						</Select>
 					) : undefined

@@ -135,6 +135,53 @@ it("shows no filler rows for facts the run did not report", async () => {
 	}
 });
 
+it("labels earlier runs with the run outcome and elapsed time", async () => {
+	const attempt = {
+		id: ATTEMPT_ID,
+		executorType: "external_agent",
+		executorId: "agent-1",
+		attemptNumber: 3,
+		outcome: null,
+	};
+	useRun.mockReturnValue({
+		run: run(),
+		attempt,
+		attempts: [
+			attempt,
+			{
+				...attempt,
+				id: "22222222-2222-4222-8222-222222222222",
+				attemptNumber: 2,
+				outcome: "landed_unverified",
+				startedAt: new Date(START).toISOString(),
+				finishedAt: new Date(START + 14 * 60_000).toISOString(),
+			},
+		],
+		send: {},
+		stop: {},
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	try {
+		await act(async () =>
+			root.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
+		);
+		const trigger = host.querySelector<HTMLButtonElement>(
+			'[aria-label="Earlier runs"]',
+		)!;
+		await act(async () => trigger.click());
+		const options = Array.from(
+			document.querySelectorAll('[role="option"]'),
+			(option) => option.textContent,
+		);
+		expect(options).toContain("Run 2 · Landed, not verified · 14m");
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+	}
+});
+
 describe("WorkItemRunSection change feedback", () => {
 	it("queues referenced feedback for the displayed Attempt and retries unchanged feedback with the same request ID", async () => {
 		const attempt = {
