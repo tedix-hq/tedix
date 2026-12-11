@@ -420,6 +420,8 @@ const RUN_REPORT_RETRIES_KEY = "run-report-retries";
  * carries on in the background and the alarm retries it.
  */
 const PROJECTION_WAIT_MS = 250;
+/** Storage errors after the object was replaced, as on a deploy; every later call fails too. */
+const OBJECT_RESET = /durable object (?:was )?reset|caused object to be reset/i;
 /** Client frame types a diagnostic line may name; anything else is "unknown". */
 type StoredWorkLink = ConversationWorkLink & {
 	turnId: string;
@@ -6757,14 +6759,27 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	 * slow file no longer rides along on every save of another.
 	 */
 	#publishOutput(outputId: string, after: Promise<void>): Promise<void> {
+		// The caller's core-store scope closes soon after this returns, while a
+		// slow publish is still querying it, so publishing opens its own scope.
 		const run = after
 			.then(() =>
-				this.#serializePublish(() => this.#flushOutputProjections([outputId])),
+				withWorkspaceCoreStore(
+					this.env,
+					this.ctx,
+					async () => {
+						await this.#serializePublish(() =>
+							this.#flushOutputProjections([outputId]),
+						);
+						await this.#flushActivity();
+					},
+					true,
+				),
 			)
-			.then(() => this.#flushActivity())
-			.catch((error) =>
-				console.error("Workspace output projection queued for retry", error),
-			);
+			.catch((error) => {
+				// A reset object keeps its pending entry; the next alarm retries it.
+				if (!OBJECT_RESET.test(String(error)))
+					console.error("Workspace output projection queued for retry", error);
+			});
 		return Promise.race([
 			run,
 			new Promise<void>((resolve) => setTimeout(resolve, PROJECTION_WAIT_MS)),
@@ -6942,6 +6957,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					this.#store.put("pending-output-projections", current);
 				}
 			} catch (error) {
+				// After a reset every remaining file fails the same way.
+				if (OBJECT_RESET.test(String(error))) throw error;
 				console.error("Workspace output projection queued for retry", error);
 			}
 		}
