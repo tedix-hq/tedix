@@ -337,6 +337,7 @@ function flowErrorFromValue(value: unknown): FlowError | undefined {
 type FlowCallable =
 	| "flow.run"
 	| "flow.status"
+	| "flow.cancel"
 	| "flow.inspect"
 	| "flow.list"
 	| "flow.tools";
@@ -438,6 +439,38 @@ function unwrap(value: unknown): Record<string, unknown> {
 		}
 	}
 	return record;
+}
+
+export async function cancelSkillRun(
+	ctx: FlowContext,
+	runId: string,
+): Promise<number> {
+	const reason = ctx.flow.reason?.trim() || "Cancelled from tedix skill cancel";
+	const result = await flowCall(ctx, "flow.cancel", { runId, reason }, reason);
+	if (result.error) {
+		printError(ctx, "cancelling the skill run failed", result.error);
+		return FLOW_EXIT_FAIL;
+	}
+
+	const run = unwrap(result.value);
+	const status = pickString(run, "status") ?? "unknown";
+	const stopping = pickString(run.cancellation, "state") === "stopping";
+	if (ctx.json) {
+		console.log(
+			JSON.stringify({
+				runId,
+				status,
+				...(stopping ? { cancellation: run.cancellation } : {}),
+			}),
+		);
+	} else if (stopping) {
+		console.log(`stopping ${runId}. Check with tedix skill status ${runId}`);
+	} else {
+		console.log(`${status} ${runId}`);
+	}
+	return stopping || status === "canceled" || status === "cancelled"
+		? 0
+		: FLOW_EXIT_FAIL;
 }
 
 /**

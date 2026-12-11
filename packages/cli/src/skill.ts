@@ -2,7 +2,12 @@ import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { readFileSync } from "node:fs";
 import { basename, dirname, relative } from "node:path";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
-import { FLOW_EXIT_FAIL, type FlowContext, runFlowCommand } from "./flow";
+import {
+	cancelSkillRun,
+	FLOW_EXIT_FAIL,
+	type FlowContext,
+	runFlowCommand,
+} from "./flow";
 import { cyan, dim, errorText, green, red } from "./format";
 import {
 	readGatewayProjection,
@@ -58,6 +63,7 @@ export function skillUsage(): string {
 		"  tedix skill edit <skillUuid> --file SKILL.md [--file scripts/workflow.ts ...] [--reason <text>]",
 		"  tedix skill run <skillUuid> [--watch[=secs]] [--param k=v] [--params '<json>']",
 		"  tedix skill status <runId> [--watch[=secs]]",
+		"  tedix skill cancel <runId> [--reason <text>]",
 		"  tedix skill inspect <runId> [--limit <n>]",
 		"  tedix skill runs [--limit <n>]",
 		"",
@@ -447,13 +453,19 @@ export async function runSkillCommand(
 				});
 			case "status":
 				return await runFlowCommand(`status ${target}`, ctx);
+			case "cancel":
+				if (rest.length !== 1)
+					throw new Error(
+						"Usage: tedix skill cancel <runId> [--reason <text>]",
+					);
+				return await cancelSkillRun(ctx, target);
 			case "inspect":
 				return await inspectRun(ctx, target);
 			case "runs":
 				return await listRuns(ctx);
 			default:
 				throw new Error(
-					`unknown skill verb "${verb}" — expected list, find, show, schedule, pause, resume, edit, run, status, inspect, or runs`,
+					`unknown skill verb "${verb}" — expected list, find, show, schedule, pause, resume, edit, run, status, cancel, inspect, or runs`,
 				);
 		}
 	} catch (error) {
