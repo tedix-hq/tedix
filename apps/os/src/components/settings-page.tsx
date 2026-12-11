@@ -54,6 +54,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { PersonalAgentEnrollments } from "@/components/personal-agent-enrollments";
 import { PersonalAgentValue } from "@/components/personal-agent-value";
 import {
+	membersListQueryOptions,
 	runtimeEntitlementsQueryOptions,
 	userConnectionsQueryOptions,
 	userPreferencesQueryOptions,
@@ -401,6 +402,28 @@ function OperationalContextSection({
 		staleTime: 60_000,
 	});
 
+	const organizationId = context.data?.organization.id ?? "";
+	const activeMembers = useQuery({
+		...membersListQueryOptions({ organizationId, limit: 1, status: "active" }),
+		enabled: organizationId !== "",
+		staleTime: 60_000,
+	});
+	const invitedMembers = useQuery({
+		...membersListQueryOptions({
+			organizationId,
+			limit: 1,
+			status: "invited",
+		}),
+		enabled: organizationId !== "",
+		staleTime: 60_000,
+	});
+	const memberCount = activeMembers.data?.pagination.total;
+	const inviteCount = invitedMembers.data?.pagination.total;
+	const membersSummary =
+		memberCount === undefined || inviteCount === undefined
+			? "Invite people and manage roles on the Team page."
+			: `${formatCount(memberCount)} ${memberCount === 1 ? "member" : "members"} · ${formatCount(inviteCount)} ${inviteCount === 1 ? "invite" : "invites"} pending`;
+
 	const connected = connections.data?.data.filter(
 		(connection) => connection.status === "connected",
 	).length;
@@ -531,10 +554,7 @@ function OperationalContextSection({
 						</Button>
 					</SettingsRow>
 
-					<SettingsRow
-						title="Members and roles"
-						description="Invite people and manage roles on the Team page."
-					>
+					<SettingsRow title="Members and roles" description={membersSummary}>
 						<Button
 							render={
 								<MembersLinkComponent search={{ tab: "members" }} to="/team" />
