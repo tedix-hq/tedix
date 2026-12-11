@@ -1,3 +1,7 @@
+import {
+	isStaleAccount,
+	STALE_ACCOUNT_DAYS,
+} from "@tedix/api-contract/schemas/connection-account-access";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Switch } from "@/components/kumo/switch";
@@ -10,14 +14,6 @@ import {
 import { relativeTime } from "@/lib/time";
 
 const DIRECTORY_LIMIT = 100;
-/** An account with no recorded use for this long counts as stale. */
-export const STALE_ACCOUNT_DAYS = 30;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-export function isStaleAccount(lastUsedAt: string | null, now: Date) {
-	if (!lastUsedAt) return true;
-	return now.getTime() - Date.parse(lastUsedAt) > STALE_ACCOUNT_DAYS * DAY_MS;
-}
 
 type Policy =
 	| { mode: "all" }

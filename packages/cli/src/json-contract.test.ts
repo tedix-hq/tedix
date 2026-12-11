@@ -104,6 +104,41 @@ async function installTransportFixtures(src: string) {
 	spyOn(TedixHomeClient.prototype, "runCode").mockImplementation(
 		async (source: string) => {
 			if (source.includes("codemode.__runtime")) return { organizationId: org };
+			if (source.includes("connections.list_organization_account_access")) {
+				const account = {
+					providerId: "example",
+					accountId: null,
+					label: "Archive",
+					credentialEvidence: "vault_present",
+					ownerClass: "organization",
+					ownerUserId: null,
+					providerGrants: {
+						mode: "selected",
+						tediIds: [org],
+						skills: [{ id: org, revision: 3 }],
+					},
+					accountGrants: null,
+					resourceConsents: [],
+					lastUsedAt: null,
+				};
+				const hasMore = source.includes('"offset":0');
+				return {
+					organizationId: org,
+					accounts: hasMore
+						? Array.from({ length: 20 }, () => ({
+								...account,
+								label: "Active",
+								lastUsedAt: new Date().toISOString(),
+							}))
+						: [account],
+					hasMore,
+					verificationComplete: !hasMore,
+				};
+			}
+			if (source.includes("tedis.get_tedi"))
+				return { name: "keeper", displayName: "Keeper" };
+			if (source.includes("skills.get_skills"))
+				return { entry: { title: "Archive mail" } };
 			return { fixture: true };
 		},
 	);
@@ -260,6 +295,31 @@ describe("registry JSON contract", () => {
 			recent: [{ title: "Released fixture" }],
 			routing: [{ id: "route-1", executor: "local:codex", likelihood: 0.8 }],
 		});
+	}, 15_000);
+
+	test("connections accounts filters every page and shows agent and skill access", async () => {
+		const args = ["-w", "fixture", "connections", "accounts"];
+		const [text, json, unfiltered] = await Promise.all([
+			run([...args, "--stale"]),
+			run([...args, "--stale", "--json"]),
+			run([...args, "--json"]),
+		]);
+		expect(text.code, text.stderr).toBe(0);
+		expect(text.stdout).toContain("Archive");
+		expect(text.stdout).toContain(
+			"Agent Keeper, Skill Archive mail (revision 3)",
+		);
+		expect(text.stdout).not.toContain("Active");
+		expect(json.code, json.stderr).toBe(0);
+		const filtered = JSON.parse(json.stdout);
+		expect(filtered.verificationComplete).toBe(false);
+		expect(filtered.accounts).toHaveLength(1);
+		expect(filtered.accounts[0]).toMatchObject({
+			lastUsedAt: null,
+			providerGrants: { skills: [{ revision: 3 }] },
+		});
+		expect(unfiltered.code, unfiltered.stderr).toBe(0);
+		expect(JSON.parse(unfiltered.stdout).accounts).toHaveLength(21);
 	}, 15_000);
 
 	test("JSON errors stay on stderr and honor the literal separator", async () => {

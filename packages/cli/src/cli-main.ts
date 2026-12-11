@@ -1816,6 +1816,7 @@ export async function main() {
 			process.exitCode = await runConnectionsCommand({
 				client,
 				json: options.json,
+				staleAccounts: options.staleAccounts,
 				positionals: options.positionals ?? [],
 			});
 			return;

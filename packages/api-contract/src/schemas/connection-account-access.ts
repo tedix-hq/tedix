@@ -1,6 +1,15 @@
 import * as z from "zod";
 import { ConnectionConsumerGrantsSchema } from "./connections";
 
+/** An account with no recorded use for this long counts as stale. */
+export const STALE_ACCOUNT_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function isStaleAccount(lastUsedAt: string | null, now: Date) {
+	if (!lastUsedAt) return true;
+	return now.getTime() - Date.parse(lastUsedAt) > STALE_ACCOUNT_DAYS * DAY_MS;
+}
+
 export const OrganizationAccountAccessInputSchema = z.strictObject({
 	limit: z.number().int().min(1).max(100).default(50),
 	offset: z.number().int().min(0).default(0),

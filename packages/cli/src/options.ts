@@ -86,6 +86,7 @@ export const GLOBAL_OPTIONS: readonly string[] = [
 const commandOptions: Record<string, string[]> = {
 	usage: ["--period", "--tedi", "--source", "--model"],
 	output: ["--kind", "--format", "--revision"],
+	connections: ["--stale"],
 	deck: ["--until"],
 	events: ["--yes"],
 	roles: ["--yes"],
@@ -245,6 +246,9 @@ export function parseOptions(argv: string[]): {
 				break;
 			case "--period":
 				options.usagePeriod = requireValue(arg, args[++index]);
+				break;
+			case "--stale":
+				options.staleAccounts = true;
 				break;
 			case "--tedi":
 				options.usageTedi = requireValue(arg, args[++index]);
@@ -547,6 +551,12 @@ export function parseOptions(argv: string[]): {
 		options.positionals = positional;
 	}
 	const parsedCommand = command ?? "chat";
+	if (
+		options.staleAccounts &&
+		(parsedCommand !== "connections" || positional[0] !== "accounts")
+	) {
+		throw new Error("--stale is only valid with connections accounts");
+	}
 	if (
 		options.tediMemoryRevisions &&
 		(!commandOptionNames(parsedCommand).includes("--revisions") ||
