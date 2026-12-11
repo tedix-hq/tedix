@@ -90,7 +90,7 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "deck",
-		argHint: "<list|show|decide|decided>",
+		argHint: "<list|show|decide|decided|snooze>",
 		surface: "gateway-direct",
 		summary: "Read, answer and review your Decisions",
 		mutability: "mixed",

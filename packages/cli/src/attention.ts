@@ -9,10 +9,15 @@ import {
 	ListDecidedForYouInputSchema,
 	ListDecidedForYouResultSchema,
 } from "@tedix/api-contract/schemas/delegated-approvals";
+import {
+	SnoozeWorkInteractionInputSchema,
+	WorkInteractionRequestSchema,
+} from "@tedix/api-contract/schemas/work-interactions";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
 import { errorText } from "./format";
 import { parseServerResponse } from "./server-response";
 import { callConfiguredNativeTool } from "./work-native";
+import { expiresToIso } from "./work-queries";
 import type { NativeToolContext } from "./work";
 
 export function attentionUsage(): string {
@@ -20,6 +25,7 @@ export function attentionUsage(): string {
 tedix deck show <card-id> [--json]
 tedix deck decide <card-id> '<decision-json>' [--json]
 tedix deck decided [--limit <n>] [--json]
+tedix deck snooze <card-id> --until <time|duration> [--json]
 tedix feed [for-you] [--project <uuid>] [--limit <n>] [--json]
 
 List decisions made for you with decided (--limit 1–100, default 25).
@@ -27,6 +33,7 @@ Optional final JSON on list, show, or feed selects {"gadgetId":"…","timeZone":
 Decisions save factory feedback or bounded, unprotected interaction responses using the typed decision JSON.
 Critical decisions, governed approvals, handoffs and executable effects require the OS card or Home approval flow.
 Interaction decisions require the expected version from show.
+Snooze hides an open interaction addressed to you until a future ISO datetime or a duration such as 2h.
 Reads use your authenticated recipient, not another person's identity. They do not record impressions.
 A partial projection prints complete=false; it is not an exact total.`;
 }
@@ -34,6 +41,7 @@ A partial projection prints complete=false; it is not an exact total.`;
 export interface AttentionCommandContext extends NativeToolContext {
 	json: boolean;
 	positionals: string[];
+	until?: string;
 	projectId?: string;
 	limit?: number;
 }
@@ -49,6 +57,44 @@ export async function runAttentionCommand(
 					? "for-you"
 					: (args.shift() ?? "for-you")
 				: (args.shift() ?? "list");
+		if (command === "deck" && verb === "snooze") {
+			const [cardId] = args;
+			if (!cardId || args.length !== 1 || !ctx.until)
+				throw new Error(attentionUsage());
+			const now = Date.now();
+			const until = expiresToIso(ctx.until, now, "--until");
+			if (Date.parse(until) <= now)
+				throw new Error("--until must be in the future");
+			const card = parseServerResponse(
+				DeckCardSchema,
+				await callConfiguredNativeTool(ctx, "attention.get_deck_card", {
+					cardId,
+					...(ctx.projectId ? { projectId: ctx.projectId } : {}),
+				}),
+				"The attention.get_deck_card response",
+			);
+			const request = card.interaction?.request;
+			if (!request || request.id !== cardId)
+				throw new Error("Only work interaction cards can be snoozed");
+			const input = SnoozeWorkInteractionInputSchema.parse({
+				requestId: request.id,
+				expectedVersion: request.version,
+				until,
+			});
+			parseServerResponse(
+				WorkInteractionRequestSchema,
+				await callConfiguredNativeTool(
+					ctx,
+					"work.snooze_work_interactions",
+					input,
+				),
+				"The work.snooze_work_interactions response",
+			);
+			if (ctx.json)
+				console.log(JSON.stringify({ cardId, snoozedUntil: until }, null, 2));
+			else console.log(`Snoozed ${cardId} until ${until}`);
+			return 0;
+		}
 		let callable: string;
 		let input: Record<string, unknown>;
 		let schema:

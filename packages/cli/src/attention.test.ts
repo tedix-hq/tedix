@@ -1,19 +1,30 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { runAttentionCommand } from "./attention";
+import { parseOptions } from "./options";
 import type { NativeToolContext } from "./work";
+
+type ToolFixture = { endpoint: string; response: unknown };
+
 function fixture(
 	options: {
-		endpoint?: string;
-		callable?: string;
 		organization?: string;
-		result?: unknown;
+		tools?: Record<string, ToolFixture>;
 	} = {},
 ) {
 	const calls: Array<{ name: string; input: Record<string, unknown> }> = [];
-	const endpoint = options.endpoint ?? "attention/listDeckCards";
+	const tools = options.tools ?? {
+		"attention.list_deck_cards": {
+			endpoint: "attention/listDeckCards",
+			response: {
+				cards: [],
+				count: 0,
+				complete: true,
+				observedAt: "2026-10-19T12:00:00.000Z",
+			},
+		},
+	};
 	const freshness = {
 		source: "orpc",
-		sourceRef: endpoint,
 		sourceHash: "fixture-hash",
 		syncedAt: "2026-10-19T12:00:00.000Z",
 	};
@@ -23,10 +34,14 @@ function fixture(
 		toolRowId: `row-${name}`,
 		eligible: true,
 		authorized: true,
-		schemaFreshness: freshness,
+		schemaFreshness: { ...freshness, sourceRef: endpoint },
 	});
-	const native = descriptor("tedix__configured_deck_list", endpoint);
-	const callable = options.callable ?? "attention.list_deck_cards";
+	const rows = Object.entries(tools).map(([callable, tool]) => ({
+		callable,
+		authorized: true,
+		native: descriptor(`tedix__${callable.split(".")[1]}`, tool.endpoint),
+		outputSchema: { type: "object" },
+	}));
 	const client = {
 		getTimeoutMs: () => 10000,
 		callToolWithDestructiveApproval: async () => {
@@ -53,32 +68,20 @@ function fixture(
 				};
 			if (name === "configured_search")
 				return {
-					results: [
-						{
-							callable,
-							authorized: true,
-							native,
-							outputSchema: { type: "object" },
-						},
-					],
+					results: rows.filter(
+						(row) => row.callable === `${input.namespace}.${input.query}`,
+					),
 				};
-			if (name === "configured_describe")
+			if (name === "configured_describe") {
+				const row = rows.find((row) => row.callable === input.callable)!;
 				return {
-					callable,
-					authorized: true,
-					native,
-					schemaFreshness: freshness,
+					...row,
+					schemaFreshness: row.native.schemaFreshness,
 					parameters: { type: "object" },
 				};
-			if (name === native.name)
-				return (
-					options.result ?? {
-						cards: [],
-						count: 0,
-						complete: true,
-						observedAt: "2026-10-19T12:00:00.000Z",
-					}
-				);
+			}
+			const row = rows.find((row) => row.native.name === name);
+			if (row) return tools[row.callable]!.response;
 			throw new Error(`Unexpected tool ${name}`);
 		},
 	} as NativeToolContext["client"];
@@ -118,9 +121,12 @@ describe("Deck CLI native transport", () => {
 			nextBefore: "older-decisions-cursor",
 		};
 		const { ctx, calls } = fixture({
-			endpoint: "workInteractions/listDecidedForYou",
-			callable: "work.list_decided_for_you",
-			result,
+			tools: {
+				"work.list_decided_for_you": {
+					endpoint: "workInteractions/listDecidedForYou",
+					response: result,
+				},
+			},
 		});
 		const output = spyOn(console, "log").mockImplementation(() => {});
 		try {
@@ -144,7 +150,7 @@ describe("Deck CLI native transport", () => {
 			expect(JSON.parse(output.mock.lastCall![0])).toEqual(result);
 			expect(
 				calls
-					.filter(({ name }) => name === "tedix__configured_deck_list")
+					.filter(({ name }) => name === "tedix__list_decided_for_you")
 					.map(({ input }) => input),
 			).toEqual([{ limit: 25 }, { limit: 1 }]);
 		} finally {
@@ -175,5 +181,94 @@ describe("Deck CLI native transport", () => {
 		];
 		expect(await runAttentionCommand("deck", ctx)).toBe(2);
 		expect(calls).toEqual([]);
+	});
+
+	test("snoozes the interaction at its displayed version for two hours", async () => {
+		const cardId = "11111111-1111-4111-8111-111111111111";
+		const requestedAt = "2026-10-19T12:00:00.000Z";
+		const request = {
+			id: cardId,
+			orgId: "22222222-2222-4222-8222-222222222222",
+			workItemId: null,
+			caseId: null,
+			projectId: null,
+			kind: "question",
+			subject: "Review the draft",
+			prompt: "Is the draft ready?",
+			requestedFromType: "user",
+			requestedFromId: "reviewer",
+			creatorType: "user",
+			creatorId: "author",
+			creatorSessionId: null,
+			state: "open",
+			requestedAt,
+			dueAt: null,
+			expiresAt: null,
+			resolvedAt: null,
+			version: 3,
+			metadata: {},
+		};
+		const { ctx, calls } = fixture({
+			tools: {
+				"attention.get_deck_card": {
+					endpoint: "attention/getDeckCard",
+					response: {
+						id: cardId,
+						kind: "question",
+						label: request.subject,
+						project: "",
+						urgency: "later",
+						decision: null,
+						source: "/deck",
+						requestedAt,
+						dueAt: null,
+						score: 0,
+						interaction: {
+							request,
+							effectiveState: "open",
+							canRespond: true,
+							canCancel: false,
+							workItem: null,
+							responseCount: 0,
+						},
+					},
+				},
+				"work.snooze_work_interactions": {
+					endpoint: "workInteractions/snooze",
+					response: request,
+				},
+			},
+		});
+		const { command, options } = parseOptions([
+			"deck",
+			"snooze",
+			cardId,
+			"--until",
+			"2h",
+		]);
+		expect(command).toBe("deck");
+		const before = Date.now();
+		expect(
+			await runAttentionCommand("deck", {
+				...ctx,
+				positionals: options.positionals ?? [],
+				until: options.deckUntil,
+			}),
+		).toBe(0);
+		const [read, write] = calls.filter((call) =>
+			call.name.startsWith("tedix__"),
+		);
+		expect(read).toEqual({ name: "tedix__get_deck_card", input: { cardId } });
+		expect(write).toEqual({
+			name: "tedix__snooze_work_interactions",
+			input: {
+				requestId: cardId,
+				expectedVersion: 3,
+				until: expect.any(String),
+			},
+		});
+		const until = Date.parse(String(write?.input.until));
+		expect(until).toBeGreaterThanOrEqual(before + 7_200_000);
+		expect(until).toBeLessThanOrEqual(Date.now() + 7_200_000);
 	});
 });

@@ -84,6 +84,7 @@ export const GLOBAL_OPTIONS: readonly string[] = [
 
 const commandOptions: Record<string, string[]> = {
 	usage: ["--period", "--tedi", "--source", "--model"],
+	deck: ["--until"],
 	events: ["--yes"],
 	roles: ["--yes"],
 	harness: ["--base"],
@@ -215,6 +216,11 @@ export function parseOptions(argv: string[]): {
 			continue;
 		}
 		switch (arg) {
+			case "--until":
+				if (command !== "deck" || positional[0] !== "snooze")
+					throw new Error("--until is only valid with deck snooze or audit");
+				options.deckUntil = requireValue(arg, args[++index]);
+				break;
 			case "--period":
 				options.usagePeriod = requireValue(arg, args[++index]);
 				break;

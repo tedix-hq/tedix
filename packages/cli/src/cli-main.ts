@@ -1551,6 +1551,7 @@ export async function main() {
 				client,
 				json: options.json,
 				positionals: options.positionals ?? [],
+				until: options.deckUntil,
 				projectId: options.workProject,
 				limit: options.limit,
 				workspace: organizationContext.workspace,

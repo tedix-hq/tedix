@@ -142,6 +142,7 @@ export interface CliOptions {
 	organization?: string;
 	oauthScopeProfile?: InteractiveOAuthScopeProfile;
 	all?: boolean;
+	deckUntil?: string;
 	// `tedix work` verb-group flags (parsed in work-options.ts, consumed by runWork).
 	workCommand?: string[];
 	workAs?: string;
