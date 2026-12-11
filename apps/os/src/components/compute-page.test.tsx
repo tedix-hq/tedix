@@ -52,6 +52,7 @@ const usage: AgentUsage = {
 			runs: 1,
 			unpricedRuns: 0,
 			costUsd: 2,
+			costPerCompletedItemUsd: 1.25,
 		},
 		{
 			projectId: null,
@@ -59,6 +60,7 @@ const usage: AgentUsage = {
 			runs: 1,
 			unpricedRuns: 1,
 			costUsd: null,
+			costPerCompletedItemUsd: null,
 		},
 	],
 	credits: [{ bucket: "2026-10-01", credits: 100 }],
@@ -118,6 +120,21 @@ function render(
 }
 
 describe("Usage and Billing cost totals", () => {
+	it("shows the completed-item cost for each project when available", () => {
+		const table = render(["billing:read"]).querySelector(
+			'[aria-label="Cost by project"] table',
+		);
+		expect(table?.querySelector("thead th:last-child")?.textContent).toBe(
+			"Cost per completed item",
+		);
+		expect(
+			Array.from(
+				table?.querySelectorAll("tbody td:last-child") ?? [],
+				(cell) => cell.textContent,
+			),
+		).toEqual(["$1.25", "—"]);
+	});
+
 	it("shows the seven-day credit and agent total and excludes unpriced runs from the per-run cost", () => {
 		const body = render(["billing:read"]);
 		expect(body.textContent).toContain("$3.20");

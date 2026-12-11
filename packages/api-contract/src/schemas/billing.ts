@@ -363,6 +363,7 @@ export const AgentUsageSchema = z.object({
 			runs: z.number().int().positive(),
 			unpricedRuns: z.number().int().nonnegative(),
 			costUsd: z.number().nonnegative().nullable(),
+			costPerCompletedItemUsd: z.number().nonnegative().nullable().optional(),
 		}),
 	),
 	credits: z.array(

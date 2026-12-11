@@ -900,6 +900,7 @@ const getAgentUsageContract = os.getAgentUsage
 				since: from,
 				until: to,
 				limit: 1000,
+				includeProjectCosts: true,
 			}),
 		]);
 		const bedrock = {
@@ -964,10 +965,20 @@ const getAgentUsageContract = os.getAgentUsage
 				],
 			});
 		}
+		const projectCosts = new Map(
+			outcomes.projectCosts?.map((row) => [
+				row.projectId,
+				row.costPerCompletedItemUsd,
+			]),
+		);
 		return {
 			from,
 			to,
 			...runner,
+			projects: runner.projects.map((project) => ({
+				...project,
+				costPerCompletedItemUsd: projectCosts.get(project.projectId) ?? null,
+			})),
 			credits,
 			overEstimate,
 			modelOutcomes: summarizeModelOutcomes(outcomes.rows),

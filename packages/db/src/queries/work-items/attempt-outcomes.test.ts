@@ -10,7 +10,10 @@ import {
 	startWorkItemAttempt,
 	sweepElapsedWorkAttempts,
 } from "./attempts";
-import { readRunnerUsage } from "./attempt-outcomes";
+import {
+	readRunnerUsage,
+	summarizeWorkAttemptOutcomes,
+} from "./attempt-outcomes";
 
 const NOW = "2026-10-01T12:00:00.000Z";
 const CONTRACT = JSON.stringify({
@@ -105,6 +108,56 @@ function start(
 }
 
 describe("attempt outcome records", () => {
+	it("counts each completed item once and includes its earlier retries in the project cost", async () => {
+		const { sqlite, db } = fixture();
+		const since = "2026-10-02T00:00:00.000Z";
+		const until = "2026-10-03T00:00:00.000Z";
+		const completedAt = "2026-10-02T12:00:00.000Z";
+		const complete = sqlite.prepare(
+			"UPDATE work_items SET disposition = 'completed', completed_at = ? WHERE id = ?",
+		);
+		const addAttempt = sqlite.prepare(
+			`INSERT INTO work_attempt_outcomes
+			 (id, org_id, work_item_id, attempt_id, attempt_number, work_kind, risk_level, executor_type, executor_id, started_at, finished_at, outcome, cost_micros)
+			 VALUES (?, 'org', ?, ?, ?, 'coding', 'medium', 'tedi', 'worker', ?, ?, ?, ?)`,
+		);
+		for (const [id, projectId, completion] of [
+			["retried", "alpha", completedAt],
+			["first-try", "alpha", completedAt],
+			["still-open", "alpha", null],
+			["previous-period", "alpha", NOW],
+			["unpriced", null, completedAt],
+		] as const) {
+			seed(sqlite, id, { projectId: projectId ?? undefined });
+			if (completion) complete.run(completion, id);
+		}
+		for (const [item, number, finishedAt, outcome, cost] of [
+			["retried", 1, NOW, "failed", 1_000_000],
+			["retried", 2, since, "succeeded", 2_000_000],
+			["first-try", 1, since, "succeeded", 4_000_000],
+			["still-open", 1, since, "succeeded", 8_000_000],
+			["previous-period", 1, NOW, "succeeded", 16_000_000],
+			["unpriced", 1, since, "succeeded", null],
+		] as const) {
+			const id = `${item}-${number}`;
+			addAttempt.run(id, item, id, number, NOW, finishedAt, outcome, cost);
+		}
+
+		const summary = await summarizeWorkAttemptOutcomes(db, {
+			orgId: "org",
+			since,
+			until,
+			includeProjectCosts: true,
+		});
+
+		expect(summary.projectCosts).toEqual(
+			expect.arrayContaining([
+				{ projectId: "alpha", costPerCompletedItemUsd: 3.5 },
+				{ projectId: null, costPerCompletedItemUsd: null },
+			]),
+		);
+	});
+
 	it("groups settled Attempt metrics without turning unpriced runs into free runs or reading another tenant", async () => {
 		const { sqlite, db } = fixture();
 		for (const [id, orgId, costBasis, estimatedCostUsd] of [

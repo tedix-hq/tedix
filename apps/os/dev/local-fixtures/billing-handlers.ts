@@ -299,6 +299,7 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 					runs: 7,
 					unpricedRuns: 0,
 					costUsd: 4.68,
+					costPerCompletedItemUsd: 1.17,
 				},
 				{
 					projectId: fid("76", 2),
@@ -306,6 +307,7 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 					runs: 2,
 					unpricedRuns: 0,
 					costUsd: 0.92,
+					costPerCompletedItemUsd: 0.46,
 				},
 				{
 					projectId: null,
@@ -313,6 +315,7 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 					runs: 2,
 					unpricedRuns: 0,
 					costUsd: 0.92,
+					costPerCompletedItemUsd: null,
 				},
 			],
 			credits: recent.map((at) => ({ bucket: at, credits: 120 })),

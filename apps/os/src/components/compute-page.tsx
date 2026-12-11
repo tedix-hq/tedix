@@ -826,7 +826,13 @@ function ProjectCosts({ rows }: { rows: AgentUsage["projects"] }) {
 				<table className="w-full border-collapse type-tedix-body tabular-nums">
 					<thead className="text-kumo-subtle">
 						<tr>
-							{["Project", "Runs", "Cost", "Unpriced runs"].map((heading) => (
+							{[
+								"Project",
+								"Runs",
+								"Cost",
+								"Unpriced runs",
+								"Cost per completed item",
+							].map((heading) => (
 								<th
 									key={heading}
 									scope="col"
@@ -858,6 +864,9 @@ function ProjectCosts({ rows }: { rows: AgentUsage["projects"] }) {
 								<td className="px-2 text-right">{formatUsd(row.costUsd)}</td>
 								<td className="px-2 text-right">
 									{formatCount(row.unpricedRuns)}
+								</td>
+								<td className="px-2 text-right">
+									{formatUsd(row.costPerCompletedItemUsd)}
 								</td>
 							</tr>
 						))}

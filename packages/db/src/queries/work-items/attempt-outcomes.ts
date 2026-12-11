@@ -862,6 +862,10 @@ export interface WorkAttemptOutcomeSummaryRow {
 export interface WorkAttemptOutcomeSummary<Row = WorkAttemptOutcomeSummaryRow> {
 	observedAt: string;
 	rows: Row[];
+	projectCosts?: {
+		projectId: string | null;
+		costPerCompletedItemUsd: number | null;
+	}[];
 }
 
 export interface WorkAttemptOutcomeReportRow extends WorkAttemptOutcomeSummaryRow {
@@ -899,6 +903,7 @@ export async function summarizeWorkAttemptOutcomes(
 		olderWeight?: number;
 		limit?: number;
 		includeReportMetrics?: boolean;
+		includeProjectCosts?: boolean;
 	},
 ): Promise<WorkAttemptOutcomeSummary<WorkAttemptOutcomeReportRow>> {
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
@@ -963,7 +968,7 @@ export async function summarizeWorkAttemptOutcomes(
 						.as("g_report_person_seconds"),
 			}
 		: undefined;
-	const rows = await db
+	const attemptSummary = db
 		.select({
 			workKind: outcomes.workKind,
 			tool: outcomes.tool,
@@ -1134,8 +1139,40 @@ export async function summarizeWorkAttemptOutcomes(
 			outcomes.effort,
 		)
 		.limit(limit);
+	const projectCosts =
+		params.includeProjectCosts && params.since && params.until
+			? db
+					.select({
+						projectId: items.projectId,
+						costPerCompletedItemUsd: sql<number | null>`
+							CASE WHEN COUNT(${reportedCostMicros}) = COUNT(*)
+							THEN SUM(${reportedCostMicros}) / 1000000.0 / COUNT(DISTINCT ${items.id})
+							END`
+							.mapWith(Number)
+							.as("project_cost_per_completed_item_usd"),
+					})
+					.from(items)
+					// Keep SQLite from walking all of the organization's Attempt history first.
+					.crossJoin(outcomes)
+					.where(
+						and(
+							eq(items.orgId, params.orgId),
+							eq(items.disposition, "completed"),
+							gte(items.completedAt, params.since),
+							lte(items.completedAt, params.until),
+							eq(outcomes.orgId, items.orgId),
+							eq(outcomes.workItemId, items.id),
+						),
+					)
+					.groupBy(items.projectId)
+			: undefined;
+	const [rows, completedProjectCosts] = await Promise.all([
+		attemptSummary,
+		projectCosts,
+	]);
 	return {
 		observedAt: new Date().toISOString(),
+		...(completedProjectCosts && { projectCosts: completedProjectCosts }),
 		rows: rows.map(
 			({
 				successCostMicros,
