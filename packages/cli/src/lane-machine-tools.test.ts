@@ -11,13 +11,92 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	answerMachineToolCall,
+	createMachineToolsLoop,
 	machineToolHandlers,
+	machineToolsIdentity,
+	machineWriteUnavailable,
+	reportedMachineToolsIdentity,
+	type MachineToolClaimInput,
 } from "./lane-machine-tools";
+import { RUNNERS_FILE } from "./supervise-runners";
 
 const roots: string[] = [];
 afterEach(() => {
 	for (const root of roots.splice(0))
 		rmSync(root, { recursive: true, force: true });
+});
+
+test("the organization policy withholds machine writes even when the local runner allows them", async () => {
+	const root = mkdtempSync(join(tmpdir(), "tedix-machine-policy-"));
+	roots.push(root);
+	const env = { TEDIX_CONFIG_DIR: root };
+	const scope = { organization: "org_acme", workspace: "connect" };
+	writeFileSync(
+		join(root, RUNNERS_FILE),
+		JSON.stringify({
+			version: 1,
+			runners: [
+				{ ...scope, repo: root, executor: "codex", machineWriteMode: "allow" },
+			],
+		}),
+	);
+	mkdirSync(join(root, "machine-tools"));
+	const identity = machineToolsIdentity(env);
+	const now = Date.now();
+	const report = (writePolicy: "allow" | "off") =>
+		writeFileSync(
+			join(root, "machine-tools", "serving.json"),
+			JSON.stringify({
+				identity: JSON.stringify(identity),
+				pid: process.pid,
+				at: now,
+				writePolicy,
+			}),
+		);
+	report("allow");
+	expect(reportedMachineToolsIdentity(env, now).machineTools).toContain(
+		"run_command",
+	);
+	expect(machineWriteUnavailable(env, scope, now)).toBeUndefined();
+
+	report("off");
+	expect(reportedMachineToolsIdentity(env, now).machineTools).not.toContain(
+		"run_command",
+	);
+	expect(reportedMachineToolsIdentity(env, now).machineTools).toContain(
+		"read_file",
+	);
+	const reason = machineWriteUnavailable(env, scope, now);
+	expect(reason).toContain("organization runner policy");
+
+	let claims = 0;
+	let result: MachineToolClaimInput["results"];
+	const runner = createMachineToolsLoop({
+		reporterId: "test",
+		machineName: identity.machineName,
+		claim: async (input) => {
+			result = input.results;
+			return {
+				calls:
+					claims++ === 0
+						? [
+								{
+									callId: "queued",
+									tool: "run_command",
+									input: { command: "true" },
+								},
+							]
+						: [],
+			};
+		},
+		handlers: { run_command: async () => "ran" },
+		writeUnavailable: () => machineWriteUnavailable(env, scope, now),
+		log: () => {},
+	});
+	await runner.cycle();
+	await runner.inFlight();
+	await runner.cycle();
+	expect(result).toEqual([{ callId: "queued", ok: false, error: reason }]);
 });
 
 test("a tedi reads the owner's folders but never credential locations or anything outside the home folder", async () => {

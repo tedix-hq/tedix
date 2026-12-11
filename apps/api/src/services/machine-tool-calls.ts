@@ -9,12 +9,14 @@
 import {
 	isMachineChatTurn,
 	isMachineCommandControl,
+	isMachineWriteTool,
 	machineCallNeedsPerson,
 	type MachineToolCall,
 	parseMachineToolInput,
 	type RequestMachineToolCallInputSchema,
 } from "@tedix/api-contract/schemas/machines";
 import { listMachines } from "@tedix/db/queries/machines";
+import { getMachineWritesOff } from "@tedix/db/queries/runner-policy";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { MachineToolCallRow } from "@tedix/db/schema/machines";
 import type * as z from "zod";
@@ -57,19 +59,23 @@ export function toMachineToolCall(row: MachineToolCallRow): MachineToolCall {
 
 /** The organization's machines; one with an open connection is online, whatever its last report. */
 export async function listOrganizationMachines(deps: Deps, orgId: string) {
-	const machines = await listMachines(deps.db, { orgId });
+	const [machines, writesOff] = await Promise.all([
+		listMachines(deps.db, { orgId }),
+		getMachineWritesOff(deps.db, orgId),
+	]);
 	return Promise.all(
-		machines.map(async (machine) =>
-			machine.online
-				? machine
-				: {
-						...machine,
-						online: await machineConnected(deps.env, {
-							orgId,
-							machineName: machine.machineName,
-						}),
-					},
-		),
+		machines.map(async (machine) => ({
+			...machine,
+			machineTools: writesOff
+				? machine.machineTools.filter((tool) => !isMachineWriteTool(tool))
+				: machine.machineTools,
+			online:
+				machine.online ||
+				(await machineConnected(deps.env, {
+					orgId,
+					machineName: machine.machineName,
+				})),
+		})),
 	);
 }
 
@@ -143,6 +149,18 @@ export async function queueMachineToolCall(
 				ErrorCodes.NOT_FOUND,
 				`No machine named "${input.machine}" reports to this organization`,
 			),
+		);
+	if (
+		isMachineWriteTool(input.tool) &&
+		(await getMachineWritesOff(deps.db, orgId))
+	)
+		throw await refuse(
+			"tool_not_accepted",
+			createError(
+				ErrorCodes.FORBIDDEN,
+				"Machine write tools are disabled by the organization runner policy",
+			),
+			machine.machineName,
 		);
 	if (!machine.machineTools.includes(input.tool))
 		throw await refuse(

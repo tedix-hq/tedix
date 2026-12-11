@@ -88,6 +88,15 @@ export async function getTedixCreditsOff(
 	return tedixCreditsOff(current?.policy);
 }
 
+export async function getMachineWritesOff(
+	db: DbQueryClient,
+	organizationId: string,
+): Promise<boolean> {
+	if (coreStore(db) !== "postgres") return false;
+	const [current] = await listRunnerPolicyRevisions(db, organizationId, 1);
+	return current?.policy.machineWriteMode === "off";
+}
+
 export async function appendRunnerPolicyRevision(
 	db: DbQueryClient,
 	{

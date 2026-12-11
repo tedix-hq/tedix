@@ -104,7 +104,10 @@ import {
 	updateTierProviderCell,
 } from "@/lib/runner-policy";
 import { absoluteTime, relativeTime } from "@/lib/time";
-import { isRevisionConflict } from "@/lib/use-os-preferences";
+import {
+	isRevisionConflict,
+	useOsOperationalContext,
+} from "@/lib/use-os-preferences";
 
 const CUSTOM_MODEL_SENTINEL = "__custom__";
 const DEFAULT_EFFORT_SENTINEL = "__default__";
@@ -131,6 +134,11 @@ export function RunnerPolicyPanel({
 	section: "rules" | "history";
 }) {
 	const queryClient = useQueryClient();
+	const authority = useOsOperationalContext().data?.authority;
+	const canEditMachineWrites =
+		canEdit ||
+		(authority?.role === "admin" &&
+			authority.permissions.includes("settings:manage"));
 	const directory = useContext(WorkActorDirectoryContext);
 	const policyQuery = useQuery(
 		osQuery.dispatcherHealth.getRunnerPolicy.queryOptions(),
@@ -245,7 +253,7 @@ export function RunnerPolicyPanel({
 		);
 	}
 
-	if (!activePolicy) {
+	if (!activePolicy || !storedPolicy) {
 		return (
 			<Alert variant="destructive">
 				<AlertTitle>No runner policy available</AlertTitle>
@@ -295,7 +303,7 @@ export function RunnerPolicyPanel({
 					</div>
 					{!canEdit && (
 						<Text as="span" role="caption" tone="secondary">
-							Read-only · Only an organization owner can edit runner routing.
+							Only an organization owner can edit runner routing.
 						</Text>
 					)}
 				</>
@@ -374,7 +382,14 @@ export function RunnerPolicyPanel({
 					<SupervisionDefaultsSection
 						policy={activePolicy}
 						canEdit={canEdit}
+						canEditMachineWrites={canEditMachineWrites}
 						busy={saveMutation.isPending}
+						onMachineWritesChange={(allow) =>
+							commitPolicy({
+								...storedPolicy,
+								machineWriteMode: allow ? "allow" : "off",
+							})
+						}
 						onUpdate={(next) =>
 							commitPolicy(
 								updateOrganizationSupervisionSettings(activePolicy, next),
@@ -435,13 +450,17 @@ export function RunnerPolicyPanel({
 function SupervisionDefaultsSection({
 	policy,
 	canEdit,
+	canEditMachineWrites,
 	busy,
 	onUpdate,
+	onMachineWritesChange,
 }: {
 	policy: OrganizationRunnerPolicy;
 	canEdit: boolean;
+	canEditMachineWrites: boolean;
 	busy: boolean;
 	onUpdate: (next: { coordinated?: boolean; rules?: string | null }) => void;
+	onMachineWritesChange: (allow: boolean) => void;
 }) {
 	const [rulesDraft, setRulesDraft] = useState<string | null>(null);
 	const savedRules = policy.rules ?? "";
@@ -466,6 +485,26 @@ function SupervisionDefaultsSection({
 				</SectionHeading>
 			</SectionHeader>
 			<SettingsSectionContent className="grid gap-3">
+				<Surface className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-kumo-line p-3.5">
+					<div className="grid gap-0.5">
+						<Text as="h4" role="control" weight="medium" tone="strong">
+							Allow machine write tools
+						</Text>
+						<Text as="p" role="caption" tone="secondary">
+							Turn this off to block writes and commands on every connected
+							machine. When on, each machine uses its own setting.
+						</Text>
+					</div>
+					<Switch
+						aria-label="Allow machine write tools"
+						checked={policy.machineWriteMode !== "off"}
+						disabled={!canEditMachineWrites || busy}
+						onCheckedChange={(checked) =>
+							onMachineWritesChange(checked === true)
+						}
+					/>
+				</Surface>
+
 				<Surface className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-kumo-line p-3.5">
 					<div className="grid gap-0.5">
 						<Text as="h4" role="control" weight="medium" tone="strong">

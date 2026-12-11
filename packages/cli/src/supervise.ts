@@ -119,7 +119,7 @@ import {
 	removeRunnerDuty,
 	setRunnerEnabled,
 } from "./supervise-runners";
-import { machineToolsIdentity } from "./lane-machine-tools";
+import { reportedMachineToolsIdentity } from "./lane-machine-tools";
 import { MachineToolsDuty } from "./supervise-machine-tools";
 import { parseLogsArgs, runLogs } from "./supervise-logs";
 import { LeadDuty, type LeadRun } from "./supervise-lead";
@@ -304,7 +304,7 @@ export class Supervisor {
 		const reports = collectDispatcherHealth(
 			this.deps.env,
 			now,
-			machineToolsIdentity(this.deps.env),
+			reportedMachineToolsIdentity(this.deps.env, now),
 			full ? undefined : this.fullHealth,
 		);
 		if (full) {

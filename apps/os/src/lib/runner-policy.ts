@@ -890,6 +890,16 @@ export function diffRunnerPolicies(
 			`Coordinated supervision across connected Macs: ${previous.coordinated ? "on" : "off"} → ${next.coordinated ? "on" : "off"}`,
 		);
 	}
+	if (
+		(previous.machineWriteMode ?? "allow") !==
+		(next.machineWriteMode ?? "allow")
+	) {
+		lines.push(
+			next.machineWriteMode === "off"
+				? "Disabled machine write tools across the organization"
+				: "Allowed machine write tools according to each machine's settings",
+		);
+	}
 	if ((previous.rules ?? "") !== (next.rules ?? "")) {
 		lines.push(
 			next.rules

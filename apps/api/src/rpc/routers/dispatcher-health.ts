@@ -3,6 +3,7 @@ import {
 	storedExecutorName,
 } from "@tedix/api-contract/utils/legacy-executor-name";
 import { gatewayEndpoint } from "@tedix/api-contract/utils/gateway-endpoint";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { azureKeyResource } from "@tedix/api-contract/utils/runner-providers";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
@@ -156,8 +157,10 @@ const policyHistory = os.listRunnerPolicyRevisions
 		};
 	});
 
-/** The active owner making this request; runner policy and gateway keys are owner-only. */
-async function requireOwner(context: Parameters<typeof requireOrgId>[0]) {
+async function requireOwner(
+	context: Parameters<typeof requireOrgId>[0],
+	allowMachineWritesAdmin = false,
+) {
 	const organizationId = requireOrgId(context);
 	const subject = context.user?.sub;
 	const member =
@@ -171,43 +174,74 @@ async function requireOwner(context: Parameters<typeof requireOrgId>[0]) {
 					},
 				)
 			: null;
-	if (!subject || member?.status !== "active" || member.role !== "owner")
+	if (
+		!subject ||
+		member?.status !== "active" ||
+		(member.role !== "owner" &&
+			!(
+				allowMachineWritesAdmin &&
+				member.role === "admin" &&
+				!context.externalAgentPrincipalId
+			))
+	)
 		throw baseErrorConstructors.FORBIDDEN({
 			message: "Only an organization owner can change runner policy",
 		});
-	return { organizationId, updatedBy: member.userId ?? subject };
+	return {
+		organizationId,
+		updatedBy: member.userId ?? subject,
+		role: member.role,
+	};
 }
 
 const setRunnerPolicy = os.setRunnerPolicy
 	.use(withAuthorization("settings:manage", "work:write"))
 	.handler(async ({ context, input }) => {
-		const { organizationId, updatedBy } = await requireOwner(context);
+		const { organizationId, updatedBy, role } = await requireOwner(
+			context,
+			true,
+		);
 		if (isD1CoreStore(context.env))
 			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
 				message: "Runner policy requires the Postgres core store",
 			});
-		const revision = await appendRunnerPolicyRevision(context.db, {
-			organizationId,
-			...input,
-			policy: {
-				...input.policy,
-				routing: mapRunnerExecutorNames(
-					input.policy.routing,
-					storedExecutorName,
-				),
-				runners: mapRunnerExecutorNames(
-					input.policy.runners,
-					storedExecutorName,
-				),
-			},
-			updatedAt: new Date().toISOString(),
-			updatedBy,
-		});
-		if (!revision)
-			throw baseErrorConstructors.CONFLICT({
+		const policy = {
+			...input.policy,
+			routing: mapRunnerExecutorNames(input.policy.routing, storedExecutorName),
+			runners: mapRunnerExecutorNames(input.policy.runners, storedExecutorName),
+		};
+		const conflict = () =>
+			baseErrorConstructors.CONFLICT({
 				message:
 					"Runner policy changed. Read its current revision before saving again.",
 			});
+		if (role === "admin") {
+			const [current] = await listRunnerPolicyRevisions(
+				context.db,
+				organizationId,
+				1,
+			);
+			if ((current?.revision ?? 0) !== input.expectedRevision) throw conflict();
+			const { machineWriteMode: previousMode, ...previous } =
+				current?.policy ?? platformRunnerPolicy;
+			const { machineWriteMode, ...next } = policy;
+			if (
+				(machineWriteMode ?? "allow") === (previousMode ?? "allow") ||
+				stableStringify(previous) !== stableStringify(next)
+			)
+				throw baseErrorConstructors.FORBIDDEN({
+					message:
+						"Administrators can only change the machine write tools setting",
+				});
+		}
+		const revision = await appendRunnerPolicyRevision(context.db, {
+			organizationId,
+			...input,
+			policy,
+			updatedAt: new Date().toISOString(),
+			updatedBy,
+		});
+		if (!revision) throw conflict();
 		return revision;
 	});
 

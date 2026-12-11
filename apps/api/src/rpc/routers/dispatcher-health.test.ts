@@ -302,6 +302,44 @@ describe("dispatcher health router", () => {
 		);
 		runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([saved]);
 		await expect(client.getRunnerPolicy()).resolves.toEqual({ current: saved });
+
+		membership.getRequestOrganizationMembership.mockResolvedValue({
+			status: "active",
+			role: "admin",
+			userId: "admin-id",
+		});
+		const machineWritesOff = {
+			...saved.policy,
+			machineWriteMode: "off" as const,
+		};
+		await expect(
+			client.setRunnerPolicy({
+				expectedRevision: 1,
+				policy: { ...machineWritesOff, coordinated: true },
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const adminRevision = {
+			...saved,
+			revision: 2,
+			policy: machineWritesOff,
+			updatedBy: "admin-id",
+		};
+		runnerPolicy.appendRunnerPolicyRevision.mockResolvedValue(adminRevision);
+		await expect(
+			client.setRunnerPolicy({ expectedRevision: 1, policy: machineWritesOff }),
+		).resolves.toEqual(adminRevision);
+		expect(runnerPolicy.appendRunnerPolicyRevision).toHaveBeenLastCalledWith(
+			base.db,
+			expect.objectContaining({
+				expectedRevision: 1,
+				policy: machineWritesOff,
+				updatedBy: "admin-id",
+			}),
+		);
+		runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([adminRevision]);
+		await expect(client.getRunnerPolicy()).resolves.toEqual({
+			current: adminRevision,
+		});
 	});
 
 	it("uses this organization's heartbeat grace for lane freshness", async () => {

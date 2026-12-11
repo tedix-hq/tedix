@@ -14,6 +14,7 @@ import { homedir, hostname } from "node:os";
 import { basename, join } from "node:path";
 import {
 	isMachineHomePath,
+	isMachineWriteTool,
 	machineImageData,
 	MACHINE_CALLS_PENDING_MESSAGE,
 	MACHINE_CLAIM_CALLS_MESSAGE,
@@ -53,6 +54,7 @@ import { fileNativeBootstrapCache } from "./native-bootstrap-cache";
 import { parseOptions } from "./options";
 import { resolveCliSelectors, resolveCliTarget } from "./organization-target";
 import { transientReadFailure } from "./read-retry";
+import { readRunnerPolicy } from "./runner-policy-client";
 import {
 	readRunnerDuties,
 	runnersForWork,
@@ -77,9 +79,8 @@ import type { NativeToolContext } from "./work";
  * secret shapes and cut to the stored limit.
  *
  * A machine whose saved runner settings say `machineWriteMode: "allow"` also
- * lists and answers the write tools of `lane-machine-workspaces.ts`. The
- * setting is read from the file on this machine only; nothing sent to the
- * runner can change it.
+ * lists and answers the write tools of `lane-machine-workspaces.ts` when
+ * the organization runner policy allows it.
  */
 
 export const MACHINE_TOOL_CLAIM = "machines.claim_machine_tool_calls";
@@ -207,6 +208,46 @@ function machineServingPath(env: NodeJS.ProcessEnv) {
 	);
 }
 
+type MachineWritePolicy = "allow" | "off" | "unavailable";
+
+function servingWritePolicy(
+	env: NodeJS.ProcessEnv,
+	identity: MachineToolsIdentity,
+	now: number,
+): MachineWritePolicy | undefined {
+	try {
+		const status = JSON.parse(readFileSync(machineServingPath(env), "utf8"));
+		if (
+			status.identity === JSON.stringify(identity) &&
+			Number.isSafeInteger(status.pid) &&
+			status.pid > 0 &&
+			now - status.at <= MACHINE_TOOL_CONNECTED_MS + 30_000 &&
+			alive(status.pid) &&
+			(status.writePolicy === "allow" ||
+				status.writePolicy === "off" ||
+				status.writePolicy === "unavailable")
+		)
+			return status.writePolicy;
+	} catch {}
+}
+
+/** Advertise writes only when the serving process has checked the organization policy. */
+export function reportedMachineToolsIdentity(
+	env: NodeJS.ProcessEnv,
+	now = Date.now(),
+) {
+	const identity = machineToolsIdentity(env);
+	if (!identity.write || servingWritePolicy(env, identity, now) === "allow")
+		return identity;
+	return {
+		...identity,
+		write: false,
+		machineTools: identity.machineTools.filter(
+			(tool) => !isMachineWriteTool(tool),
+		),
+	};
+}
+
 export function machineWriteUnavailable(
 	env: NodeJS.ProcessEnv,
 	scope?: { workspace: string; organization: string },
@@ -221,18 +262,19 @@ export function machineWriteUnavailable(
 			identity.serving?.workspace !== scope.workspace)
 	)
 		return "Machine tools are serving a different workspace or organization";
-	try {
-		const status = JSON.parse(readFileSync(machineServingPath(env), "utf8"));
-		if (
-			status.identity === JSON.stringify(identity) &&
-			Number.isSafeInteger(status.pid) &&
-			status.pid > 0 &&
-			now - status.at <= MACHINE_TOOL_CONNECTED_MS + 30_000 &&
-			alive(status.pid)
-		)
-			return;
-	} catch {}
-	return "The machine-tools connection is not serving";
+	const policy = servingWritePolicy(env, identity, now);
+	return policy
+		? machineWritePolicyReason(policy)
+		: "The machine-tools connection is not serving";
+}
+
+function machineWritePolicyReason(
+	policy: MachineWritePolicy,
+): string | undefined {
+	if (policy === "off")
+		return "Machine write tools are disabled by the organization runner policy";
+	if (policy === "unavailable")
+		return "The organization runner policy could not be read";
 }
 
 /** Cuts an answer to the stored limit and says so when it did. */
@@ -1016,6 +1058,7 @@ export function createMachineToolsLoop(options: {
 	machineName: string;
 	claim: (input: MachineToolClaimInput) => Promise<unknown>;
 	handlers: Partial<Record<string, MachineToolHandler>>;
+	writeUnavailable?: () => string | undefined;
 	/** Tool name and outcome only: never an input or an answer. */
 	log: (event: string, reason: string) => void;
 	/** Opens the connection; without it the loop only polls. */
@@ -1065,19 +1108,21 @@ export function createMachineToolsLoop(options: {
 			pendingChatText.set(callId, update);
 		};
 		lastCallAt = Date.now();
-		const work = answerMachineToolCall(
-			options.handlers,
-			String(call.tool),
-			call.input,
-			{
-				callId,
-				signal: shutdown.signal,
-				onChatText: localChat ? onChatText : undefined,
-				commandSession:
-					typeof call.commandSession === "string"
-						? call.commandSession
-						: undefined,
-			},
+		const tool = String(call.tool);
+		const unavailable =
+			isMachineWriteTool(tool) && options.writeUnavailable?.();
+		const work = (
+			unavailable
+				? Promise.resolve({ ok: false as const, error: unavailable })
+				: answerMachineToolCall(options.handlers, tool, call.input, {
+						callId,
+						signal: shutdown.signal,
+						onChatText: localChat ? onChatText : undefined,
+						commandSession:
+							typeof call.commandSession === "string"
+								? call.commandSession
+								: undefined,
+					})
 		).then((outcome) => {
 			pendingChatText.delete(callId);
 			const result = { callId, ...outcome };
@@ -1355,6 +1400,7 @@ export async function serveMachineTools(
 		);
 		return 1;
 	}
+	const scope = identity.serving;
 	const configDir = env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");
 	const log = (event: string, reason: string) =>
 		process.stderr.write(
@@ -1364,6 +1410,8 @@ export async function serveMachineTools(
 	const servingPath = machineServingPath(env);
 	const clearServing = () => rm(servingPath, { force: true }).catch(() => {});
 	let claimed = false;
+	let writePolicy: MachineWritePolicy = "unavailable";
+	let nextPolicyRead = 0;
 	const loop = createMachineToolsLoop({
 		reporterId: dispatcherReporterId(env),
 		machineName: identity.machineName,
@@ -1377,6 +1425,7 @@ export async function serveMachineTools(
 						JSON.stringify({
 							pid: process.pid,
 							identity: saved,
+							writePolicy,
 							at: Date.now(),
 						}),
 						{ mode: 0o600 },
@@ -1393,11 +1442,13 @@ export async function serveMachineTools(
 		handlers: machineToolHandlers({
 			checkout: serve.repo,
 			configDir,
-			organization: identity.serving.organization,
+			organization: scope.organization,
 			env,
 			write: identity.write,
 			approvedFolders: identity.approvedFolders,
 		}),
+		writeUnavailable: () =>
+			identity.write ? machineWritePolicyReason(writePolicy) : undefined,
 		log,
 		openSocket: openMachineSocket,
 		onConnectionClosed: () => wake(),
@@ -1421,9 +1472,23 @@ export async function serveMachineTools(
 					(await installedVersion()))
 			)
 				return RUNNER_UPDATE_EXIT_CODE;
-			const delay = lock.ready()
-				? await loop.cycle().catch(() => MACHINE_TOOL_IDLE_MS)
-				: MACHINE_TOOL_ACTIVE_MS;
+			let delay = MACHINE_TOOL_ACTIVE_MS;
+			if (lock.ready()) {
+				if (identity.write && Date.now() >= nextPolicyRead) {
+					try {
+						const current = await readRunnerPolicy(scope, env);
+						writePolicy = !current
+							? "unavailable"
+							: (current.policy.machineWriteMode ?? "allow");
+					} catch {
+						writePolicy = "unavailable";
+					}
+					nextPolicyRead = Date.now() + MACHINE_TOOL_CONNECTED_MS;
+				}
+				delay = await loop.cycle().catch(() => MACHINE_TOOL_IDLE_MS);
+				if (identity.write)
+					delay = Math.min(delay, Math.max(0, nextPolicyRead - Date.now()));
+			}
 			if (stopping) break;
 			await new Promise<void>((done) => {
 				const timer = setTimeout(done, delay);
