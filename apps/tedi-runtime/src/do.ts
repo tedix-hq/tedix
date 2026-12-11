@@ -1638,7 +1638,7 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		},
 		streamChatTurn: (input) => this.streamChatTurn(input),
 		onError: (error) =>
-			logTediRuntimeFailure("tedi.runtime.websocket_error", error),
+			logTediRuntimeFailure("tedi.runtime.acp_stream_error", error),
 	});
 	/** Agents lifecycle remains on the parent; channel parsing lives beside it. */
 	override async onMessage(
@@ -3733,33 +3733,15 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		);
 	}
 
-	/**
-	 * WebSocket / server error sink. The base `Agent.onError` (agents SDK)
-	 * re-throws every error, which surfaces transient
-	 * client disconnects ("Network connection lost.", `retryable: true`) as
-	 * unhandled rejections during a live chat turn. Those are expected churn on
-	 * a hibernating DO and the SDK's own resume/reconnect machinery handles the
-	 * recovery — so we LOG and swallow instead of tearing down state.
-	 *
-	 * The base method is dual-dispatch (agents `dist/agent-tool-types.d.ts`
-	 * declares both overloads):
-	 *   onError(connection: Connection, error: unknown): void | Promise<void>;
-	 *   onError(error: unknown): void | Promise<void>;
-	 * It picks the connection-scoped path when called with `(connection, error)`
-	 * (the WS path that fires here) and the global path otherwise. We mirror that
-	 * dispatch so both are handled without throwing.
-	 */
+	/** Report server and socket errors without interrupting SDK close or recovery. */
 	override onError(
-		connectionOrError: Connection | unknown,
-		error?: unknown,
+		...args: [error: unknown] | [connection: Connection, error: unknown]
 	): void {
-		const hasConnection = connectionOrError != null && error !== undefined;
-		const err = hasConnection ? error : connectionOrError;
-		// The SDK's boolean retryable hint remains observable without its
-		// untrusted error text, connection id or tenant slug.
-		logTediRuntimeFailure("tedi.runtime.websocket_error", err);
-		// Intentionally no rethrow: do not tear down DO state on transient
-		// connection churn; the SDK resume/reconnect path owns recovery.
+		if (args.length === 2) {
+			logTediRuntimeFailure("tedi.runtime.websocket_error", args[1]);
+		} else {
+			logTediRuntimeFailure("tedi.runtime.agent_error", args[0]);
+		}
 	}
 	async onCompileDirectives(admittedRunId: string): Promise<void> {
 		return withCoreStore(

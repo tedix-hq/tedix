@@ -5,8 +5,8 @@ import {
 	readStoredRuntimeAdmission,
 } from "../../src/runtime-admission-do";
 import { getAgentByName } from "agents";
-import { describe, expect, it } from "vite-plus/test";
-import { admittedTediDo } from "../tedi-do";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { admittedTediDo, tediDo } from "../tedi-do";
 import { TediSessionRepo } from "@tedix/tedi-session/session-repo";
 import type { PiStorageFixture, PiStorageSnapshot } from "./storage-fixture";
 import type { PiFacetMediaFixture } from "./media-fixture";
@@ -21,6 +21,27 @@ const inspect = async (
 	agent: Awaited<ReturnType<typeof fixture>>,
 	runId: string,
 ): Promise<PiStorageSnapshot> => JSON.parse(await agent.inspectFixture(runId));
+
+it("reports SDK server failures separately from WebSocket errors", () => {
+	const parent = tediDo({});
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		parent.onError(new Error("Compaction already dispatched"));
+		parent.onError(
+			{ id: "socket" },
+			Object.assign(new Error("Network connection lost."), { retryable: true }),
+		);
+		expect(warn.mock.calls.map(([event]) => event)).toEqual([
+			expect.objectContaining({ event: "tedi.runtime.agent_error" }),
+			expect.objectContaining({
+				event: "tedi.runtime.websocket_error",
+				retryable: true,
+			}),
+		]);
+	} finally {
+		warn.mockRestore();
+	}
+});
 
 describe("native Pi provider and durable storage", () => {
 	it("keeps overlapping reservations and late receipts distinct across eviction", async () => {

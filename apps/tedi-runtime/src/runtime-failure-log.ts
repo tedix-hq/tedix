@@ -6,6 +6,8 @@ import type { FacetBudgetStopReason } from "./conversation-facet";
 
 type RuntimeFailureEvent =
 	| "tedi.runtime.websocket_error"
+	| "tedi.runtime.agent_error"
+	| "tedi.runtime.acp_stream_error"
 	| "tedi.runtime.repo_commit_drain_failed"
 	| "tedi.runtime.codemode_drain_failed"
 	| "tedi.runtime.accounting_completion_denied"
