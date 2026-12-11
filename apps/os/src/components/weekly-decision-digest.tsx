@@ -5,6 +5,7 @@ import { classReadiness } from "@/lib/decision-deck";
 import { attentionMetrics } from "@/lib/deck-attention";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { LoadError } from "@/components/kumo/alert";
 import { Link } from "@/components/kumo/link";
 import { OS_COPY } from "@/shared/os-copy";
 
@@ -41,6 +42,15 @@ export function WeeklyDecisionDigest() {
 		),
 	];
 	const metrics = attentionMetrics(weeklyEvents);
+	if (query.isError)
+		return (
+			<LoadError
+				title="The weekly digest could not be loaded"
+				error={query.error}
+				onRetry={() => void query.refetch()}
+				retrying={query.isFetching}
+			/>
+		);
 	if (!classes.length && !metrics.measuredDecisions) return null;
 	return (
 		<Surface
