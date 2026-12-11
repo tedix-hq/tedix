@@ -662,15 +662,15 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 					},
 					{
 						label: "Accepted backlog",
-						value:
-							accepted != null && runs.data && !runs.data.hasMore
+						value: runs.data?.hasMore
+							? "100+"
+							: accepted != null && runs.data
 								? Math.max(0, accepted - runningAccepted.size)
 								: "—",
 					},
 					{
 						label: "Needs you",
-						value:
-							inboxCount(questions.data) + " / " + inboxCount(approvals.data),
+						value: `${inboxCount(questions.data)} questions · ${inboxCount(approvals.data)} approvals`,
 						detail: (
 							<Link href="/work?view=deck">Open questions / approvals</Link>
 						),
