@@ -4,6 +4,7 @@ import { useId } from "react";
 import type { MemoryHealth } from "@tedix/api-contract/schemas/memory-graph";
 import { MemoryBrowser } from "./memory-browser";
 import { MemoryEntityList } from "./memory-entity-list";
+import { MemoryMaintenanceTasks } from "./memory-maintenance-tasks";
 import { MemoryEntityProposals } from "./memory-entity-proposals";
 import { LoadError } from "@/components/kumo/alert";
 
@@ -151,6 +152,7 @@ export function BrainPage() {
 				/>
 			)}
 			{health.data && <MemoryVitals health={health.data} />}
+			<MemoryMaintenanceTasks />
 			<MemoryBrowser
 				search={search}
 				onSearch={(patch) =>

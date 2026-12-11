@@ -63,7 +63,9 @@ const GraphGdsMaintenanceTaskSchema = z.object({
 	id: z.string().min(1),
 	workflowId: z.string().min(1),
 	status: GraphGdsMaintenanceTaskStatusSchema,
+	kind: z.literal("gds_refresh").optional(),
 	createdAt: z.string(),
+	startedAt: z.string().nullable().optional(),
 	lastUpdatedAt: z.string(),
 	pollWith: z.literal("tasks/get"),
 	pollIntervalMs: z.number().int().positive(),
@@ -1382,6 +1384,14 @@ export const memoryGraphContract = base.router({
 			})
 			.input(z.object({ taskId: z.string().min(1) }))
 			.output(GraphGdsMaintenanceTaskSchema),
+		maintenanceTaskList: oc
+			.route({
+				method: "GET",
+				path: "/memory/graph/maintenance/task/list",
+				tags: ["memory-graph"],
+			})
+			.input(z.object({}))
+			.output(z.object({ tasks: z.array(GraphGdsMaintenanceTaskSchema) })),
 		maintenanceTaskCancel: oc
 			.route({
 				method: "POST",

@@ -744,7 +744,9 @@ export type GraphGdsTask = {
 	id: string;
 	workflowId: string;
 	status: GraphGdsTaskStatus;
+	kind?: "gds_refresh";
 	createdAt: string;
+	startedAt?: string | null;
 	lastUpdatedAt: string;
 	pollWith: "tasks/get";
 	pollIntervalMs: number;
@@ -808,7 +810,9 @@ export function graphGdsTaskFromRun(
 		id: row.id,
 		workflowId: row.workflowId,
 		status: status as GraphGdsTaskStatus,
+		kind: "gds_refresh",
 		createdAt: row.createdAt,
+		startedAt: row.startedAt,
 		lastUpdatedAt: row.updatedAt,
 		pollWith: "tasks/get",
 		pollIntervalMs: GRAPH_GDS_TASK_POLL_INTERVAL_MS,

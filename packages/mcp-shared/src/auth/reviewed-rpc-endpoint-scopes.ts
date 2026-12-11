@@ -521,6 +521,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"memoryGraph/graph/influence": "mcp:memory.read",
 	"memoryGraph/graph/maintenance": "mcp:memory.admin",
 	"memoryGraph/graph/maintenanceTaskCancel": "mcp:memory.admin",
+	"memoryGraph/graph/maintenanceTaskList": "mcp:memory.admin",
 	"memoryGraph/graph/maintenanceTaskStatus": "mcp:memory.admin",
 	"memoryGraph/graph/path": "mcp:memory.read",
 	"memoryGraph/graph/similar": "mcp:memory.read",

@@ -1,6 +1,6 @@
 import { coreTable } from "../core-store/client";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import {
 	type GraphProjectionMaintenanceEnvironment,
@@ -110,6 +110,38 @@ export async function getGraphProjectionMaintenanceRun(
 		)
 		.limit(1);
 	return run ?? null;
+}
+
+/** Queued, running and cancel-requested runs for one organization, newest first. */
+export async function listActiveGraphProjectionMaintenanceRuns(
+	db: DbClient,
+	runtimeEnvironment: GraphProjectionMaintenanceEnvironment,
+	organizationId: string,
+	limit = 25,
+): Promise<GraphProjectionMaintenanceRun[]> {
+	const graphProjectionMaintenanceRuns = coreTable(
+		db,
+		d1GraphProjectionMaintenanceRuns,
+	);
+	return db
+		.select()
+		.from(graphProjectionMaintenanceRuns)
+		.where(
+			and(
+				eq(
+					graphProjectionMaintenanceRuns.runtimeEnvironment,
+					runtimeEnvironment,
+				),
+				eq(graphProjectionMaintenanceRuns.organizationId, organizationId),
+				inArray(graphProjectionMaintenanceRuns.status, [
+					"queued",
+					"running",
+					"cancel_requested",
+				]),
+			),
+		)
+		.orderBy(desc(graphProjectionMaintenanceRuns.createdAt))
+		.limit(limit);
 }
 
 export async function markGraphProjectionMaintenanceRunning(

@@ -33,7 +33,10 @@ import {
 } from "@tedix/db/queries/memory-graph/optimization-signals";
 import { getGapStats } from "@tedix/db/queries/memory-graph/gaps";
 import { listDomains } from "@tedix/db/queries/memory-graph/domains";
-import { requestGraphProjectionMaintenanceCancel } from "@tedix/db/queries/graph-projection-maintenance";
+import {
+	listActiveGraphProjectionMaintenanceRuns,
+	requestGraphProjectionMaintenanceCancel,
+} from "@tedix/db/queries/graph-projection-maintenance";
 import { requireOrgId } from "../../org-scope";
 import { searchFacts } from "@tedix/db/queries/memory-graph/fact-search";
 import {
@@ -61,6 +64,7 @@ import {
 	getCanonicalGraphFacts,
 	getGraphReadState,
 	graphGdsTaskForOrg,
+	graphGdsTaskFromRun,
 	loadGraphProjectionCertification,
 	loadGraphProjectionDrain,
 	loadGraphProjectionEntities,
@@ -814,6 +818,22 @@ export const graphMaintenanceTaskStatus = authed.graph.maintenanceTaskStatus
 		return graphGdsTaskForOrg(context, input.taskId);
 	});
 
+export const graphMaintenanceTaskList = authed.graph.maintenanceTaskList
+	.use(AUTHZ.tedisWrite)
+	.handler(async ({ context }) => {
+		requireGraphMaintenanceAuthority(context);
+		const runs = await listActiveGraphProjectionMaintenanceRuns(
+			context.db,
+			context.env.ENVIRONMENT,
+			requireOrgId(context),
+		);
+		return {
+			tasks: runs
+				.filter((run) => run.operation === "gds_refresh")
+				.map(graphGdsTaskFromRun),
+		};
+	});
+
 export const graphMaintenanceTaskCancel = authed.graph.maintenanceTaskCancel
 	.use(AUTHZ.tedisWrite)
 	.handler(async ({ input, context }) => {
@@ -1195,6 +1215,7 @@ export const graphRoute = {
 	sync: graphSync,
 	maintenance: graphMaintenance,
 	maintenanceTaskStatus: graphMaintenanceTaskStatus,
+	maintenanceTaskList: graphMaintenanceTaskList,
 	maintenanceTaskCancel: graphMaintenanceTaskCancel,
 };
 
