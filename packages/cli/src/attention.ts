@@ -5,6 +5,10 @@ import {
 	DecideDeckCardInputSchema,
 	ForYouProjectionSchema,
 } from "@tedix/api-contract/schemas/attention";
+import {
+	ListDecidedForYouInputSchema,
+	ListDecidedForYouResultSchema,
+} from "@tedix/api-contract/schemas/delegated-approvals";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
 import { errorText } from "./format";
 import { parseServerResponse } from "./server-response";
@@ -15,8 +19,10 @@ export function attentionUsage(): string {
 	return `tedix deck list [--project <uuid>] [--limit <n>] [--json]
 tedix deck show <card-id> [--json]
 tedix deck decide <card-id> '<decision-json>' [--json]
+tedix deck decided [--limit <n>] [--json]
 tedix feed [for-you] [--project <uuid>] [--limit <n>] [--json]
 
+List decisions made for you with decided (--limit 1–100, default 25).
 Optional final JSON on list, show, or feed selects {"gadgetId":"…","timeZone":"Europe/Berlin"}.
 Decisions save factory feedback or bounded, unprotected interaction responses using the typed decision JSON.
 Critical decisions, governed approvals, handoffs and executable effects require the OS card or Home approval flow.
@@ -43,14 +49,18 @@ export async function runAttentionCommand(
 					? "for-you"
 					: (args.shift() ?? "for-you")
 				: (args.shift() ?? "list");
-		let tool: string;
+		let callable: string;
 		let input: Record<string, unknown>;
 		let schema:
 			| typeof DeckProjectionSchema
 			| typeof DeckCardSchema
 			| typeof ForYouProjectionSchema
 			| undefined;
-		if (command === "deck" && verb === "decide") {
+		if (command === "deck" && verb === "decided") {
+			if (args.length || ctx.projectId) throw new Error(attentionUsage());
+			callable = "work.list_decided_for_you";
+			input = ListDecidedForYouInputSchema.parse({ limit: ctx.limit });
+		} else if (command === "deck" && verb === "decide") {
 			const cardId = args.shift();
 			const json = args.shift();
 			if (!cardId || !json || args.length) throw new Error(attentionUsage());
@@ -67,7 +77,7 @@ export async function runAttentionCommand(
 								: parsed.cardId;
 			if (expectedId !== cardId)
 				throw new Error("The card ID and decision payload do not match");
-			tool = "decide_deck_card";
+			callable = "attention.decide_deck_card";
 			input = { decision: parsed };
 		} else {
 			const cardId =
@@ -87,12 +97,12 @@ export async function runAttentionCommand(
 				...(ctx.limit !== undefined ? { limit: ctx.limit } : {}),
 			});
 			input = cardId ? { ...view, cardId } : view;
-			tool =
+			callable =
 				command === "feed"
-					? "list_feed_for_you"
+					? "attention.list_feed_for_you"
 					: cardId
-						? "get_deck_card"
-						: "list_deck_cards";
+						? "attention.get_deck_card"
+						: "attention.list_deck_cards";
 			schema =
 				command === "feed"
 					? ForYouProjectionSchema
@@ -100,15 +110,38 @@ export async function runAttentionCommand(
 						? DeckCardSchema
 						: DeckProjectionSchema;
 		}
-		const raw = await callConfiguredNativeTool(ctx, `attention.${tool}`, input);
+		const raw = await callConfiguredNativeTool(ctx, callable, input);
 		const normalized = normalizeCodeResult(raw);
 		if (normalized.truncated)
 			throw new Error(truncationErrorMessage(normalized));
+		if (callable === "work.list_decided_for_you") {
+			const result = parseServerResponse(
+				ListDecidedForYouResultSchema,
+				normalized.value,
+				`The ${callable} response`,
+			);
+			if (ctx.json) console.log(JSON.stringify(result, null, 2));
+			else {
+				if (result.data.length === 0)
+					console.log("No delegated decisions yet.");
+				for (const item of result.data) {
+					const status = item.undoneAt
+						? item.source === "runtime"
+							? " (approval cancelled)"
+							: " (review requested)"
+						: "";
+					console.log(
+						`${item.subject}\n  ${item.decision}${status} · ${item.receipt.actorName} · ${item.decidedAt}`,
+					);
+				}
+			}
+			return 0;
+		}
 		const value = schema
 			? parseServerResponse(
 					schema,
 					normalized.value,
-					`The attention.${tool} response`,
+					`The ${callable} response`,
 				)
 			: normalized.value;
 		if (

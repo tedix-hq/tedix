@@ -89,9 +89,9 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "deck",
-		argHint: "<list|show|decide>",
+		argHint: "<list|show|decide|decided>",
 		surface: "gateway-direct",
-		summary: "Read and answer your ranked Decisions",
+		summary: "Read, answer and review your Decisions",
 		mutability: "mixed",
 		output: HUMAN_JSON,
 		help: attentionUsage,

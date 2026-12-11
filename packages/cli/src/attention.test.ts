@@ -1,13 +1,19 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { runAttentionCommand } from "./attention";
 import type { NativeToolContext } from "./work";
 function fixture(
-	options: { endpoint?: string; organization?: string; decide?: boolean } = {},
+	options: {
+		endpoint?: string;
+		callable?: string;
+		organization?: string;
+		result?: unknown;
+	} = {},
 ) {
 	const calls: Array<{ name: string; input: Record<string, unknown> }> = [];
+	const endpoint = options.endpoint ?? "attention/listDeckCards";
 	const freshness = {
 		source: "orpc",
-		sourceRef: "attention/listDeckCards",
+		sourceRef: endpoint,
 		sourceHash: "fixture-hash",
 		syncedAt: "2026-10-19T12:00:00.000Z",
 	};
@@ -19,14 +25,8 @@ function fixture(
 		authorized: true,
 		schemaFreshness: freshness,
 	});
-	const native = descriptor(
-		"tedix__configured_deck_list",
-		options.endpoint ??
-			(options.decide ? "attention/decideDeckCard" : "attention/listDeckCards"),
-	);
-	const callable = options.decide
-		? "attention.decide_deck_card"
-		: "attention.list_deck_cards";
+	const native = descriptor("tedix__configured_deck_list", endpoint);
+	const callable = options.callable ?? "attention.list_deck_cards";
 	const client = {
 		getTimeoutMs: () => 10000,
 		callToolWithDestructiveApproval: async () => {
@@ -68,24 +68,17 @@ function fixture(
 					authorized: true,
 					native,
 					schemaFreshness: freshness,
-					parameters: options.decide
-						? {
-								type: "object",
-								required: ["decision"],
-								properties: { decision: { type: "object" } },
-								additionalProperties: false,
-							}
-						: { type: "object" },
+					parameters: { type: "object" },
 				};
-			if (name === native.name && options.decide)
-				return { saved: true, cardId: "11111111-1111-4111-8111-111111111111" };
 			if (name === native.name)
-				return {
-					cards: [],
-					count: 0,
-					complete: true,
-					observedAt: "2026-10-19T12:00:00.000Z",
-				};
+				return (
+					options.result ?? {
+						cards: [],
+						count: 0,
+						complete: true,
+						observedAt: "2026-10-19T12:00:00.000Z",
+					}
+				);
 			throw new Error(`Unexpected tool ${name}`);
 		},
 	} as NativeToolContext["client"];
@@ -102,6 +95,63 @@ function fixture(
 	};
 }
 describe("Deck CLI native transport", () => {
+	test("lists OS decisions in text and JSON", async () => {
+		const result = {
+			data: [
+				{
+					id: "decision-1",
+					source: "interaction",
+					requestId: "request-1",
+					subject: "Publish the weekly report",
+					decision: "approved",
+					decidedAt: "2026-10-19T12:00:00.000Z",
+					workItemId: null,
+					receipt: {
+						ownerId: "owner-1",
+						actorType: "tedi",
+						actorId: "tedi-1",
+						actorName: "Orchard assistant",
+						reason: "The report passed its checks.",
+					},
+				},
+			],
+			nextBefore: "older-decisions-cursor",
+		};
+		const { ctx, calls } = fixture({
+			endpoint: "workInteractions/listDecidedForYou",
+			callable: "work.list_decided_for_you",
+			result,
+		});
+		const output = spyOn(console, "log").mockImplementation(() => {});
+		try {
+			expect(
+				await runAttentionCommand("deck", {
+					...ctx,
+					positionals: ["decided"],
+					json: false,
+				}),
+			).toBe(0);
+			expect(output).toHaveBeenLastCalledWith(
+				"Publish the weekly report\n  approved · Orchard assistant · 2026-10-19T12:00:00.000Z",
+			);
+			expect(
+				await runAttentionCommand("deck", {
+					...ctx,
+					positionals: ["decided"],
+					limit: 1,
+				}),
+			).toBe(0);
+			expect(JSON.parse(output.mock.lastCall![0])).toEqual(result);
+			expect(
+				calls
+					.filter(({ name }) => name === "tedix__configured_deck_list")
+					.map(({ input }) => input),
+			).toEqual([{ limit: 25 }, { limit: 1 }]);
+		} finally {
+			output.mockRestore();
+		}
+	});
+
 	test("refuses a different organization before catalog lookup", async () => {
 		const { ctx, calls } = fixture({ organization: "other-orchard" });
 		expect(await runAttentionCommand("deck", ctx)).toBe(2);

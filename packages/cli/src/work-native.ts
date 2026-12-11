@@ -154,6 +154,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	list_deck_cards: "attention/listDeckCards",
 	get_deck_card: "attention/getDeckCard",
 	decide_deck_card: "attention/decideDeckCard",
+	list_decided_for_you: "workInteractions/listDecidedForYou",
 	list_feed_for_you: "attention/listFeedForYou",
 	list_members: "members/listMembers",
 	get_member: "members/getMember",
