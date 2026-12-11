@@ -66,26 +66,6 @@ export function immutableLeasePreflight(
 	return { ...persisted, startSha: lease.preparedStartSha };
 }
 
-/** Uses the original persisted task base; a replacement's newer main is not
- * authority to change it. Missing local turn marker plus clean origin HEAD is
- * required before moving a fresh clone back to that base. */
-export function restorePreparedBaseCommand(
-	workdir: string,
-	preflight: RepoTreePreflight,
-): string {
-	if (!preflight.startSha || !/^[a-f0-9]{40}$/.test(preflight.startSha))
-		throw new Error("Invalid prepared base");
-	return [
-		"set -euo pipefail",
-		`cd -- ${shellSingleQuote(workdir)}`,
-		`test -z "$(git -c core.fsmonitor=false status --porcelain=v1 --untracked-files=all)" || { echo 'refusing replacement over dirty checkout' >&2; exit 1; }`,
-		`test "$(git rev-parse HEAD)" = "$(git rev-parse ${shellSingleQuote(`refs/remotes/origin/${preflight.branch}`)})" || { echo 'refusing replacement over unrelated HEAD' >&2; exit 1; }`,
-		`git cat-file -e ${shellSingleQuote(`${preflight.startSha}^{commit}`)} 2>/dev/null || git fetch --no-tags origin ${shellSingleQuote(preflight.startSha)}`,
-		`git -c core.hooksPath=/dev/null checkout --detach --no-overwrite-ignore ${shellSingleQuote(preflight.startSha)}`,
-		`git config tedix.preparedStartSha ${shellSingleQuote(preflight.startSha)}`,
-	].join("\n");
-}
-
 export function checkpointNative(
 	body: WorkstationRuntimeBody,
 	workdir: string,

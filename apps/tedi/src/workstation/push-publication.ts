@@ -23,11 +23,6 @@ export function scopedArtifactsPublicationRemote(input: {
 }
 const protectedPattern =
 	"^(\\.github/|\\.githooks/|scripts/work/|scripts/db-access-exceptions\\.json$|packages/db/src/(schema/)|packages/db/migrations/)|(^|/)(bun\\.lock|package\\.json|Dockerfile|wrangler\\.jsonc|cloudflare\\.config\\.ts|worker-configuration\\.d\\.ts)$";
-
-/** @internal */
-export function isProtectedWorkstationPushPath(path: string): boolean {
-	return new RegExp(protectedPattern).test(path);
-}
 const quote = (value: string) => `'${value.replace(/'/g, "'\"'\"'")}'`;
 
 export interface PushPublicationObservation {

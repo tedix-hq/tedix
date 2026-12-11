@@ -15,6 +15,7 @@ import { createDbClient, type DbClient } from "@tedix/db/client";
 import { coreTable } from "@tedix/db/core-store/client";
 import * as coreStoreClient from "@tedix/db/core-store/client";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { isSkillRunWorkflowRetired } from "@tedix/db/queries/skill-runtime-fences";
 import { listSkillRunsForOrg } from "@tedix/db/queries/skill-runs";
 import { and, eq } from "drizzle-orm";
 import { apps } from "@tedix/db/schema/apps";
@@ -62,7 +63,6 @@ import {
 	finalizeWorkflowRestart,
 	getWorkflowExecutionEpochOutcome,
 	hasWorkflowExecutionEpochStarted,
-	isWorkflowInstanceRetired,
 	recordWorkflowExecutionEpochOutcome,
 	recordWorkflowExecutionEpochStarted,
 	resolveAcceptedWorkflowRestart,
@@ -626,11 +626,11 @@ for (const store of ["d1", "postgres"] as const) {
 				"revoked: lower case",
 			]) {
 				await setRun("epoch-run", { error });
-				expect(await isWorkflowInstanceRetired(db, "epoch-run")).toBe(false);
+				expect(await isSkillRunWorkflowRetired(db, "epoch-run")).toBe(false);
 			}
 			for (const error of ["REVOKED", "REVOKED: privacy cleanup"]) {
 				await setRun("epoch-run", { error });
-				expect(await isWorkflowInstanceRetired(db, "epoch-run")).toBe(true);
+				expect(await isSkillRunWorkflowRetired(db, "epoch-run")).toBe(true);
 				await expect(
 					recordWorkflowExecutionEpochStarted({
 						db,
@@ -653,7 +653,7 @@ for (const store of ["d1", "postgres"] as const) {
 				error: null,
 				workflowRetiredAt: "2026-11-27T00:00:00.000Z",
 			});
-			expect(await isWorkflowInstanceRetired(db, "epoch-run")).toBe(true);
+			expect(await isSkillRunWorkflowRetired(db, "epoch-run")).toBe(true);
 			expect(await hasWorkflowExecutionEpochStarted(db, "epoch-run", 1)).toBe(
 				false,
 			);
@@ -674,7 +674,7 @@ for (const store of ["d1", "postgres"] as const) {
 				attempt: 1,
 				outcome: "pending",
 			});
-			expect(await isWorkflowInstanceRetired(db, "restart-run")).toBe(false);
+			expect(await isSkillRunWorkflowRetired(db, "restart-run")).toBe(false);
 			const request = {
 				db,
 				runId: "restart-run",
@@ -767,7 +767,7 @@ for (const store of ["d1", "postgres"] as const) {
 					dedupeOnly: true,
 				}),
 			).toEqual({ deduplicated: true });
-			expect(await isWorkflowInstanceRetired(db, "abort-run")).toBe(true);
+			expect(await isSkillRunWorkflowRetired(db, "abort-run")).toBe(true);
 			await expect(
 				recordWorkflowExecutionEpochStarted({
 					db,
@@ -803,7 +803,7 @@ for (const store of ["d1", "postgres"] as const) {
 					reason: "too late",
 				}),
 			).rejects.toThrow(/receipt changed/);
-			expect(await isWorkflowInstanceRetired(db, "started-run")).toBe(false);
+			expect(await isSkillRunWorkflowRetired(db, "started-run")).toBe(false);
 		});
 
 		test("retires an unstarted accepted restart atomically", async () => {
@@ -847,7 +847,7 @@ for (const store of ["d1", "postgres"] as const) {
 			).rejects.toThrow(/no retirement was claimed/);
 			const first = await retireUnstartedWorkflowRestart(input);
 			expect(first.deduplicated).toBe(false);
-			expect(await isWorkflowInstanceRetired(db, "retire-run")).toBe(true);
+			expect(await isSkillRunWorkflowRetired(db, "retire-run")).toBe(true);
 			expect(
 				(
 					await artifactRow(
@@ -895,7 +895,7 @@ for (const store of ["d1", "postgres"] as const) {
 			await expect(
 				retireUnstartedWorkflowRestart({ ...input, runId: "raced-run" }),
 			).rejects.toThrow(/no retirement was claimed/);
-			expect(await isWorkflowInstanceRetired(db, "raced-run")).toBe(false);
+			expect(await isSkillRunWorkflowRetired(db, "raced-run")).toBe(false);
 			expect(
 				await artifactRow(
 					"raced-run",

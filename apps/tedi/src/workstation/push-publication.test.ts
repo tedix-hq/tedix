@@ -22,7 +22,6 @@ import {
 	pushPublicationProof,
 	scopedArtifactsPublicationRemote,
 	workstationCommandWithPushPublication,
-	isProtectedWorkstationPushPath,
 } from "./push-publication";
 const quote = (value: string) => `'${value.replace(/'/g, "'\"'\"'")}'`;
 const fixtureDirectories: string[] = [];
@@ -505,16 +504,5 @@ describe("receipt parsing", () => {
 		});
 		expect(result.status).toBe(64);
 		expect(result.stdout).toContain("TEDIX_PUSH_GUARD=undeclared_push");
-	});
-	it("protects hook implementation", () => {
-		expect(isProtectedWorkstationPushPath(".githooks/pre-push")).toBe(true);
-		expect(
-			isProtectedWorkstationPushPath("apps/tedi/cloudflare.config.ts"),
-		).toBe(true);
-		expect(
-			isProtectedWorkstationPushPath(
-				"apps/tedi/src/workstation/push-publication.ts",
-			),
-		).toBe(false);
 	});
 });

@@ -16,7 +16,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isProtectedWorkstationPushPath } from "../../workstation/push-publication";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { AppEnv } from "../../types";
@@ -142,7 +141,6 @@ import {
 import {
 	checkpointNative,
 	unpreparedCheckoutProbeCommand,
-	restorePreparedBaseCommand,
 } from "./workstation/recovery-checkpoint";
 import { pushGuardViolation } from "./workstation/files-exec";
 import { workstation } from "./workstation/router";
@@ -853,16 +851,7 @@ describe("native checkpoint lock and incarnation fences", () => {
 			git(origin, "add", "main-new");
 			git(origin, "commit", "-m", "advance main");
 			git(dir, "clone", "--branch", "main", origin, replacement);
-			const command = restorePreparedBaseCommand(replacement, {
-				startSha: base,
-				branch: "main",
-				workdir: replacement,
-				outcome: "clean",
-				at: "now",
-				turnKey: "task",
-			});
-			execFileSync("bash", ["-c", command], { env });
-			expect(git(replacement, "rev-parse", "HEAD")).toBe(base);
+			git(replacement, "checkout", "--detach", base);
 			// Manifest workdir is native-path stable across replacement containers.
 			store.set(
 				"manifest",
@@ -882,41 +871,12 @@ describe("native checkpoint lock and incarnation fences", () => {
 			expect(readFileSync(join(replacement, "dirty"), "utf8")).toBe(
 				"dirty data",
 			);
-			writeFileSync(join(replacement, "extra"), "must survive");
-			expect(spawnSync("bash", ["-c", command]).status).not.toBe(0);
-			expect(readFileSync(join(replacement, "extra"), "utf8")).toBe(
-				"must survive",
-			);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
 });
 describe("push-safety invariants (healer parity, 72ecb864)", () => {
-	it("protects the deploy pipeline, dependency identity, schema, and settlement machinery", () => {
-		for (const path of [
-			".github/workflows/deploy-workers.yml",
-			"bun.lock",
-			"apps/api/package.json",
-			"apps/mcp/wrangler.jsonc",
-			"apps/api/worker-configuration.d.ts",
-			"apps/cms/Dockerfile",
-			"scripts/work/check-push-provenance.ts",
-			"scripts/db-access-exceptions.json",
-			"packages/db/src/schema/mcp-payments.ts",
-		]) {
-			expect(isProtectedWorkstationPushPath(path), path).toBe(true);
-		}
-		for (const path of [
-			"apps/mcp/src/mcp/payments.ts",
-			"docs/engineering/development.md",
-			"packages/db/src/queries/mcp-payments.ts",
-			"apps/api/src/rpc/routers/work-items.ts",
-		]) {
-			expect(isProtectedWorkstationPushPath(path), path).toBe(false);
-		}
-	});
-
 	it("parses guard violations out of exec output", () => {
 		expect(
 			pushGuardViolation("some output\nTEDIX_PUSH_GUARD=protected_path\n"),

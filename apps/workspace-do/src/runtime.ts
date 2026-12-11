@@ -1,11 +1,3 @@
-/**
- * The interface the workspace object codes against. It mirrors the contract
- * agreed for `@tedix/workspace-runtime` (storage, sandbox.run,
- * bindings.describe, events, alarms); this app swaps to that package when it
- * lands. Nothing here imports a Durable Object, so the agent loop and the
- * bindings can run on another runtime.
- */
-
 export interface WorkspaceEvent {
 	seq: number;
 	turnId: string;
@@ -18,14 +10,6 @@ export interface WorkspaceEventInput {
 	turnId: string;
 	type: string;
 	data?: Record<string, unknown>;
-}
-
-export interface WorkspaceEvents {
-	/** Append one event to the durable ledger and push it to subscribers. */
-	append(event: WorkspaceEventInput): WorkspaceEvent;
-	/** Events after `afterSeq`, oldest first. */
-	replay(afterSeq: number, limit?: number): WorkspaceEvent[];
-	latestSeq(): number;
 }
 
 export interface WorkspaceStorage {
@@ -56,17 +40,4 @@ export interface SandboxRunResult {
 
 export interface WorkspaceSandbox {
 	run(input: SandboxRunInput): Promise<SandboxRunResult>;
-}
-
-export interface WorkspaceAlarms {
-	schedule(atMs: number): Promise<void>;
-	cancel(): Promise<void>;
-}
-
-export interface WorkspaceRuntime {
-	workspaceId: string;
-	storage: WorkspaceStorage;
-	sandbox: WorkspaceSandbox;
-	events: WorkspaceEvents;
-	alarms: WorkspaceAlarms;
 }

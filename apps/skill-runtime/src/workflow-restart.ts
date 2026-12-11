@@ -129,20 +129,6 @@ function epochOutcomePaths(executionEpoch: number): [string, string] {
 }
 
 /**
- * Retirement permanently fences the underlying Workflow instance. An
- * operator-aborted invocation may still arrive later, while revocation may
- * delete every evidence artifact. The canonical run-row marker (plus legacy
- * REVOKED/error and abort-receipt fallbacks) therefore guards both future
- * claims and every static-factory entry.
- */
-export async function isWorkflowInstanceRetired(
-	db: WorkflowFenceDb,
-	runId: string,
-): Promise<boolean> {
-	return isSkillRunWorkflowRetired(skillRuntimeDb(db), runId);
-}
-
-/**
  * Classify whether engine state may be projected while a restart intent is
  * open. A pre-restart snapshot can only be terminal because Tedix admits a
  * restart from complete/errored. Once Cloudflare accepts the restart, every

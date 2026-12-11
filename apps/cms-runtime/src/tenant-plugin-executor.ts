@@ -777,29 +777,6 @@ async function invokeTenantSandboxedPlugin(
 	);
 }
 
-/**
- * Parent-side transport primitive. The Worker can be reused across invocations
- * in the same scope. Each entrypoint receives a bridge scoped to its call.
- * The tenant receives only TenantPluginHost RPC. Registry activation stays
- * disabled until the tenant-side Emdash adapter and install fence are shipped.
- */
-export async function invokeTenantPluginTransport<T>(
-	env: PluginHostEnv,
-	scope: TenantPluginScope,
-	pluginModule: string,
-	invoke: (entrypoint: {
-		invoke(...args: unknown[]): Promise<T>;
-	}) => Promise<T>,
-): Promise<T> {
-	return invokeTenantPluginModules(
-		env,
-		scope,
-		{ "plugin.mjs": { js: pluginModule } },
-		(entrypoint) =>
-			invoke(entrypoint as { invoke(...args: unknown[]): Promise<T> }),
-	);
-}
-
 const PLUGIN_ENTRYPOINT = `
 import Plugin from "./plugin.mjs";
 export default class extends Plugin {

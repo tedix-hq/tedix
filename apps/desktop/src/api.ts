@@ -173,20 +173,3 @@ export interface QuestionView {
 	checkboxLabel?: string;
 	checkboxChecked?: boolean;
 }
-
-/**
- * The line both windows show about the command-line tool: what the app is
- * doing now, or how the last look, update or go back ended and how long ago.
- */
-export function cliUpdateLine(cli: CliState, now = Date.now()): string {
-	if (cli.updating) return cli.updating;
-	if (!cli.update) return "";
-	const minutes = Math.floor((now - cli.update.at) / 60_000);
-	const ago =
-		minutes < 2
-			? "a moment ago"
-			: minutes < 90
-				? `${minutes} minutes ago`
-				: `${Math.round(minutes / 60)} hours ago`;
-	return `${cli.update.text} (${ago})`;
-}

@@ -1,13 +1,13 @@
 import { DESKTOP_LINK_TOOL } from "@tedix/api-contract/utils/desktop-shell";
 import type { PanelApi, PanelState } from "./api";
 import { icon, type IconName } from "./icons";
-import type { SessionProject, StepRun, ToolRow } from "./setup";
+import type { StepRun, ToolRow } from "./setup";
 import type { RunnerRow } from "./status";
 import { agentConnectionProblem, tedixAccountSummary } from "./tool-connection";
 
 /**
  * What Settings and the first-run setup share: small element
- * helpers, the coding tool rows and the Sessions list. Both pages are
+ * helpers and the coding tool rows. Both pages are
  * plain DOM drawn from the state the app sends.
  */
 declare const tedixShell: PanelApi;
@@ -96,24 +96,6 @@ export function button(
 	return node;
 }
 
-/** A switch with a spoken name; the row it sits in gives the visible title. */
-export function toggle(
-	label: string,
-	checked: boolean,
-	change: (on: boolean) => void,
-	disabled = false,
-): HTMLLabelElement {
-	const box = el("input");
-	box.type = "checkbox";
-	box.setAttribute("role", "switch");
-	box.setAttribute("aria-label", label);
-	box.checked = checked;
-	box.disabled = disabled;
-	box.dataset.key = `switch:${label}`;
-	box.onchange = () => change(box.checked);
-	return el("label", "switch", box);
-}
-
 export const act = (action: Parameters<PanelApi["setup"]>[0], id?: string) =>
 	tedixShell.setup(action, id);
 
@@ -125,16 +107,6 @@ export const checkAgain = (label = "Check again") => {
 	return node;
 };
 
-export const EXECUTOR_NAMES: Record<string, string> = {
-	codex: "Codex",
-	"claude-code": "Claude Code",
-	cursor: "Cursor",
-	antigravity: "Antigravity",
-	devin: "Devin",
-	opencode: "OpenCode",
-	t3: "T3",
-	"any-local": "Any agent",
-};
 /** The Mac app each coding tool comes with, for its icon. */
 export const TOOL_APPS: Record<
 	string,
@@ -709,18 +681,6 @@ export function nextFix(
 	return undefined;
 }
 
-/** Switches a tool's tasks on or off; only that tool's runner changes. */
-export function useForTasks(
-	state: PanelState,
-	tool: ToolRow,
-	on: boolean,
-): void {
-	const runner = runnerFor(state, tool);
-	if (on && !state.setup.signedIn) act("run-tasks", tool.id);
-	else if (runner) void tedixShell.set(runner.index, "enabled", on);
-	else if (on) act("run-tasks", tool.id);
-}
-
 /** Runner entries for no known tool, such as one for any coding tool. */
 export const otherRunners = (state: PanelState): RunnerRow[] =>
 	state.status.runners.filter(
@@ -728,237 +688,6 @@ export const otherRunners = (state: PanelState): RunnerRow[] =>
 			runner.organization === state.setup.organization &&
 			!state.setup.tools.some((tool) => tool.executor === runner.executor),
 	);
-
-export const READY_MARK = (label = "Ready") =>
-	el("span", "done", icon("check", 13), label);
-
-/* ------------------------------------------------------------------ */
-/* Sessions: one main switch, a tab per coding tool, a searchable list. */
-
-export interface SessionsUi {
-	tab?: string;
-	query: string;
-}
-
-const DAY = 24 * 60 * 60_000;
-function ago(iso: string): string {
-	const at = Date.parse(iso);
-	if (!Number.isFinite(at)) return "";
-	const days = Math.floor((Date.now() - at) / DAY);
-	if (days < 1) return "Today";
-	if (days === 1) return "Yesterday";
-	if (days < 30) return `${days} days ago`;
-	const months = Math.round(days / 30);
-	return months < 12
-		? `${months} month${months === 1 ? "" : "s"} ago`
-		: `${Math.round(months / 12)} year${months < 18 ? "" : "s"} ago`;
-}
-
-/** The coding tools on this Mac whose sessions can show, by executor id. */
-export const sessionTools = (state: PanelState) =>
-	state.setup.tools
-		.filter((tool) => tool.found !== "absent")
-		.map((tool) => tool.executor);
-
-/**
- * `pending`: nothing was ever chosen; the switch shows the default (on for
- * every project) and the caller applies it when the person moves on.
- */
-export function sessionsPanel(
-	state: PanelState,
-	ui: SessionsUi,
-	redraw: () => void,
-	pending: boolean,
-): HTMLElement {
-	const { setup } = state;
-	const tools = sessionTools(state);
-	const projects = setup.sessionProjects;
-	const ran = Object.entries(setup.steps).find(([key]) =>
-		key.startsWith("sessions"),
-	)?.[1];
-	if (!setup.signedIn)
-		return el("p", "empty", "Sign in on this Mac to choose projects.");
-	if (!tools.length) return el("p", "empty", "No agent was found on this Mac.");
-	if (!projects.length)
-		return el(
-			"div",
-			"empty",
-			ran?.working
-				? el("span", "live", el("span", "spinner"), "Reading projects…")
-				: ran?.error
-					? el(
-							"span",
-							"fail",
-							ran.error,
-							" ",
-							button("Retry", "link", () => act("check"), false, CHECKING),
-						)
-					: "No projects yet.",
-		);
-	const all = projects.map((project) => project.id);
-	const anyOn = projects.some((project) =>
-		tools.some((tool) => project.on[tool]),
-	);
-	const main = el(
-		"div",
-		"group",
-		el(
-			"div",
-			"item",
-			el("div", "text", el("div", "title", "Show my sessions in Tedix")),
-			el(
-				"div",
-				"control",
-				ran?.working && el("span", "spinner"),
-				toggle(
-					"Show my sessions in Tedix",
-					pending || anyOn,
-					(on) =>
-						act(on ? "sessions-on" : "sessions-off", `*|${all.join(",")}`),
-					Boolean(ran?.working),
-				),
-			),
-		),
-	);
-	const tab = ui.tab && tools.includes(ui.tab) ? ui.tab : tools[0]!;
-	const tabs = el(
-		"div",
-		"segmented",
-		...tools.map((tool) => {
-			const node = button(EXECUTOR_NAMES[tool] ?? tool, "plain", () => {
-				ui.tab = tool;
-				redraw();
-			});
-			node.className = "seg";
-			node.setAttribute("role", "tab");
-			node.setAttribute("aria-selected", String(tool === tab));
-			node.dataset.key = `tab:${tool}`;
-			return node;
-		}),
-	);
-	tabs.setAttribute("role", "tablist");
-
-	const shown = (project: SessionProject) => pending || project.on[tab]!;
-	const query = ui.query.trim().toLowerCase();
-	const matching = projects.filter((project) =>
-		project.name.toLowerCase().includes(query),
-	);
-	const count = projects.filter(shown).length;
-	// While the default is still pending, a first change applies it too.
-	const set = (ids: string[], on: boolean) =>
-		ids.length &&
-		act(
-			on ? "sessions-on" : "sessions-off",
-			`${tab}|${ids.join(",")}${pending ? `|${all.join(",")}` : ""}`,
-		);
-
-	const search = el("input", "search");
-	search.type = "search";
-	search.placeholder = "Search projects";
-	search.value = ui.query;
-	search.dataset.key = "sessions-search";
-	search.oninput = () => {
-		ui.query = search.value;
-		redraw();
-	};
-
-	const recent = Date.now() - 30 * DAY;
-	const row = (project: SessionProject) => {
-		const box = el("input");
-		box.type = "checkbox";
-		box.checked = shown(project);
-		box.disabled = Boolean(ran?.working);
-		box.dataset.key = `project:${project.id}`;
-		box.onchange = () => set([project.id], box.checked);
-		return el(
-			"label",
-			"pick",
-			box,
-			el("span", "name", project.name),
-			el("small", "", ago(project.updatedAt)),
-		);
-	};
-	const fresh = matching.filter(
-		(project) => Date.parse(project.updatedAt) >= recent,
-	);
-	const older = matching.filter(
-		(project) => !(Date.parse(project.updatedAt) >= recent),
-	);
-	const list = el(
-		"div",
-		"picks",
-		fresh.length > 0 && older.length > 0 && el("div", "label", "Recent"),
-		...fresh.map(row),
-		fresh.length > 0 && older.length > 0 && el("div", "label", "Older"),
-		...older.map(row),
-		matching.length === 0 && el("p", "empty", "No project matches."),
-	);
-	list.setAttribute("role", "group");
-	list.setAttribute("aria-label", `Projects for ${EXECUTOR_NAMES[tab] ?? tab}`);
-	// Arrows move between projects; space toggles; Cmd+A chooses all.
-	list.onkeydown = (event) => {
-		const boxes = [
-			...list.querySelectorAll<HTMLInputElement>("input[type=checkbox]"),
-		];
-		const at = boxes.indexOf(document.activeElement as HTMLInputElement);
-		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-			event.preventDefault();
-			boxes[
-				Math.max(
-					0,
-					Math.min(boxes.length - 1, at + (event.key === "ArrowDown" ? 1 : -1)),
-				)
-			]?.focus();
-		}
-		if (event.key === "a" && (event.metaKey || event.ctrlKey)) {
-			event.preventDefault();
-			set(
-				matching.map((project) => project.id),
-				true,
-			);
-		}
-	};
-
-	return el(
-		"div",
-		"sessions",
-		main,
-		el(
-			"div",
-			"group",
-			el("div", "bar", tabs),
-			el(
-				"div",
-				"bar",
-				search,
-				el("small", "count", `${count} of ${projects.length}`),
-				button(
-					"All",
-					"quiet",
-					() =>
-						set(
-							matching.filter((project) => !project.on[tab]).map((p) => p.id),
-							true,
-						),
-					Boolean(ran?.working),
-					{ pending: "All", key: "sessions-all" },
-				),
-				button(
-					"None",
-					"quiet",
-					() =>
-						set(
-							matching.filter((project) => project.on[tab]).map((p) => p.id),
-							false,
-						),
-					Boolean(ran?.working),
-					{ pending: "None", key: "sessions-none" },
-				),
-			),
-			list,
-		),
-	);
-}
 
 /** Puts focus back on the element with the same key after a redraw. */
 export function keepFocus(redraw: () => void): void {

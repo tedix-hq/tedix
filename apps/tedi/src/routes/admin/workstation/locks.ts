@@ -2,16 +2,13 @@ import {
 	type WorkstationOperationLock,
 	WorkstationOperationLockSchema,
 } from "@tedix/api-contract/schemas/workstation";
-import type { Context } from "hono";
-import type { AppEnv } from "../../../types";
-import { WORKSTATION_DIR } from "../../../workstation/paths";
 import {
 	WORKSTATION_SESSION_LOCKS_DIR,
 	WORKSTATION_OPERATION_LOCKS_DIR,
 	WORKSTATION_OPERATION_LOCK_STALE_SECONDS,
 	WORKSTATION_OPERATION_LOCK_TIMEOUT_SECONDS,
 } from "./constants";
-import { shellSingleQuote, execInRuntimeBody } from "./shared";
+import { shellSingleQuote } from "./shared";
 import { type WorkstationOperationLockSelection } from "./types";
 
 export function workstationSessionLockDir(sessionId: string): string {
@@ -250,36 +247,4 @@ export function workstationOperationLockSelection(
 	return detected
 		? { ok: true, lock: { kind: detected, source: "detected" } }
 		: { ok: true, lock: null };
-}
-
-export async function withWorkstationOperationLock<T>(
-	c: Context<AppEnv>,
-	kind: WorkstationOperationLock,
-	run: () => Promise<T>,
-): Promise<T> {
-	const owner = workstationOperationLockOwner(kind);
-	const acquire = await execInRuntimeBody(
-		c,
-		workstationOperationLockAcquireInvocation(kind, shellSingleQuote(owner)),
-		{
-			cwd: WORKSTATION_DIR,
-			timeout: (WORKSTATION_OPERATION_LOCK_TIMEOUT_SECONDS + 10) * 1000,
-		},
-	);
-	if (acquire.exitCode !== 0) {
-		throw new Error(
-			acquire.stderr ||
-				acquire.stdout ||
-				`failed to acquire workstation operation lock ${kind}`,
-		);
-	}
-	try {
-		return await run();
-	} finally {
-		await execInRuntimeBody(
-			c,
-			workstationOperationLockReleaseInvocation(shellSingleQuote(owner)),
-			{ cwd: WORKSTATION_DIR, timeout: 30_000 },
-		).catch(() => undefined);
-	}
 }

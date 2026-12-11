@@ -6,7 +6,6 @@ import {
 	cmsRestoreLeasePermit,
 	renewCmsRestorePermitLease,
 	type CmsRestorePermitParams,
-	type CmsRestoreSiteParams,
 } from "@tedix/db/queries/cms-restore-fences";
 import type { CmsRestoreFenceIdentity } from "./tenant-restore-fence";
 import { runtimePermitId } from "./runtime-permit-owner";
@@ -122,46 +121,4 @@ export async function runScheduledTenantWithPermit<T>(
 		undefined,
 		context,
 	);
-}
-
-function isCompletion(value: unknown): value is ScheduledPermitCompletion {
-	if (typeof value !== "object" || value === null) return false;
-	const receipt = value as Record<string, unknown>;
-	return (
-		receipt.version === 1 &&
-		receipt.state === "completed" &&
-		receipt.kind === "scheduled" &&
-		typeof receipt.siteId === "string" &&
-		typeof receipt.slug === "string" &&
-		typeof receipt.permitId === "string" &&
-		Number.isSafeInteger(receipt.restoreEpoch) &&
-		(receipt.restoreEpoch as number) >= 0
-	);
-}
-
-/** A bounded page of exact owner receipts; unknown and active permits stay in
- * D1 and still block capture. Replaying cleanup after a lost delete response is
- * safe because leave matches the full site, slug, epoch, kind and permit ID. */
-export async function reconcileScheduledCmsRestorePermits(
-	db: DbQueryClient,
-	storage: R2Bucket,
-	site: CmsRestoreSiteParams,
-): Promise<number> {
-	const page = await storage.list({ prefix: prefix(site.siteId), limit: 100 });
-	let reclaimed = 0;
-	for (const object of page.objects) {
-		const stored = await storage.get(object.key);
-		if (!stored) continue;
-		const receipt: unknown = await stored.json();
-		if (
-			!isCompletion(receipt) ||
-			receipt.siteId !== site.siteId ||
-			receipt.slug !== site.slug ||
-			key(receipt) !== object.key
-		)
-			throw new Error("CMS scheduled restore permit completion invalid");
-		if (await leaveCmsRestorePermit(db, receipt)) reclaimed++;
-		await storage.delete(object.key);
-	}
-	return reclaimed;
 }

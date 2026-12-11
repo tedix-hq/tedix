@@ -9,10 +9,8 @@ import {
 	claimCmsCaptureCronPause,
 	countCmsRestorePermitsForSite,
 	confirmCmsCaptureCronPause,
-	enterCmsRestorePermit,
 } from "@tedix/db/queries/cms-restore-fences";
 import {
-	reconcileScheduledCmsRestorePermits,
 	runScheduledTenantWithPermit as runScheduledTenant,
 	withScheduledCmsRestorePermit as withScheduledPermit,
 } from "./scheduled-restore-permits";
@@ -170,7 +168,7 @@ describe("scheduled restore permit ownership", () => {
 		expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(0);
 	});
 
-	test("allows capture before reconciling its completed orphan", async () => {
+	test("allows capture after the completion receipt write response is lost", async () => {
 		const identity = await site();
 		await expect(
 			withScheduledCmsRestorePermit(
@@ -183,70 +181,6 @@ describe("scheduled restore permit ownership", () => {
 		const capture = { ...identity, captureId: "capture" };
 		await claimCmsCaptureCronPause(db, capture);
 		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
-		expect(
-			await reconcileScheduledCmsRestorePermits(db, storage, identity),
-		).toBe(1);
-		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
-	});
-
-	test("recovers a completed orphan and leaves active and historical permits fenced", async () => {
-		const identity = await site();
-		await expect(
-			withScheduledCmsRestorePermit(
-				db,
-				loseCompletionResponse(),
-				identity,
-				async () => "done",
-			),
-		).rejects.toThrow("completion response lost");
-		await enterCmsRestorePermit(db, {
-			...identity,
-			permitId: "unknown-owner",
-			kind: "scheduled",
-		});
-		await bindings.PLATFORM_DB.prepare(
-			"UPDATE cms_restore_permits SET entered_at = '2000-01-01' WHERE id = 'unknown-owner' AND site_id = ?",
-		)
-			.bind(identity.siteId)
-			.run();
-		const capture = { ...identity, captureId: "capture" };
-		expect(await claimCmsCaptureCronPause(db, capture)).toBe(true);
-		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
-		expect(
-			await reconcileScheduledCmsRestorePermits(db, storage, identity),
-		).toBe(1);
-		expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(1);
-		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
-		expect(
-			await reconcileScheduledCmsRestorePermits(db, storage, identity),
-		).toBe(0);
-	});
-
-	test("tolerates capture reconciliation racing the owner's cleanup", async () => {
-		const identity = await site();
-		const racingStorage = new Proxy(storage, {
-			get(target, property) {
-				if (property === "put")
-					return async (name: string, value: string) => {
-						const result = await target.put(name, value);
-						expect(
-							await reconcileScheduledCmsRestorePermits(db, storage, identity),
-						).toBe(1);
-						return result;
-					};
-				const value = Reflect.get(target, property, target);
-				return typeof value === "function" ? value.bind(target) : value;
-			},
-		});
-		await expect(
-			withScheduledCmsRestorePermit(
-				db,
-				racingStorage,
-				identity,
-				async () => "done",
-			),
-		).resolves.toEqual({ admitted: true, value: "done" });
-		expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(0);
 	});
 
 	test("releases a confirmed handler failure while preserving its error result", async () => {
@@ -281,9 +215,6 @@ describe("scheduled restore permit ownership", () => {
 		await started;
 		const capture = { ...identity, captureId: "capture" };
 		await claimCmsCaptureCronPause(db, capture);
-		expect(
-			await reconcileScheduledCmsRestorePermits(db, storage, identity),
-		).toBe(0);
 		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
 		finish();
 		await expect(running).resolves.toEqual({ admitted: true, value: "done" });
@@ -301,9 +232,6 @@ describe("scheduled restore permit ownership", () => {
 		expect(leaseContext.abort).toHaveBeenCalledWith(
 			expect.objectContaining({ message: "RPC disconnected" }),
 		);
-		expect(
-			await reconcileScheduledCmsRestorePermits(db, storage, identity),
-		).toBe(0);
 		await claimCmsCaptureCronPause(db, { ...identity, captureId: "capture" });
 		const run = vi.fn();
 		expect(
@@ -317,45 +245,6 @@ describe("scheduled restore permit ownership", () => {
 			.bind(identity.siteId)
 			.run();
 		expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(0);
-	});
-
-	test("never releases another kind, epoch, slug or site's permit", async () => {
-		for (const changed of [
-			{ kind: "nested" },
-			{ kind: "outer" },
-			{ restoreEpoch: 1 },
-			{ slug: "other" },
-			{ siteId: "other" },
-			{ permitId: "other" },
-		]) {
-			const identity = await site();
-			await expect(
-				withScheduledCmsRestorePermit(
-					db,
-					loseCompletionResponse(),
-					identity,
-					async () => {},
-				),
-			).rejects.toThrow();
-			const page = await storage.list({
-				prefix: `scheduled-permits/${identity.siteId}/`,
-			});
-			const object = await storage.get(page.objects[0]!.key);
-			const receipt = await object!.json<Record<string, unknown>>();
-			await storage.put(
-				page.objects[0]!.key,
-				JSON.stringify({ ...receipt, ...changed }),
-			);
-			const reconciliation = reconcileScheduledCmsRestorePermits(
-				db,
-				storage,
-				identity,
-			);
-			if ("restoreEpoch" in changed)
-				await expect(reconciliation).resolves.toBe(0);
-			else await expect(reconciliation).rejects.toThrow("completion invalid");
-			expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(1);
-		}
 	});
 });
 
@@ -456,9 +345,6 @@ describe("scheduled tenant runs", () => {
 		await tailCompleted.promise;
 		expect(await countCmsRestorePermitsForSite(db, sites[0]!.siteId)).toBe(0);
 		expect(await countCmsRestorePermitsForSite(db, sites[4]!.siteId)).toBe(1);
-		expect(
-			await reconcileScheduledCmsRestorePermits(db, storage, sites[4]!),
-		).toBe(0);
 		for (const receipt of receipts.slice(1)) receipt.resolve();
 		expect(await fanout).toEqual({
 			attempted: 6,
@@ -534,9 +420,6 @@ describe("scheduled tenant runs", () => {
 				},
 			}),
 		).rejects.toThrow("CPU limit");
-		expect(
-			await reconcileScheduledCmsRestorePermits(db, storage, identity),
-		).toBe(0);
 		const capture = { ...identity, captureId: "capture" };
 		expect(await claimCmsCaptureCronPause(db, capture)).toBe(true);
 		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);

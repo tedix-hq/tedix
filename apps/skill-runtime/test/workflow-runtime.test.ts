@@ -81,7 +81,6 @@ import {
 	fingerprintWorkflowOutput,
 	getWorkflowExecutionEpochOutcome,
 	hasWorkflowExecutionEpochStarted,
-	isWorkflowInstanceRetired,
 	recordWorkflowExecutionEpochOutcome,
 	recordWorkflowExecutionEpochStarted,
 	resolveAcceptedWorkflowRestart,
@@ -1768,13 +1767,6 @@ assert.deepEqual(
 immutableArtifactSqlite
 	.prepare("UPDATE skill_runs SET status = 'running', error = ? WHERE id = ?")
 	.run("REVOKED_TOKEN_REFRESH_FAILED", "run-revoked-token-collision");
-assert.equal(
-	await isWorkflowInstanceRetired(
-		immutableArtifactDb,
-		"run-revoked-token-collision",
-	),
-	false,
-);
 await recordWorkflowExecutionEpochStarted({
 	db: immutableArtifactDb,
 	runId: "run-revoked-token-collision",
