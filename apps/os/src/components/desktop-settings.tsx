@@ -997,13 +997,26 @@ function ThisMacBody({
 						/>
 					</SettingsRow>
 				) : null}
-				<PanelItem
-					api={api}
-					controls={tasksRow.controls}
-					sub={tasksRow.sub}
-					title={tasksRow.title}
-					tone={"tone" in tasksRow ? tasksRow.tone : undefined}
-				/>
+				{status.runnerFileProblem ? (
+					<PanelItem
+						api={api}
+						sub={
+							<span className="break-all" role="status">
+								{status.runnerFileProblem}
+							</span>
+						}
+						title="Runner list unavailable"
+						tone="warn"
+					/>
+				) : (
+					<PanelItem
+						api={api}
+						controls={tasksRow.controls}
+						sub={tasksRow.sub}
+						title={tasksRow.title}
+						tone={"tone" in tasksRow ? tasksRow.tone : undefined}
+					/>
+				)}
 				{state.taskNotifications !== undefined && api.taskNotifications ? (
 					<SettingsRow
 						description="When a task on this Mac finishes, fails or needs your answer, unless Tedix is the window in front."

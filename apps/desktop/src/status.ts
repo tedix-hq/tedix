@@ -18,7 +18,7 @@ import {
 	sharedProfile,
 	storedLoginEnv,
 } from "./cli-profiles";
-import { readRunners, servingRunner } from "./runners-file";
+import { readRunnerFile, servingRunner } from "./runners-file";
 import { configDir, findTedix, lastLine, run } from "./shell";
 
 export interface RunnerRow {
@@ -73,6 +73,7 @@ export interface Status {
 	cliFound: boolean;
 	cliVersion: string;
 	runners: RunnerRow[];
+	runnerFileProblem?: string;
 	servingIndex?: number;
 	machineName: string;
 	machineWrite: boolean;
@@ -429,7 +430,7 @@ async function dispatcherHealthReports(
 }
 
 export async function loadStatus(): Promise<Status> {
-	const entries = readRunners();
+	const { entries, problem: runnerFileProblem } = readRunnerFile();
 	const serving = servingRunner(entries);
 	const status: Status = {
 		cliFound: true,
@@ -442,6 +443,7 @@ export async function loadStatus(): Promise<Status> {
 			enabled: entry.enabled,
 			running: false,
 		})),
+		runnerFileProblem,
 		servingIndex: serving?.index,
 		machineName:
 			serving?.machineName ??

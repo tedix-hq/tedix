@@ -20,26 +20,51 @@ export function runnersPath(): string {
 	return join(configDir(), "supervisor-runners.json");
 }
 
-function parse(text: string): Record<string, unknown>[] {
+export function readRunnerFile(path = runnersPath()): {
+	entries: RunnerEntry[];
+	problem?: string;
+} {
+	let text: string;
 	try {
-		const runners = (JSON.parse(text) as { runners?: unknown }).runners;
-		return Array.isArray(runners) ? runners : [];
-	} catch {
-		return [];
+		text = readFileSync(path, "utf8");
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "ENOENT") return { entries: [] };
+		const reason =
+			code === "EACCES" || code === "EPERM"
+				? "Permission denied."
+				: code === "EISDIR"
+					? "The path is a folder."
+					: `The file could not be opened${code ? ` (${code})` : ""}.`;
+		return { entries: [], problem: `Could not read ${path}: ${reason}` };
 	}
-}
 
-export function readRunners(): RunnerEntry[] {
-	let text = "";
+	let runners: unknown;
 	try {
-		text = readFileSync(runnersPath(), "utf8");
+		runners = (JSON.parse(text) as { runners?: unknown } | null)?.runners;
 	} catch {
-		return [];
+		return {
+			entries: [],
+			problem: `Could not read ${path}: The file is not in the expected format.`,
+		};
 	}
-	return parse(text).map((runner, index) => ({
+	if (
+		!Array.isArray(runners) ||
+		runners.some(
+			(runner) =>
+				!runner || typeof runner !== "object" || Array.isArray(runner),
+		)
+	) {
+		return {
+			entries: [],
+			problem: `Could not read ${path}: The file does not contain a valid runner list.`,
+		};
+	}
+	const entries = runners.map((runner: Record<string, unknown>, index) => ({
 		index,
-		executor: String(runner.executor ?? "?"),
-		organization: String(runner.organization ?? ""),
+		executor: typeof runner.executor === "string" ? runner.executor : "?",
+		organization:
+			typeof runner.organization === "string" ? runner.organization : "",
 		workspace:
 			typeof runner.workspace === "string" ? runner.workspace : undefined,
 		repo: typeof runner.repo === "string" ? runner.repo : undefined,
@@ -52,6 +77,11 @@ export function readRunners(): RunnerEntry[] {
 				? runner.machineWriteMode
 				: undefined,
 	}));
+	return { entries };
+}
+
+export function readRunners(): RunnerEntry[] {
+	return readRunnerFile().entries;
 }
 
 /**

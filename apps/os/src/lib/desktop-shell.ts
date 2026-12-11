@@ -187,6 +187,7 @@ export interface Status {
 	cliFound: boolean;
 	cliVersion: string;
 	runners: RunnerRow[];
+	runnerFileProblem?: string;
 	servingIndex?: number;
 	machineName: string;
 	machineWrite: boolean;

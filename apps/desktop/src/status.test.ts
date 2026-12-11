@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { readRunnerFile } from "./runners-file";
 import {
 	type DispatcherHealthReport,
 	localReporterId,
@@ -10,6 +11,38 @@ import {
 	readRunnerHealth,
 	resolveRunnerOnlineStatus,
 } from "./status";
+
+test("the runner file reports read problems while allowing first-run and empty lists", () => {
+	const dir = mkdtempSync(join(tmpdir(), "tedix-runner-file-test-"));
+	const path = join(dir, "supervisor-runners.json");
+	try {
+		assert.deepEqual(readRunnerFile(path), { entries: [] });
+
+		writeFileSync(path, '{"runners":');
+		assert.deepEqual(readRunnerFile(path), {
+			entries: [],
+			problem: `Could not read ${path}: The file is not in the expected format.`,
+		});
+
+		writeFileSync(path, '{"runners":[null]}');
+		assert.deepEqual(readRunnerFile(path), {
+			entries: [],
+			problem: `Could not read ${path}: The file does not contain a valid runner list.`,
+		});
+
+		writeFileSync(path, '{"runners":[]}');
+		assert.deepEqual(readRunnerFile(path), { entries: [] });
+
+		rmSync(path);
+		mkdirSync(path);
+		assert.deepEqual(readRunnerFile(path), {
+			entries: [],
+			problem: `Could not read ${path}: The path is a folder.`,
+		});
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 test("readActiveRuns reads live task phase and start time from receipts and ignores dead or finished runs", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "tedix-status-test-"));
