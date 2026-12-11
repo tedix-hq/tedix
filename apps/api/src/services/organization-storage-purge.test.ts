@@ -125,7 +125,6 @@ function fixture() {
 it("keeps receipts across cleanup failures, fences four stores and preserves another tenant", async () => {
 	const f = fixture();
 	vi.useFakeTimers();
-	vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
 	configureIdentityRoutingCache(f.db, f.kv, f.db);
 	await readIdentityRoutingValue(
 		f.db,
@@ -177,7 +176,7 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 		async () => ({ id: "purge-org", changed: true }),
 	);
 	expect(f.kv.put).toHaveBeenCalledTimes(puts);
-	vi.setSystemTime(new Date("2026-12-01T12:07:00Z"));
+	vi.setSystemTime(Date.now() + 420_000);
 	f.bucket.delete.mockRejectedValueOnce(new Error("R2 unavailable"));
 	await expect(
 		purgeOrganizationStorage(f.context, "purge-org"),

@@ -2,7 +2,14 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import { createDbClient, type DbClient } from "./client";
 import { createD1Facade } from "./test/d1-facade";
 import { createPGliteFacade } from "./test/pglite-facade";
@@ -31,6 +38,7 @@ import { getAppBySlugForOrg } from "./queries/apps";
 import { resolvePrincipalIdentity } from "./queries/principal-identities";
 import { readIdentityRoutingCacheVersion } from "./queries/auth-context-cache";
 import {
+	beginOrganizationStorageDeletion,
 	listIdentityRoutingCacheKeys,
 	pruneExpiredIdentityRoutingCacheKeys,
 	registerIdentityRoutingCacheKey,
@@ -57,9 +65,15 @@ async function fixture(store: "d1" | "postgres") {
 			identityRoutingCacheKeys,
 		),
 	);
-	const ledger = createDbClient(createD1Facade(ledgerSqlite));
+	const ledgerPrepare = vi.fn((text: string) => ledgerSqlite.prepare(text));
+	const ledgerBinding = createD1Facade({
+		prepare: ledgerPrepare,
+		exec: (text) => ledgerSqlite.exec(text),
+	});
+	const ledger = createDbClient(ledgerBinding);
 	cleanups.push(() => ledgerSqlite.close());
 	let db: DbClient;
+	let newCoreClient = () => db;
 	let execute: (text: string) => unknown | Promise<unknown>;
 	let queries = 0;
 	if (store === "postgres") {
@@ -67,11 +81,15 @@ async function fixture(store: "d1" | "postgres") {
 		cleanups.push(pg.close);
 		db = pg.db;
 		execute = (text) => pg.engine.exec(text);
-		for (const migration of readMigrationFiles({
+		const [baseline, ...migrations] = readMigrationFiles({
 			migrationsFolder: fileURLToPath(
 				new URL("../drizzle-pg", import.meta.url),
 			),
-		}))
+		});
+		// Load the initial schema in one call. Later migrations may contain
+		// CONCURRENTLY statements that must execute on their own.
+		await execute(baseline!.sql.join("\n"));
+		for (const migration of migrations)
 			for (const statement of migration.sql) await execute(statement);
 		const query = pg.engine.query.bind(pg.engine);
 		vi.spyOn(pg.engine, "query").mockImplementation(
@@ -106,15 +124,15 @@ async function fixture(store: "d1" | "postgres") {
 				"utf8",
 			),
 		);
-		db = createDbClient(
-			createD1Facade({
-				prepare: (text) => {
-					queries++;
-					return sqlite.prepare(text);
-				},
-				exec: (text) => sqlite.exec(text),
-			}),
-		);
+		const coreBinding = createD1Facade({
+			prepare: (text) => {
+				queries++;
+				return sqlite.prepare(text);
+			},
+			exec: (text) => sqlite.exec(text),
+		});
+		newCoreClient = () => createDbClient(coreBinding);
+		db = newCoreClient();
 	}
 	await execute(
 		"INSERT INTO organizations (id, name, slug) VALUES ('org-one', 'One', 'one'), ('org-two', 'Two', 'two')",
@@ -135,7 +153,17 @@ async function fixture(store: "d1" | "postgres") {
 			entries.set(key, value);
 		}),
 	};
-	return { db, execute, entries, kv, ledger, count: () => queries };
+	return {
+		db,
+		execute,
+		entries,
+		kv,
+		ledger,
+		ledgerPrepare,
+		newCoreClient,
+		newLedgerClient: () => createDbClient(ledgerBinding),
+		count: () => queries,
+	};
 }
 
 it("keeps live directory entries and prunes the oldest expired keys in bounded batches", async () => {
@@ -191,10 +219,83 @@ it("keeps live directory entries and prunes the oldest expired keys in bounded b
 	]);
 });
 
+it("reuses primary storage reads briefly and rejects KV hits once the purge fence is visible", async () => {
+	const { entries, kv, ledger, ledgerPrepare, newCoreClient, newLedgerClient } =
+		await fixture("d1");
+	const load = vi.fn(async () => ({ id: "org-one" }));
+	const read = () => {
+		const db = newCoreClient();
+		configureIdentityRoutingCache(db, kv, newLedgerClient());
+		return readIdentityRoutingValue(db, ["organization-id", "org-one"], load);
+	};
+	await read();
+	await read();
+	ledgerPrepare.mockClear();
+	load.mockClear();
+
+	await read();
+	expect(ledgerPrepare).not.toHaveBeenCalled();
+	expect(load).not.toHaveBeenCalled();
+
+	await beginOrganizationStorageDeletion(ledger, "org-one");
+	// KV can still contain the old entry while a purge waits out its grace period.
+	expect(entries.size).toBe(1);
+	vi.setSystemTime(Date.now() + 16_000);
+	load.mockResolvedValueOnce({ id: "source-result" });
+	kv.put.mockClear();
+	expect(await read()).toEqual({ id: "source-result" });
+	expect(kv.put).not.toHaveBeenCalled();
+});
+
+it("admits one KV fill when concurrent requests miss the same key", async () => {
+	const { kv, ledgerPrepare, newCoreClient, newLedgerClient } =
+		await fixture("d1");
+	let markStarted!: () => void;
+	let release!: () => void;
+	const started = new Promise<void>((resolve) => {
+		markStarted = resolve;
+	});
+	const released = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	kv.put.mockImplementationOnce(async () => {
+		markStarted();
+		await released;
+	});
+	const value = { id: "org-one" };
+	const read = () => {
+		const db = newCoreClient();
+		configureIdentityRoutingCache(db, kv, newLedgerClient());
+		return readIdentityRoutingValue(
+			db,
+			["organization-id", "org-one"],
+			async () => value,
+		);
+	};
+	const filling = read();
+	try {
+		await started;
+		expect(await read()).toEqual(value);
+		expect(
+			ledgerPrepare.mock.calls.filter(([sql]) =>
+				sql.startsWith('insert into "organization_storage_writes"'),
+			),
+		).toHaveLength(1);
+	} finally {
+		release();
+		await filling;
+	}
+});
+
 for (const store of ["d1", "postgres"] as const)
 	describe(store, () => {
+		let setup: Awaited<ReturnType<typeof fixture>>;
+		beforeEach(async () => {
+			setup = await fixture(store);
+		});
+
 		it("serves warm identity/routing payloads with one primary query and rejects stale revoke/downgrade facts", async () => {
-			const { db, execute, entries, kv, ledger, count } = await fixture(store);
+			const { db, execute, entries, kv, ledger, count } = setup;
 			const read = () =>
 				withIdentityRoutingSnapshot(db, async () => ({
 					key: await getApiKeyByHash(db, "hash-one"),
@@ -264,7 +365,7 @@ for (const store of ["d1", "postgres"] as const)
 		});
 
 		it("expires rotated keys, avoids caching a racing load, and fails closed when the primary fence fails", async () => {
-			const { db, execute, kv, ledger } = await fixture(store);
+			const { db, execute, kv, ledger } = setup;
 			configureIdentityRoutingCache(db, kv, ledger);
 			const expiresAt = new Date(Date.now() + 2000).toISOString();
 			await execute(

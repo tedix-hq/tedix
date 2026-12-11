@@ -105,7 +105,8 @@ export async function beginOrganizationStorageDeletion(
 		.values({
 			organizationId,
 			operationId: crypto.randomUUID(),
-			startedAt: new Date().toISOString(),
+			// Start the purge grace when D1 fences writes, even if admission queued.
+			startedAt: sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
 		})
 		.onConflictDoNothing();
 	return (

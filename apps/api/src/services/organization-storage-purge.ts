@@ -103,6 +103,7 @@ export async function purgeOrganizationStorage(
 				const kv = context.env.IDENTITY_ROUTING_KV;
 				if (!kv) throw new Error("Identity routing KV binding unavailable");
 				// v1 had no directory and all entries had a five-minute TTL. v2 never reads it.
+				// This grace also lets v2's short isolate-local read checks expire before cleanup.
 				if (Date.now() < Date.parse(fence.startedAt) + 360_000)
 					throw new Error(
 						"Waiting for legacy identity-routing KV entries to expire; retry cleanup after six minutes",

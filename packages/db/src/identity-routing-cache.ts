@@ -5,6 +5,7 @@ import {
 	registerIdentityRoutingCacheKey,
 	withOrganizationStorageWrite,
 } from "./queries/deletion-inventory";
+import { getD1BindingKey } from "./slow-query";
 
 /** KV contains payloads; the uncached primary generation remains the authority. */
 export interface IdentityRoutingKv {
@@ -18,9 +19,19 @@ export interface IdentityRoutingKv {
 
 const bindings = new WeakMap<
 	DbQueryClient,
-	{ kv: IdentityRoutingKv; ledger: DbQueryClient }
+	{
+		kv: IdentityRoutingKv;
+		ledger: DbQueryClient;
+		readAllowedUntil: Map<string, number>;
+		filling: Set<string>;
+	}
 >();
+// Core clients are request-scoped. Share only plain state through stable binding identities.
+const storageReads = new WeakMap<object, Map<string, number>>();
+const cacheFills = new WeakMap<IdentityRoutingKv, Set<string>>();
 const TTL_SECONDS = 300;
+const STORAGE_READ_TTL_MS = 15_000;
+const MAX_STORAGE_READ_ENTRIES = 1_024;
 const snapshots = new AsyncLocalStorage<{
 	db: DbQueryClient;
 	version?: Promise<string | undefined>;
@@ -46,11 +57,49 @@ export function configureIdentityRoutingCache(
 	kv: IdentityRoutingKv | undefined,
 	ledger: DbQueryClient = db,
 ) {
-	if (kv) bindings.set(db, { kv, ledger });
+	if (!kv) return;
+	const ledgerKey = getD1BindingKey(ledger.$client);
+	let readAllowedUntil = storageReads.get(ledgerKey);
+	if (!readAllowedUntil) {
+		readAllowedUntil = new Map();
+		storageReads.set(ledgerKey, readAllowedUntil);
+	}
+	let filling = cacheFills.get(kv);
+	if (!filling) {
+		filling = new Set();
+		cacheFills.set(kv, filling);
+	}
+	bindings.set(db, { kv, ledger, readAllowedUntil, filling });
 }
 
 export function identityRoutingCacheConfigured(db: DbQueryClient) {
 	return bindings.has(db);
+}
+
+/** Applies only to KV reads. The purge's six-minute KV grace outlasts this TTL. */
+async function storageReadDeadline(
+	ledger: DbQueryClient,
+	readAllowedUntil: Map<string, number>,
+	owner: string,
+) {
+	const now = Date.now();
+	const cached = readAllowedUntil.get(owner);
+	if (cached === 0 || (cached !== undefined && cached > now)) return cached;
+
+	// Anchor freshness before the primary query so a delayed result cannot
+	// extend the time during which a pre-fence observation can be reused.
+	const deleted = await isOrganizationStorageDeleted(ledger, owner);
+	const deadline =
+		deleted || readAllowedUntil.get(owner) === 0
+			? 0
+			: now + STORAGE_READ_TTL_MS;
+	readAllowedUntil.delete(owner);
+	readAllowedUntil.set(owner, deadline);
+	if (readAllowedUntil.size > MAX_STORAGE_READ_ENTRIES) {
+		const oldest = readAllowedUntil.keys().next();
+		if (!oldest.done) readAllowedUntil.delete(oldest.value);
+	}
+	return deadline;
 }
 
 export async function readIdentityRoutingValue<T>(
@@ -61,7 +110,7 @@ export async function readIdentityRoutingValue<T>(
 ): Promise<T> {
 	const binding = bindings.get(db);
 	if (!binding) return load();
-	const { kv, ledger } = binding;
+	const { kv, ledger, readAllowedUntil, filling } = binding;
 	const snapshot = snapshots.getStore();
 	const version =
 		snapshot?.db === db
@@ -91,17 +140,22 @@ export async function readIdentityRoutingValue<T>(
 				entry.version === version &&
 				Array.isArray(entry.owners) &&
 				entry.owners.length > 0 &&
-				!(
-					await Promise.all(
-						entry.owners.map((owner) =>
-							isOrganizationStorageDeleted(ledger, owner),
-						),
-					)
-				).some(Boolean) &&
 				entry.expiresAt > Date.now() &&
 				(valueExpiresAt?.(entry.value) ?? Infinity) > Date.now()
-			)
-				return entry.value;
+			) {
+				const deadlines = await Promise.all(
+					entry.owners.map((owner) =>
+						storageReadDeadline(ledger, readAllowedUntil, owner),
+					),
+				);
+				const now = Date.now();
+				if (
+					deadlines.every((deadline) => deadline > now) &&
+					entry.expiresAt > now &&
+					(valueExpiresAt?.(entry.value) ?? Infinity) > now
+				)
+					return entry.value;
+			}
 		} catch {
 			/* A malformed cache value is a miss, never authority. */
 		}
@@ -111,7 +165,8 @@ export async function readIdentityRoutingValue<T>(
 		value !== undefined &&
 		value !== null &&
 		(valueExpiresAt?.(value) ?? Infinity) > Date.now() &&
-		(await readVersion(db)) === version
+		(await readVersion(db)) === version &&
+		!filling.has(key)
 	) {
 		const expiration = Math.ceil(Date.now() / 1000) + TTL_SECONDS;
 		// Eventual KV visibility can cause repeated fills for the same key.
@@ -144,7 +199,16 @@ export async function readIdentityRoutingValue<T>(
 					await put(index + 1);
 				});
 			};
-			await put(0).catch(() => {});
+			// A concurrent miss can use its source result without repeating
+			// admission or awaiting I/O owned by another Worker request.
+			filling.add(key);
+			try {
+				await put(0);
+			} catch {
+				// Cache fills are optional.
+			} finally {
+				filling.delete(key);
+			}
 		}
 	}
 	return value;

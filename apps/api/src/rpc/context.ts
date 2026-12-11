@@ -44,6 +44,7 @@ import {
 	D1_BOOKMARK_HEADER,
 	getLogStores,
 } from "@tedix/db/client";
+import { createDbQueryClient } from "@tedix/db/query-client";
 
 /**
  * Read-only procedures on the per-agent-call path whose first query may go to
@@ -306,7 +307,8 @@ export function createContext(
 				configureIdentityRoutingCache(
 					db,
 					env.IDENTITY_ROUTING_KV,
-					createDbSession(env.DB, null, "first-primary").db,
+					// Every fence refresh needs the primary, including after the first read.
+					createDbQueryClient(env.DB),
 				);
 			}
 			if (!getLogStores(db)) {
