@@ -27,7 +27,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { type ReactNode, type Ref, useState } from "react";
+import { type ComponentProps, type ReactNode, type Ref, useState } from "react";
 import * as z from "zod";
 import { WorkItemDescription } from "@/components/work-item-description";
 import {
@@ -38,6 +38,7 @@ import { WorkItemCommentComposer } from "@/components/work-item-comment-composer
 import { WorkHandInSendBack } from "@/components/work-hand-in-send-back";
 import { WorkRequestCheck } from "@/components/work-request-check";
 import { WorkItemEscalatedReviewDecision } from "@/components/work-item-escalated-review";
+import { WorkItemFilingUndo } from "@/components/work-item-filing-undo";
 import { WorkItemRunSection } from "@/components/work-item-run-section";
 import { WorkItemRulesSection } from "@/components/work-item-rules-section";
 import { WorkItemSpecificationEditor } from "@/components/work-item-specification-editor";
@@ -180,6 +181,7 @@ function WorkItemReadOnlyLedgers({
 	evidenceRetrying,
 	evidenceControls,
 	events,
+	filingUndoItem,
 	workItemId,
 	repositoryWorkspaceId,
 	principalNames,
@@ -188,6 +190,10 @@ function WorkItemReadOnlyLedgers({
 }: {
 	/** `type:id` to display name; tooltips show the name, never the raw id. */
 	principalNames?: PrincipalNames;
+	/** Set when the viewer may undo a filing change now (owner/admin, open Work, no live run). */
+	filingUndoItem?: ComponentProps<typeof WorkItemFilingUndo>["item"] & {
+		projectId: string | null;
+	};
 	repositoryWorkspaceId?: string;
 	workItemId: string;
 	focusAttemptId?: string;
@@ -237,6 +243,22 @@ function WorkItemReadOnlyLedgers({
 	useOsFormattingPreferences();
 	const eventActorName = (type: string, id: string) =>
 		workPrincipalTooltip(type, id, principalNames);
+	// Only the newest project move can be undone, and only while the item still
+	// sits where that move put it; events arrive newest first or last, so pick by time.
+	const newestMove = events
+		.filter(
+			(event) =>
+				event.eventType === "work.specification_updated" &&
+				isRecord(event.payload?.projectMove),
+		)
+		.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))[0];
+	const move = newestMove?.payload?.projectMove as
+		| { from: string | null; to: string | null }
+		| undefined;
+	const undoEventId =
+		filingUndoItem && move && move.to === filingUndoItem.projectId
+			? newestMove?.id
+			: undefined;
 	return (
 		<>
 			<SectionCollection
@@ -378,6 +400,12 @@ function WorkItemReadOnlyLedgers({
 									{sentenceCase(event.eventType.replaceAll(".", "_"))}
 								</Text>
 								<WorkProposalVerdictEventDetails payload={event.payload} />
+								{filingUndoItem && move && event.id === undoEventId ? (
+									<WorkItemFilingUndo
+										item={filingUndoItem}
+										restoreProjectId={move.from}
+									/>
+								) : null}
 								{event.payload &&
 								isRecord(event.payload.priority) &&
 								typeof event.payload.priority.to === "string" ? (
@@ -1671,6 +1699,14 @@ export function WorkItemPage({
 	});
 	const latestAttempt = latestAttempts.data?.data[0];
 	const hasActiveAttempt = isLiveAttempt(latestAttempt);
+	const operatorRole = useOsOperationalContext().data?.authority?.role;
+	const canUndoFiling =
+		(operatorRole === "owner" || operatorRole === "admin") &&
+		item != null &&
+		item.disposition !== "completed" &&
+		item.disposition !== "cancelled" &&
+		!hasActiveAttempt &&
+		!(attempts.data?.data ?? []).some((attempt) => isLiveAttempt(attempt));
 	const isCheckItem = item?.metadata?.reviewStep === "check";
 	const awaitsApproval =
 		Boolean(item?.handedInAt) && item?.reviewPolicy === "approval";
@@ -2070,6 +2106,7 @@ export function WorkItemPage({
 								/>
 							}
 							events={events.data?.events ?? []}
+							filingUndoItem={canUndoFiling ? { ...item } : undefined}
 						/>
 					</div>
 				</CollapsibleDefaultContent>
