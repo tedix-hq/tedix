@@ -2578,6 +2578,19 @@ export const workExternalPrincipalsQueryOptions = (organizationId: string) =>
 		input: { organizationId, limit: 100 },
 	});
 
+export const externalAgentPrincipalStatusPagesQueryOptions = (
+	organizationId: string,
+) =>
+	osQuery.externalAgentIdentity.listPrincipalStatusPage.infiniteOptions({
+		input: (afterKey: string | undefined) => ({
+			organizationId,
+			afterKey,
+			limit: 100,
+		}),
+		initialPageParam: undefined as string | undefined,
+		getNextPageParam: (page) => page.nextAfterKey ?? undefined,
+	});
+
 /** Sessions of one external agent; owner/admin only, newest first by the API. */
 export const externalAgentSessionsQueryOptions = (
 	organizationId: string,

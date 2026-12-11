@@ -21,6 +21,11 @@ const connectionsApi = vi.hoisted(() => ({ getUserConnections: vi.fn() }));
 const analyticsApi = vi.hoisted(() => ({
 	getExternalAgentValidationSlo: vi.fn(),
 }));
+const externalAgentIdentityApi = vi.hoisted(() => ({
+	listPrincipals: vi.fn(async () => []),
+	listPrincipalStatusPage: vi.fn(),
+	setPrincipalStatus: vi.fn(),
+}));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -47,10 +52,7 @@ vi.mock("@/lib/api", () => ({
 				list: vi.fn(async () => ({ items: [], truncated: false })),
 			},
 		},
-		externalAgentIdentity: {
-			listPrincipals: vi.fn(async () => []),
-			setPrincipalStatus: vi.fn(),
-		},
+		externalAgentIdentity: externalAgentIdentityApi,
 		projects: { list: vi.fn(async () => ({ data: [] })) },
 	},
 }));
@@ -141,6 +143,8 @@ describe("SettingsPage", () => {
 			runtimeEntitlementsApi.get,
 			connectionsApi.getUserConnections,
 			analyticsApi.getExternalAgentValidationSlo,
+			externalAgentIdentityApi.listPrincipalStatusPage,
+			externalAgentIdentityApi.setPrincipalStatus,
 		]) {
 			fn.mockReset();
 		}
@@ -220,6 +224,87 @@ describe("SettingsPage", () => {
 			expect(from).toBe(start.toISOString());
 		},
 	);
+
+	it("lets an admin suspend and reactivate an agent on a later page", async () => {
+		const getContext = userSettingsApi.getContext.getMockImplementation()!;
+		const context = await getContext();
+		userSettingsApi.getContext.mockResolvedValue({
+			...context,
+			authority: { ...context.authority, role: "admin" },
+		});
+		analyticsApi.getExternalAgentValidationSlo.mockResolvedValue({
+			status: "no_data",
+			configured: true,
+			hasData: false,
+		});
+		const first = { id: "first", key: "agent-100", displayName: "First agent" };
+		const last = { id: "last", key: "agent-101", displayName: "Later agent" };
+		let status = "active";
+		externalAgentIdentityApi.listPrincipalStatusPage.mockImplementation(
+			async ({ afterKey }) =>
+				afterKey === first.key
+					? { items: [{ ...last, status }], nextAfterKey: null }
+					: {
+							items: [{ ...first, status: "active" }],
+							nextAfterKey: first.key,
+						},
+		);
+		externalAgentIdentityApi.setPrincipalStatus.mockImplementation(
+			async (input) => {
+				status = input.status;
+				return { ...last, status };
+			},
+		);
+
+		const container = render("connected-agents");
+		const action = (label: string) =>
+			container.querySelector<HTMLButtonElement>(
+				`button[aria-label="${label}"]`,
+			);
+		await vi.waitFor(async () => {
+			await flush();
+			expect(action("Suspend First agent")).toBeTruthy();
+		});
+		expect(action("Suspend Later agent")).toBeNull();
+		const more = [...container.querySelectorAll("button")].find(
+			(button) => button.textContent?.trim() === "Load more agents",
+		);
+		expect(more).toBeTruthy();
+		await act(async () => more!.click());
+		await vi.waitFor(async () => {
+			await flush();
+			expect(action("Suspend Later agent")).toBeTruthy();
+		});
+		expect(action("Suspend First agent")).toBeTruthy();
+
+		for (const [label, expectedStatus, badge, nextLabel] of [
+			["Suspend", "suspended", "Suspended", "Reactivate"],
+			["Reactivate", "active", "Active", "Suspend"],
+		]) {
+			await act(async () => action(`${label} Later agent`)!.click());
+			const confirm = [
+				...document.querySelectorAll<HTMLButtonElement>(
+					'[role="alertdialog"] button',
+				),
+			].find((button) => button.textContent?.trim() === label);
+			expect(confirm).toBeTruthy();
+			await act(async () => confirm!.click());
+			await vi.waitFor(async () => {
+				await flush();
+				const button = action(`${nextLabel} Later agent`);
+				expect(
+					button?.closest('[data-slot="setting-row"]')?.textContent,
+				).toContain(badge);
+			});
+			expect(
+				externalAgentIdentityApi.setPrincipalStatus.mock.lastCall?.[0],
+			).toEqual({
+				organizationId: context.organization.id,
+				principalId: last.id,
+				status: expectedStatus,
+			});
+		}
+	});
 
 	it("explains a lost compare-and-swap instead of silently retrying it", async () => {
 		userSettingsApi.getPreferences.mockResolvedValue({

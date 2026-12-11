@@ -522,6 +522,32 @@ export async function renameExternalAgentPrincipal(
 	return row;
 }
 
+/** Page by the immutable, unique key within an organization. */
+export function listExternalAgentPrincipalStatuses(
+	db: DbQueryClient,
+	params: { organizationId: string; afterKey?: string; limit: number },
+) {
+	const principals = coreTable(db, d1ExternalAgentPrincipals);
+	return db
+		.select({
+			id: principals.id,
+			key: principals.key,
+			displayName: principals.displayName,
+			status: principals.status,
+		})
+		.from(principals)
+		.where(
+			and(
+				eq(principals.organizationId, params.organizationId),
+				params.afterKey === undefined
+					? undefined
+					: gt(principals.key, params.afterKey),
+			),
+		)
+		.orderBy(principals.key)
+		.limit(params.limit);
+}
+
 export async function listExternalAgentPrincipals(
 	db: DbClient,
 	params: { organizationId: string; limit?: number },

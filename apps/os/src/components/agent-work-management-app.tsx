@@ -142,7 +142,7 @@ function GrantControl({
 			setConfirmingDisable(false);
 			setReason("");
 			await cache.invalidateQueries({
-				queryKey: osQuery.externalAgentIdentity.listPrincipals.key(),
+				queryKey: osQuery.externalAgentIdentity.key(),
 			});
 		},
 	});

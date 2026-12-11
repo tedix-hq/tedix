@@ -85,6 +85,7 @@ import {
 	getExternalAgentPrincipalByKey,
 	getExternalAgentPrincipalByCredential,
 	listExternalAgentPrincipals,
+	listExternalAgentPrincipalStatuses,
 	rebindExternalAgentM2mCredential,
 	renameExternalAgentPrincipal,
 	setExternalAgentWorkManagement,
@@ -2545,6 +2546,24 @@ const listPrincipals = authed.listPrincipals.handler(
 	},
 );
 
+const listPrincipalStatusPage = authed.listPrincipalStatusPage.handler(
+	async ({ input, context }) => {
+		const organizationId = requireOrganization(context, input.organizationId);
+		requireGovernance(context);
+		const rows = await listExternalAgentPrincipalStatuses(context.db, {
+			organizationId,
+			afterKey: input.afterKey,
+			limit: input.limit + 1,
+		});
+		const items = rows.slice(0, input.limit);
+		return {
+			items,
+			nextAfterKey:
+				rows.length > input.limit ? (items.at(-1)?.key ?? null) : null,
+		};
+	},
+);
+
 const listSessions = authed.listSessions.handler(async ({ input, context }) => {
 	const organizationId = requireOrganization(context, input.organizationId);
 	requireGovernance(context);
@@ -2589,6 +2608,7 @@ export const externalAgentIdentityContractRouter = identityOs.router({
 	remediateReview,
 	getContextualReputation,
 	listPrincipals,
+	listPrincipalStatusPage,
 	listSessions,
 	listStaleKnowledgeSessions,
 });

@@ -1,4 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useState } from "react";
 import type * as z from "zod";
 import type { ExternalAgentPrincipalStatusSchema } from "@tedix/api-contract/schemas/external-agent-identity";
@@ -11,9 +15,9 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadingArea } from "@/components/loading-area";
 import { errorMessage } from "@/lib/orpc-error";
 import {
+	externalAgentPrincipalStatusPagesQueryOptions,
 	osQuery,
 	setExternalAgentPrincipalStatusMutationOptions,
-	workExternalPrincipalsQueryOptions,
 } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
@@ -59,8 +63,8 @@ export function AgentIdentityStatusApp({
 	const authorized =
 		context.data?.organization.id === organizationId &&
 		["owner", "admin"].includes(context.data.authority.role ?? "");
-	const principals = useQuery({
-		...workExternalPrincipalsQueryOptions(organizationId),
+	const principals = useInfiniteQuery({
+		...externalAgentPrincipalStatusPagesQueryOptions(organizationId),
 		enabled: authorized,
 	});
 	const cache = useQueryClient();
@@ -74,12 +78,13 @@ export function AgentIdentityStatusApp({
 		onSuccess: async () => {
 			setPending(null);
 			await cache.invalidateQueries({
-				queryKey: osQuery.externalAgentIdentity.listPrincipals.key(),
+				queryKey: osQuery.externalAgentIdentity.key(),
 			});
 		},
 	});
 	if (!authorized) return null;
 	const confirm = pending ? CHANGES[pending.status] : null;
+	const rows = principals.data?.pages.flatMap((page) => page.items) ?? [];
 	return (
 		<SettingsSection
 			heading="Agent status"
@@ -92,21 +97,26 @@ export function AgentIdentityStatusApp({
 					<Button
 						size="sm"
 						variant="secondary"
-						onClick={() => void principals.refetch()}
+						disabled={principals.isFetching}
+						onClick={() =>
+							void (principals.isFetchNextPageError
+								? principals.fetchNextPage()
+								: principals.refetch())
+						}
 					>
 						Retry
 					</Button>
 				</Text>
 			)}
 			{principals.isPending && <LoadingArea label="Loading agents" />}
-			{principals.data?.length === 0 && (
+			{principals.data && !principals.error && rows.length === 0 && (
 				<Text as="p" tone="secondary">
 					No connected agents.
 				</Text>
 			)}
-			{!!principals.data?.length && (
+			{rows.length > 0 && (
 				<SettingsRows>
-					{principals.data.map((principal) => {
+					{rows.map((principal) => {
 						const actions: Status[] =
 							principal.status === "active"
 								? ["suspended", "retired"]
@@ -148,6 +158,19 @@ export function AgentIdentityStatusApp({
 						);
 					})}
 				</SettingsRows>
+			)}
+			{principals.hasNextPage && !principals.isFetchNextPageError && (
+				<div>
+					<Button
+						variant="secondary"
+						disabled={principals.isFetching}
+						onClick={() => void principals.fetchNextPage()}
+					>
+						{principals.isFetchingNextPage
+							? "Loading agents…"
+							: "Load more agents"}
+					</Button>
+				</div>
 			)}
 			<ConfirmDialog
 				open={pending !== null}

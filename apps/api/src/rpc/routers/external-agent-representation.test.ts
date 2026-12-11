@@ -340,6 +340,51 @@ describe("represented external-agent principal", () => {
 			),
 		).toBe(true);
 	});
+	it("pages through every principal status in the admin's organization", async () => {
+		const insert = sqlite.prepare(
+			`INSERT INTO external_agent_principals
+			(id, organization_id, key, display_name, credential_binding_type,
+			 credential_binding_id, created_by_type, created_by_id, created_at, updated_at)
+			VALUES (?, ?, ?, ?, 'github_actions_oidc', ?, 'user', 'fixture-admin', ?6, ?6)`,
+		);
+		const keys = Array.from(
+			{ length: 101 },
+			(_, i) => `agent-${String(i + 1).padStart(3, "0")}`,
+		);
+		for (const key of keys) {
+			insert.run(crypto.randomUUID(), ORG, key, key, key, NOW);
+		}
+		insert.run(
+			crypto.randomUUID(),
+			OTHER,
+			"agent-100-extra",
+			"Other",
+			"other",
+			NOW,
+		);
+
+		const request = { organizationId: ORG, limit: 100 };
+		const first = await client().listPrincipalStatusPage(request);
+		expect(first.items.map((row) => row.key)).toEqual(keys.slice(0, 100));
+		expect(first.nextAfterKey).toBe("agent-100");
+		const nextRequest = { ...request, afterKey: first.nextAfterKey! };
+		const second = await client().listPrincipalStatusPage(nextRequest);
+		expect(second.items.map((row) => row.key)).toEqual(["agent-101"]);
+		expect(second.nextAfterKey).toBeNull();
+		await expect(
+			client("member").listPrincipalStatusPage(nextRequest),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			client("admin", true).listPrincipalStatusPage(nextRequest),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			client().listPrincipalStatusPage({
+				...nextRequest,
+				organizationId: OTHER,
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
+
 	it("grants no represented user's governance authority to an agent", async () => {
 		sqlite.exec("UPDATE organization_members SET role='owner'");
 		await client().createPrincipal(input());

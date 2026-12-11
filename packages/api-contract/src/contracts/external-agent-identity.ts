@@ -562,6 +562,33 @@ export const externalAgentIdentityContract = oc
 			)
 			.output(z.array(ExternalAgentPrincipalSummarySchema)),
 
+		listPrincipalStatusPage: oc
+			.route({
+				method: "GET",
+				path: "/principals/status-page",
+				summary: "Page through external-agent principal statuses",
+			})
+			.input(
+				z.strictObject({
+					organizationId: OrganizationIdSchema,
+					afterKey: ExternalAgentPrincipalSchema.shape.key.optional(),
+					limit: z.number().int().min(1).max(100).default(100),
+				}),
+			)
+			.output(
+				z.object({
+					items: z.array(
+						ExternalAgentPrincipalSchema.pick({
+							id: true,
+							key: true,
+							displayName: true,
+							status: true,
+						}),
+					),
+					nextAfterKey: ExternalAgentPrincipalSchema.shape.key.nullable(),
+				}),
+			),
+
 		listSessions: oc
 			.route({
 				method: "GET",
