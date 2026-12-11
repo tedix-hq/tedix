@@ -37,6 +37,7 @@ import { errorMessage } from "@/lib/orpc-error";
 import {
 	formatDateTime,
 	formatDurationBetween,
+	formatDurationMs,
 	relativeTime,
 } from "@/lib/time";
 import {
@@ -157,7 +158,9 @@ function RunHeader({
 			"Elapsed",
 			seconds === null
 				? undefined
-				: `${Math.floor(seconds / 60)}m ${seconds % 60}s`,
+				: seconds < 3600
+					? `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+					: formatDurationMs(seconds * 1000),
 			start === undefined ? undefined : (
 				<>
 					<span>Started {formatRunTime(start)}</span>

@@ -180,6 +180,34 @@ it("shows the latest step's exact time when its live header fact is focused", as
 	}
 });
 
+it("shows hours and minutes in Elapsed for a long running attempt", async () => {
+	const now = vi
+		.spyOn(Date, "now")
+		.mockReturnValue(START + 187 * 60_000 + 4_000);
+	useRun.mockReturnValue({
+		run: run(),
+		attempts: [],
+		send: {},
+		stop: {},
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	try {
+		await act(async () =>
+			root.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
+		);
+		const elapsed = Array.from(host.querySelectorAll("dt")).find(
+			(label) => label.textContent === "Elapsed",
+		);
+		expect(elapsed?.nextElementSibling?.textContent).toBe("3h 7m");
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+		now.mockRestore();
+	}
+});
+
 it("labels earlier runs with the run outcome and elapsed time", async () => {
 	const attempt = {
 		id: ATTEMPT_ID,
