@@ -8,7 +8,10 @@ import {
 	failRunningAppCatalogSyncLog,
 } from "@tedix/db/queries/catalog/sync-logs";
 import { catalogSyncTerminalFailure } from "../../../lib/catalog-sync-recovery";
-import { catalogListCache } from "../../../lib/catalog-list-cache";
+import {
+	catalogDetailCache,
+	catalogListCache,
+} from "../../../lib/catalog-cache";
 import { AUTHZ } from "../../orpc";
 import { countAutoSyncBaseApps } from "@tedix/db/queries/apps";
 import {
@@ -292,6 +295,9 @@ export const getBySlugCatalog = fleetCatalogOs.getBySlug
 	.handler(async ({ input, context }) => {
 		const { db } = context;
 		const { slug } = input;
+		const cache = catalogDetailCache(context, slug);
+		const hit = await cache?.match();
+		if (hit) return hit;
 		const feedKey = catalogFeedKey(context.env.CATALOG_FEED_NAME);
 		const result = await getCatalogAppBySlugWithRelations(db, slug);
 		if (!result || result.status === "SUPPRESSED") {
@@ -339,7 +345,7 @@ export const getBySlugCatalog = fleetCatalogOs.getBySlug
 		// Map to detail schema with relations
 		// Unpack JSON blob columns (systemHints, healthData, scores, mcpMetadata,
 		// richContent, firstSeen) back into flat API response fields
-		return {
+		const detail = {
 			// Identity
 			id: result.id,
 			slug: result.slug,
@@ -508,6 +514,19 @@ export const getBySlugCatalog = fleetCatalogOs.getBySlug
 				lastSeenAt: skill.lastSeenAt,
 			})),
 		};
+		// Detail can also resolve apps that are outside the public browse catalog.
+		if (
+			cache &&
+			result.isDiscoverable &&
+			result.status === "ENABLED" &&
+			result.reviewStatus === "RELEASED" &&
+			(result.developerType === "TRUSTED_PARTNER" ||
+				result.developerType === "OAI" ||
+				result.developerType === "THIRD_PARTY")
+		) {
+			cache.put(detail);
+		}
+		return detail;
 	});
 
 /**

@@ -16,6 +16,7 @@ import type {
 } from "@tedix/api-contract/schemas/catalog";
 import {
 	EMPTY_TOOL_INPUT_SCHEMA,
+	type ToolInputJsonSchema,
 	ToolInputJsonSchemaSchema,
 	type ToolJsonSchema,
 	ToolJsonSchemaSchema,
@@ -137,7 +138,7 @@ export async function requireOpenApiImportAccess(
 	}
 }
 
-export function normalizeToolJsonSchema(schema: unknown): ToolJsonSchema {
+export function normalizeToolJsonSchema(schema: unknown): ToolInputJsonSchema {
 	const parsed = ToolInputJsonSchemaSchema.safeParse(schema);
 	return parsed.success ? parsed.data : EMPTY_TOOL_INPUT_SCHEMA;
 }

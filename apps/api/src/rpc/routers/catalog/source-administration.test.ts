@@ -5,6 +5,7 @@ import { createDbClient } from "@tedix/db/client";
 import { getCatalogAppById } from "@tedix/db/queries/catalog/get-app";
 import { getCatalogMcpTools } from "@tedix/db/queries/catalog/mcp-tools";
 import { getCatalogStoreListings } from "@tedix/db/queries/catalog/store-listings";
+import { apps } from "@tedix/db/schema/apps";
 import {
 	appCatalog,
 	appCatalogChanges,
@@ -12,6 +13,7 @@ import {
 	appCatalogMcpPrompts,
 	appCatalogMcpResources,
 	appCatalogMcpResourceTemplates,
+	appCatalogMcpSkills,
 	appCatalogMcpTools,
 	appCatalogStoreListings,
 } from "@tedix/db/schema/catalog";
@@ -25,6 +27,7 @@ import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-
 import {
 	createBaseAppFromCatalogProcedure,
 	createFromEndpointCatalog,
+	getBySlugRoute,
 } from "./source-administration";
 
 vi.mock("../../../lib/mcp-client", async (load) => ({
@@ -39,7 +42,7 @@ vi.mock("../../../services/tool-review-approvals", () => ({
 	ensurePendingToolReviewApprovals: vi.fn(),
 }));
 
-function setup() {
+function setup({ detail = false } = {}) {
 	const sqlite = new DatabaseSync(":memory:");
 	onTestFinished(() => sqlite.close());
 	sqlite.exec(
@@ -52,6 +55,7 @@ function setup() {
 			appCatalogMcpResourceTemplates,
 			appCatalogMcpPrompts,
 			appCatalogHealthHistory,
+			...(detail ? [apps, appCatalogMcpSkills] : []),
 		),
 	);
 	const binding = createD1Facade(sqlite);
@@ -280,4 +284,101 @@ it("opens tool review for a new base app only when not a dry run", async () => {
 		appId: app.id,
 		appName: app.name,
 	});
+});
+
+it("reuses public catalog details only after the request passes authorization", async () => {
+	const { db, binding } = setup({ detail: true });
+	const timestamp = "2026-01-01T00:00:00.000Z";
+	await db.insert(appCatalog).values([
+		{
+			id: "catalog-public",
+			slug: "example",
+			name: "Example",
+			connectorType: "MCP",
+			lastSyncedAt: timestamp,
+			developerType: "THIRD_PARTY",
+			reviewStatus: "RELEASED",
+		},
+		{
+			id: "catalog-unlisted",
+			slug: "unlisted",
+			name: "Unlisted",
+			connectorType: "MCP",
+			lastSyncedAt: timestamp,
+			isDiscoverable: false,
+		},
+	]);
+	await db.insert(appCatalogMcpTools).values({
+		id: "example-tool",
+		catalogAppId: "catalog-public",
+		toolName: "list_examples",
+		detectedAt: timestamp,
+		lastSeenAt: timestamp,
+	});
+
+	const entries = new Map<string, Response>();
+	const put = vi.fn(async (request: Request, response: Response) => {
+		entries.set(request.url, response);
+	});
+	const match = vi.fn(async (request: Request) =>
+		entries.get(request.url)?.clone(),
+	);
+	vi.stubGlobal("caches", { default: { match, put } });
+	onTestFinished(() => vi.unstubAllGlobals());
+	const pending: Promise<unknown>[] = [];
+	const context = {
+		db,
+		env: {
+			ENVIRONMENT: "test",
+			TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+			DB: binding,
+			CF_VERSION_METADATA: { id: "test-version" },
+		},
+		url: new URL("https://api.example.test/rpc/catalog/getBySlug"),
+		waitUntil: (promise: Promise<unknown>) => pending.push(promise),
+	} as BaseContext;
+	const headers = new Headers({
+		"X-Service-Binding": "true",
+		"X-Tedix-Tedi-Scopes": "apps:read",
+	});
+	const get = createRouterClient(getBySlugRoute, {
+		context: {
+			...context,
+			headers,
+		},
+	});
+	const fresh = await get({ slug: "example" });
+	await Promise.all(pending);
+	expect(fresh).toMatchObject({
+		id: "catalog-public",
+		tools: [{ toolName: "list_examples" }],
+	});
+	expect(put).toHaveBeenCalledTimes(1);
+	expect(put.mock.calls[0]?.[1].headers.get("Cache-Control")).toBe(
+		"public, max-age=60",
+	);
+
+	const anonymous = createRouterClient(getBySlugRoute, {
+		context: { ...context, headers: new Headers() },
+	});
+	await expect(anonymous({ slug: "example" })).rejects.toMatchObject({
+		code: "UNAUTHORIZED",
+	});
+	expect(match).toHaveBeenCalledTimes(1);
+
+	await expect(get({ slug: "unlisted" })).resolves.toMatchObject({
+		id: "catalog-unlisted",
+	});
+	await expect(get({ slug: "missing" })).resolves.toBeNull();
+	expect(put).toHaveBeenCalledTimes(1);
+
+	// Drop the database path to prove the second public read uses the cache.
+	const cached = createRouterClient(getBySlugRoute, {
+		context: {
+			...context,
+			db: {} as BaseContext["db"],
+			headers,
+		},
+	});
+	await expect(cached({ slug: "example" })).resolves.toEqual(fresh);
 });
