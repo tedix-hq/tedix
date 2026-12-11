@@ -1,16 +1,1 @@
-{
-	"packages/cli/src/lane-agent.ts": [
-		"laneAgentExecutable > switch (executor) > case \"claude-code\" @ /Program.body[laneAgentExecutable]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
-		"laneAgentExecutable > switch (executor) > case \"codex\" @ /Program.body[laneAgentExecutable]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
-		"laneAgentExecutable > switch (executor) > case \"cursor\" @ /Program.body[laneAgentExecutable]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
-		"laneAgentExecutable > switch (executor) > case \"opencode\" @ /Program.body[laneAgentExecutable]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
-		"prepareLaneAgent > adapter > executor === \"claude-code\" @ /Program.body[prepareLaneAgent]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[adapter]/VariableDeclarator.init/ConditionalExpression.alternate(executor === \"codex\")/ConditionalExpression.test",
-		"prepareLaneAgent > adapter > executor === \"codex\" @ /Program.body[prepareLaneAgent]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[adapter]/VariableDeclarator.init/ConditionalExpression.test",
-		"prepareLaneAgent > adapter > executor === \"cursor\" @ /Program.body[prepareLaneAgent]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[adapter]/VariableDeclarator.init/ConditionalExpression.alternate(executor === \"codex\")/ConditionalExpression.alternate(executor === \"claude-code\")/ConditionalExpression.alternate(executor === \"opencode\")/ConditionalExpression.test",
-		"prepareLaneAgent > adapter > executor === \"opencode\" @ /Program.body[prepareLaneAgent]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[adapter]/VariableDeclarator.init/ConditionalExpression.alternate(executor === \"codex\")/ConditionalExpression.alternate(executor === \"claude-code\")/ConditionalExpression.test"
-	],
-	"packages/cli/src/lane-executor-probe.ts": [
-		"executorBinary > executor === \"antigravity\" @ /Program.body[executorBinary]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
-		"executorBinary > executor === \"cursor\" @ /Program.body[executorBinary]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test"
-	]
-}
+{}

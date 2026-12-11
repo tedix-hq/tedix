@@ -3,6 +3,7 @@ import { currentExecutorName } from "@tedix/api-contract/utils/legacy-executor-n
 import { randomUUID } from "node:crypto";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";
 import { antigravityCommand } from "./antigravity-config";
+import { cursorCommand } from "./cursor-config";
 import { createDevinLaneThread } from "./devin-lane-thread";
 import localExecutorModels from "./local-executor-models.json";
 import type { AgentStepParser } from "./lane-step-parsers";
@@ -63,6 +64,8 @@ interface SupervisorResume {
 }
 
 export interface AgentTraits {
+	/** Local command resolution and whether the lane starts it through AgentAdapter. */
+	program?: { resolve: () => string; nativeAdapter?: true };
 	/** Model provider recorded in telemetry when the route names none. */
 	provider?: string;
 	/** Corresponding T3 driver and standalone read-only plan-usage protocol. */
@@ -351,6 +354,7 @@ const DEFAULTS: AgentTraits = {
 
 const TRAITS: Record<string, Partial<AgentTraits>> = {
 	codex: {
+		program: { resolve: () => "codex", nativeAdapter: true },
 		finishBeforeCliUpdate: true,
 		supervisorResume: {
 			argv: (session) => [
@@ -391,6 +395,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		usageLimits: true,
 	},
 	"claude-code": {
+		program: { resolve: () => "claude", nativeAdapter: true },
 		supervisorResume: {
 			argv: (session) => [
 				"claude",
@@ -422,6 +427,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		subscriptionUsageLedger: "messages",
 	},
 	devin: {
+		program: { resolve: () => "devin" },
 		supervisorResume: {
 			argv: (session, _prompt, input, output) => [
 				"devin",
@@ -473,6 +479,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		},
 	},
 	antigravity: {
+		program: { resolve: () => antigravityCommand() ?? "agy" },
 		supervisorResume: {
 			argv: (session, prompt) => [
 				antigravityCommand() ?? "agy",
@@ -523,6 +530,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		},
 	},
 	cursor: {
+		program: { resolve: () => cursorCommand() ?? "agent", nativeAdapter: true },
 		supervisorResume: {
 			argv: (session) => [
 				"agent",
@@ -542,6 +550,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		streamsAdapterEvents: true,
 	},
 	opencode: {
+		program: { resolve: () => "opencode", nativeAdapter: true },
 		supervisorResume: {
 			argv: (session) => [
 				"opencode",

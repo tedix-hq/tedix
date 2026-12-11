@@ -1,12 +1,7 @@
 import { laneCommand } from "./lane-command";
 import { laneChildEnv } from "./lane-child-env";
-import { antigravityCommand } from "./antigravity-config";
-import { cursorCommand } from "./cursor-config";
-import {
-	builtInExecutors,
-	type ExecutorAvailability,
-	type LocalExecutor,
-} from "./lane-routing";
+import { agentTraits } from "./agent-traits";
+import type { ExecutorAvailability, LocalExecutor } from "./lane-routing";
 import { machineWriteUnavailable } from "./lane-machine-tools";
 
 /** The first `<binary> --version` probe gets this long before it is tried again. */
@@ -18,14 +13,8 @@ export const EXECUTOR_PROBE_CACHE_MS = 5 * 60_000;
 /** A probe that timed out twice is not run again for this long. */
 export const EXECUTOR_PROBE_TIMEOUT_CACHE_MS = 30_000;
 
-export function executorBinary(executor: LocalExecutor) {
-	// Cursor's CLI is `agent` (or `cursor-agent`); prefer whichever exists.
-	if (executor === "antigravity") return antigravityCommand() ?? "agy";
-	if (executor === "cursor") return cursorCommand() ?? "agent";
-	return Object.hasOwn(builtInExecutors, executor)
-		? (builtInExecutors[executor as keyof typeof builtInExecutors].command ??
-				executor)
-		: executor;
+export function executorBinary(executor: string) {
+	return agentTraits(executor).program?.resolve() ?? executor;
 }
 
 export function probeTediLane(
@@ -106,7 +95,7 @@ export function cachedExecutorProbe<Executor extends string = LocalExecutor>(
 	probe: (
 		executor: Executor,
 	) => ExecutorAvailability | Promise<ExecutorAvailability> = (executor) =>
-		probeExecutorVersion(executorBinary(executor as LocalExecutor)),
+		probeExecutorVersion(executorBinary(executor)),
 	cacheMs = EXECUTOR_PROBE_CACHE_MS,
 	now: () => number = Date.now,
 	timeoutCacheMs = EXECUTOR_PROBE_TIMEOUT_CACHE_MS,

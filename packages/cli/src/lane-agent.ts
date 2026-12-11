@@ -11,7 +11,6 @@ import { codexAdapter } from "./codex-agent-adapter";
 import { agentTraits } from "./agent-traits";
 import type { CodexProviderRequest } from "./codex-lane-thread";
 import { cursorAdapter } from "./cursor-agent-adapter";
-import { cursorCommand } from "./cursor-config";
 import {
 	openCodeAdapter,
 	type OpenCodeAdapterOptions,
@@ -51,16 +50,8 @@ type TurnHooks = {
 
 /** The executable of each local agent that runs behind an AgentAdapter. */
 export function laneAgentExecutable(executor: string): string | undefined {
-	switch (executor) {
-		case "codex":
-			return "codex";
-		case "claude-code":
-			return "claude";
-		case "opencode":
-			return "opencode";
-		case "cursor":
-			return cursorCommand() ?? "agent";
-	}
+	const program = agentTraits(executor).program;
+	return program?.nativeAdapter ? program.resolve() : undefined;
 }
 
 export async function prepareLaneAgent(
@@ -105,29 +96,30 @@ export async function prepareLaneAgent(
 		turnEnv: () => hooks?.env,
 		onStderr: (chunk: Buffer) => hooks?.onStderr(chunk),
 	};
-	const adapter: (AgentAdapter & { shutdown?(): Promise<void> }) | undefined =
-		executor === "codex"
-			? codexAdapter({
-					...common,
-					...(tuning.setupTimeoutMs !== undefined && {
-						requestTimeoutMs: tuning.setupTimeoutMs,
-					}),
-					onRequest: (request) => hooks?.onRequest?.(request) ?? false,
-					onNotification: (...args) => hooks?.onNotification(...args),
-					onStderr: (chunk) => hooks?.onStderr(chunk),
-				})
-			: executor === "claude-code"
-				? claudeAdapter(turnProcess)
-				: executor === "opencode"
-					? openCodeAdapter({
-							...acp,
-							...(tuning.inspectStall && { inspectStall: tuning.inspectStall }),
-							onStallCheck: (state) => hooks?.onStallCheck?.(state),
-						})
-					: executor === "cursor"
-						? cursorAdapter(acp)
-						: undefined;
-	if (!adapter) throw new Error(`No native agent adapter for ${executor}`);
+	const adapters = {
+		codex: () =>
+			codexAdapter({
+				...common,
+				...(tuning.setupTimeoutMs !== undefined && {
+					requestTimeoutMs: tuning.setupTimeoutMs,
+				}),
+				onRequest: (request) => hooks?.onRequest?.(request) ?? false,
+				onNotification: (...args) => hooks?.onNotification(...args),
+				onStderr: (chunk) => hooks?.onStderr(chunk),
+			}),
+		"claude-code": () => claudeAdapter(turnProcess),
+		opencode: () =>
+			openCodeAdapter({
+				...acp,
+				...(tuning.inspectStall && { inspectStall: tuning.inspectStall }),
+				onStallCheck: (state) => hooks?.onStallCheck?.(state),
+			}),
+		cursor: () => cursorAdapter(acp),
+	};
+	if (!Object.hasOwn(adapters, executor))
+		throw new Error(`No native agent adapter for ${executor}`);
+	const adapter: AgentAdapter & { shutdown?(): Promise<void> } =
+		adapters[executor as keyof typeof adapters]();
 	const runtime = new AgentRuntime(adapter, { wait: tuning.wait });
 	const flatSettings = {
 		...settings?.permission,
