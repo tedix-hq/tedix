@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { HarnessHistory } from "@/components/harness-history";
+import { ConfiguredApp } from "@/components/configured-app";
 import { LearningEvidence } from "@/components/learning-evidence";
 import { LearningImprovements } from "@/components/learning-improvements";
 import {
@@ -8,6 +9,11 @@ import {
 } from "@/components/workspace-app-renderer";
 import { prefetchTediLearningRoute } from "@/lib/os-route-loaders";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { useInstalledApp } from "@/lib/use-work-apps";
+import {
+	canViewKernelTraces,
+	KERNEL_TRACES_ENTRY,
+} from "@tedix/api-contract/schemas/os-kernel-traces";
 
 export const Route = createFileRoute(
 	"/_session/_tenant/team_/$tediId/learning",
@@ -19,7 +25,10 @@ export const Route = createFileRoute(
 
 function LearningRoute() {
 	const { tediId } = Route.useParams();
-	const organizationId = useOsOperationalContext().data?.organization.id;
+	const { data: context } = useOsOperationalContext();
+	const organizationId = context?.organization.id;
+	const admin = canViewKernelTraces(context?.authority?.role);
+	const kernelTraces = useInstalledApp(KERNEL_TRACES_ENTRY, admin);
 	return (
 		<>
 			{organizationId ? (
@@ -34,6 +43,17 @@ function LearningRoute() {
 			<LearningEvidence tediId={tediId} />
 			<LearningImprovements tediId={tediId} />
 			<HarnessHistory tediId={tediId} />
+			{admin && (
+				<ConfiguredApp
+					lookup={kernelTraces}
+					fallback={{
+						entry: KERNEL_TRACES_ENTRY,
+						capabilities: [],
+						config: { version: 1 },
+					}}
+					failureTitle="Kernel traces could not be loaded"
+				/>
+			)}
 		</>
 	);
 }

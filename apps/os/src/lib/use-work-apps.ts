@@ -13,6 +13,7 @@ import type {
 	OsSidebarPage,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import {
+	installedAppQueryOptions,
 	sidebarAppQueryOptions,
 	workAppsQueryOptions,
 } from "@/lib/os-query-options";
@@ -66,6 +67,17 @@ function workApp(data: {
 }
 
 export type WorkApp = ReturnType<typeof workApp>;
+
+export function useInstalledApp(entry: string, enabled: boolean) {
+	const query = useQuery({ ...installedAppQueryOptions(entry), enabled });
+	const item = query.data?.items[0];
+	return {
+		installed: item ? workApp(item) : undefined,
+		complete: query.isSuccess,
+		pending: query.isPending,
+		retry: () => void query.refetch(),
+	};
+}
 
 /** One viewer-scoped read replaces workspace → list → revision waterfalls. */
 export function useWorkApps() {

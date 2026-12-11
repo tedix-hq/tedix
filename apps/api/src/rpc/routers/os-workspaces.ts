@@ -597,7 +597,7 @@ const workApps = readOs.gadgets.workApps.handler(async ({ input, context }) => {
 		await import("../../services/os-workspace-visibility");
 	const viewer = await resolveOsWorkspaceViewer(context);
 	const rows =
-		input.sidebar || input.projectDashboardsInWorkspace
+		input.sidebar || input.entry || input.projectDashboardsInWorkspace
 			? await listOsWorkApps(
 					queryDb(context),
 					requireOrgId(context),
@@ -605,6 +605,7 @@ const workApps = readOs.gadgets.workApps.handler(async ({ input, context }) => {
 					input.limit + 1,
 					{
 						sidebar: input.sidebar,
+						entry: input.entry,
 						workspaceId: input.projectDashboardsInWorkspace,
 						projectDashboards: !!input.projectDashboardsInWorkspace,
 					},

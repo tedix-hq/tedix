@@ -78,12 +78,21 @@ import { Text } from "@/components/kumo/text";
 import { cardReviewConfigFromManifest } from "@tedix/api-contract/utils/card-review";
 import { lazy, Suspense } from "react";
 import { AppLoading } from "@/components/app-loading";
+import {
+	DEFAULT_KERNEL_TRACE_LIMIT,
+	KERNEL_TRACES_ENTRY,
+	KernelTracesConfigSchema,
+} from "@tedix/api-contract/schemas/os-kernel-traces";
 
 export const SKILL_LOW_QUALITY_ENTRY = "tedix:app/skill-low-quality";
 export const SKILL_WORKSHOP_ENTRY = "tedix:app/skill-workshop";
 
 const SkillWorkshop = lazy(() =>
 	import("./skill-workshop").then((m) => ({ default: m.SkillWorkshop })),
+);
+
+const KernelTracesApp = lazy(() =>
+	import("./kernel-traces-app").then((m) => ({ default: m.KernelTracesApp })),
 );
 
 const SkillLowQualityReview = lazy(() =>
@@ -458,6 +467,15 @@ function InstalledApp({
 	if (entry === WORK_DISPATCH_ENTRY) {
 		const config = WorkDispatchConfigSchema.safeParse(manifest.config);
 		if (config.success) return <WorkDispatchApp config={config.data} />;
+	}
+	if (entry === KERNEL_TRACES_ENTRY) {
+		const config = KernelTracesConfigSchema.safeParse(manifest.config);
+		if (config.success)
+			return (
+				<KernelTracesApp
+					limit={config.data.limit ?? DEFAULT_KERNEL_TRACE_LIMIT}
+				/>
+			);
 	}
 	if (entry === "tedix:app/attention")
 		return (

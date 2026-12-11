@@ -19,6 +19,11 @@ import {
 } from "@tedix/api-contract/schemas/common";
 import type { HarnessVersion } from "@tedix/api-contract/schemas/harness-version";
 import { evalGateForCertification } from "@tedix/api-contract/schemas/harness-version";
+import {
+	canViewKernelTraces,
+	DEFAULT_KERNEL_TRACE_LIMIT,
+	MAX_SIZED_KERNEL_TRACES,
+} from "@tedix/api-contract/schemas/os-kernel-traces";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	getEvalSummaryForVersion,
@@ -69,6 +74,28 @@ const authed = harnessOs.use(withAuth);
 const platformAdmin = harnessOs.use(withAuth).use(AUTHZ.platformAdmin);
 
 const MAX_TRACE_FILE_BYTES = 256 * 1024;
+
+async function kernelBundleSize(
+	env: BaseContext["env"],
+	organizationId: string,
+	bundle: { runId: string; bundleUri?: string | null },
+): Promise<number | null> {
+	const prefix = `${kernelTraceBundlePrefix(organizationId, bundle.runId)}/`;
+	if (bundle.bundleUri !== `r2://${env.TEDI_R2_BUCKET_NAME}/${prefix}`)
+		return null;
+	const { objects } = await env.TEDI_R2_BUCKET.list({
+		prefix,
+		limit: KERNEL_TRACE_BUNDLE_FILE_NAMES.length,
+	});
+	const sizes = new Map(objects.map(({ key, size }) => [key, size]));
+	let bytes = 0;
+	for (const name of KERNEL_TRACE_BUNDLE_FILE_NAMES) {
+		const size = sizes.get(`${prefix}${name}`);
+		if (size === undefined) return null;
+		bytes += size;
+	}
+	return bytes;
+}
 
 async function requireKernelBundle(
 	context: BaseContext,
@@ -626,13 +653,53 @@ export const harnessContractRouter = harnessOs.router({
 		.use(AUTHZ.tedisRead)
 		.handler(async ({ context, input }) => {
 			const subject = requireKernelHarnessSubject(context);
+			if (input.includeSize && !canViewKernelTraces(context.userRole)) {
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Organization admin access required for kernel trace sizes",
+				);
+			}
 			const bundles = await listHarnessSubjectTraceBundles(context.db, {
 				...subject,
 				runId: input.runId,
 				harnessVersionId: input.harnessVersionId,
-				limit: input.limit,
+				limit: input.includeSize
+					? Math.min(
+							input.limit ?? DEFAULT_KERNEL_TRACE_LIMIT,
+							MAX_SIZED_KERNEL_TRACES,
+						)
+					: input.limit,
 			});
-			return { bundles };
+			if (!input.includeSize || !context.organizationId) return { bundles };
+			const organizationId = context.organizationId;
+			return {
+				bundles: await Promise.all(
+					bundles.map(
+						async ({
+							id,
+							runId,
+							createdAt,
+							subjectId,
+							subjectKind,
+							harnessVersionId,
+							outcome,
+							bundleUri,
+						}) => ({
+							id,
+							runId,
+							createdAt,
+							subjectId,
+							subjectKind,
+							harnessVersionId,
+							outcome,
+							sizeBytes: await kernelBundleSize(context.env, organizationId, {
+								runId,
+								bundleUri,
+							}),
+						}),
+					),
+				),
+			};
 		}),
 
 	recordEvalResult: authed.recordEvalResult

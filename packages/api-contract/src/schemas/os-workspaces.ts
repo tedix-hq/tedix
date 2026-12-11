@@ -48,6 +48,10 @@ import {
 	ActivityFeedConfigSchema,
 } from "./os-activity-feed";
 import {
+	KERNEL_TRACES_ENTRY,
+	KernelTracesConfigSchema,
+} from "./os-kernel-traces";
+import {
 	OUTBOUND_REVIEW_ENTRY,
 	OutboundReviewConfigSchema,
 } from "./os-outbound-review";
@@ -939,7 +943,9 @@ export const OsGadgetManifestWriteSchema = OsGadgetManifestSchema.superRefine(
 															? CatalogSurfaceConfigSchema
 															: value.entry.trim() === APP_RUNTIME_ENTRY
 																? AppRuntimeConfigSchema
-																: null;
+																: value.entry.trim() === KERNEL_TRACES_ENTRY
+																	? KernelTracesConfigSchema
+																	: null;
 		if (!schema) return;
 		const parsed = schema.safeParse(value.config);
 		if (!parsed.success) {

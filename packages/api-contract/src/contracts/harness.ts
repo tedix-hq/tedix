@@ -26,6 +26,10 @@ import {
 	PromotionDecisionSchema,
 	TraceBundleSchema,
 } from "../schemas/harness-version";
+import {
+	DEFAULT_KERNEL_TRACE_LIMIT,
+	MAX_SIZED_KERNEL_TRACES,
+} from "../schemas/os-kernel-traces";
 
 /**
  * Input for `ensureActiveHarnessVersion`: a tedi-scoped component-hash set plus
@@ -115,6 +119,12 @@ export const ListKernelTraceBundlesInputSchema = z.object({
 	runId: z.string().optional(),
 	harnessVersionId: z.string().optional(),
 	limit: z.number().int().min(1).max(200).optional(),
+	includeSize: z
+		.boolean()
+		.optional()
+		.describe(
+			`Organization admins and owners can request archive sizes. Sized reads default to ${DEFAULT_KERNEL_TRACE_LIMIT} and return at most ${MAX_SIZED_KERNEL_TRACES} bundles.`,
+		),
 });
 
 export const KernelTraceBundleFileNameSchema = z.enum([
@@ -429,7 +439,15 @@ export const harnessContract = {
 					"so Home does not fake a tedi identity or expose cross-org lookup.",
 			})
 			.input(ListKernelTraceBundlesInputSchema)
-			.output(z.object({ bundles: z.array(HarnessSubjectTraceBundleSchema) })),
+			.output(
+				z.object({
+					bundles: z.array(
+						HarnessSubjectTraceBundleSchema.extend({
+							sizeBytes: z.number().int().nonnegative().nullable().optional(),
+						}),
+					),
+				}),
+			),
 
 		promoteHarnessVersion: oc
 			.route({

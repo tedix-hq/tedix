@@ -14,6 +14,7 @@ import {
 import {
 	harnessEvalResults,
 	harnessEvalRuns,
+	harnessSubjectTraceBundles,
 	harnessVersions,
 	traceBundles,
 } from "@tedix/db/schema/harness-versions";
@@ -32,6 +33,7 @@ import {
 	harnessVersionBelongsToTedi,
 	stampHarnessEvalRecorder,
 } from "./harness";
+import { KERNEL_TRACE_BUNDLE_FILE_NAMES } from "./kernel/kernel-trace-bundle-writer";
 
 const targetTedi = { id: "tedi-target", organizationId: "org-target" };
 const context = (overrides: Partial<BaseContext>): BaseContext =>
@@ -49,6 +51,7 @@ function routeFixture() {
 			harnessVersions,
 			harnessEvalResults,
 			harnessEvalRuns,
+			harnessSubjectTraceBundles,
 			traceBundles,
 			auditEvents,
 			organizationStorageDeletions,
@@ -238,6 +241,58 @@ describe("harness RPC route registration", () => {
 			expect(result.response?.status).toBeGreaterThanOrEqual(400);
 		},
 	);
+});
+
+test("lists recent kernel trace metadata and archive sizes for the caller's organization admin", async () => {
+	const { sqlite, userContext } = routeFixture();
+	onTestFinished(() => sqlite.close());
+	const prefix = "kernel/org-target/harness/runs/recent/";
+	sqlite.exec(`
+		INSERT INTO harness_subject_trace_bundles (
+			id, subject_kind, subject_id, run_id, harness_version_id, created_at, bundle_uri, outcome, summary
+		) VALUES
+			('recent', 'kernel', 'kernel:org-target', 'recent', 'version', '2026-09-24', 'r2://traces/${prefix}', 'success', 'Evidence body'),
+			('other', 'kernel', 'kernel:org-other', 'other', 'version', '2026-09-25', NULL, 'success', NULL),
+			('older', 'kernel', 'kernel:org-target', 'older', 'version', '2026-09-23', NULL, 'failure', NULL);
+	`);
+	const list = vi.fn(async () => ({
+		objects: KERNEL_TRACE_BUNDLE_FILE_NAMES.map((name) => ({
+			key: `${prefix}${name}`,
+			size: 3,
+		})),
+	}));
+	const clientFor = (userRole: "admin" | "member") =>
+		createRouterClient(harnessContractRouter, {
+			context: {
+				...userContext,
+				userRole,
+				env: {
+					...userContext.env,
+					TEDI_R2_BUCKET_NAME: "traces",
+					TEDI_R2_BUCKET: { list } as unknown as R2Bucket,
+				},
+			},
+		});
+	await expect(
+		clientFor("member").listKernelTraceBundles({ includeSize: true }),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	expect(list).not.toHaveBeenCalled();
+
+	const { bundles } = await clientFor("admin").listKernelTraceBundles({
+		includeSize: true,
+	});
+	expect(bundles).toMatchObject([
+		{
+			runId: "recent",
+			createdAt: "2026-09-24",
+			outcome: "success",
+			sizeBytes: 18,
+		},
+		{ runId: "older", outcome: "failure", sizeBytes: null },
+	]);
+	expect(bundles[0]).not.toHaveProperty("summary");
+	expect(bundles[0]).not.toHaveProperty("bundleUri");
+	expect(list).toHaveBeenCalledExactlyOnceWith({ prefix, limit: 6 });
 });
 
 describe("harness RPC ownership effects", () => {

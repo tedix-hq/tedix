@@ -713,10 +713,11 @@ export async function listOsWorkApps(
 	filter: {
 		workspaceId?: string;
 		sidebar?: string;
+		entry?: string;
 		projectDashboards?: boolean;
 	} = {},
 ) {
-	const { workspaceId, sidebar } = filter;
+	const { workspaceId, sidebar, entry } = filter;
 	const osGadgets = coreTable(db, d1OsGadgets);
 	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
 	const osWorkspaces = coreTable(db, d1OsWorkspaces);
@@ -740,7 +741,7 @@ export async function listOsWorkApps(
 					"project",
 				),
 			)
-		: eq(osGadgets.hasWorkNavigation, true);
+		: undefined;
 	// CROSS JOIN keeps the ordered gadget seek ahead of workspace and revision lookups.
 	return db
 		.select({
@@ -767,6 +768,10 @@ export async function listOsWorkApps(
 				eq(osWorkspaces.status, "active"),
 				osWorkspaceVisibleToPredicate(viewer, db),
 				projectDashboard,
+				entry ? eq(jsonRead(db, manifest, ["entry"]), entry) : undefined,
+				!filter.projectDashboards && (sidebar || !entry)
+					? eq(osGadgets.hasWorkNavigation, true)
+					: undefined,
 				sidebar ? sql`${sidebarPage} = ${sidebar}` : undefined,
 			),
 		)

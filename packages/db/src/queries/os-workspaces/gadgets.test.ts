@@ -152,6 +152,31 @@ function revisionParams(id: string, expectedRevision?: number) {
 
 for (const store of ["d1", "postgres"] as const) {
 	describe(`os gadgets: ${store}`, () => {
+		it("finds an installed app by entry without adding it to Work navigation", async () => {
+			const { db } = await fixture(store);
+			const entry = "tedix:app/kernel-traces";
+			const viewer = { userIds: [], onlyWorkspaceIds: [gadget.workspaceId] };
+			await createOsGadget(db, gadget);
+			await createOsGadgetRevision(db, {
+				...revisionParams("rev-1"),
+				manifest: JSON.stringify({
+					entry,
+					capabilities: [],
+					config: { version: 1 },
+				}),
+			});
+			const found = await listOsWorkApps(db, gadget.organizationId, viewer, 1, {
+				entry,
+			});
+			expect(found.map((row) => row.gadget.id)).toEqual([gadget.id]);
+			expect(
+				await listOsWorkApps(db, gadget.organizationId, viewer, 1),
+			).toEqual([]);
+			expect(await listOsWorkApps(db, "org-2", viewer, 1, { entry })).toEqual(
+				[],
+			);
+		});
+
 		it("finds project dashboard copies without navigation flags in a visible workspace", async () => {
 			const { db } = await fixture(store);
 			const projectId = "00000000-0000-4000-8000-000000000020";

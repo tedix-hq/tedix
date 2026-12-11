@@ -98,6 +98,11 @@ export const EXPIRING_API_KEYS_WINDOW_DAYS = 30;
 export const workAppsQueryOptions = () =>
 	osQuery.osWorkspaces.gadgets.workApps.queryOptions({ input: { limit: 100 } });
 
+export const installedAppQueryOptions = (entry: string) =>
+	osQuery.osWorkspaces.gadgets.workApps.queryOptions({
+		input: { limit: 1, entry },
+	});
+
 /**
  * The app an organization placed on one sidebar page, read on its own so
  * other Work apps can never push it past a list limit.
@@ -1726,6 +1731,11 @@ export const harnessTraceBundlesQueryOptions = (
 ) =>
 	osQuery.harness.listTraceBundles.queryOptions({
 		input: { tediId, harnessVersionId, limit: 5 },
+	});
+
+export const kernelTraceBundlesQueryOptions = (limit: number) =>
+	osQuery.harness.listKernelTraceBundles.queryOptions({
+		input: { limit, includeSize: true },
 	});
 
 /** Per-case eval results one harness version recorded, newest first. */

@@ -1440,6 +1440,15 @@ export const osWorkspacesContract = oc
 				.input(
 					z.strictObject({
 						limit: listLimitSchema,
+						entry: z
+							.string()
+							.trim()
+							.min(1)
+							.max(200)
+							.optional()
+							.describe(
+								"Only installed apps with this manifest entry, oldest first",
+							),
 						sidebar: OsSidebarPageSchema.optional().describe(
 							"Only apps placed on this sidebar page, oldest first",
 						),
