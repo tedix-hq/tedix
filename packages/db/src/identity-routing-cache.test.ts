@@ -31,6 +31,11 @@ import { getAppBySlugForOrg } from "./queries/apps";
 import { resolvePrincipalIdentity } from "./queries/principal-identities";
 import { readIdentityRoutingCacheVersion } from "./queries/auth-context-cache";
 import {
+	listIdentityRoutingCacheKeys,
+	pruneExpiredIdentityRoutingCacheKeys,
+	registerIdentityRoutingCacheKey,
+} from "./queries/deletion-inventory";
+import {
 	configureIdentityRoutingCache,
 	readIdentityRoutingValue,
 	withIdentityRoutingSnapshot,
@@ -132,6 +137,59 @@ async function fixture(store: "d1" | "postgres") {
 	};
 	return { db, execute, entries, kv, ledger, count: () => queries };
 }
+
+it("keeps live directory entries and prunes the oldest expired keys in bounded batches", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	cleanups.push(() => sqlite.close());
+	sqlite.exec(schemaDdl(identityRoutingCacheKeys));
+	const ledger = createDbClient(createD1Facade(sqlite));
+	const now = Date.parse("2026-12-11T20:00:00Z");
+	await registerIdentityRoutingCacheKey(
+		ledger,
+		"org-one",
+		"prunable",
+		"2026-12-11T19:58:00.000Z",
+	);
+	await registerIdentityRoutingCacheKey(
+		ledger,
+		"org-one",
+		"refresh",
+		"2026-12-11T20:04:00.000Z",
+	);
+	const changes = () =>
+		sqlite.prepare("SELECT total_changes() AS count").get()?.count;
+	const before = changes();
+	await registerIdentityRoutingCacheKey(
+		ledger,
+		"org-one",
+		"refresh",
+		"2026-12-11T20:04:00.000Z",
+	);
+	await registerIdentityRoutingCacheKey(
+		ledger,
+		"org-one",
+		"refresh",
+		"2026-12-11T19:58:00.000Z",
+	);
+	expect(changes()).toBe(before);
+	await registerIdentityRoutingCacheKey(
+		ledger,
+		"org-one",
+		"grace",
+		"2026-12-11T19:59:30.000Z",
+	);
+	sqlite.exec(`
+		WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM seq WHERE n < 1000)
+		INSERT INTO identity_routing_cache_keys
+		SELECT 'org-two', CAST(n AS TEXT), '2026-12-11T19:57:00.000Z' FROM seq
+	`);
+	expect(await pruneExpiredIdentityRoutingCacheKeys(ledger, now)).toBe(1000);
+	expect(await pruneExpiredIdentityRoutingCacheKeys(ledger, now)).toBe(1);
+	expect(await listIdentityRoutingCacheKeys(ledger, "org-one")).toEqual([
+		{ key: "grace" },
+		{ key: "refresh" },
+	]);
+});
 
 for (const store of ["d1", "postgres"] as const)
 	describe(store, () => {

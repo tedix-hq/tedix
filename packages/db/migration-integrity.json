@@ -2416,6 +2416,10 @@
 		{
 			"name": "20261211101051_work-find-text-search/migration.sql",
 			"sha256": "29beaff78a9a30ea707c7c0ddc90d860b27abd2f0353bbf6ee7686c10d5f5e94"
+		},
+		{
+			"name": "20261211203215_identity-routing-cache-expiry/migration.sql",
+			"sha256": "3424543a884a08e7a1b597fb048402163947d60cbb6a165f45cca564f8d1ad85"
 		}
 	]
 }

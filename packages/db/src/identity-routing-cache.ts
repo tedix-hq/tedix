@@ -12,7 +12,7 @@ export interface IdentityRoutingKv {
 	put(
 		key: string,
 		value: string,
-		options: { expirationTtl: number },
+		options: { expiration: number },
 	): Promise<unknown>;
 }
 
@@ -113,19 +113,25 @@ export async function readIdentityRoutingValue<T>(
 		(valueExpiresAt?.(value) ?? Infinity) > Date.now() &&
 		(await readVersion(db)) === version
 	) {
+		const expiration = Math.ceil(Date.now() / 1000) + TTL_SECONDS;
+		// Eventual KV visibility can cause repeated fills for the same key.
+		// Reuse the directory expiry within a minute to avoid rewriting its row.
+		const directoryExpiresAt = new Date(
+			Math.ceil(expiration / 60) * 60_000,
+		).toISOString();
+		const owners = cacheOwners(scope, value);
 		const body = JSON.stringify({
 			version,
-			expiresAt: Date.now() + TTL_SECONDS * 1000,
+			expiresAt: expiration * 1000,
 			value,
-			owners: cacheOwners(scope, value),
+			owners,
 		});
 		// Bound per-entry memory and leave unusually large app metadata on the source path.
-		const owners = cacheOwners(scope, value);
 		if (body.length <= 524288 && owners.length) {
 			const put = async (index: number): Promise<void> => {
 				const owner = owners[index];
 				if (!owner) {
-					await kv.put(key, body, { expirationTtl: TTL_SECONDS });
+					await kv.put(key, body, { expiration });
 					return;
 				}
 				await withOrganizationStorageWrite(ledger, owner, "kv", async () => {
@@ -133,7 +139,7 @@ export async function readIdentityRoutingValue<T>(
 						ledger,
 						owner,
 						key,
-						new Date(Date.now() + TTL_SECONDS * 1000).toISOString(),
+						directoryExpiresAt,
 					);
 					await put(index + 1);
 				});

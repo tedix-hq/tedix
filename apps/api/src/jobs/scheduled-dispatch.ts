@@ -360,6 +360,31 @@ const dispatchScheduled = async (
 		}
 
 		if (
+			maintenanceIsDue("identity-routing-cache-expiry", event) &&
+			env.IDENTITY_ROUTING_KV
+		) {
+			await trackPlatformCronPath(
+				env,
+				event,
+				"identity-routing-cache-expiry",
+				async () => {
+					const [
+						{ createDbQueryClient },
+						{ pruneExpiredIdentityRoutingCacheKeys },
+					] = await Promise.all([
+						import("@tedix/db/query-client"),
+						import("@tedix/db/queries/deletion-inventory"),
+					]);
+					const expired = await pruneExpiredIdentityRoutingCacheKeys(
+						createDbQueryClient(env.DB),
+						event.scheduledTime,
+					);
+					return { expired };
+				},
+			);
+		}
+
+		if (
 			fleetEnabled &&
 			maintenanceIsDue("tedi-mcp-access-health", event) &&
 			env.TEDI_MCP_ACCESS_HEALTH_WORKFLOW

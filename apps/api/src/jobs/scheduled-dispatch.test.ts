@@ -17,6 +17,7 @@ const catchup = vi.hoisted(() => ({
 	retune: vi.fn().mockResolvedValue({ orgs: 0 }),
 	stall: vi.fn().mockResolvedValue(0),
 	thinning: vi.fn().mockResolvedValue({ status: "off" }),
+	cacheExpiry: vi.fn().mockResolvedValue(3),
 	paths: [] as string[],
 	outcomes: [] as Array<{ id: string; status: "success" | "failure" }>,
 }));
@@ -93,6 +94,9 @@ vi.mock("./orphan-workflow-cleanup", () => ({
 }));
 vi.mock("./d1-retention", () => ({
 	runD1RetentionTick: vi.fn().mockResolvedValue({}),
+}));
+vi.mock("@tedix/db/queries/deletion-inventory", () => ({
+	pruneExpiredIdentityRoutingCacheKeys: catchup.cacheExpiry,
 }));
 vi.mock("../services/os-output-asset-gc", () => ({
 	sweepDeletedOrganizationOutputAssets: vi.fn().mockResolvedValue(0),
@@ -176,6 +180,7 @@ describe("scheduled dispatch under disabled fleet authority", () => {
 				id === "content-sync" ||
 				id === "routing-retune" ||
 				id === "factory-weight-update" ||
+				id === "identity-routing-cache-expiry" ||
 				id === "models-dev-sync"
 			)
 				continue;
@@ -192,6 +197,27 @@ describe("scheduled dispatch under disabled fleet authority", () => {
 			);
 		}
 		expect(accessed).toEqual([]);
+	});
+
+	it("runs identity cache expiry on an installation maintenance slot", async () => {
+		const scheduledTime = Date.UTC(2026, 11, 11, 20, 9);
+		await scheduled(
+			{ cron: MAINTENANCE_TRIGGER, scheduledTime, noRetry: () => {} },
+			{
+				TEDIX_FLEET_AUTHORITY_MODE: "disabled",
+				IDENTITY_ROUTING_KV: {},
+				DB: {},
+			} as CloudflareEnv,
+			{} as ExecutionContext,
+		);
+		expect(catchup.cacheExpiry).toHaveBeenCalledWith(
+			expect.anything(),
+			scheduledTime,
+		);
+		expect(catchup.outcomes).toContainEqual({
+			id: "identity-routing-cache-expiry",
+			status: "success",
+		});
 	});
 });
 

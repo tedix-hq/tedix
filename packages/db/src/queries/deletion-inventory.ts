@@ -216,20 +216,32 @@ export async function registerIdentityRoutingCacheKey(
 	expiresAt: string,
 ) {
 	await db
-		.delete(cacheKeys)
-		.where(
-			and(
-				eq(cacheKeys.organizationId, organizationId),
-				lt(cacheKeys.expiresAt, new Date(Date.now() - 60_000).toISOString()),
-			),
-		);
-	await db
 		.insert(cacheKeys)
 		.values({ organizationId, key, expiresAt })
 		.onConflictDoUpdate({
 			target: [cacheKeys.organizationId, cacheKeys.key],
 			set: { expiresAt },
+			setWhere: lt(cacheKeys.expiresAt, expiresAt),
 		});
+}
+
+/** The cache key directory lives on D1, even when core data is on Postgres. */
+export async function pruneExpiredIdentityRoutingCacheKeys(
+	db: DbQueryClient,
+	scheduledTime: number,
+) {
+	// Allow for older writers whose KV TTL started after registration.
+	const cutoff = new Date(scheduledTime - 60_000).toISOString();
+	const result = await db
+		.delete(cacheKeys)
+		.where(sql`rowid IN (
+		SELECT rowid FROM ${cacheKeys}
+		WHERE ${cacheKeys.expiresAt} < ${cutoff}
+		ORDER BY ${cacheKeys.expiresAt}
+		LIMIT 1000
+	)`)
+		.run();
+	return result.meta.changes;
 }
 
 export async function listIdentityRoutingCacheKeys(

@@ -138,6 +138,12 @@ export function compactRow(event: LogEvent) {
 					causeChain: source.causeChain,
 				}
 			: {}),
+		...(source.event === "db.query.slow"
+			? {
+					operation: source.operation,
+					sqlShape: source.sqlShape,
+				}
+			: {}),
 		workerOutcome: event.$workers?.outcome,
 		httpStatus: event.$workers?.event?.response?.status,
 		message:
