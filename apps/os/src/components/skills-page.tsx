@@ -33,6 +33,10 @@ import {
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
 import { SkillBundleImportDialog } from "@/components/skill-bundle-import-dialog";
+import {
+	SKILL_LOW_QUALITY_ENTRY,
+	WorkspaceAppRenderer,
+} from "@/components/workspace-app-renderer";
 import { SkillPromotionCandidates } from "@/components/skill-promotion-candidates";
 import { SkillToolCoverage } from "@/components/skill-tool-coverage";
 import { SkillDuplicateDialog } from "@/components/skill-duplicate-dialog";
@@ -790,13 +794,17 @@ export function SkillsPage({
 	useOsFormattingPreferences();
 	const surface = getOsSurface("skills");
 	const canManage = useCanManageTedis();
-	const role = useOsOperationalContext().data?.authority.role;
+	const context = useOsOperationalContext().data;
+	const role = context?.authority.role;
 	const canRestore = role === "owner" || role === "admin";
-	const section =
-		search.section === "coverage" && !canRestore ? "skills" : search.section;
-	const sections = SKILLS_SECTIONS.filter(
-		({ id }) => id !== "coverage" || canRestore,
-	);
+	const sections = SKILLS_SECTIONS.filter(({ id }) => {
+		if (id === "coverage") return canRestore;
+		if (id === "low-quality") return canManage;
+		return true;
+	});
+	const section = sections.some(({ id }) => id === search.section)
+		? search.section
+		: "skills";
 	const queryClient = useQueryClient();
 	const restore = useMutation({
 		mutationFn: (skill: SkillEntry) => osApi.skills.restore({ id: skill.id }),
@@ -945,7 +953,7 @@ export function SkillsPage({
 						"flex-row flex-wrap items-center justify-between lg:flex-wrap",
 				}}
 				toolbar={
-					section === "coverage" ? undefined : (
+					section === "coverage" || section === "low-quality" ? undefined : (
 						<>
 							<SearchInput
 								aria-label={searchLabel}
@@ -1063,6 +1071,15 @@ export function SkillsPage({
 				) : null}
 
 				{section === "coverage" ? <SkillToolCoverage /> : null}
+				{section === "low-quality" && context ? (
+					<WorkspaceAppRenderer
+						manifest={{
+							entry: SKILL_LOW_QUALITY_ENTRY,
+							capabilities: [],
+							config: { organizationId: context.organization.id },
+						}}
+					/>
+				) : null}
 
 				{section === "triggers" ? (
 					<TriggersPanel

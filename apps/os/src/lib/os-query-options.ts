@@ -928,6 +928,11 @@ export const skillToolCoverageQueryOptions = (appId?: string) =>
 		input: { limit: 500, ...(appId ? { appId } : {}) },
 	});
 
+export const skillLowQualityQueryOptions = (limit: number, offset: number) =>
+	osQuery.skills.auditLowQuality.queryOptions({
+		input: { lifecycleStates: ["active", "crystallized"], limit, offset },
+	});
+
 /** Active or proven tedi skills an owner or admin can promote to the org library. */
 export const skillPromotionCandidatesQueryOptions = () =>
 	osQuery.skills.listPromotionCandidates.queryOptions({

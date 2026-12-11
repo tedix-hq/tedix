@@ -79,6 +79,14 @@ import { cardReviewConfigFromManifest } from "@tedix/api-contract/utils/card-rev
 import { lazy, Suspense } from "react";
 import { AppLoading } from "@/components/app-loading";
 
+export const SKILL_LOW_QUALITY_ENTRY = "tedix:app/skill-low-quality";
+
+const SkillLowQualityReview = lazy(() =>
+	import("./skill-low-quality-review").then((m) => ({
+		default: m.SkillLowQualityReview,
+	})),
+);
+
 const DataResidencyApp = lazy(() =>
 	import("./data-residency-app").then((m) => ({
 		default: m.DataResidencyApp,
@@ -277,6 +285,16 @@ function InstalledApp({
 	sessionControls?: boolean;
 }) {
 	const entry = manifest.entry.trim();
+	if (
+		entry === SKILL_LOW_QUALITY_ENTRY &&
+		typeof manifest.config?.organizationId === "string"
+	)
+		return (
+			<SkillLowQualityReview
+				key={manifest.config.organizationId}
+				organizationId={manifest.config.organizationId}
+			/>
+		);
 	if (
 		entry === "tedix:app/data-residency" &&
 		typeof manifest.config?.organizationId === "string"

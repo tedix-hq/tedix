@@ -6,6 +6,7 @@ export const SKILLS_SECTION_IDS = [
 	"triggers",
 	"workflows",
 	"coverage",
+	"low-quality",
 ] as const;
 export const SKILLS_PAGE_SIZE = 20;
 export const SKILL_CATALOG_VIEWS = ["reusable", "lessons", "scripts"] as const;
@@ -17,6 +18,7 @@ export const SKILLS_SECTIONS: readonly { id: SkillsSection; label: string }[] =
 		{ id: "triggers", label: "Triggers" },
 		{ id: "workflows", label: "Automations" },
 		{ id: "coverage", label: "Tool coverage" },
+		{ id: "low-quality", label: "Low-quality skills" },
 	];
 
 export const skillsSearchSchema = z.object({
