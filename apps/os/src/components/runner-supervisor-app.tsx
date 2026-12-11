@@ -33,6 +33,9 @@ import { RunnerThroughputPanel } from "./runner-throughput-panel";
 import { Text } from "./kumo/text";
 
 const EVENT_PAGE = 40;
+const MISSING_CLI_REPORT = Symbol();
+const MISSING_CLI_REPORT_TOOLTIP =
+	"this machine runs an older CLI that does not report this";
 
 type SupervisorEvent = {
 	id: string;
@@ -115,6 +118,11 @@ function useSupervisorUpdates(refresh: () => Promise<unknown>) {
 	return state;
 }
 
+type TableSectionRow = {
+	id: string;
+	cells: (ReactNode | typeof MISSING_CLI_REPORT)[];
+};
+
 function TableSection({
 	title,
 	columns,
@@ -123,7 +131,7 @@ function TableSection({
 }: {
 	title: string;
 	columns: string[];
-	rows: { id: string; cells: ReactNode[] }[];
+	rows: TableSectionRow[];
 	empty: string;
 }) {
 	return (
@@ -149,8 +157,13 @@ function TableSection({
 											key={columns[index]}
 											label={columns[index]}
 											className="whitespace-normal"
+											title={
+												cell === MISSING_CLI_REPORT
+													? MISSING_CLI_REPORT_TOOLTIP
+													: undefined
+											}
 										>
-											{cell}
+											{cell === MISSING_CLI_REPORT ? null : cell}
 										</TableCell>
 									))}
 								</TableRow>
@@ -321,7 +334,7 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 		machines.set(report.reporterId, rows);
 	}
 	const events: SupervisorEvent[] = [];
-	const machinesRows = [...machines].map(([id, rows]) => {
+	const machinesRows = [...machines].map<TableSectionRow>(([id, rows]) => {
 		const sorted = rows.sort((a, b) =>
 			b.reportedAt.localeCompare(a.reportedAt),
 		);
@@ -370,9 +383,9 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 				lanes.length
 					? `${lanes.filter((lane) => lane.running).length}/${lanes.length} runners running`
 					: "No runner status",
-				cliVersion ?? "Not reported",
+				cliVersion ?? MISSING_CLI_REPORT,
 				<time dateTime={lastReport}>{absoluteTime(lastReport)}</time>,
-				writeEnabled == null ? "Not reported" : writeEnabled ? "On" : "Off",
+				writeEnabled == null ? MISSING_CLI_REPORT : writeEnabled ? "On" : "Off",
 				memory(machine?.availableMemoryBytes),
 				memory(machine?.minAvailableMemoryBytes),
 				machine?.holdReason || laneHolds.length ? (
