@@ -8,6 +8,7 @@ import { MemoryBrowser } from "./memory-browser";
 import { MemoryEntityList } from "./memory-entity-list";
 import { MemoryMaintenanceTasks } from "./memory-maintenance-tasks";
 import { MemoryEntityProposals } from "./memory-entity-proposals";
+import { MemoryProducerQuality } from "./memory-producer-quality";
 import { LoadError } from "@/components/kumo/alert";
 
 import { MetricGrid } from "@/components/kumo/metric-grid";
@@ -155,6 +156,7 @@ export function BrainPage() {
 			)}
 			{health.data && <MemoryVitals health={health.data} />}
 			<FactLifecycleChart />
+			<MemoryProducerQuality />
 			<MemoryMaintenanceTasks />
 			<MemoryBrowser
 				search={search}
