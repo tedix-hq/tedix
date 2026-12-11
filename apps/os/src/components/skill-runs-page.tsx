@@ -60,7 +60,11 @@ import {
 	skillRunLogFilter,
 	skillRunResultLine,
 } from "@/lib/skill-runs-search";
-import { osQueryKeys, skillRunsQueryOptions } from "@/lib/os-query-options";
+import {
+	osQueryKeys,
+	runSensitiveDataLatchQueryOptions,
+	skillRunsQueryOptions,
+} from "@/lib/os-query-options";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
@@ -406,6 +410,90 @@ function DeleteRunData({ run }: { run: SkillRunSummary }) {
 				</div>
 			) : null}
 		</AlertDialog>
+	);
+}
+
+function SensitiveDataLock({
+	runId,
+	canClear,
+}: {
+	runId: string;
+	canClear: boolean;
+}) {
+	const queryClient = useQueryClient();
+	const [reason, setReason] = useState("");
+	const lock = useQuery(runSensitiveDataLatchQueryOptions(runId));
+	const clear = useMutation({
+		mutationFn: (text: string) =>
+			osApi.skills.clearRunSensitiveDataLatch({
+				runRef: { kind: "skill_run", id: runId },
+				reason: text,
+			}),
+		onSuccess: () => setReason(""),
+		onSettled: () =>
+			queryClient.invalidateQueries({
+				queryKey: osQueryKeys.runSensitiveDataLatch(),
+			}),
+	});
+	const latch = lock.data?.latch;
+	if (!latch) return null;
+	const trimmed = reason.trim();
+	return (
+		<div className="mt-1 flex flex-col gap-1" data-sensitive-data-lock={runId}>
+			<Badge variant="warning">Locked: read sensitive data</Badge>
+			<Text role="label" tone="secondary">
+				This run read data marked sensitive ({latch.source.toolId}), so it
+				cannot send data outside the organization or be approved automatically.
+			</Text>
+			{canClear ? (
+				<AlertDialog>
+					<AlertDialogTrigger
+						render={
+							<Button
+								variant="secondary"
+								size="sm"
+								disabled={clear.isPending}
+							/>
+						}
+					>
+						Clear lock
+					</AlertDialogTrigger>
+					<AlertDialogContent>
+						<AlertDialogHeader>
+							<AlertDialogTitle>
+								Clear the sensitive-data lock?
+							</AlertDialogTitle>
+							<AlertDialogDescription>
+								Confirm you reviewed what this run read. It will then be able to
+								publish or share again. The reason is saved in the audit log.
+							</AlertDialogDescription>
+						</AlertDialogHeader>
+						<Textarea
+							aria-label="Reason for clearing the lock"
+							placeholder="What did you review, and why is it safe?"
+							value={reason}
+							onChange={(event) => setReason(event.target.value)}
+						/>
+						<AlertDialogFooter>
+							<AlertDialogCancel>Cancel</AlertDialogCancel>
+							<AlertDialogAction
+								disabled={!trimmed}
+								onClick={() => clear.mutate(trimmed)}
+							>
+								Clear lock
+							</AlertDialogAction>
+						</AlertDialogFooter>
+					</AlertDialogContent>
+				</AlertDialog>
+			) : null}
+			{clear.isError ? (
+				<div role="alert">
+					<Text role="label" tone="error">
+						{errorMessage(clear.error, "Could not clear the lock.")}
+					</Text>
+				</div>
+			) : null}
+		</div>
 	);
 }
 

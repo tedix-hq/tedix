@@ -212,6 +212,11 @@ export const workspaceWorkOfferProjectsQueryOptions = (workspaceId: string) =>
 export const workflowRunInspectQueryOptions = (runId: string) =>
 	osQuery.skills.inspectWorkflowRun.queryOptions({ input: { runId } });
 
+export const runSensitiveDataLatchQueryOptions = (runId: string) =>
+	osQuery.skills.getRunSensitiveDataLatch.queryOptions({
+		input: { runRef: { kind: "skill_run", id: runId } },
+	});
+
 export const runUsefulnessQueryOptions = (runId: string) =>
 	osQuery.skills.getRunUsefulness.queryOptions({ input: { runId } });
 
@@ -2507,6 +2512,8 @@ export const osQueryKeys = {
 	skillRunRetryCandidates: () =>
 		osQuery.skills.listWorkflowRetryCandidates.key({ type: "query" }),
 	skillRuns: () => osQuery.skills.runWorkflowHistory.key({ type: "query" }),
+	runSensitiveDataLatch: () =>
+		osQuery.skills.getRunSensitiveDataLatch.key({ type: "query" }),
 	skills: () => osQuery.skills.key({ type: "query" }),
 	skillSchedules: () =>
 		osQuery.skills.listWorkflowSchedules.key({ type: "query" }),
