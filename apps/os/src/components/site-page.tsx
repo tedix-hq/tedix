@@ -39,6 +39,7 @@ import {
 import { CmsDomainManager } from "@/components/site-domain";
 import { SiteAgentReadiness } from "@/components/site-agent-readiness";
 import { SiteSearchConsole } from "@/components/site-search-console";
+import { SiteImportRepository } from "@/components/site-import-repository";
 import { storeDeprovisionReceipt } from "@/components/site-delete-status";
 import { osApi, osSiteDeprovisionApi } from "@/lib/api";
 import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
@@ -383,6 +384,7 @@ export function SitePage({ siteId }: { siteId: string }) {
 				</TabsContent>
 				{site.type === "docs" ? (
 					<TabsContent value="proposals">
+						{canManage ? <SiteImportRepository siteId={siteId} /> : null}
 						<PageSection>
 							<SectionTitle>Proposed changes</SectionTitle>
 							{docs.isPending ? <ListSkeleton /> : null}
