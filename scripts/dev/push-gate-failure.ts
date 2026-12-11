@@ -131,6 +131,7 @@ export type PushRefusal =
 	| { reason: "conflict" }
 	| { reason: "replaced-history" }
 	| { reason: "expected-main" }
+	| { reason: "checkout-changed" }
 	| { reason: "main-moving" }
 	| { reason: "secret-scan" };
 
@@ -160,6 +161,8 @@ export function refusalSentence(refusal: PushRefusal): string {
 			return "Push refused: this checkout shares no history with origin/main, whose history was replaced; never rebase or merge it, make a fresh checkout of origin/main and re-apply only your own change there.";
 		case "expected-main":
 			return "Push refused: main is no longer at the commit this conditional push expected; nothing was checked or pushed.";
+		case "checkout-changed":
+			return "Push refused: this checkout changed while waiting; run bun run push from the commit you want to publish.";
 		case "main-moving":
 			return "Push refused: main moved every time this change was checked; run bun run push again.";
 		case "secret-scan":

@@ -32,10 +32,12 @@
  *
  *   bun run push              # queue, rebase, gate, push
  *   bun run push --dry-run    # same, but `git push --dry-run` (gates still run)
+ *   bun run push --status     # check whether this checkout's commit is on main
  */
 
 import { spawn, spawnSync } from "node:child_process";
 import {
+	existsSync,
 	mkdirSync,
 	openSync,
 	readdirSync,
@@ -47,7 +49,7 @@ import {
 	writeSync,
 	closeSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { runCurrentQueue } from "./push-bootstrap";
 import { fetchPushMain } from "./push-fetch";
 import {
@@ -437,6 +439,17 @@ async function main() {
 	if (expectedIndex >= 0 && !/^[a-f0-9]{40}$/.test(expectedMain ?? ""))
 		throw new Error("--expect-main needs an exact SHA");
 	const commonDir = resolve(git(["rev-parse", "--git-common-dir"]).out);
+	const snapshot = resolve(import.meta.dir, "../..");
+	if (
+		dirname(snapshot) === join(commonDir, "push-code") &&
+		basename(snapshot).startsWith("queue-")
+	)
+		process.once("exit", () =>
+			rmSync(snapshot, { recursive: true, force: true }),
+		);
+	const head = git(["rev-parse", "HEAD"]);
+	if (!head.ok) throw new Error(head.err);
+	const branch = git(["symbolic-ref", "--quiet", "HEAD"]).out;
 	const queueDir = join(commonDir, "push-queue");
 	const lockFile = join(commonDir, "push-queue.lock");
 	mkdirSync(queueDir, { recursive: true });
@@ -517,6 +530,13 @@ async function main() {
 	if (recovered) {
 		rmSync(resultFile(resultTicket), { force: true });
 		process.exit(finishLane(lane, recovered, dryRun));
+	}
+	if (
+		git(["rev-parse", "HEAD"]).out !== head.out ||
+		git(["symbolic-ref", "--quiet", "HEAD"]).out !== branch
+	) {
+		console.error(refusalSentence({ reason: "checkout-changed" }));
+		process.exit(1);
 	}
 	// Snapshot compatible tickets already waiting when the lock frees.
 	const train = selectTrain(
@@ -611,7 +631,32 @@ async function main() {
 	process.exit(1);
 }
 
+function pushStatus(): number {
+	const head = git(["rev-parse", "HEAD"]);
+	if (!head.ok) throw new Error(head.err);
+	const fetch = fetchPushMain();
+	if (fetch.status !== 0) {
+		console.error(fetch.stderr || fetch.error?.message || "git fetch failed");
+		return 1;
+	}
+	const landed = git(["merge-base", "--is-ancestor", head.out, "origin/main"]);
+	if (landed.ok) {
+		console.log(`push: ${head.out} is on origin/main.`);
+		return 0;
+	}
+	if (landed.err) {
+		console.error(landed.err);
+		return 1;
+	}
+	console.log(`push: ${head.out} is not on origin/main.`);
+	const log = resolve(git(["rev-parse", "--git-path", "tedix-push.log"]).out);
+	if (existsSync(log)) console.log(`push: see the latest push log at ${log}.`);
+	return 1;
+}
+
 if (import.meta.main) {
-	if (!process.env.TEDIX_PUSH_QUEUE_SNAPSHOT) process.exit(runCurrentQueue());
+	if (process.argv.includes("--status")) process.exit(pushStatus());
+	if (!process.env.TEDIX_PUSH_QUEUE_SNAPSHOT)
+		process.exit(await runCurrentQueue());
 	await main();
 }

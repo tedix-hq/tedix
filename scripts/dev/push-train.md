@@ -29,9 +29,9 @@ and differing dry-run modes are skipped when a train forms and keep their place
 for the single-lane path. No holder edits another lane's checkout. A successful lane updates its own branch
 only if its original branch, HEAD and clean state still match its ticket.
 
-A process dying before selection is dropped as before. After selection its
-pinned commits remain authorized for publication even if the waiting process
-dies; the result stays under `<git-common-dir>/push-results/`. If the holder dies
+A queue process that dies before selection loses its ticket. After selection,
+its pinned commits can still land and the result stays under
+`<git-common-dir>/push-results/`. If the holder dies
 after publication, a later holder verifies the prepared candidate is on main
 and restores the exact per-lane SHA receipts from its journal. Living train
 locks do not expire during fallback; dead holders remain recoverable.
@@ -56,6 +56,12 @@ This is a modeled projection, not a measured production rollout. Failure
 fallback costs one failed batch gate plus the halving runs described above.
 
 ## Waiting sessions
+
+If the command times out while waiting, the push stays in the queue. Run
+`bun run push --status` from the same checkout to check whether its current
+commit is on `origin/main`. The command fetches main first and exits successfully
+when the commit is there. If the commit is still missing, open the log path
+printed by the command to see whether the push is waiting, running, or refused.
 
 The lock records the running train's tickets, and every lock hold appends its
 duration to `<git-common-dir>/push-queue-history.jsonl` (last 50 kept). A

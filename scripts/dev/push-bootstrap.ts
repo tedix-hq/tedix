@@ -1,10 +1,18 @@
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import {
+	closeSync,
+	mkdirSync,
+	mkdtempSync,
+	openSync,
+	readSync,
+	renameSync,
+	rmSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { fetchPushMain } from "./push-fetch";
 
 /** Pin the queue and its imports to one fetched main snapshot, keeping the lane's cwd. */
-export function runCurrentQueue(): number {
+export async function runCurrentQueue(): Promise<number> {
 	const git = (...args: string[]) => {
 		const result = spawnSync("git", args, { encoding: "utf8" });
 		if (result.status !== 0) throw new Error(result.stderr || "git failed");
@@ -45,15 +53,53 @@ export function runCurrentQueue(): number {
 		console.log(
 			`push: queue logic from ${candidate ? "committed candidate" : "origin/main"} ${sha.slice(0, 12)}.`,
 		);
-		const result = spawnSync(
-			process.execPath,
-			[join(snapshot, "scripts/dev/push-queue.ts"), ...process.argv.slice(2)],
-			{
-				stdio: "inherit",
-				env: { ...process.env, TEDIX_PUSH_QUEUE_SNAPSHOT: sha },
-			},
-		);
-		return result.status ?? 1;
+		const log = resolve(git("rev-parse", "--git-path", "tedix-push.log"));
+		const temporaryLog = join(snapshot, "push.log");
+		const fd = openSync(temporaryLog, "a+", 0o600);
+		try {
+			// A later invocation gets its own file, even if this one is still writing.
+			renameSync(temporaryLog, log);
+			const worker = spawn(
+				process.execPath,
+				[join(snapshot, "scripts/dev/push-queue.ts"), ...process.argv.slice(2)],
+				{
+					detached: true,
+					stdio: ["ignore", fd, fd],
+					env: { ...process.env, TEDIX_PUSH_QUEUE_SNAPSHOT: sha },
+				},
+			);
+			let exitCode: number | undefined;
+			worker.once("error", (error) => {
+				console.error(error.message);
+				exitCode = 1;
+			});
+			worker.once("exit", (code) => {
+				exitCode = code ?? 1;
+			});
+			console.log(
+				`push: follow this push at ${log}, or check with bun run push --status.`,
+			);
+
+			// The caller only follows output. A timeout can kill its process group
+			// without killing the separate process that owns the queue ticket.
+			const buffer = Buffer.alloc(64 * 1024);
+			let offset = 0;
+			for (;;) {
+				const count = readSync(fd, buffer, 0, buffer.length, offset);
+				if (count > 0) {
+					offset += count;
+					await new Promise<void>((done) =>
+						process.stdout.write(buffer.subarray(0, count), () => done()),
+					);
+				} else if (exitCode !== undefined) {
+					return exitCode;
+				} else {
+					await Bun.sleep(200);
+				}
+			}
+		} finally {
+			closeSync(fd);
+		}
 	} finally {
 		rmSync(snapshot, { recursive: true, force: true });
 	}
