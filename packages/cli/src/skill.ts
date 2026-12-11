@@ -16,6 +16,8 @@ import {
 	type GatewayProjectionClient,
 } from "./gateway-projection";
 
+import { runSkillArtifacts } from "./skill-artifacts";
+
 const UUID_RE =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -50,6 +52,7 @@ export interface SkillContext {
 	workspace: string;
 	limit?: number;
 	flow: FlowContext["flow"];
+	saveDir?: string;
 }
 
 export function skillUsage(): string {
@@ -69,6 +72,7 @@ export function skillUsage(): string {
 		"  tedix skill status <runId> [--watch[=secs]] [--json]",
 		"  tedix skill cancel <runId> [--reason <text>] [--json]",
 		"  tedix skill inspect <runId> [--limit <n>] [--json]",
+		"  tedix skill artifacts <runId> [--save <dir>] [--json]",
 		"  tedix skill runs [--limit <n>] [--json]",
 		"  tedix skill failed [--json]   list recent retryable failures and their failed steps",
 		"  tedix skill reliability <skillUuid|slug> [--json]",
@@ -728,6 +732,12 @@ export async function runSkillCommand(
 				return await cancelSkillRun(ctx, target);
 			case "inspect":
 				return await inspectRun(ctx, target);
+			case "artifacts":
+				if (rest.length !== 1)
+					throw new Error(
+						"Usage: tedix skill artifacts <runId> [--save <dir>] [--json]",
+					);
+				return await runSkillArtifacts(ctx, target);
 			case "runs":
 				return await listRuns(ctx);
 			case "failed":
@@ -741,7 +751,7 @@ export async function runSkillCommand(
 				return await showReliability(ctx, target);
 			default:
 				throw new Error(
-					`unknown skill verb "${verb}" — expected list, find, show, revisions, schedule, pause, resume, edit, run, status, cancel, inspect, runs, failed, or reliability`,
+					`unknown skill verb "${verb}" — expected list, find, show, revisions, schedule, pause, resume, edit, run, status, cancel, inspect, artifacts, runs, failed, or reliability`,
 				);
 		}
 	} catch (error) {

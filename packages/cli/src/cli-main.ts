@@ -1770,6 +1770,7 @@ export async function main() {
 				color,
 				json: options.json,
 				workspace: workspaceName,
+				saveDir: options.skillSaveDir,
 				...(options.limit ? { limit: options.limit } : {}),
 				flow: {
 					...(options.flowFile !== undefined ? { file: options.flowFile } : {}),

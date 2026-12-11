@@ -93,7 +93,7 @@ const commandOptions: Record<string, string[]> = {
 	tedi: ["--revisions"],
 	harness: ["--base"],
 	open: ["--print"],
-	skill: ["--compare"],
+	skill: ["--compare", "--save"],
 	flow: ["--file", "--skill", "--params", "--title", "--watch", "--param"],
 	factory: [
 		"--goal",
@@ -249,6 +249,14 @@ export function parseOptions(argv: string[]): {
 					requireValue(arg, args[++index]),
 					requireValue(arg, args[++index]),
 				);
+				break;
+			case "--save":
+				if (command !== "skill" || positional[0] !== "artifacts") {
+					throw new Error("--save is only valid with skill artifacts");
+				}
+				options.skillSaveDir = requireValue(arg, args[++index]);
+				if (!options.skillSaveDir.trim())
+					throw new Error("--save requires a directory");
 				break;
 			case "--until":
 				if (command !== "deck" || positional[0] !== "snooze")

@@ -238,6 +238,7 @@ export interface CliOptions {
 	whoPaths?: string;
 	/** `tedix who --hours N`: how far back to look. Defaults to 24. */
 	whoHours?: string;
+	skillSaveDir?: string;
 	// `tedix flow` verb-group flags (parsed in flow-options.ts, consumed by runFlowCommand).
 	/** `flow run --file <plan.ts>`: source + `/* tedix *\/` manifest in one file. */
 	flowFile?: string;
