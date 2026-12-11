@@ -451,6 +451,8 @@
 		"./schemas/workstation": "./src/schemas/workstation.ts",
 		"./types": "./src/types.ts",
 		"./utils/os-document": "./src/utils/os-document.ts",
+		"./utils/os-document-html": "./src/utils/os-document-html.ts",
+		"./utils/os-output-markdown": "./src/utils/os-output-markdown.ts",
 		"./utils/workbook-number-format": "./src/utils/workbook-number-format.ts",
 		"./utils/presentation-style": "./src/utils/presentation-style.ts",
 		"./utils/approval-policy": "./src/utils/approval-policy.ts",
@@ -539,6 +541,7 @@
 	"dependencies": {
 		"@orpc/contract": "catalog:",
 		"@orpc/openapi": "catalog:",
+		"@tedix/chat-transport": "workspace:*",
 		"@tedix/context-core": "workspace:*",
 		"@tedix/tenant-directory": "workspace:*",
 		"acorn": "8.19.0",

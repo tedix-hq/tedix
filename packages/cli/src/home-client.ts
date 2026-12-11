@@ -190,6 +190,8 @@ export interface McpCallOptions {
 	protocolSequence?: object;
 	/** Raw bytes across every input/task response in this logical call. */
 	maxResponseBytes?: number;
+	/** Full saved revision reads use the Output wire size bound. */
+	responseProfile?: "output-read";
 	/** Absolute caller deadline; task/input/progress cannot renew it. */
 	deadlineAt?: number;
 	timeoutMs?: number;

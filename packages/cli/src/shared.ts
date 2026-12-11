@@ -279,6 +279,8 @@ export interface CliOptions {
 	agentZeroWorkReason?: string;
 	agentStaleBefore?: string;
 	agentArtifactRef?: string;
+	outputFormat?: string;
+	outputRevision?: number;
 	// `tedix audit` flags (parsed in audit-options.ts).
 	audit?: import("./audit").AuditFilterOptions & {
 		format?: string;

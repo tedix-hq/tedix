@@ -113,6 +113,7 @@ import {
 } from "./oauth-provider";
 import { CLI_VERSION, looksLikeUuid, type CliOptions } from "./shared";
 import { runSkillCommand } from "./skill";
+import { parseOutputShow, showOutput } from "./output-show";
 import { buildStatusReport, renderStatusReport } from "./status";
 import { callConfiguredNativeTool } from "./work-native";
 import { ListWorkCliProjectionResultSchema } from "@tedix/api-contract/schemas/work-items";
@@ -148,7 +149,11 @@ import { runGrowthCommand } from "./growth";
 import { runHarnessCommand } from "./harness";
 import { runOrgUsageCommand } from "./org-usage";
 import { runConnectionsCommand } from "./connections";
-import { listWorkspaceOutputs, parseOutputListRequest } from "./output";
+import {
+	listWorkspaceOutputs,
+	outputUsage,
+	parseOutputListRequest,
+} from "./output";
 import { runObserverCommand } from "./repository-observer";
 import { resolvePublicCliWorkspace } from "./workspace-resolver";
 
@@ -185,20 +190,16 @@ function readCodeSource(options: CliOptions): string {
 }
 
 export async function main() {
-	const argv = process.argv.slice(2);
-	const separator = argv.indexOf("--");
-	const flags = separator < 0 ? argv : argv.slice(0, separator);
+	const { command, options } = parseOptions(process.argv.slice(2));
 	// P4 BONUS: reset terminal modes on startup and on exit so a crash never
 	// leaves the parent shell with mouse-tracking / bracketed-paste / alt-screen
 	// escape garbage. Only write to stdout if it's a real TTY.
-	if (process.stdout.isTTY && !flags.includes("--json")) {
+	if (process.stdout.isTTY && !options.json && command !== "output") {
 		const write = process.stdout.write.bind(process.stdout);
 		resetTerminalModes(write);
 		process.on("exit", () => resetTerminalModes(write));
 	}
 
-	const parsed = parseOptions(process.argv.slice(2));
-	const { command, options } = parsed;
 	const supervisorActivity =
 		command === "supervise" && options.positionals?.[0] === "activity";
 	// Agent identities are kept per organization, and the store reads the
@@ -264,8 +265,14 @@ export async function main() {
 	// Validate before any login work so a usage error never touches credentials.
 	if (supervisorActivity && options.positionals?.length !== 1)
 		throw new Error("Usage: tedix supervise activity [--json]");
+	const outputVerb =
+		command === "output" ? options.positionals?.[0] : undefined;
+	if (command === "output" && outputVerb !== "list" && outputVerb !== "show")
+		throw new Error(outputUsage());
 	const outputListRequest =
-		command === "output" ? parseOutputListRequest(options) : undefined;
+		outputVerb === "list" ? parseOutputListRequest(options) : undefined;
+	const outputRequest =
+		outputVerb === "show" ? parseOutputShow(options) : undefined;
 	const mcpRequest =
 		command === "mcp"
 			? parseMcpCallRequest({
@@ -1717,6 +1724,26 @@ export async function main() {
 				]),
 				signal: commandAbort.signal,
 			});
+			return;
+		}
+		if (outputRequest) {
+			const ctx = {
+				client,
+				workspace: organizationContext.workspace,
+				mcpUrl: options.url,
+				bootstrapCache: fileNativeBootstrapCache(),
+				nativeCacheScope: JSON.stringify([
+					organizationContext.workspace,
+					auth.source,
+				]),
+				signal: commandAbort.signal,
+			};
+			process.stdout.write(
+				await showOutput(
+					(callable, input) => callConfiguredNativeTool(ctx, callable, input),
+					outputRequest,
+				),
+			);
 			return;
 		}
 		if (command === "skill") {

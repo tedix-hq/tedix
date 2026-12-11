@@ -1,4 +1,13 @@
-import type { OsSheetCell } from "../schemas/os-workspaces";
+import type { OsSheetCell, OsWorkbookSheet } from "../schemas/os-workspaces";
+
+export function sheetCsvRows(sheet: OsWorkbookSheet): OsSheetCell[][] {
+	return [
+		sheet.columns.map((column) => column.label),
+		...sheet.rows.map((row) =>
+			sheet.columns.map((_, index) => row[index]?.value ?? null),
+		),
+	];
+}
 
 /** CSV quoting plus spreadsheet formula-injection protection; numeric negatives stay numeric. */
 export function sheetCsvText(

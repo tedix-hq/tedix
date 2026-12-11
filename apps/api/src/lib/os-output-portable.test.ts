@@ -7,7 +7,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { unzipSync, strFromU8 } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { renderOsDocumentMarkdown } from "./os-output-markdown";
+import { renderOsDocumentMarkdown } from "@tedix/api-contract/utils/os-output-markdown";
 import { renderOsOutputHtml } from "./os-output-html";
 import { buildOsSheetCsv } from "./os-output-csv";
 import { buildPptx } from "./ooxml/pptx";

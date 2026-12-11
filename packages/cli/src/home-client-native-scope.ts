@@ -1,5 +1,6 @@
 import { emitDispatchReadPhase } from "./dispatch-read-trace";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { OS_OUTPUT_CONTENT_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import { resolveCliTaskInputResponses } from "./home-elicitation";
 import {
 	type JSONRPCMessage,
@@ -26,6 +27,9 @@ import type {
 import { parseMcpResponsePayload } from "./home-payload";
 import { CLI_VERSION } from "./shared";
 
+// MCP sends a saved revision as structured data and as escaped JSON text.
+export const OUTPUT_READ_RESPONSE_BYTES = 4 * OS_OUTPUT_CONTENT_MAX_BYTES;
+
 /** One bounded typed call; never shared by unrelated callers or renewed by progress. */
 export class NativeCallScope {
 	readonly controller = new AbortController();
@@ -45,10 +49,14 @@ export class NativeCallScope {
 		this.#budget = budget;
 		const duration = options.timeoutMs ?? timeoutMs;
 		const ceiling = options.maxResponseBytes!;
+		const maximum =
+			options.responseProfile === "output-read"
+				? OUTPUT_READ_RESPONSE_BYTES
+				: 4 * 1024 * 1024;
 		if (
 			!Number.isSafeInteger(ceiling) ||
 			ceiling < 1 ||
-			ceiling > 4 * 1024 * 1024 ||
+			ceiling > maximum ||
 			!Number.isFinite(duration) ||
 			duration <= 0 ||
 			(options.deadlineAt !== undefined && !Number.isFinite(options.deadlineAt))

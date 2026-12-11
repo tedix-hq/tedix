@@ -1595,7 +1595,7 @@ const outputsExport = authorOs.outputs.export.handler(
 		) {
 			const content = await inlineOsExportImages(revision.content, readAsset);
 			const { renderOsDocumentMarkdown } =
-				await import("../../lib/os-output-markdown");
+				await import("@tedix/api-contract/utils/os-output-markdown");
 			bytes = new TextEncoder().encode(
 				input.format === "markdown"
 					? renderOsDocumentMarkdown(content)

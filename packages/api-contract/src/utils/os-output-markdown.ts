@@ -1,9 +1,6 @@
-import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
-import type {
-	OsOutputContent,
-	OsRichTextNode,
-} from "@tedix/api-contract/schemas/os-workspaces";
-import { renderRichTextNode } from "./os-output-html";
+import { richTextFromBlocks } from "./os-document";
+import type { OsOutputContent, OsRichTextNode } from "../schemas/os-workspaces";
+import { renderRichTextNode } from "./os-document-html";
 
 function escapeMarkdown(text: string): string {
 	return text

@@ -5,6 +5,7 @@ import {
 	type GatewayProjectionClient,
 } from "./gateway-projection";
 import { looksLikeUuid, type CliOptions } from "./shared";
+import { OUTPUT_SHOW_USAGE } from "./output-show";
 
 const LIST_USAGE =
 	"tedix output list --workspace <id> [--kind document|sheet|presentation] [--json]";
@@ -31,6 +32,11 @@ export function outputUsage(): string {
 		`  ${LIST_USAGE}`,
 		"        Show each Output's title, kind, current revision, and last change.",
 		"        Use -w <profile> before the command to select a login profile.",
+		"",
+		`  ${OUTPUT_SHOW_USAGE}`,
+		"        Print the latest saved revision unless --revision selects another.",
+		"        Documents default to Markdown and sheets to CSV of their first tab.",
+		"        Use JSON for the full structured revision, including all sheet tabs.",
 	].join("\n");
 }
 

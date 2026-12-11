@@ -424,12 +424,13 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "output",
-		argHint: "list --workspace <id>",
+		argHint: "list|show",
 		surface: "gateway-recipe",
-		summary: "List Outputs in a Tedix OS workspace",
+		summary: "List workspace Outputs or print a saved revision",
 		mutability: "read",
 		output: HUMAN_JSON,
 		help: outputUsage,
+		verbs: () => ["list", "show"],
 	},
 	{
 		name: "growth",
@@ -848,6 +849,7 @@ export function rootHelp(): string {
 		"",
 		"Work and automate:",
 		"  tedix work <verb>                    Coordinate Work Items",
+		"  tedix output <list|show>             List or read workspace Outputs",
 		"  tedix tedi <target> <verb>           Work with a specific tedi agent",
 		'  tedix code "<js>"                    Run a direct MCP Gateway operation',
 		"  tedix mcp call <method>              Send one raw MCP JSON-RPC request",

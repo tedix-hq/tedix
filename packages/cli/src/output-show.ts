@@ -1,0 +1,87 @@
+import { OsOutputRevisionSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { renderOsDocumentMarkdown } from "@tedix/api-contract/utils/os-output-markdown";
+import {
+	sheetCsvRows,
+	sheetCsvText,
+} from "@tedix/api-contract/utils/sheet-csv";
+import * as z from "zod";
+import { parseServerResponse } from "./server-response";
+import { type CliOptions, looksLikeUuid } from "./shared";
+
+export const OUTPUT_SHOW_USAGE =
+	"tedix output show <id> [--format md|csv|json] [--revision <n>]";
+
+interface OutputShowRequest {
+	outputId: string;
+	format?: "md" | "csv" | "json";
+	revision?: number;
+}
+
+export function parseOutputShow(options: CliOptions): OutputShowRequest {
+	const [verb, outputId, ...rest] = options.positionals ?? [];
+	if (verb !== "show" || !outputId || rest.length)
+		throw new Error(`Usage: ${OUTPUT_SHOW_USAGE}`);
+	if (!looksLikeUuid(outputId)) throw new Error("Output ID must be a UUID");
+	const format = options.outputFormat ?? (options.json ? "json" : undefined);
+	if (
+		format !== undefined &&
+		format !== "md" &&
+		format !== "csv" &&
+		format !== "json"
+	)
+		throw new Error("--format must be md, csv, or json");
+	if (options.json && format !== "json")
+		throw new Error("--json requires --format json when a format is specified");
+	return {
+		outputId: outputId.toLowerCase(),
+		format,
+		revision: options.outputRevision,
+	};
+}
+
+const CurrentOutputSchema = z.object({
+	currentRevision: OsOutputRevisionSchema,
+});
+const OutputHistorySchema = z.object({
+	revisions: z.array(OsOutputRevisionSchema),
+});
+
+export async function showOutput(
+	call: (callable: string, input: Record<string, unknown>) => Promise<unknown>,
+	{ outputId, format, revision }: OutputShowRequest,
+): Promise<string> {
+	const saved =
+		revision === undefined
+			? parseServerResponse(
+					CurrentOutputSchema,
+					await call("os.get_os_output", { outputId }),
+					"The current Output",
+				).currentRevision
+			: parseServerResponse(
+					OutputHistorySchema,
+					await call("os.get_os_output_history", { outputId, revision }),
+					"The Output history",
+				).revisions[0];
+	if (!saved) throw new Error(`Output ${outputId} has no revision ${revision}`);
+	if (
+		saved.outputId !== outputId ||
+		(revision !== undefined && saved.revision !== revision)
+	)
+		throw new Error("The gateway returned a different Output revision");
+	const { content } = saved;
+	const selectedFormat =
+		format ??
+		(content.kind === "document"
+			? "md"
+			: content.kind === "sheet"
+				? "csv"
+				: "json");
+	if (selectedFormat === "json") return JSON.stringify(saved, null, 2) + "\n";
+	if (selectedFormat === "md" && content.kind === "document")
+		return renderOsDocumentMarkdown(content);
+	if (selectedFormat === "csv" && content.kind === "sheet")
+		return sheetCsvText(sheetCsvRows(content.workbook.sheets[0]!));
+	throw new Error(
+		`--format ${selectedFormat} is unavailable for ${content.kind} Outputs. Use --format json.`,
+	);
+}

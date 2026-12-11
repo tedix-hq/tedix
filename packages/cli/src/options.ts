@@ -84,7 +84,7 @@ export const GLOBAL_OPTIONS: readonly string[] = [
 
 const commandOptions: Record<string, string[]> = {
 	usage: ["--period", "--tedi", "--source", "--model"],
-	output: ["--kind"],
+	output: ["--kind", "--format", "--revision"],
 	deck: ["--until"],
 	events: ["--yes"],
 	roles: ["--yes"],
@@ -219,6 +219,19 @@ export function parseOptions(argv: string[]): {
 			continue;
 		}
 		switch (arg) {
+			case "--format":
+			case "--revision": {
+				if (command !== "output")
+					throw unknownOptionError(
+						command ?? "help",
+						arg,
+						commandOptionNames(command ?? ""),
+					);
+				const value = requireValue(arg, args[++index]);
+				if (arg === "--format") options.outputFormat = value;
+				else options.outputRevision = readNumberOption(arg, value);
+				break;
+			}
 			case "--until":
 				if (command !== "deck" || positional[0] !== "snooze")
 					throw new Error("--until is only valid with deck snooze or audit");

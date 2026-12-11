@@ -17,6 +17,7 @@ import { projectsContract } from "@tedix/api-contract/contracts/projects";
 import { providerEventsContract } from "@tedix/api-contract/contracts/provider-events";
 import { rulesContract } from "@tedix/api-contract/contracts/rules";
 import { roleTemplatesContract } from "@tedix/api-contract/contracts/role-templates";
+import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
 
@@ -43,6 +44,10 @@ const contracts = {
 	projects: { getPortfolio: projectsContract.getPortfolio },
 	rules: rulesContract,
 	roleTemplates: roleTemplatesContract,
+	osWorkspaces: {
+		"outputs/get": osWorkspacesContract.outputs.get,
+		"outputs/history": osWorkspacesContract.outputs.history,
+	},
 };
 
 export class WorkWriteClientBug extends Error {
@@ -56,7 +61,8 @@ export class WorkWriteClientBug extends Error {
 }
 
 export function workWriteSchemas(endpoint: string): z.ZodType[] {
-	const [namespace, method] = endpoint.split("/");
+	const [namespace, ...path] = endpoint.split("/");
+	const method = path.join("/");
 	const contract = Object.entries(contracts).find(
 		([key]) => key === namespace,
 	)?.[1];

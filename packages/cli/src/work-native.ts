@@ -40,6 +40,7 @@ import { retryRead } from "./read-retry";
 import { parseServerResponse } from "./server-response";
 import { NATIVE_DESCRIPTOR_CACHE_TTL_MS } from "./native-bootstrap-cache";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { OUTPUT_READ_RESPONSE_BYTES } from "./home-client-native-scope";
 import type { NativeToolContext } from "./work";
 import type { BoardError, BoardResult } from "./work-identity";
 
@@ -163,6 +164,8 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	list_capability_scopes: "members/listCapabilityScopes",
 	list_permissions: "members/listPermissions",
 	get_project_portfolio: "projects/getPortfolio",
+	get_os_output: "osWorkspaces/outputs/get",
+	get_os_output_history: "osWorkspaces/outputs/history",
 	list_rules: "rules/list",
 	get_rule: "rules/get",
 	list_domains: "memoryGraph/listDomains",
@@ -745,14 +748,24 @@ export async function boardCall(
 		validateNativeInput(callable, detail.parameters, input);
 		if (isWrite) projectionSchema?.input.parse(input);
 		recordNativeTool(ctx, callable, descriptor.name);
+		const callOptions = {
+			...nativeOptions(ctx),
+			...(expectedEndpoint === "osWorkspaces/outputs/get" ||
+			expectedEndpoint === "osWorkspaces/outputs/history"
+				? {
+						responseProfile: "output-read" as const,
+						maxResponseBytes: OUTPUT_READ_RESPONSE_BYTES,
+					}
+				: {}),
+		};
 		let value = destructiveApprovalReason
 			? await ctx.client.callToolWithDestructiveApproval(
 					descriptor.name,
 					input,
 					destructiveApprovalReason,
-					nativeOptions(ctx),
+					callOptions,
 				)
-			: await ctx.client.callTool(descriptor.name, input, nativeOptions(ctx));
+			: await ctx.client.callTool(descriptor.name, input, callOptions);
 		if (isRecord(value) && value.__tedix_truncated === true)
 			return {
 				value: undefined,

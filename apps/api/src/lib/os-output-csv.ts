@@ -1,4 +1,7 @@
-import { sheetCsvText } from "@tedix/api-contract/utils/sheet-csv";
+import {
+	sheetCsvRows,
+	sheetCsvText,
+} from "@tedix/api-contract/utils/sheet-csv";
 import type {
 	OsOutputContent,
 	OsSheetCell,
@@ -21,12 +24,7 @@ export async function buildOsSheetCsv(
 	let sheets = content.workbook.sheets.map((sheet) => ({
 		id: sheet.id,
 		name: sheet.name,
-		rows: [
-			sheet.columns.map((column) => column.label),
-			...sheet.rows.map((row) =>
-				sheet.columns.map((_, index) => row[index]?.value ?? null),
-			),
-		],
+		rows: sheetCsvRows(sheet),
 	}));
 	if (sheetId) sheets = sheets.filter((sheet) => sheet.id === sheetId);
 	if (sheets.length === 1)

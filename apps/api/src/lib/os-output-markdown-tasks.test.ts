@@ -1,7 +1,7 @@
 import { markdownDocument } from "@tedix/api-contract/utils/os-document";
 import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
 import { describe, expect, it } from "vite-plus/test";
-import { renderOsDocumentMarkdown } from "./os-output-markdown";
+import { renderOsDocumentMarkdown } from "@tedix/api-contract/utils/os-output-markdown";
 
 const continuations = [
 	{ name: "second paragraph", lines: ["Second paragraph"] },
