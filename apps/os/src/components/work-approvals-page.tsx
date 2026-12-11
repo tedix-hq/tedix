@@ -1,4 +1,5 @@
 import { ChatCircle, Check, Pulse, X } from "@phosphor-icons/react";
+import { errorMessage } from "@/lib/orpc-error";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "@tanstack/react-form";
 import { useEffect, useState } from "react";
@@ -331,8 +332,8 @@ function NeedsYou({
 			{inbox.error ? (
 				<Text as="p" className="m-0" role="body" tone="error">
 					The decision could not be saved:{" "}
-					{inbox.error instanceof Error ? inbox.error.message : "unknown error"}
-					. The request is still waiting.
+					{errorMessage(inbox.error, "something went wrong")}. The request is
+					still waiting.
 				</Text>
 			) : null}
 			{inbox.loading ? (

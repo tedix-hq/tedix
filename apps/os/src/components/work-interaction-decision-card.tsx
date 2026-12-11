@@ -1,4 +1,5 @@
 import { DecisionOutputSources } from "./cited-output";
+import { errorMessage } from "@/lib/orpc-error";
 import { OptimisticDeckDecisionContext } from "@/lib/optimistic-deck-decision";
 import { laneRunnerAsker } from "@tedix/api-contract/utils/lane-runner-asker";
 import { CardFaceContext } from "@/components/deck-presentation-context";
@@ -167,7 +168,11 @@ function SendOwnershipRequest({
 					{send.isPending ? "Sending…" : "Send request"}
 				</Button>
 			</div>
-			{send.error && <p role="alert">{send.error.message}</p>}
+			{send.error && (
+				<p role="alert">
+					{errorMessage(send.error, "The response could not be sent.")}
+				</p>
+			)}
 		</div>
 	);
 }
@@ -867,7 +872,14 @@ export function WorkInteractionDecisionCard({
 								{decisionText("Cancel request")}
 							</Button>
 						) : null}
-						{cancel.error ? <p role="alert">{cancel.error.message}</p> : null}
+						{cancel.error ? (
+							<p role="alert">
+								{errorMessage(
+									cancel.error,
+									"The request could not be cancelled.",
+								)}
+							</p>
+						) : null}
 						{responses.data.map((response) => (
 							<p key={response.id} className="whitespace-pre-wrap">
 								{response.body}

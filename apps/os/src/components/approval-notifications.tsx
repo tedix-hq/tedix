@@ -7,6 +7,7 @@ import {
 	ShieldCheck,
 	X,
 } from "@phosphor-icons/react";
+import { errorMessage } from "@/lib/orpc-error";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { type ReactNode, useState } from "react";
 import { ActivityAutoApproval } from "@/components/activity-auto-approval";
@@ -384,7 +385,7 @@ function ActivityPanel({
 			{tab === "review" && inbox.error ? (
 				<Text className="m-0 px-4 py-2" role="label" tone="error">
 					The decision could not be recorded:{" "}
-					{inbox.error instanceof Error ? inbox.error.message : "Unknown error"}
+					{errorMessage(inbox.error, "Please try again")}
 				</Text>
 			) : null}
 			<footer className="shrink-0 border-t border-kumo-hairline bg-kumo-base px-2 py-1.5">

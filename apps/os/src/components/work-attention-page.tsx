@@ -1,4 +1,5 @@
 import { workRefreshOptions } from "@/lib/work-refresh";
+import { errorMessage } from "@/lib/orpc-error";
 import { ATTENTION_COPY } from "@tedix/api-contract/utils/attention-copy";
 import { useAppWebMcpTools } from "@/lib/webmcp/use-app-webmcp-tools";
 import { buildAttentionWebMcpTools } from "@/components/attention-webmcp-tools";
@@ -148,9 +149,10 @@ export function AttentionApp({ workspaceId }: { workspaceId?: string }) {
 				<Alert variant="destructive">
 					<AlertTitle>{ATTENTION_COPY.saveFailed}</AlertTitle>
 					<AlertDescription>
-						{filing.error?.message ||
-							save.error?.message ||
-							layout.error?.message}
+						{errorMessage(
+							filing.error ?? save.error ?? layout.error,
+							"Please try again.",
+						)}
 					</AlertDescription>
 				</Alert>
 			)}

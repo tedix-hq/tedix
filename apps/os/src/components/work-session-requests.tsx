@@ -1,4 +1,5 @@
 import { LEGACY_T3_EXECUTOR } from "@tedix/api-contract/utils/legacy-executor-name";
+import { errorMessage } from "@/lib/orpc-error";
 import type { AgentSessionRequestSchema } from "@tedix/api-contract/schemas/agent-session-requests";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -144,9 +145,7 @@ export function SessionRequestsSection({
 			{update.error ? (
 				<Text as="p" role="label" tone="error">
 					The change was not saved:{" "}
-					{update.error instanceof Error
-						? update.error.message
-						: "Unknown error"}
+					{errorMessage(update.error, "Please try again")}
 				</Text>
 			) : null}
 			{shown.length ? (

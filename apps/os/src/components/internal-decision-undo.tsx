@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { errorMessage } from "@/lib/orpc-error";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { Button } from "./kumo/button";
@@ -41,8 +42,10 @@ export function InternalDecisionUndo({
 			{undo.error && (
 				<div role="alert">
 					<Text tone="error">
-						{undo.error.message ||
-							"Could not undo this action. Refresh and try again."}
+						{errorMessage(
+							undo.error,
+							"Could not undo this action. Refresh and try again.",
+						)}
 					</Text>
 				</div>
 			)}
