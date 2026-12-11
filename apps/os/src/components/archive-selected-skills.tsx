@@ -11,6 +11,7 @@ import {
 } from "@/components/kumo/dialog";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys, skillDetailQueryOptions } from "@/lib/os-query-options";
 
 /**
@@ -115,8 +116,9 @@ export function ArchiveSelectedSkills({
 					) : null}
 					{archive.isError ? (
 						<Text as="p" role="body" aria-live="polite">
-							Couldn’t finish archiving: {(archive.error as Error).message}.
-							Skills archived before the error stay archived.
+							Couldn’t finish archiving:{" "}
+							{errorMessage(archive.error, "The request failed")}. Skills
+							archived before the error stay archived.
 						</Text>
 					) : null}
 					<DialogFooter>

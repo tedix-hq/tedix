@@ -23,6 +23,7 @@ import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { osLocale } from "@/lib/format";
 import { osQueryKeys } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	cronAtLocalTime,
 	scheduleInWords,
@@ -221,7 +222,7 @@ export function SkillScheduleDialog({
 						<Alert variant="destructive">
 							<AlertTitle>Schedule not updated</AlertTitle>
 							<AlertDescription>
-								{(update.error as Error).message}
+								{errorMessage(update.error, "The schedule could not be saved.")}
 							</AlertDescription>
 						</Alert>
 					)}
