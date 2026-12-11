@@ -5,7 +5,7 @@ import type {
 } from "@tedix/api-contract/schemas/organization";
 import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-workspaces";
 import { isLocalSession } from "@/lib/local-inference";
-import { notFound } from "@tanstack/react-router";
+import { notFound, redirect } from "@tanstack/react-router";
 import {
 	AUDIT_DEFAULT_SEARCH,
 	AUDIT_PAGE_SIZE,
@@ -379,11 +379,60 @@ export async function prefetchCreateTediRoute(queryClient: QueryClient) {
 	]);
 }
 
+/** The shape `tedis.create` accepts for a slug. */
+const TEDI_SLUG_ROUTE_PARAM = /^[a-z0-9-]{1,50}$/;
+const TEDI_SLUG_LOOKUP_PAGES = 5;
+
+/** The id of the live tedi with exactly this slug, or undefined. */
+async function findTediIdBySlug(
+	queryClient: QueryClient,
+	slug: string,
+): Promise<string | undefined> {
+	// Roster search matches slugs by substring; page until the exact one shows.
+	for (let page = 0; page < TEDI_SLUG_LOOKUP_PAGES; page++) {
+		const roster = await queryClient.fetchQuery(
+			tediRosterQueryOptions(100, { search: slug, offset: page * 100 }),
+		);
+		const match = roster.data.find((tedi) => tedi.slug === slug);
+		if (match) return match.id;
+		if ((page + 1) * 100 >= roster.pagination.total) return undefined;
+	}
+	return undefined;
+}
+
+/**
+ * `/team/<slug>` is the address people type and link; the tedi's id is the
+ * canonical one. Swap the first path segment after `/team/` for the id and
+ * keep the rest, so `/team/cto/settings` lands on that tedi's settings.
+ */
+async function redirectTediSlug(
+	queryClient: QueryClient,
+	param: string,
+	location: { pathname: string; searchStr: string; hash: string },
+): Promise<never> {
+	const slug = param.toLowerCase();
+	if (!TEDI_SLUG_ROUTE_PARAM.test(slug)) throw notFound();
+	const id = await findTediIdBySlug(queryClient, slug);
+	if (!id) throw notFound();
+	const prefix = `/team/${encodeURIComponent(param)}`;
+	const rest = location.pathname.startsWith(prefix)
+		? location.pathname.slice(prefix.length)
+		: "";
+	throw redirect({
+		href: `/team/${id}${rest}${location.searchStr}${location.hash ? `#${location.hash}` : ""}`,
+		replace: true,
+	});
+}
+
 export async function prefetchTediDetailRoute(
 	queryClient: QueryClient,
 	tediId: string,
+	location: { pathname: string; searchStr: string; hash: string },
 ) {
-	const id = requireUuidRouteParam(tediId);
+	if (!UUID_ROUTE_PARAM.test(tediId)) {
+		return redirectTediSlug(queryClient, tediId, location);
+	}
+	const id = tediId;
 	await queryClient
 		.ensureQueryData(tediDetailQueryOptions(id))
 		.catch(() => undefined);

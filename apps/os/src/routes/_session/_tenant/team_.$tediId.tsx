@@ -5,8 +5,8 @@ import { prefetchTediDetailRoute } from "@/lib/os-route-loaders";
 import { DetailPending } from "@/routes/-pending";
 
 export const Route = createFileRoute("/_session/_tenant/team_/$tediId")({
-	loader: ({ context, params }) =>
-		prefetchTediDetailRoute(context.queryClient, params.tediId),
+	loader: ({ context, params, location }) =>
+		prefetchTediDetailRoute(context.queryClient, params.tediId, location),
 	component: TediDetailPage,
 	pendingComponent: DetailPending,
 	errorComponent: OsRouteError,

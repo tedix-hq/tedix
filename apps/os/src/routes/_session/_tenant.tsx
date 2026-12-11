@@ -1,6 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { OsShell } from "@/components/os-shell";
+import { OsRouteNotFound } from "@/components/os-route-boundaries";
 import { shouldRenderOrganizationLauncher } from "@/lib/os-layout-routing";
 import { buildLauncherHrefForDeepLink } from "@/account/launcher-routing";
 
@@ -23,8 +24,17 @@ export const Route = createFileRoute("/_session/_tenant")({
 		}
 	},
 	component: TenantLayout,
+	// A page whose loader finds nothing (`/team/<unknown>`, a removed output)
+	// throws `notFound()`; the router renders it at the nearest route with a
+	// not-found component. Without this one that is the root, which drops the
+	// sidebar and header. Here the shell stays and the page area says so.
+	notFoundComponent: TenantNotFound,
 });
 
 function TenantLayout() {
 	return <OsShell />;
+}
+
+function TenantNotFound() {
+	return <OsShell workspaceContent={<OsRouteNotFound />} />;
 }
