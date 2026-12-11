@@ -63,7 +63,20 @@ export function AgentWorkManagementApp({
 		>
 			{(principals.error || projects.error) && (
 				<Text as="p" aria-live="assertive" tone="error">
-					{(principals.error || projects.error)?.message}
+					{errorMessage(
+						principals.error || projects.error,
+						"Agents and projects could not be loaded.",
+					)}{" "}
+					<Button
+						size="sm"
+						variant="secondary"
+						onClick={() => {
+							if (principals.error) void principals.refetch();
+							if (projects.error) void projects.refetch();
+						}}
+					>
+						Retry
+					</Button>
 				</Text>
 			)}
 			{principals.isPending && <LoadingArea label="Loading agents" />}
