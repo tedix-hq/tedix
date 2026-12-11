@@ -41,6 +41,7 @@ import { alive, configDir, supervisorLog } from "./supervise-drivers";
 import {
 	readDutyStatuses,
 	recordDutyStatus,
+	RUNNER_DISABLED_PROBLEM,
 	type SupervisorDutyStatus,
 } from "./supervise-duty-status";
 import { laneProcessIdentity } from "./lane-process-recovery";
@@ -821,7 +822,7 @@ export class RunnerDuties {
 					retryAt: null,
 					lastProblem: runner.enabled
 						? "Excluded from organization runner menu"
-						: "Runner disabled on this machine",
+						: RUNNER_DISABLED_PROBLEM,
 				},
 				now,
 			);

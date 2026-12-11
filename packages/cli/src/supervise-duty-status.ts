@@ -11,6 +11,7 @@ import { z } from "zod";
 import { configDir } from "./supervise-drivers";
 
 export const DUTY_STATUS_FILE = "supervisor-duties-status.json";
+export const RUNNER_DISABLED_PROBLEM = "Runner disabled on this machine";
 const timestamp = z.iso.datetime();
 const dutySchema = z.object({
 	id: z.string().min(1),

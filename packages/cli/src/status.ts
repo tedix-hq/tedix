@@ -9,6 +9,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { normalizeCodeResult } from "./code-result";
 import {
 	dutyProblemText,
+	RUNNER_DISABLED_PROBLEM,
 	type SupervisorDutyStatus,
 } from "./supervise-duty-status";
 
@@ -24,7 +25,13 @@ import {
 export interface StatusReport {
 	workQueue?: Array<{ id: string; title: string; priority: string }>;
 	errors?: string[];
-	runnerProblems?: Array<{ id: string; executor: string; reason: string }>;
+	runnersOff?: string[];
+	runnerProblems?: Array<{
+		id: string;
+		executor: string;
+		reason: string;
+		restartInSeconds?: number;
+	}>;
 	conversationId: string;
 	activeRuns: Array<{
 		homeRunId: string;
@@ -148,20 +155,40 @@ export function buildStatusReport(input: {
 	now?: number;
 }): StatusReport {
 	const conversationId = input.conversationId;
-	const runnerProblems = (input.duties ?? [])
-		.filter(
-			(duty) =>
-				duty.kind === "service" &&
-				duty.workspace === input.workspace &&
-				duty.organization === input.organization &&
-				duty.lastProblem &&
-				(input.now ?? Date.now()) - Date.parse(duty.observedAt) < 120_000,
+	const now = input.now ?? Date.now();
+	const runnersOff: string[] = [];
+	const runnerProblems: NonNullable<StatusReport["runnerProblems"]> = [];
+	for (const duty of input.duties ?? []) {
+		if (
+			duty.kind !== "service" ||
+			duty.workspace !== input.workspace ||
+			duty.organization !== input.organization ||
+			now - Date.parse(duty.observedAt) >= 120_000
 		)
-		.map((duty) => ({
+			continue;
+		if (duty.lastProblem === RUNNER_DISABLED_PROBLEM) {
+			if (duty.state === "stopped") runnersOff.push(duty.executor);
+			continue;
+		}
+		if (!duty.lastProblem) continue;
+		runnerProblems.push({
 			id: duty.id,
 			executor: duty.executor,
 			reason: dutyProblemText(duty),
-		}));
+			...(duty.state === "waiting" && duty.retryAt
+				? {
+						restartInSeconds: Math.max(
+							0,
+							Math.ceil((Date.parse(duty.retryAt) - now) / 1000),
+						),
+					}
+				: {}),
+		});
+	}
+	const runnerStatus = {
+		...(runnersOff.length ? { runnersOff } : {}),
+		...(runnerProblems.length ? { runnerProblems } : {}),
+	};
 	try {
 		// Both reads run as Code Mode, so a payload may still be the gateway
 		// envelope `{ executionId, result }`, and an oversized result is a
@@ -265,7 +292,7 @@ export function buildStatusReport(input: {
 			activeRuns,
 			pendingApprovals,
 			recentDelegations,
-			...(runnerProblems.length ? { runnerProblems } : {}),
+			...runnerStatus,
 			...(errors.length ? { errors } : {}),
 		};
 	} catch (error) {
@@ -276,7 +303,7 @@ export function buildStatusReport(input: {
 			activeRuns: [],
 			pendingApprovals: [],
 			recentDelegations: [],
-			...(runnerProblems.length ? { runnerProblems } : {}),
+			...runnerStatus,
 		};
 	}
 }
@@ -306,10 +333,19 @@ export function renderStatusReport(
 	);
 
 	lines.push("");
+	if (report.runnersOff?.length)
+		lines.push(`off: ${report.runnersOff.join(", ")}`, "");
 	if (report.runnerProblems?.length) {
 		lines.push("runner problems:");
-		for (const runner of report.runnerProblems)
-			lines.push(`  ${runner.executor} (${runner.id}): ${runner.reason}`);
+		for (const runner of report.runnerProblems) {
+			const restart =
+				runner.restartInSeconds === undefined
+					? ""
+					: ` (restarts in ${runner.restartInSeconds} s)`;
+			lines.push(
+				`  ${runner.executor} (${runner.id}): ${runner.reason}${restart}`,
+			);
+		}
 		lines.push("");
 	}
 	lines.push("active runs:");

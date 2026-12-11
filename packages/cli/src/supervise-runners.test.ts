@@ -164,6 +164,35 @@ describe("running the dispatchers", () => {
 		}
 	});
 
+	test("status lists disabled runners together and shows the restart countdown", () => {
+		const f = setup();
+		const active = runner();
+		f.write([
+			active,
+			runner({ executor: "devin", enabled: false }),
+			runner({ executor: "claude-code", enabled: false }),
+		]);
+		for (const elapsed of [0, 5_000, 10_000, 20_000]) {
+			f.advance(elapsed);
+			f.duties.tick();
+			f.spawned.at(-1)!.exit(1);
+		}
+		const status = buildStatusReport({
+			conversationId: "fixture",
+			runSet: {},
+			duties: readDutyStatuses(f.env),
+			workspace: active.workspace,
+			organization: active.organization,
+			now: f.now(),
+		});
+		const output = renderStatusReport(status, { json: false });
+		expect(output).toContain("\noff: devin, claude-code\n");
+		expect(output).toContain("Runner exited with code 1 (restarts in 40 s)");
+		expect(status.runnerProblems?.map(({ executor }) => executor)).toEqual([
+			active.executor,
+		]);
+	});
+
 	test("adopts a child that outlived the previous supervisor instead of starting a second one", () => {
 		const f = setup();
 		f.write([runner()]);
