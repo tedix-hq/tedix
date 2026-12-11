@@ -624,6 +624,12 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 		);
 	}
 	if (objective) base.objectiveId = objective;
+	const epicId = ctx.work.epic?.trim();
+	if (epicId !== undefined) {
+		if (!isUuid(epicId))
+			throw new Error("work list --epic requires the canonical epic UUID");
+		base.epicId = epicId;
+	}
 	const offset = ctx.work.offset?.trim();
 	if (offset) {
 		const parsed = Number(offset);

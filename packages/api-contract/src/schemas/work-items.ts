@@ -2966,6 +2966,10 @@ export const ListWorkCliProjectionInputSchema = z.strictObject({
 	disposition: WorkItemDispositionSchema.optional(),
 	workKind: WorkItemKindSchema.optional(),
 	projectId: z.uuid().optional(),
+	epicId: z
+		.uuid()
+		.optional()
+		.describe("Only Work Items attached to this epic."),
 	objectiveId: z.uuid().optional(),
 	workClass: WorkItemClassSchema.optional(),
 	executor: WorkExecutorSchema.optional(),

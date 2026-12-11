@@ -103,7 +103,7 @@ export interface WorkOptions {
 	project?: string;
 	/** `create`/`delegate`: existing parent Work UUID. */
 	parent?: string;
-	/** `create`: epic UUID. */
+	/** `create`/`list`: epic UUID. */
 	epic?: string;
 	disposition?: string;
 	mine?: boolean;
@@ -326,7 +326,7 @@ Ledger (historical rows on in-flight items stay readable; nothing reviews them):
   evidence <id> [--claim-key <key>] [--limit <n>]
 
 Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
-                [--project <id>] [--objective <id>] [--executor <exec>] [--offset <n>]
+                [--project <id>] [--epic <id>] [--objective <id>] [--executor <exec>] [--offset <n>]
                 [--changed-since <iso>] [--changed-until <iso>] [--readiness ready|not-ready]
            · find <query> [--project <id>] [--disposition <value>] [--kind <kind>] [--limit <n>]
            · portfolio [--json] (health and open and ready Work counts by area)
@@ -605,8 +605,8 @@ export async function runWork(args: string, ctx: WorkContext): Promise<number> {
 		throw new Error("--repo-key is only valid with work claim-files");
 	if (ctx.work.since !== undefined && verb !== "activity")
 		throw new Error("--since is only valid with work activity");
-	if (ctx.work.epic !== undefined && verb !== "create")
-		throw new Error("--epic is only valid with work create");
+	if (ctx.work.epic !== undefined && verb !== "create" && verb !== "list")
+		throw new Error("--epic is only valid with work create and work list");
 	if (
 		ctx.work.paths !== undefined &&
 		verb !== "claim-files" &&

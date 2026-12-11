@@ -1645,6 +1645,46 @@ describe("bounded CLI projections using owning D1 reads", () => {
 		expect(ready.data.map((row) => row.id)).toEqual([ids[2]]);
 		const plain = await c.listCliProjection({ view: "board" });
 		expect(plain.data[0]).not.toHaveProperty("readiness");
+
+		const caseId = "00000000-0000-4000-8000-000000000025";
+		sqlite
+			.prepare(
+				"INSERT INTO work_cases(id,org_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES (?,?,'Delivery','delivery','executing','user','owner-1',?,?)",
+			)
+			.run(
+				caseId,
+				ORG_ID,
+				"2026-08-20T00:00:00.000Z",
+				"2026-08-20T00:00:00.000Z",
+			);
+		const link = sqlite.prepare(
+			"INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES (?,?,?,?,?)",
+		);
+		link.run("link-1", ORG_ID, caseId, ids[0], "2026-08-20T00:00:00.000Z");
+		link.run("link-2", ORG_ID, caseId, ids[1], "2026-08-20T00:00:00.000Z");
+
+		const epic = await c.listCliProjection({
+			view: "board",
+			epicId: caseId,
+			disposition: "accepted",
+			includeReadiness: true,
+			limit: 1,
+		});
+		expect(epic.pagination).toMatchObject({ total: 2, hasMore: true });
+		expect(epic.data).toMatchObject([
+			{ id: ids[1], readiness: { state: "not_before", ready: false } },
+		]);
+		expect(epic.view === "board" && epic.readinessCounts).toEqual({
+			ready: 0,
+			notReady: 2,
+			truncated: false,
+		});
+		const epicReady = await c.listCliProjection({
+			view: "board",
+			epicId: caseId,
+			readiness: "ready",
+		});
+		expect(epicReady.data).toEqual([]);
 	});
 	it("groups the total ready count by project before paging", async () => {
 		const objectiveId = "00000000-0000-4000-8000-000000000020";

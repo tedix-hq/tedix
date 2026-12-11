@@ -582,6 +582,20 @@ describe("work comment mutations", () => {
 	});
 });
 
+test("work list --epic sends the epic filter with readiness", async () => {
+	const epic = "44444444-4444-4444-8444-444444444444";
+	const { options } = parseOptions(["work", "list", "--epic", epic]);
+	const fixture = makeContext({ epic: options.workEpic }, undefined, () => ({
+		view: "board",
+		data: [],
+		pagination: { limit: 20, offset: 0, total: 0, hasMore: false },
+	}));
+	expect((await capture("list", fixture.ctx)).code).toBe(0);
+	expect(fixture.sources).toEqual([
+		`work.list_work_item_cli_rows({"limit":20,"includeReadiness":true,"epicId":"${epic}","view":"board"})`,
+	]);
+});
+
 describe("work create", () => {
 	const epic = "44444444-4444-4444-8444-444444444444";
 	const project = "55555555-5555-4555-8555-555555555555";
