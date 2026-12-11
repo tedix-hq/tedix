@@ -137,15 +137,46 @@ export function AppSettingsPage() {
 	const params = useParams({ from: "/_session/_tenant/apps_/$appId" });
 	const appId = params.appId ?? "";
 	const agent = useContext(OsIdentityContext)?.agentSession === true;
-	if (agent) {
-		return (
-			<Grid gap="none" className="gap-tedix-section">
-				<AppTabHeader title="Settings" />
-				<SecretsSection appId={appId} readOnly />
-			</Grid>
-		);
-	}
+	if (agent) return <AgentAppSettings appId={appId} />;
 	return <AppSettings appId={appId} />;
+}
+
+/**
+ * An agent opens Settings only for the organization's test app. It sees the
+ * secrets read-only and can change config versions; the gateway checks each
+ * change under the agent's own credential and approval rules.
+ */
+function AgentAppSettings({ appId }: { appId: string }) {
+	const detail = useQuery({
+		...appDetailQueryOptions(appId),
+		enabled: appId.length > 0,
+	});
+	const app = detail.data?.app ?? null;
+	return (
+		<Grid gap="none" className="gap-tedix-section">
+			<AppTabHeader title="Settings" />
+			<Tabs defaultValue="general">
+				<TabsList aria-label="App settings tabs" variant="line">
+					<TabsTrigger value="general">General</TabsTrigger>
+					<TabsTrigger value="config-versions">Config versions</TabsTrigger>
+				</TabsList>
+				<TabsContent value="general" className="pt-4">
+					<SecretsSection appId={appId} readOnly />
+				</TabsContent>
+				<TabsContent value="config-versions" className="pt-4">
+					{app ? (
+						<AppConfigVersions key={appId} app={app} canManage />
+					) : detail.isError ? (
+						<AppTabError title="App settings are unavailable" query={detail}>
+							{errorMessage(detail.error, "The app could not be read.")}
+						</AppTabError>
+					) : (
+						<AppTabLoading label="Loading config versions" />
+					)}
+				</TabsContent>
+			</Tabs>
+		</Grid>
+	);
 }
 
 function AppSettings({ appId }: { appId: string }) {

@@ -49,7 +49,7 @@ import {
 	agentSidebarDocument,
 	agentWorkspaceDocument,
 	handleAgentBrowserPage,
-	isAgentPageRead,
+	isAgentPageRequest,
 	parseAgentAppFixture,
 } from "./auth/agent-browser-pages";
 import { handleTediConsole } from "./auth/tedi-console";
@@ -1275,7 +1275,7 @@ export async function handleOsRequest(
 					agentGateway,
 					"document",
 				)
-			: pageDocument || isAgentPageRead(url, appFixture)
+			: pageDocument || isAgentPageRequest(url, appFixture)
 				? await handleAgentBrowserPage(
 						request,
 						url,

@@ -1,4 +1,6 @@
+import { AppConfigVersionSchema } from "@tedix/api-contract/schemas/app";
 import { BillingDailyUsageSchema } from "@tedix/api-contract/schemas/billing";
+import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-workspaces";
 import * as z from "zod";
 import { McpProxyError } from "../widgets/proxy";
@@ -153,12 +155,22 @@ const appAdaptersPath = "/api/rpc/appAdapters/list";
 const appSecretsPath = "/api/rpc/appSecrets/list";
 const usagePath = "/api/rpc/adapterBindings/listAdaptersUsingSecret";
 const bindingsPath = "/api/rpc/adapterBindings/listByAdapter";
+const configVersionsPath = "/api/rpc/apps/listConfigVersions";
+// The Config versions tab's changes. They run on the test app only, under the
+// agent's own credential, so the organization's approval rules still apply.
+const configVersionWritePaths = new Set([
+	"/api/rpc/apps/createConfigVersion",
+	"/api/rpc/apps/publishConfigVersion",
+	"/api/rpc/apps/activateConfigVersion",
+]);
 const fixturePaths = new Set([
 	appDetailPath,
 	appAdaptersPath,
 	appSecretsPath,
 	usagePath,
 	bindingsPath,
+	configVersionsPath,
+	...configVersionWritePaths,
 ]);
 
 const appIdentity = z.object({
@@ -168,6 +180,7 @@ const appIdentity = z.object({
 			organizationId: uuid,
 			name: z.string(),
 			slug: z.string(),
+			activeConfigVersionId: uuid.nullable(),
 		})
 		.nullable(),
 });
@@ -182,7 +195,7 @@ async function fixtureRead(
 		tool: string,
 		input: z.ZodType,
 		output: { "~standard": { validate: Validate } },
-		keep: string,
+		keep?: string,
 	): Read => ({
 		tool,
 		input: (raw) => contractInput(input["~standard"], raw),
@@ -196,7 +209,7 @@ async function fixtureRead(
 				"apps.get_apps_by_id_with_tools",
 				allowedApp,
 				appIdentity,
-				`({ app }) => ({ app: app && { id: app.id, organizationId: app.organizationId, name: app.name, slug: app.slug } })`,
+				`({ app }) => ({ app: app && { id: app.id, organizationId: app.organizationId, name: app.name, slug: app.slug, activeConfigVersionId: app.activeConfigVersionId ?? null } })`,
 			);
 		case appAdaptersPath: {
 			const { appAdaptersContract } =
@@ -246,6 +259,32 @@ async function fixtureRead(
 				`({ bindings }) => ({ bindings: bindings.filter(row => row.appId === ${JSON.stringify(appId)} && row.secretScope === "app" && ${JSON.stringify(secretIds)}.includes(row.secretId)).map(row => ({ id: row.id, adapterId: row.adapterId, appId: row.appId, configPath: row.configPath, secretId: row.secretId, secretScope: row.secretScope, secretName: row.secretName, secretHint: null, createdAt: row.createdAt, updatedAt: row.updatedAt })) })`,
 			);
 		}
+		case configVersionsPath:
+			return read(
+				"apps.list_config_versions",
+				allowedApp,
+				z.array(AppConfigVersionSchema),
+				// The gateway wraps an array result as { data }.
+				`(result) => Array.isArray(result) ? result : result.data`,
+			);
+		case "/api/rpc/apps/createConfigVersion":
+			return read(
+				"apps.create_config_version",
+				allowedApp.extend({ config: z.record(z.string(), JsonValueSchema) }),
+				AppConfigVersionSchema,
+			);
+		case "/api/rpc/apps/publishConfigVersion":
+			return read(
+				"apps.publish_config_version",
+				allowedApp.extend({ versionId: uuid }),
+				AppConfigVersionSchema,
+			);
+		case "/api/rpc/apps/activateConfigVersion":
+			return read(
+				"apps.activate_config_version",
+				allowedApp.extend({ versionId: uuid }),
+				AppConfigVersionSchema,
+			);
 		default:
 			throw new Error("Unknown fixture read");
 	}
@@ -500,6 +539,7 @@ const openedWorkspace = z.object({
 	workspace: z.object({ id: z.string(), organizationId: z.string() }),
 });
 const packed = z.object({ gzipBase64: z.string().min(1) });
+const refusedChange = z.strictObject({ refused: z.string().min(1) });
 const unpackedLimit = 4 * 1024 * 1024;
 
 async function unpackResult(value: unknown): Promise<unknown> {
@@ -525,8 +565,8 @@ async function unpackResult(value: unknown): Promise<unknown> {
 	return JSON.parse(await new Blob(chunks).text());
 }
 
-/** Whether this is one of the reads an agent page makes. */
-export function isAgentPageRead(
+/** Whether this is one of the reads, or test-app changes, an agent page makes. */
+export function isAgentPageRequest(
 	url: URL,
 	fixture?: AgentAppFixture | null,
 ): boolean {
@@ -537,9 +577,10 @@ export function isAgentPageRead(
 }
 
 /**
- * Opens an allowed page for a verified agent session and runs the page reads
- * under that session's credential. Each document first runs a gateway read
- * for that page to verify access.
+ * Opens an allowed page for a verified agent session and runs the page reads,
+ * and the test app's config-version changes, under that session's
+ * credential. Each document first runs a gateway read for that page to verify
+ * access.
  */
 export async function handleAgentBrowserPage(
 	request: Request,
@@ -550,7 +591,7 @@ export async function handleAgentBrowserPage(
 	document: AgentPageDocument | null = null,
 	fixture: AgentAppFixture | null = null,
 ): Promise<Response> {
-	if (!document && !isAgentPageRead(url, fixture))
+	if (!document && !isAgentPageRequest(url, fixture))
 		return failure(403, "FORBIDDEN", "This agent browser path is not allowed.");
 	if (!gateway || !matchesAgentBrowserGateway(claims, gateway))
 		return failure(
@@ -576,6 +617,7 @@ export async function handleAgentBrowserPage(
 					: "sidebar" in document
 						? "/api/rpc/osWorkspaces/gadgets/workApps"
 						: "/api/rpc/osWorkspaces/workspaces/get";
+	const write = !document && configVersionWritePaths.has(path);
 	const read =
 		fixture && fixturePaths.has(path)
 			? await fixtureRead(path, fixture)
@@ -613,7 +655,11 @@ export async function handleAgentBrowserPage(
 				? read.keep(input as Record<string, unknown>)
 				: read.keep;
 		const value = keep ? `(${keep})(${call})` : call;
-		code = `async () => await (${packResult})(${value})`;
+		// A refused change, such as one waiting for approval, returns the
+		// gateway's reason so the page can show it.
+		code = write
+			? `async () => { let value; try { value = ${value}; } catch (error) { return { refused: String(error?.message ?? error).slice(0, 500) }; } return await (${packResult})(value); }`
+			: `async () => await (${packResult})(${value})`;
 	} catch {
 		return failure(400, "BAD_REQUEST", "Invalid page read.");
 	}
@@ -622,6 +668,9 @@ export async function handleAgentBrowserPage(
 		const result = await readAgentBrowserGateway(gateway, authorization, code);
 		if (!result)
 			return failure(403, "FORBIDDEN", "The agent could not read this page.");
+		const refused = write && refusedChange.safeParse(result.value);
+		if (refused && refused.success)
+			return failure(403, "FORBIDDEN", refused.data.refused);
 		const validated = await read.output(await unpackResult(result.value));
 		if (validated.issues)
 			return failure(

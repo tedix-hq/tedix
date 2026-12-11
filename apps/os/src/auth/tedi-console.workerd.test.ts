@@ -151,11 +151,29 @@ describe("agent Workspace checks", () => {
 		).token;
 	}
 
-	it("admits only the configured app pages and binding metadata reads under the agent bearer", async () => {
+	it("admits only the configured app pages, binding metadata reads and config-version changes under the agent bearer", async () => {
 		const organizationId = "55555555-5555-4555-8555-555555555555";
 		const appId = "33333333-3333-4333-8333-333333333333";
 		const secretId = "44444444-4444-4444-8444-444444444444";
+		const versionId = "66666666-6666-4666-8666-666666666666";
 		const adapterId = "test-adapter";
+		const version = {
+			id: versionId,
+			appId,
+			version: 1,
+			status: "draft",
+			config: { check: true },
+			changeSummary: null,
+			publishedAt: null,
+			publishedBy: null,
+			activatedAt: null,
+			activatedBy: null,
+			createdBy: null,
+			createdAt: "2026-12-11T10:00:00.000Z",
+			updatedAt: "2026-12-11T10:00:00.000Z",
+		};
+		const approval =
+			"Human approval required. Request 77777777-7777-4777-8777-777777777777 (pending): https://app-fixture.os.tedix.dev/approvals/77777777-7777-4777-8777-777777777777.";
 		const token = await agentToken(
 			organizationId,
 			"https://app-fixture-unified.mcp.tedix.dev/mcp",
@@ -181,6 +199,7 @@ describe("agent Workspace checks", () => {
 						organizationId,
 						name: "Test app",
 						slug: "test-app",
+						activeConfigVersionId: null,
 						metadata: { credential: "discarded" },
 					},
 				},
@@ -190,15 +209,25 @@ describe("agent Workspace checks", () => {
 					},
 				[`adapter.list_adapter_bindings_by_adapter(${JSON.stringify({ adapterId })})`]:
 					{ bindings: [] },
+				[`apps.list_config_versions(${JSON.stringify({ appId })})`]: [version],
+				[`apps.create_config_version(${JSON.stringify({ appId, config: { check: true } })})`]:
+					version,
 			};
 			const result = Object.entries(calls).find(([call]) =>
 				code.includes(call),
 			)?.[1];
-			expect(result).toBeDefined();
+			// The sandbox returns a refused change's reason unpacked.
+			const refused = code.includes("apps.publish_config_version(")
+				? { refused: approval }
+				: undefined;
+			expect(result ?? refused).toBeDefined();
 			return Response.json({
 				id: body.id,
 				result: {
-					structuredContent: { executionId, result: await packed(result) },
+					structuredContent: {
+						executionId,
+						result: refused ?? (await packed(result)),
+					},
 				},
 			});
 		});
@@ -255,7 +284,42 @@ describe("agent Workspace checks", () => {
 		expect(await (await call(bindingsPath, { adapterId })).json()).toEqual({
 			json: { bindings: [] },
 		});
+		expect(
+			await (await call("/api/rpc/apps/listConfigVersions", { appId })).json(),
+		).toEqual({ json: [version] });
+		expect(
+			await (
+				await call("/api/rpc/apps/createConfigVersion", {
+					appId,
+					config: { check: true },
+				})
+			).json(),
+		).toEqual({ json: version });
+		const publish = await call("/api/rpc/apps/publishConfigVersion", {
+			appId,
+			versionId,
+		});
+		expect(publish.status).toBe(403);
+		expect(await publish.json()).toEqual({
+			json: { defined: true, code: "FORBIDDEN", message: approval },
+		});
 		gateway.mockClear();
+		for (const path of [
+			"/api/rpc/apps/createConfigVersion",
+			"/api/rpc/apps/activateConfigVersion",
+		])
+			expect(
+				(await call(path, { appId: secretId, versionId, config: {} })).status,
+			).toBe(400);
+		expect(
+			(
+				await call(
+					"/api/rpc/apps/activateConfigVersion",
+					{ appId, versionId },
+					"",
+				)
+			).status,
+		).toBe(403);
 		expect((await call(`/apps/${secretId}/settings`)).status).toBe(403);
 		expect((await call(`/apps/${appId}/settings`, undefined, "")).status).toBe(
 			403,

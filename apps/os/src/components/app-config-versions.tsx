@@ -45,7 +45,7 @@ export function AppConfigVersions({
 	app,
 	canManage,
 }: {
-	app: App;
+	app: Pick<App, "id" | "activeConfigVersionId">;
 	canManage: boolean;
 }) {
 	const options = appConfigVersionsQueryOptions(app.id);

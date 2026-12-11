@@ -516,6 +516,28 @@ The check opens App Settings and App Tools and waits for bound and unbound
 entries on both pages. It reports gateway execution IDs and checks that
 the secret value and binding write endpoints refuse the browser credential.
 
+### Check an app's Config versions in headless Playwright
+
+Use the same test app. The runner's gateway also needs
+`apps.list_config_versions`, `apps.create_config_version`,
+`apps.publish_config_version` and `apps.activate_config_version`. The agent
+can change config versions only on that test app.
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --app-config-versions <app-id> \
+  [screenshot-dir] [--approval-minutes 20]
+```
+
+The check opens App Settings, selects **Config versions** and lists the
+versions. It then creates a draft with a dated `agentBrowserCheck` value,
+publishes it and activates it, and saves a screenshot after each step. If
+the organization's rules require approval for a change, the check prints the
+request ID and reloads the tab until the approved change appears, for up to
+the given number of minutes. Publishing always needs approval when a runner
+does it. The approval runs the change once. The check prints the version,
+the approval request IDs, the screenshot paths and the gateway execution
+IDs; attach them to the Work Item.
+
 ### Check a Workspace Timeline in headless Playwright
 
 A runner can open a Workspace's **Work** panel on the **Timeline**, the same
