@@ -8,6 +8,7 @@ import {
 import { ProjectEpics } from "@/components/work-project-epics";
 import { WorkProjectContributors } from "@/components/work-project-contributors";
 import { WorkProjectTriage } from "@/components/work-project-triage";
+import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import {
 	WorkEmpty,
 	WorkListSkeleton,
@@ -58,6 +59,15 @@ export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 						: "No goal yet"
 				}`}
 			/>
+			{project.data.metadata?.showTodayTotals !== false && (
+				<WorkspaceAppRenderer
+					manifest={{
+						entry: "tedix:app/project-today-totals",
+						capabilities: [],
+						config: { projectId },
+					}}
+				/>
+			)}
 			<ProjectBrief description={project.data.description} />
 			<ProjectSummary
 				status={project.data.status}

@@ -72,7 +72,10 @@ import {
 	rethrowWorkControlError,
 	verifiedWorkFactoryMutator,
 } from "./work-items/policy-helpers";
-import { getTodayProjectTotals } from "@tedix/db/queries/today-project";
+import {
+	getTodayProjectTotals,
+	getTodayProjectWorkCounts,
+} from "@tedix/db/queries/today-project";
 import {
 	assertProjectReviewRuleChange,
 	assertWorkOperatorGrant,
@@ -532,6 +535,20 @@ const getTodayTotalsProcedure = authOs.getTodayTotals
 			Date.parse(input.until) - Date.parse(input.since) > 26 * 3600000
 		)
 			throw createError(ErrorCodes.BAD_REQUEST, "Choose one local day");
+		if (input.workOnly)
+			return {
+				work: await getTodayProjectWorkCounts(context.db, {
+					orgId: project.orgId,
+					projectId: project.id,
+					since: input.since,
+					until: input.until,
+				}),
+			};
+		if (!input.personId || !input.excludeOutputId)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Today post receipts require a person and an output to exclude",
+			);
 		let needsYou: number | null = null;
 		if (input.includeDeckCount) {
 			const person = await verifiedActiveWorkActor(context, project.orgId);

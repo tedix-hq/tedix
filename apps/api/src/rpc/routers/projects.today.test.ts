@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 	verifiedActiveWorkActor: vi.fn(),
 	loadDeckProjection: vi.fn(),
 	getTodayProjectTotals: vi.fn(),
+	getTodayProjectWorkCounts: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/projects", async (original) => ({
 	...(await original<Record<string, unknown>>()),
@@ -22,6 +23,7 @@ vi.mock("../../services/attention-projection", () => ({
 }));
 vi.mock("@tedix/db/queries/today-project", () => ({
 	getTodayProjectTotals: mocks.getTodayProjectTotals,
+	getTodayProjectWorkCounts: mocks.getTodayProjectWorkCounts,
 }));
 
 const id = "11111111-1111-4111-8111-111111111111";
@@ -134,4 +136,34 @@ it.each([
 		code: "FORBIDDEN",
 	});
 	expect(mocks.loadDeckProjection).not.toHaveBeenCalled();
+});
+
+it("reads only Work counts for an area and keeps the project access check", async () => {
+	const counts = { completed: 2, landed: 1, opened: 4 };
+	mocks.getTodayProjectWorkCounts.mockResolvedValue(counts);
+	const work = {
+		id,
+		workOnly: true as const,
+		since: input.since,
+		until: input.until,
+	};
+	expect(await client().getTodayTotals(work)).toEqual({ work: counts });
+	expect(mocks.getTodayProjectWorkCounts).toHaveBeenCalledWith(
+		expect.anything(),
+		{
+			orgId: "fictional-orchard",
+			projectId: id,
+			since: input.since,
+			until: input.until,
+		},
+	);
+	expect(mocks.getTodayProjectTotals).not.toHaveBeenCalled();
+	expect(mocks.loadDeckProjection).not.toHaveBeenCalled();
+
+	await expect(
+		client({ organizationId: "other-org" }).getTodayTotals(work),
+	).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+	expect(mocks.getTodayProjectWorkCounts).toHaveBeenCalledTimes(1);
 });

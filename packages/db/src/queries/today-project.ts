@@ -176,3 +176,38 @@ export async function getTodayProjectTotals(
 		);
 	return rows[0]!;
 }
+
+export async function getTodayProjectWorkCounts(
+	db: DbQueryClient,
+	{
+		orgId,
+		projectId,
+		since,
+		until,
+	}: {
+		orgId: string;
+		projectId: string;
+		since: string;
+		until: string;
+	},
+) {
+	const w = coreTable(db, workItems);
+	const pg = coreStore(db) === "postgres";
+	const instant = (value: SQLWrapper | string) =>
+		pg ? sql`(${value})::timestamptz` : sql`julianday(${value})`;
+	const inWindow = (column: SQLWrapper) =>
+		sql`${instant(column)} >= ${instant(since)} AND ${instant(column)} < ${instant(until)}`;
+	const count = (column: SQLWrapper) =>
+		sql<number>`count(CASE WHEN ${inWindow(column)} THEN 1 END)`.mapWith(
+			Number,
+		);
+	const [totals] = await db
+		.select({
+			completed: count(w.completedAt).as("completed"),
+			landed: count(w.landedAt).as("landed"),
+			opened: count(w.createdAt).as("opened"),
+		})
+		.from(w)
+		.where(and(eq(w.orgId, orgId), eq(w.projectId, projectId)));
+	return totals!;
+}

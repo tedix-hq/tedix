@@ -2,7 +2,10 @@ import { expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { getTodayProjectTotals } from "./today-project";
+import {
+	getTodayProjectTotals,
+	getTodayProjectWorkCounts,
+} from "./today-project";
 
 it("excludes private and foreign documents from the project's Today receipts", async () => {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
@@ -76,6 +79,36 @@ it("excludes private and foreign documents from the project's Today receipts", a
 				source: "/outputs/public",
 			},
 		]);
+	} finally {
+		sqlite.close();
+	}
+});
+
+it("counts the area's Work timestamps in the day window, including mixed timestamp formats", async () => {
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	try {
+		sqlite.exec(`
+			INSERT INTO work_items
+				(id,org_id,title,disposition,project_id,work_kind,created_at,landed_at,completed_at,admission_spec_revision)
+			VALUES
+				('done','org','Done','completed','area','coding','2026-10-17T08:00:00Z','2026-10-18T02:00:00Z','2026-10-18T03:00:00.000Z','test'),
+				('landed','org','Landed','accepted','area','coding','2026-10-18 00:00:00','2026-10-18T20:00:00.000Z',NULL,'test'),
+				('end','org','Tomorrow','accepted','area','coding','2026-10-19T00:00:00Z',NULL,NULL,'test'),
+				('other','org','Other area','accepted','other','coding','2026-10-18T12:00:00Z',NULL,NULL,'test'),
+				('foreign','outside','Other org','accepted','area','coding','2026-10-18T12:00:00Z',NULL,NULL,'test');
+		`);
+		const db = createDbClient(createD1Facade(sqlite));
+		const window = {
+			orgId: "org",
+			since: "2026-10-18T00:00:00.000Z",
+			until: "2026-10-19T00:00:00.000Z",
+		};
+		expect(
+			await getTodayProjectWorkCounts(db, { ...window, projectId: "area" }),
+		).toEqual({ completed: 1, landed: 2, opened: 1 });
+		expect(
+			await getTodayProjectWorkCounts(db, { ...window, projectId: "empty" }),
+		).toEqual({ completed: 0, landed: 0, opened: 0 });
 	} finally {
 		sqlite.close();
 	}

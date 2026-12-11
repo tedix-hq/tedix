@@ -255,6 +255,12 @@ const AgentBrowserChatApp = lazy(() =>
 	})),
 );
 
+const ProjectTodayTotalsApp = lazy(() =>
+	import("./project-today-totals-app").then((m) => ({
+		default: m.ProjectTodayTotalsApp,
+	})),
+);
+
 export function WorkspaceAppRenderer({
 	manifest,
 	browserView,
@@ -316,6 +322,11 @@ function InstalledApp({
 				tediId={manifest.config.tediId}
 			/>
 		);
+	if (
+		entry === "tedix:app/project-today-totals" &&
+		typeof manifest.config?.projectId === "string"
+	)
+		return <ProjectTodayTotalsApp projectId={manifest.config.projectId} />;
 	if (
 		entry === SKILL_LOW_QUALITY_ENTRY &&
 		typeof manifest.config?.organizationId === "string"

@@ -162,6 +162,12 @@ export type ProjectReviewRule = z.infer<typeof ProjectReviewRuleSchema>;
 
 export const ProjectMetadataSchema = z
 	.object({
+		showTodayTotals: z
+			.boolean()
+			.optional()
+			.describe(
+				"Show daily Work counts at the top of the area page. Defaults to true.",
+			),
 		workProposalTriage: WorkProposalTriageOverrideSchema.nullable().optional(),
 		autoDispatchCoding: z
 			.boolean()

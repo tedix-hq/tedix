@@ -453,40 +453,58 @@ export const projectsContract = oc
 			.route({
 				method: "GET",
 				path: "/{id}/today-totals",
-				summary: "Read project totals for the saved Today post",
+				summary: "Read daily project totals",
 				description:
-					"Project receipts without private request text, optionally with the signed-in person's own complete Decisions count. Scheduled machine callers set includeDeckCount=false: needsYou is null and no person's Decisions are read.",
+					"Use workOnly=true for completed, landed and opened Work counts. Otherwise reads project receipts without private request text, optionally with the signed-in person's own complete Decisions count. Scheduled machine callers set includeDeckCount=false: needsYou is null and no person's Decisions are read.",
 			})
 			.input(
 				z.strictObject({
 					id: z.uuid(),
-					personId: z.string().min(1).max(300),
-					excludeOutputId: z.uuid(),
+					personId: z
+						.string()
+						.min(1)
+						.max(300)
+						.optional()
+						.describe("Required for Today post receipts."),
+					excludeOutputId: z
+						.uuid()
+						.optional()
+						.describe("Required for Today post receipts."),
 					timeZone: z.string().min(1).max(100).default("UTC"),
 					gadgetId: z.uuid().optional(),
 					includeDeckCount: z.boolean().default(true),
+					workOnly: z.literal(true).optional(),
 					since: z.iso.datetime(),
 					until: z.iso.datetime(),
 				}),
 			)
 			.output(
-				z.object({
-					needsYou: z.number().int().nonnegative().nullable(),
-					decisions: z.number().int().nonnegative(),
-					documents: z.number().int().nonnegative(),
-					lastTouched: z.string().nullable(),
-					receipts: z
-						.array(
-							z.object({
-								id: z.string(),
-								title: z.string(),
-								at: z.string(),
-								source: z.string(),
-							}),
-						)
-						.max(1000),
-					objective: z.string().nullable(),
-				}),
+				z.union([
+					z.object({
+						needsYou: z.number().int().nonnegative().nullable(),
+						decisions: z.number().int().nonnegative(),
+						documents: z.number().int().nonnegative(),
+						lastTouched: z.string().nullable(),
+						receipts: z
+							.array(
+								z.object({
+									id: z.string(),
+									title: z.string(),
+									at: z.string(),
+									source: z.string(),
+								}),
+							)
+							.max(1000),
+						objective: z.string().nullable(),
+					}),
+					z.object({
+						work: z.object({
+							completed: z.number().int().nonnegative(),
+							landed: z.number().int().nonnegative(),
+							opened: z.number().int().nonnegative(),
+						}),
+					}),
+				]),
 			),
 
 		listHealthJudgments: oc

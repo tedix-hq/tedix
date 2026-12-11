@@ -1,0 +1,56 @@
+import { useQuery } from "@tanstack/react-query";
+import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
+import { Text } from "@/components/kumo/text";
+import { WorkReadFailure } from "@/components/work-surface-primitives";
+import { osQuery } from "@/lib/os-query-options";
+import { startOfToday } from "@/lib/time";
+import { useNow } from "@/lib/use-now";
+import { workRefreshOptions } from "@/lib/work-refresh";
+
+export function ProjectTodayTotalsApp({ projectId }: { projectId: string }) {
+	const now = new Date(useNow(true, 60_000));
+	const tomorrow = new Date(now);
+	tomorrow.setDate(tomorrow.getDate() + 1);
+	const query = useQuery({
+		...osQuery.projects.getTodayTotals.queryOptions({
+			input: {
+				id: projectId,
+				workOnly: true,
+				since: startOfToday(now),
+				until: startOfToday(tomorrow),
+			},
+		}),
+		...workRefreshOptions,
+	});
+	const counts =
+		query.data && "work" in query.data ? query.data.work : undefined;
+
+	return (
+		<section className="grid gap-2" aria-label="Today's Work">
+			<Text as="h2" role="section">
+				Today
+			</Text>
+			{counts ? (
+				<MetricGrid columns={3} appearance="bounded">
+					<MetricItem
+						label="Completed"
+						value={counts.completed}
+						emphasis="metric"
+					/>
+					<MetricItem label="Landed" value={counts.landed} emphasis="metric" />
+					<MetricItem label="Opened" value={counts.opened} emphasis="metric" />
+				</MetricGrid>
+			) : query.isPending ? (
+				<Text role="caption" tone="secondary">
+					Loading today’s totals…
+				</Text>
+			) : (
+				<WorkReadFailure
+					title="Today’s totals unavailable"
+					error={query.error}
+					onRetry={() => void query.refetch()}
+				/>
+			)}
+		</section>
+	);
+}

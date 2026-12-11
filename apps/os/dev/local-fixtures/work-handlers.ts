@@ -1447,6 +1447,25 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		row.updatedAt = new Date().toISOString();
 		return row;
 	},
+	"projects/getTodayTotals": (input: {
+		id: string;
+		since: string;
+		until: string;
+	}) => {
+		const items = workItemsInScope(localProject(input.id).id);
+		const count = (field: "completedAt" | "landedAt" | "createdAt") =>
+			items.filter((item) => {
+				const at = Date.parse(item[field] ?? "");
+				return at >= Date.parse(input.since) && at < Date.parse(input.until);
+			}).length;
+		return {
+			work: {
+				completed: count("completedAt"),
+				landed: count("landedAt"),
+				opened: count("createdAt"),
+			},
+		};
+	},
 	"projects/getRollup": (input: { id: string }) => {
 		const items = workItemsInScope(localProject(input.id).id);
 		const done = items.filter((row) => row.disposition === "completed").length;
