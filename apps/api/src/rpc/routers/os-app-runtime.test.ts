@@ -792,7 +792,7 @@ describe("workspace app runtime API admission", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(fetch).not.toHaveBeenCalled();
 	});
-	it("links app traces to the exact call and rejects foreign or non-call receipts", async () => {
+	it("links app traces to the exact call and never to foreign or non-call receipts", async () => {
 		const { db, router, env, client } = await fixture();
 		const { session } = await client.open(scope);
 		await client.call({ ...scope, session, method: "count", args: [] });
@@ -814,13 +814,18 @@ describe("workspace app runtime API admission", () => {
 		expect(
 			JSON.parse(rows.find((row) => row.id === trace.tailId)!.output!),
 		).toEqual({ callId: call!.id, events: trace.events });
-		await expect(
-			internal.recordTail({
-				...trace,
-				tailId: crypto.randomUUID(),
-				callId: trace.tailId,
-			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const expectUnlinked = async (callId: string) => {
+			const tailId = crypto.randomUUID();
+			expect(await internal.recordTail({ ...trace, tailId, callId })).toEqual({
+				recorded: true,
+			});
+			const [row] = await db
+				.select()
+				.from(osGadgetExecutions)
+				.where(eq(osGadgetExecutions.id, tailId));
+			expect(JSON.parse(row!.output!)).toEqual({ events: trace.events });
+		};
+		await expectUnlinked(trace.tailId);
 		for (const overrides of [
 			{ organizationId: "org-2" },
 			{ workspaceId: previewId },
@@ -831,9 +836,7 @@ describe("workspace app runtime API admission", () => {
 				.update(osGadgetExecutions)
 				.set(overrides)
 				.where(eq(osGadgetExecutions.id, call!.id));
-			await expect(
-				internal.recordTail({ ...trace, tailId: crypto.randomUUID() }),
-			).rejects.toMatchObject({ code: "NOT_FOUND" });
+			await expectUnlinked(call!.id);
 			await db
 				.update(osGadgetExecutions)
 				.set({ organizationId: "org-1", workspaceId, gadgetId, revisionId })
@@ -1618,7 +1621,7 @@ describe("workspace app runtime API under attack", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
-	it("refuses a trace that names another tenant or workspace for an app", async () => {
+	it("drops a trace that names another tenant or workspace for an app", async () => {
 		const f = await fixture();
 		const internal = internalClient(f);
 		const trace = {
@@ -1628,12 +1631,12 @@ describe("workspace app runtime API under attack", () => {
 			revisionId,
 			events: [],
 		};
-		await expect(
-			internal.recordTail({ ...trace, organizationId: "org-2" }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(
-			internal.recordTail({ ...trace, workspaceId: previewId }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(
+			await internal.recordTail({ ...trace, organizationId: "org-2" }),
+		).toEqual({ recorded: false });
+		expect(
+			await internal.recordTail({ ...trace, workspaceId: previewId }),
+		).toEqual({ recorded: false });
 		expect(await f.db.select().from(osGadgetExecutions)).toEqual([]);
 	});
 

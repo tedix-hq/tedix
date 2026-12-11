@@ -1617,17 +1617,21 @@ export function createOsAppRuntimeRouter() {
 			organizationId: input.organizationId,
 			gadgetId: input.gadgetId,
 		});
+		// The host deletes a trace once this answers, so a trace whose app or
+		// revision is gone (or never matched) is dropped instead of retried forever.
 		if (
 			!revision ||
 			revision.gadgetId !== input.gadgetId ||
 			gadget?.workspaceId !== input.workspaceId
 		)
-			throw createError(ErrorCodes.NOT_FOUND, "App trace scope unavailable");
-		if (input.callId) {
+			return { recorded: false };
+		let callId = input.callId;
+		if (callId) {
 			const call = await getOsGadgetExecution(queryDb(context), {
 				organizationId: input.organizationId,
-				executionId: input.callId,
+				executionId: callId,
 			});
+			// Keep the logs but not a link this app's own call cannot vouch for.
 			if (
 				!call ||
 				call.workspaceId !== input.workspaceId ||
@@ -1635,7 +1639,7 @@ export function createOsAppRuntimeRouter() {
 				call.revisionId !== input.revisionId ||
 				!JSON.parse(call.grantedCapabilities).includes("app.call")
 			)
-				throw createError(ErrorCodes.NOT_FOUND, "App call scope unavailable");
+				callId = undefined;
 		}
 		const failed = input.events.some(
 			(event) =>
@@ -1658,7 +1662,7 @@ export function createOsAppRuntimeRouter() {
 				allowed: true,
 				reasons: ["runtime_trace"],
 			}),
-			output: JSON.stringify({ callId: input.callId, events: input.events }),
+			output: JSON.stringify({ callId, events: input.events }),
 			createdByKind: "service",
 			createdById: "workspace-app-host",
 			runtimeEnvironment: context.env.ENVIRONMENT,
