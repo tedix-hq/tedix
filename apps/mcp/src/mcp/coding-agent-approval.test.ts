@@ -151,3 +151,43 @@ it("never extends the platform default to an external agent", async () => {
 		expect(result).not.toBeNull();
 	}
 });
+
+it("gives a runner its own Attempt credential without a card, and nobody else", async () => {
+	for (const holder of [true, false]) {
+		const ctx = context("external_agent");
+		Object.assign(ctx.callerIdentity!, { organizationId: "fictional-org" });
+		const resolve = vi.fn(async () => ({ approved: holder }));
+		const requestOwnerToolApproval = vi.fn();
+		Object.assign(ctx.apiClient.mcpGovernance, {
+			resolveAgentLifecycleAuthorization: resolve,
+			requestOwnerToolApproval,
+		});
+		const binding = tool(
+			"issue_work_attempt_provider_credential",
+			"workItems/issueAttemptProviderCredential",
+		);
+		const result = await requireDestructiveToolApproval(
+			ctx,
+			binding,
+			resolveToolAnnotations(binding),
+			{
+				args: {
+					id: "own-work",
+					attemptId: "own-attempt",
+					provider: "key/aws-bedrock",
+				},
+				allowSyncMrtr: false,
+			},
+		);
+		expect(resolve).toHaveBeenCalledOnce();
+		expect(requestOwnerToolApproval).not.toHaveBeenCalled();
+		if (holder) expect(result).toBeNull();
+		else
+			expect(result?.content).toEqual([
+				{
+					type: "text",
+					text: "Only the session holding this live Attempt can get its provider credential. No side effect was executed.",
+				},
+			]);
+	}
+});

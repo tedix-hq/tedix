@@ -331,6 +331,7 @@ export type ResolveWorkItemAuthorizationResponse = z.infer<
 export const AgentLifecycleEndpointSchema = z.enum([
 	"workItems/addComment",
 	"workItems/heartbeatAttempt",
+	"workItems/issueAttemptProviderCredential",
 	"workItems/appendAttemptSteps",
 	"workItems/reportAttemptRepositoryInspection",
 	"workItems/settleAttempt",

@@ -2062,6 +2062,21 @@ export async function requireDestructiveToolApproval(
 		(sessionLifecycleTool !== "revoke_external_agent_mcp_credential" ||
 			options.args.clientRecordId ===
 				agent.callerIdentity.externalAgentClientRecordId);
+	// A runner's own Attempt credential: the API issues it only to the session
+	// holding the live Attempt whose recorded route names that key or gateway,
+	// and the Attempt check below must match this session. An owner-approved
+	// replay runs as the owner, whom the API refuses, so a card could never run.
+	const attemptProviderCredential =
+		tool.config?.transport === "rpc" &&
+		toolName === "issue_work_attempt_provider_credential" &&
+		tool.config.endpoint === "workItems/issueAttemptProviderCredential" &&
+		agent.callerIdentity?.authType === "external_agent" &&
+		!!agent.callerIdentity.externalAgentPrincipalId &&
+		!!agent.callerIdentity.externalAgentSessionId &&
+		!agent.callerIdentity.ownerHostSessionId &&
+		!agent.callerIdentity.kernel &&
+		!!agent.app?.organizationId &&
+		agent.callerIdentity.organizationId === agent.app.organizationId;
 	// An owner/admin purpose repair is bounded; any other update stays unclassified.
 	const purposeRepairPolicy =
 		policy?.argumentPolicy === "work_item_purpose_repair";
@@ -2135,6 +2150,7 @@ export async function requireDestructiveToolApproval(
 			// Giving up the caller's own bearer reduces access; it is not the
 			// credential handling the reserved class protects.
 			!ownSessionLifecycle &&
+			!attemptProviderCredential &&
 			!declaredRead &&
 			humanReservedActionClasses(`${agent.appSlug ?? ""}:${tool.toolId}`)
 				.length > 0) ||
@@ -2602,6 +2618,10 @@ export async function requireDestructiveToolApproval(
 			);
 		}
 	}
+	if (attemptProviderCredential)
+		return approvalFailure(
+			"Only the session holding this live Attempt can get its provider credential. No side effect was executed.",
+		);
 	// Platform default (organization-autonomy.v1.json): Tedix's own
 	// in-organization operations (Work items, workspace and app management,
 	// skill and schedule operations, run starts) need no card unless the

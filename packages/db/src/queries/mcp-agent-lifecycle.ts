@@ -27,6 +27,7 @@ export async function resolveAgentLifecycleAuthorization(
 	const comment = endpoint === "workItems/addComment";
 	const attempt =
 		endpoint === "workItems/heartbeatAttempt" ||
+		endpoint === "workItems/issueAttemptProviderCredential" ||
 		endpoint === "workItems/appendAttemptSteps" ||
 		endpoint === "workItems/reportAttemptRepositoryInspection" ||
 		endpoint === "workItems/settleAttempt";
