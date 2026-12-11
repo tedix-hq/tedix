@@ -18,6 +18,7 @@ import {
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { MemoryEntityMergeReview } from "@/components/memory-entity-merge-review";
 import {
 	memoryEntityListQueryOptions,
 	type MemoryEntityFilters,
@@ -89,6 +90,10 @@ function FilterSelect({
 export function MemoryEntityList() {
 	const [type, setType] = useState(ALL);
 	const [status, setStatus] = useState(ALL);
+	const [selected, setSelected] = useState<string>();
+	const [dismissed, setDismissed] = useState<ReadonlySet<string>>(
+		() => new Set(),
+	);
 	const filters = {
 		...(type === ALL ? {} : { entityType: type }),
 		...(status === ALL ? {} : { status }),
@@ -141,12 +146,35 @@ export function MemoryEntityList() {
 						{rows.map((entity) => (
 							<li
 								key={entity.id}
-								className="flex flex-wrap items-center gap-2 border-b border-kumo-line pb-2"
+								className="grid gap-2 border-b border-kumo-line pb-2"
 							>
-								<Text className="wrap-anywhere">{entity.displayName}</Text>
-								<Badge>{entity.entityType}</Badge>
-								{entity.status !== "active" && (
-									<Badge variant="secondary">{entity.status}</Badge>
+								<div className="flex flex-wrap items-center gap-2">
+									<Text className="wrap-anywhere">{entity.displayName}</Text>
+									<Badge>{entity.entityType}</Badge>
+									{entity.status !== "active" && (
+										<Badge variant="secondary">{entity.status}</Badge>
+									)}
+									<Button
+										size="sm"
+										variant="secondary"
+										aria-expanded={selected === entity.id}
+										onClick={() =>
+											setSelected(
+												selected === entity.id ? undefined : entity.id,
+											)
+										}
+									>
+										{selected === entity.id ? "Hide details" : "Review entity"}
+									</Button>
+								</div>
+								{selected === entity.id && (
+									<MemoryEntityMergeReview
+										entity={entity}
+										dismissed={dismissed}
+										onDismiss={(pair) =>
+											setDismissed((previous) => new Set(previous).add(pair))
+										}
+									/>
 								)}
 							</li>
 						))}

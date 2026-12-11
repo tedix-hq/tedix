@@ -727,6 +727,7 @@ export const GRAPH_GOVERNANCE_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"memoryEntities/createEntity": "create_memory_entity",
 	"memoryEntities/recordMention": "record_entity_mention",
 	"memoryEntities/listCandidates": "list_entity_candidates",
+	"memoryEntities/listEntityMergeHistory": "list_entity_merge_history",
 	"memoryEntities/proposeResolution": "propose_entity_resolution",
 	"memoryEntities/proposeResolutionRollback":
 		"propose_entity_resolution_rollback",
@@ -782,6 +783,7 @@ export const GRAPH_GOVERNANCE_KIND_OVERRIDES: Record<
 	"memoryEntities/createEntity": "write",
 	"memoryEntities/recordMention": "write",
 	"memoryEntities/listCandidates": "read",
+	"memoryEntities/listEntityMergeHistory": "read",
 	"memoryEntities/proposeResolution": "write",
 	"memoryEntities/proposeResolutionRollback": "write",
 	"memoryEntities/listResolutionProposals": "read",

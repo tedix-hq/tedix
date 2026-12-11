@@ -1,0 +1,221 @@
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
+import { useState } from "react";
+import type { MemoryEntitySchema } from "@tedix/api-contract/contracts/memory-entities";
+import type { z } from "zod";
+import { LoadError } from "@/components/kumo/alert";
+import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
+import { Text } from "@/components/kumo/text";
+import { toast } from "@/components/kumo/toast";
+import { osQuery } from "@/lib/os-query-options";
+
+type Entity = z.infer<typeof MemoryEntitySchema>;
+
+function MergeCandidate({
+	source,
+	target,
+	matchedBy,
+	onDismiss,
+}: {
+	source: Entity;
+	target: Entity;
+	matchedBy: "canonical" | "alias";
+	onDismiss: () => void;
+}) {
+	const [decisionId] = useState(() => crypto.randomUUID());
+	const queryClient = useQueryClient();
+	const match = matchedBy === "canonical" ? "Exact name" : "Confirmed alias";
+	const proposal = useMutation({
+		...osQuery.memoryEntities.proposeResolution.mutationOptions(),
+		onSuccess: async () => {
+			toast.success("Merge proposed");
+			await Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: osQuery.memoryEntities.listEntityMergeHistory.key(),
+				}),
+				queryClient.invalidateQueries({
+					queryKey: osQuery.memoryEntities.listResolutionProposals.key(),
+				}),
+			]);
+		},
+		onError: (error) =>
+			toast.error("Could not propose the merge", {
+				description: error.message,
+			}),
+	});
+
+	return (
+		<li className="grid gap-1">
+			<Text className="wrap-anywhere">{target.displayName}</Text>
+			<Text role="caption" tone="secondary" className="wrap-anywhere">
+				{match} · {target.id}
+			</Text>
+			<div className="flex flex-wrap gap-2">
+				<Button
+					size="sm"
+					disabled={proposal.isPending || proposal.isSuccess}
+					aria-label={`Propose merge into ${target.displayName} (${target.id})`}
+					onClick={() =>
+						proposal.mutate({
+							operation: "merge_entities",
+							decisionId,
+							clientProposalKey: decisionId,
+							sourceEntityId: source.id,
+							targetEntityId: target.id,
+							confidence: 1,
+							rationale: `${match} for “${source.displayName}”.`,
+						})
+					}
+				>
+					{proposal.isSuccess
+						? "Merge proposed"
+						: "Propose merge into this entity"}
+				</Button>
+				<Button
+					size="sm"
+					variant="secondary"
+					disabled={proposal.isPending}
+					onClick={onDismiss}
+				>
+					Dismiss for now
+				</Button>
+			</div>
+		</li>
+	);
+}
+
+export function MemoryEntityMergeReview({
+	entity,
+	dismissed,
+	onDismiss,
+}: {
+	entity: Entity;
+	dismissed: ReadonlySet<string>;
+	onDismiss: (pair: string) => void;
+}) {
+	const history = useInfiniteQuery(
+		osQuery.memoryEntities.listEntityMergeHistory.infiniteOptions({
+			input: (cursor: string | undefined) => ({
+				entityId: entity.id,
+				limit: 25,
+				cursor,
+			}),
+			initialPageParam: undefined as string | undefined,
+			getNextPageParam: (page) => page.nextCursor ?? undefined,
+		}),
+	);
+	const candidates = useQuery(
+		osQuery.memoryEntities.listCandidates.queryOptions({
+			input: {
+				surface: entity.normalizedName,
+				entityType: entity.entityType,
+				limit: 25,
+			},
+			enabled: entity.status === "active",
+		}),
+	);
+	const decisions = history.data?.pages.flatMap((page) => page.proposals) ?? [];
+	const pending = new Set(
+		decisions.flatMap(({ decision }) =>
+			decision.status === "proposed"
+				? [decision.sourceEntityId, decision.targetEntityId]
+				: [],
+		),
+	);
+	const matches = (candidates.data?.candidates ?? [])
+		.map((match) => ({
+			...match,
+			pair: [entity.id, match.entity.id].sort().join(":"),
+		}))
+		.filter(
+			(match) =>
+				match.entity.id !== entity.id &&
+				!pending.has(match.entity.id) &&
+				!dismissed.has(match.pair),
+		);
+	return (
+		<div className="grid gap-4">
+			<Text role="caption" tone="secondary" className="wrap-anywhere">
+				Entity ID {entity.id}
+			</Text>
+			{entity.status === "active" && (
+				<section aria-label="Possible duplicates" className="grid gap-2">
+					<Text weight="medium">Possible duplicates</Text>
+					{candidates.isPending && (
+						<Text aria-live="polite">Checking for possible duplicates…</Text>
+					)}
+					{candidates.isError && (
+						<LoadError
+							title="Possible duplicates are unavailable"
+							error={candidates.error}
+							onRetry={() => void candidates.refetch()}
+							retrying={candidates.isFetching}
+						/>
+					)}
+					{candidates.isSuccess && matches.length === 0 && (
+						<Text tone="secondary">No more candidates to review.</Text>
+					)}
+					<ul className="m-0 grid list-none gap-3 p-0">
+						{matches.map((match) => (
+							<MergeCandidate
+								key={match.pair}
+								source={entity}
+								target={match.entity}
+								matchedBy={match.matchedBy}
+								onDismiss={() => onDismiss(match.pair)}
+							/>
+						))}
+					</ul>
+				</section>
+			)}
+			<section aria-label="Merge history" className="grid gap-2">
+				<Text weight="medium">Merge history</Text>
+				{history.isPending && (
+					<Text aria-live="polite">Loading merge history…</Text>
+				)}
+				{history.isError && (
+					<LoadError
+						title="Merge history is unavailable"
+						error={history.error}
+						onRetry={() => void history.refetch()}
+						retrying={history.isFetching}
+					/>
+				)}
+				{history.isSuccess && decisions.length === 0 && (
+					<Text tone="secondary">No merge proposals yet.</Text>
+				)}
+				<ul className="m-0 grid list-none gap-2 p-0">
+					{decisions.map(({ decision, currentEntity, candidateEntity }) => (
+						<li key={decision.id} className="flex flex-wrap items-center gap-2">
+							<Badge>{decision.status}</Badge>
+							<Text className="wrap-anywhere">
+								{currentEntity?.displayName ?? decision.sourceEntityId} →{" "}
+								{candidateEntity?.displayName ?? decision.targetEntityId}
+							</Text>
+							<Text role="caption" tone="secondary">
+								{decision.rationale}
+							</Text>
+						</li>
+					))}
+				</ul>
+				{history.hasNextPage && (
+					<div>
+						<Button
+							size="sm"
+							variant="secondary"
+							disabled={history.isFetchingNextPage}
+							onClick={() => void history.fetchNextPage()}
+						>
+							Show more
+						</Button>
+					</div>
+				)}
+			</section>
+		</div>
+	);
+}

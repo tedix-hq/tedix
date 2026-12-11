@@ -199,4 +199,61 @@ describe("memory entity review queue", () => {
 			nextCursor: null,
 		});
 	});
+
+	it("records a duplicate candidate as a merge proposal in both entities' histories", async () => {
+		const db = await seed();
+		const target = await createMemoryEntity(db, {
+			id: "00000000-0000-4000-8000-0000000000e2",
+			organizationId: ORG_1,
+			entityType: "organization",
+			displayName: "ACME",
+			now: "2026-12-10T12:00:00.000Z",
+		});
+		const actor = client(db, ORG_1, ["mcp:memory.read", "mcp:memory.write"]);
+		const { candidates } = await actor.listCandidates({
+			surface: "Acme",
+			entityType: "organization",
+		});
+		expect(candidates).toContainEqual({
+			entity: target,
+			matchedBy: "canonical",
+			aliasId: null,
+		});
+		const decisionId = "00000000-0000-4000-8000-0000000000d2";
+		const input = {
+			operation: "merge_entities" as const,
+			decisionId,
+			clientProposalKey: decisionId,
+			sourceEntityId: ENTITY,
+			targetEntityId: target.id,
+			rationale: "Exact name",
+			confidence: 1,
+		};
+		const proposal = await actor.proposeResolution(input);
+		expect(proposal).toMatchObject({
+			id: decisionId,
+			operation: "merge_entities",
+			status: "proposed",
+			mentionId: null,
+		});
+		await expect(actor.proposeResolution(input)).resolves.toEqual(proposal);
+		for (const entityId of [ENTITY, target.id]) {
+			await expect(
+				actor.listEntityMergeHistory({ entityId }),
+			).resolves.toMatchObject({
+				proposals: [
+					{
+						decision: proposal,
+						currentEntity: { id: ENTITY, status: "active" },
+						candidateEntity: { id: target.id, status: "active" },
+					},
+				],
+			});
+		}
+		await expect(
+			client(db, ORG_2, ["mcp:memory.read"]).listEntityMergeHistory({
+				entityId: ENTITY,
+			}),
+		).resolves.toEqual({ proposals: [], nextCursor: null });
+	});
 });

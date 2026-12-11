@@ -622,7 +622,7 @@ function sameProposal(
 	input: {
 		id: string;
 		operation: MemoryEntityResolutionDecision["operation"];
-		mentionId: string;
+		mentionId: string | null;
 		targetEntityId: string | null;
 		proposedBy: MemoryEntityActor;
 		confidence: number;
@@ -673,7 +673,6 @@ export async function proposeMemoryEntityResolution(
 		id: string;
 		organizationId: string;
 		clientProposalKey: string;
-		mentionId: string;
 		targetEntityId: string;
 		confidence: number;
 		rationale: string;
@@ -681,27 +680,51 @@ export async function proposeMemoryEntityResolution(
 		proposedBy: MemoryEntityActor;
 		sourceRunId?: string | null;
 		proposedAt: string;
-	} & TenantScope,
+	} & TenantScope &
+		({ mentionId: string } | { sourceEntityId: string }),
 ): Promise<MemoryEntityResolutionDecision> {
 	const memoryEntityResolutionDecisions = coreTable(
 		db,
 		memoryEntityResolutionDecisionsTable,
 	);
 	input = { ...input, ...normalizeTenantScope(input) };
-	const { head } = await getMentionAndHead(db, input, input.mentionId);
+	const mentionId = "mentionId" in input ? input.mentionId : null;
+	const head = mentionId
+		? (await getMentionAndHead(db, input, mentionId)).head
+		: null;
 	const target = await requireActiveEntity(db, input, input.targetEntityId);
-	if (head.currentEntityId === target.id) {
+	const source =
+		"sourceEntityId" in input
+			? await requireActiveEntity(db, input, input.sourceEntityId)
+			: null;
+	if (
+		source &&
+		(source.id === target.id || source.entityType !== target.entityType)
+	) {
+		throw new MemoryEntityGovernanceError(
+			"invalid_operation",
+			"A merge proposal needs two different active entities of the same type",
+		);
+	}
+	if (head?.currentEntityId === target.id) {
 		throw new MemoryEntityGovernanceError(
 			"no_state_change",
 			"Mention is already resolved to this entity",
 		);
 	}
-	const previous = await getResolutionById(db, input, head.currentResolutionId);
-	const operation: MemoryEntityResolutionDecision["operation"] =
-		head.currentEntityId === null ? "link_mention" : "reassign_mention";
+	const previous = await getResolutionById(
+		db,
+		input,
+		head?.currentResolutionId ?? null,
+	);
+	const operation: MemoryEntityResolutionDecision["operation"] = source
+		? "merge_entities"
+		: head?.currentEntityId
+			? "reassign_mention"
+			: "link_mention";
 	const inverse: MemoryEntityResolutionInverse = {
-		entityId: head.currentEntityId,
-		resolutionId: head.currentResolutionId,
+		entityId: head?.currentEntityId ?? null,
+		resolutionId: head?.currentResolutionId ?? null,
 		confidence: previous?.confidence ?? null,
 	};
 	const proposalValues = {
@@ -709,8 +732,8 @@ export async function proposeMemoryEntityResolution(
 		organizationId: input.organizationId,
 		clientProposalKey: input.clientProposalKey,
 		operation,
-		mentionId: input.mentionId,
-		sourceEntityId: head.currentEntityId,
+		mentionId,
+		sourceEntityId: source?.id ?? head?.currentEntityId ?? null,
 		targetEntityId: target.id,
 		status: "proposed" as const,
 		confidence: input.confidence,
@@ -719,8 +742,8 @@ export async function proposeMemoryEntityResolution(
 		proposedByType: input.proposedBy.type,
 		proposedById: input.proposedBy.id,
 		sourceRunId: input.sourceRunId ?? null,
-		expectedMentionVersion: head.version,
-		expectedHeadDecisionId: head.lastDecisionId,
+		expectedMentionVersion: head?.version ?? 0,
+		expectedHeadDecisionId: head?.lastDecisionId ?? null,
 		expectedEntityVersion: target.version,
 		version: 0,
 		inverse,
@@ -740,10 +763,11 @@ export async function proposeMemoryEntityResolution(
 	);
 	if (
 		existing &&
+		(!source || existing.sourceEntityId === source.id) &&
 		sameProposal(existing, {
 			id: input.id,
 			operation,
-			mentionId: input.mentionId,
+			mentionId,
 			targetEntityId: target.id,
 			proposedBy: input.proposedBy,
 			confidence: input.confidence,
@@ -1171,21 +1195,20 @@ export async function reviewMemoryEntityResolutionProposal(
 export interface MemoryEntityResolutionProposal {
 	decision: MemoryEntityResolutionDecision;
 	mention: MemoryEntityMention | null;
-	/** Entity the mention resolves to if accepted; null for a rollback to unresolved. */
+	/** Destination entity; null for a rollback to unresolved. */
 	candidateEntity: MemoryEntity | null;
-	/** Entity the mention resolves to now, which acceptance would replace. */
+	/** Source of the merge or the mention's current entity. */
 	currentEntity: MemoryEntity | null;
 }
 
 /**
- * Pending review queue: decisions still in `proposed`, newest first. Mentions
- * and entities are read in follow-up id lookups so no joined column names can
- * collide in a D1 batch.
+ * The pending review queue or one entity's merge history, newest first.
  */
 export async function listMemoryEntityResolutionProposals(
 	db: DbClient,
 	input: {
 		organizationId: string;
+		mergeHistoryEntityId?: string;
 		limit?: number;
 		before?: MemoryEntityPageCursor;
 	} & TenantScope,
@@ -1204,7 +1227,15 @@ export async function listMemoryEntityResolutionProposals(
 		.where(
 			and(
 				eq(decisionsTable.organizationId, input.organizationId),
-				eq(decisionsTable.status, "proposed"),
+				input.mergeHistoryEntityId
+					? and(
+							eq(decisionsTable.operation, "merge_entities"),
+							or(
+								eq(decisionsTable.sourceEntityId, input.mergeHistoryEntityId),
+								eq(decisionsTable.targetEntityId, input.mergeHistoryEntityId),
+							),
+						)
+					: eq(decisionsTable.status, "proposed"),
 				input.before
 					? or(
 							lt(decisionsTable.proposedAt, input.before.at),

@@ -159,6 +159,15 @@ const ProposalInputSchema = z.object({
 	sourceRunId: z.string().trim().min(1).max(240).optional(),
 });
 
+const MergeProposalInputSchema = ProposalInputSchema.omit({
+	mentionId: true,
+})
+	.extend({
+		operation: z.literal("merge_entities"),
+		sourceEntityId: z.uuid(),
+	})
+	.strict();
+
 export const MemoryEntityResolutionProposalSchema = z.object({
 	decision: MemoryEntityResolutionDecisionSchema,
 	mention: MemoryEntityMentionSchema.nullable(),
@@ -307,12 +316,12 @@ export const memoryEntitiesContract = oc
 			.route({
 				method: "POST",
 				path: "/resolutions/proposals",
-				summary: "Propose a mention link or reassignment",
+				summary: "Propose a mention link, reassignment, or entity merge",
 				description:
 					"Records evidence only. A different governance principal must accept it before canonical state changes.",
 				successStatus: 201,
 			})
-			.input(ProposalInputSchema)
+			.input(z.union([MergeProposalInputSchema, ProposalInputSchema]))
 			.output(MemoryEntityResolutionDecisionSchema),
 
 		proposeResolutionRollback: oc
@@ -364,6 +373,20 @@ export const memoryEntitiesContract = oc
 					decision: MemoryEntityResolutionDecisionSchema,
 					resolution: MemoryEntityResolutionSchema.nullable(),
 					idempotent: z.boolean(),
+				}),
+			),
+
+		listEntityMergeHistory: oc
+			.route({
+				method: "GET",
+				path: "/{entityId}/merge-history",
+				summary: "List merge decisions involving an entity, newest first",
+			})
+			.input(PageInputSchema.extend({ entityId: z.uuid() }).strict())
+			.output(
+				z.object({
+					proposals: z.array(MemoryEntityResolutionProposalSchema),
+					nextCursor: z.string().nullable(),
 				}),
 			),
 

@@ -499,6 +499,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"memoryEntities/getMentionResolution": "mcp:memory.read",
 	"memoryEntities/listCandidates": "mcp:memory.read",
 	"memoryEntities/listEntities": "mcp:memory.read",
+	"memoryEntities/listEntityMergeHistory": "mcp:memory.read",
 	// Review queue: same governors as reviewResolution.
 	"memoryEntities/listResolutionProposals": "mcp:memory.admin",
 	"memoryEntities/proposeResolution": "mcp:memory.write",

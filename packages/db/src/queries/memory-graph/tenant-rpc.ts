@@ -144,7 +144,9 @@ const operations = {
 	proposeResolution: (
 		store: Store,
 		scope: TenantScope,
-		input: ScopedInput<typeof entities.proposeMemoryEntityResolution>,
+		input: ScopedInput<typeof entities.proposeMemoryEntityResolution> & {
+			mentionId: string;
+		},
 	) => entities.proposeMemoryEntityResolution(store.db, { ...input, ...scope }),
 	proposeRollback: (
 		store: Store,

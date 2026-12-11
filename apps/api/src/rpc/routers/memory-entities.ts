@@ -304,7 +304,9 @@ const proposeResolution = authed.proposeResolution
 				id: input.decisionId,
 				organizationId: requireOrgId(context),
 				clientProposalKey: input.clientProposalKey,
-				mentionId: input.mentionId,
+				...("sourceEntityId" in input
+					? { sourceEntityId: input.sourceEntityId }
+					: { mentionId: input.mentionId }),
 				targetEntityId: input.targetEntityId,
 				confidence: input.confidence,
 				rationale: input.rationale,
@@ -393,6 +395,20 @@ const reviewResolution = authed.reviewResolution
 		}
 	});
 
+const listEntityMergeHistory = authed.listEntityMergeHistory
+	.use(AUTHZ.memoryRead)
+	.handler(async ({ input, context }) => {
+		const { listMemoryEntityResolutionProposals } =
+			await import("@tedix/db/queries/memory-entities");
+		const page = await listMemoryEntityResolutionProposals(context.db, {
+			organizationId: requireOrgId(context),
+			mergeHistoryEntityId: input.entityId,
+			limit: input.limit,
+			before: decodeCursor(input.cursor),
+		});
+		return { proposals: page.proposals, nextCursor: encodeCursor(page.next) };
+	});
+
 const getMentionResolution = authed.getMentionResolution
 	.use(AUTHZ.memoryRead)
 	.handler(async ({ input, context }) => {
@@ -426,5 +442,6 @@ export const memoryEntitiesContractRouter = memoryEntitiesOs.router({
 	proposeResolutionRollback,
 	listResolutionProposals,
 	reviewResolution,
+	listEntityMergeHistory,
 	getMentionResolution,
 });

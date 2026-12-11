@@ -18,6 +18,7 @@ function ProposalCard({ proposal }: { proposal: Proposal }) {
 	const queryClient = useQueryClient();
 	const [note, setNote] = useState("");
 	const { decision, mention, candidateEntity, currentEntity } = proposal;
+	const isMerge = decision.operation === "merge_entities";
 	const review = useMutation({
 		...osQuery.memoryEntities.reviewResolution.mutationOptions(),
 		onError: () =>
@@ -29,9 +30,15 @@ function ProposalCard({ proposal }: { proposal: Proposal }) {
 			toast.success(
 				input.outcome === "accept" ? "Proposal accepted" : "Proposal rejected",
 			);
-			await queryClient.invalidateQueries({
-				queryKey: osQuery.memoryEntities.listResolutionProposals.key(),
-			});
+			await Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: osQuery.memoryEntities.listResolutionProposals.key(),
+				}),
+				isMerge &&
+					queryClient.invalidateQueries({
+						queryKey: osQuery.memoryEntities.listEntityMergeHistory.key(),
+					}),
+			]);
 		},
 	});
 	const submit = (outcome: "accept" | "reject") =>
@@ -57,28 +64,40 @@ function ProposalCard({ proposal }: { proposal: Proposal }) {
 			<div className="flex flex-wrap items-center gap-2">
 				<Badge>{decision.operation.replaceAll("_", " ")}</Badge>
 				<Text role="caption">
-					{formatPercent(decision.confidence)} confidence · proposed by{" "}
-					{decision.proposedByType} {decision.proposedById}
+					{!isMerge && `${formatPercent(decision.confidence)} confidence · `}
+					Proposed by {decision.proposedByType} {decision.proposedById}
 				</Text>
 			</div>
 			<Text className="wrap-anywhere">
-				{mention ? `“${mention.surfaceForm}”` : "A mention"} →{" "}
-				{candidateEntity?.displayName ?? "an unknown entity"}
-				{currentEntity ? ` (now linked to ${currentEntity.displayName})` : ""}
+				{isMerge
+					? (currentEntity?.displayName ?? "An unknown entity")
+					: mention
+						? `“${mention.surfaceForm}”`
+						: "A mention"}{" "}
+				→ {candidateEntity?.displayName ?? "an unknown entity"}
+				{!isMerge && currentEntity
+					? ` (now linked to ${currentEntity.displayName})`
+					: ""}
 			</Text>
 			<Text tone="secondary" className="wrap-anywhere">
 				{decision.rationale}
 			</Text>
 			<Input
 				aria-label={`Review note for ${decision.id}`}
-				placeholder="Why accept or reject this?"
+				placeholder={
+					isMerge
+						? "Why reject this merge proposal?"
+						: "Why accept or reject this?"
+				}
 				value={note}
 				onChange={(event) => setNote(event.target.value)}
 			/>
 			<div className="flex gap-2">
-				<Button disabled={blocked} onClick={() => submit("accept")}>
-					Accept
-				</Button>
+				{!isMerge && (
+					<Button disabled={blocked} onClick={() => submit("accept")}>
+						Accept
+					</Button>
+				)}
 				<Button
 					variant="secondary"
 					disabled={blocked}
@@ -115,7 +134,7 @@ export function MemoryEntityProposals() {
 		);
 	return (
 		<section aria-label="Entity resolution proposals" className="grid gap-3">
-			<Text weight="medium">Entity links waiting for review</Text>
+			<Text weight="medium">Entity proposals waiting for review</Text>
 			{proposals.data.proposals.length === 0 ? (
 				<Text tone="secondary">No proposals are waiting for review.</Text>
 			) : (
