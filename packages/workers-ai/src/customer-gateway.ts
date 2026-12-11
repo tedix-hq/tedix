@@ -21,7 +21,12 @@ export interface GatewayCallUsage {
  * authentication, as `cf-aig-authorization` too. Tedix's own gateway headers
  * never leave for a customer gateway.
  */
-export function applyGatewayKey(headers: Headers, url: string, apiKey: string) {
+export function applyGatewayKey(
+	headers: Headers,
+	url: string,
+	apiKey: string,
+	extraHeaders?: Readonly<Record<string, string>>,
+) {
 	for (const name of [...headers.keys()])
 		if (name.startsWith("cf-aig-")) headers.delete(name);
 	headers.delete("api-key");
@@ -29,6 +34,19 @@ export function applyGatewayKey(headers: Headers, url: string, apiKey: string) {
 	headers.set("authorization", `Bearer ${apiKey}`);
 	if (new URL(url).hostname === "gateway.ai.cloudflare.com")
 		headers.set("cf-aig-authorization", `Bearer ${apiKey}`);
+	// The gateway's own extra headers (OpenRouter `X-Title`, Portkey config).
+	// They never replace the key headers set above.
+	for (const [name, value] of Object.entries(extraHeaders ?? {})) {
+		const lower = name.toLowerCase();
+		if (
+			lower === "authorization" ||
+			lower === "api-key" ||
+			lower === "x-api-key" ||
+			lower.startsWith("cf-aig-")
+		)
+			continue;
+		headers.set(name, value);
+	}
 }
 
 const count = (value: unknown): number | null =>
@@ -114,6 +132,8 @@ export function tapGatewayUsage(
 /** One admitted call: the key to send and where its usage goes. */
 export interface AdmittedGatewayCall {
 	apiKey: string;
+	/** Extra request headers of the gateway (OpenRouter `X-Title`). */
+	extraHeaders?: Readonly<Record<string, string>>;
 	signal?: AbortSignal;
 	beforeDispatch?: ProviderBeforeDispatch;
 	record: (
@@ -154,7 +174,7 @@ export function customerGatewayModel(input: {
 		init.signal?.throwIfAborted();
 		const admitted = await input.authorize({ body, signal: init.signal });
 		const headers = new Headers(init.headers);
-		applyGatewayKey(headers, expected, admitted.apiKey);
+		applyGatewayKey(headers, expected, admitted.apiKey, admitted.extraHeaders);
 		assertProviderDispatchReady(admitted.beforeDispatch);
 		const signal = admitted.signal ?? init.signal;
 		signal?.throwIfAborted();

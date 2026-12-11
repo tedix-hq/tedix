@@ -19,7 +19,11 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
-import type { RunnerProviderGateway } from "@/lib/runner-policy";
+import { Textarea } from "@/components/kumo/textarea";
+import {
+	parseGatewayHeaderLines,
+	type RunnerProviderGateway,
+} from "@/lib/runner-policy";
 
 type GatewayType = RunnerProviderGateway["type"];
 
@@ -58,11 +62,18 @@ export function ProviderGatewayDialog({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	/** The gateway whose key is being replaced; its settings stay. */
-	replacing?: { name: string; settings: GatewaySettings };
+	replacing?: {
+		name: string;
+		settings: GatewaySettings;
+		/** Names of the extra headers already saved; values are never shown. */
+		headerNames?: string[];
+	};
 	onSave: (input: {
 		name: string;
 		settings: GatewaySettings;
 		secret: string;
+		/** Extra request headers to store as organization secrets. */
+		headers: Array<{ name: string; value: string }>;
 		model?: string;
 	}) => Promise<{ id: string; test: GatewayTest }>;
 	onModels: (id: string, models: string[]) => Promise<void>;
@@ -71,6 +82,7 @@ export function ProviderGatewayDialog({
 		replacing?.settings.type ?? "openai-compatible",
 	);
 	const [values, setValues] = useState<Record<string, string>>({});
+	const [headerText, setHeaderText] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [saved, setSaved] = useState<{ id: string; test: GatewayTest } | null>(
 		null,
@@ -125,6 +137,7 @@ export function ProviderGatewayDialog({
 	const close = (next: boolean) => {
 		if (!next) {
 			setValues({});
+			setHeaderText("");
 			setSaved(null);
 			setPicked(new Set());
 			setFilter("");
@@ -164,8 +177,13 @@ export function ProviderGatewayDialog({
 						className="grid gap-4"
 						onSubmit={async (event) => {
 							event.preventDefault();
-							setBusy(true);
 							setError(null);
+							const parsed = parseGatewayHeaderLines(headerText);
+							if (parsed.error) {
+								setError(parsed.error);
+								return;
+							}
+							setBusy(true);
 							const settings: GatewaySettings =
 								activeType === "cloudflare-ai-gateway"
 									? {
@@ -179,6 +197,7 @@ export function ProviderGatewayDialog({
 									name: replacing?.name ?? value("name"),
 									settings,
 									secret: value("secret"),
+									headers: parsed.headers,
 									...(value("model") ? { model: value("model") } : {}),
 								});
 								setSaved(result);
@@ -246,6 +265,30 @@ export function ProviderGatewayDialog({
 								/>
 							</label>
 						))}
+						<label className="grid gap-1.5">
+							<Text role="label" weight="medium">
+								Extra headers (optional)
+							</Text>
+							<Textarea
+								aria-label="Extra headers"
+								autoComplete="off"
+								spellCheck={false}
+								rows={3}
+								placeholder={
+									"HTTP-Referer: https://example.com\nX-Title: My app"
+								}
+								value={headerText}
+								onChange={(event) => setHeaderText(event.target.value)}
+							/>
+							<Text role="caption" tone="secondary">
+								One per line, as Name: value. Values are stored encrypted like
+								the key and only the names are shown
+								{replacing?.headerNames?.length
+									? `; saved now: ${replacing.headerNames.join(", ")}. Entering headers replaces that list`
+									: ""}
+								.
+							</Text>
+						</label>
 						{activeType === "cloudflare-ai-gateway" && (
 							<Text role="caption" tone="secondary">
 								Use a Cloudflare API token that may run AI Gateway. Models are

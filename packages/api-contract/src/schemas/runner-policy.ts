@@ -798,17 +798,57 @@ export const RunnerProviderApiKeySchema = z
 	});
 export type RunnerProviderApiKey = z.infer<typeof RunnerProviderApiKeySchema>;
 
+/**
+ * Headers a gateway needs besides the key (OpenRouter `HTTP-Referer` and
+ * `X-Title`, Portkey `x-portkey-config`): header name to the organization
+ * secret that holds its value. Only names are stored here and shown.
+ */
+const GATEWAY_RESERVED_HEADERS = new Set([
+	"authorization",
+	"api-key",
+	"x-api-key",
+	"content-type",
+	"content-length",
+	"accept",
+	"host",
+	"cookie",
+	"transfer-encoding",
+	"connection",
+]);
+export const gatewayHeaderSecretRefsSchema = z
+	.record(
+		z
+			.string()
+			.regex(/^[A-Za-z][A-Za-z0-9-]{0,63}$/, "Use a plain header name")
+			.refine(
+				(name) =>
+					!GATEWAY_RESERVED_HEADERS.has(name.toLowerCase()) &&
+					!name.toLowerCase().startsWith("cf-aig-"),
+				"This header is set by Tedix or carries the key",
+			),
+		organizationSecretRefSchema,
+	)
+	.refine((headers) => Object.keys(headers).length <= 10, "At most 10 headers")
+	.refine(
+		(headers) =>
+			new Set(Object.keys(headers).map((name) => name.toLowerCase())).size ===
+			Object.keys(headers).length,
+		"A header name appears twice",
+	);
+
 export const RunnerProviderGatewaySchema = z.discriminatedUnion("type", [
 	z.strictObject({
 		type: z.literal("cloudflare-ai-gateway"),
 		accountId: z.string().trim().min(1).max(64),
 		gatewayId: z.string().trim().min(1).max(64),
 		tokenSecretRef: organizationSecretRefSchema,
+		headerSecretRefs: gatewayHeaderSecretRefsSchema.optional(),
 	}),
 	z.strictObject({
 		type: z.literal("openai-compatible"),
 		baseUrl: httpsUrlSchema,
 		keySecretRef: organizationSecretRefSchema,
+		headerSecretRefs: gatewayHeaderSecretRefsSchema.optional(),
 	}),
 ]);
 

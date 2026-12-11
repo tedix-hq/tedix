@@ -12,14 +12,18 @@ export function gatewayEndpoint(gateway: Gateway): {
 	/** No trailing slash; `/chat/completions` and `/models` hang off it. */
 	baseUrl: string;
 	secretRef: string;
+	/** Extra request header name to the organization secret holding its value. */
+	headerSecretRefs: Record<string, string>;
 } {
 	if (gateway.type === "cloudflare-ai-gateway")
 		return {
 			baseUrl: `https://gateway.ai.cloudflare.com/v1/${encodeURIComponent(gateway.accountId)}/${encodeURIComponent(gateway.gatewayId)}/compat`,
 			secretRef: gateway.tokenSecretRef,
+			headerSecretRefs: gateway.headerSecretRefs ?? {},
 		};
 	return {
 		baseUrl: gateway.baseUrl.replace(/\/+$/, ""),
 		secretRef: gateway.keySecretRef,
+		headerSecretRefs: gateway.headerSecretRefs ?? {},
 	};
 }

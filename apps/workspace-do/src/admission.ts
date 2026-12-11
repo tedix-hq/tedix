@@ -379,7 +379,12 @@ export async function admittedProviderFetch(input: {
 		);
 	}
 	if (gateway && decision.providerApiKey)
-		applyGatewayKey(headers, url, decision.providerApiKey);
+		applyGatewayKey(
+			headers,
+			url,
+			decision.providerApiKey,
+			decision.providerHeaders,
+		);
 	else if (decision.providerApiKey && decision.providerExecution) {
 		// A regional pool or the organization's own key (Settings > Providers)
 		// sends on the organization's resource with its key.

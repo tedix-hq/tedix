@@ -235,6 +235,12 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 			 * pays this call. Its usage and monthly spend limit count against it.
 			 */
 			providerKeyId: z.string().min(1).max(80).optional(),
+			/**
+			 * Service-only extra request headers of the organization's own gateway
+			 * (OpenRouter `X-Title`); resolved from organization secrets, never
+			 * recorded.
+			 */
+			providerHeaders: z.record(z.string(), z.string()).optional(),
 			/** Service-only AWS credentials of that provider; never recorded. */
 			providerAwsCredentials: z
 				.strictObject({
@@ -253,6 +259,11 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 	.superRefine((decision, ctx) => {
 		if (!decision.allowed) return;
 		const aws = Boolean(decision.providerAwsCredentials);
+		if (decision.providerHeaders && !decision.providerApiKey)
+			ctx.addIssue({
+				code: "custom",
+				message: "Gateway headers travel with the gateway key only",
+			});
 		if (
 			(Boolean(decision.providerApiKey) || aws) !==
 				Boolean(decision.providerExecution) ||

@@ -11,6 +11,7 @@ import {
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
+import { resolveGatewayHeaders } from "../../services/provider-key-admission";
 import { probeGateway } from "../../services/gateway-probe";
 import { testProviderKey as runProviderKeyTest } from "../../services/provider-key-test";
 import {
@@ -256,7 +257,7 @@ const setRunnerPolicy = os.setRunnerPolicy
 async function probeOrganizationGateway(
 	context: BaseContext,
 	organizationId: string,
-	{ baseUrl, secretRef }: ReturnType<typeof gatewayEndpoint>,
+	{ baseUrl, secretRef, headerSecretRefs }: ReturnType<typeof gatewayEndpoint>,
 	model: string | undefined,
 	missingSecretMessage: string,
 ) {
@@ -269,7 +270,17 @@ async function probeOrganizationGateway(
 		organizationId,
 		secret.encryptedValue,
 	);
-	return probeGateway({ baseUrl, apiKey, model });
+	const extra = await resolveGatewayHeaders(
+		context.db,
+		masterKey,
+		organizationId,
+		headerSecretRefs,
+	);
+	if (!extra.ok)
+		throw baseErrorConstructors.NOT_FOUND({
+			message: `Add the organization secret for the ${extra.missing} header in Settings > Secrets first`,
+		});
+	return probeGateway({ baseUrl, apiKey, extraHeaders: extra.headers, model });
 }
 
 const testRunnerGateway = os.testRunnerGateway

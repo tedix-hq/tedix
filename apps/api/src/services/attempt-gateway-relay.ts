@@ -10,6 +10,7 @@ import {
 	providerKeySpendMonthStart,
 	sumProviderKeySpend,
 } from "@tedix/db/queries/billing/provider-key-spend";
+import { resolveGatewayHeaders } from "./provider-key-admission";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
@@ -229,7 +230,18 @@ export async function handleAttemptGatewayRequest(
 		"content-type": "application/json",
 		accept: request.headers.get("accept") ?? "application/json",
 	});
-	applyGatewayKey(headers, target, apiKey);
+	const extra = await resolveGatewayHeaders(
+		db,
+		env.SECRETS_MASTER_KEY!,
+		claims.orgId,
+		route.headerSecretRefs,
+	);
+	if (!extra.ok)
+		return error(
+			409,
+			`The ${route.provider.name} gateway header ${extra.missing} is missing or unreadable. Replace its secret on Settings > Providers.`,
+		);
+	applyGatewayKey(headers, target, apiKey, extra.headers);
 	const upstream = await fetch(target, {
 		method: "POST",
 		headers,

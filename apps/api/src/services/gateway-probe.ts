@@ -23,13 +23,14 @@ async function send(
 	fetchImpl: typeof fetch,
 	url: string,
 	apiKey: string,
+	extraHeaders: Readonly<Record<string, string>>,
 	body?: unknown,
 ) {
 	// The same key headers chat sends, so a passing test means chat can call.
 	const headers = new Headers(
 		body === undefined ? {} : { "content-type": "application/json" },
 	);
-	applyGatewayKey(headers, url, apiKey);
+	applyGatewayKey(headers, url, apiKey, extraHeaders);
 	return fetchImpl(url, {
 		method: body === undefined ? "GET" : "POST",
 		redirect: "manual",
@@ -46,6 +47,8 @@ async function send(
 export async function probeGateway(input: {
 	baseUrl: string;
 	apiKey: string;
+	/** Extra headers the gateway needs, as chat sends them. */
+	extraHeaders?: Readonly<Record<string, string>>;
 	model?: string;
 	fetchImpl?: typeof fetch;
 }): Promise<GatewayProbeResult> {
@@ -67,6 +70,7 @@ export async function probeGateway(input: {
 			fetchImpl,
 			`${input.baseUrl}/models`,
 			input.apiKey,
+			input.extraHeaders ?? {},
 		);
 		if (response.ok) {
 			const body = (await response.json()) as {
@@ -107,6 +111,7 @@ export async function probeGateway(input: {
 			fetchImpl,
 			`${input.baseUrl}/chat/completions`,
 			input.apiKey,
+			input.extraHeaders ?? {},
 			{
 				model,
 				messages: [{ role: "user", content: "Reply with the word ok." }],

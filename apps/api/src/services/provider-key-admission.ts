@@ -34,7 +34,7 @@ export type ProviderKeyAdmission =
 			identity: ProviderExecutionIdentity;
 	  } & (
 			| { awsCredentials: { accessKeyId: string; secretAccessKey: string } }
-			| { apiKey: string }
+			| { apiKey: string; extraHeaders?: Record<string, string> }
 	  ));
 
 const deny = (code: Denied["code"], message: string): ProviderKeyAdmission => ({
@@ -201,6 +201,33 @@ export async function admitProviderKey(input: {
 }
 
 /**
+ * Read the values of a gateway's extra headers from organization secrets.
+ * Null when one is missing or unreadable (the name of it comes back in
+ * `missing`), so a call never leaves without a header the admin asked for.
+ */
+export async function resolveGatewayHeaders(
+	db: DbClient,
+	masterKey: string,
+	organizationId: string,
+	refs: Readonly<Record<string, string>>,
+): Promise<
+	{ ok: true; headers: Record<string, string> } | { ok: false; missing: string }
+> {
+	const headers: Record<string, string> = {};
+	for (const [name, ref] of Object.entries(refs)) {
+		const secret = await getOrgSecret(db, organizationId, ref);
+		const value = secret
+			? (await decryptSecret(masterKey, organizationId, secret.encryptedValue))
+					.replace(/[\r\n]/g, "")
+					.trim()
+			: "";
+		if (!value) return { ok: false, missing: name };
+		headers[name] = value;
+	}
+	return { ok: true, headers };
+}
+
+/**
  * A chat call to the organization's own AI gateway (Settings > Providers >
  * Your gateway). The gateway must be on, list the model, and sit at the
  * address the call names; its key comes from the organization secret the
@@ -282,5 +309,24 @@ export async function admitGatewayProvider(input: {
 			"provider_key_unavailable",
 			`The ${found.provider.name} gateway key is missing or unreadable. Replace it on Settings > Providers.`,
 		);
-	return { kind: "key", providerKeyId: found.id, apiKey, identity };
+	const extra = await resolveGatewayHeaders(
+		input.db,
+		input.masterKey,
+		input.organizationId,
+		found.headerSecretRefs,
+	);
+	if (!extra.ok)
+		return deny(
+			"provider_key_unavailable",
+			`The ${found.provider.name} gateway header ${extra.missing} is missing or unreadable. Replace its secret on Settings > Providers.`,
+		);
+	return {
+		kind: "key",
+		providerKeyId: found.id,
+		apiKey,
+		...(Object.keys(extra.headers).length
+			? { extraHeaders: extra.headers }
+			: {}),
+		identity,
+	};
 }

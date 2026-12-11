@@ -269,13 +269,15 @@ export interface AuthorizedInferenceRequest {
 	readonly receipt: Readonly<
 		Omit<
 			Extract<AuthorizeRuntimeInferenceResponse, { allowed: true }>,
-			"providerApiKey" | "providerAwsCredentials"
+			"providerApiKey" | "providerAwsCredentials" | "providerHeaders"
 		>
 	>;
 	readonly beforeDispatch: ProviderBeforeDispatch;
 	readonly applyProviderCredential: (headers: Headers) => void;
 	/** The organization's own gateway key for this call; never recorded. */
 	readonly gatewayApiKey: string | null;
+	/** Extra request headers of that gateway; never recorded. */
+	readonly gatewayHeaders: Readonly<Record<string, string>> | null;
 	/** The organization's own AWS key for this Bedrock call; never recorded. */
 	readonly awsCredentials: Readonly<{
 		accessKeyId: string;
@@ -481,7 +483,12 @@ export async function authorizeInferenceEntitlement(
 		input.signal,
 	);
 	assertProviderDispatchReady(beforeDispatch);
-	const { providerApiKey, providerAwsCredentials, ...receipt } = decision;
+	const {
+		providerApiKey,
+		providerAwsCredentials,
+		providerHeaders,
+		...receipt
+	} = decision;
 	const execution = freezeProviderExecutionIdentity(
 		decision.providerExecution ?? input.execution,
 	);
@@ -494,6 +501,9 @@ export async function authorizeInferenceEntitlement(
 			gatewayProviderOfRef(execution.requestModel)
 				? providerApiKey
 				: null,
+		gatewayHeaders: providerHeaders
+			? Object.freeze({ ...providerHeaders })
+			: null,
 		awsCredentials: providerAwsCredentials
 			? Object.freeze({ ...providerAwsCredentials })
 			: null,

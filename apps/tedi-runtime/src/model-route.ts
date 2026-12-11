@@ -272,6 +272,7 @@ export function modelForRoute(
 				const occurredAt = new Date().toISOString();
 				return {
 					apiKey: admitted.gatewayApiKey,
+					extraHeaders: admitted.gatewayHeaders ?? undefined,
 					signal,
 					beforeDispatch: admitted.beforeDispatch,
 					record: (usage, success, callDurationMs) => {

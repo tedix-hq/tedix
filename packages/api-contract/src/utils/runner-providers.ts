@@ -388,6 +388,7 @@ export function gatewayForModelRef(
 	model: string;
 	baseUrl: string;
 	secretRef: string;
+	headerSecretRefs: Record<string, string>;
 } | null {
 	const match = /^(gateway\/[^/]+)\/(.+)$/.exec(ref);
 	if (!match || !GATEWAY_PROVIDER_ID.test(match[1]!)) return null;
@@ -510,6 +511,7 @@ export function gatewayCodingRoute(
 			model: string;
 			baseUrl: string;
 			secretRef: string;
+			headerSecretRefs: Record<string, string>;
 	  }
 	| { problem: string }
 	| null {

@@ -128,6 +128,7 @@ import {
 	addProvider,
 	describeProviderTest,
 	diffRunnerPolicies,
+	gatewayHeaderSecretName,
 	gatewaySecretName,
 	gatewaySecretRef,
 	moveSource,
@@ -224,7 +225,12 @@ export function CodingModelsApp() {
 		replacing?: ProviderKeySettings;
 	} | null>(null);
 	const [gatewayDialog, setGatewayDialog] = useState<{
-		replacing?: { id: string; name: string; settings: GatewaySettings };
+		replacing?: {
+			id: string;
+			name: string;
+			headerNames?: string[];
+			settings: GatewaySettings;
+		};
 	} | null>(null);
 	// Each overlay keeps its provider id after closing, so its content stays
 	// in place during the exit animation.
@@ -380,6 +386,7 @@ export function CodingModelsApp() {
 		name: string;
 		settings: GatewaySettings;
 		secret: string;
+		headers: Array<{ name: string; value: string }>;
 		model?: string;
 	}): Promise<{ id: string; test: GatewayTest }> => {
 		if (!organizationId) throw new Error("The organization is still loading.");
@@ -389,10 +396,27 @@ export function CodingModelsApp() {
 		if (!gatewayDialog?.replacing && providers[id])
 			throw new Error(`A provider named ${input.name.trim()} already exists.`);
 		const secretRef = gatewaySecretName(id);
-		const gateway =
-			input.settings.type === "cloudflare-ai-gateway"
+		// Entered headers replace the list; none entered keeps the saved one.
+		const headerSecretRefs = input.headers.length
+			? Object.fromEntries(
+					input.headers.map((header) => [
+						header.name,
+						gatewayHeaderSecretName(id, header.name),
+					]),
+				)
+			: providers[id]?.gateway?.headerSecretRefs;
+		const gateway = {
+			...(input.settings.type === "cloudflare-ai-gateway"
 				? { ...input.settings, tokenSecretRef: secretRef }
-				: { ...input.settings, keySecretRef: secretRef };
+				: { ...input.settings, keySecretRef: secretRef }),
+			...(headerSecretRefs ? { headerSecretRefs } : {}),
+		};
+		for (const header of input.headers)
+			await osApi.secrets.set({
+				organizationId,
+				name: gatewayHeaderSecretName(id, header.name),
+				value: header.value,
+			});
 		await osApi.secrets.set({
 			organizationId,
 			name: secretRef,
@@ -424,8 +448,11 @@ export function CodingModelsApp() {
 		});
 		const secretRef = provider && providerSecret(provider);
 		if (!organizationId || !secretRef) return;
-		const secret = secrets.find((s) => s.name === secretRef);
-		if (secret)
+		const names = [
+			secretRef,
+			...Object.values(provider?.gateway?.headerSecretRefs ?? {}),
+		];
+		for (const secret of secrets.filter((s) => names.includes(s.name)))
 			await osApi.secrets.delete({ organizationId, secretId: secret.id });
 		await refreshSecrets();
 	};
@@ -512,6 +539,7 @@ export function CodingModelsApp() {
 				replacing: {
 					id,
 					name: provider.name,
+					headerNames: Object.keys(gateway.headerSecretRefs ?? {}),
 					settings:
 						gateway.type === "cloudflare-ai-gateway"
 							? {
