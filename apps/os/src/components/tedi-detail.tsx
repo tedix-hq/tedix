@@ -57,6 +57,7 @@ import { absoluteTime, relativeTime } from "@/lib/time";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { isLocalSession } from "@/lib/local-inference";
 import {
+	activeHarnessVersionQueryOptions,
 	tediDetailQueryOptions,
 	tediSetupQueryOptions,
 } from "@/lib/os-query-options";
@@ -127,6 +128,12 @@ export function TediDetailPage() {
 	// Read the exact id: a tedi beyond the roster's first page still opens.
 	const tediQuery = useQuery(tediDetailQueryOptions(tediId));
 	const tedi = tediQuery.data;
+	const { data: activeHarness } = useQuery({
+		...activeHarnessVersionQueryOptions(tediId),
+		enabled: tediQuery.isSuccess,
+	});
+	const activeVersion = activeHarness?.version;
+	useOsFormattingPreferences();
 
 	const copyId = async () => {
 		if (await copyText(tediId)) toast.success("Tedi ID copied");
@@ -161,7 +168,27 @@ export function TediDetailPage() {
 					)
 				) : null
 			}
-			meta={tedi?.scope === "personal" ? <li>Personal</li> : null}
+			meta={
+				<>
+					{tedi?.scope === "personal" && <li>Personal</li>}
+					{activeVersion && (
+						<li>
+							<Link
+								to="/team/$tediId/learning"
+								params={{ tediId }}
+								hash="harness-history"
+								className="text-kumo-link underline"
+							>
+								Harness version {activeVersion.version}
+							</Link>
+							{" · Active since "}
+							<time dateTime={activeVersion.createdAt}>
+								{absoluteTime(activeVersion.createdAt)}
+							</time>
+						</li>
+					)}
+				</>
+			}
 			actions={
 				tedi ? (
 					<Button

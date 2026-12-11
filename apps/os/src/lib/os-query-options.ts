@@ -1692,6 +1692,9 @@ export const learningImprovementsQueryOptions = (tediId: string) =>
 		input: { tediId },
 	});
 
+export const activeHarnessVersionQueryOptions = (tediId: string) =>
+	osQuery.harness.getActiveHarnessVersion.queryOptions({ input: { tediId } });
+
 /** Harness versions of one tedi. Read-only: promotion is a separate write. */
 export const harnessVersionsQueryOptions = (tediId: string) =>
 	osQuery.harness.listHarnessVersions.queryOptions({

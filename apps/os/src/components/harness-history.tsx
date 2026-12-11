@@ -665,7 +665,7 @@ export function HarnessHistory({ tediId }: { tediId: string }) {
 	const runRows = runs.data ? filterRuns(runs.data.runs, runFilter) : [];
 
 	return (
-		<PageSection>
+		<PageSection id="harness-history" className="scroll-mt-6">
 			<SectionHeader>
 				<SectionHeading>
 					<SectionTitle>Harness</SectionTitle>

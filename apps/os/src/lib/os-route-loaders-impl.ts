@@ -65,6 +65,7 @@ import {
 	mcpPaymentsSpendSummaryQueryOptions,
 	modelCatalogQueryOptions,
 	latestGrowthSnapshotQueryOptions,
+	activeHarnessVersionQueryOptions,
 	harnessEvalRunsQueryOptions,
 	harnessVersionsQueryOptions,
 	learningImprovementsQueryOptions,
@@ -437,6 +438,7 @@ export async function prefetchTediDetailRoute(
 		return redirectTediSlug(queryClient, tediId, location);
 	}
 	const id = tediId;
+	void queryClient.prefetchQuery(activeHarnessVersionQueryOptions(id));
 	await queryClient
 		.ensureQueryData(tediDetailQueryOptions(id))
 		.catch(() => undefined);
