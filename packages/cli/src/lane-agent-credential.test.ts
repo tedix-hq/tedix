@@ -136,4 +136,45 @@ describe("Devin lane credential handoff", () => {
 		});
 		chmodSync(join(host, "external-agents.json"), 0o600);
 	});
+
+	test("a heartbeat reuses a credential past renewal while the gateway still honors it", async () => {
+		process.env.TEDIX_CONFIG_DIR = temp();
+		writeExternalAgentProfile("connect", profile);
+		const stored = readExternalAgentProfile("connect")!;
+		writeExternalAgentCredential(
+			"connect",
+			stored,
+			stored.sessions[sessionKey]!,
+			"still-valid-token",
+			Date.now() - 1,
+			{ validUntil: Date.now() + 200_000 },
+		);
+		const exchanged: string[] = [];
+		const options = {
+			workspace: "connect",
+			sessionKey,
+			selector: "devin-local-ada",
+			fetch: (input: string | URL | Request) => {
+				exchanged.push(String(input));
+				throw new Error("exchange attempted");
+			},
+		};
+
+		const auth = await resolveExternalAgentAuth({
+			...options,
+			reuseValidCredentialForMs: 45_000,
+		});
+		expect(auth.headers).toEqual({ Authorization: "Bearer still-valid-token" });
+		expect(exchanged).toEqual([]);
+		// Other callers still renew at the renewal point.
+		await expect(resolveExternalAgentAuth(options)).rejects.toThrow(
+			"exchange attempted",
+		);
+		await expect(
+			resolveExternalAgentAuth({
+				...options,
+				reuseValidCredentialForMs: 300_000,
+			}),
+		).rejects.toThrow("exchange attempted");
+	});
 });

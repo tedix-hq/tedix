@@ -177,6 +177,11 @@ function safeUsername(): string {
 interface SessionExchangeOptions {
 	fetch?: FetchLike;
 	sessionExchangeTimeoutMs?: number;
+	/**
+	 * A short call may use a cached credential past its renewal point while
+	 * the gateway still honors it for this long, instead of exchanging.
+	 */
+	reuseValidCredentialForMs?: number;
 	/** Resume the parked approval without requesting a replacement. */
 	resumeEnrollmentOnly?: boolean;
 }
@@ -1314,6 +1319,8 @@ export async function resolveExternalAgentAuth(options: {
 	fetch?: FetchLike;
 	/** Overall credential-exchange deadline, including retries and response body. */
 	sessionExchangeTimeoutMs?: number;
+	/** See SessionExchangeOptions.reuseValidCredentialForMs. */
+	reuseValidCredentialForMs?: number;
 	/** Resume the parked approval without requesting a replacement. */
 	resumeEnrollmentOnly?: boolean;
 	createClient?: GatewayClientFactory;
@@ -1412,6 +1419,14 @@ async function issueSessionCredential(
 ): Promise<{ accessToken: string; expiresAt?: number }> {
 	const cached = readExternalAgentCredentialEntry(slot, profile, stored);
 	if (cached && cached.expiresAt - Date.now() > minimumMs) return cached;
+	// Heartbeats must not queue behind the dispatcher's renewal, which may be
+	// waiting out an exchange rate-limit window for this same session.
+	if (
+		cached?.validUntil !== undefined &&
+		options.reuseValidCredentialForMs !== undefined &&
+		cached.validUntil - Date.now() > options.reuseValidCredentialForMs
+	)
+		return cached;
 	if (laneAgentStoreActive())
 		throw new Error(
 			"[tedix] This lane's Tedix credential expired. The dispatcher renews it every minute; retry shortly, and report a stalled dispatcher if it stays expired.",
@@ -1459,6 +1474,9 @@ async function issueSessionCredential(
 				stored,
 				exchange.credential.accessToken,
 				expiresAt,
+				{
+					validUntil: exchangeStartedAt + exchange.credential.expiresIn * 1000,
+				},
 			);
 			// No `cleanup` revoke: the credential stays active after use so the next
 			// operation reuses THIS Descope MCP client (server-side reuse) instead of

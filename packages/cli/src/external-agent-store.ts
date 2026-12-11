@@ -80,7 +80,14 @@ function coerceAihClient(value: unknown): StoredAihClient | null {
 export interface CachedAgentCredential {
 	binding: string;
 	accessToken: string;
+	/** When to stop reusing this credential and exchange a new one. */
 	expiresAt: number;
+	/** When the gateway stops honoring it; absent in older cache files. */
+	validUntil?: number;
+}
+
+function credentialUsableUntil(credential: CachedAgentCredential): number {
+	return Math.max(credential.expiresAt, credential.validUntil ?? 0);
 }
 
 const MINIMUM_SESSION_STORE_CLI_VERSION = "0.41.4";
@@ -139,8 +146,17 @@ function readCredential(
 	if (typeof value.minimumCliVersion !== "string")
 		throw new Error("Missing session credential CLI version");
 	requireSessionStoreVersion(value.minimumCliVersion);
-	return value.expiresAt > Date.now()
-		? { binding, accessToken: value.accessToken, expiresAt: value.expiresAt }
+	const credential: CachedAgentCredential = {
+		binding,
+		accessToken: value.accessToken,
+		expiresAt: value.expiresAt,
+		...(typeof value.validUntil === "number" &&
+		Number.isFinite(value.validUntil)
+			? { validUntil: value.validUntil }
+			: {}),
+	};
+	return credentialUsableUntil(credential) > Date.now()
+		? credential
 		: undefined;
 }
 
@@ -997,10 +1013,18 @@ export function readExternalAgentCredential(
 	session: StoredExternalAgentSession,
 	options?: ExternalAgentStoreOptions,
 ): string | undefined {
-	return readExternalAgentCredentialEntry(workspace, profile, session, options)
-		?.accessToken;
+	const cached = readExternalAgentCredentialEntry(
+		workspace,
+		profile,
+		session,
+		options,
+	);
+	return cached && cached.expiresAt > Date.now()
+		? cached.accessToken
+		: undefined;
 }
 
+/** A cached credential the gateway still honors, possibly past its `expiresAt` renewal point. */
 export function readExternalAgentCredentialEntry(
 	workspace: string,
 	profile: StoredExternalAgentProfile,
@@ -1018,7 +1042,7 @@ export function readExternalAgentCredentialEntry(
 		currentSession &&
 		credentialBinding(current, currentSession) ===
 			credentialBinding(profile, session) &&
-		cached.expiresAt > Date.now() &&
+		credentialUsableUntil(cached) > Date.now() &&
 		cached.binding === credentialBinding(profile, session)
 		? cached
 		: undefined;
@@ -1030,7 +1054,7 @@ export function writeExternalAgentCredential(
 	session: StoredExternalAgentSession,
 	accessToken: string,
 	expiresAt: number,
-	options?: ExternalAgentStoreOptions,
+	options?: ExternalAgentStoreOptions & { validUntil?: number },
 ): void {
 	// Renewal never takes the shared store lock: the credential lives in its own
 	// file named by its binding, and readers check that binding against the
@@ -1048,7 +1072,17 @@ export function writeExternalAgentCredential(
 		credentialBinding(current, currentSession) !== binding
 	)
 		return;
-	writeCredential(workspace, { binding, accessToken, expiresAt }, options);
+	const validUntil = options?.validUntil;
+	writeCredential(
+		workspace,
+		{
+			binding,
+			accessToken,
+			expiresAt,
+			...(validUntil === undefined ? {} : { validUntil }),
+		},
+		options,
+	);
 }
 
 /** Run only after every runner has installed the compatible reader. No enrollment

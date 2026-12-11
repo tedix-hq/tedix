@@ -67,6 +67,7 @@ function laneGateway(
 			sessionKey,
 			selector,
 			sessionExchangeTimeoutMs: 15_000,
+			reuseValidCredentialForMs: heartbeatTimeoutMs,
 		});
 		if (!auth.mcpUrl) throw new Error("The admitted executor has no gateway");
 		const client = new TedixHomeClient({
