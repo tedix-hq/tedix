@@ -17,6 +17,8 @@ const valueOptions = {
 	"--content-ids": "workContentIds",
 	"--valid-until": "workValidUntil",
 	"--evidence": "workEvidence",
+	"--edit": "workEditComment",
+	"--delete": "workDeleteComment",
 	"--done-when": "workDoneWhen",
 	"--task-contract": "workTaskContract",
 	"--input": "workInput",

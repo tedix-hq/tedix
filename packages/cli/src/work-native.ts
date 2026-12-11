@@ -202,6 +202,8 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	add_work_item_comment: "workItems/addComment",
 	// Retired spelling, kept for servers that have not renamed the tool yet.
 	add_comment: "workItems/addComment",
+	edit_comment: "workItems/editComment",
+	delete_comment: "workItems/deleteComment",
 	add_work_case_comment: "workItems/addCaseComment",
 	append_work_attempt_steps: "workItems/appendAttemptSteps",
 	send_work_attempt_message: "workItems/sendAttemptMessage",

@@ -1982,6 +1982,8 @@ export async function main() {
 					...(options.workDone ? { done: options.workDone } : {}),
 					...(options.workOperatorOverride ? { operatorOverride: true } : {}),
 					...(options.workContradicts ? { contradicts: true } : {}),
+					editComment: options.workEditComment,
+					deleteComment: options.workDeleteComment,
 					...(options.limit ? { limit: options.limit } : {}),
 					...(options.offset ? { offset: options.offset } : {}),
 				},

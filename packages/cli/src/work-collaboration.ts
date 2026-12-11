@@ -81,6 +81,42 @@ export async function workComment(
 	id: string,
 	text: string,
 ): Promise<number> {
+	const { editComment, deleteComment } = ctx.work;
+	if (editComment !== undefined && deleteComment !== undefined)
+		throw new Error("Choose either --edit or --delete");
+	const commentId = (editComment ?? deleteComment)?.trim();
+	if (commentId !== undefined) {
+		const deleting = deleteComment !== undefined;
+		const flag = deleting ? "--delete" : "--edit";
+		const body = text.trim();
+		if (!id || !commentId || (deleting ? body : !body))
+			throw new Error(
+				`Usage: tedix work comment <id> ${flag} <comment-id>${deleting ? "" : " <text>"}`,
+			);
+		if (ctx.work.evidence || ctx.work.contradicts || ctx.work.idempotencyKey)
+			throw new Error(
+				"--evidence, --contradicts and --idempotency-key are only valid when posting a comment",
+			);
+		const callable = mutationCallable(
+			ctx.work.as,
+			deleting ? "work.delete_comment" : "work.edit_comment",
+		);
+		id = await resolveWorkItemId(ctx, id);
+		const call = await boardCall(
+			ctx,
+			callable,
+			deleting ? { id, commentId } : { id, commentId, body },
+			deleting
+				? "The caller explicitly requested --delete for this comment"
+				: undefined,
+		);
+		if (call.error) return fail(ctx, call.error, call.error.message);
+		return ok(ctx, call.value, () =>
+			console.log(
+				`${deleting ? "Deleted" : "Edited"} comment ${commentId} on ${id}.`,
+			),
+		);
+	}
 	if (!id || !text.trim()) {
 		throw new Error("work comment requires a work item id and comment text");
 	}

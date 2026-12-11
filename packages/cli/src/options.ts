@@ -487,6 +487,14 @@ export function parseOptions(argv: string[]): {
 		}
 	}
 
+	if (
+		(options.workEditComment !== undefined ||
+			options.workDeleteComment !== undefined) &&
+		(command !== "work" || positional[0] !== "comment")
+	) {
+		throw new Error("--edit and --delete are only valid with work comment");
+	}
+
 	if (commentText !== undefined) {
 		if (
 			command !== "work" ||

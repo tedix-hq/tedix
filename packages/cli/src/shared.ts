@@ -228,6 +228,8 @@ export interface CliOptions {
 	workOperatorOverride?: boolean;
 	/** `work confirm --contradicts`: assert the settled claim is false. */
 	workContradicts?: boolean;
+	workEditComment?: string;
+	workDeleteComment?: string;
 	/** `tedix who --paths a,b`: limit the check to these paths. */
 	whoPaths?: string;
 	/** `tedix who --hours N`: how far back to look. Defaults to 24. */

@@ -182,6 +182,8 @@ export interface WorkOptions {
 	launch?: boolean;
 	/** Contradict the settled claim with an explicit comment observation. */
 	contradicts?: boolean;
+	editComment?: string;
+	deleteComment?: string;
 	/** Evidence ref (`--evidence`) attached to an explicit comment observation. */
 	evidence?: string;
 	/** Stable key for retry-safe mutations that require one. */
@@ -350,6 +352,8 @@ Edit:         edit <id> [--title <t>] [--description <text>|--description-file <
               parent run ended becomes yours), --renew-purpose reopens a lapsed
               maintenance, incident or hygiene window for 7 days (--expires to choose).
 Collaboration: comment <id> [text] [--body|--message|--text <text>]
+               comment <id> --edit <comment-id> <text>  (edit your own comment)
+               comment <id> --delete <comment-id>       (delete your own comment)
                comment <id> <text> --evidence <ref> [--contradicts]
                comment <id> <text> --idempotency-key <key>  (one comment per key on the item)
                comment <epic-id> <text>  (an epic id posts to the epic's own comment list)

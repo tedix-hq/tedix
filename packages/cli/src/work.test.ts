@@ -392,6 +392,64 @@ test.each([
 	},
 );
 
+describe("work comment mutations", () => {
+	const commentId = "existing-comment";
+
+	test.each([
+		[
+			"--edit",
+			["New comment text"],
+			"edit_comment",
+			{ body: "New comment text" },
+		],
+		["--delete", [], "delete_comment", {}],
+	] as const)(
+		"routes %s to the existing comment",
+		async (flag, text, tool, fields) => {
+			const { options } = parseOptions([
+				"work",
+				"comment",
+				ITEM,
+				flag,
+				commentId,
+				...text,
+			]);
+			const fixture = makeContext({
+				editComment: options.workEditComment,
+				deleteComment: options.workDeleteComment,
+			});
+			const result = await capture(options.prompt ?? "", fixture.ctx);
+			expect(result.code).toBe(0);
+			expect(fixture.sources).toEqual([
+				`work.${tool}(${JSON.stringify({ id: ITEM, commentId, ...fields })})`,
+			]);
+		},
+	);
+
+	test("rejects ambiguous or incomplete mutations before contacting the gateway", async () => {
+		const both = makeContext({
+			editComment: commentId,
+			deleteComment: commentId,
+		});
+		const edit = makeContext({ editComment: commentId });
+		const remove = makeContext({ deleteComment: commentId });
+		await expect(capture(`comment ${ITEM} New text`, both.ctx)).rejects.toThrow(
+			"Choose either",
+		);
+		await expect(capture(`comment ${ITEM}`, edit.ctx)).rejects.toThrow(
+			"Usage:",
+		);
+		await expect(
+			capture(`comment ${ITEM} Unexpected text`, remove.ctx),
+		).rejects.toThrow("Usage:");
+		expect([
+			...both.nativeCalls,
+			...edit.nativeCalls,
+			...remove.nativeCalls,
+		]).toEqual([]);
+	});
+});
+
 describe("work create", () => {
 	const epic = "44444444-4444-4444-8444-444444444444";
 	const project = "55555555-5555-4555-8555-555555555555";
