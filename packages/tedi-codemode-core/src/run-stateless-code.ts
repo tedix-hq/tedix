@@ -42,7 +42,16 @@ function stripTrailingSemicolons(code: string): string {
  * `discover.search(...).slice(...)` contract.
  */
 export function wrapStatelessCodeModeSource(code: string): string {
-	const userCode = stripTrailingSemicolons(code);
+	let userCode = stripTrailingSemicolons(code);
+	try {
+		parse(`async () => (\n${userCode}\n)`, {
+			ecmaVersion: "latest",
+			sourceType: "module",
+		});
+	} catch {
+		// Choose the body form before execution so a failing tool call is never retried.
+		userCode = `async () => {\n${code}\n}`;
+	}
 	return `async () => {
 	const __tedixNormalizeDiscoveryArray = (value) => {
 		if (Array.isArray(value)) return value;
@@ -85,9 +94,11 @@ export function wrapStatelessCodeModeSource(code: string): string {
 	} catch {
 		// Discovery normalization is best-effort; user code should still run.
 	}
-	const __tedixUserCode = (${userCode});
+	const __tedixUserCode = (
+${userCode}
+	);
 	if (typeof __tedixUserCode !== "function") {
-		throw new Error('Code Mode program must evaluate to a function. Wrap the statements: async () => { return await discover.search({ query: "...", limit: 3 }); }');
+		throw new Error("Code Mode expression must evaluate to a function.");
 	}
 	return await __tedixUserCode();
 }`;

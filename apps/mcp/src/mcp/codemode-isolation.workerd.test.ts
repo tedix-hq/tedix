@@ -5,6 +5,7 @@ import type { CachedAppData } from "./server-factory";
 import { env } from "cloudflare:workers";
 import { DynamicWorkerExecutor } from "@cloudflare/codemode";
 import { withModelAuthoredCodeIsolation } from "@tedix/tedi-codemode-core/model-authored-code-loader";
+import { runStatelessCodeMode } from "@tedix/tedi-codemode-core/run-stateless-code";
 import { describe, expect, it } from "vite-plus/test";
 import { namespaceGlobalsPrelude } from "./codemode-execution";
 import { createGatewayCodeModeExecutor } from "./codemode-worker";
@@ -20,6 +21,21 @@ function executor() {
 	});
 }
 describe("Code Mode native isolation", () => {
+	it.each([
+		"const r = 1; return r",
+		"return await Promise.resolve(1); // trailing comment",
+		"async () => 1;",
+	])("runs %s through the stateless sandbox", async (code) => {
+		const result = await runStatelessCodeMode({
+			code,
+			executor: executor(),
+			providers: [],
+			timeoutMs: 5000,
+		});
+		expect(result.error).toBeUndefined();
+		expect(result.result).toBe(1);
+	});
+
 	it("allows only explicitly wired RPC without platform secrets", async () => {
 		const calls: unknown[] = [];
 		const result = await executor().execute(
