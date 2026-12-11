@@ -448,7 +448,15 @@ export function parseOptions(argv: string[]): {
 				options.inspectView = { ...options.inspectView, trace: true };
 				break;
 			case "--events":
-				options.inspectView = { ...options.inspectView, events: true };
+				if (
+					command === "events" &&
+					positional[0] === "webhook" &&
+					positional[1] === "set"
+				)
+					(options.webhookEvents ??= []).push(requireValue(arg, args[++index]));
+				else if (command === "events")
+					throw new Error("--events is only valid with events webhook set");
+				else options.inspectView = { ...options.inspectView, events: true };
 				break;
 			case "--artifacts":
 				options.inspectView = { ...options.inspectView, artifacts: true };

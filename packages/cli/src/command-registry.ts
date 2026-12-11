@@ -112,9 +112,9 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "events",
-		argHint: "<list|show|disable|reconcile>",
+		argHint: "<list|show|disable|reconcile|webhook>",
 		surface: "gateway-direct",
-		summary: "List, inspect and disable provider event subscriptions",
+		summary: "Manage provider event subscriptions and your event webhook",
 		mutability: "mixed",
 		output: HUMAN_JSON,
 		help: providerEventsUsage,

@@ -9,6 +9,7 @@ import { runAppsCommand } from "./apps-stats";
 import { runMembersCommand } from "./members";
 import { runRulesCommand } from "./rules";
 import { runProviderEventsCommand } from "./provider-events";
+import { parseEventWebhook, runEventWebhook } from "./events";
 import { runRolesCommand } from "./roles";
 import { runDecideCommand } from "./decide";
 import {
@@ -274,6 +275,10 @@ export async function main() {
 		outputVerb === "list" ? parseOutputListRequest(options) : undefined;
 	const outputRequest =
 		outputVerb === "show" ? parseOutputShow(options) : undefined;
+	const eventWebhook =
+		command === "events" && options.positionals?.[0] === "webhook"
+			? parseEventWebhook(options.positionals, options.webhookEvents)
+			: undefined;
 	const mcpRequest =
 		command === "mcp"
 			? parseMcpCallRequest({
@@ -1711,6 +1716,27 @@ export async function main() {
 			return;
 		}
 		if (command === "events") {
+			if (eventWebhook) {
+				if (auth.source.startsWith("external-agent:"))
+					throw new Error("Event webhooks require a human OAuth sign-in.");
+				const result = await runEventWebhook(client, eventWebhook, {
+					mcpUrl: options.url,
+					signal: commandAbort.signal,
+				});
+				if (options.json) console.log(JSON.stringify(result, null, 2));
+				else if (eventWebhook.verb === "set") {
+					for (const sub of result.subscriptions)
+						console.log(
+							`Subscribed to ${sub.name}. Renew before ${sub.refreshBefore}.`,
+						);
+				} else
+					console.log(
+						result.removed
+							? "Event webhook removed."
+							: "No event webhook saved for this sign-in on this machine.",
+					);
+				return;
+			}
 			process.exitCode = await runProviderEventsCommand({
 				client,
 				json: options.json,

@@ -1,4 +1,17 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+	mkdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { McpWebhookEventNameSchema } from "@tedix/api-contract/schemas/mcp-events";
 import { sleep } from "@tedix/worker-kit/sleep";
+import * as z from "zod";
+import { normalizeCodeResult } from "./code-result";
+import { credentialDirectory } from "./credential-store";
 import {
 	HOME_RUN_EVENTS_START,
 	type HomeRunEvent,
@@ -7,6 +20,184 @@ import {
 	settledStatusFromTerminal,
 } from "./home-payload";
 import { type ReadHomeRunEventsInput } from "./home-client";
+import { beginFileLock } from "./local-file-lock";
+import type { RawMcpClient } from "./mcp-call";
+import { parseServerResponse } from "./server-response";
+
+const WebhookUrl = z.url({ protocol: /^https$/ }).refine((value) => {
+	const url = new URL(value);
+	return !url.username && !url.password && !url.hash && value.length <= 2048;
+});
+const WebhookTarget = z.object({
+	url: WebhookUrl,
+	name: McpWebhookEventNameSchema,
+});
+const WebhookOwner = z.object({
+	organizationId: z.uuid(),
+	actor: z.object({ userId: z.string().min(1) }),
+});
+const WebhookComplete = z.object({ resultType: z.literal("complete") });
+const WebhookReceipt = WebhookComplete.extend({
+	id: z.string().min(1),
+	refreshBefore: z.iso.datetime(),
+});
+type WebhookTarget = z.infer<typeof WebhookTarget>;
+type WebhookRequest =
+	| { verb: "set"; targets: WebhookTarget[]; secret: string }
+	| { verb: "delete" };
+
+export function eventWebhookUsage(): string {
+	return `tedix events webhook set <https-url> [--events <name[,name...]>] [--json]
+tedix events webhook delete [--json]
+
+Set or delete your webhook from this machine using a human OAuth sign-in.
+Set reads TEDIX_EVENT_WEBHOOK_SECRET (the receiver's whsec_ signing secret).
+The receiver must echo the signed verification challenge. Repeat set before
+the reported refresh time to renew delivery. The default event is work.item.state_changed.
+Supported events: ${McpWebhookEventNameSchema.options.join(", ")}.`;
+}
+
+export function parseEventWebhook(
+	positionals: readonly string[],
+	events?: readonly string[],
+	secret = process.env.TEDIX_EVENT_WEBHOOK_SECRET,
+): WebhookRequest {
+	const [, verb, url, ...extra] = positionals;
+	if (verb === "delete" && !url && !events) return { verb };
+	if (verb !== "set" || !url || extra.length)
+		throw new Error(eventWebhookUsage());
+	if (!WebhookUrl.safeParse(url).success)
+		throw new Error(
+			"Provide a public HTTPS webhook URL without credentials or a fragment.",
+		);
+	const names = new Set(
+		events?.flatMap((entry) => entry.split(",").map((name) => name.trim())) ?? [
+			"work.item.state_changed",
+		],
+	);
+	const targets = [...names].map((name) => {
+		const event = McpWebhookEventNameSchema.safeParse(name);
+		if (!event.success)
+			throw new Error(`Unknown webhook event. ${eventWebhookUsage()}`);
+		return { url: new URL(url).href, name: event.data };
+	});
+	const key = secret?.match(/^whsec_([A-Za-z0-9+/]+={0,2})$/)?.[1];
+	const bytes = key ? Buffer.from(key, "base64").length : 0;
+	if (
+		!secret ||
+		!key ||
+		key.length % 4 === 1 ||
+		(key.includes("=") && key.length % 4 !== 0) ||
+		bytes < 24 ||
+		bytes > 64
+	)
+		throw new Error(
+			"Set TEDIX_EVENT_WEBHOOK_SECRET to the receiver's whsec_ signing secret (24–64 base64-encoded bytes).",
+		);
+	return { verb, targets, secret };
+}
+
+function readWebhookTargets(path: string): WebhookTarget[] {
+	try {
+		return WebhookTarget.array().parse(JSON.parse(readFileSync(path, "utf8")));
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+		throw error;
+	}
+}
+
+export async function runEventWebhook(
+	client: RawMcpClient & { runCode(source: string): Promise<unknown> },
+	request: WebhookRequest,
+	options: { mcpUrl: string; configDir?: string; signal?: AbortSignal },
+) {
+	const runtime = normalizeCodeResult(
+		await client.runCode(
+			"async () => { const { organizationId, actor } = await codemode.__runtime(); return { organizationId, actor: { userId: actor.userId } }; }",
+		),
+	).value;
+	const { organizationId, actor } = parseServerResponse(
+		WebhookOwner,
+		runtime,
+		"The webhook owner and organization",
+	);
+	const scope = createHash("sha256")
+		.update(JSON.stringify([options.mcpUrl, organizationId, actor.userId]))
+		.digest("hex");
+	const dir = join(credentialDirectory(options), "event-webhooks");
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	const path = join(dir, `${scope}.json`);
+	const lock = beginFileLock(join(dir, `${scope}.lock`));
+	try {
+		if (!lock.ready())
+			throw new Error(
+				"Another webhook command is running. Retry after it finishes.",
+			);
+		const previous = readWebhookTargets(path);
+		const desired = request.verb === "set" ? request.targets : [];
+		const matchesDesired = (target: WebhookTarget) =>
+			desired.some(
+				({ url, name }) => target.url === url && target.name === name,
+			);
+		const obsolete = previous.filter((target) => !matchesDesired(target));
+		const save = (targets: WebhookTarget[]) => {
+			if (targets.length === 0) {
+				rmSync(path, { force: true });
+				return;
+			}
+			const temp = `${path}.${randomUUID()}.tmp`;
+			try {
+				writeFileSync(temp, JSON.stringify(targets), {
+					mode: 0o600,
+					flag: "wx",
+				});
+				renameSync(temp, path);
+			} finally {
+				rmSync(temp, { force: true });
+			}
+		};
+		const call = (
+			method: string,
+			{ name, url }: WebhookTarget,
+			secret?: string,
+		) =>
+			client.rawRequest(
+				method,
+				{
+					name,
+					arguments: { organization_id: organizationId },
+					delivery: { mode: "webhook", url, ...(secret ? { secret } : {}) },
+				},
+				{ signal: options.signal },
+			);
+
+		// Record both configurations before making requests so a later delete can
+		// clean up a partial update or a request whose response was lost.
+		if (request.verb === "set") save([...obsolete, ...desired]);
+		const subscriptions = [];
+		if (request.verb === "set") {
+			for (const target of desired) {
+				const { id, refreshBefore } = parseServerResponse(
+					WebhookReceipt,
+					await call("events/subscribe", target, request.secret),
+					"The webhook subscription receipt",
+				);
+				subscriptions.push({ name: target.name, id, refreshBefore });
+			}
+		}
+		for (const target of obsolete) {
+			parseServerResponse(
+				WebhookComplete,
+				await call("events/unsubscribe", target),
+				"The webhook removal receipt",
+			);
+		}
+		save(desired);
+		return { subscriptions, removed: obsolete.length };
+	} finally {
+		lock.release();
+	}
+}
 
 // ---------------------------------------------------------------------------
 // Source interface (structural, unit-testable with fakes)

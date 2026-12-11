@@ -2,6 +2,7 @@ import { createInterface } from "node:readline/promises";
 import * as z from "zod";
 import { ProviderEventStatusSchema } from "@tedix/api-contract/schemas/provider-events";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
+import { eventWebhookUsage } from "./events";
 import { errorText } from "./format";
 import { parseServerResponse } from "./server-response";
 import { callConfiguredNativeTool } from "./work-native";
@@ -17,7 +18,9 @@ Shows provider event subscriptions (calendar, GitHub, Gmail, Slack, MCP events) 
 status, last notification, last dispatch, next reconcile and last error.
 disable stops delivery and unsubscribes. reconcile queues a calendar re-sync.
 Both ask for confirmation; --yes skips the question. Reads need settings write access;
-disable and reconcile need settings admin access.`;
+disable and reconcile need settings admin access.
+
+${eventWebhookUsage()}`;
 }
 
 export interface ProviderEventsCommandContext extends NativeToolContext {

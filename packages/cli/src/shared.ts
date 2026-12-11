@@ -107,6 +107,7 @@ export interface CliOptions {
 	/** `tedix open --print`: print the page address instead of opening it. */
 	print?: boolean;
 	inspectView?: InspectViewOptions;
+	webhookEvents?: string[];
 	help?: boolean;
 	/** True when argv named a command instead of defaulting to interactive chat. */
 	commandExplicit?: boolean;
