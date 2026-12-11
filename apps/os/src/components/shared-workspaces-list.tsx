@@ -5,6 +5,7 @@ import type { OsSharedWorkspace } from "@tedix/api-contract/schemas/os-collabora
 import { useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { MutationError } from "@/components/work-operations-shared";
 import { LeaveWorkspaceDialog } from "@/components/workspace-leave";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
@@ -33,6 +34,13 @@ export function SharedWorkspacesList() {
 	});
 	const [leaving, setLeaving] = useState<OsSharedWorkspace | null>(null);
 	const items = shared.data?.items ?? [];
+	if (shared.isError && items.length === 0) {
+		return (
+			<Text as="p" role="label" tone="secondary" className="m-0">
+				Could not load the workspaces shared with you.
+			</Text>
+		);
+	}
 	if (items.length === 0) return null;
 	return (
 		<>
@@ -97,6 +105,7 @@ export function SharedWorkspacesList() {
 						</li>
 					))}
 				</ul>
+				<MutationError error={dismiss.error} />
 			</section>
 			{leaving ? (
 				<LeaveWorkspaceDialog
