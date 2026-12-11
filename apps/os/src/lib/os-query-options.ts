@@ -738,6 +738,9 @@ export const skillCatalogQueryOptions = (
 export const skillDetailQueryOptions = (skillId: string) =>
 	osQuery.skills.get.queryOptions({ input: { id: skillId } });
 
+export const skillRetrievalOutcomesQueryOptions = (skillId: string) =>
+	osQuery.skills.getRetrievalOutcomes.queryOptions({ input: { skillId } });
+
 export const skillMoveMutationOptions = () =>
 	osQuery.skills.moveToTedi.mutationOptions();
 

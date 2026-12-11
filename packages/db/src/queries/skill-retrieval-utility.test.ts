@@ -36,12 +36,14 @@ function fixture() {
 		runId: string,
 		kind: string,
 		payload: unknown,
+		tediId = TEDI,
+		orgId = ORG,
 	) =>
 		sqlite
 			.prepare(`INSERT INTO tedi_runtime_events
 			(id, organization_id, tedi_id, conversation_id, run_id, kind, payload, created_at)
 			VALUES (?, ?, ?, 'conversation-1', ?, ?, ?, '2026-09-24T00:30:00.000Z')`)
-			.run(id, ORG, TEDI, runId, kind, JSON.stringify(payload));
+			.run(id, orgId, tediId, runId, kind, JSON.stringify(payload));
 	insertEvent(INJECTION, TURN, "context.injected", {
 		source: "skill-retrieval",
 		phase: "pre-turn-injection",
@@ -51,6 +53,71 @@ function fixture() {
 }
 
 describe("skill retrieval utility", () => {
+	it("selects one skill across agents before applying the limit and keeps evidence agent- and tenant-scoped", async () => {
+		const { sqlite, db, insertEvent } = fixture();
+		const otherTedi = "another-tedi";
+		const retrieval = {
+			source: "skill-retrieval",
+			phase: "pre-turn-injection",
+			skills: [{ skillId: SKILL }],
+		};
+		insertEvent("other-agent", TURN, "context.injected", retrieval, otherTedi);
+		insertEvent(
+			"foreign-tenant",
+			TURN,
+			"context.injected",
+			retrieval,
+			"third-tedi",
+			"another-org",
+		);
+		insertEvent("unrelated-skill", TURN, "context.injected", {
+			...retrieval,
+			skills: [
+				"malformed choice",
+				{ skillId: "77777777-7777-4777-8777-777777777777" },
+			],
+		});
+		insertEvent(
+			"completion",
+			TURN,
+			"tool.completed",
+			{
+				name: "tedix_mcp_code",
+				resultIdentity: { skillWorkflowRuns: [RUN] },
+			},
+			otherTedi,
+		);
+		sqlite
+			.prepare("INSERT INTO skill_runs VALUES (?, ?, ?, ?, ?)")
+			.run(RUN, ORG, otherTedi, SKILL, TURN);
+		sqlite
+			.prepare("INSERT INTO skill_usage_events VALUES (?, ?, ?, ?, ?, ?, ?)")
+			.run("usage", ORG, otherTedi, SKILL, RUN, "workflow_run", "failure");
+
+		const result = await listSkillRetrievalUtility(db, {
+			organizationId: ORG,
+			skillId: SKILL,
+			from: FROM,
+			to: TO,
+			limit: 2,
+		});
+		expect(result.truncated).toBe(false);
+		expect(result.rows).toMatchObject([
+			{
+				injectionEventId: "other-agent",
+				skillId: SKILL,
+				status: "failure",
+				skillRunId: RUN,
+			},
+			{
+				injectionEventId: INJECTION,
+				skillId: SKILL,
+				status: "unknown",
+				skillRunId: null,
+			},
+		]);
+	});
+
 	it("requires same-turn completion, canonical origin, skill, and terminal usage", async () => {
 		const { sqlite, db, insertEvent } = fixture();
 		insertEvent(

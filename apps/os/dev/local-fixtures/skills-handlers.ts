@@ -205,6 +205,13 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 			? { entry, usedBy: fixtureSkillUsedBy(entry.id) }
 			: { entry: null };
 	},
+	"skills/getRetrievalOutcomes": (input: { skillId: string }) => {
+		const skill = SKILLS.find((entry) => entry.id === input.skillId);
+		if (!skill) throw new RpcError("NOT_FOUND", "Skill not found");
+		return skill === SKILLS[0]
+			? { succeeded: 3, failed: 1, unknown: 2, truncated: false }
+			: { succeeded: 0, failed: 0, unknown: 0, truncated: false };
+	},
 	"skills/improve": (input: {
 		id: string;
 		lifecycleState?: string;

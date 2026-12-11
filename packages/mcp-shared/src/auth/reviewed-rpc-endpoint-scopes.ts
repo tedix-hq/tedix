@@ -845,6 +845,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"sites/registerCms": "platform:admin",
 	"sites/updateCmsDomain": "platform:admin",
 	"skills/clearRunSensitiveDataLatch": "mcp:skills.admin",
+	"skills/getRetrievalOutcomes": "mcp:skills.read",
 	"skills/getRunArtifact": "mcp:skills.read",
 	"skills/getRunSensitiveDataLatch": "mcp:skills.read",
 	"skills/getRunUsefulness": "mcp:skills.read",

@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { skillEntries, skillSchedules } from "@tedix/db/schema/cognitive";
+import { tediRuntimeEvents } from "@tedix/db/schema/cognitive-runtime";
 import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
 import {
 	osWorkspaceResources,
@@ -21,6 +22,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import {
 	skillsGetForMcp,
+	skillsGetRetrievalOutcomes,
 	skillsImprove,
 	skillsInspectDraftReadMark,
 	skillsListByOrg,
@@ -37,6 +39,7 @@ function fixture() {
 		schemaDdl(
 			skillEntries,
 			skillSchedules,
+			tediRuntimeEvents,
 			dispatcherHealthReports,
 			projects,
 			osWorkspaces,
@@ -63,6 +66,7 @@ function fixture() {
 		createRouterClient(
 			{
 				getForMcp: skillsGetForMcp,
+				getRetrievalOutcomes: skillsGetRetrievalOutcomes,
 				improve: skillsImprove,
 				inspectDraftReadMark: skillsInspectDraftReadMark,
 				listByOrg: skillsListByOrg,
@@ -83,6 +87,53 @@ function fixture() {
 		);
 	return { tedi, sqlite };
 }
+
+describe("skills.getRetrievalOutcomes", () => {
+	it("returns only counts for the calling tedi and does not expose another tenant's skill", async () => {
+		const { tedi, sqlite } = fixture();
+		const skillId = "12345678-1234-4234-8234-123456789123";
+		sqlite
+			.prepare("UPDATE skill_entries SET id = ? WHERE id = 'skill-1'")
+			.run(skillId);
+		const insert = sqlite.prepare(`
+			INSERT INTO tedi_runtime_events
+				(id, organization_id, tedi_id, kind, run_id, payload, runtime_backend, created_at)
+			VALUES (?, ?, ?, 'context.injected', ?, ?, 'cloudflare', ?)
+		`);
+		const payload = JSON.stringify({
+			source: "skill-retrieval",
+			phase: "pre-turn-injection",
+			skills: [{ skillId }],
+		});
+		const createdAt = new Date(Date.now() - 60_000).toISOString();
+		insert.run(
+			"own-event",
+			ORG_ID,
+			CTO_TEDI_ID,
+			"own-turn",
+			payload,
+			createdAt,
+		);
+		insert.run(
+			"other-event",
+			ORG_ID,
+			OTHER_TEDI_ID,
+			"other-turn",
+			payload,
+			createdAt,
+		);
+
+		const read = () => tedi(CTO_TEDI_ID).getRetrievalOutcomes({ skillId });
+		expect(await read()).toEqual({
+			succeeded: 0,
+			failed: 0,
+			unknown: 1,
+			truncated: false,
+		});
+		sqlite.exec("UPDATE skill_entries SET organization_id = 'another-org'");
+		await expect(read()).rejects.toThrow("Skill not found");
+	});
+});
 
 describe("skills.getForMcp", () => {
 	it("confirms the cached revision only while the same skill is active and readable", async () => {

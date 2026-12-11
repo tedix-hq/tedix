@@ -37,6 +37,7 @@ import {
 import {
 	installedAppEligibilityQueryOptions,
 	skillDetailQueryOptions,
+	skillRetrievalOutcomesQueryOptions,
 	skillRunsQueryOptions,
 	skillRunStatusQueryOptions,
 } from "@/lib/os-query-options";
@@ -81,6 +82,7 @@ export function SkillOverviewPage() {
 	return (
 		<div className="grid min-w-0 gap-8">
 			<SkillMetricsSection skillId={skillId} />
+			<SkillRetrievalOutcomes skillId={skillId} />
 			<SkillRecentRuns skillId={skillId} />
 			<SkillUsesSection skill={skill} />
 			<SkillFeedbackSection
@@ -167,6 +169,50 @@ function SkillMetricsSection({ skillId }: { skillId: string }) {
 					<SkillRunChart buckets={metrics.buckets} range={range} />
 				</>
 			) : null}
+		</PageSection>
+	);
+}
+
+function SkillRetrievalOutcomes({ skillId }: { skillId: string }) {
+	const outcomes = useQuery(skillRetrievalOutcomesQueryOptions(skillId));
+	const counts = outcomes.data;
+	return (
+		<PageSection aria-labelledby="skill-retrieval-outcomes-title">
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle id="skill-retrieval-outcomes-title">
+						Outcomes when retrieved
+					</SectionTitle>
+					<SectionDescription>
+						Workflow outcomes from the past 24 hours when this skill was added
+						to an agent's context. “Could not verify” means we couldn't confirm
+						a matching workflow result.
+						{counts?.truncated ? " Results cover a limited sample." : ""}
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
+			<ListState
+				query={outcomes}
+				label="retrieval outcomes"
+				rows={1}
+				rowClassName="h-20"
+				isEmpty={false}
+				empty={null}
+			>
+				{counts ? (
+					<MetricGrid aria-label="Retrieval outcomes" columns={3}>
+						<MetricItem
+							label="Succeeded"
+							value={formatCount(counts.succeeded)}
+						/>
+						<MetricItem label="Failed" value={formatCount(counts.failed)} />
+						<MetricItem
+							label="Could not verify"
+							value={formatCount(counts.unknown)}
+						/>
+					</MetricGrid>
+				) : null}
+			</ListState>
 		</PageSection>
 	);
 }

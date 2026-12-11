@@ -913,6 +913,13 @@ export type SkillWorkflowArtifactSummary = z.infer<
 	typeof SkillWorkflowArtifactSummarySchema
 >;
 
+export const SkillRetrievalOutcomesSchema = z.object({
+	succeeded: z.number().int().nonnegative(),
+	failed: z.number().int().nonnegative(),
+	unknown: z.number().int().nonnegative(),
+	truncated: z.boolean(),
+});
+
 export const SkillWorkflowReliabilitySchema = z.object({
 	scope: z.object({
 		skillId: z.string().nullable(),

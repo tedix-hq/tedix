@@ -41,6 +41,7 @@ import {
 	SkillMoveToTediInputSchema,
 	SkillMoveToTediResultSchema,
 	SkillScheduleSchema,
+	SkillRetrievalOutcomesSchema,
 	SkillSummarySchema,
 	SkillWorkflowArtifactSummarySchema,
 	SkillWorkflowReliabilitySchema,
@@ -2207,6 +2208,17 @@ export const skillsContract = base.route({ tags: ["skills"] }).router({
 				candidateSkillDoc: z.string().nullable().optional(),
 			}),
 		),
+
+	getRetrievalOutcomes: oc
+		.route({
+			method: "GET",
+			path: "/skills/get-retrieval-outcomes",
+			tags: ["cognitive"],
+			summary:
+				"Count verified and unknown outcomes for one retrieved skill over the past 24 hours",
+		})
+		.input(z.object({ skillId: z.string().uuid() }))
+		.output(SkillRetrievalOutcomesSchema),
 
 	getWorkflowReliability: oc
 		.route({

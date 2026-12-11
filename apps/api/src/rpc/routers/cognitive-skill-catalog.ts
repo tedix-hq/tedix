@@ -40,6 +40,7 @@ import {
 } from "@tedix/db/queries/cognitive/skill-validation";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
 import { sweepExpiredDraftSkills } from "@tedix/db/queries/skill-lifecycle";
+import { listSkillRetrievalUtility } from "@tedix/db/queries/skill-retrieval-utility";
 import {
 	disableSkillScheduleInContent,
 	getSkillSchedule,
@@ -534,6 +535,30 @@ export const skillsGet = authedSkills.get
 		return {
 			entry,
 			usedBy: await listSkillUsers(context.db, { orgId, skillId: entry.id }),
+		};
+	});
+
+export const skillsGetRetrievalOutcomes = authedSkills.getRetrievalOutcomes
+	.use(AUTHZ.tedisRead)
+	.use(withOrg)
+	.handler(async ({ input, context }) => {
+		const orgId = context.organizationId;
+		const entry = await getSkillEntry(context.db, input.skillId, orgId);
+		if (!entry) throw createError(ErrorCodes.NOT_FOUND, "Skill not found");
+		const now = Date.now();
+		const { rows, truncated } = await listSkillRetrievalUtility(context.db, {
+			organizationId: orgId,
+			skillId: entry.id,
+			tediId: context.tediId ?? undefined,
+			from: new Date(now - 24 * 60 * 60 * 1000).toISOString(),
+			to: new Date(now).toISOString(),
+			limit: 50,
+		});
+		return {
+			succeeded: rows.filter((row) => row.status === "success").length,
+			failed: rows.filter((row) => row.status === "failure").length,
+			unknown: rows.filter((row) => row.status === "unknown").length,
+			truncated,
 		};
 	});
 
