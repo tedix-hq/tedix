@@ -10,7 +10,11 @@ import { tedis } from "@tedix/db/schema/tedis";
 import { users } from "@tedix/db/schema/users";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { createContext } from "./context";
-import { resolvePrimaryUserIdentity } from "./primary-user-identity";
+import {
+	hedgeIdentityRead,
+	PRIMARY_IDENTITY_HEDGE_MS,
+	resolvePrimaryUserIdentity,
+} from "./primary-user-identity";
 
 const databases: DatabaseSync[] = [];
 afterEach(() => {
@@ -112,4 +116,39 @@ it("reads current membership and review policy in one primary batch despite repl
 		id: "review-one",
 		project: undefined,
 	});
+});
+
+it("answers from a replica while the primary stalls, but never trusts a replica's missing identity", async () => {
+	vi.useFakeTimers();
+	try {
+		const stalled = () => new Promise<string | undefined>(() => {});
+		const replica = vi.fn(async () => "replica-identity");
+		const hedged = hedgeIdentityRead(stalled(), replica);
+		await vi.advanceTimersByTimeAsync(PRIMARY_IDENTITY_HEDGE_MS);
+		await expect(hedged).resolves.toBe("replica-identity");
+
+		replica.mockClear();
+		await expect(
+			hedgeIdentityRead(Promise.resolve("primary-identity"), replica),
+		).resolves.toBe("primary-identity");
+		await vi.advanceTimersByTimeAsync(PRIMARY_IDENTITY_HEDGE_MS);
+		expect(replica).not.toHaveBeenCalled();
+
+		let answerPrimary = (_value: string | undefined) => {};
+		let settled = false;
+		const waiting = hedgeIdentityRead(
+			new Promise<string | undefined>((resolve) => {
+				answerPrimary = resolve;
+			}),
+			async () => undefined,
+		).finally(() => {
+			settled = true;
+		});
+		await vi.advanceTimersByTimeAsync(PRIMARY_IDENTITY_HEDGE_MS * 3);
+		expect(settled).toBe(false);
+		answerPrimary(undefined);
+		await expect(waiting).resolves.toBeUndefined();
+	} finally {
+		vi.useRealTimers();
+	}
 });
