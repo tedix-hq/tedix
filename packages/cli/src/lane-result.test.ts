@@ -7,6 +7,8 @@ import {
 	laneWaitResponse,
 	laneWaitTerminal,
 	reconcileLaneResultFence,
+	reviewCheckResultInstruction,
+	validateCheckResult,
 	LaneResultWorkMismatchError,
 	verifyRepositoryLaneResult,
 	type ExistingLaneResult,
@@ -126,6 +128,74 @@ describe("structured lane results", () => {
 			expect(parseCodexLaneResult(JSON.stringify(output))).toEqual(result);
 		}
 	});
+	it("accepts verdict casing and a full SHA list while requiring the exact delivery", () => {
+		const first = "a".repeat(40);
+		const second = "b".repeat(40);
+		const reviewVersion = `commits ${first}, ${second}`;
+		const { workItemId, workVersion, contractVersion, outcomeText } = wait;
+		const result = {
+			workItemId,
+			workVersion,
+			contractVersion,
+			outcomeText,
+			outcome: "review_verdict" as const,
+			verdict: " FAIL ",
+			coversVersion: [second.toUpperCase(), first],
+		};
+		for (const parse of [
+			parseCodexLaneResult,
+			(json: string) => parseLaneResult(`TEDIX_LANE_RESULT ${json}`),
+		]) {
+			const parsed = parse(JSON.stringify(result));
+			expect(parsed).toEqual({
+				...result,
+				verdict: "fail",
+				coversVersion: reviewVersion,
+			});
+			expect(() => validateCheckResult(parsed, reviewVersion)).not.toThrow();
+			expect(() => validateCheckResult(parsed, `commits ${first}`)).toThrow(
+				"Invalid Check result",
+			);
+			expect(() =>
+				parse(JSON.stringify({ ...result, coversVersion: ["abc"] })),
+			).toThrow();
+			expect(() =>
+				parse(JSON.stringify({ ...result, verdict: "MAYBE" })),
+			).toThrow();
+		}
+	});
+
+	it("shows a valid result example for each Check reply format", () => {
+		const { workItemId, workVersion, contractVersion, outcomeText } = wait;
+		const fence = { workItemId, workVersion, contractVersion, outcomeText };
+		const reviewVersion = `commits ${"a".repeat(40)}`;
+		for (const schemaResult of [true, false]) {
+			const instructions = reviewCheckResultInstruction(
+				true,
+				schemaResult,
+				reviewVersion,
+				fence,
+			);
+			const example = instructions.split("\n").at(-1)!;
+			const parsed = schemaResult
+				? parseCodexLaneResult(example)
+				: parseLaneResult(example);
+			if (schemaResult) {
+				expect(
+					z
+						.fromJSONSchema(CodexLaneResultJsonSchema)
+						.safeParse(JSON.parse(example)).success,
+				).toBe(true);
+			}
+			expect(parsed).toMatchObject({
+				...fence,
+				verdict: "pass",
+				coversVersion: reviewVersion,
+			});
+			expect(() => validateCheckResult(parsed, reviewVersion)).not.toThrow();
+		}
+	});
+
 	it("keeps the Check verdict and truncates each oversized finding", () => {
 		const atLimit = "b".repeat(600);
 		const result = {

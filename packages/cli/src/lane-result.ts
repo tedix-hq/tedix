@@ -283,6 +283,21 @@ function normalizeResultField(
 	);
 }
 
+function normalizeCheckVersion(value: unknown): unknown {
+	if (!Array.isArray(value) || value.length === 0) return value;
+	if (
+		!value.every(
+			(sha) => typeof sha === "string" && /^[a-f0-9]{40}$/i.test(sha),
+		)
+	)
+		return value;
+	// Tedix records the delivery as a sorted list of commit SHAs.
+	return `commits ${value
+		.map((sha) => sha.toLowerCase())
+		.sort()
+		.join(", ")}`;
+}
+
 function parseResult(
 	value: unknown,
 	flat: boolean,
@@ -315,7 +330,15 @@ function parseResult(
 	);
 	const own = variant?.properties;
 	if (!own) return laneResultDeclarationSchema.parse(record);
-	if (outcome !== "review_verdict") {
+	if (outcome === "review_verdict") {
+		const { verdict, coversVersion } = record as Record<string, unknown>;
+		record = {
+			...record,
+			verdict:
+				typeof verdict === "string" ? verdict.trim().toLowerCase() : verdict,
+			coversVersion: normalizeCheckVersion(coversVersion),
+		};
+	} else {
 		const { evidence, evidenceRefs, ...rest } = record as Record<
 			string,
 			unknown
@@ -926,16 +949,30 @@ export function reviewCheckResultInstruction(
 	waitForDeploy: boolean,
 	schemaResult: boolean,
 	reviewVersion: unknown,
+	fence: AdmittedFence & { contractVersion: number },
 ) {
 	const format = schemaResult
 		? "End with only the JSON object required by --output-schema. Use null for fields that do not apply."
 		: "End with exactly one TEDIX_LANE_RESULT JSON line.";
+	const example = JSON.stringify({
+		...(schemaResult
+			? Object.fromEntries(codexResultKeys.map((key) => [key, null]))
+			: {}),
+		...fence,
+		outcome: "review_verdict",
+		verdict: "pass",
+		...(typeof reviewVersion === "string" && reviewVersion
+			? { coversVersion: reviewVersion }
+			: {}),
+		evidence: "I verified the accepted outcome.",
+	});
 	const deploy = waitForDeploy
 		? '; if the delivered commits are on main and the only unmet part is that they are not deployed or released yet, add "blocked": {"kind":"deploy","commitSha":"<full delivered commit>","surface":"<surface>"} and this check waits until that surface carries the commit, then runs again (a fix cannot deploy, so never return "fail" for that alone). For "surface" use "desktop" for a Tedix for Mac release, "cli" for a Tedix CLI release, one Ship surface such as "api", "mcp" or "os" when only that deploy proves it, or null when any Ship deploy proves it; Ship deploys never end a "desktop" or "cli" wait'
 		: '; if only deployment is missing, describe it in "missing" and return "cannot_judge" without a deploy blocker';
 	return (
 		`This Work is an independent Check. Verify the live result yourself using the recorded evidence in the brief. Do not change files or commit. ${format} ${checkVerdictRequirement(reviewVersion)} For "pass", record what you checked in "evidence" and cite OS evidence links in "evidenceRefs". For "fail", list unmet parts of the accepted outcome in "findings". Name each class of problem once. Prefix findings that predate this Work with "[pre-existing]" and give only the ID of an open finding already listed in the brief. From the second Check on, check only what changed since the last verdict. Use "cannot_judge" only when blocked` +
 		deploy +
-		'; otherwise say in "missing" exactly what you lack (access, an ability, or time for data to build up, with the time from which it can be judged) and the owner decides whether to run this check again. Name a missing ability in "missingCapability" (e.g. "ci_run_read", "production_read", "live_ui") and file it as a Work Item. Never end with "someone else should check". Never use "completed", "landed_unverified", "incomplete", "commitSha" or "existingCommits" on a check. Only "fail" opens a Fix, so do not use it for missing access.'
+		'; otherwise say in "missing" exactly what you lack (access, an ability, or time for data to build up, with the time from which it can be judged) and the owner decides whether to run this check again. Name a missing ability in "missingCapability" (e.g. "ci_run_read", "production_read", "live_ui") and file it as a Work Item. Never end with "someone else should check". Never use "completed", "landed_unverified", "incomplete", "commitSha" or "existingCommits" on a check. Only "fail" opens a Fix, so do not use it for missing access.' +
+		`\n\nExample for a passing Check. Keep the Work and delivery fields as shown. Use your own verdict and describe what you checked.\n${schemaResult ? "" : `${LANE_RESULT_PREFIX} `}${example}`
 	);
 }
