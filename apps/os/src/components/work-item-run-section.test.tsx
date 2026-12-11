@@ -15,6 +15,11 @@ const CHANGE_REFERENCE =
 	"Observed working-tree change in src/a.ts, new lines 12–14";
 
 const useRun = vi.hoisted(() => vi.fn());
+const useContext = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/use-os-preferences", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/use-os-preferences")>()),
+	useOsOperationalContext: () => useContext() ?? {},
+}));
 vi.mock("@/components/work-item-run", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./work-item-run")>()),
 	useWorkItemRun: useRun,
@@ -254,6 +259,51 @@ it("labels earlier runs with the run outcome and elapsed time", async () => {
 		host.remove();
 	}
 });
+
+it.each([true, false])(
+	"shows the routing rule on a live run with rules read access %s",
+	async (canReadRules) => {
+		useContext.mockReturnValue({
+			data: {
+				authority: { permissions: canReadRules ? ["tedis:read"] : [] },
+			},
+		});
+		const attempt = {
+			id: ATTEMPT_ID,
+			executorType: "external_agent",
+			executorId: "agent-1",
+			outcome: null,
+			metadata: {
+				routing: { rule: "Coding work", reason: "Matched the task kind" },
+			},
+		};
+		useRun.mockReturnValue({
+			run: run(),
+			attempt,
+			attempts: [attempt],
+			send: {},
+			stop: {},
+		});
+		const host = document.createElement("div");
+		const root = createRoot(host);
+		try {
+			await act(async () =>
+				root.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
+			);
+			const rule = [...host.querySelectorAll("dt")].find(
+				(label) => label.textContent === "Routing rule",
+			)?.nextElementSibling;
+			expect(rule?.textContent).toBe("Coding work");
+			expect(rule?.querySelector("a")?.getAttribute("href") ?? null).toBe(
+				canReadRules ? "/account/settings/routing" : null,
+			);
+			expect(host.textContent).toContain("Matched the task kind");
+		} finally {
+			await act(async () => root.unmount());
+			useContext.mockReset();
+		}
+	},
+);
 
 describe("WorkItemRunSection change feedback", () => {
 	it("queues referenced feedback for the displayed Attempt and retries unchanged feedback with the same request ID", async () => {

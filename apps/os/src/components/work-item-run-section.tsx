@@ -33,13 +33,16 @@ import {
 } from "@/components/work-item-run";
 import { WorkstationInspectionPanel } from "@/components/workstation-inspection-panel";
 import { useOsFormattingPreferences } from "@/lib/format";
+import { isLocalSession } from "@/lib/local-inference";
 import { errorMessage } from "@/lib/orpc-error";
+import { settingsPagePath } from "@/lib/os-settings-pages";
 import {
 	formatDateTime,
 	formatDurationBetween,
 	formatDurationMs,
 	relativeTime,
 } from "@/lib/time";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
 	readWorkAttemptTelemetry,
 	sumWorkRunCost,
@@ -52,6 +55,7 @@ import {
 	saveWorkRunDraft,
 	type WorkRunDraft,
 } from "@/lib/work-run-drafts";
+import { resolveOsTenant } from "@/shared/os-tenant";
 
 /** How close to the end of the list still counts as reading the newest step. */
 const FOLLOW_NEWEST_WITHIN_PX = 24;
@@ -137,6 +141,12 @@ function RunHeader({
 	const agent =
 		attempt && names?.get(`${attempt.executorType}:${attempt.executorId}`);
 	const telemetry = readWorkAttemptTelemetry(attempt);
+	const authority = useOsOperationalContext().data?.authority;
+	const localEvaluation =
+		isLocalSession() &&
+		resolveOsTenant(window.location.hostname).kind === "local";
+	const canReadRoutingRules =
+		!localEvaluation && authority?.permissions.includes("tedis:read");
 	const launchedRunner = launch?.[1];
 	const runner =
 		telemetry.runner ??
@@ -206,7 +216,7 @@ function RunHeader({
 					</Badge>
 				</SectionDescription>
 			) : null}
-			<dl className="m-0 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+			<dl className="m-0 grid gap-3 type-tedix-body sm:grid-cols-2 lg:grid-cols-3">
 				{headerFacts.map(([label, value, tooltip]) => {
 					if (!value) return null;
 					const fact = (
@@ -216,7 +226,13 @@ function RunHeader({
 							tabIndex={tooltip ? 0 : undefined}
 						>
 							<dt className="text-kumo-subtle">{label}</dt>
-							<dd className="m-0 break-words tabular-nums">{value}</dd>
+							<dd className="m-0 break-words tabular-nums">
+								{label === "Routing rule" && canReadRoutingRules ? (
+									<Link href={settingsPagePath("routing")}>{value}</Link>
+								) : (
+									value
+								)}
+							</dd>
 						</div>
 					);
 					return tooltip ? (
