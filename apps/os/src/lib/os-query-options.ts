@@ -1673,6 +1673,15 @@ export const harnessEvalSummaryQueryOptions = (
 		input: { tediId, harnessVersionId },
 	});
 
+/** Recent trace bundles one harness version produced, newest first. */
+export const harnessTraceBundlesQueryOptions = (
+	tediId: string,
+	harnessVersionId: string,
+) =>
+	osQuery.harness.listTraceBundles.queryOptions({
+		input: { tediId, harnessVersionId, limit: 5 },
+	});
+
 /** Eval runs of one tedi across its harness versions. */
 export const harnessEvalRunsQueryOptions = (tediId: string) =>
 	osQuery.harness.listEvalRuns.queryOptions({

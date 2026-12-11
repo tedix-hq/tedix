@@ -4,6 +4,7 @@ import type {
 	HarnessEvalRun,
 	HarnessPromotionStatus,
 	HarnessVersion,
+	TraceBundleOutcome,
 } from "@tedix/api-contract/schemas/harness-version";
 import { useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
@@ -37,6 +38,7 @@ import {
 	harnessCompareQueryOptions,
 	harnessEvalRunsQueryOptions,
 	harnessEvalSummaryQueryOptions,
+	harnessTraceBundlesQueryOptions,
 	harnessVersionsQueryOptions,
 	osQuery,
 } from "@/lib/os-query-options";
@@ -241,6 +243,84 @@ export function shortValue(value: string | null): string {
 	return value.length > 16 ? `${value.slice(0, 16)}…` : value;
 }
 
+const BUNDLE_OUTCOME: Record<
+	TraceBundleOutcome,
+	{ label: string; variant: BadgeVariant }
+> = {
+	success: { label: "Succeeded", variant: "success" },
+	partial: { label: "Partial", variant: "warning" },
+	failure: { label: "Failed", variant: "warning" },
+	escalated: { label: "Escalated", variant: "info" },
+	aborted: { label: "Aborted", variant: "secondary" },
+	unknown: { label: "Unknown", variant: "outline" },
+};
+
+/** Recent runs (trace bundles) recorded under one harness version. */
+export function HarnessTraceBundles({
+	tediId,
+	versionId,
+}: {
+	tediId: string;
+	versionId: string;
+}) {
+	const bundles = useQuery({
+		...harnessTraceBundlesQueryOptions(tediId, versionId),
+		staleTime: 60_000,
+	});
+	return (
+		<div data-slot="harness-trace-bundles" className="grid min-w-0 gap-1">
+			<Text as="span" role="label" tone="secondary">
+				Recent runs
+			</Text>
+			{bundles.isPending && <ListSkeleton rows={1} />}
+			{bundles.isError && (
+				<LoadError
+					title={
+						isAuthorizationError(bundles.error)
+							? "Runs are not readable with your access"
+							: "Runs could not be loaded"
+					}
+					error={bundles.error}
+					onRetry={() => {
+						void bundles.refetch();
+					}}
+					retrying={bundles.isFetching}
+				/>
+			)}
+			{bundles.isSuccess &&
+				(bundles.data.bundles.length === 0 ? (
+					<Text as="span" role="label" tone="secondary">
+						No runs have been recorded under this version yet.
+					</Text>
+				) : (
+					<ul className="m-0 grid list-none gap-0.5 p-0">
+						{newestFirst(bundles.data.bundles).map((bundle) => {
+							const outcome = BUNDLE_OUTCOME[bundle.outcome ?? "unknown"];
+							return (
+								<li
+									key={bundle.id}
+									data-trace-bundle={bundle.id}
+									className="flex min-w-0 flex-wrap items-center gap-1.5"
+								>
+									<Badge variant={outcome.variant}>{outcome.label}</Badge>
+									<span
+										className="min-w-0 break-all text-sm"
+										title={bundle.runId}
+									>
+										Run {shortValue(bundle.runId)}
+									</span>
+									<Text as="span" role="label" tone="secondary">
+										<Created at={bundle.createdAt} />
+									</Text>
+								</li>
+							);
+						})}
+					</ul>
+				))}
+		</div>
+	);
+}
+
 /** What differs from the active version, plus the promotion gate. Loaded on demand. */
 export function HarnessVersionDetails({
 	tediId,
@@ -259,6 +339,7 @@ export function HarnessVersionDetails({
 	});
 	return (
 		<div data-slot="harness-version-details" className="grid min-w-0 gap-2">
+			<HarnessTraceBundles tediId={tediId} versionId={versionId} />
 			<div data-slot="harness-compare" className="grid min-w-0 gap-1">
 				<Text as="span" role="label" tone="secondary">
 					Compared with the active version
@@ -404,7 +485,7 @@ export function HarnessVersionRow({
 						onClick={() => setOpen((value) => !value)}
 						className="w-fit cursor-pointer border-0 bg-transparent p-0 text-left text-sm underline"
 					>
-						{open ? "Hide comparison" : "Compare with active"}
+						{open ? "Hide details" : "Details and recent runs"}
 					</button>
 					{open && (
 						<HarnessVersionDetails tediId={tediId} versionId={version.id} />
