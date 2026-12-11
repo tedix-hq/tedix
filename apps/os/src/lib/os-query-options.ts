@@ -735,6 +735,10 @@ export const skillCatalogQueryOptions = (
 		input: { ...normalizePagedSearch(input), summary: true },
 	});
 
+/** Org-wide pace-layer balance against the 75/20/5 healthy envelope. */
+export const skillPortfolioBalanceQueryOptions = () =>
+	osQuery.skills.portfolioBalance.queryOptions({ input: {} });
+
 export const skillDetailQueryOptions = (skillId: string) =>
 	osQuery.skills.get.queryOptions({ input: { id: skillId } });
 

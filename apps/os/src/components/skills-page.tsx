@@ -37,6 +37,7 @@ import {
 	SKILL_LOW_QUALITY_ENTRY,
 	WorkspaceAppRenderer,
 } from "@/components/workspace-app-renderer";
+import { SkillPortfolioBalance } from "@/components/skill-portfolio-balance";
 import { SkillPromotionCandidates } from "@/components/skill-promotion-candidates";
 import { SkillToolCoverage } from "@/components/skill-tool-coverage";
 import { SkillDuplicateDialog } from "@/components/skill-duplicate-dialog";
@@ -987,6 +988,7 @@ export function SkillsPage({
 				/>
 			}
 		>
+			{section === "skills" ? <SkillPortfolioBalance /> : null}
 			<ListLayout
 				toolbarProps={{
 					className:
