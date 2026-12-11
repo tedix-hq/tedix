@@ -96,6 +96,14 @@ kind of task, the rules file and the project folder are under **Advanced**.
 Tasks run only while Tedix is open, so this also turns on **Open at login**
 in **Settings → General**. Switching off the last agent turns it off again.
 
+After the Mac restarts, tasks resume only once someone logs in, because
+Tedix opens at login. If FileVault is on, nothing can run before that: the
+Mac waits at the unlock screen and macOS turns off automatic login. To have
+tasks resume unattended after a crash or power cut, turn off FileVault and
+turn on automatic login in **System Settings → Users & Groups**, and weigh
+that against leaving the disk unencrypted. Otherwise expect someone to log
+in after each restart.
+
 ## Work on a folder on this Mac
 
 Choose **Open Tedix on this Mac**, then **Choose a folder** and pick a

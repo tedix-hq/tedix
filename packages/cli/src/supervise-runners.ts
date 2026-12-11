@@ -577,18 +577,37 @@ export type SpawnRunner = (
 	},
 ) => RunnerChild;
 
+/**
+ * On macOS a runner starts under a utility QoS clamp, which every process it
+ * starts inherits (harnesses, type-checks, test runs). Many runners at full
+ * priority once starved system daemons until the watchdog panicked the Mac.
+ * Utility still uses every core when the Mac is otherwise idle, unlike
+ * background, which keeps work on the efficiency cores. `taskpolicy` execs
+ * the runner, so the pid stays the runner's.
+ */
+const TASKPOLICY = "/usr/sbin/taskpolicy";
+function lowPriorityCommand(
+	command: string,
+	args: string[],
+): [string, string[]] {
+	if (process.platform !== "darwin" || !existsSync(TASKPOLICY))
+		return [command, args];
+	return [TASKPOLICY, ["-c", "utility", command, ...args]];
+}
+
 export const spawnRunner: SpawnRunner = (
 	command,
 	args,
 	{ cwd, env, log, stdoutLog },
 ) => {
+	const [program, programArgs] = lowPriorityCommand(command, args);
 	mkdirSync(join(log, ".."), { recursive: true, mode: 0o700 });
 	const fd = openSync(log, "a", 0o600);
 	let stdoutFd = fd;
 	let child;
 	try {
 		if (stdoutLog) stdoutFd = openSync(stdoutLog, "a", 0o600);
-		child = spawn(command, args, {
+		child = spawn(program, programArgs, {
 			cwd,
 			env,
 			detached: true,
