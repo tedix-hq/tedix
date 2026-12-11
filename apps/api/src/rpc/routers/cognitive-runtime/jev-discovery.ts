@@ -4,7 +4,12 @@ import {
 	type RankDiscoveryOutput,
 } from "@tedix/api-contract/schemas/jev";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import type { JevAnswer, JevQuestion } from "@tedix/workers-ai/jev";
+import {
+	CLEF_FLASH_MODEL,
+	JEV_MODEL,
+	type JevAnswer,
+	type JevQuestion,
+} from "@tedix/workers-ai/jev";
 import {
 	executeJevJudgment,
 	JevUsagePersistenceError,
@@ -110,6 +115,7 @@ export async function rankDiscoveryCandidates(
 			source: "mcp:discovery-ranking",
 			billingSource: "system",
 			sessionType: "unattributed",
+			model: settings.transport === "direct" ? JEV_MODEL : CLEF_FLASH_MODEL,
 			transport: settings.transport,
 			timeoutMs: settings.timeoutMs,
 		});

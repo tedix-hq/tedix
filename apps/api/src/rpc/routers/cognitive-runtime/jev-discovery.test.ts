@@ -35,6 +35,32 @@ beforeEach(() => {
 	mocks.organization.mockResolvedValue({ id: "org", metadata: {} });
 });
 
+it("uses the priced Clef Flash model by default for discovery ranking", async () => {
+	mocks.judge.mockResolvedValue({
+		answers: {
+			which: {
+				type: "choice",
+				choice: "c1",
+				probabilities: { c0: 0.1, c1: 0.9 },
+				confidence: 0.9,
+			},
+			fits0: { type: "noul", noul: 0.1 },
+			fits1: { type: "noul", noul: 0.9 },
+		},
+	});
+
+	expect((await rankDiscoveryCandidates(context(), input)).rankedIds).toEqual([
+		"calendar.events",
+		"gmail.search",
+	]);
+	expect(mocks.judge).toHaveBeenCalledWith(
+		expect.objectContaining({
+			model: "@cf/cloudflare/clef-flash",
+			transport: "cloudflare",
+		}),
+	);
+});
+
 it("does not dispatch without a canonical tenant organization", async () => {
 	await expect(
 		rankDiscoveryCandidates(context("system"), input),

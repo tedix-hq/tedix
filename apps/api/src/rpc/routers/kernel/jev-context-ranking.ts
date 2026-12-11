@@ -7,7 +7,13 @@ import type {
 	KernelGatewayContext,
 	KernelExecutionAttempt,
 } from "./gateway-attribution";
-import type { JevAnswer, JevQuestion, JevEnv } from "@tedix/workers-ai/jev";
+import {
+	CLEF_FLASH_MODEL,
+	JEV_MODEL,
+	type JevAnswer,
+	type JevEnv,
+	type JevQuestion,
+} from "@tedix/workers-ai/jev";
 import type { KernelWorkersAiEnv } from "./workers-ai-client";
 export interface ContextRankingCandidate {
 	id: string;
@@ -202,6 +208,7 @@ export function createJevContextRanker(
 				source,
 				billingSource: purpose === "skillRanking" ? "system" : "kernel",
 				sessionType: purpose === "skillRanking" ? "tedi" : "kernel",
+				model: config.transport === "direct" ? JEV_MODEL : CLEF_FLASH_MODEL,
 				transport: config.transport,
 				timeoutMs: config.timeoutMs,
 				signal,

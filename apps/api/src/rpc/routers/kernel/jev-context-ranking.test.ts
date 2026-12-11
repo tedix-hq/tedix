@@ -20,7 +20,8 @@ vi.mock("@tedix/db/queries/organizations", () => ({
 vi.mock("@tedix/db/queries/tedi-usage", () => ({
 	insertCallCosts: mocks.insert,
 }));
-vi.mock("@tedix/workers-ai/jev", () => ({
+vi.mock("@tedix/workers-ai/jev", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/workers-ai/jev")>()),
 	callJev: mocks.call,
 	JevResponseError: class extends Error {
 		constructor(
@@ -248,8 +249,9 @@ it("selects the org transport and preserves unknown-usage failed attempts", asyn
 	});
 	const context = { organizationId: "org-1", executionAttempts: [] };
 	const observed = vi.fn();
-	mocks.call.mockImplementation(async (client) => {
+	mocks.call.mockImplementation(async (client, request) => {
 		expect(client.env.JEV_TRANSPORT).toBe("direct");
+		expect(request.model).toBe("typesafe/jev");
 		await client.authorize({ execution: identity, body: "{}" });
 		throw new Error("timeout");
 	});
@@ -413,6 +415,12 @@ it("records served native model without rewriting admitted identity or pinned pr
 it("uses defaults without opt-in but fails closed on missing organization or lookup failure", async () => {
 	mocks.org.mockResolvedValue({ metadata: {} });
 	expect(await ranker()(input)).toEqual(["b", "a"]);
+	expect(mocks.call).toHaveBeenCalledWith(
+		expect.objectContaining({
+			env: expect.objectContaining({ JEV_TRANSPORT: "cloudflare" }),
+		}),
+		expect.objectContaining({ model: "@cf/cloudflare/clef-flash" }),
+	);
 	mocks.call.mockClear();
 	mocks.org.mockResolvedValue(null);
 	expect(await ranker()(input)).toBeNull();
