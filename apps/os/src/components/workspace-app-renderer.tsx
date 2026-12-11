@@ -1,4 +1,5 @@
 import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import { AgentDecisions } from "@/components/agent-decisions";
 import {
 	BrowserViewApp,
 	BROWSER_VIEW_ENTRY,
@@ -372,7 +373,13 @@ function InstalledApp({
 	if (entry === DECISION_DECK_ENTRY) {
 		const config = DecisionDeckConfigSchema.safeParse(manifest.config);
 		if (config.success)
-			return <DecisionDeckApp config={config.data} workspaceId={workspaceId} />;
+			return (
+				<>
+					{!config.data.projectId &&
+						config.data.showAgentDecisions !== false && <AgentDecisions />}
+					<DecisionDeckApp config={config.data} workspaceId={workspaceId} />
+				</>
+			);
 	}
 	if (entry === WORKSPACE_ACTIVITY_ENTRY) {
 		const config = WorkspaceActivityConfigSchema.safeParse(manifest.config);

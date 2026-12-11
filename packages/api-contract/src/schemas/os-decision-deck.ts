@@ -287,6 +287,7 @@ export const DecisionDeckConfigSchema = z.strictObject({
 	version: z.literal(1),
 	factorySources: z.array(CardReviewSourceSchema).max(10).default([]),
 	projectId: z.uuid().optional(),
+	showAgentDecisions: z.boolean().optional(),
 	limit: z.number().int().min(1).max(100).default(50),
 	unchangedThreshold: z.number().int().min(1).max(100).default(5),
 	dailyAttentionBudget: z.number().int().min(1).max(100).default(10),

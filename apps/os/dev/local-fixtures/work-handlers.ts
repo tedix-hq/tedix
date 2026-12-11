@@ -377,6 +377,11 @@ function cancelLocalProposal(id: string) {
 export const workHandlers: Record<string, (input: never) => unknown> = {
 	"decisionGraph/getContext": (input: { cardId: string }) =>
 		decisionGraphFixture(input.cardId),
+	"decisionGraph/listAgentDecisions": () => ({
+		decisions: [],
+		classes: [],
+		summary: "No recent agent decisions.",
+	}),
 	"workMap/read": () => workMapFixture(),
 	"workInteractions/listDecidedForYou": () => ({ data: [], nextBefore: null }),
 	"attention/listDeckCards": () => ({
