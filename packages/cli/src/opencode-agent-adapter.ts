@@ -146,30 +146,47 @@ export function openCodeExportUsage(
 	const samples: NonNullable<AgentTurnTelemetry["usageSamples"]> = [];
 	for (const message of [...value.messages].reverse()) {
 		if (!isRecord(message)) return;
-		const info = isRecord(message.info) ? message.info : message;
-		const parts = message.parts ?? message.content;
+		const legacy = isRecord(message.info) ? message.info : undefined;
+		const parts = legacy ? (message.parts ?? message.content) : [];
 		if (!Array.isArray(parts)) return;
-		const role = info.role ?? message.type;
+		const role = legacy ? legacy.role : message.type;
 		if (role === "user")
-			return parts.some(
-				(part) =>
-					isRecord(part) &&
-					part.type === "text" &&
-					typeof part.text === "string" &&
-					part.text.includes(tag),
+			return (
+				legacy
+					? parts.some(
+							(part) =>
+								isRecord(part) &&
+								part.type === "text" &&
+								typeof part.text === "string" &&
+								part.text.includes(tag),
+						)
+					: typeof message.text === "string" && message.text.includes(tag)
 			)
 				? samples.reverse()
 				: undefined;
+		if (!legacy && role === "synthetic") continue;
 		if (role !== "assistant") return;
-		for (const part of [...parts].reverse()) {
-			if (!isRecord(part) || part.type !== "step-finish") continue;
+		// OpenCode 1 stores usage on step-finish parts. OpenCode 2 stores it
+		// on each assistant message, including messages that only call tools.
+		const steps = legacy
+			? parts
+					.filter(isRecord)
+					.filter((part) => part.type === "step-finish")
+					.reverse()
+			: [message];
+		const model = legacy
+			? legacy.modelID
+			: isRecord(message.model)
+				? message.model.id
+				: undefined;
+		for (const step of steps) {
+			const tokens = step.tokens;
 			if (
-				!isRecord(part.tokens) ||
-				typeof part.tokens.input !== "number" ||
-				typeof part.tokens.output !== "number"
+				!isRecord(tokens) ||
+				typeof tokens.input !== "number" ||
+				typeof tokens.output !== "number"
 			)
 				return;
-			const tokens = part.tokens;
 			const cache = isRecord(tokens.cache) ? tokens.cache : {};
 			const cached = typeof cache.read === "number" ? cache.read : 0;
 			const cacheWrite = typeof cache.write === "number" ? cache.write : 0;
@@ -178,9 +195,9 @@ export function openCodeExportUsage(
 			const sample = LaneTelemetryInputSchema.shape.usageSamples
 				.unwrap()
 				.element.safeParse({
-					model: info.modelID,
-					input: part.tokens.input + cached + cacheWrite,
-					output: part.tokens.output + reasoning,
+					model,
+					input: tokens.input + cached + cacheWrite,
+					output: tokens.output + reasoning,
 					cached,
 					cacheWrite,
 					reasoning,

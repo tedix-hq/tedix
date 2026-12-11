@@ -8,7 +8,7 @@ import {
 } from "./acp-agent.test-support";
 import { AgentRuntime } from "./agent-runtime";
 import { openCodeLaneEnv } from "./opencode-lane-env";
-import { openCodeAdapter } from "./opencode-agent-adapter";
+import { openCodeAdapter, openCodeExportUsage } from "./opencode-agent-adapter";
 const dirs: string[] = [];
 const originalGatewayToken = process.env.CF_AI_GATEWAY_TOKEN;
 beforeAll(() => {
@@ -23,6 +23,86 @@ afterAll(() => {
 		rmSync(dir, { recursive: true, force: true });
 });
 const id = "ses_0123456789abABCDEFGHIJKLMN";
+
+it("reads OpenCode 2 usage for every assistant step in the marked turn", () => {
+	const marker = "current-turn";
+	const tag = `<!-- tedix-turn:${Buffer.from(marker).toString("base64url")} -->`;
+	const toolStep = {
+		type: "assistant",
+		model: { providerID: "azure", id: "gpt-6.2-sol" },
+		content: [{ type: "tool" }],
+		tokens: {
+			input: 3,
+			output: 20,
+			reasoning: 4,
+			cache: { read: 9, write: 7 },
+		},
+	};
+	const exported = {
+		info: { id },
+		messages: [
+			{ type: "user", text: "Previous prompt" },
+			toolStep,
+			{ type: "user", text: `New prompt\n${tag}` },
+			toolStep,
+			{ type: "synthetic", text: "Continue" },
+			{
+				type: "assistant",
+				model: { providerID: "anthropic", id: "claude-opus-5-5" },
+				content: [{ type: "text", text: "Done" }],
+				tokens: { input: 8, output: 12 },
+			},
+		],
+	};
+	expect(openCodeExportUsage(exported, id, marker)).toEqual([
+		{
+			model: "gpt-6.2-sol",
+			input: 19,
+			output: 24,
+			cached: 9,
+			cacheWrite: 7,
+			reasoning: 4,
+		},
+		{
+			model: "claude-opus-5-5",
+			input: 8,
+			output: 12,
+			cached: 0,
+			cacheWrite: 0,
+			reasoning: 0,
+		},
+	]);
+	expect(openCodeExportUsage(exported, id, "previous-turn")).toBeUndefined();
+});
+
+it("still reads OpenCode 1 step usage from a marked export", () => {
+	const marker = "legacy-turn";
+	const tag = `<!-- tedix-turn:${Buffer.from(marker).toString("base64url")} -->`;
+	const exported = {
+		info: { id },
+		messages: [
+			{ info: { role: "user" }, parts: [{ type: "text", text: tag }] },
+			{
+				info: { role: "assistant", modelID: "legacy-model" },
+				parts: [
+					{ type: "step-start" },
+					{ type: "step-finish", tokens: { input: 10, output: 3 } },
+				],
+			},
+		],
+	};
+	expect(openCodeExportUsage(exported, id, marker)).toEqual([
+		{
+			model: "legacy-model",
+			input: 10,
+			output: 3,
+			cached: 0,
+			cacheWrite: 0,
+			reasoning: 0,
+		},
+	]);
+});
+
 function fixture() {
 	const dir = mkdtempSync(join(tmpdir(), "opencode-lane-test-"));
 	dirs.push(dir);
