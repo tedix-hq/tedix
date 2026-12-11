@@ -580,6 +580,28 @@ describe("workflow improvement activation", () => {
 		expect(inspected.governance).toEqual(result.governance);
 	});
 
+	it("quarantines the proposal and records the reason on its new revision", async () => {
+		let current = { ...proposal, revisionReasoning: "Original draft reason" };
+		mocks.getSkillEntry.mockImplementation(async () => current);
+		mocks.updateSkillEntry.mockImplementation(async (_db, _id, patch) => {
+			current = { ...current, ...patch };
+		});
+		const client = createRouterClient(skillsContractRouter, {
+			context: createContext(vi.fn()),
+		});
+		const { entry } = await client.quarantineWorkshop({
+			id: proposal.id,
+			reason: "The draft can send duplicate notifications",
+		});
+		expect(entry).toMatchObject({
+			id: proposal.id,
+			lifecycleState: "stale",
+			revision: proposal.revision + 1,
+			revisionReasoning:
+				"Original draft reason\nQuarantined Skill Workshop proposal: The draft can send duplicate notifications",
+		});
+	});
+
 	it("rejects an improvement in one step and returns its removed id", async () => {
 		mocks.removeSkillImprovementCopy.mockResolvedValue(true);
 		const client = createRouterClient(skillsContractRouter, {

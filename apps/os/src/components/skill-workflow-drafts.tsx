@@ -382,12 +382,19 @@ export function SkillWorkflowDrafts({ skillId }: { skillId: string }) {
 
 function ImprovementHistoryRow({ entry }: { entry: SkillEntry }) {
 	const adoption = entry.improvementAdoption;
+	const quarantineReason =
+		entry.lifecycleState === "stale"
+			? entry.revisionReasoning
+					?.split(/(?:^|\n)Quarantined Skill Workshop proposal: /)
+					.slice(1)
+					.at(-1)
+			: undefined;
 	return (
 		<Surface className="grid gap-2 p-3 [overflow-wrap:anywhere]">
 			<Text as="strong" role="body">
 				{adoption
 					? `Adopted as revision ${adoption.activatedIntoRevision}`
-					: `${entry.title} · not adopted`}
+					: `${entry.title} · ${quarantineReason ? "quarantined" : "not adopted"}`}
 			</Text>
 			{adoption?.adoptedAt ? (
 				<Text role="label" tone="secondary" className="m-0">
@@ -401,7 +408,8 @@ function ImprovementHistoryRow({ entry }: { entry: SkillEntry }) {
 				</Text>
 			) : null}
 			<Text role="label" className="m-0">
-				{plainChangeMessage(adoption?.reason) ??
+				{quarantineReason ??
+					plainChangeMessage(adoption?.reason) ??
 					entry.summary ??
 					entry.description ??
 					"No reason recorded."}
@@ -432,9 +440,10 @@ function SkillWorkflowDraftRow({
 		refetchInterval: (query) =>
 			hasActiveSkillRun(query.state.data?.runs ?? []) ? 5_000 : false,
 	});
-	const latest = [...(runs.data?.runs ?? [])].sort((a, b) =>
-		(b.startedAt ?? "").localeCompare(a.startedAt ?? ""),
-	)[0];
+	const latest = (runs.data?.runs ?? [])
+		.filter((run) => run.skillRevision === draft.revision)
+		.sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""))[0];
+	const running = hasActiveSkillRun(runs.data?.runs ?? []);
 	const run = useQuery({
 		...skillRunStatusQueryOptions(latest?.id ?? ""),
 		enabled: Boolean(latest),
@@ -565,7 +574,7 @@ function SkillWorkflowDraftRow({
 						<Button
 							size="sm"
 							variant="outline"
-							disabled={busy || verdict.state === "running"}
+							disabled={busy || running || verdict.state === "running"}
 							onClick={() => test.mutate()}
 						>
 							{test.isPending
@@ -576,23 +585,182 @@ function SkillWorkflowDraftRow({
 						</Button>
 						<Button
 							size="sm"
-							disabled={busy || verdict.state !== "passed"}
+							disabled={busy || running || verdict.state !== "passed"}
 							onClick={() => activate.mutate()}
 						>
 							{activate.isPending ? "Adopting…" : "Adopt"}
 						</Button>
 					</>
 				) : null}
+				{draft.tediId && !activate.isSuccess ? (
+					<WorkshopDraftActions
+						draft={draft}
+						disabled={busy || running || verdict.state === "running"}
+						refresh={refresh}
+					/>
+				) : null}
 				<Button
 					size="sm"
 					variant="ghost"
-					disabled={busy || verdict.state === "running"}
+					disabled={busy || running || verdict.state === "running"}
 					onClick={() => reject.mutate()}
 				>
 					{reject.isPending ? "Rejecting…" : "Reject draft"}
 				</Button>
 			</div>
 		</Surface>
+	);
+}
+
+function WorkshopDraftActions({
+	draft,
+	disabled,
+	refresh,
+}: {
+	draft: SkillEntry;
+	disabled: boolean;
+	refresh: () => Promise<unknown>;
+}) {
+	const [open, setOpen] = useState(false);
+	const [action, setAction] = useState<"revise" | "quarantine">("quarantine");
+	const [content, setContent] = useState(draft.content);
+	const [workflow, setWorkflow] = useState(draft.files?.[WORKFLOW_FILE] ?? "");
+	const [reason, setReason] = useState("");
+	const revise = action === "revise";
+	const originalWorkflow = draft.files?.[WORKFLOW_FILE];
+	const workflowChanged =
+		originalWorkflow !== undefined && workflow !== originalWorkflow;
+	const changed = content !== draft.content || workflowChanged;
+	const save = useMutation({
+		mutationFn: () =>
+			revise
+				? osApi.skills.reviseWorkshop({
+						id: draft.id,
+						content,
+						...(workflowChanged && {
+							files: { ...draft.files, [WORKFLOW_FILE]: workflow },
+						}),
+						revisionReasoning: reason.trim(),
+					})
+				: osApi.skills.quarantineWorkshop({
+						id: draft.id,
+						reason: reason.trim(),
+					}),
+		onSuccess: async () => {
+			await refresh();
+			setOpen(false);
+		},
+	});
+	const show = (nextAction: typeof action) => {
+		save.reset();
+		setAction(nextAction);
+		setContent(draft.content);
+		setWorkflow(originalWorkflow ?? "");
+		setReason("");
+		setOpen(true);
+	};
+	return (
+		<>
+			<Button
+				size="sm"
+				variant="outline"
+				disabled={disabled}
+				onClick={() => show("revise")}
+			>
+				Revise
+			</Button>
+			<Button
+				size="sm"
+				variant="outline"
+				disabled={disabled}
+				onClick={() => show("quarantine")}
+			>
+				Quarantine
+			</Button>
+			<Dialog
+				open={open}
+				onOpenChange={(nextOpen) => {
+					if (!save.isPending) setOpen(nextOpen);
+				}}
+			>
+				<DialogContent size={revise ? "xl" : "base"}>
+					<DialogHeader>
+						<DialogTitle>
+							{revise ? "Revise" : "Quarantine"} {draft.title}
+						</DialogTitle>
+						<DialogDescription>
+							{revise
+								? "Resubmit the edited draft and test it again before adopting it."
+								: "Remove this proposal from the pending list and keep the reason in Earlier drafts."}
+						</DialogDescription>
+					</DialogHeader>
+					<div className="grid max-h-[60vh] gap-3 overflow-y-auto">
+						{revise ? (
+							<>
+								<Label className="grid gap-1">
+									Instructions
+									<Textarea
+										rows={8}
+										maxLength={200_000}
+										value={content}
+										disabled={save.isPending}
+										onChange={(event) => setContent(event.target.value)}
+									/>
+								</Label>
+								{originalWorkflow !== undefined ? (
+									<Label className="grid gap-1">
+										Automation source
+										<Textarea
+											rows={8}
+											maxLength={500_000}
+											value={workflow}
+											disabled={save.isPending}
+											onChange={(event) => setWorkflow(event.target.value)}
+										/>
+									</Label>
+								) : null}
+							</>
+						) : null}
+						<Label className="grid gap-1">
+							{revise ? "Revision reason" : "Quarantine reason"}
+							<Textarea
+								maxLength={2000}
+								value={reason}
+								disabled={save.isPending}
+								onChange={(event) => setReason(event.target.value)}
+							/>
+						</Label>
+						{save.isError ? (
+							<Alert variant="warning">
+								<AlertDescription>{errorMessage(save.error)}</AlertDescription>
+							</Alert>
+						) : null}
+					</div>
+					<DialogFooter>
+						<Button
+							variant="outline"
+							disabled={save.isPending}
+							onClick={() => setOpen(false)}
+						>
+							Cancel
+						</Button>
+						<Button
+							disabled={
+								save.isPending ||
+								!reason.trim() ||
+								(revise &&
+									(!changed ||
+										!content.trim() ||
+										(workflowChanged && !workflow.trim())))
+							}
+							onClick={() => save.mutate()}
+						>
+							{revise ? "Resubmit draft" : "Quarantine proposal"}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+		</>
 	);
 }
 

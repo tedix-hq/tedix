@@ -323,6 +323,7 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 	"skills/runWorkflowHistory": (
 		input:
 			| {
+					skillId?: string;
 					status?: SkillRunRow["status"];
 					trigger?: "scheduled" | "manual" | "agent" | "test";
 					startedAfter?: string;
@@ -334,7 +335,9 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 		const offset = input?.offset ?? 0;
 		const runs = state.skillRuns
 			.filter(
-				(run) => input?.status === undefined || run.status === input.status,
+				(run) =>
+					(input?.skillId === undefined || run.skillId === input.skillId) &&
+					(input?.status === undefined || run.status === input.status),
 			)
 			.map(skillRunSummary)
 			.filter(
@@ -795,6 +798,29 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 		if (!proposal) throw new RpcError("NOT_FOUND", "Skill not found");
 		proposal.lifecycleState = "archived";
 		proposal.revisionReasoning = input.reason;
+		return { entry: proposal };
+	},
+	"skills/reviseWorkshop": (input: {
+		id: string;
+		content: string;
+		files?: Record<string, string>;
+		revisionReasoning: string;
+	}) => {
+		const proposal = localSkillDrafts.find((draft) => draft.id === input.id);
+		if (!proposal) throw new RpcError("NOT_FOUND", "Skill not found");
+		proposal.content = input.content;
+		if (input.files) proposal.files = input.files;
+		proposal.lifecycleState = "draft";
+		proposal.revision++;
+		proposal.revisionReasoning = `${proposal.revisionReasoning}\n${input.revisionReasoning}`;
+		return { entry: proposal };
+	},
+	"skills/quarantineWorkshop": (input: { id: string; reason: string }) => {
+		const proposal = localSkillDrafts.find((draft) => draft.id === input.id);
+		if (!proposal) throw new RpcError("NOT_FOUND", "Skill not found");
+		proposal.lifecycleState = "stale";
+		proposal.revision++;
+		proposal.revisionReasoning = `${proposal.revisionReasoning}\nQuarantined Skill Workshop proposal: ${input.reason}`;
 		return { entry: proposal };
 	},
 	"skills/restartWorkflow": (input: { runId: string; restartId: string }) => {
