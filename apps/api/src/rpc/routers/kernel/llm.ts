@@ -4,6 +4,12 @@ import { coreDb, coreQueryDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { estimateModelsDevCost } from "../../../services/models-dev-catalog";
 import { resolveCapability } from "@tedix/db/queries/control-plane/capability";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
+import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
+import { providerKeyFor } from "@tedix/api-contract/utils/runner-providers";
+import {
+	vendorKeyGatewayModel,
+	vendorKeyGatewayRoute,
+} from "@tedix/workers-ai/vendor-key";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import {
 	buildTenantPaidCallRow,
@@ -91,6 +97,26 @@ const KERNEL_AVAILABLE_PROVIDERS: ReadonlySet<ModelProviderId> = new Set([
 	"local-openai",
 ]);
 
+/** Vendors that run only on the organization's own key (Settings > Providers). */
+const KERNEL_OWN_KEY_VENDORS = ["anthropic", "openai"] as const;
+
+/**
+ * The own-key vendors this organization has switched on. Admission still
+ * decrypts the key and enforces the spend limit on every call; this only
+ * decides which models Home may select.
+ */
+async function organizationKeyVendors(
+	store: ReturnType<typeof coreDb>,
+	organizationId: string,
+): Promise<ReadonlySet<ModelProviderId>> {
+	const providers = await getOrganizationProviders(store, organizationId);
+	return new Set(
+		KERNEL_OWN_KEY_VENDORS.filter((vendor) =>
+			providerKeyFor(providers, vendor),
+		),
+	);
+}
+
 /** Load one immutable publication before the synchronous provider adapter is selected. */
 export async function configuredKernelModel(
 	env: KernelEnv,
@@ -106,6 +132,11 @@ export async function configuredKernelModel(
 	// mid-run changes nothing the run already selected.
 	const gatewayContext =
 		typeof context === "string" ? { organizationId: context } : context;
+	if (gatewayContext?.organizationId)
+		gatewayContext.ownKeyVendors = await organizationKeyVendors(
+			store,
+			gatewayContext.organizationId,
+		);
 	const ref =
 		typeof (override ?? { modelRef: env.KERNEL_MODEL_REF?.trim() }).modelRef ===
 		"string"
@@ -165,7 +196,12 @@ export async function configuredKernelModel(
 					);
 				}
 				if (policy?.platformFallback) {
-					const platform = kernelModel(env, override, context, config);
+					const platform = kernelModel(
+						env,
+						override,
+						gatewayContext ?? context,
+						config,
+					);
 					if (platform) models.push(platform.model as LanguageModelV2);
 				}
 				const model =
@@ -183,7 +219,7 @@ export async function configuredKernelModel(
 			}
 		}
 	}
-	return kernelModel(env, override, context, config);
+	return kernelModel(env, override, gatewayContext ?? context, config);
 }
 
 /**
@@ -341,9 +377,16 @@ export async function configuredKernelRouteModel(
 	if (isD1CoreStore(env) && !env.DB) return null;
 	const config = await getPublishedModelCatalog(coreDb(env));
 	const ref = config.defaults?.kernelRouteModelRef;
+	const scoped =
+		typeof context === "string" ? { organizationId: context } : context;
+	if (scoped?.organizationId)
+		scoped.ownKeyVendors = await organizationKeyVendors(
+			coreDb(env),
+			scoped.organizationId,
+		);
 	return (
-		(ref ? kernelModel(env, { modelRef: ref }, context, config) : null) ??
-		kernelModel(env, undefined, context, config)
+		(ref ? kernelModel(env, { modelRef: ref }, scoped, config) : null) ??
+		kernelModel(env, undefined, scoped, config)
 	);
 }
 
@@ -785,8 +828,40 @@ function selectKernelModel(
 		typeof effectiveOverride.modelRef === "string"
 			? findCatalogEntry(effectiveOverride.modelRef, catalog?.entries)
 			: undefined;
-	if (!registered || !KERNEL_AVAILABLE_PROVIDERS.has(registered.provider))
+	if (
+		!registered ||
+		!(
+			KERNEL_AVAILABLE_PROVIDERS.has(registered.provider) ||
+			gatewayContext.ownKeyVendors?.has(registered.provider)
+		)
+	)
 		return null;
+	if (registered.provider === "anthropic" || registered.provider === "openai") {
+		const provider = registered.provider;
+		const route = vendorKeyGatewayRoute(env, provider, registered.modelId);
+		if (!route) return null;
+		const model = vendorKeyGatewayModel(route, async ({ execution, body }) => {
+			const admitted = await reserveKernelBilling(env, {
+				context: gatewayContext,
+				execution,
+				body,
+			});
+			return {
+				metadata: JSON.stringify(kernelGatewayMetadata(admitted)),
+				applyProviderCredential: (headers) => {
+					applyKernelProviderCredential(admitted, headers);
+				},
+				hasKey: Boolean(kernelRegionalExecution(admitted)),
+			};
+		});
+		return {
+			modelRef: registered.ref,
+			model: observeKernelModel(model, attempts),
+			pricingIdentity: route.execution,
+			forOperation,
+			attempts,
+		};
+	}
 	if (registered.provider === "local-openai") {
 		const local = localModelConfig(env);
 		if (!local?.ids.includes(registered.modelId)) return null;

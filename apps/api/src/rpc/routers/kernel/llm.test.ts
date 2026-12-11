@@ -19,6 +19,7 @@ const catalog = modelCatalogConfig(
 		"azure-openai/gpt-5.6-luna",
 		"workers-ai/@cf/meta/llama-3.1-8b-instruct-fast",
 		"local-openai/test-org/test-model",
+		"anthropic/claude-sonnet-5-5",
 	].map((ref) => modelCatalogEntry(ref)),
 );
 const kernelModel = (...args: Parameters<typeof selectKernelModel>) =>
@@ -138,6 +139,28 @@ describe("kernelModel provider selection", () => {
 				typeof selected?.model === "object" &&
 				selected.model.modelId,
 		).toBe("gpt-6.1-terra");
+	});
+});
+
+it("selects an Anthropic model only when the organization's own key is on", () => {
+	const modelRef = "anthropic/claude-sonnet-5-5";
+	const off = selectKernelModel(
+		AZURE_ENV,
+		{ modelRef },
+		{ organizationId: "o" },
+		catalog,
+	);
+	expect(off).toBeNull();
+	const on = selectKernelModel(
+		AZURE_ENV,
+		{ modelRef },
+		{ organizationId: "o", ownKeyVendors: new Set(["anthropic"]) },
+		catalog,
+	);
+	expect(on?.modelRef).toBe(modelRef);
+	expect(on?.pricingIdentity).toMatchObject({
+		provider: "anthropic",
+		requestModel: "claude-sonnet-5-5",
 	});
 });
 

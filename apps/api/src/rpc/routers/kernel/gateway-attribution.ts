@@ -106,6 +106,8 @@ export interface KernelGatewayContext {
 	 * run keeps its revision when the org override changes.
 	 */
 	modelRouteRevisionId?: string;
+	/** Own-key vendors the organization has switched on; Home may select their models. */
+	ownKeyVendors?: ReadonlySet<string>;
 	billingReservationId?: string;
 	executionId?: string;
 	executionAttempts?: KernelExecutionAttempt[];
