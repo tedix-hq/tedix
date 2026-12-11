@@ -178,27 +178,32 @@ export const runtimeToolAuthority = {
 				this.computerWorkspace({ kind: "conversation", key: conversationId })
 					.workspace,
 		);
+		if (skipInitialSync) return (this.mcpRuntime = runtime);
+		// A failed first sync must NOT strand the turn tool-less. Cache the runtime
+		// anyway: downstream executeTool()/ensureSynced() calls retry (the failed
+		// sync did not advance lastSyncAt), so transient upstream blips self-heal
+		// within the same turn or on the next one. Report the sync's own failure
+		// whenever it settles. The guard below only bounds how long turn setup
+		// waits: the listServers call alone usually takes longer than it, and the
+		// sync keeps running for tool access to join, so the guard elapsing is
+		// not a failure (Work a2fd094c: logging it gave ~10 warnings an hour).
+		const sync = runtime.ensureSynced();
+		sync.catch((err) =>
+			console.warn(
+				"[isolate-mcp] runtime init sync failed (will retry on next tool access)",
+				{ exception: exceptionTopology(err) },
+			),
+		);
 		try {
-			if (skipInitialSync) return (this.mcpRuntime = runtime);
-			// Bound the cold sync: ensureSynced() can HANG (not only throw) on a cold
-			// DO — a wedged upstream/AIH resolve leaves this await (and therefore
-			// the facet turn setup) pending forever, which is the cold-tedi turn-START
-			// stall. The timeout routes a hang into the SAME fail-soft catch below as
-			// a thrown error, so the turn proceeds instead of wedging at run.started.
+			// ensureSynced() can HANG on a cold DO (a wedged upstream/AIH resolve),
+			// which would leave the facet turn setup pending at run.started.
 			await withTimeout(
-				runtime.ensureSynced(),
+				sync,
 				COLD_MCP_SYNC_TIMEOUT_MS,
 				"mcp ensureSynced (cold-start guard)",
 			);
-		} catch (err) {
-			// A failed OR HUNG first sync must NOT strand the turn tool-less or wedge
-			// it. Cache the runtime anyway: downstream executeTool()/ensureSynced()
-			// calls retry (the failed sync did not advance lastSyncAt), so transient
-			// upstream blips self-heal within the same turn or on the next one.
-			console.warn(
-				"[isolate-mcp] runtime init sync failed/timed out (will retry on next tool access)",
-				{ exception: exceptionTopology(err) },
-			);
+		} catch {
+			// Reported above if the sync failed; otherwise it is still running.
 		}
 		this.mcpRuntime = runtime;
 		return runtime;

@@ -1501,17 +1501,15 @@ export class TedixMcpRuntime {
 		const results = await Promise.allSettled(
 			servers.map((server) => this.connectServer(server)),
 		);
-		const rejected = results.filter(
-			(result): result is PromiseRejectedResult => result.status === "rejected",
-		);
-		for (const failure of rejected) {
+		const rejected: PromiseRejectedResult[] = [];
+		results.forEach((result, index) => {
+			if (result.status !== "rejected") return;
+			rejected.push(result);
 			this.logger.warn(
-				"[mcp-client-core] server connect failed during sync:",
-				failure.reason instanceof Error
-					? failure.reason.message
-					: failure.reason,
+				`[mcp-client-core] server connect failed during sync (${servers[index]?.serverId}):`,
+				result.reason instanceof Error ? result.reason.message : result.reason,
 			);
-		}
+		});
 		// Total failure: every assigned server rejected. Surface the first reason
 		// so callers (ensureSynced) can decide between rethrow and last-known-good.
 		const firstRejection = rejected[0];

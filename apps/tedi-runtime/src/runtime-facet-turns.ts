@@ -227,18 +227,15 @@ export function identityValue(
 }
 
 /**
- * Cold-start guard: bound a TRUE hang in the initial MCP sync in
- * {@link AgentTediDO.getMcpRuntime}. `ensureSynced()`'s own legs are already
- * bounded — the credential fetches by `AbortSignal` (mcp-client-runtime.ts), the
- * Descope exchange by the sibling guard in platform-client-factory.ts, and each
- * per-server connect by the core's 25s `DEFAULT_CONNECT_TIMEOUT_MS`. This outer
- * timeout only catches a leg none of those cover (e.g. a wedged `loadTediSecrets`
- * storage read), converting the hang into the SAME fail-soft path as a thrown
- * sync error: cache the runtime un-synced so the turn proceeds (tool access
- * re-syncs) instead of wedging. It MUST sit ABOVE the 25s per-server connect
- * ceiling so a slow-but-healthy cold connect is not prematurely stranded
- * tool-less, and below the 60s `prepare-context` catch-all so this gentler
- * fail-soft fires first.
+ * Cold-start guard: how long turn setup waits for the initial MCP sync in
+ * {@link AgentTediDO.getMcpRuntime} and for an ordinary isolated turn's sync.
+ * `ensureSynced()`'s own legs are bounded: the credential fetches by
+ * `AbortSignal` (mcp-client-runtime.ts) and each per-server connect by the
+ * runtime's 10s `connectTimeoutMs`, with servers connected in parallel so one
+ * slow server cannot fail the others. This guard is deliberately far shorter:
+ * the turn proceeds while the sync keeps running, and the first tool access
+ * joins it. A delegation that must verify callables first uses
+ * {@link PREFLIGHT_MCP_SYNC_TIMEOUT_MS} instead.
  */
 export const COLD_MCP_SYNC_TIMEOUT_MS = 250;
 
