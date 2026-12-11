@@ -2498,11 +2498,11 @@ export function ChatThread({
 									{queuedSteering.map((message) => (
 										<li
 											key={`steering:${message.id}`}
-											className="ml-auto max-w-full whitespace-pre-wrap break-words rounded-lg bg-kumo-tint p-3 text-sm"
+											className="ml-auto max-w-full whitespace-pre-wrap break-words rounded-lg bg-kumo-tint p-3 type-tedix-body"
 											data-steering-status="queued"
 										>
 											{message.content}
-											<div className="mt-1 text-kumo-subtle text-xs">
+											<div className="mt-1 text-kumo-subtle type-tedix-caption">
 												Queued · waiting for the run
 											</div>
 										</li>
@@ -2718,7 +2718,7 @@ export function ChatThread({
 					<p
 						data-slot="attachment-error"
 						role="alert"
-						className="m-0 px-4 pt-3 text-kumo-danger text-xs"
+						className="m-0 px-4 pt-3 text-kumo-danger type-tedix-caption"
 					>
 						{composerAttachmentError}
 					</p>
@@ -2726,7 +2726,7 @@ export function ChatThread({
 				{dictation.error ? (
 					<div
 						role="alert"
-						className="flex items-center justify-between gap-3 px-4 pt-3 text-kumo-danger text-xs"
+						className="flex items-center justify-between gap-3 px-4 pt-3 text-kumo-danger type-tedix-caption"
 					>
 						<span>{dictation.error}</span>
 						<Button
@@ -2914,7 +2914,7 @@ export function ChatThread({
 												<item.icon size={18} aria-hidden="true" />
 												<span className="min-w-0 text-left">
 													<span className="block">{item.command}</span>
-													<span className="block whitespace-normal break-words text-xs text-kumo-subtle">
+													<span className="block whitespace-normal break-words type-tedix-caption text-kumo-subtle">
 														{item.description}
 													</span>
 												</span>
@@ -2938,7 +2938,7 @@ export function ChatThread({
 													<option.icon size={18} aria-hidden="true" />
 													<span className="min-w-0 text-left">
 														<span className="block">Create {format}</span>
-														<span className="block whitespace-normal break-words text-xs text-kumo-subtle">
+														<span className="block whitespace-normal break-words type-tedix-caption text-kumo-subtle">
 															{option.description}
 														</span>
 													</span>

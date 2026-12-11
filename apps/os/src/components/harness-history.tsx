@@ -306,7 +306,7 @@ export function HarnessTraceBundles({
 								>
 									<Badge variant={outcome.variant}>{outcome.label}</Badge>
 									<span
-										className="min-w-0 break-all text-sm"
+										className="min-w-0 break-all type-tedix-body"
 										title={bundle.runId}
 									>
 										Run {shortValue(bundle.runId)}
@@ -384,7 +384,7 @@ export function HarnessVersionDetails({
 										{diff.component}
 									</Text>
 									<span
-										className="min-w-0 break-all text-sm"
+										className="min-w-0 break-all type-tedix-body"
 										title={`${diff.base ?? "none"} → ${diff.candidate ?? "none"}`}
 									>
 										{shortValue(diff.base)} → {shortValue(diff.candidate)}
@@ -485,7 +485,7 @@ export function HarnessVersionRow({
 						type="button"
 						aria-expanded={open}
 						onClick={() => setOpen((value) => !value)}
-						className="w-fit cursor-pointer border-0 bg-transparent p-0 text-left text-sm underline"
+						className="w-fit cursor-pointer border-0 bg-transparent p-0 text-left type-tedix-control underline"
 					>
 						{open ? "Hide details" : "Details and recent runs"}
 					</button>
@@ -557,7 +557,10 @@ export function EvalRunResults({
 									<Badge variant={result.passed ? "success" : "warning"}>
 										{result.passed ? "Pass" : "Fail"}
 									</Badge>
-									<span className="min-w-0 break-all text-sm" title={result.id}>
+									<span
+										className="min-w-0 break-all type-tedix-body"
+										title={result.id}
+									>
 										{shortValue(result.id)}
 									</span>
 									<Text
@@ -612,7 +615,7 @@ export function EvalRunRow({
 						type="button"
 						aria-expanded={open}
 						onClick={() => setOpen((value) => !value)}
-						className="w-fit cursor-pointer border-0 bg-transparent p-0 text-left text-sm underline"
+						className="w-fit cursor-pointer border-0 bg-transparent p-0 text-left type-tedix-control underline"
 					>
 						{open ? "Hide results" : "Show results"}
 					</button>

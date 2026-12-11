@@ -1570,7 +1570,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 		<div className="grid gap-4" data-share-links>
 			{localEvaluation && (
 				<Surface
-					className="m-0 px-3 py-2 text-kumo-subtle text-xs"
+					className="m-0 px-3 py-2 text-kumo-subtle type-tedix-caption"
 					render={<p />}
 				>
 					Links made here only work on this local copy of Tedix.
@@ -1587,7 +1587,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 								People you share this app with need to connect their own
 								accounts for these services.
 							</Text>
-							<ul className="m-0 pl-5 text-sm">
+							<ul className="m-0 pl-5 type-tedix-body">
 								{recipientAccounts.map((name) => (
 									<li key={name}>{name}</li>
 								))}
@@ -1636,7 +1636,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 				</Radio.Group>
 				{access === "anyone_with_link" && guestRefusal && !appRefusal ? (
 					<Surface
-						className="m-0 grid gap-2 px-3 py-2 text-kumo-subtle text-xs"
+						className="m-0 grid gap-2 px-3 py-2 text-kumo-subtle type-tedix-caption"
 						data-guest-refusal={guestRefusal.reason}
 					>
 						<p className="m-0">
@@ -1662,7 +1662,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 				shares.data?.guestLimits &&
 				workspaceGuestLimitsText(shares.data.guestLimits) ? (
 					<Surface
-						className="m-0 px-3 py-2 text-kumo-subtle text-xs"
+						className="m-0 px-3 py-2 text-kumo-subtle type-tedix-caption"
 						render={<p />}
 						data-guest-limits
 					>
@@ -1958,7 +1958,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 				/>
 			) : null}
 			{error ? (
-				<p className="m-0 text-kumo-danger text-xs" role="alert">
+				<p className="m-0 text-kumo-danger type-tedix-caption" role="alert">
 					{shareErrorText(error, "Couldn't change the link.")}
 				</p>
 			) : null}
