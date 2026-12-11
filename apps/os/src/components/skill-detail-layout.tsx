@@ -329,6 +329,13 @@ export function SkillDetailLayout() {
 		},
 	});
 
+	// A flow draft can ask the owners to keep it; the request lands in their Inbox.
+	const isFlowDraft =
+		isDraft && Boolean(skill?.tags?.includes("flow-ephemeral"));
+	const askToKeep = useMutation({
+		mutationFn: () => osApi.skills.requestDraftPromotion({ skillId }),
+	});
+
 	const restore = useMutation({
 		mutationFn: () => osApi.skills.restore({ id: skillId }),
 		onSuccess: () => {
@@ -421,6 +428,15 @@ export function SkillDetailLayout() {
 									onClick={() => turnBackOn.mutate()}
 								>
 									{turnBackOn.isPending ? "Turning back on…" : "Turn back on"}
+								</Button>
+							) : null}
+							{isFlowDraft && canRun ? (
+								<Button
+									variant="outline"
+									disabled={askToKeep.isPending || askToKeep.isSuccess}
+									onClick={() => askToKeep.mutate()}
+								>
+									{askToKeep.isPending ? "Asking…" : "Ask to keep as a skill"}
 								</Button>
 							) : null}
 							{canRestore ? (
@@ -528,6 +544,26 @@ export function SkillDetailLayout() {
 									))}
 								</ol>
 							</div>
+						</AlertDescription>
+					</Alert>
+				) : null}
+				{askToKeep.error ? (
+					<div role="alert">
+						<Text role="label" tone="error">
+							{errorMessage(
+								askToKeep.error,
+								"The owners could not be asked to keep this skill.",
+							)}
+						</Text>
+					</div>
+				) : null}
+				{askToKeep.data ? (
+					<Alert variant="info" aria-label="Request to keep this skill">
+						<AlertDescription>
+							{askToKeep.data.created
+								? "Asked the owners to keep this as a skill."
+								: "The owners were already asked to keep this as a skill."}{" "}
+							<Link to="/inbox">Open the Inbox</Link>
 						</AlertDescription>
 					</Alert>
 				) : null}
