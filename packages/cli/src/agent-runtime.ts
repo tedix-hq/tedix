@@ -13,20 +13,32 @@ import { turnProcessBusy } from "./process-facts";
 import { agentFailure } from "./agent-failure";
 import { AgentUnavailable, whileAgentUnavailable } from "./agent-unavailable";
 
-/** A bounded single-consumer queue; overflow fails observation rather than losing a terminal. */
+const compactAt = 1024;
+
+/**
+ * A single-consumer queue that never fails a slow consumer. When it fills, it
+ * drops events a later queued event supersedes (liveness pings, older turn
+ * snapshots, repeated statuses); every event that carries state stays in order.
+ */
 export class AgentEvents implements AsyncIterable<AgentEvent> {
 	private queue: AgentEvent[] = [];
 	private wake?: () => void;
 	private ended = false;
-	private overflow = false;
+	private limit = compactAt;
 	push(event: AgentEvent) {
 		if (this.ended) return;
-		if (this.queue.length >= 1024) {
-			this.overflow = true;
-			this.end();
+		const last = this.queue.at(-1);
+		if (
+			event.type === "activity" &&
+			last?.type === "activity" &&
+			last.turnId === event.turnId
+		)
 			return;
-		}
 		this.queue.push(event);
+		if (this.queue.length >= this.limit) {
+			this.queue = compactAgentEvents(this.queue);
+			this.limit = Math.max(compactAt, this.queue.length * 2);
+		}
 		this.wake?.();
 	}
 	end() {
@@ -35,16 +47,42 @@ export class AgentEvents implements AsyncIterable<AgentEvent> {
 	}
 	async *[Symbol.asyncIterator]() {
 		for (;;) {
-			if (this.overflow) throw new Error("Agent event consumer fell behind");
 			const event = this.queue.shift();
-			if (event) yield event;
-			else if (this.ended) return;
+			if (event) {
+				if (!this.queue.length) this.limit = compactAt;
+				yield event;
+			} else if (this.ended) return;
 			else
 				await new Promise<void>((resolve) => {
 					this.wake = resolve;
 				});
 		}
 	}
+}
+
+/** Keeps order; drops only events whose meaning a later queued event carries. */
+function compactAgentEvents(queue: AgentEvent[]) {
+	const laterTurns = new Set<string>();
+	const laterSnapshots = new Set<string>();
+	const kept: AgentEvent[] = [];
+	for (let index = queue.length - 1; index >= 0; index--) {
+		const event = queue[index]!;
+		const turnId = "turnId" in event ? event.turnId : undefined;
+		const superseded =
+			(event.type === "activity" && laterTurns.has(event.turnId)) ||
+			(event.type === "turn_snapshot" && laterSnapshots.has(event.turnId));
+		if (event.type === "turn_snapshot") laterSnapshots.add(event.turnId);
+		if (turnId !== undefined) laterTurns.add(turnId);
+		if (!superseded) kept.push(event);
+	}
+	kept.reverse();
+	let status: string | undefined;
+	return kept.filter((event) => {
+		if (event.type !== "session_status") return true;
+		if (event.status === status) return false;
+		status = event.status;
+		return true;
+	});
 }
 
 export type StallCallbacks = Pick<

@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import type { AgentSession } from "./agent-adapter";
+import type { AgentEvent, AgentSession } from "./agent-adapter";
 import { AgentEvents, AgentRuntime } from "./agent-runtime";
 import { AgentUnavailable } from "./agent-unavailable";
 import { agentFailure } from "./agent-failure";
@@ -84,4 +84,39 @@ it("never replays an unconfirmed send, including another call before restart", a
 	);
 	expect(sends).toBe(1);
 	expect(checkpoints).toBe(1);
+});
+
+it("lets a consumer that fell behind catch up without losing state events", async () => {
+	const events = new AgentEvents();
+	events.push({ type: "turn_started", turnId: "t", marker: "m" });
+	for (let index = 0; index < 5000; index++) {
+		events.push({ type: "activity", turnId: "t" });
+		events.push({
+			type: "turn_snapshot",
+			turnId: "t",
+			telemetry: { turns: index } as never,
+			liveness: { progress: String(index), busy: true },
+		});
+		events.push({ type: "session_status", status: "running" });
+		if (index % 10 === 0)
+			events.push({
+				type: "message",
+				turnId: "t",
+				role: "assistant",
+				text: String(index),
+			});
+	}
+	events.push({ type: "turn_terminal", turnId: "t", status: "completed" });
+	events.end();
+	const received: AgentEvent[] = [];
+	for await (const event of events) received.push(event);
+	expect(received.length).toBeLessThan(2048);
+	expect(
+		received.flatMap((event) => (event.type === "message" ? [event.text] : [])),
+	).toEqual(Array.from({ length: 500 }, (_, index) => String(index * 10)));
+	expect(
+		received.filter((event) => event.type === "turn_snapshot").at(-1),
+	).toMatchObject({ liveness: { progress: "4999" } });
+	expect(received.at(0)?.type).toBe("turn_started");
+	expect(received.at(-1)?.type).toBe("turn_terminal");
 });
