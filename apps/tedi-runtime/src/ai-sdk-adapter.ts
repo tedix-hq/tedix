@@ -445,7 +445,7 @@ export function tedixMcpAITools(
 			? {
 					mcp_read_result: tool({
 						description:
-							"Read or search a retained full MCP tool result by its opaque resultId. Call this built-in tool directly; it is not in the Code Mode catalog and never repeats the provider action.",
+							"Read or search a retained full MCP tool result by the resultId from its retention notice. Call this built-in tool directly; it is not in the Code Mode catalog and never repeats the provider action. A Code Mode __tedix_result_handle is not a resultId: read it with discover.read_result inside tedix_mcp_code.",
 						inputSchema: z.object({
 							resultId: z.string().uuid(),
 							offset: z.number().int().nonnegative().optional(),

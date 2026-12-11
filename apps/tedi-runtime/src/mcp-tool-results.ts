@@ -133,8 +133,17 @@ export class McpToolResultStore {
 		const entry = (await this.index()).find(
 			(item) => item.id === input.resultId,
 		);
+		// Models often pass a Code Mode result handle here; both are UUIDs. A miss
+		// is an answer the model can act on, not a runtime failure.
 		if (!entry || this.now() - entry.createdAt >= RETENTION_MS)
-			throw new Error("Retained result not found or expired");
+			return {
+				ok: false,
+				code: "retained_result_not_found",
+				error: "Retained result not found or expired",
+				resultId: input.resultId,
+				guidance:
+					"mcp_read_result reads only a resultId from a retained-result notice in this conversation. For a Code Mode __tedix_result_handle, call tedix_mcp_code with async () => await discover.read_result({ handle, path?, offset?, limit? }).",
+			};
 		const content = await this.workspace.readFile(this.path(entry.id));
 		if (!content) throw new Error("Retained result is unavailable");
 		const query = input.query;

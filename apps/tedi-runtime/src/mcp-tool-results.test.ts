@@ -17,6 +17,11 @@ function memoryWorkspace() {
 
 const rejects = async (run: Promise<unknown>, pattern: RegExp) =>
 	await assert.rejects(run, pattern);
+const assertMiss = async (run: Promise<unknown>) =>
+	assert.equal(
+		((await run) as { code?: string }).code,
+		"retained_result_not_found",
+	);
 
 {
 	const store = new McpToolResultStore(memoryWorkspace().workspace);
@@ -35,10 +40,9 @@ const rejects = async (run: Promise<unknown>, pattern: RegExp) =>
 	const first = new McpToolResultStore(memoryWorkspace().workspace);
 	const second = new McpToolResultStore(memoryWorkspace().workspace);
 	const retained = await first.retain({ secret: "only-first-conversation" });
-	await rejects(
-		second.read({ resultId: retained.resultId }),
-		/not found or expired/,
-	);
+	const miss = await second.read({ resultId: retained.resultId });
+	assert.equal((miss as { code?: string }).code, "retained_result_not_found");
+	assert.doesNotMatch(JSON.stringify(miss), /only-first-conversation/);
 }
 
 {
@@ -47,10 +51,7 @@ const rejects = async (run: Promise<unknown>, pattern: RegExp) =>
 	const store = new McpToolResultStore(memory.workspace, () => now);
 	const retained = await store.retain({ rows: [1] });
 	now = 24 * 60 * 60 * 1000;
-	await rejects(
-		store.read({ resultId: retained.resultId }),
-		/not found or expired/,
-	);
+	await assertMiss(store.read({ resultId: retained.resultId }));
 }
 
 await rejects(
@@ -91,7 +92,7 @@ await rejects(
 	const refs = [];
 	for (let index = 0; index < 21; index++)
 		refs.push(await store.retain({ index }));
-	await rejects(store.read({ resultId: refs[0]!.resultId }), /not found/);
+	await assertMiss(store.read({ resultId: refs[0]!.resultId }));
 	const page = await store.read({ resultId: refs[20]!.resultId });
 	assert.equal((page as { resultId: string }).resultId, refs[20]!.resultId);
 }
