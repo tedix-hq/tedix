@@ -41,12 +41,15 @@ you send and includes the saved contents, up to 64 KB in total. The message
 records the selected file names and revision numbers; opening a file shows
 its current version. The conversation retains the contents used for that turn.
 
-Uploading a file saves it to the workspace but does not attach its bytes to
-your message. Workspace chat cannot yet read uploaded file bytes, videos or
-connected-source content through this selector. Selecting an unsupported or
-unavailable file shows an error and does not start a turn. Your message and
-file selections remain editable so you can remove the file and try again.
-Use a native file containing the material you want the workspace to read.
+Uploading a file saves it to the workspace chat. An uploaded plain-text file
+(such as .txt, .md, .csv or .json) attaches its text to your message the same
+way a native file does, under its file name and revision. Word, PowerPoint,
+spreadsheet and PDF uploads attach their text too. A long file gives its first
+lines and says how to read the rest, and the message stays within the turn's
+64 KB limit. Images, videos and connected-source content are not read as text
+through this selector. Selecting an unsupported or unavailable file shows an
+error and does not start a turn. Your message and file selections remain
+editable so you can remove the file and try again.
 
 The workspace agent can create apps and propose edits to their files for
 review. In a conversation you start, it can read linked accounts through
