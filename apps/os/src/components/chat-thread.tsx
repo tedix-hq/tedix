@@ -624,6 +624,23 @@ export function ChatThread({
 		() => modelsForNewSelection(resolvableModels),
 		[resolvableModels],
 	);
+	const unavailableModels = useMemo(
+		() =>
+			(modelCatalog.data?.models ?? []).flatMap((model) =>
+				!model.allowed &&
+				model.selectable &&
+				model.deniedBy?.filter === "provider_spend_limit"
+					? [
+							{
+								ref: model.ref,
+								label: model.label,
+								reason: model.deniedBy.detail,
+							},
+						]
+					: [],
+			),
+		[modelCatalog.data],
+	);
 	const modelPreference = useChatModelPreference();
 	const selectedModelRef =
 		modelPreference.settled && (conversationId === null || runSet)
@@ -3031,6 +3048,7 @@ export function ChatThread({
 								<ChatModelPicker
 									models={resolvableModels}
 									choices={selectableModels}
+									unavailable={unavailableModels}
 									selectedRef={selectedModelRef}
 									onSelect={(ref) => {
 										setPickedModel({ conversationId, ref });

@@ -65,6 +65,7 @@ import { AiGatewayModelTierSchema } from "./tedi";
 export const ModelCatalogFilterSchema = z.enum([
 	"provider_wired",
 	"provider_health",
+	"provider_spend_limit",
 	"org_entitlement",
 	"org_model_tier",
 	"tedi_model_tier",
@@ -331,6 +332,12 @@ export interface ModelCatalogEvaluationInput {
 	 * `not_configured` rather than silently passing every model.
 	 */
 	callerAuthorityModelRefs: readonly string[] | null;
+	/**
+	 * Models whose provider (an own key or gateway of the organization) reached
+	 * its monthly spend limit, by ref. The caller read the spend; a ref absent
+	 * here has no limit or is under it, and gets no such check.
+	 */
+	spendLimitReached?: ReadonlyMap<string, { detail: string }>;
 }
 
 // =============================================================================
@@ -340,6 +347,8 @@ export interface ModelCatalogEvaluationInput {
 export const MODEL_CATALOG_SOURCES = {
 	providerWired: "serving Worker env (presence booleans only)",
 	providerHealth: "No durable provider-health signal configured",
+	providerSpendLimit:
+		"runner policy providers[].monthlySpendLimitUsd + provider key spend this month",
 	entitlement:
 		"billing_accounts + billing_plan_versions (getRuntimeEntitlement)",
 	tediTiers: "billing_inference_policies.tedi.allowed_model_tiers",
@@ -573,8 +582,23 @@ export function evaluateModelCatalogEntry(
 	const checks: ModelCatalogCheck[] = [
 		providerWiredCheck(entry, input.wiredProviders),
 		providerHealthCheck(entry),
-		entitlementCheck(input.entitlement),
 	];
+	const overLimit = input.spendLimitReached?.get(entry.ref);
+	if (overLimit) {
+		checks.push({
+			filter: "provider_spend_limit",
+			verdict: "deny",
+			reason: "provider_spend_limit_reached",
+			detail: overLimit.detail,
+			input: {
+				source: MODEL_CATALOG_SOURCES.providerSpendLimit,
+				configured: true,
+				expected: null,
+				observed: entry.provider,
+			},
+		});
+	}
+	checks.push(entitlementCheck(input.entitlement));
 	// Per-tedi filters are ABSENT when no tedi is in scope — never a passing
 	// check over an input that was not read.
 	if (input.tedi) {

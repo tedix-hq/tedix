@@ -17,9 +17,12 @@ type PickerModel = { ref: string; label: string };
 export function ChatModelPicker({
 	models,
 	choices,
+	unavailable = [],
 	selectedRef,
 	onSelect,
 }: {
+	/** Models of a provider that cannot run now (for example over its spend limit), with why. */
+	unavailable?: readonly (PickerModel & { reason: string })[];
 	/** Every allowed model, so a kept but superseded choice still has a name. */
 	models: readonly PickerModel[];
 	/** The models a new selection may pick. */
@@ -29,7 +32,7 @@ export function ChatModelPicker({
 }) {
 	const label =
 		models.find((model) => model.ref === selectedRef)?.label ?? "Auto";
-	if (choices.length === 0) {
+	if (choices.length === 0 && unavailable.length === 0) {
 		return (
 			<Button
 				type="button"
@@ -75,6 +78,19 @@ export function ChatModelPicker({
 						>
 							{model.label}
 							<DropdownMenuRadioItemIndicator />
+						</DropdownMenuRadioItem>
+					))}
+					{unavailable.map((model) => (
+						<DropdownMenuRadioItem
+							key={model.ref}
+							value={model.ref}
+							disabled
+							title={model.reason}
+						>
+							<span className="flex flex-col">
+								<span>{model.label} (unavailable)</span>
+								<span className="text-xs text-kumo-subtle">{model.reason}</span>
+							</span>
 						</DropdownMenuRadioItem>
 					))}
 				</DropdownMenuRadioGroup>

@@ -3,10 +3,18 @@ import {
 	getOrganizationChatModelPreferences,
 } from "@tedix/db/queries/model-catalog";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
+import type { RunnerProviders } from "@tedix/api-contract/schemas/runner-policy";
 import {
+	azureKeyResource,
 	enabledChatProviders,
+	gatewayForModelRef,
 	organizationModelCatalog,
+	providerKeyFor,
 } from "@tedix/api-contract/utils/runner-providers";
+import {
+	providerKeySpendMonthStart,
+	sumProviderKeySpend,
+} from "@tedix/db/queries/billing/provider-key-spend";
 import {
 	applyChatModelPreferences,
 	chatDefaultModelRef,
@@ -114,6 +122,101 @@ export function wiredProviders(
 		wired.add("openai");
 	}
 	return wired;
+}
+
+const usd = (value: number) =>
+	`$${value < 1 ? value.toFixed(4).replace(/0{1,2}$/, "") : value.toFixed(2)}`;
+
+type SpendQuery = {
+	provider:
+		| "aws-bedrock"
+		| "azure-openai"
+		| "anthropic"
+		| "openai"
+		| "tenant"
+		| "workers-ai";
+	providerResource: string | null;
+	gatewayProviderId?: string;
+};
+
+/**
+ * Refs whose own key or gateway reached its monthly spend limit: the same
+ * rule and spend read as admission, so the picker names what a send would
+ * refuse. Providers without a limit are not read.
+ */
+async function providersOverSpendLimit(input: {
+	db: DbClient;
+	organizationId: string;
+	providers: RunnerProviders;
+	entries: readonly ModelCatalogEntry[];
+	nowMs: number;
+}): Promise<Map<string, { detail: string }>> {
+	const since = providerKeySpendMonthStart(new Date(input.nowMs));
+	const spendOf = new Map<string, Promise<number>>();
+	const spent = (cacheKey: string, query: SpendQuery) => {
+		let pending = spendOf.get(cacheKey);
+		if (!pending) {
+			pending = sumProviderKeySpend(input.db, {
+				...query,
+				organizationId: input.organizationId,
+				since,
+			}).then((total) => total.costUsd);
+			spendOf.set(cacheKey, pending);
+		}
+		return pending;
+	};
+	const blocked = new Map<string, { detail: string }>();
+	await Promise.all(
+		input.entries.map(async (entry) => {
+			let owner: { id: string; name: string; limit?: number };
+			let query: SpendQuery;
+			const gateway = gatewayForModelRef(input.providers, entry.ref);
+			if (gateway) {
+				owner = {
+					id: gateway.id,
+					name: gateway.provider.name,
+					limit: gateway.provider.monthlySpendLimitUsd,
+				};
+				query = {
+					provider: "tenant",
+					providerResource: null,
+					gatewayProviderId: gateway.id,
+				};
+			} else if (
+				entry.provider === "aws-bedrock" ||
+				entry.provider === "azure-openai" ||
+				entry.provider === "anthropic" ||
+				entry.provider === "openai" ||
+				(entry.provider === "workers-ai" && entry.modelId.startsWith("@cf/"))
+			) {
+				const found = providerKeyFor(input.providers, entry.provider);
+				const key = found?.provider.apiKey;
+				if (!found || !key) return;
+				const resource =
+					entry.provider === "aws-bedrock" || entry.provider === "workers-ai"
+						? key.accountId
+						: entry.provider === "azure-openai"
+							? azureKeyResource(key.endpoint)
+							: null;
+				owner = {
+					id: found.id,
+					name: found.provider.name,
+					limit: found.provider.monthlySpendLimitUsd,
+				};
+				query = {
+					provider: entry.provider,
+					providerResource: resource ?? null,
+				};
+			} else return;
+			if (owner.limit === undefined) return;
+			const costUsd = await spent(owner.id, query);
+			if (costUsd >= owner.limit)
+				blocked.set(entry.ref, {
+					detail: `${owner.name} reached its monthly spend limit of ${usd(owner.limit)}: ${usd(costUsd)} spent since ${since.slice(0, 10)}. An organization owner can raise or remove the limit on Settings > Providers.`,
+				});
+		}),
+	);
+	return blocked;
 }
 
 function allowedTiers(
@@ -237,6 +340,13 @@ export async function buildModelCatalogProjection(
 		// Null → the check reports `not_configured` instead of silently allowing
 		// every ref.
 		callerAuthorityModelRefs: null,
+		spendLimitReached: await providersOverSpendLimit({
+			db: input.db,
+			organizationId: input.organizationId,
+			providers,
+			entries: catalog.entries,
+			nowMs,
+		}),
 	}).map((model) =>
 		hiddenByOrganization.has(model.ref)
 			? { ...model, hiddenByOrganization: true }
