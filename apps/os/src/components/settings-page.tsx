@@ -865,7 +865,7 @@ function PersonalPreferences({
 				{state === "error" && (
 					<Alert variant="destructive">
 						<AlertTitle>Preferences were not saved</AlertTitle>
-						<AlertDescription>{(save.error as Error).message}</AlertDescription>
+						<AlertDescription>{errorMessage(save.error)}</AlertDescription>
 					</Alert>
 				)}
 

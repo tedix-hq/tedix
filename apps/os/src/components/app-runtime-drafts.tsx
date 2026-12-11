@@ -13,6 +13,7 @@ import { AppSharedDraftEditor } from "@/components/app-shared-draft-editor";
 import { AppRuntimeSandbox } from "@/components/app-runtime-panel";
 import { ProposalDiff } from "@/components/canvas-proposals";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { errorMessage } from "@/lib/orpc-error";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -523,7 +524,7 @@ function AppDraftCard({
 							? "This change is approved but not published yet"
 							: "Could not complete your decision"}
 					</AlertTitle>
-					<AlertDescription>{(error as Error).message}</AlertDescription>
+					<AlertDescription>{errorMessage(error)}</AlertDescription>
 				</Alert>
 			)}
 		</Surface>
