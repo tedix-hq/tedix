@@ -940,6 +940,28 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 		if (!record) throw new RpcError("NOT_FOUND", "Decision not found");
 		return record;
 	},
+	"memoryGraph/graph/similarDecisions": ({
+		decisionId,
+	}: {
+		decisionId: string;
+	}) => {
+		const [earlier, recent] = RATIONALES;
+		return {
+			decisions:
+				earlier && decisionId === recent?.id
+					? [
+							{
+								decisionId: earlier.id,
+								action: earlier.action,
+								rationale: earlier.rationale,
+								outcomeStatus: earlier.outcomeStatus,
+								confidence: earlier.confidence,
+								score: 0.1,
+							},
+						]
+					: [],
+		};
+	},
 	"knowledge/list": () => ({ entries: KNOWLEDGE }),
 	"memoryGraph/expertise": (input: { tediId?: string } | undefined) => ({
 		expertise: EXPERTISE.filter(

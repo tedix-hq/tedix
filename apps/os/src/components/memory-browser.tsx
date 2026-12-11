@@ -65,6 +65,7 @@ import { MemoryFactRevisions } from "./memory-fact-revisions";
 import { MemoryRelatedFacts, type RelatedFact } from "./memory-related-facts";
 import { ObservationEvidence } from "./memory-observations";
 import { MemoryRuleActions, MemoryRuleWriter } from "./memory-rule-editor";
+import { MemorySimilarDecisions } from "./memory-similar-decisions";
 
 type Row = MemoryTableRow & { details: ReactNode };
 
@@ -261,6 +262,7 @@ function decisionRow(record: RationaleRecord): Row {
 				<Text>Outcome: {record.outcomeStatus}</Text>
 				{record.outcome && <Text>{record.outcome}</Text>}
 				<MemoryCausalChain key={record.id} decisionId={record.id} />
+				<MemorySimilarDecisions decisionId={record.id} />
 				<Text weight="medium">Evidence</Text>
 				<pre className="whitespace-pre-wrap wrap-anywhere type-tedix-caption">
 					{JSON.stringify(record.evidence, null, 2)}
