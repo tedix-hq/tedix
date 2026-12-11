@@ -15,6 +15,7 @@ import {
 import { absoluteTime } from "@/lib/time";
 import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
 import { Badge } from "./kumo/badge";
+import { Button } from "./kumo/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./kumo/card";
 import { Link } from "./kumo/link";
 import { MetricGrid, MetricItem } from "./kumo/metric-grid";
@@ -28,6 +29,8 @@ import {
 } from "./kumo/table";
 import { RunnerThroughputPanel } from "./runner-throughput-panel";
 import { Text } from "./kumo/text";
+
+const EVENT_PAGE = 40;
 
 type SupervisorEvent = {
 	id: string;
@@ -234,6 +237,8 @@ function reporting(reports: DispatcherHealthReport[], now: number) {
 export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 	useOsFormattingPreferences();
 	const [now, setNow] = useState(Date.now);
+	const [eventLimit, setEventLimit] = useState(EVENT_PAGE);
+	const [eventType, setEventType] = useState<string | null>(null);
 	const day = new Date(now);
 	day.setHours(0, 0, 0, 0);
 	const health = useQuery(dispatcherHealthQueryOptions());
@@ -491,6 +496,12 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 		});
 	}
 	events.sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+	const eventTypes = [...new Set(events.map(({ label }) => label))].sort();
+	const shownType =
+		eventType && eventTypes.includes(eventType) ? eventType : null;
+	const filteredEvents = shownType
+		? events.filter(({ label }) => label === shownType)
+		: events;
 	const inboxCount = (page?: { data: unknown[]; hasMore: boolean }) =>
 		page ? `${page.data.length}${page.hasMore ? "+" : ""}` : "—";
 	const accepted = backlog.data?.pagination.total;
@@ -622,7 +633,7 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 				title="Recent events"
 				columns={["Time", "Event", "Details"]}
 				empty="No recent events reported."
-				rows={events.slice(0, 40).map((event) => ({
+				rows={filteredEvents.slice(0, eventLimit).map((event) => ({
 					id: event.id,
 					cells: [
 						<time dateTime={event.at}>{absoluteTime(event.at)}</time>,
@@ -637,6 +648,40 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 					],
 				}))}
 			/>
+			{(eventTypes.length > 1 || filteredEvents.length > eventLimit) && (
+				<div className="flex flex-wrap items-center gap-2">
+					{eventTypes.length > 1 && (
+						<>
+							<Text as="span" tone="secondary" role="caption">
+								Event type
+							</Text>
+							{[null, ...eventTypes].map((type) => (
+								<Button
+									key={type ?? "all"}
+									size="sm"
+									variant={type === shownType ? "default" : "outline"}
+									aria-pressed={type === shownType}
+									onClick={() => {
+										setEventType(type);
+										setEventLimit(EVENT_PAGE);
+									}}
+								>
+									{type ?? "All"}
+								</Button>
+							))}
+						</>
+					)}
+					{filteredEvents.length > eventLimit && (
+						<Button
+							size="sm"
+							variant="secondary"
+							onClick={() => setEventLimit((limit) => limit + EVENT_PAGE)}
+						>
+							Show more ({filteredEvents.length - eventLimit} older)
+						</Button>
+					)}
+				</div>
+			)}
 		</PageShell>
 	);
 }
