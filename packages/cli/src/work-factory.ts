@@ -10,6 +10,7 @@ import {
 	getWorkItem,
 } from "./work-queries";
 import type { WorkContext } from "./work";
+import { agentTraits } from "./agent-traits";
 
 interface StructuredFactoryVerb {
 	tool: string;
@@ -334,7 +335,8 @@ export async function workStructuredFactory(
 			? input.executor
 			: undefined;
 		const embedded =
-			embeddedExecutor?.type === "tedi" &&
+			typeof embeddedExecutor?.type === "string" &&
+			agentTraits(embeddedExecutor.type).executorIdIsTedi &&
 			typeof embeddedExecutor.id === "string"
 				? embeddedExecutor.id
 				: undefined;

@@ -12,8 +12,5 @@
 	"packages/cli/src/lane-executor-probe.ts": [
 		"executorBinary > executor === \"antigravity\" @ /Program.body[executorBinary]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
 		"executorBinary > executor === \"cursor\" @ /Program.body[executorBinary]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test"
-	],
-	"packages/cli/src/work-factory.ts": [
-		"workStructuredFactory > embedded > embeddedExecutor?.type === \"tedi\" @ /Program.body[workStructuredFactory]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.consequent(verb === \"clusters\")/BlockStatement.body/VariableDeclaration.declarations[embedded]/VariableDeclarator.init/ConditionalExpression.test/LogicalExpression.left"
 	]
 }

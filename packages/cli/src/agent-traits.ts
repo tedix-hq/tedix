@@ -151,6 +151,8 @@ export interface AgentTraits {
 	plainTextStdout: boolean;
 	/** Runs the turn remotely so the local wrapper cannot cancel it on stall. */
 	remoteTurn: boolean;
+	/** An executor reference of this agent carries a tedi id. */
+	executorIdIsTedi: boolean;
 	/** Emits the final message as a fallback step when no message step was logged. */
 	emitFinalMessageStep: boolean;
 	/** Assignment only matches local lanes when executorType is external_agent. */
@@ -317,6 +319,7 @@ const DEFAULTS: AgentTraits = {
 	stepLogAdvancesStall: false,
 	plainTextStdout: false,
 	remoteTurn: false,
+	executorIdIsTedi: false,
 	emitFinalMessageStep: false,
 	requiresExternalAgentAssignment: false,
 	keepsAssignment: false,
@@ -606,6 +609,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		stepLogAdvancesStall: true,
 		plainTextStdout: true,
 		remoteTurn: true,
+		executorIdIsTedi: true,
 		emitFinalMessageStep: true,
 		requiresExternalAgentAssignment: true,
 		keepsAssignment: true,
