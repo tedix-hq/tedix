@@ -629,7 +629,18 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 						<Link href={`/work/items/${row.workItem.id}`}>
 							{row.workItem.title}
 						</Link>,
-						row.machine ?? "—",
+						row.machine ? (
+							<Link
+								href={`/computers#computer-${row.reporterId ?? row.machine}`}
+							>
+								{row.machine}
+							</Link>
+						) : (
+							"—"
+						),
+						formatDurationMs(
+							Math.max(0, now - Date.parse(row.attempt.startedAt)),
+						) ?? "—",
 						row.provider ?? row.executor ?? "—",
 						row.model ?? "—",
 						[row.decider, row.estimate].filter(Boolean).join(" · ") || "—",
