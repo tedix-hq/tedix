@@ -37,8 +37,6 @@ export function buildQuery(args: string[], now = Date.now()) {
 		);
 	if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
 		throw new Error("--limit must be an integer from 1 to 1000.");
-	if (values.gateway && values.needle)
-		throw new Error("Choose --gateway or --needle.");
 	const filters = [];
 	for (const [key, value] of [
 		["$metadata.service", values.service],
@@ -46,7 +44,7 @@ export function buildQuery(args: string[], now = Date.now()) {
 	] as const) {
 		if (value) filters.push({ key, value, operation: "eq", type: "string" });
 	}
-	return {
+	const query = {
 		queryId: "local-worker-logs",
 		view: "events",
 		preview: true,
@@ -65,6 +63,20 @@ export function buildQuery(args: string[], now = Date.now()) {
 				: {}),
 		},
 	};
+	// Cloudflare accepts one full-text needle per query.
+	return { query, gatewayText: values.gateway ? values.needle : undefined };
+}
+
+export function filterGatewayEvents<T>(events: T[], text: string | undefined) {
+	if (!text) return events;
+	const needle = text.toLowerCase();
+	const matches = (value: unknown): boolean => {
+		if (typeof value === "string") return value.toLowerCase().includes(needle);
+		if (value && typeof value === "object")
+			return Object.values(value).some(matches);
+		return false;
+	};
+	return events.filter(matches);
 }
 
 type LogEvent = {
@@ -175,7 +187,7 @@ if (import.meta.main) {
 			console.log(usage);
 			process.exit(0);
 		}
-		const query = buildQuery(Bun.argv.slice(2));
+		const { query, gatewayText } = buildQuery(Bun.argv.slice(2));
 		const child = Bun.spawn(
 			["cf", "o11y", "telemetry", "query", "--body", JSON.stringify(query)],
 			{
@@ -195,9 +207,13 @@ if (import.meta.main) {
 			!Array.isArray(result.events?.events)
 		)
 			throw new Error("cf did not return a completed events query.");
-		for (const event of result.events.events) console.log(compactRow(event));
+		const events = filterGatewayEvents<LogEvent>(
+			result.events.events,
+			gatewayText,
+		);
+		for (const event of events) console.log(compactRow(event));
 		console.error(
-			`${result.events.events.length} events; ${new Date(query.timeframe.from).toISOString()} to ${new Date(query.timeframe.to).toISOString()}`,
+			`${events.length} events; ${new Date(query.timeframe.from).toISOString()} to ${new Date(query.timeframe.to).toISOString()}`,
 		);
 		if (result.events.events.length >= query.limit)
 			console.error(
