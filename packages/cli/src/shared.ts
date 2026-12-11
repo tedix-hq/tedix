@@ -264,6 +264,8 @@ export interface CliOptions {
 	factoryMaxProposals?: string;
 	factoryWorkspaceId?: string;
 	factoryDryRun?: boolean;
+	outputWorkspaceId?: string;
+	outputKind?: string;
 	// `tedix agent start` immutable executor/session provenance.
 	agentKey?: string;
 	agentDisplayName?: string;

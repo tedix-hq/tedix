@@ -84,6 +84,7 @@ export const GLOBAL_OPTIONS: readonly string[] = [
 
 const commandOptions: Record<string, string[]> = {
 	usage: ["--period", "--tedi", "--source", "--model"],
+	output: ["--kind"],
 	deck: ["--until"],
 	events: ["--yes"],
 	roles: ["--yes"],
@@ -197,7 +198,9 @@ export function parseOptions(argv: string[]): {
 			args.splice(index, 1, arg, value);
 		}
 		const consumed =
-			parseWorkOption(args, index, options) ??
+			(command === "output" && arg === "--kind"
+				? undefined
+				: parseWorkOption(args, index, options)) ??
 			parseFlowOption(args, index, options) ??
 			parseFactoryOption(args, index, options) ??
 			parseAgentOption(args, index, options) ??
@@ -453,8 +456,17 @@ export function parseOptions(argv: string[]): {
 				options.json = true;
 				break;
 			case "-w":
-			case "--workspace":
 				options.workspace = requireValue(arg, args[++index]);
+				break;
+			case "--workspace": {
+				const value = requireValue(arg, args[++index]);
+				// For output commands this flag selects the resource, while -w selects the login profile.
+				if (command === "output") options.outputWorkspaceId = value;
+				else options.workspace = value;
+				break;
+			}
+			case "--kind":
+				options.outputKind = requireValue(arg, args[++index]);
 				break;
 			case "--all":
 				// `tedix logout --all` clears every stored workspace.

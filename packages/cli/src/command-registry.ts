@@ -43,6 +43,7 @@ import { auditUsage } from "./audit";
 import { residencyUsage } from "./residency";
 import { growthUsage } from "./growth";
 import { connectionsUsage } from "./connections";
+import { outputUsage } from "./output";
 import { harnessUsage } from "./harness";
 import { orgUsageHelp } from "./org-usage";
 import { poppyUsage } from "./poppy";
@@ -420,6 +421,15 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		mutability: "read",
 		output: HUMAN_JSON,
 		help: connectionsUsage,
+	},
+	{
+		name: "output",
+		argHint: "list --workspace <id>",
+		surface: "gateway-recipe",
+		summary: "List Outputs in a Tedix OS workspace",
+		mutability: "read",
+		output: HUMAN_JSON,
+		help: outputUsage,
 	},
 	{
 		name: "growth",

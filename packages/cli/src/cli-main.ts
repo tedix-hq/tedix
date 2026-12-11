@@ -148,6 +148,7 @@ import { runGrowthCommand } from "./growth";
 import { runHarnessCommand } from "./harness";
 import { runOrgUsageCommand } from "./org-usage";
 import { runConnectionsCommand } from "./connections";
+import { listWorkspaceOutputs, parseOutputListRequest } from "./output";
 import { runObserverCommand } from "./repository-observer";
 import { resolvePublicCliWorkspace } from "./workspace-resolver";
 
@@ -263,6 +264,8 @@ export async function main() {
 	// Validate before any login work so a usage error never touches credentials.
 	if (supervisorActivity && options.positionals?.length !== 1)
 		throw new Error("Usage: tedix supervise activity [--json]");
+	const outputListRequest =
+		command === "output" ? parseOutputListRequest(options) : undefined;
 	const mcpRequest =
 		command === "mcp"
 			? parseMcpCallRequest({
@@ -1770,6 +1773,10 @@ export async function main() {
 				json: options.json,
 				positionals: options.positionals ?? [],
 			});
+			return;
+		}
+		if (outputListRequest) {
+			console.log(await listWorkspaceOutputs(client, outputListRequest));
 			return;
 		}
 		if (command === "growth") {
