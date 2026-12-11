@@ -149,7 +149,7 @@ import {
 	verifiedActiveWorkActor,
 } from "./work-items-principal";
 import {
-	requireOwnerAdminWorkItemAuthor,
+	requireOwnerAdminWorkReader,
 	rethrowWorkControlError,
 } from "./work-items/policy-helpers";
 
@@ -1511,7 +1511,11 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 		});
 		if (!request)
 			throw createError(ErrorCodes.NOT_FOUND, "Work interaction not found");
-		const actor = await verifiedActiveWorkActor(context, orgId);
+		const actor = await verifiedActiveWorkActor(
+			context,
+			orgId,
+			"Reading a Work request",
+		);
 		const isTarget = await answersAsTarget(context.db, orgId, request, actor);
 		const isCreator =
 			request.creatorType === actor.type && request.creatorId === actor.id;
@@ -1528,10 +1532,10 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 					ErrorCodes.FORBIDDEN,
 					"Session questions are private to their participants",
 				);
-			await requireOwnerAdminWorkItemAuthor(
+			await requireOwnerAdminWorkReader(
 				context,
 				orgId,
-				"Work interaction audit detail",
+				"another participant's Work request",
 			);
 		}
 		const pilot = organizationInteractionPilot(context.env, request);
@@ -2114,11 +2118,7 @@ const listOutboxProcedure = readOs.listOutbox.handler(
 const listAuditProcedure = readOs.listAudit.handler(
 	async ({ input, context }) => {
 		const orgId = requireOrgId(context);
-		await requireOwnerAdminWorkItemAuthor(
-			context,
-			orgId,
-			"Work interaction audit",
-		);
+		await requireOwnerAdminWorkReader(context, orgId, "the Work request audit");
 		const observedAt = new Date().toISOString();
 		const page = await listWorkInteractionInbox(context.db, {
 			orgId,

@@ -81,6 +81,29 @@ export async function requireOwnerAdminWorkItemAuthor(
 }
 
 /**
+ * Read counterpart of `requireOwnerAdminWorkItemAuthor` for owner/admin-only
+ * audit views: the same membership rule, with refusals that name the read.
+ */
+export async function requireOwnerAdminWorkReader(
+	context: BaseContext,
+	orgId: string,
+	view: string,
+): Promise<string> {
+	const membership = await verifiedActiveUserMembership(
+		context,
+		orgId,
+		"owner/admin",
+		`Reading ${view}`,
+	);
+	if (membership.role !== "owner" && membership.role !== "admin")
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			`Reading ${view} requires a current active organization owner or admin membership`,
+		);
+	return membership.userId;
+}
+
+/**
  * `metadata.laneExecution` sets a Work Item's attempt, delegation and budget
  * limits, which admission trusts. Only a directly signed-in owner or admin may
  * supply it, and only as a valid policy; an agent acting through an owner's

@@ -188,10 +188,15 @@ export type VerifiedActiveWorkActor =
 			externalSessionKey: string;
 	  };
 
+/**
+ * `purpose` names the operation in refusals: "Work mutation" by default; a
+ * read passes its own name so a denied read is not reported as a write.
+ */
 export async function verifiedActiveUserMembership(
 	context: BaseContext,
 	orgId: string,
 	requirement = "active",
+	purpose = "Work mutation",
 ) {
 	const subject =
 		context.authType === "user" && typeof context.user?.sub === "string"
@@ -200,7 +205,7 @@ export async function verifiedActiveUserMembership(
 	if (!subject)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			`Work mutation requires an authenticated ${requirement} user principal`,
+			`${purpose} requires an authenticated ${requirement} user principal`,
 		);
 	const membership = await getRequestOrganizationMembership(
 		context,
@@ -215,7 +220,7 @@ export async function verifiedActiveUserMembership(
 	)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"Work mutation requires a canonical active organization user identity",
+			`${purpose} requires a canonical active organization user identity`,
 		);
 	return membership as typeof membership & { userId: string };
 }
@@ -228,6 +233,7 @@ export async function verifiedActiveUserMembership(
 export async function verifiedActiveWorkActor(
 	context: BaseContext,
 	orgId: string,
+	purpose = "Work mutation",
 ): Promise<VerifiedActiveWorkActor> {
 	const external = await verifiedExternalAgent(context, orgId);
 	if (external) {
@@ -243,12 +249,17 @@ export async function verifiedActiveWorkActor(
 		return { type: "tedi", id: context.tediId };
 	}
 	if (context.authType === "user" && typeof context.user?.sub === "string") {
-		const membership = await verifiedActiveUserMembership(context, orgId);
+		const membership = await verifiedActiveUserMembership(
+			context,
+			orgId,
+			"active",
+			purpose,
+		);
 		return { type: "user", id: membership.userId };
 	}
 	throw createError(
 		ErrorCodes.FORBIDDEN,
-		"Work mutation requires an active user, tedi, or external-agent credential",
+		`${purpose} requires an active user, tedi, or external-agent credential`,
 	);
 }
 

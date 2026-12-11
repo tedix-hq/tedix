@@ -34,7 +34,7 @@ import {
 import { verifiedActiveWorkActor } from "./work-items-principal";
 import {
 	assertWorkItemAccess,
-	requireOwnerAdminWorkItemAuthor,
+	requireOwnerAdminWorkReader,
 	rethrowWorkControlError,
 } from "./work-items/policy-helpers";
 
@@ -403,10 +403,10 @@ const listAuditProcedure = readOs.listAudit.handler(
 	async ({ input, context }) => {
 		const observedAt = new Date().toISOString();
 		const orgId = requireOrgId(context);
-		await requireOwnerAdminWorkItemAuthor(
+		await requireOwnerAdminWorkReader(
 			context,
 			orgId,
-			"Work approval audit",
+			"the Work approval audit",
 		);
 		const page = await listWorkApprovalInbox(context.db, {
 			orgId,
