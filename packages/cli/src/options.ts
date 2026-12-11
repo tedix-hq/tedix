@@ -507,6 +507,13 @@ export function parseOptions(argv: string[]): {
 	const parsedCommand = command ?? "chat";
 	if (
 		parsedCommand !== "usage" &&
+		!(
+			parsedCommand === "apps" &&
+			options.usagePeriod !== undefined &&
+			[options.usageTedi, options.usageSource, options.usageModel].every(
+				(value) => value === undefined,
+			)
+		) &&
 		[
 			options.usagePeriod,
 			options.usageTedi,

@@ -1,6 +1,7 @@
 import { attentionUsage } from "./attention";
 import { capabilitiesUsage } from "./capabilities";
 import { machinesUsage } from "./machines";
+import { appsUsage } from "./apps-stats";
 import { membersUsage } from "./members";
 import { rulesUsage } from "./rules";
 import { providerEventsUsage } from "./provider-events";
@@ -409,6 +410,15 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		approval: "explicit",
 		output: HUMAN_JSON,
 		help: growthUsage,
+	},
+	{
+		name: "apps",
+		argHint: "stats <app>",
+		surface: "gateway-recipe",
+		summary: "Show calls and errors per tool for an app",
+		mutability: "read",
+		output: HUMAN_JSON,
+		help: appsUsage,
 	},
 	{
 		name: "usage",

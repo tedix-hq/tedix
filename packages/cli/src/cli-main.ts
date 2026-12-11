@@ -3,6 +3,7 @@ import { migrateExternalAgentStore } from "./external-agent-store";
 import { runAttentionCommand } from "./attention";
 import { runCapabilitiesCommand } from "./capabilities";
 import { runMachinesCommand } from "./machines";
+import { runAppsCommand } from "./apps-stats";
 import { runMembersCommand } from "./members";
 import { runRulesCommand } from "./rules";
 import { runProviderEventsCommand } from "./provider-events";
@@ -1744,6 +1745,15 @@ export async function main() {
 				positionals: options.positionals ?? [],
 				limit: options.limit,
 			});
+			return;
+		}
+		if (command === "apps") {
+			console.log(
+				await runAppsCommand(client, options.positionals ?? [], {
+					json: options.json,
+					period: options.usagePeriod,
+				}),
+			);
 			return;
 		}
 		if (command === "usage") {
