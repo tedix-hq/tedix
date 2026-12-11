@@ -6,6 +6,7 @@ import type {
 	HarnessSubjectEvalRun,
 } from "@tedix/api-contract/schemas/harness-version";
 import { DEFAULT_EVAL_LANE } from "@tedix/api-contract/schemas/harness-version";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { and, desc, eq, getColumns, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
@@ -25,8 +26,10 @@ import { optionalJsonObject } from "./persistence-json";
 import type { HarnessSubjectRef } from "./subjects";
 import { effectiveKernelEvalRows } from "./effective-kernel-evals";
 
+// Core Postgres stores these columns as jsonb, which reorders object keys, so
+// compare key-order-insensitively or every write reads back as a conflict.
 function sameJson(left: unknown, right: unknown): boolean {
-	return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+	return stableStringify(left ?? null) === stableStringify(right ?? null);
 }
 
 /**

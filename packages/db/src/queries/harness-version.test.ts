@@ -243,6 +243,22 @@ describe("harness eval ownership boundary", () => {
 		).toEqual({ count: 1 });
 	});
 
+	it("accepts a write whose JSON reads back with jsonb key order", async () => {
+		const { db, sqlite } = ownershipFixture();
+		const result = evalResult({
+			harnessVersionId: "hv-1",
+			tediId: "tedi-1",
+			orgId: "org-1",
+			metadata: { runId: "r-1", outcome: "completed", source: "live-turn" },
+		});
+		expect(await recordEvalResult(db, result)).toBe(true);
+		// Postgres jsonb returns keys sorted by length, not insertion order.
+		sqlite.exec(
+			`UPDATE harness_eval_results SET metadata = '{"runId":"r-1","source":"live-turn","outcome":"completed"}'`,
+		);
+		expect(await recordEvalResult(db, result)).toBe(true);
+	});
+
 	it("rejects an eval-run retry whose unpersisted score changed", async () => {
 		const { db, sqlite } = ownershipFixture();
 		expect(await recordEvalRun(db, evalRun())).toBe(true);
