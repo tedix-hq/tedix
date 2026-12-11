@@ -11,6 +11,7 @@ import {
 	WorkItemClassSchema,
 	WorkExecutorSchema,
 	ListWorkCliProjectionResultSchema,
+	WorkGraphHealthReportSchema,
 	localWorkExecutorReference,
 	workExecutorReference,
 	type WorkExecutorReference,
@@ -190,6 +191,63 @@ export function projectArg(project?: string): Record<string, unknown> {
 		throw new Error("--project requires the canonical project UUID");
 	}
 	return { projectId: value };
+}
+
+export async function workHealth(
+	ctx: WorkContext,
+	id: string,
+): Promise<number> {
+	if (id) throw new Error("Usage: tedix work health [--project <id>] [--json]");
+	const call = await boardCall(
+		ctx,
+		"work.get_work_graph_health",
+		projectArg(ctx.work.project),
+	);
+	if (call.error)
+		return fail(
+			ctx,
+			call.error,
+			`Could not read Work graph health: ${call.error.message}`,
+		);
+	const parsed = WorkGraphHealthReportSchema.safeParse(call.value);
+	if (!parsed.success) {
+		const message = "The Work graph health report was malformed.";
+		return fail(ctx, { message }, message);
+	}
+	const report = parsed.data;
+	return ok(ctx, call.value, () => {
+		const scope = report.projectId
+			? `project ${report.projectId}`
+			: "the organization";
+		const lines = [
+			`Work graph health for ${scope} (scanned ${report.scannedCount} Work Items)`,
+		];
+		for (const cluster of report.duplicates) {
+			lines.push(
+				`- Possible duplicates for "${cluster.normalizedTitle}": ${cluster.duplicateWorkItemIds.join(", ")} (matches ${cluster.canonicalWorkItemId})`,
+			);
+		}
+		for (const item of report.idleAccepted) {
+			lines.push(
+				`- Accepted Work has been idle for ${item.idleDays} days: ${item.title} (${item.workItemId})`,
+			);
+		}
+		for (const item of report.naming) {
+			lines.push(`- Check Work ${item.workItemId}: ${item.detail}`);
+		}
+		for (const attempt of report.expiredAttempts) {
+			const expiry = attempt.expiresAt
+				? ` (lease ended ${attempt.expiresAt})`
+				: "";
+			lines.push(
+				`- Work ${attempt.workItemId} has an expired attempt ${attempt.attemptId}${expiry}.`,
+			);
+		}
+		if (lines.length === 1) lines.push("No findings in the scanned Work.");
+		if (Object.values(report.truncated).some(Boolean))
+			lines.push("The scan reached a limit. There may be more findings.");
+		console.log(stripControlChars(lines.join("\n")));
+	});
 }
 
 /** The owning read enforces organization access; a child stays in its parent's project. */

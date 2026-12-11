@@ -1436,6 +1436,9 @@ describe("oRPC tool projection sync", () => {
 		expect(byToolId.get("get_work_graph_health")?.annotations).toMatchObject({
 			readOnlyHint: true,
 		});
+		expect(byToolId.get("get_work_graph_health")?.config).toMatchObject({
+			nativeDirect: true,
+		});
 		expect(byToolId.get("run_work_graph_steward")?.annotations).toMatchObject({
 			readOnlyHint: false,
 			destructiveHint: true,

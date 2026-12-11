@@ -312,6 +312,87 @@ test("work activity follows history pages until it reaches the requested hour", 
 	]);
 });
 
+test("work health prints project findings and preserves the report in JSON", async () => {
+	const project = "55555555-5555-4555-8555-555555555555";
+	const report = {
+		orgId: TEST_ORG,
+		projectId: project,
+		generatedAt: "2026-10-07T12:00:00Z",
+		idleThresholdDays: 14,
+		dupThreshold: 0.85,
+		scannedCount: 20,
+		duplicates: [
+			{
+				canonicalWorkItemId: ITEM,
+				duplicateWorkItemIds: ["another-work-item"],
+				workItemIds: [ITEM, "another-work-item"],
+				normalizedTitle: "repair the import",
+				method: "exact",
+				suggestedAction: "link_duplicates",
+			},
+		],
+		idleAccepted: [
+			{
+				workItemId: ITEM,
+				title: "Repair the import",
+				disposition: "accepted",
+				readiness: "ready",
+				lastActivityAt: "2026-09-17T12:00:00Z",
+				idleDays: 20,
+				suggestedAction: "review_idle",
+			},
+		],
+		naming: [
+			{
+				workItemId: ITEM,
+				issue: "orphan_project",
+				detail: "The project could not be found.",
+				suggestedAction: "flag",
+			},
+		],
+		expiredAttempts: [
+			{
+				workItemId: ITEM,
+				attemptId: ATTEMPT,
+				executorType: "external_agent",
+				executorId: "test-agent",
+				executorSessionId: null,
+				expiresAt: null,
+				suggestedAction: "flag",
+			},
+		],
+		counts: {
+			duplicateClusters: 1,
+			duplicateItems: 2,
+			idleAccepted: 1,
+			naming: 1,
+			expiredAttempts: 1,
+		},
+		truncated: { scan: true, idleAccepted: false, expiredAttempts: false },
+	};
+	const { options } = parseOptions(["work", "health", "--project", project]);
+	const fixture = makeContext(
+		{ project: options.workProject },
+		undefined,
+		() => report,
+		{ json: false },
+	);
+	const human = await capture("health", fixture.ctx);
+	expect(human.code).toBe(0);
+	expect(fixture.sources).toEqual([
+		`work.get_work_graph_health(${JSON.stringify({ projectId: project })})`,
+	]);
+	const summary = human.out.join("\n");
+	expect(summary).toContain("Possible duplicates");
+	expect(summary).toContain("idle for 20 days");
+	expect(summary).toContain("The project could not be found.");
+	expect(summary).toContain(`expired attempt ${ATTEMPT}`);
+	expect(summary).toContain("There may be more findings.");
+	const json = await capture("health", { ...fixture.ctx, json: true });
+	expect(json.code).toBe(0);
+	expect(JSON.parse(json.out.join("\n"))).toEqual(report);
+});
+
 test("work find sends search words to the resolve projection", async () => {
 	const query = "resource pools requirements reservations";
 	const { ctx, nativeCalls } = makeContext({}, undefined, () => ({

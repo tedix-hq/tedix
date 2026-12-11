@@ -40,6 +40,7 @@ import {
 	workList,
 	workPortfolio,
 	workActivity,
+	workHealth,
 	workCreate,
 	workReadiness,
 	workContext,
@@ -334,6 +335,7 @@ Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
            · find <query> [--project <id>] [--disposition <value>] [--kind <kind>] [--limit <n>]
            · portfolio [--json] (health and open and ready Work counts by area)
            · get <id> · context <id>
+           · health [--project <id>] [--json] (show Work graph findings)
            In a terminal, list and find shorten titles to fit the width; piped output keeps
            them whole.
            Each accepted row shows its readiness, the same check runners use: ready, or why it
@@ -483,6 +485,7 @@ const VERBS: Record<string, VerbHandler> = {
 	list: (ctx, id) => workList(ctx, id),
 	portfolio: (ctx, id) => workPortfolio(ctx, id),
 	activity: (ctx, id) => workActivity(ctx, id),
+	health: (ctx, id) => workHealth(ctx, id),
 	find: (ctx, id, text) => workFind(ctx, text ? `${id} ${text}` : id),
 	create: (ctx, id, text) => workCreate(ctx, text ? `${id} ${text}` : id),
 	accept: (ctx, id) => workAccept(ctx, id),

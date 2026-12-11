@@ -237,6 +237,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	get_work_admission_specification: "workItems/getAdmissionSpecification",
 	get_work_case: "workItems/getCase",
 	get_work_fleet_control_tower: "workFleet/getControlTower",
+	get_work_graph_health: "workItems/getWorkGraphHealth",
 	get_work_interaction: "workInteractions/get",
 	get_work_item_checkpoint: "workItems/getCheckpointProjection",
 	get_work_item_readiness: "workItems/getReadiness",
