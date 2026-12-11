@@ -40,6 +40,7 @@ export type McpEventType =
 	| "resource_read" // Resource accessed (widget load)
 	| "auth_validation" // External-agent authority validation availability/latency
 	| "auth_audience" // M2M token audience versus the MCP resource (measurement only)
+	| "auth_challenge" // Anonymous 401 that starts OAuth sign-in
 	| "access_denied"; // Pre-dispatch security decision
 
 /**

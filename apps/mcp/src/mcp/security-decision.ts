@@ -45,15 +45,25 @@ const UNRECORDED_EDGE_REFUSALS: ReadonlySet<McpAccessDenialReason> = new Set([
 	"rate_limited",
 ]);
 
+/**
+ * An anonymous 401 is the OAuth challenge (RFC 9728) that starts sign-in:
+ * clients send initialize, server/discover or notifications/* before they
+ * hold a token. It is routine discovery, not a denied permission.
+ */
+function isAnonymousAuthChallenge(
+	reason: McpAccessDenialReason,
+	hasVerifiedCaller: boolean,
+): boolean {
+	return reason === "authentication_required" && !hasVerifiedCaller;
+}
+
 function shouldAuditMcpAccessDenial(
 	reason: McpAccessDenialReason,
 	hasVerifiedCaller: boolean,
 ): boolean {
-	// Throttled requests must not cost a D1 audit or external-agent write, and
-	// anonymous OAuth 401 challenges (RFC 9728) are routine preflight discovery.
+	// Throttled requests must not cost a D1 audit or external-agent write.
 	if (reason === "rate_limited") return false;
-	if (reason === "authentication_required" && !hasVerifiedCaller) return false;
-	return true;
+	return !isAnonymousAuthChallenge(reason, hasVerifiedCaller);
 }
 
 const SAFE_OPERATION_ID = /^[A-Za-z0-9_.:/-]{1,200}$/;
@@ -181,7 +191,9 @@ export async function recordMcpAccessDenial(input: {
 	const callerFields = buildCallerTelemetryFields(callerIdentity);
 	const event: McpEvent = {
 		timestamp: new Date().toISOString(),
-		eventType: "access_denied",
+		eventType: isAnonymousAuthChallenge(reason, Boolean(callerIdentity))
+			? "auth_challenge"
+			: "access_denied",
 		appId: resolvedApp.app.id,
 		appSlug: resolvedApp.app.slug,
 		organizationId: resolvedApp.app.organizationId,

@@ -2314,7 +2314,14 @@ async function fetchWithCorrelation(
 		traceId,
 		false,
 	);
-	if (response.status >= 400)
+	// A 401 to a request with no credential is the OAuth challenge that starts
+	// sign-in, not a failure.
+	const anonymousAuthChallenge =
+		response.status === 401 &&
+		!request.headers.has("Authorization") &&
+		!request.headers.has("X-API-Key") &&
+		!isServiceBinding(request.headers);
+	if (response.status >= 400 && !anonymousAuthChallenge)
 		console.warn("[MCP] request failed", {
 			event: "tedix.mcp.error",
 			traceId: response.headers.get("X-Tedix-Trace-Id"),
