@@ -9,6 +9,7 @@ import { attentionContract } from "@tedix/api-contract/contracts/attention";
 import { agentTurnTriageContract } from "@tedix/api-contract/contracts/agent-turn-triage";
 import { machinesContract } from "@tedix/api-contract/contracts/machines";
 import { capabilitiesContract } from "@tedix/api-contract/contracts/capabilities";
+import { memoryGraphContract } from "@tedix/api-contract/contracts/memory-graph";
 import { workFleetContract } from "@tedix/api-contract/contracts/work-fleet";
 import { workSchedulerContract } from "@tedix/api-contract/contracts/work-scheduler";
 import { membersContract } from "@tedix/api-contract/contracts/members";
@@ -30,6 +31,10 @@ const contracts = {
 	agentTurnTriage: agentTurnTriageContract,
 	machines: machinesContract,
 	capabilities: capabilitiesContract,
+	memoryGraph: {
+		listDomains: memoryGraphContract.listDomains,
+		healthFindings: memoryGraphContract.healthFindings,
+	},
 	workFleet: workFleetContract,
 	workScheduler: workSchedulerContract,
 	providerEvents: providerEventsContract,

@@ -1,5 +1,6 @@
 import { attentionUsage } from "./attention";
 import { capabilitiesUsage } from "./capabilities";
+import { memoryUsage } from "./memory";
 import { machinesUsage } from "./machines";
 import { appsUsage } from "./apps-stats";
 import { membersUsage } from "./members";
@@ -134,6 +135,15 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		mutability: "read",
 		output: HUMAN_JSON,
 		help: capabilitiesUsage,
+	},
+	{
+		name: "memory",
+		argHint: "<domains|health>",
+		surface: "gateway-direct",
+		summary: "List memory domains and see Brain health findings",
+		mutability: "read",
+		output: HUMAN_JSON,
+		help: memoryUsage,
 	},
 	{
 		name: "machines",

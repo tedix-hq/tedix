@@ -1,0 +1,144 @@
+import { expect, test } from "bun:test";
+import { readMemory } from "./memory";
+import type { NativeToolContext } from "./work";
+
+function fixture(
+	verb: string,
+	tool: string,
+	endpoint: string,
+	response: unknown,
+) {
+	const descriptor = (name: string, endpoint: string) => ({
+		name,
+		endpoint,
+		toolRowId: name,
+		eligible: true,
+		authorized: true,
+		schemaFreshness: {
+			source: "orpc",
+			sourceRef: endpoint,
+			sourceHash: "fixture",
+			syncedAt: "2026-12-01T00:00:00Z",
+		},
+	});
+	const native = descriptor(`tedix__${tool}`, endpoint);
+	const row = {
+		callable: `memory.${tool}`,
+		authorized: true,
+		native,
+		schemaFreshness: native.schemaFreshness,
+		parameters: { type: "object", additionalProperties: false },
+		outputSchema: { type: "object" },
+	};
+	const client = {
+		getTimeoutMs: () => 10_000,
+		async callTool(name: string, input: unknown) {
+			switch (name) {
+				case "get_info":
+					return {
+						nativeContext: {
+							version: 1,
+							surface: "mcp-gateway",
+							appId: "app",
+							appSlug: "tedix",
+							organizationId: "fictional-orchard",
+							actor: { authType: "apiKey" },
+							nativeTransportAvailable: true,
+						},
+						nativeCatalog: {
+							status: "usable",
+							search: descriptor("search", "catalog/search"),
+							describe: descriptor("describe", "catalog/describe"),
+						},
+					};
+				case "search":
+					expect(input).toMatchObject({ namespace: "memory", query: tool });
+					return { results: [row] };
+				case "describe":
+					expect(input).toEqual({ callable: row.callable });
+					return row;
+				case native.name:
+					expect(input).toEqual({});
+					return response;
+				default:
+					throw new Error(`Unexpected tool ${name}`);
+			}
+		},
+	} as NativeToolContext["client"];
+	return {
+		client,
+		positionals: [verb],
+		workspace: "fixture",
+		mcpUrl: "https://mcp.tedix.test/mcp",
+	};
+}
+
+test("memory health reads Brain findings and preserves counts and sample evidence", async () => {
+	const report = {
+		checkedAt: "2026-12-01T00:00:00Z",
+		unusedDays: 90,
+		staleDays: 30,
+		orphanWindow: 200,
+		note: "Reads before tracking began may be missing.",
+		graphLayer: { configured: false },
+		findings: [
+			{
+				kind: "unused",
+				count: 500,
+				capped: true,
+				samples: [
+					{
+						factId: "fact-1",
+						tediId: null,
+						text: "The orchard opens in March.",
+						detail: "Last retrieved 100 days ago.",
+						confidence: 0.8,
+						source: null,
+						sourceUrl: null,
+						sourceSessionId: null,
+						reviewStatus: null,
+						createdAt: null,
+						lastVerifiedAt: null,
+						lastAccessedAt: null,
+					},
+				],
+			},
+			{ kind: "contradiction", count: 0, capped: false, samples: [] },
+		],
+	};
+	const ctx = fixture(
+		"health",
+		"health_findings",
+		"memoryGraph/healthFindings",
+		report,
+	);
+	expect(JSON.parse(await readMemory({ ...ctx, json: true }))).toEqual(report);
+	const display = await readMemory({ ...ctx, json: false });
+	expect(display).toContain("500+  Facts unused in the last 90 days");
+	expect(display).toContain("0  Facts that contradict another current fact");
+	expect(display).toContain("The orchard opens in March.");
+	expect(display).toContain("Last retrieved 100 days ago.");
+});
+
+test("memory domains reads the organization domain list", async () => {
+	const result = {
+		domains: [
+			{
+				id: "d1",
+				organizationId: "fictional-orchard",
+				name: "Orchard",
+				description: "Seasonal operations",
+			},
+		],
+	};
+	const ctx = fixture(
+		"domains",
+		"list_domains",
+		"memoryGraph/listDomains",
+		result,
+	);
+	expect(JSON.parse(await readMemory({ ...ctx, json: true }))).toEqual(result);
+	expect(await readMemory({ ...ctx, json: false })).toBe(
+		"Orchard  Seasonal operations",
+	);
+});
