@@ -300,7 +300,7 @@ await test("captured provider receipts remain with original reservation after re
 	await assert.rejects(
 		a.recordProviderUsage(
 			{ ...usage, totalTokens: 101 },
-			["original-tool"],
+			["unowned-tool"],
 			original,
 		),
 		/Conflicting/,
@@ -365,7 +365,7 @@ await test("receipt binding rejects absent reservations and conflicting tool ide
 	assert.equal(a.hasFault(), false);
 });
 
-await test("overlapping original receipts serialize conflict checks without replacing usage", async () => {
+await test("overlapping receipts for one provider attempt keep the first usage", async () => {
 	const f = fixture(),
 		a = f.create();
 	await a.begin("overlap");
@@ -376,7 +376,8 @@ await test("overlapping original receipts serialize conflict checks without repl
 		a.recordProviderUsage({ ...usage, totalTokens: 200 }, [], original),
 	]);
 	assert.equal(outcomes[0]?.status, "fulfilled");
-	assert.equal(outcomes[1]?.status, "rejected");
+	assert.equal(outcomes[1]?.status, "fulfilled");
+	await a.assertComplete();
 	assert.equal(
 		(await a.inspect("overlap")).attempts[0]?.usage?.totalTokens,
 		100,

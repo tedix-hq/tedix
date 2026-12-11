@@ -533,24 +533,33 @@ export class PiTurnAccounting {
 				if (value !== null && (!Number.isSafeInteger(value) || value < 0))
 					throw new Error("Invalid provider usage receipt");
 			if (attempt.phase === "completed") {
-				const usageChanged =
-					JSON.stringify(attempt.usage) !== JSON.stringify(usage);
 				const toolCallsChanged =
 					JSON.stringify([...(attempt.generatedToolCallIds ?? [])].sort()) !==
 					JSON.stringify(calls);
-				if (usageChanged || toolCallsChanged) {
+				if (toolCallsChanged) {
 					console.error({
 						event: "pi.inference_receipt_conflict",
 						runId,
 						attemptId,
 						boundRunId: this.runId,
-						usageChanged,
 						toolCallsChanged,
 					});
 					throw new Error("Conflicting inference receipt");
 				}
-			}
-			if (attempt.phase !== "completed") {
+				// A replay of this reservation keeps the first recorded usage.
+				// Still flush below in case the parent acknowledgement was lost.
+				const storedUsage = attempt.usage;
+				if (
+					storedUsage?.inputTokens !== usage.inputTokens ||
+					storedUsage?.outputTokens !== usage.outputTokens ||
+					storedUsage?.totalTokens !== usage.totalTokens
+				)
+					console.warn({
+						event: "pi.inference_receipt_usage_replayed",
+						runId,
+						attemptId,
+					});
+			} else {
 				if (attempt.phase === "unknown") attempt.acknowledged = false;
 				attempt.generatedToolCallIds = calls;
 				attempt.phase = "completed";
