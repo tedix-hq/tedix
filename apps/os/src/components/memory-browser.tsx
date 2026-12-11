@@ -6,7 +6,7 @@ import {
 	CollapsibleDefaultContent,
 } from "./kumo/collapsible";
 import { useQuery } from "@tanstack/react-query";
-import type { ComponentType, ReactNode } from "react";
+import { useState, type ComponentType, type ReactNode } from "react";
 import { RunLinkChip, type CardRunLinkProps } from "./chat-cards";
 import type { Fact } from "@tedix/api-contract/schemas/memory-graph";
 import { MemoryConsolidationSchema } from "@tedix/api-contract/schemas/memory-observations";
@@ -60,6 +60,7 @@ import {
 	MemoryHealthFindingsSection,
 } from "./memory-health-findings";
 import { MemoryFactRevisions } from "./memory-fact-revisions";
+import { MemoryRelatedFacts, type RelatedFact } from "./memory-related-facts";
 import { ObservationEvidence } from "./memory-observations";
 import { MemoryRuleActions, MemoryRuleWriter } from "./memory-rule-editor";
 
@@ -119,7 +120,13 @@ function Choice({
 	);
 }
 
-function FactDetails({ fact }: { fact: Fact }) {
+function FactDetails({
+	fact,
+	onWalk,
+}: {
+	fact: Fact;
+	onWalk: (fact: RelatedFact) => void;
+}) {
 	useOsFormattingPreferences();
 	const consolidated = MemoryConsolidationSchema.safeParse(
 		fact.metadata?.consolidation,
@@ -144,6 +151,7 @@ function FactDetails({ fact }: { fact: Fact }) {
 					? absoluteTime(fact.lastVerifiedAt)
 					: "Not recorded"}
 			</Text>
+			<MemoryRelatedFacts factId={fact.id} onOpen={onWalk} />
 			<MemoryFactRevisions factId={fact.id} />
 			{fact.metadata && !consolidated && (
 				<Collapsible>
@@ -232,6 +240,8 @@ export function MemoryBrowser({
 	onSearch: (patch: Partial<MemorySearch>) => void;
 }) {
 	useOsFormattingPreferences();
+	// A related fact may not be on the current page, so keep what the walk returned.
+	const [walked, setWalked] = useState<RelatedFact | null>(null);
 	const factView =
 		search.tab === "observations" ||
 		search.tab === "stale" ||
@@ -300,7 +310,15 @@ export function MemoryBrowser({
 			updated: fact.updatedAt ?? fact.createdAt ?? null,
 			confidence: fact.confidence,
 			domain: fact.domainId,
-			details: <FactDetails fact={fact} />,
+			details: (
+				<FactDetails
+					fact={fact}
+					onWalk={(next) => {
+						setWalked(next);
+						onSearch({ detail: next.id });
+					}}
+				/>
+			),
 		}));
 	if (search.tab === "rules") {
 		const evidence = new Map(
@@ -414,7 +432,34 @@ export function MemoryBrowser({
 				: search.tab === "decisions"
 					? decisions
 					: curiosity;
-	const selected = rows.find((row) => row.id === search.detail) ?? null;
+	const walkedRow: Row | null =
+		walked && walked.id === search.detail
+			? {
+					id: walked.id,
+					title: walked.title,
+					body: walked.body,
+					source: "Not recorded",
+					updated: null,
+					confidence: walked.confidence,
+					domain: null,
+					details: (
+						<div className="grid gap-4">
+							<Text className="whitespace-pre-wrap wrap-anywhere">
+								{walked.body}
+							</Text>
+							<MemoryRelatedFacts
+								factId={walked.id}
+								onOpen={(fact) => {
+									setWalked(fact);
+									onSearch({ detail: fact.id });
+								}}
+							/>
+							<MemoryFactRevisions factId={walked.id} />
+						</div>
+					),
+				}
+			: null;
+	const selected = rows.find((row) => row.id === search.detail) ?? walkedRow;
 	const confidenceAvailable =
 		search.tab !== "rules" && search.tab !== "curiosity";
 	const filtered = factView
