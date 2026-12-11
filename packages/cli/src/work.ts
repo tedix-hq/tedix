@@ -58,6 +58,7 @@ import {
 	workTrailers,
 	workCancel,
 	workMove,
+	workDuplicate,
 	workParent,
 	workUnrelate,
 	workNotBefore,
@@ -105,6 +106,8 @@ export interface WorkOptions {
 	mine?: boolean;
 	all?: boolean;
 	reason?: string;
+	/** `duplicate`: the Work Item that already covers this one. */
+	of?: string;
 	note?: string;
 	event?: string;
 	campaign?: string;
@@ -294,6 +297,7 @@ Lifecycle:
   complete <id> [--note "<reason for completing checked Work>"]
   decide-review <id> close|recheck --reason "<reason>" (accountable owner, after an escalated Check failure)
   cancel <id> [--reason <summary>]
+  duplicate <id> --of <other> [--reason <why>]   (closes a proposed item as a duplicate of <other>)
   parent <id> <parent|none>
   unrelate <id> <related> --kind <kind>
   move <id> --project <id>   (owner/admin; objective Work takes that project's objective)
@@ -477,6 +481,7 @@ const VERBS: Record<string, VerbHandler> = {
 	"decide-review": (ctx, id, action) => workDecideReview(ctx, id, action),
 	cancel: (ctx, id) => workCancel(ctx, id),
 	move: (ctx, id) => workMove(ctx, id),
+	duplicate: (ctx, id) => workDuplicate(ctx, id),
 	parent: (ctx, id, text) => workParent(ctx, id, text),
 	unrelate: (ctx, id, text) => workUnrelate(ctx, id, text),
 	"not-before": (ctx, id, text) => workNotBefore(ctx, id, text),

@@ -210,6 +210,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	authorize_owned_channel: "workItems/authorizeOwnedChannel",
 	cancel_work_interaction: "workInteractions/cancel",
 	cancel_work_items: "workItems/cancel",
+	mark_work_item_duplicate: "workItems/markDuplicate",
 	complete_work_item: "workItems/complete",
 	decide_escalated_work_review: "workItems/decideEscalatedReview",
 	create_work_case: "workItems/createCase",

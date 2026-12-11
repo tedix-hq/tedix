@@ -1865,6 +1865,7 @@ export async function main() {
 					...(options.workMine ? { mine: true } : {}),
 					...(options.all ? { all: true } : {}),
 					...(options.workReason ? { reason: options.workReason } : {}),
+					...(options.workOf ? { of: options.workOf } : {}),
 					...(options.workNote ? { note: options.workNote } : {}),
 					...(options.workEvent ? { event: options.workEvent } : {}),
 					...(options.workCampaign ? { campaign: options.workCampaign } : {}),

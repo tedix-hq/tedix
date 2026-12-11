@@ -980,6 +980,34 @@ export async function workEdit(ctx: WorkContext, id: string): Promise<number> {
 	);
 }
 
+export async function workDuplicate(
+	ctx: WorkContext,
+	id: string,
+): Promise<number> {
+	if (!id) throw new Error("work duplicate requires a work item id");
+	const of = ctx.work.of?.trim();
+	if (!of) throw new Error("work duplicate requires --of <original work id>");
+	mutationCallable(ctx.work.as?.trim(), "work.mark_work_item_duplicate");
+	id = await resolveWorkItemId(ctx, id);
+	const original = await resolveWorkItemId(ctx, of);
+	const call = await boardCall(ctx, "work.mark_work_item_duplicate", {
+		id,
+		duplicateOfWorkItemId: original,
+		...(ctx.work.reason ? { reason: ctx.work.reason } : {}),
+	});
+	if (call.error)
+		return fail(
+			ctx,
+			call.error,
+			`Could not close ${id} as a duplicate: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
+		);
+	return ok(ctx, call.value, () =>
+		console.log(
+			`${green("Closed", ctx.color)} ${id} as a duplicate of ${original}.`,
+		),
+	);
+}
+
 export async function workCancel(
 	ctx: WorkContext,
 	id: string,

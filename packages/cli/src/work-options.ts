@@ -10,6 +10,7 @@ const valueOptions = {
 	"--epic": "workEpic",
 	"--disposition": "workDisposition",
 	"--reason": "workReason",
+	"--of": "workOf",
 	"--note": "workNote",
 	"--event": "workEvent",
 	"--campaign": "workCampaign",

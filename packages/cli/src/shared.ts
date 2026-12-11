@@ -156,6 +156,7 @@ export interface CliOptions {
 	workDisposition?: string;
 	workMine?: boolean;
 	workReason?: string;
+	workOf?: string;
 	workNote?: string;
 	workEvent?: string;
 	workCampaign?: string;
