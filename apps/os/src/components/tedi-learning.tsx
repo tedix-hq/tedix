@@ -1,0 +1,141 @@
+import { useQuery } from "@tanstack/react-query";
+import { LoadError } from "@/components/kumo/alert";
+import {
+	PageSection,
+	SectionDescription,
+	SectionHeading,
+	SectionTitle,
+} from "@/components/kumo/page";
+import { Text } from "@/components/kumo/text";
+import {
+	formatCount,
+	formatPercent,
+	useOsFormattingPreferences,
+} from "@/lib/format";
+import { osQuery } from "@/lib/os-query-options";
+
+const METRIC_LABELS = {
+	success_rate: "Success rate",
+	steps: "Steps",
+	duration: "Duration",
+	token_cost: "Token cost",
+} as const;
+
+const DIRECTION_LABELS = {
+	improved: "Improving",
+	regressed: "Regressing",
+	flat: "Flat",
+	insufficient_data: "Not enough data",
+} as const;
+
+function seconds(ms: number | null): string {
+	return ms === null ? "—" : `${(ms / 1000).toFixed(1)} s`;
+}
+
+function tokens(value: number | null): string {
+	return value === null ? "—" : formatCount(Math.round(value));
+}
+
+export function TediLearning({ tediId }: { tediId: string }) {
+	useOsFormattingPreferences();
+	const query = useQuery(
+		osQuery.flywheelHealth.learningCurves.queryOptions({
+			input: { tediId },
+			staleTime: 60_000,
+		}),
+	);
+	const report = query.data;
+
+	return (
+		<PageSection aria-labelledby="tedi-learning-title">
+			<SectionHeading>
+				<SectionTitle id="tedi-learning-title">Learning</SectionTitle>
+				<SectionDescription>
+					How this tedi does on each kind of task over its completed runs, last{" "}
+					{report?.windowDays ?? 30} days.
+				</SectionDescription>
+			</SectionHeading>
+			{query.isPending && <Text role="label">Loading learning curves…</Text>}
+			{query.isError && (
+				<LoadError
+					title="Learning curves could not be loaded"
+					error={query.error}
+					onRetry={() => void query.refetch()}
+					retrying={query.isFetching}
+				/>
+			)}
+			{report && (
+				<>
+					<h3 className="type-tedix-body font-semibold">Regressions</h3>
+					{report.alerts.length === 0 ? (
+						<Text role="body" tone="secondary">
+							No regressions found.
+						</Text>
+					) : (
+						<ul className="divide-y divide-kumo-line">
+							{report.alerts.map((alert) => (
+								<li
+									key={`${alert.cohort}-${alert.taskType}-${alert.metric}`}
+									className="grid gap-1 py-2 [overflow-wrap:anywhere]"
+								>
+									<Text role="label" weight="semibold">
+										{alert.taskType} · {METRIC_LABELS[alert.metric]} ·{" "}
+										{alert.severity === "critical" ? "Critical" : "Warning"}
+									</Text>
+									<Text role="caption" tone="secondary">
+										{alert.message}
+									</Text>
+								</li>
+							))}
+						</ul>
+					)}
+					<h3 className="type-tedix-body font-semibold">Task types</h3>
+					{report.curves.length === 0 ? (
+						<Text role="body" tone="secondary">
+							No completed runs with enough history yet.
+						</Text>
+					) : (
+						<ul className="divide-y divide-kumo-line">
+							{report.curves.map((curve) => (
+								<li
+									key={`${curve.cohort}-${curve.taskType}`}
+									className="grid gap-2 py-2 [overflow-wrap:anywhere]"
+								>
+									<Text role="label" weight="semibold">
+										{curve.taskType} · {DIRECTION_LABELS[curve.direction]} ·{" "}
+										{formatCount(curve.totalEpisodes)} runs
+									</Text>
+									<table className="type-tedix-caption w-full text-left">
+										<thead className="text-kumo-subtle">
+											<tr>
+												<th scope="col">Period</th>
+												<th scope="col">Success</th>
+												<th scope="col">Steps</th>
+												<th scope="col">Duration</th>
+												<th scope="col">Tokens</th>
+											</tr>
+										</thead>
+										<tbody>
+											{curve.points.map((point) => (
+												<tr key={point.fromEpisode}>
+													<td>
+														From run {formatCount(point.fromEpisode)} (
+														{formatCount(point.episodeCount)})
+													</td>
+													<td>{formatPercent(point.successRate, 0)}</td>
+													<td>{point.averageSteps.toFixed(1)}</td>
+													<td>{seconds(point.averageDurationMs)}</td>
+													<td>{tokens(point.averageTokenCost)}</td>
+												</tr>
+											))}
+										</tbody>
+									</table>
+								</li>
+							))}
+						</ul>
+					)}
+				</>
+			)}
+		</PageSection>
+	);
+}
