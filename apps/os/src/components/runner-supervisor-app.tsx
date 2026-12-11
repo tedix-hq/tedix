@@ -234,6 +234,49 @@ function supervisorRoute(attempt: z.infer<typeof WorkAttemptSchema>) {
 	};
 }
 
+function useNewestStep(workItemId: string, attemptId: string) {
+	return useQuery({
+		...osQuery.workItems.listAttemptSteps.queryOptions({
+			input: { id: workItemId, attemptId, mode: "snapshot", limit: 1 },
+		}),
+		select: (run) => run.steps.at(-1) ?? null,
+		refetchInterval: 15_000,
+	});
+}
+
+function RunStatusBadge({
+	workItemId,
+	attemptId,
+}: {
+	workItemId: string;
+	attemptId: string;
+}) {
+	const step = useNewestStep(workItemId, attemptId).data;
+	if (step?.kind === "question") {
+		return <Badge variant="warning">Needs you</Badge>;
+	}
+	if (step?.kind === "error") {
+		return <Badge variant="error">Error</Badge>;
+	}
+	return <Badge variant="success">Running</Badge>;
+}
+
+function RunActivity({
+	workItemId,
+	attemptId,
+}: {
+	workItemId: string;
+	attemptId: string;
+}) {
+	const { data: step, isPending } = useNewestStep(workItemId, attemptId);
+	if (!step) return <>{isPending ? "…" : "—"}</>;
+	return (
+		<span className="block max-w-80 truncate" title={step.text}>
+			{step.text}
+		</span>
+	);
+}
+
 const pauseLabels = {
 	budget: "Quota pause",
 	auth: "Sign-in pause",
@@ -637,17 +680,23 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 			<TableSection
 				title="Live runs"
 				columns={[
+					"Status",
 					"Work",
 					"Machine",
 					"Elapsed",
 					"Provider",
 					"Model",
 					"Routing decision",
+					"Activity",
 				]}
 				empty={runs.isPending ? "Reading runs…" : "No active runs reported."}
 				rows={active.map((row) => ({
 					id: row.attempt.id,
 					cells: [
+						<RunStatusBadge
+							workItemId={row.workItem.id}
+							attemptId={row.attempt.id}
+						/>,
 						<Link href={`/work/items/${row.workItem.id}`}>
 							{row.workItem.title}
 						</Link>,
@@ -666,6 +715,10 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 						row.provider ?? row.executor ?? "—",
 						row.model ?? "—",
 						[row.decider, row.estimate].filter(Boolean).join(" · ") || "—",
+						<RunActivity
+							workItemId={row.workItem.id}
+							attemptId={row.attempt.id}
+						/>,
 					],
 				}))}
 			/>
