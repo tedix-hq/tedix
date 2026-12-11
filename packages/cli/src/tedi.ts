@@ -1,3 +1,4 @@
+import { MemoryRevisionHistorySchema } from "@tedix/api-contract/schemas/memory-revision";
 import { TediScheduleListResponseSchema } from "@tedix/api-contract/schemas/tedi";
 import { TEDI_DURABLE_CODE_GATEWAY_TIMEOUT_MS } from "@tedix/api-contract/schemas/tedi-durable-code";
 import {
@@ -36,6 +37,9 @@ Use a worker slug or UUID in the selected organization:
   tedix tedi <slug|id> runs [--json]  List recent agent runs (requires Work read)
   tedix tedi <slug|id> schedules [--json]  List schedules and next run times
   tedix tedi <slug|id> notes [<name>] [--json]  List notes or print one by name
+  tedix tedi <slug|id> memory [--revisions] [--json]
+    Read a tedi's core memory. Add --revisions to see the last 10 changes.
+    Add --json to use the result in a script.
   tedix tedi <slug|id> export <path>    Create a full-history portable Git bundle
   tedix tedi <new-slug> import <path>   Restore a bundle into a paused tedi
 
@@ -208,6 +212,52 @@ export async function runTediCommand(
 	const [subcommand, tail] = firstWord(rest);
 	if (!target || !subcommand) {
 		throw new Error(tediUsage());
+	}
+	if (subcommand === "memory") {
+		if (tail.trim()) {
+			throw new Error(
+				"Usage: tedix tedi <slug|id> memory [--revisions] [--json]",
+			);
+		}
+		const tediId = await resolveDelegationTediId(target, ctx.client);
+		const input = JSON.stringify({ tediId });
+		const source = options.tediMemoryRevisions
+			? `async () => {
+  const { revisions } = await tedi.list_tedi_memory_revisions(${input});
+  return { revisions: revisions.slice(0, 10) };
+}`
+			: `async () => await tedi.read_core(${input})`;
+		const result = await resolveCodeResult(
+			(code) => ctx.client.runCode(code),
+			await ctx.client.runCode(source),
+		);
+		if (result.failures) throw new Error(innerFailureMessage(result.failures));
+		if (result.truncated) throw new Error(truncationErrorMessage(result));
+		if (options.tediMemoryRevisions) {
+			const history = MemoryRevisionHistorySchema.parse(result.value);
+			if (options.json) {
+				printUnknownPayload(history, true);
+			} else if (history.revisions.length === 0) {
+				console.log("No core memory revisions.");
+			} else {
+				for (const revision of history.revisions) {
+					console.log(
+						`Revision ${revision.revision}  ${revision.writtenAt}  ${revision.review}`,
+					);
+				}
+			}
+		} else {
+			const memory = TediCoreMemorySchema.parse(result.value);
+			if (options.json) {
+				printUnknownPayload(memory, true);
+			} else {
+				const sections = memory.sections
+					.filter(({ text }) => text.trim())
+					.map(({ title, text }) => `${title}\n${text}`);
+				console.log(sections.join("\n\n") || "Core memory is empty.");
+			}
+		}
+		return 0;
 	}
 	if (subcommand === "notes") {
 		return showTediNotes(target, tail, ctx.client, options.json);

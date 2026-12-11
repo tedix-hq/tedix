@@ -88,6 +88,7 @@ const commandOptions: Record<string, string[]> = {
 	deck: ["--until"],
 	events: ["--yes"],
 	roles: ["--yes"],
+	tedi: ["--revisions"],
 	harness: ["--base"],
 	open: ["--print"],
 	flow: ["--file", "--skill", "--params", "--title", "--watch", "--param"],
@@ -469,6 +470,9 @@ export function parseOptions(argv: string[]): {
 			case "--json":
 				options.json = true;
 				break;
+			case "--revisions":
+				options.tediMemoryRevisions = true;
+				break;
 			case "-w":
 				options.workspace = requireValue(arg, args[++index]);
 				break;
@@ -539,6 +543,13 @@ export function parseOptions(argv: string[]): {
 		options.positionals = positional;
 	}
 	const parsedCommand = command ?? "chat";
+	if (
+		options.tediMemoryRevisions &&
+		(!commandOptionNames(parsedCommand).includes("--revisions") ||
+			positional[1] !== "memory")
+	) {
+		throw new Error("--revisions is only valid with tedi <slug|id> memory");
+	}
 	if (
 		parsedCommand !== "usage" &&
 		!(

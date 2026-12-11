@@ -1,6 +1,7 @@
 import { describe, expect, test, spyOn, afterEach } from "bun:test";
 import type { CommandContext } from "./commands";
 import type { TedixHomeClient } from "./home-client";
+import { parseOptions } from "./options";
 import type { AuthResolution, CliOptions } from "./shared";
 import { runTediCommand } from "./tedi";
 
@@ -298,5 +299,78 @@ test("lists note summaries and reads named notes in text and JSON", async () => 
 		}
 	} finally {
 		output.mockRestore();
+	}
+});
+
+test("reads core memory and recent revisions through the selected gateway", async () => {
+	const tediId = "30e7f761-3bea-4514-9758-366a08701052";
+	const memory = {
+		tediId,
+		version: 4,
+		sections: [{ key: "project", title: "This project", text: "Ship weekly." }],
+		usedChars: 12,
+		limitChars: 6000,
+		updatedAt: "2026-12-10T10:00:00Z",
+	};
+	const history = {
+		revisions: [
+			{
+				revision: 4,
+				revisionId: "core:4",
+				hash: "hash",
+				writtenAt: memory.updatedAt,
+				review: "approved",
+				provenance: {},
+			},
+		],
+	};
+	const calls: string[] = [];
+	const ctx = makeContext({
+		onRunCode: async (source) => {
+			calls.push(source);
+			if (source.includes("tedis.list_tedis")) return { result: tediId };
+			if (source.includes("tedi.read_core")) return { result: memory };
+			if (source.includes("tedi.list_tedi_memory_revisions"))
+				return { result: history };
+			throw new Error("unexpected gateway call");
+		},
+		onSend: async () => {
+			throw new Error("unexpected send");
+		},
+	});
+	const log = spyOn(console, "log").mockImplementation(() => {});
+	try {
+		const auth: AuthResolution = { headers: {}, source: "test" };
+		const core = parseOptions(["tedi", "sample-worker", "memory"]);
+		expect(
+			await runTediCommand(core.options.prompt, ctx, core.options, auth),
+		).toBe(0);
+		expect(log).toHaveBeenLastCalledWith("This project\nShip weekly.");
+		const revisions = parseOptions([
+			"tedi",
+			"sample-worker",
+			"memory",
+			"--revisions",
+			"--json",
+		]);
+		expect(
+			await runTediCommand(
+				revisions.options.prompt,
+				ctx,
+				revisions.options,
+				auth,
+			),
+		).toBe(0);
+		expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual(history);
+		expect(calls).toEqual([
+			expect.stringContaining('const target = "sample-worker"'),
+			expect.stringContaining(`tedi.read_core({"tediId":"${tediId}"})`),
+			expect.stringContaining('const target = "sample-worker"'),
+			expect.stringContaining(
+				`tedi.list_tedi_memory_revisions({"tediId":"${tediId}"})`,
+			),
+		]);
+	} finally {
+		log.mockRestore();
 	}
 });

@@ -124,6 +124,7 @@ export interface CliOptions {
 	usageTedi?: string;
 	usageSource?: string;
 	usageModel?: string;
+	tediMemoryRevisions?: boolean;
 	noColor: boolean;
 	poll: boolean;
 	pollIntervalMs: number;
