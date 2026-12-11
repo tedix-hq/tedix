@@ -199,6 +199,12 @@ const AgentWorkManagementApp = lazy(() =>
 	})),
 );
 
+const AgentIdentityStatusApp = lazy(() =>
+	import("./agent-identity-status-app").then((m) => ({
+		default: m.AgentIdentityStatusApp,
+	})),
+);
+
 const AgentValidationReliabilityApp = lazy(() =>
 	import("./agent-validation-reliability-app").then((m) => ({
 		default: m.AgentValidationReliabilityApp,
@@ -373,6 +379,16 @@ function InstalledApp({
 	)
 		return (
 			<AgentWorkManagementApp organizationId={manifest.config.organizationId} />
+		);
+	if (
+		entry === "tedix:app/agent-identity-status" &&
+		typeof manifest.config?.organizationId === "string"
+	)
+		return (
+			<AgentIdentityStatusApp
+				key={manifest.config.organizationId}
+				organizationId={manifest.config.organizationId}
+			/>
 		);
 	if (
 		entry === "tedix:app/agent-validation-reliability" &&

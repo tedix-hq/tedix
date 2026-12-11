@@ -47,7 +47,10 @@ vi.mock("@/lib/api", () => ({
 				list: vi.fn(async () => ({ items: [], truncated: false })),
 			},
 		},
-		externalAgentIdentity: { listPrincipals: vi.fn(async () => []) },
+		externalAgentIdentity: {
+			listPrincipals: vi.fn(async () => []),
+			setPrincipalStatus: vi.fn(),
+		},
 		projects: { list: vi.fn(async () => ({ data: [] })) },
 	},
 }));

@@ -2582,3 +2582,7 @@ export const externalAgentSessionsQueryOptions = (
 
 export const disableExternalAgentPrincipalMutationOptions = () =>
 	osQuery.externalAgentIdentity.disablePrincipal.mutationOptions();
+
+/** Suspend, retire or reactivate one external agent; owner/admin only. */
+export const setExternalAgentPrincipalStatusMutationOptions = () =>
+	osQuery.externalAgentIdentity.setPrincipalStatus.mutationOptions();

@@ -1,0 +1,179 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import type * as z from "zod";
+import type { ExternalAgentPrincipalStatusSchema } from "@tedix/api-contract/schemas/external-agent-identity";
+import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
+import { SettingsSection } from "@/components/kumo/page";
+import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
+import { Text } from "@/components/kumo/text";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { LoadingArea } from "@/components/loading-area";
+import { errorMessage } from "@/lib/orpc-error";
+import {
+	osQuery,
+	setExternalAgentPrincipalStatusMutationOptions,
+	workExternalPrincipalsQueryOptions,
+} from "@/lib/os-query-options";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
+
+type Status = z.infer<typeof ExternalAgentPrincipalStatusSchema>;
+
+const CHANGES = {
+	suspended: {
+		label: "Suspend",
+		pending: "Suspending…",
+		description:
+			"The agent stops working and its open sessions end. You can reactivate it later.",
+	},
+	retired: {
+		label: "Retire",
+		pending: "Retiring…",
+		description:
+			"Use this when the agent is no longer in use. Its open sessions end and its history stays visible. You can reactivate it later.",
+	},
+	active: {
+		label: "Reactivate",
+		pending: "Reactivating…",
+		description:
+			"The agent can start new sessions again with the permissions it had before.",
+	},
+} as const satisfies Record<
+	Status,
+	{ label: string; pending: string; description: string }
+>;
+
+const STATUS_LABEL: Record<Status, string> = {
+	active: "Active",
+	suspended: "Suspended",
+	retired: "Retired",
+};
+
+/** Owner/admin control to suspend, retire or reactivate each agent identity. */
+export function AgentIdentityStatusApp({
+	organizationId,
+}: {
+	organizationId: string;
+}) {
+	const context = useOsOperationalContext();
+	const authorized =
+		context.data?.organization.id === organizationId &&
+		["owner", "admin"].includes(context.data.authority.role ?? "");
+	const principals = useQuery({
+		...workExternalPrincipalsQueryOptions(organizationId),
+		enabled: authorized,
+	});
+	const cache = useQueryClient();
+	const [pending, setPending] = useState<{
+		id: string;
+		name: string;
+		status: Status;
+	} | null>(null);
+	const change = useMutation({
+		...setExternalAgentPrincipalStatusMutationOptions(),
+		onSuccess: async () => {
+			setPending(null);
+			await cache.invalidateQueries({
+				queryKey: osQuery.externalAgentIdentity.listPrincipals.key(),
+			});
+		},
+	});
+	if (!authorized) return null;
+	const confirm = pending ? CHANGES[pending.status] : null;
+	return (
+		<SettingsSection
+			heading="Agent status"
+			description="Suspend an agent to stop it for now, retire one you no longer use, or reactivate either. Suspending or retiring ends the agent's open sessions."
+			aria-label="Agent status"
+		>
+			{principals.error && (
+				<Text as="p" aria-live="assertive" tone="error">
+					{errorMessage(principals.error, "Agents could not be loaded.")}{" "}
+					<Button
+						size="sm"
+						variant="secondary"
+						onClick={() => void principals.refetch()}
+					>
+						Retry
+					</Button>
+				</Text>
+			)}
+			{principals.isPending && <LoadingArea label="Loading agents" />}
+			{principals.data?.length === 0 && (
+				<Text as="p" tone="secondary">
+					No connected agents.
+				</Text>
+			)}
+			{!!principals.data?.length && (
+				<SettingsRows>
+					{principals.data.map((principal) => {
+						const actions: Status[] =
+							principal.status === "active"
+								? ["suspended", "retired"]
+								: ["active"];
+						return (
+							<SettingsRow
+								key={principal.id}
+								title={principal.displayName}
+								description={<span className="font-mono">{principal.key}</span>}
+							>
+								<div className="flex flex-wrap items-center justify-end gap-2">
+									<Badge
+										variant={
+											principal.status === "active" ? "success" : "outline"
+										}
+									>
+										{STATUS_LABEL[principal.status]}
+									</Badge>
+									{actions.map((status) => (
+										<Button
+											key={status}
+											size="sm"
+											variant={status === "active" ? "secondary" : "outline"}
+											aria-label={`${CHANGES[status].label} ${principal.displayName}`}
+											onClick={() => {
+												change.reset();
+												setPending({
+													id: principal.id,
+													name: principal.displayName,
+													status,
+												});
+											}}
+										>
+											{CHANGES[status].label}
+										</Button>
+									))}
+								</div>
+							</SettingsRow>
+						);
+					})}
+				</SettingsRows>
+			)}
+			<ConfirmDialog
+				open={pending !== null}
+				onOpenChange={(open) => {
+					if (!open) {
+						setPending(null);
+						change.reset();
+					}
+				}}
+				title={pending && confirm ? `${confirm.label} ${pending.name}?` : ""}
+				description={confirm?.description ?? ""}
+				confirmLabel={confirm?.label ?? ""}
+				pendingLabel={confirm?.pending ?? ""}
+				retryLabel="Try again"
+				destructive={pending?.status !== "active"}
+				isPending={change.isPending}
+				error={change.error}
+				onConfirm={() => {
+					if (pending)
+						change.mutate({
+							organizationId,
+							principalId: pending.id,
+							status: pending.status,
+						});
+				}}
+			/>
+		</SettingsSection>
+	);
+}

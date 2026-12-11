@@ -717,6 +717,13 @@ export function SettingsPage({
 							config: { organizationId: organization.organization.id },
 						}}
 					/>
+					<WorkspaceAppRenderer
+						manifest={{
+							entry: "tedix:app/agent-identity-status",
+							capabilities: [],
+							config: { organizationId: organization.organization.id },
+						}}
+					/>
 				</SettingsSection>
 			)}
 			{section === "connected-agents" &&
