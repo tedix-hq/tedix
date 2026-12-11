@@ -30,6 +30,7 @@ import {
 	workAttemptLimitAvailable,
 	workAttemptLimitReason,
 } from "./attempt-limit";
+import { readLaneFailureRetry } from "./lane-attempt-grants";
 import { inheritedChildAuthority } from "./child-delegation";
 import { WorkControlError } from "./factory-validation";
 import {
@@ -735,9 +736,23 @@ export async function readWorkItemReadiness(
 		workItemIds: [params.workItemId],
 	});
 	if (!capacity) return null;
+	const readiness = await deriveReadiness(
+		db,
+		{ ...params, derivedAt },
+		capacity,
+	);
+	const laneRetry =
+		readiness.listReason === "failure_limit" && capacity.latestTaskFailureId
+			? await readLaneFailureRetry(db, {
+					orgId: params.orgId,
+					workItemId: params.workItemId,
+					workItemVersion: capacity.item.version,
+					now: derivedAt,
+				})
+			: undefined;
 	return {
 		workItem: capacity.item,
-		readiness: await deriveReadiness(db, { ...params, derivedAt }, capacity),
+		readiness: laneRetry ? { ...readiness, laneRetry } : readiness,
 	};
 }
 

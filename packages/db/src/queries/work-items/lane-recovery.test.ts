@@ -2,7 +2,9 @@ import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { grantLaneAttempt } from "./lane-attempt-grants";
 import { recoverStuckLaneWork } from "./lane-recovery";
+import { readWorkItemReadiness } from "./readiness";
 
 const now = "2026-12-09T12:00:00.000Z";
 const old = "2026-12-01T12:00:00.000Z";
@@ -17,10 +19,14 @@ function fixture(risk = "low") {
 			"INSERT INTO work_items(id,org_id,title,created_at,updated_at,disposition,version,project_id,acceptance_contract,metadata,executor_type,executor_id,dispatch_state,admission_spec_revision,risk_level,accountable_owner_type,accountable_owner_id) VALUES('work','org-acme','Fix widget',?,?,'accepted',3,'project',?,'{}','external_agent','codex','ready','test',?,'user','owner')",
 		)
 		.run(old, old, JSON.stringify({ version: 1, doneLooksLike: "ok" }), risk);
-	const attempt = (n: number) =>
+	const attempt = (
+		n: number,
+		finishedAt = old,
+		summary: string | null = null,
+	) =>
 		sqlite
 			.prepare(
-				"INSERT INTO work_attempts(id,org_id,work_item_id,attempt_number,runtime_state,outcome,executor_type,executor_id,executor_session_id,started_at,heartbeat_at,finished_at,metadata) VALUES(?,?,?,?,'failed','failed','external_agent','agent','session',?,?,?,?)",
+				"INSERT INTO work_attempts(id,org_id,work_item_id,attempt_number,runtime_state,outcome,executor_type,executor_id,executor_session_id,started_at,heartbeat_at,finished_at,summary,metadata) VALUES(?,?,?,?,'failed','failed','external_agent','agent','session',?,?,?,?,?)",
 			)
 			.run(
 				`attempt-${n}`,
@@ -29,14 +35,18 @@ function fixture(risk = "low") {
 				n,
 				old,
 				old,
-				old,
+				finishedAt,
+				summary,
 				JSON.stringify({ dispatchVersion: 3, failureSource: "agent" }),
 			);
 	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)), attempt };
 }
 
-it("grants one more run after the failure limit, then asks the owner once", async () => {
+it("asks the owner once after the automatic retry and clears the hold with one owner grant", async () => {
 	const { sqlite, db, attempt } = fixture();
+	sqlite.exec(
+		`UPDATE work_items SET work_class='hygiene', purpose_exception_expires_at='2026-12-10T00:00:00.000Z'`,
+	);
 	attempt(1);
 	attempt(2);
 	expect(await recoverStuckLaneWork(db, now)).toMatchObject({
@@ -47,7 +57,7 @@ it("grants one more run after the failure limit, then asks the owner once", asyn
 		laneRerouted: 0,
 		laneFailureQuestions: 0,
 	});
-	attempt(3);
+	attempt(3, now, "The build failed.");
 	expect(await recoverStuckLaneWork(db, now)).toMatchObject({
 		laneRerouted: 0,
 		laneFailureQuestions: 1,
@@ -58,6 +68,44 @@ it("grants one more run after the failure limit, then asks the owner once", asyn
 	expect(
 		sqlite.prepare("SELECT target_id, kind FROM work_interactions").all(),
 	).toEqual([{ target_id: "owner", kind: "question" }]);
+	const read = async () =>
+		(
+			await readWorkItemReadiness(db, {
+				orgId: "org-acme",
+				workItemId: "work",
+				derivedAt: now,
+			})
+		)?.readiness;
+	expect(await read()).toMatchObject({
+		ready: false,
+		laneRetry: {
+			workItemVersion: 3,
+			attemptId: "attempt-3",
+			summary: "The build failed.",
+		},
+	});
+
+	const retry = {
+		orgId: "org-acme",
+		workItemId: "work",
+		attemptId: "attempt-3",
+		expectedWorkItemVersion: 3,
+		requireFailureLimit: true,
+		actor: { type: "user", id: "owner" } as const,
+		reason: "Allow one more run",
+		now,
+	};
+	await expect(
+		grantLaneAttempt(db, { ...retry, expectedWorkItemVersion: 2 }),
+	).rejects.toMatchObject({ code: "CONFLICT" });
+	await grantLaneAttempt(db, retry);
+	await expect(grantLaneAttempt(db, retry)).rejects.toMatchObject({
+		code: "CONFLICT",
+	});
+	expect(await read()).toMatchObject({ ready: true });
+	expect(sqlite.prepare("SELECT status FROM work_interactions").get()).toEqual({
+		status: "cancelled",
+	});
 });
 
 it("leaves high-risk Work alone", async () => {

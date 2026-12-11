@@ -20,7 +20,10 @@ import {
 	laneRetryGrants,
 	workAttemptLimitAvailable,
 } from "./attempt-limit";
-import { LANE_ATTEMPT_GRANTED } from "./lane-attempt-grants";
+import {
+	LANE_ATTEMPT_GRANTED,
+	laneFailureQuestionId,
+} from "./lane-attempt-grants";
 
 /** Source written on the grant and on the question, so each can be told apart. */
 const LANE_REROUTE_SOURCE = "lane-failure-reroute";
@@ -181,9 +184,6 @@ async function askAfterSecondFailure(
 			id: items.id,
 			version: items.version,
 			title: items.title,
-			projectId: items.projectId,
-			ownerType: items.accountableOwnerType,
-			ownerId: items.accountableOwnerId,
 		})
 		.from(items)
 		.where(
@@ -199,26 +199,49 @@ async function askAfterSecondFailure(
 	for (const row of rows) {
 		const [created] = await db
 			.insert(interactions)
-			.values({
-				// One question per Work version, however often this runs.
-				id: `lane-failure-limit:${row.id}:${row.version}`,
-				orgId: row.orgId,
-				workItemId: row.id,
-				projectId: row.projectId,
-				kind: "question",
-				creatorType: "system",
-				creatorId: "tedix",
-				targetType: row.ownerType as "user" | "tedi",
-				targetId: row.ownerId!,
-				subject: `Work keeps failing: ${row.title}`.slice(0, 200),
-				prompt:
-					"This Work failed again after Tedix tried it on another tool. Should Tedix try it once more as it is, should its description change first, or should it be cancelled?",
-				metadata: {
-					source: LANE_FAILURE_QUESTION_SOURCE,
-					evidenceRefs: [`/work/items/${row.id}`],
-				},
-				createdAt: now,
-			})
+			.select(
+				db
+					.select({
+						// One question per Work version, however often this runs.
+						id: sql<string>`${laneFailureQuestionId(row.id, row.version)}`.as(
+							"id",
+						),
+						orgId: items.orgId,
+						workItemId: sql<string>`${items.id}`.as("work_item_id"),
+						projectId: items.projectId,
+						kind: sql<"question">`'question'`.as("kind"),
+						subject:
+							sql<string>`${`Work keeps failing: ${row.title}`.slice(0, 200)}`.as(
+								"subject",
+							),
+						prompt:
+							sql<string>`'This Work failed again after Tedix tried it on another tool. Should Tedix try it once more as it is, should its description change first, or should it be cancelled?'`.as(
+								"prompt",
+							),
+						creatorType: sql<"system">`'system'`.as("creator_type"),
+						creatorId: sql<string>`'tedix'`.as("creator_id"),
+						targetType: sql<"user" | "tedi">`${items.accountableOwnerType}`.as(
+							"target_type",
+						),
+						targetId: sql<string>`${items.accountableOwnerId}`.as("target_id"),
+						createdAt: sql<string>`${now}`.as("created_at"),
+						metadata: sql<string>`${jsonParameter(db, {
+							source: LANE_FAILURE_QUESTION_SOURCE,
+							evidenceRefs: [`/work/items/${row.id}`],
+						})}`.as("metadata"),
+					})
+					.from(items)
+					.where(
+						and(
+							eq(items.orgId, row.orgId),
+							eq(items.id, row.id),
+							eq(items.version, row.version),
+							// An owner may have granted a retry since the sweep found this row.
+							exhaustedLaneWork(db, now),
+							sql`${items.accountableOwnerType} IN ('user', 'tedi') AND ${items.accountableOwnerId} IS NOT NULL`,
+						),
+					),
+			)
 			.onConflictDoNothing()
 			.returning({ id: interactions.id });
 		if (created) {

@@ -1472,13 +1472,20 @@ export const grantLaneAttemptProcedure = authOs
 				"Granting a lane Attempt",
 			),
 		};
+		if (external && input.expectedWorkItemVersion !== undefined)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only an organization owner or admin can act on this hold",
+			);
 		try {
 			return await grantLaneAttempt(context.db, {
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
 				attemptId: input.attemptId,
 				actor,
-				expectedWorkItemVersion: workItem.version,
+				expectedWorkItemVersion:
+					input.expectedWorkItemVersion ?? workItem.version,
+				requireFailureLimit: input.expectedWorkItemVersion !== undefined,
 				reason: input.reason,
 				now: new Date().toISOString(),
 			});

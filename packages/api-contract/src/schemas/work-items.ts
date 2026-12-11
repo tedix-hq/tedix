@@ -221,6 +221,13 @@ export const WorkItemReadinessSchema = z.object({
 	workItemId: z.uuid(),
 	state: WorkItemReadinessStateSchema,
 	ready: z.boolean(),
+	laneRetry: z
+		.object({
+			workItemVersion: z.number().int().positive(),
+			attemptId: z.uuid(),
+			summary: z.string().nullable(),
+		})
+		.optional(),
 	reasons: z.array(
 		z.object({
 			code: WorkItemReadinessStateSchema.exclude(["ready"]),

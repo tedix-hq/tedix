@@ -615,6 +615,7 @@ export function WorkItemStatusSummary({
 	needsExecutor,
 	readyForRunner,
 	acceptAction,
+	laneRetryAction,
 	approvalAction,
 	completeAction,
 	escalatedReviewAction,
@@ -639,6 +640,7 @@ export function WorkItemStatusSummary({
 	needsExecutor?: boolean;
 	readyForRunner?: boolean;
 	acceptAction?: ReactNode;
+	laneRetryAction?: ReactNode;
 	/** The item's open approval request; defaults to a link to the queue. */
 	approvalAction?: ReactNode;
 	completeAction?: ReactNode;
@@ -682,6 +684,8 @@ export function WorkItemStatusSummary({
 					</Text>
 					{acceptAction}
 				</div>
+			) : disposition === "accepted" && laneRetryAction ? (
+				laneRetryAction
 			) : disposition === "accepted" &&
 			  readiness?.state === "approval_blocked" ? (
 				<div className="flex flex-wrap items-center gap-3">
@@ -864,6 +868,68 @@ export function WorkItemAcceptance({ item }: { item: WorkItem }) {
 				<Text role="label" tone="error">
 					{/* The API names what acceptance still needs. */}
 					{errorMessage(accept.error, OS_COPY.work.acceptError)}
+				</Text>
+			) : null}
+		</div>
+	);
+}
+
+export function WorkItemLaneRetry({
+	itemId,
+	retry,
+}: {
+	itemId: string;
+	retry: NonNullable<
+		Awaited<ReturnType<typeof osApi.workItems.getReadiness>>["laneRetry"]
+	>;
+}) {
+	const role = useOsOperationalContext().data?.authority?.role;
+	const client = useQueryClient();
+	const grant = useMutation({
+		mutationFn: () =>
+			osApi.workItems.grantLaneAttempt({
+				id: itemId,
+				attemptId: retry.attemptId,
+				expectedWorkItemVersion: retry.workItemVersion,
+				reason: "Allowed one more run from the Work Item page.",
+			}),
+		onSuccess: () =>
+			Promise.all([
+				client.invalidateQueries({
+					queryKey: osQuery.workItems.key({ type: "query" }),
+				}),
+				client.invalidateQueries({
+					queryKey: osQuery.workInteractions.key({ type: "query" }),
+				}),
+			]),
+	});
+
+	return (
+		<div className="grid gap-2">
+			<Text as="p" tone="secondary">
+				Held after reaching the run failure limit.
+			</Text>
+			<Text as="p" className="whitespace-pre-wrap break-words">
+				Last failure:{" "}
+				{sanitizeUntrustedText(
+					retry.summary?.trim() || "No failure summary was recorded.",
+				)}
+			</Text>
+			{role === "owner" || role === "admin" ? (
+				<Button
+					size="sm"
+					className="justify-self-start"
+					disabled={grant.isPending}
+					onClick={() => grant.mutate()}
+				>
+					{grant.isPending ? "Allowing one more run…" : "Allow one more run"}
+				</Button>
+			) : null}
+			{grant.isError ? (
+				<Text as="p" role="label" tone="error">
+					<span role="alert">
+						{errorMessage(grant.error, "Could not allow another run.")}
+					</span>
 				</Text>
 			) : null}
 		</div>
@@ -1688,6 +1754,15 @@ export function WorkItemPage({
 					item.dispatchState === "ready"
 				}
 				acceptAction={<WorkItemAcceptance item={item} />}
+				laneRetryAction={
+					readiness.data?.laneRetry ? (
+						<WorkItemLaneRetry
+							key={readiness.data.laneRetry.attemptId}
+							itemId={item.id}
+							retry={readiness.data.laneRetry}
+						/>
+					) : null
+				}
 				approvalAction={<WorkItemApprovalRequest itemId={item.id} />}
 				checkLine={<WorkItemCheckLine item={item} />}
 				completeAction={

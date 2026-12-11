@@ -149,6 +149,14 @@ export const LaneAttemptGrantInputSchema = z
 		id: z.uuid(),
 		attemptId: z.uuid(),
 		reason: z.string().trim().min(1).max(1000),
+		expectedWorkItemVersion: z
+			.number()
+			.int()
+			.positive()
+			.optional()
+			.describe(
+				"For an owner or admin acting on a displayed failure-limit hold, require that Work revision and that the hold still applies.",
+			),
 	})
 	.strict();
 export const LaneAttemptGrantSchema = z

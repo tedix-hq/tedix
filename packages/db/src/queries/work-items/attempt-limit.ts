@@ -108,15 +108,24 @@ export function laneRetryBackoff(db: object, now: string) {
 	const lastFailedAt = sql`CASE WHEN failure.outcome IS NULL OR (
 		failure.outcome = 'expired' AND failure.expires_at < failure.finished_at
 	) THEN failure.expires_at ELSE failure.finished_at END`;
+	const items = coreTable(db, d1WorkItems);
 	// The last cause determines the wait. An unrelated failure doesn't inherit
 	// the longer delay of a different cause. A first quota refusal can fail over
 	// immediately; the runner already cools down the refused provider.
+	// A person's explicit retry clears the cooldown for that task failure.
 	return sql<string | null>`${sql`CASE WHEN ${externalLane(db)} THEN (
 		SELECT CASE WHEN max(retry.failed_at) > CASE
 			WHEN count(*) = 1 AND retry.cause = 'provider_quota' THEN ${now}
 			WHEN count(*) = 1 THEN ${cutoff(5)}
 			WHEN count(*) = 2 THEN ${cutoff(20)}
 			ELSE ${cutoff(60)} END
+		AND NOT (retry.cause = 'task' AND EXISTS (
+			SELECT 1 FROM work_events AS retry_grant
+			WHERE retry_grant.org_id = ${items.orgId} AND retry_grant.work_item_id = ${items.id}
+			AND retry_grant.attempt_id = ${laneLatestTaskFailure(db)}
+			AND retry_grant.event_type = 'lane.attempt_granted' AND retry_grant.actor_type = 'user'
+			AND ${jsonRead(db, sql`retry_grant.payload`, ["workItemVersion"], "number")} = ${items.version}
+		))
 		THEN 'Lane retry backoff is active after an Attempt failed (' || retry.cause || ').' END
 		FROM (
 			SELECT ${laneFailureCause(db)} AS cause, ${lastFailedAt} AS failed_at,

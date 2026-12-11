@@ -1,6 +1,7 @@
 import {
 	and,
 	eq,
+	exists,
 	inArray,
 	ne,
 	notExists,
@@ -11,7 +12,8 @@ import {
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
+import { coreStore, jsonType } from "../../core-store/dialect";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
 import {
 	workAttempts as d1WorkAttempts,
 	workEvents as d1WorkEvents,
@@ -19,9 +21,76 @@ import {
 } from "../../schema/work-items";
 import { WorkControlError } from "./factory-validation";
 import { noteWorkItemChange } from "../../core-store/work-change";
+import {
+	laneDispatchHasNoSettledResult,
+	laneLatestTaskFailure,
+	workAttemptLimitAvailable,
+} from "./attempt-limit";
 
 /** Admission adds one Attempt to the lane budget for each of these events. */
 export const LANE_ATTEMPT_GRANTED = "lane.attempt_granted";
+
+export const laneFailureQuestionId = (id: string, version: number) =>
+	`lane-failure-limit:${id}:${version}`;
+
+function laneFailureRetry(db: DbQueryClient, now: string) {
+	const items = coreTable(db, d1WorkItems);
+	const attempts = coreTable(db, d1WorkAttempts);
+	return and(
+		eq(items.disposition, "accepted"),
+		eq(items.executorType, "external_agent"),
+		eq(items.dispatchState, "ready"),
+		eq(attempts.id, laneLatestTaskFailure(db)),
+		eq(attempts.outcome, "failed"),
+		sql`${jsonType(db, items.metadata, ["factoryCycle"])} IS NULL`,
+		sql`(${items.maxAttempts} IS NULL OR ${items.maxAttempts} BETWEEN 1 AND 20)`,
+		sql`NOT ${workAttemptLimitAvailable(db)}`,
+		laneDispatchHasNoSettledResult(db),
+		sql`NOT EXISTS (
+			SELECT 1 FROM work_attempts AS live
+			WHERE live.org_id = ${items.orgId} AND live.work_item_id = ${items.id}
+			AND live.outcome IS NULL AND live.expires_at > ${now}
+		)`,
+		sql`NOT EXISTS (
+			SELECT 1 FROM work_events AS prior_grant
+			WHERE prior_grant.org_id = ${items.orgId} AND prior_grant.attempt_id = ${attempts.id}
+			AND prior_grant.event_type = ${LANE_ATTEMPT_GRANTED}
+		)`,
+	);
+}
+
+export async function readLaneFailureRetry(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		workItemId: string;
+		workItemVersion: number;
+		now: string;
+	},
+) {
+	const items = coreTable(db, d1WorkItems);
+	const attempts = coreTable(db, d1WorkAttempts);
+	const [retry] = await db
+		.select({
+			workItemVersion: items.version,
+			attemptId: attempts.id,
+			summary: attempts.summary,
+		})
+		.from(items)
+		.innerJoin(
+			attempts,
+			and(eq(attempts.orgId, items.orgId), eq(attempts.workItemId, items.id)),
+		)
+		.where(
+			and(
+				eq(items.orgId, p.orgId),
+				eq(items.id, p.workItemId),
+				eq(items.version, p.workItemVersion),
+				laneFailureRetry(db, p.now),
+			),
+		);
+	return retry;
+}
 
 /**
  * Record a grant of one extra lane Attempt, replacing one failed or
@@ -39,6 +108,7 @@ export async function grantLaneAttempt(
 			| { type: "user"; id: string; sessionId?: never }
 			| { type: "external_agent"; id: string; sessionId: string };
 		expectedWorkItemVersion: number;
+		requireFailureLimit?: boolean;
 		reason: string;
 		now: string;
 	},
@@ -50,7 +120,7 @@ export async function grantLaneAttempt(
 	const workItems = coreTable(db, d1WorkItems);
 	// The unique event ID also deduplicates concurrent grants of the same retry.
 	const grantId = `lane-attempt-grant:${p.attemptId}`;
-	const [grant] = await db
+	const insertGrant = db
 		.insert(workEvents)
 		.select(
 			db
@@ -89,6 +159,7 @@ export async function grantLaneAttempt(
 						eq(workAttempts.workItemId, p.workItemId),
 						eq(workAttempts.id, p.attemptId),
 						eq(workItems.version, p.expectedWorkItemVersion),
+						p.requireFailureLimit ? laneFailureRetry(db, p.now) : undefined,
 						p.actor.type === "external_agent"
 							? or(
 									ne(workAttempts.executorType, "external_agent"),
@@ -121,10 +192,56 @@ export async function grantLaneAttempt(
 			attemptId: workEvents.attemptId,
 			occurredAt: workEvents.occurredAt,
 		});
+	const interactions = coreTable(db, d1WorkInteractions);
+	// The click answers only Tedix's question about this failure limit.
+	const [grant] = p.requireFailureLimit
+		? (
+				await db.batch([
+					insertGrant,
+					db
+						.update(interactions)
+						.set({
+							status: "cancelled",
+							cancelledAt: p.now,
+							resolutionFence: grantId,
+							version: sql`${interactions.version} + 1`,
+						})
+						.where(
+							and(
+								eq(interactions.orgId, p.orgId),
+								eq(interactions.workItemId, p.workItemId),
+								eq(
+									interactions.id,
+									laneFailureQuestionId(
+										p.workItemId,
+										p.expectedWorkItemVersion,
+									),
+								),
+								eq(interactions.creatorType, "system"),
+								eq(interactions.status, "open"),
+								exists(
+									db
+										.select({ one: sql`1` })
+										.from(workEvents)
+										.where(
+											and(
+												eq(workEvents.orgId, p.orgId),
+												eq(workEvents.id, grantId),
+												eq(workEvents.occurredAt, p.now),
+											),
+										),
+								),
+							),
+						),
+				])
+			)[0]
+		: await insertGrant;
 	if (!grant)
 		throw new WorkControlError(
 			"CONFLICT",
-			"Only a failed or expired Attempt of unchanged open Work can be replaced, and only once. A LEAD cannot replace its own Attempt",
+			p.requireFailureLimit
+				? "The failure-limit hold changed. Refresh this Work Item before allowing another run."
+				: "Only a failed or expired Attempt of unchanged open Work can be replaced, and only once. A LEAD cannot replace its own Attempt",
 		);
 	return { ...grant, workItemId: p.workItemId, reason: p.reason };
 }
