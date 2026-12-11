@@ -49,6 +49,10 @@ export const AgentRunSchema = z.object({
 	executor: z.string().describe("The agent the task is assigned to."),
 	tediId: z.string().describe("The tedi that started the run."),
 	projectId: z.uuid().nullable(),
+	chatId: z
+		.string()
+		.nullable()
+		.describe("The chat the run was started from; null when it has none."),
 	state: AgentRunStateSchema,
 	outcome: WorkAttemptOutcomeSchema.nullable().describe(
 		"How the newest run ended; null while it has not.",

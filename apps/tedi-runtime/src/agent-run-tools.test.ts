@@ -362,6 +362,7 @@ assert.deepEqual(Object.keys(build({}).tools), [
 						executor: "codex",
 						tediId: "fictional-tedi",
 						projectId: project,
+						chatId: null,
 						state: "waiting_for_runner",
 						outcome: null,
 						createdAt: "2026-11-19T09:00:00.000Z",

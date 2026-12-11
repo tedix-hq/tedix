@@ -8,6 +8,7 @@ import type { MachineCallsSearch } from "@/lib/machine-calls-search";
 import { MachineToolCallHistoryPanel } from "@/components/machine-activity";
 import { TediCodeExecutions } from "@/components/tedi-code-executions";
 import { TediOperations } from "@/components/tedi-operations";
+import { TediAgentRuns } from "@/components/tedi-agent-runs";
 import { TediSessions } from "@/components/tedi-sessions";
 import { TediRecoveryDiagnostic } from "@/components/tedi-recovery-diagnostic";
 import { useQuery } from "@tanstack/react-query";
@@ -235,6 +236,7 @@ export function TediOverview({
 				<TediWiringView tedi={tediQuery.data} setup={setupQuery.data} />
 			)}
 			<TediOperations tediId={tediId} />
+			<TediAgentRuns tediId={tediId} />
 			<TediSessions tediId={tediId} />
 			<TediCodeExecutions tediId={tediId} />
 			<MachineToolCallHistoryPanel

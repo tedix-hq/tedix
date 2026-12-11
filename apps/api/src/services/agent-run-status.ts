@@ -211,6 +211,7 @@ function describeRun(
 		executor: workItem.executorId ?? "",
 		tediId: workItem.stewardId ?? "",
 		projectId: workItem.projectId,
+		chatId: workItem.sourceSessionKey?.trim() || null,
 		state: row.state,
 		outcome: attempt?.outcome ?? null,
 		createdAt: workItem.createdAt,
