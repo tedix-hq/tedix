@@ -15,7 +15,11 @@ import {
 } from "@tedix/db/queries/web-push";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { pushEndpointKey, webPushKeys } from "../../services/web-push";
+import {
+	pushEndpointKey,
+	sendPushToDevices,
+	webPushKeys,
+} from "../../services/web-push";
 import {
 	AUTHZ,
 	withAuth,
@@ -143,6 +147,23 @@ export const webPushRouter = webPushOs.router({
 		};
 		await savePushConfig(context.db, scope, "preferences", preferences);
 		return preferences;
+	}),
+	sendTest: os.sendTest.handler(async ({ context }) => {
+		const scope = userScope(context);
+		const keys = webPushKeys(context.env);
+		if (!keys)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Push is not configured for this installation.",
+			);
+		const delivered = await sendPushToDevices(context, scope, keys, {
+			title: "Test notification",
+			body: "Push notifications are working on this device.",
+			url: "/settings",
+			conversationId: "web-push-test",
+			tag: "web-push-test",
+		});
+		return { delivered };
 	}),
 	setVisibility: os.setVisibility.handler(async ({ context, input }) => {
 		const scope = userScope(context);

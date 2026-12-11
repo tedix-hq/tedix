@@ -33,6 +33,10 @@ export const webPushContract = oc
 			.route({ method: "PUT" })
 			.input(WebPushPreferencesSchema)
 			.output(WebPushPreferencesSchema),
+		sendTest: oc
+			.route({ method: "POST" })
+			.input(z.object({}))
+			.output(z.object({ delivered: z.number().int().min(0) })),
 		setVisibility: oc
 			.route({ method: "PUT" })
 			.input(

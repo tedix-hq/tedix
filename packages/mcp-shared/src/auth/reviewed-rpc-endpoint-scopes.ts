@@ -29,6 +29,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"webPush/subscribe": "mcp:apps.write",
 	"webPush/unsubscribe": "mcp:apps.admin",
 	"webPush/setPreferences": "mcp:apps.write",
+	"webPush/sendTest": "mcp:apps.write",
 	"webPush/setVisibility": "mcp:apps.write",
 	"workspaceUnread/summary": "mcp:apps.read",
 	"workspaceUnread/workspace": "mcp:apps.read",

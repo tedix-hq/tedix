@@ -82,6 +82,9 @@ export function WebPushSettings() {
 			setSubscribed(true);
 		},
 	});
+	const test = useMutation({
+		mutationFn: () => osApi.webPush.sendTest({}),
+	});
 	const mute = useMutation({
 		mutationFn: (input: {
 			mutedProjectIds: string[];
@@ -126,10 +129,29 @@ export function WebPushSettings() {
 							{subscribed ? "Disable notifications" : "Enable notifications"}
 						</Button>
 					</SettingsRow>
+					<SettingsRow
+						title="Test notification"
+						description={
+							test.data
+								? test.data.delivered > 0
+									? "Sent. It should appear on your subscribed devices within seconds."
+									: "No device accepted the test. Enable notifications on this device and try again."
+								: "Send a notification to your subscribed devices to check delivery."
+						}
+					>
+						<Button
+							disabled={!subscribed || test.isPending}
+							onClick={() => test.mutate()}
+							size="sm"
+						>
+							Send test notification
+						</Button>
+					</SettingsRow>
 				</SettingsRows>
-				{(device.error || status.error) && (
+				{(device.error || test.error || status.error) && (
 					<Text role="label" tone="error">
-						{device.error?.message ?? "Push settings could not be loaded."}
+						{(device.error ?? test.error)?.message ??
+							"Push settings could not be loaded."}
 					</Text>
 				)}
 			</PageSection>

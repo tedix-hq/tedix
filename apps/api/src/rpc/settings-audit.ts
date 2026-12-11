@@ -144,6 +144,8 @@ export const WEB_PUSH_AUDIT: OsAuditRegistry = {
 };
 
 export const SETTINGS_AUDIT_NON_EMITTING: Readonly<Record<string, string>> = {
+	"webPush.sendTest":
+		"Sends one fixed test notification to the caller's own devices; no setting changes.",
 	"organizations.verifyMultiOrgMcpGrant":
 		"Internal grant verification and lazy activation; human consent changes are audited at stage and revoke.",
 };

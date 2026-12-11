@@ -221,13 +221,14 @@ export interface WebPushPayload {
 	tag: string;
 }
 
-/** Send one message to every device the person subscribed; forget devices that are gone. */
+/** Send one message to every device the person subscribed; forget devices that are gone. Returns how many push services accepted it. */
 export async function sendPushToDevices(
 	context: Pick<BaseContext, "db">,
 	scope: { organizationId: string; userId: string },
 	keys: NonNullable<ReturnType<typeof webPushKeys>>,
 	payload: WebPushPayload,
-): Promise<void> {
+): Promise<number> {
+	let delivered = 0;
 	for (const row of await listPushConfigs(context.db, scope, "subscription:")) {
 		const parsed = WebPushSubscriptionSchema.safeParse(row.value);
 		if (!parsed.success) continue;
@@ -253,8 +254,10 @@ export async function sendPushToDevices(
 				await deletePushConfig(context.db, scope, row.key);
 			else if (!response.ok)
 				console.warn("web_push_rejected", { status: response.status });
+			else delivered += 1;
 		} catch {
 			console.warn("web_push_failed");
 		}
 	}
+	return delivered;
 }

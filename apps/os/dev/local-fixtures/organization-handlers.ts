@@ -506,6 +506,7 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 	}),
 	"webPush/subscribe": () => ({ enabled: false }),
 	"webPush/unsubscribe": () => ({ ok: true }),
+	"webPush/sendTest": () => ({ delivered: 0 }),
 	"webPush/setVisibility": () => ({ ok: true }),
 	"webPush/setPreferences": (input: {
 		mutedProjectIds: string[];

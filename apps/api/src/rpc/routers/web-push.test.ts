@@ -64,6 +64,12 @@ describe("personal Web Push API", () => {
 			"chat-c",
 		]);
 	});
+	it("refuses a test notification when push is not configured", async () => {
+		const { client } = setup();
+		await expect(client().sendTest({})).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
+	});
 	it("refuses machine principals even when their read scope passes", async () => {
 		const { db } = setup();
 		const machine = createRouterClient(webPushRouter, {
