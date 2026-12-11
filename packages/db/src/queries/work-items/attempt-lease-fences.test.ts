@@ -24,7 +24,12 @@ import {
 	workInteractionResponses,
 } from "../../schema/work-factory";
 import { addWorkItemComment } from "./comments";
-import { heartbeatWorkItemAttempt, settleWorkItemAttempt } from "./attempts";
+import {
+	heartbeatWorkItemAttempt,
+	listWorkItemAttempts,
+	settleWorkItemAttempt,
+	sweepElapsedWorkAttempts,
+} from "./attempts";
 import { completeWorkItem, listWorkItemsPage } from "./crud";
 import { landedAndUnverified } from "./dependency-readiness";
 import { listLiveWorkDeployments } from "./events";
@@ -2566,6 +2571,65 @@ describe("Attempt lease write fences", () => {
 			"accepted",
 		);
 	});
+	it.each(["runner", "sweeper"])(
+		"keeps the last fenced runner sample on %s expiry",
+		async (path) => {
+			const { db } = await fixture();
+			const runnerSample = {
+				modelId: "test-model",
+				usage: { input: 120, output: 45, cached: 30, reasoning: 15 },
+				wallTimeMs: 180_000,
+			};
+			const heartbeat = {
+				...caller,
+				heartbeatAt: "2026-10-01T00:03:00.000Z",
+				leaseTtlMs: 300_000,
+				runnerSample,
+			};
+			await heartbeatWorkItemAttempt(db, heartbeat);
+			await heartbeatWorkItemAttempt(db, {
+				...heartbeat,
+				heartbeatAt: "2026-10-01T00:04:00.000Z",
+				runnerSample: { ...runnerSample, usage: null, wallTimeMs: 240_000 },
+			});
+			if (path === "runner") {
+				await settleWorkItemAttempt(db, {
+					...caller,
+					settledAt: "2026-10-01T00:08:00.000Z",
+					outcome: "expired",
+					metadata: { runnerMetrics: { modelId: null, usage: null } },
+				});
+			} else {
+				const swept = await sweepElapsedWorkAttempts(db, {
+					now: "2026-10-01T00:09:00.000Z",
+				});
+				expect(swept.expired).toBe(1);
+			}
+			await expect(
+				heartbeatWorkItemAttempt(db, {
+					...heartbeat,
+					heartbeatAt: "2026-10-01T00:10:00.000Z",
+					runnerSample: { ...runnerSample, modelId: "late-model" },
+				}),
+			).rejects.toMatchObject({ code: "STALE_ATTEMPT" });
+			const { data } = await listWorkItemAttempts(db, {
+				orgId: "org",
+				workItemId: "work",
+			});
+			expect(data[0]).toMatchObject({
+				outcome: "expired",
+				metadata: {
+					runnerMetrics: {
+						modelId: runnerSample.modelId,
+						usage: runnerSample.usage,
+						tokensIn: 120,
+						tokensOut: 45,
+						wallTimeMs: path === "runner" ? 480_000 : 180_000,
+					},
+				},
+			});
+		},
+	);
 	it("renews and settles a live Attempt, then completes after its lease deadline", async () => {
 		const { db } = await fixture();
 		await db.update(projects).set({ metadata: {} });

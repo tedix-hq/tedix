@@ -18,7 +18,13 @@ type LeaseEvent =
 	| { kind: "log"; event: string; detail: string }
 	| { kind: "confirmed"; expiry: number };
 type Notify = (event: LeaseEvent) => void;
-type LeaseUpdate = Pick<LeaseState, "spawned">;
+type LeaseUpdate = Pick<LeaseState, "spawned"> &
+	Pick<LeaseReceipt, "runnerSample">;
+
+function applyLeaseUpdate(state: LeaseState, update: LeaseUpdate) {
+	if (update.spawned !== undefined) state.spawned = update.spawned;
+	if (update.runnerSample) state.receipt.runnerSample = update.runnerSample;
+}
 type LeaseWatch = (
 	state: LeaseState,
 	notify: Notify,
@@ -45,10 +51,10 @@ export function createLeaseWatch(
 	darkWake: () => boolean | Promise<boolean> = inDarkWake,
 	timing?: { now?: () => number; wait?: (ms: number) => Promise<void> },
 ): LeaseWatch {
-	return (state, notify) => {
-		const { receipt } = state;
+	return (leaseState, notify) => {
+		const { receipt } = leaseState;
 		const now = timing?.now ?? Date.now;
-		let { expiry, spawned } = state;
+		let { expiry, spawned } = leaseState;
 		let lastLeaseCheck = now();
 		let nextLeaseProbe = 0;
 		let checking = false;
@@ -205,7 +211,8 @@ export function createLeaseWatch(
 		});
 		return {
 			update: (state) => {
-				spawned = state.spawned;
+				applyLeaseUpdate(leaseState, state);
+				spawned = leaseState.spawned;
 			},
 			stop,
 		};
@@ -302,7 +309,7 @@ export function childLeaseWatch(
 		else start();
 		return {
 			update: (update) => {
-				Object.assign(state, update);
+				applyLeaseUpdate(state, update);
 				send({ id, update });
 			},
 			stop: () => {

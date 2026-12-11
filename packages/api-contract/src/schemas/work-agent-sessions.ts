@@ -27,6 +27,23 @@ export const WorkAgentSessionEffectiveStateSchema = z.enum([
 	"ended",
 ]);
 
+const LaneUsageSchema = z.strictObject({
+	input: z.number().int().nonnegative(),
+	cached: z.number().int().nonnegative(),
+	output: z.number().int().nonnegative(),
+	reasoning: z.number().int().nonnegative(),
+});
+
+/** The last measurement sent while an Attempt still held its lease. */
+export const WorkAttemptRunnerSampleSchema = z.strictObject({
+	modelId: z.string().max(200).nullable(),
+	usage: LaneUsageSchema.nullable(),
+	wallTimeMs: z.number().int().nonnegative(),
+});
+export type WorkAttemptRunnerSample = z.infer<
+	typeof WorkAttemptRunnerSampleSchema
+>;
+
 const SummarySchema = z
 	.string()
 	.trim()
@@ -74,14 +91,7 @@ export const LaneTelemetryInputSchema = z
 		tools: z
 			.record(z.string().max(200), z.number().int().nonnegative())
 			.refine((v) => Object.keys(v).length <= 200),
-		usage: z
-			.strictObject({
-				input: z.number().int().nonnegative(),
-				cached: z.number().int().nonnegative(),
-				output: z.number().int().nonnegative(),
-				reasoning: z.number().int().nonnegative(),
-			})
-			.nullable(),
+		usage: LaneUsageSchema.nullable(),
 		usageSamples: z
 			.array(
 				z.strictObject({

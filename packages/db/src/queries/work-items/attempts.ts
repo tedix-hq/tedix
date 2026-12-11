@@ -15,6 +15,7 @@ import {
 	childReportStatements,
 } from "./child-delegation";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import type { WorkAttemptRunnerSample } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {
 	WorkRunBlockSchema,
 	type WorkRunBlock,
@@ -1175,6 +1176,7 @@ export async function heartbeatWorkItemAttempt(
 		externalSessionKey?: string;
 		heartbeatAt?: string;
 		leaseTtlMs: number;
+		runnerSample?: WorkAttemptRunnerSample;
 		/** Spend committed so far by this Attempt, in micros; replaces the running total. */
 		costMicros?: number;
 	},
@@ -1197,12 +1199,29 @@ export async function heartbeatWorkItemAttempt(
 	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
 	const workBudgetReservations = coreTable(db, d1WorkBudgetReservations);
 	const expiresAt = sql<string>`${coreStore(db) === "postgres" ? sql`LEAST` : sql`MIN`}(${requestedExpiry}, coalesce(${jsonRead(db, workAttempts.metadata, ["taskContract", "deadline"])}, ${requestedExpiry}))`;
+	const sample = params.runnerSample;
+	const sampledMetadata = sample
+		? jsonWrite(db, workAttempts.metadata, ["runnerMetrics"], {
+				...sample,
+				tokensIn: sample.usage?.input ?? null,
+				tokensOut: sample.usage?.output ?? null,
+				cachedTokens: sample.usage?.cached ?? null,
+				reasoningTokens: sample.usage?.reasoning ?? null,
+			})
+		: undefined;
 	const heartbeatMutation = db
 		.update(workAttempts)
 		.set({
 			heartbeatAt,
 			expiresAt,
 			version: sql`${workAttempts.version} + 1`,
+			...(sampledMetadata && {
+				// A resumed runner may report its model before it recovers usage.
+				metadata: sample?.usage
+					? sampledMetadata
+					: sql`CASE WHEN ${jsonType(db, workAttempts.metadata, ["runnerMetrics", "usage"])} = 'object'
+						THEN ${workAttempts.metadata} ELSE ${sampledMetadata} END`,
+			}),
 		})
 		.where(
 			and(
@@ -1502,10 +1521,20 @@ export async function settleWorkItemAttempt(
 			!Array.isArray(settlementMetadata.runnerTelemetry)
 				? settlementMetadata.runnerTelemetry
 				: {};
+		// Expired closeout can arrive without terminal telemetry. Keep the last
+		// sample admitted under the live lease in that case.
+		const lastSample =
+			params.outcome === "expired" &&
+			prior.metadata.runnerMetrics &&
+			typeof prior.metadata.runnerMetrics === "object" &&
+			!Array.isArray(prior.metadata.runnerMetrics)
+				? prior.metadata.runnerMetrics
+				: null;
 		const resolvedUsage =
 			suppliedMetrics.usage ??
 			settlementMetadata.usage ??
 			rawTelemetry.usage ??
+			lastSample?.usage ??
 			null;
 		const usageRecord =
 			resolvedUsage &&
@@ -1541,13 +1570,13 @@ export async function settleWorkItemAttempt(
 		settlementMetadata.runnerMetrics = {
 			harness: null,
 			tool: prior.executorType,
-			modelId: null,
 			modelVersion: null,
 			effort: null,
 			estimatedCostUsd: null,
 			costBasis: "unknown",
 			changes: null,
 			...suppliedMetrics,
+			modelId: suppliedMetrics.modelId ?? lastSample?.modelId ?? null,
 			usage: resolvedUsage,
 			tokensIn:
 				typeof suppliedMetrics.tokensIn === "number"

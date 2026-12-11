@@ -1804,6 +1804,7 @@ export const heartbeatAttemptProcedure = factoryOs.heartbeatAttempt.handler(
 				heartbeatAt: new Date().toISOString(),
 				leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
 				costMicros: input.costMicros,
+				runnerSample: input.runnerSample,
 			};
 			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
 			return pilot

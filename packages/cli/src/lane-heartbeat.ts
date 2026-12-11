@@ -1,3 +1,4 @@
+import type { WorkAttemptRunnerSample } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { fileDiscoveryCache } from "./discovery-cache";
 import { resolveExternalAgentAuth } from "./external-agent";
@@ -21,6 +22,7 @@ interface LeaseReceipt {
 	executorKey?: string;
 	costMicros?: number;
 	estimatedCostUsd?: number;
+	runnerSample?: WorkAttemptRunnerSample;
 }
 
 function leaseCostMicros(receipt: LeaseReceipt): number | undefined {
@@ -144,6 +146,7 @@ export function createLaneHeartbeat(
 				id,
 				attemptId,
 				...(costMicros === undefined ? {} : { costMicros }),
+				...(receipt.runnerSample && { runnerSample: receipt.runnerSample }),
 			});
 		let result = await touch();
 		if (

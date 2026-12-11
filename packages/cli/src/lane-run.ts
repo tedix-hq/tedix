@@ -196,6 +196,7 @@ async function runLaneProcessWithReporter(
 		/** A bounded summary of what the agent just did, for the run's log. */
 		onAgentStep?: (step: LaneStep) => void;
 		onTelemetry?: (value: LaneObservation) => void;
+		onRunnerSample?: (value: Pick<LaneObservation, "model" | "usage">) => void;
 		onFailure?: (error: unknown, step: string) => void;
 		onNativeActivity?: (value: NativeProviderActivity) => void;
 		providerStallMs?: number;
@@ -416,7 +417,12 @@ async function runLaneProcessWithReporter(
 					if (workItemId) observation = report("working", observed);
 				},
 			},
-			deps,
+			{
+				...deps,
+				onUsage: (usage) => {
+					if (usage) deps.onRunnerSample?.({ model: observed.model, usage });
+				},
+			},
 		);
 		if (!workItemId) console.log(result.message);
 		const finishedAt = new Date().toISOString();
@@ -1059,6 +1065,55 @@ async function runLaneProcessWithReporter(
 				} catch {}
 			}
 		}
+		// Samples contain only model and token counts. Read transcripts outside
+		// the lease worker so a slow local read cannot delay a heartbeat.
+		let readingSample = false;
+		const sampleUsage = async () => {
+			if (readingSample) return;
+			readingSample = true;
+			try {
+				let model = telemetry.model;
+				let usage = telemetry.usage ?? claudeResultUsage;
+				if (!usage && deps.usageSince === undefined) usage = codexStreamUsage;
+				if (!usage) {
+					const otlp = otlpServer?.snapshot();
+					if (otlp?.usage) {
+						const before = otlpBefore?.usage;
+						usage = {
+							input: otlp.usage.input - (before?.input ?? 0),
+							output: otlp.usage.output - (before?.output ?? 0),
+							cached: otlp.usage.cached - (before?.cached ?? 0),
+							reasoning: otlp.usage.reasoning - (before?.reasoning ?? 0),
+						};
+						model = otlp.model ?? model;
+					}
+				}
+				if (!usage && !acp && transcriptReader) {
+					const path = findTranscript(nativeId ?? deps.sessionKey);
+					if (path && existsSync(path)) {
+						const { parseLaneTranscript } = await import("./lane-telemetry");
+						const parsed = await parseLaneTranscript(
+							path,
+							transcriptReader.harness,
+							deps.usageSince,
+						);
+						if (parsed.sessionKey === deps.sessionKey) {
+							model = parsed.telemetry.model ?? model;
+							usage = parsed.telemetry.usage;
+						}
+					}
+				}
+				if (!turnClosed && !identityMismatch)
+					deps.onRunnerSample?.({ model, usage });
+			} catch {
+				// A transcript can be incomplete while its writer is still running.
+			} finally {
+				readingSample = false;
+			}
+		};
+		const sampleTimer = deps.onRunnerSample
+			? setInterval(() => void sampleUsage(), 30_000)
+			: undefined;
 		// An admitted Attempt's lease is the lane's liveness signal, renewed by
 		// the shared lease renewer; this owner-side status report grants no
 		// authority, so admitted runs skip the notice entirely.
@@ -1463,6 +1518,7 @@ async function runLaneProcessWithReporter(
 		} finally {
 			turnClosed = true;
 			clearInterval(timer);
+			clearInterval(sampleTimer);
 			if (credentialTimer) clearInterval(credentialTimer);
 			if (stepLogTimer) clearInterval(stepLogTimer);
 			drainStepLog();

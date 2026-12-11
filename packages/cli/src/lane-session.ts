@@ -37,6 +37,7 @@ export async function runSessionTurn(
 		limitState?: LaneLimitState;
 		onLimitState?: (state: LaneLimitState) => void;
 		onAgentEvent?: (observedAt: number) => void;
+		onUsage?: (usage: AgentTurnTelemetry["usage"]) => void;
 		onNativeActivity?: (value: NativeProviderActivity) => void;
 		providerStallMs?: number;
 		stopAfterMs?: number;
@@ -155,6 +156,7 @@ export async function runSessionTurn(
 			if (event.type === "turn_snapshot") {
 				options.onAgentEvent?.(Date.now());
 				telemetry = event.telemetry;
+				options.onUsage?.(telemetry.usage);
 				state.turns = baseTurns + telemetry.turns;
 				state.tokens =
 					baseTokens +

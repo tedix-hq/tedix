@@ -314,6 +314,10 @@ import {
 	TurnEndFollowUpReadError,
 } from "./lane-steps";
 import type { LaneObservation } from "./lane-telemetry";
+import {
+	WorkAttemptRunnerSampleSchema,
+	type WorkAttemptRunnerSample,
+} from "@tedix/api-contract/schemas/work-agent-sessions";
 import { CLI_VERSION, selfCommand } from "./shared";
 import { readWorkspaceCredentials } from "./credential-store";
 import { cliTargetError, resolveCliSelectors } from "./organization-target";
@@ -1763,6 +1767,7 @@ interface Receipt {
 	failure?: RunnerFailure;
 	note?: string;
 	telemetry?: LaneObservation;
+	runnerSample?: WorkAttemptRunnerSample;
 	estimatedCostUsd?: number;
 	subscriptionShareUsd?: number;
 	pricing?: ReturnType<typeof resolveAttemptPricing>;
@@ -10154,6 +10159,9 @@ export class LaneDispatcher {
 							? { estimatedCostUsd: adopted.estimatedCostUsd }
 							: {}),
 						...(adopted.telemetry ? { telemetry: adopted.telemetry } : {}),
+						...(adopted.runnerSample
+							? { runnerSample: adopted.runnerSample }
+							: {}),
 						...(adopted.nativeActivity
 							? { nativeActivity: adopted.nativeActivity }
 							: {}),
@@ -11572,6 +11580,20 @@ export class LaneDispatcher {
 			adoptedLease?.();
 			adoptedLease = undefined;
 			const activeLeaseReceipt = this.leaseIdentity(receipt);
+			const sampleRunner = ({
+				model,
+				usage,
+			}: Pick<LaneObservation, "model" | "usage">) => {
+				const now = Date.now();
+				const sample = WorkAttemptRunnerSampleSchema.safeParse({
+					modelId: model ?? receipt.runnerSample?.modelId ?? null,
+					usage: usage ?? receipt.runnerSample?.usage ?? null,
+					wallTimeMs: Math.max(0, now - (receipt.limitState?.startedAt ?? now)),
+				});
+				if (!sample.success) return;
+				receipt.runnerSample = sample.data;
+				lease?.update({ runnerSample: sample.data });
+			};
 			const syncLeaseCost = () => {
 				const costMicros = receiptCostMicros(receipt);
 				if (costMicros === undefined) delete activeLeaseReceipt.costMicros;
@@ -12470,7 +12492,9 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 							);
 							this.save(path, receipt);
 						},
+						onRunnerSample: sampleRunner,
 						onTelemetry: (telemetry) => {
+							sampleRunner(telemetry);
 							receipt.telemetry = telemetry;
 							this.save(path, receipt);
 						},
@@ -14143,14 +14167,16 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		session?: string;
 		executorKey?: string;
 		costMicros?: number;
+		runnerSample?: WorkAttemptRunnerSample;
 	} {
-		const { itemId, attemptId, session, executorKey } = receipt;
+		const { itemId, attemptId, session, executorKey, runnerSample } = receipt;
 		const costMicros = receiptCostMicros(receipt);
 		return {
 			itemId,
 			attemptId,
 			session,
 			executorKey,
+			runnerSample,
 			...(costMicros === undefined ? {} : { costMicros }),
 		};
 	}

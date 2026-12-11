@@ -10934,6 +10934,63 @@
 						"format": "uuid",
 						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 					},
+					"runnerSample": {
+						"type": "object",
+						"properties": {
+							"modelId": {
+								"anyOf": [
+									{
+										"type": "string",
+										"maxLength": 200
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"usage": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"input": {
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 9007199254740991
+											},
+											"cached": {
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 9007199254740991
+											},
+											"output": {
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 9007199254740991
+											},
+											"reasoning": {
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 9007199254740991
+											}
+										},
+										"required": ["input", "cached", "output", "reasoning"],
+										"additionalProperties": false
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"wallTimeMs": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": ["modelId", "usage", "wallTimeMs"],
+						"additionalProperties": false
+					},
 					"costMicros": {
 						"description": "Spend committed so far by this Attempt, in micros; replaces the running total on its budget reservation.",
 						"type": "integer",

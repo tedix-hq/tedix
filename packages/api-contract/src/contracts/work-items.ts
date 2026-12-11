@@ -19,6 +19,7 @@ import {
 	WorkWaitInputSchema,
 	WorkWaitResultSchema,
 } from "../schemas/work-wait";
+import { WorkAttemptRunnerSampleSchema } from "../schemas/work-agent-sessions";
 import { CARD_SECRET_MESSAGE, containsCardSecret } from "../utils/card-secrets";
 import {
 	MatchWorkRulesInputSchema,
@@ -1855,6 +1856,7 @@ export const workItemsContract = oc
 				z.object({
 					id: z.uuid(),
 					attemptId: z.uuid(),
+					runnerSample: WorkAttemptRunnerSampleSchema.optional(),
 					costMicros: z
 						.number()
 						.int()
