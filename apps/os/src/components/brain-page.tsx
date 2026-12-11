@@ -2,6 +2,7 @@ import { getRouteApi, useLocation } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import type { MemoryHealth } from "@tedix/api-contract/schemas/memory-graph";
+import { FactLifecycleChart } from "./fact-lifecycle-chart";
 import { MemoryBrowser } from "./memory-browser";
 import { MemoryEntityList } from "./memory-entity-list";
 import { MemoryMaintenanceTasks } from "./memory-maintenance-tasks";
@@ -152,6 +153,7 @@ export function BrainPage() {
 				/>
 			)}
 			{health.data && <MemoryVitals health={health.data} />}
+			<FactLifecycleChart />
 			<MemoryMaintenanceTasks />
 			<MemoryBrowser
 				search={search}
