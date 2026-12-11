@@ -25,16 +25,37 @@ export class DataResidencyError extends Error {
 	}
 }
 
+const EU_RESIDENCY_PROVIDER = "azure-openai";
+
+function isCurrentEuProvider(member: ResidencyProvider, now: number) {
+	return (
+		member.enabled &&
+		member.jurisdiction === "eu" &&
+		Date.parse(member.expiresAt) > now
+	);
+}
+
+export function allowedEuResidencyProviders(
+	members: ResidencyProvider[],
+	now: number,
+) {
+	return members.some(
+		(member) =>
+			isCurrentEuProvider(member, now) &&
+			member.execution.provider === EU_RESIDENCY_PROVIDER &&
+			!member.execution.autoRouting,
+	)
+		? [EU_RESIDENCY_PROVIDER]
+		: [];
+}
+
 export function eligibleResidencyProvider(
 	members: ResidencyProvider[],
 	execution: ProviderExecutionIdentity,
 	now: number,
 	modality: "text" | "image" | "unknown" = "text",
 ) {
-	const eligible = members.filter(
-		(m) =>
-			m.enabled && m.jurisdiction === "eu" && Date.parse(m.expiresAt) > now,
-	);
+	const eligible = members.filter((member) => isCurrentEuProvider(member, now));
 	if (!eligible.length)
 		throw new DataResidencyError(
 			"EU_PROVIDER_POOL_REQUIRED",
@@ -60,7 +81,11 @@ export function eligibleResidencyProvider(
 				sameModelRoute(m) &&
 				m.execution.providerOrigin === execution.providerOrigin,
 		) ?? eligible.find(sameModelRoute);
-	if (!member || execution.autoRouting || execution.provider !== "azure-openai")
+	if (
+		!member ||
+		execution.autoRouting ||
+		execution.provider !== EU_RESIDENCY_PROVIDER
+	)
 		throw new DataResidencyError(
 			"EU_PROVIDER_ROUTE_REQUIRED",
 			"This model route is not verified for EU processing. An administrator must configure a regional EU Azure OpenAI endpoint and deployment matching an enabled EU provider catalog entry. Global, unknown and adaptive fallback routes are blocked.",

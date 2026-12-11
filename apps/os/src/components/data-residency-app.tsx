@@ -1,0 +1,76 @@
+import { useQuery } from "@tanstack/react-query";
+import type { DataResidencySettingsSchema } from "@tedix/api-contract/schemas/data-residency";
+import type { infer as Infer } from "zod";
+import { LoadError } from "@/components/kumo/alert";
+import {
+	PageSection,
+	SectionDescription,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+} from "@/components/kumo/page";
+import { LoadingArea } from "@/components/loading-area";
+import { osQuery } from "@/lib/os-query-options";
+
+function allowedProvidersText({
+	mode,
+	allowedProviders,
+}: Infer<typeof DataResidencySettingsSchema>) {
+	if (mode === "unrestricted") return "No restrictions by region.";
+	if (!allowedProviders) return "Provider information is unavailable.";
+	if (allowedProviders.length === 0)
+		return "No verified EU providers are currently available.";
+	return allowedProviders
+		.map((provider) =>
+			provider === "azure-openai" ? "Azure OpenAI" : provider,
+		)
+		.join(", ");
+}
+
+export function DataResidencyApp() {
+	const policy = useQuery(
+		osQuery.organizations.getDataResidency.queryOptions({
+			input: { includeAllowedProviders: true },
+		}),
+	);
+
+	return (
+		<PageSection>
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Data residency</SectionTitle>
+					<SectionDescription>
+						Where providers can process this organization’s model data.
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
+			{policy.isError ? (
+				<LoadError
+					title="Data residency could not be read"
+					error={policy.error}
+					onRetry={() => void policy.refetch()}
+					retrying={policy.isFetching}
+				/>
+			) : policy.data ? (
+				<>
+					<dl className="grid gap-3 text-sm">
+						<div>
+							<dt className="font-medium">Model data residency</dt>
+							<dd>{policy.data.mode === "eu" ? "EU only" : "Unrestricted"}</dd>
+						</div>
+						<div>
+							<dt className="font-medium">Allowed providers</dt>
+							<dd>{allowedProvidersText(policy.data)}</dd>
+						</div>
+					</dl>
+					<SectionDescription>
+						Organization owners and admins can change this setting through the
+						Tedix API using <code>organizations.setDataResidency</code>.
+					</SectionDescription>
+				</>
+			) : (
+				<LoadingArea className="h-24" label="Loading data residency" />
+			)}
+		</PageSection>
+	);
+}

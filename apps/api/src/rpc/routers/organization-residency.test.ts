@@ -88,6 +88,43 @@ describe("organization model residency authorization", () => {
 		expect(mocks.set).not.toHaveBeenCalled();
 		expect(mocks.get.mock.calls[0]![1]).toBe("org_lark");
 	});
+	it("reports only providers with a current supported EU route when requested", async () => {
+		const policy = {
+			mode: "eu",
+			revision: 1,
+			updatedBy: null,
+			updatedAt: null,
+		};
+		const member = {
+			enabled: true,
+			jurisdiction: "eu",
+			expiresAt: "9999-01-01T00:00:00.000Z",
+			execution: {
+				provider: "azure-openai",
+				providerOrigin: "https://regional.example",
+			},
+			credentialRef: "REGIONAL_KEY",
+			evidenceRef: "https://evidence.example/private",
+		};
+		mocks.get.mockResolvedValue(policy);
+		mocks.list.mockResolvedValue([
+			{ ...member, enabled: false },
+			{ ...member, expiresAt: "2000-01-01T00:00:00.000Z" },
+			{ ...member, jurisdiction: "global" },
+			{ ...member, execution: { provider: "aws-bedrock" } },
+		]);
+
+		expect(await client().getDataResidency({})).toEqual(policy);
+		expect(mocks.list).not.toHaveBeenCalled();
+		expect(
+			await client().getDataResidency({ includeAllowedProviders: true }),
+		).toEqual({ ...policy, allowedProviders: [] });
+
+		mocks.list.mockResolvedValue([member, member]);
+		expect(
+			await client().getDataResidency({ includeAllowedProviders: true }),
+		).toEqual({ ...policy, allowedProviders: ["azure-openai"] });
+	});
 	it("uses the selected organization and fresh active owner/admin membership", async () => {
 		await client().setDataResidency({ mode: "eu", expectedRevision: 0 });
 		expect(mocks.member.mock.calls[0]!.slice(1)).toEqual([

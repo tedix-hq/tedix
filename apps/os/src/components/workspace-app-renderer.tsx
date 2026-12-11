@@ -78,6 +78,12 @@ import { cardReviewConfigFromManifest } from "@tedix/api-contract/utils/card-rev
 import { lazy, Suspense } from "react";
 import { AppLoading } from "@/components/app-loading";
 
+const DataResidencyApp = lazy(() =>
+	import("./data-residency-app").then((m) => ({
+		default: m.DataResidencyApp,
+	})),
+);
+
 const DelegatedApprovalSettingsApp = lazy(() =>
 	import("./delegated-approval-settings-app").then((m) => ({
 		default: m.DelegatedApprovalSettingsApp,
@@ -267,6 +273,11 @@ function InstalledApp({
 	sessionControls?: boolean;
 }) {
 	const entry = manifest.entry.trim();
+	if (
+		entry === "tedix:app/data-residency" &&
+		typeof manifest.config?.organizationId === "string"
+	)
+		return <DataResidencyApp key={manifest.config.organizationId} />;
 	if (
 		entry === "tedix:app/work-proposal-triage-settings" &&
 		typeof manifest.config?.organizationId === "string"

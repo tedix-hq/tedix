@@ -26,6 +26,8 @@ import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import {
 	DataResidencyPolicySchema,
+	DataResidencySettingsSchema,
+	GetDataResidencyInputSchema,
 	SetDataResidencyInputSchema,
 	ResidencyProviderSchema,
 } from "../schemas/data-residency";
@@ -112,8 +114,8 @@ export const organizationsContract = oc
 			.route({
 				summary: "Read this organization's model data residency setting",
 			})
-			.input(z.object({}))
-			.output(DataResidencyPolicySchema),
+			.input(GetDataResidencyInputSchema)
+			.output(DataResidencySettingsSchema),
 		setDataResidency: oc
 			.route({ method: "PUT" })
 			.route({

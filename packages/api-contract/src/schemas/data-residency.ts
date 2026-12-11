@@ -8,6 +8,12 @@ export const DataResidencyPolicySchema = z.object({
 	updatedAt: z.string().nullable(),
 	updatedBy: z.string().nullable(),
 });
+export const GetDataResidencyInputSchema = z.object({
+	includeAllowedProviders: z.boolean().optional(),
+});
+export const DataResidencySettingsSchema = DataResidencyPolicySchema.extend({
+	allowedProviders: z.array(z.string()).optional(),
+});
 export const SetDataResidencyInputSchema = z.strictObject({
 	mode: DataResidencyModeSchema,
 	expectedRevision: z.number().int().nonnegative(),

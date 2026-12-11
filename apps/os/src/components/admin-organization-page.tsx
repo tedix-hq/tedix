@@ -100,6 +100,7 @@ const SsoSection = lazy(() =>
 const ORGANIZATION_SECTION_ITEMS = [
 	["Profile", "organization-profile"],
 	["Purpose", "organization-purpose"],
+	["Data residency", "organization-data-residency"],
 	["Appearance", "organization-appearance"],
 	["Plan", "organization-billing"],
 	["Sign-in", "organization-authentication"],
@@ -230,6 +231,16 @@ function AdminOrganizationBody({
 				<Suspense fallback={<LoadingArea className="h-24" />}>
 					<OrganizationPurposeSection />
 				</Suspense>
+			</div>
+
+			<div id="organization-data-residency" className="scroll-mt-24">
+				<WorkspaceAppRenderer
+					manifest={{
+						entry: "tedix:app/data-residency",
+						capabilities: [],
+						config: { organizationId },
+					}}
+				/>
 			</div>
 
 			<Suspense fallback={<LoadingArea className="h-24" />}>

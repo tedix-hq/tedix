@@ -17,6 +17,7 @@ import {
 } from "@tedix/db/queries/organization-members";
 import { AUTHZ, withAuth, type BaseContext } from "../orpc";
 import { requireOrgId } from "../org-scope";
+import { allowedEuResidencyProviders } from "../../services/data-residency";
 
 function primaryResidencyDb(context: BaseContext) {
 	return !isD1CoreStore(context.env) || context.env.DB
@@ -30,19 +31,23 @@ const os = implement(organizationsContract)
 	.use(osAudit(ORGANIZATION_SETTINGS_AUDIT));
 export const getDataResidency = os.getDataResidency
 	.use(AUTHZ.settingsRead)
-	.handler(async ({ context }) => {
-		const row = await getOrganizationResidencyPolicy(
-			primaryResidencyDb(context),
+	.handler(async ({ input, context }) => {
+		const db = primaryResidencyDb(context);
+		const policy = (await getOrganizationResidencyPolicy(
+			db,
 			requireOrgId(context),
-		);
-		return (
-			row ?? {
-				mode: "unrestricted" as const,
-				revision: 0,
-				updatedAt: null,
-				updatedBy: null,
-			}
-		);
+		)) ?? {
+			mode: "unrestricted" as const,
+			revision: 0,
+			updatedAt: null,
+			updatedBy: null,
+		};
+		if (!input.includeAllowedProviders || policy.mode !== "eu") return policy;
+		const members = await listResidencyProviders(db);
+		return {
+			...policy,
+			allowedProviders: allowedEuResidencyProviders(members, Date.now()),
+		};
 	});
 export const setDataResidency = os.setDataResidency
 	.use(AUTHZ.settingsWrite)
