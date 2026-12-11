@@ -70,6 +70,7 @@ import {
 	useCanManageTedis,
 } from "@/lib/tedi-permissions";
 
+import { TediConnectionsSection } from "./tedi-settings-connections";
 import {
 	LiveChannelsForm,
 	useTediSettingsChannels,
@@ -459,6 +460,8 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 					}
 				/>
 			</SettingsSection>
+
+			<TediConnectionsSection tediId={tediId} canManage={canManage} />
 
 			<SettingsSection heading="Encrypted credentials">
 				{!canReadSecrets ? (
