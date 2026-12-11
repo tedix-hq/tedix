@@ -881,6 +881,39 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 			),
 			input,
 		),
+	"memoryGraph/graph/causalChain": ({ decisionId }: { decisionId: string }) => {
+		const [earlier, recent] = RATIONALES;
+		if (decisionId !== recent!.id) return { decisionId, nodes: [], edges: [] };
+		const fact = memoryBrowseFixture({
+			view: "observations",
+			factId: "fixture-memory-47",
+		}).facts[0]!;
+		return {
+			decisionId,
+			nodes: [
+				{ id: earlier!.id, type: "decision", label: earlier!.action, depth: 1 },
+				{
+					id: fact.id,
+					type: "fact",
+					label: fact.summary ?? fact.content,
+					depth: 2,
+				},
+			],
+			edges: [
+				{
+					source: decisionId,
+					target: earlier!.id,
+					relationType: "preceded_by",
+				},
+				{ source: earlier!.id, target: fact.id, relationType: "informed_by" },
+			],
+		};
+	},
+	"rationaleRecords/getById": ({ id }: { id: string }) => {
+		const record = RATIONALES.find((row) => row.id === id);
+		if (!record) throw new RpcError("NOT_FOUND", "Decision not found");
+		return record;
+	},
 	"knowledge/list": () => ({ entries: KNOWLEDGE }),
 	"memoryGraph/expertise": (input: { tediId?: string } | undefined) => ({
 		expertise: EXPERTISE.filter(

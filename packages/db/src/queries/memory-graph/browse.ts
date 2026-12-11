@@ -8,6 +8,7 @@ import { memoryFacts as d1MemoryFacts } from "../../schema/memory-graph";
 interface BrowseMemoryParams extends TenantScope {
 	tediId?: string;
 	view: "observations" | "stale" | "contradictions" | "gaps";
+	factId?: string;
 	search?: string;
 	domainId?: string;
 	minConfidence?: number;
@@ -35,7 +36,13 @@ export async function browseMemory(
 		sql`${position}(coalesce(${memoryFacts.topicKey}, '') || ':', ${LEGACY_PROOF_KEY_PREFIX}) <> 1`,
 		sql`${position}(coalesce(${jsonRead(db, memoryFacts.metadata, ["consolidation", "entityKey"])}, '') || ':', ${LEGACY_PROOF_KEY_PREFIX}) <> 1`,
 	];
-	if (input.view === "stale") {
+	if (input.factId) {
+		filters.push(
+			eq(memoryFacts.id, input.factId),
+			isNull(memoryFacts.archivedAt),
+			isNull(memoryFacts.validTo),
+		);
+	} else if (input.view === "stale") {
 		// Keep the same age boundary as memory health, independent of review status.
 		const cutoff = new Date(
 			Date.now() - 60 * 24 * 60 * 60 * 1000,

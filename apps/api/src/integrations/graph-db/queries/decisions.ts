@@ -119,7 +119,7 @@ export function getCausalChain(
 		query: `
 			MATCH (start:Decision {id: $decisionId, orgId: $orgId})
 			// Upstream: what facts/decisions informed this one
-			OPTIONAL MATCH upstream = (start)-[:INFORMED_BY|PRECEDED_BY*1..${boundedDepth}]-(upNode)
+			OPTIONAL MATCH upstream = (start)-[:INFORMED_BY|PRECEDED_BY*1..${boundedDepth}]->(upNode)
 			WHERE (upNode:Fact OR upNode:Decision) AND upNode.orgId = $orgId
 				AND all(n IN nodes(upstream) WHERE
 					(n:Decision AND n.orgId = $orgId)

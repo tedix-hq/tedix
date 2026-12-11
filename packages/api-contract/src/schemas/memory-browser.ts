@@ -3,6 +3,7 @@ import { FactSchema } from "./memory-graph";
 
 export const MemoryBrowseInputSchema = z.strictObject({
 	view: z.enum(["observations", "stale", "contradictions", "gaps"]),
+	factId: z.string().min(1).optional(),
 	search: z.string().max(500).optional(),
 	domainId: z.string().optional(),
 	minConfidence: z.number().min(0).max(1).optional(),

@@ -107,6 +107,17 @@ describe("memory browser D1 reads", () => {
 		expect((await read({ view: "gaps" })).facts.map((f) => f.id)).toEqual([
 			"gap",
 		]);
+		expect(
+			(
+				await read({ view: "observations", factId: "learned", limit: 1 })
+			).facts.map((f) => f.id),
+		).toEqual(["learned"]);
+		expect(
+			(await read({ view: "observations", factId: "private" })).facts,
+		).toEqual([]);
+		expect(
+			(await read({ view: "observations", factId: "expired" })).facts,
+		).toEqual([]);
 	});
 
 	it("filters proof facts and their summaries before paginating", async () => {

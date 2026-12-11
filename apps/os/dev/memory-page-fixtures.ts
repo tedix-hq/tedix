@@ -56,6 +56,7 @@ export function memoryBrowseFixture(
 					: facts;
 	rows = rows.filter(
 		(fact) =>
+			(!input.factId || fact.id === input.factId) &&
 			(!input.search ||
 				fact.content.toLowerCase().includes(input.search.toLowerCase())) &&
 			(!input.domainId || fact.domainId === input.domainId) &&

@@ -281,11 +281,25 @@ export const graphCausalChain = authed.graph.causalChain
 				orgId,
 				factNodeIds,
 			);
-			const allowedFacts = new Set(canonical.map((fact) => fact.id));
-			const nodes = chain.nodes.filter(
-				(node) => node.type !== "fact" || allowedFacts.has(node.id),
+			const visibleFacts = new Map(
+				canonical
+					.filter(
+						(fact) =>
+							fact.visibility === "org" ||
+							fact.visibility === "shared" ||
+							(context.tediId && fact.tediId === context.tediId),
+					)
+					.map((fact) => [fact.id, fact]),
 			);
-			const allowedNodes = new Set(nodes.map((node) => node.id));
+			const nodes = chain.nodes.flatMap((node) => {
+				if (node.type === "decision") return [node];
+				const fact = visibleFacts.get(node.id);
+				return fact ? [{ ...node, label: fact.summary ?? fact.content }] : [];
+			});
+			const allowedNodes = new Set([
+				input.decisionId,
+				...nodes.map((node) => node.id),
+			]);
 			return {
 				...chain,
 				nodes,

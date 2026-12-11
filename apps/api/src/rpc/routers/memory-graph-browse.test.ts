@@ -1,16 +1,16 @@
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
+import { browse } from "./memory-graph/observations";
 
 const mocks = vi.hoisted(() => ({ browseMemory: vi.fn() }));
 vi.mock("@tedix/db/queries/memory-graph/browse", () => mocks);
 
-async function client(
+function client(
 	authType: "user" | "tedi" | "apikey" = "user",
 	tediId?: string,
 	scopes = ["mcp:memory.read"],
 ) {
-	const { browse } = await import("./memory-graph/observations");
 	const context = {
 		authType,
 		tediId,
@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 describe("Memory browser authorization and projection", () => {
 	it("binds the authenticated org and tedi, never a caller-selected scope", async () => {
-		await (await client("tedi", "self")).browse({ view: "stale" });
+		await client("tedi", "self").browse({ view: "stale" });
 		expect(mocks.browseMemory).toHaveBeenCalledWith(
 			{},
 			expect.objectContaining({
@@ -54,14 +54,14 @@ describe("Memory browser authorization and projection", () => {
 		);
 	});
 	it("rejects an unbound tedi before reading", async () => {
-		await expect(
-			(await client("tedi")).browse({ view: "stale" }),
-		).rejects.toThrow("Authenticated tedi identity is required");
+		await expect(client("tedi").browse({ view: "stale" })).rejects.toThrow(
+			"Authenticated tedi identity is required",
+		);
 		expect(mocks.browseMemory).not.toHaveBeenCalled();
 	});
 	it("requires the memory-read machine scope", async () => {
 		await expect(
-			(await client("apikey", undefined, [])).browse({ view: "stale" }),
+			client("apikey", undefined, []).browse({ view: "stale" }),
 		).rejects.toThrow("Scope 'mcp:memory.read' required");
 		expect(mocks.browseMemory).not.toHaveBeenCalled();
 	});
@@ -81,7 +81,7 @@ describe("Memory browser authorization and projection", () => {
 			],
 			nextOffset: null,
 		});
-		const result = await (await client()).browse({ view: "observations" });
+		const result = await client().browse({ view: "observations" });
 		expect(result.facts[0]).toMatchObject({
 			summary: null,
 			content: "Discover the namespace first.",

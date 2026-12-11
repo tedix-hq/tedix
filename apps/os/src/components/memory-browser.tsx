@@ -1,4 +1,5 @@
 import type { AgentLessonEntry } from "@tedix/api-contract/schemas/agent-session-lessons";
+import type { RationaleRecord } from "@tedix/api-contract/schemas/rationale-records";
 import type { Rule } from "@tedix/api-contract/schemas/rules";
 import {
 	Collapsible,
@@ -59,6 +60,7 @@ import {
 	collapseWhitespace,
 	MemoryHealthFindingsSection,
 } from "./memory-health-findings";
+import { MemoryCausalChain } from "./memory-causal-chain";
 import { MemoryFactRevisions } from "./memory-fact-revisions";
 import { MemoryRelatedFacts, type RelatedFact } from "./memory-related-facts";
 import { ObservationEvidence } from "./memory-observations";
@@ -232,6 +234,46 @@ function MemoryRuleDetails({
 	);
 }
 
+function factRow(fact: Fact, onWalk: (fact: RelatedFact) => void): Row {
+	return {
+		id: fact.id,
+		title: fact.summary,
+		body: fact.content,
+		source: fact.source ?? "Not recorded",
+		updated: fact.updatedAt ?? fact.createdAt ?? null,
+		confidence: fact.confidence,
+		domain: fact.domainId,
+		details: <FactDetails fact={fact} onWalk={onWalk} />,
+	};
+}
+
+function decisionRow(record: RationaleRecord): Row {
+	return {
+		id: record.id,
+		title: record.action,
+		body: record.rationale ?? "",
+		source: record.outcomeStatus,
+		updated: record.completedAt ?? record.createdAt,
+		confidence: record.confidence,
+		details: (
+			<div className="grid gap-4">
+				<Text className="wrap-anywhere">{record.rationale}</Text>
+				<Text>Outcome: {record.outcomeStatus}</Text>
+				{record.outcome && <Text>{record.outcome}</Text>}
+				<MemoryCausalChain key={record.id} decisionId={record.id} />
+				<Text weight="medium">Evidence</Text>
+				<pre className="whitespace-pre-wrap wrap-anywhere type-tedix-caption">
+					{JSON.stringify(record.evidence, null, 2)}
+				</pre>
+				<MemoryRunEvidence runId={record.runId} />
+				{record.proofRef && (
+					<Text className="wrap-anywhere">Proof: {record.proofRef.ref}</Text>
+				)}
+			</div>
+		),
+	};
+}
+
 export function MemoryBrowser({
 	search,
 	onSearch,
@@ -301,25 +343,12 @@ export function MemoryBrowser({
 		enabled: factView,
 	});
 	let rows: Row[] = [];
+	const walkToFact = (fact: RelatedFact) => {
+		setWalked(fact);
+		onSearch({ detail: fact.id });
+	};
 	if (factView)
-		rows = (facts.data?.facts ?? []).map((fact) => ({
-			id: fact.id,
-			title: fact.summary,
-			body: fact.content,
-			source: fact.source ?? "Not recorded",
-			updated: fact.updatedAt ?? fact.createdAt ?? null,
-			confidence: fact.confidence,
-			domain: fact.domainId,
-			details: (
-				<FactDetails
-					fact={fact}
-					onWalk={(next) => {
-						setWalked(next);
-						onSearch({ detail: next.id });
-					}}
-				/>
-			),
-		}));
+		rows = (facts.data?.facts ?? []).map((fact) => factRow(fact, walkToFact));
 	if (search.tab === "rules") {
 		const evidence = new Map(
 			(lessons.data?.lessons ?? []).map((lesson) => [lesson.id, lesson]),
@@ -377,29 +406,7 @@ export function MemoryBrowser({
 			),
 		}));
 	if (search.tab === "decisions")
-		rows = (decisions.data?.data ?? []).map((record) => ({
-			id: record.id,
-			title: record.action,
-			body: record.rationale ?? "",
-			source: record.outcomeStatus,
-			updated: record.completedAt ?? record.createdAt,
-			confidence: record.confidence,
-			details: (
-				<div className="grid gap-4">
-					<Text className="wrap-anywhere">{record.rationale}</Text>
-					<Text>Outcome: {record.outcomeStatus}</Text>
-					{record.outcome && <Text>{record.outcome}</Text>}
-					<Text weight="medium">Evidence</Text>
-					<pre className="whitespace-pre-wrap wrap-anywhere type-tedix-caption">
-						{JSON.stringify(record.evidence, null, 2)}
-					</pre>
-					<MemoryRunEvidence runId={record.runId} />
-					{record.proofRef && (
-						<Text className="wrap-anywhere">Proof: {record.proofRef.ref}</Text>
-					)}
-				</div>
-			),
-		}));
+		rows = (decisions.data?.data ?? []).map(decisionRow);
 	if (search.tab === "curiosity")
 		rows = (curiosity.data?.curiosityItems ?? []).map((item) => ({
 			id: item.id,
@@ -459,7 +466,38 @@ export function MemoryBrowser({
 					),
 				}
 			: null;
-	const selected = rows.find((row) => row.id === search.detail) ?? walkedRow;
+	const listed =
+		rows.find((row) => row.id === search.detail) ??
+		(factView ? walkedRow : null);
+	const openLinkedFact = search.tab === "observations" && !!search.detail;
+	const openLinkedDecision = search.tab === "decisions" && !!search.detail;
+	const linkedFact = useQuery({
+		...osQuery.memoryGraph.browse.queryOptions({
+			input: { view: "observations", factId: search.detail, limit: 1 },
+		}),
+		enabled: openLinkedFact && !listed && !facts.isPending,
+	});
+	const linkedDecision = useQuery({
+		...osQuery.rationaleRecords.getById.queryOptions({
+			input: { id: search.detail },
+		}),
+		enabled: openLinkedDecision && !listed && !decisions.isPending,
+	});
+	const linkedFactRecord = openLinkedFact
+		? linkedFact.data?.facts[0]
+		: undefined;
+	const linkedDecisionRecord = openLinkedDecision
+		? linkedDecision.data
+		: undefined;
+	const selected =
+		listed ??
+		(linkedFactRecord ? factRow(linkedFactRecord, walkToFact) : null) ??
+		(linkedDecisionRecord ? decisionRow(linkedDecisionRecord) : null);
+	const linkedDetail = openLinkedFact
+		? linkedFact
+		: openLinkedDecision
+			? linkedDecision
+			: null;
 	const confidenceAvailable =
 		search.tab !== "rules" && search.tab !== "curiosity";
 	const filtered = factView
@@ -727,7 +765,7 @@ export function MemoryBrowser({
 						<Pagination.Controls controls="simple" />
 					</Pagination>
 					<Sheet
-						open={selected !== null}
+						open={selected !== null || linkedDetail !== null}
 						onOpenChange={(open) => {
 							if (!open) onSearch({ detail: "" });
 						}}
@@ -755,6 +793,21 @@ export function MemoryBrowser({
 									</Text>
 								)}
 								{selected?.details}
+								{!selected && linkedDetail?.isPending && (
+									<div role="status" aria-label="Loading memory details">
+										<ListSkeleton rows={2} />
+									</div>
+								)}
+								{!selected && linkedDetail?.isError && (
+									<LoadError
+										title="Memory details are unavailable"
+										error={linkedDetail.error}
+										onRetry={() => void linkedDetail.refetch()}
+									/>
+								)}
+								{!selected && linkedDetail?.isSuccess && (
+									<Text tone="secondary">This memory is unavailable.</Text>
+								)}
 							</div>
 						</SheetContent>
 					</Sheet>

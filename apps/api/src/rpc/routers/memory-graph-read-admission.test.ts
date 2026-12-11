@@ -1,9 +1,11 @@
+import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
 const mocks = vi.hoisted(() => ({
 	getBacklog: vi.fn(),
 	getClient: vi.fn(),
+	getFactsByIds: vi.fn(),
 	getReadiness: vi.fn(),
 }));
 
@@ -26,6 +28,14 @@ vi.mock("../../integrations/graph-db/client", async (importOriginal) => {
 	};
 });
 
+vi.mock("@tedix/db/queries/memory-graph/facts", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/memory-graph/facts")
+	>()),
+	getFactsByIds: mocks.getFactsByIds,
+}));
+
+import { graphCausalChain } from "./memory-graph/graph-operations";
 import {
 	getContextAssemblyGraphClient,
 	getGraphReadState,
@@ -114,4 +124,56 @@ describe("graph reads with the projection turned off", () => {
 		expect(mocks.getReadiness).not.toHaveBeenCalled();
 		expect(mocks.getBacklog).not.toHaveBeenCalled();
 	});
+});
+
+it("keeps the path from the starting decision to visible evidence", async () => {
+	const decisionId = "decision";
+	const type = "fact" as const;
+	const graphResponse = {
+		decisionId,
+		nodes: [
+			{ id: "shared", type, label: "Graph copy", depth: 1 },
+			{ id: "private", type, label: "Private evidence", depth: 1 },
+		],
+		edges: ["shared", "private"].map((id) => ({
+			source: decisionId,
+			target: id,
+			relationType: "informed_by",
+		})),
+	};
+	mocks.getClient.mockReturnValue({
+		...graphClient,
+		getCausalChain: vi.fn().mockResolvedValue(graphResponse),
+	});
+	mocks.getFactsByIds.mockResolvedValue([
+		{
+			id: "shared",
+			organizationId: "org-1",
+			visibility: "shared",
+			content: "Current evidence",
+		},
+		{
+			id: "private",
+			organizationId: "org-1",
+			visibility: "private",
+			tediId: "peer",
+		},
+	]);
+	const client = createRouterClient(
+		{ causalChain: graphCausalChain },
+		{
+			context: {
+				...context,
+				authType: "user",
+				headers: new Headers(),
+				url: new URL("https://example.test/memory/graph/causal-chain"),
+				user: { permissions: ["tedis:read"], roles: [], sub: "example" },
+			} as BaseContext,
+		},
+	);
+	const result = await client.causalChain({ decisionId });
+	expect(result.nodes).toEqual([
+		{ id: "shared", type, label: "Current evidence", depth: 1 },
+	]);
+	expect(result.edges).toEqual([graphResponse.edges[0]]);
 });
