@@ -73,6 +73,10 @@ override its padding. The back control restores the list context.
 
 ### Shared page layouts
 
+The OS shell owns the top bar for the main app and Settings. Use its
+breadcrumbs, page actions, Search (⌘/Ctrl+K), help and approvals. Settings
+uses its own navigation rail inside the same shell.
+
 Pages use one of three layouts from
 `apps/os/src/components/kumo/page-shell.tsx`. Team (`/team`) and a tedi's page
 (`/team/<id>`) are the reference pages.
@@ -85,7 +89,11 @@ Pages use one of three layouts from
   is about). Headers with a `sortKey` sort; sort lives in the URL and is applied
   by the API so it holds across pages. Each row ends in a '⋯' menu
   (`rowActions`). Below `md` the table becomes a `Collection` (`collectionItem`)
-  with the same name, status, link and '⋯' menu.
+  with the same name, status, link and '⋯' menu. Enable `selection` when
+  the list has an action for several rows. Use stable row IDs and place the
+  selection control outside the phone row's link. The bulk bar appears when
+  rows are selected and acts on the selected rows on the current page. Team
+  clears its selection when the page or filters change.
 - **`DetailLayout`** (master-detail) — `PageBack`, then the heading with
   avatar, status badge and short facts, the primary action and a '⋯' menu
   (`menu`), then tabs with Overview first. Key facts sit in a summary panel

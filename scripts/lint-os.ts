@@ -601,7 +601,6 @@ const PAGE_LAYOUT_BASELINE = new Set([
 	"apps/os/src/account/account-frame.tsx",
 	"apps/os/src/account/identity-journey.tsx",
 	"apps/os/src/account/organization-launcher-page.tsx",
-	"apps/os/src/components/admin-layout.tsx",
 	"apps/os/src/components/admin-organization-page.tsx",
 	"apps/os/src/components/admin-page.tsx",
 	"apps/os/src/components/admin-policy-packs-page.tsx",

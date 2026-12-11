@@ -5,7 +5,7 @@ import { copyText } from "@/hooks/use-copy-text";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import { useQuery } from "@tanstack/react-query";
 import { getOsSurface } from "@/lib/os-navigation";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
 	LoadError,
 	Alert,
@@ -142,12 +142,19 @@ export function TediLastActive({ tedi }: { tedi: TediType }) {
  * One roster row on phones: a link into the tedi's page and its '⋯' menu. Everything it shows
  * comes from the roster read, so a page of rows renders at once.
  */
-export function TediRow({ tedi }: { tedi: TediType }) {
+function TediRow({
+	tedi,
+	selectRow,
+}: {
+	tedi: TediType;
+	selectRow: ReactNode;
+}) {
 	useOsFormattingPreferences();
 	const name = tedi.displayName ?? tedi.name;
 	const model = tedi.primaryModel?.label;
 	return (
 		<li className="flex min-w-0 items-center">
+			<span className="flex shrink-0 ps-3">{selectRow}</span>
 			<Link
 				variant="collection"
 				href={`/team/${encodeURIComponent(tedi.id)}`}
@@ -514,9 +521,9 @@ function TediRosterPanel({
 					}
 				>
 					<DataTable
+						key={JSON.stringify([page, debouncedSearch, status])}
 						data={roster}
 						columns={ROSTER_COLUMNS}
-						rowKey="id"
 						scrollLabel="Tedis"
 						sort={sort ?? { key: "name", direction: "asc" }}
 						onSortChange={(next: DataTableSort) => {
@@ -527,7 +534,28 @@ function TediRosterPanel({
 						rowActionsLabel={(tedi) =>
 							`Actions for ${tedi.displayName ?? tedi.name}`
 						}
-						collectionItem={(tedi) => <TediRow tedi={tedi} />}
+						selection={{
+							getRowId: (tedi) => tedi.id,
+							rowLabel: (tedi) => tedi.displayName ?? tedi.name,
+							actions: (selected) => (
+								<Button
+									size="sm"
+									variant="outline"
+									onClick={async () => {
+										if (
+											await copyText(selected.map((tedi) => tedi.id).join("\n"))
+										)
+											toast.success("Tedi IDs copied");
+										else toast.warning("Clipboard access is blocked");
+									}}
+								>
+									Copy tedi IDs
+								</Button>
+							),
+						}}
+						collectionItem={(tedi, _index, selectRow) => (
+							<TediRow tedi={tedi} selectRow={selectRow} />
+						)}
 						collectionLabel="Tedis"
 					/>
 					{total > TEDI_ROSTER_LIMIT ? (

@@ -5,6 +5,7 @@ import * as React from "react";
 import { LoadError } from "./alert";
 
 import { Button } from "./button";
+import { Checkbox } from "./checkbox";
 import { cn } from "./cn";
 import {
 	DropdownMenu,
@@ -42,6 +43,13 @@ export type DataTableSort = {
 	direction: "asc" | "desc";
 };
 
+interface DataTableSelection<T> {
+	getRowId: (row: T) => string;
+	rowLabel: (row: T) => string;
+	/** Actions receive only selected rows from the current data. */
+	actions: (rows: readonly T[]) => React.ReactNode;
+}
+
 export interface DataTableProps<T = Record<string, unknown>> extends Omit<
 	React.ComponentProps<"div">,
 	"children"
@@ -73,11 +81,18 @@ export interface DataTableProps<T = Record<string, unknown>> extends Omit<
 	rowActions?: (row: T, index: number) => React.ReactNode;
 	/** Accessible name of a row's '⋯' button, such as "Actions for Reddit Scout". */
 	rowActionsLabel?: (row: T, index: number) => string;
+	/** Opt in to selecting rows for a bulk action. Use stable row IDs. */
+	selection?: DataTableSelection<T>;
 	/**
 	 * The row as one `<li>` of a `Collection`. When set, phones (below `md`)
 	 * show the collection instead of the table, with the same rows and actions.
+	 * Place the supplied selection control outside any links or buttons.
 	 */
-	collectionItem?: (row: T, index: number) => React.ReactNode;
+	collectionItem?: (
+		row: T,
+		index: number,
+		selectRow: React.ReactNode,
+	) => React.ReactNode;
 	/** Accessible name of the phone collection. */
 	collectionLabel?: string;
 }
@@ -122,15 +137,22 @@ function Header<T>({
 	sort,
 	onSortChange,
 	hasActions,
+	selectionControl,
 }: {
 	columns: Array<TableColumn<T>>;
 	sort?: DataTableSort;
 	onSortChange?: (sort: DataTableSort) => void;
 	hasActions: boolean;
+	selectionControl: React.ReactNode;
 }) {
 	return (
 		<TableHeader variant="compact">
 			<TableRow>
+				{selectionControl ? (
+					<TableHead scope="col" className="w-10">
+						{selectionControl}
+					</TableHead>
+				) : null}
 				{columns.map((column, index) => {
 					const sortable = Boolean(column.sortKey && onSortChange);
 					const active = sortable && sort?.key === column.sortKey;
@@ -238,18 +260,56 @@ export function DataTable<T extends Record<string, unknown>>({
 	onSortChange,
 	rowActions,
 	rowActionsLabel,
+	selection,
 	collectionItem,
 	collectionLabel,
 	...containerProps
 }: DataTableProps<T>) {
+	const [selected, setSelected] = React.useState<ReadonlySet<string>>(
+		() => new Set(),
+	);
+	const selectedRows = selection
+		? data.filter((row) => selected.has(selection.getRowId(row)))
+		: [];
+	const allSelected = data.length > 0 && selectedRows.length === data.length;
+	const selectAll = selection ? (
+		<Checkbox
+			aria-label="Select all rows on this page"
+			checked={allSelected}
+			indeterminate={selectedRows.length > 0 && !allSelected}
+			disabled={isLoading || isEmpty || data.length === 0}
+			onCheckedChange={(checked) =>
+				setSelected(new Set(checked ? data.map(selection.getRowId) : []))
+			}
+		/>
+	) : null;
+	const selectRow = (row: T) => {
+		if (!selection) return null;
+		const id = selection.getRowId(row);
+		return (
+			<Checkbox
+				aria-label={`Select ${selection.rowLabel(row)}`}
+				checked={selected.has(id)}
+				onCheckedChange={(checked) =>
+					setSelected((current) => {
+						const next = new Set(current);
+						if (checked) next.add(id);
+						else next.delete(id);
+						return next;
+					})
+				}
+			/>
+		);
+	};
 	const hasActions = Boolean(rowActions);
-	const columnCount = columns.length + (hasActions ? 1 : 0);
+	const columnCount = columns.length + Number(hasActions) + Number(!!selection);
 	const header = (
 		<Header
 			columns={columns}
 			sort={sort}
 			onSortChange={onSortChange}
 			hasActions={hasActions}
+			selectionControl={selectAll}
 		/>
 	);
 	if (isLoading) {
@@ -267,6 +327,7 @@ export function DataTable<T extends Record<string, unknown>>({
 					<TableBody>
 						{Array.from({ length: loadingRows }).map((_, rowIndex) => (
 							<TableRow key={`skeleton-row-${rowIndex}`}>
+								{selection ? <TableCell /> : null}
 								{columns.map((column, columnIndex) => (
 									<TableCell
 										key={`skeleton-cell-${rowIndex}-${columnIndex}`}
@@ -335,14 +396,43 @@ export function DataTable<T extends Record<string, unknown>>({
 			className={cn("relative w-full min-w-0", className)}
 			{...containerProps}
 		>
+			{selection && collectionItem ? (
+				<label className="flex items-center gap-2 px-3 py-2 type-tedix-control md:hidden">
+					{selectAll}
+					Select all on this page
+				</label>
+			) : null}
+			{selection && selectedRows.length > 0 ? (
+				<div
+					data-slot="data-table-bulk-bar"
+					role="group"
+					aria-label="Bulk actions"
+					className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-kumo-line bg-kumo-tint px-3 py-2"
+				>
+					<span role="status" className="type-tedix-caption">
+						{selectedRows.length} selected
+					</span>
+					{selection.actions(selectedRows)}
+					<Button
+						size="sm"
+						variant="ghost"
+						className="ms-auto"
+						onClick={() => setSelected(new Set())}
+					>
+						Clear selection
+					</Button>
+				</div>
+			) : null}
 			{collectionItem ? (
 				<Collection
 					aria-label={collectionLabel ?? scrollLabel}
 					className="md:hidden"
 				>
 					{data.map((row, index) => (
-						<React.Fragment key={rowKey(row, index, rowKeyProp)}>
-							{collectionItem(row, index)}
+						<React.Fragment
+							key={selection?.getRowId(row) ?? rowKey(row, index, rowKeyProp)}
+						>
+							{collectionItem(row, index, selectRow(row))}
 						</React.Fragment>
 					))}
 				</Collection>
@@ -362,9 +452,12 @@ export function DataTable<T extends Record<string, unknown>>({
 								: rowClassName;
 						return (
 							<TableRow
-								key={rowKey(row, index, rowKeyProp)}
+								key={selection?.getRowId(row) ?? rowKey(row, index, rowKeyProp)}
 								className={rowClasses}
 							>
+								{selection ? (
+									<TableCell className="w-10">{selectRow(row)}</TableCell>
+								) : null}
 								{columns.map((column, columnIndex) => (
 									<TableCell
 										key={columnIndex}

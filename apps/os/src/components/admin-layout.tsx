@@ -3,13 +3,7 @@ import type { Permission } from "@tedix/auth/rbac";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import { useContext } from "react";
-import {
-	Page,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-} from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
 import { OsRoutePending } from "@/components/os-route-boundaries";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -39,20 +33,16 @@ export function canAccessAdminSection(authority: {
 
 function AdminRestricted() {
 	return (
-		<Page width="md">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>Settings</PageTitle>
-					<PageDescription>
-						Manage your organization and its settings.
-					</PageDescription>
-				</PageHeading>
-			</PageHeader>
+		<PageShell
+			width="md"
+			title="Settings"
+			description="Manage your organization and its settings."
+		>
 			<RestrictedNotice
 				title="Only organization owners and admins can open these settings"
 				description="Ask an owner or admin if you need access to these settings."
 			/>
-		</Page>
+		</PageShell>
 	);
 }
 
