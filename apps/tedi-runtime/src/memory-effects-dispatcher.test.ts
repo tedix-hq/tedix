@@ -14,6 +14,7 @@ import {
 	isLeanContextSession,
 	isWorkflowSynthesisSession,
 } from "@tedix/api-contract/utils/runtime-identity";
+import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { chatTurnProbe, memoryStorage, tediDo } from "../test/tedi-do";
 import { AgentTediDO } from "./do";
 
@@ -41,6 +42,7 @@ function dispatcherProbe() {
 	const effects: string[] = [];
 	const storage = memoryStorage();
 	const agent = tediDo({
+		env: {},
 		ctx: {
 			storage: { ...storage, transactionSync: <T>(fn: () => T) => fn() },
 			waitUntil: (_task: Promise<unknown>) => {},
@@ -131,6 +133,34 @@ for (const sessionKey of [
 		/Unit accepted input changed/,
 	);
 	assert.deepEqual(probe.effects, ["queue:onBridgeTurn", "await:onBridgeTurn"]);
+}
+
+{
+	const { agent } = dispatcherProbe();
+	const env = {
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: "postgres://127.0.0.1:1/fixture",
+	};
+	const resume = Promise.withResolvers<void>();
+	const background: Promise<unknown>[] = [];
+	let maintenanceDb: ReturnType<typeof coreQueryDb> | undefined;
+	agent.env = env;
+	agent.ctx.waitUntil = (task: Promise<unknown>) => background.push(task);
+	agent.maintenance.wakeDailyLogFlush = async () => {
+		await resume.promise;
+		maintenanceDb = coreQueryDb(env);
+		return true;
+	};
+
+	const turnDb = await withCoreStore(env, async () => {
+		await agent.dispatchTurnMemoryEffects(turn("agent:main:main"));
+		return coreQueryDb(env);
+	});
+	assert.equal(background.length, 1);
+	resume.resolve();
+	await Promise.all(background);
+	assert.ok(maintenanceDb, "the maintenance wake has a Postgres scope");
+	assert.notEqual(maintenanceDb, turnDb, "the turn's pool is already closed");
 }
 
 // Every turn surface fans out through that one dispatcher, so a lean session

@@ -3821,7 +3821,17 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 	}
 	private enqueueDailyLogPair(user: RecentTurn, assistant: RecentTurn): void {
 		runtimeMemory.enqueueDailyLogPair.call(this.memoryHost(), user, assistant);
-		this.ctx.waitUntil(this.maintenance.wakeDailyLogFlush());
+		// The queued maintenance wake can reach the custody query after the turn's pool closes.
+		this.ctx.waitUntil(
+			withCoreStore(
+				this.env,
+				() => this.maintenance.wakeDailyLogFlush(),
+				undefined,
+				undefined,
+				"daily-log-maintenance-wake",
+				true,
+			),
+		);
 	}
 	async onDailyLogFlush(
 		admittedRunId?: string,
