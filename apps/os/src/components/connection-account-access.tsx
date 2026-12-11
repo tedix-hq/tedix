@@ -89,7 +89,7 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 				</span>
 			</div>
 			<ListState
-				query={access}
+				query={combined}
 				label="account access"
 				rows={4}
 				isEmpty={rows.length === 0}
