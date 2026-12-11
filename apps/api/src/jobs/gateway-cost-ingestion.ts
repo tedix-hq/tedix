@@ -134,8 +134,13 @@ function normalizeGatewayTokenUsage(row: AiGatewayLogRow) {
 		typeof value === "number" && Number.isSafeInteger(value) && value >= 0
 			? value
 			: null;
-	// Bedrock, Anthropic and OpenAI omit unused cache counters.
-	const bedrock = ["aws-bedrock", "anthropic", "openai"].includes(row.provider);
+	// Bedrock, Anthropic, OpenAI and the Gemini API omit unused cache counters.
+	const bedrock = [
+		"aws-bedrock",
+		"anthropic",
+		"openai",
+		"google-ai-studio",
+	].includes(row.provider);
 	return {
 		inputTokens: count(row.usage_metadata?.input_tokens ?? row.tokens_in),
 		outputTokens: count(row.usage_metadata?.output_tokens ?? row.tokens_out),
@@ -955,7 +960,7 @@ async function ingestGateway(
 					},
 					pricing!.usage,
 				);
-			// An organization's own Anthropic, OpenAI, Azure or Bedrock key with no
+			// An organization's own Anthropic, OpenAI, Google, Azure or Bedrock key with no
 			// governed rate is priced from models.dev (Azure lists OpenAI's prices),
 			// else the Gateway's own estimate of the call.
 			if (
@@ -964,6 +969,7 @@ async function ingestGateway(
 				execution?.settlementMode === "external" &&
 				(execution.provider === "anthropic" ||
 					execution.provider === "openai" ||
+					execution.provider === "google-ai-studio" ||
 					execution.provider === "azure-openai" ||
 					execution.provider === "aws-bedrock")
 			) {
@@ -1265,6 +1271,15 @@ export function matchesGatewayExecution(
 		const expected = `bedrock-runtime/${region}/model/${execution.requestModel}/converse`;
 		const canonical = suffix.replace(/%3a/gi, ":");
 		return canonical === expected || canonical === `${expected}-stream`;
+	}
+	// The Gemini API path names the model: v1beta/models/<model>:generateContent.
+	if (execution.provider === "google-ai-studio") {
+		const expected = `v1beta/models/${execution.requestModel}`;
+		const canonical = path?.replace(/^\//, "").replace(/%3a/gi, ":");
+		return (
+			canonical === `${expected}:generateContent` ||
+			canonical === `${expected}:streamGenerateContent`
+		);
 	}
 	if (execution.provider === "anthropic" || execution.provider === "openai")
 		return (

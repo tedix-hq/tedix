@@ -9,6 +9,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { azureOpenAIResponsesApi } from "@earendil-works/pi-ai/api/azure-openai-responses.lazy";
+import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import {
@@ -163,6 +164,7 @@ const azureResponses = azureOpenAIResponsesApi();
 const completions = openAICompletionsApi();
 const anthropicMessages = anthropicMessagesApi();
 const openaiResponses = openAIResponsesApi();
+const googleGenerativeAI = googleGenerativeAIApi();
 
 const AZURE_PREFIX = "azure-openai/";
 
@@ -288,7 +290,9 @@ export function catalogWorkspaceModels(
 		const vendor =
 			entry.provider === "anthropic" || entry.provider === "openai"
 				? entry.provider
-				: null;
+				: entry.provider === "google"
+					? "google-ai-studio"
+					: null;
 		const id =
 			entry.provider === "workers-ai"
 				? entry.modelId
@@ -363,14 +367,17 @@ export function createWorkspaceModel(
 				},
 			},
 		});
-	// Anthropic and OpenAI run only on the organization's own key.
-	const vendor = /^(anthropic|openai)\/(.+)$/.exec(modelId ?? "");
+	// Anthropic, OpenAI and Google (the Gemini API) run only on the
+	// organization's own key.
+	const vendor = /^(anthropic|openai|google)\/(.+)$/.exec(modelId ?? "");
 	if (vendor)
 		return createVendorKeyModel(
 			env,
 			call,
 			admission,
-			vendor[1] as VendorKeyProvider,
+			vendor[1] === "google"
+				? "google-ai-studio"
+				: (vendor[1] as VendorKeyProvider),
 			vendor[2]!,
 			supportsImages,
 		);
@@ -532,7 +539,7 @@ export function createAzureGatewayModel(
 	};
 }
 
-/** Tedix's AI Gateway route to Anthropic or OpenAI, when the gateway is configured. */
+/** Tedix's AI Gateway route to Anthropic, OpenAI or the Gemini API, when the gateway is configured. */
 function vendorKeyTransport(env: WorkspaceModelEnv, vendor: VendorKeyProvider) {
 	const gateway = configured(env.AI_GATEWAY_LLM_ID);
 	const account = configured(env.AI_GATEWAY_ACCOUNT_ID);
@@ -552,9 +559,10 @@ function vendorKeyTransport(env: WorkspaceModelEnv, vendor: VendorKeyProvider) {
 }
 
 /**
- * An Anthropic or OpenAI model on the organization's own key (Settings >
- * Providers). Admission hands the key out per call and refuses a call when
- * the organization has none, so these models cost Tedix credits nothing.
+ * An Anthropic, OpenAI or Gemini model on the organization's own key
+ * (Settings > Providers). Admission hands the key out per call and refuses a
+ * call when the organization has none, so these models cost Tedix credits
+ * nothing.
  */
 export function createVendorKeyModel(
 	env: WorkspaceModelEnv,
@@ -596,19 +604,33 @@ export function createVendorKeyModel(
 					// The gateway's anthropic root is api.anthropic.com.
 					baseUrl: transport.providerRoot,
 				} as Model<"anthropic-messages">)
-			: ({
-					...common,
-					api: "openai-responses",
-					// The gateway's openai root is api.openai.com/v1.
-					baseUrl: transport.providerRoot,
-				} as Model<"openai-responses">);
-	const api = vendor === "anthropic" ? anthropicMessages : openaiResponses;
+			: vendor === "google-ai-studio"
+				? ({
+						...common,
+						api: "google-generative-ai",
+						// The gateway's google-ai-studio root is
+						// generativelanguage.googleapis.com.
+						baseUrl: `${transport.providerRoot}/v1beta`,
+					} as Model<"google-generative-ai">)
+				: ({
+						...common,
+						api: "openai-responses",
+						// The gateway's openai root is api.openai.com/v1.
+						baseUrl: transport.providerRoot,
+					} as Model<"openai-responses">);
+	const api =
+		vendor === "anthropic"
+			? anthropicMessages
+			: vendor === "google-ai-studio"
+				? googleGenerativeAI
+				: openaiResponses;
 	let responseMetadata: { model?: string; usageReported: boolean } = {
 		usageReported: false,
 	};
 	let refusal: InferenceRefusedError | null = null;
 	return {
-		id: `${vendor}/${modelId}`,
+		// The catalog names Gemini API models `google/<model>`.
+		id: `${vendor === "google-ai-studio" ? "google" : vendor}/${modelId}`,
 		supportsImages,
 		contextWindow: model.contextWindow,
 		maxOutputTokens: model.maxTokens,
@@ -631,11 +653,15 @@ export function createVendorKeyModel(
 							message?: { model?: unknown; usage?: unknown };
 							response?: { model?: unknown; usage?: unknown };
 							usage?: unknown;
+							// Gemini stream chunks.
+							modelVersion?: unknown;
+							usageMetadata?: unknown;
 						};
 						const source = event.message ?? event.response;
-						if (typeof source?.model === "string")
-							responseMetadata.model = source.model;
-						if (source?.usage || event.usage)
+						const answeredBy = source?.model ?? event.modelVersion;
+						if (typeof answeredBy === "string")
+							responseMetadata.model = answeredBy;
+						if (source?.usage || event.usage || event.usageMetadata)
 							responseMetadata.usageReported = true;
 					},
 					async fetch(input, init) {
@@ -645,6 +671,7 @@ export function createVendorKeyModel(
 						request.headers.delete("authorization");
 						request.headers.delete("x-api-key");
 						request.headers.delete("api-key");
+						request.headers.delete("x-goog-api-key");
 						request.headers.set("cf-aig-collect-log", "true");
 						return admittedProviderFetch({
 							admission,

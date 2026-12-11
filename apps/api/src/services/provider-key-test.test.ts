@@ -85,3 +85,48 @@ it("calls the listed model and reports it", async () => {
 	expect(called).toEqual(["claude-haiku-5-5"]);
 	expect(result).toMatchObject({ ok: true, model: "claude-haiku-5-5" });
 });
+
+it("tests a Google key on the cheapest Gemini model it lists for generateContent", async () => {
+	const sent: Request[] = [];
+	vi.stubGlobal(
+		"fetch",
+		async (url: string | URL | Request, init?: RequestInit) => {
+			const request = new Request(url, init);
+			sent.push(request);
+			if (request.method === "GET")
+				return Response.json({
+					models: [
+						{
+							name: "models/gemini-3.8-flash",
+							supportedGenerationMethods: ["generateContent"],
+						},
+						{
+							name: "models/gemini-3.5-flash-lite",
+							supportedGenerationMethods: ["generateContent"],
+						},
+						{
+							name: "models/gemini-embedding-2",
+							supportedGenerationMethods: ["embedContent"],
+						},
+					],
+				});
+			return Response.json({});
+		},
+	);
+	const result = await testProviderKey({
+		env,
+		organizationId: "org_1",
+		apiKey: { vendor: "google", secretRef: "PROVIDER_GOOGLE_KEY" },
+		secret: SECRET,
+	});
+	expect(result).toMatchObject({
+		ok: true,
+		model: "gemini-3.5-flash-lite",
+		models: ["gemini-3.8-flash", "gemini-3.5-flash-lite"],
+	});
+	const call = sent.find((request) => request.method === "POST")!;
+	expect(call.url).toBe(
+		"https://gateway.ai.cloudflare.com/v1/acct/llm/google-ai-studio/v1beta/models/gemini-3.5-flash-lite:generateContent",
+	);
+	expect(call.headers.get("x-goog-api-key")).toBe(SECRET);
+});

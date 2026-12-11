@@ -20,7 +20,8 @@ const PROMPT = "Reply with the single word OK.";
 
 /**
  * Last resort when the vendor's model list cannot be read and the admin names
- * none. Anthropic and OpenAI keys normally test the cheapest listed model.
+ * none. Anthropic, OpenAI and Google keys normally test the cheapest listed
+ * model.
  */
 const DEFAULT_MODELS: Record<RunnerProviderApiKey["vendor"], string> = {
 	anthropic: "claude-haiku-4-5",
@@ -28,16 +29,34 @@ const DEFAULT_MODELS: Record<RunnerProviderApiKey["vendor"], string> = {
 	"azure-openai": "",
 	"aws-bedrock": "us.anthropic.claude-haiku-4-5-20251001-v1:0",
 	"workers-ai": "@cf/meta/llama-3.1-8b-instruct-fast",
+	google: "gemini-flash-lite-latest",
 };
 
 /**
  * The cheapest current model in a vendor's model list: the smallest tier
- * (Haiku; nano, then mini), newest first within it.
+ * (Haiku; nano, then mini; Flash-Lite, then Flash), newest first within it.
  */
 export function pickSmallModel(
-	vendor: "anthropic" | "openai",
+	vendor: "anthropic" | "openai" | "google",
 	listed: string[],
 ): string | undefined {
+	if (vendor === "google") {
+		// Google keeps `gemini-flash-lite-latest` on its current Flash-Lite.
+		if (listed.includes(DEFAULT_MODELS.google)) return DEFAULT_MODELS.google;
+		const version = (id: string) =>
+			Number(/^gemini-(\d+(?:\.\d+)?)/.exec(id)?.[1] ?? Number.NaN);
+		const tier = (id: string) =>
+			id.includes("-flash-lite") ? 0 : id.includes("-flash") ? 1 : 2;
+		return listed
+			.filter(
+				(id) =>
+					Number.isFinite(version(id)) &&
+					!/image|tts|live|audio|preview|exp|embedding|research|customtools/.test(
+						id,
+					),
+			)
+			.sort((a, b) => tier(a) - tier(b) || version(b) - version(a))[0];
+	}
 	if (vendor === "anthropic") {
 		// Anthropic lists newest first.
 		const tier = (id: string) =>
@@ -181,7 +200,8 @@ export async function testProviderKey(input: {
 				? done({ ok: true })
 				: done({ ok: false, ...(await failure(response, secrets)) });
 		}
-		const segment: AiGatewayProvider = apiKey.vendor;
+		const segment: AiGatewayProvider =
+			apiKey.vendor === "google" ? "google-ai-studio" : apiKey.vendor;
 		const transport = resolveAiGatewayTransport(
 			input.env,
 			input.env.AI_GATEWAY_LLM_ID ?? "",
@@ -206,7 +226,9 @@ export async function testProviderKey(input: {
 				? `${transport.providerRoot}/v1/models?limit=100`
 				: apiKey.vendor === "openai"
 					? `${transport.providerRoot}/models`
-					: null;
+					: apiKey.vendor === "google"
+						? `${transport.providerRoot}/v1beta/models?pageSize=1000`
+						: null;
 		let models: string[] = [];
 		let listed = false;
 		if (listUrl) {
@@ -219,16 +241,38 @@ export async function testProviderKey(input: {
 									"x-api-key": secret,
 									"anthropic-version": "2023-06-01",
 								}
-							: { ...gatewayHeaders, authorization: `Bearer ${secret}` },
+							: apiKey.vendor === "google"
+								? { ...gatewayHeaders, "x-goog-api-key": secret }
+								: { ...gatewayHeaders, authorization: `Bearer ${secret}` },
 					redirect: "manual",
 					signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
 				});
 				if (listing.ok) {
 					const body = (await listing.json()) as {
 						data?: Array<{ id?: unknown }>;
+						models?: Array<{
+							name?: unknown;
+							supportedGenerationMethods?: unknown;
+						}>;
 					};
-					models = (body.data ?? [])
-						.map((entry) => entry.id)
+					// Gemini lists `models/<id>` with the methods each supports.
+					const ids =
+						apiKey.vendor === "google"
+							? (body.models ?? [])
+									.filter(
+										(entry) =>
+											Array.isArray(entry.supportedGenerationMethods) &&
+											entry.supportedGenerationMethods.includes(
+												"generateContent",
+											),
+									)
+									.map((entry) =>
+										typeof entry.name === "string"
+											? entry.name.replace(/^models\//, "")
+											: null,
+									)
+							: (body.data ?? []).map((entry) => entry.id);
+					models = ids
 						.filter((id): id is string => typeof id === "string" && !!id)
 						.slice(0, 500);
 					listed = true;
@@ -239,7 +283,9 @@ export async function testProviderKey(input: {
 		}
 		if (!input.model && listed) {
 			const picked =
-				apiKey.vendor === "anthropic" || apiKey.vendor === "openai"
+				apiKey.vendor === "anthropic" ||
+				apiKey.vendor === "openai" ||
+				apiKey.vendor === "google"
 					? pickSmallModel(apiKey.vendor, models)
 					: undefined;
 			if (picked) model = picked;
@@ -303,6 +349,19 @@ export async function testProviderKey(input: {
 					model,
 					max_tokens: 8,
 					messages: [{ role: "user", content: PROMPT }],
+				}),
+			};
+		} else if (apiKey.vendor === "google") {
+			request = {
+				url: `${transport.providerRoot}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+				headers: {
+					...gatewayHeaders,
+					"x-goog-api-key": secret,
+					"content-type": "application/json",
+				},
+				body: JSON.stringify({
+					contents: [{ role: "user", parts: [{ text: PROMPT }] }],
+					generationConfig: { maxOutputTokens: 16 },
 				}),
 			};
 		} else if (apiKey.vendor === "openai") {

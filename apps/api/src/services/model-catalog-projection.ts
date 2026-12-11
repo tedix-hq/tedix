@@ -91,8 +91,9 @@ export interface ModelCatalogEnv extends Omit<BedrockEnv, "AI"> {
  * Which providers the SERVING Worker can actually reach, derived from presence
  * checks only. The Azure predicate mirrors `configuredKernelModel()`'s own bail-outs
  * (authenticated gateway BYOK + a resource/base URL + a deployment); Workers AI
- * needs only the `AI` binding. Anthropic and OpenAI need only the gateway:
- * they run on an organization's own key, which its providers config adds.
+ * needs only the `AI` binding. Anthropic, OpenAI and Google (the Gemini API)
+ * need only the gateway: they run on an organization's own key, which its
+ * providers config adds.
  * `google-vertex` is declared in the provider enum but wired nowhere.
  */
 export function wiredProviders(
@@ -120,6 +121,7 @@ export function wiredProviders(
 		wired.add("cloudflare");
 		wired.add("anthropic");
 		wired.add("openai");
+		wired.add("google");
 	}
 	return wired;
 }
@@ -134,7 +136,8 @@ type SpendQuery = {
 		| "anthropic"
 		| "openai"
 		| "tenant"
-		| "workers-ai";
+		| "workers-ai"
+		| "google-ai-studio";
 	providerResource: string | null;
 	gatewayProviderId?: string;
 };
@@ -187,6 +190,7 @@ async function providersOverSpendLimit(input: {
 				entry.provider === "azure-openai" ||
 				entry.provider === "anthropic" ||
 				entry.provider === "openai" ||
+				entry.provider === "google" ||
 				(entry.provider === "workers-ai" && entry.modelId.startsWith("@cf/"))
 			) {
 				const found = providerKeyFor(input.providers, entry.provider);
@@ -204,7 +208,9 @@ async function providersOverSpendLimit(input: {
 					limit: found.provider.monthlySpendLimitUsd,
 				};
 				query = {
-					provider: entry.provider,
+					// The Gemini API's executions are named like its gateway segment.
+					provider:
+						entry.provider === "google" ? "google-ai-studio" : entry.provider,
 					providerResource: resource ?? null,
 				};
 			} else return;

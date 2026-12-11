@@ -6,6 +6,7 @@ export const MODELS_DEV_PROVIDER_IDS = [
 	"openai",
 	"aws-bedrock",
 	"openrouter",
+	"google",
 ] as const;
 export const ModelsDevProviderIdSchema = z.enum(MODELS_DEV_PROVIDER_IDS);
 export type ModelsDevProviderId = z.infer<typeof ModelsDevProviderIdSchema>;
@@ -16,6 +17,7 @@ export const MODELS_DEV_SOURCE_KEYS: Record<ModelsDevProviderId, string> = {
 	openai: "openai",
 	"aws-bedrock": "amazon-bedrock",
 	openrouter: "openrouter",
+	google: "google",
 };
 
 const priceSchema = z.number().nonnegative().nullable();

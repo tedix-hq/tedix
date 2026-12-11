@@ -101,6 +101,7 @@ export const ProviderExecutionIdentitySchema = z
 			"local-openai",
 			"anthropic",
 			"openai",
+			"google-ai-studio",
 		]),
 		requestModel: identifier,
 		autoRouting: AutoRoutingIdentitySchema.optional(),
@@ -131,6 +132,7 @@ export const ProviderExecutionIdentitySchema = z
 			"local-openai-chat",
 			"anthropic-messages",
 			"openai-responses",
+			"google-generate-content",
 		]),
 		providerResource: identifier
 			.nullable()
@@ -252,7 +254,11 @@ export const ProviderExecutionIdentitySchema = z
 					message:
 						"Tenant route execution requires its declared https origin and mapped model",
 				});
-		} else if (value.provider === "anthropic" || value.provider === "openai") {
+		} else if (
+			value.provider === "anthropic" ||
+			value.provider === "openai" ||
+			value.provider === "google-ai-studio"
+		) {
 			// Only an organization's own key pays these (Settings > Providers).
 			if (
 				value.providerResource !== null ||
@@ -353,18 +359,24 @@ export function gatewayExecutionIdentity(input: {
 	});
 }
 
-/** Upstream origins of the vendors only an organization's own key pays. */
+/**
+ * Upstream origins of the vendors only an organization's own key pays. The
+ * Gemini API is named like AI Gateway's segment for it, `google-ai-studio`,
+ * which is also the provider its gateway logs record.
+ */
 export const VENDOR_KEY_ORIGINS = {
 	anthropic: "https://api.anthropic.com",
 	openai: "https://api.openai.com",
+	"google-ai-studio": "https://generativelanguage.googleapis.com",
 } as const;
 const VENDOR_KEY_API_KINDS = {
 	anthropic: "anthropic-messages",
 	openai: "openai-responses",
+	"google-ai-studio": "google-generate-content",
 } as const;
 export type VendorKeyProvider = keyof typeof VENDOR_KEY_ORIGINS;
 
-/** A chat call to Anthropic or OpenAI through Tedix's AI Gateway. */
+/** A chat call to Anthropic, OpenAI or the Gemini API through Tedix's AI Gateway. */
 export function vendorKeyExecutionIdentity(input: {
 	provider: VendorKeyProvider;
 	model: string;
@@ -438,7 +450,8 @@ export function providerDeploymentScope(
 	if (
 		identity.provider === "local-openai" ||
 		identity.provider === "anthropic" ||
-		identity.provider === "openai"
+		identity.provider === "openai" ||
+		identity.provider === "google-ai-studio"
 	)
 		return JSON.stringify([
 			identity.provider,

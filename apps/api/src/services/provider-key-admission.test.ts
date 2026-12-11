@@ -144,6 +144,48 @@ describe("admitProviderKey", () => {
 			response: { code: "provider_key_unavailable" },
 		});
 	});
+
+	it("pays a Gemini call with the organization's Google key, and refuses one without it", async () => {
+		const gemini = vendorKeyExecutionIdentity({
+			provider: "google-ai-studio",
+			model: "gemini-3.8-flash",
+			gatewayAccountId: "gateway-account",
+			gatewayId: "llm",
+			transportKind: "https",
+		});
+		mocks.providers.mockResolvedValue(
+			platformRunnerPolicy.providers as RunnerProviders,
+		);
+		expect(await admit(gemini)).toMatchObject({
+			kind: "denied",
+			response: {
+				code: "provider_key_unavailable",
+				message: expect.stringContaining("own Google key"),
+			},
+		});
+		mocks.secret.mockResolvedValue({
+			encryptedValue: "fixture-google-org-key",
+		});
+		mocks.providers.mockResolvedValue({
+			...platformRunnerPolicy.providers,
+			"key/google": {
+				name: "Google Gemini (your key)",
+				kind: "api_key",
+				enabled: true,
+				billing: "Your own key",
+				apiKey: { vendor: "google", secretRef: "PROVIDER_GOOGLE_KEY" },
+				chatProviders: ["google"],
+				efforts: [],
+				models: {},
+			},
+		} as RunnerProviders);
+		expect(await admit(gemini)).toMatchObject({
+			kind: "key",
+			providerKeyId: "key/google",
+			apiKey: "fixture-google-org-key",
+			identity: { provider: "google-ai-studio" },
+		});
+	});
 });
 
 describe("admitGatewayProvider", () => {

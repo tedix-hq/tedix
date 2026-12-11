@@ -273,7 +273,14 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 					aws
 						? ["aws-bedrock"]
 						: decision.providerKeyId
-							? ["azure-openai", "anthropic", "openai", "tenant", "workers-ai"]
+							? [
+									"azure-openai",
+									"anthropic",
+									"openai",
+									"google-ai-studio",
+									"tenant",
+									"workers-ai",
+								]
 							: ["azure-openai", "tenant"]
 				).includes(decision.providerExecution.provider))
 		)
@@ -285,7 +292,7 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 		if (
 			(aws ||
 				(decision.providerExecution &&
-					(["anthropic", "openai"].includes(
+					(["anthropic", "openai", "google-ai-studio"].includes(
 						decision.providerExecution.provider,
 					) ||
 						(decision.providerExecution.provider === "tenant" &&

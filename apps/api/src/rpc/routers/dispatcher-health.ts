@@ -380,8 +380,8 @@ const getProviderKeySpend = os.getProviderKeySpend
 			organizationId,
 		);
 		// A Bedrock key's AWS account, an Azure key's resource and a Workers AI
-		// key's Cloudflare account attribute its calls; Anthropic and OpenAI calls
-		// run only on the organization's key.
+		// key's Cloudflare account attribute its calls; Anthropic, OpenAI and
+		// Gemini API calls run only on the organization's key.
 		type Keyed = {
 			providerId: string;
 			provider:
@@ -390,7 +390,8 @@ const getProviderKeySpend = os.getProviderKeySpend
 				| "anthropic"
 				| "openai"
 				| "tenant"
-				| "workers-ai";
+				| "workers-ai"
+				| "google-ai-studio";
 			providerResource: string | null;
 			gatewayProviderId?: string;
 		};
@@ -422,6 +423,14 @@ const getProviderKeySpend = os.getProviderKeySpend
 					];
 				if (key?.vendor === "anthropic" || key?.vendor === "openai")
 					return [{ providerId, provider: key.vendor, providerResource: null }];
+				if (key?.vendor === "google")
+					return [
+						{
+							providerId,
+							provider: "google-ai-studio",
+							providerResource: null,
+						},
+					];
 				// The organization's own gateway: its calls' request models start
 				// with its provider id.
 				if (provider.kind === "gateway" && providerId.startsWith("gateway/"))

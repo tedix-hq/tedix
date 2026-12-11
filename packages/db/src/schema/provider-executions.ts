@@ -37,6 +37,7 @@ export const providerExecutionAttempts = sqliteTable(
 				"local-openai",
 				"anthropic",
 				"openai",
+				"google-ai-studio",
 			],
 		}).notNull(),
 		requestModel: text("request_model").notNull(),
@@ -64,6 +65,7 @@ export const providerExecutionAttempts = sqliteTable(
 				"local-openai-chat",
 				"anthropic-messages",
 				"openai-responses",
+				"google-generate-content",
 			],
 		}).notNull(),
 		providerResource: text("provider_resource"),
@@ -99,7 +101,8 @@ export const providerExecutionAttempts = sqliteTable(
 			sql`(${table.provider} = 'azure-openai' AND ${table.providerResource} IS NOT NULL AND ${table.providerOrigin} IS NOT NULL AND ${table.deployment} IS NOT NULL AND ${table.deployment} = ${table.requestModel} AND ${table.apiKind} IN ('azure-chat','azure-responses') AND ${table.transportKind} IN ('gateway-https','gateway-binding')) OR (${table.provider} = 'aws-bedrock' AND ${table.providerResource} IS NOT NULL AND ${table.providerOrigin} IS NOT NULL AND ${table.deployment} IS NOT NULL AND ${table.deployment} = ${table.requestModel} AND ${table.apiKind} IN ('bedrock-messages','bedrock-converse') AND ${table.transportKind} IN ('gateway-https','gateway-binding')) OR (${table.provider} = 'workers-ai' AND ${table.providerResource} IS NULL AND ${table.providerOrigin} IS NULL AND ${table.deployment} IS NULL AND ${table.apiKind} = 'workers-ai-chat' AND ${table.transportKind} IN ('gateway-https','gateway-binding','workers-ai-binding')) OR (${table.provider} = 'workers-ai' AND ${table.providerResource} IS NOT NULL AND ${table.providerOrigin} = 'https://api.cloudflare.com' AND ${table.deployment} IS NULL AND ${table.apiKind} = 'workers-ai-chat' AND ${table.transportKind} = 'direct-https' AND ${table.gatewayAccountId} IS NULL AND ${table.gatewayId} IS NULL AND ${table.settlementMode} = 'external') OR (${table.provider} = 'typesafe' AND ${table.providerResource} IS NULL AND ${table.deployment} IS NULL AND ${table.apiKind} = 'typesafe-systemone' AND ((${table.requestModel} = 'typesafe/jev' AND ${table.transportKind} = 'cloudflare-ai-https' AND ${table.providerOrigin} IS NULL) OR (${table.requestModel} = 'jev-1.13.0' AND ${table.transportKind} = 'direct-https' AND ${table.providerOrigin} IS NOT NULL AND ${table.providerOrigin} = 'https://api.typesafe.ai' AND ${table.gatewayAccountId} IS NULL AND ${table.gatewayId} IS NULL))) OR (${table.provider} = 'tenant' AND ${table.providerResource} IS NULL AND ${table.providerOrigin} IS NOT NULL AND ${table.deployment} IS NOT NULL AND ${table.apiKind} = 'tenant-chat' AND ${table.transportKind} = 'direct-https' AND ${table.gatewayAccountId} IS NULL AND ${table.gatewayId} IS NULL)
 			OR (${table.provider} = 'local-openai' AND ${table.providerResource} IS NULL AND ${table.providerOrigin} IS NOT NULL AND ${table.deployment} IS NOT NULL AND ${table.deployment} = ${table.requestModel} AND ${table.apiKind} = 'local-openai-chat' AND ${table.transportKind} = 'loopback' AND ${table.gatewayAccountId} IS NULL AND ${table.gatewayId} IS NULL AND ${table.settlementMode} = 'disabled')
 			OR (${table.provider} = 'anthropic' AND ${table.providerResource} IS NULL AND ${table.providerOrigin} = 'https://api.anthropic.com' AND ${table.deployment} IS NOT NULL AND ${table.deployment} = ${table.requestModel} AND ${table.apiKind} = 'anthropic-messages' AND ${table.transportKind} IN ('gateway-https','gateway-binding') AND ${table.settlementMode} = 'external')
-			OR (${table.provider} = 'openai' AND ${table.providerResource} IS NULL AND ${table.providerOrigin} = 'https://api.openai.com' AND ${table.deployment} IS NOT NULL AND ${table.deployment} = ${table.requestModel} AND ${table.apiKind} = 'openai-responses' AND ${table.transportKind} IN ('gateway-https','gateway-binding') AND ${table.settlementMode} = 'external')`,
+			OR (${table.provider} = 'openai' AND ${table.providerResource} IS NULL AND ${table.providerOrigin} = 'https://api.openai.com' AND ${table.deployment} IS NOT NULL AND ${table.deployment} = ${table.requestModel} AND ${table.apiKind} = 'openai-responses' AND ${table.transportKind} IN ('gateway-https','gateway-binding') AND ${table.settlementMode} = 'external')
+			OR (${table.provider} = 'google-ai-studio' AND ${table.providerResource} IS NULL AND ${table.providerOrigin} = 'https://generativelanguage.googleapis.com' AND ${table.deployment} IS NOT NULL AND ${table.deployment} = ${table.requestModel} AND ${table.apiKind} = 'google-generate-content' AND ${table.transportKind} IN ('gateway-https','gateway-binding') AND ${table.settlementMode} = 'external')`,
 		),
 		check(
 			"chk_provider_execution_identity",

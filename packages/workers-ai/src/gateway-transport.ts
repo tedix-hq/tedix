@@ -525,7 +525,10 @@ export function applyProviderApiKey(
 	headers.delete("api-key");
 	headers.delete("x-api-key");
 	headers.delete("authorization");
+	headers.delete("x-goog-api-key");
 	if (input.provider === "anthropic") headers.set("x-api-key", input.apiKey);
+	else if (input.provider === "google-ai-studio")
+		headers.set("x-goog-api-key", input.apiKey);
 	else if (input.provider === "openai" || input.provider === "workers-ai")
 		headers.set("authorization", `Bearer ${input.apiKey}`);
 	else headers.set("api-key", input.apiKey);

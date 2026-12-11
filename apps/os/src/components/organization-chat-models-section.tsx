@@ -39,6 +39,7 @@ const PROVIDER_NAMES: Record<string, string> = {
 	anthropic: "Anthropic",
 	openai: "OpenAI",
 	"google-vertex": "Google Vertex",
+	google: "Google Gemini",
 	"local-openai": "On this computer",
 };
 

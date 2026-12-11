@@ -369,14 +369,20 @@ export function CodingModelsApp() {
 		await refreshSecrets();
 		const apiKey = { ...input.settings, secretRef };
 		const result = await osApi.dispatcherHealth.testProviderKey({ apiKey });
+		const saved = setProviderKey(policy, {
+			apiKey: result.accountId
+				? { ...apiKey, accountId: result.accountId }
+				: apiKey,
+			enabled: result.ok,
+		});
 		await save.mutateAsync({
 			previous: policy,
-			policy: setProviderKey(policy, {
-				apiKey: result.accountId
-					? { ...apiKey, accountId: result.accountId }
-					: apiKey,
-				enabled: result.ok,
-			}).policy,
+			// The platform catalog lists no Gemini models: the model that answered
+			// the test becomes the key's first chat model.
+			policy:
+				input.settings.vendor === "google" && result.ok && result.model
+					? addCustomModel(saved.policy, saved.id, result.model)
+					: saved.policy,
 		});
 		return result;
 	};

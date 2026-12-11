@@ -10,6 +10,7 @@ const NAME_TO_MODELS_DEV: Record<string, ModelsDevProviderId> = {
 	openai: "openai",
 	"aws-bedrock": "aws-bedrock",
 	openrouter: "openrouter",
+	google: "google",
 };
 
 /**
@@ -41,7 +42,7 @@ export function modelsDevProviderFor(
 	return null;
 }
 
-/** The models.dev provider behind an OpenAI-compatible endpoint's origin, if it is one of the four. */
+/** The models.dev provider behind a vendor endpoint's origin, when models.dev lists that vendor. */
 export function modelsDevProviderForOrigin(
 	origin: string,
 ): ModelsDevProviderId | null {
@@ -53,6 +54,7 @@ export function modelsDevProviderForOrigin(
 	}
 	if (host === "api.anthropic.com") return "anthropic";
 	if (host === "api.openai.com") return "openai";
+	if (host === "generativelanguage.googleapis.com") return "google";
 	if (host === "openrouter.ai" || host.endsWith(".openrouter.ai"))
 		return "openrouter";
 	if (

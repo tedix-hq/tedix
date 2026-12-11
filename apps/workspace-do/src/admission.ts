@@ -368,6 +368,7 @@ export async function admittedProviderFetch(input: {
 	if (
 		(input.execution.provider === "anthropic" ||
 			input.execution.provider === "openai" ||
+			input.execution.provider === "google-ai-studio" ||
 			gateway) &&
 		!decision.providerKeyId
 	) {

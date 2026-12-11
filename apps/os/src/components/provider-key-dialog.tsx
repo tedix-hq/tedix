@@ -66,6 +66,9 @@ const VENDOR_FIELDS: Record<ApiKeyVendor, Field[]> = {
 		{ key: "accountId", label: "Account id" },
 		{ key: "secret", label: "API token", secret: true },
 	],
+	google: [
+		{ key: "secret", label: "API key", placeholder: "AIza…", secret: true },
+	],
 };
 
 const VENDORS = Object.keys(VENDOR_FIELDS) as ApiKeyVendor[];
@@ -75,6 +78,7 @@ const CHAT_ON_KEY: Partial<Record<ApiKeyVendor, string>> = {
 	"aws-bedrock": " Chat's Amazon Bedrock models then run on your key.",
 	anthropic: " Chat's Anthropic models then run on your key.",
 	openai: " Chat's OpenAI models then run on your key.",
+	google: " Chat's Gemini models then run on your key.",
 	"azure-openai":
 		" Chat's Azure OpenAI models then run on your resource, each on the deployment named like the model.",
 };

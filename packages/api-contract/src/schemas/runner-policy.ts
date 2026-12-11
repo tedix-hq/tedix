@@ -733,6 +733,8 @@ export const ApiKeyVendorSchema = z.enum([
 	"azure-openai",
 	"aws-bedrock",
 	"workers-ai",
+	/** The Gemini API (Google AI Studio). */
+	"google",
 ]);
 export type ApiKeyVendor = z.infer<typeof ApiKeyVendorSchema>;
 

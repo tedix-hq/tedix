@@ -18,6 +18,9 @@ export const ModelProviderIdSchema = z.enum([
 	// AWS bills Bedrock inference; eligible spend draws from AWS Activate credits.
 	"aws-bedrock",
 	"google-vertex",
+	// The Gemini API (Google AI Studio). Tedix holds no account: its models run
+	// only on an organization's own Google key (Settings > Providers).
+	"google",
 	"anthropic",
 	"openai",
 	// Cloudflare AI Gateway's adaptive model router. This is deliberately a

@@ -129,7 +129,8 @@ export const issueAttemptProviderCredentialProcedure =
 				const since = providerKeySpendMonthStart();
 				const spent = await sumProviderKeySpend(context.db, {
 					organizationId: workItem.orgId,
-					provider: route.vendor,
+					provider:
+						route.vendor === "google" ? "google-ai-studio" : route.vendor,
 					providerResource: route.accountId,
 					since,
 				});

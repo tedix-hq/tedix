@@ -1109,3 +1109,50 @@ test("Bedrock chat without an own key is refused and its hold released", async (
 	expect(model.admissionRefusal?.()).toContain("own Amazon Bedrock key");
 	expect(admitted.released).toHaveLength(1);
 });
+
+test("Gemini chat sends only the organization's own Google key through the gateway", async () => {
+	const requests: Request[] = [];
+	spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+		requests.push(new Request(input, init));
+		const chunk = {
+			candidates: [
+				{
+					content: { role: "model", parts: [{ text: "42" }] },
+					finishReason: "STOP",
+				},
+			],
+			usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 2 },
+			modelVersion: "gemini-3.8-flash",
+		};
+		return new Response(`data: ${JSON.stringify(chunk)}\r\n\r\n`, {
+			headers: { "content-type": "text/event-stream" },
+		});
+	});
+	const admitted = admission((input) =>
+		allowed({
+			tenantPaid: true,
+			providerKeyId: "key/google",
+			providerExecution: input.execution,
+			providerApiKey: "fixture-google-org-key",
+		}),
+	);
+	const model = createWorkspaceModel(
+		workersEnv,
+		attribution,
+		admitted.port,
+		"google/gemini-3.8-flash",
+	);
+	const result = await model.stream(context).result();
+	expect(JSON.stringify(result.content)).toContain("42");
+	expect(model.id).toBe("google/gemini-3.8-flash");
+	expect(admitted.authorized[0]?.execution).toMatchObject({
+		provider: "google-ai-studio",
+		requestModel: "gemini-3.8-flash",
+	});
+	const sent = requests[0]!;
+	expect(sent.url.split("?")[0]).toBe(
+		"https://gateway.ai.cloudflare.com/v1/fixture-account/fixture-gateway/google-ai-studio/v1beta/models/gemini-3.8-flash:streamGenerateContent",
+	);
+	expect(sent.headers.get("x-goog-api-key")).toBe("fixture-google-org-key");
+	expect(sent.headers.get("cf-aig-collect-log")).toBe("true");
+});

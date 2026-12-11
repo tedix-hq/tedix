@@ -25,13 +25,15 @@ const body = {
 	openai: provider("openai"),
 	"amazon-bedrock": provider("bedrock"),
 	openrouter: provider("openrouter"),
+	google: provider("google"),
 };
 
 describe("models.dev normalization", () => {
-	it("keeps the four providers with whole micro-USD prices and reasoning efforts", () => {
+	it("keeps every listed provider with whole micro-USD prices and reasoning efforts", () => {
 		const rows = normalizeModelsDev(body);
-		expect(rows).toHaveLength(20);
+		expect(rows).toHaveLength(25);
 		expect(rows.find((r) => r.provider === "aws-bedrock")).toBeDefined();
+		expect(rows.find((r) => r.provider === "google")).toBeDefined();
 		expect(rows[0]).toMatchObject({
 			provider: "anthropic",
 			imageInput: true,

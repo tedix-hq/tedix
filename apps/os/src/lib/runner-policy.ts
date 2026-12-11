@@ -1175,6 +1175,7 @@ export const API_KEY_VENDOR_LABELS: Record<ApiKeyVendor, string> = {
 	openai: "OpenAI",
 	"azure-openai": "Azure OpenAI",
 	"workers-ai": "Cloudflare Workers AI",
+	google: "Google Gemini",
 };
 
 /** The chat model providers an organization's own key serves. */
@@ -1184,13 +1185,14 @@ const KEY_CHAT_PROVIDERS: Partial<Record<ApiKeyVendor, ModelProviderId[]>> = {
 	anthropic: ["anthropic"],
 	openai: ["openai"],
 	"workers-ai": ["workers-ai"],
+	google: ["google"],
 };
 
 /**
  * Save an organization's own key for a vendor as its provider (one per
  * vendor), keeping its models and spend limit when the key is replaced.
- * Bedrock, Azure OpenAI, Anthropic, OpenAI and Workers AI keys serve chat's
- * models of that vendor.
+ * Bedrock, Azure OpenAI, Anthropic, OpenAI, Workers AI and Google Gemini keys
+ * serve chat's models of that vendor.
  */
 export function setProviderKey(
 	policy: OrganizationRunnerPolicy,

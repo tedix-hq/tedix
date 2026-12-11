@@ -55,7 +55,7 @@ function reasoningEfforts(options: unknown): string[] {
 	return [...efforts];
 }
 
-/** The four providers' models from a models.dev api.json body, sorted for a stable digest. */
+/** The listed providers' models from a models.dev api.json body, sorted for a stable digest. */
 export function normalizeModelsDev(body: unknown): ModelsDevModelInput[] {
 	const rows: ModelsDevModelInput[] = [];
 	for (const provider of MODELS_DEV_PROVIDER_IDS) {

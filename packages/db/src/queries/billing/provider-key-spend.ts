@@ -17,11 +17,12 @@ type ProviderKeySpendParams = {
 		| "anthropic"
 		| "openai"
 		| "tenant"
-		| "workers-ai";
+		| "workers-ai"
+		| "google-ai-studio";
 	/**
 	 * The AWS account, Azure resource or Cloudflare account the key belongs to,
-	 * as recorded on each execution; null for Anthropic, OpenAI and gateway
-	 * calls, whose executions record none.
+	 * as recorded on each execution; null for Anthropic, OpenAI, Gemini API and
+	 * gateway calls, whose executions record none.
 	 */
 	providerResource: string | null;
 	/**

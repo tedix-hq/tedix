@@ -45,18 +45,24 @@ const deny = (code: Denied["code"], message: string): ProviderKeyAdmission => ({
 const usd = (value: number) =>
 	`$${value < 1 ? value.toFixed(4).replace(/0{1,2}$/, "") : value.toFixed(2)}`;
 
-/** Vendors whose calls an organization's own key can pay. */
-const KEYED_VENDORS: ReadonlySet<string> = new Set<ApiKeyVendor>([
-	"aws-bedrock",
-	"azure-openai",
-	"anthropic",
-	"openai",
-	"workers-ai",
-]);
+/**
+ * The key vendor that pays each execution provider's calls. The Gemini API
+ * runs as AI Gateway's `google-ai-studio` on a `google` key.
+ */
+const KEY_VENDORS: Readonly<Record<string, ApiKeyVendor>> = {
+	"aws-bedrock": "aws-bedrock",
+	"azure-openai": "azure-openai",
+	anthropic: "anthropic",
+	openai: "openai",
+	"workers-ai": "workers-ai",
+	"google-ai-studio": "google",
+};
 
-const VENDOR_NAMES: Record<string, string> = {
+/** Vendors Tedix holds no account with: their calls need the organization's key. */
+const KEY_ONLY_VENDOR_NAMES: Record<string, string> = {
 	anthropic: "Anthropic",
 	openai: "OpenAI",
+	"google-ai-studio": "Google",
 };
 
 /**
@@ -69,7 +75,8 @@ const VENDOR_NAMES: Record<string, string> = {
  * - Amazon Bedrock runs in the key's own AWS account and region.
  * - Azure OpenAI runs on the key's resource, on the deployment of the same
  *   name as the model the call asks for.
- * - Anthropic and OpenAI have no Tedix account: a call to them needs a key.
+ * - Anthropic, OpenAI and the Gemini API have no Tedix account: a call to
+ *   them needs a key.
  * - Workers AI runs on the key's Cloudflare account, called directly (it
  *   cannot pass through Tedix's AI Gateway). Auto Router calls and models
  *   outside `@cf/` stay on Tedix's account.
@@ -82,24 +89,25 @@ export async function admitProviderKey(input: {
 	now: number;
 }): Promise<ProviderKeyAdmission> {
 	const vendor = input.identity.provider;
-	if (!KEYED_VENDORS.has(vendor)) return { kind: "none" };
+	const keyVendor = KEY_VENDORS[vendor];
+	if (!keyVendor) return { kind: "none" };
 	if (
 		vendor === "workers-ai" &&
 		(!input.identity.requestModel.startsWith("@cf/") ||
 			input.identity.transportKind === "direct-https")
 	)
 		return { kind: "none" };
-	const keyOnly = vendor === "anthropic" || vendor === "openai";
+	const keyOnlyName = KEY_ONLY_VENDOR_NAMES[vendor];
 	const providers = await getOrganizationProviders(
 		input.db,
 		input.organizationId,
 	);
-	const found = providerKeyFor(providers, vendor as ApiKeyVendor);
+	const found = providerKeyFor(providers, keyVendor);
 	if (!found)
-		return keyOnly
+		return keyOnlyName
 			? deny(
 					"provider_key_unavailable",
-					`${VENDOR_NAMES[vendor]} models run only on your organization's own ${VENDOR_NAMES[vendor]} key. An organization owner can add one on Settings > Providers.`,
+					`${keyOnlyName} models run only on your organization's own ${keyOnlyName} key. An organization owner can add one on Settings > Providers.`,
 				)
 			: { kind: "none" };
 	const { provider } = found;
@@ -130,7 +138,8 @@ export async function admitProviderKey(input: {
 				| "azure-openai"
 				| "anthropic"
 				| "openai"
-				| "workers-ai",
+				| "workers-ai"
+				| "google-ai-studio",
 			providerResource: resource ?? null,
 			since,
 		});

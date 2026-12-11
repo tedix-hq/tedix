@@ -147,17 +147,29 @@ your key, so they show in the gateway's own logs. Tedix adds no fee and no
 credits move. A monthly spend limit on the gateway's card stops calls once
 Tedix's estimate of their cost reaches it.
 
+## Use your own Google Gemini key in chat
+
+Tedix has no Google account, so Gemini models run only on your organization's
+own Gemini API key. In **Settings > Providers**, choose **Add provider > Your
+key**, pick **Google Gemini** and paste an API key from Google AI Studio.
+Saving sends one short test call through Tedix's AI Gateway on the cheapest
+Gemini model the key lists. When the test passes, that model joins your
+organization's chat model list, and you can add more Gemini models by id on
+the key's card, for example `gemini-3.8-flash`. Google bills these calls to
+you; Tedix adds no fee and no credits move. Gemini models are available in
+workspace chat; tedis and Home cannot use them yet.
+
 ## Add chat models to your own key
 
-An organization's own Amazon Bedrock, Azure OpenAI, Anthropic, OpenAI or
-Workers AI key can also offer models that Tedix's chat model list does not
-have. On the key's card in **Settings > Providers**, add the model by its id,
+An organization's own Amazon Bedrock, Azure OpenAI, Anthropic, OpenAI,
+Google Gemini or Workers AI key can also offer models that Tedix's chat model
+list does not have. On the key's card in **Settings > Providers**, add the model by its id,
 for example `us.amazon.nova-micro-v1:0` on a Bedrock key. It joins your
 organization's chat model list, and its calls run on your key. Chat's own
-model picker shows added Anthropic, OpenAI and Bedrock models. A Bedrock model
+model picker shows added Anthropic, OpenAI, Gemini and Bedrock models. A Bedrock model
 answers in chat on your key's AWS account and region, and can also be chosen as
 a tedi's model. Anthropic models on Bedrock are not available in chat yet. On a Bedrock,
-Anthropic, OpenAI or Azure OpenAI key, a model Tedix has no published price
+Anthropic, OpenAI, Google Gemini or Azure OpenAI key, a model Tedix has no published price
 for is estimated in the billing ledger from the public
 [models.dev](https://models.dev) price list.
 

@@ -24,7 +24,7 @@ export const modelsDevModels = sqliteTable(
 	"models_dev_models",
 	{
 		version: integer("version").notNull(),
-		/** Tedix provider id: anthropic, openai, aws-bedrock, openrouter. */
+		/** Tedix provider id: anthropic, openai, aws-bedrock, openrouter, google. */
 		provider: text("provider").notNull(),
 		modelId: text("model_id").notNull(),
 		name: text("name").notNull(),

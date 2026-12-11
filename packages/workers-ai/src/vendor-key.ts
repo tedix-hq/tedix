@@ -4,7 +4,6 @@ import { defaultSettingsMiddleware, wrapLanguageModel } from "ai";
 import {
 	vendorKeyExecutionIdentity,
 	type ProviderExecutionIdentity,
-	type VendorKeyProvider,
 } from "@tedix/api-contract/schemas/provider-execution";
 import {
 	assertProviderDispatchReady,
@@ -21,7 +20,7 @@ import {
  */
 export function vendorKeyGatewayRoute(
 	env: AiGatewayTransportEnv & { AI_GATEWAY_LLM_ID?: string },
-	provider: VendorKeyProvider,
+	provider: "anthropic" | "openai",
 	model: string,
 ) {
 	const gatewayId = env.AI_GATEWAY_LLM_ID?.trim();
