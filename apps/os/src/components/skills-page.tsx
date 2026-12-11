@@ -48,6 +48,8 @@ import { Pagination } from "@/components/kumo/pagination";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { KumoSelect } from "@/components/kumo/select";
 import { ArchiveUnusedSkillDrafts } from "@/components/archive-unused-skill-drafts";
+import { ArchiveSelectedSkills } from "@/components/archive-selected-skills";
+import { Checkbox } from "@/components/kumo/checkbox";
 import { type CardRunLinkProps, RunLinkChip } from "@/components/chat-cards";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { Collection, PageSection } from "@/components/kumo/page";
@@ -352,8 +354,13 @@ function SkillRow({
 	onDuplicate,
 	onRestore,
 	restoring = false,
+	selected,
+	onSelectedChange,
 }: {
 	skill: SkillEntry;
+	/** Defined when the row can be ticked for a bulk archive. */
+	selected?: boolean;
+	onSelectedChange?: (skill: SkillEntry, selected: boolean) => void;
 	/** undefined = the workflow catalog has not resolved; render no execution chip. */
 	executable?: boolean;
 	tediNames?: Record<string, string>;
@@ -378,6 +385,14 @@ function SkillRow({
 	) : null;
 	return (
 		<li className="flex min-w-0 items-center">
+			{onSelectedChange && skill.lifecycleState !== "archived" ? (
+				<Checkbox
+					className="ms-3 shrink-0"
+					aria-label={`Select ${skill.title}`}
+					checked={selected === true}
+					onCheckedChange={(checked) => onSelectedChange(skill, checked)}
+				/>
+			) : null}
 			<Link
 				variant="collection"
 				href={`/skills/${skill.id}`}
@@ -577,7 +592,11 @@ function SkillCatalogTree({
 	onDuplicate,
 	onRestore,
 	restoringId = null,
+	selectedIds,
+	onSelectedChange,
 }: {
+	selectedIds?: ReadonlyMap<string, string>;
+	onSelectedChange?: (skill: SkillEntry, selected: boolean) => void;
 	entries: readonly SkillEntry[];
 	executableIds: ReadonlySet<string>;
 	executableResolved: boolean;
@@ -611,6 +630,8 @@ function SkillCatalogTree({
 								onDuplicate={onDuplicate}
 								onRestore={onRestore}
 								restoring={restoringId === skill.id}
+								selected={selectedIds?.has(skill.id)}
+								onSelectedChange={onSelectedChange}
 							/>
 						))}
 					</Collection>
@@ -811,6 +832,9 @@ export function SkillsPage({
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.skills() }),
 	});
+	const [selectedSkills, setSelectedSkills] = useState<
+		ReadonlyMap<string, string>
+	>(() => new Map());
 	const [showImport, setShowImport] = useState(false);
 	const [duplicating, setDuplicating] = useState<SkillEntry | null>(null);
 	useSkillsWebMcpTools();
@@ -905,6 +929,16 @@ export function SkillsPage({
 			? (skill: SkillEntry) => restore.mutate(skill)
 			: undefined,
 		restoringId: restore.isPending ? restore.variables.id : null,
+		selectedIds: canRestore ? selectedSkills : undefined,
+		onSelectedChange: canRestore
+			? (skill: SkillEntry, selected: boolean) =>
+					setSelectedSkills((previous) => {
+						const next = new Map(previous);
+						if (selected) next.set(skill.id, skill.title);
+						else next.delete(skill.id);
+						return next;
+					})
+			: undefined,
 	};
 	const workflowDefinitions = definitions.data?.definitions ?? [];
 	const searchLabel = `Search ${section}`;
@@ -924,6 +958,12 @@ export function SkillsPage({
 			actions={
 				canManage && section === "skills" ? (
 					<>
+						{canRestore ? (
+							<ArchiveSelectedSkills
+								selected={selectedSkills}
+								onDone={() => setSelectedSkills(new Map())}
+							/>
+						) : null}
 						<Button variant="outline" onClick={() => setShowImport(true)}>
 							<UploadSimple size={14} /> Import bundle
 						</Button>
