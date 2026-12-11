@@ -60,6 +60,7 @@ import {
 	userPreferencesQueryOptions,
 } from "@/lib/os-query-options";
 import { desktopShell } from "@/lib/desktop-shell";
+import { errorMessage } from "@/lib/orpc-error";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
 import { useOsIdentity } from "@/lib/use-os-identity";
@@ -508,7 +509,7 @@ function OperationalContextSection({
 							entitlement.isPending
 								? "Loading AI usage…"
 								: entitlement.isError
-									? `Unavailable: ${(entitlement.error as Error).message}`
+									? `AI usage could not be loaded. ${errorMessage(entitlement.error, "Try again.")}`
 									: entitlement.data?.entitlement
 										? `${entitlement.data.entitlement.planName} · ${inferenceAdmissionLabel(
 												{
@@ -520,6 +521,15 @@ function OperationalContextSection({
 										: "No AI plan is set up — AI can't run in this organization."
 						}
 					>
+						{entitlement.isError && (
+							<Button
+								size="sm"
+								variant="outline"
+								onClick={() => void entitlement.refetch()}
+							>
+								Retry
+							</Button>
+						)}
 						<Button
 							render={<MembersLinkComponent to="/admin/billing" />}
 							size="sm"
@@ -537,7 +547,7 @@ function OperationalContextSection({
 								: connections.isError
 									? localEvaluation
 										? "Production OAuth connections and grants are intentionally not imported into the isolated local environment."
-										: `Unavailable: ${(connections.error as Error).message}`
+										: `Connections could not be loaded. ${errorMessage(connections.error, "Try again.")}`
 									: connected === undefined
 										? "No connection state returned."
 										: `${formatCount(connected)} connected of ${formatCount(
@@ -545,6 +555,15 @@ function OperationalContextSection({
 											)} known to this organization.`
 						}
 					>
+						{connections.isError && !localEvaluation && (
+							<Button
+								size="sm"
+								variant="outline"
+								onClick={() => void connections.refetch()}
+							>
+								Retry
+							</Button>
+						)}
 						<Button
 							render={<MembersLinkComponent to="/account/connections" />}
 							size="sm"
