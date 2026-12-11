@@ -31,3 +31,63 @@ test("usage daily renders the gateway's data rows as JSON and as a table", async
 		[{ window: "month" }],
 	]);
 });
+
+test("usage codemode queries the selected window and prints the gateway's counts", async () => {
+	const counts = {
+		totalCalls: 9,
+		successCalls: 8,
+		failedCalls: 1,
+		successRate: 88.9,
+		avgDurationMs: 21,
+	};
+	const summary = {
+		byNamespace: [{ namespace: "work", ...counts }],
+		topTools: [
+			{
+				namespace: "work",
+				toolName: "work.get_item",
+				...counts,
+				p50DurationMs: 20,
+			},
+		],
+		execSummary: {
+			totalExecs: 3,
+			successExecs: 2,
+			failedExecs: 1,
+			successRate: 66.7,
+			avgDurationMs: 31,
+			avgToolCount: 3,
+			avgNamespaceCount: 1,
+		},
+	};
+	const getSummary = mock((_input: { from: string; to: string }) => summary);
+	const client = {
+		runCode: async (source: string) => ({
+			result: await new Function("analytics", `return (${source})()`)({
+				get_codemode_analytics_summary: getSummary,
+			}),
+		}),
+	};
+	const run = (args: string[]) => {
+		const { options } = parseOptions([
+			"usage",
+			"codemode",
+			"--period",
+			"7d",
+			...args,
+		]);
+		return runOrgUsageCommand(client, options.positionals ?? [], {
+			json: options.json,
+			period: options.usagePeriod,
+		});
+	};
+
+	const output = await run([]);
+	expect(output).toMatch(/Namespace\s+Calls\nwork\s+9/);
+	expect(output).toMatch(/Top tool\s+Calls\nwork\.get_item\s+9/);
+	expect(output).toContain("Executions 3  Succeeded 2  Failed 1");
+	const json = JSON.parse(await run(["--json"]));
+	expect(json).toMatchObject({ period: "7d", ...summary });
+	expect(getSummary.mock.calls[1]).toEqual([{ from: json.from, to: json.to }]);
+	expect(Date.parse(json.to) - Date.parse(json.from)).toBe(7 * 86_400_000);
+});

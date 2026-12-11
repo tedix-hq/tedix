@@ -16,6 +16,7 @@ import {
 	truncationErrorMessage,
 } from "./code-result";
 import type { GatewayProjectionClient } from "./gateway-projection";
+import { runCodemodeUsage, usageTable as table } from "./usage";
 
 export function orgUsageHelp(): string {
 	return [
@@ -31,6 +32,8 @@ export function orgUsageHelp(): string {
 		"        Show each day's share of the monthly credit allowance used by AI, tool runs and tools. The period defaults to month. Needs platform:admin.",
 		"  tedix usage agents [--period <24h|7d|30d|90d>] [--json]",
 		"        Show coding agent runs, tokens, estimated cost, unpriced runs and cost per success by agent and by model, then the Work that cost more than its estimate, as on the Compute page. The period defaults to 7d.",
+		"  tedix usage codemode [--period <24h|7d|30d>] [--json]",
+		"        Show Code Mode calls by namespace and top tool, plus execution totals. The period defaults to 7d.",
 	].join("\n");
 }
 
@@ -47,20 +50,6 @@ interface UsageOptions {
 	source?: string;
 	model?: string;
 	limit?: number;
-}
-
-function table(headers: string[], rows: string[][]): string {
-	const widths = headers.map((header, i) =>
-		Math.max(header.length, ...rows.map((row) => row[i]?.length ?? 0)),
-	);
-	return [headers, ...rows]
-		.map((row) =>
-			row
-				.map((cell, i) => cell.padEnd(widths[i] ?? 0))
-				.join("  ")
-				.trimEnd(),
-		)
-		.join("\n");
 }
 
 function cost(value: number | null): string {
@@ -377,15 +366,22 @@ export async function runOrgUsageCommand(
 			verb !== "cost" &&
 			verb !== "ledger" &&
 			verb !== "daily" &&
-			verb !== "agents")
+			verb !== "agents" &&
+			verb !== "codemode")
 	) {
 		throw new Error(
-			"Usage: tedix usage [summary|cost|ledger|daily|agents] (see tedix usage --help)",
+			"Usage: tedix usage [summary|cost|ledger|daily|agents|codemode] (see tedix usage --help)",
 		);
 	}
 	if (verb === "daily") return runDailyUsage(client, options);
 	if (verb === "agents") return runAgentUsage(client, options);
 	const { period, tediId, source, model, limit } = options;
+	if (verb === "codemode") {
+		if ([tediId, source, model, limit].some((value) => value !== undefined)) {
+			throw new Error("usage codemode only accepts --period and --json");
+		}
+		return runCodemodeUsage(client, options);
+	}
 	if (
 		period !== undefined &&
 		period !== "24h" &&

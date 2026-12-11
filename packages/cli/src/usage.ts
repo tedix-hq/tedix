@@ -1,3 +1,10 @@
+import { CodemodeAnalyticsSummarySchema } from "@tedix/api-contract/schemas/analytics";
+import {
+	type GatewayProjectionClient,
+	readGatewayProjection,
+} from "./gateway-projection";
+import { stripControlChars } from "./terminal";
+
 export function chatUsage(): string {
 	return `Tedix Home
 
@@ -226,4 +233,69 @@ Install:
 Open a new shell afterwards. Run the command again after \`tedix update\` to
 pick up new commands.
 `;
+}
+
+export function usageTable(headers: string[], rows: string[][]): string {
+	const widths = headers.map((header, i) =>
+		Math.max(header.length, ...rows.map((row) => row[i]?.length ?? 0)),
+	);
+	return [headers, ...rows]
+		.map((row) =>
+			row
+				.map((cell, i) => cell.padEnd(widths[i] ?? 0))
+				.join("  ")
+				.trimEnd(),
+		)
+		.join("\n");
+}
+
+export async function runCodemodeUsage(
+	client: GatewayProjectionClient,
+	{ period = "7d", json }: { period?: string; json: boolean },
+): Promise<string> {
+	if (period !== "24h" && period !== "7d" && period !== "30d") {
+		throw new Error("--period must be 24h, 7d or 30d for usage codemode");
+	}
+
+	const days = { "24h": 1, "7d": 7, "30d": 30 }[period];
+	const to = new Date();
+	const from = new Date(to.getTime() - days * 86_400_000);
+	const range = { from: from.toISOString(), to: to.toISOString() };
+	const result = await readGatewayProjection(
+		client,
+		"analytics.get_codemode_analytics_summary",
+		range,
+	);
+	const summary = CodemodeAnalyticsSummarySchema.safeParse(result);
+	if (!summary.success) {
+		throw new Error("The gateway returned an unexpected usage codemode result");
+	}
+	if (json)
+		return JSON.stringify({ period, ...range, ...summary.data }, null, 2);
+
+	const { byNamespace, topTools, execSummary } = summary.data;
+	return [
+		`Code Mode usage — last ${period}`,
+		`Executions ${execSummary.totalExecs}  Succeeded ${execSummary.successExecs}  Failed ${execSummary.failedExecs}`,
+		"",
+		byNamespace.length
+			? usageTable(
+					["Namespace", "Calls"],
+					byNamespace.map((row) => [
+						stripControlChars(row.namespace),
+						String(row.totalCalls),
+					]),
+				)
+			: "No namespace calls in this period.",
+		"",
+		topTools.length
+			? usageTable(
+					["Top tool", "Calls"],
+					topTools.map((row) => [
+						stripControlChars(row.toolName),
+						String(row.totalCalls),
+					]),
+				)
+			: "No tool calls in this period.",
+	].join("\n");
 }
