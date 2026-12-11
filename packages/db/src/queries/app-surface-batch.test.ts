@@ -3,6 +3,7 @@ import { getColumns, getTableName } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
+import { configureIdentityRoutingCache } from "../identity-routing-cache";
 import { apps } from "../schema/apps";
 import {
 	appCatalog,
@@ -150,6 +151,27 @@ function db(extraToolCount = 0): {
 }
 
 describe("getAppsBySlugsWithTools", () => {
+	it("resolves app references without the routing cache ledger", async () => {
+		const { client, sqlite } = db();
+		configureIdentityRoutingCache(client, {
+			get: async () => null,
+			put: async () => {},
+		});
+		// The fixture has the app tables, with no identity-routing cache state.
+		try {
+			const results = await getAppsBySlugsWithTools(client, [
+				{ slug: "beta" },
+				{ slug: "missing" },
+			]);
+			expect(results.map((result) => result?.app.slug ?? null)).toEqual([
+				"beta",
+				null,
+			]);
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("retains schema lengths without returning schema, template, review or CSP payloads", async () => {
 		const { client, sqlite, statements } = db();
 		try {

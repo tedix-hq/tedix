@@ -32,6 +32,7 @@ import {
 	eq,
 	getColumns,
 	exists,
+	inArray,
 	isNull,
 	or,
 	sql,
@@ -961,19 +962,25 @@ export async function getAppsBySlugsWithTools(
 	const ids = [
 		...new Set(requests.map((r) => r.appId).filter((id): id is string => !!id)),
 	];
-	const matches = [
-		...(slugs.length ? [anyIds(db, apps.slug, slugs)] : []),
-		...(ids.length ? [anyIds(db, apps.id, ids)] : []),
-	];
-	const rows = await readIdentityRoutingValue(
-		db,
-		["app-surface-refs", slugs, ids],
-		async () =>
-			db
-				.select()
-				.from(apps)
-				.where(or(...matches)),
-	);
+	const bySlug = slugs.length ? anyIds(db, apps.slug, slugs) : undefined;
+	const byId = ids.length ? anyIds(db, apps.id, ids) : undefined;
+	// D1 can scan apps for an OR over two JSON sets. Find matching IDs
+	// separately so each branch can seek its index, then load those rows once.
+	const matches =
+		bySlug && byId && coreStore(db) === "d1"
+			? // bound-params: one JSON parameter per anyIds() branch in the subquery.
+				inArray(
+					apps.id,
+					db
+						.select({ id: apps.id })
+						.from(apps)
+						.where(bySlug)
+						.unionAll(db.select({ id: apps.id }).from(apps).where(byId)),
+				)
+			: or(bySlug, byId);
+	// Resolve references directly. Caching arbitrary batches puts primary D1
+	// cache-ledger writes on the discovery path.
+	const rows = await db.select().from(apps).where(matches);
 	const slugSet = new Set(slugs);
 	const idSet = new Set(ids);
 	const slugRows = rows.filter((app) => slugSet.has(app.slug));
