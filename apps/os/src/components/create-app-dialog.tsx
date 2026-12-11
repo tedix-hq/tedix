@@ -1,4 +1,5 @@
 import { errorMessage } from "@/lib/orpc-error";
+import { WorkDefaultsStarter } from "@/components/work-defaults-starter";
 import { useRef, useState } from "react";
 import {
 	useMutation,
@@ -553,6 +554,7 @@ export function CreateAppDialog({
 						Add Supervisor
 					</Button>
 				</div>
+				<WorkDefaultsStarter onClose={onClose} />
 				{loadFailed && (
 					<LoadError
 						title="Starter apps could not be loaded"
