@@ -73,7 +73,7 @@ function runOutcome(run: ListWorkAttemptStepsResult, attempt?: WorkRunAttempt) {
 		case "expired":
 			return "Stopped reporting";
 		default:
-			return "Outcome not reported";
+			return null;
 	}
 }
 
@@ -114,40 +114,33 @@ function RunHeader({
 		attempt && names?.get(`${attempt.executorType}:${attempt.executorId}`);
 	const telemetry = readWorkAttemptTelemetry(attempt);
 	const launchedRunner = launch?.[1];
-	const headerFacts: Array<[string, string]> = [
+	const runner =
+		telemetry.runner ??
+		(launchedRunner ? runnerExecutorName(launchedRunner) : undefined);
+	const headerFacts = [
 		[
 			"Agent",
 			agent ?? (attempt?.executorType === "tedi" ? "Tedi" : "External agent"),
 		],
-		[
-			"Runner",
-			telemetry.runner ??
-				(launchedRunner ? runnerExecutorName(launchedRunner) : "Not reported"),
-		],
-		["Model", telemetry.modelLabel ?? launch?.[4] ?? "Not reported"],
-		["Routing rule", telemetry.routingRule ?? "Not recorded"],
-		["Machine", launch?.[3] ?? "Not reported"],
+		["Runner", runner],
+		["Model", telemetry.modelLabel ?? launch?.[4]],
+		["Routing rule", telemetry.routingRule],
+		["Machine", launch?.[3]],
 		[
 			"Elapsed",
 			seconds === null
-				? "Not reported"
+				? undefined
 				: `${Math.floor(seconds / 60)}m ${seconds % 60}s`,
 		],
 		[
 			"Last step",
 			last === undefined
-				? "No steps reported"
+				? undefined
 				: relativeTime(new Date(last).toISOString(), new Date(now)),
 		],
-		...(telemetry.usageLabel
-			? ([["Tokens", telemetry.usageLabel]] as Array<[string, string]>)
-			: []),
-		...(telemetry.costValueLabel
-			? ([["Estimated cost", telemetry.costValueLabel]] as Array<
-					[string, string]
-				>)
-			: []),
-	];
+		["Tokens", telemetry.usageLabel],
+		["Estimated cost", telemetry.costValueLabel],
+	].filter((fact): fact is [string, string] => Boolean(fact[1]));
 	const next = run.live
 		? null
 		: attempt?.outcome === "landed_unverified"
@@ -159,19 +152,21 @@ function RunHeader({
 					: "Next: read the result and the steps below before starting another run.";
 	return (
 		<>
-			<SectionDescription role="status">
-				<Badge
-					variant={
-						attempt?.outcome === "failed"
-							? "error"
-							: attempt?.outcome === "succeeded"
-								? "success"
-								: "secondary"
-					}
-				>
-					{state}
-				</Badge>
-			</SectionDescription>
+			{state ? (
+				<SectionDescription role="status">
+					<Badge
+						variant={
+							attempt?.outcome === "failed"
+								? "error"
+								: attempt?.outcome === "succeeded"
+									? "success"
+									: "secondary"
+						}
+					>
+						{state}
+					</Badge>
+				</SectionDescription>
+			) : null}
 			<dl className="m-0 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
 				{headerFacts.map(([label, value]) => (
 					<div key={label} className="min-w-0">
@@ -179,12 +174,12 @@ function RunHeader({
 						<dd className="m-0 break-words tabular-nums">{value}</dd>
 					</div>
 				))}
-				<div className="col-span-full min-w-0">
-					<dt className="text-kumo-subtle">Why it was chosen</dt>
-					<dd className="m-0 break-words">
-						{telemetry.routingReason ?? "No routing reason was recorded."}
-					</dd>
-				</div>
+				{telemetry.routingReason ? (
+					<div className="col-span-full min-w-0">
+						<dt className="text-kumo-subtle">Why it was chosen</dt>
+						<dd className="m-0 break-words">{telemetry.routingReason}</dd>
+					</div>
+				) : null}
 			</dl>
 			{!run.live && attempt?.summary ? (
 				<WorkRunResult text={attempt.summary} />

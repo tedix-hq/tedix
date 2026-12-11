@@ -103,6 +103,38 @@ it("keeps the hosted follow-up ID until the exact Attempt has a delivery receipt
 	).toEqual([message.id]);
 });
 
+it("shows no filler rows for facts the run did not report", async () => {
+	const attempt = {
+		id: ATTEMPT_ID,
+		executorType: "external_agent",
+		executorId: "agent-1",
+		outcome: null,
+	};
+	useRun.mockReturnValue({
+		run: run({ live: false, steps: [], messages: [] }),
+		attempt,
+		attempts: [attempt],
+		send: {},
+		stop: {},
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	try {
+		await act(async () =>
+			root.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
+		);
+		expect(host.textContent).toContain("Agent");
+		expect(host.textContent).not.toMatch(
+			/Not reported|Not recorded|No steps reported|Outcome not reported|No routing reason/,
+		);
+		expect(host.textContent).not.toContain("Model");
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+	}
+});
+
 describe("WorkItemRunSection change feedback", () => {
 	it("queues referenced feedback for the displayed Attempt and retries unchanged feedback with the same request ID", async () => {
 		const attempt = {
