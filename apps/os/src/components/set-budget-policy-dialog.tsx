@@ -36,9 +36,11 @@ const AMOUNT_PATTERN = /^(0|[1-9]\d*)(\.\d{1,18})?$/;
 export function SetBudgetPolicyDialog({
 	open,
 	onOpenChange,
+	verificationBudget = false,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	verificationBudget?: boolean;
 }) {
 	const queryClient = useQueryClient();
 	const [appSlug, setAppSlug] = useState("");
@@ -47,7 +49,7 @@ export function SetBudgetPolicyDialog({
 	const [windowSeconds, setWindowSeconds] = useState("86400");
 	const [mode, setMode] = useState<McpPaymentPolicyMode>("enforce");
 	const setBudget = useMutation({
-		...mcpPaymentsSetBudgetPolicyMutationOptions(),
+		...mcpPaymentsSetBudgetPolicyMutationOptions(verificationBudget),
 		onSuccess: () => {
 			void queryClient.invalidateQueries({
 				queryKey: osQueryKeys.mcpPaymentsPolicies(),
@@ -73,9 +75,9 @@ export function SetBudgetPolicyDialog({
 				<DialogHeader>
 					<DialogTitle>Set budget</DialogTitle>
 					<DialogDescription>
-						Limit what paid tools can spend. Leave app and tool empty to cover
-						every paid tool. Setting a budget for the same app and tool again
-						updates it.
+						{verificationBudget
+							? "Set a budget for the Payments test tool."
+							: "Limit what paid tools can spend. Leave app and tool empty to cover every paid tool. Setting a budget for the same app and tool again updates it."}
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -92,30 +94,34 @@ export function SetBudgetPolicyDialog({
 						});
 					}}
 				>
-					<div className="grid gap-2">
-						<Label htmlFor="budget-policy-app">App</Label>
-						<Input
-							id="budget-policy-app"
-							aria-label="App"
-							value={appSlug}
-							onChange={(event) => setAppSlug(event.target.value)}
-							placeholder="All apps"
-							maxLength={100}
-							disabled={setBudget.isPending}
-						/>
-					</div>
-					<div className="grid gap-2">
-						<Label htmlFor="budget-policy-tool">Tool</Label>
-						<Input
-							id="budget-policy-tool"
-							aria-label="Tool"
-							value={toolId}
-							onChange={(event) => setToolId(event.target.value)}
-							placeholder="All paid tools"
-							maxLength={200}
-							disabled={setBudget.isPending}
-						/>
-					</div>
+					{!verificationBudget && (
+						<>
+							<div className="grid gap-2">
+								<Label htmlFor="budget-policy-app">App</Label>
+								<Input
+									id="budget-policy-app"
+									aria-label="App"
+									value={appSlug}
+									onChange={(event) => setAppSlug(event.target.value)}
+									placeholder="All apps"
+									maxLength={100}
+									disabled={setBudget.isPending}
+								/>
+							</div>
+							<div className="grid gap-2">
+								<Label htmlFor="budget-policy-tool">Tool</Label>
+								<Input
+									id="budget-policy-tool"
+									aria-label="Tool"
+									value={toolId}
+									onChange={(event) => setToolId(event.target.value)}
+									placeholder="All paid tools"
+									maxLength={200}
+									disabled={setBudget.isPending}
+								/>
+							</div>
+						</>
+					)}
 					<div className="grid gap-2">
 						<Label htmlFor="budget-policy-amount">Budget (USDC)</Label>
 						<Input

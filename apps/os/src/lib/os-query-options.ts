@@ -1910,11 +1910,33 @@ export const mcpPaymentsReceiptQueryOptions = (id: string) =>
 	osQuery.mcpPayments.getReceipt.queryOptions({ input: { id } });
 
 /** Both writers settle in `osQueryKeys.mcpPaymentsPolicies()`. */
-export const mcpPaymentsSetBudgetPolicyMutationOptions = () =>
-	osQuery.mcpPayments.setBudgetPolicy.mutationOptions();
+export const mcpPaymentsSetBudgetPolicyMutationOptions = (
+	verificationBudget = false,
+) => {
+	const options = osQuery.mcpPayments.setBudgetPolicy.mutationOptions();
+	if (!verificationBudget) return options;
+	return {
+		...options,
+		mutationFn: ({
+			maxAmount,
+			windowSeconds,
+			mode,
+		}: ClientInput<typeof osApi.mcpPayments.setBudgetPolicy>) =>
+			osApi.mcpPayments.setVerificationBudget({
+				maxAmount,
+				windowSeconds,
+				mode,
+			}),
+	};
+};
 
-export const mcpPaymentsDisablePolicyMutationOptions = () =>
-	osQuery.mcpPayments.disablePolicy.mutationOptions();
+export const mcpPaymentsDisablePolicyMutationOptions = (
+	verificationBudget = false,
+) =>
+	(verificationBudget
+		? osQuery.mcpPayments.disableVerificationBudget
+		: osQuery.mcpPayments.disablePolicy
+	).mutationOptions();
 
 /** The most specific active budget for one app, tool and optional agent. */
 export const mcpPaymentsEffectivePolicyQueryOptions = (

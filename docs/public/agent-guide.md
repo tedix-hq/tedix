@@ -474,12 +474,30 @@ bun apps/os/scripts/check-workspace-view.ts --computers [screenshot-dir]
 The command opens `/computers`, `/computers/limits`, `/usage` and
 `/admin/payments`, saves a full-page screenshot of each, and checks that a
 Limits change and the Payments **Set budget** and **Disable** writes are
-refused. Payments shows no write controls to an agent. It
+refused for an ordinary runner session. It
 prints the agent session ID, each screenshot path, and the gateway execution
 ID for every page read. Attach the screenshots and IDs to the Work Item. To
 keep a page load within the session's request budget, the gateway leaves out
 provider model lists and attempt details Computers does not show and sends
 each read compressed. Names of tedis and members appear as IDs.
+
+### Check a test budget in Payments
+
+Use the designated runner session for the isolated test organization. The
+check opens **Payments**, clicks **Set budget**, waits for the test budget to
+show **Active**, then clicks **Disable** and waits for **Disabled**. Attach both
+screenshots and their execution IDs to the Work Item.
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --payments-budget <test-organization-id> [screenshot-dir]
+```
+
+In the release environment, set `TEDIX_PAYMENT_VERIFICATION_FIXTURE` on the API
+to a JSON object with `organizationId` for the isolated test organization and
+`principalId` for its designated runner. Grant that runner the Payments read
+tools above plus `mcp.set_verification_budget` and
+`mcp.disable_verification_budget` for the test organization only. The test
+tools address one policy on a test network.
 
 ### Check Billing in headless Playwright
 

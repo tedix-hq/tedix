@@ -258,6 +258,8 @@ const RPC_ENDPOINT_CAPABILITY_SCOPES: Record<string, string> = {
 	"mcpPayments/listAccounts": "mcp:settings.read",
 	"mcpPayments/listPolicies": "mcp:settings.read",
 	"mcpPayments/listReservations": "mcp:settings.read",
+	"mcpPayments/setVerificationBudget": "mcp:settings.write",
+	"mcpPayments/disableVerificationBudget": "mcp:settings.write",
 	"mcpPayments/registerAccount": "platform:admin",
 	"mcpPayments/spendSummary": "mcp:settings.read",
 	"mcpServer/adoptResource": "platform:admin",

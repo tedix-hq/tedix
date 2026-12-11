@@ -171,9 +171,6 @@ export function AdminPaymentsPage({
 }) {
 	const context = useOsOperationalContext();
 	const permissions = context.data?.authority.permissions;
-	// A verified agent session has no member permissions here. It reads
-	// through its own gateway grant and gets no write controls, since the
-	// OS refuses an agent's payment writes.
 	const agent = useContext(OsIdentityContext)?.agentSession === true;
 	const canManageBilling =
 		!agent && (permissions?.includes("billing:manage") ?? false);
@@ -355,6 +352,9 @@ function AdminPaymentsBody({
 									policies={policies}
 									latestSettlement={latestSettlement}
 									canManage={canManageBilling}
+									verificationBudget={
+										policiesQuery.data?.verificationBudget === true
+									}
 								/>
 								<EffectiveBudgetLookup
 									key={`${search.app ?? ""}:${search.tool ?? ""}:${search.tedi ?? ""}`}
@@ -915,15 +915,17 @@ function BudgetPoliciesPanel({
 	policies,
 	latestSettlement,
 	canManage = true,
+	verificationBudget = false,
 }: {
 	policies: McpPaymentPolicy[];
 	latestSettlement: McpPaymentEvent | undefined;
 	canManage?: boolean;
+	verificationBudget?: boolean;
 }) {
 	const queryClient = useQueryClient();
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const disablePolicy = useMutation({
-		...mcpPaymentsDisablePolicyMutationOptions(),
+		...mcpPaymentsDisablePolicyMutationOptions(verificationBudget),
 		onSuccess: () => {
 			void queryClient.invalidateQueries({
 				queryKey: osQueryKeys.mcpPaymentsPolicies(),
@@ -939,9 +941,11 @@ function BudgetPoliciesPanel({
 			<CardHeader>
 				<CardTitle>Budget policies</CardTitle>
 				<CardDescription>
-					Spending limits enforced before a paid tool runs.
+					{verificationBudget
+						? "Practice setting and disabling the test budget."
+						: "Spending limits enforced before a paid tool runs."}
 				</CardDescription>
-				{canManage ? (
+				{canManage || verificationBudget ? (
 					<Button
 						type="button"
 						variant="outline"
@@ -973,6 +977,7 @@ function BudgetPoliciesPanel({
 						{policies.map((policy) => (
 							<div
 								key={policy.id}
+								data-testid="payment-budget-policy"
 								className="space-y-2 border-b pb-3 last:border-b-0 last:pb-0"
 							>
 								<div className="flex items-start justify-between gap-3">
@@ -1001,7 +1006,7 @@ function BudgetPoliciesPanel({
 									/>
 									<PolicyStat label="Network" value={policy.network} />
 								</div>
-								{canManage && policy.enabled ? (
+								{(canManage || verificationBudget) && policy.enabled ? (
 									<Button
 										type="button"
 										variant="outline"
@@ -1026,7 +1031,11 @@ function BudgetPoliciesPanel({
 					</Text>
 				) : null}
 			</CardContent>
-			<SetBudgetPolicyDialog open={dialogOpen} onOpenChange={setDialogOpen} />
+			<SetBudgetPolicyDialog
+				open={dialogOpen}
+				onOpenChange={setDialogOpen}
+				verificationBudget={verificationBudget}
+			/>
 		</Card>
 	);
 }

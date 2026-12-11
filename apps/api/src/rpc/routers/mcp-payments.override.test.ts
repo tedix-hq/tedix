@@ -3,7 +3,10 @@ import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { mcpPaymentEvents } from "@tedix/db/schema/mcp-payments";
+import {
+	mcpPaymentEvents,
+	mcpPaymentPolicies,
+} from "@tedix/db/schema/mcp-payments";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
@@ -20,7 +23,14 @@ const EVENT = "00000000-0000-4000-8000-000000000003";
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(mcpPaymentEvents, tediApprovalRequests, auditEvents));
+	sqlite.exec(
+		schemaDdl(
+			mcpPaymentEvents,
+			mcpPaymentPolicies,
+			tediApprovalRequests,
+			auditEvents,
+		),
+	);
 	const facade = createD1Facade(sqlite);
 	const db = createDbClient(facade);
 	let workflowStarts = 0;
@@ -192,4 +202,90 @@ describe("payment budget override request", () => {
 		const [audit] = await db.select().from(auditEvents);
 		expect(audit).toMatchObject({ actorId: "admin-user", actorType: "user" });
 	});
+});
+
+it("lets only the designated session set and disable the isolated budget", async () => {
+	const { db, context } = fixture();
+	const principalId = crypto.randomUUID();
+	const sessionId = crypto.randomUUID();
+	const ordinary = {
+		id: "ordinary-budget",
+		organizationId: ORG,
+		maxAmount: "9",
+	};
+	await db.insert(mcpPaymentPolicies).values(ordinary);
+	const clientFor = (
+		organizationId: string,
+		principal: string,
+		configured = true,
+	) =>
+		createRouterClient(mcpPaymentsContractRouter, {
+			context: {
+				...context,
+				organizationId,
+				env: {
+					...context.env,
+					TEDIX_PAYMENT_VERIFICATION_FIXTURE: configured
+						? JSON.stringify({ organizationId: ORG, principalId })
+						: undefined,
+				},
+				tediScopes: ["billing:read", "mcp:settings.write"],
+				headers: new Headers({
+					"X-Service-Binding": "true",
+					"X-Tedix-Caller-Type": "mcp-edge-external-agent",
+					"X-Tedix-External-Agent-Principal-Id": principal,
+					"X-Tedix-External-Agent-Session-Id": sessionId,
+					"X-Tedix-External-Agent-Client-Record-Id": `session:${sessionId}`,
+				}),
+			} as BaseContext,
+		});
+	const client = clientFor(ORG, principalId);
+	const input = { maxAmount: "0.37" };
+	for (const denied of [
+		clientFor(ORG, crypto.randomUUID()),
+		clientFor(crypto.randomUUID(), principalId),
+		clientFor(ORG, principalId, false),
+	]) {
+		await expect(denied.setVerificationBudget(input)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+	}
+	await expect(
+		client.setVerificationBudget({
+			...input,
+			organizationId: ORG,
+		} as typeof input),
+	).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	await expect(client.listPolicies({})).resolves.toEqual({
+		policies: [],
+		verificationBudget: true,
+	});
+
+	const { policy } = await client.setVerificationBudget(input);
+	expect(policy).toMatchObject({
+		...input,
+		appSlug: "payments-verification",
+		toolId: "verify-budget",
+		network: "payments-verification",
+		organizationId: ORG,
+		enabled: true,
+		updatedBy: principalId,
+	});
+	await expect(client.listPolicies({})).resolves.toMatchObject({
+		policies: [policy],
+	});
+	await expect(
+		client.disableVerificationBudget({ id: ordinary.id }),
+	).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+	await client.disableVerificationBudget({ id: policy.id });
+	await expect(client.listPolicies({})).resolves.toMatchObject({
+		policies: [{ id: policy.id, enabled: false }],
+	});
+	const stored = await db.select().from(mcpPaymentPolicies);
+	expect(stored).toHaveLength(2);
+	expect(stored).toContainEqual(
+		expect.objectContaining({ ...ordinary, enabled: true }),
+	);
 });

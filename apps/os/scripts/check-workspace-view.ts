@@ -5,6 +5,10 @@ import { join } from "node:path";
 import { decodeTokenUnsafe } from "@tedix/auth/jwt";
 import { BillingDailyUsageSchema } from "@tedix/api-contract/schemas/billing";
 import {
+	McpPaymentListPoliciesOutputSchema,
+	McpPaymentSetBudgetPolicyOutputSchema,
+} from "@tedix/api-contract/schemas/mcp-payments";
+import {
 	AGENT_BROWSER_CHAT_PATH,
 	AgentBrowserChatReadResultSchema,
 	AgentBrowserChatSendInputSchema,
@@ -449,11 +453,19 @@ async function checkSidebarPages(
 	authorization: string,
 	agentSessionId: string,
 	screenshotDir: string,
+	verifyPayments = false,
 ) {
 	const statusPath = "/auth/session-broker/status";
 	const origin = new URL(osUrl).origin;
-	const documents = new Set(sidebarPages.map(({ path }) => path));
-	const reads = new Set<string>(sidebarPages.flatMap(({ reads }) => reads));
+	const checks = verifyPayments
+		? sidebarPages.filter(({ path }) => path === "/admin/payments")
+		: sidebarPages;
+	const documents = new Set(checks.map(({ path }) => path));
+	const reads = new Set<string>(checks.flatMap(({ reads }) => reads));
+	if (verifyPayments) {
+		reads.add("/api/rpc/mcpPayments/setVerificationBudget");
+		reads.add("/api/rpc/mcpPayments/disableVerificationBudget");
+	}
 	const timeout = 50_000;
 	await page.route(
 		(url) =>
@@ -475,7 +487,8 @@ async function checkSidebarPages(
 	);
 	await mkdir(screenshotDir, { recursive: true });
 	const pages = [];
-	for (const { path, heading, reads: expected } of sidebarPages) {
+	let paymentAmount = "0.37";
+	for (const { path, heading, reads: expected } of checks) {
 		const url = new URL(path, osUrl);
 		const responses = new Map<string, Promise<Response | null>>(
 			expected.map((read) => [
@@ -507,6 +520,19 @@ async function checkSidebarPages(
 			executionIds[read] = z
 				.uuid()
 				.parse(response.headers()["x-tedix-gateway-execution-id"]);
+			if (verifyPayments && read.endsWith("/listPolicies")) {
+				const result = McpPaymentListPoliciesOutputSchema.parse(
+					(await response.json()).json,
+				);
+				if (!result.verificationBudget)
+					throw new Error(
+						"This session has no access to the isolated Payments test budget.",
+					);
+				if (
+					result.policies.some((policy) => policy.maxAmount === paymentAmount)
+				)
+					paymentAmount = "0.38";
+			}
 		}
 		await page
 			.getByRole("heading", { name: heading, exact: true })
@@ -545,7 +571,122 @@ async function checkSidebarPages(
 				`OS agent write ${write} was not refused (HTTP ${refusal.status()}).`,
 			);
 	}
-	return { agentSessionId, pages, readOnly: true, writeRefused: true };
+	if (!verifyPayments)
+		return { agentSessionId, pages, readOnly: true, writeRefused: true };
+	const verification = await checkPaymentBudget(
+		page,
+		origin,
+		screenshotDir,
+		timeout,
+		paymentAmount,
+	);
+	return { agentSessionId, pages, ordinaryWritesRefused: true, verification };
+}
+
+async function checkPaymentBudget(
+	page: Page,
+	origin: string,
+	dir: string,
+	timeout: number,
+	amount: string,
+) {
+	const listUrl = new URL("/api/rpc/mcpPayments/listPolicies", origin).href;
+	const receipt = (response: Response) =>
+		z.uuid().parse(response.headers()["x-tedix-gateway-execution-id"]);
+	const write = async (operation: string, submit: () => Promise<void>) => {
+		const url = new URL(`/api/rpc/mcpPayments/${operation}`, origin).href;
+		const [response] = await Promise.all([
+			page.waitForResponse((response) => response.url() === url, { timeout }),
+			submit(),
+		]);
+		if (!response.ok())
+			throw new Error(
+				`The Payments test budget change was refused (HTTP ${response.status()}).`,
+			);
+		const { policy } = McpPaymentSetBudgetPolicyOutputSchema.parse(
+			(await response.json()).json,
+		);
+		return { policy, executionId: receipt(response) };
+	};
+	const change = async (
+		enabled: boolean,
+		mutate: () => ReturnType<typeof write>,
+		id?: string,
+	) => {
+		const [refreshed, result] = await Promise.all([
+			page.waitForResponse(
+				async (response) => {
+					if (response.url() !== listUrl || !response.ok()) return false;
+					const result = McpPaymentListPoliciesOutputSchema.safeParse(
+						(await response.json()).json,
+					);
+					return (
+						result.success &&
+						result.data.verificationBudget === true &&
+						result.data.policies.some(
+							(policy) =>
+								(!id || policy.id === id) &&
+								policy.enabled === enabled &&
+								policy.maxAmount === amount,
+						)
+					);
+				},
+				{ timeout },
+			),
+			mutate(),
+		]);
+		const resultList = McpPaymentListPoliciesOutputSchema.parse(
+			(await refreshed.json()).json,
+		);
+		if (
+			result.policy.enabled !== enabled ||
+			result.policy.maxAmount !== amount ||
+			!resultList.policies.some((policy) => policy.id === result.policy.id)
+		)
+			throw new Error(
+				"The changed Payments test budget did not appear in the refreshed list.",
+			);
+		const row = page.getByTestId("payment-budget-policy").filter({
+			hasText: "verify-budget",
+		});
+		await row
+			.getByText(enabled ? "Active" : "Disabled", { exact: true })
+			.waitFor({ timeout });
+		await row.getByText(`${amount} USDC`, { exact: true }).waitFor({ timeout });
+		const screenshot = join(
+			dir,
+			`payment-budget-${enabled ? "active" : "disabled"}.png`,
+		);
+		await page.screenshot({ path: screenshot, fullPage: true });
+		return { ...result, refreshedExecutionId: receipt(refreshed), screenshot };
+	};
+	await page
+		.getByRole("button", { name: "Set budget", exact: true })
+		.click({ timeout });
+	await page
+		.getByRole("textbox", { name: "Budget (USDC)", exact: true })
+		.fill(amount, { timeout });
+	const set = await change(true, () =>
+		write("setVerificationBudget", () =>
+			page
+				.getByRole("button", { name: "Save budget", exact: true })
+				.click({ timeout }),
+		),
+	);
+	const disabled = await change(
+		false,
+		() =>
+			write("disableVerificationBudget", () =>
+				page
+					.getByRole("button", {
+						name: "Disable budget for verify-budget",
+						exact: true,
+					})
+					.click({ timeout }),
+			),
+		set.policy.id,
+	);
+	return { set, disabled };
 }
 
 async function checkBilling(
@@ -1555,6 +1696,7 @@ async function checkConnectedAgents(
 
 async function checkOsView() {
 	const pagesCheck = process.argv[2] === "--computers";
+	const verifyPayments = process.argv[2] === "--payments-budget";
 	const billing = process.argv[2] === "--billing";
 	const appBindings = process.argv[2] === "--app-bindings";
 	const configVersions = process.argv[2] === "--app-config-versions";
@@ -1565,7 +1707,7 @@ async function checkOsView() {
 	const interaction = process.argv[2] === "--interaction";
 	const connectedAgents = process.argv[2] === "--connected-agents";
 	const id =
-		pagesCheck || billing
+		pagesCheck || billing || verifyPayments
 			? ""
 			: z
 					.uuid()
@@ -1630,6 +1772,13 @@ async function checkOsView() {
 		);
 
 	const agentSessionId = claims.sub.slice("external-agent-session:".length);
+	if (
+		verifyPayments &&
+		z.uuid().parse(process.argv[3]) !== claims.organizationId
+	)
+		throw new Error(
+			"The runner session must belong to the specified Payments test organization.",
+		);
 	if (baselines) {
 		const gateway: AgentBrowserGateway = {
 			service: { fetch: (request) => fetch(request) },
@@ -1701,9 +1850,10 @@ async function checkOsView() {
 			);
 			return;
 		}
-		if (pagesCheck || billing) {
+		if (pagesCheck || billing || verifyPayments) {
 			const screenshotDir =
-				process.argv[3] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`);
+				process.argv[verifyPayments ? 4 : 3] ??
+				join(tmpdir(), `tedix-os-check-${Date.now()}`);
 			const check = billing ? checkBilling : checkSidebarPages;
 			console.log(
 				JSON.stringify(
@@ -1713,6 +1863,7 @@ async function checkOsView() {
 						authorization,
 						agentSessionId,
 						screenshotDir,
+						verifyPayments,
 					),
 				),
 			);

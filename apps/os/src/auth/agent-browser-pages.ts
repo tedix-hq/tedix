@@ -441,6 +441,20 @@ async function pageReads(): Promise<Map<string, Read>> {
 			read("mcp.list_policies", payments.listPolicies["~orpc"]),
 		],
 		[
+			setVerificationBudgetPath,
+			read(
+				"mcp.set_verification_budget",
+				payments.setVerificationBudget["~orpc"],
+			),
+		],
+		[
+			disableVerificationBudgetPath,
+			read(
+				"mcp.disable_verification_budget",
+				payments.disableVerificationBudget["~orpc"],
+			),
+		],
+		[
 			"/api/rpc/mcpPayments/getEffectivePolicy",
 			read("mcp.get_effective_policy", payments.getEffectivePolicy["~orpc"]),
 		],
@@ -571,6 +585,13 @@ async function pageReads(): Promise<Map<string, Read>> {
 }
 
 const billingOverviewPath = "/api/rpc/billing/getOverview";
+const setVerificationBudgetPath = "/api/rpc/mcpPayments/setVerificationBudget";
+const disableVerificationBudgetPath =
+	"/api/rpc/mcpPayments/disableVerificationBudget";
+const verificationBudgetWrites = new Set([
+	setVerificationBudgetPath,
+	disableVerificationBudgetPath,
+]);
 const readPaths = new Set([
 	"/api/rpc/osWorkspaces/workspaces/list",
 	"/api/rpc/osWorkspaces/workspaces/get",
@@ -637,6 +658,7 @@ export function isAgentPageRequest(
 ): boolean {
 	return (
 		readPaths.has(url.pathname) ||
+		(!url.search && verificationBudgetWrites.has(url.pathname)) ||
 		url.pathname === principalStatusPath ||
 		Boolean(fixture && !url.search && fixturePaths.has(url.pathname))
 	);
@@ -687,7 +709,9 @@ export async function handleAgentBrowserPage(
 							: "/api/rpc/osWorkspaces/workspaces/get";
 	const write =
 		!document &&
-		(configVersionWritePaths.has(path) || path === principalStatusPath);
+		(configVersionWritePaths.has(path) ||
+			path === principalStatusPath ||
+			verificationBudgetWrites.has(path));
 	const read =
 		fixture && fixturePaths.has(path)
 			? await fixtureRead(path, fixture)
