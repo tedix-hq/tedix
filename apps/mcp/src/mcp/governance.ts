@@ -4,6 +4,7 @@ import {
 	type SignedInRole,
 } from "@tedix/api-contract/utils/signed-in-route";
 import { getApiClient } from "../lib/api-client";
+import { resolveServiceBinding } from "./service-binding";
 import { AGENT_BROWSER_CHAT_TOOLS } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { SAVED_GATEWAY_VERIFICATION_TOOL } from "@tedix/api-contract/schemas/dispatcher-health";
 import { isExternalAgentEnrollment } from "@tedix/api-contract/utils/owner-tool-execution";
@@ -667,12 +668,38 @@ async function resolveWorkItemAuthorization(
 	const subjectId = normalizeCallerIdentity(callerIdentity).actorId;
 	if (!subjectId) return unavailable("authorization_subject_unavailable");
 
+	const config = tool.config;
+	const site =
+		isRecord(config) && typeof config._aggregateConnectionLabel === "string"
+			? config._aggregateConnectionLabel
+			: agent.connectionLabel;
+	const action = config?.mcpToolName;
+	const websiteCall =
+		site &&
+		(action === "theme_deploy" || action === "content_publish") &&
+		config?.transport === "mcp" &&
+		typeof config.mcpServerUrl === "string" &&
+		config.tenantMcpEndpointRequired !== true &&
+		agent.env?.CMS &&
+		resolveServiceBinding(config.mcpServerUrl, agent.env) === agent.env.CMS &&
+		callerIdentity.authType === "external_agent" &&
+		!callerIdentity.ownerHostSessionId &&
+		callerIdentity.externalAgentPrincipalId &&
+		callerIdentity.externalAgentSessionId &&
+		callerIdentity.organizationId === organizationId
+			? ({
+					site,
+					action,
+					sessionId: callerIdentity.externalAgentSessionId,
+				} as const)
+			: undefined;
 	try {
 		return await apiClient.mcpGovernance.resolveWorkItemAuthorization({
 			organizationId,
 			subjectId,
 			appSlug,
 			toolId: tool.toolId,
+			...(websiteCall ? { websiteCall } : {}),
 			args,
 		});
 	} catch (error) {

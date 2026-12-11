@@ -302,10 +302,51 @@ export type OwnedChannelAuthorizationReceipt = z.infer<
 	typeof OwnedChannelAuthorizationReceiptSchema
 >;
 
+/** Written by the accepting owner/admin. A staged CMS job id embeds its source commit. */
+export const WebsiteAuthorizationSchema = z
+	.strictObject({
+		site: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
+		sourceCommit: z.string().regex(/^[a-f0-9]{40}$/),
+		candidateId: z
+			.string()
+			.regex(
+				/^cms-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}-e[0-9]{1,16}-v[1-9][0-9]{0,15}-s[a-f0-9]{40}$/,
+			)
+			.optional(),
+		content: z
+			.array(
+				z.strictObject({
+					collection: z.string().min(1).max(100),
+					id: z.string().min(1).max(200),
+					locale: z.string().min(1).max(64).optional(),
+					_rev: z.string().min(1).max(500),
+				}),
+			)
+			.max(20)
+			.optional(),
+	})
+	.refine(
+		(scope) =>
+			!scope.candidateId ||
+			scope.candidateId.endsWith(`-s${scope.sourceCommit}`),
+		{
+			path: ["candidateId"],
+			message: "The staged candidate must name the authorized source commit",
+		},
+	);
+export type WebsiteAuthorization = z.infer<typeof WebsiteAuthorizationSchema>;
+
 export const ResolveWorkItemAuthorizationInputSchema = z.object({
 	organizationId: z.string().min(1),
 	/** Normalized caller actor id — see `normalizeCallerIdentity` in apps/mcp. */
 	subjectId: z.string().min(1),
+	websiteCall: z
+		.strictObject({
+			sessionId: z.string().min(1),
+			site: WebsiteAuthorizationSchema.shape.site,
+			action: z.enum(["theme_deploy", "content_publish"]),
+		})
+		.optional(),
 	appSlug: z.string().min(1),
 	toolId: z.string().min(1),
 	args: z.record(z.string(), JsonValueSchema),

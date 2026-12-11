@@ -1005,6 +1005,32 @@ export const acceptProcedure = factoryOs.accept.handler(
 		);
 		try {
 			requireFactoryAcceptance(workItem.metadata, input.acceptanceContract);
+			if (input.websiteAuthorization) {
+				if (
+					actor.type !== "user" ||
+					context.ownerHostSessionId ||
+					context.externalAgentSessionId ||
+					context.externalAgentPrincipalId ||
+					context.tediId
+				)
+					throw createError(
+						ErrorCodes.FORBIDDEN,
+						"Website authorization requires a signed-in organization owner or admin",
+					);
+				await requireOwnerAdminWorkItemAuthor(
+					context,
+					workItem.orgId,
+					"Website authorization",
+				);
+				if (
+					workItem.workKind !== "coding" ||
+					workItem.disposition !== "proposed"
+				)
+					throw createError(
+						ErrorCodes.BAD_REQUEST,
+						"Website authorization must be recorded when accepting proposed coding Work",
+					);
+			}
 			await assertActiveWorkItemOwner(
 				context.db,
 				workItem.orgId,
@@ -1015,6 +1041,12 @@ export const acceptProcedure = factoryOs.accept.handler(
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
 				acceptanceContract: input.acceptanceContract,
+				websiteAuthorization: input.websiteAuthorization
+					? {
+							scope: input.websiteAuthorization,
+							signingSecret: context.env.SECRETS_MASTER_KEY,
+						}
+					: undefined,
 				approvalReviewerId: input.approvalReviewerId,
 				reviewPolicy: input.reviewPolicy,
 				priority: input.priority,

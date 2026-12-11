@@ -3,6 +3,14 @@ import { workUndatedDeferralWait } from "./deferral";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import type { WorkProposalVerdict } from "@tedix/api-contract/schemas/work-proposal-triage";
 import {
+	WebsiteAuthorizationSchema,
+	type WebsiteAuthorization,
+} from "@tedix/api-contract/schemas/mcp-governance";
+import {
+	signOwnedChannelAuthorizationProof,
+	OWNED_CHANNEL_AUTHORIZATION_PROOF_KEY,
+} from "../mcp-governance";
+import {
 	acceptedWorkRiskLevel,
 	workAcceptanceLabels,
 } from "./acceptance-labels";
@@ -183,6 +191,7 @@ export function lifecycleEventInsert(
 		specificationUpdateId?: string;
 		proposalDecisionId?: string;
 		requiresPreviousWrite?: boolean;
+		eventId?: string;
 		eventType: string;
 		actor: WorkActor;
 		occurredAt: string;
@@ -191,7 +200,7 @@ export function lifecycleEventInsert(
 ) {
 	const storeWorkEvents = coreTable(db, workEvents);
 	const storeWorkItems = coreTable(db, workItems);
-	const eventId = crypto.randomUUID();
+	const eventId = params.eventId ?? crypto.randomUUID();
 	noteWorkItemChange(params.orgId, params.workItemId);
 	return db.insert(storeWorkEvents).select(
 		db
@@ -1111,6 +1120,10 @@ export async function acceptWorkItem(
 		workItemId: string;
 		acceptanceContract: WorkItemAcceptanceContract;
 		approvalReviewerId?: string;
+		websiteAuthorization?: {
+			scope: WebsiteAuthorization;
+			signingSecret: string;
+		};
 		reviewPolicy?: WorkItemReviewPolicy;
 		priority?: WorkItemPriority;
 		actor: WorkActor;
@@ -1235,7 +1248,31 @@ export async function acceptWorkItem(
 	const riskLevel = acceptedWorkRiskLevel(prior, doneLooksLike);
 	const riskChanged = riskLevel !== prior.riskLevel;
 	const specificationUpdateId =
-		inbox || defaultOwnerId || riskChanged ? crypto.randomUUID() : undefined;
+		inbox || defaultOwnerId || riskChanged || params.websiteAuthorization
+			? crypto.randomUUID()
+			: undefined;
+	let websiteReceipt: Record<string, JsonValue> | undefined;
+	if (params.websiteAuthorization && specificationUpdateId) {
+		const scope = WebsiteAuthorizationSchema.parse(
+			params.websiteAuthorization.scope,
+		);
+		const signature = await signOwnedChannelAuthorizationProof(
+			params.websiteAuthorization.signingSecret,
+			{
+				commentId: specificationUpdateId,
+				workItemId: prior.id,
+				organizationId: prior.orgId,
+				authorId: params.actor.id,
+				eventType: "work.accepted",
+				body: JSON.stringify(scope),
+				createdAt: acceptedAt,
+			},
+		);
+		websiteReceipt = {
+			websiteAuthorization: scope,
+			[OWNED_CHANNEL_AUTHORIZATION_PROOF_KEY]: { version: 1, signature },
+		};
+	}
 	const acceptMutation = db
 		.update(storeWorkItems)
 		.set({
@@ -1297,10 +1334,12 @@ export async function acceptWorkItem(
 		expectedVersion: prior.version + 1,
 		specificationUpdateId,
 		eventType: "work.accepted",
+		eventId: websiteReceipt ? specificationUpdateId : undefined,
 		proposalDecisionId: params.proposalVerdict?.id,
 		actor: params.actor,
 		occurredAt: acceptedAt,
 		payload: {
+			...websiteReceipt,
 			...(riskChanged
 				? { riskLevel: { from: prior.riskLevel, to: riskLevel } }
 				: {}),

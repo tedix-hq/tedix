@@ -4898,6 +4898,8 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 	),
 	resolveWorkItemAuthorization: serviceOs.resolveWorkItemAuthorization.handler(
 		async ({ input, context }) => {
+			if (input.websiteCall)
+				await assertGatewayOrganization(context, input.organizationId);
 			return resolveWorkItemAuthorization(context.db, {
 				...input,
 				authorizationSigningSecret: context.env.SECRETS_MASTER_KEY,

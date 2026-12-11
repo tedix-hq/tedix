@@ -9,7 +9,12 @@ import { coreTable } from "../core-store/client";
  * approval system" note.
  */
 
-import { OwnedChannelAuthorizationReceiptSchema } from "@tedix/api-contract/schemas/mcp-governance";
+import {
+	OwnedChannelAuthorizationReceiptSchema,
+	WebsiteAuthorizationSchema,
+	type WebsiteAuthorization,
+	type ResolveWorkItemAuthorizationInput,
+} from "@tedix/api-contract/schemas/mcp-governance";
 import {
 	and,
 	desc,
@@ -687,6 +692,7 @@ const OWNED_CHANNEL_AUTHORIZATION_AUTHOR_TYPES = [
 export interface ResolveWorkItemAuthorizationArgs {
 	organizationId: string;
 	subjectId: string;
+	websiteCall?: ResolveWorkItemAuthorizationInput["websiteCall"];
 	appSlug: string;
 	toolId: string;
 	args: Record<string, unknown>;
@@ -703,6 +709,7 @@ export interface OwnedChannelAuthorizationProofInput {
 	authorId: string;
 	eventType:
 		| typeof OWNED_CHANNEL_AUTHORIZATION_EVENT
+		| "work.accepted"
 		| typeof OWNED_CHANNEL_AUTHORIZATION_REVOKED_EVENT;
 	body: string;
 	createdAt: string;
@@ -893,6 +900,41 @@ export interface ResolveWorkItemAuthorizationResult {
 	validUntil: string | null;
 }
 
+function matchesWebsiteAction(
+	scope: WebsiteAuthorization,
+	action: "theme_deploy" | "content_publish",
+	args: Record<string, unknown>,
+) {
+	if (action === "content_publish") {
+		return (
+			!args.overrideLock &&
+			args.publishedAt === undefined &&
+			scope.content?.some(
+				(item) =>
+					item.collection === args.collection &&
+					item.id === args.id &&
+					item.locale === args.locale &&
+					item._rev === args._rev,
+			)
+		);
+	}
+	if (args.candidateId === undefined)
+		return (
+			scope.candidateId === undefined &&
+			args.sourceCommit === scope.sourceCommit
+		);
+	// CMS creates the candidate under a job id containing the full source SHA
+	// and looks it up under the selected site's bucket prefix at activation.
+	return (
+		typeof args.candidateId === "string" &&
+		WebsiteAuthorizationSchema.shape.candidateId.safeParse(args.candidateId)
+			.success &&
+		args.sourceCommit === undefined &&
+		args.candidateId.endsWith(`-s${scope.sourceCommit}`) &&
+		(scope.candidateId === undefined || args.candidateId === scope.candidateId)
+	);
+}
+
 function denied(
 	reason: string,
 	workItemId: string | null = null,
@@ -942,6 +984,92 @@ export async function resolveWorkItemAuthorization(
 	const workAttempts = coreTable(db, d1WorkAttempts);
 	const workEvents = coreTable(db, d1WorkEvents);
 	const workItems = coreTable(db, d1WorkItems);
+	if (input.websiteCall) {
+		const now = input.nowIso ?? new Date().toISOString();
+		const call = input.websiteCall;
+		const rows = await db
+			.select({
+				attemptId: sql<string>`${workAttempts.id}`.as("website_attempt_id"),
+				workItemId: sql<string>`${workItems.id}`.as("website_work_item_id"),
+				eventId: sql<string>`${workEvents.id}`.as("website_event_id"),
+				authorId: workEvents.actorId,
+				acceptedAt: workEvents.occurredAt,
+				payload: workEvents.payload,
+			})
+			.from(workAttempts)
+			.innerJoin(
+				workItems,
+				and(
+					eq(workItems.id, workAttempts.workItemId),
+					eq(workItems.orgId, input.organizationId),
+				),
+			)
+			.innerJoin(
+				workEvents,
+				and(
+					eq(workEvents.orgId, workItems.orgId),
+					eq(workEvents.workItemId, workItems.id),
+					eq(workEvents.id, workItems.admissionSpecRevision),
+				),
+			)
+			.where(
+				and(
+					eq(workAttempts.orgId, input.organizationId),
+					eq(workAttempts.executorType, "external_agent"),
+					eq(workAttempts.executorId, input.subjectId),
+					eq(workAttempts.executorSessionId, call.sessionId),
+					isNotNull(workAttempts.admissionId),
+					eq(workAttempts.runtimeState, "running"),
+					gt(workAttempts.expiresAt, now),
+					eq(workItems.disposition, "accepted"),
+					isNull(workItems.handedInAt),
+					eq(workItems.workKind, "coding"),
+					eq(workEvents.eventType, "work.accepted"),
+					eq(workEvents.actorType, "user"),
+					eq(workEvents.occurredAt, workItems.acceptedAt),
+				),
+			)
+			.limit(2);
+		const row = rows[0];
+		if (!row || rows.length !== 1) return denied("no_unique_website_attempt");
+		const validUntil = Date.parse(row.acceptedAt) + 7 * 24 * 60 * 60 * 1000;
+		const receipt = WebsiteAuthorizationSchema.safeParse(
+			row.payload?.websiteAuthorization,
+		);
+		if (!receipt.success || receipt.data.site !== call.site)
+			return denied("website_scope_mismatch");
+		if (
+			!row.authorId ||
+			!Number.isFinite(validUntil) ||
+			Date.parse(now) >= validUntil ||
+			!(await verifyOwnedChannelAuthorizationProof(
+				input.authorizationSigningSecret,
+				{
+					commentId: row.eventId,
+					organizationId: input.organizationId,
+					workItemId: row.workItemId,
+					authorId: row.authorId,
+					eventType: "work.accepted",
+					body: JSON.stringify(receipt.data),
+					createdAt: row.acceptedAt,
+				},
+				row.payload,
+			))
+		)
+			return denied("no_current_website_authorization");
+		if (!matchesWebsiteAction(receipt.data, call.action, input.args))
+			return denied("website_argument_scope_mismatch", row.workItemId);
+		return {
+			approved: true,
+			reason: "accepted_website_authorization",
+			attemptId: row.attemptId,
+			workItemId: row.workItemId,
+			authorizationScopeWorkItemId: row.workItemId,
+			authorizationCommentId: row.eventId,
+			campaignKey: null,
+			validUntil: new Date(validUntil).toISOString(),
+		};
+	}
 	if (
 		!(await isOwnedChannelPublishRoute(
 			db,

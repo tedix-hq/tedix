@@ -1,11 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { projects } from "../schema/projects";
+import { acceptWorkItem } from "./work-items/crud";
 import { workAttempts, workEvents, workItems } from "../schema/work-items";
 import { createD1Facade, type SyncSqliteDatabase } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { createMigratedStore } from "../test/migrated-stores";
+import { coreTable } from "../core-store/client";
 import {
 	buildGrantScope,
 	consumeGrant,
@@ -714,6 +717,131 @@ describe("organization opt-in per tool action type — real SQLite", () => {
 		).toEqual({ approved: false, grantId: null });
 	});
 });
+
+it.each(["d1", "postgres"] as const)(
+	"binds website calls to the accepted scope and the live Attempt on %s",
+	async (store) => {
+		const pg =
+			store === "postgres" ? await createMigratedStore(store) : undefined;
+		if (pg) {
+			onTestFinished(pg.close);
+			// Seed the already-admitted Attempt, as in the SQLite fixture above.
+			await pg.engine!.exec("SET session_replication_role = replica");
+		}
+		const db = pg?.db ?? realDb();
+		const items = coreTable(db, workItems);
+		const attempts = coreTable(db, workAttempts);
+		const events = coreTable(db, workEvents);
+		const id = "website";
+		const commit = "a".repeat(40);
+		const page = { collection: "pages", id: "home", _rev: "reviewed-revision" };
+		await db.insert(items).values({
+			id,
+			orgId: ORG,
+			projectId: "project",
+			title: "Update website",
+			workKind: "coding",
+			disposition: "proposed",
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner",
+			admissionSpecRevision: "proposal",
+			createdAt: NOW,
+		});
+		await acceptWorkItem(db, {
+			orgId: ORG,
+			workItemId: id,
+			actor: { type: "user", id: "owner" },
+			acceptanceContract: {
+				version: 1,
+				doneLooksLike: "Activate the reviewed theme",
+			},
+			acceptedAt: NOW,
+			websiteAuthorization: {
+				scope: { site: "example", sourceCommit: commit, content: [page] },
+				signingSecret: AUTHORIZATION_SIGNING_SECRET,
+			},
+		});
+		const [receipt] = await db
+			.select({ payload: events.payload })
+			.from(events)
+			.where(eq(events.eventType, "work.accepted"));
+		expect(receipt?.payload.websiteAuthorization).toEqual({
+			site: "example",
+			sourceCommit: commit,
+			content: [page],
+		});
+		await db.insert(attempts).values({
+			id: "attempt",
+			orgId: ORG,
+			workItemId: id,
+			admissionId: "admission",
+			executorType: "external_agent",
+			executorId: "agent",
+			executorSessionId: "session",
+			externalSessionKey: "t3:website-test",
+			attemptNumber: 1,
+			runtimeState: "running",
+			startedAt: NOW,
+			heartbeatAt: NOW,
+			expiresAt: "2026-08-03T12:00:00.000Z",
+		});
+		const call = {
+			...ownedChannelCall,
+			subjectId: "agent",
+			websiteCall: {
+				site: "example",
+				sessionId: "session",
+				action: "theme_deploy" as const,
+			},
+			args: { sourceCommit: commit },
+			nowIso: NOW,
+		};
+		const resolve = (
+			overrides: Partial<
+				Parameters<typeof resolveWorkItemAuthorization>[1]
+			> = {},
+		) => resolveWorkItemAuthorization(db, { ...call, ...overrides });
+		expect((await resolve()).approved).toBe(true);
+		const candidateId = `cms-12345678-1234-1234-1234-123456789012-e0-v1-s${commit}`;
+		expect((await resolve({ args: { candidateId } })).approved).toBe(true);
+		expect(
+			(await resolve({ args: { candidateId: candidateId.replace(/a$/, "b") } }))
+				.approved,
+		).toBe(false);
+		const publish = { ...call.websiteCall, action: "content_publish" as const };
+		expect((await resolve({ websiteCall: publish, args: page })).approved).toBe(
+			true,
+		);
+		expect(
+			(
+				await resolve({
+					websiteCall: publish,
+					args: { ...page, _rev: "other" },
+				})
+			).approved,
+		).toBe(false);
+		expect(
+			(await resolve({ websiteCall: { ...call.websiteCall, site: "other" } }))
+				.approved,
+		).toBe(false);
+		expect(
+			(
+				await resolve({
+					websiteCall: { ...call.websiteCall, sessionId: "other" },
+				})
+			).approved,
+		).toBe(false);
+		expect(
+			(await resolve({ nowIso: "2026-08-01T12:00:00.000Z" })).approved,
+		).toBe(false);
+		await db
+			.update(attempts)
+			.set({ runtimeState: "finished", outcome: "succeeded", finishedAt: NOW })
+			.where(eq(attempts.id, "attempt"));
+		expect((await resolve()).approved).toBe(false);
+	},
+	120000,
+);
 
 describe("Work Item owned-channel authorization — real SQLite", () => {
 	it("approves a matching user receipt on the one active tedi-owned leaf", async () => {

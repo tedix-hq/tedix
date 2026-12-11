@@ -30,6 +30,7 @@ import {
 	runnerRoutingPickSchema,
 } from "../schemas/runner-policy";
 import { WorkProposalVerdictStateSchema } from "../schemas/work-proposal-triage";
+import { WebsiteAuthorizationSchema } from "../schemas/mcp-governance";
 import {
 	LaneAttemptGrantInputSchema,
 	LaneAttemptGrantSchema,
@@ -1399,6 +1400,9 @@ export const workItemsContract = oc
 						.describe(
 							"Keep the proposal with no project at all, instead of filing it in the Inbox area.",
 						),
+					websiteAuthorization: WebsiteAuthorizationSchema.optional().describe(
+						"Owner/admin only: authorize this coding Work to activate one theme commit on the named CMS site and publish only the listed content revisions. Expires at settlement or after seven days.",
+					),
 					acceptanceContract: WorkItemAcceptanceContractSchema,
 					approvalReviewerId: z.string().min(1).max(300).optional(),
 					reviewPolicy: WorkItemReviewPolicySchema.optional(),

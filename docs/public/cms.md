@@ -64,12 +64,23 @@ again to obtain a fresh link. Candidates and their retained inputs expire
 after 24 hours and are removed by scheduled cleanup. A site restore also
 invalidates its older candidates.
 
-After reviewing the preview, request the existing human-approved
+After reviewing the preview, request the authorized
 `theme_deploy` call with that exact `candidateId` and no `sourceCommit`.
 Activation publishes the retained inputs without rebuilding. It refuses to
 replace a live theme that changed after staging; stage a new candidate in that
 case. The existing live health check and rollback still run. Calling
 `theme_deploy` with `sourceCommit` continues to build and activate directly.
+
+On a CMS connection configured with the `work_item` approval policy, a signed-in
+organization owner or admin can include `websiteAuthorization` when accepting
+proposed coding Work through `workItems/accept`. Name the CMS site in `site`
+and the full theme commit in `sourceCommit`. If the theme is already staged,
+include `candidateId` to authorize only that candidate. To include draft
+publication, list each item's `collection`, `id`, `_rev` and, when applicable,
+`locale` in `content`. The runner can then make the matching calls during its
+admitted Attempt without a separate card. The authorization expires after
+seven days at the latest. Editing the Work specification or ending the Work
+invalidates it; accepting Work without this field grants no website authority.
 
 ## Connect a custom hostname
 

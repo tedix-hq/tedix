@@ -220,6 +220,30 @@ describe("filing agent stewardship acceptance", () => {
 		});
 	});
 
+	it("does not let an agent attach a website authorization even when it may accept the proposal", async () => {
+		const { context, item } = await proposal();
+		await expect(
+			acceptProcedure["~orpc"].handler!({
+				context,
+				input: {
+					id: item.id,
+					acceptanceContract: {
+						version: 1,
+						doneLooksLike: "Accept the proposal",
+					},
+					websiteAuthorization: {
+						site: "example",
+						sourceCommit: "a".repeat(40),
+					},
+				},
+				path: [],
+				procedure: acceptProcedure,
+				signal: undefined,
+				lastEventId: undefined,
+			}),
+		).rejects.toThrow("signed-in organization owner or admin");
+	});
+
 	it("lets the filer select an executor before acceptance and preserves that choice", async () => {
 		const { item, context, accept } = await proposal();
 		await updateSpecificationProcedure["~orpc"].handler!({
