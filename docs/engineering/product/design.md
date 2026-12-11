@@ -71,14 +71,21 @@ Choose one before composing a route; width comes from the `Page` lanes in
 `Page` owns the gutters (16px phone, 24px from `sm`, 40px desktop); routes never
 override its padding. The back control restores the list context.
 
-### Shared page layouts
+### How pages are built
+
+Every Tedix OS page sits inside the OS shell. Top-level, list and detail
+pages then use one of the shared layouts below, built from Kumo adapters;
+canvas and conversation pages use the `bleed` lane instead. Start a new page
+from the reference page for its archetype rather than building a header by
+hand.
 
 The OS shell owns the top bar for the main app and Settings. Use its
 breadcrumbs, page actions, Search (⌘/Ctrl+K), help and approvals. Settings
 uses its own navigation rail inside the same shell.
 
 Pages use one of three layouts from
-`apps/os/src/components/kumo/page-shell.tsx`. Team (`/team`) and a tedi's page
+`apps/os/src/components/kumo/page-shell.tsx`; list rows use `DataTable` from
+`apps/os/src/components/kumo/data-table.tsx`. Team (`/team`) and a tedi's page
 (`/team/<id>`) are the reference pages.
 
 - **`PageShell`** — a top-level page: title, one-line description, the
