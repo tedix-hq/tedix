@@ -1712,6 +1712,15 @@ export const harnessTraceBundlesQueryOptions = (
 		input: { tediId, harnessVersionId, limit: 5 },
 	});
 
+/** Per-case eval results one harness version recorded, newest first. */
+export const harnessEvalResultsQueryOptions = (
+	tediId: string,
+	harnessVersionId: string,
+) =>
+	osQuery.harness.listEvalResults.queryOptions({
+		input: { tediId, harnessVersionId, limit: 200 },
+	});
+
 /** Eval runs of one tedi across its harness versions. */
 export const harnessEvalRunsQueryOptions = (tediId: string) =>
 	osQuery.harness.listEvalRuns.queryOptions({

@@ -1,6 +1,7 @@
 import { ClockCounterClockwise } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+	HarnessEvalResult,
 	HarnessEvalRun,
 	HarnessPromotionStatus,
 	HarnessVersion,
@@ -36,6 +37,7 @@ import { osApi } from "@/lib/api";
 import { isAuthorizationError } from "@/lib/orpc-error";
 import {
 	harnessCompareQueryOptions,
+	harnessEvalResultsQueryOptions,
 	harnessEvalRunsQueryOptions,
 	harnessEvalSummaryQueryOptions,
 	harnessTraceBundlesQueryOptions,
@@ -496,8 +498,95 @@ export function HarnessVersionRow({
 	);
 }
 
-export function EvalRunRow({ run }: { run: HarnessEvalRun }) {
+/** Results of one run: same version, lane and task set, newest first. */
+export function resultsForRun(
+	results: readonly HarnessEvalResult[],
+	run: HarnessEvalRun,
+): HarnessEvalResult[] {
+	return newestFirst(results).filter(
+		(result) =>
+			(result.lane ?? null) === run.lane && result.taskSetId === run.taskSetId,
+	);
+}
+
+/** Case-by-case results of one eval run (case, pass/fail, score). */
+export function EvalRunResults({
+	tediId,
+	run,
+}: {
+	tediId: string;
+	run: HarnessEvalRun;
+}) {
+	const results = useQuery({
+		...harnessEvalResultsQueryOptions(tediId, run.harnessVersionId),
+		staleTime: 60_000,
+	});
+	return (
+		<div data-slot="harness-eval-results" className="grid min-w-0 gap-1">
+			{results.isPending && <ListSkeleton rows={1} />}
+			{results.isError && (
+				<LoadError
+					title={
+						isAuthorizationError(results.error)
+							? "Results are not readable with your access"
+							: "Results could not be loaded"
+					}
+					error={results.error}
+					onRetry={() => {
+						void results.refetch();
+					}}
+					retrying={results.isFetching}
+				/>
+			)}
+			{results.isSuccess &&
+				(() => {
+					const rows = resultsForRun(results.data.results, run);
+					return rows.length === 0 ? (
+						<Text as="span" role="label" tone="secondary">
+							No case results were recorded for this run.
+						</Text>
+					) : (
+						<ul className="m-0 grid list-none gap-0.5 p-0">
+							{rows.map((result) => (
+								<li
+									key={result.id}
+									data-eval-result={result.id}
+									data-status={result.passed ? "passed" : "failed"}
+									className="flex min-w-0 flex-wrap items-center gap-1.5"
+								>
+									<Badge variant={result.passed ? "success" : "warning"}>
+										{result.passed ? "Pass" : "Fail"}
+									</Badge>
+									<span className="min-w-0 break-all text-sm" title={result.id}>
+										{shortValue(result.id)}
+									</span>
+									<Text
+										as="span"
+										role="label"
+										tone="secondary"
+										className="tabular-nums"
+									>
+										score {formatPercent(result.score)} ·{" "}
+										<Created at={result.createdAt} />
+									</Text>
+								</li>
+							))}
+						</ul>
+					);
+				})()}
+		</div>
+	);
+}
+
+export function EvalRunRow({
+	run,
+	tediId,
+}: {
+	run: HarnessEvalRun;
+	tediId?: string;
+}) {
 	useOsFormattingPreferences();
+	const [open, setOpen] = useState(false);
 	return (
 		<li
 			data-eval-run={run.id}
@@ -517,6 +606,19 @@ export function EvalRunRow({ run }: { run: HarnessEvalRun }) {
 				mean score {formatPercent(run.meanScore)} ·{" "}
 				<Created at={run.createdAt} />
 			</Text>
+			{tediId && (
+				<>
+					<button
+						type="button"
+						aria-expanded={open}
+						onClick={() => setOpen((value) => !value)}
+						className="w-fit cursor-pointer border-0 bg-transparent p-0 text-left text-sm underline"
+					>
+						{open ? "Hide results" : "Show results"}
+					</button>
+					{open && <EvalRunResults tediId={tediId} run={run} />}
+				</>
+			)}
 		</li>
 	);
 }
@@ -668,7 +770,7 @@ export function HarnessHistory({ tediId }: { tediId: string }) {
 					) : (
 						<ul className="m-0 grid list-none gap-0.5 p-0">
 							{runRows.map((run) => (
-								<EvalRunRow key={run.id} run={run} />
+								<EvalRunRow key={run.id} run={run} tediId={tediId} />
 							))}
 						</ul>
 					))}
