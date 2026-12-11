@@ -721,8 +721,10 @@ export async function handleMcpRequest(
 			: null;
 	const hydratedAggregateApps = useDiscoveryIndex ? [] : filteredAggregateApps;
 	// Missing shards rebuild serially in waitUntil while the previous shard of
-	// each mount is served. Fail closed only for a mount that never had one,
-	// instead of falling back to a giant live catalog.
+	// each mount is served. A mount with no readable shard (never built, or its
+	// read timed out) is left out of this response, which still serves every
+	// other mount's index. Fail closed only when no mount has one, instead of
+	// falling back to a giant live catalog.
 	const refreshEntries = shardDiscovery
 		? [
 				...shardDiscovery.hydrate,
@@ -748,7 +750,11 @@ export async function handleMcpRequest(
 			ctx,
 		);
 	}
-	if (useDiscoveryIndex && (!shardDiscovery || shardDiscovery.hydrate.length)) {
+	if (
+		useDiscoveryIndex &&
+		(!shardDiscovery ||
+			(shardDiscovery.hydrate.length && !shardDiscovery.tools.length))
+	) {
 		return Response.json(
 			{
 				jsonrpc: "2.0",
@@ -790,6 +796,7 @@ export async function handleMcpRequest(
 		for (
 			let attempt = 1;
 			aggregateNamespaces &&
+			hydratedAggregateApps.length > 0 &&
 			aggregatedSurface.degraded &&
 			attempt < SELECTIVE_AGGREGATE_HYDRATION_ATTEMPTS;
 			attempt++

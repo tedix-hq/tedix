@@ -20,8 +20,11 @@
  * shard write also replaces that mount's last shard under an epoch-free key,
  * which purges keep. Until the new shard exists Connect serves that previous
  * shard; after a deploy every call failed with "The discovery index is
- * refreshing" for about five minutes (4 Dec 2026). Connect returns a
- * retryable error only for a mount that has never had a shard.
+ * refreshing" for about five minutes (4 Dec 2026). A mount with no readable
+ * shard is left out of the response, which is marked degraded: on 8-11 Dec
+ * one previous-shard read past its budget failed searches while nine other
+ * organizations' shards were already loaded. Connect returns a retryable
+ * error only when no selected mount has a readable shard.
  *
  * Shards of one selection are written together, so they age together. A shard
  * past its refresh age is still served (its epoch key fences tool contracts)
@@ -354,9 +357,10 @@ async function readShardWithinBudget(
  * returned as `refresh`, for the caller to hydrate after the response (one
  * organization per request, one per isolate at a time). A mount without a
  * shard for this epoch serves its last shard and is returned in `rebuild`;
- * only a mount with neither readable shard is returned in `hydrate`.
- * Connect treats that as a retryable index miss, never permission to load
- * the full catalog. Small catalogs use the same index path.
+ * only a mount with neither readable shard is returned in `hydrate`, and the
+ * result is then degraded. Connect serves the other mounts' rows and treats
+ * a selection with no readable shard as a retryable index miss, never
+ * permission to load the full catalog. Small catalogs use the same index path.
  */
 export async function loadDiscoveryShards(
 	env: CloudflareEnv,
@@ -422,6 +426,7 @@ export async function loadDiscoveryShards(
 		}
 	}
 	const present = shards.filter((shard) => shard !== null);
+	degraded ||= present.length < shards.length;
 	const tools = present.flatMap((shard) => shard.tools);
 	const staleBefore = Date.now() - DISCOVERY_SHARD_STALE_AFTER_MS;
 	let refresh: { entry: AggregateAppEntry; builtAt: number } | undefined;

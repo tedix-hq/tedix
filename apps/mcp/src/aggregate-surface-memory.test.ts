@@ -34,6 +34,8 @@ import {
 } from "./aggregate-surface-cache";
 import {
 	discoveryShardCache,
+	discoveryShardLastR2Key,
+	discoveryShardR2Key,
 	loadDiscoveryShards,
 	loadDiscoveryToolDefinition,
 } from "./aggregate-discovery-shards";
@@ -238,6 +240,42 @@ describe("aggregate snapshot memory", () => {
 			).toEqual(new Set(["org-acme-unified"]));
 			expect(selectDiscoveryMounts(mounts, null)).toBe(mounts);
 			expect(selectDiscoveryMounts(mounts, new Set(["flow"]))).toBe(mounts);
+		});
+
+		it("serves readable previous shards when one mount has none after an epoch roll", async () => {
+			await loadConnect();
+			await settleBackground();
+			discoveryShardCache.clear();
+			// globex's shards are unreadable (as when its read exceeds the budget).
+			const unreadable = new Set([
+				discoveryShardR2Key(mounts[1]!, "epoch-after-sync"),
+				discoveryShardLastR2Key(mounts[1]!),
+			]);
+			r2.bucket.get.mockImplementation(async (key: string) => {
+				const object = r2.objects.get(key);
+				if (!object || unreadable.has(key)) return null;
+				const response = new Response(object.body);
+				return {
+					customMetadata: object.customMetadata,
+					body: response.body,
+					json: () => response.json(),
+				};
+			});
+			const shards = await loadDiscoveryShards(
+				env,
+				mounts,
+				new Set(),
+				"epoch-after-sync",
+			);
+			expect(shards?.rebuild).toEqual([mounts[0]]);
+			expect(shards?.hydrate).toEqual([mounts[1]]);
+			expect(shards?.degraded).toBe(true);
+			expect(shards?.tools.length).toBeGreaterThan(0);
+			expect(
+				new Set(
+					shards?.tools.map((tool) => tool.config?._multiOrgOrganizationId),
+				),
+			).toEqual(new Set(["org-acme-unified"]));
 		});
 
 		it("reads exactly one selected source schema and checks its row and organization identity", async () => {
