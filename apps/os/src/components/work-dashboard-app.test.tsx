@@ -103,9 +103,22 @@ it("counts reasons across all stuck Work and filters before limiting the list", 
 		attempts,
 		{ ...attempts, outcomes: ["landed_unverified" as const] },
 	]) {
+		// One finished try, so the typical-minutes pass reads the agent filter.
+		const finishedTry = {
+			workItem: { id: "done", projectId, workKind: "coding" },
+			attempt: {
+				executorType: "codex",
+				executorId: null,
+				metadata: {},
+				attemptNumber: 1,
+				startedAt: oldDate,
+				finishedAt: newDate,
+				outcome: "succeeded",
+			},
+		};
 		client.setQueryData(
 			osQuery.workItems.listAttemptProjection.queryOptions({ input }).queryKey,
-			empty,
+			input === attempts ? ({ ...empty, data: [finishedTry] } as never) : empty,
 		);
 	}
 	client.setQueryData(

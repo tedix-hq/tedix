@@ -369,6 +369,9 @@ export function WorkDashboardApp({
 					: (map.data?.projects.find((project) => project.id === projectId)
 							?.name ?? "Area");
 
+	const byAgent = (attempt: Parameters<typeof attemptAgent>[0]) =>
+		!agentChoice || attemptAgent(attempt) === agentChoice;
+
 	// Typical minutes per kind of Work, from finished tries in this scope.
 	const finished = (recent.data?.data ?? []).filter(
 		(row) =>
@@ -425,8 +428,6 @@ export function WorkDashboardApp({
 			agentName(a).localeCompare(agentName(b)),
 		);
 	}
-	const byAgent = (attempt: Parameters<typeof attemptAgent>[0]) =>
-		!agentChoice || attemptAgent(attempt) === agentChoice;
 
 	const epicRows = agentChoice
 		? detailEpics.flatMap((epic, index) => {
