@@ -29,6 +29,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { SkillRunChart } from "@/components/skill-run-chart";
 import { SkillConnectionsList } from "@/components/skill-settings-page";
 import { SkillRunDiagnostics } from "@/components/skill-run-diagnostics";
+import { SkillTypicalRun } from "@/components/skill-typical-run";
 import {
 	formatCount,
 	formatPercent,
@@ -82,6 +83,7 @@ export function SkillOverviewPage() {
 	return (
 		<div className="grid min-w-0 gap-8">
 			<SkillMetricsSection skillId={skillId} />
+			<SkillTypicalRun skill={skill} />
 			<SkillRetrievalOutcomes skillId={skillId} />
 			<SkillRecentRuns skillId={skillId} />
 			<SkillUsesSection skill={skill} />
