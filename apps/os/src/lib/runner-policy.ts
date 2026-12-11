@@ -1379,6 +1379,30 @@ export function addCustomModel(
 	});
 }
 
+/**
+ * Add models a gateway lists that the provider does not have yet, hidden until
+ * someone turns them on. Models already listed keep their settings.
+ */
+export function addListedGatewayModels(
+	policy: OrganizationRunnerPolicy,
+	providerId: string,
+	listed: string[],
+): { policy: OrganizationRunnerPolicy; added: string[] } {
+	const known = effectiveProviders(policy)[providerId]?.models ?? {};
+	const added = [
+		...new Set(listed.map((id) => id.trim()).filter((id) => id)),
+	].filter((id) => !/\s/.test(id) && !(id in known));
+	if (added.length === 0) return { policy, added };
+	return {
+		policy: withProviders(policy, (providers) => {
+			const provider = providers[providerId];
+			if (!provider) return;
+			for (const id of added) provider.models[id] = { hidden: true };
+		}),
+		added,
+	};
+}
+
 /** What a provider test found, in plain words for the Providers page. */
 export function describeProviderTest(
 	status: "ok" | "auth_failed" | "unreachable" | "no_models",

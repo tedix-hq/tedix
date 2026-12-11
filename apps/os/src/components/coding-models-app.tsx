@@ -124,6 +124,7 @@ import {
 } from "@/components/provider-gateway-dialog";
 import {
 	addCustomModel,
+	addListedGatewayModels,
 	addProvider,
 	describeProviderTest,
 	diffRunnerPolicies,
@@ -423,6 +424,33 @@ export function CodingModelsApp() {
 			await osApi.secrets.delete({ organizationId, secretId: secret.id });
 		await refreshSecrets();
 	};
+	/** List the gateway's models again; new ones join hidden, existing settings stay. */
+	const refreshModels = async (id: string): Promise<string> => {
+		const provider = providers[id];
+		if (!provider?.gateway) throw new Error("Only gateways can be refreshed.");
+		const result = await osApi.dispatcherHealth.testRunnerGateway({
+			gateway: provider.gateway,
+			model: Object.keys(provider.models).find(
+				(slug) => !provider.models[slug]?.hidden,
+			),
+		});
+		if (result.status === "auth_failed" || result.status === "unreachable")
+			throw new Error(
+				result.modelsError ?? describeProviderTest(result.status, 0),
+			);
+		if (result.models.length === 0)
+			throw new Error(
+				result.modelsError ?? "The gateway lists no models to add.",
+			);
+		const { policy: next, added } = addListedGatewayModels(
+			policy,
+			id,
+			result.models,
+		);
+		if (added.length === 0) return "No new models. The list is up to date.";
+		await save.mutateAsync({ previous: policy, policy: next });
+		return `Added ${added.length} ${added.length === 1 ? "model" : "models"}, hidden until you turn them on.`;
+	};
 	/** One short call through the provider; lists the models it can use. */
 	const runTest = (id: string) => {
 		const provider = providers[id];
@@ -670,6 +698,11 @@ export function CodingModelsApp() {
 										policy,
 									),
 								)
+							}
+							onRefreshModels={
+								detailsProvider.gateway
+									? () => refreshModels(details.id!)
+									: undefined
 							}
 						/>
 					)}
@@ -1349,6 +1382,7 @@ function ProviderDetails({
 	onHidden,
 	onGoodAt,
 	onAddModels,
+	onRefreshModels,
 }: {
 	id: string;
 	tab: DetailsTab;
@@ -1370,6 +1404,7 @@ function ProviderDetails({
 	onHidden: (slugs: string[], hidden: boolean) => void;
 	onGoodAt: (slug: string, line: string) => void;
 	onAddModels: (slugs: string[]) => void;
+	onRefreshModels?: () => Promise<string>;
 }) {
 	return (
 		<>
@@ -1452,6 +1487,7 @@ function ProviderDetails({
 						onHidden={onHidden}
 						onGoodAt={onGoodAt}
 						onAddModels={onAddModels}
+						onRefreshModels={onRefreshModels}
 					/>
 				</TabsContent>
 				<TabsContent value="usage" className="pt-4">
@@ -1790,6 +1826,7 @@ function ModelsTab({
 	onHidden,
 	onGoodAt,
 	onAddModels,
+	onRefreshModels,
 }: {
 	provider: RunnerProvider;
 	live: ProviderSummary | undefined;
@@ -1800,7 +1837,14 @@ function ModelsTab({
 	onHidden: (slugs: string[], hidden: boolean) => void;
 	onGoodAt: (slug: string, line: string) => void;
 	onAddModels: (slugs: string[]) => void;
+	/** Gateways only: list the gateway's models again; resolves to a plain result line. */
+	onRefreshModels?: () => Promise<string>;
 }) {
+	const [refresh, setRefresh] = useState<{
+		running: boolean;
+		text?: string;
+		error?: boolean;
+	}>({ running: false });
 	const [filter, setFilter] = useState("");
 	const [shown, setShown] = useState(MODELS_SHOWN);
 	const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -1852,10 +1896,40 @@ function ModelsTab({
 						setShown(MODELS_SHOWN);
 					}}
 				/>
+				{canEdit && onRefreshModels && (
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={busy || refresh.running}
+						onClick={() => {
+							setRefresh({ running: true });
+							onRefreshModels()
+								.then((text) => setRefresh({ running: false, text }))
+								.catch((error) =>
+									setRefresh({
+										running: false,
+										text: errorText(error),
+										error: true,
+									}),
+								);
+						}}
+					>
+						{refresh.running ? "Refreshing…" : "Refresh models"}
+					</Button>
+				)}
 				<Text role="caption" tone="secondary" className="ms-auto">
 					{shownCount} of {slugs.length} on
 				</Text>
 			</div>
+			{refresh.text && (
+				<Text
+					role="caption"
+					tone={refresh.error ? "error" : "secondary"}
+					aria-live="polite"
+				>
+					{refresh.text}
+				</Text>
+			)}
 			{catalogState.isPending && (
 				<Text role="caption" tone="secondary">
 					Loading context sizes and prices from models.dev…
