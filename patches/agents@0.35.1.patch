@@ -9,6 +9,27 @@
    /**
     * Clean root-owned bookkeeping for a sub-tree of facets. This
     * bulk-cancels schedules whose `owner_path` starts with the given
+--- a/dist/browser/ai.js
++++ b/dist/browser/ai.js
+@@ -4,7 +4,6 @@
+ import { z } from "zod";
+ import { DynamicWorkerExecutor, createCodemodeRuntime } from "@cloudflare/codemode";
+ //#region src/browser/ai.ts
+-let didWarnExperimental = false;
+ let didDebugQuickActionSkip = false;
+ function connectorOptions(options, ctx) {
+ 	if (options.cdpUrl) return {
+@@ -48,10 +47,6 @@
+ * https://github.com/cloudflare/agents/blob/main/docs/agents/browse-the-web.md#persistent-browser
+ */
+ function createBrowserRuntime(options) {
+-	if (!didWarnExperimental) {
+-		didWarnExperimental = true;
+-		console.warn("[agents/browser] Browser tools are experimental and may change in a future release.");
+-	}
+ 	const ctx = resolveCtx(options);
+ 	if (!ctx) throw new Error("createBrowserRuntime requires a Durable Object 'ctx' — pass it explicitly, or call from within an Agent so it can be resolved via getCurrentAgent()");
+ 	const connector = new BrowserConnector(ctx, connectorOptions(options, ctx));
 --- a/dist/durable-object-lifecycle-C_rPJ07l.js
 +++ b/dist/durable-object-lifecycle-C_rPJ07l.js
 @@ -2006,7 +2006,26 @@
