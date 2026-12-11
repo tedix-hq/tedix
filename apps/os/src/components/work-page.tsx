@@ -16,6 +16,7 @@ import {
 	useInProgress,
 	WorkInProgress,
 } from "./work-in-progress";
+import { WorkContinuityPanel } from "./work-continuity-panel";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
 
 const WorkItemsView = lazy(() =>
@@ -80,6 +81,7 @@ function WorkPlanned({
 				/>
 			}
 		>
+			{plan === undefined ? <WorkContinuityPanel /> : null}
 			<Suspense fallback={<LoadingArea className="h-64" />}>
 				{plan === "projects" || plan === "goals" ? (
 					<OrganizationPortfolioApp lead={plan} />
