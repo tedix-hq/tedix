@@ -38,6 +38,7 @@ import {
 } from "@/components/docs-change-review";
 import { CmsDomainManager } from "@/components/site-domain";
 import { SiteAgentReadiness } from "@/components/site-agent-readiness";
+import { SiteSearchConsole } from "@/components/site-search-console";
 import { storeDeprovisionReceipt } from "@/components/site-delete-status";
 import { osApi, osSiteDeprovisionApi } from "@/lib/api";
 import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
@@ -315,6 +316,9 @@ export function SitePage({ siteId }: { siteId: string }) {
 					<TabsTrigger value="versions">Versions</TabsTrigger>
 					<TabsTrigger value="domain">Domain</TabsTrigger>
 					<TabsTrigger value="readiness">Agent readiness</TabsTrigger>
+					{site.authoringAppId ? (
+						<TabsTrigger value="search">Search</TabsTrigger>
+					) : null}
 					{site.type === "cms" ? (
 						<TabsTrigger value="settings">Settings</TabsTrigger>
 					) : null}
@@ -616,6 +620,18 @@ export function SitePage({ siteId }: { siteId: string }) {
 						)}
 					</PageSection>
 				</TabsContent>
+				{site.authoringAppId ? (
+					<TabsContent value="search">
+						<PageSection>
+							<SectionTitle>Search Console</SectionTitle>
+							<SiteSearchConsole
+								appId={site.authoringAppId}
+								siteUrl={site.url}
+								canManage={canManage}
+							/>
+						</PageSection>
+					</TabsContent>
+				) : null}
 				{site.type === "cms" ? (
 					<TabsContent value="settings">
 						<PageSection>
