@@ -35,10 +35,21 @@ vi.mock("@/lib/api", async (original) => {
 			get: (target, key) =>
 				key === "workInteractions"
 					? new Proxy(actual.osApi.workInteractions, {
-							get: (target, key) =>
-								key === "refreshDecisionSources"
+							get: (target, key) => {
+								if (key === "dismissReminders") return writes.dismissReminders;
+								if (key === "listInbox")
+									return (
+										...args: Parameters<
+											typeof actual.osApi.workInteractions.listInbox
+										>
+									) =>
+										writes.listInbox.getMockImplementation()
+											? writes.listInbox(...args)
+											: actual.osApi.workInteractions.listInbox(...args);
+								return key === "refreshDecisionSources"
 									? async () => ({ created: 0, scanned: 0, hasMore: false })
-									: Reflect.get(target, key),
+									: Reflect.get(target, key);
+							},
 						})
 					: key === "attention"
 						? {
@@ -80,6 +91,8 @@ vi.mock("@/lib/api", async (original) => {
 const writes = vi.hoisted(() => ({
 	save: vi.fn(),
 	getCard: vi.fn(),
+	dismissReminders: vi.fn(),
+	listInbox: vi.fn(),
 	record: vi.fn(async (_input: { surface?: string }) => ({})),
 	routings: vi.fn(async (_input: { routes: { id: string }[] }) => ({})),
 	learning: {
@@ -146,6 +159,8 @@ afterEach(async () => {
 	vi.clearAllTimers();
 	vi.useRealTimers();
 	vi.restoreAllMocks();
+	writes.dismissReminders.mockReset();
+	writes.listInbox.mockReset();
 });
 async function mount(
 	input: {
@@ -282,8 +297,8 @@ async function mount(
 		),
 	);
 }
-async function click(text: string) {
-	const button = [...document.querySelectorAll("button")].find(
+async function click(text: string, scope: ParentNode = document) {
+	const button = [...scope.querySelectorAll("button")].find(
 		(button) =>
 			(button.getAttribute("aria-label") ?? button.textContent?.trim()) ===
 			text,
@@ -344,6 +359,54 @@ const linkedRow = (id: string, subject: string, canRespond = true) =>
 		workItem: null,
 		responseCount: 0,
 	});
+
+it("closes automatic reminders only after confirmation and refreshes the Inbox", async () => {
+	const decision = linkedRow(
+		"33333333-3333-4333-8333-333333333333",
+		"Supplier review",
+	);
+	const reminders = [
+		linkedRow("11111111-1111-4111-8111-111111111111", "First follow-up"),
+		linkedRow("22222222-2222-4222-8222-222222222222", "Second follow-up"),
+	];
+	for (const { request } of reminders)
+		request.metadata.source = "commitment_followup";
+	const requestIds = reminders.map(({ request }) => request.id);
+	let rows = [...reminders, decision];
+	writes.listInbox.mockImplementation(async () => ({
+		data: rows,
+		hasMore: false,
+		nextCursor: null,
+		observedAt: new Date().toISOString(),
+	}));
+	writes.dismissReminders.mockImplementation(async () => {
+		rows = [decision];
+		return { dismissed: requestIds };
+	});
+	await mount({ rows });
+
+	await click("Close all reminders");
+	const dialog = document.querySelector('[role="alertdialog"]')!;
+	expect(dialog.textContent).toContain(
+		"Close 2 automatic reminders in this Inbox.",
+	);
+	await click("Cancel", dialog);
+	expect(writes.dismissReminders).not.toHaveBeenCalled();
+
+	await click("Close all reminders");
+	await click(
+		"Close all reminders",
+		document.querySelector('[role="alertdialog"]')!,
+	);
+	expect(writes.dismissReminders).toHaveBeenCalledExactlyOnceWith({
+		requestIds,
+	});
+	await vi.waitFor(async () => {
+		await act(async () => {});
+		expect(host.querySelector("[data-deck-reminders]")).toBeNull();
+	});
+	expect(host.textContent).toContain(`Live request ${decision.request.id}`);
+});
 
 it("does not substitute another card when the linked request is not actionable for this person", async () => {
 	vi.spyOn(globalThis, "fetch").mockRejectedValue(

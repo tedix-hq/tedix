@@ -540,6 +540,15 @@ export const SPANISH_FEED_DECK_COPY = {
 };
 
 export const SPANISH_DECISION_CONTROLS: Record<string, string> = {
+	Cancel: "Cancelar",
+	"Close all reminders": "Cerrar todos los recordatorios",
+	"Close all reminders?": "¿Cerrar todos los recordatorios?",
+	"Close 1 automatic reminder in this Inbox.":
+		"Cierra 1 recordatorio automático de esta bandeja de entrada.",
+	"Close {count} automatic reminders in this Inbox.":
+		"Cierra {count} recordatorios automáticos de esta bandeja de entrada.",
+	"Could not close all reminders.":
+		"No se pudieron cerrar todos los recordatorios.",
 	"Loading request": "Cargando solicitud",
 	"Prepared in chat:": "Preparado en el chat:",
 	"This request could not be loaded.": "No se pudo cargar esta solicitud.",
