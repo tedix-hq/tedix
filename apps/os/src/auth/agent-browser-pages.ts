@@ -48,6 +48,14 @@ export function agentPaymentsDocument(url: URL): boolean {
 	return true;
 }
 
+/**
+ * Settings > Connected agents. An agent sees only the organization's
+ * verification fixtures there, never its real agents.
+ */
+export function agentConnectedAgentsDocument(url: URL): boolean {
+	return url.pathname === "/account/settings/connected-agents" && !url.search;
+}
+
 export function agentBillingDocument(url: URL): boolean {
 	return (
 		url.pathname === "/admin/billing" &&
@@ -110,9 +118,21 @@ export type AgentPageDocument =
 	| { workspaceId: string }
 	| { billing: true }
 	| { payments: true }
+	| { connectedAgents: true }
 	| { appId: string };
 
 export const agentBillingLedgerPath = "/api/rpc/orgUsage/getBillingLedger";
+const principalsPath = "/api/rpc/externalAgentIdentity/listPrincipalStatusPage";
+// The Agent status controls' change. An agent's request runs as the fixture
+// change, which the API allows only on a verification fixture other than the
+// agent itself, and only between active and suspended.
+const principalStatusPath = "/api/rpc/externalAgentIdentity/setPrincipalStatus";
+/** Reads and changes whose organization must be this host's organization. */
+const organizationBoundPaths = new Set([
+	agentBillingLedgerPath,
+	principalsPath,
+	principalStatusPath,
+]);
 const billingLedgerInput = z.strictObject({
 	organizationId: z.string(),
 	period: z.enum(["24h", "7d", "30d"]),
@@ -300,6 +320,7 @@ async function pageReads(): Promise<Map<string, Read>> {
 		{ orgUsageContract },
 		{ projectsContract },
 		{ mcpPaymentsContract: payments },
+		{ externalAgentIdentityContract: identity },
 	] = await Promise.all([
 		import("@tedix/api-contract/contracts/os-workspaces"),
 		import("@tedix/api-contract/contracts/dispatcher-health"),
@@ -308,6 +329,7 @@ async function pageReads(): Promise<Map<string, Read>> {
 		import("@tedix/api-contract/contracts/org-usage"),
 		import("@tedix/api-contract/contracts/projects"),
 		import("@tedix/api-contract/contracts/mcp-payments"),
+		import("@tedix/api-contract/contracts/external-agent-identity"),
 	]);
 	const workApps = osWorkspacesContract.gadgets.workApps["~orpc"];
 	const health = dispatcherHealthContract.list["~orpc"];
@@ -334,7 +356,46 @@ async function pageReads(): Promise<Map<string, Read>> {
 		projectId: z.string().optional(),
 		limit: z.number().optional(),
 	});
+	// Fixtures fit on the first page, so the page never asks for a second.
+	const firstStatusPage = z.strictObject({
+		organizationId: uuid,
+		limit: z.number().int().optional(),
+	});
 	return new Map<string, Read>([
+		// Connected agents: the page's agent list and status change run as the
+		// verification-fixture tools, so an agent never lists or changes a real
+		// agent.
+		[
+			principalsPath,
+			{
+				tool: "external.list_external_agent_verification_fixtures",
+				input: async (raw) => ({
+					organizationId: firstStatusPage.parse(raw).organizationId,
+				}),
+				output:
+					identity.listPrincipalStatusPage["~orpc"].outputSchemas![0]![
+						"~standard"
+					].validate,
+				keep: `(result) => ({ items: (Array.isArray(result) ? result : result.data).map(({ id, key, displayName, status }) => ({ id, key, displayName, status })), nextAfterKey: null })`,
+			},
+		],
+		[
+			principalStatusPath,
+			{
+				tool: "external.set_external_agent_verification_fixture_status",
+				input: (raw) =>
+					contractInput(
+						identity.setVerificationFixtureStatus["~orpc"].inputSchemas![0]![
+							"~standard"
+						],
+						raw,
+					),
+				output:
+					identity.setVerificationFixtureStatus["~orpc"].outputSchemas![0]![
+						"~standard"
+					].validate,
+			},
+		],
 		[
 			billingOverviewPath,
 			{
@@ -533,6 +594,7 @@ const readPaths = new Set([
 	"/api/rpc/mcpPayments/getReceipt",
 	"/api/rpc/mcpPayments/listAccounts",
 	"/api/rpc/mcpPayments/listReservations",
+	principalsPath,
 ]);
 
 const openedWorkspace = z.object({
@@ -565,22 +627,26 @@ async function unpackResult(value: unknown): Promise<unknown> {
 	return JSON.parse(await new Blob(chunks).text());
 }
 
-/** Whether this is one of the reads, or test-app changes, an agent page makes. */
+/**
+ * Whether this is one of the reads an agent page makes, a verification
+ * fixture's status change, or a test-app change.
+ */
 export function isAgentPageRequest(
 	url: URL,
 	fixture?: AgentAppFixture | null,
 ): boolean {
 	return (
 		readPaths.has(url.pathname) ||
+		url.pathname === principalStatusPath ||
 		Boolean(fixture && !url.search && fixturePaths.has(url.pathname))
 	);
 }
 
 /**
  * Opens an allowed page for a verified agent session and runs the page reads,
- * and the test app's config-version changes, under that session's
- * credential. Each document first runs a gateway read for that page to verify
- * access.
+ * the test app's config-version changes and verification-fixture status
+ * changes under that session's credential. Each document first runs a gateway
+ * read for that page to verify access.
  */
 export async function handleAgentBrowserPage(
 	request: Request,
@@ -610,14 +676,18 @@ export async function handleAgentBrowserPage(
 		? url.pathname
 		: "appId" in document
 			? appDetailPath
-			: "payments" in document
-				? "/api/rpc/mcpPayments/listPolicies"
-				: "billing" in document
-					? billingOverviewPath
-					: "sidebar" in document
-						? "/api/rpc/osWorkspaces/gadgets/workApps"
-						: "/api/rpc/osWorkspaces/workspaces/get";
-	const write = !document && configVersionWritePaths.has(path);
+			: "connectedAgents" in document
+				? principalsPath
+				: "payments" in document
+					? "/api/rpc/mcpPayments/listPolicies"
+					: "billing" in document
+						? billingOverviewPath
+						: "sidebar" in document
+							? "/api/rpc/osWorkspaces/gadgets/workApps"
+							: "/api/rpc/osWorkspaces/workspaces/get";
+	const write =
+		!document &&
+		(configVersionWritePaths.has(path) || path === principalStatusPath);
 	const read =
 		fixture && fixturePaths.has(path)
 			? await fixtureRead(path, fixture)
@@ -631,23 +701,25 @@ export async function handleAgentBrowserPage(
 						? await readAgentBrowserRpcInput(request, url)
 						: "appId" in document
 							? { appId: document.appId }
-							: "payments" in document
-								? { limit: 1 }
-								: "sidebar" in document
-									? { limit: 1, sidebar: document.sidebar }
-									: "workspaceId" in document
-										? { workspaceId: document.workspaceId }
-										: {},
+							: "connectedAgents" in document
+								? { organizationId: gateway.organizationId }
+								: "payments" in document
+									? { limit: 1 }
+									: "sidebar" in document
+										? { limit: 1, sidebar: document.sidebar }
+										: "workspaceId" in document
+											? { workspaceId: document.workspaceId }
+											: {},
 				);
 		if (
-			path === agentBillingLedgerPath &&
+			organizationBoundPaths.has(path) &&
 			(!("organizationId" in input) ||
 				input.organizationId !== gateway.organizationId)
 		)
 			return failure(
 				403,
 				"FORBIDDEN",
-				"The billing ledger must match this host.",
+				"The organization must match this host.",
 			);
 		const call = `await ${read.tool}(${JSON.stringify(input)})`;
 		const keep =

@@ -86,10 +86,12 @@ import {
 	getExternalAgentPrincipalByCredential,
 	listExternalAgentPrincipals,
 	listExternalAgentPrincipalStatuses,
+	listExternalAgentVerificationFixtures,
 	rebindExternalAgentM2mCredential,
 	renameExternalAgentPrincipal,
 	setExternalAgentWorkManagement,
 	setExternalAgentPrincipalStatus,
+	setExternalAgentVerificationFixtureStatus,
 } from "@tedix/db/queries/external-agent-identity/principals";
 import {
 	recordExternalAgentReviewEvidence,
@@ -646,6 +648,55 @@ const setPrincipalStatus = authed.setPrincipalStatus.handler(
 		}
 	},
 );
+
+/**
+ * A gateway-verified agent session. Verification fixtures are for agents that
+ * check the Connected agents controls; people use the owner/admin procedures.
+ */
+function requireVerifyingAgent(context: BaseContext) {
+	if (
+		context.authType !== "service-binding" ||
+		!context.externalAgentPrincipalId ||
+		!context.externalAgentSessionId
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Verification fixtures are available only to a verified agent session",
+		);
+	return {
+		principalId: context.externalAgentPrincipalId,
+		sessionId: context.externalAgentSessionId,
+	};
+}
+
+const listVerificationFixtures = authed.listVerificationFixtures.handler(
+	async ({ input, context }) => {
+		const organizationId = requireOrganization(context, input.organizationId);
+		const agent = requireVerifyingAgent(context);
+		const fixtures = await listExternalAgentVerificationFixtures(context.db, {
+			organizationId,
+		});
+		return fixtures.filter((fixture) => fixture.id !== agent.principalId);
+	},
+);
+
+const setVerificationFixtureStatus =
+	authed.setVerificationFixtureStatus.handler(async ({ input, context }) => {
+		const organizationId = requireOrganization(context, input.organizationId);
+		const agent = requireVerifyingAgent(context);
+		try {
+			return await setExternalAgentVerificationFixtureStatus(context.db, {
+				organizationId,
+				principalId: input.principalId,
+				actorPrincipalId: agent.principalId,
+				actorSessionId: agent.sessionId,
+				status: input.status,
+				updatedAt: new Date().toISOString(),
+			});
+		} catch (error) {
+			rethrowIdentityError(error);
+		}
+	});
 
 const disablePrincipal = authed.disablePrincipal.handler(
 	async ({ input, context }) => {
@@ -2589,6 +2640,8 @@ const listStaleKnowledgeSessions = authed.listStaleKnowledgeSessions.handler(
 export const externalAgentIdentityContractRouter = identityOs.router({
 	createPrincipal,
 	setPrincipalStatus,
+	listVerificationFixtures,
+	setVerificationFixtureStatus,
 	disablePrincipal,
 	setWorkManagement,
 	renamePrincipal,

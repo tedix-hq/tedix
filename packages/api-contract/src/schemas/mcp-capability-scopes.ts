@@ -446,6 +446,10 @@ const EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	create_external_agent_principal: "mcp:work",
 	rename_external_agent_principal: "mcp:work",
 	set_external_agent_work_management: "mcp:work",
+	// Agents checking the Connected agents controls; the API accepts only a
+	// verified agent session and only principals marked as verification fixtures.
+	list_external_agent_verification_fixtures: "mcp:work",
+	set_external_agent_verification_fixture_status: "mcp:work",
 	// A plugin host starting its owner's own Agent-Session is Work lifecycle.
 	// The edge resolver (packages/mcp-shared tool-scopes) grants mcp:work.write only to
 	// the canonical openOwnerHostSession RPC binding; the bare name elsewhere
@@ -860,6 +864,8 @@ const ACCESS_LEVEL_OVERRIDES: Record<string, ToolAccessLevel> = {
 	create_external_agent_principal: "admin",
 	rename_external_agent_principal: "admin",
 	set_external_agent_work_management: "admin",
+	// "status" would otherwise classify this change as a read.
+	set_external_agent_verification_fixture_status: "write",
 	apply_skill_proposal: "write",
 	// Plural skills-router twins keep their singular counterparts' tiers.
 	improve_skills: "write",

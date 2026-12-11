@@ -1,5 +1,8 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
+import { useContext } from "react";
+import { AgentConnectedAgentsPage } from "@/components/agent-connected-agents-page";
 import { SettingsPage } from "@/components/settings-page";
+import { OsIdentityContext } from "@/lib/os-identity-context";
 import { desktopShell } from "@/lib/desktop-shell";
 import {
 	isDeviceSettingsPage,
@@ -23,5 +26,15 @@ export const Route = createFileRoute(
 
 function SettingsSectionPage() {
 	const { section } = Route.useRouteContext();
+	const identity = useContext(OsIdentityContext);
+	// An agent session opens only Connected agents, through the OS Worker.
+	if (
+		section === "connected-agents" &&
+		identity?.agentSession &&
+		identity.agentOrganizationId
+	)
+		return (
+			<AgentConnectedAgentsPage organizationId={identity.agentOrganizationId} />
+		);
 	return <SettingsPage section={section} />;
 }

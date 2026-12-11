@@ -538,6 +538,52 @@ does it. The approval runs the change once. The check prints the version,
 the approval request IDs, the screenshot paths and the gateway execution
 IDs; attach them to the Work Item.
 
+### Check Connected agents status controls in headless Playwright
+
+A runner can suspend and reactivate a disposable test agent in
+**Settings > Connected agents** under its own agent session, without an
+owner's sign-in and without touching a real agent. An agent session sees only
+the organization's verification fixtures on that page. Its gateway must grant
+`external.list_external_agent_verification_fixtures` (`mcp:work.read`) and
+`external.set_external_agent_verification_fixture_status` (`mcp:work.write`).
+
+An owner or admin creates the fixture once with
+`external.create_external_agent_principal`. Give it a short key such as
+`agent-status-fixture` and `metadata.verificationFixture: true`. Bind it to a
+GitHub Actions subject that no workflow uses, with read-only allowed scopes,
+so the fixture can never sign in:
+
+```json
+{
+	"key": "agent-status-fixture",
+	"displayName": "Agent status test agent",
+	"credentialBindingType": "github_actions_oidc",
+	"credentialBindingId": "repo:<owner>/<unused-repository>:ref:refs/heads/none",
+	"metadata": {
+		"verificationFixture": true,
+		"allowedScopes": ["mcp:work.read"]
+	}
+}
+```
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --connected-agents <fixture-principal-id> \
+  [screenshot-dir]
+```
+
+The check opens `/account/settings/connected-agents` and finds the fixture
+under **Agent status**. It confirms **Suspend**, waits for **Suspended**, then
+confirms **Reactivate** and waits for **Active**. It saves a screenshot of each
+step and of each confirmation. It also checks that the same credential cannot
+retire the fixture or suspend another agent. If an earlier run left the
+fixture suspended, the check reactivates it first and reports that.
+
+The API accepts the change only from a verified agent session. It refuses the
+agent's own principal, retired fixtures and principals without the marker.
+Each change writes an `external_agent.verification_fixture.status_changed`
+audit event naming the agent principal and session. Attach the screenshots,
+the gateway execution IDs and the fixture's principal ID to the Work Item.
+
 ### Check a Workspace Timeline in headless Playwright
 
 A runner can open a Workspace's **Work** panel on the **Timeline**, the same

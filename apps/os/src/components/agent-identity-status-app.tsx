@@ -3,7 +3,7 @@ import {
 	useMutation,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import type * as z from "zod";
 import type { ExternalAgentPrincipalStatusSchema } from "@tedix/api-contract/schemas/external-agent-identity";
 import { Badge } from "@/components/kumo/badge";
@@ -13,6 +13,7 @@ import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { Text } from "@/components/kumo/text";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadingArea } from "@/components/loading-area";
+import { OsIdentityContext } from "@/lib/os-identity-context";
 import { errorMessage } from "@/lib/orpc-error";
 import {
 	externalAgentPrincipalStatusPagesQueryOptions,
@@ -60,9 +61,12 @@ export function AgentIdentityStatusApp({
 	organizationId: string;
 }) {
 	const context = useOsOperationalContext();
-	const authorized =
-		context.data?.organization.id === organizationId &&
-		["owner", "admin"].includes(context.data.authority.role ?? "");
+	const identity = useContext(OsIdentityContext);
+	// The OS Worker gives an agent session only the verification fixtures.
+	const authorized = identity?.agentSession
+		? identity.agentOrganizationId === organizationId
+		: context.data?.organization.id === organizationId &&
+			["owner", "admin"].includes(context.data.authority.role ?? "");
 	const principals = useInfiniteQuery({
 		...externalAgentPrincipalStatusPagesQueryOptions(organizationId),
 		enabled: authorized,

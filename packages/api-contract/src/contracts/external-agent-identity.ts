@@ -178,6 +178,34 @@ export const externalAgentIdentityContract = oc
 			)
 			.output(ExternalAgentPrincipalSchema),
 
+		listVerificationFixtures: oc
+			.route({
+				method: "GET",
+				path: "/verification-fixtures",
+				summary: "List the disposable agents a verified agent may suspend",
+				description:
+					"Principals an owner or admin created with `metadata.verificationFixture: true`. A verified agent session uses them to check the Connected agents status controls without touching real agents.",
+			})
+			.input(z.object({ organizationId: OrganizationIdSchema }).strict())
+			.output(z.array(ExternalAgentPrincipalSchema)),
+
+		setVerificationFixtureStatus: oc
+			.route({
+				method: "PATCH",
+				path: "/verification-fixtures/{principalId}/status",
+				summary: "Suspend or reactivate a disposable verification agent",
+				description:
+					"Only a verified agent session may call this, only for a verification fixture other than itself, and only between active and suspended. Each change writes an audit event.",
+			})
+			.input(
+				z.object({
+					organizationId: OrganizationIdSchema,
+					principalId: z.uuid(),
+					status: z.enum(["active", "suspended"]),
+				}),
+			)
+			.output(ExternalAgentPrincipalSchema),
+
 		disablePrincipal: oc
 			.route({
 				method: "POST",

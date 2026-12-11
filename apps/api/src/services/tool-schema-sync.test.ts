@@ -488,12 +488,14 @@ describe("oRPC tool projection sync", () => {
 		expect(result.items.map((item) => item.toolId).sort()).toEqual([
 			"create_external_agent_principal",
 			"end_external_agent_session",
+			"list_external_agent_verification_fixtures",
 			"list_stale_external_agent_knowledge_sessions",
 			"record_external_agent_knowledge_checkpoint",
 			"record_external_agent_knowledge_disposition",
 			"rename_external_agent_principal",
 			"retire_abandoned_external_agent_session",
 			"revoke_external_agent_mcp_credential",
+			"set_external_agent_verification_fixture_status",
 			"set_external_agent_work_management",
 			"start_external_agent_session_for_host",
 		]);

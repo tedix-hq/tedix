@@ -8,6 +8,7 @@ import {
 	externalAgentAttributions,
 	externalAgentMcpCredentials,
 } from "../schema/external-agent-identity";
+import { auditEvents } from "../schema/audit-events";
 import { workAttempts } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
@@ -33,8 +34,11 @@ import { recordVerifiedExternalAgentMcpExecution } from "./external-agent-identi
 import {
 	createExternalAgentPrincipal,
 	type ExternalAgentIdentityError,
+	getExternalAgentPrincipal,
+	listExternalAgentVerificationFixtures,
 	renameExternalAgentPrincipal,
 	setExternalAgentPrincipalStatus,
+	setExternalAgentVerificationFixtureStatus,
 } from "./external-agent-identity/principals";
 import {
 	recordExternalAgentReviewEvidence,
@@ -261,6 +265,126 @@ describe("external-agent identity", () => {
 				sessionId: run.id,
 			}),
 		).resolves.toBeNull();
+	});
+
+	it("lets an agent suspend and reactivate only another verification fixture", async () => {
+		const db = fixture();
+		const agent = await principal(db);
+		const create = (id: string, key: string, metadata = {}) =>
+			createExternalAgentPrincipal(db, {
+				id,
+				organizationId: ORG,
+				key,
+				displayName: key,
+				credentialBindingType: "api_key",
+				credentialBindingId: key,
+				createdByType: "user",
+				createdById: "owner-1",
+				createdAt: NOW,
+				metadata,
+			});
+		const target = await create(
+			"00000000-0000-4000-8000-000000000011",
+			"key-reviewer",
+			{ verificationFixture: true },
+		);
+		const real = await create(
+			"00000000-0000-4000-8000-000000000012",
+			"key-derived-reviewer",
+		);
+		const targetRun = await openExternalAgentSession(db, {
+			...sessionInput(target.id),
+			id: "00000000-0000-4000-8000-000000000021",
+			externalSessionKey: "codex:fixture",
+		});
+		const realRun = await openExternalAgentSession(db, {
+			...sessionInput(real.id),
+			id: "00000000-0000-4000-8000-000000000022",
+			externalSessionKey: "codex:real",
+		});
+		const change = (
+			principalId: string,
+			status: "active" | "suspended",
+			actorPrincipalId = agent.id,
+		) =>
+			setExternalAgentVerificationFixtureStatus(db, {
+				organizationId: ORG,
+				principalId,
+				actorPrincipalId,
+				actorSessionId: "session-1",
+				status,
+				updatedAt: LATER,
+			});
+
+		expect(
+			(
+				await listExternalAgentVerificationFixtures(db, { organizationId: ORG })
+			).map((row) => row.id),
+		).toEqual([target.id]);
+		await expect(change(target.id, "suspended")).resolves.toMatchObject({
+			status: "suspended",
+		});
+		await expect(
+			resolveActiveExternalAgentSession(db, {
+				organizationId: ORG,
+				principalId: target.id,
+				sessionId: targetRun.id,
+			}),
+		).resolves.toBeNull();
+		await expect(change(target.id, "active")).resolves.toMatchObject({
+			status: "active",
+		});
+		// A real principal, the agent itself and a retired fixture stay untouched.
+		await expect(change(real.id, "suspended")).rejects.toMatchObject({
+			reason: "principal_not_found",
+		});
+		await expect(
+			change(target.id, "suspended", target.id),
+		).rejects.toMatchObject({ reason: "principal_not_found" });
+		await setExternalAgentPrincipalStatus(db, {
+			organizationId: ORG,
+			principalId: target.id,
+			status: "retired",
+			updatedAt: LATER,
+		});
+		await expect(change(target.id, "active")).rejects.toMatchObject({
+			reason: "principal_not_found",
+		});
+		await expect(
+			getExternalAgentPrincipal(db, {
+				organizationId: ORG,
+				principalId: real.id,
+			}),
+		).resolves.toMatchObject({ status: "active" });
+		await expect(
+			resolveActiveExternalAgentSession(db, {
+				organizationId: ORG,
+				principalId: real.id,
+				sessionId: realRun.id,
+			}),
+		).resolves.not.toBeNull();
+		const audit = await db.select().from(auditEvents);
+		expect(
+			audit.map((row) => [
+				row.actorId,
+				row.actorType,
+				row.resourceId,
+				row.metadata,
+			]),
+		).toEqual([
+			[
+				agent.id,
+				"external_agent",
+				target.id,
+				{ from: "active", to: "suspended", sessionId: "session-1" },
+			],
+			[
+				agent.id,
+				"external_agent",
+				target.id,
+				{ from: "suspended", to: "active", sessionId: "session-1" },
+			],
+		]);
 	});
 
 	it("renames only the display name and keeps the key", async () => {

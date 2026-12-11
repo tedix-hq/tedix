@@ -29,6 +29,8 @@ export const EXTERNAL_AGENT_MCP_ENDPOINTS = new Set([
 	"externalAgentIdentity/retireAbandonedSession",
 	"externalAgentIdentity/revokeMcpCredential",
 	"externalAgentIdentity/listStaleKnowledgeSessions",
+	"externalAgentIdentity/listVerificationFixtures",
+	"externalAgentIdentity/setVerificationFixtureStatus",
 ]);
 
 export const EXTERNAL_AGENT_TOOL_ID_OVERRIDES: Record<string, string> = {
@@ -49,6 +51,10 @@ export const EXTERNAL_AGENT_TOOL_ID_OVERRIDES: Record<string, string> = {
 		"revoke_external_agent_mcp_credential",
 	"externalAgentIdentity/listStaleKnowledgeSessions":
 		"list_stale_external_agent_knowledge_sessions",
+	"externalAgentIdentity/listVerificationFixtures":
+		"list_external_agent_verification_fixtures",
+	"externalAgentIdentity/setVerificationFixtureStatus":
+		"set_external_agent_verification_fixture_status",
 };
 
 export const EXTERNAL_AGENT_KIND_OVERRIDES: Record<
@@ -65,6 +71,8 @@ export const EXTERNAL_AGENT_KIND_OVERRIDES: Record<
 	"externalAgentIdentity/retireAbandonedSession": "destructive",
 	"externalAgentIdentity/revokeMcpCredential": "destructive",
 	"externalAgentIdentity/listStaleKnowledgeSessions": "read",
+	"externalAgentIdentity/listVerificationFixtures": "read",
+	"externalAgentIdentity/setVerificationFixtureStatus": "write",
 };
 
 /**
