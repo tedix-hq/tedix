@@ -1,4 +1,4 @@
-import { Clock, LinkBreak, Plus } from "@phosphor-icons/react";
+import { Clock, LinkBreak, Pause, Play, Plus } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	OsWorkspaceSchedule,
@@ -20,6 +20,7 @@ import { Text } from "@/components/kumo/text";
 import { WorkspaceSkillLinkDialog } from "@/components/workspace-skill-link-dialog";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { osApi } from "@/lib/api";
+import { useCanManageTedis } from "@/lib/tedi-permissions";
 import {
 	osQuery,
 	workspaceResourcesQueryOptions,
@@ -111,6 +112,7 @@ function WorkspaceScheduleRow({
 	workspaceId: string;
 }) {
 	useOsFormattingPreferences();
+	const canManage = useCanManageTedis();
 	const next = schedule.enabled ? nextRunLine(schedule.nextRunAt) : null;
 	const failure =
 		schedule.lastRun?.status === "failed"
@@ -211,6 +213,14 @@ function WorkspaceScheduleRow({
 				>
 					See runs
 				</Link>
+				{canManage && schedule.cron !== null && (
+					<PauseScheduleButton
+						skillId={schedule.skillId}
+						name={schedule.name}
+						paused={!schedule.enabled}
+						workspaceId={workspaceId}
+					/>
+				)}
 				<UnlinkSkillButton
 					skillId={schedule.skillId}
 					name={schedule.name}
@@ -218,6 +228,60 @@ function WorkspaceScheduleRow({
 				/>
 			</div>
 		</Surface>
+	);
+}
+
+/**
+ * Pause stops the skill's next scheduled run; Resume turns the same cadence
+ * back on. It changes the skill's schedule, so only people who can edit
+ * skills see it.
+ */
+function PauseScheduleButton({
+	skillId,
+	name,
+	paused,
+	workspaceId,
+}: {
+	skillId: string;
+	name: string;
+	paused: boolean;
+	workspaceId: string;
+}) {
+	const queryClient = useQueryClient();
+	const toggle = useMutation({
+		mutationFn: () =>
+			paused
+				? osApi.skills.resumeSchedule({ id: skillId })
+				: osApi.skills.pauseSchedule({ id: skillId }),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: workspaceSchedulesQueryOptions(workspaceId).queryKey,
+			}),
+	});
+	return (
+		<>
+			<Button
+				size="xs"
+				variant="ghost"
+				icon={
+					paused ? (
+						<Play aria-hidden size={14} />
+					) : (
+						<Pause aria-hidden size={14} />
+					)
+				}
+				aria-label={`${paused ? "Resume" : "Pause"} the schedule of ${name}`}
+				disabled={toggle.isPending}
+				onClick={() => toggle.mutate()}
+			>
+				{paused ? "Resume" : "Pause"}
+			</Button>
+			{toggle.isError && (
+				<Text as="p" role="label" tone="error" className="m-0">
+					{toggle.error.message}
+				</Text>
+			)}
+		</>
 	);
 }
 

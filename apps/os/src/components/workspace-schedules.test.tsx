@@ -11,6 +11,12 @@ const mocks = vi.hoisted(() => ({
 	unlink: vi.fn(),
 	linkFactorySkills: vi.fn(),
 	skills: vi.fn(),
+	pause: vi.fn(),
+	resume: vi.fn(),
+	canManage: true,
+}));
+vi.mock("@/lib/tedi-permissions", () => ({
+	useCanManageTedis: () => mocks.canManage,
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -25,7 +31,11 @@ vi.mock("@/lib/api", () => ({
 			},
 		},
 		personalResourceDelegations: { list: vi.fn(), revoke: mocks.revoke },
-		skills: { listByOrg: mocks.skills },
+		skills: {
+			listByOrg: mocks.skills,
+			pauseSchedule: mocks.pause,
+			resumeSchedule: mocks.resume,
+		},
 	},
 }));
 import { WorkspaceSchedules } from "./workspace-schedules";
@@ -62,7 +72,9 @@ const gmail = {
 };
 
 beforeEach(() => {
-	for (const mock of Object.values(mocks)) mock.mockReset();
+	for (const mock of Object.values(mocks))
+		if (typeof mock !== "boolean") mock.mockReset();
+	mocks.canManage = true;
 });
 
 async function settle() {
@@ -152,4 +164,41 @@ it("leaves the session grant absent until the owner presses the named tedi butto
 	} finally {
 		await view.close();
 	}
+});
+
+describe("pausing a schedule", () => {
+	it("pauses a running schedule and resumes it again", async () => {
+		mocks.list
+			.mockResolvedValueOnce({ items: [schedule(null)] })
+			.mockResolvedValueOnce({
+				items: [{ ...schedule(null), enabled: false }],
+			})
+			.mockResolvedValue({ items: [schedule(null)] });
+		mocks.pause.mockResolvedValue({});
+		mocks.resume.mockResolvedValue({});
+		const view = await mount();
+		try {
+			await act(async () => view.button("Pause")!.click());
+			await settle();
+			expect(mocks.pause).toHaveBeenCalledWith({ id: "skill-inbox" });
+			expect(view.node.textContent).toContain("Paused");
+			await act(async () => view.button("Resume")!.click());
+			await settle();
+			expect(mocks.resume).toHaveBeenCalledWith({ id: "skill-inbox" });
+			expect(view.button("Pause")).toBeDefined();
+		} finally {
+			await view.close();
+		}
+	});
+
+	it("hides the control from people who cannot edit skills", async () => {
+		mocks.canManage = false;
+		mocks.list.mockResolvedValue({ items: [schedule(null)] });
+		const view = await mount();
+		try {
+			expect(view.button("Pause")).toBeUndefined();
+		} finally {
+			await view.close();
+		}
+	});
 });
