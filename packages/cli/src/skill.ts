@@ -66,6 +66,7 @@ export function skillUsage(): string {
 		"  tedix skill cancel <runId> [--reason <text>] [--json]",
 		"  tedix skill inspect <runId> [--limit <n>] [--json]",
 		"  tedix skill runs [--limit <n>] [--json]",
+		"  tedix skill failed [--json]   list recent retryable failures and their failed steps",
 		"",
 		"Skills are persistent, revisioned capabilities. `skill run` uses the same",
 		"durable execution path as `flow run --skill`; it never creates a draft.",
@@ -404,6 +405,73 @@ async function listRuns(ctx: SkillContext): Promise<number> {
 	return 0;
 }
 
+const SKILL_RESTART_PATH = "Tedix OS run detail → Retry";
+
+async function listFailedRuns(ctx: SkillContext): Promise<number> {
+	const limit = Math.min(ctx.limit ?? 20, 50);
+	const result = await runSkillProjection(
+		ctx,
+		`async () => {
+			const { candidates } = await skills.list_skill_workflow_retry_candidates({
+				limit: ${codeModeLiteral(limit)},
+				_fields: ["candidates.runId", "candidates.tediId", "candidates.skillId",
+					"candidates.skillSlug", "candidates.status", "candidates.executionEpoch",
+					"candidates.restartId", "candidates.failedAt"],
+			});
+			return { candidates: await Promise.all(candidates.map(async (candidate) => {
+				const latestAttempts = new Map();
+				let offset = 0;
+				do {
+					const page = await skills.list_skill_workflow_steps({
+						runId: candidate.runId,
+						tediId: candidate.tediId,
+						kind: "attempt",
+						includeContent: false,
+						limit: 100,
+						offset,
+						_fields: ["steps.executionEpoch", "steps.name", "steps.count",
+							"steps.attempt", "steps.outcome", "nextOffset"],
+					});
+					for (const step of page.steps) {
+						if (step.executionEpoch !== candidate.executionEpoch || step.outcome === "pending") continue;
+						const key = JSON.stringify([step.name, step.count]);
+						const previous = latestAttempts.get(key);
+						if (!previous || (step.attempt ?? 1) > (previous.attempt ?? 1)) {
+							latestAttempts.set(key, step);
+						}
+					}
+					offset = page.nextOffset;
+				} while (offset != null);
+				const failedSteps = [...new Set([...latestAttempts.values()]
+					.filter((step) => step.outcome === "failure")
+					.map((step) => step.name))];
+				return { ...candidate, failedSteps };
+			})) };
+		}`,
+	);
+	const candidates = rowsFrom(result, "candidates");
+	if (ctx.json) {
+		console.log(
+			JSON.stringify({ candidates, restartPath: SKILL_RESTART_PATH }),
+		);
+		return 0;
+	}
+	if (candidates.length === 0) {
+		console.log(dim("no retryable failed skill runs", ctx.color));
+		return 0;
+	}
+	for (const candidate of candidates) {
+		const failedSteps = candidate.failedSteps as string[];
+		console.log(
+			`${String(candidate.failedAt ?? "—")} ${cyan(String(candidate.runId), ctx.color)} ${String(candidate.skillSlug ?? candidate.skillId)} — ${failedSteps.join(", ") || "no recorded failed step"}`,
+		);
+	}
+	console.log(
+		dim(`Restart in ${SKILL_RESTART_PATH} (/work/runs/<runId>).`, ctx.color),
+	);
+	return 0;
+}
+
 export async function runSkillCommand(
 	args: string,
 	ctx: SkillContext,
@@ -463,9 +531,12 @@ export async function runSkillCommand(
 				return await inspectRun(ctx, target);
 			case "runs":
 				return await listRuns(ctx);
+			case "failed":
+				if (target) throw new Error("Usage: tedix skill failed [--json]");
+				return await listFailedRuns(ctx);
 			default:
 				throw new Error(
-					`unknown skill verb "${verb}" — expected list, find, show, schedule, pause, resume, edit, run, status, cancel, inspect, or runs`,
+					`unknown skill verb "${verb}" — expected list, find, show, schedule, pause, resume, edit, run, status, cancel, inspect, runs, or failed`,
 				);
 		}
 	} catch (error) {
