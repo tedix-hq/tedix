@@ -410,6 +410,19 @@ export function WorkDashboardApp({
 
 	const queries = [map, cases, running, recent, landed, recovery];
 	const failed = queries.find((query) => query.isError);
+	const lastReadAt = Math.max(
+		0,
+		...[...queries, landedReadiness].map((query) => query.dataUpdatedAt),
+	);
+	const refreshing = [...queries, landedReadiness].some(
+		(query) => query.isFetching,
+	);
+	const refreshAll = () =>
+		Promise.all(
+			[...queries, ...(shownLandedIds.length > 0 ? [landedReadiness] : [])].map(
+				(query) => query.refetch(),
+			),
+		);
 	if (queries.some((query) => query.isPending))
 		return <WorkListSkeleton rows={6} label="Reading live Work" />;
 
@@ -419,9 +432,22 @@ export function WorkDashboardApp({
 				<Text as="h2" role="title">
 					{scopeName}
 				</Text>
-				<Text tone="secondary" role="caption">
-					Live Work, updated every 30 seconds.
-				</Text>
+				<div className="flex flex-wrap items-center gap-2">
+					<Text tone="secondary" role="caption">
+						Live Work, updated every 30 seconds.
+						{lastReadAt > 0
+							? ` Read at ${formatDateTime(new Date(lastReadAt), { hour: "2-digit", minute: "2-digit" })}.`
+							: ""}
+					</Text>
+					<Button
+						variant="secondary"
+						size="sm"
+						disabled={refreshing}
+						onClick={() => void refreshAll()}
+					>
+						{refreshing ? "Refreshing" : "Refresh"}
+					</Button>
+				</div>
 			</header>
 			{failed && (
 				<WorkReadFailure
