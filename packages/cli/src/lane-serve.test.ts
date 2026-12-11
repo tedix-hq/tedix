@@ -2106,6 +2106,33 @@ describe("structured dispatcher outcomes", () => {
 		];
 		return saved;
 	}
+	it("keeps evidence links from a deferred result in the Attempt settlement", async () => {
+		const evidenceRefs = ["tedix://example/evidence"];
+		for (const evidence of [{ evidenceRefs }, { evidence: evidenceRefs[0] }]) {
+			const f = fixture();
+			f.items.splice(1);
+			f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({
+				...common(),
+				outcome: "deferred",
+				reason: "Measurement window",
+				notBefore: "2099-01-01T00:00:00Z",
+				...evidence,
+			})}`;
+			await f.dispatcher.tick();
+			await until(() => f.releases.length === 1);
+			liveFence(f);
+			f.releases[0]!();
+			await f.dispatcher.drain();
+			const settle = f.events.find((event) => event.verb === "settle");
+			expect(settle?.input).toMatchObject({
+				metadata: { laneResult: { outcome: "deferred", evidenceRefs } },
+			});
+			expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).not.toContain(
+				'"event":"lane-result-warning"',
+			);
+		}
+	});
+
 	it("rejects already_satisfied without CI approval with actionable guidance", async () => {
 		const f = fixture();
 		f.items.splice(1);

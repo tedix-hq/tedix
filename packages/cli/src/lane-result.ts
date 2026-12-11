@@ -7,11 +7,13 @@ import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
 import { safeParseServerResponse } from "./server-response";
 
 const contractVersionSchema = z.number().int().positive();
-const fence = {
+const evidenceRefsSchema = z.array(z.string().trim().min(1).max(2000)).max(30);
+const commonFields = {
 	workItemId: z.uuid(),
 	workVersion: z.number().int().positive(),
 	contractVersion: contractVersionSchema.optional(),
 	outcomeText: z.string().min(1).max(2000),
+	evidenceRefs: evidenceRefsSchema.optional(),
 };
 // Declarations are retained in laneResult metadata; landed commits are verified separately.
 const proof = {
@@ -19,7 +21,6 @@ const proof = {
 		.string()
 		.regex(/^[a-f0-9]{40}$/)
 		.optional(),
-	evidenceRefs: z.array(z.string().trim().min(1).max(2000)).max(30).optional(),
 };
 const repositoryProof = {
 	repositoryProof: z
@@ -54,21 +55,21 @@ const checkEvidence = z.union([
 ]);
 const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 	z.strictObject({
-		...fence,
+		...commonFields,
 		...proof,
 		...repositoryProof,
 		...existingCommits,
 		outcome: z.literal("completed"),
 	}),
 	z.strictObject({
-		...fence,
+		...commonFields,
 		...proof,
 		outcome: z.literal("incomplete"),
 		remaining: z.string().min(1).max(1800),
 	}),
 	// The change is on main, but its result could not be confirmed.
 	z.strictObject({
-		...fence,
+		...commonFields,
 		...proof,
 		...repositoryProof,
 		...existingCommits,
@@ -76,7 +77,7 @@ const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 		unverified: z.string().min(1).max(1800),
 	}),
 	z.strictObject({
-		...fence,
+		...commonFields,
 		outcome: z.literal("waiting_on_user"),
 		interactionId: z.uuid(),
 		requestVersion: z.number().int().positive(),
@@ -84,12 +85,12 @@ const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 		userId: z.string().min(1).max(300),
 	}),
 	z.strictObject({
-		...fence,
+		...commonFields,
 		outcome: z.literal("blocked"),
 		blocked: WorkRunBlockSchema,
 	}),
 	z.strictObject({
-		...fence,
+		...commonFields,
 		outcome: z.literal("deferred"),
 		reason: z.string().min(1).max(1800),
 		until: z.iso.datetime().optional(),
@@ -99,7 +100,7 @@ const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 	// A review step's result is a verdict on the original Work, not a run outcome.
 	z
 		.strictObject({
-			...fence,
+			...commonFields,
 			outcome: z.literal("review_verdict"),
 			verdict: z.enum(["pass", "fail", "cannot_judge"]),
 			// pass: what was checked. fail: the unmet parts of the contract.
@@ -115,10 +116,6 @@ const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 			blocked: WorkRunBlockSchema.optional(),
 			// The result version the brief names; a verdict on another version is none.
 			coversVersion: z.string().trim().min(1).max(1000).optional(),
-			evidenceRefs: z
-				.array(z.string().trim().min(1).max(2000))
-				.max(30)
-				.optional(),
 		})
 		.refine(
 			(result) => result.verdict === "pass" || result.findings?.length !== 0,
@@ -129,7 +126,7 @@ const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 			},
 		),
 	z.strictObject({
-		...fence,
+		...commonFields,
 		outcome: z.literal("already_satisfied"),
 		// Retain older receipts so one missing approval cannot stop the whole dispatcher.
 		ciApprovalId: z.uuid().optional(),
@@ -303,6 +300,20 @@ function parseResult(
 	);
 	const own = variant?.properties;
 	if (!own) return laneResultDeclarationSchema.parse(record);
+	if (outcome !== "review_verdict") {
+		const { evidence, evidenceRefs, ...rest } = record as Record<
+			string,
+			unknown
+		>;
+		if (evidence != null) {
+			// Outside a review, agents sometimes send links under the older name.
+			const alias = evidenceRefsSchema.safeParse(
+				typeof evidence === "string" ? [evidence] : evidence,
+			);
+			if (alias.success)
+				record = { ...rest, evidenceRefs: evidenceRefs ?? alias.data };
+		}
+	}
 	const ignored: string[] = [];
 	const fields = Object.entries(record)
 		.filter(([key, field]) => {
