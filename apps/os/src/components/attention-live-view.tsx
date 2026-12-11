@@ -4,6 +4,8 @@ import {
 	ATTENTION_COPY,
 	attentionCopy,
 	attentionSourceLabel,
+	lastStepLabel,
+	RUNNING_QUIET_AFTER_MS,
 } from "@tedix/api-contract/utils/attention-copy";
 import { useEffect, useState } from "react";
 import {
@@ -165,6 +167,18 @@ function LiveCard({
 					</time>{" "}
 					· {attentionStatus(card, now)}
 				</Text>
+				{card.column === "moving" && card.source !== "interaction" && (
+					<div className="flex flex-wrap items-center gap-2">
+						<Text role="label" tone="secondary">
+							{age === null
+								? ATTENTION_COPY.heartbeatUnknown
+								: lastStepLabel(age)}
+						</Text>
+						{(age === null || age > RUNNING_QUIET_AFTER_MS) && (
+							<Badge variant="warning">{ATTENTION_COPY.quiet}</Badge>
+						)}
+					</div>
+				)}
 				<Text key={card.note} className="attention-note" tone="secondary">
 					{card.note}
 				</Text>

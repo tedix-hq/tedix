@@ -50,6 +50,9 @@ export const ATTENTION_COPY = {
 	ready: "Ready for someone",
 	heartbeatStale: "Heartbeat stale",
 	heartbeatReceived: "Heartbeat received",
+	lastStepAgo: "last step {{minutes}} min ago",
+	lastStepJustNow: "last step under 1 min ago",
+	quiet: "Quiet",
 	recentLanes: "Last 2 hours · {{count}} runners",
 	sparkline: "Activity sparkline",
 	noRecentActivity: "No reported activity in the last two hours.",
@@ -161,6 +164,15 @@ export function attentionCopy(
 }
 
 export const LOCAL_SESSION_INACTIVE_AFTER_MS = 5 * 60_000;
+/** A running row with no step or heartbeat for longer than this is flagged Quiet. */
+export const RUNNING_QUIET_AFTER_MS = 10 * 60_000;
+
+export function lastStepLabel(ageMs: number): string {
+	const minutes = Math.floor(Math.max(0, ageMs) / 60_000);
+	return minutes < 1
+		? ATTENTION_COPY.lastStepJustNow
+		: attentionCopy("lastStepAgo", { minutes });
+}
 
 function heartbeatAgeMs(heartbeatAt: string | null, now: Date): number {
 	const at =
