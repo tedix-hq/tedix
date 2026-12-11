@@ -1,4 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
+import {
+	modelsDevModelIdForApiKey,
+	modelsDevProviderFor,
+	modelsDevProviderForOrigin,
+} from "@tedix/api-contract/utils/models-dev";
 import { normalizeModelsDev } from "./models-dev-sync";
 
 const provider = (id: string, count = 5) => ({
@@ -25,18 +30,48 @@ const provider = (id: string, count = 5) => ({
 const body = {
 	anthropic: provider("anthropic"),
 	openai: provider("openai"),
+	azure: provider("azure"),
 	"amazon-bedrock": provider("bedrock"),
 	openrouter: provider("openrouter"),
-	google: provider("google"),
+	"cloudflare-workers-ai": provider("@cf/example/model"),
+	google: provider("gemini"),
+	"google-vertex": provider("vertex"),
 };
 
 describe("models.dev normalization", () => {
-	it("keeps every listed provider with whole micro-USD prices and reasoning efforts", () => {
+	it("keeps models from supported providers with prices and token limits", () => {
 		const rows = normalizeModelsDev(body);
-		expect(rows).toHaveLength(25);
-		expect(rows.find((r) => r.provider === "aws-bedrock")).toBeDefined();
-		expect(rows.find((r) => r.provider === "google")).toBeDefined();
-		expect(rows[1]?.toolCall).toBe(false);
+		expect(rows).toHaveLength(40);
+		expect(rows).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					provider: "aws-bedrock",
+					modelId: "bedrock-0",
+				}),
+				expect.objectContaining({
+					provider: "azure-openai",
+					modelId: "azure-0",
+				}),
+				expect.objectContaining({ provider: "google", modelId: "gemini-0" }),
+				expect.objectContaining({
+					provider: "google-vertex",
+					modelId: "vertex-0",
+				}),
+				expect.objectContaining({
+					provider: modelsDevProviderFor({
+						apiKey: {
+							vendor: "workers-ai",
+							accountId: "fictional",
+							secretRef: "TEST_KEY",
+						},
+					}),
+					modelId: "@cf/example/model-0",
+					contextTokens: 200000,
+					inputMicrousdPerMillion: 35000,
+					outputMicrousdPerMillion: 15_000_000,
+				}),
+			]),
+		);
 		expect(rows[0]).toMatchObject({
 			provider: "anthropic",
 			imageInput: true,
@@ -49,6 +84,31 @@ describe("models.dev normalization", () => {
 			cacheWriteMicrousdPerMillion: null,
 			reasoningEfforts: '["low","high"]',
 		});
+	});
+
+	it("uses an Azure deployment's configured base model only for that deployment", () => {
+		const key = {
+			vendor: "azure-openai" as const,
+			deployment: "editor-chat",
+			baseModel: "azure-0",
+			secretRef: "TEST_KEY",
+		};
+		const rows = normalizeModelsDev(body);
+		const provider = modelsDevProviderFor({ apiKey: key });
+		expect(provider).toBe(
+			modelsDevProviderForOrigin("https://example.openai.azure.com"),
+		);
+		const modelId = modelsDevModelIdForApiKey(key, "editor-chat");
+		expect(
+			rows.find((row) => row.provider === provider && row.modelId === modelId),
+		).toMatchObject({ modelId: "azure-0", inputMicrousdPerMillion: 35000 });
+		expect(modelsDevModelIdForApiKey(key, "azure-1")).toBe("azure-1");
+		expect(
+			modelsDevModelIdForApiKey(
+				{ ...key, baseModel: undefined },
+				"editor-chat",
+			),
+		).toBe("editor-chat");
 	});
 
 	it("refuses a body that would empty a provider's list", () => {

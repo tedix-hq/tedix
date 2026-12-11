@@ -31,8 +31,12 @@ import {
 	bedrockExecutionRegion,
 	normalizeBedrockModel,
 	readProviderExecutionIdentity,
-	VENDOR_KEY_ORIGINS,
 } from "@tedix/api-contract/schemas/provider-execution";
+import { modelsDevModelIdForApiKey } from "@tedix/api-contract/utils/models-dev";
+import {
+	azureKeyResource,
+	providerKeyId,
+} from "@tedix/api-contract/utils/runner-providers";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { DbClient } from "@tedix/db/client";
 import {
@@ -48,6 +52,7 @@ import {
 import { WEB_SEARCH_COST_SOURCE } from "@tedix/api-contract/schemas/web-search";
 import type { NewTediCallCost } from "@tedix/db/schema/tedis";
 import { getProviderExecutionsByIds } from "@tedix/db/queries/provider-executions";
+import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import type { ProviderExecutionAttemptRow } from "@tedix/db/schema/provider-executions";
 import { listVoiceProviderUsageByGatewayLogIds } from "@tedix/db/queries/billing/provider-usage";
 import { getBillingReservationTokenEstimates } from "@tedix/db/queries/billing/reservations";
@@ -788,6 +793,10 @@ async function ingestGateway(
 	const executionMap = new Map(
 		executions.map((execution) => [execution.id, execution]),
 	);
+	const azureKeys = new Map<
+		string,
+		Awaited<ReturnType<typeof getOrganizationProviders>>[string]["apiKey"]
+	>();
 	for (const [index, body] of pages.entries()) {
 		const page = index + 1;
 		const rows = body.result ?? [];
@@ -960,8 +969,8 @@ async function ingestGateway(
 					},
 					pricing!.usage,
 				);
-			// An organization's own Anthropic, OpenAI, Google, Azure or Bedrock key with no
-			// governed rate is priced from models.dev (Azure lists OpenAI's prices),
+			// An organization's own Anthropic, OpenAI, Azure or Bedrock key with no
+			// governed rate is priced from its own models.dev catalog,
 			// else the Gateway's own estimate of the call.
 			if (
 				identity &&
@@ -973,17 +982,27 @@ async function ingestGateway(
 					execution.provider === "azure-openai" ||
 					execution.provider === "aws-bedrock")
 			) {
-				const estimate = await estimateModelsDevCost(
-					db,
-					{
-						providerOrigin:
-							execution.provider === "azure-openai"
-								? VENDOR_KEY_ORIGINS.openai
-								: (execution.providerOrigin ?? ""),
-						modelId: execution.requestModel,
-					},
-					pricing!.usage,
-				).catch(() => null);
+				const estimate = await (async () => {
+					let modelId = execution.requestModel;
+					if (execution.provider === "azure-openai") {
+						const orgId = execution.organizationId;
+						if (!azureKeys.has(orgId)) {
+							const providers = await getOrganizationProviders(db, orgId);
+							azureKeys.set(
+								orgId,
+								providers[providerKeyId("azure-openai")]?.apiKey,
+							);
+						}
+						const key = azureKeys.get(orgId);
+						if (azureKeyResource(key?.endpoint) === execution.providerResource)
+							modelId = modelsDevModelIdForApiKey(key, modelId);
+					}
+					return estimateModelsDevCost(
+						db,
+						{ providerOrigin: execution.providerOrigin ?? "", modelId },
+						pricing!.usage,
+					);
+				})().catch(() => null);
 				const reported =
 					typeof row.cost === "number" &&
 					Number.isFinite(row.cost) &&

@@ -24,6 +24,7 @@ import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
 import {
 	formatContextTokens,
 	isModelsDevRetired,
+	modelsDevModelIdForApiKey,
 	modelsDevProviderFor,
 } from "@tedix/api-contract/utils/models-dev";
 import {
@@ -2190,6 +2191,11 @@ function ModelsTab({
 	const [newModel, setNewModel] = useState("");
 	const catalogById = new Map(catalog.map((m) => [m.modelId, m]));
 	const catalogProvider = catalog[0]?.provider ?? "";
+	const key = provider.apiKey;
+	const deployment =
+		key?.vendor === "azure-openai" ? key.deployment : undefined;
+	const catalogModelFor = (slug: string) =>
+		catalogById.get(modelsDevModelIdForApiKey(key, slug));
 	const reported = new Set(live?.liveModels.map((m) => m.id) ?? []);
 	// Models the policy lists, then models runners report, then the rest of the
 	// models.dev list. A model a gateway reports that none of them know still gets a row.
@@ -2197,6 +2203,7 @@ function ModelsTab({
 	const slugs = [
 		...new Set([
 			...Object.keys(provider.models),
+			...(deployment ? [deployment] : []),
 			...reported,
 			...(provider.kind === "gateway" ? [] : catalog.map((m) => m.modelId)),
 		]),
@@ -2206,7 +2213,7 @@ function ModelsTab({
 		? slugs.filter(
 				(slug) =>
 					slug.toLowerCase().includes(needle) ||
-					catalogById.get(slug)?.name.toLowerCase().includes(needle),
+					catalogModelFor(slug)?.name.toLowerCase().includes(needle),
 			)
 		: slugs;
 	const visible = matching.slice(0, shown);
@@ -2385,10 +2392,19 @@ function ModelsTab({
 								key={slug}
 								providerName={provider.name}
 								slug={slug}
-								info={catalogById.get(slug)}
+								info={catalogModelFor(slug)}
 								retired={
 									slug in provider.models &&
-									isModelsDevRetired(catalog, catalogProvider, slug)
+									// An Azure deployment named by the organization is not a
+									// models.dev id unless its base model is set.
+									(key?.vendor !== "azure-openai" ||
+										slug !== deployment ||
+										Boolean(key.baseModel)) &&
+									isModelsDevRetired(
+										catalog,
+										catalogProvider,
+										modelsDevModelIdForApiKey(key, slug),
+									)
 								}
 								model={provider.models[slug] ?? {}}
 								reported={reported.has(slug)}

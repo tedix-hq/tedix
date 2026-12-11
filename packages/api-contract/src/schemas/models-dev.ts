@@ -4,9 +4,12 @@ import * as z from "zod";
 export const MODELS_DEV_PROVIDER_IDS = [
 	"anthropic",
 	"openai",
+	"azure-openai",
 	"aws-bedrock",
 	"openrouter",
+	"workers-ai",
 	"google",
+	"google-vertex",
 ] as const;
 export const ModelsDevProviderIdSchema = z.enum(MODELS_DEV_PROVIDER_IDS);
 export type ModelsDevProviderId = z.infer<typeof ModelsDevProviderIdSchema>;
@@ -15,9 +18,12 @@ export type ModelsDevProviderId = z.infer<typeof ModelsDevProviderIdSchema>;
 export const MODELS_DEV_SOURCE_KEYS: Record<ModelsDevProviderId, string> = {
 	anthropic: "anthropic",
 	openai: "openai",
+	"azure-openai": "azure",
 	"aws-bedrock": "amazon-bedrock",
 	openrouter: "openrouter",
+	"workers-ai": "cloudflare-workers-ai",
 	google: "google",
+	"google-vertex": "google-vertex",
 };
 
 const priceSchema = z.number().nonnegative().nullable();

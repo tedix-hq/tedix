@@ -34,9 +34,17 @@ export type ProviderKeyTest = {
 };
 
 type Field = {
-	key: "region" | "endpoint" | "deployment" | "accountId" | "id" | "secret";
+	key:
+		| "region"
+		| "endpoint"
+		| "deployment"
+		| "baseModel"
+		| "accountId"
+		| "id"
+		| "secret";
 	label: string;
 	placeholder?: string;
+	optional?: boolean;
 	secret?: boolean;
 };
 
@@ -45,7 +53,12 @@ const VENDOR_FIELDS: Record<ApiKeyVendor, Field[]> = {
 	"aws-bedrock": [
 		{ key: "id", label: "Access key id", placeholder: "AKIA…" },
 		{ key: "secret", label: "Secret access key", secret: true },
-		{ key: "region", label: "Region", placeholder: "us-east-1" },
+		{
+			key: "region",
+			label: "Region",
+			placeholder: "us-east-1",
+			optional: true,
+		},
 	],
 	anthropic: [
 		{ key: "secret", label: "API key", placeholder: "sk-ant-…", secret: true },
@@ -60,6 +73,12 @@ const VENDOR_FIELDS: Record<ApiKeyVendor, Field[]> = {
 			placeholder: "https://example.openai.azure.com",
 		},
 		{ key: "deployment", label: "Deployment", placeholder: "gpt-4o-mini" },
+		{
+			key: "baseModel",
+			label: "Base model ID (optional)",
+			placeholder: "Enter if different from the deployment name",
+			optional: true,
+		},
 		{ key: "secret", label: "API key", secret: true },
 	],
 	"workers-ai": [
@@ -120,9 +139,7 @@ export function ProviderKeyDialog({
 		)
 			.toString()
 			.trim();
-	const complete = fields.every(
-		(field) => value(field.key) || field.key === "region",
-	);
+	const complete = fields.every((field) => field.optional || value(field.key));
 	const close = (next: boolean) => {
 		if (!next) {
 			setValues({});
@@ -163,6 +180,7 @@ export function ProviderKeyDialog({
 								? {
 										endpoint: value("endpoint"),
 										deployment: value("deployment"),
+										baseModel: value("baseModel") || undefined,
 									}
 								: {}),
 							...(activeVendor === "workers-ai"

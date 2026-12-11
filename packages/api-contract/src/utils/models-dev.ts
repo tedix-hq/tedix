@@ -2,22 +2,26 @@ import type {
 	ModelsDevModel,
 	ModelsDevProviderId,
 } from "../schemas/models-dev";
-import type { RunnerProvider } from "../schemas/runner-policy";
+import type {
+	RunnerProvider,
+	RunnerProviderApiKey,
+} from "../schemas/runner-policy";
 
 /** Price-list and vendor names that read a models.dev provider's models. */
 const NAME_TO_MODELS_DEV: Record<string, ModelsDevProviderId> = {
 	anthropic: "anthropic",
 	openai: "openai",
+	azure: "azure-openai",
+	"azure-openai": "azure-openai",
 	"aws-bedrock": "aws-bedrock",
 	openrouter: "openrouter",
+	"workers-ai": "workers-ai",
+	cloudflare: "workers-ai",
 	google: "google",
+	"google-vertex": "google-vertex",
 };
 
-/**
- * The models.dev provider a provider instance lists models from, or null when
- * models.dev has no list for it (for example Azure deployments, which are
- * named by the organization).
- */
+/** The models.dev catalog to use for a configured provider. */
 export function modelsDevProviderFor(
 	provider: Pick<
 		RunnerProvider,
@@ -36,13 +40,25 @@ export function modelsDevProviderFor(
 		...(provider.chatProviders ?? []),
 	];
 	for (const candidate of candidates) {
-		const found = candidate ? NAME_TO_MODELS_DEV[candidate] : undefined;
-		if (found) return found;
+		if (candidate && Object.hasOwn(NAME_TO_MODELS_DEV, candidate))
+			return NAME_TO_MODELS_DEV[candidate]!;
 	}
 	return null;
 }
 
-/** The models.dev provider behind a vendor endpoint's origin, when models.dev lists that vendor. */
+/** Look up an Azure deployment by its configured base model. */
+export function modelsDevModelIdForApiKey(
+	key:
+		| Pick<RunnerProviderApiKey, "vendor" | "deployment" | "baseModel">
+		| undefined,
+	modelId: string,
+): string {
+	return key?.vendor === "azure-openai" && key.deployment === modelId
+		? (key.baseModel ?? modelId)
+		: modelId;
+}
+
+/** Match supported providers by their upstream endpoint. */
 export function modelsDevProviderForOrigin(
 	origin: string,
 ): ModelsDevProviderId | null {
@@ -54,7 +70,10 @@ export function modelsDevProviderForOrigin(
 	}
 	if (host === "api.anthropic.com") return "anthropic";
 	if (host === "api.openai.com") return "openai";
+	if (host.endsWith(".openai.azure.com")) return "azure-openai";
 	if (host === "generativelanguage.googleapis.com") return "google";
+	if (/^(?:[a-z0-9-]+-)?aiplatform\.googleapis\.com$/.test(host))
+		return "google-vertex";
 	if (host === "openrouter.ai" || host.endsWith(".openrouter.ai"))
 		return "openrouter";
 	if (

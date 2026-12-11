@@ -9402,6 +9402,11 @@
 													"minLength": 1,
 													"maxLength": 200
 												},
+												"baseModel": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 200
+												},
 												"accountId": {
 													"type": "string",
 													"pattern": "^[A-Za-z0-9]{1,64}$"

@@ -759,6 +759,8 @@ export const RunnerProviderApiKeySchema = z
 		endpoint: httpsUrlSchema.optional(),
 		/** Azure OpenAI deployment name. */
 		deployment: z.string().trim().min(1).max(200).optional(),
+		/** models.dev model id when an Azure deployment has a custom name. */
+		baseModel: z.string().trim().min(1).max(200).optional(),
 		/**
 		 * Cloudflare account of a Workers AI token, or the AWS account a Bedrock
 		 * key belongs to (found by the key test).
