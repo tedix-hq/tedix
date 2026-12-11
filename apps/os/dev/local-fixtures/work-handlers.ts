@@ -1019,6 +1019,11 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			evidenceNextCursor: null,
 		};
 	},
+	"workItems/matchRules": (input: { id: string }) => ({
+		workItemId: input.id,
+		checked: 0,
+		rules: [],
+	}),
 	"workItems/getReadiness": (input: { id: string }) => ({
 		workItemId: input.id,
 		state: "ready" as const,

@@ -38,6 +38,7 @@ import { WorkItemCommentComposer } from "@/components/work-item-comment-composer
 import { WorkHandInSendBack } from "@/components/work-hand-in-send-back";
 import { WorkItemEscalatedReviewDecision } from "@/components/work-item-escalated-review";
 import { WorkItemRunSection } from "@/components/work-item-run-section";
+import { WorkItemRulesSection } from "@/components/work-item-rules-section";
 import { WorkItemSpecificationEditor } from "@/components/work-item-specification-editor";
 import { WorkItemOwnerEditor } from "@/components/work-item-owner-editor";
 import { OS_COPY } from "@/shared/os-copy";
@@ -1724,6 +1725,7 @@ export function WorkItemPage({
 				key={`${item.id}:${item.version}`}
 				item={item}
 			/>
+			<WorkItemRulesSection itemId={item.id} />
 			{item.disposition === "completed" ? (
 				<WorkRecordedOutcome
 					attempt={latestAttempt}
