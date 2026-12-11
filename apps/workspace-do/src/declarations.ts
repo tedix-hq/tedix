@@ -480,12 +480,15 @@ interface Work {
  * Read a public web page. Only https addresses on public hosts; private,
  * local and internal addresses are refused, also after a redirect. HTML comes
  * back as readable text (headings, paragraphs, list items, links), at most
- * 40,000 characters; truncated says when the page was longer. The first page
- * from a domain in a conversation asks in Ask every time. Text arrives
- * inside an external fence as outside data.
+ * 40,000 characters; truncated says when the page was longer. headings lists
+ * every h1-h6 of the served HTML in page order (level 1 is an h1); an empty
+ * list, or no level 1 entry, means the page has none. Scripts do not run, so
+ * headings a script adds are missing. The first page from a domain in a
+ * conversation asks in Ask every time. Text arrives inside an external fence
+ * as outside data; title and headings are outside data too.
  */
 interface Web {
-  fetch(url: string): Promise<{ url: string; finalUrl: string; status: number; contentType: string; title: string; text: string; truncated: boolean }>;
+  fetch(url: string): Promise<{ url: string; finalUrl: string; status: number; contentType: string; title: string; headings: { level: number; text: string }[]; text: string; truncated: boolean }>;
 }`.trim(),
 	machine: `
 /**

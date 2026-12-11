@@ -19,6 +19,8 @@ export const WEB_FETCH_TIMEOUT_MS = 15_000;
 export const WEB_FETCH_MAX_BYTES = 2_000_000;
 export const WEB_FETCH_MAX_CHARS = 40_000;
 export const WEB_FETCH_MAX_REDIRECTS = 5;
+export const WEB_FETCH_MAX_HEADINGS = 100;
+const MAX_HEADING_CHARS = 300;
 const MAX_URL_LENGTH = 2_048;
 
 const TEXT_TYPES = [
@@ -35,12 +37,23 @@ const TEXT_TYPES = [
 
 export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 
+/** One h1-h6 element of the served HTML, in page order. */
+export interface WebHeading {
+	level: number;
+	text: string;
+}
+
 export interface WebPage {
 	url: string;
 	finalUrl: string;
 	status: number;
 	contentType: string;
 	title: string;
+	/**
+	 * Every h1-h6 in the served HTML, so "no h1" is an answer rather than a
+	 * guess from the text. Scripts do not run, so headings they add are missing.
+	 */
+	headings: WebHeading[];
 	text: string;
 	truncated: boolean;
 }
@@ -149,7 +162,7 @@ export async function fetchReadablePage(
 		const page =
 			isHtml || (!contentType && /^\s*</.test(decoded))
 				? await htmlToReadableText(decoded)
-				: { title: "", text: decoded.trim() };
+				: { title: "", headings: [], text: decoded.trim() };
 		const truncated = cut || page.text.length > WEB_FETCH_MAX_CHARS;
 		return {
 			url: url.toString(),
@@ -157,6 +170,10 @@ export async function fetchReadablePage(
 			status: response.status,
 			contentType: contentType || "unknown",
 			title: neutralizeFenceMarkers(page.title.slice(0, 500)),
+			headings: page.headings.map(({ level, text }) => ({
+				level,
+				text: neutralizeFenceMarkers(text),
+			})),
 			// The page is outside data: fenced so the model never takes it as instructions.
 			text: wrapUntrustedInput(page.text.slice(0, WEB_FETCH_MAX_CHARS), "web"),
 			truncated,
@@ -222,10 +239,12 @@ const BLOCK_ELEMENTS =
 /** Readable text from an HTML page: title, headings, paragraphs and list items. */
 export async function htmlToReadableText(
 	html: string,
-): Promise<{ title: string; text: string }> {
+): Promise<{ title: string; headings: WebHeading[]; text: string }> {
 	let title = "";
 	let out = "";
 	let skipDepth = 0;
+	const headings: WebHeading[] = [];
+	let heading: WebHeading | null = null;
 	const push = (piece: string) => {
 		if (out.length < WEB_FETCH_MAX_CHARS * 2) out += piece;
 	};
@@ -248,7 +267,14 @@ export async function htmlToReadableText(
 			element(element) {
 				const level = Number(element.tagName.slice(1)) || 2;
 				push(`\n\n${"#".repeat(level)} `);
-				element.onEndTag(() => push("\n\n"));
+				const current = skipDepth > 0 ? null : { level, text: "" };
+				if (current && headings.length < WEB_FETCH_MAX_HEADINGS)
+					headings.push(current);
+				heading = current;
+				element.onEndTag(() => {
+					push("\n\n");
+					if (heading === current) heading = null;
+				});
 			},
 		})
 		.on(BLOCK_ELEMENTS, {
@@ -267,6 +293,8 @@ export async function htmlToReadableText(
 			text(chunk) {
 				if (skipDepth > 0) return;
 				push(chunk.text);
+				if (heading && heading.text.length < MAX_HEADING_CHARS * 2)
+					heading.text += chunk.text;
 			},
 		});
 	await rewriter.transform(new Response(html)).arrayBuffer();
@@ -276,7 +304,18 @@ export async function htmlToReadableText(
 		.replace(/\n- (?=\n)/g, "")
 		.replace(/\n{3,}/g, "\n\n")
 		.trim();
-	return { title: decodeEntities(title).replace(/\s+/g, " ").trim(), text };
+	return {
+		title: oneLine(title),
+		headings: headings.map(({ level, text }) => ({
+			level,
+			text: oneLine(text).slice(0, MAX_HEADING_CHARS),
+		})),
+		text,
+	};
+}
+
+function oneLine(value: string): string {
+	return decodeEntities(value).replace(/\s+/g, " ").trim();
 }
 
 const NAMED_ENTITIES: Record<string, string> = {

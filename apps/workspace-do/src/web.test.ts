@@ -106,6 +106,7 @@ describe("fetchReadablePage", () => {
 		});
 		const page = await fetchReadablePage("https://example.com/", { fetchFn });
 		expect(page.title).toBe("Example & Co");
+		expect(page.headings).toEqual([{ level: 1, text: "Prices" }]);
 		expect(page.status).toBe(200);
 		expect(page.contentType).toBe("text/html");
 		expect(page.text.startsWith("<<<external_web>>>")).toBe(true);
@@ -200,6 +201,25 @@ describe("fetchReadablePage", () => {
 				timeoutMs: 20,
 			}),
 		).rejects.toThrow("did not answer within");
+	});
+
+	test("lists headings in page order and none for a page without them", async () => {
+		const page = await htmlToReadableText(
+			`<title>Docs</title><svg><h1>Logo</h1></svg><h2>Intro <em>&amp; setup</em></h2><h1><img alt="Brand"></h1><h3>
+				Next
+			</h3>`,
+		);
+		expect(page.headings).toEqual([
+			{ level: 2, text: "Intro & setup" },
+			{ level: 1, text: "" },
+			{ level: 3, text: "Next" },
+		]);
+		// example.com today: a title and paragraphs, but no heading.
+		const plain = await htmlToReadableText(
+			"<html><head><title>Example Domain</title></head><body><div><p>This domain is for use in documentation examples.</p></div></body></html>",
+		);
+		expect(plain.title).toBe("Example Domain");
+		expect(plain.headings).toEqual([]);
 	});
 
 	test("a page cannot close the fence around its text", async () => {
