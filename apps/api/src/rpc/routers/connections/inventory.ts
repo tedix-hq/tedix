@@ -179,6 +179,35 @@ export function foldDefaultAccounts<T extends InventoryAccount>(
 	});
 }
 
+/**
+ * How long this isolate remembers that Descope stores no token for one
+ * account and app. One page asks for the overview several times within
+ * seconds, and each ask would repeat the same lookup for every app. Kept short
+ * because a person who connects the app right after a miss is shown it as not
+ * connected until this passes.
+ */
+const MISSING_TOKEN_MEMORY_MS = 15_000;
+const MISSING_TOKEN_MEMORY_LIMIT = 2_000;
+const missingTokenUntil = new Map<string, number>();
+
+function rememberedMissingToken(key: string, now: number): boolean {
+	const until = missingTokenUntil.get(key);
+	if (until === undefined) return false;
+	if (until > now) return true;
+	missingTokenUntil.delete(key);
+	return false;
+}
+
+function rememberMissingToken(key: string, now: number): void {
+	if (missingTokenUntil.size >= MISSING_TOKEN_MEMORY_LIMIT) {
+		for (const [entry, until] of missingTokenUntil)
+			if (until <= now) missingTokenUntil.delete(entry);
+		if (missingTokenUntil.size >= MISSING_TOKEN_MEMORY_LIMIT)
+			missingTokenUntil.clear();
+	}
+	missingTokenUntil.set(key, now + MISSING_TOKEN_MEMORY_MS);
+}
+
 /** Deliberately return metadata only. Provider outages are never evidence of absence. */
 export function summarizeCredential(
 	response: CredentialResponse,
@@ -311,8 +340,14 @@ export async function readConnectionsOverview(
 				};
 				let timer: ReturnType<typeof setTimeout> | undefined;
 				let token: CredentialResponse["data"];
+				const missKey =
+					scope === "user"
+						? `user:${userId}:${provider.appId}`
+						: `tenant:${org?.descopeTenantId}:${provider.appId}`;
 				try {
-					if (scope === "user" || org?.descopeTenantId) {
+					if (rememberedMissingToken(missKey, Date.now())) {
+						credential = { state: "missing", expiresAt: null, scopes: [] };
+					} else if (scope === "user" || org?.descopeTenantId) {
 						const operation =
 							scope === "user"
 								? client.management.outboundApplication.fetchToken(
@@ -341,6 +376,8 @@ export async function readConnectionsOverview(
 							scope === "user",
 						);
 						if (credential.state === "present") token = response.data;
+						else if (credential.state === "missing" && !response.ok)
+							rememberMissingToken(missKey, Date.now());
 					}
 				} catch {
 					console.warn("[connections] Credential inspection unavailable");

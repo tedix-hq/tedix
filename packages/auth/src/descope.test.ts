@@ -62,6 +62,26 @@ describe("Descope SDK transport", () => {
 		});
 		expect(JSON.stringify(fields)).not.toContain("private-secret");
 	});
+
+	it("leaves a missing stored token to the caller without an error log", async () => {
+		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+		installTransport(
+			async () =>
+				new Response(JSON.stringify({ errorCode: "E151103" }), {
+					status: 401,
+				}),
+		);
+		const result = await createDescopeClient(
+			env,
+		).management.outboundApplication.fetchToken(
+			"provider-example",
+			"user-example",
+			undefined,
+			{ forceRefresh: false },
+		);
+		expect(result.error?.errorCode).toBe("E151103");
+		expect(errorLog).not.toHaveBeenCalled();
+	});
 });
 
 describe("Descope mutation results", () => {

@@ -45,9 +45,11 @@ let cachedKey: string | null = null;
 const DESCOPE_PROVIDER_ERROR_CODE = /^E[0-9]{6}$/;
 
 /**
- * Token Vault reads answer 404 when no token is stored for that app and
- * tenant or user. Callers in ./connections.ts map it to "not connected", so it
- * is an ordinary answer, not an error. Every other 404 still logs.
+ * Token Vault reads answer 404, or 401 E151103, when no token is stored for
+ * that app and tenant or user. The caller decides what the answer means
+ * (./connections.ts and the connections inventory treat E151103 as "not
+ * connected" for personal lookups), so it is not logged as an SDK error.
+ * Every other 401 or 404, such as a rejected management key, still logs.
  */
 const TOKEN_VAULT_READ_PATHS = new Set([
 	"/v1/mgmt/outbound/app/tenant/token",
@@ -56,13 +58,12 @@ const TOKEN_VAULT_READ_PATHS = new Set([
 	"/v1/mgmt/outbound/app/user/token/latest",
 ]);
 
-function isExpectedDescopeMiss(
-	request: { path?: unknown },
-	response: Response,
-): boolean {
+function isExpectedDescopeMiss(fields: Record<string, unknown>): boolean {
 	return (
-		response.status === 404 &&
-		TOKEN_VAULT_READ_PATHS.has(safeDescopePath(request.path) ?? "")
+		typeof fields.path === "string" &&
+		TOKEN_VAULT_READ_PATHS.has(fields.path) &&
+		(fields.status === 404 ||
+			(fields.status === 401 && fields.providerErrorCode === "E151103"))
 	);
 }
 
@@ -216,11 +217,9 @@ export function createDescopeClient(
 			beforeRequest: [(request) => ({ ...request, disableRetry: true })],
 			afterRequest: async (request, response) => {
 				if (!response || response.ok) return;
-				if (isExpectedDescopeMiss(request, response)) return;
-				console.error(
-					"[Descope] SDK error",
-					await descopeHttpErrorFields(request, response),
-				);
+				const fields = await descopeHttpErrorFields(request, response);
+				if (isExpectedDescopeMiss(fields)) return;
+				console.error("[Descope] SDK error", fields);
 			},
 		},
 		fetch: ((input, init) =>
