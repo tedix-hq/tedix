@@ -24,10 +24,12 @@ export function memoryUsage(): string {
 	return `tedix memory domains [--json]
 tedix memory health [--json]
 tedix memory revisions [--limit <1–100>] [--json]
+tedix memory expertise "<topic>" [--json]
 
 domains lists the organization's memory domains.
 health shows the findings from Brain, including counts and sample facts.
-revisions lists recorded organization memory changes, newest first (default limit 20).`;
+revisions lists recorded organization memory changes, newest first (default limit 20).
+expertise finds people and tedis who may know about a topic and shows why they matched.`;
 }
 
 function oneLine(text: string): string {

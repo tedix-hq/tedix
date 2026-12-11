@@ -38,7 +38,7 @@ export function callGatewayTool(
 	);
 }
 
-async function runGatewayCode(
+export async function runGatewayCode(
 	client: GatewayProjectionClient,
 	source: string,
 ): Promise<unknown> {
