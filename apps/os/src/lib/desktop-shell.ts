@@ -283,7 +283,9 @@ export type PanelLink =
 	| "devin-app"
 	| "opencode-app"
 	| "install-claude-code"
-	| "install-codex";
+	| "install-codex"
+	| "install-cursor"
+	| "install-devin";
 
 /** The subset of the app's panel API the settings pages call. */
 export interface DesktopShellApi {

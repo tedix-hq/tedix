@@ -42,9 +42,12 @@ to install software from identified developers.
    and return to Tedix. The app can reuse an existing Tedix CLI sign-in on
    this Mac. If you enable local tasks, Tedix guides you through any
    additional permissions needed for the selected organization.
-4. Tedix lists the apps it found on your Mac. Add Tedix to the ones you use,
-   or choose **Open Tedix**. Tedix opens a sign-in page when an app needs
-   one. If you install or open an app now, Tedix finds it when you come back.
+4. Tedix lists the agent apps it knows in one list: Claude, ChatGPT and
+   Codex, Devin, OpenCode, Cursor, and an optional app that runs several
+   agents side by side. Apps found on your Mac come first. Connect the ones you use, or choose **Continue** without any.
+   Apps that are not installed show **Get** to open their download page.
+   Tedix opens a sign-in page when an app needs one. If you install or open
+   an app now, Tedix finds it when you come back.
 
 If something stops working, choose **Check this Mac** in the menu bar menu,
 the Tedix menu or Settings → General. Tedix checks its command-line tool,
@@ -82,7 +85,8 @@ provider, Tedix uses the Mac app when its coding tool is ready.
 - **Devin and OpenCode.** Choose **Connect** and finish browser sign-in.
   Tedix checks the connection after sign-in. Choose **Check connection** to
   check an app you already connected.
-- **T3 runner.** Choose **Connect** on the T3 row. Tedix adds its
+- **T3 row (optional).** One app that runs several agents side by side.
+  You don't need it to use Tedix. Choose **Connect** on the T3 row. Tedix adds its
   MCP server to the app's settings, opens the app when needed, and checks that
   at least one agent inside it is ready.
 - **Shared team credentials.** When a supported password manager command-line

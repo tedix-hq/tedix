@@ -49,6 +49,7 @@ import { Text } from "@/components/kumo/text";
 import { cn } from "@/lib/utils";
 import {
 	type DesktopShellApi,
+	type PanelLink,
 	type PanelState,
 	type SessionProject,
 	desktopShell,
@@ -75,7 +76,6 @@ import {
 	runningTaskSummary,
 	sessionTools,
 	setupDetails,
-	summarizeRunnerProblem,
 	tasksStopped,
 	tasksToggleCommand,
 	tedixAccountSummary,
@@ -342,17 +342,22 @@ function PanelItem({
 
 function PanelGroup({
 	title,
+	description,
 	children,
 }: {
 	title?: string;
+	description?: string;
 	children: React.ReactNode;
 }) {
 	return (
 		<div className="grid gap-3">
 			{title ? (
-				<Text as="h3" role="section" weight="medium">
-					{title}
-				</Text>
+				<div className="grid gap-0.5">
+					<Text as="h3" role="section" weight="medium">
+						{title}
+					</Text>
+					{description ? <Text tone="secondary">{description}</Text> : null}
+				</div>
 			) : null}
 			<SettingsRows>{children}</SettingsRows>
 		</div>
@@ -1269,16 +1274,60 @@ function ThisMacBody({
 /* ------------------------------------------------------------------ */
 /* Agents                                                              */
 
+/**
+ * Every agent app in one list with the same layout. Apps found on this Mac
+ * come first; the multi-agent app is one optional choice.
+ */
 const AGENT_APPS = [
-	["t3", "T3"],
-	["chatgpt", "ChatGPT"],
-	["claude", "Claude"],
-	["cursor", "Cursor"],
-	["antigravity", "Antigravity"],
-	["devin", "Devin"],
-	["opencode", "OpenCode"],
-] as const;
-type AgentApp = (typeof AGENT_APPS)[number][0];
+	{
+		app: "claude",
+		title: "Claude",
+		what: "Anthropic’s Claude Code for coding and the Claude app for chat.",
+		install: "install-claude",
+	},
+	{
+		app: "chatgpt",
+		title: "ChatGPT and Codex",
+		what: "OpenAI’s Codex for coding and the ChatGPT app for chat.",
+		install: "install-codex",
+	},
+	{
+		app: "devin",
+		title: "Devin",
+		what: "Cognition’s coding agent.",
+		install: "install-devin",
+	},
+	{
+		app: "opencode",
+		title: "OpenCode",
+		what: "Open-source coding agent that works with many AI models.",
+		install: "install-opencode",
+	},
+	{
+		app: "cursor",
+		title: "Cursor",
+		what: "Code editor with a built-in coding agent.",
+		install: "install-cursor",
+	},
+	{
+		app: "antigravity",
+		title: "Antigravity",
+		what: "Google’s agent coding app.",
+		install: undefined,
+	},
+	{
+		app: "t3",
+		title: "T3",
+		what: "Optional: one app that runs several agents (Claude, Codex, OpenCode) side by side.",
+		install: "install-t3",
+	},
+] as const satisfies readonly {
+	app: string;
+	title: string;
+	what: string;
+	install: PanelLink | undefined;
+}[];
+type AgentApp = (typeof AGENT_APPS)[number]["app"];
 
 interface AgentRowModel {
 	key: string;
@@ -1558,6 +1607,8 @@ function AgentsBody({
 	api: DesktopShellApi;
 }) {
 	const { groups, loose } = agentRows(state, api);
+	const isFound = (app: AgentApp) =>
+		Boolean(groups.get(app)?.length || state.setup.desktopApps[app]);
 	const organizations = state.setup.organizationProfiles;
 	return (
 		<>
@@ -1598,56 +1649,90 @@ function AgentsBody({
 					</SettingsRow>
 				</PanelGroup>
 			)}
-			<T3SetupChecklist api={api} state={state} />
-			<SettingsDisclosure label="Connect more apps">
-				{AGENT_APPS.map(([app, title]) => {
-					const items = groups.get(app) ?? [];
-					if (!items.length) return null;
-					const groupTitle =
-						app === "t3" ? (state.setup.t3Name ?? title) : title;
+			{[
+				...AGENT_APPS.filter(({ app }) => isFound(app)),
+				...AGENT_APPS.filter(({ app }) => !isFound(app)),
+			].map(({ app, title, what, install }) => {
+				const items = groups.get(app) ?? [];
+				const name = app === "t3" ? (state.setup.t3Name ?? title) : title;
+				if (!items.length) {
+					const desktop = state.setup.desktopApps[app];
+					if (!desktop && !install) return null;
 					return (
-						<PanelGroup key={app} title={groupTitle}>
-							{items.map((row) => (
-								<SettingsRow
-									className={cn(
-										"sm:items-start",
-										(row.image || row.icon) &&
-											"sm:grid-cols-[2.25rem_minmax(12rem,1fr)_minmax(0,auto)]",
-									)}
-									description={
-										<div className={toneClass(row.tone)}>
-											{row.lines}
-											{row.below}
-										</div>
-									}
-									icon={
-										row.image ? (
-											<img
-												alt=""
-												className="size-5 rounded-md object-contain"
-												src={row.image}
-											/>
-										) : row.icon ? (
-											<row.icon size={18} />
-										) : undefined
-									}
-									title={row.title}
-								>
-									<span className="flex flex-wrap items-center justify-end gap-1.5">
-										{row.controls}
-									</span>
-								</SettingsRow>
-							))}
+						<PanelGroup description={what} key={app} title={name}>
+							<SettingsRow
+								description={
+									desktop
+										? `Open ${name} and sign in. Tedix finds it when you come back.`
+										: state.setup.looking
+											? "Checking…"
+											: "Not installed"
+								}
+								icon={
+									state.setup.appIcons?.[app] ? (
+										<img
+											alt=""
+											className="size-5 rounded-md object-contain"
+											src={state.setup.appIcons[app]}
+										/>
+									) : (
+										<Terminal size={18} />
+									)
+								}
+								title={desktop ? "Found" : "Not installed"}
+							>
+								{desktop ? (
+									<Button
+										onClick={() =>
+											void api.open(
+												app === "chatgpt" ? "chatgpt-app" : `${app}-app`,
+											)
+										}
+										size="sm"
+										variant="outline"
+									>
+										Open {app === "chatgpt" ? "ChatGPT" : name}
+									</Button>
+								) : install && !state.setup.looking ? (
+									<Button
+										onClick={() => void api.open(install)}
+										size="sm"
+										variant="outline"
+									>
+										Get {app === "chatgpt" ? "Codex" : name}
+									</Button>
+								) : null}
+							</SettingsRow>
 						</PanelGroup>
 					);
-				})}
-				{loose.length ? (
-					<PanelGroup title="Other agents">
-						{loose.map((row) => (
+				}
+				return (
+					<PanelGroup description={what} key={app} title={name}>
+						{items.map((row) => (
 							<SettingsRow
-								className="items-start sm:items-start"
-								description={row.lines}
-								icon={row.icon ? <row.icon size={18} /> : undefined}
+								className={cn(
+									"sm:items-start",
+									(row.image || row.icon) &&
+										"sm:grid-cols-[2.25rem_minmax(12rem,1fr)_minmax(0,auto)]",
+								)}
+								description={
+									<div className={toneClass(row.tone)}>
+										{row.lines}
+										{row.below}
+									</div>
+								}
+								icon={
+									row.image ? (
+										<img
+											alt=""
+											className="size-5 rounded-md object-contain"
+											src={row.image}
+										/>
+									) : row.icon ? (
+										<row.icon size={18} />
+									) : undefined
+								}
+								key={row.key}
 								title={row.title}
 							>
 								<span className="flex flex-wrap items-center justify-end gap-1.5">
@@ -1656,306 +1741,121 @@ function AgentsBody({
 							</SettingsRow>
 						))}
 					</PanelGroup>
-				) : null}
-				{(state.setup.vaults ?? []).some((vault) => vault.found) ? (
-					<PanelGroup title="Shared sign-ins">
-						{(state.setup.vaults ?? [])
-							.filter((vault) => vault.found)
-							.map((vault) => {
-								const stepKey = `vault:${vault.id}`;
-								const ran = state.setup.steps[stepKey];
-								return (
-									<SettingsRow
-										className="items-start sm:items-start"
-										description={
+				);
+			})}
+			{loose.length ? (
+				<PanelGroup title="Other agents">
+					{loose.map((row) => (
+						<SettingsRow
+							className="items-start sm:items-start"
+							description={row.lines}
+							icon={row.icon ? <row.icon size={18} /> : undefined}
+							title={row.title}
+						>
+							<span className="flex flex-wrap items-center justify-end gap-1.5">
+								{row.controls}
+							</span>
+						</SettingsRow>
+					))}
+				</PanelGroup>
+			) : null}
+			{(state.setup.vaults ?? []).some((vault) => vault.found) ? (
+				<PanelGroup title="Shared sign-ins">
+					{(state.setup.vaults ?? [])
+						.filter((vault) => vault.found)
+						.map((vault) => {
+							const stepKey = `vault:${vault.id}`;
+							const ran = state.setup.steps[stepKey];
+							return (
+								<SettingsRow
+									className="items-start sm:items-start"
+									description={
+										<div>
 											<div>
-												<div>
-													{ran?.working ? (
-														<span className="inline-flex items-center gap-1.5">
-															<Loader size="sm" />
-															{ran.working}
-														</span>
-													) : vault.signedIn ? (
-														`Signed in${vault.account ? ` as ${vault.account}` : ""}. Shared team credentials are ready.`
-													) : (
-														"Sign in through your browser so Tedix can load shared team credentials."
-													)}
-												</div>
-												<FailNote
+												{ran?.working ? (
+													<span className="inline-flex items-center gap-1.5">
+														<Loader size="sm" />
+														{ran.working}
+													</span>
+												) : vault.signedIn ? (
+													`Signed in${vault.account ? ` as ${vault.account}` : ""}. Shared team credentials are ready.`
+												) : (
+													"Sign in through your browser so Tedix can load shared team credentials."
+												)}
+											</div>
+											<FailNote
+												api={api}
+												details={ran?.details}
+												error={ran?.error}
+												retry={{
+													type: "setup",
+													action: "vault-sign-in",
+													id: vault.id,
+												}}
+											/>
+										</div>
+									}
+									icon={<ShieldCheck size={18} />}
+									key={vault.id}
+									title={vault.name}
+								>
+									<span className="flex flex-wrap items-center justify-end gap-1.5">
+										{ran?.working ? (
+											<>
+												{ran.address?.startsWith("https://") ? (
+													<PanelButton
+														api={api}
+														desc={{
+															label: "Open sign-in again",
+															kind: "plain",
+															command: {
+																type: "setup",
+																action: "open-sign-in",
+																id: stepKey,
+															},
+															key: `${stepKey}:open`,
+														}}
+													/>
+												) : null}
+												<CancelButton
 													api={api}
-													details={ran?.details}
-													error={ran?.error}
-													retry={{
+													command={{
+														type: "setup",
+														action: "cancel",
+														id: stepKey,
+													}}
+												/>
+											</>
+										) : vault.signedIn ? (
+											<ReadyMark label="Connected" />
+										) : (
+											<PanelButton
+												api={api}
+												desc={{
+													label: "Sign in",
+													kind: "plain",
+													command: {
 														type: "setup",
 														action: "vault-sign-in",
 														id: vault.id,
-													}}
-												/>
-											</div>
-										}
-										icon={<ShieldCheck size={18} />}
-										key={vault.id}
-										title={vault.name}
-									>
-										<span className="flex flex-wrap items-center justify-end gap-1.5">
-											{ran?.working ? (
-												<>
-													{ran.address?.startsWith("https://") ? (
-														<PanelButton
-															api={api}
-															desc={{
-																label: "Open sign-in again",
-																kind: "plain",
-																command: {
-																	type: "setup",
-																	action: "open-sign-in",
-																	id: stepKey,
-																},
-																key: `${stepKey}:open`,
-															}}
-														/>
-													) : null}
-													<CancelButton
-														api={api}
-														command={{
-															type: "setup",
-															action: "cancel",
-															id: stepKey,
-														}}
-													/>
-												</>
-											) : vault.signedIn ? (
-												<ReadyMark label="Connected" />
-											) : (
-												<PanelButton
-													api={api}
-													desc={{
-														label: "Sign in",
-														kind: "plain",
-														command: {
-															type: "setup",
-															action: "vault-sign-in",
-															id: vault.id,
-														},
-														pending: "Signing in…",
-														key: `${stepKey}:signin`,
-													}}
-												/>
-											)}
-										</span>
-									</SettingsRow>
-								);
-							})}
-					</PanelGroup>
-				) : null}
-				{!state.setup.desktopApps.opencode &&
-				!state.setup.tools.some(
-					(tool) => tool.id === "opencode" && tool.found !== "absent",
-				) ? (
-					<PanelGroup title="Add apps">
-						<SettingsRow
-							description="Coding agent with shared organization models and credentials."
-							icon={<Code size={18} />}
-							title="OpenCode"
-						>
-							<Button
-								onClick={() => void api.open("install-opencode")}
-								size="sm"
-								variant="outline"
-							>
-								Get OpenCode
-							</Button>
-						</SettingsRow>
-					</PanelGroup>
-				) : null}
-				{!groups.size && !loose.length ? (
-					<PanelGroup title="Agents">
-						<SettingsRow
-							description="An agent is a coding tool on this Mac that Tedix can hand code tasks to. Tedix works for everything else without one. Install Claude Code or Codex and it shows up here."
-							icon={<Terminal size={18} />}
-							title="None found"
-						>
-							<span className="flex flex-wrap justify-end gap-1.5">
-								<Button
-									onClick={() => void api.open("install-claude-code")}
-									size="sm"
-									variant="outline"
-								>
-									Get Claude Code
-								</Button>
-								<Button
-									onClick={() => void api.open("install-codex")}
-									size="sm"
-									variant="outline"
-								>
-									Get Codex
-								</Button>
-							</span>
-						</SettingsRow>
-					</PanelGroup>
-				) : null}
-			</SettingsDisclosure>
+													},
+													pending: "Signing in…",
+													key: `${stepKey}:signin`,
+												}}
+											/>
+										)}
+									</span>
+								</SettingsRow>
+							);
+						})}
+				</PanelGroup>
+			) : null}
 		</>
 	);
 }
 
 /* ------------------------------------------------------------------ */
 /* The sections Settings shows only inside the Tedix desktop app.       */
-
-function T3SetupChecklist({
-	api,
-	state,
-}: {
-	api: DesktopShellApi;
-	state: PanelState;
-}) {
-	const name = state.setup.t3Name ?? "T3";
-	const tool = state.setup.tools.find((entry) => entry.id === "t3");
-	const installed = Boolean(
-		state.setup.desktopApps["t3"] || tool?.found === "found",
-	);
-	const connection =
-		tool?.found === "found" ? toolView(state, tool, "connection") : undefined;
-	const runner = tool && runnerFor(state, tool);
-	const enrollment = tool && state.setup.steps[`run:${tool.executor}`];
-	const tasks = tool && runner?.enabled ? toolView(state, tool) : undefined;
-	const enableTasks = tool && tasksToggleCommand(state, tool, true);
-	const active = Boolean(
-		tool &&
-		state.status.activeTasks.some((task) => task.executor === tool.executor),
-	);
-	const taskReady = tasks?.ready && !state.app.paused && !runner?.problem;
-	let taskSummary = connection?.ready
-		? `Allow Tedix to send tasks to ${name} on this Mac.`
-		: `Connect ${name} first.`;
-	let taskAction: PanelActionDesc | undefined;
-	if (enrollment?.approval) {
-		taskSummary = "Waiting for approval.";
-		if (tool && enrollment.address?.startsWith("https://")) {
-			taskAction = {
-				label: "Open approval",
-				kind: "plain",
-				command: {
-					type: "setup",
-					action: "open-sign-in",
-					id: `run:${tool.executor}`,
-				},
-				key: "approve-t3",
-			};
-		}
-	} else if (enrollment?.working) {
-		taskSummary = enrollment.working;
-	} else if (runner?.enabled && state.app.paused) {
-		taskSummary = "Tasks are paused on this Mac.";
-	} else if (runner?.enabled && runner.problem) {
-		taskSummary = summarizeRunnerProblem(runner.problem);
-	} else if (taskReady) {
-		taskSummary = active ? "Working on a task." : "Ready to receive tasks.";
-	} else if (runner?.enabled) {
-		taskSummary = tasks?.sub || "Checking the connection…";
-	} else if (!enrollment?.error && connection?.ready && enableTasks) {
-		taskAction = {
-			label: "Enable tasks",
-			kind: "plain",
-			command: enableTasks,
-			pending: "Enabling tasks…",
-			key: "enable-t3",
-		};
-	}
-	return (
-		<PanelGroup title={`Set up ${name} on this Mac`}>
-			<SettingsRow
-				title={`Install ${name}`}
-				description={
-					installed
-						? undefined
-						: "Open the downloaded installer, then drag the app to Applications."
-				}
-			>
-				{installed ? (
-					<ReadyMark label="Installed" />
-				) : state.setup.looking ? (
-					<Text role="label" tone="secondary">
-						Checking…
-					</Text>
-				) : (
-					<span className="flex flex-wrap justify-end gap-1.5">
-						<PanelButton api={api} desc={checkAgainDesc("Check again")} />
-						<PanelButton
-							api={api}
-							desc={{
-								label: `Download ${name}`,
-								kind: "primary",
-								command: { type: "open", link: "install-t3" },
-								key: "download-t3",
-							}}
-						/>
-					</span>
-				)}
-			</SettingsRow>
-			<SettingsRow
-				title={`Connect ${name} to Tedix`}
-				description={
-					<>
-						<div>
-							{connection?.working ||
-								connection?.sub ||
-								(connection?.ready
-									? `Use this connection with the agents you open in ${name}.`
-									: `Open ${name} and set up at least one provider, such as Claude or Codex.`)}
-						</div>
-						<FailNote
-							api={api}
-							error={connection?.error}
-							retry={connection?.retry}
-							details={connection?.details}
-						/>
-					</>
-				}
-			>
-				{connection?.ready ? (
-					<ReadyMark label="Connected" />
-				) : connection?.action ? (
-					<PanelButton api={api} desc={connection.action} />
-				) : installed &&
-				  !connection?.working &&
-				  state.setup.desktopApps["t3"] ? (
-					<PanelButton
-						api={api}
-						desc={{
-							label: `Open ${name}`,
-							kind: "plain",
-							command: { type: "open", link: "t3-app" },
-							key: "open-t3",
-						}}
-					/>
-				) : null}
-			</SettingsRow>
-			<SettingsRow
-				title="Run tasks on this Mac"
-				description={
-					<>
-						<div>{taskSummary}</div>
-						{!enrollment?.approval && (
-							<FailNote
-								api={api}
-								error={enrollment?.error}
-								retry={enableTasks}
-								details={enrollment?.details}
-							/>
-						)}
-					</>
-				}
-			>
-				{taskAction ? (
-					<PanelButton api={api} desc={taskAction} />
-				) : taskReady && !enrollment?.approval && !enrollment?.working ? (
-					<ReadyMark label={active ? "Working" : "Ready"} />
-				) : null}
-			</SettingsRow>
-		</PanelGroup>
-	);
-}
 
 /** Local settings are available only through the Desktop bridge. */
 export function DesktopSettingsSections({

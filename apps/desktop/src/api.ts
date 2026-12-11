@@ -95,7 +95,9 @@ export type PanelLink =
 	| "devin-app"
 	| "opencode-app"
 	| "install-claude-code"
-	| "install-codex";
+	| "install-codex"
+	| "install-cursor"
+	| "install-devin";
 
 /** The only functions the app's own windows can call; the Tedix OS page gets none. */
 export interface PanelApi {

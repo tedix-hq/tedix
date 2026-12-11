@@ -1,4 +1,6 @@
-import type { PanelApi, PanelState } from "./api";
+import type { PanelApi, PanelLink, PanelState } from "./api";
+import type { DesktopApp } from "./harness-target";
+import type { ToolRow } from "./setup";
 import { icon, type IconName } from "./icons";
 import {
 	CHATGPT_CHAT_SUB,
@@ -11,7 +13,6 @@ import {
 	nextFix,
 	onButtonsChange,
 	openAgentApp,
-	runnerFor,
 	TOOL_APPS,
 	TOOL_ICONS,
 	toolView,
@@ -33,7 +34,6 @@ const position = (id: StepId) => STEPS.findIndex(([step]) => step === id);
 let state: PanelState | undefined;
 let current: StepId | undefined;
 let drawn: StepId | undefined;
-let optionalAppsOpen = false;
 
 type Child = Node | string | false | undefined;
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -76,7 +76,12 @@ function row(view: {
 	/** The app's own icon, in place of the drawing. */
 	image?: string;
 	title: string;
+	/** Found, Not installed: beside the title. */
+	status?: string;
+	/** What the app is, in one plain line. */
 	sub: string;
+	/** Where the connection stands now, under the line above. */
+	note?: string;
 	control?: Child;
 	working?: string;
 	failed?: string;
@@ -101,8 +106,15 @@ function row(view: {
 		el(
 			"div",
 			"text",
-			el("div", "title", view.title),
-			el("div", "sub", view.working ?? view.sub),
+			el(
+				"div",
+				"title",
+				view.title,
+				view.status && el("span", "status", view.status),
+			),
+			view.sub && el("div", "sub", view.sub),
+			(view.working ?? view.note) &&
+				el("div", "sub note", view.working ?? view.note),
 		),
 		el(
 			"div",
@@ -163,97 +175,69 @@ const back = () => {
 const appIcon = () =>
 	Object.assign(el("img"), { src: "assets/icon.png", alt: "" });
 
-function t3Rows(now: PanelState, name: string): HTMLElement[] {
-	const tool = foundTools(now).find((entry) => entry.id === "t3");
-	const desktop = now.setup.desktopApps["t3"];
-	const installed = desktop || tool?.found === "found";
-	const found = tool?.found === "found" ? tool : undefined;
-	const connection = found && toolView(now, found, "connection");
-	const runner = found && runnerFor(now, found);
-	const tasks = found && toolView(now, found);
-	const enrollment = found && now.setup.steps[`run:${found.executor}`];
-	const busy = Boolean(enrollment?.working || enrollment?.approval);
-	const ready = Boolean(tasks?.ready && !now.app.paused && !busy);
-	const enable = () => act("run-tasks", "t3");
-	const open = () => void tedixShell.open("t3-app");
-	const taskAction = busy
-		? tasks?.action
-		: connection?.ready && !runner?.enabled && !enrollment?.error
-			? button("Enable tasks", "primary", enable)
-			: undefined;
-	const taskSummary = busy
-		? enrollment?.working || "Waiting for approval."
-		: !connection?.ready
-			? `Connect ${name} first.`
-			: now.app.paused && runner?.enabled
-				? "Tasks are paused on this Mac."
-				: runner?.enabled
-					? ready
-						? "This Mac is ready to receive tasks."
-						: tasks?.sub || "Checking…"
-					: "Allow Tedix to send tasks to this Mac.";
+type AgentApp = Exclude<DesktopApp, "t3"> | "t3";
 
-	return [
-		row({
-			key: "t3-install",
-			icon: "window",
-			image: now.setup.appIcons?.["t3"],
-			title: `Get ${name}`,
-			sub: installed
-				? ""
-				: now.setup.looking
-					? "Looking for the app on this Mac…"
-					: "Open the installer and drag the app to Applications.",
-			control: installed
-				? done("Installed")
-				: now.setup.looking
-					? undefined
-					: el(
-							"span",
-							"controls",
-							checkAgain(),
-							button(
-								`Download ${name}`,
-								"primary",
-								() => void tedixShell.open("install-t3"),
-							),
-						),
-		}),
-		row({
-			key: "t3-connect",
-			icon: "bubble",
-			title: `Connect ${name} to Tedix`,
-			sub: connection?.ready
-				? "One connection for the agents you use here."
-				: !installed
-					? `Install ${name} first.`
-					: connection?.sub || `Open ${name} and set up at least one agent.`,
-			control: connection?.ready
-				? done("Connected")
-				: (connection?.action ??
-					(desktop && !connection?.working
-						? button(`Open ${name}`, "plain", open)
-						: undefined)),
-			working: connection?.working,
-			failed: connection?.error,
-			details: connection?.details,
-			retry: connection?.retry,
-			cancel: connection?.cancel,
-		}),
-		row({
-			key: "t3-tasks",
-			icon: "laptop",
-			title: "Run tasks on this Mac",
-			sub: taskSummary,
-			control: ready ? done("Ready") : taskAction,
-			working: enrollment?.working,
-			failed: !busy ? enrollment?.error : undefined,
-			details: enrollment?.details,
-			retry: enrollment?.error ? enable : undefined,
-			cancel: busy ? tasks?.cancel : undefined,
-		}),
-	];
-}
+/**
+ * The agent apps the Connect apps step lists, in the same row layout. Found
+ * apps move to the top; the multi-agent app stays an optional choice.
+ */
+const AGENT_APPS: {
+	id: string;
+	app: AgentApp;
+	name: string;
+	what: string;
+	install?: PanelLink;
+}[] = [
+	{
+		id: "claude",
+		app: "claude",
+		name: "Claude",
+		what: "Anthropic’s Claude Code for coding and the Claude app for chat.",
+		install: "install-claude",
+	},
+	{
+		id: "codex",
+		app: "chatgpt",
+		name: "ChatGPT and Codex",
+		what: "OpenAI’s Codex for coding and the ChatGPT app for chat.",
+		install: "install-codex",
+	},
+	{
+		id: "devin",
+		app: "devin",
+		name: "Devin",
+		what: "Cognition’s coding agent.",
+		install: "install-devin",
+	},
+	{
+		id: "opencode",
+		app: "opencode",
+		name: "OpenCode",
+		what: "Open-source coding agent that works with many AI models.",
+		install: "install-opencode",
+	},
+	{
+		id: "cursor",
+		app: "cursor",
+		name: "Cursor",
+		what: "Code editor with a built-in coding agent.",
+		install: "install-cursor",
+	},
+	{
+		id: "antigravity",
+		app: "antigravity",
+		name: "Antigravity",
+		what: "Google’s agent coding app.",
+	},
+	{
+		id: "t3",
+		app: "t3",
+		// Shown with the configured name, `t3Name`.
+		name: "",
+		what: "Optional: one app that runs several agents (Claude, Codex, OpenCode) side by side.",
+		install: "install-t3",
+	},
+];
 
 const plural = (count: number, word: string) =>
 	`${count} ${word}${count === 1 ? "" : "s"}`;
@@ -272,9 +256,7 @@ function localScreen(now: PanelState): Screen {
 			control: server.models ? done("Found") : undefined,
 		}),
 	);
-	const agents = foundTools(now).filter(
-		(tool) => tool.found === "found" && tool.id !== "t3",
-	);
+	const agents = foundTools(now).filter((tool) => tool.found === "found");
 	const apps = agents.length
 		? agents.map((tool) => {
 				const named = namedAgentTool(tool);
@@ -287,7 +269,9 @@ function localScreen(now: PanelState): Screen {
 					icon: TOOL_ICONS[named.id] ?? "bubble",
 					image: appId && now.setup.appIcons?.[appId],
 					title: named.name,
-					sub: !local
+					status: "Found",
+					sub: AGENT_APPS.find((entry) => entry.id === named.id)?.what ?? "",
+					note: !local
 						? "Found on this Mac. Local workspace connection is not available for this app yet."
 						: configured
 							? "Local connection saved. Open the workspace and start a new Claude Code session to use it."
@@ -301,7 +285,7 @@ function localScreen(now: PanelState): Screen {
 								() => void tedixShell.localClaude(!configured),
 								Boolean(local?.working),
 							)
-						: !local && done("Found"),
+						: undefined,
 					working: local?.working,
 					failed: local?.error,
 				});
@@ -313,7 +297,7 @@ function localScreen(now: PanelState): Screen {
 					title: "No agent apps found yet",
 					sub: now.setup.looking
 						? "Looking…"
-						: "Apps such as Claude Code, Codex or Cursor show here once they are installed.",
+						: "Agent apps such as Claude Code, Codex, Devin, OpenCode or Cursor show here once they are installed.",
 				}),
 			];
 	return {
@@ -355,10 +339,6 @@ const checkAgainModels = () =>
 
 function screenFor(id: StepId, now: PanelState): Screen {
 	const { app, desktopApps } = now.setup;
-	const openTedix = {
-		label: "Open Tedix",
-		click: () => void tedixShell.action("close-setup"),
-	};
 
 	if (id === "welcome") {
 		const signIn = {
@@ -417,110 +397,176 @@ function screenFor(id: StepId, now: PanelState): Screen {
 		};
 	}
 
-	const rows = foundTools(now)
-		.filter((tool) => tool.id !== "t3" && tool.found === "found")
-		.map((tool) => {
-			const named = namedAgentTool(tool);
-			const view = toolView(now, named, "connection");
-			const appId = TOOL_APPS[named.id];
-			return row({
-				key: `tool:${named.id}`,
-				icon: TOOL_ICONS[named.id] ?? "bubble",
-				image: appId && now.setup.appIcons?.[appId],
-				title: named.name,
-				sub: [named.bothInstalled ? "Connects the desktop app." : "", view.sub]
-					.filter(Boolean)
-					.join(" "),
-				control:
-					view.ready ||
-					(!view.working && named.connection === "signed-in" && !view.action)
-						? el(
-								"span",
-								"controls",
-								view.ready && done("Connected"),
-								// A connected app can still have a step left, such as
-								// adding or allowing hooks: show it beside Connected.
-								(view.ready && view.action) || openAgentApp(now, named),
-							)
-						: view.action,
-				working: view.working,
-				failed: view.error,
-				details: view.details,
-				retry: view.retry,
-				cancel: view.cancel,
-			});
-		});
-	if (desktopApps.chatgpt)
-		rows.unshift(
-			row({
-				key: "chat:chatgpt",
-				icon: "bubble",
-				image: now.setup.appIcons?.chatgpt,
-				title: "ChatGPT (Chat)",
-				sub: CHATGPT_CHAT_SUB,
-				control: button("Open Plugins", "plain", () =>
-					tedixShell.open("chatgpt-plugins"),
-				),
-				below: chatgptChatSteps(),
-			}),
-		);
-	if (desktopApps.claude) {
-		const cowork = claudeCowork(now);
-		rows.unshift(
-			row({
-				key: "chat:claude",
-				icon: "bubble",
-				image: now.setup.appIcons?.claude,
-				title: "Claude (Cowork)",
-				sub: cowork.sub,
-				control: cowork.connected
+	const toolRow = (tool: ToolRow, what: string) => {
+		const named = namedAgentTool(tool);
+		const view = toolView(now, named, "connection");
+		const appId = TOOL_APPS[named.id];
+		return row({
+			key: `tool:${named.id}`,
+			icon: TOOL_ICONS[named.id] ?? "bubble",
+			image: appId && now.setup.appIcons?.[appId],
+			title: named.name,
+			status: view.ready ? undefined : "Found",
+			sub: what,
+			note: [named.bothInstalled ? "Connects the desktop app." : "", view.sub]
+				.filter(Boolean)
+				.join(" "),
+			control:
+				view.ready ||
+				(!view.working && named.connection === "signed-in" && !view.action)
 					? el(
 							"span",
 							"controls",
-							done("Connected"),
-							button("Open Claude", "quiet", () =>
-								tedixShell.open("claude-app"),
-							),
+							view.ready && done("Connected"),
+							// A connected app can still have a step left, such as
+							// adding or allowing hooks: show it beside Connected.
+							(view.ready && view.action) || openAgentApp(now, named),
 						)
-					: cowork.control,
-				working: cowork.working,
-				below: cowork.below,
-			}),
-		);
-	}
-	const t3Title = now.setup.t3Name || "T3";
-	for (const [app, id, name] of [
-		["claude", "claude", "Claude Code"],
-		["chatgpt", "codex", "ChatGPT"],
-		["cursor", "cursor", "Cursor"],
-		["antigravity", "antigravity", "Antigravity"],
-		["devin", "devin", "Devin"],
-		["opencode", "opencode", "OpenCode"],
-	] as const) {
-		if (
-			!desktopApps[app] ||
-			now.setup.tools.some((tool) => tool.id === id && tool.found === "found")
-		)
-			continue;
-		rows.push(
-			row({
-				key: `app:${app}`,
-				icon: "bubble",
-				image: now.setup.appIcons?.[app],
-				title: name,
-				sub:
-					app === "claude"
-						? "Open the Code tab in Claude once. Tedix finds it when you come back."
-						: `Open ${name} and sign in. Tedix finds it when you come back.`,
-				control: button(
-					`Open ${app === "claude" ? "Claude" : name}`,
-					"plain",
-					() => void tedixShell.open(`${app}-app`),
-				),
-			}),
-		);
-	}
-	for (const vault of (now.setup.vaults ?? []).filter((item) => item.found)) {
+					: view.action,
+			working: view.working,
+			failed: view.error,
+			details: view.details,
+			retry: view.retry,
+			cancel: view.cancel,
+		});
+	};
+	const found = (id: string) =>
+		foundTools(now).find((tool) => tool.id === id && tool.found === "found");
+	/** A desktop app is here but its coding tool is not set up yet. */
+	const openRow = (
+		app: AgentApp,
+		name: string,
+		what: string,
+		note: string,
+		label = `Open ${name}`,
+	) =>
+		row({
+			key: `app:${app}`,
+			icon: "bubble",
+			image: now.setup.appIcons?.[app],
+			title: name,
+			status: "Found",
+			sub: what,
+			note,
+			control: button(label, "plain", () => void tedixShell.open(`${app}-app`)),
+		});
+	const t3Name = now.setup.t3Name || "T3";
+	// One neutral list: every agent app in the same row layout. Apps found on
+	// this Mac come first; none is the required or primary path.
+	const apps = AGENT_APPS.map((entry) => {
+		const name = entry.id === "t3" ? t3Name : entry.name;
+		const what = entry.what;
+		const rows: HTMLElement[] = [];
+		if (entry.id === "claude") {
+			const code = found("claude");
+			if (code) rows.push(toolRow(code, what));
+			if (desktopApps.claude) {
+				const cowork = claudeCowork(now);
+				rows.push(
+					row({
+						key: "chat:claude",
+						icon: "bubble",
+						image: now.setup.appIcons?.claude,
+						title: "Claude (Cowork)",
+						status: cowork.connected ? undefined : "Found",
+						sub: "Chat and Cowork in the Claude desktop app.",
+						note: cowork.sub,
+						control: cowork.connected
+							? el(
+									"span",
+									"controls",
+									done("Connected"),
+									button("Open Claude", "quiet", () =>
+										tedixShell.open("claude-app"),
+									),
+								)
+							: cowork.control,
+						working: cowork.working,
+						below: cowork.below,
+					}),
+				);
+				if (!code)
+					rows.push(
+						openRow(
+							"claude",
+							"Claude Code",
+							what,
+							"Open the Code tab in Claude once. Tedix finds it when you come back.",
+							"Open Claude",
+						),
+					);
+			}
+		} else if (entry.id === "codex") {
+			const codex = found("codex");
+			if (codex) rows.push(toolRow(codex, what));
+			if (desktopApps.chatgpt) {
+				rows.push(
+					row({
+						key: "chat:chatgpt",
+						icon: "bubble",
+						image: now.setup.appIcons?.chatgpt,
+						title: "ChatGPT (Chat)",
+						status: "Found",
+						sub: "Chat in the ChatGPT desktop app.",
+						note: CHATGPT_CHAT_SUB,
+						control: button("Open Plugins", "plain", () =>
+							tedixShell.open("chatgpt-plugins"),
+						),
+						below: chatgptChatSteps(),
+					}),
+				);
+				if (!codex)
+					rows.push(
+						openRow(
+							"chatgpt",
+							"Codex",
+							what,
+							"Open ChatGPT and sign in. Tedix finds Codex when you come back.",
+							"Open ChatGPT",
+						),
+					);
+			}
+		} else {
+			const tool = found(entry.id);
+			if (tool) rows.push(toolRow(tool, what));
+			else if (desktopApps[entry.app])
+				rows.push(
+					openRow(
+						entry.app,
+						name,
+						what,
+						`Open ${name} and sign in. Tedix finds it when you come back.`,
+					),
+				);
+		}
+		const missing = !rows.length;
+		if (missing && entry.install)
+			rows.push(
+				row({
+					key: `install:${entry.id}`,
+					icon: TOOL_ICONS[entry.id] ?? "window",
+					image: now.setup.appIcons?.[entry.app],
+					title: name,
+					status: now.setup.looking ? "Looking…" : "Not installed",
+					sub: what,
+					control: now.setup.looking
+						? undefined
+						: button(
+								`Get ${entry.id === "codex" ? "Codex" : name}`,
+								"plain",
+								() => void tedixShell.open(entry.install!),
+							),
+				}),
+			);
+		return { found: !missing, rows };
+	});
+	const rows = [
+		...apps.filter((app) => app.found),
+		...apps.filter((app) => !app.found),
+	].flatMap((app) => app.rows);
+	const vaults = (now.setup.vaults ?? []).filter((item) => item.found);
+	if (vaults.length) rows.push(el("div", "group", "Shared sign-ins"));
+	for (const vault of vaults) {
 		const stepKey = `vault:${vault.id}`;
 		const ran = now.setup.steps[stepKey];
 		rows.push(
@@ -546,53 +592,12 @@ function screenFor(id: StepId, now: PanelState): Screen {
 			}),
 		);
 	}
-	if (
-		!desktopApps.opencode &&
-		!now.setup.tools.some(
-			(tool) => tool.id === "opencode" && tool.found !== "absent",
-		)
-	) {
-		rows.push(
-			row({
-				key: "install:opencode",
-				icon: "window",
-				title: "OpenCode",
-				sub: "Coding agent with shared organization models and credentials.",
-				control: button(
-					"Get OpenCode",
-					"plain",
-					() => void tedixShell.open("install-opencode"),
-				),
-			}),
-		);
-	}
-	if (!desktopApps.chatgpt && !desktopApps.claude && !now.setup.looking) {
-		for (const [id, name] of [
-			["chatgpt", "ChatGPT"],
-			["claude", "Claude"],
-		] as const) {
-			rows.push(
-				row({
-					key: `install:${id}`,
-					icon: "window",
-					title: name,
-					sub: "Opens the official download page in your browser.",
-					control: button(
-						`Get ${name}`,
-						"plain",
-						() => void tedixShell.open(`install-${id}`),
-					),
-				}),
-			);
-		}
-	}
 	// Only a real name: the sign-in may give the email address as the name.
 	const firstName = app.name.includes("@")
 		? ""
 		: app.name.trim().split(/\s+/)[0];
-	const looking = now.setup.looking;
 	// Check this Mac: the first thing to fix, once the apps were looked at.
-	if (rows.length && !looking) {
+	if (!now.setup.looking) {
 		const next = nextFix(now);
 		rows.push(
 			row({
@@ -610,23 +615,19 @@ function screenFor(id: StepId, now: PanelState): Screen {
 			}),
 		);
 	}
-	const summary = el("summary", "", "Other apps and credentials (optional)");
-	summary.dataset.key = "optional-apps";
-	const optional = el("details", "optional-apps", summary, ...rows);
-	optional.open = optionalAppsOpen;
-	optional.ontoggle = () => {
-		if (optional.isConnected) optionalAppsOpen = optional.open;
-	};
 	return {
-		headline: "Add Tedix to your apps",
+		headline: "Connect the agent apps you use",
 		sentence: el(
 			"span",
 			"",
 			firstName ? `Welcome, ${firstName}. ` : "",
-			`Use ${t3Title} to connect your agents in one place. You can connect individual apps later.`,
+			"Connect any agent apps you want Tedix to work with, or continue without one. You can add apps later in Settings > Agents.",
 		),
-		rows: [...t3Rows(now, t3Title), rows.length > 0 && optional],
-		primary: openTedix,
+		rows,
+		primary: {
+			label: "Continue",
+			click: () => void tedixShell.action("close-setup"),
+		},
 	};
 }
 
