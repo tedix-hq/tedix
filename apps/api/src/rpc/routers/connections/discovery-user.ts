@@ -771,7 +771,9 @@ export const getUserConnections = authedOs.getUserConnections
 	.handler(async ({ context }: { context: BaseContext }) => {
 		const orgId = requireOrgId(context);
 		const userId = context.user?.sub;
-		const client = getDescopeManagement(context.env, true);
+		// Without a sign-in provider (Tedix on this Mac) no account can be connected.
+		const client = getDescopeManagement(context.env);
+		if (!client) return { data: [] };
 		const [appsResponse, org, providers] = await Promise.all([
 			client.management.outboundApplication.loadAllApplications(),
 			getOrganizationById(context.db, orgId),

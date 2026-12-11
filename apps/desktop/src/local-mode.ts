@@ -139,11 +139,14 @@ async function showHome() {
 async function chooseFolder(): Promise<boolean> {
 	if (!window) return false;
 	const current = settings().localFolder;
+	// macOS shows the message, not the title, and would start in Downloads.
 	const { canceled, filePaths } = await dialog.showOpenDialog(window, {
 		title: "Choose a folder for Tedix on this Mac",
+		message:
+			"Choose the folder or repository that agents on this Mac work on. Its workspace and tasks stay on this Mac.",
 		buttonLabel: "Use folder",
 		properties: ["openDirectory", "createDirectory"],
-		...(current ? { defaultPath: current } : {}),
+		defaultPath: current ?? app.getPath("home"),
 	});
 	const folder = filePaths[0];
 	if (canceled || !folder) return false;
@@ -276,6 +279,8 @@ async function openWorkspace(cloudflare: DemoCloudflare | null) {
 	if (busy) return;
 	const folder = settings().localFolder;
 	if (!folder) {
+		// The first open asks for a folder on its own page, not a bare file panel.
+		if (!cloudflare) return void showHome();
 		if (await chooseFolder()) void openWorkspace(cloudflare);
 		return;
 	}

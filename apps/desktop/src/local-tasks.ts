@@ -29,6 +29,7 @@ const CLAUDE_TIMEOUT_MS = 30 * 60_000;
 const MODEL_TIMEOUT_MS = 10 * 60_000;
 const AGENT_TIMEOUT_MS = 30 * 60_000;
 const SUMMARY_LIMIT = 10_000;
+const LISTING_TIMEOUT_MS = 3_000;
 
 export type FolderWorkspace = {
 	workspaceId: string;
@@ -457,19 +458,35 @@ async function runOpenCode(
 	}
 }
 
+/**
+ * The prompt for a model that cannot open files, with the folder's top-level
+ * names. macOS holds a read of Downloads, Desktop or Documents until the
+ * person answers its privacy prompt, so the listing gives up after a moment
+ * and the task goes on without it.
+ */
+async function modelPrompt(folder: string, item: WorkItem): Promise<string> {
+	const names = await Promise.race([
+		readdir(folder).catch(() => null),
+		new Promise<null>((resolve) =>
+			setTimeout(resolve, LISTING_TIMEOUT_MS, null),
+		),
+	]);
+	const visible = names?.filter((name) => !name.startsWith(".")).slice(0, 100);
+	const listing = !visible
+		? ""
+		: visible.length
+			? ` Its top level holds: ${visible.join(", ")}.`
+			: " It looks empty.";
+	return `You help with a task posted in the Tedix workspace for the folder "${basename(folder)}" on this Mac. You cannot open files.${listing}\n\n${brief(item)}\n\nReply with the result for the person who posted the task.`;
+}
+
 async function runApiKey(
 	source: Extract<TaskSource, { provider: ApiKeyProvider }>,
 	folder: string,
 	item: WorkItem,
 	signal: AbortSignal,
 ): Promise<{ ok: boolean; text: string }> {
-	const names = (await readdir(folder).catch(() => []))
-		.filter((name) => !name.startsWith("."))
-		.slice(0, 100);
-	const listing = names.length
-		? `Its top level holds: ${names.join(", ")}.`
-		: "It looks empty.";
-	const content = `You help with a task posted in the Tedix workspace for the folder "${basename(folder)}" on this Mac. You cannot open files. ${listing}\n\n${brief(item)}\n\nReply with the result for the person who posted the task.`;
+	const content = await modelPrompt(folder, item);
 	const text = await askApiKeyModel(
 		source,
 		content.slice(0, 48_000),
@@ -484,13 +501,7 @@ async function runModel(
 	item: WorkItem,
 	signal: AbortSignal,
 ): Promise<{ ok: boolean; text: string }> {
-	const names = (await readdir(folder).catch(() => []))
-		.filter((name) => !name.startsWith("."))
-		.slice(0, 100);
-	const listing = names.length
-		? `Its top level holds: ${names.join(", ")}.`
-		: "It looks empty.";
-	const content = `You help with a task posted in the Tedix workspace for the folder "${basename(folder)}" on this Mac. You cannot open files. ${listing}\n\n${brief(item)}\n\nReply with the result for the person who posted the task.`;
+	const content = await modelPrompt(folder, item);
 	const text = await streamLocalModelReply(
 		{
 			provider: source.provider,
