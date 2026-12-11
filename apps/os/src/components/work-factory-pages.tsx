@@ -36,6 +36,7 @@ import {
 } from "@/components/work-item-comment-body";
 import { WorkItemCommentComposer } from "@/components/work-item-comment-composer";
 import { WorkHandInSendBack } from "@/components/work-hand-in-send-back";
+import { WorkItemEscalatedReviewDecision } from "@/components/work-item-escalated-review";
 import { WorkItemRunSection } from "@/components/work-item-run-section";
 import { WorkItemSpecificationEditor } from "@/components/work-item-specification-editor";
 import { WorkItemOwnerEditor } from "@/components/work-item-owner-editor";
@@ -614,6 +615,7 @@ function WorkItemStatusSummary({
 	acceptAction,
 	approvalAction,
 	completeAction,
+	escalatedReviewAction,
 	checkLine,
 	attemptState,
 	latestRunOutcome,
@@ -637,6 +639,7 @@ function WorkItemStatusSummary({
 	/** The item's open approval request; defaults to a link to the queue. */
 	approvalAction?: ReactNode;
 	completeAction?: ReactNode;
+	escalatedReviewAction?: ReactNode;
 	checkLine?: ReactNode;
 }) {
 	const owner = workOwnerName(
@@ -723,6 +726,7 @@ function WorkItemStatusSummary({
 				</Text>
 			) : null}
 			{completeAction}
+			{escalatedReviewAction}
 		</Surface>
 	);
 }
@@ -1665,6 +1669,14 @@ export function WorkItemPage({
 							itemId={item.id}
 							requiresNote={workCompletionNeedsCheckNote(item)}
 							handInVersion={awaitsApproval ? item.version : undefined}
+						/>
+					) : null
+				}
+				escalatedReviewAction={
+					detail.data?.canDecideEscalatedReview ? (
+						<WorkItemEscalatedReviewDecision
+							key={`${item.id}:${item.version}`}
+							itemId={item.id}
 						/>
 					) : null
 				}

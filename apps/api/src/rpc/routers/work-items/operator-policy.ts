@@ -3,6 +3,7 @@ import { WorkOperatorsSchema } from "@tedix/api-contract/schemas/work-specificat
 import { ProjectReviewRuleSchema } from "@tedix/api-contract/schemas/work-attention";
 import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import { awaitsEscalatedReviewDecision } from "@tedix/db/queries/work-items/hand-in";
 import type { Project } from "@tedix/db/schema/projects";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
@@ -47,6 +48,30 @@ export async function workItemOperatorAuthor(
 		ErrorCodes.FORBIDDEN,
 		`Work Item ${action} requires an owner/admin or a delegated project member operator`,
 	);
+}
+
+/** Advisory: the signed-in accountable owner may close or recheck after an escalated Check fails. */
+export async function canShowEscalatedReviewDecision(
+	context: BaseContext,
+	item: WorkItem,
+): Promise<boolean> {
+	if (
+		context.authType !== "user" ||
+		context.tediId ||
+		context.ownerHostSessionId ||
+		context.externalAgentPrincipalId ||
+		context.externalAgentSessionId ||
+		context.externalAgentClientRecordId ||
+		item.accountableOwnerType !== "user" ||
+		!awaitsEscalatedReviewDecision(item)
+	)
+		return false;
+	try {
+		const actor = await verifiedActiveWorkActor(context, item.orgId);
+		return actor.type === "user" && actor.id === item.accountableOwnerId;
+	} catch {
+		return false;
+	}
 }
 
 /** Advisory permission for the signed-in person's Work detail page. */

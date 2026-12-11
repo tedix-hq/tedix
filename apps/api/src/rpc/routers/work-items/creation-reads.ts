@@ -78,7 +78,10 @@ import { resolveWorkEvidenceRow } from "../../../services/work-evidence-resoluti
 import { readWorkListPage } from "../../../services/work-list-readiness";
 import { requireOrgId } from "../../org-scope";
 import { ErrorCodes, createError } from "../../orpc";
-import { canShowWorkItemCompletion } from "./operator-policy";
+import {
+	canShowEscalatedReviewDecision,
+	canShowWorkItemCompletion,
+} from "./operator-policy";
 import {
 	assertActiveWorkItemOwner,
 	assertOwnerSetLaneExecution,
@@ -634,6 +637,10 @@ export const getByIdProcedure = authOs.getById.handler(
 				context,
 				workItem,
 				project ?? null,
+			),
+			canDecideEscalatedReview: await canShowEscalatedReviewDecision(
+				context,
+				workItem,
 			),
 			project:
 				project && project.orgId === workItem.orgId
