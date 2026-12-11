@@ -15,6 +15,7 @@ import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
+import { SupportEscalate } from "@/components/support-escalate";
 import { absoluteTime } from "@/lib/time";
 
 export function SupportAttention() {
@@ -126,6 +127,14 @@ export function SupportAttention() {
 										Publish this answer to the reporter
 									</Button>
 								</>
+							) : null}
+							{staffTicket ? (
+								<SupportEscalate
+									ticketId={row.ticketId}
+									version={row.version}
+									escalationWorkItemId={staffTicket.escalationWorkItemId}
+									interactionId={staffTicket.interactionId}
+								/>
 							) : null}
 						</article>
 					);
