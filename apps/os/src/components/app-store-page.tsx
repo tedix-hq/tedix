@@ -1,3 +1,4 @@
+import { CatalogAdminActivity } from "@/components/catalog-admin-activity";
 import { formatCount } from "@/lib/format";
 import { LoadingArea } from "@/components/loading-area";
 import {
@@ -556,6 +557,7 @@ function CatalogDiagnostics() {
 				/>
 				<MetricItem label="With writes" value={formatCount(stats.withWrites)} />
 			</MetricGrid>
+			<CatalogAdminActivity />
 		</PageSection>
 	);
 }

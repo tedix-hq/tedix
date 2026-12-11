@@ -2123,6 +2123,12 @@ export const catalogStatsQueryOptions = () =>
 export const catalogHealthSummaryQueryOptions = () =>
 	osQuery.catalog.getHealthSummary.queryOptions({ input: {} });
 
+export const catalogRecentChangesQueryOptions = () =>
+	osQuery.catalog.getRecentChanges.queryOptions({ input: { limit: 20 } });
+
+export const catalogSyncLogsQueryOptions = () =>
+	osQuery.catalog.getSyncLogs.queryOptions({ input: { limit: 10 } });
+
 export const catalogAppDetailQueryOptions = (slug: string) =>
 	osQuery.catalog.getBySlug.queryOptions({ input: { slug } });
 
