@@ -33,24 +33,43 @@ const PLATFORM_OWNER = "_platform";
 const UNATTRIBUTED_OWNER = "_unattributed";
 const utf8 = new TextEncoder();
 
-// Drain in-flight requests on failure before replay removes its temporary files.
+/**
+ * Handle up to 16 objects at once, starting the next as soon as one finishes,
+ * and return results in input order. After a failure no new object starts;
+ * in-flight requests drain before the first error is thrown, so replay can
+ * still remove its temporary files safely.
+ */
 export async function mapLakeObjects<T, R>(
 	items: readonly T[],
 	handle: (item: T) => Promise<R>,
+	concurrency = 16,
 ): Promise<R[]> {
-	const results: R[] = [];
-	const batchSize = 16;
-	for (let i = 0; i < items.length; i += batchSize) {
-		const batch = await Promise.allSettled(
-			items.slice(i, i + batchSize).map(handle),
-		);
-		for (const result of batch) {
-			if (result.status === "rejected") throw result.reason;
-			results.push(result.value);
+	const results = new Array<R>(items.length);
+	let next = 0;
+	let failure: { reason: unknown } | undefined;
+	const worker = async () => {
+		while (!failure && next < items.length) {
+			const index = next++;
+			try {
+				results[index] = await handle(items[index]!);
+			} catch (reason) {
+				failure ??= { reason };
+			}
 		}
-	}
+	};
+	await Promise.all(
+		Array.from({ length: Math.min(concurrency, items.length) }, worker),
+	);
+	if (failure) throw failure.reason;
 	return results;
 }
+
+/** Elapsed milliseconds on a monotonic clock. */
+export const monotonicMs = () => performance.now();
+
+export type LakeLog = (line: string) => void;
+export const stderrLog: LakeLog = (line) =>
+	console.error(`[archive-lake] ${line}`);
 
 export interface ExportStore {
 	binding: string;
@@ -86,7 +105,13 @@ export interface ExportTableResult {
 	objects: number;
 	/** Rows exported per UTC day of each row's own time column. */
 	days: Record<string, number>;
-	stoppedBy: "done" | "page_budget";
+	stoppedBy: "done" | "page_budget" | "time_budget";
+	/** D1 pages read or journaled pages published in this run. */
+	pages: number;
+	elapsedMs: number;
+	/** Time spent in D1 page reads, and in R2 cursor and chunk writes. */
+	d1Ms: number;
+	writeMs: number;
 }
 
 function historyTable(name: string): HistoryTable {
@@ -163,30 +188,46 @@ export async function exportD1ToLake(params: {
 	bucket: Bucket;
 	/** Pages per table per run; the cursor resumes the rest next night. */
 	maxPages: number;
+	/**
+	 * Wall-clock budget for the whole export. Each database shares what is
+	 * left equally among its remaining tables; the cursor resumes the rest.
+	 */
+	timeBudgetMs?: number;
 	pauseMs?: number;
 	sleep?: (ms: number) => Promise<void>;
 	now?: () => Date;
+	clock?: () => number;
+	log?: LakeLog;
 }): Promise<ExportTableResult[]> {
 	const { main, logs, bucket } = params;
 	const sleep = params.sleep ?? ((ms: number) => Bun.sleep(ms));
 	const now = params.now ?? (() => new Date());
+	const clock = params.clock ?? monotonicMs;
+	const log = params.log ?? (() => {});
+	const pauseMs = params.pauseMs ?? EXPORT_PAGE_PAUSE_MS;
 	if (
 		main.binding !== "DB" ||
 		logs.some((s) => !/^LOGS_DB(_\d+)?$/.test(s.binding))
 	)
 		throw new Error("Export reads DB and LOGS_DB bindings only");
+	const deadline =
+		params.timeBudgetMs === undefined
+			? undefined
+			: clock() + params.timeBudgetMs;
 	const mainReader = createHistoryReader(main.read);
-	const sources = [
-		...logs.flatMap((store) =>
-			LOGS_EXPORT_TABLES.map((table) => ({ store, table: table as string })),
-		),
-		...MAIN_EXPORT_TABLES.map((table) => ({
-			store: main,
-			table: table as string,
+	// After one database fails, the others stop before their next page.
+	let failure: { reason: unknown } | undefined;
+	const databases = [
+		...logs.map((store) => ({
+			store,
+			tables: LOGS_EXPORT_TABLES as readonly string[],
 		})),
+		{ store: main, tables: MAIN_EXPORT_TABLES as readonly string[] },
 	];
-	const results: ExportTableResult[] = [];
-	for (const { store, table: tableName } of sources) {
+
+	/** Read a table's cursor and high water; `run` then exports its pages. */
+	const openTable = async (store: ExportStore, tableName: string) => {
+		let started = clock();
 		const table = historyTable(tableName);
 		const reader = createHistoryReader(store.read);
 		const cursorKey = `${CURSORS}/${store.binding}/${tableName}.json`;
@@ -232,44 +273,121 @@ export async function exportD1ToLake(params: {
 			objects: 0,
 			days: {},
 			stoppedBy: "done",
+			pages: 0,
+			elapsedMs: 0,
+			d1Ms: 0,
+			writeMs: 0,
 		};
-		for (let page = 0; ; page++) {
-			if (page >= params.maxPages) {
-				result.stoppedBy = "page_budget";
-				break;
-			}
-			if (page > 0) await sleep(params.pauseMs ?? EXPORT_PAGE_PAUSE_MS);
-			if (!pending) {
-				const rows = await reader.sequencePage(table, {
-					after: result.after,
-					highWater,
+		const label = `export ${store.binding}/${tableName}`;
+		// Rowids can have gaps, so the span is an upper bound on rows left.
+		log(
+			`${label} start after=${result.after} highWater=${highWater} rowidSpanLeft=${Math.max(0, highWater - result.after)}${pending ? " pendingPage=1" : ""}`,
+		);
+		const progress = () =>
+			`pages=${result.pages} rows=${result.rows} objects=${result.objects} after=${result.after} elapsedMs=${Math.round(clock() - started)} d1Ms=${Math.round(result.d1Ms)} writeMs=${Math.round(result.writeMs)}`;
+		const run = async (
+			tableDeadline: number | undefined,
+			pacedRead: <T>(read: () => Promise<T>) => Promise<T>,
+		) => {
+			started = clock();
+			for (;;) {
+				if (failure) throw failure.reason;
+				if (result.pages >= params.maxPages) {
+					result.stoppedBy = "page_budget";
+					break;
+				}
+				if (tableDeadline !== undefined && clock() >= tableDeadline) {
+					result.stoppedBy = "time_budget";
+					break;
+				}
+				if (!pending) {
+					const readStarted = clock();
+					const rows = await pacedRead(() =>
+						reader.sequencePage(table, {
+							after: result.after,
+							highWater,
+						}),
+					);
+					result.d1Ms += clock() - readStarted;
+					if (!rows.length) break;
+					pending = await preparePage(
+						table,
+						store.binding,
+						rows,
+						result.after,
+						mainReader,
+					);
+					const writeStarted = clock();
+					await saveCursor(result.after, pending);
+					result.writeMs += clock() - writeStarted;
+				}
+				const writeStarted = clock();
+				await mapLakeObjects(pending.chunks, async ({ key, base64 }) => {
+					const bytes = Buffer.from(base64, "base64");
+					if (!key.endsWith(`-${sha256(bytes)}.ndjson.gz`))
+						throw new Error(`Invalid pending export chunk: ${key}`);
+					await putVerified(bucket, key, bytes);
 				});
-				if (!rows.length) break;
-				pending = await preparePage(
-					table,
-					store.binding,
-					rows,
-					result.after,
-					mainReader,
-				);
-				await saveCursor(result.after, pending);
+				await saveCursor(pending.after);
+				result.writeMs += clock() - writeStarted;
+				result.pages++;
+				result.after = pending.after;
+				result.rows += pending.rows;
+				result.objects += pending.chunks.length;
+				for (const [day, count] of Object.entries(pending.days))
+					result.days[day] = (result.days[day] ?? 0) + count;
+				pending = undefined;
+				if (result.pages % 100 === 0) log(`${label} progress ${progress()}`);
+				if (result.after >= highWater) break;
 			}
-			await mapLakeObjects(pending.chunks, async ({ key, base64 }) => {
-				const bytes = Buffer.from(base64, "base64");
-				if (!key.endsWith(`-${sha256(bytes)}.ndjson.gz`))
-					throw new Error(`Invalid pending export chunk: ${key}`);
-				await putVerified(bucket, key, bytes);
-			});
-			await saveCursor(pending.after);
-			result.after = pending.after;
-			result.rows += pending.rows;
-			result.objects += pending.chunks.length;
-			for (const [day, count] of Object.entries(pending.days))
-				result.days[day] = (result.days[day] ?? 0) + count;
-			pending = undefined;
-			if (result.after >= highWater) break;
-		}
-		results.push(result);
-	}
-	return results;
+			result.elapsedMs = Math.round(clock() - started);
+			result.d1Ms = Math.round(result.d1Ms);
+			result.writeMs = Math.round(result.writeMs);
+			log(
+				`${label} ${result.stoppedBy} ${progress()} rowidSpanLeft=${Math.max(0, highWater - result.after)}`,
+			);
+		};
+		return { result, rowidSpanLeft: highWater - result.after, run };
+	};
+
+	// Databases export side by side. Each one's tables run in turn, smallest
+	// rowid span first, so time a small table leaves over goes to a backlog.
+	// Page reads keep at least the pause between the end of one read and the
+	// start of the next, so writing a page to R2 overlaps the pause.
+	const perDatabase = await Promise.all(
+		databases.map(async ({ store, tables }) => {
+			let lastReadEnd: number | undefined;
+			const pacedRead = async <T>(read: () => Promise<T>) => {
+				if (lastReadEnd !== undefined) {
+					const wait = lastReadEnd + pauseMs - clock();
+					if (wait > 0) await sleep(wait);
+				}
+				try {
+					return await read();
+				} finally {
+					lastReadEnd = clock();
+				}
+			};
+			const opened = [];
+			try {
+				for (const tableName of tables)
+					opened.push(await openTable(store, tableName));
+				const order = [...opened].sort(
+					(a, b) => a.rowidSpanLeft - b.rowidSpanLeft,
+				);
+				for (const [index, table] of order.entries())
+					await table.run(
+						deadline === undefined
+							? undefined
+							: clock() + (deadline - clock()) / (order.length - index),
+						pacedRead,
+					);
+			} catch (reason) {
+				failure ??= { reason };
+			}
+			return opened.map(({ result }) => result);
+		}),
+	);
+	if (failure) throw failure.reason;
+	return perDatabase.flat();
 }

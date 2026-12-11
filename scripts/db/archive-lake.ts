@@ -26,7 +26,10 @@ import {
 	EXPORT_PREFIX,
 	exportD1ToLake,
 	type ExportStore,
+	type LakeLog,
 	mapLakeObjects,
+	monotonicMs,
+	stderrLog,
 } from "./archive-lake-export";
 import {
 	createLakeReplayReader,
@@ -82,13 +85,35 @@ interface PartitionReceipt {
 	maxRowid: number | null;
 }
 
-interface ChunkReceipt {
+export interface ChunkReceipt {
 	sourceKey: string;
 	sourceSha256: string;
 	rowidRanges?: RowidRange[];
 	partitions: PartitionReceipt[];
 }
 type RowidRange = [first: number, last: number];
+
+/** Verified receipts by table and source key, from a previous run. */
+export type SourceIndex = Map<string, Map<string, ChunkReceipt>>;
+
+export interface TableStats {
+	table: string;
+	sourceObjects: number;
+	listMs: number;
+	reusedFromIndex: number;
+	receiptReads: number;
+	receiptMs: number;
+	converted: number;
+	convertedRows: number;
+	convertMs: number;
+	chunkMs: { p50: number; p95: number; max: number; slowestKey: string | null };
+	elapsedMs: number;
+}
+
+/** Default wall-clock budget for the paced D1 export in one run. */
+const DEFAULT_EXPORT_BUDGET_MINUTES = 60;
+/** A converted chunk slower than this is logged on its own line. */
+const SLOW_CHUNK_MS = 10_000;
 
 type Source = Pick<HistoryBucket, "get" | "list">;
 type Destination = Pick<HistoryBucket, "get" | "put" | "list"> & {
@@ -295,9 +320,25 @@ async function convertChunk(
 export async function exportArchiveLake(
 	archive: Source,
 	destination: Destination,
+	options: {
+		/** Receipts from the last run's source index, by table and source key. */
+		previous?: SourceIndex;
+		/** Receives every receipt this run counted, for the next source index. */
+		receipts?: Map<string, ChunkReceipt[]>;
+		/** Receives per-table timings and counts. */
+		stats?: TableStats[];
+		log?: LakeLog;
+		clock?: () => number;
+	} = {},
 ) {
+	const log = options.log ?? (() => {});
+	const clock = options.clock ?? monotonicMs;
 	const totals = [];
 	for (const table of tables) {
+		const tableStarted = clock();
+		const counted: ChunkReceipt[] = [];
+		options.receipts?.set(table, counted);
+		const previous = options.previous?.get(table);
 		const days = new Map<
 			string,
 			{ day: string; store: string; archiveRows: number; parquetRows: number }
@@ -337,6 +378,7 @@ export async function exportArchiveLake(
 		};
 		let sourceObjects = 0;
 		const files: (PartitionReceipt & { store: string })[] = [];
+		const listStarted = clock();
 		const keys = [
 			...(await Array.fromAsync(
 				archiveKeys(archive, `d1-archive/v1/${table}/`),
@@ -347,8 +389,25 @@ export async function exportArchiveLake(
 				(key) => ({ key, source: destination as Source }),
 			)),
 		];
+		const stats: TableStats = {
+			table,
+			sourceObjects: keys.length,
+			listMs: Math.round(clock() - listStarted),
+			reusedFromIndex: 0,
+			receiptReads: 0,
+			receiptMs: 0,
+			converted: 0,
+			convertedRows: 0,
+			convertMs: 0,
+			chunkMs: { p50: 0, p95: 0, max: 0, slowestKey: null },
+			elapsedMs: 0,
+		};
+		log(
+			`convert ${table} listed objects=${keys.length} listMs=${stats.listMs} indexed=${previous?.size ?? 0}`,
+		);
 		const countReceipt = (store: string, receipt: ChunkReceipt) => {
 			sourceObjects++;
+			counted.push(receipt);
 			for (const part of receipt.partitions) {
 				files.push({ ...part, store });
 				const id = `${part.day}/${store}`;
@@ -363,13 +422,24 @@ export async function exportArchiveLake(
 				days.set(id, day);
 			}
 		};
+		const receiptStarted = clock();
 		const entries = await mapLakeObjects(keys, async ({ key, source }) => {
 			const paced = key.startsWith(`${EXPORT_PREFIX}/`);
 			const store = paced ? key.split("/")[3]! : "d1-archive";
 			const receiptKey = `${LAKE}/_sources/${table}/${sha256(utf8.encode(key))}.json`;
-			const receipt = await destination.readJson<ChunkReceipt>(receiptKey);
+			// The index holds the same verified receipts; it saves one read each.
+			let receipt = previous?.get(key) ?? null;
+			if (receipt) stats.reusedFromIndex++;
+			else {
+				stats.receiptReads++;
+				receipt = await destination.readJson<ChunkReceipt>(receiptKey);
+			}
 			return { key, source, paced, store, receiptKey, receipt };
 		});
+		stats.receiptMs = Math.round(clock() - receiptStarted);
+		log(
+			`convert ${table} receipts reusedFromIndex=${stats.reusedFromIndex} receiptReads=${stats.receiptReads} receiptMs=${stats.receiptMs}`,
+		);
 		const pending = [];
 		// Check already published chunks before writing any new Parquet files.
 		for (const { key, source, paced, store, receiptKey, receipt } of entries) {
@@ -399,9 +469,12 @@ export async function exportArchiveLake(
 				);
 			countReceipt(store, receipt);
 		}
+		const convertStarted = clock();
+		const chunkTimes: { key: string; ms: number }[] = [];
 		const converted = await mapLakeObjects(
 			pending,
 			async ({ key, source, store, receiptKey }) => {
+				const chunkStarted = clock();
 				const receipt = await convertChunk(
 					source,
 					destination,
@@ -410,10 +483,45 @@ export async function exportArchiveLake(
 					(ranges, rows) => checkRanges(store, key, ranges, rows),
 				);
 				await destination.put(receiptKey, utf8.encode(JSON.stringify(receipt)));
+				const ms = clock() - chunkStarted;
+				const rows = receipt.partitions.reduce(
+					(count, part) => count + part.archiveRows,
+					0,
+				);
+				chunkTimes.push({ key, ms });
+				stats.convertedRows += rows;
+				if (ms >= SLOW_CHUNK_MS)
+					log(
+						`convert ${table} slow chunk ms=${Math.round(ms)} rows=${rows} partitions=${receipt.partitions.length} key=${key}`,
+					);
+				if (chunkTimes.length % 1000 === 0)
+					log(
+						`convert ${table} progress converted=${chunkTimes.length}/${pending.length} rows=${stats.convertedRows} elapsedMs=${Math.round(clock() - convertStarted)}`,
+					);
 				return { store, receipt };
 			},
 		);
 		for (const { store, receipt } of converted) countReceipt(store, receipt);
+		stats.converted = converted.length;
+		stats.convertMs = Math.round(clock() - convertStarted);
+		chunkTimes.sort((a, b) => a.ms - b.ms);
+		const at = (q: number) =>
+			Math.round(
+				chunkTimes[
+					Math.min(chunkTimes.length - 1, Math.floor(q * chunkTimes.length))
+				]?.ms ?? 0,
+			);
+		stats.chunkMs = {
+			p50: at(0.5),
+			p95: at(0.95),
+			max: at(1),
+			slowestKey: chunkTimes.at(-1)?.key ?? null,
+		};
+		stats.elapsedMs = Math.round(clock() - tableStarted);
+		options.stats?.push(stats);
+		log(
+			`convert ${table} done sourceObjects=${sourceObjects} converted=${stats.converted} convertedRows=${stats.convertedRows} convertMs=${stats.convertMs} chunkMsP50=${stats.chunkMs.p50} chunkMsP95=${stats.chunkMs.p95} chunkMsMax=${stats.chunkMs.max} elapsedMs=${stats.elapsedMs}`,
+		);
 		totals.push({
 			table,
 			sourceObjects,
@@ -487,6 +595,92 @@ async function exportPostgresWorkCompletions(
 	}
 }
 
+/** Points at the source index of the last run whose manifest was read back. */
+const SOURCE_INDEX_POINTER = `${LAKE}/_source_index/latest.json`;
+
+interface SourceIndexPointer {
+	manifestKey: string;
+	manifestSha256: string;
+	completedAt: string;
+	tables: Record<string, { key: string; sha256: string; sources: number }>;
+}
+
+/**
+ * Read the source index the last run published. Any missing, unreadable or
+ * mismatched part leaves that table to read per-object receipts instead.
+ */
+export async function loadSourceIndex(
+	bucket: Pick<HistoryBucket, "get"> & Pick<Destination, "readJson">,
+	log: LakeLog,
+): Promise<SourceIndex> {
+	const index: SourceIndex = new Map();
+	let pointer: SourceIndexPointer | null;
+	try {
+		pointer = await bucket.readJson<SourceIndexPointer>(SOURCE_INDEX_POINTER);
+	} catch (error) {
+		log(`source index unreadable, reading receipts instead: ${error}`);
+		return index;
+	}
+	if (!pointer) {
+		log("no source index yet, reading receipts");
+		return index;
+	}
+	for (const table of tables) {
+		const entry = pointer.tables?.[table];
+		if (!entry) continue;
+		try {
+			const bytes = await bucket.get(entry.key);
+			if (sha256(bytes) !== entry.sha256)
+				throw new Error("digest does not match the pointer");
+			const body = JSON.parse(new TextDecoder().decode(bytes)) as {
+				table: string;
+				receipts: ChunkReceipt[];
+			};
+			if (body.table !== table || body.receipts.length !== entry.sources)
+				throw new Error("table or receipt count does not match the pointer");
+			index.set(
+				table,
+				new Map(body.receipts.map((receipt) => [receipt.sourceKey, receipt])),
+			);
+		} catch (error) {
+			log(`source index for ${table} not used: ${error}`);
+		}
+	}
+	log(
+		`source index from ${pointer.manifestKey}: ${[...index].map(([table, receipts]) => `${table}=${receipts.size}`).join(" ")}`,
+	);
+	return index;
+}
+
+/**
+ * Publish this run's receipts as one index object per table, then move the
+ * pointer, after the run manifest was written and read back.
+ */
+export async function publishSourceIndex(
+	bucket: Pick<HistoryBucket, "get" | "put">,
+	run: { manifestKey: string; manifestSha256: string; completedAt: string },
+	receipts: Map<string, ChunkReceipt[]>,
+) {
+	const runId = run.manifestKey
+		.split("/")
+		.at(-1)!
+		.replace(/\.json$/, "");
+	const pointer: SourceIndexPointer = { ...run, tables: {} };
+	for (const [table, list] of receipts) {
+		const key = `${LAKE}/_source_index/${runId}/${table}.json`;
+		const bytes = utf8.encode(JSON.stringify({ table, receipts: list }));
+		const digest = sha256(bytes);
+		await bucket.put(key, bytes);
+		if (sha256(await bucket.get(key)) !== digest)
+			throw new Error(`Source index read-back digest mismatch: ${key}`);
+		pointer.tables[table] = { key, sha256: digest, sources: list.length };
+	}
+	const bytes = utf8.encode(JSON.stringify(pointer));
+	await bucket.put(SOURCE_INDEX_POINTER, bytes);
+	if (sha256(await bucket.get(SOURCE_INDEX_POINTER)) !== sha256(bytes))
+		throw new Error("Source index pointer read-back digest mismatch");
+}
+
 function required(name: string) {
 	const value = process.env[name];
 	if (!value) throw new Error(`Set ${name} from the authorized installation`);
@@ -499,6 +693,8 @@ async function main() {
 	if (args.length && !partial)
 		throw new Error("Usage: bun scripts/db/archive-lake.ts [--partial]");
 	const startedAt = new Date().toISOString();
+	const log = stderrLog;
+	const phases: { exportMs?: number; reconcileMs?: number } = {};
 	const sourceCommit = partial
 		? process.env.LAKE_SOURCE_COMMIT
 		: required("LAKE_SOURCE_COMMIT");
@@ -577,7 +773,18 @@ async function main() {
 		const maxPages = Number(process.env.LAKE_EXPORT_MAX_PAGES ?? 2000);
 		if (!Number.isSafeInteger(maxPages) || maxPages < 1)
 			throw new Error("LAKE_EXPORT_MAX_PAGES must be a positive integer");
-		console.error("[archive-lake] Starting paced D1 export");
+		const budgetMinutes = Number(
+			process.env.LAKE_EXPORT_TIME_BUDGET_MINUTES ??
+				DEFAULT_EXPORT_BUDGET_MINUTES,
+		);
+		if (!Number.isSafeInteger(budgetMinutes) || budgetMinutes < 1)
+			throw new Error(
+				"LAKE_EXPORT_TIME_BUDGET_MINUTES must be a positive integer",
+			);
+		log(
+			`Starting paced D1 export maxPages=${maxPages} timeBudgetMinutes=${budgetMinutes}`,
+		);
+		const exportStarted = monotonicMs();
 		exports = await exportD1ToLake({
 			main: store("DB"),
 			logs: Object.keys(targets)
@@ -586,16 +793,29 @@ async function main() {
 				.map(store),
 			bucket: lakeBucket,
 			maxPages,
+			timeBudgetMs: budgetMinutes * 60_000,
+			log,
 		});
+		phases.exportMs = Math.round(monotonicMs() - exportStarted);
+		log(`Paced D1 export finished elapsedMs=${phases.exportMs}`);
 	}
-	console.error(
-		"[archive-lake] Reconciling archive chunks and Parquet receipts",
-	);
+	log("Reconciling archive chunks and Parquet receipts");
+	const reconcileStarted = monotonicMs();
+	const previous = await loadSourceIndex(lakeBucket, log);
+	const receipts = new Map<string, ChunkReceipt[]>();
+	const tableStats: TableStats[] = [];
 	const tables = await exportArchiveLake(
 		createHistoryBucket(source),
 		lakeBucket,
+		{
+			previous,
+			receipts,
+			stats: tableStats,
+			log,
+		},
 	);
-	console.error("[archive-lake] Parquet reconciliation finished");
+	phases.reconcileMs = Math.round(monotonicMs() - reconcileStarted);
+	log(`Parquet reconciliation finished elapsedMs=${phases.reconcileMs}`);
 	const workCompletions = postgresUrl
 		? await resend(() => exportPostgresWorkCompletions(postgresUrl, lakeBucket))
 		: null;
@@ -606,6 +826,7 @@ async function main() {
 		exports,
 		tables,
 		workCompletions,
+		timings: { phases, tables: tableStats },
 	};
 	const manifestKey = `${LAKE}/_runs/${manifest.completedAt.slice(0, 10)}/${randomUUID()}.json`;
 	const bytes = utf8.encode(JSON.stringify(manifest));
@@ -615,8 +836,14 @@ async function main() {
 		throw new Error(
 			`Lake run manifest read-back digest mismatch: ${manifestKey}`,
 		);
+	await publishSourceIndex(
+		bucket,
+		{ manifestKey, manifestSha256, completedAt: manifest.completedAt },
+		receipts,
+	);
+	log(`Run manifest ${manifestKey} and source index published`);
 	if (replayReader && expectedBindings && sourceCommit) {
-		console.error("[archive-lake] Starting read-only replay");
+		log("Starting read-only replay");
 		console.log(
 			JSON.stringify(
 				await replayArchiveLake(

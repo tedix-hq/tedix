@@ -37,8 +37,31 @@ bounds. Rowids can have gaps and can appear out of order. Use the actual
 count, rather than subtracting the bounds.
 
 The job processes up to 16 objects at once when writing export chunks,
-reading receipts, converting chunks or downloading Parquet for replay.
-D1 page reads remain paced. The job reports phase transitions in the run log.
+reading receipts, converting chunks or downloading Parquet for replay; the
+next object starts as soon as one finishes. The paced export reads the D1
+databases side by side. Within one database, tables run in turn, smallest
+rowid span first, and each page read starts at least 1 s after the previous
+read ended, so writing a page to R2 overlaps the pause.
+`LAKE_EXPORT_TIME_BUDGET_MINUTES` (default 60) bounds the export. Each
+database shares the time left equally among its remaining tables, so time
+a small table does not use goes to a larger one. A table that runs out stops
+with `time_budget`, like `page_budget`, and its cursor resumes next run.
+Either stop fails the replay, because the run did not cover the table.
+
+The run log reports, per binding and table, the cursor, high water, rowid
+span left, pages, rows, D1 read time and R2 write time; per lake table, the
+listed objects, receipts reused or read, chunks converted with their rows,
+and the median, 95th percentile and slowest chunk conversion time. A chunk
+that takes 10 s or more gets its own line. The manifest keeps the same
+figures under `timings`.
+
+After writing and reading back the run manifest, the job publishes every
+receipt it counted as one index object per table under
+`lake/v1/_source_index/<run>/` and moves `lake/v1/_source_index/latest.json`
+to them, with each object's SHA-256. The next run checks those digests and
+uses the indexed receipt for a listed source key instead of reading that
+key's receipt object, so a run reads receipts only for new chunks. A missing
+or mismatched index falls back to reading receipts.
 
 The job resends a D1 read, an R2 request or the standby read that fails,
 for example on a dropped connection, a few times before it ends the run.
