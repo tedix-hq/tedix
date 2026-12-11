@@ -64,7 +64,7 @@ export function procedureParityGates(files) {
 				"src/mcp/aggregate-contract-parity.test.ts",
 				"src/mcp/aggregate-tedi-catalog.test.ts",
 			],
-			fix: "point the Home or aggregate tool at an existing contract procedure, or add that procedure to the contract",
+			fix: "run bun scripts/mcp/generate-aggregate-tedi-catalog.ts if the catalog is stale and stage the generated JSON; for a missing procedure, point the Home or aggregate tool at an existing contract procedure or add it to the contract",
 		},
 	].map(({ name, workspace, script, tests, inputs, fix }) => ({
 		name,
