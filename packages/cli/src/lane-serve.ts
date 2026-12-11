@@ -4699,6 +4699,8 @@ const defaultDeps: DispatcherDeps = {
 export class LaneDispatcher {
 	private static antigravityPathLogged = false;
 	private running = new Map<string, Promise<void>>();
+	private runsBlockingCliUpdate = new Set<MachineRunReservation>();
+	private pendingCliUpdate?: string;
 	private identityReads = new Set<Promise<void>>();
 	private preparing = new Set<string>();
 	private passes = 0;
@@ -4918,6 +4920,18 @@ export class LaneDispatcher {
 	stop = () => {
 		this.stopping = true;
 	};
+	/** Pause pickup while runs that need this process reach a durable outcome. */
+	canRestartForCliUpdate(version?: string): boolean {
+		const pending = this.runsBlockingCliUpdate.size ? version : undefined;
+		if (pending && pending !== this.pendingCliUpdate)
+			this.log(
+				"cli-update-wait",
+				undefined,
+				`Waiting for active Work before restarting onto Tedix CLI ${pending}`,
+			);
+		this.pendingCliUpdate = pending;
+		return !!version && !pending;
+	}
 	/**
 	 * A spawn can be reported before exec shows the session in argv on a busy
 	 * host. Without an identity the run could never be stopped as an orphan,
@@ -5441,6 +5455,7 @@ export class LaneDispatcher {
 	}
 	/** How long the serve loop waits before its next tick. */
 	nextTickDelayMs(now = Date.now()) {
+		if (this.pendingCliUpdate) return 30_000;
 		const remaining = this.cooldownUntil() - now;
 		return remaining > 30_000
 			? remaining + Math.round(Math.random() * COOLDOWN_WAKE_JITTER_MS)
@@ -5490,11 +5505,13 @@ export class LaneDispatcher {
 	async startRequested(workItemId: string): Promise<boolean> {
 		return requestedRun.run({ direct: true }, async () => {
 			const leaving = () => {
-				if (!this.stopping) return false;
+				if (!this.stopping && !this.pendingCliUpdate) return false;
 				this.log(
 					"request-held",
 					workItemId,
-					"Runner is stopping; the request stays for the next runner",
+					this.stopping
+						? "Runner is stopping; the request stays for the next runner"
+						: "Runner is waiting to update; the request stays for the next runner",
 				);
 				return true;
 			};
@@ -5546,7 +5563,8 @@ export class LaneDispatcher {
 					try {
 						page = await readTarget(true);
 					} catch (error) {
-						if (attempt === REQUEST_READ_ATTEMPTS || this.stopping) throw error;
+						if (leaving()) return false;
+						if (attempt === REQUEST_READ_ATTEMPTS) throw error;
 						this.log(
 							"request-read-retried",
 							workItemId,
@@ -5610,6 +5628,7 @@ export class LaneDispatcher {
 					this.refreshCreditSpend(receipts, Date.now());
 				if ((await this.selectAuto(item, record)) !== undefined) return true;
 				if ((await this.chooseTool(item, record)) !== false) return true;
+				if (leaving()) return false;
 				this.log("requested", item.id, "Started ahead of the pass");
 				const task = this.execute(item, record)
 					.catch((error) => this.log("failed", item.id, String(error)))
@@ -5624,7 +5643,7 @@ export class LaneDispatcher {
 					workItemId,
 					`${String(error)}; left to the next pass`,
 				);
-				return !this.stopping;
+				return !this.stopping && !this.pendingCliUpdate;
 			}
 			return true;
 		});
@@ -6143,7 +6162,9 @@ export class LaneDispatcher {
 		const laneHold =
 			diskHold ??
 			(preflightFailed ? "The executor preflight check failed" : null);
-		const admissionPause = laneHold ?? machine.holdReason;
+		const admissionPause = this.pendingCliUpdate
+			? "Waiting for active Work before restarting onto an updated Tedix CLI"
+			: (laneHold ?? machine.holdReason);
 		const healthSource = existsSync(join(this.directory, "health-source.json"));
 		recordDispatcherHold(this.directory, laneHold);
 		// Owner-answer reads and previously unready starts must wait until the
@@ -6864,6 +6885,7 @@ export class LaneDispatcher {
 		}
 		if (
 			!this.preparing.size &&
+			!this.pendingCliUpdate &&
 			this.options.acceptProposed &&
 			!preflightFailed &&
 			this.options.project &&
@@ -9968,6 +9990,7 @@ export class LaneDispatcher {
 		try {
 			await this.prepareAndRun(candidate, reservation, previous, adopt);
 		} finally {
+			this.runsBlockingCliUpdate.delete(reservation);
 			this.finishPreparation(candidate.id);
 			reservation.release();
 		}
@@ -10251,6 +10274,8 @@ export class LaneDispatcher {
 				: routed;
 			const executor = selection.executor;
 			const executorTraits = agentTraits(executor);
+			if (executorTraits.finishBeforeCliUpdate)
+				this.runsBlockingCliUpdate.add(reservation);
 			const definition = configuredExecutor(policy, executor);
 			// A route on the organization's own key ("key/aws-bedrock/<model>")
 			// or gateway ("gateway/<name>/<model>") runs the agent on its own
@@ -15664,6 +15689,7 @@ export async function runLaneServe(
 		| string
 		| undefined
 		| Promise<string | undefined> = newerInstalledVersion(),
+	deps?: Partial<DispatcherDeps>,
 ): Promise<number> {
 	if (args.includes("--help")) {
 		console.log(
@@ -15793,7 +15819,7 @@ export async function runLaneServe(
 		writeDispatcherHealthSource(directory, options);
 		// The first pass is due from now, not from the start of the wait.
 		recordDispatcherNextCheck(directory, new Date().toISOString());
-		const lane = new LaneDispatcher(options, directory);
+		const lane = new LaneDispatcher(options, directory, deps);
 		dispatcher = lane;
 		if (!options.once) {
 			lane.reportThroughput(stopWaiting.signal);
@@ -15813,12 +15839,15 @@ export async function runLaneServe(
 			}
 			if (options.once || stopping) break;
 			// Only a runner the supervisor will start again leaves for an update.
-			// It does not wait for its tasks: the next runner continues each one
-			// in the same session and checkout, so new Work never pauses.
 			const newer = await installedVersion();
-			if (newer && supervised(key)) {
+			if (stopping) break;
+			if (
+				lane.canRestartForCliUpdate(
+					newer && supervised(key) ? newer : undefined,
+				)
+			) {
 				process.stderr.write(
-					`Dispatcher found Tedix CLI ${newer} installed while running ${CLI_VERSION}; restarting onto it now. Running tasks continue under the new runner.\n`,
+					`Dispatcher found Tedix CLI ${newer} installed while running ${CLI_VERSION}; restarting onto it now.\n`,
 				);
 				updating = true;
 				// The same stop as SIGTERM: it also ends the start-request watcher,

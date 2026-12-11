@@ -28,12 +28,15 @@ import {
 	type ServeOptions,
 } from "./lane-serve";
 import {
+	RUNNER_UPDATE_EXIT_CODE,
 	type RunnerDuty,
 	runnerDutyFromServeOptions,
 	runnerKey,
 	runnerServeArgs,
+	writeRunnerDuty,
 } from "./supervise-runners";
 import { laneChildEnv } from "./lane-child-env";
+import { dispatchRequestsDirectory } from "./lane-dispatch-wake";
 import { writeWorkspaceCredentials } from "./credential-store";
 import { CliReadError } from "./hooks/hook-io";
 import { beginFileLock } from "./local-file-lock";
@@ -1202,6 +1205,69 @@ describe("dispatcher lock handoff", () => {
 			await f.cleanup();
 		}
 	});
+});
+
+it("lets active Codex Work finish before restarting onto an updated CLI", async () => {
+	await using f = fixture({ autoCleanup: false });
+	f.items.splice(1);
+	f.control.checkpointNative = true;
+	const previous = process.env.TEDIX_CONFIG_DIR;
+	process.env.TEDIX_CONFIG_DIR = f.dir;
+	const duty = runnerDutyFromServeOptions(f.config);
+	const directory = join(f.dir, "dispatchers", runnerKey(duty));
+	const delay = spyOn(
+		LaneDispatcher.prototype,
+		"nextTickDelayMs",
+	).mockReturnValue(5);
+	const throughput = spyOn(
+		LaneDispatcher.prototype,
+		"reportThroughput",
+	).mockImplementation(() => {});
+	let updateChecks = 0;
+	let exited = false;
+	writeRunnerDuty(process.env, duty);
+	const running = runLaneServe(
+		[...runnerServeArgs(duty).slice(6), ...options.scope],
+		() => {
+			if (!f.releases.length) return;
+			if (++updateChecks === 1) f.items.push(item(2));
+			return "999.0.0";
+		},
+		f.deps,
+	).finally(() => {
+		exited = true;
+	});
+	const starts = () =>
+		f.events.filter(
+			(event) => event.args[4] === "work" && event.verb === "start",
+		);
+	try {
+		await until(() => updateChecks >= 2 || exited);
+		expect(updateChecks).toBeGreaterThanOrEqual(2);
+		expect(exited).toBe(false);
+		const log = join(directory, "dispatcher.log");
+		expect(readFileSync(log, "utf8")).toContain('"event":"cli-update-wait"');
+		const request = join(dispatchRequestsDirectory(directory), item(2).id);
+		writeFileSync(request, "");
+		await until(() =>
+			readFileSync(log, "utf8").includes('"event":"request-held"'),
+		);
+		expect(existsSync(request)).toBe(true);
+		expect(starts()).toHaveLength(1);
+		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+		f.releases[0]!();
+		expect(await running).toBe(RUNNER_UPDATE_EXIT_CODE);
+		expect(starts()).toHaveLength(1);
+		const settle = f.events.find((event) => event.verb === "settle")!;
+		expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("succeeded");
+	} finally {
+		await f.cleanup();
+		await running;
+		delay.mockRestore();
+		throughput.mockRestore();
+		if (previous === undefined) delete process.env.TEDIX_CONFIG_DIR;
+		else process.env.TEDIX_CONFIG_DIR = previous;
+	}
 });
 
 describe("dispatcher admission", () => {

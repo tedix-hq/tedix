@@ -185,16 +185,14 @@ it again, and a login service reloads it. A supervisor started by an older
 CLI that lacks this keeps its version until you choose Restart Runners.
 
 After such an update, or after `tedix update`, each runner in that file moves
-to the new version by itself. On its next check it notices the newer installed binary and restarts
-at once; it does not wait for running tasks to end, so new Work never pauses
-for an update. The new runner continues each running Codex, Claude Code or
-OpenCode task in the same session and checkout under the same Attempt. A
-stopping runner waits at most 10 seconds for its tasks, and the supervisor
-restarts an exited runner after 5 seconds, doubling for repeated exits within
-an hour up to 15 minutes. The
-supervisor starts it without the usual wait and logs
-`runner <executor> now on <version>`. You do not need to stop runners by hand
-after an update.
+to the new version by itself. If a runner has active Codex Work, it pauses
+new starts and keeps the existing Codex connection open until that Work
+finishes. Other running tasks can continue under the replacement runner in
+the same session and checkout under the same Attempt. A stopping runner waits
+up to 10 seconds for remaining tasks. The supervisor normally waits 5 seconds
+before restarting an exited runner, doubling the wait for repeated exits
+within an hour up to 15 minutes. An update skips that wait, and the supervisor
+logs `runner <executor> now on <version>` when the replacement starts.
 
 The same command includes saved duty status from `~/.tedix/supervisor-duties-status.json`: last start and exit, exit code when observed, executor, retry time and recent exits. This history survives supervisor restarts. A retained process whose identity cannot be verified stays unknown; the supervisor neither adopts nor stops it by its process number alone.
 When three consecutive passes admit no Work and encounter admission or preparation errors, the supervisor records the most common reason as the runner's problem, even if its process is still running. Deferred retries count too. `tedix status` shows fresh problems for the selected organization and workspace, and the existing health report carries one current entry per runner. An admission or a complete pass without errors clears the problem.

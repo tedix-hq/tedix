@@ -87,6 +87,8 @@ export interface AgentTraits {
 	hostFlag?: string;
 	/** Clean stop for the local command; omit when none is confirmed. */
 	interruptSignal?: NodeJS.Signals;
+	/** Its active turn needs the runner's subprocess connection to stay open. */
+	finishBeforeCliUpdate?: boolean;
 	/** Where per-run execution flags go in the command line. */
 	flagInsertIndex?: number;
 	/** Command-line flags for validated lane settings. */
@@ -346,6 +348,7 @@ const DEFAULTS: AgentTraits = {
 
 const TRAITS: Record<string, Partial<AgentTraits>> = {
 	codex: {
+		finishBeforeCliUpdate: true,
 		supervisorResume: {
 			argv: (session) => [
 				"codex",
