@@ -11,11 +11,6 @@
  *   - input that parses to a non-object — nothing to hand a tool schema.
  */
 
-import type { LanguageModelV4ToolCall } from "@ai-sdk/provider";
-
-/** Preserve the provider SDK call identity and argument contract directly. */
-type RepairableToolCall = LanguageModelV4ToolCall;
-
 /** Strip a ```json … ``` (or bare ```) fence the model wrapped arguments in. */
 function stripCodeFence(text: string): string {
 	const fence = /^\s*```(?:json)?\s*\r?\n([\s\S]*?)\r?\n?\s*```\s*$/;
@@ -130,22 +125,4 @@ export function repairToolCallInput(
 	// Nothing changed and the input was already an object — no repair to make.
 	if (unwrapped === parsed && typeof input !== "string") return undefined;
 	return unwrapped;
-}
-
-/**
- * Deterministic repair through the provider SDK tool-call contract.
- * Only the error name is read; no model call or second execution path is added.
- */
-export async function repairMalformedToolCall(options: {
-	toolCall: RepairableToolCall;
-	error: { name?: string };
-}): Promise<RepairableToolCall | null> {
-	// A tool we do not serve cannot be repaired into one we do.
-	if (options.error?.name === "AI_NoSuchToolError") return null;
-	const repaired = repairToolCallInput(
-		options.toolCall.toolName,
-		options.toolCall.input,
-	);
-	if (!repaired) return null;
-	return { ...options.toolCall, input: JSON.stringify(repaired) };
 }

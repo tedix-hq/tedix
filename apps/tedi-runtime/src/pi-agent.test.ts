@@ -565,7 +565,6 @@ test("legacy maintenance phase is journaled before cancellation and repaired aft
 });
 
 const { classifyTediContextOverflow } = await import("./context-overflow");
-const { repairMalformedToolCall } = await import("./repair-tool-call");
 const { admitTediNativeRecovery } = await import("./pi-recovery");
 
 test("local context classifier retains provider overflow signals and rejects unrelated errors", async () => {
@@ -585,29 +584,6 @@ test("local context classifier retains provider overflow signals and rejects unr
 		"context_overflow",
 	);
 	assert.equal(classifyTediContextOverflow(new Error("rate limit")), undefined);
-});
-
-test("direct SDK deterministic tool repair preserves call identity without inference", async () => {
-	const call = {
-		type: "tool-call" as const,
-		toolCallId: "call-1",
-		toolName: "read",
-		input: '```json\n{"arguments":{"path":"/owned"}}\n```',
-	};
-	const repaired = await repairMalformedToolCall({
-		toolCall: call,
-		error: { name: "AI_InvalidToolInputError" },
-	});
-	assert.equal(repaired?.toolCallId, "call-1");
-	assert.equal(repaired?.toolName, "read");
-	assert.equal(repaired?.input, '{"path":"/owned"}');
-	assert.equal(
-		await repairMalformedToolCall({
-			toolCall: call,
-			error: { name: "AI_NoSuchToolError" },
-		}),
-		null,
-	);
 });
 
 function recoveryStorage() {

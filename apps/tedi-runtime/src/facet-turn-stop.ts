@@ -34,13 +34,6 @@ export function accountingStepPolicy(ceiling: number | null): {
 	return ceiling === null ? {} : { maxSteps: ceiling };
 }
 
-export function stepCeilingReached(
-	stepCount: number,
-	ceiling: number | null,
-): ceiling is number {
-	return ceiling !== null && stepCount >= ceiling;
-}
-
 /**
  * Reserve the final permitted provider round for a tool-free synthesis when a
  * ceiling exists. Without a ceiling there is no last round to reserve.

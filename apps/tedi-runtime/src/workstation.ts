@@ -182,11 +182,6 @@ export type WorkstationEnv = PlatformDomainEnv & {
 	TEDI_SERVICE?: Fetcher;
 };
 
-/** The platform domain this runtime serves; `PLATFORM_DOMAIN` or the lane default. */
-export function platformDomainForTediEnv(env: PlatformDomainEnv): string {
-	return platformDomain(env);
-}
-
 /** `{slug}.<TEDI_HOST_SUFFIX>`, defaulting to `{slug}.tedi.<platform domain>`. */
 export function tediHostForSlug(
 	slug: string,

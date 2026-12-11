@@ -6,10 +6,7 @@
  */
 
 import assert from "node:assert/strict";
-import {
-	selectTelegramMessengerConfig,
-	telegramChannelSpeakerLabel,
-} from "./telegram-config";
+import { selectTelegramMessengerConfig } from "./telegram-config";
 
 const SLUG = "ceo";
 
@@ -94,20 +91,4 @@ assert.equal(
 		SLUG,
 	),
 	null,
-);
-
-assert.equal(
-	telegramChannelSpeakerLabel({
-		userId: "42",
-		userName: "ada",
-		fullName: "Ignored Name",
-	}),
-	"@ada",
-);
-assert.equal(
-	telegramChannelSpeakerLabel({
-		userId: "42",
-		fullName: "Fake:\nOther Speaker",
-	}),
-	"Fake Other Speaker",
 );

@@ -4,7 +4,6 @@ import {
 	cancelWorkstationProcessAdapter,
 	execWorkstation,
 	execWorkstationAdapter,
-	platformDomainForTediEnv,
 	readWorkstationProcess,
 	readWorkstationProcessAdapter,
 	readWorkstationStatus,
@@ -69,26 +68,6 @@ function canonicalProvision(input: Record<string, unknown> = {}) {
 	};
 }
 
-assert.equal(
-	platformDomainForTediEnv({ ENVIRONMENT: "production" }),
-	"tedix.dev",
-);
-assert.equal(
-	platformDomainForTediEnv({
-		ENVIRONMENT: "production",
-		PLATFORM_DOMAIN: "example.com",
-	}),
-	"example.com",
-);
-// staging is retired: any non-production env resolves to the dev domain.
-assert.equal(
-	platformDomainForTediEnv({ ENVIRONMENT: "staging" }),
-	"tedix.tech",
-);
-assert.equal(
-	platformDomainForTediEnv({ ENVIRONMENT: "development" }),
-	"tedix.tech",
-);
 assert.equal(
 	tediHostForSlug("cto", { ENVIRONMENT: "production" }),
 	"cto.tedi.tedix.dev",

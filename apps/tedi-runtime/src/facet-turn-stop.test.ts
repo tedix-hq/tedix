@@ -13,7 +13,6 @@ import {
 	selectedModelRef,
 	resolveFacetStepCeiling,
 	splitFinalReport,
-	stepCeilingReached,
 	stoppedTurnNotice,
 } from "./facet-turn-stop";
 
@@ -30,17 +29,6 @@ assert.equal(resolveFacetStepCeiling(5), 5);
 // Without a ceiling the loop runs far past the old 40-round default.
 assert.deepEqual(accountingStepPolicy(null), {});
 assert.deepEqual(accountingStepPolicy(5), { maxSteps: 5 });
-assert.equal(
-	stepCeilingReached(60, null),
-	false,
-	"60 steps, no ceiling: run on",
-);
-assert.equal(stepCeilingReached(4, 5), false);
-assert.equal(
-	stepCeilingReached(5, 5),
-	true,
-	"a stamped ceiling of 5 stops at 5",
-);
 
 // The last permitted round is reserved tool-free only when a ceiling exists.
 assert.equal(reservedFinalStepConfig(3, null), undefined);

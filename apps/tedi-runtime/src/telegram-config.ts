@@ -44,30 +44,6 @@ export interface TelegramSelection {
 	source: "per_tedi" | "worker_env";
 }
 
-export interface TelegramSpeakerLike {
-	fullName?: string;
-	userId: string;
-	userName?: string;
-}
-
-/**
- * Compact, deterministic channel attribution for model-facing Telegram group
- * messages. Usernames are the clearest stable label; display names and ids are
- * bounded and stripped of delimiters that could forge a second speaker line.
- */
-export function telegramChannelSpeakerLabel(
-	author: TelegramSpeakerLike,
-): string {
-	const raw = author.userName
-		? `@${author.userName}`
-		: (author.fullName ?? author.userId);
-	return raw
-		.replace(/[\r\n:]+/g, " ")
-		.replace(/\s+/g, " ")
-		.trim()
-		.slice(0, 80);
-}
-
 export function selectTelegramMessengerConfig(
 	telegram: TelegramChannelLike | undefined,
 	env: TelegramEnvFallback,

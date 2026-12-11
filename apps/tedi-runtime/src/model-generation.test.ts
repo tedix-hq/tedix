@@ -35,7 +35,7 @@ import { azureModel as nativeAzureModel } from "./ai-sdk-adapter";
 import type { AzureChatEnv } from "./llm";
 import { resolveFacetGeneration as configured_resolveFacetGeneration } from "./facet-generation-settings";
 import {
-	assertModelRequestSettings,
+	assertResponsesRequest,
 	modelRequestTelemetry,
 	type ModelRequestTelemetry,
 } from "./model-request-telemetry";
@@ -180,7 +180,7 @@ await generateText({
 		},
 	},
 });
-assertModelRequestSettings(wire, {
+assertSerializedGenerationSettings(wire, {
 	maxOutputTokens: 32_000,
 	reasoningEffort: "medium",
 	promptCache: true,
@@ -211,7 +211,7 @@ const admittedCount = authorizations.length;
 await assert.rejects(
 	generateText({
 		model: azureModel(env, { orgId: "test-org", source: "ci" }, (request) =>
-			assertModelRequestSettings(request, {
+			assertSerializedGenerationSettings(request, {
 				maxOutputTokens: 32_000,
 				reasoningEffort: "high",
 			}),
@@ -258,7 +258,7 @@ const schemaSpoof = modelRequestTelemetry(
 assert.equal(schemaSpoof?.promptCacheBreakpointCount, 0);
 assert.throws(
 	() =>
-		assertModelRequestSettings(schemaSpoof, {
+		assertSerializedGenerationSettings(schemaSpoof, {
 			maxOutputTokens: 100,
 			reasoningEffort: null,
 			promptCache: true,
@@ -291,7 +291,7 @@ const malformedInstructionBreakpoint = modelRequestTelemetry(
 assert.equal(malformedInstructionBreakpoint?.promptCacheBreakpointCount, 0);
 assert.throws(
 	() =>
-		assertModelRequestSettings(malformedInstructionBreakpoint, {
+		assertSerializedGenerationSettings(malformedInstructionBreakpoint, {
 			maxOutputTokens: 100,
 			reasoningEffort: null,
 			promptCache: true,
@@ -433,7 +433,7 @@ for (const patch of [
 ]) {
 	assert.throws(
 		() =>
-			assertModelRequestSettings(
+			assertSerializedGenerationSettings(
 				{ ...wire!, ...patch },
 				{ reasoningEffort: "max", maxOutputTokens: 32000 },
 			),
@@ -788,4 +788,33 @@ function azureModel(...args: Parameters<typeof nativeAzureModel>) {
 		inspect,
 		guard ?? fixtureOriginGuard(metadata?.orgId ?? "org"),
 	);
+}
+
+function assertSerializedGenerationSettings(
+	wire: ModelRequestTelemetry,
+	expected: {
+		maxOutputTokens: number;
+		reasoningEffort: string | null;
+		promptCache?: boolean;
+	},
+): void {
+	assertResponsesRequest(wire);
+	if (
+		!wire ||
+		wire.maxOutputTokens !== expected.maxOutputTokens ||
+		wire.reasoningEffort !== expected.reasoningEffort
+	) {
+		throw new Error(
+			"Model SDK did not serialize the selected generation settings",
+		);
+	}
+	if (
+		expected.promptCache === true &&
+		(!wire.promptCacheKeyPresent ||
+			wire.promptCacheMode !== "explicit" ||
+			wire.promptCacheBreakpointCount < 1)
+	)
+		throw new Error(
+			"Model SDK did not serialize the tenant-scoped prompt cache boundary",
+		);
 }

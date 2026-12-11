@@ -94,33 +94,3 @@ export function assertResponsesRequest(wire: ModelRequestTelemetry): void {
 			"Model SDK did not serialize the required stateless Responses protocol",
 		);
 }
-
-/** Reject SDK option loss before billing admission and provider execution. */
-export function assertModelRequestSettings(
-	wire: ModelRequestTelemetry,
-	expected: {
-		maxOutputTokens: number;
-		reasoningEffort: string | null;
-		promptCache?: boolean;
-	},
-): void {
-	assertResponsesRequest(wire);
-	if (
-		!wire ||
-		wire.maxOutputTokens !== expected.maxOutputTokens ||
-		wire.reasoningEffort !== expected.reasoningEffort
-	) {
-		throw new Error(
-			"Model SDK did not serialize the selected generation settings",
-		);
-	}
-	if (
-		expected.promptCache === true &&
-		(!wire.promptCacheKeyPresent ||
-			wire.promptCacheMode !== "explicit" ||
-			wire.promptCacheBreakpointCount < 1)
-	)
-		throw new Error(
-			"Model SDK did not serialize the tenant-scoped prompt cache boundary",
-		);
-}

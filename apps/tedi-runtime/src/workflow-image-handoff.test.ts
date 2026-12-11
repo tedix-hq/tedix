@@ -3,10 +3,10 @@ import type { TurnImagePart } from "@tedix/voice/stt";
 import {
 	cleanupWorkflowImages as cleanupImages,
 	describeWorkflowImages,
-	loadWorkflowImages,
 	persistWorkflowImages as persistImages,
 	workflowImageUri,
 	type WorkflowImageBucket,
+	type WorkflowImageRef,
 } from "./workflow-image-handoff";
 
 const persistWorkflowImages = (
@@ -33,6 +33,9 @@ const cleanupWorkflowImages = (
 	});
 
 const objects = new Map<string, string>();
+function readStoredImages(refs: readonly WorkflowImageRef[]): unknown[] {
+	return refs.map(({ key }) => JSON.parse(objects.get(key)!));
+}
 let reads = 0;
 let writes = 0;
 let pages = 0;
@@ -101,17 +104,8 @@ assert.ok(
 		ref.key.startsWith("__runtime/workflow-images/tedi%2Fone/run%2Fone/"),
 	),
 );
-assert.deepEqual(
-	await loadWorkflowImages(bucket, "tedi/one", "run/one", refs),
-	[inline, hosted],
-);
+assert.deepEqual(readStoredImages(refs), [inline, hosted]);
 assert.equal(new URL(workflowImageUri(refs[0]!)).protocol, "tedix-r2:");
-await assert.rejects(
-	loadWorkflowImages(bucket, "tedi/one", "run/one", [
-		{ ...refs[0]!, fileName: "forged" },
-	]),
-	/workflow_image_invalid/,
-);
 assert.deepEqual(
 	await persistWorkflowImages(bucket, "tedi/one", "run/one", [inline, hosted]),
 	refs,
@@ -153,9 +147,7 @@ await assert.rejects(
 	/workflow_image_conflict/,
 );
 const repaired = await persistWorkflowImages(bucket, "tedi", "reset", [inline]);
-assert.deepEqual(await loadWorkflowImages(bucket, "tedi", "reset", repaired), [
-	inline,
-]);
+assert.deepEqual(readStoredImages(repaired), [inline]);
 assert.equal(
 	[...objects.keys()].filter((key) =>
 		key.startsWith("__runtime/workflow-images/tedi/race/"),
@@ -163,46 +155,10 @@ assert.equal(
 	2,
 	"race loser writes no payload",
 );
-assert.deepEqual(
-	await loadWorkflowImages(bucket, "tedi/one", "run/one", [refs[0]!]),
-	[inline],
-);
-const beforeReads = reads;
-await assert.rejects(
-	loadWorkflowImages(bucket, "other", "run/one", refs),
-	/workflow_image_invalid/,
-);
-await assert.rejects(
-	loadWorkflowImages(bucket, "tedi/one", "other", refs),
-	/workflow_image_invalid/,
-);
-await assert.rejects(
-	loadWorkflowImages(bucket, "tedi/one", "run/one", [
-		{ ...refs[0]!, key: "secret" },
-	]),
-	/workflow_image_invalid/,
-);
-assert.equal(
-	reads,
-	beforeReads,
-	"invalid ownership is rejected before bucket access",
-);
-objects.set(refs[0]!.key, JSON.stringify(hosted));
-await assert.rejects(
-	loadWorkflowImages(bucket, "tedi/one", "run/one", [refs[0]!]),
-	/workflow_image_integrity_failed/,
-);
-objects.delete(refs[0]!.key);
-await assert.rejects(
-	loadWorkflowImages(bucket, "tedi/one", "run/one", [refs[0]!]),
-	/workflow_image_missing/,
-);
 const dataUrl = await persistWorkflowImages(bucket, "tedi", "data", [
 	{ ...inline, kind: "url", data: `data:image/png;base64,${inline.data}` },
 ]);
-assert.deepEqual(await loadWorkflowImages(bucket, "tedi", "data", dataUrl), [
-	inline,
-]);
+assert.deepEqual(readStoredImages(dataUrl), [inline]);
 const large = Buffer.alloc(5 * 1024 * 1024).toString("base64");
 const four = Array.from({ length: 4 }, (_, index) => ({
 	...inline,
@@ -214,10 +170,7 @@ assert.ok(
 	JSON.stringify(compact).length < 2048,
 	"maximum legal images remain a compact Workflow payload",
 );
-assert.deepEqual(
-	await loadWorkflowImages(bucket, "tedi", "large", compact),
-	four,
-);
+assert.deepEqual(readStoredImages(compact), four);
 for (const [index, fileName] of [
 	"\u0000".repeat(512),
 	"\ud800".repeat(512),
@@ -230,25 +183,10 @@ for (const [index, fileName] of [
 		image,
 	]);
 	assert.deepEqual(
-		await loadWorkflowImages(bucket, "tedi", runId, escapedRefs),
+		readStoredImages(escapedRefs),
 		[image],
 		"maximum payloads round-trip with escaped and multibyte filenames",
 	);
-	if (index === 0) {
-		const oversizedBucket = {
-			...bucket,
-			get: async () => ({
-				size:
-					new TextEncoder().encode(objects.get(escapedRefs[0]!.key)!).length +
-					1,
-				text: async () => assert.fail("oversized objects must not be read"),
-			}),
-		} as unknown as WorkflowImageBucket;
-		await assert.rejects(
-			loadWorkflowImages(oversizedBucket, "tedi", runId, escapedRefs),
-			/workflow_image_invalid/,
-		);
-	}
 }
 const beforeWrites = writes;
 for (const images of [
@@ -379,10 +317,9 @@ await cleanupWorkflowImages(bucket, "tedi", "large");
 	});
 	const mutatedRefs = await persisted;
 	assert.equal(mutatedRefs[0]!.fileName, "before.png");
-	assert.deepEqual(
-		await loadWorkflowImages(bucket, "tedi", "mutate", mutatedRefs),
-		[{ ...inline, fileName: "before.png" }],
-	);
+	assert.deepEqual(readStoredImages(mutatedRefs), [
+		{ ...inline, fileName: "before.png" },
+	]);
 }
 
 // A bucket replaying the same truncated page under the same or a cyclic

@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
-import {
-	repairMalformedToolCall,
-	repairToolCallInput,
-} from "./repair-tool-call";
+import { repairToolCallInput } from "./repair-tool-call";
 
 // --- repairToolCallInput: the structural manglings we actually repair ---
 
@@ -76,43 +73,3 @@ assert.equal(repairToolCallInput("list_skills", "not json at all"), undefined);
 assert.equal(repairToolCallInput("list_skills", "[1,2,3]"), undefined);
 assert.equal(repairToolCallInput("list_skills", 42), undefined);
 assert.equal(repairToolCallInput("list_skills", null), undefined);
-
-// --- repairMalformedToolCall: the SDK-shaped handler ---
-
-const call = {
-	type: "tool-call" as const,
-	toolCallId: "call_1",
-	toolName: "list_skills",
-	input: '```json\n{"limit": 10}\n```',
-};
-
-const repaired = await repairMalformedToolCall({
-	toolCall: call,
-	error: { name: "AI_InvalidToolInputError" },
-});
-assert.ok(repaired, "fenced arguments should repair");
-// The SDK contract is a stringified JSON object, not a parsed one.
-assert.equal(typeof repaired.input, "string");
-assert.deepEqual(JSON.parse(repaired.input as string), { limit: 10 });
-// Identity fields must survive the repair.
-assert.equal(repaired.toolCallId, "call_1");
-assert.equal(repaired.toolName, "list_skills");
-
-// A tool we do not serve is a routing problem, not a formatting one.
-assert.equal(
-	await repairMalformedToolCall({
-		toolCall: { ...call, toolName: "nope" },
-		error: { name: "AI_NoSuchToolError" },
-	}),
-	null,
-);
-
-// Already-valid JSON arrives here only because the tool SCHEMA rejected it, not
-// the parser. The repair re-emits the same arguments, so the second validation
-// fails the same way and the original error is what surfaces.
-const passthrough = await repairMalformedToolCall({
-	toolCall: { ...call, input: '{"limit":10}' },
-	error: { name: "AI_InvalidToolInputError" },
-});
-assert.ok(passthrough);
-assert.deepEqual(JSON.parse(passthrough.input as string), { limit: 10 });

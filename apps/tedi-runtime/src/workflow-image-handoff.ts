@@ -15,16 +15,6 @@ export interface WorkflowImageRef {
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_BASE64_LENGTH = Math.ceil(MAX_BYTES / 3) * 4;
 const MAX_FILE_NAME_LENGTH = 512;
-// JSON uses up to six ASCII bytes per filename code unit. Even escaped
-// 8192-character URLs fit below the maximum base64 payload.
-const MAX_STORED_BYTES =
-	MAX_BASE64_LENGTH +
-	JSON.stringify({
-		kind: "base64",
-		data: "",
-		mediaType: "image/jpeg",
-		fileName: "\u0000".repeat(MAX_FILE_NAME_LENGTH),
-	}).length;
 const MAX_IMAGES = 4;
 const MEDIA_TYPES = new Set([
 	"image/png",
@@ -180,48 +170,6 @@ export async function persistWorkflowImages(
 		});
 	}
 	return refs;
-}
-
-/** Refs are capabilities only for this exact owning tedi/run, never arbitrary keys. */
-export async function loadWorkflowImages(
-	bucket: WorkflowImageBucket,
-	tediId: string,
-	runId: string,
-	refs: readonly WorkflowImageRef[],
-): Promise<TurnImagePart[]> {
-	const owner = prefix(tediId, runId);
-	if (refs.length > MAX_IMAGES) invalid();
-	for (const ref of refs) {
-		if (
-			!ref ||
-			!/^[a-f0-9]{64}$/.test(ref.sha256) ||
-			ref.key !== `${owner}${ref.sha256}.json` ||
-			!MEDIA_TYPES.has(ref.mediaType) ||
-			typeof ref.fileName !== "string" ||
-			ref.fileName.length > MAX_FILE_NAME_LENGTH
-		)
-			invalid();
-	}
-	const images: TurnImagePart[] = [];
-	for (const ref of refs) {
-		const object = await bucket.get(ref.key);
-		if (!object) throw new Error("workflow_image_missing");
-		if (object.size > MAX_STORED_BYTES) invalid();
-		const body = await object.text();
-		if ((await hash(body)) !== ref.sha256)
-			throw new Error("workflow_image_integrity_failed");
-		let value: TurnImagePart;
-		try {
-			value = JSON.parse(body) as TurnImagePart;
-		} catch {
-			return invalid();
-		}
-		const image = normalize(value);
-		if (image.mediaType !== ref.mediaType || image.fileName !== ref.fileName)
-			invalid();
-		images.push(image);
-	}
-	return images;
 }
 
 export interface WorkflowImageDeletePage {
