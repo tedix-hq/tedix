@@ -52,6 +52,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
+import { CreateOpenApiAppView } from "@/components/create-openapi-app-view";
 import { Link } from "@/components/kumo/link";
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
@@ -530,6 +531,7 @@ export function CreateAppDialog({
 	const loading = published.isPending || gallery.isPending || detailsPending;
 	const loadFailed = published.isError || gallery.isError;
 	const pending = create.isPending;
+	const [fromOpenApi, setFromOpenApi] = useState(false);
 	return (
 		<Dialog
 			open
@@ -545,6 +547,14 @@ export function CreateAppDialog({
 						Work area it should read.
 					</DialogDescription>
 				</DialogHeader>
+				<Button
+					variant="outline"
+					className="w-fit"
+					onClick={() => setFromOpenApi(!fromOpenApi)}
+				>
+					From OpenAPI
+				</Button>
+				{fromOpenApi && <CreateOpenApiAppView onClose={onClose} />}
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<Text>{supervisorStarter.description}</Text>
 					<Button
