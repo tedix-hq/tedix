@@ -93,9 +93,10 @@ export function localServerModels(
 
 /**
  * The context each loaded model has, by model id, from the server's own
- * listing: LM Studio's `/api/v1/models` (`loaded_instances[].config.context_length`)
- * and Ollama's `/api/ps` (`context_length`). A model that is not loaded, or a
- * server without the listing, has no entry.
+ * listing: LM Studio's `/api/v1/models` (`loaded_instances[].config.context_length`,
+ * or `max_context_length` for a model it would load on demand) and Ollama's
+ * `/api/ps` (`context_length`). An unloaded Ollama model, or a server without
+ * the listing, has no entry.
  */
 async function loadedContexts(
 	server: LocalServer,
@@ -122,6 +123,7 @@ async function loadedContexts(
 				model?: unknown;
 				name?: unknown;
 				context_length?: unknown;
+				max_context_length?: unknown;
 				loaded_instances?: {
 					id?: unknown;
 					config?: { context_length?: unknown };
@@ -139,6 +141,17 @@ async function loadedContexts(
 				if (typeof id === "string" && typeof length === "number" && length > 0)
 					contexts.set(id, Math.max(length, contexts.get(id) ?? 0));
 			}
+			// LM Studio loads an unloaded model on its first request, never with
+			// more context than the model supports.
+			const max = entry.max_context_length;
+			if (
+				!entry.loaded_instances?.length &&
+				typeof entry.key === "string" &&
+				typeof max === "number" &&
+				max > 0 &&
+				!contexts.has(entry.key)
+			)
+				contexts.set(entry.key, max);
 		}
 	} catch {
 		// Without a reading, the model is routed as before.

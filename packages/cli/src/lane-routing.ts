@@ -1583,7 +1583,7 @@ export type LocalModelServers = ReadonlyMap<
 	{
 		enabled: boolean;
 		models: readonly string[];
-		/** Loaded context in tokens, by model id, where the server reported it. */
+		/** Context in tokens, by model id, where the server reported it: the loaded context, or the most an unloaded model can load with. */
 		contexts?: ReadonlyMap<string, number>;
 	}
 >;
@@ -1621,7 +1621,7 @@ export function localModelGap(
 		return `${key}: ${id} is not running on this machine`;
 	const context = server.contexts?.get(id);
 	return context !== undefined && context < LANE_PROMPT_CONTEXT_TOKENS
-		? `${key}/${id}: its loaded context of ${context.toLocaleString("en-US")} tokens is too small for the lane prompt (needs ${LANE_PROMPT_CONTEXT_TOKENS.toLocaleString("en-US")}); load it with a larger context`
+		? `${key}/${id}: its context of ${context.toLocaleString("en-US")} tokens is too small for the lane prompt (needs ${LANE_PROMPT_CONTEXT_TOKENS.toLocaleString("en-US")}); load it with a larger context or use a larger model`
 		: undefined;
 }
 
