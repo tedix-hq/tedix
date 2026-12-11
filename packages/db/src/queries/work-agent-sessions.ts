@@ -20,7 +20,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
-import { coreStore, jsonRead } from "../core-store/dialect";
+import { coreStore, jsonRead, jsonWrite } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { prefixedColumns } from "../utils/select";
 import {
@@ -376,6 +376,47 @@ export async function listWorkProjectContributorSources(
 		}
 	}
 	return { reports, attempts };
+}
+
+/**
+ * Store a finished turn's learned lesson, which is distilled after its report
+ * returns. Only a row that still holds that turn and still awaits its lesson
+ * changes, so a newer report is never overwritten.
+ */
+export async function recordWorkAgentSessionLesson(
+	db: DbQueryClient,
+	params: {
+		organizationId: string;
+		userId: string;
+		harness: WorkAgentSessionHarness;
+		sessionKey: string;
+		finishedAt: string;
+		lesson: string | null;
+		lessonStatus: "extracted" | "unavailable";
+	},
+): Promise<void> {
+	const workAgentSessions = coreTable(db, schemaWorkAgentSessions);
+	const telemetry = workAgentSessions.telemetry;
+	await db
+		.update(workAgentSessions)
+		.set({
+			telemetry: jsonWrite(
+				db,
+				jsonWrite(db, telemetry, ["lesson"], params.lesson),
+				["lessonStatus"],
+				params.lessonStatus,
+			) as unknown as LaneTelemetry,
+		})
+		.where(
+			and(
+				eq(workAgentSessions.organizationId, params.organizationId),
+				eq(workAgentSessions.userId, params.userId),
+				eq(workAgentSessions.harness, params.harness),
+				eq(workAgentSessions.sessionKey, params.sessionKey),
+				sql`${jsonRead(db, telemetry, ["finishedAt"])} = ${params.finishedAt}`,
+				sql`${jsonRead(db, telemetry, ["lessonStatus"])} = 'pending'`,
+			),
+		);
 }
 
 export async function getWorkAgentSession(

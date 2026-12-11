@@ -45,7 +45,9 @@ vi.mock("../../lib/stall-attention", () => ({
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const OTHER_ORG_ID = "00000000-0000-4000-8000-000000000002";
 
-function fixture() {
+function fixture(
+	extra: Pick<BaseContext, "waitUntil"> & { AI?: unknown } = {},
+) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	// Tests seed Attempts directly instead of admitting them first.
 	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
@@ -56,6 +58,7 @@ function fixture() {
 		env: {
 			ENVIRONMENT: "test",
 			DB: facade,
+			AI: extra.AI,
 			AUTOMATION_EVENTS: {
 				send: async (body: unknown) => {
 					queued.push(body);
@@ -65,6 +68,7 @@ function fixture() {
 		headers: new Headers(),
 		organizationId: ORG_ID,
 		url: new URL("https://api.tedix.test/rpc/workAgentSessions"),
+		waitUntil: extra.waitUntil,
 	};
 	const userClient = (
 		userId: string,
@@ -248,6 +252,63 @@ describe("workAgentSessions router", () => {
 			working: 0,
 			idle: 0,
 			ended: 0,
+		});
+	});
+
+	it("returns before the lesson model and never lets a late lesson overwrite a newer turn", async () => {
+		const replies: Array<(response: string) => void> = [];
+		const background: Promise<unknown>[] = [];
+		const { ada } = fixture({
+			AI: {
+				run: () =>
+					new Promise((resolve) =>
+						replies.push((response) => resolve({ response })),
+					),
+			},
+			waitUntil: (promise) => background.push(promise),
+		});
+		const finished = (at: string, finalMessage: string) => ({
+			...report,
+			state: "done" as const,
+			telemetry: {
+				executor: "claude-code" as const,
+				model: null,
+				provider: null,
+				reasoningEffort: null,
+				brief: "Fix a fictional widget",
+				startedAt: at,
+				heartbeatAt: at,
+				finishedAt: at,
+				outcome: "succeeded" as const,
+				finalMessage,
+				tools: {},
+				usage: null,
+				shas: [],
+				workItems: [],
+				corrections: [],
+				source: "hook" as const,
+			},
+		});
+		const first = await ada.report(
+			finished(new Date(Date.now() - 60_000).toISOString(), "First turn"),
+		);
+		expect(first.session.telemetry?.lessonStatus).toBe("pending");
+		await ada.report(finished(new Date().toISOString(), "Second turn"));
+		await vi.waitFor(() => expect(replies).toHaveLength(2));
+		replies[0]!('{"lesson":"From the first turn"}');
+		await background[0];
+		const [afterFirst] = (await ada.list({})).sessions;
+		expect(afterFirst?.telemetry).toMatchObject({
+			finalMessage: "Second turn",
+			lesson: null,
+			lessonStatus: "pending",
+		});
+		replies[1]!('{"lesson":"From the second turn"}');
+		await background[1];
+		const [afterSecond] = (await ada.list({})).sessions;
+		expect(afterSecond?.telemetry).toMatchObject({
+			lesson: "From the second turn",
+			lessonStatus: "extracted",
 		});
 	});
 

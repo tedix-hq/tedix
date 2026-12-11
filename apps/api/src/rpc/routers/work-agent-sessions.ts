@@ -31,7 +31,10 @@ import {
 	upsertUserConfig,
 } from "@tedix/db/queries/user-configs";
 import { readAttentionLayout } from "../../services/attention-layout";
-import { enrichLaneTelemetry } from "../../services/lane-telemetry";
+import {
+	distillLaneLesson,
+	enrichLaneTelemetry,
+} from "../../services/lane-telemetry";
 import { SESSION_ACTIVITY_RESOURCE } from "@tedix/api-contract/schemas/agent-session-requests";
 import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-workspaces";
 import { scrubText } from "@tedix/context-core/trace-safety";
@@ -58,6 +61,7 @@ import {
 	getWorkAgentSession,
 	listWorkAgentSessions,
 	listWorkProjectContributorSources,
+	recordWorkAgentSessionLesson,
 	reportWorkAgentSessionStatus,
 } from "@tedix/db/queries/work-agent-sessions";
 import type { WorkAgentSessionRow } from "@tedix/db/schema/work-agent-sessions";
@@ -336,17 +340,19 @@ const reportProcedure = writeOs.report.handler(async ({ input, context }) => {
 				sessionKey: input.sessionKey,
 			})
 		: null;
-	const sameResult =
+	const sameOutcome =
 		prior?.telemetry?.finishedAt &&
-		prior.telemetry.estimatedCostUsd !== null &&
-		JSON.stringify(prior.telemetry.usage) ===
-			JSON.stringify(input.telemetry?.usage) &&
-		JSON.stringify(prior.telemetry.usageSamples) ===
-			JSON.stringify(input.telemetry?.usageSamples) &&
-		prior.telemetry.rateScope === input.telemetry?.rateScope &&
 		prior.telemetry.finalMessage === input.telemetry?.finalMessage &&
 		JSON.stringify(prior.telemetry.corrections) ===
 			JSON.stringify(input.telemetry.corrections);
+	const sameResult =
+		sameOutcome &&
+		prior.telemetry!.estimatedCostUsd !== null &&
+		JSON.stringify(prior.telemetry!.usage) ===
+			JSON.stringify(input.telemetry?.usage) &&
+		JSON.stringify(prior.telemetry!.usageSamples) ===
+			JSON.stringify(input.telemetry?.usageSamples) &&
+		prior.telemetry!.rateScope === input.telemetry?.rateScope;
 	const telemetry = input.telemetry
 		? sameResult
 			? {
@@ -358,13 +364,17 @@ const reportProcedure = writeOs.report.handler(async ({ input, context }) => {
 					lesson: prior.telemetry!.lesson,
 					lessonStatus: prior.telemetry!.lessonStatus,
 				}
-			: await enrichLaneTelemetry(
-					context,
-					input.telemetry,
-					owner,
-					input.sessionKey,
-				)
+			: await enrichLaneTelemetry(context, input.telemetry, owner)
 		: undefined;
+	// The same final message and corrections teach the same lesson.
+	if (
+		telemetry &&
+		sameOutcome &&
+		prior.telemetry!.lessonStatus === "extracted"
+	) {
+		telemetry.lesson = prior.telemetry!.lesson;
+		telemetry.lessonStatus = "extracted";
+	}
 	const label = sanitizeWorkAgentSessionText(input.label, 120);
 	const mappedProjectId = sessionProjectBinding(
 		label,
@@ -387,6 +397,28 @@ const reportProcedure = writeOs.report.handler(async ({ input, context }) => {
 		now:
 			input.telemetry?.source === "import" ? input.telemetry.heartbeatAt : now,
 	});
+	if (
+		telemetry?.finishedAt &&
+		row.telemetry?.finishedAt === telemetry.finishedAt &&
+		row.telemetry.lessonStatus === "pending"
+	) {
+		// The lesson model call takes up to 4 s; the report does not wait for it.
+		const learn = distillLaneLesson(context, telemetry, owner, input.sessionKey)
+			.then((lesson) =>
+				recordWorkAgentSessionLesson(context.db, {
+					...owner,
+					harness: input.harness,
+					sessionKey: input.sessionKey,
+					finishedAt: telemetry.finishedAt!,
+					...lesson,
+				}),
+			)
+			.catch(() => {
+				// The report stands without its lesson.
+			});
+		if (context.waitUntil) context.waitUntil(learn);
+		else await learn;
+	}
 	if (input.observation) {
 		await saveOperation(context, input.observation, row);
 	}
