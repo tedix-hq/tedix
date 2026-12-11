@@ -33,6 +33,12 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "settle_work_attempt",
 		endpoint: "workItems/settleAttempt",
 	},
+	// The Work board kept the generated plural name after the CLI moved to
+	// wait_work_item (Work 56c5606c); older CLIs and lane prompts call it.
+	wait_work_items: {
+		current: "wait_work_item",
+		endpoint: "workItems/wait",
+	},
 	// Stored skill workflows call the work app's pre-851d492a1d comment name
 	// (github-workflow-runs-report failed on it, Work 3e95d5e9).
 	add_comment: {

@@ -272,7 +272,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	list_activity: "workItems/listActivity",
 	get_work_item_verification_outcomes: "workItems/getItemVerificationOutcomes",
 	wait_work_item: "workItems/wait",
-	// Deprecated alias of wait_work_item; remove once no caller uses it.
+	// Retired name; the gateway keeps it as a hidden alias of wait_work_item.
 	wait_work_items: "workItems/wait",
 	list_work_evidence: "workItems/listEvidence",
 	list_work_items: "workItems/list",

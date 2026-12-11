@@ -106,6 +106,8 @@ export const TOOL_ID_RENAMES: Record<string, string> = {
 	"workItems/startAttempt": "start_work_item_attempt",
 	"workItems/heartbeatAttempt": "heartbeat_work_item_attempt",
 	"workItems/settleAttempt": "settle_work_item_attempt",
+	// The generated name; the CLI and the tedi aggregate call wait_work_item.
+	"workItems/wait": "wait_work_items",
 };
 
 export const SITE_TOOL_ID_OVERRIDES: Record<string, string> = {
@@ -954,6 +956,7 @@ export const WORK_HIERARCHY_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"workScheduler/planClusters": "plan_work_execution_clusters",
 	"workItems/updateSpecification": "update_work_item_specification",
 	"workItems/accept": "accept_work_item",
+	"workItems/wait": "wait_work_item",
 	"workItems/authorizeOwnedChannel": "authorize_owned_channel",
 	"workItems/revokeOwnedChannel": "revoke_owned_channel",
 	"workItems/getReadiness": "get_work_item_readiness",
