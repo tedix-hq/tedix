@@ -9,11 +9,19 @@ import type {
 } from "@tedix/api-contract/contracts/projects";
 import type { Objective } from "@tedix/api-contract/contracts/tedi-objectives";
 import type { WorkCase } from "@tedix/api-contract/schemas/work-items";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { toast } from "@/components/kumo/toast";
+import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -58,6 +66,7 @@ import { OS_COPY } from "@/shared/os-copy";
 import { plainWorkText } from "@/lib/work-detail";
 import {
 	factoryScoreboardQueryOptions,
+	osQuery,
 	goalEpicListQueryOptions,
 	goalListQueryOptions,
 	projectPortfolioQueryOptions,
@@ -364,7 +373,46 @@ export function factoryFailureHref(row: FactoryScoreboardEntry): string {
 	return runId ? `/work/runs/${runId}` : factoryHref(row);
 }
 
-function FactoryRow({ row }: { row: FactoryScoreboardEntry }) {
+function FactoryPauseButton({ row }: { row: FactoryScoreboardEntry }) {
+	const queryClient = useQueryClient();
+	const slug = row.slug;
+	const resuming = row.paused;
+	const control = useMutation({
+		mutationFn: () =>
+			resuming
+				? osApi.projects.resumeFactory({ factory: slug! })
+				: osApi.projects.pauseFactory({ factory: slug! }),
+		onError: (error) =>
+			toast.error(`Could not ${resuming ? "resume" : "pause"} ${row.name}`, {
+				description: errorMessage(error),
+			}),
+		onSuccess: async () => {
+			toast.success(`${resuming ? "Resumed" : "Paused"} ${row.name}`);
+			await queryClient.invalidateQueries({
+				queryKey: osQuery.projects.getFactoryScoreboard.key(),
+			});
+		},
+	});
+	if (!slug) return null;
+	return (
+		<Button
+			size="sm"
+			variant="ghost"
+			disabled={control.isPending}
+			onClick={() => control.mutate()}
+		>
+			{resuming ? "Resume" : "Pause"}
+		</Button>
+	);
+}
+
+function FactoryRow({
+	row,
+	canManage,
+}: {
+	row: FactoryScoreboardEntry;
+	canManage: boolean;
+}) {
 	const status = factoryStatus(row);
 	return (
 		<LedgerRow
@@ -395,6 +443,9 @@ function FactoryRow({ row }: { row: FactoryScoreboardEntry }) {
 					<Badge variant="outline">
 						{row.kind === "blueprint" ? "Template" : "Skill"}
 					</Badge>
+					{canManage && row.kind === "skill_loop" ? (
+						<FactoryPauseButton row={row} />
+					) : null}
 				</div>
 			}
 			meta={
@@ -489,7 +540,7 @@ export function filterFactoriesByStatus(
 	}
 }
 
-function FactoryScoreboard() {
+function FactoryScoreboard({ canManage }: { canManage: boolean }) {
 	const scoreboard = useQuery(factoryScoreboardQueryOptions());
 	const [statusFilter, setStatusFilter] = useState<FactoryStatusFilter>("all");
 	const rows = scoreboard.data?.data;
@@ -587,7 +638,11 @@ function FactoryScoreboard() {
 									</Text>
 								</li>
 								{group.factories.map((row) => (
-									<FactoryRow key={`${row.kind}:${row.id}`} row={row} />
+									<FactoryRow
+										key={`${row.kind}:${row.id}`}
+										row={row}
+										canManage={canManage}
+									/>
 								))}
 							</Collection>
 						</GridItem>
@@ -1258,7 +1313,7 @@ export function PortfolioApp({
 				</div>
 			)}
 			{projectsLead && goalsOverview}
-			<FactoryScoreboard />
+			<FactoryScoreboard canManage={canRestore} />
 		</div>
 	);
 }

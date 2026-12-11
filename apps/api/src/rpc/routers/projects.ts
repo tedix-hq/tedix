@@ -424,6 +424,7 @@ const getFactoryScoreboardProcedure = authOs.getFactoryScoreboard
 					...entry,
 					verdict: loop?.verdict ?? null,
 					verdictReason: loop?.reason ?? null,
+					slug: loop?.slug ?? null,
 				};
 			}),
 		};

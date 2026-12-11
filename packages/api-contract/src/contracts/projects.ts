@@ -149,6 +149,8 @@ export const FactoryScoreboardEntrySchema = z.object({
 	 */
 	verdict: FactoryVerdictSchema.nullable(),
 	verdictReason: z.string().nullable(),
+	/** The factory slug pause and resume take; null for a Blueprint. */
+	slug: z.string().nullable().default(null),
 });
 export type FactoryScoreboardEntry = z.infer<
 	typeof FactoryScoreboardEntrySchema
