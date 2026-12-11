@@ -103,6 +103,8 @@ export function isReplaySafeRecoveryTool(toolName: string): boolean {
 	return REPLAY_SAFE_TOOL_NAMES.has(toolName);
 }
 
+const RECEIPT_CONFLICT = "Conflicting inference receipt";
+
 /** Accounting/policy errors must not trip the model provider circuit breaker. */
 export class PiAccountingError extends Error {
 	constructor(cause: unknown) {
@@ -276,12 +278,29 @@ export class PiTurnAccounting {
 		this.activeAttempt = null;
 		try {
 			const checkpoint = await this.inspect(runId);
+			await this.releaseReceiptConflict(checkpoint);
 			this.assertHealthy(checkpoint);
 			await this.authority.assertActive(runId);
 			await this.flush(checkpoint);
 		} catch (error) {
 			return this.fail(runId, error);
 		}
+	}
+
+	/** Earlier builds stored a rejected receipt as a run fault, which failed every
+	 * later delivery of that run. The rejected receipt was never written and its
+	 * response never reached Pi's tool phase, so the stored attempts still hold. */
+	private async releaseReceiptConflict(
+		checkpoint: PiAccountingCheckpoint,
+	): Promise<void> {
+		if (checkpoint.fault !== RECEIPT_CONFLICT) return;
+		checkpoint.fault = null;
+		delete checkpoint.receiptFault;
+		await this.save(checkpoint);
+		console.warn({
+			event: "pi.inference_receipt_conflict_released",
+			runId: checkpoint.runId,
+		});
 	}
 
 	private async flush(checkpoint: PiAccountingCheckpoint): Promise<void> {
@@ -544,7 +563,9 @@ export class PiTurnAccounting {
 						boundRunId: this.runId,
 						toolCallsChanged,
 					});
-					throw new Error("Conflicting inference receipt");
+					// Reject only this receipt: its response becomes a model error and
+					// never runs tools, so the run keeps its first receipt and continues.
+					throw new PiAccountingError(RECEIPT_CONFLICT);
 				}
 				// A replay of this reservation keeps the first recorded usage.
 				// Still flush below in case the parent acknowledgement was lost.
@@ -569,6 +590,11 @@ export class PiTurnAccounting {
 			receiptPersisted = true;
 			await this.flush(checkpoint);
 		} catch (error) {
+			if (
+				error instanceof PiAccountingError &&
+				error.message === RECEIPT_CONFLICT
+			)
+				throw error;
 			return this.fail(runId, error, receiptPersisted && !existingFault);
 		}
 		if (existingFault) throw existingFault;

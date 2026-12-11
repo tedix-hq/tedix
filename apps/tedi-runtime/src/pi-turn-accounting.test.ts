@@ -351,6 +351,18 @@ await test("receipt binding rejects absent reservations and conflicting tool ide
 		(await a.inspect(original.runId)).attempts[0]?.generatedToolCallIds,
 		["a", "b"],
 	);
+	// The rejected receipt must not fence the run; its next attempt proceeds.
+	assert.equal(a.hasFault(), false);
+	assert.equal((await a.inspect(original.runId)).fault, null);
+	await a.prepareStep(context, {});
+	// Earlier builds stored the conflict as a run fault: the next bind releases it.
+	f.rows.set("pi-accounting:reserved", {
+		...(await a.inspect("reserved")),
+		fault: "Conflicting inference receipt",
+	});
+	const resumed = f.create();
+	await resumed.begin("reserved");
+	assert.equal((await resumed.inspect("reserved")).fault, null);
 	await a.begin("healthy-new-run");
 	await a.prepareStep(context, {});
 	const newBefore = await a.inspect("healthy-new-run");
