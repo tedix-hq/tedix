@@ -204,6 +204,7 @@ export async function mountDocClient(
 	let offering = false;
 	// The Color button shows the text color and highlight under the caret.
 	let paintButton: HTMLButtonElement | undefined;
+	let tablePickerButton: HTMLButtonElement | undefined;
 	const buttons: {
 		node: HTMLButtonElement;
 		active?: () => boolean;
@@ -1446,6 +1447,7 @@ export async function mountDocClient(
 		const tableButton = button(toolbar, "Table", "table", () =>
 			openTablePicker(tableButton),
 		);
+		tablePickerButton = tableButton;
 		const row = document.createElement("div");
 		row.setAttribute("role", "group");
 		menu.append(row);
@@ -2442,7 +2444,10 @@ export async function mountDocClient(
 				menu.hidden &&
 				appearanceMenu.hidden &&
 				colors.hidden &&
-				shortcuts.hidden
+				shortcuts.hidden &&
+				blockMenu.hidden &&
+				tableMenu.hidden &&
+				tablePicker.hidden
 			)
 				return;
 			closePopups(true);
@@ -2505,6 +2510,17 @@ export async function mountDocClient(
 		if (!appearanceMenu.contains(target) && !appearanceButton.contains(target))
 			appearanceMenu.hidden = true;
 		if (!slash.contains(target)) slash.hidden = true;
+		if (!blockMenu.contains(target) && !handle.contains(target))
+			blockMenu.hidden = true;
+		if (
+			!tableMenu.contains(target) &&
+			!tablePills.some((pill) => pill.contains(target))
+		)
+			tableMenu.hidden = true;
+		if (!tablePicker.contains(target) && !tablePickerButton?.contains(target))
+			tablePicker.hidden = true;
+		if (!colors.contains(target) && !paintButton?.contains(target))
+			colors.hidden = true;
 	};
 	const flush = (event: Event) => {
 		if (

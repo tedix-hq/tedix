@@ -404,6 +404,18 @@ describe("portable rich Doc client", () => {
 		expect(statusText(root)).not.toContain("Use theirs");
 		expect(mounted.dirty).toBe(false);
 	});
+	it("closes the color palette on a click outside it and on Esc", async () => {
+		const { root } = await fixture().mount();
+		const palette = root.querySelector<HTMLElement>(".doc-colors")!;
+		const page = root.querySelector<HTMLElement>(".doc-page")!;
+		find(root, "Color")!.click();
+		expect(palette.hidden).toBe(false);
+		page.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+		expect(palette.hidden).toBe(true);
+		find(root, "Color")!.click();
+		press(palette.querySelector("button")!, { key: "Escape" });
+		expect(palette.hidden).toBe(true);
+	});
 	it("keeps read-only users out of editing and reports oversized saves without dropping the draft", async () => {
 		const readonly = fixture("use"),
 			view = await readonly.mount();
