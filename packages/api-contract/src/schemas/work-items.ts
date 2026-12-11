@@ -1242,7 +1242,9 @@ export const WorkQueueItemSummarySchema = WorkFactoryItemSummarySchema.extend({
 
 export const WorkItemReadinessProjectionSchema = z
 	.object({
-		workItem: WorkQueueItemSummarySchema,
+		workItem: WorkQueueItemSummarySchema.extend({
+			version: z.number().int().positive().optional(),
+		}),
 		readiness: WorkItemReadinessSchema,
 	})
 	.strict();
@@ -3133,9 +3135,29 @@ export const WorkCliLedgerInputSchema = z.strictObject({
 	cursor: WorkFactoryProjectionCursorSchema.strict().optional(),
 	limit: z.number().int().min(1).max(100).default(50),
 });
+export const CLI_ATTEMPT_BATCH_SIZE = 10;
+export const WorkAttemptCliProjectionInputSchema =
+	WorkCliLedgerInputSchema.partial({ id: true }).extend({
+		workItemIds: z
+			.array(z.uuid())
+			.min(1)
+			.max(CLI_ATTEMPT_BATCH_SIZE)
+			.optional(),
+		limit: z.number().int().min(1).max(100).optional(),
+	});
 export const ListWorkAttemptCliProjectionResultSchema = z.strictObject({
 	data: z.array(WorkAttemptCliRowSchema).max(100),
 	nextCursor: WorkFactoryProjectionCursorSchema.strict().nullable(),
+	pages: z
+		.array(
+			z.strictObject({
+				workItemId: z.uuid(),
+				data: z.array(WorkAttemptSchema).max(2),
+				nextCursor: WorkFactoryProjectionCursorSchema.strict().nullable(),
+			}),
+		)
+		.max(CLI_ATTEMPT_BATCH_SIZE)
+		.optional(),
 });
 export const ListWorkEvidenceCliProjectionResultSchema = z.strictObject({
 	data: z.array(WorkEvidenceCliRowSchema).max(100),
@@ -3191,6 +3213,12 @@ export type NativeStewardCloseoutInput = z.infer<
 export const GetWorkItemInputSchema = z.union([
 	z.object({
 		nativeStewardCloseout: z.never().optional(),
+		view: z
+			.enum(["item", "comments"])
+			.optional()
+			.describe(
+				"Return only the Work Item, or the item with its comments. Omit for related Work, evidence, project, and permissions.",
+			),
 		id: z
 			.union([z.uuid(), z.string().regex(/^[a-f\d]{8}(?:[a-f\d-]{0,27})$/i)])
 			.describe(

@@ -905,6 +905,7 @@ export const WORK_HIERARCHY_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"workItems/getItemVerificationOutcomes":
 		"get_work_item_verification_outcomes",
 	"workItems/listAttemptCliProjection": "list_work_attempt_cli_rows",
+	"workItems/listReadinessProjection": "list_work_queue_readiness",
 	"workItems/listEvidenceCliProjection": "list_work_evidence_cli_rows",
 	"workItems/listEventCliProjection": "list_work_event_cli_rows",
 	"workInteractions/listCliInboxProjection": "list_work_interaction_cli_rows",

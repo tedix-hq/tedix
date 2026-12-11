@@ -2448,7 +2448,7 @@ export async function getRecordedWorkItemAttempt(
 	return attempt ?? null;
 }
 
-export async function listWorkItemAttempts(
+function workItemAttemptPageQuery(
 	db: DbQueryClient,
 	params: {
 		orgId: string;
@@ -2456,13 +2456,10 @@ export async function listWorkItemAttempts(
 		cursor?: { startedAt: string; id: string };
 		limit?: number;
 	},
-): Promise<{
-	data: WorkAttempt[];
-	nextCursor: { startedAt: string; id: string } | null;
-}> {
+) {
 	const limit = Math.min(Math.max(1, Math.trunc(params.limit ?? 50)), 100);
 	const workAttempts = coreTable(db, d1WorkAttempts);
-	const rows = await db
+	return db
 		.select()
 		.from(workAttempts)
 		.where(
@@ -2482,6 +2479,9 @@ export async function listWorkItemAttempts(
 		)
 		.orderBy(desc(workAttempts.startedAt), desc(workAttempts.id))
 		.limit(limit + 1);
+}
+
+function attemptPage(rows: WorkAttempt[], limit: number) {
 	const data = rows.slice(0, limit),
 		last = data.at(-1);
 	return {
@@ -2491,6 +2491,34 @@ export async function listWorkItemAttempts(
 				? { startedAt: last.startedAt, id: last.id }
 				: null,
 	};
+}
+
+export async function listWorkItemAttempts(
+	db: DbQueryClient,
+	params: Parameters<typeof workItemAttemptPageQuery>[1],
+) {
+	const limit = Math.min(Math.max(1, Math.trunc(params.limit ?? 50)), 100);
+	return attemptPage(
+		await workItemAttemptPageQuery(db, { ...params, limit }),
+		limit,
+	);
+}
+
+export async function listWorkItemAttemptPages(
+	db: DbQueryClient,
+	orgId: string,
+	workItemIds: readonly string[],
+	limit: number,
+) {
+	const [first, ...rest] = [...new Set(workItemIds)];
+	if (!first) return [];
+	const query = (workItemId: string) =>
+		workItemAttemptPageQuery(db, { orgId, workItemId, limit });
+	const pages = await db.batch([query(first), ...rest.map(query)]);
+	return [first, ...rest].map((workItemId, i) => ({
+		workItemId,
+		...attemptPage(pages[i]!, limit),
+	}));
 }
 
 /**

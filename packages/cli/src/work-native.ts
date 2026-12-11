@@ -6,6 +6,7 @@ import {
 	WorkCheckpointProjectionInputSchema,
 	WorkCheckpointProjectionSchema,
 	WorkCliLedgerInputSchema,
+	WorkAttemptCliProjectionInputSchema,
 	WorkCliEventInputSchema,
 	WorkItemVerificationInputSchema,
 	WorkItemVerificationResultSchema,
@@ -139,7 +140,7 @@ const CLI_PROJECTION_SCHEMAS: Record<
 		output: WorkCheckpointProjectionSchema,
 	},
 	"workItems/listAttemptCliProjection": {
-		input: WorkCliLedgerInputSchema,
+		input: WorkAttemptCliProjectionInputSchema,
 		output: ListWorkAttemptCliProjectionResultSchema,
 	},
 	"workItems/listEvidenceCliProjection": {
@@ -260,6 +261,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	list_work_approval_audit: "workApprovals/listAudit",
 	list_work_approvals: "workApprovals/listInbox",
 	list_work_attempt_cli_rows: "workItems/listAttemptCliProjection",
+	list_work_queue_readiness: "workItems/listReadinessProjection",
 	list_work_budget_envelopes: "workItems/listBudgetEnvelopes",
 	list_work_cases: "workItems/listCases",
 	list_work_event_cli_rows: "workItems/listEventCliProjection",

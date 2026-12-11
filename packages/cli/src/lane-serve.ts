@@ -37,10 +37,14 @@ import {
 	WorkWaitResultSchema,
 } from "@tedix/api-contract/schemas/work-wait";
 import {
+	CLI_ATTEMPT_BATCH_SIZE,
 	WorkAttemptSettlementSchema,
 	localWorkExecutorReference,
 	workSettlementCommits,
 	type WorkAttemptCloseoutResultSchema,
+	type ListWorkAttemptCliProjectionResultSchema,
+	type WorkItemReadinessProjectionSchema,
+	type WorkItemReadinessSchema,
 } from "@tedix/api-contract/schemas/work-items";
 import { AppendWorkAttemptStepsResultSchema } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed";
@@ -368,6 +372,35 @@ import {
 } from "./lane-idle";
 
 type WorkAttempt = z.infer<typeof WorkAttemptSchema>;
+type AttemptPage = {
+	data: WorkAttempt[];
+	nextCursor: { at: string; id: string } | null;
+};
+type QueueReadiness = z.infer<typeof WorkItemReadinessSchema>;
+
+/** Share one lazy read per bounded group without prefetching unused pages. */
+function pollProjection<T>(
+	ids: string[],
+	size: number,
+	load: (ids: string[]) => Promise<Map<string, T>>,
+) {
+	const reads = new Map<string, () => Promise<Map<string, T>>>();
+	for (let offset = 0; offset < ids.length; offset += size) {
+		const group = ids.slice(offset, offset + size);
+		let request: Promise<Map<string, T>> | undefined;
+		for (const id of group) reads.set(id, () => (request ??= load(group)));
+	}
+	return async (id: string) => {
+		const row = (await reads.get(id)?.())?.get(id);
+		if (!row) throw new Error(`Work projection did not return ${id}`);
+		return row;
+	};
+}
+
+type PollWorkReads = {
+	attempts: (id: string) => Promise<AttemptPage>;
+	readiness: (item: DispatchItem) => Promise<QueueReadiness>;
+};
 
 export type DispatchItem = Pick<
 	WorkItem,
@@ -5535,6 +5568,10 @@ export class LaneDispatcher {
 			delete env.TEDIX_MCP_BEARER_TOKEN;
 			delete env.TEDIX_MCP_API_KEY;
 		}
+		const projection = args[0] === "work" && args[1]?.endsWith("-projection");
+		const workItemId =
+			args[0] === "work" && UUID_RE.test(args[2] ?? "") ? args[2] : undefined;
+		const readOperation = `${args[0]}.${projection ? args[1]!.slice(0, -"-projection".length) : args[1]}`;
 		const invoke = (input: string[], timeoutMs?: number) =>
 			this.deps.cli<T>(
 				[...this.options.scope, ...input],
@@ -5542,36 +5579,31 @@ export class LaneDispatcher {
 				undefined,
 				() => this.cooldownUntil(),
 				timeoutMs,
-				(record) =>
-					this.log(
-						"read-phases",
-						args[0] === "work" && !args[1]?.startsWith("runner-rules")
-							? args[2]
-							: undefined,
-						JSON.stringify(record),
-					),
+				(record) => this.log("read-phases", workItemId, JSON.stringify(record)),
 			);
 		// Reads that change nothing are tried again within one shared budget.
 		const safe =
 			(args[0] === "work" &&
 				[
 					"readiness",
+					"readiness-projection",
 					"get",
 					"attempts",
+					"attempts-projection",
 					"runner-rules",
 					"runner-rules-skill",
 				].includes(args[1] ?? "")) ||
 			(args[0] === "skill" && args[1] === "show");
 		if (safe) {
 			env.TEDIX_DISPATCH_CALL_ID = crypto.randomUUID();
-			env.TEDIX_DISPATCH_OPERATION = `${args[0]}.${args[1]}`;
+			env.TEDIX_DISPATCH_OPERATION = readOperation;
 			env.TEDIX_DISPATCH_QUEUED_AT = String(Date.now());
 		}
 		this.notePassProgress();
 		const operation = () =>
 			safe
 				? retryRead((timeoutMs) => invoke(args, timeoutMs), {
-						operation: `${args[0]}.${args[1]}`,
+						operation: readOperation,
 						budgetMs: readBudgetMs(READ_BUDGET_MS, this.running.size),
 						attemptMs: READ_BUDGET_MS / 3,
 						// A rules read names no Work Item; only its trouble is logged.
@@ -5579,9 +5611,10 @@ export class LaneDispatcher {
 							line = JSON.stringify({
 								...JSON.parse(line),
 								callId: env.TEDIX_DISPATCH_CALL_ID,
+								...(projection ? { projection: true } : {}),
 							});
 							if (args[0] === "work" && !args[1]?.startsWith("runner-rules"))
-								this.log("read-budget", args[2], line);
+								this.log("read-budget", workItemId, line);
 							else if (!/"event":"read-(budget|succeeded)"/.test(line))
 								this.log("read-budget", undefined, line);
 						},
@@ -5603,7 +5636,7 @@ export class LaneDispatcher {
 								"call-queue-wait",
 								undefined,
 								JSON.stringify({
-									operation: `${args[0]}.${args[1]}`,
+									operation: readOperation,
 									waitMs,
 								}),
 							);
@@ -5612,6 +5645,44 @@ export class LaneDispatcher {
 					args[0] === "work" && ["settle", "complete"].includes(args[1] ?? ""),
 				);
 		return result.finally(() => this.notePassProgress());
+	}
+	private pollWorkReads(ids: string[]): PollWorkReads {
+		const attempts = pollProjection(
+			ids,
+			CLI_ATTEMPT_BATCH_SIZE,
+			async (workItemIds) => {
+				const { pages } = await this.call<
+					z.infer<typeof ListWorkAttemptCliProjectionResultSchema>
+				>([
+					"work",
+					"attempts-projection",
+					"--input",
+					JSON.stringify({ workItemIds }),
+				]);
+				if (!pages) throw new Error("Missing batched Attempt pages");
+				return new Map(pages.map((page) => [page.workItemId, page]));
+			},
+		);
+		const readiness = pollProjection(ids, 50, async (workItemIds) => {
+			const { data } = await this.call<{
+				data: Array<z.infer<typeof WorkItemReadinessProjectionSchema>>;
+			}>([
+				"work",
+				"readiness-projection",
+				"--input",
+				JSON.stringify({ workItemIds, limit: workItemIds.length }),
+			]);
+			return new Map(data.map((row) => [row.workItem.id, row]));
+		});
+		return {
+			attempts,
+			readiness: async (item) => {
+				const row = await readiness(item.id);
+				if (row.workItem.version !== item.version)
+					throw new Error("Work changed during the readiness poll");
+				return row.readiness;
+			},
+		};
 	}
 	/**
 	 * A pass walks its items one call at a time, so with slow reads it can
@@ -6404,6 +6475,9 @@ export class LaneDispatcher {
 			}
 			if (!admissionPause && offset === 0 && !recheckRound)
 				recordDispatcherAdmissionPoll(this.directory);
+			const reads = this.pollWorkReads([
+				...new Set(page.data.map(({ id }) => id)),
+			]);
 			for (let item of page.data) {
 				if (this.stopping) break;
 				if (!recheckRound && listed.has(item.id)) continue;
@@ -6455,17 +6529,21 @@ export class LaneDispatcher {
 						const detail = await this.call<{
 							workItem: DispatchItem;
 							comments: WorkItemComment[];
-						}>(["work", "get", item.id, "--input", '{"detail":"full"}']).catch(
-							(error) => {
-								this.holdRecheck(heldKey);
-								deferItemRead(
-									item,
-									"delegation-read-deferred",
-									error,
-									this.recheckAfter.get(heldKey),
-								);
-							},
-						);
+						}>([
+							"work",
+							"get",
+							item.id,
+							"--input",
+							'{"detail":"full","view":"comments"}',
+						]).catch((error) => {
+							this.holdRecheck(heldKey);
+							deferItemRead(
+								item,
+								"delegation-read-deferred",
+								error,
+								this.recheckAfter.get(heldKey),
+							);
+						});
 						if (!detail) continue;
 						current = { ...item, ...detail.workItem };
 						reason = dispatchSkip(
@@ -6594,12 +6672,15 @@ export class LaneDispatcher {
 					) {
 						// Older reconciliation parked retryable results as terminal receipts.
 						// Canonical history must permit retry before releasing the receipt.
-						const history = await this.admissionHistory(item.id).catch(
-							(error) => {
-								observeSkip(item, String(error));
-								this.log("receipt-recovery-held", item.id, String(error));
-							},
-						);
+						const history = await this.admissionHistory(
+							item.id,
+							undefined,
+							undefined,
+							reads.attempts,
+						).catch((error) => {
+							observeSkip(item, String(error));
+							this.log("receipt-recovery-held", item.id, String(error));
+						});
 						if (!history) continue;
 						const attempt = history.data.find(
 							(row) =>
@@ -6814,10 +6895,7 @@ export class LaneDispatcher {
 					) {
 						const key = `deferral:${item.id}:${item.version}`;
 						if (Date.now() >= (this.recheckAfter.get(key) ?? 0)) {
-							const readiness = await this.call<{
-								ready: boolean;
-								gates?: Array<{ gate: string; evaluation: string }>;
-							}>(["work", "readiness", item.id]).catch((error) => {
+							const readiness = await reads.readiness(item).catch((error) => {
 								this.holdRecheck(key, previous.recheckAt);
 								deferItemRead(
 									item,
@@ -7000,7 +7078,7 @@ export class LaneDispatcher {
 							continue;
 						}
 					}
-					const task = this.execute(item, previous)
+					const task = this.execute(item, previous, undefined, reads)
 						.catch((error) => this.log("failed", item.id, String(error)))
 						.finally(() => {
 							if (this.running.get(item.id) === task)
@@ -10194,6 +10272,7 @@ export class LaneDispatcher {
 		candidate: DispatchItem,
 		previous?: Receipt,
 		adopt?: WorkAttempt,
+		reads?: PollWorkReads,
 	) {
 		if (this.maintenance.has(candidate.id)) return;
 		const diskHold = !adopt && this.diskHoldReason();
@@ -10217,7 +10296,7 @@ export class LaneDispatcher {
 		}
 		this.preparing.add(candidate.id);
 		try {
-			await this.prepareAndRun(candidate, reservation, previous, adopt);
+			await this.prepareAndRun(candidate, reservation, previous, adopt, reads);
 		} finally {
 			this.runsBlockingCliUpdate.delete(reservation);
 			this.finishPreparation(candidate.id);
@@ -10229,6 +10308,7 @@ export class LaneDispatcher {
 		reservation: MachineRunReservation,
 		previous?: Receipt,
 		adopt?: WorkAttempt,
+		reads?: PollWorkReads,
 	) {
 		const path = this.path(candidate);
 		// Continuing a run the previous runner left mid-turn: same Attempt,
@@ -10348,7 +10428,13 @@ export class LaneDispatcher {
 			const detail = await this.call<{
 				workItem: DispatchItem;
 				comments: WorkItemComment[];
-			}>(["work", "get", candidate.id, "--input", '{"detail":"full"}']);
+			}>([
+				"work",
+				"get",
+				candidate.id,
+				"--input",
+				'{"detail":"full","view":"comments"}',
+			]);
 			const item = detail.workItem;
 			if (item?.id !== candidate.id)
 				throw new Error("Work read did not return the selected item");
@@ -10391,7 +10477,12 @@ export class LaneDispatcher {
 			}
 			if (item.version !== candidate.version)
 				throw new Error("Work changed before admission");
-			const history = await this.admissionHistory(item.id);
+			const history = await this.admissionHistory(
+				item.id,
+				undefined,
+				undefined,
+				reads?.attempts,
+			);
 			const latest = history.data[0];
 			const current =
 				!adopted && latest?.metadata?.dispatchVersion === item.version
@@ -10774,11 +10865,9 @@ export class LaneDispatcher {
 					"Canonical history has a live Attempt; admission remains held",
 				);
 			if (!adopted) {
-				const readiness = await this.call<{
-					ready?: boolean;
-					reasons?: Array<{ code?: string; detail: string }>;
-					gates?: Array<{ gate: string; evaluation: string; detail: string }>;
-				}>(["work", "readiness", item.id]);
+				const readiness = reads
+					? await reads.readiness(item)
+					: await this.call<QueueReadiness>(["work", "readiness", item.id]);
 				const renewal = ownerRenewalNote(readiness.gates);
 				if (renewal) {
 					// Held until the Work changes: the owner's renewal is a new revision.
@@ -11575,7 +11664,7 @@ export class LaneDispatcher {
 					"get",
 					item.id,
 					"--input",
-					'{"detail":"full"}',
+					'{"detail":"full","view":"item"}',
 				]);
 				if (current.workItem?.version !== item.version)
 					throw new WorkRevisedDuringPreparationError(
@@ -15573,25 +15662,26 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		itemId: string,
 		session?: string,
 		executorKey?: string,
+		firstPage?: (id: string) => Promise<AttemptPage>,
 	) {
 		const data: WorkAttempt[] = [];
 		let cursor: { at: string; id: string } | undefined;
 		const seen = new Set<string>();
 		do {
-			const page = await this.call<{
-				data: WorkAttempt[];
-				nextCursor: { at: string; id: string } | null;
-			}>(
-				[
-					"work",
-					"attempts",
-					itemId,
-					"--input",
-					JSON.stringify({ limit: 100, cursor }),
-				],
-				session,
-				executorKey,
-			);
+			const page: AttemptPage = firstPage
+				? await firstPage(itemId)
+				: await this.call<AttemptPage>(
+						[
+							"work",
+							"attempts",
+							itemId,
+							"--input",
+							JSON.stringify({ limit: 100, cursor }),
+						],
+						session,
+						executorKey,
+					);
+			firstPage = undefined;
 			if (
 				!Array.isArray(page.data) ||
 				(page.nextCursor !== null &&

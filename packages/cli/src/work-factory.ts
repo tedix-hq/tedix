@@ -60,6 +60,14 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		write: false,
 		pathField: "id",
 	},
+	"attempts-projection": {
+		tool: "list_work_attempt_cli_rows",
+		write: false,
+	},
+	"readiness-projection": {
+		tool: "list_work_queue_readiness",
+		write: false,
+	},
 	events: {
 		tool: "list_work_item_events",
 		write: false,

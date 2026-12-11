@@ -55,6 +55,7 @@ import {
 	WorkCheckpointProjectionSchema,
 	WorkCheckpointProjectionInputSchema,
 	WorkCliLedgerInputSchema,
+	WorkAttemptCliProjectionInputSchema,
 	WorkCliEventInputSchema,
 	ListWorkAttemptCliProjectionResultSchema,
 	ListWorkEvidenceCliProjectionResultSchema,
@@ -277,7 +278,7 @@ export const workItemsContract = oc
 				path: "/cli/listAttemptCliProjection",
 				summary: "Bounded CLI listAttemptCliProjection",
 			})
-			.input(WorkCliLedgerInputSchema)
+			.input(WorkAttemptCliProjectionInputSchema)
 			.output(ListWorkAttemptCliProjectionResultSchema),
 		listEvidenceCliProjection: oc
 			.route({

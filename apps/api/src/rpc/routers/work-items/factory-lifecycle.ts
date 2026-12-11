@@ -51,6 +51,7 @@ import {
 	getRecordedWorkItemAttempt,
 	getWorkAttemptRepositoryAdmission,
 	heartbeatWorkItemAttempt,
+	listWorkItemAttemptPages,
 	listWorkItemAttempts,
 	recordWorkAttemptRepository,
 	settleWorkItemAttempt,
@@ -2451,6 +2452,43 @@ const cliLedgerOs = authOs.use(
 );
 export const listAttemptCliProjectionProcedure =
 	cliLedgerOs.listAttemptCliProjection.handler(async ({ input, context }) => {
+		const resolver = createCommitResolver(context.db);
+		if (input.workItemIds) {
+			if (input.id || input.cursor || (input.limit ?? 2) > 2)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Batch Attempt reads accept only Work Item IDs and a limit of at most 2 per item",
+				);
+			const pages = await listWorkItemAttemptPages(
+				context.db,
+				requireOrgId(context),
+				input.workItemIds,
+				input.limit ?? 2,
+			);
+			return {
+				data: [],
+				nextCursor: null,
+				pages: await Promise.all(
+					pages.map(async (page) => ({
+						...page,
+						data: await Promise.all(
+							page.data.map(async (row) => ({
+								...row,
+								metadata: await canonicalSettlementMetadata(
+									resolver,
+									row.metadata,
+								),
+							})),
+						),
+						nextCursor: page.nextCursor
+							? { at: page.nextCursor.startedAt, id: page.nextCursor.id }
+							: null,
+					})),
+				),
+			};
+		}
+		if (!input.id)
+			throw createError(ErrorCodes.BAD_REQUEST, "A Work Item ID is required");
 		const w = await assertWorkItemAccess(context, input.id);
 		const p = await listWorkItemAttempts(context.db, {
 			orgId: w.orgId,
@@ -2460,7 +2498,6 @@ export const listAttemptCliProjectionProcedure =
 				: undefined,
 			limit: input.limit,
 		});
-		const resolver = createCommitResolver(context.db);
 		return ListWorkAttemptCliProjectionResultSchema.parse({
 			data: await Promise.all(
 				p.data.map(async (row) =>

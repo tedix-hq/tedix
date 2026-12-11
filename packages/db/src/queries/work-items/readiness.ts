@@ -132,6 +132,7 @@ export type WorkItemReadinessProjectionSummary = Pick<
 	| "accountableOwnerId"
 	| "createdAt"
 	| "updatedAt"
+	| "version"
 >;
 
 export interface WorkItemReadinessProjectionRow {
@@ -1354,6 +1355,7 @@ export async function listWorkItemReadinessProjection(
 				accountableOwnerId: item.accountableOwnerId,
 				createdAt: item.createdAt,
 				updatedAt: item.updatedAt,
+				version: item.version,
 			},
 			hasLiveAttempt: activeAttempts.has(item.id),
 			readiness: evaluateWorkItemReadiness({

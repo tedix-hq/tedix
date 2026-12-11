@@ -520,12 +520,39 @@ function fixture({
 						...control.comments,
 					],
 				};
-			else if (verb === "attempts") {
+			else if (verb === "attempts-projection") {
+				if (control.historyError) throw control.historyError;
+				response = {
+					pages: (input.workItemIds as string[]).map((id) => {
+						const data = devinAttempts.has(id)
+							? [devinAttempts.get(id)!]
+							: control.history.data;
+						return {
+							workItemId: id,
+							data: data.slice(0, 2),
+							nextCursor:
+								data.length > 2
+									? { at: data[1]!.startedAt, id: data[1]!.id }
+									: control.history.nextCursor,
+						};
+					}),
+				};
+			} else if (verb === "readiness-projection") {
+				response = {
+					data: (input.workItemIds as string[]).map((id) => ({
+						workItem: items.find((row) => row.id === id),
+						readiness: control.readiness,
+					})),
+				};
+			} else if (verb === "attempts") {
 				if (control.historyError) throw control.historyError;
 				response = devinAttempts.has(args[6]!)
 					? { data: [devinAttempts.get(args[6]!)], nextCursor: null }
 					: control.history;
-				if (control.history.data.length > 100 && !devinAttempts.has(args[6]!)) {
+				if (
+					(input.cursor || control.history.data.length > 100) &&
+					!devinAttempts.has(args[6]!)
+				) {
 					const offset = input.cursor
 						? control.history.data.findIndex(
 								(row) => row.id === input.cursor.id,
@@ -1889,10 +1916,17 @@ describe("dispatcher admission", () => {
 		await replacement.drain();
 		expect(f.events.filter((e) => e.verb === "settle")).toHaveLength(1);
 	});
-	it("retains the exact fence, outcome and retry deadline when settlement fails", async () => {
-		const { dispatcher, releases, dir } = fixture({ failSettle: true });
+	it("shares poll projections and retains each fence when settlement fails", async () => {
+		const { dispatcher, releases, dir, events } = fixture({ failSettle: true });
 		await dispatcher.tick();
 		await until(() => releases.length === 3);
+		for (const verb of ["attempts-projection", "readiness-projection"]) {
+			expect(
+				events
+					.filter((event) => event.verb === verb)
+					.map((event) => event.input?.workItemIds),
+			).toEqual([[item(1).id, item(2).id, item(3).id]]);
+		}
 		for (const release of releases) release();
 		await dispatcher.drain();
 		const saved = JSON.parse(

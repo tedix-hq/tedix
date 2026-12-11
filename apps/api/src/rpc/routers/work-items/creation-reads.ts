@@ -634,6 +634,19 @@ export const getByIdProcedure = authOs.getById.handler(
 			id = matches.data[0]!.id;
 		}
 		const workItem = await assertWorkItemAccess(context, id);
+		if ("view" in input && input.view) {
+			return {
+				workItem,
+				comments:
+					input.view === "comments"
+						? await listWorkItemComments(context.db, id)
+						: [],
+				project: null,
+				epics: [],
+				evidence: [],
+				evidenceNextCursor: null,
+			};
+		}
 		const relationLimit = 50;
 		const [comments, evidencePage, project, epics, relations] =
 			await Promise.all([

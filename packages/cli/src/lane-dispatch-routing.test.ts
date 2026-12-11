@@ -333,6 +333,26 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					response = { workItem: itemById(args[6]), comments: [] };
 				if (verb === "attempts")
 					response = { data: control.history, nextCursor: null };
+				if (verb === "attempts-projection" || verb === "readiness-projection") {
+					const { workItemIds } = JSON.parse(
+						args[args.indexOf("--input") + 1]!,
+					) as { workItemIds: string[] };
+					response =
+						verb === "attempts-projection"
+							? {
+									pages: workItemIds.map((id) => ({
+										workItemId: id,
+										data: control.history,
+										nextCursor: null,
+									})),
+								}
+							: {
+									data: workItemIds.map((id) => ({
+										workItem: itemById(id),
+										readiness: { ready: true },
+									})),
+								};
+				}
 				if (verb === "runner-rules-skill")
 					response = {
 						entry: {

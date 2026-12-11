@@ -33,41 +33,43 @@ const projectionOs = authOs.use(
 		"mcp:messaging.read",
 	),
 );
-// The verification report is advertised to Work readers in the MCP catalog.
+// Queue readiness and verification are advertised to Work readers.
 const workReadProjectionOs = authOs.use(
 	withAuthorization(
 		{
 			handlerOwnedUserAuthorization:
-				"Read-only Work verification outcomes are restricted to the caller's organization",
+				"Read-only Work projections are restricted to the caller's organization",
 		},
 		"mcp:work.read",
 	),
 );
 
 export const listReadinessProjectionProcedure =
-	projectionOs.listReadinessProjection.handler(async ({ input, context }) => {
-		const page = await listWorkItemReadinessProjection(context.db, {
-			orgId: requireOrgId(context),
-			projectId: input?.projectId,
-			workKind: input?.workKind,
-			workItemIds: input?.workItemIds,
-			cursor: input?.cursor
-				? { createdAt: input.cursor.at, id: input.cursor.id }
-				: undefined,
-			limit: input?.limit,
-			observedAt: new Date().toISOString(),
-		});
-		return {
-			...page,
-			data: page.data.map(({ workItem, readiness }) => ({
-				workItem,
-				readiness,
-			})),
-			nextCursor: page.nextCursor
-				? { at: page.nextCursor.createdAt, id: page.nextCursor.id }
-				: null,
-		};
-	});
+	workReadProjectionOs.listReadinessProjection.handler(
+		async ({ input, context }) => {
+			const page = await listWorkItemReadinessProjection(context.db, {
+				orgId: requireOrgId(context),
+				projectId: input?.projectId,
+				workKind: input?.workKind,
+				workItemIds: input?.workItemIds,
+				cursor: input?.cursor
+					? { createdAt: input.cursor.at, id: input.cursor.id }
+					: undefined,
+				limit: input?.limit,
+				observedAt: new Date().toISOString(),
+			});
+			return {
+				...page,
+				data: page.data.map(({ workItem, readiness }) => ({
+					workItem,
+					readiness,
+				})),
+				nextCursor: page.nextCursor
+					? { at: page.nextCursor.createdAt, id: page.nextCursor.id }
+					: null,
+			};
+		},
+	);
 
 /**
  * Attempt summaries can hold a whole agent transcript. The org-wide projection

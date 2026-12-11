@@ -1775,6 +1775,26 @@ describe("bounded CLI projections using owning D1 reads", () => {
 		expect(a.data).toHaveLength(1);
 		expect(a.data[0]).not.toHaveProperty("metadata");
 		expect(a.nextCursor).not.toBeNull();
+		const other = "00000000-0000-4000-8000-000000000022";
+		seed({ id: other });
+		const batch = await c.listAttemptCliProjection({
+			workItemIds: [id, other],
+			limit: 1,
+		});
+		expect(batch.pages).toEqual([
+			{
+				workItemId: id,
+				data: [
+					expect.objectContaining({
+						id: a.data[0]!.id,
+						workItemId: id,
+						metadata: {},
+					}),
+				],
+				nextCursor: a.nextCursor,
+			},
+			{ workItemId: other, data: [], nextCursor: null },
+		]);
 		expect(
 			(
 				await c.listAttemptCliProjection({
