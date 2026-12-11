@@ -1,7 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
+import { BEDROCK_METER_GATEWAY_ID } from "@tedix/db/queries/billing/bedrock-usage";
+import { sumProviderKeySpend } from "@tedix/db/queries/billing/provider-key-spend";
+import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { recordOwnKeyAttemptUsage } from "../../../services/own-key-attempt-usage";
 import type { BaseContext } from "../../orpc";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { issueAttemptProviderCredentialProcedure } from "./attempt-provider-credential";
@@ -9,8 +13,13 @@ import { handleAttemptGatewayRequest } from "../../../services/attempt-gateway-r
 
 const mocks = vi.hoisted(() => ({
 	providers: vi.fn(),
+	policy: vi.fn(),
 	secret: vi.fn(),
 	session: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/control-plane/system-policy", async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	getActiveSystemPolicyDefinition: mocks.policy,
 }));
 vi.mock("@tedix/db/queries/runner-policy", async (original) => ({
 	...(await original<Record<string, unknown>>()),
@@ -229,10 +238,91 @@ describe("own-key credentials for an Attempt", () => {
 				provider_execution_id: null,
 			},
 		]);
+		await expect(
+			sumProviderKeySpend(context.db, {
+				organizationId: org,
+				provider: "tenant",
+				providerResource: null,
+				gatewayProviderId: "gateway/acme",
+				since: new Date(Date.now() - 3_600_000).toISOString(),
+			}),
+		).resolves.toMatchObject({ calls: 1 });
 		expect((await relay("openai/gpt-6")).status).toBe(400);
 		// The key outlives the Attempt's lease; the relay still refuses it.
 		expect((await relay(undefined, Date.now() + 600_000)).status).toBe(403);
 		expect(upstream).toHaveBeenCalledTimes(1);
 		vi.unstubAllGlobals();
+	});
+
+	it("counts direct Bedrock usage from the meter in covered regions and from settlement elsewhere", async () => {
+		const routing = {
+			modelProvider: "key/aws-bedrock",
+			model: "us.amazon.nova-micro-v1:0",
+		};
+		const context = fixture(routing)("runner");
+		Object.assign(context.env, {
+			AWS_BEDROCK_METER_ACCESS_KEY_ID: "meter-key",
+			AWS_BEDROCK_METER_SECRET_ACCESS_KEY: "meter-secret",
+		});
+		mocks.policy.mockResolvedValue({
+			bedrockUsageMeter: {
+				version: 1,
+				accounts: [
+					{
+						accountId: key.apiKey.accountId,
+						organizationId: org,
+						regions: [key.apiKey.region],
+					},
+				],
+			},
+		});
+		const usage = {
+			orgId: org,
+			workItemId: work,
+			attemptId: attempt,
+			metadata: { routing },
+			runnerMetrics: {
+				usage: { input: 100, output: 50 },
+				costBasis: "metered_rate",
+				estimatedCostUsd: 0.125,
+			},
+			settledAt: "2026-12-10T00:31:00.000Z",
+		};
+		await insertCallCosts(context.db, [
+			{
+				id: "meter-row",
+				orgId: org,
+				gatewayId: BEDROCK_METER_GATEWAY_ID,
+				gatewayLogId: "meter-row",
+				provider: "aws-bedrock",
+				providerResource: key.apiKey.accountId,
+				deployment: key.apiKey.region,
+				snapshotAt: "2026-12-10T00:00:00.000Z",
+				model: routing.model,
+				estimatedCostUsd: 0.125,
+				sessionCount: 2,
+			},
+		]);
+		const spend = () =>
+			sumProviderKeySpend(context.db, {
+				organizationId: org,
+				provider: "aws-bedrock",
+				providerResource: key.apiKey.accountId,
+				since: "2026-12-01T00:00:00.000Z",
+			});
+		await expect(recordOwnKeyAttemptUsage(context, usage)).resolves.toEqual({
+			recorded: false,
+		});
+		await expect(spend()).resolves.toEqual({ costUsd: 0.125, calls: 2 });
+		mocks.providers.mockResolvedValue({
+			"key/aws-bedrock": {
+				...key,
+				apiKey: { ...key.apiKey, region: "us-west-2" },
+			},
+		});
+		await expect(recordOwnKeyAttemptUsage(context, usage)).resolves.toEqual({
+			recorded: true,
+		});
+		await expect(spend()).resolves.toEqual({ costUsd: 0.25, calls: 3 });
 	});
 });

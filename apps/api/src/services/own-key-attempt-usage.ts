@@ -5,6 +5,11 @@ import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import type { NewTediCallCost } from "@tedix/db/schema/tedis";
 import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
+import {
+	bedrockMeterCredentials,
+	loadBedrockUsageMeterPolicy,
+	type BedrockMeterCredentialsEnv,
+} from "../lib/bedrock-meter-config";
 import type { BaseContext } from "../rpc/orpc";
 import { estimateModelsDevCost } from "./models-dev-catalog";
 
@@ -21,7 +26,9 @@ const count = (value: JsonValue | undefined) =>
  * gateway log prices it. The cost is pass-through: the published Bedrock rate
  * the Attempt's metrics already used, else the models.dev price. The row is
  * keyed by the Attempt, carries no execution (so it never charges Tedix
- * credits) and counts against the key's monthly spend limit.
+ * credits) and counts against the key's monthly spend limit. In metered
+ * regions CloudWatch supplies the ledger usage, and the Attempt keeps its
+ * own metrics for Work attribution.
  */
 export async function recordOwnKeyAttemptUsage(
 	context: BaseContext,
@@ -47,10 +54,23 @@ export async function recordOwnKeyAttemptUsage(
 	const key = providers[providerId]?.apiKey;
 	if (key?.vendor !== "aws-bedrock" || !key.accountId || !key.region)
 		return { recorded: false };
+	const { accountId, region } = key;
 	const usage = record(input.runnerMetrics.usage);
 	const inputTokens = count(usage.input);
 	const outputTokens = count(usage.output);
 	if (inputTokens + outputTokens === 0) return { recorded: false };
+	if (bedrockMeterCredentials(context.env as BedrockMeterCredentialsEnv)) {
+		const policy = await loadBedrockUsageMeterPolicy(context.db);
+		if (
+			policy?.accounts.some(
+				(account) =>
+					account.accountId === accountId &&
+					account.organizationId === input.orgId &&
+					account.regions.includes(region),
+			)
+		)
+			return { recorded: false };
+	}
 	const tokens = {
 		inputTokens,
 		outputTokens,
@@ -60,7 +80,7 @@ export async function recordOwnKeyAttemptUsage(
 			inputTokens,
 		),
 	};
-	const providerOrigin = `https://bedrock-runtime.${key.region}.amazonaws.com`;
+	const providerOrigin = `https://bedrock-runtime.${region}.amazonaws.com`;
 	const metered =
 		input.runnerMetrics.costBasis === "metered_rate" &&
 		typeof input.runnerMetrics.estimatedCostUsd === "number"
@@ -96,9 +116,9 @@ export async function recordOwnKeyAttemptUsage(
 		snapshotAt: input.settledAt,
 		model,
 		provider: "aws-bedrock",
-		providerResource: key.accountId,
+		providerResource: accountId,
 		providerBaseUrl: providerOrigin,
-		deployment: key.region,
+		deployment: region,
 		runId: null,
 		workItemId: input.workItemId,
 		sessionType: "kernel",

@@ -23,11 +23,7 @@
  *    few minutes; the meter waits ten minutes after a bucket ends.
  */
 
-import {
-	BEDROCK_USAGE_METER_POLICY_SLUG,
-	BedrockUsageMeterPolicySchema,
-	type BedrockUsageMeterPolicy,
-} from "@tedix/api-contract/schemas/bedrock-usage-meter";
+import type { BedrockUsageMeterPolicy } from "@tedix/api-contract/schemas/bedrock-usage-meter";
 import { bedrockDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
 import type { DbClient } from "@tedix/db/client";
 import {
@@ -36,7 +32,6 @@ import {
 	sumBedrockAccountLedgerCost,
 } from "@tedix/db/queries/billing/bedrock-usage";
 import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/health";
-import { getActiveSystemPolicyDefinition } from "@tedix/db/queries/control-plane/system-policy";
 import { getGatewayLogIngestionCursor } from "@tedix/db/queries/platform-job-storage";
 import {
 	getExistingGatewayLogIds,
@@ -50,16 +45,19 @@ import {
 	type BedrockBucketUsage,
 	type BedrockUsageReader,
 } from "../lib/aws-bedrock-usage";
+import {
+	bedrockMeterCredentials,
+	loadBedrockUsageMeterPolicy,
+	type BedrockMeterCredentialsEnv,
+} from "../lib/bedrock-meter-config";
 import { estimateModelsDevCost } from "../services/models-dev-catalog";
 import { createProviderUsagePricer } from "../services/provider-model-pricing";
 
-export interface BedrockUsageMeterEnv extends FleetAuthorityEnv {
+export interface BedrockUsageMeterEnv
+	extends FleetAuthorityEnv, BedrockMeterCredentialsEnv {
 	AI_GATEWAY_LLM_ID?: string;
 	/** Tedix's own Bedrock account; its rates price other accounts' calls. */
 	AWS_BEDROCK_ACCOUNT_ID?: string;
-	/** Read-only key: CloudWatch metric reads and Cost Explorer reads. */
-	AWS_BEDROCK_METER_ACCESS_KEY_ID?: string;
-	AWS_BEDROCK_METER_SECRET_ACCESS_KEY?: string;
 }
 
 export const BEDROCK_METER_PERIOD_SECONDS = 900;
@@ -69,26 +67,9 @@ const LOOKBACK_MS = 48 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const BEDROCK_METER_SOURCE = "aws-cloudwatch:bedrock";
 
-export async function loadBedrockUsageMeterPolicy(
-	db: DbClient,
-): Promise<BedrockUsageMeterPolicy | null> {
-	const definition = await getActiveSystemPolicyDefinition(
-		db,
-		BEDROCK_USAGE_METER_POLICY_SLUG,
-	);
-	const policy = (definition as Record<string, unknown> | null)
-		?.bedrockUsageMeter;
-	return policy === undefined
-		? null
-		: BedrockUsageMeterPolicySchema.parse(policy);
-}
-
 function readerFromEnv(env: BedrockUsageMeterEnv): BedrockUsageReader | null {
-	const accessKeyId = env.AWS_BEDROCK_METER_ACCESS_KEY_ID?.trim();
-	const secretAccessKey = env.AWS_BEDROCK_METER_SECRET_ACCESS_KEY?.trim();
-	return accessKeyId && secretAccessKey
-		? createAwsBedrockUsageReader({ accessKeyId, secretAccessKey })
-		: null;
+	const credentials = bedrockMeterCredentials(env);
+	return credentials ? createAwsBedrockUsageReader(credentials) : null;
 }
 
 function floorToPeriod(ms: number): number {

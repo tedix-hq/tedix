@@ -170,9 +170,11 @@ of its models, for example executor `opencode` with model
 gives the runner temporary AWS credentials made from the key for that run
 only. They last up to four hours and are never written to the machine; the key
 itself stays in Tedix. The run shows `key/aws-bedrock` as its provider. When
-it ends, its tokens are recorded in the billing ledger against the key's AWS
-account at the published Bedrock price (else the models.dev price), with no
-Tedix credits, and they count toward the key's monthly spend limit. A key
+it ends, the Work Attempt keeps its token totals. For accounts and regions
+with CloudWatch usage metering enabled, the billing ledger counts that usage
+when the meter processes it. Elsewhere, the Attempt records it at settlement
+at the published Bedrock price (or the models.dev price). Either way, the
+usage counts toward the key's monthly spend limit and uses no Tedix credits. A key
 that is off, does not list the model, or has reached its limit does not get
 credentials. Other own keys cannot run coding Work yet.
 

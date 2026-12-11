@@ -1,8 +1,9 @@
-import { and, desc, eq, gte, isNull, like, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, like, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
 import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedis";
+import { BEDROCK_METER_GATEWAY_ID } from "./bedrock-usage";
 
 /** Ledger rows of runner Attempts that ran on an organization's own key or gateway. */
 export const OWN_KEY_ATTEMPT_GATEWAY_ID = "provider-key-attempt";
@@ -62,7 +63,9 @@ function keyCallsWhere(
  * (external settlement) on that provider account. Calls land here when cost
  * ingestion reads their AI Gateway log, about every 15 minutes; calls to the
  * organization's own gateway and a Workers AI key's calls land when the
- * sending Worker reports their usage.
+ * sending Worker reports their usage. Direct Bedrock calls are recorded
+ * using the runner's settlement or the CloudWatch residual after gateway
+ * calls have been subtracted.
  */
 export async function sumProviderKeySpend(
 	db: DbClient,
@@ -78,22 +81,25 @@ export async function sumProviderKeySpend(
 		.from(cost)
 		.innerJoin(execution, eq(execution.id, cost.executionId))
 		.where(keyCallsWhere(cost, execution, params, params.since));
-	// Runner Attempts on the key called the vendor directly, and those on a
-	// gateway called it through Tedix's relay: their rows carry no execution,
-	// only the key's account or the gateway's model.
-	const [attempts] =
+	// Direct runners and relayed own gateways have no provider execution.
+	const runnerGateway = eq(cost.gatewayId, OWN_KEY_ATTEMPT_GATEWAY_ID);
+	const directGateways =
+		params.provider === "aws-bedrock" && !params.gatewayProviderId
+			? or(runnerGateway, eq(cost.gatewayId, BEDROCK_METER_GATEWAY_ID))
+			: runnerGateway;
+	const [direct] =
 		params.providerResource !== null || params.gatewayProviderId
 			? await db
 					.select({
 						costUsd: sql<number | string | null>`SUM(${cost.estimatedCostUsd})`,
-						calls: sql<number | string>`COUNT(${cost.id})`,
+						calls: sql<number | string | null>`SUM(${cost.sessionCount})`,
 					})
 					.from(cost)
 					.where(
 						and(
 							eq(cost.orgId, params.organizationId),
 							gte(cost.snapshotAt, params.since),
-							eq(cost.gatewayId, OWN_KEY_ATTEMPT_GATEWAY_ID),
+							directGateways,
 							eq(cost.provider, params.provider),
 							params.gatewayProviderId
 								? like(cost.model, `${params.gatewayProviderId}/%`)
@@ -103,8 +109,8 @@ export async function sumProviderKeySpend(
 			: [];
 	return {
 		costUsd:
-			(Number(row?.costUsd ?? 0) || 0) + (Number(attempts?.costUsd ?? 0) || 0),
-		calls: (Number(row?.calls ?? 0) || 0) + (Number(attempts?.calls ?? 0) || 0),
+			(Number(row?.costUsd ?? 0) || 0) + (Number(direct?.costUsd ?? 0) || 0),
+		calls: (Number(row?.calls ?? 0) || 0) + (Number(direct?.calls ?? 0) || 0),
 	};
 }
 
