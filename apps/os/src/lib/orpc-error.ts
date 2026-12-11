@@ -57,7 +57,9 @@ export function errorMessage(
 	fallback = "The request failed.",
 ): string {
 	if (typeof error === "object" && error !== null) {
-		const message = (error as { message?: unknown }).message;
+		const { name, message } = error as { name?: unknown; message?: unknown };
+		// The RPC client may use the proxy response body as this error's message.
+		if (name === "MalformedResponseError") return fallback;
 		if (typeof message === "string" && message.trim().length > 0) {
 			return RAW_TRANSPORT_MESSAGES.has(message) ? fallback : message;
 		}

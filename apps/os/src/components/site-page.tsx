@@ -40,6 +40,7 @@ import { CmsDomainManager } from "@/components/site-domain";
 import { storeDeprovisionReceipt } from "@/components/site-delete-status";
 import { osApi, osSiteDeprovisionApi } from "@/lib/api";
 import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
+import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime, normalizeD1Timestamp } from "@/lib/time";
 import {
 	sitesQueryOptions,
@@ -159,7 +160,13 @@ export function SitePage({ siteId }: { siteId: string }) {
 				siteRecoveryManifestQueryOptions(siteId),
 			);
 			if (published) toast.success("Documentation published");
-			else toast.error(publishingBuild?.error ?? "Documentation build failed");
+			else
+				toast.error(
+					errorMessage(
+						publishingBuild?.error,
+						"The documentation build failed.",
+					),
+				);
 		}
 	}, [published, publishingBuild, queryClient, siteId]);
 	const buildPreview = useMutation({
@@ -174,7 +181,9 @@ export function SitePage({ siteId }: { siteId: string }) {
 		},
 		onError: (error) => {
 			if (!error.message.startsWith("Reconnect GitHub"))
-				toast.error(error.message);
+				toast.error(
+					errorMessage(error, "Could not start the documentation build."),
+				);
 		},
 	});
 	const publish = useMutation({
@@ -191,11 +200,7 @@ export function SitePage({ siteId }: { siteId: string }) {
 			toast.success("Live version updated");
 		},
 		onError: (error) =>
-			toast.error(
-				error instanceof Error
-					? error.message
-					: "Could not make this version live",
-			),
+			toast.error(errorMessage(error, "Could not make this version live.")),
 	});
 	if (!site)
 		return (

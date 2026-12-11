@@ -27,6 +27,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { customDomainSchema } from "@/components/tedi-settings-forms";
 import { osApi } from "@/lib/api";
 import { humanize } from "@/lib/format";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, sitesQueryOptions } from "@/lib/os-query-options";
 
 type DomainClaim = NonNullable<
@@ -234,9 +235,7 @@ export function CmsDomainManager({
 			);
 		},
 		onError: (error) =>
-			toast.error(
-				error instanceof Error ? error.message : "Could not start domain setup",
-			),
+			toast.error(errorMessage(error, "Could not start domain setup.")),
 	});
 	const form = useZodForm({
 		schema: customDomainSchema,
@@ -257,9 +256,7 @@ export function CmsDomainManager({
 			toast.success("www claim created. Add its DNS records, then verify.");
 		},
 		onError: (error) =>
-			toast.error(
-				error instanceof Error ? error.message : "Could not start www setup",
-			),
+			toast.error(errorMessage(error, "Could not start www setup.")),
 	});
 	const verify = useMutation({
 		mutationFn: (claimId: string) =>
@@ -269,9 +266,7 @@ export function CmsDomainManager({
 			toast.success("Domain verification checked. Review the status below.");
 		},
 		onError: (error) =>
-			toast.error(
-				error instanceof Error ? error.message : "Domain verification failed",
-			),
+			toast.error(errorMessage(error, "Domain verification failed.")),
 	});
 	const remove = useMutation({
 		mutationFn: (claimId: string) =>
@@ -282,9 +277,7 @@ export function CmsDomainManager({
 			toast.success("Custom domain removal started.");
 		},
 		onError: (error) =>
-			toast.error(
-				error instanceof Error ? error.message : "Could not remove domain",
-			),
+			toast.error(errorMessage(error, "Could not remove the domain.")),
 	});
 
 	return (

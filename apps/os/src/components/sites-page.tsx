@@ -63,6 +63,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { SiteDeleteStatus } from "@/components/site-delete-status";
 import { osApi } from "@/lib/api";
 import { sentenceCase, useOsFormattingPreferences } from "@/lib/format";
+import { errorMessage } from "@/lib/orpc-error";
 import { normalizeD1Timestamp, relativeTime, absoluteTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { resolveOsTenant } from "@/shared/os-tenant";
@@ -137,8 +138,11 @@ function GitHubDocsForm({ onClose }: { onClose: () => void }) {
 	);
 	const live = Boolean(build && status.data?.site.activeBuildId === build.id);
 	const siteUrl = status.data?.site.canonicalUrl;
-	const problem =
-		create.error?.message ?? (build?.status === "failed" ? build.error : null);
+	const problem = create.isError
+		? errorMessage(create.error, "Could not start publishing documentation.")
+		: build?.status === "failed"
+			? errorMessage(build.error, "The documentation build failed.")
+			: null;
 	return (
 		<form
 			className="grid gap-3"
@@ -153,6 +157,7 @@ function GitHubDocsForm({ onClose }: { onClose: () => void }) {
 				<LoadError
 					title="Could not load repositories"
 					error={repositories.error}
+					retrying={repositories.isFetching}
 					onRetry={() => void repositories.refetch()}
 				/>
 			) : null}
@@ -260,7 +265,15 @@ function GitHubDocsForm({ onClose }: { onClose: () => void }) {
 					)}
 				</p>
 			) : null}
-			{create.data && !problem ? (
+			{status.isError ? (
+				<LoadError
+					title="Could not load publishing status."
+					error={status.error}
+					retrying={status.isFetching}
+					onRetry={() => void status.refetch()}
+				/>
+			) : null}
+			{create.data && !problem && !status.isError ? (
 				<p role="status">
 					{live
 						? "Published"
@@ -346,9 +359,7 @@ export function SitesPage() {
 			);
 		},
 		onError: (error) =>
-			toast.error(
-				error instanceof Error ? error.message : "Could not create the site",
-			),
+			toast.error(errorMessage(error, "Could not create the site.")),
 	});
 	const createSiteForm = useZodForm({
 		schema: z.object({
@@ -385,9 +396,7 @@ export function SitesPage() {
 			toast.success("Health check finished");
 		},
 		onError: (error) =>
-			toast.error(
-				error instanceof Error ? error.message : "Health check failed",
-			),
+			toast.error(errorMessage(error, "The site health check failed.")),
 	});
 	return (
 		<Page width="bleed">
@@ -540,6 +549,14 @@ export function SitesPage() {
 						))}
 					</AlertDescription>
 				</Alert>
+			) : null}
+			{reconciliation.isError ? (
+				<LoadError
+					title="Could not load site health."
+					error={reconciliation.error}
+					retrying={reconciliation.isFetching}
+					onRetry={() => void reconciliation.refetch()}
+				/>
 			) : null}
 			{reconciliation.data?.issues.length ? (
 				<Alert>

@@ -13,6 +13,7 @@ import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime, normalizeD1Timestamp } from "@/lib/time";
 import {
 	docsChangeDiffQueryOptions,
@@ -96,7 +97,7 @@ function DocsChangeItem({
 	const refresh = () =>
 		void queryClient.invalidateQueries(docsSiteWorkspaceQueryOptions(siteId));
 	const onError = (error: unknown) =>
-		toast.error(error instanceof Error ? error.message : "Request failed");
+		toast.error(errorMessage(error, "The documentation request failed."));
 	const buildPreview = useMutation({
 		mutationFn: () => osApi.docs.validateChange({ changeId: change.id }),
 		onSuccess: () => {

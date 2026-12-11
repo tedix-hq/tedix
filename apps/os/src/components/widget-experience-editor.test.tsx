@@ -112,18 +112,17 @@ it("preserves drafts across refresh and failed publish, then reports saved state
 	await waitForRender(() => host.querySelector("fieldset")?.disabled === true);
 	expect(host.querySelector("fieldset")?.disabled).toBe(true);
 	await act(async () => {
-		reject(new Error("Connection interrupted"));
+		reject(new Error("Malformed Orpc Error Response"));
 		await new Promise((resolve) => setTimeout(resolve, 0));
 	});
 	await waitForRender(
 		() =>
 			host
 				.querySelector('[role="alert"]')
-				?.textContent?.includes("Connection interrupted") === true,
+				?.textContent?.includes("Your draft is saved here. Try again.") ===
+			true,
 	);
-	expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-		"Connection interrupted",
-	);
+	expect(host.textContent).not.toContain("Malformed Orpc Error Response");
 	expect(
 		(host.querySelector('[aria-label="Assistant name"]') as HTMLInputElement)
 			.value,

@@ -48,6 +48,7 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	osQuery,
 	organizationDetailQueryOptions,
@@ -462,9 +463,10 @@ export function ExperienceEditor({
 				<Alert variant="destructive">
 					<AlertTitle>Could not publish</AlertTitle>
 					<AlertDescription>
-						{mutation.error instanceof Error
-							? mutation.error.message
-							: "Your draft is saved here. Try again."}
+						{errorMessage(
+							mutation.error,
+							"Your draft is saved here. Try again.",
+						)}
 					</AlertDescription>
 				</Alert>
 			)}
