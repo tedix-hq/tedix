@@ -112,6 +112,22 @@ function readJson(path: string, fallback: unknown): unknown {
 		throw error;
 	}
 }
+function readReceipt(path: string) {
+	const row = readJson(path, null) as {
+		phase?: string;
+		attemptId?: string;
+		pid?: number;
+		machineReservation?: string;
+		routing?: { executor?: string };
+		session?: string;
+	} | null;
+	const terminal = ["settled", "failed", "deferred"].includes(row?.phase ?? "");
+	const liveProcess = !terminal && !!row?.pid && alive(row.pid);
+	const liveAttempt =
+		!!row?.attemptId &&
+		["admitted", "running", "settling"].includes(row.phase ?? "");
+	return { row, liveProcess, liveAttempt };
+}
 function names(path: string, directoriesOnly = false) {
 	try {
 		return readdirSync(path, { withFileTypes: true })
@@ -228,28 +244,45 @@ export function machineAdmission(
 		writeFileSync(tempStatePath, JSON.stringify(state), { mode: 0o600 });
 		renameSync(tempStatePath, statePath);
 	};
-	const inspect = (reservedReceipt?: string) => {
-		const settings = Settings.parse(readJson(settingsPath, {}));
-		const state = State.parse(
-			readJson(statePath, { roots: [], reservations: {} }),
-		);
-		const rootChanged = !state.roots.includes(resolve(configRoot));
-		state.roots = [...new Set([...state.roots, resolve(configRoot)])];
-		const candidates = new Set(state.receipts);
-		// Reservations track every new run atomically. Only legacy discovery
-		// scans history; re-reading thousands of settled receipts per slot starves leases.
-		if (rootChanged || Date.now() - state.scannedAt >= 30_000) {
-			for (const root of state.roots) {
-				const dispatchers = join(root, "dispatchers");
-				for (const lane of names(checkPath(dispatchers), true)) {
-					const folder = join(dispatchers, lane);
-					for (const name of names(checkPath(folder))) {
-						if (/^[\da-f-]{36}-\d+\.json$/i.test(name))
-							candidates.add(join(folder, name));
-					}
+	const readState = () =>
+		State.parse(readJson(statePath, { roots: [], reservations: {} }));
+	const configPath = resolve(configRoot);
+	const discover = () => {
+		const { roots, scannedAt } = readState();
+		const startedAt = Date.now();
+		if (roots.includes(configPath) && startedAt - scannedAt < 30_000) return;
+		const scannedRoots = new Set([...roots, configPath]);
+		const receipts: string[] = [];
+		// Legacy receipts can number in the thousands. Only carry potentially
+		// live receipts into the lock, where their current state is checked again.
+		for (const root of scannedRoots) {
+			const dispatchers = join(root, "dispatchers");
+			for (const lane of names(checkPath(dispatchers), true)) {
+				const folder = join(dispatchers, lane);
+				for (const name of names(checkPath(folder))) {
+					if (!/^[\da-f-]{36}-\d+\.json$/i.test(name)) continue;
+					const path = join(folder, name);
+					const { liveProcess, liveAttempt } = readReceipt(checkPath(path));
+					if (liveProcess || liveAttempt) receipts.push(path);
 				}
 			}
-			state.scannedAt = Date.now();
+		}
+		return { scannedRoots, startedAt, receipts };
+	};
+	const inspect = (
+		sample: MachineMemory,
+		discovery: ReturnType<typeof discover>,
+		reservedReceipt?: string,
+	) => {
+		const settings = Settings.parse(readJson(settingsPath, {}));
+		const state = readState();
+		if (!state.roots.includes(configPath)) state.roots.push(configPath);
+		const candidates = new Set(state.receipts);
+		if (discovery) {
+			for (const path of discovery.receipts) candidates.add(path);
+			// A concurrent writer may have registered another root while we scanned.
+			if (state.roots.every((root) => discovery.scannedRoots.has(root)))
+				state.scannedAt = Math.max(state.scannedAt, discovery.startedAt);
 		}
 		const reservations = new Map(
 			Object.entries(state.reservations).map(([key, reservation]) => [
@@ -260,22 +293,8 @@ export function machineAdmission(
 		for (const path of reservations.keys()) candidates.add(path);
 		const active = new Map<string, string | undefined>();
 		for (const path of candidates) {
-			const row = readJson(checkPath(path), null) as {
-				phase?: string;
-				attemptId?: string;
-				pid?: number;
-				machineReservation?: string;
-				routing?: { executor?: string };
-				session?: string;
-			} | null;
+			const { row, liveProcess, liveAttempt } = readReceipt(checkPath(path));
 			const executor = row?.routing?.executor ?? row?.session?.split(":")[0];
-			const terminal = ["settled", "failed", "deferred"].includes(
-				row?.phase ?? "",
-			);
-			const liveProcess = !terminal && !!row?.pid && alive(row.pid);
-			const liveAttempt =
-				row?.attemptId &&
-				["admitted", "running", "settling"].includes(row.phase ?? "");
 			if (liveProcess || liveAttempt) active.set(path, executor);
 
 			const held = reservations.get(path);
@@ -297,7 +316,6 @@ export function machineAdmission(
 			else delete state.reservations[key];
 		}
 		state.receipts = [...active.keys()];
-		const sample = memory();
 		// CPU load never holds runs. Only low free RAM (or critical pressure,
 		// the crash zone) does.
 		const floorGiB = (settings.minAvailableMemoryBytes / 1024 ** 3).toFixed(1);
@@ -324,6 +342,14 @@ export function machineAdmission(
 			} satisfies MachineAdmissionStatus,
 		};
 	};
+	const inspectLocked = <T>(
+		reservedReceipt: string | undefined,
+		operation: (result: ReturnType<typeof inspect>) => T,
+	) => {
+		const discovery = discover();
+		const sample = memory();
+		return lock(() => operation(inspect(sample, discovery, reservedReceipt)));
+	};
 	const unavailable = (error: unknown): MachineAdmissionStatus => ({
 		count: null,
 		cap: null,
@@ -333,8 +359,7 @@ export function machineAdmission(
 		status(reservedReceipt?: string): MachineAdmissionStatus {
 			checkStore();
 			try {
-				return lock(() => {
-					const result = inspect(reservedReceipt);
+				return inspectLocked(reservedReceipt, (result) => {
 					save(result.state);
 					return result.status;
 				});
@@ -356,9 +381,8 @@ export function machineAdmission(
 			checkStore();
 			checkPath(receipt);
 			try {
-				return lock(() => {
+				return inspectLocked(undefined, ({ state, active, status }) => {
 					receipt = resolve(receipt);
-					const { state, active, status } = inspect();
 					if (status.holdReason && !(continuing && active.has(receipt))) {
 						save(state);
 						return { status };
@@ -391,8 +415,7 @@ export function machineAdmission(
 						claimExecutor: (executor, cap) => {
 							try {
 								checkStore();
-								return lock(() => {
-									const { state, active, status } = inspect(receipt);
+								return inspectLocked(receipt, ({ state, active, status }) => {
 									if (status.holdReason) return status.holdReason;
 									const reservation = state.reservations[key];
 									if (reservation?.token !== token)
@@ -419,9 +442,7 @@ export function machineAdmission(
 								checkStore();
 								try {
 									lock(() => {
-										const current = State.parse(
-											readJson(statePath, { roots: [], reservations: {} }),
-										);
+										const current = readState();
 										if (current.reservations[key]?.token === token) {
 											delete current.reservations[key];
 											save(current);

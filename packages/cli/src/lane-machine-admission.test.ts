@@ -1,10 +1,11 @@
 import { afterEach, expect, it } from "bun:test";
 import { fork } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { machineAdmission, type MachineMemory } from "./lane-machine-admission";
+import { beginFileLock } from "./local-file-lock";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -25,6 +26,48 @@ function fixture(maxRuns = 2) {
 	};
 	return { directory, options, guard: machineAdmission(options) };
 }
+
+it("samples memory without the lock and counts a reservation made during sampling", () => {
+	const { directory, options, guard } = fixture(1);
+	const checking = machineAdmission({
+		...options,
+		memory: () => {
+			const probe = beginFileLock(join(directory, "lock"));
+			try {
+				if (!probe.ready()) throw new Error("Memory sampled under the lock");
+			} finally {
+				probe.release();
+			}
+			const other = guard.reserve(join(directory, "other.json"));
+			if (!other.release) throw new Error(other.status.holdReason ?? undefined);
+			return options.memory();
+		},
+	});
+
+	expect(checking.reserve(join(directory, "next.json"))).toMatchObject({
+		status: { count: 1, holdReason: expect.stringContaining("cap reached") },
+	});
+});
+
+it("counts a live legacy receipt and reclaims its slot when it settles", () => {
+	const { options, guard } = fixture(1);
+	const lane = join(options.configRoot, "dispatchers", "lane");
+	mkdirSync(lane, { recursive: true });
+	const receipt = join(lane, "11111111-1111-4111-8111-111111111111-1.json");
+	writeFileSync(
+		receipt,
+		JSON.stringify({ phase: "running", attemptId: "legacy" }),
+	);
+	expect(guard.status()).toMatchObject({
+		count: 1,
+		holdReason: expect.stringContaining("cap reached"),
+	});
+	writeFileSync(
+		receipt,
+		JSON.stringify({ phase: "settled", pid: process.pid }),
+	);
+	expect(guard.status()).toMatchObject({ count: 0, holdReason: null });
+});
 
 it("atomically caps racing runner processes and reclaims crashed preparations", async () => {
 	const { directory, options, guard } = fixture();
