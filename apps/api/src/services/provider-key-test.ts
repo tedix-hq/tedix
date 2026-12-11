@@ -18,7 +18,10 @@ export type ProviderKeyTestResult = z.infer<typeof testProviderKeyResultSchema>;
 const TEST_TIMEOUT_MS = 20_000;
 const PROMPT = "Reply with the single word OK.";
 
-/** Small models used when the admin names none. */
+/**
+ * Last resort when the vendor's model list cannot be read and the admin names
+ * none. Anthropic and OpenAI keys normally test the cheapest listed model.
+ */
 const DEFAULT_MODELS: Record<RunnerProviderApiKey["vendor"], string> = {
 	anthropic: "claude-haiku-4-5",
 	openai: "gpt-4o-mini",
@@ -26,6 +29,41 @@ const DEFAULT_MODELS: Record<RunnerProviderApiKey["vendor"], string> = {
 	"aws-bedrock": "us.anthropic.claude-haiku-4-5-20251001-v1:0",
 	"workers-ai": "@cf/meta/llama-3.1-8b-instruct-fast",
 };
+
+/**
+ * The cheapest current model in a vendor's model list: the smallest tier
+ * (Haiku; nano, then mini), newest first within it.
+ */
+export function pickSmallModel(
+	vendor: "anthropic" | "openai",
+	listed: string[],
+): string | undefined {
+	if (vendor === "anthropic") {
+		// Anthropic lists newest first.
+		const tier = (id: string) =>
+			id.includes("haiku") ? 0 : id.includes("sonnet") ? 1 : 2;
+		return listed
+			.filter((id) => id.startsWith("claude-"))
+			.map((id, index) => ({ id, index }))
+			.sort((a, b) => tier(a.id) - tier(b.id) || a.index - b.index)[0]?.id;
+	}
+	const version = (id: string) =>
+		Number(/^gpt-(\d+(?:\.\d+)?)/.exec(id)?.[1] ?? Number.NaN);
+	const tier = (id: string) =>
+		id.includes("-nano") ? 0 : id.includes("-mini") ? 1 : 2;
+	return listed
+		.filter(
+			(id) =>
+				Number.isFinite(version(id)) &&
+				!/audio|realtime|image|transcribe|tts|search|codex|instruct|preview|chat-latest|deep-research/.test(
+					id,
+				),
+		)
+		.sort(
+			(a, b) =>
+				tier(a) - tier(b) || version(b) - version(a) || a.length - b.length,
+		)[0];
+}
 
 /** Never echo the key, even when a vendor reflects its request. */
 function scrub(text: string, secrets: string[]) {
@@ -103,7 +141,7 @@ export async function testProviderKey(input: {
 }): Promise<ProviderKeyTestResult> {
 	const { apiKey, secret } = input;
 	const fetchImpl = input.fetchImpl ?? fetch;
-	const model =
+	let model =
 		input.model ??
 		(apiKey.vendor === "azure-openai"
 			? (apiKey.deployment ?? "")
@@ -160,6 +198,52 @@ export async function testProviderKey(input: {
 			"cf-aig-metadata": metadata,
 			"cf-aig-skip-cache": "true",
 		};
+		// The same gateway path lists what the key can use, so the admin can
+		// enable those models and the test can call the cheapest one. Bedrock,
+		// Azure and Workers AI have no such list here.
+		const listUrl =
+			apiKey.vendor === "anthropic"
+				? `${transport.providerRoot}/v1/models?limit=100`
+				: apiKey.vendor === "openai"
+					? `${transport.providerRoot}/models`
+					: null;
+		let models: string[] = [];
+		let listed = false;
+		if (listUrl) {
+			try {
+				const listing = await transport.fetch(listUrl, {
+					headers:
+						apiKey.vendor === "anthropic"
+							? {
+									...gatewayHeaders,
+									"x-api-key": secret,
+									"anthropic-version": "2023-06-01",
+								}
+							: { ...gatewayHeaders, authorization: `Bearer ${secret}` },
+					redirect: "manual",
+					signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
+				});
+				if (listing.ok) {
+					const body = (await listing.json()) as {
+						data?: Array<{ id?: unknown }>;
+					};
+					models = (body.data ?? [])
+						.map((entry) => entry.id)
+						.filter((id): id is string => typeof id === "string" && !!id)
+						.slice(0, 500);
+					listed = true;
+				}
+			} catch {
+				// The call worked; a missing list only means the admin types model ids.
+			}
+		}
+		if (!input.model && listed) {
+			const picked =
+				apiKey.vendor === "anthropic" || apiKey.vendor === "openai"
+					? pickSmallModel(apiKey.vendor, models)
+					: undefined;
+			if (picked) model = picked;
+		}
 		let request: { url: string; headers: HeadersInit; body: string };
 		let accountId: string | undefined;
 		if (apiKey.vendor === "aws-bedrock") {
@@ -272,44 +356,6 @@ export async function testProviderKey(input: {
 				...(await failure(response, secrets)),
 				...account,
 			});
-		// The same gateway path lists what the key can use, so the admin can
-		// enable those models. Bedrock, Azure and Workers AI have no such list here.
-		const listUrl =
-			apiKey.vendor === "anthropic"
-				? `${transport.providerRoot}/v1/models?limit=100`
-				: apiKey.vendor === "openai"
-					? `${transport.providerRoot}/models`
-					: null;
-		let models: string[] = [];
-		let listed = false;
-		if (listUrl) {
-			try {
-				const listing = await transport.fetch(listUrl, {
-					headers:
-						apiKey.vendor === "anthropic"
-							? {
-									...gatewayHeaders,
-									"x-api-key": secret,
-									"anthropic-version": "2023-06-01",
-								}
-							: { ...gatewayHeaders, authorization: `Bearer ${secret}` },
-					redirect: "manual",
-					signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
-				});
-				if (listing.ok) {
-					const body = (await listing.json()) as {
-						data?: Array<{ id?: unknown }>;
-					};
-					models = (body.data ?? [])
-						.map((entry) => entry.id)
-						.filter((id): id is string => typeof id === "string" && !!id)
-						.slice(0, 500);
-					listed = true;
-				}
-			} catch {
-				// The call worked; a missing list only means the admin types model ids.
-			}
-		}
 		return done({
 			ok: true,
 			status: listed && models.length === 0 ? "no_models" : "ok",

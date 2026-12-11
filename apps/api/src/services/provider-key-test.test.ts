@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { testProviderKey } from "./provider-key-test";
+import { pickSmallModel, testProviderKey } from "./provider-key-test";
 
 const env = {
 	AI_GATEWAY_ACCOUNT_ID: "acct",
@@ -37,4 +37,51 @@ describe("testProviderKey", () => {
 		expect(result.status).toBe("unreachable");
 		expect(JSON.stringify(result)).not.toContain(SECRET);
 	});
+});
+
+describe("pickSmallModel", () => {
+	it("takes the newest Haiku an Anthropic key lists", () => {
+		expect(
+			pickSmallModel("anthropic", [
+				"claude-opus-5-5",
+				"claude-sonnet-5-5",
+				"claude-haiku-5-5",
+				"claude-haiku-4-5",
+			]),
+		).toBe("claude-haiku-5-5");
+	});
+
+	it("takes the newest nano or mini an OpenAI key lists", () => {
+		expect(
+			pickSmallModel("openai", [
+				"gpt-5",
+				"gpt-4o-mini",
+				"gpt-5-mini",
+				"gpt-5-mini-2025-08-07",
+				"gpt-4o-mini-tts",
+				"text-embedding-3-small",
+			]),
+		).toBe("gpt-5-mini");
+	});
+});
+
+it("calls the listed model and reports it", async () => {
+	const called: string[] = [];
+	vi.stubGlobal(
+		"fetch",
+		async (url: string | URL | Request, init?: RequestInit) => {
+			if (String(url).includes("/models"))
+				return Response.json({ data: [{ id: "claude-haiku-5-5" }] });
+			called.push(JSON.parse(String(init?.body)).model);
+			return Response.json({});
+		},
+	);
+	const result = await testProviderKey({
+		env,
+		organizationId: "org_1",
+		apiKey: { vendor: "anthropic", secretRef: "ANTHROPIC_KEY" },
+		secret: SECRET,
+	});
+	expect(called).toEqual(["claude-haiku-5-5"]);
+	expect(result).toMatchObject({ ok: true, model: "claude-haiku-5-5" });
 });

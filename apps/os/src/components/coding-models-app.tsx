@@ -161,7 +161,12 @@ type ProviderSpend = {
 type ProviderTestRun = {
 	id: string;
 	running: boolean;
-	result?: { status: ProviderTestStatus; models: string[] };
+	result?: {
+		status: ProviderTestStatus;
+		models: string[];
+		/** The model the test call used. */
+		calledModel?: string | null;
+	};
 	error?: string;
 };
 
@@ -478,13 +483,18 @@ export function CodingModelsApp() {
 				return {
 					status: result.call.ok ? ("ok" as const) : result.status,
 					models: result.models,
+					calledModel: result.call.model,
 				};
 			}
 			if (provider.apiKey) {
 				const result = await osApi.dispatcherHealth.testProviderKey({
 					apiKey: provider.apiKey,
 				});
-				return { status: result.status, models: result.models };
+				return {
+					status: result.status,
+					models: result.models,
+					calledModel: result.model,
+				};
 			}
 			throw new Error("Only your own keys and gateways can be tested here.");
 		};
@@ -1756,7 +1766,7 @@ function TestResult({
 			</Alert>
 		);
 	if (!test.result) return null;
-	const { status, models } = test.result;
+	const { status, models, calledModel } = test.result;
 	const newModels = models.filter((model) => !(model in provider.models));
 	return (
 		<Alert variant={status === "ok" ? "default" : "destructive"} role="status">
@@ -1765,6 +1775,7 @@ function TestResult({
 			</AlertTitle>
 			<AlertDescription className="grid gap-2">
 				<span>{describeProviderTest(status, models.length)}</span>
+				{calledModel && <span>Test call used {calledModel}.</span>}
 				{canEdit && newModels.length > 0 && (
 					<>
 						<div className="grid max-h-48 gap-1.5 overflow-y-auto">
