@@ -92,7 +92,11 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 		message: "Verified",
 		nativeError: undefined as Error | undefined,
 		workError: undefined as Error | undefined,
-		reassignErrors: new Map<string, Error>(),
+		/** Each refusal is thrown once, after its optional server change. */
+		reassignErrors: new Map<
+			string,
+			{ error: Error; before?: (target: DispatchItem) => void }
+		>(),
 		dispatchPageSize: 100,
 		exit: 0,
 		stopped: false,
@@ -302,7 +306,11 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					const input = JSON.parse(args[args.indexOf("--input") + 1]!);
 					const target = itemById(args[6]);
 					const refusal = control.reassignErrors.get(target.id);
-					if (refusal) throw refusal;
+					if (refusal) {
+						control.reassignErrors.delete(target.id);
+						refusal.before?.(target);
+						throw refusal.error;
+					}
 					if (
 						(target.executorId ?? target.metadata?.executor) !==
 						input.idleReassignment.fromExecutor
@@ -533,4 +541,26 @@ it("reaps only canonically expired dead runs before resuming their retained work
 	retry();
 	await pass(dispatcher);
 	expect(control.threads[0]?.resume).toBe(session.slice("codex:".length));
+});
+it("re-reads Work whose executor changed before reassignment instead of holding it", async () => {
+	const refusal = new Error(
+		"MCP tool error: CONFLICT: NOT_READY: Work executor changed before reassignment",
+	);
+	for (const alreadyMoved of [false, true]) {
+		const f = fixture();
+		f.control.clefPick = "codex";
+		f.control.reassignErrors.set(f.item.id, {
+			error: refusal,
+			// Another pass moved it first, or its stored id differs from the listing.
+			before: (target) => {
+				target.executorId = alreadyMoved ? "codex" : "any-local";
+			},
+		});
+		const dispatcher = f.create();
+		await pass(dispatcher);
+		expect(f.item.executorId).toBe("codex");
+		const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
+		expect(log).not.toContain("was refused");
+		expect(log).not.toContain("Routing hold");
+	}
 });

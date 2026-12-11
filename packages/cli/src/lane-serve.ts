@@ -9560,8 +9560,8 @@ export class LaneDispatcher {
 		};
 		let updated: DispatchItem | undefined;
 		if (executor !== from) {
-			try {
-				updated = await this.call<DispatchItem>([
+			const move = (current: DispatchItem) =>
+				this.call<DispatchItem>([
 					"work",
 					"edit",
 					item.id,
@@ -9570,9 +9570,11 @@ export class LaneDispatcher {
 						executorReference: localWorkExecutorReference(
 							storedExecutorName(executor),
 						),
-						expectedWorkItemVersion: item.version,
+						expectedWorkItemVersion: current.version,
 						idleReassignment: {
-							fromExecutor: item.executorId ?? storedExecutorName(from),
+							fromExecutor:
+								current.executorId ??
+								storedExecutorName(String(assignedExecutor(current))),
 							unavailableSince: new Date(now).toISOString(),
 							minimumIdleMinutes: 1,
 							reason: "chosen",
@@ -9581,19 +9583,54 @@ export class LaneDispatcher {
 						},
 					}),
 				]);
-			} catch (error) {
-				const refusal = `Reassignment from ${from} to ${executor} was refused. ${String(error).slice(0, 500)}`;
-				this.log("tool-choice-deferred", item.id, refusal);
-				if (!/not startable|\bNOT_READY\b/i.test(String(error))) return null;
-
-				const assigned = eligible.find((executor) => executor === from);
-				if (assigned)
-					return this.chooseTool(item, previous, [assigned], failedAttemptId, {
-						menu,
-						reason: refusal,
-					});
-				await this.holdRouting(item, menu, refusal);
-				return null;
+			try {
+				updated = await move(item);
+			} catch (first) {
+				let error = first;
+				// The listing can trail another pass that already moved the Work:
+				// on 11 Dec 2026 18 Work items each logged this refusal and held
+				// routing although their executor had changed seconds earlier.
+				if (/Work executor changed before reassignment/i.test(String(first))) {
+					try {
+						const { workItem: fresh } = await this.call<{
+							workItem?: DispatchItem;
+						}>(["work", "get", item.id]);
+						if (fresh && assignedExecutor(fresh) === executor) {
+							this.log(
+								"tool-choice",
+								item.id,
+								`${detail}; already moved from ${from} to ${executor}`,
+							);
+							this.recordPick(item, executor);
+							remember(pick);
+							return fresh;
+						}
+						if (fresh) updated = await move(fresh);
+					} catch (retry) {
+						error = retry;
+					}
+				}
+				if (!updated) {
+					const refusal = `Reassignment from ${from} to ${executor} was refused. ${String(error).slice(0, 500)}`;
+					if (!/not startable|\bNOT_READY\b/i.test(String(error))) {
+						this.log("tool-choice-deferred", item.id, refusal);
+						return null;
+					}
+					const assigned = eligible.find((executor) => executor === from);
+					if (assigned) {
+						this.log("tool-choice-deferred", item.id, refusal);
+						return this.chooseTool(
+							item,
+							previous,
+							[assigned],
+							failedAttemptId,
+							{ menu, reason: refusal },
+						);
+					}
+					// holdRouting logs the refusal with its retry time.
+					await this.holdRouting(item, menu, refusal);
+					return null;
+				}
 			}
 			if (!updated) return null;
 			await this.wakeRunner(item, executor);
