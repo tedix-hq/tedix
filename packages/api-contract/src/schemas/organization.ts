@@ -7,7 +7,10 @@ import { OrganizationChatModelPreferencesSchema } from "./model-catalog-preferen
 import * as z from "zod";
 import { WorkProposalTriageOverrideSchema } from "./work-proposal-triage";
 import { AgentBrowserChatGrantSchema } from "./agent-browser-chat";
-import { DispatcherHealthSettingsSchema } from "./dispatcher-health";
+import {
+	DispatcherHealthSettingsSchema,
+	GatewayVerificationGrantSchema,
+} from "./dispatcher-health";
 import { DelegatedApprovalsPolicySchema } from "./delegated-approvals";
 import { WorkDelegationSettingsSchema } from "./lane-execution";
 import { ModelFallbackPolicySchema } from "./model-fallback";
@@ -564,6 +567,7 @@ export type PersonalAgentDiscovery = z.infer<
 export const OrganizationMetadataSchema = z.object({
 	workProposalTriage: WorkProposalTriageOverrideSchema.optional(),
 	agentBrowserChat: AgentBrowserChatGrantSchema.nullable().optional(),
+	gatewayVerification: GatewayVerificationGrantSchema.nullable().optional(),
 	dispatcherHealth: DispatcherHealthSettingsSchema.optional(),
 	personalAgentProtocol: PersonalAgentDiscoveryConfigSchema.optional(),
 	sensitiveDataEgressApproval: z

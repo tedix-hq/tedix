@@ -14,16 +14,34 @@ import {
 import type { BaseContext } from "../orpc";
 import { announceCoreChanges } from "../../services/work-change-signal";
 import { installCoreChangeSink } from "@tedix/db/core-store/work-change";
+import { encryptSecret } from "@tedix/db/utils/secrets-encryption";
 
 const runnerPolicy = vi.hoisted(() => ({
 	listRunnerPolicyRevisions: vi.fn(),
 	appendRunnerPolicyRevision: vi.fn(),
+	getOrganizationProviders: vi.fn(),
 }));
 const membership = vi.hoisted(() => ({
 	getRequestOrganizationMembership: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/runner-policy", () => runnerPolicy);
 vi.mock("../org-membership", () => membership);
+const gatewayMocks = vi.hoisted(() => ({
+	getOrgSecret: vi.fn(),
+	getOrganizationById: vi.fn(),
+	verifiedExternalAgent: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/organization-secrets", () => ({
+	getOrgSecret: gatewayMocks.getOrgSecret,
+}));
+vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/organizations")>()),
+	getOrganizationById: gatewayMocks.getOrganizationById,
+}));
+vi.mock("./work-items-principal", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./work-items-principal")>()),
+	verifiedExternalAgent: gatewayMocks.verifiedExternalAgent,
+}));
 
 const mocks = vi.hoisted(() => ({
 	listDispatcherHealthReports: vi.fn(),
@@ -87,6 +105,118 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("dispatcher health router", () => {
+	it.each([
+		{
+			providerId: "gateway/cloudflare-test",
+			gateway: {
+				type: "cloudflare-ai-gateway",
+				accountId: "test-account",
+				gatewayId: "test-gateway",
+				tokenSecretRef: "TEST_TOKEN",
+			},
+		},
+		{
+			providerId: "gateway/compat-test",
+			gateway: {
+				type: "openai-compatible",
+				baseUrl:
+					"https://gateway.ai.cloudflare.com/v1/test-account/test-gateway/compat",
+				keySecretRef: "TEST_TOKEN",
+			},
+		},
+	])(
+		"probes the granted $providerId fixture as a verified agent",
+		async ({ providerId, gateway }) => {
+			const org = "org-1";
+			const principal = "07f78897-a260-4c54-aa24-c2aee68f0047";
+			const model = "workers-ai/model";
+			const fixture = {
+				kind: "gateway",
+				enabled: true,
+				gateway,
+				models: { [model]: {} },
+			};
+			const masterKey = btoa("s".repeat(32));
+			const apiKey = "fixture-test-key";
+			const base = context(org);
+			const client = createRouterClient(dispatcherHealthContractRouter, {
+				context: {
+					...base,
+					env: { ...base.env, SECRETS_MASTER_KEY: masterKey },
+				},
+			});
+			const fetch = vi
+				.fn<typeof globalThis.fetch>()
+				.mockResolvedValueOnce(new Response(null, { status: 404 }))
+				.mockResolvedValueOnce(new Response(null, { status: 200 }));
+			vi.stubGlobal("fetch", fetch);
+			try {
+				gatewayMocks.getOrgSecret.mockReset().mockResolvedValue({
+					encryptedValue: await encryptSecret(masterKey, org, apiKey),
+				});
+				gatewayMocks.verifiedExternalAgent.mockResolvedValue({
+					executor: { id: principal },
+				});
+				gatewayMocks.getOrganizationById.mockResolvedValue({
+					metadata: {
+						gatewayVerification: {
+							principalId: principal,
+							fixtures: { [providerId]: model },
+						},
+					},
+				});
+				runnerPolicy.getOrganizationProviders.mockResolvedValue({
+					[providerId]: fixture,
+					"gateway/other-test": fixture,
+				});
+				await expect(
+					client.verifySavedGateway({ providerId: "gateway/other-test" }),
+				).rejects.toMatchObject({ code: "FORBIDDEN" });
+				await expect(
+					client.verifySavedGateway({
+						providerId,
+						baseUrl: "https://other.example",
+					} as never),
+				).rejects.toMatchObject({ code: "BAD_REQUEST" });
+				gatewayMocks.verifiedExternalAgent.mockResolvedValueOnce({
+					executor: { id: principal },
+					ownerBound: true,
+				});
+				await expect(
+					client.verifySavedGateway({ providerId }),
+				).rejects.toMatchObject({ code: "FORBIDDEN" });
+				expect(gatewayMocks.getOrgSecret).not.toHaveBeenCalled();
+				expect(fetch).not.toHaveBeenCalled();
+
+				await expect(
+					client.verifySavedGateway({ providerId }),
+				).resolves.toEqual({
+					status: "ok",
+					modelRef: `${providerId}/${model}`,
+					listedModelCount: 0,
+					ok: true,
+					latencyMs: 0,
+				});
+				expect(gatewayMocks.getOrgSecret).toHaveBeenCalledExactlyOnceWith(
+					base.db,
+					org,
+					"TEST_TOKEN",
+				);
+				expect(fetch).toHaveBeenCalledTimes(2);
+				const [url, options] = fetch.mock.calls[1]!;
+				expect(url).toBe(
+					"https://gateway.ai.cloudflare.com/v1/test-account/test-gateway/compat/chat/completions",
+				);
+				expect(new Headers(options?.headers).get("cf-aig-authorization")).toBe(
+					`Bearer ${apiKey}`,
+				);
+				expect(JSON.parse(String(options?.body)).model).toBe(model);
+			} finally {
+				vi.unstubAllGlobals();
+			}
+		},
+	);
+
 	it("pushes a saved lane report and committed Work changes only to the same organization", async () => {
 		const subscribers = new Map<string, EventTarget>();
 		const close = vi.fn();

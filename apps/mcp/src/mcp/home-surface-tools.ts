@@ -20,6 +20,10 @@ import type {
 } from "@tedix/api-contract/schemas/tools";
 import { RecentMemoryRevisionsInputSchema } from "@tedix/api-contract/schemas/memory-graph";
 import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
+import {
+	SAVED_GATEWAY_VERIFICATION_TOOL,
+	verifySavedGatewayInputSchema,
+} from "@tedix/api-contract/schemas/dispatcher-health";
 import { builtinToolPolicyMetadata } from "@tedix/api-contract/utils/approval-policy";
 import { RetryHomeRunInputSchema } from "@tedix/api-contract/schemas/kernel-runtime";
 import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
@@ -553,6 +557,14 @@ const HOME_SURFACE_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 		inputSchema: zodToToolInputJsonSchema(WorkspaceChatTurnReadInputSchema),
 		annotations: READ_ONLY,
 		rpcEndpoint: WORKSPACE_CHAT_TURN_TOOL.endpoint,
+	},
+	{
+		name: SAVED_GATEWAY_VERIFICATION_TOOL.name,
+		description:
+			"Probe the saved provider and model granted to this verified agent. Returns the result and the model reference for test Chat.",
+		inputSchema: zodToToolInputJsonSchema(verifySavedGatewayInputSchema),
+		annotations: MUTATING,
+		rpcEndpoint: SAVED_GATEWAY_VERIFICATION_TOOL.endpoint,
 	},
 	{
 		name: AGENT_BROWSER_CHAT_TOOLS.read.name,

@@ -160,6 +160,10 @@
 			"riskTier": "high_impact_write",
 			"blastRadius": "tenant"
 		},
+		"verify_saved_gateway": {
+			"riskTier": "bounded_write",
+			"blastRadius": "single_resource"
+		},
 		"send_agent_browser_message": {
 			"riskTier": "bounded_write",
 			"blastRadius": "single_resource"

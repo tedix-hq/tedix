@@ -18,7 +18,6 @@ function context(authType = "external_agent") {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: agentTransportPolicyStub({
 					organizationId: "example-org",
-					autonomy: { version: 1, maxRisk: "medium" },
 				}),
 				resolveToolApprovalGrant: vi.fn(async () => ({
 					approved: false,
@@ -30,35 +29,48 @@ function context(authType = "external_agent") {
 }
 
 describe("authorized bounded writes", () => {
-	it("waives approval only for the generated test-chat send", async () => {
-		const base = context();
-		const agent = {
-			...base,
-			callerIdentity: {
-				authType: "external_agent" as const,
-				organizationId: "example-org",
-				externalAgentPrincipalId: "runner",
-				externalAgentSessionId: "runner-session",
-				externalAgentClientRecordId: "runner-client",
-			},
-		};
-		const chat = buildHomeSurfaceTools().find(
-			(tool) => tool.toolId === "home__send_agent_browser_message",
-		)!;
-		const stored = {
-			...chat,
-			id: "stored-tool",
-			config: { transport: "rpc", endpoint: "messages/send" },
-		};
-		const annotations = { destructiveHint: false };
-		const options = { args: {} };
-		expect(
-			await requireDestructiveToolApproval(agent, chat, annotations, options),
-		).toBeNull();
-		expect(
-			await requireDestructiveToolApproval(agent, stored, annotations, options),
-		).not.toBeNull();
-	});
+	it.each(["home__send_agent_browser_message", "home__verify_saved_gateway"])(
+		"uses the owner grant for the generated %s tool",
+		async (toolId) => {
+			const base = context();
+			const agent = {
+				...base,
+				callerIdentity: {
+					authType: "external_agent" as const,
+					organizationId: "example-org",
+					externalAgentPrincipalId: "runner",
+					externalAgentSessionId: "runner-session",
+					externalAgentClientRecordId: "runner-client",
+				},
+			};
+			const generated = buildHomeSurfaceTools().find(
+				(tool) => tool.toolId === toolId,
+			)!;
+			const stored = {
+				...generated,
+				id: "stored-tool",
+				config: { transport: "rpc", endpoint: "messages/send" },
+			};
+			const annotations = { destructiveHint: false };
+			const options = { args: {} };
+			expect(
+				await requireDestructiveToolApproval(
+					agent,
+					generated,
+					annotations,
+					options,
+				),
+			).toBeNull();
+			expect(
+				await requireDestructiveToolApproval(
+					agent,
+					stored,
+					annotations,
+					options,
+				),
+			).not.toBeNull();
+		},
+	);
 	it("does not let legacy autonomy waive a high-impact human boundary", async () => {
 		const base = context();
 		const agent = {

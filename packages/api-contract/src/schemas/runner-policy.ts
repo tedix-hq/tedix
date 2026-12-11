@@ -1295,6 +1295,13 @@ export const providerTestStatusSchema = z.enum([
 	"unreachable",
 	"no_models",
 ]);
+export const verifySavedGatewayResultSchema = z.strictObject({
+	status: providerTestStatusSchema,
+	modelRef: z.string(),
+	listedModelCount: z.number().int().nonnegative(),
+	ok: z.boolean(),
+	latencyMs: z.number().int().nonnegative(),
+});
 export const testRunnerGatewayResultSchema = z.strictObject({
 	status: providerTestStatusSchema,
 	/** Model ids the gateway lists; empty when it has no model list. */

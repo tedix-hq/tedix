@@ -5,6 +5,7 @@ import {
 } from "@tedix/api-contract/utils/signed-in-route";
 import { getApiClient } from "../lib/api-client";
 import { AGENT_BROWSER_CHAT_TOOLS } from "@tedix/api-contract/schemas/agent-browser-chat";
+import { SAVED_GATEWAY_VERIFICATION_TOOL } from "@tedix/api-contract/schemas/dispatcher-health";
 import { isExternalAgentEnrollment } from "@tedix/api-contract/utils/owner-tool-execution";
 import { declaredToolClass } from "@tedix/api-contract/utils/tool-declared-class";
 import { isGeneratedHomeTool } from "./home-surface-tools";
@@ -2541,9 +2542,8 @@ export async function requireDestructiveToolApproval(
 		tool.config.endpoint === "kernelRuntime/enqueueMessage"
 	)
 		return null;
-	// The API checks the active human's test workspace grant on every call.
-	// The workspace object confines cleanup to this session's own disposable chat
-	// and runs the test reply without tools. Other Chat routes keep their gates.
+	// The API checks the owner's saved fixture or test workspace grant on
+	// every call. Chat cleanup is confined to this session's disposable chat.
 	if (
 		!configuredApproval &&
 		isGeneratedHomeTool(tool) &&
@@ -2551,7 +2551,11 @@ export async function requireDestructiveToolApproval(
 		workflowCaller?.authType === "external_agent" &&
 		workflowCaller.externalAgentSessionId &&
 		workflowCaller.organizationId === agent.app?.organizationId &&
-		[AGENT_BROWSER_CHAT_TOOLS.send, AGENT_BROWSER_CHAT_TOOLS.delete].some(
+		[
+			AGENT_BROWSER_CHAT_TOOLS.send,
+			AGENT_BROWSER_CHAT_TOOLS.delete,
+			SAVED_GATEWAY_VERIFICATION_TOOL,
+		].some(
 			({ name, endpoint }) =>
 				tool.toolId === `home__${name}` && tool.config?.endpoint === endpoint,
 		)

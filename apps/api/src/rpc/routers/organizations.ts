@@ -288,6 +288,11 @@ async function createOrganizationResources(
 			ErrorCodes.BAD_REQUEST,
 			"Designate a test Chat workspace after creating the organization.",
 		);
+	if (input.metadata?.gatewayVerification !== undefined)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Grant gateway fixture verification after creating the organization.",
+		);
 	if (input.metadata?.workProposalTriage !== undefined)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
@@ -598,7 +603,12 @@ export const updateOrganizationContract = authedOrganizationsOs.update
 
 		requireOrganizationAccess(context, organizationId);
 		requireAdminOrOwner(context);
-		if (updates.metadata?.agentBrowserChat !== undefined) {
+		const updatingGatewayGrant =
+			updates.metadata?.gatewayVerification !== undefined;
+		if (
+			updates.metadata?.agentBrowserChat !== undefined ||
+			updatingGatewayGrant
+		) {
 			const member =
 				context.authType === "user" &&
 				!context.externalAgentPrincipalId &&
@@ -614,11 +624,14 @@ export const updateOrganizationContract = authedOrganizationsOs.update
 			if (
 				member?.status !== "active" ||
 				member.kind !== "human" ||
-				(member.role !== "owner" && member.role !== "admin")
+				(member.role !== "owner" &&
+					(updatingGatewayGrant || member.role !== "admin"))
 			)
 				throw createError(
 					ErrorCodes.FORBIDDEN,
-					"Test Chat grants require an active human organization owner or admin",
+					updatingGatewayGrant
+						? "Gateway verification grants require an active human organization owner"
+						: "Test Chat grants require an active human organization owner or admin",
 				);
 		}
 		if (

@@ -3,6 +3,28 @@ import { RunnerPlanUsageSchema } from "./runner-plan-usage";
 import { WorkItemPrioritySchema } from "./work-items";
 import { MachineNameSchema, ReportedMachineToolsSchema } from "./machines";
 
+const savedGatewayProviderIdSchema = z
+	.string()
+	.regex(/^gateway\/[a-z0-9][a-z0-9-]{0,39}$/);
+
+export const GatewayVerificationGrantSchema = z.strictObject({
+	principalId: z.uuid(),
+	/** Map each saved test provider ID to the one saved model it may probe. */
+	fixtures: z.record(
+		savedGatewayProviderIdSchema,
+		z.string().trim().min(1).max(200),
+	),
+});
+
+export const verifySavedGatewayInputSchema = z.strictObject({
+	providerId: savedGatewayProviderIdSchema,
+});
+
+export const SAVED_GATEWAY_VERIFICATION_TOOL = {
+	name: "verify_saved_gateway",
+	endpoint: "dispatcherHealth/verifySavedGateway",
+} as const;
+
 export const RUNNER_SUPERVISOR_ENTRY = "tedix:app/runner-supervisor";
 export const RunnerSupervisorConfigSchema = z
 	.object({

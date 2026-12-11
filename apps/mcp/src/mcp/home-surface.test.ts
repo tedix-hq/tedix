@@ -84,6 +84,7 @@ describe("home write tools are fail-closed without the write scope", () => {
 		home__complete_work_item: "mcp:work.write",
 		home__cancel_work_item: "mcp:work.write",
 		home__retry_home_run: "mcp:tedis.write",
+		home__verify_saved_gateway: "mcp:work.write",
 	};
 
 	it("denies an unauthenticated or scopeless caller, and a caller holding only an unrelated scope", () => {

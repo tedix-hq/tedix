@@ -4,8 +4,12 @@ import {
 } from "@tedix/api-contract/utils/legacy-executor-name";
 import { gatewayEndpoint } from "@tedix/api-contract/utils/gateway-endpoint";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
-import { azureKeyResource } from "@tedix/api-contract/utils/runner-providers";
+import {
+	azureKeyResource,
+	gatewayForModelRef,
+} from "@tedix/api-contract/utils/runner-providers";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
+import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import { probeGateway } from "../../services/gateway-probe";
 import { testProviderKey as runProviderKeyTest } from "../../services/provider-key-test";
@@ -19,7 +23,10 @@ import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import { getRunnerRules } from "@tedix/db/queries/runner-rules";
 import { implement } from "@orpc/server";
 import { dispatcherHealthContract } from "@tedix/api-contract/contracts/dispatcher-health";
-import { SupervisorActivitySchema } from "@tedix/api-contract/schemas/dispatcher-health";
+import {
+	GatewayVerificationGrantSchema,
+	SupervisorActivitySchema,
+} from "@tedix/api-contract/schemas/dispatcher-health";
 import { isMachineWriteTool } from "@tedix/api-contract/schemas/machines";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import {
@@ -52,6 +59,7 @@ import {
 import { getRequestOrganizationMembership } from "../org-membership";
 import { requireOrgId } from "../org-scope";
 import { machineReporterAccount } from "./machines-principal";
+import { verifiedExternalAgent } from "./work-items-principal";
 import { type BaseContext, withAuth, withAuthorization } from "../orpc";
 
 const os = implement(dispatcherHealthContract)
@@ -245,23 +253,78 @@ const setRunnerPolicy = os.setRunnerPolicy
 		return revision;
 	});
 
+async function probeOrganizationGateway(
+	context: BaseContext,
+	organizationId: string,
+	{ baseUrl, secretRef }: ReturnType<typeof gatewayEndpoint>,
+	model: string | undefined,
+	missingSecretMessage: string,
+) {
+	const secret = await getOrgSecret(context.db, organizationId, secretRef);
+	const masterKey = context.env.SECRETS_MASTER_KEY;
+	if (!secret || !masterKey)
+		throw baseErrorConstructors.NOT_FOUND({ message: missingSecretMessage });
+	const apiKey = await decryptSecret(
+		masterKey,
+		organizationId,
+		secret.encryptedValue,
+	);
+	return probeGateway({ baseUrl, apiKey, model });
+}
+
 const testRunnerGateway = os.testRunnerGateway
 	.use(withAuthorization("settings:manage", "work:write"))
 	.handler(async ({ context, input }) => {
 		const { organizationId } = await requireOwner(context);
-		const { baseUrl, secretRef } = gatewayEndpoint(input.gateway);
-		const secret = await getOrgSecret(context.db, organizationId, secretRef);
-		const masterKey = context.env.SECRETS_MASTER_KEY;
-		if (!secret || !masterKey)
-			throw baseErrorConstructors.NOT_FOUND({
-				message: `Add the organization secret ${secretRef} in Settings > Secrets first`,
-			});
-		const apiKey = await decryptSecret(
-			masterKey,
+		const endpoint = gatewayEndpoint(input.gateway);
+		return probeOrganizationGateway(
+			context,
 			organizationId,
-			secret.encryptedValue,
+			endpoint,
+			input.model,
+			`Add the organization secret ${endpoint.secretRef} in Settings > Secrets first`,
 		);
-		return probeGateway({ baseUrl, apiKey, model: input.model });
+	});
+
+const verifySavedGateway = os.verifySavedGateway
+	.use(withAuthorization("tedis:read", "work:write"))
+	.handler(async ({ context, input }) => {
+		const organizationId = requireOrgId(context);
+		const agent = await verifiedExternalAgent(context, organizationId);
+		const denied = () =>
+			baseErrorConstructors.FORBIDDEN({
+				message: "No gateway fixture is granted.",
+			});
+		if (!agent || agent.ownerBound) throw denied();
+		const org = await getOrganizationById(context.db, organizationId);
+		const grant = GatewayVerificationGrantSchema.safeParse(
+			org?.metadata?.gatewayVerification,
+		);
+		if (!grant.success || grant.data.principalId !== agent.executor.id)
+			throw denied();
+		const model = grant.data.fixtures[input.providerId];
+		if (!model) throw denied();
+		const providers = await getOrganizationProviders(
+			context.db,
+			organizationId,
+		);
+		const modelRef = `${input.providerId}/${model}`;
+		const gateway = gatewayForModelRef(providers, modelRef);
+		if (!gateway) throw denied();
+		const result = await probeOrganizationGateway(
+			context,
+			organizationId,
+			gateway,
+			gateway.model,
+			"The test fixture's gateway credential is unavailable.",
+		);
+		return {
+			status: result.status,
+			modelRef,
+			listedModelCount: result.models.length,
+			ok: result.call.ok,
+			latencyMs: result.call.latencyMs,
+		};
 	});
 
 const testProviderKey = os.testProviderKey
@@ -656,6 +719,7 @@ export const dispatcherHealthContractRouter = os.router({
 	listRunnerPolicyRevisions: policyHistory,
 	setRunnerPolicy,
 	testRunnerGateway,
+	verifySavedGateway,
 	testProviderKey,
 	getProviderKeySpend,
 });

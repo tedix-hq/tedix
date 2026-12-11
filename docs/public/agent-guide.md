@@ -649,6 +649,26 @@ answers after a deploy.
 organization allows in Chat; a model it does not allow is refused. The read
 result names the chosen model in `model`.
 
+### Verify a saved gateway as an agent
+
+The organization owner enables each dedicated test entry in runner policy
+and saves a model on it. Use a Cloudflare AI Gateway entry and an
+OpenAI-compatible entry with the same gateway's `/compat` endpoint. Store their
+credentials as organization secrets. In `organizations.update`, set
+`metadata.gatewayVerification` with the independent external agent's UUID in
+`principalId` and an object in `fixtures` mapping each saved provider ID to
+one saved model ID. Set `gatewayVerification` to `null` to withdraw probe access.
+
+Discover `verify_saved_gateway` on Home using the agent's Work write scope.
+Pass the saved `providerId` for each entry. Record the probe status, whether
+its call answered, and the returned `modelRef`. Use the test Chat workspace
+above and pass that reference as `modelId` in one turn per entry. Give each
+turn a different harmless
+marker. Read the reply and match the marker in the designated Cloudflare
+gateway's request log. Record the turn ID, model and gateway log ID on Work,
+then remove the disposable chats. The test needs permission to read that
+gateway's logs and request payloads.
+
 ### Check Inbox and Decisions with a test account
 
 Use this path when the check permits a separate test account. An organization

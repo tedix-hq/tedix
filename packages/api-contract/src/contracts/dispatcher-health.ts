@@ -6,6 +6,7 @@ import {
 	ListDispatcherHealthResultSchema,
 	ReportDispatcherHealthInputSchema,
 	SupervisorActivityResultSchema,
+	verifySavedGatewayInputSchema,
 } from "../schemas/dispatcher-health";
 import {
 	getRunnerPolicyResultSchema,
@@ -15,6 +16,7 @@ import {
 	setRunnerPolicyInputSchema,
 	testRunnerGatewayInputSchema,
 	testRunnerGatewayResultSchema,
+	verifySavedGatewayResultSchema,
 	testProviderKeyInputSchema,
 	testProviderKeyResultSchema,
 	providerKeySpendResultSchema,
@@ -116,6 +118,16 @@ export const dispatcherHealthContract = oc
 			})
 			.input(testRunnerGatewayInputSchema)
 			.output(testRunnerGatewayResultSchema),
+		verifySavedGateway: oc
+			.route({
+				method: "POST",
+				path: "/runner-policy/verify-saved-gateway",
+				summary: "Probe one saved gateway test fixture",
+				description:
+					"Run the provider test for a saved gateway fixture granted to this external agent. Returns the probe result and exact model to use for a separate Chat turn.",
+			})
+			.input(verifySavedGatewayInputSchema)
+			.output(verifySavedGatewayResultSchema),
 		testProviderKey: oc
 			.route({
 				tags: [signedInOnly("owner")],

@@ -114,6 +114,7 @@ export interface OrganizationFeatures {
 export interface OrganizationMetadata {
 	workProposalTriage?: OrganizationContractMetadata["workProposalTriage"];
 	agentBrowserChat?: OrganizationContractMetadata["agentBrowserChat"];
+	gatewayVerification?: OrganizationContractMetadata["gatewayVerification"];
 	cancelledAt?: OrganizationContractMetadata["cancelledAt"];
 	retiredAt?: OrganizationContractMetadata["retiredAt"];
 	retiredSlug?: OrganizationContractMetadata["retiredSlug"];
