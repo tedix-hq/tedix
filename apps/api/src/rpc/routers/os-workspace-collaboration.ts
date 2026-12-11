@@ -22,6 +22,9 @@ import {
 } from "@tedix/db/queries/os-workspaces/blueprints";
 import { hasAppConflictMarkers } from "@tedix/api-contract/utils/app-draft-merge";
 import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
+import { listAnalyticsOrganizationMembers } from "@tedix/db/queries/analytics-hydration";
+import { listExternalAgentPrincipalsByIds } from "@tedix/db/queries/external-agent-identity/principals";
+import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedis";
 import {
 	createOsCollaborationProposal,
 	decideOsCollaborationProposal,
@@ -170,8 +173,54 @@ const collaborationList = readOs.collaboration.list.handler(
 				limit: input.limit + 1,
 			},
 		);
+		const page = rows.slice(0, input.limit);
+		const idsFor = (kind: OsCollaborationProposalRow["createdByKind"]) => [
+			...new Set(
+				page
+					.filter((row) => row.createdByKind === kind)
+					.map((row) => row.createdById),
+			),
+		];
+		const agentIds = idsFor("external_agent");
+		const agentReads = [];
+		// The external-agent lookup reads at most 50 IDs at a time.
+		for (let offset = 0; offset < agentIds.length; offset += 50) {
+			agentReads.push(
+				listExternalAgentPrincipalsByIds(context.db, {
+					organizationId,
+					principalIds: agentIds.slice(offset, offset + 50),
+				}),
+			);
+		}
+		const [members, tedis, agentPages] = await Promise.all([
+			listAnalyticsOrganizationMembers(context.db, {
+				organizationId,
+				userIds: idsFor("user"),
+			}),
+			listTediDisplayNamesByIds(queryDb(context), {
+				organizationId,
+				ids: idsFor("tedi"),
+			}),
+			Promise.all(agentReads),
+		]);
+		const names = {
+			user: new Map(
+				members.map((member) => [member.descopeUserId, member.name]),
+			),
+			tedi: new Map(
+				tedis.map((tedi) => [tedi.id, tedi.displayName?.trim() || tedi.name]),
+			),
+			external_agent: new Map(
+				agentPages.flat().map((agent) => [agent.id, agent.displayName]),
+			),
+			service: new Map<string, string>(),
+		};
 		return {
-			items: rows.slice(0, input.limit).map(mapCollaborationProposal),
+			items: page.map((row) => ({
+				...mapCollaborationProposal(row),
+				createdByName:
+					names[row.createdByKind].get(row.createdById)?.trim() || null,
+			})),
 			truncated: rows.length > input.limit,
 		};
 	},

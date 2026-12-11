@@ -25,6 +25,7 @@ import {
 	CardTitle,
 } from "@/components/kumo/card";
 import { CodeBlock } from "@/components/kumo/code";
+import { InlineCopyText } from "@/components/kumo/clipboard-text";
 import { Input } from "@/components/kumo/input";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
@@ -48,8 +49,17 @@ import {
 	workspacePollMs,
 } from "@/lib/workspace-event-stream";
 import { LoadingArea } from "@/components/loading-area";
+import { RelativeTime } from "@/components/work-ledger-row";
+import { normalizeD1Timestamp } from "@/lib/time";
 
 const PROPOSAL_LIST_LIMIT = 20;
+
+const PROPOSER_FALLBACK = {
+	user: "Unknown person",
+	tedi: "Unknown tedi",
+	external_agent: "Unknown agent",
+	service: "Service",
+};
 
 /** Diff rows rendered before the reviewer asks for the rest. */
 const COLLAPSED_DIFF_LINES = 120;
@@ -407,6 +417,13 @@ export function CanvasProposals({
 					</CardHeader>
 					<CardContent className="grid gap-2">
 						<Text as="p" role="label" tone="secondary" className="m-0">
+							Proposed by{" "}
+							{proposal.createdByName ??
+								PROPOSER_FALLBACK[proposal.createdByKind]}
+							{" · "}
+							<RelativeTime at={normalizeD1Timestamp(proposal.createdAt)} />
+						</Text>
+						<Text as="p" role="label" tone="secondary" className="m-0">
 							{(proposal.status === "open" || proposal.status === "accepted") &&
 								canonicalRevision != null &&
 								canonicalRevision.id !== proposal.baseRevisionId && (
@@ -428,8 +445,16 @@ export function CanvasProposals({
 									<dd className="m-0">
 										{proposal.sourceKind} · {proposal.sourceId}
 									</dd>
-									<dt>Suggestion ID</dt>
-									<dd className="m-0">{proposal.id}</dd>
+									<dt className="sr-only">Suggestion ID</dt>
+									<dd className="m-0">
+										<InlineCopyText
+											value={proposal.id}
+											variant="secondary"
+											labels={{ copyAction: "Copy suggestion ID" }}
+										>
+											Copy suggestion ID
+										</InlineCopyText>
+									</dd>
 									<dt>Preview number</dt>
 									<dd className="m-0">{proposal.sequence}</dd>
 								</dl>

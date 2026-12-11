@@ -12,6 +12,7 @@ import {
 import { unzipSync } from "fflate";
 import { createRouterClient } from "@orpc/server";
 import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
+import { externalAgentPrincipals } from "@tedix/db/schema/external-agent-identity";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { osCollaborationProposals } from "@tedix/db/schema/os-workspaces";
@@ -1608,6 +1609,21 @@ describe("collaboration proposals", () => {
 			sequence: 0,
 			createdByKind: "external_agent",
 		});
+		await createDbClient(c.env.DB).insert(externalAgentPrincipals).values({
+			id: created.proposal.createdById,
+			organizationId: "org-1",
+			key: "editor-agent",
+			displayName: "Editorial Assistant",
+			credentialBindingType: "api_key",
+			credentialBindingId: "test-key",
+			createdByType: "user",
+			createdById: "user-1",
+		});
+		expect(
+			(await c.org1.collaboration.list({ workspaceId: workspace.id })).items,
+		).toMatchObject([
+			{ id: created.proposal.id, createdByName: "Editorial Assistant" },
+		]);
 		const otherProducer = createRouterClient(osWorkspacesContractRouter, {
 			context: {
 				...apiKeyContext({ env: c.env, organizationId: "org-1" }),

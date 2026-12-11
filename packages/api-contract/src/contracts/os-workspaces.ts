@@ -2554,7 +2554,11 @@ export const osWorkspacesContract = oc
 				)
 				.output(
 					z.object({
-						items: z.array(OsCollaborationProposalSchema),
+						items: z.array(
+							OsCollaborationProposalSchema.extend({
+								createdByName: z.string().nullable().optional(),
+							}),
+						),
 						truncated: z.boolean(),
 					}),
 				),

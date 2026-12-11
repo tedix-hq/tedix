@@ -9,6 +9,7 @@ import {
 	osWorkspaceShareKeys,
 } from "@tedix/db/schema/os-collaborators";
 import { connectionInstances } from "@tedix/db/schema";
+import { externalAgentPrincipals } from "@tedix/db/schema/external-agent-identity";
 import {
 	kernelConversations,
 	kernelRuntimeRuns,
@@ -100,6 +101,7 @@ export function createEnv(
 			osReviewBatches,
 			osShareSkillReadGrants,
 			organizationMembers,
+			externalAgentPrincipals,
 			osWorkspaceCollaborators,
 			osWorkspaceAccessEdges,
 			osWorkspaceShareLinks,

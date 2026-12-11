@@ -896,6 +896,57 @@ async function commit(container: HTMLElement) {
 	await flush();
 }
 
+it("shows the author and time of a pending suggestion and copies its ID", async () => {
+	mockLists();
+	const revision = gadgetRevisionFixture();
+	osWorkspacesApi.gadgets.get.mockResolvedValue({
+		gadget: gadgetFixture(),
+		currentRevision: revision,
+	});
+	const id = "8eb7995a-af92-4a56-8020-802af988d20a";
+	const createdAt = new Date(Date.now() - 5 * 60_000).toISOString();
+	osWorkspacesApi.collaboration.list.mockResolvedValue({
+		items: [
+			{
+				id,
+				baseRevisionId: revision.id,
+				baseRevision: revision.revision,
+				status: "open",
+				sourceKind: "agent_session",
+				sourceId: "codex:editor",
+				content: revision.manifest,
+				sequence: 0,
+				createdAt,
+				createdByKind: "external_agent",
+				createdByName: "Editorial Assistant",
+				resultRevision: null,
+			},
+		],
+		truncated: false,
+	});
+
+	const container = await openDoc("Report gadget");
+	const time = container.querySelector(`time[datetime="${createdAt}"]`);
+	expect(time?.parentElement?.textContent).toContain(
+		"Proposed by Editorial Assistant",
+	);
+	expect(time?.textContent).toBe("5m ago");
+	expect(time?.getAttribute("title")).toBeTruthy();
+
+	click(findButton(container, "Technical details"));
+	expect(container.textContent).not.toContain(id);
+	const writeText = vi
+		.spyOn(navigator.clipboard, "writeText")
+		.mockResolvedValue();
+	try {
+		click(findButton(container, "Copy suggestion ID"));
+		await flush();
+		expect(writeText).toHaveBeenCalledWith(id);
+	} finally {
+		writeText.mockRestore();
+	}
+});
+
 describe("gadget commit", () => {
 	it("pins a gadget commit to the room's revision when a newer one landed out of band", async () => {
 		mockLists();
