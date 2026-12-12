@@ -1,6 +1,6 @@
 import { CaretDown, Plus } from "@phosphor-icons/react";
 import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
-import { modelsDevProviderFor } from "@tedix/api-contract/utils/models-dev";
+import { catalogForProvider } from "./coding-models-shared";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
@@ -131,9 +131,7 @@ export function AddProviderDialog({
 	const [name, setName] = useState("");
 	const template = templates.find((t) => t.key === templateKey) ?? templates[0];
 	const listed = template
-		? catalogModels.filter(
-				(m) => m.provider === modelsDevProviderFor(template.provider),
-			)
+		? catalogForProvider(catalogModels, template.provider)
 		: [];
 	return (
 		<Dialog

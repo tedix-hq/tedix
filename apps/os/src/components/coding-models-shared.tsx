@@ -1,5 +1,7 @@
 import { Info } from "@phosphor-icons/react";
 import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-policy";
+import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
+import { modelsDevProviderFor } from "@tedix/api-contract/utils/models-dev";
 import { isCodingKeyVendor } from "@tedix/api-contract/utils/runner-providers";
 import { type ReactNode } from "react";
 import { Button } from "@/components/kumo/button";
@@ -11,6 +13,16 @@ import {
 import { Text } from "@/components/kumo/text";
 import { describeProviderTest } from "@/lib/runner-policy-diff";
 import { gatewaySecretRef } from "@/lib/runner-policy-provider-edits";
+
+/** Resolve the vendor once, including any gateway hostname lookup. */
+export function catalogForProvider(
+	models: readonly ModelsDevModel[],
+	provider: Parameters<typeof modelsDevProviderFor>[0],
+) {
+	if (!models.length) return [];
+	const vendor = modelsDevProviderFor(provider);
+	return vendor ? models.filter((model) => model.provider === vendor) : [];
+}
 
 type ProviderTestStatus = Parameters<typeof describeProviderTest>[0];
 

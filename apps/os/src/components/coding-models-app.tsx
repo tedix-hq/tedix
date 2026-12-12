@@ -9,7 +9,6 @@ import {
 	type RunnerProviders,
 } from "@tedix/api-contract/schemas/runner-policy";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
-import { modelsDevProviderFor } from "@tedix/api-contract/utils/models-dev";
 import {
 	canListProviderKeyModels,
 	effectiveProviders,
@@ -86,6 +85,7 @@ import { type ProviderActions } from "./coding-models-actions";
 import { AddProviderDialog, AddProviderMenu } from "./coding-models-setup";
 import { providerStatus } from "./coding-models-status";
 import {
+	catalogForProvider,
 	errorText,
 	hasOwnCredential,
 	offersCodingWork,
@@ -745,9 +745,7 @@ export function CodingModelsApp() {
 							onTab={(tab) => setDetails((state) => ({ ...state, tab }))}
 							live={summaries.get(selected.id)}
 							hint={hintFor(selected.provider)}
-							catalog={catalogModels.filter(
-								(m) => m.provider === modelsDevProviderFor(selected.provider),
-							)}
+							catalog={catalogForProvider(catalogModels, selected.provider)}
 							catalogState={catalogQuery}
 							test={test?.id === selected.id ? test : null}
 							onHidden={(slugs, hidden) =>
