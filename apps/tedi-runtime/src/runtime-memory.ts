@@ -57,8 +57,8 @@ import {
 	buildAndCacheSkillGuidance,
 	onRefreshSkillGuidance,
 	brainDigestAddendum,
-	cognitiveAddenda,
 } from "./runtime-memory-recall";
+import { cognitiveAddenda } from "./runtime-cognitive-stores";
 import {
 	observerBeforeDispatch,
 	getObserverLlmClient,

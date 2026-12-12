@@ -1,3 +1,4 @@
+import { runtimeCognitiveStores } from "./runtime-cognitive-stores";
 import { guestTurnHost, runtimeGuestTurns } from "./runtime-guest-turns";
 import { runtimeDurableCode } from "./runtime-durable-code";
 import { runtimeHosts } from "./runtime-hosts";
@@ -225,7 +226,7 @@ import * as z from "zod";
 import { type AdaptiveLearningMode } from "./adaptive-learning";
 import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
 import { DoDedupStore } from "./brain-bridge-do";
-import { DoBrainDigestStore } from "./brain-digest-store-do";
+import type { DoBrainDigestStore } from "./brain-digest-store-do";
 import { type BrainDigest } from "./brain/brain-digest";
 import type { LlmClient } from "./brain/llm-client";
 import type {
@@ -250,12 +251,12 @@ import {
 import { type CronFirePayload, type CronTemplateLike } from "./cron";
 import { type CronBudgetSuppression } from "./cron-budget-control";
 
-import { DoCrystallizationStateStore } from "./crystallization-store-do";
+import type { DoCrystallizationStateStore } from "./crystallization-store-do";
 import {
 	type DelegatedTurnAuthority,
 	type DelegationAuthorityMode,
 } from "./delegation-authority";
-import { DoDirectiveStore } from "./directive-store-do";
+import type { DoDirectiveStore } from "./directive-store-do";
 
 import { ComputerCodeRouting } from "./computer-codemode-routing";
 import {
@@ -314,7 +315,7 @@ import { type MemoryRecallReport } from "./memory-recall";
 import { type ModelPolicySurface } from "./model-policy";
 import { type ObserverToolExecutionEvidence } from "./observer-execution-evidence";
 import { summarizeContextEntries } from "./pi-compaction";
-import { DoRationaleStateStore } from "./rationale-store-do";
+import type { DoRationaleStateStore } from "./rationale-store-do";
 import { type RepoCommitRow } from "./repo-commit-store";
 import {
 	DoSkillGuidanceStore,
@@ -333,7 +334,7 @@ import {
 	type TraceToolStep,
 } from "./trace-bundle-writer";
 import { type SurfaceTrust } from "./turn-trust";
-import { DoWorkItemPromotionStore } from "./work-item-promotion-store-do";
+import type { DoWorkItemPromotionStore } from "./work-item-promotion-store-do";
 import { type WorkflowDispatchContext } from "./workflow-start-watchdog";
 import {
 	type WorkstationProcessCancelInput,
@@ -938,11 +939,8 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		);
 	}
 
-	private getRationaleStore(): DoRationaleStateStore {
-		if (!this.rationaleStore) {
-			this.rationaleStore = new DoRationaleStateStore(this.getSqlRunner());
-		}
-		return this.rationaleStore;
+	private getRationaleStore() {
+		return runtimeCognitiveStores.getRationaleStore(this);
 	}
 
 	// ===========================================================================
@@ -994,36 +992,20 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 	// Cognition addenda
 	// ===========================================================================
 
-	private getCrystallizationStore(): DoCrystallizationStateStore {
-		if (!this.crystallizationStore) {
-			this.crystallizationStore = new DoCrystallizationStateStore(
-				this.getSqlRunner(),
-			);
-		}
-		return this.crystallizationStore;
+	private getCrystallizationStore() {
+		return runtimeCognitiveStores.getCrystallizationStore(this);
 	}
 
-	private getWorkItemPromotionStore(): DoWorkItemPromotionStore {
-		if (!this.workItemPromotionStore) {
-			this.workItemPromotionStore = new DoWorkItemPromotionStore(
-				this.getSqlRunner(),
-			);
-		}
-		return this.workItemPromotionStore;
+	private getWorkItemPromotionStore() {
+		return runtimeCognitiveStores.getWorkItemPromotionStore(this);
 	}
 
-	private getDirectiveStore(): DoDirectiveStore {
-		if (!this.directiveStore) {
-			this.directiveStore = new DoDirectiveStore(this.getSqlRunner());
-		}
-		return this.directiveStore;
+	private getDirectiveStore() {
+		return runtimeCognitiveStores.getDirectiveStore(this);
 	}
 
-	private getBrainDigestStore(): DoBrainDigestStore {
-		if (!this.brainDigestStore) {
-			this.brainDigestStore = new DoBrainDigestStore(this.getSqlRunner());
-		}
-		return this.brainDigestStore;
+	private getBrainDigestStore() {
+		return runtimeCognitiveStores.getBrainDigestStore(this);
 	}
 	private async ensureDirectivesLoaded(): Promise<void> {
 		return runtimeMemory.ensureDirectivesLoaded.call(this.memoryHost());
