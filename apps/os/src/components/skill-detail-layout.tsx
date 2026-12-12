@@ -17,7 +17,7 @@ import {
 	useParams,
 	useRouterState,
 } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import * as z from "zod";
 import { FormSelect } from "@/components/forms/form-select";
 import { FormTextarea } from "@/components/forms/form-textarea";
@@ -59,6 +59,7 @@ import { SelectItem } from "@/components/kumo/select";
 import { KumoTabs } from "@/components/kumo/tabs";
 import type { SkillRunSummary } from "@tedix/api-contract/contracts/cognitive";
 import { RunAgainContext } from "@/components/skill-runs-page";
+import { SkillRunFields } from "@/components/skill-run-fields";
 import { SkillDuplicateDialog } from "@/components/skill-duplicate-dialog";
 import { useSkillsWebMcpTools } from "@/components/skills-webmcp-tools";
 import { osApi } from "@/lib/api";
@@ -77,6 +78,12 @@ import {
 } from "@/lib/os-query-options";
 import { skillDraftReason } from "@/lib/skill-draft-reason";
 import { skillFolderPaths } from "@/lib/skill-folders";
+import {
+	initialSkillRunFieldValues,
+	type SkillRunFieldValues,
+	skillRunFields,
+	skillRunParams,
+} from "@/lib/skill-run-fields";
 import { skillStatus } from "@/lib/skill-status";
 import { absoluteTime } from "@/lib/time";
 import { useTediNames } from "@/lib/use-tedi-names";
@@ -127,6 +134,12 @@ export function SkillDetailLayout() {
 	const roster = useQuery(tediRosterQueryOptions(100));
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const [testRun, setTestRun] = useState(false);
+	const runFields = useMemo(
+		() => skillRunFields(skill?.inputSchema),
+		[skill?.inputSchema],
+	);
+	const [fieldValues, setFieldValues] = useState<SkillRunFieldValues>({});
+	const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 	const [folderDialogOpen, setFolderDialogOpen] = useState(false);
 	const [folderDraft, setFolderDraft] = useState("");
 	const [duplicateOpen, setDuplicateOpen] = useState(false);
@@ -214,14 +227,20 @@ export function SkillDetailLayout() {
 			"paramsText",
 			JSON.stringify(run.params ?? {}, null, 2),
 		);
+		setFieldValues(initialSkillRunFieldValues(runFields, run.params));
+		setFieldErrors({});
 		setTestRun(false);
 		setDialogOpen(true);
 	};
 	const openRun = () => {
+		setFieldValues(initialSkillRunFieldValues(runFields));
+		setFieldErrors({});
 		setTestRun(false);
 		setDialogOpen(true);
 	};
 	const openTest = () => {
+		setFieldValues(initialSkillRunFieldValues(runFields));
+		setFieldErrors({});
 		setTestRun(true);
 		setDialogOpen(true);
 	};
@@ -258,8 +277,16 @@ export function SkillDetailLayout() {
 	const runForm = useZodForm({
 		schema: skillRunSchema,
 		defaultValues: { tediId: "", paramsText: "{}" },
-		onSubmit: ({ value }) =>
-			runNow.mutate({ tediId: value.tediId, params: value.paramsText }),
+		onSubmit: ({ value }) => {
+			if (runFields.length === 0) {
+				runNow.mutate({ tediId: value.tediId, params: value.paramsText });
+				return;
+			}
+			const result = skillRunParams(runFields, fieldValues);
+			setFieldErrors(result.ok ? {} : result.errors);
+			if (result.ok)
+				runNow.mutate({ tediId: value.tediId, params: result.params });
+		},
 	});
 	const moveSkill = useMutation({
 		mutationFn: (folderPath: string | null) =>
@@ -838,15 +865,26 @@ export function SkillDetailLayout() {
 								</FormSelect>
 							)}
 						</FormField>
-						<FormField
-							form={runForm}
-							name="paramsText"
-							label="Parameters (JSON object)"
-						>
-							{(field, meta) => (
-								<FormTextarea field={field} {...meta} rows={7} />
-							)}
-						</FormField>
+						{runFields.length > 0 ? (
+							<SkillRunFields
+								fields={runFields}
+								values={fieldValues}
+								errors={fieldErrors}
+								onChange={(name, value) =>
+									setFieldValues((current) => ({ ...current, [name]: value }))
+								}
+							/>
+						) : (
+							<FormField
+								form={runForm}
+								name="paramsText"
+								label="Parameters (JSON object)"
+							>
+								{(field, meta) => (
+									<FormTextarea field={field} {...meta} rows={7} />
+								)}
+							</FormField>
+						)}
 						{runNow.error ? (
 							<div role="alert">
 								<Text role="label" tone="error">
