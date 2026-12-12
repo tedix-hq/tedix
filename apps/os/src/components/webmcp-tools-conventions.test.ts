@@ -101,24 +101,20 @@ describe("WebMCP tool conventions", () => {
 			.map((tool) => tool.name);
 		expect(new Set(names).size).toBe(names.length);
 	});
-	it("checks bound skills and personal connections too", () => {
-		const variants = [
-			...buildSkillsWebMcpTools("00000000-0000-4000-8000-000000000001"),
-			...buildConnectionsWebMcpTools({ scope: "personal" }),
-		];
-		for (const tool of variants)
-			expect(conventionFailures(tool), tool.name).toEqual([]);
-	});
-	for (const [group, tools] of Object.entries(groups)) {
-		for (const tool of tools) {
-			it(`${group}: ${tool.name}`, () => {
-				expect(
-					conventionFailures(
-						tool,
-						group === "card-review" ? "card_review" : undefined,
-					),
-				).toEqual([]);
-			});
+	it("reports all naming and safety annotation violations across scopes", () => {
+		const failures: string[] = [];
+		for (const [group, tools] of Object.entries({
+			...groups,
+			boundSkills: buildSkillsWebMcpTools(
+				"00000000-0000-4000-8000-000000000001",
+			),
+			personalConnections: buildConnectionsWebMcpTools({ scope: "personal" }),
+		})) {
+			const appId = group === "card-review" ? "card_review" : undefined;
+			for (const tool of tools)
+				for (const failure of conventionFailures(tool, appId))
+					failures.push(`${group} / ${tool.name} / ${failure}`);
 		}
-	}
+		expect(failures).toEqual([]);
+	});
 });
