@@ -137,6 +137,7 @@ describe("workspace events", () => {
 		const { db } = fixture();
 		await createOsGadgetExecution(db, execution("a", "ws-1"));
 		await settleOsGadgetExecutionFromRun(db, {
+			organizationId: "org-1",
 			runId: "run-a",
 			status: "completed",
 		});

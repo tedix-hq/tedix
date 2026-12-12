@@ -484,6 +484,7 @@ for (const store of ["d1", "postgres"] as const) {
 			);
 			// Lifecycle sync does not settle.
 			const synced = await settleOsGadgetExecutionFromRun(db, {
+				organizationId: "org-1",
 				runId: "run-1",
 				status: "running",
 			});
@@ -491,6 +492,7 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(synced[0]).toMatchObject({ status: "running", completedAt: null });
 
 			const settled = await settleOsGadgetExecutionFromRun(db, {
+				organizationId: "org-1",
 				runId: "run-1",
 				status: "completed",
 				output: '{"result":7}',
@@ -512,6 +514,7 @@ for (const store of ["d1", "postgres"] as const) {
 			// Terminal receipts are immutable audit evidence.
 			expect(
 				await settleOsGadgetExecutionFromRun(db, {
+					organizationId: "org-1",
 					runId: "run-1",
 					status: "failed",
 					error: "late duplicate",
@@ -520,6 +523,7 @@ for (const store of ["d1", "postgres"] as const) {
 			// A run id that pins no receipt settles nothing.
 			expect(
 				await settleOsGadgetExecutionFromRun(db, {
+					organizationId: "org-1",
 					runId: "run-unknown",
 					status: "completed",
 				}),
@@ -548,6 +552,7 @@ for (const store of ["d1", "postgres"] as const) {
 			);
 			const insert = vi.spyOn(db, "insert");
 			const settled = await settleOsGadgetExecutionFromRun(db, {
+				organizationId: "org-1",
 				runId: "bulk-run",
 				status: "completed",
 			});

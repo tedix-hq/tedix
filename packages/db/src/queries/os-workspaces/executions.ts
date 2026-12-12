@@ -66,6 +66,7 @@ export interface FailClaimedOsGadgetExecutionParams extends OsGadgetExecutionSco
 const RUN_SETTLEABLE_STATUSES = ["queued", "running", "paused"] as const;
 
 export interface SettleOsGadgetExecutionFromRunParams {
+	organizationId: string;
 	runId: string;
 	status: "running" | "paused" | "completed" | "failed" | "canceled";
 	/** JSON string: run result recorded at settlement. */
@@ -446,6 +447,7 @@ export async function settleOsGadgetExecutionFromRun(
 		})
 		.where(
 			and(
+				eq(osGadgetExecutions.organizationId, params.organizationId),
 				eq(osGadgetExecutions.runId, params.runId),
 				inArray(osGadgetExecutions.status, [...RUN_SETTLEABLE_STATUSES]),
 			),
@@ -455,21 +457,18 @@ export async function settleOsGadgetExecutionFromRun(
 		try {
 			await db.insert(osWorkspaceEvents).select(
 				db
-					.selectDistinct({
+					.select({
 						organizationId: osWorkspaces.organizationId,
 						workspaceId: osWorkspaces.id,
 						kind: sql<"runs">`'runs'`.as("kind"),
 					})
-					.from(osGadgetExecutions)
-					.innerJoin(
-						osWorkspaces,
-						eq(osWorkspaces.id, osGadgetExecutions.workspaceId),
-					)
+					.from(osWorkspaces)
 					.where(
-						anyIds(
-							db,
-							osGadgetExecutions.id,
-							rows.map((row) => row.id),
+						and(
+							eq(osWorkspaces.organizationId, params.organizationId),
+							anyIds(db, osWorkspaces.id, [
+								...new Set(rows.map((row) => row.workspaceId)),
+							]),
 						),
 					),
 			);

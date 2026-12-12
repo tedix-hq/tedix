@@ -112,6 +112,7 @@ async function settleExecutionFromRunEvidence(
 		run.status === "failed" ||
 		run.status === "canceled";
 	const settled = await settleOsGadgetExecutionFromRun(queryDb(context), {
+		organizationId: row.organizationId,
 		runId: row.runId,
 		status: run.status,
 		...(terminal
