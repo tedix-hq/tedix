@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import { workItemsContract } from "./work-items";
+import { workItemAttemptsProcedures } from "@tedix/api-contract/contracts/work-items-attempts";
 import { CreateWorkItemInputSchema } from "../schemas/work-items";
 
 describe("Work Item factory contract", () => {
-	function inputSchema(name: keyof typeof workItemsContract) {
-		return workItemsContract[name]["~orpc"].inputSchemas[0]!;
+	function inputSchema(name: keyof typeof workItemAttemptsProcedures) {
+		return workItemAttemptsProcedures[name]["~orpc"].inputSchemas[0]!;
 	}
 
 	it("rejects lifecycle state on create", () => {

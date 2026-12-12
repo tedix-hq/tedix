@@ -1,0 +1,241 @@
+import "@orpc/openapi/extensions/route";
+import { PaginationMetaSchema, PaginationSchema } from "../schemas/common";
+import { WebsiteAuthorizationSchema } from "../schemas/mcp-governance";
+import {
+	WorkItemAcceptanceContractSchema,
+	WorkItemPrioritySchema,
+	WorkItemReviewPolicySchema,
+	WorkItemSchema,
+} from "../schemas/work-items";
+import { WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-readiness";
+import { WorkProposalVerdictStateSchema } from "../schemas/work-proposal-triage";
+import {
+	MatchWorkRulesInputSchema,
+	MatchWorkRulesResultSchema,
+} from "../schemas/work-rules";
+import { oc } from "@orpc/contract";
+import * as z from "zod";
+
+export const workItemTriageProcedures = {
+	accept: oc
+		.route({
+			method: "POST",
+			path: "/{id}/accept",
+			summary: "Accept Work Item",
+		})
+		.input(
+			z.object({
+				id: z.uuid(),
+				keepUnfiled: z
+					.literal(true)
+					.optional()
+					.describe(
+						"Keep the proposal with no project at all, instead of filing it in the Inbox area.",
+					),
+				websiteAuthorization: WebsiteAuthorizationSchema.optional().describe(
+					"Owner/admin only: authorize this coding Work to activate one theme commit on the named CMS site and publish only the listed content revisions. Expires at settlement or after seven days.",
+				),
+				acceptanceContract: WorkItemAcceptanceContractSchema,
+				approvalReviewerId: z.string().min(1).max(300).optional(),
+				reviewPolicy: WorkItemReviewPolicySchema.optional(),
+				priority: WorkItemPrioritySchema.optional(),
+			}),
+		)
+		.output(WorkItemSchema),
+
+	acceptTriage: oc
+		.route({
+			method: "POST",
+			path: "/{id}/accept-triage",
+			summary:
+				"Accept a routed routine proposal under the project triage grant",
+		})
+		.input(
+			z.strictObject({
+				id: z.uuid(),
+				expectedWorkItemVersion: z.number().int().positive(),
+				doneLooksLike: z.string().trim().min(1).max(2000),
+			}),
+		)
+		.output(WorkItemSchema),
+
+	getReadiness: oc
+		.route({
+			method: "GET",
+			path: "/{id}/readiness",
+			summary: "Derive Work Item readiness",
+		})
+		.input(z.object({ id: z.uuid() }))
+		.output(WorkItemReadinessSchema),
+
+	matchRules: oc
+		.route({
+			method: "POST",
+			path: "/{id}/rules/match",
+			summary: "List the organization's incident rules that apply to this Work",
+			description:
+				"Pass what the Work changed (files or documents, with added text when known) and the tools it used. Returns only the active rules whose trigger matches, with why each applies, what to check and the incidents behind it. Apply them while verifying your own result. Reads only; rules live in each area's project metadata under workRules.",
+		})
+		.input(MatchWorkRulesInputSchema)
+		.output(MatchWorkRulesResultSchema),
+
+	cancel: oc
+		.route({
+			method: "POST",
+			path: "/{id}/cancel",
+			summary: "Cancel Work Item",
+		})
+		.input(
+			z.object({
+				id: z.uuid(),
+				reason: z.string().max(2000).optional(),
+				hygiene: z
+					.object({
+						expectedWorkItemVersion: z.number().int().positive(),
+						humanQuietHours: z.number().min(48),
+						noAttempts: z.boolean(),
+					})
+					.strict()
+					.optional()
+					.describe(
+						"Atomically preserve recent human comments and, for idle cleanup, any Attempt history.",
+					),
+			}),
+		)
+		.output(WorkItemSchema),
+
+	decline: oc
+		.route({
+			method: "POST",
+			path: "/{id}/decline",
+			summary: "Decline a proposed Work Item",
+		})
+		.input(
+			z.object({
+				id: z.uuid(),
+				reason: z
+					.string()
+					.trim()
+					.min(1)
+					.max(2000)
+					.describe("Why this proposal will not be done."),
+			}),
+		)
+		.output(WorkItemSchema),
+
+	getProposalVerdict: oc
+		.route({
+			method: "GET",
+			path: "/{id}/proposal-verdict",
+			summary:
+				"Read the automatic proposal verdict for a Work Item and whether its owner may still reverse it",
+		})
+		.input(z.object({ id: z.uuid() }))
+		.output(WorkProposalVerdictStateSchema.nullable()),
+
+	reverseProposalVerdict: oc
+		.route({
+			method: "POST",
+			path: "/{id}/reverse-proposal-verdict",
+			summary:
+				"Record an owner correction of an automatic proposal verdict; unfinished Work returns to human triage",
+		})
+		.input(
+			z.object({
+				id: z.uuid(),
+				expectedWorkItemVersion: z.number().int().positive(),
+				reason: z.string().trim().min(1).max(2000),
+			}),
+		)
+		.output(WorkItemSchema),
+
+	markDuplicate: oc
+		.route({
+			method: "POST",
+			path: "/{id}/duplicate",
+			summary: "Close a proposed Work Item as a duplicate of another",
+		})
+		.input(
+			z.object({
+				id: z.uuid(),
+				duplicateOfWorkItemId: z
+					.uuid()
+					.describe("The Work Item that already covers this proposal."),
+				reason: z.string().trim().min(1).max(2000).optional(),
+			}),
+		)
+		.output(WorkItemSchema),
+
+	snooze: oc
+		.route({
+			method: "POST",
+			path: "/{id}/snooze",
+			summary: "Snooze a proposed Work Item out of triage",
+		})
+		.input(
+			z.object({
+				id: z.uuid(),
+				until: z.iso
+					.datetime({ offset: true })
+					.nullable()
+					.describe(
+						"When the proposal returns to its triage queue. Null wakes it now.",
+					),
+			}),
+		)
+		.output(WorkItemSchema),
+
+	listTriage: oc
+		.route({
+			method: "GET",
+			path: "/triage",
+			summary: "List Work Items in triage",
+		})
+		.input(
+			z
+				.object({
+					projectId: z
+						.uuid()
+						.optional()
+						.describe(
+							"A project's triage queue. Omit for the organization queue: proposals that have no project yet.",
+						),
+				})
+				.extend(PaginationSchema.shape)
+				.strict()
+				.optional(),
+		)
+		.output(
+			z.object({
+				data: z.array(WorkItemSchema),
+				pagination: PaginationMetaSchema,
+				queues: z
+					.array(
+						z.object({
+							projectId: z.uuid().nullable(),
+							count: z.number().int().nonnegative(),
+						}),
+					)
+					.describe(
+						"Waiting proposals per project; a null project is the organization queue.",
+					),
+				snoozed: z
+					.number()
+					.int()
+					.nonnegative()
+					.describe("Proposals snoozed out of every queue."),
+				routingProjects: z
+					.array(
+						z.object({
+							id: z.uuid(),
+							name: z.string(),
+							executors: z.array(z.string()),
+						}),
+					)
+					.optional()
+					.describe(
+						"Projects accepting routine proposals from the calling tedi, and their permitted executors.",
+					),
+			}),
+		),
+};

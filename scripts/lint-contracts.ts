@@ -656,9 +656,9 @@ async function collect(): Promise<ContractProcedureInput[]> {
 			walk(exported as Record<string, unknown>, exportName, 0);
 		}
 	}
-	// oRPC adds the router prefix when mounting a group but keeps the schema
-	// arrays. Count a fragment at its mounted location, where the baseline
-	// already tracks it. Standalone exports and distinct mounts still count.
+	// oRPC adds the router prefix when mounting nested or spread procedures
+	// but keeps the schema arrays. Count fragments at their mounted locations.
+	// Standalone exports and distinct mounts still count.
 	const mounted = new Map<unknown, (typeof entries)[number][]>();
 	for (const entry of entries) {
 		if (!entry.prefix) continue;
@@ -669,17 +669,23 @@ async function collect(): Promise<ContractProcedureInput[]> {
 	return entries.filter((entry) => {
 		if (entry.prefix || !entry.routePath) return true;
 		const [exportName, ...path] = entry.procedure.split(".");
-		if (!exportName?.endsWith("Contract")) return true;
-		const groupPath = [exportName.slice(0, -"Contract".length), ...path].join(
-			".",
-		);
+		let mountedPath: string;
+		if (exportName?.endsWith("Contract")) {
+			mountedPath = [exportName.slice(0, -"Contract".length), ...path].join(
+				".",
+			);
+		} else if (exportName?.endsWith("Procedures") && path.length === 1) {
+			mountedPath = path[0]!;
+		} else {
+			return true;
+		}
 		return !mounted
 			.get(entry.inputSchemas)
 			?.some(
 				(parent) =>
 					entry.file.startsWith(parent.file.slice(0, -".ts".length) + "-") &&
 					parent.procedure.slice(parent.procedure.indexOf(".") + 1) ===
-						groupPath &&
+						mountedPath &&
 					parent.routePath === entry.routePath &&
 					parent.method === entry.method &&
 					parent.outputSchemas === entry.outputSchemas,

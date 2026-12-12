@@ -1,0 +1,99 @@
+import "@orpc/openapi/extensions/route";
+import {
+	AttachWorkItemSourceInputSchema,
+	AttachWorkItemSourceResultSchema,
+	ListWorkItemRelationsInputSchema,
+	ListWorkItemRelationsResultSchema,
+	ListWorkItemSourcesInputSchema,
+	ListWorkItemSourcesResultSchema,
+	ReconcileWorkItemSourcesInputSchema,
+	ReconcileWorkItemSourcesResultSchema,
+} from "../schemas/work-items";
+import {
+	GetOrgGraphHealthInputSchema,
+	GetWorkGraphHealthInputSchema,
+	OrgGraphHealthReportSchema,
+	RunWorkGraphStewardInputSchema,
+	WorkGraphHealthReportSchema,
+	WorkGraphStewardOutcomeSchema,
+} from "@tedix/api-contract/schemas/work-graph-health";
+import {
+	ListWorkActivityInputSchema,
+	ListWorkActivityResultSchema,
+} from "@tedix/api-contract/schemas/work-activity";
+import { oc } from "@orpc/contract";
+
+export const workItemGraphProcedures = {
+	getWorkGraphHealth: oc
+		.route({
+			method: "GET",
+			path: "/work-graph/health",
+			summary: "Work-graph health report",
+		})
+		.input(GetWorkGraphHealthInputSchema)
+		.output(WorkGraphHealthReportSchema),
+
+	runWorkGraphSteward: oc
+		.route({
+			method: "POST",
+			path: "/work-graph/steward",
+			summary: "Run the work-graph steward",
+			tags: ["internal"],
+		})
+		.input(RunWorkGraphStewardInputSchema)
+		.output(WorkGraphStewardOutcomeSchema),
+
+	getOrgGraphHealth: oc
+		.route({
+			method: "GET",
+			path: "/org-graph/health",
+			summary: "Org graph health (blocked-work dependency analysis)",
+		})
+		.input(GetOrgGraphHealthInputSchema)
+		.output(OrgGraphHealthReportSchema),
+
+	listRelations: oc
+		.route({
+			method: "GET",
+			path: "/relations",
+			summary: "List Work Item dependency edges",
+		})
+		.input(ListWorkItemRelationsInputSchema)
+		.output(ListWorkItemRelationsResultSchema),
+
+	attachWorkItemSource: oc
+		.route({
+			method: "POST",
+			path: "/sources",
+			summary: "Attach an external source to a project or work item",
+		})
+		.input(AttachWorkItemSourceInputSchema)
+		.output(AttachWorkItemSourceResultSchema),
+
+	listWorkItemSources: oc
+		.route({
+			method: "GET",
+			path: "/sources",
+			summary: "List external sources attached to work",
+		})
+		.input(ListWorkItemSourcesInputSchema)
+		.output(ListWorkItemSourcesResultSchema),
+
+	reconcileWorkItemSources: oc
+		.route({
+			method: "POST",
+			path: "/sources/reconcile",
+			summary: "Reconcile attached sources against what a sweep observed",
+		})
+		.input(ReconcileWorkItemSourcesInputSchema)
+		.output(ReconcileWorkItemSourcesResultSchema),
+
+	listActivity: oc
+		.route({
+			method: "GET",
+			path: "/activity",
+			summary: "List board history or poll activity after a checkpoint",
+		})
+		.input(ListWorkActivityInputSchema)
+		.output(ListWorkActivityResultSchema),
+};
