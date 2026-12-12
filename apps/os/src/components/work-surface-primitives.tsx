@@ -7,14 +7,8 @@ import {
 	EmptyTitle,
 } from "@/components/kumo/empty";
 import { Link } from "@/components/kumo/link";
-import {
-	PageActions,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-	PageToolbar,
-} from "@/components/kumo/page";
+import { PageToolbar } from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import {
 	Tooltip,
@@ -26,24 +20,22 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { errorMessage } from "@/lib/orpc-error";
 import { useDocumentTitle } from "@/lib/use-document-title";
 
-export function WorkPageHeader({
+export function WorkSurface({
 	title,
 	description,
 	action,
+	children,
 }: {
 	title: string;
 	description: ReactNode;
 	action?: ReactNode;
+	children: ReactNode;
 }) {
 	useDocumentTitle(`${title} · Work`);
 	return (
-		<PageHeader>
-			<PageHeading>
-				<PageTitle>{title}</PageTitle>
-				<PageDescription>{description}</PageDescription>
-			</PageHeading>
-			{action ? <PageActions>{action}</PageActions> : null}
-		</PageHeader>
+		<PageShell title={title} description={description} actions={action}>
+			{children}
+		</PageShell>
 	);
 }
 

@@ -604,7 +604,6 @@ const PAGE_LAYOUT_BASELINE = new Set([
 	"apps/os/src/components/computers-app.tsx",
 	"apps/os/src/components/os-home.tsx",
 	"apps/os/src/components/widget-management-page.tsx",
-	"apps/os/src/components/work-surface-primitives.tsx",
 ]);
 
 /** Lines of value imports that hand-build a page header. */

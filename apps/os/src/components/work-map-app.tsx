@@ -25,8 +25,8 @@ import { useWorkPrincipalNames } from "./work-operations-shared";
 import {
 	WorkEmpty,
 	WorkListSkeleton,
-	WorkPageHeader,
 	WorkReadFailure,
+	WorkSurface,
 } from "./work-surface-primitives";
 import { workMapQueryOptions } from "@/lib/os-query-options";
 import { absoluteTime, formatDurationMs } from "@/lib/time";
@@ -139,17 +139,19 @@ export function WorkMapApp({ config }: { config: WorkMapConfig }) {
 	]);
 
 	return (
-		<div className="grid gap-6">
-			<WorkPageHeader
-				title="Map"
-				description="What is running, which purpose it serves, and what is not moving and who must act."
-			/>
+		<WorkSurface
+			title="Map"
+			description="What is running, which purpose it serves, and what is not moving and who must act."
+		>
 			{query.isPending ? (
 				<WorkListSkeleton />
 			) : !map ? (
 				<WorkReadFailure
 					fallback="The map could not be read. Nothing below is known until it loads."
 					title="Map unavailable"
+					error={query.error}
+					onRetry={query.refetch}
+					retrying={query.isFetching}
 				/>
 			) : (
 				<>
@@ -164,7 +166,7 @@ export function WorkMapApp({ config }: { config: WorkMapConfig }) {
 					<PurposeTree map={map} now={now} />
 				</>
 			)}
-		</div>
+		</WorkSurface>
 	);
 }
 
