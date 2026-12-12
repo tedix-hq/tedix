@@ -8,10 +8,6 @@ import { clientSupportsMcpApps } from "./mcp/client-apps-capability";
 import { resolveToolWidgetRoute } from "./mcp/utils/render-widget";
 import { isCodeModeNativeOptIn } from "./mcp/code-mode-native-tools";
 import { z } from "zod";
-import {
-	directlyCalledCodeModeNamespaces,
-	extractCodeModeProviderNamespacesFromCode,
-} from "./mcp/code-mode-namespaces";
 import { parseMcpCallerFromHeaders } from "./mcp-result-transform";
 import {
 	codeModeInputSchema,
@@ -155,6 +151,8 @@ export async function extractRequestedCodeModeNamespaces(
 	}
 	const code = typeof args.code === "string" ? args.code : "";
 	if (!code) return new Set();
+	const { extractCodeModeProviderNamespacesFromCode } =
+		await import("./mcp/code-mode-namespaces");
 	const namespaces = extractCodeModeProviderNamespacesFromCode(code);
 	if (namespaces?.has("home")) {
 		if (/\bhome\.read_turn_context\s*\(/.test(code))
@@ -185,9 +183,10 @@ export async function extractDirectlyCalledCodeModeNamespaces(
 			? new Set([invocation.data.callable.split(".")[0]!])
 			: new Set();
 	}
-	return typeof args.code === "string" && args.code
-		? directlyCalledCodeModeNamespaces(args.code)
-		: new Set();
+	if (typeof args.code !== "string" || !args.code) return new Set();
+	const { directlyCalledCodeModeNamespaces } =
+		await import("./mcp/code-mode-namespaces");
+	return directlyCalledCodeModeNamespaces(args.code);
 }
 
 export async function extractDirectToolCallArguments(
