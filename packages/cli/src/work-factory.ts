@@ -448,22 +448,41 @@ export async function workEpics(ctx: WorkContext): Promise<number> {
 		throw new Error(
 			"work epics uses the credential-scoped canonical read; remove --as",
 		);
+	const limit = ctx.work.limit ?? 50;
+	const pageSize = 100;
+	const extra = ctx.work.input
+		? parseObjectArgument(ctx.work.input, "--input")
+		: {};
+	const paginate = !Object.hasOwn(extra, "limit") && limit > pageSize;
 	const input = {
-		limit: ctx.work.limit ?? 50,
+		limit: paginate ? pageSize : limit,
 		...projectArg(ctx.work.project),
-		...(ctx.work.input ? parseObjectArgument(ctx.work.input, "--input") : {}),
+		...extra,
 		...(!ctx.work.all
 			? { stages: ["investigating", "planning", "executing", "monitoring"] }
 			: {}),
 	};
-	const call = await boardCall(ctx, "work.list_work_cases", input);
-	if (call.error) return fail(ctx, call.error, call.error.message);
-	const rows = itemsFromList(call.value) as (Record<string, unknown> & {
+	const rows: (Record<string, unknown> & {
 		finishedItemCount?: number;
 		totalItemCount?: number;
-		targetResolutionAt: string | null;
-	})[];
-	const nextCursor = isRecord(call.value) ? call.value.nextCursor : null;
+		targetResolutionAt?: string | null;
+	})[] = [];
+	let pageInput: Record<string, unknown> = input;
+	let nextCursor: unknown;
+	while (true) {
+		const call = await boardCall(ctx, "work.list_work_cases", pageInput);
+		if (call.error) return fail(ctx, call.error, call.error.message);
+		const page = itemsFromList(call.value);
+		rows.push(...page);
+		nextCursor = isRecord(call.value) ? call.value.nextCursor : null;
+		if (!paginate || !nextCursor || page.length === 0 || rows.length >= limit)
+			break;
+		pageInput = {
+			...input,
+			cursor: nextCursor,
+			limit: Math.min(pageSize, limit - rows.length),
+		};
+	}
 	return ok(ctx, { data: rows, nextCursor }, () => {
 		console.log("ID\tTITLE\tKIND\tSTAGE\tOPEN ITEMS\tPROGRESS\tTARGET DATE");
 		for (const epic of rows) {

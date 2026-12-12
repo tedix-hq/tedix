@@ -1243,6 +1243,40 @@ describe("native Work transport", () => {
 		expect(JSON.parse(json.out.join("\n"))).toEqual(page);
 	});
 
+	test("epics follows the cursor up to the requested limit", async () => {
+		const { options } = parseOptions([
+			"work",
+			"epics",
+			"--all",
+			"--project",
+			ITEM,
+			"--limit",
+			"125",
+			"--json",
+		]);
+		const data = Array.from({ length: 125 }, (_, index) => ({ id: index }));
+		const at = "2026-12-10T12:00:00Z";
+		const cursor = { at, id: ITEM };
+		const nextCursor = { at, id: ATTEMPT };
+		const { ctx, sources } = makeContext(
+			{ all: options.all, project: options.workProject, limit: options.limit },
+			undefined,
+			(source) =>
+				source.includes('"cursor"')
+					? { data: data.slice(100), nextCursor }
+					: { data: data.slice(0, 100), nextCursor: cursor },
+			{ json: options.json },
+		);
+
+		const result = await capture("epics", ctx);
+		expect(result.code).toBe(0);
+		expect(JSON.parse(result.out.join("\n"))).toEqual({ data, nextCursor });
+		expect(sources).toEqual([
+			`work.list_work_cases(${JSON.stringify({ limit: 100, projectId: ITEM })})`,
+			`work.list_work_cases(${JSON.stringify({ limit: 25, projectId: ITEM, cursor })})`,
+		]);
+	});
+
 	test("epic-detach sends the epic and Work Item IDs to the detach tool", async () => {
 		const caseId = "44444444-4444-4444-8444-444444444444";
 		const { ctx, sources } = makeContext({

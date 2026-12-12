@@ -451,6 +451,8 @@ Factory controls (--input accepts inline JSON or @path):
   Pass --input to list, get, attempts, events, or edit to use native Work inputs and results.
   agent-turn-triage · agent-reply-label · agent-reply-draft-request · agent-session-report · choose-tool
   epics [--all] [--project <id>] [--limit <n>] [--json] (open epics; --all includes closed)
+        --limit sets the total to return (default 50). Each request fetches at most 100.
+        A limit in --input sets the size of one page (maximum 100).
   epic-get · epic-create · epic-stage · epic-close · epic-attach
   epic-reopen <id> [--input '{"stage":"planning"}'] (owner/admin; within 30 days of closing; default stage investigating)
   epic-move <id> --project <id> (owner/admin; to another project in this organization)
