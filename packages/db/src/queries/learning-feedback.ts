@@ -1074,9 +1074,15 @@ export async function getLearningFeedbackSummary(
 		.from(learningFeedbackAttributions)
 		.innerJoin(
 			learningInteractionEvents,
-			eq(
-				learningInteractionEvents.id,
-				learningFeedbackAttributions.feedbackEventId,
+			and(
+				eq(
+					learningInteractionEvents.organizationId,
+					learningFeedbackAttributions.organizationId,
+				),
+				eq(
+					learningInteractionEvents.id,
+					learningFeedbackAttributions.feedbackEventId,
+				),
 			),
 		)
 		.where(and(...conditions));
