@@ -12,6 +12,7 @@ import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
+import { SearchInput } from "@/components/kumo/search-input";
 import {
 	Select,
 	SelectContent,
@@ -38,6 +39,7 @@ import {
 } from "@/lib/os-query-options";
 
 const PLATFORM_DEFAULT = "__platform_default__";
+const ALL_PROVIDERS = "__all_providers__";
 type ModelPresentations = NonNullable<
 	OrganizationChatModelPreferences["presentationByRef"]
 >;
@@ -171,6 +173,8 @@ function ChatModelsEditor({
 	const [presentations, setPresentations] = useState<ModelPresentations>(
 		() => savedPresentations ?? {},
 	);
+	const [search, setSearch] = useState("");
+	const [providerFilter, setProviderFilter] = useState(ALL_PROVIDERS);
 	const modelsDev = useQuery({
 		...osQuery.modelCatalog.listProviderModels.queryOptions({ input: {} }),
 		staleTime: 5 * 60_000,
@@ -185,6 +189,30 @@ function ChatModelsEditor({
 		);
 	const ordered = order.flatMap((ref) => byRef.get(ref) ?? []);
 	const providers = [...new Set(ordered.map((model) => model.provider))];
+	const needle = search.trim().toLowerCase();
+	const visibleGroups = providers
+		.filter(
+			(provider) =>
+				providerFilter === ALL_PROVIDERS || provider === providerFilter,
+		)
+		.map((provider) => {
+			const providerModels = ordered.filter(
+				(model) => model.provider === provider,
+			);
+			const rows = providerModels
+				.map((model, position) => ({ model, position }))
+				.filter(
+					({ model }) =>
+						!needle ||
+						model.label.toLowerCase().includes(needle) ||
+						model.modelId.toLowerCase().includes(needle) ||
+						presentations[model.ref]?.displayName
+							?.toLowerCase()
+							.includes(needle),
+				);
+			return { provider, rows, modelCount: providerModels.length };
+		})
+		.filter(({ rows }) => rows.length > 0);
 
 	const preferences: OrganizationChatModelPreferences = {
 		hiddenRefs: order.filter((ref) => hidden.has(ref)),
@@ -283,127 +311,151 @@ function ChatModelsEditor({
 					</Alert>
 				)}
 			</div>
-			{providers.map((provider) => (
+			{ordered.length > 0 && (
+				<div className="flex flex-wrap items-center gap-2">
+					<SearchInput
+						containerClassName="min-w-0 flex-1 sm:max-w-72"
+						aria-label="Search chat models"
+						placeholder="Search chat models"
+						value={search}
+						onChange={(event) => setSearch(event.target.value)}
+					/>
+					<Select
+						value={providerFilter}
+						onValueChange={(value) => setProviderFilter(value ?? ALL_PROVIDERS)}
+					>
+						<SelectTrigger
+							className="max-w-full"
+							aria-label="Filter chat models by provider"
+						>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={ALL_PROVIDERS}>All providers</SelectItem>
+							{providers.map((provider) => (
+								<SelectItem key={provider} value={provider}>
+									{providerName(provider)}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
+			)}
+			{visibleGroups.map(({ provider, rows, modelCount }) => (
 				<div key={provider} className="grid min-w-0 gap-2">
 					<Text as="strong" role="body">
 						{providerName(provider)}
 					</Text>
 					<ul className="grid min-w-0 gap-2">
-						{ordered
-							.filter((model) => model.provider === provider)
-							.map((model) => {
-								const isHidden = hidden.has(model.ref);
-								const providerModels = ordered.filter(
-									(candidate) => candidate.provider === provider,
-								);
-								const position = providerModels.indexOf(model);
-								return (
-									<li
-										key={model.ref}
-										className="flex min-w-0 flex-wrap items-center gap-2"
-									>
-										<Switch
-											aria-label={`Show ${model.label}`}
-											checked={!isHidden}
-											disabled={save.isPending}
-											onCheckedChange={(shown) =>
-												edit(() =>
-													setHidden((current) => {
-														const next = new Set(current);
-														if (shown) next.delete(model.ref);
-														else next.add(model.ref);
-														return next;
-													}),
-												)
-											}
-										/>
-										<div className="grid min-w-0 flex-1">
-											<Text role="body" title={model.modelId}>
-												{model.label}
-												{retired(model) && " (Retired?)"}
+						{rows.map(({ model, position }) => {
+							const isHidden = hidden.has(model.ref);
+							return (
+								<li
+									key={model.ref}
+									className="flex min-w-0 flex-wrap items-center gap-2"
+								>
+									<Switch
+										aria-label={`Show ${model.label}`}
+										checked={!isHidden}
+										disabled={save.isPending}
+										onCheckedChange={(shown) =>
+											edit(() =>
+												setHidden((current) => {
+													const next = new Set(current);
+													if (shown) next.delete(model.ref);
+													else next.add(model.ref);
+													return next;
+												}),
+											)
+										}
+									/>
+									<div className="grid min-w-0 flex-1">
+										<Text role="body" title={model.modelId}>
+											{model.label}
+											{retired(model) && " (Retired?)"}
+										</Text>
+										{!model.allowed && model.deniedBy && (
+											<Text role="label" tone="secondary">
+												Not available now: {model.deniedBy.detail}
 											</Text>
-											{!model.allowed && model.deniedBy && (
-												<Text role="label" tone="secondary">
-													Not available now: {model.deniedBy.detail}
-												</Text>
-											)}
-										</div>
-										<Button
-											variant="secondary"
-											size="sm"
-											aria-label={`Move ${model.label} up`}
-											disabled={save.isPending || position === 0}
-											onClick={() =>
-												edit(() =>
-													setOrder(moveWithinProvider(ordered, model.ref, -1)),
-												)
-											}
-										>
-											Up
-										</Button>
-										<Button
-											variant="secondary"
-											size="sm"
-											aria-label={`Move ${model.label} down`}
-											disabled={
-												save.isPending || position === providerModels.length - 1
-											}
-											onClick={() =>
-												edit(() =>
-													setOrder(moveWithinProvider(ordered, model.ref, 1)),
-												)
-											}
-										>
-											Down
-										</Button>
-										<div className="grid min-w-0 basis-full gap-2 sm:grid-cols-2">
-											<label className="grid gap-1">
-												<Text as="span" role="label">
-													Display name
-												</Text>
-												<Input
-													aria-label={`Display name for ${model.ref}`}
-													value={presentations[model.ref]?.displayName ?? ""}
-													placeholder={model.label}
-													maxLength={CHAT_MODEL_DISPLAY_NAME_LIMIT}
-													disabled={save.isPending}
-													onChange={(event) =>
-														editPresentation(
-															model.ref,
-															"displayName",
-															event.target.value,
-														)
-													}
-												/>
-											</label>
-											<label className="grid gap-1">
-												<Text as="span" role="label">
-													Note
-												</Text>
-												<Input
-													aria-label={`Note for ${model.ref}`}
-													value={presentations[model.ref]?.note ?? ""}
-													maxLength={CHAT_MODEL_NOTE_LIMIT}
-													disabled={save.isPending}
-													onChange={(event) =>
-														editPresentation(
-															model.ref,
-															"note",
-															event.target.value,
-														)
-													}
-												/>
-											</label>
-										</div>
-									</li>
-								);
-							})}
+										)}
+									</div>
+									<Button
+										variant="secondary"
+										size="sm"
+										aria-label={`Move ${model.label} up`}
+										disabled={save.isPending || position === 0}
+										onClick={() =>
+											edit(() =>
+												setOrder(moveWithinProvider(ordered, model.ref, -1)),
+											)
+										}
+									>
+										Up
+									</Button>
+									<Button
+										variant="secondary"
+										size="sm"
+										aria-label={`Move ${model.label} down`}
+										disabled={save.isPending || position === modelCount - 1}
+										onClick={() =>
+											edit(() =>
+												setOrder(moveWithinProvider(ordered, model.ref, 1)),
+											)
+										}
+									>
+										Down
+									</Button>
+									<div className="grid min-w-0 basis-full gap-2 sm:grid-cols-2">
+										<label className="grid gap-1">
+											<Text as="span" role="label">
+												Display name
+											</Text>
+											<Input
+												aria-label={`Display name for ${model.ref}`}
+												value={presentations[model.ref]?.displayName ?? ""}
+												placeholder={model.label}
+												maxLength={CHAT_MODEL_DISPLAY_NAME_LIMIT}
+												disabled={save.isPending}
+												onChange={(event) =>
+													editPresentation(
+														model.ref,
+														"displayName",
+														event.target.value,
+													)
+												}
+											/>
+										</label>
+										<label className="grid gap-1">
+											<Text as="span" role="label">
+												Note
+											</Text>
+											<Input
+												aria-label={`Note for ${model.ref}`}
+												value={presentations[model.ref]?.note ?? ""}
+												maxLength={CHAT_MODEL_NOTE_LIMIT}
+												disabled={save.isPending}
+												onChange={(event) =>
+													editPresentation(
+														model.ref,
+														"note",
+														event.target.value,
+													)
+												}
+											/>
+										</label>
+									</div>
+								</li>
+							);
+						})}
 					</ul>
 				</div>
 			))}
-			{ordered.length === 0 && (
-				<Text role="label" tone="secondary">
-					No chat models are available.
+			{visibleGroups.length === 0 && (
+				<Text role="label" tone="secondary" aria-live="polite">
+					{ordered.length === 0
+						? "No chat models are available."
+						: "No chat models match your filters."}
 				</Text>
 			)}
 			{!validation.success && (
