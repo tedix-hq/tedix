@@ -101,70 +101,6 @@ export function registerRpcRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 			c.executionCtx.waitUntil.bind(c.executionCtx),
 		);
 
-		// Development-only body logging (redacted) — never log request bodies in prod.
-		// oRPC payloads can contain secrets (API keys, tokens, encrypted values, etc.).
-		if (
-			c.env.ENVIRONMENT === "development" &&
-			(c.req.method === "POST" ||
-				c.req.method === "PUT" ||
-				c.req.method === "PATCH")
-		) {
-			const clonedRequest = c.req.raw.clone();
-
-			const redact = (value: unknown): unknown => {
-				if (Array.isArray(value)) return value.map(redact);
-				if (value && typeof value === "object") {
-					const out: Record<string, unknown> = {};
-					for (const [k, v] of Object.entries(
-						value as Record<string, unknown>,
-					)) {
-						const key = k.toLowerCase();
-						if (
-							key.includes("token") ||
-							key.includes("secret") ||
-							key.includes("credential") ||
-							key.includes("password") ||
-							key.includes("key") ||
-							key.includes("apikey") ||
-							key === "value" ||
-							key === "report" ||
-							key === "body" ||
-							key === "url" ||
-							key.includes("encrypted") ||
-							key.includes("authorization")
-						) {
-							out[k] = "[REDACTED]";
-						} else {
-							out[k] = redact(v);
-						}
-					}
-					return out;
-				}
-				return value;
-			};
-
-			try {
-				const raw = await clonedRequest.text();
-				let printable = raw.slice(0, 5_000);
-				try {
-					printable = JSON.stringify(redact(JSON.parse(raw)), null, 2).slice(
-						0,
-						5_000,
-					);
-				} catch {
-					// Not JSON (or invalid JSON) — keep truncated raw body
-				}
-				console.log(
-					`[oRPC Request] ${c.req.method} ${c.req.path} - Body (redacted):`,
-					printable,
-				);
-			} catch {
-				console.log(
-					`[oRPC Request] ${c.req.method} ${c.req.path} - Could not read body`,
-				);
-			}
-		}
-
 		const { matched, response } = await rpcHandler.handle(c.req.raw, {
 			prefix: "/rpc",
 			context,
@@ -172,24 +108,6 @@ export function registerRpcRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 
 		if (!matched) {
 			return withResponseMetadata(await c.notFound(), context);
-		}
-
-		if (response && response.status >= 400) {
-			// Always log full error body in non-dev too — needed to diagnose
-			// service-binding callers (skill workflows etc.) that don't see
-			// detailed errors back through the chain. Body is from oRPC and
-			// already gets sensitive data redacted by the handler.
-			try {
-				const body = await response.clone().json();
-				console.error(
-					`[oRPC Error] ${c.req.method} ${c.req.path} ${response.status}:`,
-					JSON.stringify(body),
-				);
-			} catch {
-				console.error(
-					`[oRPC Error] ${c.req.method} ${c.req.path} ${response.status} (no JSON body)`,
-				);
-			}
 		}
 
 		// Includes context, lazy router loading, auth and the handler, through
@@ -223,11 +141,6 @@ export function registerRpcRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 			c.executionCtx.waitUntil.bind(c.executionCtx),
 		);
 
-		// Log request for debugging (only in development)
-		if (c.env.ENVIRONMENT === "development") {
-			console.log(`[REST API] ${c.req.method} ${c.req.path}`);
-		}
-
 		const { matched, response } = await getOpenApiHandler().handle(c.req.raw, {
 			prefix: "/v1",
 			context,
@@ -245,26 +158,6 @@ export function registerRpcRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 				),
 				context,
 			);
-		}
-
-		if (response && response.status >= 400) {
-			if (c.env.ENVIRONMENT === "development") {
-				try {
-					const body = await response.clone().json();
-					console.error(
-						`[REST API Error] ${c.req.method} ${c.req.path} ${response.status}:`,
-						JSON.stringify(body, null, 2),
-					);
-				} catch {
-					console.error(
-						`[REST API Error] ${c.req.method} ${c.req.path} ${response.status}`,
-					);
-				}
-			} else {
-				console.error(
-					`[REST API Error] ${c.req.method} ${c.req.path} ${response.status}`,
-				);
-			}
 		}
 
 		return withResponseMetadata(response, context);

@@ -80,6 +80,6 @@ it.each(
 		expect(logged).not.toContain("private-conversation-text");
 		expect(logged).not.toContain("private-feedback-task");
 		expect(logged).not.toContain("private-feedback-description");
-		if (environment === "development") expect(logged).toContain("[REDACTED]");
+		expect(logged).not.toContain("org-example");
 	},
 );
