@@ -4,29 +4,37 @@ import { readOperatorRecordsRoute } from "./kernel-runtime/operator-records";
  * Capability handlers and shared policy live in ./kernel-runtime/.
  */
 import {
-	archiveConversationRoute,
-	attachConversationCapabilityRoute,
 	approvePlanAssignmentsRoute,
-	deleteConversationRoute,
-	detachConversationCapabilityRoute,
-	detachConversationArtifactPinRoute,
 	attachConversationArtifactPinRoute,
+	attachConversationCapabilityRoute,
+	detachConversationArtifactPinRoute,
+	detachConversationCapabilityRoute,
 	listConversationArtifactPinsRoute,
 	listConversationCapabilitiesRoute,
+} from "./kernel-runtime/conversations-reads";
+import {
+	archiveConversationRoute,
+	deleteConversationRoute,
 	listConversationsRoute,
 	pinConversationRoute,
-	readChildRunEvidenceRoute,
-	readChildRunTreeRoute,
-	readConversationChargesRoute,
+	renameConversationRoute,
+} from "./kernel-runtime/conversation-manage-routes";
+import {
 	readConversationEventsRoute,
 	readMessagesRoute,
-	readRunRoute,
-	readRunSetRoute,
+} from "./kernel-runtime/conversation-event-reads";
+import {
 	listPendingHomeDelegationsRoute,
+	readConversationChargesRoute,
+	readRunSetRoute,
+} from "./kernel-runtime/run-set-reads";
+import {
+	readChildRunEvidenceRoute,
+	readChildRunTreeRoute,
+	readRunRoute,
 	readRunTraceRoute,
-	renameConversationRoute,
 	resolveDelegationWorkOrderRoute,
-} from "./kernel-runtime/conversations-reads";
+} from "./kernel-runtime/child-run-reads";
 import {
 	cancelRunRoute,
 	readRunEventsRoute,
