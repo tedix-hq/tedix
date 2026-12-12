@@ -1,7 +1,10 @@
 import { kernelRuntimeEvents } from "@tedix/db/schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createAnswerDeltaBatcher } from "../../kernel/answer-delta-batcher";
-import { recordHomeAnswerDelta } from "./kernel/home-live-events";
+import {
+	recordHomeAnswerDelta,
+	recordHomeRationaleDelta,
+} from "./kernel/home-live-events";
 
 type EventInsert = typeof kernelRuntimeEvents.$inferInsert;
 
@@ -50,32 +53,49 @@ const BASE = {
 	createdAt: "2026-06-20T00:00:00.000Z",
 };
 
-describe("recordHomeAnswerDelta", () => {
-	it("produces an idempotent id scoped to the sequence", async () => {
+describe.each([
+	{ stream: "answer", record: recordHomeAnswerDelta },
+	{ stream: "rationale", record: recordHomeRationaleDelta },
+])("$stream deltas", ({ stream, record }) => {
+	it("uses a stable event id per sequence", async () => {
 		const { db, inserted } = makeMockContext();
-		await recordHomeAnswerDelta({ db } as never, {
-			...BASE,
-			delta: "first",
-			sequence: 0,
-		});
-		await recordHomeAnswerDelta({ db } as never, {
-			...BASE,
-			delta: "first",
-			sequence: 0,
-		});
-		// Both calls produce the same id — DB onConflictDoNothing would deduplicate;
-		// in the mock both land in inserted[] but the ids are equal.
+		for (const sequence of [0, 0, 1])
+			await record({ db } as never, { ...BASE, delta: "chunk", sequence });
+		expect(inserted).toHaveLength(3);
 		expect(inserted[0]?.id).toBe(inserted[1]?.id);
-
-		// Different sequence → different id
-		await recordHomeAnswerDelta({ db } as never, {
-			...BASE,
-			delta: "second",
-			sequence: 1,
-		});
 		expect(inserted[2]?.id).not.toBe(inserted[0]?.id);
 	});
+	it("is fail-soft when the DB throws", async () => {
+		const privateText = "private-delta-7919";
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const db = {
+			insert() {
+				throw new Error(`D1 unavailable for ${privateText}`);
+			},
+		} as never;
+		try {
+			await expect(
+				record({ db } as never, {
+					...BASE,
+					runId: privateText,
+					delta: privateText,
+					sequence: 0,
+				}),
+			).resolves.toBeUndefined();
+			expect(warnSpy).toHaveBeenCalledWith({
+				component: "kernel.home_live_events",
+				event: `${stream}_delta_insert_failed`,
+				error: { type: "Error" },
+				sequence: 0,
+			});
+			expect(JSON.stringify(warnSpy.mock.calls)).not.toContain(privateText);
+		} finally {
+			warnSpy.mockRestore();
+		}
+	});
+});
 
+describe("recordHomeAnswerDelta", () => {
 	it("keeps re-driven deltas append-only in a distinct stream-attempt namespace", async () => {
 		const { db, inserted } = makeMockContext();
 		await recordHomeAnswerDelta({ db } as never, {
@@ -104,35 +124,6 @@ describe("recordHomeAnswerDelta", () => {
 		expect(inserted[1]?.payload).toMatchObject({
 			metadata: { streamAttempt: 1 },
 		});
-	});
-
-	it("is fail-soft when the DB throws", async () => {
-		const privateText = "private-answer-delta-7919";
-		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const db = {
-			insert() {
-				throw new Error(`D1 unavailable for ${privateText}`);
-			},
-		} as never;
-		try {
-			await expect(
-				recordHomeAnswerDelta({ db } as never, {
-					...BASE,
-					runId: privateText,
-					delta: privateText,
-					sequence: 0,
-				}),
-			).resolves.toBeUndefined();
-			expect(warnSpy).toHaveBeenCalledWith({
-				component: "kernel.home_live_events",
-				event: "answer_delta_insert_failed",
-				error: { type: "Error" },
-				sequence: 0,
-			});
-			expect(JSON.stringify(warnSpy.mock.calls)).not.toContain(privateText);
-		} finally {
-			warnSpy.mockRestore();
-		}
 	});
 
 	// Integration: the DO's startTurnProgress wires createAnswerDeltaBatcher's
@@ -188,5 +179,33 @@ describe("recordHomeAnswerDelta", () => {
 		batcher.push("dropped");
 		batcher.end();
 		expect(inserted).toHaveLength(3);
+	});
+});
+
+describe("recordHomeRationaleDelta", () => {
+	it("inserts a message.reasoning event on the PARENT run only", async () => {
+		const { db, inserted } = makeMockContext();
+		await recordHomeRationaleDelta({ db } as never, {
+			...BASE,
+			delta: "Routing to the GitHub-owning tedi",
+			sequence: 0,
+		});
+		expect(inserted).toHaveLength(1);
+		const ev = inserted[0];
+		expect(ev?.kind).toBe("message.reasoning");
+		expect(ev?.runId).toBe("run-abc");
+		expect(ev?.delta).toBe("Routing to the GitHub-owning tedi");
+		expect(ev?.sequence).toBe(0);
+		// Never a child-ledger row: the child tool/answer stream is its own
+		// ledger (`tedi_runtime_events`) and is untouched by this path.
+		expect(ev?.childRunId).toBeUndefined();
+		expect(ev?.delegatedTediId).toBeUndefined();
+		const payload = ev?.payload as Record<string, unknown>;
+		expect(payload?.provisional).toBe(true);
+		expect(payload?.channel).toBe("home");
+		// No `role: assistant` — this row must never be mistaken for the answer.
+		expect(payload?.role).toBeUndefined();
+		const meta = payload?.metadata as Record<string, unknown>;
+		expect(meta?.source).toBe("kernelRuntime.rationaleStream");
 	});
 });
