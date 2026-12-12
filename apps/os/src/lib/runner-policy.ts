@@ -31,7 +31,6 @@ import {
 	gatewayForModelRef,
 	orderedProviders,
 	providerKeyFor,
-	providerKeyId,
 	routeProvider,
 } from "@tedix/api-contract/utils/runner-providers";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
@@ -1205,36 +1204,32 @@ const KEY_CHAT_PROVIDERS: Partial<Record<ApiKeyVendor, ModelProviderId[]>> = {
 	google: ["google"],
 };
 
-/**
- * Save an organization's own key for a vendor as its provider (one per
- * vendor), keeping its models and spend limit when the key is replaced.
- * Bedrock, Azure OpenAI, Anthropic, OpenAI, Workers AI and Google Gemini keys
- * serve chat's models of that vendor.
- */
+/** Save a named key instance, keeping its settings and models on rotation. */
 export function setProviderKey(
 	policy: OrganizationRunnerPolicy,
-	input: { apiKey: RunnerProviderApiKey; enabled: boolean },
-): { policy: OrganizationRunnerPolicy; id: string } {
-	const id = providerKeyId(input.apiKey.vendor);
-	const result = withProviders(policy, (providers) => {
-		const existing = providers[id];
-		providers[id] = {
-			name: `${API_KEY_VENDOR_LABELS[input.apiKey.vendor]} (your key)`,
+	input: {
+		id: string;
+		name: string;
+		apiKey: RunnerProviderApiKey;
+		enabled: boolean;
+	},
+): OrganizationRunnerPolicy {
+	return withProviders(policy, (providers) => {
+		const existing = providers[input.id];
+		if (existing && existing.apiKey?.vendor !== input.apiKey.vendor)
+			throw new Error("That provider has a different vendor.");
+		providers[input.id] = {
 			kind: "api_key",
-			enabled: input.enabled,
 			billing: "Your own key: the vendor bills you, Tedix adds no fee",
-			...(existing?.monthlySpendLimitUsd
-				? { monthlySpendLimitUsd: existing.monthlySpendLimitUsd }
-				: {}),
-			apiKey: input.apiKey,
-			...(KEY_CHAT_PROVIDERS[input.apiKey.vendor]
-				? { chatProviders: KEY_CHAT_PROVIDERS[input.apiKey.vendor] }
-				: {}),
+			chatProviders: KEY_CHAT_PROVIDERS[input.apiKey.vendor],
 			efforts: [],
-			models: existing?.models ?? {},
+			models: {},
+			...existing,
+			name: input.name,
+			apiKey: input.apiKey,
+			enabled: input.enabled,
 		};
 	});
-	return { policy: result, id };
 }
 
 export type RunnerProviderGateway = NonNullable<RunnerProvider["gateway"]>;
@@ -1392,7 +1387,9 @@ export function providerRemovalUses(input: {
 	machines: readonly Pick<ProviderSummary["machines"][number], "source">[];
 }) {
 	const { id, policy, chatCatalog, work, machines } = input;
-	const providers = effectiveProviders(policy);
+	const providers = Object.fromEntries(
+		orderedProviders(effectiveProviders(policy), policy.sourceOrder),
+	);
 	const provider = providers[id];
 	if (!provider) return [];
 
@@ -1409,7 +1406,7 @@ export function providerRemovalUses(input: {
 				? gatewayForModelRef(providers, model.ref)?.id === id
 				: vendor
 					? vendor === model.provider &&
-						providerKeyFor(providers, vendor)?.id === id
+						providerKeyFor(providers, vendor, model.modelId)?.id === id
 					: provider.chatProviders?.includes(model.provider);
 		if (servesModel)
 			uses.push({

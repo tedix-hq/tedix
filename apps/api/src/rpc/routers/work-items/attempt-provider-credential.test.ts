@@ -3,6 +3,7 @@ import { createDbClient } from "@tedix/db/client";
 import { BEDROCK_METER_GATEWAY_ID } from "@tedix/db/queries/billing/bedrock-usage";
 import {
 	listProviderKeyUsage,
+	providerKeySpendAttribution,
 	sumProviderKeySpend,
 } from "@tedix/db/queries/billing/provider-key-spend";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
@@ -303,6 +304,11 @@ describe("own-key credentials for an Attempt", () => {
 				listProviderKeyUsage(context.db, {
 					organizationId: org,
 					...e.spend,
+					keyInstance: {
+						id: provider,
+						historical: true,
+						includeBedrockMeter: false,
+					},
 					since: new Date(Date.now() - 3_600_000).toISOString(),
 				}),
 			).resolves.toMatchObject([{ model, calls: 1, tokens: 120 }]);
@@ -485,26 +491,33 @@ describe("own-key credentials for an Attempt", () => {
 				sessionCount: 2,
 			},
 		]);
-		const spend = () =>
+		const east = routing.modelProvider;
+		const west = "key/aws-bedrock-west";
+		const westKey = { ...key, apiKey: { ...key.apiKey, region: "us-west-2" } };
+		const providers = { [east]: key, [west]: westKey };
+		const spend = (id: string, instance: typeof key.apiKey) =>
 			sumProviderKeySpend(context.db, {
 				organizationId: org,
-				provider: "aws-bedrock",
-				providerResource: key.apiKey.accountId,
+				...providerKeySpendAttribution(providers, id, instance),
 				since: "2026-12-01T00:00:00.000Z",
 			});
 		await expect(recordOwnKeyAttemptUsage(context, usage)).resolves.toEqual({
 			recorded: false,
 		});
-		await expect(spend()).resolves.toEqual({ costUsd: 0.125, calls: 2 });
-		mocks.providers.mockResolvedValue({
-			"key/aws-bedrock": {
-				...key,
-				apiKey: { ...key.apiKey, region: "us-west-2" },
-			},
+		mocks.providers.mockResolvedValue(providers);
+		await expect(
+			recordOwnKeyAttemptUsage(context, {
+				...usage,
+				metadata: { routing: { ...routing, modelProvider: west } },
+			}),
+		).resolves.toEqual({ recorded: true });
+		await expect(spend(east, key.apiKey)).resolves.toEqual({
+			costUsd: 0.125,
+			calls: 2,
 		});
-		await expect(recordOwnKeyAttemptUsage(context, usage)).resolves.toEqual({
-			recorded: true,
+		await expect(spend(west, westKey.apiKey)).resolves.toEqual({
+			costUsd: 0.125,
+			calls: 1,
 		});
-		await expect(spend()).resolves.toEqual({ costUsd: 0.25, calls: 3 });
 	});
 });

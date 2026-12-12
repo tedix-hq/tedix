@@ -11,6 +11,12 @@ import {
 	sumBedrockAccountLedgerCost,
 } from "./bedrock-usage";
 
+import {
+	listProviderKeyUsage,
+	providerKeySpendAttribution,
+	sumProviderKeySpend,
+} from "./provider-key-spend";
+
 const ACCOUNT = "111122223333";
 const AT = "2026-12-09T11:20:00.000Z";
 
@@ -39,6 +45,7 @@ async function fixture() {
 			source: "runtime",
 			idempotencyKey: id,
 			settlementMode: "external" as const,
+			providerKeyId: id === "other-region" ? "key/aws-bedrock-europe" : null,
 			provider: "aws-bedrock" as const,
 			requestModel: "m",
 			gatewayAccountId: "cf",
@@ -106,6 +113,38 @@ describe("Bedrock usage ledger reads", () => {
 		});
 		expect(rows).toEqual([
 			expect.objectContaining({ model: "m", snapshotAt: AT, inputTokens: 100 }),
+		]);
+	});
+
+	it("attributes two same-account Bedrock keys in different regions independently", async () => {
+		const db = await fixture();
+		const us = {
+			vendor: "aws-bedrock" as const,
+			accountId: ACCOUNT,
+			region: "us-east-1",
+			secretRef: "US",
+		};
+		const eu = { ...us, region: "eu-west-1", secretRef: "EU" };
+		const params = { organizationId: "org-customer", since: window.from };
+		const east = {
+			...params,
+			...providerKeySpendAttribution({}, "key/aws-bedrock", us),
+		};
+		const europe = {
+			...params,
+			...providerKeySpendAttribution({}, "key/aws-bedrock-europe", eu),
+		};
+
+		expect(await sumProviderKeySpend(db, east)).toEqual({
+			costUsd: 0.5,
+			calls: 2,
+		});
+		expect(await sumProviderKeySpend(db, europe)).toEqual({
+			costUsd: 0.25,
+			calls: 1,
+		});
+		expect(await listProviderKeyUsage(db, europe)).toEqual([
+			expect.objectContaining({ model: "m", costUsd: 0.25, calls: 1 }),
 		]);
 	});
 

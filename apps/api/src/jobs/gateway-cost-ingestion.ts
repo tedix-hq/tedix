@@ -795,7 +795,7 @@ async function ingestGateway(
 	);
 	const azureKeys = new Map<
 		string,
-		Awaited<ReturnType<typeof getOrganizationProviders>>[string]["apiKey"]
+		Awaited<ReturnType<typeof getOrganizationProviders>>
 	>();
 	for (const [index, body] of pages.entries()) {
 		const page = index + 1;
@@ -988,12 +988,11 @@ async function ingestGateway(
 						const orgId = execution.organizationId;
 						if (!azureKeys.has(orgId)) {
 							const providers = await getOrganizationProviders(db, orgId);
-							azureKeys.set(
-								orgId,
-								providers[providerKeyId("azure-openai")]?.apiKey,
-							);
+							azureKeys.set(orgId, providers);
 						}
-						const key = azureKeys.get(orgId);
+						const providerId =
+							execution.providerKeyId ?? providerKeyId("azure-openai");
+						const key = azureKeys.get(orgId)?.[providerId]?.apiKey;
 						if (azureKeyResource(key?.endpoint) === execution.providerResource)
 							modelId = modelsDevModelIdForApiKey(key, modelId);
 					}

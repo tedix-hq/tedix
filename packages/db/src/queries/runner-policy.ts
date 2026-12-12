@@ -7,6 +7,7 @@ import {
 } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	effectiveProviders,
+	orderedProviders,
 	tedixCreditsOff,
 	withExplicitSourceOrder,
 } from "@tedix/api-contract/utils/runner-providers";
@@ -70,8 +71,9 @@ export async function getOrganizationProviders(
 	db: DbQueryClient,
 	organizationId: string | null,
 ) {
-	return effectiveProviders(
-		await getOrganizationRunnerPolicy(db, organizationId),
+	const policy = await getOrganizationRunnerPolicy(db, organizationId);
+	return Object.fromEntries(
+		orderedProviders(effectiveProviders(policy), policy?.sourceOrder),
 	);
 }
 

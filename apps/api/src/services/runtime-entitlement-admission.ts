@@ -341,6 +341,7 @@ export async function authorizeRuntimeInference(
 			sendBefore: new Date(sendBefore).toISOString(),
 			// The organization model-route revision this call runs on.
 			modelRouteRevisionId: tenantRouteRevisionId,
+			providerKeyId: ownKey?.providerKeyId ?? null,
 		};
 		enterPhase("replay_read_result");
 		const existingResult = await existingRead;

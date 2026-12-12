@@ -83,6 +83,8 @@ export const providerExecutionAttempts = sqliteTable(
 		 * this call (resolveCapability "model-route"); null on platform calls.
 		 */
 		modelRouteRevisionId: text("model_route_revision_id"),
+		/** The organization key instance that paid for this execution. */
+		providerKeyId: text("provider_key_id"),
 	},
 	(table) => [
 		uniqueIndex("uniq_provider_execution_admission").on(

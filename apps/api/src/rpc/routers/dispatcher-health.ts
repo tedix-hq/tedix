@@ -5,10 +5,11 @@ import {
 import { gatewayEndpoint } from "@tedix/api-contract/utils/gateway-endpoint";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import {
-	azureKeyResource,
 	effectiveProviders,
 	gatewayForModelRef,
 	gatewayProviderId,
+	providerKeyId,
+	providerKeyInstanceSecretName,
 } from "@tedix/api-contract/utils/runner-providers";
 import {
 	getOrgSecret,
@@ -28,6 +29,7 @@ import { listProviderKeyModels as listVendorModels } from "../../services/provid
 import {
 	lastProviderKeyCalls,
 	listProviderKeyUsage,
+	providerKeySpendAttribution,
 	providerKeySpendMonthStart,
 } from "@tedix/db/queries/billing/provider-key-spend";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
@@ -242,16 +244,52 @@ const setRunnerPolicy = os.setRunnerPolicy
 				1,
 			);
 			if ((current?.revision ?? 0) !== input.expectedRevision) throw conflict();
-			const { machineWriteMode: previousMode, ...previous } =
-				current?.policy ?? platformRunnerPolicy;
-			const { machineWriteMode, ...next } = policy;
+			const {
+				machineWriteMode: previousMode,
+				providers: previousProviders,
+				...previous
+			} = current?.policy ?? platformRunnerPolicy;
+			const { machineWriteMode, providers, ...next } = policy;
+			const settingChanged =
+				(machineWriteMode ?? "allow") !== (previousMode ?? "allow");
+			const before = effectiveProviders({ providers: previousProviders });
+			const after = effectiveProviders({ providers });
+			const added = Object.entries(after).filter(
+				([id]) => !Object.hasOwn(before, id),
+			);
+			const addsOwnKeys =
+				!settingChanged &&
+				added.length > 0 &&
+				Object.entries(before).every(
+					([id, provider]) =>
+						stableStringify(provider) === stableStringify(after[id]),
+				) &&
+				added.every(([id, provider]) => {
+					if (
+						provider.kind !== "api_key" ||
+						!provider.apiKey ||
+						provider.useForCodingWork
+					)
+						return false;
+					const prefix = `${providerKeyId(provider.apiKey.vendor)}-`;
+					const instance = id.slice(prefix.length);
+					return (
+						id.startsWith(prefix) &&
+						/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(instance) &&
+						provider.apiKey.secretRef ===
+							providerKeyInstanceSecretName(instance)
+					);
+				});
+			const changesMachineWrites =
+				settingChanged &&
+				stableStringify(previousProviders) === stableStringify(providers);
 			if (
-				(machineWriteMode ?? "allow") === (previousMode ?? "allow") ||
-				stableStringify(previous) !== stableStringify(next)
+				stableStringify(previous) !== stableStringify(next) ||
+				!(changesMachineWrites || addsOwnKeys)
 			)
 				throw baseErrorConstructors.FORBIDDEN({
 					message:
-						"Administrators can only change the machine write tools setting",
+						"Administrators can add key providers and change machine write tools.",
 				});
 		}
 		const revision = await appendRunnerPolicyRevision(context.db, {
@@ -511,8 +549,12 @@ const verifySavedGateway = os.verifySavedGateway
 const testProviderKey = os.testProviderKey
 	.use(withAuthorization("settings:manage", "work:write"))
 	.handler(async ({ context, input }) => {
-		const { organizationId } = await requireOwner(context);
+		const { organizationId, role } = await requireOwner(context, true);
 		const secretRef = input.apiKey.secretRef;
+		if (role === "admin" && !/^PROVIDER_[0-9A-F]{32}_KEY$/.test(secretRef))
+			throw baseErrorConstructors.FORBIDDEN({
+				message: "Administrators can test newly added key providers.",
+			});
 		const secret = await getOrgSecret(context.db, organizationId, secretRef);
 		const masterKey = context.env.SECRETS_MASTER_KEY;
 		if (!secret || !masterKey)
@@ -584,72 +626,33 @@ const getProviderKeySpend = os.getProviderKeySpend
 			context.db,
 			organizationId,
 		);
-		// A Bedrock key's AWS account, an Azure key's resource and a Workers AI
-		// key's Cloudflare account attribute its calls; Anthropic, OpenAI and
-		// Gemini API calls run only on the organization's key.
-		type Keyed = {
-			providerId: string;
-			provider:
-				| "aws-bedrock"
-				| "azure-openai"
-				| "anthropic"
-				| "openai"
-				| "tenant"
-				| "workers-ai"
-				| "google-ai-studio";
-			providerResource: string | null;
-			gatewayProviderId?: string;
-		};
-		const keyed = Object.entries(providers).flatMap(
-			([providerId, provider]): Keyed[] => {
-				const key = provider.kind === "api_key" ? provider.apiKey : undefined;
-				if (
-					(key?.vendor === "aws-bedrock" || key?.vendor === "workers-ai") &&
-					key.accountId
-				)
-					return [
-						{
+		type Attribution = ReturnType<typeof providerKeySpendAttribution>;
+		const keyed = Object.entries(providers).flatMap<
+			Attribution & { providerId: string }
+		>(([providerId, provider]) => {
+			if (provider.kind === "api_key" && provider.apiKey) {
+				return [
+					{
+						providerId,
+						...providerKeySpendAttribution(
+							providers,
 							providerId,
-							provider: key.vendor,
-							providerResource: key.accountId,
-						},
-					];
-				const resource =
-					key?.vendor === "azure-openai"
-						? azureKeyResource(key.endpoint)
-						: undefined;
-				if (resource)
-					return [
-						{
-							providerId,
-							provider: "azure-openai" as const,
-							providerResource: resource,
-						},
-					];
-				if (key?.vendor === "anthropic" || key?.vendor === "openai")
-					return [{ providerId, provider: key.vendor, providerResource: null }];
-				if (key?.vendor === "google")
-					return [
-						{
-							providerId,
-							provider: "google-ai-studio",
-							providerResource: null,
-						},
-					];
-				// The organization's own gateway: its calls' request models start
-				// with its provider id.
-				if (provider.kind === "gateway" && providerId.startsWith("gateway/"))
-					return [
-						{
-							providerId,
-							provider: "tenant",
-							providerResource: null,
-							gatewayProviderId: providerId,
-						},
-					];
-				return [];
-			},
-		);
+							provider.apiKey,
+						),
+					},
+				];
+			}
+			if (provider.kind === "gateway" && providerId.startsWith("gateway/"))
+				return [
+					{
+						providerId,
+						provider: "tenant" as const,
+						providerResource: null,
+						gatewayProviderId: providerId,
+					},
+				];
+			return [];
+		});
 		const [checks, spend] = await Promise.all([
 			listProviderConnectionChecks(context.db, organizationId),
 			Promise.all(

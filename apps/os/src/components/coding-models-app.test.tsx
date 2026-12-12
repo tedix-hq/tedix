@@ -1,5 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	platformRunnerPolicy,
+	type OrganizationRunnerPolicy,
+} from "@tedix/api-contract/schemas/runner-policy";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -174,6 +177,135 @@ it("names the chat default and requires confirmation of every use before removal
 		}
 		await click(`label:has([role="checkbox"][aria-label="${uses[0]}"]) input`);
 		expect(remove.disabled).toBe(true);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("lets an admin add a second Bedrock row with its own secret, name and models", async () => {
+	const firstId = "key/aws-bedrock";
+	const first = {
+		kind: "api_key" as const,
+		name: "Bedrock US",
+		enabled: true,
+		billing: "Your own key",
+		apiKey: {
+			vendor: "aws-bedrock" as const,
+			region: "us-east-1",
+			accountId: "111122223333",
+			secretRef: "US_KEY",
+		},
+		monthlySpendLimitUsd: 12,
+		efforts: [],
+		models: { "us.amazon.nova-micro-v1:0": {} },
+	};
+	let policy: OrganizationRunnerPolicy = {
+		...platformRunnerPolicy,
+		providers: { [firstId]: first },
+	};
+	const setSecret = vi.fn(() => ({}));
+	const testKey = vi.fn(() => ({
+		ok: true,
+		model: "eu.amazon.nova-micro-v1:0",
+		accountId: "111122223333",
+	}));
+	api.reads = {
+		"dispatcherHealth.getRunnerPolicy": () => ({
+			current: { revision: 1, policy },
+		}),
+		"dispatcherHealth.setRunnerPolicy": (input: {
+			policy: OrganizationRunnerPolicy;
+		}) => {
+			policy = input.policy;
+			return { revision: 2, policy };
+		},
+		"dispatcherHealth.list": { data: [] },
+		"dispatcherHealth.getProviderKeySpend": { providers: [] },
+		"dispatcherHealth.testProviderKey": testKey,
+		"userSettings.getContext": {
+			organization: { id: "org-test" },
+			authority: { authType: "user", role: "admin" },
+		},
+		"routingMode.get": { canEdit: false },
+		"modelCatalog.listProviderModels": { models: [] },
+		"modelCatalog.list": { models: [] },
+		"secrets.list": { data: [] },
+		"secrets.set": setSecret,
+	};
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const get = async (selector: string, label?: string) =>
+		vi.waitFor(() => {
+			const element = [
+				...document.querySelectorAll<HTMLElement>(selector),
+			].find((node) => !label || node.textContent?.trim().startsWith(label));
+			expect(element).toBeDefined();
+			return element!;
+		});
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<CodingModelsApp />
+				</QueryClientProvider>,
+			),
+		);
+		const add = await get("button", "Add provider");
+		await act(async () => add.click());
+		const key = await get('[role="menuitem"]', "Your key");
+		await act(async () => key.click());
+		for (const [label, value] of [
+			["Provider name", "Bedrock Europe"],
+			["Region", "eu-west-1"],
+			["Access key id", "TESTACCESSKEYID0001"],
+			["Secret access key", "example-secret-value"],
+		]) {
+			const input = await get(`input[aria-label="${label}"]`);
+			await act(async () => {
+				Object.getOwnPropertyDescriptor(
+					HTMLInputElement.prototype,
+					"value",
+				)!.set!.call(input, value);
+				input.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+		}
+		const save = await get("button", "Save and test");
+		await act(async () => save.click());
+		const providerRow = await get(
+			'button[aria-label="Actions for Bedrock Europe"]',
+		);
+		expect(providerRow).toBeDefined();
+		expect(
+			await get('button[aria-label="Actions for Bedrock US"]'),
+		).toBeDefined();
+		expect(policy.providers?.[firstId]).toEqual(first);
+		const second = Object.values(policy.providers ?? {}).find(
+			(provider) => provider.name === "Bedrock Europe",
+		);
+		expect(second).toMatchObject({
+			apiKey: { region: "eu-west-1", accountId: first.apiKey.accountId },
+			models: { "eu.amazon.nova-micro-v1:0": {} },
+		});
+		const ref = second?.apiKey?.secretRef;
+		expect(ref).not.toBe(first.apiKey.secretRef);
+		expect(setSecret).toHaveBeenCalledExactlyOnceWith({
+			organizationId: "org-test",
+			name: ref,
+			value: "TESTACCESSKEYID0001:example-secret-value",
+		});
+		expect(testKey).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				apiKey: expect.objectContaining({ secretRef: ref }),
+			}),
+		);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

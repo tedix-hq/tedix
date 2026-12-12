@@ -103,10 +103,12 @@ export const dispatcherHealthContract = oc
 			.output(listRunnerPolicyRevisionsResultSchema),
 		setRunnerPolicy: oc
 			.route({
-				tags: [signedInOnly("owner")],
+				tags: [signedInOnly("admin-or-owner")],
 				method: "POST",
 				path: "/runner-policy",
-				summary: "Save a runner policy revision as an organization owner",
+				summary: "Save a runner policy revision",
+				description:
+					"Owners can edit runner policy. Admins can add own-key providers or change the machine write tools setting.",
 			})
 			.input(setRunnerPolicyInputSchema)
 			.output(runnerPolicyRevisionSchema),
@@ -152,7 +154,7 @@ export const dispatcherHealthContract = oc
 			.output(verifySavedGatewayResultSchema),
 		testProviderKey: oc
 			.route({
-				tags: [signedInOnly("owner")],
+				tags: [signedInOnly("admin-or-owner")],
 				method: "POST",
 				path: "/runner-policy/test-provider-key",
 				summary: "Run one live test call with the organization's own model key",

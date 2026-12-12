@@ -1,0 +1,1 @@
+ALTER TABLE `provider_execution_attempts` ADD `provider_key_id` text;

@@ -1,3 +1,11 @@
+import type {
+	RunnerProviderApiKey,
+	RunnerProviders,
+} from "@tedix/api-contract/schemas/runner-policy";
+import {
+	azureKeyResource,
+	providerKeyId,
+} from "@tedix/api-contract/utils/runner-providers";
 import { and, desc, eq, gte, isNull, like, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
@@ -30,9 +38,49 @@ type ProviderKeySpendParams = {
 	 * (`gateway/<name>`), which starts the request model of each of its calls.
 	 */
 	gatewayProviderId?: string;
+	keyInstance?: {
+		id: string;
+		historical: boolean;
+		region?: string;
+		includeBedrockMeter: boolean;
+	};
 	/** Start of the spend window (ISO-8601). */
 	since: string;
 };
+
+/** Use the saved instance for new calls and the original vendor key for historical calls. */
+export function providerKeySpendAttribution(
+	providers: RunnerProviders,
+	id: string,
+	key: RunnerProviderApiKey,
+): Omit<ProviderKeySpendParams, "organizationId" | "since"> {
+	const provider = key.vendor === "google" ? "google-ai-studio" : key.vendor;
+	const resource =
+		key.vendor === "azure-openai"
+			? azureKeyResource(key.endpoint)
+			: key.accountId;
+	const region = key.vendor === "aws-bedrock" ? key.region : undefined;
+	return {
+		provider,
+		providerResource: resource ?? null,
+		keyInstance: {
+			id,
+			historical: id === providerKeyId(key.vendor),
+			region,
+			// CloudWatch aggregates the region's calls across all credentials.
+			includeBedrockMeter:
+				!!resource &&
+				!!region &&
+				!Object.entries(providers).some(
+					([otherId, other]) =>
+						otherId !== id &&
+						other.apiKey?.vendor === "aws-bedrock" &&
+						other.apiKey.accountId === resource &&
+						other.apiKey.region === region,
+				),
+		},
+	};
+}
 
 function keyCallsWhere(
 	cost: ReturnType<typeof coreTable<typeof schemaTediCallCosts>>,
@@ -42,6 +90,25 @@ function keyCallsWhere(
 	params: ProviderKeySpendParams,
 	since: string | null,
 ) {
+	const instance = params.keyInstance;
+	const historical = and(
+		isNull(execution.providerKeyId),
+		params.providerResource === null
+			? isNull(execution.providerResource)
+			: eq(execution.providerResource, params.providerResource),
+		instance?.region
+			? or(
+					eq(
+						execution.providerOrigin,
+						`https://bedrock-runtime.${instance.region}.amazonaws.com`,
+					),
+					eq(
+						execution.providerOrigin,
+						`https://bedrock-mantle.${instance.region}.api.aws`,
+					),
+				)
+			: undefined,
+	);
 	return and(
 		eq(cost.orgId, params.organizationId),
 		since ? gte(cost.snapshotAt, since) : undefined,
@@ -49,12 +116,12 @@ function keyCallsWhere(
 		eq(execution.organizationId, params.organizationId),
 		eq(execution.provider, params.provider),
 		eq(execution.settlementMode, "external"),
-		params.providerResource === null
-			? isNull(execution.providerResource)
-			: eq(execution.providerResource, params.providerResource),
-		params.gatewayProviderId
-			? like(execution.requestModel, `${params.gatewayProviderId}/%`)
-			: undefined,
+		instance
+			? or(
+					eq(execution.providerKeyId, instance.id),
+					instance.historical ? historical : undefined,
+				)
+			: like(execution.requestModel, `${params.gatewayProviderId}/%`),
 	);
 }
 
@@ -62,31 +129,31 @@ function directCallsWhere(
 	cost: ReturnType<typeof coreTable<typeof schemaTediCallCosts>>,
 	params: ProviderKeySpendParams,
 ) {
-	// Runner calls through the Attempt relay and direct Bedrock calls have no provider execution.
-	const runnerGateway = eq(cost.gatewayId, OWN_KEY_ATTEMPT_GATEWAY_ID);
-	const directGateways =
-		params.provider === "aws-bedrock" && !params.gatewayProviderId
-			? or(runnerGateway, eq(cost.gatewayId, BEDROCK_METER_GATEWAY_ID))
-			: runnerGateway;
+	const instance = params.keyInstance;
+	const runner = and(
+		eq(cost.gatewayId, OWN_KEY_ATTEMPT_GATEWAY_ID),
+		instance
+			? eq(cost.source, `${instance.id}:runner`)
+			: like(cost.model, `${params.gatewayProviderId}/%`),
+	);
+	const bedrockMeter =
+		instance?.includeBedrockMeter && instance.region && params.providerResource
+			? and(
+					eq(cost.gatewayId, BEDROCK_METER_GATEWAY_ID),
+					eq(cost.providerResource, params.providerResource),
+					eq(cost.deployment, instance.region),
+				)
+			: undefined;
 	return and(
 		eq(cost.orgId, params.organizationId),
 		gte(cost.snapshotAt, params.since),
-		directGateways,
 		eq(cost.provider, params.provider),
-		params.gatewayProviderId
-			? like(cost.model, `${params.gatewayProviderId}/%`)
-			: params.providerResource === null
-				? isNull(cost.providerResource)
-				: eq(cost.providerResource, params.providerResource),
+		or(runner, bedrockMeter),
 	);
 }
 
 const hasDirectCalls = (params: ProviderKeySpendParams) =>
-	params.providerResource !== null ||
-	Boolean(params.gatewayProviderId) ||
-	params.provider === "anthropic" ||
-	params.provider === "openai" ||
-	params.provider === "google-ai-studio";
+	params.provider !== "workers-ai";
 
 export type ProviderKeyUsageRow = {
 	/** UTC day, `YYYY-MM-DD`. */

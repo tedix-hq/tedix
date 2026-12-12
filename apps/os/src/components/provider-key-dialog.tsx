@@ -24,7 +24,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { API_KEY_VENDOR_LABELS } from "@/lib/runner-policy";
 
-/** Key settings without the secret name, which Tedix picks per vendor. */
+/** Key settings without the secret name, which Tedix picks for the provider instance. */
 export type ProviderKeySettings = Omit<RunnerProviderApiKey, "secretRef">;
 
 export type ProviderKeyTest = {
@@ -92,16 +92,6 @@ const VENDOR_FIELDS: Record<ApiKeyVendor, Field[]> = {
 
 const VENDORS = Object.keys(VENDOR_FIELDS) as ApiKeyVendor[];
 
-/** What chat runs on the key once it is saved. */
-const CHAT_ON_KEY: Partial<Record<ApiKeyVendor, string>> = {
-	"aws-bedrock": " Chat's Amazon Bedrock models then run on your key.",
-	anthropic: " Chat's Anthropic models then run on your key.",
-	openai: " Chat's OpenAI models then run on your key.",
-	google: " Chat's Gemini models then run on your key.",
-	"azure-openai":
-		" Chat's Azure OpenAI models then run on your resource, each on the deployment named like the model.",
-};
-
 /**
  * Add or replace the organization's own key for a model vendor. Saving stores
  * the key as an encrypted organization secret, runs one short live call with
@@ -111,20 +101,26 @@ export function ProviderKeyDialog({
 	open,
 	onOpenChange,
 	replacing,
+	initialName,
 	onSave,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	/** The key being replaced; its vendor and settings stay. */
 	replacing?: ProviderKeySettings;
+	initialName?: string;
 	onSave: (input: {
+		name: string;
 		settings: ProviderKeySettings;
 		secret: string;
+		model?: string;
 	}) => Promise<ProviderKeyTest>;
 }) {
 	const [vendor, setVendor] = useState<ApiKeyVendor>(
 		replacing?.vendor ?? "aws-bedrock",
 	);
+	const [name, setName] = useState(initialName ?? "");
+	const [testModel, setTestModel] = useState("");
 	const [values, setValues] = useState<Record<string, string>>({});
 	const [busy, setBusy] = useState(false);
 	const [result, setResult] = useState<ProviderKeyTest | null>(null);
@@ -139,7 +135,8 @@ export function ProviderKeyDialog({
 		)
 			.toString()
 			.trim();
-	const complete = fields.every((field) => field.optional || value(field.key));
+	const complete =
+		name.trim() && fields.every((field) => field.optional || value(field.key));
 	const close = (next: boolean) => {
 		if (!next) {
 			setValues({});
@@ -161,13 +158,13 @@ export function ProviderKeyDialog({
 						Tedix stores the key encrypted and shows only its last four
 						characters. Saving runs one short test call through Tedix's AI
 						Gateway. The vendor bills these calls to you; Tedix adds no fee.
-						{CHAT_ON_KEY[activeVendor] ?? ""}
 					</DialogDescription>
 				</DialogHeader>
 				<form
 					className="grid gap-4"
 					onSubmit={async (event) => {
 						event.preventDefault();
+						if (!complete || busy || result) return;
 						setBusy(true);
 						setError(null);
 						setResult(null);
@@ -192,9 +189,17 @@ export function ProviderKeyDialog({
 								? `${value("id")}:${value("secret")}`
 								: value("secret");
 						try {
-							const test = await onSave({ settings, secret });
+							const test = await onSave({
+								name: name.trim(),
+								settings,
+								secret,
+								model:
+									activeVendor === "aws-bedrock"
+										? testModel.trim() || undefined
+										: undefined,
+							});
 							setResult(test);
-							if (test.ok) setValues({});
+							setValues({});
 						} catch (failure) {
 							setError(
 								failure instanceof Error ? failure.message : String(failure),
@@ -214,7 +219,6 @@ export function ProviderKeyDialog({
 								onValueChange={(next) => {
 									setVendor(next as ApiKeyVendor);
 									setValues({});
-									setResult(null);
 								}}
 							>
 								<SelectTrigger aria-label="Vendor" size="sm">
@@ -235,6 +239,18 @@ export function ProviderKeyDialog({
 							</Select>
 						</label>
 					)}
+					<label className="grid gap-1.5">
+						<Text role="label" weight="medium">
+							Provider name
+						</Text>
+						<Input
+							size="sm"
+							aria-label="Provider name"
+							maxLength={80}
+							value={name}
+							onChange={(event) => setName(event.target.value)}
+						/>
+					</label>
 					{fields.map((field) => (
 						<label key={field.key} className="grid gap-1.5">
 							<Text role="label" weight="medium">
@@ -259,6 +275,19 @@ export function ProviderKeyDialog({
 							/>
 						</label>
 					))}
+					{activeVendor === "aws-bedrock" && (
+						<label className="grid gap-1.5">
+							<Text role="label" weight="medium">
+								Test model or inference profile (optional)
+							</Text>
+							<Input
+								size="sm"
+								maxLength={200}
+								value={testModel}
+								onChange={(event) => setTestModel(event.target.value)}
+							/>
+						</label>
+					)}
 					{activeVendor === "workers-ai" && (
 						<Text role="caption" tone="secondary">
 							Tedix tests this key now. Chat does not route through{" "}
@@ -290,12 +319,12 @@ export function ProviderKeyDialog({
 							variant="ghost"
 							onClick={() => close(false)}
 						>
-							{result?.ok ? "Done" : "Cancel"}
+							{result ? "Done" : "Cancel"}
 						</Button>
 						<Button
 							type="submit"
 							size="sm"
-							disabled={busy || !complete}
+							disabled={busy || !complete || result !== null}
 							loading={busy}
 						>
 							Save and test

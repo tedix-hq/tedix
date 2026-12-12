@@ -553,6 +553,42 @@ describe("dispatcher health router", () => {
 		await expect(client.getRunnerPolicy()).resolves.toEqual({
 			current: adminRevision,
 		});
+		const id = "key/aws-bedrock-df628e42-4fb9-4c62-9ba7-4e16fd627199";
+		const addedKey = {
+			name: "Bedrock Europe",
+			kind: "api_key" as const,
+			enabled: true,
+			billing: "Your own key",
+			apiKey: {
+				vendor: "aws-bedrock" as const,
+				region: "eu-west-1",
+				secretRef: "PROVIDER_DF628E424FB94C629BA74E16FD627199_KEY",
+			},
+			efforts: [],
+			models: {},
+		};
+		const withKey = {
+			...machineWritesOff,
+			providers: { ...machineWritesOff.providers, [id]: addedKey },
+		};
+		await expect(
+			client.setRunnerPolicy({
+				expectedRevision: 2,
+				policy: {
+					...withKey,
+					providers: {
+						...withKey.providers,
+						[id]: { ...addedKey, useForCodingWork: true },
+					},
+				},
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+		const newRevision = { ...adminRevision, revision: 3, policy: withKey };
+		runnerPolicy.appendRunnerPolicyRevision.mockResolvedValue(newRevision);
+		await expect(
+			client.setRunnerPolicy({ expectedRevision: 2, policy: withKey }),
+		).resolves.toEqual(newRevision);
 	});
 
 	it("restores only provider settings as an admin without reviving removed keys", async () => {

@@ -12,6 +12,7 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import type { DbClient } from "@tedix/db/client";
 import {
 	OWN_KEY_ATTEMPT_GATEWAY_ID,
+	providerKeySpendAttribution,
 	providerKeySpendMonthStart,
 	sumProviderKeySpend,
 } from "@tedix/db/queries/billing/provider-key-spend";
@@ -119,14 +120,11 @@ function relaySpendIdentity(route: RelayRoute) {
 			providerResource: null,
 			gatewayProviderId: route.providerId,
 		};
-	if (route.vendor === "azure-openai")
-		return { provider: route.vendor, providerResource: route.resource };
-	return {
-		// The Gemini API's executions are named like its AI Gateway segment.
-		provider:
-			route.vendor === "google" ? ("google-ai-studio" as const) : route.vendor,
-		providerResource: null,
-	};
+	return providerKeySpendAttribution(
+		{},
+		route.providerId,
+		route.provider.apiKey!,
+	);
 }
 
 /** The vendor's API the relay calls with the organization's key. */

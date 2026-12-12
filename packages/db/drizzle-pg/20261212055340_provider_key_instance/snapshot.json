@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "d064e1e4-9e8f-44e8-aa7d-4b88d2f85d2a",
+  "prevIds": [
+    "ff2190f5-8a33-4a68-b547-6c44d49fc278"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_execution_attempts",
+        "provider_key_id"
+      ],
+      "writes": [
+        "s|col|public.provider_execution_attempts.provider_key_id",
+        "n|col|public.provider_execution_attempts.provider_key_id",
+        "e|col|public.provider_execution_attempts.provider_key_id"
+      ],
+      "reads": [
+        "n|tbl|public.provider_execution_attempts",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_execution_attempts",
+        "name": "provider_key_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

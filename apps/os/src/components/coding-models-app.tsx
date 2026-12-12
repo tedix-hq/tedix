@@ -15,6 +15,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	type OrganizationRunnerPolicy,
 	platformRunnerPolicy,
+	RunnerProviderApiKeySchema,
 	type RunnerProvider,
 	type RunnerProviderKind,
 	type RunnerProviderModel,
@@ -35,7 +36,8 @@ import {
 	gatewayProviderId,
 	isCodingKeyVendor,
 	orderedProviders,
-	providerKeySecretName,
+	providerKeyId,
+	providerKeyInstanceSecretName,
 	servesBackgroundModel,
 	tedixCreditsOff,
 } from "@tedix/api-contract/utils/runner-providers";
@@ -240,7 +242,8 @@ export function CodingModelsApp() {
 		kind: "subscription" | "local";
 	}>({ open: false, kind: "subscription" });
 	const [keyDialog, setKeyDialog] = useState<{
-		replacing?: ProviderKeySettings;
+		instance: string;
+		replacing?: { id: string; name: string; settings: ProviderKeySettings };
 	} | null>(null);
 	const [gatewayDialog, setGatewayDialog] = useState<{
 		replacing?: {
@@ -301,6 +304,9 @@ export function CodingModelsApp() {
 		});
 		void queryClient.invalidateQueries({
 			queryKey: osQuery.modelCatalog.list.key(),
+		});
+		void queryClient.invalidateQueries({
+			queryKey: osQuery.dispatcherHealth.getProviderKeySpend.key(),
 		});
 	};
 
@@ -425,34 +431,54 @@ export function CodingModelsApp() {
 		});
 	/** Store the key, test it live, then save the provider (off when the test fails). */
 	const saveKey = async (input: {
+		name: string;
 		settings: ProviderKeySettings;
 		secret: string;
+		model?: string;
 	}): Promise<ProviderKeyTest> => {
-		if (!organizationId) throw new Error("The organization is still loading.");
-		const secretRef = providerKeySecretName(input.settings.vendor);
+		if (!organizationId || !keyDialog)
+			throw new Error("The organization is still loading.");
+		const replacement = keyDialog.replacing;
+		const existing = replacement && listed[replacement.id]?.apiKey;
+		if (replacement && !existing)
+			throw new Error("That provider no longer exists.");
+		const { instance } = keyDialog;
+		const id =
+			replacement?.id ?? `${providerKeyId(input.settings.vendor)}-${instance}`;
+		const secretRef =
+			existing?.secretRef ?? providerKeyInstanceSecretName(instance);
+		const apiKey = RunnerProviderApiKeySchema.parse({
+			...input.settings,
+			secretRef,
+		});
 		await osApi.secrets.set({
 			organizationId,
 			name: secretRef,
 			value: input.secret,
 		});
 		await refreshSecrets();
-		const apiKey = { ...input.settings, secretRef };
-		const result = await osApi.dispatcherHealth.testProviderKey({ apiKey });
-		const saved = setProviderKey(policy, {
+		const result = await osApi.dispatcherHealth.testProviderKey({
+			apiKey,
+			model: input.model,
+		});
+		let next = setProviderKey(policy, {
+			id,
+			name: input.name,
 			apiKey: result.accountId
 				? { ...apiKey, accountId: result.accountId }
 				: apiKey,
 			enabled: result.ok,
 		});
+		if (
+			result.ok &&
+			result.model &&
+			(!existing || input.settings.vendor === "google")
+		)
+			next = addCustomModel(next, id, result.model);
 		await save.mutateAsync({
 			previous: policy,
-			reason: listed[saved.id] ? `Replaced key for ${saved.id}` : undefined,
-			// The platform catalog lists no Gemini models: the model that answered
-			// the test becomes the key's first chat model.
-			policy:
-				input.settings.vendor === "google" && result.ok && result.model
-					? addCustomModel(saved.policy, saved.id, result.model)
-					: saved.policy,
+			reason: replacement ? `Replaced key for ${id}` : undefined,
+			policy: next,
 		});
 		return result;
 	};
@@ -642,7 +668,10 @@ export function CodingModelsApp() {
 			});
 		} else if (provider?.apiKey) {
 			const { secretRef: _ref, ...settings } = provider.apiKey;
-			setKeyDialog({ replacing: settings });
+			setKeyDialog({
+				instance: crypto.randomUUID(),
+				replacing: { id, name: provider.name, settings },
+			});
 		}
 	};
 	const openDetails = (id: string, tab: DetailsTab = "overview") =>
@@ -737,7 +766,7 @@ export function CodingModelsApp() {
 								<AddProviderMenu
 									busy={save.isPending}
 									canEdit={canEdit}
-									onKey={() => setKeyDialog({})}
+									onKey={() => setKeyDialog({ instance: crypto.randomUUID() })}
 									onGateway={() => setGatewayDialog({})}
 									onImport={() => setImporting(true)}
 									onTemplate={(kind) => setAdding({ open: true, kind })}
@@ -1073,7 +1102,8 @@ export function CodingModelsApp() {
 			{keyDialog && (
 				<ProviderKeyDialog
 					open
-					replacing={keyDialog.replacing}
+					replacing={keyDialog.replacing?.settings}
+					initialName={keyDialog.replacing?.name}
 					onOpenChange={(open) => {
 						if (!open) setKeyDialog(null);
 					}}
@@ -1409,13 +1439,13 @@ function AddProviderMenu({
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-72">
 				<DropdownMenuGroup>
+					<MenuChoice
+						onClick={onKey}
+						title="Your key"
+						detail="Use a key from your model vendor. The vendor bills you."
+					/>
 					{canEdit && (
 						<>
-							<MenuChoice
-								onClick={onKey}
-								title="Your key"
-								detail="Anthropic, OpenAI, Azure, Bedrock or Workers AI. The vendor bills you."
-							/>
 							<MenuChoice
 								onClick={onGateway}
 								title="Your gateway"

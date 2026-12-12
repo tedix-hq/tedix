@@ -119,9 +119,52 @@ describe("admitProviderKey", () => {
 			organizationId: "org-1",
 			provider: "aws-bedrock",
 			providerResource: "222222222222",
+			keyInstance: {
+				id: "key/aws-bedrock",
+				historical: true,
+				region: "us-east-1",
+				includeBedrockMeter: true,
+			},
 			since: "2026-12-01T00:00:00.000Z",
 		});
 		expect(mocks.secret).not.toHaveBeenCalled();
+	});
+
+	it("uses the key and limit of the instance that lists the requested model", async () => {
+		const providers = withKey();
+		const original = providers["key/aws-bedrock"];
+		const id = "key/aws-bedrock-europe";
+		mocks.providers.mockResolvedValue({
+			...providers,
+			[id]: {
+				...original,
+				apiKey: {
+					...original.apiKey,
+					region: "eu-west-1",
+					secretRef: "EUROPE_KEY",
+				},
+				models: { [tedixBedrock.requestModel]: {} },
+				monthlySpendLimitUsd: 1,
+			},
+		});
+		expect(await admit()).toMatchObject({
+			kind: "key",
+			providerKeyId: id,
+			identity: {
+				providerOrigin: "https://bedrock-runtime.eu-west-1.amazonaws.com",
+			},
+		});
+		expect(mocks.secret).toHaveBeenCalledWith(
+			expect.anything(),
+			"org-1",
+			"EUROPE_KEY",
+		);
+		expect(mocks.spend).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				keyInstance: expect.objectContaining({ id, region: "eu-west-1" }),
+			}),
+		);
 	});
 
 	it("refuses an untested key instead of falling back to Tedix's account", async () => {

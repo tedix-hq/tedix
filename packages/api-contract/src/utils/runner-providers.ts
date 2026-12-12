@@ -449,28 +449,33 @@ export function catalogProviders(
 	return new Set((catalog?.entries ?? []).map((entry) => entry.provider));
 }
 
-/** The provider id an organization's own key for a vendor is saved under. */
+/** The vendor prefix of a key instance id and the id of the original vendor key. */
 export const providerKeyId = (vendor: ApiKeyVendor) => `key/${vendor}`;
 
-/** The organization secret that holds an organization's own key for a vendor. */
-export const providerKeySecretName = (vendor: ApiKeyVendor) =>
-	`PROVIDER_${vendor.toUpperCase().replace(/-/g, "_")}_KEY`;
+/** The organization secret that holds a newly created key instance. */
+export const providerKeyInstanceSecretName = (instance: string) =>
+	`PROVIDER_${instance.replaceAll("-", "").toUpperCase()}_KEY`;
 
-/**
- * The enabled provider that pays a vendor's calls with the organization's own
- * key. While one exists, every call to that vendor uses it instead of Tedix's
- * account.
- */
+/** Prefer the first enabled key that lists this model, then the vendor default. */
 export function providerKeyFor(
 	providers: RunnerProviders,
 	vendor: ApiKeyVendor,
+	model?: string,
 ): { id: string; provider: RunnerProvider } | null {
-	const entry = Object.entries(providers).find(
+	const entries = Object.entries(providers).filter(
 		([, provider]) =>
 			provider.enabled &&
 			provider.kind === "api_key" &&
 			provider.apiKey?.vendor === vendor,
 	);
+	const entry =
+		(model &&
+			entries.find(
+				([, provider]) =>
+					Object.hasOwn(provider.models, model) &&
+					!provider.models[model]?.hidden,
+			)) ||
+		entries[0];
 	return entry ? { id: entry[0], provider: entry[1] } : null;
 }
 

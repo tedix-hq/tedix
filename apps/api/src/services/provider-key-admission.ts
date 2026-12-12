@@ -16,6 +16,7 @@ import {
 } from "@tedix/api-contract/utils/runner-providers";
 import type { DbClient } from "@tedix/db/client";
 import {
+	providerKeySpendAttribution,
 	providerKeySpendMonthStart,
 	sumProviderKeySpend,
 } from "@tedix/db/queries/billing/provider-key-spend";
@@ -102,7 +103,11 @@ export async function admitProviderKey(input: {
 		input.db,
 		input.organizationId,
 	);
-	const found = providerKeyFor(providers, keyVendor);
+	const found = providerKeyFor(
+		providers,
+		keyVendor,
+		input.identity.requestModel,
+	);
 	if (!found)
 		return keyOnlyName
 			? deny(
@@ -133,14 +138,7 @@ export async function admitProviderKey(input: {
 		const since = providerKeySpendMonthStart(new Date(input.now));
 		const spent = await sumProviderKeySpend(input.db, {
 			organizationId: input.organizationId,
-			provider: vendor as
-				| "aws-bedrock"
-				| "azure-openai"
-				| "anthropic"
-				| "openai"
-				| "workers-ai"
-				| "google-ai-studio",
-			providerResource: resource ?? null,
+			...providerKeySpendAttribution(providers, found.id, key),
 			since,
 		});
 		if (spent.costUsd >= limit)

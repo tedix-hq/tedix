@@ -4,9 +4,7 @@ import { signedInOnlyRole } from "./signed-in-route";
 
 describe("signed-in-only route tag", () => {
 	it.each([
-		"dispatcherHealth/setRunnerPolicy",
 		"dispatcherHealth/testRunnerGateway",
-		"dispatcherHealth/testProviderKey",
 		"dispatcherHealth/listProviderKeyModels",
 	])("%s needs a signed-in owner", (endpoint) => {
 		expect(
@@ -14,12 +12,13 @@ describe("signed-in-only route tag", () => {
 		).toBe("owner");
 	});
 
-	it("requires an admin or owner to restore providers", () => {
+	it.each([
+		"dispatcherHealth/setRunnerPolicy",
+		"dispatcherHealth/testProviderKey",
+		"dispatcherHealth/restoreRunnerProviders",
+	])("%s needs a signed-in admin or owner", (endpoint) => {
 		expect(
-			signedInOnlyRole(
-				resolveContractEndpoint("dispatcherHealth/restoreRunnerProviders")
-					?.route?.tags,
-			),
+			signedInOnlyRole(resolveContractEndpoint(endpoint)?.route?.tags),
 		).toBe("admin_or_owner");
 	});
 

@@ -4,6 +4,7 @@ import {
 	parseAwsKeySecret,
 } from "@tedix/api-contract/utils/runner-providers";
 import {
+	providerKeySpendAttribution,
 	providerKeySpendMonthStart,
 	sumProviderKeySpend,
 } from "@tedix/db/queries/billing/provider-key-spend";
@@ -122,8 +123,11 @@ export const issueAttemptProviderCredentialProcedure =
 				const since = providerKeySpendMonthStart();
 				const spent = await sumProviderKeySpend(context.db, {
 					organizationId: workItem.orgId,
-					provider: route.vendor,
-					providerResource: route.accountId,
+					...providerKeySpendAttribution(
+						providers,
+						route.providerId,
+						route.provider.apiKey!,
+					),
 					since,
 				});
 				if (spent.costUsd >= limit)

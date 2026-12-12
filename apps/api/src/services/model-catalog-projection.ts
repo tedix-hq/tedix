@@ -5,13 +5,13 @@ import {
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import type { RunnerProviders } from "@tedix/api-contract/schemas/runner-policy";
 import {
-	azureKeyResource,
 	enabledChatProviders,
 	gatewayForModelRef,
 	organizationModelCatalog,
 	providerKeyFor,
 } from "@tedix/api-contract/utils/runner-providers";
 import {
+	providerKeySpendAttribution,
 	providerKeySpendMonthStart,
 	sumProviderKeySpend,
 } from "@tedix/db/queries/billing/provider-key-spend";
@@ -129,18 +129,7 @@ export function wiredProviders(
 const usd = (value: number) =>
 	`$${value < 1 ? value.toFixed(4).replace(/0{1,2}$/, "") : value.toFixed(2)}`;
 
-type SpendQuery = {
-	provider:
-		| "aws-bedrock"
-		| "azure-openai"
-		| "anthropic"
-		| "openai"
-		| "tenant"
-		| "workers-ai"
-		| "google-ai-studio";
-	providerResource: string | null;
-	gatewayProviderId?: string;
-};
+type SpendQuery = ReturnType<typeof providerKeySpendAttribution>;
 
 /**
  * Refs whose own key or gateway reached its monthly spend limit: the same
@@ -193,26 +182,19 @@ async function providersOverSpendLimit(input: {
 				entry.provider === "google" ||
 				(entry.provider === "workers-ai" && entry.modelId.startsWith("@cf/"))
 			) {
-				const found = providerKeyFor(input.providers, entry.provider);
+				const found = providerKeyFor(
+					input.providers,
+					entry.provider,
+					entry.modelId,
+				);
 				const key = found?.provider.apiKey;
 				if (!found || !key) return;
-				const resource =
-					entry.provider === "aws-bedrock" || entry.provider === "workers-ai"
-						? key.accountId
-						: entry.provider === "azure-openai"
-							? azureKeyResource(key.endpoint)
-							: null;
 				owner = {
 					id: found.id,
 					name: found.provider.name,
 					limit: found.provider.monthlySpendLimitUsd,
 				};
-				query = {
-					// The Gemini API's executions are named like its gateway segment.
-					provider:
-						entry.provider === "google" ? "google-ai-studio" : entry.provider,
-					providerResource: resource ?? null,
-				};
+				query = providerKeySpendAttribution(input.providers, found.id, key);
 			} else return;
 			if (owner.limit === undefined) return;
 			const costUsd = await spent(owner.id, query);

@@ -108,6 +108,15 @@ async function setup() {
 			"utf8",
 		),
 	);
+	sqlite.exec(
+		readFileSync(
+			new URL(
+				"../../drizzle/20261212055529_provider_key_instance/migration.sql",
+				import.meta.url,
+			),
+			"utf8",
+		),
+	);
 	sqlite.exec("INSERT INTO tedis VALUES ('tedi','org','root')");
 	const db = createDbClient(createD1Facade(sqlite));
 	await db.insert(billing.billingPlanVersions).values({
@@ -187,7 +196,7 @@ describe("immutable provider execution admission", () => {
 
 	it("defers the insert until awaited, and retains exact identity", async () => {
 		const { db, sqlite } = await setup();
-		const input = receipt();
+		const input = receipt({ providerKeyId: "key/azure-openai-test" });
 		const statement = buildProviderExecutionInsertStatement(db, input);
 		expect(
 			sqlite
@@ -201,6 +210,13 @@ describe("immutable provider execution admission", () => {
 			"attempt-key",
 		);
 		expect(stored?.deployment).toBe("custom");
+		expect(stored?.providerKeyId).toBe(input.providerKeyId);
+		expect(() =>
+			assertProviderExecutionMatches(stored!, {
+				...input,
+				providerKeyId: "key/azure-openai-prod",
+			}),
+		).toThrow(/provenance/);
 		expect(() =>
 			assertProviderExecutionMatches(
 				stored!,

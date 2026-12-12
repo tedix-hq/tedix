@@ -2436,6 +2436,10 @@
 		{
 			"name": "20261212010244_models-dev-tool-call/migration.sql",
 			"sha256": "8ab8dfe4c982b49aad3045e2c64c902755b2b4c4f1e8f079a7f5df1210ef7483"
+		},
+		{
+			"name": "20261212055529_provider_key_instance/migration.sql",
+			"sha256": "35b2ec111cefef7163540f3ef0eb3dde8aada1559a11db654df86514a2df1377"
 		}
 	]
 }
