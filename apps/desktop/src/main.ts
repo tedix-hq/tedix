@@ -708,17 +708,15 @@ function updateNow(): Promise<void> {
 			quitSource = "an update";
 			try {
 				await restartToUpdate();
-			} catch (error) {
+				// If the app is still running after a minute, restore the controls
+				// and discard the click just as for a failed copy.
+				await new Promise((done) => setTimeout(done, 60_000).unref());
+				throw new Error("Tedix did not restart. Try again.");
+			} finally {
 				quitSource = before;
 				takeUpdateClick();
 				hideRestarting();
-				throw error;
 			}
-			// The app quits now; the entry keeps saying so until it does. If
-			// it is still running a minute later, the update did not happen.
-			await new Promise((done) => setTimeout(done, 60_000).unref());
-			quitSource = "the Dock or macOS";
-			throw new Error("Tedix did not restart. Try again.");
 		}
 		await applyCommandLineTool(false);
 	});
@@ -1939,9 +1937,27 @@ async function checkForUpdates(
 	if (!problem || readyVersion()) fetchFailure = undefined;
 	else if (failed && check.requestedFrom) fetchFailure ??= problem;
 	publishUpdate();
-	if (failed || check.requestedFrom !== "menu") return void publish();
-	// Chosen from the menu: update at once, or show the result in Settings.
-	if (readyVersion() || cliOffer()) return applyUpdate();
+	if (check.requestedFrom !== "menu" || quitting) return void publish();
+	if (!failed && (readyVersion() || cliOffer())) return applyUpdate();
+	// Setup and local workspaces have no Tedix OS sidebar to show the result.
+	if (cloudWaits() || !mainWindow?.isVisible()) {
+		void publish();
+		if (!problem) {
+			await tell(
+				"Tedix is up to date",
+				`You’re using ${desktopName} ${app.getVersion()}.`,
+			);
+		} else if (failed) {
+			const retry = await tell(
+				"Couldn’t finish checking for updates",
+				problem,
+				["Try again", "Cancel"],
+			);
+			if (retry === 0 && !quitting) return checkForUpdates(true);
+		} else await tell("Update unavailable", problem);
+		return;
+	}
+	if (failed) return void publish();
 	openSettings("this-mac");
 	void publish();
 }
