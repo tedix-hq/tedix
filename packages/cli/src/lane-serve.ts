@@ -209,11 +209,7 @@ import {
 	createLaneStepSender,
 } from "./lane-heartbeat";
 import { inspectLaneRepository } from "./lane-repository-inspection";
-import {
-	childLaneWorker,
-	createLeaseWatch,
-	serveLeaseWatches,
-} from "./lane-leases";
+import { childLaneWorker, createLeaseWatch } from "./lane-leases";
 import { machineToolsIdentity, serveMachineTools } from "./lane-machine-tools";
 import { RunnerThroughput, startRunnerThroughput } from "./runner-throughput";
 import {
@@ -363,11 +359,9 @@ import {
 	serialCalls,
 	READ_BUDGET_MS,
 	READ_CEILING_MS,
-	cli,
 	latestLeaseAttempt,
-	type DispatcherDeps,
-	defaultDeps,
-} from "./lane-dispatcher-deps";
+} from "./lane-dispatch-calls";
+import { type DispatcherDeps, defaultDeps } from "./lane-dispatcher-deps";
 import {
 	MIN_FREE_DISK_BYTES,
 	DEFAULT_LANE_CHECKOUT_CAP_BYTES,
@@ -490,19 +484,6 @@ const STATE_LOG_EVENTS = new Set([
 	"waiting-on-user",
 	"admission-rechecked",
 ]);
-
-export function runLaneLeaseWorker(scope: string[]) {
-	serveLeaseWatches(
-		createLeaseWatch(
-			createLaneHeartbeat(scope),
-			latestLeaseAttempt(scope, laneChildEnv(), cli),
-		),
-		{
-			sendSteps: createLaneStepSender(scope),
-			reportInspection: createLaneInspectionReporter(scope),
-		},
-	);
-}
 
 interface RulesAsset {
 	id: string;

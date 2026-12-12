@@ -204,7 +204,7 @@ export function formatCliError(
 async function main() {
 	if (process.send && process.env[LEASE_WORKER_ENV] === "1") {
 		delete process.env[LEASE_WORKER_ENV];
-		const { runLaneLeaseWorker } = await import("./lane-serve");
+		const { runLaneLeaseWorker } = await import("./lane-lease-worker");
 		runLaneLeaseWorker(process.argv.slice(2));
 		return;
 	}
