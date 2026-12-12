@@ -38,7 +38,8 @@ vi.mock("@/lib/api", () => ({
 	},
 }));
 
-import { ShareControls, type ShareImpact } from "./share-controls";
+import { ShareControls } from "./share-controls";
+import type { ShareImpact } from "./share-status";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

@@ -1,0 +1,493 @@
+import { ShareField } from "./share-field";
+import {
+	effectiveShareRole,
+	LimitAccessForm,
+	limitRoleOptions,
+	LinkCeiling,
+	ROLE_LABEL,
+} from "./share-limit-access";
+import {
+	shareExpiryLabel,
+	type ShareLinkStatus,
+	shareStatus,
+	shareStatusVariant,
+} from "./share-status";
+import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
+import { ClipboardText } from "@/components/kumo/clipboard-text";
+import { DateTimePicker } from "@/components/kumo/date-picker";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/kumo/dropdown-menu";
+import { Input } from "@/components/kumo/input";
+import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { Surface } from "@/components/kumo/surface";
+import { Text } from "@/components/kumo/text";
+import type { CopyState } from "@/hooks/use-copy-text";
+import { useOsFormattingPreferences } from "@/lib/format";
+import { absoluteTime, relativeTime } from "@/lib/time";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import {
+	ArrowsClockwise,
+	CaretRight,
+	DotsThree,
+	LinkSimple,
+	PencilSimple,
+	Prohibit,
+	ShieldCheck,
+} from "@phosphor-icons/react";
+import type {
+	OsShareLink,
+	OsShareResourceType,
+	OsShareRevisionMode,
+	OsShareRole,
+} from "@tedix/api-contract/contracts/os-shares";
+import { useState } from "react";
+
+const STATUS_LABEL: Record<ShareLinkStatus, string> = {
+	active: "Active",
+	off: "Off",
+	expired: "Expired",
+	revoked: "Deleted",
+};
+
+export function revisionModeLabel(mode: OsShareRevisionMode): string {
+	return mode === "pinned" ? "This version" : "Latest version";
+}
+
+/** What a share row asks before a link stops working. */
+export type ShareRevokeConfirmation = { activeSessionCount: number };
+
+/**
+ * One link: what it allows, in one line, and a quiet menu for the rest
+ * (Edit settings, Get a new link, Turn off), each offered only when passed.
+ */
+export function ShareRow(props: {
+	share: OsShareLink;
+	onRevoke?: (shareId: string) => void;
+	/** Change note, expiry or role in place; owners and admins only. */
+	onEditSettings?: (share: OsShareLink) => void;
+	onEdit?: (share: OsShareLink) => void;
+	revoking?: boolean;
+	confirmRevoke?: ShareRevokeConfirmation | null;
+	onConfirmRevoke?: (shareId: string) => void;
+	onCancelRevoke?: () => void;
+	/** This link is open in the edit form below the list. */
+	editing?: boolean;
+	/** Offer "Limit access": lowering the link's ceiling with a reason. */
+	canLimitAccess?: boolean;
+}) {
+	useOsFormattingPreferences();
+	const [limiting, setLimiting] = useState(false);
+	const status = shareStatus(props.share);
+	const active = status === "active";
+	const confirm = props.confirmRevoke;
+	const canLimit =
+		props.canLimitAccess === true &&
+		active &&
+		limitRoleOptions(props.share).length > 1;
+	const hasMenu =
+		active &&
+		(props.onEditSettings || props.onEdit || props.onRevoke || canLimit);
+	return (
+		<li className="grid gap-2 py-2" data-share-row>
+			<div className="flex min-h-9 items-center gap-2">
+				<LinkSimple size={14} className="shrink-0 text-kumo-subtle" />
+				<div className="grid min-w-0 flex-1 gap-0.5">
+					<Text
+						as="span"
+						role="body"
+						tone={active ? "strong" : "secondary"}
+						className="m-0 truncate"
+					>
+						{props.share.note || "Link"}
+						{props.editing ? " · editing below" : ""}
+					</Text>
+					<Text
+						as="span"
+						role="label"
+						tone="secondary"
+						className="m-0 truncate"
+						title={`Created ${absoluteTime(props.share.createdAt)}`}
+					>
+						{ROLE_LABEL[effectiveShareRole(props.share)]} ·{" "}
+						{revisionModeLabel(props.share.revisionMode).toLowerCase()} ·{" "}
+						{shareExpiryLabel(props.share)} · created{" "}
+						{relativeTime(props.share.createdAt)}
+					</Text>
+				</div>
+				{active ? null : (
+					<Badge variant={shareStatusVariant(status)}>
+						{STATUS_LABEL[status]}
+					</Badge>
+				)}
+				{hasMenu ? (
+					<DropdownMenu>
+						<DropdownMenuTrigger
+							render={
+								<Button
+									variant="ghost"
+									size="icon-sm"
+									aria-label={`Options for ${props.share.note || "link"}`}
+									disabled={props.revoking}
+								/>
+							}
+						>
+							<DotsThree size={16} weight="bold" />
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end">
+							{props.onEditSettings ? (
+								<DropdownMenuItem
+									onClick={() => props.onEditSettings?.(props.share)}
+								>
+									<PencilSimple size={14} /> Edit settings
+								</DropdownMenuItem>
+							) : null}
+							{canLimit ? (
+								<DropdownMenuItem onClick={() => setLimiting(true)}>
+									<ShieldCheck size={14} /> Limit access
+								</DropdownMenuItem>
+							) : null}
+							{props.onEdit ? (
+								<DropdownMenuItem onClick={() => props.onEdit?.(props.share)}>
+									<ArrowsClockwise size={14} /> Get a new link
+								</DropdownMenuItem>
+							) : null}
+							{props.onRevoke ? (
+								<DropdownMenuItem
+									variant="destructive"
+									onClick={() => props.onRevoke?.(props.share.id)}
+								>
+									<Prohibit size={14} /> Turn off
+								</DropdownMenuItem>
+							) : null}
+						</DropdownMenuContent>
+					</DropdownMenu>
+				) : null}
+			</div>
+			<LinkCeiling share={props.share} className="m-0 pl-6" />
+			{limiting && canLimit ? (
+				<LimitAccessForm
+					share={props.share}
+					onDone={() => setLimiting(false)}
+				/>
+			) : null}
+			{active && confirm && (
+				<Alert variant="warning">
+					<Prohibit aria-hidden />
+					<AlertTitle>Turn off this link?</AlertTitle>
+					<AlertDescription className="space-y-3">
+						<p>
+							It stops working right away.{" "}
+							{confirm.activeSessionCount === 0
+								? "Nobody has it open now."
+								: `${confirm.activeSessionCount} ${
+										confirm.activeSessionCount === 1
+											? "person has"
+											: "people have"
+									} it open now and will lose access.`}{" "}
+							You can make a new link any time.
+						</p>
+						<div className="flex flex-wrap gap-2">
+							<Button
+								size="sm"
+								variant="destructive"
+								disabled={props.revoking}
+								onClick={() => props.onConfirmRevoke?.(props.share.id)}
+							>
+								Turn off link
+							</Button>
+							<Button size="sm" variant="ghost" onClick={props.onCancelRevoke}>
+								Keep link
+							</Button>
+						</div>
+					</AlertDescription>
+				</Alert>
+			)}
+		</li>
+	);
+}
+
+const COPY_FAILED_TEXT =
+	"Couldn't copy the link. Select it and copy it yourself.";
+
+/**
+ * Announces a copy to screen readers and shows the failure to everyone. The
+ * button already reads "Copied", so success stays hidden unless asked for.
+ */
+export function LinkCopyStatus(props: {
+	state: CopyState;
+	showCopied?: boolean;
+}) {
+	const failed = props.state === "failed";
+	const visible = failed || (props.showCopied && props.state === "copied");
+	return (
+		<Text
+			as="span"
+			role="label"
+			tone={failed ? "error" : "secondary"}
+			className={visible ? "m-0 block" : "sr-only"}
+			aria-live="polite"
+			data-link-copy-status={props.state}
+		>
+			{failed
+				? COPY_FAILED_TEXT
+				: props.state === "copied"
+					? "Link copied"
+					: ""}
+		</Text>
+	);
+}
+
+/** A link's address, shown right where the link was made. */
+export function FreshLink(props: {
+	url: string;
+	title?: string;
+	note?: string;
+	onDismiss?: () => void;
+}) {
+	return (
+		<Surface className="grid gap-2 p-3" data-share-new-link>
+			<Text as="span" role="label" tone="strong" className="m-0">
+				{props.title ?? "Your link is ready"}
+			</Text>
+			<div className="min-w-0" data-share-url>
+				<ClipboardText
+					size="sm"
+					text={props.url}
+					labels={{ copyAction: "Copy link" }}
+					className="min-w-0 max-w-full"
+				/>
+			</div>
+			{props.onDismiss ? (
+				<div className="flex flex-wrap items-center gap-2">
+					<Button variant="ghost" size="sm" onClick={props.onDismiss}>
+						Done
+					</Button>
+				</div>
+			) : null}
+			{props.note ? (
+				<Text role="label" tone="secondary" className="m-0">
+					{props.note}
+				</Text>
+			) : null}
+		</Surface>
+	);
+}
+
+/**
+ * Whether the people invited to an app may change its files or only look.
+ * Narrowing to view takes effect on their next save.
+ */
+export function InvitedRole(props: {
+	role: "use" | "edit";
+	noun: string;
+	pending: boolean;
+	onChange: (role: "use" | "edit") => void;
+}) {
+	return (
+		<ShareField
+			as="div"
+			label="Invited people can"
+			hint={
+				props.role === "edit"
+					? `They can change this ${props.noun}'s files after confirming their email. Each change is saved under the link they used.`
+					: `They can open this ${props.noun} but not change its files.`
+			}
+		>
+			<div data-share-invited-role={props.role}>
+				<SegmentedControl
+					ariaLabel="What invited people can do"
+					fill
+					value={props.role}
+					onValueChange={(role) => {
+						if (role !== props.role && !props.pending) props.onChange(role);
+					}}
+					options={[
+						{ value: "use", label: "View" },
+						{ value: "edit", label: "Edit" },
+					]}
+				/>
+			</div>
+		</ShareField>
+	);
+}
+
+/** The settings one link carries; the same form makes and changes a link. */
+export type LinkSettings = {
+	role: OsShareRole;
+	revisionMode: OsShareRevisionMode;
+	note: string;
+	expiresAt: Date | null;
+};
+
+export function LinkForm(props: {
+	resourceType: OsShareResourceType;
+	noun: string;
+	initial: LinkSettings;
+	cannotPinRevision: boolean;
+	/** The link changed in place: same address, so the version it shows stays. */
+	editing: OsShareLink | null;
+	pending: boolean;
+	onSubmit: (settings: LinkSettings) => void;
+	onCancel?: () => void;
+}) {
+	const [settings, setSettings] = useState<LinkSettings>(props.initial);
+	const set = (patch: Partial<LinkSettings>) =>
+		setSettings((current) => ({ ...current, ...patch }));
+	const cannotPin = props.cannotPinRevision;
+	return (
+		<Surface className="grid gap-4 p-3" data-share-form>
+			<Text as="h3" role="label" tone="strong" className="m-0">
+				{props.editing
+					? `Settings for “${props.editing.note || "Link"}”`
+					: "New link with options"}
+			</Text>
+			{props.resourceType !== "output" && (
+				<ShareField as="div" label="People with the link can">
+					<SegmentedControl
+						ariaLabel="Share access role"
+						fill
+						value={settings.role as "use" | "edit" | "build"}
+						onValueChange={(role) => set({ role })}
+						options={[
+							{ value: "use", label: "Use" },
+							// Editing is for people the link names, one app at a time.
+							...(props.resourceType === "gadget" &&
+							props.editing?.access === "invited"
+								? [{ value: "edit" as const, label: "Edit" }]
+								: []),
+							{ value: "build", label: "Build" },
+						]}
+					/>
+				</ShareField>
+			)}
+			{props.editing ? null : (
+				<ShareField
+					as="div"
+					label="Link shows"
+					hint={
+						cannotPin
+							? `Save this ${props.noun} first to share a fixed version.`
+							: undefined
+					}
+				>
+					<SegmentedControl
+						ariaLabel="Share revision behavior"
+						fill
+						value={settings.revisionMode}
+						onValueChange={(revisionMode) => set({ revisionMode })}
+						options={
+							cannotPin
+								? [{ value: "living", label: "Latest version" }]
+								: [
+										{ value: "living", label: "Latest version" },
+										{ value: "pinned", label: "This version" },
+									]
+						}
+					/>
+				</ShareField>
+			)}
+			<ShareField label="Note (optional)">
+				<Input
+					value={settings.note}
+					onChange={(event) => set({ note: event.target.value })}
+					aria-label="Share note"
+					maxLength={240}
+					placeholder="For example: for the team to review"
+				/>
+			</ShareField>
+			{/* A composite control has no single labellable input, so this is a
+			    described group rather than an implicit <label>. */}
+			<ShareField as="div" label="Expires (optional)">
+				<DateTimePicker
+					aria-label="Link expiry"
+					value={settings.expiresAt}
+					onChange={(expiresAt) => set({ expiresAt })}
+					min={new Date()}
+					placeholder="Never"
+				/>
+			</ShareField>
+			{props.editing ? (
+				<Text role="label" tone="secondary" className="m-0">
+					The link stays the same; people who have it see the new settings.
+				</Text>
+			) : null}
+			<div className="flex flex-wrap gap-2">
+				<Button
+					className="flex-1 justify-center"
+					loading={props.pending}
+					disabled={
+						props.pending || (settings.revisionMode === "pinned" && cannotPin)
+					}
+					onClick={() => props.onSubmit(settings)}
+				>
+					{props.editing ? (
+						"Save"
+					) : (
+						<>
+							<LinkSimple size={14} /> Create link
+						</>
+					)}
+				</Button>
+				{props.onCancel && (
+					<Button variant="ghost" onClick={props.onCancel}>
+						Cancel
+					</Button>
+				)}
+			</div>
+		</Surface>
+	);
+}
+
+/** Review rounds live in the app's Review tab; Share only points there. */
+export function ReviewEntry(props: { onOpen: () => void }) {
+	const context = useOsOperationalContext();
+	// The API lets only the organization owner send a round.
+	if (context.data?.authority.role !== "owner") return null;
+	return (
+		<div className="border-kumo-line border-t pt-2">
+			<Button
+				variant="ghost"
+				size="sm"
+				className="-mx-2 justify-start"
+				onClick={props.onOpen}
+				data-share-review-entry
+			>
+				Ask people to review items
+				<CaretRight size={12} aria-hidden />
+			</Button>
+		</div>
+	);
+}
+
+/** The link's permanent address, always on show, with a copy button. */
+export function PermanentUrl(props: { url: string; off?: boolean }) {
+	if (props.off)
+		return (
+			<Text
+				as="code"
+				role="label"
+				tone="secondary"
+				className="m-0 min-w-0 select-all truncate rounded-md bg-kumo-recessed px-2 py-1.5 font-mono line-through"
+				data-share-permanent-url
+				data-share-url
+			>
+				{props.url}
+			</Text>
+		);
+	return (
+		<div className="min-w-0" data-share-permanent-url data-share-url>
+			<ClipboardText
+				size="sm"
+				text={props.url}
+				labels={{ copyAction: "Copy link" }}
+				className="min-w-0 max-w-full"
+			/>
+		</div>
+	);
+}

@@ -7,7 +7,8 @@ import type {
 import type { OsCollaborator } from "@tedix/api-contract/schemas/os-collaborators";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
-import { ShareLinksPanel, shareStatus } from "@/components/share-controls";
+import { ShareLinksPanel } from "@/components/share-links-panel";
+import { shareStatus } from "@/components/share-status";
 import {
 	canvasGadgetDetailQueryOptions,
 	osSharesQueryOptions,

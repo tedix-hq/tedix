@@ -1,0 +1,232 @@
+import {
+	ImpactSentences,
+	UndoNotice,
+	useUndoOffer,
+} from "./share-change-feedback";
+import { shareErrorText, type ShareImpact } from "./share-status";
+import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
+import { Input } from "@/components/kumo/input";
+import { Text } from "@/components/kumo/text";
+import { osApi } from "@/lib/api";
+import { shareInviteesQueryOptions } from "@/lib/os-query-options";
+import { formatDateTime } from "@/lib/time";
+import { Prohibit } from "@phosphor-icons/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+
+/** One invited person about to be removed, with what that does. */
+type InviteeRemoval = {
+	inviteeId: string;
+	email: string | null;
+	label: string;
+	impact: ShareImpact;
+};
+
+/** Who may open an "Only people you invite" link. */
+export function InviteList(props: {
+	shareId: string;
+	noun: string;
+	organization: string;
+}) {
+	const queryClient = useQueryClient();
+	const inviteesQuery = shareInviteesQueryOptions(props.shareId);
+	const invitees = useQuery(inviteesQuery);
+	const [email, setEmail] = useState("");
+	const refresh = () =>
+		queryClient.invalidateQueries({ queryKey: inviteesQuery.queryKey });
+	const undo = useUndoOffer(() => void refresh());
+	/** The person about to be removed, with what the server says it does. */
+	const [removal, setRemoval] = useState<InviteeRemoval | null>(null);
+	const previewRemoval = useMutation({
+		mutationFn: async (
+			invitee: Omit<InviteeRemoval, "impact">,
+		): Promise<InviteeRemoval> => ({
+			...invitee,
+			impact: await osApi.osShares.shares.previewChange({
+				shareId: props.shareId,
+				change: { kind: "removeInvitee", inviteeId: invitee.inviteeId },
+			}),
+		}),
+		onSuccess: setRemoval,
+	});
+	const add = useMutation({
+		mutationFn: () =>
+			osApi.osShares.shares.invitees.add({
+				shareId: props.shareId,
+				email: email.trim(),
+			}),
+		onSuccess: () => setEmail(""),
+		onSettled: () => void refresh(),
+	});
+	const remove = useMutation({
+		mutationFn: (target: InviteeRemoval) =>
+			osApi.osShares.shares.invitees.remove({
+				shareId: props.shareId,
+				inviteeId: target.inviteeId,
+			}),
+		onSuccess: (_result, target) => {
+			setRemoval(null);
+			const removedEmail = target.email;
+			// Adding the same address back restores exactly what was removed.
+			undo.show(
+				removedEmail
+					? {
+							text: `Removed ${target.label}.`,
+							run: () =>
+								osApi.osShares.shares.invitees.add({
+									shareId: props.shareId,
+									email: removedEmail,
+								}),
+						}
+					: null,
+			);
+		},
+		onSettled: () => void refresh(),
+	});
+	const items = invitees.data?.items ?? [];
+	return (
+		<section
+			className="grid gap-2"
+			aria-label="Invited people"
+			data-share-invitees
+		>
+			<Text as="h3" role="label" tone="strong" className="m-0">
+				Invited people
+			</Text>
+			<Text as="p" tone="secondary" className="m-0">
+				Invitees need no account. They enter a code sent to their email.
+			</Text>
+			<form
+				className="flex gap-2"
+				onSubmit={(event) => {
+					event.preventDefault();
+					if (email.trim()) add.mutate();
+				}}
+			>
+				<Input
+					aria-label="Email address to invite"
+					type="email"
+					autoComplete="off"
+					placeholder="name@company.com"
+					value={email}
+					onChange={(event) => setEmail(event.target.value)}
+					className="min-w-0 flex-1"
+				/>
+				<Button
+					type="submit"
+					variant="secondary"
+					loading={add.isPending}
+					disabled={!email.trim() || add.isPending}
+				>
+					Add
+				</Button>
+			</form>
+			{add.isError ? (
+				<Text role="label" tone="error" className="m-0" aria-live="polite">
+					{shareErrorText(add.error, "Couldn't add that person.")}
+				</Text>
+			) : null}
+			{invitees.isSuccess && items.length === 0 ? (
+				<Text role="label" tone="secondary" className="m-0">
+					Nobody yet. Add the people who should open this link.
+				</Text>
+			) : null}
+			{items.length > 0 ? (
+				<ul className="m-0 grid list-none divide-y divide-kumo-line p-0">
+					{items.map((invitee) => {
+						const label = invitee.name ?? invitee.email ?? "Someone";
+						return (
+							<li
+								key={invitee.id}
+								className="flex min-h-10 items-center gap-2"
+								data-share-invitee={invitee.id}
+							>
+								<Text
+									as="span"
+									role="body"
+									className="m-0 min-w-0 flex-1 truncate"
+								>
+									{label}
+								</Text>
+								<Button
+									variant="ghost"
+									size="sm"
+									aria-label={`Remove ${label}`}
+									disabled={remove.isPending || previewRemoval.isPending}
+									onClick={() =>
+										previewRemoval.mutate({
+											inviteeId: invitee.id,
+											email: invitee.email,
+											label,
+										})
+									}
+								>
+									Remove
+								</Button>
+							</li>
+						);
+					})}
+				</ul>
+			) : null}
+			{invitees.data?.opens?.length ? (
+				<div className="grid gap-1" aria-label="Link opens">
+					<Text as="h3" role="label">
+						Opened by
+					</Text>
+					{invitees.data.opens.map((open, index) => (
+						<Text
+							as="p"
+							key={`${open.email}-${open.openedAt}-${index}`}
+							className="m-0"
+						>
+							{open.email} ·{" "}
+							<time dateTime={open.openedAt}>
+								{formatDateTime(new Date(open.openedAt))}
+							</time>
+						</Text>
+					))}
+				</div>
+			) : null}
+			{removal ? (
+				<Alert variant="warning" data-share-remove-invitee>
+					<Prohibit aria-hidden />
+					<AlertTitle>Remove {removal.label}?</AlertTitle>
+					<AlertDescription className="space-y-3">
+						<ImpactSentences
+							impact={removal.impact}
+							noun={props.noun}
+							organization={props.organization}
+						/>
+						<div className="flex flex-wrap gap-2">
+							<Button
+								size="sm"
+								variant="destructive"
+								loading={remove.isPending}
+								onClick={() => remove.mutate(removal)}
+							>
+								Remove
+							</Button>
+							<Button
+								size="sm"
+								variant="ghost"
+								onClick={() => setRemoval(null)}
+							>
+								Keep
+							</Button>
+						</div>
+					</AlertDescription>
+				</Alert>
+			) : null}
+			<UndoNotice undo={undo} />
+			{remove.isError || previewRemoval.isError ? (
+				<Text role="label" tone="error" className="m-0" aria-live="polite">
+					{shareErrorText(
+						remove.error ?? previewRemoval.error,
+						"Couldn't remove that person.",
+					)}
+				</Text>
+			) : null}
+		</section>
+	);
+}

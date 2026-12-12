@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CreateReviewBatch } from "@/components/create-review-batch";
 import { ReviewFeedbackSummary } from "@/components/review-feedback-summary";
 import { Text } from "@/components/kumo/text";
-import { shareStatus } from "@/components/share-controls";
+import { shareStatus } from "@/components/share-status";
 import { osSharesQueryOptions } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 

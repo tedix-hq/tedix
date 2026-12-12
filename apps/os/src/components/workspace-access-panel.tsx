@@ -43,16 +43,18 @@ import {
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import {
-	FreshLink,
 	LimitAccessForm,
 	limitRoleOptions,
-	LinkCopyStatus,
 	LinkCeiling,
-	PermanentUrl,
-	shareStatus,
 	useCanLimitLinks,
-	workspaceGuestLimitsText,
-} from "@/components/share-controls";
+} from "@/components/share-limit-access";
+import {
+	FreshLink,
+	LinkCopyStatus,
+	PermanentUrl,
+} from "@/components/share-link-form";
+import { workspaceGuestLimitsText } from "@/components/share-links-panel";
+import { shareStatus } from "@/components/share-status";
 import {
 	InvitePeopleField,
 	useInviteSuggestions,
