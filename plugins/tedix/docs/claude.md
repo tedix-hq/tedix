@@ -27,7 +27,7 @@ carry out authorized steps and ask a clear question only when it needs your inpu
 
 | Setup                     | Use                                             | What you get                                                                                |
 | ------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Online Claude chat        | Online plugin or remote connector               | Tedix tools and shared skills without installing the CLI.                                   |
+| Online Claude chat        | Online plugin or remote connector               | A connector supplies tools. Install the plugin for shared skills.                           |
 | Online Cowork             | Online plugin and remote connector              | Tedix context and durable results from your Cowork task.                                    |
 | Local Tedix + Claude Code | Local package with an explicit loopback gateway | Your local Tedix data and tools; no automatic fallback to Tedix Cloud.                      |
 | Hybrid Code or Cowork     | Local package with the remote connector         | Shared Tedix organization context plus optional context hooks in the execution environment. |

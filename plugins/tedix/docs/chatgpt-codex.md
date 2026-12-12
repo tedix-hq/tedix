@@ -103,9 +103,14 @@ is a team distribution path, not publication to the universal plugin directory.
 
 ### ChatGPT on the web
 
-The public Tedix marketplace package must pass review and be published before
-people can install it from the public directory. A personal development plugin
-is a separate installation and does not update when a marketplace draft changes.
+If your workspace allows custom MCP servers, you can
+[connect Tedix in ChatGPT](https://docs.tedix.dev/learning-paths/first-plugin#chatgpt-on-the-web).
+This gives your workspace a connection to Tedix tools. The packaged
+skills require the plugin. A listing in the public directory requires
+separate review and publication.
+
+A personal development plugin is a separate installation. Marketplace
+draft changes do not update it.
 
 For an existing personal Tedix plugin, build the development variant described
 in the [plugin README](../README.md#cloud-package-and-first-use), using that
@@ -122,14 +127,14 @@ the shared [`skills/`](../skills/) directory and the bundled
 extension explicitly reference [`../config/host-hooks.json`](../config/host-hooks.json).
 Codex runs those hooks only after you trust them in
 `/hooks`. `.mcp.json` declares only the server type and URL. The connection targets
-`https://connect.mcp.tedix.dev/mcp` and offers the same optional permissions as
-ordinary `tedix login`: Tedix feature reads, changes and administration, plus
-connected app reads, changes and destructive actions. Browser consent starts
-with reads selected. Additional access requires your explicit selection.
-Neither connection file lists scopes; the server offers them during consent.
-The portable cloud package uses its remote HTTPS MCP connection and the host's
-OAuth flow. Compare actual requested scopes in the consent screen; packaging
-alone does not prove matching grants.
+`https://connect.mcp.tedix.dev/mcp`. A new connection starts on **Minimal**
+for account and directory access. To read tasks, choose **Read only** and
+check that the request includes Work access. To delegate tasks or save
+results, review **Run tasks**. Check the
+[permissions and organizations](https://docs.tedix.dev/learning-paths/first-plugin#2-sign-in-and-choose-your-organization)
+in the browser before authorizing. The connection files do not set these
+permissions.
+
 Provider grants, organization membership and Work admission remain enforced.
 
 ## Authorize the connection
@@ -166,12 +171,13 @@ agent Work execution authority by themselves.
 
 ## Check first use
 
-In a new Codex or ChatGPT Work chat with the plugin enabled, ask: “Use
-`tedix-connect` to check my Tedix organization and read Work Item
-`<existing-id>`. Report the credential kind, relevant scopes, exact read tool,
-and result; do not change the item.” This checks skill activation and one
-bounded authorized call. A successful tool listing alone is insufficient.
-Use an existing Work Item that the signed-in owner is allowed to read.
+In a new Codex or ChatGPT Work chat with the plugin enabled, ask
+“Use `tedix-connect` to check which Tedix account and organizations this
+connection can see. Do not start a task.”
+
+If you granted Work access, try “Read Tedix Work Item `<existing-id>`
+and report its title and status without changing it.” Supply the ID
+of a task you can read. Check the result against the task in Tedix OS.
 
 After the connection check, ask “Find the Tedix Work relevant to this task” or
 “Was this Tedix change shipped?” to exercise `tedix-session-guide`. An exact

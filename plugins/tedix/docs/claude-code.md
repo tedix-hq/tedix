@@ -65,15 +65,15 @@ already open before installation can load the new plugin with
 
 ## Connect
 
-In Claude Code, open `/mcp`, select the plugin's Tedix server, and complete
-the browser OAuth flow. Select the Tedix organization in the Connect consent
-flow. The plugin offers the same optional permissions as ordinary `tedix login`:
-Tedix feature reads, changes and administration, plus connected app reads,
-changes and destructive actions. Browser consent starts with reads selected.
-Choose additional access explicitly and review the organizations before approving.
-The checked-in `.mcp.json` declares only the server type and URL; the server
-offers the permissions during consent. Compare the actual scopes in the host
-consent screen.
+In Claude Code, open `/mcp`, select the plugin's Tedix server and sign
+in through your browser. A new connection starts on **Minimal**, which
+lets Claude identify your account and find your organizations and workspaces.
+To look up a task, choose **Read only** and check for Work access. To
+delegate a task, review **Run tasks**. Check the
+[permissions and organizations](https://docs.tedix.dev/learning-paths/first-plugin#2-sign-in-and-choose-your-organization)
+before approving. The checked-in `.mcp.json` declares only the server type
+and URL.
+
 Updating the plugin does not change an existing grant. Reconnect to review
 new choices. Provider grants and organization policy remain enforced.
 The bundled server points to Tedix Connect, which serves tools from the
@@ -82,21 +82,11 @@ Connect does not serve static app tools or catalog resources; use the selected
 organization's CLI workspace when those capabilities are needed. Never paste
 an access token into the plugin configuration or chat.
 
-For local Tedix work, also install the [Tedix CLI](https://docs.tedix.dev/cli)
-and check its own login:
-
-```sh
-tedix auth status
-tedix login <organization-slug>
-tedix -w <cli-workspace> auth status
-```
-
-The CLI and Claude Code's MCP connection have separate credentials. Bare
-`tedix login` also supports a multi-organization Connect grant; the command
-above creates a tenant-bound CLI workspace. Use the workspace name reported by
-`tedix auth status` with `-w` for direct calls instead of changing the saved
-default. A plugin installation, an OAuth screen, and an MCP tool listing do
-not prove that a particular Tedix operation is authorized.
+If you need local hooks, [set up the CLI](https://docs.tedix.dev/learning-paths/first-connection)
+separately. The CLI and Claude Code have separate sign-ins. Use
+`tedix login` for a Connect profile with one or more organizations or
+`tedix login ORG_SLUG` for a direct connection. Run
+`tedix -w CLI_PROFILE auth status` with the profile name printed at sign-in.
 
 ## Check first use
 
@@ -107,9 +97,10 @@ connection; they do not require plugin-prefixed names. The CLI's Claude check
 accepts either connection and reports the Tedix account it actually read.
 Check that account and organization before relying on the result.
 
-Start a new Claude Code session and invoke `/tedix:tedix-connect`. Ask it to
-verify the selected workspace, credential kind, scopes, and one bounded,
-read-only call for your task. The other packaged skills are
+Start a new Claude Code session and invoke `/tedix:tedix-connect`. Ask
+which account and organizations the connection can see. If you also
+granted Work access, ask Claude to read a specific task without changing
+it. The other packaged skills are
 `/tedix:tedix-resume-work` for an existing Work Item and
 `/tedix:tedix-workspace-output` for a Workspace Output. Claude can also load
 them when their descriptions match your request.

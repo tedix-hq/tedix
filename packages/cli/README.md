@@ -1,21 +1,48 @@
 # @tedix/cli
 
-The `tedix` command: a small program installed on your machine for working
-with Tedix from the command line. Public beta; see
-[Release status](../../docs/public/release-status.md).
+Use `tedix` to check your team's tasks, ask an agent for help and review
+requests for approval from a terminal. The CLI is a public beta. Tedix
+Cloud [requires an invitation](../../docs/public/release-status.md).
+
+## Quick start
+
+Install on macOS or Linux.
+
+```sh
+curl -fsSL https://downloads.tedix.dev/install.sh | sh
+```
+
+Open a new terminal and sign in yourself.
+
+```sh
+tedix --version
+tedix login
+```
+
+A new connection starts on **Minimal**, which covers sign-in and the
+organization and workspace directory. Choose **Read only** to look up
+tasks if Work access is listed. Review the additional permissions under
+**Run tasks** before asking an agent to act. Select your organizations
+and confirm the request in your browser.
+
+Use the profile name printed at sign-in in place of `CLI_PROFILE`.
+
+```sh
+tedix -w CLI_PROFILE auth status
+tedix -w CLI_PROFILE orgs
+```
+
+Check the saved account and permissions, then look for the check mark
+beside your organization. These checks do not start an AI task.
+If several organizations share a Connect profile, add
+`--organization ORG_SLUG` to commands for a specific organization.
 
 ## What you can do with it
 
-Hand off the work. Tedix brings back only the decisions that need you, and
-handles the rest. The `tedix` command gives you that from a terminal:
-
-- ask a question or hand off a task, and see the answer with its record;
-- see what is in progress and approve or reject what is waiting for you;
-- list, create and pick up tasks on your team's shared list (Work);
-- add the Tedix plugin to Claude Code and Codex, so they know your context.
-
-Using it with Tedix Cloud needs an invitation; see
-[Release status](../../docs/public/release-status.md).
+- [Verify a live connection](../../docs/public/learning-paths/first-connection.md#4-make-one-read-only-live-call)
+- [Give a tedi a task and check the result](../../docs/public/learning-paths/first-worker.md#in-a-terminal)
+- [Set up Codex or Claude Code](../../docs/public/cli.md#set-up-codex-and-claude-code)
+- [See commands and update options](#usage)
 
 ## Runner model menus
 
@@ -167,34 +194,18 @@ OpenCode and passes it through the child's environment. An existing
 set that environment variable before starting the runner. The runner does not
 write the token to OpenCode's configuration or change its provider address.
 
-## Quick start
-
-```sh
-curl -fsSL https://downloads.tedix.dev/install.sh | sh
-tedix login
-tedix ask "What is in progress today?"
-tedix status
-tedix --help
-```
-
-`tedix setup agents` adds the plugin to Claude Code and Codex after showing
-you what it will change. Details for each command are in
-[Usage](#usage) and the sections below.
-
 ## Overview
 
-`@tedix/cli` is a Bun/Node CLI, not a Worker package. It runs on your machine
-and talks to your organization's MCP Gateway
-(`{workspace}-unified.mcp.tedix.dev/mcp`). It exists so people and coding
-harnesses can drive the same Home conversation surface that Tedix OS exposes in
-the browser (`ask`, run inspection, approvals, delegation) without a browser
-session.
+The CLI runs on your computer. By default, `tedix login` connects to
+Tedix Connect. A single saved profile can cover several organizations.
+A direct login with `tedix login ORG_SLUG` uses that organization's own
+gateway. The [first connection guide](../../docs/public/learning-paths/first-connection.md)
+shows how to check both kinds of profile.
 
-The package ships a single `tedix` bin (`src/index.ts`) that supports both a
-one-shot command mode (`tedix ask "..."`, `tedix status`, `tedix approve
-<runId>`) and a full ink-based REPL (`tedix` / `tedix chat` with no args)
-with slash-command completion, multiline composition, live activity panels,
-and durable answer settlement.
+The package ships one command, `tedix` (`src/index.ts`). Run a single
+command such as `tedix status`, or start an interactive session with
+`tedix` or `tedix chat` for multiline input, command suggestions and
+progress updates.
 
 ## MCP connection or CLI?
 
@@ -359,15 +370,11 @@ the exact unsupported requirement when a compatible CLI workflow is needed.
   see the [public agent guide](../../docs/public/agent-guide.md)
   for the supported operator surface.
 - **Multi-workspace auth** (`workspace-resolver.ts`, `credential-store.ts`,
-  `oauth-provider.ts`, `oauth-loopback.ts`) — `tedix login` opens the
-  authenticated `os.tedix.dev` organization picker, resolves the selected
-  public gateway without an existing grant, then runs the MCP SDK OAuth
-  provider's discovery/PKCE flow and persists the grant under a
-  named workspace in `~/.tedix/credentials.json` (override with
-  `TEDIX_CONFIG_DIR`). Every gateway is discovered via RFC 9728 + RFC 8414 at
-  login time — including the default Tedix Unified gateway — so the requested
-  scopes always match what the gateway currently advertises rather than a
-  hardcoded list. Every Tedix-hosted gateway uses the verified CIMD client at
+  `oauth-provider.ts`, `oauth-loopback.ts`) — the CLI discovers the gateway's
+  OAuth configuration and uses PKCE. It saves the grant in a named profile
+  under `~/.tedix/credentials.json` (override with `TEDIX_CONFIG_DIR`).
+  Connect checks the selected organization for each request. Tedix-hosted
+  gateways use the verified CIMD client at
   `https://os.tedix.dev/.well-known/oauth-client/tedix-cli.json`; third-party
   gateways retain SDK-managed dynamic registration as a compatibility path.
   Before each command, a stored session that is expired or within 120 seconds
@@ -533,7 +540,7 @@ tedix factory status docs-accuracy --limit 7   # recent runs and what each deliv
 Re-running `create` with the same slug changes nothing. When you are signed in
 as a human, the lane is activated; when an agent credential runs it, the lane
 stays a draft, and the printed next steps give the proof run and activation.
-See [Build a factory](../../docs/public/factory-agent-guide.md#build-a-factory).
+See [Preview and build a factory](../../docs/public/factory-agent-guide.md#create-preview-approve-then-build).
 
 ## Related
 

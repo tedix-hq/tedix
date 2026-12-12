@@ -1,38 +1,32 @@
 # Tedix plugin
 
-Add Tedix to the AI assistant you already use. Once you sign in, Claude,
-Codex, ChatGPT, Devin or OpenCode can see the work your team has handed off, pick
-up your company's context and preferences, hand a task to a tedi, and save
-results where your colleagues can find them. Installing the plugin gives the
-assistant a connection, not power: it can only do what you allow after you
-sign in.
-
-You need Tedix Cloud access, which is an invited beta. The five-minute
-walkthrough for people is
-<https://docs.tedix.dev/learning-paths/first-plugin>.
+Connect your AI app to Tedix Cloud to look up a project, delegate a task
+or save a result for your team. You need a Cloud invitation. You choose
+the organizations and permissions when you sign in.
 
 ## Use it
 
-- Devin CLI, Desktop and cloud: `devin plugins install tedix-hq/tedix-plugins -y`.
-  See the [Devin guide](docs/devin.md) for MCP connection, local hooks and
-  organization installation. Devin OAuth configuration is pending the CIMD lane.
-- Claude chat and Cowork: add a custom connector named **Tedix** with the URL
-  `https://connect.mcp.tedix.dev/mcp`, then sign in.
-- Claude Code: `claude plugin marketplace add tedix-hq/tedix-plugins`, then
-  `claude plugin install tedix@tedix-plugins --scope user`, then sign in via `/mcp`.
-- Codex and the ChatGPT desktop app: `codex features enable mcp_2026_07_28`,
-  `codex plugin marketplace add tedix-hq/tedix-plugins`,
-  `codex plugin add tedix@tedix-plugins`, then `codex mcp login tedix`; in the
-  ChatGPT desktop app, enable **tedix** in the Plugins Directory.
-- OpenCode 1 and 2 (including the desktop app): add the directory
+Follow the [setup guide for your app](https://docs.tedix.dev/learning-paths/first-plugin)
+or use the [published marketplace](https://github.com/tedix-hq/tedix-plugins).
+To check your connection, ask “Which Tedix account and organizations can
+you see? Do not start a task.”
+
+- **Claude chat and Cowork.** Add a custom connector named **Tedix** with
+  the URL `https://connect.mcp.tedix.dev/mcp`, then sign in.
+- **Claude Code.** [Install the plugin](docs/claude-code.md#install) and
+  sign in through `/mcp`.
+- **Codex and ChatGPT.** Follow the [installation guide](docs/chatgpt-codex.md)
+  to enable the required protocol, install the plugin and sign in. For
+  ChatGPT on the web, [check your workspace's connection options](docs/chatgpt-codex.md#chatgpt-on-the-web).
+- **Devin CLI, Desktop and cloud.** Run
+  `devin plugins install tedix-hq/tedix-plugins -y`.
+  [Check Devin setup](docs/devin.md) for connection and local hook details.
+  Browser sign-in for Devin is still unverified.
+- **OpenCode 1 and 2, including the desktop app.** Add the directory
   `<checkout>/plugins/tedix/.opencode-plugin` to the `plugin` list in
   `~/.config/opencode/opencode.json`, restart, then run
-  `opencode mcp auth tedix`. See the [OpenCode guide](docs/opencode.md) for
-  what its hooks cover and what is not available yet.
-
-The human walkthrough is at
-<https://docs.tedix.dev/learning-paths/first-plugin>; the published plugin and
-marketplace is <https://github.com/tedix-hq/tedix-plugins>.
+  `opencode mcp auth tedix`. See the [OpenCode guide](docs/opencode.md)
+  for hook support and limits.
 
 ## Cloud package and first use
 
@@ -163,14 +157,16 @@ The host skill format follows the
 
 ## Use Tedix without the CLI
 
-Connect the plugin through the host's OAuth flow, select your organizations,
-and start with the task you want done. The native connection and bundled skills
-support Work reads, scoped read tools, and restricted tedi turns without
-a local CLI, subject to the actual grant and organization policy. The repository
-connection offers the shared human Connect permission catalog, with reads selected
-initially in browser consent. Writes and destructive actions require explicit
-selection. Review the scopes in the host consent screen; `.mcp.json` declares
-only the server type and URL.
+Sign in through the app and check the permissions it requests. New
+connections start on **Minimal** for account and directory access.
+Choose **Read only** if you want to look up tasks and the app requests
+Work access. **Run tasks** can also allow changes and connected app
+actions. Review the selected organizations and permissions before you
+authorize the app. Your organization's policies still apply.
+
+The repository's `.mcp.json` supplies the server type and URL. The
+[permission guide](https://docs.tedix.dev/learning-paths/first-plugin#2-sign-in-and-choose-your-organization)
+explains what each choice allows.
 `connections.read` permits reviewed reads through verified provider connections.
 Additional consent cannot override the connection's no-funds restriction.
 
@@ -239,9 +235,10 @@ and complete the owner OAuth flow. In ChatGPT Work,
 enable the local marketplace in the desktop app and start a new Work chat with
 the plugin enabled. Register or authorize the bundled remote Tedix MCP
 connection through the host's OAuth flow; the plugin contains only the gateway
-URL, never a bearer token. A web installation cannot install the Tedix CLI the local hooks run.
-ChatGPT on the web is not supported yet: the plugin is not in the ChatGPT
-plugin directory, and a developer-mode custom connector is not a tested path.
+URL, never a bearer token. A web installation cannot install the local
+CLI or its hooks. ChatGPT workspaces that allow custom MCP servers can
+[connect directly](docs/chatgpt-codex.md#chatgpt-on-the-web) without a
+public directory listing.
 
 The source plugin's Claude Code and Codex manifests explicitly reference
 `config/host-hooks.json`, keeping their wrapped configuration separate from
