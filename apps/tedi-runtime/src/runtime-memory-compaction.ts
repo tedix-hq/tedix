@@ -42,6 +42,9 @@ export async function prepareCompaction(
 	opts?: { keepRecentTokens?: number },
 ) {
 	await this.ensureIdentity();
+	// The input freezes the observer model; resolve the tedi's policy first so a
+	// cold object does not freeze the unloaded-policy default instead.
+	await this.ensureModelPolicy().catch(() => {});
 	const modelRef = this.modelOverrideForSurface("observer")?.modelRef ?? null;
 	const input = {
 		kind: "session-compaction",
@@ -100,6 +103,7 @@ export async function summarizeAdmittedCompaction(
 	sessionKey: string,
 	options: { modelRef: string | null; deployment: string | null },
 	operationId: string,
+	onDispatchReady?: () => void,
 ) {
 	return summarizeContextEntries(
 		this.env,
@@ -110,7 +114,11 @@ export async function summarizeAdmittedCompaction(
 			modelRef: options.modelRef ?? undefined,
 			deployment: options.deployment ?? undefined,
 			// Paid inference refuses a call without the accepted operation's origin.
-			beforeDispatch: this.observerBeforeDispatch(operationId),
+			beforeDispatch: this.observerBeforeDispatch(
+				operationId,
+				operationId,
+				onDispatchReady,
+			),
 		},
 	);
 }
@@ -189,6 +197,8 @@ export async function runCompaction(
 		this.ctx.storage.kv.put(key, { ...current, stage: "running" });
 	});
 	let modelCalled = false;
+	let dispatchReady = false;
+	let summarizerFailure: unknown;
 	const result = await this.sessionRepo.compactSession(
 		sessionKey,
 		async (entries, previousSummary) => {
@@ -210,11 +220,20 @@ export async function runCompaction(
 				sessionKey,
 				original.input.options,
 				operationId,
-			);
-			if (!summary?.trim())
+				() => {
+					dispatchReady = true;
+				},
+			).catch((error: unknown) => {
+				summarizerFailure = error;
+				return null;
+			});
+			if (!summary?.trim()) {
+				summarizerFailure ??= new Error("Compaction summary empty");
 				throw new Error(
 					"Compaction model result unknown; reconciliation required",
 				);
+			}
+			dispatchReady = true;
 			const current = this.ctx.storage.kv.get<Journal>(key);
 			if (
 				!current ||
@@ -246,6 +265,13 @@ export async function runCompaction(
 		},
 		{ keepRecentTokens: original.input.options.keepRecentTokens },
 	);
+	// A summarizer that failed before its dispatch guard first passed never
+	// reserved billing or reached a provider, so the pass is a plain skip.
+	// Leaving it running would fail every retry as already dispatched.
+	if (modelCalled && !dispatchReady && !result?.compacted) {
+		logTediRuntimeFailure("tedi.runtime.compaction_failed", summarizerFailure);
+		modelCalled = false;
+	}
 	if (modelCalled && !result?.compacted)
 		throw new Error(
 			"Compaction dispatched without verified commit; reconciliation required",

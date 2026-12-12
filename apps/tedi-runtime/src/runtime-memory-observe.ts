@@ -7,11 +7,17 @@ import {
 } from "./runtime-inference-origin";
 import type { RuntimeMemoryHost } from "./runtime-memory";
 
-/** Pins this local operation before billing; the transport invokes it synchronously at each wire. */
+/**
+ * Pins this local operation before billing; the transport invokes it
+ * synchronously at each wire. `onDispatchReady` runs after each passing check,
+ * before billing reservation or provider send, so a caller can tell a request
+ * that never left this object from one whose provider result is unknown.
+ */
 export function observerBeforeDispatch(
 	this: RuntimeMemoryHost,
 	admittedRunId?: string,
 	cancellationRunId = admittedRunId,
+	onDispatchReady?: () => void,
 ): () => void {
 	const owner = { tediId: this.state.tediId, orgId: this.state.orgId };
 	const admission = this.runtimeAdmission();
@@ -74,6 +80,7 @@ export function observerBeforeDispatch(
 				this.ctx.storage.kv.get(`wfcancel:${cancellationRunId}`))
 		)
 			throw new Error("Observer operation canceled before dispatch");
+		onDispatchReady?.();
 	};
 	const root: NativeRootProof = {
 		owner: { ...owner, objectId: this.ctx.id.toString() },

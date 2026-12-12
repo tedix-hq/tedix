@@ -138,6 +138,7 @@ export interface RuntimeMemoryHost {
 	observerBeforeDispatch(
 		admittedRunId?: string,
 		cancellationRunId?: string,
+		onDispatchReady?: () => void,
 	): () => void;
 	tediAigMetadata(
 		source?: string,
@@ -283,6 +284,7 @@ export interface RuntimeMemoryHost {
 		sessionKey: string,
 		options: { modelRef: string | null; deployment: string | null },
 		operationId: string,
+		onDispatchReady?: () => void,
 	): Promise<string | null>;
 }
 

@@ -2210,11 +2210,13 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 	private observerBeforeDispatch(
 		admittedRunId?: string,
 		cancellationRunId = admittedRunId,
+		onDispatchReady?: () => void,
 	): () => void {
 		return runtimeMemory.observerBeforeDispatch.call(
 			this.memoryHost(),
 			admittedRunId,
 			cancellationRunId,
+			onDispatchReady,
 		);
 	}
 	private getObserverLlmClient(
@@ -5014,6 +5016,7 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		sessionKey: string,
 		options: { modelRef: string | null; deployment: string | null },
 		operationId: string,
+		onDispatchReady?: () => void,
 	) {
 		return runtimeMemory.summarizeAdmittedCompaction.call(
 			this.memoryHost(),
@@ -5022,6 +5025,7 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			sessionKey,
 			options,
 			operationId,
+			onDispatchReady,
 		);
 	}
 	private async runCompaction(

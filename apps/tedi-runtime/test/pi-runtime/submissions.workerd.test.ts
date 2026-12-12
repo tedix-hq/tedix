@@ -869,8 +869,11 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 			queued = payload;
 		};
 		let modelCalls = 0;
-		parent.summarizeAdmittedCompaction = async () => {
+		parent.summarizeAdmittedCompaction = async (
+			..._args: [unknown, unknown, string, unknown, string, () => void]
+		) => {
 			modelCalls++;
+			_args[5]();
 			throw new Error("provider receipt unknown");
 		};
 		await expect(
@@ -924,6 +927,27 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 			ts: 4,
 		});
 		expect(parent.sessionRepo.getBranch("history")).toHaveLength(4);
+		const dispatchOnce = parent.summarizeAdmittedCompaction;
+		parent.summarizeAdmittedCompaction = async () => {
+			modelCalls++;
+			throw new Error("Observer configuration changed before dispatch");
+		};
+		const undispatched = await parent.prepareCompaction("history", {
+			keepRecentTokens: 0,
+		});
+		await parent.onCompactSession({
+			sessionKey: "history",
+			operationId: undispatched,
+		});
+		expect(adapter.gate.claim(undispatched)?.status).toBe("completed");
+		parent.summarizeAdmittedCompaction = dispatchOnce;
+		modelCalls = 0;
+		parent.sessionRepo.appendTurn({
+			sessionKey: "history",
+			role: "user",
+			content: "next source",
+			ts: 5,
+		});
 		const uncertain = await parent.prepareCompaction("history", {
 			keepRecentTokens: 0,
 		});

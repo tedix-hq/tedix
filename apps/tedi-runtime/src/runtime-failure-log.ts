@@ -99,6 +99,11 @@ const SAFE_FAILURE_PHRASES = [
 	"Execution admission expired before send",
 	"Paid inference requires",
 	"Provider dispatch has no prepared attempt",
+	"changed before dispatch",
+	"canceled before dispatch",
+	"Private inference",
+	"not configured in the trusted model catalog",
+	"Compaction summary empty",
 ] as const;
 
 /** Error class names this runtime or the platform assigns; never caller text. */
