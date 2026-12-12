@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({ get: vi.fn(), run: vi.fn() }));
 vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
 	getKernelRuntimeRun: mocks.run,
 }));
-vi.mock("@tedix/db/queries/approvals", () => ({
+vi.mock("@tedix/db/queries/approval-reads", () => ({
 	getApprovalRequestById: mocks.get,
 }));
 import { factoryApprovalContext } from "./factory-approval";

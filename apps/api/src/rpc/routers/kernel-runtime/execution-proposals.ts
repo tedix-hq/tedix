@@ -87,10 +87,8 @@ import {
 	withTimeout,
 } from "../kernel/runtime-shared";
 import { generateAndPersistHomeConversationTitle } from "../kernel/conversation-title";
-import {
-	getApprovalRequestById,
-	resolveApprovalRequest,
-} from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
+import { resolveApprovalRequest } from "@tedix/db/queries/approvals";
 import { getWorkstationCapableTediIds } from "@tedix/db/queries/workstation-readiness";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import {

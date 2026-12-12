@@ -7,11 +7,11 @@ import {
 import {
 	createProvisionalOutcome,
 	ensureProvisionalPromotionApprovalRequest,
-	getApprovalRequestById,
 	getProvisionalOutcomeById,
 	listProvisionalOutcomes,
 	rollbackProvisionalOutcome,
-} from "@tedix/db/queries/approvals";
+} from "@tedix/db/queries/provisional-outcomes";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import type { TediProvisionalOutcome as DbProvisionalOutcome } from "@tedix/db/schema/approvals";

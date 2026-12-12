@@ -10,10 +10,10 @@ import {
 } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import {
 	consumeOwnerToolApproval,
-	createApprovalRequest,
 	findPersonalConnectionReadApproval,
 	getApprovalAnchor,
-} from "@tedix/db/queries/approvals";
+} from "@tedix/db/queries/owner-tool-approval-execution";
+import { createApprovalRequest } from "@tedix/db/queries/approvals";
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools";

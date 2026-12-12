@@ -13,7 +13,7 @@ import type {
 	OsApprovalRuleMatch,
 } from "@tedix/api-contract/contracts/os-approval-rules";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { listApprovalRequests } from "@tedix/db/queries/approvals";
+import { listApprovalRequests } from "@tedix/db/queries/approval-reads";
 import {
 	createOsApprovalRule,
 	deleteOsApprovalRule,

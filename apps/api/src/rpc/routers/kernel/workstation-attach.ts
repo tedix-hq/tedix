@@ -17,10 +17,8 @@ import {
 	traceBundleId as buildTraceBundleId,
 	traceReferenceEventIds,
 } from "@tedix/context-core/harness-version";
-import {
-	createApprovalRequest,
-	getApprovalRequestById,
-} from "@tedix/db/queries/approvals";
+import { createApprovalRequest } from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { recordHarnessSubjectTraceBundle } from "@tedix/db/queries/harness-version/trace-bundles";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { ensureActiveKernelHarnessVersion } from "../../../services/harness-persistence";

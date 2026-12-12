@@ -11,10 +11,8 @@ import {
 	runtimeApprovalAuditAction,
 } from "@tedix/api-contract/utils/runtime-approval-authority";
 import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
-import {
-	getApprovalRequestById,
-	resolveApprovalRequest,
-} from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
+import { resolveApprovalRequest } from "@tedix/db/queries/approvals";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
 import {

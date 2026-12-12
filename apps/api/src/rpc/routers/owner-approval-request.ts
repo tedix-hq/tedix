@@ -7,15 +7,17 @@ import type {
 } from "@tedix/api-contract/schemas/mcp-governance";
 import {
 	createApprovalRequestWithAudit,
-	getApprovalRequestById,
+	resolveApprovalRequest,
+} from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
+import {
 	consumeOwnerToolApproval,
 	cancelPendingApprovalRequest,
 	findPendingAgentToolApproval,
 	findPendingOwnerToolApproval,
 	getApprovalAnchor,
 	rebindPendingAgentToolApproval,
-	resolveApprovalRequest,
-} from "@tedix/db/queries/approvals";
+} from "@tedix/db/queries/owner-tool-approval-execution";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import {
 	findAgentApprovalWork,

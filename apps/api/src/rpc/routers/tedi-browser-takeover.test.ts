@@ -16,9 +16,12 @@ const mocks = vi.hoisted(() => ({
 	audit: vi.fn(),
 	update: vi.fn(),
 }));
+vi.mock("@tedix/db/queries/approval-reads", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/approval-reads")>()),
+	getApprovalRequestById: mocks.get,
+}));
 vi.mock("@tedix/db/queries/approvals", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/approvals")>()),
-	getApprovalRequestById: mocks.get,
 	resolveApprovalRequest: mocks.resolve,
 	createApprovalRequest: mocks.create,
 }));

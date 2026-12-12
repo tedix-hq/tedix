@@ -40,10 +40,8 @@ import {
 import { getSkillPortfolioBalance } from "@tedix/db/queries/skill-portfolio";
 import { listRunArtifacts } from "@tedix/db/queries/skill-run-artifacts";
 import { getTediById } from "@tedix/db/queries/tedis";
-import {
-	ensureSkillDraftPromotionApprovalRequest,
-	getApprovalRequestById,
-} from "@tedix/db/queries/approvals";
+import { ensureSkillDraftPromotionApprovalRequest } from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { listSkillRunsForSkill } from "@tedix/db/queries/skill-runs";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";

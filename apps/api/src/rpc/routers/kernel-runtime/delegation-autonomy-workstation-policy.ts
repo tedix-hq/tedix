@@ -1,6 +1,6 @@
 import type { BaseContext } from "../../orpc";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
-import { getApprovalRequestById } from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	approvalHeldDelegationIntent,

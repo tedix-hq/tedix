@@ -4,7 +4,7 @@ import { createRouterClient } from "@orpc/server";
 import { resolveContractEndpoint } from "@tedix/api-contract/utils/contract-routers";
 import { zodToStructuredOutputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
 import { createDbClient } from "@tedix/db/client";
-import { getApprovalRequestById } from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import {
 	getKernelRuntimeRun,
 	listKernelRuntimeRuns,

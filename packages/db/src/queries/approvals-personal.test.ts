@@ -4,7 +4,8 @@ import { createDbClient } from "../client";
 import { tediApprovalRequests } from "../schema/approvals";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { getApprovalAnchor, listApprovalRequests } from "./approvals";
+import { getApprovalAnchor } from "@tedix/db/queries/owner-tool-approval-execution";
+import { listApprovalRequests } from "@tedix/db/queries/approval-reads";
 
 it("keeps another person's runtime approvals out of the personal Deck, even for an administrator", async () => {
 	const sqlite = new DatabaseSync(":memory:");

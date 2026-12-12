@@ -7,12 +7,12 @@
 
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
+import { createApprovalRequest } from "@tedix/db/queries/approvals";
 import {
-	createApprovalRequest,
 	consumeOwnerToolApproval,
-	getApprovalRequestById,
 	listDueOwnerToolApprovals,
-} from "@tedix/db/queries/approvals";
+} from "@tedix/db/queries/owner-tool-approval-execution";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";

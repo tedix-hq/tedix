@@ -2,7 +2,7 @@ import {
 	CreateFactoryInputSchema,
 	FactoryControlInputSchema,
 } from "@tedix/api-contract/schemas/factories";
-import { getApprovalRequestById } from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { canonicalJson } from "../lib/blueprint-digest";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";

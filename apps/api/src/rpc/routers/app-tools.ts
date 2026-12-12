@@ -16,7 +16,7 @@ import type { DbClient } from "@tedix/db/client";
 import type { ToolReviewSnapshot } from "@tedix/db/schema/tools";
 import { getAdaptersByAppId } from "@tedix/db/queries/adapters";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
-import { getPendingToolReviewApprovalId } from "@tedix/db/queries/approvals";
+import { getPendingToolReviewApprovalId } from "@tedix/db/queries/tool-review-approvals";
 import {
 	resolveMcpToolRequiredScopes,
 	resolveMcpToolNamespace,

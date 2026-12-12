@@ -30,7 +30,7 @@ vi.mock("@tedix/db/queries/work-items/comments", () => ({
 	recordWorkDecisionContinuation: mocks.continueWork,
 	addWorkItemComment: mocks.comment,
 }));
-vi.mock("@tedix/db/queries/approvals", async (load) => ({
+vi.mock("@tedix/db/queries/owner-tool-approval-execution", async (load) => ({
 	...(await load<object>()),
 	claimOwnerToolApprovalExecution: mocks.claim,
 	reclaimOwnerToolApprovalExecution: mocks.reclaim,

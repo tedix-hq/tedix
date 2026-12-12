@@ -20,12 +20,18 @@ import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
 import {
 	type CreateApprovalRequestParams,
-	getApprovalRequestsByIds,
-	getApprovalRequestById,
 	createApprovalRequest,
 	createApprovalRequestWithAudit,
 	resolveApprovalRequest,
+	ensurePaymentBudgetOverrideRequest,
+	expireStaleApprovals,
+} from "./approvals";
+import {
+	getApprovalRequestsByIds,
+	getApprovalRequestById,
 	listApprovalRequests,
+} from "@tedix/db/queries/approval-reads";
+import {
 	findPendingAgentToolApproval,
 	findPendingOwnerToolApproval,
 	rebindPendingAgentToolApproval,
@@ -39,18 +45,20 @@ import {
 	consumeHomeToolApprovalCall,
 	failConsumedStaleOwnerToolRuns,
 	requeueStaleContinuableOwnerToolApprovals,
+	listDueOwnerToolApprovals,
+} from "@tedix/db/queries/owner-tool-approval-execution";
+import {
 	createProvisionalOutcome,
 	getProvisionalOutcomeById,
 	listProvisionalOutcomes,
 	promoteProvisionalOutcome,
 	rollbackProvisionalOutcome,
 	ensureProvisionalPromotionApprovalRequest,
-	ensurePaymentBudgetOverrideRequest,
-	expireStaleApprovals,
+} from "@tedix/db/queries/provisional-outcomes";
+import {
 	reconcileToolReviewApproval,
 	resolveToolCatalogApprovalRequest,
-	listDueOwnerToolApprovals,
-} from "./approvals";
+} from "@tedix/db/queries/tool-review-approvals";
 
 const now = "2026-11-27T12:00:00.000Z";
 const old = "2026-11-27T10:00:00.000Z";

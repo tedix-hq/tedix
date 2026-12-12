@@ -3,10 +3,12 @@ import { createDbClient } from "@tedix/db/client";
 import { listApprovalExecutionReceipts } from "@tedix/db/queries/approval-simulations";
 import {
 	createApprovalRequest,
-	createProvisionalOutcome,
-	getProvisionalOutcomeById,
 	resolveApprovalRequest,
 } from "@tedix/db/queries/approvals";
+import {
+	createProvisionalOutcome,
+	getProvisionalOutcomeById,
+} from "@tedix/db/queries/provisional-outcomes";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {

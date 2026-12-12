@@ -16,9 +16,9 @@ import { runtimeApprovalAuditAction } from "@tedix/api-contract/utils/runtime-ap
 import {
 	admitKernelAutoWrite,
 	type CreateApprovalRequestParams,
-	listPendingApprovalRequestsForHomeRun,
 	resolveApprovalRequest,
 } from "@tedix/db/queries/approvals";
+import { listPendingApprovalRequestsForHomeRun } from "@tedix/db/queries/approval-reads";
 import type {
 	AuditActorType,
 	InsertAuditEventParams,

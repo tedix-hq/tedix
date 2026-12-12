@@ -22,31 +22,39 @@ import {
 	consumeHomeToolApprovalCall,
 	continueOwnerToolApprovalExecution,
 	consumeOwnerToolApproval,
-	createApprovalRequest,
-	createApprovalRequestWithAudit,
-	createProvisionalOutcome,
-	ensurePaymentBudgetOverrideRequest,
-	ensureProvisionalPromotionApprovalRequest,
-	ensureSkillDraftPromotionApprovalRequest,
-	expireStaleApprovals,
 	findPendingOwnerToolApproval,
-	getApprovalRequestById,
-	listApprovalRequests,
 	failConsumedStaleOwnerToolRuns,
 	listDueOwnerToolApprovals,
 	reclaimOwnerToolApprovalExecution,
-	listProvisionalOutcomes,
-	promoteProvisionalOutcome,
 	queueOwnerToolApprovalExecution,
 	requeueStaleContinuableOwnerToolApprovals,
 	recordOwnerToolApprovalExecution,
-	rollbackProvisionalOutcome,
+} from "@tedix/db/queries/owner-tool-approval-execution";
+import {
+	createApprovalRequest,
+	createApprovalRequestWithAudit,
+	ensurePaymentBudgetOverrideRequest,
+	ensureSkillDraftPromotionApprovalRequest,
+	expireStaleApprovals,
 	resolveApprovalRequest,
+} from "./approvals";
+import {
+	createProvisionalOutcome,
+	ensureProvisionalPromotionApprovalRequest,
+	listProvisionalOutcomes,
+	promoteProvisionalOutcome,
+	rollbackProvisionalOutcome,
+} from "@tedix/db/queries/provisional-outcomes";
+import {
+	getApprovalRequestById,
+	listApprovalRequests,
+} from "@tedix/db/queries/approval-reads";
+import {
 	resolveToolCatalogApprovalRequest,
 	reconcileToolReviewApproval,
 	getPendingToolReviewApprovalId,
 	supersedeToolReviewApprovals,
-} from "./approvals";
+} from "@tedix/db/queries/tool-review-approvals";
 
 function setup() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });

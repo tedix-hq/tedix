@@ -10,9 +10,12 @@ const mocks = vi.hoisted(() => ({
 	principal: vi.fn(),
 	consumed: new Set<string>(),
 }));
-vi.mock("@tedix/db/queries/approvals", async (load) => ({
+vi.mock("@tedix/db/queries/approval-reads", async (load) => ({
 	...(await load<object>()),
 	getApprovalRequestById: mocks.approval,
+}));
+vi.mock("@tedix/db/queries/owner-tool-approval-execution", async (load) => ({
+	...(await load<object>()),
 	consumeHomeToolApprovalCall: mocks.consume,
 }));
 vi.mock("@tedix/db/queries/organization-members", async (load) => ({

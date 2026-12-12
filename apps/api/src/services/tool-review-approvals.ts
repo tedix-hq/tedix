@@ -1,8 +1,8 @@
+import { getApprovalAnchor } from "@tedix/db/queries/owner-tool-approval-execution";
 import {
-	getApprovalAnchor,
 	reconcileToolReviewApproval,
 	supersedeToolReviewApprovals,
-} from "@tedix/db/queries/approvals";
+} from "@tedix/db/queries/tool-review-approvals";
 import { listPendingToolReviewsForApp } from "@tedix/db/queries/tools";
 import type { DbClient } from "@tedix/db/client";
 

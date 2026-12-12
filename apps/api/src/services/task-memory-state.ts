@@ -12,7 +12,7 @@ import {
 	listWorkItemsPage,
 } from "@tedix/db/queries/work-items/work-item-reads";
 import { listTaskMemoryApprovals } from "@tedix/db/queries/work-items/approvals";
-import { getApprovalRequestsByIds } from "@tedix/db/queries/approvals";
+import { getApprovalRequestsByIds } from "@tedix/db/queries/approval-reads";
 import { searchFactsWithVisibility } from "@tedix/db/queries/memory-graph/fact-search";
 import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { updateFact } from "@tedix/db/queries/memory-graph/facts";

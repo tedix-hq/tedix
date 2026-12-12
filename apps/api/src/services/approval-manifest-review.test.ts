@@ -21,9 +21,14 @@ const mocks = vi.hoisted(() => ({
 	signalWorkflow: vi.fn(),
 }));
 
+vi.mock("@tedix/db/queries/approval-reads", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/approval-reads")
+	>()),
+	getApprovalRequestById: mocks.getApproval,
+}));
 vi.mock("@tedix/db/queries/approvals", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/approvals")>()),
-	getApprovalRequestById: mocks.getApproval,
 	resolveApprovalRequest: mocks.resolveApproval,
 }));
 vi.mock("@tedix/db/queries/approval-simulations", async (importOriginal) => ({

@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ approval: vi.fn(), workItem: vi.fn() }));
 vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: mocks.workItem,
 }));
-vi.mock("@tedix/db/queries/approvals", () => ({
+vi.mock("@tedix/db/queries/approval-reads", () => ({
 	getApprovalRequestById: mocks.approval,
 }));
 vi.mock("../kernel/tedi-capabilities", () => ({

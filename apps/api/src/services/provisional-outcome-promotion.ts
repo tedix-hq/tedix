@@ -6,7 +6,7 @@ import {
 import {
 	getProvisionalOutcomeById,
 	promoteProvisionalOutcome,
-} from "@tedix/db/queries/approvals";
+} from "@tedix/db/queries/provisional-outcomes";
 import type { DbClient } from "@tedix/db/client";
 import type {
 	TediApprovalRequest,

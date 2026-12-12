@@ -28,10 +28,8 @@ import type {
 import { type KernelWriteApprovalDecision } from "@tedix/api-contract/utils/kernel-write-approval";
 import { buildBodyExecutionResult } from "@tedix/api-contract/utils/body-execution-result";
 import { traceBundleId as buildTraceBundleId } from "@tedix/context-core/harness-version";
-import {
-	createApprovalRequestWithAudit,
-	getApprovalRequestById,
-} from "@tedix/db/queries/approvals";
+import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import {
 	getKernelRuntimeRun,
 	transitionKernelRuntimeRunStatus,

@@ -1,9 +1,9 @@
 import { coreDb } from "@tedix/db/core-store/scope";
 import {
 	createApprovalRequest,
-	getApprovalRequestById,
 	resolveApprovalRequest,
 } from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import {
 	getOrganizationApprovalPolicy,
 	evaluateRuntimeApprovalPolicy,

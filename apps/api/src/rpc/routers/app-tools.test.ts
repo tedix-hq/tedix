@@ -48,7 +48,7 @@ vi.mock("@tedix/db/queries/tools", () => ({
 	listPendingToolReviewsForApp: mocks.listPendingToolReviewsForApp,
 }));
 
-vi.mock("@tedix/db/queries/approvals", async (importOriginal) => ({
+vi.mock("@tedix/db/queries/tool-review-approvals", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
 	getPendingToolReviewApprovalId: mocks.getPendingToolReviewApprovalId,
 }));

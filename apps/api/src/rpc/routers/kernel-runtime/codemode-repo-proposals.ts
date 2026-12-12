@@ -19,9 +19,9 @@ import {
 	classifyRepoCommitRisk,
 } from "@tedix/api-contract/schemas/repo-commit-write";
 import { nonNullRecord, nowIso, offsetIso } from "../kernel/runtime-shared";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import {
 	createApprovalRequest,
-	getApprovalRequestById,
 	resolveApprovalRequest,
 } from "@tedix/db/queries/approvals";
 import {

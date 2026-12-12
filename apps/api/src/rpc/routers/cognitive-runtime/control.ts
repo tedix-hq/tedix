@@ -18,10 +18,8 @@ import {
 	resolveVoiceMessageContent,
 	transcribeAudioAttachment,
 } from "@tedix/voice/stt";
-import {
-	getApprovalRequestById,
-	resolveApprovalRequest,
-} from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
+import { resolveApprovalRequest } from "@tedix/db/queries/approvals";
 import { getProvisioningConfig } from "../tedis/helpers";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import {

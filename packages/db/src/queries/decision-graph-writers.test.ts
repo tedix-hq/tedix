@@ -7,8 +7,8 @@ import {
 	createApprovalRequest,
 	resolveApprovalRequest,
 	ensurePaymentBudgetOverrideRequest,
-	ensureProvisionalPromotionApprovalRequest,
 } from "./approvals";
+import { ensureProvisionalPromotionApprovalRequest } from "@tedix/db/queries/provisional-outcomes";
 import { instantiateOsBlueprint } from "./os-workspaces/instantiate";
 import { saveOutbound } from "./work-items/outbound";
 import {

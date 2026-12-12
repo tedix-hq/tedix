@@ -310,7 +310,7 @@ export async function reconcileRuns(
 		for (const id of approvalIds) {
 			try {
 				const row = await (
-					await import("@tedix/db/queries/approvals")
+					await import("@tedix/db/queries/approval-reads")
 				).getApprovalRequestById(context.db, id);
 				if (row) {
 					approvals.set(id, {

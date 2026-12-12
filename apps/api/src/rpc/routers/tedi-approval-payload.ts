@@ -12,7 +12,7 @@ import {
 	resolveRuntimeApprovalTimeout,
 	runtimeApprovalReviewSemantics,
 } from "@tedix/api-contract/utils/runtime-approval-authority";
-import { getApprovalRequestById } from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import type { TediApprovalRequest as DbApprovalRequest } from "@tedix/db/schema/approvals";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

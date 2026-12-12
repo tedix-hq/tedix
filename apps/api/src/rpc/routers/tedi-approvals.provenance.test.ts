@@ -23,6 +23,11 @@ vi.mock("@tedix/db/queries/approval-simulations", async (importOriginal) => ({
 vi.mock("@tedix/db/queries/approvals", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/approvals")>()),
 	resolveApprovalRequest: mocks.resolve,
+}));
+vi.mock("@tedix/db/queries/approval-reads", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/approval-reads")
+	>()),
 	getApprovalRequestById: mocks.request,
 }));
 vi.mock("./kernel/write-approval-settlement", () => ({

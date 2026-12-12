@@ -14,11 +14,15 @@ const fixture = vi.hoisted(() => ({
 	fetch: vi.fn(),
 	tool: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/approvals", () => ({
+vi.mock("@tedix/db/queries/owner-tool-approval-execution", () => ({
 	findPersonalConnectionReadApproval: async (
 		_db: unknown,
 		{ fingerprint }: { fingerprint: string },
 	) => fixture.approvals.get(fingerprint),
+	getApprovalAnchor: async () => ({ id: "anchor" }),
+	consumeOwnerToolApproval: fixture.consume,
+}));
+vi.mock("@tedix/db/queries/approvals", () => ({
 	createApprovalRequest: async (
 		_db: unknown,
 		input: { id: string; payload: { fingerprint: string } },
@@ -29,8 +33,6 @@ vi.mock("@tedix/db/queries/approvals", () => ({
 			status: "pending",
 		});
 	},
-	getApprovalAnchor: async () => ({ id: "anchor" }),
-	consumeOwnerToolApproval: fixture.consume,
 }));
 vi.mock("@tedix/db/queries/connection-instances", () => ({
 	getConnectionInstance: async (_db: unknown, _owner: unknown, id: string) =>

@@ -23,10 +23,16 @@ const mocks = vi.hoisted(() => ({
 	createApproval: vi.fn(),
 	consumeApproval: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/approvals", async (load) => ({
+vi.mock("@tedix/db/queries/approval-reads", async (load) => ({
 	...(await load<object>()),
 	getApprovalRequestById: mocks.approval,
+}));
+vi.mock("@tedix/db/queries/approvals", async (load) => ({
+	...(await load<object>()),
 	createApprovalRequestWithAudit: mocks.createApproval,
+}));
+vi.mock("@tedix/db/queries/owner-tool-approval-execution", async (load) => ({
+	...(await load<object>()),
 	consumeOwnerToolApproval: mocks.consumeApproval,
 	findPendingOwnerToolApproval: vi.fn().mockResolvedValue(undefined),
 	getApprovalAnchor: vi.fn().mockResolvedValue({ id: "anchor" }),

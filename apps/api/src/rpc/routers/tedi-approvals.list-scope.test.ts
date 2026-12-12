@@ -31,8 +31,10 @@ vi.mock("../../services/os-workspace-collaborators", () => ({
 	isOsWorkspaceBuildCollaborator: vi.fn(async () => false),
 }));
 
-vi.mock("@tedix/db/queries/approvals", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/approvals")>()),
+vi.mock("@tedix/db/queries/approval-reads", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/approval-reads")
+	>()),
 	listApprovalRequests: mocks.listApprovalRequests,
 }));
 

@@ -29,12 +29,14 @@ import { runtimeApprovalAuditAction } from "@tedix/api-contract/utils/runtime-ap
 import {
 	createApprovalRequest,
 	createApprovalRequestWithAudit,
-	dismissOwnerToolApprovalExecution,
 	expireStaleApprovals,
-	getApprovalRequestById,
-	listApprovalRequests,
 	resolveApprovalRequest,
 } from "@tedix/db/queries/approvals";
+import { dismissOwnerToolApprovalExecution } from "@tedix/db/queries/owner-tool-approval-execution";
+import {
+	getApprovalRequestById,
+	listApprovalRequests,
+} from "@tedix/db/queries/approval-reads";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { insertAuditEvent } from "@tedix/db/queries/audit";

@@ -14,10 +14,8 @@ import {
 	decideKernelWriteApproval,
 	resolveApprovalTtlHours,
 } from "@tedix/api-contract/utils/kernel-write-approval";
-import {
-	createApprovalRequestWithAudit,
-	getApprovalRequestById,
-} from "@tedix/db/queries/approvals";
+import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { pilotTediApprovalProposals } from "../../../services/organization-interactions";
 import type { KernelResult } from "./index";

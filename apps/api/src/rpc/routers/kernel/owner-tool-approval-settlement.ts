@@ -46,7 +46,7 @@ import {
 	failConsumedStaleOwnerToolRuns,
 	requeueStaleContinuableOwnerToolApprovals,
 	recordOwnerToolApprovalExecution,
-} from "@tedix/db/queries/approvals";
+} from "@tedix/db/queries/owner-tool-approval-execution";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import {

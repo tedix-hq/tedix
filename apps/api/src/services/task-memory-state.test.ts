@@ -17,7 +17,7 @@ vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 vi.mock("@tedix/db/queries/work-items/approvals", () => ({
 	listTaskMemoryApprovals: mocks.approvals,
 }));
-vi.mock("@tedix/db/queries/approvals", () => ({
+vi.mock("@tedix/db/queries/approval-reads", () => ({
 	getApprovalRequestsByIds: mocks.runtime,
 }));
 vi.mock("@tedix/db/queries/memory-graph/fact-search", () => ({

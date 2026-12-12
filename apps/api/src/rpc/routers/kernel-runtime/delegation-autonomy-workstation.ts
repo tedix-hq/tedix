@@ -1,7 +1,5 @@
-import {
-	getApprovalRequestById,
-	resolveApprovalRequest,
-} from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
+import { resolveApprovalRequest } from "@tedix/db/queries/approvals";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { recordDelegationFyi } from "@tedix/db/queries/work-items/delegation-autonomy";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";

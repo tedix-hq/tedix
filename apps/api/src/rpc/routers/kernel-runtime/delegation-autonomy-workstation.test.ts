@@ -37,7 +37,7 @@ vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
 		},
 	})),
 }));
-vi.mock("@tedix/db/queries/approvals", () => ({
+vi.mock("@tedix/db/queries/approval-reads", () => ({
 	getApprovalRequestById: vi.fn(async () => ({
 		orgId: "org",
 		status: mocks.status,
@@ -51,6 +51,8 @@ vi.mock("@tedix/db/queries/approvals", () => ({
 			workOrder: { sourceContent: mocks.approvalSource },
 		},
 	})),
+}));
+vi.mock("@tedix/db/queries/approvals", () => ({
 	resolveApprovalRequest: mocks.resolve,
 }));
 vi.mock("@tedix/db/queries/work-items/delegation-autonomy", () => ({

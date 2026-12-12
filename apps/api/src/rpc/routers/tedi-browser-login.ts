@@ -4,7 +4,7 @@ import {
 	BrowserLoginSessionSchema,
 	BrowserTakeoverStatusSchema,
 } from "@tedix/api-contract/schemas/tedi";
-import { getApprovalRequestById } from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { toJsonRecord } from "@tedix/db/utils/json";

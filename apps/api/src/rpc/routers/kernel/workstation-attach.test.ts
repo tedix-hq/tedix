@@ -23,8 +23,10 @@ const mocks = vi.hoisted(() => ({
 	recordHarnessSubjectTraceBundle: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/approvals", () => ({
+vi.mock("@tedix/db/queries/approval-reads", () => ({
 	getApprovalRequestById: mocks.getApprovalRequestById,
+}));
+vi.mock("@tedix/db/queries/approvals", () => ({
 	createApprovalRequest: mocks.createApprovalRequest,
 }));
 

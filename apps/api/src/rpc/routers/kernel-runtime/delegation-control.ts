@@ -38,7 +38,7 @@ import {
 	shouldFailSoftHomeRunSetRead,
 	stringFromPayload,
 } from "../kernel/runtime-shared";
-import { getApprovalRequestById } from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { homeWorkstationAttachPayload } from "../kernel/workstation-attach";
 import {

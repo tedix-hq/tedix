@@ -1,13 +1,13 @@
 import { runtimeApprovalDelegate } from "../../services/delegated-runtime-approval";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
+import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import {
-	createApprovalRequestWithAudit,
-	getApprovalRequestById,
 	consumeHomeToolApprovalCall,
 	consumeOwnerToolApproval,
 	findPendingOwnerToolApproval,
 	getApprovalAnchor,
-} from "@tedix/db/queries/approvals";
+} from "@tedix/db/queries/owner-tool-approval-execution";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";

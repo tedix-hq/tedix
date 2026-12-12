@@ -8,9 +8,12 @@ const mocks = vi.hoisted(() => ({
 	app: vi.fn(),
 	refresh: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/approvals", async (load) => ({
-	...(await load<typeof import("@tedix/db/queries/approvals")>()),
+vi.mock("@tedix/db/queries/approval-reads", async (load) => ({
+	...(await load<typeof import("@tedix/db/queries/approval-reads")>()),
 	getApprovalRequestById: mocks.get,
+}));
+vi.mock("@tedix/db/queries/tool-review-approvals", async (load) => ({
+	...(await load<typeof import("@tedix/db/queries/tool-review-approvals")>()),
 	resolveToolCatalogApprovalRequest: mocks.resolve,
 }));
 vi.mock("@tedix/db/queries/app-records", async (load) => ({
