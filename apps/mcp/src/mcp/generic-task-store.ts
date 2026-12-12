@@ -25,7 +25,7 @@ import {
 	type McpTaskStatus,
 } from "@tedix/mcp-shared/tasks";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 
 export const GENERIC_TASK_PREFIX = "generic-";
 
@@ -125,6 +125,29 @@ async function selectOrgTaskRows(
 		.from(mcpTasks)
 		.where(and(eq(mcpTasks.taskId, taskId), eq(mcpTasks.orgId, orgId)))
 		.limit(2);
+}
+
+/** Keep the resolved handle and owner on every later statement, including workflow retries. */
+export function genericTaskMatch(
+	table: typeof taskTable,
+	row: Pick<McpTask, "id" | "taskId" | "orgId" | "appId">,
+) {
+	return and(
+		eq(table.id, row.id),
+		eq(table.orgId, row.orgId),
+		eq(table.taskId, row.taskId),
+		eq(table.appId, row.appId),
+	);
+}
+
+function openTaskMatch(table: typeof taskTable, row: McpTask) {
+	return and(
+		genericTaskMatch(table, row),
+		row.subjectUserId === null
+			? isNull(table.subjectUserId)
+			: eq(table.subjectUserId, row.subjectUserId),
+		inArray(table.status, ["working", "input_required"]),
+	);
 }
 
 /** Build the `input_requests` JSON column from the input + exec-config snapshot. */
@@ -231,7 +254,7 @@ export async function setGenericTaskWorkflowId(
 	await db
 		.update(mcpTasks)
 		.set({ workflowId, updatedAt: new Date().toISOString() })
-		.where(eq(mcpTasks.id, rows[0]!.id));
+		.where(genericTaskMatch(mcpTasks, rows[0]!));
 }
 
 /**
@@ -259,7 +282,7 @@ export async function failUnlaunchedGenericTask(
 		})
 		.where(
 			and(
-				eq(mcpTasks.id, rows[0]!.id),
+				genericTaskMatch(mcpTasks, rows[0]!),
 				eq(mcpTasks.status, "working"),
 				isNull(mcpTasks.workflowId),
 			),
@@ -352,9 +375,7 @@ export async function getGenericTaskState(
 	// TTL expiry — a non-terminal task past its expiry projects as failed and is
 	// flipped in the store so cleanup/readback is consistent.
 	if (isExpired(row.expiresAt, status)) {
-		status = "failed";
-		statusMessage = "Task expired before completion.";
-		await db
+		const [expired] = await db
 			.update(mcpTasks)
 			.set({
 				status: "failed",
@@ -364,7 +385,11 @@ export async function getGenericTaskState(
 				},
 				updatedAt: new Date().toISOString(),
 			})
-			.where(eq(mcpTasks.id, row.id));
+			.where(openTaskMatch(mcpTasks, row))
+			.returning({ id: mcpTasks.id });
+		if (!expired) return getGenericTaskState(env, taskId, orgId, subjectUserId);
+		status = "failed";
+		statusMessage = "Task expired before completion.";
 	}
 
 	const state: McpTaskState = {
@@ -423,7 +448,7 @@ export async function settleGenericTask(
 	const row = rows.length === 1 ? rows[0] : undefined;
 	if (!row || (row.status !== "working" && row.status !== "input_required"))
 		return null;
-	await db
+	const [settled] = await db
 		.update(mcpTasks)
 		.set({
 			status: outcome.status,
@@ -433,8 +458,9 @@ export async function settleGenericTask(
 			...(outcome.status === "failed" ? { error: outcome.error } : {}),
 			updatedAt: new Date().toISOString(),
 		})
-		.where(eq(mcpTasks.id, row.id));
-	return { appId: row.appId };
+		.where(openTaskMatch(mcpTasks, row))
+		.returning({ appId: mcpTasks.appId });
+	return settled ?? null;
 }
 
 /**
@@ -471,7 +497,7 @@ export async function cancelGenericTask(
 	await db
 		.update(mcpTasks)
 		.set({ status: "cancelled", cancelRequestedAt: now, updatedAt: now })
-		.where(eq(mcpTasks.id, row.id));
+		.where(openTaskMatch(mcpTasks, row));
 
 	return getGenericTaskState(env, taskId, orgId, subjectUserId);
 }
@@ -511,7 +537,7 @@ export async function updateGenericTaskInput(
 		...row.inputResponses,
 		...inputResponses,
 	};
-	await db
+	const [updated] = await db
 		.update(mcpTasks)
 		.set({
 			inputResponses: toJsonRecord(merged),
@@ -519,5 +545,7 @@ export async function updateGenericTaskInput(
 			...(status === "input_required" ? { status: "working" as const } : {}),
 			updatedAt: new Date().toISOString(),
 		})
-		.where(eq(mcpTasks.id, row.id));
+		.where(openTaskMatch(mcpTasks, row))
+		.returning({ id: mcpTasks.id });
+	if (!updated) throw McpTaskError.notFound(taskId);
 }
