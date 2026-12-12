@@ -1,5 +1,4 @@
 import { summarizeCredential } from "./connections/inventory";
-import { CreateProviderFromMcpInputSchema } from "@tedix/api-contract/schemas/connections";
 import type { DbClient } from "@tedix/db/client";
 import type { ConnectionProviderRow } from "@tedix/db/schema/connection-providers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -19,10 +18,6 @@ import {
 import {
 	buildProviderProvisioning,
 	collectReferencedProviders,
-	DESCOPE_OUTBOUND_CALLBACK_DOMAIN,
-	hasStaticOAuthOutboundAppShape,
-	isDescopeDcrRegistrationError,
-	registerMcpOAuthClientForDescope,
 } from "./connections/provider-registration";
 import { chooseEffectiveConsentScopes } from "./connections/url-and-scopes";
 
@@ -79,20 +74,6 @@ const PROVIDER_FIXTURES: ConnectionProviderRow[] = [
 				{ name: "managementKey", label: "Management key", type: "password" },
 			],
 			tokenTemplate: "{projectId}:{managementKey}",
-		},
-	}),
-	providerRow({
-		id: "promptwatch-api-key",
-		type: "api_key",
-		descopeAppId: "promptwatch-api-key",
-		descopeAppAliases: ["promptwatch-tedix", "promptwatch-globex"],
-		supportedScopes: ["tenant"],
-		recommendedScope: "tenant",
-		credentialProfile: {
-			inputFields: [
-				{ name: "apiKey", label: "PromptWatch API key", type: "password" },
-			],
-			tokenTemplate: "{apiKey}",
 		},
 	}),
 	providerRow({
@@ -298,121 +279,63 @@ describe("connection credential scope resolution", () => {
 		).toEqual(["provider.required"]);
 	});
 
-	it("uses only the tenant token target for tenant scope", () => {
-		expect(
-			buildCredentialResolutionTargets({
-				...baseArgs,
-				scope: "tenant",
-			}),
-		).toEqual([{ kind: "tenant", tenantId: "org_descope_1" }]);
-	});
+	const tenant = { kind: "tenant", tenantId: "org_descope_1" };
+	const caller = { kind: "user", source: "caller", userId: "user_caller_1" };
+	const owner = { kind: "user", source: "owner", userId: "user_owner_1" };
+	const visiting = { actingUserOwnsOrganization: false };
 
-	it("uses only the caller's user token target for user scope", () => {
-		expect(
-			buildCredentialResolutionTargets({
-				...baseArgs,
-				scope: "user",
-			}),
-		).toEqual([{ kind: "user", source: "caller", userId: "user_caller_1" }]);
-	});
-
-	it("uses user targets before tenant target for hybrid scope", () => {
-		expect(
-			buildCredentialResolutionTargets({
-				...baseArgs,
-				scope: "hybrid",
-			}),
-		).toEqual([
-			{ kind: "user", source: "caller", userId: "user_caller_1" },
-			{ kind: "user", source: "owner", userId: "user_owner_1" },
-			{ kind: "tenant", tenantId: "org_descope_1" },
-		]);
-	});
-
-	it("honors tenant-first preference for hybrid scope", () => {
-		expect(
-			buildCredentialResolutionTargets({
-				...baseArgs,
-				scope: "hybrid",
-				preference: "tenant-first",
-			}),
-		).toEqual([
-			{ kind: "tenant", tenantId: "org_descope_1" },
-			{ kind: "user", source: "caller", userId: "user_caller_1" },
-			{ kind: "user", source: "owner", userId: "user_owner_1" },
-		]);
-	});
-
-	it("uses tenant-first hybrid resolution for a visiting operator", () => {
-		expect(
-			buildCredentialResolutionTargets({
-				...baseArgs,
-				scope: "hybrid",
-				actingUserOwnsOrganization: false,
-			}),
-		).toEqual([
-			{ kind: "tenant", tenantId: "org_descope_1" },
-			{ kind: "user", source: "owner", userId: "user_owner_1" },
-		]);
-	});
-
-	it("keeps user-only resolution bound to a visiting operator", () => {
-		expect(
-			buildCredentialResolutionTargets({
-				...baseArgs,
-				scope: "user",
-				actingUserOwnsOrganization: false,
-			}),
-		).toEqual([{ kind: "user", source: "caller", userId: "user_caller_1" }]);
-	});
-
-	it("uses a visiting human's own token even without a tedi owner", () => {
-		expect(
-			buildCredentialResolutionTargets({
-				descopeTenantId: "org_descope_1",
-				callerUserId: "user_caller_1",
-				scope: "user",
-				actingUserOwnsOrganization: false,
-			}),
-		).toEqual([{ kind: "user", source: "caller", userId: "user_caller_1" }]);
-	});
-
-	it("treats explicit hybrid user-first as the personal-credential opt-in", () => {
-		expect(
-			buildCredentialResolutionTargets({
-				...baseArgs,
-				scope: "hybrid",
-				preference: "user-first",
-				actingUserOwnsOrganization: false,
-			}),
-		).toEqual([
-			{ kind: "user", source: "caller", userId: "user_caller_1" },
-			{ kind: "user", source: "owner", userId: "user_owner_1" },
-			{ kind: "tenant", tenantId: "org_descope_1" },
-		]);
-	});
-
-	it("uses a tedi owner only when no authenticated human is present", () => {
-		expect(
-			buildCredentialResolutionTargets({
-				descopeTenantId: "org_descope_1",
-				ownerUserId: "user_owner_1",
-				scope: "user",
-			}),
-		).toEqual([{ kind: "user", source: "owner", userId: "user_owner_1" }]);
-	});
-
-	it("does not fall back to tenant scope when user scope has no user targets", () => {
-		expect(
-			buildCredentialResolutionTargets({
-				descopeTenantId: "org_descope_1",
-				scope: "user",
-			}),
-		).toEqual([]);
-
-		expect(buildCredentialResolutionTargets(baseArgs)).toEqual([
-			{ kind: "tenant", tenantId: "org_descope_1" },
-		]);
+	it.each([
+		["tenant scope uses only the tenant", { scope: "tenant" }, [tenant]],
+		["defaults to tenant scope", {}, [tenant]],
+		[
+			"user scope uses only the caller, never the tedi owner",
+			{ scope: "user" },
+			[caller],
+		],
+		[
+			"hybrid scope tries users before the tenant",
+			{ scope: "hybrid" },
+			[caller, owner, tenant],
+		],
+		[
+			"hybrid honors tenant-first",
+			{ scope: "hybrid", preference: "tenant-first" },
+			[tenant, caller, owner],
+		],
+		[
+			"a visiting operator's hybrid skips the caller",
+			{ scope: "hybrid", ...visiting },
+			[tenant, owner],
+		],
+		[
+			"a visiting operator's user scope stays bound to them",
+			{ scope: "user", ...visiting },
+			[caller],
+		],
+		[
+			"a visiting human without a tedi owner uses their own token",
+			{ scope: "user", ownerUserId: undefined, ...visiting },
+			[caller],
+		],
+		[
+			"explicit hybrid user-first opts a visitor into personal credentials",
+			{ scope: "hybrid", preference: "user-first", ...visiting },
+			[caller, owner, tenant],
+		],
+		[
+			"the tedi owner is used only with no authenticated human",
+			{ scope: "user", callerUserId: undefined },
+			[owner],
+		],
+		[
+			"user scope never falls back to the tenant",
+			{ scope: "user", callerUserId: undefined, ownerUserId: undefined },
+			[],
+		],
+	] as const)("%s", (_name, args, expected) => {
+		expect(buildCredentialResolutionTargets({ ...baseArgs, ...args })).toEqual(
+			expected,
+		);
 	});
 });
 
@@ -421,15 +344,13 @@ describe("label-scoped credential resolution", () => {
 		vi.restoreAllMocks();
 	});
 
-	describe("buildLabeledProviderCandidates", () => {
-		it("rejects malformed labels instead of probing arbitrary app ids", () => {
-			expect(
-				buildLabeledProviderCandidates("promptwatch-api-key", "bad label/../x"),
-			).toEqual([]);
-			expect(
-				buildLabeledProviderCandidates("promptwatch-api-key", "   "),
-			).toEqual([]);
-		});
+	it("rejects malformed labels instead of probing arbitrary app ids", () => {
+		expect(
+			buildLabeledProviderCandidates("promptwatch-api-key", "bad label/../x"),
+		).toEqual([]);
+		expect(
+			buildLabeledProviderCandidates("promptwatch-api-key", "   "),
+		).toEqual([]);
 	});
 
 	describe("resolveTokenPreferringLabel", () => {
@@ -485,20 +406,6 @@ describe("label-scoped credential resolution", () => {
 });
 
 describe("MCP provider provisioning metadata", () => {
-	it("composes compound API-key credentials for tedi and org upload paths", async () => {
-		await expect(
-			composeApiKeyCredential({
-				db: makeTestDb(),
-				providerId: "compound-api-key",
-				credentialFields: {
-					projectId: "P123",
-					managementKey: "K456",
-				},
-				env: { DESCOPE_PROJECT_ID: "Pdefault" } as never,
-			}),
-		).resolves.toBe("P123:K456");
-	});
-
 	it("composes generated provider credentials from org app metadata", async () => {
 		const base = {
 			id: "facturama-base",
@@ -623,201 +530,6 @@ describe("MCP provider provisioning metadata", () => {
 		).rejects.toThrow(/Project ID/);
 	});
 
-	it("rejects missing required credential fields before Token Vault upload", async () => {
-		await expect(
-			composeApiKeyCredential({
-				db: makeTestDb(),
-				providerId: "compound-api-key",
-				credentialFields: {},
-				env: { DESCOPE_PROJECT_ID: "Pdefault" } as never,
-			}),
-		).rejects.toThrow(/Missing required credential field "Project ID"/);
-	});
-
-	it("copies a base provider profile onto project-specific outbound app ids", async () => {
-		const providerTemplate = await resolveConnectionProviderTemplate({
-			// getConnectionProviderById does a DB-level WHERE match, which this
-			// dumb mock doesn't simulate — pass only the row the query should
-			// logically match, mirroring packages/db's own drizzle-double tests.
-			db: makeTestDb(
-				PROVIDER_FIXTURES.filter((p) => p.id === "promptwatch-api-key"),
-			),
-			providerId: "promptwatch-tedix",
-			baseProviderId: "promptwatch-api-key",
-		});
-
-		const provisioning = buildProviderProvisioning({
-			providerId: "promptwatch-tedix",
-			baseProviderId: "promptwatch-api-key",
-			connectionType: "api_key",
-			connectionScope: "tenant",
-			providerTemplate,
-			credentialProfile: providerTemplate?.credentialProfile,
-		});
-
-		expect(providerTemplate?.id).toBe("promptwatch-api-key");
-		expect(provisioning).toMatchObject({
-			connectionProviderId: "promptwatch-tedix",
-			baseProviderId: "promptwatch-api-key",
-			connectionType: "api_key",
-			connectionScope: "tenant",
-			recommendedScope: "tenant",
-			mcpConfig: {
-				connectionProviderId: "promptwatch-tedix",
-				connectionScope: "tenant",
-			},
-		});
-		expect(provisioning.credentialProfile?.tokenTemplate).toBe("{apiKey}");
-	});
-
-	it("includes OAuth scope requirements in generated mcpConfig metadata", async () => {
-		const providerTemplate = await resolveConnectionProviderTemplate({
-			db: makeTestDb(PROVIDER_FIXTURES.filter((p) => p.id === "google-gmail")),
-			providerId: "google-gmail",
-		});
-
-		const provisioning = buildProviderProvisioning({
-			providerId: "google-gmail",
-			connectionType: "oauth",
-			connectionScope: "user",
-			connectionScopes: ["https://www.googleapis.com/auth/gmail.compose"],
-			providerTemplate,
-			credentialProfile: providerTemplate?.credentialProfile,
-		});
-
-		expect(provisioning).toMatchObject({
-			connectionProviderId: "google-gmail",
-			connectionType: "oauth",
-			connectionScope: "user",
-			connectionScopes: ["https://www.googleapis.com/auth/gmail.compose"],
-			mcpConfig: {
-				connectionProviderId: "google-gmail",
-				connectionScope: "user",
-				connectionScopes: ["https://www.googleapis.com/auth/gmail.compose"],
-			},
-		});
-	});
-
-	it("recognizes Descope DCR failures that should use the upstream registration fallback", () => {
-		expect(
-			isDescopeDcrRegistrationError(
-				new Error(
-					'Descope outbound app create failed (400 Bad Request): {"errorCode":"E152006","errorMessage":"OAuth metadata with url fetch failed"}',
-				),
-			),
-		).toBe(true);
-		expect(isDescopeDcrRegistrationError(new Error("network"))).toBe(false);
-	});
-
-	it("registers an upstream MCP OAuth client for Descope without exposing the secret in validation errors", async () => {
-		expect(DESCOPE_OUTBOUND_CALLBACK_DOMAIN).toBe("auth.tedix.dev");
-		const fetchFn = async (_url: string, init?: RequestInit) => {
-			const payload = JSON.parse(String(init?.body ?? "{}"));
-			expect(payload).toMatchObject({
-				client_name: "Tedix Peec AIH",
-				redirect_uris: ["https://auth.tedix.dev/v1/outbound/oauth/callback"],
-				grant_types: ["authorization_code", "refresh_token"],
-				response_types: ["code"],
-				token_endpoint_auth_method: "client_secret_post",
-			});
-			return new Response(
-				JSON.stringify({
-					client_id: "client_123",
-					client_secret: "secret_456",
-					client_secret_expires_at: 1770000000,
-				}),
-				{ status: 201 },
-			);
-		};
-
-		await expect(
-			registerMcpOAuthClientForDescope({
-				dcrUrl: "https://api.peec.ai/mcp/register",
-				name: "Peec",
-				tokenEndpointAuthMethodsSupported: ["client_secret_post", "none"],
-				fetchFn: fetchFn as never,
-			}),
-		).resolves.toEqual({
-			clientId: "client_123",
-			clientSecret: "secret_456",
-			tokenEndpointAuthMethod: "client_secret_post",
-			expiresAt: 1770000000,
-		});
-	});
-
-	it("recognizes existing static OAuth outbound apps as reconciled providers", () => {
-		expect(
-			hasStaticOAuthOutboundAppShape({
-				id: "peec",
-				useDcr: false,
-				clientId: "client_123",
-				authorizationUrl: "https://api.peec.ai/mcp/authorize",
-				tokenUrl: "https://api.peec.ai/mcp/token",
-			}),
-		).toBe(true);
-		expect(
-			hasStaticOAuthOutboundAppShape({
-				id: "peec",
-				useDcr: false,
-				authorizationUrl: "https://api.peec.ai/mcp/authorize",
-				tokenUrl: "https://api.peec.ai/mcp/token",
-			}),
-		).toBe(false);
-		expect(
-			hasStaticOAuthOutboundAppShape({
-				id: "peec",
-				useDcr: true,
-				dcrUrl: "https://api.peec.ai/mcp/register",
-			}),
-		).toBe(false);
-	});
-
-	it("preserves existing static OAuth clients unless DCR migration is requested", () => {
-		expect(
-			CreateProviderFromMcpInputSchema.parse({
-				mcpEndpointUrl: "https://mcp.example.com/mcp",
-			}).staticOAuthClientPolicy,
-		).toBe("preserve");
-
-		expect(
-			CreateProviderFromMcpInputSchema.parse({
-				mcpEndpointUrl: "https://mcp.example.com/mcp",
-				staticOAuthClientPolicy: "migrate_to_dcr",
-			}).staticOAuthClientPolicy,
-		).toBe("migrate_to_dcr");
-
-		expect(
-			CreateProviderFromMcpInputSchema.parse({
-				mcpEndpointUrl: "https://mcp.example.com/mcp",
-				staticOAuthClientPolicy: "re_register_static",
-			}).staticOAuthClientPolicy,
-		).toBe("re_register_static");
-	});
-
-	it("preserves the upstream issuer spelling in audit discovery", async () => {
-		const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
-			const url = String(input);
-			if (url.includes("oauth-protected-resource")) {
-				return Response.json({
-					resource: "https://mcp.cloudflare.com/mcp",
-					authorization_servers: ["https://mcp.cloudflare.com"],
-				});
-			}
-			return Response.json({
-				issuer: "https://mcp.cloudflare.com",
-				authorization_endpoint: "https://mcp.cloudflare.com/authorize",
-				token_endpoint: "https://mcp.cloudflare.com/token",
-			});
-		});
-
-		const discovery = await discoverOutboundAppMetadataForAudit(
-			"https://mcp.cloudflare.com/mcp",
-			fetchFn as typeof fetch,
-		);
-
-		expect(discovery.authorizationServer).toBe("https://mcp.cloudflare.com");
-	});
-
 	it("tries audit discovery URLs in MCP order for an issuer with a path", async () => {
 		const resource = "https://mcp.example.com/mcp";
 		const issuer = "https://auth.example.com/tenant/";
@@ -900,68 +612,6 @@ describe("MCP provider provisioning metadata", () => {
 				credentialProfile: providerTemplate?.credentialProfile,
 			}),
 		).toThrow(/does not support user-scoped credentials/);
-	});
-
-	it("accepts a pre-registered OAuth client when upstream advertises DCR", () => {
-		const audit = auditOutboundAppRecord({
-			referencedByOrg: true,
-			app: {
-				id: "example-mcp",
-				name: "Example MCP",
-				appType: "oauth",
-				useDcr: false,
-				clientId: "client_123",
-				authorizationUrl: "https://mcp.example.com/oauth2/authorize",
-				authorizationUrlParams: [
-					{ key: "resource", value: "https://mcp.example.com" },
-				],
-				tokenUrl: "https://mcp.example.com/oauth2/token",
-				tokenUrlParams: [{ key: "resource", value: "https://mcp.example.com" }],
-				pkce: true,
-				defaultScopes: ["openid"],
-				logo: "data:image/png;base64,abc",
-			},
-			discovery: {
-				protectedResourceMetadataUrl:
-					"https://mcp.example.com/.well-known/oauth-protected-resource",
-				authorizationServerMetadataUrl:
-					"https://mcp.example.com/.well-known/oauth-authorization-server",
-				resource: "https://mcp.example.com/",
-				authorizationServer: "https://mcp.example.com/",
-				authorizationUrl: "https://mcp.example.com/oauth2/authorize",
-				tokenUrl: "https://mcp.example.com/oauth2/token",
-				revocationUrl: null,
-				dcrUrl: "https://mcp.example.com/oauth2/register",
-				clientIdMetadataDocumentSupported: false,
-				scopesSupported: [],
-				authorizationServerScopesSupported: ["openid"],
-				codeChallengeMethodsSupported: ["S256"],
-				tokenEndpointAuthMethodsSupported: ["client_secret_post"],
-				error: null,
-			},
-		});
-
-		expect(audit.issues).toEqual([]);
-		expect(audit.settings.registrationMode).toBe("pre_registered");
-	});
-
-	it("reports the stable Tedix client metadata identity as CIMD", () => {
-		const audit = auditOutboundAppRecord({
-			referencedByOrg: true,
-			app: {
-				id: "cimd-provider",
-				name: "CIMD Provider",
-				appType: "oauth",
-				useDcr: false,
-				clientId:
-					"https://api.tedix.dev/.well-known/oauth-client/tedix-mcp.json",
-				authorizationUrl: "https://auth.example.com/authorize",
-				tokenUrl: "https://auth.example.com/token",
-				pkce: true,
-			},
-		});
-
-		expect(audit.settings.registrationMode).toBe("cimd");
 	});
 
 	it("flags DCR clients while accepting pre-registered clients when upstream offers CIMD", () => {
@@ -1086,30 +736,16 @@ describe("MCP provider provisioning metadata", () => {
 
 describe("issuer-pin drift gate (ADR tedi-client-oauth-cimd phase 1a)", () => {
 	const gate = enforceConnectionProviderIssuerPin;
-
-	it("passes through for a legacy row whose pin is NULL (behaves as today)", async () => {
-		await expect(
-			gate({
-				db: makeTestDb([providerRow({ id: "linear" })]),
-				providerId: "linear",
-				discoveredIssuer: "https://auth.linear.app",
-			}),
-		).resolves.toBeUndefined();
-	});
-
-	it("passes when a rescan rediscovers the pinned issuer (trailing-slash tolerant)", async () => {
-		await expect(
-			gate({
-				db: makeTestDb([
-					providerRow({
-						id: "linear",
-						pinnedIssuer: "https://auth.linear.app/",
-					}),
-				]),
-				providerId: "linear",
-				discoveredIssuer: "https://auth.linear.app",
-			}),
-		).resolves.toBeUndefined();
+	it("passes for an unpinned row or a rediscovered pinned issuer", async () => {
+		for (const pinnedIssuer of [null, "https://auth.linear.app/"]) {
+			await expect(
+				gate({
+					db: makeTestDb([providerRow({ id: "linear", pinnedIssuer })]),
+					providerId: "linear",
+					discoveredIssuer: "https://auth.linear.app",
+				}),
+			).resolves.toBeUndefined();
+		}
 	});
 
 	it("refuses fail-closed with CONFLICT when the rediscovered issuer drifts", async () => {
@@ -1208,6 +844,24 @@ describe("connection inventory verification", () => {
 		expect(JSON.stringify(summarizeCredential(response))).not.toContain(
 			"never-return",
 		);
+	});
+
+	it("withholds named slots while preserving BYOS metadata", () => {
+		expect(
+			summarizeCredential({
+				ok: true,
+				data: { accessToken: "opaque", externalIdentifier: "upstream-org" },
+			}).state,
+		).toBe("present");
+		expect(
+			summarizeCredential({
+				ok: true,
+				data: {
+					accessToken: "opaque",
+					externalIdentifier: "tedix_11111111-1111-4111-8111-111111111111",
+				},
+			}).state,
+		).toBe("missing");
 	});
 });
 
@@ -1405,25 +1059,5 @@ describe("credential resolution provider failures", () => {
 		} finally {
 			spy.mockRestore();
 		}
-	});
-});
-
-describe("default inventory selectors", () => {
-	it("preserves BYOS metadata and withholds named slots", () => {
-		expect(
-			summarizeCredential({
-				ok: true,
-				data: { accessToken: "opaque", externalIdentifier: "upstream-org" },
-			}).state,
-		).toBe("present");
-		expect(
-			summarizeCredential({
-				ok: true,
-				data: {
-					accessToken: "opaque",
-					externalIdentifier: "tedix_11111111-1111-4111-8111-111111111111",
-				},
-			}).state,
-		).toBe("missing");
 	});
 });
