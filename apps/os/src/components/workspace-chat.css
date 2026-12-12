@@ -66,7 +66,7 @@
 	margin: 0 20px 8px;
 }
 
-/* Holds the thread and the "Jump to latest" button floating over it. */
+/* Holds the thread and its jump buttons. */
 .workspace-chat-thread-frame {
 	position: relative;
 	display: flex;
@@ -81,6 +81,28 @@
 	left: 50%;
 	transform: translateX(-50%);
 	box-shadow: var(--shadow-tedix-floating, none);
+}
+
+.workspace-chat-jump-unread.workspace-chat-jump-unread {
+	align-self: center;
+	flex: none;
+	margin: 8px 0 0;
+}
+
+.workspace-chat-unread-divider {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	color: var(--color-kumo-brand);
+	font-size: var(--text-tedix-caption);
+	line-height: var(--text-tedix-caption--line-height);
+}
+
+.workspace-chat-unread-divider::before,
+.workspace-chat-unread-divider::after {
+	content: "";
+	flex: 1;
+	border-top: 1px solid currentColor;
 }
 
 .workspace-chat-thread {

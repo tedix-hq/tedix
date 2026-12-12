@@ -445,18 +445,30 @@ describe("workspace unread API", () => {
 			WS,
 			{ floor: 2, chat: 2, chats: {}, files: {} },
 		);
-		await event(WS, { kind: "run", actorId: "person-b" });
+		await event(WS, {
+			kind: "run",
+			actorId: "person-b",
+			entityId: "first-unread",
+		});
 		await event(WS, {
 			kind: "run",
 			actorId: "person-b",
 			conversationId: "chat-2",
 		});
+		await event(WS, { kind: "run", actorId: "person-b" });
 		expect(await client().summary({})).toEqual({
-			total: 1,
-			workspaces: [{ workspaceId: WS, chat: 1, files: 0, total: 1 }],
+			total: 2,
+			workspaces: [{ workspaceId: WS, chat: 2, files: 0, total: 2 }],
 		});
 		expect(await client().workspace({ workspaceId: WS })).toMatchObject({
-			conversations: [{ conversationId: "chat-1", count: 1 }],
+			conversations: [
+				{
+					conversationId: "chat-1",
+					count: 2,
+					position: 5,
+					firstUnread: { turnId: "first-unread", part: "message" },
+				},
+			],
 			notifyingConversationIds: ["chat-1"],
 		});
 	});

@@ -2,6 +2,7 @@ import { implement } from "@orpc/server";
 import { env } from "cloudflare:workers";
 import { workspaceUnreadContract } from "@tedix/api-contract/contracts/workspace-unread";
 import type {
+	WorkspaceUnreadAnchor,
 	WorkspaceUnreadItem,
 	WorkspaceUnreadState,
 } from "@tedix/api-contract/schemas/workspace-unread";
@@ -100,13 +101,24 @@ function state(
 	unread: WorkspaceUnread,
 	follows: WorkspaceChatFollows,
 ): WorkspaceUnreadState {
-	const conversations = new Map<string, { count: number; position: number }>();
+	const conversations = new Map<
+		string,
+		{ count: number; position: number; firstUnread?: WorkspaceUnreadAnchor }
+	>();
+	// The feed is newest first, so each mapped turn replaces a newer anchor.
 	for (const item of unread.chat) {
 		const id = item.conversationId ?? "";
 		const entry = conversations.get(id);
 		conversations.set(id, {
 			count: (entry?.count ?? 0) + 1,
 			position: Math.max(entry?.position ?? 0, Number(item.id)),
+			firstUnread:
+				item.conversationId && item.turnId
+					? {
+							turnId: item.turnId,
+							part: item.kind === "message" ? "message" : "reply",
+						}
+					: entry?.firstUnread,
 		});
 	}
 	return {

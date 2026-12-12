@@ -13,6 +13,7 @@ import { WorkspaceConnectionLinkCard } from "@/components/workspace-chat-link-ca
 import { WorkspaceMoveProposalCard } from "@/components/workspace-chat-move-card";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
+import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { LoadingArea } from "@/components/loading-area";
 import { ConversationUsageRing } from "@/components/chat-usage-line";
 import {
@@ -285,6 +286,7 @@ export type WorkspaceChatProps = {
 	autoFocusComposer?: boolean;
 	/** Unread chat rows per conversation id, for the badges in the list. */
 	unreadByConversation?: ReadonlyMap<string, number>;
+	firstUnread?: WorkspaceUnreadAnchor;
 	/** Which conversations notify the person, and how to change one. */
 	chatNotifications?: ConversationNotifications;
 	/** Something happened in the open conversation: a turn started, finished or asked for a decision. */
@@ -365,6 +367,7 @@ export function WorkspaceChat({
 	onStagedPreviewChange,
 	autoFocusComposer = false,
 	unreadByConversation,
+	firstUnread,
 	chatNotifications,
 	onActivity,
 	viewOnly = false,
@@ -911,6 +914,8 @@ export function WorkspaceChat({
 				emptyText={emptyText}
 				starters={starters}
 				turns={state.turns}
+				firstUnread={firstUnread}
+				seen={state.seen}
 				browserView={state.browserView}
 				canSaveFiles={!viewOnly}
 				viewerId={state.viewerId}
@@ -1204,6 +1209,8 @@ function Thread({
 	emptyText = "Ask about this workspace. The answer streams straight from it.",
 	starters = STARTER_PROMPTS,
 	turns,
+	firstUnread,
+	seen,
 	browserView,
 	canSaveFiles,
 	viewerId,
@@ -1230,6 +1237,8 @@ function Thread({
 	emptyText?: string;
 	starters?: readonly Starter[];
 	turns: ChatTurn[];
+	firstUnread?: WorkspaceUnreadAnchor;
+	seen: ReadonlySet<number>;
 	browserView?: WorkspaceChatState["browserView"];
 	canSaveFiles: boolean;
 	/**
@@ -1308,6 +1317,23 @@ function Thread({
 	});
 	const latestTurn = visibleTurns.at(-1);
 	const latestPromptIndex = repeatedPrompts.lastIndexOf(false);
+	const unreadTurnId = firstUnread?.turnId;
+	const unreadWorkId = unreadTurnId
+		? turns.find((turn) => turn.turnId === unreadTurnId)?.runReport?.workItemId
+		: undefined;
+	const foldedUnreadWorkId =
+		unreadWorkId &&
+		reports.get(unreadWorkId)?.some((turn) => turn.turnId === unreadTurnId)
+			? unreadWorkId
+			: undefined;
+	const unreadIndex = unreadTurnId
+		? visibleTurns.findIndex((turn) =>
+				foldedUnreadWorkId
+					? Object.hasOwn(turn.workCards ?? {}, foldedUnreadWorkId) ||
+						launchedRuns(turn).has(foldedUnreadWorkId)
+					: turn.turnId === unreadTurnId,
+			)
+		: -1;
 	// A long chat draws only its newest turns first; older ones are added as
 	// the person scrolls up, so opening it does not lay out every turn at once.
 	const [drawn, setDrawn] = useState({
@@ -1317,6 +1343,9 @@ function Thread({
 	const drawnCount =
 		drawn.key === threadKey ? drawn.count : INITIAL_DRAWN_TURNS;
 	const firstDrawn = Math.max(0, visibleTurns.length - drawnCount);
+	const unreadDivider = useRef<HTMLDivElement>(null);
+	const [jump, setJump] = useState<{ target: WorkspaceUnreadAnchor }>();
+	const requestedBefore = useRef<number | null>(null);
 	const keepPlace = useRef<{ turnId: string; offset: number } | null>(null);
 	const drawEarlier = (node: HTMLDivElement) => {
 		if (firstDrawn === 0 || keepPlace.current) return;
@@ -1387,6 +1416,33 @@ function Thread({
 		if (stick.current) node.scrollTop = node.scrollHeight;
 		if (!catchingUp && shownKey !== threadKey) setShownKey(threadKey);
 	});
+	useLayoutEffect(() => {
+		if (!jump || jump.target !== firstUnread || loading) return;
+		if (unreadIndex < 0) {
+			if (!hasEarlier || !sendConnectionOpen) return;
+			// Ask for one page per cursor, even when it contains no new turns.
+			let before = Infinity;
+			for (const seq of seen) before = Math.min(before, seq);
+			if (before !== Infinity && before !== requestedBefore.current) {
+				requestedBefore.current = before;
+				onLoadEarlier();
+			}
+			return;
+		}
+		if (unreadIndex < firstDrawn) {
+			setDrawn({ key: threadKey, count: visibleTurns.length - unreadIndex });
+			return;
+		}
+		const node = scroller.current;
+		const divider = unreadDivider.current;
+		if (!node || !divider) return;
+		node.scrollTop +=
+			divider.getBoundingClientRect().top - node.getBoundingClientRect().top;
+		stick.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+		setAtLatest(stick.current);
+		divider.focus({ preventScroll: true });
+		setJump(undefined);
+	});
 	// Pictures loading and markdown reflowing change the height after render;
 	// keep a thread that was at the bottom there.
 	useEffect(() => {
@@ -1419,6 +1475,20 @@ function Thread({
 	}, [threadKey]);
 	return (
 		<div className="workspace-chat-thread-frame">
+			{firstUnread && (unreadIndex >= 0 || hasEarlier) && !loading ? (
+				<Button
+					className="workspace-chat-jump-unread"
+					disabled={unreadIndex < 0 && !sendConnectionOpen}
+					onClick={() => {
+						requestedBefore.current = null;
+						setJump({ target: firstUnread });
+					}}
+					size="sm"
+					variant="secondary"
+				>
+					Jump to first unread
+				</Button>
+			) : null}
 			<div
 				className="workspace-chat-thread"
 				// Chromium can fire an anchor scroll before the resize observer runs.
@@ -1508,9 +1578,21 @@ function Thread({
 						const last = index === visibleTurns.length - 1;
 						const stopped =
 							turn.status === "cancelled" || turn.status === "error";
+						const divider = index === unreadIndex && (
+							<div
+								className="workspace-chat-unread-divider"
+								ref={unreadDivider}
+								tabIndex={-1}
+							>
+								New messages
+							</div>
+						);
 						return (
 							<TurnView
 								reports={reports}
+								unreadDivider={divider}
+								unreadPart={foldedUnreadWorkId ? "report" : firstUnread?.part}
+								unreadReportTurnId={unreadTurnId}
 								onTrackWork={onTrackWork}
 								showPrompt={!repeatedPrompts[index]}
 								key={turn.turnId}
@@ -1892,6 +1974,9 @@ function TurnView({
 	showPrompt,
 	onTrackWork,
 	reports,
+	unreadDivider,
+	unreadPart,
+	unreadReportTurnId,
 	workspaceId,
 	canSaveFiles,
 	viewerId,
@@ -1911,6 +1996,9 @@ function TurnView({
 	showPrompt: boolean;
 	onTrackWork?: (offerId: string, doneWhen: string, projectId?: string) => void;
 	reports: ReadonlyMap<string, ChatTurn[]>;
+	unreadDivider: ReactNode;
+	unreadPart?: WorkspaceUnreadAnchor["part"] | "report";
+	unreadReportTurnId?: string;
 	workspaceId: string;
 	canSaveFiles: boolean;
 	/** The person reading; their own messages carry no name. */
@@ -1990,6 +2078,7 @@ function TurnView({
 				{announcement}
 			</div>
 			{turn.summarizedEarlier ? <SummarisedMarker /> : null}
+			{unreadPart === "message" ? unreadDivider : null}
 			{turn.handedFrom || turn.runReport ? (
 				<Text role="caption" tone="secondary">
 					{turn.text}
@@ -2032,6 +2121,7 @@ function TurnView({
 				viewerId={viewerId}
 			/>
 			<div className="workspace-chat-reply" key={turn.replyKey}>
+				{unreadPart === "reply" ? unreadDivider : null}
 				{turn.respondingTediId ? (
 					<WorkspaceChatAuthor
 						id={turn.respondingTediId}
@@ -2154,6 +2244,7 @@ function TurnView({
 					<LinkedWorkCard key={card.workItemId} card={card}>
 						{reports.get(card.workItemId)?.map((report) => (
 							<div key={report.turnId}>
+								{report.turnId === unreadReportTurnId ? unreadDivider : null}
 								<Text as="span" role="caption" tone="secondary">
 									<time dateTime={report.startedAt}>
 										{formatDayAwareTimestamp(Date.parse(report.startedAt))}
@@ -2195,6 +2286,9 @@ function TurnView({
 							<AgentRunCard key={run.workItemId} agentRun={run}>
 								{reports.get(run.workItemId)?.map((report) => (
 									<div className="workspace-chat-prose" key={report.turnId}>
+										{report.turnId === unreadReportTurnId
+											? unreadDivider
+											: null}
 										{report.plainNotice ? (
 											<p>{report.reply}</p>
 										) : (

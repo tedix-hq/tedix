@@ -4,8 +4,11 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
-import type { WorkspaceUnreadState } from "@tedix/api-contract/schemas/workspace-unread";
+import { useEffect, useRef, useState } from "react";
+import type {
+	WorkspaceUnreadAnchor,
+	WorkspaceUnreadState,
+} from "@tedix/api-contract/schemas/workspace-unread";
 import { osQuery } from "@/lib/os-query-options";
 import { subscribeOutputRevisionNotices } from "@/lib/output-revision-notices";
 import { showConversationOnScreen } from "@/lib/workspace-toasts";
@@ -169,13 +172,13 @@ export function useWorkspaceUnread(
 		signal?: unknown;
 		viewing?: { conversationId?: string | null; outputId?: string | null };
 	} = {},
-): WorkspaceUnreadState | undefined {
+) {
 	const queryClient = useQueryClient();
 	const enabled = options.enabled ?? true;
-	const unread = useQuery({
+	const { data: unread, isFetching } = useQuery({
 		...workspaceUnreadQueryOptions(workspaceId),
 		enabled,
-	}).data;
+	});
 	const { mutate, isPending } = useMarkWorkspaceRead();
 
 	useEffect(() => {
@@ -212,6 +215,29 @@ export function useWorkspaceUnread(
 
 	const unreadHere =
 		enabled && unread?.workspaceId === workspaceId ? unread : undefined;
+	const openChat =
+		enabled && conversationId
+			? JSON.stringify([workspaceId, conversationId])
+			: null;
+	const anchor = unreadHere?.conversations.find(
+		(entry) => entry.conversationId === conversationId,
+	)?.firstUnread;
+	// Freeze the opening observation before the automatic read mark clears it.
+	// A cached empty state can still be waiting for its refresh.
+	const [opening, setOpening] = useState<{
+		chat: string | null;
+		anchor?: WorkspaceUnreadAnchor | null;
+	}>({ chat: null });
+	const observed = unreadHere && (anchor || !isFetching);
+	if (
+		opening.chat !== openChat ||
+		(openChat && opening.anchor === undefined && observed)
+	) {
+		setOpening({
+			chat: openChat,
+			anchor: openChat && observed ? (anchor ?? null) : undefined,
+		});
+	}
 	// The newest row the person has on screen bounds the mark, so a reply that
 	// arrives while it is on its way stays unread.
 	const chatPosition =
@@ -258,5 +284,9 @@ export function useWorkspaceUnread(
 		workspaceId,
 	]);
 
-	return unreadHere;
+	return {
+		unread: unreadHere,
+		firstUnread:
+			opening.chat === openChat ? (opening.anchor ?? undefined) : undefined,
+	};
 }

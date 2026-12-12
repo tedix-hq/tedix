@@ -64,6 +64,12 @@ export type WorkspaceUnreadSummary = z.infer<
 	typeof WorkspaceUnreadSummarySchema
 >;
 
+const WorkspaceUnreadAnchorSchema = z.object({
+	turnId: z.string(),
+	part: z.enum(["message", "reply"]),
+});
+export type WorkspaceUnreadAnchor = z.infer<typeof WorkspaceUnreadAnchorSchema>;
+
 export const WorkspaceUnreadStateSchema = WorkspaceUnreadCountsSchema.extend({
 	/** Ids of the files with unread changes. */
 	fileIds: z.array(z.string()),
@@ -74,6 +80,8 @@ export const WorkspaceUnreadStateSchema = WorkspaceUnreadCountsSchema.extend({
 			count: z.number().int().positive(),
 			/** Feed position of the newest unread row counted here; a chat mark passes it back as its bound. */
 			position: WorkspaceFeedPositionSchema,
+			/** Oldest unread row that names a turn in this conversation. */
+			firstUnread: WorkspaceUnreadAnchorSchema.optional(),
 		}),
 	),
 	/**

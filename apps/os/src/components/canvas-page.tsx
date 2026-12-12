@@ -2359,7 +2359,7 @@ export function CanvasPage({
 		visible: stageOpen && !chatCollapsedActive && !narrow && !focusMode,
 	});
 	const resizingPanel = sidePanel.dragging || filesPanel.dragging;
-	const unread = useWorkspaceUnread(workspaceId ?? "", {
+	const { unread, firstUnread } = useWorkspaceUnread(workspaceId ?? "", {
 		enabled: workspaceId !== null,
 		signal: `${chatAt}:${peerChatAt}`,
 		viewing: {
@@ -3173,6 +3173,7 @@ export function CanvasPage({
 									onConversations={setChatConversations}
 									onOpenAgents={() => showPane("agents")}
 									unreadByConversation={unreadByConversation}
+									firstUnread={firstUnread}
 									chatNotifications={chatNotifications}
 									viewOnly={chatViewOnly}
 									workspaceId={workspaceId}

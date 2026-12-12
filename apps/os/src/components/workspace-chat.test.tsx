@@ -32,7 +32,7 @@ vi.mock("@/lib/use-chat-model-preference", async (original) => ({
 		save: () => {},
 	}),
 }));
-import { WorkspaceChat } from "./workspace-chat";
+import { WorkspaceChat, type WorkspaceChatProps } from "./workspace-chat";
 import { operationalContextQueryOptions } from "@/lib/os-query-options";
 
 (
@@ -96,7 +96,7 @@ function fakeClient(conversationId: string | null) {
 	const feed = (events: WorkspaceChatLedgerEvent[]) =>
 		set({ state: applyWorkspaceChatEvents(snapshot.state, events) });
 	const createClient: typeof createWorkspaceChatClient = () => client;
-	return { calls, set, feed, createClient };
+	return { calls, set, feed, createClient, getSnapshot: client.getSnapshot };
 }
 
 const at = "2026-11-07T12:00:00.000Z";
@@ -134,13 +134,17 @@ afterEach(() => {
 	sessionStorage.clear();
 });
 
-function mount(fake: ReturnType<typeof fakeClient>) {
+function mount(
+	fake: ReturnType<typeof fakeClient>,
+	firstUnread?: WorkspaceChatProps["firstUnread"],
+) {
 	act(() => {
 		root.render(
 			<QueryClientProvider client={queryClient}>
 				<WorkspaceChat
 					conversationId="c1"
 					createClient={fake.createClient}
+					firstUnread={firstUnread}
 					listOpen={false}
 					onOpenList={() => {}}
 					onSelectConversation={() => {}}
@@ -152,6 +156,49 @@ function mount(fake: ReturnType<typeof fakeClient>) {
 }
 
 describe("WorkspaceChat", () => {
+	it("loads and jumps to an older unread reply, leaving its prompt above the divider", () => {
+		const fake = fakeClient("c1");
+		fake.feed(
+			Array.from({ length: 32 }, (_, index) => ({
+				...started,
+				seq: 3 + index,
+				turnId: `later-${index}`,
+			})),
+		);
+		fake.set({
+			state: { ...fake.getSnapshot().state, hasEarlier: true },
+		});
+		mount(fake, { turnId: "t1", part: "reply" });
+		const jump = Array.from(host.querySelectorAll("button")).find(
+			(button) => button.textContent === "Jump to first unread",
+		);
+		expect(jump).toBeDefined();
+		act(() => jump?.click());
+		expect(fake.calls).toContainEqual(["loadEarlier"]);
+		act(() =>
+			fake.feed([
+				started,
+				{
+					...started,
+					seq: 2,
+					type: "assistant.delta",
+					messageId: "reply-1",
+					text: "Unread reply",
+				},
+			]),
+		);
+		const divider = host.querySelector(".workspace-chat-unread-divider");
+		expect(divider?.textContent).toBe("New messages");
+		expect(
+			divider
+				?.closest("[data-chat-turn-id]")
+				?.getAttribute("data-chat-turn-id"),
+		).toBe("t1");
+		expect(divider?.parentElement?.textContent).toContain("Unread reply");
+		expect(divider?.parentElement?.textContent).not.toContain(started.text);
+		expect(document.activeElement).toBe(divider);
+	});
+
 	it("never shows a recorded turn error the workspace did not sort", () => {
 		const fake = fakeClient("c1");
 		mount(fake);
