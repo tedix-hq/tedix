@@ -279,9 +279,12 @@ async function samplePostgresLexicalMatches(
 		(term, order) =>
 			sql`CASE WHEN ${sample.contentVector} @@ ${tsTerms([term])} THEN ${1 << order}::integer ELSE 0 END`,
 	);
+	// Most facts miss every term. Check the union once before reading the
+	// same vector for each bit. Keep misses in the density denominator.
 	const matches = db
 		.select({
-			mask: sql<number>`${sql.join(bits, sql` + `)}`
+			mask: sql<number>`CASE WHEN ${sample.contentVector} @@ ${tsTerms(terms)}
+				THEN ${sql.join(bits, sql` + `)} ELSE 0 END`
 				.mapWith(Number)
 				.as("term_mask"),
 		})
@@ -515,6 +518,9 @@ export async function lexicalRecall(
 			budgetMs === undefined ? undefined : Math.min(100, budgetMs / 4),
 		);
 		if (!matches) return search(parsed, left());
+		// The sample includes every live row up to its limit, even misses.
+		// An empty sample means there are no facts to rank via either arm.
+		if (!matches.length) return [];
 		const searchSampled = (terms: string[]) => {
 			const termMask = terms.reduce(
 				(mask, term) => mask | (1 << parsed.indexOf(term)),
