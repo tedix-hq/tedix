@@ -1,3 +1,4 @@
+import { DispatcherLog } from "./lane-dispatch-log";
 import { DispatcherRules } from "./lane-dispatch-rules";
 import { parseServeOptions, type ServeOptions } from "./lane-serve-options";
 import { currentSessionKey } from "@tedix/api-contract/utils/retained-session-migration";
@@ -212,7 +213,6 @@ import {
 import { inspectLaneRepository } from "./lane-repository-inspection";
 import { childLaneWorker, createLeaseWatch } from "./lane-leases";
 import { machineToolsIdentity, serveMachineTools } from "./lane-machine-tools";
-import { RunnerThroughput, startRunnerThroughput } from "./runner-throughput";
 import {
 	adoptMachineWorkspace,
 	releaseMachineWorkspace,
@@ -248,8 +248,6 @@ import {
 	saveLoginRecovery,
 } from "./login-recovery";
 import {
-	recordDispatcherAdmission,
-	recordDispatcherAdmissionPass,
 	recordDispatcherAdmissionPoll,
 	recordDispatcherIdle,
 	recordDispatcherHold,
@@ -467,24 +465,6 @@ export function followUpRefusal(
 }
 /** Archived run folders kept per runner; the sweep deletes older ones. */
 export const ARCHIVED_RUNS_KEPT = 100;
-/**
- * `dispatcher.log` rotates to `dispatcher.log.1` past this size. The runner's
- * stderr log is capped in place by the supervisor (supervise-runners), which
- * owns the file it redirects into.
- */
-export const DISPATCHER_LOG_CAP_BYTES = 4 * 1024 * 1024;
-/**
- * A per-item state log repeats at most this often while its reason stays the
- * same; logging every pass grew a busy lane's log to gigabytes in a day.
- */
-const STATE_LOG_REPEAT_MS = 60 * 60_000;
-/** The per-pass per-item events the repeat limit applies to. */
-const STATE_LOG_EVENTS = new Set([
-	"skipped",
-	"waiting-on-user",
-	"admission-rechecked",
-]);
-
 class LaneSkillProofReadError extends Error {}
 
 /**
@@ -606,9 +586,9 @@ export class LaneDispatcher {
 	private pendingCliUpdate?: string;
 	private identityReads = new Set<Promise<void>>();
 	private preparing = new Set<string>();
+	private readonly events: DispatcherLog;
+	private readonly log: DispatcherLog["log"];
 	private readonly rules: DispatcherRules;
-	private passAdmissions = 0;
-	private admissionErrors = new Map<string, string>();
 	private receipts = new Map<string, { stamp: string; row: Receipt }>();
 	private reportedInvalidReceipts = new Set<string>();
 	/** Missing checkouts already logged, by Attempt and path, once per loss. */
@@ -674,15 +654,10 @@ export class LaneDispatcher {
 	private routingHolds?: Map<string, RoutingHold>;
 	/** Work revisions already told that every tool for them is unavailable. */
 	private limitNotes?: Set<string>;
-	private idleItems = new Map<string, ReturnType<typeof idleReason>>();
 	private revisionSkips = new Map<
 		string,
 		{ version: number; reason: string }
 	>();
-	/** The reason and time of each item's last written state log. */
-	private loggedStates = new Map<string, { reason: string; at: number }>();
-	/** Last Attempt logged as admitted per item, so a re-poll logs it once. */
-	private admittedAttempts = new Map<string, string>();
 	private routedSelections = new Map<string, string>();
 	/** Executors whose slow version probe was already logged. */
 	private slowProbes = new Set<LocalExecutor>();
@@ -743,13 +718,14 @@ export class LaneDispatcher {
 		deps: Partial<DispatcherDeps> = {},
 	) {
 		this.deps = { ...defaultDeps, ...deps };
+		this.events = new DispatcherLog(directory, options.scope);
+		this.log = this.events.log.bind(this.events);
 		this.rules = new DispatcherRules(
 			directory,
 			() => options.rules ?? this.organizationPolicy?.policy.rules,
 			this.call.bind(this),
-			this.log.bind(this),
+			this.log,
 		);
-		this.restoreRecentSkipLogs();
 		const antigravity = antigravityCommand();
 		if (antigravity && !LaneDispatcher.antigravityPathLogged) {
 			LaneDispatcher.antigravityPathLogged = true;
@@ -957,149 +933,17 @@ export class LaneDispatcher {
 		if (limited) return "provider_quota";
 	}
 
-	private throughput?: RunnerThroughput;
-
 	reportThroughput(signal: AbortSignal) {
-		this.throughput = new RunnerThroughput();
-		startRunnerThroughput(
-			this.throughput,
-			machineToolsIdentity(this.ownerEnv).machineName,
-			this.options.scope,
-			this.deps.darkWake,
+		this.events.reportThroughput(
 			signal,
-			(reason) =>
-				this.log(
-					"throughput-report-failed",
-					undefined,
-					`Runner throughput reporting unavailable: ${reason}`,
-				),
+			machineToolsIdentity(this.ownerEnv).machineName,
+			this.deps.darkWake,
 		);
 	}
-
-	/** Carry the one-hour log limit through a dispatcher restart. */
-	private restoreRecentSkipLogs() {
-		const cutoff = Date.now() - STATE_LOG_REPEAT_MS;
-		for (const file of ["dispatcher.log.1", "dispatcher.log"]) {
-			let contents: string;
-			try {
-				contents = readFileSync(join(this.directory, file), "utf8");
-			} catch {
-				continue;
-			}
-			for (const line of contents.split("\n")) {
-				if (!line.includes('"event":"skipped"')) continue;
-				try {
-					const row: unknown = JSON.parse(line);
-					if (
-						!isRecord(row) ||
-						row.event !== "skipped" ||
-						typeof row.itemId !== "string" ||
-						typeof row.workVersion !== "number" ||
-						typeof row.reason !== "string" ||
-						typeof row.at !== "string"
-					)
-						continue;
-					const at = Date.parse(row.at);
-					if (at > cutoff)
-						this.loggedStates.set(`skipped:${row.itemId}:${row.workVersion}`, {
-							reason: row.reason,
-							at,
-						});
-				} catch {
-					// A partial line must not prevent the dispatcher from starting.
-				}
-			}
-		}
-	}
-
 	private logSkipped(item: DispatchItem, reason: string) {
 		this.log("skipped", item.id, reason, undefined, item.version);
 	}
 
-	private log(
-		event: string,
-		itemId?: string,
-		reason?: string,
-		admission?: Parameters<RunnerThroughput["record"]>[3],
-		workVersion?: number,
-	) {
-		const now = Date.now();
-		const at = new Date(now).toISOString();
-		if (
-			itemId &&
-			reason &&
-			["skipped", "waiting-on-user", "execution-held"].includes(event)
-		) {
-			this.idleItems.set(
-				itemId,
-				event === "execution-held" ? "held" : idleReason(reason),
-			);
-		}
-		if (event === "admitted" && itemId) {
-			const attempt = /^Attempt (\S+?),/.exec(reason ?? "")?.[1];
-			if (attempt && this.admittedAttempts.get(itemId) === attempt) {
-				event = "admission-rechecked";
-				reason = `Attempt ${attempt}`;
-				admission = undefined;
-			} else if (attempt) {
-				if (this.admittedAttempts.size > 2048) this.admittedAttempts.clear();
-				this.admittedAttempts.set(itemId, attempt);
-			}
-		}
-		if (event === "admitted") {
-			this.passAdmissions++;
-			if (itemId) this.admissionErrors.delete(itemId);
-			recordDispatcherAdmission(this.directory, at);
-		}
-		if (event === "skipped-or-failed" && !itemId && reason)
-			this.admissionErrors.set("runner", reason);
-		// Idle reporting still sees every skip. A reason change is only
-		// a new log event for states that are not tied to a Work revision.
-		if (itemId && reason && STATE_LOG_EVENTS.has(event)) {
-			const key =
-				workVersion === undefined
-					? `${event}:${itemId}`
-					: `${event}:${itemId}:${workVersion}`;
-			const prior = this.loggedStates.get(key);
-			if (
-				prior &&
-				(workVersion !== undefined || prior.reason === reason) &&
-				now - prior.at < STATE_LOG_REPEAT_MS
-			)
-				return;
-			if (this.loggedStates.size > 2048)
-				for (const [state, last] of this.loggedStates)
-					if (now - last.at >= STATE_LOG_REPEAT_MS)
-						this.loggedStates.delete(state);
-			this.loggedStates.set(key, { reason, at: now });
-		}
-		if (event !== "admitted" || admission)
-			this.throughput?.record(now, event, reason, admission);
-		const line = JSON.stringify({
-			at,
-			event,
-			organization:
-				this.options.scope[this.options.scope.indexOf("--organization") + 1],
-			itemId,
-			workVersion,
-			reason,
-		});
-		const path = join(this.directory, "dispatcher.log");
-		try {
-			if (statSync(path).size > DISPATCHER_LOG_CAP_BYTES)
-				renameSync(path, `${path}.1`);
-		} catch {}
-		try {
-			appendFileSync(path, `${line}\n`, {
-				mode: 0o600,
-			});
-		} catch (error) {
-			// A delayed timer can finish after a stopped dispatcher's directory is
-			// removed. Logging must not turn that completed cleanup into a crash.
-			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-		}
-		process.stderr.write(`${line}\n`);
-	}
 	private itemFailureHolds = new Map<string, number>();
 	private holdFailedItem(key: string, until: number) {
 		const now = Date.now();
@@ -1399,21 +1243,11 @@ export class LaneDispatcher {
 		try {
 			sampled = (await this.runTick(skips, observedAt)) === true;
 		} catch (error) {
-			this.admissionErrors.set("runner", String(error));
+			this.events.admissionErrors.set("runner", String(error));
 			throw error;
 		} finally {
 			this.ticking = false;
-			recordDispatcherAdmissionPass(this.directory, {
-				admitted: this.passAdmissions,
-				errors: [...this.admissionErrors]
-					.filter(
-						([key, reason]) => key === "runner" || sharedRunnerProblem(reason),
-					)
-					.map(([, reason]) => reason),
-				complete: sampled && !this.preparing.size,
-			});
-			this.passAdmissions = 0;
-			this.admissionErrors.clear();
+			this.events.finishPass(sampled && !this.preparing.size);
 			this.previousSkips = sampled ? skips : new Map();
 			recordDispatcherSkips(
 				this.directory,
@@ -1678,7 +1512,7 @@ export class LaneDispatcher {
 		}
 		await this.rules.declare();
 		await this.refreshRoutingPolicy();
-		this.idleItems.clear();
+		this.events.idleItems.clear();
 		this.peerIdentityApprovals = peerDispatcherIdentityApprovals(
 			this.directory,
 			this.options.scope,
@@ -2428,7 +2262,7 @@ export class LaneDispatcher {
 					}
 					if (Date.now() < (previous?.admissionRetryAt ?? 0)) {
 						if (previous?.note && !isNotBeforeDeferral(previous))
-							this.admissionErrors.set(item.id, previous.note);
+							this.events.admissionErrors.set(item.id, previous.note);
 						observeSkip(
 							item,
 							previous?.note ?? "Admission retry is deferred",
@@ -2437,7 +2271,7 @@ export class LaneDispatcher {
 						continue;
 					}
 					if (Date.now() < (previous?.preparationFailure?.retryAt ?? 0)) {
-						this.admissionErrors.set(
+						this.events.admissionErrors.set(
 							item.id,
 							previous!.preparationFailure!.message,
 						);
@@ -2623,7 +2457,7 @@ export class LaneDispatcher {
 							previous.note &&
 							!isNotBeforeDeferral(previous)
 						)
-							this.admissionErrors.set(item.id, previous.note);
+							this.events.admissionErrors.set(item.id, previous.note);
 						observeSkip(
 							item,
 							`${reason}${previous.note ? `: ${previous.note}` : ""}`,
@@ -2768,7 +2602,7 @@ export class LaneDispatcher {
 						throw error;
 					const until = Date.now() + ITEM_FAILURE_RECHECK_MS;
 					this.holdFailedItem(`${item.id}:${item.version}`, until);
-					this.admissionErrors.set(item.id, reason);
+					this.events.admissionErrors.set(item.id, reason);
 					observeSkip(item, reason, until);
 					this.log(
 						"item-check-failed",
@@ -2957,8 +2791,8 @@ export class LaneDispatcher {
 			idle.complete = this.coordinatorSample.complete;
 			idle.observedAt = new Date(this.coordinatorSample.at).toISOString();
 			for (const [id, skip] of this.coordinatorSample.skips) {
-				if (!this.idleItems.has(id))
-					this.idleItems.set(id, idleReason(skip.reason));
+				if (!this.events.idleItems.has(id))
+					this.events.idleItems.set(id, idleReason(skip.reason));
 				if (
 					!admissionPause &&
 					Date.now() - this.coordinatorSample.at < 120_000 &&
@@ -2968,7 +2802,7 @@ export class LaneDispatcher {
 					skips.set(id, skip);
 			}
 		}
-		for (const reason of this.idleItems.values()) idle[reason]++;
+		for (const reason of this.events.idleItems.values()) idle[reason]++;
 		recordDispatcherIdle(this.directory, idle);
 		if (!admissionPause && !this.preparing.size) await this.takeIdleWork();
 		return true;
@@ -6004,7 +5838,7 @@ export class LaneDispatcher {
 		);
 		if (!reservation.release) {
 			const reason = reservation.status.holdReason!;
-			this.admissionErrors.set("runner", reason);
+			this.events.admissionErrors.set("runner", reason);
 			this.log(
 				"machine-admission-held",
 				candidate.id,
@@ -7421,7 +7255,7 @@ export class LaneDispatcher {
 				if (hold) {
 					preflightPaused = true;
 					receipt.note = hold;
-					this.admissionErrors.set("runner", hold);
+					this.events.admissionErrors.set("runner", hold);
 					this.log("machine-admission-held", item.id, hold);
 					return;
 				}
@@ -9224,7 +9058,10 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				!(error instanceof DispatcherStoppingError) &&
 				!(error instanceof RestartResumeFallback)
 			)
-				this.admissionErrors.set(candidate.id, receipt.note ?? String(error));
+				this.events.admissionErrors.set(
+					candidate.id,
+					receipt.note ?? String(error),
+				);
 			this.log(
 				error instanceof WorkRevisedDuringPreparationError ||
 					error instanceof DispatcherStoppingError
