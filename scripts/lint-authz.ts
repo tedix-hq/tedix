@@ -42,7 +42,15 @@ const ORPC_PATH = join(REPO_ROOT, "apps/api/src/rpc/orpc.ts");
  */
 export const HAND_ROLLED_AUTHZ: Record<string, string> = {
 	"external-agent-identity.ts":
-		"External-agent identity is credential-bound and principal-shaped: governance, verified service binding, and exact bound API-key/session checks intentionally differ by operation; MCP credential issuance binds the authenticated principal and limits grants to the target Descope resource's approved exact scopes.",
+		"External-agent identity reads, workload exchange, and attribution use the shared identity policy and operation-specific governance, workload identity, or verified gateway checks.",
+	"external-agent-mcp-credentials.ts":
+		"MCP credential issuance binds the authenticated principal and limits grants to the target Descope resource's approved scopes; revocation requires the matching gateway-verified session and client.",
+	"external-agent-principals.ts":
+		"External-agent principal mutations use shared governance checks or verified owner/admin membership; M2M enrollment is bounded by the resource's approved scopes.",
+	"external-agent-reputation.ts":
+		"Reputation procedures use shared governance checks and bind submitted reviews to the signed-in user, certification service, or credential-bound external-agent session.",
+	"owner-host-sessions.ts":
+		"Opening and resolving owner-host sessions requires an authenticated human and verified membership; session teardown requires the matching verified gateway session or governance authority.",
 	"images.ts":
 		"Image mutations authorize against the input entity discriminator: organization, app, and tedi images require different RBAC permissions and machine scopes, while the platform backfill requires platform:admin on both planes.",
 	"work-items/coordination-git.ts":

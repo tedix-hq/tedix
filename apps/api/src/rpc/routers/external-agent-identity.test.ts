@@ -19,10 +19,8 @@ import {
 	forgetMcpServerClients,
 	forgetMcpServerRegistrations,
 } from "../../lib/provider-facts-cache";
-import {
-	externalAgentIdentityContractRouter,
-	resolveExternalAgentMcpClientScopes,
-} from "./external-agent-identity";
+import { externalAgentIdentityContractRouter } from "./external-agent-identity";
+import { resolveExternalAgentMcpClientScopes } from "./external-agent-identity-policy";
 
 vi.mock("@tedix/auth/aih-client", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/auth/aih-client")>()),
