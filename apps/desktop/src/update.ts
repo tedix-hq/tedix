@@ -234,23 +234,22 @@ export function readyVersion(): string | undefined {
 	return ready?.version;
 }
 
-// $1 the running app's process, $2 the installed Tedix.app, $3 the new one.
-// Waits for the app to exit, copies the new app next to the installed one,
-// swaps them, and puts the old one back if the swap fails. The copies have
-// hidden names, so Spotlight and launchers never list them as apps.
-/**
- * Run once the app has quit: swaps the copy waiting next to the installed
- * app into place and opens it. Two renames, so the gap without a window is
- * short; it puts the old app back if the swap fails.
- */
+// Keep a unique backup beside the staged app. If even restoring fails,
+// leave that backup intact for recovery, including on the next update.
 const SWAP = `
 while kill -0 "$1" 2>/dev/null; do sleep 0.1; done
-old="$(dirname "$2")/.$(basename "$2").previous"
-rm -rf "$old"
-mv "$2" "$old" && mv "$3" "$2"
-[ -d "$2" ] || mv "$old" "$2"
-rm -rf "$old" "$3"
-open "$2"
+if backup=$(mktemp -d "$3.previous.XXXXXX"); then
+  old="$backup/$(basename "$2")"
+  if mv "$2" "$old"; then
+    if mv "$3" "$2"; then
+      rm -rf "$old"
+    else
+      mv "$old" "$2" || exit 1
+    fi
+  fi
+  rmdir "$backup"
+fi
+if [ "$4" = restart ]; then open "$2"; fi
 `;
 
 /**
@@ -283,11 +282,21 @@ export async function restartToUpdate(reopen = true): Promise<void> {
 	log(
 		`update: ${reopen ? "restarting into" : "installing on quit"} ${ready.version}`,
 	);
-	// On quit the swap runs once the app has exited and opens nothing.
-	const script = reopen ? SWAP : SWAP.replace(/^open .*$/m, "");
-	spawn("/bin/sh", ["-c", script, "sh", String(process.pid), installed, next], {
-		detached: true,
-		stdio: "ignore",
-	}).unref();
+	spawn(
+		"/bin/sh",
+		[
+			"-c",
+			SWAP,
+			"sh",
+			String(process.pid),
+			installed,
+			next,
+			reopen ? "restart" : "quit",
+		],
+		{
+			detached: true,
+			stdio: "ignore",
+		},
+	).unref();
 	if (reopen) app.quit();
 }

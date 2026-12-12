@@ -3259,20 +3259,20 @@ else if (process.argv.includes("--local-model")) {
 			// before the runners start, so they start on the new tool.
 			if (clicked) {
 				log("update: this start follows a click to update");
-				await working("Updating…", async () => {
-					await lookForCliUpdate(false);
-					await refreshSetup(false);
-					await applyCommandLineTool(true);
-				});
-				if (
-					!failure &&
-					clicked.from &&
-					(desktopChannel === "nightly" ? isNewerNightly : isNewer)(
-						app.getVersion(),
-						clicked.from,
-					)
-				)
-					void sayUpdated();
+				const newer = desktopChannel === "nightly" ? isNewerNightly : isNewer;
+				if (!clicked.from || !newer(app.getVersion(), clicked.from)) {
+					fetchFailure =
+						"Tedix reopened without installing the update. Try again.";
+					log(`update: ${fetchFailure}`);
+					publishUpdate();
+				} else {
+					await working("Updating…", async () => {
+						await lookForCliUpdate(false);
+						await refreshSetup(false);
+						await applyCommandLineTool(true);
+					});
+					if (!failure) void sayUpdated();
+				}
 			}
 			if (!isolatedDesktop) await takeOverRunners();
 			await resumeTaskEnrollments(startTaskRunners);
