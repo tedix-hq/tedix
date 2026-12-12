@@ -27,10 +27,8 @@ import {
 	containsCardSecret,
 	CARD_SECRET_MESSAGE,
 } from "@tedix/api-contract/utils/card-secrets";
-import {
-	type WorkItemReviewPolicy,
-	isLaneReadyExecutorReference,
-} from "@tedix/api-contract/schemas/work-items";
+import { type WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
+import { isLaneReadyExecutorReference } from "@tedix/api-contract/schemas/work-execution";
 import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { policyPacks } from "../../schema/control-plane";

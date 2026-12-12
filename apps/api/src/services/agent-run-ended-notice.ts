@@ -1,7 +1,7 @@
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-attempts";
 import { createRouterClient } from "@orpc/server";
 import { z } from "zod";
 import { isRecord } from "@tedix/api-contract/utils/is-record";

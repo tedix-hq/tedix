@@ -31,7 +31,7 @@ import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import type {
 	ExecutionPreflightPin,
 	WorkItemExecutionPreflightDecision,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-execution";
 import {
 	mergeAppFiles,
 	mergeAppText,

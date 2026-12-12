@@ -11,7 +11,7 @@ import {
 	ExecutionPreflightPinSchema,
 	WorkItemCapabilityConnectionRefSchema,
 	WorkItemExecutionPreflightDecisionSchema,
-} from "./work-items";
+} from "@tedix/api-contract/schemas/work-execution";
 import {
 	OsWorkspaceResourceSlotSchema,
 	OsBlueprintResourceRequirementSchema,

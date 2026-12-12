@@ -1,0 +1,144 @@
+import * as z from "zod";
+import {
+	JsonRecordSchema,
+	WorkItemDispositionSchema,
+	WorkItemKindSchema,
+	WorkPrincipalTypeSchema,
+} from "@tedix/api-contract/schemas/work-item-fields";
+import { PersonalAgentContributionSchema } from "./personal-agent-inbound";
+
+export const WorkEventSchema = z.object({
+	sequence: z.number().int().positive(),
+	id: z.string().min(1).max(300),
+	orgId: z.uuid(),
+	workItemId: z.uuid(),
+	attemptId: z.uuid().nullable(),
+	eventType: z.string().trim().min(1).max(100),
+	actorType: WorkPrincipalTypeSchema,
+	actorId: z.string().max(300),
+	actorSessionId: z.string().max(300).nullable(),
+	payload: JsonRecordSchema,
+	occurredAt: z.iso.datetime(),
+});
+
+export const WorkActivityCursorSchema = z
+	.object({
+		at: z.iso.datetime(),
+		id: z.string().min(1).max(300),
+	})
+	.strict();
+
+// =============================================================================
+// Activity feed — the org-wide append-only board-event stream (Agents lens +
+// session swimlane). Each event carries its agent session for fleet grouping.
+// =============================================================================
+
+/**
+ * How a terminal event settled its item. Present only on settlement events.
+ * `mode` is the audited path (a verified commit, a hand close, or a human
+ * override); `commitSha` is the proof when one exists.
+ */
+export const WorkActivitySettlementSchema = z.object({
+	mode: z.string(),
+	commitSha: z.string().nullable(),
+});
+export type WorkActivitySettlement = z.infer<
+	typeof WorkActivitySettlementSchema
+>;
+
+export const DelegationFyiSchema = z.object({
+	classId: z.string(),
+	homeRunId: z.string(),
+	childRunId: z.string(),
+	tediId: z.string(),
+	tediName: z.string(),
+	task: z.string(),
+	outcome: z.string(),
+});
+
+export const DelegationAutonomyFeedbackInputSchema = z.object({
+	id: z.uuid(),
+	eventId: z.string().min(1).max(1000),
+});
+export const DelegationAutonomyFeedbackResultSchema = z.object({
+	classId: z.string(),
+	requiresHumanApproval: z.literal(true),
+});
+
+export const WorkActivityEventSchema = z.object({
+	isReply: z.boolean().optional(),
+	delegationFyi: DelegationFyiSchema.optional(),
+	id: z.string(),
+	workItemId: z.string(),
+	workItemTitle: z.string(),
+	workItemDisposition: WorkItemDispositionSchema,
+	workItemKind: WorkItemKindSchema.optional(),
+	eventType: z.string(),
+	authorType: z.string(),
+	authorId: z.string().nullable(),
+	agentSession: z.string().nullable(),
+	agentHarness: z.string().nullable(),
+	settlement: WorkActivitySettlementSchema.nullable(),
+	personalAgentContribution: PersonalAgentContributionSchema.optional(),
+	body: z.string(),
+	createdAt: z.string(),
+});
+export type WorkActivityEvent = z.infer<typeof WorkActivityEventSchema>;
+
+export const ListWorkActivityInputSchema = z
+	.object({
+		cursor: WorkActivityCursorSchema.optional(),
+		afterSequence: z
+			.number()
+			.int()
+			.min(0)
+			.max(Number.MAX_SAFE_INTEGER)
+			.optional()
+			.describe(
+				"Forward polling checkpoint: return matching events in ledger sequence order after this position. Start at 0 to replay, then persist nextSequence after processing the page. Keep the same filters; cannot combine with cursor.",
+			),
+		// Scope to one Work Item's own history. Callers building a per-item
+		// audit trail passed this long before it existed, and a non-strict
+		// object silently dropped it — the caller then reasonably believed an
+		// org-wide feed was one item's history.
+		workItemId: z
+			.uuid()
+			.optional()
+			.describe(
+				"Scope the feed to one Work Item's own history. Absent keeps the org-wide board feed, which is the established behavior every existing caller depends on.",
+			),
+		projectId: z.uuid().optional(),
+		objectiveId: z
+			.uuid()
+			.optional()
+			.describe(
+				"Scope to the latest activity across all Work linked to this objective, before limiting.",
+			),
+		// Capped: passed straight into an unchunked inArray; keep well under D1's
+		// 100 bound-param limit.
+		eventTypes: z.array(z.string().max(100)).max(50).optional(),
+		limit: z.number().int().min(1).max(300).optional(),
+	})
+	// Strict for the same reason the Work Item list is: a dropped filter is
+	// indistinguishable from an honest empty scope at the call site.
+	.strict()
+	.refine(
+		(input) => input.cursor === undefined || input.afterSequence === undefined,
+		{ message: "cursor and afterSequence are mutually exclusive" },
+	);
+export type ListWorkActivityInput = z.infer<typeof ListWorkActivityInputSchema>;
+
+export const ListWorkActivityResultSchema = z.object({
+	events: z.array(WorkActivityEventSchema),
+	truncated: z.boolean(),
+	nextCursor: WorkActivityCursorSchema.nullable().optional(),
+	nextSequence: z
+		.number()
+		.int()
+		.min(0)
+		.max(Number.MAX_SAFE_INTEGER)
+		.optional()
+		.describe(
+			"Present for forward polling, including empty pages. Save only after processing every event; poll immediately while truncated, otherwise back off. Scoped to this organization and the unchanged filters, not a receipt of execution.",
+		),
+});

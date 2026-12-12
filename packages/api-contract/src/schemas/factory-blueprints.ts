@@ -1,9 +1,9 @@
 import * as z from "zod";
+import { WorkItemAcceptanceContractSchema } from "./work-items";
 import {
-	WorkItemAcceptanceContractSchema,
 	WorkItemKindSchema,
 	WorkItemRiskLevelSchema,
-} from "./work-items";
+} from "@tedix/api-contract/schemas/work-item-fields";
 
 const key = z.string().regex(/^[a-z][a-z0-9_-]{0,79}$/);
 const text = z.string().trim().min(1).max(2_000);

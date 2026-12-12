@@ -49,10 +49,14 @@ import {
 } from "@tedix/api-contract/schemas/work-wait";
 import {
 	WorkAttemptSettlementSchema,
-	localWorkExecutorReference,
 	workSettlementCommits,
-	type WorkAttemptCloseoutResultSchema,
+} from "@tedix/api-contract/schemas/work-attempts";
+import {
+	localWorkExecutorReference,
 	laneDispatchModelRequirement,
+} from "@tedix/api-contract/schemas/work-execution";
+import {
+	type WorkAttemptCloseoutResultSchema,
 	type WorkItem,
 	type WorkItemComment,
 } from "@tedix/api-contract/schemas/work-items";

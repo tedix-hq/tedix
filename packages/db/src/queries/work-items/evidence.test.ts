@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { WorkEvidenceSchema } from "@tedix/api-contract/schemas/work-items";
+import { WorkEvidenceSchema } from "@tedix/api-contract/schemas/work-evidence";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";

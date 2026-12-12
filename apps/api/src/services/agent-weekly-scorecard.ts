@@ -2,10 +2,10 @@ import type { readAgentScorecardHistory } from "@tedix/db/queries/work-items/age
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-attempts";
 import { RepositoryEventSchema } from "@tedix/api-contract/schemas/repository-observer";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { AgentWeeklyScorecardSchema } from "@tedix/api-contract/schemas/work-items";
+import type { AgentWeeklyScorecardSchema } from "@tedix/api-contract/schemas/work-agent-metrics";
 import type * as z from "zod";
 
 type Facts = Awaited<ReturnType<typeof readAgentScorecardHistory>>;

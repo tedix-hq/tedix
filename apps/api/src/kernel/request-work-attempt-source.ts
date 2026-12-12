@@ -2,7 +2,7 @@ import { createCommitResolver } from "@tedix/db/queries/git-commit-aliases";
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-attempts";
 import {
 	KernelRequestPolicySchema,
 	type KernelAcceptanceCheck,

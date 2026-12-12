@@ -14,10 +14,8 @@ import {
 	workAttemptLimitAvailable,
 } from "./attempt-limit";
 import { dependencyBlocks, landedResultHolds } from "./dependency-readiness";
-import {
-	type WorkExecutorReference,
-	workExecutorReference,
-} from "@tedix/api-contract/schemas/work-items";
+import { type WorkExecutorReference } from "@tedix/api-contract/schemas/work-attempts";
+import { workExecutorReference } from "@tedix/api-contract/schemas/work-execution";
 import { INTERNAL_WORK_PURPOSE_CONTEXTS } from "@tedix/api-contract/schemas/work-purpose-context";
 import {
 	and,

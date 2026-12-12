@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ActivityFeedItemSchema } from "@tedix/api-contract/schemas/os-activity-feed";
-import { ResolvedWorkEvidenceSchema } from "@tedix/api-contract/schemas/work-items";
+import { ResolvedWorkEvidenceSchema } from "@tedix/api-contract/schemas/work-evidence";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";

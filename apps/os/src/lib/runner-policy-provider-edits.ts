@@ -11,10 +11,8 @@ import {
 	type ApiKeyVendor,
 	type RunnerProvider,
 } from "@tedix/api-contract/schemas/runner-providers";
-import {
-	laneDispatchModelRequirement,
-	type WorkItem,
-} from "@tedix/api-contract/schemas/work-items";
+import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-execution";
+import { type WorkItem } from "@tedix/api-contract/schemas/work-items";
 import {
 	effectiveProviders,
 	gatewayForModelRef,

@@ -11,9 +11,9 @@ import { ServedObjectiveSchema } from "./organization-purpose";
 import { DeckSourceWorkFactsSchema } from "./deck-priority";
 import {
 	CredentialWorkActorTypeSchema,
-	WorkFactoryProjectionCursorSchema,
 	WorkItemDispositionSchema,
-} from "./work-items";
+} from "@tedix/api-contract/schemas/work-item-fields";
+import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-factory-projections";
 
 export const WORK_PROPOSAL_SCHEMA = "tedix.work-proposal.v1";
 /** An agent session's captured turn; its one-line need is triaged server-side. */

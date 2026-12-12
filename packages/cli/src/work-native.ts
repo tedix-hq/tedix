@@ -1,6 +1,8 @@
 import {
 	ListWorkActivityInputSchema,
 	ListWorkActivityResultSchema,
+} from "@tedix/api-contract/schemas/work-activity";
+import {
 	ListWorkCliProjectionInputSchema,
 	ListWorkCliProjectionResultSchema,
 	WorkCheckpointProjectionInputSchema,
@@ -8,11 +10,13 @@ import {
 	WorkCliLedgerInputSchema,
 	WorkAttemptCliProjectionInputSchema,
 	WorkCliEventInputSchema,
-	WorkItemVerificationInputSchema,
-	WorkItemVerificationResultSchema,
 	ListWorkAttemptCliProjectionResultSchema,
 	ListWorkEvidenceCliProjectionResultSchema,
 	ListWorkEventCliProjectionResultSchema,
+} from "@tedix/api-contract/schemas/work-cli-projections";
+import {
+	WorkItemVerificationInputSchema,
+	WorkItemVerificationResultSchema,
 } from "@tedix/api-contract/schemas/work-items";
 import {
 	ListWorkInteractionCliInboxInputSchema,

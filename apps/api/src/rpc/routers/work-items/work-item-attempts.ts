@@ -16,9 +16,9 @@ import {
 } from "./delegated-closeout";
 import {
 	WorkAttemptCliRowSchema,
-	WorkAttemptSettlementSchema,
 	ListWorkAttemptCliProjectionResultSchema,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-cli-projections";
+import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
 import {
 	getAuthoritativeWorkItemAttempt,
 	heartbeatWorkItemAttempt,

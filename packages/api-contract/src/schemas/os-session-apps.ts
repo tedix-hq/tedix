@@ -3,7 +3,7 @@ import {
 	WorkAgentSessionEffectiveStateSchema,
 	WorkAgentSessionHarnessSchema,
 } from "./work-agent-sessions";
-import { WorkExecutorSchema } from "./work-items";
+import { WorkExecutorSchema } from "@tedix/api-contract/schemas/work-execution";
 
 export const OFFICE_ENTRY = "tedix:app/office";
 export const AGENTS_ENTRY = "tedix:app/agents";

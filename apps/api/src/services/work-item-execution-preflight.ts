@@ -1,6 +1,6 @@
 import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tool-policy-metadata";
-import type { WorkItemExecutionPreflight } from "@tedix/api-contract/schemas/work-items";
-import { WorkItemCapabilityBundleSchema } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItemExecutionPreflight } from "@tedix/api-contract/schemas/work-execution";
+import { WorkItemCapabilityBundleSchema } from "@tedix/api-contract/schemas/work-execution";
 import { resolveExecutionRequirement } from "@tedix/api-contract/utils/execution-requirement";
 import type { DbClient } from "@tedix/db/client";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";

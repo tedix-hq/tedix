@@ -12,14 +12,16 @@ import {
 } from "./delegated-closeout";
 import {
 	ListWorkCliProjectionResultSchema,
-	type LaneDispatchPlan,
 	WorkCliBoardRowSchema,
 	WorkCliResolveRowSchema,
 	WorkCheckpointProjectionSchema,
-	WorkCaseSchema,
-	type WorkItemRelationEdge,
+} from "@tedix/api-contract/schemas/work-cli-projections";
+import {
+	type LaneDispatchPlan,
 	isLaneReadyExecutorReference,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-execution";
+import { WorkCaseSchema } from "@tedix/api-contract/schemas/work-cases";
+import { type WorkItemRelationEdge } from "@tedix/api-contract/schemas/work-items";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { isWorkReminder } from "../../../services/work-reminders";
 import {

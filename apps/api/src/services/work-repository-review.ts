@@ -3,7 +3,7 @@ import {
 	WorkAttemptRepositoryLifecycleSchema,
 	type WorkRepositoryReviewInput,
 	type WorkRepositoryReviewResult,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-attempts";
 
 type ReviewRepository = Pick<
 	ArtifactsRepo,

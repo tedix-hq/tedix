@@ -9,16 +9,9 @@ import {
 import {
 	GetAgentScorecardInputSchema,
 	GetAgentScorecardResultSchema,
-} from "../schemas/work-items";
-import {
 	GetAttemptOutcomeSummaryInputSchema,
 	GetAttemptOutcomeSummaryResultSchema,
-} from "../schemas/work-items";
-import {
-	WorkListReadinessCountsSchema,
-	WorkListReadinessFilterSchema,
-	WorkListReadinessSchema,
-} from "../schemas/work-items";
+} from "@tedix/api-contract/schemas/work-agent-metrics";
 import {
 	WorkWaitInputSchema,
 	WorkWaitResultSchema,
@@ -47,13 +40,14 @@ import {
 	ListWorkItemAttemptsInputSchema,
 	CompleteWorkItemInputSchema,
 	SendBackWorkHandInInputSchema,
-	LaneDispatchPlanSchema,
 	WorkPlanningLabelsSchema,
-	DelegationAutonomyFeedbackInputSchema,
-	DelegationAutonomyFeedbackResultSchema,
-	WorkExecutorSchema,
-	WorkExecutorReferenceSchema,
 	WorkItemCommentMentionSchema,
+} from "../schemas/work-items";
+import {
+	LaneDispatchPlanSchema,
+	WorkExecutorSchema,
+} from "@tedix/api-contract/schemas/work-execution";
+import {
 	ListWorkCliProjectionInputSchema,
 	ListWorkCliProjectionResultSchema,
 	WorkCheckpointProjectionSchema,
@@ -64,7 +58,7 @@ import {
 	ListWorkAttemptCliProjectionResultSchema,
 	ListWorkEvidenceCliProjectionResultSchema,
 	ListWorkEventCliProjectionResultSchema,
-} from "../schemas/work-items";
+} from "@tedix/api-contract/schemas/work-cli-projections";
 import {
 	AppendWorkAttemptStepsInputSchema,
 	AppendWorkAttemptStepsResultSchema,
@@ -118,14 +112,6 @@ import {
 	AuthorizeOwnedChannelInputSchema,
 	RevokeOwnedChannelInputSchema,
 	CreateWorkItemInputSchema,
-	GetOrgGraphHealthInputSchema,
-	GetWorkGraphHealthInputSchema,
-	ListWorkActivityInputSchema,
-	ListWorkActivityResultSchema,
-	ListWorkAttemptProjectionInputSchema,
-	ListWorkAttemptProjectionResultSchema,
-	ListWorkRecoveryProjectionInputSchema,
-	ListWorkRecoveryProjectionResultSchema,
 	AttachWorkItemSourceInputSchema,
 	AttachWorkItemSourceResultSchema,
 	ListWorkItemSourcesInputSchema,
@@ -134,12 +120,47 @@ import {
 	ReconcileWorkItemSourcesResultSchema,
 	ListWorkItemRelationsInputSchema,
 	ListWorkItemRelationsResultSchema,
+	WorkAttemptCloseoutResultSchema,
+	WorkItemClassSchema,
+	WorkItemCommentIdSchema,
+	WorkItemCommentSchema,
+	WorkItemAcceptanceContractSchema,
+	WorkItemPrioritySchema,
+	WorkItemTimestampSchema,
+	WorkItemReviewPolicySchema,
+	WorkVerificationOutcomesInputSchema,
+	WorkVerificationOutcomesResultSchema,
+	WorkItemVerificationInputSchema,
+	WorkItemVerificationResultSchema,
+	WorkItemRelationSchema,
+	WorkItemRelationTypeSchema,
+	WorkItemSchema,
+} from "../schemas/work-items";
+import {
+	GetOrgGraphHealthInputSchema,
+	GetWorkGraphHealthInputSchema,
 	OrgGraphHealthReportSchema,
 	RunWorkGraphStewardInputSchema,
 	WorkGraphHealthReportSchema,
 	WorkGraphStewardOutcomeSchema,
+} from "@tedix/api-contract/schemas/work-graph-health";
+import {
+	DelegationAutonomyFeedbackInputSchema,
+	DelegationAutonomyFeedbackResultSchema,
+	ListWorkActivityInputSchema,
+	ListWorkActivityResultSchema,
+	WorkEventSchema,
+} from "@tedix/api-contract/schemas/work-activity";
+import {
+	ListWorkAttemptProjectionInputSchema,
+	ListWorkAttemptProjectionResultSchema,
+	ListWorkRecoveryProjectionInputSchema,
+	ListWorkRecoveryProjectionResultSchema,
+	WorkFactoryProjectionCursorSchema,
+	WorkItemReadinessProjectionSchema,
+} from "@tedix/api-contract/schemas/work-factory-projections";
+import {
 	WorkAttemptSchema,
-	WorkAttemptCloseoutResultSchema,
 	WorkAttemptSummarySchema,
 	WorkAttemptRepositoryRequestSchema,
 	WorkAttemptRepositorySchema,
@@ -149,6 +170,10 @@ import {
 	WorkAttemptRepositoryReadResultSchema,
 	WorkRepositoryReviewInputSchema,
 	WorkRepositoryReviewResultSchema,
+	RuntimeAppProofTargetSchema,
+	WorkExecutorReferenceSchema,
+} from "@tedix/api-contract/schemas/work-attempts";
+import {
 	WorkAdmissionRejectionSchema,
 	WorkAdmissionSpecificationRejectionSchema,
 	WorkAdmissionSpecificationSchema,
@@ -157,6 +182,12 @@ import {
 	WorkBudgetEnvelopeSchema,
 	WorkResourcePoolProjectionSchema,
 	WorkBudgetEnvelopeProjectionSchema,
+	WorkItemReadinessSchema,
+	WorkListReadinessCountsSchema,
+	WorkListReadinessFilterSchema,
+	WorkListReadinessSchema,
+} from "@tedix/api-contract/schemas/work-readiness";
+import {
 	WorkCaseDetailSchema,
 	WorkCaseNoteSchema,
 	WorkCaseItemSchema,
@@ -165,34 +196,19 @@ import {
 	WorkCaseSchema,
 	WorkCaseStageSchema,
 	WorkFactoryOwnerTypeSchema,
-	WorkFactoryProjectionCursorSchema,
+} from "@tedix/api-contract/schemas/work-cases";
+import {
 	ResolvedWorkEvidenceSchema,
 	WorkEvidencePreviewSchema,
 	WorkEvidenceKindSchema,
 	WorkEvidenceUriSchema,
-	WorkEventSchema,
-	WorkItemClassSchema,
-	WorkItemCommentIdSchema,
-	WorkItemCommentSchema,
+} from "@tedix/api-contract/schemas/work-evidence";
+import {
 	WorkItemDispositionSchema,
 	WorkItemKindSchema,
 	WorkItemOwnerTypeSchema,
-	WorkItemAcceptanceContractSchema,
-	WorkItemPrioritySchema,
-	WorkItemTimestampSchema,
 	WorkItemRiskLevelSchema,
-	WorkItemReviewPolicySchema,
-	WorkVerificationOutcomesInputSchema,
-	WorkVerificationOutcomesResultSchema,
-	WorkItemVerificationInputSchema,
-	WorkItemVerificationResultSchema,
-	WorkItemReadinessSchema,
-	WorkItemReadinessProjectionSchema,
-	WorkItemRelationSchema,
-	WorkItemRelationTypeSchema,
-	WorkItemSchema,
-	RuntimeAppProofTargetSchema,
-} from "../schemas/work-items";
+} from "@tedix/api-contract/schemas/work-item-fields";
 
 const JsonRecordSchema = z.record(z.string(), z.unknown());
 

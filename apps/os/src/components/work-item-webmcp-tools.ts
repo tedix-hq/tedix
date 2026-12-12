@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
-import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-items";
+import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-factory-projections";
 import * as z from "zod";
 import type {
 	WebMcpToolDef,

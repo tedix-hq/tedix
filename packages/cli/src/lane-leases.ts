@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import type { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-items";
+import type { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
 import type { infer as Infer } from "zod";
 import type {
 	createLaneHeartbeat,

@@ -5,7 +5,7 @@ import type {
 	WorkMapItem,
 	WorkMapSignal,
 } from "@tedix/api-contract/schemas/work-map";
-import type { WorkExecutor } from "@tedix/api-contract/schemas/work-items";
+import type { WorkExecutor } from "@tedix/api-contract/schemas/work-execution";
 import type { ReactNode } from "react";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Link } from "@/components/kumo/link";

@@ -31,7 +31,7 @@ import {
 	rootAttemptBudgetAvailable,
 } from "./child-delegation";
 import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
-import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-items";
+import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-execution";
 import {
 	ownerWorkDelegation,
 	matchesWorkApprovalVersion,

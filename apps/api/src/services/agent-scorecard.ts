@@ -1,5 +1,5 @@
 import type { readAgentScorecardActivity } from "@tedix/db/queries/work-items/agent-scorecard";
-import type { GetAgentScorecardResultSchema } from "@tedix/api-contract/schemas/work-items";
+import type { GetAgentScorecardResultSchema } from "@tedix/api-contract/schemas/work-agent-metrics";
 import type * as z from "zod";
 
 type Activity = Awaited<ReturnType<typeof readAgentScorecardActivity>>;

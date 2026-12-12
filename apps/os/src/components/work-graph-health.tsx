@@ -4,7 +4,7 @@ import type {
 	OrgGraphHealthReportOutput,
 	WorkGraphHealthReportOutput,
 	WorkGraphNamingIssue,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-graph-health";
 import { canAccessAdminSection } from "@/components/admin-layout";
 import { Banner, BannerAction } from "@/components/kumo/banner";
 import { Link } from "@/components/kumo/link";

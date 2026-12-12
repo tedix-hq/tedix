@@ -16,7 +16,7 @@ import { listEpicWorkWaves } from "@tedix/db/queries/work-items/progress";
 import {
 	WorkCaseItemSchema,
 	WorkCaseSchema,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-cases";
 import { requireOrgId } from "../../org-scope";
 import { verifiedWorkItemCommentAuthor } from "../work-items-principal";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";

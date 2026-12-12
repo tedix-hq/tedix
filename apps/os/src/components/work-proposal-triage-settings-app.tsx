@@ -5,7 +5,7 @@ import {
 	WorkProposalTriageSettingsSchema,
 	type WorkProposalTriageSettings,
 } from "@tedix/api-contract/schemas/work-proposal-triage";
-import { WorkItemKindSchema } from "@tedix/api-contract/schemas/work-items";
+import { WorkItemKindSchema } from "@tedix/api-contract/schemas/work-item-fields";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { SectionTitle } from "@/components/kumo/page";

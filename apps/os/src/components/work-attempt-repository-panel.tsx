@@ -1,6 +1,6 @@
 import { LoadingArea } from "@/components/loading-area";
 import { useWorkspaceVerificationPaused } from "@/lib/workspace-verification";
-import type { WorkAttemptRepository } from "@tedix/api-contract/schemas/work-items";
+import type { WorkAttemptRepository } from "@tedix/api-contract/schemas/work-attempts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ProposalDiff } from "@/components/canvas-proposals";

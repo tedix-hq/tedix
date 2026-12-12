@@ -3,7 +3,7 @@ import {
 	WorkEventCliRowSchema,
 	ListWorkEvidenceCliProjectionResultSchema,
 	ListWorkEventCliProjectionResultSchema,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-cli-projections";
 import {
 	getWorkItemEvidence,
 	listWorkItemEvidence,

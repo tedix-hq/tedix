@@ -1,7 +1,7 @@
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-attempts";
 /**
  * Work Items — activity feed: the org-wide board event ledger joined to its
  * items, newest first.
@@ -15,7 +15,7 @@ import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { createCommitResolver } from "../git-commit-aliases";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { DelegationFyiSchema } from "@tedix/api-contract/schemas/work-items";
+import { DelegationFyiSchema } from "@tedix/api-contract/schemas/work-activity";
 import type { DelegationFyi } from "./delegation-autonomy";
 import { personalWorkFeedPredicate } from "./personal-feed";
 import {

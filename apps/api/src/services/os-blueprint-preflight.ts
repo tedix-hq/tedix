@@ -30,7 +30,7 @@ import {
 	type ModelCatalogEntry,
 	parseModelRef,
 } from "@tedix/api-contract/schemas/model-catalog";
-import type { WorkItemExecutionPreflightDecision } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItemExecutionPreflightDecision } from "@tedix/api-contract/schemas/work-execution";
 import type { DbClient } from "@tedix/db/client";
 import { getSkillEntryBySlug } from "@tedix/db/queries/cognitive/skill-crud";
 import {

@@ -1,4 +1,4 @@
-import { workExecutorReference } from "@tedix/api-contract/schemas/work-items";
+import { workExecutorReference } from "@tedix/api-contract/schemas/work-execution";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 const mocks = vi.hoisted(() => ({

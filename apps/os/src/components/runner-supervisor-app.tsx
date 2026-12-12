@@ -5,7 +5,7 @@ import {
 	DISPATCHER_HEALTH_REPORT_INTERVAL_MS,
 	type DispatcherHealthReport,
 } from "@tedix/api-contract/schemas/dispatcher-health";
-import type { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-items";
+import type { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
 import { RoutingScoreSchema } from "@tedix/api-contract/schemas/routing-mode";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { runnerProblemDetail } from "@tedix/api-contract/utils/runner-problem";

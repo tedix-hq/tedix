@@ -1,4 +1,4 @@
-import { workExecutorReference } from "@tedix/api-contract/schemas/work-items";
+import { workExecutorReference } from "@tedix/api-contract/schemas/work-execution";
 import { call } from "@orpc/server";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import {

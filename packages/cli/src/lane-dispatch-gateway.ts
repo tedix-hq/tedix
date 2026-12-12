@@ -2,8 +2,8 @@ import type { DispatcherLog } from "./lane-dispatch-log";
 import {
 	CLI_ATTEMPT_BATCH_SIZE,
 	type ListWorkAttemptCliProjectionResultSchema,
-	type WorkItemReadinessProjectionSchema,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-cli-projections";
+import { type WorkItemReadinessProjectionSchema } from "@tedix/api-contract/schemas/work-factory-projections";
 import * as z from "zod";
 import { randomUUID } from "node:crypto";
 import { UUID_RE } from "./work-identity";

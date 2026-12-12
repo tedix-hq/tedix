@@ -1,8 +1,8 @@
+import { WorkItemClassSchema } from "@tedix/api-contract/schemas/work-items";
 import {
-	WorkItemClassSchema,
 	WorkItemDispositionSchema,
 	WorkItemKindSchema,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-item-fields";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { dim } from "./format";
 import type { WorkContext } from "./work";

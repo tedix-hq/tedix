@@ -8,7 +8,7 @@ import type {
 	ProjectPortfolioEntry,
 } from "@tedix/api-contract/contracts/projects";
 import type { Objective } from "@tedix/api-contract/contracts/tedi-objectives";
-import type { WorkCase } from "@tedix/api-contract/schemas/work-items";
+import type { WorkCase } from "@tedix/api-contract/schemas/work-cases";
 import {
 	useInfiniteQuery,
 	useMutation,

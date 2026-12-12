@@ -15,7 +15,7 @@ import {
 	OsDerivedAccessEnvelopeSchema,
 } from "@tedix/api-contract/schemas/os-collaboration";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
-import type { WorkItemExecutionPreflight } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItemExecutionPreflight } from "@tedix/api-contract/schemas/work-execution";
 import { createApprovalRequest } from "@tedix/db/queries/approvals";
 import {
 	createOsGadgetExecution,

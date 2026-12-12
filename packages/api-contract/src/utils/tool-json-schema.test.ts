@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { describe, expect, it } from "vite-plus/test";
-import { WorkAttemptCliProjectionInputSchema } from "../schemas/work-items";
+import { WorkAttemptCliProjectionInputSchema } from "@tedix/api-contract/schemas/work-cli-projections";
 import {
 	zodToStructuredOutputJsonSchema,
 	zodToToolInputJsonSchema,

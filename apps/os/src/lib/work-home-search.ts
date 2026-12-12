@@ -1,10 +1,12 @@
 import {
 	WorkExecutorSchema,
+	type WorkExecutor,
+} from "@tedix/api-contract/schemas/work-execution";
+import {
 	WorkItemDispositionSchema,
 	WorkItemKindSchema,
-	type WorkExecutor,
-	type WorkItem,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-item-fields";
+import { type WorkItem } from "@tedix/api-contract/schemas/work-items";
 
 export const WORK_TABS = [
 	"needs-you",

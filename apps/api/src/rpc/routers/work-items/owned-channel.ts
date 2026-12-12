@@ -1,5 +1,5 @@
 import { OwnedChannelAuthorizationReceiptSchema } from "@tedix/api-contract/schemas/mcp-governance";
-import { WorkEventSchema } from "@tedix/api-contract/schemas/work-items";
+import { WorkEventSchema } from "@tedix/api-contract/schemas/work-activity";
 import {
 	OWNED_CHANNEL_AUTHORIZATION_EVENT,
 	OWNED_CHANNEL_AUTHORIZATION_REVOKED_EVENT,

@@ -1,5 +1,5 @@
 import { formatDateTime } from "@/lib/time";
-import type { WorkItemKind } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItemKind } from "@tedix/api-contract/schemas/work-item-fields";
 import { ATTENTION_COPY } from "@tedix/api-contract/utils/attention-copy";
 import { readOsLocale as osLocale } from "@/shared/os-locale";
 import {

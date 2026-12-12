@@ -11,8 +11,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { WorkItemListRowSchema } from "@tedix/api-contract/contracts/work-items";
+import { ListWorkEventCliProjectionResultSchema } from "@tedix/api-contract/schemas/work-cli-projections";
 import {
-	ListWorkEventCliProjectionResultSchema,
 	WorkItemRelationEdgeSchema,
 	WorkItemSchema,
 } from "@tedix/api-contract/schemas/work-items";

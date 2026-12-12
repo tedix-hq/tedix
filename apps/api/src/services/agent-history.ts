@@ -1,9 +1,9 @@
 import type { readAgentScorecardHistory } from "@tedix/db/queries/work-items/agent-scorecard";
+import { AgentHistorySchema } from "@tedix/api-contract/schemas/work-agent-metrics";
 import {
-	AgentHistorySchema,
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-attempts";
 import { RepositoryEventSchema } from "@tedix/api-contract/schemas/repository-observer";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type * as z from "zod";

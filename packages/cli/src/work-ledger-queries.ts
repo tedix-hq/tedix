@@ -1,4 +1,4 @@
-import { GetAgentScorecardResultSchema } from "@tedix/api-contract/schemas/work-items";
+import { GetAgentScorecardResultSchema } from "@tedix/api-contract/schemas/work-agent-metrics";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { stripControlChars } from "./terminal";
 import type { WorkContext } from "./work";

@@ -18,7 +18,7 @@ import {
 	WorkBudgetEnvelopeSchema,
 	WorkResourcePoolProjectionSchema,
 	WorkResourcePoolSchema,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-readiness";
 import { createError, ErrorCodes } from "../../orpc";
 import {
 	requireOwnerAdminWorkItemAuthor,

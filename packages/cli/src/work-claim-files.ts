@@ -3,7 +3,7 @@ import {
 	WorkAdmissionSpecificationSchema,
 	WorkResourcePoolProjectionSchema,
 	WorkResourcePoolSchema,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-readiness";
 
 interface BoardError {
 	code?: string;

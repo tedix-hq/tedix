@@ -3,7 +3,7 @@ import type {
 	RepositoryCandidateDescriptor,
 	RepositoryCandidatePublicationRecord,
 } from "@tedix/api-contract/schemas/repository-candidate";
-import { type WorkAttemptRepository } from "@tedix/api-contract/schemas/work-items";
+import { type WorkAttemptRepository } from "@tedix/api-contract/schemas/work-attempts";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";

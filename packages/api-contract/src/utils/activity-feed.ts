@@ -31,10 +31,8 @@ import type {
 	ActivityFeedConfig,
 	ActivityFeedItem,
 } from "../schemas/os-activity-feed";
-import type {
-	WorkActivityEvent,
-	WorkAttemptProjectionSchema,
-} from "../schemas/work-items";
+import type { WorkActivityEvent } from "@tedix/api-contract/schemas/work-activity";
+import type { WorkAttemptProjectionSchema } from "@tedix/api-contract/schemas/work-factory-projections";
 import type { WorkInteractionInboxRowSchema } from "../schemas/work-interactions";
 import type { PersonalAgentContribution } from "../schemas/personal-agent-inbound";
 import {

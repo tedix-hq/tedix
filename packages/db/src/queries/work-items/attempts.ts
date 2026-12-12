@@ -29,8 +29,8 @@ import {
 import {
 	WorkAttemptRepositorySchema,
 	type WorkAttemptRepositoryLifecycle,
-	type WorkItemReviewPolicy,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-attempts";
+import { type WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";

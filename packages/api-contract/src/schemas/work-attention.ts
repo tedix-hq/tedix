@@ -5,9 +5,9 @@ import { AgentSessionRequestSchema } from "./agent-session-requests";
 import { JsonValueSchema } from "./common";
 import {
 	WorkItemKindSchema,
-	WorkItemPrioritySchema,
 	WorkItemRiskLevelSchema,
-} from "./work-items";
+} from "@tedix/api-contract/schemas/work-item-fields";
+import { WorkItemPrioritySchema } from "./work-items";
 import { ProductionVerificationCadenceSchema } from "./runner-policy";
 import { WorkRulesSchema } from "./work-rules";
 export const AttentionColumnSchema = z.enum([

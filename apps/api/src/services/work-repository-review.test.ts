@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { WorkRepositoryReviewInputSchema } from "@tedix/api-contract/schemas/work-items";
+import { WorkRepositoryReviewInputSchema } from "@tedix/api-contract/schemas/work-attempts";
 import { readWorkRepositoryReview } from "./work-repository-review";
 
 const work = "11111111-1111-4111-8111-111111111111";

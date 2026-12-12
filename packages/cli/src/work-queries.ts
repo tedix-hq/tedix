@@ -2,10 +2,12 @@ import {
 	ListWorkActivityResultSchema,
 	type ListWorkActivityInput,
 	type WorkActivityEvent,
+} from "@tedix/api-contract/schemas/work-activity";
+import {
 	WorkItemReviewPolicySchema,
-	WorkItemRiskLevelSchema,
 	WorkItemVerificationResultSchema,
 } from "@tedix/api-contract/schemas/work-items";
+import { WorkItemRiskLevelSchema } from "@tedix/api-contract/schemas/work-item-fields";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { dim, green } from "./format";
 import { stripControlChars } from "./terminal";

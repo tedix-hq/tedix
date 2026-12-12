@@ -7,7 +7,7 @@ import {
 	WorkAttemptRepositorySchema,
 	type WorkAttemptRepositoryLifecycle,
 	type WorkRepositoryReviewResult,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-attempts";
 import { Link } from "@/components/kumo/link";
 import { canvasDocKey } from "@/lib/canvas-search";
 import { Button } from "@/components/kumo/button";

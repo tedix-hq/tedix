@@ -1,10 +1,12 @@
 import { agentTraits } from "./agent-traits";
 import { routingTierSchema } from "@tedix/api-contract/schemas/runner-routing";
 import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
+import { type WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-readiness";
 import {
-	type WorkItemReadinessSchema,
 	LaneDispatchPlanSchema,
 	laneDispatchModelRequirement,
+} from "@tedix/api-contract/schemas/work-execution";
+import {
 	type WorkItem,
 	type WorkItemComment,
 } from "@tedix/api-contract/schemas/work-items";

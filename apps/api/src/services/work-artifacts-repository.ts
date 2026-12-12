@@ -4,7 +4,7 @@ import {
 	type WorkAttemptRepositoryReadRequest,
 	type WorkAttemptRepositoryReadResult,
 	type WorkAttemptRepositoryRequest,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-attempts";
 
 type RepositoryHandle = Pick<ArtifactsRepo, "info" | "log" | "fork"> &
 	Partial<Disposable>;

@@ -1,8 +1,6 @@
 import { ProjectHealthSchema } from "@tedix/api-contract/contracts/projects";
-import {
-	ListWorkCliProjectionResultSchema,
-	WorkGraphHealthReportSchema,
-} from "@tedix/api-contract/schemas/work-items";
+import { ListWorkCliProjectionResultSchema } from "@tedix/api-contract/schemas/work-cli-projections";
+import { WorkGraphHealthReportSchema } from "@tedix/api-contract/schemas/work-graph-health";
 import * as z from "zod";
 import { stripControlChars } from "./terminal";
 import type { WorkContext } from "./work";

@@ -1,7 +1,7 @@
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import type * as z from "zod";
 
-import { WorkPrincipalTypeSchema } from "@tedix/api-contract/schemas/work-items";
+import { WorkPrincipalTypeSchema } from "@tedix/api-contract/schemas/work-item-fields";
 import {
 	getWorkAdmissionSpecification,
 	getWorkAdmissionSpecifications,

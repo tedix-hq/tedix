@@ -4,7 +4,7 @@ import {
 	WorkItemRiskLevelSchema,
 	type WorkItemKind,
 	type WorkItemRiskLevel,
-} from "./work-items";
+} from "@tedix/api-contract/schemas/work-item-fields";
 import { ModelRefSchema } from "./model-catalog";
 import { LocalExecutorSchema as executorSchema } from "./local-executor";
 import {

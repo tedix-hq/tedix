@@ -11,7 +11,7 @@ import {
 import {
 	WorkAttemptRepositorySchema,
 	type WorkAttemptRepository,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-attempts";
 import {
 	repositoryCandidateContentDigest,
 	repositoryCandidateContentError,

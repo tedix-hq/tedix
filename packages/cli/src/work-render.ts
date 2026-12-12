@@ -2,7 +2,7 @@ import { ListWorkItemRelationsResultSchema } from "@tedix/api-contract/schemas/w
 import { cyan, dim, green, red, yellow } from "./format";
 import { type ColorMode, stripControlChars } from "./terminal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { WorkActivityEvent } from "@tedix/api-contract/schemas/work-items";
+import type { WorkActivityEvent } from "@tedix/api-contract/schemas/work-activity";
 import type { WorkContext } from "./work";
 import { workErrorDetails } from "./work-error";
 import { WORK_EXIT_FAIL, type BoardError } from "./work-identity";

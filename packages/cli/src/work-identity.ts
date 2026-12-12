@@ -3,8 +3,8 @@ import {
 	WorkExecutorSchema,
 	localWorkExecutorReference,
 	workExecutorReference,
-	type WorkExecutorReference,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-execution";
+import { type WorkExecutorReference } from "@tedix/api-contract/schemas/work-attempts";
 import {
 	externalAgentProfileSlot,
 	ownHarnessSessionKey,

@@ -1,4 +1,4 @@
-import { CLI_ATTEMPT_BATCH_SIZE } from "@tedix/api-contract/schemas/work-items";
+import { CLI_ATTEMPT_BATCH_SIZE } from "@tedix/api-contract/schemas/work-cli-projections";
 import { DispatchReadTrace } from "./dispatch-read-trace";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setImmediate } from "node:timers/promises";

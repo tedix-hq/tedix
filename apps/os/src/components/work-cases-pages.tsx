@@ -51,7 +51,7 @@ import { Skeleton } from "@/components/kumo/skeleton";
 import { copyText } from "@/hooks/use-copy-text";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { WORK_CASE_TABS, type WorkCaseTab } from "@/lib/work-route-search";
-import type { WorkCase } from "@tedix/api-contract/schemas/work-items";
+import type { WorkCase } from "@tedix/api-contract/schemas/work-cases";
 import { paceLabel } from "@/components/work-dashboard-app";
 import {
 	Collection,

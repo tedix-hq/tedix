@@ -3,8 +3,8 @@ import { JsonValueSchema } from "./common";
 import {
 	WorkItemKindSchema,
 	WorkItemRiskLevelSchema,
-	WorkItemAcceptanceContractSchema,
-} from "./work-items";
+} from "@tedix/api-contract/schemas/work-item-fields";
+import { WorkItemAcceptanceContractSchema } from "./work-items";
 
 const key = z.string().regex(/^[a-z][a-z0-9_-]{0,79}$/);
 const text = z.string().min(1).max(20_000);

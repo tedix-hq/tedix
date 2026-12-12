@@ -5,7 +5,7 @@
 
 import * as z from "zod";
 import { WorkAttemptStepKindSchema } from "./work-attempt-steps";
-import { WorkAttemptOutcomeSchema } from "./work-items";
+import { WorkAttemptOutcomeSchema } from "@tedix/api-contract/schemas/work-attempts";
 
 /**
  * Session key prefix of the session, seen by no person, in which a tedi gets

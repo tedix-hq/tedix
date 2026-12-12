@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
 import {
-	WorkAttemptSchema,
 	WorkItemCommentSchema,
 	WorkItemSchema,
 } from "@tedix/api-contract/schemas/work-items";

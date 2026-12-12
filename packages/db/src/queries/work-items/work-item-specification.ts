@@ -1,13 +1,17 @@
 import { coreTable } from "../../core-store/client";
 import {
 	type LaneDispatchPlan,
-	type WorkItemReviewPolicy,
-	type RuntimeAppProofTarget,
-	type WorkExecutorReference,
-	type WorkPlanningLabels,
 	isLaneReadyExecutorReference,
 	laneDispatchModelRequirement,
+} from "@tedix/api-contract/schemas/work-execution";
+import {
+	type WorkItemReviewPolicy,
+	type WorkPlanningLabels,
 } from "@tedix/api-contract/schemas/work-items";
+import {
+	type RuntimeAppProofTarget,
+	type WorkExecutorReference,
+} from "@tedix/api-contract/schemas/work-attempts";
 import { and, eq, ne, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {

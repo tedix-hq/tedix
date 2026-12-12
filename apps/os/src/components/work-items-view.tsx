@@ -9,11 +9,13 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkItemListRowSchema } from "@tedix/api-contract/contracts/work-items";
 import {
 	WorkExecutorSchema,
+	type WorkExecutor,
+} from "@tedix/api-contract/schemas/work-execution";
+import {
 	WorkItemDispositionSchema,
 	WorkItemKindSchema,
-	type WorkExecutor,
-	type WorkItem,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-item-fields";
+import { type WorkItem } from "@tedix/api-contract/schemas/work-items";
 import { FunnelSimple, MagnifyingGlass } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import type { z } from "zod";

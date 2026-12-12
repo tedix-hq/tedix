@@ -3,7 +3,7 @@ import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
 import { alias as pgAlias } from "drizzle-orm/pg-core";
 import { coreTable } from "../core-store/client";
 import { coreStore } from "../core-store/dialect";
-import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-items";
+import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../query-client";
 import { gitCommitAliases } from "../schema/git-commit-aliases";

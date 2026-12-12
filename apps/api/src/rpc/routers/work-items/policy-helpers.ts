@@ -16,7 +16,7 @@ import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-attempts";
 import { delegatedApprover } from "@tedix/db/queries/work-items/delegated-approvals";
 import { requireActivePrincipal } from "@tedix/db/queries/work-items/factory-validation";
 import { getTediById } from "@tedix/db/queries/tedis";

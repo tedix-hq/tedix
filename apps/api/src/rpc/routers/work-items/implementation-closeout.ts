@@ -1,4 +1,4 @@
-import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-items";
+import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
 import {
 	RepositoryEventSchema,
 	RepositoryObserverConfigSchema,

@@ -10,7 +10,7 @@
  * in `@tedix/context-core/work-rules`.
  */
 import * as z from "zod";
-import { WorkItemKindSchema } from "./work-items";
+import { WorkItemKindSchema } from "@tedix/api-contract/schemas/work-item-fields";
 
 const Needle = z.string().trim().min(1).max(200);
 const PathGlob = z.string().trim().min(1).max(300);

@@ -7,8 +7,10 @@ import type { ListWorkApprovalInboxResultSchema } from "@tedix/api-contract/sche
 import type {
 	WorkAttemptOutcomeSchema,
 	WorkAttemptSchema,
-	WorkEvidenceSchema,
 	WorkExecutorReference,
+} from "@tedix/api-contract/schemas/work-attempts";
+import type { WorkEvidenceSchema } from "@tedix/api-contract/schemas/work-evidence";
+import type {
 	WorkItem,
 	WorkItemAcceptanceContractSchema,
 	NativeStewardCloseoutProof,

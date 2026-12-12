@@ -1,4 +1,4 @@
-import { WorkAttemptRepositorySchema } from "@tedix/api-contract/schemas/work-items";
+import { WorkAttemptRepositorySchema } from "@tedix/api-contract/schemas/work-attempts";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import {
 	readWorkAttemptRepository,

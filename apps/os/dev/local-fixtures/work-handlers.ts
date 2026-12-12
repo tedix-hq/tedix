@@ -14,7 +14,7 @@ import type {
 	OrganizationRunnerPolicy,
 	RunnerPolicyRevision,
 } from "@tedix/api-contract/schemas/runner-policy";
-import type { WorkCaseDetailSchema } from "@tedix/api-contract/schemas/work-items";
+import type { WorkCaseDetailSchema } from "@tedix/api-contract/schemas/work-cases";
 
 import {
 	attentionFixture,

@@ -27,12 +27,12 @@ import {
 	PaginationMetaSchema,
 	PaginationSchema,
 } from "../schemas/common";
+import { WorkItemAggregateDispositionSchema } from "../schemas/work-items";
 import {
-	WorkItemAggregateDispositionSchema,
 	WorkItemDispositionSchema,
 	WorkItemKindSchema,
 	CredentialWorkActorTypeSchema,
-} from "../schemas/work-items";
+} from "@tedix/api-contract/schemas/work-item-fields";
 import {
 	FactoryControlInputSchema,
 	FactoryControlResultSchema,

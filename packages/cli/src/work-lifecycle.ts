@@ -1,10 +1,10 @@
+import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
 import {
-	WorkAttemptSettlementSchema,
 	WorkItemPrioritySchema,
-	WorkItemRiskLevelSchema,
 	WorkItemRelationTypeSchema,
 	WorkItemReviewPolicySchema,
 } from "@tedix/api-contract/schemas/work-items";
+import { WorkItemRiskLevelSchema } from "@tedix/api-contract/schemas/work-item-fields";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { resolveCommitFlag } from "./local-context";

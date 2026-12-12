@@ -2,7 +2,7 @@ import {
 	WORK_STATE_CHANGED_EVENT,
 	type PollWorkStateChangesResultSchema,
 } from "@tedix/api-contract/schemas/mcp-events";
-import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-items";
+import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { ConversationWorkCard } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { isRecord } from "@tedix/api-contract/utils/is-record";

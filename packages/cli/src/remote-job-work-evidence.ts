@@ -3,10 +3,8 @@ import { createHash } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import * as z from "zod";
-import {
-	WorkAttemptSchema,
-	WorkEvidenceSchema,
-} from "@tedix/api-contract/schemas/work-items";
+import { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
+import { WorkEvidenceSchema } from "@tedix/api-contract/schemas/work-evidence";
 import { cliRead, type ReadJson } from "./hooks/hook-io";
 import { RemoteJobRecordSchema, type RemoteJobEvidence } from "./remote-job";
 

@@ -125,7 +125,7 @@ import { runSkillCommand } from "./skill";
 import { parseOutputShow, showOutput } from "./output-show";
 import { buildStatusReport, renderStatusReport } from "./status";
 import { callConfiguredNativeTool } from "./work-native";
-import { ListWorkCliProjectionResultSchema } from "@tedix/api-contract/schemas/work-items";
+import { ListWorkCliProjectionResultSchema } from "@tedix/api-contract/schemas/work-cli-projections";
 import {
 	readAvailableDutyStatuses,
 	type SupervisorDutyStatus,

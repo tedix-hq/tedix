@@ -2,7 +2,7 @@ import type {
 	DispatcherHealthReport,
 	NativeProviderActivity,
 } from "@tedix/api-contract/schemas/dispatcher-health";
-import type { WorkAttemptProjectionSchema } from "@tedix/api-contract/schemas/work-items";
+import type { WorkAttemptProjectionSchema } from "@tedix/api-contract/schemas/work-factory-projections";
 import type * as z from "zod";
 import { workActorReference } from "@/lib/work-actor";
 import { runnerDisplayName } from "./runner-names";

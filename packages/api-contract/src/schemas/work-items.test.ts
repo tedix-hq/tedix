@@ -3,7 +3,7 @@ import {
 	WorkAttemptRepositoryRequestSchema,
 	WorkAttemptRepositorySchema,
 	WorkAttemptRepositoryLifecycleSchema,
-} from "./work-items";
+} from "@tedix/api-contract/schemas/work-attempts";
 
 describe("Work Attempt Artifacts repository", () => {
 	it("rejects token material and malformed repository names", () => {

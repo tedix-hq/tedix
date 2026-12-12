@@ -40,7 +40,7 @@ import {
 	AgentScorecardConfigSchema,
 	ComputersConfigSchema,
 } from "./os-session-apps";
-import { WorkItemExecutionPreflightDecisionSchema } from "./work-items";
+import { WorkItemExecutionPreflightDecisionSchema } from "@tedix/api-contract/schemas/work-execution";
 import { OsGadgetResourceGrantSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { OsCreatedByKindSchema } from "@tedix/api-contract/schemas/os-collaboration";
 

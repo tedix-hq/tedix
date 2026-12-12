@@ -37,7 +37,7 @@ import { dirname, join } from "node:path";
 import {
 	WorkAttemptOutcomeSchema,
 	type WorkAttemptSchema,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-attempts";
 import {
 	NativeProviderActivitySchema,
 	type NativeProviderActivity,

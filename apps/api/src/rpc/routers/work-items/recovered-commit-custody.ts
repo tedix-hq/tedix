@@ -2,7 +2,7 @@ import { createCommitResolver } from "@tedix/db/queries/git-commit-aliases";
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-attempts";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import type { WorkAttempt } from "@tedix/db/schema/work-items";
 import type { BaseContext } from "../../orpc";

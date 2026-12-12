@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { WorkItemKindSchema } from "./work-items";
+import { WorkItemKindSchema } from "@tedix/api-contract/schemas/work-item-fields";
 
 export const WorkProposalTriageSettingsSchema = z.strictObject({
 	enabled: z.boolean(),

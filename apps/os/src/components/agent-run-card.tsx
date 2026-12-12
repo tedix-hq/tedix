@@ -3,7 +3,7 @@ import type { ListWorkAttemptStepsResult } from "@tedix/api-contract/schemas/wor
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-attempts";
 import { useQuery } from "@tanstack/react-query";
 import {
 	type ComponentType,

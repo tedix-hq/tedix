@@ -3,11 +3,13 @@ import { type FactoryBlueprint } from "@tedix/api-contract/schemas/factory-bluep
 import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprints";
 import {
 	type CreateWorkItemInput,
-	WorkAdmissionSpecificationSchema,
 	WorkItemAcceptanceContractSchema,
+} from "@tedix/api-contract/schemas/work-items";
+import { WorkAdmissionSpecificationSchema } from "@tedix/api-contract/schemas/work-readiness";
+import {
 	WorkItemKindSchema,
 	WorkItemRiskLevelSchema,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-item-fields";
 import type { DbClient } from "@tedix/db/client";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getOsBlueprintRevision } from "@tedix/db/queries/os-workspaces/blueprints";

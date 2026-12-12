@@ -2,7 +2,7 @@ import { canonicalCommit } from "@tedix/db/queries/git-commit-aliases";
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-attempts";
 import { getPolicyPackById } from "@tedix/db/queries/control-plane/definitions";
 import { readDelegationAutonomyLessons } from "@tedix/db/queries/work-items/delegation-autonomy";
 import { listSubmissionsByRun } from "@tedix/db/queries/runtime-submissions/read-models";

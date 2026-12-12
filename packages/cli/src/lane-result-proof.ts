@@ -1,6 +1,6 @@
 import type { DispatcherCall } from "./lane-dispatch-gateway";
 import type { DispatcherLog } from "./lane-dispatch-log";
-import { type WorkEventSchema } from "@tedix/api-contract/schemas/work-items";
+import { type WorkEventSchema } from "@tedix/api-contract/schemas/work-activity";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
 import { LaneOutcomeReadError } from "./lane-result";

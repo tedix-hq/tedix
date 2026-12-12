@@ -1,9 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { z } from "zod";
-import type {
-	AttemptOutcomeSummaryRowSchema,
-	WorkVerificationOutcomesResultSchema,
-} from "@tedix/api-contract/schemas/work-items";
+import type { AttemptOutcomeSummaryRowSchema } from "@tedix/api-contract/schemas/work-agent-metrics";
+import type { WorkVerificationOutcomesResultSchema } from "@tedix/api-contract/schemas/work-items";
 import { useMemo, useState } from "react";
 import { Link } from "@/components/kumo/link";
 import { SegmentedControl } from "@/components/kumo/segmented-control";

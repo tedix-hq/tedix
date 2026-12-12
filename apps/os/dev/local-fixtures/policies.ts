@@ -1,7 +1,7 @@
 /** Sample cases and offline tenant tool policy rows. */
 
 import organizationAutonomy from "@tedix/api-contract/assets/organization-autonomy.v1.json";
-import type { WorkCase } from "@tedix/api-contract/schemas/work-items";
+import type { WorkCase } from "@tedix/api-contract/schemas/work-cases";
 import { fid, ORG_ID, RpcError, T0 } from "./core";
 import { SCHEDULES, SKILLS } from "./tedis";
 
