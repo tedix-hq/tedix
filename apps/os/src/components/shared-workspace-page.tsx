@@ -23,7 +23,7 @@ import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { WidgetFrame } from "@/components/widget-frame";
-import { ROLE_LABEL } from "@/components/workspace-share-dialog";
+import { ROLE_LABEL } from "@/components/workspace-share-text";
 import { osApi, osAppRuntimeCall } from "@/lib/api";
 import { gadgetWidgetTargetFromManifest } from "@/lib/gadget-widget-target";
 import { errorMessage, isNotFoundError } from "@/lib/orpc-error";

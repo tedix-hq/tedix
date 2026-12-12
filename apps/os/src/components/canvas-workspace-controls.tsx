@@ -33,10 +33,8 @@ import {
 } from "@/components/workspace-blueprint-update";
 import { ShareButton } from "@/components/share-controls";
 import { useWorkspaceLeave } from "@/components/workspace-leave";
-import {
-	WorkspaceShareDialog,
-	type WorkspaceShareItem,
-} from "@/components/workspace-share-dialog";
+import type { WorkspaceShareItem } from "@/components/workspace-item-access";
+import { WorkspaceShareDialog } from "@/components/workspace-share-dialog";
 
 export function CanvasWorkspaceControls({
 	workspace,
