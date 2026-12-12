@@ -1,4 +1,9 @@
 import {
+	createDispatcherCall,
+	type DispatcherCall,
+	pollWorkReads,
+} from "./lane-dispatch-gateway";
+import {
 	LaneResultProof,
 	admittedLaneFence,
 	LaneSkillProofReadError,
@@ -41,13 +46,10 @@ import {
 	WorkWaitResultSchema,
 } from "@tedix/api-contract/schemas/work-wait";
 import {
-	CLI_ATTEMPT_BATCH_SIZE,
 	WorkAttemptSettlementSchema,
 	localWorkExecutorReference,
 	workSettlementCommits,
 	type WorkAttemptCloseoutResultSchema,
-	type ListWorkAttemptCliProjectionResultSchema,
-	type WorkItemReadinessProjectionSchema,
 	laneDispatchModelRequirement,
 	type WorkItem,
 	type WorkItemComment,
@@ -234,7 +236,7 @@ import { readWorkspaceCredentials } from "./credential-store";
 import { resolveCliSelectors } from "./organization-target";
 import { installLaneService } from "./lane-service";
 import { CliReadError } from "./hooks/hook-io";
-import { readBudgetMs, retryRead, transientReadFailure } from "./read-retry";
+import { transientReadFailure } from "./read-retry";
 import { acquireCredentialLock } from "./credential-lock";
 import { storedLoginHealth } from "./stored-login-health";
 import {
@@ -312,7 +314,6 @@ import {
 } from "./lane-receipts";
 import {
 	type QueueReadiness,
-	pollProjection,
 	type PollWorkReads,
 	type DispatchItem,
 	dispatchPlan,
@@ -346,7 +347,6 @@ import {
 	REQUEST_READ_ATTEMPTS,
 	requestedRun,
 	serialCalls,
-	READ_BUDGET_MS,
 	READ_CEILING_MS,
 	latestLeaseAttempt,
 } from "./lane-dispatch-calls";
@@ -530,6 +530,7 @@ export class LaneDispatcher {
 	private readonly log: DispatcherLog["log"];
 	private readonly rules: DispatcherRules;
 	private readonly proof: LaneResultProof;
+	private readonly call: DispatcherCall;
 	private receipts = new Map<string, { stamp: string; row: Receipt }>();
 	private reportedInvalidReceipts = new Set<string>();
 	/** Missing checkouts already logged, by Attempt and path, once per loss. */
@@ -653,7 +654,17 @@ export class LaneDispatcher {
 		this.deps = { ...defaultDeps, ...deps };
 		this.events = new DispatcherLog(directory, options.scope);
 		this.log = this.events.log.bind(this.events);
-		this.proof = new LaneResultProof(this.call.bind(this), this.log);
+		this.call = createDispatcherCall({
+			scope: options.scope,
+			ownerEnv: this.ownerEnv,
+			deps: this.deps,
+			running: this.running,
+			queue: this.queue,
+			cooldownUntil: () => this.cooldownUntil(),
+			notePassProgress: () => this.notePassProgress(),
+			log: this.log,
+		});
+		this.proof = new LaneResultProof(this.call, this.log);
 		this.maintenance = new RunMaintenance(
 			directory,
 			options,
@@ -670,7 +681,7 @@ export class LaneDispatcher {
 		this.rules = new DispatcherRules(
 			directory,
 			() => options.rules ?? this.organizationPolicy?.policy.rules,
-			this.call.bind(this),
+			this.call,
 			this.log,
 		);
 		const antigravity = antigravityCommand();
@@ -970,139 +981,6 @@ export class LaneDispatcher {
 		this.preparing.delete(itemId);
 		const requested = requestedRun.getStore();
 		if (requested) requested.direct = false;
-	}
-	private call<T = unknown>(
-		args: string[],
-		session?: string,
-		executorKey?: string,
-	): Promise<T> {
-		const env: NodeJS.ProcessEnv = {
-			...this.ownerEnv,
-			TEDIX_CLI_COMPONENT: "dispatcher",
-			...(session ? { TEDIX_AGENT_SESSION: session } : {}),
-			...(executorKey ? { TEDIX_EXTERNAL_AGENT: executorKey } : {}),
-		};
-		// Explicit MCP credentials outrank the agent selector in resolveAuth.
-		// Attempt calls must use the admitted executor, never an owner's override.
-		if (executorKey) {
-			delete env.TEDIX_MCP_BEARER_TOKEN;
-			delete env.TEDIX_MCP_API_KEY;
-		}
-		const projection = args[0] === "work" && args[1]?.endsWith("-projection");
-		const workItemId =
-			args[0] === "work" && UUID_RE.test(args[2] ?? "") ? args[2] : undefined;
-		const readOperation = `${args[0]}.${projection ? args[1]!.slice(0, -"-projection".length) : args[1]}`;
-		const invoke = (input: string[], timeoutMs?: number) =>
-			this.deps.cli<T>(
-				[...this.options.scope, ...input],
-				env,
-				undefined,
-				() => this.cooldownUntil(),
-				timeoutMs,
-				(record) => this.log("read-phases", workItemId, JSON.stringify(record)),
-			);
-		// Reads that change nothing are tried again within one shared budget.
-		const safe =
-			(args[0] === "work" &&
-				[
-					"readiness",
-					"readiness-projection",
-					"get",
-					"attempts",
-					"attempts-projection",
-					"runner-rules",
-					"runner-rules-skill",
-				].includes(args[1] ?? "")) ||
-			(args[0] === "skill" && args[1] === "show");
-		if (safe) {
-			env.TEDIX_DISPATCH_CALL_ID = crypto.randomUUID();
-			env.TEDIX_DISPATCH_OPERATION = readOperation;
-			env.TEDIX_DISPATCH_QUEUED_AT = String(Date.now());
-		}
-		this.notePassProgress();
-		const operation = () =>
-			safe
-				? retryRead((timeoutMs) => invoke(args, timeoutMs), {
-						operation: readOperation,
-						budgetMs: readBudgetMs(READ_BUDGET_MS, this.running.size),
-						attemptMs: READ_BUDGET_MS / 3,
-						// A rules read names no Work Item; only its trouble is logged.
-						log: (line) => {
-							line = JSON.stringify({
-								...JSON.parse(line),
-								callId: env.TEDIX_DISPATCH_CALL_ID,
-								...(projection ? { projection: true } : {}),
-							});
-							if (args[0] === "work" && !args[1]?.startsWith("runner-rules"))
-								this.log("read-budget", workItemId, line);
-							else if (!/"event":"read-(budget|succeeded)"/.test(line))
-								this.log("read-budget", undefined, line);
-						},
-					})
-				: invoke(
-						args,
-						args[0] === "work" && args[1] === "start"
-							? readBudgetMs(READ_BUDGET_MS, this.running.size)
-							: undefined,
-					);
-		const queuedAt = Date.now();
-		const result = requestedRun.getStore()?.direct
-			? operation()
-			: this.queue(
-					() => {
-						const waitMs = Date.now() - queuedAt;
-						if (waitMs > 1000)
-							this.log(
-								"call-queue-wait",
-								undefined,
-								JSON.stringify({
-									operation: readOperation,
-									waitMs,
-								}),
-							);
-						return operation();
-					},
-					args[0] === "work" && ["settle", "complete"].includes(args[1] ?? ""),
-				);
-		return result.finally(() => this.notePassProgress());
-	}
-	private pollWorkReads(ids: string[]): PollWorkReads {
-		const attempts = pollProjection(
-			ids,
-			CLI_ATTEMPT_BATCH_SIZE,
-			async (workItemIds) => {
-				const { pages } = await this.call<
-					z.infer<typeof ListWorkAttemptCliProjectionResultSchema>
-				>([
-					"work",
-					"attempts-projection",
-					"--input",
-					JSON.stringify({ workItemIds }),
-				]);
-				if (!pages) throw new Error("Missing batched Attempt pages");
-				return new Map(pages.map((page) => [page.workItemId, page]));
-			},
-		);
-		const readiness = pollProjection(ids, 50, async (workItemIds) => {
-			const { data } = await this.call<{
-				data: Array<z.infer<typeof WorkItemReadinessProjectionSchema>>;
-			}>([
-				"work",
-				"readiness-projection",
-				"--input",
-				JSON.stringify({ workItemIds, limit: workItemIds.length }),
-			]);
-			return new Map(data.map((row) => [row.workItem.id, row]));
-		});
-		return {
-			attempts,
-			readiness: async (item) => {
-				const row = await readiness(item.id);
-				if (row.workItem.version !== item.version)
-					throw new Error("Work changed during the readiness poll");
-				return row.readiness;
-			},
-		};
 	}
 	/**
 	 * A pass walks its items one call at a time, so with slow reads it can
@@ -1881,9 +1759,10 @@ export class LaneDispatcher {
 			}
 			if (!admissionPause && offset === 0 && !recheckRound)
 				recordDispatcherAdmissionPoll(this.directory);
-			const reads = this.pollWorkReads([
-				...new Set(page.data.map(({ id }) => id)),
-			]);
+			const reads = pollWorkReads(
+				[...new Set(page.data.map(({ id }) => id))],
+				this.call,
+			);
 			for (let item of page.data) {
 				if (this.stopping) break;
 				if (!recheckRound && listed.has(item.id)) continue;
