@@ -5,7 +5,7 @@
  */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
@@ -16,12 +16,13 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
+import { Input } from "@/components/kumo/input";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 
 /** Plain-language copy for the API's two OAuth discovery failures. */
-export function addMcpErrorMessage(error: unknown): string {
+function addMcpErrorMessage(error: unknown): string {
 	const message = errorMessage(error, "Could not add this MCP server");
 	if (/dynamic client registration/i.test(message)) {
 		return "This server needs Dynamic Client Registration, which Tedix only allows with a recorded exception. Ask the server's owner to support client ID metadata documents, or ask a Tedix admin to add it with an exception.";
@@ -32,8 +33,15 @@ export function addMcpErrorMessage(error: unknown): string {
 	return message;
 }
 
-export function AddMcpServerDialog({ onClose }: { onClose: () => void }) {
+export function AddMcpServerDialog({
+	open,
+	onClose,
+}: {
+	open: boolean;
+	onClose: () => void;
+}) {
 	const queryClient = useQueryClient();
+	const urlInput = useRef<HTMLInputElement>(null);
 	const [url, setUrl] = useState("");
 	const [name, setName] = useState("");
 	const mutation = useMutation({
@@ -54,12 +62,18 @@ export function AddMcpServerDialog({ onClose }: { onClose: () => void }) {
 
 	return (
 		<Dialog
-			open
-			onOpenChange={(open) => {
-				if (!open && !mutation.isPending) onClose();
+			open={open}
+			onOpenChange={(next) => {
+				if (!next && !mutation.isPending) onClose();
+			}}
+			onOpenChangeComplete={(next) => {
+				if (next) return;
+				setUrl("");
+				setName("");
+				mutation.reset();
 			}}
 		>
-			<DialogContent>
+			<DialogContent initialFocus={urlInput}>
 				<DialogHeader>
 					<DialogTitle>Add MCP server</DialogTitle>
 					<DialogDescription>
@@ -74,29 +88,23 @@ export function AddMcpServerDialog({ onClose }: { onClose: () => void }) {
 						if (canSubmit && !mutation.isPending) mutation.mutate();
 					}}
 				>
-					<label className="block space-y-1 text-sm">
-						<span>Server URL</span>
-						<input
-							className="w-full rounded border px-2 py-1"
-							type="url"
-							name="mcpEndpointUrl"
-							placeholder="https://example.com/mcp"
-							value={url}
-							onChange={(event) => setUrl(event.target.value)}
-							autoFocus
-						/>
-					</label>
-					<label className="block space-y-1 text-sm">
-						<span>Name</span>
-						<input
-							className="w-full rounded border px-2 py-1"
-							type="text"
-							name="name"
-							maxLength={100}
-							value={name}
-							onChange={(event) => setName(event.target.value)}
-						/>
-					</label>
+					<Input
+						ref={urlInput}
+						label="Server URL"
+						type="url"
+						name="mcpEndpointUrl"
+						placeholder="https://example.com/mcp"
+						value={url}
+						onChange={(event) => setUrl(event.target.value)}
+					/>
+					<Input
+						label="Name"
+						type="text"
+						name="name"
+						maxLength={100}
+						value={name}
+						onChange={(event) => setName(event.target.value)}
+					/>
 					{mutation.isError && (
 						<Alert variant="destructive">
 							<AlertDescription data-add-mcp-error>
@@ -113,7 +121,11 @@ export function AddMcpServerDialog({ onClose }: { onClose: () => void }) {
 						>
 							Cancel
 						</Button>
-						<Button type="submit" disabled={!canSubmit || mutation.isPending}>
+						<Button
+							type="submit"
+							loading={mutation.isPending}
+							disabled={!canSubmit || mutation.isPending}
+						>
 							Add server
 						</Button>
 					</DialogFooter>

@@ -990,15 +990,15 @@ export function AdminConnectionsPage({
 				/>
 			) : null}
 
-			{addMcpOpen && (
-				<AddMcpServerDialog onClose={() => setAddMcpOpen(false)} />
-			)}
-			{manageCustomOpen && (
-				<CustomProvidersDialog
-					providers={providers}
-					onClose={() => setManageCustomOpen(false)}
-				/>
-			)}
+			<AddMcpServerDialog
+				open={addMcpOpen}
+				onClose={() => setAddMcpOpen(false)}
+			/>
+			<CustomProvidersDialog
+				open={manageCustomOpen}
+				providers={providers}
+				onClose={() => setManageCustomOpen(false)}
+			/>
 			<DisconnectConnectionDialog
 				target={disconnectTarget}
 				isPending={disconnectMutation.isPending}
