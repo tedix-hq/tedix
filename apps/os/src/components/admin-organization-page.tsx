@@ -21,15 +21,10 @@ import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import { useQuery } from "@tanstack/react-query";
 import type { OrganizationFeatures } from "@tedix/api-contract/schemas/organization";
 import { lazy, Suspense } from "react";
-import { Button } from "@/components/kumo/button";
 import { LoadError } from "@/components/kumo/alert";
-import {
-	Page,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-} from "@/components/kumo/page";
+import { Button } from "@/components/kumo/button";
+import { PageShell } from "@/components/kumo/page-shell";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { SettingsSectionLayout } from "@/components/settings-section-navigation";
 import {
 	organizationDetailQueryOptions,
@@ -128,23 +123,32 @@ const DangerZone = lazy(() =>
 );
 
 function OrganizationPagePending() {
-	return <LoadingArea label="Loading organization settings" />;
+	return (
+		<div
+			role="status"
+			aria-busy="true"
+			aria-label="Loading organization settings"
+			className="grid gap-tedix-section"
+		>
+			<Skeleton className="h-9 w-full" />
+			<div className="grid gap-3">
+				<Skeleton className="h-5 w-28" />
+				<Skeleton className="h-9 w-full" />
+				<Skeleton className="h-9 w-full" />
+			</div>
+		</div>
+	);
 }
 
 export function AdminOrganizationPage() {
 	const context = useOsOperationalContext();
 
 	return (
-		<Page width="xl">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>Organization profile</PageTitle>
-					<PageDescription>
-						Your organization’s name, address, look, plan and how people sign
-						in.
-					</PageDescription>
-				</PageHeading>
-			</PageHeader>
+		<PageShell
+			width="md"
+			title="Organization profile"
+			description="Your organization’s name, address, look, plan and how people sign in."
+		>
 			{context.isPending ? (
 				<OrganizationPagePending />
 			) : context.isError || !context.data ? (
@@ -165,7 +169,7 @@ export function AdminOrganizationPage() {
 					)}
 				/>
 			)}
-		</Page>
+		</PageShell>
 	);
 }
 
