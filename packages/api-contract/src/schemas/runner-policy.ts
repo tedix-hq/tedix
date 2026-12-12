@@ -1429,8 +1429,10 @@ export const issueAttemptProviderCredentialInputSchema = z.strictObject({
 /**
  * A credential for one Attempt that expires on its own; the organization's key
  * itself never leaves Tedix. Bedrock uses temporary AWS session credentials.
- * Anthropic, OpenAI and gateways use the relay at `baseUrl` while the Attempt
- * is live, for its routed model and within the provider's spend limit.
+ * Anthropic, OpenAI, Gemini API, Azure OpenAI and gateways use the relay at
+ * `baseUrl` while the Attempt is live, for its routed model and within the
+ * provider's spend limit. The relay calls an Azure key's own resource, on the
+ * deployment named by the model.
  */
 export const issueAttemptProviderCredentialResultSchema = z.discriminatedUnion(
 	"vendor",
@@ -1447,7 +1449,13 @@ export const issueAttemptProviderCredentialResultSchema = z.discriminatedUnion(
 		}),
 		z.strictObject({
 			provider: z.string(),
-			vendor: z.enum(["gateway", "anthropic", "openai"]),
+			vendor: z.enum([
+				"gateway",
+				"anthropic",
+				"openai",
+				"google",
+				"azure-openai",
+			]),
 			model: z.string(),
 			baseUrl: z.url(),
 			apiKey: z.string(),

@@ -232,7 +232,7 @@ export type OwnKeyCredential =
 	| RelayCredential;
 
 export type RelayCredential = {
-	vendor: "gateway" | "anthropic" | "openai";
+	vendor: "gateway" | "anthropic" | "openai" | "google" | "azure-openai";
 	model: string;
 	baseUrl: string;
 	apiKey: string;
@@ -268,7 +268,13 @@ function claudeRelayEnv(credential: RelayCredential): NodeJS.ProcessEnv {
 function openCodeOwnKeyEnv(credential: OwnKeyCredential): NodeJS.ProcessEnv {
 	if (credential.vendor === "aws-bedrock")
 		return openCodeBedrockEnv(credential);
-	if (credential.vendor === "gateway") return openCodeGatewayEnv(credential);
+	// The relay serves Gemini API and Azure OpenAI keys as Chat Completions.
+	if (
+		credential.vendor === "gateway" ||
+		credential.vendor === "google" ||
+		credential.vendor === "azure-openai"
+	)
+		return openCodeGatewayEnv(credential);
 	const keyName =
 		credential.vendor === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
 	return {
@@ -312,10 +318,10 @@ function openCodeBedrockEnv(
 	};
 }
 
-/** OpenCode's provider id for the Attempt's gateway, behind Tedix's relay. */
+/** OpenCode's provider id for a Chat Completions model behind Tedix's relay. */
 const OPENCODE_GATEWAY_PROVIDER = "tedix-gateway";
 
-/** An OpenCode provider that reaches one gateway model through Tedix's relay. */
+/** An OpenCode provider that reaches one model through Tedix's relay. */
 function openCodeGatewayEnv(credential: RelayCredential): NodeJS.ProcessEnv {
 	return {
 		OPENCODE_CONFIG_CONTENT: JSON.stringify({
@@ -644,6 +650,8 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 				gateway: OPENCODE_GATEWAY_PROVIDER,
 				anthropic: "anthropic",
 				openai: "openai",
+				google: OPENCODE_GATEWAY_PROVIDER,
+				"azure-openai": OPENCODE_GATEWAY_PROVIDER,
 			},
 			env: openCodeOwnKeyEnv,
 			// Setup needs a configured provider to select the model before admission.

@@ -85,7 +85,8 @@ const hasDirectCalls = (params: ProviderKeySpendParams) =>
 	params.providerResource !== null ||
 	Boolean(params.gatewayProviderId) ||
 	params.provider === "anthropic" ||
-	params.provider === "openai";
+	params.provider === "openai" ||
+	params.provider === "google-ai-studio";
 
 export type ProviderKeyUsageRow = {
 	/** UTC day, `YYYY-MM-DD`. */

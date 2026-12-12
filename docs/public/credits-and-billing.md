@@ -188,7 +188,23 @@ when the meter processes it. Elsewhere, the Attempt records it at settlement
 at the published Bedrock price (or the models.dev price). Either way, the
 usage counts toward the key's monthly spend limit and uses no Tedix credits. A key
 that is off, does not list the model, or has reached its limit does not get
-credentials. Other own keys cannot run coding Work yet.
+credentials.
+
+## Run coding Work on your own Anthropic, OpenAI, Gemini or Azure key
+
+OpenCode on a runner machine can also do coding Work on your organization's own
+Anthropic, OpenAI, Google Gemini or Azure OpenAI key. Turn on **Use for coding
+Work** for the key on **Settings > Providers**, then use a route or a Work model
+pin that names the key and one of its models, for example executor `opencode`
+with model `key/google/gemini-3.8-flash`. On an Azure OpenAI key the model is
+the name of a deployment on the key's resource. When the run is admitted, Tedix
+gives the runner a key for that run only. OpenCode sends its model calls to
+Tedix, which passes them to the vendor with your key; your key never leaves
+Tedix. The run shows the key, for example `key/google`, as its provider. Each
+answered call is recorded in the billing ledger at the models.dev price, with
+no Tedix credits, and counts toward the key's monthly spend limit together with
+the key's chat calls. Claude Code can run on an Anthropic key and Codex on an
+OpenAI key the same way.
 
 ## Run coding Work on your own gateway
 

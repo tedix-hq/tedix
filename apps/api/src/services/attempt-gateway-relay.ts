@@ -99,15 +99,56 @@ async function verifyAttemptGatewayKey(
 
 const usd = (value: number) => `$${value.toFixed(2)}`;
 
+type RelayRoute = {
+	providerId: string;
+	provider: RunnerProviders[string];
+} & (
+	| { vendor: "gateway" }
+	| { vendor: Exclude<CodingRelayVendor, "azure-openai"> }
+	| { vendor: "azure-openai"; resource: string }
+);
+
+/**
+ * How the relayed calls are counted: the provider and resource chat records
+ * for the same key, so one monthly spend limit covers chat and coding.
+ */
+function relaySpendIdentity(route: RelayRoute) {
+	if (route.vendor === "gateway")
+		return {
+			provider: "tenant" as const,
+			providerResource: null,
+			gatewayProviderId: route.providerId,
+		};
+	if (route.vendor === "azure-openai")
+		return { provider: route.vendor, providerResource: route.resource };
+	return {
+		// The Gemini API's executions are named like its AI Gateway segment.
+		provider:
+			route.vendor === "google" ? ("google-ai-studio" as const) : route.vendor,
+		providerResource: null,
+	};
+}
+
+/** The vendor's API the relay calls with the organization's key. */
+function relayUpstreamBaseUrl(
+	route: Exclude<RelayRoute, { vendor: "gateway" }>,
+) {
+	switch (route.vendor) {
+		case "azure-openai":
+			return `https://${route.resource}.openai.azure.com/openai/v1`;
+		case "google":
+			// The Gemini API's OpenAI-compatible Chat Completions.
+			return `${VENDOR_KEY_ORIGINS["google-ai-studio"]}/v1beta/openai`;
+		default:
+			return `${VENDOR_KEY_ORIGINS[route.vendor]}/v1`;
+	}
+}
+
 /** Why the provider's monthly spend limit refuses another call, or null. */
 export async function relaySpendLimitProblem(
 	db: DbClient,
 	orgId: string,
-	route: {
-		providerId: string;
-		provider: RunnerProviders[string];
-		vendor: "gateway" | CodingRelayVendor;
-	},
+	route: RelayRoute,
 	now = new Date(),
 ) {
 	const limit = route.provider.monthlySpendLimitUsd;
@@ -115,9 +156,7 @@ export async function relaySpendLimitProblem(
 	const since = providerKeySpendMonthStart(now);
 	const spent = await sumProviderKeySpend(db, {
 		organizationId: orgId,
-		provider: route.vendor === "gateway" ? "tenant" : route.vendor,
-		providerResource: null,
-		...(route.vendor === "gateway" && { gatewayProviderId: route.providerId }),
+		...relaySpendIdentity(route),
 		since,
 	});
 	return spent.costUsd >= limit
@@ -210,9 +249,7 @@ export async function handleAttemptGatewayRequest(
 			"This endpoint is unavailable for the Attempt's provider",
 		);
 	const baseUrl =
-		route.vendor === "gateway"
-			? route.baseUrl
-			: `${VENDOR_KEY_ORIGINS[route.vendor]}/v1`;
+		route.vendor === "gateway" ? route.baseUrl : relayUpstreamBaseUrl(route);
 	const target = `${baseUrl}${path}`;
 	const blocked = modelRouteTargetBlockReason(target);
 	if (blocked) return error(409, blocked);
@@ -279,6 +316,8 @@ export async function handleAttemptGatewayRequest(
 				`The ${route.provider.name} gateway header ${extra.missing} is missing or unreadable. Replace its secret on Settings > Providers.`,
 			);
 		applyGatewayKey(headers, target, apiKey, extra.headers);
+	} else if (route.vendor === "azure-openai") {
+		headers.set("api-key", apiKey);
 	} else if (vendor === "anthropic") {
 		headers.set("x-api-key", apiKey);
 		headers.set(
@@ -310,7 +349,7 @@ export async function handleAttemptGatewayRequest(
 		(usage) => {
 			if (!usage) return;
 			waitUntil(
-				recordAttemptGatewayCall(env, db, claims, baseUrl, vendor, {
+				recordAttemptGatewayCall(env, db, claims, baseUrl, route, {
 					inputTokens: usage.inputTokens ?? 0,
 					outputTokens: usage.outputTokens ?? 0,
 					cacheReadTokens: usage.cacheReadTokens ?? 0,
@@ -324,7 +363,8 @@ export async function handleAttemptGatewayRequest(
 				),
 			);
 		},
-		path !== "/chat/completions" && vendor !== "gateway"
+		path !== "/chat/completions" &&
+			(vendor === "anthropic" || vendor === "openai")
 			? (body, previous) => nativeProviderUsage(vendor, body, previous)
 			: undefined,
 	);
@@ -340,7 +380,7 @@ async function recordAttemptGatewayCall(
 	db: DbClient,
 	claims: AttemptGatewayClaims,
 	baseUrl: string,
-	vendor: "gateway" | CodingRelayVendor,
+	route: RelayRoute,
 	usage: {
 		inputTokens: number;
 		outputTokens: number;
@@ -349,12 +389,17 @@ async function recordAttemptGatewayCall(
 	},
 ) {
 	if (usage.inputTokens + usage.outputTokens === 0) return [];
+	const { vendor } = route;
 	const providerOrigin = new URL(baseUrl).origin;
+	const spend = relaySpendIdentity(route);
 	const estimate = await estimateModelsDevCost(
 		db,
 		vendor === "gateway"
 			? gatewayCallPricing(providerOrigin, claims.model)
-			: { providerOrigin, modelId: claims.model },
+			: vendor === "azure-openai"
+				? // Deployments are named like the OpenAI model they serve.
+					{ providerOrigin: VENDOR_KEY_ORIGINS.openai, modelId: claims.model }
+				: { providerOrigin, modelId: claims.model },
 		usage,
 	).catch(() => null);
 	const row: NewTediCallCost = {
@@ -368,8 +413,8 @@ async function recordAttemptGatewayCall(
 			vendor === "gateway"
 				? `${claims.provider}/${claims.model}`
 				: claims.model,
-		provider: vendor === "gateway" ? "tenant" : vendor,
-		providerResource: null,
+		provider: spend.provider,
+		providerResource: spend.providerResource,
 		providerBaseUrl: providerOrigin,
 		deployment: claims.model,
 		runId: null,

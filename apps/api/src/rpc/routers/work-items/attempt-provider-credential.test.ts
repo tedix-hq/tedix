@@ -149,12 +149,25 @@ describe("own-key credentials for an Attempt", () => {
 		expect(mocks.session).not.toHaveBeenCalled();
 	});
 
+	const chatStream = [
+		{
+			choices: [],
+			usage: {
+				prompt_tokens: 100,
+				completion_tokens: 20,
+				prompt_tokens_details: { cached_tokens: 40 },
+			},
+		},
+	];
 	it.each([
 		{
 			vendor: "anthropic",
 			model: "claude-sonnet-4-6",
 			path: "/messages",
 			header: "x-api-key",
+			upstream: "https://api.anthropic.com/v1/messages",
+			upstreamHeader: ["x-api-key", "{key}"],
+			spend: { provider: "anthropic", providerResource: null },
 			events: [
 				{
 					type: "message_start",
@@ -174,6 +187,9 @@ describe("own-key credentials for an Attempt", () => {
 			model: "gpt-5.4",
 			path: "/responses",
 			header: "authorization",
+			upstream: "https://api.openai.com/v1/responses",
+			upstreamHeader: ["authorization", "Bearer {key}"],
+			spend: { provider: "openai", providerResource: null },
 			events: [
 				{
 					type: "response.completed",
@@ -187,9 +203,36 @@ describe("own-key credentials for an Attempt", () => {
 				},
 			],
 		},
-	])(
-		"relays $vendor on the admitted model and meters its native stream",
-		async ({ vendor, model, path, header, events }) => {
+		{
+			vendor: "google",
+			model: "gemini-3.8-flash",
+			path: "/chat/completions",
+			header: "authorization",
+			upstream:
+				"https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+			upstreamHeader: ["authorization", "Bearer {key}"],
+			// Chat counts Gemini API calls under AI Gateway's provider name.
+			spend: { provider: "google-ai-studio", providerResource: null },
+			events: chatStream,
+		},
+		{
+			vendor: "azure-openai",
+			model: "gpt-5.4",
+			path: "/chat/completions",
+			header: "authorization",
+			apiKey: {
+				endpoint: "https://example-resource.openai.azure.com",
+				deployment: "gpt-5.4",
+			},
+			upstream:
+				"https://example-resource.openai.azure.com/openai/v1/chat/completions",
+			upstreamHeader: ["api-key", "{key}"],
+			spend: { provider: "azure-openai", providerResource: "example-resource" },
+			events: chatStream,
+		},
+	] as const)(
+		"relays $vendor on the admitted model and meters its stream",
+		async ({ vendor, model, path, header, events, upstream: target, ...e }) => {
 			const provider = `key/${vendor}`;
 			const context = fixture({ modelProvider: provider, model })("runner");
 			const entry = {
@@ -198,7 +241,11 @@ describe("own-key credentials for an Attempt", () => {
 				enabled: true,
 				useForCodingWork: true,
 				billing: "Your own key",
-				apiKey: { vendor, secretRef: "NATIVE_PROVIDER_KEY" },
+				apiKey: {
+					vendor,
+					secretRef: "NATIVE_PROVIDER_KEY",
+					...("apiKey" in e ? e.apiKey : {}),
+				},
 				efforts: [],
 				models: { [model]: {} },
 			};
@@ -247,17 +294,15 @@ describe("own-key credentials for an Attempt", () => {
 			const answered = await relay();
 			expect(await answered.text()).toBe(stream);
 			await Promise.all(pending);
-			expect(upstream.mock.calls[0]![0]).toBe(
-				`https://api.${vendor}.com/v1${path}`,
-			);
-			expect(new Headers(upstream.mock.calls[0]![1].headers).get(header)).toBe(
-				vendor === "anthropic" ? secret : `Bearer ${secret}`,
-			);
+			expect(upstream.mock.calls[0]![0]).toBe(target);
+			const [upstreamHeader, upstreamValue] = e.upstreamHeader;
+			expect(
+				new Headers(upstream.mock.calls[0]![1].headers).get(upstreamHeader),
+			).toBe(upstreamValue.replace("{key}", secret));
 			await expect(
 				listProviderKeyUsage(context.db, {
 					organizationId: org,
-					provider: vendor as "anthropic" | "openai",
-					providerResource: null,
+					...e.spend,
 					since: new Date(Date.now() - 3_600_000).toISOString(),
 				}),
 			).resolves.toMatchObject([{ model, calls: 1, tokens: 120 }]);

@@ -453,7 +453,13 @@ export function providerKeyFor(
 }
 
 /** Vendors whose own key a coding agent on a runner can use. */
-const CODING_KEY_VENDORS = ["aws-bedrock", "anthropic", "openai"] as const;
+const CODING_KEY_VENDORS = [
+	"aws-bedrock",
+	"anthropic",
+	"openai",
+	"google",
+	"azure-openai",
+] as const;
 type CodingKeyVendor = (typeof CODING_KEY_VENDORS)[number];
 export type CodingRelayVendor = Exclude<CodingKeyVendor, "aws-bedrock">;
 
@@ -479,7 +485,8 @@ export function ownKeyCodingRoute(
 			model: string;
 	  } & (
 			| { vendor: "aws-bedrock"; region: string; accountId: string }
-			| { vendor: CodingRelayVendor }
+			| { vendor: "azure-openai"; resource: string }
+			| { vendor: Exclude<CodingRelayVendor, "azure-openai"> }
 	  ))
 	| { problem: string }
 	| null {
@@ -499,6 +506,15 @@ export function ownKeyCodingRoute(
 	if (!Object.hasOwn(provider.models, slug) || provider.models[slug]?.hidden)
 		return { problem: `${provider.name} does not list ${slug}` };
 	const route = { providerId, provider, model: slug };
+	if (key.vendor === "azure-openai") {
+		// The model is the name of a deployment on the key's resource.
+		const resource = azureKeyResource(key.endpoint);
+		return resource
+			? { ...route, vendor: key.vendor, resource }
+			: {
+					problem: `Test the ${provider.name} key on Settings > Providers first`,
+				};
+	}
 	if (key.vendor !== "aws-bedrock") return { ...route, vendor: key.vendor };
 	if (!key.region || !key.accountId)
 		return {

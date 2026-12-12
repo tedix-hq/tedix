@@ -1135,107 +1135,124 @@ it("passes an Anthropic relay credential to Claude Code after admitting the pinn
 	});
 });
 
-it("runs a route on the organization's own gateway through Tedix's relay with the Attempt's key", async () => {
-	const f = fixture({ executor: "opencode" });
-	f.items.splice(1);
-	const pin = "gateway/acme/openai/gpt-6-mini";
-	f.items[0]!.metadata = {
-		executor: "opencode",
-		laneDispatch: { state: "ready", executor: "opencode", model: pin },
-	};
-	const policy = {
-		...platformRunnerPolicy,
-		providers: {
-			...platformRunnerPolicy.providers,
-			"gateway/acme": {
-				name: "Acme gateway",
-				kind: "gateway" as const,
-				enabled: true,
-				billing: "Your own gateway",
-				gateway: {
-					type: "openai-compatible" as const,
-					baseUrl: "https://llm.example.com/v1",
-					keySecretRef: "ACME_GATEWAY_KEY",
-				},
-				efforts: [],
-				models: { "openai/gpt-6-mini": {} },
+it.each([
+	{
+		provider: "gateway/acme",
+		vendor: "gateway",
+		model: "openai/gpt-6-mini",
+		entry: {
+			name: "Acme gateway",
+			kind: "gateway" as const,
+			gateway: {
+				type: "openai-compatible" as const,
+				baseUrl: "https://llm.example.com/v1",
+				keySecretRef: "ACME_GATEWAY_KEY",
 			},
 		},
-	};
-	const credentialInputs: unknown[] = [];
-	const cli = f.deps.cli!;
-	f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
-		if (args[5] === "runner-policy-get")
-			return {
-				current: {
-					revision: 3,
-					updatedAt: "2026-12-10T00:00:00.000Z",
-					updatedBy: "owner",
-					policy,
-				},
-			} as T;
-		if (args[5] === "provider-credential") {
-			credentialInputs.push(JSON.parse(args[args.indexOf("--input") + 1]!));
-			return {
-				provider: "gateway/acme",
-				vendor: "gateway",
-				model: "openai/gpt-6-mini",
-				baseUrl: "https://api.example.com/work-attempts/gateway/v1",
-				apiKey: "attempt-scoped-key",
-				expiresAt: "2026-12-10T04:00:00.000Z",
-			} as T;
-		}
-		return cli<T>(args, env);
-	};
-	const prepared: Array<{ model?: string; env?: NodeJS.ProcessEnv }> = [];
-	const prepare = f.deps.thread!;
-	f.deps.thread = async (repo, executor, model, resume, env, ...rest) => {
-		prepared.push({ model, env });
-		return {
-			...(await prepare(repo, executor, model, resume, env, ...rest)),
-			model: "openai/gpt-6-mini",
-			modelProvider: "tedix-gateway",
+	},
+	{
+		provider: "key/google",
+		vendor: "google",
+		model: "gemini-3.8-flash",
+		entry: {
+			name: "Gemini API key",
+			kind: "api_key" as const,
+			apiKey: { vendor: "google" as const, secretRef: "PROVIDER_GOOGLE_KEY" },
+		},
+	},
+])(
+	"runs a route on $provider through Tedix's relay with the Attempt's key",
+	async ({ provider, vendor, model, entry }) => {
+		const f = fixture({ executor: "opencode" });
+		f.items.splice(1);
+		const pin = `${provider}/${model}`;
+		f.items[0]!.metadata = {
+			executor: "opencode",
+			laneDispatch: { state: "ready", executor: "opencode", model: pin },
 		};
-	};
-	const turns: Array<{ model: string; env?: NodeJS.ProcessEnv }> = [];
-	const launch = f.deps.launch!;
-	f.deps.launch = async (args, deps) => {
-		turns.push({
-			model: args[args.indexOf("--model") + 1]!,
-			env: deps?.providerEnv,
+		const policy = {
+			...platformRunnerPolicy,
+			providers: {
+				...platformRunnerPolicy.providers,
+				[provider]: {
+					...entry,
+					enabled: true,
+					billing: "Your own",
+					efforts: [],
+					models: { [model]: {} },
+				},
+			},
+		};
+		const credentialInputs: unknown[] = [];
+		const cli = f.deps.cli!;
+		f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+			if (args[5] === "runner-policy-get")
+				return {
+					current: {
+						revision: 3,
+						updatedAt: "2026-12-10T00:00:00.000Z",
+						updatedBy: "owner",
+						policy,
+					},
+				} as T;
+			if (args[5] === "provider-credential") {
+				credentialInputs.push(JSON.parse(args[args.indexOf("--input") + 1]!));
+				return {
+					provider,
+					vendor,
+					model,
+					baseUrl: "https://api.example.com/work-attempts/gateway/v1",
+					apiKey: "attempt-scoped-key",
+					expiresAt: "2026-12-10T04:00:00.000Z",
+				} as T;
+			}
+			return cli<T>(args, env);
+		};
+		const prepared: Array<{ model?: string; env?: NodeJS.ProcessEnv }> = [];
+		const prepare = f.deps.thread!;
+		f.deps.thread = async (repo, executor, requested, resume, env, ...rest) => {
+			prepared.push({ model: requested, env });
+			return {
+				...(await prepare(repo, executor, requested, resume, env, ...rest)),
+				model,
+				modelProvider: "tedix-gateway",
+			};
+		};
+		const turns: Array<{ model: string; env?: NodeJS.ProcessEnv }> = [];
+		const launch = f.deps.launch!;
+		f.deps.launch = async (args, deps) => {
+			turns.push({
+				model: args[args.indexOf("--model") + 1]!,
+				env: deps?.providerEnv,
+			});
+			return launch(args, deps);
+		};
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await dispatcher.drain();
+		const config = (env?: NodeJS.ProcessEnv) =>
+			JSON.parse(env!.OPENCODE_CONFIG_CONTENT!).providers["tedix-gateway"];
+		// The session opens on the relayed model before any credential exists.
+		expect(prepared[0]!.model).toBe(`tedix-gateway/${model}`);
+		expect(Object.keys(config(prepared[0]!.env).models)).toEqual([model]);
+		const start = f.events.find(
+			(event) => event.args[4] === "work" && event.verb === "start",
+		)!;
+		expect(
+			(start.input?.metadata as { routing: Record<string, unknown> }).routing,
+		).toMatchObject({ modelProvider: provider, model });
+		expect(credentialInputs).toEqual([
+			{ attemptId: "fictional-attempt", provider },
+		]);
+		expect(turns[0]!.model).toBe(`tedix-gateway/${model}`);
+		expect(config(turns[0]!.env).settings).toEqual({
+			baseURL: "https://api.example.com/work-attempts/gateway/v1",
+			apiKey: "attempt-scoped-key",
 		});
-		return launch(args, deps);
-	};
-	const dispatcher = f.restart();
-	await dispatcher.tick();
-	await until(() => f.releases.length === 1);
-	f.releases[0]!();
-	await dispatcher.drain();
-	const config = (env?: NodeJS.ProcessEnv) =>
-		JSON.parse(env!.OPENCODE_CONFIG_CONTENT!).providers["tedix-gateway"];
-	// The session opens on the gateway model before any credential exists.
-	expect(prepared[0]!.model).toBe("tedix-gateway/openai/gpt-6-mini");
-	expect(Object.keys(config(prepared[0]!.env).models)).toEqual([
-		"openai/gpt-6-mini",
-	]);
-	const start = f.events.find(
-		(event) => event.args[4] === "work" && event.verb === "start",
-	)!;
-	expect(
-		(start.input?.metadata as { routing: Record<string, unknown> }).routing,
-	).toMatchObject({
-		modelProvider: "gateway/acme",
-		model: "openai/gpt-6-mini",
-	});
-	expect(credentialInputs).toEqual([
-		{ attemptId: "fictional-attempt", provider: "gateway/acme" },
-	]);
-	expect(turns[0]!.model).toBe("tedix-gateway/openai/gpt-6-mini");
-	expect(config(turns[0]!.env).settings).toEqual({
-		baseURL: "https://api.example.com/work-attempts/gateway/v1",
-		apiKey: "attempt-scoped-key",
-	});
-});
+	},
+);
 
 function requestsCompletion(event: {
 	verb: string;
