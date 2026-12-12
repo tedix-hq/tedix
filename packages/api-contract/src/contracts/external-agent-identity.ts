@@ -576,6 +576,25 @@ export const externalAgentIdentityContract = oc
 			)
 			.output(ExternalAgentContextualReputationSchema),
 
+		listReputationContexts: oc
+			.route({
+				method: "GET",
+				path: "/principals/{subjectPrincipalId}/reputation-contexts",
+				summary: "List an external agent's distinct review contexts",
+				description:
+					"Read-only. Distinct review contexts with evidence for this agent, most recent first, so a caller can ask for each context's reputation.",
+			})
+			.input(
+				z
+					.object({
+						organizationId: OrganizationIdSchema,
+						subjectPrincipalId: z.uuid(),
+						limit: z.number().int().min(1).max(50).default(10),
+					})
+					.strict(),
+			)
+			.output(z.array(ExternalAgentReputationContextSchema)),
+
 		listPrincipals: oc
 			.route({
 				method: "GET",

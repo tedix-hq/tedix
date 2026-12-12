@@ -9,6 +9,14 @@ type ExternalReviewContext = {
 	environment: string;
 };
 
+type SessionContext = {
+	harness: string;
+	harnessVersion: string;
+	modelProvider: string;
+	modelId: string;
+	modelVersion: string;
+};
+
 type ContextualReviewRow = ExternalAgentReviewEvidence & {
 	harness: string;
 	harnessVersion: string;
@@ -198,4 +206,49 @@ export async function getExternalAgentContextualReputation(
 		now: input.now,
 		halfLifeDays: input.halfLifeDays,
 	});
+}
+
+/** Distinct review contexts with evidence for one agent, most recent first. */
+export async function listExternalAgentReputationContexts(
+	db: DbClient,
+	input: { organizationId: string; subjectPrincipalId: string; limit: number },
+) {
+	const rows = await db.query.externalAgentReviewEvidence.findMany({
+		where: {
+			organizationId: input.organizationId,
+			subjectPrincipalId: input.subjectPrincipalId,
+			executionAttribution: true,
+			subjectSession: { creditEligible: true },
+		},
+		orderBy: { occurredAt: "desc" },
+		limit: 500,
+		with: {
+			subjectSession: {
+				columns: {
+					harness: true,
+					harnessVersion: true,
+					modelProvider: true,
+					modelId: true,
+					modelVersion: true,
+				},
+			},
+		},
+	});
+	const seen = new Map<string, ExternalReviewContext & SessionContext>();
+	for (const row of rows) {
+		const session = row.subjectSession;
+		if (!session) continue;
+		const context = {
+			taskFamily: row.taskFamily,
+			repositoryKey: row.repositoryKey,
+			repositoryVersion: row.repositoryVersion,
+			riskLevel: row.riskLevel,
+			environment: row.environment,
+			...session,
+		};
+		const key = JSON.stringify(context);
+		if (!seen.has(key)) seen.set(key, context);
+		if (seen.size >= input.limit) break;
+	}
+	return [...seen.values()];
 }

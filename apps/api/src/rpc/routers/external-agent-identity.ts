@@ -49,7 +49,10 @@ import { createDbSession } from "@tedix/db/client";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
-import { getExternalAgentContextualReputation } from "@tedix/db/queries/external-agent-identity/contextual-reputation";
+import {
+	getExternalAgentContextualReputation,
+	listExternalAgentReputationContexts,
+} from "@tedix/db/queries/external-agent-identity/contextual-reputation";
 import {
 	endExternalAgentSession,
 	listStaleExternalAgentKnowledgeSessions,
@@ -1627,6 +1630,28 @@ const getContextualReputation = authed.getContextualReputation.handler(
 	},
 );
 
+const listReputationContexts = authed.listReputationContexts.handler(
+	async ({ input, context }) => {
+		const organizationId = requireOrganization(context, input.organizationId);
+		requireGovernance(context);
+		const principal = await getExternalAgentPrincipal(context.db, {
+			organizationId,
+			principalId: input.subjectPrincipalId,
+		});
+		if (!principal) {
+			throw createError(
+				ErrorCodes.NOT_FOUND,
+				"External-agent principal not found",
+			);
+		}
+		return listExternalAgentReputationContexts(context.db, {
+			organizationId,
+			subjectPrincipalId: principal.id,
+			limit: input.limit,
+		});
+	},
+);
+
 const resolveFederatedSessionAuth = authed.resolveFederatedSessionAuth.handler(
 	async ({ input, context }) => {
 		if (context.authType !== "service-binding")
@@ -2660,6 +2685,7 @@ export const externalAgentIdentityContractRouter = identityOs.router({
 	recordReview,
 	remediateReview,
 	getContextualReputation,
+	listReputationContexts,
 	listPrincipals,
 	listPrincipalStatusPage,
 	listSessions,

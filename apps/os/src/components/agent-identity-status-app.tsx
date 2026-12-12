@@ -12,6 +12,7 @@ import { SettingsSection } from "@/components/kumo/page";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { Text } from "@/components/kumo/text";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { AgentTrackRecord } from "@/components/agent-track-record";
 import { LoadingArea } from "@/components/loading-area";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import { errorMessage } from "@/lib/orpc-error";
@@ -129,7 +130,15 @@ export function AgentIdentityStatusApp({
 							<SettingsRow
 								key={principal.id}
 								title={principal.displayName}
-								description={<span className="font-mono">{principal.key}</span>}
+								description={
+									<>
+										<span className="font-mono">{principal.key}</span>
+										<AgentTrackRecord
+											organizationId={organizationId}
+											principalId={principal.id}
+										/>
+									</>
+								}
 							>
 								<div className="flex flex-wrap items-center justify-end gap-2">
 									<Badge
