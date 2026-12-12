@@ -104,6 +104,23 @@ const SAFE_FAILURE_PHRASES = [
 	"Private inference",
 	"not configured in the trusted model catalog",
 	"Compaction summary empty",
+	"Chat inference denied for canceled or stopped run",
+	"Chat inference requires a run identity",
+	"Runtime admission denies new work",
+	"Parent service generation changed",
+	"Conflicting inference receipt",
+	"Durable provider-call ceiling reached",
+	"Inference ended without a durable usage receipt",
+	"Interrupted tool effects require reconciliation",
+	"Invalid durable",
+	"Invalid inference token estimate",
+	"Invalid provider",
+	"Original accounting requires explicit state cutover",
+	"Pi accounting invocation was not initialized",
+	"Pi accounting requires a run identity",
+	"Provider dispatch has no started reserved attempt",
+	"Step receipt has no",
+	"durable inference attempt",
 ] as const;
 
 /** Error class names this runtime or the platform assigns; never caller text. */
@@ -117,7 +134,21 @@ const SAFE_FAILURE_NAMES: ReadonlySet<string> = new Set([
 	"StateBatchOperationError",
 	"BrowserBudgetExceededError",
 	"WorkspacePathError",
+	"ChatTurnReceiptError",
+	"SessionObjectiveDeniedError",
+	"DelegationStateDeniedError",
 ]);
+
+/** The thrown error's own class when code-owned, else its safe topology type. */
+function failureName(error: unknown): string {
+	try {
+		if (error instanceof Error && SAFE_FAILURE_NAMES.has(error.name))
+			return error.name;
+	} catch {
+		// Fall back to the structural type below.
+	}
+	return exceptionTopology(error).type;
+}
 
 function failureClasses(error: unknown): {
 	messageClass?: string[];
@@ -159,7 +190,8 @@ export function logTediRuntimeFailure(
 				callback?: Extract<ReportInfo, { kind: "host_error" }>["callback"];
 				errorMessage?: string;
 		  }
-		| { parserCode: (typeof POSTAL_ERROR_CODES)[number] | "unknown" },
+		| { parserCode: (typeof POSTAL_ERROR_CODES)[number] | "unknown" }
+		| { errorName: string; stage: ConversationTurnStage },
 ): void {
 	const retryable =
 		event === "tedi.runtime.websocket_error" ? retryableFlag(error) : undefined;
@@ -170,6 +202,25 @@ export function logTediRuntimeFailure(
 		...(retryable !== undefined ? { retryable } : {}),
 		exception: exceptionTopology(error),
 		...failureClasses(error),
+	});
+}
+
+/** Where a facet conversation turn was when it failed. */
+export type ConversationTurnStage =
+	| "configure"
+	| "open_facet"
+	| "load_history"
+	| "run_turn"
+	| "finish_receipt";
+
+export function logTediConversationTurnFailure(
+	error: unknown,
+	stage: ConversationTurnStage,
+	level: "warn" | "error",
+): void {
+	logTediRuntimeFailure("tedi.facet.conversation_turn_failed", error, level, {
+		errorName: failureName(error),
+		stage,
 	});
 }
 

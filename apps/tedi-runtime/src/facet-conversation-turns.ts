@@ -63,6 +63,8 @@ import {
 	recoverDurableObjectDeploymentReset,
 } from "./durable-object-recovery";
 import {
+	type ConversationTurnStage,
+	logTediConversationTurnFailure,
 	logTediFacetBudgetStop,
 	logTediRuntimeFailure,
 	runtimeFailureType,
@@ -189,6 +191,7 @@ export const facetConversationTurns = {
 		const facetName = input.sessionKey.replace(/[^a-zA-Z0-9_-]/g, "_");
 		const t0 = Date.now();
 		let firstFacetTurn = false;
+		let stage: ConversationTurnStage = "configure";
 		try {
 			const configuredTools = configuredRuntimeTools(
 				effectiveTools,
@@ -269,9 +272,11 @@ export const facetConversationTurns = {
 				input.durableSubmissionId ??
 				(input.images?.length ? undefined : input.runId);
 			const execute = async () => {
+				stage = "open_facet";
 				const facet = await this.subAgent(ConversationFacet, facetName);
 				using _facet = releaseOnExit(facet);
 				const turnCountHint = await facet.completedTurnCount();
+				stage = "load_history";
 				const firstTurnText = input.freshHistory
 					? input.guardedUserText
 					: await this.hydrateFirstFacetTurnText({
@@ -281,6 +286,7 @@ export const facetConversationTurns = {
 							text: input.guardedUserText,
 							userTs: input.userTs,
 						});
+				stage = "run_turn";
 				return await executeRuntimeAdapterTurn({
 					adapter: cloudflareRuntimeAdapter(scope, facet),
 					scope,
@@ -324,6 +330,7 @@ export const facetConversationTurns = {
 				firstFacetTurn,
 				turnCount: result.turnCount,
 			});
+			stage = "finish_receipt";
 			return {
 				assistantText: await this.actionReceiptJournal.finish(
 					input.runId,
@@ -338,9 +345,9 @@ export const facetConversationTurns = {
 			};
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			logTediRuntimeFailure(
-				"tedi.facet.conversation_turn_failed",
+			logTediConversationTurnFailure(
 				error,
+				stage,
 				isDurableObjectDeploymentResetError(error) ? "warn" : "error",
 			);
 			this.emitFacetTurnDatapoint({

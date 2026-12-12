@@ -5,6 +5,7 @@ import type {
 	ConversationId,
 } from "@earendil-works/pi-durable";
 import {
+	logTediConversationTurnFailure,
 	logTediFacetBudgetStop,
 	logTediPiReport,
 	logTediRuntimeDiagnostic,
@@ -37,17 +38,19 @@ try {
 		},
 	]);
 
-	logTediRuntimeFailure(
-		"tedi.facet.conversation_turn_failed",
+	logTediConversationTurnFailure(
 		new Error(`${privateText}: Legacy assistant has no model content`, {
 			cause: new Error(`no such column: ${privateText}`),
 		}),
+		"load_history",
 		"error",
 	);
 	assert.deepEqual(errors.pop(), [
 		{
 			component: "tedi-runtime",
 			event: "tedi.facet.conversation_turn_failed",
+			errorName: "Error",
+			stage: "load_history",
 			exception: { type: "Error", cause: { type: "Error" } },
 			messageClass: ["Legacy assistant has no model content", "no such column"],
 		},
@@ -59,18 +62,27 @@ try {
 	billing.name = "BillingAdmissionError";
 	const accounting = new Error(billing.message, { cause: billing });
 	accounting.name = "PiAccountingError";
-	logTediRuntimeFailure(
-		"tedi.facet.conversation_turn_failed",
-		accounting,
-		"error",
-	);
+	logTediConversationTurnFailure(accounting, "run_turn", "error");
 	assert.deepEqual(errors.pop(), [
 		{
 			component: "tedi-runtime",
 			event: "tedi.facet.conversation_turn_failed",
+			errorName: "PiAccountingError",
+			stage: "run_turn",
 			exception: { type: "UnknownThrown", cause: { type: "UnknownThrown" } },
 			messageClass: ["Inference blocked by billing policy"],
 			exceptionNames: ["PiAccountingError", "BillingAdmissionError"],
+		},
+	]);
+
+	logTediConversationTurnFailure(failure, "open_facet", "warn");
+	assert.deepEqual(warnings.pop(), [
+		{
+			component: "tedi-runtime",
+			event: "tedi.facet.conversation_turn_failed",
+			errorName: "UnknownThrown",
+			stage: "open_facet",
+			exception: { type: "UnknownThrown", cause: { type: "TypeError" } },
 		},
 	]);
 

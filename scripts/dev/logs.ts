@@ -226,6 +226,10 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 		...error,
 		...(source.component === "tedi-runtime"
 			? {
+					...(typeof source.errorName === "string"
+						? { errorName: source.errorName }
+						: {}),
+					stage: source.stage,
 					exceptionNames: source.exceptionNames,
 					messageClass: source.messageClass,
 				}
