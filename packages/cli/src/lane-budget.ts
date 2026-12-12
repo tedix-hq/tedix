@@ -19,13 +19,15 @@ import { dirname, join } from "node:path";
 import { laneChildEnv } from "./lane-child-env";
 import {
 	policyExecutors,
+	type LocalExecutor,
+	type RoutingPolicy,
+} from "./lane-routing";
+import {
 	parseBudgetSignal,
 	withPreviousUsage,
 	type BudgetSnapshot,
 	type ExecutorBudgets,
-	type LocalExecutor,
-	type RoutingPolicy,
-} from "./lane-routing";
+} from "./lane-usage-pace";
 
 function configDir(env: NodeJS.ProcessEnv): string {
 	return env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");

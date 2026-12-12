@@ -22,17 +22,19 @@ import { resolveStoredCliTarget } from "./organization-target";
 import { machineAdmission } from "./lane-machine-admission";
 import {
 	describeRoutingPolicy,
-	describeUsage,
 	executorName,
 	policyExecutors,
 	defaultRoutingPolicy,
-	nearUsageLimit,
 	readRoutingPolicy,
-	type BudgetSnapshot,
-	type ExecutorBudgets,
 	type LocalExecutor,
 	type RoutingPolicy,
 } from "./lane-routing";
+import {
+	describeUsage,
+	nearUsageLimit,
+	type BudgetSnapshot,
+	type ExecutorBudgets,
+} from "./lane-usage-pace";
 
 /**
  * Each tool's availability as this Mac's runners last saw it, from the

@@ -1,6 +1,6 @@
 import { routingPolicySchema } from "@tedix/api-contract/schemas/runner-policy";
 import { describe, expect, it } from "bun:test";
-import { routeLocalWork } from "./lane-routing";
+import { routeLocalWork } from "./lane-local-routing";
 import { testRoutingPolicy } from "./lane-routing.fixture";
 import { readOrganizationRoutingProfile } from "./runner-policy-client";
 

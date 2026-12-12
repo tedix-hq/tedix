@@ -24,11 +24,9 @@ import {
 	type DispatchItem,
 	type ServeOptions,
 } from "./lane-serve";
-import type {
-	ExecutorBudgets,
-	LocalExecutor,
-	NativeModelCatalog,
-} from "./lane-routing";
+import type { ExecutorBudgets } from "./lane-usage-pace";
+import type { LocalExecutor } from "./lane-routing";
+import type { NativeModelCatalog } from "./lane-route-pool";
 import type { RunnerDuty } from "./supervise-runners";
 import { testRoutingPolicy } from "./lane-routing.fixture";
 const dirs: string[] = [];

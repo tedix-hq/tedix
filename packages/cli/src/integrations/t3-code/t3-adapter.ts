@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { quotaSnapshot } from "../../native-plan-limits";
-import { withPreviousUsage, type BudgetSnapshot } from "../../lane-routing";
+import { withPreviousUsage, type BudgetSnapshot } from "../../lane-usage-pace";
 import { laneChildEnv } from "../../lane-child-env";
 import { agentProcess } from "../../agent-process";
 import { AgentEvents } from "../../agent-runtime";

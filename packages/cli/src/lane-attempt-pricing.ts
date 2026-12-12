@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 import type { z } from "zod";
 import { RunnerSubscriptionUsageSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import type { AttemptPricing } from "@tedix/api-contract/schemas/runner-policy";
-import type { BudgetSnapshot } from "./lane-routing";
+import type { BudgetSnapshot } from "./lane-usage-pace";
 
 type SubscriptionPricing = Extract<
 	AttemptPricing,

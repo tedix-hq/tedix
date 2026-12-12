@@ -15,7 +15,7 @@ import type { OrganizationOpencodeSetup } from "@tedix/api-contract/schemas/runn
 import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { laneChildEnv } from "./lane-child-env";
 import { laneCommand } from "./lane-command";
-import type { NativeModelCatalog } from "./lane-routing";
+import type { NativeModelCatalog } from "./lane-route-pool";
 import { withFileLockSync } from "./local-file-lock";
 import { resolveVaultSecretReference } from "./vault-cli";
 

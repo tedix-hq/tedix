@@ -32,7 +32,7 @@ import {
 	type DispatcherIdle,
 } from "@tedix/api-contract/schemas/dispatcher-health";
 import { runnerPlanUsage } from "./lane-budget";
-import type { ExecutorBudgets } from "./lane-routing";
+import type { ExecutorBudgets } from "./lane-usage-pace";
 import { CLI_VERSION } from "./shared";
 import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 import { UUID_RE } from "./work-identity";

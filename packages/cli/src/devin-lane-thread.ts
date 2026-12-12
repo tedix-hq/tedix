@@ -9,7 +9,7 @@ import { writeDevinLaneConfig } from "./devin-config";
 import { AcpAgentAdapter } from "./acp-agent-adapter";
 import { acpAgents } from "./acp-agents";
 import { AgentUnavailable } from "./agent-unavailable";
-import type { NativeModelCatalog } from "./lane-routing";
+import type { NativeModelCatalog } from "./lane-route-pool";
 
 export function isDevinSessionBusy(error: unknown) {
 	return /Session ['"][^'"\r\n]+['"] is already open in another process \(PID \d+\)/i.test(
