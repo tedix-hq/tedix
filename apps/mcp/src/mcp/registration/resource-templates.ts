@@ -21,7 +21,6 @@ import type {
 } from "../server-context";
 import { evaluateMcpToolScopeAuthorization } from "../codemode-auth";
 import { isTedixManagedMcpUrl } from "../managed-mcp-auth";
-import { executeTool } from "../tool-execution";
 import {
 	buildCallerTelemetryFields,
 	emitMcpAuditEvent,
@@ -195,6 +194,7 @@ async function executeJsonResourceTool(
 	const tool = agent.loadedTools.get(toolId);
 	if (!tool) return { tool: null, result: null };
 
+	const { executeTool } = await import("../tool-execution");
 	const result = await executeTool(agent, tool, args, {
 		signal,
 		adapterScope: parseAdapterScope(tool.adapterScope),
