@@ -1,10 +1,10 @@
+import { createWorkspaceBindings } from "./workspace-bindings";
 import { createWorkspaceStagedCalls } from "./workspace-staged-calls";
 import { createWorkspaceApprovals } from "./workspace-approvals";
-import {
-	type BindingTurn,
-	type TurnPolicy,
-	type WorkspaceCodeRun,
-	ENDED_CODE_RUN_ERROR,
+import type {
+	HandOff,
+	TurnPolicy,
+	WorkspaceCodeRun,
 } from "./workspace-binding-call";
 import { createWorkspaceConversationMove } from "./workspace-conversation-move";
 import {
@@ -51,10 +51,9 @@ import {
 import type {
 	WorkspaceFileActionResult,
 	WorkspaceFileRequest,
-	WorkspaceFileState,
 	WorkspaceFileUndo,
 } from "@tedix/api-contract/schemas/workspace-file-action";
-import { isWorkspaceFileAction } from "./file-actions";
+
 import type {
 	StagedAppDraft,
 	WorkspacePublishAppDraft,
@@ -216,18 +215,9 @@ import {
 	WorkspaceChatFocusSchema,
 	type WorkspaceChatFocus,
 } from "@tedix/api-contract/schemas/workspace-chat-focus";
-import type {
-	Actor,
-	ChangeRecord,
-	Source,
-} from "@tedix/agent-governance/types";
-import { CallRefusedError } from "@tedix/agent-governance/wrap-binding";
-import { hashArguments } from "@tedix/agent-governance/hash";
-import {
-	READ_ONLY_REASON,
-	SqlAccountabilityAdapter,
-	SqlComplianceAdapter,
-} from "./adapters";
+import type { Actor, ChangeRecord } from "@tedix/agent-governance/types";
+
+import { SqlAccountabilityAdapter, SqlComplianceAdapter } from "./adapters";
 import {
 	type ApprovalMode,
 	ApprovalModeSchema,
@@ -239,42 +229,23 @@ import {
 	workspaceMachineAccess,
 } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { readOnlyCommandList } from "./read-only-commands";
-import {
-	actionClass,
-	READ_ONLY_REFUSAL,
-	STAGED_REASON,
-	TEDI_TOOL_RESOURCE,
-} from "./approval-modes";
+
 import {
 	type StagedCapture,
 	StagedChanges,
 	stagedDataPort,
-	stagingAccountability,
-	stagingCompliance,
 } from "./staged-changes";
-import { buildWorkspaceBindings, type ConnectionRequest } from "./bindings";
+
 import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
-import {
-	AccountReadHeld,
-	listLinkedAccounts,
-	workspaceAccounts,
-	type AccountService,
-} from "./accounts";
-import { type MachineService, workspaceMachine } from "./machine";
+import { listLinkedAccounts, type AccountService } from "./accounts";
+import type { MachineService } from "./machine";
 import { type RunnerTurnPort, runnerTurnModel } from "./runner-model";
-import { CommandRules, commandRuleScope } from "./command-rules";
-import { type PersonService, workspacePerson } from "./person";
-import {
-	WorkspaceWorkAnswerSchema,
-	type WorkspaceWorkInboxInput,
-} from "@tedix/api-contract/schemas/workspace-work-inbox";
-import { type ChatDestinationService, workspaceChat } from "./chat";
-import { chatSchedules, type ChatScheduleRow } from "./chat-schedules";
-import {
-	renderTediCatalog,
-	type TediGuestService,
-	workspaceTedi,
-} from "./tedi";
+import { CommandRules } from "./command-rules";
+import type { PersonService } from "./person";
+
+import type { ChatDestinationService } from "./chat";
+import type { ChatScheduleRow } from "./chat-schedules";
+import { renderTediCatalog, type TediGuestService } from "./tedi";
 import {
 	GUEST_TURN_MAX_STEPS,
 	GuestBrowserViewSchema,
@@ -286,19 +257,10 @@ import { SqlMemoryAdapter } from "./memory-adapter";
 import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
 import { callFailureText, unsavableTextError } from "./call-failure";
 import type { CreatedApp, WorkspaceSnapshot } from "./data-port";
-import { MAX_VIEWS_PER_TURN } from "./views";
-import { MAX_TOOL_IMAGES_PER_TURN } from "./tool-images";
-import {
-	createWebPort,
-	type FetchFn,
-	WEB_SCHEMA,
-	webApprovalTitle,
-} from "./web";
+
+import { type FetchFn, WEB_SCHEMA } from "./web";
 import {
 	hydrateWorkspaceImages,
-	IMAGE_BYTES,
-	IMAGE_COUNT,
-	isPublishedChatUpload,
 	resolveAttachments,
 	workspaceImageAttachment,
 	workspaceChatUpload,
@@ -310,7 +272,6 @@ import { TenantDataPort } from "./data-port-tenant";
 import { notifyOutputRevision } from "@tedix/workspace-feed/output-revision-notice";
 import { BINDING_NAMES, type BindingName } from "./declarations";
 import {
-	boundedEventInput,
 	boundedEventText,
 	EVENT_INPUT_CHARS,
 	SqlEventLedger,
@@ -346,10 +307,7 @@ import {
 	type ReferencedSkill,
 	RUN_CODE_TOOL,
 } from "./prompt";
-import {
-	fileWriteAppliesAtOnce,
-	ownOutputEditAppliesAtOnce,
-} from "./auto-approval";
+
 import type {
 	SandboxRunResult,
 	WorkspaceSandbox,
@@ -381,7 +339,6 @@ import {
 	type WaitingApproval,
 	stepFailure,
 	stepLabel,
-	stepSummary,
 	turnFailure,
 	type TurnUsage,
 	type UsageTotals,
@@ -528,44 +485,6 @@ WHERE t.conversation_id = c.id ORDER BY (
 
 /** The most waiting requests one hello carries. */
 const WAITING_APPROVALS_LIMIT = 200;
-
-/** The tedi a turn handed the conversation to, kept until the turn ends. */
-interface HandOff {
-	tediId: string;
-	name: string;
-	/** Who handed it: the answering tedi's name or the workspace agent. */
-	from: string;
-	note: string;
-}
-
-/**
- * What the card for a new app shows: its name, what it is for, the size
- * of each file and the titles of the workspace files it may read. The source
- * itself stays with the held call, so the card never loses the name to a
- * large file.
- */
-function newAppCardInput(request: unknown, mayRead: string[]): unknown {
-	if (!request || typeof request !== "object") return request;
-	const { name, description, files } = request as Record<string, unknown>;
-	return {
-		...(typeof name === "string" ? { name: name.slice(0, 120) } : {}),
-		...(typeof description === "string"
-			? { description: description.slice(0, 2_000) }
-			: {}),
-		...(mayRead.length ? { mayRead } : {}),
-		files:
-			files && typeof files === "object" && !Array.isArray(files)
-				? Object.fromEntries(
-						Object.entries(files)
-							.slice(0, 50)
-							.map(([path, text]) => [
-								path.slice(0, 80),
-								`${typeof text === "string" ? text.length : 0} characters`,
-							]),
-					)
-				: {},
-	};
-}
 
 /** Thin `WorkspaceStorage` over the object's synchronous SQLite and KV. */
 function sqlStorage(storage: DurableObjectStorage): WorkspaceStorage {
@@ -769,6 +688,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	readonly #stagedCalls: ReturnType<typeof createWorkspaceStagedCalls>;
 
+	readonly #bindingCalls: ReturnType<typeof createWorkspaceBindings>;
+
 	constructor(ctx: DurableObjectState, env: WorkspaceEnv) {
 		super(ctx, env, tenantStoreDefinition);
 		this.#store = sqlStorage(ctx.storage);
@@ -926,21 +847,59 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			machineService: this.machineService.bind(this),
 			compliance: this.#compliance,
 			events: this.#events,
-			invokeBinding: this.#invokeBinding.bind(this),
+			invokeBinding: (...args) => this.#bindingCalls.invokeBinding(...args),
 		});
 
 		this.#stagedCalls = createWorkspaceStagedCalls({
 			...workspace,
 			turn: this.#turn.bind(this),
 			codeRuns: this.#codeRuns,
-			invokeBinding: this.#invokeBinding.bind(this),
+			invokeBinding: (...args) => this.#bindingCalls.invokeBinding(...args),
 			workspaceFileAction: this.workspaceFileAction.bind(this),
 			staged: this.#staged,
 			events: this.#events,
-			bindings: this.#bindings.bind(this),
+			bindings: (...args) => this.#bindingCalls.bindings(...args),
 			queue: this.#queue,
 			deciding: this.#deciding,
 			tenantDataPort: this.#tenantDataPort.bind(this),
+		});
+
+		this.#bindingCalls = createWorkspaceBindings({
+			...workspace,
+			dataPort: this.#dataPort.bind(this),
+			turn: this.#turn.bind(this),
+			codeRuns: this.#codeRuns,
+			events: this.#events,
+			machineService: this.machineService.bind(this),
+			running: this.#running,
+			followFile: this.#followFile.bind(this),
+			memory: this.#memory,
+			workspaceFileAction: this.workspaceFileAction.bind(this),
+			linkConversationWork: this.#linkConversationWork.bind(this),
+			turnConnections: this.#turnConnections.bind(this),
+			accountService: this.accountService.bind(this),
+			onlyOpenableBy: this.#onlyOpenableBy.bind(this),
+			personService: this.personService.bind(this),
+			guestTurn: this.#guestTurn.bind(this),
+			browserViewer: this.#browserViewer.bind(this),
+			mayHandOff: this.#mayHandOff.bind(this),
+			handOffTarget: this.#handOffTarget.bind(this),
+			chatDestinationService: this.chatDestinationService.bind(this),
+			scheduleAlarm: this.#scheduleAlarm.bind(this),
+			conversationRow: this.#conversationRow.bind(this),
+			compliance: this.#compliance,
+			ledger: this.#ledger,
+			activity: this.#activity,
+			webFetch: this.webFetch.bind(this),
+			viewsShown: this.#viewsShown,
+			toolImagesShown: this.#toolImagesShown,
+			viewAppSlug: this.#viewAppSlug.bind(this),
+			turnPolicy: this.#turnPolicy.bind(this),
+			stagedCalls: this.#stagedCalls,
+			diagnostics: this.#diagnostics.bind(this),
+			knownAppDraft: this.#knownAppDraft.bind(this),
+			approvals: this.#approvals,
+			keepaliveMs: KEEPALIVE_MS,
 		});
 		const scope = this.#store.get<WorkspaceScope>("activity-scope");
 		let interrupted = 0;
@@ -4753,856 +4712,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				...stepFailure(message),
 			});
 			return message;
-		}
-	}
-
-	#bindings(
-		scope: WorkspaceScope,
-		turn: BindingTurn,
-		policy: TurnPolicy,
-		approvalRequestId?: string,
-		/** Run against the conversation's pending layer: file writes stage. */
-		staging?: StagedCapture,
-		fileActionExpected?: WorkspaceFileState,
-		onCommandPreflight?: (ownedBySender: boolean) => void,
-	) {
-		const source: Source = {
-			surface: "workspace_object",
-			traceId: turn.turnId,
-		};
-		const actor: Actor = {
-			id: turn.actor.id,
-			kind: turn.actor.kind === "external_agent" ? "agent" : turn.actor.kind,
-			organizationId: scope.organizationId,
-		};
-		const data = this.#dataPort(scope, turn.actor.kind, turn, policy, staging);
-		const started = this.#turn(turn.turnId);
-		const accountActor: Actor | undefined =
-			started?.actor_kind === "user"
-				? {
-						id: started.actor_id,
-						kind: "user",
-						organizationId: scope.organizationId,
-					}
-				: undefined;
-		const codeRun = approvalRequestId
-			? undefined
-			: this.#codeRuns.get(turn.turnId);
-		// One id per source and turn, so a repeated ask shows one card.
-		const requestConnection = (request: ConnectionRequest) =>
-			void this.#events.append(turn.conversationId, {
-				type: "connection.requested",
-				turnId: turn.turnId,
-				requestId: `${turn.turnId}:${request.resourceId}`,
-				...request,
-			});
-		const machine =
-			accountActor && policy.personSent && policy.machineAccess
-				? workspaceMachine({
-						scope,
-						userId: accountActor.id,
-						conversationId: turn.conversationId,
-						tediId: started?.tedi_id,
-						api: this.machineService(),
-						signal: this.#running.get(turn.turnId)?.signal,
-						onCommandPreflight,
-						waitUntil: (promise) => this.ctx.waitUntil(promise),
-						followFile: codeRun
-							? (machine, read) => {
-									codeRun.files.push(() =>
-										this.#followFile(
-											turn.turnId,
-											turn.conversationId,
-											machine,
-											read,
-										),
-									);
-								}
-							: undefined,
-					})
-				: undefined;
-		return buildWorkspaceBindings({
-			memory: this.#memory,
-			data,
-			fileAction:
-				accountActor && policy.personSent
-					? (action) =>
-							this.workspaceFileAction({
-								...scope,
-								phase: "apply",
-								userId: accountActor.id,
-								turnId: turn.turnId,
-								action,
-								expected: fileActionExpected,
-							})
-					: undefined,
-			chatFile: (resourceId) =>
-				this.#events.hasChatFile(turn.conversationId, resourceId)
-					? workspaceChatUpload(this.env.SKILL_ARTIFACTS, scope, resourceId)
-					: Promise.resolve(null),
-			viewOutputImage:
-				codeRun && codeRun.id === turn.runId
-					? async (outputId, file) => {
-							if (!codeRun.supportsImages)
-								throw new Error("This model cannot view images");
-							const image = await workspaceImageAttachment(
-								this.env.SKILL_ARTIFACTS,
-								scope,
-								file,
-								() => isPublishedChatUpload(data, outputId, file.resourceId),
-							);
-							if (!image)
-								throw new Error(
-									"This Output is not a readable PNG, JPEG or WebP image",
-								);
-							if (this.#codeRuns.get(turn.turnId) !== codeRun)
-								throw new Error(ENDED_CODE_RUN_ERROR);
-							const images = codeRun.imageAttachments;
-							if (
-								images.some(
-									(ref) =>
-										ref.outputId === outputId &&
-										ref.resourceId === image.resourceId,
-								)
-							)
-								return;
-							if (
-								images.length >= IMAGE_COUNT ||
-								images.reduce((total, ref) => total + ref.size, image.size) >
-									IMAGE_BYTES
-							)
-								throw new Error(
-									"This Output image exceeds the image budget for this request",
-								);
-							images.push({ ...image, outputId });
-						}
-					: undefined,
-			screenshotLink: async (attachmentId) => {
-				const seq = this.#events.chatFileSequence(
-					turn.conversationId,
-					attachmentId,
-				);
-				const output =
-					seq === undefined ? await data.getOutput(attachmentId) : null;
-				const file =
-					seq !== undefined
-						? { workspaceId: scope.workspaceId, resourceId: attachmentId }
-						: output?.status === "active" && output.content?.kind === "document"
-							? output.content.file
-							: undefined;
-				const image =
-					file &&
-					(await workspaceImageAttachment(
-						this.env.SKILL_ARTIFACTS,
-						scope,
-						file,
-						async () => seq !== undefined || output?.id === file.resourceId,
-					));
-				if (!image) throw new Error("The screenshot attachment is unavailable");
-				if (seq === undefined)
-					return `[Screenshot](/outputs/${encodeURIComponent(attachmentId)})`;
-				const query = new URLSearchParams({
-					pane: "chat",
-					conversation: turn.conversationId,
-					chatFile: `${attachmentId}:${seq}`,
-				});
-				return `[Screenshot](/workspace/${encodeURIComponent(scope.workspaceId)}?${query})`;
-			},
-			linkWork:
-				accountActor && policy.personSent
-					? (workItemId) => this.#linkConversationWork(scope, turn, workItemId)
-					: undefined,
-			offerWork:
-				accountActor && policy.personSent
-					? (input) => {
-							const draft = TrackWorkDraftSchema.parse(input);
-							const offerId = crypto.randomUUID();
-							this.#store.put(`work-offer:${turn.conversationId}:${offerId}`, {
-								draft,
-								turnId: turn.turnId,
-							});
-							this.#events.append(turn.conversationId, {
-								type: "work.offer",
-								turnId: turn.turnId,
-								draft,
-								offerId,
-							});
-							return { offerId };
-						}
-					: undefined,
-			runs: data,
-			accountActor,
-			availableConnections:
-				accountActor && policy.personSent
-					? () => this.#turnConnections(scope, turn.turnId, accountActor.id)
-					: undefined,
-			requestLink:
-				accountActor && policy.personSent
-					? ({ connections, reason }) => {
-							// Shared chat history carries opaque choices only. Labels and account metadata
-							// are resolved again for the viewer, never replayed to another person.
-							this.#events.append(turn.conversationId, {
-								type: "connections.proposed",
-								turnId: turn.turnId,
-								requestId: `${turn.turnId}:connections`,
-								connections: connections.map((connection) => connection.id),
-								reason,
-							});
-						}
-					: undefined,
-			drive:
-				accountActor && policy.personSent
-					? (request) =>
-							this.accountService().readLinkedDrive({
-								...scope,
-								userId: accountActor.id,
-								request,
-							})
-					: undefined,
-			accounts:
-				accountActor &&
-				workspaceAccounts({
-					scope,
-					conversationId: turn.conversationId,
-					userId: accountActor.id,
-					data,
-					api: this.accountService(),
-					requestConnection,
-					approvalRequestId,
-				}),
-			machine,
-			...(policy.personSent && !policy.machineAccess
-				? { machineUnavailable: COMPUTER_ACCESS_OFF }
-				: {}),
-			computerReadsAsk: policy.shared,
-			...(policy.readOnlyCommands
-				? { readOnlyCommands: policy.readOnlyCommands }
-				: {}),
-			readOnly: policy.mode === "read_only",
-			browserApprovalId: approvalRequestId,
-			...(accountActor && policy.personSent && !policy.shared
-				? {
-						workInboxSender: { ...scope, senderSubject: accountActor.id },
-						workInbox: (request: WorkspaceWorkInboxInput) => {
-							const api = this.env.API_SERVICE as unknown as {
-								workspaceWorkInbox(
-									input: WorkspaceWorkInboxInput,
-								): Promise<unknown>;
-							};
-							return api.workspaceWorkInbox(request);
-						},
-					}
-				: {}),
-			person:
-				accountActor &&
-				workspacePerson({
-					scope,
-					userId: accountActor.id,
-					onlyOpenableBySender: () =>
-						this.#onlyOpenableBy(scope, accountActor.id),
-					api: this.personService(),
-				}),
-			tedi:
-				accountActor && started?.tedi_id
-					? workspaceTedi({
-							guest: () => this.#guestTurn(scope, turn.turnId),
-							browserViewer: () =>
-								this.#browserViewer(
-									scope,
-									accountActor.id,
-									turn.turnId,
-									turn.conversationId,
-									approvalRequestId,
-								),
-							// One card per request, also when the agent asks again.
-							requestApproval: (request) => {
-								const shown = this.#events
-									.ofTurn(turn.turnId, "tedi_approval.requested")
-									.some(
-										(event) =>
-											event.type === "tedi_approval.requested" &&
-											event.approvalId === request.approvalId,
-									);
-								if (!shown)
-									this.#events.append(turn.conversationId, {
-										type: "tedi_approval.requested",
-										turnId: turn.turnId,
-										...request,
-									});
-							},
-						})
-					: undefined,
-			chat:
-				accountActor && policy.personSent
-					? workspaceChat({
-							handTo: this.#mayHandOff(turn.turnId)
-								? async (tedi, note) => {
-										const handOff = await this.#handOffTarget(
-											scope,
-											accountActor.id,
-											started?.tedi_id ?? null,
-											tedi,
-										);
-										// A second call in the same turn replaces the first.
-										this.#store.put(`hand-off:${turn.turnId}`, {
-											...handOff,
-											note,
-										});
-										return handOff;
-									}
-								: undefined,
-							destinations: async () => {
-								const result =
-									await this.chatDestinationService().listChatDestinations({
-										...scope,
-										userId: accountActor.id,
-									});
-								if (result.status === "refused")
-									throw new Error(result.message);
-								return result.items;
-							},
-							// One card per target, also when the agent asks again.
-							showMoveProposal: ({ targetWorkspaceId, reason }) => {
-								const requestId = `${turn.conversationId}:move:${targetWorkspaceId}`;
-								const shown = this.#events
-									.ofTurn(turn.turnId, "move.proposed")
-									.some(
-										(event) =>
-											event.type === "move.proposed" &&
-											event.requestId === requestId,
-									);
-								if (!shown)
-									this.#events.append(turn.conversationId, {
-										type: "move.proposed",
-										turnId: turn.turnId,
-										requestId,
-										conversationId: turn.conversationId,
-										targetWorkspaceId,
-										reason,
-									});
-							},
-						})
-					: undefined,
-			chatSchedules:
-				accountActor && policy.personSent && started
-					? chatSchedules(
-							this.#store,
-							{
-								turnId: turn.turnId,
-								conversationId: turn.conversationId,
-								actorId: accountActor.id,
-								tediId: started.tedi_id,
-							},
-							async (dueAt) => {
-								await this.#scheduleAlarm(dueAt);
-								this.#conversationRow(turn.conversationId);
-							},
-						)
-					: undefined,
-			compliance: staging
-				? stagingCompliance
-				: this.#compliance.under({
-						mode: policy.mode,
-						computerReadsHeld: policy.shared,
-						personSent: policy.personSent,
-						approvalRequestId,
-						commandAllowed: async (call) => {
-							if (!machine || !accountActor) return false;
-							const args = Array.isArray(call.args) ? call.args : [call.args];
-							const rule = commandRuleScope(
-								call.resource,
-								call.operation,
-								args,
-							);
-							if (
-								!rule ||
-								actionClass({
-									...call,
-									args,
-									organizationId: scope.organizationId,
-								}) === "always"
-							)
-								return false;
-							const rules = new CommandRules(this.#store);
-							return (
-								rules.has(accountActor.id, rule) &&
-								(await machine.isOwn(rule.machine)) &&
-								rules.has(accountActor.id, rule)
-							);
-						},
-						approvedAll: (resource, cls) =>
-							(
-								this.#store.get<string[]>(`approve-all:${turn.turnId}`) ?? []
-							).includes(`${resource}:${cls}`),
-					}),
-			accountability: staging
-				? stagingAccountability
-				: {
-						append: async (input) => {
-							this.#store.put("activity-scope", scope);
-							const record = await this.#ledger.append(input);
-							await this.#scheduleAlarm(Date.now() + KEEPALIVE_MS);
-							const projection = this.#activity.flushActivity();
-							// The chat card comes from the local ledger. Publishing
-							// the activity elsewhere must not delay asking the person.
-							if (
-								input.outcome === "needs_approval" &&
-								(input.resource === TEDI_TOOL_RESOURCE ||
-									(input.resource === "chat" &&
-										input.operation === "cancelSchedule"))
-							)
-								trackWorkspaceWaitUntil(this.ctx, projection);
-							else await projection;
-							return record;
-						},
-						list: (query) => this.#ledger.list(query),
-						get: (id) => this.#ledger.get(id),
-						export: () => this.#ledger.export(),
-					},
-			actor,
-			source,
-			scheduleRegistered: (run) => {
-				this.#store.put("activity-scope", scope);
-				this.#events.append(turn.conversationId, {
-					type: "schedule.registered",
-					turnId: turn.turnId,
-					...run,
-				});
-			},
-			web: createWebPort(this.#store, turn.conversationId, this.webFetch()),
-			showView: (view) => {
-				const shown = this.#viewsShown.get(turn.turnId) ?? 0;
-				if (shown >= MAX_VIEWS_PER_TURN)
-					throw new Error(`At most ${MAX_VIEWS_PER_TURN} views per answer`);
-				this.#viewsShown.set(turn.turnId, shown + 1);
-				this.#events.append(turn.conversationId, {
-					type: "view.shown",
-					turnId: turn.turnId,
-					...view,
-				});
-			},
-			showToolImages: (images) => {
-				const shown = this.#toolImagesShown.get(turn.turnId) ?? 0;
-				const room = Math.max(0, MAX_TOOL_IMAGES_PER_TURN - shown);
-				this.#toolImagesShown.set(
-					turn.turnId,
-					shown + Math.min(room, images.length),
-				);
-				for (const image of images.slice(0, room))
-					this.#events.append(turn.conversationId, {
-						type: "image.shown",
-						turnId: turn.turnId,
-						imageId: crypto.randomUUID(),
-						...image,
-					});
-			},
-			viewAppSlug: () => this.#viewAppSlug(scope.organizationId),
-			requestConnection,
-		});
-	}
-
-	async #invokeBinding(
-		scope: WorkspaceScope,
-		turn: BindingTurn,
-		binding: string,
-		method: string,
-		args: unknown[],
-		approvalRequestId?: string,
-		/** The person decided this call: it runs or fails, it never stages. */
-		decided = false,
-		fileActionExpected?: WorkspaceFileState,
-		replayStepId?: string,
-	): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
-		if (!(BINDING_NAMES as readonly string[]).includes(binding))
-			return { ok: false, error: `Unknown binding ${binding}` };
-		if (binding === "work" && method === "respondInteraction") {
-			const answer = WorkspaceWorkAnswerSchema.safeParse(args[0]);
-			if (!answer.success || boundedEventInput(answer.data) !== answer.data)
-				return {
-					ok: false,
-					error:
-						"Give the request ID, its current version and an answer short enough to show on the review card.",
-				};
-			args = [answer.data];
-		}
-		const policy = await this.#turnPolicy(scope, turn.turnId);
-		if (!decided) this.#stagedCalls.expireStaged(turn.conversationId);
-		let ownComputer = false;
-		const target = this.#bindings(
-			scope,
-			turn,
-			policy,
-			approvalRequestId,
-			undefined,
-			fileActionExpected,
-			(ownedBySender) => {
-				ownComputer = ownedBySender;
-			},
-		)[binding as BindingName] as Record<string, unknown>;
-		const fn = target[method];
-		if (typeof fn !== "function")
-			return { ok: false, error: `${binding}.${method} is not a method` };
-		const stepId = replayStepId ?? crypto.randomUUID();
-		// Running an app step that only reads counts as a read, not a change.
-		let appStepEffect: "read" | "write" | undefined;
-		if (binding === "apps" && method === "run") {
-			const { appId, name } = (args[0] ?? {}) as {
-				appId?: string;
-				name?: string;
-			};
-			const operations = target.operations;
-			if (typeof operations === "function")
-				appStepEffect = await (
-					operations as (input: unknown) => Promise<{
-						operations: Array<{ name: string; effect: "read" | "write" }>;
-					}>
-				)({ appId })
-					.then((app) => app.operations.find((op) => op.name === name)?.effect)
-					.catch(() => undefined);
-		}
-		const { label, kind } = stepLabel(binding, method, args[0], appStepEffect);
-		const started = Date.now();
-		this.#events.append(turn.conversationId, {
-			type: "step.started",
-			turnId: turn.turnId,
-			stepId,
-			// The chat's step names what is being made; a card keeps `label`.
-			label,
-			kind,
-			tool: `${binding}.${method}`,
-			...(args[0] === undefined ? {} : { input: boundedEventInput(args[0]) }),
-		});
-		try {
-			// Refused here, before any check or card, so the model can correct
-			// the text and nothing waits for a decision that could not apply.
-			const unsavable = unsavableTextError(args);
-			if (unsavable) throw new Error(unsavable);
-			const value = await (fn as (...a: unknown[]) => Promise<unknown>)(
-				...args,
-			);
-			const json = value === undefined ? "null" : JSON.stringify(value);
-			if (binding === "outputs" && method === "create") {
-				const createdId = (value as { id?: unknown } | null | undefined)?.id;
-				// An approved create is replayed for the original turn.
-				const origin = this.#turn(turn.turnId);
-				const creatorTediId = origin && respondingTediId(origin);
-				if (typeof createdId === "string" && creatorTediId)
-					this.#store.put(
-						`created-output:${turn.conversationId}:${createdId}`,
-						creatorTediId,
-					);
-			}
-			const startedRun = binding === "work" && method === "startRun";
-			if (
-				binding === "work" &&
-				(startedRun || method === "create") &&
-				this.#turn(turn.turnId)?.actor_kind === "user"
-			) {
-				const result = value as { id?: string; workItemId?: string };
-				const workItemId = startedRun ? result.workItemId : result.id;
-				if (workItemId)
-					await this.#linkConversationWork(scope, turn, workItemId).catch(
-						(error: unknown) =>
-							workspaceLog.warn(
-								"Work Item was created but the conversation link failed",
-								{
-									event: "workspace.work_link_failed",
-									error,
-									...this.#diagnostics(),
-								},
-							),
-					);
-			}
-			const summary = stepSummary(binding, method, args[0], value);
-			this.#events.append(turn.conversationId, {
-				type: "step.finished",
-				turnId: turn.turnId,
-				stepId,
-				status: "ok",
-				durationMs: Date.now() - started,
-				...(summary ? { summary } : {}),
-				...(value === undefined
-					? {}
-					: {
-							result: startedRun
-								? json
-								: boundedEventText(json, EVENT_INPUT_CHARS),
-						}),
-				...(startedRun ? { tool: "work.startRun" } : {}),
-			});
-			return { ok: true, value: JSON.parse(json) };
-		} catch (error: unknown) {
-			let message =
-				error instanceof CallRefusedError &&
-				error.decision.reason === READ_ONLY_REASON
-					? READ_ONLY_REFUSAL
-					: callFailureText(error);
-			if (binding === "apps" && method === "publishDraft") {
-				const draft = await this.#knownAppDraft(
-					scope,
-					turn,
-					args[0] as { appId?: unknown; proposalId?: unknown } | undefined,
-				);
-				if (draft) {
-					this.#store.put(`app-draft-card:${draft.proposalId}`, true);
-					this.#events.append(turn.conversationId, {
-						type: "app_draft.staged",
-						turnId: turn.turnId,
-						draft,
-					});
-				}
-			}
-			if (error instanceof AccountReadHeld) {
-				const requestArgs = args.slice(0, 3);
-				const [inserted] = this.#store.exec<{ approval_id: string }>(
-					"INSERT OR IGNORE INTO approvals (approval_id, turn_id, conversation_id, step_id, binding, method, args, resource, args_hash, actor_id, actor_kind, tedi_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending') RETURNING approval_id",
-					error.approvalId,
-					turn.turnId,
-					turn.conversationId,
-					stepId,
-					binding,
-					method,
-					JSON.stringify(requestArgs),
-					"connected_account",
-					await hashArguments(requestArgs),
-					turn.actor.id,
-					turn.actor.kind,
-					turn.tediId ?? null,
-				);
-				if (inserted)
-					this.#events.append(turn.conversationId, {
-						type: "approval.requested",
-						...approvalParties(this.#turn(turn.turnId)),
-						turnId: turn.turnId,
-						stepId,
-						approvalId: error.approvalId,
-						title: label,
-						reason:
-							"Someone with build access to this workspace must decide this. A personal account is decided only by its own person.",
-						// A person must be able to review the exact outgoing write.
-						input: {
-							resourceId: args[0],
-							toolName: args[1],
-							...(method === "write" ? { args: args[2] } : {}),
-						},
-					});
-			}
-			if (
-				error instanceof CallRefusedError &&
-				error.decision.verdict === "needs_approval"
-			) {
-				const finishStep = (outcome: { ok: boolean; error?: string }) =>
-					this.#events.append(turn.conversationId, {
-						type: "step.finished",
-						turnId: turn.turnId,
-						stepId,
-						status: outcome.ok ? "ok" : "error",
-						durationMs: Date.now() - started,
-						...(outcome.error ? stepFailure(outcome.error) : {}),
-					});
-				// Staged instead of waiting: the agent keeps working on the
-				// staged state and the person decides on the review card.
-				if (error.decision.reason === STAGED_REASON && !decided) {
-					const staged = await this.#stagedCalls
-						.stageCall(
-							scope,
-							turn,
-							policy,
-							{ binding, method, args, stepId },
-							error.record.id,
-						)
-						.catch((failure: unknown) => ({
-							ok: false as const,
-							error: callFailureText(failure),
-						}));
-					this.#events.append(turn.conversationId, {
-						type: "step.finished",
-						turnId: turn.turnId,
-						stepId,
-						status: staged.ok ? "ok" : "error",
-						durationMs: Date.now() - started,
-						...(staged.ok
-							? {
-									summary:
-										typeof staged.value === "object" &&
-										staged.value !== null &&
-										"staged" in staged.value
-											? "Staged for review, not applied"
-											: "Already created; using the saved file",
-								}
-							: stepFailure(staged.error)),
-					});
-					return staged;
-				}
-				// The staged draft already owns the decision card and its sequence.
-				if (binding === "apps" && method === "publishDraft") {
-					const message =
-						"Approval required: accept and publish the staged app draft on its chat card. It is not published yet.";
-					finishStep({ ok: false, error: message });
-					return { ok: false, error: message };
-				}
-				// The same change asked for again gets no second card.
-				const [waiting] = this.#store.exec<{ approval_id: string }>(
-					"SELECT approval_id FROM approvals WHERE conversation_id = ? AND binding = ? AND method = ? AND args_hash = ? AND status = 'pending' LIMIT 1",
-					turn.conversationId,
-					binding,
-					method,
-					error.record.argsHash,
-				);
-				if (waiting) {
-					const repeated = `${message}. This exact change is already waiting for the person's decision; do not propose it again.`;
-					finishStep({ ok: false, error: repeated });
-					return { ok: false, error: repeated };
-				}
-				const approvalId = error.record.id;
-				const cls = actionClass({
-					resource: error.record.resource,
-					operation: method,
-					riskTier:
-						error.decision.riskTier === "unclassified"
-							? undefined
-							: error.decision.riskTier,
-					destructive: error.decision.reason === "destructive_unapproved",
-					args,
-					organizationId: scope.organizationId,
-				});
-				const appliesNow =
-					(!isWorkspaceFileAction(binding, method) ||
-						(policy.personSent &&
-							policy.mode === "auto" &&
-							cls === "change")) &&
-					(fileWriteAppliesAtOnce(binding, method, args, {
-						destructive:
-							error.decision.riskTier !== "bounded_write" ||
-							error.decision.blastRadius !== "single_resource",
-					}) ||
-						// Auto mode: removing blocks from a file this tedi created in
-						// this conversation; version history is the way back.
-						(policy.personSent &&
-							policy.mode === "auto" &&
-							typeof turn.tediId === "string" &&
-							ownOutputEditAppliesAtOnce(
-								binding,
-								method,
-								args,
-								(id) =>
-									this.#store.get(
-										`created-output:${turn.conversationId}:${id}`,
-									) === turn.tediId,
-								{
-									destructive:
-										error.decision.riskTier !== "bounded_write" ||
-										error.decision.blastRadius !== "single_resource",
-								},
-							)));
-				this.#store.run(
-					"INSERT OR IGNORE INTO approvals (approval_id, turn_id, conversation_id, step_id, binding, method, args, resource, args_hash, actor_id, actor_kind, tedi_id, status, action_class) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
-					approvalId,
-					turn.turnId,
-					turn.conversationId,
-					stepId,
-					binding,
-					method,
-					JSON.stringify(args),
-					error.record.resource,
-					error.record.argsHash,
-					turn.actor.id,
-					turn.actor.kind,
-					turn.tediId ?? null,
-					cls,
-				);
-				const request = args[0];
-				const outputId =
-					request && typeof request === "object" && "outputId" in request
-						? request.outputId
-						: null;
-				const target =
-					typeof outputId === "string"
-						? await this.#dataPort(scope, turn.actor.kind)
-								.getOutput(outputId)
-								.catch(() => null)
-						: null;
-				// The files an app asks to read, by title, for its card. A title
-				// that cannot be read never hides that the app asks to read.
-				const mayRead =
-					binding === "apps" &&
-					request &&
-					typeof request === "object" &&
-					"reads" in request
-						? await this.#dataPort(scope, turn.actor.kind)
-								.readableFileTitles(request.reads)
-								.catch(() => ["a file of this workspace"])
-						: [];
-				const approvalEvent = {
-					type: "approval.requested" as const,
-					...approvalParties(this.#turn(turn.turnId)),
-					turnId: turn.turnId,
-					stepId,
-					approvalId,
-					// Web and tedi cards name the site or tool when the call supplies it.
-					title:
-						(binding === "web" && method === "fetch"
-							? webApprovalTitle(args[0])
-							: null) ??
-						(binding === "tedi" && method === "call"
-							? stepLabel(binding, method, args[0]).label
-							: stepLabel(binding, method, undefined, appStepEffect).label),
-					reason: error.decision.reason,
-					policy: error.decision.gate,
-					input: boundedEventInput(
-						binding === "apps" && method === "create"
-							? newAppCardInput(args[0], mayRead)
-							: binding === "apps" && method === "allowRead"
-								? { ...(request as object), mayRead }
-								: args[0],
-					),
-					...(target ? { target: { id: target.id, title: target.title } } : {}),
-					...(appliesNow ? { automatic: true as const } : {}),
-					...(ownComputer &&
-					policy.mode !== "read_only" &&
-					cls !== "always" &&
-					boundedEventInput(request) === request &&
-					commandRuleScope(error.record.resource, method, args)
-						? { canAlwaysAllowCommand: true as const }
-						: {}),
-					// What Tedix always asks for is decided one at a time.
-					...(!appliesNow && cls !== "always"
-						? { approveAllInTurn: true as const }
-						: {}),
-				};
-				this.#events.append(turn.conversationId, approvalEvent);
-				const [held] = appliesNow
-					? this.#store.exec<ApprovalRow>(
-							"SELECT * FROM approvals WHERE approval_id = ?",
-							approvalId,
-						)
-					: [];
-				if (held) {
-					// Recorded under whoever the turn acts for, applied now, and
-					// the turn gets the result.
-					const settled = await this.#approvals.settleApproval(scope, held, {
-						decision: "approve",
-						by: turn.actor.id,
-						automatic: true,
-					});
-					const outcome = settled?.outcome ?? {
-						ok: false as const,
-						error: "The change could not be applied",
-					};
-					finishStep(outcome.ok ? { ok: true } : outcome);
-					return outcome;
-				}
-				message = `${message}. It waits for the person's decision on its card and is not applied yet; carry on with work that does not depend on it.`;
-			}
-			this.#events.append(turn.conversationId, {
-				type: "step.finished",
-				turnId: turn.turnId,
-				stepId,
-				status: "error",
-				durationMs: Date.now() - started,
-				...stepFailure(message),
-			});
-			return { ok: false, error: message };
 		}
 	}
 

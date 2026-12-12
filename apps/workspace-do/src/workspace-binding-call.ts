@@ -6,6 +6,15 @@ import type {
 import type { WorkspaceImageAttachment } from "./attachments";
 import type { ActorKind, WorkspaceScope } from "./env";
 
+/** The tedi a turn handed the conversation to, kept until the turn ends. */
+export interface HandOff {
+	tediId: string;
+	name: string;
+	/** Who handed it: the answering tedi's name or the workspace agent. */
+	from: string;
+	note: string;
+}
+
 export interface TurnPolicy {
 	/** A signed-in person sent it themself, not from an app. */
 	personSent: boolean;
