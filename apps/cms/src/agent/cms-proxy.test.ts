@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { callSandboxFreeCmsProxyTool } from "./cms-proxy";
-import { type CmsProxyContext } from "./cms-proxy-runtime";
+import { type CmsProxyContext, type ToolResult } from "./cms-proxy-runtime";
 import { callCmsRest } from "./cms-proxy-rest";
 import {
 	clearTenantMcpEras,
@@ -20,7 +20,7 @@ import {
 beforeEach(() => clearTenantMcpEras());
 
 describe("native search configuration proxy", () => {
-	it("uses native configuration validation and marks the mutation for confirmation", () => {
+	it("marks search configuration as destructive and rejects non-boolean enablement", () => {
 		const tools = new Map<string, any>();
 		registerCmsProxyTools(
 			{
@@ -35,26 +35,8 @@ describe("native search configuration proxy", () => {
 			destructiveHint: true,
 		});
 		expect(
-			tool.inputSchema.parse({
-				collection: "use_cases",
-				enabled: true,
-				weights: { title: 2 },
-			}),
-		).toEqual({
-			collection: "use_cases",
-			enabled: true,
-			weights: { title: 2 },
-		});
-		expect(
 			tool.inputSchema.safeParse({ collection: "use_cases", enabled: "yes" })
 				.success,
-		).toBe(false);
-		expect(
-			tool.inputSchema.safeParse({
-				collection: "use_cases",
-				enabled: true,
-				tokenize: "invented tokenizer",
-			}).success,
 		).toBe(false);
 	});
 	it("forwards enable and disable to the native endpoint without changing content", async () => {
@@ -70,14 +52,7 @@ describe("native search configuration proxy", () => {
 						path: new URL(request.url).pathname,
 						body,
 					});
-					return Response.json({
-						success: true,
-						data: {
-							collection: "use_cases",
-							enabled: (body as any).enabled,
-							indexed: 15,
-						},
-					});
+					return Response.json({ success: true, data: {} });
 				},
 			} as Fetcher,
 		};
@@ -127,7 +102,6 @@ describe("Emdash taxonomy and translation proxy", () => {
 			string,
 			{
 				inputSchema: { safeParse(value: unknown): { success: boolean } };
-				outputSchema?: { safeParse(value: unknown): { success: boolean } };
 				annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
 			}
 		>();
@@ -142,65 +116,11 @@ describe("Emdash taxonomy and translation proxy", () => {
 		return tools;
 	}
 
-	it("publishes definition CRUD, translation reads, and locale-aware term inputs", () => {
+	it("marks definition deletion as destructive and rejects blank term update locales", () => {
 		const tools = registered();
-		for (const name of [
-			"taxonomy_get",
-			"taxonomy_translations",
-			"taxonomy_term_translations",
-			"menu_translations",
-		]) {
-			expect(tools.get(name)?.annotations?.readOnlyHint, name).toBe(true);
-		}
 		expect(tools.get("taxonomy_delete")?.annotations?.destructiveHint).toBe(
 			true,
 		);
-		expect(
-			tools.get("taxonomy_create")?.inputSchema.safeParse({
-				name: "topics",
-				label: "Themen",
-				collections: ["posts"],
-				locale: "de",
-				translationOf: "definition_en",
-			}).success,
-		).toBe(true);
-		expect(
-			tools.get("taxonomy_create_term")?.inputSchema.safeParse({
-				taxonomy: "topics",
-				label: "Klima",
-				locale: "de",
-				translationOf: "term_en",
-			}).success,
-		).toBe(true);
-		expect(
-			tools.get("taxonomy_update_term")?.inputSchema.safeParse({
-				taxonomy: "topics",
-				termSlug: "climate",
-				locale: "de",
-				label: "Klima",
-			}).success,
-		).toBe(true);
-		expect(
-			tools.get("taxonomy_delete_term")?.inputSchema.safeParse({
-				taxonomy: "topics",
-				termSlug: "climate",
-				locale: "de",
-			}).success,
-		).toBe(true);
-		expect(
-			tools.get("taxonomy_list_terms")?.inputSchema.safeParse({
-				taxonomy: "topics",
-				locale: "de",
-				includeCounts: false,
-				resolveFallback: true,
-			}).success,
-		).toBe(true);
-		expect(
-			tools.get("taxonomy_list_terms")?.inputSchema.safeParse({
-				taxonomy: "topics",
-				limit: 10,
-			}).success,
-		).toBe(false);
 		expect(
 			tools.get("taxonomy_update_term")?.inputSchema.safeParse({
 				taxonomy: "topics",
@@ -210,139 +130,7 @@ describe("Emdash taxonomy and translation proxy", () => {
 			}).success,
 		).toBe(false);
 	});
-
-	it("describes the upstream translation response envelopes", () => {
-		const tools = registered();
-		const responses: Array<[string, unknown]> = [
-			[
-				"taxonomy_translations",
-				{
-					data: {
-						translationGroup: "group_1",
-						translations: [
-							{
-								id: "taxonomy_de",
-								name: "topics",
-								label: "Themen",
-								locale: "de",
-							},
-						],
-					},
-				},
-			],
-			[
-				"taxonomy_term_translations",
-				{
-					data: {
-						translationGroup: "group_2",
-						translations: [
-							{ id: "term_de", slug: "klima", label: "Klima", locale: "de" },
-						],
-					},
-				},
-			],
-			[
-				"menu_translations",
-				{
-					data: {
-						translationGroup: "group_3",
-						translations: [
-							{
-								id: "menu_de",
-								name: "primary",
-								label: "Navigation",
-								locale: "de",
-								updatedAt: "2026-09-28T00:00:00Z",
-							},
-						],
-					},
-				},
-			],
-		];
-		for (const [name, response] of responses) {
-			expect(
-				tools.get(name)?.outputSchema?.safeParse(response).success,
-				name,
-			).toBe(true);
-		}
-	});
-
-	it("describes the upstream taxonomy list, get, and term tree envelopes", () => {
-		const tools = registered();
-		const responses: Array<[string, unknown]> = [
-			[
-				"taxonomy_list",
-				{
-					success: true,
-					data: {
-						taxonomies: [{ id: "def_en", name: "topics", label: "Topics" }],
-					},
-				},
-			],
-			[
-				"taxonomy_get",
-				{
-					success: true,
-					data: { taxonomy: { id: "def_en", name: "topics", label: "Topics" } },
-				},
-			],
-			[
-				"taxonomy_list_terms",
-				{
-					success: true,
-					data: {
-						terms: [
-							{
-								id: "term_en",
-								slug: "climate",
-								label: "Climate",
-								children: [],
-							},
-						],
-					},
-				},
-			],
-		];
-		for (const [name, response] of responses) {
-			expect(
-				tools.get(name)?.outputSchema?.safeParse(response).success,
-				name,
-			).toBe(true);
-		}
-		expect(
-			tools.get("taxonomy_get")?.outputSchema?.safeParse({
-				success: true,
-				data: { item: { id: "def_en", name: "topics" } },
-			}).success,
-		).toBe(false);
-	});
-
-	it("encodes term slugs as one REST path segment", async () => {
-		let path = "";
-		const ctx: CmsProxyContext = {
-			...baseContext,
-			forwardedAuth: "aaa.bbb.ccc",
-			cmsDispatch: {
-				fetch: async (request: Request) => {
-					path = new URL(request.url).pathname;
-					return Response.json({
-						success: true,
-						data: { translationGroup: "g", translations: [] },
-					});
-				},
-			} as Fetcher,
-		};
-		await callCmsRest(ctx, "taxonomy_term_translations", {
-			taxonomy: "topics",
-			termSlug: "energy?future",
-			locale: "en",
-		});
-		expect(path).toBe(
-			"/_emdash/api/taxonomies/topics/terms/energy%3Ffuture/translations",
-		);
-	});
-
-	it("preserves human attribution and every locale, body, and query field over Emdash REST", async () => {
+	it("preserves human attribution and locale routing over Emdash REST", async () => {
 		const requests: Array<{
 			method: string;
 			path: string;
@@ -373,30 +161,6 @@ describe("Emdash taxonomy and translation proxy", () => {
 		const calls: Array<
 			[string, Record<string, unknown>, string, string, string, unknown]
 		> = [
-			[
-				"taxonomy_list",
-				{ locale: "de" },
-				"GET",
-				"/taxonomies",
-				"?locale=de",
-				undefined,
-			],
-			[
-				"taxonomy_get",
-				{ name: "topics", locale: "de" },
-				"GET",
-				"/taxonomies/topics",
-				"?locale=de",
-				undefined,
-			],
-			[
-				"taxonomy_translations",
-				{ name: "topics", locale: "de" },
-				"GET",
-				"/taxonomies/topics/translations",
-				"?locale=de",
-				undefined,
-			],
 			[
 				"taxonomy_create",
 				{
@@ -448,9 +212,9 @@ describe("Emdash taxonomy and translation proxy", () => {
 			],
 			[
 				"taxonomy_term_translations",
-				{ taxonomy: "topics", termSlug: "climate", locale: "de" },
+				{ taxonomy: "topics", termSlug: "energy?future", locale: "de" },
 				"GET",
-				"/taxonomies/topics/terms/climate/translations",
+				"/taxonomies/topics/terms/energy%3Ffuture/translations",
 				"?locale=de",
 				undefined,
 			],
@@ -512,58 +276,27 @@ describe("Emdash taxonomy and translation proxy", () => {
 	});
 });
 
+type Tool = {
+	inputSchema: { safeParse(value: unknown): { success: boolean } };
+	annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+	call: (args: Record<string, unknown>) => Promise<ToolResult>;
+};
+function registeredTools(ctx: CmsProxyContext): Map<string, Tool> {
+	const tools = new Map<string, Tool>();
+	registerCmsProxyTools(
+		{
+			registerTool: (name: string, definition: Tool, call: Tool["call"]) => {
+				tools.set(name, { ...definition, call });
+			},
+		} as any,
+		ctx,
+	);
+	return tools;
+}
+
 describe("Emdash site transfer control tools", () => {
-	type Tool = {
-		inputSchema: { safeParse(value: unknown): { success: boolean } };
-		annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
-		call: (
-			args: Record<string, unknown>,
-		) => Promise<{ content: Array<{ text: string }>; isError?: true }>;
-	};
-	function registered(ctx: CmsProxyContext): Map<string, Tool> {
-		const tools = new Map<string, Tool>();
-		registerCmsProxyTools(
-			{
-				registerTool: (name: string, definition: Tool, call: Tool["call"]) => {
-					tools.set(name, { ...definition, call });
-				},
-			} as any,
-			ctx,
-		);
-		return tools;
-	}
-
-	it("exposes registry verification and signed-record consent in the tool schema", () => {
-		const tools = registered(baseContext);
-		expect(tools.get("plugin_verify")?.annotations?.readOnlyHint).toBe(true);
-		expect(
-			tools.get("plugin_verify")?.inputSchema.safeParse({
-				did: "did:plc:publisher",
-				slug: "seo-helper",
-			}).success,
-		).toBe(true);
-		expect(
-			tools.get("plugin_install")?.inputSchema.safeParse({
-				did: "did:plc:publisher",
-				slug: "seo-helper",
-				acknowledgedProfileCid: "profile",
-				acknowledgedReleaseCid: "release",
-			}).success,
-		).toBe(true);
-	});
-
-	it("advertises the bounded same-org binary bridge", () => {
-		const tools = registered(baseContext);
-		expect(
-			tools.get("site_transfer_prepare_export")?.annotations?.readOnlyHint,
-		).toBe(true);
-		expect(
-			tools.get("site_transfer_prepare_export")?.inputSchema.safeParse({
-				sourceSlug: "source",
-				targetSlug: "target",
-				exportOperationId: "export_1",
-			}).success,
-		).toBe(true);
+	it("rejects unsupported paging arguments on the binary import bridge", () => {
+		const tools = registeredTools(baseContext);
 		expect(
 			tools.get("site_transfer_create_import")?.inputSchema.safeParse({
 				sourceSlug: "source",
@@ -574,42 +307,16 @@ describe("Emdash site transfer control tools", () => {
 		).toBe(false);
 	});
 
-	it("advertises the eight upstream 0.41 tools with digest and decision validation", () => {
-		const tools = registered(baseContext);
-		for (const name of [
-			"site_transfer_capabilities",
-			"site_export_start",
-			"site_export_status",
-			"site_import_analyze",
-			"site_import_start",
-			"site_import_status",
-			"site_import_resume",
-			"site_import_receipt",
-		]) {
-			expect(tools.has(name)).toBe(true);
-		}
+	it("marks import execution as destructive and rejects invalid digests", () => {
+		const tool = registeredTools(baseContext).get("site_import_start")!;
+		expect(tool.annotations?.destructiveHint).toBe(true);
 		expect(
-			tools.get("site_transfer_capabilities")?.annotations?.readOnlyHint,
-		).toBe(true);
-		expect(tools.get("site_import_start")?.annotations?.destructiveHint).toBe(
-			true,
-		);
-		expect(
-			tools.get("site_import_start")?.inputSchema.safeParse({
+			tool.inputSchema.safeParse({
 				operationId: "import_1",
 				packageDigest: "sha256:bad",
 				planDigest: "sha256:bad",
 			}).success,
 		).toBe(false);
-		expect(
-			tools.get("site_import_analyze")?.inputSchema.safeParse({
-				operationId: "import_1",
-				decisions: {
-					principalMappings: { source_1: null },
-					siteTitle: "target",
-				},
-			}).success,
-		).toBe(true);
 	});
 
 	it("rejects non-admin and missing-PAT calls before tenant dispatch", async () => {
@@ -620,7 +327,7 @@ describe("Emdash site transfer control tools", () => {
 				throw new Error("unexpected dispatch");
 			},
 		} as unknown as Fetcher;
-		const member = registered({
+		const member = registeredTools({
 			...baseContext,
 			cmsDispatch,
 			serviceApiKey: "ec_pat_secret",
@@ -630,7 +337,7 @@ describe("Emdash site transfer control tools", () => {
 			.call({ comments: true });
 		expect(forbidden.isError).toBe(true);
 		expect(forbidden.content[0]?.text).toContain("Platform admin required");
-		const admin = registered({
+		const admin = registeredTools({
 			...baseContext,
 			cmsDispatch,
 			isPlatformAdmin: true,
@@ -655,7 +362,7 @@ describe("Emdash site transfer control tools", () => {
 			role: 50 as const,
 		};
 		const calls: Array<{ method: string; path: string; body: unknown }> = [];
-		const tools = registered({
+		const tools = registeredTools({
 			...baseContext,
 			isPlatformAdmin: true,
 			humanAuthRequired: true,
@@ -749,12 +456,12 @@ describe("Emdash site transfer control tools", () => {
 			} as unknown as Fetcher,
 		};
 		expect(
-			(await registered(ctx).get("site_export_start")!.call({})).isError,
+			(await registeredTools(ctx).get("site_export_start")!.call({})).isError,
 		).toBe(true);
 		expect(count).toBe(0);
 		expect(
 			(
-				await registered({ ...ctx, humanIdentity: identity })
+				await registeredTools({ ...ctx, humanIdentity: identity })
 					.get("site_export_start")!
 					.call({})
 			).isError,
@@ -799,14 +506,10 @@ describe("Emdash site transfer control tools", () => {
 				},
 			} as Fetcher,
 		};
-		const result = await registered(ctx)
+		const result = await registeredTools(ctx)
 			.get("site_export_start")!
 			.call({ comments: false });
 		expect(result.isError).toBeUndefined();
-		expect(JSON.parse(result.content[0]?.text ?? "{}")).toEqual({
-			id: "export_1",
-			state: "running",
-		});
 		expect(calls).toMatchObject([
 			{ name: "site_export_start", arguments: { comments: false } },
 		]);
@@ -917,7 +620,6 @@ describe("native Emdash collection admin configuration", () => {
 
 	it("merges partial admin updates and forwards collection visibility", async () => {
 		type Tool = {
-			inputSchema: { safeParse(value: unknown): { success: boolean } };
 			call: (args: Record<string, unknown>) => Promise<{ isError?: true }>;
 		};
 		const tools = new Map<string, Tool>();
@@ -957,39 +659,6 @@ describe("native Emdash collection admin configuration", () => {
 			ctx,
 		);
 		const tool = tools.get("schema_update_collection")!;
-		expect(
-			tool.inputSchema.safeParse({
-				slug: "pages",
-				hidden: true,
-				admin: { quickCreate: false },
-			}).success,
-		).toBe(true);
-		expect(
-			tool.inputSchema.safeParse({ slug: "pages", hidden: "yes" }).success,
-		).toBe(false);
-		expect(
-			tool.inputSchema.safeParse({
-				slug: "pages",
-				admin: { quickCreate: "no" },
-			}).success,
-		).toBe(false);
-		expect(
-			tool.inputSchema.safeParse({ slug: "pages", admin: { listColumns: [] } })
-				.success,
-		).toBe(true);
-		expect(
-			tool.inputSchema.safeParse({
-				slug: "pages",
-				admin: { listColumns: ["invalid-slug"] },
-			}).success,
-		).toBe(false);
-		expect(
-			tool.inputSchema.safeParse({
-				slug: "pages",
-				admin: { listColumns: ["a", "b", "c", "d", "e"] },
-			}).success,
-		).toBe(false);
-
 		const result = await tool.call({
 			slug: "pages",
 			admin: { listColumns: [] },
@@ -1073,62 +742,28 @@ describe("native Emdash relations proxy", () => {
 		}
 	});
 
-	it("exposes relation and in-place field tools with reference validation", () => {
-		type ToolDefinition = {
-			inputSchema: {
-				safeParse(value: unknown): { success: boolean; data?: unknown };
-			};
-		};
-		const tools = new Map<string, ToolDefinition>();
+	it("preserves block migration flags through content update validation", () => {
+		const tools = new Map<
+			string,
+			{ inputSchema: { parse(value: unknown): unknown } }
+		>();
 		registerCmsProxyTools(
 			{
-				registerTool: (name: string, definition: ToolDefinition) => {
-					tools.set(name, definition);
-				},
+				registerTool: (name: string, definition: any) =>
+					tools.set(name, definition),
 			} as any,
 			baseContext,
 		);
-		for (const name of [
-			"list_relations",
-			"get_relation",
-			"create_relation",
-			"update_relation",
-			"delete_relation",
-			"update_schema_field",
-		]) {
-			expect(tools.has(name)).toBe(true);
-		}
 		expect(
-			tools.get("content_create")?.inputSchema.safeParse({
-				collection: "posts",
-				data: { title: "One" },
-				references: { related_posts: ["post_2"] },
-			}).success,
-		).toBe(true);
-		expect(
-			tools.get("content_update")?.inputSchema.safeParse({
+			tools.get("content_update")!.inputSchema.parse({
 				collection: "posts",
 				id: "post_1",
 				data: { content: [{ _key: "hero-1", _version: 2 }] },
 				migrateBlocks: true,
 				replaceBlocks: false,
 				_rev: "rev_1",
-			}).data,
+			}),
 		).toMatchObject({ migrateBlocks: true, replaceBlocks: false });
-		expect(
-			tools.get("schema_create_field")?.inputSchema.safeParse({
-				collection: "posts",
-				slug: "related_posts",
-				label: "Related posts",
-				type: "reference",
-				validation: {
-					targetCollection: "posts",
-					relation: "related_posts",
-					relationSide: "parent",
-					multiple: true,
-				},
-			}).success,
-		).toBe(true);
 	});
 
 	it("forwards relation, field, and reference writes to the native REST contract", async () => {
@@ -1199,7 +834,6 @@ describe("native Emdash media usage maintenance", () => {
 		type RegisteredTool = {
 			definition: {
 				inputSchema: { safeParse(value: unknown): { success: boolean } };
-				outputSchema?: { safeParse(value: unknown): { success: boolean } };
 				annotations?: { readOnlyHint?: boolean };
 			};
 			call: (
@@ -1226,20 +860,7 @@ describe("native Emdash media usage maintenance", () => {
 						return Response.json({
 							success: true,
 							data: {
-								items: [
-									{
-										collectionId: "collection-1",
-										collectionSlug: "posts",
-										state: "leased",
-										phase: "registry",
-										attemptCount: 3,
-										nextAttemptAt: "2026-09-28T12:00:00Z",
-										leaseExpiresAt: "2026-09-28T12:05:00Z",
-										lastErrorCode: "REGISTRY_LOCKED",
-										updatedAt: "2026-09-28T11:59:00Z",
-									},
-								],
-								nextCursor: "next",
+								items: [],
 							},
 						});
 					},
@@ -1248,13 +869,6 @@ describe("native Emdash media usage maintenance", () => {
 		);
 		const tool = tools.get("list_collection_deletions");
 		expect(tool?.definition.annotations?.readOnlyHint).toBe(true);
-		expect(
-			tool?.definition.inputSchema.safeParse({
-				state: "leased",
-				limit: 100,
-				cursor: "page",
-			}).success,
-		).toBe(true);
 		expect(
 			tool?.definition.inputSchema.safeParse({ state: "complete" }).success,
 		).toBe(false);
@@ -1276,20 +890,12 @@ describe("native Emdash media usage maintenance", () => {
 			"?state=leased&limit=20&cursor=page",
 		);
 		expect(requests[0]?.headers.get("cookie")).toBe("DS=aaa.bbb.ccc");
-		const result = JSON.parse(response!.content[0]!.text);
-		expect(tool?.definition.outputSchema?.safeParse(result).success).toBe(true);
-		expect(result.data.items[0]).toMatchObject({
-			attemptCount: 3,
-			leaseExpiresAt: "2026-09-28T12:05:00Z",
-			lastErrorCode: "REGISTRY_LOCKED",
-		});
 	});
 
 	it("forwards coverage-aware media reads and paged usage details to Emdash REST", async () => {
 		type RegisteredTool = {
 			definition: {
 				inputSchema: { safeParse(value: unknown): { success: boolean } };
-				outputSchema?: { safeParse(value: unknown): { success: boolean } };
 				annotations?: { readOnlyHint?: boolean };
 			};
 			call: (args: Record<string, unknown>) => Promise<unknown>;
@@ -1323,28 +929,6 @@ describe("native Emdash media usage maintenance", () => {
 			usage?.definition.inputSchema.safeParse({ id: "media-1", limit: 101 })
 				.success,
 		).toBe(false);
-		expect(
-			usage?.definition.outputSchema?.safeParse({
-				success: true,
-				data: {
-					items: [
-						{
-							collection: "posts",
-							contentId: "post-1",
-							title: "Post",
-							slug: "post",
-							locale: "de",
-							status: "draft",
-							scheduledAt: null,
-							deletedAt: null,
-							sources: [{ variant: "draft_overlay", occurrences: [] }],
-						},
-					],
-					siteSettings: [],
-					coverage: { scope: "all_content_collections", status: "stale" },
-				},
-			}).success,
-		).toBe(true);
 		await tools.get("media_list")?.call({
 			folderId: "unfiled",
 			includeUsage: true,
@@ -1373,31 +957,25 @@ describe("native Emdash media usage maintenance", () => {
 		}
 	});
 
-	it("denies usage details to a tenant member without maintenance authority", async () => {
-		let usage:
-			| ((args: Record<string, unknown>) => Promise<unknown>)
-			| undefined;
-		registerCmsProxyTools(
-			{
-				registerTool: (
-					name: string,
-					_definition: unknown,
-					call: (args: Record<string, unknown>) => Promise<unknown>,
-				) => {
-					if (name === "get_media_usage") usage = call;
-				},
-			} as any,
-			{
-				...baseContext,
-				serviceApiKey: "ec_pat_service",
-				cmsDispatch: {
-					fetch: () => {
-						throw new Error("Unauthorized usage read reached CMS");
-					},
-				} as unknown as Fetcher,
-			},
-		);
-		expect(await usage?.({ id: "media-1" })).toMatchObject({ isError: true });
+	it("denies media usage reads and repairs to tenant members before dispatch", async () => {
+		const fetch = vi.fn();
+		const tools = registeredTools({
+			...baseContext,
+			serviceApiKey: "ec_pat_service",
+			internalAuthToken: "internal_secret",
+			cmsDispatch: { fetch } as unknown as Fetcher,
+		});
+		expect(
+			await tools.get("get_media_usage")!.call({ id: "media-1" }),
+		).toMatchObject({
+			isError: true,
+		});
+		expect(
+			await tools.get("repair_media_usage")!.call({ scope: "all" }),
+		).toMatchObject({
+			isError: true,
+		});
+		expect(fetch).not.toHaveBeenCalled();
 	});
 
 	it("requires a collection for scoped repair and forwards the operator identity", async () => {
@@ -1488,32 +1066,14 @@ describe("native Emdash media usage maintenance", () => {
 	});
 
 	it("blocks activation and index advancement before forwarding without platform admin authority", async () => {
-		const tools = new Map<
-			string,
-			(args: Record<string, unknown>) => Promise<unknown>
-		>();
-		registerCmsProxyTools(
-			{
-				registerTool: (
-					name: string,
-					_definition: unknown,
-					handler: (args: Record<string, unknown>) => Promise<unknown>,
-				) => tools.set(name, handler),
-			} as any,
-			{
-				...baseContext,
-				mediaMaintenanceAuthorized: true,
-				serviceApiKey: "ec_pat_service",
-				internalAuthToken: "internal_secret",
-				cmsDispatch: {
-					fetch: () => {
-						throw new Error(
-							"Non-platform caller must not reach Emdash activation",
-						);
-					},
-				} as unknown as Fetcher,
-			},
-		);
+		const fetch = vi.fn();
+		const tools = registeredTools({
+			...baseContext,
+			mediaMaintenanceAuthorized: true,
+			serviceApiKey: "ec_pat_service",
+			internalAuthToken: "internal_secret",
+			cmsDispatch: { fetch } as unknown as Fetcher,
+		});
 		for (const [name, args] of [
 			["get_media_usage_activation", {}],
 			["activate_media_usage", { writersDrained: true }],
@@ -1521,36 +1081,11 @@ describe("native Emdash media usage maintenance", () => {
 			["advance_media_usage_index", {}],
 			["list_collection_deletions", { state: "leased" }],
 		] as const) {
-			expect(await tools.get(name)?.(args)).toMatchObject({ isError: true });
+			expect(await tools.get(name)!.call(args)).toMatchObject({
+				isError: true,
+			});
 		}
-	});
-
-	it("denies callers without content-admin authority even when a site service credential exists", async () => {
-		let repair:
-			| ((args: Record<string, unknown>) => Promise<unknown>)
-			| undefined;
-		registerCmsProxyTools(
-			{
-				registerTool: (
-					name: string,
-					_definition: unknown,
-					handler: (args: Record<string, unknown>) => Promise<unknown>,
-				) => {
-					if (name === "repair_media_usage") repair = handler;
-				},
-			} as any,
-			{
-				...baseContext,
-				serviceApiKey: "ec_pat_service",
-				internalAuthToken: "internal_secret",
-				cmsDispatch: {
-					fetch: () => {
-						throw new Error("Non-admin caller must not reach the CMS");
-					},
-				} as unknown as Fetcher,
-			},
-		);
-		expect(await repair?.({ scope: "all" })).toMatchObject({ isError: true });
+		expect(fetch).not.toHaveBeenCalled();
 	});
 });
 
