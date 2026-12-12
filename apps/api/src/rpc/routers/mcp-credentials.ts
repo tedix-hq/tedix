@@ -24,7 +24,11 @@ import {
 	exchangeAihClientCredentials,
 } from "@tedix/auth/aih-client";
 import { getManagementClient } from "@tedix/auth/client";
-import { getAssignedAppRoles } from "@tedix/auth/fga";
+import {
+	AppAssignmentCheckUnavailableError,
+	getAssignedAppRoles,
+	getAssignedAppRolesOrThrow,
+} from "@tedix/auth/fga";
 import { issueDelegatedMcpToken } from "@tedix/auth/delegated-mcp-token";
 import { resolveTediScopes } from "@tedix/mcp-shared/auth/scopes";
 import { getAppByDomain } from "@tedix/db/queries/app-records";
@@ -40,7 +44,7 @@ import {
 } from "../../lib/aih-token-cache";
 import { appHasAihMcpResource } from "../../services/tedi-mcp-access";
 import { requireTediRequestIdentity } from "../org-scope";
-import type { BaseContext } from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withTediAuth } from "../orpc-forwarded-identity";
 import { evaluateExternalMcpCatalogGate } from "./mcp-credential-catalog-gate";
 import { authorizeTediCredentialExchange } from "./mcp-credential-policy";
@@ -361,11 +365,22 @@ export const listServers = os.listServers
 			);
 			const mgmt = getManagementClient(context.env);
 			const appIds = orgApps.filter((app) => app.slug).map((app) => app.id);
-			const assignedRoles = await getAssignedAppRoles(
-				mgmt,
-				tedi.descopeUserId,
-				appIds,
-			);
+			let assignedRoles: Awaited<ReturnType<typeof getAssignedAppRolesOrThrow>>;
+			try {
+				assignedRoles = await getAssignedAppRolesOrThrow(
+					mgmt,
+					tedi.descopeUserId,
+					appIds,
+				);
+			} catch (error) {
+				if (!(error instanceof AppAssignmentCheckUnavailableError)) throw error;
+				// An empty list would replace a warm tedi's last-known-good servers;
+				// a retryable 503 lets the runtime keep them or retry its cold sync.
+				throw createError(
+					ErrorCodes.SERVICE_UNAVAILABLE,
+					"App assignments could not be checked; retry shortly",
+				);
+			}
 			const assignedSet = new Set(Object.keys(assignedRoles));
 			const filteredApps = orgApps.filter(
 				// resolve() can only mint a bearer for an app MCP server when

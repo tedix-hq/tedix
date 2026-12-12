@@ -1,10 +1,61 @@
-import { describe, expect, it } from "vite-plus/test";
+import { RPCHandler } from "@orpc/server/fetch";
+import { describe, expect, it, vi } from "vite-plus/test";
+import type { BaseContext } from "../orpc";
 import {
 	delegatedMcpScopes,
 	getMcpBaseDomain,
+	listServers,
 	matchesPersistedHomeDelegation,
 } from "./mcp-credentials";
 import { appHasAihMcpResource } from "../../services/tedi-mcp-access";
+
+vi.mock("@tedix/db/queries/tedis", () => ({
+	getTediById: async () => ({
+		organizationId: "org-a",
+		descopeUserId: "user-a",
+	}),
+}));
+vi.mock("@tedix/db/queries/apps", () => ({
+	getAppsByOrganization: async () => [{ id: "app-a", slug: "calendar" }],
+}));
+vi.mock("@tedix/auth/client", () => ({
+	getManagementClient: () => ({
+		management: {
+			fga: {
+				check: async () => {
+					throw new SyntaxError("Unexpected token '<'");
+				},
+			},
+		},
+	}),
+}));
+
+it("returns a retryable 503 when Descope sends HTML during server discovery", async () => {
+	const handler = new RPCHandler({ mcpCredentials: { listServers } });
+	const { response } = await handler.handle(
+		new Request("https://api.example.test/rpc/mcpCredentials/listServers", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ json: { tediId: "tedi-a" } }),
+		}),
+		{
+			prefix: "/rpc",
+			context: {
+				headers: new Headers({
+					"X-Service-Binding": "true",
+					"X-Tedix-Tedi-Id": "tedi-a",
+				}),
+				organizationId: "org-a",
+				env: { DESCOPE_MANAGEMENT_KEY: "test" },
+				db: {},
+			} as BaseContext,
+		},
+	);
+	expect(response?.status).toBe(503);
+	await expect(response!.json()).resolves.toMatchObject({
+		json: { code: "SERVICE_UNAVAILABLE" },
+	});
+});
 
 const tuple = { tediId: "tedi-cto", runId: "child-run", workItemId: "work-1" };
 

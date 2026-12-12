@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
+	AppAssignmentCheckUnavailableError,
 	deleteAppRelation,
 	getAppObservers,
 	getAppOperators,
 	getAssignedAppRoles,
+	getAssignedAppRolesOrThrow,
 	getOperableApps,
 } from "./fga";
 
@@ -79,6 +81,33 @@ describe("app assignment checks", () => {
 			expect(JSON.stringify(log.mock.calls)).not.toMatch(
 				/private-user|private-app|private provider detail/,
 			);
+		} finally {
+			log.mockRestore();
+		}
+	});
+
+	it("reports an unavailable check as retryable for callers that must not read it as no grants", async () => {
+		const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		try {
+			const throwing = {
+				management: {
+					fga: {
+						check: async () => {
+							throw new SyntaxError("Unexpected token '<'");
+						},
+					},
+				},
+			} as never;
+			await expect(
+				getAssignedAppRolesOrThrow(throwing, "user-a", ["app-a"]),
+			).rejects.toBeInstanceOf(AppAssignmentCheckUnavailableError);
+			await expect(
+				getAssignedAppRolesOrThrow(
+					checkClientReturning({ ok: false }),
+					"user-a",
+					["app-a"],
+				),
+			).rejects.toBeInstanceOf(AppAssignmentCheckUnavailableError);
 		} finally {
 			log.mockRestore();
 		}

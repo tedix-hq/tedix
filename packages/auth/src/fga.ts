@@ -230,6 +230,54 @@ export async function getAssignedAppRoles(
 	descopeUserId: string,
 	appIds: string[],
 ): Promise<Record<string, "operator" | "observer">> {
+	return (
+		(await checkAssignedAppRoles(
+			client,
+			descopeUserId,
+			appIds,
+			"getAssignedAppRoles",
+			false,
+		)) ?? {}
+	);
+}
+
+/** The provider could not answer an app-assignment check. Retry later. */
+export class AppAssignmentCheckUnavailableError extends Error {
+	constructor() {
+		super("App assignment check unavailable");
+		this.name = "AppAssignmentCheckUnavailableError";
+	}
+}
+
+/**
+ * Like `getAssignedAppRoles`, but an unavailable provider throws
+ * `AppAssignmentCheckUnavailableError` instead of reading as "no grants", so a
+ * caller can keep its last-known-good state rather than replacing it with an
+ * empty one.
+ */
+export async function getAssignedAppRolesOrThrow(
+	client: DescopeClient,
+	descopeUserId: string,
+	appIds: string[],
+): Promise<Record<string, "operator" | "observer">> {
+	const roles = await checkAssignedAppRoles(
+		client,
+		descopeUserId,
+		appIds,
+		"getAssignedAppRolesOrThrow",
+		true,
+	);
+	if (!roles) throw new AppAssignmentCheckUnavailableError();
+	return roles;
+}
+
+async function checkAssignedAppRoles(
+	client: DescopeClient,
+	descopeUserId: string,
+	appIds: string[],
+	operation: string,
+	catchThrown: boolean,
+): Promise<Record<string, "operator" | "observer"> | null> {
 	if (appIds.length === 0) return {};
 
 	const relations = appIds.flatMap((appId) => [
@@ -237,10 +285,19 @@ export async function getAssignedAppRoles(
 		rel(appId, "observer", descopeUserId),
 	]);
 
-	const resp = await client.management.fga.check(relations);
+	let resp: Awaited<ReturnType<typeof client.management.fga.check>>;
+	try {
+		resp = await client.management.fga.check(relations);
+	} catch (error) {
+		if (!catchThrown) throw error;
+		// The SDK throws (for example a SyntaxError parsing a 502 HTML body)
+		// instead of returning `ok: false` for some gateway failures.
+		logUnavailableAppCheck(operation, { ok: false });
+		return null;
+	}
 	if (!resp.ok || !resp.data) {
-		logUnavailableAppCheck("getAssignedAppRoles", resp);
-		return {};
+		logUnavailableAppCheck(operation, resp);
+		return null;
 	}
 
 	const roles: Record<string, "operator" | "observer"> = {};
