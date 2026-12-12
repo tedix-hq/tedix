@@ -17,7 +17,6 @@ import {
 	orderedProviders,
 	providerKeyId,
 	providerKeyInstanceSecretName,
-	servesBackgroundModel,
 	tedixCreditsOff,
 } from "@tedix/api-contract/utils/runner-providers";
 import { useState } from "react";
@@ -34,13 +33,6 @@ import {
 } from "@/components/kumo/alert-dialog";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/kumo/select";
 import { Sheet, SheetContent } from "@/components/kumo/sheet";
 import { Surface } from "@/components/kumo/surface";
 import {
@@ -114,6 +106,7 @@ import {
 	type ProviderTestRun,
 } from "./coding-models-shared";
 import { SpendLimitDialog } from "./coding-models-usage-tab";
+import { BackgroundModelField } from "./coding-models-background";
 
 const CONFLICT_MESSAGE =
 	"Someone saved a newer version of these settings first. The page now shows their version; make your change again.";
@@ -299,12 +292,6 @@ export function CodingModelsApp() {
 		);
 
 	const listed = effectiveProviders(policy);
-	const backgroundModels = (chatCatalog.data?.models ?? []).filter(
-		(model) =>
-			model.allowed &&
-			model.selectable &&
-			servesBackgroundModel(policy, model.provider),
-	);
 	const summaries = new Map<string, ProviderSummary>(
 		resolveProviderSummaries(policy, healthQuery.data?.data ?? []).map((p) => [
 			p.id,
@@ -697,49 +684,14 @@ export function CodingModelsApp() {
 						busy={save.isPending}
 						onChange={(on) => commit(() => setTedixCredits(policy, on))}
 					/>
-					<Surface className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-						<div>
-							<Text weight="medium">Background model</Text>
-							<Text role="caption" tone="secondary">
-								Used for chat titles, default routing, and conversation
-								summaries.
-							</Text>
-						</div>
-						<Select
-							value={policy.backgroundModelRef ?? ""}
-							disabled={!canEdit || save.isPending}
-							onValueChange={(value) => {
-								if (value === null) return;
-								commit(() => ({
-									...policy,
-									backgroundModelRef: value || undefined,
-								}));
-							}}
-						>
-							<SelectTrigger
-								aria-label="Background model"
-								size="sm"
-								className="max-w-full"
-							>
-								<SelectValue>
-									{(value) =>
-										value
-											? (backgroundModels.find((model) => model.ref === value)
-													?.label ?? String(value))
-											: "Platform default"
-									}
-								</SelectValue>
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value="">Platform default</SelectItem>
-								{backgroundModels.map((model) => (
-									<SelectItem key={model.ref} value={model.ref}>
-										{model.label}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-					</Surface>
+					<BackgroundModelField
+						policy={policy}
+						models={chatCatalog.data?.models ?? []}
+						disabled={!canEdit || save.isPending}
+						onChange={(backgroundModelRef) =>
+							commit(() => ({ ...policy, backgroundModelRef }))
+						}
+					/>
 					<ListState
 						query={policyQuery}
 						label="providers"
