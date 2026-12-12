@@ -15,7 +15,7 @@
  * Three primitives bound the class:
  *
  *  - {@link withStepBudget} — bound one await and, when the budget trips, emit
- *    one structured error event naming the wedged step.
+ *    one structured event naming the wedged step.
  *  - {@link trackInFlightLoad} — register a shared in-flight promise with a
  *    wedge-eviction timer: if it has not settled by `wedgeEvictMs`, it is
  *    removed from the dedupe map (and the eviction reported), so the next
@@ -60,8 +60,9 @@ function reportStepBudgetExceeded(
 	step: string,
 	budgetMs: number,
 	resource?: string,
+	timeoutLevel: "warn" | "error" = "error",
 ): void {
-	log.error("Step budget exceeded", {
+	log[timeoutLevel]("Step budget exceeded", {
 		event: "step_budget.exceeded",
 		step,
 		budgetMs,
@@ -82,11 +83,12 @@ export function withStepBudget<T>(
 	budgetMs: number,
 	promise: Promise<T>,
 	resource?: string,
+	timeoutLevel?: "warn" | "error",
 ): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const deadline = new Promise<never>((_, reject) => {
 		timer = setTimeout(() => {
-			reportStepBudgetExceeded(step, budgetMs, resource);
+			reportStepBudgetExceeded(step, budgetMs, resource, timeoutLevel);
 			reject(new StepBudgetExceededError(step, budgetMs));
 		}, budgetMs);
 	});
@@ -102,9 +104,16 @@ export function withCacheReadBudget<T>(
 	step: string,
 	read: () => Promise<T>,
 	resource?: string,
+	timeoutLevel?: "warn" | "error",
 ): Promise<T> {
 	const startedAt = Date.now();
-	const result = withStepBudget(step, CACHE_TIER_BUDGET_MS, read(), resource);
+	const result = withStepBudget(
+		step,
+		CACHE_TIER_BUDGET_MS,
+		read(),
+		resource,
+		timeoutLevel,
+	);
 	if (Math.random() >= 0.1) return result;
 	return result.then((value) => {
 		log.info("Cache read completed", {

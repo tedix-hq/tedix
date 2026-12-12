@@ -671,8 +671,7 @@ export async function readAggregateR2(
 export type AggregateR2WriteOptions = {
 	/**
 	 * Skip uploading when R2 already holds this exact generation written within
-	 * {@link AGGREGATE_R2_REFRESH_MS}. Prevents 2-minute L2 SWR revalidations
-	 * from re-uploading unchanged multi-MB snapshots to R2.
+	 * {@link AGGREGATE_R2_REFRESH_MS}, or when the freshness check times out.
 	 */
 	skipIfFresh?: boolean;
 	/** The request whose write lane runs the upload. */
@@ -700,7 +699,11 @@ export async function writeAggregateR2(
 						"aggregate_r2_head",
 						() => bucket.head(r2Key),
 						cacheKey,
-					).catch(() => null);
+						"warn",
+					).catch((error: unknown) =>
+						error instanceof StepBudgetExceededError ? undefined : null,
+					);
+					if (existing === undefined) return;
 					const existingCachedAt = Number(existing?.customMetadata?.cachedAt);
 					if (
 						existing?.customMetadata?.generation === snapshot.generation &&

@@ -38,6 +38,7 @@ import {
 	AGGREGATE_SURFACE_CACHE_TTL_MS,
 	DISCOVERY_SHARD_LAST_PREFIX,
 	serializeAggregateSnapshot,
+	writeAggregateR2,
 } from "./aggregate-surface-cache";
 import {
 	discoveryShardCache,
@@ -47,6 +48,7 @@ import {
 	loadDiscoveryToolDefinition,
 } from "./aggregate-discovery-shards";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
+import { CACHE_TIER_BUDGET_MS } from "./lib/step-budget";
 
 type StoredResponse = { body: string; headers: [string, string][] };
 
@@ -190,6 +192,40 @@ describe("aggregate snapshot memory", () => {
 	const settleBackground = async () => {
 		while (pending.length) await Promise.all(pending.splice(0));
 	};
+
+	it("warns and skips the R2 upload when the freshness probe times out", async () => {
+		vi.useRealTimers();
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		r2.bucket.head.mockImplementationOnce(() => new Promise(() => {}));
+		const snapshot = {
+			body: () => new Response("{}").body!,
+			length: 2,
+			generation: "current",
+			cachedAt: Date.now(),
+		};
+		const write = () =>
+			writeAggregateR2(env, "test-key", snapshot, "root", 0, {
+				skipIfFresh: true,
+				ctx,
+			});
+
+		const pendingWrite = write();
+		await vi.advanceTimersByTimeAsync(CACHE_TIER_BUDGET_MS);
+		await pendingWrite;
+
+		const budgetEvent = expect.objectContaining({
+			event: "step_budget.exceeded",
+			step: "aggregate_r2_head",
+		});
+		expect(r2.bucket.put).not.toHaveBeenCalled();
+		expect(warn).toHaveBeenCalledWith(budgetEvent);
+		expect(error).not.toHaveBeenCalledWith(budgetEvent);
+
+		await write();
+		expect(r2.bucket.put).toHaveBeenCalledTimes(1);
+	});
 
 	it("finishes publishing L2 before probing R2 for an unchanged revalidation", async () => {
 		const loadRoot = () =>
