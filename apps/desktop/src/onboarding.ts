@@ -200,7 +200,7 @@ const AGENT_APPS: {
 		app: "chatgpt",
 		name: "ChatGPT and Codex",
 		what: "OpenAI’s Codex for coding and the ChatGPT app for chat.",
-		install: "install-codex",
+		install: "install-chatgpt",
 	},
 	{
 		id: "devin",
@@ -239,6 +239,14 @@ const AGENT_APPS: {
 	},
 ];
 
+function installButton(link: PanelLink, name: string) {
+	return button(
+		link === "install-chatgpt" ? "Get ChatGPT" : `Get ${name}`,
+		"plain",
+		() => void tedixShell.open(link),
+	);
+}
+
 const plural = (count: number, word: string) =>
 	`${count} ${word}${count === 1 ? "" : "s"}`;
 
@@ -275,14 +283,7 @@ function localScreen(now: PanelState): Screen {
 							? "Open the Code tab in Claude once, then return here."
 							: "Open the app and sign in, then return here."
 						: "Install the app and sign in to use it for folder tasks.",
-					control:
-						open ??
-						(get &&
-							button(
-								"Get " + named.name,
-								"plain",
-								() => void tedixShell.open(get),
-							)),
+					control: open ?? (get && installButton(get, named.name)),
 				});
 			}
 			const local = named.id === "claude" ? now.app.localClaude : undefined;
@@ -596,11 +597,7 @@ function screenFor(id: StepId, now: PanelState): Screen {
 					sub: what,
 					control: now.setup.looking
 						? undefined
-						: button(
-								`Get ${entry.id === "codex" ? "Codex" : name}`,
-								"plain",
-								() => void tedixShell.open(entry.install!),
-							),
+						: installButton(entry.install, name),
 				}),
 			);
 		return { found: !missing, rows };

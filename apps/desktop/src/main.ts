@@ -173,15 +173,13 @@ const PANEL_LINKS: Record<
 	string
 > = {
 	"chatgpt-plugins": "https://chatgpt.com/plugins",
-	"install-chatgpt": "https://openai.com/chatgpt/desktop/",
+	"install-chatgpt": "https://chatgpt.com/download/",
 	"install-claude": "https://claude.com/download",
 	"install-opencode": "https://opencode.ai",
 	"claude-connectors": "https://claude.ai/customize/connectors",
 	// Claude's own add-custom-connector dialog, filled in for Tedix.
 	"connect-claude":
 		"https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Tedix&connectorUrl=https%3A%2F%2Fconnect.mcp.tedix.dev%2Fmcp",
-	"install-claude-code": "https://claude.com/product/claude-code",
-	"install-codex": "https://openai.com/codex/",
 	"install-cursor": "https://cursor.com/download",
 	"install-devin": "https://docs.devin.ai/cli",
 };
@@ -3098,14 +3096,25 @@ else if (process.argv.includes("--local-model")) {
 					});
 				return;
 			}
-			if (link === "install-t3") {
-				const chip = app.runningUnderARM64Translation ? "arm64" : process.arch;
-				const url = await t3DownloadUrl(chip);
-				if (url) await shell.openExternal(url);
-				return;
+			const url =
+				link === "install-t3"
+					? await t3DownloadUrl(
+							app.runningUnderARM64Translation ? "arm64" : process.arch,
+						)
+					: Object.hasOwn(PANEL_LINKS, link)
+						? PANEL_LINKS[link as keyof typeof PANEL_LINKS]
+						: undefined;
+			if (!url) return;
+			try {
+				await shell.openExternal(url);
+			} catch {
+				const copy = await tell(
+					"Could not open your browser",
+					"Copy the link and paste it into your browser to continue.",
+					["Copy link", "Cancel"],
+				);
+				if (copy === 0) clipboard.writeText(url);
 			}
-			if (Object.hasOwn(PANEL_LINKS, link))
-				await shell.openExternal(PANEL_LINKS[link as keyof typeof PANEL_LINKS]);
 		});
 		ipcMain.handle("open-work", (event, itemId: unknown) => {
 			fromLocalPage(event);

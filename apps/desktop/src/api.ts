@@ -95,8 +95,6 @@ export type PanelLink =
 	| "antigravity-app"
 	| "devin-app"
 	| "opencode-app"
-	| "install-claude-code"
-	| "install-codex"
 	| "install-cursor"
 	| "install-devin";
 
