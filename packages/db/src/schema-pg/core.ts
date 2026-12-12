@@ -6765,6 +6765,8 @@ export const modelsDevModels = pgTable(
 		outputTokens: bigint("output_tokens", { mode: "number" }),
 		imageInput: boolean("image_input").notNull().default(false),
 		reasoning: boolean("reasoning").notNull().default(false),
+		toolCall: boolean("tool_call"),
+		fileInput: boolean("file_input"),
 		reasoningEfforts: text("reasoning_efforts"),
 		inputMicrousdPerMillion: bigint("input_microusd_per_million", {
 			mode: "number",

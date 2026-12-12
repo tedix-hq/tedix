@@ -791,6 +791,8 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"output_tokens": "value",
 			"image_input": "boolean",
 			"reasoning": "boolean",
+			"tool_call": "boolean",
+			"file_input": "boolean",
 			"reasoning_efforts": "value",
 			"input_microusd_per_million": "value",
 			"output_microusd_per_million": "value",

@@ -2432,6 +2432,10 @@
 		{
 			"name": "20261212003014_model-route-revision-on-execution/migration.sql",
 			"sha256": "7c9c1b0aafb70a868d5db83994bc21007f6d9fc071aa0673d3fda381ba01e312"
+		},
+		{
+			"name": "20261212010244_models-dev-tool-call/migration.sql",
+			"sha256": "8ab8dfe4c982b49aad3045e2c64c902755b2b4c4f1e8f079a7f5df1210ef7483"
 		}
 	]
 }

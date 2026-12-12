@@ -9,6 +9,8 @@ const provider = (id: string, count = 5) => ({
 				id: `${id}-${i}`,
 				name: `${id} ${i}`,
 				reasoning: i === 0,
+				tool_call: i === 0,
+				attachment: true,
 				reasoning_options: [
 					{ type: "toggle" },
 					{ type: "effort", values: ["low", "high"] },
@@ -34,9 +36,12 @@ describe("models.dev normalization", () => {
 		expect(rows).toHaveLength(25);
 		expect(rows.find((r) => r.provider === "aws-bedrock")).toBeDefined();
 		expect(rows.find((r) => r.provider === "google")).toBeDefined();
+		expect(rows[1]?.toolCall).toBe(false);
 		expect(rows[0]).toMatchObject({
 			provider: "anthropic",
 			imageInput: true,
+			toolCall: true,
+			fileInput: true,
 			contextTokens: 200000,
 			inputMicrousdPerMillion: 35000,
 			outputMicrousdPerMillion: 15_000_000,

@@ -23,6 +23,8 @@ interface RawModel {
 	name?: unknown;
 	reasoning?: unknown;
 	reasoning_options?: unknown;
+	tool_call?: unknown;
+	attachment?: unknown;
 	modalities?: { input?: unknown };
 	limit?: { context?: unknown; output?: unknown };
 	cost?: {
@@ -82,6 +84,8 @@ export function normalizeModelsDev(body: unknown): ModelsDevModelInput[] {
 				outputTokens: count(raw.limit?.output),
 				imageInput: input.includes("image"),
 				reasoning: raw.reasoning === true,
+				toolCall: raw.tool_call === true,
+				fileInput: raw.attachment === true,
 				reasoningEfforts: efforts.length ? JSON.stringify(efforts) : null,
 				inputMicrousdPerMillion: microusd(raw.cost?.input),
 				outputMicrousdPerMillion: microusd(raw.cost?.output),

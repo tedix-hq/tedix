@@ -902,6 +902,13 @@ function hasOwnCredential(provider: RunnerProvider) {
 	);
 }
 
+/** What chat and coding Work use this provider for. */
+function providerUse(provider: RunnerProvider) {
+	if (provider.chatProviders?.length || provider.kind === "gateway")
+		return provider.executor ? "Chat and coding" : "Chat";
+	return "Coding";
+}
+
 function offersCodingWork(provider: RunnerProvider) {
 	return Boolean(
 		provider.gateway ||
@@ -1651,12 +1658,7 @@ function OverviewTab({
 	const gateway = provider.gateway;
 	const secret = providerSecret(provider);
 	const limit = provider.monthlySpendLimitUsd;
-	const usedFor =
-		provider.chatProviders?.length || provider.kind === "gateway"
-			? provider.executor
-				? "Chat and coding"
-				: "Chat"
-			: "Coding";
+	const usedFor = providerUse(provider);
 	return (
 		<div className="grid gap-5">
 			{test && (
@@ -2002,6 +2004,8 @@ function ModelsTab({
 	const shownCount = slugs.filter(
 		(slug) => !provider.models[slug]?.hidden,
 	).length;
+	const forCoding =
+		offersCodingWork(provider) || providerUse(provider) !== "Chat";
 	return (
 		<div className="grid gap-3">
 			<div className="flex flex-wrap items-center gap-2">
@@ -2169,6 +2173,7 @@ function ModelsTab({
 								}
 								model={provider.models[slug] ?? {}}
 								reported={reported.has(slug)}
+								forCoding={forCoding}
 								selected={selected.has(slug)}
 								onSelect={canEdit ? (on) => toggle(slug, on) : undefined}
 								canEdit={canEdit}
@@ -2230,6 +2235,7 @@ function ModelRow({
 	retired,
 	model,
 	reported,
+	forCoding,
 	selected,
 	onSelect,
 	canEdit,
@@ -2245,6 +2251,8 @@ function ModelRow({
 	retired?: boolean;
 	model: { goodAt?: string; hidden?: boolean };
 	reported: boolean;
+	/** Coding Work can run on this provider's models. */
+	forCoding: boolean;
 	selected: boolean;
 	onSelect?: (on: boolean) => void;
 	canEdit: boolean;
@@ -2270,10 +2278,27 @@ function ModelRow({
 						{info?.name ?? slug}
 					</Text>
 					{info?.reasoning && <Badge variant="outline">Reasoning</Badge>}
+					{info?.toolCall && (
+						<Badge variant="outline" title="Can call tools">
+							Tools
+						</Badge>
+					)}
 					{info?.imageInput && (
 						<Badge variant="outline" title="Accepts images as input">
 							Images
 						</Badge>
+					)}
+					{info?.fileInput && (
+						<Badge variant="outline" title="Accepts files as input">
+							Files
+						</Badge>
+					)}
+					{forCoding && !model.hidden && info?.toolCall === false && (
+						<WithTooltip label="models.dev says this model cannot call tools, so coding Work cannot use it. Turn it off so runs do not pick it.">
+							<span className="inline-flex cursor-default">
+								<Badge variant="warning">No tool calls</Badge>
+							</span>
+						</WithTooltip>
 					)}
 					{info && info.reasoningEfforts.length > 0 && (
 						<Badge variant="outline">

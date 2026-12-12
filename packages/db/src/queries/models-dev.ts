@@ -12,8 +12,8 @@ import { chunkForBoundParams } from "../utils/batch";
 
 /** Snapshots kept besides the newest; older ones and their rows are deleted. */
 const SNAPSHOTS_KEPT = 4;
-/** 13 bound columns per row; D1 allows 100 bound parameters per statement. */
-const ROWS_PER_INSERT = 7;
+/** 15 bound columns per row; D1 allows 100 bound parameters per statement. */
+const ROWS_PER_INSERT = 6;
 
 export type ModelsDevModelInput = Omit<NewModelsDevModelRow, "version">;
 

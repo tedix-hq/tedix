@@ -104,4 +104,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261211101051_work-find-text-search",
 	"20261211203227_tedi_runtime_event_cursors",
 	"20261212003014_model-route-revision-on-execution",
+	"20261212010244_models-dev-tool-call",
 ];

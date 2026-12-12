@@ -36,6 +36,10 @@ export const modelsDevModels = sqliteTable(
 		reasoning: integer("reasoning", { mode: "boolean" })
 			.notNull()
 			.default(false),
+		/** Null in snapshots stored before models.dev tool_call was kept. */
+		toolCall: integer("tool_call", { mode: "boolean" }),
+		/** models.dev attachment: accepts files as input. Null in older snapshots. */
+		fileInput: integer("file_input", { mode: "boolean" }),
 		/** JSON array of effort names, e.g. ["low","medium","high"]. */
 		reasoningEfforts: text("reasoning_efforts"),
 		inputMicrousdPerMillion: integer("input_microusd_per_million"),

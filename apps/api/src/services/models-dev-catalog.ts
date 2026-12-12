@@ -43,6 +43,8 @@ export function toModelsDevModel(row: ModelsDevModelRow): ModelsDevModel {
 		outputTokens: row.outputTokens,
 		imageInput: row.imageInput,
 		reasoning: row.reasoning,
+		toolCall: row.toolCall,
+		fileInput: row.fileInput,
 		reasoningEfforts: efforts(row.reasoningEfforts),
 		inputUsdPerMillion: usd(row.inputMicrousdPerMillion),
 		outputUsdPerMillion: usd(row.outputMicrousdPerMillion),

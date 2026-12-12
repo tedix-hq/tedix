@@ -31,6 +31,10 @@ export const ModelsDevModelSchema = z.strictObject({
 	outputTokens: z.number().int().nullable(),
 	imageInput: z.boolean(),
 	reasoning: z.boolean(),
+	/** Can call tools. Null until a refresh after Tedix began storing it. */
+	toolCall: z.boolean().nullable(),
+	/** Accepts files as input (models.dev attachment). Null like toolCall. */
+	fileInput: z.boolean().nullable(),
 	reasoningEfforts: z.array(z.string()),
 	inputUsdPerMillion: priceSchema,
 	outputUsdPerMillion: priceSchema,
