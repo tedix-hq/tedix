@@ -994,6 +994,12 @@ export async function listWorkItemsPage(
 					desc(storeWorkItems.id),
 				];
 	const filtered = filters.some((filter) => filter !== undefined);
+	// Triggers keep the unfiltered total in one row. Read it in the page
+	// statement so the total and the IDs share a snapshot and a round trip.
+	const orgCount = db
+		.select({ total: storeWorkItemOrgCounts.total })
+		.from(storeWorkItemOrgCounts)
+		.where(eq(storeWorkItemOrgCounts.orgId, options.orgId));
 	// A filtered page carries its exact total in a windowed count over the
 	// matching set, computed before LIMIT/OFFSET: the page and the count used
 	// to run the same scan as two statements (each read ~34,000 rows per call
@@ -1004,9 +1010,12 @@ export async function listWorkItemsPage(
 	const page = db
 		.select({
 			id: storeWorkItems.id,
-			filteredTotal: (filtered ? sql<number>`count(*) over ()` : sql<number>`0`)
+			pageTotal: (filtered
+				? sql<number>`count(*) over ()`
+				: sql<number>`(${orgCount})`
+			)
 				.mapWith(Number)
-				.as("filtered_total"),
+				.as("page_total"),
 		})
 		.from(storeWorkItems)
 		.where(where)
@@ -1017,33 +1026,24 @@ export async function listWorkItemsPage(
 	const rows = await db
 		.select({
 			...selectedStoredColumns(db, workItems, workItemStoredColumns),
-			filteredTotal: page.filteredTotal,
+			pageTotal: page.pageTotal,
 		})
 		.from(page)
 		.innerJoin(storeWorkItems, eq(storeWorkItems.id, page.id))
 		.orderBy(...listOrder);
-	let total: number;
-	if (!filtered) {
-		// With no filter the total is the organization's whole Work, which
-		// database triggers keep exact in one row; counting it read every Work
-		// Item of the organization (about 28,000 rows per call on 17 Nov 2026).
-		const [counted] = await db
-			.select({ total: storeWorkItemOrgCounts.total })
-			.from(storeWorkItemOrgCounts)
-			.where(eq(storeWorkItemOrgCounts.orgId, options.orgId));
-		total = Number(counted?.total ?? 0);
-	} else if (rows.length > 0 || offset === 0) {
-		total = Number(rows[0]?.filteredTotal ?? 0);
-	} else {
-		const [counted] = await db
-			.select({ total: sql<number>`count(*)` })
-			.from(storeWorkItems)
-			.where(where);
+	let total = Number(rows[0]?.pageTotal ?? 0);
+	if (rows.length === 0 && offset > 0) {
+		const [counted] = await (filtered
+			? db
+					.select({ total: sql<number>`count(*)` })
+					.from(storeWorkItems)
+					.where(where)
+			: orgCount);
 		total = Number(counted?.total ?? 0);
 	}
 	return {
 		data: rows.map((row) => {
-			const { filteredTotal: _filteredTotal, ...item } = row;
+			const { pageTotal: _pageTotal, ...item } = row;
 			return normalizeWorkItemRow(
 				defaultLane && !item.executorType && !item.executorId
 					? { ...item, executorType: "external_agent", executorId: "any-local" }
