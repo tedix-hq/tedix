@@ -14,6 +14,11 @@ export const WorkDashboardScopeSchema = z.discriminatedUnion("kind", [
 ]);
 export type WorkDashboardScope = z.infer<typeof WorkDashboardScopeSchema>;
 
+export const WorkLeadTimeSchema = z.strictObject({
+	thisWeekMs: z.number().nonnegative().nullable(),
+	lastWeekMs: z.number().nonnegative().nullable(),
+});
+
 /**
  * The Work dashboard is a runtime gadget built from one blueprint. Each copy
  * keeps the blueprint's files and sets only `config.settings`: the scope it

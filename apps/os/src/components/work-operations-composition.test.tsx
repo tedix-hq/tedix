@@ -36,7 +36,7 @@ vi.mock("@/lib/api", () => {
 					typeof name === "string" ? client([...path, name]) : undefined,
 			},
 		);
-	return { osApi: client([]) };
+	return { osApi: client([]), osWorkListReadApi: client([]) };
 });
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tanstack/react-router")>()),
@@ -56,7 +56,10 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 	),
 }));
 
+vi.mock("./decision-deck-app", () => ({ DecisionDeckApp: () => null }));
+
 const { UsageBudgets } = await import("./usage-budgets");
+const { WorkDashboardApp } = await import("./work-dashboard-app");
 
 afterEach(() => {
 	api.calls.length = 0;
@@ -213,4 +216,28 @@ describe("Usage budgets", () => {
 			expectedVersion: 7,
 		});
 	});
+});
+
+it("shows both lead-time medians for the installed dashboard scope", async () => {
+	viewport(false);
+	const scope = {
+		kind: "project",
+		projectId: "44444444-4444-4444-8444-444444444444",
+	} as const;
+	api.reads["workMap.read"] = { items: [], projects: [], objectives: [] };
+	api.reads["workItems.getLeadTime"] = {
+		thisWeekMs: 7_200_000,
+		lastWeekMs: 10_800_000,
+	};
+	const { host } = await mount(
+		<WorkDashboardApp
+			config={{ scope, workView: "dashboard", stalledAfterHours: 12 }}
+		/>,
+	);
+	expect(mutations("workItems.getLeadTime")).toEqual([scope]);
+	const label = [...host.querySelectorAll(".type-tedix-caption")].find(
+		(element) => element.textContent === "Lead time",
+	);
+	expect(label?.parentElement?.textContent).toContain("2h");
+	expect(label?.parentElement?.textContent).toContain("Previous 7 days · 3h");
 });

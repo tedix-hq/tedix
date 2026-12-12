@@ -1,10 +1,27 @@
-import { and, asc, count, eq, getTableName, inArray, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	count,
+	eq,
+	getTableName,
+	gte,
+	inArray,
+	isNull,
+	lte,
+	ne,
+	or,
+	sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
+import type { WorkDashboardScope } from "@tedix/api-contract/schemas/os-work-dashboard";
 import { coreTable } from "../../core-store/client";
+import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
+import { projects } from "../../schema/projects";
 import { workCaseItems, workCases } from "../../schema/work-factory";
 import {
 	workAttempts,
+	workEvents,
 	workItemRelations,
 	workItems,
 } from "../../schema/work-items";
@@ -174,4 +191,132 @@ export async function readWorkProgress(db: DbQueryClient, scope: Scope) {
 			),
 	]);
 	return { epic, totals, openItems, waves, blockers };
+}
+
+const WEEK_MS = 7 * 86_400_000;
+
+export async function readWorkLeadTime(
+	db: DbQueryClient,
+	orgId: string,
+	scope: WorkDashboardScope,
+	now: Date,
+	excludeProjectId?: string,
+) {
+	const items = coreTable(db, workItems);
+	const links = coreTable(db, workCaseItems);
+	const areas = coreTable(db, projects);
+	const events = coreTable(db, workEvents);
+	const through = now.toISOString();
+	const cutoff = new Date(now.getTime() - 2 * WEEK_MS).toISOString();
+	const split = new Date(now.getTime() - WEEK_MS).toISOString();
+	const recentCompletions = db.$with("recent_work_completions").as(
+		db
+			.selectDistinct({ workItemId: events.workItemId })
+			.from(events)
+			.where(
+				and(
+					eq(events.orgId, orgId),
+					eq(events.eventType, "work.completed"),
+					gte(events.occurredAt, cutoff),
+					lte(events.occurredAt, through),
+				),
+			),
+	);
+	const projectFilter =
+		"projectId" in scope ? eq(items.projectId, scope.projectId) : undefined;
+	const epicFilter =
+		// bound-params: SQL subquery binds only the organization and work group IDs.
+		scope.kind === "epic"
+			? inArray(
+					items.id,
+					db
+						.select({ id: links.workItemId })
+						.from(links)
+						.where(and(eq(links.orgId, orgId), eq(links.caseId, scope.epicId))),
+				)
+			: undefined;
+	const goalFilter =
+		scope.kind === "goal"
+			? or(
+					eq(items.objectiveId, scope.objectiveId),
+					// bound-params: SQL subquery binds only the organization and goal IDs.
+					inArray(
+						items.projectId,
+						db
+							.select({ id: areas.id })
+							.from(areas)
+							.where(
+								and(
+									eq(areas.orgId, orgId),
+									eq(areas.objectiveId, scope.objectiveId),
+								),
+							),
+					),
+				)
+			: undefined;
+	const duration =
+		coreStore(db) === "postgres"
+			? sql`extract(epoch from (${items.completedAt}::timestamptz - ${items.acceptedAt}::timestamptz)) * 1000`
+			: sql`round((julianday(${items.completedAt}) - julianday(${items.acceptedAt})) * 86400000)`;
+	const cohort = db.$with("lead_time_cohort").as(
+		db
+			.select({
+				week: sql<number>`case when ${items.completedAt} >= ${split} then 0 else 1 end`.as(
+					"completion_week",
+				),
+				duration: sql<number>`${duration}`.as("lead_time_ms"),
+			})
+			.from(recentCompletions)
+			// Start with indexed completion events so D1 only probes recent items.
+			.crossJoin(items)
+			.where(
+				and(
+					eq(items.orgId, orgId),
+					eq(items.id, recentCompletions.workItemId),
+					eq(items.disposition, "completed"),
+					gte(items.completedAt, cutoff),
+					lte(items.completedAt, through),
+					excludeProjectId
+						? or(isNull(items.projectId), ne(items.projectId, excludeProjectId))
+						: undefined,
+					projectFilter,
+					epicFilter,
+					goalFilter,
+				),
+			),
+	);
+	const ranked = db.$with("ranked_lead_times").as(
+		db
+			.select({
+				week: cohort.week,
+				duration: cohort.duration,
+				position:
+					sql<number>`row_number() over (partition by ${cohort.week} order by ${cohort.duration})`.as(
+						"duration_position",
+					),
+				cohortSize: sql<number>`count(*) over (partition by ${cohort.week})`.as(
+					"cohort_size",
+				),
+			})
+			.from(cohort)
+			.where(gte(cohort.duration, 0)),
+	);
+	// Average the middle two durations for an even cohort, or take the middle one.
+	const rows = await db
+		.with(recentCompletions, cohort, ranked)
+		.select({
+			week: ranked.week,
+			median: sql<number>`avg(${ranked.duration})`
+				.mapWith(Number)
+				.as("median_lead_time_ms"),
+		})
+		.from(ranked)
+		.where(
+			sql`${ranked.position} between ${ranked.cohortSize} / 2.0 and ${ranked.cohortSize} / 2.0 + 1`,
+		)
+		.groupBy(ranked.week);
+	return {
+		thisWeekMs: rows.find((row) => row.week === 0)?.median ?? null,
+		lastWeekMs: rows.find((row) => row.week === 1)?.median ?? null,
+	};
 }

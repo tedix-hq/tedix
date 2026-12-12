@@ -1,5 +1,5 @@
 import { formatPercentPoints } from "@/lib/format";
-import { formatDateTime } from "@/lib/time";
+import { formatDateTime, formatDurationMs } from "@/lib/time";
 import {
 	keepPreviousData,
 	useQueries,
@@ -333,6 +333,11 @@ export function WorkDashboardApp({
 		}),
 		...poll,
 	});
+	const leadTime = useQuery({
+		...osQuery.workItems.getLeadTime.queryOptions({ input: scope }),
+		...poll,
+		refetchInterval: 300_000,
+	});
 
 	const epics = useMemo(() => {
 		const rows = (cases.data?.data ?? []).filter((epic) =>
@@ -581,6 +586,7 @@ export function WorkDashboardApp({
 	const dashboardQueries = [
 		...queries,
 		...(scope.kind !== "epic" ? [ungrouped] : []),
+		leadTime,
 		...(organizationScope ? [ready] : []),
 		...(organizationScope && workspaceId ? [areaApps] : []),
 		...(shownLandedIds.length > 0 ? [landedReadiness] : []),
@@ -672,8 +678,8 @@ export function WorkDashboardApp({
 			<div
 				className={
 					organizationScope
-						? "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
-						: "grid grid-cols-2 gap-3 sm:grid-cols-4"
+						? "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
+						: "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
 				}
 			>
 				{organizationScope && (
@@ -688,6 +694,24 @@ export function WorkDashboardApp({
 				<Tile label="Stuck" value={stuckRows.length} tone="warning" />
 				<Tile label="Landed, not checked" value={landedRows.length} />
 				<Tile label="Open work groups" value={epicTotal} />
+				<Surface className="grid content-start gap-1 p-3">
+					<Text role="caption" tone="secondary">
+						Lead time
+					</Text>
+					<Text role="metric">
+						{formatDurationMs(leadTime.data?.thisWeekMs) ?? "—"}
+					</Text>
+					<Text role="caption" tone="secondary">
+						Last 7 days
+					</Text>
+					<Text role="caption" tone="secondary">
+						Previous 7 days ·{" "}
+						{formatDurationMs(leadTime.data?.lastWeekMs) ?? "—"}
+					</Text>
+					<Text role="caption" tone="secondary">
+						Median from acceptance to completion
+					</Text>
+				</Surface>
 			</div>
 
 			{organizationScope && areaApps.data && (

@@ -1,4 +1,8 @@
 import {
+	WorkDashboardScopeSchema,
+	WorkLeadTimeSchema,
+} from "../schemas/os-work-dashboard";
+import {
 	SetWorkItemParentInputSchema,
 	RemoveWorkRelationInputSchema,
 } from "../schemas/work-items";
@@ -1005,6 +1009,16 @@ export const workItemsContract = oc
 			})
 			.input(WorkItemVerificationInputSchema)
 			.output(WorkItemVerificationResultSchema),
+
+		getLeadTime: oc
+			.route({
+				method: "GET",
+				path: "/lead-time",
+				summary:
+					"Read median Work lead time for the last two seven-day periods",
+			})
+			.input(WorkDashboardScopeSchema)
+			.output(WorkLeadTimeSchema),
 
 		listAttemptProjection: oc
 			.route({

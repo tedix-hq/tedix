@@ -6,6 +6,7 @@ import {
 	summarizeAgentHistory,
 	summarizeDailyRunnerScorecard,
 } from "../../../services/agent-history";
+import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { summarizeAgentWeeklyScorecard } from "../../../services/agent-weekly-scorecard";
 import { summarizeTediScorecard } from "../../../services/agent-scorecard";
 import {
@@ -21,6 +22,7 @@ import {
 	readWorkVerificationOutcomes,
 	summarizeWorkVerificationOutcomes,
 } from "@tedix/db/queries/work-items/verification-outcomes";
+import { readWorkLeadTime } from "@tedix/db/queries/work-items/progress";
 import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness";
 import { requireOrgId } from "../../org-scope";
 import { withAuthorization } from "../../orpc-authorization";
@@ -210,6 +212,20 @@ export const getItemVerificationOutcomesProcedure =
 			};
 		},
 	);
+
+export const getLeadTimeProcedure = authOs.getLeadTime
+	.use(withAuthorization("tedis:read", "work:read"))
+	.handler(async ({ input, context }) => {
+		const orgId = requireOrgId(context);
+		const excludeProjectId = await excludedAgentReviewProjectId(context, orgId);
+		return readWorkLeadTime(
+			context.db,
+			orgId,
+			input,
+			new Date(),
+			excludeProjectId,
+		);
+	});
 
 export const listRecoveryProjectionProcedure =
 	projectionOs.listRecoveryProjection.handler(async ({ input, context }) => {

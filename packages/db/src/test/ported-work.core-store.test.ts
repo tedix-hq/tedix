@@ -39,9 +39,10 @@ import { gitCommitAliases } from "../schema/git-commit-aliases";
 import { kernelRequests } from "../schema/kernel-requests";
 import { organizations } from "../schema/organizations";
 import { osWorkspaces } from "../schema/os-workspaces";
+import { projects } from "../schema/projects";
 import { tedis } from "../schema/tedis";
 import { tediApprovalRequests } from "../schema/approvals";
-import { workAttempts, workItems } from "../schema/work-items";
+import { workAttempts, workEvents, workItems } from "../schema/work-items";
 import { workAdmissions } from "../schema/work-factory";
 import type { DbClient } from "../client";
 import { createMigratedStore } from "./migrated-stores";
@@ -51,6 +52,8 @@ import {
 	createWorkInteraction,
 	respondToWorkInteraction,
 } from "../queries/work-items/interactions";
+
+import { readWorkLeadTime } from "../queries/work-items/progress";
 
 const now = "2026-11-28T00:00:00.000Z";
 
@@ -89,6 +92,108 @@ for (const store of ["d1", "postgres"] as const)
 		}, 120000);
 		afterAll(async () => {
 			await close?.();
+		});
+
+		it("reads medians for two rolling completion windows in scope", async () => {
+			const observedAt = new Date("2026-12-15T00:00:00.000Z");
+			const hour = 3_600_000;
+			await seedOrganization(db, "lead-time-org");
+			await seedOrganization(db, "lead-time-other-org");
+			await db.insert(coreTable(db, projects)).values({
+				id: "lead-time-area",
+				orgId: "lead-time-org",
+				key: "AREA",
+				name: "Area",
+				createdAt: observedAt.toISOString(),
+			});
+			const rows = [
+				{ id: "at-split", day: 8, hours: 2 },
+				{ id: "first", day: 9, hours: 4 },
+				{ id: "second", day: 10, hours: 8 },
+				{ id: "last-week", day: 5, hours: 12 },
+				{ id: "at-cutoff", day: 1, hours: 36 },
+				{ id: "old", day: 0, hours: 120 },
+				{ id: "future", day: 16, hours: 120 },
+				{ id: "no-acceptance", day: 10, hours: null },
+				{ id: "bad-order", day: 10, hours: -2 },
+				{ id: "other-area", day: 11, hours: 40, projectId: null },
+				{
+					id: "other-org",
+					day: 12,
+					hours: 50,
+					orgId: "lead-time-other-org",
+					projectId: null,
+				},
+			];
+			for (const {
+				id,
+				day,
+				hours,
+				orgId = "lead-time-org",
+				projectId = "lead-time-area",
+			} of rows) {
+				const end = Date.UTC(2026, 11, day);
+				await db.insert(coreTable(db, workItems)).values({
+					id: `lead-time-${id}`,
+					orgId,
+					projectId,
+					title: id,
+					disposition: "completed",
+					admissionSpecRevision: `spec-${id}`,
+					createdAt: new Date(end - 168 * hour).toISOString(),
+					acceptedAt:
+						hours === null ? null : new Date(end - hours * hour).toISOString(),
+					completedAt: new Date(end).toISOString(),
+				});
+				const completion = {
+					id: `lead-time-completed-${id}`,
+					orgId,
+					workItemId: `lead-time-${id}`,
+					eventType: "work.completed",
+					actorType: "system",
+					actorId: "test",
+					occurredAt: new Date(end).toISOString(),
+				} as const;
+				await db.insert(coreTable(db, workEvents)).values(completion);
+				if (id === "at-split") {
+					await db
+						.insert(coreTable(db, workEvents))
+						.values({ ...completion, id: `${completion.id}-duplicate` });
+				}
+			}
+			expect(
+				await readWorkLeadTime(
+					db,
+					"lead-time-org",
+					{ kind: "organization" },
+					observedAt,
+				),
+			).toEqual({ thisWeekMs: 6 * hour, lastWeekMs: 24 * hour });
+			expect(
+				await readWorkLeadTime(
+					db,
+					"lead-time-org",
+					{ kind: "project", projectId: "lead-time-area" },
+					observedAt,
+				),
+			).toEqual({ thisWeekMs: 4 * hour, lastWeekMs: 24 * hour });
+			expect(
+				await readWorkLeadTime(
+					db,
+					"lead-time-org",
+					{ kind: "organization" },
+					observedAt,
+					"lead-time-area",
+				),
+			).toEqual({ thisWeekMs: 40 * hour, lastWeekMs: null });
+			expect(
+				await readWorkLeadTime(
+					db,
+					"lead-time-other-org",
+					{ kind: "organization" },
+					observedAt,
+				),
+			).toEqual({ thisWeekMs: 50 * hour, lastWeekMs: null });
 		});
 
 		describe("approval-simulations", () => {
