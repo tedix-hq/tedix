@@ -65,6 +65,7 @@ import {
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { HandInReview } from "./review-level";
 import { landedAndUnverified } from "./dependency-readiness";
+import { CHECK_VERDICT_HOLD_REASON } from "./lane-attempt-grants";
 
 /** Work needing an authority that the organization's checks keep for its owner. */
 export function ownerOnlyCompletionProblem(
@@ -1511,8 +1512,7 @@ async function failedCheckRunStatements(
 									...(isRecord(check.metadata?.laneDispatch)
 										? check.metadata.laneDispatch
 										: {}),
-									reason:
-										"The Check ended twice without a verdict. Requeue it, or let the review deadline complete low and medium risk Work.",
+									reason: CHECK_VERDICT_HOLD_REASON,
 								},
 							},
 							updatedAt: at,

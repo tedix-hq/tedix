@@ -24,15 +24,18 @@ import {
 	workInteractionResponses,
 } from "../../schema/work-factory";
 import { addWorkItemComment } from "./comments";
+import { evaluateAndRecordWorkAdmission } from "./admissions";
 import {
 	heartbeatWorkItemAttempt,
 	listWorkItemAttempts,
 	settleWorkItemAttempt,
+	startWorkItemAttempt,
 	sweepElapsedWorkAttempts,
 } from "./attempts";
 import { completeWorkItem, listWorkItemsPage } from "./crud";
 import { landedAndUnverified } from "./dependency-readiness";
 import { listLiveWorkDeployments } from "./events";
+import { grantLaneAttempt } from "./lane-attempt-grants";
 import { readWorkItemReadiness } from "./readiness";
 import { respondToWorkInteraction } from "./interactions";
 import { submitWorkItemEvidence } from "./evidence";
@@ -853,6 +856,74 @@ describe("Work review on hand-in", () => {
 				expect.stringContaining("Automatic retry used"),
 			);
 		}
+
+		const derivedAt = "2026-10-01T00:04:00.000Z";
+		const read = () =>
+			readWorkItemReadiness(db, {
+				orgId: "org",
+				workItemId: checkId,
+				derivedAt,
+			});
+		const dispatch = () =>
+			listWorkItemsPage(db, {
+				orgId: "org",
+				disposition: "accepted",
+				executor: "any-local",
+				dispatchReadyOnly: true,
+				now: derivedAt,
+			});
+		expect((await read())?.readiness.ready).toBe(false);
+		expect((await dispatch()).data.map((item) => item.id)).not.toContain(
+			checkId,
+		);
+		await grantLaneAttempt(db, {
+			orgId: "org",
+			workItemId: checkId,
+			attemptId: "check-attempt-2",
+			actor: { type: "user", id: "owner" },
+			expectedWorkItemVersion: refused.workItem.version,
+			reason: "Allow one more run",
+			now: derivedAt,
+		});
+		expect((await read())?.readiness.ready).toBe(true);
+		expect((await dispatch()).data.map((item) => item.id)).toContain(checkId);
+		const admission = await evaluateAndRecordWorkAdmission(db, {
+			id: "check-retry-admission",
+			orgId: "org",
+			workItemId: checkId,
+			expectedWorkItemVersion: refused.workItem.version,
+			expectedAdmissionSpecRevision: refused.workItem.admissionSpecRevision,
+			executorType: "external_agent",
+			executorId: "agent",
+			executorSessionId: "other-session",
+			externalSessionKey: "codex:other",
+			leaseTtlMs: 60_000,
+			now: derivedAt,
+		});
+		expect(admission.rejectionReason).toBeNull();
+		const executor = { type: "external_agent" as const, id: "agent" };
+		const retry = await startWorkItemAttempt(db, {
+			orgId: "org",
+			workItemId: checkId,
+			admissionId: admission.id,
+			executor,
+			sessionId: "other-session",
+			externalSessionKey: "codex:other",
+			expiresAt: admission.expiresAt,
+			startedAt: derivedAt,
+		});
+		expect(retry.attempt.attemptNumber).toBe(3);
+		const failedAgain = await settleWorkItemAttempt(db, {
+			orgId: "org",
+			workItemId: checkId,
+			attemptId: retry.attempt.id,
+			executor,
+			sessionId: "other-session",
+			externalSessionKey: "codex:other",
+			outcome: "failed",
+			settledAt: "2026-10-01T00:04:30.000Z",
+		});
+		expect(failedAgain.workItem.dispatchState).toBe("held");
 	});
 
 	it("retries a passing Check against the revised checked item before settling", async () => {

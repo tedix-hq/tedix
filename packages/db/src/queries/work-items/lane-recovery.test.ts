@@ -1,8 +1,12 @@
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
+import { workItems } from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { grantLaneAttempt } from "./lane-attempt-grants";
+import {
+	CHECK_VERDICT_HOLD_REASON,
+	grantLaneAttempt,
+} from "./lane-attempt-grants";
 import { recoverStuckLaneWork } from "./lane-recovery";
 import { readWorkItemReadiness } from "./readiness";
 
@@ -106,6 +110,38 @@ it("asks the owner once after the automatic retry and clears the hold with one o
 	expect(sqlite.prepare("SELECT status FROM work_interactions").get()).toEqual({
 		status: "cancelled",
 	});
+});
+
+it("recovers an already recorded Check grant only for the latest run of the held version", async () => {
+	const { sqlite, db, attempt } = fixture();
+	await db.update(workItems).set({
+		deadline: now,
+		dispatchState: "held",
+		metadata: {
+			reviewStep: "check",
+			laneDispatch: { reason: CHECK_VERDICT_HOLD_REASON },
+		},
+	});
+	attempt(1);
+	attempt(2);
+	const recordGrant = sqlite.prepare(
+		`INSERT INTO work_events(id, org_id, work_item_id, attempt_id, event_type, actor_type, actor_id, payload, occurred_at)
+		 VALUES (?, 'org-acme', 'work', ?, 'lane.attempt_granted', 'external_agent', 'lead', ?, ?)`,
+	);
+	recordGrant.run("grant-1", "attempt-1", '{"workItemVersion":3}', old);
+	expect((await recoverStuckLaneWork(db, now)).laneCheckHoldsReleased).toBe(0);
+	recordGrant.run("grant-2", "attempt-2", '{"workItemVersion":2}', old);
+	expect((await recoverStuckLaneWork(db, now)).laneCheckHoldsReleased).toBe(0);
+	sqlite.exec(
+		`UPDATE work_events SET payload = '{"workItemVersion":3}' WHERE id = 'grant-2'`,
+	);
+	expect((await recoverStuckLaneWork(db, now)).laneCheckHoldsReleased).toBe(1);
+	expect((await recoverStuckLaneWork(db, now)).laneCheckHoldsReleased).toBe(0);
+	expect(
+		await db.select({ metadata: workItems.metadata }).from(workItems),
+	).toEqual([
+		{ metadata: { reviewStep: "check", laneDispatch: { reason: null } } },
+	]);
 });
 
 it("leaves high-risk Work alone", async () => {

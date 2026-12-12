@@ -12,7 +12,12 @@ import {
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { coreStore, jsonType } from "../../core-store/dialect";
+import {
+	coreStore,
+	jsonRead,
+	jsonType,
+	jsonWrite,
+} from "../../core-store/dialect";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
 import {
 	workAttempts as d1WorkAttempts,
@@ -29,6 +34,68 @@ import {
 
 /** Admission adds one Attempt to the lane budget for each of these events. */
 export const LANE_ATTEMPT_GRANTED = "lane.attempt_granted";
+
+export const CHECK_VERDICT_HOLD_REASON =
+	"The Check ended twice without a verdict. Requeue it, or let the review deadline complete low and medium risk Work.";
+
+export function grantedCheckVerdictHold(
+	db: DbQueryClient,
+	newGrant?: { id: string; occurredAt: string },
+) {
+	const items = coreTable(db, d1WorkItems);
+	return and(
+		eq(items.disposition, "accepted"),
+		eq(items.dispatchState, "held"),
+		eq(jsonRead(db, items.metadata, ["reviewStep"]), "check"),
+		eq(
+			jsonRead(db, items.metadata, ["laneDispatch", "reason"]),
+			CHECK_VERDICT_HOLD_REASON,
+		),
+		sql`EXISTS (
+			SELECT 1 FROM work_events AS grant_event
+			WHERE grant_event.org_id = ${items.orgId} AND grant_event.work_item_id = ${items.id}
+			AND grant_event.event_type = ${LANE_ATTEMPT_GRANTED}
+			AND grant_event.actor_type IN ('user', 'external_agent')
+			${newGrant ? sql`AND grant_event.id = ${newGrant.id} AND grant_event.occurred_at = ${newGrant.occurredAt}` : sql.empty()}
+			AND ${jsonRead(db, sql`grant_event.payload`, ["workItemVersion"], "number")} = ${items.version}
+			AND grant_event.attempt_id = (
+				SELECT latest.id FROM work_attempts AS latest
+				WHERE latest.org_id = ${items.orgId} AND latest.work_item_id = ${items.id}
+				ORDER BY latest.attempt_number DESC LIMIT 1
+			)
+		)`,
+	);
+}
+
+export function buildReleaseGrantedCheckVerdictHold(
+	db: DbQueryClient,
+	orgId: string,
+	workItemId: string,
+	now: string,
+	newGrantId?: string,
+) {
+	const items = coreTable(db, d1WorkItems);
+	// A grant belongs to this Work version. Releasing the dispatch hold
+	// preserves that version, just as a task failure grant does.
+	return db
+		.update(items)
+		.set({
+			dispatchState: "ready",
+			metadata: jsonWrite(db, items.metadata, ["laneDispatch", "reason"], null),
+			updatedAt: now,
+		})
+		.where(
+			and(
+				eq(items.orgId, orgId),
+				eq(items.id, workItemId),
+				grantedCheckVerdictHold(
+					db,
+					newGrantId ? { id: newGrantId, occurredAt: now } : undefined,
+				),
+			),
+		)
+		.returning({ id: items.id });
+}
 
 export const laneFailureQuestionId = (id: string, version: number) =>
 	`lane-failure-limit:${id}:${version}`;
@@ -240,7 +307,18 @@ export async function grantLaneAttempt(
 						),
 				])
 			)[0]
-		: await insertGrant;
+		: (
+				await db.batch([
+					insertGrant,
+					buildReleaseGrantedCheckVerdictHold(
+						db,
+						p.orgId,
+						p.workItemId,
+						p.now,
+						grantId,
+					),
+				])
+			)[0];
 	if (!grant)
 		throw new WorkControlError(
 			"CONFLICT",

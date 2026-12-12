@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import {
@@ -21,6 +21,8 @@ import {
 	workAttemptLimitAvailable,
 } from "./attempt-limit";
 import {
+	buildReleaseGrantedCheckVerdictHold,
+	grantedCheckVerdictHold,
 	LANE_ATTEMPT_GRANTED,
 	laneFailureQuestionId,
 } from "./lane-attempt-grants";
@@ -54,11 +56,43 @@ export async function recoverStuckLaneWork(
 	const rerouted = await rerouteAfterFailureLimit(db, now, limit);
 	const asked = await askAfterSecondFailure(db, now, limit);
 	const released = await releaseReasonlessPlanHolds(db, now, limit);
+	const checksReleased = await releasePreviouslyGrantedChecks(db, now, limit);
 	return {
 		laneRerouted: rerouted,
 		laneFailureQuestions: asked,
 		lanePlanHoldsReleased: released,
+		laneCheckHoldsReleased: checksReleased,
 	};
+}
+
+// Recover grants written before grantLaneAttempt released the Check itself.
+async function releasePreviouslyGrantedChecks(
+	db: DbQueryClient,
+	now: string,
+	limit: number,
+) {
+	const items = coreTable(db, d1WorkItems);
+	const rows = await db
+		.select({ orgId: items.orgId, id: items.id })
+		.from(items)
+		// Generated Checks always have a deadline. Use its index to skip
+		// Work without one and visit the oldest Checks first.
+		.where(and(isNotNull(items.deadline), grantedCheckVerdictHold(db)))
+		.orderBy(asc(items.deadline), asc(items.id))
+		.limit(limit);
+	let released = 0;
+	for (const row of rows) {
+		const [check] = await buildReleaseGrantedCheckVerdictHold(
+			db,
+			row.orgId,
+			row.id,
+			now,
+		);
+		if (!check) continue;
+		noteWorkItemChange(row.orgId, row.id);
+		released++;
+	}
+	return released;
 }
 
 function exhaustedLaneWork(db: DbQueryClient, now: string) {
