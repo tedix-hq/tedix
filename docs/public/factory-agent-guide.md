@@ -15,7 +15,7 @@ visibility: public
 
 # Build and operate a factory
 
-A factory is a recurring lane owned by a tedi. It includes a Work project and
+A factory is a scheduled job that a tedi runs. It includes a Work project and
 goal, a skill, a schedule, a Workspace and a durable result. Configuration, a queued
 run and a delivered result are separate facts.
 
@@ -29,7 +29,7 @@ run the participating tedis, save their replies in a dated Workspace sheet,
 file deduplicated blocker Work and write a morning brief. Cover both UTC
 offsets for a local-time schedule and return `status: "skipped"` with
 `reason: "off_slot"` before any mutation outside its local slots. Allow delayed
-starts: generated report lanes keep the first 30 minutes after each slot,
+starts: scheduled report factories keep the first 30 minutes after each slot,
 using that slot's cycle key. Prove a guarded run and a full manual cycle before
 activation. A running `tedix channel codex <thread-id>` listener can queue Work
 events into that local thread or resume it headlessly; the cloud schedule

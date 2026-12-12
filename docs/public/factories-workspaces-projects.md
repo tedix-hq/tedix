@@ -5,7 +5,7 @@ title: "Factories, Workspaces and Projects"
 topic: "Platform"
 resource_type: guide
 description: "How a Work project, a Workspace and a tedi fit together into a factory, and which record answers which question."
-summary: "Workspace holds Documents; the Work control plane tracks epics, approvals and requests; a factory is a recurring lane owned by a tedi"
+summary: "Workspace holds Documents; the Work control plane tracks epics, approvals and requests; a factory is a scheduled job a tedi runs"
 read_when:
   - Deciding where a new initiative lives in Tedix
   - Telling a Workspace apart from a Work project
@@ -23,7 +23,7 @@ in Tedix. They describe different layers.
 | Workspace          | The Tedix OS container for Documents: documents, sheets, presentations and videos, each with a revision history.                                                                                                                  | OS → Workspaces                                     |
 | Work project       | A ledger of Work Items with one owner, one brief and a goal. It is either a standing area of work with no end date or an engagement with a target date, archived when it ends. Projects group Work Items; they do not hold files. | OS → Work → Planned → Projects, then a project page |
 | Work control plane | The control plane around projects: epics, health, approvals, requests, admission and capacity.                                                                                                                                    | OS → Work → Needs you, In progress and Planned      |
-| A factory          | A recurring lane owned by a tedi: a Work project and goal, a skill, a schedule, a Workspace and a durable result.                                                                                                                 | All of the above, per initiative                    |
+| A factory          | A scheduled job a tedi runs: a Work project and goal, a skill, a schedule, a Workspace and a durable result.                                                                                                                      | All of the above, per initiative                    |
 
 ## Workspace: where the results live
 

@@ -1554,7 +1554,7 @@ The user-level setup installs lifecycle hooks without the lane permission hook.
 
 Before ACP creation and every resumed launch, `.devin/` and `.claude/` must
 match HEAD with no untracked or ignored additions. Executable project hooks are
-rejected even when committed; use the generated lane hooks. Verification disables
+rejected even when committed; use the hooks the runner generates. Verification disables
 Git fsmonitor and text conversion helpers. Inspect and remove unexpected changes
 before retrying.
 Conversation exports matching `*.devin.atif.json` are ignored by Git.

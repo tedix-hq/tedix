@@ -20,7 +20,7 @@ check every day. Start by choosing the result, owner, cadence, Workspace and
 Output. Then follow one loop: **goal -> dry run -> create -> proof run -> daily
 health -> tune**.
 
-A factory is a recurring lane owned by a tedi. It includes a Work project and
+A factory is a scheduled job that a tedi runs. It includes a Work project and
 goal, a skill, a schedule, a Workspace and a durable result. These are
 separate facts: a factory can be configured but not active, active but not yet
 run, or completed without delivering a useful result.
@@ -216,10 +216,10 @@ returned skill ID.
 | Trap                  | Current fix status                                                                                                                     |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | Scheduled-skill gates | Enforced. The owner and active skill must remain eligible for the schedule to fire. Creation can intentionally return a draft.         |
-| Lane pattern          | Fixed in `create_factory`. The report lane uses one owner turn, polls pending work, deduplicates writes and posts one scorecard.       |
+| Run pattern           | Fixed in `create_factory`. A report factory run uses one owner turn, polls pending work, deduplicates writes and posts one scorecard.  |
 | Cron TTL              | Mitigated. In-chat tedi cron jobs expire; factory skill schedules do not. Use `create_factory` for persistent recurring work.          |
-| 180-second call cap   | Mitigated, still sharp. One tool bridge call can stop at 180 seconds. The generated lane accepts a pending owner turn and polls later. |
-| Egress                | Enforced. Report lanes have no ambient network. Use declared tools. GitHub or workstation work also needs an admitted Work Item.       |
+| 180-second call cap   | Mitigated, still sharp. One tool bridge call can stop at 180 seconds. The factory run accepts a pending owner turn and polls later.    |
+| Egress                | Enforced. Report factories have no ambient network. Use declared tools. GitHub or workstation work also needs an admitted Work Item.   |
 | Owner tedi            | Fixed. Owners resolve by ID, slug or unambiguous name and remain checked at dispatch. Verify the returned owner before proving a run.  |
 | Slug reuse            | Partly fixed, still sharp. A reused factory slug does not update settings. Archive and recreate, then use the newly returned skill ID. |
 
