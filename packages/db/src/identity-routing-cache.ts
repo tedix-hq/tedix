@@ -23,6 +23,7 @@ const bindings = new WeakMap<
 		kv: IdentityRoutingKv;
 		ledger: DbQueryClient;
 		readAllowedUntil: Map<string, number>;
+		requestStorageReads: Map<string, Promise<number>>;
 		filling: Set<string>;
 	}
 >();
@@ -69,7 +70,13 @@ export function configureIdentityRoutingCache(
 		filling = new Set();
 		cacheFills.set(kv, filling);
 	}
-	bindings.set(db, { kv, ledger, readAllowedUntil, filling });
+	bindings.set(db, {
+		kv,
+		ledger,
+		readAllowedUntil,
+		requestStorageReads: new Map(),
+		filling,
+	});
 }
 
 export function identityRoutingCacheConfigured(db: DbQueryClient) {
@@ -77,14 +84,12 @@ export function identityRoutingCacheConfigured(db: DbQueryClient) {
 }
 
 /** Applies only to KV reads. The purge's six-minute KV grace outlasts this TTL. */
-async function storageReadDeadline(
+async function refreshStorageReadDeadline(
 	ledger: DbQueryClient,
 	readAllowedUntil: Map<string, number>,
 	owner: string,
 ) {
 	const now = Date.now();
-	const cached = readAllowedUntil.get(owner);
-	if (cached === 0 || (cached !== undefined && cached > now)) return cached;
 
 	// Anchor freshness before the primary query so a delayed result cannot
 	// extend the time during which a pre-fence observation can be reused.
@@ -110,7 +115,8 @@ export async function readIdentityRoutingValue<T>(
 ): Promise<T> {
 	const binding = bindings.get(db);
 	if (!binding) return load();
-	const { kv, ledger, readAllowedUntil, filling } = binding;
+	const { kv, ledger, readAllowedUntil, requestStorageReads, filling } =
+		binding;
 	const snapshot = snapshots.getStore();
 	const version =
 		snapshot?.db === db
@@ -144,9 +150,21 @@ export async function readIdentityRoutingValue<T>(
 				(valueExpiresAt?.(entry.value) ?? Infinity) > Date.now()
 			) {
 				const deadlines = await Promise.all(
-					entry.owners.map((owner) =>
-						storageReadDeadline(ledger, readAllowedUntil, owner),
-					),
+					entry.owners.map((owner) => {
+						const cached = readAllowedUntil.get(owner);
+						if (cached === 0 || (cached !== undefined && cached > Date.now()))
+							return cached;
+						let read = requestStorageReads.get(owner);
+						if (!read) {
+							read = refreshStorageReadDeadline(
+								ledger,
+								readAllowedUntil,
+								owner,
+							);
+							requestStorageReads.set(owner, read);
+						}
+						return read;
+					}),
 				);
 				const now = Date.now();
 				if (

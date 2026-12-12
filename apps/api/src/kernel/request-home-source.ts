@@ -238,6 +238,14 @@ export async function reconcileHomeKernelRequest(
 	) {
 		// Execution settlement can precede the ordinary child reply.
 		// Wait for that durable reply without spending the target-probe retry budget.
+		if (
+			run.status !== "completed" ||
+			run.conversationId !== row.conversationId ||
+			!run.outputMessageId
+		) {
+			await project();
+			return row;
+		}
 		try {
 			await kernelReconcileRead(() => reader.readHomeResponse!());
 		} catch (error) {
@@ -417,6 +425,7 @@ async function reconcileDueRequests(
 			limit: 20,
 		}),
 	);
+	if (sources.length === 0) return 0;
 	const rows = sources.map(({ request }) => request);
 	const sourcesByRequest = new Map(
 		sources.map((source) => [source.request.id, source]),

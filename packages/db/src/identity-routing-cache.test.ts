@@ -237,6 +237,18 @@ it("reuses primary storage reads briefly and rejects KV hits once the purge fenc
 	expect(ledgerPrepare).not.toHaveBeenCalled();
 	expect(load).not.toHaveBeenCalled();
 
+	vi.setSystemTime(Date.now() + 16_000);
+	const requestDb = newCoreClient();
+	configureIdentityRoutingCache(requestDb, kv, newLedgerClient());
+	const readInRequest = () =>
+		readIdentityRoutingValue(requestDb, ["organization-id", "org-one"], load);
+	await Promise.all([readInRequest(), readInRequest()]);
+	expect(
+		ledgerPrepare.mock.calls.filter(([sql]) =>
+			sql.includes('from "organization_storage_deletions"'),
+		),
+	).toHaveLength(1);
+
 	await beginOrganizationStorageDeletion(ledger, "org-one");
 	// KV can still contain the old entry while a purge waits out its grace period.
 	expect(entries.size).toBe(1);

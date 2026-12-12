@@ -47,10 +47,13 @@ vi.mock("../rpc/routers/kernel/conversation-index", () => ({
 	applyKernelConversationEvent: async () => {},
 }));
 const now = "2026-10-17T10:00:00.000Z";
-async function fixture(revisionId = "revision-one") {
+async function fixture(revisionId = "revision-one", replyOnly = false) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	workspaceOutputFixture(sqlite, { coreSchemaExists: true });
-	const db = createDbClient(createD1Facade(sqlite));
+	const prepare = vi.fn((sql: string) => sqlite.prepare(sql));
+	const db = createDbClient(
+		createD1Facade({ prepare, exec: (sql) => sqlite.exec(sql) }),
+	);
 	const context = {
 		db,
 		env: {},
@@ -105,13 +108,15 @@ async function fixture(revisionId = "revision-one") {
 		organizationId: "org-example",
 		runId: "run-one",
 		conversationId: "home-one",
-		checks: [
-			{
-				kind: "os_output_revision",
-				outputId: "output-one",
-				revisionId: "revision-one",
-			},
-		],
+		checks: replyOnly
+			? [{ kind: "home_response" }]
+			: [
+					{
+						kind: "os_output_revision",
+						outputId: "output-one",
+						revisionId: "revision-one",
+					},
+				],
 	});
 	await db.insert(kernelRuntimeRuns).values({
 		id: "run-one",
@@ -146,9 +151,41 @@ async function fixture(revisionId = "revision-one") {
 		heartbeatAt: now,
 		finishedAt: now,
 	});
-	return { context, db };
+	return { context, db, prepare };
 }
 describe("Home request source adapter", () => {
+	it("waits for the Home output pointer before probing and acknowledges the later reply", async () => {
+		const { context, db, prepare } = await fixture(undefined, true);
+		const row = (await getHomeKernelRequest(db, "org-example", "run-one"))!;
+		const policy = (await readKernelRequestPolicy(context, "org-example"))!;
+		prepare.mockClear();
+		const waiting = await reconcileHomeKernelRequest(context, row, policy);
+		expect(waiting.snapshot.state).toBe("running");
+		expect(waiting.nextDueAt).not.toBeNull();
+		expect(
+			prepare.mock.calls.some(([sql]) =>
+				sql.includes('from "organization_members"'),
+			),
+		).toBe(false);
+
+		await db.update(kernelRuntimeRuns).set({ outputMessageId: "answer-one" });
+		await db.insert(kernelRuntimeEvents).values({
+			id: "reply-one",
+			organizationId: "org-example",
+			conversationId: "home-one",
+			runId: "run-one",
+			messageId: "answer-one",
+			kind: "message.completed",
+			payload: { role: "assistant", content: "Here is the draft." },
+			runtimeBackend: "custom",
+			createdAt: now,
+		});
+		const final = await reconcileHomeKernelRequest(context, waiting, policy);
+		expect(final.snapshot).toMatchObject({
+			state: "learned",
+			delivery: { status: "acknowledged", receiptRef: "reply-one" },
+		});
+	});
 	it("carries a real durable source through canonical Work, target readback and acknowledged report", async () => {
 		const { context, db } = await fixture();
 		const row = (await getHomeKernelRequest(db, "org-example", "run-one"))!;
