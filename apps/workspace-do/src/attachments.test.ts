@@ -126,7 +126,6 @@ test("inline budget counts UTF-8 bytes across files and deduplicates references"
 	}));
 	const reads: string[] = [];
 	const data = {
-		listOutputs: async () => outputs,
 		getOutput: async (id: string) => {
 			reads.push(id);
 			return outputs.find((output) => output.id === id) ?? null;
@@ -175,9 +174,6 @@ test("a chat upload supplies its private text without becoming a workspace outpu
 		mimeValidated: true,
 	};
 	const data = {
-		listOutputs: () => {
-			throw new Error("No shared workspace file should be read");
-		},
 		readFileText: async (file: { resourceId: string; chatOnly?: true }) => {
 			expect(file).toEqual({ workspaceId, resourceId, chatOnly: true });
 			return { status: "text", text: "note" };
@@ -229,7 +225,6 @@ function attach(
 	texts: Record<string, WorkspaceFileText>,
 ) {
 	const data = {
-		listOutputs: async () => outputs,
 		getOutput: async (id: string) =>
 			outputs.find((output) => output.id === id) ?? null,
 		readFileText: async (file: { resourceId: string }) =>

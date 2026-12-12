@@ -230,13 +230,6 @@ export async function resolveAttachments(
 	const requested = AttachmentsSchema.parse(input ?? []);
 	const images: WorkspaceImageAttachment[] = [];
 	if (requested.length === 0) return { attachments: [], context: "", images };
-	const visible = new Set(
-		requested.some((file) => !file.chatOnly)
-			? (await data.listOutputs({ status: "active" })).map(
-					(output) => output.id,
-				)
-			: [],
-	);
 	const attachments: WorkspaceChatAttachment[] = [];
 	const contents: string[] = [];
 	let bytes = 0;
@@ -249,9 +242,7 @@ export async function resolveAttachments(
 		const upload = chatOnly ? await readChatUpload?.(outputId) : null;
 		const output = chatOnly
 			? upload && chatAttachmentOutput(upload)
-			: visible.has(outputId)
-				? await data.getOutput(outputId)
-				: null;
+			: await data.getOutput(outputId);
 		if (!output?.content || !output.revisionId || output.status !== "active")
 			throw new Error(
 				"An attachment is unavailable to this workspace. Remove it and try again.",
