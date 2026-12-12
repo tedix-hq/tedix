@@ -1,5 +1,9 @@
 import { serializeException } from "@tedix/worker-kit/logger";
 
+export function canceledChatRunMessage(runId: string): string {
+	return `Chat inference denied for canceled or stopped run: ${runId}`;
+}
+
 /** Recheck cancellation immediately before inference, including delayed recovery.
  * This intentionally does not inspect remaining budget: fresh admission may
  * have reserved the last available tokens. Storage/RPC failures propagate.
@@ -10,9 +14,7 @@ export async function assertTediChatNotCanceled(
 ): Promise<void> {
 	if (!runId?.trim()) throw new Error("Chat inference requires a run identity");
 	if (await isCanceled(runId)) {
-		throw new Error(
-			`Chat inference denied for canceled or stopped run: ${runId}`,
-		);
+		throw new Error(canceledChatRunMessage(runId));
 	}
 }
 

@@ -61,7 +61,7 @@ import {
 	conversationCompactionSettings,
 	summarizeContextEntries,
 } from "./pi-compaction";
-import { admitTediNativeRecovery } from "./pi-recovery";
+import { admitTediNativeRecovery, canceledChatRunMessage } from "./pi-recovery";
 import { invalidateReadEvidence } from "./read-evidence";
 import { PiAgent, PiImageBridge } from "./pi-agent";
 import type { PiApplicationProjection, PiContext } from "./pi-types";
@@ -1916,10 +1916,14 @@ export class ConversationFacet extends PiAgent<
 		} catch (error) {
 			// A sealed failure stays pending and already failed its own run. Only a
 			// re-drive of that submission re-reads it; a later turn replaces it.
+			// A canceled run is never recovered, so a later turn replaces it too.
 			if (
 				pending.submissionId === submissionId ||
 				!(error instanceof Error) ||
-				!error.message.startsWith(MODEL_TURN_FAILED_PREFIX)
+				!(
+					error.message.startsWith(MODEL_TURN_FAILED_PREFIX) ||
+					error.message === canceledChatRunMessage(pending.configuration.runId)
+				)
 			)
 				throw error;
 		}

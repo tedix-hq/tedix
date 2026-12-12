@@ -394,6 +394,18 @@ describe("native Pi provider and durable storage", () => {
 		expect(await later.rejectedTurn("failed-earlier")).toBe(failure);
 		expect((await inspect(later, "later")).requests).toHaveLength(requests);
 	});
+	it("runs a later turn after the pending submission's run was canceled", async () => {
+		const name = crypto.randomUUID();
+		const agent = await fixture(name);
+		await agent.beginHeldTurn("canceled-earlier");
+		await abortAllDurableObjects();
+		const later = await fixture(name);
+		await later.cancelRun("canceled-earlier");
+		expect((await later.turn("later")).result.assistantText).toBe("completed");
+		expect((await later.turn("after-later")).result.assistantText).toBe(
+			"completed",
+		);
+	});
 	it("fences a pending run ownership mismatch without inference or durable mutation", async () => {
 		const agent = await fixture(crypto.randomUUID());
 		const receipt = await agent.turn("settled-receipt");
