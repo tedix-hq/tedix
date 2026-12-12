@@ -1216,21 +1216,18 @@ export async function executeMcpTransport(
 		const resultRecord = rpcResult.result as
 			| Record<string, unknown>
 			| undefined;
-		const hasStructuredContent = resultRecord?.structuredContent != null;
+		const hasStructuredContent = resultRecord?.structuredContent !== undefined;
 		const normalizedResult = unwrapCallToolResult(
 			rpcResult.result,
 			mcpToolName,
 		);
 
 		let data: unknown;
-		if (hasStructuredContent) {
-			// Upstream structuredContent is the schema-validated tool payload.
-			// Keep explanatory text in MCP content, not mixed into the JSON object.
-			data = normalizedResult;
-		} else if (
-			textParts.length > 0 &&
-			content.every((part) => part.type === "text") &&
-			typeof normalizedResult !== "string"
+		if (
+			hasStructuredContent ||
+			(textParts.length > 0 &&
+				content.every((part) => part.type === "text") &&
+				typeof normalizedResult !== "string")
 		) {
 			data = normalizedResult;
 		} else {

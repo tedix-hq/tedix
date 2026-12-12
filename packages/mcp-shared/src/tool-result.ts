@@ -1,21 +1,6 @@
 /**
- * Shared `tools/call` result unwrapping — THE single normalization pipeline
- * for every Tedix surface that hand-parses MCP tool results (skill-runtime's
- * env.MCP bridge and tedi-codemode-core's generated connector fns). The two
- * surfaces previously carried divergent copies, which produced the
- * codemode-vs-skill-runtime shape-mismatch class: the same tool returned a
- * DIFFERENT value depending on which surface called it.
- *
- * Layering (outermost first):
- *   1. `unwrapJsonRpcToolResult(text, toolName)` — raw JSON-RPC response body
- *      → protocol-error throw → CallToolResult unwrap (2).
- *   2. `unwrapCallToolResult(result, toolName)` — parsed CallToolResult →
- *      `toolResult` passthrough → input_required throw → isError throw →
- *      structuredContent preference → all-text content join + JSON parse.
- *   3. `stripCodeModeExecutionEnvelope(value)` — the aggregate `code` tool's
- *      `{ executionId, result }` wrapper → inner result. Applied ONLY by
- *      Code Mode call paths: a native tool may legitimately return a value
- *      with those keys, so this is never part of the generic pipeline.
+ * Shared MCP result decoding for the gateway, skills and Code Mode.
+ * Only Code Mode callers strip the execution envelope after decoding.
  */
 
 import { readInputRequiredResult } from "./protocol";
@@ -176,17 +161,9 @@ function joinedTextContent(
 }
 
 /**
- * Parsed CallToolResult → plain value. Union of the two prior copies'
- * behaviors, converging on the stricter/upstream-mirroring semantics:
- *   - `toolResult` key passes through verbatim (upstream codemode mirror);
- *   - `input_required` ALWAYS throws (previously missing from the codemode
- *     copy — a halted approval flowed through as prose);
- *   - `isError` ALWAYS throws with all text parts joined (previously the
- *     skill-runtime copy threw only when the FIRST part was text);
- *   - `structuredContent` wins when non-null;
- *   - all-text content joins with "\n" and JSON-parses when possible
- *     (previously the skill-runtime copy read only content[0]);
- *   - non-text content arrays return as-is (media parts stay structured).
+ * Check for halted or failed calls before accepting any payload, including
+ * the Code Mode toolResult wrapper. Every JSON value, including null, is
+ * valid structured content. Only fall back to text or media when absent.
  */
 export function unwrapCallToolResult(
 	result: unknown,
@@ -194,7 +171,6 @@ export function unwrapCallToolResult(
 ): unknown {
 	if (!result || typeof result !== "object") return result;
 	const record = result as Record<string, unknown>;
-	if ("toolResult" in record) return record.toolResult;
 	if (readInputRequiredResult(record)) {
 		throw new McpInputRequiredError(toolName);
 	}
@@ -213,7 +189,8 @@ export function unwrapCallToolResult(
 		const message = content ? joinedTextContent(content) : null;
 		throw new McpToolError(message ?? "Tool call failed", record._meta);
 	}
-	if (record.structuredContent != null) return record.structuredContent;
+	if (record.structuredContent !== undefined) return record.structuredContent;
+	if ("toolResult" in record) return record.toolResult;
 	if (content && content.length > 0) {
 		const text = joinedTextContent(content);
 		if (text !== null && content.every((c) => c?.type === "text")) {
@@ -237,31 +214,26 @@ export function unwrapJsonRpcToolResult(
 	text: string,
 	toolName: string,
 ): unknown {
+	let parsed: {
+		result?: unknown;
+		error?: { code?: number; message?: string };
+	} | null;
 	try {
-		const parsed = JSON.parse(text) as {
-			result?: unknown;
-			error?: { code?: number; message?: string };
-		};
-		if (parsed.error) {
-			throw new Error(
-				`MCP tool error ${parsed.error.code ?? "unknown"}: ${
-					parsed.error.message ?? "unknown"
-				}`,
-			);
-		}
-		const result = parsed.result !== undefined ? parsed.result : parsed;
-		return unwrapCallToolResult(result, toolName);
-	} catch (err) {
-		if (
-			err instanceof McpInputRequiredError ||
-			err instanceof McpConnectionRequiredError
-		)
-			throw err;
-		if (err instanceof Error && err.message.startsWith("MCP tool error")) {
-			throw err;
-		}
+		parsed = JSON.parse(text);
+	} catch {
 		return text;
 	}
+	if (parsed?.error) {
+		throw new Error(
+			`MCP tool error ${parsed.error.code ?? "unknown"}: ${
+				parsed.error.message ?? "unknown"
+			}`,
+		);
+	}
+	return unwrapCallToolResult(
+		parsed?.result !== undefined ? parsed.result : parsed,
+		toolName,
+	);
 }
 
 /**
