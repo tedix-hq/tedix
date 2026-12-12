@@ -945,9 +945,11 @@ let appSignIn: AppSignIn = {
 	email: "",
 	waiting: false,
 };
+let signInRead = 0;
 async function readAppSignIn(): Promise<void> {
 	const view = os;
 	if (!view || view.webContents.isDestroyed()) return;
+	const read = ++signInRead;
 	const next = { ...appSignIn };
 	try {
 		// Only a Tedix OS page can ask; on any other page the last answer stays.
@@ -967,11 +969,19 @@ async function readAppSignIn(): Promise<void> {
 			next.state = "in";
 			next.email = String(answer.user?.email ?? "");
 			next.name = String(answer.user?.name ?? "");
-		} else if (!answer.renewalRequired && answer.status < 500)
+		} else if (
+			answer.authenticated === false &&
+			!answer.renewalRequired &&
+			answer.status < 500
+		) {
 			next.state = "out";
+			next.email = next.name = "";
+		}
 	} catch {
 		/* Offline or Tedix OS did not answer: keep what was known. */
 	}
+	// A slow response from the login page can arrive after the signed-in page.
+	if (read !== signInRead || view.webContents.isDestroyed()) return;
 	// Tedix OS waits to be opened: nobody signed in to this app since the
 	// setup or since Tedix on this Mac was chosen.
 	if (osPageOnShow && next.state === "unknown") next.state = "out";

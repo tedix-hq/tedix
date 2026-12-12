@@ -353,8 +353,11 @@ function screenFor(id: StepId, now: PanelState): Screen {
 
 	if (id === "welcome") {
 		const signIn = {
-			title: "Sign in",
-			sub: "Use Tedix with your own account.",
+			title: app.state === "in" ? "Connect apps" : "Sign in",
+			sub:
+				app.state === "in"
+					? "Choose which apps to use with Tedix Cloud."
+					: "Use Tedix Cloud with your team. You’ll need an invitation.",
 			click: () => {
 				go(app.state === "in" ? "tools" : "mac");
 				if (app.state !== "in") act("app-sign-in");
@@ -364,13 +367,21 @@ function screenFor(id: StepId, now: PanelState): Screen {
 			headline: "Welcome to Tedix",
 			centre: {
 				mark: appIcon(),
-				lines: [],
+				lines: now.app.localWorkspace
+					? []
+					: [
+							el(
+								"p",
+								"",
+								"This copy doesn’t include the local workspace. Sign in to use Tedix Cloud or install the full Mac app to work without an account.",
+							),
+						],
 				choices: now.app.localWorkspace
 					? [
 							signIn,
 							{
 								title: "On this Mac",
-								sub: "No account needed. Use models and agent apps on this Mac.",
+								sub: "Keep tasks in a folder. No Tedix account or AI subscription needed.",
 								click: () => {
 									void tedixShell.action("check-local-models");
 									go("local");
@@ -670,9 +681,10 @@ foot.append(
 function draw(): void {
 	const now = state;
 	if (!now) return;
-	current ??= now.setup.app.state === "in" ? "tools" : "welcome";
-	// Back from the browser signed in: straight on to the apps.
-	if (current === "mac" && now.setup.app.state === "in") current = "tools";
+	const signedIn = now.setup.app.state === "in";
+	current ??= signedIn ? "tools" : now.setup.app.waiting ? "mac" : "welcome";
+	if (current === "mac" || current === "tools")
+		current = signedIn ? "tools" : "mac";
 	const id = current;
 	const view = screenFor(id, now);
 	const same = drawn === id;
@@ -732,6 +744,8 @@ function draw(): void {
 	const at = position(id);
 	backButton.hidden = at === 0;
 	dashes.forEach((dash, index) => {
+		dash.hidden = id === "local" || (signedIn && STEPS[index]?.[0] === "mac");
+		dash.disabled = !signedIn && STEPS[index]?.[0] === "tools";
 		if (index === at) dash.setAttribute("aria-current", "step");
 		else dash.removeAttribute("aria-current");
 	});
@@ -770,9 +784,18 @@ document.addEventListener("keydown", (event) => {
 });
 
 const receive = (incoming: PanelState) => {
+	// A browser link can relaunch Tedix at Welcome before sign-in finishes.
+	if (
+		current === "welcome" &&
+		state?.setup.app.state !== "in" &&
+		incoming.setup.app.state === "in"
+	)
+		current = "tools";
 	state = incoming;
 	draw();
 };
 onButtonsChange(() => keepFocus(draw));
 tedixShell.onState(receive);
-void tedixShell.state().then(receive);
+void tedixShell.state().then((initial) => {
+	if (!state) receive(initial);
+});
