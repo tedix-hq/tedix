@@ -13,6 +13,7 @@
  */
 
 import { descopeFetch } from "./descope-fetch";
+import { decodeTokenUnsafe } from "./jwt";
 import { DESCOPE_DEFAULT_BASE_URL } from "./types";
 
 export interface DescopeAccessKeyExchangeConfig {
@@ -30,7 +31,6 @@ interface CachedToken {
 
 const DEFAULT_BASE_URL = DESCOPE_DEFAULT_BASE_URL;
 const DEFAULT_TIMEOUT_MS = 10_000;
-const DEFAULT_TTL_MS = 15 * 60 * 1000;
 const REFRESH_MARGIN = 0.8;
 
 /**
@@ -103,50 +103,33 @@ export class DescopeAccessKeyExchange {
 		);
 
 		if (!response.ok) {
-			const text = await response.text().catch(() => "");
+			await response.body?.cancel().catch(() => {});
 			throw new AccessKeyExchangeError(
-				`Descope access key exchange failed (${response.status}): ${text.slice(0, 500)}`,
+				`Descope access key exchange failed (${response.status})`,
 				response.status,
 			);
 		}
 
-		const data = (await response.json()) as {
-			sessionJwt?: string;
-			keyId?: string;
-		};
-
-		if (!data.sessionJwt) {
+		const data = (await response.json().catch(() => null)) as {
+			sessionJwt?: unknown;
+		} | null;
+		const jwt = data?.sessionJwt;
+		if (typeof jwt !== "string" || !jwt) {
 			throw new AccessKeyExchangeError(
 				"Descope exchange response missing sessionJwt",
 			);
 		}
 
-		const exp = parseJwtExp(data.sessionJwt);
+		// Expiry only bounds reuse. The receiving API verifies the token.
+		const exp = decodeTokenUnsafe(jwt)?.exp;
 		const now = Date.now();
-		const ttlMs = exp > 0 ? exp * 1000 - now : DEFAULT_TTL_MS;
-		const expiresAt = now + ttlMs * REFRESH_MARGIN;
-
-		this.cached = { jwt: data.sessionJwt, expiresAt };
-		return data.sessionJwt;
-	}
-}
-
-export function parseJwtExp(jwt: string): number {
-	try {
-		const parts = jwt.split(".");
-		if (parts.length !== 3) return 0;
-		const encoded = parts[1];
-		if (!encoded) return 0;
-		const payload = JSON.parse(
-			atob(
-				encoded
-					.replace(/-/g, "+")
-					.replace(/_/g, "/")
-					.padEnd(Math.ceil(encoded.length / 4) * 4, "="),
-			),
-		) as { exp?: unknown };
-		return typeof payload.exp === "number" ? payload.exp : 0;
-	} catch {
-		return 0;
+		const ttlMs = typeof exp === "number" ? exp * 1000 - now : 0;
+		if (!Number.isFinite(ttlMs) || ttlMs <= 0) {
+			throw new AccessKeyExchangeError(
+				"Descope exchange returned a session without a valid future expiry",
+			);
+		}
+		this.cached = { jwt, expiresAt: now + ttlMs * REFRESH_MARGIN };
+		return jwt;
 	}
 }
