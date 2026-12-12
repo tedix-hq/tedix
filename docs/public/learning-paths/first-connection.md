@@ -4,8 +4,8 @@ sidebar:
 title: "First connection to Tedix Cloud"
 topic: "Learning paths"
 resource_type: tutorial
-description: "Make a first Tedix Cloud connection: install the CLI, connect an invited organization, and verify a read-only live gateway call."
-summary: "A first Cloud connection with expected output and symptom-led recovery"
+description: "Sign in to Tedix Cloud on a Mac or connect the CLI and check which organizations it can reach."
+summary: "Choose the Mac or terminal setup and verify your connection"
 read_when:
   - Connecting this computer to Tedix Cloud for the first time
   - Checking that the CLI targets the intended organization
@@ -15,48 +15,28 @@ visibility: public
 
 # First connection to Tedix Cloud
 
-This tutorial connects the Tedix CLI on one computer to an invited Tedix Cloud
-organization. You finish with a saved CLI profile and a successful read-only
-call to that organization's live MCP gateway. It does not run a tedi, call a
-model, or change organization data. This is the CLI route; if you are not a
-developer, [use Tedix in ChatGPT, Codex and Claude](./first-plugin.md) instead.
+If you want to use Tedix in a chat, [connect ChatGPT, Codex or Claude](./first-plugin.md).
+To set up your computer, choose the Mac app or follow the terminal steps
+below. You only need one path.
 
 ## On a Mac: use the Tedix app, no terminal
 
-The Tedix app for Mac does the steps on this page for you.
+1. [Download and install Tedix](../desktop-app.md#download) for your Mac.
+2. Open **Tedix** from Applications and choose **Sign in**. Complete the
+   browser sign-in yourself, then return to the app.
+3. Connect the apps you want or choose **Continue** to skip this step.
+   Open **Check this Mac** from the Tedix menu to check your sign-in.
+   You can [connect agents later](../desktop-app.md#use-tedix-cloud).
 
-1. Sign in to your organization in a browser, open the account menu and choose
-   **Set up this computer**.
-2. Choose **Download the Tedix app for Mac**, open the downloaded file, move
-   Tedix to Applications and open it. The app is not yet signed by Apple, so
-   the first time macOS asks you to confirm: go to **System Settings → Privacy
-   & Security** and choose **Open Anyway**.
-3. Sign in, then choose **Set up this Mac**. The app includes the `tedix`
-   command-line tool, so there is nothing else to install. It signs you in on
-   this Mac, finds Claude Code, Codex, Devin and OpenCode, adds the Tedix
-   plugin to each, and lets Tedix run tasks on this Mac. A window shows each
-   step before it runs.
-
-**Expected result:** **Set up this computer** is ticked under **Get started**
-in Tedix. On Linux, or if you prefer a terminal, continue below.
-
-[Release status](../release-status.md) says who can use Tedix Cloud today. To
-evaluate the local product without a Cloud account, follow [Getting started
-locally](../getting-started.md).
+You can stop here. To explore without a Cloud invitation, choose
+[On this Mac](../desktop-app.md#work-on-a-folder-on-this-mac) instead.
 
 ## Before you start
 
-You need:
-
-- Tedix Cloud beta access: membership in an organization, or approval to
-  create your own. Tedix Cloud is an invited beta; to request access, use the
-  [contact page](https://tedix.dev/contact/);
-- a browser in which you can sign in and approve the requested access; and
-- a computer supported by the [Tedix CLI](../cli.md#supported-platforms).
-
-Ask an organization administrator for its slug if you want to target it
-directly. Never ask another person to send you a password, browser cookie, OAuth
-grant, or API key.
+The terminal steps below check your connection without starting an AI task.
+You need a [supported computer](../cli.md#supported-platforms), a browser
+and membership in a Tedix Cloud organization or approval to create one.
+[Request access](https://tedix.dev/contact/) if you need an invitation.
 
 ## 1. Install the CLI
 
@@ -80,74 +60,61 @@ the instructions and limits in the [CLI reference](../cli.md#supported-platforms
 
 ## 2. Sign in and choose the organization
 
-Run:
+In your own terminal, run the following command and complete the browser
+sign-in yourself. Never share a password, token or browser cookie.
 
 ```bash
 tedix login
 ```
 
-The CLI opens the Tedix consent screen in your browser. Sign in, then use the
-organization picker to select one or more organizations you belong to and
-review the requested permissions. Complete the browser sign-in and consent
-yourself. If you already know the intended organization slug, target it
-directly:
+Choose the [permissions you need](./first-plugin.md#2-sign-in-and-choose-your-organization).
+For a first read, choose **Read only**. Select your organizations, review
+the request and choose **Authorize**.
 
-```bash
-tedix login ORG_SLUG
-```
+The CLI prints the granted permissions, saved workspace name and gateway
+address. A **CLI workspace** is a connection profile on this computer.
+One Tedix Connect profile can cover several organizations. A workspace in
+Tedix OS is where you keep chats, files and apps.
 
-Replace `ORG_SLUG` with the real slug. The targeted command opens the same
-screen with that organization preselected in the picker; you can still select
-others. Each selected organization becomes its own saved CLI profile with its
-own tenant-bound login; there is no single login that spans organizations.
-After authorization, the terminal prints the granted scopes and the saved CLI
-workspace name and gateway URL. The CLI stores the OAuth grant under `~/.tedix`;
-it does not print the token. Logging in later from another computer or agent
-host keeps its own grant and does not disturb this login.
+If you need a direct connection to an organization's own gateway, use
+`tedix login ORG_SLUG` instead. Replace `ORG_SLUG` with the short name
+your organization uses. Direct connections have separate profiles.
 
 ## 3. Verify the saved CLI profile
 
-Check the profile before sending any work:
+Run `tedix workspaces` to see saved profiles. Replace `CLI_PROFILE` below
+with the name printed at sign-in.
 
 ```bash
-tedix auth status
-```
-
-**Expected result:** the output shows the intended CLI `workspace`, `MCP URL`,
-and `selected source: stored-login`. It also reports the granted scopes without
-printing the credential. Here, **CLI workspace** means the saved connection
-profile on this computer; it is separate from a Workspace inside Tedix OS.
-
-If you authorized more than one organization, list the saved profiles and
-inspect the one you intend to use:
-
-```bash
-tedix workspaces
 tedix -w CLI_PROFILE auth status
+tedix -w CLI_PROFILE orgs
 ```
 
-Replace `CLI_PROFILE` with the saved name printed by login or `tedix workspaces`.
+Check the workspace, MCP URL and granted permissions in the first command's
+output. For this sign-in, expect `selected source: stored-login`. The second
+command lists your memberships. Look for a check mark and the profile name
+beside your intended organization. Membership alone does not mean you
+authorized that profile to use it.
 
 ## 4. Make one read-only live call
 
-List the capability namespaces exposed by the selected organization's gateway:
+For a Connect profile, replace `ORG_SLUG` with the short name beside the
+check mark. Use `-w` to choose the saved profile and `--organization` to
+choose the organization for this command. For a direct profile, omit
+`--organization ORG_SLUG`.
 
 ```bash
-tedix -w CLI_PROFILE code \
-  'async () => { const namespaces = await discover.list_namespaces(); const names = Object.keys(namespaces); return { count: names.length, sample: names.slice(0, 5) }; }'
+tedix -w CLI_PROFILE --organization ORG_SLUG code \
+  'async () => {
+    const groups = await discover.list_namespaces({ countsOnly: true });
+    const names = Object.keys(groups);
+    return { count: names.length, sample: names.slice(0, 5) };
+  }'
 ```
 
-**Expected result:** the command returns a positive `count` and a `sample` of up
-to five namespace names. This short result proves that the saved login can
-reach the live gateway without listing every capability. It
-creates no Home run and does not call an application tool.
-
-You are connected when all three conditions hold:
-
-1. `tedix --version` succeeds;
-2. `tedix -w CLI_PROFILE auth status` names the intended profile and gateway and
-   reports `selected source: stored-login`; and
-3. the live namespace check returns a positive `count` and a short `sample`.
+Look for a positive `count` and up to five tool groups in `sample`. This
+checks that the gateway answers. Each tool still checks your permissions
+when you use it.
 
 ## If it does not work
 
@@ -160,22 +127,21 @@ still fails, follow the [CLI PATH recovery](../cli.md#troubleshooting).
 
 ### The organization is missing in the browser
 
-Cloud admission and membership are separate. Ask the inviter to confirm your
-membership. If you have no Cloud access yet, request it through the [contact
-page](https://tedix.dev/contact/) and wait for beta admission, then run
-`tedix login` again. You cannot
-repair missing organization access with a token from another person.
+Ask the person who invited you to confirm your membership. If you still
+need Cloud access, [request an invitation](https://tedix.dev/contact/).
+After approval, repeat the sign-in with your own account.
 
 ### `auth status` names the wrong profile or gateway
 
 Stop before sending work. Run `tedix workspaces`, then inspect the intended
 profile with `tedix -w CLI_PROFILE auth status`. If it has no correct stored
-login, run `tedix login ORG_SLUG` and check again.
+login, repeat [sign-in](#2-sign-in-and-choose-the-organization) and check again.
 
 ### `selected source` is `none`
 
-The selected profile has no usable saved login. Run `tedix login ORG_SLUG`,
-complete the browser flow, and repeat the status check.
+The selected profile has no usable saved login. Repeat the
+[sign-in steps](#2-sign-in-and-choose-the-organization), then check the
+profile again.
 
 ### The live call returns an authorization or connection error
 

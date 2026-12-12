@@ -4,8 +4,8 @@ sidebar:
 title: "Use Tedix in ChatGPT, Codex and Claude"
 topic: "Learning paths"
 resource_type: tutorial
-description: "Add Tedix to Claude, Claude Code, Codex or the ChatGPT desktop app, sign in to your organization, and ask for your first Work in five minutes."
-summary: "A first Tedix plugin setup in each supported host with expected results and symptom-led recovery"
+description: "Connect a chat or coding app to Tedix Cloud, choose what it can do and check the connection."
+summary: "Connect an app, choose permissions and verify your account and organization"
 read_when:
   - Using Tedix from ChatGPT, Codex, Claude or Claude Code for the first time
   - Choosing which host to connect to Tedix
@@ -15,28 +15,18 @@ visibility: public
 
 # Use Tedix in ChatGPT, Codex and Claude
 
-You already talk to an AI assistant every day. This tutorial adds your Tedix
-organization to that assistant, so it can find your team's Work, ask a tedi for
-help, and save a result where your colleagues can see it. It takes about five
-minutes and needs no terminal unless you use Claude Code or Codex.
-
-Installing the plugin gives your assistant a connection, not power. It cannot
-change or run anything in your organization until you sign in and choose what
-it may do, and even then every action follows your organization's policy.
+Connect an app you already use to Tedix Cloud. Start by checking your
+account, then decide whether the app should read tasks or carry them out.
+Your organization's access rules still apply.
 
 ## Before you start
 
-You need:
+You need membership in a Tedix Cloud organization.
+[Request an invitation](https://tedix.dev/contact/) or
+[try a folder on your Mac without an account](../desktop-app.md).
 
-- Tedix Cloud beta access: membership in an organization. Tedix Cloud is an
-  invited beta; to request access, use the
-  [contact page](https://tedix.dev/contact/);
-- a browser in which you can sign in and approve the requested access; and
-- one of the hosts below.
-
-Never paste a token or password into a chat. Sign-in always happens in your
-browser. The connection address below is the same for every host; you only
-need to copy it for Claude chat and Cowork:
+Sign in through the browser yourself. Never paste passwords or tokens into
+chat. If your app asks for a connection address, use this one.
 
 ```text
 https://connect.mcp.tedix.dev/mcp
@@ -44,21 +34,32 @@ https://connect.mcp.tedix.dev/mcp
 
 ## 1. Pick your host
 
-On a Mac, the Tedix app can add the plugin to Claude Code, Codex, Devin and
-OpenCode for you, with no terminal: see [On a Mac: use the Tedix
-app](./first-connection.md#on-a-mac-use-the-tedix-app-no-terminal). The
-commands below do the same by hand.
+Follow just the section for your app. On a Mac, you can also
+[connect apps from Tedix Desktop](../desktop-app.md#use-tedix-cloud)
+without a terminal. A custom connector gives your app access to Tedix
+tools. The full plugin also includes skills, which are instructions for
+using those tools.
 
 ### Claude chat and Cowork
 
-Open Claude's settings, go to **Connectors**, add a custom connector named
-**Tedix**, and paste the address above. This gives Claude the Tedix tools; the bundled skills are
-not included. Cowork runs in its own environment, so it cannot reach anything
-on your laptop, such as a local Tedix. The Tedix plugin (0.2.0) is under review
-for the Claude directory; once listed, you can add it from there instead.
+In Claude's settings, open **Connectors**. Add a custom connector named
+**Tedix** and paste the address above. Look for Tedix in the connector
+list and sign in. The connector reaches Tedix Cloud. It cannot connect
+to your local Tedix installation.
 
-**Expected result:** Tedix appears in Claude's list of connectors and offers to
-sign in.
+### ChatGPT on the web
+
+Open **Plugins** in your ChatGPT workspace. If Tedix is already there,
+open it and sign in. If the workspace allows custom MCP servers, you can
+add Tedix yourself.
+
+1. Choose **+ → Add custom MCP server**.
+2. Enter **Tedix**, paste the address above and keep **OAuth** for sign-in.
+3. Review the warning. If you agree, choose **Create as a plugin** and sign
+   in to Tedix.
+
+This adds a connection for your workspace. If the option is missing, check
+with your workspace administrator or use the desktop instructions below.
 
 ### Claude Code
 
@@ -77,88 +78,82 @@ talk to the Tedix gateway.
 
 ### Codex and the ChatGPT desktop app
 
-In a terminal, run:
+**ChatGPT desktop.** In the Plugins Directory, select the Tedix marketplace
+if available, enable **tedix** and start a new **Work** chat. If you cannot
+find it, [use the Tedix Mac app](../desktop-app.md#use-tedix-cloud) or
+follow the Codex setup below.
+
+**Codex.** In a terminal, enable the protocol version Tedix uses.
 
 ```sh
 codex features enable mcp_2026_07_28
+```
+
+Restart Codex, then install the plugin and sign in.
+
+```sh
 codex plugin marketplace add tedix-hq/tedix-plugins
 codex plugin add tedix@tedix-plugins
 codex mcp login tedix
 ```
 
-The first command turns on the MCP protocol version Tedix requires; restart
-Codex after it. The last one opens your browser to sign in. In the ChatGPT
-desktop app, no terminal is needed: open the Plugins Directory, enable
-**tedix**, and start a new **Work** chat.
-
-**Expected result:** in Codex, `codex mcp list` shows `tedix`; in the ChatGPT
-desktop app, a new Work chat offers the Tedix plugin.
-
-### ChatGPT on the web
-
-Not supported yet. The Tedix plugin (0.2.0) is under review for the OpenAI
-plugin directory, and a developer-mode custom connector is not a tested path.
-Until it is listed, use the ChatGPT desktop app or Codex instead.
+Check that `codex mcp list` shows `tedix`.
 
 ### Developers: the CLI
 
-If you work in a terminal, the [Tedix CLI](../cli.md) is the direct route:
-
-```sh
-curl -fsSL https://downloads.tedix.dev/install.sh | sh
-tedix login
-```
-
-`tedix setup agents` then installs the same plugin into Claude Code and Codex.
-The CLI login and the host's Tedix sign-in are separate credentials; signing in
-to one does not sign you in to the other.
+To use Tedix directly in your terminal, [connect the CLI](./first-connection.md).
+The CLI and each app have separate sign-ins.
 
 ## 2. Sign in and choose your organization
 
-When the host asks you to sign in, a browser window opens. Sign in to Tedix,
-pick one or more organizations in the organization picker, and review the
-consent screen. It starts with read access selected; add more only if you need
-it. You can reconnect later to change this. Each host and device keeps its own
-sign-in: signing in on a second computer or in another host does not break the
-first.
+When your app opens the browser, sign in to Tedix. On **Choose permissions**,
+pick the access you need. A new connection starts on **Minimal**.
 
-**Expected result:** the browser confirms the connection and you return to the
-host. Nothing has been changed in your organization.
+- **Minimal** lets the app identify your account and find your organizations
+  and workspaces. It cannot read your tasks or documents.
+- **Read only** lets it read the data covered by the listed permissions.
+  Choose this to look up existing tasks if Work access is listed.
+- **Run tasks** adds permissions to make changes and use connected apps.
+  Review the list before choosing it to delegate work or save a result.
+- **Custom** lets you select individual permissions. **All** can include
+  administration when offered.
+
+Click **Choose organizations**, select the organizations you want this
+app to use, then click **Review access**. If the list looks right, choose
+**Authorize** and return to the app. When reconnecting, check the selection
+again. The app can request more access than it already has.
 
 ### What Tedix can see
 
-The consent screen lists exactly what your assistant may do, per organization.
-With the default read access it can list Work, tedis and Workspaces you are
-already allowed to see; it cannot create, change or run anything. Your chat
-with the assistant stays with the assistant's provider; Tedix only receives the
-tool calls the assistant makes, and each one follows your organization's
-policy. To disconnect, remove the plugin or connector in the host.
+When your app calls a Tedix tool, it sends the details needed for that
+request. The tool can return information from the selected organization
+to your app. Check what you are sharing before asking it to use private
+material. To disconnect, remove the plugin or connector in that app.
 
 ## 3. Say hello
 
-In a new chat, type:
+Start a new chat with Tedix enabled. Try this even with **Minimal**.
 
-> Connect my Tedix account
+> Which Tedix account am I using, and which organizations can this
+> connection see? Check only the connection. Do not start a task.
 
-**Expected result:** the assistant names your account and the organization it
-connected, and makes one small read to prove the connection works.
+Check the account and organization against your invitation. If either is
+wrong, reconnect before sharing project details.
 
-Then try one of these:
+With **Read only** and Work access, try “Show me up to three open tasks
+in my Tedix project and link to each one.” Name the organization and
+project. An empty list can be correct. If access is denied, check the
+permissions in this app before trying again.
 
-- "Find the Work relevant to this task in my organization."
-- "Ask a tedi to help with this task."
-- "Save this result as an Output in this Tedix Workspace."
-
-**Expected result:** the assistant finds Work, hands the task to a tedi and
-shows the run's progress, or saves a result that your colleagues can open in
-Tedix OS. If it needs an organization or destination you did not name, it asks.
+With permission to **Run tasks**, [give a Tedix agent a sample task](./first-worker.md)
+and check who produced the answer.
 
 ## Optional: local hooks with the CLI
 
-With the CLI installed, `tedix setup agents` also adds opt-in local hooks that
-bring your repository's Tedix context into each session. Every hook stays
-silent until you turn it on; the
-[CLI guide](../cli.md#set-up-codex-and-claude-code) lists each one.
+If you use Codex or Claude Code, `tedix setup agents` can install the
+plugin and local hooks. Hooks can add project instructions when a session
+starts. [Review what each hook reads and shares](../cli.md#set-up-codex-and-claude-code)
+before turning it on.
 
 ## If it does not work
 
@@ -172,9 +167,11 @@ check that the Tedix connector is added and turned on.
 
 ### `Not logged in` or an authorization error
 
-The app has no Tedix sign-in yet. Repeat the sign-in for the app you are
-using: the connector's sign-in in Claude, `/mcp` in Claude Code, or
-`codex mcp login tedix` in Codex. Signing in to the CLI does not help here.
+If the account check fails, sign in through the connector in Claude or
+ChatGPT, `/mcp` in Claude Code, or `codex mcp login tedix` in Codex.
+If the account check works but a task is denied, check the selected
+organization and the permission the app needs. Reconnect in the same app
+to review access.
 
 ### Your organization is missing in the browser
 

@@ -17,131 +17,118 @@ visibility: public
 
 # Give an AI assistant a task and find its result
 
-This tutorial gives an AI agent, called a **tedi**, a small task.
-It uses only the facts in the prompt, so it needs no connected app, private
-document, or permission to change an outside system.
-
-This is a Tedix Cloud tutorial; [Release status](../release-status.md) says who
-can use Cloud today. The local product does not run remote tedis; use the
-[local path](../getting-started.md#run-tedix-locally) to evaluate local storage
-and the user interface instead.
+Ask a Tedix agent, called a **tedi**, to review a supplier using sample
+numbers. You'll check both the recommendation and who produced it.
+Choose [chat](#in-chat) or [the command line](#in-a-terminal) and send
+the task once.
 
 ## Before you start
 
-You need:
-
-- membership in a Tedix Cloud organization;
-- a completed [first Cloud connection](./first-connection.md);
-- at least one active tedi in the organization; and
-- the tedi's slug, shown in Tedix OS.
-
-Check the CLI connection before sending work:
-
-```bash
-tedix -w acme auth status
-```
-
-Replace `acme` with your saved CLI profile. The output must name the intended
-organization and its gateway. If the organization or gateway is wrong, stop
-and sign in to the right organization with `tedix login ORG_SLUG`.
+You need a Tedix Cloud organization with an active tedi and permission
+to run tasks. A run can use [Tedix credits](../credits-and-billing.md).
+This example needs no supplier files or access to email. To try a task
+without Cloud, [use a folder on your Mac](../desktop-app.md#work-on-a-folder-on-this-mac).
 
 <a id="give-the-worker-one-task"></a>
 
 ## Give the tedi one task
 
-Replace `WORKER_SLUG` with the slug of an active tedi, then run:
+### In chat
+
+[Connect your app](./first-plugin.md) and check that you have permission
+to **Run tasks**. If you don't know a tedi's name, ask your app to list
+available tedis in your organization first. Replace the names in brackets
+and paste this request into the chat.
+
+> Ask the Tedix agent [name] in [organization] to review this supplier.
+> Show me the run ID and the agent's answer when it finishes.
+>
+> Here is the brief for the agent. Three orders arrived 4, 6 and 9 days
+> late. Support replied within one business day twice and after four
+> business days once. The unit price is €18 and our limit is €20.
+> Give one recommendation, three facts that support it and two follow-up
+> questions. Use only these facts. Do not use tools, create files or
+> contact anyone.
+
+If the chat shows a pending request, check that it names the right tedi
+and matches your brief before approving it. If the answer is delayed,
+ask for the status of the same run. Keep its ID so you can
+[check who answered](#inspect-the-run). Skip the terminal steps.
+
+### In a terminal
+
+[Check your CLI connection](./first-connection.md#3-verify-the-saved-cli-profile).
+If you chose **Read only**, [sign in again](./first-connection.md#2-sign-in-and-choose-the-organization)
+and review **Run tasks** before sending this request.
+Replace `acme` with your profile and `WORKER_SLUG` with the tedi's
+short name or ID. For a Connect profile with several organizations, add
+`--organization ORG_SLUG` after `-w acme` in every command on this page.
+Use the same organization throughout.
 
 ```bash
 tedix -w acme tedi WORKER_SLUG ask \
-  "Review this supplier brief: three recent orders arrived 4, 6, and 9 days late. Support replied within 1 business day twice and after 4 business days once. The unit price is EUR 18 and our limit is EUR 20. Give one recommendation, three evidence bullets using only these facts, and two follow-up questions. Do not call tools, create files, or contact anyone."
+  "Three orders arrived 4, 6 and 9 days late. Support replied within one business day twice and after four business days once. The unit price is EUR 18 and our limit is EUR 20. Give one recommendation, three facts that support it and two follow-up questions. Use only these facts. Do not use tools, create files or contact anyone."
 ```
 
-The command targets that tedi directly and waits for the run. Keep the Home
-run ID printed by the CLI; you will inspect it next.
-
-Without the CLI, in Claude or ChatGPT with the [Tedix
-plugin](./first-plugin.md) connected, say "Ask a tedi to help with this task
-and show the run's progress" and include the same brief. The expected result is
-the same: the named tedi produces the answer and the run's progress is shown.
+Keep the Home run ID printed by the CLI. Home records your request and
+the named tedi's work under that ID.
 
 ## Check the answer
 
-A useful answer has all of these:
-
-- one clear recommendation;
-- three evidence bullets grounded in the supplied numbers;
-- two follow-up questions;
-- no invented supplier facts; and
-- no claim that a tool, file, or outside action was used.
-
-Wording can differ. A completed run records what the tedi reported; it does
-not prove that the recommendation is correct.
+Look for one recommendation, three supporting facts and two questions.
+Check the reasoning against the brief. For example, €18 is €2 under
+budget, but all three orders were late. We have no evidence about product
+quality. The agent should leave the questions for you to ask.
 
 ## Inspect the run
 
-Read the run after it finishes:
+**In chat**, ask “Show the Tedix record for this run, including which
+tedi answered, its final status and its reply. Do not start another run.”
+Check the name and answer against the record. If the app cannot show
+that record, you have not verified who answered.
+
+**In a terminal**, replace `HOME_RUN_ID` with the ID you saved.
 
 ```bash
 tedix -w acme inspect HOME_RUN_ID --events --artifacts
 ```
 
-Replace `HOME_RUN_ID` with the ID printed by the task command. Check that the
-inspection names the selected tedi and includes its child run. The events should
-end in a completed state. This task should have no tool-created artifacts
-because the prompt forbids tool calls and file creation.
-
-You have a first useful tedi result when both conditions hold:
-
-1. the answer meets the checklist above; and
-2. the inspection shows that the named tedi produced it.
-
-A Home-only answer, a queued task, or a run ID by itself is not a tedi result.
+Look for the named tedi's own run inside the Home run. Check that it
+finished and that it created no files. A queued request or an answer
+from Home alone means you still need the tedi's result.
 
 ## If it does not work
 
-Start with the symptom you see.
-
 ### `Tedi not found`
 
-The slug is wrong or belongs to another organization. Check the selected
-organization with `tedix -w acme auth status`, then copy the tedi slug again
-from Tedix OS. Do not substitute a display name.
+Check the organization and the tedi's short name or ID. A display name
+can differ from the short name the CLI expects.
 
 ### The CLI exits with code 3 or loses its connection
 
-Exit code 3 means the server run is still active after the CLI stops waiting. A
-lost connection can leave the run active too. Do not submit the task again.
-Read the existing run instead:
-
-```bash
-tedix -w acme run HOME_RUN_ID
-tedix -w acme inspect HOME_RUN_ID --events --artifacts
-tedix -w acme tail HOME_RUN_ID --no-follow
-```
-
-The last command reads the events available now. Omit `--no-follow` to keep
-watching until the run settles. Use the status printed by `run`; a successful
-read exits with code 0 even when the recorded run itself failed. Keep using the
-same Home run ID until the status is completed, failed, or canceled.
+The task may still be running. [Read the existing run](../troubleshooting.md#the-cli-exits-with-code-3-or-loses-its-connection)
+before deciding what to do. Sending the same request again can start a
+second task.
 
 ### The run is waiting for approval
 
-Read the pending action before deciding:
+In chat, ask to see the pending action for the same run. In a terminal,
+check the proposed action with these commands.
 
 ```bash
 tedix -w acme status
 tedix -w acme inspect HOME_RUN_ID
 ```
 
-Compare the inspected proposal with the tutorial prompt. If it delegates only
-the supplier-brief review to the selected tedi and preserves the ban on tools,
-files, and outside contact, approve that exact scope:
+Only approve a review by the tedi you chose, with no tools, file changes
+or outside contact. If you have permission to approve it, you can do so
+in the terminal.
 
 ```bash
 tedix -w acme approve HOME_RUN_ID "supplier-brief review only; no tools, files, or outside contact"
 ```
 
-If the target, task, or permitted actions differ from that scope, reject it:
+Reject a proposal that changes the agent, task or allowed actions.
 
 ```bash
 tedix -w acme reject HOME_RUN_ID "does not match the supplier-brief review scope"
@@ -151,87 +138,46 @@ Inspect the run again after either decision to confirm its status.
 
 ### You need to stop an active run
 
-Cancel only a run that is still active and no longer needed:
+To stop a run you no longer need, ask your app to cancel that run by ID
+and check its final status. In a terminal, use the same Home run ID.
 
 ```bash
 tedix -w acme cancel HOME_RUN_ID "first-worker run is no longer needed"
 tedix -w acme inspect HOME_RUN_ID --events
 ```
 
-The cancel command requests a stop and reports the delegated child-stop outcome
-when one is available. Use the inspection to confirm the terminal status. Do
-not use cancellation to recover a run that has already failed.
+Check that both the request and the tedi's work stopped. A cancellation
+request alone does not confirm that the work ended.
 
 ### The run failed and offers recovery
 
-Capture its evidence before retrying:
-
-```bash
-tedix -w acme inspect HOME_RUN_ID --events --artifacts
-tedix -w acme tail HOME_RUN_ID --no-follow
-```
-
-Keep the Home run ID, named tedi, child run ID, final status, Work Item ID, and
-visible error. Retry only when the failed-run output explicitly says
-`Recovery available` and supplies a Work Item ID:
-
-```bash
-tedix -w acme retry WORK_ITEM_ID
-```
-
-This retry applies only to that blocked delegated Work Item. It sends the same
-work to the same tedi under a new child attempt and keeps the same Home run ID.
-The server decides whether the retry runs. If the server accepts the retry,
-inspect the same Home run again:
-
-```bash
-tedix -w acme inspect HOME_RUN_ID --events --artifacts
-```
-
-The inspection should show the new child run and its current status; repeat it
-until that run is terminal. If the server refuses the retry for any reason,
-including an ineligible Work Item or a reached retry limit, stop. Do not create
-a replacement task automatically. Do not use `retry` for a failed Home run
-that did not offer this recovery.
+Only use `retry` when the failed run offers **Recovery available** with
+a Work Item ID. [Check the failed run and its retry options](../troubleshooting.md#resolve-approvals-and-failed-runs)
+before trying again. Keep the original Home run ID.
 
 ### The run failed without offering recovery
 
-No retryable Work Item ID is available from this run. Use the inspection and
-event snapshot above to identify an input, tedi, permission, or connection
-problem. Stop rather than automatically submitting a replacement task.
-Preserve the evidence and use the support path below.
+Save the error and the run ID. [Check the cause](../troubleshooting.md#the-run-failed-without-offering-recovery-available)
+before starting any new task.
 
 ### The run completed but the answer is incomplete or wrong
 
-A completed status records what the tedi reported; it does not make the
-answer correct. Do not use `retry` unless the CLI offered recovery for a failed
-delegation. Compare the answer with the checklist above, make the missing or
-incorrect requirement explicit in one corrected bounded prompt, and submit it
-only after the first run is terminal. Keep the old and new Home run IDs.
+Explain what is missing and ask for a correction after the first run ends.
+Keep both run IDs. A completed status records what the agent reported.
+You still need to check the recommendation.
 
 ### The inspection does not name a tedi
 
-That is not a successful result for this tutorial. Confirm that you used
-`tedix tedi WORKER_SLUG ask`, rather than a plain `tedix ask`, and inspect the
-same run ID printed by that command.
+[Check the original request and run ID](../troubleshooting.md#the-inspection-does-not-name-a-tedi).
+If you cannot match the reply to the requested tedi, treat it as unverified.
 
 ### You still cannot recover the run
 
-Follow the [support terms for your Tedix surface](../self-hosted-boundary.md#support).
-
-For managed Tedix Cloud beta, use the authorized support route in the
-customer's agreement. Through that private route, provide the CLI version,
-selected organization and gateway, exact command, Home run ID, tedi and child
-run IDs, Work Item ID when shown, final status, event timestamp, and visible
-error. Redact OAuth grants, browser cookies, API keys, and unrelated private
-organization content.
-
-For public `main` or local mode, issues are welcome without a response-time
-guarantee. Include the CLI version, command shape with placeholders, final
-status, and sanitized error text. Do not publish the CLI profile, organization
-or tenant gateway, tedi slug or ID, Home or child run IDs, Work Item ID, event
-payloads, credentials, or private organization content. Self-hosted
-installations are experimental and unsupported.
+Choose [Get help](../support.md) in Tedix OS. Include the run ID, time,
+status and error. People who can read your organization's Work can see
+the request. Leave credentials and private project content out of it.
+Keep organization and run identifiers out of public reports.
+See [support terms](../self-hosted-boundary.md#support) for each setup.
 
 ## Next
 

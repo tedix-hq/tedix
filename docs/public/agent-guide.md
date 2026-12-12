@@ -175,20 +175,19 @@ owner.
 
 ### Through the CLI
 
-For local integration or an explicitly CLI-dependent operation, install the
-[CLI](./cli.md). The human runs `tedix login`.
-The command opens the Tedix consent screen in a browser. Pause while the owner
-signs in, accepts any invitation or consent request, and creates or selects an
-organization in the organization picker (`tedix login ORG_SLUG` preselects
-one). For each selected organization, the CLI saves a local connection profile
-and receives its own tenant-bound grant through OAuth; a login on another
-machine or host keeps a separate grant and does not disturb this one. Do not
-ask for a password, browser cookie, or token. An approved new owner can create their own
-organization without joining the inviter's organization. If beta approval is
-pending, the owner may need to rerun `tedix login` after admission. If an
-invited organization is missing, ask the inviter to confirm access. The CLI
-login and the host's plugin sign-in are separate credentials; one does not sign
-in the other.
+For a task that needs the [CLI](./cli.md), the person runs `tedix login`
+in their own terminal. They choose permissions and organizations in the
+browser. One Connect profile can cover several organizations. Check the
+approved organizations with `tedix -w CLI_PROFILE orgs` and use
+`--organization ORG_SLUG` to target the intended one. A direct login with
+`tedix login ORG_SLUG` uses that organization's gateway instead. See
+[First connection to Tedix Cloud](./learning-paths/first-connection.md).
+
+An approved new owner can create an organization without joining the
+inviter's organization. If beta approval is pending, the person may need
+to sign in again after admission. If an invited organization is missing,
+ask the inviter to confirm access. The CLI and plugin keep separate
+sign-ins. Never ask for a password, browser cookie or token.
 
 Run `tedix auth status` to check the selected workspace and granted scopes.
 That login authenticates the **owner**, not the agent. For continuing work under
@@ -1491,7 +1490,7 @@ Keep private log content in the matching Work evidence, outside public source.
 
 ## Devin lanes
 
-[Set up Devin](./cli.md#devin-cli) before assigning it local coding Work.
+[Set up Devin](./cli.md#devin-cli-desktop-and-cloud) before assigning it local coding Work.
 Choose executor `devin` in Work or run
 `tedix lane serve --executor devin --workspace <profile> --organization <org>`.
 `any-local` considers Devin only when `devin auth status` confirms it is usable.
