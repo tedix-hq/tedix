@@ -12,6 +12,7 @@ import {
 import { disposeOsCapabilities } from "@/lib/capability-lifecycle";
 import { Text } from "@/components/kumo/text";
 import { Button, buttonVariants } from "@/components/kumo/button";
+import { IconFrame } from "@/components/kumo/icon-frame";
 import { Link } from "@/components/kumo/link";
 import { Surface } from "@/components/kumo/surface";
 import {
@@ -176,16 +177,18 @@ function WorkspaceOpenError({
 
 	return (
 		<div className="flex min-h-full w-full items-center justify-center bg-kumo-base px-6 py-12">
-			<section
+			<Surface
+				tier="panel"
+				render={<section />}
 				aria-atomic="true"
 				aria-describedby={descriptionId}
 				aria-labelledby={titleId}
 				aria-live="polite"
-				className="w-full max-w-md rounded-2xl border border-kumo-line bg-kumo-base px-6 py-8 text-center"
+				className="w-full max-w-md px-6 py-8 text-center"
 			>
-				<div className="mx-auto flex size-10 items-center justify-center rounded-lg border border-kumo-line bg-kumo-tint text-kumo-subtle">
+				<IconFrame size="lg" className="mx-auto">
 					<WarningCircle aria-hidden size={20} weight="bold" />
-				</div>
+				</IconFrame>
 				<Text
 					as="h1"
 					role="dialog"
@@ -212,7 +215,7 @@ function WorkspaceOpenError({
 						Try again
 					</Button>
 				</div>
-			</section>
+			</Surface>
 		</div>
 	);
 }
