@@ -1,3 +1,4 @@
+import { WidgetLifecycleEventSchema } from "@tedix/api-contract/schemas/analytics";
 import type { EnqueueHomeMessageOutput } from "@tedix/api-contract/schemas/kernel-runtime";
 import { act, createElement, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -7,12 +8,14 @@ import type {
 	CapnConversationStub,
 	CapnSessionStub,
 } from "@/capnweb/contract";
+import { osApi } from "@/lib/api";
 import {
 	type CapnOutcomeUnknownError,
 	createCapnChatMachine,
 	isOutcomeUnknown,
 } from "./capn-chat-machine";
 import { resetConversationResumeWatermarks } from "./conversation-stream";
+import { armNativeTurn } from "./native-turn-milestones";
 import { resetRealtimeConnections } from "./realtime-connection";
 import { useChatTransport } from "./use-capn-chat";
 
@@ -194,6 +197,38 @@ it("surfaces an enqueue whose connection died mid-call as an explicit UNKNOWN ou
 		"same idempotency key",
 	);
 	machine.close();
+});
+
+it("reports a long native turn with a duration accepted by the lifecycle contract", () => {
+	const track = vi.mocked(osApi.analytics.trackWidgetLifecycle);
+	track.mockClear();
+	const rendered = renderHook(() =>
+		useChatTransport(CONVERSATION_ID, {
+			connect: connectSequence(mockServer()),
+			metrics: null,
+		}),
+	);
+	try {
+		const runId = "long-native-run";
+		armNativeTurn(runId, CONVERSATION_ID, Date.now() - 310_000);
+		rendered.result.current!.recordRendered(runId);
+		expect(
+			WidgetLifecycleEventSchema.array().parse(track.mock.lastCall?.[0].events),
+		).toEqual([
+			{
+				event: "client_turn_milestone",
+				eventId: expect.any(String),
+				surface: "native_os",
+				milestone: "rendered",
+				conversationId: CONVERSATION_ID,
+				runId,
+				traceId: runId,
+				durationMs: 300_000,
+			},
+		]);
+	} finally {
+		rendered.unmount();
+	}
 });
 
 it("sends to the newly selected capability before passive effects retire the old one", async () => {

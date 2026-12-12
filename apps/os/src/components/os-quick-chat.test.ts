@@ -1,3 +1,4 @@
+import { WidgetLifecycleEventSchema } from "@tedix/api-contract/schemas/analytics";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -68,7 +69,7 @@ describe("OsQuickChat mount", () => {
 		vi.unstubAllGlobals();
 	});
 
-	async function mount() {
+	async function mount(analyticsEnabled = false) {
 		vi.stubEnv("MODE", "development");
 		vi.stubGlobal("__LOCAL_DEMO_ENABLED__", false);
 		api.handlers = {
@@ -80,6 +81,7 @@ describe("OsQuickChat mount", () => {
 				name: "Acme",
 				metadata: {
 					tediWidget: {
+						analyticsEnabled,
 						title: "Acme help",
 						product: "Acme OS",
 						tediSelection: {
@@ -133,7 +135,7 @@ describe("OsQuickChat mount", () => {
 			widget.init.mock.calls[0]![0] as Record<string, unknown> & {
 				session: (input: Record<string, unknown>) => Promise<unknown>;
 			};
-		return { disposed, order, unmount, initOptions };
+		return { disposed, order, unmount, initOptions, listeners };
 	}
 
 	it("mints an OS-authenticated embedded session for the configured tedi", async () => {
@@ -148,6 +150,28 @@ describe("OsQuickChat mount", () => {
 		expect(minted.hostOrganizationId).toBe("org-1");
 		expect(minted.hostUserId).toBe("ada@example.com");
 		expect(minted.conversationId).toBe("c-1");
+	});
+
+	it("keeps a failed widget event when SDK metadata exceeds contract bounds", async () => {
+		const { listeners } = await mount(true);
+		listeners.get("answer-failed")!({
+			durationMs: 312_500,
+			code: "rate_limited",
+			conversationId: "conversation-1",
+			eventId: "sdk-request-id",
+		});
+		const batch = calls.find(
+			(call) => call.path === "analytics.trackWidgetLifecycle",
+		)?.input as { events: unknown[] } | undefined;
+		expect(WidgetLifecycleEventSchema.array().parse(batch?.events)).toEqual([
+			{
+				event: "answer_failed",
+				surface: "native_os",
+				durationMs: 300_000,
+				code: "rate_limited",
+				conversationId: "conversation-1",
+			},
+		]);
 	});
 
 	it("uses a signed one-route capability for first-party portable tools", async () => {

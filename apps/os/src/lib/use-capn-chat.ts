@@ -33,6 +33,7 @@ import type {
 } from "@/capnweb/contract";
 import { osApi, osChatMutationApi } from "@/lib/api";
 import { uploadChatAttachments } from "./chat-attachment-upload";
+import { buildWidgetLifecycleEvent } from "./widget-lifecycle-event";
 import {
 	type CapnChatActions,
 	CapnNotConnectedError,
@@ -446,17 +447,16 @@ export function useChatTransport(
 		if (!track) return;
 		void track({
 			events: [
-				{
+				buildWidgetLifecycleEvent({
 					event: "client_turn_milestone",
 					eventId: crypto.randomUUID(),
 					surface: "native_os",
 					milestone,
 					conversationId: correlatedConversationId,
-					...(runId ? { runId, traceId: runId } : {}),
-					durationMs: correlation
-						? Math.max(0, Date.now() - correlation.startedAt)
-						: 0,
-				},
+					runId,
+					traceId: runId,
+					durationMs: correlation ? Date.now() - correlation.startedAt : 0,
+				}),
 			],
 		}).catch(() => {});
 		// `rendered`, not `terminal_received`, ends the CLIENT turn: the reader is

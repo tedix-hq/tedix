@@ -27,6 +27,10 @@ import {
 	type TediWidgetConfig,
 } from "@/lib/tedi-widget-config";
 import { useOsIdentity } from "@/lib/use-os-identity";
+import {
+	buildWidgetLifecycleEvent,
+	type WidgetLifecycleEvent,
+} from "@/lib/widget-lifecycle-event";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import launcherStyles from "./os-quick-chat.css?inline";
 
@@ -546,27 +550,13 @@ function OsQuickChatWidget() {
 		const initController = new AbortController();
 		let lifecycleAnalyticsEnabled = false;
 		const disposers: Array<() => void> = [];
-		const recordLifecycle = (event: {
-			event:
-				| "ready"
-				| "opened"
-				| "closed"
-				| "error"
-				| "performance"
-				| "message_submitted"
-				| "first_token"
-				| "answer_completed"
-				| "answer_cancelled"
-				| "answer_failed";
-			phase?: "ready" | "session" | "turn";
-			outcome?: "succeeded" | "failed" | "cancelled";
-			code?: string;
-			durationMs?: number;
-		}) => {
+		const recordLifecycle = (event: WidgetLifecycleEvent) => {
 			if (!lifecycleAnalyticsEnabled) return;
 			void osApi.analytics
 				.trackWidgetLifecycle({
-					events: [{ ...event, surface: "native_os" }],
+					events: [
+						buildWidgetLifecycleEvent({ ...event, surface: "native_os" }),
+					],
 				})
 				.catch(() => {});
 		};
@@ -618,9 +608,7 @@ function OsQuickChatWidget() {
 							detail.outcome === "cancelled"
 								? { outcome: detail.outcome }
 								: {}),
-							...(typeof detail.durationMs === "number"
-								? { durationMs: Math.round(detail.durationMs) }
-								: {}),
+							durationMs: detail.durationMs,
 						});
 					}),
 					window.Tedix.on("ready", () => {
@@ -644,17 +632,13 @@ function OsQuickChatWidget() {
 						window.Tedix!.on(sdkEvent, (detail) =>
 							recordLifecycle({
 								event,
-								...(typeof detail.durationMs === "number"
-									? { durationMs: Math.round(detail.durationMs) }
-									: {}),
-								...(event === "answer_failed" && detail.code
-									? { code: detail.code }
-									: {}),
-								...(event === "answer_failed" && detail.conversationId
-									? { conversationId: detail.conversationId }
-									: {}),
-								...(event === "answer_failed" && detail.eventId
-									? { eventId: detail.eventId }
+								durationMs: detail.durationMs,
+								...(event === "answer_failed"
+									? {
+											code: detail.code,
+											conversationId: detail.conversationId,
+											eventId: detail.eventId,
+										}
 									: {}),
 							}),
 						),
