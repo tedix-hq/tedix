@@ -1032,6 +1032,9 @@ export const workItemPagesQueryOptions = (
 		ClientInput<typeof osApi.workItems.list>,
 		| "disposition"
 		| "excludeDisposition"
+		| "openOnly"
+		| "withoutWorkGroup"
+		| "goalId"
 		| "projectId"
 		| "executor"
 		| "readiness"

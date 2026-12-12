@@ -69,6 +69,51 @@ beforeEach(() => {
 });
 
 describe("listWorkItemsPage filters and counts in SQL", () => {
+	it("pages and counts open Work with no group in the selected scope", async () => {
+		insert({ id: "proposal", projectId: PROJECT });
+		insert({ id: "accepted", projectId: PROJECT, disposition: "accepted" });
+		insert({ id: "done", projectId: PROJECT, disposition: "completed" });
+		insert({ id: "cancelled", projectId: PROJECT, disposition: "cancelled" });
+		insert({ id: "grouped", projectId: PROJECT, disposition: "accepted" });
+		insert({
+			id: "direct-goal",
+			objectiveId: OBJECTIVE,
+			disposition: "accepted",
+		});
+		insert({ id: "unrelated", disposition: "accepted" });
+		insert({ id: "other-org", orgId: OTHER_ORG, projectId: PROJECT });
+		sqlite.exec(`
+			INSERT INTO projects (id, org_id, key, name, objective_id, created_at, updated_at)
+			VALUES ('project-1', 'org-1', 'P', 'Project', 'objective-1', '2026-08-20', '2026-08-20');
+			INSERT INTO work_cases (id, org_id, title, kind, stage, accountable_owner_type, accountable_owner_id, opened_at, created_at, updated_at)
+			VALUES ('group', 'org-1', 'Group', 'delivery', 'executing', 'system', 'tedix', '2026-08-20', '2026-08-20', '2026-08-20');
+			INSERT INTO work_case_items (id, org_id, case_id, work_item_id, discovered_at)
+			VALUES ('link', 'org-1', 'group', 'grouped', '2026-08-20');
+		`);
+		const filters = { orgId: ORG, openOnly: true, withoutWorkGroup: true };
+		const page = await listWorkItemsPage(db, {
+			...filters,
+			projectId: PROJECT,
+			limit: 1,
+		});
+		expect(page.total).toBe(2);
+		expect(page.data.map(({ id }) => id)).toEqual(["proposal"]);
+		const next = await listWorkItemsPage(db, {
+			...filters,
+			projectId: PROJECT,
+			limit: 1,
+			offset: 1,
+		});
+		expect(next.data.map(({ id }) => id)).toEqual(["accepted"]);
+		const goal = await listWorkItemsPage(db, { ...filters, goalId: OBJECTIVE });
+		expect(goal.total).toBe(3);
+		expect(goal.data.map(({ id }) => id).sort()).toEqual([
+			"accepted",
+			"direct-goal",
+			"proposal",
+		]);
+	});
+
 	it("keeps substring candidates current after backfill, title edits, moves and deletion", async () => {
 		sqlite.exec(`DROP TRIGGER work_item_title_search_insert;
 			DROP TRIGGER work_item_title_search_update;

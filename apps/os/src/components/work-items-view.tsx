@@ -60,12 +60,23 @@ import { formatDurationBetween } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 import { plainWorkText, workDate } from "@/lib/work-detail";
 import { workStatusDetail } from "@/lib/work-display";
-import type { WorkHomeSearch } from "@/lib/work-home-search";
+import {
+	workListScopeFilters,
+	type WorkHomeSearch,
+} from "@/lib/work-home-search";
 import { OS_COPY } from "@/shared/os-copy";
 
 type WorkItemsFilters = Pick<
 	WorkHomeSearch,
-	"status" | "project" | "executor" | "readiness" | "q" | "priority" | "owner"
+	| "status"
+	| "project"
+	| "executor"
+	| "readiness"
+	| "q"
+	| "priority"
+	| "owner"
+	| "goal"
+	| "group"
 >;
 type WorkItemRow = Pick<
 	WorkItem,
@@ -595,10 +606,13 @@ function AllWorkTable({
  */
 function allWorkQuery(filters: WorkItemsFilters) {
 	return {
-		...(filters.status
+		...workListScopeFilters(filters),
+		...(filters.status === undefined
+			? { excludeDisposition: "proposed" as const }
+			: {}),
+		...(filters.status && filters.status !== "open"
 			? { disposition: filters.status }
-			: { excludeDisposition: "proposed" as const }),
-		projectId: filters.project,
+			: {}),
 		executor: filters.executor,
 		...(filters.readiness ? { readiness: filters.readiness } : {}),
 		...(titleText(filters) ? { titleContains: titleText(filters) } : {}),
@@ -699,10 +713,16 @@ export function WorkItemsView({
 	onFiltersChange: (filters: WorkItemsFilters) => void;
 	done?: boolean;
 }) {
-	const filters =
-		done && requested.status !== "cancelled"
-			? { ...requested, status: "completed" as const }
-			: requested;
+	const filters = done
+		? {
+				...requested,
+				group: undefined,
+				status:
+					requested.status === "cancelled"
+						? ("cancelled" as const)
+						: ("completed" as const),
+			}
+		: requested;
 	const pages = useInfiniteQuery(
 		workItemPagesQueryOptions({
 			...allWorkQuery(filters),
@@ -712,13 +732,12 @@ export function WorkItemsView({
 	const readinessCounts = done
 		? undefined
 		: pages.data?.pages[0]?.readinessCounts;
+	const showTriage = !filters.status && !filters.group && !filters.goal;
 	const triage = useQuery({
 		...workTriageQueryOptions(filters.project),
-		enabled: !filters.status,
+		enabled: showTriage,
 	});
-	const inTriage = filters.status
-		? 0
-		: triageCount(triage.data, filters.project);
+	const inTriage = showTriage ? triageCount(triage.data, filters.project) : 0;
 	const projects = useQuery(projectListQueryOptions(100));
 	const projectNames = useMemo(
 		() =>
@@ -744,6 +763,8 @@ export function WorkItemsView({
 		onFiltersChange({
 			status: filters.status,
 			project: filters.project,
+			group: filters.group,
+			goal: filters.goal,
 			executor: filters.executor,
 			readiness: filters.readiness,
 			q: filters.q,
@@ -781,7 +802,9 @@ export function WorkItemsView({
 				description={
 					done
 						? "Finished Work Items, newest first."
-						: "Accepted, completed and cancelled Work Items, most important first."
+						: filters.status === "open"
+							? "Open Work Items, most important first."
+							: "Accepted, completed and cancelled Work Items, most important first."
 				}
 			/>
 			<ListLayout
@@ -791,21 +814,24 @@ export function WorkItemsView({
 					appearance: "bounded",
 					className: done
 						? "grid sm:grid-cols-3 lg:max-w-5xl lg:grid-cols-5"
-						: "grid sm:grid-cols-2 lg:max-w-6xl lg:grid-cols-4 xl:grid-cols-7",
+						: "grid sm:grid-cols-2 lg:max-w-6xl lg:grid-cols-4 xl:grid-cols-8",
 				}}
 				toolbar={
 					<>
 						<TitleSearch value={filters.q} onChange={(q) => change({ q })} />
-						<Filter
+						<Filter<NonNullable<WorkItemsFilters["status"]>>
 							label={OS_COPY.work.status}
 							value={filters.status}
 							options={
-								Object.fromEntries(
-									statuses.map((status) => [
-										status,
-										OS_COPY.work.dispositions[status],
-									]),
-								) as Record<WorkItem["disposition"], string>
+								{
+									...(done ? {} : { open: "Open" }),
+									...Object.fromEntries(
+										statuses.map((status) => [
+											status,
+											OS_COPY.work.dispositions[status],
+										]),
+									),
+								} as Record<NonNullable<WorkItemsFilters["status"]>, string>
 							}
 							onChange={(status) => change({ status })}
 						/>
@@ -815,6 +841,14 @@ export function WorkItemsView({
 							options={Object.fromEntries(projectNames)}
 							onChange={(project) => change({ project })}
 						/>
+						{!done && (
+							<Filter
+								label="Work group"
+								value={filters.group}
+								options={{ none: "No work group" }}
+								onChange={(group) => change({ group })}
+							/>
+						)}
 						<Filter
 							label="Priority"
 							value={filters.priority}
@@ -847,6 +881,17 @@ export function WorkItemsView({
 				{done ? null : (
 					<TriageLink count={inTriage} project={filters.project} />
 				)}
+				{filters.goal && (
+					<div>
+						<Button
+							variant="ghost"
+							size="sm"
+							onClick={() => change({ goal: undefined })}
+						>
+							Clear goal filter
+						</Button>
+					</div>
+				)}
 				{readinessCounts ? (
 					<Text className="m-0" tone="secondary" aria-live="polite">
 						Accepted work: {readinessSummary(readinessCounts)}. Readiness is the
@@ -865,6 +910,8 @@ export function WorkItemsView({
 						filters.priority ||
 						filters.owner ||
 						filters.project ||
+						filters.goal ||
+						filters.group ||
 						filters.executor ||
 						filters.readiness ? (
 							<ListEmpty

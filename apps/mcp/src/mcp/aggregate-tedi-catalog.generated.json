@@ -9759,6 +9759,20 @@
 						"type": "string",
 						"enum": ["proposed", "accepted", "completed", "cancelled"]
 					},
+					"openOnly": {
+						"description": "Keep proposed and accepted Work.",
+						"type": "boolean"
+					},
+					"withoutWorkGroup": {
+						"description": "Keep only Work that has no epic membership. Closed epics still count as memberships.",
+						"type": "boolean"
+					},
+					"goalId": {
+						"description": "Keep Work serving this goal directly or through its project.",
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+					},
 					"executor": {
 						"anyOf": [
 							{

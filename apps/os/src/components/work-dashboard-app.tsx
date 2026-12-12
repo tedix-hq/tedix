@@ -36,6 +36,11 @@ import { readWorkAttemptTelemetry } from "@/lib/work-attempt-telemetry";
 import { useCardSchedule } from "@/lib/use-card-schedule";
 import { useDeckInbox } from "@/lib/shared-deck-inbox";
 import { projectDecisionDeck } from "./decision-deck-projection";
+import {
+	workHref,
+	workListScopeFilters,
+	type WorkHomeSearch,
+} from "@/lib/work-home-search";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { DecisionDeckApp } from "./decision-deck-app";
 import { useWorkPrincipalNames } from "./work-operations-shared";
@@ -279,6 +284,21 @@ export function WorkDashboardApp({
 		}),
 		...poll,
 	});
+	const ungroupedSearch: WorkHomeSearch = {
+		tab: "planned",
+		status: "open",
+		group: "none",
+		project: projectId,
+		goal: scope.kind === "goal" ? scope.objectiveId : undefined,
+	};
+	const ungrouped = useQuery({
+		...osQuery.workItems.list.queryOptions({
+			input: { ...workListScopeFilters(ungroupedSearch), limit: 1 },
+		}),
+		...poll,
+		enabled: scope.kind !== "epic",
+	});
+	const ungroupedCount = ungrouped.data?.pagination.total;
 	const running = useQuery({
 		...osQuery.workItems.listAttemptProjection.queryOptions({
 			input: {
@@ -560,6 +580,7 @@ export function WorkDashboardApp({
 	const queries = [map, cases, running, recent, landed, recovery];
 	const dashboardQueries = [
 		...queries,
+		...(scope.kind !== "epic" ? [ungrouped] : []),
 		...(organizationScope ? [ready] : []),
 		...(organizationScope && workspaceId ? [areaApps] : []),
 		...(shownLandedIds.length > 0 ? [landedReadiness] : []),
@@ -723,6 +744,15 @@ export function WorkDashboardApp({
 
 			<section aria-labelledby="dash-epics" className="grid gap-2">
 				<SectionTitle id="dash-epics">Work groups</SectionTitle>
+				{scope.kind !== "epic" && ungroupedCount !== undefined && (
+					<Text tone="secondary">
+						<Link href={workHref(ungroupedSearch)}>
+							{formatCount(ungroupedCount)}{" "}
+							{ungroupedCount === 1 ? "open item is" : "open items are"} in no
+							work group
+						</Link>
+					</Text>
+				)}
 				{epicTotal === 0 ? (
 					<Text tone="secondary">No open work groups here.</Text>
 				) : (

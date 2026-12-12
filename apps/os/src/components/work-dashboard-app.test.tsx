@@ -127,6 +127,13 @@ it("counts reasons across all stuck Work and filters before limiting the list", 
 		}).queryKey,
 		{ ...empty, observedAt: newDate },
 	);
+	const page = osQuery.workItems.list.queryOptions({
+		input: { projectId, openOnly: true, withoutWorkGroup: true, limit: 1 },
+	});
+	client.setQueryData(page.queryKey, {
+		data: [],
+		pagination: { total: 3, limit: 1, offset: 0, hasMore: true },
+	});
 	const host = document.createElement("div");
 	const root = createRoot(host);
 	const router = createRouter({
@@ -152,6 +159,13 @@ it("counts reasons across all stuck Work and filters before limiting the list", 
 					<RouterProvider router={router} />
 				</QueryClientProvider>,
 			),
+		);
+		const ungrouped = host.querySelector<HTMLAnchorElement>(
+			'section[aria-labelledby="dash-epics"] a[href*="group=none"]',
+		);
+		expect(ungrouped?.textContent).toBe("3 open items are in no work group");
+		expect(ungrouped?.getAttribute("href")).toBe(
+			`/work?tab=planned&status=open&group=none&project=${projectId}`,
 		);
 		const stuck = host.querySelector('section[aria-labelledby="dash-stuck"]')!;
 		const reason = (label: string) =>

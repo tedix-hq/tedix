@@ -42,7 +42,9 @@ export type WorkHomeSearch = {
 	state?: "all";
 	project?: string;
 	/** All work and Done: keep one status or one executor. */
-	status?: WorkItem["disposition"];
+	status?: WorkItem["disposition"] | "open";
+	group?: "none";
+	goal?: string;
 	executor?: WorkExecutor;
 	/** All work: keep accepted Work that can start now, or Work that cannot yet. */
 	readiness?: "ready" | "not_ready";
@@ -87,9 +89,12 @@ export function workHomeSearch(
 		requests: oneOf(["outbox", "audit"] as const, search.requests),
 		state: oneOf(["all"] as const, search.state),
 		project: id(search.project),
-		status: WorkItemDispositionSchema.safeParse(search.status).success
-			? (search.status as WorkItem["disposition"])
-			: undefined,
+		status: oneOf(
+			["open", ...WorkItemDispositionSchema.options],
+			search.status,
+		),
+		group: oneOf(["none"] as const, search.group),
+		goal: id(search.goal),
 		executor: WorkExecutorSchema.safeParse(search.executor).success
 			? (search.executor as WorkExecutor)
 			: undefined,
@@ -112,6 +117,17 @@ export function workHomeSearch(
 	return Object.fromEntries(
 		Object.entries(values).filter(([, value]) => value !== undefined),
 	) as WorkHomeSearch;
+}
+
+export function workListScopeFilters(
+	search: Pick<WorkHomeSearch, "status" | "group" | "project" | "goal">,
+) {
+	return {
+		...(search.status === "open" ? { openOnly: true } : {}),
+		...(search.group === "none" ? { withoutWorkGroup: true } : {}),
+		projectId: search.project,
+		goalId: search.goal,
+	};
 }
 
 /** A shareable Work URL for a tab and its narrower view. */

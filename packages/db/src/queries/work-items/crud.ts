@@ -71,6 +71,7 @@ import {
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
 import { policyPacks } from "../../schema/control-plane";
+import { projects } from "../../schema/projects";
 import { workAdmissions, workCaseItems } from "../../schema/work-factory";
 import { kernelRequests } from "../../schema/kernel-requests";
 import {
@@ -566,6 +567,9 @@ export interface ListWorkItemsPageOptions {
 	disposition?: WorkItem["disposition"];
 	/** Leave out rows with this disposition, e.g. proposals still in triage. */
 	excludeDisposition?: WorkItem["disposition"];
+	openOnly?: boolean;
+	withoutWorkGroup?: boolean;
+	goalId?: string;
 	workKind?: WorkItemKind;
 	objectiveId?: string;
 	workClass?: WorkItemClass;
@@ -666,6 +670,7 @@ export async function listWorkItemsPage(
 ): Promise<ListWorkItemsPageResult> {
 	const storeWorkItems = coreTable(db, workItems);
 	const storeWorkItemOrgCounts = coreTable(db, workItemOrgCounts);
+	const storeProjects = coreTable(db, projects);
 	const relation = alias(coreTable(db, workItemRelations), "relation");
 	const blocker = alias(storeWorkItems, "blocker");
 	const liveAttempt = alias(coreTable(db, workAttempts), "live_attempt");
@@ -724,6 +729,39 @@ export async function listWorkItemsPage(
 			: undefined,
 		options.excludeDisposition
 			? ne(storeWorkItems.disposition, options.excludeDisposition)
+			: undefined,
+		options.openOnly
+			? inArray(storeWorkItems.disposition, ["proposed", "accepted"])
+			: undefined,
+		options.withoutWorkGroup
+			? notExists(
+					db
+						.select({ one: sql`1` })
+						.from(caseItems)
+						.where(
+							and(
+								eq(caseItems.orgId, storeWorkItems.orgId),
+								eq(caseItems.workItemId, storeWorkItems.id),
+							),
+						),
+				)
+			: undefined,
+		options.goalId
+			? or(
+					eq(storeWorkItems.objectiveId, options.goalId),
+					exists(
+						db
+							.select({ one: sql`1` })
+							.from(storeProjects)
+							.where(
+								and(
+									eq(storeProjects.orgId, storeWorkItems.orgId),
+									eq(storeProjects.id, storeWorkItems.projectId),
+									eq(storeProjects.objectiveId, options.goalId),
+								),
+							),
+					),
+				)
 			: undefined,
 		// One clause per executor, each on type and id, so a type filter keeps
 		// the shape the dispatch index already serves.

@@ -901,6 +901,9 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			| {
 					disposition?: string;
 					excludeDisposition?: string;
+					openOnly?: boolean;
+					withoutWorkGroup?: boolean;
+					goalId?: string;
 					workKind?: string;
 					projectId?: string;
 					idPrefix?: string;
@@ -934,6 +937,18 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					(input?.disposition === undefined ||
 						row.disposition === input.disposition) &&
 					row.disposition !== input?.excludeDisposition &&
+					(!input?.openOnly ||
+						row.disposition === "proposed" ||
+						row.disposition === "accepted") &&
+					(!input?.withoutWorkGroup ||
+						!LOCAL_CASE_ITEMS.some((item) => item.workItemId === row.id)) &&
+					(!input?.goalId ||
+						row.objectiveId === input.goalId ||
+						PROJECTS.some(
+							(project) =>
+								project.id === row.projectId &&
+								project.objectiveId === input.goalId,
+						)) &&
 					(input?.workKind === undefined || row.workKind === input.workKind) &&
 					(input?.projectId === undefined ||
 						row.projectId === input.projectId) &&

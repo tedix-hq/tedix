@@ -338,6 +338,22 @@ export const workItemsContract = oc
 						excludeDisposition: WorkItemDispositionSchema.optional().describe(
 							"Server-side lifecycle filter: leave out Work Items with this disposition. excludeDisposition proposed lists accepted, completed and cancelled Work without the proposals still in triage.",
 						),
+						openOnly: z
+							.boolean()
+							.optional()
+							.describe("Keep proposed and accepted Work."),
+						withoutWorkGroup: z
+							.boolean()
+							.optional()
+							.describe(
+								"Keep only Work that has no epic membership. Closed epics still count as memberships.",
+							),
+						goalId: z
+							.uuid()
+							.optional()
+							.describe(
+								"Keep Work serving this goal directly or through its project.",
+							),
 						executor: z
 							.union([
 								WorkExecutorSchema,
