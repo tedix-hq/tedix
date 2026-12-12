@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { countSkillUsagesLast24h } from "./flywheel/pulse";
+import { SKILL_DEMOTION_CONSECUTIVE_FAILURES } from "./skill-lifecycle";
 import { recordSkillRunOutcome, recordSkillUsageEvent } from "./skill-usage";
 
 function fixture(options?: { onPrepare?: (query: string) => void }) {
@@ -490,26 +491,32 @@ describe("recordSkillUsageEvent", () => {
 		});
 	});
 
-	it("records muscle-memory failures against the source skill and flags crystallized skills for review", async () => {
+	it("keeps a crystallized source skill flagged for review through a muscle-memory failure streak", async () => {
 		const { db, insertSkill, skillRow } = fixture();
 		insertSkill({ id: "skill-src", lifecycleState: "crystallized" });
 
-		const result = await recordSkillUsageEvent(db, {
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			skillId: "skill-src",
-			source: "muscle_memory",
-			success: false,
-			error: "sandbox threw",
-		});
-		expect(result).toMatchObject({ recorded: true, outcome: "failure" });
-		// Record layer: crystallized never auto-demotes — it flags for review.
-		expect(skillRow("skill-src")).toMatchObject({
-			failureCount: 1,
-			lifecycleState: "crystallized",
-		});
-		expect(skillRow("skill-src").reviewFlaggedAt).toBeTruthy();
-		expect(skillRow("skill-src").reviewFlagReason).toContain("sandbox threw");
+		for (
+			let failure = 1;
+			failure <= SKILL_DEMOTION_CONSECUTIVE_FAILURES;
+			failure++
+		) {
+			const result = await recordSkillUsageEvent(db, {
+				organizationId: "org-1",
+				tediId: "tedi-1",
+				skillId: "skill-src",
+				source: "muscle_memory",
+				success: false,
+				error: "sandbox threw",
+			});
+			expect(result).toMatchObject({ recorded: true, outcome: "failure" });
+			const skill = skillRow("skill-src");
+			expect(skill).toMatchObject({
+				failureCount: failure,
+				lifecycleState: "crystallized",
+			});
+			expect(skill.reviewFlaggedAt).toBeTruthy();
+			expect(skill.reviewFlagReason).toContain("sandbox threw");
+		}
 	});
 
 	it("does not promote active → proven from 5 direct self-reports", async () => {

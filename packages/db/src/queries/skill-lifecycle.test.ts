@@ -195,6 +195,18 @@ function fixture(options?: { onPrepare?: (query: string) => void }) {
 }
 
 describe("nextSkillLifecycleState", () => {
+	it("keeps a draft with verified evidence from advancing on direct success", () => {
+		expect(
+			nextSkillLifecycleState({
+				current: "draft",
+				success: true,
+				promotionEligible: false,
+				verifiedSuccessCount: 1,
+				recentOutcomes: ["success"],
+			}),
+		).toEqual({ state: "draft", flagForReview: false });
+	});
+
 	it("keeps drafts on failure — failures never advance", () => {
 		expect(
 			nextSkillLifecycleState({
