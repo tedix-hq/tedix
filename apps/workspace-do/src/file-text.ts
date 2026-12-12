@@ -130,6 +130,31 @@ function characterBoundary(text: string, index: number) {
 	return (text.codePointAt(index - 1) ?? 0) > 0xffff ? index - 1 : index;
 }
 
+/** Keep the match in view, even on a long line of generated code. */
+export function matchExcerpt(
+	line: string,
+	at: number,
+	queryLength: number,
+	limit: number,
+) {
+	if (line.length <= limit) return line;
+	const before = Math.max(0, Math.floor((limit - queryLength) / 2));
+	const start = Math.max(0, Math.min(at - before, line.length - limit));
+	const from = characterBoundary(line, start);
+	const to = characterBoundary(line, from + limit);
+	return `${from > 0 ? "…" : ""}${line.slice(from, to)}${to < line.length ? "…" : ""}`;
+}
+
+/** renderRun adds two spaces per line inside matches, then a comma and newline. */
+export function matchChars(match: {
+	line: number;
+	text: string;
+	path?: string;
+}) {
+	const lines = match.path === undefined ? 4 : 5;
+	return JSON.stringify(match, null, 1).length + 2 * lines + 2;
+}
+
 export interface FileTextSearch {
 	totalLines: number;
 	matches: Array<{ line: number; text: string }>;
@@ -152,25 +177,11 @@ export function searchTextLines(
 		const line = lines[index]!;
 		const at = line.toLowerCase().indexOf(query);
 		if (at < 0) continue;
-		const start = Math.max(
-			0,
-			Math.min(
-				at - Math.floor((FILE_TEXT_SEARCH_LINE_CHARS - query.length) / 2),
-				line.length - FILE_TEXT_SEARCH_LINE_CHARS,
-			),
-		);
-		const from = characterBoundary(line, start);
-		const to = characterBoundary(
-			line,
-			Math.min(line.length, from + FILE_TEXT_SEARCH_LINE_CHARS),
-		);
 		const match = {
 			line: index + 1,
-			text: `${from > 0 ? "…" : ""}${line.slice(from, to)}${to < line.length ? "…" : ""}`,
+			text: matchExcerpt(line, at, query.length, FILE_TEXT_SEARCH_LINE_CHARS),
 		};
-		// renderRun indents each of the four lines by two more spaces
-		// inside matches, then adds a comma and newline.
-		remaining -= JSON.stringify(match, null, 1).length + 10;
+		remaining -= matchChars(match);
 		if (remaining < 0 || matches.length === FILE_TEXT_SEARCH_MATCHES)
 			return { totalLines: lines.length, matches, nextStartLine: index + 1 };
 		matches.push(match);

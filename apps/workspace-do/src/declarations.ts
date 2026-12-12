@@ -230,8 +230,8 @@ interface Apps {
   versions(input: { appId: string }): Promise<Array<{ revision: number; revisionId: string; current: boolean; savedAt: string; savedBy: "person" | "agent" | "automation" }>>;
   /** Read one file from this chat's pending draft, or committed code when there is no draft. */
   readFile(input: {appId:string; path:string}): Promise<{appId:string; path:string; revisionId:string; proposalId?:string; sequence?:number; otherDraftCount?:number; content:string}>;
-  /** Literal text search across this chat's app files; capped at 200 matches. */
-  grep(input: {appId:string; query:string}): Promise<{revisionId:string; otherDraftCount?:number; matches:Array<{path:string; line:number; text:string}>; truncated:boolean}>;
+  /** Case-sensitive literal search across this chat's app files. Returns up to 200 matching lines with excerpts. Pass nextOffset as offset to continue on unchanged files. */
+  grep(input: {appId:string; query:string; offset?:number}): Promise<{revisionId:string; otherDraftCount?:number; matches:Array<{path:string; line:number; text:string}>; truncated:boolean; nextOffset:number|null}>;
   /** Stage one exact replacement; before must be nonempty and match exactly once. Does not publish. */
   editFile(input: {appId:string; path:string; expectedRevisionId:string; proposalId?:string; expectedSequence?:number; before:string; after:string}): Promise<AppCode>;
   /** Stage a new file or replace a file in full. Prefer editFile for small changes. Does not publish. */

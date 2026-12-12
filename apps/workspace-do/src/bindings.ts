@@ -57,6 +57,8 @@ import {
 	encodedLength,
 	fileTextLines,
 	fileTextUnavailable,
+	matchChars,
+	matchExcerpt,
 	readTextPart,
 	searchTextLines,
 } from "./file-text";
@@ -467,28 +469,42 @@ export function buildWorkspaceBindings(
 				content: app.files[input.path],
 			};
 		},
-		grep: async (input: { appId: string; query: string }) => {
+		grep: async (input: { appId: string; query: string; offset?: number }) => {
 			if (typeof input.query !== "string" || !input.query)
 				throw new Error("A search needs text");
+			const offset = input.offset ?? 0;
+			if (!Number.isSafeInteger(offset) || offset < 0)
+				throw new Error("offset must be a nonnegative whole number");
 			const app = await data.getAppCode({ appId: input.appId });
 			const matches: Array<{ path: string; line: number; text: string }> = [];
-			let truncated = false;
-			for (const [path, text] of Object.entries(app.files)) {
-				for (const [line, value] of text.split("\n").entries()) {
-					if (!value.includes(input.query)) continue;
-					if (matches.length === 200) {
-						truncated = true;
-						break;
-					}
-					matches.push({ path, line: line + 1, text: value.slice(0, 2000) });
-				}
-			}
-			return {
+			const page = {
 				revisionId: app.revisionId,
 				otherDraftCount: app.otherDraftCount,
 				matches,
-				truncated,
 			};
+			let remaining = FILE_TEXT_PART_CHARS;
+			let seen = 0;
+			for (const [path, text] of Object.entries(app.files)) {
+				for (const [line, value] of text.split("\n").entries()) {
+					const at = value.indexOf(input.query);
+					if (at < 0) continue;
+					if (seen++ < offset) continue;
+					const match = {
+						path,
+						line: line + 1,
+						text: matchExcerpt(value, at, input.query.length, 2000),
+					};
+					remaining -= matchChars(match);
+					if (remaining < 0 || matches.length === 200)
+						return {
+							...page,
+							truncated: true,
+							nextOffset: offset + matches.length,
+						};
+					matches.push(match);
+				}
+			}
+			return { ...page, truncated: false, nextOffset: null };
 		},
 		publishDraft: (input: PublishAppDraft) => data.publishAppDraft(input),
 		editFile: (input: {
