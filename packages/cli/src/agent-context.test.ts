@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
-import { changeAgentContext, resolveAgentContext } from "./agent-context";
+import { changeAgentContext } from "./agent-context-change";
+import { resolveAgentContext } from "./agent-context";
 import { writeWorkspaceCredentials } from "./credential-store";
 
 // These tests drive chat identity explicitly; a host session id from the

@@ -64,9 +64,9 @@ import {
 } from "./learn-context-notes";
 import {
 	type OrganizationTarget,
-	repositoryTargetsByOrigin,
 	defaultOrganizationTarget,
-} from "./agent-context";
+} from "./agent-context-targets";
+import { repositoryTargetsByOrigin } from "./agent-context-git";
 import {
 	type Json,
 	jaccard,

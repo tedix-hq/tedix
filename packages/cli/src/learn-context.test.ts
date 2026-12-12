@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type OrganizationTarget } from "./agent-context";
+import { type OrganizationTarget } from "./agent-context-targets";
 import { runContext, runReview } from "./learn-context";
 const TARGET: OrganizationTarget = {
 	status: "bound",

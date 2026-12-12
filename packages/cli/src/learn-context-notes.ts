@@ -19,7 +19,7 @@ import {
 } from "node:fs";
 import { join, dirname } from "node:path";
 import { homedir } from "node:os";
-import { type OrganizationTarget } from "./agent-context";
+import { type OrganizationTarget } from "./agent-context-targets";
 import {
 	type SessionSignals,
 	codexSignals,

@@ -14,7 +14,7 @@ import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { humanText, scrub } from "../learn-import";
 import { localFeedbackModel } from "../learn-analyze";
 import { harnessOf } from "./agent-status";
-import { normalizeGitOrigin } from "../agent-context";
+import { normalizeGitOrigin } from "../agent-context-git";
 import { bindingFor, redact } from "./decision-capture";
 import { AGENT_IDENTITY_ENV } from "../shared";
 import {

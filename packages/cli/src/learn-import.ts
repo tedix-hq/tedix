@@ -27,10 +27,12 @@ import {
 } from "@tedix/api-contract/schemas/agent-session-decisions";
 import {
 	defaultOrganizationTarget,
+	type OrganizationTarget,
+} from "./agent-context-targets";
+import {
 	normalizeGitOrigin,
 	repositoryTargetsByOrigin,
-	type OrganizationTarget,
-} from "./agent-context";
+} from "./agent-context-git";
 import { asciiJson } from "./hooks/agent-status";
 import { classify, redact } from "./hooks/decision-capture";
 import { cliRead, type ReadJson } from "./hooks/hook-io";

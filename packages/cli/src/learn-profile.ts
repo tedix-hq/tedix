@@ -46,7 +46,7 @@ import { join } from "node:path";
 import {
 	type OrganizationTarget,
 	defaultOrganizationTarget,
-} from "./agent-context";
+} from "./agent-context-targets";
 import { cliRead } from "./hooks/hook-io";
 import {
 	type AskedProposal,

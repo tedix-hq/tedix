@@ -32,9 +32,9 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, join } from "node:path";
 import {
 	defaultOrganizationTarget,
-	repositoryTargetsByOrigin,
 	type OrganizationTarget,
-} from "./agent-context";
+} from "./agent-context-targets";
+import { repositoryTargetsByOrigin } from "./agent-context-git";
 import { asciiJson } from "./hooks/agent-status";
 import { redact } from "./hooks/decision-capture";
 import { cliRead } from "./hooks/hook-io";
