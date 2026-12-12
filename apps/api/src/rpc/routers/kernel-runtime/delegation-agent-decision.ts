@@ -86,7 +86,7 @@ export async function settleHomeDelegationAgentDecision(
 		};
 		try {
 			const { respondKernelDelegationRecommendationApprovalCore } =
-				await import("./approval-control");
+				await import("./delegation-recommendation-approval");
 			await respondKernelDelegationRecommendationApprovalCore(
 				internalDelegationContext(context, input.organizationId),
 				{

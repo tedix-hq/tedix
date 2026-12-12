@@ -10,7 +10,7 @@ import {
 	delegationCapacity,
 } from "../kernel/delegation-load";
 import { getTediCapabilityCards } from "../kernel/tedi-capabilities";
-import { respondKernelDelegationRecommendationApprovalCore } from "./approval-control";
+import { respondKernelDelegationRecommendationApprovalCore } from "./delegation-recommendation-approval";
 import { kernelDelegationRecommendationFromRun } from "./turn-delegation";
 
 /**

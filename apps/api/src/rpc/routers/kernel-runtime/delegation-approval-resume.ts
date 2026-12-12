@@ -394,7 +394,7 @@ export async function resumeRecordedHomeDelegationApproval(
 			"another decision, cancellation or Work change won the continuation claim",
 		);
 	const { respondKernelDelegationRecommendationApprovalCore } =
-		await import("./approval-control");
+		await import("./delegation-recommendation-approval");
 	return respondKernelDelegationRecommendationApprovalCore(context, {
 		decision: "approve",
 		organizationId: run.organizationId,

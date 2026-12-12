@@ -73,11 +73,9 @@ import {
 	respondKernelToolWriteApprovalCore,
 	respondKernelWorkstationAttachApprovalCore,
 } from "./turn-delegation";
-import {
-	approveHomePlanAssignmentsCore,
-	respondKernelDelegationRecommendationApprovalCore,
-	retryKernelRunCore,
-} from "./approval-control";
+import { approveHomePlanAssignmentsCore } from "./home-plan-approval";
+import { respondKernelDelegationRecommendationApprovalCore } from "./delegation-recommendation-approval";
+import { retryKernelRunCore } from "./kernel-run-retry";
 import {
 	cancelKernelRunCore,
 	retryDelegationWorkItem,

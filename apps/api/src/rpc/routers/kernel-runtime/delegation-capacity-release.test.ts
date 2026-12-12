@@ -15,7 +15,7 @@ vi.mock("../kernel/tedi-capabilities", () => ({
 		{ tediId: "tedi-builder", name: "Builder", delegationConcurrency: 2 },
 	],
 }));
-vi.mock("./approval-control", () => ({
+vi.mock("./delegation-recommendation-approval", () => ({
 	respondKernelDelegationRecommendationApprovalCore: mocks.respond,
 }));
 

@@ -107,7 +107,7 @@ import {
 	buildSelectedRunEventStreamPage,
 	kernelStreamRow,
 } from "./run-reads-streams";
-import { approveHomePlanAssignmentsCore } from "./approval-control";
+import { approveHomePlanAssignmentsCore } from "./home-plan-approval";
 import { withDelegationResolutionRecovery } from "./delegation-resolution-recovery";
 import {
 	cancelKernelRunCore,

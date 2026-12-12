@@ -7,7 +7,7 @@ import { resolveOrganizationId } from "../kernel/runtime-shared";
 import { deriveApprovalAuthority } from "../kernel/context-assembly";
 import { authed } from "./policy-normalization";
 import { reviewDelegationAutonomy } from "./delegation-autonomy-review";
-import { respondKernelDelegationRecommendationApprovalCore } from "./approval-control";
+import { respondKernelDelegationRecommendationApprovalCore } from "./delegation-recommendation-approval";
 import { releaseWorkstationDelegationAutonomy } from "./delegation-autonomy-workstation";
 import { closePolicyBlockedDelegation } from "./delegation-autonomy-blocked";
 

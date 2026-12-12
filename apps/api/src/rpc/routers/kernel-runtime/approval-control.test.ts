@@ -24,10 +24,8 @@ import {
 	vi,
 } from "vite-plus/test";
 import { apiKeyContext, userContext } from "../../test-context";
-import {
-	approveHomePlanAssignmentsCore,
-	respondKernelDelegationRecommendationApprovalCore,
-} from "./approval-control";
+import { approveHomePlanAssignmentsCore } from "./home-plan-approval";
+import { respondKernelDelegationRecommendationApprovalCore } from "./delegation-recommendation-approval";
 import { cancelRunRoute, respondApprovalRoute } from "./delegation-control";
 import { delegationWorkOrderApprovalRequestId } from "./run-reads-streams";
 import { tediApprovalsContractRouter } from "../tedi-approvals";

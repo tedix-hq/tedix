@@ -18,7 +18,7 @@ import { admitWorkAttempt } from "../work-items/attempt-admission";
 import { requestHomeDelegationAgentReview } from "./delegation-agent-review";
 
 const respondCore = vi.hoisted(() => vi.fn());
-vi.mock("./approval-control", () => ({
+vi.mock("./delegation-recommendation-approval", () => ({
 	respondKernelDelegationRecommendationApprovalCore: respondCore,
 }));
 

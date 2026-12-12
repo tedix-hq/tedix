@@ -39,7 +39,7 @@ vi.mock("./delegation-autonomy-review", () => ({
 					: "human-reserved: external_message",
 	})),
 }));
-vi.mock("./approval-control", () => ({
+vi.mock("./delegation-recommendation-approval", () => ({
 	respondKernelDelegationRecommendationApprovalCore: mocks.release,
 }));
 vi.mock("./delegation-autonomy-workstation", () => ({

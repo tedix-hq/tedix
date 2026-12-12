@@ -27,7 +27,7 @@ vi.mock("@tedix/db/queries/work-items/crud", () => ({
 vi.mock("@tedix/db/queries/work-items/readiness", () => ({
 	deriveWorkItemReadiness: effects.readiness,
 }));
-vi.mock("./approval-control", () => ({
+vi.mock("./delegation-recommendation-approval", () => ({
 	respondKernelDelegationRecommendationApprovalCore: effects.dispatch,
 }));
 
