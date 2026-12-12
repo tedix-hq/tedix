@@ -1,5 +1,16 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import {
+	completeWorkflowRunRecord,
+	createWorkflowRunRecord,
+	getLatestWorkflowRunRecordsByTypes,
+} from "../queries/workflow-runs";
+import {
+	insertRoutingDecision,
+	listRoutingHistory,
+	readRoutingModeScopes,
+	upsertRoutingModeSetting,
+} from "../queries/routing-mode";
 import { coreTable } from "../core-store/client";
 import { listAutomationInventory } from "../queries/automation-inventory";
 import {
@@ -321,4 +332,95 @@ for (const store of ["d1", "postgres"] as const)
 				expect(budget?.reservedMicros).toBe(200);
 			});
 		});
+
+		it("persists workflow completion and JSON output", async () => {
+			const created = await createWorkflowRunRecord(db, {
+				workflowType: "receipt",
+				workflowId: "receipt",
+				trigger: "test",
+				output: { nested: [true, null] },
+			});
+			expect(created.output).toEqual({ nested: [true, null] });
+			const completed = await completeWorkflowRunRecord(db, created.id, {
+				status: "completed",
+				output: { result: [1, 2] },
+			});
+			expect(completed).toMatchObject({
+				id: created.id,
+				status: "completed",
+				output: { result: [1, 2] },
+			});
+			expect(
+				await getLatestWorkflowRunRecordsByTypes(db, [
+					"receipt",
+					...Array.from({ length: 150 }, (_, i) => `missing-${i}`),
+				]),
+			).toEqual([completed]);
+		}, 30_000);
+
+		// A D1-only migration previously left routingMode.get failing on Postgres.
+		if (store === "postgres")
+			it("persists routing settings and Clef decision history on migrated Postgres", async () => {
+				const organizationId = "routing-org";
+				await seedOrganization(db, organizationId);
+				const now = "2026-11-30T12:00:00.000Z";
+				for (const mode of ["economy", "quality"] as const) {
+					await upsertRoutingModeSetting(db, {
+						organizationId,
+						scope: "organization",
+						scopeId: organizationId,
+						mode,
+						economySuccessFloor: 0.8,
+						updatedBy: "user-a",
+						now,
+					});
+				}
+				expect(
+					await readRoutingModeScopes(db, { organizationId }),
+				).toMatchObject([
+					{ scope: "organization", mode: "quality", economySuccessFloor: 0.8 },
+				]);
+
+				const workItemId = "item-a";
+				const detail = {
+					selectedModel: "sample-model",
+					effort: "high",
+					chosenKey: "claude-code.0",
+					afterAttemptId: null,
+					scoring: null,
+					probabilities: null,
+					menu: [],
+				};
+				for (const id of ["pick-a", "pick-b"]) {
+					await insertRoutingDecision(db, {
+						id,
+						organizationId,
+						workItemId,
+						workVersion: 1,
+						fingerprint: "same",
+						workTitle: "Example",
+						mode: "quality",
+						modeSource: "organization",
+						status: "ok",
+						executor: "claude-code",
+						offered: ["claude-code"],
+						model: "clef",
+						latencyMs: 120,
+						reason: "highest success",
+						createdAt: now,
+						detail,
+					});
+				}
+				const { data } = await listRoutingHistory(db, {
+					organizationId,
+					workItemId,
+					decider: "Clef",
+					collapse: true,
+					limit: 5,
+				});
+				expect(data).toMatchObject([
+					{ decider: "Clef", repeatCount: 2, detail },
+				]);
+				expect(data[0]?.decisionIds.toSorted()).toEqual(["pick-a", "pick-b"]);
+			}, 30_000);
 	});
