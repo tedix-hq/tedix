@@ -7,12 +7,24 @@ export const Route = createFileRoute("/_session/_tenant/workspaces")({
 	// `?view=archived` opens the Archived list; anything else is the active one.
 	validateSearch: (search: Record<string, unknown>): { view?: "archived" } =>
 		search.view === "archived" ? { view: "archived" } : {},
-	loader: ({ context }) => prefetchWorkspacesRoute(context.queryClient),
+	// Warm the query on link intent. The page owns loading and retry on entry.
+	loader: ({ context, preload }) =>
+		preload ? prefetchWorkspacesRoute(context.queryClient) : undefined,
 	component: WorkspacesRoute,
 	pendingComponent: ListPending,
 });
 
 function WorkspacesRoute() {
 	const { view } = Route.useSearch();
-	return <WorkspaceLibraryPage key={view} initialView={view} />;
+	const navigate = Route.useNavigate();
+	return (
+		<WorkspaceLibraryPage
+			view={view ?? "active"}
+			onViewChange={(next) =>
+				void navigate({
+					search: { view: next === "archived" ? next : undefined },
+				})
+			}
+		/>
+	);
 }

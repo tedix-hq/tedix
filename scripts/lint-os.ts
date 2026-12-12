@@ -627,7 +627,6 @@ const PAGE_LAYOUT_BASELINE = new Set([
 	"apps/os/src/components/work-office-page.tsx",
 	"apps/os/src/components/work-surface-primitives.tsx",
 	"apps/os/src/components/workspace-inspection.tsx",
-	"apps/os/src/components/workspace-library-page.tsx",
 	"apps/os/src/routes/-pending.tsx",
 ]);
 

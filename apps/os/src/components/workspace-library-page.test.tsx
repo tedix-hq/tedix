@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
 	afterEach,
@@ -152,6 +152,11 @@ function setFieldValue(field: HTMLInputElement, value: string) {
 	});
 }
 
+function WorkspaceLibraryTestPage() {
+	const [view, setView] = useState<"active" | "archived">("active");
+	return <WorkspaceLibraryPage view={view} onViewChange={setView} />;
+}
+
 async function renderPage() {
 	const queryClient = new QueryClient({
 		defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -162,7 +167,7 @@ async function renderPage() {
 	act(() => {
 		root.render(
 			<QueryClientProvider client={queryClient}>
-				<WorkspaceLibraryPage />
+				<WorkspaceLibraryTestPage />
 			</QueryClientProvider>,
 		);
 	});
@@ -256,10 +261,16 @@ describe("WorkspaceLibraryPage", () => {
 		if (!archivedTab) throw new Error("Archived view missing");
 		click(archivedTab);
 		await flush();
-		const remove = rendered.container.querySelector(
-			`button[aria-label="Delete ${archivedWorkspace.name} permanently"]`,
+		const menu = rendered.container.querySelector(
+			`button[aria-label="Actions for ${archivedWorkspace.name}"]`,
 		);
-		if (!remove) throw new Error("Delete button missing");
+		if (!menu) throw new Error("Workspace actions missing");
+		click(menu);
+		await flush();
+		const remove = Array.from(
+			document.querySelectorAll('[role="menuitem"]'),
+		).find((item) => item.textContent?.trim() === "Delete permanently");
+		if (!remove) throw new Error("Delete action missing");
 		click(remove);
 		await flush();
 		const dialog = document.querySelector('[role="alertdialog"]');

@@ -1,16 +1,13 @@
 import { errorMessage } from "../lib/orpc-error";
 import { WorkspaceMutedIcon } from "@/components/workspace-muted-icon";
-import { WithTooltip } from "@/components/kumo/tooltip";
 import { WorkspaceUnreadBadge } from "@/components/workspace-unread-badge";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
 import { WorkspaceListRow } from "./workspace-list-row";
 import { EntityAvatar } from "@/shared/entity-avatar";
-import { cn } from "@/lib/utils";
 import {
 	Archive,
 	Clock,
 	Lock,
-	Question,
 	SquaresFour,
 	Star,
 	Trash,
@@ -30,17 +27,13 @@ import {
 	AlertTitle,
 } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import { Empty } from "@/components/kumo/empty";
 import {
-	Collection,
-	Page,
-	PageActions,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-	PageToolbar,
-} from "@/components/kumo/page";
+	DataTable,
+	RowActionsMenu,
+	type TableColumn,
+} from "@/components/kumo/data-table";
+import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import { getOsSurface } from "@/lib/os-navigation";
 import { SearchInput } from "@/components/kumo/search-input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
@@ -67,6 +60,7 @@ import {
 	groupWorkspaceLibrary,
 	workspaceDescriptionForDisplay,
 	workspaceLastUsedAt,
+	type WorkspaceLibraryEntry,
 } from "@/lib/workspace-library";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
@@ -81,15 +75,14 @@ const LIBRARY_VIEWS = [
 ] as const;
 
 export function WorkspaceLibraryPage({
-	initialView = "active",
+	view,
+	onViewChange,
 }: {
-	/** The list an address such as `/workspaces?view=archived` opens on. */
-	initialView?: LibraryView;
+	view: LibraryView;
+	onViewChange: (view: LibraryView) => void;
 }) {
 	const navigate = useNavigate();
 	const surface = getOsSurface("workspaces");
-	const queryClient = useQueryClient();
-	const [view, setView] = useState<LibraryView>(initialView);
 	const [search, setSearch] = useState("");
 	const [restoredAt, setRestoredAt] = useState<ReadonlyMap<string, string>>(
 		new Map(),
@@ -138,15 +131,86 @@ export function WorkspaceLibraryPage({
 		setSearch(value);
 	};
 
+	const workspaceMenu = ({ workspace, preference }: WorkspaceLibraryEntry) => ({
+		workspace,
+		pin: {
+			pinned: preference?.favorite ?? false,
+			disabled: !favoritesKnown || favorite.isPending,
+			onToggle: () => {
+				if (!favoritesKnown || favoriteInFlight.current) return;
+				favoriteInFlight.current = true;
+				favorite.mutate({
+					workspaceId: workspace.id,
+					favorite: !(preference?.favorite ?? false),
+				});
+			},
+		},
+	});
+	const columns: TableColumn<WorkspaceLibraryEntry>[] = [
+		{
+			header: "Workspace",
+			accessor: (entry) => (
+				<WorkspaceLibraryLink
+					entry={entry}
+					pinned={favoritesKnown && !!entry.preference?.favorite}
+				/>
+			),
+		},
+		{
+			header: "Access",
+			accessor: ({ workspace }) => <WorkspaceAccess workspace={workspace} />,
+			cellClassName: "w-32",
+		},
+		{
+			header: "Last activity",
+			accessor: (entry) => <WorkspaceLastActivity entry={entry} />,
+			cellClassName: "w-40",
+		},
+		{
+			// This menu owns the workspace dialogs, which stay mounted after it closes.
+			header: <span className="sr-only">Actions</span>,
+			cellClassName: "w-12",
+			accessor: (entry) => <WorkspaceRowMenu {...workspaceMenu(entry)} />,
+		},
+	];
+
 	return (
-		<Page width="bleed">
-			<div className="grid min-w-0 gap-4">
-				<PageHeader>
-					<PageHeading>
-						<PageTitle>{surface.label}</PageTitle>
-						<PageDescription>{surface.description}</PageDescription>
-					</PageHeading>
-					<PageActions>
+		<PageShell
+			width="bleed"
+			title={surface.label}
+			description={surface.description}
+		>
+			<ListLayout
+				toolbarProps={{
+					"aria-label": "Workspace controls",
+					className: "lg:items-center",
+				}}
+				filters={
+					<SegmentedControl
+						ariaLabel="Workspace status"
+						className="shrink-0"
+						compact
+						onValueChange={(next) => {
+							changeSearch("");
+							onViewChange(next);
+						}}
+						options={LIBRARY_VIEWS}
+						value={view}
+					/>
+				}
+				toolbar={
+					<div className="flex min-w-0 flex-wrap items-center gap-2 lg:ms-auto">
+						{view === "active" &&
+						workspaces.data &&
+						(workspaces.data.items.length > 0 || normalizedSearch) ? (
+							<SearchInput
+								aria-label="Search workspaces"
+								containerClassName="w-full sm:w-80"
+								onChange={(event) => changeSearch(event.target.value)}
+								placeholder="Search workspaces…"
+								value={search}
+							/>
+						) : null}
 						<CanvasWorkspaceControls
 							onArchived={() => undefined}
 							onSelected={(workspaceId) =>
@@ -156,294 +220,181 @@ export function WorkspaceLibraryPage({
 								})
 							}
 						/>
-					</PageActions>
-				</PageHeader>
-
-				<PageToolbar
-					appearance="inline"
-					className="sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
-				>
-					<SegmentedControl
-						ariaLabel="Workspace status"
-						className="shrink-0"
-						compact
-						onValueChange={(next) => {
-							changeSearch("");
-							setView(next);
-						}}
-						options={LIBRARY_VIEWS}
-						value={view}
-					/>
-					{view === "active" &&
-					workspaces.data &&
-					(workspaces.data.items.length > 0 || normalizedSearch) ? (
-						<div className="w-full sm:w-80">
-							<SearchInput
-								aria-label="Search workspaces"
-								containerClassName="w-full"
-								onChange={(event) => changeSearch(event.target.value)}
-								placeholder="Search workspaces…"
-								value={search}
-							/>
-						</div>
-					) : null}
-				</PageToolbar>
-			</div>
-
-			{view === "active" ? <SharedWorkspacesList /> : null}
-			{view === "archived" ? (
-				<>
-					<ArchivedWorkspaces
-						restoredAt={restoredAt}
-						onRestored={(id, updatedAt) =>
-							setRestoredAt((previous) => new Map(previous).set(id, updatedAt))
-						}
-					/>
-					<ArchivedApps />
-				</>
-			) : null}
-			{view === "active" &&
-			(preferences.isError || favoriteRefreshFailed || favorite.isError) ? (
-				<div className="grid gap-4" aria-live="polite">
-					{preferences.isError || favoriteRefreshFailed ? (
-						<LoadError
-							title={
-								<>
-									{favoriteRefreshFailed
-										? "Favorite saved; favorites could not refresh"
-										: "Favorites are unavailable"}
-								</>
+					</div>
+				}
+			>
+				{view === "active" ? <SharedWorkspacesList /> : null}
+				{view === "archived" ? (
+					<>
+						<ArchivedWorkspaces
+							restoredAt={restoredAt}
+							onRestored={(id, updatedAt) =>
+								setRestoredAt((previous) =>
+									new Map(previous).set(id, updatedAt),
+								)
 							}
-							error={preferences.error}
-							onRetry={() => void retryFavorites()}
-							retrying={preferences.isFetching}
-							help="Favorite state is unverified. You can still open workspaces."
 						/>
-					) : null}
-					{favorite.isError ? (
-						<Alert variant="destructive">
-							<AlertTitle>Could not save favorite</AlertTitle>
-							<AlertDescription className="break-words">
-								{errorMessage(
-									favorite.error,
-									"The favorite could not be saved. Try again.",
-								)}
-							</AlertDescription>
-						</Alert>
-					) : null}
-				</div>
-			) : null}
-			{view === "active" ? (
-				<ListState
-					query={workspaces}
-					label="workspaces"
-					rows={4}
-					isEmpty={workspaces.data?.items.length === 0 && !normalizedSearch}
-					empty={
-						<>
-							<ListEmpty
-								icon={<SquaresFour size={20} />}
+						<ArchivedApps />
+					</>
+				) : null}
+				{view === "active" &&
+				(preferences.isError || favoriteRefreshFailed || favorite.isError) ? (
+					<div className="grid gap-4" aria-live="polite">
+						{preferences.isError || favoriteRefreshFailed ? (
+							<LoadError
 								title={
-									workspaces.data?.truncated
-										? "No workspaces in this loaded page"
-										: "No workspaces yet"
+									<>
+										{favoriteRefreshFailed
+											? "Favorite saved; favorites could not refresh"
+											: "Favorites are unavailable"}
+									</>
 								}
-								description={
-									workspaces.data?.truncated
-										? "More workspaces may exist beyond this page."
-										: "Create a workspace, or start from one of the templates below."
-								}
-								action={
-									<Button
-										onClick={() => void navigate({ to: "/blueprints" })}
-										size="sm"
-										variant="outline"
-									>
-										Browse templates
-									</Button>
-								}
+								error={preferences.error}
+								onRetry={() => void retryFavorites()}
+								retrying={preferences.isFetching}
+								help="Favorite state is unverified. You can still open workspaces."
 							/>
-							{workspaces.data?.truncated ? null : (
-								<WorkspaceTemplateStarters
-									onCreated={(workspaceId) =>
-										void navigate({
-											to: "/workspace/$workspaceId",
-											params: { workspaceId },
-										})
+						) : null}
+						{favorite.isError ? (
+							<Alert variant="destructive">
+								<AlertTitle>Could not save favorite</AlertTitle>
+								<AlertDescription className="break-words">
+									{errorMessage(
+										favorite.error,
+										"The favorite could not be saved. Try again.",
+									)}
+								</AlertDescription>
+							</Alert>
+						) : null}
+					</div>
+				) : null}
+				{view === "active" ? (
+					<ListState
+						query={workspaces}
+						label="workspaces"
+						rows={4}
+						isEmpty={workspaces.data?.items.length === 0 && !normalizedSearch}
+						empty={
+							<>
+								<ListEmpty
+									icon={<SquaresFour size={20} />}
+									title={
+										workspaces.data?.truncated
+											? "No workspaces in this loaded page"
+											: "No workspaces yet"
+									}
+									description={
+										workspaces.data?.truncated
+											? "More workspaces may exist beyond this page."
+											: "Create a workspace, or start from one of the templates below."
+									}
+									action={
+										<Button
+											onClick={() => void navigate({ to: "/blueprints" })}
+											size="sm"
+											variant="outline"
+										>
+											Browse templates
+										</Button>
 									}
 								/>
-							)}
-						</>
-					}
-				>
-					{() =>
-						workspaces.data ? (
-							<div className="grid gap-4">
-								{groups.all.length > 0 ? (
-									<>
-										<Collection
-											aria-label="Workspaces"
-											appearance="inline"
-											className="-mx-2 gap-0.5 divide-y-0"
-										>
-											{displayedWorkspaces.map(({ workspace, preference }) => {
-												const lastUsedAt = workspaceLastUsedAt({
-													workspace,
-													preference,
-												});
-												const lastOpened = lastUsedAt
-													? formatWorkspaceLastUsed(lastUsedAt)
-													: null;
-												const lastOpenedTitle = lastUsedAt
-													? `${preference?.lastOpenedAt ? "Last opened" : "Last changed"} ${absoluteTime(lastUsedAt)}`
-													: undefined;
-												const togglePin = () => {
-													if (!favoritesKnown || favoriteInFlight.current)
-														return;
-													favoriteInFlight.current = true;
-													favorite.mutate({
-														workspaceId: workspace.id,
-														favorite: !(preference?.favorite ?? false),
-													});
-												};
-												return (
-													<WorkspaceRowMenu
-														key={workspace.id}
-														workspace={workspace}
-														pin={{
-															pinned: preference?.favorite ?? false,
-															disabled: !favoritesKnown || favorite.isPending,
-															onToggle: togglePin,
-														}}
-														buttonClassName="relative z-10 text-kumo-subtle"
-														render={
-															<WorkspaceListRow className="relative gap-1 rounded-lg p-0 pe-2 hover:bg-kumo-tint has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-kumo-focus has-[a:focus-visible]:ring-inset" />
-														}
-													>
-														{/* The link's overlay covers the whole row, date included;
-													    the favorite button sits above it as its own control. */}
-														<Link
-															className="static grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-2 py-2.5 text-left after:absolute after:inset-0 after:rounded-lg after:content-[''] hover:bg-transparent focus-visible:ring-0"
-															href={`/workspace/${workspace.id}`}
-															variant="collection"
-														>
-															<WorkspaceIdentity
-																workspace={workspace}
-																description={workspaceDescriptionForDisplay(
-																	workspace.description,
-																)}
-																meta={
-																	lastOpened ? (
-																		<LastOpened
-																			className="sm:hidden"
-																			title={lastOpenedTitle}
-																			value={lastOpened}
-																		/>
-																	) : null
-																}
-															/>
-															{lastOpened ? (
-																<LastOpened
-																	className="max-sm:hidden"
-																	title={lastOpenedTitle}
-																	value={lastOpened}
-																/>
-															) : null}
-														</Link>
-														<WithTooltip
-															label={
-																favoritesKnown
-																	? `${preference?.favorite ? "Remove from" : "Add to"} favorites`
-																	: "Favorite state is unverified"
-															}
-														>
-															<Button
-																aria-label={
-																	favoritesKnown
-																		? `${preference?.favorite ? "Remove" : "Add"} ${workspace.name} ${preference?.favorite ? "from" : "to"} favorites`
-																		: `Favorites unavailable for ${workspace.name}`
-																}
-																aria-pressed={
-																	favoritesKnown
-																		? (preference?.favorite ?? false)
-																		: undefined
-																}
-																disabled={!favoritesKnown || favorite.isPending}
-																className={cn(
-																	"relative z-10 shrink-0",
-																	favoritesKnown && preference?.favorite
-																		? "text-kumo-link"
-																		: "text-kumo-subtle",
-																)}
-																onClick={togglePin}
-																size="icon-sm"
-																variant="ghost"
-															>
-																{favoritesKnown ? (
-																	<Star
-																		size={16}
-																		weight={
-																			preference?.favorite ? "fill" : "regular"
-																		}
-																	/>
-																) : (
-																	<Question size={16} />
-																)}
-															</Button>
-														</WithTooltip>
-													</WorkspaceRowMenu>
-												);
-											})}
-										</Collection>
-										{groups.all.length > WORKSPACES_VISIBLE_PAGE_SIZE ? (
-											<div
-												aria-live="polite"
-												className="flex flex-col items-center justify-between gap-2 sm:flex-row"
-											>
-												<Text as="p" role="label" tone="secondary">
-													Showing {displayedWorkspaces.length} of{" "}
-													{groups.all.length} workspaces
-												</Text>
-												{displayedWorkspaces.length < groups.all.length ? (
-													<Button
-														className="w-full sm:w-auto"
-														onClick={() =>
-															setVisibleLimit((limit) =>
-																Math.min(
-																	limit + WORKSPACES_VISIBLE_PAGE_SIZE,
-																	groups.all.length,
-																),
-															)
-														}
-														variant="outline"
-													>
-														Show more
-													</Button>
-												) : null}
-											</div>
-										) : null}
-									</>
-								) : workspaces.isSuccess && searchSettled ? (
-									<ListEmpty
-										title="No matching workspaces"
-										description={`No workspaces match “${normalizedSearch ?? search.trim()}”. Try another name, or clear the search.`}
+								{workspaces.data?.truncated ? null : (
+									<WorkspaceTemplateStarters
+										onCreated={(workspaceId) =>
+											void navigate({
+												to: "/workspace/$workspaceId",
+												params: { workspaceId },
+											})
+										}
 									/>
-								) : null}
-								{workspaces.data.truncated ? (
-									<Text role="body" tone="secondary" className="m-0">
-										Showing the first {workspaces.data.items.length}{" "}
-										{workspaces.data.items.length === 1
-											? "workspace"
-											: "workspaces"}
-										{" — more exist beyond this page."}
-									</Text>
-								) : null}
-							</div>
-						) : null
-					}
-				</ListState>
-			) : null}
-		</Page>
+								)}
+							</>
+						}
+					>
+						{() =>
+							workspaces.data ? (
+								<div className="grid gap-4">
+									{groups.all.length > 0 ? (
+										<>
+											<DataTable
+												data={displayedWorkspaces}
+												columns={columns}
+												rowKey={({ workspace }) => workspace.id}
+												scrollLabel="Workspaces"
+												collectionItem={(entry) => (
+													<WorkspaceRowMenu
+														{...workspaceMenu(entry)}
+														render={<WorkspaceListRow />}
+													>
+														<WorkspaceLibraryLink
+															entry={entry}
+															pinned={
+																favoritesKnown && !!entry.preference?.favorite
+															}
+															meta={<WorkspaceLastActivity entry={entry} />}
+														/>
+													</WorkspaceRowMenu>
+												)}
+											/>
+											{groups.all.length > WORKSPACES_VISIBLE_PAGE_SIZE ? (
+												<div
+													aria-live="polite"
+													className="flex flex-col items-center justify-between gap-2 sm:flex-row"
+												>
+													<Text as="p" role="label" tone="secondary">
+														Showing {displayedWorkspaces.length} of{" "}
+														{groups.all.length} workspaces
+													</Text>
+													{displayedWorkspaces.length < groups.all.length ? (
+														<Button
+															className="w-full sm:w-auto"
+															onClick={() =>
+																setVisibleLimit((limit) =>
+																	Math.min(
+																		limit + WORKSPACES_VISIBLE_PAGE_SIZE,
+																		groups.all.length,
+																	),
+																)
+															}
+															variant="outline"
+														>
+															Show more
+														</Button>
+													) : null}
+												</div>
+											) : null}
+										</>
+									) : workspaces.isSuccess && searchSettled ? (
+										<ListEmpty
+											title="No matching workspaces"
+											description={`No workspaces match “${normalizedSearch ?? search.trim()}”. Try another name, or clear the search.`}
+											action={
+												<Button
+													variant="outline"
+													size="sm"
+													onClick={() => changeSearch("")}
+												>
+													Clear search
+												</Button>
+											}
+										/>
+									) : null}
+									{workspaces.data.truncated ? (
+										<Text role="body" tone="secondary" className="m-0">
+											Showing the first {workspaces.data.items.length}{" "}
+											{workspaces.data.items.length === 1
+												? "workspace"
+												: "workspaces"}
+											{" — more exist beyond this page."}
+										</Text>
+									) : null}
+								</div>
+							) : null
+						}
+					</ListState>
+				) : null}
+			</ListLayout>
+		</PageShell>
 	);
 }
 
@@ -509,7 +460,45 @@ function ArchivedWorkspaces({
 				Date.parse(workspace.updatedAt) > Date.parse(confirmedRestore)
 			);
 		}) ?? [];
-	if (archived.isPending) return <ListSkeleton rows={4} />;
+	if (archived.isPending)
+		return (
+			<div
+				role="status"
+				aria-busy="true"
+				aria-label="Loading archived workspaces"
+			>
+				<ListSkeleton rows={4} />
+			</div>
+		);
+
+	const archiveActions = (workspace: OsWorkspace) => (
+		<>
+			<DropdownMenuItem
+				disabled={restore.isPending || restoreRefreshFailed || archived.isError}
+				onClick={() => {
+					if (restoreInFlight.current) return;
+					restoreInFlight.current = true;
+					restore.mutate({ workspaceId: workspace.id });
+				}}
+			>
+				{restore.isPending && restore.variables?.workspaceId === workspace.id
+					? "Restoring…"
+					: "Restore"}
+			</DropdownMenuItem>
+			<DropdownMenuItem
+				variant="danger"
+				disabled={
+					(restore.isPending &&
+						restore.variables?.workspaceId === workspace.id) ||
+					archived.isError
+				}
+				onClick={() => setDeleting(workspace)}
+			>
+				<Trash size={14} aria-hidden="true" />
+				Delete permanently
+			</DropdownMenuItem>
+		</>
+	);
 
 	return (
 		<div className="grid gap-4">
@@ -545,8 +534,7 @@ function ArchivedWorkspaces({
 			{archived.isSuccess &&
 			!restoreRefreshFailed &&
 			archived.data.items.length === 0 ? (
-				<Empty
-					appearance="quiet"
+				<ListEmpty
 					icon={<Archive size={20} />}
 					title={
 						archived.data.truncated
@@ -556,9 +544,9 @@ function ArchivedWorkspaces({
 					description={
 						archived.data.truncated
 							? "More archived workspaces may exist beyond this page."
-							: "Archived workspaces appear here. Restore one with its documents and apps, or delete it permanently."
+							: "To archive a workspace, open its actions menu in Active and choose Archive."
 					}
-				></Empty>
+				/>
 			) : null}
 			{restore.isError ? (
 				<Alert variant="destructive">
@@ -577,49 +565,46 @@ function ArchivedWorkspaces({
 				</Text>
 			) : null}
 			{visibleArchived.length > 0 ? (
-				<Collection aria-label="Archived workspaces">
-					{visibleArchived.map((workspace) => {
-						const restoring =
-							restore.isPending &&
-							restore.variables?.workspaceId === workspace.id;
-						return (
-							<WorkspaceListRow key={workspace.id}>
-								<WorkspaceIdentity
-									workspace={workspace}
-									description={`Archived ${formatDateTime(new Date(workspace.updatedAt), { dateStyle: "medium" })}`}
-								/>
-								<Button
-									aria-label={`Delete ${workspace.name} permanently`}
-									disabled={restoring || archived.isError}
-									onClick={() => setDeleting(workspace)}
-									size="sm"
-									variant="ghost"
-									className="shrink-0 text-kumo-danger"
-								>
-									<Trash size={14} aria-hidden="true" />
-									<span className="max-sm:sr-only">Delete permanently</span>
-								</Button>
-								<Button
-									aria-label={`Restore ${workspace.name}`}
-									disabled={
-										restore.isPending ||
-										restoreRefreshFailed ||
-										archived.isError
-									}
-									onClick={() => {
-										if (restoreInFlight.current) return;
-										restoreInFlight.current = true;
-										restore.mutate({ workspaceId: workspace.id });
-									}}
-									size="sm"
-									variant="outline"
-								>
-									{restoring ? "Restoring…" : "Restore"}
-								</Button>
-							</WorkspaceListRow>
-						);
-					})}
-				</Collection>
+				<DataTable
+					data={visibleArchived}
+					columns={[
+						{
+							header: "Workspace",
+							accessor: (workspace) => (
+								<div className="flex min-w-0 items-center gap-3">
+									<WorkspaceIdentity workspace={workspace} />
+								</div>
+							),
+						},
+						{
+							header: "Access",
+							accessor: (workspace) => (
+								<WorkspaceAccess workspace={workspace} />
+							),
+							cellClassName: "w-32",
+						},
+						{
+							header: "Archived on",
+							accessor: archivedDate,
+							cellClassName: "w-40",
+						},
+					]}
+					rowKey="id"
+					scrollLabel="Archived workspaces"
+					rowActions={archiveActions}
+					rowActionsLabel={workspaceActionsLabel}
+					collectionItem={(workspace) => (
+						<WorkspaceListRow>
+							<WorkspaceIdentity
+								workspace={workspace}
+								description={`Archived ${archivedDate(workspace)}`}
+							/>
+							<RowActionsMenu label={workspaceActionsLabel(workspace)}>
+								{archiveActions(workspace)}
+							</RowActionsMenu>
+						</WorkspaceListRow>
+					)}
+				/>
 			) : null}
 			{deleting ? (
 				<WorkspaceDeleteDialog
@@ -645,27 +630,62 @@ function ArchivedWorkspaces({
 	);
 }
 
-function LastOpened({
-	value,
-	title,
-	className,
+function archivedDate(workspace: OsWorkspace) {
+	return formatDateTime(new Date(workspace.updatedAt), { dateStyle: "medium" });
+}
+
+function workspaceActionsLabel(workspace: OsWorkspace) {
+	return `Actions for ${workspace.name}`;
+}
+
+function WorkspaceLibraryLink({
+	entry,
+	pinned,
+	meta,
 }: {
-	value: string;
-	/** The full date and time, shown on hover. */
-	title?: string;
-	className?: string;
+	entry: WorkspaceLibraryEntry;
+	pinned: boolean;
+	meta?: ReactNode;
 }) {
+	const { workspace } = entry;
+	return (
+		<Link
+			className="flex min-w-0 flex-1 items-center gap-3"
+			href={`/workspace/${workspace.id}`}
+			variant="collection"
+		>
+			<WorkspaceIdentity
+				workspace={workspace}
+				description={workspaceDescriptionForDisplay(workspace.description)}
+				pinned={pinned}
+				meta={meta}
+			/>
+		</Link>
+	);
+}
+
+function WorkspaceLastActivity({ entry }: { entry: WorkspaceLibraryEntry }) {
+	const lastUsedAt = workspaceLastUsedAt(entry);
+	if (!lastUsedAt) return null;
 	return (
 		<Text
 			as="span"
 			role="label"
 			tone="secondary"
-			title={title}
-			className={cn("flex shrink-0 items-center gap-1 tabular-nums", className)}
+			title={`${entry.preference?.lastOpenedAt ? "Last opened" : "Last changed"} ${absoluteTime(lastUsedAt)}`}
+			className="flex items-center gap-1 tabular-nums"
 		>
 			<Clock size={12} aria-hidden="true" />
-			{value}
+			{formatWorkspaceLastUsed(lastUsedAt)}
 		</Text>
+	);
+}
+
+function WorkspaceAccess({ workspace }: { workspace: OsWorkspace }) {
+	return workspace.visibility === "private" ? (
+		<PrivateWorkspaceBadge />
+	) : (
+		"Organization"
 	);
 }
 
@@ -689,9 +709,11 @@ function WorkspaceIdentity({
 	workspace,
 	description,
 	meta,
+	pinned = false,
 }: {
 	workspace: Pick<OsWorkspace, "id" | "name" | "visibility" | "iconUrl">;
 	description?: string | null;
+	pinned?: boolean;
 	/** A quiet line under the description, such as the last-opened date. */
 	meta?: ReactNode;
 }) {
@@ -717,13 +739,23 @@ function WorkspaceIdentity({
 					>
 						{workspace.name}
 					</Text>
+					{pinned ? (
+						<Star
+							size={14}
+							weight="fill"
+							className="shrink-0 text-kumo-link"
+							aria-label="Pinned"
+						/>
+					) : null}
 					<WorkspaceMutedIcon workspaceId={workspace.id} />
 					<WorkspaceUnreadBadge
 						workspaceId={workspace.id}
 						name={workspace.name}
 					/>
 					{workspace.visibility === "private" ? (
-						<PrivateWorkspaceBadge />
+						<span className="md:hidden">
+							<PrivateWorkspaceBadge />
+						</span>
 					) : null}
 				</span>
 				{description ? (

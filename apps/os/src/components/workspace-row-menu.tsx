@@ -73,7 +73,7 @@ export function WorkspaceRowMenu({
 	buttonClassName?: string;
 	/** False where a row has no room for the button; right-click still works. */
 	showButton?: boolean;
-	children: ReactNode;
+	children?: ReactNode;
 }) {
 	const navigate = useNavigate();
 	const [dialog, setDialog] = useState<OpenDialog>(null);
