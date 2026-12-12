@@ -474,6 +474,16 @@ export function providerKeyFor(
 	return entry ? { id: entry[0], provider: entry[1] } : null;
 }
 
+/** Vendors that offer model listing for a saved own key. */
+export function canListProviderKeyModels(vendor: ApiKeyVendor | undefined) {
+	return (
+		vendor === "anthropic" ||
+		vendor === "openai" ||
+		vendor === "google" ||
+		vendor === "aws-bedrock"
+	);
+}
+
 /** Vendors whose own key a coding agent on a runner can use. */
 const CODING_KEY_VENDORS = [
 	"aws-bedrock",

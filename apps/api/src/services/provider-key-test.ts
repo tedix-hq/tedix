@@ -12,6 +12,7 @@ import {
 	type AiGatewayTransportEnv,
 } from "@tedix/workers-ai/gateway-transport";
 import type { z } from "zod";
+import { listProviderKeyModels } from "./provider-key-models";
 
 export type ProviderKeyTestResult = z.infer<typeof testProviderKeyResultSchema>;
 
@@ -218,77 +219,30 @@ export async function testProviderKey(input: {
 			"cf-aig-metadata": metadata,
 			"cf-aig-skip-cache": "true",
 		};
-		// The same gateway path lists what the key can use, so the admin can
-		// enable those models and the test can call the cheapest one. Bedrock,
-		// Azure and Workers AI have no such list here.
-		const listUrl =
-			apiKey.vendor === "anthropic"
-				? `${transport.providerRoot}/v1/models?limit=100`
-				: apiKey.vendor === "openai"
-					? `${transport.providerRoot}/models`
-					: apiKey.vendor === "google"
-						? `${transport.providerRoot}/v1beta/models?pageSize=1000`
-						: null;
 		let models: string[] = [];
 		let listed = false;
-		if (listUrl) {
+		if (
+			apiKey.vendor === "anthropic" ||
+			apiKey.vendor === "openai" ||
+			apiKey.vendor === "google"
+		) {
 			try {
-				const listing = await transport.fetch(listUrl, {
-					headers:
-						apiKey.vendor === "anthropic"
-							? {
-									...gatewayHeaders,
-									"x-api-key": secret,
-									"anthropic-version": "2023-06-01",
-								}
-							: apiKey.vendor === "google"
-								? { ...gatewayHeaders, "x-goog-api-key": secret }
-								: { ...gatewayHeaders, authorization: `Bearer ${secret}` },
-					redirect: "manual",
-					signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
-				});
-				if (listing.ok) {
-					const body = (await listing.json()) as {
-						data?: Array<{ id?: unknown }>;
-						models?: Array<{
-							name?: unknown;
-							supportedGenerationMethods?: unknown;
-						}>;
-					};
-					// Gemini lists `models/<id>` with the methods each supports.
-					const ids =
-						apiKey.vendor === "google"
-							? (body.models ?? [])
-									.filter(
-										(entry) =>
-											Array.isArray(entry.supportedGenerationMethods) &&
-											entry.supportedGenerationMethods.includes(
-												"generateContent",
-											),
-									)
-									.map((entry) =>
-										typeof entry.name === "string"
-											? entry.name.replace(/^models\//, "")
-											: null,
-									)
-							: (body.data ?? []).map((entry) => entry.id);
-					models = ids
-						.filter((id): id is string => typeof id === "string" && !!id)
-						.slice(0, 500);
-					listed = true;
-				}
+				models = (
+					await listProviderKeyModels({
+						apiKey,
+						secret,
+						fetchImpl: transport.fetch,
+						gateway: { root: transport.providerRoot, headers: gatewayHeaders },
+					})
+				)
+					.filter(Boolean)
+					.slice(0, 500);
+				listed = true;
 			} catch {
-				// The call worked; a missing list only means the admin types model ids.
+				// Listing failure still allows the inference test on a known model.
 			}
-		}
-		if (!input.model && listed) {
-			const picked =
-				apiKey.vendor === "anthropic" ||
-				apiKey.vendor === "openai" ||
-				apiKey.vendor === "google"
-					? pickSmallModel(apiKey.vendor, models)
-					: undefined;
-			if (picked) model = picked;
+			if (!input.model && listed)
+				model = pickSmallModel(apiKey.vendor, models) ?? model;
 		}
 		let request: { url: string; headers: HeadersInit; body: string };
 		let accountId: string | undefined;

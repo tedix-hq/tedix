@@ -1380,6 +1380,12 @@ export const testProviderKeyResultSchema = z.strictObject({
 	/** The AWS account a Bedrock key belongs to. */
 	accountId: z.string().max(64).optional(),
 });
+export const listProviderKeyModelsInputSchema = z.strictObject({
+	providerId: z.string().trim().min(1).max(80),
+});
+export const listProviderKeyModelsResultSchema = z.strictObject({
+	models: z.array(z.string()),
+});
 /** Estimated spend this month of each own-key provider whose usage Tedix can attribute. */
 export const providerKeySpendResultSchema = z.strictObject({
 	since: z.iso.datetime(),

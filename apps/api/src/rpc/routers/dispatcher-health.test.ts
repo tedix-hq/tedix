@@ -105,6 +105,83 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("dispatcher health router", () => {
+	it("lists all Anthropic pages using only the owner's saved provider key", async () => {
+		const org = "org-1";
+		const providerId = "key/anthropic";
+		const secretRef = "ANTHROPIC_KEY";
+		const secret = "fictional-test-key";
+		const masterKey = btoa("s".repeat(32));
+		const base = context(org);
+		const client = createRouterClient(dispatcherHealthContractRouter, {
+			context: {
+				...base,
+				env: { ...base.env, SECRETS_MASTER_KEY: masterKey },
+				user: { ...base.user!, permissions: ["settings:manage"] },
+			},
+		});
+		runnerPolicy.getOrganizationProviders.mockResolvedValue({
+			[providerId]: { apiKey: { vendor: "anthropic", secretRef } },
+		});
+		gatewayMocks.getOrgSecret.mockReset().mockResolvedValue({
+			encryptedValue: await encryptSecret(masterKey, org, secret),
+		});
+		membership.getRequestOrganizationMembership.mockResolvedValue({
+			status: "active",
+			role: "admin",
+		});
+		const fetch = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValueOnce(
+				Response.json({
+					data: [{ id: "claude-known" }],
+					has_more: true,
+					last_id: "claude-known",
+				}),
+			)
+			.mockResolvedValueOnce(
+				Response.json({
+					data: [{ id: "claude-new" }],
+					has_more: false,
+				}),
+			);
+		vi.stubGlobal("fetch", fetch);
+		try {
+			await expect(
+				client.listProviderKeyModels({ providerId }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			expect(gatewayMocks.getOrgSecret).not.toHaveBeenCalled();
+			expect(fetch).not.toHaveBeenCalled();
+
+			membership.getRequestOrganizationMembership.mockResolvedValue({
+				status: "active",
+				role: "owner",
+				userId: "owner-id",
+			});
+			await expect(
+				client.listProviderKeyModels({ providerId }),
+			).resolves.toEqual({ models: ["claude-known", "claude-new"] });
+			expect(gatewayMocks.getOrgSecret).toHaveBeenCalledExactlyOnceWith(
+				base.db,
+				org,
+				secretRef,
+			);
+			const requests = fetch.mock.calls.map(
+				([url, init]) => new Request(url, init),
+			);
+			expect(requests.map((request) => request.url)).toEqual([
+				"https://api.anthropic.com/v1/models?limit=100",
+				"https://api.anthropic.com/v1/models?limit=100&after_id=claude-known",
+			]);
+			for (const request of requests) {
+				expect(request.method).toBe("GET");
+				expect(request.redirect).toBe("manual");
+				expect(request.headers.get("x-api-key")).toBe(secret);
+			}
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it.each([
 		{
 			providerId: "gateway/cloudflare-test",

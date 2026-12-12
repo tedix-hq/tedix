@@ -7,6 +7,7 @@ describe("signed-in-only route tag", () => {
 		"dispatcherHealth/setRunnerPolicy",
 		"dispatcherHealth/testRunnerGateway",
 		"dispatcherHealth/testProviderKey",
+		"dispatcherHealth/listProviderKeyModels",
 	])("%s needs a signed-in owner", (endpoint) => {
 		expect(
 			signedInOnlyRole(resolveContractEndpoint(endpoint)?.route?.tags),

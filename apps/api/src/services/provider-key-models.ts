@@ -1,0 +1,145 @@
+import { AwsV4Signer } from "aws4fetch";
+import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import type { RunnerProviderApiKey } from "@tedix/api-contract/schemas/runner-policy";
+import { parseAwsKeySecret } from "@tedix/api-contract/utils/runner-providers";
+import { z } from "zod";
+
+const modelData = z.object({ data: z.array(z.object({ id: z.string() })) });
+const anthropicPage = modelData.extend({
+	has_more: z.boolean().optional(),
+	last_id: z.string().nullish(),
+});
+const googlePage = z.object({
+	models: z
+		.array(
+			z.object({
+				name: z.string(),
+				supportedGenerationMethods: z.array(z.string()),
+			}),
+		)
+		.default([]),
+	nextPageToken: z.string().optional(),
+});
+const bedrockModels = z.object({
+	modelSummaries: z.array(z.object({ modelId: z.string() })),
+});
+
+export async function listProviderKeyModels(input: {
+	apiKey: RunnerProviderApiKey;
+	secret: string;
+	fetchImpl?: typeof fetch;
+	/** The existing test call can list through the same gateway it uses for inference. */
+	gateway?: { root: string; headers: Record<string, string> };
+}): Promise<string[]> {
+	const { apiKey, secret, gateway, fetchImpl = fetch } = input;
+	const signal = AbortSignal.timeout(20_000);
+	const unavailable = () =>
+		baseErrorConstructors.BAD_GATEWAY({
+			message: "Tedix could not read the provider's model list.",
+		});
+	const read = async <T>(
+		url: URL,
+		headers: HeadersInit,
+		schema: z.ZodType<T>,
+	) => {
+		const response = await fetchImpl(url.href, {
+			headers,
+			signal,
+			redirect: "manual",
+		}).catch(() => {
+			throw unavailable();
+		});
+		if (response.status === 401 || response.status === 403)
+			throw baseErrorConstructors.BAD_GATEWAY({
+				message:
+					"The provider refused access to its model list. Check the key and its permissions.",
+			});
+		if (!response.ok) throw unavailable();
+		const result = schema.safeParse(await response.json().catch(() => null));
+		if (!result.success) throw unavailable();
+		return result.data;
+	};
+
+	switch (apiKey.vendor) {
+		case "openai": {
+			const url = new URL(
+				`${gateway?.root ?? "https://api.openai.com/v1"}/models`,
+			);
+			const { data } = await read(
+				url,
+				{
+					...gateway?.headers,
+					authorization: `Bearer ${secret}`,
+				},
+				modelData,
+			);
+			return data.map((model) => model.id);
+		}
+		case "aws-bedrock": {
+			const credentials = parseAwsKeySecret(secret);
+			const region = apiKey.region;
+			if (!credentials || !region)
+				throw baseErrorConstructors.BAD_REQUEST({
+					message: "The saved Bedrock key needs AWS credentials and a region.",
+				});
+			const domain = region.startsWith("cn-")
+				? "amazonaws.com.cn"
+				: "amazonaws.com";
+			const signed = await new AwsV4Signer({
+				url: `https://bedrock.${region}.${domain}/foundation-models`,
+				method: "GET",
+				...credentials,
+				region,
+				service: "bedrock",
+			}).sign();
+			const { modelSummaries } = await read(
+				signed.url,
+				signed.headers,
+				bedrockModels,
+			);
+			return modelSummaries.map((model) => model.modelId);
+		}
+		case "anthropic":
+		case "google": {
+			const anthropic = apiKey.vendor === "anthropic";
+			const url = new URL(
+				anthropic
+					? `${gateway?.root ?? "https://api.anthropic.com"}/v1/models?limit=100`
+					: `${gateway?.root ?? "https://generativelanguage.googleapis.com"}/v1beta/models?pageSize=1000`,
+			);
+			const headers = new Headers(gateway?.headers);
+			if (anthropic) {
+				headers.set("x-api-key", secret);
+				headers.set("anthropic-version", "2023-06-01");
+			} else {
+				headers.set("x-goog-api-key", secret);
+			}
+			const models: string[] = [];
+			const cursors = new Set<string>();
+			const cursorParam = anthropic ? "after_id" : "pageToken";
+			while (true) {
+				let cursor: string | null | undefined;
+				if (anthropic) {
+					const page = await read(url, headers, anthropicPage);
+					for (const model of page.data) models.push(model.id);
+					if (page.has_more && !page.last_id) throw unavailable();
+					cursor = page.has_more ? page.last_id : undefined;
+				} else {
+					const page = await read(url, headers, googlePage);
+					for (const model of page.models)
+						if (model.supportedGenerationMethods.includes("generateContent"))
+							models.push(model.name.replace(/^models\//, ""));
+					cursor = page.nextPageToken;
+				}
+				if (gateway || !cursor) return models;
+				if (cursors.has(cursor)) throw unavailable();
+				cursors.add(cursor);
+				url.searchParams.set(cursorParam, cursor);
+			}
+		}
+		default:
+			throw baseErrorConstructors.BAD_REQUEST({
+				message: "This provider does not offer a model list here.",
+			});
+	}
+}

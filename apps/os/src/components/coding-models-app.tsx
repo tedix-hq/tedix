@@ -28,6 +28,7 @@ import {
 	modelsDevProviderFor,
 } from "@tedix/api-contract/utils/models-dev";
 import {
+	canListProviderKeyModels,
 	effectiveProviders,
 	gatewayProviderId,
 	isCodingKeyVendor,
@@ -130,7 +131,7 @@ import {
 } from "@/components/provider-gateway-dialog";
 import {
 	addCustomModel,
-	addListedGatewayModels,
+	addListedProviderModels,
 	addProvider,
 	describeProviderTest,
 	diffRunnerPolicies,
@@ -315,9 +316,10 @@ export function CodingModelsApp() {
 		mutationFn: (input: {
 			previous: OrganizationRunnerPolicy;
 			policy: OrganizationRunnerPolicy;
+			expectedRevision?: number;
 		}) =>
 			osApi.dispatcherHealth.setRunnerPolicy({
-				expectedRevision: current?.revision ?? 0,
+				expectedRevision: input.expectedRevision ?? current?.revision ?? 0,
 				policy: input.policy,
 				reason: diffRunnerPolicies(input.previous, input.policy)
 					.join("; ")
@@ -516,31 +518,39 @@ export function CodingModelsApp() {
 			await osApi.secrets.delete({ organizationId, secretId: secret.id });
 		await refreshSecrets();
 	};
-	/** List the gateway's models again; new ones join hidden, existing settings stay. */
+	/** List the provider's models again and add any new ones hidden. */
 	const refreshModels = async (id: string): Promise<string> => {
 		const provider = providers[id];
-		if (!provider?.gateway) throw new Error("Only gateways can be refreshed.");
-		const result = await osApi.dispatcherHealth.testRunnerGateway({
-			gateway: provider.gateway,
-			model: Object.keys(provider.models).find(
-				(slug) => !provider.models[slug]?.hidden,
-			),
-		});
-		if (result.status === "auth_failed" || result.status === "unreachable")
-			throw new Error(
-				result.modelsError ?? describeProviderTest(result.status, 0),
-			);
-		if (result.models.length === 0)
-			throw new Error(
-				result.modelsError ?? "The gateway lists no models to add.",
-			);
-		const { policy: next, added } = addListedGatewayModels(
-			policy,
-			id,
-			result.models,
-		);
+		const expectedRevision = current?.revision ?? 0;
+		let models: string[];
+		if (provider?.gateway) {
+			const result = await osApi.dispatcherHealth.testRunnerGateway({
+				gateway: provider.gateway,
+				model: Object.keys(provider.models).find(
+					(slug) => !provider.models[slug]?.hidden,
+				),
+			});
+			if (result.status === "auth_failed" || result.status === "unreachable")
+				throw new Error(
+					result.modelsError ?? describeProviderTest(result.status, 0),
+				);
+			if (result.models.length === 0)
+				throw new Error(
+					result.modelsError ?? "The gateway lists no models to add.",
+				);
+			models = result.models;
+		} else {
+			({ models } = await osApi.dispatcherHealth.listProviderKeyModels({
+				providerId: id,
+			}));
+		}
+		const { policy: next, added } = addListedProviderModels(policy, id, models);
 		if (added.length === 0) return "No new models. The list is up to date.";
-		await save.mutateAsync({ previous: policy, policy: next });
+		await save.mutateAsync({
+			previous: policy,
+			policy: next,
+			expectedRevision,
+		});
 		return `Added ${added.length} ${added.length === 1 ? "model" : "models"}, hidden until you turn them on.`;
 	};
 	/** One short call through the provider; lists the models it can use. */
@@ -871,7 +881,8 @@ export function CodingModelsApp() {
 								)
 							}
 							onRefreshModels={
-								detailsProvider.gateway
+								detailsProvider.gateway ||
+								canListProviderKeyModels(detailsProvider.apiKey?.vendor)
 									? () => refreshModels(details.id!)
 									: undefined
 							}

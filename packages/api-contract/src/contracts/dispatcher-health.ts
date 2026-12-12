@@ -19,6 +19,8 @@ import {
 	verifySavedGatewayResultSchema,
 	testProviderKeyInputSchema,
 	testProviderKeyResultSchema,
+	listProviderKeyModelsInputSchema,
+	listProviderKeyModelsResultSchema,
 	providerKeySpendResultSchema,
 } from "../schemas/runner-policy";
 import * as z from "zod";
@@ -139,6 +141,15 @@ export const dispatcherHealthContract = oc
 			})
 			.input(testProviderKeyInputSchema)
 			.output(testProviderKeyResultSchema),
+		listProviderKeyModels: oc
+			.route({
+				tags: [signedInOnly("owner")],
+				method: "POST",
+				path: "/runner-policy/provider-key-models",
+				summary: "List models from a saved own-key provider",
+			})
+			.input(listProviderKeyModelsInputSchema)
+			.output(listProviderKeyModelsResultSchema),
 		getProviderKeySpend: oc
 			.route({
 				method: "GET",

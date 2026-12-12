@@ -1546,10 +1546,10 @@ export function addCustomModel(
 }
 
 /**
- * Add models a gateway lists that the provider does not have yet, hidden until
+ * Add listed models that the provider does not have yet, hidden until
  * someone turns them on. Models already listed keep their settings.
  */
-export function addListedGatewayModels(
+export function addListedProviderModels(
 	policy: OrganizationRunnerPolicy,
 	providerId: string,
 	listed: string[],
@@ -1557,7 +1557,7 @@ export function addListedGatewayModels(
 	const known = effectiveProviders(policy)[providerId]?.models ?? {};
 	const added = [
 		...new Set(listed.map((id) => id.trim()).filter((id) => id)),
-	].filter((id) => !/\s/.test(id) && !(id in known));
+	].filter((id) => id.length <= 200 && !/\s/.test(id) && !(id in known));
 	if (added.length === 0) return { policy, added };
 	return {
 		policy: withProviders(policy, (providers) => {
