@@ -100,6 +100,7 @@
 		"mdast-util-from-markdown": "^2.1.0",
 		"npm-check-updates": "^23.1.1",
 		"oxc-parser": "^0.162.0",
+		"playwright": "1.65.2",
 		"sherif": "^1.13.0",
 		"typescript": "catalog:",
 		"vite": "catalog:",

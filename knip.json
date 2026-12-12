@@ -162,7 +162,7 @@
 				"scripts/**/*.{ts,mjs,js}!",
 				"conformance/**/*.{ts,mjs,js}!"
 			],
-			"ignoreBinaries": ["opencode"]
+			"ignoreBinaries": ["devin", "opencode"]
 		},
 		"apps/cms": {
 			"ignore": ["templates/**"],

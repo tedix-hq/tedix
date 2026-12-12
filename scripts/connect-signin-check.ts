@@ -15,13 +15,11 @@
  *
  * See docs/engineering/platform/connect-signin-check.md.
  */
-import { createHash, randomBytes } from "node:crypto";
-import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
+import type { Browser, Page } from "playwright";
 
-const REPO_ROOT = resolve(import.meta.dir, "..");
 // A client of its own, so the check never touches the Tedix CLI sign-ins that
 // people and agents use. OpenCode's loopback callback needs no running server:
 // the browser request that carries the code is read before it is sent.
@@ -132,16 +130,6 @@ async function discover(): Promise<Discovery> {
 	).json()) as { authorization_endpoint: string; token_endpoint: string };
 	return { authorize: meta.authorization_endpoint, token: meta.token_endpoint };
 }
-
-async function loadPlaywright() {
-	const require = createRequire(resolve(REPO_ROOT, "apps/os/package.json"));
-	return (await import(
-		require.resolve("playwright")
-	)) as typeof import("playwright");
-}
-
-type Browser = import("playwright").Browser;
-type Page = import("playwright").Page;
 
 async function shot(page: Page, name: string) {
 	const dir = flags["screenshot-dir"];
@@ -456,7 +444,7 @@ async function endSignIns(accessToken: string, rows: SignInRow[]) {
 }
 
 async function main() {
-	const { chromium } = await loadPlaywright();
+	const { chromium } = await import("playwright");
 	const d = await discover();
 	const browser = await chromium.launch({ headless: true });
 	try {
