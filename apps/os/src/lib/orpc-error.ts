@@ -28,6 +28,16 @@ export function isAuthorizationError(error: unknown): boolean {
 	return code === "FORBIDDEN" || code === "UNAUTHORIZED";
 }
 
+/** Matches the typed oRPC CONFLICT error (lost revision CAS / taken name). */
+export function isConflictError(error: unknown): boolean {
+	return (
+		typeof error === "object" &&
+		error !== null &&
+		"code" in error &&
+		(error as { code?: unknown }).code === "CONFLICT"
+	);
+}
+
 /**
  * True when the server answered that the addressed resource does not exist.
  *

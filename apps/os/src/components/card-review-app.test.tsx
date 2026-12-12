@@ -43,7 +43,8 @@ vi.mock("@/lib/api", () => ({
 		},
 	},
 }));
-vi.mock("@/components/blueprints-page", () => ({
+vi.mock("@/lib/orpc-error", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/orpc-error")>()),
 	isConflictError: () => false,
 }));
 vi.mock("@/components/decision-learning-feedback", () => ({

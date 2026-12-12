@@ -25,7 +25,6 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { isConflictError } from "@/components/blueprints-page";
 import { CanvasCodeEditor } from "@/components/canvas-editor";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import {
@@ -78,7 +77,7 @@ import { type CanvasDocSelection, canvasDocKey } from "@/lib/canvas-search";
 import { canonicalJsonText } from "@/lib/diff/canonical-json";
 import { sameDraftText } from "@/collab/ot/draft-equivalence";
 import { sentenceCase } from "@/lib/format";
-import { errorMessage } from "@/lib/orpc-error";
+import { errorMessage, isConflictError } from "@/lib/orpc-error";
 import { gadgetWidgetTargetFromManifest } from "@/lib/gadget-widget-target";
 import {
 	appRuntimeCodeQueryOptions,

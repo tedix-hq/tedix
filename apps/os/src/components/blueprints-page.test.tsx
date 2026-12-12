@@ -49,10 +49,10 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import {
-	BlueprintsPage,
 	definitionToDraft,
 	draftToDefinition,
-} from "./blueprints-page";
+} from "./blueprint-definition-editor";
+import { BlueprintsPage } from "./blueprints-page";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
