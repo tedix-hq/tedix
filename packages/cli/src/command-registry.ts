@@ -4,6 +4,7 @@ import { memoryUsage } from "./memory";
 import { machinesUsage } from "./machines";
 import { appsUsage } from "./apps-stats";
 import { membersUsage } from "./members";
+import { providersUsage } from "./providers";
 import { rulesUsage } from "./rules";
 import { providerEventsUsage } from "./provider-events";
 import { rolesUsage } from "./roles";
@@ -156,6 +157,15 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		mutability: "read",
 		output: HUMAN_JSON,
 		help: machinesUsage,
+	},
+	{
+		name: "providers",
+		argHint: "<list|test>",
+		surface: "gateway-direct",
+		summary: "List the organization's providers and test an own key or gateway",
+		mutability: "mixed",
+		output: HUMAN_JSON,
+		help: providersUsage,
 	},
 	{
 		name: "members",

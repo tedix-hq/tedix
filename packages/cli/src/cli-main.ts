@@ -7,6 +7,7 @@ import { runMemoryExpertise } from "./memory-expertise";
 import { runMachinesCommand } from "./machines";
 import { runAppsCommand } from "./apps-stats";
 import { runMembersCommand } from "./members";
+import { runProvidersCommand } from "./providers";
 import { runRulesCommand } from "./rules";
 import { runProviderEventsCommand } from "./provider-events";
 import { parseEventWebhook, runEventWebhook } from "./events";
@@ -1622,6 +1623,22 @@ export async function main() {
 		}
 		if (command === "capabilities") {
 			process.exitCode = await runCapabilitiesCommand({
+				client,
+				json: options.json,
+				positionals: options.positionals ?? [],
+				workspace: organizationContext.workspace,
+				mcpUrl: options.url,
+				bootstrapCache: fileNativeBootstrapCache(),
+				nativeCacheScope: JSON.stringify([
+					organizationContext.workspace,
+					auth.source,
+				]),
+				signal: commandAbort.signal,
+			});
+			return;
+		}
+		if (command === "providers") {
+			process.exitCode = await runProvidersCommand({
 				client,
 				json: options.json,
 				positionals: options.positionals ?? [],
