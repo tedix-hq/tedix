@@ -19,7 +19,6 @@ describe("credential-scoped account profile", () => {
 			appMetadata: { mcpConfig: { authMode: "authenticated" } },
 			callerIdentity: caller,
 			registeredTools: new Map(),
-			authRequiredTools: new Set(),
 			server: {
 				registerTool(
 					name: string,

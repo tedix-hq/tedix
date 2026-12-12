@@ -105,9 +105,4 @@ export function registerAccountProfile(agent: ServerContext): void {
 		async (args) => accountProfileResult(agent.callerIdentity, args),
 	);
 	agent.registeredTools.set(name, tool);
-	if (
-		agent.callerIdentity?.authType === "oauth" ||
-		agent.callerIdentity?.authType === "user"
-	)
-		agent.authRequiredTools.add(name);
 }

@@ -138,7 +138,7 @@ export async function registerDynamicTool(
 	};
 
 	const widgetSecSchemes = deriveSecuritySchemes(
-		tool.toolId,
+		tool,
 		agent.appMetadata?.mcpConfig as Record<string, unknown> | undefined,
 	);
 	const widgetConfig = z
@@ -260,9 +260,6 @@ export async function registerDynamicTool(
 
 	agent.toolOutputTemplates.set(tool.toolId, result.outputTemplate);
 	agent.loadedTools.set(tool.toolId, tool);
-
-	if (tool.authRequired) agent.authRequiredTools.add(tool.toolId);
-	if (tool.visibility === "private") agent.authRequiredTools.add(tool.toolId);
 
 	agent.appToolIds.add(tool.toolId);
 

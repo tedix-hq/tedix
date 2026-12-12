@@ -134,12 +134,19 @@ export function mcpToolsListResultTransform(
 			}
 
 			const outputSchema = outputSchemasByName.get(name);
+			const toolMeta = (tool as { _meta?: unknown })._meta;
+			const securitySchemes =
+				isRecord(toolMeta) && Array.isArray(toolMeta.securitySchemes)
+					? toolMeta.securitySchemes
+					: undefined;
 			return [
 				{
 					...tool,
 					...(outputSchema ? { outputSchema } : {}),
 					// The SDK preserves extension metadata but does not serialize the
-					// OpenAI top-level auth declaration. Add it at the wire boundary.
+					// OpenAI top-level auth declaration. Add it at the wire boundary,
+					// from the same declaration the tool carries in `_meta`.
+					...(securitySchemes ? { securitySchemes } : {}),
 					...(name === "code" && mcpConfig?.codeMode === true
 						? codeModeSecurityMeta(mcpConfig)
 						: {}),

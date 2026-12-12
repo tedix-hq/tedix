@@ -99,15 +99,4 @@ export async function registerAppTools(agent: ServerContext): Promise<void> {
 	if (hasWidgetTools) {
 		await registerDetailResource(agent);
 	}
-
-	const toolScopes = agent.appMetadata?.mcpConfig?.toolScopes as
-		| Record<string, string[]>
-		| undefined;
-	if (toolScopes) {
-		for (const [toolId, scopes] of Object.entries(toolScopes)) {
-			if (scopes && scopes.length > 0) {
-				agent.authRequiredTools.add(toolId);
-			}
-		}
-	}
 }

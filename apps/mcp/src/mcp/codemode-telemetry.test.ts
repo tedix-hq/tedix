@@ -300,7 +300,6 @@ function makeServerCtx(
 		catalogResourceTemplates: [],
 		appToolIds: new Set(),
 		appResourceIds: new Set(),
-		authRequiredTools: new Set(),
 		registeredPrompts: new Map(),
 		toolOutputTemplates: new Map(),
 		toolSkillMap: new Map(),

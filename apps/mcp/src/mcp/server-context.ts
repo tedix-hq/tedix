@@ -266,7 +266,6 @@ export interface ServerContext {
 	readonly catalogPrompts: CatalogMcpPrompt[];
 	readonly appToolIds: Set<string>;
 	readonly appResourceIds: Set<string>;
-	readonly authRequiredTools: Set<string>;
 	readonly registeredPrompts: Map<string, RegisteredPrompt>;
 	readonly toolOutputTemplates: Map<string, string>;
 	readonly toolSkillMap: Map<

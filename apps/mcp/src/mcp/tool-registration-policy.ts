@@ -10,50 +10,111 @@ import {
 import {
 	enforceMcpToolScopeAuthorization,
 	evaluateMcpToolScopeAuthorization,
+	resolveCodeModeInnerToolScopes,
 } from "./codemode-auth";
+import { scopeChallengeScopeList } from "./scope-challenge";
+import { toolToScope } from "@tedix/mcp-shared/auth/scopes";
 
 import type { AppTool, ServerContext } from "./server-context";
-import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
-import { isNativeCatalogTool } from "./native-catalog-tools";
+import {
+	resolveMcpToolNamespace,
+	resolveMcpToolRequiredScopes,
+} from "@tedix/mcp-shared/auth/tool-scopes";
+import {
+	isNativeCatalogTool,
+	NATIVE_CATALOG_REQUIRED_SCOPES,
+} from "./native-catalog-tools";
+
+type SecurityScheme = { type: string; scopes?: string[] };
+
+function isMissingCapabilityMapping(error: unknown): boolean {
+	return (
+		error instanceof Error &&
+		error.message.startsWith("Missing MCP capability mapping for tool:")
+	);
+}
 
 /**
- * Derive securitySchemes for a tool based on app's authMode and toolScopes.
- * ChatGPT uses this to decide whether to show OAuth UI before calling a tool.
- *
- * - Tools with scope requirements: [{ type: "oauth2", scopes: [...] }]
- * - Tools without scopes on hybrid/public apps: [{ type: "noauth" }]
- * - Both (optional auth): [{ type: "noauth" }, { type: "oauth2", scopes: [...] }]
+ * Scopes a tools/call for this tool needs before any arguments are known: the
+ * request-level edge gate (`enforceMcpAccess`) plus, for the tool families it
+ * cannot see, the native dispatch gate (`enforceNativeToolScopeGate`).
+ * `undefined` means the tool fails closed on a missing capability mapping.
  */
-export function deriveSecuritySchemes(
-	toolId: string,
-	mcpConfig: Record<string, unknown> | undefined,
-): Array<{ type: string; scopes?: string[] }> | undefined {
-	if (!mcpConfig) return undefined;
-	const authMode = mcpConfig.authMode as string | undefined;
+function staticRequiredScopes(
+	tool: AppTool,
+	mcpConfig: Record<string, unknown>,
+): string[] | undefined {
 	const toolScopes = mcpConfig.toolScopes as
 		| Record<string, string[]>
 		| undefined;
-	const scopes = toolScopes?.[toolId];
-
-	if (authMode === "hybrid") {
-		if (scopes && scopes.length > 0) {
-			// This tool requires auth — but still callable anonymously with limited results
-			return [{ type: "oauth2", scopes }];
+	const namespaceOverrides = mcpConfig.codeModeNamespaces as
+		| Record<string, string>
+		| undefined;
+	const source = (tool.meta as { source?: unknown } | null)?.source;
+	const config = tool.config as Record<string, unknown> | null | undefined;
+	const nativeGated =
+		source === "homeSurface" ||
+		typeof config?._aggregateNamespace === "string" ||
+		isNativeCatalogTool(tool);
+	const scopes = new Set<string>();
+	try {
+		if (mcpConfig.enforcePolicies === true) {
+			scopes.add(toolToScope(tool.toolId));
+		} else if (isNativeCatalogTool(tool)) {
+			for (const scope of NATIVE_CATALOG_REQUIRED_SCOPES) scopes.add(scope);
+		} else if (toolScopes || tool.authRequired) {
+			for (const scope of resolveMcpToolRequiredScopes(
+				tool,
+				resolveMcpToolNamespace(tool, namespaceOverrides),
+				mcpConfig,
+				{ fallbackOnAuthenticatedAuthMode: false },
+			))
+				scopes.add(scope);
 		}
-		// Public tool on hybrid app
-		return [{ type: "noauth" }];
-	}
-
-	if (authMode === "authenticated") {
-		if (scopes && scopes.length > 0) {
-			return [{ type: "oauth2", scopes }];
+		if (nativeGated) {
+			for (const scope of resolveCodeModeInnerToolScopes(
+				tool,
+				source === "homeSurface"
+					? "home"
+					: resolveMcpToolNamespace(tool, namespaceOverrides),
+				mcpConfig,
+			))
+				scopes.add(scope);
 		}
-		// Authenticated but no specific scopes
-		return [{ type: "oauth2" }];
+	} catch (error) {
+		if (isMissingCapabilityMapping(error)) return undefined;
+		throw error;
 	}
+	return scopeChallengeScopeList([], [...scopes]);
+}
 
-	// Public app — no auth needed
-	return [{ type: "noauth" }];
+/**
+ * Per-tool securitySchemes for hosts that decide from the tool list whether to
+ * show OAuth UI before a call. They describe the gates above; they never
+ * enforce anything themselves.
+ *
+ * - Explicit public app: [{ type: "noauth" }]
+ * - Hybrid app: [{ type: "oauth2", scopes }] for a statically scoped tool,
+ *   otherwise [{ type: "noauth" }]
+ * - Authenticated (the default) and proxy-target apps: [{ type: "oauth2" }],
+ *   with the tool's required scopes when it has any
+ */
+export function deriveSecuritySchemes(
+	tool: AppTool,
+	mcpConfig: Record<string, unknown> | undefined,
+): SecurityScheme[] | undefined {
+	if (!mcpConfig) return undefined;
+	const authMode =
+		(mcpConfig.authMode as string | undefined) ?? "authenticated";
+	if (authMode === "public") return [{ type: "noauth" }];
+
+	const scopes = staticRequiredScopes(tool, mcpConfig);
+	const oauth: SecurityScheme = scopes?.length
+		? { type: "oauth2", scopes }
+		: { type: "oauth2" };
+	if (authMode === "hybrid")
+		return scopes?.length === 0 ? [{ type: "noauth" }] : [oauth];
+	return [oauth];
 }
 
 function parseToolAnnotations(

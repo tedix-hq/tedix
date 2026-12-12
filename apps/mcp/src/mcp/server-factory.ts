@@ -745,7 +745,6 @@ export function buildServerContext(
 		catalogPrompts: [...(cachedData.catalogPrompts ?? [])],
 		appToolIds: new Set(),
 		appResourceIds: new Set(),
-		authRequiredTools: new Set(),
 		toolOutputTemplates: new Map(),
 		toolSkillMap: new Map(),
 		getServerVersion: () =>

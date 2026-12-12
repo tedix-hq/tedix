@@ -78,7 +78,7 @@ export async function registerTextOnlyTool(
 
 	// securitySchemes — per-tool auth declaration for ChatGPT
 	const secSchemes = deriveSecuritySchemes(
-		tool.toolId,
+		tool,
 		agent.appMetadata?.mcpConfig as Record<string, unknown> | undefined,
 	);
 	if (secSchemes) {
@@ -315,6 +315,4 @@ export async function registerTextOnlyTool(
 	agent.registeredTools.set(tool.toolId, registeredTool);
 	agent.appToolIds.add(tool.toolId);
 	agent.loadedTools.set(tool.toolId, tool);
-	if (tool.authRequired) agent.authRequiredTools.add(tool.toolId);
-	if (tool.visibility === "private") agent.authRequiredTools.add(tool.toolId);
 }

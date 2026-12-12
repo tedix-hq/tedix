@@ -2,27 +2,30 @@ import { MCP_STRUCTURED_CALL_META_KEY } from "@tedix/api-contract/schemas/mcp-na
 import { sidebarAppConfig } from "./sidebar-app";
 
 /** Outer Code Mode auth describes the app, not the union of inner tools.
- * Inner capability checks request additional access only when needed.
+ * Inner capability checks request additional access only when needed. Like the
+ * edge gate, an omitted mode is authenticated, policy mode needs no outer scope,
+ * and a hybrid app that scopes `code` itself admits no anonymous call.
  */
 export function codeModeSecurityMeta(
 	config: Record<string, unknown> | null | undefined,
 ): {
 	securitySchemes: Array<{ type: string; scopes?: string[] }>;
 } {
-	const mode = config?.authMode;
+	const mode = config?.authMode ?? "authenticated";
 	const toolScopes = config?.toolScopes as Record<string, string[]> | undefined;
-	const scopes = toolScopes?.code;
+	const scopes =
+		config?.enforcePolicies === true ? undefined : toolScopes?.code;
 	const oauth = {
 		type: "oauth2",
 		...(scopes?.length ? { scopes } : {}),
 	};
 	return {
 		securitySchemes:
-			mode === "authenticated"
-				? [oauth]
-				: mode === "hybrid"
+			mode === "public"
+				? [{ type: "noauth" }]
+				: mode === "hybrid" && !scopes?.length
 					? [{ type: "noauth" }, oauth]
-					: [{ type: "noauth" }],
+					: [oauth],
 	};
 }
 
