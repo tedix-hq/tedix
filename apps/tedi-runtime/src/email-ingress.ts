@@ -14,7 +14,6 @@ import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import { getTediEmailIngressRouteBySlug } from "@tedix/db/queries/tedi-runtime-bootstrap";
 import { routeAgentEmail } from "agents";
 import { durableObjectNamespace } from "@tedix/worker-kit/durable-objects";
-import { createSecureReplyEmailResolver } from "agents/email";
 import { logInboundEmailPersistenceFailure } from "./email-ingress-failure-log";
 import {
 	type InboundTrust,
@@ -29,7 +28,6 @@ interface Env {
 	DB: D1Database;
 	TEDI_AGENT?: DurableObjectNamespace;
 	TEDI_STORAGE: R2Bucket;
-	EMAIL_SECRET?: string;
 }
 
 const MAX_MIME_DEPTH = 12;
@@ -727,18 +725,9 @@ async function maybeRouteToAgent(
 	}
 
 	try {
-		// The DB query resolved the live DO instance name from isolate_agent_id.
+		// Route to the active body for the envelope recipient. Mail clients
+		// carry threading headers into replies, but omit SDK routing headers.
 		const agentId = route.agentId;
-
-		// Compose the resolver: secure-reply (HMAC) first when EMAIL_SECRET is
-		// set, then a pinned mapping to (TEDI_AGENT, agentId).
-		const secureResolver = env.EMAIL_SECRET
-			? createSecureReplyEmailResolver<Env>(env.EMAIL_SECRET, {
-					onInvalidSignature: () => {
-						console.warn("[Email] invalid secure-reply signature");
-					},
-				})
-			: null;
 
 		const replayableMessage = rawReplayableEmailMessage(
 			message,
@@ -756,13 +745,7 @@ async function maybeRouteToAgent(
 				),
 			},
 			{
-				resolver: async (email, _workerEnv) => {
-					if (secureResolver) {
-						const secureReply = await secureResolver(email, env);
-						if (secureReply) return secureReply;
-					}
-					return { agentName: "TEDI_AGENT", agentId };
-				},
+				resolver: async () => ({ agentName: "TEDI_AGENT", agentId }),
 				onNoRoute: () => {
 					noRoute = true;
 					console.warn("[Email] routeAgentEmail found no route");

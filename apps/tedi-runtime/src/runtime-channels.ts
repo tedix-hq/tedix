@@ -77,10 +77,8 @@ function emailAddressOf(value: string): string {
 /**
  * Synthetic tool spec for the email-turn `reply_to_email` tool. Injected by
  * {@link AgentTediDO.completeEmailTurn} alongside the aggregator's MCP tools
- * — when the LLM calls it, the handler invokes `Agent.replyToEmail` (which
- * signs outbound headers with `EMAIL_SECRET` so the recipient's next reply
- * routes back to this exact DO instance via createSecureReplyEmailResolver
- * in email-ingress.ts). Stays scoped to email turns; chat turns never see it.
+ * and scoped to email turns. The handler replies from the tedi's address
+ * so the next message routes through that mailbox.
  */
 function buildReplyToEmailToolSpec() {
 	return {
@@ -89,10 +87,7 @@ function buildReplyToEmailToolSpec() {
 			name: "reply_to_email",
 			description:
 				"Reply in-thread to the inbound email that triggered this turn. " +
-				"Uses Agent.replyToEmail() under the hood — preserves headers " +
-				"(References/In-Reply-To), and signs an HMAC-protected reply token " +
-				"so the recipient's next message routes back to this exact agent " +
-				"instance. Prefer this over `email_send` for in-thread replies.",
+				"Prefer this over `email_send` for in-thread replies.",
 			parameters: {
 				type: "object",
 				properties: {
@@ -166,8 +161,7 @@ export const runtimeChannels = {
 	 * Threading IDs come from the parsed message headers (Message-Id /
 	 * In-Reply-To / References). The Agents SDK doesn't pass tediId/orgId so
 	 * we hydrate identity via `this.state` and `this.name` (the slug-derived
-	 * DO name). Reply correlation is handled by `signAgentHeaders` (outbound)
-	 * + `createSecureReplyEmailResolver` (inbound) — see email-ingress.ts.
+	 * DO name).
 	 *
 	 * Persists via:
 	 *   - {@link mirrorTurnToLedger} → tedi_runtime_events (channel-tagged)
@@ -384,7 +378,7 @@ export const runtimeChannels = {
 	 * via Pi's native submission task: the parent blocks here until the facet
 	 * turn completes, so the `reply_to_email` tool — served PARENT-side through
 	 * the per-runId proxy registry — executes while the live `AgentEmail`
-	 * RpcTarget is still valid and flushes the HMAC-signed reply before
+	 * RpcTarget is still valid and sends the reply before
 	 * `onEmail` returns. The shared-session-tree confidentiality leak is
 	 * structurally impossible: the facet's session tree
 	 * holds ONLY this email thread, never Tedix OS-visible history.
@@ -420,18 +414,15 @@ export const runtimeChannels = {
 					: undefined;
 			const fromName =
 				this.state.slug || this.name || this.state.tediId || "tedi";
-			const secret = this.env.EMAIL_SECRET || null;
 			await this.replyToEmail(input.inboundEmail, {
 				fromName,
 				body: text,
 				...(subject ? { subject } : {}),
-				...(secret ? { secret } : {}),
 				headers: { [AUTO_SUBMITTED_HEADER]: AUTO_SUBMITTED_VALUE },
 			});
 			replied = true;
 			return {
 				ok: true,
-				signedReplyToken: Boolean(secret),
 				to: input.payload.from,
 				threadId: input.payload.threadId,
 				subject: subject ?? `Re: ${input.payload.subject}`,

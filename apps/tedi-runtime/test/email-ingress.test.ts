@@ -21,10 +21,6 @@ vi.mock("agents", () => ({
 	routeAgentEmail: mocks.routeAgentEmail,
 }));
 
-vi.mock("agents/email", () => ({
-	createSecureReplyEmailResolver: vi.fn(),
-}));
-
 vi.mock("@tedix/db/queries/tedi-runtime-bootstrap", () => ({
 	getTediEmailIngressRouteBySlug: mocks.getTediEmailIngressRouteBySlug,
 }));
@@ -176,6 +172,61 @@ describe("email() entrypoint", () => {
 		);
 
 		expect(message.setReject).not.toHaveBeenCalled();
+	});
+
+	it("persists and routes a normal reply without SDK routing headers or a signature warning", async () => {
+		const { env } = makeEnv();
+		// Deployed Workers still have this legacy SDK secret configured.
+		const deployedEnv = { ...env, EMAIL_SECRET: "test-secret" };
+		mocks.callRpc.mockResolvedValue({
+			delivered: true,
+			threadId: "thread-1",
+			messageId: mailboxMessageId,
+		});
+		mocks.getTediEmailIngressRouteBySlug.mockResolvedValue({
+			agentId: "agent-cto",
+		});
+		const route = vi.fn();
+		mocks.routeAgentEmail.mockImplementationOnce(
+			async (email, workerEnv, options) => {
+				const { resolver } = options as {
+					resolver: (email: unknown, env: unknown) => Promise<unknown>;
+				};
+				route(await resolver(email, workerEnv));
+			},
+		);
+		const raw = [
+			"From: sender@example.com",
+			"To: test-route@tedix.tech",
+			"Subject: Re: Smoke test",
+			"Message-ID: <reply@example.com>",
+			"In-Reply-To: <original@tedix.tech>",
+			"References: <original@tedix.tech>",
+			"",
+			"I received your email.",
+		].join("\r\n");
+		const message = makeMessage(raw, "test-route@tedix.tech");
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await handleInboundEmail(message, deployedEnv, ctx);
+			expect(mocks.callRpc).toHaveBeenNthCalledWith(
+				1,
+				"tediEmail/inboundEmail",
+				expect.objectContaining({
+					inReplyTo: "<original@tedix.tech>",
+					references: ["<original@tedix.tech>"],
+				}),
+				expect.anything(),
+			);
+			expect(route).toHaveBeenCalledWith({
+				agentName: "TEDI_AGENT",
+				agentId: "agent-cto",
+			});
+			expect(message.setReject).not.toHaveBeenCalled();
+			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	it("forwards Cloudflare authentication results and stamps the trust verdict on the replayed message", async () => {
