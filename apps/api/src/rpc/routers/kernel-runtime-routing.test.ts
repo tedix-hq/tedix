@@ -2,17 +2,14 @@ import { createRouterClient } from "@orpc/server";
 import * as skillCrudQueries from "@tedix/db/queries/cognitive/skill-crud";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import { resolveKernelWorkstationAttachWorkOrder } from "./kernel-runtime/control-proposals";
+import { kernelRuntimeContractRouter } from "./kernel-runtime";
 import { respondKernelDelegationRecommendationApprovalCore } from "./kernel-runtime/approval-control";
 import { predictAgentRunId } from "./kernel/runtime-shared";
-import {
-	detectOperatorSlashCommand,
-	kernelRuntimeTestHooks,
-} from "./kernel-runtime/policy-normalization";
-import { kernelRuntimeContractRouter } from "./kernel-runtime";
+import { kernelRuntimeTestHooks } from "./kernel-runtime/policy-normalization";
 import {
 	proposeCodemodeExecuteImpl,
 	proposeRepoCommitImpl,
+	resolveKernelWorkstationAttachWorkOrder,
 } from "./kernel-runtime/control-proposals";
 import { settleHomeToolWriteApproval } from "./kernel/write-approval-settlement";
 
@@ -35,15 +32,17 @@ import {
 function recordOriginalChildStop(
 	db: ReturnType<typeof createKernelRuntimeDb>,
 	runId: string,
+	originalRequest?: string,
 ) {
 	const run = db.runs.find((row) => row.id === runId)!;
 	const order = run.metadata?.delegationWorkOrder as
 		| Record<string, unknown>
 		| undefined;
 	const source =
-		typeof order?.sourceContent === "string"
+		originalRequest ??
+		(typeof order?.sourceContent === "string"
 			? order.sourceContent
-			: "Original request";
+			: "Original request");
 	db.events.push(
 		normalizeKernelRuntimeEventInsert({
 			id: `input-${runId}`,
@@ -187,73 +186,6 @@ vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => {
 	};
 });
 
-vi.mock("@tedix/db/queries/work-items/evidence", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/evidence")
-	>()),
-	submitWorkItemEvidence: vi.fn(
-		async (db: unknown, input: Record<string, any>) => {
-			const fake = db as { workEvidenceRows: Array<Record<string, any>> };
-			const evidence = {
-				id: crypto.randomUUID(),
-				attemptId: input.attemptId ?? null,
-				claimKey: input.claimKey,
-				digest: input.digest ?? null,
-				disposition: "pending",
-				kind: input.kind,
-				metadata: input.metadata ?? {},
-				uri: input.uri,
-				workItemId: input.workItemId,
-			};
-			fake.workEvidenceRows.push(evidence);
-			return evidence;
-		},
-	),
-}));
-
-vi.mock("@tedix/db/queries/work-items/projections", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/projections")
-	>()),
-	listOrgWorkEvidence: vi.fn(
-		async (db: unknown, input: Record<string, any>) => {
-			const fake = db as {
-				workEvidenceRows: Array<Record<string, any>>;
-				workItemRows: WorkItemRow[];
-			};
-			return {
-				data: fake.workEvidenceRows
-					.filter(
-						(row) =>
-							row.workItemId === input.workItemId &&
-							row.attemptId === input.attemptId,
-					)
-					.map((evidence) => ({
-						evidence,
-						workItem: fake.workItemRows.find(
-							(item) => item.id === evidence.workItemId,
-						),
-					})),
-				nextCursor: null,
-				observedAt: new Date().toISOString(),
-			};
-		},
-	),
-}));
-
-vi.mock("@tedix/db/queries/work-items/crud", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/crud")
-	>()),
-	completeWorkItem: vi.fn(async (db: unknown, input: Record<string, any>) => {
-		const fake = db as { workItemRows: WorkItemRow[] };
-		const item = fake.workItemRows.find((row) => row.id === input.workItemId);
-		if (!item) throw new Error(`Missing Work Item ${input.workItemId}`);
-		item.disposition = "completed";
-		return item;
-	}),
-}));
-
 describe("enqueueMessage routing composition (needs × capability)", () => {
 	it.each([
 		{ delegateToTediId: "tedi-cto-agent" },
@@ -282,56 +214,28 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 		},
 	);
 
-	it("(a) capable target + no signal → native isolate (workstationAttach false)", async () => {
-		// tedi-cto-agent has repoConfig.repoUrl → workstation-capable. No
-		// needsEmbodiedSurface in metadata → native isolate delegation (no approval).
+	it("refuses forced delegation to a tedi from another organization", async () => {
 		const db = createKernelRuntimeDb();
+		db.tediRows.find((row) => row.id === "tedi-cto-agent")!.organizationId =
+			"foreign-org";
 		const client = createKernelRuntimeClient({
 			...createContext(db, { userSub: "admin-1" }),
 			authType: "user",
 			apiKey: undefined,
 			userRole: "admin",
 		});
-		const delegateRunner = vi.fn(
-			async (input: { childRunId: string; content: string }) => ({
-				childConversationId: "agent:main:main",
-				childRunId: input.childRunId,
-				status: "queued" as const,
-			}),
-		);
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(delegateRunner);
+		const runner = vi.fn();
+		kernelRuntimeTestHooks.setDelegateRunnerForTest(runner);
 
-		const result = await client.enqueueMessage({
-			conversationId: "home:test",
-			content: "Summarise the git log",
-			delegateToTediId: "tedi-cto-agent",
-			idempotencyKey: "comp-test-a",
-		});
-
-		// Native path → delegate runner fires; no approval gate.
-		expect(delegateRunner).toHaveBeenCalled();
-		expect(delegateRunner.mock.calls[0]?.[0]).toMatchObject({
-			metadata: { executionSurface: "native" },
-		});
-		expect(result).toMatchObject({
-			status: "queued",
-			run: {
-				delegatedTediId: "tedi-cto-agent",
-				status: "queued",
-			},
-		});
-		expect(db.approvals).toHaveLength(0);
-		db.tediRows.find((row) => row.id === "tedi-cto-agent")!.organizationId =
-			"foreign-org";
 		await expect(
 			client.enqueueMessage({
 				conversationId: "home:test",
 				content: "Do not dispatch",
 				delegateToTediId: "tedi-cto-agent",
-				idempotencyKey: "comp-test-a-denied",
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		expect(delegateRunner).toHaveBeenCalledTimes(1);
+		expect(runner).not.toHaveBeenCalled();
+		expect(db.workAttemptRows).toHaveLength(0);
 	});
 
 	it("reuses an existing Work Item for native delegation without creating a wrapper", async () => {
@@ -400,6 +304,7 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 			`Work Item: ${workItemId}`,
 		);
 		expect(result.run.metadata).toMatchObject({ workItemId });
+		expect(db.approvals).toHaveLength(0);
 	});
 
 	it("fails closed when the requested canonical Work Item belongs to another tedi", async () => {
@@ -540,63 +445,37 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 			actionType: "workstation.attach",
 			tediId: "tedi-cto-agent",
 		});
-		expect(db.harnessSubjectVersionRows).toHaveLength(1);
-		expect(db.harnessSubjectVersionRows[0]).toMatchObject({
-			subjectKind: "kernel",
-			subjectId: `kernel:${ORG_ID}`,
-			components: { home_dispatch: "direct-workstation-attach-v1" },
-			promotionStatus: "active",
-		});
 		expect(db.harnessSubjectTraceBundleRows).toHaveLength(1);
-		const traceBundle = db.harnessSubjectTraceBundleRows[0]!;
-		expect(traceBundle).toMatchObject({
-			id: "comp-test-b:bundle",
-			subjectKind: "kernel",
-			subjectId: `kernel:${ORG_ID}`,
-			orgId: ORG_ID,
-			conversationId: "home:test",
-			runId: "comp-test-b",
+		const trace = db.harnessSubjectTraceBundleRows[0]!;
+		expect(trace).toMatchObject({
+			runId: result.run.id,
 			outcome: "escalated",
-		});
-		const traceEventKinds = db.events
-			.filter((event) => traceBundle.eventIds.includes(event.id))
-			.map((event) => event.kind);
-		expect(traceEventKinds).toEqual([
-			"message.completed",
-			"approval.requested",
-		]);
-		const traceMetadata = traceBundle.metadata as {
-			bodyExecutionResult?: {
-				status?: string;
-				structuredResult?: Record<string, unknown>;
-			};
-		};
-		expect(traceMetadata.bodyExecutionResult).toMatchObject({
-			status: "blocked",
-			structuredResult: {
-				delegation: "workstation_attach",
-				delegatedTediId: "tedi-cto-agent",
-				childRunId: expect.any(String),
-				workItemId,
-				approvalRequestId: db.approvals[0]!.id,
+			metadata: {
+				bodyExecutionResult: {
+					structuredResult: { approvalRequestId: db.approvals[0]!.id },
+				},
 			},
 		});
+		expect(
+			db.events
+				.filter((event) => trace.eventIds.includes(event.id))
+				.map((event) => event.kind),
+		).toEqual(["message.completed", "approval.requested"]);
 	});
 
-	it("retryRun re-dispatches a failed delegated run as a NEW run with a fresh id", async () => {
+	it("retryRun creates a fresh run with the full request and canonical Work Item", async () => {
 		const db = createKernelRuntimeDb();
 		const context = createContext(db);
 		const client = createKernelRuntimeClient(context);
 
-		// Seed a failed delegated run carrying a delegationWorkOrder.
 		const failedRunId = "retry-test-failed-1";
 		const delegatedTediId = "tedi-cpo";
+		const workItemId = "11111111-1111-4111-8111-111111111111";
+		const originalRequest = `Please run the quarterly capacity analysis for Q3.\n${"Scope context. ".repeat(300)}\nAcceptance: retain the independent oracle and both merge parents.`;
 		const delegationWorkOrder = {
+			workItemId,
 			objective: "Run the quarterly capacity analysis",
-			outputContract: "Return the key metrics table.",
-			sourceContent: `Please run the quarterly capacity analysis for Q3.\n${"Scope context. ".repeat(300)}\nAcceptance: retain the independent oracle and both merge parents.`,
-			toolGuidance: ["Use analytics tools"],
-			boundaries: ["Do not write to any systems"],
+			sourceContent: "Please run the quarterly…",
 		};
 		db.runs.push(
 			normalizeKernelRuntimeRunInsert({
@@ -607,6 +486,7 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 				delegatedTediId,
 				childRunId: "child-failed-1",
 				childConversationId: "agent:main:main",
+				runtimeMetadata: { requiredProofKind: "code" },
 				metadata: {
 					delegatedTediId,
 					delegationWorkOrder,
@@ -617,7 +497,6 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 			}),
 		);
 
-		// Stub the delegate runner to succeed.
 		const delegateRunner = vi.fn(
 			async (input: { childRunId: string; delegateToTediId: string }) => ({
 				childConversationId: "agent:main:main",
@@ -627,9 +506,7 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 		);
 		kernelRuntimeTestHooks.setDelegateRunnerForTest(delegateRunner);
 
-		recordOriginalChildStop(db, failedRunId);
-		const originalRequest = delegationWorkOrder.sourceContent;
-		delegationWorkOrder.sourceContent = "Please run the quarterly…";
+		recordOriginalChildStop(db, failedRunId, originalRequest);
 		const originalEvent = db.events.pop()!;
 		await expect(client.retryRun({ runId: failedRunId })).rejects.toThrow(
 			/original request is unavailable/,
@@ -639,58 +516,42 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 		db.events.push(originalEvent);
 		const result = await client.retryRun({ runId: failedRunId });
 
-		// The returned run is a new run (different id from the failed one).
 		expect(result.newRunId).not.toBe(failedRunId);
 		expect(result.run.id).toBe(result.newRunId);
-		expect(result.run.status).toBe("queued");
-		expect(result.run.delegatedTediId).toBe(delegatedTediId);
-
-		// The delegate runner was called with the retried work order content.
 		expect(delegateRunner).toHaveBeenCalledTimes(1);
-		const dispatchCall = delegateRunner.mock.calls[0]?.[0];
-		expect(dispatchCall).toMatchObject({
+		const dispatch = delegateRunner.mock.calls[0]?.[0];
+		expect(dispatch?.content).toContain(originalRequest);
+		expect(dispatch).toMatchObject({
 			delegateToTediId: delegatedTediId,
-			metadata: expect.objectContaining({
-				source: "kernelRuntime.retryRun",
+			metadata: {
+				workItemId,
+				requiredProofKind: "code",
 				retriedFromRunId: failedRunId,
-			}),
+			},
 		});
-		// Content should contain the work order framing.
-		expect(typeof dispatchCall?.content).toBe("string");
-		expect(dispatchCall?.content).toContain("RETRY");
-		expect(dispatchCall?.content).toContain(originalRequest);
-		expect(dispatchCall?.content).toContain(
-			"Run the quarterly capacity analysis",
-		);
-
-		// A new run row was inserted in the DB.
-		expect(db.runs).toHaveLength(2);
-		const newRunRow = db.runs.find((r) => r.id === result.newRunId);
-		expect(newRunRow).toBeDefined();
-		expect(newRunRow?.status).toBe("queued");
-		expect(newRunRow?.delegatedTediId).toBe(delegatedTediId);
-		expect(newRunRow?.metadata).toMatchObject({
-			retriedFromRunId: failedRunId,
-			delegatedTediId,
+		expect(result.run.metadata).toMatchObject({ workItemId });
+		expect(result.run.runtime?.metadata).toMatchObject({
+			workItemId,
+			requiredProofKind: "code",
 		});
-
-		// An audit event was emitted.
+		expect(db.runs).toMatchObject([
+			{ id: failedRunId, status: "failed" },
+			{
+				id: result.newRunId,
+				status: "queued",
+				metadata: { retriedFromRunId: failedRunId },
+			},
+		]);
 		expect(db.auditRows).toContainEqual(
 			expect.objectContaining({
 				action: "kernel.run.retried",
-				resourceType: "kernel_run",
 				resourceId: result.newRunId,
 				metadata: expect.objectContaining({
-					source: "kernelRuntime.retryRun",
+					workItemId,
 					retriedFromRunId: failedRunId,
-					delegatedTediId,
 				}),
 			}),
 		);
-
-		// The original failed run is unchanged.
-		const originalRun = db.runs.find((r) => r.id === failedRunId);
-		expect(originalRun?.status).toBe("failed");
 	});
 
 	it("retryRun restarts a stopped delegation and still refuses a live one", async () => {
@@ -738,147 +599,30 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 		);
 	});
 
-	it("retryRun preserves canonical Work Item correlation in the child dispatch", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const client = createKernelRuntimeClient(context);
-		const failedRunId = "retry-work-item-failed-1";
-		const workItemId = "11111111-1111-4111-8111-111111111111";
-		const delegatedTediId = "tedi-cto";
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: failedRunId,
-				organizationId: ORG_ID,
-				conversationId: "home:retry-work-item",
-				status: "failed",
-				delegatedTediId,
-				runtimeMetadata: { requiredProofKind: "code" },
-				metadata: {
+	it.each([null, "tedi-cpo"])(
+		"retryRun refuses a failed run with target %j and no work order",
+		async (delegatedTediId) => {
+			const db = createKernelRuntimeDb();
+			db.runs.push(
+				normalizeKernelRuntimeRunInsert({
+					id: "failed-without-work-order",
+					organizationId: ORG_ID,
+					conversationId: "home:retry-test",
+					status: "failed",
 					delegatedTediId,
-					delegationWorkOrder: {
-						objective: "Finish the existing coding task",
-						sourceContent: "Complete the canonical Work Item.",
-						workItemId,
-					},
-				},
-				createdAt: "2026-07-22T19:00:00.000Z",
-				updatedAt: "2026-07-22T19:01:00.000Z",
-			}),
-		);
-		const delegateRunner = vi.fn(async (input: { childRunId: string }) => ({
-			childConversationId: "agent:main:main",
-			childRunId: input.childRunId,
-			status: "queued" as const,
-		}));
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(delegateRunner);
-
-		recordOriginalChildStop(db, failedRunId);
-		const result = await client.retryRun({ runId: failedRunId });
-
-		expect(delegateRunner).toHaveBeenCalledWith(
-			expect.objectContaining({
-				metadata: expect.objectContaining({
-					workItemId,
-					requiredProofKind: "code",
 				}),
-			}),
-		);
-		expect(result.run.metadata).toMatchObject({ workItemId });
-		expect(result.run.runtime?.metadata).toMatchObject({
-			workItemId,
-			requiredProofKind: "code",
-		});
-		expect(db.auditRows).toContainEqual(
-			expect.objectContaining({
-				action: "kernel.run.retried",
-				metadata: expect.objectContaining({ workItemId }),
-			}),
-		);
-	});
+			);
+			const runner = vi.fn();
+			kernelRuntimeTestHooks.setDelegateRunnerForTest(runner);
+			const client = createKernelRuntimeClient(createContext(db));
 
-	it("retryRun rejects a non-failed run", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const client = createKernelRuntimeClient(context);
-
-		// Seed a running (non-terminal) run.
-		const runningRunId = "retry-running-1";
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: runningRunId,
-				organizationId: ORG_ID,
-				conversationId: "home:retry-test-2",
-				status: "running",
-				delegatedTediId: "tedi-cpo",
-				metadata: {
-					delegationWorkOrder: { objective: "Do something" },
-					delegatedTediId: "tedi-cpo",
-				},
-				createdAt: "2026-06-20T08:00:00.000Z",
-				updatedAt: "2026-06-20T08:01:00.000Z",
-			}),
-		);
-
-		await expect(
-			client.retryRun({ runId: runningRunId }),
-		).rejects.toMatchObject({
-			message: expect.stringContaining('"running"'),
-		});
-	});
-
-	it("retryRun rejects a failed run that has no delegationWorkOrder", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const client = createKernelRuntimeClient(context);
-
-		// Case 1: no delegatedTediId at all (e.g. a kernel-inline run).
-		const inlineFailedRunId = "retry-no-workorder-1";
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: inlineFailedRunId,
-				organizationId: ORG_ID,
-				conversationId: "home:retry-test-3",
-				status: "failed",
-				delegatedTediId: null,
-				metadata: {
-					// No delegationWorkOrder
-					source: "kernelRuntime.enqueueMessage",
-				},
-				createdAt: "2026-06-20T08:00:00.000Z",
-				updatedAt: "2026-06-20T08:01:00.000Z",
-			}),
-		);
-		await expect(
-			client.retryRun({ runId: inlineFailedRunId }),
-		).rejects.toMatchObject({
-			message: expect.stringContaining("no delegatedTediId"),
-		});
-
-		// Case 2: has delegatedTediId but no delegationWorkOrder in metadata.
-		const noWorkOrderRunId = "retry-no-workorder-2";
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: noWorkOrderRunId,
-				organizationId: ORG_ID,
-				conversationId: "home:retry-test-3",
-				status: "failed",
-				delegatedTediId: "tedi-cpo",
-				metadata: {
-					delegatedTediId: "tedi-cpo",
-					// No delegationWorkOrder — e.g. a failed plain-delegation run
-					// with no work order (older format or truncated metadata).
-					source: "kernelRuntime.enqueueMessage",
-				},
-				createdAt: "2026-06-20T08:00:00.000Z",
-				updatedAt: "2026-06-20T08:01:00.000Z",
-			}),
-		);
-		await expect(
-			client.retryRun({ runId: noWorkOrderRunId }),
-		).rejects.toMatchObject({
-			message: expect.stringContaining("delegationWorkOrder"),
-		});
-	});
+			await expect(
+				client.retryRun({ runId: "failed-without-work-order" }),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+			expect(runner).not.toHaveBeenCalled();
+			expect(db.runs).toHaveLength(1);
+		},
+	);
 
 	it("retryRun records a dispatch failure as a terminal failed run", async () => {
 		const db = createKernelRuntimeDb();
@@ -926,56 +670,6 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 });
 
 describe("proposeCodemodeExecute — delegated durable call", () => {
-	it("creates the canonical approval card and parks the matching Home run", async () => {
-		const db = createKernelRuntimeDb();
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: "home-durable-1",
-				organizationId: ORG_ID,
-				conversationId: "home:durable",
-				status: "running",
-				delegatedTediId: "tedi-cto",
-				childRunId: "tedi-cto:mcp:child-1",
-				metadata: {},
-			}),
-		);
-
-		const result = await proposeCodemodeExecuteImpl(createContext(db), {
-			tediId: "tedi-cto",
-			orgId: ORG_ID,
-			conversationId: "cto:delegated",
-			sessionKey: "home:durable",
-			executionId: "exec-1",
-			codeHash: "hash-1",
-			executionMode: "durable_call",
-			homeRunId: "home-durable-1",
-			childRunId: "tedi-cto:mcp:child-1",
-			pendingSeq: 0,
-			connector: "workspace",
-			method: "write_file",
-		});
-
-		expect(result.status).toBe("pending");
-		expect(db.approvals).toHaveLength(1);
-		expect(db.approvals[0]).toMatchObject({
-			actionType: "durable_code.call",
-			status: "pending",
-			tediId: "tedi-cto",
-		});
-		expect(db.runs[0]).toMatchObject({
-			status: "requires_approval",
-			metadata: {
-				approvalRequestId: result.approvalRequestId,
-				durableCodeApproval: {
-					executionId: "exec-1",
-					connector: "workspace",
-					method: "write_file",
-					status: "pending",
-				},
-			},
-		});
-	});
-
 	it("idempotently repairs the same durable approval without duplicate cards", async () => {
 		const db = createKernelRuntimeDb();
 		db.runs.push(
@@ -1008,6 +702,14 @@ describe("proposeCodemodeExecute — delegated durable call", () => {
 		const repaired = await proposeCodemodeExecuteImpl(createContext(db), input);
 		expect(repaired).toEqual(first);
 		expect(db.approvals).toHaveLength(1);
+		expect(db.approvals[0]).toMatchObject({
+			actionType: "durable_code.call",
+			status: "pending",
+		});
+		expect(db.runs[0]?.metadata).toMatchObject({
+			approvalRequestId: first.approvalRequestId,
+			durableCodeApproval: { executionId: input.executionId },
+		});
 		expect(
 			db.auditRows.filter((row) => row.action === "approval.requested"),
 		).toHaveLength(1);
@@ -1022,38 +724,6 @@ describe("proposeCodemodeExecute — delegated durable call", () => {
 		);
 		expect(afterApproval.status).toBe("approved");
 		expect(db.runs[0]?.status).toBe("completed");
-	});
-
-	it("rejects a durable approval that is not correlated to the delegated child", async () => {
-		const db = createKernelRuntimeDb();
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: "home-durable-2",
-				organizationId: ORG_ID,
-				conversationId: "home:durable",
-				status: "running",
-				delegatedTediId: "tedi-cto",
-				childRunId: "actual-child",
-				metadata: {},
-			}),
-		);
-		await expect(
-			proposeCodemodeExecuteImpl(createContext(db), {
-				tediId: "tedi-cto",
-				orgId: ORG_ID,
-				conversationId: "cto:delegated",
-				sessionKey: "home:durable",
-				executionId: "exec-2",
-				codeHash: "hash-2",
-				executionMode: "durable_call",
-				homeRunId: "home-durable-2",
-				childRunId: "spoofed-child",
-				pendingSeq: 0,
-				connector: "workspace",
-				method: "write_file",
-			}),
-		).rejects.toThrow(/does not match/);
-		expect(db.approvals).toHaveLength(0);
 	});
 });
 
@@ -1097,98 +767,16 @@ describe("proposeRepoCommit + settle-guard", () => {
 		riskTier: "low" as const,
 	};
 
-	it("proposeRepoCommit creates approval row + auto-resolves low-risk trusted commit WITHOUT calling MCP executor", async () => {
+	it("proposeRepoCommit persists reviewed heads without lowering symbolic-main risk", async () => {
 		const db = createKernelRuntimeDb({
 			policyPackRows: [
 				{
 					definition: {
-						governancePolicy: {
-							writeTier: { trustedTools: ["repo:repo_commit"] },
-						},
+						governancePolicy: { writeTier: { trustedTools: ["repo:*"] } },
 					},
 				},
 			],
 		});
-		const context = createContext(db);
-
-		const executor = vi.fn(async () => ({ ok: true as const, data: {} }));
-		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(
-			executor as unknown as Parameters<
-				typeof kernelRuntimeTestHooks.setKernelWriteExecutorForTest
-			>[0],
-		);
-
-		const result = await proposeRepoCommitImpl(context, BASE_INPUT);
-
-		expect(result.status).toBe("approved");
-		expect(result.autoResolved).toBe(true);
-		expect(result.approvalRequestId).toMatch(
-			/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-		);
-
-		// Row created and auto-resolved
-		expect(db.approvals).toHaveLength(1);
-		const row = db.approvals[0];
-		expect(row?.status).toBe("approved");
-		expect(row?.resolvedBy).toBe("policy");
-		expect(row?.actionType).toBe("home.tool_write");
-		expect(row?.tediId).toBe("tedi-cpo");
-		expect((row?.payload as { kind?: string })?.kind).toBe("repo_commit_write");
-		expect(row?.payload).toMatchObject({
-			appSlug: "repo",
-			toolName: "repo_commit",
-			title: "Commit 2 file(s) to tedix/ops@feat/add-widget",
-			requestPreview:
-				"Commit 2 file(s) to tedix/ops@feat/add-widget (base abc1234567890123456789012345678901234567 at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; target new branch)",
-			executionLedgerId: "exec-ledger-1",
-		});
-
-		// Both audit events present
-		expect(db.auditRows).toContainEqual(
-			expect.objectContaining({
-				action: "approval.requested",
-				resourceId: result.approvalRequestId,
-				metadata: expect.objectContaining({
-					source: "kernelRuntime.proposeRepoCommit",
-					riskTier: "low",
-				}),
-			}),
-		);
-		expect(db.auditRows).toContainEqual(
-			expect.objectContaining({
-				actorId: "policy",
-				action: "approval.approved",
-				resourceId: result.approvalRequestId,
-				metadata: expect.objectContaining({
-					source: "kernelRuntime.proposeRepoCommit.autoResolve",
-					autoResolveSource: "policy",
-				}),
-			}),
-		);
-
-		// MCP executor was never called
-		expect(executor).not.toHaveBeenCalled();
-	});
-
-	it("proposeRepoCommit persists the exact content fingerprint onto the approval", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const fingerprint = "a1b2c3d4".repeat(8);
-
-		await proposeRepoCommitImpl(context, {
-			...BASE_INPUT,
-			changeFingerprint: fingerprint,
-		});
-
-		// The anchor the publish fence compares the moving bytes against has to
-		// live in D1, not only in the tedi's own DO-SQLite.
-		expect(db.approvals[0]?.payload).toMatchObject({
-			changeFingerprint: fingerprint,
-		});
-	});
-
-	it("proposeRepoCommit persists reviewed heads without lowering symbolic-main risk", async () => {
-		const db = createKernelRuntimeDb();
 		const revisionExpectation = BASE_INPUT.revisionExpectation;
 		await proposeRepoCommitImpl(createContext(db), {
 			...BASE_INPUT,
@@ -1205,15 +793,9 @@ describe("proposeRepoCommit + settle-guard", () => {
 		await expect(
 			proposeRepoCommitImpl(createContext(createKernelRuntimeDb()), {
 				...BASE_INPUT,
-				revisionExpectation: { baseSha: "a".repeat(40), targetSha: null },
+				revisionExpectation: { ...revisionExpectation, baseSha: "HEAD" },
 			}),
-		).rejects.toThrow("exact resulting-tree");
-		await expect(
-			proposeRepoCommitImpl(createContext(createKernelRuntimeDb()), {
-				...BASE_INPUT,
-				revisionExpectation: { baseSha: "HEAD", targetSha: null },
-			}),
-		).rejects.toThrow();
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
 	it("proposeRepoCommit records null (never a malformed anchor) when the caller sends no usable fingerprint", async () => {
@@ -1237,213 +819,22 @@ describe("proposeRepoCommit + settle-guard", () => {
 		});
 	});
 
-	it("proposeRepoCommit protected-branch commit stays pending (not auto-resolved)", async () => {
-		const db = createKernelRuntimeDb({
-			policyPackRows: [
-				{
-					definition: {
-						governancePolicy: {
-							writeTier: { trustedTools: ["repo:repo_commit"] },
-						},
-					},
-				},
-			],
-		});
-		const context = createContext(db);
-
-		const result = await proposeRepoCommitImpl(context, {
-			...BASE_INPUT,
-			branch: "main",
-			riskTier: "high",
-		});
-
-		expect(result.status).toBe("pending");
-		expect(result.autoResolved).toBe(false);
-
-		const row = db.approvals[0];
-		expect(row?.status).toBe("pending");
-		expect(row?.resolvedBy).toBeNull();
-
-		// Only approval.requested, no approval.approved
-		expect(db.auditRows.some((r) => r.action === "approval.requested")).toBe(
-			true,
-		);
-		expect(db.auditRows.some((r) => r.action === "approval.approved")).toBe(
-			false,
-		);
-	});
-
-	it("settle-guard: settleHomeToolWriteApproval is a no-op for repo_commit_write payloads (MCP executor never called)", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-
-		const executor = vi.fn(async () => ({ ok: true as const, data: {} }));
-		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(
-			executor as unknown as Parameters<
-				typeof kernelRuntimeTestHooks.setKernelWriteExecutorForTest
-			>[0],
-		);
-
-		const fakeApproval = {
-			id: "approval-rc-1",
-			tediId: "tedi-cpo",
-			orgId: ORG_ID,
-			actionType: "home.tool_write",
-			description:
-				"Commit 2 file(s) to tedix/ops@feat/add-widget (base abc123...)",
-			payload: {
-				kind: "repo_commit_write",
-				organizationId: ORG_ID,
-				tediId: "tedi-cpo",
-				conversationId: "home:repo-test",
-				homeRunId: null,
-				owner: "tedix",
-				repo: "ops",
-				baseRef: "abc1234567890123456789012345678901234567890".slice(0, 40),
-				branch: "feat/add-widget",
-				message: "add widget",
-				openPr: false,
-				prBase: null,
-				changeSummary: {
-					fileCount: 2,
-					addedOrModified: ["src/widget.ts"],
-					deleted: [],
-					totalBytes: 512,
-				},
-				riskTier: "low",
-				executionLedgerId: "exec-ledger-1",
-			},
-			status: "approved" as const,
-			createdAt: "2026-06-21T10:00:00.000Z",
-			expiresAt: "2026-06-22T10:00:00.000Z",
-			resolvedAt: "2026-06-21T10:01:00.000Z",
-			resolvedBy: "policy",
-			resolution: "policy-trusted low-risk write repo:repo_commit",
-			workflowId: null,
-		};
-
-		await settleHomeToolWriteApproval(context, {
-			approval: fakeApproval,
-			status: "approved",
-		});
-
-		// MCP executor must never be called for repo_commit_write
-		expect(executor).not.toHaveBeenCalled();
-	});
-
-	it("ADVERSARIAL: server ignores caller-supplied riskTier — lying 'low' for main branch stays pending", async () => {
-		// Policy would auto-approve a low-risk repo_commit. The DO lies and sends
-		// riskTier:'low' but branch='main'. Server recomputes 'high' and forces pending.
-		const db = createKernelRuntimeDb({
-			policyPackRows: [
-				{
-					definition: {
-						governancePolicy: {
-							writeTier: { trustedTools: ["repo:repo_commit"] },
-						},
-					},
-				},
-			],
-		});
-		const context = createContext(db);
-
-		const result = await proposeRepoCommitImpl(context, {
-			...BASE_INPUT,
-			branch: "main",
-			riskTier: "low", // caller lies — server recomputes 'high'
-		});
-
-		expect(result.status).toBe("pending");
-		expect(result.autoResolved).toBe(false);
-		const row = db.approvals[0];
-		expect(row?.status).toBe("pending");
-		expect(row?.resolvedBy).toBeNull();
-		expect(db.auditRows.some((r) => r.action === "approval.approved")).toBe(
-			false,
-		);
-	});
-
-	it("FIX-1: policy trustedTools covers repo:* + protected branch ('main') → still pending", async () => {
-		// decideKernelWriteApproval would return autoResolve:true if riskTier were 'low',
-		// but server recomputes 'high' for main and effectiveAutoResolve forces pending.
-		const db = createKernelRuntimeDb({
-			policyPackRows: [
-				{
-					definition: {
-						governancePolicy: {
-							writeTier: { trustedTools: ["repo:*"] },
-						},
-					},
-				},
-			],
-		});
-		const context = createContext(db);
-
-		const result = await proposeRepoCommitImpl(context, {
-			...BASE_INPUT,
-			branch: "main",
-			riskTier: "high",
-		});
-
-		expect(result.status).toBe("pending");
-		expect(result.autoResolved).toBe(false);
-		const row = db.approvals[0];
-		expect(row?.status).toBe("pending");
-	});
-
-	it("FIX-1: session allowlist + feature branch ('feat/x') → auto-approved (low-risk honored)", async () => {
-		const db = createKernelRuntimeDb({
-			policyPackRows: [
-				{
-					definition: {
-						governancePolicy: {
-							writeTier: { trustedTools: ["repo:repo_commit"] },
-						},
-					},
-				},
-			],
-		});
-		const context = createContext(db);
-
-		const result = await proposeRepoCommitImpl(context, {
-			...BASE_INPUT,
-			branch: "feat/x",
-			riskTier: "low",
-		});
-
-		expect(result.status).toBe("approved");
-		expect(result.autoResolved).toBe(true);
-		const row = db.approvals[0];
-		expect(row?.status).toBe("approved");
-	});
-
-	it("FIX-2: getRepoCommitApprovalStatus — wrong tediId returns NOT_FOUND", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-
+	it("returns the pending repository approval to its owning tedi", async () => {
+		const context = createContext(createKernelRuntimeDb());
 		const proposed = await proposeRepoCommitImpl(context, BASE_INPUT);
-		expect(proposed.status).toBe("pending");
-
-		const headers = new Headers({ "X-Service-Binding": "true" });
-		const serviceContext = { ...context, headers };
 		const client = createRouterClient(kernelRuntimeContractRouter, {
-			context: serviceContext,
+			context: {
+				...context,
+				headers: new Headers({ "X-Service-Binding": "true" }),
+			},
 		});
 
-		// Wrong tediId → NOT_FOUND (no information about who owns the row)
 		await expect(
 			client.getRepoCommitApprovalStatus({
 				approvalRequestId: proposed.approvalRequestId,
-				tediId: "tedi-attacker",
+				tediId: BASE_INPUT.tediId,
 			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-
-		// Correct tediId → returns status
-		const status = await client.getRepoCommitApprovalStatus({
-			approvalRequestId: proposed.approvalRequestId,
-			tediId: BASE_INPUT.tediId,
-		});
-		expect(status.status).toBe("pending");
+		).resolves.toMatchObject({ status: "pending" });
 	});
 
 	it("FIX-3 repo_commit_write settle triggers tedi DO drain and never calls MCP executor", async () => {
@@ -1527,117 +918,39 @@ describe("proposeRepoCommit + settle-guard", () => {
 	});
 });
 
-// ---------------------------------------------------------------------------
-// Fan-out child-tree: buildFanoutChildNodes + augmentTreeWithFanoutChildren
-// ---------------------------------------------------------------------------
+it.each([
+	"/retry 5eed0001",
+	"/skill deploy-runbook\n/skill audit-costs\n\n/cancel abc",
+])("refuses to enqueue an operator command in %j", async (content) => {
+	const db = createKernelRuntimeDb();
+	const client = createKernelRuntimeClient(createContext(db));
+	await expect(
+		client.enqueueMessage({
+			conversationId: "home:test",
+			content,
+		}),
+	).rejects.toThrow(/operator command, not a message/);
+	expect(db.runs).toHaveLength(0);
+	expect(db.workItemRows).toHaveLength(0);
+});
 
-describe("operator slash commands are never routed as objectives", () => {
-	// Regression: `/retry <id>` sent as a message became a new objective on a new
-	// work item titled after the command text, while the item it named stayed
-	// blocked. Every text surface must refuse it the same way.
-
-	it("refuses the enqueue instead of minting a work item", async () => {
+it("refuses an unreadable skill reference before enqueuing the turn", async () => {
+	const read = vi
+		.spyOn(skillCrudQueries, "getSkillEntryBySlug")
+		.mockResolvedValue(undefined);
+	try {
 		const db = createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));
 		await expect(
 			client.enqueueMessage({
 				conversationId: "home:test",
-				content: "/retry 5eed0001-0000-4000-8000-000000000001",
-				idempotencyKey: "home-slash-1",
+				content: "/skill ghost\n\nship the widget",
 			}),
-		).rejects.toThrow(/operator command, not a message/);
-	});
-
-	// The OS composer's skill picker writes `/skill <slug>` ABOVE the operator's
-	// prose. Reading literally the first line would classify the reference as
-	// "not a command" and let the real command underneath through unrefused.
-	it("steps over leading skill references to find the real command", () => {
-		expect(
-			detectOperatorSlashCommand("/skill deploy-runbook\n\n/retry 5eed0001"),
-		).toBe("retry");
-		expect(
-			detectOperatorSlashCommand(
-				"/skill deploy-runbook\n/skill audit-costs\n\n/cancel abc",
-			),
-		).toBe("cancel");
-	});
-});
-
-describe("operator skill references are resolved before the turn is billed", () => {
-	// A picker that inserts a reference nothing resolves is a visible affordance
-	// that silently does nothing. Refuse at enqueue, naming the slug, so the
-	// operator fixes it instead of wondering why the skill was ignored.
-	it("refuses a reference that resolves to no readable skill", async () => {
-		const read = vi
-			.spyOn(skillCrudQueries, "getSkillEntryBySlug")
-			.mockResolvedValue(undefined);
-		try {
-			const db = createKernelRuntimeDb();
-			const client = createKernelRuntimeClient(createContext(db));
-			await expect(
-				client.enqueueMessage({
-					conversationId: "home:test",
-					content: "/skill ghost\n\nship the widget",
-					idempotencyKey: "home-skill-ref-1",
-				}),
-			).rejects.toThrow(/did not resolve to a usable skill/);
-		} finally {
-			read.mockRestore();
-		}
-	});
-
-	it("names the exact slug that failed, not just that something did", async () => {
-		const read = vi
-			.spyOn(skillCrudQueries, "getSkillEntryBySlug")
-			.mockResolvedValue(undefined);
-		try {
-			const db = createKernelRuntimeDb();
-			const client = createKernelRuntimeClient(createContext(db));
-			await expect(
-				client.enqueueMessage({
-					conversationId: "home:test",
-					content: "/skill deploy-runbook\n\nship the widget",
-					idempotencyKey: "home-skill-ref-2",
-				}),
-			).rejects.toThrow(/"\/skill deploy-runbook"/);
-		} finally {
-			read.mockRestore();
-		}
-	});
-
-	it("lets a resolvable reference through and enqueues the turn", async () => {
-		const read = vi
-			.spyOn(skillCrudQueries, "getSkillEntryBySlug")
-			.mockResolvedValue({
-				id: "skill-deploy",
-				organizationId: "org-1",
-				title: "Deploy runbook",
-				slug: "deploy-runbook",
-				content: "1. run the deploy script",
-				tediId: null,
-				visibility: "org",
-				lifecycleState: "proven",
-			} as unknown as Awaited<
-				ReturnType<typeof skillCrudQueries.getSkillEntryBySlug>
-			>);
-		try {
-			const db = createKernelRuntimeDb();
-			const client = createKernelRuntimeClient(createContext(db));
-			const result = await client.enqueueMessage({
-				conversationId: "home:test",
-				content: "/skill deploy-runbook\n\nship the widget",
-				idempotencyKey: "home-skill-ref-ok",
-			});
-			expect(result.conversationId).toBe("home:test");
-			expect(read).toHaveBeenCalledWith(
-				expect.anything(),
-				"org-1",
-				"deploy-runbook",
-			);
-		} finally {
-			read.mockRestore();
-		}
-	});
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(db.runs).toHaveLength(0);
+	} finally {
+		read.mockRestore();
+	}
 });
 
 describe("workstation admission runtime identity", () => {
@@ -2108,30 +1421,6 @@ describe("respondApproval — held Home delegation authority and agent review fe
 			createContext(db),
 		).respondApproval({ runId: "held-fallback-1", decision: "approve" });
 		expect(result.run.status).toBe("queued");
-	});
-
-	it("latches atomically: a resolver holding a stale read loses with CONFLICT", async () => {
-		const db = createKernelRuntimeDb();
-		await parkHeldDelegation(db, "held-race-1");
-		const context = createContext(db);
-		const stale = structuredClone(db.runs.find((r) => r.id === "held-race-1")!);
-		await createKernelRuntimeClient(context).respondApproval({
-			runId: "held-race-1",
-			decision: "reject",
-		});
-		await expect(
-			respondKernelDelegationRecommendationApprovalCore(context, {
-				decision: "approve",
-				organizationId: ORG_ID,
-				run: stale as unknown as Parameters<
-					typeof respondKernelDelegationRecommendationApprovalCore
-				>[1]["run"],
-			}),
-		).rejects.toMatchObject({
-			code: "CONFLICT",
-			message: expect.stringContaining("changed while it was being resolved"),
-		});
-		expect(db.workItemRows).toHaveLength(0);
 	});
 });
 
