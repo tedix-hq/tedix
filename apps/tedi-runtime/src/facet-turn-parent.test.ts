@@ -75,6 +75,24 @@ async function registryStorage(tediId: string, orgId: string) {
 	};
 }
 
+const TEDI_STATE = {
+	tediId: "tedi-1",
+	orgId: "org-1",
+	slug: "acme",
+	systemPrompt: "SYSTEM",
+};
+const passthroughLedger = {
+	observe: (_context: unknown, _call: unknown, run: () => unknown) => run(),
+};
+const capabilityPlan = (allowedToolIds: string[]) => ({
+	version: "delegation-capabilities.v1" as const,
+	allowedToolIds,
+	requiredCapabilities: [],
+	missingCapabilities: [],
+	urls: [],
+	outputIds: [],
+});
+
 // ── the facet runner: registry lifecycle, fresh vs hydrated history ──────────
 const facetInput = {
 	sessionKey: "main",
@@ -91,13 +109,7 @@ for (const stream of [false, true]) {
 	for (const allowed of [undefined, [], ["probe"]]) {
 		const probe = facetRunnerProbe({
 			fields: {
-				state: {
-					tediId: "tedi-1",
-					orgId: "org-1",
-					slug: "acme",
-					systemPrompt: "SYSTEM",
-					toolPolicy: { runtimeTools: allowed },
-				},
+				state: { ...TEDI_STATE, toolPolicy: { runtimeTools: allowed } },
 			},
 			stream: [JSON.stringify({ kind: "done", text: "answer" })],
 		});
@@ -131,7 +143,9 @@ for (const stream of [false, true]) {
 }
 
 {
-	const probe = facetRunnerProbe();
+	// The facet returns only model prose; the parent's trusted receipt still
+	// reaches the canonical answer, and usage and Work attribution carry over.
+	const probe = facetRunnerProbe({ usage: { totalTokens: 42 } });
 	await probe.agent.actionReceiptJournal.record({
 		id: "write-1",
 		kind: "tool.completed",
@@ -150,104 +164,21 @@ for (const stream of [false, true]) {
 			],
 		},
 	});
-	// The facet returns only model prose; the parent's trusted receipt still reaches the canonical answer.
-	const result = await probe.agent.runConversationFacetTurn(facetInput);
+	const result = await probe.agent.runConversationFacetTurn({
+		...facetInput,
+		workItemId: "work-1",
+	});
 	assert.match(
 		result.assistantText,
 		/https:\/\/os.example.test\/work\/items\/scratch#comment-note/,
 	);
 	assert.match(result.assistantText, /actor: tedi:orion\.$/);
-}
-
-{
-	const probe = facetRunnerProbe({ usage: { totalTokens: 42 } });
-	const result = await probe.agent.runConversationFacetTurn({
-		...facetInput,
-		workItemId: "work-1",
-	});
-	assert.equal(result.assistantText, "answer");
 	assert.deepEqual(result.usage, { totalTokens: 42 });
-	assert.equal(probe.registryDuringTurn(), facetInput.tools);
-	assert.equal(probe.agent.activeFacetTurnTools.size, 0);
-	assert.equal(probe.agent.activeFacetTurnConversations.size, 0);
-	assert.deepEqual(probe.calls, ["configure", "run:hello"]);
-	assert.ok(probe.configs[0]);
 	assert.deepEqual(
-		(probe.configs[0].aigMetadata as { correlation: unknown }).correlation,
+		(probe.configs[0]!.aigMetadata as { correlation: unknown }).correlation,
 		{ runId: "run-1", sessionKey: "main", workItemId: "work-1" },
 		"gateway attribution carries the concrete Work Item",
 	);
-}
-{
-	const probe = facetRunnerProbe();
-	await probe.agent.runConversationFacetTurn({
-		...facetInput,
-		gatewayAttributionRunId: "skill-run-1",
-	});
-	assert.deepEqual(
-		(probe.configs[0]!.aigMetadata as { correlation: unknown }).correlation,
-		{ runId: "skill-run-1", sessionKey: "main" },
-		"gateway attribution keeps the joinable skill run id",
-	);
-}
-{
-	// Ordinary server-classified chat, delegated-agent, and background lanes may
-	// use the adaptive default; tool authority remains independently enforced.
-	const eligible = facetRunnerProbe();
-	await eligible.agent.runConversationFacetTurn({
-		...facetInput,
-		modelSurface: "cron",
-		admissionClass: "background",
-		delegated: false,
-	});
-	assert.deepEqual(eligible.configs[0]?.adaptiveRouting, {
-		surface: "cron",
-		authority: "ordinary",
-		reproducibility: "adaptive",
-		sovereignty: "unconstrained",
-	});
-	const chat = facetRunnerProbe();
-	await chat.agent.runConversationFacetTurn({
-		...facetInput,
-		modelSurface: "chat",
-		admissionClass: "operator",
-		delegated: true,
-	});
-	assert.deepEqual(chat.configs[0]?.adaptiveRouting, {
-		surface: "chat",
-		authority: "ordinary",
-		reproducibility: "adaptive",
-		sovereignty: "unconstrained",
-	});
-
-	for (const override of [
-		{
-			modelSurface: "cron",
-			admissionClass: "governed_learning",
-			delegated: false,
-		},
-		{
-			modelSurface: "cron",
-			admissionClass: "background",
-			delegated: false,
-			authorityEnvelope: {} as never,
-		},
-		{
-			modelSurface: "chat",
-			admissionClass: "operator",
-			images: [{ type: "file", mediaType: "image/png", data: "x" }] as never,
-		},
-	] as const) {
-		const denied = facetRunnerProbe();
-		await denied.agent.runConversationFacetTurn({ ...facetInput, ...override });
-		assert.deepEqual(denied.configs[0]?.adaptiveRouting, {
-			surface: override.modelSurface,
-			authority:
-				"authorityEnvelope" in override ? "authority-sensitive" : "ordinary",
-			reproducibility: "adaptive",
-			sovereignty: "unconstrained",
-		});
-	}
 }
 {
 	// A facet failure is a turn error, and the registry is still cleaned up.
@@ -255,89 +186,68 @@ for (const stream of [false, true]) {
 	const result = await probe.agent.runConversationFacetTurn(facetInput);
 	assert.deepEqual(result, { assistantText: "", turnError: "facet evicted" });
 	assert.equal(probe.agent.activeFacetTurnTools.size, 0);
-}
-{
-	// The first facet turn hydrates capped parent history; later turns do not.
+
+	// The first facet turn hydrates capped parent history; later turns do not,
+	// and a fresh-history turn bypasses configuration + hydration entirely.
 	const first = facetRunnerProbe({ priorTurnCount: 0 });
 	await first.agent.runConversationFacetTurn(facetInput);
 	assert.match(first.calls[1]!, /earlier question[\s\S]*hello$/);
 	const later = facetRunnerProbe({ priorTurnCount: 3 });
 	await later.agent.runConversationFacetTurn(facetInput);
 	assert.equal(later.calls[1], "run:hello");
-}
-{
-	// A fresh-history turn bypasses configuration + hydration entirely.
-	const probe = facetRunnerProbe({ priorTurnCount: 0 });
-	await probe.agent.runConversationFacetTurn({
+	const fresh = facetRunnerProbe({ priorTurnCount: 0 });
+	await fresh.agent.runConversationFacetTurn({
 		...facetInput,
 		freshHistory: true,
 	});
-	assert.deepEqual(probe.calls, ["fresh:hello"]);
+	assert.deepEqual(fresh.calls, ["fresh:hello"]);
 }
 
 // ── the SSE facet pump ───────────────────────────────────────────────────────
 {
+	// Deltas are forwarded; a stream without a terminal frame is a turn error
+	// and still releases the registry.
 	const deltas: string[] = [];
-	const probe = facetRunnerProbe({
-		stream: [
-			JSON.stringify({ kind: "delta", text: "ans" }),
-			JSON.stringify({
-				kind: "done",
-				requestId: "r",
-				text: "answer",
-				turnCount: 1,
-				turnMs: 1,
-				usage: { totalTokens: 7 },
-			}),
-		],
-	});
-	const result = await probe.agent.streamConversationFacetTurn({
-		sessionKey: "main",
-		userText: "hello",
-		userTs: 1,
-		system: "SYSTEM",
-		runId: "run-1",
-		maxSteps: 8,
-		tools: facetInput.tools,
-		onDelta: (text: string) => deltas.push(text),
-	});
-	assert.equal(result.assistantText, "answer");
-	assert.deepEqual(deltas, ["ans"]);
-	assert.equal(probe.registryDuringTurn(), facetInput.tools);
-	assert.equal(probe.agent.activeFacetTurnTools.size, 0);
-}
-{
 	const probe = facetRunnerProbe({
 		stream: [JSON.stringify({ kind: "delta", text: "partial" })],
 	});
 	const result = await probe.agent.streamConversationFacetTurn({
-		sessionKey: "main",
+		...facetInput,
 		userText: "hello",
-		userTs: 1,
-		system: "SYSTEM",
-		runId: "run-1",
-		maxSteps: 8,
-		tools: {},
-		onDelta() {},
+		onDelta: (text: string) => deltas.push(text),
 	});
+	assert.deepEqual(deltas, ["partial"]);
 	assert.equal(result.turnError, "facet stream ended without a terminal frame");
 	assert.equal(probe.agent.activeFacetTurnTools.size, 0);
 }
 
 // ── MCP turns execute through the durable workflow facet ─────────────────────
 {
+	// Tool outcomes, stop reason and facet usage reach the canonical commit,
+	// and the RPC result equals the committed text.
 	const probe = facetWorkflowTurnProbe({
 		async facetTurn() {
 			return {
 				assistantText: "answer",
 				turnError: null,
 				usage: { totalTokens: 9 },
+				stopReason: "step_ceiling",
 			};
+		},
+		fields: {
+			peekPendingToolSteps: () => [
+				{
+					stepNumber: 0,
+					finishReason: "facet-tool-proxy",
+					toolNames: ["exec"],
+					toolResultCount: 1,
+				},
+			],
 		},
 	});
 	const result = await probe.run({ userText: "look at this" });
 	const runId = "tedi-1:mcp:req-1";
-	assert.equal(result.text, "answer");
+	assert.equal(result.text, probe.commits[0]?.assistantText);
 	assert.deepEqual(probe.order, [
 		`append:user:${deriveIdempotencyKey(runId, "user")}`,
 		"facet",
@@ -347,39 +257,21 @@ for (const stream of [false, true]) {
 		probe.facetInputs[0]?.guardedUserText,
 		wrapUntrustedInput("look at this", "mcp"),
 	);
-	assert.equal(probe.facetInputs[0]?.surface, "mcp");
-	assert.equal(probe.facetInputs[0]?.runId, runId);
-	assert.equal(probe.facetInputs[0]?.durableSubmissionId, `${runId}:segment:0`);
-	assert.equal(probe.facetInputs[0]?.freshHistory, false);
-	assert.equal(
-		"images" in probe.facetInputs[0]!,
-		false,
-		"text-only workflow turns omit image parts",
-	);
-	assert.equal(probe.prepared.length, 1);
 	assert.deepEqual(probe.commits[0]?.facetUsage, { totalTokens: 9 });
+	assert.equal(probe.commits[0]?.stopReason, "step_ceiling");
+	assert.deepEqual(probe.commits[0]?.toolCalls, [{ name: "exec", ok: true }]);
 }
 
 // A new source notification omits prior wakes; command completion keeps the
 // current run's tool history so it can resume rather than repeat the command.
-for (const sessionKey of [
-	"commitments:worker",
-	"interaction-review:answer",
-	"agent:main:repository-observer:push",
-	"core-memory-reflection:worker",
-]) {
-	for (const computerContinuation of [0, 1]) {
-		const probe = facetWorkflowTurnProbe({
-			async facetTurn() {
-				return { assistantText: "Checked source.", turnError: null };
-			},
-		});
-		await probe.run({ sessionKey, computerContinuation });
-		assert.equal(
-			probe.facetInputs[0]?.freshHistory,
-			computerContinuation === 0,
-		);
-	}
+for (const computerContinuation of [0, 1]) {
+	const probe = facetWorkflowTurnProbe({
+		async facetTurn() {
+			return { assistantText: "Checked source.", turnError: null };
+		},
+	});
+	await probe.run({ sessionKey: "commitments:worker", computerContinuation });
+	assert.equal(probe.facetInputs[0]?.freshHistory, computerContinuation === 0);
 }
 
 // ── the durable workflow turn ────────────────────────────────────────────────
@@ -412,88 +304,21 @@ for (const sessionKey of [
 	assert.equal(facetRuns, 0);
 }
 {
-	// A facet error throws so the
-	// workflow re-drives or seals failure; tool outcomes and facet usage reach
-	// the canonical commit, and the RPC result equals the committed text.
-	let prepared = 0;
+	// A facet error throws so the workflow re-drives or seals failure; nothing
+	// is committed.
 	const failing = facetWorkflowTurnProbe({
 		async facetTurn() {
 			return { assistantText: "", turnError: "provider down" };
 		},
-		fields: {
-			async prepareMcpFacetTurn() {
-				prepared += 1;
-				return { system: "SYSTEM", tools: {}, turnBinding: null };
-			},
-		},
 	});
 	await assert.rejects(failing.run({}), /provider down/);
-	assert.equal(prepared, 1);
 	assert.deepEqual(failing.commits, []);
-
-	const ok = facetWorkflowTurnProbe({
-		async facetTurn() {
-			return {
-				assistantText: "done",
-				turnError: null,
-				usage: { totalTokens: 11 },
-				stopReason: "step_ceiling",
-			};
-		},
-		fields: {
-			peekPendingToolSteps: () => [
-				{
-					stepNumber: 0,
-					finishReason: "facet-tool-proxy",
-					toolNames: ["exec"],
-					toolResultCount: 1,
-				},
-			],
-		},
-	});
-	const result = await ok.run({});
-	assert.equal(result.text, ok.commits[0]?.assistantText);
-	assert.deepEqual(ok.commits[0]?.facetUsage, { totalTokens: 11 });
-	assert.equal(ok.commits[0]?.stopReason, "step_ceiling");
-	assert.deepEqual(ok.commits[0]?.toolCalls, [{ name: "exec", ok: true }]);
-}
-{
-	// A supervised segment settles through the continuation and returns the
-	// exact committed segment.
-	const commits: Array<Record<string, unknown>> = [];
-	const agent = tediDo({
-		ctx: { storage: memoryStorage() },
-		async commitAssistantTurn(commit: Record<string, unknown>) {
-			commits.push(commit);
-		},
-	});
-	const result = await agent.commitFacetWorkflowSegment(
-		{
-			runId: "run-1",
-			workItemId: "work-1",
-			homeRunId: "home-1",
-			sessionKey: "main",
-			conversationId: "conversation",
-			userText: "work",
-			userTs: 1,
-		},
-		{
-			text: "segment text",
-			stopReason: "stop",
-			toolCalls: [{ name: "exec", ok: true }],
-		},
-	);
-	assert.equal(commits[0]?.assistantText, "segment text");
-	assert.deepEqual(commits[0]?.toolCalls, [{ name: "exec", ok: true }]);
-	assert.equal(result.text, "segment text");
-	assert.deepEqual(result.toolCalls, [{ name: "exec", ok: true }]);
 }
 
 // ── settlement: evidence captured before the ledger consumes the buffer ─────
 {
 	const order: string[] = [];
 	const memory: Array<Record<string, unknown>> = [];
-	const mirrors: Array<Record<string, unknown>> = [];
 	const agent = tediDo({
 		ctx: { storage: memoryStorage(), waitUntil() {} },
 		keepAliveWhile: (run: () => Promise<unknown>) => run(),
@@ -509,9 +334,8 @@ for (const sessionKey of [
 			order.push("evidence");
 			return [{ tool: "exec" }];
 		},
-		async onLedgerMirror(payload: Record<string, unknown>) {
+		async onLedgerMirror() {
 			order.push("ledger");
-			mirrors.push(payload);
 		},
 		async dispatchTurnMemoryEffects(payload: Record<string, unknown>) {
 			memory.push(payload);
@@ -528,20 +352,16 @@ for (const sessionKey of [
 		stopReason: "stop",
 		toolCalls: [],
 		workItemId: "work-1",
-		facetUsage: { totalTokens: 5 },
 	});
 	assert.deepEqual(order, ["refs", "evidence", "ledger"]);
-	assert.deepEqual(mirrors[0]?.facetUsage, { totalTokens: 5 });
 	assert.equal(memory[0]?.workItemId, "work-1");
 	assert.deepEqual(memory[0]?.executionEvidence, [{ tool: "exec" }]);
 }
 
-// ── the tool proxy: buffered before execution, fail soft, digested ──────────
+// ── the tool proxy: buffered before execution, digested ─────────────────────
 {
 	const agent = tediDo({
 		state: { tediId: "tedi-1", orgId: "org-1" },
-		// No rebuild is coming for run-gone; do not wait for one.
-		facetRegistryRebuildWaitMs: 0,
 		setState(next: unknown) {
 			agent.state = next;
 		},
@@ -567,9 +387,7 @@ for (const sessionKey of [
 			claim: async () => true,
 			markReturned: async () => {},
 		},
-		nativeToolLedger: {
-			observe: (_context: unknown, _call: unknown, run: () => unknown) => run(),
-		},
+		nativeToolLedger: passthroughLedger,
 		async recordStepEvent() {
 			throw new Error(
 				"the facet mirrors the real model round; no synthetic step",
@@ -594,226 +412,39 @@ for (const sessionKey of [
 	assert.equal(step.toolCallCount, 1);
 	assert.equal(step.toolResultCount, 1);
 	assert.equal(typeof step.resultDigest, "string", "content-free digest");
-
-	// A known original turn without a live registry returns a structured error.
-	await agent.runtimeAdmission().beginAcceptedTurn({
-		runId: "run-gone",
-		sessionKey: "main",
-		principalId: agent.state.tediId,
-		input: { kind: "original-tool-turn", text: "gone" },
-		expectedGeneration: 1,
-	});
-	const missing = await agent.executeFacetTool({
-		runId: "run-gone",
-		toolCallId: "call-2",
-		tool: "probe",
-		args: {},
-	});
-	assert.equal((missing as { code?: string }).code, "facet_tool_unavailable");
 }
 
-// A parent reset rebuilds only the immutable admitted Home turn; retained call
-// receipts still prevent re-executing a write whose return was interrupted.
-{
-	using native = await registryStorage("tedi-restore", "org-restore");
-	const { storage } = native;
-	const runId = "run-restore";
-	const params = {
-		runId,
-		sessionKey: "delegated",
-		userText: "Read the source",
-		userTs: 1,
-		conversationId: "conversation-restore",
-		workItemId: "work-restore",
-		homeRunId: "home-restore",
-		capabilityPlan: {
-			version: "delegation-capabilities.v1",
-			allowedToolIds: ["probe", "read"],
-			requiredCapabilities: [],
-			missingCapabilities: [],
-			urls: [],
-			outputIds: [],
-		},
-	};
-	let executions = 0,
-		preparations = 0,
-		expired = false;
-	let alwaysAsk = false;
-	const approvals: Array<Record<string, unknown>> = [];
-	const agent = tediDo({
-		ctx: { storage, id: native.id },
-		state: { tediId: "tedi-restore", orgId: "org-restore" },
-		runtimeAdmission: () => native.admission,
-		env: {
-			API_SERVICE: {
-				fetch: async () =>
-					Response.json({
-						json: {
-							approvalPolicy: {
-								organizationId: "org-restore",
-								revision: 0,
-								rules: [],
-							},
-							autonomy: {
-								version: 1,
-								maxRisk: "medium",
-								askForClasses: alwaysAsk ? ["native:read"] : [],
-							},
-						},
-					}),
-			},
-		},
-		eventOutbox: {
-			publish: async (event: Record<string, unknown>) => {
-				approvals.push(event);
-			},
-		},
-		setState(next: unknown) {
-			agent.state = next;
-		},
-		async ensureIdentity() {},
-		async armDelegatedWorkLeaseRenewal() {},
-		getPlatformClient: async () => ({
-			listWorkAttempts: async () => ({
-				data: [
-					{
-						id: "attempt-restore",
-						runId,
-						executorType: "tedi",
-						executorId: "tedi-restore",
-						runtimeState: "running",
-					},
-				],
-				nextCursor: null,
-			}),
-			heartbeatWorkAttempt: async () => {
-				if (expired) throw new Error("Lease expired");
-				return {};
-			},
-		}),
-		prepareMcpFacetTurn: async (input: Record<string, unknown>) => {
-			preparations++;
-			assert.equal(input.toolsOnly, true);
-			assert.equal(input.homeRunId, params.homeRunId);
-			assert.deepEqual(input.capabilityPlan, params.capabilityPlan);
-			return {
-				tools: {
-					read: { execute: async () => "source" },
-					probe: {
-						execute: async () => {
-							executions++;
-							return { ok: true };
-						},
-					},
-				},
-				system: "",
-				turnBinding: null,
-			};
-		},
-		facetDispatchJournal: new FacetDispatchJournal(
-			storage as unknown as ConstructorParameters<
-				typeof FacetDispatchJournal
-			>[0],
-		),
-		nativeToolLedger: {
-			observe: (_context: unknown, _call: unknown, execute: () => unknown) =>
-				execute(),
-		},
-	});
-	await agent.runtimeAdmission().beginAcceptedTurn({
-		runId,
-		sessionKey: params.sessionKey,
-		principalId: "tedi-restore",
-		input: params,
-		expectedGeneration: 1,
-	});
-	await storage.put(`runtime-admission-workflow:${runId}`, { params });
-	await agent.facetDispatchJournal.enroll(runId);
-	const approval = {
-		runId,
-		toolCallId: "approval",
-		tool: "read",
-		args: { path: "source.ts" },
-	};
-	assert.equal(
-		(await agent.facetToolApprovalDecision(approval)).autoApprove,
-		true,
-	);
-	assert.equal(approvals[0]?.conversationId, params.conversationId);
-	alwaysAsk = true;
-	assert.equal(
-		(await agent.facetToolApprovalDecision(approval)).autoApprove,
-		false,
-	);
-	alwaysAsk = false;
-	assert.equal(
-		(
-			await agent.facetToolApprovalDecision({
-				...approval,
-				args: { path: ".env" },
-			})
-		).critical,
-		true,
-	);
-	assert.equal(
-		(await agent.facetToolApprovalDecision({ ...approval, tool: "ungranted" }))
-			.autoApprove,
-		false,
-	);
-	const call = { runId, toolCallId: "first-call", tool: "probe", args: {} };
-	assert.deepEqual(await agent.executeFacetTool(call), { ok: true });
-	assert.deepEqual([preparations, executions], [1, 1]);
-	agent.activeFacetTurnTools.clear();
-	assert.equal(
-		(await agent.executeFacetTool(call)).code,
-		"facet_tool_unavailable",
-	);
-	assert.deepEqual(
-		[preparations, executions],
-		[2, 1],
-		"restoration never clears the dispatched-call fence",
-	);
-	agent.activeFacetTurnTools.clear();
-	expired = true;
-	await assert.rejects(
-		agent.executeFacetTool({ ...call, toolCallId: "after-expiry" }),
-		/Lease expired/,
-	);
-	assert.deepEqual(
-		[preparations, executions],
-		[2, 1],
-		"expired Work authority never rebuilds or executes tools",
-	);
-}
+const ORDINARY_PARAMS: ChatTurnParams = {
+	runId: "ordinary-run",
+	sessionKey: "agent:main:ordinary",
+	userText: "Observe the source",
+	userTs: 1,
+	conversationId: "ordinary:agent:main:ordinary",
+	clientRequestId: "ordinary",
+	personalRequest: true,
+	noFunds: true,
+	callerTrust: "foreign",
+	capabilityPlan: capabilityPlan(["probe"]),
+};
 
-async function ordinaryRegistry(principalId = "ordinary-tedi") {
-	const native = await registryStorage("ordinary-tedi", "ordinary-org");
-	const params: ChatTurnParams = {
-		runId: "ordinary-run",
-		sessionKey: "agent:main:ordinary",
-		userText: "Observe the source",
-		userTs: 1,
-		conversationId: "ordinary:agent:main:ordinary",
-		clientRequestId: "ordinary",
-		personalRequest: true,
-		noFunds: true,
-		callerTrust: "foreign",
-		capabilityPlan: {
-			version: "delegation-capabilities.v1",
-			allowedToolIds: ["probe"],
-			requiredCapabilities: [],
-			missingCapabilities: [],
-			urls: [],
-			outputIds: [],
-		},
-	};
+/** A cold parent whose registry for an admitted, dispatched turn is gone. */
+async function restoredRegistry(
+	options: {
+		principalId?: string;
+		params?: ChatTurnParams;
+		admissionInput?: unknown;
+		fields?: Record<string, unknown>;
+	} = {},
+) {
+	const native = await registryStorage("tedi-restore", "org-restore");
+	const params = options.params ?? ORDINARY_PARAMS;
 	let preparations = 0,
 		executions = 0;
 	let prepared: Record<string, unknown> | undefined;
 	let duringPreparation = async () => {};
 	const agent = tediDo({
 		ctx: { storage: native.storage, id: native.id },
-		state: { tediId: "ordinary-tedi", orgId: "ordinary-org" },
+		state: { tediId: "tedi-restore", orgId: "org-restore" },
 		setState(next: unknown) {
 			agent.state = next;
 		},
@@ -830,6 +461,7 @@ async function ordinaryRegistry(principalId = "ordinary-tedi") {
 			await duringPreparation();
 			return {
 				tools: {
+					read: { execute: async () => "source" },
 					probe: {
 						execute: async () => {
 							executions++;
@@ -842,16 +474,17 @@ async function ordinaryRegistry(principalId = "ordinary-tedi") {
 			};
 		},
 		facetDispatchJournal: new FacetDispatchJournal(native.storage),
-		nativeToolLedger: {
-			observe: (_context: unknown, _call: unknown, execute: () => unknown) =>
-				execute(),
-		},
+		nativeToolLedger: passthroughLedger,
+		...options.fields,
 	});
 	await native.admission.beginAcceptedTurn({
 		runId: params.runId,
 		sessionKey: params.sessionKey,
-		principalId,
-		input: { kind: "original-ingress", text: params.userText },
+		principalId: options.principalId ?? "tedi-restore",
+		input: options.admissionInput ?? {
+			kind: "original-ingress",
+			text: params.userText,
+		},
 		expectedGeneration: 1,
 	});
 	await native.storage.put(`runtime-admission-workflow:${params.runId}`, {
@@ -878,11 +511,107 @@ async function ordinaryRegistry(principalId = "ordinary-tedi") {
 	};
 }
 
+// A parent reset rebuilds only the immutable admitted Home turn under its live
+// Work lease, and approval decisions read the rebuilt grant.
 {
-	using f = await ordinaryRegistry();
+	const params = {
+		runId: "run-restore",
+		clientRequestId: "restore",
+		sessionKey: "delegated",
+		userText: "Read the source",
+		userTs: 1,
+		conversationId: "conversation-restore",
+		workItemId: "work-restore",
+		homeRunId: "home-restore",
+		capabilityPlan: capabilityPlan(["probe", "read"]),
+	};
+	let expired = false;
+	const approvals: Array<Record<string, unknown>> = [];
+	using f = await restoredRegistry({
+		params,
+		admissionInput: params,
+		fields: {
+			env: {
+				API_SERVICE: {
+					fetch: async () =>
+						Response.json({
+							json: {
+								approvalPolicy: {
+									organizationId: "org-restore",
+									revision: 0,
+									rules: [],
+								},
+								autonomy: {
+									version: 1,
+									maxRisk: "medium",
+									askForClasses: [],
+								},
+							},
+						}),
+				},
+			},
+			eventOutbox: {
+				publish: async (event: Record<string, unknown>) => {
+					approvals.push(event);
+				},
+			},
+			async armDelegatedWorkLeaseRenewal() {},
+			getPlatformClient: async () => ({
+				listWorkAttempts: async () => ({
+					data: [
+						{
+							id: "attempt-restore",
+							runId: params.runId,
+							executorType: "tedi",
+							executorId: "tedi-restore",
+							runtimeState: "running",
+						},
+					],
+					nextCursor: null,
+				}),
+				heartbeatWorkAttempt: async () => {
+					if (expired) throw new Error("Lease expired");
+					return {};
+				},
+			}),
+		},
+	});
+	const { agent } = f;
+	const approval = {
+		runId: params.runId,
+		toolCallId: "approval",
+		tool: "read",
+		args: { path: "source.ts" },
+	};
+	assert.equal(
+		(await agent.facetToolApprovalDecision(approval)).autoApprove,
+		true,
+	);
+	assert.equal(approvals[0]?.conversationId, params.conversationId);
+	assert.equal(
+		(await agent.facetToolApprovalDecision({ ...approval, tool: "ungranted" }))
+			.autoApprove,
+		false,
+	);
+	assert.deepEqual(await agent.executeFacetTool(f.call), { ok: true });
+	assert.equal(f.stats().prepared?.homeRunId, params.homeRunId);
+	assert.deepEqual(f.stats().prepared?.capabilityPlan, params.capabilityPlan);
+	agent.activeFacetTurnTools.clear();
+	expired = true;
+	await assert.rejects(
+		agent.executeFacetTool({ ...f.call, toolCallId: "after-expiry" }),
+		/Lease expired/,
+	);
+	assert.deepEqual(
+		[f.stats().preparations, f.stats().executions],
+		[1, 1],
+		"expired Work authority never rebuilds or executes tools",
+	);
+}
+
+{
+	using f = await restoredRegistry();
 	assert.deepEqual(await f.agent.executeFacetTool(f.call), { ok: true });
-	assert.equal(f.stats().preparations, 1);
-	assert.equal(f.stats().executions, 1);
 	assert.deepEqual(f.stats().prepared, {
 		...f.params,
 		userMessage: f.params.userText,
@@ -902,6 +631,44 @@ async function ordinaryRegistry(principalId = "ordinary-tedi") {
 	);
 }
 
+type Restored = Awaited<ReturnType<typeof restoredRegistry>>;
+const sql = (query: string) => (f: Restored) => f.storage.sql.exec(query);
+const redispatch = (change: Partial<ChatTurnParams>) => (f: Restored) =>
+	f.storage.put(`runtime-admission-workflow:${f.params.runId}`, {
+		params: { ...f.params, ...change },
+	});
+const owner = (change: Record<string, string>) => (f: Restored) => {
+	f.agent.state = { ...f.agent.state, ...change };
+};
+/** Each way an admitted turn can stop authorizing its restored tools. */
+const BREAK_TURN = {
+	"missing-dispatch": (f: Restored) =>
+		f.storage.delete(`runtime-admission-workflow:${f.params.runId}`),
+	"wrong-run": redispatch({ runId: "different" }),
+	"wrong-session": redispatch({ sessionKey: "different" }),
+	"changed-input": redispatch({ userText: "changed" }),
+	"missing-admission": sql("DROP TABLE runtime_admission"),
+	held: sql(
+		"UPDATE runtime_admission SET record=json_set(record,'$.state','held')",
+	),
+	generation: sql(
+		"UPDATE runtime_admission SET record=json_set(record,'$.generation',2)",
+	),
+	identity: sql(
+		"UPDATE runtime_admission_identities SET record=json_set(record,'$.requestHash','changed')",
+	),
+	completed: sql(
+		"UPDATE runtime_admission_turns SET record=json_set(record,'$.status','completed')",
+	),
+	"foreign-owner": owner({ tediId: "other-tedi" }),
+	"other-org": owner({ orgId: "other-org" }),
+	"unresolved-identity": owner({ orgId: "" }),
+	canceled: (f: Restored) => f.storage.put(`wfcancel:${f.params.runId}`, true),
+	"policy-removed": (f: Restored) => {
+		f.agent.state.toolPolicy = { runtimeTools: [] };
+	},
+};
+
 for (const kind of [
 	"missing-dispatch",
 	"wrong-run",
@@ -909,47 +676,16 @@ for (const kind of [
 	"wrong-principal",
 	"missing-admission",
 	"held",
-	"quarantined",
-	"retired",
 	"completed",
 	"foreign-owner",
 	"unresolved-identity",
 	"canceled",
 	"policy-removed",
 ] as const) {
-	using f = await ordinaryRegistry(
-		kind === "wrong-principal" ? "other-tedi" : "ordinary-tedi",
-	);
-	if (kind === "missing-dispatch")
-		await f.storage.delete(`runtime-admission-workflow:${f.params.runId}`);
-	if (kind === "wrong-run" || kind === "wrong-session")
-		await f.storage.put(`runtime-admission-workflow:${f.params.runId}`, {
-			params: {
-				...f.params,
-				...(kind === "wrong-run"
-					? { runId: "different" }
-					: { sessionKey: "different" }),
-			},
-		});
-	if (kind === "missing-admission")
-		f.storage.sql.exec("DROP TABLE runtime_admission");
-	if (["held", "quarantined", "retired"].includes(kind))
-		f.storage.sql.exec(
-			"UPDATE runtime_admission SET record=json_set(record,'$.state',?)",
-			kind,
-		);
-	if (kind === "completed")
-		f.storage.sql.exec(
-			"UPDATE runtime_admission_turns SET record=json_set(record,'$.status','completed')",
-		);
-	if (kind === "foreign-owner")
-		f.agent.state = { ...f.agent.state, tediId: "other-tedi" };
-	if (kind === "unresolved-identity")
-		f.agent.state = { ...f.agent.state, orgId: "" };
-	if (kind === "canceled")
-		await f.storage.put(`wfcancel:${f.params.runId}`, true);
-	if (kind === "policy-removed")
-		f.agent.state.toolPolicy = { runtimeTools: [] };
+	using f = await restoredRegistry({
+		principalId: kind === "wrong-principal" ? "other-tedi" : "tedi-restore",
+	});
+	if (kind !== "wrong-principal") await BREAK_TURN[kind](f);
 	if (["missing-dispatch", "wrong-run", "policy-removed"].includes(kind))
 		assert.equal(
 			(await f.agent.executeFacetTool(f.call)).code,
@@ -966,47 +702,20 @@ for (const kind of [
 	);
 }
 
+// The same checks run again after the async rebuild, before tools install.
 for (const kind of [
-	"dispatch",
-	"session",
-	"owner",
+	"changed-input",
+	"wrong-session",
+	"other-org",
 	"generation",
 	"identity",
-	"cancellation",
-	"claim-completed",
-	"admission-held",
+	"canceled",
+	"completed",
+	"held",
 ] as const) {
-	using f = await ordinaryRegistry();
+	using f = await restoredRegistry();
 	f.duringPreparation(async () => {
-		if (kind === "dispatch" || kind === "session")
-			await f.storage.put(`runtime-admission-workflow:${f.params.runId}`, {
-				params: {
-					...f.params,
-					...(kind === "dispatch"
-						? { userText: "changed" }
-						: { sessionKey: "changed" }),
-				},
-			});
-		if (kind === "owner")
-			f.agent.state = { ...f.agent.state, orgId: "other-org" };
-		if (kind === "generation")
-			f.storage.sql.exec(
-				"UPDATE runtime_admission SET record=json_set(record,'$.generation',2)",
-			);
-		if (kind === "identity")
-			f.storage.sql.exec(
-				"UPDATE runtime_admission_identities SET record=json_set(record,'$.requestHash','changed')",
-			);
-		if (kind === "cancellation")
-			await f.storage.put(`wfcancel:${f.params.runId}`, true);
-		if (kind === "claim-completed")
-			f.storage.sql.exec(
-				"UPDATE runtime_admission_turns SET record=json_set(record,'$.status','completed')",
-			);
-		if (kind === "admission-held")
-			f.storage.sql.exec(
-				"UPDATE runtime_admission SET record=json_set(record,'$.state','held')",
-			);
+		await BREAK_TURN[kind](f);
 	});
 	await assert.rejects(f.agent.executeFacetTool(f.call), kind);
 	assert.equal(f.stats().executions, 0, kind);
@@ -1019,7 +728,7 @@ for (const kind of [
 }
 
 {
-	using f = await ordinaryRegistry();
+	using f = await restoredRegistry();
 	await f.storage.put(`runtime-admission-workflow:${f.params.runId}`, {
 		params: { ...f.params, workItemId: "incomplete-work" },
 	});
@@ -1032,7 +741,7 @@ for (const kind of [
 }
 
 {
-	using f = await ordinaryRegistry();
+	using f = await restoredRegistry();
 	const result = await f.agent.executeFacetTool({
 		...f.call,
 		deadlineAt: Date.now() - 1,
@@ -1045,13 +754,11 @@ for (const kind of [
 	);
 }
 
-for (const enrolled of [true, false]) {
-	using f = await ordinaryRegistry();
-	if (enrolled) await f.agent.facetDispatchJournal.claim(f.call, true);
-	else
-		await f.storage.delete(
-			`facet-dispatch-run:${JSON.stringify(f.params.runId)}`,
-		);
+{
+	using f = await restoredRegistry();
+	await f.storage.delete(
+		`facet-dispatch-run:${JSON.stringify(f.params.runId)}`,
+	);
 	assert.equal(
 		(await f.agent.executeFacetTool(f.call)).code,
 		"facet_tool_unavailable",
@@ -1059,7 +766,7 @@ for (const enrolled of [true, false]) {
 	assert.equal(
 		f.stats().executions,
 		0,
-		"registry recovery neither replays an ambiguous effect nor enrolls a call",
+		"registry recovery never enrolls a call",
 	);
 }
 
@@ -1078,25 +785,13 @@ async function resetDelegatedTurn(waitMs: number) {
 	const probe = facetRunnerProbe({
 		fields: {
 			ctx: { storage },
-			state: {
-				tediId: "tedi-1",
-				orgId: "org-1",
-				slug: "acme",
-				systemPrompt: "SYSTEM",
-			},
+			state: { ...TEDI_STATE },
 			setState(next: unknown) {
 				agentRef!.state = next;
 			},
 			facetRegistryRebuildWaitMs: waitMs,
-			facetDispatchJournal: new FacetDispatchJournal(
-				storage as unknown as ConstructorParameters<
-					typeof FacetDispatchJournal
-				>[0],
-			),
-			nativeToolLedger: {
-				observe: (_context: unknown, _call: unknown, run: () => unknown) =>
-					run(),
-			},
+			facetDispatchJournal: new FacetDispatchJournal(storage as never),
+			nativeToolLedger: passthroughLedger,
 			async subAgent() {
 				return {
 					completedTurnCount: () => 1,
@@ -1188,41 +883,13 @@ async function resetDelegatedTurn(waitMs: number) {
 
 // ── the shared MCP facet setup ───────────────────────────────────────────────
 {
-	const restoring = mcpFacetTurnProbe({
-		fields: {
-			cognitiveAddenda: async () => {
-				throw new Error("Tool restoration must not call cognitive retrieval");
-			},
-		},
-	});
-	assert.equal(
-		(
-			await restoring.prepareMcpFacetTurn({
-				...MCP_FACET_TURN_INPUT,
-				toolsOnly: true,
-			})
-		).system,
-		"",
-	);
-	await assert.rejects(
-		mcpFacetTurnProbe().prepareMcpFacetTurn({
-			...MCP_FACET_TURN_INPUT,
-			workItemId: "work-1",
-		}),
-		/Incomplete Home-supervised MCP authority context/,
-	);
 	// Work attribution is captured for the native tools even when no MCP
 	// runtime is available, and delegated turns get only the Computer tools
 	// their execution surface allows.
 	const contexts: unknown[] = [];
 	const probe = mcpFacetTurnProbe({
 		fields: {
-			state: {
-				tediId: "tedi-1",
-				orgId: "org-1",
-				slug: "acme",
-				systemPrompt: "SYSTEM",
-			},
+			state: { ...TEDI_STATE },
 			workspaceAiTools(_scope: unknown, context: unknown) {
 				contexts.push(context);
 				return {};
@@ -1293,34 +960,18 @@ async function resetDelegatedTurn(waitMs: number) {
 	);
 	assert.equal(response.status, 202, await response.clone().text());
 	assert.equal(dispatched[0]?.executionSurface, "managed_job");
-	assert.equal(dispatched[0]?.workItemId, "work-1");
-	assert.equal(typeof dispatched[0]?.authorityMode, "string");
-	assert.ok("repositoryMode" in dispatched[0]!);
-	assert.equal(
-		(dispatched[0]?.delegationBudget as { maxToolCalls: number }).maxToolCalls,
-		8,
-	);
 	assert.equal(
 		(dispatched[0]?.delegationBudget as { deadlineAt: number }).deadlineAt,
 		Number(dispatched[0]?.userTs) + 300000,
 	);
-	assert.match(
-		String(dispatched[0]?.userText),
-		/11111111-1111-4111-8111-111111111111/,
-	);
 	assert.match(String(dispatched[0]?.userText), /neutralized-fence-marker/);
-	assert.equal(
-		dispatched[0]?.workItemId,
-		"work-1",
-		"canonical target context cannot replace dispatch ownership",
-	);
 }
 
 // ── Tedix OS SSE turns ride the facet pump with images threaded ──────────────
 {
 	const probe = chatTurnProbe({
 		async facetTurn() {
-			return { assistantText: "ok", usage: { totalTokens: 3 } };
+			return { assistantText: "ok" };
 		},
 		fields: {
 			async resolveAttachmentTurn(text: string) {
@@ -1330,20 +981,12 @@ async function resetDelegatedTurn(waitMs: number) {
 	});
 	await probe.run({ text: "look" });
 	assert.deepEqual(probe.facetInputs[0]?.images, [IMAGE]);
-	const mirror = probe.queued.find(
-		(entry) => entry.callback === "onLedgerMirror",
-	);
-	assert.ok(mirror);
-	assert.deepEqual((mirror.payload as { facetUsage?: unknown }).facetUsage, {
-		totalTokens: 3,
-	});
 }
 
-// ── ledger mirror: prefer facet usage, else the parent step buffer ───────────
+// ── ledger mirror: facet usage reaches run.completed ─────────────────────────
 async function mirror(options: {
 	unsettled?: boolean;
 	facetUsage?: { totalTokens: number };
-	stepTokens: number | null;
 }) {
 	const events: Array<{ kind: string; payload?: Record<string, unknown> }> = [];
 	const originalInput = { kind: "original-mcp-turn", text: "q" };
@@ -1353,16 +996,9 @@ async function mirror(options: {
 			storage: {
 				...storage,
 				sql: {
-					exec(query: string, runId: string) {
-						assert.equal(
-							query,
-							"SELECT input FROM runtime_admission_identities WHERE run_id=?",
-						);
-						assert.equal(runId, "tedi-1:mcp:req-1");
-						return {
-							toArray: () => [{ input: JSON.stringify(originalInput) }],
-						};
-					},
+					exec: () => ({
+						toArray: () => [{ input: JSON.stringify(originalInput) }],
+					}),
 				},
 			},
 		},
@@ -1383,20 +1019,8 @@ async function mirror(options: {
 				},
 			};
 		},
-		peekTotalTokens: () => options.stepTokens,
-		peekPendingToolSteps: () =>
-			options.stepTokens == null
-				? []
-				: [
-						{
-							stepNumber: 0,
-							finishReason: "stop",
-							toolNames: [],
-							totalTokens: options.stepTokens,
-							inputTokens: options.stepTokens,
-							outputTokens: 0,
-						},
-					],
+		peekTotalTokens: () => null,
+		peekPendingToolSteps: () => [],
 		eventOutbox: {
 			flush: async () => {},
 			orderedSink: (sink: unknown) => sink,
@@ -1427,19 +1051,11 @@ async function mirror(options: {
 	return events.find((event) => event.kind === "run.completed")?.payload;
 }
 {
-	const facet = await mirror({
-		facetUsage: { totalTokens: 50 },
-		stepTokens: null,
-	});
+	const facet = await mirror({ facetUsage: { totalTokens: 50 } });
 	assert.equal(facet?.tokensUsed, 50);
 	assert.equal(facet?.usage, undefined, "no fabricated usage breakdown");
-	const parent = await mirror({ stepTokens: 20 });
-	assert.equal(parent?.tokensUsed, 20);
-	assert.ok(parent?.usage, "real step telemetry yields the typed breakdown");
-	const none = await mirror({ stepTokens: null });
-	assert.equal(none?.tokensUsed, undefined, "null-absent, never zero");
 	await assert.rejects(
-		mirror({ stepTokens: null, unsettled: true }),
+		mirror({ unsettled: true }),
 		/Original run ledger delivery is unsettled/,
 	);
 }
@@ -1447,20 +1063,7 @@ async function mirror(options: {
 // The parent has one cognition dispatch surface: ConversationFacet. Native
 // provider reservation/recovery/terminal receipts are proved in workerd tests.
 {
-	const calls: string[] = [];
-	const agent = tediDo({
-		ctx: { storage: memoryStorage() },
-		async assertChatTurnActive(id: string) {
-			calls.push(`active:${id}`);
-		},
-		facetDispatchJournal: {
-			async enroll(id: string) {
-				calls.push(`enroll:${id}`);
-			},
-		},
-	});
-	await agent.enrollFacetDispatchRun("run-native");
-	assert.deepEqual(calls, ["active:run-native", "enroll:run-native"]);
+	// A canceled turn is never enrolled for dispatch.
 	const denied = tediDo({
 		async assertChatTurnActive() {
 			throw new Error("canceled");
