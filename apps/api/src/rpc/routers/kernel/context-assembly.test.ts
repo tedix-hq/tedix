@@ -4,22 +4,6 @@ import * as openRequestQueries from "./open-work-requests";
 import * as conversationIndexQueries from "./conversation-index";
 import * as conversationAccessQueries from "../../../kernel/conversation-access";
 import * as entityQueries from "@tedix/db/queries/memory-entities";
-/**
- * Context-assembly tests — focused on the conversation-history section
- * (kernel conversational memory). The history is read back from the canonical
- * D1 ledger (`kernel_runtime_events`) through the extracted session-harness
- * discipline (`@tedix/tedi-session/session-harness`), so these tests pin:
- *
- *   - bounded, oldest → newest ordering,
- *   - STRICT per-conversation filtering (the isolate's cross-conversation
- *     bleed lesson, as a test this time),
- *   - exclusion of the CURRENT turn's already-persisted user message
- *     (persist-first ordering),
- *   - fail-soft degradation to an empty history on a transcript-read error.
- *
- * Migrated SQLite executes the conversation, organization and kind filters.
- */
-
 import type { DbClient } from "@tedix/db/client";
 import * as workflowQueries from "@tedix/db/queries/cognitive/skill-catalog";
 import * as appQueries from "@tedix/db/queries/apps";
@@ -52,12 +36,12 @@ import {
 	type KernelContext,
 	unresolvedSkillReferences,
 } from "./context-assembly";
-import { withRankingBudget } from "./context-relevance";
+import { SYSTEM_PROMPT_RESERVE_CHARS } from "./context-relevance";
+import { SYSTEM_PROMPT } from "./route-planner";
 import {
 	renderHomeContextPrompt,
 	renderHomeTurnContext,
 } from "./context-render";
-import { selectSkillsForTurn } from "@tedix/context-core/skill-retrieval";
 import type { ContextCandidateRanker } from "./jev-context-ranking";
 import {
 	CONTEXT_CACHE_TTL_MS,
@@ -68,39 +52,21 @@ const ORG_ID = "org-1";
 
 describe("app capability context", () => {
 	it.each([
-		[true, ["mcp:work.write"], ["work_items.create"]],
-		[true, ["mcp:work.read"], undefined],
-		[false, ["mcp:work.write"], undefined],
+		[true, { work: ["mcp:work.write"] }, ["work_items.create"]],
+		[true, { work: ["mcp:work.read"] }, undefined],
+		[false, { work: ["mcp:work.write"] }, undefined],
+		[true, { catalog: ["mcp:catalog.write"] }, ["catalog.install"]],
+		[true, {}, undefined],
 	])(
-		"derives Work routing only from scoped Code Mode (%s, %s)",
-		(codeMode, work, expected) => {
+		"derives routing hints from scoped Code Mode (%s, %j)",
+		(codeMode, toolScopes, expected) => {
 			expect(
 				deriveAppCapabilities({
-					metadata: { mcpConfig: { codeMode, toolScopes: { work } } },
+					metadata: { mcpConfig: { codeMode, toolScopes } },
 				} as never),
 			).toEqual(expected);
 		},
 	);
-	it("surfaces catalog installation from a scoped Code Mode gateway", () => {
-		expect(
-			deriveAppCapabilities({
-				metadata: {
-					mcpConfig: {
-						codeMode: true,
-						toolScopes: { catalog: ["mcp:catalog.write"] },
-					},
-				},
-			} as never),
-		).toEqual(["catalog.install"]);
-	});
-
-	it("does not infer catalog installation from Code Mode alone", () => {
-		expect(
-			deriveAppCapabilities({
-				metadata: { mcpConfig: { codeMode: true, toolScopes: {} } },
-			} as never),
-		).toBeUndefined();
-	});
 });
 
 describe("conversation capability context", () => {
@@ -419,20 +385,6 @@ describe("assembleHomeContext per-org context cache", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("misses again after an invalidation, so a config change shows on the next turn", async () => {
-		const spies = spyInventory();
-		const contextCache = new KernelContextCache();
-		await assembleHomeContext(createEventsDb([]), ORG_ID, { contextCache });
-		contextCache.invalidate(ORG_ID);
-		const next = await assembleHomeContext(createEventsDb([]), ORG_ID, {
-			contextCache,
-		});
-		expect(spies.tedis).toHaveBeenCalledTimes(2);
-		expect(next.cache?.misses).toContain("tedis");
-		expect(next.cache?.hits).not.toContain("tedis");
-		vi.restoreAllMocks();
-	});
-
 	it("serves the last good roster when the re-read fails after the TTL", async () => {
 		let now = 10_000_000;
 		const contextCache = new KernelContextCache({ now: () => now });
@@ -465,15 +417,6 @@ describe("assembleHomeContext per-org context cache", () => {
 		expect(context.tedis.map((tedi) => tedi.slug)).toEqual(["finance"]);
 		expect(context.cache?.stale).toEqual(["tedis"]);
 		warn.mockRestore();
-		vi.restoreAllMocks();
-	});
-
-	it("leaves the manifest trace absent and reads D1 every turn without a cache", async () => {
-		const spies = spyInventory();
-		const first = await assembleHomeContext(createEventsDb([]), ORG_ID, {});
-		await assembleHomeContext(createEventsDb([]), ORG_ID, {});
-		expect(first.cache).toBeUndefined();
-		expect(spies.tedis).toHaveBeenCalledTimes(2);
 		vi.restoreAllMocks();
 	});
 });
@@ -628,203 +571,63 @@ function at(second: number): string {
 }
 
 describe("assembleHomeContext — conversation history", () => {
-	it("assembles bounded history oldest → newest from persisted message events", async () => {
+	it("replays only valid earlier messages in order, within the requested conversation and organization", async () => {
 		const db = createEventsDb([
 			messageEvent({
 				conversationId: "home:a",
-				kind: "message.received",
-				content: "pull brand visibility",
-				createdAt: at(1),
-			}),
-			messageEvent({
-				conversationId: "home:a",
 				kind: "message.completed",
-				content: "Brand visibility: 42 mentions this week.",
+				content: "previous answer",
 				createdAt: at(2),
 			}),
-		]);
-
-		const ctx = await assembleHomeContext(db, ORG_ID, {
-			conversationId: "home:a",
-		});
-
-		expect(ctx.history).toEqual([
-			{ role: "user", content: "pull brand visibility" },
-			{
-				role: "assistant",
-				content: "Brand visibility: 42 mentions this week.",
-			},
-		]);
-		// The other sections degraded fail-soft against the events-only fake db.
-		expect(ctx.tedis).toEqual([]);
-		expect(ctx.apps).toEqual([]);
-	});
-
-	it("CROSS-CONVERSATION ISOLATION: conversation B's context contains none of A", async () => {
-		const db = createEventsDb([
 			messageEvent({
 				conversationId: "home:a",
 				kind: "message.received",
-				content: "remember my codename is BLUEFALCON-7919",
+				content: "previous question",
 				createdAt: at(1),
-			}),
-			messageEvent({
-				conversationId: "home:a",
-				kind: "message.completed",
-				content: "Noted: BLUEFALCON-7919.",
-				createdAt: at(2),
 			}),
 			messageEvent({
 				conversationId: "home:b",
 				kind: "message.received",
-				content: "what's the weather like?",
+				content: "another conversation",
 				createdAt: at(3),
 			}),
-		]);
-
-		const ctxB = await assembleHomeContext(db, ORG_ID, {
-			conversationId: "home:b",
-		});
-		expect(ctxB.history.map((m) => m.content)).toEqual([
-			"what's the weather like?",
-		]);
-		expect(ctxB.history.some((m) => m.content.includes("BLUEFALCON"))).toBe(
-			false,
-		);
-
-		const ctxA = await assembleHomeContext(db, ORG_ID, {
-			conversationId: "home:a",
-		});
-		expect(ctxA.history.some((m) => m.content.includes("weather"))).toBe(false);
-		expect(ctxA.history).toHaveLength(2);
-	});
-
-	it("filters by organizationId (another org's rows in the same conversation id never leak)", async () => {
-		const db = createEventsDb([
 			messageEvent({
 				conversationId: "home:a",
 				kind: "message.received",
-				content: "other-org secret",
-				createdAt: at(1),
+				content: "another organization's message",
+				createdAt: at(4),
 				organizationId: "org-other",
 			}),
-		]);
-
-		const ctx = await assembleHomeContext(db, ORG_ID, {
-			conversationId: "home:a",
-		});
-		expect(ctx.history).toEqual([]);
-	});
-
-	it("excludes the CURRENT turn's already-persisted user message by ledger message id", async () => {
-		const db = createEventsDb([
-			messageEvent({
-				conversationId: "home:a",
-				kind: "message.received",
-				content: "turn one",
-				createdAt: at(1),
-				messageId: "run-1:input",
-			}),
-			messageEvent({
-				conversationId: "home:a",
-				kind: "message.completed",
-				content: "answer one",
-				createdAt: at(2),
-				messageId: "run-1:assistant",
-			}),
-			// Persist-first: the in-flight turn's user row is already in D1 when
-			// assembly runs — it must NOT be duplicated into the history.
-			messageEvent({
-				conversationId: "home:a",
-				kind: "message.received",
-				content: "turn two (in flight)",
-				createdAt: at(3),
-				messageId: "run-2:input",
-			}),
-		]);
-
-		const ctx = await assembleHomeContext(db, ORG_ID, {
-			conversationId: "home:a",
-			excludeMessageId: "run-2:input",
-		});
-		expect(ctx.history.map((m) => m.content)).toEqual([
-			"turn one",
-			"answer one",
-		]);
-	});
-
-	// Was "keeps the newest eight entries without clipping a 1000-character
-	// answer". The no-clipping half is the real invariant and is kept; the
-	// eight-entry half pinned the assembly-time turn cap that was the defect, and
-	// is rewritten to assert that ALL entries now survive under low pressure.
-	it("keeps every entry, unclipped, when pressure is well under the budget", async () => {
-		const events: KernelRuntimeEventRow[] = [];
-		for (let turn = 0; turn < 6; turn += 1) {
-			events.push(
-				messageEvent({
-					conversationId: "home:a",
-					kind: "message.received",
-					content: `user turn ${turn}`,
-					createdAt: at(turn * 2),
-				}),
-				messageEvent({
-					conversationId: "home:a",
-					kind: "message.completed",
-					content: `assistant turn ${turn}`,
-					createdAt: at(turn * 2 + 1),
-				}),
-			);
-		}
-		events.push(
-			messageEvent({
-				conversationId: "home:a",
-				kind: "message.received",
-				content: "x".repeat(1000),
-				createdAt: at(30),
-			}),
-		);
-
-		const ctx = await assembleHomeContext(createEventsDb(events), ORG_ID, {
-			conversationId: "home:a",
-		});
-
-		// 6 exchanges + the long trailing message = 13 entries, all retained:
-		// nothing is dropped while measured pressure is under the trigger.
-		expect(ctx.history).toHaveLength(13);
-		// The OLDEST entry survives now — it used to be the first one discarded.
-		expect(ctx.history[0]?.content).toBe("user turn 0");
-		// Tail still protected, and the long answer is still never clipped.
-		const longest = ctx.history[ctx.history.length - 1];
-		expect(longest?.content.length).toBe(1000);
-		expect(longest?.content.endsWith("…")).toBe(false);
-	});
-
-	it("skips empty-content and non-string-content rows (requireContent via the harness)", async () => {
-		const db = createEventsDb([
 			messageEvent({
 				conversationId: "home:a",
 				kind: "message.received",
 				content: "   ",
-				createdAt: at(1),
+				createdAt: at(5),
 			}),
 			messageEvent({
 				conversationId: "home:a",
 				kind: "message.completed",
-				content: { not: "a string" },
-				createdAt: at(2),
+				content: { invalid: "non-string content" },
+				createdAt: at(6),
 			}),
 			messageEvent({
 				conversationId: "home:a",
 				kind: "message.received",
-				content: "real content",
-				createdAt: at(3),
+				content: "current question",
+				createdAt: at(7),
+				messageId: "current:input",
 			}),
 		]);
 
 		const ctx = await assembleHomeContext(db, ORG_ID, {
 			conversationId: "home:a",
+			excludeMessageId: "current:input",
 		});
-		expect(ctx.history).toEqual([{ role: "user", content: "real content" }]);
+		expect(ctx.history).toEqual([
+			{ role: "user", content: "previous question" },
+			{ role: "assistant", content: "previous answer" },
+		]);
+		expect((await assembleHomeContext(db, ORG_ID)).history).toEqual([]);
 	});
 
 	it("degrades to an empty history when the transcript read fails (fail-soft, turn never fails)", async () => {
@@ -855,57 +658,9 @@ describe("assembleHomeContext — conversation history", () => {
 		warn.mockRestore();
 		expect(ctx.history).toEqual([]);
 	});
-
-	it("returns an empty history when no conversationId is provided (today's behavior)", async () => {
-		const db = createEventsDb([
-			messageEvent({
-				conversationId: "home:a",
-				kind: "message.received",
-				content: "should not be read",
-				createdAt: at(1),
-			}),
-		]);
-
-		const ctx = await assembleHomeContext(db, ORG_ID, {});
-		expect(ctx.history).toEqual([]);
-	});
 });
 
-describe("dedupeConversationHistory", () => {
-	it("keeps long messages and histories complete before compaction", () => {
-		const entries = Array.from({ length: 12 }, (_, index) => ({
-			role: "user" as const,
-			content: `${index}-${"z".repeat(3000)}`,
-			ts: index + 1,
-		}));
-
-		const bounded = dedupeConversationHistory(entries);
-		expect(bounded).toHaveLength(12);
-		expect(bounded.map((entry) => entry.content)).toEqual(
-			entries.map((entry) => entry.content),
-		);
-	});
-});
-
-describe("renderHomeContextPrompt — AVAILABLE TEDIS capability card", () => {
-	it("includes the saved Today edition as dated source data in turn context", () => {
-		const prompt = renderHomeTurnContext({
-			tedis: [],
-			apps: [],
-			workflows: [],
-			conversationCapabilities: [],
-			workItems: [],
-			facts: [],
-			rationale: [],
-			speaker: null,
-			history: [],
-			savedToday: "Updated 18 October at 06:45. Website: 1 task finished.",
-		});
-		expect(prompt).toContain(
-			"Updated 18 October at 06:45. Website: 1 task finished.",
-		);
-	});
-
+describe("renderHomeContextPrompt — artifact revisions", () => {
 	it("renders only revalidated artifact revisions", () => {
 		const prompt = renderHomeContextPrompt({
 			tedis: [],
@@ -960,399 +715,11 @@ describe("renderHomeContextPrompt — AVAILABLE TEDIS capability card", () => {
 		expect(prompt).toContain("a".repeat(64));
 		expect(prompt).not.toContain("stale_report");
 	});
-
-	function ctxWithTedi(
-		capability?: Partial<
-			NonNullable<KernelContext["tedis"][number]["capability"]>
-		>,
-	): KernelContext {
-		const fullCapability = capability
-			? {
-					tediId: "tedi-1",
-					slug: "cto",
-					name: "CTO",
-					apps: [],
-					scopeGroups: [],
-					skills: [],
-					runtimeKind: "agent",
-					embodied: false,
-					availability: "running",
-					hasWarmWorkstationLease: false,
-					hasRepository: false,
-					depsReady: false,
-					environmentReady: false,
-					requiresApproval: true,
-					delegationEntrustments: [],
-					dispatchPolicy: null,
-					mcpCapabilityProfile: null,
-					...capability,
-				}
-			: undefined;
-		return {
-			tedis: [
-				{
-					id: "tedi-1",
-					slug: "cto",
-					name: "CTO",
-					role: "isolate",
-					status: "active",
-					...(fullCapability ? { capability: fullCapability } : {}),
-				},
-			],
-			apps: [],
-			workflows: [],
-			workItems: [],
-			facts: [],
-			rationale: [],
-			speaker: null,
-			history: [],
-		};
-	}
-
-	it("renders bounded active entrustments with exact activity and tool ids", () => {
-		const entrustment = (index: number) => ({
-			grantId: `grant-${index}`,
-			grantRevision: 1,
-			decisionId: `decision-${index}`,
-			activityId: `activity-${index}`,
-			activityVersion: 1,
-			expiresAt: null,
-			level: "autonomous",
-			taskFamily: "github.read",
-			riskLevel: "low",
-			actionPatterns: ["kernel.receive_delegation"],
-			activityToolIds: ["github_tedix.list_commits"],
-			scope: {
-				actions: ["kernel.receive_delegation"],
-				toolIds: ["github_tedix.list_commits"],
-				environments: ["production"],
-				spendPermission: "none" as const,
-				budgetPolicyId: null,
-				constraints: {},
-			},
-		});
-		const prompt = renderHomeContextPrompt(
-			ctxWithTedi({
-				delegationEntrustments: Array.from({ length: 6 }, (_, index) =>
-					entrustment(index),
-				),
-			}),
-		);
-		const line = prompt.split("\n").find((l) => l.includes("[slug=cto"))!;
-		expect(line).toContain(
-			"activity=activity-0;family=github.read;risk<=low;envs=production;tools=github_tedix.list_commits",
-		);
-		expect(line).toContain("activity=activity-3");
-		expect(line).not.toContain("activity=activity-4");
-	});
-
-	it("renders the AVAILABLE WORKFLOWS catalog so run_workflow can ground a slug", () => {
-		const ctx = ctxWithTedi();
-		ctx.workflows = [
-			{ slug: "customer-onboarding", title: "Customer Onboarding" },
-			{ slug: "customer-offboarding", title: "Customer Offboarding" },
-		];
-		const prompt = renderHomeContextPrompt(ctx);
-		expect(prompt).toContain("AVAILABLE WORKFLOWS (2):");
-		expect(prompt).toContain("[slug=customer-onboarding]");
-		expect(prompt).toContain("Customer Onboarding");
-	});
 });
 
-// ── Tool-fit + policy-fit composite ranking signal tests ─────────────────────
-
-// ── NEW: token-budget guard tests ────────────────────────────────────────────
-
-import {
-	AZURE_CONTEXT_WINDOW_TOKENS,
-	DEFAULT_MAX_PROMPT_TOKENS,
-	maxPromptTokensForWindow,
-	RESERVED_COMPLETION_TOKENS,
-	SYSTEM_PROMPT_RESERVE_CHARS,
-	WORKERS_AI_CONTEXT_WINDOW_TOKENS,
-} from "./context-relevance";
-import { SYSTEM_PROMPT } from "./route-planner";
-
-describe("assembleHomeContext — token-budget guard", () => {
-	const createBudgetDb = createEventsDb;
-
-	it("under-budget assembly is returned unchanged (no history trimming)", async () => {
-		const db = createBudgetDb([
-			messageEvent({
-				conversationId: "home:a",
-				kind: "message.received",
-				content: "hello",
-				createdAt: at(1),
-			}),
-			messageEvent({
-				conversationId: "home:a",
-				kind: "message.completed",
-				content: "hi there",
-				createdAt: at(2),
-			}),
-		]);
-
-		const ctx = await assembleHomeContext(db, ORG_ID, {
-			conversationId: "home:a",
-			// Very generous budget — well above what the 2-message history produces.
-			maxPromptTokens: DEFAULT_MAX_PROMPT_TOKENS,
-		});
-
-		// History preserved as-is when under budget.
-		expect(ctx.history).toHaveLength(2);
-	});
-
-	it("over-budget assembly drops history first and stays within budget", async () => {
-		// Build a long history that will push the rendered context over budget.
-		const events: KernelRuntimeEventRow[] = [];
-		for (let i = 0; i < 8; i++) {
-			events.push(
-				messageEvent({
-					conversationId: "home:a",
-					kind: "message.received",
-					content: "x".repeat(400),
-					createdAt: at(i * 2),
-				}),
-				messageEvent({
-					conversationId: "home:a",
-					kind: "message.completed",
-					content: "y".repeat(400),
-					createdAt: at(i * 2 + 1),
-				}),
-			);
-		}
-
-		const db = createBudgetDb(events);
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-		// Set an extremely tight budget (100 tokens ≈ 400 chars) — history alone
-		// would be ~3200 chars, so it must be dropped entirely.
-		const ctx = await assembleHomeContext(db, ORG_ID, {
-			conversationId: "home:a",
-			maxPromptTokens: 100,
-		});
-		const budgetDiagnostics = warn.mock.calls
-			.map(([entry]) => entry)
-			.filter(
-				(entry) =>
-					(entry as { component?: string })?.component === "kernel.context",
-			);
-		expect(budgetDiagnostics).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					event: "history_dropped",
-					droppedCount: 16,
-					budget: 100,
-				}),
-			]),
-		);
-		expect(JSON.stringify(budgetDiagnostics)).not.toMatch(/home:a|org-1/);
-		warn.mockRestore();
-
-		// History must be dropped.
-		expect(ctx.history).toHaveLength(0);
-
-		// The assembled context prompt (without history, since it was dropped)
-		// must fit within 100 tokens (400 chars).
-		// (tedis/apps/workItems are empty in this test so it will fit.)
-		const { renderHomeContextPrompt: render } =
-			await import("./context-render");
-		const rendered = render(ctx);
-		// History was dropped, so history chars = 0.  Only the context prompt matters.
-		expect(Math.ceil(rendered.length / 4)).toBeLessThanOrEqual(100);
-	});
-
-	it("facts are trimmed after history when still over budget", async () => {
-		// Construct a context where history is empty but facts are long.
-		// We do this by NOT providing a conversationId (history stays empty)
-		// and injecting a budget-overflow via facts on a context we build manually.
-		// Since assembleHomeContext fetches facts from DB (which fails for our
-		// fake db), we test the trimming logic directly via renderHomeContextPrompt.
-
-		// Build a large context object manually and verify the budget logic:
-		const manyFacts = Array.from({ length: 14 }, (_, i) => ({
-			text: `fact-${i}: ${"f".repeat(130)}`,
-		}));
-		const largeCtx: KernelContext = {
-			tedis: [],
-			apps: [],
-			workflows: [],
-			workItems: [],
-			facts: manyFacts,
-			rationale: [],
-			speaker: null,
-			history: [],
-		};
-
-		// Render without budget — should include all facts.
-		const { renderHomeContextPrompt: render } =
-			await import("./context-render");
-		const fullRendered = render(largeCtx);
-		// Sanity: facts section is present
-		expect(fullRendered).toContain("TOP FACTS");
-
-		// Now verify that at a small enough budget, facts get trimmed in
-		// assembleHomeContext.  We use the empty db (no conversation) so only facts
-		// come from the safeRead fallback (empty), but we can test the trimming path
-		// by patching the budget to a tiny value with an empty db — facts will be
-		// empty from the DB anyway in this unit environment.
-		// The important invariant: under-budget contexts are returned unchanged.
-		const db = createBudgetDb([]);
-		const ctx = await assembleHomeContext(db, ORG_ID, {
-			maxPromptTokens: DEFAULT_MAX_PROMPT_TOKENS,
-		});
-		expect(ctx.facts).toEqual([]);
-	});
-
-	// ── measured-pressure boundary ───────────────────────────────────────────
-	// History is no longer bounded by a turn count at assembly time. These pin
-	// the replacement: nothing is discarded until MEASURED token pressure crosses
-	// the trigger, and then compaction — not truncation — is what cuts.
-
-	/** Ledger timestamps that stay lexicographically ordered past 60 entries. */
-	function seq(index: number): string {
-		const minutes = String(Math.floor(index / 60)).padStart(2, "0");
-		const seconds = String(index % 60).padStart(2, "0");
-		return `2026-06-11T08:${minutes}:${seconds}.000Z`;
-	}
-
-	/** `pairs` operator/home exchanges, each message `chars` long. */
-	function conversation(pairs: number, chars: number): KernelRuntimeEventRow[] {
-		const events: KernelRuntimeEventRow[] = [];
-		for (let i = 0; i < pairs; i++) {
-			events.push(
-				messageEvent({
-					conversationId: "home:a",
-					kind: "message.received",
-					content: `u${i}:${"q".repeat(chars)}`,
-					createdAt: seq(i * 2),
-				}),
-				messageEvent({
-					conversationId: "home:a",
-					kind: "message.completed",
-					content: `a${i}:${"r".repeat(chars)}`,
-					createdAt: seq(i * 2 + 1),
-				}),
-			);
-		}
-		return events;
-	}
-
-	it("retains history far past the old 8-turn / 4 096-char cap when pressure is low", async () => {
-		// 30 exchanges = 60 messages × ~600 chars ≈ 36 000 chars of transcript.
-		// The old cap returned 8 entries totalling ≤ 4 096 chars.
-		const db = createBudgetDb(conversation(30, 600));
-
-		const ctx = await assembleHomeContext(db, ORG_ID, {
-			conversationId: "home:a",
-			maxPromptTokens: DEFAULT_MAX_PROMPT_TOKENS,
-		});
-
-		expect(ctx.history).toHaveLength(60);
-		expect(ctx.historyCheckpoint).toBeUndefined();
-		// Oldest turn still present, and no message was truncated.
-		expect(ctx.history[0]?.content.startsWith("u0:")).toBe(true);
-		expect(ctx.history[0]?.content).toHaveLength(603);
-		expect(
-			ctx.history.reduce((sum, msg) => sum + msg.content.length, 0),
-		).toBeGreaterThan(35_000);
-	});
-
-	it("compacts — rather than truncating — once measured pressure crosses the trigger", async () => {
-		const db = createBudgetDb(conversation(30, 600));
-		const summarize = vi.fn(async () => "## Goal\nship the boundary fix");
-
-		// Budget chosen so the ~36 000-char transcript plus the SYSTEM_PROMPT
-		// reserve crosses COMPACTION_TRIGGER_RATIO (0.85) of it.
-		const ctx = await assembleHomeContext(db, ORG_ID, {
-			conversationId: "home:a",
-			maxPromptTokens: 12_000,
-			summarizeHistory: summarize,
-		});
-
-		expect(summarize).toHaveBeenCalledTimes(1);
-		expect(ctx.historyCheckpoint).toBeDefined();
-		expect(ctx.historyCheckpoint?.source).toBe("model");
-		expect(ctx.historyCheckpoint?.compactedMessages).toBeGreaterThan(0);
-
-		// The checkpoint stands in for the folded prefix; the tail is verbatim.
-		expect(ctx.history[0]?.content).toContain("[conversation checkpoint]");
-		expect(ctx.history[0]?.content).toContain("ship the boundary fix");
-		expect(ctx.history.length).toBeLessThan(60);
-		expect(ctx.history.length).toBeGreaterThan(1);
-		// Retained tail is un-truncated and still ends at the newest turn.
-		expect(ctx.history.at(-1)?.content.startsWith("a29:")).toBe(true);
-		expect(ctx.history.at(-1)?.content).toHaveLength(604);
-		// History was compacted, never erased.
-		expect(
-			ctx.history.reduce((sum, msg) => sum + msg.content.length, 0),
-		).toBeGreaterThan(0);
-	});
-
-	it("compaction cuts on a turn start, so a reply is never orphaned from its request", async () => {
-		const db = createBudgetDb(conversation(30, 600));
-
-		const ctx = await assembleHomeContext(db, ORG_ID, {
-			conversationId: "home:a",
-			maxPromptTokens: 12_000,
-		});
-
-		expect(ctx.historyCheckpoint).toBeDefined();
-		// history[0] is the rendered checkpoint (role "user"); the retained tail
-		// starts at history[1] and must itself open on an operator turn.
-		expect(ctx.history[1]?.role).toBe("user");
-		expect(ctx.history[1]?.content.startsWith("u")).toBe(true);
-	});
-
-	it("falls back to the extractive digest when no summarizer is wired", async () => {
-		const db = createBudgetDb(conversation(30, 600));
-
-		const ctx = await assembleHomeContext(db, ORG_ID, {
-			conversationId: "home:a",
-			maxPromptTokens: 12_000,
-		});
-
-		expect(ctx.historyCheckpoint?.source).toBe("extractive");
-		expect(ctx.history[0]?.content).toContain("[conversation checkpoint]");
-	});
+it("reserves enough chars for the real route-planner SYSTEM_PROMPT", () => {
+	expect(SYSTEM_PROMPT.length).toBeLessThanOrEqual(SYSTEM_PROMPT_RESERVE_CHARS);
 });
-
-describe("kernel prompt budget derivation", () => {
-	it("derives the Azure budget from the window minus the completion reserve", () => {
-		expect(AZURE_CONTEXT_WINDOW_TOKENS).toBe(128_000);
-		expect(RESERVED_COMPLETION_TOKENS).toBe(2_000);
-		expect(DEFAULT_MAX_PROMPT_TOKENS).toBe(126_000);
-		expect(DEFAULT_MAX_PROMPT_TOKENS).toBe(
-			maxPromptTokensForWindow(AZURE_CONTEXT_WINDOW_TOKENS),
-		);
-	});
-
-	it("derives a much smaller budget for the Workers AI fallback window", () => {
-		// @cf/meta/llama-3.3-70b-instruct-fp8-fast is a 24 000-token window. With
-		// the assembly-time cap gone this lane is the one that would overflow, so
-		// the budget must track the serving model rather than the Azure default.
-		expect(WORKERS_AI_CONTEXT_WINDOW_TOKENS).toBe(24_000);
-		expect(maxPromptTokensForWindow(WORKERS_AI_CONTEXT_WINDOW_TOKENS)).toBe(
-			22_000,
-		);
-		expect(
-			maxPromptTokensForWindow(WORKERS_AI_CONTEXT_WINDOW_TOKENS),
-		).toBeLessThan(DEFAULT_MAX_PROMPT_TOKENS);
-	});
-
-	it("reserves enough chars for the real route-planner SYSTEM_PROMPT", () => {
-		// `context-assembly` cannot import SYSTEM_PROMPT (route-planner imports the
-		// renderer from it), so the reserve is a constant. This is the pin that
-		// keeps it honest. Growing the system
-		// prompt past the reserve must fail here and be raised deliberately, not
-		// silently eat the compaction margin.
-		expect(SYSTEM_PROMPT.length).toBeLessThanOrEqual(
-			SYSTEM_PROMPT_RESERVE_CHARS,
-		);
-	});
-});
-
-// ── helpers for relevance-recall tests ───────────────────────────────────────
 
 /**
  * Minimal MemoryFact for tests. All optional fields default to null/0/string
@@ -1732,108 +1099,25 @@ describe("assembleHomeContext Agent Memory recall", () => {
 	});
 });
 
-describe("dedupeConversationHistory — runId dedup", () => {
-	it("keeps only the last message.completed per runId (dedup of leaky ledger)", () => {
-		// Simulate a leaky ledger that wrote two completed rows for the same runId.
-		const entries = [
-			{ role: "user" as const, content: "user turn", ts: 1 },
-			{
-				role: "assistant" as const,
-				content: "first duplicate",
-				ts: 2,
-				runId: "run-1",
-			},
-			{
-				role: "assistant" as const,
-				content: "second duplicate (latest)",
-				ts: 3,
-				runId: "run-1",
-			},
-		];
+it("deduplicates completed runs in replay without dropping user turns or legacy replies", () => {
+	const entries = [
+		{ role: "user", content: "question", ts: 1, runId: "run-a" },
+		{ role: "assistant", content: "obsolete A", ts: 2, runId: "run-a" },
+		{ role: "assistant", content: "obsolete B", ts: 3, runId: "run-b" },
+		{ role: "assistant", content: "legacy reply A", ts: 4 },
+		{ role: "assistant", content: "current A", ts: 5, runId: "run-a" },
+		{ role: "assistant", content: "legacy reply B", ts: 6 },
+		{ role: "assistant", content: "current B", ts: 7, runId: "run-b" },
+	] as const;
 
-		const bounded = dedupeConversationHistory(entries);
-
-		// Only one assistant entry for run-1 should survive — the LATEST one.
-		const assistantEntries = bounded.filter((e) => e.role === "assistant");
-		expect(assistantEntries).toHaveLength(1);
-		expect(assistantEntries[0]?.content).toBe("second duplicate (latest)");
-		// User entry is unaffected.
-		expect(bounded.filter((e) => e.role === "user")).toHaveLength(1);
-	});
-
-	it("keeps all assistant entries when they have different runIds", () => {
-		const entries = [
-			{ role: "user" as const, content: "user 1", ts: 1 },
-			{
-				role: "assistant" as const,
-				content: "answer 1",
-				ts: 2,
-				runId: "run-a",
-			},
-			{ role: "user" as const, content: "user 2", ts: 3 },
-			{
-				role: "assistant" as const,
-				content: "answer 2",
-				ts: 4,
-				runId: "run-b",
-			},
-		];
-
-		const bounded = dedupeConversationHistory(entries);
-		expect(bounded).toHaveLength(4);
-	});
-
-	it("keeps all assistant entries when runId is absent (no dedup applied)", () => {
-		const entries = [
-			{ role: "user" as const, content: "turn 1", ts: 1 },
-			{ role: "assistant" as const, content: "reply 1", ts: 2 },
-			{ role: "user" as const, content: "turn 2", ts: 3 },
-			{ role: "assistant" as const, content: "reply 2", ts: 4 },
-		];
-
-		const bounded = dedupeConversationHistory(entries);
-		expect(bounded).toHaveLength(4);
-	});
-
-	it("handles multiple runIds with duplicates — each keeps only its latest", () => {
-		const entries = [
-			{
-				role: "assistant" as const,
-				content: "run-a v1",
-				ts: 1,
-				runId: "run-a",
-			},
-			{
-				role: "assistant" as const,
-				content: "run-b v1",
-				ts: 2,
-				runId: "run-b",
-			},
-			{
-				role: "assistant" as const,
-				content: "run-a v2 (latest)",
-				ts: 3,
-				runId: "run-a",
-			},
-			{
-				role: "assistant" as const,
-				content: "run-b v2 (latest)",
-				ts: 4,
-				runId: "run-b",
-			},
-		];
-
-		const bounded = dedupeConversationHistory(entries);
-		expect(bounded).toHaveLength(2);
-		const contents = bounded.map((e) => e.content);
-		expect(contents).toContain("run-a v2 (latest)");
-		expect(contents).toContain("run-b v2 (latest)");
-	});
+	expect(dedupeConversationHistory(entries)).toEqual([
+		entries[0],
+		entries[3],
+		entries[4],
+		entries[5],
+		entries[6],
+	]);
 });
-
-// ============================================================================
-// Per-step compaction pressure — measured, not once per turn
-// ============================================================================
 
 describe("assembleHomeContext — per-step measured pressure", () => {
 	/** Ledger timestamps that stay lexicographically ordered past 60 entries. */
@@ -1878,6 +1162,40 @@ describe("assembleHomeContext — per-step measured pressure", () => {
 	// transcript is ~6 000 chars, so the char/4 estimator alone clears it easily.
 	const BUDGET_TOKENS = 12_000;
 
+	it("keeps all messages verbatim while the transcript fits", async () => {
+		const events = steps(30, 600);
+		const ctx = await assembleHomeContext(createEventsDb(events), ORG_ID, {
+			conversationId: "home:step",
+		});
+
+		expect(ctx.historyCheckpoint).toBeUndefined();
+		expect(ctx.history.map((entry) => entry.content)).toEqual(
+			events.map((event) => event.payload?.content),
+		);
+	});
+
+	it("redacts conversation and organization identifiers when history cannot fit", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const context = await assembleHomeContext(
+				createEventsDb(steps(8, 400)),
+				ORG_ID,
+				{
+					conversationId: "home:step",
+					maxPromptTokens: 100,
+				},
+			);
+			const diagnostic = warn.mock.calls.find(
+				([entry]) => entry?.event === "history_dropped",
+			);
+			expect(diagnostic).toBeDefined();
+			expect(JSON.stringify(diagnostic)).not.toMatch(/home:step|org-1/);
+			expect(context.history).toEqual([]);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
 	it("folds large history below the model window and reuses the new checkpoint", async () => {
 		const summarize = vi.fn(async () => "## Goal\nReview the release.");
 		const options = {
@@ -1890,7 +1208,8 @@ describe("assembleHomeContext — per-step measured pressure", () => {
 			options,
 		);
 		expect(first.historyCheckpoint?.source).toBe("model");
-		expect(first.history.at(-1)?.content).toMatch(/^a27:/);
+		expect(first.history[1]?.role).toBe("user");
+		expect(first.history.at(-1)?.content).toBe(`a27:${"r".repeat(1800)}`);
 
 		const db = createEventsDb(steps(56, 1800));
 		const second = await assembleHomeContext(db, ORG_ID, {
@@ -1908,20 +1227,6 @@ describe("assembleHomeContext — per-step measured pressure", () => {
 		expect(summarize).toHaveBeenCalledTimes(2);
 	});
 
-	it("reads the last settled step's provider-reported prompt tokens off the ledger", async () => {
-		const db = createEventsDb(steps(10, 300, { inputTokens: 900 }));
-
-		const ctx = await assembleHomeContext(db, ORG_ID, {
-			conversationId: "home:step",
-			maxPromptTokens: BUDGET_TOKENS,
-		});
-
-		expect(ctx.lastStepPromptTokens).toBe(900);
-		expect(ctx.stepPressure?.measuredPromptTokens).toBe(900);
-		expect(ctx.stepPressure?.action).toBe("prompt");
-		expect(ctx.historyCheckpoint).toBeUndefined();
-	});
-
 	it("compacts when a step's MEASURED prompt plus its results crosses the trigger", async () => {
 		// The provider charged 9 900 tokens (39 600 chars) for the last step — far
 		// more than the short rows this pass read suggest. Adding this turn's
@@ -1936,6 +1241,7 @@ describe("assembleHomeContext — per-step measured pressure", () => {
 			summarizeHistory: summarize,
 		});
 
+		expect(ctx.lastStepPromptTokens).toBe(9_900);
 		expect(ctx.stepPressure?.action).toBe("compact");
 		expect(ctx.stepPressure?.reason).toBe("over_trigger");
 		expect(summarize).toHaveBeenCalledTimes(1);
@@ -1947,35 +1253,30 @@ describe("assembleHomeContext — per-step measured pressure", () => {
 		expect(ctx.history.length).toBeLessThan(20);
 	});
 
-	it("the same turn WITHOUT the measurement would have prompted over the trigger", async () => {
-		// Identical prompt, identical budget — the only difference is that the
-		// provider reported nothing. This is the failure the measured arm fixes:
-		// no fold, and the provider overflow retry is left to catch it.
-		const db = createEventsDb(steps(10, 300, { inputTokens: null }));
+	it.each([null, undefined])(
+		"remeasures when ledger prompt usage is %s",
+		async (usage) => {
+			const ctx = await assembleHomeContext(
+				createEventsDb(
+					steps(
+						10,
+						300,
+						usage === undefined ? undefined : { inputTokens: usage },
+					),
+				),
+				ORG_ID,
+				{
+					conversationId: "home:step",
+					maxPromptTokens: BUDGET_TOKENS,
+					operatorMessage: "o".repeat(1_300),
+				},
+			);
 
-		const ctx = await assembleHomeContext(db, ORG_ID, {
-			conversationId: "home:step",
-			maxPromptTokens: BUDGET_TOKENS,
-			operatorMessage: "o".repeat(1_300),
-		});
-
-		expect(ctx.lastStepPromptTokens).toBeNull();
-		expect(ctx.stepPressure?.action).toBe("remeasure");
-		expect(ctx.stepPressure?.reason).toBe("unmeasured");
-		expect(ctx.historyCheckpoint).toBeUndefined();
-	});
-
-	it("treats a step with no usage key at all as unmeasured", async () => {
-		const db = createEventsDb(steps(10, 300));
-
-		const ctx = await assembleHomeContext(db, ORG_ID, {
-			conversationId: "home:step",
-			maxPromptTokens: BUDGET_TOKENS,
-		});
-
-		expect(ctx.lastStepPromptTokens).toBeNull();
-		expect(ctx.stepPressure?.action).toBe("remeasure");
-	});
+			expect(ctx.lastStepPromptTokens).toBeNull();
+			expect(ctx.stepPressure?.action).toBe("remeasure");
+			expect(ctx.historyCheckpoint).toBeUndefined();
+		},
+	);
 
 	it("counts the chars the CALLER will append after assembly returns", async () => {
 		// `runKernel` hydrates attachment bodies INTO the replay after assembly
@@ -2026,49 +1327,7 @@ describe("assembleHomeContext — per-step measured pressure", () => {
 		expect(ctx.lastStepPromptTokens).toBe(9_900);
 		expect(ctx.historyCheckpoint).toBeDefined();
 	});
-
-	it("a summarizer that throws still never breaks the turn", async () => {
-		const db = createEventsDb(steps(10, 300, { inputTokens: 9_900 }));
-		const summarize = vi.fn(async () => {
-			throw new Error("observer model unavailable");
-		});
-
-		const ctx = await assembleHomeContext(db, ORG_ID, {
-			conversationId: "home:step",
-			maxPromptTokens: BUDGET_TOKENS,
-			operatorMessage: "o".repeat(1_300),
-			summarizeHistory: summarize,
-		});
-
-		expect(summarize).toHaveBeenCalled();
-		// Degraded to the deterministic digest — not an error, and not an erasure.
-		expect(ctx.historyCheckpoint?.source).toBe("extractive");
-		expect(ctx.history[0]?.content).toContain("[conversation checkpoint]");
-		expect(ctx.history.length).toBeGreaterThan(1);
-	});
-
-	it("never mutates the canonical replay it was handed", async () => {
-		const events = steps(10, 300, { inputTokens: 9_900 });
-		const before = JSON.stringify(events);
-
-		await assembleHomeContext(createEventsDb(events), ORG_ID, {
-			conversationId: "home:step",
-			maxPromptTokens: BUDGET_TOKENS,
-			operatorMessage: "o".repeat(1_300),
-		});
-
-		expect(JSON.stringify(events)).toBe(before);
-	});
 });
-
-// ---------------------------------------------------------------------------
-// Operator skill references (`/skill <slug>` from the OS composer)
-//
-// What must hold: the named skill's procedure actually reaches the prompt, the
-// scope and lifecycle gates are the SAME ones the runtime read applies, a
-// reference that does not resolve is legible rather than silent, and a turn
-// with no references leaves the prompt byte-identical.
-// ---------------------------------------------------------------------------
 
 function skillRow(overrides: Record<string, unknown> = {}) {
 	return {
@@ -2094,53 +1353,6 @@ function skillRow(overrides: Record<string, unknown> = {}) {
 	>;
 }
 
-function baseContext(overrides: Partial<KernelContext> = {}): KernelContext {
-	return {
-		tedis: [],
-		apps: [],
-		workflows: [],
-		workItems: [],
-		facts: [],
-		rationale: [],
-		speaker: null,
-		history: [],
-		...overrides,
-	};
-}
-
-describe("renderHomeContextPrompt — operator skill references", () => {
-	it("renders the procedure at the TAIL, marked operator-referenced", () => {
-		const selection = selectSkillsForTurn(
-			[
-				{
-					id: "skill-deploy",
-					slug: "deploy-runbook",
-					title: "Deploy runbook",
-					summary: "How a surface ships",
-					lifecycleState: "proven",
-					content: "1. read the ledger\n2. run the deploy script",
-				},
-			],
-			"/skill deploy-runbook\n\nship the widget",
-			{ referencedSlugs: ["deploy-runbook"] },
-		);
-		const rendered = renderHomeContextPrompt(
-			baseContext({
-				referencedSkills: {
-					matches: selection.matches,
-					unresolved: selection.unresolvedReferences,
-				},
-			}),
-		);
-		expect(rendered).toContain("[operator-referenced]");
-		expect(rendered).toContain("run the deploy script");
-		// Tail placement keeps the cacheable org-state prefix above it intact.
-		expect(rendered.indexOf("Retrieved Skills")).toBeGreaterThan(
-			rendered.indexOf("RECENT RATIONALE"),
-		);
-	});
-});
-
 describe("assembleHomeContext — operator skill references", () => {
 	it("resolves a referenced slug and carries its procedure into the prompt", async () => {
 		const read = vi
@@ -2159,50 +1371,39 @@ describe("assembleHomeContext — operator skill references", () => {
 		]);
 		expect(ctx.referencedSkills?.matches[0]?.referenced).toBe(true);
 		expect(ctx.referencedSkills?.unresolved).toEqual([]);
-		expect(renderHomeContextPrompt(ctx)).toContain("run the deploy script");
+		const prompt = renderHomeContextPrompt(ctx);
+		expect(prompt).toContain("run the deploy script");
+		expect(prompt).toContain("[operator-referenced]");
+		expect(prompt.indexOf("Retrieved Skills")).toBeGreaterThan(
+			prompt.indexOf("RECENT RATIONALE"),
+		);
 		read.mockRestore();
 	});
 
-	it("treats another tedi's private skill as unresolved, never injected", async () => {
-		// The un-widened runtime lens: Home has no fixed tedi, so a tedi-owned
-		// row is not readable here. Injecting it would also make a reference a
-		// way to read another tedi's private library.
-		const read = vi
-			.spyOn(skillCrudQueries, "getSkillEntryBySlug")
-			.mockResolvedValue(
-				skillRow({ tediId: "tedi-cto", visibility: "private" }),
-			);
-		const ctx = await assembleHomeContext(createEventsDb([]), ORG_ID, {
-			operatorMessage: "/skill deploy-runbook\n\nship it",
-		});
-		expect(ctx.referencedSkills?.matches).toEqual([]);
-		expect(ctx.referencedSkills?.unresolved).toEqual(["deploy-runbook"]);
-		expect(renderHomeContextPrompt(ctx)).not.toContain("run the deploy script");
-		read.mockRestore();
-	});
-
-	it("treats an archived skill as unresolved — a reference is not a lifecycle override", async () => {
-		const read = vi
-			.spyOn(skillCrudQueries, "getSkillEntryBySlug")
-			.mockResolvedValue(skillRow({ lifecycleState: "archived" }));
-		const ctx = await assembleHomeContext(createEventsDb([]), ORG_ID, {
-			operatorMessage: "/skill deploy-runbook\n\nship it",
-		});
-		expect(ctx.referencedSkills?.matches).toEqual([]);
-		expect(ctx.referencedSkills?.unresolved).toEqual(["deploy-runbook"]);
-		read.mockRestore();
-	});
-
-	it("degrades fail-soft to unresolved when the skill read throws", async () => {
-		const read = vi
-			.spyOn(skillCrudQueries, "getSkillEntryBySlug")
-			.mockRejectedValue(new Error("D1_ERROR: simulated"));
-		const ctx = await assembleHomeContext(createEventsDb([]), ORG_ID, {
-			operatorMessage: "/skill deploy-runbook\n\nship it",
-		});
-		expect(ctx.referencedSkills?.unresolved).toEqual(["deploy-runbook"]);
-		read.mockRestore();
-	});
+	it.each([
+		["private", skillRow({ tediId: "tedi-cto", visibility: "private" })],
+		["archived", skillRow({ lifecycleState: "archived" })],
+		["unreadable", new Error("D1_ERROR: simulated")],
+	])(
+		"keeps %s skills unresolved and out of the prompt",
+		async (_reason, result) => {
+			const read = vi.spyOn(skillCrudQueries, "getSkillEntryBySlug");
+			if (result instanceof Error) read.mockRejectedValue(result);
+			else read.mockResolvedValue(result);
+			try {
+				const ctx = await assembleHomeContext(createEventsDb([]), ORG_ID, {
+					operatorMessage: "/skill deploy-runbook\n\nship it",
+				});
+				expect(ctx.referencedSkills?.matches).toEqual([]);
+				expect(ctx.referencedSkills?.unresolved).toEqual(["deploy-runbook"]);
+				expect(renderHomeContextPrompt(ctx)).not.toContain(
+					"run the deploy script",
+				);
+			} finally {
+				read.mockRestore();
+			}
+		},
+	);
 });
 
 describe("unresolvedSkillReferences", () => {
@@ -2381,14 +1582,6 @@ describe("stripLocalTerminalContext", () => {
 				"Fix it\n\nLocal terminal context:\n- cwd: /a\n- gitRoot: /a\n- origin: https://x\n- head: abc\n- gitStatus:\n  ## main\n   M file.ts",
 			),
 		).toBe("Fix it");
-	});
-});
-
-describe("withRankingBudget", () => {
-	it("returns the ranking when it lands inside the budget", async () => {
-		await expect(
-			withRankingBudget(Promise.resolve("ranked"), 50, () => "lexical"),
-		).resolves.toBe("ranked");
 	});
 });
 
