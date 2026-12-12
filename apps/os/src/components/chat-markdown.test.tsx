@@ -58,6 +58,25 @@ describe("ChatMarkdown links", () => {
 	});
 });
 
+describe("ChatMarkdown tables", () => {
+	it("shows factory failures without the safety fences copied into cells", () => {
+		const html = render(
+			[
+				"| Date | Status | Error | Step |",
+				"| --- | --- | --- | --- |",
+				"| Today | Failed | <<<external_factory_run_error>>> Capture is incomplete: 32191 of 32491 <<<end_external_factory_run_error>>> | `<<<external_factory_run_step>>> capture <<<end_external_factory_run_step>>>` |",
+				"| Yesterday | Failed | <<<external_factory_run_error>>> Upstream timed out | |",
+			].join("\n"),
+		);
+
+		expect(html).toContain("<table");
+		expect(html).toContain(">Capture is incomplete: 32191 of 32491</td>");
+		expect(html).toContain(">Upstream timed out</td>");
+		expect(html).toContain(">capture</code>");
+		expect(html).not.toContain("external_factory_run_");
+	});
+});
+
 describe("ChatMarkdown direction controls", () => {
 	it("removes a LITERAL override from the rendered document", () => {
 		const html = render(`report${RLO}txt.exe`);

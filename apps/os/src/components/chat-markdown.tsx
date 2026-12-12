@@ -344,6 +344,23 @@ function remarkCodeText() {
 	return (tree: MarkdownTreeNode) => unescapeCodeText(tree);
 }
 
+// Factory run errors and step names remain fenced in tool results for the
+// model. Hide those delimiters if the model quotes them in a table cell.
+const FACTORY_RUN_FENCE =
+	/<<<external_factory_run_(?:error|step)>>>[ \t]*|[ \t]*<<<end_external_factory_run_(?:error|step)>>>/g;
+
+function remarkFactoryRunTable() {
+	const visit = (node: MarkdownTreeNode, inCell = false): void => {
+		if (inCell && (node.type === "text" || node.type === "inlineCode")) {
+			node.value = node.value?.replace(FACTORY_RUN_FENCE, "");
+		}
+		for (const child of node.children ?? []) {
+			visit(child, inCell || node.type === "tableCell");
+		}
+	};
+	return (tree: MarkdownTreeNode) => visit(tree);
+}
+
 /** A plain primary click; modified clicks keep the browser's own behavior. */
 function isPlainPrimaryClick(event: MouseEvent<HTMLAnchorElement>): boolean {
 	return (
@@ -393,7 +410,12 @@ export function ChatMarkdown({
 		<div className={className}>
 			<ReactMarkdown
 				skipHtml
-				remarkPlugins={[remarkGfm, remarkAppPaths, remarkCodeText]}
+				remarkPlugins={[
+					remarkGfm,
+					remarkAppPaths,
+					remarkCodeText,
+					remarkFactoryRunTable,
+				]}
 				rehypePlugins={[rehypeStripDirectionControls]}
 				components={{
 					// Lists stay components, not plain tags: only a component element
