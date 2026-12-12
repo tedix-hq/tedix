@@ -131,15 +131,26 @@ function appResolutionEpochR2Key(cacheKey: string): string {
 async function readAppResolutionEpoch(
 	env: CloudflareEnv,
 	cacheKey: string,
+	reason: "cold" | "expired" | "unchecked",
 ): Promise<string | null | undefined> {
 	const bucket = env.AGGREGATE_CACHE;
 	if (!bucket) return null;
+	const startedAt = Date.now();
+	let r2HeadersMs: number | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
-		return await Promise.race([
+		const epoch = await Promise.race([
 			(async () => {
 				const object = await bucket.get(appResolutionEpochR2Key(cacheKey));
+				r2HeadersMs = Date.now() - startedAt;
 				if (!object) return null;
+				const metadataEpoch = object.customMetadata?.epoch;
+				if (metadataEpoch) {
+					// The epoch and body are written together. Release the body
+					// without waiting for it on the request path.
+					void object.body.cancel().catch(() => {});
+					return metadataEpoch;
+				}
 				const value = (await object.json()) as { epoch?: unknown };
 				return typeof value?.epoch === "string" ? value.epoch : undefined;
 			})(),
@@ -150,11 +161,24 @@ async function readAppResolutionEpoch(
 						step: "app_resolution_epoch_read",
 						budgetMs: APP_RESOLUTION_EPOCH_PROBE_MS,
 						resourceKey: cacheKey,
+						reason,
+						r2HeadersMs,
 					});
 					resolve(undefined);
 				}, APP_RESOLUTION_EPOCH_PROBE_MS);
 			}),
 		]);
+		if (epoch !== undefined && Math.random() < 0.1) {
+			log.info("App resolution epoch read completed", {
+				event: "cache_read.completed",
+				step: "app_resolution_epoch_read",
+				durationMs: Date.now() - startedAt,
+				r2HeadersMs,
+				reason,
+				outcome: "ok",
+			});
+		}
+		return epoch;
 	} catch (error) {
 		log.warn("App resolution epoch read failed", {
 			event: "resolution.epoch_read_failed",
@@ -197,6 +221,7 @@ export async function purgeAppResolutionCacheKeys(
 				env.AGGREGATE_CACHE!.put(
 					appResolutionEpochR2Key(key),
 					JSON.stringify({ epoch }),
+					{ customMetadata: { epoch } },
 				),
 			),
 		);
@@ -384,7 +409,11 @@ export async function resolveAppFromHostname(
 		(cached.epochCheckedUntil ?? 0) > started
 	)
 		return cached.value;
-	const epoch = await readAppResolutionEpoch(env, cacheKey);
+	const epoch = await readAppResolutionEpoch(
+		env,
+		cacheKey,
+		!cached ? "cold" : cached.expiresAt <= started ? "expired" : "unchecked",
+	);
 	const canUseCache = epoch !== undefined;
 	if (canUseCache && cached && appResolutionCache.get(cacheKey) === cached) {
 		if (Date.now() < cached.expiresAt && cached.epoch === epoch) {

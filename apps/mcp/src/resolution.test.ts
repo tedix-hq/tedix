@@ -46,14 +46,23 @@ it("returns while the cache write is pending and rejects its old epoch after a p
 	const host = { type: "subdomain", appSlug: "late-write" } as const;
 	const write = Promise.withResolvers<void>();
 	const objects = new Map<string, string>();
+	const metadata = new Map<string, Record<string, string>>();
+	const readEpochBody = vi.fn(() => {
+		throw new Error("The new epoch body should not be read");
+	});
 	const bucket = {
 		get: async (key: string) => {
 			const body = objects.get(key);
-			return body === undefined ? null : { json: async () => JSON.parse(body) };
+			if (body === undefined) return null;
+			const customMetadata = metadata.get(key);
+			return customMetadata
+				? { customMetadata, body: new ReadableStream(), json: readEpochBody }
+				: { json: async () => JSON.parse(body) };
 		},
-		put: async (key: string, value: string) => {
+		put: async (key: string, value: string, options?: R2PutOptions) => {
 			if (key.startsWith("app-resolution/v1/")) await write.promise;
 			objects.set(key, value);
+			if (options?.customMetadata) metadata.set(key, options.customMetadata);
 		},
 		delete: async (keys: string[]) => {
 			for (const key of keys) objects.delete(key);
@@ -80,4 +89,5 @@ it("returns while the cache write is pending and rejects its old epoch after a p
 		app: { id: "after" },
 	});
 	expect(getBySlugWithTools).toHaveBeenCalledTimes(2);
+	expect(readEpochBody).not.toHaveBeenCalled();
 });

@@ -58,6 +58,8 @@ export type McpLogFields = {
 	contentType: string;
 	/** Wall-clock duration of the operation. */
 	durationMs: number;
+	/** Time for the R2 epoch lookup to return metadata or report a miss. */
+	r2HeadersMs: number;
 	/** OAuth scopes required by the operation. Scope names, never a token. */
 	requiredScopes: string[];
 	/** Value-free browser credential diagnostics; never log the JWT itself. */
