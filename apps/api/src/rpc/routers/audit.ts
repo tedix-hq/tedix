@@ -23,7 +23,10 @@ import {
 	searchAuditEvents as searchAuditEventsQuery,
 } from "@tedix/db/queries/audit";
 import * as organizationLog from "../../services/organization-log";
-import { enqueueGatewayChangeRecord } from "../../services/request-write-queue";
+import {
+	appendChangeRecord,
+	gatewayLedgerOrganizationId,
+} from "../gateway-change-record-append";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { MCP_TELEMETRY_ACTIONS } from "@tedix/db/utils/audit-telemetry";
 import {
@@ -378,41 +381,6 @@ export const createMcpAuditBatch = auditOs.createTelemetryBatch
 		return { success: true as const };
 	});
 
-/**
- * The gateway's change-record ledger: service binding only, and only from the
- * MCP gateway's own entrypoint. The organization is the one the gateway put
- * in `X-Tedix-Org-Id` (its resolved app's internal organization id), taken as
- * sent so an append can be queued without a lookup. It is never read from the
- * request body, so a record cannot be filed under or read from another
- * organization. A request the gateway carries for a caller is refused (every
- * tool call it forwards is stamped `X-Tedix-Mcp-Tool-Id`): only the gateway's
- * own ledger client may write or read here.
- */
-function gatewayLedgerOrganizationId(context: BaseContext): string {
-	const organizationId = context.headers.get("X-Tedix-Org-Id")?.trim();
-	if (
-		context.serviceBindingPrincipal !== "mcp-edge" ||
-		context.headers.has("X-Tedix-Mcp-Tool-Id") ||
-		context.headers.has("X-Tedix-Caller-Type") ||
-		!organizationId ||
-		organizationId === "system"
-	)
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Gateway change records require the MCP gateway and an organization",
-		);
-	return organizationId;
-}
-
-const appendChangeRecord = auditOs.appendChangeRecord
-	.use(withServiceAuth)
-	.handler(async ({ input, context }) => {
-		const organizationId = gatewayLedgerOrganizationId(context);
-		return enqueueGatewayChangeRecord(context.env, organizationId, {
-			...input,
-			actor: { ...input.actor, organizationId },
-		});
-	});
 const listChangeRecords = auditOs.listChangeRecords
 	.use(withServiceAuth)
 	.handler(async ({ input, context }) => {

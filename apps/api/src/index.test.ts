@@ -119,6 +119,79 @@ describe("apps/api entrypoint liveness short-circuit", () => {
 	});
 });
 
+it("acknowledges the MCP change record only after the queue accepts it, without waiting for Postgres", async () => {
+	const recordId = "33333333-3333-4333-8333-333333333333";
+	const organizationId = "org-example";
+	const request = (headers: Record<string, string> = {}) =>
+		new Request("https://api.test/rpc/audit/appendChangeRecord", {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"X-Service-Binding": "true",
+				"X-Tedix-Org-Id": organizationId,
+				...headers,
+			},
+			body: JSON.stringify({
+				json: {
+					id: recordId,
+					recordedAt: "2026-12-12T15:03:43.308Z",
+					resource: "tool:update_example",
+					operation: "update_example",
+					actor: { id: "user-example", kind: "user", organizationId: "forged" },
+					source: { surface: "mcp_gateway" },
+					decision: {
+						verdict: "allow",
+						gate: "tool_scope",
+						reason: "allowed",
+						riskTier: "read",
+						blastRadius: "none",
+					},
+					outcome: "applied",
+					argsHash: "hash",
+				},
+			}),
+		});
+
+	const accepted = Promise.withResolvers<void>();
+	const send = vi.fn(() => accepted.promise);
+	const gateway = new McpEntrypoint(ctx, {
+		CORE_STORE: "postgres",
+		AUTOMATION_EVENTS: { send },
+	} as unknown as CloudflareEnv);
+
+	const forwarded = await gateway.fetch(
+		request({ "X-Tedix-Mcp-Tool-Id": "update_example" }),
+	);
+	expect(forwarded.status).toBe(403);
+	expect(send).not.toHaveBeenCalled();
+
+	let acknowledged = false;
+	const receipt = gateway.fetch(request()).then((response) => {
+		acknowledged = true;
+		return response;
+	});
+	await vi.waitFor(() =>
+		expect(send).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				kind: "gateway_change_record",
+				organizationId,
+				record: expect.objectContaining({
+					id: recordId,
+					actor: { id: "user-example", kind: "user", organizationId },
+				}),
+			}),
+			{ contentType: "json" },
+		),
+	);
+	expect(acknowledged).toBe(false);
+	accepted.resolve();
+	const response = await receipt;
+	expect(response.status).toBe(200);
+	expect(await response.json()).toMatchObject({
+		json: { id: recordId, sequence: 0 },
+	});
+});
+
 describe("apps/api service-binding trust boundary", () => {
 	it("permits cache invalidation only through InternalEntrypoint", async () => {
 		const request = () =>
