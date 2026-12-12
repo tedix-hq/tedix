@@ -329,9 +329,40 @@ const AgentUsageModelSchema = z.object({
 	harness: z.string(),
 	model: z.string().nullable(),
 });
+const AgentUsageTotalsSchema = z.object({
+	runs: z.number().int().nonnegative(),
+	unpricedRuns: z.number().int().nonnegative(),
+	/** Input plus output tokens; null when no run measured tokens. */
+	tokens: z.number().nonnegative().nullable(),
+	/** Estimated USD of the priced runs; null when no run is priced. */
+	costUsd: z.number().nonnegative().nullable(),
+});
+const AgentUsageCreditTotalsSchema = AgentUsageTotalsSchema.extend({
+	/** Metered Tedix credits. */
+	credits: z.number().nonnegative(),
+	/** USD value of `credits`; null without a credit exchange rate. */
+	creditsUsd: z.number().nonnegative().nullable(),
+	/** `costUsd` plus `creditsUsd`, the /usage cost estimate; null when neither is known. */
+	estimatedUsd: z.number().nonnegative().nullable(),
+});
+/**
+ * `groups` and `credits` totalled by agent, model and bucket as /usage shows
+ * them, small enough for a tedi to read whole with `_fields: ["summary"]`.
+ */
+export const AgentUsageSummarySchema = z.object({
+	harnesses: z.array(AgentUsageTotalsSchema.extend({ harness: z.string() })),
+	models: z.array(
+		AgentUsageTotalsSchema.extend({ model: z.string().nullable() }),
+	),
+	/** UTC days, or hours for 24h, oldest first. */
+	trend: z.array(AgentUsageCreditTotalsSchema.extend({ bucket: z.string() })),
+	total: AgentUsageCreditTotalsSchema,
+});
 export const AgentUsageSchema = z.object({
 	from: z.iso.datetime(),
 	to: z.iso.datetime(),
+	/** Always returned; optional so a reader of an older API still validates. */
+	summary: AgentUsageSummarySchema.optional(),
 	groups: z.array(
 		AgentUsageModelSchema.extend({
 			bucket: z.string(),
@@ -449,6 +480,7 @@ export const AgentUsageSchema = z.object({
 	),
 });
 export type AgentUsage = z.infer<typeof AgentUsageSchema>;
+export type AgentUsageSummary = z.infer<typeof AgentUsageSummarySchema>;
 
 export const BillingTopUpPurchaseSchema = z.object({
 	id: z.string(),

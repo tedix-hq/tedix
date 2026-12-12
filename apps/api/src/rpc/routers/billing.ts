@@ -90,6 +90,7 @@ import {
 import { getTedisByOrganization } from "@tedix/db/queries/tedis";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { buildBillingSettingsUrl } from "../../lib/billing-urls";
+import { summarizeAgentUsage } from "../../lib/agent-usage-summary";
 import { resolveBillingSettlementMode } from "../../lib/billing-settlement-mode";
 import { resolveFleetAuthorityDb } from "../../lib/fleet-authority";
 import { getStripe } from "../../lib/stripe";
@@ -975,6 +976,14 @@ const getAgentUsageContract = os.getAgentUsage
 			from,
 			to,
 			...runner,
+			summary: summarizeAgentUsage({
+				from,
+				to,
+				hourly,
+				groups: runner.groups,
+				credits,
+				creditFx: pool?.creditFx ?? null,
+			}),
 			projects: runner.projects.map((project) => ({
 				...project,
 				costPerCompletedItemUsd: projectCosts.get(project.projectId) ?? null,
