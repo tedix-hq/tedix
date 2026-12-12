@@ -226,6 +226,13 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					column: source.column,
 				}
 			: {}),
+		...(typeof source.dispatchFailure === "string"
+			? {
+					dispatchFailure: source.dispatchFailure,
+					receipt: source.receipt,
+					changedFields: source.changedFields,
+				}
+			: {}),
 		workerOutcome: event.$workers?.outcome,
 		...error,
 		...(source.component === "tedi-runtime"

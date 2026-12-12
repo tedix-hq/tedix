@@ -135,6 +135,40 @@ export function chatTurnErrorResponse(
 	);
 }
 
+export type WorkflowDispatchFailure =
+	| "admission_denied"
+	| "original_dispatch_changed"
+	| "native_receipt_unconfirmed"
+	| "native_start_failed";
+
+type WorkflowDispatchDetail = {
+	phase?: "before_journal" | "before_start";
+	receipt?: "not_found" | "lookup_failed";
+	changedFields?: string[];
+};
+
+/** Names why an admitted dispatch failed with code-owned values only. The
+ * message stays the caller's response text and never reaches diagnostics.
+ */
+export class WorkflowDispatchError extends Error {
+	constructor(
+		message: string,
+		readonly failure: WorkflowDispatchFailure,
+		readonly detail: WorkflowDispatchDetail = {},
+		options?: ErrorOptions,
+	) {
+		super(message, options);
+	}
+}
+
+export function workflowDispatchDiagnostics(error: unknown): {
+	dispatchFailure: WorkflowDispatchFailure | "unclassified";
+} & WorkflowDispatchDetail {
+	return error instanceof WorkflowDispatchError
+		? { dispatchFailure: error.failure, ...error.detail }
+		: { dispatchFailure: "unclassified" };
+}
+
 /** Only a duplicate instance is an idempotent dispatch success. */
 export function isDuplicateWorkflowInstanceError(error: unknown): boolean {
 	const message =

@@ -27,6 +27,7 @@ import {
 	isDuplicateWorkflowInstanceError,
 	recordQueuedChatTurn,
 	settledChatTurnReceipt,
+	workflowDispatchDiagnostics,
 } from "./durable-messages-send";
 import { personChatConversationForInject } from "./agent-run-tools";
 import { isHomeWorkOrderTurn } from "./cognitive-addenda";
@@ -531,6 +532,7 @@ export async function injectTurn(
 					}
 					console.warn("[isolate.do] async-inject workflow dispatch failed", {
 						exception: exceptionTopology(e),
+						...workflowDispatchDiagnostics(e),
 					});
 					throw e;
 				}

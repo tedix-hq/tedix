@@ -23,6 +23,7 @@ import {
 	type ScheduledTaskRecurrence,
 } from "./scheduled-task-prompt";
 import { buildRunId, buildWorkflowInstanceId } from "./ledger-mirror";
+import { workflowDispatchDiagnostics } from "./durable-messages-send";
 import {
 	cronPacingKey,
 	finishCronTask,
@@ -478,6 +479,7 @@ export async function onCronFire(
 			}
 			console.error(`[isolate.cron] workflow dispatch failed fire=${fireKey}`, {
 				exception: exceptionTopology(e),
+				...workflowDispatchDiagnostics(e),
 			});
 			// Re-throw so the SDK alarm retries this fire (schedule maxAttempts).
 			throw e;

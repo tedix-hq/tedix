@@ -2,7 +2,10 @@ import { durableObjectIdFromName } from "@tedix/worker-kit/durable-objects";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import type { ChatTurnParams } from "./chat-turn-input";
-import { isDuplicateWorkflowInstanceError } from "./durable-messages-send";
+import {
+	isDuplicateWorkflowInstanceError,
+	WorkflowDispatchError,
+} from "./durable-messages-send";
 import { readNativeWorkflowStatus } from "./workflow-status";
 import { type FacetWorkflowTurnInput } from "./delegated-work-lease";
 import { buildRunId } from "./ledger-mirror";
@@ -20,6 +23,32 @@ import {
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import { type NativeRootProof } from "./runtime-inference-origin";
 import type { RuntimeParentTurnsHost } from "./runtime-parent-turns";
+
+const DISPATCH_FIELD = /^[A-Za-z][A-Za-z0-9]{0,47}$/;
+
+/** Top-level journal field names that differ; values are never reported. */
+function changedDispatchFields(
+	prior: { params: object; id: string },
+	next: { params: object; id: string },
+): string[] {
+	const before = (prior.params ?? {}) as Record<string, unknown>;
+	const after = next.params as Record<string, unknown>;
+	const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])];
+	const changed = keys.filter(
+		(field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]),
+	);
+	if (prior.id !== next.id) changed.push("id");
+	// Key order alone can change the serialized journal.
+	if (!changed.length && JSON.stringify(before) !== JSON.stringify(after))
+		changed.push("fieldOrder");
+	return changed
+		.map((field) => (DISPATCH_FIELD.test(field) ? field : "unnamed"))
+		.slice(0, 12);
+}
+
+function isMissingWorkflowInstanceError(error: unknown): boolean {
+	return error instanceof Error && /not[_ .]?found/i.test(error.message);
+}
 
 export const parentTurnAdmission = {
 	parentServiceRunId(
@@ -234,10 +263,22 @@ export const parentTurnAdmission = {
 	): Promise<void> {
 		const admission = this.runtimeAdmission();
 		const key = `runtime-admission-workflow:${params.runId}`;
-		await admission?.assertAcceptedTurn({
-			runId: params.runId,
-			sessionKey: params.sessionKey,
-		});
+		const assertAdmitted = async (phase: "before_journal" | "before_start") => {
+			try {
+				await admission?.assertAcceptedTurn({
+					runId: params.runId,
+					sessionKey: params.sessionKey,
+				});
+			} catch (error) {
+				throw new WorkflowDispatchError(
+					error instanceof Error ? error.message : "Runtime admission denied",
+					"admission_denied",
+					{ phase },
+					{ cause: error },
+				);
+			}
+		};
+		await assertAdmitted("before_journal");
 		// The journal also binds evaluation evidence when admission is not configured.
 		const dispatch = await this.ctx.storage.transaction(async (storage) => {
 			const prior = await storage.get<{
@@ -245,12 +286,18 @@ export const parentTurnAdmission = {
 				id: string;
 				stage: string;
 			}>(key);
-			if (
-				prior &&
-				(JSON.stringify(prior.params) !== JSON.stringify(params) ||
-					prior.id !== options.id)
-			)
-				throw new Error("Original admitted workflow dispatch changed");
+			if (prior) {
+				const changedFields = changedDispatchFields(prior, {
+					params,
+					id: options.id,
+				});
+				if (changedFields.length)
+					throw new WorkflowDispatchError(
+						"Original admitted workflow dispatch changed",
+						"original_dispatch_changed",
+						{ changedFields },
+					);
+			}
 			if (prior?.stage === "dispatched") return "done";
 			if (prior) return "uncertain";
 			await storage.put(key, {
@@ -269,32 +316,35 @@ export const parentTurnAdmission = {
 			});
 		// The instance id is deterministic, so the native service is the receipt
 		// for an earlier dispatch whose outcome this journal did not record.
-		const nativeInstanceExists = async () => {
+		const nativeReceipt = async () => {
 			try {
 				await readNativeWorkflowStatus(this.env[binding], options.id);
-				return true;
-			} catch {
-				return false;
+				return "exists" as const;
+			} catch (error) {
+				return isMissingWorkflowInstanceError(error)
+					? ("not_found" as const)
+					: ("lookup_failed" as const);
 			}
 		};
 		if (dispatch === "uncertain") {
-			if (!(await nativeInstanceExists()))
-				throw new Error("Original native workflow dispatch remains uncertain");
+			const receipt = await nativeReceipt();
+			if (receipt !== "exists")
+				throw new WorkflowDispatchError(
+					"Original native workflow dispatch remains uncertain",
+					"native_receipt_unconfirmed",
+					{ receipt },
+				);
 			await markDispatched();
 			return;
 		}
-		await admission?.assertAcceptedTurn({
-			runId: params.runId,
-			sessionKey: params.sessionKey,
-		});
+		await assertAdmitted("before_start");
 		try {
 			await this.runWorkflow(binding, params, options);
-			await markDispatched();
 		} catch (error) {
-			if (
-				!isDuplicateWorkflowInstanceError(error) &&
-				(await nativeInstanceExists())
-			) {
+			const receipt = isDuplicateWorkflowInstanceError(error)
+				? undefined
+				: await nativeReceipt();
+			if (receipt === "exists") {
 				await markDispatched();
 				return;
 			}
@@ -303,8 +353,14 @@ export const parentTurnAdmission = {
 				id: options.id,
 				stage: "uncertain",
 			});
-			throw error;
+			throw new WorkflowDispatchError(
+				error instanceof Error ? error.message : "Native workflow start failed",
+				"native_start_failed",
+				receipt ? { receipt } : {},
+				{ cause: error },
+			);
 		}
+		await markDispatched();
 	},
 	async acceptRuntimeTurn(
 		this: RuntimeParentTurnsHost,

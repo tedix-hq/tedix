@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
 import { memoryStorage, tediDo } from "../test/tedi-do";
+import { workflowDispatchDiagnostics } from "./durable-messages-send";
+
+const dispatchFailure =
+	(expected: ReturnType<typeof workflowDispatchDiagnostics>) =>
+	(error: unknown) => {
+		assert.deepEqual(workflowDispatchDiagnostics(error), expected);
+		return true;
+	};
 
 // Cancellation/storage failures stop recovery before the turn is re-checked.
 {
@@ -48,7 +56,10 @@ import { memoryStorage, tediDo } from "../test/tedi-do";
 			{ ...params, sessionKey: "changed" },
 			{ id: "workflow", agentBinding: "TEDI_AGENT" },
 		),
-		/Original admitted workflow dispatch changed/,
+		dispatchFailure({
+			dispatchFailure: "original_dispatch_changed",
+			changedFields: ["sessionKey"],
+		}),
 	);
 }
 
@@ -69,6 +80,13 @@ for (const failure of [
 		};
 	const agent = tediDo({
 		ctx: { storage },
+		env: {
+			CHAT_TURN_WORKFLOW: {
+				get: async () => {
+					throw new Error("instance.not_found");
+				},
+			},
+		},
 		runtimeAdmission: () =>
 			failure === "storage" || failure === "dispatch"
 				? null
@@ -89,6 +107,19 @@ for (const failure of [
 			id: "workflow",
 			agentBinding: "TEDI_AGENT",
 		}),
+		failure === "storage"
+			? /storage/
+			: dispatchFailure(
+					failure === "dispatch"
+						? { dispatchFailure: "native_start_failed", receipt: "not_found" }
+						: {
+								dispatchFailure: "admission_denied",
+								phase:
+									failure === "admission-before"
+										? "before_journal"
+										: "before_start",
+							},
+				),
 	);
 	assert.equal(dispatches, failure === "dispatch" ? 1 : 0);
 	const prior = await storage.get<{ stage: string }>(
@@ -108,7 +139,10 @@ for (const failure of [
 				id: "workflow",
 				agentBinding: "TEDI_AGENT",
 			}),
-			/uncertain/,
+			dispatchFailure({
+				dispatchFailure: "native_receipt_unconfirmed",
+				receipt: "not_found",
+			}),
 		);
 		assert.equal(dispatches, 1);
 	}
