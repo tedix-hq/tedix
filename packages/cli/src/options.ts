@@ -85,6 +85,7 @@ export const GLOBAL_OPTIONS: readonly string[] = [
 
 const commandOptions: Record<string, string[]> = {
 	usage: ["--period", "--tedi", "--source", "--model"],
+	models: ["--provider"],
 	output: ["--kind", "--format", "--revision"],
 	connections: ["--stale"],
 	deck: ["--until"],
@@ -268,6 +269,15 @@ export function parseOptions(argv: string[]): {
 				break;
 			case "--stale":
 				options.staleAccounts = true;
+				break;
+			case "--provider":
+				if (command !== "models") {
+					throw unknownOptionError(command ?? "help", arg, [
+						...GLOBAL_OPTIONS,
+						...commandOptionNames(command ?? ""),
+					]);
+				}
+				options.modelsProvider = requireValue(arg, args[++index]);
 				break;
 			case "--tedi":
 				options.usageTedi = requireValue(arg, args[++index]);

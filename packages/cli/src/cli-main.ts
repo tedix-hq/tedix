@@ -151,6 +151,7 @@ import { runResidencyCommand } from "./residency";
 import { runGrowthCommand } from "./growth";
 import { runHarnessCommand } from "./harness";
 import { runOrgUsageCommand } from "./org-usage";
+import { runModelsCommand } from "./models";
 import { runConnectionsCommand } from "./connections";
 import {
 	listWorkspaceOutputs,
@@ -1883,6 +1884,15 @@ export async function main() {
 				await runAppsCommand(client, options.positionals ?? [], {
 					json: options.json,
 					period: options.usagePeriod,
+				}),
+			);
+			return;
+		}
+		if (command === "models") {
+			console.log(
+				await runModelsCommand(client, options.positionals ?? [], {
+					json: options.json,
+					provider: options.modelsProvider,
 				}),
 			);
 			return;

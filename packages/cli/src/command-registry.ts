@@ -47,6 +47,7 @@ import { connectionsUsage } from "./connections";
 import { outputUsage } from "./output";
 import { harnessUsage } from "./harness";
 import { orgUsageHelp } from "./org-usage";
+import { modelsHelp } from "./models";
 import { poppyUsage } from "./poppy";
 
 export type CliCommandSurface =
@@ -460,6 +461,15 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		mutability: "read",
 		output: HUMAN_JSON,
 		help: appsUsage,
+	},
+	{
+		name: "models",
+		argHint: "list",
+		surface: "gateway-recipe",
+		summary: "List the chat models your organization offers",
+		mutability: "read",
+		output: HUMAN_JSON,
+		help: modelsHelp,
 	},
 	{
 		name: "usage",

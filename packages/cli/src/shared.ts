@@ -125,6 +125,8 @@ export interface CliOptions {
 	usageTedi?: string;
 	usageSource?: string;
 	usageModel?: string;
+	/** `tedix models list --provider`. */
+	modelsProvider?: string;
 	tediMemoryRevisions?: boolean;
 	staleAccounts?: boolean;
 	noColor: boolean;
