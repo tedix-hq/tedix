@@ -26,11 +26,10 @@ export function modelsDevProviderFor(
 		"apiKey" | "gateway" | "priceList" | "vendor" | "chatProviders"
 	>,
 ): ModelsDevProviderId | null {
-	if (
-		provider.gateway?.type === "openai-compatible" &&
-		new URL(provider.gateway.baseUrl).hostname.endsWith("openrouter.ai")
-	)
-		return "openrouter";
+	if (provider.gateway?.type === "openai-compatible") {
+		const upstream = modelsDevProviderForOrigin(provider.gateway.baseUrl);
+		if (upstream) return upstream;
+	}
 	const candidates = [
 		provider.apiKey?.vendor,
 		provider.priceList?.provider,
@@ -82,30 +81,47 @@ export function modelsDevProviderForOrigin(
 	return null;
 }
 
-/**
- * True when models.dev lists models for this provider but no longer lists this
- * one, so a vendor may have retired it. False while the catalog has no models
- * for the provider (not synced yet), so an empty sync never flags everything.
- */
-export function isModelsDevRetired(
-	catalog: readonly Pick<ModelsDevModel, "provider" | "modelId">[],
-	provider: string,
-	modelId: string,
-): boolean {
-	const source = NAME_TO_MODELS_DEV[provider];
-	if (!source) return false;
-	const listed = catalog.filter((model) => model.provider === source);
-	if (listed.length === 0) return false;
-	const ids = new Set([modelId, modelId.replace(BEDROCK_REGION_PREFIX, "")]);
-	return !listed.some((model) => ids.has(model.modelId));
-}
-
-/** Regional inference-profile prefixes Bedrock puts before a model id ("us.anthropic..."). */
+/** Prefer exact ids. Only Bedrock uses a regional inference profile as a model alias. */
 const BEDROCK_REGION_PREFIX = /^(?:us|eu|apac|global|us-gov|jp|au)\./;
+
+/** Index a snapshot once so model lists need no full catalog scan per row. */
+export function indexModelsDev<
+	T extends Pick<ModelsDevModel, "provider" | "modelId">,
+>(catalog: readonly T[]) {
+	const providers = new Map<ModelsDevProviderId, Map<string, T>>();
+	for (const model of catalog) {
+		let models = providers.get(model.provider);
+		if (!models) {
+			models = new Map();
+			providers.set(model.provider, models);
+		}
+		models.set(model.modelId, model);
+	}
+	function get(provider: string, modelId: string) {
+		const source = NAME_TO_MODELS_DEV[provider];
+		if (!source) return undefined;
+		const models = providers.get(source);
+		return (
+			models?.get(modelId) ??
+			(source === "aws-bedrock"
+				? models?.get(modelId.replace(BEDROCK_REGION_PREFIX, ""))
+				: undefined)
+		);
+	}
+	return {
+		get,
+		// Missing or empty provider snapshots say nothing about retirement.
+		isRetired(provider: string, modelId: string) {
+			const source = NAME_TO_MODELS_DEV[provider];
+			return !!source && providers.has(source) && !get(provider, modelId);
+		},
+	};
+}
 
 /** "200K context" / "1M context". */
 export function formatContextTokens(tokens: number | null): string | null {
 	if (!tokens) return null;
+	if (tokens < 1_000) return `${tokens} context`;
 	if (tokens >= 1_000_000)
 		return `${Number((tokens / 1_000_000).toFixed(1))}M context`;
 	return `${Math.round(tokens / 1000)}K context`;
@@ -117,6 +133,7 @@ export function formatModelsDevPrice(
 ): string | null {
 	if (model.inputUsdPerMillion === null || model.outputUsdPerMillion === null)
 		return null;
-	const usd = (value: number) => `$${Number(value.toFixed(4))}`;
+	const usd = (value: number) =>
+		value > 0 && value < 0.0001 ? "<$0.0001" : `$${Number(value.toFixed(6))}`;
 	return `${usd(model.inputUsdPerMillion)} in / ${usd(model.outputUsdPerMillion)} out per 1M tokens`;
 }

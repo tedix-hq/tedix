@@ -31,7 +31,11 @@ vi.mock("@/lib/use-chat-model-preference", async (original) => ({
 	}),
 }));
 import { WorkspaceChat, type WorkspaceChatProps } from "./workspace-chat";
-import { operationalContextQueryOptions } from "@/lib/os-query-options";
+import {
+	modelCatalogQueryOptions,
+	operationalContextQueryOptions,
+	osQuery,
+} from "@/lib/os-query-options";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -154,6 +158,70 @@ function mount(
 }
 
 describe("WorkspaceChat", () => {
+	it("adds catalog facts only to offered models and sends the workspace id", async () => {
+		const fake = fakeClient("c1");
+		const gateway = "gateway/team/chat";
+		const workers = "@cf/sample/model";
+		fake.set({
+			state: {
+				...fake.getSnapshot().state,
+				models: [
+					{ id: gateway, label: "Team" },
+					{ id: workers, label: "Sample" },
+				],
+			},
+		});
+		queryClient.setQueryData<unknown>(modelCatalogQueryOptions().queryKey, {
+			models: [
+				{ ref: "openai/extra", modelId: "extra", label: "Not offered" },
+				{
+					ref: gateway,
+					modelId: "team/chat",
+					contextTokens: 128000,
+					gatewayPrice: { inputUsdPerMillion: 0, outputUsdPerMillion: 2 },
+				},
+				{
+					ref: `workers-ai/${workers}`,
+					modelId: workers,
+					contextTokens: 64000,
+				},
+			],
+		});
+		queryClient.setQueryData<unknown>(
+			osQuery.modelCatalog.listProviderModels.queryOptions({ input: {} })
+				.queryKey,
+			{ models: [] },
+		);
+		sessionStorage.setItem("tedix.workspace-chat.draft.ws-1.c1", "Hello");
+		mount(fake);
+		await act(async () =>
+			host
+				.querySelector<HTMLButtonElement>('[aria-label="Chat settings"]')!
+				.click(),
+		);
+		await act(async () =>
+			document
+				.querySelector<HTMLButtonElement>('[aria-label="Model: Team"]')!
+				.click(),
+		);
+		const rows = document.querySelectorAll<HTMLElement>(
+			'[role="menuitemradio"]',
+		);
+		expect(rows).toHaveLength(2);
+		expect(rows[0]?.textContent).toContain(
+			"128K context · $0 in / $2 out per 1M tokens",
+		);
+		expect(rows[1]?.textContent).toContain("64K context");
+		await act(async () => rows[1]!.click());
+		await act(async () =>
+			host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
+		);
+		expect(fake.calls).toContainEqual([
+			"sendTurn",
+			expect.objectContaining({ modelId: workers }),
+		]);
+	});
+
 	it("loads and jumps to an older unread reply, leaving its prompt above the divider", () => {
 		const fake = fakeClient("c1");
 		fake.feed(

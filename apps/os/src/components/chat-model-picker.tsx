@@ -1,3 +1,4 @@
+import { chatModelFilter } from "@/lib/model-selection";
 import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
@@ -21,51 +22,34 @@ import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
 import {
 	formatContextTokens,
 	formatModelsDevPrice,
+	indexModelsDev,
 } from "@tedix/api-contract/utils/models-dev";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 type PickerModel = Pick<
 	ModelCatalogModel,
-	"ref" | "label" | "modelId" | "presentation"
+	| "ref"
+	| "label"
+	| "modelId"
+	| "presentation"
+	| "contextTokens"
+	| "gatewayPrice"
+	| "modelsDev"
 > &
 	Partial<Pick<ModelCatalogModel, "provider">>;
 
-/** Bedrock names regional inference profiles "us.anthropic..."; models.dev omits the region. */
-const BEDROCK_REGION_PREFIX = /^(?:us|eu|apac|global|us-gov|jp|au)\./;
-
-/** "200K context · $3 in / $15 out per 1M tokens", with only what models.dev lists. */
 function modelFacts(
 	model: PickerModel,
-	catalog: readonly ModelsDevModel[],
+	listed: ModelsDevModel | undefined,
 ): string | null {
-	if (!model.provider) return null;
-	const ids = [model.modelId, model.modelId.replace(BEDROCK_REGION_PREFIX, "")];
-	const listed = catalog.find(
-		(entry) => entry.provider === model.provider && ids.includes(entry.modelId),
-	);
-	if (!listed) return null;
 	const facts = [
-		formatContextTokens(listed.contextTokens),
-		formatModelsDevPrice(listed),
+		formatContextTokens(model.contextTokens ?? listed?.contextTokens ?? null),
+		(listed && formatModelsDevPrice(listed)) ??
+			(model.gatewayPrice ? formatModelsDevPrice(model.gatewayPrice) : null),
 	]
 		.filter((fact) => fact !== null)
 		.join(" · ");
 	return facts || null;
-}
-
-function matchesQuery(model: PickerModel, query: string): boolean {
-	const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-	if (words.length === 0) return true;
-	const haystack = [
-		model.presentation?.displayName,
-		model.label,
-		model.modelId,
-		model.provider,
-		model.presentation?.note,
-	]
-		.join(" ")
-		.toLowerCase();
-	return words.every((word) => haystack.includes(word));
 }
 
 /**
@@ -81,7 +65,13 @@ export function ChatModelPicker({
 	favorites = [],
 	onToggleFavorite,
 	catalog = [],
+	disabled = false,
+	className = "chat-composer-picker",
+	formatLabel,
 }: {
+	disabled?: boolean;
+	className?: string;
+	formatLabel?: (label: string) => string;
 	/** models.dev models; each row shows its context size and price when listed. */
 	catalog?: readonly ModelsDevModel[];
 	/** Refs this person starred; they are listed first under "Favourites". */
@@ -96,48 +86,59 @@ export function ChatModelPicker({
 	selectedRef: string | null;
 	onSelect: (ref: string) => void;
 }) {
+	const details = useMemo(() => indexModelsDev(catalog), [catalog]);
 	const selected = models.find((model) => model.ref === selectedRef);
 	const label =
 		selected?.presentation?.displayName ?? selected?.label ?? "Auto";
 	const [query, setQuery] = useState("");
-	const visibleChoices = choices.filter((model) => matchesQuery(model, query));
-	const visibleUnavailable = unavailable.filter((model) =>
-		matchesQuery(model, query),
-	);
-	const favoriteChoices = visibleChoices.filter((model) =>
-		favorites.includes(model.ref),
-	);
-	const otherChoices = visibleChoices.filter(
-		(model) => !favorites.includes(model.ref),
-	);
-	const renderChoice = (model: PickerModel) => {
-		const starred = favorites.includes(model.ref);
+	const matches = chatModelFilter(query);
+	const visibleUnavailable = unavailable.filter(matches);
+	const starredRefs = new Set(favorites);
+	const favoriteChoices: PickerModel[] = [];
+	const otherChoices: PickerModel[] = [];
+	for (const model of choices) {
+		if (!matches(model)) continue;
+		if (starredRefs.has(model.ref)) favoriteChoices.push(model);
+		else otherChoices.push(model);
+	}
+	const renderChoice = (model: PickerModel & { reason?: string }) => {
+		const unavailable = model.reason !== undefined;
+		const starred = starredRefs.has(model.ref);
 		const name = model.presentation?.displayName ?? model.label;
-		const facts = modelFacts(model, catalog);
+		const source = model.modelsDev ?? model;
+		const facts = modelFacts(
+			model,
+			details.get(source.provider ?? "", source.modelId),
+		);
 		return (
 			<div key={model.ref} className="flex min-w-0">
 				<DropdownMenuRadioItem
 					closeOnClick
+					disabled={unavailable}
 					className="min-w-0 flex-1"
 					value={model.ref}
 					title={model.modelId}
 				>
 					<span className="grid min-w-0 flex-1">
-						<span className="truncate">{name}</span>
-						{model.presentation?.note && (
-							<span className="whitespace-normal [overflow-wrap:anywhere] type-tedix-caption text-kumo-subtle">
-								{model.presentation.note}
-							</span>
-						)}
-						{facts && (
-							<span className="whitespace-normal [overflow-wrap:anywhere] type-tedix-caption text-kumo-subtle">
-								{facts}
-							</span>
+						<span className="truncate">
+							{name}
+							{unavailable && " (unavailable)"}
+						</span>
+						{[model.presentation?.note, facts, model.reason].map(
+							(line, index) =>
+								line && (
+									<span
+										key={index}
+										className="whitespace-normal [overflow-wrap:anywhere] type-tedix-caption text-kumo-subtle"
+									>
+										{line}
+									</span>
+								),
 						)}
 					</span>
-					<DropdownMenuRadioItemIndicator />
+					{!unavailable && <DropdownMenuRadioItemIndicator />}
 				</DropdownMenuRadioItem>
-				{onToggleFavorite && (
+				{!unavailable && onToggleFavorite && (
 					<DropdownMenuItem
 						aria-label={
 							starred
@@ -153,21 +154,24 @@ export function ChatModelPicker({
 			</div>
 		);
 	};
-	if (choices.length === 0 && unavailable.length === 0) {
-		return (
-			<Button
-				type="button"
-				size="sm"
-				variant="ghost"
-				className="chat-composer-picker"
-				disabled
-				aria-label={`Model: ${label}`}
-				title={selected?.modelId ?? "Your organization picks the model"}
-			>
-				<span className="truncate">{label}</span>
-			</Button>
-		);
-	}
+	const inactive =
+		disabled || (choices.length === 0 && unavailable.length === 0);
+	const trigger = (
+		<Button
+			type="button"
+			size="sm"
+			variant="ghost"
+			className={className}
+			disabled={inactive}
+			aria-label={`Model: ${label}`}
+			title={selected?.modelId ?? "Your organization picks the model"}
+		>
+			<span className="truncate">
+				{formatLabel ? formatLabel(label) : label}
+			</span>
+		</Button>
+	);
+	if (inactive) return trigger;
 	return (
 		<DropdownMenuFilterProvider
 			filter={null}
@@ -179,20 +183,7 @@ export function ChatModelPicker({
 					if (!open) setQuery("");
 				}}
 			>
-				<DropdownMenuTrigger
-					render={
-						<Button
-							type="button"
-							size="sm"
-							variant="ghost"
-							className="chat-composer-picker"
-							aria-label={`Model: ${label}`}
-							title={selected?.modelId}
-						>
-							<span className="truncate">{label}</span>
-						</Button>
-					}
-				/>
+				<DropdownMenuTrigger render={trigger} />
 				<DropdownMenuContent className="flex w-80 max-w-[calc(100vw-1rem)] flex-col gap-1 overflow-hidden">
 					<DropdownMenuFilterInput
 						aria-label="Search models"
@@ -217,29 +208,7 @@ export function ChatModelPicker({
 								<DropdownMenuLabel>All models</DropdownMenuLabel>
 							)}
 							{otherChoices.map(renderChoice)}
-							{visibleUnavailable.map((model) => (
-								<DropdownMenuRadioItem
-									key={model.ref}
-									value={model.ref}
-									disabled
-									title={model.modelId}
-								>
-									<span className="flex min-w-0 flex-col whitespace-normal [overflow-wrap:anywhere]">
-										<span>
-											{model.presentation?.displayName ?? model.label}{" "}
-											(unavailable)
-										</span>
-										{model.presentation?.note && (
-											<span className="type-tedix-caption text-kumo-subtle">
-												{model.presentation.note}
-											</span>
-										)}
-										<span className="type-tedix-caption text-kumo-subtle">
-											{model.reason}
-										</span>
-									</span>
-								</DropdownMenuRadioItem>
-							))}
+							{visibleUnavailable.map(renderChoice)}
 						</DropdownMenuRadioGroup>
 					</DropdownMenuList>
 					<DropdownMenuEmpty className="px-2 py-1.5 text-kumo-subtle type-tedix-control">

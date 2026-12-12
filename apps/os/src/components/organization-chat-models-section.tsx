@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	CHAT_MODEL_DISPLAY_NAME_LIMIT,
@@ -7,7 +7,7 @@ import {
 	type OrganizationChatModelPreferences,
 } from "@tedix/api-contract/schemas/model-catalog-preferences";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
-import { isModelsDevRetired } from "@tedix/api-contract/utils/models-dev";
+import { indexModelsDev } from "@tedix/api-contract/utils/models-dev";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
@@ -30,6 +30,7 @@ import {
 } from "@/components/kumo/page";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
+import { chatProviderName, chatModelFilter } from "@/lib/model-selection";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import {
@@ -43,22 +44,6 @@ const ALL_PROVIDERS = "__all_providers__";
 type ModelPresentations = NonNullable<
 	OrganizationChatModelPreferences["presentationByRef"]
 >;
-
-const PROVIDER_NAMES: Record<string, string> = {
-	"azure-openai": "Azure OpenAI",
-	"aws-bedrock": "Amazon Bedrock",
-	"workers-ai": "Workers AI",
-	cloudflare: "Cloudflare",
-	anthropic: "Anthropic",
-	openai: "OpenAI",
-	"google-vertex": "Google Vertex",
-	google: "Google Gemini",
-	"local-openai": "On this computer",
-};
-
-function providerName(provider: string) {
-	return PROVIDER_NAMES[provider] ?? provider;
-}
 
 /** Chat models people can pick: active in the catalog, whether or not this organization hid them. */
 function managedModels(models: readonly ModelCatalogModel[]) {
@@ -180,16 +165,17 @@ function ChatModelsEditor({
 		staleTime: 5 * 60_000,
 	});
 	const byRef = new Map(models.map((model) => [model.ref, model]));
-	const retired = (model: ModelCatalogModel | undefined) =>
-		!!model &&
-		isModelsDevRetired(
-			modelsDev.data?.models ?? [],
-			model.provider,
-			model.modelId,
-		);
+	const details = useMemo(
+		() => indexModelsDev(modelsDev.data?.models ?? []),
+		[modelsDev.data?.models],
+	);
+	const retired = (model: ModelCatalogModel | undefined) => {
+		const source = model?.modelsDev ?? model;
+		return !!source && details.isRetired(source.provider, source.modelId);
+	};
 	const ordered = order.flatMap((ref) => byRef.get(ref) ?? []);
 	const providers = [...new Set(ordered.map((model) => model.provider))];
-	const needle = search.trim().toLowerCase();
+	const matches = chatModelFilter(search);
 	const visibleGroups = providers
 		.filter(
 			(provider) =>
@@ -201,14 +187,8 @@ function ChatModelsEditor({
 			);
 			const rows = providerModels
 				.map((model, position) => ({ model, position }))
-				.filter(
-					({ model }) =>
-						!needle ||
-						model.label.toLowerCase().includes(needle) ||
-						model.modelId.toLowerCase().includes(needle) ||
-						presentations[model.ref]?.displayName
-							?.toLowerCase()
-							.includes(needle),
+				.filter(({ model }) =>
+					matches({ ...model, presentation: presentations[model.ref] }),
 				);
 			return { provider, rows, modelCount: providerModels.length };
 		})
@@ -334,7 +314,7 @@ function ChatModelsEditor({
 							<SelectItem value={ALL_PROVIDERS}>All providers</SelectItem>
 							{providers.map((provider) => (
 								<SelectItem key={provider} value={provider}>
-									{providerName(provider)}
+									{chatProviderName(provider)}
 								</SelectItem>
 							))}
 						</SelectContent>
@@ -344,7 +324,7 @@ function ChatModelsEditor({
 			{visibleGroups.map(({ provider, rows, modelCount }) => (
 				<div key={provider} className="grid min-w-0 gap-2">
 					<Text as="strong" role="body">
-						{providerName(provider)}
+						{chatProviderName(provider)}
 					</Text>
 					<ul className="grid min-w-0 gap-2">
 						{rows.map(({ model, position }) => {

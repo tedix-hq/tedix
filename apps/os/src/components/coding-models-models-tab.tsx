@@ -1,25 +1,17 @@
-import { Info, PencilSimple } from "@phosphor-icons/react";
-import { type RunnerProviderModel } from "@tedix/api-contract/schemas/runner-policy";
-import {
-	type RunnerProvider,
-	runnerProviderModelSchema,
-} from "@tedix/api-contract/schemas/runner-providers";
+import { GoodAtPopover, LimitsAndPricesPopover } from "./coding-models-editors";
+import type { RunnerProviderModel } from "@tedix/api-contract/schemas/runner-policy";
+import type { RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
 import {
 	formatContextTokens,
-	isModelsDevRetired,
+	indexModelsDev,
 	modelsDevModelIdForApiKey,
 } from "@tedix/api-contract/utils/models-dev";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Input } from "@/components/kumo/input";
-import {
-	Popover,
-	PopoverContent,
-	PopoverTrigger,
-} from "@/components/kumo/popover";
 import { SearchInput } from "@/components/kumo/search-input";
 import { Switch } from "@/components/kumo/switch";
 import {
@@ -34,6 +26,7 @@ import { Text } from "@/components/kumo/text";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { ListEmpty } from "@/components/list-state";
 import { formatUsd } from "@/lib/format";
+import { modelSearch } from "@/lib/model-selection";
 import { type ModelLimitsAndPrices } from "@/lib/runner-policy-provider-edits";
 import { type ProviderSummary } from "@/lib/runner-policy-providers-read";
 import {
@@ -97,13 +90,13 @@ export function ModelsTab({
 	const [shown, setShown] = useState(MODELS_SHOWN);
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const [newModel, setNewModel] = useState("");
-	const catalogById = new Map(catalog.map((m) => [m.modelId, m]));
+	const details = useMemo(() => indexModelsDev(catalog), [catalog]);
 	const catalogProvider = catalog[0]?.provider ?? "";
 	const key = provider.apiKey;
 	const deployment =
 		key?.vendor === "azure-openai" ? key.deployment : undefined;
 	const catalogModelFor = (slug: string) =>
-		catalogById.get(modelsDevModelIdForApiKey(key, slug));
+		details.get(catalogProvider, modelsDevModelIdForApiKey(key, slug));
 	const reported = new Set(live?.liveModels.map((m) => m.id) ?? []);
 	// Models the policy lists, then models runners report, then the rest of the
 	// models.dev list. A model a gateway reports that none of them know still gets a row.
@@ -116,12 +109,15 @@ export function ModelsTab({
 			...(provider.kind === "gateway" ? [] : catalog.map((m) => m.modelId)),
 		]),
 	];
-	const needle = filter.trim().toLowerCase();
-	const matching = needle
-		? slugs.filter(
-				(slug) =>
-					slug.toLowerCase().includes(needle) ||
-					catalogModelFor(slug)?.name.toLowerCase().includes(needle),
+	const matches = modelSearch(filter);
+	const matching = filter.trim()
+		? slugs.filter((slug) =>
+				matches(
+					slug,
+					provider.models[slug]?.name,
+					catalogModelFor(slug)?.name,
+					provider.name,
+				),
 			)
 		: slugs;
 	const visible = matching.slice(0, shown);
@@ -308,8 +304,7 @@ export function ModelsTab({
 									(key?.vendor !== "azure-openai" ||
 										slug !== deployment ||
 										Boolean(key.baseModel)) &&
-									isModelsDevRetired(
-										catalog,
+									details.isRetired(
 										catalogProvider,
 										modelsDevModelIdForApiKey(key, slug),
 									)
@@ -412,14 +407,15 @@ function ModelRow({
 	onLimitsAndPrices?: (values: ModelLimitsAndPrices) => void;
 }) {
 	const name = model.name ?? info?.name ?? slug;
-	const price = shortPrice(
-		model.cost
-			? {
-					inputUsdPerMillion: model.cost.input ?? null,
-					outputUsdPerMillion: model.cost.output ?? null,
-				}
-			: info,
-	);
+	const listedPrice = shortPrice(info);
+	const savedPrice = shortPrice({
+		inputUsdPerMillion: model.cost?.input ?? null,
+		outputUsdPerMillion: model.cost?.output ?? null,
+	});
+	// Gateway estimates use the complete catalog pair before a saved pair.
+	const price = onLimitsAndPrices
+		? (listedPrice ?? savedPrice)
+		: (savedPrice ?? listedPrice);
 	return (
 		<TableRow data-state={selected ? "selected" : undefined}>
 			{onSelect && (
@@ -485,18 +481,18 @@ function ModelRow({
 							</span>
 						</WithTooltip>
 					)}
-					<GoodAtPopover
-						slug={slug}
-						saved={model.goodAt ?? ""}
-						canEdit={canEdit}
-						busy={busy}
-						onSave={onGoodAt}
-					/>
-					{!info && onLimitsAndPrices && (
+					{canEdit && (
+						<GoodAtPopover
+							slug={slug}
+							saved={model.goodAt ?? ""}
+							busy={busy}
+							onSave={onGoodAt}
+						/>
+					)}
+					{canEdit && !listedPrice && onLimitsAndPrices && (
 						<LimitsAndPricesPopover
 							slug={slug}
 							saved={model}
-							canEdit={canEdit}
 							busy={busy}
 							onSave={onLimitsAndPrices}
 						/>
@@ -539,223 +535,5 @@ function ModelRow({
 				/>
 			</TableCell>
 		</TableRow>
-	);
-}
-
-function parseOptionalNumber(text: string): number | undefined {
-	const trimmed = text.trim();
-	return trimmed ? Number(trimmed) : undefined;
-}
-
-/**
- * Set context size, output limit and prices for a model models.dev does not
- * list. Prices are US dollars per million tokens; empty clears a value.
- */
-function LimitsAndPricesPopover({
-	slug,
-	saved,
-	canEdit,
-	busy,
-	onSave,
-}: {
-	slug: string;
-	saved: RunnerProviderModel;
-	canEdit: boolean;
-	busy: boolean;
-	onSave: (values: ModelLimitsAndPrices) => void;
-}) {
-	const initial = () => ({
-		context: saved.limit?.context?.toString() ?? "",
-		output: saved.limit?.output?.toString() ?? "",
-		input: saved.cost?.input?.toString() ?? "",
-		price: saved.cost?.output?.toString() ?? "",
-	});
-	const [open, setOpen] = useState(false);
-	const [form, setForm] = useState(initial);
-	if (!canEdit) return null;
-	const context = parseOptionalNumber(form.context);
-	const output = parseOptionalNumber(form.output);
-	const inputPrice = parseOptionalNumber(form.input);
-	const outputPrice = parseOptionalNumber(form.price);
-	const values: ModelLimitsAndPrices = {
-		limit: { context, output },
-		cost: { input: inputPrice, output: outputPrice },
-	};
-	const invalid =
-		!runnerProviderModelSchema.safeParse(values).success ||
-		(context ?? 0) > 100_000_000 ||
-		(output ?? 0) > 128_000 ||
-		(inputPrice ?? 0) > 100_000 ||
-		(outputPrice ?? 0) > 100_000 ||
-		(inputPrice === undefined) !== (outputPrice === undefined);
-	const field = (
-		key: keyof typeof form,
-		label: string,
-		placeholder: string,
-	) => (
-		<label className="grid gap-1">
-			<Text role="caption">{label}</Text>
-			<Input
-				size="sm"
-				inputMode="decimal"
-				aria-label={`${label} of ${slug}`}
-				placeholder={placeholder}
-				value={form[key]}
-				onChange={(event) =>
-					setForm((current) => ({ ...current, [key]: event.target.value }))
-				}
-			/>
-		</label>
-	);
-	return (
-		<Popover
-			open={open}
-			onOpenChange={(next) => {
-				setOpen(next);
-				if (next) setForm(initial());
-			}}
-		>
-			<WithTooltip label="Context size and prices">
-				<PopoverTrigger
-					render={
-						<Button
-							size="icon-xs"
-							variant="ghost"
-							aria-label={`Set context size and prices of ${slug}`}
-						/>
-					}
-				>
-					<Info aria-hidden size={12} />
-				</PopoverTrigger>
-			</WithTooltip>
-			<PopoverContent className="w-80 p-3" align="start">
-				<form
-					className="grid gap-2"
-					onSubmit={(event) => {
-						event.preventDefault();
-						if (invalid) return;
-						onSave(values);
-						setOpen(false);
-					}}
-				>
-					<Text role="label" weight="medium">
-						Limits and prices
-					</Text>
-					<Text role="caption" tone="secondary">
-						models.dev does not list this model. Set what your gateway charges
-						so usage shows an estimated cost.
-					</Text>
-					{field("context", "Context tokens", "e.g. 128000")}
-					{field("output", "Output limit tokens", "e.g. 8192")}
-					{field("input", "Input price per 1M (USD)", "e.g. 0.50")}
-					{field("price", "Output price per 1M (USD)", "e.g. 1.50")}
-					{invalid && (
-						<Text role="caption" tone="error">
-							Enter 1 to 100 million context tokens, 1 to 128,000 output tokens,
-							and both prices from $0 to $100,000. Leave any unused limits or
-							both prices blank.
-						</Text>
-					)}
-					<div className="flex justify-end gap-2">
-						<Button
-							type="button"
-							size="sm"
-							variant="ghost"
-							onClick={() => setOpen(false)}
-						>
-							Cancel
-						</Button>
-						<Button type="submit" size="sm" disabled={busy || invalid}>
-							Save
-						</Button>
-					</div>
-				</form>
-			</PopoverContent>
-		</Popover>
-	);
-}
-
-/** Edit the one line Clef reads about what a model is good at. */
-function GoodAtPopover({
-	slug,
-	saved,
-	canEdit,
-	busy,
-	onSave,
-}: {
-	slug: string;
-	saved: string;
-	canEdit: boolean;
-	busy: boolean;
-	onSave: (line: string) => void;
-}) {
-	const [open, setOpen] = useState(false);
-	const [line, setLine] = useState(saved);
-	if (!canEdit) return null;
-	return (
-		<Popover
-			open={open}
-			onOpenChange={(next) => {
-				setOpen(next);
-				if (next) setLine(saved);
-			}}
-		>
-			<WithTooltip label="What it is good at">
-				<PopoverTrigger
-					render={
-						<Button
-							size="icon-xs"
-							variant="ghost"
-							aria-label={`Edit what ${slug} is good at`}
-						/>
-					}
-				>
-					<PencilSimple aria-hidden size={12} />
-				</PopoverTrigger>
-			</WithTooltip>
-			<PopoverContent className="w-80 p-3" align="start">
-				<form
-					className="grid gap-2"
-					onSubmit={(event) => {
-						event.preventDefault();
-						onSave(line);
-						setOpen(false);
-					}}
-				>
-					<Text role="label" weight="medium">
-						Good at
-					</Text>
-					<Input
-						size="sm"
-						aria-label={`What ${slug} is good at`}
-						placeholder="General coding when empty"
-						maxLength={160}
-						value={line}
-						onChange={(event) => setLine(event.target.value)}
-					/>
-					<Text role="caption" tone="secondary">
-						A model with this line shows as Recommended, and Clef reads it when
-						it picks a model.
-					</Text>
-					<div className="flex justify-end gap-2">
-						<Button
-							type="button"
-							size="sm"
-							variant="ghost"
-							onClick={() => setOpen(false)}
-						>
-							Cancel
-						</Button>
-						<Button
-							type="submit"
-							size="sm"
-							disabled={busy || line.trim() === saved}
-						>
-							Save
-						</Button>
-					</div>
-				</form>
-			</PopoverContent>
-		</Popover>
 	);
 }

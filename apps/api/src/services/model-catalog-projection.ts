@@ -5,6 +5,10 @@ import {
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import type { RunnerProviders } from "@tedix/api-contract/schemas/runner-policy";
 import {
+	modelsDevProviderFor,
+	modelsDevModelIdForApiKey,
+} from "@tedix/api-contract/utils/models-dev";
+import {
 	enabledChatProviders,
 	gatewayForModelRef,
 	organizationModelCatalog,
@@ -285,6 +289,37 @@ export interface ModelCatalogProjectionInput {
 	nowMs?: number;
 }
 
+/** Resolve vendor details without returning a gateway address, headers or secret references. */
+function providerModelDetails(
+	providers: RunnerProviders,
+	model: ModelCatalogModel,
+): Pick<ModelCatalogModel, "gatewayPrice" | "modelsDev"> {
+	if (model.provider === "azure-openai") {
+		const key = providerKeyFor(providers, model.provider, model.modelId)
+			?.provider.apiKey;
+		const modelId = modelsDevModelIdForApiKey(key, model.modelId);
+		return modelId === model.modelId
+			? {}
+			: { modelsDev: { provider: model.provider, modelId } };
+	}
+	if (model.provider !== "gateway") return {};
+	const gateway = gatewayForModelRef(providers, model.ref);
+	if (!gateway) return {};
+	const provider = modelsDevProviderFor(gateway.provider);
+	const cost = gateway.provider.models[gateway.model]?.cost;
+	return {
+		...(provider ? { modelsDev: { provider, modelId: gateway.model } } : {}),
+		...(cost?.input !== undefined && cost.output !== undefined
+			? {
+					gatewayPrice: {
+						inputUsdPerMillion: cost.input,
+						outputUsdPerMillion: cost.output,
+					},
+				}
+			: {}),
+	};
+}
+
 export async function buildModelCatalogProjection(
 	input: ModelCatalogProjectionInput,
 ): Promise<ModelCatalogProjection> {
@@ -339,6 +374,7 @@ export async function buildModelCatalogProjection(
 		const presentation = preferences?.presentationByRef?.[model.ref];
 		return {
 			...model,
+			...providerModelDetails(providers, model),
 			...(hiddenByOrganization.has(model.ref)
 				? { hiddenByOrganization: true }
 				: {}),

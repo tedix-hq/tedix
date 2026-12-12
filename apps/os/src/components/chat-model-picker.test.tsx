@@ -52,9 +52,9 @@ it("filters rows by typed text and shows context and price where known", async (
 	const root = createRoot(host);
 	const models = [
 		{
-			ref: "anthropic/claude-a",
-			provider: "anthropic" as const,
-			modelId: "claude-a",
+			ref: "aws-bedrock/us.anthropic.claude-a",
+			provider: "aws-bedrock" as const,
+			modelId: "us.anthropic.claude-a",
 			label: "Claude A",
 		},
 		{
@@ -63,11 +63,23 @@ it("filters rows by typed text and shows context and price where known", async (
 			modelId: "gpt-b",
 			label: "GPT B",
 		},
+		{
+			ref: "gateway/team/anthropic.claude-a",
+			provider: "gateway" as const,
+			modelId: "team/anthropic.claude-a",
+			modelsDev: {
+				provider: "aws-bedrock" as const,
+				modelId: "anthropic.claude-a",
+			},
+			label: "Team chat",
+			contextTokens: 128_000,
+			gatewayPrice: { inputUsdPerMillion: 0, outputUsdPerMillion: 2 },
+		},
 	];
 	const catalog = [
 		{
-			provider: "anthropic" as const,
-			modelId: "claude-a",
+			provider: "aws-bedrock" as const,
+			modelId: "anthropic.claude-a",
 			name: "Claude A",
 			contextTokens: 200_000,
 			outputTokens: 8_000,
@@ -99,10 +111,11 @@ it("filters rows by typed text and shows context and price where known", async (
 			[...document.querySelectorAll('[role="menuitemradio"]')].map(
 				(row) => row.textContent,
 			);
-		expect(rows()).toHaveLength(2);
+		expect(rows()).toHaveLength(3);
 		expect(rows()[0]).toContain("200K context");
 		expect(rows()[0]).toContain("$3 in / $15 out per 1M tokens");
 		expect(rows()[1]).not.toContain("context");
+		expect(rows()[2]).toContain("128K context · $3 in / $15 out per 1M tokens");
 
 		const input = document.querySelector<HTMLInputElement>(
 			'input[aria-label="Search models"]',
@@ -112,7 +125,7 @@ it("filters rows by typed text and shows context and price where known", async (
 				HTMLInputElement.prototype,
 				"value",
 			)!.set!;
-			set.call(input, "gpt");
+			set.call(input, "gpt openai");
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		});
 		expect(rows()).toEqual(["GPT B"]);

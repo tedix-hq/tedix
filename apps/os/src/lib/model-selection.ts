@@ -2,6 +2,55 @@ import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalo
 
 type PickerModel = Pick<ModelCatalogModel, "allowed" | "ref" | "selectable">;
 
+const PROVIDER_NAMES: Record<string, string> = {
+	"azure-openai": "Azure OpenAI",
+	"aws-bedrock": "Amazon Bedrock",
+	"workers-ai": "Workers AI",
+	cloudflare: "Cloudflare",
+	anthropic: "Anthropic",
+	openai: "OpenAI",
+	"google-vertex": "Google Vertex",
+	google: "Google Gemini",
+	gateway: "Gateway",
+	"local-openai": "On this computer",
+};
+
+export function chatProviderName(provider: string) {
+	return PROVIDER_NAMES[provider] ?? provider;
+}
+
+/** Match all search terms, even when they refer to different parts of a model. */
+export function modelSearch(query: string) {
+	const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+	return (...fields: (string | undefined)[]) => {
+		if (!words.length) return true;
+		const text = fields.join(" ").toLowerCase();
+		return words.every((word) => text.includes(word));
+	};
+}
+
+export function chatModelFilter(query: string) {
+	const matches = modelSearch(query);
+	return (
+		model: Pick<
+			ModelCatalogModel,
+			"ref" | "label" | "modelId" | "presentation" | "modelsDev"
+		> &
+			Partial<Pick<ModelCatalogModel, "provider">>,
+	) => {
+		return matches(
+			model.ref,
+			model.label,
+			model.modelId,
+			model.provider && chatProviderName(model.provider),
+			model.modelsDev?.provider,
+			model.modelsDev?.modelId,
+			model.presentation?.displayName,
+			model.presentation?.note,
+		);
+	};
+}
+
 /** Models whose catalog lifecycle still permits a new selection. */
 export function modelsForNewSelection<T extends PickerModel>(
 	models: readonly T[],

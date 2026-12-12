@@ -31,7 +31,8 @@ import {
 } from "@tedix/db/schema";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import * as runnerPolicy from "@tedix/db/queries/runner-policy";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	aiGatewayModelTierAllowed,
 	resolveAiGatewayAdmissionPolicy,
@@ -239,6 +240,51 @@ beforeEach(() => {
 });
 
 describe("modelCatalog.list — authz", () => {
+	it("returns saved gateway facts to chat without exposing connection details", async () => {
+		seedOrganization(ORG);
+		seedPlanAndAccount(ORG);
+		const providers = vi
+			.spyOn(runnerPolicy, "getOrganizationProviders")
+			.mockResolvedValueOnce({
+				"gateway/team": {
+					kind: "gateway",
+					name: "Team",
+					enabled: true,
+					billing: "Own gateway",
+					efforts: [],
+					gateway: {
+						type: "openai-compatible",
+						baseUrl: "https://private.example.test/v1",
+						keySecretRef: "TEAM_KEY",
+						headerSecretRefs: { "X-Team": "TEAM_HEADER" },
+					},
+					models: {
+						"vendor/chat": {
+							limit: { context: 128000 },
+							cost: { input: 0, output: 2 },
+						},
+						partial: { cost: { input: 1 } },
+					},
+				},
+			});
+		try {
+			const result = await client(ORG, { permissions: ["os:read"] }).list({
+				includeDenied: true,
+			});
+			expect(result.models[0]).toMatchObject({
+				ref: "gateway/team/vendor/chat",
+				contextTokens: 128000,
+				gatewayPrice: { inputUsdPerMillion: 0, outputUsdPerMillion: 2 },
+			});
+			expect(result.models[1]).not.toHaveProperty("gatewayPrice");
+			expect(JSON.stringify(result)).not.toMatch(
+				/private\.example|TEAM_KEY|X-Team|TEAM_HEADER/,
+			);
+		} finally {
+			providers.mockRestore();
+		}
+	});
+
 	it("returns an empty local catalog while retaining the tedi fence", async () => {
 		const env = {
 			ENVIRONMENT: "development",

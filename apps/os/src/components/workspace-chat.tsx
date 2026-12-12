@@ -39,13 +39,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/kumo/select";
+import { ChatModelPicker } from "@/components/chat-model-picker";
 import { UnreadBadge } from "@/components/unread-badge";
 import {
 	appEditRequestFrom,
@@ -56,7 +50,11 @@ import { mentionedPeople, notifyChatPosted } from "@/lib/workspace-chat-notify";
 import { WorkspaceChatDropZone } from "@/components/workspace-chat-attach";
 import { toast } from "@/components/kumo/toast";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
-import { modelCatalogQueryOptions, osQueryKeys } from "@/lib/os-query-options";
+import {
+	modelCatalogQueryOptions,
+	osQuery,
+	osQueryKeys,
+} from "@/lib/os-query-options";
 import { removeRecentWorkspaceChat } from "@/lib/recent-workspace-chats-cache";
 import { useTediNames } from "@/lib/use-tedi-names";
 import {
@@ -351,33 +349,13 @@ export function WorkspaceChat({
 	// model instead of the first offered one.
 	const shownModelId =
 		personChat && !sentModelId && modelCatalog.isPending ? undefined : modelId;
-	const selectedModel = state.models.find((model) => model.id === shownModelId);
 	const modelControl = state.models.length ? (
-		<Select
-			value={shownModelId ?? null}
-			onValueChange={(value) => {
-				if (value) selectModel(value);
-			}}
+		<WorkspaceModelPicker
+			offered={state.models}
+			selectedId={shownModelId}
+			onSelect={selectModel}
 			disabled={connection.phase !== "open"}
-		>
-			<SelectTrigger
-				aria-label="Model"
-				className="workspace-chat-meta-button"
-				size="sm"
-				title={selectedModel?.label}
-			>
-				<SelectValue>
-					{selectedModel ? shortModelName(selectedModel.label) : null}
-				</SelectValue>
-			</SelectTrigger>
-			<SelectContent>
-				{state.models.map((model) => (
-					<SelectItem key={model.id} value={model.id}>
-						{model.label}
-					</SelectItem>
-				))}
-			</SelectContent>
-		</Select>
+		/>
 	) : null;
 	const running = activeTurn(state);
 	const approval = pendingApproval(running);
@@ -953,6 +931,50 @@ export function WorkspaceChat({
 				}
 			/>
 		</WorkspaceChatDropZone>
+	);
+}
+
+/** Load details when chat settings open. Only the workspace decides which ids it can run. */
+function WorkspaceModelPicker({
+	offered,
+	selectedId,
+	onSelect,
+	disabled,
+}: {
+	offered: readonly { id: string; label: string }[];
+	selectedId: string | undefined;
+	onSelect: (id: string) => void;
+	disabled: boolean;
+}) {
+	const catalog = useQuery({
+		...modelCatalogQueryOptions(),
+		staleTime: 60_000,
+	});
+	const details = useQuery(
+		osQuery.modelCatalog.listProviderModels.queryOptions({
+			input: {},
+			staleTime: 5 * 60_000,
+		}),
+	);
+	const byRef = new Map(
+		catalog.data?.models.map((model) => [model.ref, model]),
+	);
+	const choices = offered.map(({ id, label }) => {
+		const entry = byRef.get(refForWorkspaceModelId(id));
+		// Workers AI sends the bare @cf/ id. Keep that value even when its catalog ref is namespaced.
+		return { ...entry, ref: id, label, modelId: entry?.modelId ?? id };
+	});
+	return (
+		<ChatModelPicker
+			models={choices}
+			choices={choices}
+			catalog={details.data?.models}
+			selectedRef={selectedId ?? null}
+			onSelect={onSelect}
+			disabled={disabled}
+			className="workspace-chat-meta-button"
+			formatLabel={shortModelName}
+		/>
 	);
 }
 

@@ -53,6 +53,7 @@ import {
 	offeredInChat,
 } from "./model-catalog";
 import { ChatModelPresentationSchema } from "./model-catalog-preferences";
+import { ModelsDevProviderIdSchema } from "./models-dev";
 import { AiGatewayModelTierSchema } from "./tedi";
 
 // =============================================================================
@@ -139,6 +140,18 @@ export const ModelCatalogModelSchema = z.object({
 	modelId: z.string().min(1),
 	label: z.string().min(1),
 	presentation: ChatModelPresentationSchema.optional(),
+	contextTokens: z.number().int().positive().optional(),
+	/** Catalog identity for a gateway route or deployment whose public ref differs. */
+	modelsDev: z
+		.object({ provider: ModelsDevProviderIdSchema, modelId: z.string().min(1) })
+		.optional(),
+	/** A complete pair of prices configured for this organization's gateway model. */
+	gatewayPrice: z
+		.object({
+			inputUsdPerMillion: z.number().nonnegative(),
+			outputUsdPerMillion: z.number().nonnegative(),
+		})
+		.optional(),
 	reasoning: z.boolean(),
 	tier: AiGatewayModelTierSchema,
 	imageInput: ModelImageInputSupportSchema.describe(
@@ -622,6 +635,9 @@ export function evaluateModelCatalogEntry(
 		provider: entry.provider,
 		modelId: entry.modelId,
 		label: entry.label,
+		...(entry.contextTokens !== undefined
+			? { contextTokens: entry.contextTokens }
+			: {}),
 		reasoning: entry.reasoning,
 		tier: entry.tier,
 		imageInput: entry.imageInput,
