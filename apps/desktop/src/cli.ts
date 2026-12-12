@@ -81,7 +81,7 @@ export interface CliState {
 	offer?: string;
 	/** The version of the kept copy the person can go back to. */
 	other?: string;
-	/** How the last look, update or go back ended, and when. */
+	/** How the last update or go back ended, and when. */
 	update?: {
 		ok: boolean;
 		text: string;
@@ -544,15 +544,10 @@ function track(
 	return updateRun;
 }
 
-/**
- * Reads which command-line tool is published and remembers it, so the
- * update button can offer it. Changes nothing on this Mac. `asked` is true when
- * the person chose it: then the answer is shown either way.
- */
-export async function lookForCliUpdate(asked: boolean): Promise<void> {
-	if (isolatedDesktop || process.platform !== "darwin" || !existsSync(staged()))
+/** Return a lookup error separately from the install history used by Go back. */
+export async function lookForCliUpdate(): Promise<string | undefined> {
+	if (isolatedDesktop || process.platform !== "darwin" || !linkedToApp())
 		return;
-	let text: string;
 	try {
 		const latest = (await (await download("latest.json", 30_000)).json()) as {
 			version?: unknown;
@@ -563,18 +558,10 @@ export async function lookForCliUpdate(asked: boolean): Promise<void> {
 		)
 			throw new Error("The release list is not valid");
 		published = latest.version;
-		const have = await versionOf(staged());
-		const offer = await offered(have);
-		text = offer
-			? `Version ${offer} is available.`
-			: `Version ${have} is the newest command-line tool.`;
 	} catch (error) {
-		text = `Could not look for a newer command-line tool: ${(error as Error).message}`;
+		log(`cli: update check failed (${String(error)})`);
+		return "Could not check for a newer command-line tool. Try again later.";
 	}
-	log(`cli: ${text}`);
-	if (asked && !updateRun && !lastUpdate?.down)
-		lastUpdate = { ok: true, text, at: Date.now() };
-	changed();
 }
 
 /**

@@ -287,7 +287,7 @@ function updateItems(withCheck: boolean): MenuItemConstructorOptions[] {
 		return [{ label: "Update Tedix", click: () => void applyUpdate() }];
 	const percent = downloadPercent();
 	if (percent !== undefined) return busy(`Downloading Update… ${percent}%`);
-	if (checking) return busy("Checking for Updates…");
+	if (updateCheck?.requestedFrom) return busy("Checking for Updates…");
 	if (failure || fetchFailure)
 		return [
 			{ label: "Update Failed · Try Again", click: () => void applyUpdate() },
@@ -432,16 +432,12 @@ let applying: string | undefined;
 let failure: string | undefined;
 /** Why the last download, or a check the person asked for, failed. */
 let fetchFailure: string | undefined;
-/** Check for Updates… is looking now. */
-let checking = false;
-/** Any look for updates is running, asked for or not. */
-let looking = false;
+/** A manual check can join a background check already in progress. */
+let updateCheck: { requestedFrom?: "menu" | "settings" } | undefined;
 /** The version this start updated to, for the one-time "Updated to …" line. */
 let updatedTo: string | undefined;
 let pageDark = nativeTheme.shouldUseDarkColors;
 let layoutMain = () => {};
-/** A newer published app, found by the last check, maybe not downloaded yet. */
-let found: FoundUpdate | undefined;
 /** Where the Tedix OS page's sidebar footer is, in the view's pixels. */
 let sidebarSpot: { x: number; y: number; width: number; rail: boolean } | null =
 	null;
@@ -481,7 +477,7 @@ function updateView(): UpdateView {
 		return { ...view, kind: "working", text, label: text };
 	}
 	// Check for Updates… shows on the entry at once, not only in the menu.
-	if (checking && !readyVersion() && !cliOffer()) {
+	if (updateCheck?.requestedFrom && !readyVersion() && !cliOffer()) {
 		const text = "Checking for updates…";
 		return { ...view, kind: "working", text, label: text };
 	}
@@ -826,10 +822,7 @@ async function ask(
 	});
 }
 
-/**
- * The click on "Update ready". With no task running it updates at once; with
- * tasks running it asks one question: update when they finish, or now.
- */
+/** Apply a ready update or retry the failed step. */
 async function applyUpdate(): Promise<void> {
 	if (applying) return;
 	// After a failed download or check, a click looks and downloads again,
@@ -858,8 +851,7 @@ async function applyUpdate(): Promise<void> {
 }
 
 /** Downloads and checks the found app in the background. */
-async function download(): Promise<boolean> {
-	if (!found) return false;
+async function download(found: FoundUpdate): Promise<boolean> {
 	try {
 		// The menus and the entry show how far it is, about ten times a second.
 		await downloadUpdate(found, publishUpdate);
@@ -1864,25 +1856,23 @@ async function checkForUpdates(
 	asked: boolean,
 	inSettings = false,
 ): Promise<void> {
-	if (checking) return;
-	// While Tedix Cloud waits (see cloudWaits), only Check for Updates… looks.
-	if (!asked && cloudWaits()) return;
-	// One look at a time: a look by itself (timer, window focus) runs
-	// without "Checking…", and a second one would download twice.
-	if (looking && !asked) return;
-	looking = true;
+	if (updateCheck?.requestedFrom || (!asked && cloudWaits())) return;
+	const running = updateCheck;
+	const check = (updateCheck ??= {});
+	if (asked) {
+		check.requestedFrom = inSettings ? "settings" : "menu";
+		fetchFailure = undefined;
+		publishUpdate();
+	}
+	if (running) return;
 	const from = Date.now();
 	log(
 		`update: checking (${!asked ? "by itself" : inSettings ? "asked in Settings" : "asked from the menu"})`,
 	);
 	let problem = "";
 	let failed = false;
-	if (asked) {
-		checking = true;
-		fetchFailure = undefined;
-		publishUpdate();
-	}
 	try {
+		let found: FoundUpdate | undefined;
 		try {
 			const result = await findUpdate();
 			if (result.kind === "unavailable") problem = result.reason;
@@ -1895,16 +1885,28 @@ async function checkForUpdates(
 		// download shows its own percent, so the check does not wait on it.
 		const fetched =
 			found && readyVersion() !== found.version
-				? download()
+				? download(found)
 				: Promise.resolve(true);
-		// A step that hangs must not keep "Checking…" up for good.
-		const settled = await Promise.race([
-			Promise.all([lookForCliUpdate(asked), refreshSetup(false)]).then(
-				() => true,
+		// Read the installed version only after the release list is current.
+		const cliProblem = await Promise.race([
+			lookForCliUpdate().then(async (reason) => {
+				await refreshSetup(false);
+				const { cli } = setupState();
+				if (cli.kind === "included" && !cli.version)
+					return "Could not read the installed command-line tool version.";
+				return reason;
+			}),
+			new Promise<string>((done) =>
+				setTimeout(
+					() => done("The command-line tool check timed out. Try again."),
+					CHECK_MS,
+				),
 			),
-			new Promise<false>((done) => setTimeout(() => done(false), CHECK_MS)),
 		]);
-		if (!settled) log("update: the command-line tool check is still running");
+		if (cliProblem) {
+			problem ||= cliProblem;
+			failed = true;
+		}
 		if (!(await fetched)) {
 			problem ||= "The update did not download. Try again later.";
 			failed = true;
@@ -1913,8 +1915,7 @@ async function checkForUpdates(
 		problem ||= `Could not check for updates: ${error instanceof Error ? error.message : String(error)}. Try again later.`;
 		failed = true;
 	} finally {
-		checking = false;
-		looking = false;
+		updateCheck = undefined;
 	}
 	lastCheck = problem || "Up to date";
 	lastCheckAt = Date.now();
@@ -1926,10 +1927,11 @@ async function checkForUpdates(
 	clearTimeout(checkAgain);
 	if (failed)
 		checkAgain = setTimeout(() => void checkForUpdates(false), 5 * 60_000);
-	if (failed && asked) fetchFailure ??= problem;
-	if (!problem) fetchFailure = undefined;
+	// A failed CLI lookup must not hide a verified app or install it automatically.
+	if (!problem || readyVersion()) fetchFailure = undefined;
+	else if (failed && check.requestedFrom) fetchFailure ??= problem;
 	publishUpdate();
-	if (!asked || failed || inSettings) return void publish();
+	if (failed || check.requestedFrom !== "menu") return void publish();
 	// Chosen from the menu: update at once, or show the result in Settings.
 	if (readyVersion() || cliOffer()) return applyUpdate();
 	openSettings("this-mac");
@@ -3278,11 +3280,12 @@ else if (process.argv.includes("--local-model")) {
 					publishUpdate();
 				} else {
 					await working("Updating…", async () => {
-						await lookForCliUpdate(false);
+						fetchFailure = await lookForCliUpdate();
 						await refreshSetup(false);
+						if (fetchFailure) return;
 						await applyCommandLineTool(true);
 					});
-					if (!failure) void sayUpdated();
+					if (!failure && !fetchFailure) void sayUpdated();
 				}
 			}
 			if (!isolatedDesktop) await takeOverRunners();
