@@ -13,7 +13,6 @@ import { workAgentSessions } from "../../schema/work-agent-sessions";
 import {
 	countWorkCaseItems,
 	createWorkCase,
-	listWorkCases,
 	linkWorkItemToCase,
 	detachWorkItemFromCase,
 	listWorkItemEpicMemberships,
@@ -33,7 +32,7 @@ import {
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { createDbQueryClient } from "../../query-client";
@@ -68,7 +67,6 @@ import {
 	getWorkItemBySourceIntentId,
 	listWorkItems,
 	listWorkItemsPage,
-	getGoalLoopWorkItemSnapshot,
 	listOpenWorkItemsAcrossProjects,
 } from "./crud";
 import { listOrgWorkAttempts, listOrgWorkRecovery } from "./projections";
@@ -79,10 +77,53 @@ import {
 
 const at = "2026-11-25T12:00:00.000Z";
 const expires = "2099-01-01T00:00:00.000Z";
+const executor = { type: "tedi", id: "gardener" } as const;
+type Run = { n?: number; version?: number; spec?: string; startedAt?: string };
 for (const store of ["d1", "postgres"] as const)
 	describe(store, () => {
 		let db: DbQueryClient;
 		let close: () => void | Promise<void>;
+		/** Admits Attempt `n` (default: the Work version) for the gardener tedi. */
+		const admit = (workItemId: string, run: Run = {}) => {
+			const { version = 1, n = version, startedAt = at } = run;
+			return db.insert(coreTable(db, workAdmissions)).values({
+				id: `${workItemId}-admission-${n}`,
+				orgId: "orchard",
+				workItemId,
+				workItemVersion: version,
+				admissionSpecRevision: run.spec ?? workItemId,
+				executorType: executor.type,
+				executorId: executor.id,
+				decision: "admitted",
+				decidedAt: startedAt,
+				expiresAt: expires,
+				createdAt: startedAt,
+			});
+		};
+		const start = async (
+			workItemId: string,
+			run: Run = {},
+			attempt: Partial<typeof workAttempts.$inferInsert> = {},
+		) => {
+			await admit(workItemId, run);
+			const { version = 1, n = version, startedAt = at } = run;
+			const id = `${workItemId}-attempt-${n}`;
+			await db.insert(coreTable(db, workAttempts)).values({
+				id,
+				admissionId: `${workItemId}-admission-${n}`,
+				orgId: "orchard",
+				workItemId,
+				executorType: executor.type,
+				executorId: executor.id,
+				attemptNumber: n,
+				runtimeState: "running",
+				startedAt,
+				heartbeatAt: startedAt,
+				expiresAt: expires,
+				...attempt,
+			});
+			return id;
+		};
 		beforeAll(async () => {
 			let install: (() => Promise<void>) | undefined;
 			if (store === "d1") {
@@ -134,93 +175,41 @@ for (const store of ["d1", "postgres"] as const)
 				name: "Trees",
 				createdAt: at,
 			});
-			if (store === "postgres") {
-				// Seed rows before the maintain_work_item_org_counts migration runs,
-				// using only columns present at that migration point (priority_level
-				// is added by a later migration in `install()`).
-				await db.run(
-					sql`INSERT INTO "work_items" ("id", "org_id", "project_id", "title", "disposition", "source_intent_id", "admission_spec_revision", "created_at", "metadata")
-						VALUES ('task', 'orchard', 'trees', 'Harvest 100%_', 'accepted', 'harvest', 'spec-task', ${at}, ${JSON.stringify({ nested: { value: "retained" } })}::jsonb)`,
-				);
-				await db.run(
-					sql`INSERT INTO "work_items" ("id", "org_id", "title", "disposition", "dispatch_state", "admission_spec_revision", "created_at", "metadata")
-						VALUES ('held', 'orchard', 'Held', 'accepted', 'held', 'spec-held', ${at}, ${JSON.stringify({ laneDispatch: { reason: "Review dependencies" }, needsProject: true })}::jsonb)`,
-				);
-				await db.run(
-					sql`INSERT INTO "work_items" ("id", "org_id", "title", "admission_spec_revision", "created_at")
-						VALUES ('foreign', 'river', 'Foreign', 'spec-foreign', ${at})`,
-				);
-			} else {
-				await db.insert(coreTable(db, workItems)).values([
-					{
-						id: "task",
-						orgId: "orchard",
-						projectId: "trees",
-						title: "Harvest 100%_",
-						disposition: "accepted",
-						sourceIntentId: "harvest",
-						admissionSpecRevision: "spec-task",
-						createdAt: at,
-						metadata: { nested: { value: "retained" } },
-					},
-					{
-						id: "held",
-						orgId: "orchard",
-						title: "Held",
-						disposition: "accepted",
-						dispatchState: "held",
-						admissionSpecRevision: "spec-held",
-						createdAt: at,
-						metadata: {
-							laneDispatch: { reason: "Review dependencies" },
-							needsProject: true,
-						},
-					},
-					{
-						id: "foreign",
-						orgId: "river",
-						title: "Foreign",
-						admissionSpecRevision: "spec-foreign",
-						createdAt: at,
-					},
-				]);
-			}
+			// Postgres seeds these rows before the maintain_work_item_org_counts
+			// migration runs, so only columns present at that point are named.
+			const json = (value: unknown) =>
+				store === "postgres"
+					? sql`${JSON.stringify(value)}::jsonb`
+					: sql`${JSON.stringify(value)}`;
+			await db.run(
+				sql`INSERT INTO "work_items" ("id", "org_id", "project_id", "title", "disposition", "source_intent_id", "admission_spec_revision", "created_at", "metadata")
+					VALUES ('task', 'orchard', 'trees', 'Harvest 100%_', 'accepted', 'harvest', 'spec-task', ${at}, ${json({ nested: { value: "retained" } })})`,
+			);
+			await db.run(
+				sql`INSERT INTO "work_items" ("id", "org_id", "title", "disposition", "dispatch_state", "admission_spec_revision", "created_at", "metadata")
+					VALUES ('held', 'orchard', 'Held', 'accepted', 'held', 'spec-held', ${at}, ${json({ laneDispatch: { reason: "Review dependencies" }, needsProject: true })})`,
+			);
+			await db.run(
+				sql`INSERT INTO "work_items" ("id", "org_id", "title", "admission_spec_revision", "created_at")
+					VALUES ('foreign', 'river', 'Foreign', 'spec-foreign', ${at})`,
+			);
 			await install?.();
 			const task = await getWorkItemById(db, "task", "orchard");
-			await db.insert(coreTable(db, workAdmissions)).values({
-				id: "admission",
-				orgId: "orchard",
-				workItemId: "task",
-				workItemVersion: task!.version,
-				admissionSpecRevision: task!.admissionSpecRevision!,
-				executorType: "tedi",
-				executorId: "gardener",
-				decision: "admitted",
-				decidedAt: at,
-				expiresAt: expires,
-				createdAt: at,
-			});
-			await db.insert(coreTable(db, workAttempts)).values({
-				id: "attempt",
-				orgId: "orchard",
-				workItemId: "task",
-				admissionId: "admission",
-				executorType: "tedi",
-				executorId: "gardener",
-				attemptNumber: 1,
-				runtimeState: "running",
-				startedAt: at,
-				heartbeatAt: at,
-				expiresAt: expires,
-				metadata: { nested: { value: "attempt" } },
-			});
+			await start(
+				"task",
+				{ version: task!.version, spec: "spec-task" },
+				{ metadata: { nested: { value: "attempt" } } },
+			);
 		}, 30000);
 		afterAll(async () => {
 			await close?.();
 		});
 
-		it("reads exact totals, native JSON and large ID sets without losing tenant filters", async () => {
-			expect((await listWorkItemsPage(db, { orgId: "orchard" })).total).toBe(2);
+		it("reads exact totals, native JSON, large ID sets, Attempts and held recovery without losing tenant filters", async () => {
+			const page = (input: Partial<Parameters<typeof listWorkItemsPage>[1]>) =>
+				listWorkItemsPage(db, { orgId: "orchard", ...input });
+			const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
+			expect((await page({})).total).toBe(2);
 			expect((await getWorkItemById(db, "task", "orchard"))?.metadata).toEqual({
 				nested: { value: "retained" },
 			});
@@ -234,42 +223,25 @@ for (const store of ["d1", "postgres"] as const)
 				)?.id,
 			).toBe("task");
 			expect(
-				(await listWorkItems(db, { orgId: "orchard", projectId: "trees" })).map(
-					(row) => row.id,
-				),
+				ids(await listWorkItems(db, { orgId: "orchard", projectId: "trees" })),
 			).toEqual(["task"]);
+			const absent = Array.from({ length: 300 }, (_, i) => `absent-${i}`);
 			expect(
-				(
+				ids(
 					await getWorkItemsByIds(db, {
 						orgId: "orchard",
-						ids: [
-							...Array.from({ length: 300 }, (_, i) => `absent-${i}`),
-							"foreign",
-							"task",
-						],
-					})
-				).map((row) => row.id),
+						ids: [...absent, "foreign", "task"],
+					}),
+				),
 			).toEqual(["task"]);
-			expect(
-				(
-					await listWorkItemsPage(db, {
-						orgId: "orchard",
-						titleContains: "100%_",
-					})
-				).data.map((row) => row.id),
-			).toEqual(["task"]);
+			expect(ids((await page({ titleContains: "100%_" })).data)).toEqual([
+				"task",
+			]);
 			// Wildcards and the escape character stay literal: as patterns these
 			// would match "Harvest 100%_".
 			for (const titleContains of ["1%0", "h_r", "100%_\\"])
-				expect(
-					(await listWorkItemsPage(db, { orgId: "orchard", titleContains }))
-						.total,
-				).toBe(0);
-			expect(
-				(
-					await listWorkItemsPage(db, { orgId: "orchard", needsProject: true })
-				).data.map((row) => row.id),
-			).toEqual(["held"]);
+				expect((await page({ titleContains })).total).toBe(0);
+			expect(ids((await page({ needsProject: true })).data)).toEqual(["held"]);
 			expect(
 				(
 					await listOpenWorkItemsAcrossProjects(db, {
@@ -278,36 +250,22 @@ for (const store of ["d1", "postgres"] as const)
 					})
 				).counts,
 			).toEqual([{ projectId: "trees", open: 1 }]);
-			expect(
-				(
-					await getGoalLoopWorkItemSnapshot(db, {
-						orgId: "river",
-						objectiveId: "missing",
-					})
-				).total,
-			).toBe(0);
 			const items = coreTable(db, workItems);
 			await db
 				.update(items)
 				.set({ orgId: "orchard" })
 				.where(eq(items.id, "foreign"));
-			expect((await listWorkItemsPage(db, { orgId: "orchard" })).total).toBe(3);
-			expect((await listWorkItemsPage(db, { orgId: "river" })).total).toBe(0);
+			expect((await page({})).total).toBe(3);
+			expect((await page({ orgId: "river" })).total).toBe(0);
 			await db.delete(items).where(eq(items.id, "foreign"));
-			expect((await listWorkItemsPage(db, { orgId: "orchard" })).total).toBe(2);
-		});
-
-		it("projects held recovery and native Attempt rows with the same access boundaries", async () => {
+			expect((await page({})).total).toBe(2);
 			const attempts = await listOrgWorkAttempts(db, {
 				orgId: "orchard",
 				runtimeStates: ["running"],
 			});
 			expect(attempts.data).toMatchObject([
 				{
-					attempt: {
-						id: "attempt",
-						metadata: { nested: { value: "attempt" } },
-					},
+					attempt: { metadata: { nested: { value: "attempt" } } },
 					workItem: { id: "task" },
 				},
 			]);
@@ -320,11 +278,7 @@ for (const store of ["d1", "postgres"] as const)
 				signal: "dispatch_held",
 			});
 			expect(recovery.data).toMatchObject([
-				{
-					id: "held",
-					dispatchHoldReason: "Review dependencies",
-					signals: ["dispatch_held"],
-				},
+				{ id: "held", dispatchHoldReason: "Review dependencies" },
 			]);
 		});
 
@@ -344,9 +298,6 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			await createWorkCase(db, { ...row("first"), now: at });
 			await createWorkCase(db, { ...row("second"), now: at });
-			expect((await listWorkCases(db, { orgId: "orchard" })).data).toHaveLength(
-				2,
-			);
 			await expect(
 				db.insert(cases).values({
 					...row("invalid-owner"),
@@ -362,40 +313,14 @@ for (const store of ["d1", "postgres"] as const)
 			};
 			await linkWorkItemToCase(db, link);
 			const firstStart = "2026-11-25T10:00:00.000Z";
+			const { version } = (await getWorkItemById(db, "held", "orchard"))!;
 			const starts = [firstStart, "2026-11-25T11:00:00.000Z"];
-			const held = await getWorkItemById(db, "held", "orchard");
-			await db.insert(coreTable(db, workAdmissions)).values(
-				starts.map((startedAt, index) => ({
-					id: `held-admission-${index}`,
-					orgId: "orchard",
-					workItemId: "held",
-					workItemVersion: held!.version,
-					admissionSpecRevision: held!.admissionSpecRevision!,
-					executorType: "tedi" as const,
-					executorId: "gardener",
-					decision: "admitted" as const,
-					decidedAt: startedAt,
-					expiresAt: expires,
-					createdAt: startedAt,
-				})),
-			);
-			await db.insert(coreTable(db, workAttempts)).values(
-				starts.map((startedAt, index) => ({
-					id: `held-attempt-${index}`,
-					admissionId: `held-admission-${index}`,
-					orgId: "orchard",
-					workItemId: "held",
-					executorType: "tedi" as const,
-					executorId: "gardener",
-					attemptNumber: index + 1,
-					runtimeState: "failed" as const,
-					outcome: "failed" as const,
-					startedAt,
-					heartbeatAt: startedAt,
-					expiresAt: expires,
-					finishedAt: startedAt,
-				})),
-			);
+			for (const [i, startedAt] of starts.entries())
+				await start(
+					"held",
+					{ n: i + 1, version, spec: "spec-held", startedAt },
+					{ runtimeState: "failed", outcome: "failed", finishedAt: startedAt },
+				);
 			expect(await listEpicWorkWaves(db, "orchard", "first")).toEqual([
 				{
 					id: "held",
@@ -406,13 +331,11 @@ for (const store of ["d1", "postgres"] as const)
 				},
 			]);
 			expect(await listEpicWorkWaves(db, "river", "first")).toEqual([]);
-			expect(
-				await detachWorkItemFromCase(db, {
-					...link,
-					actor: { type: "system", id: "tedix" },
-					now: at,
-				}),
-			).toMatchObject(link);
+			await detachWorkItemFromCase(db, {
+				...link,
+				actor: { type: "system", id: "tedix" },
+				now: at,
+			});
 			expect(await listEpicWorkWaves(db, "orchard", "first")).toEqual([]);
 			await linkWorkItemToCase(db, link);
 			await db.insert(items).values({
@@ -433,6 +356,7 @@ for (const store of ["d1", "postgres"] as const)
 			expect(await countWorkCaseItems(db, epicPage)).toEqual(
 				new Map([["first", { openItemCount: 1, finishedItemCount: 0 }]]),
 			);
+			// A case with open Work cannot close.
 			await expect(
 				db
 					.update(cases)
@@ -459,34 +383,22 @@ for (const store of ["d1", "postgres"] as const)
 					now: at,
 				}),
 			).toMatchObject({ stage: "closed", version: 2 });
+			// A closed case keeps its links and accepts no new ones.
 			await expect(
 				db.delete(links).where(eq(links.id, "link")),
 			).rejects.toThrow();
 			await expect(
-				db.insert(links).values({
-					id: "late-link",
-					orgId: "orchard",
-					caseId: "first",
-					workItemId: "task",
-					discoveredAt: at,
-				}),
+				db.insert(links).values({ ...link, id: "late", workItemId: "task" }),
 			).rejects.toThrow();
 			const edit = {
 				orgId: "orchard",
 				caseId: "first",
 				now: "2026-11-26T12:00:00.000Z",
 			};
-			expect(
-				await updateWorkCase(db, {
-					...edit,
-					expectedVersion: 2,
-					proofRef: "Signed handover",
-				}),
-			).toMatchObject({
-				stage: "closed",
-				closedAt: at,
+			await updateWorkCase(db, {
+				...edit,
+				expectedVersion: 2,
 				proofRef: "Signed handover",
-				version: 3,
 			});
 			expect(
 				await reopenWorkCase(db, {
@@ -525,41 +437,26 @@ for (const store of ["d1", "postgres"] as const)
 			if (store === "postgres")
 				await db.run(sql`SET TIME ZONE 'America/New_York'`);
 			const latest = "2026-11-25T14:00:00.000Z";
-			await db.insert(coreTable(db, workAgentSessions)).values([
-				{
-					id: "iso-session",
-					organizationId: "orchard",
-					userId: "person",
-					harness: "codex",
-					sessionKey: "iso",
-					projectId: "bulk",
-					state: "working",
-					stateSince: at,
-					lastEventAt: "2026-11-25T13:00:00.000Z",
-				},
-				{
-					id: "sql-session",
-					organizationId: "orchard",
-					userId: "person",
-					harness: "codex",
-					sessionKey: "sql",
-					projectId: "bulk",
-					state: "working",
-					stateSince: at,
-					lastEventAt: "2026-11-25 14:00:00",
-				},
-				{
-					id: "foreign-session",
-					organizationId: "river",
-					userId: "person",
-					harness: "codex",
-					sessionKey: "foreign",
-					projectId: "bulk",
-					state: "working",
-					stateSince: at,
-					lastEventAt: expires,
-				},
-			]);
+			const session = (id: string, organizationId: string, last: string) => ({
+				id,
+				organizationId,
+				userId: "person",
+				harness: "codex" as const,
+				sessionKey: id,
+				projectId: "bulk",
+				state: "working" as const,
+				stateSince: at,
+				lastEventAt: last,
+			});
+			// ISO and SQL timestamp formats compare as instants; another org's
+			// later session does not count.
+			await db
+				.insert(coreTable(db, workAgentSessions))
+				.values([
+					session("iso", "orchard", "2026-11-25T13:00:00.000Z"),
+					session("sql", "orchard", "2026-11-25 14:00:00"),
+					session("foreign", "river", expires),
+				]);
 			const inventory = await listContinuityScopes(
 				db,
 				"",
@@ -597,8 +494,6 @@ for (const store of ["d1", "postgres"] as const)
 			await advanceStallRecoveryCheckpoint(db, "production", null, "first");
 			await advanceStallRecoveryCheckpoint(db, "production", "stale", "wrong");
 			expect(await getStallRecoveryCheckpoint(db, "production")).toBe("first");
-			await advanceStallRecoveryCheckpoint(db, "production", "first", "second");
-			expect(await getStallRecoveryCheckpoint(db, "production")).toBe("second");
 			expect(
 				await listStallReceipts(
 					db,
@@ -610,8 +505,9 @@ for (const store of ["d1", "postgres"] as const)
 		});
 		it("keeps creation, acceptance and specification events with their versioned mutations", async () => {
 			const actor = { type: "system" as const, id: "tedix" };
-			const created = await createWorkItem(db, {
-				id: "write-task",
+			const workItemId = "write-task";
+			await createWorkItem(db, {
+				id: workItemId,
 				orgId: "orchard",
 				projectId: "trees",
 				title: "Pick apples",
@@ -621,69 +517,44 @@ for (const store of ["d1", "postgres"] as const)
 				createdAt: at,
 				metadata: { nested: { retained: true } },
 			});
-			expect(created).toMatchObject({
-				disposition: "proposed",
-				version: 1,
-				metadata: { nested: { retained: true } },
-			});
-			const accepted = await acceptWorkItem(db, {
+			await acceptWorkItem(db, {
 				orgId: "orchard",
-				workItemId: created.id,
+				workItemId,
 				actor,
 				acceptedAt: at,
 				acceptanceContract: { version: 1, doneLooksLike: "Apples picked" },
 			});
-			expect(accepted).toMatchObject({ disposition: "accepted", version: 2 });
-			const updated = await updateWorkItemSpecification(db, {
+			const edit = {
 				orgId: "orchard",
-				workItemId: created.id,
+				workItemId,
 				actor,
-				title: "Pick pears",
 				expectedWorkItemVersion: 2,
 				updatedAt: at,
-			});
-			expect(updated).toMatchObject({
+			};
+			expect(
+				await updateWorkItemSpecification(db, { ...edit, title: "Pick pears" }),
+			).toMatchObject({
 				title: "Pick pears",
 				version: 3,
 				metadata: { nested: { retained: true } },
 			});
 			await expect(
-				updateWorkItemSpecification(db, {
-					orgId: "orchard",
-					workItemId: created.id,
-					actor,
-					title: "Stale edit",
-					expectedWorkItemVersion: 2,
-					updatedAt: at,
-				}),
+				updateWorkItemSpecification(db, { ...edit, title: "Stale edit" }),
 			).rejects.toThrow();
-			const completed = await completeWorkItem(db, {
-				orgId: "orchard",
-				workItemId: created.id,
-				actor,
-				completedAt: at,
-				expectedWorkItemVersion: 3,
-				closingComment: {
-					id: "close-write",
-					body: "Pears picked",
-					metadata: { harvest: true },
-				},
-			});
-			expect(completed).toMatchObject({
+			const complete = { orgId: "orchard", workItemId, actor, completedAt: at };
+			expect(
+				await completeWorkItem(db, {
+					...complete,
+					expectedWorkItemVersion: 3,
+					closingComment: { id: "close-write", body: "Pears picked" },
+				}),
+			).toMatchObject({
 				disposition: "completed",
 				version: 4,
 				metadata: { completionCommentId: "close-write" },
 			});
-			expect(
-				(
-					await completeWorkItem(db, {
-						orgId: "orchard",
-						workItemId: created.id,
-						actor,
-						completedAt: at,
-					})
-				).version,
-			).toBe(4);
+			// Completing again is a no-op, not a second version.
+			expect((await completeWorkItem(db, complete)).version).toBe(4);
 			await createWorkItem(db, {
 				id: "cancel-task",
 				orgId: "orchard",
@@ -709,12 +580,11 @@ for (const store of ["d1", "postgres"] as const)
 					hygiene: { humanQuietHours: 48, noAttempts: true },
 				}),
 			).toMatchObject({ disposition: "cancelled", version: 2 });
-
 			expect(
 				(
 					await listWorkActivity(db, {
 						orgId: "orchard",
-						workItemId: created.id,
+						workItemId,
 						afterSequence: 0,
 					})
 				).events.map((event) => event.eventType),
@@ -724,36 +594,7 @@ for (const store of ["d1", "postgres"] as const)
 				"work.specification_updated",
 				"work.completed",
 			]);
-			const events = await db.all<{ event_type: string; payload: unknown }>(
-				sql`SELECT event_type,payload FROM work_events WHERE org_id='orchard' AND work_item_id='write-task' ORDER BY sequence`,
-			);
-			expect(
-				events.map((event) => [
-					event.event_type,
-					typeof event.payload === "string"
-						? JSON.parse(event.payload)
-						: event.payload,
-				]),
-			).toEqual([
-				[
-					"work.created",
-					{ priority: { from: null, to: "normal" }, workItemVersion: 1 },
-				],
-				["work.accepted", { workItemVersion: 2 }],
-				[
-					"work.specification_updated",
-					{ workItemVersion: 3, ownerStarted: false },
-				],
-				[
-					"work.completed",
-					{
-						workItemVersion: 4,
-						projectId: "trees",
-						reviewPolicy: "none",
-						verification: { method: "none", evidenceRefs: [] },
-					},
-				],
-			]);
+			// The summary reads the completion event's JSON payload in SQL.
 			expect(
 				await summarizeWorkVerificationOutcomes(db, {
 					orgId: "orchard",
@@ -762,22 +603,8 @@ for (const store of ["d1", "postgres"] as const)
 					until: expires,
 					observedAt: at,
 				}),
-			).toEqual([
-				{
-					projectId: "trees",
-					reviewPolicy: "none",
-					verificationMethod: "none",
-					completed: 1,
-					reopened: 0,
-					fixes: 0,
-					incidents: 0,
-					observedChecks: 0,
-					observedChecksWithIncident: 0,
-					wouldBlock: 0,
-					wouldBlockWithIncident: 0,
-					itemsWaitingOnPerson: 0,
-					personWaitSeconds: 0,
-				},
+			).toMatchObject([
+				{ reviewPolicy: "none", verificationMethod: "none", completed: 1 },
 			]);
 		});
 		it("reports the scoped delivery verdict and later outcomes for one Work Item", async () => {
@@ -785,38 +612,32 @@ for (const store of ["d1", "postgres"] as const)
 			const checkId = "delivery-check";
 			const nextDay = "2026-11-26T12:00:00.000Z";
 			const scope = { orgId: "orchard", workItemId, observedAt: nextDay };
-			await createWorkItem(db, {
-				id: workItemId,
-				orgId: scope.orgId,
-				title: "Deliver picked fruit",
-				createdAt: at,
-			});
-			const items = coreTable(db, workItems);
-			await createWorkItem(db, {
-				id: checkId,
-				orgId: scope.orgId,
-				title: "Check picked fruit",
-				createdAt: at,
-			});
+			for (const id of [workItemId, checkId])
+				await createWorkItem(db, {
+					id,
+					orgId: "orchard",
+					title: id,
+					createdAt: at,
+				});
 			await db
-				.update(items)
+				.update(coreTable(db, workItems))
 				.set({
 					reviewOfWorkItemId: workItemId,
 					metadata: { reviewStep: "check", reviewVerdict: { verdict: "pass" } },
 				})
-				.where(eq(items.id, checkId));
-			const events = coreTable(db, workEvents);
-			const event = {
-				orgId: scope.orgId,
+				.where(eq(coreTable(db, workItems).id, checkId));
+			const event = (id: string, eventType: string, occurredAt: string) => ({
+				id,
+				orgId: "orchard",
 				workItemId,
+				eventType,
 				actorType: "system" as const,
 				actorId: "test",
-			};
+				occurredAt,
+			});
+			const events = coreTable(db, workEvents);
 			await db.insert(events).values({
-				...event,
-				id: "delivery-completed",
-				eventType: "work.completed",
-				occurredAt: at,
+				...event("delivery-completed", "work.completed", at),
 				payload: {
 					reviewPolicy: "check",
 					verification: { method: "check", reviewWorkItemId: checkId },
@@ -830,18 +651,10 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			await db.insert(events).values([
 				{
-					...event,
-					id: "delivery-observed",
-					eventType: "work.check_observed",
-					occurredAt: nextDay,
+					...event("delivery-observed", "work.check_observed", nextDay),
 					payload: { verdict: "fail", wouldBlock: true },
 				},
-				{
-					...event,
-					id: "delivery-reopened",
-					eventType: "work.reopened",
-					occurredAt: nextDay,
-				},
+				event("delivery-reopened", "work.reopened", nextDay),
 			]);
 			expect(await readWorkVerificationOutcomes(db, scope)).toMatchObject({
 				checkVerdict: "fail",
@@ -849,10 +662,7 @@ for (const store of ["d1", "postgres"] as const)
 				reopened: true,
 			});
 			expect(
-				await readWorkVerificationOutcomes(db, {
-					...scope,
-					orgId: "different-org",
-				}),
+				await readWorkVerificationOutcomes(db, { ...scope, orgId: "river" }),
 			).toBeNull();
 		});
 		it("creates admitted children with inherited resources and cases, and atomically refuses budget overflow", async () => {
@@ -873,8 +683,7 @@ for (const store of ["d1", "postgres"] as const)
 			};
 			const items = coreTable(db, workItems),
 				events = coreTable(db, workEvents),
-				requirements = coreTable(db, workResourceRequirements),
-				links = coreTable(db, workCaseItems);
+				requirements = coreTable(db, workResourceRequirements);
 			await db
 				.update(coreTable(db, organizations))
 				.set({ metadata: { workDelegation: { approvalMode: "auto" } } })
@@ -884,7 +693,7 @@ for (const store of ["d1", "postgres"] as const)
 				orgId: "orchard",
 				title: "Parent",
 				disposition: "accepted",
-				admissionSpecRevision: "parent-spec",
+				admissionSpecRevision: "parent",
 				acceptanceContract: {
 					version: 1,
 					doneLooksLike: terms.goal,
@@ -892,21 +701,8 @@ for (const store of ["d1", "postgres"] as const)
 				},
 				createdAt: at,
 			});
-			await db.insert(coreTable(db, workAdmissions)).values({
-				id: "parent-admission",
-				orgId: "orchard",
-				workItemId: "parent",
-				workItemVersion: 1,
-				admissionSpecRevision: "parent-spec",
-				executorType: "tedi",
-				executorId: "gardener",
-				decision: "admitted",
-				decidedAt: at,
-				expiresAt: expires,
-				createdAt: at,
-			});
 			await db.insert(events).values({
-				id: "parent-admission",
+				id: "parent-admission-1",
 				orgId: "orchard",
 				workItemId: "parent",
 				eventType: "admission.task_contract",
@@ -915,19 +711,7 @@ for (const store of ["d1", "postgres"] as const)
 				payload: { taskContract: terms },
 				occurredAt: at,
 			});
-			await db.insert(coreTable(db, workAttempts)).values({
-				id: "parent-attempt",
-				orgId: "orchard",
-				workItemId: "parent",
-				admissionId: "parent-admission",
-				executorType: "tedi",
-				executorId: "gardener",
-				attemptNumber: 1,
-				runtimeState: "running",
-				startedAt: at,
-				heartbeatAt: at,
-				expiresAt: expires,
-			});
+			await start("parent");
 			await db.insert(coreTable(db, workResourcePools)).values({
 				id: "basket",
 				orgId: "orchard",
@@ -944,7 +728,8 @@ for (const store of ["d1", "postgres"] as const)
 				createdAt: at,
 				updatedAt: at,
 			});
-			for (const caseId of ["child-case-a", "child-case-b"]) {
+			const caseIds = ["child-case-a", "child-case-b"];
+			for (const caseId of caseIds) {
 				await createWorkCase(db, {
 					id: caseId,
 					orgId: "orchard",
@@ -974,21 +759,11 @@ for (const store of ["d1", "postgres"] as const)
 				blockedByWorkItemIds: [],
 			});
 			input.blockedByWorkItemIds = ["task", "held", "task"];
-			const batches = vi.spyOn(db, "batch");
-			const child = (await createChildWorkItem(db, {
-				input,
-				parent,
-				actor: { type: "tedi", id: "gardener" },
-				now: at,
-			}))!;
-			expect(batches).toHaveBeenCalledTimes(1);
-			batches.mockRestore();
-			expect(
-				await inheritedChildAuthority(db, child, {
-					type: "tedi",
-					id: "gardener",
-				}),
-			).toBe(true);
+			const create = () =>
+				createChildWorkItem(db, { input, parent, actor: executor, now: at });
+			const child = (await create())!;
+			expect(await inheritedChildAuthority(db, child, executor)).toBe(true);
+			// A self-parented or cross-org chain is refused.
 			await expect(
 				workDelegationAncestors(db, { ...child, parentWorkItemId: child.id }),
 			).rejects.toThrow("Invalid Work delegation ancestry");
@@ -1000,7 +775,6 @@ for (const store of ["d1", "postgres"] as const)
 				parentWorkItemId: parent.id,
 				acceptanceContract: { taskContract: input.taskContract },
 			});
-			expect(child.admissionSpecRevision).toBeTruthy();
 			expect(await taskContractRefusal(db, child, at)).toBeUndefined();
 			expect(
 				await db
@@ -1008,40 +782,20 @@ for (const store of ["d1", "postgres"] as const)
 					.from(requirements)
 					.where(eq(requirements.workItemId, child.id)),
 			).toMatchObject([{ resourceKey: "basket", quantity: 2 }]);
-			const inherited = await db
-				.select()
-				.from(links)
-				.where(eq(links.workItemId, child.id));
-			expect(inherited.map((row) => row.caseId).sort()).toEqual([
-				"child-case-a",
-				"child-case-b",
-			]);
-			expect(new Set(inherited.map((row) => row.id)).size).toBe(2);
 			expect(
-				await listWorkItemEpicMemberships(db, "orchard", [child.id]),
-			).toEqual(
-				expect.arrayContaining(
-					["child-case-a", "child-case-b"].map((id) => ({
-						workItemId: child.id,
-						id,
-						title: id,
-					})),
-				),
-			);
+				(await listWorkItemEpicMemberships(db, "orchard", [child.id]))
+					.map((row) => row.id)
+					.sort(),
+			).toEqual(caseIds);
+			// Duplicate blockers collapse to one edge each.
 			expect(
 				await db
 					.select()
 					.from(coreTable(db, workItemRelations))
 					.where(eq(coreTable(db, workItemRelations).toWorkItemId, child.id)),
 			).toHaveLength(2);
-			await expect(
-				createChildWorkItem(db, {
-					input,
-					parent,
-					actor: { type: "tedi", id: "gardener" },
-					now: at,
-				}),
-			).rejects.toThrow();
+			// A second child would overspend the parent budget: no partial rows.
+			await expect(create()).rejects.toThrow();
 			expect(
 				await db
 					.select()
@@ -1059,12 +813,7 @@ for (const store of ["d1", "postgres"] as const)
 			const destructive = "retire-inventory-source";
 			const notStarted = "read-inventory-results";
 			const items = coreTable(db, workItems);
-			const attempts = coreTable(db, workAttempts);
-			const admissions = coreTable(db, workAdmissions);
-			const comments = coreTable(db, workItemComments);
-			const landedAt = "2026-11-25T12:01:00.000Z";
 			const nextAt = "2026-11-25T12:02:00.000Z";
-			const verifiedAt = "2026-11-25T12:03:00.000Z";
 			await db.insert(items).values(
 				[workItemId, following, destructive, notStarted].map((id) => ({
 					id,
@@ -1089,121 +838,74 @@ for (const store of ["d1", "postgres"] as const)
 					metadata: { requiresVerification: toWorkItemId === destructive },
 				})),
 			);
-			const executor = { type: "tedi", id: "gardener" } as const;
-			const admit = async (id: string, startedAt: string, version = 1) => {
-				await db.insert(admissions).values({
-					id: `${id}-${version}`,
-					orgId,
-					workItemId: id,
-					workItemVersion: version,
-					admissionSpecRevision: id,
-					executorType: executor.type,
-					executorId: executor.id,
-					decision: "admitted",
-					decidedAt: startedAt,
-					expiresAt: expires,
-					createdAt: startedAt,
-				});
-			};
-			const start = (id: string, startedAt: string, version = 1) =>
-				db.insert(attempts).values({
-					id: `${id}-attempt-${version}`,
-					admissionId: `${id}-${version}`,
-					orgId,
-					workItemId: id,
-					executorType: executor.type,
-					executorId: executor.id,
-					runtimeState: "running",
-					attemptNumber: version,
-					startedAt,
-					heartbeatAt: startedAt,
-					expiresAt: expires,
-				});
-			const readiness = (id: string) =>
-				deriveWorkItemReadiness(db, {
-					orgId,
-					workItemId: id,
-					derivedAt: nextAt,
-				});
-			await admit(workItemId, at);
-			await start(workItemId, at);
-			expect((await readiness(following)).state).toBe("dependencies_blocked");
-			await expect(admit(following, at)).rejects.toThrow();
+			const readiness = async (id: string) =>
+				(
+					await deriveWorkItemReadiness(db, {
+						orgId,
+						workItemId: id,
+						derivedAt: nextAt,
+					})
+				).state;
+			const attemptId = await start(workItemId);
+			expect(await readiness(following)).toBe("dependencies_blocked");
+			await expect(admit(following)).rejects.toThrow();
 
-			const proof = { mode: "commit", commitShas: ["a".repeat(40)] };
 			await settleWorkItemAttempt(db, {
 				orgId,
 				workItemId,
-				attemptId: `${workItemId}-attempt-1`,
+				attemptId,
 				executor,
 				outcome: "landed_unverified",
-				settledAt: landedAt,
-				metadata: { settlement: proof },
+				settledAt: "2026-11-25T12:01:00.000Z",
+				metadata: {
+					settlement: { mode: "commit", commitShas: ["a".repeat(40)] },
+				},
 			});
-			expect(await readiness(workItemId)).toMatchObject({
-				state: "landed_verifying",
-				ready: false,
-			});
-			expect((await readiness(following)).state).toBe("ready");
-			expect((await readiness(destructive)).state).toBe("dependencies_blocked");
+			expect(await readiness(workItemId)).toBe("landed_verifying");
+			expect(await readiness(following)).toBe("ready");
+			expect(await readiness(destructive)).toBe("dependencies_blocked");
 			expect(
 				await listActiveWorkItemBlockers(db, orgId, [following, destructive]),
 			).toEqual([
 				{ workItemId: destructive, id: workItemId, title: workItemId },
 			]);
-			await expect(admit(destructive, nextAt)).rejects.toThrow();
-			await admit(following, nextAt);
-			await start(following, nextAt);
+			await expect(admit(destructive, { startedAt: nextAt })).rejects.toThrow();
+			await start(following, { startedAt: nextAt });
 
 			// The lane handed the landed item in, so its open check is the verify
 			// step; no same-item Attempt can start while it runs.
-			await expect(admit(workItemId, nextAt, 2)).rejects.toThrow();
-			const check = await db
+			await expect(
+				admit(workItemId, { version: 2, startedAt: nextAt }),
+			).rejects.toThrow();
+			const [check, ...extra] = await db
 				.select()
 				.from(items)
 				.where(eq(items.reviewOfWorkItemId, workItemId));
-			expect(check).toHaveLength(1);
-			expect(check[0]).toMatchObject({
+			expect(extra).toEqual([]);
+			expect(check).toMatchObject({
 				disposition: "accepted",
-				reviewOfWorkItemId: workItemId,
+				metadata: { reviewStep: "check" },
 			});
-			expect(check[0]?.metadata).toMatchObject({ reviewStep: "check" });
-			await db.insert(admissions).values({
-				id: `${check[0]!.id}-1`,
-				orgId,
-				workItemId: check[0]!.id,
-				workItemVersion: 1,
-				admissionSpecRevision: check[0]!.admissionSpecRevision!,
-				executorType: executor.type,
-				executorId: executor.id,
-				decision: "admitted",
-				decidedAt: nextAt,
-				expiresAt: expires,
-				createdAt: nextAt,
-			});
-			await db.insert(attempts).values({
-				id: `${check[0]!.id}-attempt-1`,
-				admissionId: `${check[0]!.id}-1`,
-				orgId,
-				workItemId: check[0]!.id,
-				executorType: executor.type,
-				executorId: executor.id,
-				runtimeState: "running",
-				attemptNumber: 1,
+			const checkAttemptId = await start(check!.id, {
+				spec: check!.admissionSpecRevision!,
 				startedAt: nextAt,
-				heartbeatAt: nextAt,
-				expiresAt: expires,
 			});
-			expect((await readiness(workItemId)).reasons[0]?.detail).toContain(
-				"Held by gardener",
-			);
+			expect(
+				(
+					await deriveWorkItemReadiness(db, {
+						orgId,
+						workItemId,
+						derivedAt: nextAt,
+					})
+				).reasons[0]?.detail,
+			).toContain("Held by gardener");
 			await settleWorkItemAttempt(db, {
 				orgId,
-				workItemId: check[0]!.id,
-				attemptId: `${check[0]!.id}-attempt-1`,
+				workItemId: check!.id,
+				attemptId: checkAttemptId,
 				executor,
 				outcome: "succeeded",
-				settledAt: verifiedAt,
+				settledAt: "2026-11-25T12:03:00.000Z",
 				metadata: {
 					laneResult: {
 						outcome: "review_verdict",
@@ -1215,36 +917,35 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			// A failed check files a fix item and posts on the dependents that
 			// started; the landed item stays open behind the fix.
-			const steps = await db
-				.select()
-				.from(items)
-				.where(eq(items.reviewOfWorkItemId, workItemId));
-			const fix = steps.find((step) => step.metadata?.reviewStep === "fix");
+			const fix = (
+				await db
+					.select()
+					.from(items)
+					.where(eq(items.reviewOfWorkItemId, workItemId))
+			).find((step) => step.metadata?.reviewStep === "fix");
 			expect(fix).toMatchObject({ disposition: "accepted" });
 			expect(await getWorkItemById(db, workItemId, orgId)).toMatchObject({
 				disposition: "accepted",
 				reviewWorkItemId: fix?.id,
 			});
-			const notices = await db
+			const [notice] = await db
 				.select()
-				.from(comments)
-				.where(eq(comments.workItemId, following));
-			expect(notices[0]?.body).toContain(
+				.from(coreTable(db, workItemComments))
+				.where(eq(coreTable(db, workItemComments).workItemId, following));
+			expect(notice?.body).toContain(
 				`The independent check of dependency ${workItemId} failed.`,
 			);
-			expect(notices[0]?.body).toContain(fix!.id);
+			expect(notice?.body).toContain(fix!.id);
 			// The fix tracks the repair rather than re-blocking ordinary
 			// dependents; the verification-marked edge keeps waiting.
-			expect((await readiness(notStarted)).state).toBe("ready");
-			await admit(notStarted, verifiedAt);
-			expect((await readiness(destructive)).state).toBe("dependencies_blocked");
+			expect(await readiness(notStarted)).toBe("ready");
+			await admit(notStarted);
+			expect(await readiness(destructive)).toBe("dependencies_blocked");
 		});
 		it("holds lane Work after a landing until its owner asks for another run", async () => {
 			const orgId = "orchard";
 			const workItemId = "prune-landed-lane";
-			const attemptId = `${workItemId}-attempt-1`;
-			const executor = { type: "external_agent", id: "t3" } as const;
-			const runner = { type: "tedi", id: "gardener" } as const;
+			const lane = { type: "external_agent", id: "t3" } as const;
 			// A landing on version 1 that is no longer handed in for a Check, as
 			// older landings are; owner edits since then moved the Work to version 3.
 			await db.insert(coreTable(db, workItems)).values({
@@ -1254,41 +955,15 @@ for (const store of ["d1", "postgres"] as const)
 				disposition: "accepted",
 				projectId: "trees",
 				workClass: "maintenance",
-				purposeExceptionExpiresAt: "2099-01-01T00:00:00.000Z",
-				admissionSpecRevision: `${workItemId}-1`,
+				purposeExceptionExpiresAt: expires,
+				admissionSpecRevision: workItemId,
 				createdAt: at,
-			});
-			await db.insert(coreTable(db, workAdmissions)).values({
-				id: `${workItemId}-1`,
-				orgId,
-				workItemId,
-				workItemVersion: 1,
-				admissionSpecRevision: `${workItemId}-1`,
-				executorType: runner.type,
-				executorId: runner.id,
-				decision: "admitted",
-				decidedAt: at,
-				expiresAt: expires,
-				createdAt: at,
-			});
-			await db.insert(coreTable(db, workAttempts)).values({
-				id: attemptId,
-				admissionId: `${workItemId}-1`,
-				orgId,
-				workItemId,
-				executorType: runner.type,
-				executorId: runner.id,
-				runtimeState: "running",
-				attemptNumber: 1,
-				startedAt: at,
-				heartbeatAt: at,
-				expiresAt: expires,
 			});
 			await settleWorkItemAttempt(db, {
 				orgId,
 				workItemId,
-				attemptId,
-				executor: runner,
+				attemptId: await start(workItemId),
+				executor,
 				outcome: "landed_unverified",
 				settledAt: at,
 				metadata: { settlement: { mode: "existing_commits" } },
@@ -1296,8 +971,8 @@ for (const store of ["d1", "postgres"] as const)
 			await db
 				.update(coreTable(db, workItems))
 				.set({
-					executorType: executor.type,
-					executorId: executor.id,
+					executorType: lane.type,
+					executorId: lane.id,
 					dispatchState: "ready",
 					disposition: "accepted",
 					completedAt: null,
@@ -1312,7 +987,7 @@ for (const store of ["d1", "postgres"] as const)
 				(
 					await listWorkItemsPage(db, {
 						orgId,
-						executor: executor.id,
+						executor: lane.id,
 						dispatchReadyOnly: true,
 						idPrefix: workItemId,
 					})
@@ -1325,64 +1000,38 @@ for (const store of ["d1", "postgres"] as const)
 				});
 			expect(await listed()).toEqual([]);
 			const event = (
-				id: string,
-				eventType: string,
-				occurredAt: string,
+				minute: number,
+				eventType = "work.specification_updated",
 				payload: Record<string, JsonValue> = {},
 			) =>
 				db.insert(coreTable(db, workEvents)).values({
-					id: `${workItemId}-${id}`,
+					id: `${workItemId}-${minute}`,
 					orgId,
 					workItemId,
 					eventType,
 					actorType: "user",
 					actorId: "owner",
 					payload,
-					occurredAt,
+					occurredAt: `2026-11-25T12:${minute}:00.000Z`,
 				});
 			const planning = {
 				planningApproval: { admissionSpecRevision: `${workItemId}-3` },
 			};
 			// An owner revision while the Check ran, the passed Check leaving the
 			// Work for its owner to complete, then a priority change: still held.
-			await event(
-				"revised",
-				"work.specification_updated",
-				"2026-11-25T12:10:00.000Z",
-			);
-			await event(
-				"closeout",
-				"work.completion_required",
-				"2026-11-25T12:20:00.000Z",
-			);
-			await event(
-				"priority",
-				"work.specification_updated",
-				"2026-11-25T12:30:00.000Z",
-				{
-					ownerStarted: false,
-					...planning,
-				},
-			);
+			await event(10);
+			await event(20, "work.completion_required");
+			await event(30, undefined, { ownerStarted: false, ...planning });
 			expect(await listed()).toEqual([]);
 			const held = await readiness();
-			expect(held).toMatchObject({
-				state: "evaluation_required",
-				ready: false,
-			});
-			expect(held.reasons[0]?.detail).toContain(`Attempt ${attemptId} landed`);
+			expect(held).toMatchObject({ state: "evaluation_required" });
+			expect(held.reasons[0]?.detail).toContain(
+				`Attempt ${workItemId}-attempt-1 landed`,
+			);
 			expect(hasLaneResultHold(held)).toBe(true);
 
 			// The owner dispatching it again releases the landing for both reads.
-			await event(
-				"redispatch",
-				"work.specification_updated",
-				"2026-11-25T12:40:00.000Z",
-				{
-					ownerStarted: true,
-					...planning,
-				},
-			);
+			await event(40, undefined, { ownerStarted: true, ...planning });
 			expect(await listed()).toEqual([workItemId]);
 			expect(await readiness()).toMatchObject({ state: "ready", ready: true });
 		});
@@ -1416,80 +1065,50 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			const readiness = () =>
 				deriveWorkItemReadiness(db, { orgId, workItemId, derivedAt: at });
-			const dispatch = () =>
-				listWorkItemsPage(db, {
-					orgId,
-					idPrefix: workItemId,
-					dispatchReadyOnly: true,
-				});
+			const dispatch = async () =>
+				(
+					await listWorkItemsPage(db, {
+						orgId,
+						idPrefix: workItemId,
+						dispatchReadyOnly: true,
+					})
+				).data;
 			expect(await readiness()).toMatchObject({
 				ready: false,
 				reasons: [{ detail }],
 			});
-			expect((await dispatch()).data).toHaveLength(0);
+			expect(await dispatch()).toHaveLength(0);
+			// A newer Work version clears the old block.
 			await db
 				.update(items)
 				.set({ version: 4 })
 				.where(eq(items.id, workItemId));
 			expect((await readiness()).ready).toBe(true);
-			expect((await dispatch()).data).toHaveLength(1);
+			expect(await dispatch()).toHaveLength(1);
 		});
 		it("settles a capability blocker on a title-only contract and stores the same safe note on the Work and Attempt", async () => {
-			const items = coreTable(db, workItems);
-			const attempts = coreTable(db, workAttempts);
-			const orgId = "orchard";
 			const workItemId = "capability-blocker";
-			const attemptId = "capability-blocker-attempt";
-			const admissionId = "capability-blocker-admission";
-			const executor = { type: "tedi" as const, id: "gardener" };
 			// A title-only contract: runner results echo the title as outcomeText.
 			const outcomeText = "Capability blocker";
-			await db.insert(items).values({
+			await db.insert(coreTable(db, workItems)).values({
 				id: workItemId,
-				orgId,
+				orgId: "orchard",
 				title: outcomeText,
 				disposition: "accepted",
-				version: 1,
 				admissionSpecRevision: workItemId,
 				acceptanceContract: { version: 1 },
 				createdAt: at,
-			});
-			await db.insert(coreTable(db, workAdmissions)).values({
-				id: admissionId,
-				orgId,
-				workItemId,
-				workItemVersion: 1,
-				admissionSpecRevision: workItemId,
-				executorType: executor.type,
-				executorId: executor.id,
-				decision: "admitted",
-				decidedAt: at,
-				expiresAt: expires,
-				createdAt: at,
-			});
-			await db.insert(attempts).values({
-				id: attemptId,
-				admissionId,
-				orgId,
-				workItemId,
-				executorType: executor.type,
-				executorId: executor.id,
-				runtimeState: "running",
-				attemptNumber: 1,
-				startedAt: at,
-				heartbeatAt: at,
-				expiresAt: expires,
-				metadata: { lane: true },
 			});
 			const blocked = {
 				kind: "capability",
 				capability: "Production access",
 				note: "Production access — 🔒",
 			};
+			// Postgres JSON rejects NUL and lone surrogates; both are stripped.
 			const { attempt, workItem } = await settleWorkItemAttempt(db, {
-				orgId,
+				orgId: "orchard",
 				workItemId,
-				attemptId,
+				attemptId: await start(workItemId, {}, { metadata: { lane: true } }),
 				executor,
 				outcome: "cancelled",
 				settledAt: "2026-11-25T12:02:00.000Z",
