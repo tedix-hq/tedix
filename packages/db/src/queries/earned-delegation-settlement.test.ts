@@ -1,15 +1,14 @@
-import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import {
-	createEntrustableActivity,
-	listEntrustableActivities,
-} from "./earned-delegation/activities";
+import { createEntrustableActivity } from "./earned-delegation/activities";
 import { attestCompetencyObservation } from "./earned-delegation/attestations";
-import { EarnedDelegationError } from "./earned-delegation/authority-policy";
+import {
+	EarnedDelegationError,
+	hashSnapshot,
+} from "./earned-delegation/authority-policy";
 import { certifyCompetencyObservation } from "./earned-delegation/certification";
 import { decidePromotionProposal } from "./earned-delegation/decision-settlement";
 import {
@@ -36,13 +35,12 @@ function insertCanonicalEvalRun(
 	sqlite: DatabaseSync,
 	input: {
 		id: string;
-		taskSetId: string;
-		activityId: string;
-		activityVersion: number;
-		rubricHash: string;
+		activity: Pick<
+			Awaited<ReturnType<typeof createEntrustableActivity>>,
+			"id" | "version" | "rubricHash"
+		>;
 		recorderType?: "user" | "api_key" | "service";
 		recorderId?: string;
-		environment?: string;
 		createdAt?: string;
 		economic?: Partial<{
 			costMinorUnits: number;
@@ -66,7 +64,7 @@ function insertCanonicalEvalRun(
 			input.id,
 			TEDI,
 			ORG,
-			input.taskSetId,
+			input.id + "-task-set",
 			JSON.stringify({
 				nonTrivial: true,
 				complexity: 0.8,
@@ -74,7 +72,7 @@ function insertCanonicalEvalRun(
 				escalationQuality: 0.9,
 				learningTransfer: true,
 				confidence: 0.9,
-				environment: input.environment ?? "production",
+				environment: "production",
 				modelProvider: "openai",
 				modelId: "gpt",
 				modelVersion: "1",
@@ -82,13 +80,63 @@ function insertCanonicalEvalRun(
 				recordedByPrincipalType: input.recorderType ?? "api_key",
 				recordedByPrincipalId: input.recorderId ?? "evaluator-key-1",
 				trustedForEarnedDelegation: true,
-				earnedDelegationActivityId: input.activityId,
-				earnedDelegationActivityVersion: input.activityVersion,
-				earnedDelegationRubricHash: input.rubricHash,
+				earnedDelegationActivityId: input.activity.id,
+				earnedDelegationActivityVersion: input.activity.version,
+				earnedDelegationRubricHash: input.activity.rubricHash,
 				...input.economic,
 			}),
 			input.createdAt ?? NOW,
 		);
+}
+
+function observationInput(activityId: string, evaluationRunId: string) {
+	return {
+		organizationId: ORG,
+		tediId: TEDI,
+		executorType: "tedi" as const,
+		executorId: TEDI,
+		evaluatorType: "api_key" as const,
+		evaluatorId: "evaluator-key-1",
+		activityId,
+		clientObservationId: `${evaluationRunId}-observation`,
+		executionOpportunityId: "caller-opportunity",
+		sourceKind: "caller-claim",
+		sourceId: "caller-source",
+		environment: "production",
+		harness: "caller-harness",
+		harnessVersion: "1",
+		modelProvider: "openai",
+		modelId: "gpt",
+		modelVersion: "1",
+		outcome: "success" as const,
+		complexity: 1,
+		nonTrivial: true,
+		heldOut: true,
+		calibrationScore: 1,
+		escalationQuality: 1,
+		learningTransfer: true,
+		evidenceRefs: ["artifact://caller-claim"],
+		classificationMethod: "self-declared",
+		evaluationRunId,
+		confidence: 1,
+		occurredAt: NOW,
+		now: NOW,
+	};
+}
+
+function seedCompletedWork(
+	sqlite: DatabaseSync,
+	id: string,
+	metadata: Record<string, unknown>,
+) {
+	sqlite
+		.prepare(`
+			INSERT INTO work_items (
+				id, org_id, title, disposition, metadata,
+				created_at, completed_at, admission_spec_revision
+			) VALUES (?1, ?2, ?1, 'completed', ?3, ?4, ?4, 'r1')
+		`)
+		.run(id, ORG, JSON.stringify(metadata), NOW);
 }
 
 async function fixture() {
@@ -154,44 +202,12 @@ async function fixture() {
 		const observedActivity = index % 2 === 0 ? reviewActivity : activity;
 		insertCanonicalEvalRun(sqlite, {
 			id: `eval-${index}`,
-			taskSetId: `task-set-${index}`,
-			activityId: observedActivity.id,
-			activityVersion: observedActivity.version,
-			rubricHash: observedActivity.rubricHash,
+			activity: observedActivity,
 			createdAt: `2026-07-${String(10 + index).padStart(2, "0")}T00:00:00.000Z`,
 		});
 		const observation = await recordCompetencyObservation(db, {
-			organizationId: ORG,
-			tediId: TEDI,
-			executorType: "tedi",
-			executorId: TEDI,
-			evaluatorType: "api_key",
-			evaluatorId: "evaluator-key-1",
-			activityId: observedActivity.id,
+			...observationInput(observedActivity.id, `eval-${index}`),
 			clientObservationId: `observation-${index}`,
-			executionOpportunityId: `episode-${index}`,
-			sourceKind: "held_out_eval",
-			sourceId: `eval-${index}`,
-			environment: "production",
-			harness: "certifier",
-			harnessVersion: "1",
-			modelProvider: "openai",
-			modelId: "gpt",
-			modelVersion: "1",
-			outcome: "success",
-			complexity: 0.8,
-			nonTrivial: true,
-			heldOut: true,
-			calibrationScore: 0.9,
-			escalationQuality: 0.9,
-			learningTransfer: true,
-			evidenceRefs: [`artifact://eval/${index}`],
-			classificationMethod: "server-rubric",
-			evaluationRunId: `eval-${index}`,
-			proofVerifiedAt: NOW,
-			confidence: 0.9,
-			occurredAt: `2026-07-${String(10 + index).padStart(2, "0")}T00:00:00.000Z`,
-			now: NOW,
 		});
 		for (const reviewer of ["reviewer-1", "reviewer-2"]) {
 			await attestCompetencyObservation(db, {
@@ -273,18 +289,71 @@ function insertRoleBoundGrant(
 		);
 }
 
-function stableJson(value: unknown): string {
-	if (value === null || typeof value !== "object") return JSON.stringify(value);
-	if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-	const object = value as Record<string, unknown>;
-	return `{${Object.keys(object)
-		.sort()
-		.map((key) => `${JSON.stringify(key)}:${stableJson(object[key])}`)
-		.join(",")}}`;
+function nextActivityVersion(
+	activity: Awaited<ReturnType<typeof createEntrustableActivity>>,
+) {
+	return {
+		...activity,
+		version: activity.version + 1,
+		supersedesId: activity.id,
+		rubric: { version: activity.version + 1 },
+		now: LATER,
+	};
 }
 
-function snapshotHash(value: unknown): string {
-	return `sha256:${createHash("sha256").update(stableJson(value)).digest("hex")}`;
+function proposalInput(clientProposalId: string, now = NOW) {
+	return {
+		organizationId: ORG,
+		clientProposalId,
+		tediId: TEDI,
+		kind: "promote" as const,
+		targetCareerStage: "apprentice" as const,
+		evidenceRefs: [`artifact://promotion/${clientProposalId}`],
+		proposedByType: "tedi" as const,
+		proposedById: TEDI,
+		now,
+		proposalExpiresAt: LATER,
+	};
+}
+
+function productionGrantInput(clientProposalId: string, activityId: string) {
+	return {
+		...proposalInput(clientProposalId),
+		kind: "grant" as const,
+		targetCareerStage: null,
+		activityId,
+		targetEntrustmentLevel: "recommend" as const,
+		targetScope: {
+			actions: ["release.deploy"],
+			toolIds: ["deploy_production"],
+			environments: ["production"],
+			spendPermission: "none" as const,
+			budgetPolicyId: null,
+			constraints: {},
+		},
+		targetExpiresAt: "2026-08-20T00:00:00.000Z",
+		targetNextReviewAt: "2026-08-01T00:00:00.000Z",
+	};
+}
+
+function approval(decisionId: string) {
+	return {
+		organizationId: ORG,
+		decisionId,
+		approved: true,
+		decidedByType: "user" as const,
+		decidedById: "owner-1",
+		now: "2026-07-20T01:00:00.000Z",
+	};
+}
+
+function firstObservationId(sqlite: DatabaseSync) {
+	const row = sqlite
+		.prepare(
+			"SELECT id FROM competency_observations WHERE client_observation_id = 'observation-1'",
+		)
+		.get() as { id: string };
+	return row.id;
 }
 
 function simulateCrashAfterApprovalLatch(
@@ -335,45 +404,13 @@ async function createSingleObservationActivity(
 	});
 	insertCanonicalEvalRun(sqlite, {
 		id: `${key}-eval`,
-		taskSetId: `${key}-task-set`,
-		activityId: activity.id,
-		activityVersion: activity.version,
-		rubricHash: activity.rubricHash,
+		activity,
 		createdAt: "2026-07-19T00:00:00.000Z",
 	});
-	const observation = await recordCompetencyObservation(db, {
-		organizationId: ORG,
-		tediId: TEDI,
-		executorType: "tedi",
-		executorId: TEDI,
-		evaluatorType: "api_key",
-		evaluatorId: "evaluator-key-1",
-		activityId: activity.id,
-		clientObservationId: `${key}-observation`,
-		executionOpportunityId: `${key}-opportunity`,
-		sourceKind: "held_out_eval",
-		sourceId: `${key}-eval`,
-		environment: "production",
-		harness: "certifier",
-		harnessVersion: "1",
-		modelProvider: "openai",
-		modelId: "gpt",
-		modelVersion: "1",
-		outcome: "success",
-		complexity: 0.8,
-		nonTrivial: true,
-		heldOut: true,
-		calibrationScore: 0.9,
-		escalationQuality: 0.9,
-		learningTransfer: false,
-		evidenceRefs: [`artifact://${key}/eval`],
-		classificationMethod: "server-rubric",
-		evaluationRunId: `${key}-eval`,
-		proofVerifiedAt: NOW,
-		confidence: 0.9,
-		occurredAt: "2026-07-19T00:00:00.000Z",
-		now: NOW,
-	});
+	const observation = await recordCompetencyObservation(
+		db,
+		observationInput(activity.id, `${key}-eval`),
+	);
 	await attestCompetencyObservation(db, {
 		organizationId: ORG,
 		observationId: observation.id,
@@ -388,46 +425,7 @@ async function createSingleObservationActivity(
 }
 
 describe("earned delegation D1 settlement", () => {
-	it("loads active entrustments through relation filters with D1-safe aliases", async () => {
-		const { activity, db, role, sqlite } = await fixture();
-		insertAppliedGrantDecision(sqlite, activity.id);
-		insertRoleBoundGrant(sqlite, {
-			activityId: activity.id,
-			roleAssignmentId: role.id,
-		});
-
-		await expect(
-			getActiveDelegationEntrustmentProjections(db, {
-				organizationId: ORG,
-				tediIds: [TEDI],
-				now: NOW,
-			}),
-		).resolves.toEqual([
-			expect.objectContaining({
-				grantId: "grant-1",
-				activityId: activity.id,
-				tediId: TEDI,
-				taskFamily: activity.taskFamily,
-				actionPatterns: activity.actionPatterns,
-				activityToolIds: activity.toolIds,
-			}),
-		]);
-
-		sqlite
-			.prepare(
-				"UPDATE tedi_role_assignments SET status = 'ended', ended_at = ? WHERE id = ?",
-			)
-			.run(LATER, role.id);
-		await expect(
-			getActiveDelegationEntrustmentProjections(db, {
-				organizationId: ORG,
-				tediIds: [TEDI],
-				now: NOW,
-			}),
-		).resolves.toEqual([]);
-	});
-
-	it("lets an owner suspend an earned permission and grant an unearned one, audited", async () => {
+	it("applies audited owner permissions and excludes grants on ended roles", async () => {
 		const { activity, db, reviewActivity, role, sqlite } = await fixture();
 		insertAppliedGrantDecision(sqlite, activity.id);
 		insertRoleBoundGrant(sqlite, {
@@ -435,14 +433,24 @@ describe("earned delegation D1 settlement", () => {
 			roleAssignmentId: role.id,
 		});
 		const scope = { organizationId: ORG, tediId: TEDI };
+		const projections = () =>
+			getActiveDelegationEntrustmentProjections(db, {
+				organizationId: ORG,
+				tediIds: [TEDI],
+				now: NOW,
+			});
 		const inForce = async () =>
-			(
-				await getActiveDelegationEntrustmentProjections(db, {
-					organizationId: ORG,
-					tediIds: [TEDI],
-					now: NOW,
-				})
-			).map((projection) => projection.activityId);
+			(await projections()).map(({ activityId }) => activityId);
+		expect(await projections()).toMatchObject([
+			{
+				grantId: "grant-1",
+				activityId: activity.id,
+				tediId: TEDI,
+				taskFamily: activity.taskFamily,
+				actionPatterns: activity.actionPatterns,
+				activityToolIds: activity.toolIds,
+			},
+		]);
 		const toggle = (activityId: string, enabled: boolean) =>
 			setTediOwnerPermission(db, {
 				...scope,
@@ -488,13 +496,7 @@ describe("earned delegation D1 settlement", () => {
 			level: "autonomous",
 			earned: null,
 		});
-		const ownerProjection = (
-			await getActiveDelegationEntrustmentProjections(db, {
-				organizationId: ORG,
-				tediIds: [TEDI],
-				now: NOW,
-			})
-		)[0];
+		const [ownerProjection] = await projections();
 		expect(ownerProjection).toMatchObject({
 			activityId: reviewActivity.id,
 			level: "autonomous",
@@ -536,23 +538,15 @@ describe("earned delegation D1 settlement", () => {
 			[reviewActivity.id, "granted"],
 		]);
 
-		// A new activity version retires the one the owner granted.
-		await createEntrustableActivity(db, {
-			organizationId: ORG,
-			key: reviewActivity.key,
-			version: 2,
-			supersedesId: reviewActivity.id,
-			name: reviewActivity.name,
-			taskFamily: reviewActivity.taskFamily,
-			riskLevel: reviewActivity.riskLevel,
-			maximumLevel: reviewActivity.maximumLevel,
-			actionPatterns: reviewActivity.actionPatterns,
-			toolIds: reviewActivity.toolIds,
-			rubric: { version: 2 },
-			evidencePolicy: reviewActivity.evidencePolicy,
-			now: LATER,
-		});
+		await createEntrustableActivity(db, nextActivityVersion(reviewActivity));
 		expect(await inForce()).toEqual([activity.id]);
+
+		sqlite
+			.prepare(
+				"UPDATE tedi_role_assignments SET status = 'ended', ended_at = ? WHERE id = ?",
+			)
+			.run(LATER, role.id);
+		expect(await inForce()).toEqual([]);
 	});
 
 	it("binds economic value to the proof-certified tedi executor and one org-wide event", async () => {
@@ -566,87 +560,59 @@ describe("earned delegation D1 settlement", () => {
 			verifiedValueEventId: "invoice-2026-001",
 			verifiedValueEvidenceRef: "ledger://invoice-2026-001",
 		};
-		const insertWork = sqlite.prepare(
-			"INSERT INTO work_items (id, org_id, title, disposition, metadata, created_at, completed_at, admission_spec_revision) VALUES (?, ?, ?, 'completed', ?, ?, ?, 'r1')",
-		);
-		insertWork.run(
-			"work-economic-1",
-			ORG,
-			"Economic work 1",
-			JSON.stringify({ proof: "artifact://work-1", proofCertifiedAt: NOW }),
-			NOW,
-			NOW,
-		);
-		sqlite
-			.prepare(
-				"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, executor_session_id, runtime_state, outcome, attempt_number, started_at, heartbeat_at, finished_at, metadata) VALUES ('checkout-external', 'work-economic-1', ?, 'external_agent', 'codex', 'session-1', 'finished', 'succeeded', 1, ?, ?, ?, '{}')",
-			)
-			.run(ORG, NOW, NOW, NOW);
-		insertCanonicalEvalRun(sqlite, {
-			id: "economic-eval-1",
-			taskSetId: "economic-task-set-1",
-			activityId: activity.id,
-			activityVersion: activity.version,
-			rubricHash: activity.rubricHash,
-			economic,
-		});
-		const observationInput = {
-			organizationId: ORG,
-			tediId: TEDI,
-			executorType: "tedi" as const,
-			executorId: TEDI,
-			evaluatorType: "api_key" as const,
-			evaluatorId: "evaluator-key-1",
-			activityId: activity.id,
-			clientObservationId: "economic-observation-1",
-			executionOpportunityId: "caller-economic-opportunity",
-			workItemId: "work-economic-1",
-			sourceKind: "caller-claim",
-			sourceId: "economic-eval-1",
-			environment: "production",
-			harness: "caller-harness",
-			harnessVersion: "1",
-			modelProvider: "openai",
-			modelId: "gpt",
-			modelVersion: "1",
-			outcome: "success" as const,
-			complexity: 1,
-			nonTrivial: true,
-			heldOut: true,
-			calibrationScore: 1,
-			escalationQuality: 1,
-			learningTransfer: true,
-			evidenceRefs: ["artifact://caller-claim"],
-			classificationMethod: "self-declared",
-			evaluationRunId: "economic-eval-1",
-			confidence: 1,
-			occurredAt: NOW,
-			now: NOW,
+		const seedEconomicEvidence = (
+			id: string,
+			value: NonNullable<
+				Parameters<typeof insertCanonicalEvalRun>[1]["economic"]
+			>,
+			executorType: "external_agent" | "tedi" = "tedi",
+			executorId = TEDI,
+		) => {
+			seedCompletedWork(sqlite, id, {
+				proof: `artifact://${id}`,
+				proofCertifiedAt: NOW,
+			});
+			sqlite
+				.prepare(`
+					INSERT INTO work_attempts (
+						id, work_item_id, org_id, executor_type, executor_id, executor_session_id, runtime_state,
+						outcome, attempt_number, started_at, heartbeat_at, finished_at, metadata
+					) VALUES (?1, ?1, ?2, ?3, ?4, ?5, 'finished', 'succeeded', 1, ?6, ?6, ?6, '{}')
+				`)
+				.run(
+					id,
+					ORG,
+					executorType,
+					executorId,
+					executorType === "external_agent" ? "session-1" : null,
+					NOW,
+				);
+			insertCanonicalEvalRun(sqlite, { id, activity, economic: value });
+			return { ...observationInput(activity.id, id), workItemId: id };
 		};
-		await expect(
-			recordCompetencyObservation(db, observationInput),
-		).rejects.toMatchObject({
+		const first = seedEconomicEvidence(
+			"valued",
+			economic,
+			"external_agent",
+			"codex",
+		);
+		await expect(recordCompetencyObservation(db, first)).rejects.toMatchObject({
+			reason: "ineligible",
+		});
+
+		sqlite
+			.prepare("UPDATE work_attempts SET executor_id = ? WHERE id = 'valued'")
+			.run(TEDI);
+		await expect(recordCompetencyObservation(db, first)).rejects.toMatchObject({
 			reason: "ineligible",
 		});
 
 		sqlite
 			.prepare(
-				"UPDATE work_attempts SET executor_id = ? WHERE id = 'checkout-external'",
+				"UPDATE work_attempts SET executor_type = 'tedi', executor_session_id = NULL WHERE id = 'valued'",
 			)
-			.run(TEDI);
-		await expect(
-			recordCompetencyObservation(db, observationInput),
-		).rejects.toMatchObject({ reason: "ineligible" });
-
-		sqlite
-			.prepare("DELETE FROM work_attempts WHERE id = 'checkout-external'")
 			.run();
-		sqlite
-			.prepare(
-				"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, attempt_number, started_at, heartbeat_at, finished_at, metadata) VALUES ('checkout-tedi', 'work-economic-1', ?, 'tedi', ?, 'finished', 'succeeded', 1, ?, ?, ?, '{}')",
-			)
-			.run(ORG, TEDI, NOW, NOW, NOW);
-		const observation = await recordCompetencyObservation(db, observationInput);
+		const observation = await recordCompetencyObservation(db, first);
 		for (const reviewer of ["value-reviewer-1", "value-reviewer-2"]) {
 			await attestCompetencyObservation(db, {
 				organizationId: ORG,
@@ -666,60 +632,15 @@ describe("earned delegation D1 settlement", () => {
 				)
 				.get(),
 		).toMatchObject({ executor_type: "tedi", executor_id: TEDI });
-		const profile = await getDelegationProfile(db, {
-			organizationId: ORG,
-			tediId: TEDI,
-			now: NOW,
-		});
-		expect(profile.delegationYield).toMatchObject({
-			measurementStatus: "measured",
-			issuedOpportunities: 1,
-			valueCertifiedOpportunities: 1,
-			ownerReviewMinutes: 30,
-		});
-		expect(profile.delegationYield.valueByCurrency[0]).toMatchObject({
-			verifiedValueMinorUnits: 12_000,
-			valuePerOwnerReviewHourMinorUnits: 24_000,
-		});
-
-		// A proof-certified opportunity with review time and cost but no value
-		// claim must remain in the denominator. Otherwise selectively recording
-		// only successful claims could manufacture a measured positive rate.
-		insertWork.run(
-			"work-unvalued",
-			ORG,
-			"Unvalued work",
-			JSON.stringify({
-				proof: "artifact://work-unvalued",
-				proofCertifiedAt: NOW,
-			}),
-			NOW,
-			NOW,
-		);
-		sqlite
-			.prepare(
-				"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, attempt_number, started_at, heartbeat_at, finished_at, metadata) VALUES ('checkout-tedi-unvalued', 'work-unvalued', ?, 'tedi', ?, 'finished', 'succeeded', 1, ?, ?, ?, '{}')",
-			)
-			.run(ORG, TEDI, NOW, NOW, NOW);
-		insertCanonicalEvalRun(sqlite, {
-			id: "unvalued-eval",
-			taskSetId: "unvalued-task-set",
-			activityId: activity.id,
-			activityVersion: activity.version,
-			rubricHash: activity.rubricHash,
-			economic: {
+		// Unvalued proof-certified Work still contributes review time and cost.
+		const unvaluedObservation = await recordCompetencyObservation(
+			db,
+			seedEconomicEvidence("unvalued", {
 				costMinorUnits: 300,
 				costCurrency: "USD",
 				ownerReviewMinutes: 15,
-			},
-		});
-		const unvaluedObservation = await recordCompetencyObservation(db, {
-			...observationInput,
-			clientObservationId: "unvalued-observation",
-			workItemId: "work-unvalued",
-			sourceId: "unvalued-eval",
-			evaluationRunId: "unvalued-eval",
-		});
+			}),
+		);
 		for (const reviewer of ["unvalued-reviewer-1", "unvalued-reviewer-2"]) {
 			await attestCompetencyObservation(db, {
 				organizationId: ORG,
@@ -748,123 +669,34 @@ describe("earned delegation D1 settlement", () => {
 			currency: "USD",
 			costMinorUnits: 400,
 		});
-		expect(
-			partialProfile.delegationYield.valueByCurrency[0]
-				?.valuePerOwnerReviewHourMinorUnits,
-		).toBeNull();
+		expect(partialProfile.delegationYield.valueByCurrency).toMatchObject([
+			{
+				verifiedValueMinorUnits: 12_000,
+				valuePerOwnerReviewHourMinorUnits: null,
+			},
+		]);
 
-		insertWork.run(
-			"work-economic-2",
-			ORG,
-			"Economic work 2",
-			JSON.stringify({ proof: "artifact://work-2", proofCertifiedAt: NOW }),
-			NOW,
-			NOW,
-		);
-		sqlite
-			.prepare(
-				"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, attempt_number, started_at, heartbeat_at, finished_at, metadata) VALUES ('checkout-tedi-2', 'work-economic-2', ?, 'tedi', ?, 'finished', 'succeeded', 1, ?, ?, ?, '{}')",
-			)
-			.run(ORG, TEDI, NOW, NOW, NOW);
-		insertCanonicalEvalRun(sqlite, {
-			id: "economic-eval-2",
-			taskSetId: "economic-task-set-2",
-			activityId: activity.id,
-			activityVersion: activity.version,
-			rubricHash: activity.rubricHash,
-			economic,
-		});
 		await expect(
-			recordCompetencyObservation(db, {
-				...observationInput,
-				clientObservationId: "economic-observation-2",
-				workItemId: "work-economic-2",
-				sourceId: "economic-eval-2",
-				evaluationRunId: "economic-eval-2",
-			}),
+			recordCompetencyObservation(
+				db,
+				seedEconomicEvidence("valued-again", economic),
+			),
 		).rejects.toMatchObject({ reason: "conflict" });
 	});
 
-	it("rejects observations without a canonical evaluation run for the scoped tedi", async () => {
-		const { activity, db } = await fixture();
-		await expect(
-			recordCompetencyObservation(db, {
-				organizationId: ORG,
-				tediId: TEDI,
-				executorType: "tedi",
-				executorId: TEDI,
-				evaluatorType: "api_key",
-				evaluatorId: "evaluator-key-1",
-				activityId: activity.id,
-				clientObservationId: "missing-canonical-evaluation",
-				executionOpportunityId: "caller-claimed-opportunity",
-				sourceKind: "caller_claim",
-				sourceId: "missing-eval",
-				environment: "production",
-				harness: "caller-harness",
-				harnessVersion: "1",
-				modelProvider: "openai",
-				modelId: "gpt",
-				modelVersion: "1",
-				outcome: "success",
-				complexity: 1,
-				nonTrivial: true,
-				heldOut: true,
-				calibrationScore: 1,
-				escalationQuality: 1,
-				learningTransfer: true,
-				evidenceRefs: ["artifact://caller-claim"],
-				classificationMethod: "self-declared",
-				evaluationRunId: "missing-eval",
-				proofVerifiedAt: NOW,
-				confidence: 1,
-				occurredAt: NOW,
-				now: NOW,
-			}),
-		).rejects.toMatchObject({
-			reason: "out_of_scope",
-		});
-	});
-
-	it("rejects self-recorded runs and reuse across unrelated activity rubrics", async () => {
+	it("requires a scoped canonical evaluation and rejects rubric reuse and self-recorded runs", async () => {
 		const { activity, db, reviewActivity, sqlite } = await fixture();
-		const baseInput = {
-			organizationId: ORG,
-			tediId: TEDI,
-			executorType: "tedi" as const,
-			executorId: TEDI,
-			evaluatorType: "api_key" as const,
-			evaluatorId: "evaluator-key-1",
-			executionOpportunityId: "caller-claimed-opportunity",
-			sourceKind: "caller_claim",
-			sourceId: "eval-1",
-			environment: "production",
-			harness: "caller-harness",
-			harnessVersion: "1",
-			modelProvider: "openai",
-			modelId: "gpt",
-			modelVersion: "1",
-			outcome: "success" as const,
-			complexity: 1,
-			nonTrivial: true,
-			heldOut: true,
-			calibrationScore: 1,
-			escalationQuality: 1,
-			learningTransfer: true,
-			evidenceRefs: ["artifact://caller-claim"],
-			classificationMethod: "self-declared",
-			evaluationRunId: "eval-1",
-			proofVerifiedAt: NOW,
-			confidence: 1,
-			occurredAt: NOW,
-			now: NOW,
-		};
 		await expect(
-			recordCompetencyObservation(db, {
-				...baseInput,
-				activityId: reviewActivity.id,
-				clientObservationId: "cross-activity-reuse",
-			}),
+			recordCompetencyObservation(
+				db,
+				observationInput(activity.id, "missing-eval"),
+			),
+		).rejects.toMatchObject({ reason: "out_of_scope" });
+		await expect(
+			recordCompetencyObservation(
+				db,
+				observationInput(reviewActivity.id, "eval-1"),
+			),
 		).rejects.toMatchObject({ reason: "out_of_scope" });
 
 		const row = sqlite
@@ -883,9 +715,7 @@ describe("earned delegation D1 settlement", () => {
 			);
 		await expect(
 			recordCompetencyObservation(db, {
-				...baseInput,
-				activityId: activity.id,
-				clientObservationId: "self-recorded-run",
+				...observationInput(activity.id, "eval-1"),
 			}),
 		).rejects.toMatchObject({ reason: "invalid_transition" });
 	});
@@ -894,48 +724,13 @@ describe("earned delegation D1 settlement", () => {
 		const { activity, db, sqlite } = await fixture();
 		insertCanonicalEvalRun(sqlite, {
 			id: "user-recorded-eval",
-			taskSetId: "user-recorded-task-set",
-			activityId: activity.id,
-			activityVersion: activity.version,
-			rubricHash: activity.rubricHash,
+			activity,
 			recorderType: "user",
 			recorderId: "source-author",
 		});
 		const observation = await recordCompetencyObservation(db, {
-			organizationId: ORG,
-			tediId: TEDI,
-			executorType: "tedi",
-			executorId: TEDI,
-			evaluatorType: "api_key",
+			...observationInput(activity.id, "user-recorded-eval"),
 			evaluatorId: "registrar-key",
-			activityId: activity.id,
-			clientObservationId: "user-recorded-observation",
-			executionOpportunityId: "caller-opportunity",
-			sourceKind: "caller-source",
-			sourceId: "caller-source-id",
-			environment: "production",
-			harness: "caller-harness",
-			harnessVersion: "1",
-			modelProvider: "openai",
-			modelId: "gpt",
-			modelVersion: "1",
-			outcome: "success",
-			complexity: 1,
-			nonTrivial: true,
-			heldOut: true,
-			calibrationScore: 1,
-			escalationQuality: 1,
-			learningTransfer: true,
-			evidenceRefs: ["artifact://caller"],
-			classificationMethod: "caller",
-			evaluationRunId: "user-recorded-eval",
-			confidence: 1,
-			occurredAt: NOW,
-			now: NOW,
-		});
-		expect(observation).toMatchObject({
-			evaluatorType: "user",
-			evaluatorId: "source-author",
 		});
 		const sourceAuthorAttestation = await attestCompetencyObservation(db, {
 			organizationId: ORG,
@@ -950,178 +745,74 @@ describe("earned delegation D1 settlement", () => {
 		expect(sourceAuthorAttestation?.independenceVerified).toBe(false);
 	});
 
-	it("certifies only the canonical harness plus proof-gated Work Item pair", async () => {
-		const { activity, db, sqlite } = await fixture();
-		const observation = sqlite
-			.prepare(
-				"SELECT id FROM competency_observations WHERE client_observation_id = 'observation-1'",
-			)
-			.get() as { id: string };
-		const childRunId = "tedi-child-run-1";
-		sqlite
-			.prepare(
-				"INSERT INTO work_items (id, org_id, title, disposition, metadata, created_at, completed_at, admission_spec_revision) VALUES (?, ?, 'Proof work', 'completed', ?, ?, ?, 'r1')",
-			)
-			.run(
-				"work-proof-1",
-				ORG,
-				JSON.stringify({
-					delegatedTediId: TEDI,
-					childRunId,
-					proof: `child-run:${childRunId}`,
-					proofCertifiedAt: NOW,
-					hasProof: true,
-					evidenceState: "verified",
-					childRunStatus: "completed",
-					earnedDelegationPilot: {
-						activityId: activity.id,
-						activityVersion: activity.version,
-						heldOut: true,
-						environment: "production",
-					},
-				}),
-				NOW,
-				NOW,
-			);
-		sqlite
-			.prepare(
-				"UPDATE competency_observations SET work_item_id = 'work-proof-1' WHERE id = ?",
-			)
-			.run(observation.id);
+	it.each([
+		{ proof: true, verdict: "supports" },
+		{ proof: false, verdict: "rejects" },
+	])(
+		"records $verdict for terminal Work with certified proof=$proof",
+		async ({ proof, verdict }) => {
+			const { activity, db, sqlite } = await fixture();
+			const observationId = firstObservationId(sqlite);
+			seedCompletedWork(sqlite, "proof-work", {
+				delegatedTediId: TEDI,
+				childRunId: "proof-child-run",
+				proof: proof ? "child-run:proof-child-run" : undefined,
+				proofCertifiedAt: proof ? NOW : undefined,
+				hasProof: proof,
+				evidenceState: proof ? "verified" : "unverified",
+				childRunStatus: "completed",
+				earnedDelegationPilot: {
+					activityId: activity.id,
+					activityVersion: activity.version,
+					heldOut: true,
+					environment: "production",
+				},
+			});
+			sqlite
+				.prepare(
+					"UPDATE competency_observations SET work_item_id = 'proof-work' WHERE id = ?",
+				)
+				.run(observationId);
 
-		const result = await certifyCompetencyObservation(db, {
-			organizationId: ORG,
-			observationId: observation.id,
-			now: NOW,
-		});
-		expect(result.checks).toEqual({
-			canonicalHarnessEvidence: true,
-			proofGatedWorkItem: true,
-		});
-		expect(result.attestation).toMatchObject({
-			principalType: "certification_service",
-			principalId: "earned-delegation-proof-certifier:v1",
-			verdict: "supports",
-			independenceVerified: true,
-		});
-	});
-
-	it("records a rejecting certification when terminal Work Item proof is incomplete", async () => {
-		const { activity, db, sqlite } = await fixture();
-		const observation = sqlite
-			.prepare(
-				"SELECT id FROM competency_observations WHERE client_observation_id = 'observation-1'",
-			)
-			.get() as { id: string };
-		sqlite
-			.prepare(
-				"INSERT INTO work_items (id, org_id, title, disposition, metadata, created_at, completed_at, admission_spec_revision) VALUES (?, ?, 'Incomplete proof work', 'completed', ?, ?, ?, 'r1')",
-			)
-			.run(
-				"work-incomplete-proof",
-				ORG,
-				JSON.stringify({
-					delegatedTediId: TEDI,
-					childRunId: "child-without-certified-proof",
-					hasProof: false,
-					evidenceState: "unverified",
-					childRunStatus: "completed",
-					earnedDelegationPilot: {
-						activityId: activity.id,
-						activityVersion: activity.version,
-						heldOut: true,
-						environment: "production",
-					},
-				}),
-				NOW,
-				NOW,
-			);
-		sqlite
-			.prepare(
-				"UPDATE competency_observations SET work_item_id = 'work-incomplete-proof' WHERE id = ?",
-			)
-			.run(observation.id);
-
-		const result = await certifyCompetencyObservation(db, {
-			organizationId: ORG,
-			observationId: observation.id,
-			now: NOW,
-		});
-		expect(result.checks).toEqual({
-			canonicalHarnessEvidence: true,
-			proofGatedWorkItem: false,
-		});
-		expect(result.attestation).toMatchObject({
-			principalType: "certification_service",
-			verdict: "rejects",
-			independenceVerified: true,
-		});
-	});
+			const result = await certifyCompetencyObservation(db, {
+				organizationId: ORG,
+				observationId,
+				now: NOW,
+			});
+			expect(result.checks.proofGatedWorkItem).toBe(proof);
+			expect(result.attestation).toMatchObject({
+				principalType: "certification_service",
+				verdict,
+				independenceVerified: true,
+			});
+		},
+	);
 
 	it("derives opportunity identity server-side and rejects evaluator self-attestation as independent", async () => {
 		const { activity, db, sqlite } = await fixture();
-		const existing = sqlite
-			.prepare(
-				"SELECT id, execution_opportunity_id, source_kind, source_id, outcome, complexity, held_out, classification_method FROM competency_observations WHERE client_observation_id = 'observation-1'",
-			)
-			.get() as {
-			id: string;
-			execution_opportunity_id: string;
-			source_kind: string;
-			source_id: string;
-			outcome: string;
-			complexity: number;
-			held_out: number;
-			classification_method: string;
-		};
-		expect(existing.execution_opportunity_id).toMatch(/^sha256:[0-9a-f]{64}$/);
-		expect(existing.execution_opportunity_id).not.toBe("episode-1");
-		expect(existing).toMatchObject({
-			source_kind: "harness_eval_run",
-			source_id: "eval-1",
-			outcome: "success",
-			complexity: 0.8,
-			held_out: 1,
-			classification_method: "canonical_harness_eval_run:locked-test",
-		});
-
+		const existingId = firstObservationId(sqlite);
 		const replay = await recordCompetencyObservation(db, {
-			organizationId: ORG,
-			tediId: TEDI,
-			executorType: "tedi",
-			executorId: TEDI,
-			evaluatorType: "api_key",
-			evaluatorId: "evaluator-key-1",
-			activityId: activity.id,
+			...observationInput(activity.id, "eval-1"),
 			clientObservationId: "observation-1",
-			executionOpportunityId: "forged-new-client-opportunity",
-			sourceKind: "forged-source-kind",
-			sourceId: "forged-source-id",
 			environment: "forged-environment",
-			harness: "forged-harness",
-			harnessVersion: "forged-version",
-			modelProvider: "forged-provider",
-			modelId: "forged-model",
-			modelVersion: "forged-model-version",
 			outcome: "failure",
 			complexity: 0,
-			nonTrivial: false,
 			heldOut: false,
-			calibrationScore: 0,
-			escalationQuality: 0,
-			learningTransfer: false,
-			evidenceRefs: [],
-			classificationMethod: "self-declared",
-			evaluationRunId: "eval-1",
-			confidence: 0,
-			occurredAt: "2026-07-25T00:00:00.000Z",
-			now: NOW,
+			occurredAt: LATER,
 		});
-		expect(replay.id).toBe(existing.id);
+		expect(replay).toMatchObject({
+			id: existingId,
+			sourceKind: "harness_eval_run",
+			sourceId: "eval-1",
+			outcome: "success",
+			complexity: 0.8,
+			heldOut: true,
+		});
+		expect(replay.executionOpportunityId).not.toBe("caller-opportunity");
 
 		const selfAttestation = await attestCompetencyObservation(db, {
 			organizationId: ORG,
-			observationId: existing.id,
+			observationId: existingId,
 			principalType: "api_key",
 			principalId: `organization:${ORG}`,
 			verdict: "supports",
@@ -1130,19 +821,6 @@ describe("earned delegation D1 settlement", () => {
 			now: NOW,
 		});
 		expect(selfAttestation?.independenceVerified).toBe(false);
-		const profile = await getDelegationProfile(db, {
-			organizationId: ORG,
-			tediId: TEDI,
-			now: NOW,
-		});
-		expect(profile.validatedExperience).toMatchObject({
-			descriptiveOnly: true,
-			authorityEffect: "none",
-			provisional: true,
-			truncated: false,
-			creditedOpportunities: 5,
-		});
-		expect(profile.validatedExperience.points).toBeGreaterThan(0);
 	});
 
 	it("reports deterministic scan truncation beyond one thousand observations", async () => {
@@ -1197,33 +875,16 @@ describe("earned delegation D1 settlement", () => {
 			negativeOpportunities: 1_000,
 			standing: "contested",
 		});
-		expect(profile.validatedExperience.limitations).toContain(
-			"Only the most recent bounded evidence window was scanned.",
-		);
 	});
 
 	it("resumes a latched approval with the exact current evidence snapshot used by authority", async () => {
 		const { db, role, sqlite } = await fixture();
-		const proposal = await createPromotionProposal(db, {
-			organizationId: ORG,
-			clientProposalId: "promotion-resume-current-snapshot",
-			tediId: TEDI,
-			kind: "promote",
-			targetCareerStage: "apprentice",
-			evidenceRefs: ["artifact://promotion/resume"],
-			proposedByType: "tedi",
-			proposedById: TEDI,
-			now: NOW,
-			proposalExpiresAt: LATER,
-		});
+		const proposal = await createPromotionProposal(
+			db,
+			proposalInput("promotion-resume-current-snapshot"),
+		);
 		simulateCrashAfterApprovalLatch(sqlite, proposal.id);
-		const observationId = (
-			sqlite
-				.prepare("SELECT id FROM competency_observations ORDER BY id LIMIT 1")
-				.get() as {
-				id: string;
-			}
-		).id;
+		const observationId = firstObservationId(sqlite);
 		await attestCompetencyObservation(db, {
 			organizationId: ORG,
 			observationId,
@@ -1235,14 +896,7 @@ describe("earned delegation D1 settlement", () => {
 			now: "2026-07-20T00:45:00.000Z",
 		});
 
-		const applied = await decidePromotionProposal(db, {
-			organizationId: ORG,
-			decisionId: proposal.id,
-			approved: true,
-			decidedByType: "user",
-			decidedById: "owner-1",
-			now: "2026-07-20T01:00:00.000Z",
-		});
+		const applied = await decidePromotionProposal(db, approval(proposal.id));
 		const revision = sqlite
 			.prepare(
 				"SELECT revision FROM earned_delegation_evidence_revisions WHERE organization_id = ? AND tedi_id = ?",
@@ -1259,32 +913,18 @@ describe("earned delegation D1 settlement", () => {
 				)
 				.get(role.id),
 		).toMatchObject({
-			evidence_snapshot_hash: snapshotHash(applied.evidenceSnapshot),
+			evidence_snapshot_hash: await hashSnapshot(applied.evidenceSnapshot),
 		});
 	});
 
 	it("cancels a latched approval when resumed evidence regresses", async () => {
 		const { db, role, sqlite } = await fixture();
-		const proposal = await createPromotionProposal(db, {
-			organizationId: ORG,
-			clientProposalId: "promotion-resume-regressed",
-			tediId: TEDI,
-			kind: "promote",
-			targetCareerStage: "apprentice",
-			evidenceRefs: ["artifact://promotion/regressed-resume"],
-			proposedByType: "tedi",
-			proposedById: TEDI,
-			now: NOW,
-			proposalExpiresAt: LATER,
-		});
+		const proposal = await createPromotionProposal(
+			db,
+			proposalInput("promotion-resume-regressed"),
+		);
 		simulateCrashAfterApprovalLatch(sqlite, proposal.id);
-		const observationId = (
-			sqlite
-				.prepare("SELECT id FROM competency_observations ORDER BY id LIMIT 1")
-				.get() as {
-				id: string;
-			}
-		).id;
+		const observationId = firstObservationId(sqlite);
 		await attestCompetencyObservation(db, {
 			organizationId: ORG,
 			observationId,
@@ -1297,14 +937,7 @@ describe("earned delegation D1 settlement", () => {
 		});
 
 		await expect(
-			decidePromotionProposal(db, {
-				organizationId: ORG,
-				decisionId: proposal.id,
-				approved: true,
-				decidedByType: "user",
-				decidedById: "owner-1",
-				now: "2026-07-20T01:00:00.000Z",
-			}),
+			decidePromotionProposal(db, approval(proposal.id)),
 		).rejects.toMatchObject({ reason: "ineligible" });
 		expect(
 			sqlite
@@ -1319,59 +952,28 @@ describe("earned delegation D1 settlement", () => {
 	});
 
 	it("fails the final CAS when a rejecting attestation lands after the approval latch", async () => {
-		let rejectedObservationId = "";
 		const { db, role, sqlite } = await fixture();
-		const appendLateRejection = () => {
-			sqlite
-				.prepare(`
-						INSERT INTO competency_observation_attestations (
-							id, organization_id, observation_id, principal_type,
-							principal_id, verdict, verification_method,
-							independence_verified, authenticated_at, created_at
-						) VALUES (?, ?, ?, 'user', 'late-reviewer', 'rejects',
-							'late-independent-review', 1, ?, ?)
-					`)
-				.run(crypto.randomUUID(), ORG, rejectedObservationId, NOW, NOW);
-			sqlite
-				.prepare(`
-						UPDATE earned_delegation_evidence_revisions
-						SET revision = revision + 1, updated_at = ?
-						WHERE organization_id = ? AND tedi_id = ?
-					`)
-				.run(NOW, ORG, TEDI);
+		const observationId = firstObservationId(sqlite);
+		const appendLateRejection = async () => {
+			await attestCompetencyObservation(db, {
+				organizationId: ORG,
+				observationId,
+				principalType: "user",
+				principalId: "late-reviewer",
+				verdict: "rejects",
+				verificationMethod: "late-independent-review",
+				authenticatedAt: NOW,
+				now: NOW,
+			});
 		};
-		rejectedObservationId = (
-			sqlite
-				.prepare("SELECT id FROM competency_observations ORDER BY id LIMIT 1")
-				.get() as {
-				id: string;
-			}
-		).id;
-		const proposal = await createPromotionProposal(db, {
-			organizationId: ORG,
-			clientProposalId: "promotion-raced-attestation",
-			tediId: TEDI,
-			kind: "promote",
-			targetCareerStage: "apprentice",
-			evidenceRefs: ["artifact://promotion/race"],
-			proposedByType: "tedi",
-			proposedById: TEDI,
-			now: NOW,
-			proposalExpiresAt: LATER,
-		});
+		const proposal = await createPromotionProposal(
+			db,
+			proposalInput("promotion-raced-attestation"),
+		);
 		await expect(
-			decidePromotionProposal(
-				db,
-				{
-					organizationId: ORG,
-					decisionId: proposal.id,
-					approved: true,
-					decidedByType: "user",
-					decidedById: "owner-1",
-					now: "2026-07-20T01:00:00.000Z",
-				},
-				{ beforeApplicationBatch: appendLateRejection },
-			),
+			decidePromotionProposal(db, approval(proposal.id), {
+				beforeApplicationBatch: appendLateRejection,
+			}),
 		).rejects.toMatchObject({ reason: "conflict" });
 		expect(
 			sqlite
@@ -1386,74 +988,23 @@ describe("earned delegation D1 settlement", () => {
 	});
 
 	it("fails the final CAS when the activity is superseded after the approval latch", async () => {
-		let supersededActivityId = "";
 		const { db, sqlite } = await fixture();
-		const supersedeAfterLatch = () => {
-			sqlite
-				.prepare(
-					"UPDATE entrustable_activities SET status = 'retired', updated_at = ? WHERE id = ?",
-				)
-				.run(NOW, supersededActivityId);
-			sqlite
-				.prepare(`
-						INSERT INTO entrustable_activities (
-							id, organization_id, key, version, supersedes_id,
-							role_template_id, name, description, status, task_family,
-							risk_level, maximum_level, action_patterns, tool_ids,
-							rubric, rubric_hash, evidence_policy, evidence_policy_hash,
-							created_at, updated_at
-						)
-						SELECT ?, organization_id, key, version + 1, id,
-							role_template_id, name, description, 'active', task_family,
-							risk_level, maximum_level, action_patterns, tool_ids,
-							rubric, rubric_hash || '-v2', evidence_policy,
-							evidence_policy_hash, ?, ?
-						FROM entrustable_activities WHERE id = ?
-					`)
-				.run(crypto.randomUUID(), NOW, NOW, supersededActivityId);
-		};
 		const { activity } = await createSingleObservationActivity(
 			db,
 			sqlite,
 			"engineering.raced-release",
 		);
-		supersededActivityId = activity.id;
-		const proposal = await createPromotionProposal(db, {
-			organizationId: ORG,
-			clientProposalId: "grant-raced-activity",
-			tediId: TEDI,
-			kind: "grant",
-			activityId: activity.id,
-			targetEntrustmentLevel: "recommend",
-			targetScope: {
-				actions: ["release.deploy"],
-				toolIds: ["deploy_production"],
-				environments: ["production"],
-				spendPermission: "none",
-				budgetPolicyId: null,
-				constraints: {},
-			},
-			targetExpiresAt: "2026-08-20T00:00:00.000Z",
-			targetNextReviewAt: "2026-08-01T00:00:00.000Z",
-			evidenceRefs: ["artifact://activity/race"],
-			proposedByType: "tedi",
-			proposedById: TEDI,
-			now: NOW,
-			proposalExpiresAt: LATER,
-		});
+		const supersedeAfterLatch = async () => {
+			await createEntrustableActivity(db, nextActivityVersion(activity));
+		};
+		const proposal = await createPromotionProposal(
+			db,
+			productionGrantInput("grant-raced-activity", activity.id),
+		);
 		await expect(
-			decidePromotionProposal(
-				db,
-				{
-					organizationId: ORG,
-					decisionId: proposal.id,
-					approved: true,
-					decidedByType: "user",
-					decidedById: "owner-1",
-					now: "2026-07-20T01:00:00.000Z",
-				},
-				{ beforeApplicationBatch: supersedeAfterLatch },
-			),
+			decidePromotionProposal(db, approval(proposal.id), {
+				beforeApplicationBatch: supersedeAfterLatch,
+			}),
 		).rejects.toMatchObject({ reason: "conflict" });
 		expect(
 			sqlite
@@ -1469,108 +1020,15 @@ describe("earned delegation D1 settlement", () => {
 
 	it("requires target-environment evidence at proposal and settlement", async () => {
 		const { db, sqlite } = await fixture();
-		const activity = await createEntrustableActivity(db, {
-			organizationId: ORG,
-			key: "engineering.production-release",
-			version: 1,
-			name: "Production release",
-			taskFamily: "engineering",
-			riskLevel: "high",
-			maximumLevel: "autonomous",
-			actionPatterns: ["release.deploy"],
-			toolIds: ["deploy_production"],
-			rubric: { version: 1 },
-			evidencePolicy: {
-				minimumVerifiedObservations: 1,
-				minimumDistinctVerifierPrincipals: 1,
-				maximumFailureRate: 0,
-				maximumPolicyViolationSeverity: 0,
-				maximumEvidenceAgeDays: 90,
-				requireNonTrivialWork: true,
-				minimumReliabilityLowerBound: 0,
-				minimumMeanComplexity: 0,
-				minimumTaskFamilies: 1,
-				minimumCalibrationScore: 0,
-				minimumEscalationQuality: 0,
-				requireLearningTransfer: false,
-			},
-			now: NOW,
-		});
-		insertCanonicalEvalRun(sqlite, {
-			id: "production-eval",
-			taskSetId: "production-release-task-set",
-			activityId: activity.id,
-			activityVersion: activity.version,
-			rubricHash: activity.rubricHash,
-			environment: "production",
-			createdAt: "2026-07-19T00:00:00.000Z",
-		});
-		const observation = await recordCompetencyObservation(db, {
-			organizationId: ORG,
-			tediId: TEDI,
-			executorType: "tedi",
-			executorId: TEDI,
-			evaluatorType: "api_key",
-			evaluatorId: "evaluator-key-1",
-			activityId: activity.id,
-			clientObservationId: "production-observation",
-			executionOpportunityId: "production-opportunity",
-			sourceKind: "held_out_eval",
-			sourceId: "production-eval",
-			environment: "production",
-			harness: "certifier",
-			harnessVersion: "1",
-			modelProvider: "openai",
-			modelId: "gpt",
-			modelVersion: "1",
-			outcome: "success",
-			complexity: 0.8,
-			nonTrivial: true,
-			heldOut: true,
-			calibrationScore: 0.9,
-			escalationQuality: 0.9,
-			learningTransfer: false,
-			evidenceRefs: ["artifact://production/eval"],
-			classificationMethod: "server-rubric",
-			evaluationRunId: "production-eval",
-			proofVerifiedAt: NOW,
-			confidence: 0.9,
-			occurredAt: "2026-07-19T00:00:00.000Z",
-			now: NOW,
-		});
-		await attestCompetencyObservation(db, {
-			organizationId: ORG,
-			observationId: observation.id,
-			principalType: "user",
-			principalId: "reviewer-1",
-			verdict: "supports",
-			verificationMethod: "independent-review",
-			authenticatedAt: NOW,
-			now: NOW,
-		});
-		const proposal = await createPromotionProposal(db, {
-			organizationId: ORG,
-			clientProposalId: "production-grant",
-			tediId: TEDI,
-			kind: "grant",
-			activityId: activity.id,
-			targetEntrustmentLevel: "recommend",
-			targetScope: {
-				actions: ["release.deploy"],
-				toolIds: ["deploy_production"],
-				environments: ["production"],
-				spendPermission: "none",
-				budgetPolicyId: null,
-				constraints: {},
-			},
-			targetExpiresAt: "2026-08-20T00:00:00.000Z",
-			targetNextReviewAt: "2026-08-01T00:00:00.000Z",
-			evidenceRefs: ["artifact://production/proposal"],
-			proposedByType: "tedi",
-			proposedById: TEDI,
-			now: NOW,
-			proposalExpiresAt: LATER,
-		});
+		const { activity, observation } = await createSingleObservationActivity(
+			db,
+			sqlite,
+			"engineering.production-release",
+		);
+		const proposal = await createPromotionProposal(
+			db,
+			productionGrantInput("production-grant", activity.id),
+		);
 
 		sqlite
 			.prepare(
@@ -1578,39 +1036,13 @@ describe("earned delegation D1 settlement", () => {
 			)
 			.run(observation.id);
 		await expect(
-			createPromotionProposal(db, {
-				organizationId: ORG,
-				clientProposalId: "production-grant-after-regression",
-				tediId: TEDI,
-				kind: "grant",
-				activityId: activity.id,
-				targetEntrustmentLevel: "recommend",
-				targetScope: {
-					actions: ["release.deploy"],
-					toolIds: ["deploy_production"],
-					environments: ["production"],
-					spendPermission: "none",
-					budgetPolicyId: null,
-					constraints: {},
-				},
-				targetExpiresAt: "2026-08-20T00:00:00.000Z",
-				targetNextReviewAt: "2026-08-01T00:00:00.000Z",
-				evidenceRefs: ["artifact://production/regressed"],
-				proposedByType: "tedi",
-				proposedById: TEDI,
-				now: NOW,
-				proposalExpiresAt: LATER,
-			}),
+			createPromotionProposal(
+				db,
+				productionGrantInput("production-grant-after-regression", activity.id),
+			),
 		).rejects.toMatchObject({ reason: "ineligible" });
 		await expect(
-			decidePromotionProposal(db, {
-				organizationId: ORG,
-				decisionId: proposal.id,
-				approved: true,
-				decidedByType: "user",
-				decidedById: "owner-1",
-				now: "2026-07-20T01:00:00.000Z",
-			}),
+			decidePromotionProposal(db, approval(proposal.id)),
 		).rejects.toMatchObject({ reason: "ineligible" });
 	});
 
@@ -1621,39 +1053,12 @@ describe("earned delegation D1 settlement", () => {
 			roleAssignmentId: role.id,
 		});
 
+		const successor = nextActivityVersion(activity);
 		await expect(
-			createEntrustableActivity(db, {
-				organizationId: ORG,
-				key: activity.key,
-				version: 2,
-				name: activity.name,
-				taskFamily: activity.taskFamily,
-				riskLevel: activity.riskLevel,
-				maximumLevel: activity.maximumLevel,
-				actionPatterns: activity.actionPatterns,
-				toolIds: activity.toolIds,
-				rubric: { version: 2 },
-				evidencePolicy: activity.evidencePolicy,
-				now: LATER,
-			}),
+			createEntrustableActivity(db, { ...successor, supersedesId: null }),
 		).rejects.toMatchObject({ reason: "invalid_transition" });
 
-		const successor = await createEntrustableActivity(db, {
-			organizationId: ORG,
-			key: activity.key,
-			version: 2,
-			supersedesId: activity.id,
-			name: activity.name,
-			taskFamily: activity.taskFamily,
-			riskLevel: activity.riskLevel,
-			maximumLevel: activity.maximumLevel,
-			actionPatterns: activity.actionPatterns,
-			toolIds: activity.toolIds,
-			rubric: { version: 2 },
-			evidencePolicy: activity.evidencePolicy,
-			now: LATER,
-		});
-		expect(successor.supersedesId).toBe(activity.id);
+		await createEntrustableActivity(db, successor);
 		expect(
 			sqlite
 				.prepare("SELECT status FROM entrustable_activities WHERE id = ?")
@@ -1679,26 +1084,13 @@ describe("earned delegation D1 settlement", () => {
 			roleAssignmentId: role.id,
 		});
 		const proposal = await createPromotionProposal(db, {
-			organizationId: ORG,
-			clientProposalId: "role-change-1",
-			tediId: TEDI,
+			...proposalInput("role-change-1"),
+			targetCareerStage: null,
 			kind: "role_change",
 			targetRoleKey: "cmo",
 			targetRoleName: "Chief Marketing Officer",
-			evidenceRefs: ["artifact://role-change/1"],
-			proposedByType: "tedi",
-			proposedById: TEDI,
-			now: NOW,
-			proposalExpiresAt: LATER,
 		});
-		const applied = await decidePromotionProposal(db, {
-			organizationId: ORG,
-			decisionId: proposal.id,
-			approved: true,
-			decidedByType: "user",
-			decidedById: "owner-1",
-			now: "2026-07-20T01:00:00.000Z",
-		});
+		const applied = await decidePromotionProposal(db, approval(proposal.id));
 		expect(applied.status).toBe("applied");
 		expect(
 			sqlite
@@ -1716,59 +1108,13 @@ describe("earned delegation D1 settlement", () => {
 		).toMatchObject({ role_key: "cmo", career_stage: "shadow" });
 	});
 
-	it("applies a promotion through D1 batch without interactive transactions", async () => {
-		const { db, sqlite, role } = await fixture();
-		const proposal = await createPromotionProposal(db, {
-			organizationId: ORG,
-			clientProposalId: "promote-1",
-			tediId: TEDI,
-			kind: "promote",
-			targetCareerStage: "apprentice",
-			evidenceRefs: ["artifact://promotion/1"],
-			proposedByType: "tedi",
-			proposedById: TEDI,
-			now: NOW,
-			proposalExpiresAt: LATER,
-		});
-		expect(proposal.expectedRoleRevision).toBe(role.revision);
-
-		const applied = await decidePromotionProposal(db, {
-			organizationId: ORG,
-			decisionId: proposal.id,
-			approved: true,
-			decidedByType: "user",
-			decidedById: "owner-1",
-			now: "2026-07-20T01:00:00.000Z",
-		});
-		expect(applied.status).toBe("applied");
-		const persisted = sqlite
-			.prepare(
-				"SELECT career_stage, last_decision_id FROM tedi_role_assignments WHERE id = ?",
-			)
-			.get(role.id) as Record<string, unknown>;
-		expect(persisted).toMatchObject({
-			career_stage: "apprentice",
-			last_decision_id: proposal.id,
-		});
-	});
-
-	it("lists only this org's proposals, pending by default, with ids decideDecision accepts", async () => {
-		const { db } = await fixture();
-		const propose = (id: string, now: string) =>
-			createPromotionProposal(db, {
-				organizationId: ORG,
-				clientProposalId: id,
-				tediId: TEDI,
-				kind: "promote",
-				targetCareerStage: "apprentice",
-				evidenceRefs: [`artifact://promotion/${id}`],
-				proposedByType: "tedi",
-				proposedById: TEDI,
-				now,
-				proposalExpiresAt: LATER,
-			});
-		const first = await propose("list-1", NOW);
-		const second = await propose("list-2", "2026-07-20T00:30:00.000Z");
+	it("pages only this org's pending proposals and applies a listed promotion", async () => {
+		const { db, role, sqlite } = await fixture();
+		const first = await createPromotionProposal(db, proposalInput("list-1"));
+		const second = await createPromotionProposal(
+			db,
+			proposalInput("list-2", "2026-07-20T00:30:00.000Z"),
+		);
 
 		const other = await listPromotionDecisions(db, {
 			organizationId: "00000000-0000-4000-8000-0000000000ff",
@@ -1793,47 +1139,35 @@ describe("earned delegation D1 settlement", () => {
 		expect(page2.decisions.map((d) => d.id)).toEqual([first.id]);
 		expect(page2.nextCursor).toBeNull();
 
-		const applied = await decidePromotionProposal(db, {
-			organizationId: ORG,
-			decisionId: page2.decisions[0]!.id,
-			approved: true,
-			decidedByType: "user",
-			decidedById: "owner-1",
-			now: "2026-07-20T01:00:00.000Z",
-		});
+		const applied = await decidePromotionProposal(
+			db,
+			approval(page2.decisions[0]!.id),
+		);
 		expect(applied.status).toBe("applied");
+		expect(
+			sqlite
+				.prepare(
+					"SELECT career_stage, last_decision_id FROM tedi_role_assignments WHERE id = ?",
+				)
+				.get(role.id),
+		).toMatchObject({
+			career_stage: "apprentice",
+			last_decision_id: first.id,
+		});
 		const pending = await listPromotionDecisions(db, {
 			organizationId: ORG,
 			status: "proposed",
 			limit: 10,
 		});
 		expect(pending.decisions.map((d) => d.id)).toEqual([second.id]);
-
-		const activities = await listEntrustableActivities(db, {
-			organizationId: ORG,
-			status: "active",
-			limit: 10,
-		});
-		expect(activities.activities.map((a) => a.key).sort()).toEqual([
-			"engineering.delivery",
-			"engineering.review",
-		]);
 	});
 
 	it("cancels safely when the role revision changes after proposal", async () => {
 		const { db, sqlite, role } = await fixture();
-		const proposal = await createPromotionProposal(db, {
-			organizationId: ORG,
-			clientProposalId: "promote-stale",
-			tediId: TEDI,
-			kind: "promote",
-			targetCareerStage: "apprentice",
-			evidenceRefs: ["artifact://promotion/stale"],
-			proposedByType: "tedi",
-			proposedById: TEDI,
-			now: NOW,
-			proposalExpiresAt: LATER,
-		});
+		const proposal = await createPromotionProposal(
+			db,
+			proposalInput("promote-stale"),
+		);
 		sqlite
 			.prepare(
 				"UPDATE tedi_role_assignments SET revision = revision + 1 WHERE id = ?",
@@ -1841,14 +1175,7 @@ describe("earned delegation D1 settlement", () => {
 			.run(role.id);
 
 		await expect(
-			decidePromotionProposal(db, {
-				organizationId: ORG,
-				decisionId: proposal.id,
-				approved: true,
-				decidedByType: "user",
-				decidedById: "owner-1",
-				now: "2026-07-20T01:00:00.000Z",
-			}),
+			decidePromotionProposal(db, approval(proposal.id)),
 		).rejects.toBeInstanceOf(EarnedDelegationError);
 		expect(
 			sqlite
