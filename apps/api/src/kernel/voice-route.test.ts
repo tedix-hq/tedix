@@ -1,40 +1,60 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { handleKernelVoiceInput } from "./voice-input-route";
 import { handleKernelVoiceCall } from "./voice-route";
 import { mintKernelWsToken } from "./ws-token";
 const membership = vi.hoisted(() => vi.fn(async () => true));
 vi.mock("./voice-membership", () => ({ hasActiveVoiceMembership: membership }));
 const ORG = "11111111-2222-3333-4444-555555555555",
 	KEY = "test-key";
-const URL = "https://api.tedix.dev/kernel/voice/call";
-function capturingEnv() {
-	const captured: { request?: Request; name?: string } = {};
-	const fetch = vi.fn(async (request: Request) => {
-		captured.request = request;
-		return new Response(null);
+
+function scopedToken() {
+	return mintKernelWsToken({
+		organizationId: ORG,
+		descopeUserId: "user",
+		platformServiceToken: KEY,
 	});
-	const env = {
-		PLATFORM_SERVICE_TOKEN: KEY,
-		KERNEL_VOICE: {
-			idFromName: (name: string) => {
-				captured.name = name;
-				return name;
-			},
-			get: () => ({ fetch }),
-		},
-	} as unknown as CloudflareEnv;
-	return { env, captured, fetch };
 }
-describe("handleKernelVoiceCall", () => {
+
+describe.each([
+	{
+		path: "call",
+		handle: handleKernelVoiceCall,
+		binding: "KERNEL_VOICE",
+		target: ":home:main",
+	},
+	{
+		path: "input",
+		handle: handleKernelVoiceInput,
+		binding: "KERNEL_VOICE_INPUT",
+		target: ":dictation",
+	},
+])("voice/$path", ({ path, handle, binding, target }) => {
+	const endpoint = `https://api.tedix.dev/kernel/voice/${path}`;
+	function capturingEnv() {
+		const captured: { request?: Request; name?: string } = {};
+		const fetch = vi.fn(async (request: Request) => {
+			captured.request = request;
+			return new Response(null);
+		});
+		const env = {
+			PLATFORM_SERVICE_TOKEN: KEY,
+			[binding]: {
+				idFromName: (name: string) => {
+					captured.name = name;
+					return name;
+				},
+				get: () => ({ fetch }),
+			},
+		} as unknown as CloudflareEnv;
+		return { env, captured, fetch };
+	}
+
 	it("refuses a valid scoped token after suspension before forwarding the socket", async () => {
 		const { env, fetch } = capturingEnv();
-		const { token } = await mintKernelWsToken({
-			organizationId: ORG,
-			descopeUserId: "user",
-			platformServiceToken: KEY,
-		});
+		const { token } = await scopedToken();
 		membership.mockResolvedValueOnce(false);
-		const response = await handleKernelVoiceCall(
-			new Request(URL, {
+		const response = await handle(
+			new Request(endpoint, {
 				headers: { Upgrade: "websocket", Authorization: `Bearer ${token}` },
 			}),
 			env,
@@ -48,8 +68,8 @@ describe("handleKernelVoiceCall", () => {
 			const { env, fetch, captured } = capturingEnv();
 			expect(
 				(
-					await handleKernelVoiceCall(
-						new Request(URL + suffix, {
+					await handle(
+						new Request(endpoint + suffix, {
 							headers: {
 								Upgrade: "websocket",
 								"X-Kernel-Organization-Id": ORG,
@@ -66,13 +86,9 @@ describe("handleKernelVoiceCall", () => {
 	);
 	it("forwards the canonical identity and replaces spoofed headers", async () => {
 		const { env, fetch, captured } = capturingEnv();
-		const { token } = await mintKernelWsToken({
-			organizationId: ORG,
-			descopeUserId: "user",
-			platformServiceToken: KEY,
-		});
-		await handleKernelVoiceCall(
-			new Request(URL, {
+		const { token } = await scopedToken();
+		await handle(
+			new Request(endpoint, {
 				headers: {
 					Upgrade: "websocket",
 					Authorization: `Bearer ${token}`,
@@ -83,33 +99,27 @@ describe("handleKernelVoiceCall", () => {
 			env,
 		);
 		expect(fetch).toHaveBeenCalledOnce();
-		expect(captured.name).toBe(ORG + ":home:main");
+		expect(captured.name).toBe(ORG + target);
 		expect(captured.request?.headers.get("X-Kernel-Organization-Id")).toBe(ORG);
 		expect(captured.request?.headers.get("X-Kernel-Descope-User-Id")).toBe(
 			"user",
 		);
 		expect(
-			new globalThis.URL(captured.request!.url).searchParams.get(
-				"organization",
-			),
+			new URL(captured.request!.url).searchParams.get("organization"),
 		).toBe(ORG);
 	});
-});
 
-it("does not forward a scoped token to a different organization", async () => {
-	const { env, fetch, captured } = capturingEnv();
-	const { token } = await mintKernelWsToken({
-		organizationId: ORG,
-		descopeUserId: "user",
-		platformServiceToken: KEY,
+	it("does not forward a scoped token to a different organization", async () => {
+		const { env, fetch, captured } = capturingEnv();
+		const { token } = await scopedToken();
+		const response = await handle(
+			new Request(endpoint + "?organization=other", {
+				headers: { Upgrade: "websocket", Authorization: `Bearer ${token}` },
+			}),
+			env,
+		);
+		expect(response.status).toBe(403);
+		expect(fetch).not.toHaveBeenCalled();
+		expect(captured.name).toBeUndefined();
 	});
-	const response = await handleKernelVoiceCall(
-		new Request(URL + "?organization=other", {
-			headers: { Upgrade: "websocket", Authorization: `Bearer ${token}` },
-		}),
-		env,
-	);
-	expect(response.status).toBe(403);
-	expect(fetch).not.toHaveBeenCalled();
-	expect(captured.name).toBeUndefined();
 });
