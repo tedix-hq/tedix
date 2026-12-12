@@ -16,6 +16,8 @@ import {
 } from "@tedix/api-contract/utils/runner-providers";
 import type { RunnerProviders } from "@tedix/api-contract/schemas/runner-policy";
 import {
+	isVendorKeyModelProvider,
+	VENDOR_KEY_MODEL_PROVIDERS,
 	vendorKeyGatewayModel,
 	vendorKeyGatewayRoute,
 } from "@tedix/workers-ai/vendor-key";
@@ -106,9 +108,6 @@ const KERNEL_AVAILABLE_PROVIDERS: ReadonlySet<ModelProviderId> = new Set([
 	"local-openai",
 ]);
 
-/** Vendors that run only on the organization's own key (Settings > Providers). */
-const KERNEL_OWN_KEY_VENDORS = ["anthropic", "openai"] as const;
-
 /**
  * The own-key vendors this organization has switched on. Admission still
  * decrypts the key and enforces the spend limit on every call; this only
@@ -118,7 +117,7 @@ function organizationKeyVendors(
 	providers: RunnerProviders,
 ): ReadonlySet<ModelProviderId> {
 	return new Set(
-		KERNEL_OWN_KEY_VENDORS.filter((vendor) =>
+		VENDOR_KEY_MODEL_PROVIDERS.filter((vendor) =>
 			providerKeyFor(providers, vendor),
 		),
 	);
@@ -885,7 +884,7 @@ function selectKernelModel(
 		)
 	)
 		return null;
-	if (registered.provider === "anthropic" || registered.provider === "openai") {
+	if (isVendorKeyModelProvider(registered.provider)) {
 		const provider = registered.provider;
 		const route = vendorKeyGatewayRoute(env, provider, registered.modelId);
 		if (!route) return null;
