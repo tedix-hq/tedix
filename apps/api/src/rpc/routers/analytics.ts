@@ -61,7 +61,11 @@ import {
 } from "../../lib/analytics-engine-codemode";
 import { buildDrilldownFromAuditRows } from "../../lib/execution-drilldown";
 import type { AuditEventRow } from "../../lib/audit-event-output";
-import { getToolCallPayloadsFromR2, hasR2SqlConfig } from "../../lib/r2-sql";
+import {
+	getToolCallPayloadsFromR2,
+	hasR2SqlConfig,
+	R2SqlQueryError,
+} from "../../lib/r2-sql";
 import { readRecentMcpTelemetry } from "../../services/mcp-telemetry-archive";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -646,6 +650,17 @@ export const getExecutionDrilldownProcedure =
 			}
 		});
 
+function logR2SqlFailure(message: string, error: unknown) {
+	const exception = safeExceptionTopology(error);
+	const queryError = error instanceof R2SqlQueryError ? error : undefined;
+	console.error({
+		message,
+		errorName: queryError?.name ?? exception.type,
+		status: queryError?.status ?? null,
+		exception,
+	});
+}
+
 /**
  * Contract-based getToolCallPayloads procedure implementation.
  * Reads tool-call request/response payloads from R2 SQL (R2 Data Catalog /
@@ -690,9 +705,7 @@ export const getToolCallPayloadsProcedure =
 				});
 				return { payloads, configured };
 			} catch (error) {
-				console.error("[Analytics] R2 SQL payload query failed", {
-					exception: safeExceptionTopology(error),
-				});
+				logR2SqlFailure("[Analytics] R2 SQL payload query failed", error);
 				return { payloads: [], configured };
 			}
 		});
@@ -750,9 +763,7 @@ export const getTraceActivityProcedure = authedAnalyticsOs.getTraceActivity
 					limit: 50,
 				});
 			} catch (error) {
-				console.error("[Analytics] trace payload join failed", {
-					exception: safeExceptionTopology(error),
-				});
+				logR2SqlFailure("[Analytics] trace payload join failed", error);
 			}
 		}
 		return { events, payloads, payloadsConfigured };

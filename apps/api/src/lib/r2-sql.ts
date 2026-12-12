@@ -21,8 +21,8 @@
  *   authType, inputArgs (string), inputBytes (int), outputBody (string),
  *   outputBytes (int), truncated (int 1/0)
  *
- * @see https://developers.cloudflare.com/r2-sql/query-data/ (HTTP API + auth)
- * @see https://developers.cloudflare.com/r2-sql/reference/limitations-best-practices/
+ * @see https://developers.cloudflare.com/basin-sql/query-data/ (HTTP API + auth)
+ * @see https://developers.cloudflare.com/basin-sql/reference/limitations-best-practices/
  */
 
 /** Default Iceberg table (namespace.table) holding tool-call payloads. */
@@ -52,28 +52,36 @@ export function hasR2SqlConfig(env: CloudflareEnv): boolean {
  */
 interface R2SqlResponse<T = Record<string, unknown>> {
 	success?: boolean;
-	errors?: Array<{ code?: number; message?: string } | string>;
-	messages?: unknown[];
 	result?: { rows?: T[] } | T[];
 	rows?: T[];
 }
 
-/**
- * Execute a SQL query against R2 SQL (R2 Data Catalog / Iceberg).
- * Returns typed rows or throws on error (mirrors queryAE).
- *
- * Endpoint:
- *   POST https://api.sql.cloudflarestorage.com/api/v1/accounts/{accountId}/r2-sql/query/{warehouse}
- *   Authorization: Bearer <CF_R2_SQL_TOKEN | CF_ANALYTICS_TOKEN>
- *   Content-Type: application/json
- *   body: { "query": "SELECT ..." }
- */
+export class R2SqlQueryError extends Error {
+	constructor(
+		message: string,
+		readonly status: number,
+		options?: ErrorOptions,
+	) {
+		super(message, options);
+		this.name = "R2SqlQueryError";
+	}
+}
+
+/** Execute a SQL query against Cloudflare Basin SQL (formerly R2 SQL). */
 async function queryR2Sql<T = Record<string, unknown>>(
 	env: CloudflareEnv,
 	sql: string,
 ): Promise<T[]> {
 	const token = r2SqlToken(env);
-	const url = `https://api.sql.cloudflarestorage.com/api/v1/accounts/${env.CF_ACCOUNT_ID}/r2-sql/query/${env.R2_SQL_WAREHOUSE}`;
+	// Wrangler routes by bucket name and sends the full warehouse name in the
+	// request body. Accept either form of the existing warehouse setting.
+	const accountPrefix = `${env.CF_ACCOUNT_ID}_`;
+	const configuredWarehouse = env.R2_SQL_WAREHOUSE;
+	const bucket = configuredWarehouse.startsWith(accountPrefix)
+		? configuredWarehouse.slice(accountPrefix.length)
+		: configuredWarehouse;
+	const warehouse = `${accountPrefix}${bucket}`;
+	const url = `https://api.sql.cloudflarestorage.com/api/v1/accounts/${env.CF_ACCOUNT_ID}/basin-sql/query/${encodeURIComponent(bucket)}`;
 
 	const response = await fetch(url, {
 		method: "POST",
@@ -81,22 +89,27 @@ async function queryR2Sql<T = Record<string, unknown>>(
 			Authorization: `Bearer ${token}`,
 			"Content-Type": "application/json",
 		},
-		body: JSON.stringify({ query: sql }),
+		body: JSON.stringify({ warehouse, query: sql }),
 	});
 
 	if (!response.ok) {
-		const text = await response.text();
-		throw new Error(`R2 SQL API error (${response.status}): ${text}`);
+		throw new R2SqlQueryError("R2 SQL HTTP request failed", response.status);
 	}
 
-	const json = (await response.json()) as R2SqlResponse<T>;
-
+	let json: R2SqlResponse<T>;
+	try {
+		json = (await response.json()) as R2SqlResponse<T>;
+	} catch (cause) {
+		throw new R2SqlQueryError(
+			"R2 SQL response was unreadable",
+			response.status,
+			{
+				cause,
+			},
+		);
+	}
 	if (json.success === false) {
-		const detail = (json.errors ?? [])
-			.map((e) => (typeof e === "string" ? e : e?.message))
-			.filter(Boolean)
-			.join("; ");
-		throw new Error(`R2 SQL query failed: ${detail || "unknown error"}`);
+		throw new R2SqlQueryError("R2 SQL rejected the query", response.status);
 	}
 
 	return extractRows<T>(json);
