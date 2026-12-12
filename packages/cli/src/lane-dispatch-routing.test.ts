@@ -176,6 +176,8 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			unpushedCommits: async () => [],
 			cleanup: () => false,
 			hasRepository: () => true,
+			// The routing fixture creates directories without Git metadata.
+			refreshRetainedCheckout: async () => undefined,
 			provision: (_source, destination) => {
 				mkdirSync(destination, { recursive: true });
 				return destination;
@@ -560,6 +562,7 @@ it("reaps only canonically expired dead runs before resuming their retained work
 	retry();
 	await pass(dispatcher);
 	expect(control.threads[0]?.resume).toBe(session.slice("codex:".length));
+	expect(JSON.parse(readFileSync(receiptPath, "utf8")).repo).toBe(repo);
 });
 it("re-reads Work whose executor changed before reassignment instead of holding it", async () => {
 	const refusal = new Error(
