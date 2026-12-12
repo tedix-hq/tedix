@@ -1,4 +1,4 @@
-import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-policy";
+import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import {
 	AlertDialog,
 	AlertDialogAction,

@@ -1,10 +1,12 @@
 import {
 	type OrganizationRunnerPolicy,
-	type RunnerProvider,
-	type RunnerProviderKind,
 	type RunnerProviders,
 	organizationRunnerPolicySchema,
 } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	type RunnerProvider,
+	type RunnerProviderKind,
+} from "@tedix/api-contract/schemas/runner-providers";
 import {
 	type LocalExecutor,
 	type RoutingTier,

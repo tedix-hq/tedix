@@ -11,7 +11,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { OrganizationOpencodeSetup } from "@tedix/api-contract/schemas/runner-policy";
+import type { OrganizationOpencodeSetup } from "@tedix/api-contract/schemas/runner-providers";
 import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { laneChildEnv } from "./lane-child-env";
 import { laneCommand } from "./lane-command";

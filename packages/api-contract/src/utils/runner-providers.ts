@@ -9,11 +9,13 @@ import type { ModelCatalogConfig } from "../schemas/model-catalog-config";
 import { gatewayEndpoint } from "./gateway-endpoint";
 import {
 	platformRunnerPolicy,
-	type ApiKeyVendor,
 	type OrganizationRunnerPolicy,
-	type RunnerProvider,
 	type RunnerProviders,
 } from "../schemas/runner-policy";
+import {
+	type ApiKeyVendor,
+	type RunnerProvider,
+} from "../schemas/runner-providers";
 
 /** Whether the organization switched Tedix credits off: Tedix then runs no AI it bills. */
 export function tedixCreditsOff(

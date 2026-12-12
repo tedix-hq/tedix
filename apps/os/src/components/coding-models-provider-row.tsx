@@ -1,5 +1,5 @@
 import { Info } from "@phosphor-icons/react";
-import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-policy";
+import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {

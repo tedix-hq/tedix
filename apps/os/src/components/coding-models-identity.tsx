@@ -1,7 +1,7 @@
 import {
 	type RunnerProvider,
 	type RunnerProviderKind,
-} from "@tedix/api-contract/schemas/runner-policy";
+} from "@tedix/api-contract/schemas/runner-providers";
 import { AppLogo } from "@/components/app-logo";
 
 /** Short kind labels for the compact rows. */

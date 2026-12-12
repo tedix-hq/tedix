@@ -1,4 +1,4 @@
-import type { RunnerProvider } from "../schemas/runner-policy";
+import type { RunnerProvider } from "../schemas/runner-providers";
 
 type Gateway = NonNullable<RunnerProvider["gateway"]>;
 

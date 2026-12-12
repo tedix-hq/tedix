@@ -1,9 +1,9 @@
 import { Info, PencilSimple } from "@phosphor-icons/react";
+import { type RunnerProviderModel } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	type RunnerProvider,
-	type RunnerProviderModel,
 	runnerProviderModelSchema,
-} from "@tedix/api-contract/schemas/runner-policy";
+} from "@tedix/api-contract/schemas/runner-providers";
 import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
 import {
 	formatContextTokens,

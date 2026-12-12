@@ -1,7 +1,5 @@
-import type {
-	ApiKeyVendor,
-	RunnerProviderApiKey,
-} from "@tedix/api-contract/schemas/runner-policy";
+import type { RunnerProviderApiKey } from "@tedix/api-contract/schemas/runner-policy";
+import type { ApiKeyVendor } from "@tedix/api-contract/schemas/runner-providers";
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";

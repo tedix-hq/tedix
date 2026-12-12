@@ -1,4 +1,4 @@
-import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-policy";
+import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import { Badge } from "@/components/kumo/badge";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { absoluteTime } from "@/lib/time";

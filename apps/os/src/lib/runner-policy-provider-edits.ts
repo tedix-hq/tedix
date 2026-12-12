@@ -1,14 +1,16 @@
 import type { ModelProviderId } from "@tedix/api-contract/schemas/model-catalog";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 import {
-	type ApiKeyVendor,
 	type OrganizationRunnerPolicy,
-	type RunnerProvider,
 	type RunnerProviderApiKey,
 	type RunnerProviderModel,
 	type RunnerProviders,
 	organizationRunnerPolicySchema,
 } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	type ApiKeyVendor,
+	type RunnerProvider,
+} from "@tedix/api-contract/schemas/runner-providers";
 import {
 	laneDispatchModelRequirement,
 	type WorkItem,

@@ -1,4 +1,4 @@
-import { openCodeGatewayImportSchema } from "@tedix/api-contract/schemas/runner-policy";
+import { openCodeGatewayImportSchema } from "@tedix/api-contract/schemas/runner-providers";
 import { gatewayProviderId } from "@tedix/api-contract/utils/runner-providers";
 import * as z from "zod";
 

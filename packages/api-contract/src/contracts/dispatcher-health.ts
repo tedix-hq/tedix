@@ -10,7 +10,6 @@ import {
 } from "../schemas/dispatcher-health";
 import {
 	getRunnerPolicyResultSchema,
-	importOpenCodeGatewaysInputSchema,
 	listRunnerPolicyRevisionsInputSchema,
 	listRunnerPolicyRevisionsResultSchema,
 	restoreRunnerProvidersInputSchema,
@@ -25,6 +24,7 @@ import {
 	listProviderKeyModelsResultSchema,
 	providerKeySpendResultSchema,
 } from "../schemas/runner-policy";
+import { importOpenCodeGatewaysInputSchema } from "../schemas/runner-providers";
 import * as z from "zod";
 import { signedInOnly } from "../utils/signed-in-route";
 import {

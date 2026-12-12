@@ -1,4 +1,4 @@
-import type { RunnerProvider } from "@tedix/api-contract/schemas/runner-policy";
+import type { RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import { and, eq, sql } from "drizzle-orm";
 import { coreStore, jsonRead, jsonWrite } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";

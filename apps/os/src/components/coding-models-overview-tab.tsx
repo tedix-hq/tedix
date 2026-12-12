@@ -1,4 +1,4 @@
-import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-policy";
+import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
 import { type ReactNode, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";

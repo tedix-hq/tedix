@@ -6,7 +6,7 @@ import {
 	workersAiKeyExecutionIdentity,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
-import type { ApiKeyVendor } from "@tedix/api-contract/schemas/runner-policy";
+import type { ApiKeyVendor } from "@tedix/api-contract/schemas/runner-providers";
 import type { AuthorizeRuntimeInferenceResponse } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
 	azureKeyResource,

@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { organizationOpencodeSetupSchema } from "@tedix/api-contract/schemas/runner-policy";
+import { organizationOpencodeSetupSchema } from "@tedix/api-contract/schemas/runner-providers";
 import { writeWorkspaceCredentials } from "./credential-store";
 import {
 	opencodeAuthFile,

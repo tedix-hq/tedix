@@ -2,10 +2,8 @@ import type {
 	ModelsDevModel,
 	ModelsDevProviderId,
 } from "../schemas/models-dev";
-import type {
-	RunnerProvider,
-	RunnerProviderApiKey,
-} from "../schemas/runner-policy";
+import type { RunnerProviderApiKey } from "../schemas/runner-policy";
+import type { RunnerProvider } from "../schemas/runner-providers";
 
 /** Price-list and vendor names that read a models.dev provider's models. */
 const NAME_TO_MODELS_DEV: Record<string, ModelsDevProviderId> = {

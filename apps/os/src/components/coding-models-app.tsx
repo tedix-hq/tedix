@@ -3,11 +3,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	type OrganizationRunnerPolicy,
 	platformRunnerPolicy,
-	RunnerProviderApiKeySchema,
-	type RunnerProvider,
 	type RunnerPolicyRevision,
 	type RunnerProviders,
 } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	RunnerProviderApiKeySchema,
+	type RunnerProvider,
+} from "@tedix/api-contract/schemas/runner-providers";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
 import {
 	canListProviderKeyModels,

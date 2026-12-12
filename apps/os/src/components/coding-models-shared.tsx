@@ -1,5 +1,5 @@
 import { Info } from "@phosphor-icons/react";
-import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-policy";
+import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
 import { modelsDevProviderFor } from "@tedix/api-contract/utils/models-dev";
 import { isCodingKeyVendor } from "@tedix/api-contract/utils/runner-providers";
