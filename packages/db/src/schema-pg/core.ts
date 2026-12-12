@@ -10644,6 +10644,25 @@ export const tediMemoryDocuments = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const tediMemoryStoreRoutes = pgTable(
+	"tedi_memory_store_routes",
+	{
+		organizationId: text("organization_id").primaryKey(),
+		plane: text("plane").notNull(),
+		parityDigest: text("parity_digest"),
+		updatedBy: text("updated_by").notNull(),
+		updatedAt: text("updated_at").notNull(),
+	},
+	(t) => [
+		foreignKey({
+			name: "tedi_memory_store_routes_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const tediMuscleMemory = pgTable(
 	"tedi_muscle_memory",
 	{
@@ -16400,6 +16419,7 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(tediExpertise), tediExpertise],
 	[getTableName(tediGrowthSnapshots), tediGrowthSnapshots],
 	[getTableName(tediMemoryDocuments), tediMemoryDocuments],
+	[getTableName(tediMemoryStoreRoutes), tediMemoryStoreRoutes],
 	[getTableName(tediMuscleMemory), tediMuscleMemory],
 	[getTableName(tediObjectives), tediObjectives],
 	[getTableName(tediOptimizationSignals), tediOptimizationSignals],

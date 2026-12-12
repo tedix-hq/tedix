@@ -7,10 +7,7 @@
 import { implement } from "@orpc/server";
 import { tediMemoryContract } from "@tedix/api-contract/contracts/tedi-memory";
 import { TEDI_MEMORY_SCOPE } from "@tedix/api-contract/schemas/tedi-memory";
-import {
-	listTediMemoryDocumentVersions,
-	TEDI_CORE_MEMORY_NAME,
-} from "@tedix/db/queries/tedi-memory";
+import { TEDI_CORE_MEMORY_NAME } from "@tedix/db/queries/tedi-memory";
 import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
 import {
 	getTediByIdForOrganization,
@@ -36,6 +33,7 @@ import {
 	type TediMemoryAuthor,
 	type TediMemoryScope,
 } from "../../services/tedi-memory";
+import { tediMemoryStore } from "../../services/tedi-memory-store";
 import { requireOrgId } from "../org-scope";
 import {
 	type BaseContext,
@@ -96,25 +94,25 @@ function personOnly(context: BaseContext) {
 }
 
 const readCore = readOs.readCore.handler(async ({ input, context }) => {
-	const { organizationId, tediId } = await memoryScope(context, input.tediId);
-	return readTediCoreMemory(context.db, { organizationId, tediId });
+	const scope = await memoryScope(context, input.tediId);
+	return readTediCoreMemory(await tediMemoryStore(context, scope), scope);
 });
 
 const editCore = writeOs.editCore.handler(async ({ input, context }) => {
-	const { organizationId, tediId } = await memoryScope(context, input.tediId);
+	const scope = await memoryScope(context, input.tediId);
 	return editTediCoreMemory(
-		context.db,
-		{ organizationId, tediId },
+		await tediMemoryStore(context, scope),
+		scope,
 		author(context, input.origin),
 		input,
 	);
 });
 
 const readNote = readOs.readNote.handler(async ({ input, context }) => {
-	const { organizationId, tediId } = await memoryScope(context, input.tediId);
+	const scope = await memoryScope(context, input.tediId);
 	const note = await readTediMemoryNote(
-		context.db,
-		{ organizationId, tediId },
+		await tediMemoryStore(context, scope),
+		scope,
 		input.name,
 	);
 	if (!note) throw createError(ErrorCodes.NOT_FOUND, "No note with that name");
@@ -122,10 +120,10 @@ const readNote = readOs.readNote.handler(async ({ input, context }) => {
 });
 
 const writeNote = writeOs.writeNote.handler(async ({ input, context }) => {
-	const { organizationId, tediId } = await memoryScope(context, input.tediId);
+	const scope = await memoryScope(context, input.tediId);
 	return writeTediMemoryNote(
-		context.db,
-		{ organizationId, tediId },
+		await tediMemoryStore(context, scope),
+		scope,
 		author(context, input.origin),
 		input,
 	);
@@ -135,11 +133,14 @@ const listCoreVersions = ownerOs.listCoreVersions.handler(
 	async ({ input, context }) => {
 		personOnly(context);
 		const scope = await memoryScope(context, input.tediId);
-		const rows = await listTediMemoryDocumentVersions(context.db, {
-			...scope,
-			kind: "core",
-			name: TEDI_CORE_MEMORY_NAME,
-			limit: input.limit ?? 20,
+		const store = await tediMemoryStore(context, scope);
+		const rows = await store({
+			operation: "versions",
+			input: {
+				kind: "core",
+				name: TEDI_CORE_MEMORY_NAME,
+				limit: input.limit ?? 20,
+			},
 		});
 		return {
 			versions: rows.map((row) => {
@@ -160,10 +161,10 @@ const listCoreVersions = ownerOs.listCoreVersions.handler(
 const restoreCoreVersion = ownerOs.restoreCoreVersion.handler(
 	async ({ input, context }) => {
 		personOnly(context);
-		const { organizationId, tediId } = await memoryScope(context, input.tediId);
+		const scope = await memoryScope(context, input.tediId);
 		const result = await restoreTediCoreMemoryVersion(
-			context.db,
-			{ organizationId, tediId },
+			await tediMemoryStore(context, scope),
+			scope,
 			author(context),
 			input.version,
 		);
@@ -191,7 +192,10 @@ async function revisionDocument(
 const listRevisions = ownerOs.listRevisions.handler(
 	async ({ input, context }) => {
 		const document = await revisionDocument(context, input);
-		const adapter = new TediMemoryAdapter(context.db, document);
+		const adapter = new TediMemoryAdapter(
+			await tediMemoryStore(context, document),
+			document,
+		);
 		const history = await adapter.history(
 			tediMemoryKey(document.kind, document.name),
 		);
@@ -210,8 +214,9 @@ const exportBundle = ownerOs.exportBundle.handler(
 				organizationId,
 			)) ?? (await getTediBySlug(context.db, organizationId, input.tedi));
 		if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
+		const scope = { organizationId, tediId: tedi.id };
 		return exportMemoryBundle(
-			new TediMemoryAdapter(context.db, { organizationId, tediId: tedi.id }),
+			new TediMemoryAdapter(await tediMemoryStore(context, scope), scope),
 		);
 	},
 );
@@ -222,7 +227,7 @@ const reviewRevision = ownerOs.reviewRevision.handler(
 		const { actorId: id, actorType: kind } = auditActor(context);
 		try {
 			return await reviewTediMemoryRevision(
-				context.db,
+				await tediMemoryStore(context, document),
 				document,
 				{ id, kind, organizationId: document.organizationId },
 				input.revisionId,
@@ -242,7 +247,7 @@ const rollbackRevision = ownerOs.rollbackRevision.handler(
 		const { actorId: id, actorType: kind } = auditActor(context);
 		try {
 			return await rollbackTediMemoryRevision(
-				context.db,
+				await tediMemoryStore(context, document),
 				document,
 				{ id, kind, organizationId: document.organizationId },
 				input.revisionId,

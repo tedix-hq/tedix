@@ -57,6 +57,7 @@ const memoryTables = [
 	"memory_entity_resolutions",
 	"memory_fact_citations",
 	"graph_projection_outbox",
+	"tedi_memory_documents",
 ];
 
 describe("workspace memory migration contract", () => {

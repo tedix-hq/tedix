@@ -197,6 +197,11 @@ the image bytes are loaded for the model request.
   authenticated context; operation permissions and per-fact visibility and
   use-policy checks belong to the gateway. Organization memory does not
   require membership in a project workspace.
+  `ownedTediMemory` serves an organization's tedi memory documents once they
+  have moved to its owner object. `moveTediMemory(organizationId, action,
+  operatorId)` is the operator port: `import` (only for the organization named
+  in `TEDI_MEMORY_OWNER_PILOT`), `abort` and `restore`. Each returns the
+  parity report; see `packages/db/README.md`.
 - WebSocket: forward the upgrade to `InternalEntrypoint.fetch` with
   `X-Workspace-Org`, `X-Workspace-Id`, `X-Workspace-Actor-Id` and a path
   ending in `/subscribe`. Frames follow `src/wire.ts`: the client sends

@@ -58,6 +58,7 @@ export default defineConfig({
 								),
 							),
 					),
+					TEDI_MEMORY_OWNER_PILOT: "fictional-tedi-memory",
 					WORKSPACE_SKILL_COLLABORATION_PILOT:
 						"org_test/skill-collaboration-pilot",
 					CHANGE_RECORD_SIGNING_KEY: signingKey,

@@ -22,6 +22,12 @@ import {
 import { executeOwnerProjection } from "../queries/memory-graph/owner-projection";
 import { selectMemoryStore } from "../queries/memory-graph/tenant-store";
 import {
+	executeOwnedTediMemory,
+	executeTediMemoryMove,
+	type TediMemoryMoveOperation,
+} from "../queries/tedi-memory-owner";
+import type { TediMemoryQuery } from "../queries/tedi-memory-store";
+import {
 	requireWorkspaceScope,
 	tenantStoreName,
 	type WorkspaceTenantScope,
@@ -154,6 +160,37 @@ export class TenantStore<Env = unknown> extends DurableObject<Env> {
 			storage: this.ctx.storage,
 		});
 		return executeOwnerProjection(db, owner.organizationId, operation);
+	}
+
+	/** Internal data RPC; the gateway authorizes the tedi before routing here. */
+	ownedTediMemory(
+		requested: MemoryOwnerScope,
+		tediId: string,
+		query: TediMemoryQuery,
+	): Promise<unknown> {
+		if (requested.kind !== "organization")
+			throw new Error("Tedi memory requires an organization owner");
+		const owner = this.bindMemoryOwner(requested);
+		const { db } = selectMemoryStore({
+			plane: "do-local-sqlite",
+			storage: this.ctx.storage,
+		});
+		return executeOwnedTediMemory(db, owner.organizationId, tediId, query);
+	}
+
+	/** Internal operator port for copying an organization's tedi memory in and out. */
+	ownedTediMemoryMove(
+		requested: MemoryOwnerScope,
+		operation: TediMemoryMoveOperation,
+	): Promise<unknown> {
+		if (requested.kind !== "organization")
+			throw new Error("Tedi memory requires an organization owner");
+		const owner = this.bindMemoryOwner(requested);
+		const { db } = selectMemoryStore({
+			plane: "do-local-sqlite",
+			storage: this.ctx.storage,
+		});
+		return executeTediMemoryMove(db, owner.organizationId, operation);
 	}
 
 	private bindMemoryOwner(requested: MemoryOwnerScope): MemoryOwnerScope {

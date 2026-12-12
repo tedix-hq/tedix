@@ -64,6 +64,11 @@ import {
 	type MemoryQuery,
 	type MemoryQueryResult,
 } from "@tedix/db/queries/memory-graph/tenant-rpc";
+import {
+	queryOwnedTediMemory,
+	type OrganizationMemoryOwner,
+	type TediMemoryQuery,
+} from "@tedix/db/queries/tedi-memory-store";
 import type { WorkspaceRpc } from "./do";
 import type { WorkspaceRecoveryPhase } from "./workspace-recovery-drill";
 import { personChatsName, type PersonChatsOwner } from "./person-chats";
@@ -693,6 +698,45 @@ export class InternalEntrypoint
 			access,
 			query,
 		);
+	}
+
+	/** Tedi memory port; the gateway authorizes the tedi before calling. */
+	ownedTediMemory(
+		owner: OrganizationMemoryOwner,
+		access: MemoryOwnerAccess,
+		tediId: string,
+		query: TediMemoryQuery,
+	): Promise<unknown> {
+		return queryOwnedTediMemory(
+			{ namespace: this.env.WORKSPACE, env: this.env },
+			owner,
+			access,
+			tediId,
+			query,
+		);
+	}
+
+	/**
+	 * Operator move of one organization's tedi memory: `import` copies the
+	 * shared rows into its owner store and switches when parity passes,
+	 * `abort` stops an unfinished import, `restore` copies back and switches.
+	 */
+	async moveTediMemory(
+		organizationId: string,
+		action: "import" | "abort" | "restore",
+		operatorId: string,
+	) {
+		if (!operatorId.trim())
+			throw new Error("A tedi memory move names its operator");
+		if (
+			action === "import" &&
+			this.env.TEDI_MEMORY_OWNER_PILOT !== organizationId
+		)
+			throw new Error(
+				"This organization is not selected for the tedi memory owner store",
+			);
+		const { moveTediMemory } = await import("./tedi-memory-move");
+		return moveTediMemory(this.env, organizationId, action, operatorId);
 	}
 
 	sendTurn(scope: WorkspaceScope, input: TurnRequest) {

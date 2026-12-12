@@ -3,11 +3,15 @@ import { afterEach, expect, it } from "vite-plus/test";
 import { describeGovernanceConformance } from "@tedix/agent-governance/conformance";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import { createDbQueryClient } from "../query-client";
-import { tediMemoryDocuments } from "../schema/tedi-memory";
+import {
+	tediMemoryDocuments,
+	tediMemoryStoreRoutes,
+} from "../schema/tedi-memory";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import { TediMemoryAdapter } from "./tedi-memory-adapter";
 import { appendTediMemoryDocumentVersion } from "./tedi-memory";
+import { sharedTediMemoryStore } from "./tedi-memory-store";
 
 const databases: DatabaseSync[] = [];
 afterEach(() => {
@@ -19,15 +23,18 @@ function fixture() {
 	databases.push(sqlite);
 	sqlite.exec("PRAGMA foreign_keys=OFF");
 	sqlite.exec(schemaDdl(tediMemoryDocuments));
+	sqlite.exec(schemaDdl(tediMemoryStoreRoutes));
 	const db = createDbQueryClient(createD1Facade(sqlite));
-	return { db, memory: new TediMemoryAdapter(db, scope) };
+	const adapter = (s: typeof scope) =>
+		new TediMemoryAdapter(sharedTediMemoryStore(db, s), s);
+	return { db, adapter, memory: adapter(scope) };
 }
 describeGovernanceConformance("Tedi memory conformance", () => ({
 	...createInMemoryAdapters(),
 	memory: fixture().memory,
 }));
 it("maps legacy versions and fences organization, tedi, and competing revisions", async () => {
-	const { db, memory } = fixture();
+	const { db, adapter, memory } = fixture();
 	const params = {
 		...scope,
 		id: "legacy",
@@ -55,8 +62,8 @@ it("maps legacy versions and fences organization, tedi, and competing revisions"
 		},
 	});
 	const otherStores = [
-		new TediMemoryAdapter(db, { ...scope, organizationId: "other-org" }),
-		new TediMemoryAdapter(db, { ...scope, tediId: "other-tedi" }),
+		adapter({ ...scope, organizationId: "other-org" }),
+		adapter({ ...scope, tediId: "other-tedi" }),
 	];
 	for (const other of otherStores) {
 		expect(await other.list()).toEqual([]);
@@ -71,9 +78,7 @@ it("maps legacy versions and fences organization, tedi, and competing revisions"
 		id: "reviewer",
 		kind: "user",
 	});
-	expect(
-		(await new TediMemoryAdapter(db, scope).read("core/"))?.approved,
-	).toEqual(reviewed);
+	expect((await adapter(scope).read("core/"))?.approved).toEqual(reviewed);
 	expect(
 		await memory.appendDocument({ ...params, id: "competing" }),
 	).toBeNull();

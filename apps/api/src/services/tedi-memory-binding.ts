@@ -15,7 +15,7 @@ import type {
 	AppendTediMemoryVersionParams,
 	TediMemoryDocumentParams,
 } from "@tedix/db/queries/tedi-memory";
-import type { DbQueryClient } from "@tedix/db/query-client";
+import type { TediMemoryStore } from "@tedix/db/queries/tedi-memory-store";
 import {
 	appendChangeRecord,
 	getChangeRecord,
@@ -24,7 +24,7 @@ import {
 
 /** Called after the existing memory authorization and content checks. */
 export async function storeTediMemoryRevision(
-	db: DbQueryClient,
+	store: TediMemoryStore,
 	params: AppendTediMemoryVersionParams,
 ): Promise<boolean> {
 	const actor = {
@@ -38,7 +38,7 @@ export async function storeTediMemoryRevision(
 				? "tedi_memory_reflection"
 				: "tedi_memory",
 	};
-	const adapter = new TediMemoryAdapter(db, params);
+	const adapter = new TediMemoryAdapter(store, params);
 	const result = await recordTediMemoryChange(
 		params,
 		actor,
@@ -133,13 +133,13 @@ async function recordTediMemoryChange<T extends MemoryRevision | null>(
 }
 
 export function reviewTediMemoryRevision(
-	db: DbQueryClient,
+	store: TediMemoryStore,
 	document: TediMemoryDocumentParams,
 	actor: Actor,
 	revisionId: string,
 	decision: "approve" | "reject",
 ) {
-	const adapter = new TediMemoryAdapter(db, document);
+	const adapter = new TediMemoryAdapter(store, document);
 	const key = tediMemoryKey(document.kind, document.name);
 	return recordTediMemoryChange(
 		document,
@@ -156,12 +156,12 @@ export function reviewTediMemoryRevision(
 }
 
 export function rollbackTediMemoryRevision(
-	db: DbQueryClient,
+	store: TediMemoryStore,
 	document: TediMemoryDocumentParams,
 	actor: Actor,
 	revisionId: string,
 ) {
-	const adapter = new TediMemoryAdapter(db, document);
+	const adapter = new TediMemoryAdapter(store, document);
 	const key = tediMemoryKey(document.kind, document.name);
 	return recordTediMemoryChange(
 		document,

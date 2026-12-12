@@ -302,6 +302,20 @@ gateway operations, migration routing and live parity remain integration
 work. Remote imports remain blocked until the recovery
 and authorization prerequisites in the migration runbook are proven.
 
+Tedi memory documents (`tedi_memory_documents`) can move to the organization
+owner object. The shared `tedi_memory_store_routes` row decides where they are
+served: no row or `shared`, `importing`, `owner`, `restoring`. Every shared
+write checks that row in the same batch and is undone once the organization
+has moved. The owner object keeps its own `tedi_memory_owner_state` and serves
+reads and writes only as `owner`, reads only as `released`.
+`queries/tedi-memory-move.ts` imports, aborts and restores one organization:
+it fences the route, copies every row as stored, and switches only when the
+parity report matches row counts, per-row hashes and the ordered read results
+for each tedi, and confirms another tedi and organization are refused. A
+failed report leaves the route fenced for a rerun or an abort. Restoring keeps
+the owner rows, read-only, and reports rows of tedis since deleted from the
+shared store.
+
 ## Development
 
 `test:run` and `db:migrate:check` require Python 3 on a POSIX host. They

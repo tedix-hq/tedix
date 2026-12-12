@@ -15,6 +15,8 @@ export type WorkspaceEnv = Cloudflare.Env &
 		WORKSPACE_CALENDAR_PILOT?: string;
 		/** Installation operator opt-in for one organization/workspace after all callers are deployed. */
 		WORKSPACE_SKILL_COLLABORATION_PILOT?: string;
+		/** Organization ID whose tedi memory an operator may move to its owner store. */
+		TEDI_MEMORY_OWNER_PILOT?: string;
 	};
 
 export type ActorKind = "user" | "tedi" | "external_agent" | "service";

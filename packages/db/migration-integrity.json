@@ -2444,6 +2444,10 @@
 		{
 			"name": "20261212083800_t3-executor-cutover/migration.sql",
 			"sha256": "0f7ea67ec9909e4e7263eec63cab8bcb881b537d6c27a5d0f89ef361e73e8781"
+		},
+		{
+			"name": "20261212090832_tedi_memory_store_routes/migration.sql",
+			"sha256": "68845db9ef35d2b1f619aca9743358e4c21df880b7c3fa7a34dd3c6d61f60f6e"
 		}
 	]
 }

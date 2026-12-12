@@ -2979,6 +2979,19 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "tedi_memory_store_routes",
+		"keys": [
+			"organization_id"
+		],
+		"columns": {
+			"organization_id": "value",
+			"plane": "value",
+			"parity_digest": "value",
+			"updated_by": "value",
+			"updated_at": "value"
+		}
+	},
+	{
 		"table": "tedi_plugins",
 		"keys": [
 			"id"

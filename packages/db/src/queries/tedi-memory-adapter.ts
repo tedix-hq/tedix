@@ -12,20 +12,9 @@ import type {
 	MemoryRevision,
 	MemoryWriteInput,
 } from "@tedix/agent-governance/types";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { coreStore, jsonParameter } from "../core-store/dialect";
-import type { DbQueryClient } from "../query-client";
-import {
-	tediMemoryDocuments as schemaTediMemoryDocuments,
-	type TediMemoryDocumentRow,
-} from "../schema/tedi-memory";
-import {
-	appendTediMemoryDocumentVersion,
-	getCurrentTediMemoryDocument,
-	listCurrentTediMemoryNotes,
-	type AppendTediMemoryVersionParams,
-} from "./tedi-memory";
+import type { TediMemoryDocumentRow } from "../schema/tedi-memory";
+import type { AppendTediMemoryVersionParams } from "./tedi-memory";
+import type { TediMemoryStore } from "./tedi-memory-store";
 
 export class TediMemoryRevisionError extends Error {
 	constructor(
@@ -56,28 +45,15 @@ const valueOf = (
 			? null
 			: { description: row.description ?? "", content: row.content ?? "" };
 
-/** Personal store, isolated by organization and tedi; document versions are revisions. */
+/**
+ * Personal store, isolated by organization and tedi; document versions are
+ * revisions. `store` must be scoped to the same organization and tedi.
+ */
 export class TediMemoryAdapter implements MemoryAdapter {
 	constructor(
-		private readonly db: DbQueryClient,
+		private readonly store: TediMemoryStore,
 		private readonly scope: Scope,
 	) {}
-	private predicate() {
-		const tediMemoryDocuments = coreTable(this.db, schemaTediMemoryDocuments);
-		return and(
-			eq(tediMemoryDocuments.organizationId, this.scope.organizationId),
-			eq(tediMemoryDocuments.tediId, this.scope.tediId),
-		);
-	}
-	private documentPredicate(key: string) {
-		const tediMemoryDocuments = coreTable(this.db, schemaTediMemoryDocuments);
-		const { kind, name } = document(key);
-		return and(
-			this.predicate(),
-			eq(tediMemoryDocuments.kind, kind),
-			eq(tediMemoryDocuments.name, name),
-		);
-	}
 	private async revision(row: TediMemoryDocumentRow): Promise<MemoryRevision> {
 		if (row.revision) return structuredClone(row.revision);
 		const value = valueOf(row);
@@ -132,16 +108,19 @@ export class TediMemoryAdapter implements MemoryAdapter {
 					content: params.content ?? null,
 					removed: params.removed ?? false,
 				});
-		return (await appendTediMemoryDocumentVersion(this.db, {
-			...params,
-			revision,
+		const { organizationId: _org, tediId: _tedi, ...append } = params;
+		return (await this.store({
+			operation: "append",
+			input: { ...append, revision },
 		}))
 			? revision
 			: null;
 	}
 	async write(input: MemoryWriteInput): Promise<MemoryRevision> {
-		const target = { ...this.scope, ...document(input.key) };
-		const current = await getCurrentTediMemoryDocument(this.db, target);
+		const current = await this.store({
+			operation: "current",
+			input: document(input.key),
+		});
 		return this.writeVersion(
 			input,
 			current?.version ?? 0,
@@ -194,12 +173,10 @@ export class TediMemoryAdapter implements MemoryAdapter {
 		return revision;
 	}
 	async history(key: string): Promise<MemoryRevision[]> {
-		const tediMemoryDocuments = coreTable(this.db, schemaTediMemoryDocuments);
-		const rows = await this.db
-			.select()
-			.from(tediMemoryDocuments)
-			.where(this.documentPredicate(key))
-			.orderBy(asc(tediMemoryDocuments.version));
+		const rows = await this.store({
+			operation: "history",
+			input: document(key),
+		});
 		return Promise.all(rows.map((row) => this.revision(row)));
 	}
 	async read(key: string): Promise<MemoryEntry | null> {
@@ -212,15 +189,7 @@ export class TediMemoryAdapter implements MemoryAdapter {
 		return { key, current, ...(approved ? { approved } : {}) };
 	}
 	async list(prefix = ""): Promise<MemoryEntry[]> {
-		const tediMemoryDocuments = coreTable(this.db, schemaTediMemoryDocuments);
-		const rows = await this.db
-			.selectDistinct({
-				kind: tediMemoryDocuments.kind,
-				name: tediMemoryDocuments.name,
-			})
-			.from(tediMemoryDocuments)
-			.where(this.predicate())
-			.orderBy(asc(tediMemoryDocuments.name));
+		const rows = await this.store({ operation: "documents", input: {} });
 		return Promise.all(
 			rows
 				.map((row) => tediMemoryKey(row.kind, row.name))
@@ -236,14 +205,11 @@ export class TediMemoryAdapter implements MemoryAdapter {
 		note?: string,
 		receipt?: { key: string; changeRecordId: string },
 	): Promise<MemoryRevision> {
-		const tediMemoryDocuments = coreTable(this.db, schemaTediMemoryDocuments);
-		const scope = receipt
-			? this.documentPredicate(receipt.key)
-			: this.predicate();
-		const [row] = await this.db
-			.select()
-			.from(tediMemoryDocuments)
-			.where(and(scope, eq(tediMemoryDocuments.id, revisionId)));
+		const scope = {
+			revisionId,
+			...(receipt ? { document: document(receipt.key) } : {}),
+		};
+		const row = await this.store({ operation: "revision", input: scope });
 		if (!row)
 			throw new TediMemoryRevisionError(
 				"NOT_FOUND",
@@ -260,21 +226,10 @@ export class TediMemoryAdapter implements MemoryAdapter {
 		revision.reviewedAt = new Date().toISOString();
 		if (note) revision.reviewNote = note;
 		if (receipt) revision.reviewChangeRecordId = receipt.changeRecordId;
-		const [saved] = await this.db
-			.update(tediMemoryDocuments)
-			.set({ revision })
-			.where(
-				and(
-					scope,
-					eq(tediMemoryDocuments.id, revisionId),
-					row.revision === null
-						? isNull(tediMemoryDocuments.revision)
-						: coreStore(this.db) === "postgres"
-							? sql`${tediMemoryDocuments.revision} = ${jsonParameter(this.db, row.revision)}`
-							: sql`${tediMemoryDocuments.revision} = ${JSON.stringify(row.revision)}`,
-				),
-			)
-			.returning({ id: tediMemoryDocuments.id });
+		const saved = await this.store({
+			operation: "review",
+			input: { ...scope, previous: row.revision, next: revision },
+		});
 		if (!saved)
 			throw new TediMemoryRevisionError(
 				"CONFLICT",
@@ -307,7 +262,7 @@ export class TediMemoryAdapter implements MemoryAdapter {
 			kind === "note" &&
 			current.value === null &&
 			target.value !== null &&
-			(await listCurrentTediMemoryNotes(this.db, this.scope)).length >=
+			(await this.store({ operation: "notes", input: {} })).length >=
 				TEDI_MEMORY_NOTE_COUNT_LIMIT
 		)
 			throw new TediMemoryRevisionError(

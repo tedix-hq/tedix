@@ -4,12 +4,19 @@
  * `TEDI_RUNTIME_SERVICE_BINDING_SCOPES`) and the way a signed-in person does.
  */
 
+import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import {
 	TEDI_CORE_MEMORY_LIMIT,
 	TEDI_MEMORY_SCOPE,
 } from "@tedix/api-contract/schemas/tedi-memory";
 import { createDbClient } from "@tedix/db/client";
+import { listTediMemoryDocumentPage } from "@tedix/db/queries/tedi-memory";
+import {
+	executeOwnedTediMemory,
+	executeTediMemoryMove,
+} from "@tedix/db/queries/tedi-memory-owner";
+import { tenantStoreMigrations } from "@tedix/db/tenant-store/migrations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it } from "vite-plus/test";
@@ -25,7 +32,7 @@ import { tediMemoryContractRouter } from "./tedi-memory";
 const ORG = "00000000-0000-4000-8000-000000000401";
 const OTHER_ORG = "00000000-0000-4000-8000-000000000402";
 
-function fixture() {
+function fixture(env: Partial<CloudflareEnv> = {}) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('${ORG}','Example','example'),('${OTHER_ORG}','Other','other');
 		INSERT INTO tedis(id,organization_id,name,slug,status,mcp_capability_profile) VALUES
@@ -36,7 +43,7 @@ function fixture() {
 	const store = installOrganizationLogFixture();
 	const base = {
 		db: createDbClient(facade),
-		env: { ENVIRONMENT: "test", DB: facade } as CloudflareEnv,
+		env: { ENVIRONMENT: "test", DB: facade, ...env } as CloudflareEnv,
 		url: new URL("https://api.tedix.test/rpc/tediMemory"),
 	};
 	const runtime = (
@@ -69,7 +76,7 @@ function fixture() {
 				user: { sub: `${userRole}-sub` },
 			} as BaseContext,
 		});
-	return { sqlite, store, runtime, person };
+	return { sqlite, db: base.db, store, runtime, person };
 }
 
 const edit = (text: string, mode: "replace" | "append" = "replace") => ({
@@ -392,5 +399,79 @@ describe("tedi core memory", () => {
 		await expect(
 			mine.readNote({ tediId: "mine", name: "deploy-steps" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
+
+	it("serves a moved organization from its owner store and refuses writes while it moves", async () => {
+		const ownerSqlite = new DatabaseSync(":memory:");
+		for (const migration of Object.values(tenantStoreMigrations))
+			ownerSqlite.exec(migration);
+		const owner = createDbClient(createD1Facade(ownerSqlite));
+		const routed: string[] = [];
+		const workspaceRuntime = {
+			ownedTediMemory: (
+				memoryOwner: { kind: string; organizationId: string },
+				access: { organizationId: string; principalId: string },
+				tediId: string,
+				query: Parameters<typeof executeOwnedTediMemory>[3],
+			) => {
+				expect(memoryOwner).toEqual({
+					kind: "organization",
+					organizationId: ORG,
+				});
+				expect(access).toMatchObject({ organizationId: ORG });
+				routed.push(`${tediId}:${query.operation}`);
+				return executeOwnedTediMemory(owner, ORG, tediId, query);
+			},
+		};
+		const { sqlite, db, runtime } = fixture({
+			WORKSPACE_RUNTIME: workspaceRuntime as never,
+		});
+		const mine = runtime("mine");
+		await mine.editCore(edit("Ships on Fridays."));
+		const project = async () =>
+			(await mine.readCore({ tediId: "mine" })).sections.find(
+				(section) => section.key === "project",
+			)?.text;
+
+		sqlite.exec(
+			`INSERT INTO tedi_memory_store_routes VALUES('${ORG}','importing',NULL,'operator:test','2026-12-12T09:00:00.000Z')`,
+		);
+		await expect(project()).resolves.toBe("Ships on Fridays.");
+		await expect(
+			mine.editCore(edit("Ships on Thursdays.")),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		expect(routed).toEqual([]);
+
+		const rows = await listTediMemoryDocumentPage(db, {
+			organizationId: ORG,
+			limit: 100,
+		});
+		await executeTediMemoryMove(owner, ORG, { kind: "put", rows });
+		await executeTediMemoryMove(owner, ORG, {
+			kind: "setState",
+			state: "owner",
+		});
+		sqlite.exec(
+			`UPDATE tedi_memory_store_routes SET plane='owner' WHERE organization_id='${ORG}'`,
+		);
+		await expect(
+			mine.editCore(edit("Ships on Thursdays.")),
+		).resolves.toMatchObject({ status: "saved", memory: { version: 2 } });
+		await expect(project()).resolves.toBe("Ships on Thursdays.");
+		expect(routed).toContain("mine:append");
+		// The shared copy stays as it was when the organization moved.
+		expect(
+			(
+				await listTediMemoryDocumentPage(db, {
+					organizationId: ORG,
+					limit: 100,
+				})
+			).length,
+		).toBe(1);
+		await expect(
+			runtime("colleague").readCore({ tediId: "mine" }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 });

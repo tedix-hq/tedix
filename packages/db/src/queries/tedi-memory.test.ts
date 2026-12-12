@@ -13,6 +13,8 @@ import {
 	getCurrentTediMemoryDocument,
 	listCurrentTediMemoryNotes,
 	listTediMemoryDocumentVersions,
+	moveTediMemoryStoreRoute,
+	TEDI_MEMORY_MOVING_MESSAGE,
 } from "./tedi-memory";
 
 let close: (() => void | Promise<void>) | undefined;
@@ -53,23 +55,28 @@ async function fixture(store: "d1" | "postgres") {
 	let next = 0;
 	const append = (
 		over: Partial<Parameters<typeof appendTediMemoryDocumentVersion>[1]>,
+		options?: { fenced: boolean },
 	) =>
-		appendTediMemoryDocumentVersion(db, {
-			id: `row-${++next}`,
-			organizationId: "org",
-			tediId: "tedi",
-			kind: "core",
-			name: "core",
-			baseVersion: 0,
-			sections: { project: "one" },
-			charCount: 3,
-			authorType: "tedi",
-			authorId: "tedi",
-			changeSummary: "Replaced a section",
-			createdAt: "2026-11-19T10:00:00.000Z",
-			keepVersions: 3,
-			...over,
-		});
+		appendTediMemoryDocumentVersion(
+			db,
+			{
+				id: `row-${++next}`,
+				organizationId: "org",
+				tediId: "tedi",
+				kind: "core",
+				name: "core",
+				baseVersion: 0,
+				sections: { project: "one" },
+				charCount: 3,
+				authorType: "tedi",
+				authorId: "tedi",
+				changeSummary: "Replaced a section",
+				createdAt: "2026-11-19T10:00:00.000Z",
+				keepVersions: 3,
+				...over,
+			},
+			options,
+		);
 	return { db, append };
 }
 
@@ -99,6 +106,61 @@ for (const store of ["d1", "postgres"] as const)
 			expect(
 				await listTediMemoryDocumentVersions(db, { ...scope, limit: 10 }),
 			).toHaveLength(1);
+		});
+
+		it("refuses and undoes a shared write once the organization's memory moves", async () => {
+			const { db, append } = await fixture(store);
+			const fenced = { fenced: true };
+			expect(await append({}, fenced)).toBe(true);
+			const route = {
+				organizationId: "org",
+				updatedBy: "operator:test",
+				updatedAt: "2026-12-12T09:00:00.000Z",
+			};
+			expect(
+				await moveTediMemoryStoreRoute(db, {
+					...route,
+					from: "owner",
+					to: "shared",
+				}),
+			).toBe(false);
+			expect(
+				await moveTediMemoryStoreRoute(db, {
+					...route,
+					from: "shared",
+					to: "importing",
+				}),
+			).toBe(true);
+			await expect(append({ baseVersion: 1 }, fenced)).rejects.toThrow(
+				TEDI_MEMORY_MOVING_MESSAGE,
+			);
+			const scope = {
+				organizationId: "org",
+				tediId: "tedi",
+				kind: "core" as const,
+				name: "core",
+				limit: 10,
+			};
+			// The batch undid the new version.
+			expect(
+				(await listTediMemoryDocumentVersions(db, scope)).map(
+					(row) => row.version,
+				),
+			).toEqual([1]);
+			expect(
+				await append(
+					{ organizationId: "other-org", tediId: "other-tedi" },
+					fenced,
+				),
+			).toBe(true);
+			expect(
+				await moveTediMemoryStoreRoute(db, {
+					...route,
+					from: "importing",
+					to: "shared",
+				}),
+			).toBe(true);
+			expect(await append({ baseVersion: 1 }, fenced)).toBe(true);
 		});
 
 		it("drops versions older than the number it keeps", async () => {

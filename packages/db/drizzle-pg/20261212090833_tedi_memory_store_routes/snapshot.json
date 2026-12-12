@@ -1,0 +1,159 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "d73d4f0e-5b4a-45af-b22c-40522c7b7ff1",
+	"prevIds": ["3b1e89ac-2578-4b1c-8e44-bbd20e59e6e2"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "tedi_memory_store_routes"],
+			"writes": [
+				"s|tbl|public.tedi_memory_store_routes",
+				"n|tbl|public.tedi_memory_store_routes",
+				"e|tbl|public.tedi_memory_store_routes",
+				"n|rel|public.tedi_memory_store_routes",
+				"n|type|public.tedi_memory_store_routes",
+				"n|rel|public.tedi_memory_store_routes_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "tedi_memory_store_routes"],
+			"writes": [
+				"s|fk|public.tedi_memory_store_routes.tedi_memory_store_routes_organization_id_organizations_id_fk",
+				"n|fk|public.tedi_memory_store_routes.tedi_memory_store_routes_organization_id_organizations_id_fk",
+				"e|fk|public.tedi_memory_store_routes.tedi_memory_store_routes_organization_id_organizations_id_fk",
+				"n|con|public.tedi_memory_store_routes.tedi_memory_store_routes_organization_id_organizations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.tedi_memory_store_routes",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.tedi_memory_store_routes.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "tedi_memory_store_routes",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_memory_store_routes",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_memory_store_routes",
+				"name": "plane",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_memory_store_routes",
+				"name": "parity_digest",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_memory_store_routes",
+				"name": "updated_by",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_memory_store_routes",
+				"name": "updated_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_memory_store_routes",
+				"name": "tedi_memory_store_routes_organization_id_organizations_id_fk",
+				"nameExplicit": true,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_memory_store_routes",
+				"name": "tedi_memory_store_routes_pkey",
+				"columns": ["organization_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

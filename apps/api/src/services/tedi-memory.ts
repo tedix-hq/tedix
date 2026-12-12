@@ -19,13 +19,8 @@ import {
 } from "@tedix/api-contract/schemas/tedi-memory";
 import { storeTediMemoryRevision } from "./tedi-memory-binding";
 import { scrubText } from "@tedix/context-core/trace-safety";
-import {
-	getCurrentTediMemoryDocument,
-	getTediMemoryDocumentVersion,
-	listCurrentTediMemoryNotes,
-	TEDI_CORE_MEMORY_NAME,
-} from "@tedix/db/queries/tedi-memory";
-import type { DbQueryClient } from "@tedix/db/query-client";
+import { TEDI_CORE_MEMORY_NAME } from "@tedix/db/queries/tedi-memory";
+import type { TediMemoryStore } from "@tedix/db/queries/tedi-memory-store";
 import type {
 	TediMemoryAuthorType,
 	TediMemoryDocumentRow,
@@ -43,10 +38,10 @@ export interface TediMemoryAuthor {
 
 type Sections = Record<TediCoreMemorySectionKey, string>;
 
+const CORE_DOCUMENT = { kind: "core" as const, name: TEDI_CORE_MEMORY_NAME };
 const coreDocument = (scope: TediMemoryScope) => ({
 	...scope,
-	kind: "core" as const,
-	name: TEDI_CORE_MEMORY_NAME,
+	...CORE_DOCUMENT,
 });
 
 function sectionsOf(row: TediMemoryDocumentRow | null): Sections {
@@ -103,12 +98,12 @@ const tidy = (text: string) =>
 		.trim();
 
 export async function readTediCoreMemory(
-	db: DbQueryClient,
+	store: TediMemoryStore,
 	scope: TediMemoryScope,
 ): Promise<TediCoreMemory> {
 	const [core, notes] = await Promise.all([
-		getCurrentTediMemoryDocument(db, coreDocument(scope)),
-		listCurrentTediMemoryNotes(db, scope),
+		store({ operation: "current", input: CORE_DOCUMENT }),
+		store({ operation: "notes", input: {} }),
 	]);
 	return {
 		...coreMemoryView(scope.tediId, core),
@@ -118,14 +113,13 @@ export async function readTediCoreMemory(
 
 /** One note as it is now, or null when there is none under that name. */
 export async function readTediMemoryNote(
-	db: DbQueryClient,
+	store: TediMemoryStore,
 	scope: TediMemoryScope,
 	name: string,
 ): Promise<TediMemoryNote | null> {
-	const row = await getCurrentTediMemoryDocument(db, {
-		...scope,
-		kind: "note",
-		name,
+	const row = await store({
+		operation: "current",
+		input: { kind: "note", name },
 	});
 	if (!row || row.removed) return null;
 	return {
@@ -139,7 +133,7 @@ export async function readTediMemoryNote(
 
 /** Writes a note's whole text as its next version; empty text removes it. */
 export async function writeTediMemoryNote(
-	db: DbQueryClient,
+	store: TediMemoryStore,
 	scope: TediMemoryScope,
 	author: TediMemoryAuthor,
 	note: { name: string; description: string; content: string },
@@ -150,8 +144,8 @@ export async function writeTediMemoryNote(
 	if (refused) return { status: "refused", reason: refused };
 	const document = { ...scope, kind: "note" as const, name: note.name };
 	const [current, notes] = await Promise.all([
-		getCurrentTediMemoryDocument(db, document),
-		listCurrentTediMemoryNotes(db, scope),
+		store({ operation: "current", input: { kind: "note", name: note.name } }),
+		store({ operation: "notes", input: {} }),
 	]);
 	const exists = Boolean(current && !current.removed);
 	if (!content && !exists)
@@ -161,7 +155,7 @@ export async function writeTediMemoryNote(
 			status: "refused",
 			reason: `You already keep ${TEDI_MEMORY_NOTE_COUNT_LIMIT} notes, the most allowed. Remove or merge one first.`,
 		};
-	const stored = await storeTediMemoryRevision(db, {
+	const stored = await storeTediMemoryRevision(store, {
 		...document,
 		id: crypto.randomUUID(),
 		baseVersion: current?.version ?? 0,
@@ -192,7 +186,7 @@ const SECTION_TITLE = Object.fromEntries(
 ) as Record<TediCoreMemorySectionKey, string>;
 
 async function storeCoreVersion(
-	db: DbQueryClient,
+	store: TediMemoryStore,
 	scope: TediMemoryScope,
 	author: TediMemoryAuthor,
 	change: (
@@ -204,7 +198,7 @@ async function storeCoreVersion(
 ): Promise<EditTediCoreMemoryOutput> {
 	// A second pass covers one other change stored from the same version.
 	for (let pass = 0; pass < 3; pass++) {
-		const current = await getCurrentTediMemoryDocument(db, coreDocument(scope));
+		const current = await store({ operation: "current", input: CORE_DOCUMENT });
 		const next = change(current);
 		const memory = coreMemoryView(scope.tediId, current);
 		if ("unchanged" in next) return { status: "unchanged", memory };
@@ -217,7 +211,7 @@ async function storeCoreVersion(
 				reason: `Core memory holds at most ${TEDI_CORE_MEMORY_LIMIT} characters across all sections and this edit would make it ${total}. Nothing was changed. Shorten or replace a section first, or move detail into a note.`,
 				memory,
 			};
-		const stored = await storeTediMemoryRevision(db, {
+		const stored = await storeTediMemoryRevision(store, {
 			...coreDocument(scope),
 			id: crypto.randomUUID(),
 			baseVersion: current?.version ?? 0,
@@ -232,19 +226,19 @@ async function storeCoreVersion(
 		if (stored)
 			return {
 				status: "saved",
-				memory: await readTediCoreMemory(db, scope),
+				memory: await readTediCoreMemory(store, scope),
 			};
 	}
 	return {
 		status: "refused",
 		reason:
 			"Core memory was being changed at the same time. Read it and try again.",
-		memory: await readTediCoreMemory(db, scope),
+		memory: await readTediCoreMemory(store, scope),
 	};
 }
 
 export function editTediCoreMemory(
-	db: DbQueryClient,
+	store: TediMemoryStore,
 	scope: TediMemoryScope,
 	author: TediMemoryAuthor,
 	edit: {
@@ -254,7 +248,7 @@ export function editTediCoreMemory(
 	},
 ): Promise<EditTediCoreMemoryOutput> {
 	const text = tidy(edit.text);
-	return storeCoreVersion(db, scope, author, (current) => {
+	return storeCoreVersion(store, scope, author, (current) => {
 		const refused = memoryTextRefusal(text);
 		if (refused) return { refused };
 		if (edit.mode === "append" && !text)
@@ -273,18 +267,18 @@ export function editTediCoreMemory(
 
 /** Brings an earlier version back as the newest one; null when it is not kept. */
 export async function restoreTediCoreMemoryVersion(
-	db: DbQueryClient,
+	store: TediMemoryStore,
 	scope: TediMemoryScope,
 	author: TediMemoryAuthor,
 	version: number,
 ): Promise<EditTediCoreMemoryOutput | null> {
-	const earlier = await getTediMemoryDocumentVersion(db, {
-		...coreDocument(scope),
-		version,
+	const earlier = await store({
+		operation: "version",
+		input: { ...CORE_DOCUMENT, version },
 	});
 	if (!earlier) return null;
 	const restored = sectionsOf(earlier);
-	return storeCoreVersion(db, scope, author, (current) =>
+	return storeCoreVersion(store, scope, author, (current) =>
 		current?.version === version ||
 		JSON.stringify(sectionsOf(current)) === JSON.stringify(restored)
 			? { unchanged: true }
