@@ -227,8 +227,7 @@ export class WorkspaceOAuthProvider implements OAuthClientProvider {
 			this.reloadCredential(this.#credential);
 			this.completeBrowserLogin({
 				ok: false,
-				message:
-					"CLI authorization could not be completed. Return to the terminal for details.",
+				message: "Tedix couldn’t confirm and save this sign-in.",
 			});
 			throw error;
 		} finally {

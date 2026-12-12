@@ -21,17 +21,19 @@ export interface LoopbackResult {
 	issWarning?: AuthorizationResponseIssWarning;
 }
 
+const returnTo =
+	process.env.TEDIX_DESKTOP_APP === "1" ? "the Tedix app" : "your terminal";
 const SUCCESS_HTML = renderLoopbackPage({
 	title: "Tedix Login",
 	heading: "You're signed in",
-	body: "You can close this tab and return to your terminal.",
+	body: `Close this tab and return to ${returnTo}.`,
 });
 
 const ERROR_HTML = (msg: string) =>
 	renderLoopbackPage({
 		title: "Tedix Login Error",
-		heading: "Login failed",
-		body: msg,
+		heading: "Sign-in didn’t finish",
+		body: `${msg} Close this tab and start sign-in again from ${returnTo}.`,
 		tone: "error",
 	});
 
@@ -128,7 +130,9 @@ export function runLoopbackCapture(
 
 				if (callbackState !== callbackExpectedState) {
 					res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
-					res.end(ERROR_HTML("State mismatch — possible CSRF attempt"));
+					res.end(
+						ERROR_HTML("This reply does not match your sign-in request."),
+					);
 					settle(
 						new OAuthError("state_mismatch", "OAuth state parameter mismatch"),
 					);
@@ -157,9 +161,7 @@ export function runLoopbackCapture(
 							? error.message
 							: "Issuer validation failed";
 						res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
-						res.end(
-							ERROR_HTML("Issuer mismatch — possible mix-up attack (RFC 9207)"),
-						);
+						res.end(ERROR_HTML("Tedix could not verify who sent this reply."));
 						settle(
 							new OAuthError(isIssError ? error.code : "iss_invalid", message),
 						);
@@ -174,10 +176,12 @@ export function runLoopbackCapture(
 							? renderLoopbackPage({
 									title: "Tedix Login",
 									heading: "Access was not authorized",
-									body: "You can close this tab and return to your terminal to try again.",
+									body: `Close this tab and return to ${returnTo}. You can try again when you’re ready.`,
 									tone: "error",
 								})
-							: ERROR_HTML(errorParam),
+							: ERROR_HTML(
+									"The sign-in service could not complete your request.",
+								),
 					);
 					settle(new OAuthError(errorParam, errorDescription));
 					return;
@@ -185,7 +189,7 @@ export function runLoopbackCapture(
 
 				if (!code) {
 					res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
-					res.end(ERROR_HTML("No authorization code received"));
+					res.end(ERROR_HTML("Tedix didn’t receive a sign-in code."));
 					settle(
 						new OAuthError("no_code", "No authorization code in callback"),
 					);
@@ -264,8 +268,7 @@ export function runLoopbackCapture(
 			if (pendingBrowserCompletion) {
 				pendingBrowserCompletion({
 					ok: false,
-					message:
-						"Token validation did not finish before the login timed out.",
+					message: "Tedix ran out of time while checking your sign-in.",
 				});
 				return;
 			}
