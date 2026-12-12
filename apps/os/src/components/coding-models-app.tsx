@@ -107,6 +107,7 @@ import {
 } from "./coding-models-shared";
 import { SpendLimitDialog } from "./coding-models-usage-tab";
 import { BackgroundModelField } from "./coding-models-background";
+import { CodingWorkDialog } from "./coding-models-coding-work-dialog";
 
 const CONFLICT_MESSAGE =
 	"Someone saved a newer version of these settings first. The page now shows their version; make your change again.";
@@ -932,40 +933,18 @@ export function CodingModelsApp() {
 					</AlertDialogFooter>
 				</AlertDialogContent>
 			</AlertDialog>
-			<AlertDialog
+			<CodingWorkDialog
 				open={codingWorkFor.open}
 				onOpenChange={(open) =>
 					setCodingWorkFor((state) => ({ ...state, open }))
 				}
-			>
-				<AlertDialogContent size="sm">
-					<AlertDialogHeader>
-						<AlertDialogTitle>
-							Use {codingWorkProvider?.name ?? "this provider"} for coding Work?
-						</AlertDialogTitle>
-						<AlertDialogDescription>
-							A runner working on a Work Item routed here gets its temporary
-							credential without asking you each time. The provider must stay
-							on, list the model and stay under its spend limit. You can turn
-							this off again from the menu.
-						</AlertDialogDescription>
-					</AlertDialogHeader>
-					<AlertDialogFooter>
-						<AlertDialogCancel size="sm">Cancel</AlertDialogCancel>
-						<AlertDialogAction
-							size="sm"
-							disabled={save.isPending}
-							onClick={() => {
-								const id = codingWorkFor.id;
-								if (id)
-									commit(() => setProviderUseForCodingWork(policy, id, true));
-							}}
-						>
-							Use for coding Work
-						</AlertDialogAction>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			</AlertDialog>
+				name={codingWorkProvider?.name}
+				busy={save.isPending}
+				onConfirm={() => {
+					const id = codingWorkFor.id;
+					if (id) commit(() => setProviderUseForCodingWork(policy, id, true));
+				}}
+			/>
 			{keyDialog && (
 				<ProviderKeyDialog
 					open
