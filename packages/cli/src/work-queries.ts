@@ -26,6 +26,7 @@ import { dim, green } from "./format";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkContext } from "./work";
 import {
+	type BoardError,
 	type BoardResult,
 	isUuid,
 	tediNamespace,
@@ -183,6 +184,27 @@ export async function getWorkItem(
 	id: string,
 ): Promise<BoardResult> {
 	return boardCall(ctx, "work.get_work_items_by_id", { id });
+}
+
+export async function renderWorkItemReadError(
+	ctx: WorkContext,
+	id: unknown,
+	error: BoardError,
+	humanLine: string,
+): Promise<number> {
+	if (
+		typeof id === "string" &&
+		isUuid(id) &&
+		(error.code === "NOT_FOUND" ||
+			/^(?:MCP tool error: )?NOT_FOUND:/.test(error.message))
+	) {
+		const epic = await boardCall(ctx, "work.get_work_case", { caseId: id });
+		if (!epic.error)
+			return ok(ctx, epic.value, () =>
+				console.log(JSON.stringify(epic.value, null, 2)),
+			);
+	}
+	return fail(ctx, error, humanLine);
 }
 
 /** Work Items reference projects only by canonical UUID. */
@@ -1143,8 +1165,9 @@ export async function workContext(
 	id = await resolveWorkItemId(ctx, id);
 	const call = await getWorkItem(ctx, id);
 	if (call.error) {
-		return fail(
+		return renderWorkItemReadError(
 			ctx,
+			id,
 			call.error,
 			`Could not read context for ${id}: ${call.error.message}`,
 		);

@@ -8,6 +8,7 @@ import {
 	parseObjectArgument,
 	projectArg,
 	getWorkItem,
+	renderWorkItemReadError,
 } from "./work-queries";
 import type { WorkContext } from "./work";
 import { agentTraits } from "./agent-traits";
@@ -363,11 +364,10 @@ export async function workStructuredFactory(
 	}
 	const call = await boardCall(ctx, callable, input);
 	if (call.error) {
-		return fail(
-			ctx,
-			call.error,
-			`Could not run work ${verb}: ${call.error.message}`,
-		);
+		const message = `Could not run work ${verb}: ${call.error.message}`;
+		if (verb === "get")
+			return renderWorkItemReadError(ctx, input.id, call.error, message);
+		return fail(ctx, call.error, message);
 	}
 	return ok(ctx, call.value, () =>
 		console.log(JSON.stringify(call.value, null, 2)),
