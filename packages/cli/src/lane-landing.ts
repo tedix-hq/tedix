@@ -14,6 +14,11 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { laneChildEnv } from "./lane-child-env";
+import {
+	restoreDependencySeeds,
+	saveDependencySeeds,
+} from "./lane-dependency-seed";
+import { tedixConfigDir } from "./lane-retention";
 import { unpushedLaneCommits } from "./lane-unpushed";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { readWorkspaceCredentials } from "./credential-store";
@@ -983,12 +988,19 @@ export async function installLaneDependencies(repo: string) {
 		!existsSync(join(repo, "bun.lockb"))
 	)
 		return;
+	const configDir = tedixConfigDir(process.env);
+	try {
+		restoreDependencySeeds(repo, configDir);
+	} catch {}
 	await promisify(execFile)("bun", ["install", "--frozen-lockfile"], {
 		cwd: repo,
 		env: laneChildEnv(),
 		timeout: 300_000,
 		maxBuffer: 10 * 1024 * 1024,
 	});
+	try {
+		saveDependencySeeds(repo, configDir);
+	} catch {}
 }
 
 export async function canPushRetainedLane(repo: string, workItemId: string) {

@@ -28,6 +28,10 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { diskUsage, StorageBlocks } from "./storage-blocks";
 import { kernelProcessCwd, kernelProcessTable } from "./process-facts";
 import { unpushedLaneCommits } from "./lane-unpushed";
+import {
+	pruneDependencySeeds,
+	saveDependencySeeds,
+} from "./lane-dependency-seed";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 
 /**
@@ -852,6 +856,12 @@ export async function runRetention({
 							!existsSync(join(checkout, ".git"))
 						)
 							continue;
+						// Keep what check scripts installed (nested projects such as
+						// CMS templates) so the next run clones it instead.
+						if (apply)
+							try {
+								saveDependencySeeds(checkout, configDir, true);
+							} catch {}
 						const result = await compactRegenerableDirs(
 							checkout,
 							runDir,
@@ -950,6 +960,7 @@ export async function runRetention({
 	}
 
 	countRotations(rotateLogs(configDir, SERVICE_LOG, config, apply));
+	pruneDependencySeeds(configDir, now, config.expireAfterMs, apply);
 
 	const pointsDir = restorePointsDir(configDir);
 	if (existsSync(pointsDir)) {
