@@ -174,6 +174,9 @@ const LEXICAL_RECALL_ARM_CANDIDATES = 100;
 /** Organization rows sampled to choose the content arm's plan. */
 const LEXICAL_RECALL_DENSITY_SAMPLE = 64;
 
+/** Maximum input to the content scorer when matching terms are common. */
+const LEXICAL_RECALL_DENSE_POOL = 1024;
+
 /**
  * A search is an OR of its words, and one common word ("the", "check") makes
  * FTS5 score most of the shared index before the tenant filter applies:
@@ -219,22 +222,38 @@ function tsTerms(terms: string[]): SQL {
 	return sql`to_tsquery('simple', ${terms.map((term) => "'" + term.replaceAll("'", "''") + "'").join(" | ")})`;
 }
 
-function postgresLexicalSample(
+function postgresLexicalPool(
 	db: DbQueryClient,
 	scope: RecallScope,
 	contentVector: SQL,
+	limit: number,
 ) {
 	const facts = coreTable(db, d1MemoryFacts);
 	return (
 		db
-			.select({ contentVector: contentVector.as("content_vector") })
+			.select({
+				factId: sql<string>`${facts.id}`.as("pool_fact_id"),
+				contentVector:
+					sql`CASE WHEN ${eligibleColumns(db, scope)} THEN ${contentVector} END`.as(
+						"content_vector",
+					),
+			})
 			.from(facts)
-			.where(eligibleColumns(db, scope))
-			// The (organization_id, archived_at, valid_to, ...) index can
-			// stop after the sample instead of walking past archived heap rows.
-			.orderBy(facts.archivedAt, facts.validTo)
-			.limit(LEXICAL_RECALL_DENSITY_SAMPLE)
-			.as("lexical_sample")
+			// The live-rank index can stop after LIMIT even for a sparse private
+			// or domain scope. Such rows contribute no vector to the search.
+			.where(
+				and(
+					eq(facts.organizationId, scope.organizationId),
+					isNull(facts.archivedAt),
+				),
+			)
+			.orderBy(
+				desc(facts.archivedAt),
+				desc(facts.validTo),
+				desc(facts.confidence),
+			)
+			.limit(limit)
+			.as("lexical_pool")
 	);
 }
 
@@ -250,7 +269,12 @@ async function samplePostgresLexicalMatches(
 	contentVector: SQL,
 	budgetMs: number | undefined,
 ): Promise<number[] | undefined> {
-	const sample = postgresLexicalSample(db, scope, contentVector);
+	const sample = postgresLexicalPool(
+		db,
+		scope,
+		contentVector,
+		LEXICAL_RECALL_DENSITY_SAMPLE,
+	);
 	const bits = terms.map(
 		(term, order) =>
 			sql`CASE WHEN ${sample.contentVector} @@ ${tsTerms([term])} THEN ${1 << order}::integer ELSE 0 END`,
@@ -384,7 +408,12 @@ export async function lexicalRecall(
 				if (sampledDense === undefined) {
 					// Single-term searches can choose the plan in the ranked
 					// statement without a separate round trip.
-					const sample = postgresLexicalSample(db, scope, contentVector);
+					const sample = postgresLexicalPool(
+						db,
+						scope,
+						contentVector,
+						LEXICAL_RECALL_DENSITY_SAMPLE,
+					);
 					density = db.$with("lexical_density").as(
 						db
 							.select({
@@ -406,18 +435,14 @@ export async function lexicalRecall(
 						memoryFacts.id,
 					)
 					.limit(LEXICAL_RECALL_ARM_CANDIDATES);
-				// OFFSET 0 keeps the subquery from being flattened, so its vector is
-				// computed once per row and reused by the filter and the rank.
-				const parsedFacts = db
-					.select({
-						factId: sql<string>`${memoryFacts.id}`.as("parsed_fact_id"),
-						contentVector: sql`${contentVector}`.as("content_vector"),
-					})
-					.from(memoryFacts)
-					.where(eligibleColumns(db, scope))
-					// Drizzle drops a numeric OFFSET 0.
-					.offset(sql`0` as unknown as number)
-					.as("lexical_parsed");
+				// Dense terms already match many of the sampled facts. Rank a
+				// larger indexed pool without scoring the entire organization.
+				const parsedFacts = postgresLexicalPool(
+					db,
+					scope,
+					contentVector,
+					LEXICAL_RECALL_DENSE_POOL,
+				);
 				const denseArm = db
 					.select({ factId: sql<string>`${parsedFacts.factId}`.as("fact_id") })
 					.from(parsedFacts)
