@@ -11,7 +11,7 @@ import {
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { formatCount, formatRatioPercent, humanize } from "@/lib/format";
+import { formatCount, formatPercent, humanize } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
 import { useActiveTedis } from "@/lib/use-tedi-names";
 
@@ -76,14 +76,14 @@ function ProducerQualityTable({ tediId }: { tediId: string }) {
 						<TableCell>{humanize(row.producer)}</TableCell>
 						<TableCell>
 							<Badge variant={STATUS_VARIANT[row.status]}>
-								{formatRatioPercent(row.score)} · {row.status}
+								{formatPercent(row.score)} · {row.status}
 							</Badge>
 						</TableCell>
 						<TableCell>{formatCount(row.factsLearned)}</TableCell>
-						<TableCell>{formatRatioPercent(row.rates.lifecycle)}</TableCell>
-						<TableCell>{formatRatioPercent(row.rates.retrieval)}</TableCell>
-						<TableCell>{formatRatioPercent(row.rates.feedback)}</TableCell>
-						<TableCell>{formatRatioPercent(row.rates.citation)}</TableCell>
+						<TableCell>{formatPercent(row.rates.lifecycle)}</TableCell>
+						<TableCell>{formatPercent(row.rates.retrieval)}</TableCell>
+						<TableCell>{formatPercent(row.rates.feedback)}</TableCell>
+						<TableCell>{formatPercent(row.rates.citation)}</TableCell>
 						<TableCell>{row.gaps.join(", ") || "None"}</TableCell>
 					</TableRow>
 				))}

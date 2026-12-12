@@ -26,7 +26,6 @@ import {
 import type {
 	OsGadget,
 	OsGadgetManifest,
-	OsOutputKind,
 	OsWorkspace,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import {
@@ -78,7 +77,6 @@ import {
 	GADGET_STATE_READ,
 	GADGET_STATE_WRITE,
 } from "@tedix/api-contract/schemas/os-gadget-state";
-import { outputWorkshopKindLabel } from "@/components/output-workshop";
 import { ApprovalNotifications } from "@/components/approval-notifications";
 import { ChatOutputLinkContext } from "@/components/chat-markdown";
 import { WorkspaceChat } from "@/components/workspace-chat";
@@ -837,17 +835,6 @@ export function canvasColumnView(input: {
 	if (input.hasSelection) return "doc";
 	if (input.unresolvedWorkpiece) return "missing";
 	return null;
-}
-
-export function canvasArtifactPaneLabel(
-	doc: CanvasWorkpieceSelection | null,
-	outputKind: OsOutputKind | null | undefined,
-) {
-	if (!doc) return "Artifact";
-	if (doc.type === "repository") return "Repository";
-	return doc.type === "gadget"
-		? "Automation"
-		: outputWorkshopKindLabel(outputKind);
 }
 
 function WorkspaceBreadcrumbTitle({

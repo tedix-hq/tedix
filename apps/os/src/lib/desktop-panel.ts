@@ -8,7 +8,6 @@ import { formatNumber, formatPercentPoints } from "@/lib/format";
  */
 import type {
 	AgentGrant,
-	Appearance,
 	Connection,
 	PanelAction,
 	PanelLink,
@@ -1050,10 +1049,6 @@ const tasksStopped = (now: PanelState) =>
 		now.status.runners.some(
 			(runner) => runner.enabled && !runner.running && runner.problem,
 		));
-export const tasksStarting = (now: PanelState) =>
-	!now.app.paused &&
-	!tasksStopped(now) &&
-	now.status.runners.some((runner) => runner.enabled && !runner.running);
 export { tasksStopped };
 
 /** The tool's own usage report, cut to what a person can act on. */
@@ -1165,5 +1160,3 @@ export function routingItems(routing: Routing): RoutingItem[] {
 		});
 	return items;
 }
-
-export type AppearanceChoice = Appearance;

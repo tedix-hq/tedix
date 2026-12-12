@@ -4,12 +4,6 @@ import { normalizeD1Timestamp } from "@/lib/time";
 export const METRIC_RANGES = ["24h", "7d", "30d"] as const;
 export type MetricRange = (typeof METRIC_RANGES)[number];
 
-export const METRIC_RANGE_LABELS: Record<MetricRange, string> = {
-	"24h": "Last 24 hours",
-	"7d": "Last 7 days",
-	"30d": "Last 30 days",
-};
-
 const HOUR_MS = 3_600_000;
 const RANGE_HOURS: Record<MetricRange, number> = {
 	"24h": 24,

@@ -1,7 +1,3 @@
-import type {
-	OsOutputContent,
-	OsOutputKind,
-} from "@tedix/api-contract/schemas/os-workspaces";
 /**
  * Pure draft parsing for the Canvas document panel: validate the room's shared
  * text before it may open a structured editor or commit a canonical revision.
@@ -27,26 +23,3 @@ export function parseDraft(text: string): ParsedDraft {
 		};
 	}
 }
-
-/** The router refuses a body whose kind differs from the output's; catch it before sending. */
-export function outputKindError(
-	value: unknown,
-	kind: OsOutputKind,
-): string | null {
-	const draftedKind =
-		typeof value === "object" && value !== null && "kind" in value
-			? (value as { kind?: unknown }).kind
-			: undefined;
-	return draftedKind === kind
-		? null
-		: `The draft must keep "kind": "${kind}" — this output is a ${kind}.`;
-}
-
-export type OutputDraftIssue =
-	| "invalid_json"
-	| "invalid_content"
-	| "wrong_kind";
-
-export type ParsedOutputDraft =
-	| { ok: true; content: OsOutputContent }
-	| { ok: false; issue: OutputDraftIssue };

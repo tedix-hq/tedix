@@ -1321,7 +1321,6 @@ export {
 	commandScore,
 	createCommands,
 	highlightParts,
-	matchesCommand,
 	pageCommands,
 	rankCommands,
 	workViewCommands,

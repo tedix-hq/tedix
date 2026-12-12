@@ -13,7 +13,6 @@ import type {
 	BillingCredits,
 	BillingPlan,
 	BillingTopUpPack,
-	SetPayAsYouGoInput,
 } from "@tedix/api-contract/schemas/billing";
 import { monthlyAllowanceCredits } from "@tedix/api-contract/utils/credit-pricing";
 import { formatPercentPoints, formatCredits } from "@/lib/format";
@@ -22,19 +21,14 @@ export const CREDIT_VALUE_MICROS = 10_000;
 
 export type CreditUsage = BillingCredits;
 export type CreditPlan = BillingPlan;
-export type CreditPlanKey = BillingPlan["key"];
 export type CreditTopUpPack = BillingTopUpPack;
-export type PayAsYouGoInput = SetPayAsYouGoInput;
 export type CreditNotice = BillingCredits["notices"][number];
-export type CreditNoticeThreshold = CreditNotice["threshold"];
 export type CreditPayAsYouGo = BillingCredits["payAsYouGo"];
 
 /** Credits a euro amount buys, rounded down: €0.50 in micros → 50. */
 export function microsToCredits(micros: number): number {
 	return Math.floor(micros / CREDIT_VALUE_MICROS);
 }
-
-export type CreditLevel = "ok" | "warn" | "full";
 
 /**
  * Whole percent of a limit used, rounded down and capped at 100, so 100%

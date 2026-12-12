@@ -1,5 +1,4 @@
 import { ListDashes } from "@phosphor-icons/react";
-import type { Editor } from "@tiptap/core";
 import { TableOfContents } from "@/components/kumo/table-of-contents";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
@@ -10,22 +9,6 @@ export interface DocumentOutlineItem {
 	text: string;
 	/** Editor position of the heading, or its index among top-level blocks. */
 	position: number;
-}
-
-/** Top-level headings of an editor document, in order. */
-export function editorOutline(editor: Editor): DocumentOutlineItem[] {
-	const items: DocumentOutlineItem[] = [];
-	editor.state.doc.forEach((node, offset) => {
-		if (node.type.name !== "heading") return;
-		const text = node.textContent.trim();
-		if (!text) return;
-		items.push({
-			level: Number(node.attrs.level) || 1,
-			text,
-			position: offset,
-		});
-	});
-	return items;
 }
 
 interface RichNodeLike {

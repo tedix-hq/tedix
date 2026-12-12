@@ -99,35 +99,10 @@ function OutputWorkshopActions({ className, ...props }: ComponentProps<"div">) {
 	);
 }
 
-function OutputWorkshopStage({ className, ...props }: ComponentProps<"div">) {
-	return (
-		<div
-			data-slot="output-workshop-stage"
-			className={cn("output-workshop-stage", className)}
-			{...props}
-		/>
-	);
-}
-
-function OutputWorkshopFooter({
-	className,
-	...props
-}: ComponentProps<"footer">) {
-	return (
-		<footer
-			data-slot="output-workshop-footer"
-			className={cn("output-workshop-footer", className)}
-			{...props}
-		/>
-	);
-}
-
 export {
 	OutputWorkshopActions,
 	OutputWorkshopCommandBar,
-	OutputWorkshopFooter,
 	OutputWorkshopIdentity,
 	outputWorkshopKindLabel,
-	OutputWorkshopStage,
 	OutputWorkshopStatus,
 };

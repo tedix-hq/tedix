@@ -206,8 +206,6 @@ export const {
 	bytes: formatBytes,
 } = createNumberFormatters(osLocale);
 
-export const formatRatioPercent = formatPercent;
-
 export function formatBillingStorage(bytes: number): string {
 	return formatNumber(bytes / STORAGE_GB_BYTES, {
 		style: "unit",

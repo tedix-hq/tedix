@@ -17,7 +17,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import {
 	formatCount,
-	formatRatioPercent,
+	formatPercent,
 	useOsFormattingPreferences,
 } from "@/lib/format";
 import { osQuery, tediNamesQueryOptions } from "@/lib/os-query-options";
@@ -99,7 +99,7 @@ export function BrainSharedKnowledge() {
 										<TableCell label="Runs using own skills (%)">
 											{localness.selfShare === null
 												? "No runs"
-												: formatRatioPercent(localness.selfShare)}
+												: formatPercent(localness.selfShare)}
 										</TableCell>
 									</TableRow>
 								))}

@@ -24,7 +24,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { MetricTile } from "@/components/metric-tile";
 import {
 	formatCount,
-	formatRatioPercent,
+	formatPercent,
 	useOsFormattingPreferences,
 } from "@/lib/format";
 import { MEMORY_PAGE_SIZE } from "@/lib/memory-browser";
@@ -61,7 +61,7 @@ function MemoryVitals({ health }: { health: MemoryHealth }) {
 		{
 			id: "avg-confidence",
 			label: "Average confidence",
-			value: formatRatioPercent(health.avgConfidence),
+			value: formatPercent(health.avgConfidence),
 		},
 		{
 			id: "open-gaps",
