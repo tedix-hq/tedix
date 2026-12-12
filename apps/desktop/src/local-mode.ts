@@ -210,15 +210,7 @@ async function loadCloudflare(signIn = false) {
 
 async function findModelServer() {
 	const preferred = settings().localModels?.modelKey;
-	const servers = (await discoverLocalModels()).flatMap(
-		({ ids, ...server }) => {
-			const eligible = ids.filter(
-				(id) =>
-					id === id.trim() && id.length <= 300 && !/[,\x00-\x1f\x7f]/.test(id),
-			);
-			return eligible.length ? [{ ...server, ids: eligible }] : [];
-		},
-	);
+	const servers = (await discoverLocalModels()).filter(({ ids }) => ids.length);
 	const preferredServer = servers.find(({ provider, port, ids }) =>
 		ids.some((id) => `${provider}:${port}:${id}` === preferred),
 	);

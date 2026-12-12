@@ -252,7 +252,9 @@ function localScreen(now: PanelState): Screen {
 			title: server.label,
 			sub: server.models
 				? `${plural(server.models, "model")} ready on port ${server.port}.`
-				: `Not running on port ${server.port}. Start it with a chat model to use it.`,
+				: server.reachable
+					? "The server is running. Load a chat model, then check again."
+					: `Can’t reach port ${server.port}. Start the server or check its port in Chat on this Mac.`,
 			control: server.models ? done("Found") : undefined,
 		}),
 	);
@@ -307,7 +309,16 @@ function localScreen(now: PanelState): Screen {
 		rows: [
 			heading("AI models on this Mac"),
 			...models,
-			el("div", "controls", checkAgainModels()),
+			el(
+				"div",
+				"controls",
+				checkAgainModels(),
+				button(
+					"Chat on this Mac",
+					"plain",
+					() => void tedixShell.action("local-model"),
+				),
+			),
 			heading("Agent apps on this Mac"),
 			...apps,
 			heading("Cloudflare (optional)"),

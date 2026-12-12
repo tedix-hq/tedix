@@ -11,6 +11,7 @@ export interface LocalModelFound {
 	label: string;
 	port: number;
 	models: number;
+	reachable: boolean;
 }
 
 const FRESH_MS = 10_000;
@@ -24,8 +25,18 @@ export async function discoverLocalModels() {
 			async (provider) => {
 				const { label, port: usual } = localModelProviders[provider];
 				const port = ports?.[provider] ?? usual;
-				const ids = await listLocalModels({ provider, port }).catch(() => []);
-				return { provider, label, port, ids };
+				const models = await listLocalModels({ provider, port }).catch(
+					() => undefined,
+				);
+				// The folder workspace passes its model list as comma-separated IDs.
+				const ids =
+					models?.filter(
+						(id) =>
+							id === id.trim() &&
+							id.length <= 300 &&
+							!/[,\x00-\x1f\x7f]/.test(id),
+					) ?? [];
+				return { provider, label, port, ids, reachable: models !== undefined };
 			},
 		),
 	);

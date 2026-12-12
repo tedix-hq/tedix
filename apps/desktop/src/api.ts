@@ -1,5 +1,6 @@
 import type { CliState } from "./cli";
 import type { LocalClaudeConnection } from "./local-agent";
+import type { LocalModelFound } from "./local-model-scan";
 import type { SetupAction, SetupState } from "./setup";
 import type { Status } from "./status";
 
@@ -48,7 +49,7 @@ export interface PanelState {
 			error?: string;
 		};
 		/** The AI model servers looked for on this Mac, for the on-this-Mac step. */
-		localModels: { label: string; port: number; models: number }[];
+		localModels: LocalModelFound[];
 	};
 }
 
