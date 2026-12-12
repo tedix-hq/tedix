@@ -4,10 +4,11 @@ sidebar:
 title: "Troubleshoot Tedix connections and tedi runs"
 topic: "Troubleshooting"
 resource_type: troubleshooting
-description: "Match a visible CLI, connection, or tedi-run symptom to its cause, supported fix, verification step, and safe escalation path."
-summary: "Symptom-led recovery for the Tedix CLI, first Cloud connection, tedi results, approvals, and failed runs"
+description: "Find the cause of CLI, connection, Work Item, and tedi-run problems, then fix and verify them."
+summary: "Troubleshooting for the Tedix CLI, first Cloud connection, Work Item starts, tedi results, approvals, and failed runs"
 read_when:
   - A Tedix CLI command, Cloud connection, or tedi run does not finish as expected
+  - A runner has not picked up a Work Item
   - Finding a tedi result or deciding whether a failed run can be retried
   - Collecting safe evidence for managed support or a public issue
 visibility: public
@@ -223,11 +224,35 @@ itself exits with code 0 even when the recorded run failed.
 **Cause:** A plain Home request may have been used instead of a direct tedi
 request, or a different Home run ID was inspected.
 
-**Fix:** Confirm that the task used `tedix tedi WORKER_SLUG ask`, then inspect
+**Fix:** Confirm that the task used `tedix tedi TEDI_SLUG ask`, then inspect
 the Home run ID printed by that command.
 
 **Verify:** The inspection names the selected tedi and includes its child run.
 A Home-only answer or run ID is not a tedi result.
+
+## Work Item does not start
+
+Run these commands in the CLI profile for the organization that owns the Work
+Item. Replace `WORK_ITEM_ID` with the ID from the item's page in Tedix OS.
+
+```bash
+tedix work readiness WORK_ITEM_ID
+tedix work show WORK_ITEM_ID
+```
+
+In the readiness output, read `state` and the detail in `reasons`.
+`work show` gives you the item's disposition and latest Attempt, if one exists.
+
+| What you see                                                       | What to do                                                                                                                | How to verify                                                                                                         |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `not_accepted` and the item is proposed                            | Ask the Work Item owner to accept it with a clear outcome.                                                                | Run `work show` again and look for `accepted`. Read readiness again for any remaining reason.                         |
+| The readiness detail says a person needs to answer an open request | Ask the person named on the request to respond in Tedix OS.                                                               | Run `work readiness` again and check that the wait for an answer has cleared.                                         |
+| `landed_verifying` with a Check ID                                 | Open that Check and have the assigned reviewer or runner finish it.                                                       | Run `work show` on the Check to see its latest Attempt, then on the original item to see its disposition.             |
+| `ready`, with no new Attempt and no matching runner online         | Check **Computers** in Tedix OS. Ask the machine operator to bring a runner online for the item's executor and workspace. | Confirm the matching runner is online, then use `work show` to look for a new Attempt.                                |
+| `not_before` with a start or retry time                            | Wait until the time shown in the readiness detail.                                                                        | After that time, run `work readiness` again and check whether it reports `ready`, a new reason, or `already_running`. |
+
+`ready` means the item can be picked up. A matching runner still needs an
+available slot. When `work show` reports a running Attempt, the item has started.
 
 ## Resolve approvals and failed runs
 
