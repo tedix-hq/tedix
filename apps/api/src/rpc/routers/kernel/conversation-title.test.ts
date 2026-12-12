@@ -427,6 +427,8 @@ describe("generateAndPersistHomeConversationTitle", () => {
 			conversation: { title: "Globex Invoice Sync" },
 			title: "Globex Invoice Sync",
 			source: KERNEL_AUTO_TITLE_SOURCE,
+			runId: "run-1",
+			modelRef: KERNEL_ROUTE_MODEL_REF_DEFAULT,
 		});
 	});
 

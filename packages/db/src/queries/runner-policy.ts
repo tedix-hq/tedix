@@ -69,12 +69,21 @@ export async function getOrganizationProviders(
 	db: DbQueryClient,
 	organizationId: string | null,
 ) {
+	return effectiveProviders(
+		await getOrganizationRunnerPolicy(db, organizationId),
+	);
+}
+
+export async function getOrganizationRunnerPolicy(
+	db: DbQueryClient,
+	organizationId: string | null,
+): Promise<OrganizationRunnerPolicy | undefined> {
 	// Organization runner policy revisions are stored in the Postgres core.
 	const [current] =
 		organizationId && coreStore(db) === "postgres"
 			? await listRunnerPolicyRevisions(db, organizationId, 1)
 			: [];
-	return effectiveProviders(current?.policy);
+	return current?.policy;
 }
 
 /** Whether the organization switched Tedix credits off; false without a policy of its own. */

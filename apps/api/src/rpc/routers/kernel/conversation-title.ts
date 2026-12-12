@@ -149,13 +149,11 @@ export async function shouldAutoTitleHomeConversation(
 async function deriveConversationTitle(
 	context: Pick<BaseContext, "env">,
 	input: Omit<ConversationTitleTurnInput, "runId"> & { runId?: string },
-): Promise<{ title: string; generated: boolean } | null> {
+): Promise<{ title: string; generated: boolean; modelRef?: string } | null> {
 	// The title is part of the settled run, and billing counts it there: a
 	// monetary plan with a per-run budget refuses a call without a run as
 	// hard_spend_limit, so a run-less title uses the fallback only.
-	// Like routing, the title uses the bounded non-reasoning route model. Auto
-	// Router often picked a reasoning model that spent the whole output budget
-	// thinking and returned no text, so the chat kept its placeholder.
+	// Titles share the background model used for default routing.
 	const gatewayContext = input.runId
 		? {
 				organizationId: input.organizationId,
@@ -182,8 +180,7 @@ async function deriveConversationTitle(
 				model: model.model,
 				instructions: TITLE_SYSTEM_PROMPT,
 				runtimeContext: kernelSpanContext({
-					organizationId: input.organizationId,
-					sessionKey: input.conversationId,
+					...gatewayContext,
 					source: "conversation_title",
 				}),
 				telemetry: { functionId: "kernel.conversation_title" },
@@ -212,7 +209,12 @@ async function deriveConversationTitle(
 		}
 	}
 	const generatedTitle = sanitizeConversationTitle(raw);
-	if (generatedTitle) return { title: generatedTitle, generated: true };
+	if (generatedTitle)
+		return {
+			title: generatedTitle,
+			generated: true,
+			modelRef: model?.modelRef,
+		};
 	if (raw !== undefined)
 		console.log({
 			component: "kernel.conversation_title",
@@ -236,8 +238,9 @@ async function persistConversationAutoTitle(
 	input: {
 		organizationId: string;
 		conversationId: string;
-		eventKey: string;
+		runId: string;
 		title: string;
+		modelRef?: string;
 	},
 ): Promise<boolean> {
 	const { inserted } = await insertKernelRuntimeEventWithStatus(context, {
@@ -248,7 +251,7 @@ async function persistConversationAutoTitle(
 			"conversation.updated",
 			input.conversationId,
 			"auto",
-			input.eventKey,
+			input.runId,
 		].join(":"),
 		organizationId: input.organizationId,
 		kind: "conversation.updated",
@@ -257,6 +260,8 @@ async function persistConversationAutoTitle(
 			conversation: { title: input.title },
 			title: input.title,
 			source: KERNEL_AUTO_TITLE_SOURCE,
+			runId: input.runId,
+			...(input.modelRef ? { modelRef: input.modelRef } : {}),
 		},
 	});
 	return inserted;
@@ -311,8 +316,9 @@ export async function generateAndPersistHomeConversationTitle(
 		await persistConversationAutoTitle(context, {
 			organizationId: input.organizationId,
 			conversationId: input.conversationId,
-			eventKey: input.runId,
+			runId: input.runId,
 			title: derived.title,
+			modelRef: derived.modelRef,
 		});
 		console.log({
 			component: "kernel.conversation_title",

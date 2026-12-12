@@ -2,10 +2,17 @@ import {
 	modelCatalogEntry,
 	modelCatalogConfig,
 } from "@tedix/api-contract/test/model-catalog";
-import { describe, expect, it } from "vite-plus/test";
+import {
+	platformRunnerPolicy,
+	type OrganizationRunnerPolicy,
+} from "@tedix/api-contract/schemas/runner-policy";
+import * as publishedCatalog from "@tedix/db/queries/model-catalog";
+import * as runnerPolicy from "@tedix/db/queries/runner-policy";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { kernelGatewayMetadata } from "./gateway-attribution";
 import {
 	azureGatewayByokHeaders,
+	configuredKernelRouteModel,
 	type KernelEnv,
 	kernelModel as selectKernelModel,
 } from "./llm";
@@ -162,6 +169,63 @@ it("selects an Anthropic model only when the organization's own key is on", () =
 		provider: "anthropic",
 		requestModel: "claude-sonnet-5-5",
 	});
+});
+
+it("uses the saved own-key background model with credits off, including on route operations", async () => {
+	const vendor = "anthropic";
+	const modelRef = "anthropic/org-title-model";
+	const policy: OrganizationRunnerPolicy = {
+		...platformRunnerPolicy,
+		tedixCredits: "off",
+		backgroundModelRef: modelRef,
+		providers: {
+			"key/anthropic": {
+				name: "Anthropic",
+				kind: "api_key",
+				enabled: true,
+				billing: "Own key",
+				apiKey: { vendor, secretRef: "PROVIDER_ANTHROPIC_KEY" },
+				chatProviders: [vendor],
+				models: { "org-title-model": {} },
+			},
+		},
+	};
+	const catalogRead = vi.spyOn(publishedCatalog, "getPublishedModelCatalog");
+	const policyRead = vi.spyOn(runnerPolicy, "getOrganizationRunnerPolicy");
+	catalogRead.mockResolvedValue({
+		...catalog,
+		defaults: { kernelRouteModelRef: "azure-openai/gpt-5.6-luna" },
+	});
+	policyRead.mockResolvedValue(policy);
+	try {
+		const env = { ...AZURE_ENV, DB: {} as D1Database };
+		const context = { organizationId: "test-org", runId: "test-run" };
+		const selected = await configuredKernelRouteModel(
+			env,
+			context,
+			"azure-openai/gpt-6.1-sol",
+		);
+		expect(policyRead).toHaveBeenCalledWith(expect.anything(), "test-org");
+		expect(selected?.modelRef).toBe(modelRef);
+		expect(selected?.forOperation().pricingIdentity).toMatchObject({
+			provider: vendor,
+			requestModel: "org-title-model",
+		});
+		policyRead.mockResolvedValue({
+			...policy,
+			providers: {},
+		});
+		await expect(configuredKernelRouteModel(env, context)).resolves.toBeNull();
+		policyRead.mockResolvedValue(undefined);
+		await expect(
+			configuredKernelRouteModel(env, context),
+		).resolves.toMatchObject({
+			modelRef: "azure-openai/gpt-5.6-luna",
+		});
+	} finally {
+		catalogRead.mockRestore();
+		policyRead.mockRestore();
+	}
 });
 
 it("does not execute registered refs without their publication snapshot or arbitrary Azure deployments", () => {

@@ -1107,6 +1107,7 @@ export const enqueueMessageRoute = authed.enqueueMessage
 				executionPolicy: input.executionPolicy,
 				attachments,
 				modelRef: chatModelRef,
+				modelRefIsDefault: Boolean(chatModelRef && !input.modelRef),
 				organizationId,
 				conversationId,
 				// The edge runs the latest deployed version; hand it to the DO so a

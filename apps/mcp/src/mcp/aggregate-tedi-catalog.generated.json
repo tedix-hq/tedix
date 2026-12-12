@@ -9639,6 +9639,9 @@
 									"additionalProperties": false
 								}
 							},
+							"backgroundModelRef": {
+								"type": "string"
+							},
 							"tedixCredits": {
 								"type": "string",
 								"enum": ["on", "off"]

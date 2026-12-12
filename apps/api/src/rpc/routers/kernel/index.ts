@@ -423,6 +423,8 @@ export async function runKernel(args: {
 	content: string;
 	/** A request that passed Home ingress catalog admission. */
 	modelRef?: string;
+	/** True when Home ingress supplied its normal chat default. */
+	modelRefIsDefault?: boolean;
 	/** Home conversation id — enables bounded conversation-history assembly
 	 * (kernel conversational memory). Absent ⇒ today's history-less behavior. */
 	conversationId?: string;
@@ -504,6 +506,7 @@ export async function runKernel(args: {
 		canReadWorkItems,
 		content: inputContent,
 		modelRef,
+		modelRefIsDefault,
 		conversationId,
 		runId,
 		workItemId,
@@ -541,11 +544,11 @@ export async function runKernel(args: {
 		// Keep a stable purpose label for live routing attribution.
 		source: "kernel:route-plan",
 	};
-	// First-round model: the per-turn override, else the measured route-pass
-	// default, else the role default when that model is not configured here.
-	const model = modelRef
-		? await configuredKernelModel(env, { modelRef }, routeGatewayContext)
-		: await configuredKernelRouteModel(env, routeGatewayContext);
+	// Routing also generates direct replies, so an explicit chat pick wins.
+	const model =
+		modelRef && !modelRefIsDefault
+			? await configuredKernelModel(env, { modelRef }, routeGatewayContext)
+			: await configuredKernelRouteModel(env, routeGatewayContext, modelRef);
 	// The selected model is the only inference path for this turn.
 	if (!model) {
 		console.warn(

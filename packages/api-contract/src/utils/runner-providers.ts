@@ -64,6 +64,28 @@ export function effectiveProviders(
 	return policy?.providers ?? platformRunnerPolicy.providers ?? {};
 }
 
+/** Fixed chat providers with a kernel adapter for background calls. */
+export function servesBackgroundModel(
+	policy: OrganizationRunnerPolicy | undefined,
+	provider: ModelProviderId,
+): boolean {
+	const providers = effectiveProviders(policy);
+	if (!enabledChatProviders(providers).has(provider)) return false;
+	switch (provider) {
+		case "openai":
+		case "anthropic":
+			return Boolean(providerKeyFor(providers, provider));
+		case "azure-openai":
+		case "aws-bedrock":
+		case "workers-ai":
+			return (
+				!tedixCreditsOff(policy) || Boolean(providerKeyFor(providers, provider))
+			);
+		default:
+			return false;
+	}
+}
+
 /**
  * A provider by instance id ("codex", "opencode/azure"). An OpenCode
  * namespace alone ("azure") and a direct runner id ("claude-code") also find

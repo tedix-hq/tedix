@@ -12,7 +12,7 @@ import {
 	type WorkItemKind,
 	type WorkItemRiskLevel,
 } from "./work-items";
-import { ModelProviderIdSchema } from "./model-catalog";
+import { ModelProviderIdSchema, ModelRefSchema } from "./model-catalog";
 import {
 	BuiltInLocalExecutorSchema,
 	ConfiguredLocalExecutorSchema,
@@ -1024,6 +1024,8 @@ export const organizationRunnerPolicySchema = z.strictObject({
 	providers: z
 		.record(z.string().trim().min(1).max(80), runnerProviderSchema)
 		.optional(),
+	/** Model for conversation titles, default routing and conversation summaries. */
+	backgroundModelRef: ModelRefSchema.optional(),
 	/**
 	 * "off": Tedix runs no AI billed to Tedix credits for the organization.
 	 * Chat answers through a coding agent signed in on the sender's own

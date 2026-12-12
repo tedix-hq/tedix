@@ -4,8 +4,17 @@ import { coreDb, coreQueryDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { estimateModelsDevCost } from "../../../services/models-dev-catalog";
 import { resolveCapability } from "@tedix/db/queries/control-plane/capability";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
-import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
-import { providerKeyFor } from "@tedix/api-contract/utils/runner-providers";
+import {
+	getOrganizationProviders,
+	getOrganizationRunnerPolicy,
+} from "@tedix/db/queries/runner-policy";
+import {
+	effectiveProviders,
+	organizationModelCatalog,
+	providerKeyFor,
+	servesBackgroundModel,
+} from "@tedix/api-contract/utils/runner-providers";
+import type { RunnerProviders } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	vendorKeyGatewayModel,
 	vendorKeyGatewayRoute,
@@ -105,11 +114,9 @@ const KERNEL_OWN_KEY_VENDORS = ["anthropic", "openai"] as const;
  * decrypts the key and enforces the spend limit on every call; this only
  * decides which models Home may select.
  */
-async function organizationKeyVendors(
-	store: ReturnType<typeof coreDb>,
-	organizationId: string,
-): Promise<ReadonlySet<ModelProviderId>> {
-	const providers = await getOrganizationProviders(store, organizationId);
+function organizationKeyVendors(
+	providers: RunnerProviders,
+): ReadonlySet<ModelProviderId> {
 	return new Set(
 		KERNEL_OWN_KEY_VENDORS.filter((vendor) =>
 			providerKeyFor(providers, vendor),
@@ -133,10 +140,19 @@ export async function configuredKernelModel(
 	const gatewayContext =
 		typeof context === "string" ? { organizationId: context } : context;
 	if (gatewayContext?.organizationId)
-		gatewayContext.ownKeyVendors = await organizationKeyVendors(
-			store,
-			gatewayContext.organizationId,
+		gatewayContext.ownKeyVendors = organizationKeyVendors(
+			await getOrganizationProviders(store, gatewayContext.organizationId),
 		);
+	return resolveKernelModel(env, store, config, override, gatewayContext);
+}
+
+async function resolveKernelModel(
+	env: KernelEnv,
+	store: ReturnType<typeof coreDb>,
+	config: ModelCatalogConfig,
+	override: ModelOverride | { modelRef?: unknown } | null | undefined,
+	gatewayContext: KernelGatewayContext | undefined,
+): Promise<SelectedKernelModel | null> {
 	const ref =
 		typeof (override ?? { modelRef: env.KERNEL_MODEL_REF?.trim() }).modelRef ===
 		"string"
@@ -196,12 +212,7 @@ export async function configuredKernelModel(
 					);
 				}
 				if (policy?.platformFallback) {
-					const platform = kernelModel(
-						env,
-						override,
-						gatewayContext ?? context,
-						config,
-					);
+					const platform = kernelModel(env, override, gatewayContext, config);
 					if (platform) models.push(platform.model as LanguageModelV2);
 				}
 				const model =
@@ -219,7 +230,7 @@ export async function configuredKernelModel(
 			}
 		}
 	}
-	return kernelModel(env, override, gatewayContext ?? context, config);
+	return kernelModel(env, override, gatewayContext, config);
 }
 
 /**
@@ -373,20 +384,48 @@ async function recordTenantPaidCall(
 export async function configuredKernelRouteModel(
 	env: KernelEnv,
 	context?: KernelGatewayContext | string,
+	defaultChatModelRef?: string,
 ) {
 	if (isD1CoreStore(env) && !env.DB) return null;
-	const config = await getPublishedModelCatalog(coreDb(env));
-	const ref = config.defaults?.kernelRouteModelRef;
+	const store = coreDb(env);
 	const scoped =
 		typeof context === "string" ? { organizationId: context } : context;
-	if (scoped?.organizationId)
-		scoped.ownKeyVendors = await organizationKeyVendors(
-			coreDb(env),
-			scoped.organizationId,
+	const [config, policy] = await Promise.all([
+		getPublishedModelCatalog(store),
+		getOrganizationRunnerPolicy(store, scoped?.organizationId ?? null),
+	]);
+	const providers = effectiveProviders(policy);
+	const ref = policy?.backgroundModelRef;
+	if (ref) {
+		const catalog = organizationModelCatalog(config, providers);
+		const entry = findCatalogEntry(ref, catalog.entries);
+		if (!entry || !servesBackgroundModel(policy, entry.provider)) return null;
+		// Admission still resolves the credential and enforces spend at dispatch.
+		// A saved choice never falls through to a different provider.
+		return selectKernelModel(
+			env,
+			{ modelRef: ref },
+			{ ...scoped, ownKeyVendors: organizationKeyVendors(providers) },
+			undefined,
+			catalog,
+			false,
 		);
+	}
+	if (scoped?.organizationId)
+		scoped.ownKeyVendors = organizationKeyVendors(providers);
+	if (defaultChatModelRef)
+		return resolveKernelModel(
+			env,
+			store,
+			config,
+			{ modelRef: defaultChatModelRef },
+			scoped,
+		);
+	const platformRef = config.defaults?.kernelRouteModelRef;
 	return (
-		(ref ? kernelModel(env, { modelRef: ref }, scoped, config) : null) ??
-		kernelModel(env, undefined, scoped, config)
+		(platformRef
+			? kernelModel(env, { modelRef: platformRef }, scoped, config)
+			: null) ?? kernelModel(env, undefined, scoped, config)
 	);
 }
 
@@ -804,10 +843,20 @@ function selectKernelModel(
 	gatewayContext?: KernelGatewayContext | string,
 	executionAttempts?: SelectedKernelModel["attempts"],
 	catalog?: ModelCatalogConfig,
+	allowFallback = true,
 ): SelectedKernelModel | null {
 	const operationContext = gatewayContext;
 	const forOperation = () => {
-		const operation = kernelModel(env, override, operationContext, catalog);
+		const operation = allowFallback
+			? kernelModel(env, override, operationContext, catalog)
+			: selectKernelModel(
+					env,
+					override,
+					operationContext,
+					undefined,
+					catalog,
+					false,
+				);
 		if (!operation)
 			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
 				message: "Kernel model became unavailable",

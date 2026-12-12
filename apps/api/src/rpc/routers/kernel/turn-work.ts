@@ -846,6 +846,7 @@ export async function runKernelTurnWork(
 			canReadWorkItems: input.canReadWorkItems,
 			content,
 			modelRef,
+			modelRefIsDefault: input.modelRefIsDefault,
 			runId,
 			planRequest,
 			workItemId:

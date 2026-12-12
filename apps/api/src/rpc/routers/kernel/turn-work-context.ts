@@ -524,6 +524,7 @@ export interface KernelTurnWorkInput {
 	canReadWorkItems?: boolean;
 	/** Server-validated per-turn model request, carried from Home ingress. */
 	modelRef?: string;
+	modelRefIsDefault?: boolean;
 	/** Acting user (`context.descopeUserId ?? context.user?.sub`). */
 	descopeUserId?: string;
 	/** Gateway-verified external agent principal that started the turn. */

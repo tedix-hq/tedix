@@ -832,6 +832,11 @@ export function diffRunnerPolicies(
 	};
 	const lines: string[] = [];
 
+	if (previous.backgroundModelRef !== next.backgroundModelRef)
+		lines.push(
+			`Background model: ${next.backgroundModelRef ?? "Platform default"}`,
+		);
+
 	// 1. Compare tier x provider cells
 	const providers = {
 		...effectiveProviders(previous),
