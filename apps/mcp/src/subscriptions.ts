@@ -134,7 +134,9 @@ function normalizeNotificationFilter(
 	if (resourcesListChanged)
 		acknowledgedNotifications.resourcesListChanged = true;
 
-	const resourceSubscriptions = asStringArray(requested.resourceSubscriptions);
+	const resourceSubscriptions = [
+		...new Set(asStringArray(requested.resourceSubscriptions)),
+	].slice(0, 100);
 	if (resourceSubscriptions.length > 0) {
 		acknowledgedNotifications.resourceSubscriptions = resourceSubscriptions;
 	}
@@ -154,7 +156,7 @@ function normalizeNotificationFilter(
 		toolsListChanged,
 		promptsListChanged,
 		resourcesListChanged,
-		resourceSubscriptions: [...new Set(resourceSubscriptions)].slice(0, 100),
+		resourceSubscriptions,
 		tasksRequested,
 		taskIds: uniqueTaskIds,
 		closeWhenTasksTerminal:
