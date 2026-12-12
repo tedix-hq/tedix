@@ -151,15 +151,10 @@ mock.module("./harness-target", () => ({
 				: { command: undefined },
 	desktopAppPath: () => undefined,
 }));
-const {
-	appSignInCode,
-	refreshSetup,
-	resumeTaskEnrollments,
-	saveSettings,
-	settings,
-	setupAction,
-	setupState,
-} = await import("./setup");
+const { appSignInCode } = await import("./setup-sign-ins");
+const { saveSettings, settings } = await import("./setup-runtime");
+const { refreshSetup, resumeTaskEnrollments, setupAction, setupState } =
+	await import("./setup");
 const host: SetupHost = {
 	chooseFolder: async () => {
 		throw new Error("Non-code tasks must not ask for a project folder");

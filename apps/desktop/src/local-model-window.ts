@@ -9,7 +9,7 @@ import {
 	type LocalModelServer,
 	validModelPort,
 } from "./local-model-client";
-import { saveSettings, settings } from "./setup";
+import { saveSettings, settings } from "./setup-runtime";
 
 let window: BrowserWindow | undefined;
 let handlersInstalled = false;

@@ -1,7 +1,8 @@
 import { DESKTOP_LINK_TOOL } from "@tedix/api-contract/utils/desktop-shell";
 import type { PanelApi, PanelState } from "./api";
 import { icon, type IconName } from "./icons";
-import type { StepRun, ToolRow } from "./setup";
+import type { StepRun } from "./setup-runtime";
+import type { ToolRow } from "./setup-tools";
 import type { RunnerRow } from "./status";
 import { agentConnectionProblem, tedixAccountSummary } from "./tool-connection";
 

@@ -3,7 +3,7 @@ import {
 	localModelProviders,
 	type LocalModelProvider,
 } from "./local-model-client";
-import { settings } from "./setup";
+import { settings } from "./setup-runtime";
 
 /** One kind of AI model server, and what Tedix found on its port. */
 export interface LocalModelFound {

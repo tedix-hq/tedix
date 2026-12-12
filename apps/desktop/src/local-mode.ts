@@ -33,7 +33,7 @@ import {
 	runFolderTasks,
 	type TaskSource,
 } from "./local-tasks";
-import { saveSettings, settings } from "./setup";
+import { saveSettings, settings } from "./setup-runtime";
 
 const PARTITION = "persist:tedix-local";
 const demoOrigin = "http://localhost:3030";

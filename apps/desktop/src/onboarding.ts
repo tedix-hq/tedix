@@ -1,6 +1,6 @@
 import type { PanelApi, PanelLink, PanelState } from "./api";
 import type { DesktopApp } from "./harness-target";
-import type { ToolRow } from "./setup";
+import type { ToolRow } from "./setup-tools";
 import { icon, type IconName } from "./icons";
 import {
 	CHATGPT_CHAT_SUB,
