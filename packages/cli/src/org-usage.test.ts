@@ -2,6 +2,40 @@ import { expect, mock, test } from "bun:test";
 import { parseOptions } from "./options";
 import { runOrgUsageCommand } from "./org-usage";
 
+test.each([
+	["cost", "--model example-model"],
+	["cost", "--model=example-model"],
+	["ledger", "--model example-model"],
+	["ledger", "--model=example-model"],
+])("usage %s forwards %s to the gateway", async (verb, flag) => {
+	const getCost = mock((_input: unknown) => ({ totals: {}, byTedi: [] }));
+	const getLedger = mock((_input: unknown) => ({ totals: {}, rows: [] }));
+	const client = {
+		runCode: async (source: string) => ({
+			result: await new Function("codemode", "org", `return (${source})()`)(
+				{ __runtime: async () => ({ organizationId: "test-org" }) },
+				{ get_cost_drilldown: getCost, get_billing_ledger: getLedger },
+			),
+		}),
+	};
+	const { options } = parseOptions([
+		"usage",
+		verb,
+		...flag.split(" "),
+		"--json",
+	]);
+
+	await runOrgUsageCommand(client, options.positionals ?? [], {
+		json: options.json,
+		model: options.usageModel,
+	});
+
+	const request = verb === "cost" ? getCost : getLedger;
+	expect(request.mock.calls).toEqual([
+		[{ organizationId: "test-org", model: "example-model" }],
+	]);
+});
+
 test("usage daily renders the gateway's data rows as JSON and as a table", async () => {
 	const days = [
 		{ day: "2026-12-09", aiPercent: 1.5, toolRunPercent: 0.5, toolPercent: 0 },

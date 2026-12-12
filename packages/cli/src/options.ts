@@ -205,6 +205,7 @@ export function parseOptions(argv: string[]): {
 		}
 		const consumed =
 			((command === "output" && arg === "--kind") ||
+			(command === "usage" && arg === "--model") ||
 			(arg === "--since" && command !== "work")
 				? undefined
 				: parseWorkOption(args, index, options)) ??

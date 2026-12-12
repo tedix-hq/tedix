@@ -845,18 +845,24 @@ describe("work create", () => {
 	const epic = "44444444-4444-4444-8444-444444444444";
 	const project = "55555555-5555-4555-8555-555555555555";
 
-	test("forwards the requested risk and attaches the item to the epic", async () => {
+	test("forwards the risk and model pin and attaches the item to the epic", async () => {
 		const { options } = parseOptions([
 			"work",
 			"create",
 			"Fix",
 			"--risk",
 			"low",
+			"--model",
+			"example-model",
 			"--epic",
 			epic,
 		]);
 		const fixture = makeContext(
-			{ risk: options.workRisk, epic: options.workEpic },
+			{
+				risk: options.workRisk,
+				model: options.workModel,
+				epic: options.workEpic,
+			},
 			undefined,
 			(source) => {
 				if (source.startsWith("work.get_work_case("))
@@ -868,7 +874,7 @@ describe("work create", () => {
 		expect(fixture.sources).toEqual([
 			`work.get_work_case({"caseId":"${epic}","itemLimit":1})`,
 			expect.stringContaining(
-				`work.create_work_items({"title":"Fix","riskLevel":"low","projectId":"${project}"`,
+				`work.create_work_items({"title":"Fix","executorModel":"example-model","riskLevel":"low","projectId":"${project}"`,
 			),
 			`work.attach_work_case_item({"caseId":"${epic}","workItemId":"${ITEM}"})`,
 		]);
