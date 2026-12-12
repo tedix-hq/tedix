@@ -572,9 +572,9 @@ describe("site recovery", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(env.CMS.fetch).not.toHaveBeenCalled();
 		await client(true, env).repairCmsMedia(input);
-		expect(env.CMS.fetch).toHaveBeenCalledWith(
-			expect.objectContaining({ method: "POST" }),
-		);
+		const [request] = vi.mocked(env.CMS.fetch).mock.lastCall! as [Request];
+		expect(request.method).toBe("POST");
+		expect(request.headers.get("X-Tedix-CMS-Media-Intent")).toBe("repair");
 	});
 });
 
