@@ -5,14 +5,21 @@ import {
 	WorkListSkeleton,
 	WorkReadFailure,
 } from "@/components/work-surface-primitives";
-import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
+import {
+	DataTable,
+	RowActionsMenu,
+	type TableColumn,
+} from "@/components/kumo/data-table";
 import {
 	CopyableId,
 	DetailFact,
 	DetailFacts,
 	DetailLayout,
 } from "@/components/kumo/page-shell";
-import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import {
+	DropdownMenuItem,
+	DropdownMenuLinkItem,
+} from "@/components/kumo/dropdown-menu";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { toast } from "@/components/kumo/toast";
@@ -100,10 +107,7 @@ import {
 } from "@/components/kumo/table";
 import { useWorkItemWebMcpTools } from "@/components/work-item-webmcp-tools";
 import { ProjectTargetDate } from "@/components/project-target-date";
-import {
-	isProjectOverdue,
-	projectTargetLabel,
-} from "@/lib/project-target-date";
+import { isProjectOverdue } from "@/lib/project-target-date";
 import { WorkRoutingHistory } from "@/components/routing-history";
 import {
 	ReverseWorkProposalVerdict,
@@ -624,35 +628,6 @@ export function workOwnerName(
 	return named ?? OS_COPY.work.ownerUnavailable;
 }
 
-function workOwnerTitle(
-	type: string | null | undefined,
-	id: string | null,
-	names?: PrincipalNames,
-): string {
-	return `${OS_COPY.work.owner}: ${workOwnerName(type, id, names)}`;
-}
-
-type WorkItemReadiness =
-	| { status: "evaluated"; state: string; ready: boolean }
-	| { status: "evaluating" | "unavailable" };
-
-function ReadinessStatus({ state }: { state?: WorkItemReadiness }) {
-	if (state?.status === "evaluated") {
-		return (
-			<Badge variant={state.ready ? "success" : "warning"}>
-				{sentenceCase(state.state)}
-			</Badge>
-		);
-	}
-	if (state?.status === "evaluating") {
-		return <Badge variant="outline">Evaluating gates</Badge>;
-	}
-	if (state?.status === "unavailable") {
-		return <Badge variant="error">Gates unavailable</Badge>;
-	}
-	return <span className="text-kumo-subtle">Not evaluated</span>;
-}
-
 export function WorkItemStatusSummary({
 	disposition,
 	accountableOwnerType,
@@ -1142,139 +1117,118 @@ function WorkItemCompletion({
 export function WorkItemsTable({
 	items,
 	principalNames,
-	readiness,
-	showDisposition = true,
-	showReadiness = true,
 }: {
 	items: WorkItemSummary[];
-	/** `type:id` → display name, from {@link useWorkPrincipalNames}. */
 	principalNames?: PrincipalNames;
-	readiness?: Map<string, WorkItemReadiness>;
-	showDisposition?: boolean;
-	showReadiness?: boolean;
 }) {
 	useOsFormattingPreferences();
+	const status = (item: WorkItemSummary) => (
+		<Badge variant={dispositionVariant(item.disposition)}>
+			{OS_COPY.work.dispositions[item.disposition]}
+		</Badge>
+	);
+	const kind = (item: WorkItemSummary) =>
+		OS_COPY.work.kinds[item.workKind] ?? OS_COPY.work.kinds.other;
+	const owner = (item: WorkItemSummary) =>
+		workOwnerName(
+			item.accountableOwnerType,
+			item.accountableOwnerId,
+			principalNames,
+		);
+	const updated = (item: WorkItemSummary) => {
+		const date = item.updatedAt ?? item.createdAt;
+		return (
+			<time dateTime={date} title={absoluteTime(date)}>
+				{absoluteDate(date)}
+			</time>
+		);
+	};
+	const href = (item: WorkItemSummary) => `/work/items/${item.id}`;
+	const actionsLabel = (item: WorkItemSummary) =>
+		`Actions for ${plainWorkText(item.title)}`;
+	const actions = (item: WorkItemSummary) => (
+		<>
+			<DropdownMenuLinkItem render={<Link href={href(item)} />}>
+				Open
+			</DropdownMenuLinkItem>
+			<DropdownMenuItem
+				onClick={async () => {
+					if (await copyText(`${window.location.origin}${href(item)}`))
+						toast.success("Link copied");
+					else toast.warning("Copy it by hand; the clipboard is blocked");
+				}}
+			>
+				{OS_COPY.work.copyLink}
+			</DropdownMenuItem>
+		</>
+	);
+	const columns: TableColumn<WorkItemSummary>[] = [
+		{
+			header: "Outcome",
+			accessor: (item) => (
+				<Link
+					variant="record"
+					href={href(item)}
+					className="font-medium wrap-anywhere"
+				>
+					{plainWorkText(item.title)}
+				</Link>
+			),
+			width: "40%",
+			cellClassName: "whitespace-normal",
+		},
+		{ header: "Status", accessor: status },
+		{ header: "Kind", accessor: kind },
+		{
+			header: OS_COPY.work.owner,
+			accessor: owner,
+			cellClassName: "whitespace-normal wrap-anywhere",
+		},
+		{ header: "Updated", accessor: updated },
+	];
 	return (
-		<Table
-			scrollLabel="Work queue"
-			mobileLayout="stacked"
-			className={
-				showDisposition
-					? "table-fixed sm:min-w-[44rem] xl:min-w-[54rem]"
-					: "table-fixed sm:min-w-[38rem] xl:min-w-[48rem]"
-			}
-		>
-			<TableHeader>
-				<TableRow>
-					<TableHead
-						scope="col"
-						className={
-							showDisposition ? "w-[42%] xl:w-[34%]" : "w-[50%] xl:w-[40%]"
-						}
+		<DataTable
+			data={items}
+			columns={columns}
+			rowKey="id"
+			scrollLabel="Project Work Items"
+			tableClassName="table-fixed min-w-[36rem]"
+			rowActions={actions}
+			rowActionsLabel={actionsLabel}
+			collectionLabel="Project Work Items"
+			collectionItem={(item) => (
+				<li className="flex min-w-0 items-start">
+					<Link
+						variant="collection"
+						href={href(item)}
+						className="grid min-w-0 flex-1 gap-1 py-3 ps-4 pe-2"
 					>
-						Outcome
-					</TableHead>
-					{showDisposition ? (
-						<TableHead scope="col" className="w-[15%] xl:w-[12%]">
-							Status
-						</TableHead>
-					) : null}
-					{showReadiness ? (
-						<TableHead
-							scope="col"
-							className={
-								showDisposition ? "w-[15%] xl:w-[12%]" : "w-[20%] xl:w-[15%]"
-							}
+						<span className="font-medium wrap-anywhere">
+							{plainWorkText(item.title)}
+						</span>
+						<span className="flex flex-wrap items-center gap-2">
+							{status(item)}
+							<Text as="span" role="label" tone="secondary">
+								{kind(item)}
+							</Text>
+						</span>
+						<Text
+							as="span"
+							role="label"
+							tone="secondary"
+							className="wrap-anywhere"
 						>
-							Readiness
-						</TableHead>
-					) : null}
-					<TableHead
-						scope="col"
-						className={
-							showDisposition ? "w-[12%] xl:w-[11%]" : "w-[14%] xl:w-[14%]"
-						}
-					>
-						Kind
-					</TableHead>
-					<TableHead scope="col" className="hidden xl:table-cell xl:w-[21%]">
-						{OS_COPY.work.owner}
-					</TableHead>
-					<TableHead scope="col" className="w-[16%] xl:w-[10%]">
-						Updated
-					</TableHead>
-				</TableRow>
-			</TableHeader>
-			<TableBody>
-				{items.map((item) => {
-					const state = readiness?.get(item.id);
-					const updatedAt = item.updatedAt ?? item.createdAt;
-					const ownerName = workOwnerName(
-						item.accountableOwnerType,
-						item.accountableOwnerId,
-						principalNames,
-					);
-					const ownerTitle = workOwnerTitle(
-						item.accountableOwnerType,
-						item.accountableOwnerId,
-						principalNames,
-					);
-					return (
-						<TableRow key={item.id} className="group">
-							<TableCell className="py-2! whitespace-normal">
-								<Link
-									variant="record"
-									href={`/work/items/${item.id}`}
-									className="font-medium max-sm:flex max-sm:min-h-11 max-sm:items-center max-sm:py-1"
-								>
-									<span className="wrap-anywhere sm:line-clamp-2">
-										{item.title}
-									</span>
-								</Link>
-								<div className="hidden min-w-0 items-center gap-1.5 sm:flex xl:hidden">
-									<Text
-										as="span"
-										role="label"
-										tone="secondary"
-										className="truncate"
-										title={ownerTitle}
-									>
-										{ownerName}
-									</Text>
-								</div>
-							</TableCell>
-							{showDisposition ? (
-								<TableCell className="py-2!" label="Status">
-									<Badge variant={dispositionVariant(item.disposition)}>
-										{OS_COPY.work.dispositions[item.disposition]}
-									</Badge>
-								</TableCell>
-							) : null}
-							{showReadiness ? (
-								<TableCell className="py-2!" label="Readiness">
-									<ReadinessStatus state={state} />
-								</TableCell>
-							) : null}
-							<TableCell className="py-2!" label="Kind">
-								{OS_COPY.work.kinds[item.workKind] ?? OS_COPY.work.kinds.other}
-							</TableCell>
-							<TableCell
-								className="py-2! sm:hidden xl:table-cell xl:truncate"
-								label={OS_COPY.work.owner}
-								title={ownerTitle}
-							>
-								{ownerName}
-							</TableCell>
-							<TableCell className="py-2!" label="Updated">
-								<time dateTime={updatedAt} title={absoluteTime(updatedAt)}>
-									{absoluteDate(updatedAt)}
-								</time>
-							</TableCell>
-						</TableRow>
-					);
-				})}
-			</TableBody>
-		</Table>
+							{owner(item)} · {updated(item)}
+						</Text>
+					</Link>
+					<span className="shrink-0 pe-2 pt-3">
+						<RowActionsMenu label={actionsLabel(item)}>
+							{actions(item)}
+						</RowActionsMenu>
+					</span>
+				</li>
+			)}
+		/>
 	);
 }
 
@@ -1327,56 +1281,43 @@ function projectProgressCopy(progress: ProjectProgress | undefined): {
 	};
 }
 
-/**
- * Status, progress and target date. With a `projectId` the target date is
- * editable and always offered; without one it shows only when set.
- */
 export function ProjectSummary({
 	status,
 	progress,
+	progressState,
 	targetDate,
 	projectId,
 }: {
 	status: Project["status"];
 	progress?: ProjectProgress;
+	progressState?: ReactNode;
 	targetDate: string | null;
-	projectId?: string;
+	projectId: string;
 }) {
-	useOsFormattingPreferences();
 	const { value, description } = projectProgressCopy(progress);
-	const target = projectTargetLabel(targetDate);
-	const overdue = isProjectOverdue({ status, targetDate });
-	const showTarget = Boolean(projectId || target);
 	return (
-		<MetricGrid
-			columns={showTarget ? 3 : 2}
-			appearance="inline"
-			aria-label="Project summary"
-		>
-			<MetricItem label="Status" value={sentenceCase(status)} />
-			<MetricItem
-				label="Progress"
-				value={value}
-				description={description}
-				valueClassName="tabular-nums"
-			/>
-			{showTarget ? (
-				<MetricItem
-					label="Target date"
-					value={
-						projectId ? (
-							<ProjectTargetDate
-								projectId={projectId}
-								targetDate={targetDate}
-							/>
-						) : (
-							target
-						)
-					}
-					description={overdue ? "This date has passed" : undefined}
-				/>
-			) : null}
-		</MetricGrid>
+		<DetailFacts>
+			<DetailFact label="Target date">
+				<ProjectTargetDate projectId={projectId} targetDate={targetDate} />
+				{isProjectOverdue({ status, targetDate }) ? (
+					<Text as="span" role="caption" tone="secondary" className="block">
+						This date has passed
+					</Text>
+				) : null}
+			</DetailFact>
+			<DetailFact label="Progress">
+				{progressState ?? (
+					<>
+						<span className="tabular-nums">{value}</span>
+						{description ? (
+							<Text as="span" role="caption" tone="secondary" className="block">
+								{description}
+							</Text>
+						) : null}
+					</>
+				)}
+			</DetailFact>
+		</DetailFacts>
 	);
 }
 

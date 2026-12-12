@@ -1,5 +1,9 @@
 import { OS_COPY } from "@/shared/os-copy";
-import { Page } from "@/components/kumo/page";
+import { Badge } from "@/components/kumo/badge";
+import { Link } from "@/components/kumo/link";
+import { PageBack } from "@/components/kumo/page";
+import { DetailLayout, ListLayout } from "@/components/kumo/page-shell";
+import { Skeleton } from "@/components/kumo/skeleton";
 import {
 	ProjectBrief,
 	ProjectSummary,
@@ -16,7 +20,6 @@ import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import {
 	WorkEmpty,
 	WorkListSkeleton,
-	WorkPageHeader,
 	WorkReadFailure,
 } from "@/components/work-surface-primitives";
 import {
@@ -24,9 +27,31 @@ import {
 	projectRollupQueryOptions,
 	workItemListQueryOptions,
 } from "@/lib/os-query-options";
+import { sentenceCase } from "@/lib/format";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { useWorkPrincipalNames } from "./work-operations-shared";
 import { useQuery } from "@tanstack/react-query";
+
+function ProjectBack() {
+	return (
+		<PageBack render={<Link href="/work?tab=planned&plan=projects" />}>
+			Projects
+		</PageBack>
+	);
+}
+
+export function WorkProjectPending() {
+	return (
+		<DetailLayout
+			width="full"
+			back={<ProjectBack />}
+			isPending
+			summary={<Skeleton className="h-28 w-full rounded-lg" />}
+		>
+			<WorkListSkeleton label="Loading project" />
+		</DetailLayout>
+	);
+}
 
 export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 	const project = useQuery(projectDetailQueryOptions(projectId));
@@ -37,32 +62,62 @@ export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 		project.data ? `${project.data.name} · Projects` : "Project",
 	);
 
-	if ([project, rollup, items].some((query) => query.isPending))
+	if (project.isPending) return <WorkProjectPending />;
+	if (!project.data)
 		return (
-			<Page width="full">
-				<WorkListSkeleton />
-			</Page>
-		);
-	if (project.isError || !project.data)
-		return (
-			<Page width="full">
-				<WorkReadFailure
-					title="Project unavailable"
-					fallback="The project could not be loaded. Retry once."
-				/>
-			</Page>
+			<DetailLayout
+				width="full"
+				back={<ProjectBack />}
+				error={
+					<WorkReadFailure
+						title="Project unavailable"
+						error={project.error}
+						onRetry={project.refetch}
+						retrying={project.isFetching}
+					/>
+				}
+			/>
 		);
 
 	return (
-		<Page width="full">
-			<WorkPageHeader
-				title={project.data.name}
-				description={`${project.data.key} · ${
-					project.data.objective
-						? `${OS_COPY.work.objective}: ${project.data.objective.title}`
-						: "No goal yet"
-				}`}
-			/>
+		<DetailLayout
+			width="full"
+			back={<ProjectBack />}
+			title={project.data.name}
+			description={
+				project.data.objective
+					? `${OS_COPY.work.objective}: ${project.data.objective.title}`
+					: "No goal yet"
+			}
+			status={
+				<Badge variant="outline">{sentenceCase(project.data.status)}</Badge>
+			}
+			meta={<li>{project.data.key}</li>}
+			summaryLabel="Project summary"
+			summary={
+				<ProjectSummary
+					status={project.data.status}
+					progress={rollup.data}
+					progressState={
+						rollup.isPending ? (
+							<Skeleton
+								className="h-5 w-full"
+								aria-label="Loading progress"
+								aria-busy
+							/>
+						) : rollup.isError && !rollup.data ? (
+							<WorkReadFailure
+								title="Progress unavailable"
+								onRetry={rollup.refetch}
+								retrying={rollup.isFetching}
+							/>
+						) : undefined
+					}
+					targetDate={project.data.targetDate}
+					projectId={projectId}
+				/>
+			}
+		>
 			{project.data.metadata?.showTodayTotals !== false && (
 				<WorkspaceAppRenderer
 					manifest={{
@@ -73,12 +128,6 @@ export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 				/>
 			)}
 			<ProjectBrief description={project.data.description} />
-			<ProjectSummary
-				status={project.data.status}
-				progress={rollup.data}
-				targetDate={project.data.targetDate}
-				projectId={projectId}
-			/>
 			<ProjectHealth
 				projectId={projectId}
 				organizationId={project.data.orgId}
@@ -93,22 +142,31 @@ export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 			) : null}
 			<WorkProjectContributors projectId={projectId} />
 			<ProjectEpics projectId={projectId} />
-			{items.isError ? (
-				<WorkReadFailure
-					title="Project work unavailable"
-					fallback="The project's Work Items could not be loaded. Retry once."
-				/>
-			) : items.data?.data.length ? (
-				<WorkItemsTable
-					items={items.data.data}
-					principalNames={principalNames}
-				/>
-			) : (
-				<WorkEmpty
-					title="No work in this project"
-					description="This project has no Work Items yet. Add one when an outcome is ready to be worked on."
-				/>
-			)}
-		</Page>
+			<ListLayout
+				isEmpty={items.data?.data.length === 0}
+				empty={
+					<WorkEmpty
+						title="No Work Items in this project"
+						description="Add a Work Item when an outcome is ready to be worked on."
+					/>
+				}
+			>
+				{items.isPending ? (
+					<WorkListSkeleton label="Loading project Work Items" />
+				) : items.data ? (
+					<WorkItemsTable
+						items={items.data.data}
+						principalNames={principalNames}
+					/>
+				) : (
+					<WorkReadFailure
+						title="Project work unavailable"
+						error={items.error}
+						onRetry={items.refetch}
+						retrying={items.isFetching}
+					/>
+				)}
+			</ListLayout>
+		</DetailLayout>
 	);
 }
