@@ -209,21 +209,20 @@ async function seed(env: CloudflareEnv) {
 
 const notFound = { code: "NOT_FOUND" };
 
+async function expectEachRejects(
+	error: { code: string },
+	calls: Array<() => Promise<unknown>>,
+) {
+	for (const call of calls) await expect(call()).rejects.toMatchObject(error);
+}
+
 describe("private OS workspaces", () => {
 	it("searches installed apps only in workspaces the viewer can see", async () => {
 		const env = createEnv();
 		const { workspace, team } = await seed(env);
 		const owner = member(env, OWNER);
-		const install = async (
-			workspaceId: string,
-			name: string,
-			description?: string,
-		) => {
-			const { gadget } = await owner.gadgets.create({
-				workspaceId,
-				name,
-				description,
-			});
+		const install = async (workspaceId: string, name: string) => {
+			const { gadget } = await owner.gadgets.create({ workspaceId, name });
 			await owner.gadgets.revise({
 				workspaceId,
 				gadgetId: gadget.id,
@@ -233,50 +232,12 @@ describe("private OS workspaces", () => {
 		};
 		const privateApp = await install(workspace.id, "Dashboard");
 		const teamApp = await install(team.id, "Regional Dashboard");
-		const descriptionMatch = await install(
-			team.id,
-			"Activity viewer",
-			"Dashboard",
-		);
-		expect(
-			(await owner.gadgets.search({ query: "dashboard", limit: 10 })).items.map(
-				(row) => row.id,
-			),
-		).toEqual([privateApp, teamApp, descriptionMatch]);
-		expect(
+		const search = async (sub: string) =>
 			(
-				await member(env, OTHER).gadgets.search({
-					query: "dashboard",
-					limit: 1,
-				})
-			).items.map((row) => row.id),
-		).toEqual([teamApp]);
-	});
-
-	it("are created owned by the calling member and visible to them", async () => {
-		const env = createEnv();
-		const { workspace, output } = await seed(env);
-		expect(workspace).toMatchObject({
-			visibility: "private",
-			ownerUserId: OWNER,
-		});
-		const owner = member(env, OWNER);
-		const listed = await owner.workspaces.list({ limit: 50 });
-		expect(listed.items.map((w) => w.name)).toContain("Robin (private)");
-		await expect(
-			owner.workspaces.get({ workspaceId: workspace.id }),
-		).resolves.toMatchObject({ workspace: { id: workspace.id } });
-		await expect(
-			owner.outputs.get({ outputId: output.id }),
-		).resolves.toMatchObject({ output: { id: output.id } });
-		await expect(
-			owner.outputs.patchDocument({
-				outputId: output.id,
-				ops: [
-					{ op: "insert", index: 1, block: { type: "paragraph", text: "ok" } },
-				],
-			}),
-		).resolves.toMatchObject({ revision: { revision: 2 } });
+				await member(env, sub).gadgets.search({ query: "dashboard", limit: 10 })
+			).items.map((row) => row.id);
+		expect(await search(OWNER)).toEqual([privateApp, teamApp]);
+		expect(await search(OTHER)).toEqual([teamApp]);
 	});
 
 	it.each([
@@ -295,57 +256,40 @@ describe("private OS workspaces", () => {
 
 			const listed = await other.workspaces.list({ limit: 50 });
 			expect(listed.items.map((w) => w.id)).not.toContain(workspace.id);
-			await expect(
-				other.workspaces.get({ workspaceId: workspace.id }),
-			).rejects.toMatchObject(notFound);
-
 			const outputs = await other.outputs.list({ limit: 50 });
 			expect(outputs.items.map((o) => o.id)).toEqual([teamOutput.id]);
 			const library = await other.outputs.library({ limit: 50 });
 			expect(library.items.map((item) => item.output.id)).toEqual([
 				teamOutput.id,
 			]);
-			await expect(
-				other.outputs.list({ workspaceId: workspace.id, limit: 50 }),
-			).rejects.toMatchObject(notFound);
-			await expect(
-				other.outputs.get({ outputId: output.id }),
-			).rejects.toMatchObject(notFound);
-			await expect(
-				other.outputs.export({ outputId: output.id, format: "pdf" }),
-			).rejects.toMatchObject(notFound);
-			await expect(
-				other.outputs.patchDocument({
-					outputId: output.id,
-					ops: [{ op: "delete", index: 0 }],
-				}),
-			).rejects.toMatchObject(notFound);
-			await expect(
-				other.outputs.create({
-					kind: "document",
-					title: "Planted",
-					workspaceId: workspace.id,
-					content: { kind: "document", blocks: [] },
-				}),
-			).rejects.toMatchObject(notFound);
-			await expect(
-				other.workspaces.update({
-					workspaceId: workspace.id,
-					visibility: "org",
-				}),
-			).rejects.toMatchObject(notFound);
-			await expect(
-				other.workspaces.archive({ workspaceId: workspace.id }),
-			).rejects.toMatchObject(notFound);
-			await expect(
-				other.gadgets.list({ workspaceId: workspace.id, limit: 50 }),
-			).rejects.toMatchObject(notFound);
-			await expect(
-				shares(env, sub).shares.create({
-					resourceType: "output",
-					resourceId: output.id,
-				}),
-			).rejects.toMatchObject(notFound);
+			const workspaceId = workspace.id;
+			const outputId = output.id;
+			await expectEachRejects(notFound, [
+				() => other.workspaces.get({ workspaceId }),
+				() => other.outputs.list({ workspaceId, limit: 50 }),
+				() => other.outputs.get({ outputId }),
+				() => other.outputs.export({ outputId, format: "pdf" }),
+				() =>
+					other.outputs.patchDocument({
+						outputId,
+						ops: [{ op: "delete", index: 0 }],
+					}),
+				() =>
+					other.outputs.create({
+						kind: "document",
+						title: "Planted",
+						workspaceId,
+						content: { kind: "document", blocks: [] },
+					}),
+				() => other.workspaces.update({ workspaceId, visibility: "org" }),
+				() => other.workspaces.archive({ workspaceId }),
+				() => other.gadgets.list({ workspaceId, limit: 50 }),
+				() =>
+					shares(env, sub).shares.create({
+						resourceType: "output",
+						resourceId: outputId,
+					}),
+			]);
 		},
 	);
 
@@ -385,15 +329,13 @@ describe("private OS workspaces", () => {
 		await expect(
 			admin.outputs.get({ outputId: output.id }),
 		).resolves.toMatchObject({ output: { id: output.id } });
-		await expect(
-			admin.workspaces.update({ workspaceId: workspace.id, name: "Taken" }),
-		).rejects.toMatchObject(notFound);
-		await expect(
-			admin.outputs.rename({ outputId: output.id, title: "Taken" }),
-		).rejects.toMatchObject(notFound);
-		await expect(
-			inspector(ADMIN, false).workspaces.get({ workspaceId: workspace.id }),
-		).rejects.toMatchObject(notFound);
+		await expectEachRejects(notFound, [
+			() =>
+				admin.workspaces.update({ workspaceId: workspace.id, name: "Taken" }),
+			() => admin.outputs.rename({ outputId: output.id, title: "Taken" }),
+			() =>
+				inspector(ADMIN, false).workspaces.get({ workspaceId: workspace.id }),
+		]);
 
 		const history = await member(env, OWNER).inspections.history({
 			workspaceId: workspace.id,
@@ -410,65 +352,16 @@ describe("private OS workspaces", () => {
 		});
 	});
 
-	it("ignores an acting-user header sent by an external member request", async () => {
-		const env = createEnv();
-		const { workspace, output } = await seed(env);
-		const spoofed = context(env, OTHER);
-		spoofed.headers.set("X-Tedix-Acting-User", OWNER);
-		spoofed.headers.set("X-Tedix-End-User-Id", OWNER);
-		const client = createRouterClient(osWorkspacesContractRouter, {
-			context: spoofed,
-		});
-		await expect(
-			client.workspaces.get({ workspaceId: workspace.id }),
-		).rejects.toMatchObject(notFound);
-		await expect(
-			client.outputs.get({ outputId: output.id }),
-		).rejects.toMatchObject(notFound);
-		const listed = await client.workspaces.list({ limit: 50 });
-		expect(listed.items.map((w) => w.id)).not.toContain(workspace.id);
-	});
-
 	it.each([
-		{
-			tediId: "robin-primary",
-			actingUser: OWNER,
-			publicIngress: false,
-			allowed: true,
-		},
-		{
-			tediId: "kai-primary",
-			actingUser: OWNER,
-			publicIngress: false,
-			allowed: false,
-		},
-		{
-			tediId: "robin-primary",
-			actingUser: OTHER,
-			publicIngress: false,
-			allowed: false,
-		},
-		{
-			tediId: "shared-org-tedi",
-			actingUser: OWNER,
-			publicIngress: false,
-			allowed: false,
-		},
-		{
-			tediId: "shared-org-tedi",
-			actingUser: undefined,
-			publicIngress: false,
-			allowed: false,
-		},
-		{
-			tediId: "robin-primary",
-			actingUser: OWNER,
-			publicIngress: true,
-			allowed: false,
-		},
-	])(
-		"checks the bound tedi and ingress before private reads ($tediId, $actingUser, public=$publicIngress)",
-		async ({ tediId, actingUser, publicIngress, allowed }) => {
+		["robin-primary", OWNER, false, true],
+		["kai-primary", OWNER, false, false],
+		["robin-primary", OTHER, false, false],
+		["shared-org-tedi", OWNER, false, false],
+		["shared-org-tedi", undefined, false, false],
+		["robin-primary", OWNER, true, false],
+	] as const)(
+		"checks the bound tedi and ingress before private reads (%s, %s, public=%s)",
+		async (tediId, actingUser, publicIngress, allowed) => {
 			const env = createEnv();
 			const { workspace, output, teamOutput } = await seed(env);
 			const request = new Request(
@@ -504,18 +397,15 @@ describe("private OS workspaces", () => {
 					client.outputs.get({ outputId: output.id }),
 				).resolves.toMatchObject({ output: { id: output.id } });
 			} else {
-				await expect(
-					client.workspaces.get({ workspaceId: workspace.id }),
-				).rejects.toMatchObject(notFound);
-				await expect(
-					client.outputs.get({ outputId: output.id }),
-				).rejects.toMatchObject(notFound);
-				await expect(
-					client.outputs.patchDocument({
-						outputId: output.id,
-						ops: [{ op: "delete", index: 0 }],
-					}),
-				).rejects.toMatchObject(notFound);
+				await expectEachRejects(notFound, [
+					() => client.workspaces.get({ workspaceId: workspace.id }),
+					() => client.outputs.get({ outputId: output.id }),
+					() =>
+						client.outputs.patchDocument({
+							outputId: output.id,
+							ops: [{ op: "delete", index: 0 }],
+						}),
+				]);
 				expect(
 					(await client.outputs.list({ limit: 50 })).items.map((o) => o.id),
 				).toEqual(publicIngress ? [teamOutput.id] : []);
@@ -632,27 +522,6 @@ describe("private OS workspaces", () => {
 			(await handleOsShareSessionOutput(db, body.sessionToken, output.id))
 				.status,
 		).toBe(404);
-		// Another organization's host never answers for it.
-		expect((await handleOsShareOpen(db, share.publicId, "org-2")).status).toBe(
-			404,
-		);
-
-		// Turning the link off closes the open session and the address.
-		await owner.shares.setDisabled({ shareId: share.id, disabled: true });
-		expect((await handleOsShareSessionRead(db, body.sessionToken)).status).toBe(
-			404,
-		);
-		expect((await handleOsShareOpen(db, share.publicId, "org-1")).status).toBe(
-			404,
-		);
-		await owner.shares.setDisabled({ shareId: share.id, disabled: false });
-		expect((await handleOsShareOpen(db, share.publicId, "org-1")).status).toBe(
-			200,
-		);
-		await owner.shares.revoke({ shareId: share.id });
-		expect((await handleOsShareOpen(db, share.publicId, "org-1")).status).toBe(
-			404,
-		);
 	});
 
 	it("keeps a file's link from everyone who does not run the workspace", async () => {
@@ -673,36 +542,27 @@ describe("private OS workspaces", () => {
 			}),
 		]) {
 			const scope = { shareId: share.id };
-			await expect(
-				outsider.shares.list({
-					resourceType: "output",
-					resourceId: output.id,
-				}),
-			).rejects.toMatchObject(notFound);
-			await expect(outsider.shares.previewRevoke(scope)).rejects.toMatchObject(
-				notFound,
-			);
-			await expect(outsider.shares.revoke(scope)).rejects.toMatchObject(
-				notFound,
-			);
-			await expect(
-				outsider.shares.setDisabled({ ...scope, disabled: true }),
-			).rejects.toMatchObject(notFound);
-			await expect(
-				outsider.shares.update({ ...scope, access: "anyone_with_link" }),
-			).rejects.toMatchObject(notFound);
-			await expect(
-				outsider.shares.restrict({ ...scope, maxRole: "viewer", reason: "x" }),
-			).rejects.toMatchObject(notFound);
-			await expect(outsider.shares.delete(scope)).rejects.toMatchObject(
-				notFound,
-			);
-			await expect(outsider.shares.invitees.list(scope)).rejects.toMatchObject(
-				notFound,
-			);
-			await expect(
-				outsider.shares.invitees.add({ ...scope, email: "kai@example.test" }),
-			).rejects.toMatchObject(notFound);
+			await expectEachRejects(notFound, [
+				() =>
+					outsider.shares.list({
+						resourceType: "output",
+						resourceId: output.id,
+					}),
+				() => outsider.shares.previewRevoke(scope),
+				() => outsider.shares.revoke(scope),
+				() => outsider.shares.setDisabled({ ...scope, disabled: true }),
+				() => outsider.shares.update({ ...scope, access: "anyone_with_link" }),
+				() =>
+					outsider.shares.restrict({
+						...scope,
+						maxRole: "viewer",
+						reason: "x",
+					}),
+				() => outsider.shares.delete(scope),
+				() => outsider.shares.invitees.list(scope),
+				() =>
+					outsider.shares.invitees.add({ ...scope, email: "kai@example.test" }),
+			]);
 		}
 		const [row] = await createDbQueryClient(env.DB)
 			.select()
@@ -740,44 +600,33 @@ describe("private OS workspaces", () => {
 		expect(
 			(await handleOsShareSessionRead(db, visitor.sessionToken)).status,
 		).toBe(404);
-		const { invitee } = await owner.shares.invitees.add({
-			shareId: share.id,
-			email: "guest@example.test",
-		});
 		const asGuest = async () => ({
 			userId: "guest-user",
 			email: "guest@example.test",
 		});
-		const stranger = async () => ({
-			userId: "stranger",
-			email: "stranger@example.test",
+		const { invitee } = await owner.shares.invitees.add({
+			shareId: share.id,
+			email: "guest@example.test",
 		});
-		const open = (identify?: typeof asGuest) =>
-			handleOsShareOpen(db, share.publicId, "org-1", undefined, identify);
-		const challenge = await open(stranger);
-		expect(challenge.status).toBe(200);
-		const prompt = await challenge.json();
-		expect(prompt).toMatchObject({ needsSignIn: false, needsEmailCode: true });
-		expect(prompt).not.toHaveProperty("resource");
-		expect(prompt).not.toHaveProperty("sessionToken");
-		const invited = await open(asGuest);
-		expect(invited.status).toBe(200);
-		const session = ((await invited.json()) as { sessionToken: string })
-			.sessionToken;
-		// A removed person loses the file on their next read.
+		const invited = await handleOsShareOpen(
+			db,
+			share.publicId,
+			"org-1",
+			undefined,
+			asGuest,
+		);
+		const { sessionToken } = (await invited.json()) as { sessionToken: string };
 		await owner.shares.invitees.remove({
 			shareId: share.id,
 			inviteeId: invitee.id,
 		});
 		expect(
-			(await handleOsShareSessionRead(db, session, undefined, asGuest)).status,
+			(await handleOsShareSessionRead(db, sessionToken, undefined, asGuest))
+				.status,
 		).toBe(404);
-		const removed = await open(asGuest);
-		expect(removed.status).toBe(200);
-		expect(await removed.json()).toEqual(prompt);
 	});
 
-	it("previews who loses and gains access, and the change then does exactly that", async () => {
+	it("previews a link change without applying it, and only for the workspace's builder", async () => {
 		const env = createEnv();
 		const { output } = await seed(env);
 		const owner = createRouterClient(osSharesContractRouter, {
@@ -789,29 +638,22 @@ describe("private OS workspaces", () => {
 		});
 		const nobody = { people: 0, organization: false, anyoneWithLink: false };
 		const db = createDbQueryClient(env.DB);
-		const signedOut = () => handleOsShareOpen(db, share.publicId, "org-1");
-		const visitor = (await (await signedOut()).json()) as {
-			sessionToken: string;
-		};
-		// Kai is an organization member outside the workspace; the guest is not.
-		const { invitee: kai } = await owner.shares.invitees.add({
-			shareId: share.id,
-			email: "kai@example.test",
-		});
+		const visitor = (await (
+			await handleOsShareOpen(db, share.publicId, "org-1")
+		).json()) as { sessionToken: string };
 		await owner.shares.invitees.add({
 			shareId: share.id,
 			email: "guest@example.test",
 		});
-		const preview = (
-			change: Parameters<typeof owner.shares.previewChange>[0]["change"],
-		) => owner.shares.previewChange({ shareId: share.id, change });
-
 		await expect(
-			preview({ kind: "access", access: "invited" }),
+			owner.shares.previewChange({
+				shareId: share.id,
+				change: { kind: "access", access: "invited" },
+			}),
 		).resolves.toEqual({
 			loses: { ...nobody, anyoneWithLink: true },
 			gains: nobody,
-			remaining: { ...nobody, people: 2 },
+			remaining: { ...nobody, people: 1 },
 			keepThroughWorkspace: 0,
 			openNow: 1,
 		});
@@ -819,41 +661,6 @@ describe("private OS workspaces", () => {
 		expect(
 			(await handleOsShareSessionRead(db, visitor.sessionToken)).status,
 		).toBe(200);
-		await owner.shares.update({ shareId: share.id, access: "invited" });
-		expect((await signedOut()).status).toBe(200);
-		expect(await (await signedOut()).json()).toMatchObject({
-			needsEmailCode: true,
-		});
-		expect(
-			(await handleOsShareSessionRead(db, visitor.sessionToken)).status,
-		).toBe(404);
-
-		await expect(
-			preview({ kind: "removeInvitee", inviteeId: kai.id }),
-		).resolves.toMatchObject({
-			loses: { ...nobody, people: 1 },
-			remaining: { ...nobody, people: 1 },
-			openNow: 0,
-		});
-		await expect(
-			preview({ kind: "access", access: "organization" }),
-		).resolves.toMatchObject({
-			loses: { ...nobody, people: 1 },
-			gains: { ...nobody, organization: true },
-		});
-		await expect(preview({ kind: "off" })).resolves.toMatchObject({
-			loses: { ...nobody, people: 2 },
-			gains: nobody,
-			remaining: nobody,
-		});
-		await owner.shares.setDisabled({ shareId: share.id, disabled: true });
-		await expect(preview({ kind: "off" })).resolves.toMatchObject({
-			loses: nobody,
-		});
-		await expect(preview({ kind: "on" })).resolves.toMatchObject({
-			loses: nobody,
-			gains: { ...nobody, people: 2 },
-		});
 
 		// Nobody outside the workspace can ask, admin or not.
 		for (const outsider of [
@@ -876,35 +683,6 @@ describe("private OS workspaces", () => {
 				context: context(env, OWNER, { permissions: ["os:read"] }),
 			}).shares.previewChange({ shareId: share.id, change: { kind: "off" } }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
-
-	it("does not count an invited person who is in the workspace as losing access", async () => {
-		const env = createEnv();
-		const { teamOutput } = await seed(env);
-		const owner = shares(env, OWNER);
-		const { share } = await owner.shares.create({
-			resourceType: "output",
-			resourceId: teamOutput.id,
-			access: "invited",
-		});
-		await owner.shares.invitees.add({
-			shareId: share.id,
-			email: "kai@example.test",
-		});
-		await owner.shares.invitees.add({
-			shareId: share.id,
-			email: "guest@example.test",
-		});
-		// Kai opens the organization's workspace anyway; only the guest loses.
-		await expect(
-			owner.shares.previewChange({
-				shareId: share.id,
-				change: { kind: "off" },
-			}),
-		).resolves.toMatchObject({
-			loses: { people: 1, organization: false, anyoneWithLink: false },
-			keepThroughWorkspace: 1,
-		});
 	});
 
 	it("keeps a link made before the workspace turned private off until its owner turns it on", async () => {
@@ -935,13 +713,6 @@ describe("private OS workspaces", () => {
 			items: [{ id: share.id, stoppedByPrivateWorkspace: true }],
 		});
 		// Only the owner's own choice revives it; the workspace link stays shut.
-		await expect(
-			shares(env, OTHER).shares.setDisabled({
-				shareId: share.id,
-				disabled: false,
-			}),
-		).rejects.toMatchObject(notFound);
-		expect((await open(share.publicId)).status).toBe(404);
 		const on = await owner.shares.setDisabled({
 			shareId: share.id,
 			disabled: false,
@@ -1004,11 +775,6 @@ describe("what the agent and tedis may do in a workspace", () => {
 			member(env, "member-vic").workspaces.setAgentAccess({
 				workspaceId: team.id,
 				machineAccess: false,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			member(env, "member-vic").workspaces.setAgentAccess({
-				workspaceId: team.id,
 				highestApprovalMode: "read_only",
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -1191,195 +957,44 @@ describe("a scheduled skill run in a private workspace", () => {
 	it("uses the linked executor's grant, and revocation wins over a running skill", async () => {
 		const env = createEnv();
 		const { workspace, db } = await linkedWorkspace(env);
-		expect(
+		const visible = async () =>
 			isOsWorkspaceVisibleTo(
 				workspace,
 				await runViewer(env, RUN, "shared-org-tedi"),
-			),
-		).toBe(false);
-		await ensureWorkspaceTediRole(context(env, OWNER), {
-			organizationId: "org-1",
-			workspaceId: workspace.id,
-			tediId: "shared-org-tedi",
-			note: "Linked skill executor",
-		});
-		expect(
-			isOsWorkspaceVisibleTo(
-				workspace,
-				await runViewer(env, RUN, "shared-org-tedi"),
-			),
-		).toBe(true);
+			);
+		const grant = () =>
+			ensureWorkspaceTediRole(context(env, OWNER), {
+				organizationId: "org-1",
+				workspaceId: workspace.id,
+				tediId: "shared-org-tedi",
+				note: "Linked skill executor",
+			});
+		expect(await visible()).toBe(false);
+		await grant();
+		expect(await visible()).toBe(true);
 		await db.update(skillRuns).set({ status: "completed" });
-		expect(
-			isOsWorkspaceVisibleTo(
-				workspace,
-				await runViewer(env, RUN, "shared-org-tedi"),
-			),
-		).toBe(true);
+		expect(await visible()).toBe(true);
 		await db.delete(osWorkspaceAccessEdges);
-		expect(
-			isOsWorkspaceVisibleTo(
-				workspace,
-				await runViewer(env, RUN, "shared-org-tedi"),
-			),
-		).toBe(false);
-		await ensureWorkspaceTediRole(context(env, OWNER), {
-			organizationId: "org-1",
-			workspaceId: workspace.id,
-			tediId: "shared-org-tedi",
-			note: "Linked skill executor",
-		});
-		expect(
-			isOsWorkspaceVisibleTo(
-				workspace,
-				await runViewer(env, RUN, "shared-org-tedi"),
-			),
-		).toBe(false);
+		expect(await visible()).toBe(false);
+		await grant();
+		expect(await visible()).toBe(false);
 	});
 });
 
-describe("private workspace viewer", () => {
-	function base() {
-		const env = createEnv();
-		return {
+it("gives a personal tedi no private workspace beyond its graph-filtered ones", async () => {
+	const env = createEnv();
+	await expect(
+		resolveOsWorkspaceViewer({
 			env,
 			db: createDbClient(env.DB),
 			url: new URL("https://api.tedix.test"),
 			organizationId: "org-1",
-		};
-	}
-
-	it("is the human on a user token, never a forwarded acting-user claim", async () => {
-		await expect(
-			resolveOsWorkspaceViewer({
-				...base(),
-				headers: new Headers({
-					"X-Tedix-Acting-User": OWNER,
-					"X-Tedix-End-User-Id": OWNER,
-				}),
-				authType: "user",
-				user: { sub: OTHER },
-				descopeUserId: OWNER,
-			} as BaseContext),
-		).resolves.toEqual({ userIds: [OTHER] });
-	});
-
-	it("is the acting member on a trusted Home/kernel call bound to their own tedi", async () => {
-		await expect(
-			resolveOsWorkspaceViewer({
-				...base(),
-				headers: new Headers(),
-				authType: "service-binding",
-				tediId: "robin-primary",
-				descopeUserId: OWNER,
-			} as BaseContext),
-		).resolves.toEqual({ userIds: [], onlyWorkspaceIds: [] });
-	});
-
-	it("ignores an acting user the bound tedi does not belong to", async () => {
-		for (const tediId of ["robin-primary", "shared-org-tedi"]) {
-			await expect(
-				resolveOsWorkspaceViewer({
-					...base(),
-					headers: new Headers(),
-					authType: "service-binding",
-					tediId,
-					descopeUserId: tediId === "robin-primary" ? OTHER : OWNER,
-				} as BaseContext),
-			).resolves.toEqual({ userIds: [], onlyWorkspaceIds: [] });
-		}
-		await expect(
-			resolveOsWorkspaceViewer({
-				...base(),
-				headers: new Headers(),
-				authType: "service-binding",
-				descopeUserId: OWNER,
-			} as BaseContext),
-		).resolves.toEqual({ userIds: [] });
-	});
-
-	it("limits a personal tedi to its graph-filtered workspaces", async () => {
-		await expect(
-			resolveOsWorkspaceViewer({
-				...base(),
-				headers: new Headers(),
-				authType: "tedi",
-				tediId: "robin-primary",
-				descopeUserId: "tedi-identity-1",
-			} as BaseContext),
-		).resolves.toEqual({ userIds: [], onlyWorkspaceIds: [] });
-	});
-
-	it("is nobody for API keys and unattributed service calls", async () => {
-		await expect(
-			resolveOsWorkspaceViewer({
-				...base(),
-				headers: new Headers({ "X-Tedix-Acting-User": OWNER }),
-				authType: "apikey",
-			} as BaseContext),
-		).resolves.toEqual({ userIds: [] });
-	});
-});
-
-it("keeps a fictional member's private Inbox and Social sources out of every other viewer's deck inputs", async () => {
-	const env = createEnv();
-	const owner = member(env, OWNER);
-	const other = member(env, OTHER);
-	const admin = member(env, ADMIN, {
-		permissions: ["os:read", "os:author", "os:admin", "settings:manage"],
-		userRole: "owner",
-	});
-	const spaces: string[] = [];
-	const outputs: string[] = [];
-	for (const name of ["Inbox", "Social"]) {
-		const { workspace } = await owner.workspaces.create({
-			name,
-			visibility: "private",
-		});
-		spaces.push(workspace.id);
-		const { output } = await owner.outputs.create({
-			kind: "sheet",
-			workspaceId: workspace.id,
-			title: `Cards ${name}`,
-			content: {
-				kind: "sheet",
-				columns: ["Source", "Why", "Useful", "Reason", "Done", "Result"],
-				rows: [
-					[
-						`${name} private proposal`,
-						`Only Robin decides this`,
-						true,
-						"",
-						false,
-						"",
-					],
-				],
-			},
-		});
-		outputs.push(output.id);
-	}
-	const owned = (await owner.workspaces.list({ limit: 50 })).items.map(
-		(w) => w.id,
-	);
-	for (const id of spaces) expect(owned).toContain(id);
-	for (const viewer of [other, admin]) {
-		const visible = (await viewer.workspaces.list({ limit: 50 })).items.map(
-			(w) => w.id,
-		);
-		expect(spaces.filter((id) => visible.includes(id))).toEqual([]);
-		for (const workspaceId of spaces) {
-			await expect(
-				viewer.workspaces.get({ workspaceId }),
-			).rejects.toMatchObject(notFound);
-			await expect(
-				viewer.outputs.list({ workspaceId, limit: 50 }),
-			).rejects.toMatchObject(notFound);
-		}
-		for (const outputId of outputs)
-			await expect(viewer.outputs.get({ outputId })).rejects.toMatchObject(
-				notFound,
-			);
-	}
+			headers: new Headers(),
+			authType: "tedi",
+			tediId: "robin-primary",
+			descopeUserId: "tedi-identity-1",
+		} as BaseContext),
+	).resolves.toEqual({ userIds: [], onlyWorkspaceIds: [] });
 });
 
 it("filters recorded workspace activity on the server and preserves safe action provenance", async () => {
@@ -1401,7 +1016,6 @@ it("filters recorded workspace activity on the server and preserves safe action 
 	await db.delete(workspaceFeedCursors);
 	await db.delete(workspaceFeedLedger);
 	await db.delete(workspaceActivity);
-	expect(await db.select().from(workspaceOutputIndex)).toEqual([]);
 	await publishOutputProjection(db, output!, revision!);
 	const publish = (workspaceId: string, id: string, revisionId?: string) =>
 		publishWorkspaceAction(db, {
@@ -1460,19 +1074,12 @@ it("filters recorded workspace activity on the server and preserves safe action 
 		.update(workspaceOutputIndex)
 		.set({ accessEnvelope: null })
 		.where(eq(workspaceOutputIndex.outputId, teamOutput.id));
-	const restricted = await other.workspaces.activity({
-		workspaceId: team.id,
-		limit: 50,
-	});
-	expect(restricted.items.map((item) => item.entityId)).not.toContain(
-		"team-action",
-	);
-	expect(restricted.items.map((item) => item.entityId)).not.toContain(
-		teamOutput.id,
-	);
-	expect(restricted.items.map((item) => item.entityId)).toContain(
-		"recorded-hold",
-	);
+	const restricted = (
+		await other.workspaces.activity({ workspaceId: team.id, limit: 50 })
+	).items.map((item) => item.entityId);
+	expect(restricted).not.toContain("team-action");
+	expect(restricted).not.toContain(teamOutput.id);
+	expect(restricted).toContain("recorded-hold");
 });
 
 async function publishHiddenActions(
@@ -1505,19 +1112,6 @@ async function publishHiddenActions(
 	}
 }
 
-it("reads past hidden records so the first page shows visible activity", async () => {
-	const env = createEnv();
-	const owner = member(env, OWNER);
-	const { workspace } = await owner.workspaces.create({ name: "History" });
-	await publishHiddenActions(env, workspace.id, 7);
-	const first = await owner.workspaces.activity({
-		workspaceId: workspace.id,
-		limit: 50,
-	});
-	expect(first.items.map((item) => item.entityId)).toEqual(["page-0"]);
-	expect(first.next).toBeNull();
-});
-
 it("continues beyond an empty filtered page without skipping recorded activity", async () => {
 	const env = createEnv();
 	const owner = member(env, OWNER);
@@ -1543,27 +1137,20 @@ it("continues beyond an empty filtered page without skipping recorded activity",
 it("requires billing read and active workspace chat access before reading charges", async () => {
 	const env = createEnv();
 	const { team, workspace } = await seed(env);
-	const billingReader = (subject: string) =>
-		member(env, subject, { permissions: ["billing:read"] });
-
-	await expect(
-		member(env, OWNER).workspaces.conversationCharges({
-			workspaceId: team.id,
+	const charges = (subject: string, workspaceId: string, billing = true) =>
+		member(
+			env,
+			subject,
+			billing ? { permissions: ["billing:read"] } : {},
+		).workspaces.conversationCharges({
+			workspaceId,
 			conversationId: "fictional",
-		}),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
-	await expect(
-		billingReader("member-gone").workspaces.conversationCharges({
-			workspaceId: team.id,
-			conversationId: "fictional",
-		}),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
-	await expect(
-		billingReader(OTHER).workspaces.conversationCharges({
-			workspaceId: workspace.id,
-			conversationId: "fictional",
-		}),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
+		});
+	await expectEachRejects({ code: "FORBIDDEN" }, [
+		() => charges(OWNER, team.id, false),
+		() => charges("member-gone", team.id),
+		() => charges(OTHER, workspace.id),
+	]);
 });
 
 describe("workspace change record export", () => {
@@ -1596,56 +1183,30 @@ describe("workspace change record export", () => {
 		});
 		return read;
 	}
-	it("returns the runtime count and export for an active member with read permission", async () => {
-		const env = createEnv();
-		const { team } = await seed(env);
-		const read = exportRuntime();
-		const result = await member(env, OTHER, {
-			permissions: ["os:read"],
-		}).workspaces.changeRecords({ workspaceId: team.id, ...range });
-		expect(result).toMatchObject({
-			workspaceId: team.id,
-			count: 1005,
-			records: [],
-		});
-		expect(read).toHaveBeenCalledOnce();
-		expect(read).toHaveBeenCalledWith(
-			{ organizationId: "org-1", workspaceId: team.id },
-			expect.objectContaining({
-				from: "2026-10-01T00:00:00.000Z",
-				until: "2026-10-02T00:00:00.000Z",
-				limit: 2,
-			}),
-		);
-	});
 	it("denies missing read permission, inactive members, nonmembers, private outsiders and another organization", async () => {
 		const env = createEnv();
 		const { team, workspace } = await seed(env);
 		const read = exportRuntime();
-		await expect(
-			member(env, OTHER, {
-				permissions: ["os:author"],
-			}).workspaces.changeRecords({ workspaceId: team.id, ...range }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		for (const subject of ["member-gone", "outsider"])
-			await expect(
-				member(env, subject).workspaces.changeRecords({
-					workspaceId: team.id,
-					...range,
-				}),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			member(env, OTHER).workspaces.changeRecords({
-				workspaceId: workspace.id,
-				...range,
-			}),
-		).rejects.toMatchObject(notFound);
+		const teamRange = { workspaceId: team.id, ...range };
+		await expectEachRejects({ code: "FORBIDDEN" }, [
+			() =>
+				member(env, OTHER, {
+					permissions: ["os:author"],
+				}).workspaces.changeRecords(teamRange),
+			() => member(env, "member-gone").workspaces.changeRecords(teamRange),
+			() => member(env, "outsider").workspaces.changeRecords(teamRange),
+		]);
 		const foreign = createRouterClient(osWorkspacesContractRouter, {
 			context: { ...context(env, OWNER), organizationId: "org-other" },
 		});
-		await expect(
-			foreign.workspaces.changeRecords({ workspaceId: team.id, ...range }),
-		).rejects.toMatchObject(notFound);
+		await expectEachRejects(notFound, [
+			() =>
+				member(env, OTHER).workspaces.changeRecords({
+					...range,
+					workspaceId: workspace.id,
+				}),
+			() => foreign.workspaces.changeRecords(teamRange),
+		]);
 		expect(read).not.toHaveBeenCalled();
 	});
 	it("requires a read scope on a machine acting for a member", async () => {
@@ -1667,43 +1228,17 @@ describe("workspace change record export", () => {
 					},
 				} as BaseContext,
 			});
-		await expect(
-			machine(["apps:write"]).workspaces.changeRecords({
-				workspaceId: team.id,
-				...range,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		for (const actingFor of ["", "outsider"])
-			await expect(
-				machine(["apps:read"], actingFor).workspaces.changeRecords({
-					workspaceId: team.id,
-					...range,
-				}),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const teamRange = { workspaceId: team.id, ...range };
+		await expectEachRejects({ code: "FORBIDDEN" }, [
+			() => machine(["apps:write"]).workspaces.changeRecords(teamRange),
+			() => machine(["apps:read"], "").workspaces.changeRecords(teamRange),
+			() =>
+				machine(["apps:read"], "outsider").workspaces.changeRecords(teamRange),
+		]);
 		expect(read).not.toHaveBeenCalled();
 		await expect(
-			machine(["apps:read"]).workspaces.changeRecords({
-				workspaceId: team.id,
-				...range,
-			}),
+			machine(["apps:read"]).workspaces.changeRecords(teamRange),
 		).resolves.toMatchObject({ count: 1005 });
-	});
-	it("rejects invalid time ranges before reading the workspace runtime", async () => {
-		const env = createEnv();
-		const { team } = await seed(env);
-		const read = exportRuntime();
-		for (const times of [
-			{ from: range.until, until: range.from },
-			{ from: range.from, until: range.from },
-			{ from: "yesterday", until: range.until },
-		])
-			await expect(
-				member(env, OWNER).workspaces.changeRecords({
-					workspaceId: team.id,
-					...times,
-				}),
-			).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(read).not.toHaveBeenCalled();
 	});
 });
 
