@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
 import { gitCommitAliases } from "../../schema/git-commit-aliases";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { workEvents } from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { createPGliteFacade } from "../../test/pglite-facade";
 import { listWorkActivity } from "./activity";
 
 function seed(equalTimes = false, statements: string[] = []) {
@@ -158,6 +160,68 @@ describe("listWorkActivity", () => {
 		).toMatchObject({ events: [], nextSequence: 0, truncated: false });
 	});
 });
+
+it("backfills Postgres activity scope and keeps it current as Work is filed", async () => {
+	const { db, engine, close } = await createPGliteFacade();
+	const migrationSql = (name: string) =>
+		readFileSync(
+			new URL(`../../../drizzle-pg/${name}/migration.sql`, import.meta.url),
+			"utf8",
+		);
+	try {
+		await engine.exec(migrationSql("20261125174940_core"));
+		await engine.exec(`
+			INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example');
+			INSERT INTO projects (id, org_id, key, name, created_at) VALUES
+				('old-project', 'org', 'OLD', 'Old project', '2026-12-01T00:00:00Z'),
+				('new-project', 'org', 'NEW', 'New project', '2026-12-01T00:00:00Z');
+			INSERT INTO tedis (id, organization_id, name, slug) VALUES ('agent', 'org', 'Agent', 'agent');
+			INSERT INTO tedi_objectives (id, org_id, tedi_id, title, created_at)
+			VALUES ('goal', 'org', 'agent', 'Goal', '2026-12-01T00:00:00Z');
+			INSERT INTO work_items (id, org_id, project_id, objective_id, title, created_at)
+			VALUES ('task', 'org', 'old-project', 'goal', 'Task', '2026-12-01T00:00:00Z');
+			INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, occurred_at)
+			VALUES ('historical', 'org', 'task', 'comment', 'system', 'agent', '2026-12-11T00:00:00Z');
+		`);
+		await engine.exec(migrationSql("20261212215607_work-event-scope"));
+		const feed = (filters: Parameters<typeof listWorkActivity>[1]) =>
+			listWorkActivity(db, filters).then(({ events }) =>
+				events.map(({ id }) => id),
+			);
+		expect(
+			await feed({
+				orgId: "org",
+				projectId: "old-project",
+				objectiveId: "goal",
+			}),
+		).toEqual(["historical"]);
+
+		await engine.exec(`
+			INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, occurred_at)
+			VALUES ('recent', 'org', 'task', 'comment', 'system', 'agent', '2026-12-12T00:00:00Z');
+		`);
+		const itemEvents = await feed({ orgId: "org", workItemId: "task" });
+		expect(itemEvents).toEqual(["recent", "historical"]);
+		expect(
+			await feed({
+				orgId: "org",
+				projectId: "old-project",
+				objectiveId: "goal",
+			}),
+		).toEqual(itemEvents);
+
+		await engine.exec(
+			`UPDATE work_items SET project_id = 'new-project', objective_id = NULL WHERE id = 'task'`,
+		);
+		expect(await feed({ orgId: "org", projectId: "new-project" })).toEqual(
+			itemEvents,
+		);
+		expect(await feed({ orgId: "org", projectId: "old-project" })).toEqual([]);
+		expect(await feed({ orgId: "org", objectiveId: "goal" })).toEqual([]);
+	} finally {
+		await close();
+	}
+}, 30_000);
 
 it("resolves 50 distinct activity commits in one alias statement without changing payloads", async () => {
 	const statements: string[] = [];
