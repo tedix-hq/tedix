@@ -54,7 +54,6 @@ import {
 import { Text } from "@/components/kumo/text";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { formatUsd } from "@/lib/format";
-import { absoluteTime } from "@/lib/time";
 import { PROVIDER_TEMPLATES } from "@/lib/runner-policy";
 import { type ModelLimitsAndPrices } from "@/lib/runner-policy-provider-edits";
 import { type ProviderSummary } from "@/lib/runner-policy-providers-read";
@@ -67,8 +66,7 @@ import {
 import { OverviewTab } from "./coding-models-overview-tab";
 import { ModelsTab } from "./coding-models-models-tab";
 import { UsageTab } from "./coding-models-usage-tab";
-
-type StatusVariant = "success" | "error" | "warning" | "secondary";
+import { type ProviderStatus, StatusBadge } from "./coding-models-status";
 
 /** Short kind labels for the compact rows. */
 const KIND_LABELS: Record<RunnerProviderKind, string> = {
@@ -141,88 +139,6 @@ function ProviderLogo({
 			decorative
 			className={className}
 		/>
-	);
-}
-
-type ProviderStatus = {
-	label: string;
-	variant: StatusVariant;
-	/** One plain sentence on what the status is based on. */
-	detail: string;
-	checkedAt?: string;
-};
-
-export function providerStatus(
-	provider: RunnerProvider,
-	live: ProviderSummary | undefined,
-	spend: ProviderSpend | undefined,
-	check: { checkedAt: string; ok: boolean } | undefined,
-): ProviderStatus {
-	if (!provider.enabled)
-		return {
-			label: "Off",
-			variant: "secondary",
-			detail: "Chat and coding skip this provider.",
-		};
-	if (check)
-		return {
-			label: check.ok ? "Working" : "Error",
-			variant: check.ok ? "success" : "error",
-			detail: check.ok
-				? "The scheduled connection check passed."
-				: "The scheduled connection check failed.",
-			checkedAt: check.checkedAt,
-		};
-	if (
-		spend?.lastErrorAt &&
-		(!spend.lastSuccessAt || spend.lastErrorAt > spend.lastSuccessAt)
-	)
-		return {
-			label: "Error",
-			variant: "error",
-			detail: `The last call failed ${absoluteTime(spend.lastErrorAt)}${spend.lastErrorModel ? ` (${spend.lastErrorModel})` : ""}.`,
-		};
-	if (live?.statusTone === "error")
-		return { label: "Error", variant: "error", detail: live.statusLabel };
-	if (spend?.lastSuccessAt)
-		return {
-			label: "Working",
-			variant: "success",
-			detail: `The last call worked ${absoluteTime(spend.lastSuccessAt)}.`,
-		};
-	if (live?.connected === true)
-		return { label: "Working", variant: "success", detail: live.statusLabel };
-	if (live?.connected === false)
-		return { label: "Not ready", variant: "warning", detail: live.statusLabel };
-	if (hasOwnCredential(provider))
-		return {
-			label: "Check pending",
-			variant: "secondary",
-			detail: "Waiting for a scheduled connection check.",
-		};
-	return {
-		label: "Not checked",
-		variant: "secondary",
-		detail: "On. No recent check shows whether this provider works.",
-	};
-}
-
-function StatusBadge({ status }: { status: ProviderStatus }) {
-	return (
-		<span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
-			<WithTooltip label={status.detail}>
-				<span className="inline-flex cursor-default">
-					<Badge appearance="dot" variant={status.variant}>
-						{status.label}
-					</Badge>
-				</span>
-			</WithTooltip>
-			{status.checkedAt && (
-				<time dateTime={status.checkedAt} className="text-xs text-kumo-subtle">
-					Checked {absoluteTime(status.checkedAt)}
-				</time>
-			)}
-		</span>
 	);
 }
 

@@ -106,10 +106,10 @@ import {
 	ProviderDetails,
 	ProviderRow,
 	TedixCreditsRow,
-	providerStatus,
 	type DetailsTab,
 	type ProviderActions,
 } from "./coding-models-provider-row";
+import { providerStatus } from "./coding-models-status";
 import {
 	errorText,
 	hasOwnCredential,
