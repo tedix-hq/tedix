@@ -1674,7 +1674,7 @@ function createMainWindow(): void {
 	view.webContents.on("did-start-navigation", (details) => {
 		if (details.isMainFrame) osPageOnShow = undefined;
 	});
-	if (!restoring && cloudWaits()) osPageOnShow = start;
+	if (cloudWaits()) osPageOnShow = start;
 	else void view.webContents.loadURL(start).catch(() => {});
 	view.webContents.focus();
 }
@@ -2762,7 +2762,8 @@ else if (process.argv.includes("--local-model")) {
 		// Read and deleted before anything else: only a start that follows a
 		// click on the update button may replace the command-line tool.
 		const clicked = takeUpdateClick();
-		restoring = clicked;
+		// An update click authorizes finishing the update, not opening Tedix OS.
+		restoring = cloudWaits() ? undefined : clicked;
 		// A wait for tasks does not outlive the app that chose it.
 		rmSync(updateWaitingFile(), { force: true });
 		setMenu();
@@ -2785,10 +2786,12 @@ else if (process.argv.includes("--local-model")) {
 			log("start: first run; the setup opens first");
 			openSetup();
 		} else if (atLogin) app.dock?.hide();
-		else if (!restoring && onThisMacOnly() && bundledLocalAvailable()) {
-			log("start: Tedix on this Mac opens; Tedix Cloud is not asked");
-			localChosen = true;
-			openLocalTedix([], backToSetup, "workspace");
+		else if (onThisMacOnly()) {
+			if (bundledLocalAvailable()) {
+				log("start: Tedix on this Mac opens; Tedix Cloud is not asked");
+				localChosen = true;
+				openLocalTedix([], backToSetup, "workspace");
+			} else openSetup();
 		} else {
 			routingLaunch = true;
 			void showLaunchWindow().finally(() => {
@@ -3285,7 +3288,7 @@ else if (process.argv.includes("--local-model")) {
 						if (fetchFailure) return;
 						await applyCommandLineTool(true);
 					});
-					if (!failure && !fetchFailure) void sayUpdated();
+					if (restoring && !failure && !fetchFailure) void sayUpdated();
 				}
 			}
 			if (!isolatedDesktop) await takeOverRunners();
