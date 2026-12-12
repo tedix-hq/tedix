@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { LoadError } from "@/components/kumo/alert";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { skillPortfolioBalanceQueryOptions } from "@/lib/os-query-options";
 
@@ -17,7 +19,36 @@ const percent = (value: number) => `${Math.round(value * 100)}%`;
 export function SkillPortfolioBalance() {
 	const balance = useQuery(skillPortfolioBalanceQueryOptions());
 	const data = balance.data;
-	if (!data || data.totalSkills === 0) return null;
+	if (balance.isPending) {
+		return (
+			<section
+				aria-label="Skill balance"
+				aria-busy="true"
+				className="mb-4 flex flex-col gap-2"
+			>
+				<Text as="h2" role="label">
+					Skill balance
+				</Text>
+				<div role="status" aria-label="Loading skill balance">
+					<Skeleton className="h-2 w-full rounded-full" />
+				</div>
+			</section>
+		);
+	}
+	if (!data) {
+		return (
+			<section aria-label="Skill balance" className="mb-4">
+				<LoadError
+					data-list-state="error"
+					title="Skill balance could not be loaded"
+					error={balance.error}
+					onRetry={balance.refetch}
+					retrying={balance.isFetching}
+				/>
+			</section>
+		);
+	}
+	if (data.totalSkills === 0) return null;
 
 	const within =
 		!data.stagnation &&

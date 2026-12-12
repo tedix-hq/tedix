@@ -117,4 +117,35 @@ describe("SkillToolCoverage", () => {
 		expect(text).toContain("Read-only tools without an output schema (1)");
 		expect(text).toContain("No output schema");
 	});
+
+	it("says it could not load and retries when the report fails", async () => {
+		harness.audit.mockRejectedValueOnce(new Error("boom"));
+		const client = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		act(() =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<SkillToolCoverage />
+				</QueryClientProvider>,
+			),
+		);
+		await act(async () => {
+			for (let tick = 0; tick < 6; tick += 1)
+				await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		expect(container.textContent).toContain(
+			"Tool coverage could not be loaded",
+		);
+
+		const retry = [...container.querySelectorAll("button")].find(
+			(button) => button.textContent === "Retry",
+		);
+		act(() => retry?.click());
+		await act(async () => {
+			for (let tick = 0; tick < 6; tick += 1)
+				await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		expect(container.textContent).toContain("Triage inbox");
+	});
 });
