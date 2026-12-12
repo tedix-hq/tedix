@@ -1477,13 +1477,15 @@ export function activeTurn(state: WorkspaceChatState): ChatTurn | null {
 }
 
 /**
- * Every request in the workspace still waiting for a decision, oldest first:
- * the open conversation's and the ones other conversations raised.
+ * The workspace's pending approvals for the composer tray, oldest first.
+ * Staged changes are reviewed on the card in the chat that staged them.
  */
 export function waitingForDecision(
 	state: WorkspaceChatState,
 ): WaitingApproval[] {
-	return state.waiting;
+	return state.waiting.filter(
+		(request) => request.reason !== "staged_for_review",
+	);
 }
 
 /** The approval the object is waiting on, if any. */

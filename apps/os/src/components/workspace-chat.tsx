@@ -541,10 +541,8 @@ export function WorkspaceChat({
 	) : null;
 	const running = activeTurn(state);
 	const approval = pendingApproval(running);
-	// Waiting proposals never block the composer: they sit in the tray above
-	// it, and the agent is told about them on the next message. Every hold in
-	// workspace chat is an independent write; no agent step blocks on one.
-	// The tray holds the whole workspace's, not only this conversation's.
+	// Approvals from across the workspace sit above the composer. Staged
+	// changes stay on their conversation's review card.
 	const waiting = waitingForDecision(state);
 	const connected = connection.phase === "open";
 	useEffect(() => {

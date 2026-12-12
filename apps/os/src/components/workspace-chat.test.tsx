@@ -195,6 +195,74 @@ describe("WorkspaceChat", () => {
 		}
 	});
 
+	it("keeps staged changes on their chat review card through Accept all", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const staged: Extract<
+			WorkspaceChatLedgerEvent,
+			{ type: "approval.requested" }
+		> = {
+			seq: 2,
+			at,
+			conversationId: "c1",
+			type: "approval.requested",
+			turnId: "t1",
+			stepId: "s1",
+			approvalId: "a1",
+			title: "New document “Drill plan”",
+			reason: "staged_for_review",
+			staged: { kind: "output", expiresAt: at },
+		};
+		act(() =>
+			fake.feed([
+				started,
+				staged,
+				{
+					...staged,
+					seq: 3,
+					conversationId: "c2",
+					turnId: "t2",
+					approvalId: "a2",
+				},
+			]),
+		);
+		const review = host.querySelector(
+			'[data-testid="workspace-chat-staged-changes"]',
+		);
+		const acceptAll = [...(review?.querySelectorAll("button") ?? [])].find(
+			(button) => button.textContent === "Accept all",
+		);
+		expect(acceptAll).toBeDefined();
+		act(() => acceptAll?.click());
+		expect(fake.calls).toContainEqual(["decideApprovals", ["a1"], "approve"]);
+		act(() =>
+			fake.feed([
+				{
+					type: "approval.decided",
+					seq: 4,
+					at,
+					conversationId: "c1",
+					approvalId: "a1",
+					decision: "approve",
+					by: "p",
+				},
+				{
+					type: "approval.executed",
+					seq: 5,
+					at,
+					conversationId: "c1",
+					approvalId: "a1",
+					status: "applied",
+				},
+			]),
+		);
+		expect(review?.textContent).toContain("Applied");
+		expect(review?.textContent).toContain("All decided");
+		expect(
+			host.querySelector('[data-testid="workspace-chat-tray"]'),
+		).toBeNull();
+	});
+
 	describe("a reply with several proposals", () => {
 		const proposal = (
 			seq: number,
