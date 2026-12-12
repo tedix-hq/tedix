@@ -8,8 +8,8 @@ import { useWorkApps } from "@/lib/use-work-apps";
  * Inbox all show this one number. File-change notices are never part of it.
  */
 export function useNeedsYou() {
-	const { apps } = useWorkApps();
-	const deck = apps.find((app) => app.role === "deck");
+	const workApps = useWorkApps();
+	const deck = workApps.apps.find((app) => app.role === "deck");
 	const config = DecisionDeckConfigSchema.safeParse(deck?.manifest.config).data;
 	const queue = useDeckCount(config);
 	return {
@@ -18,6 +18,12 @@ export function useNeedsYou() {
 		count: queue.count,
 		more: queue.more,
 		ready: !!config && !queue.pending && !queue.failed,
+		pending: workApps.pending || (!!config && queue.pending),
+		failed: workApps.failed || (!!config && queue.failed),
+		retry: () => {
+			if (workApps.failed) workApps.retry();
+			if (config && queue.failed) void queue.refetch();
+		},
 	};
 }
 

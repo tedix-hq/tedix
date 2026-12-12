@@ -1,4 +1,5 @@
 import type { DeckAskKind } from "@tedix/api-contract/schemas/attention";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Empty } from "@/components/kumo/empty";
 import {
@@ -7,6 +8,7 @@ import {
 	LayerCardSecondary,
 } from "@/components/kumo/layer-card";
 import { Link } from "@/components/kumo/link";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
 import { needsYouLabel, useNeedsYou } from "@/lib/use-needs-you";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
@@ -69,21 +71,30 @@ export function NeedsYouCard({ limit }: { limit: number }) {
 						</Badge>
 					) : null}
 				</div>
-				{rows.length > 0 ? (
+				{needsYou.ready || (!needsYou.pending && !needsYou.failed) ? (
 					<Link href={DECISIONS_HREF}>Open Decisions</Link>
 				) : null}
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
-				{!needsYou.ready ? (
-					<Text as="p" className="m-0 px-4 py-3" role="label" tone="secondary">
-						Checking what needs you…
-					</Text>
+				{needsYou.failed ? (
+					<LoadError
+						title="Decisions could not be loaded"
+						onRetry={needsYou.retry}
+					/>
+				) : needsYou.pending ? (
+					<div
+						aria-busy="true"
+						aria-label="Loading decisions"
+						className="px-4 py-3"
+					>
+						<ListSkeleton rows={2} rowClassName="h-10" />
+					</div>
 				) : shown.length === 0 ? (
 					<Empty
 						appearance="inline"
 						className="px-4! py-4!"
 						title="Nothing needs you"
-						description="Questions and approvals from agents and teammates show up here."
+						description="Open Decisions to review questions and approvals."
 					/>
 				) : (
 					<ul
