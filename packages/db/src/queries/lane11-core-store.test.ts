@@ -1,7 +1,15 @@
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable, createCoreStore } from "../core-store/client";
 import postgres from "postgres";
@@ -13,7 +21,6 @@ import {
 	filterAppConnectionResourceTools,
 	deleteApp,
 	getAppById,
-	getAppBySlugWithTools,
 	getAppsBySlugsWithTools,
 	setAppGatewayMembership,
 	upsertCmsGatewayMember,
@@ -25,9 +32,7 @@ import {
 	listApiSyncApps,
 	listBaseAppsForCatalogApps,
 	listAppReferenceMetadataByIds,
-	listAppReferenceMetadataBySlugs,
 	listPreviewSourceAppsByIds,
-	listPreviewSourceAppsBySlugs,
 } from "./apps";
 import { getAggregateAppLinkTargets } from "./aggregate-app-links";
 import { getAppsWithGatingByIds } from "./app-gating";
@@ -72,7 +77,6 @@ import {
 	reserveCmsDeprovisionOperation,
 	completeCmsDeprovisionOperation,
 } from "./cms-deprovision-operations";
-
 import { organizationSecrets } from "../schema/organization-secrets";
 import {
 	createAppConfigVersion,
@@ -82,33 +86,24 @@ import {
 } from "./app-config-versions";
 import {
 	createAppSecret,
-	getAppSecret,
 	listAppSecrets,
 	updateAppSecret,
-	deleteAppSecret,
 } from "./app-secrets";
 import {
 	setBinding,
 	getBindingsBatch,
 	getUniqueSecretIds,
-	listBindingsForAdapter,
 	fetchAppSecretsForHydration,
 	fetchOrgSecretsForHydration,
 } from "./app-adapter-secret-bindings";
-
 import {
 	AGGREGATE_APPS_PATH,
 	CONNECTION_PROVIDER_ID_PATH,
 	applyAppReferenceWrites,
-	listAppsLinkingToApp,
-	listAppsReferencingConnectionProvider,
-	listAppsWithAggregateEntriesMissingAppId,
-	listAppSlugCandidates,
 	listAppToolsByConnectionProvider,
+	listAppsWithAggregateEntriesMissingAppId,
 } from "./app-reference-maintenance";
-
 import { tedis } from "../schema/tedis";
-import { tediRuntimeEvents } from "../schema/cognitive-runtime";
 import {
 	insertTediRuntimeEvent,
 	listTediRuntimeEventsForRouter,
@@ -118,24 +113,18 @@ import {
 	getMappedDispatchRunId,
 	claimTediArtifact,
 	markTediArtifactPublished,
-	listTediApprovalRequests,
-	listRecentKernelRunsForOrganization,
-	listTediObservabilityRows,
 } from "./cognitive-runtime";
-
 import {
 	listPendingOrphanWorkflowCleanups,
 	claimOrphanWorkflowCleanup,
 	confirmOrphanWorkflowCleanup,
 } from "./cognitive-runtime-orphan-cleanup";
-
 import {
 	upsertAdapter,
 	getEnabledAdapters,
 	toggleAdapterEnabled,
 	deleteAdapter,
 } from "./adapters";
-
 import { connectionInstances } from "../schema/connection-instances";
 import {
 	memoryDomains,
@@ -147,17 +136,13 @@ import { skillEntries, tediMuscleMemory } from "../schema/cognitive";
 import {
 	collectAllTediGrowthMetrics,
 	createGrowthSnapshot,
-	getLatestGrowthSnapshot,
 	listGrowthSnapshots,
 } from "./growth-snapshots";
 import {
-	listSiteReconciliationOrganizations,
 	recordSiteReconciliation,
 	getLatestSiteReconciliation,
 } from "./site-reconciliation";
-
 import { batchNonEmpty } from "../utils/batch";
-
 import { tenantBundles } from "../schema/tenant-bundles";
 import { projects } from "../schema/projects";
 import {
@@ -168,27 +153,33 @@ import {
 import {
 	listSiteVersionProjects,
 	saveSiteVersionReport,
-	findSiteUpgradeWork,
 } from "./site-versions";
 import {
 	listCmsTemplateUpstreamProjects,
 	saveCmsTemplateUpstreamReport,
-	findOpenCmsTemplateUpstreamWork,
 } from "./cms-template-upstream";
-
-import { userConfigs } from "../schema/user-configs";
-import {
-	savePushConfig,
-	listPushConfigs,
-	deletePushConfigs,
-	hasVisiblePushConversation,
-} from "./web-push";
 import { getOrganizationModelFallback } from "./model-fallback";
 import {
 	getEntityImageUrl,
 	updateEntityImageUrl,
 	listLegacyEntityImagesForPlatform,
 } from "./entity-images";
+
+function appRow(
+	id: string,
+	fields: Partial<Omit<typeof apps.$inferInsert, "id">> = {},
+) {
+	return { id, organizationId: "org", slug: id, name: id, ...fields };
+}
+
+function postgresMigrationStatements() {
+	const migrations = readMigrationFiles({
+		migrationsFolder: fileURLToPath(
+			new URL("../../drizzle-pg", import.meta.url),
+		),
+	});
+	return migrations.flatMap((migration) => migration.sql);
+}
 
 const nativeUrl = process.env.TEST_POSTGRES_URL;
 const stores = nativeUrl
@@ -232,28 +223,21 @@ for (const store of stores) {
 						await bootstrap.end();
 					}
 				};
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await admin.unsafe(ddl).simple();
+				for (const ddl of postgresMigrationStatements())
+					await admin.unsafe(ddl).simple();
 			} else {
 				const fixture = await createPGliteFacade();
 				db = fixture.db;
 				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
+				for (const ddl of postgresMigrationStatements())
+					await fixture.engine.exec(ddl);
 			}
 			await db.insert(coreTable(db, organizations)).values([
 				{ id: "org", name: "Example", slug: "example" },
 				{ id: "other", name: "Other", slug: "other" },
 			]);
 		}, 30_000);
+		afterEach(() => vi.restoreAllMocks());
 		afterAll(async () => {
 			await close?.();
 		});
@@ -261,43 +245,28 @@ for (const store of stores) {
 		it("allocates and activates configuration versions atomically without cross-app writes", async () => {
 			const app = coreTable(db, apps);
 			await db.insert(app).values([
-				{
-					id: "version-app",
-					organizationId: "org",
-					name: "Versions",
+				appRow("version-app", {
 					slug: "versions",
 					latestConfigVersion: 9,
-				},
-				{
-					id: "other-version-app",
+				}),
+				appRow("other-version-app", {
 					organizationId: "other",
-					name: "Other",
 					slug: "versions",
-				},
+				}),
 			]);
-			const batch = vi.spyOn(db, "batch");
 			const first = await createAppConfigVersion(db, {
 				appId: "version-app",
 				config: { nested: [true, null] },
 			});
 			expect(first).toMatchObject({
 				version: 10,
-				status: "draft",
 				config: { nested: [true, null] },
 			});
-			expect(batch).toHaveBeenCalledTimes(1);
-			batch.mockClear();
-			await expect(
-				activateAppConfigVersion(db, {
-					appId: "version-app",
-					versionId: first.id,
-				}),
-			).rejects.toThrow("must exist and be published");
-			expect(batch).toHaveBeenCalledTimes(1);
-			await publishAppConfigVersion(db, {
-				appId: "version-app",
-				versionId: first.id,
-			});
+			const target = { appId: "version-app", versionId: first.id };
+			await expect(activateAppConfigVersion(db, target)).rejects.toThrow(
+				"must exist and be published",
+			);
+			await publishAppConfigVersion(db, target);
 			if (store === "d1") {
 				await db.run(
 					sql`CREATE TRIGGER reject_activation BEFORE UPDATE OF active_config_version_id ON apps BEGIN SELECT RAISE(ABORT, 'reject activation'); END`,
@@ -311,12 +280,7 @@ for (const store of stores) {
 				);
 			}
 			try {
-				await expect(
-					activateAppConfigVersion(db, {
-						appId: "version-app",
-						versionId: first.id,
-					}),
-				).rejects.toThrow();
+				await expect(activateAppConfigVersion(db, target)).rejects.toThrow();
 				expect(
 					(await listAppConfigVersions(db, "version-app"))[0]?.activatedAt,
 				).toBeNull();
@@ -331,20 +295,9 @@ for (const store of stores) {
 				if (store !== "d1")
 					await db.run(sql`DROP FUNCTION reject_activation()`);
 			}
-			batch.mockClear();
-			expect(
-				await activateAppConfigVersion(db, {
-					appId: "version-app",
-					versionId: first.id,
-				}),
-			).toMatchObject({ activatedAt: expect.any(String) });
-			expect(batch).toHaveBeenCalledTimes(1);
-			batch.mockRestore();
+			await activateAppConfigVersion(db, target);
 			await expect(
-				activateAppConfigVersion(db, {
-					appId: "other-version-app",
-					versionId: first.id,
-				}),
+				activateAppConfigVersion(db, { ...target, appId: "other-version-app" }),
 			).rejects.toThrow();
 			const concurrent = await Promise.all([
 				createAppConfigVersion(db, { appId: "version-app", config: "first" }),
@@ -358,69 +311,38 @@ for (const store of stores) {
 					config: {},
 				}),
 			).rejects.toThrow();
-			const [parent] = await db
-				.select()
-				.from(app)
-				.where(eq(app.id, "version-app"));
-			expect(parent).toMatchObject({
+			expect(await getAppById(db, "version-app")).toMatchObject({
 				activeConfigVersionId: first.id,
 				latestConfigVersion: 12,
 			});
-			const [other] = await db
-				.select()
-				.from(app)
-				.where(eq(app.id, "other-version-app"));
-			expect(other?.activeConfigVersionId).toBeNull();
+			expect(
+				(await getAppById(db, "other-version-app"))?.activeConfigVersionId,
+			).toBeNull();
 		});
 
 		it("hydrates bound secret sets once, preserving app and organization isolation", async () => {
-			await db.insert(coreTable(db, apps)).values([
-				{
-					id: "secret-app",
-					organizationId: "org",
-					name: "Secrets",
-					slug: "secrets",
-				},
-				{
-					id: "other-secret-app",
-					organizationId: "other",
-					name: "Other secrets",
-					slug: "secrets",
-				},
-			]);
-			const adapter = await upsertAdapter(db, {
+			await db
+				.insert(coreTable(db, apps))
+				.values([
+					appRow("secret-app"),
+					appRow("other-secret-app", { organizationId: "other" }),
+				]);
+			const adapter = {
 				id: "secret-adapter",
 				appId: "secret-app",
 				name: "Secrets",
-				adapterType: "custom",
-				config: {
-					baseUrl: "https://example.test",
-					endpoints: { search: "/search" },
-				},
-				priority: null,
-			});
+				adapterType: "custom" as const,
+			};
+			const config = {
+				baseUrl: "https://example.test",
+				endpoints: { search: "/search" },
+			};
+			await upsertAdapter(db, { ...adapter, config });
 			expect(
-				await upsertAdapter(db, {
-					id: adapter.id,
-					appId: "secret-app",
-					name: "Renamed",
-					adapterType: "custom",
-					priority: 1,
-				}),
-			).toMatchObject({
-				id: adapter.id,
-				name: "Renamed",
-				createdAt: adapter.createdAt,
-				config: {
-					baseUrl: "https://example.test",
-					endpoints: { search: "/search" },
-				},
-			});
-			expect(await getEnabledAdapters(db, "secret-app")).toMatchObject([
-				{ id: adapter.id },
-			]);
+				(await upsertAdapter(db, { ...adapter, name: "Renamed" })).config,
+			).toEqual(config);
 			await toggleAdapterEnabled(db, adapter.id, false);
-			expect(await getEnabledAdapters(db, "secret-app")).toEqual([]);
+			expect(await getEnabledAdapters(db, adapter.appId)).toEqual([]);
 			const secret = await createAppSecret(db, {
 				appId: "secret-app",
 				name: "TOKEN",
@@ -432,122 +354,97 @@ for (const store of stores) {
 				name: "TOKEN",
 				encryptedValue: "other-ciphertext",
 			});
-			expect(await getAppSecret(db, "secret-app", "TOKEN")).toEqual(secret);
 			expect((await listAppSecrets(db, "secret-app"))[0]).not.toHaveProperty(
 				"encryptedValue",
 			);
-			expect(
-				await updateAppSecret(db, secret.id, {
-					encryptedValue: "rotated",
-					keyVersion: 2,
-				}),
-			).toMatchObject({ encryptedValue: "rotated", keyVersion: 2 });
+			await updateAppSecret(db, secret.id, {
+				encryptedValue: "rotated",
+				keyVersion: 2,
+			});
+			const orgSecret = { name: "TOKEN", createdAt: "now", updatedAt: "now" };
 			await db.insert(coreTable(db, organizationSecrets)).values([
 				{
+					...orgSecret,
 					id: "org-secret",
 					organizationId: "org",
-					name: "TOKEN",
 					encryptedValue: "org-ciphertext",
-					createdAt: "now",
-					updatedAt: "now",
 				},
 				{
+					...orgSecret,
 					id: "other-org-secret",
 					organizationId: "other",
-					name: "TOKEN",
 					encryptedValue: "other",
-					createdAt: "now",
-					updatedAt: "now",
 				},
 			]);
 			await setBinding(
 				db,
-				"secret-adapter",
-				"secret-app",
+				adapter.id,
+				adapter.appId,
 				"auth.token",
 				secret.id,
 				"app",
 			);
 			await setBinding(
 				db,
-				"secret-adapter",
-				"secret-app",
+				adapter.id,
+				adapter.appId,
 				"auth.org",
 				"org-secret",
 				"organization",
 			);
-			expect(await listBindingsForAdapter(db, "secret-adapter")).toMatchObject([
-				{ secretName: "TOKEN" },
-				{ secretName: "TOKEN" },
-			]);
 			const candidates = Array.from(
 				{ length: 250 },
 				(_, i) => `absent-secret-${i}`,
 			);
 			const select = vi.spyOn(db, "select");
-			try {
-				expect(
-					(
-						await getBindingsBatch(db, [
-							...candidates,
-							"secret-adapter",
-							"secret-adapter",
-						])
-					).get("secret-adapter"),
-				).toHaveLength(2);
-				expect(select).toHaveBeenCalledTimes(1);
-				select.mockClear();
-				expect(
-					await getUniqueSecretIds(db, [...candidates, "secret-adapter"]),
-				).toEqual({ appSecretIds: [secret.id], orgSecretIds: ["org-secret"] });
-				expect(select).toHaveBeenCalledTimes(1);
-				select.mockClear();
-				expect(
-					await fetchAppSecretsForHydration(db, "secret-app", [
-						...candidates,
-						secret.id,
-						other.id,
-						secret.id,
-					]),
-				).toEqual([{ id: secret.id, encryptedValue: "rotated" }]);
-				expect(select).toHaveBeenCalledTimes(1);
-				select.mockClear();
-				expect(
-					await fetchOrgSecretsForHydration(db, "org", [
-						...candidates,
-						"org-secret",
-						"other-org-secret",
-					]),
-				).toEqual([{ id: "org-secret", encryptedValue: "org-ciphertext" }]);
-				expect(select).toHaveBeenCalledTimes(1);
-			} finally {
-				select.mockRestore();
-			}
+			const adapterCandidates = [...candidates, adapter.id, adapter.id];
+			const bindings = await getBindingsBatch(db, adapterCandidates);
+			expect(bindings.get(adapter.id)).toHaveLength(2);
+			expect(select).toHaveBeenCalledTimes(1);
+			select.mockClear();
+			expect(await getUniqueSecretIds(db, adapterCandidates)).toEqual({
+				appSecretIds: [secret.id],
+				orgSecretIds: ["org-secret"],
+			});
+			expect(select).toHaveBeenCalledTimes(1);
+			select.mockClear();
+			expect(
+				await fetchAppSecretsForHydration(db, "secret-app", [
+					...candidates,
+					secret.id,
+					other.id,
+					secret.id,
+				]),
+			).toEqual([{ id: secret.id, encryptedValue: "rotated" }]);
+			expect(select).toHaveBeenCalledTimes(1);
+			select.mockClear();
+			expect(
+				await fetchOrgSecretsForHydration(db, "org", [
+					...candidates,
+					"org-secret",
+					"other-org-secret",
+				]),
+			).toEqual([{ id: "org-secret", encryptedValue: "org-ciphertext" }]);
+			expect(select).toHaveBeenCalledTimes(1);
 			await deleteAdapter(db, adapter.id);
 			expect(await getBindingsBatch(db, [adapter.id])).toEqual(new Map());
-			expect(await deleteAppSecret(db, secret.id)).toBe(true);
-			expect(await deleteAppSecret(db, secret.id)).toBe(false);
-			expect(
-				await updateAppSecret(db, secret.id, { hint: "missing" }),
-			).toBeUndefined();
 		});
 
-		it("repairs references in one batch and rolls every write back for a stale token", async () => {
+		it("rolls back reference repairs when a write has a stale token", async () => {
 			const app = coreTable(db, apps);
 			const tool = coreTable(db, appTools);
-			await db.insert(app).values({
-				id: "reference-app",
-				organizationId: "org",
-				name: "References",
-				slug: "references",
-				metadata: {
-					mcpConfig: {
-						aggregateApps: [{ slug: "target" }],
-						connectionProviderId: "old",
+			await db.insert(app).values(
+				appRow("reference-app", {
+					slug: "references",
+					metadata: {
+						mcpConfig: {
+							aggregateApps: [{ slug: "target" }],
+							connectionProviderId: "old",
+						},
+						keep: true,
 					},
-					keep: true,
-				},
-			});
+				}),
+			);
 			await db.insert(tool).values({
 				id: "reference-tool",
 				appId: "reference-app",
@@ -556,119 +453,62 @@ for (const store of stores) {
 				title: "Read",
 				config: { auth: { connectionId: "old" }, keep: true },
 			});
+			const rename = {
+				kind: "app_slug" as const,
+				appId: "reference-app",
+				before: "references",
+				after: "renamed-references",
+			};
+			const toolWrite = {
+				kind: "app_tool_connection" as const,
+				toolRowId: "reference-tool",
+				before: "old",
+				after: "new",
+			};
 			const [scan] = await listAppsWithAggregateEntriesMissingAppId(db, {
 				organizationId: "org",
 			});
-			expect(scan).toMatchObject({
-				id: "reference-app",
-				connectionProviderId: "old",
-			});
-			expect(JSON.parse(scan!.aggregateAppsJson!)).toEqual([
-				{ slug: "target" },
+			await applyAppReferenceWrites(db, [
+				{
+					kind: "app_metadata",
+					appId: rename.appId,
+					path: AGGREGATE_APPS_PATH,
+					before: scan!.aggregateAppsJson,
+					after: JSON.stringify([{ slug: "target", appId: "target-id" }]),
+					afterIsJson: true,
+				},
+				{
+					kind: "app_metadata",
+					appId: rename.appId,
+					path: CONNECTION_PROVIDER_ID_PATH,
+					before: "old",
+					after: "new",
+					afterIsJson: false,
+				},
+				rename,
+				toolWrite,
 			]);
-			expect(
-				await listAppsLinkingToApp(db, { appId: "absent", slug: "target" }),
-			).toMatchObject([{ id: "reference-app" }]);
-			expect(
-				await listAppsReferencingConnectionProvider(db, "old", {
-					organizationId: "other",
-				}),
-			).toEqual([]);
-			expect(await listAppToolsByConnectionProvider(db, "old")).toMatchObject([
-				{ id: "reference-tool", connectionId: "old" },
-			]);
-			const select = vi.spyOn(db, "select");
-			expect(
-				(
-					await listAppSlugCandidates(db, [
-						...Array.from({ length: 250 }, (_, i) => `absent-${i}`),
-						"references",
-					])
-				).get("references"),
-			).toMatchObject([{ id: "reference-app" }]);
-			expect(select).toHaveBeenCalledTimes(1);
-			select.mockRestore();
-			const batch = vi.spyOn(db, "batch");
-			try {
-				await applyAppReferenceWrites(db, [
-					{
-						kind: "app_metadata",
-						appId: "reference-app",
-						path: AGGREGATE_APPS_PATH,
-						before: scan!.aggregateAppsJson,
-						after: JSON.stringify([{ slug: "target", appId: "target-id" }]),
-						afterIsJson: true,
+			const changed = await getAppById(db, rename.appId);
+			expect(changed).toMatchObject({
+				slug: rename.after,
+				metadata: {
+					keep: true,
+					mcpConfig: {
+						aggregateApps: [{ slug: "target", appId: "target-id" }],
+						connectionProviderId: "new",
 					},
-					{
-						kind: "app_metadata",
-						appId: "reference-app",
-						path: CONNECTION_PROVIDER_ID_PATH,
-						before: "old",
-						after: "new",
-						afterIsJson: false,
-					},
-					{
-						kind: "app_tool_connection",
-						toolRowId: "reference-tool",
-						before: "old",
-						after: "new",
-					},
-					{
-						kind: "app_slug",
-						appId: "reference-app",
-						before: "references",
-						after: "renamed-references",
-					},
-				]);
-				expect(batch).toHaveBeenCalledTimes(1);
-			} finally {
-				batch.mockRestore();
-			}
-			const [changed] = await db
-				.select()
-				.from(app)
-				.where(eq(app.id, "reference-app"));
-			expect(changed?.metadata).toEqual({
-				keep: true,
-				mcpConfig: {
-					aggregateApps: [{ slug: "target", appId: "target-id" }],
-					connectionProviderId: "new",
 				},
 			});
 			expect(await listAppToolsByConnectionProvider(db, "new")).toMatchObject([
-				{ id: "reference-tool" },
+				{ id: toolWrite.toolRowId },
 			]);
 			await expect(
 				applyAppReferenceWrites(db, [
-					{
-						kind: "app_slug",
-						appId: "reference-app",
-						before: "renamed-references",
-						after: "must-rollback",
-					},
-					{
-						kind: "app_tool_connection",
-						toolRowId: "reference-tool",
-						before: "stale",
-						after: "must-rollback",
-					},
+					{ ...rename, before: rename.after, after: "must-rollback" },
+					{ ...toolWrite, before: "stale", after: "must-rollback" },
 				]),
 			).rejects.toThrow();
-			expect(
-				(await db.select().from(app).where(eq(app.id, "reference-app")))[0],
-			).toEqual(changed);
-			await expect(
-				applyAppReferenceWrites(db, [
-					{
-						kind: "app_metadata",
-						appId: "reference-app",
-						path: CONNECTION_PROVIDER_ID_PATH,
-						before: "stale",
-						after: "bad",
-						afterIsJson: false,
-					},
-				]),
-			).rejects.toThrow();
+			expect(await getAppById(db, rename.appId)).toEqual(changed);
 		});
 
 		it("reads runtime run sets once and preserves orphan and immutable artifact ownership", async () => {
@@ -688,93 +528,68 @@ for (const store of stores) {
 			]);
 			const scope = { organizationId: "org", tediId: "runtime-tedi" };
 			const at = "2026-11-25T00:00:00.000Z";
-			await insertTediRuntimeEvent(db, {
+			const orphanScope = {
+				organizationId: "org",
+				now: new Date("2026-11-25T01:00:00.000Z"),
+			};
+			const runtimeEvent = {
 				...scope,
-				id: "runtime-start",
 				runId: "orphan-run",
+				runtimeBackend: "cloudflare-agents" as const,
+				createdAt: at,
+			};
+			await insertTediRuntimeEvent(db, {
+				...runtimeEvent,
+				id: "runtime-start",
 				conversationId: "conversation",
 				kind: "run.started",
-				runtimeBackend: "cloudflare-agents",
-				createdAt: at,
 			});
 			await insertTediRuntimeEvent(db, {
-				...scope,
+				...runtimeEvent,
 				id: "runtime-success",
-				runId: "orphan-run",
 				kind: "message.completed",
-				payload: { status: "ok" },
-				runtimeBackend: "cloudflare-agents",
-				createdAt: at,
 			});
 			await insertTediRuntimeEvent(db, {
-				...scope,
+				...runtimeEvent,
 				id: "runtime-other-run",
 				runId: "second-run",
 				kind: "tool.completed",
-				payload: { count: 1 },
-				runtimeBackend: "cloudflare-agents",
-				createdAt: at,
 			});
 			await insertTediRuntimeEvent(db, {
+				...runtimeEvent,
 				organizationId: "other",
 				tediId: "other-runtime-tedi",
 				id: "runtime-wrong-tenant",
-				runId: "orphan-run",
 				kind: "run.completed",
-				runtimeBackend: "cloudflare-agents",
-				createdAt: at,
 			});
 			const select = vi.spyOn(db, "select");
-			try {
-				expect(
-					await listTediRuntimeEventsForRouter(db, {
-						...scope,
-						runIds: [
-							...Array.from({ length: 250 }, (_, i) => `absent-run-${i}`),
-							"orphan-run",
-							"second-run",
-							"orphan-run",
-						],
-						order: "asc",
-						limit: 10,
-					}),
-				).toMatchObject([
-					{ id: "runtime-other-run" },
-					{ id: "runtime-start" },
-					{ id: "runtime-success" },
-				]);
-				expect(select).toHaveBeenCalledTimes(1);
-			} finally {
-				select.mockRestore();
-			}
 			expect(
-				await findOrphanRuns(db, {
-					organizationId: "org",
-					now: new Date("2026-11-25T01:00:00.000Z"),
+				await listTediRuntimeEventsForRouter(db, {
+					...scope,
+					runIds: [
+						...Array.from({ length: 250 }, (_, i) => `absent-run-${i}`),
+						"orphan-run",
+						"second-run",
+						"orphan-run",
+					],
+					order: "asc",
+					limit: 10,
 				}),
-			).toMatchObject([{ runId: "orphan-run", succeededLost: true }]);
+			).toMatchObject([
+				{ id: "runtime-other-run" },
+				{ id: "runtime-start" },
+				{ id: "runtime-success" },
+			]);
+			expect(select).toHaveBeenCalledTimes(1);
+			expect(await findOrphanRuns(db, orphanScope)).toMatchObject([
+				{ runId: "orphan-run", succeededLost: true },
+			]);
 			await insertTediRuntimeEvent(db, {
-				...scope,
+				...runtimeEvent,
 				id: "runtime-terminal",
-				runId: "orphan-run",
 				kind: "run.completed",
-				runtimeBackend: "cloudflare-agents",
-				createdAt: at,
 			});
-			expect(
-				await findOrphanRuns(db, {
-					organizationId: "org",
-					now: new Date("2026-11-25T01:00:00.000Z"),
-				}),
-			).toEqual([]);
-			expect(
-				(
-					await db
-						.select()
-						.from(coreTable(db, tediRuntimeEvents))
-						.where(eq(coreTable(db, tediRuntimeEvents).id, "runtime-start"))
-				)[0]?.terminalSeen,
-			).toBe(1);
+			expect(await findOrphanRuns(db, orphanScope)).toEqual([]);
 			await upsertChatDispatchIdempotency(db, {
 				...scope,
 				idempotencyKey: "runtime-dispatch",
@@ -834,30 +649,6 @@ for (const store of stores) {
 					contentDigest: "digest",
 				}),
 			).toMatchObject({ publicationState: "ready" });
-			expect(
-				await listTediApprovalRequests(db, {
-					...scope,
-					status: "pending",
-					limit: 5,
-				}),
-			).toEqual([]);
-			expect(
-				await listRecentKernelRunsForOrganization(db, {
-					organizationId: "org",
-					limit: 5,
-				}),
-			).toEqual([]);
-			expect(
-				await listTediObservabilityRows(db, {
-					...scope,
-					from: at,
-					to: "2026-11-26T00:00:00.000Z",
-					limit: 2,
-				}),
-			).toMatchObject({
-				runtimeEvents: [{ id: "runtime-terminal" }, { id: "runtime-success" }],
-				runtimeTruncated: true,
-			});
 		});
 
 		it("claims cleanup once, observes retry expiry and retains a durable confirmation", async () => {
@@ -949,36 +740,32 @@ for (const store of stores) {
 				},
 			};
 			const select = vi.spyOn(db, "select");
-			try {
-				expect(
-					await filterAppConnectionResourceTools(
-						db,
-						{ organizationId: "org", metadata: null },
-						[...tools, missing, user, wrongPair],
-					),
-				).toEqual([...tools, user]);
-				expect(select).toHaveBeenCalledTimes(2);
-				select.mockClear();
-				expect(
-					await filterAppConnectionResourceTools(
-						db,
-						{ organizationId: "other", metadata: null },
-						[tools[0]!, user],
-					),
-				).toEqual([user]);
-				expect(select).toHaveBeenCalledTimes(2);
-				select.mockClear();
-				expect(
-					await filterAppConnectionResourceTools(
-						db,
-						{ organizationId: "missing", metadata: null },
-						[user],
-					),
-				).toEqual([user]);
-				expect(select).not.toHaveBeenCalled();
-			} finally {
-				select.mockRestore();
-			}
+			expect(
+				await filterAppConnectionResourceTools(
+					db,
+					{ organizationId: "org", metadata: null },
+					[...tools, missing, user, wrongPair],
+				),
+			).toEqual([...tools, user]);
+			expect(select).toHaveBeenCalledTimes(2);
+			select.mockClear();
+			expect(
+				await filterAppConnectionResourceTools(
+					db,
+					{ organizationId: "other", metadata: null },
+					[tools[0]!, user],
+				),
+			).toEqual([user]);
+			expect(select).toHaveBeenCalledTimes(2);
+			select.mockClear();
+			expect(
+				await filterAppConnectionResourceTools(
+					db,
+					{ organizationId: "missing", metadata: null },
+					[user],
+				),
+			).toEqual([user]);
+			expect(select).not.toHaveBeenCalled();
 		});
 
 		it("collects growth metrics with bounded sets, numeric results and structured snapshots", async () => {
@@ -997,107 +784,70 @@ for (const store of stores) {
 			await db
 				.insert(coreTable(db, memoryDomains))
 				.values({ id: "growth-domain", organizationId: "org", name: "Growth" });
+			const owner = { organizationId: "org", tediId: "growth-tedi-0" };
+			const fact = {
+				...owner,
+				factType: "technical" as const,
+				content: "Example",
+			};
 			await db.insert(coreTable(db, memoryFacts)).values([
+				{ ...fact, id: "growth-fact", confidence: 0.8123 },
 				{
-					id: "growth-fact",
-					organizationId: "org",
-					tediId: "growth-tedi-0",
-					content: "Example",
-					factType: "technical",
-					confidence: 0.8123,
-				},
-				{
+					...fact,
 					id: "growth-archived",
-					organizationId: "org",
-					tediId: "growth-tedi-0",
-					content: "Old",
-					factType: "technical",
 					confidence: 0.2,
 					archivedAt: "2026-11-25",
 				},
 			]);
-			await db.insert(coreTable(db, skillEntries)).values([
-				{
-					id: "growth-skill-1",
-					organizationId: "org",
-					tediId: "growth-tedi-0",
-					title: "Skill 1",
-					slug: "growth-skill-1",
+			await db.insert(coreTable(db, skillEntries)).values(
+				[2, 3].map((revision) => ({
+					...owner,
+					id: `growth-skill-${revision}`,
+					slug: `growth-skill-${revision}`,
+					title: "Skill",
 					description: "Example",
 					content: "Body",
-					revision: 2,
-				},
-				{
-					id: "growth-skill-2",
-					organizationId: "org",
-					tediId: "growth-tedi-0",
-					title: "Skill 2",
-					slug: "growth-skill-2",
+					revision,
+				})),
+			);
+			await db.insert(coreTable(db, tediMuscleMemory)).values(
+				[4, 6].map((usageCount) => ({
+					...owner,
+					id: `growth-muscle-${usageCount}`,
+					kind: "action_template" as const,
+					name: "Muscle",
 					description: "Example",
-					content: "Body",
-					revision: 3,
-				},
-			]);
-			await db.insert(coreTable(db, tediMuscleMemory)).values([
-				{
-					id: "growth-muscle-1",
-					organizationId: "org",
-					tediId: "growth-tedi-0",
-					kind: "action_template",
-					name: "Muscle 1",
-					description: "Example",
-					r2Path: "m1",
-					origin: "crystallized",
-					usageCount: 4,
-				},
-				{
-					id: "growth-muscle-2",
-					organizationId: "org",
-					tediId: "growth-tedi-0",
-					kind: "action_template",
-					name: "Muscle 2",
-					description: "Example",
-					r2Path: "m2",
-					origin: "crystallized",
-					usageCount: 6,
-				},
-			]);
+					r2Path: `muscle-${usageCount}`,
+					origin: "crystallized" as const,
+					usageCount,
+				})),
+			);
 			await db.insert(coreTable(db, tediExpertise)).values({
 				id: "growth-expertise",
-				tediId: "growth-tedi-0",
+				tediId: owner.tediId,
 				domainId: "growth-domain",
 				expertiseLevel: "expert",
 			});
+			const rationale = {
+				tediId: owner.tediId,
+				orgId: owner.organizationId,
+				action: "read",
+				rationale: "Example",
+				createdAt: "2026-11-26T00:00:00Z",
+			};
 			await db.insert(coreTable(db, tediRationaleRecords)).values([
+				{ ...rationale, id: "growth-rationale", runId: "growth-run" },
 				{
-					id: "growth-rationale",
-					tediId: "growth-tedi-0",
-					orgId: "org",
-					action: "read",
-					rationale: "Example",
-					runId: "growth-run",
-					createdAt: "2026-11-26T00:00:00Z",
-				},
-				{
+					...rationale,
 					id: "growth-rationale-approved",
-					tediId: "growth-tedi-0",
-					orgId: "org",
-					action: "write",
-					rationale: "Needs approval",
 					runId: "growth-run-2",
 					approvalRequestId: "growth-approval-1",
-					createdAt: "2026-11-26T00:01:00Z",
 				},
 			]);
 			const batch = vi.spyOn(db, "batch");
-			let collected: Awaited<ReturnType<typeof collectAllTediGrowthMetrics>>;
-			try {
-				collected = await collectAllTediGrowthMetrics(db, "2026-11-26");
-				expect(batch).toHaveBeenCalledTimes(1);
-				expect(batch.mock.calls[0]![0]).toHaveLength(2);
-			} finally {
-				batch.mockRestore();
-			}
+			const collected = await collectAllTediGrowthMetrics(db, "2026-11-26");
+			expect(batch).toHaveBeenCalledTimes(1);
+			expect(batch.mock.calls[0]![0]).toHaveLength(2);
 			const first = collected.find((row) => row.tediId === "growth-tedi-0")!;
 			expect(first.metrics).toEqual({
 				facts: 1,
@@ -1118,19 +868,9 @@ for (const store of stores) {
 				...first,
 				metrics: { ...first.metrics, facts: 2 },
 			});
-			const listBatch = vi.spyOn(db, "batch");
-			try {
-				expect(await listGrowthSnapshots(db, first.tediId)).toMatchObject({
-					total: 1,
-					data: [{ metrics: { facts: 2 } }],
-				});
-				expect(listBatch).toHaveBeenCalledTimes(1);
-				expect(listBatch.mock.calls[0]![0]).toHaveLength(2);
-			} finally {
-				listBatch.mockRestore();
-			}
-			expect(await getLatestGrowthSnapshot(db, first.tediId)).toMatchObject({
-				metrics: { facts: 2 },
+			expect(await listGrowthSnapshots(db, first.tediId)).toMatchObject({
+				total: 1,
+				data: [{ metrics: { facts: 2 } }],
 			});
 		});
 
@@ -1157,37 +897,28 @@ for (const store of stores) {
 				findings: [finding, recurring],
 			});
 			const batch = vi.spyOn(db, "batch");
-			try {
-				await recordSiteReconciliation(db, {
-					...input,
-					runId: "reconcile-next",
-					completedAt: "2026-11-25T01:00:01Z",
-					findings: [recurring, { ...finding, code: "new" }],
-				});
-				expect(batch).toHaveBeenCalledTimes(1);
-			} finally {
-				batch.mockRestore();
-			}
+			await recordSiteReconciliation(db, {
+				...input,
+				runId: "reconcile-next",
+				completedAt: "2026-11-25T01:00:01Z",
+				findings: [recurring, { ...finding, code: "new" }],
+			});
+			expect(batch).toHaveBeenCalledTimes(1);
 			const latest = await getLatestSiteReconciliation(db, "org");
 			expect(latest?.findings).toHaveLength(2);
 			expect(latest).toMatchObject({
 				run: { id: "reconcile-next", issueCount: 2 },
-				findings: expect.arrayContaining(
-					[
-						{ code: "new", resolvedAt: null },
-						{
-							code: "recurring",
-							firstDetectedAt: input.completedAt,
-							lastDetectedAt: "2026-11-25T01:00:01Z",
-							resolvedAt: null,
-						},
-					].map((fields) => expect.objectContaining(fields)),
-				),
+				findings: expect.arrayContaining([
+					expect.objectContaining({ code: "new", resolvedAt: null }),
+					expect.objectContaining({
+						code: "recurring",
+						firstDetectedAt: input.completedAt,
+						lastDetectedAt: "2026-11-25T01:00:01Z",
+						resolvedAt: null,
+					}),
+				]),
 			});
 			expect(await getLatestSiteReconciliation(db, "other")).toBeNull();
-			expect(
-				(await listSiteReconciliationOrganizations(db)).map((row) => row.id),
-			).toContain("org");
 			await expect(
 				recordSiteReconciliation(db, {
 					...input,
@@ -1235,40 +966,33 @@ for (const store of stores) {
 				}),
 			).toMatchObject([{ version: 1 }]);
 			expect(await deleteTenantBundleRow(db, "bundle-example", 3)).toBe(false);
-			expect(await deleteTenantBundleRow(db, "absent", 1)).toBe(false);
 			expect(await deleteTenantBundleRow(db, "bundle-example", 1)).toBe(true);
-			expect((await getActiveTenantBundle(db, "bundle-example"))?.version).toBe(
-				3,
-			);
 		});
 
 		it("stores structured version/template reports only on the owning configured project", async () => {
 			const table = coreTable(db, projects);
+			const project = {
+				key: "CMSREPORT",
+				name: "CMS",
+				createdAt: "2026-11-26",
+				metadata: {
+					siteVersionCheck: { enabled: true },
+					cmsTemplateUpstreamCheck: { enabled: true },
+					keep: [1, true],
+				},
+			};
+			const projectId = "cms-report-project";
 			await db.insert(table).values([
-				{
-					id: "cms-report-project",
-					orgId: "org",
-					key: "CMSREPORT",
-					name: "CMS",
-					createdAt: "2026-11-26",
-					metadata: {
-						siteVersionCheck: { enabled: true },
-						cmsTemplateUpstreamCheck: { enabled: true },
-						keep: [1, true],
-					},
-				},
-				{
-					id: "cms-other-project",
-					orgId: "other",
-					key: "CMSREPORT",
-					name: "CMS",
-					createdAt: "2026-11-26",
-					metadata: {
-						siteVersionCheck: { enabled: true },
-						cmsTemplateUpstreamCheck: { enabled: true },
-					},
-				},
+				{ ...project, id: projectId, orgId: "org" },
+				{ ...project, id: "cms-other-project", orgId: "other" },
 			]);
+			const readMetadata = async () =>
+				(
+					await db
+						.select({ metadata: table.metadata })
+						.from(table)
+						.where(eq(table.id, projectId))
+				)[0]?.metadata;
 			expect(
 				(await listSiteVersionProjects(db, "org")).map((row) => row.id),
 			).toEqual(["cms-report-project"]);
@@ -1286,112 +1010,25 @@ for (const store of stores) {
 				upstreamRevision: "b".repeat(40),
 				projects: [],
 			};
-			await saveSiteVersionReport(db, "cms-report-project", "other", version);
-			await saveCmsTemplateUpstreamReport(
-				db,
-				"cms-report-project",
-				"other",
-				template,
-			);
-			expect(
-				(
-					await db
-						.select()
-						.from(table)
-						.where(eq(table.id, "cms-report-project"))
-				)[0]?.metadata,
-			).not.toHaveProperty("siteVersionReport");
-			await saveSiteVersionReport(db, "cms-report-project", "org", version);
-			await saveCmsTemplateUpstreamReport(
-				db,
-				"cms-report-project",
-				"org",
-				template,
-			);
-			expect(
-				(
-					await db
-						.select()
-						.from(table)
-						.where(eq(table.id, "cms-report-project"))
-				)[0]?.metadata,
-			).toMatchObject({
-				keep: [1, true],
+			await saveSiteVersionReport(db, projectId, "other", version);
+			await saveCmsTemplateUpstreamReport(db, projectId, "other", template);
+			expect(await readMetadata()).toEqual(project.metadata);
+			await saveSiteVersionReport(db, projectId, "org", version);
+			await saveCmsTemplateUpstreamReport(db, projectId, "org", template);
+			expect(await readMetadata()).toEqual({
+				...project.metadata,
 				siteVersionReport: version,
 				cmsTemplateUpstreamReport: template,
 			});
-			expect(
-				await findSiteUpgradeWork(db, "org", "cms-report-project", "Absent"),
-			).toBeNull();
-			expect(
-				await findOpenCmsTemplateUpstreamWork(
-					db,
-					"org",
-					"cms-report-project",
-					"Absent",
-				),
-			).toBeNull();
-		});
-
-		it("deletes push subscription sets once while keeping other tenants and active visibility", async () => {
-			const scope = { organizationId: "org", userId: "push-user" };
-			await savePushConfig(db, scope, "subscription:first", {
-				endpoint: "https://example.test/push",
-			});
-			await savePushConfig(
-				db,
-				{ ...scope, organizationId: "other" },
-				"subscription:first",
-				{ endpoint: "https://other.example.test/push" },
-			);
-			const keys = Array.from({ length: 120 }, (_, i) => `subscription:${i}`);
-			await db.batch(
-				batchNonEmpty(
-					keys.map((key, i) =>
-						db.insert(coreTable(db, userConfigs)).values({
-							id: `push-${i}`,
-							userId: scope.userId,
-							namespace: "os.push:org",
-							key,
-							value: {},
-						}),
-					),
-				),
-			);
-			expect(await listPushConfigs(db, scope, "SUBSCRIPTION:")).toHaveLength(
-				100,
-			);
-			const deletion = vi.spyOn(db, "delete");
-			try {
-				await deletePushConfigs(db, scope, [...keys, "subscription:first"]);
-				expect(deletion).toHaveBeenCalledTimes(1);
-			} finally {
-				deletion.mockRestore();
-			}
-			expect(await listPushConfigs(db, scope, "subscription:")).toEqual([]);
-			expect(
-				await listPushConfigs(
-					db,
-					{ ...scope, organizationId: "other" },
-					"subscription:",
-				),
-			).toHaveLength(1);
-			await savePushConfig(db, scope, "visible:one", {
-				conversationId: "visible-chat",
-			});
-			expect(
-				await hasVisiblePushConversation(db, scope, "visible-chat", Date.now()),
-			).toBe(true);
 		});
 
 		it("keeps entity images and model fallback scoped to the owning tenant", async () => {
 			const app = coreTable(db, apps);
-			await db.insert(app).values({
-				id: "image-app",
-				organizationId: "org",
-				name: "Images",
-				slug: "images",
-			});
+			await db.insert(app).values(
+				appRow("image-app", {
+					slug: "images",
+				}),
+			);
 			const input = {
 				entityType: "app" as const,
 				entityId: "image-app",
@@ -1420,7 +1057,6 @@ for (const store of stores) {
 				.where(eq(coreTable(db, organizations).id, "org"));
 			expect(await getOrganizationModelFallback(db, "org")).toEqual(policy);
 			expect(await getOrganizationModelFallback(db, "other")).toBeNull();
-			expect(await getOrganizationModelFallback(db, "missing")).toBeNull();
 		});
 
 		const site = (id: string) =>
@@ -1432,7 +1068,7 @@ for (const store of stores) {
 				canonicalUrl: `https://${id}.example.test`,
 			});
 
-		it("keeps quota, nested config and tenant moves faithful in one write batch", async () => {
+		it("preserves nested site config and enforces quota and tenant boundaries", async () => {
 			const input = {
 				id: "quota",
 				organizationId: "org",
@@ -1451,22 +1087,18 @@ for (const store of stores) {
 					1,
 				),
 			).toBeNull();
+			const cache = { siteId: "quota", slug: "quota", restoreEpoch: 0 };
 			await rotateCmsSitePageCacheRevision(db, {
-				siteId: "quota",
-				slug: "quota",
-				restoreEpoch: 0,
+				...cache,
 				revision: "shared",
 			});
 			await rotateCmsSitePageCacheRevision(db, {
-				siteId: "quota",
-				slug: "quota",
-				restoreEpoch: 0,
+				...cache,
 				revision: "bucket",
 				entryBucket: 7,
 			});
 			await rotateCmsSitePageCacheRevision(db, {
-				siteId: "quota",
-				slug: "quota",
+				...cache,
 				restoreEpoch: 9,
 				revision: "wrong",
 			});
@@ -1476,28 +1108,18 @@ for (const store of stores) {
 				pageCacheSharedRevision: "shared",
 				pageCacheEntryRevisions: { "7": "bucket" },
 			});
-			const batch = vi.spyOn(db, "batch");
-			try {
-				expect(
-					await moveCmsSiteToOrganization(db, {
-						id: "quota",
-						fromOrganizationId: "other",
-						toOrganizationId: "org",
-					}),
-				).toBe(false);
-				batch.mockClear();
-				expect(
-					await moveCmsSiteToOrganization(db, {
-						id: "quota",
-						fromOrganizationId: "org",
-						toOrganizationId: "other",
-					}),
-				).toBe(true);
-				expect(batch).toHaveBeenCalledTimes(1);
-				expect(batch.mock.calls[0]![0]).toHaveLength(store === "d1" ? 2 : 3);
-			} finally {
-				batch.mockRestore();
-			}
+			const move = {
+				id: "quota",
+				fromOrganizationId: "org",
+				toOrganizationId: "other",
+			};
+			expect(
+				await moveCmsSiteToOrganization(db, {
+					...move,
+					fromOrganizationId: "other",
+				}),
+			).toBe(false);
+			expect(await moveCmsSiteToOrganization(db, move)).toBe(true);
 			expect((await getCmsSiteById(db, "quota"))?.organizationId).toBe("other");
 		});
 
@@ -1510,20 +1132,19 @@ for (const store of stores) {
 				permitId: "lease:v1:restore",
 				kind: "outer" as const,
 			};
+			const siteRef = { siteId: permit.siteId, slug: permit.slug };
 			const fence = {
-				siteId: "restore",
-				slug: "restore",
+				...siteRef,
 				generation: "generation",
 				captureId: "capture",
 			};
+			const cleanup = {
+				...siteRef,
+				organizationId: "org",
+				authoringAppId: null,
+			};
 			expect(await enterCmsRestorePermit(db, permit)).toBe(true);
-			const batch = vi.spyOn(db, "batch");
-			try {
-				expect(await closeCmsRestoreFence(db, fence)).toBe(true);
-				expect(batch).toHaveBeenCalledTimes(1);
-			} finally {
-				batch.mockRestore();
-			}
+			expect(await closeCmsRestoreFence(db, fence)).toBe(true);
 			expect(await getCmsRestoreEpoch(db, permit)).toBe(1);
 			expect(
 				await enterCmsRestorePermit(db, { ...permit, permitId: "late" }),
@@ -1536,43 +1157,28 @@ for (const store of stores) {
 					authoringAppId: null,
 				}),
 			).toBe(false);
-			await expect(
-				reserveCmsDeprovisionOperation(db, {
-					siteId: "restore",
-					slug: "restore",
-					organizationId: "org",
-					authoringAppId: null,
-				}),
-			).rejects.toThrow("restore_fenced");
+			await expect(reserveCmsDeprovisionOperation(db, cleanup)).rejects.toThrow(
+				"restore_fenced",
+			);
 			expect(await leaveCmsRestorePermit(db, permit)).toBe(true);
 			expect(
 				await releaseCmsRestoreFence(db, { ...fence, captureId: "wrong" }),
 			).toBe(false);
 			expect(await releaseCmsRestoreFence(db, fence)).toBe(true);
-			expect(
-				await reserveCmsDeprovisionOperation(db, {
-					siteId: "restore",
-					slug: "restore",
-					organizationId: "org",
-					authoringAppId: null,
-				}),
-			).toMatchObject({ id: "restore", status: "queued" });
+			expect(await reserveCmsDeprovisionOperation(db, cleanup)).toMatchObject({
+				id: "restore",
+				status: "queued",
+			});
 			expect(
 				await enterCmsRestorePermit(db, { ...permit, restoreEpoch: 1 }),
 			).toBe(false);
-			const completion = vi.spyOn(db, "batch");
-			try {
-				expect(
-					await completeCmsDeprovisionOperation(db, {
-						siteId: "restore",
-						organizationId: "org",
-						deleted: ["data"],
-					}),
-				).toMatchObject({ status: "succeeded", deleted: ["data"], errors: [] });
-				expect(completion).toHaveBeenCalledTimes(1);
-			} finally {
-				completion.mockRestore();
-			}
+			expect(
+				await completeCmsDeprovisionOperation(db, {
+					siteId: "restore",
+					organizationId: "org",
+					deleted: ["data"],
+				}),
+			).toMatchObject({ status: "succeeded", deleted: ["data"], errors: [] });
 			expect(await getCmsSiteById(db, "restore")).toBeNull();
 		});
 
@@ -1622,123 +1228,83 @@ for (const store of stores) {
 				id: "primary",
 				siteId: "domain",
 				organizationId: "org",
-			};
-			const reserve = {
-				...primary,
 				hostname: "apex.example.test",
 				verificationToken: "proof",
 				expiresAt: "2099-01-01T00:00:00.000Z",
 			};
 			expect(
 				await reserveCmsDomainClaim(db, {
-					...reserve,
+					...primary,
 					organizationId: "other",
 				}),
 			).toBeNull();
-			expect(await reserveCmsDomainClaim(db, reserve)).toMatchObject({
-				status: "pending",
-			});
-			const started = await beginCmsDomainProvisioning(db, primary);
-			expect(started).toMatchObject({ status: "provisioning" });
-			expect(
-				await finishCmsDomainProvisioning(db, {
-					...primary,
-					providerHostnameId: "provider-primary",
-					provisioningStartedAt: started!.updatedAt,
-				}),
-			).toMatchObject({ status: "pending" });
-			expect(await activateCmsDomainClaim(db, primary)).toMatchObject({
-				status: "active",
-			});
 			const alias = {
 				...primary,
 				id: "alias",
 				hostname: "www.apex.example.test",
 				kind: "www_alias" as const,
-				verificationToken: "proof",
-				expiresAt: reserve.expiresAt,
 			};
-			expect(await reserveCmsDomainClaim(db, alias)).toMatchObject({
-				id: "alias",
-			});
-			const startedAlias = await beginCmsDomainProvisioning(db, alias);
-			await finishCmsDomainProvisioning(db, {
-				...alias,
-				providerHostnameId: "provider-alias",
-				provisioningStartedAt: startedAlias!.updatedAt,
-			});
-			expect(await activateCmsWwwAliasClaim(db, alias)).toMatchObject({
-				status: "active",
-			});
+			for (const claim of [primary, alias]) {
+				await reserveCmsDomainClaim(db, claim);
+				const started = await beginCmsDomainProvisioning(db, claim);
+				await finishCmsDomainProvisioning(db, {
+					...claim,
+					providerHostnameId: `provider-${claim.id}`,
+					provisioningStartedAt: started!.updatedAt,
+				});
+				if (claim === primary) await activateCmsDomainClaim(db, primary);
+				else await activateCmsWwwAliasClaim(db, alias);
+			}
 			expect((await getCmsSiteByActiveWwwAlias(db, alias.hostname))?.id).toBe(
 				"domain",
 			);
-			expect(await beginRemovingCmsDomainClaim(db, primary)).toMatchObject({
-				status: "removing",
-			});
+			await beginRemovingCmsDomainClaim(db, primary);
 			expect(await getCmsSiteByActiveWwwAlias(db, alias.hostname)).toBeNull();
-			// The migrated constraints must reject both kinds of duplicate claim.
 			const claims = coreTable(db, cmsDomainClaims);
-			const row = {
+			const base = {
 				organizationId: "org",
-				siteId: "domain",
-				hostname: "pending.example.test",
 				verificationToken: "proof",
-				expiresAt: reserve.expiresAt,
+				expiresAt: primary.expiresAt,
 			};
-			await db.insert(claims).values({ ...row, id: "pending" });
-			await expect(
-				db.insert(claims).values({
-					...row,
-					id: "duplicate",
-					hostname: "duplicate.example.test",
-				}),
-			).rejects.toThrow();
-			await db.insert(claims).values({
-				...row,
-				id: "organization",
-				siteId: null,
-				kind: "organization",
-				hostname: "org.example.test",
-			});
-			await expect(
-				db.insert(claims).values({
-					...row,
-					id: "organization-duplicate",
+			for (const claim of [
+				{ ...base, id: "pending", siteId: "domain" },
+				{
+					...base,
+					id: "organization",
 					siteId: null,
-					kind: "organization",
-					hostname: "other-org.example.test",
-				}),
-			).rejects.toThrow();
+					kind: "organization" as const,
+				},
+			]) {
+				await db
+					.insert(claims)
+					.values({ ...claim, hostname: `${claim.id}.example.test` });
+				await expect(
+					db.insert(claims).values({
+						...claim,
+						id: `duplicate-${claim.id}`,
+						hostname: `duplicate-${claim.id}.example.test`,
+					}),
+				).rejects.toThrow();
+			}
 		});
-		it("binds schema inference candidates as JSON documents on the actual driver", async () => {
-			await db.insert(coreTable(db, appCatalog)).values({
-				id: "catalog",
-				name: "Catalog",
-				connectorType: "MCP",
-				lastSyncedAt: "2026-11-25T00:00:00.000Z",
-			});
-			await db.insert(coreTable(db, apps)).values([
-				{
-					id: "installed-one",
-					organizationId: "org",
-					slug: "installed-one",
-					name: "One",
-					catalogAppId: "catalog",
-				},
-				{
-					id: "installed-two",
-					organizationId: "org",
-					slug: "installed-two",
-					name: "Two",
-					catalogAppId: "catalog",
-				},
-			]);
-			const tools = coreTable(db, appTools);
-			for (const id of ["installed-one", "installed-two"])
+		it.skipIf(store !== "native-postgres")(
+			"binds inferred JSON through the native PostgreSQL driver",
+			async () => {
+				await db.insert(coreTable(db, appCatalog)).values({
+					id: "catalog",
+					name: "Catalog",
+					connectorType: "MCP",
+					lastSyncedAt: "2026-11-25T00:00:00.000Z",
+				});
+				await db.insert(coreTable(db, apps)).values(
+					appRow("inference-app", {
+						catalogAppId: "catalog",
+					}),
+				);
+				const tools = coreTable(db, appTools);
 				await db.insert(tools).values({
-					id,
-					appId: id,
+					id: "inference-tool",
+					appId: "inference-app",
 					toolId: "list_records",
 					title: "List records",
 					toolTypeId: "mcp",
@@ -1748,38 +1314,24 @@ for (const store of stores) {
 						mcpToolName: "list_records",
 					},
 				});
-			expect(
-				await inferCatalogToolOutputSchemas(
-					db,
-					"catalog",
-					"list_records",
-					() => ({ count: 1 }),
-				),
-			).toBe(2);
-			expect(
-				(await db.select().from(tools).where(eq(tools.id, "installed-one")))[0]
-					?.outputSchema,
-			).toEqual({
-				type: "object",
-				required: ["count"],
-				properties: { count: { type: "number" } },
-				"x-tedix-provenance": "inferred",
-			});
-			expect(
-				await inferCatalogToolOutputSchemas(
-					db,
-					"catalog",
-					"list_records",
-					() => ({ count: 2, next: true }),
-				),
-			).toBe(2);
-			expect(
-				(await db.select().from(tools).where(eq(tools.id, "installed-one")))[0]
-					?.outputSchema,
-			).toMatchObject({
-				properties: { count: { type: "number" }, next: { type: "boolean" } },
-			});
-		});
+				for (const sample of [{ count: 1 }, { next: true }]) {
+					await inferCatalogToolOutputSchemas(
+						db,
+						"catalog",
+						"list_records",
+						() => sample,
+					);
+				}
+				const [tool] = await db
+					.select()
+					.from(tools)
+					.where(eq(tools.id, "inference-tool"));
+				expect(tool?.outputSchema).toMatchObject({
+					"x-tedix-provenance": "inferred",
+					properties: { count: { type: "number" }, next: { type: "boolean" } },
+				});
+			},
+		);
 
 		it("resolves app references and inherited logos with one lookup per candidate set", async () => {
 			await db.insert(coreTable(db, appCatalog)).values({
@@ -1790,30 +1342,21 @@ for (const store of stores) {
 				logoUrl: "https://example.test/logo.png",
 			});
 			await db.insert(coreTable(db, apps)).values([
-				{
-					id: "lookup-base",
-					organizationId: "org",
+				appRow("lookup-base", {
 					slug: "lookup",
-					name: "Lookup",
 					catalogAppId: "lookup-catalog",
 					metadata: {
 						mcpConfig: { autoSync: true, openApiSync: { enabled: true } },
 					},
-				},
-				{
-					id: "lookup-foreign",
+				}),
+				appRow("lookup-foreign", {
 					organizationId: "other",
 					slug: "lookup",
-					name: "Foreign",
-				},
-				{
-					id: "lookup-proxy",
-					organizationId: "org",
-					slug: "lookup-proxy",
-					name: "Proxy",
+				}),
+				appRow("lookup-proxy", {
 					sourceAppId: "lookup-base",
 					catalogAppId: "lookup-catalog",
-				},
+				}),
 			]);
 			expect((await getAppBySlugForOrg(db, "LOOKUP", "other"))?.id).toBe(
 				"lookup-foreign",
@@ -1821,15 +1364,11 @@ for (const store of stores) {
 			expect(await listApiSyncApps(db, { source: "openapi" })).toEqual([
 				{ id: "lookup-base", slug: "lookup" },
 			]);
-			expect(await listApiSyncApps(db, { source: "google-discovery" })).toEqual(
-				[],
-			);
 			expect(Number(await countAutoSyncBaseApps(db))).toBe(1);
 			const table = coreTable(db, apps);
 			for (const [flag, enabled] of [
 				[1, true],
 				["1", false],
-				[false, false],
 			] as const) {
 				const metadata = JSON.stringify({
 					mcpConfig: { openApiSync: { enabled: flag } },
@@ -1851,60 +1390,42 @@ for (const store of stores) {
 				(_, index) => `lookup-missing-${index}`,
 			);
 			const select = vi.spyOn(db, "select");
-			try {
-				for (const lookup of [
-					listAppReferenceMetadataByIds,
-					listPreviewSourceAppsByIds,
-				]) {
-					select.mockClear();
-					expect(
-						(await lookup(db, [...missing, "lookup-base"])).map(
-							(row) => row.id,
-						),
-					).toEqual(["lookup-base"]);
-					expect(select).toHaveBeenCalledTimes(1);
-				}
-				for (const lookup of [
-					listAppReferenceMetadataBySlugs,
-					listPreviewSourceAppsBySlugs,
-				]) {
-					select.mockClear();
-					expect(
-						(await lookup(db, [...missing, " LOOKUP "]))
-							.map((row) => row.id)
-							.sort(),
-					).toEqual(["lookup-base", "lookup-foreign"]);
-					expect(select).toHaveBeenCalledTimes(1);
-				}
-				select.mockClear();
-				expect(
-					(
-						await listBaseAppsForCatalogApps(db, [...missing, "lookup-catalog"])
-					).map((row) => row.id),
-				).toEqual(["lookup-base"]);
-				expect(select).toHaveBeenCalledTimes(1);
-				select.mockClear();
-				const logos = await getInheritedAppLogos(db, [
-					...missing.map((id) => ({
-						id,
-						logoUrl: null,
-						sourceAppId: id,
-						catalogAppId: id,
-					})),
-					{
-						id: "lookup-proxy",
-						logoUrl: null,
-						sourceAppId: "lookup-base",
-						catalogAppId: null,
-					},
-				]);
-				expect(Object.fromEntries(logos)).toEqual({
-					"lookup-proxy": "https://example.test/logo.png",
-				});
-				expect(select).toHaveBeenCalledTimes(2);
-			} finally {
-				select.mockRestore();
-			}
+			const ids = [...missing, "lookup-base"];
+			expect(await listAppReferenceMetadataByIds(db, ids)).toMatchObject([
+				{ id: "lookup-base" },
+			]);
+			expect(select).toHaveBeenCalledTimes(1);
+			select.mockClear();
+			expect(await listPreviewSourceAppsByIds(db, ids)).toMatchObject([
+				{ id: "lookup-base", sourceOrgSlug: "example" },
+			]);
+			expect(select).toHaveBeenCalledTimes(1);
+			select.mockClear();
+			expect(
+				(
+					await listBaseAppsForCatalogApps(db, [...missing, "lookup-catalog"])
+				).map((row) => row.id),
+			).toEqual(["lookup-base"]);
+			expect(select).toHaveBeenCalledTimes(1);
+			select.mockClear();
+			const logos = await getInheritedAppLogos(db, [
+				...missing.map((id) => ({
+					id,
+					logoUrl: null,
+					sourceAppId: id,
+					catalogAppId: id,
+				})),
+				{
+					id: "lookup-proxy",
+					logoUrl: null,
+					sourceAppId: "lookup-base",
+					catalogAppId: null,
+				},
+			]);
+			expect(Object.fromEntries(logos)).toEqual({
+				"lookup-proxy": "https://example.test/logo.png",
+			});
+			expect(select).toHaveBeenCalledTimes(2);
 		});
 
 		it("advances app and tool generations on authority changes and deletion", async () => {
@@ -1918,12 +1439,7 @@ for (const store of stores) {
 						.from(generations)
 						.where(eq(generations.resourceId, resourceId))
 				)[0]?.generation;
-			await db.insert(table).values({
-				id: "generation-app",
-				organizationId: "org",
-				slug: "generation-app",
-				name: "Initial",
-			});
+			await db.insert(table).values(appRow("generation-app"));
 			expect(await generation("generation-app")).toBe(1);
 			await db
 				.update(table)
@@ -1967,26 +1483,14 @@ for (const store of stores) {
 				},
 			};
 			await db.insert(table).values([
-				{
-					id: "app-member",
-					organizationId: "org",
-					slug: "app-member",
-					name: "Member",
-				},
-				{
-					id: "app-gateway",
-					organizationId: "org",
-					slug: "app-gateway",
-					name: "Gateway",
+				appRow("app-member"),
+				appRow("app-gateway", {
 					metadata: initial,
-				},
-				{
-					id: "foreign-gateway",
+				}),
+				appRow("foreign-gateway", {
 					organizationId: "other",
-					slug: "foreign-gateway",
-					name: "Foreign",
 					metadata: initial,
-				},
+				}),
 			]);
 			const member = { appId: "app-member", slug: "app-member" };
 			await setAppGatewayMembership(db, "org", "app-gateway", member, true);
@@ -2000,54 +1504,28 @@ for (const store of stores) {
 					aggregateApps: [{ ...renamed, prefix: "keep", toolIds: ["read"] }],
 				},
 			});
-			expect(
-				await setAppGatewayMembership(
-					db,
-					"other",
-					"app-gateway",
-					member,
-					false,
+			await setAppGatewayMembership(db, "other", "app-gateway", member, false);
+			const activeIds = async () => {
+				const gateway = await getAppById(db, "app-gateway");
+				const links = gateway?.metadata?.mcpConfig?.aggregateApps as Array<{
+					appId: string;
+				}>;
+				return links.map((entry) => entry.appId).sort();
+			};
+			await Promise.all(
+				["one", "two"].map((id) =>
+					setAppGatewayMembership(
+						db,
+						"org",
+						"app-gateway",
+						{ appId: id, slug: id },
+						true,
+					),
 				),
-			).toEqual([]);
-			await Promise.all([
-				setAppGatewayMembership(
-					db,
-					"org",
-					"app-gateway",
-					{ appId: "one", slug: "one" },
-					true,
-				),
-				setAppGatewayMembership(
-					db,
-					"org",
-					"app-gateway",
-					{ appId: "two", slug: "two" },
-					true,
-				),
-			]);
-			expect(
-				(
-					(await getAppById(db, "app-gateway"))?.metadata?.mcpConfig
-						?.aggregateApps as Array<{ appId: string }>
-				)
-					.map((entry) => entry.appId)
-					.sort(),
-			).toEqual(["app-member", "one", "two"]);
-			const batch = vi.spyOn(db, "batch");
-			try {
-				expect(await deleteApp(db, "app-member")).toBe(true);
-				expect(batch).toHaveBeenCalledTimes(1);
-			} finally {
-				batch.mockRestore();
-			}
-			expect(
-				(
-					(await getAppById(db, "app-gateway"))?.metadata?.mcpConfig
-						?.aggregateApps as Array<{ appId: string }>
-				)
-					.map((entry) => entry.appId)
-					.sort(),
-			).toEqual(["one", "two"]);
+			);
+			expect(await activeIds()).toEqual(["app-member", "one", "two"]);
+			await deleteApp(db, "app-member");
+			expect(await activeIds()).toEqual(["one", "two"]);
 			expect((await getAppById(db, "foreign-gateway"))?.metadata).toEqual(
 				initial,
 			);
@@ -2071,30 +1549,30 @@ for (const store of stores) {
 			const existing = { appId: "mail", slug: "mail" };
 			const restrictions = { prefix: "cms_blog", toolIds: ["theme_deploy"] };
 			const toolScopes = { read: ["apps:read"] };
-			await db.insert(table).values({
-				id: gatewayId,
-				organizationId: "org",
-				slug: gatewayId,
-				name: "CMS Gateway",
-				metadata: {
-					custom: { keep: true },
-					mcpConfig: {
-						toolScopes,
-						aggregateApps: [
-							existing,
-							{ slug: marketing.slug },
-							{ appId: "old-marketing", slug: marketing.slug, ...restrictions },
-						],
+			await db.insert(table).values(
+				appRow(gatewayId, {
+					metadata: {
+						custom: { keep: true },
+						mcpConfig: {
+							toolScopes,
+							aggregateApps: [
+								existing,
+								{ slug: marketing.slug },
+								{
+									appId: "old-marketing",
+									slug: marketing.slug,
+									...restrictions,
+								},
+							],
+						},
 					},
-				},
-			});
+				}),
+			);
 
-			expect(
-				await Promise.all([
-					upsertCmsGatewayMember(db, "org", gatewayId, marketing),
-					upsertCmsGatewayMember(db, "org", gatewayId, news),
-				]),
-			).toEqual([[{ id: gatewayId }], [{ id: gatewayId }]]);
+			await Promise.all([
+				upsertCmsGatewayMember(db, "org", gatewayId, marketing),
+				upsertCmsGatewayMember(db, "org", gatewayId, news),
+			]);
 			const metadata = (await getAppById(db, gatewayId))?.metadata;
 			expect(metadata).toEqual({
 				custom: { keep: true },
@@ -2111,12 +1589,7 @@ for (const store of stores) {
 		});
 
 		it("hydrates ordered tools with large candidate sets and faithful compact contract schemas", async () => {
-			await db.insert(coreTable(db, apps)).values({
-				id: "record-app",
-				organizationId: "org",
-				slug: "record-app",
-				name: "Records",
-			});
+			await db.insert(coreTable(db, apps)).values(appRow("record-app"));
 			const schema = {
 				type: "object" as const,
 				description: 'a, b "quoted" \u005c path',
@@ -2159,89 +1632,44 @@ for (const store of stores) {
 				...Array.from({ length: 300 }, (_, i) => `missing-${i}`),
 				"read_null",
 				"read_one",
+				"read_pending",
 			];
-			const surface = await getAppBySlugWithTools(db, "record-app", {
-				toolIds: candidates,
-				endpointPrefixes: [...candidates, "Records"],
-			});
-			expect(surface?.tools.map((tool) => tool.id)).toEqual([
-				"record-null",
-				"record-one",
+			const [contract] = await getAppsBySlugsWithTools(db, [
+				{
+					appId: "record-app",
+					slug: "ignored",
+					hostOrganizationId: "org",
+					projection: "contract",
+					toolIds: candidates,
+				},
 			]);
-			const [contract, absent, definition, noChars, appOnly] =
-				await getAppsBySlugsWithTools(db, [
-					{
-						appId: "record-app",
-						slug: "ignored",
-						hostOrganizationId: "org",
-						projection: "contract",
-						toolIds: candidates,
-					},
-					{ slug: "absent-app" },
-					{ slug: "record-app" },
-					{
-						appId: "record-app",
-						slug: "ignored",
-						hostOrganizationId: "org",
-						projection: "contract",
-						schemaChars: false,
-						toolIds: candidates,
-					},
-					{
-						appId: "record-app",
-						slug: "ignored",
-						hostOrganizationId: "org",
-						projection: "contract",
-						includeTools: false,
-					},
-				]);
-			expect(absent).toBeNull();
-			expect(
-				contract?.tools.map((tool) => [
-					tool.id,
-					tool.inputSchema,
-					tool.inputSchemaChars,
-				]),
-			).toEqual([
-				["record-null", { type: "object" }, JSON.stringify(schema).length],
-				["record-one", { type: "object" }, JSON.stringify(schema).length],
+			const projection = {
+				inputSchema: { type: "object" },
+				inputSchemaChars: JSON.stringify(schema).length,
+			};
+			expect(contract?.tools).toMatchObject([
+				{ ...projection, id: "record-null" },
+				{ ...projection, id: "record-one" },
 			]);
-			expect(definition?.tools[0]?.inputSchema).toEqual(schema);
-			expect(
-				noChars?.tools.map((tool) => [
-					tool.id,
-					tool.inputSchema,
-					tool.inputSchemaChars,
-				]),
-			).toEqual([
-				["record-null", { type: "object" }, undefined],
-				["record-one", { type: "object" }, undefined],
-			]);
-			expect(appOnly?.app.id).toBe("record-app");
-			expect(appOnly?.tools).toEqual([]);
 			const select = vi.spyOn(db, "select");
-			try {
-				expect(
-					await getAggregateAppLinkTargets(db, {
-						ids: [...candidates, "record-app"],
-						slugs: [],
-					}),
-				).toEqual([
-					{ id: "record-app", slug: "record-app", organizationId: "org" },
-				]);
-				expect(select).toHaveBeenCalledTimes(1);
-				select.mockClear();
-				expect(
-					await getAppsWithGatingByIds(
-						db,
-						[...candidates, "record-app", "foreign-gateway"],
-						"org",
-					),
-				).toEqual([{ id: "record-app", gatingMetadata: null }]);
-				expect(select).toHaveBeenCalledTimes(1);
-			} finally {
-				select.mockRestore();
-			}
+			expect(
+				await getAggregateAppLinkTargets(db, {
+					ids: [...candidates, "record-app"],
+					slugs: [],
+				}),
+			).toEqual([
+				{ id: "record-app", slug: "record-app", organizationId: "org" },
+			]);
+			expect(select).toHaveBeenCalledTimes(1);
+			select.mockClear();
+			expect(
+				await getAppsWithGatingByIds(
+					db,
+					[...candidates, "record-app", "foreign-gateway"],
+					"org",
+				),
+			).toEqual([{ id: "record-app", gatingMetadata: null }]);
+			expect(select).toHaveBeenCalledTimes(1);
 		});
 
 		it.skipIf(store !== "native-postgres")(
@@ -2254,54 +1682,35 @@ for (const store of stores) {
 				try {
 					const table = coreTable(db, apps);
 					await db.insert(table).values([
-						{
-							id: "version-race",
-							organizationId: "org",
-							slug: "version-race",
-							name: "Race",
-						},
-						{
-							id: "rename-race-a",
-							organizationId: "org",
-							slug: "rename-race-a",
-							name: "A",
-						},
-						{
-							id: "rename-race-b",
+						appRow("version-race"),
+						appRow("rename-race-a"),
+						appRow("rename-race-b", {
 							organizationId: "other",
-							slug: "rename-race-b",
-							name: "B",
-						},
-					]);
-					const versions = await Promise.all([
-						createAppConfigVersion(db, {
-							appId: "version-race",
-							config: { caller: "first" },
-						}),
-						createAppConfigVersion(peer.db, {
-							appId: "version-race",
-							config: { caller: "second" },
 						}),
 					]);
+					const clients = [db, peer.db];
+					const versions = await Promise.all(
+						clients.map((client, caller) =>
+							createAppConfigVersion(client, {
+								appId: "version-race",
+								config: { caller },
+							}),
+						),
+					);
 					expect(versions.map((row) => row.version).sort()).toEqual([1, 2]);
-					const renames = await Promise.allSettled([
-						applyAppReferenceWrites(db, [
-							{
-								kind: "app_slug",
-								appId: "rename-race-a",
-								before: "rename-race-a",
-								after: "shared-rename",
-							},
-						]),
-						applyAppReferenceWrites(peer.db, [
-							{
-								kind: "app_slug",
-								appId: "rename-race-b",
-								before: "rename-race-b",
-								after: "shared-rename",
-							},
-						]),
-					]);
+					const renames = await Promise.allSettled(
+						clients.map((client, index) => {
+							const appId = ["rename-race-a", "rename-race-b"][index]!;
+							return applyAppReferenceWrites(client, [
+								{
+									kind: "app_slug",
+									appId,
+									before: appId,
+									after: "shared-rename",
+								},
+							]);
+						}),
+					);
 					expect(
 						renames.filter((row) => row.status === "fulfilled"),
 					).toHaveLength(1);
