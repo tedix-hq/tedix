@@ -17,6 +17,7 @@ import type { AppRuntimeCode } from "@tedix/api-contract/schemas/os-app-runtime"
 import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog";
 import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-workspaces";
 import type { LearningSubjectKind } from "@tedix/api-contract/schemas/learning-feedback";
+import type { KernelTraceBundleFileNameSchema } from "@tedix/api-contract/contracts/harness";
 import type { MemoryEntityTypeSchema } from "@tedix/api-contract/contracts/memory-entities";
 
 /**
@@ -1746,6 +1747,15 @@ export const harnessTraceBundlesQueryOptions = (
 export const kernelTraceBundlesQueryOptions = (limit: number) =>
 	osQuery.harness.listKernelTraceBundles.queryOptions({
 		input: { limit, includeSize: true },
+	});
+
+export const kernelTraceBundleFileQueryOptions = (
+	organizationId: string,
+	runId: string,
+	fileName: z.infer<typeof KernelTraceBundleFileNameSchema>,
+) =>
+	osQuery.harness.readKernelTraceBundleFile.queryOptions({
+		input: { organizationId, runId, fileName },
 	});
 
 /** Per-case eval results one harness version recorded, newest first. */
