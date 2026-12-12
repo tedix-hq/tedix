@@ -5,10 +5,11 @@ import {
 } from "@tedix/auth/desktop-sign-in-code";
 import {
 	decodeTokenUnsafe,
-	isOAuthClientToken,
+	isDescopeAppIssuer,
 	validateToken,
 } from "@tedix/auth/jwt";
 import { TEDIX_CLI_OAUTH_CLIENT_ID } from "@tedix/auth/oauth-client-registration";
+import { validateUserSession } from "@tedix/auth/user-session";
 import { z } from "zod";
 
 const inputSchema = z.union([
@@ -27,19 +28,18 @@ const inputSchema = z.union([
 ]);
 
 /**
- * The Tedix command-line tool's own login token: issued by a Descope app
- * (`/v1/apps/` issuer) to the Tedix CLI client, and at most an hour old.
- * The desktop app signs in with the login the command-line tool already has,
- * so the person consents once (RFC 8252 §8.6: the consent was given to this
- * client; nothing here skips one).
+ * Check the original app issuer and age after verifying the CLI audience
+ * and signature. The SDK normalizes the issuer to the project ID.
  */
 export function isFreshCliToken(token: string): boolean {
 	const claims = decodeTokenUnsafe(token);
-	const issuedAt = typeof claims?.iat === "number" ? claims.iat : 0;
+	if (typeof claims?.iat !== "number") return false;
+	const age = Date.now() / 1000 - claims.iat;
 	return (
-		claims?.azp === TEDIX_CLI_OAUTH_CLIENT_ID &&
-		isOAuthClientToken(claims) &&
-		Date.now() / 1000 - issuedAt < 60 * 60
+		claims.azp === TEDIX_CLI_OAUTH_CLIENT_ID &&
+		isDescopeAppIssuer(claims.iss) &&
+		age >= 0 &&
+		age < 60 * 60
 	);
 }
 
@@ -76,20 +76,22 @@ export async function desktopSignInCode(
 		return new Response(null, { status: 503, headers });
 	const input = parsed.data;
 	const cli = "cliToken" in input;
-	const token = cli ? input.cliToken : input.session;
-	if (cli && !isFreshCliToken(token))
+	const payload = await (
+		cli
+			? validateToken(input.cliToken, {
+					baseUrl: env.DESCOPE_BASE_URL,
+					projectId: env.DESCOPE_PROJECT_ID,
+					audience: TEDIX_CLI_OAUTH_CLIENT_ID,
+					auditClaims: {
+						surface: "api:desktop-cli-sign-in",
+						expected: [TEDIX_CLI_OAUTH_CLIENT_ID],
+					},
+				})
+			: validateUserSession(input.session, env, "api:desktop-sign-in")
+	).catch(() => undefined);
+	const userId = payload?.sub;
+	if (!userId || (cli && !isFreshCliToken(input.cliToken)))
 		return new Response(null, { status: 401, headers });
-	const payload = await validateToken(token, {
-		baseUrl: env.DESCOPE_BASE_URL,
-		projectId: env.DESCOPE_PROJECT_ID,
-		...(cli ? { audience: TEDIX_CLI_OAUTH_CLIENT_ID } : {}),
-		auditClaims: {
-			surface: cli ? "api:desktop-cli-sign-in" : "api:desktop-sign-in",
-			expected: [env.DESCOPE_PROJECT_ID],
-		},
-	}).catch(() => undefined);
-	const userId = typeof payload?.sub === "string" ? payload.sub : undefined;
-	if (!userId) return new Response(null, { status: 401, headers });
 	const descope = getManagementClient(env).management.user;
 	const user = await descope.loadByUserId(userId);
 	const loginId = user.ok ? user.data?.loginIds?.[0] : undefined;

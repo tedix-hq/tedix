@@ -37,7 +37,7 @@ import {
 	type SessionBrokerSurface,
 } from "@tedix/auth/session-broker";
 import { descopeFetch } from "@tedix/auth/descope-fetch";
-import { validateToken } from "@tedix/auth/jwt";
+import { validateUserSession } from "@tedix/auth/user-session";
 import {
 	DESCOPE_REFRESH_COOKIE,
 	DESCOPE_SESSION_COOKIE,
@@ -544,14 +544,11 @@ export class SessionRotationOwner extends DurableObject<BrokerEnv> {
 					state.currentFingerprint === presentedFingerprint))
 		) {
 			try {
-				await validateToken(input.sessionToken, {
-					baseUrl: this.env.DESCOPE_BASE_URL,
-					projectId: this.env.DESCOPE_PROJECT_ID,
-					auditClaims: {
-						surface: "session-broker:session",
-						expected: [this.env.DESCOPE_PROJECT_ID],
-					},
-				});
+				await validateUserSession(
+					input.sessionToken,
+					this.env,
+					"session-broker:session",
+				);
 				// A freshly authenticated browser already has a signed, unexpired DS.
 				// Adopt it without consuming the new DSR merely to reach the picker;
 				// tenant selection is the single operation that rotates that family.

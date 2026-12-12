@@ -3,7 +3,7 @@ import {
 	type FetcherLike,
 } from "@tedix/api-client/internal";
 import { DESKTOP_SIGN_IN_KEY_PATTERN } from "@tedix/auth/desktop-sign-in-code";
-import { validateToken } from "@tedix/auth/jwt";
+import { validateUserSession } from "@tedix/auth/user-session";
 import { resolveProductSession } from "@tedix/auth/product-session-broker";
 import { OS_BROKER_SESSION_COOKIE } from "./session-broker";
 
@@ -173,16 +173,14 @@ export async function handleDesktopSignIn(
 		OS_BROKER_SESSION_COOKIE,
 	);
 	const payload = session
-		? await validateToken(session, {
-				projectId: env.DESCOPE_PROJECT_ID,
-				auditClaims: {
-					surface: "os:desktop-sign-in",
-					expected: [env.DESCOPE_PROJECT_ID],
-				},
-			}).catch(() => null)
+		? await validateUserSession(
+				session,
+				{ DESCOPE_PROJECT_ID: env.DESCOPE_PROJECT_ID },
+				"os:desktop-sign-in",
+			).catch(() => null)
 		: null;
 	if (posting) {
-		if (!session || !payload?.sub)
+		if (!session || !payload)
 			return json({ error: "Sign in to Tedix OS again, then retry." }, 401);
 		const code = await requestCode(env.API_SERVICE, { session, key });
 		if (!code) return json({ error: "We could not prepare the sign-in." }, 503);
@@ -197,7 +195,7 @@ export async function handleDesktopSignIn(
 		headers: {
 			"Cache-Control": "no-store",
 			Location:
-				session && payload?.sub
+				session && payload
 					? `${DESKTOP_SIGN_IN_CONFIRM_PATH}${query}`
 					: `/auth/session-broker/continue?redirect_to=${encodeURIComponent(`${DESKTOP_SIGN_IN_PATH}${query}`)}`,
 		},

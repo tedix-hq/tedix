@@ -9,7 +9,10 @@ import {
 	OS_BROKER_SESSION_COOKIE,
 } from "./session-broker";
 
-vi.mock("@tedix/auth/jwt", () => ({ validateToken: vi.fn() }));
+vi.mock("@tedix/auth/jwt", async (original) => ({
+	...(await original<typeof import("@tedix/auth/jwt")>()),
+	validateToken: vi.fn(),
+}));
 
 const validate = vi.mocked(validateToken);
 const host = resolveOsTenant("acme.os.tedix.dev");

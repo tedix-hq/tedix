@@ -1,4 +1,4 @@
-import { validateToken } from "@tedix/auth/jwt";
+import { validateUserSession } from "@tedix/auth/user-session";
 import {
 	mountSessionBroker,
 	PRODUCT_SESSION_BROKER_POLICIES,
@@ -76,16 +76,11 @@ async function status(
 		);
 	}
 	try {
-		const payload = await validateToken(session, {
-			projectId: env.DESCOPE_PROJECT_ID,
-			auditClaims: {
-				surface: "os:session-broker",
-				expected: [env.DESCOPE_PROJECT_ID],
-			},
-		});
-		if (!payload?.sub) {
-			throw new Error("Expired session");
-		}
+		const payload = await validateUserSession(
+			session,
+			{ DESCOPE_PROJECT_ID: env.DESCOPE_PROJECT_ID },
+			"os:session-broker",
+		);
 		if (
 			requiredTenantId !== null &&
 			(typeof payload.dct !== "string" || payload.dct !== requiredTenantId)
