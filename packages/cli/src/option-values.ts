@@ -1,3 +1,6 @@
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { readFileSync } from "node:fs";
+
 export function readNumberOption(
 	name: string,
 	value: string | undefined,
@@ -34,4 +37,15 @@ export function requireValue(flag: string, next: string | undefined): string {
 	if (next === undefined || next.startsWith("-"))
 		throw new Error(`${flag} requires a value`);
 	return next;
+}
+
+export function parseObjectArgument(
+	raw: string,
+	flag: string,
+): Record<string, unknown> {
+	const source = raw.startsWith("@") ? readFileSync(raw.slice(1), "utf8") : raw;
+	const parsed: unknown = JSON.parse(source);
+	if (!isRecord(parsed))
+		throw new Error(`${flag} must contain one JSON object`);
+	return parsed;
 }

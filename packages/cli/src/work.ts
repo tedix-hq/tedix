@@ -36,21 +36,21 @@ import { workRules } from "./work-rules";
 import { WORK_EXIT_FAIL } from "./work-identity";
 import { nativeCommands } from "./work-native";
 import {
-	workFind,
-	workList,
-	workPortfolio,
 	workActivity,
-	workHealth,
 	workVerification,
 	workCreate,
 	workReadiness,
 	workContext,
+} from "./work-queries";
+import { workHealth, workPortfolio } from "./work-portfolio";
+import { workFind, workList } from "./work-list-queries";
+import {
 	workEvidence,
 	workAttempts,
-	workEvents,
 	workScorecard,
-	workCheckpoint,
-} from "./work-queries";
+	workEvents,
+} from "./work-ledger-queries";
+import { workCheckpoint } from "./work-checkpoint";
 import {
 	workStart,
 	workHeartbeat,

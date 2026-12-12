@@ -5,7 +5,7 @@ import { createLeaseRenewer } from "./lease-renewer";
 import { cachedAttemptId, withSession, WORK_EXIT_FAIL } from "./work-identity";
 import { workComplete, workSettle, workStart } from "./work-lifecycle";
 import { boardCall, nativeCommands } from "./work-native";
-import { resolveWorkItemId } from "./work-queries";
+import { resolveWorkItemId } from "./work-list-queries";
 import type { WorkContext } from "./work";
 
 export async function workRun(ctx: WorkContext, id: string): Promise<number> {

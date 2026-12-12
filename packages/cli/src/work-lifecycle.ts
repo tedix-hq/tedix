@@ -29,19 +29,16 @@ import {
 	ownerActionHint,
 	executorIdentityHint,
 	withSession,
+	workExecutorArg,
+	workExecutorReferenceArg,
 } from "./work-identity";
 import { createLeaseRenewer } from "./lease-renewer";
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-render";
-import {
-	expiresToIso,
-	resolveWorkItemId,
-	parseObjectArgument,
-	workTaskContract,
-	workExecutorArg,
-	workExecutorReferenceArg,
-	workOwnerArgs,
-} from "./work-queries";
+import { expiresToIso, workOwnerArgs } from "./work-queries";
+import { resolveWorkItemId } from "./work-list-queries";
+import { parseObjectArgument } from "./option-values";
+import { workTaskContract } from "./work-checkpoint";
 import type { WorkContext } from "./work";
 
 /** Renew a revoked machine credential once, keeping the same Attempt. */

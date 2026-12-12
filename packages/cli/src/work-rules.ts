@@ -15,7 +15,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { cyan, dim, green } from "./format";
 import type { WorkContext } from "./work";
 import { boardCall } from "./work-native";
-import { resolveWorkItemId } from "./work-queries";
+import { resolveWorkItemId } from "./work-list-queries";
 import { fail, ok } from "./work-render";
 
 const MAX_CHANGES = 500;

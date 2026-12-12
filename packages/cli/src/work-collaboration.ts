@@ -25,14 +25,13 @@ import {
 import { boardCall } from "./work-native";
 import { fail, ok, truncate, itemsFromList } from "./work-render";
 import {
-	listWorkItems,
 	getWorkItem,
 	workParentArgs,
-	workTaskContract,
-	resolveWorkItemId,
 	CREATE_EXCEPTION_CLASSES,
 	expiresToIso,
 } from "./work-queries";
+import { listWorkItems, resolveWorkItemId } from "./work-list-queries";
+import { workTaskContract } from "./work-checkpoint";
 import type { WorkContext } from "./work";
 import {
 	buildAcceptanceContract,

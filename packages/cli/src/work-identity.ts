@@ -1,5 +1,11 @@
 import { ConfiguredLocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import {
+	WorkExecutorSchema,
+	localWorkExecutorReference,
+	workExecutorReference,
+	type WorkExecutorReference,
+} from "@tedix/api-contract/schemas/work-items";
+import {
 	externalAgentProfileSlot,
 	ownHarnessSessionKey,
 	readExternalAgentProfile,
@@ -345,4 +351,30 @@ export function withSession(
 	if (!meta) return args;
 	const existing = isRecord(args.metadata) ? args.metadata : undefined;
 	return { ...args, metadata: { ...existing, ...meta } };
+}
+
+/** `--executor local:tedi`: the tedi lane on a local runner, not the cloud tedi. */
+export const LOCAL_TEDI_EXECUTOR = "local:tedi";
+
+/** Reference to send for an `--executor` value; `local:tedi` stays on the Mac. */
+export function workExecutorReferenceArg(
+	executor: string,
+): WorkExecutorReference {
+	return executor === LOCAL_TEDI_EXECUTOR
+		? localWorkExecutorReference("tedi")
+		: workExecutorReference(executor);
+}
+
+export function workExecutorArg(
+	value: string | undefined,
+	flag = "--executor",
+) {
+	if (value === undefined) return undefined;
+	if (value.trim() === LOCAL_TEDI_EXECUTOR) return LOCAL_TEDI_EXECUTOR;
+	const parsed = WorkExecutorSchema.safeParse(value.trim());
+	if (!parsed.success)
+		throw new Error(
+			`${flag} must be one of the built-in executors or a local-<name> lane, got "${value}"`,
+		);
+	return parsed.data;
 }

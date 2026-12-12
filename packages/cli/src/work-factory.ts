@@ -3,13 +3,9 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { mutationCallable, withSession } from "./work-identity";
 import { boardCall } from "./work-native";
 import { fail, ok, itemsFromList } from "./work-render";
-import {
-	resolveWorkItemId,
-	parseObjectArgument,
-	projectArg,
-	getWorkItem,
-	renderWorkItemReadError,
-} from "./work-queries";
+import { getWorkItem, renderWorkItemReadError } from "./work-queries";
+import { resolveWorkItemId, projectArg } from "./work-list-queries";
+import { parseObjectArgument } from "./option-values";
 import type { WorkContext } from "./work";
 import { agentTraits } from "./agent-traits";
 
