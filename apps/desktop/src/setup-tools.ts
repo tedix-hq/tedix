@@ -673,7 +673,7 @@ export function toolRows(agentStatus: AgentStatus | undefined): ToolRow[] {
 /** The apps' own icons, read once per app path so a moved or updated app shows its new one. */
 export const appIcons: Partial<Record<DesktopApp, string>> = {};
 const iconPaths: Partial<Record<DesktopApp, string>> = {};
-async function readAppIcons(): Promise<void> {
+export async function readAppIcons(): Promise<void> {
 	for (const name of [
 		"claude",
 		"chatgpt",

@@ -11,6 +11,7 @@ import {
 	type DesktopApp,
 	harnessPath,
 	harnessTarget,
+	locateDesktopApps,
 } from "./harness-target";
 import { log } from "./log";
 import { readRunners, setRunnerField } from "./runners-file";
@@ -61,6 +62,7 @@ import {
 	checkOpenCode,
 	installDesktopPlugin,
 	prepareDevinConnection,
+	readAppIcons,
 	setVerified,
 	type Tool,
 	toolFacts,
