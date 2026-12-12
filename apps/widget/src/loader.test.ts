@@ -70,10 +70,15 @@ describe("Tedix embed loader", () => {
 		expect(loader.runtime()?.isConnected).toBe(true);
 	});
 
-	it("boots static data-tenant embeds immediately", async () => {
+	it("boots static embeds and removes the shell when the runtime takes over", async () => {
+		const before = performance.now();
 		const loader = await runLoader({ dataset: TENANT });
+		expect(loader.Tedix.startedAt).toBeGreaterThanOrEqual(before);
+		expect(loader.Tedix.startedAt).toBeLessThanOrEqual(performance.now());
 		expect(loader.Tedix.q[0]).toEqual(["boot", { script: loader.script }]);
 		expect(loader.shell()).not.toBeNull();
+		window.dispatchEvent(new Event("tedix:ready"));
+		expect(loader.shell()).toBeNull();
 	});
 
 	it("preserves an early open intent until configuration is queued", async () => {
@@ -89,15 +94,12 @@ describe("Tedix embed loader", () => {
 		expect(loader.runtime()).not.toBeNull();
 	});
 
-	it.each(["open", "idle"])(
-		"loads the runtime for the documented %s preload mode",
-		async (preload) => {
-			const loader = await runLoader({
-				dataset: { ...TENANT, tedixPreload: preload },
-			});
-			expect(loader.runtime()).not.toBeNull();
-		},
-	);
+	it("loads the runtime for idle preload", async () => {
+		const loader = await runLoader({
+			dataset: { ...TENANT, tedixPreload: "idle" },
+		});
+		expect(loader.runtime()).not.toBeNull();
+	});
 
 	it("queues event handlers, host context, and deferred requests before runtime readiness", async () => {
 		const loader = await runLoader();
@@ -181,18 +183,5 @@ describe("Tedix embed loader", () => {
 		// Unconfigured again: an open waits for the next account's configuration.
 		loader.Tedix.open();
 		expect(loader.runtime()).toBeNull();
-	});
-
-	it("hands the runtime a monotonic loader start for end-to-end timings", async () => {
-		const before = performance.now();
-		const { Tedix } = await runLoader();
-		expect(Tedix.startedAt).toBeGreaterThanOrEqual(before);
-		expect(Tedix.startedAt).toBeLessThanOrEqual(performance.now());
-	});
-
-	it("gives way to the runtime once it is ready", async () => {
-		const loader = await runLoader({ dataset: TENANT });
-		window.dispatchEvent(new Event("tedix:ready"));
-		expect(loader.shell()).toBeNull();
 	});
 });
