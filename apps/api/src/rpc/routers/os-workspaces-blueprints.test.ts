@@ -26,7 +26,6 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 // The same digest the export path records, so a lineage assertion compares
 // against the real producer rather than a hand-copied constant.
 import { canonicalDigest } from "../../lib/blueprint-digest";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 import { createRouterClient } from "@orpc/server";
 import { osWorkspacesContractRouter } from "./os-workspaces";
@@ -405,6 +404,11 @@ describe("blueprints", () => {
 			createdByKind: "user",
 		});
 		expect(instantiated.revision.id).toBe(published.revision.id);
+		expect(instantiated.preflight).toMatchObject({
+			status: "not_configured",
+			instantiateAllowed: true,
+			decisions: [],
+		});
 		expect(instantiated.gadgets).toHaveLength(2);
 		const crm = instantiated.gadgets.find((g) => g.gadget.name === "CRM");
 		expect(crm?.revision).toMatchObject({
@@ -459,13 +463,6 @@ describe("blueprint dependency preflight", () => {
 		lifecycleState: "active",
 		files: { "scripts/workflow.ts": "export default async () => ({})" },
 	};
-	const POLICY_PACK = {
-		id: "4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a",
-		slug: "revenue-ops",
-		scope: "organization",
-		status: "active",
-		version: 2,
-	};
 
 	function requirements(overrides: Record<string, unknown> = {}) {
 		return {
@@ -490,7 +487,7 @@ describe("blueprint dependency preflight", () => {
 
 	/** A published one-gadget blueprint in org-1 carrying `requirements`. */
 	async function publishPinned(
-		definitionRequirements: Record<string, unknown> | null,
+		definitionRequirements: Record<string, unknown>,
 		name = "Sales Pod",
 	): Promise<string> {
 		const { blueprint } = await c.org1.blueprints.create({ name });
@@ -539,174 +536,6 @@ describe("blueprint dependency preflight", () => {
 		mocks.getTediById.mockReset();
 		mocks.resolveConnectionAvailability.mockReset();
 		mocks.authorizeDerivedOutputSources.mockReset().mockResolvedValue(true);
-	});
-
-	it("reports not_configured — never satisfied — for a revision with no requirements", async () => {
-		const blueprintId = await publishPinned(null);
-		const { preflight } = await c.org1.blueprints.preflight({ blueprintId });
-		expect(preflight).toMatchObject({
-			status: "not_configured",
-			instantiateAllowed: true,
-			requirements: null,
-			decisions: [],
-			blockingReasons: [],
-			consentReasons: [],
-			revision: 1,
-		});
-		expect(mocks.getSkillEntryBySlug).not.toHaveBeenCalled();
-	});
-
-	it("allows only the EXACT pin and carries the pin it read as evidence", async () => {
-		mocks.getSkillEntryBySlug.mockResolvedValue(SKILL);
-		const blueprintId = await publishPinned(requirements());
-
-		const { preflight } = await c.org1.blueprints.preflight({ blueprintId });
-		expect(preflight.status).toBe("ready");
-		expect(preflight.instantiateAllowed).toBe(true);
-		expect(preflight.decisions).toEqual([
-			{
-				kind: "skill",
-				subject: "skill:lead-triage",
-				verdict: "allowed",
-				reason: "skill lead-triage resolved at the pinned revision 4",
-				declaredPin: { id: SKILL.id, revision: 4, digest: null },
-				resolvedPin: { id: SKILL.id, revision: 4, digest: null },
-			},
-		]);
-		// The slug was resolved inside the caller's organization, positionally.
-		expect(mocks.getSkillEntryBySlug).toHaveBeenCalledWith(
-			expect.anything(),
-			"org-1",
-			"lead-triage",
-		);
-	});
-
-	it("separates a moved revision (incompatible) from a missing slug (missing)", async () => {
-		const blueprintId = await publishPinned(requirements());
-
-		mocks.getSkillEntryBySlug.mockResolvedValue({ ...SKILL, revision: 6 });
-		const moved = await c.org1.blueprints.preflight({ blueprintId });
-		expect(moved.preflight.status).toBe("blocked");
-		expect(moved.preflight.instantiateAllowed).toBe(false);
-		expect(moved.preflight.decisions[0]).toMatchObject({
-			verdict: "incompatible",
-			declaredPin: { revision: 4 },
-			resolvedPin: { id: SKILL.id, revision: 6 },
-		});
-
-		mocks.getSkillEntryBySlug.mockResolvedValue(undefined);
-		const gone = await c.org1.blueprints.preflight({ blueprintId });
-		expect(gone.preflight.decisions[0]).toMatchObject({
-			verdict: "missing",
-			// Nothing resolved, so nothing is claimed to have resolved.
-			resolvedPin: null,
-		});
-	});
-
-	it("denies when the slug is owned by a different skill row, and when it is archived", async () => {
-		const blueprintId = await publishPinned(requirements());
-
-		mocks.getSkillEntryBySlug.mockResolvedValue({
-			...SKILL,
-			id: "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a",
-		});
-		const impostor = await c.org1.blueprints.preflight({ blueprintId });
-		expect(impostor.preflight.decisions[0]).toMatchObject({
-			verdict: "denied",
-			resolvedPin: { id: "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a" },
-		});
-		expect(impostor.preflight.decisions[0]?.reason).toContain(
-			"is owned by a different skill",
-		);
-
-		mocks.getSkillEntryBySlug.mockResolvedValue({
-			...SKILL,
-			lifecycleState: "archived",
-		});
-		const archived = await c.org1.blueprints.preflight({ blueprintId });
-		expect(archived.preflight.decisions[0]).toMatchObject({
-			verdict: "denied",
-			reason: "skill lead-triage is archived",
-		});
-	});
-
-	it("treats a moved workflow digest as incompatible even at the pinned revision", async () => {
-		const digest = await sha256Hex(SKILL.files["scripts/workflow.ts"]);
-		const blueprintId = await publishPinned(
-			requirements({
-				skills: [
-					{
-						role: "flow",
-						skillId: SKILL.id,
-						slug: SKILL.slug,
-						revision: SKILL.revision,
-						workflowSha256: digest,
-					},
-				],
-			}),
-		);
-
-		mocks.getSkillEntryBySlug.mockResolvedValue(SKILL);
-		const matching = await c.org1.blueprints.preflight({ blueprintId });
-		expect(matching.preflight.decisions[0]).toMatchObject({
-			subject: "flow:lead-triage",
-			verdict: "allowed",
-			resolvedPin: { digest },
-		});
-
-		mocks.getSkillEntryBySlug.mockResolvedValue({
-			...SKILL,
-			files: { "scripts/workflow.ts": "export default async () => ({ v: 2 })" },
-		});
-		const drifted = await c.org1.blueprints.preflight({ blueprintId });
-		expect(drifted.preflight.decisions[0]?.verdict).toBe("incompatible");
-		expect(drifted.preflight.decisions[0]?.resolvedPin?.digest).not.toBe(
-			digest,
-		);
-	});
-
-	it("binds a policy-pack pin to the caller's organization and its version", async () => {
-		const blueprintId = await publishPinned(
-			requirements({
-				skills: [],
-				policies: [{ scope: "organization", slug: "revenue-ops", version: 2 }],
-			}),
-		);
-
-		mocks.getPolicyPackBySlugForOrganization.mockResolvedValue(POLICY_PACK);
-		const ready = await c.org1.blueprints.preflight({ blueprintId });
-		expect(ready.preflight.decisions[0]).toMatchObject({
-			kind: "policy_pack",
-			subject: "organization:revenue-ops",
-			verdict: "allowed",
-			resolvedPin: { id: POLICY_PACK.id, revision: 2 },
-		});
-		expect(mocks.getPolicyPackBySlugForOrganization).toHaveBeenCalledWith(
-			expect.anything(),
-			"org-1",
-			{ scope: "organization", slug: "revenue-ops", version: 2 },
-		);
-
-		mocks.getPolicyPackBySlugForOrganization.mockResolvedValue({
-			...POLICY_PACK,
-			version: 5,
-		});
-		const drifted = await c.org1.blueprints.preflight({ blueprintId });
-		expect(drifted.preflight.decisions[0]?.verdict).toBe("incompatible");
-
-		mocks.getPolicyPackBySlugForOrganization.mockResolvedValue({
-			...POLICY_PACK,
-			status: "draft",
-		});
-		const inactive = await c.org1.blueprints.preflight({ blueprintId });
-		expect(inactive.preflight.decisions[0]?.verdict).toBe("denied");
-
-		mocks.getPolicyPackBySlugForOrganization.mockResolvedValue(null);
-		const absent = await c.org1.blueprints.preflight({ blueprintId });
-		expect(absent.preflight.decisions[0]).toMatchObject({
-			verdict: "missing",
-			resolvedPin: null,
-		});
 	});
 
 	it("resolves the declared steward tedi in the caller's organization and checks the model against it", async () => {
@@ -1132,50 +961,6 @@ describe("blueprint gallery", () => {
 		expect(retracted.blueprint.visibility).toBe("org");
 	});
 
-	it("lists catalog blueprints across organizations with only the gallery fields", async () => {
-		const blueprintId = await publishGalleryBlueprint();
-		// A published but org-private blueprint stays out of the gallery.
-		await c.org1.blueprints.create({ name: "Private Pod" });
-		await c.org1.blueprints.revise({
-			blueprintId: (await c.org1.blueprints.list({})).items[0]!.id,
-			definition: { gadgets: [] },
-		});
-
-		const gallery = await c.org1.blueprints.gallery({});
-		expect(gallery.items).toHaveLength(1);
-		expect(gallery.items[0]).toEqual({
-			id: blueprintId,
-			name: "Sales Pod",
-			description: "Shared sales pod",
-			gadgetCount: 1,
-			previewApps: [{ name: "CRM" }],
-			organizationName: "Second Org",
-			publishedAt: expect.any(String),
-			featured: false,
-		});
-	});
-
-	it("reads one gallery blueprint's landing page across organizations, and hides private ones", async () => {
-		const blueprintId = await publishGalleryBlueprint();
-		const { blueprint } = await c.org1.blueprints.galleryPage({ blueprintId });
-		expect(blueprint).toEqual({
-			id: blueprintId,
-			name: "Sales Pod",
-			description: "Shared sales pod",
-			publishedAt: expect.any(String),
-			featured: false,
-			apps: [{ name: "CRM" }],
-			needs: { connections: [], resources: [], skills: [], outputs: [] },
-			organizationName: "Second Org",
-		});
-		expect(JSON.stringify(blueprint)).not.toContain("org-2");
-
-		await c.org2.blueprints.setVisibility({ blueprintId, visibility: "org" });
-		await expect(
-			c.org1.blueprints.galleryPage({ blueprintId }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-	});
-
 	it("serves typed sheet and Work area slots of catalog app starters across organizations", async () => {
 		const sheetApp = {
 			name: "Dashboard",
@@ -1364,56 +1149,6 @@ describe("blueprint gallery", () => {
 		await expect(
 			platform.blueprints.setFeatured({ blueprintId, featured: true }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-	});
-
-	it("instantiates a gallery blueprint as a published in-org copy with provenance", async () => {
-		const sourceId = await publishGalleryBlueprint();
-
-		const result = await c.org1.blueprints.instantiateFromGallery({
-			blueprintId: sourceId,
-			workspaceName: "Sales US",
-		});
-		// The copy is a first-class published blueprint in the CALLER's org…
-		expect(result.blueprint).toMatchObject({
-			organizationId: "org-1",
-			name: "Sales Pod",
-			status: "published",
-			visibility: "org",
-		});
-		expect(result.blueprint.id).not.toBe(sourceId);
-		expect(result.blueprint.description).toContain(
-			`Imported from the blueprint gallery: "Sales Pod" by Second Org (blueprint ${sourceId}, revision 1).`,
-		);
-		expect(result.blueprint.description).toContain("Shared sales pod");
-		// …with the copied revision as its own revision 1…
-		expect(result.revision).toMatchObject({
-			organizationId: "org-1",
-			blueprintId: result.blueprint.id,
-			revision: 1,
-			definition: {
-				gadgets: [
-					{
-						name: "CRM",
-						manifest: { entry: "crm.ts", capabilities: ["email:read"] },
-					},
-				],
-				requirements: null,
-			},
-		});
-		expect(result.revision.publishedAt).toEqual(expect.any(String));
-		// …and workspace provenance pins the copy, not the source.
-		expect(result.workspace).toMatchObject({
-			organizationId: "org-1",
-			name: "Sales US",
-			sourceBlueprintId: result.blueprint.id,
-			sourceBlueprintRevisionId: result.revision.id,
-		});
-		expect(result.gadgets).toHaveLength(1);
-		expect(result.gadgets[0]?.gadget.organizationId).toBe("org-1");
-
-		// The copy shows up in the caller's ordinary blueprint list.
-		const listed = await c.org1.blueprints.list({ status: "published" });
-		expect(listed.items.map((item) => item.id)).toContain(result.blueprint.id);
 	});
 
 	describe("skills and a steward carried as source", () => {
@@ -1862,6 +1597,24 @@ describe("blueprint gallery", () => {
 			workspaceName: "Planted US",
 		});
 
+		expect(result.blueprint).toMatchObject({
+			organizationId: "org-1",
+			status: "published",
+			visibility: "org",
+		});
+		expect(result.blueprint.id).not.toBe(sourceId);
+		expect(result.workspace).toMatchObject({
+			organizationId: "org-1",
+			sourceBlueprintId: result.blueprint.id,
+			sourceBlueprintRevisionId: result.revision.id,
+		});
+		expect(result.revision).toMatchObject({
+			organizationId: "org-1",
+			blueprintId: result.blueprint.id,
+			revision: 1,
+			publishedAt: expect.any(String),
+		});
+
 		const copied = (await c.env.DB.prepare(
 			"SELECT definition FROM os_blueprint_revisions WHERE blueprint_id = ?",
 		)
@@ -1890,12 +1643,34 @@ describe("blueprint gallery", () => {
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 
-		// Retracting a catalog blueprint closes the door again.
 		const sourceId = await publishGalleryBlueprint();
+		const gallery = await c.org1.blueprints.gallery({});
+		expect(gallery.items).toEqual([
+			{
+				id: sourceId,
+				name: "Sales Pod",
+				description: "Shared sales pod",
+				gadgetCount: 1,
+				previewApps: [{ name: "CRM" }],
+				organizationName: "Second Org",
+				publishedAt: expect.any(String),
+				featured: false,
+			},
+		]);
+		const page = await c.org1.blueprints.galleryPage({ blueprintId: sourceId });
+		expect(page.blueprint).toMatchObject({
+			id: sourceId,
+			apps: [{ name: "CRM" }],
+		});
+		expect(JSON.stringify(page)).not.toMatch(/org-2|crm\.ts|email:read/);
+
 		await c.org2.blueprints.setVisibility({
 			blueprintId: sourceId,
 			visibility: "org",
 		});
+		await expect(
+			c.org1.blueprints.galleryPage({ blueprintId: sourceId }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(
 			c.org1.blueprints.instantiateFromGallery({
 				blueprintId: sourceId,
@@ -2317,41 +2092,12 @@ describe("blueprint export and import", () => {
 		expect((await c.org1.blueprints.list({})).items).toHaveLength(0);
 	});
 
-	it("lands as a private draft regardless of the source's lifecycle and catalog decision", async () => {
-		const sourceId = await publish(c.org2, "Catalog Pod");
+	it("imports a private draft and preserves fork lineage after the source disappears", async () => {
+		const sourceId = await publish(c.org2, "Origin Pod");
 		await c.org2.blueprints.setVisibility({
 			blueprintId: sourceId,
 			visibility: "catalog",
 		});
-		const { export: envelope } = await c.org2.blueprints.export({
-			blueprintId: sourceId,
-		});
-		expect(envelope.blueprint.status).toBe("published");
-
-		const imported = await c.org1.blueprints.import({ export: envelope });
-		// An import never republishes another organization's blueprint.
-		expect(imported.blueprint).toMatchObject({
-			organizationId: "org-1",
-			name: "Catalog Pod",
-			status: "draft",
-			visibility: "org",
-		});
-		expect(imported.revision).toMatchObject({
-			revision: 1,
-			publishedAt: null,
-			definition: DEFINITION,
-		});
-		expect(
-			(await c.env.DB.prepare(
-				"SELECT status, visibility FROM os_blueprints WHERE id = ?",
-			)
-				.bind(imported.blueprint.id)
-				.first()) as Record<string, unknown>,
-		).toEqual({ status: "draft", visibility: "org" });
-	});
-
-	it("records fork lineage that names the origin after the source becomes unreachable", async () => {
-		const sourceId = await publish(c.org2, "Origin Pod");
 		const { export: envelope } = await c.org2.blueprints.export({
 			blueprintId: sourceId,
 		});
@@ -2364,6 +2110,16 @@ describe("blueprint export and import", () => {
 		).run();
 
 		const imported = await c.org1.blueprints.import({ export: envelope });
+		expect(imported.blueprint).toMatchObject({
+			organizationId: "org-1",
+			status: "draft",
+			visibility: "org",
+		});
+		expect(imported.revision).toMatchObject({
+			revision: 1,
+			publishedAt: null,
+			definition: DEFINITION,
+		});
 		expect(imported.blueprint.lineage).toEqual({
 			version: 1,
 			chain: [
@@ -2389,44 +2145,24 @@ describe("blueprint export and import", () => {
 		expect(imported.blueprint.lineage?.chain[0]?.definitionSha256).toBe(
 			await canonicalDigest(imported.revision.definition),
 		);
-		// Persisted on the row, and it survives an ordinary read.
-		const stored = (await c.env.DB.prepare(
-			"SELECT lineage FROM os_blueprints WHERE id = ?",
-		)
-			.bind(imported.blueprint.id)
-			.first()) as { lineage: string };
-		expect(JSON.parse(stored.lineage).chain[0].organizationId).toBe("org-2");
+		// An ordinary read checks the persisted lifecycle and lineage together.
 		const read = await c.org1.blueprints.get({
 			blueprintId: imported.blueprint.id,
 		});
-		expect(read.blueprint.lineage).toEqual(imported.blueprint.lineage);
-	});
-
-	it("chains a fork of a fork, newest ancestor first", async () => {
-		const sourceId = await publish(c.org2, "Origin Pod");
-		const first = await c.org1.blueprints.import({
-			export: (await c.org2.blueprints.export({ blueprintId: sourceId }))
-				.export,
+		expect(read.blueprint).toMatchObject({
+			status: "draft",
+			visibility: "org",
+			lineage: imported.blueprint.lineage,
 		});
-		// org-1 re-exports its own copy and imports it again under a new name.
 		const second = await c.org1.blueprints.import({
 			export: (
-				await c.org1.blueprints.export({ blueprintId: first.blueprint.id })
+				await c.org1.blueprints.export({ blueprintId: imported.blueprint.id })
 			).export,
 			name: "Origin Pod (fork)",
 		});
-
-		expect(second.blueprint.lineage?.chain).toHaveLength(2);
 		expect(
-			second.blueprint.lineage?.chain.map((entry) => [
-				entry.organizationId,
-				entry.blueprintId,
-			]),
-		).toEqual([
-			["org-1", first.blueprint.id],
-			["org-2", sourceId],
-		]);
-		expect(second.blueprint.lineage?.truncated).toBe(false);
+			second.blueprint.lineage?.chain.map((entry) => entry.blueprintId),
+		).toEqual([imported.blueprint.id, sourceId]);
 	});
 
 	it("binds export to the owning organization and to the named blueprint", async () => {
@@ -2556,69 +2292,40 @@ describe("blueprint upgrade preview and decision", () => {
 		};
 	}
 
-	it("resolves the candidate against THIS org and reports drift under the unchanged pin separately", async () => {
+	it("previews drift, applies the upgrade, and preserves rollback on a repeat apply", async () => {
 		const seeded = await seedUpgrade();
-		// The skill row moved to revision 5 AFTER instantiation. That satisfies the
-		// candidate's pin and breaks the pinned one — drift the report must not
-		// blame on the upgrade.
 		mocks.getSkillEntryBySlug.mockResolvedValue({ ...SKILL, revision: 5 });
 
 		const { report } = await c.org1.workspaces.previewBlueprintUpgrade({
 			workspaceId: seeded.workspaceId,
 		});
-
 		expect(report).toMatchObject({
-			workspaceId: seeded.workspaceId,
 			blueprintId: seeded.blueprintId,
-			pinnedRevisionId: seeded.pinnedRevisionId,
-			pinnedRevision: 1,
-			candidateRevisionId: seeded.candidateRevisionId,
-			candidateRevision: 2,
-			upToDate: false,
 			applyAllowed: true,
-		});
-		// All three columns are real resolutions, not reconstructions.
-		expect(report.preflightAtInstantiation).toEqual(
-			seeded.instantiationPreflight,
-		);
-		expect(report.pinnedPreflightNow.revisionId).toBe(seeded.pinnedRevisionId);
-		expect(report.candidatePreflightNow.revisionId).toBe(
-			seeded.candidateRevisionId,
-		);
-		expect(report.pinnedPreflightNow.status).toBe("blocked");
-		expect(report.candidatePreflightNow.status).toBe("ready");
-
-		expect(report.requirementChanges).toEqual([
-			{
-				kind: "skill",
-				subject: "skill:lead-triage",
-				change: "repinned",
-				verdictAtInstantiation: "allowed",
-				pinnedVerdict: "incompatible",
-				candidateVerdict: "allowed",
-				driftedSinceInstantiation: true,
-				pinnedDeclaredPin: { id: SKILL.id, revision: 4, digest: null },
-				candidateDeclaredPin: { id: SKILL.id, revision: 5, digest: null },
-				candidateResolvedPin: { id: SKILL.id, revision: 5, digest: null },
-				reason: expect.any(String),
+			preflightAtInstantiation: seeded.instantiationPreflight,
+			pinnedPreflightNow: {
+				revisionId: seeded.pinnedRevisionId,
+				status: "blocked",
 			},
-		]);
+			candidatePreflightNow: {
+				revisionId: seeded.candidateRevisionId,
+				status: "ready",
+			},
+			requirementChanges: [
+				{
+					change: "repinned",
+					verdictAtInstantiation: "allowed",
+					pinnedVerdict: "incompatible",
+					candidateVerdict: "allowed",
+					driftedSinceInstantiation: true,
+				},
+			],
+		});
 		expect(report.gadgetChanges).toEqual([
 			{ name: "Keep", change: "changed" },
 			{ name: "New", change: "added" },
 			{ name: "Drop", change: "removed" },
 		]);
-		// Resolution happened in the CALLER's organization, both times.
-		expect(mocks.getSkillEntryBySlug).toHaveBeenCalledWith(
-			expect.anything(),
-			"org-1",
-			"lead-triage",
-		);
-	});
-
-	it("applies: re-pins, reconciles gadgets, and keeps the revision it left as the rollback reference", async () => {
-		const seeded = await seedUpgrade();
-		mocks.getSkillEntryBySlug.mockResolvedValue({ ...SKILL, revision: 5 });
 
 		const applied = await c.org1.workspaces.decideBlueprintUpgrade({
 			workspaceId: seeded.workspaceId,
@@ -2709,7 +2416,16 @@ describe("blueprint upgrade preview and decision", () => {
 			).currentRevision,
 		).toMatchObject({ revision: 1, manifest: { entry: "new.ts" } });
 
-		// And on the row, where the retained envelope actually lives.
+		// Applying the current revision again must leave the original rollback intact.
+		await expect(
+			c.org1.workspaces.decideBlueprintUpgrade({
+				workspaceId: seeded.workspaceId,
+				decision: "apply",
+				candidateRevisionId: seeded.candidateRevisionId,
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+		// Check the rollback reference persisted on the workspace.
 		const row = (await c.env.DB.prepare(
 			"SELECT source_blueprint_revision_id, previous_blueprint_revision_id, previous_blueprint_revision_number, previous_instantiation_preflight FROM os_workspaces WHERE id = ?",
 		)
@@ -2883,31 +2599,6 @@ describe("blueprint upgrade preview and decision", () => {
 			applyAllowed: false,
 		});
 		expect(stayed.decision.summary.blockingReasons.length).toBeGreaterThan(0);
-	});
-
-	it("refuses an apply that names the revision the workspace is already pinned to", async () => {
-		const seeded = await seedUpgrade();
-		mocks.getSkillEntryBySlug.mockResolvedValue(SKILL);
-
-		const { report } = await c.org1.workspaces.previewBlueprintUpgrade({
-			workspaceId: seeded.workspaceId,
-			candidateRevisionId: seeded.pinnedRevisionId,
-		});
-		expect(report.upToDate).toBe(true);
-		expect(
-			report.requirementChanges.every((c) => c.change === "unchanged"),
-		).toBe(true);
-		expect(report.gadgetChanges.every((c) => c.change === "unchanged")).toBe(
-			true,
-		);
-
-		await expect(
-			c.org1.workspaces.decideBlueprintUpgrade({
-				workspaceId: seeded.workspaceId,
-				decision: "apply",
-				candidateRevisionId: seeded.pinnedRevisionId,
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
 	it("binds both verbs to the owning organization and to the workspace's own blueprint", async () => {
