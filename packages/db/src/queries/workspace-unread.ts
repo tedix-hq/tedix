@@ -36,11 +36,11 @@ export interface WorkspaceUnreadScope {
 }
 
 /** Most workspaces one person's unread summary looks at. */
-const WORKSPACE_READ_MARKER_LIMIT = 200;
+export const WORKSPACE_READ_MARKER_LIMIT = 200;
 /** Most files, and most conversations, a marker remembers above its floor. */
 const WORKSPACE_READ_MARKER_ENTRY_LIMIT = 200;
 /** Most feed rows one unread read looks at per workspace. */
-const WORKSPACE_UNREAD_ROW_LIMIT = 300;
+export const WORKSPACE_UNREAD_ROW_LIMIT = 300;
 
 const markerNamespace = (organizationId: string) =>
 	`os.unread:${organizationId}`;

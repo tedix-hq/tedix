@@ -24,6 +24,8 @@ import {
 	listWorkspaceUnreadFeed,
 	listWorkspaceUnreadFeeds,
 	saveWorkspaceReadMarker,
+	WORKSPACE_READ_MARKER_LIMIT,
+	WORKSPACE_UNREAD_ROW_LIMIT,
 	type WorkspaceReadMarker,
 } from "@tedix/db/queries/workspace-unread";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
@@ -63,8 +65,9 @@ const os = implement(workspaceUnreadContract)
 	.use(withAuth)
 	.use(AUTHZ.osRead);
 
-/** Most workspaces one summary reads feed rows for. */
-const SUMMARY_WORKSPACE_LIMIT = 20;
+const UNREAD_BATCH_SIZE = 10;
+/** Most nonempty groups returned by either cross-workspace read. */
+const UNREAD_GROUP_LIMIT = 20;
 /** Most file titles one Unread list checks access for. */
 const LIST_FILE_LIMIT = 30;
 
@@ -145,40 +148,24 @@ async function visibleWorkspace(
 	}
 }
 
-/**
- * Unread rows of every workspace the person has a marker for and that has
- * moved past it. One marker read, one position read, then one batch.
- */
-async function unreadByWorkspace(context: BaseContext) {
+async function unreadByWorkspace(
+	context: BaseContext,
+	view: "summary" | "list",
+) {
 	const { scope, readerIds } = reader(context);
 	const db = queryDb(context);
 	const markers = await listWorkspaceReadMarkers(db, scope);
-	if (markers.size === 0) return [];
+	const entries: Array<{ workspace: OsWorkspaceRow; unread: WorkspaceUnread }> =
+		[];
+	let partial = markers.size === WORKSPACE_READ_MARKER_LIMIT;
 	const positions = await listWorkspaceFeedPositions(db, scope.organizationId, [
 		...markers.keys(),
 	]);
-	const moved = [...markers]
-		.filter(([id, marker]) => (positions.get(id) ?? 0) > marker.floor)
-		.sort((a, b) => (positions.get(b[0]) ?? 0) - (positions.get(a[0]) ?? 0))
-		.slice(0, SUMMARY_WORKSPACE_LIMIT);
-	if (moved.length === 0) return [];
-	const [results, [saved], follows] = await Promise.all([
-		listWorkspaceUnreadFeeds(
-			db,
-			moved.map(([workspaceId, marker]) => ({
-				organizationId: scope.organizationId,
-				workspaceId,
-				afterSeq: marker.floor,
-				readerIds,
-			})),
-		),
-		listPushConfigs(db, scope, "preferences"),
-		chatFollowsByWorkspace(
-			db,
-			{ scope, readerIds },
-			moved.map(([workspaceId]) => workspaceId),
-		),
-	]);
+	const moved = [...markers].filter(
+		([id, marker]) => (positions.get(id) ?? 0) > marker.floor,
+	);
+	if (moved.length === 0) return { entries, partial };
+	const [saved] = await listPushConfigs(db, scope, "preferences");
 	const preferences = WebPushPreferencesSchema.safeParse(saved?.value);
 	// Read markers do not move while a workspace is muted, so what arrived in
 	// the meantime is counted again as soon as the mute ends.
@@ -187,25 +174,64 @@ async function unreadByWorkspace(context: BaseContext) {
 			? activeWorkspaceMutes(preferences.data, Date.now()).mutedWorkspaceIds
 			: [],
 	);
-	const unread: Array<{
-		workspace: OsWorkspaceRow;
-		unread: WorkspaceUnread;
-	}> = [];
-	for (const [index, [workspaceId, marker]] of moved.entries()) {
-		const all = unreadFromFeed(
-			results[index] ?? [],
-			marker,
-			follows.get(workspaceId) ?? new Map(),
-		);
-		const found = muted.has(workspaceId) ? unreadWhileMuted(all) : all;
-		if (found.chat.length + found.files.length === 0) continue;
-		// Access is checked now, not when the marker was written: a workspace
-		// made private or archived since then drops out.
-		const workspace = await visibleWorkspace(context, workspaceId);
-		if (workspace && workspace.status === "active")
-			unread.push({ workspace, unread: found });
+	let fileBudget = LIST_FILE_LIMIT;
+	for (let offset = 0; offset < moved.length; offset += UNREAD_BATCH_SIZE) {
+		const batch = moved.slice(offset, offset + UNREAD_BATCH_SIZE);
+		const [results, follows] = await Promise.all([
+			listWorkspaceUnreadFeeds(
+				db,
+				batch.map(([workspaceId, marker]) => ({
+					organizationId: scope.organizationId,
+					workspaceId,
+					afterSeq: marker.floor,
+					readerIds,
+				})),
+			),
+			chatFollowsByWorkspace(
+				db,
+				{ scope, readerIds },
+				batch.map(([id]) => id),
+			),
+		]);
+		for (const [index, [workspaceId, marker]] of batch.entries()) {
+			const rows = results[index] ?? [];
+			const all = unreadFromFeed(
+				rows,
+				marker,
+				follows.get(workspaceId) ?? new Map(),
+			);
+			const found = muted.has(workspaceId) ? unreadWhileMuted(all) : all;
+			const rowLimitReached = rows.length === WORKSPACE_UNREAD_ROW_LIMIT;
+			if (!rowLimitReached && found.chat.length + found.files.length === 0)
+				continue;
+			// Access is checked now, not when the marker was written: a workspace
+			// made private or archived since then drops out.
+			const workspace = await visibleWorkspace(context, workspaceId);
+			if (workspace?.status !== "active") continue;
+			partial ||= rowLimitReached;
+			if (view === "list") {
+				const files: WorkspaceUnreadItem[] = [];
+				for (const item of found.files) {
+					if (fileBudget === 0) {
+						partial = true;
+						break;
+					}
+					fileBudget--;
+					const file = await readableFile(context, workspaceId, item);
+					if (file) files.push(file);
+				}
+				found.files = files;
+			}
+			if (found.chat.length + found.files.length === 0) continue;
+			entries.push({ workspace, unread: found });
+			if (entries.length === UNREAD_GROUP_LIMIT)
+				return {
+					entries,
+					partial: partial || offset + index + 1 < moved.length,
+				};
+		}
 	}
-	return unread;
+	return { entries, partial };
 }
 
 /** One workspace's unread counts and the chats the person is notified about. */
@@ -269,12 +295,14 @@ async function readableFile(
 
 export const workspaceUnreadRouter = os.router({
 	summary: os.summary.handler(async ({ context }) => {
-		const workspaces = (await unreadByWorkspace(context)).map((entry) =>
+		const { entries, partial } = await unreadByWorkspace(context, "summary");
+		const workspaces = entries.map((entry) =>
 			counts(entry.workspace.id, entry.unread),
 		);
 		return {
 			total: workspaces.reduce((sum, entry) => sum + entry.total, 0),
 			workspaces,
+			...(partial && { partial: true as const }),
 		};
 	}),
 	workspace: os.workspace.handler(async ({ context, input }) => {
@@ -288,17 +316,10 @@ export const workspaceUnreadRouter = os.router({
 		return workspaceState(context, input.workspaceId, marker);
 	}),
 	list: os.list.handler(async ({ context }) => {
-		let fileBudget = LIST_FILE_LIMIT;
+		const { entries, partial } = await unreadByWorkspace(context, "list");
 		const groups = [];
-		for (const entry of await unreadByWorkspace(context)) {
-			const files: WorkspaceUnreadItem[] = [];
-			for (const item of entry.unread.files) {
-				if (fileBudget <= 0) break;
-				fileBudget -= 1;
-				const file = await readableFile(context, entry.workspace.id, item);
-				if (file) files.push(file);
-			}
-			const items = [...entry.unread.chat, ...files].sort(
+		for (const entry of entries) {
+			const items = [...entry.unread.chat, ...entry.unread.files].sort(
 				(a, b) => Number(b.id) - Number(a.id),
 			);
 			const newest = items[0];
@@ -314,6 +335,7 @@ export const workspaceUnreadRouter = os.router({
 		return {
 			total: groups.reduce((sum, group) => sum + group.items.length, 0),
 			groups,
+			...(partial && { partial: true as const }),
 		};
 	}),
 	markRead: os.markRead.handler(async ({ context, input }) => {

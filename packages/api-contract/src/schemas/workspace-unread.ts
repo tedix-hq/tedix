@@ -57,6 +57,8 @@ export const WorkspaceUnreadCountsSchema = z.object({
 export type WorkspaceUnreadCounts = z.infer<typeof WorkspaceUnreadCountsSchema>;
 
 export const WorkspaceUnreadSummarySchema = z.object({
+	/** A scan limit was reached; more unread items may exist. */
+	partial: z.literal(true).optional(),
 	total: z.number().int().nonnegative(),
 	workspaces: z.array(WorkspaceUnreadCountsSchema),
 });
@@ -100,6 +102,8 @@ export const WorkspaceUnreadGroupSchema = z.object({
 	items: z.array(WorkspaceUnreadItemSchema),
 });
 export const WorkspaceUnreadListSchema = z.object({
+	/** A scan limit was reached; more unread items may exist. */
+	partial: z.literal(true).optional(),
 	total: z.number().int().nonnegative(),
 	groups: z.array(WorkspaceUnreadGroupSchema),
 });
