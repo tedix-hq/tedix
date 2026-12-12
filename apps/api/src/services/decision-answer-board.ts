@@ -8,7 +8,10 @@ import {
 	getWorkItemBySourceIntentId,
 	updateWorkItemSpecification,
 } from "@tedix/db/queries/work-items/crud";
-import type { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import {
+	type getWorkInteraction,
+	PROVIDER_SPEND_NOTICE_SCHEMA,
+} from "@tedix/db/queries/work-items/interactions";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "../rpc/orpc";
 
@@ -68,6 +71,7 @@ export function answerSentence(subject: string, answer: BoardAnswer) {
 const SELF_CONTAINED_NOTICE_SCHEMAS = new Set([
 	CREDIT_NOTICE_CARD_SCHEMA,
 	CREDIT_BUDGET_ALERT_CARD_SCHEMA,
+	PROVIDER_SPEND_NOTICE_SCHEMA,
 ]);
 
 /**
@@ -86,7 +90,7 @@ export async function recordDecisionAnswerOnBoard(
 		request.targetType !== "user" ||
 		!personId ||
 		request.kind === "coordination" ||
-		// Tedix's own credit notices: "Got it" needs no Work, and a raise is
+		// Tedix's own spend and credit notices: "Got it" needs no Work, and a raise is
 		// already recorded on the card and the budget.
 		SELF_CONTAINED_NOTICE_SCHEMAS.has(String(request.metadata.schema))
 	)

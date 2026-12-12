@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 	health: vi.fn(),
 	freshness: vi.fn(),
 	notices: vi.fn(),
+	providerNotices: vi.fn(),
 }));
 vi.mock("@tedix/db/client", () => ({
 	createDbClient: (binding: unknown) => binding,
@@ -53,6 +54,9 @@ vi.mock("../lib/billing-metering-health", () => ({
 vi.mock("./credit-notice-delivery", () => ({
 	deliverCreditNotices: mocks.notices,
 }));
+vi.mock("./provider-spend-notices", () => ({
+	deliverProviderSpendNotices: mocks.providerNotices,
+}));
 import { runBillingAndGatewayCostTick } from "./billing-cron";
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -86,6 +90,7 @@ describe("billing tick outside managed settlement", () => {
 				periodsRenewed: 0,
 			});
 			expect(mocks.ingest).toHaveBeenCalledWith(env.DB, env);
+			expect(mocks.providerNotices).toHaveBeenCalledWith(env.DB);
 			expect(mocks.health).toHaveBeenCalledOnce();
 			expect(mocks.freshness).toHaveBeenCalledOnce();
 			for (const operation of [

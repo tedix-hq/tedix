@@ -259,7 +259,10 @@ export function CodingModelsApp() {
 		id: string | null;
 		open: boolean;
 		tab: DetailsTab;
-	}>({ id: null, open: false, tab: "overview" });
+	}>(() => {
+		const id = new URLSearchParams(globalThis.location?.search).get("provider");
+		return { id, open: Boolean(id), tab: id ? "usage" : "overview" };
+	});
 	const [limitFor, setLimitFor] = useState<{
 		id: string | null;
 		open: boolean;
@@ -881,7 +884,7 @@ export function CodingModelsApp() {
 				<ProviderHistory currentRevision={current?.revision ?? 0} />
 			</TabsContent>
 			<Sheet
-				open={details.open}
+				open={details.open && Boolean(detailsProvider)}
 				onOpenChange={(open) => setDetails((state) => ({ ...state, open }))}
 			>
 				<SheetContent size="2xl">

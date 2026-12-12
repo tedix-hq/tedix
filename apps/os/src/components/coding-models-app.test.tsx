@@ -29,6 +29,12 @@ const { CodingModelsApp } = await import("./coding-models-app");
 
 it("names the chat default and requires confirmation of every use before removal", async () => {
 	const providerId = "gateway/example";
+	const previousUrl = location.href;
+	history.replaceState(
+		null,
+		"",
+		"/account/settings/models?provider=gateway%2Fexample",
+	);
 	const modelRef = `${providerId}/openai/example-model`;
 	api.reads = {
 		"dispatcherHealth.getRunnerPolicy": {
@@ -148,6 +154,12 @@ it("names the chat default and requires confirmation of every use before removal
 			),
 		);
 		await vi.waitFor(() => {
+			expect(
+				element('[role="dialog"] [role="tab"][aria-selected="true"]', "Usage"),
+			).toBeDefined();
+		});
+		await click('[role="dialog"] button[aria-label="Close"]');
+		await vi.waitFor(() => {
 			const row = 'ul[aria-label="Providers, in the order they are tried"] li';
 			expect(element(`${row} time`)?.getAttribute("datetime")).toBe(
 				"2026-12-02T00:33:00.000Z",
@@ -181,6 +193,7 @@ it("names the chat default and requires confirmation of every use before removal
 		await act(async () => root.unmount());
 		client.clear();
 		host.remove();
+		history.replaceState(null, "", previousUrl);
 		vi.unstubAllGlobals();
 	}
 });

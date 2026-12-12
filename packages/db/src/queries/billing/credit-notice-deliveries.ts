@@ -146,6 +146,15 @@ export async function listCreditNoticeRecipients(
 	return groupAdminRecipients(rows).get(organizationId) ?? [];
 }
 
+/** Active owners and admins who can receive an Inbox card. */
+export async function listNoticeAdminUserIds(
+	db: DbQueryClient,
+	organizationId: string,
+): Promise<string[]> {
+	const rows = await adminMembersQuery(db, [organizationId]);
+	return [...new Set(rows.flatMap(({ userId }) => (userId ? [userId] : [])))];
+}
+
 export interface PlanCreditNoticeDeliveriesResult {
 	notices: number;
 	queued: number;

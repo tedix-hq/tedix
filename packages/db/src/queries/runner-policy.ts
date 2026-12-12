@@ -32,6 +32,21 @@ export async function listRunnerPolicyOrgs(db: DbQueryClient) {
 	return rows.map((row) => row.orgId);
 }
 
+/** The latest provider configuration of each organization with a saved policy. */
+export async function listCurrentProviderPolicies(db: DbQueryClient) {
+	if (coreStore(db) !== "postgres") return [];
+	const pg = db as unknown as PostgresJsDatabase;
+	return pg
+		.selectDistinctOn([revisions.organizationId], {
+			organizationId: revisions.organizationId,
+			providers: sql<
+				OrganizationRunnerPolicy["providers"]
+			>`${revisions.policy}->'providers'`.as("providers"),
+		})
+		.from(revisions)
+		.orderBy(desc(revisions.organizationId), desc(revisions.revision));
+}
+
 export function listRunnerPolicyRevisions(
 	db: DbQueryClient,
 	organizationId: string,

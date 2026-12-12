@@ -187,12 +187,19 @@ export interface CreateWorkInteractionParams {
 	metadata?: Record<string, JsonValue>;
 	now: string;
 }
+export const PROVIDER_SPEND_NOTICE_SCHEMA = "tedix.provider-spend-notice.v1";
+
 export async function createWorkInteraction(
 	db: DbQueryClient,
 	p: CreateWorkInteractionParams,
 ): Promise<WorkInteraction> {
 	const workInteractions = coreTable(db, d1WorkInteractions);
-	if (!p.workItemId && !p.caseId && !p.projectId)
+	const isOrganizationSpendNotice =
+		p.creator.type === "system" &&
+		p.kind === "question" &&
+		p.targetType === "user" &&
+		p.metadata?.schema === PROVIDER_SPEND_NOTICE_SCHEMA;
+	if (!p.workItemId && !p.caseId && !p.projectId && !isOrganizationSpendNotice)
 		throw new WorkControlError(
 			"NOT_FOUND",
 			"Interaction requires work, case, or project context",

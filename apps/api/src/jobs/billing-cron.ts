@@ -110,6 +110,19 @@ export async function runBillingAndGatewayCostTick(
 				exception: safeExceptionTopology(error),
 			});
 		}
+		try {
+			const { deliverProviderSpendNotices } =
+				await import("./provider-spend-notices");
+			await measurePhase("provider_spend_notices", () =>
+				deliverProviderSpendNotices(db),
+			);
+		} catch (error) {
+			console.warn({
+				component: "api.billing-cron",
+				event: "provider_spend_notices_failed",
+				exception: safeExceptionTopology(error),
+			});
+		}
 		if (settlementMode === "managed") {
 			const { resolveStripeEnvironment, getStripeEnvironmentConfig } =
 				await import("../lib/stripe-environment");
