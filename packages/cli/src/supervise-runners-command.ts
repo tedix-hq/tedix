@@ -1,0 +1,187 @@
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { laneProcessIdentity } from "./lane-process-recovery";
+import { configDir } from "./supervise-drivers";
+import {
+	dutyProblemText,
+	readAvailableDutyStatuses,
+} from "./supervise-duty-status";
+import {
+	RUNNER_RECORDS_DIR,
+	RUNNERS_FILE,
+	findRunnerDuty,
+	readRunnerDuties,
+	removeRunnerDuty,
+	runnerKey,
+	runnerLogPath,
+	setRunnerEnabled,
+} from "./supervise-runners";
+
+export type RunnerVerb = "disable" | "enable" | "remove" | "restart";
+
+function runnerChildPid(
+	env: NodeJS.ProcessEnv,
+	runner: ReturnType<typeof readRunnerDuties>[number],
+): number | null {
+	try {
+		const child = JSON.parse(
+			readFileSync(
+				join(
+					configDir(env),
+					...RUNNER_RECORDS_DIR,
+					`${runnerKey(runner)}.json`,
+				),
+				"utf8",
+			),
+		);
+		if (
+			Number.isSafeInteger(child.pid) &&
+			typeof child.identity === "string" &&
+			laneProcessIdentity(child.pid, runner.organization, homedir()) ===
+				child.identity
+		)
+			return child.pid;
+	} catch {
+		/* Not running under the supervisor. */
+	}
+	return null;
+}
+
+function renderTable(rows: string[][]): string {
+	const widths = rows[0]!.map((_, column) =>
+		Math.max(...rows.map((row) => row[column]!.length)),
+	);
+	return rows
+		.map((row) =>
+			row
+				.map((cell, column) => cell.padEnd(widths[column]!))
+				.join("  ")
+				.trimEnd(),
+		)
+		.join("\n");
+}
+
+/** `tedix supervise runners`: the configured runners and whether each runs. */
+export function listRunners(
+	env: NodeJS.ProcessEnv,
+	options: { json?: boolean; tty?: boolean } = {},
+): number {
+	let runners;
+	try {
+		runners = readRunnerDuties(env);
+	} catch (error) {
+		console.error(
+			`${join(configDir(env), RUNNERS_FILE)} could not be read: ${(error as Error).message}`,
+		);
+		return 1;
+	}
+	const duties = readAvailableDutyStatuses(env);
+	const dutiesById = new Map(duties.map((duty) => [duty.id, duty]));
+	const rows = runners.map((runner) => {
+		const key = runnerKey(runner);
+		const duty = dutiesById.get(key);
+		const pid = runnerChildPid(env, runner);
+		return {
+			runner: key,
+			executor: runner.executor,
+			organization: runner.organization,
+			workspace: runner.workspace,
+			...(runner.project ? { project: runner.project } : {}),
+			enabled: runner.enabled,
+			...(runner.runnerMenuOverride
+				? { runnerMenuSource: "machine override" }
+				: {}),
+			running: pid !== null,
+			pid,
+			log: runnerLogPath(env, runner),
+			...(duty?.lastProblem ? { problem: dutyProblemText(duty) } : {}),
+		};
+	});
+	const tty = options.tty ?? process.stdout.isTTY === true;
+	if (tty && !options.json) {
+		if (!rows.length) {
+			console.log(`No runners in ${join(configDir(env), RUNNERS_FILE)}.`);
+			return 0;
+		}
+		console.log(
+			renderTable([
+				["RUNNER", "EXECUTOR", "PROJECT", "STATE", "PID", "LOG", "PROBLEM"],
+				...rows.map((row) => [
+					row.runner,
+					row.executor,
+					row.project ?? "-",
+					row.running ? "running" : row.enabled ? "stopped" : "disabled",
+					row.pid === null ? "-" : String(row.pid),
+					row.log,
+					row.problem ?? "-",
+				]),
+			]),
+		);
+		return 0;
+	}
+	console.log(
+		JSON.stringify(
+			{
+				file: join(configDir(env), RUNNERS_FILE),
+				runners: rows,
+				duties,
+			},
+			null,
+			2,
+		),
+	);
+	return 0;
+}
+
+/**
+ * `tedix supervise runners disable|enable|remove|restart <key>`. The file is
+ * edited under its lock; the running supervisor reads it at each check and
+ * starts or stops that runner. Restart ends the runner process, and the
+ * supervisor starts it again.
+ */
+export function changeRunner(
+	env: NodeJS.ProcessEnv,
+	verb: RunnerVerb,
+	key: string,
+): number {
+	try {
+		const target = findRunnerDuty(readRunnerDuties(env), key);
+		if (!target) {
+			console.error(
+				`No runner "${key}" in ${join(configDir(env), RUNNERS_FILE)}. Run tedix supervise runners for the keys.`,
+			);
+			return 1;
+		}
+		const full = runnerKey(target);
+		if (verb === "restart") {
+			if (!target.enabled) {
+				console.error(
+					`Runner ${full} is disabled; run tedix supervise runners enable ${full} first.`,
+				);
+				return 1;
+			}
+			const pid = runnerChildPid(env, target);
+			if (pid === null) {
+				console.log(
+					`Runner ${full} is not running; the supervisor starts it at its next check.`,
+				);
+				return 0;
+			}
+			process.kill(pid, "SIGTERM");
+			console.log(
+				`Stopped runner ${full} (pid ${pid}); the supervisor starts it again at its next check.`,
+			);
+			return 0;
+		}
+		if (verb === "remove") removeRunnerDuty(env, full);
+		else setRunnerEnabled(env, full, verb === "enable");
+		console.log(
+			`Runner ${full} ${verb === "remove" ? "removed" : `${verb}d`}; the running supervisor applies it at its next check.`,
+		);
+		return 0;
+	} catch (error) {
+		console.error(`Runner ${verb} failed: ${(error as Error).message}`);
+		return 1;
+	}
+}

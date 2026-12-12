@@ -16,7 +16,7 @@ import { flowUsage } from "./flow";
 import { hooksUsage } from "./hooks/command";
 import { learnUsage } from "./learn-import";
 import { skillUsage } from "./skill";
-import { superviseUsage } from "./supervise";
+import { superviseUsage } from "./supervise-command";
 import { storageUsage } from "./storage";
 import { localInstallationUsage } from "./local-installation";
 import { observerUsage } from "./repository-observer";

@@ -1,0 +1,342 @@
+import { SUPERVISOR_RELOAD_EXIT_CODE } from "@tedix/api-contract/utils/desktop-shell";
+import { join } from "node:path";
+import { AGENT_IDENTITY_ENV } from "./shared";
+import { startRetention } from "./storage";
+import { migrateStorage } from "./storage-migrate";
+import { Supervisor, SUPERVISE_INTERVAL_MS, supervisorRead } from "./supervise";
+import { holdAwake } from "./supervise-awake";
+import {
+	codexDriver,
+	configDir,
+	LAUNCH_AGENT_LABEL,
+	pause,
+	supervisorLog,
+} from "./supervise-drivers";
+import {
+	acquireLock,
+	install,
+	RELOAD_LAUNCH_AGENT,
+	runLaunchAgentReload,
+	startLaunchAgentReload,
+	uninstall,
+} from "./supervise-launch-agent";
+import { parseLogsArgs, runLogs } from "./supervise-logs";
+import { MachineToolsDuty } from "./supervise-machine-tools";
+import { RunnerDuties, hasRetainedRunners } from "./supervise-runners";
+import {
+	changeRunner,
+	listRunners,
+	type RunnerVerb,
+} from "./supervise-runners-command";
+import {
+	LIVE_HEALTH_INTERVAL_MS,
+	SUPERVISOR_BEAT_INTERVAL_MS,
+} from "./supervisor-health";
+import { installNewerRelease } from "./update";
+
+/** How often the supervisor looks for a new stable CLI release. */
+const CLI_UPDATE_INTERVAL_MS = 60_000;
+
+export const superviseUsage = `Deliver late tedi auto replies and your undelivered Tedix OS answers to agent sessions (macOS and Linux)
+
+  tedix supervise             Check every 30 seconds until stopped
+  tedix supervise --once      Run one check and exit
+  tedix supervise install     Run it at login as a user LaunchAgent (macOS)
+  tedix supervise uninstall   Stop it and remove the LaunchAgent
+
+On a Mac with the Tedix app, the app runs tedix supervise itself while it is
+open and removes the LaunchAgent; install is for Macs without the app.
+  tedix supervise runners [--json]
+                              List the runners it keeps running (table in a terminal)
+  tedix supervise runners disable|enable|remove|restart <key>
+                              Change one runner; the supervisor applies it at its next check
+  tedix supervise activity [--json]
+                              Show today's live deployments and recent routing decisions
+
+A Codex session's await-input hook waits 90 seconds for a tedi auto reply. When
+one arrives later for a Codex chat still waiting on its question, the
+supervisor queues it with codex queue (an open window acts on it) or, with no
+window open, resumes the session headless with codex exec resume. It sends only
+tedi drafts the server marked for automatic delivery, once per question and at
+most three in a row, the same rules as the hooks. Claude Code sessions keep
+their own await-input wake; a draft that arrives after it stopped waiting is
+only logged.
+
+It also delivers your own Tedix OS answers that no hook delivered: a closed
+Claude Code session is resumed headless with claude -p --resume in its
+directory (a session open in a terminal never is; its hooks deliver there), a
+Codex session gets codex queue or codex exec resume. Devin uses devin -p -r
+and OpenCode uses opencode run --session, preserving the native session ID.
+Working sessions are left to their hooks. Missing or unavailable
+sessions leave the answer undelivered for its originating chat. The supervisor
+never creates a Work Item or chooses another chat; delegation remains explicit.
+Enable the optional Lead duty in ~/.tedix/supervisor-lead.json with document
+references and existing executor sessions in fallback order, including the T3 runner. It defaults to
+20 minutes; --once waits for a due pass. See the CLI guide for configuration.
+The supervisor also runs every runner listed in
+~/.tedix/supervisor-runners.json (written by tedix lane serve --install) as a
+child it restarts and stops; tedix supervise runners lists them.
+Requires decision capture for answer delivery. Log: ~/.tedix/supervisor.log.
+
+tedix supervise logs [--app] [--follow|-f] [-n <lines>]
+  Print the last lines (default 50) of ~/.tedix/supervisor.log, or of
+  supervisor.app.log (the Desktop app's output) with --app. --follow keeps
+  printing new lines and survives the file being rotated or not yet created.`;
+
+export async function runSuperviseCommand(args: string[]): Promise<number> {
+	const [first] = args;
+	if (first === "--help" || first === "-h") {
+		console.log(superviseUsage);
+		return 0;
+	}
+	const env = { ...process.env };
+	if (first === RELOAD_LAUNCH_AGENT)
+		return runLaunchAgentReload(args.slice(1), env);
+	if (first === "install" && args.length === 1) return install(env);
+	if (first === "uninstall" && args.length === 1) return uninstall();
+	if (first === "logs") {
+		const options = parseLogsArgs(args.slice(1));
+		if (typeof options === "string") {
+			console.error(`${options} Run tedix supervise --help.`);
+			return 1;
+		}
+		const controller = new AbortController();
+		process.once("SIGINT", () => controller.abort());
+		return runLogs(configDir(env), options, {
+			write: (text) => process.stdout.write(text),
+			error: (text) => console.error(text),
+			signal: controller.signal,
+		});
+	}
+	if (first === "runners") {
+		const rest = args.slice(1);
+		const json = rest.includes("--json");
+		const operands = rest.filter((arg) => arg !== "--json");
+		if (!operands.length) return listRunners(env, { json });
+		const [verb, key, ...extra] = operands;
+		if (
+			["disable", "enable", "remove", "restart"].includes(verb!) &&
+			key &&
+			!extra.length
+		)
+			return changeRunner(env, verb as RunnerVerb, key);
+		console.error(
+			"Usage: tedix supervise runners [--json] | disable|enable|remove|restart <key>",
+		);
+		return 1;
+	}
+	const once = first === "--once" && args.length === 1;
+	if (args.length && !once) {
+		console.error(
+			`Unknown supervise arguments "${args.join(" ")}". Run tedix supervise --help.`,
+		);
+		return 1;
+	}
+	// Questions belong to the signed-in user, never an exported agent identity.
+	for (const key of AGENT_IDENTITY_ENV) {
+		delete env[key];
+		delete process.env[key];
+	}
+	const release = acquireLock(env);
+	if (!release) {
+		console.error("Another tedix supervise is already running.");
+		return once ? 0 : 1;
+	}
+	// A runner may have outlived the previous supervisor and still use these folders.
+	if (!once && !hasRetainedRunners(env))
+		migrateStorage({
+			env,
+			say: (line) => console.log(`tedix supervise: storage: ${line}`),
+		});
+	const runners = once ? undefined : new RunnerDuties({ env });
+	const machineTools = once ? undefined : new MachineToolsDuty({ env });
+	const supervisor = new Supervisor({
+		env,
+		read: supervisorRead,
+		codex: codexDriver(env),
+	});
+	try {
+		if (once) {
+			const delivered = await supervisor.tick(true);
+			const { checked, failed } = supervisor.lastPass;
+			console.log(
+				`Checked ${checked} waiting question${checked === 1 ? "" : "s"} (${failed} failed); ${delivered} draft${delivered === 1 ? "" : "s"} delivered. Log: ${join(configDir(env), "supervisor.log")}`,
+			);
+			return supervisor.leadFailed ? 1 : 0;
+		}
+		supervisorLog(env, `supervisor started (pid ${process.pid})`);
+		const releaseAwake = holdAwake((message) => supervisorLog(env, message));
+		let stopped = false;
+		let reloadPending = false;
+		let reloading = false;
+		let exitCode = 0;
+		// Started by the Tedix app: stop when the app is gone, also after a crash.
+		const parent = Number(env.TEDIX_SUPERVISOR_PARENT);
+		delete env.TEDIX_SUPERVISOR_PARENT;
+		const appStarted = Number.isSafeInteger(parent) && parent > 1;
+		const orphaned = () => appStarted && process.ppid !== parent;
+		const tryReload = () => {
+			// Machine tools exit onto the new binary only after their calls finish.
+			if (stopped || reloading || machineTools?.isRunning()) return;
+			if (appStarted) {
+				// The app starts the supervisor again on the new binary, which
+				// adopts the runners; until then they keep running.
+				supervisorLog(
+					env,
+					"update: stopping so the Tedix app starts the supervisor on the new CLI; runners keep running",
+				);
+				reloading = true;
+				exitCode = SUPERVISOR_RELOAD_EXIT_CODE;
+				stop();
+				return;
+			}
+			reloading = startLaunchAgentReload(env, () => {
+				reloading = false;
+			});
+			if (!reloading) reloadPending = false;
+		};
+		// Runners are checked on their own clock: a slow question or lead pass
+		// must not delay restarting a hung runner.
+		let policyRefresh: Promise<void> | undefined;
+		const checkRunners = () => {
+			try {
+				policyRefresh ??= runners
+					?.refreshPolicies()
+					.catch((error) =>
+						supervisorLog(
+							env,
+							`runners: policy refresh failed: ${String(error).slice(0, 200)}`,
+						),
+					)
+					.then(() => {
+						if (!stopped) runners.tick();
+					})
+					.finally(() => {
+						policyRefresh = undefined;
+					})
+					.catch((error) =>
+						supervisorLog(
+							env,
+							`runners: tick failed: ${String(error).slice(0, 200)}`,
+						),
+					);
+				if (reloadPending) tryReload();
+				else machineTools?.tick();
+			} catch (error) {
+				supervisorLog(
+					env,
+					`runners: tick failed: ${(error as Error).message?.slice(0, 200)}`,
+				);
+			}
+		};
+		checkRunners();
+		const runnerTimer = setInterval(checkRunners, SUPERVISE_INTERVAL_MS);
+		const healthTimer = setInterval(
+			() => supervisor.refreshHealth(true),
+			LIVE_HEALTH_INTERVAL_MS,
+		);
+		const stopRetention = startRetention(env, SUPERVISE_INTERVAL_MS);
+		const stopUpdates = startCliUpdates(env, () => {
+			if (env.XPC_SERVICE_NAME !== LAUNCH_AGENT_LABEL && !appStarted) return;
+			reloadPending = true;
+			tryReload();
+		});
+		const beatTimer = setInterval(
+			() => void supervisor.beat(),
+			SUPERVISOR_BEAT_INTERVAL_MS,
+		);
+		void supervisor.beat();
+		// The runners stop at once, not after a slow question pass ends: the
+		// Tedix app waits for this process when it quits.
+		let halt = () => {};
+		const halted = new Promise<void>((resolve) => {
+			halt = resolve;
+		});
+		const stop = () => {
+			if (stopped) return;
+			stopped = true;
+			clearInterval(runnerTimer);
+			clearInterval(healthTimer);
+			stopRetention();
+			stopUpdates();
+			// Detached runners survive bootout and the replacement adopts them.
+			if (!reloading) runners?.stop();
+			machineTools?.stop();
+			halt();
+		};
+		process.once("SIGTERM", stop);
+		process.once("SIGINT", stop);
+		while (!stopped) {
+			// A question pass can take minutes; a stop does not wait for it.
+			await Promise.race([supervisor.tick(), halted]);
+			for (
+				let waited = 0;
+				waited < SUPERVISE_INTERVAL_MS && !stopped;
+				waited += 1000
+			) {
+				if (orphaned()) {
+					supervisorLog(
+						env,
+						"the Tedix app that started this supervisor is gone",
+					);
+					stop();
+					break;
+				}
+				await pause(1000);
+			}
+		}
+		clearInterval(beatTimer);
+		releaseAwake();
+		supervisorLog(env, "supervisor stopped");
+		// A pass still in progress would keep this process alive until it
+		// ends, and whoever asked it to stop is waiting.
+		release();
+		process.exit(exitCode);
+	} finally {
+		release();
+	}
+}
+
+/**
+ * Install each new stable CLI release in the background, so runner machines
+ * need no `tedix update` by hand. A runner restarts onto the newer binary
+ * after its current pass, and its running tasks continue under the new
+ * runner. A launchd supervisor also reloads onto the new binary, and one the
+ * Tedix app started exits for the app to start it again.
+ * Set TEDIX_AUTO_UPDATE=0 to turn this off.
+ */
+function startCliUpdates(
+	env: NodeJS.ProcessEnv,
+	installed: () => void,
+): () => void {
+	if (env.TEDIX_AUTO_UPDATE === "0") return () => {};
+	let running = false;
+	let lastSkip = "";
+	const check = async () => {
+		if (running) return;
+		running = true;
+		try {
+			const result = await installNewerRelease();
+			if (result.outcome === "installed") {
+				supervisorLog(
+					env,
+					`update: installed Tedix CLI ${result.version} (was ${result.previous}); runners restart onto it after their current pass`,
+				);
+				installed();
+			} else if (result.outcome === "skipped" && result.reason !== lastSkip) {
+				lastSkip = result.reason;
+				supervisorLog(env, `update: automatic updates off: ${result.reason}`);
+			}
+		} catch (error) {
+			supervisorLog(
+				env,
+				`update: check failed: ${String((error as Error).message ?? error).slice(0, 200)}`,
+			);
+		} finally {
+			running = false;
+		}
+	};
+	const timer = setInterval(() => void check(), CLI_UPDATE_INTERVAL_MS);
+	void check();
+	return () => clearInterval(timer);
+}

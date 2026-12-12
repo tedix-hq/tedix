@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { beginFileLock } from "./local-file-lock";
 import { buildStatusReport, renderStatusReport } from "./status";
-import { listRunners } from "./supervise";
+import { listRunners } from "./supervise-runners-command";
 import { readDutyStatuses } from "./supervise-duty-status";
 import {
 	hasRetainedRunners,

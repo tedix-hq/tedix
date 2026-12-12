@@ -1,0 +1,209 @@
+import { DISPATCHER_HEALTH_REPORT_INTERVAL_MS } from "@tedix/api-contract/schemas/dispatcher-health";
+import {
+	collectDispatcherHealth,
+	collectSupervisorBeats,
+	type LocalDispatcherHealth,
+} from "./dispatcher-health";
+import { machineAdmission } from "./lane-machine-admission";
+import { reportedMachineToolsIdentity } from "./lane-machine-tools";
+import { retryRead } from "./read-retry";
+import type { SuperviseDeps } from "./supervise";
+import { configDir } from "./supervise-drivers";
+
+export const LIVE_HEALTH_INTERVAL_MS = 4_000;
+const LIVE_MEMORY_INTERVAL_MS = 20_000;
+/** The supervisor's own beat; Tedix OS shows it down after 45 s of silence. */
+export const SUPERVISOR_BEAT_INTERVAL_MS = 20_000;
+/** Each report's retries share this; the first attempt gets DETAIL_TIMEOUT_MS. */
+const HEALTH_REPORT_BUDGET_MS = 45_000;
+const DETAIL_TIMEOUT_MS = 15_000;
+
+export interface SupervisorHealthState {
+	deps: Pick<SuperviseDeps, "env" | "read" | "now" | "sleep">;
+	now: () => number;
+	log: (line: string) => void;
+	healthReportedAt: number;
+	healthPass: Promise<void> | undefined;
+	fullHealth: Map<string, LocalDispatcherHealth>;
+	reportedHealth: Map<string, { fingerprint: string; at: number }>;
+	beating: boolean;
+}
+
+export function refreshHealth(
+	state: SupervisorHealthState,
+	live = false,
+): void {
+	const now = state.now();
+	const full =
+		now - state.healthReportedAt >= DISPATCHER_HEALTH_REPORT_INTERVAL_MS;
+	if (state.healthPass || (!full && !live)) return;
+	const reports = collectDispatcherHealth(
+		state.deps.env,
+		now,
+		reportedMachineToolsIdentity(state.deps.env, now),
+		full ? undefined : state.fullHealth,
+	);
+	if (full) {
+		state.healthReportedAt = now;
+		state.fullHealth = new Map(reports.map((report) => [report.lane, report]));
+	}
+	// Sample the same machine-wide gate as admission. Send one copy per organization.
+	const machines = new Set<string>();
+	let admission: NonNullable<LocalDispatcherHealth["duty"]>["admission"];
+	if (
+		live &&
+		reports.some((report) => report.running && report.duty?.kind === "service")
+	) {
+		try {
+			const status = machineAdmission({
+				configRoot: configDir(state.deps.env),
+			}).status();
+			admission = {
+				availableMemoryBytes: status.availableMemoryBytes,
+				minAvailableMemoryBytes: status.minAvailableMemoryBytes,
+				holdReason:
+					status.availableMemoryBytes === undefined
+						? "Machine admission could not read its state"
+						: status.holdReason,
+			};
+		} catch {
+			admission = {
+				holdReason: "Machine admission could not read its state",
+			};
+		}
+	}
+	const changed = reports.flatMap((report) => {
+		const key = `${report.organization}\0${report.workspace}\0${report.lane}`;
+		const scope = `${report.organization}\0${report.workspace}`;
+		const duty = report.duty;
+		if (
+			admission &&
+			report.running &&
+			duty?.kind === "service" &&
+			!machines.has(scope)
+		) {
+			machines.add(scope);
+			duty.admission = admission;
+		}
+		const fingerprint = JSON.stringify([
+			report.running,
+			duty?.state,
+			duty?.appliedRoutingRevision,
+			duty?.lastProblem,
+			duty?.recentRestarts,
+			duty?.dispatcherHoldReason?.replace(/\d+(?:\.\d+)?/g, "#"),
+			duty?.admission?.holdReason?.replace(/\d+(?:\.\d+)?/g, "#"),
+			duty?.admission?.minAvailableMemoryBytes,
+			duty?.providerPauses,
+			duty?.providers?.map((row) => [
+				row.id,
+				row.connected,
+				row.allowanceLeftPercent,
+				row.resetsAt,
+				row.backoffUntil,
+				row.backoffKind,
+				row.recentFailures,
+			]),
+		]);
+		const previous = state.reportedHealth.get(key);
+		if (
+			!full &&
+			previous?.fingerprint === fingerprint &&
+			(!duty?.admission || now - previous.at < LIVE_MEMORY_INTERVAL_MS)
+		)
+			return [];
+		return [{ report, key, fingerprint, at: now }];
+	});
+	state.healthPass = reportHealth(state, changed).finally(() => {
+		state.healthPass = undefined;
+	});
+}
+
+/**
+ * One report at a time, off the tick: concurrent CLI children pushed each
+ * other past the read deadline, and a slow report must not hold up answers.
+ */
+async function reportHealth(
+	state: SupervisorHealthState,
+	reports: {
+		report: LocalDispatcherHealth;
+		key: string;
+		fingerprint: string;
+		at: number;
+	}[],
+): Promise<void> {
+	const clock = state.deps.now ?? (() => performance.now());
+	for (const {
+		report: { workspace, organization, ...report },
+		key,
+		fingerprint,
+		at,
+	} of reports) {
+		const started = clock();
+		let attempts = 0;
+		try {
+			await retryRead(
+				(timeoutMs) => {
+					attempts++;
+					return state.deps.read(
+						[
+							"--workspace",
+							workspace,
+							"--organization",
+							organization,
+							"work",
+							"dispatcher-health-record",
+							"--input",
+							JSON.stringify(report),
+						],
+						timeoutMs,
+					);
+				},
+				{
+					operation: "dispatcher-health-record",
+					budgetMs: HEALTH_REPORT_BUDGET_MS,
+					attemptMs: DETAIL_TIMEOUT_MS,
+					log: () => {},
+					wait: state.deps.sleep,
+				},
+			);
+			state.reportedHealth.set(key, { fingerprint, at });
+		} catch (error) {
+			state.log(
+				`dispatcher ${report.executor} health report failed after ${Math.round(clock() - started)} ms and ${attempts} attempt${attempts === 1 ? "" : "s"}: ${(error as Error).message?.slice(0, 200)}`,
+			);
+		}
+	}
+}
+
+/** One quick report per organization; a miss is simply the next beat. */
+export async function beat(state: SupervisorHealthState): Promise<void> {
+	if (state.beating) return;
+	state.beating = true;
+	try {
+		for (const { workspace, organization, ...report } of collectSupervisorBeats(
+			state.deps.env,
+			state.now(),
+		)) {
+			try {
+				await state.deps.read(
+					[
+						"--workspace",
+						workspace,
+						"--organization",
+						organization,
+						"work",
+						"dispatcher-health-record",
+						"--input",
+						JSON.stringify(report),
+					],
+					DETAIL_TIMEOUT_MS,
+				);
+			} catch {
+				// Silence is the signal; the log already records report failures.
+			}
+		}
+	} finally {
+		state.beating = false;
+	}
+}

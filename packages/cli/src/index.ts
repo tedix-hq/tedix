@@ -273,7 +273,7 @@ async function main() {
 		return;
 	}
 	if (localCommand === "supervise" && !supervisorActivity) {
-		const { runSuperviseCommand } = await import("./supervise");
+		const { runSuperviseCommand } = await import("./supervise-command");
 		process.exitCode = await runSuperviseCommand(argv.slice(1));
 		return;
 	}
