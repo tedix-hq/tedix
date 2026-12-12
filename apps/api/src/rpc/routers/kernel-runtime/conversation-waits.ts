@@ -2,6 +2,7 @@ import {
 	getProviderEventSubscription,
 	listConversationWakeSubscriptions,
 } from "@tedix/db/queries/provider-events";
+import { wakeOnceCheckInAt } from "../../../services/provider-events/check-in";
 import { disableSubscription } from "../../../services/provider-events/subscriptions";
 import { ensureHomeConversationAccess } from "../kernel/run-store";
 import { resolveOrganizationId } from "../kernel/runtime-shared";
@@ -17,12 +18,24 @@ export const listConversationWaitsRoute = authed.listConversationWaits
 			organizationId,
 			required: "read",
 		});
+		const rows = await listConversationWakeSubscriptions(
+			context.db,
+			organizationId,
+			input.conversationId,
+		);
 		return {
-			waits: await listConversationWakeSubscriptions(
-				context.db,
-				organizationId,
-				input.conversationId,
-			),
+			waits: rows.map((row) => {
+				const at = wakeOnceCheckInAt(row);
+				return {
+					id: row.id,
+					tediId: row.tediId,
+					providerId: row.providerId,
+					eventName: row.eventName,
+					appName: row.appName,
+					createdAt: row.createdAt,
+					checkInAt: at === null ? null : new Date(at).toISOString(),
+				};
+			}),
 		};
 	});
 

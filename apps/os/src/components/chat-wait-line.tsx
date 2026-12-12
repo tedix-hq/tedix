@@ -7,6 +7,7 @@ import {
 	homeConversationWaitsQueryOptions,
 	osQuery,
 } from "@/lib/os-query-options";
+import { formatDateTime } from "@/lib/time";
 import { useTediNames } from "@/lib/use-tedi-names";
 import type { HomeConversationWait } from "@tedix/api-contract/schemas/kernel-runtime";
 
@@ -15,7 +16,14 @@ export function conversationWaitText(
 	wait: HomeConversationWait,
 	tediName: string | undefined,
 ): string {
-	return `${tediName ?? "A tedi"} is waiting for ${wait.appName ?? wait.providerId} to report back`;
+	const waiting = `${tediName ?? "A tedi"} is waiting for ${wait.appName ?? wait.providerId} to report back`;
+	if (!wait.checkInAt) return waiting;
+	const time = formatDateTime(new Date(wait.checkInAt), {
+		hour: "2-digit",
+		minute: "2-digit",
+		hourCycle: "h23",
+	});
+	return `${waiting}. Checks in at ${time} if nothing arrives`;
 }
 
 /**
@@ -67,7 +75,12 @@ export function ConversationWaitLines({
 					role="status"
 					className="flex min-w-0 items-center gap-2"
 				>
-					<Text as="span" role="label" tone="secondary" className="truncate">
+					<Text
+						as="span"
+						role="label"
+						tone="secondary"
+						className="min-w-0 break-words"
+					>
 						{conversationWaitText(wait, tediNames[wait.tediId])}
 					</Text>
 					<Button

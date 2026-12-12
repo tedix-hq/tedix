@@ -10,6 +10,7 @@ import {
 	addProviderEventDelivery,
 	claimProviderEventDelivery,
 	listPendingProviderEventDeliveries,
+	listSentProviderEventDeliveries,
 	settleProviderEventDelivery,
 	reclaimProviderEventAdmission,
 	settleProviderEventAdmission,
@@ -727,6 +728,35 @@ describe("connection disconnect revocation", () => {
 			(await getProviderEventSubscription(db, "org-a", "tenant"))?.status,
 		).toBe("active");
 	});
+	it("reads only sent receipts for the requested organization and delivery IDs", async () => {
+		const db = fixture();
+		const sentAt = "2026-01-01T01:00:00.000Z";
+		for (const [id, organizationId, status] of [
+			["check-in", "org-a", "sent"],
+			["retrying", "org-a", "pending"],
+			["discarded", "org-a", "discarded"],
+			["incoming-event", "org-a", "sent"],
+			["other-org", "org-b", "sent"],
+		] as const) {
+			await addProviderEventDelivery(db, {
+				id,
+				subscriptionId: "trigger",
+				organizationId,
+				status,
+				createdAt: "2026-01-01T00:59:00.000Z",
+				sentAt: status === "sent" ? sentAt : null,
+				payload: { notice: "Internal content" },
+			});
+		}
+		expect(
+			await listSentProviderEventDeliveries(db, "org-a", [
+				"check-in",
+				"retrying",
+				"discarded",
+				"other-org",
+			]),
+		).toEqual([{ subscriptionId: "trigger", sentAt }]);
+	});
 	it("lists only the conversation's active wake triggers, naming the org's own app", async () => {
 		const db = fixture(
 			"CREATE TABLE apps(id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,name TEXT NOT NULL);INSERT INTO apps VALUES('app-a','org-a','Fictional Coder'),('app-b','org-b','Other');",
@@ -762,6 +792,11 @@ describe("connection disconnect revocation", () => {
 				eventName: "thread.run_settled",
 				appName: null,
 				createdAt: "2026-01-01",
+				adapter: "mcp_events",
+				deliveryMode: "push",
+				wakeConversationId: "home:c",
+				wakeOnce: false,
+				lastDispatchAt: null,
 			},
 			{
 				id: "mine",
@@ -770,6 +805,11 @@ describe("connection disconnect revocation", () => {
 				eventName: "thread.run_settled",
 				appName: "Fictional Coder",
 				createdAt: "2026-01-01",
+				adapter: "mcp_events",
+				deliveryMode: "push",
+				wakeConversationId: "home:c",
+				wakeOnce: false,
+				lastDispatchAt: null,
 			},
 		]);
 	});

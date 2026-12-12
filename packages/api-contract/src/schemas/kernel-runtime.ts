@@ -612,6 +612,7 @@ export const HomeConversationWaitSchema = z.object({
 	appName: z.string().nullable(),
 	eventName: z.string(),
 	createdAt: z.string(),
+	checkInAt: z.iso.datetime().nullable().optional(),
 });
 export type HomeConversationWait = z.infer<typeof HomeConversationWaitSchema>;
 

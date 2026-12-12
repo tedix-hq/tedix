@@ -66,7 +66,17 @@ const events = {
 type EventKind = keyof typeof events;
 
 type KindFilter = "all" | keyof typeof kinds;
-type StatusFilter = "all" | "scheduled" | "paused";
+const scheduleStatuses = {
+	scheduled: "Scheduled",
+	paused: "Paused",
+	finished: "Finished",
+} as const;
+type StatusFilter = "all" | keyof typeof scheduleStatuses;
+
+function scheduleStatus(row: OsScheduleRow): keyof typeof scheduleStatuses {
+	if (row.enabled) return "scheduled";
+	return row.kind === "event" && row.checkInWakeAt ? "finished" : "paused";
+}
 
 function rowKey(row: OsScheduleRow) {
 	if (row.kind === "app") return `${row.kind}:${row.gadgetId}:${row.id}`;
@@ -161,8 +171,7 @@ export function SchedulesApp() {
 	const items = loaded.filter(
 		(row) =>
 			(kindFilter === "all" || row.kind === kindFilter) &&
-			(statusFilter === "all" ||
-				row.enabled === (statusFilter === "scheduled")),
+			(statusFilter === "all" || scheduleStatus(row) === statusFilter),
 	);
 	const filtered = kindFilter !== "all" || statusFilter !== "all";
 	const warnings = new Set(list.data?.pages.flatMap((page) => page.warnings));
@@ -221,8 +230,9 @@ export function SchedulesApp() {
 						onValueChange={setStatusFilter}
 						options={[
 							{ value: "all", label: "Any status" },
-							{ value: "scheduled", label: "Scheduled" },
-							{ value: "paused", label: "Paused" },
+							{ value: "scheduled", label: scheduleStatuses.scheduled },
+							{ value: "paused", label: scheduleStatuses.paused },
+							{ value: "finished", label: scheduleStatuses.finished },
 						]}
 					/>
 				</div>
@@ -277,6 +287,15 @@ export function SchedulesApp() {
 													: row.source}
 											</Text>
 										) : null}
+										{row.kind === "event" && row.checkInWakeAt ? (
+											<Text as="p" tone="secondary">
+												History · Check-in wake ·{" "}
+												{formatDateTime(new Date(row.checkInWakeAt), {
+													dateStyle: "medium",
+													timeStyle: "short",
+												})}
+											</Text>
+										) : null}
 									</TableCell>
 									<TableCell>{kinds[row.kind]}</TableCell>
 									<TableCell>
@@ -292,7 +311,7 @@ export function SchedulesApp() {
 												})
 											: "—"}
 									</TableCell>
-									<TableCell>{row.enabled ? "Scheduled" : "Paused"}</TableCell>
+									<TableCell>{scheduleStatuses[scheduleStatus(row)]}</TableCell>
 									<TableCell>
 										{row.canManage ? (
 											<div className="flex flex-wrap gap-2">

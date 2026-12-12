@@ -30,6 +30,7 @@ export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
 		kind: z.literal("event"),
 		tediId: z.uuid(),
 		filter: z.string(),
+		checkInWakeAt: z.iso.datetime().optional(),
 	}),
 	z.strictObject({
 		...scheduleRow,

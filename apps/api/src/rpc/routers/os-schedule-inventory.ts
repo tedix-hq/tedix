@@ -7,7 +7,10 @@ import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
 import { listTriggeredRuntimeApps } from "@tedix/db/queries/os-workspaces/gadgets";
 import { listOsWorkspaces } from "@tedix/db/queries/os-workspaces/workspaces";
-import { listProviderEventSubscriptions } from "@tedix/db/queries/provider-events";
+import {
+	listProviderEventSubscriptions,
+	listSentProviderEventDeliveries,
+} from "@tedix/db/queries/provider-events";
 import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules";
 import {
 	getTediByIdForOrganization,
@@ -17,6 +20,10 @@ import type { Tedi } from "@tedix/db/schema/tedis";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { excludedAgentReviewProjectId } from "../../services/agent-review-access";
 import { triggersOf } from "../../services/os-app-triggers";
+import {
+	checkInDeliveryId,
+	hasWakeOnceCheckIn,
+} from "../../services/provider-events/check-in";
 import { requireWorkspaceCollaboratorAccess } from "../../services/os-workspace-collaborators";
 import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
 import { type PersonChatsRuntime } from "../../services/workspace-recent-chats";
@@ -144,7 +151,7 @@ const EVENT_NAMES: Record<string, string> = {
 	mcp_events: "App event",
 };
 
-/** Active provider event triggers of one tedi, shown with what they watch. */
+/** Provider event triggers of one tedi, including completed check-in wakes. */
 async function readTediEventTriggers(
 	context: BaseContext,
 	tedi: Tedi,
@@ -156,8 +163,19 @@ async function readTediEventTriggers(
 		tedi.organizationId,
 		{ tediId: tedi.id },
 	);
+	const deliveryIds = await Promise.all(
+		rows.filter(hasWakeOnceCheckIn).map(checkInDeliveryId),
+	);
+	const wakes = await listSentProviderEventDeliveries(
+		context.db,
+		tedi.organizationId,
+		deliveryIds,
+	);
+	const sentAtByTrigger = new Map(
+		wakes.map((wake) => [wake.subscriptionId, wake.sentAt]),
+	);
 	return rows
-		.filter((row) => row.status !== "disabled")
+		.filter((row) => row.status !== "disabled" || sentAtByTrigger.has(row.id))
 		.map((row) => ({
 			kind: "event",
 			id: row.id,
@@ -165,6 +183,7 @@ async function readTediEventTriggers(
 			name: EVENT_NAMES[row.adapter] ?? row.adapter,
 			source: tedi.displayName ?? tedi.name,
 			filter: row.resourceKey,
+			checkInWakeAt: sentAtByTrigger.get(row.id) ?? undefined,
 			enabled: row.status === "active",
 			cron: null,
 			nextRunAt: null,

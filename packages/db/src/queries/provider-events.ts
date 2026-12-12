@@ -113,6 +113,11 @@ export async function listConversationWakeSubscriptions(
 			eventName: subscriptions.resourceKey,
 			appName: apps.name,
 			createdAt: subscriptions.createdAt,
+			adapter: subscriptions.adapter,
+			deliveryMode: subscriptions.deliveryMode,
+			wakeConversationId: subscriptions.wakeConversationId,
+			wakeOnce: subscriptions.wakeOnce,
+			lastDispatchAt: subscriptions.lastDispatchAt,
 		})
 		.from(subscriptions)
 		.leftJoin(
@@ -314,6 +319,37 @@ export async function settleProviderEventAdmission(
 		).length > 0
 	);
 }
+/** Read sent receipts by their outbox IDs, without exposing event payloads. */
+export async function listSentProviderEventDeliveries(
+	db: DbQueryClient,
+	organizationId: string,
+	deliveryIds: readonly string[],
+) {
+	const pages = await Promise.all(
+		chunkForBoundParams([...deliveryIds], 50).map((ids) =>
+			db
+				.select({
+					subscriptionId: deliveries.subscriptionId,
+					sentAt: deliveries.sentAt,
+					status: deliveries.status,
+				})
+				.from(deliveries)
+				.where(
+					and(
+						eq(deliveries.organizationId, organizationId),
+						inArray(deliveries.id, ids),
+					),
+				),
+		),
+	);
+	// Filtering on status in SQL can choose the status index over bounded ID seeks.
+	return pages
+		.flat()
+		.flatMap(({ subscriptionId, sentAt, status }) =>
+			status === "sent" && sentAt ? [{ subscriptionId, sentAt }] : [],
+		);
+}
+
 export async function listPendingProviderEventDeliveries(
 	db: DbQueryClient,
 	now: string,
