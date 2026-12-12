@@ -14,7 +14,6 @@
 import {
 	type WorkspaceChangeEvent,
 	type WorkspaceChangeInput,
-	type WorkspaceChangeSummary,
 	organizationFeedScope,
 } from "@tedix/api-contract/schemas/workspace-feed";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
@@ -36,21 +35,6 @@ export function outputFeedScope(
 	output: Pick<OsOutputRow, "organizationId" | "workspaceId">,
 ): string {
 	return output.workspaceId ?? organizationFeedScope(output.organizationId);
-}
-
-/**
- * Collect the human-readable strings of a body, bounded, for the search
- * index. Works on every output kind without knowing its block grammar.
- */
-export function excerptFromContent(content: string | null | undefined): string {
-	if (!content) return "";
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(content);
-	} catch {
-		return "";
-	}
-	return excerptFromValue(parsed);
 }
 
 /** Reuse the writer's validated JSON; bound both traversal and string work. */
@@ -95,43 +79,6 @@ export function excerptFromValue(parsed: unknown): string {
 	};
 	visit(parsed, 0);
 	return parts.join(" ").slice(0, WORKSPACE_CHANGE_EXCERPT_MAX);
-}
-
-/** The change an output revision write produces. */
-export function outputRevisionChange(
-	output: OsOutputRow,
-	revision: Omit<OsOutputRevisionRow, "content"> & { content?: string },
-	options: { workItemIds?: string[]; continuesBurst?: boolean } = {},
-): WorkspaceChangeInput {
-	const summary: WorkspaceChangeSummary = {
-		title: output.title,
-		outputKind: output.kind,
-		status: output.status,
-		note: revision.note ?? null,
-		continuesBurst: options.continuesBurst,
-		createdBy: { kind: output.createdByKind, id: output.createdById },
-		createdAt: output.createdAt,
-		skillRunId: revision.skillRunId ?? null,
-		skillId: revision.skillId ?? null,
-		accessEnvelope: revision.accessEnvelope ?? null,
-		contentSha256: revision.contentSha256 ?? null,
-		contentBytes: revision.contentBytes ?? null,
-		bodyR2Key: revision.bodyR2Key ?? null,
-		...(options.workItemIds ? { workItemIds: options.workItemIds } : {}),
-	};
-	const excerpt = excerptFromContent(revision.content);
-	if (excerpt) summary.excerpt = excerpt;
-	return {
-		workspaceId: outputFeedScope(output),
-		organizationId: output.organizationId,
-		kind: "output",
-		id: output.id,
-		revision: revision.revision,
-		actor: { kind: revision.createdByKind, id: revision.createdById },
-		changeRecordId: revision.id,
-		at: revision.createdAt,
-		summary,
-	};
 }
 
 /** The change a rename, move, archive or restore produces: same revision, new metadata. */

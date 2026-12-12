@@ -27,18 +27,3 @@ export function delegationCapacity(
 		limit: card.delegationConcurrency ?? DEFAULT_DELEGATION_CONCURRENCY,
 	};
 }
-
-export function mentionsLabel(content: string, label: string): boolean {
-	const words = ` ${content.toLocaleLowerCase()} `;
-	const needle = label.trim().toLocaleLowerCase();
-	if (needle.length < 3) return false;
-	for (let from = 0; ;) {
-		const index = words.indexOf(needle, from);
-		if (index < 0) return false;
-		const before = words[index - 1] ?? " ";
-		const after = words[index + needle.length] ?? " ";
-		if (!/[\p{L}\p{N}_-]/u.test(before) && !/[\p{L}\p{N}_-]/u.test(after))
-			return true;
-		from = index + needle.length;
-	}
-}

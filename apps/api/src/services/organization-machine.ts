@@ -9,7 +9,6 @@ import type {
 	OrganizationMachineCall,
 	OrganizationMachineRuntime,
 	OrganizationMachineSnapshot,
-	OrganizationWorkstationLeasePayload,
 } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import {
 	createMachineToolCall,
@@ -125,15 +124,4 @@ export async function restoreOrganizationMachineState(
 	if ("refused" in result)
 		throw createError(ErrorCodes.BAD_REQUEST, result.refused);
 	return result;
-}
-
-/** Record a workstation lease's payload in the pilot organization's store. */
-export async function recordWorkstationLeasePayload(
-	bindings: object,
-	orgId: string,
-	lease: OrganizationWorkstationLeasePayload,
-) {
-	const pilot = organizationMachinePilot(bindings, orgId);
-	if (!pilot) return { stored: false };
-	return pilot.organizationWorkstationLeasePayloadPut({ orgId, ...lease });
 }

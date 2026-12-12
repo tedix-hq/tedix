@@ -142,7 +142,6 @@ vi.mock("@tedix/db/queries/model-catalog", async () => {
 vi.mock("./context-assembly", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./context-assembly")>()),
 	assembleHomeContext: vi.fn(),
-	readKernelContextApps: vi.fn(async () => []),
 }));
 vi.mock("./route-planner", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./route-planner")>()),

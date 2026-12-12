@@ -116,16 +116,6 @@ export interface GraphWriter {
 	): Promise<void>;
 }
 
-export type SyncEventResult =
-	| { event: SyncEvent; success: true }
-	| { event: SyncEvent; success: false; error: unknown };
-
-export type SyncBatchResult = {
-	processed: number;
-	errors: number;
-	results: SyncEventResult[];
-};
-
 function assertCanonicalEnvelope(event: SyncEvent): void {
 	if (typeof event.id !== "string" || event.id.length === 0) {
 		throw new Error("Graph projection event is missing its canonical identity");
@@ -394,38 +384,6 @@ export async function processProjectionBatch(
 	for (const event of phases.node_delete) {
 		await processSyncEvent(event, writer);
 	}
-}
-
-/**
- * Process one canonical outbox batch. Events are processed sequentially to
- * preserve D1 sequence order. Callers choose whether to stop at the first error.
- */
-export async function processSyncBatch(
-	events: SyncEvent[],
-	writer: GraphWriter,
-	options?: {
-		onError?: (event: SyncEvent, error: unknown) => void;
-		stopOnError?: boolean;
-	},
-): Promise<SyncBatchResult> {
-	let processed = 0;
-	let errors = 0;
-	const results: SyncEventResult[] = [];
-
-	for (const event of events) {
-		try {
-			await processSyncEvent(event, writer);
-			processed++;
-			results.push({ event, success: true });
-		} catch (error) {
-			errors++;
-			results.push({ event, success: false, error });
-			options?.onError?.(event, error);
-			if (options?.stopOnError) break;
-		}
-	}
-
-	return { processed, errors, results };
 }
 
 export async function processSyncEvent(

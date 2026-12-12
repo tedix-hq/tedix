@@ -1,11 +1,8 @@
-import { documentBlockText } from "@tedix/api-contract/utils/os-document";
 import { canonicalizeStoredOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import type {
 	OsCreatedByKind,
-	OsOutputContent,
 	OsOutputKind,
 	OsOutputLibraryItem,
-	OsOutputLibraryPreview,
 	OsOutput,
 	OsOutputRevision,
 	OsOutputStatus,
@@ -69,72 +66,6 @@ export function mapOsOutputRevisionMetadata(
 			accessEnvelope == null
 				? null
 				: OsDerivedAccessEnvelopeSchema.parse(JSON.parse(accessEnvelope)),
-	};
-}
-
-function compactPreviewText(value: string): string {
-	return value.replace(/\s+/g, " ").trim().slice(0, 240);
-}
-
-/** Project revision content into inert, bounded card data. */
-export function outputLibraryPreview(
-	content: OsOutputContent,
-): OsOutputLibraryPreview {
-	if (content.kind === "document") {
-		const lines: string[] = [];
-		for (const block of content.blocks) {
-			const values = documentBlockText(block);
-			for (const value of values) {
-				const line = compactPreviewText(value);
-				if (line) lines.push(line);
-				if (lines.length === 6) break;
-			}
-			if (lines.length === 6) break;
-		}
-		return { kind: "document", lines, blockCount: content.blocks.length };
-	}
-	if (content.kind === "sheet") {
-		return {
-			kind: "sheet",
-			columns: content.columns.slice(0, 6).map((value) => value.slice(0, 80)),
-			rows: content.rows
-				.slice(0, 5)
-				.map((row) =>
-					row
-						.slice(0, 6)
-						.map((cell) =>
-							typeof cell === "string" ? compactPreviewText(cell) : cell,
-						),
-				),
-			rowCount: content.rows.length,
-			columnCount: content.columns.length,
-			sheetCount: content.workbook?.sheets.length ?? 1,
-		};
-	}
-	if (content.kind === "video") {
-		return {
-			kind: "video",
-			mimeType: content.mimeType,
-			caption: content.caption
-				? compactPreviewText(content.caption)
-				: undefined,
-			delivery: content.delivery
-				? {
-						status: content.delivery.status,
-						verdict: content.delivery.verdict,
-						score: content.delivery.score,
-					}
-				: undefined,
-		};
-	}
-	const first = content.slides[0];
-	return {
-		kind: "presentation",
-		title: compactPreviewText(first?.title ?? ""),
-		bullets: (first?.bullets ?? [])
-			.slice(0, 4)
-			.map((bullet) => compactPreviewText(bullet)),
-		slideCount: content.slides.length,
 	};
 }
 

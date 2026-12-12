@@ -468,20 +468,6 @@ function kernelContextApps(appRows: readonly App[]): KernelContext["apps"] {
 	});
 }
 
-/** Only the organization's apps, from the same per-org cache entry assembly uses. */
-export async function readKernelContextApps(
-	db: DbClient,
-	organizationId: string,
-	contextCache?: KernelContextCache,
-): Promise<KernelContext["apps"]> {
-	const read = () => getAppsByOrganization(db, organizationId);
-	return kernelContextApps(
-		await (contextCache
-			? contextCache.read(organizationId, "apps", read)
-			: read()),
-	);
-}
-
 /**
  * Derive the bounded approval-authority flag from the operator's org member
  * role. Owners and admins carry authority; members, viewers, and an absent
