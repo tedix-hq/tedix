@@ -19,7 +19,8 @@ import {
 } from "@tedix/context-core/text-utils";
 import type { Observation } from "@tedix/context-core/types";
 import { sha256Hex16 } from "./hash.js";
-import type { MemorySearchResult, PlatformClient } from "./platform-client.js";
+import type { MemorySearchResult } from "./platform-client-memory.js";
+import type { PlatformClient } from "./platform-client.js";
 
 // ── Public retrieval shapes ─────────────────────────────────────────────────
 

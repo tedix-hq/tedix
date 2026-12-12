@@ -6,7 +6,7 @@
  * carry no query worth searching and skip recall entirely.
  */
 
-import type { MemorySearchResult } from "./brain/platform-client";
+import type { MemorySearchResult } from "./brain/platform-client-memory";
 import { logTediSourceFailure } from "./context-failure-log";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 

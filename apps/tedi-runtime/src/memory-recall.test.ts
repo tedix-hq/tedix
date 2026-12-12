@@ -5,7 +5,7 @@
  */
 
 import assert from "node:assert/strict";
-import type { MemorySearchResult } from "./brain/platform-client";
+import type { MemorySearchResult } from "./brain/platform-client-memory";
 import {
 	DELEGATED_MEMORY_RECALL_BUDGET_MS,
 	DELEGATED_MEMORY_RECALL_LIMIT,

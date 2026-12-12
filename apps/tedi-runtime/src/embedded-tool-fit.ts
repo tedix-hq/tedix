@@ -1,7 +1,7 @@
 import type {
 	DiscoveryRankingInput,
 	DiscoveryRankingOutput,
-} from "./brain/platform-client";
+} from "./brain/platform-client-skills";
 import { originalUserText } from "./embedded-transcript";
 
 const CALLABLE = /^([a-z][a-z0-9_]{1,127})\.([a-z][a-z0-9_]{1,127})$/;

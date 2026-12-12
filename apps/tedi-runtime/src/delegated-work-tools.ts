@@ -2,11 +2,11 @@ import { tool, type ToolSet } from "ai";
 import * as z from "zod";
 import { RpcCallError } from "@tedix/api-client/internal";
 import { scrubText } from "@tedix/context-core/trace-safety";
+import type { PlatformClient } from "./brain/platform-client";
 import type {
-	PlatformClient,
 	StewardWorkInspection,
 	StewardWorkInput,
-} from "./brain/platform-client";
+} from "./brain/platform-client-work";
 import {
 	StewardCloseoutTargetsSchema,
 	type StewardCloseoutTargets,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { asSchema } from "ai";
-import type { SkillForMcpEntry } from "./brain/platform-client";
+import type { SkillForMcpEntry } from "./brain/platform-client-skills";
 import { createSkillReadTool } from "./skill-read";
 
 const id = "5eed0031-0000-4000-8000-000000000031";

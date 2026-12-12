@@ -1,5 +1,5 @@
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
-import type { StopRuntimeRunResult } from "./brain/platform-client";
+import type { StopRuntimeRunResult } from "./brain/platform-client-runtime";
 import {
 	McpTaskError,
 	type McpTaskHandlers,

@@ -212,10 +212,8 @@ import { DoDedupStore } from "./brain-bridge-do";
 import type { DoBrainDigestStore } from "./brain-digest-store-do";
 import { type BrainDigest } from "./brain/brain-digest";
 import type { LlmClient } from "./brain/llm-client";
-import type {
-	HttpPlatformClient,
-	SkillSearchEntry,
-} from "./brain/platform-client";
+import type { HttpPlatformClient } from "./brain/platform-client";
+import type { SkillSearchEntry } from "./brain/platform-client-skills";
 import { DoBrowserBudgetStore } from "./browser-budget-store-do";
 import { createTediBrowser, type TediBrowserSession } from "./browser-session";
 import { persistentBrowserEgress } from "./browser-egress-policy";

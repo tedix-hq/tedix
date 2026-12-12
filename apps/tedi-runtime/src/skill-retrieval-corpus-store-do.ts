@@ -19,7 +19,7 @@
  *   skill_retrieval_corpus(id PRIMARY KEY, corpus_json, updated_at)
  */
 
-import type { SkillSearchEntry } from "./brain/platform-client";
+import type { SkillSearchEntry } from "./brain/platform-client-skills";
 import {
 	type RetrievableSkill,
 	SKILL_RETRIEVAL_DEFAULT_MIN_OVERLAP,

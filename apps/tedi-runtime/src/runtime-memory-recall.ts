@@ -6,7 +6,7 @@ import {
 } from "@tedix/context-core/skill-retrieval";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import { serializeBrainDigest } from "./brain/brain-digest";
-import type { SkillSearchEntry } from "./brain/platform-client";
+import type { SkillSearchEntry } from "./brain/platform-client-skills";
 import { memoryRecallQuery } from "./cognitive-addenda";
 import { logTediSourceFailure } from "./context-failure-log";
 import type { ActiveTurnBinding } from "./runtime-state";

@@ -12,7 +12,7 @@
  * No vitest/cloudflare:workers harness needed — fully offline.
  */
 import assert from "node:assert/strict";
-import type { SkillSearchEntry } from "./brain/platform-client";
+import type { SkillSearchEntry } from "./brain/platform-client-skills";
 import {
 	SKILL_RETRIEVAL_DEFAULT_MIN_OVERLAP,
 	SKILL_RETRIEVAL_DEFAULT_TOP_K,
