@@ -44,7 +44,7 @@ import {
 	readRoutingModeScopes,
 	upsertRoutingModeSetting,
 } from "@tedix/db/queries/routing-mode";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { readAgentScorecardHistory } from "@tedix/db/queries/work-items/agent-scorecard";
 import {
 	summarizeWorkAttemptOutcomes,

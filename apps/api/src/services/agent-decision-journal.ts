@@ -68,7 +68,7 @@ import {
 	LearningFeedbackIdempotencyConflictError,
 	recordLearningInteraction,
 } from "@tedix/db/queries/learning-feedback";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	createWorkInteraction,
 	getWorkInteraction,

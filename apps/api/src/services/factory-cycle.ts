@@ -11,7 +11,7 @@ import {
 import type { DbClient } from "@tedix/db/client";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getOsBlueprintRevision } from "@tedix/db/queries/os-workspaces/blueprints";
-import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import { canonicalDigest, canonicalJson } from "../lib/blueprint-digest";
 import { createError, ErrorCodes } from "../rpc/orpc";
 

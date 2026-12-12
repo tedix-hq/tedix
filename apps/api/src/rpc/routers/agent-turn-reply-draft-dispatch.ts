@@ -57,7 +57,7 @@ import { listWorkAgentSessions } from "@tedix/db/queries/work-agent-sessions";
 import {
 	getWorkItemById,
 	listWorkItems,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	getWorkInteraction,
 	respondToWorkInteraction,

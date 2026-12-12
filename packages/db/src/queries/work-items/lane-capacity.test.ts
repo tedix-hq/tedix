@@ -2,7 +2,7 @@ import { getAdmittedTaskContract } from "./task-contract";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { createChildWorkItem } from "./child-delegation";
-import { getWorkItemById } from "./crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listReadyWork } from "./scheduler";
 import { deriveWorkItemReadiness } from "./readiness";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";

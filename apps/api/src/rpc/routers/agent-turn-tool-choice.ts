@@ -3,7 +3,7 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { implement } from "@orpc/server";
 import { agentTurnTriageContract } from "@tedix/api-contract/contracts/agent-turn-triage";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { WorkAttempt, WorkItemKind } from "@tedix/db/schema/work-items";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
 import { sha256Hex } from "@tedix/worker-kit/crypto";

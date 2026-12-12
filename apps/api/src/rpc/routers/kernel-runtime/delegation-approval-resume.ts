@@ -11,7 +11,7 @@ import {
 	listKernelRuntimeEvents,
 	type KernelRuntimeEvent,
 } from "@tedix/db/queries/kernel-runtime-events";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { deriveWorkItemReadiness } from "@tedix/db/queries/work-items/readiness";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";

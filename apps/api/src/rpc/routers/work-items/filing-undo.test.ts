@@ -12,10 +12,15 @@ vi.mock("./policy-helpers", async (original) => ({
 	assertWorkItemAccess: mocks.access,
 	requireOwnerAdminWorkItemAuthor: mocks.owner,
 }));
-vi.mock("@tedix/db/queries/work-items/crud", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/work-items/crud")>()),
-	restoreWorkItemFiling: mocks.restore,
-}));
+vi.mock(
+	"@tedix/db/queries/work-items/work-item-specification",
+	async (original) => ({
+		...(await original<
+			typeof import("@tedix/db/queries/work-items/work-item-specification")
+		>()),
+		restoreWorkItemFiling: mocks.restore,
+	}),
+);
 vi.mock("@tedix/db/queries/work-items/purpose", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/work-items/purpose")>()),
 	assertValidWorkItemProject: mocks.project,

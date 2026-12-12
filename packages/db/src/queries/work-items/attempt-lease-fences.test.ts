@@ -32,7 +32,8 @@ import {
 	startWorkItemAttempt,
 	sweepElapsedWorkAttempts,
 } from "./attempts";
-import { completeWorkItem, listWorkItemsPage } from "./crud";
+import { completeWorkItem } from "./crud";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
 import { landedAndUnverified } from "./dependency-readiness";
 import { listLiveWorkDeployments } from "./events";
 import { grantLaneAttempt } from "./lane-attempt-grants";

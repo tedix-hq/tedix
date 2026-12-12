@@ -6,7 +6,8 @@ import {
 	evaluateAndRecordWorkAdmission,
 	replaceWorkAdmissionSpecification,
 } from "./admissions";
-import { getWorkItemById, updateWorkItemSpecification } from "./crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
+import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import {
 	deriveWorkItemReadiness,
 	listWorkItemReadinessProjection,

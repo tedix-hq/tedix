@@ -2,7 +2,7 @@ import { claimDelegatedApproval } from "@tedix/db/queries/work-items/delegated-a
 import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import { requireOrgId } from "../rpc/org-scope";
 import { call } from "@orpc/server";
 import { toJsonRecord } from "@tedix/db/utils/json";

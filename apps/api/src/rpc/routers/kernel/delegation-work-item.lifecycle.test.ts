@@ -48,8 +48,16 @@ vi.mock("@tedix/db/queries/work-items/crud", async (importOriginal) => ({
 	>()),
 	cancelWorkItem: mocks.cancelWorkItem,
 	completeWorkItem: mocks.completeWorkItem,
-	getWorkItemById: mocks.getWorkItemById,
 }));
+vi.mock(
+	"@tedix/db/queries/work-items/work-item-reads",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/work-item-reads")
+		>()),
+		getWorkItemById: mocks.getWorkItemById,
+	}),
+);
 vi.mock("@tedix/db/queries/work-items/evidence", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/work-items/evidence")

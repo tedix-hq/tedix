@@ -21,7 +21,7 @@ import {
 	type KernelRuntimeRun,
 } from "@tedix/db/queries/kernel-runtime-runs";
 import { getActivePolicyPackDefinition } from "@tedix/db/queries/kernel-runtime-support";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
 import { toJsonRecord } from "@tedix/db/utils/json";

@@ -8,7 +8,10 @@ import {
 	detachWorkItemFromCase,
 	linkWorkItemToCase,
 } from "./cases";
-import { restoreWorkItemFiling, updateWorkItemSpecification } from "./crud";
+import {
+	restoreWorkItemFiling,
+	updateWorkItemSpecification,
+} from "@tedix/db/queries/work-items/work-item-specification";
 
 const NOW = "2026-11-16T12:00:00.000Z";
 const actor = { type: "user" as const, id: "owner" };

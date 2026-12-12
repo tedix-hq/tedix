@@ -23,7 +23,8 @@ import {
 	workInteractionResponses as d1WorkInteractionResponses,
 	type WorkInteraction,
 } from "../schema/work-factory";
-import { createWorkItem, getWorkItemById } from "./work-items/crud";
+import { createWorkItem } from "./work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	createWorkInteraction,
 	getWorkInteraction,

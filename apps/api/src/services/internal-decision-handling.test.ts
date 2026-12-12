@@ -15,7 +15,7 @@ import { handleInternalDecision } from "./internal-decision-handling";
 import { executeInternalDecisionTask } from "./internal-decision-task";
 import { reviseCardContent } from "./card-revisions";
 import { internalDecisionFeed } from "./internal-decision-feed";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 
 vi.mock("./internal-decision-task", () => ({
 	executeInternalDecisionTask: vi.fn(),

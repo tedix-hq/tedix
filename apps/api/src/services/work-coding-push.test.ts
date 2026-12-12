@@ -23,7 +23,7 @@ vi.mock("@tedix/db/queries/web-push", () => ({
 	listPushConfigs: mocks.configs,
 	hasVisiblePushConversation: mocks.visible,
 }));
-vi.mock("@tedix/db/queries/work-items/crud", () => ({
+vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: mocks.workItem,
 }));
 vi.mock("./web-push", async (importOriginal) => {

@@ -14,9 +14,11 @@ vi.mock("@orpc/server", () => ({ call: mocks.call }));
 vi.mock("@tedix/db/queries/work-items/comments", () => ({
 	addWorkItemCommentIfAbsent: mocks.comment,
 }));
-vi.mock("@tedix/db/queries/work-items/crud", () => ({
+vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: mocks.work,
 	getWorkItemBySourceIntentId: mocks.bySource,
+}));
+vi.mock("@tedix/db/queries/work-items/work-item-specification", () => ({
 	updateWorkItemSpecification: mocks.own,
 }));
 vi.mock("../rpc/routers/work-items/creation-reads", () => ({

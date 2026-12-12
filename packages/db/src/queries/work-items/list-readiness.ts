@@ -7,7 +7,10 @@
  */
 import type { DbQueryClient } from "../../query-client";
 import type { WorkItem, WorkItemReadiness } from "../../schema/work-items";
-import { listWorkItemsPage, type ListWorkItemsPageOptions } from "./crud";
+import {
+	listWorkItemsPage,
+	type ListWorkItemsPageOptions,
+} from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemReadinessProjection } from "./readiness";
 
 export interface WorkListReadiness {

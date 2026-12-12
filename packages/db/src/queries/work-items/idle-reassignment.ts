@@ -28,7 +28,10 @@ import {
 	WorkFactoryError,
 } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
-import { WORK_ASSIGNED_EVENT_TYPE, workAssignmentPayload } from "./crud";
+import {
+	WORK_ASSIGNED_EVENT_TYPE,
+	workAssignmentPayload,
+} from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import { laneAgentFailures } from "./attempt-limit";
 import { isReviewWork } from "./human-wait";
 import { isProposalDigest } from "./proposal-digests";

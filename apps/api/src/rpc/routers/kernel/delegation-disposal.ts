@@ -15,8 +15,8 @@ import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comment
 import {
 	cancelWorkItem,
 	completeWorkItem,
-	getWorkItemById,
 } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../../orpc";

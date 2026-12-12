@@ -1,5 +1,5 @@
 import { updateAgentSessionRequests } from "@tedix/db/queries/agent-session-requests";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { AgentSessionRequestRow } from "@tedix/db/schema/agent-session-requests";
 

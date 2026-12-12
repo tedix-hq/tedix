@@ -23,7 +23,7 @@ import {
 	listWorkItemAttempts,
 	settleWorkItemAttempt,
 } from "@tedix/db/queries/work-items/attempts";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import {
 	ensureHomeConversationAccess,

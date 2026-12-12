@@ -40,8 +40,10 @@ vi.mock("@tedix/db/queries/work-items/attempts", () => ({
 	listWorkItemAttempts: mocks.attempts,
 	getAuthoritativeWorkItemAttempt: mocks.coordinator,
 }));
-vi.mock("@tedix/db/queries/work-items/crud", () => ({
+vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: mocks.item,
+}));
+vi.mock("@tedix/db/queries/work-items/crud", () => ({
 	completeWorkItem: mocks.complete,
 }));
 vi.mock("@tedix/db/queries/runtime-submissions/read-models", () => ({

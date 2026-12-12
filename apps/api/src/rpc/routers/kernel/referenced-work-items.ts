@@ -11,7 +11,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	getWorkItemsByIds,
 	listWorkItemsPage,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 
 export interface ReferencedWorkItem {

@@ -5,8 +5,8 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	getWorkItemById,
 	listWorkItemsPage,
-	updateWorkItemSpecification,
-} from "./crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
+import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 
 it("retains reviewer assignments while omitting their retired stored lease", async () => {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });

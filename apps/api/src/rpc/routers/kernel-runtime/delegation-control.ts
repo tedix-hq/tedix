@@ -39,7 +39,7 @@ import {
 	stringFromPayload,
 } from "../kernel/runtime-shared";
 import { getApprovalRequestById } from "@tedix/db/queries/approvals";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { homeWorkstationAttachPayload } from "../kernel/workstation-attach";
 import {
 	kernelRunStatusToSubmissionOutcome,

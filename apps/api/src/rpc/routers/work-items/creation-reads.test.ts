@@ -7,8 +7,10 @@ const mocks = vi.hoisted(() => ({
 	listHolders: vi.fn(),
 	listLatest: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/work-items/crud", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/work-items/crud")>()),
+vi.mock("@tedix/db/queries/work-items/work-item-reads", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/work-items/work-item-reads")
+	>()),
 	listWorkItemsPage: mocks.listPage,
 }));
 vi.mock("@tedix/db/queries/work-items/attempts", async (original) => ({

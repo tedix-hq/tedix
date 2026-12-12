@@ -8,7 +8,7 @@ import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations"
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
 import { getOsOutput } from "../services/workspace-output-storage";
 import {

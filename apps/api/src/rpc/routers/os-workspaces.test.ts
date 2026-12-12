@@ -78,12 +78,15 @@ vi.mock("@tedix/db/queries/approvals", async (importOriginal) => ({
 	createApprovalRequest: mocks.createApprovalRequest,
 	getApprovalRequestById: mocks.getApprovalRequestById,
 }));
-vi.mock("@tedix/db/queries/work-items/crud", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/crud")
-	>()),
-	getWorkItemById: mocks.getWorkItemById,
-}));
+vi.mock(
+	"@tedix/db/queries/work-items/work-item-reads",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/work-item-reads")
+		>()),
+		getWorkItemById: mocks.getWorkItemById,
+	}),
+);
 vi.mock(
 	"@tedix/db/queries/control-plane/definitions",
 	async (importOriginal) => ({

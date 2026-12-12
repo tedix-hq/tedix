@@ -18,9 +18,11 @@ import {
 import {
 	acceptWorkItem,
 	createWorkItem,
+} from "@tedix/db/queries/work-items/crud";
+import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
 import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";

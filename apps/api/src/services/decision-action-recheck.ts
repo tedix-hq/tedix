@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { decisionActionChangeDetail } from "@tedix/db/queries/work-items/decision-action-recheck";
 import { retireDecisionReviews } from "@tedix/db/queries/work-items/decision-review-retirement";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	createWorkInteraction,
 	getWorkInteraction,

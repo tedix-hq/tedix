@@ -12,7 +12,7 @@ import {
 	listLocalRequestsForKernelCapture,
 	publishLocalKernelRequestReport,
 } from "@tedix/db/queries/kernel-requests";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
 import type { BaseContext } from "../rpc/orpc";
 import { applyKernelRequestEvent, driveKernelRequest } from "./request-driver";

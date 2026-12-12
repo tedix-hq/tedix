@@ -10,7 +10,7 @@ import { deckCardExpired } from "@tedix/api-contract/utils/deck-ask";
 import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
 import { upsertDecisionEdges } from "@tedix/db/queries/decision-graph";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { requireOrgId } from "../rpc/org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";

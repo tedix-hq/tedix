@@ -41,7 +41,7 @@ import { getTopPlatformFacts } from "@tedix/db/queries/memory-graph/platform-fac
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { listRationaleRecords } from "@tedix/db/queries/rationale-records";
 import { getTedisByOrganization } from "@tedix/db/queries/tedis";
-import { listWorkItems } from "@tedix/db/queries/work-items/crud";
+import { listWorkItems } from "@tedix/db/queries/work-items/work-item-reads";
 import { selectKernelConversationIndexPage } from "./conversation-index";
 import {
 	mentionsWorkRequests,

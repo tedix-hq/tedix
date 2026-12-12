@@ -27,7 +27,7 @@ import {
 	hasVisiblePushConversation,
 	listPushConfigs,
 } from "@tedix/db/queries/web-push";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../rpc/context";
 import { sendPushToDevices, webPushKeys } from "./web-push";
 

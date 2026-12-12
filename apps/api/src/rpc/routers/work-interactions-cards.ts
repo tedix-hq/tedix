@@ -10,7 +10,7 @@ import { call } from "@orpc/server";
 import { bindCardPresentationSource } from "../../services/card-presentation-source";
 import { refreshDecisionSourceCards } from "../../services/decision-sources";
 import { outboundRouter } from "./work-outbound";
-import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import { dismissCommitmentReminders } from "@tedix/db/queries/work-items/commitment-reminders";
 import {
 	snoozeWorkInteraction,

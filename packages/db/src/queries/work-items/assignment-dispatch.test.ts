@@ -2,7 +2,8 @@ import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { acceptWorkItem, updateWorkItemSpecification } from "./crud";
+import { acceptWorkItem } from "./crud";
+import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { hasActivePurposeContext } from "./purpose";
 
 it("acceptance gives unassigned, unheld coding Work to any lane, and keeps held and assigned Work as they are", async () => {

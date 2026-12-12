@@ -37,7 +37,7 @@ import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	buildTediContextWakeRequest,
 	deliverTediContextWake,
@@ -894,7 +894,7 @@ async function recordDecisionLearning(
 		if (!signal) return;
 		if (!request.projectId && request.workItemId) {
 			const { getWorkItemById } =
-				await import("@tedix/db/queries/work-items/crud");
+				await import("@tedix/db/queries/work-items/work-item-reads");
 			const work = await getWorkItemById(
 				context.db,
 				request.workItemId,

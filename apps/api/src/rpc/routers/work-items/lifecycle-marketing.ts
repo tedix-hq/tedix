@@ -17,7 +17,7 @@ import {
 	type WorkItemCommentMention,
 	workExecutorReference,
 } from "@tedix/api-contract/schemas/work-items";
-import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/crud";
+import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import {
 	getTediByIdForOrganization,
 	getTedisByOrganization,

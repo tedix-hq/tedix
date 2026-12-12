@@ -18,10 +18,8 @@ import {
 	transitionKernelRequest,
 } from "@tedix/db/queries/kernel-requests";
 import { findRepositoryPushObservations } from "@tedix/db/queries/repository-observer";
-import {
-	completeWorkItem,
-	getWorkItemById,
-} from "@tedix/db/queries/work-items/crud";
+import { completeWorkItem } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { getActiveOrganizationPolicyPack } from "@tedix/db/queries/kernel-runtime-support";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";

@@ -30,7 +30,7 @@ import {
 	workItems,
 	workItemStoredColumns,
 } from "../../schema/work-items";
-import { lifecycleEventInsert } from "./crud";
+import { lifecycleEventInsert } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import {
 	ACTIVE_ATTEMPT_STATES,
 	selectedStoredColumns,

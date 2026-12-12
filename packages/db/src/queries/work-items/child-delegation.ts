@@ -40,7 +40,8 @@ import {
 	workResourceRequirements,
 } from "../../schema/work-factory";
 import { organizations } from "../../schema/organizations";
-import { getWorkItemsByIds, workAssignmentPayload } from "./crud";
+import { getWorkItemsByIds } from "@tedix/db/queries/work-items/work-item-reads";
+import { workAssignmentPayload } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import { selectedStoredColumns, type WorkActor } from "./factory-state";
 import { WorkControlError } from "./factory-validation";
 import { normalizeWorkItemRow } from "./normalization";

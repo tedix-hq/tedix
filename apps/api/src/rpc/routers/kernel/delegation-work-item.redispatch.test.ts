@@ -12,12 +12,15 @@ const mocks = vi.hoisted(() => ({
 	admitWorkAttempt: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/work-items/crud", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/crud")
-	>()),
-	getWorkItemBySourceIntentId: mocks.getWorkItemBySourceIntentId,
-}));
+vi.mock(
+	"@tedix/db/queries/work-items/work-item-reads",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/work-item-reads")
+		>()),
+		getWorkItemBySourceIntentId: mocks.getWorkItemBySourceIntentId,
+	}),
+);
 vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/work-items/attempts")

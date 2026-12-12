@@ -18,10 +18,12 @@ import {
 import {
 	acceptWorkItem,
 	createWorkItem,
+} from "@tedix/db/queries/work-items/crud";
+import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,
 	listWorkItems,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import { recordGivenWorkRiskApproval } from "@tedix/db/queries/work-items/approvals";
 import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";
 import type { WorkItem } from "@tedix/db/schema/work-items";

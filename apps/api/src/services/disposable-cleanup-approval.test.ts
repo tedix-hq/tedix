@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "@tedix/db/client";
 const mocks = vi.hoisted(() => ({ get: vi.fn(), attempts: vi.fn() }));
-vi.mock("@tedix/db/queries/work-items/crud", () => ({
+vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: mocks.get,
 }));
 vi.mock("@tedix/db/queries/work-items/attempts", () => ({

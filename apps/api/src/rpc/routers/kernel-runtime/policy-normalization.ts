@@ -7,7 +7,7 @@ import { controlHomeRunSteering } from "./run-steering";
 import { readDelegationAutonomyLessons } from "@tedix/db/queries/work-items/delegation-autonomy";
 import { listOrganizationAutoApproval } from "@tedix/db/queries/mcp-governance";
 import { resolveHomeAttachments } from "./attachment-storage";
-import { listWorkItemsPage } from "@tedix/db/queries/work-items/crud";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemComments } from "@tedix/db/queries/work-items/comments";
 import { resolveDelegationWorkContext } from "../kernel/delegation-work-context";
 import { requireOrgId } from "../../org-scope";

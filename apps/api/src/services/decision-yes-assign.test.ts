@@ -16,7 +16,7 @@ vi.mock("@tedix/db/queries/work-items/comments", () => ({
 	addWorkItemCommentIfAbsent: mocks.comment,
 	getWorkItemCommentById: mocks.existing,
 }));
-vi.mock("@tedix/db/queries/work-items/crud", () => ({
+vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: mocks.work,
 }));
 vi.mock("@tedix/db/queries/work-items/stewardship", () => ({

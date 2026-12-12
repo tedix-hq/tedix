@@ -9,7 +9,7 @@ import {
 	workResourceReservations,
 } from "../../schema/work-factory";
 import { workAttempts, workItems } from "../../schema/work-items";
-import { listWorkItemsPage } from "./crud";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
 import { listDispatchableWorkForShadow } from "./dispatcher-health";
 import { listWorkResourcePools } from "./resources";
 

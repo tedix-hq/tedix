@@ -5,7 +5,7 @@ import {
 	needsHumanWorkAttention,
 	ownerOnlyAskClass,
 } from "@tedix/api-contract/utils/human-only-ask";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { queryWorkItemBlockers } from "@tedix/db/queries/work-items/relations";
 import type { BaseContext } from "../rpc/orpc";
 import type { VerifiedActiveWorkActor } from "../rpc/routers/work-items-principal";

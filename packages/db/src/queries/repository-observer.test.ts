@@ -1,11 +1,11 @@
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { fileURLToPath } from "node:url";
 import { coreTable } from "../core-store/client";
+import { createWorkItem } from "./work-items/crud";
 import {
-	createWorkItem,
 	getWorkItemById,
 	listWorkItemsPage,
-} from "./work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { gitCommitAliases } from "../schema/git-commit-aliases";
 import {

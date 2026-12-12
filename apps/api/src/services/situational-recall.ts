@@ -17,10 +17,8 @@ import {
 	type ApprovedAgentLessonRow,
 } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { markRowsRead } from "@tedix/db/queries/read-marks";
-import {
-	createWorkItem,
-	getWorkItemBySourceIntentId,
-} from "@tedix/db/queries/work-items/crud";
+import { createWorkItem } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import { listLearningInteractions } from "@tedix/db/queries/learning-feedback";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import type { BaseContext } from "../rpc/orpc";

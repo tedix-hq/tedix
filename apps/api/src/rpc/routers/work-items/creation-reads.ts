@@ -53,12 +53,12 @@ import {
 	listLatestWorkAttemptSummaries,
 } from "@tedix/db/queries/work-items/attempts";
 import { listWorkItemComments } from "@tedix/db/queries/work-items/comments";
+import { createWorkItem } from "@tedix/db/queries/work-items/crud";
 import {
-	createWorkItem,
 	getWorkItemBySourceIntentId,
 	getWorkItemsByIds,
 	listWorkItemsPage,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
 import {
 	assertValidWorkItemProject,

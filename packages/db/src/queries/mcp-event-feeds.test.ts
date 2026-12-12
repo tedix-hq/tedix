@@ -29,8 +29,8 @@ import {
 	acceptWorkItem,
 	cancelWorkItem,
 	completeWorkItem,
-	updateWorkItemSpecification,
 } from "./work-items/crud";
+import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import {
 	getWorkEventHeadSequence,
 	listWorkLifecycleEvents,

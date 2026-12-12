@@ -17,7 +17,7 @@ import {
 } from "@tedix/db/queries/work-items/approvals";
 import { WorkControlError } from "@tedix/db/queries/work-items/factory-validation";
 import type { WorkApprovalInboxInput } from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listDeckSourceObjectives } from "@tedix/db/queries/work-items/deck-sweep";
 import { recordObservedLearningInteraction } from "../../services/learning-interaction-recorder";
 import { requireFactoryAcceptance } from "../../services/factory-cycle";

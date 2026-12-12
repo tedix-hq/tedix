@@ -26,10 +26,8 @@ import {
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import {
-	createWorkItem,
-	getWorkItemById,
-} from "@tedix/db/queries/work-items/crud";
+import { createWorkItem } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { appTriggerExecutionId, invokeAppTrigger } from "./os-app-triggers";
 
 const MAX_ATTEMPTS = 3;

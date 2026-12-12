@@ -15,7 +15,7 @@ import {
 	workEvents as schemaWorkEvents,
 	workItems as schemaWorkItems,
 } from "../schema/work-items";
-import { getWorkItemBySourceIntentId } from "./work-items/crud";
+import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 
 export const PERSONAL_AGENT_NAMESPACE = "personal-agent-inbound.v1";
 export function personalAgentConfigKey(orgId: string, id: string) {

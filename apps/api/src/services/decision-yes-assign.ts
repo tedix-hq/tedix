@@ -5,7 +5,7 @@ import {
 	addWorkItemCommentIfAbsent,
 	getWorkItemCommentById,
 } from "@tedix/db/queries/work-items/comments";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { resolveWorkItemSteward } from "@tedix/db/queries/work-items/stewardship";
 import { getTedisByOrganization } from "@tedix/db/queries/tedis";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";

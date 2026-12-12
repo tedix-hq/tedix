@@ -30,8 +30,10 @@ vi.mock("@tedix/db/queries/skill-runs", async (load) => ({
 	...(await load<typeof import("@tedix/db/queries/skill-runs")>()),
 	getSkillRun: mocks.getSkillRun,
 }));
-vi.mock("@tedix/db/queries/work-items/crud", async (load) => ({
-	...(await load<typeof import("@tedix/db/queries/work-items/crud")>()),
+vi.mock("@tedix/db/queries/work-items/work-item-reads", async (load) => ({
+	...(await load<
+		typeof import("@tedix/db/queries/work-items/work-item-reads")
+	>()),
 	getWorkItemById: mocks.getWorkItemById,
 }));
 vi.mock("@tedix/db/queries/organizations", async (load) => ({

@@ -16,11 +16,11 @@ import {
 } from "@tedix/api-contract/schemas/work-items";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { workAdmissions } from "@tedix/db/schema/work-factory";
+import { createWorkItem } from "@tedix/db/queries/work-items/crud";
 import {
-	createWorkItem,
 	getWorkItemById,
 	listWorkItemsPage,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../../orpc";
 import { workItemStewardActor } from "./policy-helpers";
 import { hasRecoveredCommitCustody } from "./recovered-commit-custody";

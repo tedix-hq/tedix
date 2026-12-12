@@ -13,11 +13,11 @@ import {
 	listCmsTemplateUpstreamProjects,
 	saveCmsTemplateUpstreamReport,
 } from "@tedix/db/queries/cms-template-upstream";
+import { createWorkItem } from "@tedix/db/queries/work-items/crud";
 import {
-	createWorkItem,
 	getWorkItemById,
 	getWorkItemBySourceIntentId,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	resolveWorkItemPurpose,
 	WORK_ITEM_PURPOSE_EXCEPTION_MAX_MS,

@@ -61,14 +61,16 @@ import {
 	acceptWorkItem,
 	completeWorkItem,
 	cancelWorkItem,
-	updateWorkItemSpecification,
+} from "./crud";
+import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
+import {
 	getWorkItemById,
 	getWorkItemsByIds,
 	getWorkItemBySourceIntentId,
 	listWorkItems,
 	listWorkItemsPage,
 	listOpenWorkItemsAcrossProjects,
-} from "./crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import { listOrgWorkAttempts, listOrgWorkRecovery } from "./projections";
 import {
 	readWorkVerificationOutcomes,

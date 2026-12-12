@@ -17,11 +17,11 @@ import {
 	listRequestFilings,
 	recordRequestFiling,
 } from "@tedix/db/queries/request-filings";
+import { createWorkItem } from "@tedix/db/queries/work-items/crud";
 import {
-	createWorkItem,
 	getWorkItemById,
 	getWorkItemBySourceIntentId,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import type { LedgerModel } from "../../src/services/agent-session-request-ledger";
 import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
 

@@ -4,7 +4,7 @@ import {
 	type StewardCloseoutTargets,
 } from "@tedix/api-contract/schemas/work-items";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { guardKernelRouteDecision } from "./delegation-intent";
 import { createJevContextRanker } from "./jev-context-ranking";

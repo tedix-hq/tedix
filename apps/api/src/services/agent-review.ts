@@ -11,7 +11,7 @@ import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comment
 import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import { createAgentReviewWithinDailyCap } from "@tedix/db/queries/work-items/agent-review-intake";
 import { buildRuntimeUrl } from "@tedix/db/utils/tedi-routing";
 import {

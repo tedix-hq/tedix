@@ -5,12 +5,9 @@ import type { WorkBudgetScope } from "../../schema/work-factory";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import {
-	createWorkItem,
-	acceptWorkItem,
-	updateWorkItemSpecification,
-	listWorkItemsPage,
-} from "./crud";
+import { createWorkItem, acceptWorkItem } from "./crud";
+import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	deriveWorkItemReadiness,
 	listWorkItemReadinessProjection,

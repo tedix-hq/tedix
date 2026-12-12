@@ -13,7 +13,7 @@ import {
 	workInteractions as d1WorkInteractions,
 } from "../../schema/work-factory";
 import { creditBudgetCardCurrent } from "./budgets";
-import { getWorkItemById } from "./crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { decisionRelevantWorkComment } from "./comments";
 import {
 	decisionSourcesReview,

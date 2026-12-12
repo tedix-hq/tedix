@@ -10,7 +10,7 @@ import { memorySourceReferences } from "@tedix/context-core/memory-freshness";
 import {
 	getWorkItemsByIds,
 	listWorkItemsPage,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import { listTaskMemoryApprovals } from "@tedix/db/queries/work-items/approvals";
 import { getApprovalRequestsByIds } from "@tedix/db/queries/approvals";
 import { searchFactsWithVisibility } from "@tedix/db/queries/memory-graph/fact-search";

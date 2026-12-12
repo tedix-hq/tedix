@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
 	work: vi.fn(),
 	blockers: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/work-items/crud", () => ({
+vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: mocks.work,
 }));
 vi.mock("@tedix/db/queries/work-items/relations", () => ({

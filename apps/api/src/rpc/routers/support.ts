@@ -8,11 +8,11 @@ import {
 	supportPayloadDigest,
 } from "@tedix/api-contract/utils/support-report";
 import * as tickets from "@tedix/db/queries/support";
+import { createWorkItem } from "@tedix/db/queries/work-items/crud";
 import {
-	createWorkItem,
 	getWorkItemBySourceIntentId,
 	getWorkItemById,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
 import {
 	createWorkInteraction,

@@ -1,5 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
 
 /** Service-authenticated cleanup is limited to the owning tedi's marked scratch Work. */

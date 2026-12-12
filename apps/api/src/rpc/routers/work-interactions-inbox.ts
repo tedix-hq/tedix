@@ -19,7 +19,7 @@ import {
 	listDeckSourceObjectives,
 	listDeckSourceObjectivesAndWorkFacts,
 } from "@tedix/db/queries/work-items/deck-sweep";
-import { listWorkItemTitlesByShortIds } from "@tedix/db/queries/work-items/crud";
+import { listWorkItemTitlesByShortIds } from "@tedix/db/queries/work-items/work-item-reads";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import {
 	listWorkInteractionInbox,

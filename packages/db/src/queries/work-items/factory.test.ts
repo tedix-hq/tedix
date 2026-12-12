@@ -15,10 +15,12 @@ import {
 import {
 	cancelWorkItem,
 	completeWorkItem,
-	getWorkItemBySourceIntentId,
 	getGoalLoopWorkItemSnapshot,
-	listWorkItemsPage,
 } from "./crud";
+import {
+	getWorkItemBySourceIntentId,
+	listWorkItemsPage,
+} from "@tedix/db/queries/work-items/work-item-reads";
 import { getWorkItemEvidence, submitWorkItemEvidence } from "./evidence";
 import { rethrowWorkAdmissionWriteError } from "./admissions";
 import { WorkFactoryError } from "./factory-state";

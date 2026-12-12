@@ -279,7 +279,7 @@ export async function assertEvaluationWork(
 	return withCoreStore(env, async () => {
 		const db = coreDb(env);
 		const { getWorkItemById } =
-			await import("@tedix/db/queries/work-items/crud");
+			await import("@tedix/db/queries/work-items/work-item-reads");
 		const work = await getWorkItemById(db, admission.workItemId, orgId);
 		if (work?.disposition !== "accepted")
 			throw new Error("Evaluation Work is not accepted");

@@ -45,11 +45,19 @@ vi.mock("../work-items-principal", async (importOriginal) => ({
 }));
 
 const completion = vi.hoisted(() => ({ get: vi.fn(), complete: vi.fn() }));
+vi.mock(
+	"@tedix/db/queries/work-items/work-item-reads",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/work-item-reads")
+		>()),
+		getWorkItemById: completion.get,
+	}),
+);
 vi.mock("@tedix/db/queries/work-items/crud", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/work-items/crud")
 	>()),
-	getWorkItemById: completion.get,
 	completeWorkItem: completion.complete,
 }));
 vi.mock("../../../services/learning-interaction-recorder", () => ({

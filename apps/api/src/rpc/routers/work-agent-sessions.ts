@@ -1304,7 +1304,7 @@ export const workAgentSessionsContractRouter = sessionsOs.router({
 			);
 		if (input.workItemId) {
 			const { getWorkItemById } =
-				await import("@tedix/db/queries/work-items/crud");
+				await import("@tedix/db/queries/work-items/work-item-reads");
 			const work = await getWorkItemById(
 				context.db,
 				input.workItemId,

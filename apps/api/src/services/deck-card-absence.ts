@@ -8,7 +8,7 @@ import {
 } from "@tedix/db/queries/work-items/interactions";
 import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound";
 import { listDecisionCardPresentations } from "@tedix/db/queries/work-items/card-presentation";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { requireOrgId } from "../rpc/org-scope";
 import { requestOutput } from "../rpc/routers/work-interactions-shared";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";

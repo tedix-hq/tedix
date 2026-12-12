@@ -6,7 +6,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { listWorkItemsPage, updateWorkItemSpecification } from "./crud";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
+import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import {
 	deriveWorkItemReadiness,
 	listWorkItemReadinessProjection,

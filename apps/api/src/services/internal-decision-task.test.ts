@@ -5,7 +5,7 @@ import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
 import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../rpc/orpc";
 import { readOrgDispatchPolicyLayer } from "../rpc/routers/kernel/tedi-capabilities";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
@@ -18,7 +18,7 @@ vi.mock("@orpc/server", async (original) => ({
 vi.mock("@tedix/db/queries/decision-learning", () => ({
 	getDecisionLearningConfig: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/work-items/crud", () => ({
+vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: vi.fn(),
 	getWorkItemBySourceIntentId: vi.fn(),
 }));

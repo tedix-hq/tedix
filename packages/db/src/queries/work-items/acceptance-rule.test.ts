@@ -4,11 +4,9 @@ import { createDbQueryClient } from "../../query-client";
 import { organizationMembers } from "../../schema/organization-members";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import {
-	acceptWorkItem,
-	listWorkItemsPage,
-	updateWorkItemSpecification,
-} from "./crud";
+import { acceptWorkItem } from "./crud";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
+import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { workCheckRequirement } from "./review-level";
 
 function seeded(rows: Array<[string, string | null, string | null]>) {

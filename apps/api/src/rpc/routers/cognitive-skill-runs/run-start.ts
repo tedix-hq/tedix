@@ -18,9 +18,9 @@ import {
 } from "@tedix/db/queries/skill-runs";
 import {
 	getWorkItemById,
-	createWorkItem,
 	getWorkItemBySourceIntentId,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
+import { createWorkItem } from "@tedix/db/queries/work-items/crud";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
 import { isUniqueConstraintError } from "../os-workspaces-shared";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";

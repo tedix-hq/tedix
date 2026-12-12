@@ -14,7 +14,7 @@ import {
 	listRequestFilings,
 	recordRequestFiling,
 } from "@tedix/db/queries/request-filings";
-import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import { autoFileRequests } from "./request-auto-filing";
 import type { LedgerModel } from "./agent-session-request-ledger";
 const owner = { organizationId: "org-example", userId: "user-ada" };

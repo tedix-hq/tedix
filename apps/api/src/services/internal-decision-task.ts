@@ -11,7 +11,7 @@ import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
 import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import { requireOrgId } from "../rpc/org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { readOrgDispatchPolicyLayer } from "../rpc/routers/kernel/tedi-capabilities";

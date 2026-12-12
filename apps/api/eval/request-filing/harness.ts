@@ -1,7 +1,7 @@
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { listAgentSessionRequests } from "@tedix/db/queries/agent-session-requests";
 import { listRequestFilings } from "@tedix/db/queries/request-filings";
-import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import { autoFileRequests } from "../../src/services/request-auto-filing";
 import type { LedgerModel } from "../../src/services/agent-session-request-ledger";
 import { baselineAutoFileRequests, type BaselineFilingModel } from "./baseline";

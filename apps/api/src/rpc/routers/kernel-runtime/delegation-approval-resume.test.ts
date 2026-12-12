@@ -21,7 +21,7 @@ vi.mock("@tedix/db/queries/kernel-runtime-events", () => ({
 vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
 	claimApprovedHomeDelegationResume: effects.claim,
 }));
-vi.mock("@tedix/db/queries/work-items/crud", () => ({
+vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: effects.work,
 }));
 vi.mock("@tedix/db/queries/work-items/readiness", () => ({

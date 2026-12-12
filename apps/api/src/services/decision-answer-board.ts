@@ -6,8 +6,8 @@ import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comment
 import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,
-	updateWorkItemSpecification,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
+import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import {
 	type getWorkInteraction,
 	PROVIDER_SPEND_NOTICE_SCHEMA,

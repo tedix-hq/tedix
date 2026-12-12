@@ -131,7 +131,7 @@ import {
 	proposeCodemodeExecuteImpl,
 	proposeRepoCommitImpl,
 } from "./codemode-repo-proposals";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 
 export const enqueueMessageRoute = authed.enqueueMessage
 	.use(AUTHZ.homeUse)

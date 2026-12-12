@@ -12,7 +12,7 @@ import {
 import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	listOpenWorkDeployBlockCommits,
 	releaseWorkDeployBlocks,

@@ -4,8 +4,8 @@ import { coreQueryDb } from "@tedix/db/core-store/scope";
 import {
 	acceptWorkItem,
 	createWorkItem,
-	getWorkItemBySourceIntentId,
 } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import { getOsWorkspaceProject } from "@tedix/db/queries/os-workspaces/projects";
 import { getProjectById } from "@tedix/db/queries/projects";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";

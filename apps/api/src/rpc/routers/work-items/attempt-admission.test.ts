@@ -7,7 +7,7 @@ import {
 } from "../../../services/factory-cycle";
 import preset from "../../../services/agent-surface-assurance.fixture.json";
 import { admitWorkAttempt, previewWorkAttempt } from "./attempt-admission";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
 import {
 	prepareWorkAdmission,
@@ -16,7 +16,7 @@ import {
 	previewWorkAdmission,
 } from "@tedix/db/queries/work-items/admissions";
 
-vi.mock("@tedix/db/queries/work-items/crud", () => ({
+vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/work-items/attempts", () => ({

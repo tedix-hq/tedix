@@ -19,9 +19,11 @@ import {
 	acceptWorkItem,
 	cancelWorkItem,
 	completeWorkItem,
+} from "@tedix/db/queries/work-items/crud";
+import {
 	restoreWorkItemFiling,
 	updateWorkItemSpecification,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-specification";
 import { deriveWorkItemReadiness } from "@tedix/db/queries/work-items/readiness";
 import {
 	getWorkAdmissionSpecification,

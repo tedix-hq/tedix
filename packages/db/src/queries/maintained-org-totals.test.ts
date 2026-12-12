@@ -11,7 +11,7 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { getMigratedSqliteTemplate } from "../test/migrated-sqlite-template";
 import { getGraphProjectionCanonicalManagedCounts } from "./graph-projection-health";
-import { listWorkItemsPage } from "./work-items/crud";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
 
 const MIGRATION = "_maintained_work_and_fact_org_totals";
 const AT = "2026-11-17T12:00:00.000Z";

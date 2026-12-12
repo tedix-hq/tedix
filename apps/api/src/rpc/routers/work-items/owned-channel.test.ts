@@ -7,8 +7,10 @@ import { signOwnedChannelAuthorizationProof } from "@tedix/db/queries/mcp-govern
 import type { BaseContext } from "../../orpc";
 
 const mocks = vi.hoisted(() => ({ item: vi.fn(), member: vi.fn() }));
-vi.mock("@tedix/db/queries/work-items/crud", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/work-items/crud")>()),
+vi.mock("@tedix/db/queries/work-items/work-item-reads", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/work-items/work-item-reads")
+	>()),
 	getWorkItemById: mocks.item,
 }));
 vi.mock("@tedix/db/queries/organization-members", async (original) => ({

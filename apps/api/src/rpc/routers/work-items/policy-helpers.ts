@@ -23,7 +23,7 @@ import { getTediById } from "@tedix/db/queries/tedis";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { WorkAttempt, WorkItem } from "@tedix/db/schema/work-items";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { workItemCreatedByActor } from "@tedix/db/queries/work-items/specification-access";
 import {
 	attemptSessionEditedWork,

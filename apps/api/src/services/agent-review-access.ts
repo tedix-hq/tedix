@@ -5,7 +5,7 @@ import {
 } from "@tedix/db/queries/organization-members";
 import { getProjectById } from "@tedix/db/queries/projects";
 import { hasProjectWorkItemReference } from "@tedix/db/queries/work-items/project-access";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../rpc/context";
 import { agentReviewProjectId } from "./agent-review-config";
 

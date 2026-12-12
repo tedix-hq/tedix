@@ -21,7 +21,7 @@ import {
 	workCaseColumns,
 	workCaseObjective,
 } from "./factory-validation";
-import { lifecycleEventInsert } from "./crud";
+import { lifecycleEventInsert } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import type { WorkActor } from "./factory-state";
 
 export interface CreateWorkCaseParams {

@@ -2,10 +2,8 @@ import { GetWorkItemResultSchema } from "@tedix/api-contract/schemas/work-items"
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import {
-	createWorkItem,
-	getWorkItemById,
-} from "@tedix/db/queries/work-items/crud";
+import { createWorkItem } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../../orpc";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { assertWorkOperatorGrant } from "./operator-policy";

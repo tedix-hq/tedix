@@ -16,10 +16,15 @@ vi.mock("./policy-helpers", async (original) => ({
 	assertWorkItemAccess: mocks.access,
 	workItemStewardActor: mocks.actor,
 }));
-vi.mock("@tedix/db/queries/work-items/crud", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/work-items/crud")>()),
-	updateWorkItemSpecification: mocks.update,
-}));
+vi.mock(
+	"@tedix/db/queries/work-items/work-item-specification",
+	async (original) => ({
+		...(await original<
+			typeof import("@tedix/db/queries/work-items/work-item-specification")
+		>()),
+		updateWorkItemSpecification: mocks.update,
+	}),
+);
 import { updateSpecificationProcedure } from "./factory-lifecycle";
 const item = {
 	id: "11111111-1111-4111-8111-111111111111",

@@ -14,10 +14,8 @@ import {
 } from "@tedix/api-contract/schemas/work-attention";
 import type { DbClient } from "@tedix/db/client";
 import { listProjectsWithRecurringWork } from "@tedix/db/queries/projects";
-import {
-	createWorkItem,
-	getWorkItemBySourceIntentId,
-} from "@tedix/db/queries/work-items/crud";
+import { createWorkItem } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	resolveWorkItemPurpose,
 	WORK_ITEM_PURPOSE_EXCEPTION_MAX_MS,

@@ -11,7 +11,7 @@ import {
 	listOpenSkillRunsForSkill,
 } from "@tedix/db/queries/skill-runs";
 import { getTediById } from "@tedix/db/queries/tedis";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { recordTediSubmissionStarted } from "../../../kernel/runtime-submission-bridge";
 import { resolveKernelFallbackTediId } from "../kernel/write-approval-settlement";

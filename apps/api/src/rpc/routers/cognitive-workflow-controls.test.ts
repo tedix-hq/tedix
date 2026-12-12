@@ -90,10 +90,18 @@ vi.mock("@tedix/db/queries/work-items/crud", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/work-items/crud")
 	>()),
 	createWorkItem: mocks.createWorkItem,
-	getWorkItemBySourceIntentId: mocks.getWorkItemBySourceIntentId,
-	listWorkItems: mocks.listWorkItems,
 	updateWorkItem: mocks.updateWorkItem,
 }));
+vi.mock(
+	"@tedix/db/queries/work-items/work-item-reads",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/work-item-reads")
+		>()),
+		getWorkItemBySourceIntentId: mocks.getWorkItemBySourceIntentId,
+		listWorkItems: mocks.listWorkItems,
+	}),
+);
 
 vi.mock("@tedix/db/queries/cognitive/skill-crud", async (importOriginal) => ({
 	...(await importOriginal<

@@ -145,11 +145,13 @@ import { canOperateProjectWork } from "@tedix/api-contract/schemas/work-specific
 import {
 	acceptWorkItem,
 	createWorkItem,
+} from "@tedix/db/queries/work-items/crud";
+import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,
 	listOpenWorkItemsAcrossProjects,
 	listWorkItemsPage,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import type { TrackWorkDraft } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";
 import {

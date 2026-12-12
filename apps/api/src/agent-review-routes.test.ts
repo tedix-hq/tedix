@@ -24,7 +24,7 @@ vi.mock("@tedix/db/queries/tedis", () => ({
 vi.mock("@tedix/db/queries/work-items/agent-review-intake", () => ({
 	createAgentReviewWithinDailyCap: mocks.create,
 }));
-vi.mock("@tedix/db/queries/work-items/crud", () => ({
+vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemBySourceIntentId: mocks.byIntent,
 	getWorkItemById: mocks.byId,
 }));

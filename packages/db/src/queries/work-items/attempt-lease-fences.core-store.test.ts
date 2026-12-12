@@ -19,7 +19,8 @@ import {
 import { organizationMembers } from "../../schema/organization-members";
 import { addWorkItemComment } from "./comments";
 import { settleWorkItemAttempt } from "./attempts";
-import { completeWorkItem, getWorkItemById } from "./crud";
+import { completeWorkItem } from "./crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { respondToWorkInteraction } from "./interactions";
 
 const at = "2026-11-28T00:00:00.000Z";

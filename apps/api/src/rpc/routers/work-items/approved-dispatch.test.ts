@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { deriveWorkItemReadiness } from "@tedix/db/queries/work-items/readiness";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

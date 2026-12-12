@@ -18,12 +18,12 @@ vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({
 vi.mock("@tedix/db/queries/os-workspaces/blueprints", () => ({
 	getOsBlueprintRevision: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/work-items/crud", () => ({
+vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemBySourceIntentId: vi.fn(),
 }));
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getOsBlueprintRevision } from "@tedix/db/queries/os-workspaces/blueprints";
-import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/crud";
+import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 
 const workspaceId = "e3cfb2ce-cc50-4ca6-a98c-f74b870ffb00";
 const revisionId = "53d33350-8cc0-4673-ae19-98fc2f64b897";

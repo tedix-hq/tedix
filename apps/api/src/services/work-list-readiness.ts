@@ -1,7 +1,7 @@
 import {
 	listWorkItemsPage,
 	type ListWorkItemsPageOptions,
-} from "@tedix/db/queries/work-items/crud";
+} from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	readWorkListReadiness,
 	scanWorkListReadiness,
