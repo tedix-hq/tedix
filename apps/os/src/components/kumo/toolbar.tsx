@@ -3,11 +3,9 @@
 import { InputGroup as KumoInputGroup } from "@cloudflare/kumo/components/input-group";
 import {
 	Toolbar as KumoToolbar,
-	type ToolbarButtonProps as KumoToolbarButtonProps,
-	type ToolbarInputGroupProps as KumoToolbarInputGroupProps,
-	type ToolbarInputProps as KumoToolbarInputProps,
-	type ToolbarLinkProps as KumoToolbarLinkProps,
-	type ToolbarProps as KumoToolbarProps,
+	type ToolbarButtonProps,
+	type ToolbarInputGroupProps,
+	type ToolbarProps,
 	type ToolbarSize,
 } from "@cloudflare/kumo/components/toolbar";
 import {
@@ -88,12 +86,6 @@ function ToolbarTooltip({
 		</Tooltip>
 	);
 }
-
-type ToolbarProps = KumoToolbarProps;
-type ToolbarButtonProps = KumoToolbarButtonProps;
-type ToolbarLinkProps = KumoToolbarLinkProps;
-type ToolbarInputProps = KumoToolbarInputProps;
-type ToolbarInputGroupProps = KumoToolbarInputGroupProps;
 
 const ToolbarRoot = forwardRef<HTMLDivElement, ToolbarProps>(function Toolbar(
 	{ children, className, size = "base", ...props },
@@ -179,68 +171,6 @@ const ToolbarButton = forwardRef<HTMLButtonElement, ToolbarButtonProps>(
 	},
 );
 
-const ToolbarLink = forwardRef<HTMLAnchorElement, ToolbarLinkProps>(
-	function ToolbarLink({ children, className, icon, shape, ...props }, ref) {
-		const size = useContext(ToolbarSizeContext);
-		const isIconOnly =
-			shape === "square" ||
-			shape === "circle" ||
-			(shape == null && children == null && icon != null);
-		const linkClassName = cn(
-			COARSE_TOUCH_TARGET,
-			isIconOnly
-				? TOOLBAR_ICON_SIZE_CLASS[size]
-				: TOOLBAR_TEXT_SIZE_CLASS[size],
-			"focus-visible:bg-kumo-tint active:bg-kumo-tint",
-			className,
-		);
-		if (shape === "square" || shape === "circle") {
-			return (
-				<KumoToolbar.Link
-					{...props}
-					ref={ref}
-					aria-label={props["aria-label"] as string}
-					className={linkClassName}
-					data-icon-only="true"
-					icon={icon}
-					shape={shape}
-				>
-					{children}
-				</KumoToolbar.Link>
-			);
-		}
-		return (
-			<KumoToolbar.Link
-				{...props}
-				ref={ref}
-				className={linkClassName}
-				data-icon-only={isIconOnly || undefined}
-				icon={icon}
-				shape={shape}
-			>
-				{children}
-			</KumoToolbar.Link>
-		);
-	},
-);
-
-const ToolbarInput = forwardRef<HTMLInputElement, ToolbarInputProps>(
-	function ToolbarInput({ className, ...props }, ref) {
-		const size = useContext(ToolbarSizeContext);
-		return (
-			<KumoToolbar.Input
-				ref={ref}
-				className={cn(
-					COARSE_INPUT_TARGET,
-					TOOLBAR_INPUT_SIZE_CLASS[size],
-					className,
-				)}
-				{...props}
-			/>
-		);
-	},
-);
-
 const ToolbarInputGroupRoot = forwardRef<HTMLElement, ToolbarInputGroupProps>(
 	function ToolbarInputGroup({ className, ...props }, ref) {
 		const size = useContext(ToolbarSizeContext);
@@ -260,28 +190,12 @@ const ToolbarInputGroupRoot = forwardRef<HTMLElement, ToolbarInputGroupProps>(
 
 const ToolbarInputGroup = Object.assign(ToolbarInputGroupRoot, {
 	Addon: KumoInputGroup.Addon,
-	Button: KumoInputGroup.Button,
 	Input: KumoInputGroup.Input,
-	Suffix: KumoInputGroup.Suffix,
 });
 
 const Toolbar = Object.assign(ToolbarRoot, {
 	Button: ToolbarButton,
-	Input: ToolbarInput,
 	InputGroup: ToolbarInputGroup,
-	Link: ToolbarLink,
 });
 
-export {
-	Toolbar,
-	ToolbarButton,
-	ToolbarInput,
-	ToolbarInputGroup,
-	ToolbarLink,
-	type ToolbarButtonProps,
-	type ToolbarInputGroupProps,
-	type ToolbarInputProps,
-	type ToolbarLinkProps,
-	type ToolbarProps,
-	type ToolbarSize,
-};
+export { Toolbar };

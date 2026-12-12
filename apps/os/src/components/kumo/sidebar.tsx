@@ -572,7 +572,6 @@ function SidebarTrigger({
 }
 
 export {
-	OS_SIDEBAR_MOBILE_BREAKPOINT,
 	Sidebar,
 	SidebarCollapsible,
 	SidebarCollapsibleContent,

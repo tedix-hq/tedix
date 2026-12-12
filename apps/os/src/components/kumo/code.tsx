@@ -55,8 +55,6 @@ import { cn } from "../../lib/utils";
  * - `CodeSyntaxProvider` — mounted once at the OS root (`main.tsx`) so every
  *   `CodeBlock` shares one Shiki highlighter. Pass `languages` only when a
  *   subtree needs an extra grammar outside `OS_CODE_LANGUAGES`.
- * - `CodeBlockContent` — low-level block that assumes an ancestor
- *   `CodeSyntaxProvider`.
  */
 
 /** Languages OS actually renders. Kept narrow: each one is a lazy chunk. */
@@ -196,13 +194,4 @@ function CodeBlock({ lang = "json", ...props }: CodeBlockProps) {
 	);
 }
 
-export {
-	CodeBlock,
-	CodeBlockContent,
-	type CodeBlockProps,
-	CodeInline,
-	type CodeInlineProps,
-	CodeSyntaxProvider,
-	type CodeSyntaxProviderProps,
-	OS_CODE_LANGUAGES,
-};
+export { CodeBlock, CodeInline, CodeSyntaxProvider };
