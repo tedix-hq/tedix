@@ -12,13 +12,7 @@ import { MemoryProducerQuality } from "./memory-producer-quality";
 import { LoadError } from "@/components/kumo/alert";
 
 import { MetricGrid } from "@/components/kumo/metric-grid";
-import {
-	Page,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-} from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
 import { Text, type TextTone } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { MetricTile } from "@/components/metric-tile";
@@ -138,13 +132,7 @@ export function BrainPage() {
 	const navigate = brainRoute.useNavigate();
 	const health = useQuery({ ...memoryHealthQueryOptions(), staleTime: 60_000 });
 	return (
-		<Page width="xl">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>{surface.label}</PageTitle>
-					<PageDescription>{surface.description}</PageDescription>
-				</PageHeading>
-			</PageHeader>
+		<PageShell title={surface.label} description={surface.description}>
 			{organizationId && (
 				<WorkspaceAppRenderer
 					manifest={{
@@ -185,6 +173,6 @@ export function BrainPage() {
 			<BrainSharedKnowledge />
 			<MemoryEntityList />
 			<MemoryEntityProposals />
-		</Page>
+		</PageShell>
 	);
 }
