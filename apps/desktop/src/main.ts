@@ -1191,7 +1191,6 @@ function openAppLink(value: string | undefined): void {
 		startLink = value;
 		return;
 	}
-	showMain();
 	if (target.host === "work") {
 		const current = URL.parse(os.webContents.getURL());
 		const page = workLinkPage(
@@ -1201,6 +1200,7 @@ function openAppLink(value: string | undefined): void {
 		);
 		if (!page) return log("link: ignored, not a Work Item or run link");
 		log("link: Work page asked for");
+		showMain();
 		closeSettings();
 		void os.webContents.loadURL(page).catch(() => {});
 		return;
@@ -1219,12 +1219,15 @@ function openAppLink(value: string | undefined): void {
 	const code = target.searchParams.get("code");
 	if (code) {
 		log("link: sign-in code received");
+		if (setupWindow) setupWindow.show();
+		else showMain();
 		void finishBrowserSignIn(code);
 		return;
 	}
 	const link = target.searchParams.get("link") ?? "";
 	if (!isTedixPage(link)) return log("link: ignored, not a Tedix sign-in link");
 	log("link: emailed sign-in link received");
+	showMain();
 	finishSignIn(link);
 }
 
@@ -1294,8 +1297,7 @@ function backToSetup(): void {
 const setUpFile = () => join(app.getPath("userData"), "set-up");
 /**
  * A first run: this app has never been set up here and never kept a window
- * size (an install from before this marker always did). The setup opens
- * before the main window, which shows when the setup closes.
+ * size (an install from before this marker always did).
  */
 const firstRun = () => !existsSync(setUpFile()) && !existsSync(windowFile());
 
@@ -1459,7 +1461,7 @@ async function showLaunchWindow(): Promise<void> {
 
 /** Without a visible window, Tedix lives in the menu bar only. */
 function updateDock(): void {
-	if (process.platform !== "darwin" || quitting) return;
+	if (process.platform !== "darwin" || quitting || localChosen) return;
 	const shown = [mainWindow, setupWindow].some(
 		(window) => window && !window.isDestroyed() && window.isVisible(),
 	);
@@ -1490,7 +1492,8 @@ function createMainWindow(): void {
 	// Kept whenever it changes: an update or a quit can end the app before
 	// the window gets to close.
 	const keepBounds = () => {
-		if (window.isDestroyed() || window.isFullScreen()) return;
+		if (window.isDestroyed() || !window.isVisible() || window.isFullScreen())
+			return;
 		try {
 			writeFileSync(windowFile(), JSON.stringify(window.getNormalBounds()));
 		} catch (error) {
@@ -1778,15 +1781,10 @@ function openSetup(): void {
 	window.setMenuBarVisibility(false);
 	window.on("closed", () => {
 		setupWindow = undefined;
-		writeFileSync(setUpFile(), new Date().toISOString());
-		// After the first-run setup the Tedix window comes next, unless the
-		// person chose to try Tedix on this Mac without an account.
-		if (
-			!localChosen &&
-			mainWindow &&
-			!mainWindow.isDestroyed() &&
-			!mainWindow.isVisible()
-		)
+		// Dismissing Welcome is not a choice to open Cloud now or at next launch.
+		if (localChosen || appSignIn.state === "in")
+			writeFileSync(setUpFile(), new Date().toISOString());
+		if (!quitting && !localChosen && !cloudWaits() && !mainWindow?.isVisible())
 			showMain();
 		updateDock();
 	});
@@ -2343,7 +2341,7 @@ function checkThisMac(): void {
 function trayMenu(): Menu {
 	const { menuLabel } = trayStatus(loginBadge, waitingCount);
 	return Menu.buildFromTemplate([
-		{ label: "Open Tedix", click: showMain },
+		{ label: "Open Tedix", click: reopenTedix },
 		...(menuLabel
 			? [
 					{
@@ -2704,6 +2702,21 @@ async function openedAtLogin(): Promise<boolean> {
 const appLink = (args: string[]) =>
 	args.find((arg) => arg.startsWith(`${desktopProtocol}://`));
 
+/** Reopening the running app follows the same choice as launching it. */
+function reopenTedix(): void {
+	if (routingLaunch) return;
+	if (appSignIn.state === "in") return showMain();
+	if (setupWindow && !setupWindow.isDestroyed()) return setupWindow.show();
+	if (localChosen) return openLocalTedix();
+	if (onThisMacOnly() && bundledLocalAvailable()) {
+		localChosen = true;
+		return openLocalTedix([], backToSetup, "workspace");
+	}
+	if (cloudWaits() || (appSignIn.state === "out" && !mainWindow?.isVisible()))
+		return openSetup();
+	showMain();
+}
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else if (process.argv.includes("--local-model")) {
 	void app.whenReady().then(() => {
@@ -2786,13 +2799,8 @@ else if (process.argv.includes("--local-model")) {
 			log("start: first run; the setup opens first");
 			openSetup();
 		} else if (atLogin) app.dock?.hide();
-		else if (onThisMacOnly()) {
-			if (bundledLocalAvailable()) {
-				log("start: Tedix on this Mac opens; Tedix Cloud is not asked");
-				localChosen = true;
-				openLocalTedix([], backToSetup, "workspace");
-			} else openSetup();
-		} else {
+		else if (onThisMacOnly()) reopenTedix();
+		else {
 			routingLaunch = true;
 			void showLaunchWindow().finally(() => {
 				routingLaunch = false;
@@ -3159,8 +3167,9 @@ else if (process.argv.includes("--local-model")) {
 			// `open -na Tedix.app --args --local`: the Local Tedix window of this app.
 			if (args.some((arg) => arg.startsWith("--local")))
 				return openLocalTedix(args);
-			showMain();
-			openAppLink(appLink(args));
+			const link = appLink(args);
+			if (link) openAppLink(link);
+			else reopenTedix();
 		});
 		// Only the input bar may start a chat from it.
 		const fromInputBar = (event: { sender: Electron.WebContents }) =>
@@ -3181,16 +3190,7 @@ else if (process.argv.includes("--local-model")) {
 		});
 		// Tedix stays in the menu bar with no window open; only Quit ends it.
 		app.on("window-all-closed", () => {});
-		// While the first-run setup is open, it stays in front of the Tedix window.
-		app.on("activate", () => {
-			if (routingLaunch || localChosen) return;
-			// Signed in, the Dock reopens Tedix itself, not the welcome screen.
-			if (appSignIn.state === "in") return showMain();
-			if (setupWindow && !setupWindow.isDestroyed()) return setupWindow.show();
-			if (appSignIn.state === "out" && !mainWindow?.isVisible())
-				return openSetup();
-			showMain();
-		});
+		app.on("activate", reopenTedix);
 		process.on("SIGTERM", () => quitFrom("a TERM signal"));
 		powerMonitor.on("on-battery", () => void publish());
 		powerMonitor.on("on-ac", () => void publish());
