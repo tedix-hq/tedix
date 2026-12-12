@@ -1,13 +1,4 @@
 import {
-	WorkReadFailure,
-	WorkEmpty,
-} from "@/components/work-surface-primitives";
-import {
-	WorkActorAvatar,
-	WorkActorOwnerContext,
-} from "@/components/work-actor-avatar";
-import { DeckAttentionMetrics } from "@/components/deck-attention-metrics";
-import {
 	ATTENTION_COPY,
 	attentionCopy,
 	inactiveSessionLabel,
@@ -18,9 +9,29 @@ import type {
 	ListWorkAgentSessionsResultSchema,
 	WorkProjectContributorStateSchema,
 } from "@tedix/api-contract/schemas/work-agent-sessions";
-import { CaretDown, CaretRight } from "@phosphor-icons/react";
-import { Fragment, useContext, useId, useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import type { AgentsConfig } from "@tedix/api-contract/schemas/os-session-apps";
+import type * as z from "zod";
+import { LoadError } from "@/components/kumo/alert";
+import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
+import {
+	DataTable,
+	RowActionsMenu,
+	type TableColumn,
+} from "@/components/kumo/data-table";
+import {
+	DropdownMenuItem,
+	DropdownMenuLinkItem,
+} from "@/components/kumo/dropdown-menu";
+import { Link } from "@/components/kumo/link";
+import {
+	Collapsible,
+	CollapsibleDefaultTrigger,
+	CollapsibleDefaultContent,
+} from "@/components/kumo/collapsible";
+import { ListLayout, PageShell } from "@/components/kumo/page-shell";
+import { SearchInput } from "@/components/kumo/search-input";
 import {
 	Select,
 	SelectContent,
@@ -28,38 +39,22 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
-import type * as z from "zod";
-import { Badge } from "@/components/kumo/badge";
-import { Button } from "@/components/kumo/button";
-import { LayerCard, LayerCardPrimary } from "@/components/kumo/layer-card";
-import { Link } from "@/components/kumo/link";
 import {
-	Collapsible,
-	CollapsibleDefaultTrigger,
-	CollapsibleDefaultContent,
-} from "@/components/kumo/collapsible";
-import {
-	PageHeader,
-	PageHeading,
-	PageTitle,
-	PageDescription,
-	PageSection,
-	PageToolbar,
-	SectionHeader,
-	SectionHeading,
-	SectionTitle,
-} from "@/components/kumo/page";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/components/kumo/table";
-import { Toolbar } from "@/components/kumo/toolbar";
-import { ListSkeleton } from "@/components/list-skeleton";
+	Sheet,
+	SheetContent,
+	SheetDescription,
+	SheetHeader,
+	SheetTitle,
+} from "@/components/kumo/sheet";
 import { Text } from "@/components/kumo/text";
+import { Toolbar } from "@/components/kumo/toolbar";
+import {
+	WorkActorAvatar,
+	WorkActorOwnerContext,
+} from "@/components/work-actor-avatar";
+import { DeckAttentionMetrics } from "@/components/deck-attention-metrics";
+import { ChatSessionRun } from "@/components/chat-session-run";
+import { RunnersNowBlock } from "@/components/runners-now-block";
 import {
 	projectListQueryOptions,
 	workAgentSessionsQueryOptions,
@@ -72,8 +67,6 @@ import {
 } from "@/lib/format";
 import { absoluteTime, relativeTime, dayKey } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { ChatSessionRun } from "@/components/chat-session-run";
-import { RunnersNowBlock } from "@/components/runners-now-block";
 
 type AgentSessionList = z.output<typeof ListWorkAgentSessionsResultSchema>;
 type AgentSession = AgentSessionList["sessions"][number];
@@ -81,35 +74,6 @@ type BoardState = Exclude<
 	z.output<typeof WorkAgentSessionEffectiveStateSchema>,
 	"ended"
 >;
-
-/** Board order: what needs the owner first, quiet sessions last. */
-export const AGENT_BOARD_SECTIONS: readonly {
-	state: BoardState;
-	title: string;
-	count: string;
-}[] = [
-	{
-		state: "needs_you",
-		title: ATTENTION_COPY.waiting,
-		count: ATTENTION_COPY.waiting,
-	},
-	{
-		state: "error",
-		title: ATTENTION_COPY.blocked,
-		count: ATTENTION_COPY.blocked,
-	},
-	{ state: "done", title: ATTENTION_COPY.done, count: ATTENTION_COPY.done },
-	{
-		state: "working",
-		title: ATTENTION_COPY.running,
-		count: ATTENTION_COPY.running,
-	},
-	{
-		state: "idle",
-		title: ATTENTION_COPY.inactive,
-		count: ATTENTION_COPY.inactive,
-	},
-];
 
 export const AGENT_HARNESS_LABEL: Record<string, string> = {
 	"claude-code": ATTENTION_COPY.local_claude,
@@ -179,30 +143,19 @@ const ROW_TINT: Partial<Record<BoardState, string>> = {
 	done: "bg-kumo-success-tint",
 };
 
-const URGENCY = new Map(
-	AGENT_BOARD_SECTIONS.map((section, index) => [section.state, index]),
+/** What needs the owner first, quiet sessions last. */
+const URGENCY = new Map<BoardState, number>(
+	(["needs_you", "error", "done", "working", "idle"] as const).map(
+		(state, index) => [state, index],
+	),
 );
 
-export const NO_PROJECT_TITLE = "No project";
-
-export type AgentProjectGroup = {
-	projectId: string | null;
-	title: string;
-	sessions: AgentSession[];
-	idle: AgentSession[];
-};
-
-/**
- * Board groups: one per project, ordered by each project's most urgent
- * session, with unbound sessions last. Rows keep the urgency order inside a
- * group; idle rows are split out so the board can collapse them.
- */
-export function groupAgentSessions(
+/** Rows in urgency order; sessions within a state keep the API's order. */
+export function sortAgentSessions(
 	sessions: readonly AgentSession[],
-	projectNames: ReadonlyMap<string, string> = new Map(),
 	includeEnded = false,
-): AgentProjectGroup[] {
-	const ordered = sessions
+): AgentSession[] {
+	return sessions
 		.filter(
 			(session) =>
 				includeEnded || session.effectiveState !== "ended" || session.telemetry,
@@ -215,29 +168,6 @@ export function groupAgentSessions(
 				a.index - b.index,
 		)
 		.map(({ session }) => session);
-	const groups = new Map<string | null, AgentProjectGroup>();
-	for (const session of ordered) {
-		const projectId = session.projectId;
-		let group = groups.get(projectId);
-		if (!group) {
-			group = {
-				projectId,
-				title:
-					projectId === null
-						? NO_PROJECT_TITLE
-						: (projectNames.get(projectId) ?? "Project unavailable"),
-				sessions: [],
-				idle: [],
-			};
-			groups.set(projectId, group);
-		}
-		(session.effectiveState === "idle" ? group.idle : group.sessions).push(
-			session,
-		);
-	}
-	const unbound = groups.get(null);
-	groups.delete(null);
-	return unbound ? [...groups.values(), unbound] : [...groups.values()];
 }
 
 export function laneDailyTotals(sessions: readonly AgentSession[], now: Date) {
@@ -289,50 +219,46 @@ function formatMeasuredTotals(
 	}
 	return `Today: ${parts.join(" · ")}`;
 }
+export function sessionHarnesses(
+	sessions: readonly { harness: string }[],
+	configured?: readonly string[],
+): string[] {
+	return configured
+		? [...configured]
+		: [...new Set(sessions.map((row) => row.harness))].sort();
+}
 
-function AgentSessionRow({
-	session,
-	now,
-	sessionControls,
-}: {
-	session: AgentSession;
-	now: Date;
-	sessionControls?: boolean;
-}) {
-	useOsFormattingPreferences();
-	const detailsId = useId();
-	const [detailsOpen, setDetailsOpen] = useState(false);
-	const [opened, setOpened] = useState<AgentSession | null>(null);
+/** What a row shows about one session, derived once for table and phone. */
+function describeSession(
+	session: AgentSession,
+	projectNames: ReadonlyMap<string, string>,
+	sessionControls?: boolean,
+) {
 	const lane = session.telemetry;
-	const state = session.effectiveState;
-	const ownerId = useContext(WorkActorOwnerContext);
 	const executor = lane?.executor ?? session.harness;
 	const harnessLabel = AGENT_HARNESS_LABEL[executor] ?? executor;
 	const cleanLabel = session.label.trim();
-	const sessionTitle = cleanLabel || harnessLabel;
-	const sessionMeta = [
+	const title = cleanLabel || harnessLabel;
+	const meta = [
 		cleanLabel
 			? sessionControls && session.harness === "tedi"
 				? "Hosted · Tedi"
 				: harnessLabel
 			: null,
+		session.projectId ? projectNames.get(session.projectId) : null,
 		sessionControls ? lane?.provider : null,
 		lane?.model?.trim() || null,
 		lane?.reasoningEffort ? `${lane.reasoningEffort} reasoning` : null,
 	]
 		.filter((part): part is string => Boolean(part))
 		.join(" · ");
-
-	const taskTitle = session.workItemTitle?.trim() || null;
-	const hasTask = Boolean(session.workItemId);
-
 	const brief = session.brief || lane?.brief || session.summary;
 	const activityLine =
 		brief
 			.split("\n")
 			.map((line) => line.trim())
 			.find(Boolean) ?? "";
-	const laneFacts = lane
+	const facts = lane
 		? [
 				lane.outcome,
 				lane.usage
@@ -343,393 +269,244 @@ function AgentSessionRow({
 					: null,
 			].filter((part): part is string => Boolean(part))
 		: [];
-	const hasActivity = Boolean(
-		activityLine || laneFacts.length > 0 || lane?.lesson || lane,
-	);
-	const toolEntries = lane ? Object.entries(lane.tools) : [];
-
-	return (
-		<Fragment>
-			<TableRow
-				data-agent-state={state}
-				className={cn(ROW_TINT[state as BoardState])}
-			>
-				<TableCell label="State" className="align-top">
-					<AgentStateBadge
-						state={state}
-						lastSeenAt={session.lastEventAt}
-						now={now}
-					/>
-				</TableCell>
-				<TableCell label="Session" className="align-top whitespace-normal">
-					<div className="flex min-w-0 items-center gap-2">
-						<WorkActorAvatar
-							actor={{
-								type:
-									session.harness === "codex" ||
-									session.harness === "claude-code" ||
-									session.harness === "devin"
-										? "user"
-										: "system",
-								id: ownerId,
-								harness: executor,
-							}}
-							name={harnessLabel}
-						/>
-						<div className="grid min-w-0 flex-1 gap-0.5">
-							{sessionControls && session.workItemId ? (
-								<Button
-									type="button"
-									size="xs"
-									variant="ghost"
-									aria-expanded={opened !== null}
-									aria-controls={opened ? `${detailsId}-run` : undefined}
-									className="min-w-0 justify-start"
-									title={sessionTitle}
-									onClick={() =>
-										setOpened((current) => (current ? null : session))
-									}
-								>
-									<span className="truncate">{sessionTitle}</span>
-								</Button>
-							) : (
-								<Text
-									as="span"
-									role="body"
-									tone="strong"
-									truncate
-									title={sessionTitle}
-								>
-									{sessionTitle}
-								</Text>
-							)}
-							{sessionMeta ? (
-								<Text
-									as="span"
-									role="caption"
-									tone="secondary"
-									truncate
-									title={sessionMeta}
-								>
-									{sessionMeta}
-								</Text>
-							) : null}
-						</div>
-					</div>
-				</TableCell>
-				<TableCell
-					label={hasTask ? "Task" : undefined}
-					className={cn(
-						"align-top whitespace-normal",
-						!hasTask && "max-sm:hidden!",
-					)}
-				>
-					{session.workItemId ? (
-						<Link
-							variant="record"
-							href={`/work/items/${session.workItemId}`}
-							className="max-w-full min-w-0 font-medium type-tedix-body"
-							title={taskTitle ?? undefined}
-						>
-							<span className="block min-w-0 truncate">
-								{taskTitle ?? `Work ${session.workItemId.slice(0, 8)}`}
-							</span>
-						</Link>
-					) : null}
-				</TableCell>
-				<TableCell
-					label={hasActivity ? "Last activity" : undefined}
-					className={cn(
-						"align-top whitespace-normal",
-						!hasActivity && "max-sm:hidden!",
-					)}
-				>
-					{hasActivity ? (
-						<div className="grid min-w-0 gap-1">
-							{activityLine ? (
-								<Text
-									as="p"
-									role="body"
-									tone="secondary"
-									className="min-w-0 truncate"
-									title={brief}
-								>
-									{activityLine}
-								</Text>
-							) : null}
-							{laneFacts.length > 0 ? (
-								<Text as="p" role="caption" tone="secondary" truncate>
-									{laneFacts.join(" · ")}
-								</Text>
-							) : null}
-							{lane?.lesson ? (
-								<Text
-									as="p"
-									role="caption"
-									tone="secondary"
-									truncate
-									title={lane.lesson}
-								>
-									What we learned: {lane.lesson}
-								</Text>
-							) : null}
-							{lane ? (
-								<div>
-									<Button
-										type="button"
-										size="xs"
-										variant="ghost"
-										icon={
-											detailsOpen ? (
-												<CaretDown aria-hidden size={14} className="shrink-0" />
-											) : (
-												<CaretRight
-													aria-hidden
-													size={14}
-													className="shrink-0"
-												/>
-											)
-										}
-										className="-ms-2"
-										aria-expanded={detailsOpen}
-										aria-controls={detailsOpen ? detailsId : undefined}
-										onClick={() => setDetailsOpen((open) => !open)}
-									>
-										{detailsOpen ? "Hide details" : "Details"}
-									</Button>
-								</div>
-							) : null}
-						</div>
-					) : null}
-				</TableCell>
-				<TableCell label="Last report" className="align-top sm:text-right">
-					<Text
-						as="span"
-						role="caption"
-						tone="secondary"
-						className="tabular-nums"
-					>
-						<time
-							dateTime={session.lastEventAt}
-							title={absoluteTime(session.lastEventAt)}
-						>
-							{relativeTime(session.lastEventAt, now)}
-						</time>
-					</Text>
-				</TableCell>
-			</TableRow>
-			{lane && detailsOpen ? (
-				<TableRow className="hover:bg-transparent">
-					<TableCell
-						colSpan={5}
-						className="whitespace-normal bg-kumo-recessed/50 max-sm:block"
-					>
-						<div id={detailsId} className="grid gap-1.5 py-1">
-							{lane.brief ? <Text role="body">Asked: {lane.brief}</Text> : null}
-							{lane.finalMessage ? (
-								<Text role="body">Result: {lane.finalMessage}</Text>
-							) : null}
-							{toolEntries.length > 0 ? (
-								<Text role="body">
-									Tools:{" "}
-									{toolEntries
-										.map(([name, count]) => `${name} (${formatCount(count)})`)
-										.join(", ")}
-								</Text>
-							) : null}
-							{lane.usage ? (
-								<Text role="body">
-									Input {formatCount(lane.usage.input)}, cached{" "}
-									{formatCount(lane.usage.cached)}, output{" "}
-									{formatCount(lane.usage.output)}, reasoning{" "}
-									{formatCount(lane.usage.reasoning)}.
-								</Text>
-							) : null}
-							<Text role="caption" tone="secondary">
-								Started {absoluteTime(lane.startedAt)}
-								{lane.finishedAt
-									? ` · Finished ${absoluteTime(lane.finishedAt)}`
-									: ""}
-								{lane.shas.length > 0
-									? ` · ${lane.shas.length} reported ${lane.shas.length === 1 ? "commit" : "commits"}`
-									: ""}
-								{lane.workItems.length > 0
-									? ` · ${lane.workItems.length} ${lane.workItems.length === 1 ? "task" : "tasks"} touched`
-									: ""}
-								{" · "}
-								{lane.source === "import"
-									? "Imported observation"
-									: "Agent activity"}
-							</Text>
-						</div>
-					</TableCell>
-				</TableRow>
-			) : null}
-			{opened?.workItemId ? (
-				<TableRow>
-					<TableCell
-						id={`${detailsId}-run`}
-						colSpan={5}
-						className="whitespace-normal"
-					>
-						<ChatSessionRun session={opened} workItemId={opened.workItemId} />
-					</TableCell>
-				</TableRow>
-			) : null}
-		</Fragment>
-	);
+	return {
+		executor,
+		harnessLabel,
+		title,
+		meta,
+		brief,
+		activityLine,
+		facts,
+		taskTitle: session.workItemTitle?.trim() || null,
+	};
 }
 
-function SessionsTable({
-	ariaLabel,
-	sessions,
-	now,
-	sessionControls,
-}: {
-	ariaLabel: string;
-	sessions: readonly AgentSession[];
-	now: Date;
-	sessionControls?: boolean;
-}) {
-	return (
-		<LayerCard>
-			<LayerCardPrimary className="p-0">
-				<Table
-					aria-label={ariaLabel}
-					mobileLayout="stacked"
-					className="w-full sm:table-fixed"
-				>
-					<TableHeader>
-						<TableRow>
-							<TableHead scope="col" className="sm:w-[10rem]">
-								State
-							</TableHead>
-							<TableHead scope="col" className="sm:w-[22%]">
-								Session
-							</TableHead>
-							<TableHead scope="col" className="sm:w-[24%]">
-								Task
-							</TableHead>
-							<TableHead scope="col">Last activity</TableHead>
-							<TableHead scope="col" className="sm:w-[7.5rem] sm:text-right">
-								Last report
-							</TableHead>
-						</TableRow>
-					</TableHeader>
-					<TableBody>
-						{sessions.map((session) => (
-							<AgentSessionRow
-								key={session.id}
-								session={session}
-								now={now}
-								sessionControls={sessionControls}
-							/>
-						))}
-					</TableBody>
-				</Table>
-			</LayerCardPrimary>
-		</LayerCard>
-	);
-}
+type SessionView = ReturnType<typeof describeSession>;
 
-function WorkAgentsBoard({
-	includeEnded = false,
-	expandIdle = false,
-	data,
-	projectNames,
-	sessionControls,
-	now = new Date(),
+function SessionOwner({
+	session,
+	view,
 }: {
-	data: AgentSessionList;
-	includeEnded?: boolean;
-	expandIdle?: boolean;
-	projectNames?: ReadonlyMap<string, string>;
-	sessionControls?: boolean;
-	now?: Date;
+	session: AgentSession;
+	view: SessionView;
 }) {
-	const groups = groupAgentSessions(data.sessions, projectNames, includeEnded);
-	const totalsText = formatMeasuredTotals(laneDailyTotals(data.sessions, now));
-	if (!groups.length) {
-		return (
-			<WorkEmpty
-				title="No agent sessions reporting"
-				description={
-					<>
-						In the Tedix app, open Settings → This Mac → Advanced. Switch on
-						“Show my sessions in Tedix” for your project, then start a new
-						session with the Tedix plugin enabled.
-					</>
-				}
+	const ownerId = useContext(WorkActorOwnerContext);
+	return (
+		<div className="flex min-w-0 items-center gap-2">
+			<WorkActorAvatar
+				actor={{
+					type:
+						session.harness === "codex" ||
+						session.harness === "claude-code" ||
+						session.harness === "devin"
+							? "user"
+							: "system",
+					id: ownerId,
+					harness: view.executor,
+				}}
+				name={view.harnessLabel}
 			/>
-		);
-	}
+			<Text
+				as="span"
+				role="body"
+				tone="secondary"
+				truncate
+				title={view.harnessLabel}
+			>
+				{view.harnessLabel}
+			</Text>
+		</div>
+	);
+}
+
+type Inspect = { session: AgentSession; view: "details" | "run" };
+
+function SessionIdentity({
+	session,
+	view,
+	sessionControls,
+	onInspect,
+}: {
+	session: AgentSession;
+	view: SessionView;
+	sessionControls?: boolean;
+	onInspect: (inspect: Inspect) => void;
+}) {
 	return (
-		<>
-			{totalsText ? (
+		<div className="grid min-w-0 gap-0.5">
+			{sessionControls && session.workItemId ? (
+				<Button
+					type="button"
+					size="xs"
+					variant="ghost"
+					className="-ms-2 min-w-0 justify-start"
+					title={view.title}
+					onClick={() => onInspect({ session, view: "run" })}
+				>
+					<span className="truncate">{view.title}</span>
+				</Button>
+			) : (
+				<Text as="span" role="body" tone="strong" truncate title={view.title}>
+					{view.title}
+				</Text>
+			)}
+			{view.meta ? (
+				<Text
+					as="span"
+					role="caption"
+					tone="secondary"
+					truncate
+					title={view.meta}
+				>
+					{view.meta}
+				</Text>
+			) : null}
+			{session.workItemId ? (
+				<Link
+					variant="record"
+					href={`/work/items/${session.workItemId}`}
+					className="max-w-full min-w-0 type-tedix-caption"
+					title={view.taskTitle ?? undefined}
+				>
+					<span className="block min-w-0 truncate">
+						{view.taskTitle ?? `Work ${session.workItemId.slice(0, 8)}`}
+					</span>
+				</Link>
+			) : null}
+		</div>
+	);
+}
+
+function SessionActivity({
+	session,
+	view,
+	now,
+}: {
+	session: AgentSession;
+	view: SessionView;
+	now: Date;
+}) {
+	const lane = session.telemetry;
+	return (
+		<div className="grid min-w-0 gap-0.5">
+			{view.activityLine ? (
+				<Text
+					as="p"
+					role="body"
+					tone="secondary"
+					className="min-w-0 truncate"
+					title={view.brief}
+				>
+					{view.activityLine}
+				</Text>
+			) : null}
+			{view.facts.length > 0 ? (
+				<Text as="p" role="caption" tone="secondary" truncate>
+					{view.facts.join(" · ")}
+				</Text>
+			) : null}
+			{lane?.lesson ? (
 				<Text
 					as="p"
 					role="caption"
 					tone="secondary"
-					aria-label="Today’s delegation totals"
+					truncate
+					title={lane.lesson}
 				>
-					{totalsText}
+					What we learned: {lane.lesson}
 				</Text>
 			) : null}
-			{groups.map((group) => (
-				<PageSection key={group.projectId ?? "none"} aria-label={group.title}>
-					<SectionHeader>
-						<SectionHeading>
-							<SectionTitle>
-								{group.title} ({group.sessions.length + group.idle.length})
-							</SectionTitle>
-						</SectionHeading>
-					</SectionHeader>
-					{group.sessions.length ? (
-						<SessionsTable
-							ariaLabel={`${group.title} sessions`}
-							sessions={group.sessions}
-							now={now}
-							sessionControls={sessionControls}
-						/>
-					) : null}
-					{group.idle.length ? (
-						expandIdle ? (
-							<SessionsTable
-								ariaLabel={`${group.title} idle sessions`}
-								sessions={group.idle}
-								now={now}
-								sessionControls={sessionControls}
-							/>
-						) : (
-							<Collapsible>
-								<CollapsibleDefaultTrigger>
-									{ATTENTION_COPY.inactive} ({group.idle.length})
-								</CollapsibleDefaultTrigger>
-								<CollapsibleDefaultContent>
-									<SessionsTable
-										ariaLabel={`${group.title} idle sessions`}
-										sessions={group.idle}
-										now={now}
-										sessionControls={sessionControls}
-									/>
-								</CollapsibleDefaultContent>
-							</Collapsible>
-						)
-					) : null}
-				</PageSection>
-			))}
+			<Text as="span" role="caption" tone="secondary" className="tabular-nums">
+				<time
+					dateTime={session.lastEventAt}
+					title={absoluteTime(session.lastEventAt)}
+				>
+					{relativeTime(session.lastEventAt, now)}
+				</time>
+			</Text>
+		</div>
+	);
+}
+
+const hasRowActions = (session: AgentSession) =>
+	Boolean(session.workItemId || session.telemetry);
+
+function SessionRowActions({
+	session,
+	sessionControls,
+	onInspect,
+}: {
+	session: AgentSession;
+	sessionControls?: boolean;
+	onInspect: (inspect: Inspect) => void;
+}) {
+	return (
+		<>
+			{session.workItemId ? (
+				<DropdownMenuLinkItem href={`/work/items/${session.workItemId}`}>
+					Open task
+				</DropdownMenuLinkItem>
+			) : null}
+			{sessionControls && session.workItemId ? (
+				<DropdownMenuItem onClick={() => onInspect({ session, view: "run" })}>
+					Show run
+				</DropdownMenuItem>
+			) : null}
+			{session.telemetry ? (
+				<DropdownMenuItem
+					onClick={() => onInspect({ session, view: "details" })}
+				>
+					Show details
+				</DropdownMenuItem>
+			) : null}
 		</>
 	);
 }
 
-export function sessionHarnesses(
-	sessions: readonly { harness: string }[],
-	configured?: readonly string[],
-): string[] {
-	return configured
-		? [...configured]
-		: [...new Set(sessions.map((row) => row.harness))].sort();
+function SessionDetails({ session }: { session: AgentSession }) {
+	const lane = session.telemetry;
+	if (!lane) return null;
+	const toolEntries = Object.entries(lane.tools);
+	return (
+		<div className="grid gap-1.5">
+			{lane.brief ? <Text role="body">Asked: {lane.brief}</Text> : null}
+			{lane.finalMessage ? (
+				<Text role="body">Result: {lane.finalMessage}</Text>
+			) : null}
+			{toolEntries.length > 0 ? (
+				<Text role="body">
+					Tools:{" "}
+					{toolEntries
+						.map(([name, count]) => `${name} (${formatCount(count)})`)
+						.join(", ")}
+				</Text>
+			) : null}
+			{lane.usage ? (
+				<Text role="body">
+					Input {formatCount(lane.usage.input)}, cached{" "}
+					{formatCount(lane.usage.cached)}, output{" "}
+					{formatCount(lane.usage.output)}, reasoning{" "}
+					{formatCount(lane.usage.reasoning)}.
+				</Text>
+			) : null}
+			<Text role="caption" tone="secondary">
+				Started {absoluteTime(lane.startedAt)}
+				{lane.finishedAt ? ` · Finished ${absoluteTime(lane.finishedAt)}` : ""}
+				{lane.shas.length > 0
+					? ` · ${lane.shas.length} reported ${lane.shas.length === 1 ? "commit" : "commits"}`
+					: ""}
+				{lane.workItems.length > 0
+					? ` · ${lane.workItems.length} ${lane.workItems.length === 1 ? "task" : "tasks"} touched`
+					: ""}
+				{" · "}
+				{lane.source === "import" ? "Imported observation" : "Agent activity"}
+			</Text>
+		</div>
+	);
 }
+
+const NO_SESSIONS_HELP =
+	"In the Tedix app, open Settings → This Mac → Advanced. Switch on “Show my sessions in Tedix” for your project, then start a new session with the Tedix plugin enabled.";
 
 export function AgentsApp({
 	config,
@@ -738,9 +515,14 @@ export function AgentsApp({
 	config: AgentsConfig;
 	sessionControls?: boolean;
 }) {
+	useOsFormattingPreferences();
 	const [project, setProject] = useState("all");
 	const [state, setState] = useState("all");
 	const [harness, setHarness] = useState("all");
+	const [search, setSearch] = useState("");
+	const [inspect, setInspect] = useState<Inspect | null>(null);
+	const [inspectOpen, setInspectOpen] = useState(false);
+	const now = new Date();
 	const includeEnded =
 		sessionControls ||
 		config.states?.includes("ended") === true ||
@@ -814,133 +596,310 @@ export function AgentsApp({
 		],
 		[allVisibleCount, availableStates, stateScoped],
 	);
+
+	const ordered = data ? sortAgentSessions(data.sessions, includeEnded) : [];
+	const needle = search.trim().toLowerCase();
+	const rows = needle
+		? ordered.filter((session) => {
+				const view = describeSession(session, projectNames, sessionControls);
+				return [view.title, view.meta, view.taskTitle, view.activityLine].some(
+					(value) => value?.toLowerCase().includes(needle),
+				);
+			})
+		: ordered;
+	const filtered =
+		needle !== "" || project !== "all" || state !== "all" || harness !== "all";
+	const totalsText = data
+		? formatMeasuredTotals(laneDailyTotals(data.sessions, now))
+		: null;
+	const inspectView = inspect
+		? describeSession(inspect.session, projectNames, sessionControls)
+		: null;
+	const openInspect = (next: Inspect) => {
+		setInspect(next);
+		setInspectOpen(true);
+	};
+
+	const columns: TableColumn<AgentSession>[] = [
+		{
+			header: "Session",
+			width: "30%",
+			accessor: (session) => (
+				<SessionIdentity
+					session={session}
+					view={describeSession(session, projectNames, sessionControls)}
+					sessionControls={sessionControls}
+					onInspect={openInspect}
+				/>
+			),
+		},
+		{
+			header: "Status",
+			width: "9rem",
+			accessor: (session) => (
+				<AgentStateBadge
+					state={session.effectiveState}
+					lastSeenAt={session.lastEventAt}
+					now={now}
+				/>
+			),
+		},
+		{
+			header: "Owner",
+			width: "17%",
+			accessor: (session) => (
+				<SessionOwner
+					session={session}
+					view={describeSession(session, projectNames, sessionControls)}
+				/>
+			),
+		},
+		{
+			header: "Last activity",
+			accessor: (session) => (
+				<SessionActivity
+					session={session}
+					view={describeSession(session, projectNames, sessionControls)}
+					now={now}
+				/>
+			),
+		},
+	];
+
 	return (
-		<div className="grid min-w-0 gap-4" data-workspace-app-entry="agents">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>Sessions</PageTitle>
-					<PageDescription>
-						See which sessions are working, waiting or need your help.
-					</PageDescription>
-				</PageHeading>
-				<Link href="/usage">View usage</Link>
-			</PageHeader>
+		<PageShell
+			width="xl"
+			data-workspace-app-entry="agents"
+			title="Sessions"
+			description="See which sessions are working, waiting or need your help."
+			actions={<Link href="/usage">View usage</Link>}
+		>
 			<RunnersNowBlock />
-			<PageToolbar appearance="inline">
-				<Toolbar
-					aria-label="Filter sessions"
-					className="flex w-full max-w-full sm:w-fit"
-				>
-					{availableStates.length > 1 ? (
+			<ListLayout
+				filters={
+					<Toolbar
+						aria-label="Filter sessions"
+						className="flex w-full max-w-full sm:w-fit"
+					>
+						{availableStates.length > 1 ? (
+							<Select
+								value={state}
+								onValueChange={(value) => setState(value ?? "all")}
+							>
+								<SelectTrigger
+									variant="toolbar"
+									aria-label="Session state"
+									className="min-w-0 flex-1 sm:flex-initial"
+								>
+									<SelectValue>
+										{stateTabs.find((tab) => tab.value === state)?.label ??
+											stateTabs[0]?.label ??
+											"All"}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									{stateTabs.map((tab) => (
+										<SelectItem key={tab.value} value={tab.value}>
+											{tab.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						) : null}
 						<Select
-							value={state}
-							onValueChange={(value) => setState(value ?? "all")}
+							value={project}
+							onValueChange={(value) => setProject(value ?? "all")}
 						>
 							<SelectTrigger
 								variant="toolbar"
-								aria-label="Session state"
+								aria-label="Agent project"
 								className="min-w-0 flex-1 sm:flex-initial"
 							>
 								<SelectValue>
-									{stateTabs.find((tab) => tab.value === state)?.label ??
-										stateTabs[0]?.label ??
-										"All"}
+									{project === "all"
+										? config.projectId
+											? (projectNames.get(config.projectId) ??
+												"Configured project")
+											: "All projects"
+										: (projectNames.get(project) ?? "Selected project")}
 								</SelectValue>
 							</SelectTrigger>
 							<SelectContent>
-								{stateTabs.map((tab) => (
-									<SelectItem key={tab.value} value={tab.value}>
-										{tab.label}
+								<SelectItem value="all">
+									{config.projectId
+										? (projectNames.get(config.projectId) ??
+											"Configured project")
+										: "All projects"}
+								</SelectItem>
+								{!config.projectId &&
+									[...projectNames].map(([id, name]) => (
+										<SelectItem key={id} value={id}>
+											{name}
+										</SelectItem>
+									))}
+							</SelectContent>
+						</Select>
+						<Select
+							value={harness}
+							onValueChange={(value) => setHarness(value ?? "all")}
+						>
+							<SelectTrigger
+								variant="toolbar"
+								aria-label="Agent harness"
+								className="min-w-0 flex-1 sm:flex-initial"
+							>
+								<SelectValue>
+									{harness === "all"
+										? "All harnesses"
+										: (AGENT_HARNESS_LABEL[harness] ?? harness)}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="all">All harnesses</SelectItem>
+								{harnesses.map((value) => (
+									<SelectItem key={value} value={value}>
+										{AGENT_HARNESS_LABEL[value] ?? value}
 									</SelectItem>
 								))}
 							</SelectContent>
 						</Select>
-					) : null}
-					<Select
-						value={project}
-						onValueChange={(value) => setProject(value ?? "all")}
+					</Toolbar>
+				}
+				toolbar={
+					<SearchInput
+						aria-label="Search sessions"
+						placeholder="Search by session or task"
+						value={search}
+						onChange={(event) => setSearch(event.target.value)}
+						containerClassName="w-full lg:max-w-md"
+					/>
+				}
+			>
+				{totalsText ? (
+					<Text
+						as="p"
+						role="caption"
+						tone="secondary"
+						aria-label="Today’s delegation totals"
 					>
-						<SelectTrigger
-							variant="toolbar"
-							aria-label="Agent project"
-							className="min-w-0 flex-1 sm:flex-initial"
-						>
-							<SelectValue>
-								{project === "all"
-									? config.projectId
-										? (projectNames.get(config.projectId) ??
-											"Configured project")
-										: "All projects"
-									: (projectNames.get(project) ?? "Selected project")}
-							</SelectValue>
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="all">
-								{config.projectId
-									? (projectNames.get(config.projectId) ?? "Configured project")
-									: "All projects"}
-							</SelectItem>
-							{!config.projectId &&
-								[...projectNames].map(([id, name]) => (
-									<SelectItem key={id} value={id}>
-										{name}
-									</SelectItem>
-								))}
-						</SelectContent>
-					</Select>
-					<Select
-						value={harness}
-						onValueChange={(value) => setHarness(value ?? "all")}
-					>
-						<SelectTrigger
-							variant="toolbar"
-							aria-label="Agent harness"
-							className="min-w-0 flex-1 sm:flex-initial"
-						>
-							<SelectValue>
-								{harness === "all"
-									? "All harnesses"
-									: (AGENT_HARNESS_LABEL[harness] ?? harness)}
-							</SelectValue>
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="all">All harnesses</SelectItem>
-							{harnesses.map((value) => (
-								<SelectItem key={value} value={value}>
-									{AGENT_HARNESS_LABEL[value] ?? value}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</Toolbar>
-			</PageToolbar>
-			{data ? (
-				<WorkAgentsBoard
-					data={data}
-					projectNames={projectNames}
-					includeEnded={includeEnded}
-					expandIdle={state === "idle" || sessionControls}
-					sessionControls={sessionControls}
-				/>
-			) : query.isError ? (
-				<WorkReadFailure
-					title="Agent sessions unavailable"
-					error={query.error}
-					onRetry={() => query.refetch()}
-					retrying={query.isFetching}
-				/>
-			) : (
-				<div aria-busy="true" aria-label="Loading">
-					<ListSkeleton rows={3} rowClassName="h-10" />
-				</div>
-			)}
+						{totalsText}
+					</Text>
+				) : null}
+				{query.isError && !data ? (
+					<LoadError
+						title="Agent sessions unavailable"
+						error={query.error}
+						onRetry={() => void query.refetch()}
+						retrying={query.isFetching}
+					/>
+				) : (
+					<DataTable
+						data={rows}
+						columns={columns}
+						rowKey="id"
+						scrollLabel="Sessions"
+						tableClassName="table-fixed"
+						isLoading={!data}
+						rowClassName={(session) =>
+							cn(ROW_TINT[session.effectiveState as BoardState])
+						}
+						emptyTitle={
+							filtered ? "No matching sessions" : "No agent sessions reporting"
+						}
+						emptyMessage={
+							filtered
+								? "Clear the search or filters to see more sessions."
+								: NO_SESSIONS_HELP
+						}
+						rowActions={(session) =>
+							hasRowActions(session) ? (
+								<SessionRowActions
+									session={session}
+									sessionControls={sessionControls}
+									onInspect={openInspect}
+								/>
+							) : null
+						}
+						rowActionsLabel={(session) =>
+							`More actions for ${describeSession(session, projectNames, sessionControls).title}`
+						}
+						collectionLabel="Sessions"
+						collectionItem={(session) => {
+							const view = describeSession(
+								session,
+								projectNames,
+								sessionControls,
+							);
+							return (
+								<li
+									data-agent-state={session.effectiveState}
+									className={cn(
+										"flex items-start gap-2 p-3",
+										ROW_TINT[session.effectiveState as BoardState],
+									)}
+								>
+									<div className="grid min-w-0 flex-1 gap-2">
+										<SessionIdentity
+											session={session}
+											view={view}
+											sessionControls={sessionControls}
+											onInspect={openInspect}
+										/>
+										<div className="flex min-w-0 flex-wrap items-center gap-2">
+											<AgentStateBadge
+												state={session.effectiveState}
+												lastSeenAt={session.lastEventAt}
+												now={now}
+											/>
+											<SessionOwner session={session} view={view} />
+										</div>
+										<SessionActivity session={session} view={view} now={now} />
+									</div>
+									{hasRowActions(session) ? (
+										<RowActionsMenu label={`More actions for ${view.title}`}>
+											<SessionRowActions
+												session={session}
+												sessionControls={sessionControls}
+												onInspect={openInspect}
+											/>
+										</RowActionsMenu>
+									) : null}
+								</li>
+							);
+						}}
+					/>
+				)}
+			</ListLayout>
 			<Collapsible>
 				<CollapsibleDefaultTrigger>Decision context</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>
 					<DeckAttentionMetrics />
 				</CollapsibleDefaultContent>
 			</Collapsible>
-		</div>
+			<Sheet open={inspectOpen} onOpenChange={setInspectOpen}>
+				<SheetContent size="xl">
+					<SheetHeader className="border-b border-kumo-line pe-16 sm:pe-16">
+						<SheetTitle className="wrap-anywhere">
+							{inspectView?.title}
+						</SheetTitle>
+						<SheetDescription className="wrap-anywhere">
+							{inspect?.view === "run" ? "Run" : "Details"}
+							{inspectView?.meta ? ` · ${inspectView.meta}` : ""}
+						</SheetDescription>
+					</SheetHeader>
+					<div className="px-4 py-4 sm:px-6 sm:py-5">
+						{inspect?.view === "run" && inspect.session.workItemId ? (
+							<ChatSessionRun
+								session={inspect.session}
+								workItemId={inspect.session.workItemId}
+							/>
+						) : inspect ? (
+							<SessionDetails session={inspect.session} />
+						) : null}
+					</div>
+				</SheetContent>
+			</Sheet>
+		</PageShell>
 	);
 }
 
