@@ -18,7 +18,10 @@
  */
 
 import { verifyFirstPartyToolRelease } from "../services/first-party-tool-release";
-import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import {
+	safeErrorMetadata,
+	safeExceptionTopology,
+} from "../lib/safe-log-metadata";
 import {
 	WorkflowEntrypoint,
 	type WorkflowEvent,
@@ -53,7 +56,7 @@ import {
 	syncCatalogToolsToApp,
 	type FirstPartyRelease,
 } from "@tedix/db/queries/catalog/sync-tools-to-app";
-import { refreshCatalogShadowedVariants } from "@tedix/db/queries/catalog/vendor-variants";
+import { refreshCatalogShadowedVariantsForApps } from "@tedix/db/queries/catalog/vendor-variants";
 import {
 	isTedixHostedMcpEndpoint,
 	shouldProjectCatalogToolsFromBaseApp,
@@ -559,21 +562,40 @@ export class McpScanWorkflow extends WorkflowEntrypoint<
 				0,
 			);
 			const allErrors = batchResults.flatMap((r) => r.errors);
-			// Scans change runnability and inventory, which decide which vendor
-			// variant the public catalog list shows. Once per run, not per app.
-			const shadowedVariants = await step
-				.do(
-					"refresh-shadowed-variants",
-					{ retries: { limit: 2, delay: "5 seconds" }, timeout: "1 minute" },
-					async () => refreshCatalogShadowedVariants(db),
-				)
-				.catch((error: unknown) => {
+			// Refresh the affected vendor groups after all inventory writes.
+			const shadowedVariants = { flagged: 0, cleared: 0 };
+			let refreshFailed = false;
+			for (const [batchIndex, batch] of batches.entries()) {
+				try {
+					const refreshed = await step.do(
+						`refresh-scanned-vendor-groups-${batchIndex}`,
+						{ retries: { limit: 2, delay: "5 seconds" }, timeout: "1 minute" },
+						async () => {
+							try {
+								return await refreshCatalogShadowedVariantsForApps(
+									db,
+									batch.map((app) => app.id),
+								);
+							} catch (error) {
+								// Workflow RPC can drop the database cause before the final catch.
+								console.warn("[MCP Scan] Vendor group refresh attempt failed", {
+									batchIndex,
+									exception: await safeErrorMetadata(error),
+								});
+								throw error;
+							}
+						},
+					);
+					shadowedVariants.flagged += refreshed.flagged;
+					shadowedVariants.cleared += refreshed.cleared;
+				} catch (error) {
+					refreshFailed = true;
 					console.warn(
 						"[MCP Scan] Shadowed-variant refresh failed (non-fatal)",
-						{ exception: safeExceptionTopology(error) },
+						{ batchIndex, exception: await safeErrorMetadata(error) },
 					);
-					return null;
-				});
+				}
+			}
 			const scanBacklog = await step.do(
 				"summarize-scan-backlog-after-run",
 				async () =>
@@ -605,7 +627,7 @@ export class McpScanWorkflow extends WorkflowEntrypoint<
 				batches: batches.length,
 				scanBacklog,
 				throughput,
-				shadowedVariants,
+				shadowedVariants: refreshFailed ? null : shadowedVariants,
 			};
 			await step.do("record workflow completion", async () => {
 				await completeWorkflowRunRecord(db, ledgerId, {

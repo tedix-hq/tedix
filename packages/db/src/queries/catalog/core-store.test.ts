@@ -20,7 +20,10 @@ import {
 	getCatalogStats,
 } from "./categories-stats";
 import { listCatalogApps } from "./list-apps";
-import { refreshCatalogShadowedVariants } from "./vendor-variants";
+import {
+	refreshCatalogShadowedVariants,
+	refreshCatalogShadowedVariantsForApps,
+} from "./vendor-variants";
 
 const stores = ["d1", "postgres"] as const;
 
@@ -166,6 +169,26 @@ for (const store of stores) {
 			expect(ids).not.toContain("vendor-card");
 
 			expect((await checkCatalogBrowseTotals(db)).matches).toBe(true);
+
+			// A scan empties the only stocked sibling. Refreshing the scanned app
+			// must unhide the other card without sweeping unrelated vendor groups.
+			await db
+				.update(appCatalog())
+				.set({ mcpToolCount: 0 })
+				.where(eq(appCatalog().id, "vendor-run"));
+			await db
+				.update(appCatalog())
+				.set({ exploreShadowed: true })
+				.where(eq(appCatalog().id, "vendor-plain"));
+			expect(
+				await refreshCatalogShadowedVariantsForApps(db, ["vendor-run"]),
+			).toEqual({ flagged: 0, cleared: 1 });
+			const { apps: refreshedApps } = await listCatalogApps(db, {
+				hideShadowedVariants: true,
+			});
+			const refreshedIds = refreshedApps.map((app) => app.id);
+			expect(refreshedIds).toContain("vendor-card");
+			expect(refreshedIds).not.toContain("vendor-plain");
 		});
 
 		it("searches app text and active tools alike on both stores", async () => {

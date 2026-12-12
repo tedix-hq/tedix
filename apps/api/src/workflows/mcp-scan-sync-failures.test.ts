@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 	inventoryEvents: vi.fn(),
 	purge: vi.fn(),
 	listChanged: vi.fn(),
+	refresh: vi.fn(),
 }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("@tedix/db/queries/apps", () => ({
@@ -39,7 +40,7 @@ vi.mock("@tedix/db/queries/catalog/sync-tools-to-app", () => ({
 	syncCatalogToolsToApp: mocks.sync,
 }));
 vi.mock("@tedix/db/queries/catalog/vendor-variants", () => ({
-	refreshCatalogShadowedVariants: vi.fn(),
+	refreshCatalogShadowedVariantsForApps: mocks.refresh,
 }));
 vi.mock("@tedix/db/queries/workflow-runs", () => ({
 	createWorkflowRunRecord: async () => ({ id: "run" }),
@@ -100,6 +101,7 @@ beforeEach(() => {
 	mocks.backlog.mockResolvedValue({ dueNow: 0 });
 	mocks.sync.mockResolvedValue({ errors: [] });
 	mocks.listChanged.mockResolvedValue(undefined);
+	mocks.refresh.mockResolvedValue({ flagged: 1, cleared: 0 });
 });
 
 describe("MCP scan sync failures", () => {
@@ -117,10 +119,42 @@ describe("MCP scan sync failures", () => {
 			{},
 			{ appId: "other-base", appName: "Other", organizationId: "org" },
 		);
-		expect(result).toMatchObject({ success: false, errors: 1 });
+		expect(result).toMatchObject({
+			success: false,
+			errors: 1,
+			shadowedVariants: { flagged: 1, cleared: 0 },
+		});
+		expect(mocks.refresh).toHaveBeenCalledExactlyOnceWith({}, ["catalog"]);
 		// Only the upstream inventory check resolves drift; failed materialization must not.
 		expect(mocks.resolveDrift).toHaveBeenCalledTimes(1);
 		// A tool sync failure must not skip the rest of the app's inventory sync.
 		expect(mocks.inventoryEvents).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the refresh warning searchable and captures the redacted database cause", async () => {
+		const cause = Object.assign(new Error("internal error: private payload"), {
+			code: "XX000",
+		});
+		mocks.refresh.mockRejectedValueOnce(
+			new Error("Database batch failed", { cause }),
+		);
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			expect(await run()).toMatchObject({
+				success: true,
+				shadowedVariants: null,
+			});
+			expect(warn).toHaveBeenCalledWith(
+				"[MCP Scan] Shadowed-variant refresh failed (non-fatal)",
+				expect.objectContaining({
+					exception: expect.objectContaining({
+						causeChain: [expect.objectContaining({ sqlState: "XX000" })],
+					}),
+				}),
+			);
+			expect(JSON.stringify(warn.mock.calls)).not.toContain("private payload");
+		} finally {
+			warn.mockRestore();
+		}
 	});
 });

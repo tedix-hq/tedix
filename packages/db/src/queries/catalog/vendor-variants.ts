@@ -331,58 +331,85 @@ function buildRefreshCatalogShadowedVariantsStatements(
 	return [keys, flag, clear] as const;
 }
 
-/**
- * Recompute `explore_shadowed` in separate bounded batches. Run after
- * store sync and MCP scan runs, and from scheduled maintenance as a safety net.
- */
-export async function refreshCatalogShadowedVariants(
+type ShadowRefreshPhase = "keys" | "flags";
+
+async function writeShadowRefreshPage(
 	db: Database,
-): Promise<RefreshCatalogShadowedVariantsResult> {
+	ids: string[],
+	phase: ShadowRefreshPhase,
+	result: RefreshCatalogShadowedVariantsResult,
+) {
+	const [keys, flag, clear] = buildRefreshCatalogShadowedVariantsStatements(
+		db,
+		ids,
+	);
+	if (phase === "keys") {
+		await db.batch([keys]);
+	} else {
+		const [flagged, cleared] = await db.batch([flag, clear]);
+		result.flagged += flagged.length;
+		result.cleared += cleared.length;
+	}
+	await new Promise((resolve) => setTimeout(resolve, 250));
+}
+
+/** Run a bounded part of one pass so workflows can checkpoint the cursor. */
+export async function refreshCatalogShadowedVariantChunk(
+	db: Database,
+	phase: ShadowRefreshPhase,
+	afterId: string,
+) {
 	const appCatalog = coreTable(db, schemaAppCatalog);
-	const pages: string[][] = [];
-	let afterId = "";
-	for (;;) {
+	const result = { flagged: 0, cleared: 0 };
+	for (let page = 0; page < 8; page++) {
 		const rows = await db
 			.select({ id: appCatalog.id })
 			.from(appCatalog)
 			.where(gt(appCatalog.id, afterId))
 			.orderBy(appCatalog.id)
 			.limit(REFRESH_PAGE_SIZE);
-		if (rows.length === 0) break;
-		pages.push(rows.map((row) => row.id));
-		afterId = rows[rows.length - 1]!.id;
-	}
-	// Refresh every key before any flags: a sibling can lie on a later page.
-	for (const ids of pages) {
-		const [keys] = buildRefreshCatalogShadowedVariantsStatements(db, ids);
-		await db.batch([keys]);
-		await new Promise((resolve) => setTimeout(resolve, 250));
-	}
-	const result = { flagged: 0, cleared: 0 };
-	for (const ids of pages) {
-		const [, flag, clear] = buildRefreshCatalogShadowedVariantsStatements(
+		if (rows.length === 0) return { ...result, nextAfterId: null };
+		await writeShadowRefreshPage(
 			db,
-			ids,
+			rows.map((row) => row.id),
+			phase,
+			result,
 		);
-		const [flagged, cleared] = await db.batch([flag, clear]);
-		result.flagged += flagged.length;
-		result.cleared += cleared.length;
-		if (ids !== pages[pages.length - 1])
-			await new Promise((resolve) => setTimeout(resolve, 250));
+		afterId = rows[rows.length - 1]!.id;
+		if (rows.length < REFRESH_PAGE_SIZE)
+			return { ...result, nextAfterId: null };
+	}
+	return { ...result, nextAfterId: afterId };
+}
+
+/** Full refresh for scheduled maintenance. */
+export async function refreshCatalogShadowedVariants(
+	db: Database,
+): Promise<RefreshCatalogShadowedVariantsResult> {
+	const result = { flagged: 0, cleared: 0 };
+	// Refresh every key before any flags: a sibling can lie on a later page.
+	for (const phase of ["keys", "flags"] as const) {
+		let afterId: string | null = "";
+		while (afterId !== null) {
+			const chunk = await refreshCatalogShadowedVariantChunk(
+				db,
+				phase,
+				afterId,
+			);
+			afterId = chunk.nextAfterId;
+			result.flagged += chunk.flagged;
+			result.cleared += chunk.cleared;
+		}
 	}
 	return result;
 }
 
-/** Capture affected siblings before a merge can delete their anchor row. */
-export async function buildRefreshCatalogVendorGroupsStatements(
-	db: Database,
-	catalogAppIds: string[],
-) {
-	if (catalogAppIds.length > 2) {
-		throw new Error("Catalog vendor refresh supports at most two anchors");
-	}
+async function findVendorGroupPages(db: Database, catalogAppIds: string[]) {
+	if (catalogAppIds.length === 0) return [];
+	if (catalogAppIds.length > 5)
+		throw new Error("Catalog vendor refresh supports at most five anchors");
 	const appCatalog = coreTable(db, schemaAppCatalog);
-	// bound-params: at most two guarded IDs, plus at most four old/fresh vendor keys.
+	// bound-params: at most five guarded IDs plus ten old/fresh vendor keys.
 	const anchorScope = inArray(appCatalog.id, catalogAppIds);
 	const anchors = await db
 		.select({
@@ -402,15 +429,40 @@ export async function buildRefreshCatalogVendorGroupsStatements(
 				? or(anchorScope, inArray(appCatalog.vendorKey, vendorKeys))
 				: anchorScope,
 		);
-	const pages = [];
+	const pages: string[][] = [];
 	for (let offset = 0; offset < rows.length; offset += REFRESH_PAGE_SIZE) {
 		pages.push(
-			buildRefreshCatalogShadowedVariantsStatements(
-				db,
-				rows.slice(offset, offset + REFRESH_PAGE_SIZE).map((row) => row.id),
-			),
+			rows.slice(offset, offset + REFRESH_PAGE_SIZE).map((row) => row.id),
 		);
 	}
+	return pages;
+}
+
+/** Refresh scanned apps and their siblings after their inventory writes. */
+export async function refreshCatalogShadowedVariantsForApps(
+	db: Database,
+	catalogAppIds: string[],
+): Promise<RefreshCatalogShadowedVariantsResult> {
+	const pages = await findVendorGroupPages(db, catalogAppIds);
+	const result = { flagged: 0, cleared: 0 };
+	for (const phase of ["keys", "flags"] as const) {
+		for (const ids of pages)
+			await writeShadowRefreshPage(db, ids, phase, result);
+	}
+	return result;
+}
+
+/** Capture affected siblings before a merge can delete their anchor row. */
+export async function buildRefreshCatalogVendorGroupsStatements(
+	db: Database,
+	catalogAppIds: string[],
+) {
+	if (catalogAppIds.length > 2) {
+		throw new Error("Catalog vendor refresh supports at most two anchors");
+	}
+	const pages = (await findVendorGroupPages(db, catalogAppIds)).map((ids) =>
+		buildRefreshCatalogShadowedVariantsStatements(db, ids),
+	);
 	return [
 		...pages.map(([keys]) => keys),
 		...pages.flatMap(([, flag, clear]) => [flag, clear]),

@@ -1,4 +1,7 @@
-import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import {
+	safeErrorMetadata,
+	safeExceptionTopology,
+} from "../lib/safe-log-metadata";
 import { assetsBaseUrl as resolveAssetsBaseUrl } from "./assets-base-url";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
@@ -69,7 +72,7 @@ import {
 	getCatalogStoreListingBySourceId,
 	markCatalogListingsSeen,
 } from "@tedix/db/queries/catalog/store-listings";
-import { refreshCatalogShadowedVariants } from "@tedix/db/queries/catalog/vendor-variants";
+import { refreshCatalogShadowedVariantChunk } from "@tedix/db/queries/catalog/vendor-variants";
 import {
 	disableOrphanedCatalogApps,
 	markStaleFeedStoreListingsAsRemoved,
@@ -801,18 +804,47 @@ export class CatalogSyncWorkflow extends WorkflowEntrypoint<
 			// Recompute which vendor variants the public catalog list hides: sync
 			// adds, updates and disables rows, which can move a vendor's canonical
 			// card. Non-fatal; scheduled maintenance repeats it as a safety net.
-			await step
-				.do(
-					"refresh-shadowed-variants",
-					{ retries: { limit: 2, delay: "2 seconds" }, timeout: "1 minute" },
-					async () => refreshCatalogShadowedVariants(db),
-				)
-				.catch((error: unknown) => {
-					console.warn(
-						"[App Catalog Sync] Shadowed-variant refresh failed (non-fatal)",
-						{ exception: safeExceptionTopology(error) },
-					);
-				});
+			try {
+				// Each pass has its own cursor. Flags need every sibling's current key.
+				for (const phase of ["keys", "flags"] as const) {
+					let afterId: string | null = "";
+					for (let chunkIndex = 0; afterId !== null; chunkIndex++) {
+						const cursor: string = afterId;
+						const chunk = await step.do(
+							`refresh-catalog-vendor-${phase}-${chunkIndex}`,
+							{
+								retries: { limit: 2, delay: "2 seconds" },
+								timeout: "1 minute",
+							},
+							async () => {
+								try {
+									return await refreshCatalogShadowedVariantChunk(
+										db,
+										phase,
+										cursor,
+									);
+								} catch (error) {
+									console.warn(
+										"[App Catalog Sync] Vendor refresh attempt failed",
+										{
+											phase,
+											chunkIndex,
+											exception: await safeErrorMetadata(error),
+										},
+									);
+									throw error;
+								}
+							},
+						);
+						afterId = chunk.nextAfterId;
+					}
+				}
+			} catch (error) {
+				console.warn(
+					"[App Catalog Sync] Shadowed-variant refresh failed (non-fatal)",
+					{ exception: await safeErrorMetadata(error) },
+				);
+			}
 
 			// Step 4: Compute changelog diff (before vs after)
 			const changelog = (await step.do(
