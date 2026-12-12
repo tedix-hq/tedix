@@ -19,7 +19,7 @@ import {
 	getOsWorkspaceSummary,
 	parseOsWorkspaceSummaryPayload,
 } from "@tedix/db/queries/os-workspaces/summaries";
-import { getProjectById } from "@tedix/db/queries/projects";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 
 import type { OsWorkspaceProjectRow } from "@tedix/db/schema/os-workspaces";
 import { AUTHZ } from "../orpc-authorization";
@@ -117,8 +117,12 @@ const listProjects = readWork.work.listProjects.handler(
 const attachProject = authorWork.work.attachProject.handler(
 	async ({ input, context }) => {
 		const workspace = await requireWorkspace(context, input.workspaceId);
-		const project = await getProjectById(context.db, input.projectId);
-		if (!project || project.orgId !== workspace.organizationId) {
+		const project = await getProjectByIdForOrganization(
+			context.db,
+			workspace.organizationId,
+			input.projectId,
+		);
+		if (!project) {
 			throw createError(ErrorCodes.NOT_FOUND, "Work project not found");
 		}
 		const { link } = await ensureWorkspaceProjectLink(context, {

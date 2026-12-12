@@ -19,7 +19,7 @@ import {
 	getWorkInteraction,
 } from "@tedix/db/queries/work-items/interactions";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
-import { getProjectById } from "@tedix/db/queries/projects";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import {
 	changeSupportTicket,
 	deliverSupportTicket,
@@ -203,8 +203,11 @@ export const supportContractRouter = {
 				);
 			if (
 				input.engineeringProjectId &&
-				(await getProjectById(context.db, input.engineeringProjectId))
-					?.orgId !== input.platformOrgId
+				!(await getProjectByIdForOrganization(
+					context.db,
+					input.platformOrgId,
+					input.engineeringProjectId,
+				))
 			)
 				throw createError(
 					ErrorCodes.BAD_REQUEST,
