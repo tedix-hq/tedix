@@ -604,13 +604,14 @@ export const ListHomeConversationWaitsInputSchema = z
 	})
 	.strict();
 
-/** A one-time event trigger that will wake a tedi in this conversation. */
+/** An active event trigger that will wake a tedi in this conversation. */
 export const HomeConversationWaitSchema = z.object({
 	id: z.string(),
 	tediId: z.string(),
 	providerId: z.string(),
 	appName: z.string().nullable(),
 	eventName: z.string(),
+	followsRun: z.boolean().optional(),
 	createdAt: z.string(),
 	checkInAt: z.iso.datetime().nullable().optional(),
 });

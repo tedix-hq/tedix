@@ -2,8 +2,10 @@ import { githubWebhookAdapter } from "./signed-webhook";
 import { createRouterClient } from "@orpc/server";
 import type { ProviderEventRegister } from "@tedix/api-contract/schemas/provider-events";
 import {
+	FOLLOW_UNTIL_ARGUMENT,
 	isNativeProviderPoll,
 	ProviderEventStatusSchema,
+	type FollowUntilSchema,
 } from "@tedix/api-contract/schemas/provider-events";
 import {
 	createProviderEventSubscription,
@@ -14,9 +16,11 @@ import {
 	updateProviderEventChannel,
 	addProviderEventDelivery,
 	listPendingProviderEventDeliveries,
+	hasEarlierPendingProviderEventDelivery,
 	claimProviderEventDelivery,
 	settleProviderEventDelivery,
 } from "@tedix/db/queries/provider-events";
+import type { z } from "zod";
 import type { BaseContext } from "../../rpc/orpc";
 import { buildInternalServiceBindingContext } from "../../rpc/routers/kernel/runtime-shared";
 import { resolveProviderEventCredential } from "./credentials";
@@ -116,7 +120,9 @@ export async function loadSubscription(
 export async function registerSubscription(
 	context: BaseContext,
 	organizationId: string,
-	input: ProviderEventRegister,
+	input: ProviderEventRegister & {
+		followUntil?: z.infer<typeof FollowUntilSchema>;
+	},
 ) {
 	const now = new Date().toISOString();
 	const personal = input.connectionScope === "user";
@@ -141,6 +147,7 @@ export async function registerSubscription(
 		personalDelegation,
 		resourceDelegationIds,
 		mcpEvents,
+		followUntil,
 		githubWebhook,
 		resourceKey: inputResourceKey,
 		...registration
@@ -155,16 +162,19 @@ export async function registerSubscription(
 		wakeOnce: registration.wakeOnce ?? false,
 		resourceKey,
 		mcpAppId: mcpEvents?.appId ?? null,
-		eventArguments:
-			mcpEvents?.arguments ??
-			(githubWebhook
+		eventArguments: mcpEvents
+			? {
+					...mcpEvents.arguments,
+					...(followUntil ? { [FOLLOW_UNTIL_ARGUMENT]: followUntil } : {}),
+				}
+			: githubWebhook
 				? {
 						events: githubWebhook.events,
 						...(githubWebhook.pullRequestOpenedOnly
 							? { pullRequestOpenedOnly: true }
 							: {}),
 					}
-				: null),
+				: null,
 		eventCursor: null,
 		maxWakesPerHour:
 			mcpEvents?.maxWakesPerHour ?? githubWebhook?.maxWakesPerHour ?? null,
@@ -528,6 +538,11 @@ export async function dispatchProviderEventDeliveries(context: BaseContext) {
 		context.db,
 		now,
 	)) {
+		if (
+			delivery.payload?.followFinished === true &&
+			(await hasEarlierPendingProviderEventDelivery(context.db, delivery, now))
+		)
+			continue;
 		const leaseUntil = new Date(Date.now() + 60_000).toISOString();
 		if (
 			!(await claimProviderEventDelivery(
@@ -560,7 +575,7 @@ export async function dispatchProviderEventDeliveries(context: BaseContext) {
 			).catch(() => undefined);
 			continue;
 		}
-		if (delivery.attempts >= 10 && row) {
+		if (delivery.attempts >= 10 && row && row.status !== "disabled") {
 			await settleProviderEventDelivery(
 				context.db,
 				delivery.id,
@@ -670,6 +685,10 @@ export async function dispatchProviderEventDeliveries(context: BaseContext) {
 					);
 				}
 			}
+			// The Home enqueue is idempotent. Persist the terminal state before
+			// marking the delivery sent so a failed state write can be retried.
+			if (delivery.payload?.followFinished === true)
+				await disableSubscription(dispatchContext, row.organizationId, row.id);
 			if (
 				await settleProviderEventDelivery(
 					context.db,

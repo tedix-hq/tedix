@@ -1,4 +1,5 @@
 import { beforeEach, describe, it, expect, vi } from "vite-plus/test";
+import { FOLLOW_UNTIL_ARGUMENT } from "@tedix/api-contract/schemas/provider-events";
 import type { BaseContext } from "../../rpc/orpc";
 import type { Subscription } from "./types";
 
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 	app: vi.fn(),
 	tools: vi.fn(),
 	emit: vi.fn(),
+	home: vi.fn(),
 	updateSubscription: vi.fn(),
 	credential: vi.fn(),
 	wakeFault: vi.fn(),
@@ -147,7 +149,8 @@ vi.mock("@tedix/db/queries/provider-events", () => ({
 	},
 	createProviderEventSubscription: vi.fn(),
 	addProviderEventChannel: vi.fn(),
-	listProviderEventChannels: vi.fn(),
+	listProviderEventChannels: async () => [],
+	hasEarlierPendingProviderEventDelivery: async () => false,
 	updateProviderEventChannel: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/app-records", () => ({
@@ -158,6 +161,9 @@ vi.mock("../../lib/mcp-client", () => ({ requestMcpMethod: mocks.request }));
 const SECRET = vi.hoisted(() => `whsec_${btoa("k".repeat(32))}`);
 vi.mock("@tedix/db/utils/secrets-encryption", () => ({
 	decryptSecret: async () => SECRET,
+}));
+vi.mock("../agent-run-ended-notice", () => ({
+	enqueueHomeMessage: mocks.home,
 }));
 vi.mock("./credentials", () => ({
 	resolveProviderEventCredential: mocks.credential,
@@ -208,6 +214,8 @@ function subscription(patch: Partial<Subscription> = {}): Subscription {
 		tediId: SUB,
 		skillId: SUB,
 		skillRevision: 2,
+		wakeConversationId: null,
+		wakeOnce: false,
 		deliveryMode: "poll",
 		status: "active",
 		expiresAt: null,
@@ -277,6 +285,52 @@ beforeEach(() => {
 });
 
 describe("mcp_events poll → wake", () => {
+	it("wakes the same Home conversation for two updates and the terminal event, then turns off", async () => {
+		row = subscription({
+			wakeConversationId: "home:example",
+			maxWakesPerHour: 2,
+			eventArguments: {
+				threadIds: ["thread-1"],
+				[FOLLOW_UNTIL_ARGUMENT]: { field: "type", equals: "run.finished" },
+			},
+		});
+		state.subscriptions.set(SUB, row);
+		mocks.home.mockResolvedValue({ status: "queued" });
+		mocks.request.mockResolvedValueOnce({
+			events: [
+				event("a", { type: "follow_up", update: "first" }),
+				event("b", { type: "follow_up", update: "second" }),
+			],
+			cursor: "after-updates",
+		});
+		expect(await pollMcpEvents(context, row, "token")).toMatchObject({
+			queued: 2,
+		});
+		expect(mocks.request).toHaveBeenLastCalledWith(
+			expect.any(String),
+			"events/poll",
+			expect.objectContaining({ arguments: { threadIds: ["thread-1"] } }),
+			expect.anything(),
+		);
+		expect(await dispatchProviderEventDeliveries(context)).toBe(2);
+		expect(state.subscriptions.get(SUB)?.status).toBe("active");
+
+		await ingestProviderEvent(
+			context,
+			row,
+			event("c", { type: "run.finished" }),
+		);
+		expect(await dispatchProviderEventDeliveries(context)).toBe(1);
+		expect(state.subscriptions.get(SUB)?.status).toBe("disabled");
+		expect(
+			mocks.home.mock.calls.map(([, message]) => message.conversationId),
+		).toEqual(["home:example", "home:example", "home:example"]);
+		expect(
+			new Set(
+				mocks.home.mock.calls.map(([, message]) => message.idempotencyKey),
+			).size,
+		).toBe(3);
+	});
 	it("rejects oversized poll batches without spending wakes or advancing the cursor", async () => {
 		mocks.request.mockResolvedValueOnce({
 			events: Array.from({ length: 101 }, (_, index) => event(`evt-${index}`)),

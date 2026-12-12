@@ -178,7 +178,7 @@ export const MACHINE_COMMAND_TOOLS_NOTE =
  * target; the API still checks who may install the trigger.
  */
 export function eventTriggerReplyNote(conversationId: string): string {
-	return `To report back when something finishes later, such as an agent run, do not sleep or poll. A background run_machine_command needs no trigger: it wakes you when it ends. Otherwise create a one-time event trigger with create_tedi_event_trigger (event "mcp_event", once: true, conversationId: ${JSON.stringify(conversationId)}) on the run's finished event. A run that finished before the trigger existed never wakes you, so then read the run once: if it already finished, answer now; otherwise end your turn and answer when it wakes you.`;
+	return `To report back when something finishes later, such as an agent run, do not sleep or poll. A background run_machine_command needs no trigger: it wakes you when it ends. Use create_tedi_event_trigger (event "mcp_event", conversationId: ${JSON.stringify(conversationId)}) on the provider's event stream scoped to the run or thread. Set followUntil to the exact field and string value in the terminal event data. The trigger wakes you for updates and turns off after the terminal event or one hour. If the provider offers only a finished event, set once: true on that event. A run that finished before the trigger existed never wakes you, so then read the run once: if it already finished, answer now; otherwise end your turn and answer when it wakes you.`;
 }
 
 /** Tool selection guidance only; the credential gateway supplies all authority. */

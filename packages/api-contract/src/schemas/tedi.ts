@@ -745,6 +745,7 @@ export const TediScheduleListResponseSchema = z.object({
 				eventArguments: true,
 				eventArgumentsTruncated: true,
 				wakeOnce: true,
+				followUntil: true,
 				wakeConversationId: true,
 				status: true,
 				lastDispatchAt: true,

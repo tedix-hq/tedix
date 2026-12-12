@@ -307,13 +307,18 @@ wakes the skill at most 12 times an hour (`maxWakesPerHour`, up to 30). A
 trigger with empty arguments, which would follow everything the app emits, is
 refused.
 
-To be told in a conversation instead of running a workflow, replace
-`skillId` and `skillRevision` with `"conversationId"` and add `"once": true`.
-When the event arrives, Tedix wakes the tedi in that conversation with the
-event as untrusted data, and switches the trigger off. The tedi re-reads what
-happened with its own tools and replies there. This is how a tedi can start a
-long job, end its turn, and come back when the job finishes, without anyone
-asking for status.
+To receive updates in a conversation, omit `skillId` and `skillRevision`.
+The trigger uses the Home conversation that delegated to the tedi unless
+you name another with `conversationId`. Choose the provider's event stream
+for one run or thread. Set `followUntil` to the field and value that mark the
+end of the run in that stream. For example, use
+`"followUntil": { "field": "type", "equals": "run.finished" }` if the provider
+uses that value in the terminal event's data.
+
+Tedix wakes the tedi for each update within the wake budget. The trigger
+turns off after the terminal event or one hour. If the provider offers only
+a finished event, select it and use `"once": true`. After creating either
+trigger, read the run once in case it already finished.
 
 An admin can create a broader subscription with
 `register_provider_event_subscription` (oRPC `providerEvents.register`). It

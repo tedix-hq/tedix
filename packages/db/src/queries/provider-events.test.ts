@@ -11,6 +11,7 @@ import {
 	claimProviderEventDelivery,
 	listPendingProviderEventDeliveries,
 	listSentProviderEventDeliveries,
+	hasEarlierPendingProviderEventDelivery,
 	settleProviderEventDelivery,
 	reclaimProviderEventAdmission,
 	settleProviderEventAdmission,
@@ -349,6 +350,36 @@ describe("provider event D1 authority and outbox", () => {
 		expect(await listPendingProviderEventDeliveries(db, "2026-01-08")).toEqual(
 			[],
 		);
+	});
+	it("holds the terminal wake while earlier updates are leased and pending", async () => {
+		const db = fixture();
+		const terminal = {
+			id: "end",
+			organizationId: "org-a",
+			subscriptionId: "sub",
+			createdAt: "2026-01-02",
+		};
+		const earlier = {
+			...terminal,
+			id: "update",
+			status: "pending" as const,
+			leaseUntil: "2026-01-04",
+		};
+		await addProviderEventDelivery(db, earlier);
+		expect(
+			await hasEarlierPendingProviderEventDelivery(db, terminal, "2026-01-03"),
+		).toBe(true);
+		await settleProviderEventDelivery(
+			db,
+			earlier.id,
+			earlier.organizationId,
+			earlier.leaseUntil,
+			"sent",
+			"2026-01-03",
+		);
+		expect(
+			await hasEarlierPendingProviderEventDelivery(db, terminal, "2026-01-03"),
+		).toBe(false);
 	});
 	it("keeps admitting deliveries undispatchable until admission settles them", async () => {
 		const db = fixture();
@@ -790,6 +821,7 @@ describe("connection disconnect revocation", () => {
 				tediId: "tedi",
 				providerId: "t3-code",
 				eventName: "thread.run_settled",
+				eventArguments: null,
 				appName: null,
 				createdAt: "2026-01-01",
 				adapter: "mcp_events",
@@ -803,6 +835,7 @@ describe("connection disconnect revocation", () => {
 				tediId: "tedi",
 				providerId: "t3-code",
 				eventName: "thread.run_settled",
+				eventArguments: null,
 				appName: "Fictional Coder",
 				createdAt: "2026-01-01",
 				adapter: "mcp_events",

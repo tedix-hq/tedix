@@ -1,5 +1,10 @@
+import {
+	FOLLOW_UNTIL_ARGUMENT,
+	FollowUntilSchema,
+} from "@tedix/api-contract/schemas/provider-events";
 import type { ProviderEventSubscriptionRow } from "@tedix/db/schema/provider-events";
 export type Subscription = ProviderEventSubscriptionRow;
+export const CONVERSATION_TRIGGER_WINDOW_MS = 60 * 60_000;
 export type Registration = {
 	providerChannelId: string;
 	resourceId: string | null;
@@ -44,14 +49,22 @@ export async function requireProviderResponse(response: Response) {
 		throw new Error(`Provider request failed (${response.status})`);
 	return response;
 }
+export function mcpEventSettings(row: Pick<Subscription, "eventArguments">) {
+	const { [FOLLOW_UNTIL_ARGUMENT]: stored, ...args } = row.eventArguments ?? {};
+	return { args, followUntil: FollowUntilSchema.safeParse(stored).data };
+}
+
 const EVENT_ARGUMENTS_READBACK_MAX_CHARS = 4000;
 /** Stored mcp_events filter for readbacks; omitted with a flag when oversized. */
 export function eventArgumentsReadback(
 	row: Pick<Subscription, "adapter" | "eventArguments">,
 ) {
 	if (row.adapter !== "mcp_events" || !row.eventArguments) return {};
-	return JSON.stringify(row.eventArguments).length <=
-		EVENT_ARGUMENTS_READBACK_MAX_CHARS
-		? { eventArguments: row.eventArguments }
-		: { eventArgumentsTruncated: true };
+	const { args, followUntil } = mcpEventSettings(row);
+	return {
+		...(JSON.stringify(args).length <= EVENT_ARGUMENTS_READBACK_MAX_CHARS
+			? { eventArguments: args }
+			: { eventArgumentsTruncated: true }),
+		...(followUntil ? { followUntil } : {}),
+	};
 }

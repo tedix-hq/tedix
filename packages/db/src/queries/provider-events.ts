@@ -3,6 +3,7 @@ import {
 	asc,
 	eq,
 	lt,
+	gte,
 	ne,
 	or,
 	isNull,
@@ -10,6 +11,7 @@ import {
 	inArray,
 	desc,
 } from "drizzle-orm";
+import { jsonRead } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { chunkForBoundParams } from "../utils/batch";
 import type { ConnectionOwner } from "./connection-instances";
@@ -111,6 +113,7 @@ export async function listConversationWakeSubscriptions(
 			tediId: subscriptions.tediId,
 			providerId: subscriptions.providerId,
 			eventName: subscriptions.resourceKey,
+			eventArguments: subscriptions.eventArguments,
 			appName: apps.name,
 			createdAt: subscriptions.createdAt,
 			adapter: subscriptions.adapter,
@@ -363,7 +366,49 @@ export async function listPendingProviderEventDeliveries(
 				or(isNull(deliveries.leaseUntil), lt(deliveries.leaseUntil, now)),
 			),
 		)
+		.orderBy(asc(deliveries.createdAt), asc(deliveries.id))
 		.limit(50);
+}
+
+/** Let already queued updates reach the conversation before its terminal wake. */
+export async function hasEarlierPendingProviderEventDelivery(
+	db: DbQueryClient,
+	terminal: Pick<
+		typeof deliveries.$inferSelect,
+		"id" | "subscriptionId" | "organizationId" | "createdAt"
+	>,
+	now: string,
+) {
+	const [earlier] = await db
+		.select({ id: deliveries.id })
+		.from(deliveries)
+		.where(
+			and(
+				eq(deliveries.organizationId, terminal.organizationId),
+				eq(deliveries.subscriptionId, terminal.subscriptionId),
+				ne(deliveries.id, terminal.id),
+				or(
+					lt(deliveries.createdAt, terminal.createdAt),
+					and(
+						eq(deliveries.createdAt, terminal.createdAt),
+						// Queue updates first when a poll records both in the same millisecond.
+						or(
+							lt(deliveries.id, terminal.id),
+							sql`coalesce(${jsonRead(db, deliveries.payload, ["followFinished"], "boolean")}, false) = false`,
+						),
+					),
+				),
+				or(
+					eq(deliveries.status, "pending"),
+					and(
+						eq(deliveries.status, "admitting"),
+						gte(deliveries.leaseUntil, now),
+					),
+				),
+			),
+		)
+		.limit(1);
+	return earlier !== undefined;
 }
 export async function claimProviderEventDelivery(
 	db: DbQueryClient,

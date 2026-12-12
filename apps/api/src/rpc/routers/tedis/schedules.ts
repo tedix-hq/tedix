@@ -251,6 +251,7 @@ export const createEventTriggerProcedure = authedTedisOs.createEventTrigger
 								}
 							: {}),
 						wakeOnce: input.once,
+						followUntil: input.followUntil,
 						adapter: "mcp_events",
 						providerId: input.providerId,
 						deliveryMode: input.deliveryMode,

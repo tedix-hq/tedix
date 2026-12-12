@@ -14,6 +14,19 @@ export function isNativeProviderPoll(adapter: string) {
 export const MCP_EVENTS_DEFAULT_MAX_WAKES_PER_HOUR = 12;
 /** Wake ceiling for an event trigger a tedi installs without an admin. */
 export const MAX_SCOPED_MCP_EVENT_WAKES_PER_HOUR = 30;
+// Stored alongside the provider arguments, but never passed upstream.
+export const FOLLOW_UNTIL_ARGUMENT = "$tedix.followUntil";
+export const FollowUntilSchema = z.strictObject({
+	field: z.string().min(1).max(100),
+	equals: z.string().min(1).max(200),
+});
+const ProviderEventArgumentsSchema = z
+	.record(z.string(), JsonValueSchema)
+	.refine(
+		(args) => !Object.hasOwn(args, FOLLOW_UNTIL_ARGUMENT),
+		"Reserved event argument",
+	);
+
 /** Draft SEP-3415 events of one connected upstream MCP app. */
 export const McpEventsSubscriptionSchema = z
 	.object({
@@ -24,7 +37,7 @@ export const McpEventsSubscriptionSchema = z
 			.min(1)
 			.max(200)
 			.regex(/^[A-Za-z0-9._:/-]+$/),
-		arguments: z.record(z.string(), JsonValueSchema).default({}),
+		arguments: ProviderEventArgumentsSchema.default({}),
 		maxWakesPerHour: z
 			.number()
 			.int()
@@ -70,6 +83,8 @@ export const CreateTediEventTriggerSchema = z
 			conversationId: z.string().min(1).max(300).optional(),
 			/** Switch the trigger off after its first delivered event. */
 			once: z.boolean().default(false),
+			/** Finish after an exact string match on a field of the stream event data. */
+			followUntil: FollowUntilSchema.optional(),
 			event: z.literal("mcp_event"),
 			providerId: z.string().min(1).max(200),
 			// Omitted: the organization's only app connected through providerId.
@@ -77,17 +92,15 @@ export const CreateTediEventTriggerSchema = z
 			eventName: McpEventsSubscriptionSchema.shape.eventName,
 			// A tedi may only follow named resources (threads, runs, projects), never
 			// an upstream-wide feed: at least one argument must select something.
-			arguments: z
-				.record(z.string(), JsonValueSchema)
-				.refine(
-					(args) =>
-						Object.values(args).some((value) =>
-							Array.isArray(value)
-								? value.length > 0
-								: typeof value === "string" && value.length > 0,
-						),
-					"Name the threads, runs or other resources this trigger follows",
-				),
+			arguments: ProviderEventArgumentsSchema.refine(
+				(args) =>
+					Object.values(args).some((value) =>
+						Array.isArray(value)
+							? value.length > 0
+							: typeof value === "string" && value.length > 0,
+					),
+				"Name the threads, runs or other resources this trigger follows",
+			),
 			deliveryMode: z.enum(["push", "poll"]).default("poll"),
 			maxWakesPerHour: z
 				.number()
@@ -102,6 +115,13 @@ export const CreateTediEventTriggerSchema = z
 		// Neither names the conversation the tedi is answering in.
 		const skill =
 			input.skillId !== undefined || input.skillRevision !== undefined;
+		if (input.followUntil && (skill || input.once))
+			ctx.addIssue({
+				code: "custom",
+				path: ["followUntil"],
+				message:
+					"Following a run to completion requires a conversation trigger without once",
+			});
 		if (
 			skill &&
 			(input.skillId === undefined ||
@@ -315,6 +335,7 @@ export const ProviderEventStatusSchema = z.object({
 	skillRevision: z.number().int().nonnegative(),
 	wakeConversationId: z.string().nullable().optional(),
 	wakeOnce: z.boolean().optional(),
+	followUntil: FollowUntilSchema.optional(),
 	deliveryMode: z.enum(["push", "poll"]),
 	status: z.enum(["registering", "active", "error", "disabled"]),
 	expiresAt: z.string().nullable(),

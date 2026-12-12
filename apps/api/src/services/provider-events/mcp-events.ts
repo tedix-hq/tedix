@@ -33,6 +33,7 @@ import { checkInDeliveryId, wakeOnceCheckInAt } from "./check-in";
 import {
 	callbackTokenHash,
 	constantEqual,
+	mcpEventSettings,
 	type ProviderAdapter,
 	type Subscription,
 } from "./types";
@@ -176,7 +177,7 @@ async function assertEventOffered(upstream: Upstream, row: Subscription) {
 				? Object.keys(schema.properties)
 				: null;
 			const unknown = declared
-				? Object.keys(row.eventArguments ?? {}).filter(
+				? Object.keys(mcpEventSettings(row).args).filter(
 						(key) => !declared.includes(key),
 					)
 				: [];
@@ -207,7 +208,7 @@ export function mcpEventsAdapter(
 			const upstream = await resolveMcpEventsUpstream(context, row, token);
 			const result = await callUpstream(upstream, "events/subscribe", {
 				name: row.resourceKey,
-				arguments: row.eventArguments ?? {},
+				arguments: mcpEventSettings(row).args,
 				delivery: { mode: "webhook", url: callback, secret },
 			});
 			if (typeof result.id !== "string" || !result.id || result.id.length > 512)
@@ -340,6 +341,12 @@ export async function ingestProviderEvent(
 	if (!eventId || eventId.length > 512) return "rejected";
 	if (occurrence.name !== undefined && occurrence.name !== row.resourceKey)
 		return "rejected";
+	const { followUntil } = mcpEventSettings(row);
+	const followFinished =
+		followUntil !== undefined &&
+		isRecord(occurrence.data) &&
+		Object.hasOwn(occurrence.data, followUntil.field) &&
+		occurrence.data[followUntil.field] === followUntil.equals;
 	const now = new Date();
 	const nowIso = now.toISOString();
 	const deliveryLeaseUntil = new Date(now.getTime() + 60_000).toISOString();
@@ -353,14 +360,17 @@ export async function ingestProviderEvent(
 		status: "admitting",
 		leaseUntil: deliveryLeaseUntil,
 		createdAt: nowIso,
-		payload: wrapUntrustedProviderEvent(row, {
-			eventId,
-			timestamp:
-				typeof occurrence.timestamp === "string"
-					? occurrence.timestamp
-					: undefined,
-			data: occurrence.data,
-		}),
+		payload: {
+			...wrapUntrustedProviderEvent(row, {
+				eventId,
+				timestamp:
+					typeof occurrence.timestamp === "string"
+						? occurrence.timestamp
+						: undefined,
+				data: occurrence.data,
+			}),
+			...(followFinished ? { followFinished: true } : {}),
+		},
 	});
 	if (
 		!inserted.length &&
@@ -375,14 +385,16 @@ export async function ingestProviderEvent(
 		return "duplicate";
 	}
 	const maxWakes = row.maxWakesPerHour ?? MCP_EVENTS_DEFAULT_MAX_WAKES_PER_HOUR;
-	const admitted = await claimProviderEventWake(
-		context.db,
-		row.organizationId,
-		row.id,
-		nowIso,
-		new Date(now.getTime() - WAKE_WINDOW_MS).toISOString(),
-		maxWakes,
-	);
+	const admitted =
+		followFinished ||
+		(await claimProviderEventWake(
+			context.db,
+			row.organizationId,
+			row.id,
+			nowIso,
+			new Date(now.getTime() - WAKE_WINDOW_MS).toISOString(),
+			maxWakes,
+		));
 	if (!admitted) {
 		await settleProviderEventAdmission(
 			context.db,
@@ -489,7 +501,7 @@ export async function initializeMcpEventsPollCursor(
 		"events/poll",
 		{
 			name: row.resourceKey,
-			arguments: row.eventArguments ?? {},
+			arguments: mcpEventSettings(row).args,
 			cursor: null,
 			maxEvents: 1,
 		},
@@ -526,7 +538,7 @@ export async function pollMcpEvents(
 	for (let page = 0; page < MAX_POLL_PAGES; page++) {
 		const result = await callUpstream(upstream, "events/poll", {
 			name: row.resourceKey,
-			arguments: row.eventArguments ?? {},
+			arguments: mcpEventSettings(row).args,
 			cursor,
 			...(cursor === null ? {} : { maxAgeMs: MCP_EVENTS_POLL_MAX_AGE_MS }),
 			maxEvents: MAX_EVENTS_PER_BATCH,

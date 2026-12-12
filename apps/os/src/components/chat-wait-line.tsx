@@ -16,7 +16,11 @@ export function conversationWaitText(
 	wait: HomeConversationWait,
 	tediName: string | undefined,
 ): string {
-	const waiting = `${tediName ?? "A tedi"} is waiting for ${wait.appName ?? wait.providerId} to report back`;
+	const tedi = tediName ?? "A tedi";
+	const provider = wait.appName ?? wait.providerId;
+	if (wait.followsRun)
+		return `${tedi} is following ${provider} updates until the run finishes`;
+	const waiting = `${tedi} is waiting for ${provider} to report back`;
 	if (!wait.checkInAt) return waiting;
 	const time = formatDateTime(new Date(wait.checkInAt), {
 		hour: "2-digit",

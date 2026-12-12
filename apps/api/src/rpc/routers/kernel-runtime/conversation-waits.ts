@@ -3,6 +3,7 @@ import {
 	listConversationWakeSubscriptions,
 } from "@tedix/db/queries/provider-events";
 import { wakeOnceCheckInAt } from "../../../services/provider-events/check-in";
+import { mcpEventSettings } from "../../../services/provider-events/types";
 import { disableSubscription } from "../../../services/provider-events/subscriptions";
 import { ensureHomeConversationAccess } from "../kernel/run-store";
 import { resolveOrganizationId } from "../kernel/runtime-shared";
@@ -33,6 +34,7 @@ export const listConversationWaitsRoute = authed.listConversationWaits
 					eventName: row.eventName,
 					appName: row.appName,
 					createdAt: row.createdAt,
+					...(mcpEventSettings(row).followUntil ? { followsRun: true } : {}),
 					checkInAt: at === null ? null : new Date(at).toISOString(),
 				};
 			}),

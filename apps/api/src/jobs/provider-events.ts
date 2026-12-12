@@ -7,8 +7,13 @@ import {
 	claimProviderEventSubscription,
 	updateProviderEventSubscription,
 } from "@tedix/db/queries/provider-events";
+import {
+	CONVERSATION_TRIGGER_WINDOW_MS,
+	mcpEventSettings,
+} from "../services/provider-events/types";
 import { resolveProviderEventCredential } from "../services/provider-events/credentials";
 import {
+	disableSubscription,
 	renewSubscription,
 	queueReconciliation,
 	dispatchProviderEventDeliveries,
@@ -45,6 +50,14 @@ export async function maintainProviderEvents(
 				context,
 				row.organizationId,
 			);
+			const followExpiresAt =
+				row.adapter === "mcp_events" && mcpEventSettings(row).followUntil
+					? Date.parse(row.createdAt) + CONVERSATION_TRIGGER_WINDOW_MS
+					: Infinity;
+			if (followExpiresAt <= Date.parse(now)) {
+				await disableSubscription(internal, row.organizationId, row.id);
+				continue;
+			}
 			const token = await resolveProviderEventCredential(internal, row);
 			if (isNativeProviderPoll(row.adapter)) {
 				const { pollNativeProviderEvents } =
@@ -103,10 +116,13 @@ export async function maintainProviderEvents(
 						status: "active",
 						...(clearError ? { lastError: null } : {}),
 						nextReconcileAt: new Date(
-							Date.now() +
-								(row.deliveryMode === "poll"
-									? nextPollMs
-									: RECONCILE_INTERVAL_MS),
+							Math.min(
+								Date.now() +
+									(row.deliveryMode === "poll"
+										? nextPollMs
+										: RECONCILE_INTERVAL_MS),
+								followExpiresAt,
+							),
 						).toISOString(),
 						leaseUntil: null,
 					},

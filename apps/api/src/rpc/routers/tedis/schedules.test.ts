@@ -207,6 +207,7 @@ describe("conversation event triggers", () => {
 			appId: "77777777-7777-4777-8777-777777777777",
 			eventName: "thread.run_settled",
 			arguments: { threadIds: ["thread-1"] },
+			followUntil: { field: "type", equals: "run.finished" },
 		};
 		mocks.getRun.mockResolvedValue({ conversationId: "home:chat-1" });
 		const headers = new Headers({ "X-Tedix-Home-Run-Id": "home-run-1" });
@@ -235,7 +236,11 @@ describe("conversation event triggers", () => {
 		expect(mocks.registerSubscription).toHaveBeenCalledWith(
 			expect.anything(),
 			"org-test",
-			expect.objectContaining({ wakeConversationId: "home:chat-1" }),
+			expect.objectContaining({
+				wakeConversationId: "home:chat-1",
+				followUntil: trigger.followUntil,
+				wakeOnce: false,
+			}),
 		);
 		mocks.registerSubscription.mockReset();
 	});
