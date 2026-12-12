@@ -11,17 +11,19 @@ import {
 	CollapsibleTrigger,
 	CollapsibleContent,
 } from "@/components/kumo/collapsible";
+import { DropdownMenuLinkItem } from "@/components/kumo/dropdown-menu";
+import { Empty } from "@/components/kumo/empty";
 import {
-	Page,
 	PageBack,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-	PageActions,
 	PageSection,
 	Collection,
 	SectionTitle,
 } from "@/components/kumo/page";
+import {
+	DetailFact,
+	DetailFacts,
+	DetailLayout,
+} from "@/components/kumo/page-shell";
 import {
 	Tabs,
 	TabsList,
@@ -206,25 +208,31 @@ export function SitePage({ siteId }: { siteId: string }) {
 		onError: (error) =>
 			toast.error(errorMessage(error, "Could not make this version live.")),
 	});
+	const back = <PageBack render={<Link to="/sites" />}>All sites</PageBack>;
 	if (!site)
 		return (
-			<Page width="bleed">
-				<PageBack render={<Link to="/sites" />}>All sites</PageBack>
-				{sites.isPending ? (
-					<ListSkeleton />
-				) : sites.isError ? (
-					<LoadError
-						title="Site is unavailable"
-						error={sites.error}
-						retrying={sites.isFetching}
-						onRetry={() => void sites.refetch()}
+			<DetailLayout
+				back={back}
+				title="Site"
+				isPending={sites.isPending}
+				error={
+					sites.isError ? (
+						<LoadError
+							title="Site is unavailable"
+							error={sites.error}
+							retrying={sites.isFetching}
+							onRetry={() => void sites.refetch()}
+						/>
+					) : undefined
+				}
+			>
+				{sites.isSuccess ? (
+					<Empty
+						title="Site not found"
+						description="Go back to All sites to choose another site."
 					/>
-				) : (
-					<Text as="p" role="body">
-						Site not found.
-					</Text>
-				)}
-			</Page>
+				) : null}
+			</DetailLayout>
 		);
 	const proposals = (docs.data?.changes ?? []).filter((change) =>
 		REVIEWABLE_DOCS_CHANGE_STATUSES.includes(change.status),
@@ -240,23 +248,18 @@ export function SitePage({ siteId }: { siteId: string }) {
 				)?.createdAt
 			: points.find((point) => point.id === site.activeRevisionId)?.createdAt;
 	return (
-		<Page width="bleed">
-			<PageBack render={<Link to="/sites" />}>All sites</PageBack>
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>{site.name}</PageTitle>
-				</PageHeading>
-				<PageActions>
-					{site.editorUrl ? (
-						<Button
-							variant="outline"
-							onClick={() =>
-								window.open(site.editorUrl!, "_blank", "noopener,noreferrer")
-							}
-						>
-							Open editor
-						</Button>
-					) : null}
+		<Tabs defaultValue="overview" className="font-normal">
+			<DetailLayout
+				back={back}
+				title={site.name}
+				status={
+					site.status !== "active" ? (
+						<Badge variant="warning">
+							{site.status === "paused" ? "Archived" : "Setting up"}
+						</Badge>
+					) : undefined
+				}
+				actions={
 					<Button
 						onClick={() =>
 							window.open(site.url, "_blank", "noopener,noreferrer")
@@ -264,67 +267,81 @@ export function SitePage({ siteId }: { siteId: string }) {
 					>
 						Visit site
 					</Button>
-				</PageActions>
-			</PageHeader>
-			<div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-kumo-hairline pb-4 type-tedix-body">
-				<KumoLink
-					href={site.url}
-					target="_blank"
-					rel="noreferrer"
-					variant="record"
-					className="break-all"
-				>
-					{new URL(site.url).host}
-				</KumoLink>
-				{site.type === "docs" && site.activeRevisionId ? (
-					<ClipboardText
-						size="sm"
-						text={site.url}
-						className="min-w-0 max-w-full"
-					/>
-				) : null}
-				<Text role="body" tone="secondary" className="min-w-0 break-words">
-					{site.activeRevisionId ? (
-						<>
-							{site.status === "active" ? "Live" : "Last live"}:{" "}
-							{publication ? (
-								<>
-									published <VersionTime date={publication} />
-								</>
-							) : site.type === "cms" && /^\d+$/.test(site.activeRevisionId) ? (
-								`version ${site.activeRevisionId}`
+				}
+				menuLabel="More site actions"
+				menu={
+					site.editorUrl ? (
+						<DropdownMenuLinkItem
+							href={site.editorUrl}
+							target="_blank"
+							rel="noreferrer"
+						>
+							Open editor
+						</DropdownMenuLinkItem>
+					) : undefined
+				}
+				tabs={
+					<TabsList variant="line" aria-label="Site">
+						<TabsTrigger value="overview">Overview</TabsTrigger>
+						{site.type === "docs" ? (
+							<TabsTrigger value="proposals">
+								Proposed changes
+								{proposals.length ? ` (${proposals.length})` : ""}
+							</TabsTrigger>
+						) : null}
+						<TabsTrigger value="versions">Versions</TabsTrigger>
+						<TabsTrigger value="domain">Domain</TabsTrigger>
+						<TabsTrigger value="readiness">Agent readiness</TabsTrigger>
+						{site.authoringAppId ? (
+							<TabsTrigger value="search">Search</TabsTrigger>
+						) : null}
+						{site.type === "cms" ? (
+							<TabsTrigger value="settings">Settings</TabsTrigger>
+						) : null}
+					</TabsList>
+				}
+				summaryLabel="Site summary"
+				summary={
+					<DetailFacts>
+						<DetailFact label="Address">
+							<KumoLink
+								href={site.url}
+								target="_blank"
+								rel="noreferrer"
+								variant="record"
+								className="break-all"
+							>
+								{new URL(site.url).host}
+							</KumoLink>
+							{site.type === "docs" && site.activeRevisionId ? (
+								<ClipboardText
+									size="sm"
+									text={site.url}
+									className="mt-1 min-w-0 max-w-full"
+								/>
+							) : null}
+						</DetailFact>
+						<DetailFact
+							label={site.status === "active" ? "Publication" : "Last live"}
+						>
+							{site.activeRevisionId ? (
+								publication ? (
+									<>
+										Published <VersionTime date={publication} />
+									</>
+								) : site.type === "cms" &&
+								  /^\d+$/.test(site.activeRevisionId) ? (
+									`Version ${site.activeRevisionId}`
+								) : (
+									"Published version"
+								)
 							) : (
-								"published version"
+								"Not published yet"
 							)}
-						</>
-					) : (
-						"Not published yet"
-					)}
-				</Text>
-				{site.status !== "active" ? (
-					<Badge variant="warning">
-						{site.status === "paused" ? "Archived" : "Setting up"}
-					</Badge>
-				) : null}
-			</div>
-			<Tabs defaultValue="overview">
-				<TabsList variant="line" aria-label="Site">
-					<TabsTrigger value="overview">Overview</TabsTrigger>
-					{site.type === "docs" ? (
-						<TabsTrigger value="proposals">
-							Proposed changes{proposals.length ? ` (${proposals.length})` : ""}
-						</TabsTrigger>
-					) : null}
-					<TabsTrigger value="versions">Versions</TabsTrigger>
-					<TabsTrigger value="domain">Domain</TabsTrigger>
-					<TabsTrigger value="readiness">Agent readiness</TabsTrigger>
-					{site.authoringAppId ? (
-						<TabsTrigger value="search">Search</TabsTrigger>
-					) : null}
-					{site.type === "cms" ? (
-						<TabsTrigger value="settings">Settings</TabsTrigger>
-					) : null}
-				</TabsList>
+						</DetailFact>
+					</DetailFacts>
+				}
+			>
 				<TabsContent value="overview">
 					<PageSection>
 						<SectionTitle>Recent changes</SectionTitle>
@@ -708,7 +725,7 @@ export function SitePage({ siteId }: { siteId: string }) {
 						</PageSection>
 					</TabsContent>
 				) : null}
-			</Tabs>
+			</DetailLayout>
 			<TypedConfirmDialog
 				open={deleteOpen}
 				onOpenChange={setDeleteOpen}
@@ -723,6 +740,6 @@ export function SitePage({ siteId }: { siteId: string }) {
 				error={deletion.error}
 				onConfirm={(confirmation) => deletion.mutate(confirmation)}
 			/>
-		</Page>
+		</Tabs>
 	);
 }

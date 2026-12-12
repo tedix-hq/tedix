@@ -607,7 +607,6 @@ const PAGE_LAYOUT_BASELINE = new Set([
 	"apps/os/src/components/compute-page.tsx",
 	"apps/os/src/components/computers-app.tsx",
 	"apps/os/src/components/os-home.tsx",
-	"apps/os/src/components/site-page.tsx",
 	"apps/os/src/components/widget-management-page.tsx",
 	"apps/os/src/components/work-agents-page.tsx",
 	"apps/os/src/components/work-office-page.tsx",
