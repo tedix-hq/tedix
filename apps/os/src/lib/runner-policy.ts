@@ -220,6 +220,7 @@ export interface ProviderSummary {
 	/** Each machine that reports this provider, with the models it has. */
 	machines: {
 		source: string;
+		machineName: string;
 		connected: boolean;
 		plan?: string;
 		version?: string;
@@ -239,7 +240,7 @@ function collectLiveProvidersFromHealth(
 ) {
 	const map = new Map<
 		string,
-		{ provider: ReportedProviderStatus; source: string }[]
+		{ provider: ReportedProviderStatus; source: string; machineName: string }[]
 	>();
 	const sorted = [...reports].sort(
 		(a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt),
@@ -250,10 +251,11 @@ function collectLiveProvidersFromHealth(
 			report.executor === "any-local"
 				? "Any local runner"
 				: formatProviderName(report.executor);
-		const source = `${report.machineName ?? report.reporterId} (${executor})`;
+		const machineName = report.machineName ?? report.reporterId;
+		const source = `${machineName} (${executor})`;
 		for (const provider of report.duty?.providers ?? []) {
 			const readings = map.get(provider.id) ?? [];
-			readings.push({ provider, source });
+			readings.push({ provider, source, machineName });
 			map.set(provider.id, readings);
 		}
 	}
@@ -428,8 +430,9 @@ export function resolveProviderSummaries(
 			directExecutor: desc.directExecutor,
 			reportedKind: readings.find(({ provider }) => provider.kind)?.provider
 				.kind,
-			machines: readings.map(({ provider, source }) => ({
+			machines: readings.map(({ provider, source, machineName }) => ({
 				source,
+				machineName,
 				connected: provider.connected,
 				plan: provider.planUsage?.plan,
 				version: provider.version,

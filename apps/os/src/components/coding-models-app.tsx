@@ -1795,6 +1795,42 @@ function OverviewTab({
 	);
 }
 
+/** How a person signs a machine back in to each agent's plan; Tedix never holds these logins. */
+const signInSteps: Record<string, { command?: string; action?: string }> = {
+	codex: { command: "codex login" },
+	"claude-code": { command: "claude", action: "then type /login" },
+	cursor: { command: "agent login" },
+	antigravity: { action: "open Antigravity and connect your account" },
+	devin: { action: "open Devin and connect your account" },
+};
+
+function SignInStep({
+	executor,
+	machine,
+}: {
+	executor: string | undefined;
+	machine: string;
+}) {
+	const step = executor ? signInSteps[executor] : undefined;
+	if (!step) return null;
+	return (
+		<Text as="span" role="caption" tone="secondary">
+			To sign in, on {machine}{" "}
+			{step.command ? (
+				<>
+					run{" "}
+					<Text as="span" tone="mono">
+						{step.command}
+					</Text>
+					{step.action ? `, ${step.action}` : ""}
+				</>
+			) : (
+				step.action
+			)}
+		</Text>
+	);
+}
+
 function MachineList({
 	provider,
 	live,
@@ -1837,6 +1873,12 @@ function MachineList({
 								? `Older than Tedix supports${machine.recommendedVersion ? ` · use ${machine.recommendedVersion}` : ""}`
 								: `Update available${machine.recommendedVersion ? ` · ${machine.recommendedVersion}` : ""}`}
 						</Badge>
+					)}
+					{!machine.connected && provider.kind === "subscription" && (
+						<SignInStep
+							executor={provider.executor ?? live?.directExecutor}
+							machine={machine.machineName}
+						/>
 					)}
 				</li>
 			))}
