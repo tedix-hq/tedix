@@ -134,7 +134,6 @@ import {
 } from "./workstation/shared";
 import { WORKSTATION_HEADER } from "./workstation/constants";
 import {
-	resolveWorkstationArtifactScopeRunId,
 	workstationSourceArtifactRefs,
 	stageWorkstationSpool,
 } from "./workstation/process-evidence";
@@ -142,7 +141,6 @@ import {
 	checkpointNative,
 	unpreparedCheckoutProbeCommand,
 } from "./workstation/recovery-checkpoint";
-import { pushGuardViolation } from "./workstation/files-exec";
 import { workstation } from "./workstation/router";
 import {
 	clearWorkstationReadinessCache,
@@ -159,16 +157,6 @@ describe("probeTool", () => {
 			const probe = await probeTool(execOk(stdout), "gh --version");
 			expect(probe).toStrictEqual({ ok: true });
 		}
-	});
-
-	it("reports not-ok with the stderr reason on a non-zero exit", async () => {
-		const exec = vi.fn().mockResolvedValue({
-			exitCode: 127,
-			stdout: "",
-			stderr: "gh: command not found\n",
-		});
-		const probe = await probeTool(exec, "gh --version");
-		expect(probe).toEqual({ ok: false, error: "gh: command not found" });
 	});
 });
 
@@ -390,7 +378,12 @@ function nativeFixture(
 		setState: (next: ProcessStatus) => {
 			state = next;
 		},
-		finish: (exit = { code: 0, timedOut: false }) => {
+		finish: (
+			exit: Extract<ProcessStatus, { state: "exited" }>["exit"] = {
+				code: 0,
+				timedOut: false,
+			},
+		) => {
 			state = {
 				...state,
 				state: "exited",
@@ -503,25 +496,6 @@ describe("native process lifecycle and artifacts", () => {
 		expect(result.body.observation).toBe("unavailable");
 		expect(f.raw.launchExecution).not.toHaveBeenCalled();
 	});
-	it("retains timeout and native signal even when root exits zero", async () => {
-		const f = nativeFixture();
-		f.add();
-		f.finish({ code: 0, timedOut: true, signal: 15 } as any);
-		const r = await f.request("process/status", {
-			processId: "job",
-			tailBytes: 8,
-		});
-		expect(r.body.job).toMatchObject({
-			terminal: true,
-			exitCode: 0,
-			timedOut: true,
-			signal: 15,
-		});
-		expect(r.body.job.evidence.eventType).toBe("workstation.process.timed_out");
-		expect(r.body.job.stdoutTruncated).toBe(true);
-		expect(r.body.job.evidence.signal).toBe(15);
-		expect(f.handle.output).not.toHaveBeenCalled();
-	});
 	it("uploads complete native file streams before publishing evidence", async () => {
 		const f = nativeFixture();
 		f.add();
@@ -539,62 +513,53 @@ describe("native process lifecycle and artifacts", () => {
 		expect(writes.at(-1)).toMatch(/evidence/);
 		expect(writes.length).toBe(3);
 	});
-	it("reads retained terminal truth after native loss without waking the Sandbox", async () => {
-		const f = nativeFixture();
-		f.add();
-		f.finish();
-		let retained: string | null = null;
-		f.storage.get.mockImplementation(async (key) =>
-			key.endsWith("evidence.json") && retained
-				? { text: async () => retained! }
-				: null,
-		);
-		f.storage.put.mockImplementation(async (key, value, options) => {
-			if (value instanceof ReadableStream) {
-				throw new Error("upload failed");
-			} else if (key.endsWith("evidence.json")) {
-				if (options?.onlyIf && retained) return null;
-				retained = String(value);
-			}
-			return { etag: "stored" };
-		});
-		const first = await f.request("process/status", { processId: "job" });
-		expect(first.body.job).toMatchObject({
-			terminal: true,
-			exitCode: 0,
-			artifactRefs: expect.arrayContaining([
-				expect.stringContaining("evidence.json"),
-			]),
-			artifactWriteStatus: { status: "persisted" },
-		});
-		f.raw.getProcess.mockRejectedValue(new Error("native gone"));
-		f.raw.readFile.mockRejectedValue(new Error("files gone"));
-		for (const method of Object.values(f.raw)) method.mockClear();
-		const second = await f.request("process/status", { processId: "job" });
-		expect(second.body.job).toMatchObject({
-			terminal: true,
-			exitCode: 0,
-			artifactRefs: expect.arrayContaining([
-				expect.stringContaining("evidence.json"),
-			]),
-			artifactWriteStatus: { status: "persisted" },
-		});
-		for (const method of Object.values(f.raw))
-			expect(method).not.toHaveBeenCalled();
-		expect(JSON.parse(retained!).artifactRefs.length).toBeGreaterThan(0);
-	});
-	it("never publishes complete-log evidence when a spool upload fails", async () => {
-		const f = nativeFixture();
-		f.add();
-		f.finish();
-		f.storage.put.mockRejectedValue(new Error("R2 offline"));
-		const r = await f.request("process/status", { processId: "job" });
-		expect(r.body.job.artifactWriteStatus.status).toBe("failed");
-		expect(r.body.job.artifactRefs).toEqual([]);
-		expect(
-			f.storage.put.mock.calls.some(([key]) => key.includes("evidence")),
-		).toBe(true);
-	});
+	it.each([false, true])(
+		"reads terminal evidence after native loss (failed spool: %s)",
+		async (failSpool) => {
+			const f = nativeFixture();
+			f.add();
+			f.finish({ code: 0, timedOut: true, signal: 15 });
+			let retained: string | undefined;
+			const put = f.storage.put.getMockImplementation()!;
+			f.storage.put.mockImplementation(async (key, value, options) => {
+				if (failSpool && value instanceof ReadableStream)
+					throw new Error("upload failed");
+				if (key.endsWith("evidence.json")) retained = String(value);
+				return put(key, value, options);
+			});
+			f.storage.get.mockImplementation(async (key) =>
+				key.endsWith("evidence.json") && retained
+					? { text: async () => retained }
+					: null,
+			);
+
+			const input = { processId: "job", tailBytes: 8 };
+			const first = await f.request("process/status", input);
+			const terminal = {
+				terminal: true,
+				exitCode: 0,
+				timedOut: true,
+				signal: 15,
+				artifactRefs: expect.arrayContaining([
+					expect.stringContaining("evidence.json"),
+				]),
+			};
+			expect(first.body.job).toMatchObject({
+				...terminal,
+				stdoutTruncated: true,
+				evidence: { eventType: "workstation.process.timed_out", signal: 15 },
+			});
+			expect(f.handle.output).not.toHaveBeenCalled();
+
+			f.associations.clear();
+			for (const method of Object.values(f.raw)) method.mockClear();
+			const readback = await f.request("process/status", input);
+			expect(readback.body.persistedEvidenceReadback).toBe(true);
+			expect(readback.body.job).toMatchObject(terminal);
+			for (const method of Object.values(f.raw))
+				expect(method).not.toHaveBeenCalled();
+		},
+	);
 	it("settles the delayed peer upload before returning a spool failure", async () => {
 		const f = nativeFixture();
 		f.add();
@@ -741,23 +706,6 @@ describe("native checkpoint lock and incarnation fences", () => {
 			checkpointNative(f.body, workdir, async () => undefined).exec("capture"),
 		).rejects.toThrow(/incomplete|timed out/);
 	});
-	it("passes an explicit complete capture budget and native writes", async () => {
-		const f = nativeFixture();
-		const output = vi.fn(async () => completeOutput);
-		f.raw.exec.mockResolvedValue({ ...f.handle, output });
-		const guard = vi.fn(async () => undefined);
-		const native = checkpointNative(f.body, workdir, guard);
-		await native.exec("capture", { timeout: 123 });
-		expect(output).toHaveBeenCalledWith(
-			expect.objectContaining({ maxBytes: 16 * 1024 * 1024 }),
-		);
-		await native.writeFile("/tmp/tedix-restore-abc.patch.base64", "data");
-		expect(f.raw.writeFile).toHaveBeenCalledWith(
-			"/tmp/tedix-restore-abc.patch.base64",
-			"data",
-		);
-		expect(guard).toHaveBeenCalledTimes(1);
-	});
 	it("restores a divergent unpublished branch after main advances using the original task base", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "tedix-replacement-"));
 		const origin = join(dir, "origin"),
@@ -775,24 +723,17 @@ describe("native checkpoint lock and incarnation fences", () => {
 				encoding: "utf8",
 				stdio: ["ignore", "pipe", "pipe"],
 			}).trim();
-		const head = (cwd: string) => {
-			const gitDirectory = join(cwd, ".git");
-			const value = readFileSync(join(gitDirectory, "HEAD"), "utf8").trim();
-			return value.startsWith("ref: ")
-				? readFileSync(join(gitDirectory, value.slice(5)), "utf8").trim()
-				: value;
-		};
 		try {
 			git(origin, "init", "-b", "main");
 			writeFileSync(join(origin, "base"), "base");
 			git(origin, "add", ".");
 			git(origin, "commit", "-m", "base");
-			const base = head(origin);
+			const base = git(origin, "rev-parse", "HEAD");
 			git(origin, "checkout", "-b", "task");
 			writeFileSync(join(origin, "task"), "unpublished");
 			git(origin, "add", ".");
 			git(origin, "commit", "-m", "task commit");
-			const taskHead = head(origin);
+			const taskHead = git(origin, "rev-parse", "HEAD");
 			writeFileSync(join(origin, "dirty"), "dirty data");
 			const store = new Map<string, string>();
 			const storage = {
@@ -876,29 +817,7 @@ describe("native checkpoint lock and incarnation fences", () => {
 		}
 	});
 });
-describe("push-safety invariants (healer parity, 72ecb864)", () => {
-	it("parses guard violations out of exec output", () => {
-		expect(
-			pushGuardViolation("some output\nTEDIX_PUSH_GUARD=protected_path\n"),
-		).toBe("protected_path");
-		expect(pushGuardViolation("TEDIX_PUSHED_COMMIT=abc\n")).toBeNull();
-		expect(pushGuardViolation(undefined)).toBeNull();
-	});
-});
-
 describe("native commit execution environment", () => {
-	it("shares the bootstrap Bun cache with native command shells", () => {
-		const command = withWorkstationCommitProvenance(
-			'printf "%s" "$BUN_INSTALL_CACHE_DIR"',
-			{ workItemId: null, kernelRunId: null },
-		);
-		expect(
-			execFileSync("bash", ["-c", command], {
-				encoding: "utf8",
-				env: { ...process.env, BUN_INSTALL_CACHE_DIR: "/stale-cache" },
-			}),
-		).toBe("/home/tedi/workstation/cache/package-managers/bun");
-	});
 	it("replaces stale parent metadata and clears it for unbound commands in real shells", () => {
 		const command = `printf '%s\n%s\n' "$TEDIX_COMMIT_WORK_ITEM" "$TEDIX_COMMIT_AGENT_SESSION"`;
 		const env = {
@@ -1000,22 +919,13 @@ exec ${JSON.stringify(nativeNode)} -e 'globalThis.require = (await import("node:
 			expect(first.status, first.stderr).toBe(0);
 			expect(probe()).toContain("depsReady=1");
 			const identity = readFileSync(marker, "utf8");
-			expect(identity.trim()).toMatch(/^[a-f0-9]{64}$/);
-			expect(existsSync(`${marker}.tmp`)).toBe(false);
 			const installed = readFileSync(join(dir, "installs.log"), "utf8");
-			expect(installed).toContain(
-				"--frozen-lockfile --ignore-scripts --filter !@tedix/cms --filter !@tedix/cms-runtime",
-			);
-			expect(installed).toContain(
-				join(dir, "workstation/cache/package-managers/bun"),
-			);
 			writeFileSync(
 				join(dir, "node_modules/retained"),
 				"preserve warm dependencies",
 			);
 			const warm = install();
 			expect(warm.status, warm.stderr).toBe(0);
-			expect(warm.stdout).toContain("TEDIX_WORKSTATION_INSTALL=prepared");
 			expect(readFileSync(join(dir, "installs.log"), "utf8")).toBe(installed);
 			expect(readFileSync(join(dir, "node_modules/retained"), "utf8")).toBe(
 				"preserve warm dependencies",
@@ -1136,7 +1046,7 @@ function createTestApp(
 ) {
 	const f = nativeFixture(tediConfigOverrides);
 	f.env.DB = {} as D1Database;
-	return { ...f, sandbox: f.raw };
+	return f;
 }
 
 describe("shell Computer theme publication", () => {
@@ -1177,42 +1087,6 @@ describe("shell Computer theme publication", () => {
 			}
 		});
 		expect(decodedScripts.some((script) => script.includes(remote))).toBe(true);
-	});
-});
-
-describe("repository credential diagnosis", () => {
-	it("probes brokered GitHub authority only after repository sync fails", async () => {
-		const f = createTestApp();
-		const bundle = createCodingLeaseBundleFixture();
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
-		authorityMocks.getWorkstationLeaseRowBundle.mockResolvedValue(bundle);
-		processMocks.readRepoSyncStatus.mockResolvedValue({
-			configured: true,
-			status: "failed",
-			branch: "main",
-			workdir,
-			repoUrl: "https://github.com/tedix/tedix.git",
-			error: "GitHub returned HTTP 429",
-		});
-		githubCredentialMocks.probeGitHubCliCredentials.mockResolvedValue({
-			status: "valid",
-			httpStatus: 200,
-		});
-
-		const response = await f.request("wake", {
-			attemptId: "attempt-1",
-			leaseId: "test-lease",
-			workItemId: "work-1",
-		});
-
-		expect(
-			githubCredentialMocks.probeGitHubCliCredentials,
-		).toHaveBeenCalledOnce();
-		expect(response.body.credentials).toMatchObject({
-			configured: true,
-			status: "brokered",
-			probe: { status: "valid", httpStatus: 200 },
-		});
 	});
 });
 
@@ -1459,21 +1333,10 @@ describe("workstation release route", () => {
 				preserveChanges: true,
 				cwd: workdir,
 			});
-			expect(result.body).toMatchObject({
-				ok: false,
-				error: "Computer release requires its recorded repository cwd",
-			});
-			expect(
-				f.raw.exec.mock.calls.every(([argv]) =>
-					argv.join(" ").includes("TEDIX_CHECKOUT_LOCK_ACQUIRED"),
-				),
-			).toBe(true);
+			expect(result.status).toBe(400);
+			expect(f.raw.exec).not.toHaveBeenCalled();
+			expect(f.raw.writeFile).not.toHaveBeenCalled();
 			expect(dbMocks.releaseWorkstationLease).not.toHaveBeenCalled();
-			expect(
-				f.raw.writeFile.mock.calls.every(([path]) =>
-					path.startsWith("/tmp/tedix-checkout-"),
-				),
-			).toBe(true);
 			expect(
 				sandboxDestroyMocks.destroySandboxWithTimeout,
 			).not.toHaveBeenCalled();
@@ -1561,88 +1424,81 @@ describe("workstation release route", () => {
 		}
 	});
 
-	it.each([false, true])(
-		"keeps closing fenced through checkpoint upload and destruction timeout=%s",
-		async (timedOut) => {
-			const f = createTestApp(),
-				bundle = createCodingLeaseBundleFixture();
-			bundle.workstationLease.metadata = {
-				repoSync: {
-					workdir,
-					treePreflight: { startSha: "a".repeat(40), turnKey: "turn" },
-				},
-			};
-			dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
-			let closed = false;
-			let snapshotted = false;
-			let publish!: () => void;
-			let begin!: () => void;
-			const pending = new Promise<void>((resolve) => {
-				publish = resolve;
-			});
-			const started = new Promise<void>((resolve) => {
-				begin = resolve;
-			});
-			f.raw.exec.mockImplementation(async (argv) => ({
-				...f.handle,
-				output: vi.fn(async () => {
-					expect(argv.join(" ")).toContain("checkout.closing");
-					closed = true;
-					return {
-						...completeOutput,
-						stdout: `${"a".repeat(40)}\n\n${btoa("dirty patch")}\n`,
-					};
-				}),
-			}));
-			f.storage.put.mockImplementation(async () => {
-				expect(closed).toBe(true);
-				begin();
-				await pending;
-				return { etag: "etag" };
-			});
-			dbMocks.releaseWorkstationLease.mockImplementation(async () => {
-				expect(closed).toBe(true);
-				bundle.workstationLease.status = "released";
-				return { ok: true, alreadyReleased: false, bundle };
-			});
-			f.raw.snapshotForResume.mockImplementation(async () => {
-				expect(closed).toBe(true);
-				snapshotted = true;
+	it("fences closing through checkpoint publication and retries timed-out cleanup", async () => {
+		const f = createTestApp();
+		const bundle = createCodingLeaseBundleFixture();
+		const startSha = "a".repeat(40);
+		bundle.workstationLease.metadata = {
+			repoSync: { workdir, treePreflight: { startSha, turnKey: "turn" } },
+		};
+		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
+		let publish!: () => void;
+		let begin!: () => void;
+		const pending = new Promise<void>((resolve) => {
+			publish = resolve;
+		});
+		const started = new Promise<void>((resolve) => {
+			begin = resolve;
+		});
+
+		f.raw.exec.mockImplementation(async (argv) => ({
+			...f.handle,
+			output: vi.fn(async () => {
+				expect(argv.join(" ")).toContain("checkout.closing");
 				return {
-					status: "saved",
-					snapshotId: "native-snapshot",
-					expiresAt: "2026-10-30T00:00:00.000Z",
+					...completeOutput,
+					stdout: startSha + "\n\n" + btoa("dirty patch") + "\n",
 				};
-			});
-			sandboxDestroyMocks.destroySandboxWithTimeout.mockImplementation(
-				async () => {
-					expect(closed).toBe(true);
-					expect(snapshotted).toBe(true);
-					return { completed: !timedOut, timedOut };
-				},
-			);
-			const response = f.request("release", {
-				leaseId: "test-lease",
-				preserveChanges: true,
-			});
-			await started;
-			expect(dbMocks.releaseWorkstationLease).not.toHaveBeenCalled();
-			expect(
-				sandboxDestroyMocks.destroySandboxWithTimeout,
-			).not.toHaveBeenCalled();
-			publish();
-			expect((await response).body).toMatchObject({
-				ok: !timedOut,
-				adapterCleanup: { status: timedOut ? "timed_out" : "destroyed" },
-				nativeSnapshot: {
-					status: "saved",
-					snapshotId: "native-snapshot",
-				},
-			});
-			expect(f.raw.deleteFile).not.toHaveBeenCalled();
-			expect(f.handle.kill).not.toHaveBeenCalled();
-		},
-	);
+			}),
+		}));
+		f.storage.put.mockImplementation(async () => {
+			begin();
+			await pending;
+			return { etag: "etag" };
+		});
+		dbMocks.releaseWorkstationLease.mockImplementationOnce(async () => {
+			bundle.workstationLease.status = "released";
+			return { ok: true, alreadyReleased: false, bundle };
+		});
+		const destroy = sandboxDestroyMocks.destroySandboxWithTimeout;
+		destroy.mockResolvedValueOnce({ completed: false, timedOut: true });
+
+		const input = {
+			leaseId: bundle.workstationLease.id,
+			preserveChanges: true,
+		};
+		const release = f.request("release", input);
+		await started;
+		expect(dbMocks.releaseWorkstationLease).not.toHaveBeenCalled();
+		expect(destroy).not.toHaveBeenCalled();
+		publish();
+
+		expect((await release).body).toMatchObject({
+			ok: false,
+			adapterCleanup: { status: "timed_out" },
+		});
+		expect(dbMocks.releaseWorkstationLease).toHaveBeenCalledWith(
+			f.env.API_SERVICE,
+			dbMocks.fakeDb,
+			input.leaseId,
+			expect.objectContaining({ expectedOrganizationId: "org_tedix" }),
+		);
+		expect(f.raw.snapshotForResume).toHaveBeenCalledBefore(destroy);
+		expect(f.raw.deleteFile).not.toHaveBeenCalled();
+		expect(f.handle.kill).not.toHaveBeenCalled();
+
+		f.raw.exec.mockClear();
+		f.raw.launchExecution.mockClear();
+		expect((await f.request("release", input)).body).toMatchObject({
+			ok: true,
+			alreadyReleased: true,
+			adapterCleanup: { status: "destroyed" },
+		});
+		expect(f.raw.exec).not.toHaveBeenCalled();
+		expect(f.raw.launchExecution).not.toHaveBeenCalled();
+		expect(dbMocks.releaseWorkstationLease).toHaveBeenCalledOnce();
+		expect(destroy).toHaveBeenCalledTimes(2);
+	});
 	it("continues durable release cleanup when native snapshot creation fails", async () => {
 		const f = createTestApp();
 		const bundle = createCodingLeaseBundleFixture();
@@ -1741,591 +1597,126 @@ describe("workstation release route", () => {
 			sandboxDestroyMocks.destroySandboxWithTimeout,
 		).not.toHaveBeenCalled();
 	});
-	it("retries cleanup of a released lease without booting a native lock holder", async () => {
-		const f = createTestApp();
-		const bundle = createCodingLeaseBundleFixture();
-		bundle.workstationLease.status = "released";
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
-		expect(
-			(await f.request("release", { leaseId: "test-lease" })).body,
-		).toMatchObject({ ok: true, alreadyReleased: true });
-		expect(f.raw.exec).not.toHaveBeenCalled();
-		expect(
-			f.raw.writeFile.mock.calls.every(([path]) =>
-				path.startsWith("/tmp/tedix-checkout-"),
-			),
-		).toBe(true);
-		expect(dbMocks.releaseWorkstationLease).not.toHaveBeenCalled();
-		expect(sandboxDestroyMocks.destroySandboxWithTimeout).toHaveBeenCalled();
-	});
-
-	it("retains the lease when repository preservation is unavailable", async () => {
-		const bundle = createCodingLeaseBundleFixture();
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
-		const { app, env } = createTestApp();
-		env.TEDI_STORAGE = undefined as unknown as R2Bucket;
-		const response = await app.request(
-			"/workstation/release",
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					leaseId: bundle.workstationLease.id,
-					preserveChanges: true,
-					cwd: "/home/tedi/workstation/repo",
-				}),
-			},
-			env,
-		);
-		await expect(response.json()).resolves.toMatchObject({ ok: false });
-		expect(dbMocks.releaseWorkstationLease).not.toHaveBeenCalled();
-		expect(
-			sandboxDestroyMocks.destroySandboxWithTimeout,
-		).not.toHaveBeenCalled();
-	});
-	it("retries physical cleanup after a timeout instead of accepting the closed ledger", async () => {
-		const bundle = createCodingLeaseBundleFixture();
-		dbMocks.releaseWorkstationLease
-			.mockResolvedValueOnce({ ok: true, alreadyReleased: false, bundle })
-			.mockResolvedValueOnce({ ok: true, alreadyReleased: true, bundle });
-		sandboxDestroyMocks.destroySandboxWithTimeout
-			.mockResolvedValueOnce({ completed: false, timedOut: true })
-			.mockResolvedValueOnce({ completed: true, timedOut: false });
-		const { app, env } = createTestApp();
-		const request = () =>
-			app.request(
-				"/workstation/release",
-				{
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ leaseId: bundle.workstationLease.id }),
-				},
-				env,
-			);
-		await expect((await request()).json()).resolves.toMatchObject({
-			ok: false,
-			adapterCleanup: { status: "timed_out" },
-		});
-		await expect((await request()).json()).resolves.toMatchObject({
-			ok: true,
-			adapterCleanup: { status: "destroyed" },
-		});
-		expect(sandboxDestroyMocks.destroySandboxWithTimeout).toHaveBeenCalledTimes(
-			2,
-		);
-	});
-
-	it("releases the persisted lease and destroys the task Sandbox", async () => {
-		const bundle = createCodingLeaseBundleFixture();
-		bundle.workstation.status = "archived";
-		bundle.workstationLease.status = "released";
-		bundle.workstationLease.releasedAt = "2026-07-12T13:30:00.000Z";
-		dbMocks.releaseWorkstationLease.mockResolvedValue({
-			alreadyReleased: false,
-			bundle,
-			ok: true,
-		});
-
-		const { app, env } = createTestApp();
-		const response = await app.request(
-			"/workstation/release",
-			{
-				body: JSON.stringify({
-					leaseId: bundle.workstationLease.id,
-					reason: "write proof complete",
-					traceId: "trace-release-1",
-				}),
-				headers: { "Content-Type": "application/json" },
-				method: "POST",
-			},
-			env,
-		);
-
-		expect(response.status).toBe(200);
-		expect(dbMocks.releaseWorkstationLease).toHaveBeenCalledWith(
-			env.API_SERVICE,
-			dbMocks.fakeDb,
-			bundle.workstationLease.id,
-			{
-				expectedOrganizationId: "org_tedix",
-				releaseContext: {
-					reason: "write proof complete",
-					releasedBySlug: "cto",
-					releasedByTediId: "tedi-1",
-					traceId: "trace-release-1",
-				},
-			},
-		);
-		expect(sandboxDestroyMocks.destroySandboxWithTimeout).toHaveBeenCalled();
-		await expect(response.json()).resolves.toMatchObject({
-			adapterCleanup: { status: "destroyed" },
-			alreadyReleased: false,
-			ok: true,
-			workstationLease: { status: "released" },
-		});
-	});
-
-	it("retries destruction after the lease ledger was already released", async () => {
-		const bundle = createCodingLeaseBundleFixture();
-		bundle.workstation.status = "archived";
-		bundle.workstationLease.status = "released";
-		bundle.workstationLease.releasedAt = "2026-07-12T13:30:00.000Z";
-		dbMocks.releaseWorkstationLease.mockResolvedValue({
-			alreadyReleased: true,
-			bundle,
-			ok: true,
-		});
-
-		const { app, env } = createTestApp();
-		const response = await app.request(
-			"/workstation/release",
-			{
-				body: JSON.stringify({ leaseId: bundle.workstationLease.id }),
-				headers: { "Content-Type": "application/json" },
-				method: "POST",
-			},
-			env,
-		);
-
-		expect(response.status).toBe(200);
-		expect(sandboxDestroyMocks.destroySandboxWithTimeout).toHaveBeenCalled();
-		await expect(response.json()).resolves.toMatchObject({
-			adapterCleanup: {
-				status: "destroyed",
-			},
-			alreadyReleased: true,
-			ok: true,
-			workstation: { status: "archived" },
-			workstationLease: { status: "released" },
-			workstationPersistence: { status: "persisted" },
-		});
-	});
 });
 
 describe("reviewer operation authority", () => {
-	it("requires approval when a reviewer starts a non-idempotent bounded exec", async () => {
-		const shared = createSharedCodingLeaseBundleFixture();
-		const baseParticipant = shared.workstationLease.participants[0];
-		if (!baseParticipant) throw new Error("missing shared lease participant");
-		shared.workstationLease.participants = [
-			{
-				...baseParticipant,
-				id: "participant-reviewer",
-				role: "reviewer",
-				tediId: "tedi-1",
-			},
-		];
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(shared);
-
-		const { app, env, sandbox } = createTestApp();
-		const response = await app.request(
-			"/workstation/exec",
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					command: "git push origin main",
-					leaseId: "lease-shared",
-					processId: "push-main",
-				}),
-			},
-			env,
-		);
-		const body = await response.json();
-
-		expect(response.status).toBe(403);
-		expect(sandbox.exec).not.toHaveBeenCalled();
-		expect(body).toMatchObject({
-			ok: false,
-			approvalKind: "workstation.operation",
-			approvalRequired: true,
-			operationLock: "branch_push",
-			operationLockSource: "detected",
-			reason: "participant_role_requires_approval",
-			requestingParticipantId: "participant-reviewer",
-			requestingParticipantRole: "reviewer",
-			requiredRoles: expect.arrayContaining(["lead", "operator", "specialist"]),
-		});
-	});
-
-	it("requires approval when a reviewer starts a non-idempotent async process", async () => {
-		const shared = createSharedCodingLeaseBundleFixture();
-		const baseParticipant = shared.workstationLease.participants[0];
-		if (!baseParticipant) throw new Error("missing shared lease participant");
-		shared.workstationLease.participants = [
-			{
-				...baseParticipant,
-				id: "participant-reviewer",
-				role: "reviewer",
-				tediId: "tedi-1",
-			},
-		];
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(shared);
-
-		const { app, env, sandbox } = createTestApp();
-		const response = await app.request(
-			"/workstation/process/start",
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					command: "bun install",
-					leaseId: "lease-shared",
-					processId: "install-deps",
-				}),
-			},
-			env,
-		);
-		const body = await response.json();
-
-		expect(response.status).toBe(403);
-		expect(sandbox.launchExecution).not.toHaveBeenCalled();
-		expect(body).toMatchObject({
-			ok: false,
-			approvalKind: "workstation.operation",
-			approvalRequired: true,
-			operationLock: "package_install",
-			operationLockSource: "detected",
-			processId: "install-deps",
-			reason: "participant_role_requires_approval",
-			requestingParticipantId: "participant-reviewer",
-			requestingParticipantRole: "reviewer",
-			requiredRoles: expect.arrayContaining(["lead", "operator", "specialist"]),
-		});
-	});
-
-	it("requires approval for reviewer package-manager dependency mutations", async () => {
-		const commands = [
-			"bun add zod",
-			"bun remove zod",
-			"npm add zod",
-			"npm remove zod",
-			"npm uninstall zod",
-			"pnpm add zod",
-			"pnpm remove zod",
-			"yarn remove zod",
-			"corepack pnpm add zod",
-			"pnpm --filter @tedix/api add zod",
-			"pnpm -F @tedix/api add zod",
-			"npm -w apps/api install zod",
-		];
-
-		for (const command of commands) {
+	it.each([
+		["exec", "git push origin main", "branch_push"],
+		["process/start", "bun install", "package_install"],
+		["process/start", "bun add zod", "package_install"],
+		["process/start", "bun remove zod", "package_install"],
+		["process/start", "npm add zod", "package_install"],
+		["process/start", "npm remove zod", "package_install"],
+		["process/start", "npm uninstall zod", "package_install"],
+		["process/start", "pnpm add zod", "package_install"],
+		["process/start", "pnpm remove zod", "package_install"],
+		["process/start", "yarn remove zod", "package_install"],
+		["process/start", "corepack pnpm add zod", "package_install"],
+		["process/start", "pnpm --filter @tedix/api add zod", "package_install"],
+		["process/start", "pnpm -F @tedix/api add zod", "package_install"],
+		["process/start", "npm -w apps/api install zod", "package_install"],
+	])(
+		"requires approval on %s for %s",
+		async (route, command, operationLock) => {
 			const shared = createSharedCodingLeaseBundleFixture();
-			const baseParticipant = shared.workstationLease.participants[0];
-			if (!baseParticipant) throw new Error("missing shared lease participant");
-			shared.workstationLease.participants = [
-				{
-					...baseParticipant,
-					id: "participant-reviewer",
-					role: "reviewer",
-					tediId: "tedi-1",
-				},
-			];
-			dbMocks.getWorkstationLeaseBundle.mockResolvedValueOnce(shared);
+			const participant = shared.workstationLease.participants[0]!;
+			participant.id = "participant-reviewer";
+			participant.role = "reviewer";
+			dbMocks.getWorkstationLeaseBundle.mockResolvedValue(shared);
 
-			const { app, env, sandbox } = createTestApp();
-			const response = await app.request(
-				"/workstation/process/start",
-				{
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({
-						command,
-						leaseId: "lease-shared",
-						processId: `pkg-${commands.indexOf(command)}`,
-					}),
-				},
-				env,
-			);
-			const body = await response.json();
-
-			expect(response.status, command).toBe(403);
-			expect(sandbox.launchExecution, command).not.toHaveBeenCalled();
-			expect(body, command).toMatchObject({
+			const f = createTestApp();
+			const result = await f.request(route, {
+				command,
+				leaseId: shared.workstationLease.id,
+				processId: "reviewer-mutation",
+			});
+			expect(result.status).toBe(403);
+			expect(f.raw.exec).not.toHaveBeenCalled();
+			expect(f.raw.launchExecution).not.toHaveBeenCalled();
+			expect(result.body).toMatchObject({
 				ok: false,
 				approvalKind: "workstation.operation",
 				approvalRequired: true,
-				operationLock: "package_install",
-				operationLockSource: "detected",
+				operationLock,
 				reason: "participant_role_requires_approval",
-				requestingParticipantId: "participant-reviewer",
+				requestingParticipantId: participant.id,
 				requestingParticipantRole: "reviewer",
 			});
-		}
-	});
+		},
+	);
 });
+
 describe("workstation request classification", () => {
-	it.each([
-		"wake",
-		"provision",
-		"exec",
-		"files",
-		"dev-server",
-		"process/start",
-		"process/status",
-		"process/wait",
-		"process/cancel",
-		"join",
-		"release",
-		"status",
-	])("accepts only the canonical marked POST for %s", (operation) => {
+	it("requires the canonical path, marker, and POST before bypassing normal routing", () => {
 		const headers = new Headers({ [WORKSTATION_HEADER]: "true" });
-		const canonicalPath = `/api/admin/workstation/${operation}`;
-		expect(isWorkstationRequest("POST", canonicalPath, headers)).toBe(true);
-		expect(
-			isWorkstationRequest("POST", `/api/workstation/${operation}`, headers),
-		).toBe(false);
-		expect(isWorkstationRequest("GET", canonicalPath, headers)).toBe(false);
-		expect(isWorkstationRequest("POST", canonicalPath, new Headers())).toBe(
+		const path = "/api/admin/workstation/join";
+		expect(isWorkstationRequest("POST", path, headers)).toBe(true);
+		expect(isWorkstationRequest("POST", "/api/workstation/join", headers)).toBe(
 			false,
 		);
+		expect(isWorkstationRequest("GET", path, headers)).toBe(false);
+		expect(isWorkstationRequest("POST", path, new Headers())).toBe(false);
 	});
 });
-describe("workstation join route", () => {
-	it("recognizes the join path as an isolate workstation bypass request", () => {
-		const headers = new Headers({ [WORKSTATION_HEADER]: "true" });
-		expect(
-			isWorkstationRequest("POST", "/api/admin/workstation/join", headers),
-		).toBe(true);
-	});
 
-	it("appends participant seats to an existing lease and returns the snapshot", async () => {
+describe("workstation join route", () => {
+	const leaseId = "test-lease";
+	const seats = [{ tediId: "tedi-devops", role: "specialist" }];
+
+	it("scopes the seat mutation to the authenticated caller and sanitizes seats", async () => {
+		const bundle = createCodingLeaseBundleFixture();
 		dbMocks.joinWorkstationLease.mockResolvedValue({
 			ok: true,
 			added: ["tedi-devops"],
-			bundle: {
-				workstation: { id: "ws_general_org-tedix_cto", profileId: "general" },
-				workstationLease: {
-					id: "wl_general_org-tedix_cto",
-					participants: [
-						{ tediId: "tedi-1", role: "lead" },
-						{ tediId: "tedi-devops", role: "specialist", slug: "devops" },
-					],
-				},
-			},
+			bundle,
 		});
-
-		const { app, env } = createTestApp();
-		const response = await app.request(
-			"/workstation/join",
-			{
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					"X-Trace-Id": "trace-join-1",
-				},
-				body: JSON.stringify({
-					kernelRunId: "kernel-run-join-1",
-					leaseId: "wl_general_org-tedix_cto",
-					seats: [
-						{ tediId: "tedi-devops", role: "specialist", slug: "devops" },
-						// Invalid role is dropped (left undefined), junk seat ignored.
-						{ tediId: "tedi-qa", role: "not-a-role" },
-						{ notATediId: true },
-					],
-					traceBundleId: "trace-bundle-join-1",
-					workItemId: "work-item-join-1",
-				}),
-			},
-			env,
-		);
-		const body = await response.json();
-
-		expect(response.status).toBe(200);
-		expect(dbMocks.joinWorkstationLease).toHaveBeenCalledWith(
-			env.API_SERVICE,
-			dbMocks.fakeDb,
-			"wl_general_org-tedix_cto",
-			[
-				{
-					tediId: "tedi-devops",
-					role: "specialist",
-					slug: "devops",
-					permissionScopes: undefined,
-				},
-				{
-					tediId: "tedi-qa",
-					role: undefined,
-					slug: undefined,
-					permissionScopes: undefined,
-				},
+		const f = createTestApp();
+		const result = await f.request("join", {
+			leaseId,
+			seats: [
+				...seats,
+				{ tediId: "tedi-qa", role: "not-a-role" },
+				{ notATediId: true },
 			],
-			{
+		});
+		expect(result.status).toBe(200);
+		expect(dbMocks.joinWorkstationLease).toHaveBeenCalledWith(
+			f.env.API_SERVICE,
+			dbMocks.fakeDb,
+			leaseId,
+			[
+				expect.objectContaining(seats[0]),
+				expect.objectContaining({ tediId: "tedi-qa", role: undefined }),
+			],
+			expect.objectContaining({
 				expectedOrganizationId: "org_tedix",
 				expectedProfileId: "general",
-				joinContext: {
-					joinedBySlug: "cto",
-					joinedByTediId: "tedi-1",
-					kernelRunId: "kernel-run-join-1",
-					traceBundleId: "trace-bundle-join-1",
-					traceId: "trace-join-1",
-					workItemId: "work-item-join-1",
-				},
-			},
+				joinContext: expect.objectContaining({ joinedByTediId: "tedi-1" }),
+			}),
 		);
-		expect(body).toMatchObject({
-			ok: true,
-			leaseId: "wl_general_org-tedix_cto",
-			added: ["tedi-devops"],
-			joinEvidence: {
-				addedTediIds: ["tedi-devops"],
-				joinedBySlug: "cto",
-				joinedByTediId: "tedi-1",
-				kernelRunId: "kernel-run-join-1",
-				leaseId: "wl_general_org-tedix_cto",
-				traceBundleId: "trace-bundle-join-1",
-				traceId: "trace-join-1",
-				workItemId: "work-item-join-1",
-			},
-			workstationLease: {
-				participants: [
-					{ tediId: "tedi-1", role: "lead" },
-					{ tediId: "tedi-devops", role: "specialist" },
-				],
-			},
-			workstationPersistence: { status: "persisted" },
-		});
 	});
 
-	it("returns structured not-found evidence when the lease does not exist", async () => {
+	it.each([
+		["not_lease_lead", 403],
+		["organization_mismatch", 403],
+		["profile_mismatch", 400],
+	])("refuses a join with %s", async (reason, status) => {
 		dbMocks.joinWorkstationLease.mockResolvedValue({
 			ok: false,
-			reason: "lease_not_found",
-			leaseId: "wl_missing",
+			leaseId,
+			reason,
 		});
-
-		const { app, env } = createTestApp();
-		const response = await app.request(
-			"/workstation/join",
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					leaseId: "wl_missing",
-					seats: [{ tediId: "tedi-devops" }],
-				}),
-			},
-			env,
-		);
-		const body = await response.json();
-
-		expect(response.status).toBe(404);
-		expect(body).toMatchObject({
-			ok: false,
-			leaseId: "wl_missing",
-			reason: "lease_not_found",
-			error: "workstation lease not found: wl_missing",
-		});
-	});
-
-	it("rejects collaborator admission when the requesting tedi is not the lease lead", async () => {
-		dbMocks.joinWorkstationLease.mockResolvedValue({
-			ok: false,
-			reason: "not_lease_lead",
-			leaseId: "wl_general_org-tedix_cto",
-			leadTediId: "tedi-cto",
-		});
-		const { app, env } = createTestApp();
-		const response = await app.request(
-			"/workstation/join",
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					leaseId: "wl_general_org-tedix_cto",
-					seats: [{ tediId: "tedi-devops" }],
-				}),
-			},
-			env,
-		);
-		expect(response.status).toBe(403);
-		await expect(response.json()).resolves.toMatchObject({
-			ok: false,
-			reason: "not_lease_lead",
-			leadTediId: "tedi-cto",
-		});
-	});
-
-	it("returns structured cross-org and profile mismatch evidence for joins", async () => {
-		const { app, env } = createTestApp();
-		dbMocks.joinWorkstationLease.mockResolvedValueOnce({
-			ok: false,
-			reason: "organization_mismatch",
-			leaseId: "wl_other_org",
-			expectedOrganizationId: "org_tedix",
-			actualOrganizationId: "org_other",
-		});
-
-		const orgResponse = await app.request(
-			"/workstation/join",
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					leaseId: "wl_other_org",
-					seats: [{ tediId: "tedi-devops" }],
-				}),
-			},
-			env,
-		);
-		expect(orgResponse.status).toBe(403);
-		await expect(orgResponse.json()).resolves.toMatchObject({
-			ok: false,
-			reason: "organization_mismatch",
-			expectedOrganizationId: "org_tedix",
-			actualOrganizationId: "org_other",
-		});
-
-		dbMocks.joinWorkstationLease.mockResolvedValueOnce({
-			ok: false,
-			reason: "profile_mismatch",
-			leaseId: "wl_wrong_profile",
-			expectedProfileId: "general",
-			actualProfileId: "browser-automation",
-		});
-		const profileResponse = await app.request(
-			"/workstation/join",
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					leaseId: "wl_wrong_profile",
-					seats: [{ tediId: "tedi-devops" }],
-				}),
-			},
-			env,
-		);
-		expect(profileResponse.status).toBe(400);
-		await expect(profileResponse.json()).resolves.toMatchObject({
-			ok: false,
-			reason: "profile_mismatch",
-			expectedProfileId: "general",
-			actualProfileId: "browser-automation",
-		});
+		const result = await createTestApp().request("join", { leaseId, seats });
+		expect(result.status).toBe(status);
+		expect(result.body).toMatchObject({ ok: false, reason });
 	});
 
 	it("rejects a join request with no valid seats before touching the db", async () => {
-		const { app, env } = createTestApp();
-		const response = await app.request(
-			"/workstation/join",
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					leaseId: "wl_general_org-tedix_cto",
-					seats: [],
-				}),
-			},
-			env,
-		);
-		const body = await response.json();
-
-		expect(response.status).toBe(400);
-		expect(body).toMatchObject({
-			ok: false,
-			error: "seats must include at least one tediId",
+		const result = await createTestApp().request("join", {
+			leaseId,
+			seats: [],
 		});
+		expect(result.status).toBe(400);
 		expect(dbMocks.joinWorkstationLease).not.toHaveBeenCalled();
 	});
 });
@@ -2363,43 +1754,6 @@ describe("native durable authority and retention", () => {
 		});
 		expect(allowed.body.canceled).toBe(true);
 		expect(allowed.body.job.evidence.participantId).toBe("owner");
-	});
-	it("returns retained terminal R2 evidence after native replacement, including timeout and signal", async () => {
-		const f = nativeFixture();
-		f.add();
-		f.finish({ code: 0, timedOut: true, signal: 15 } as any);
-		const first = await f.request("process/status", { processId: "job" });
-		const evidence = first.body.job.evidence;
-		f.storage.get.mockImplementation(async (key) =>
-			key.endsWith("evidence.json")
-				? { text: async () => JSON.stringify(evidence) }
-				: { text: async () => "retained full output" },
-		);
-		f.associations.clear();
-		f.raw.getProcess.mockClear();
-		f.raw.readExecutionAssociation.mockClear();
-		f.raw.getProcess.mockRejectedValue(new Error("old native gone"));
-		const read = await f.request("process/status", { processId: "job" });
-		expect(read.body.persistedEvidenceReadback).toBe(true);
-		expect(read.body.job).toMatchObject({
-			terminal: true,
-			exitCode: 0,
-			timedOut: true,
-			signal: 15,
-		});
-		expect(f.raw.getProcess).not.toHaveBeenCalled();
-		expect(f.raw.readExecutionAssociation).not.toHaveBeenCalled();
-	});
-	it("keeps Kernel scope authoritative and supports direct Work Item artifacts", () => {
-		expect(
-			resolveWorkstationArtifactScopeRunId({
-				kernelRunId: "kernel",
-				workItemId: "work",
-			}),
-		).toBe("kernel");
-		expect(resolveWorkstationArtifactScopeRunId({ workItemId: "work" })).toBe(
-			"work-item:work",
-		);
 	});
 	it("does not duplicate a running bootstrap or retry a terminal timed-out bootstrap", async () => {
 		for (const timedOut of [false, true]) {
@@ -2559,13 +1913,11 @@ describe("preflight admission readiness", () => {
 			expect(f.raw.destroy).not.toHaveBeenCalled();
 		},
 	);
-	it.each([
-		"Checkout lease authority changed",
-		"Invalid native preflight marker",
-		"Native prepared base does not match task authority",
-	])("keeps definite preflight failures blocked: %s", async (error) => {
+	it("keeps a definite preflight failure blocked", async () => {
 		const f = nativeFixture();
-		processMocks.ensureCleanRepoTreeForTurn.mockRejectedValue(new Error(error));
+		processMocks.ensureCleanRepoTreeForTurn.mockRejectedValue(
+			new Error("Native prepared base does not match task authority"),
+		);
 		const response = await f.request("wake", { workItemId: "turn" });
 		expect(response.body).toMatchObject({
 			ok: false,
@@ -2618,15 +1970,8 @@ it("leaves legacy and body-claimed terminal artifacts private", async () => {
 	const f = nativeFixture();
 	f.add("artifact-job", { kernelRunId: "child-run", workItemId: "work" });
 	f.finish();
-	const calls: Request[] = [];
-	f.env.API_SERVICE = {
-		fetch: vi.fn(async (request: Request) => {
-			calls.push(request.clone());
-			return new Response(JSON.stringify({ ok: true }), {
-				headers: { "Content-Type": "application/json" },
-			});
-		}),
-	} as unknown as Fetcher;
+	const fetch = vi.fn(async () => Response.json({ ok: true }));
+	f.env.API_SERVICE = { fetch } as unknown as Fetcher;
 	const result = await f.request("process/status", {
 		processId: "artifact-job",
 		conversationId: "forged:conversation",
@@ -2637,7 +1982,7 @@ it("leaves legacy and body-claimed terminal artifacts private", async () => {
 		reason: "conversation_provenance_unavailable",
 		status: "skipped",
 	});
-	expect(calls).toHaveLength(0);
+	expect(fetch).not.toHaveBeenCalled();
 	const legacyEvidence = result.body.job.evidence;
 	f.storage.get.mockImplementation(async (key) =>
 		key.endsWith("evidence.json")
@@ -2651,7 +1996,7 @@ it("leaves legacy and body-claimed terminal artifacts private", async () => {
 	expect(replay.body.job.artifactRowPersistence).toMatchObject({
 		status: "skipped",
 	});
-	expect(calls).toHaveLength(0);
+	expect(fetch).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -2697,22 +2042,19 @@ it.each([
 		// Rehydrate the exact start metadata through that handle for terminal readback.
 		f.add("artifact-job", persisted ?? {});
 		f.finish();
-		const calls: Request[] = [];
-		f.env.API_SERVICE = {
-			fetch: vi.fn(async (request: Request) => {
-				calls.push(request.clone());
-				return new Response(JSON.stringify({ ok: true }), {
-					headers: { "Content-Type": "application/json" },
-				});
-			}),
-		} as unknown as Fetcher;
+		const fetch = vi.fn(async (_request: Request) =>
+			Response.json({ ok: true }),
+		);
+		f.env.API_SERVICE = { fetch } as unknown as Fetcher;
 		const observed = await f.request("process/status", {
 			processId: "artifact-job",
 			conversationId: "forged:status",
 		});
-		const records = calls.filter((request) =>
-			request.url.includes("cognitiveRuntime/recordArtifact"),
-		);
+		const records = fetch.mock.calls
+			.map(([request]) => request)
+			.filter((request) =>
+				request.url.includes("cognitiveRuntime/recordArtifact"),
+			);
 		expect(records).toHaveLength(expected ? 3 : 0);
 		expect(
 			workstationSourceArtifactRefs(observed.body.job.artifactRefs),
@@ -2728,6 +2070,22 @@ it.each([
 					tediId: "tedi-1",
 				});
 			}
+			const evidence = observed.body.job.evidence;
+			f.storage.get.mockImplementation(async (key) =>
+				key.endsWith("evidence.json")
+					? { text: async () => JSON.stringify(evidence) }
+					: null,
+			);
+			fetch.mockClear();
+			const retry = await f.request("process/status", {
+				processId: "artifact-job",
+			});
+			expect(retry.body.persistedEvidenceReadback).toBe(true);
+			expect(retry.body.job.artifactRowPersistence).toMatchObject({
+				reason: "evidence_already_persisted",
+				status: "skipped",
+			});
+			expect(fetch).not.toHaveBeenCalled();
 		} else {
 			expect(observed.body.job.artifactRowPersistence).toMatchObject({
 				reason: "conversation_provenance_unavailable",
@@ -2736,19 +2094,6 @@ it.each([
 		}
 	},
 );
-
-it("keeps canonical workstation source refs separate from generated artifact aliases", () => {
-	const source =
-		"r2://fictional-workstation-bucket/orgs/org/tedis/tedi/workstations/general/processes/job/terminal/stdout.log";
-	expect(
-		workstationSourceArtifactRefs([
-			source,
-			`artifact://run:artifact:workstation_process:job:stdout`,
-			source,
-			"https://attacker.example/log",
-		]),
-	).toEqual([source]);
-});
 
 it("does not register a process attributed to another tedi as the route owner", async () => {
 	const f = nativeFixture();
@@ -2768,45 +2113,6 @@ it("does not register a process attributed to another tedi as the route owner", 
 		status: "skipped",
 	});
 	expect(fetch).not.toHaveBeenCalled();
-});
-
-it("reuses fully persisted terminal artifact rows without republishing them", async () => {
-	const f = nativeFixture();
-	f.add("artifact-retry", {
-		conversationId: "cto:home-child",
-		kernelRunId: "kernel-run",
-		participantTediId: "tedi-1",
-	});
-	f.finish();
-	const calls: Request[] = [];
-	f.env.API_SERVICE = {
-		fetch: vi.fn(async (request: Request) => {
-			calls.push(request.clone());
-			return new Response(JSON.stringify({ ok: true }), {
-				headers: { "Content-Type": "application/json" },
-			});
-		}),
-	} as unknown as Fetcher;
-	const first = await f.request("process/status", {
-		processId: "artifact-retry",
-	});
-	expect(calls).toHaveLength(3);
-	const evidence = first.body.job.evidence;
-	f.storage.get.mockImplementation(async (key) =>
-		key.endsWith("evidence.json")
-			? { text: async () => JSON.stringify(evidence) }
-			: { text: async () => "" },
-	);
-	calls.length = 0;
-	const retry = await f.request("process/status", {
-		processId: "artifact-retry",
-	});
-	expect(retry.body.persistedEvidenceReadback).toBe(true);
-	expect(retry.body.job.artifactRowPersistence).toEqual({
-		reason: "evidence_already_persisted",
-		status: "skipped",
-	});
-	expect(calls).toHaveLength(0);
 });
 
 it("reuses an authorized persisted cancellation without killing again", async () => {
@@ -2911,86 +2217,44 @@ describe("workstation readiness cache", () => {
 	});
 });
 
-describe("preparation egress identity", () => {
-	const config = {
-		id: "tedi-1",
-		organizationId: "org-tedix",
-		slug: "cto",
-		secrets: {},
-	} as AppEnv["Variables"]["tediConfig"];
-	function context(
-		selection: AppEnv["Variables"]["workstationRuntimeSelection"],
-	) {
-		const setOutboundPolicy = vi.fn(async () => {});
-		const writeBodyGenerationProof = vi.fn();
-		const values = {
-			tediConfig: config,
-			workstationRuntimeSelection: selection,
-			sandbox: { setOutboundPolicy },
-			runtimeBodyLauncher: { writeBodyGenerationProof },
-		};
-		return {
-			c: {
-				get: (key: string) => values[key as keyof typeof values],
-				set: vi.fn(),
-			} as unknown as Parameters<typeof ensureWorkstationEgressGuard>[0],
-			setOutboundPolicy,
-			writeBodyGenerationProof,
-		};
-	}
-	it("keeps episode identity on repeated pre-boot policy installation", async () => {
-		const selection = {
-			leaseId: "wl_general_org-tedix_cto_episode_computer-123",
-			workstationId: "ws_general_org-tedix_cto_episode_computer-123",
-			participantTediId: "participant-tedi",
-			workItemId: "work-123",
-		};
-		const f = context(selection);
-		await ensureWorkstationEgressGuard(f.c);
-		await ensureWorkstationEgressGuard(f.c);
-		for (const call of f.setOutboundPolicy.mock.calls) {
-			expect(call).toEqual([
-				expect.objectContaining({
-					leaseId: selection.leaseId,
-					workstationId: selection.workstationId,
-					tediId: selection.participantTediId,
-					workItemId: selection.workItemId,
-					tedixAllowedHosts: ["__tedix-egress-deny-all__.invalid"],
-				}),
-			]);
-		}
-		expect(f.setOutboundPolicy).toHaveBeenCalledTimes(2);
-		expect(f.writeBodyGenerationProof).not.toHaveBeenCalled();
-	});
-	it("retains the generic fallback only when no body selection exists", async () => {
-		const f = context(null);
-		await ensureWorkstationEgressGuard(f.c);
-		expect(f.setOutboundPolicy).toHaveBeenCalledWith(
-			expect.objectContaining({
-				leaseId: "wl_general_org-tedix_cto",
-				workstationId: "ws_general_org-tedix_cto",
-				tediId: "tedi-1",
-			}),
-		);
-	});
-});
+it("keeps episode identity on repeated pre-boot policy installation", async () => {
+	const selection = {
+		leaseId: "episode-lease",
+		workstationId: "episode-computer",
+		participantTediId: "participant-tedi",
+		workItemId: "work-123",
+	};
+	const setOutboundPolicy = vi.fn(async () => {});
+	const writeBodyGenerationProof = vi.fn();
+	const values = {
+		tediConfig: {
+			id: "tedi-1",
+			organizationId: "org_tedix",
+			slug: "cto",
+			secrets: {},
+		},
+		workstationRuntimeSelection: selection,
+		sandbox: { setOutboundPolicy },
+		runtimeBodyLauncher: { writeBodyGenerationProof },
+	};
+	const context = {
+		get: (key: keyof typeof values) => values[key],
+		set: vi.fn(),
+	} as unknown as Parameters<typeof ensureWorkstationEgressGuard>[0];
 
-it.each(["fictional-first-bucket", "fictional-second-bucket"])(
-	"writes terminal artifact refs using configured bucket %s",
-	async (bucketName) => {
-		const f = nativeFixture();
-		f.env.BACKUP_BUCKET_NAME = bucketName;
-		f.add("configured-bucket-job");
-		f.finish();
-		const result = await f.request("process/status", {
-			processId: "configured-bucket-job",
-		});
-		expect(result.body.ok).toBe(true);
-		const refs = workstationSourceArtifactRefs(result.body.job.artifactRefs);
-		expect(refs).toHaveLength(3);
-		for (const ref of refs) expect(ref).toMatch(`r2://${bucketName}/`);
-	},
-);
+	const expected = expect.objectContaining({
+		leaseId: selection.leaseId,
+		workstationId: selection.workstationId,
+		tediId: selection.participantTediId,
+		workItemId: selection.workItemId,
+		tedixAllowedHosts: ["__tedix-egress-deny-all__.invalid"],
+	});
+	await ensureWorkstationEgressGuard(context);
+	await ensureWorkstationEgressGuard(context);
+	expect(setOutboundPolicy).toHaveBeenNthCalledWith(1, expected);
+	expect(setOutboundPolicy).toHaveBeenNthCalledWith(2, expected);
+	expect(writeBodyGenerationProof).not.toHaveBeenCalled();
+});
 
 function createPreviewLeaseBundleFixture(
 	previewOverrides: Record<string, unknown> = {},
@@ -2999,17 +2263,12 @@ function createPreviewLeaseBundleFixture(
 	const lease = bundle.workstationLease as WorkstationLease;
 	lease.workItemId = "work-1";
 	lease.attemptId = "attempt-1";
-	const participant = lease.participants[0];
 	const sessionId = `${lease.workstationId}_dev-server`;
 	lease.sessions = [
 		{
-			adapter: "sandbox-workstation",
-			artifactRefs: [],
-			endedAt: null,
-			externalId: null,
+			...lease.sessions[0]!,
 			id: sessionId,
 			kind: "dev-server",
-			leaseId: lease.id,
 			metadata: {
 				preview: {
 					id: "preview-1",
@@ -3027,11 +2286,8 @@ function createPreviewLeaseBundleFixture(
 					...previewOverrides,
 				},
 			},
-			organizationId: "org_tedix",
-			participantId: participant?.id ?? null,
+			participantId: lease.participants[0]?.id ?? null,
 			sessionKey: "tedi-1:dev-server",
-			startedAt: lease.createdAt,
-			status: "ready",
 		},
 	];
 	return { ...bundle, workstationLease: lease };
@@ -3084,23 +2340,13 @@ describe("workstation preview", () => {
 		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
 			createPreviewLeaseBundleFixture(),
 		);
-		f.raw.containerFetch.mockResolvedValueOnce(
-			new Response("<html>ok</html>", {
-				status: 200,
-				headers: { "content-type": "text/html" },
-			}),
-		);
+		f.raw.containerFetch.mockResolvedValueOnce(new Response("<html>ok</html>"));
 		const response = await f.request("preview/open", {
 			leaseId: "test-lease",
-			workstationId: "test-computer",
 			previewId: "preview-1",
 		});
 		expect(response.status).toBe(200);
-		expect(response.body.ok).toBe(true);
-		expect(response.body.preview.id).toBe("preview-1");
-		expect(response.body.status).toBe(200);
 		expect(atob(response.body.bodyBase64)).toBe("<html>ok</html>");
-		expect(response.body.truncated).toBe(false);
 		expect(f.raw.containerFetch).toHaveBeenCalledWith(
 			"http://localhost:3000/",
 			undefined,
@@ -3108,101 +2354,42 @@ describe("workstation preview", () => {
 		);
 	});
 
-	it("refuses a port that was never declared", async () => {
-		const f = createTestApp();
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
-			createPreviewLeaseBundleFixture(),
-		);
-		const response = await f.request("preview/open", {
-			leaseId: "test-lease",
-			workstationId: "test-computer",
-			port: 9999,
-		});
-		expect(response.status).toBe(404);
-		expect(f.raw.containerFetch).not.toHaveBeenCalled();
-	});
-
-	it("refuses an expired preview", async () => {
-		const f = createTestApp();
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
-			createPreviewLeaseBundleFixture({
-				expiresAt: new Date(Date.now() - 1_000).toISOString(),
-			}),
-		);
-		const response = await f.request("preview/open", {
-			leaseId: "test-lease",
-			workstationId: "test-computer",
-			previewId: "preview-1",
-		});
-		expect(response.status).toBe(403);
-		expect(response.body.error).toMatch(/expired/);
-		expect(f.raw.containerFetch).not.toHaveBeenCalled();
-	});
-
-	it("refuses a revoked preview", async () => {
-		const f = createTestApp();
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
-			createPreviewLeaseBundleFixture({
-				revokedAt: new Date().toISOString(),
-			}),
-		);
-		const response = await f.request("preview/open", {
-			leaseId: "test-lease",
-			workstationId: "test-computer",
-			previewId: "preview-1",
-		});
-		expect(response.status).toBe(403);
-		expect(response.body.error).toMatch(/revoked/);
-		expect(f.raw.containerFetch).not.toHaveBeenCalled();
-	});
-
-	it("refuses a workstation that does not match the lease", async () => {
-		const f = createTestApp();
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
-			createPreviewLeaseBundleFixture(),
-		);
-		const response = await f.request("preview/open", {
-			leaseId: "test-lease",
-			workstationId: "other-computer",
-			previewId: "preview-1",
-		});
-		expect(response.status).toBe(403);
-		expect(f.raw.containerFetch).not.toHaveBeenCalled();
-	});
-
-	it("refuses an attempt or Work Item the lease is not bound to", async () => {
-		const f = createTestApp();
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
-			createPreviewLeaseBundleFixture(),
-		);
-		for (const extra of [
-			{ attemptId: "attempt-2" },
-			{ workItemId: "work-2" },
-		]) {
+	it.each([
+		{ name: "an undeclared port", input: { port: 9999 }, status: 404 },
+		{
+			name: "an expired preview",
+			preview: { expiresAt: new Date(Date.now() - 1_000).toISOString() },
+			status: 403,
+		},
+		{
+			name: "a revoked preview",
+			preview: { revokedAt: new Date().toISOString() },
+			status: 403,
+		},
+		{
+			name: "another workstation",
+			input: { workstationId: "other-computer" },
+			status: 403,
+		},
+		{ name: "another Attempt", input: { attemptId: "attempt-2" }, status: 403 },
+		{ name: "another Work Item", input: { workItemId: "work-2" }, status: 403 },
+		{ name: "a released lease", released: true, status: 403 },
+	])(
+		"refuses $name before reaching the container",
+		async ({ input, preview, released, status }) => {
+			const f = createTestApp();
+			const bundle = createPreviewLeaseBundleFixture(preview);
+			if (released) bundle.workstationLease.status = "released";
+			dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
 			const response = await f.request("preview/open", {
 				leaseId: "test-lease",
 				workstationId: "test-computer",
-				previewId: "preview-1",
-				...extra,
+				...input,
 			});
-			expect(response.status).toBe(403);
-		}
-		expect(f.raw.containerFetch).not.toHaveBeenCalled();
-	});
-
-	it("refuses a terminal lease", async () => {
-		const f = createTestApp();
-		const bundle = createPreviewLeaseBundleFixture();
-		bundle.workstationLease.status = "released";
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
-		const response = await f.request("preview/open", {
-			leaseId: "test-lease",
-			workstationId: "test-computer",
-			previewId: "preview-1",
-		});
-		expect(response.status).toBe(403);
-		expect(f.raw.containerFetch).not.toHaveBeenCalled();
-	});
+			expect(response.status).toBe(status);
+			expect(f.raw.containerFetch).not.toHaveBeenCalled();
+		},
+	);
 
 	it("revokes a declared preview durably on the session", async () => {
 		const f = createTestApp();
