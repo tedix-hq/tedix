@@ -1249,8 +1249,7 @@ html:has(.canvas-route-shell) {
 	pointer-events: none;
 	-webkit-app-region: drag;
 }
-:root[data-desktop-app]
-	:is(.topbar, [data-sidebar="header"], .canvas-workspace-header) {
+:root[data-desktop-app] :is(.topbar, [data-sidebar="header"]) {
 	-webkit-app-region: drag;
 }
 :root[data-desktop-app]
@@ -1288,7 +1287,7 @@ html:has(.canvas-route-shell) {
  * header starts after the buttons. Beside the collapsed rail it only has to
  * clear the part of them that reaches past the rail.
  */
-:root[data-desktop-app] :is(.topbar, .canvas-workspace-header) {
+:root[data-desktop-app] .topbar {
 	padding-left: var(--desktop-window-buttons);
 }
 :root[data-desktop-app]

@@ -2,11 +2,9 @@ import "./canvas-page.css";
 import "./output-views.css";
 import { AppRuntimeDraftProvider } from "@/components/app-runtime-draft-store";
 import { KeepAliveProvider } from "@/components/keep-alive";
-import { useOsWorkspaceDirectory } from "@/components/os-organization-identity";
 import { ListChecks, Plugs } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { getOsSurface } from "@/lib/os-navigation";
 import {
 	type CSSProperties,
 	lazy,
@@ -31,7 +29,7 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
-import { Page, PageHeader } from "@/components/kumo/page";
+import { Page } from "@/components/kumo/page";
 import { Progress } from "@/components/kumo/progress";
 import {
 	CanvasPaneSwitcher,
@@ -113,8 +111,6 @@ export function CanvasPage({
 }: {
 	workspaceId: string;
 }) {
-	const surface = getOsSurface("workspaces");
-	const { current: organizationWorkspace } = useOsWorkspaceDirectory();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate({ from: "/workspace/$workspaceId" });
 	const canvasSearch: CanvasSearch = useSearch({
@@ -1040,36 +1036,34 @@ export function CanvasPage({
 				data-stage-open={stageOpen}
 				data-canvas-transition={transitionEnabled && !resizingPanel}
 			>
-				<PageHeader className="canvas-workspace-header">
-					<CanvasHeader
-						surface={surface}
-						organizationWorkspace={organizationWorkspace}
-						navigate={navigate}
-						chatCollapsed={chatCollapsed}
-						toggleChatCollapsed={toggleChatCollapsed}
-						outputsPanelExpanded={outputsPanelExpanded}
-						activeConversationId={activeConversationId}
-						renamingItemKey={renamingItemKey}
-						setRenamingItemKey={setRenamingItemKey}
-						selectedWorkspace={selectedWorkspace}
-						workspaceId={workspaceId}
-						selectWorkspace={selectWorkspace}
-						selectedApp={selectedApp}
-						selectedOutput={selectedOutput}
-						workspaceParticipants={workspaceParticipants}
-						openOutputsPanelItem={openOutputsPanelItem}
-						changeOutputsPanelExpanded={changeOutputsPanelExpanded}
-						enterFocusMode={enterFocusMode}
-						canvasView={canvasView}
-						stageOpen={stageOpen}
-						unread={unread}
-						breadcrumbTitle={breadcrumbTitle}
-						breadcrumbItem={breadcrumbItem}
-						breadcrumbItemKey={breadcrumbItemKey}
-						selectedShareItem={selectedShareItem}
-						workspaceMenuItems={workspaceMenuItems}
-					/>
-				</PageHeader>
+				<h1 className="sr-only">
+					{breadcrumbTitle ?? selectedWorkspace?.name ?? "Workspace"}
+				</h1>
+				<CanvasHeader
+					chatCollapsed={chatCollapsed}
+					toggleChatCollapsed={toggleChatCollapsed}
+					outputsPanelExpanded={outputsPanelExpanded}
+					activeConversationId={activeConversationId}
+					renamingItemKey={renamingItemKey}
+					setRenamingItemKey={setRenamingItemKey}
+					selectedWorkspace={selectedWorkspace}
+					workspaceId={workspaceId}
+					selectWorkspace={selectWorkspace}
+					selectedApp={selectedApp}
+					selectedOutput={selectedOutput}
+					workspaceParticipants={workspaceParticipants}
+					openOutputsPanelItem={openOutputsPanelItem}
+					changeOutputsPanelExpanded={changeOutputsPanelExpanded}
+					enterFocusMode={enterFocusMode}
+					canvasView={canvasView}
+					stageOpen={stageOpen}
+					unread={unread}
+					breadcrumbTitle={breadcrumbTitle}
+					breadcrumbItem={breadcrumbItem}
+					breadcrumbItemKey={breadcrumbItemKey}
+					selectedShareItem={selectedShareItem}
+					workspaceMenuItems={workspaceMenuItems}
+				/>
 				<div
 					className="canvas-workbench min-w-0"
 					style={

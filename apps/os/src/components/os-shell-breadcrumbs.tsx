@@ -2,12 +2,14 @@ import { matchOsPage } from "@/lib/os-navigation";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { useQuery } from "@tanstack/react-query";
 import { Breadcrumbs } from "@/components/kumo/breadcrumbs";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { resolveOsShellRouteContext } from "@/lib/os-shell-navigation";
 import {
 	appDetailQueryOptions,
 	outputDetailQueryOptions,
 	skillDetailQueryOptions,
 	sitesQueryOptions,
+	workspaceDetailQueryOptions,
 } from "@/lib/os-query-options";
 
 function OutputBreadcrumbs({ pathname, id }: { pathname: string; id: string }) {
@@ -42,7 +44,26 @@ function SiteBreadcrumbs({ pathname, id }: { pathname: string; id: string }) {
 	return <RouteBreadcrumbs context={context} pathname={pathname} />;
 }
 
+function WorkspaceBreadcrumbs({ id }: { id: string }) {
+	const { data, isPending } = useQuery(workspaceDetailQueryOptions(id));
+	return (
+		<Breadcrumbs
+			items={[
+				{ label: "Workspaces", href: "/workspaces" },
+				{
+					label: data?.workspace.name ?? "Workspace",
+					content: isPending ? (
+						<Skeleton className="h-4 w-24 max-w-full" />
+					) : undefined,
+				},
+			]}
+		/>
+	);
+}
+
 export function OsShellBreadcrumbs({ pathname }: { pathname: string }) {
+	const workspaceId = /^\/workspace\/([^/]+)$/.exec(pathname)?.[1];
+	if (workspaceId) return <WorkspaceBreadcrumbs id={workspaceId} />;
 	const outputId = /^\/outputs\/([^/]+)/.exec(pathname)?.[1];
 	if (outputId) return <OutputBreadcrumbs pathname={pathname} id={outputId} />;
 	const skillId = /^\/skills\/([^/]+)/.exec(pathname)?.[1];

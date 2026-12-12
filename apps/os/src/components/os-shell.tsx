@@ -16,6 +16,7 @@ import { useOsLocale } from "@/lib/use-os-locale";
 import { WorkActorDirectory } from "@/components/work-actor-directory";
 import {
 	OsTopbarActionsTargetContext,
+	OsTopbarBreadcrumbsTargetContext,
 	OsTopbarMenuContext,
 } from "@/components/os-topbar-actions-context";
 import {
@@ -35,7 +36,12 @@ import {
 	DropdownMenuContent,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
-import { Outlet, useRouter, useRouterState } from "@tanstack/react-router";
+import {
+	Link,
+	Outlet,
+	useRouter,
+	useRouterState,
+} from "@tanstack/react-router";
 import {
 	lazy,
 	type ReactNode,
@@ -46,7 +52,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { Button } from "@/components/kumo/button";
+import { Button, buttonVariants } from "@/components/kumo/button";
 import { desktopShell } from "@/lib/desktop-shell";
 import { GetStartedEntry } from "@/components/get-started";
 import {
@@ -59,6 +65,7 @@ import { OsCommandPaletteContext } from "@/lib/os-command-palette-context";
 import { canAccessAdminSection } from "@/components/admin-layout";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { OsShellBreadcrumbs } from "@/components/os-shell-breadcrumbs";
+import { OS_COPY } from "@/shared/os-copy";
 import { OsAccountMenu } from "@/components/os-account-menu";
 import { SampleDataBadge } from "@/components/sample-data-badge";
 import {
@@ -550,6 +557,8 @@ export function OsShell({
 	const [topbarActions, setTopbarActions] = useState<HTMLDivElement | null>(
 		null,
 	);
+	const [topbarBreadcrumbs, setTopbarBreadcrumbs] =
+		useState<HTMLDivElement | null>(null);
 	// One Get started dialog at a time. A newly created organization opens the
 	// welcome through `?setup=1`; a new account opens it until it is finished.
 	const [getStarted, setGetStarted] = useState<"welcome" | "checklist" | null>(
@@ -655,70 +664,97 @@ export function OsShell({
 							) : null}
 
 							<div className="os-main flex-1">
-								{workspaceWorkbench ? null : (
-									<header
-										className="topbar"
-										data-settings-header={settingsOpen || undefined}
-									>
-										{settingsOpen ? (
-											<SettingsBack href={previousOsPage.current} />
+								<header
+									className="topbar"
+									data-settings-header={settingsOpen || undefined}
+									data-workspace-header={workspaceWorkbench || undefined}
+								>
+									{settingsOpen ? (
+										<SettingsBack href={previousOsPage.current} />
+									) : workspaceWorkbench ? (
+										<Link
+											aria-label={OS_COPY.workspace.allWorkspaces}
+											className={buttonVariants({
+												size: "icon",
+												variant: "ghost",
+												className: "shrink-0 sm:hidden",
+											})}
+											to="/workspaces"
+										>
+											<ArrowLeft size={16} />
+										</Link>
+									) : (
+										<MobileNavigationTrigger />
+									)}
+									<div className="topbar-context" aria-label="Current route">
+										{workspaceWorkbench ? (
+											<>
+												<div
+													ref={setTopbarBreadcrumbs}
+													className="peer flex min-w-0 items-center gap-2 empty:hidden"
+												/>
+												<div className="min-w-0 peer-not-empty:hidden">
+													<OsShellBreadcrumbs pathname={pathname} />
+												</div>
+											</>
 										) : (
-											<MobileNavigationTrigger />
-										)}
-										<div className="topbar-context" aria-label="Current route">
 											<OsShellBreadcrumbs pathname={pathname} />
-										</div>
-										<div className="topbar-actions">
-											{phone ? null : (
-												<>
+										)}
+									</div>
+									<div className="topbar-actions">
+										{!phone || workspaceWorkbench ? (
+											<div
+												ref={setTopbarActions}
+												className="flex shrink-0 items-center gap-2 empty:hidden"
+												data-slot="shell-page-actions"
+											/>
+										) : null}
+										{workspaceWorkbench ? null : (
+											<>
+												{phone ? null : <SampleDataBadge />}
+												<SupportGetHelp organization={tenantLabel} />
+												<Suspense fallback={null}>
+													<ApprovalNotifications />
+												</Suspense>
+											</>
+										)}
+										<TopbarSearch
+											onOpenPalette={openPalette}
+											settingsOpen={settingsOpen}
+										/>
+										{workspaceWorkbench ? (
+											<div className="max-sm:hidden">
+												<TransportStatus />
+											</div>
+										) : phone ? (
+											<>
+												<DropdownMenuTrigger
+													render={
+														<Button
+															ref={overflowTrigger}
+															aria-label="More options"
+															size="icon"
+															variant="ghost"
+														>
+															<DotsThree size={20} />
+														</Button>
+													}
+												/>
+												<DropdownMenuContent align="end">
 													<div
 														ref={setTopbarActions}
-														className="flex shrink-0 items-center empty:hidden"
+														className="flex flex-col"
 													/>
+													<div ref={setMenuActions} className="flex flex-col" />
 													<SampleDataBadge />
-												</>
-											)}
-											<SupportGetHelp organization={tenantLabel} />
-											<Suspense fallback={null}>
-												<ApprovalNotifications />
-											</Suspense>
-											<TopbarSearch
-												onOpenPalette={openPalette}
-												settingsOpen={settingsOpen}
-											/>
-											{phone ? (
-												<>
-													<DropdownMenuTrigger
-														render={
-															<Button
-																ref={overflowTrigger}
-																aria-label="More options"
-																size="icon"
-																variant="ghost"
-															>
-																<DotsThree size={20} />
-															</Button>
-														}
-													/>
-													<DropdownMenuContent align="end">
-														<div
-															ref={setTopbarActions}
-															className="flex flex-col"
-														/>
-														<div
-															ref={setMenuActions}
-															className="flex flex-col"
-														/>
-														<SampleDataBadge />
-														<TransportStatus />
-													</DropdownMenuContent>
-												</>
-											) : (
-												<TransportStatus />
-											)}
-										</div>
-									</header>
-								)}
+													<TransportStatus />
+												</DropdownMenuContent>
+											</>
+										) : (
+											<TransportStatus />
+										)}
+									</div>
+								</header>
 								<main
 									ref={mainContent}
 									id="os-main-content"
@@ -726,11 +762,15 @@ export function OsShell({
 									className="route-content"
 								>
 									<OsTopbarActionsTargetContext.Provider value={topbarActions}>
-										<WorkActorDirectory>
-											<OsSettingsFrame pathname={pathname}>
-												{workspaceContent ?? <Outlet />}
-											</OsSettingsFrame>
-										</WorkActorDirectory>
+										<OsTopbarBreadcrumbsTargetContext.Provider
+											value={topbarBreadcrumbs}
+										>
+											<WorkActorDirectory>
+												<OsSettingsFrame pathname={pathname}>
+													{workspaceContent ?? <Outlet />}
+												</OsSettingsFrame>
+											</WorkActorDirectory>
+										</OsTopbarBreadcrumbsTargetContext.Provider>
 									</OsTopbarActionsTargetContext.Provider>
 								</main>
 							</div>

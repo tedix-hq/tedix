@@ -417,6 +417,10 @@ vi.mock("@/components/os-command-palette", () => ({
 import "@/components/canvas-doc-panel";
 
 import { CanvasPage } from "./canvas-page";
+import {
+	OsTopbarActionsTargetContext,
+	OsTopbarBreadcrumbsTargetContext,
+} from "./os-topbar-actions-context";
 import { type CanvasWorkpieceMode } from "@/lib/canvas-search";
 import { type CodeChange, diffFiles } from "@/collab/ot/code-change";
 import type { OtBlockedState } from "@/collab/ot/client";
@@ -748,6 +752,7 @@ const cleanups: Array<() => void> = [];
 function createPageHarness(workspaceId = WORKSPACE_ID): {
 	client: QueryClient;
 	container: HTMLElement;
+	topbar: HTMLElement;
 	rerender: () => void;
 	leave: () => void;
 } {
@@ -758,13 +763,21 @@ function createPageHarness(workspaceId = WORKSPACE_ID): {
 		},
 	});
 	const container = document.createElement("div");
-	document.body.appendChild(container);
+	const topbar = document.createElement("header");
+	const breadcrumbs = document.createElement("div");
+	const actions = document.createElement("div");
+	topbar.append(breadcrumbs, actions);
+	document.body.append(topbar, container);
 	const root = createRoot(container);
 	const rerender = () =>
 		act(() => {
 			root.render(
 				<QueryClientProvider client={client}>
-					<CanvasPage workspaceId={workspaceId} />
+					<OsTopbarBreadcrumbsTargetContext.Provider value={breadcrumbs}>
+						<OsTopbarActionsTargetContext.Provider value={actions}>
+							<CanvasPage workspaceId={workspaceId} />
+						</OsTopbarActionsTargetContext.Provider>
+					</OsTopbarBreadcrumbsTargetContext.Provider>
 				</QueryClientProvider>,
 			);
 		});
@@ -773,10 +786,12 @@ function createPageHarness(workspaceId = WORKSPACE_ID): {
 		act(() => root.unmount());
 		client.clear();
 		container.remove();
+		topbar.remove();
 	});
 	return {
 		client,
 		container,
+		topbar,
 		rerender,
 		leave: () => act(() => root.render(null)),
 	};
@@ -895,6 +910,30 @@ async function commit(container: HTMLElement) {
 	click(findButton(container, "Save now"));
 	await flush();
 }
+
+it("renders the workspace trail and working pane controls in the shell", async () => {
+	mockLists();
+	const { container, topbar, leave } = createPageHarness();
+	await flush();
+
+	expect(topbar.querySelector('[aria-current="page"]')?.textContent).toBe(
+		"Ops room",
+	);
+	const files = topbar.querySelector(
+		'button[aria-controls="workspace-outputs-panel"]',
+	);
+	expect(files).not.toBeNull();
+	const expanded = files?.getAttribute("aria-expanded");
+	click(files!);
+	expect(files?.getAttribute("aria-expanded")).not.toBe(expanded);
+	expect(
+		container
+			.querySelector(".canvas-surface")
+			?.classList.contains("max-w-none"),
+	).toBe(true);
+	leave();
+	expect(topbar.textContent).toBe("");
+});
 
 it("shows the author and time of a pending suggestion and copies its ID", async () => {
 	mockLists();

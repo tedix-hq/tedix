@@ -1,4 +1,16 @@
-import type { ComponentProps, ReactNode, Ref } from "react";
+import {
+	useContext,
+	type ComponentProps,
+	type ReactNode,
+	type Ref,
+} from "react";
+import { createPortal } from "react-dom";
+
+import { Breadcrumbs } from "@/components/kumo/breadcrumbs";
+import {
+	OsTopbarActionsTargetContext,
+	OsTopbarBreadcrumbsTargetContext,
+} from "@/components/os-topbar-actions-context";
 
 import { InlineCopyText } from "@/components/kumo/clipboard-text";
 import { RowActionsMenu } from "@/components/kumo/data-table";
@@ -90,6 +102,33 @@ function PageShell({
 			{tabs}
 			{children}
 		</Page>
+	);
+}
+
+/** Places a canvas page's navigation and controls in the OS top bar. */
+function ShellPageChrome({
+	breadcrumbs,
+	leading,
+	actions,
+}: {
+	breadcrumbs: ComponentProps<typeof Breadcrumbs>["items"];
+	leading?: ReactNode;
+	actions?: ReactNode;
+}) {
+	const breadcrumbTarget = useContext(OsTopbarBreadcrumbsTargetContext);
+	const actionsTarget = useContext(OsTopbarActionsTargetContext);
+	return (
+		<>
+			{breadcrumbTarget &&
+				createPortal(
+					<>
+						{leading}
+						<Breadcrumbs items={breadcrumbs} />
+					</>,
+					breadcrumbTarget,
+				)}
+			{actionsTarget && actions && createPortal(actions, actionsTarget)}
+		</>
 	);
 }
 
@@ -328,4 +367,5 @@ export {
 	DetailLayout,
 	ListLayout,
 	PageShell,
+	ShellPageChrome,
 };

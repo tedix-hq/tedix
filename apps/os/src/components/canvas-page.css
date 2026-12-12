@@ -37,59 +37,6 @@
 	padding: 0;
 }
 
-.canvas-workspace-header {
-	height: 56px;
-	min-height: 56px;
-	flex: none;
-	flex-direction: row;
-	align-items: center;
-	gap: 12px;
-	padding: 0 16px;
-	border-bottom: 1px solid var(--border);
-	padding-inline: 24px;
-}
-
-.canvas-workspace-identity {
-	display: flex;
-	min-width: 0;
-	flex: 1;
-	align-items: center;
-	gap: 8px;
-}
-
-.canvas-workspace-back {
-	flex: none;
-	color: var(--muted-foreground);
-}
-
-.canvas-workspace-mark {
-	width: 24px;
-	height: 24px;
-	flex-basis: 24px;
-	font-size: var(--text-tedix-label);
-}
-
-.canvas-workspace-title {
-	min-width: 3rem;
-}
-
-.canvas-workspace-title h1 {
-	overflow: hidden;
-	margin: 0;
-	font-size: var(--text-tedix-body);
-	font-weight: 500;
-	letter-spacing: -0.25px;
-	line-height: var(--text-tedix-body--line-height);
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.canvas-workspace-actions {
-	width: auto;
-	flex: none;
-	margin-left: auto;
-}
-
 /* The pane toggles read as one control: a single Kumo Toolbar group. */
 .canvas-pane-toolbar {
 	flex: none;
@@ -694,16 +641,8 @@
 	background: var(--color-kumo-tint);
 }
 
-/*
- * The workspace chrome keeps the shell's 44px hit-target floor through the
- * tablet widths — the same line the topbar uses. The shared button sizes
- * collapse to 28/32px on a fine pointer above `sm`, but a tablet is still a
- * hand-held screen. Grow the boxes, never the labels or icons: the 56px
- * header takes them as-is, and the workpiece bar stretches to fit the now
- * 48px view rail instead of clipping it.
- */
+/* Match the top bar’s 44px touch targets through tablet widths. */
 @media (max-width: 819px) {
-	.canvas-workspace-header button,
 	.canvas-workpiece-bar button {
 		min-width: 44px;
 		min-height: 44px;
@@ -1077,22 +1016,7 @@
 }
 
 @media (max-width: 639px) {
-	.canvas-workspace-header {
-		padding-inline: 16px;
-	}
-
-	/* A phone names one thing: the open item, or the workspace beside its
-	   avatar. Focus belongs to wide screens; the pane switcher does its job. */
-	.canvas-workspace-identity[data-open-item] .canvas-workspace-avatar {
-		display: none;
-	}
-
-	.canvas-workspace-actions > [data-slot="badge"],
-	.canvas-workspace-actions .transport-status {
-		display: none;
-	}
-
-	.canvas-workspace-header
+	.topbar[data-workspace-header]
 		.canvas-presence-stack
 		> :nth-child(n + 2):not(.canvas-presence-online) {
 		display: none;
