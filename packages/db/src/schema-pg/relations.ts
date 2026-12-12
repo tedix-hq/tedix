@@ -1467,10 +1467,7 @@ const config = (r: PgRelationsBuilder) => ({
 			from: r.tedis.id,
 			to: r.tediUsageEvents.tediId,
 		}),
-		callCosts: r.many.tediCallCosts({
-			from: r.tedis.id,
-			to: r.tediCallCosts.tediId,
-		}),
+		callCosts: r.many.tediCallCosts(),
 		secrets: r.many.tediSecrets({
 			from: r.tedis.id,
 			to: r.tediSecrets.tediId,
@@ -1550,8 +1547,8 @@ const config = (r: PgRelationsBuilder) => ({
 
 	tediCallCosts: {
 		tedi: r.one.tedis({
-			from: r.tediCallCosts.tediId,
-			to: r.tedis.id,
+			from: [r.tediCallCosts.orgId, r.tediCallCosts.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 

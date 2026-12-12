@@ -263,7 +263,13 @@ export async function listCostRollups(
 			latestCallId: rollups.latestCallId,
 		})
 		.from(rollups)
-		.leftJoin(tedis, eq(rollups.tediId, tedis.id))
+		.leftJoin(
+			tedis,
+			and(
+				eq(rollups.tediId, tedis.id),
+				eq(rollups.organizationId, tedis.organizationId),
+			),
+		)
 		.where(
 			and(
 				eq(rollups.organizationId, organizationId),
@@ -304,7 +310,13 @@ export async function foldCostRollupDays(
 			tediSlug: tedis.slug,
 		})
 		.from(effectiveCallCostsRelation(undefined, db))
-		.leftJoin(tedis, eq(tediCallCosts.tediId, tedis.id))
+		.leftJoin(
+			tedis,
+			and(
+				eq(tediCallCosts.tediId, tedis.id),
+				eq(tediCallCosts.orgId, tedis.organizationId),
+			),
+		)
 		.where(
 			and(
 				eq(tediCallCosts.orgId, organizationId),

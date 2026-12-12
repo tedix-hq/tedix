@@ -162,7 +162,13 @@ async function readOrgCallCostLedger(
 			createdAt: tediCallCosts.createdAt,
 		})
 		.from(relation)
-		.leftJoin(tedis, eq(tediCallCosts.tediId, tedis.id))
+		.leftJoin(
+			tedis,
+			and(
+				eq(tediCallCosts.tediId, tedis.id),
+				eq(tediCallCosts.orgId, tedis.organizationId),
+			),
+		)
 		.where(and(...conditions))
 		.orderBy(desc(tediCallCosts.snapshotAt), desc(tediCallCosts.id))
 		.limit(filters.limit ?? 500);
