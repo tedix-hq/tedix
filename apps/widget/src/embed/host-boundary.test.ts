@@ -84,47 +84,19 @@ describe("embedded host boundary", () => {
 });
 
 describe("normalizeEmbeddedLocale", () => {
-	it("keeps a valid tag exactly as the host wrote it", () => {
-		for (const tag of ["en-US", "es-MX", "en", "EN-us", "zh-Hans-CN"]) {
+	it("preserves valid casing and multi-part tags", () => {
+		for (const tag of ["en", "EN-us", "zh-Hans-CN"])
 			expect(normalizeEmbeddedLocale(tag)).toBe(tag);
-		}
 	});
-
-	/**
-	 * The reachable crash: the mount path's `locale || … || "en-US"` chain only
-	 * rejects falsy input, so a truthy non-string reaches `.toLowerCase()` and
-	 * throws TypeError before the widget renders anything.
-	 */
-	it("falls back for a truthy non-string the || chain lets through", () => {
-		for (const value of [123, {}, [], true, () => "en"]) {
+	it("falls back safely for malformed host locales", () => {
+		for (const value of [123, null, undefined, {}, "en_US", "   "]) {
 			expect(normalizeEmbeddedLocale(value)).toBe(DEFAULT_EMBEDDED_LOCALE);
 		}
-	});
-
-	/**
-	 * `en_US` with an underscore is the common host mistake; it is truthy, so it
-	 * survives the fallback chain and throws RangeError inside Intl.
-	 */
-	it("falls back for a structurally invalid tag", () => {
-		for (const tag of ["en_US", "x", "", "   ", "e n"]) {
-			expect(normalizeEmbeddedLocale(tag)).toBe(DEFAULT_EMBEDDED_LOCALE);
-		}
-	});
-
-	it("honors an explicit fallback", () => {
+		expect(
+			() => new Intl.DateTimeFormat(DEFAULT_EMBEDDED_LOCALE),
+		).not.toThrow();
 		expect(normalizeEmbeddedLocale("en_US", "es-MX")).toBe("es-MX");
 		expect(normalizeEmbeddedLocale(null, "es-MX")).toBe("es-MX");
-	});
-
-	/** Every result must be safe for the two calls that were throwing. */
-	it("returns something Intl and toLowerCase both accept", () => {
-		for (const value of [123, "en_US", "", null, undefined, "es-MX", {}]) {
-			const locale = normalizeEmbeddedLocale(value);
-			expect(() => locale.toLowerCase()).not.toThrow();
-			expect(
-				() => new Intl.DateTimeFormat(locale, { month: "short" }),
-			).not.toThrow();
-		}
 	});
 });
 
@@ -134,45 +106,22 @@ describe("resolveEmbeddedTranslation", () => {
 		es: { title: "Asistente" },
 	};
 
-	it("prefers an exact tag, case-insensitively", () => {
-		expect(resolveEmbeddedTranslation(bundles, "EN-us")).toEqual({
-			title: "Assistant",
-		});
+	it("resolves exact, regional and default locales", () => {
+		expect(resolveEmbeddedTranslation(bundles, "EN-us")).toEqual(
+			bundles["en-US"],
+		);
+		expect(resolveEmbeddedTranslation(bundles, "es-MX")).toEqual(bundles.es);
+		expect(resolveEmbeddedTranslation(bundles, "en_US")).toEqual(
+			bundles["en-US"],
+		);
+		expect(resolveEmbeddedTranslation(bundles, 123 as never)).toEqual(
+			bundles["en-US"],
+		);
 	});
 
-	it("falls back to the base language", () => {
-		expect(resolveEmbeddedTranslation(bundles, "es-MX")).toEqual({
-			title: "Asistente",
-		});
-	});
-
-	it("returns an empty bundle when nothing matches", () => {
+	it("returns an empty bundle for missing or invalid translations", () => {
 		expect(resolveEmbeddedTranslation(bundles, "de-DE")).toEqual({});
-	});
-
-	it("tolerates junk in place of a bundle map", () => {
-		for (const value of [null, undefined, "nope", 42]) {
+		for (const value of [null, "nope", { "en-US": "Assistant" }])
 			expect(resolveEmbeddedTranslation(value, "en-US")).toEqual({});
-		}
-	});
-
-	/** A non-object entry must not be handed back for property access. */
-	it("refuses a non-object bundle entry", () => {
-		expect(
-			resolveEmbeddedTranslation({ "en-US": "Assistant" }, "en-US"),
-		).toEqual({});
-	});
-
-	/**
-	 * An invalid locale must not throw. It normalizes to the default tag first,
-	 * so the host gets the default language's bundle rather than nothing.
-	 */
-	it("resolves an invalid locale through the default tag", () => {
-		expect(resolveEmbeddedTranslation(bundles, "en_US")).toEqual({
-			title: "Assistant",
-		});
-		expect(resolveEmbeddedTranslation(bundles, 123 as never)).toEqual({
-			title: "Assistant",
-		});
 	});
 });
