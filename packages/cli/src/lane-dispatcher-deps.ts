@@ -445,7 +445,7 @@ export const defaultDeps: DispatcherDeps = {
 	directoryBytes: async (path, seen) => {
 		// The walk is synchronous; yield first so a large run folder does not
 		// starve the dispatch pass and lease bookkeeping around it.
-		await new Promise((resolve) => setImmediate(resolve));
+		await setImmediate();
 		return diskUsage(path, seen).bytes;
 	},
 	freeDiskBytes: (path) => {
