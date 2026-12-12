@@ -737,6 +737,24 @@ answers after a deploy.
 organization allows in Chat; a model it does not allow is refused. The read
 result names the chosen model in `model`.
 
+### Check a Home chat wait line
+
+Run this in a dispatcher session with a dedicated browser test seat that can
+open the Home conversation. Set `TEDIX_HOME_CHECK_STORAGE_STATE` to the path
+of that seat's Playwright storage state. The browser uses that session to open
+the chat.
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --home <conversation-id>
+bun apps/os/scripts/check-workspace-view.ts --home <conversation-id> --stop
+```
+
+Both commands print the path to a screenshot of the wait line. For `--stop`,
+use a test conversation with exactly one active trigger and give the test seat
+edit access. The command clicks **Stop waiting**, reloads the conversation,
+and reports the trigger as off after the server confirms the stop and omits
+that trigger from the active list.
+
 ### Verify a saved gateway as an agent
 
 The organization owner enables each dedicated test entry in runner policy
