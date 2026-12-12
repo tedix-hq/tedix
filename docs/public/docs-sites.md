@@ -5,7 +5,7 @@ title: "Documentation sites"
 topic: "Platform"
 resource_type: guide
 description: "Create public and organization-only documentation sites from Git with the Tedix CLI."
-summary: "Tenant self-service setup for public and private Git-backed Docs sites"
+summary: "Self-service setup for public and private Git-backed Docs sites"
 read_when:
   - Creating a documentation site from a Git repository
   - Publishing separate public and private documentation for one organization
@@ -205,24 +205,34 @@ The check updates those items with its findings. Only platform admins in the
 configured organization see one linked alert per site above Sites, combining
 its affected sources. The check never builds, upgrades, or publishes a site.
 
-## Source privacy and current limits
+## Source privacy and what Tedix does not check
 
-A public site can be built from a private repository. Only the documentation
-folder you set as `contentRoot` is built into the site, so anything in that
-folder is visible to every reader of the site. Before you publish, check that
-the folder holds only content you are willing to show those readers. Review the
-private preview first.
+Reader access and source privacy are separate. A site's `accessMode` decides
+who can open it. The repository it is built from decides what it can contain.
+A site with `accessMode: "public"` can be built from a private repository, but
+everything in its `contentRoot` folder becomes readable by anyone who opens the
+site. The `contentRoot` folder is the only part of the repository that is
+copied, so keep it limited to content you are willing to show those readers.
 
-Docs builds a locked, platform-owned documentation template. It copies
-documentation content but never runs the repository's package scripts. The
-template carries the Tedix mark and favicon on every site; a per-site logo is
-not configurable yet. Private clone credentials are used only during the build.
-They are not stored in site configuration, build records, build job parameters,
-release objects, or output.
+Before you publish, open the private preview and check every page. Anyone who
+can read the published site can read every page in that folder.
 
-Tedix does not check your documentation for secrets, personal data, or internal
-notes before a build or publish. Choosing a safe folder and reviewing the
-preview are the owner's job.
+How the build handles the repository:
+
+- Docs builds a locked template that Tedix owns. It copies documentation
+  content and never runs the repository's package scripts.
+- Private clone credentials are used only during the build. They are not
+  stored in site configuration, build records, build job parameters, release
+  objects, or output.
+- The template carries the Tedix mark and favicon on every site. A per-site
+  logo is not configurable yet.
+
+What Tedix does not check:
+
+- Tedix does not scan your documentation for secrets, personal data, or
+  internal notes before a build or publish.
+- Tedix does not decide whether a folder is safe for a public audience. Choosing
+  the folder and reviewing the preview are the site owner's job.
 
 A Git push does not automatically build or publish a site. Trigger the build
 through the Docs MCP namespace after the desired revision reaches the configured
