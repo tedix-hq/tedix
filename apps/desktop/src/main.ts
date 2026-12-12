@@ -643,8 +643,10 @@ function noteEntry(
 	if (note) log(`update: entry ${note}`);
 }
 
-function sayDone(line: string): void {
+function reportUpdateResult(line: string, failed = false): void {
 	log(`update: ${line}`);
+	if (!quitting && (cloudWaits() || !mainWindow?.isVisible()))
+		void tell(failed ? "Update needs attention" : "Update finished", line);
 }
 
 /**
@@ -668,7 +670,7 @@ async function applyCommandLineTool(appUpdated: boolean): Promise<void> {
 	].filter((part): part is string => Boolean(part));
 	if (!parts.length) return;
 	const names = parts.join(" and ");
-	sayDone(
+	reportUpdateResult(
 		`${names[0]!.toUpperCase()}${names.slice(1)} ${parts.length > 1 ? "are" : "is"} in use.${
 			cliProgress().reloadedAt >= from ? " Runners restarted." : ""
 		}`,
@@ -685,7 +687,7 @@ async function working(text: string, job: () => Promise<void>): Promise<void> {
 		await job();
 	} catch (error) {
 		failure = error instanceof Error ? error.message : String(error);
-		log(`update: did not finish (${failure})`);
+		reportUpdateResult(`${failure} Use the Tedix menu to try again.`, true);
 	}
 	applying = undefined;
 	await refresh();
@@ -840,7 +842,7 @@ async function applyUpdate(): Promise<void> {
 				const result = await restartSupervisor();
 				if (!result.ok)
 					throw new Error("Tasks on this Mac did not start again.");
-				sayDone("Tasks run again.");
+				reportUpdateResult("Tasks run again.");
 			});
 	}
 	// No question: the person chose to update, and running tasks keep going
@@ -3320,13 +3322,19 @@ else if (process.argv.includes("--local-model")) {
 				if (!clicked.from || !newer(app.getVersion(), clicked.from)) {
 					fetchFailure =
 						"Tedix reopened without installing the update. Try again.";
-					log(`update: ${fetchFailure}`);
+					reportUpdateResult(fetchFailure, true);
 					publishUpdate();
 				} else {
 					await working("Updating…", async () => {
 						fetchFailure = await lookForCliUpdate();
 						await refreshBackground();
-						if (fetchFailure) return;
+						if (fetchFailure) {
+							reportUpdateResult(
+								`Tedix ${app.getVersion()} is installed. ${fetchFailure}`,
+								true,
+							);
+							return;
+						}
 						await applyCommandLineTool(true);
 					});
 					if (restoring && !failure && !fetchFailure) void sayUpdated();
