@@ -5,11 +5,9 @@
  */
 
 import { implement } from "@orpc/server";
-import {
-	knowledgeContract,
-	muscleContract,
-	skillsContract,
-} from "@tedix/api-contract/contracts/cognitive";
+import { knowledgeContract } from "@tedix/api-contract/contracts/cognitive-knowledge";
+import { muscleContract } from "@tedix/api-contract/contracts/cognitive-muscle";
+import { skillsContract } from "@tedix/api-contract/contracts/cognitive-skills";
 import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-schedule";
 import type { ForcedSkillPromotionAuthority } from "@tedix/db/queries/skill-lifecycle";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";

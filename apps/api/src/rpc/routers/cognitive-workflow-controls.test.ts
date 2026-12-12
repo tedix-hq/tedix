@@ -1,6 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { createHash } from "node:crypto";
-import { SkillRunSummarySchema } from "@tedix/api-contract/contracts/cognitive";
+import { SkillRunSummarySchema } from "@tedix/api-contract/schemas/cognitive";
 import type { SkillRun } from "@tedix/db/schema/cognitive";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";

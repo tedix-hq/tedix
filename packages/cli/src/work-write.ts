@@ -1,4 +1,4 @@
-import { skillsContract } from "@tedix/api-contract/contracts/cognitive";
+import { skillsContract } from "@tedix/api-contract/contracts/cognitive-skills";
 import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
 import { workInteractionsContract } from "@tedix/api-contract/contracts/work-interactions";
 import { workApprovalsContract } from "@tedix/api-contract/contracts/work-approvals";

@@ -57,7 +57,7 @@ import {
 } from "@/components/kumo/page-shell";
 import { SelectItem } from "@/components/kumo/select";
 import { KumoTabs } from "@/components/kumo/tabs";
-import type { SkillRunSummary } from "@tedix/api-contract/contracts/cognitive";
+import type { SkillRunSummary } from "@tedix/api-contract/schemas/cognitive";
 import { RunAgainContext } from "@/components/skill-runs-page";
 import { SkillRunFields } from "@/components/skill-run-fields";
 import { SkillDuplicateDialog } from "@/components/skill-duplicate-dialog";

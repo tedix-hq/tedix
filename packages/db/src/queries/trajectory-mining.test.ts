@@ -8,7 +8,7 @@
  */
 
 import { DatabaseSync } from "node:sqlite";
-import { SkillWorkshopProposeInputSchema } from "@tedix/api-contract/contracts/cognitive";
+import { SkillWorkshopProposeInputSchema } from "@tedix/api-contract/schemas/cognitive-skills";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";

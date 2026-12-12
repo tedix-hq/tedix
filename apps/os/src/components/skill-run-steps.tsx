@@ -3,7 +3,7 @@ import type {
 	SkillRun,
 	SkillWorkflowStep,
 	SkillWorkflowToolCall,
-} from "@tedix/api-contract/contracts/cognitive";
+} from "@tedix/api-contract/schemas/cognitive";
 import { CostChip } from "@/components/cost-chip";
 import { Badge } from "@/components/kumo/badge";
 import { Empty } from "@/components/kumo/empty";

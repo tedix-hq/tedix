@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { SkillWorkflowStep } from "@tedix/api-contract/contracts/cognitive";
+import type { SkillWorkflowStep } from "@tedix/api-contract/schemas/cognitive";
 import { Button } from "@/components/kumo/button";
 import { LoadError } from "@/components/kumo/alert";
 import {

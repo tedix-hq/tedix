@@ -4,7 +4,7 @@ import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-col
  * Lifecycle operations for skill workflow execution records.
  */
 
-import type { SkillRunCostSummary } from "@tedix/api-contract/contracts/cognitive";
+import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/cognitive";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	and,

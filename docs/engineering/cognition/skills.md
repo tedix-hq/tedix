@@ -19,7 +19,7 @@ memory (`tedi_muscle_memory`) holds compact proven patterns. User-facing
 choices between skills, flows, Code Mode, and workflows are in
 [Skills, flows, and runs](../../public/skills-flows-workflows.md); schema is
 `packages/db/src/schema/cognitive.ts`, contract
-`packages/api-contract/src/contracts/cognitive.ts`.
+`packages/api-contract/src/contracts/cognitive-skills.ts`.
 
 The kernel never runs a skill as a hidden worker: the accountable tedi loads it
 through its MCP path and records which procedure it followed.

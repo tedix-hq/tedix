@@ -8,7 +8,7 @@ import type {
 	SkillWorkflowReliability,
 	SkillWorkflowStep,
 	SkillWorkflowToolCall,
-} from "@tedix/api-contract/contracts/cognitive";
+} from "@tedix/api-contract/schemas/cognitive";
 import { readPinnedCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import type {
 	SkillRun,

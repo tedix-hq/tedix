@@ -3,7 +3,7 @@
  * expertise.
  */
 
-import type { SkillEntry } from "@tedix/api-contract/contracts/cognitive";
+import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import {
 	APP_STOREFRONT,
 	CONVERSATION_HOME,

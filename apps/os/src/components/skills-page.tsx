@@ -14,7 +14,7 @@ import type {
 	SkillEntry,
 	SkillLifecycleState,
 	SkillSchedule,
-} from "@tedix/api-contract/contracts/cognitive";
+} from "@tedix/api-contract/schemas/cognitive";
 import type {
 	WorkflowDefinition,
 	WorkflowDefinitionDriftStatus,

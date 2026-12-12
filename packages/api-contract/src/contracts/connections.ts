@@ -59,7 +59,7 @@ import {
 import {
 	destructiveAuditReason,
 	StatelessDestructiveConfirmationShape,
-} from "./cognitive";
+} from "@tedix/api-contract/schemas/destructive-confirmation";
 
 // =============================================================================
 // CONTRACT

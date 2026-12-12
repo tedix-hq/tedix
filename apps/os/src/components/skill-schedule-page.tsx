@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { useEffect, useReducer, useState } from "react";
-import type { SkillSchedule } from "@tedix/api-contract/contracts/cognitive";
+import type { SkillSchedule } from "@tedix/api-contract/schemas/cognitive";
 import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";

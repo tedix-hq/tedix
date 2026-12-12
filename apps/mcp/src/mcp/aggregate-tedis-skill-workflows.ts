@@ -1,6 +1,6 @@
 // Skill, Skill Workshop, and executable skill-workflow tool specs, plus the
 // rpc-endpoint structured-output schema map consumed by buildTediTool.
-import { skillsContract } from "@tedix/api-contract/contracts/cognitive";
+import { skillsContract } from "@tedix/api-contract/contracts/cognitive-skills";
 import {
 	OsScheduleListInputSchema,
 	OsScheduleListResultSchema,

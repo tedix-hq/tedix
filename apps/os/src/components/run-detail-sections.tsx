@@ -3,7 +3,7 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import type {
 	SkillRun,
 	SkillWorkflowArtifactSummary,
-} from "@tedix/api-contract/contracts/cognitive";
+} from "@tedix/api-contract/schemas/cognitive";
 import type { RationaleRecord } from "@tedix/api-contract/schemas/rationale-records";
 import {
 	RUN_ERROR_HEADLINE_LENGTH,

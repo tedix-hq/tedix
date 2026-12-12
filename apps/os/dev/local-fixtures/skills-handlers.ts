@@ -7,7 +7,7 @@ import {
 	runTimelineFixture,
 	runTimelineArtifactFixture,
 } from "../run-timeline-fixture";
-import type { SkillEntry } from "@tedix/api-contract/contracts/cognitive";
+import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import {
 	memoryBrowseFixture,
 	memoryDomainFixture,

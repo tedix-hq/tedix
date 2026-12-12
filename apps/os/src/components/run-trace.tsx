@@ -3,7 +3,7 @@ import type {
 	SkillRun,
 	SkillWorkflowStep,
 	SkillWorkflowToolCall,
-} from "@tedix/api-contract/contracts/cognitive";
+} from "@tedix/api-contract/schemas/cognitive";
 import { dynamicSkillDefinitionId } from "@tedix/api-contract/constants/workflow-definition-keys";
 import type { WorkflowDefinitionHealth } from "@tedix/api-contract/contracts/workflows";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";

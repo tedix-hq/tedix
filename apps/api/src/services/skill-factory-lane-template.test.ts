@@ -1,4 +1,4 @@
-import { SkillWorkshopProposeInputSchema } from "@tedix/api-contract/contracts/cognitive";
+import { SkillWorkshopProposeInputSchema } from "@tedix/api-contract/schemas/cognitive-skills";
 import { expect, it } from "vite-plus/test";
 
 it("rejects write tools in deterministic gather steps", () => {

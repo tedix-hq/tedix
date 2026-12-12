@@ -1,5 +1,5 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
-import { skillsContract } from "@tedix/api-contract/contracts/cognitive";
+import { skillsContract } from "@tedix/api-contract/contracts/cognitive-skills";
 import { CreateTediEventTriggerSchema } from "@tedix/api-contract/schemas/provider-events";
 import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

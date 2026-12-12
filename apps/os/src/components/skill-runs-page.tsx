@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
-import type { SkillRunSummary } from "@tedix/api-contract/contracts/cognitive";
+import type { SkillRunSummary } from "@tedix/api-contract/schemas/cognitive";
 import { createContext, useContext, useMemo, useState } from "react";
 import { RunStatusChip } from "@/components/activity-runs";
 import {

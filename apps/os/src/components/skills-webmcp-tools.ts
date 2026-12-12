@@ -1,11 +1,11 @@
 // The contract module is pure zod/oRPC metadata — safe at module scope (the
 // import-inertness rule bans only the app-bootstrap modules).
-import { skillsContract } from "@tedix/api-contract/contracts/cognitive";
+import { skillsContract } from "@tedix/api-contract/contracts/cognitive-skills";
 import type {
 	SkillEntry,
 	SkillRun,
 	SkillRunStatus,
-} from "@tedix/api-contract/contracts/cognitive";
+} from "@tedix/api-contract/schemas/cognitive";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import type {
 	WebMcpToolDef,

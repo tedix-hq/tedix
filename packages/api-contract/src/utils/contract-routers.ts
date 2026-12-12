@@ -28,11 +28,9 @@ import { billingContract } from "../contracts/billing";
 import { browserContract } from "../contracts/browser";
 import { capabilitiesContract } from "../contracts/capabilities";
 import { catalogContract } from "../contracts/catalog";
-import {
-	knowledgeContract,
-	muscleContract,
-	skillsContract,
-} from "../contracts/cognitive";
+import { knowledgeContract } from "@tedix/api-contract/contracts/cognitive-knowledge";
+import { muscleContract } from "@tedix/api-contract/contracts/cognitive-muscle";
+import { skillsContract } from "@tedix/api-contract/contracts/cognitive-skills";
 import { cognitiveRuntimeContract } from "../contracts/cognitive-runtime";
 import { connectionsContract } from "../contracts/connections";
 import { contentContract } from "../contracts/content";
