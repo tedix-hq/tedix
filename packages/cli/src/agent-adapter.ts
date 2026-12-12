@@ -100,6 +100,8 @@ export type AgentEvent =
 			type: "turn_terminal";
 			turnId: string;
 			status: "completed" | "interrupted";
+			/** The adapter found this terminal status while recovering a saved turn. */
+			recovered?: true;
 	  }
 	| {
 			type: "turn_terminal";

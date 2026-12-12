@@ -304,7 +304,7 @@ function codexSession(
 			phase: typeof item.phase === "string" ? item.phase : undefined,
 		});
 	};
-	const finish = (turn: CodexTurn) => {
+	const finish = (turn: CodexTurn, recovered?: true) => {
 		if (!active || active.turnId !== turn.id) return;
 		finished.add(turn.id);
 		active = undefined;
@@ -315,6 +315,7 @@ function codexSession(
 				type: "turn_terminal",
 				turnId: turn.id,
 				status: turn.status,
+				...(recovered && { recovered }),
 			});
 		else
 			events.push({
@@ -601,7 +602,7 @@ function codexSession(
 			if (finished.has(turn.id)) return "delivered";
 			if (server.child.pid) options.onSpawn?.(server.child.pid);
 			begin(turn.id, marker);
-			if (turn.status !== "inProgress") finish(turn);
+			if (turn.status !== "inProgress") finish(turn, true);
 			else {
 				for (const item of turn.items) {
 					if (!isRecord(item) || typeof item.id !== "string") continue;

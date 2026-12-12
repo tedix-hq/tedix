@@ -1349,6 +1349,7 @@ async function runLaneProcessWithReporter(
 						text: readFileSync(options.get("--brief")!, "utf8"),
 						outputSchema: deps.nativeAgent?.outputSchema,
 						pending: deps.nativeAgent?.pending,
+						canContinue: canStart,
 						checkpoint: (snapshot) => deps.nativeAgent?.checkpoint(snapshot),
 						onStarted: () => {
 							nativeId = sessionKey;

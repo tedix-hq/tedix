@@ -161,13 +161,20 @@ export async function prepareLaneAgent(
 			text: string;
 			outputSchema?: object;
 			pending?: NonNullable<AgentSessionSnapshot["pending"]>;
+			canContinue?: () => boolean;
 			checkpoint: (snapshot: AgentSessionSnapshot) => void;
 			onStarted: () => void;
 			hooks: TurnHooks;
 		}): Promise<LaneAgentTurnResult> {
 			hooks = input.hooks;
 			runtime.watchSession(session, hooks.stall);
-			const marker = input.pending?.marker ?? randomUUID();
+			let marker = input.pending?.marker ?? randomUUID();
+			const start = (text: string) =>
+				runtime.startTurn(
+					session,
+					{ text, marker, outputSchema: input.outputSchema },
+					async (snapshot) => input.checkpoint(snapshot),
+				);
 			try {
 				if (input.pending) {
 					const delivery = await runtime.read(() =>
@@ -177,13 +184,7 @@ export async function prepareLaneAgent(
 						throw new Error(
 							"Native agent delivery is unconfirmed; the brief was not sent again",
 						);
-				} else {
-					await runtime.startTurn(
-						session,
-						{ text: input.text, marker, outputSchema: input.outputSchema },
-						async (snapshot) => input.checkpoint(snapshot),
-					);
-				}
+				} else await start(input.text);
 				let message: string | undefined;
 				for (;;) {
 					const next = await events.next();
@@ -201,7 +202,23 @@ export async function prepareLaneAgent(
 						event.phase !== "commentary"
 					)
 						message = event.text;
-					if (event.type === "turn_terminal") return { marker, event, message };
+					if (event.type !== "turn_terminal") continue;
+					if (
+						marker === input.pending?.marker &&
+						event.status === "interrupted" &&
+						event.recovered &&
+						!message &&
+						input.canContinue?.()
+					) {
+						// The provider ended the old turn. Continue from its history
+						// under a new checkpoint before sending another prompt.
+						marker = randomUUID();
+						await start(
+							"The runner restarted and the previous turn ended before producing a final answer. Continue the interrupted request using this thread and checkout. Check what already happened before repeating any action, and return the requested final result.",
+						);
+						continue;
+					}
+					return { marker, event, message };
 				}
 			} finally {
 				runtime.watchSession(session, undefined);

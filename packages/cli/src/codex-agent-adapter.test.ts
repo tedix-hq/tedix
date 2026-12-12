@@ -1,4 +1,4 @@
-import { afterAll } from "bun:test";
+import { afterAll, expect, it } from "bun:test";
 import {
 	chmodSync,
 	mkdtempSync,
@@ -13,6 +13,7 @@ import {
 	type AdapterFixture,
 } from "./agent-conformance.test-support";
 import { codexAdapter } from "./codex-agent-adapter";
+import { prepareLaneAgent } from "./lane-agent";
 
 const directories: string[] = [];
 afterAll(() => {
@@ -47,10 +48,10 @@ function handle(message) {
 	const params = message.params ?? {};
 	if (message.method === "initialize") return reply({});
 	if (message.method === "thread/start") {
-		const id = "thread-" + (Object.keys(state.threads).length + 1);
+		const id = "00000000-0000-4000-8000-" + String(Object.keys(state.threads).length + 1).padStart(12, "0");
 		state.threads[id] = { turns: [] };
 		write(state);
-		const result = { thread: { id }, model: "test", modelProvider: "fake" };
+		const result = { thread: { id, path, cliVersion: "0.0.0" }, model: "test", modelProvider: "fake" };
 		if (state.slowSetup) {
 			state.slowSetup = false;
 			write(state);
@@ -58,7 +59,8 @@ function handle(message) {
 		}
 		return reply(result);
 	}
-	if (message.method === "thread/resume") return reply({ thread: { id: params.threadId } });
+	if (message.method === "thread/resume")
+		return reply({ thread: { id: params.threadId, path, cliVersion: "0.0.0" }, model: "test", modelProvider: "fake" });
 	if (message.method === "thread/read") {
 		const status = params.threadId === "subagent" && state.subagent === "idle" ? {type: "idle"} : {type: "active", activeFlags: []};
 		return reply({ thread: { id: params.threadId, status } });
@@ -126,6 +128,8 @@ setInterval(() => {
 
 function codexFixture(): AdapterFixture & {
 	subagent(status: "running" | "idle"): void;
+	openLane(sessionId?: string): ReturnType<typeof prepareLaneAgent>;
+	abort(): void;
 } {
 	const directory = mkdtempSync(join(tmpdir(), "codex-adapter-"));
 	directories.push(directory);
@@ -171,6 +175,16 @@ function codexFixture(): AdapterFixture & {
 		}),
 		cwd: directory,
 		model: "test",
+		openLane: (sessionId) =>
+			prepareLaneAgent("codex", directory, executable, "test", sessionId, {
+				FAKE_CODEX_STATE: statePath,
+			}),
+		abort: () =>
+			update((state) => {
+				for (const { turns } of Object.values(state.threads))
+					for (const turn of turns)
+						if (turn.status === "inProgress") turn.status = "interrupted";
+			}),
 		timeoutSetup: () => update((state) => void (state.slowSetup = true)),
 		loseSendReply: () => update((state) => void (state.loseReply = true)),
 		complete: () =>
@@ -195,3 +209,54 @@ function codexFixture(): AdapterFixture & {
 }
 
 adapterConformance("codex", codexFixture);
+
+it("collects a final message after two restarts interrupt the same Codex thread", async () => {
+	const f = codexFixture();
+	const first = await f.openLane();
+	const input = {
+		text: "Finish the Work",
+		canContinue: () => true,
+		hooks: {
+			env: {},
+			onSpawn: () => {},
+			onStderr: () => {},
+			onLine: () => {},
+			onNotification: () => {},
+		},
+	};
+	let pending: Parameters<typeof first.agent.turn>[0]["pending"];
+	let pid: number | undefined;
+	try {
+		for (let restart = 0; restart < 3; restart++) {
+			const lane = restart === 0 ? first : await f.openLane(first.thread.id);
+			try {
+				const result = await lane.agent.turn({
+					...input,
+					pending,
+					checkpoint: (snapshot) => {
+						pending = snapshot.pending;
+					},
+					onStarted: () => {
+						if (f.sends() !== restart + 1) return;
+						if (restart === 2) f.complete();
+						else process.kill(pid!, "SIGKILL");
+					},
+					hooks: { ...input.hooks, onSpawn: (value) => (pid = value) },
+				});
+				if (restart < 2) {
+					expect(result.event.status).toBe("failed");
+					f.abort();
+				} else {
+					expect(result.event.status).toBe("completed");
+					expect(result.message).toBe("Answer");
+				}
+			} finally {
+				await lane.agent.close();
+			}
+		}
+		expect(f.sends()).toBe(3);
+		expect(f.setups()).toBe(1);
+	} finally {
+		await first.agent.close();
+	}
+});
