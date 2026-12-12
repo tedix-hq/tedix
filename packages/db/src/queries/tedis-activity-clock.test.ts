@@ -50,7 +50,7 @@ for (const store of ["d1", "postgres"] as const)
 			return row!;
 		};
 
-		it("advances the activity clock and never lets an out-of-order event regress it", async () => {
+		it("keeps activity and heartbeat independent and monotonic across delayed and throttled writes", async () => {
 			// First event lands on a NULL clock.
 			await updateTediRuntimeActivity(db, "tedi", "2026-11-29T05:00:00.000Z");
 			expect(await clockRow()).toMatchObject({
@@ -68,9 +68,7 @@ for (const store of ["d1", "postgres"] as const)
 			expect((await clockRow()).lastActivityAt).toBe(
 				"2026-11-29T06:00:00.000Z",
 			);
-		});
 
-		it("advances the heartbeat clock on heartbeat events without touching the activity clock", async () => {
 			await updateTediRuntimeActivity(db, "tedi", "2026-11-29T07:00:00.000Z", {
 				heartbeat: true,
 			});
@@ -84,9 +82,7 @@ for (const store of ["d1", "postgres"] as const)
 			expect((await clockRow()).lastHeartbeatAt).toBe(
 				"2026-11-29T07:00:00.000Z",
 			);
-		});
 
-		it("stamps the heartbeat clock from the worker middleware on both stores", async () => {
 			// The middleware write is an unconditional "now" stamp (no CASE):
 			// it must parse as a real timestamp and leave the activity clock alone.
 			const beforeMs = Date.now();
@@ -98,9 +94,7 @@ for (const store of ["d1", "postgres"] as const)
 			expect(stampedMs).toBeLessThanOrEqual(Date.now());
 			expect(row.lastActivityAt).toBe("2026-11-29T06:00:00.000Z");
 			expect(row.updatedAt).toBeTruthy();
-		});
 
-		it("writes the activity clock at most once per window", async () => {
 			// Ten seconds after the stored 06:00 clock: inside the window, no write.
 			await updateTediRuntimeActivity(db, "tedi", "2026-11-29T06:00:10.000Z");
 			expect((await clockRow()).lastActivityAt).toBe(
