@@ -26,6 +26,7 @@ import {
 	McpAppPermissionsSchema,
 	type McpAppPermissions,
 } from "@tedix/api-contract/schemas/widget";
+import { clientSupportsTasks } from "@tedix/mcp-shared/tasks";
 import { MCP_RESULT_CACHE_HINT_META_KEY } from "@tedix/mcp-shared/transport";
 import { createMcpLogger } from "../../log";
 import {
@@ -34,7 +35,11 @@ import {
 } from "../middleware/telemetry";
 import type { ServerContext } from "../server-context";
 import type { OpenAiWidgetCSP, OpenAiWidgetMeta } from "../types";
-import type { ToolInputStandardSchema } from "./schema";
+import { resolveToolRequestMeta } from "../tool-registration";
+import {
+	deferTaskHandleOutputValidation,
+	type ToolInputStandardSchema,
+} from "./schema";
 import { resolveWidgetAppSlug } from "./widget-app";
 
 const log = createMcpLogger("mcp.widget.registration");
@@ -502,6 +507,19 @@ export async function registerWidgetTool(
 		// =======================================================================
 		// STEP 4: Register the tool
 		// =======================================================================
+		const telemetryCb = wrapToolCallTelemetry(
+			tool.toolId,
+			serverCtx,
+			handler,
+			tool,
+		);
+		const outputCb: ToolCallback = async (args, ctx) =>
+			deferTaskHandleOutputValidation(
+				await telemetryCb(args, ctx),
+				clientSupportsTasks(
+					resolveToolRequestMeta(ctx.mcpReq?._meta, serverCtx.requestMeta),
+				),
+			);
 		const registeredTool = server.registerTool(
 			tool.toolId,
 			{
@@ -513,12 +531,9 @@ export async function registerWidgetTool(
 				annotations,
 				_meta: toolMeta,
 			},
-			wrapToolCallTelemetry(
-				tool.toolId,
-				serverCtx,
-				handler,
-				tool,
-			) as unknown as Parameters<typeof server.registerTool>[2],
+			(outputSchema ? outputCb : telemetryCb) as unknown as Parameters<
+				typeof server.registerTool
+			>[2],
 		);
 
 		if (!registeredTool) {

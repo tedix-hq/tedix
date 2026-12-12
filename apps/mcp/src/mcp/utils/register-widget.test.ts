@@ -16,14 +16,22 @@ import {
 	McpUiResourceMetaSchema,
 	McpUiToolMetaSchema,
 } from "@modelcontextprotocol/ext-apps";
+import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
 import type { AppTool } from "@tedix/api-contract/schemas/app";
+import {
+	MCP_CLIENT_CAPABILITIES_META_KEY,
+	MCP_TASKS_EXTENSION,
+} from "@tedix/mcp-shared/protocol";
 import { describe, expect, it } from "vite-plus/test";
+import type { ServerContext } from "../server-context";
 import type { OpenAiWidgetCSP } from "../types";
 import {
 	buildMcpAppResourceMeta,
 	buildResourceUris,
 	buildToolMeta,
+	registerWidgetTool,
 } from "./register-widget";
+import { jsonSchemaToInputSchema, jsonSchemaToOutputSchema } from "./schema";
 
 // =============================================================================
 // SAMPLE FIXTURES
@@ -118,5 +126,94 @@ describe("register-widget MCP Apps ui/ dialect parity", () => {
 		const parsed = McpUiResourceMetaSchema.parse(resourceMeta.ui);
 
 		expect(parsed.permissions).toEqual({});
+	});
+});
+
+describe("registerWidgetTool task handles", () => {
+	async function callWidgetTool(
+		result: Record<string, unknown>,
+		tasks: boolean,
+	) {
+		const server = new McpServer({ name: "widget-test", version: "1" });
+		await registerWidgetTool({
+			server,
+			serverCtx: {
+				env: {},
+				ctx: { waitUntil: () => {} },
+				requestMeta: tasks
+					? {
+							[MCP_CLIENT_CAPABILITIES_META_KEY]: {
+								extensions: { [MCP_TASKS_EXTENSION]: {} },
+							},
+						}
+					: undefined,
+			} as unknown as ServerContext,
+			tool: sampleTool,
+			widgetRoute: "/search-listings",
+			widgetVersion: "deadbeef",
+			appContext: {
+				id: "app-1",
+				slug: "demo",
+				defaultWidgetDomain: WIDGET_DOMAIN,
+			} as never,
+			inputSchema: jsonSchemaToInputSchema(sampleTool.inputSchema, {
+				toolId: sampleTool.toolId,
+				lenient: false,
+			}),
+			outputSchema: jsonSchemaToOutputSchema({
+				type: "object",
+				properties: { listings: { type: "array" } },
+				required: ["listings"],
+			}),
+			handler: async () => result as never,
+			buildCsp: async () => sampleCsp,
+			fetchHtml: async () => "<html></html>",
+		});
+		const [client, serverTransport] = InMemoryTransport.createLinkedPair();
+		const responses = new Map<number, Record<string, unknown>>();
+		client.onmessage = (message) => {
+			const msg = message as { id?: number };
+			if (typeof msg.id === "number") responses.set(msg.id, msg);
+		};
+		await server.connect(serverTransport);
+		const request = async (id: number, method: string, params: unknown) => {
+			await client.send({ jsonrpc: "2.0", id, method, params } as never);
+			for (let i = 0; i < 50 && !responses.has(id); i++)
+				await new Promise((resolve) => setImmediate(resolve));
+			return responses.get(id) as {
+				result?: Record<string, unknown>;
+				error?: unknown;
+			};
+		};
+		await request(1, "initialize", {
+			protocolVersion: "2025-11-25",
+			capabilities: {},
+			clientInfo: { name: "test", version: "1" },
+		});
+		return request(2, "tools/call", {
+			name: sampleTool.toolId,
+			arguments: {},
+		});
+	}
+
+	const handle = {
+		content: [{ type: "text", text: "Task started" }],
+		structuredContent: { taskId: "task-1", status: "working" },
+		_meta: { "tedix/genericTask": { taskId: "task-1" } },
+	};
+
+	it("passes a task handle through for a caller that negotiated Tasks", async () => {
+		const response = await callWidgetTool(handle, true);
+		expect(response.result?._meta).toMatchObject({
+			"tedix/genericTask": { taskId: "task-1" },
+		});
+	});
+
+	it("keeps completed-output validation without Tasks", async () => {
+		const response = await callWidgetTool(handle, false);
+		expect(response.result).toMatchObject({
+			isError: true,
+			content: [{ text: expect.stringContaining("Output validation error") }],
+		});
 	});
 });
