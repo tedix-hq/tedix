@@ -300,25 +300,27 @@ function serveRunCalls(calls: {
 			identity.session,
 			identity.executorKey,
 		]);
-	const receiptFor = (identity: RunIdentity) => {
-		const now = Date.now();
-		for (const [key, entry] of receipts)
-			if (now - entry.at > RUN_CONNECTION_IDLE_MS) receipts.delete(key);
-		const key = keyFor(identity);
-		const entry = receipts.get(key) ?? { receipt: { ...identity }, at: now };
-		entry.at = now;
-		receipts.set(key, entry);
-		return entry.receipt;
+	const receiptFor = (key: string, identity: RunIdentity) => {
+		// Refresh in insertion order, so only the expired prefix needs a scan.
+		const now = performance.now();
+		for (const [oldest, entry] of receipts) {
+			if (now - entry.at <= RUN_CONNECTION_IDLE_MS) break;
+			receipts.delete(oldest);
+		}
+		const receipt = receipts.get(key)?.receipt ?? { ...identity };
+		receipts.delete(key);
+		receipts.set(key, { receipt, at: now });
+		return receipt;
 	};
 	return async (run: RunCall): Promise<unknown> => {
-		if (run.kind === "inspection")
-			return calls.reportInspection(receiptFor(run.receipt), run.input);
 		const key = keyFor(run.receipt);
+		if (run.kind === "inspection")
+			return calls.reportInspection(receiptFor(key, run.receipt), run.input);
 		const send = (stepSends.get(key) ?? Promise.resolve())
 			.catch(() => {})
 			.then(() =>
 				calls.sendSteps(
-					receiptFor(run.receipt),
+					receiptFor(key, run.receipt),
 					run.steps,
 					run.appliedMessageIds,
 				),
