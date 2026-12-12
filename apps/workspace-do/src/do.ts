@@ -1,4 +1,8 @@
 import {
+	createWorkspaceActivity,
+	type WorkspaceUsage,
+} from "./workspace-activity";
+import {
 	type TurnRow,
 	respondingTediId,
 	approvalParties,
@@ -9,7 +13,6 @@ import { createWorkspacePersonChats } from "./workspace-person-chats";
 import { createWorkspaceOutputTransfers } from "./workspace-output-transfers";
 import type {
 	ActivityPageInput,
-	TurnStatus,
 	ApprovalResult,
 	WorkspaceRpc,
 } from "./workspace-rpc";
@@ -92,10 +95,7 @@ import type { ChangeRecordQuery } from "./adapters";
  * agent turn itself: the model streams here, its code runs in a no-network
  * sandbox whose `env` loops straight back into this object's wrapped bindings.
  */
-import {
-	WorkspaceChangeActorSchema,
-	type WorkspaceChangeInput,
-} from "@tedix/api-contract/schemas/workspace-feed";
+import type { WorkspaceChangeInput } from "@tedix/api-contract/schemas/workspace-feed";
 import { DurableObject, RpcTarget, WorkerEntrypoint } from "cloudflare:workers";
 import type {
 	runWorkspaceRecoveryDrill,
@@ -171,16 +171,8 @@ import {
 } from "./calendar-owner-store";
 import { listCalendarCoordinators } from "@tedix/db/queries/calendar-coordinator";
 import { listWorkspacePersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
-import {
-	hasWorkspaceActionProjection,
-	publishWorkspaceAction,
-} from "@tedix/db/queries/workspace-feed/action-publication";
+
 import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";
-import {
-	applyOsWorkspaceObjectUsage,
-	type OsWorkspaceRunStatusSummary,
-	type OsWorkspaceUsageSummary,
-} from "@tedix/db/queries/os-workspaces/summaries";
 
 import { unreferencedObjectOutputRevisions } from "@tedix/db/queries/os-workspaces/output-revision-thinning";
 import { continuesOutputAutosaveBurst } from "@tedix/api-contract/utils/os-output-autosave";
@@ -542,20 +534,6 @@ function defaultApprovalMode(
 /** How long the default tedi's profile may take before the agent answers. */
 const DEFAULT_TEDI_PROFILE_TIMEOUT_MS = 4_000;
 
-/** A turn's status as the core's run rollups name it. */
-const CORE_RUN_STATUS: Record<TurnStatus, string> = {
-	running: "running",
-	waiting: "requires_approval",
-	finished: "completed",
-	failed: "failed",
-	cancelled: "canceled",
-};
-
-export interface WorkspaceUsage {
-	usage: OsWorkspaceUsageSummary;
-	runStatus: OsWorkspaceRunStatusSummary;
-}
-
 function isAgentBrowserTurn(actorKind: ActorKind, actorId: string) {
 	return (
 		actorKind === "external_agent" &&
@@ -826,7 +804,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		string,
 		Promise<ConversationMoveResult>
 	>();
-	#activitySerial: Promise<void> = Promise.resolve();
 	#pushSerial: Promise<void> = Promise.resolve();
 	#workspaceRead: Promise<WorkspaceSnapshot> | null = null;
 	#modelCatalog: {
@@ -882,6 +859,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	readonly #personChats: ReturnType<typeof createWorkspacePersonChats>;
 
+	readonly #activity: ReturnType<typeof createWorkspaceActivity>;
+
 	constructor(ctx: DurableObjectState, env: WorkspaceEnv) {
 		super(ctx, env, tenantStoreDefinition);
 		this.#store = sqlStorage(ctx.storage);
@@ -889,7 +868,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		this.#memory = new SqlMemoryAdapter(this.#store);
 		this.#activityRecords = new SqlActivityRecords(this.#store);
 		this.#events = new SqlEventLedger(this.#store, (event) => {
-			this.#recordConversationActivity(event);
+			this.#activity.recordConversationActivity(event);
 			if (
 				event.type === "turn.started" ||
 				(event.type === "approval.requested" && !event.automatic)
@@ -930,7 +909,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				event.type === "agent_run.question" ||
 				event.type === "reminder.posted"
 			)
-				trackWorkspaceWaitUntil(this.ctx, this.#flushActivity());
+				trackWorkspaceWaitUntil(this.ctx, this.#activity.flushActivity());
 			else if (listed) this.#personChats.flushPersonChatsSoon();
 		});
 		const productSha = this.env.GIT_SHA;
@@ -945,12 +924,29 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			writesNeedApproval: true,
 		});
 		this.#staged = new StagedChanges(this.#store);
+		this.#activity = createWorkspaceActivity({
+			store: this.#store,
+			activityRecords: this.#activityRecords,
+			scheduleAlarm: this.#scheduleAlarm.bind(this),
+			pushActivity: this.pushActivity.bind(this),
+			env,
+			ledger: this.#ledger,
+			projectAction: this.projectAction.bind(this),
+			projectEvent: this.projectEvent.bind(this),
+			projectUsage: this.projectUsage.bind(this),
+			ctx,
+			turn: this.#turn.bind(this),
+			queuedMessage: this.#queuedMessage.bind(this),
+			bindScope: this.bindScope.bind(this),
+			keepaliveMs: KEEPALIVE_MS,
+			flushPersonChats: () => this.#personChats.flushPersonChats(),
+		});
 		this.#personChats = createWorkspacePersonChats({
 			ctx,
 			store: this.#store,
 			env,
 			bindScope: this.bindScope.bind(this),
-			serializeActivity: (...args) => this.#serializeActivity(...args),
+			serializeActivity: this.#activity.serializeActivity,
 			conversationTediId: this.#conversationTediId.bind(this),
 		});
 		this.#transfers = createWorkspaceOutputTransfers({
@@ -3080,28 +3076,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return this.#turnOutcome(this.#turn(turnId) ?? row);
 	}
 
-	async exportChangeRecords(
+	exportChangeRecords(
 		scope: WorkspaceScope,
 		query: OsWorkspaceChangeRecordsQuery,
 	): Promise<OsWorkspaceChangeRecordsExport> {
-		const limit = Math.min(Math.max(query.limit, 1), 200);
-		// Both queries execute synchronously before yielding, so the count and page agree.
-		const pending = this.readChangeRecords(scope, {
-			...query,
-			limit: limit + 1,
-		});
-		const count = this.#ledger.countRange(query.from, query.until);
-		const records = await pending;
-		const page = records.slice(0, limit);
-		return {
-			workspaceId: scope.workspaceId,
-			from: query.from,
-			until: query.until,
-			exportedAt: new Date().toISOString(),
-			count,
-			records: page.map((record) => ({ ...record })),
-			nextAfterSequence: records.length > limit ? page.at(-1)!.sequence : null,
-		};
+		return this.#activity.exportChangeRecords(scope, query);
 	}
 
 	/** The workspace's memory as a portable bundle; the api checks who may export. */
@@ -3110,13 +3089,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return exportMemoryBundle(this.#memory);
 	}
 
-	/** The accountability ledger: one record per binding call. */
 	readChangeRecords(
 		scope: WorkspaceScope,
 		query: ChangeRecordQuery = {},
 	): Promise<ChangeRecord[]> {
-		this.bindScope(scope);
-		return this.#ledger.list(query);
+		return this.#activity.readChangeRecords(scope, query);
 	}
 
 	/** The inverse of a successful chat file action, in this workspace only. */
@@ -5058,7 +5035,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		}
 		// Let the recent-chats read see the change after this response. Failed
 		// index writes stay queued in the workspace's existing retry path.
-		await this.#serializeActivity(() => this.#personChats.flushPersonChats());
+		await this.#activity.serializeActivity(() =>
+			this.#personChats.flushPersonChats(),
+		);
 		return new Response(null, { status: 204 });
 	}
 
@@ -5617,8 +5596,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			}
 		}
 		await this.#serializePublish(() => this.#flushOutputProjections());
-		await this.#flushActivity();
-		await this.#flushActivityPush();
+		await this.#activity.flushActivity();
+		await this.#activity.flushActivityPush();
 		const nextReportRetry = Math.min(
 			...Object.values(this.#runReportRetries()),
 		);
@@ -5639,7 +5618,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				afterSequence: this.#store.get<number>("event-activity-sequence") ?? 0,
 				limit: 1,
 			}).length > 0 ||
-			this.#usageUnpublished()
+			this.#activity.usageUnpublished()
 		) {
 			await this.#scheduleAlarm(
 				Math.min(nextReportRetry, Date.now() + KEEPALIVE_MS),
@@ -5762,299 +5741,26 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		});
 	}
 
-	async #flushActivityPush() {
-		const generation = this.#store.get<string>("pending-activity-push");
-		const scope = this.#store.get<WorkspaceScope>("activity-scope");
-		if (!generation || !scope) return;
-		// A failed or paginated publication must reach the feed before notification.
-		if (
-			this.#activityRecords.list({
-				afterSequence: this.#store.get<number>("event-activity-sequence") ?? 0,
-				limit: 1,
-			}).length
-		)
-			return;
-		const started = Date.now();
-		const queuedAt =
-			this.#store.get<number>("activity-push-queued-at") ?? started;
-		const throughEventSeq = this.#store.get<number>(
-			"activity-push-through-seq",
-		);
-		// Keep a durable retry even if the platform exhausts its alarm retries.
-		await this.#scheduleAlarm(started + KEEPALIVE_MS);
-		const result = await this.pushActivity(scope);
-		if (
-			!result.retryAt &&
-			this.#store.get<string>("pending-activity-push") === generation
-		)
-			this.#store.delete("pending-activity-push");
-		workspaceLog.info("Workspace activity push checked", {
-			event: "workspace.activity_push_checked",
-			durationMs: Date.now() - started,
-			queuedAt,
-			lagMs: Date.now() - queuedAt,
-			latestSeq: throughEventSeq,
-			...scope,
-			...result,
-		});
+	protected pushActivity(scope: WorkspaceScope) {
+		return this.#activity.pushActivity(scope);
 	}
 
-	protected async pushActivity(scope: WorkspaceScope) {
-		const api = this.env.API_SERVICE as unknown as {
-			pushWorkspaceActivity(scope: WorkspaceScope): Promise<{
-				workspaces: number;
-				notified: number;
-				retryAt?: number;
-			}>;
-		};
-		return api.pushWorkspaceActivity(scope);
-	}
-
-	#serializeActivity<T>(operation: () => Promise<T>): Promise<T> {
-		const next = this.#activitySerial.then(operation);
-		this.#activitySerial = next.then(
-			() => {},
-			() => {},
-		);
-		return next;
-	}
-
-	#flushActivity(): Promise<void> {
-		return this.#serializeActivity(async () => {
-			await this.#personChats.flushPersonChats();
-			const scope = this.#store.get<WorkspaceScope>("activity-scope");
-			if (!scope) return;
-			const records = await this.#ledger.list({
-				afterSequence: this.#store.get<number>("activity-sequence") ?? 0,
-				limit: 100,
-			});
-			for (const record of records) {
-				await this.projectAction(scope, record);
-				this.#store.put("activity-sequence", record.sequence);
-			}
-			for (const record of this.#activityRecords.list({
-				afterSequence: this.#store.get<number>("event-activity-sequence") ?? 0,
-			})) {
-				await this.projectEvent(record.event);
-				this.#store.put("event-activity-sequence", record.sequence);
-			}
-			await this.#publishUsage(scope);
-		}).catch((error) => {
-			console.error("Workspace activity queued for retry", error);
-		});
-	}
-
-	/** Chat counts for the core's workspace summary, in the core's run vocabulary. */
-	#usage(): WorkspaceUsage {
-		const open =
-			"FROM turns t JOIN conversations c ON c.id = t.conversation_id WHERE c.archived_at IS NULL";
-		const [conversations] = this.#store.exec<{ total: number }>(
-			"SELECT COUNT(*) AS total FROM conversations WHERE archived_at IS NULL",
-		);
-		// One message per posted turn and one per finished answer.
-		const [turns] = this.#store.exec<{
-			total: number;
-			answered: number | null;
-			active: number | null;
-		}>(
-			`SELECT COUNT(*) AS total, SUM(t.status = 'finished') AS answered, SUM(t.status IN ('running', 'waiting')) AS active ${open}`,
-		);
-		const [latest] = this.#store.exec<{
-			turn_id: string;
-			status: TurnStatus;
-			updated_at: string;
-		}>(
-			`SELECT t.turn_id, t.status, coalesce(t.finished_at, t.started_at) AS updated_at ${open} ORDER BY updated_at DESC, t.turn_id DESC LIMIT 1`,
-		);
-		const total = turns?.total ?? 0;
-		return {
-			usage: {
-				conversationCount: conversations?.total ?? 0,
-				messageCount: total + (turns?.answered ?? 0),
-				runCount: total,
-			},
-			runStatus: {
-				activeRunCount: turns?.active ?? 0,
-				latestRun: latest
-					? {
-							id: latest.turn_id,
-							status: CORE_RUN_STATUS[latest.status],
-							updatedAt: latest.updated_at,
-						}
-					: null,
-			},
-		};
-	}
-
-	/** True while the core's workspace summary lacks this object's current counts. */
-	#usageUnpublished(): boolean {
-		return (
-			Boolean(this.#store.get<WorkspaceScope>("activity-scope")) &&
-			this.#store.get<string>("published-usage") !==
-				JSON.stringify(this.#usage())
-		);
-	}
-
-	async #publishUsage(scope: WorkspaceScope): Promise<void> {
-		const counts = this.#usage();
-		const encoded = JSON.stringify(counts);
-		if (this.#store.get<string>("published-usage") === encoded) return;
-		await this.projectUsage(scope, counts);
-		this.#store.put("published-usage", encoded);
-	}
-
-	protected async projectUsage(
+	protected projectUsage(
 		scope: WorkspaceScope,
 		counts: WorkspaceUsage,
 	): Promise<void> {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			await applyOsWorkspaceObjectUsage(coreQueryDb(this.env), {
-				...scope,
-				...counts,
-				publishedAt: new Date().toISOString(),
-			});
-		});
+		return this.#activity.projectUsage(scope, counts);
 	}
 
 	protected projectEvent(event: WorkspaceChangeInput): Promise<void> {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			return publishWorkspaceAction(coreQueryDb(this.env), event);
-		});
+		return this.#activity.projectEvent(event);
 	}
 
-	#recordConversationActivity(event: WireEvent): void {
-		// Reply progress, model/usage receipts and queue changes stay in chat.
-		if (
-			[
-				"assistant.delta",
-				"turn.model",
-				"turn.usage",
-				"turn.retrying",
-				"turn.runner",
-				"message.queue_updated",
-				"message.queue_removed",
-			].includes(event.type)
-		)
-			return;
-		const scope = this.#store.get<WorkspaceScope>("activity-scope");
-		if (!scope) return;
-		const approval =
-			"approvalId" in event
-				? this.#store.exec<ApprovalRow>(
-						"SELECT * FROM approvals WHERE approval_id = ?",
-						event.approvalId,
-					)[0]
-				: undefined;
-		const turn = event.turnId
-			? this.#turn(event.turnId)
-			: approval
-				? this.#turn(approval.turn_id)
-				: undefined;
-		const sender =
-			event.type === "message.queued"
-				? this.#queuedMessage(event.messageId)
-				: undefined;
-		const actor =
-			event.type === "approval.decided"
-				? { kind: "user" as const, id: event.by }
-				: event.type === "turn.started" && turn
-					? { kind: turn.actor_kind, id: turn.actor_id }
-					: event.type === "message.queued" && sender
-						? { kind: sender.actor_kind, id: sender.actor_id }
-						: turn && respondingTediId(turn)
-							? { kind: "tedi" as const, id: respondingTediId(turn)! }
-							: { kind: "service" as const, id: "workspace_object" };
-		this.#activityRecords.append({
-			...scope,
-			kind: "run",
-			id: turn?.turn_id ?? event.conversationId,
-			revision: 1,
-			actor,
-			changeRecordId: `workspace-event:${event.seq}`,
-			at: event.at,
-			summary: {
-				// Lets an unread row open the conversation it belongs to.
-				conversationId: event.conversationId,
-				// What kind of change waits for a person, in fixed words; never
-				// its title, arguments or content.
-				...(event.type === "approval.requested" && !event.automatic && approval
-					? {
-							description: stepLabel(approval.binding, approval.method).label,
-						}
-					: {}),
-				action: {
-					resource:
-						event.type === "schedule.registered"
-							? "app_schedule"
-							: "conversation",
-					...(event.type === "schedule.registered"
-						? {
-								automaticRun: {
-									gadgetId: event.gadgetId,
-									triggerId: event.triggerId,
-								},
-							}
-						: {}),
-					// A change that applies at once is not waiting for anyone, so
-					// it must not read as a request to the people here.
-					operation:
-						event.type === "approval.requested" && event.automatic
-							? "approval.automatic"
-							: event.type,
-					outcome:
-						(event.type === "turn.finished" && event.status !== "done") ||
-						(event.type === "step.finished" && event.status === "error") ||
-						(event.type === "approval.executed" && event.status === "failed")
-							? "not_applied"
-							: event.type === "approval.decided" && event.decision === "deny"
-								? "denied"
-								: "applied",
-					surface: "workspace_object",
-					...(turn ? { traceId: turn.turn_id } : {}),
-				},
-			},
-		});
-	}
-
-	protected async projectAction(
+	protected projectAction(
 		scope: WorkspaceScope,
 		record: ChangeRecord,
 	): Promise<void> {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			if (
-				record.actor.organizationId !== scope.organizationId ||
-				record.source.surface !== "workspace_object"
-			) {
-				throw new Error("Workspace action provenance mismatch");
-			}
-			const actor = WorkspaceChangeActorSchema.parse({
-				kind:
-					record.actor.kind === "agent" ? "external_agent" : record.actor.kind,
-				id: record.actor.id,
-			});
-			const revisionId = (record.after ?? record.before)?.revisionId;
-			await publishWorkspaceAction(coreQueryDb(this.env), {
-				...scope,
-				kind: "run",
-				id: record.id,
-				revision: 1,
-				actor,
-				changeRecordId: record.id,
-				at: record.recordedAt,
-				summary: {
-					action: {
-						resource: record.resource,
-						operation: record.operation,
-						outcome: record.outcome,
-						surface: "workspace_object",
-						...(record.source.traceId
-							? { traceId: record.source.traceId }
-							: {}),
-						...(revisionId ? { revisionId } : {}),
-					},
-				},
-			});
-		});
+		return this.#activity.projectAction(scope, record);
 	}
 
 	#pendingOutputProjections() {
@@ -6153,7 +5859,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						await this.#serializePublish(() =>
 							this.#flushOutputProjections([outputId]),
 						);
-						await this.#flushActivity();
+						await this.#activity.flushActivity();
 					},
 					true,
 				),
@@ -6169,139 +5875,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		]);
 	}
 
-	/** Bounded repair from durable source records, independent of the delivery checkpoint. */
-	async replayActivity(scope: WorkspaceScope, input: ActivityPageInput = {}) {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			this.bindScope(scope);
-			return this.#serializeActivity(async () => {
-				// A replay also rebuilds the core's chat counts for this workspace.
-				this.#store.delete("published-usage");
-				await this.#publishUsage(scope);
-				if (input.source === "merged") {
-					const page = await this.#mergedActivityPage(input);
-					for (const item of page.items) {
-						if (item.stream === "actions")
-							await this.projectAction(scope, item.record);
-						else await this.projectEvent(item.record.event);
-					}
-					return {
-						published: page.items.length,
-						lastSequence: 0,
-						cursor: page.cursor,
-					};
-				}
-				if (input.source === "events") {
-					const records = this.#activityRecords.list(input);
-					for (const record of records) await this.projectEvent(record.event);
-					return {
-						published: records.length,
-						lastSequence: records.at(-1)?.sequence ?? input.afterSequence ?? 0,
-					};
-				}
-				const records = await this.#ledger.list(input);
-				for (const record of records) await this.projectAction(scope, record);
-				return {
-					published: records.length,
-					lastSequence: records.at(-1)?.sequence ?? input.afterSequence ?? 0,
-				};
-			});
-		});
+	replayActivity(scope: WorkspaceScope, input: ActivityPageInput = {}) {
+		return this.#activity.replayActivity(scope, input);
 	}
 
-	/**
-	 * One bounded page across both streams, ordered by recorded time, then
-	 * stream, then sequence. Ids come from the stored records, so a rebuild
-	 * after restore republishes the same rows.
-	 */
-	async #mergedActivityPage(input: ActivityPageInput) {
-		const limit = Math.min(Math.max(input.limit ?? 100, 1), 1_000);
-		const cursor = input.cursor ?? { actions: 0, events: 0 };
-		const actions = (
-			await this.#ledger.list({ afterSequence: cursor.actions, limit })
-		).map((record) => ({
-			stream: "actions" as const,
-			at: record.recordedAt,
-			sequence: record.sequence,
-			record,
-		}));
-		const events = this.#activityRecords
-			.list({ afterSequence: cursor.events, limit })
-			.map((record) => ({
-				stream: "events" as const,
-				at: record.event.at,
-				sequence: record.sequence,
-				record,
-			}));
-		const items = [...actions, ...events]
-			.sort(
-				(a, b) =>
-					Date.parse(a.at) - Date.parse(b.at) ||
-					(a.stream === b.stream ? 0 : a.stream === "actions" ? -1 : 1) ||
-					a.sequence - b.sequence,
-			)
-			.slice(0, limit);
-		const next = { ...cursor };
-		for (const item of items) next[item.stream] = item.sequence;
-		return { items, cursor: next };
-	}
-
-	async reconcileActivity(
-		scope: WorkspaceScope,
-		input: ActivityPageInput = {},
-	) {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			this.bindScope(scope);
-			if (input.source === "merged") {
-				const page = await this.#mergedActivityPage(input);
-				const missing: string[] = [];
-				for (const item of page.items) {
-					const id =
-						item.stream === "actions"
-							? item.record.id
-							: item.record.event.changeRecordId;
-					if (
-						!(await hasWorkspaceActionProjection(coreQueryDb(this.env), {
-							...scope,
-							changeRecordId: id,
-						}))
-					)
-						missing.push(id);
-				}
-				return {
-					checked: page.items.length,
-					missing,
-					lastSequence: 0,
-					cursor: page.cursor,
-					coverage: "recorded_activity" as const,
-				};
-			}
-			const records =
-				input.source === "events"
-					? this.#activityRecords.list(input).map((record) => ({
-							sequence: record.sequence,
-							id: record.event.changeRecordId,
-						}))
-					: await this.#ledger.list(input);
-			const missing: string[] = [];
-			for (const record of records) {
-				if (
-					!(await hasWorkspaceActionProjection(coreQueryDb(this.env), {
-						...scope,
-						changeRecordId: record.id,
-					}))
-				)
-					missing.push(record.id);
-			}
-			return {
-				checked: records.length,
-				missing,
-				lastSequence: records.at(-1)?.sequence ?? input.afterSequence ?? 0,
-				coverage:
-					input.source === "events"
-						? ("recorded_workspace_events" as const)
-						: ("recorded_binding_actions" as const),
-			};
-		});
+	reconcileActivity(scope: WorkspaceScope, input: ActivityPageInput = {}) {
+		return this.#activity.reconcileActivity(scope, input);
 	}
 
 	async refreshOutputProjection(
@@ -7545,7 +7124,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 							this.#store.put("activity-scope", scope);
 							const record = await this.#ledger.append(input);
 							await this.#scheduleAlarm(Date.now() + KEEPALIVE_MS);
-							const projection = this.#flushActivity();
+							const projection = this.#activity.flushActivity();
 							// The chat card comes from the local ledger. Publishing
 							// the activity elsewhere must not delay asking the person.
 							if (
