@@ -2,7 +2,8 @@ import { createNumberFormatters } from "@/lib/format";
 import { createDateFormatter } from "@/lib/time";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { mountSlidesClient, type SlidesClientBridge } from "./slides-client";
+import { mountSlidesClient } from "./slides-client";
+import type { SlidesClientBridge } from "./slides-context";
 import {
 	projectDeck,
 	type PresentationContent,

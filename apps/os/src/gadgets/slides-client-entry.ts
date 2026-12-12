@@ -1,4 +1,5 @@
-import { mountSlidesClient, type SlidesClientBridge } from "./slides-client";
+import { mountSlidesClient } from "./slides-client";
+import type { SlidesClientBridge } from "./slides-context";
 
 const root = document.getElementById("app")!;
 const bridge = (window as unknown as { tedix: SlidesClientBridge }).tedix;

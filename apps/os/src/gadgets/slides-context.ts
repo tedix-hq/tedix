@@ -1,0 +1,170 @@
+import type { AppRuntimeFormatters } from "@/lib/app-runtime-formatting";
+import type {
+	OsPresentationCanvasSlide,
+	OsPresentationDeck,
+	OsPresentationElement,
+	OsPresentationElementType,
+	OsPresentationLogo,
+} from "@tedix/api-contract/schemas/os-workspaces";
+import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
+import type { SnapTargets } from "../lib/slide-snap";
+import type { createSlideLinkedImages } from "../lib/slide-linked-images";
+
+export interface SlidesClientBridge {
+	format: AppRuntimeFormatters;
+	call<T = unknown>(method: string, args?: unknown): Promise<T>;
+	/** Tells the page a slide show started or ended, so it can fill the screen. */
+	present?(active: boolean): void;
+}
+export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+/** The ends of an arrow, which drag on their own. */
+export type Grip = Handle | "from" | "to";
+/** The parts of a card or box written separately. */
+export type CardPart = "eyebrow" | "title" | "body";
+// One press on the slide: moving or resizing elements, or drawing a
+// selection box over the empty slide.
+type PointerGesture = {
+	id: number;
+	x: number;
+	y: number;
+	box: DOMRect;
+	handle: Grip | null;
+	moving: Array<{
+		node: HTMLElement;
+		original: OsPresentationElement;
+		next?: OsPresentationElement;
+	}>;
+	moved: boolean;
+	// A plain click on one element of several selects only that one.
+	collapse?: string;
+	// A click on the one selected text element starts writing in it.
+	write?: string;
+	part?: CardPart;
+	targets?: SnapTargets;
+	marquee?: { node: HTMLElement; base: Set<string> };
+};
+
+export const NO_TEXT: OsPresentationElementType[] = [
+	"image",
+	"svg",
+	"shape",
+	"divider",
+	"arrow",
+	"logo",
+];
+export const ELEMENT_NAMES: Record<OsPresentationElementType, string> = {
+	text: "Text",
+	title: "Title",
+	subtitle: "Subtitle",
+	bullet: "Bullets",
+	shape: "Shape",
+	card: "Card",
+	box: "Box",
+	arrow: "Arrow",
+	label: "Label",
+	divider: "Divider",
+	image: "Image",
+	svg: "SVG",
+	logo: "Logo",
+	sectionLabel: "Section label",
+	tonePill: "Pill",
+};
+
+export function createSlidesState() {
+	return {
+		deck: undefined as OsPresentationDeck | undefined,
+		viewedId: undefined as string | undefined,
+		// The selected elements on the current slide.
+		selection: new Set<string>(),
+		// A presentation opens for viewing; E or Edit switches to editing.
+		editMode: false,
+		loading: true,
+		available: false,
+		destroyed: false,
+		exporting: false,
+		// When the person last moved to another slide themself.
+		lastNav: 0,
+		history: [] as OsPresentationDeck[],
+		future: [] as OsPresentationDeck[],
+		group: "",
+		pointer: undefined as PointerGesture | undefined,
+		measureAuto: false,
+		// Elements whose added words to light up next, with their text before.
+		words: new Map<string, OsPresentationElement>(),
+		editing: undefined as HTMLTextAreaElement | undefined,
+		editingId: undefined as string | undefined,
+		inspectorOpen: false,
+		lit: new Map<string, Set<string>>(),
+	};
+}
+
+/** Live state and callbacks shared by the modules of one mounted editor. */
+export interface SlidesContext {
+	state: ReturnType<typeof createSlidesState>;
+	root: HTMLElement;
+	bridge: SlidesClientBridge;
+	context: { workspaceId: string; appearance?: PresentationAppearance };
+	slot: string;
+	main: HTMLElement;
+	stage: HTMLElement;
+	nav: HTMLElement;
+	inspector: HTMLElement;
+	properties: HTMLElement;
+	layers: HTMLElement;
+	presenter: HTMLElement;
+	presentStage: HTMLElement;
+	status: HTMLElement;
+	saveStatus: HTMLElement;
+	updates: HTMLElement;
+	guides: HTMLElement;
+	selbar: HTMLElement;
+	notes: HTMLTextAreaElement;
+	editable: boolean | undefined;
+	linked: ReturnType<typeof createSlideLinkedImages>;
+	stageNodes: Map<
+		string,
+		{ node: HTMLElement; element?: OsPresentationElement }
+	>;
+	find<T extends HTMLElement = HTMLElement>(selector: string): T;
+	button(id: string): HTMLButtonElement;
+	active(): OsPresentationCanvasSlide | undefined;
+	selected(): OsPresentationElement | undefined;
+	selectedElements(): OsPresentationElement[];
+	selectOnly(id?: string): void;
+	toggleSelected(id: string): void;
+	adding(event: MouseEvent | KeyboardEvent): boolean;
+	selectSlide(index: number, focus?: boolean): void;
+	duplicateSlide(id: string): void;
+	deleteSlide(id: string): void;
+	moveSlide(id: string, to: number): void;
+	logoOf(slide: OsPresentationCanvasSlide): OsPresentationLogo | undefined;
+	paintCanvas(
+		container: HTMLElement,
+		slide: OsPresentationCanvasSlide | undefined,
+	): void;
+	stored(source: string, apply: (source: string) => void): void;
+	updateSlide(next: OsPresentationCanvasSlide): void;
+	updateElement(next: OsPresentationElement): void;
+	mutate(action: () => void, together?: string): void;
+	chooseImage(id?: string): void;
+	partAt(event: Event): CardPart | undefined;
+	beginText(elementId: string, part?: CardPart): void;
+	cssBox(node: HTMLElement, element: OsPresentationElement): void;
+	addHandles(node: HTMLElement, element: OsPresentationElement): void;
+	updateElements(next: OsPresentationElement[]): void;
+	setMode(edit: boolean, draw?: boolean): void;
+	message(text: string, error?: boolean, flash?: number): void;
+	canWrite(): boolean;
+	stillMotion(): boolean;
+	keepSelection(): void;
+	controls(): void;
+	render(): void;
+	commitText(): void;
+	remember(): void;
+	commitNotes(): void;
+	changed(): void;
+	scheduleSave(): void;
+	refreshExternal(): void;
+	resetRail(): void;
+	resetInspector(): void;
+}
