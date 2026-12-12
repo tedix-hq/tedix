@@ -20,11 +20,11 @@ import {
 	listDeckSourceObjectivesAndWorkFacts,
 } from "@tedix/db/queries/work-items/deck-sweep";
 import { listWorkItemTitlesByShortIds } from "@tedix/db/queries/work-items/crud";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import {
-	getWorkInteraction,
 	listWorkInteractionInbox,
 	listWorkInteractionInboxEnrichment,
-} from "@tedix/db/queries/work-items/interactions";
+} from "@tedix/db/queries/work-items/interaction-inbox";
 import {
 	listUndeliveredWorkInteractionResponses,
 	recordWorkInteractionDeliveries,

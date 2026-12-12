@@ -26,7 +26,7 @@ import {
 	listDeckSourceObjectivesAndWorkFacts,
 	recordDeckSweepReceipt,
 } from "./work-items/deck-sweep";
-import { listWorkInteractionInboxEnrichment } from "./work-items/interactions";
+import { listWorkInteractionInboxEnrichment } from "@tedix/db/queries/work-items/interaction-inbox";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";

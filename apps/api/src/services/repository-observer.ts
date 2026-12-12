@@ -19,11 +19,11 @@ import {
 } from "@tedix/db/queries/work-items/run-block";
 import { RELEASE_DEPLOY_SURFACES } from "@tedix/api-contract/schemas/work-run-block";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import {
-	createWorkInteraction,
 	createRepositoryCiAlert,
 	refreshRepositoryCiAlerts,
-} from "@tedix/db/queries/work-items/interactions";
+} from "@tedix/db/queries/work-items/interaction-ci-alerts";
 import * as observations from "@tedix/db/queries/repository-observer";
 import { createCommitResolver } from "@tedix/db/queries/git-commit-aliases";
 import type { BaseContext } from "../rpc/orpc";

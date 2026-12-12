@@ -61,7 +61,7 @@ import {
 } from "./interaction-reviews";
 import { listReadyWork, listReadyWorkExecutionClusters } from "./scheduler";
 import { nudgeLaneHandoffs } from "./lane-handoffs";
-import { listWorkInteractionInbox } from "./interactions";
+import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 import { listDueWorkInteractionReviews } from "./interaction-reviews";
 
 function migrated() {

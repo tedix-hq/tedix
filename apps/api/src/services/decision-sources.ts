@@ -3,7 +3,7 @@ import {
 	prefetchDecisionSources,
 	retireDecisionSourceCard,
 } from "@tedix/db/queries/work-items/decision-sources";
-import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interactions";
+import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { deckCardHandled } from "@tedix/api-contract/utils/deck-ask";
 

@@ -44,10 +44,10 @@ import {
 } from "../../jobs/tedi-context-wake";
 import {
 	createWorkInteraction,
-	expireWorkInteraction,
 	getWorkInteraction,
 	respondToWorkInteraction,
 } from "@tedix/db/queries/work-items/interactions";
+import { expireWorkInteraction } from "@tedix/db/queries/work-items/interaction-expiry";
 import { isWorkAttemptCurrentAndLive } from "@tedix/db/queries/work-items/attempt-steps";
 import { NativeProviderApprovalMetadataSchema } from "@tedix/api-contract/schemas/work-attempt-steps";
 import {

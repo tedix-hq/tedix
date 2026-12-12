@@ -1,10 +1,8 @@
 import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
 import { configureLogStore } from "@tedix/db/client";
 import { moveRoutineAuditEventsToLogs } from "@tedix/db/queries/audit";
-import {
-	reconcileWorkInteractionConditions,
-	sweepObsoleteWorkInteractions,
-} from "@tedix/db/queries/work-items/interactions";
+import { reconcileWorkInteractionConditions } from "@tedix/db/queries/work-items/interaction-conditions";
+import { sweepObsoleteWorkInteractions } from "@tedix/db/queries/work-items/interaction-expiry";
 import { flushWorkInteractionDigests } from "@tedix/db/queries/work-items/interaction-digests";
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempts";
 import { notifyStoppedLanes } from "@tedix/db/queries/work-items/lane-lifecycle";

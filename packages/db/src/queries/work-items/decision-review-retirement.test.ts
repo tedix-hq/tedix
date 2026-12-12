@@ -6,9 +6,9 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { cancelWorkItem, completeWorkItem } from "./crud";
 import {
 	cancelWorkInteraction,
-	listWorkInteractionInbox,
 	respondToWorkInteraction,
 } from "./interactions";
+import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 import { retireDecisionReviews } from "./decision-review-retirement";
 
 const now = "2026-10-27T08:00:00.000Z";

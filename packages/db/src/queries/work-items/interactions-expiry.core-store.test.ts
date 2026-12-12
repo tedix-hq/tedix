@@ -4,7 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
 import { createPGliteFacade } from "../../test/pglite-facade";
-import { sweepObsoleteWorkInteractions } from "./interactions";
+import { sweepObsoleteWorkInteractions } from "@tedix/db/queries/work-items/interaction-expiry";
 
 const now = "2026-11-28T12:00:00.000Z";
 

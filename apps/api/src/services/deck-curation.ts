@@ -20,10 +20,8 @@ import {
 	deckRankSignal,
 	currentDeckCuration,
 } from "@tedix/api-contract/utils/deck-curator";
-import {
-	getWorkInteraction,
-	listWorkInteractionInbox,
-} from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 import {
 	appendCardRevision,
 	listCardRevisions,

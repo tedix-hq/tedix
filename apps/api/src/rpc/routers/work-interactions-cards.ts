@@ -17,8 +17,8 @@ import {
 	createWorkInteraction,
 	getWorkInteraction,
 	listWorkInteractionResponses,
-	sweepSupersededSupportDraftInteractions,
 } from "@tedix/db/queries/work-items/interactions";
+import { sweepSupersededSupportDraftInteractions } from "@tedix/db/queries/work-items/interaction-support-drafts";
 import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";
 import { verifiedActiveWorkActor } from "./work-items-principal";

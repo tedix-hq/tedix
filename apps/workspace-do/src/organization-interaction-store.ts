@@ -828,7 +828,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 	async pilotRespond(orgId: string, input: CoordinationResponse) {
 		this.#requirePilot(orgId);
 		const { readWorkInteractionResponseReceipt, mirrorCoordinationResponse } =
-			await import("@tedix/db/queries/work-items/interactions");
+			await import("@tedix/db/queries/work-items/interaction-sync");
 		return this.#serialized(() =>
 			this.#withShared(async (db) => {
 				await this.#synchronize(db, orgId, input.interactionId);
@@ -879,7 +879,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 	 */
 	async #synchronize(db: DbQueryClient, orgId: string, interactionId: string) {
 		const { readWorkInteractionSyncHead } =
-			await import("@tedix/db/queries/work-items/interactions");
+			await import("@tedix/db/queries/work-items/interaction-sync");
 		const sql = this.#store(orgId);
 		const pending = sql
 			.exec<{ response_id: string }>(
@@ -912,7 +912,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 			mirrorCoordinationResponse,
 			readWorkInteractionSyncHead,
 			readWorkInteractionResponseReceipt,
-		} = await import("@tedix/db/queries/work-items/interactions");
+		} = await import("@tedix/db/queries/work-items/interaction-sync");
 		const child = this.#child(orgId, responseId);
 		if (!child) throw new Error("Pending interaction response is missing");
 		const { response } = child;
@@ -1059,7 +1059,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		afterVersion: number,
 	) {
 		const { listWorkInteractionResponsesByVersion } =
-			await import("@tedix/db/queries/work-items/interactions");
+			await import("@tedix/db/queries/work-items/interaction-sync");
 		const rows: WorkInteractionResponse[] = [];
 		for (let cursor = afterVersion; ;) {
 			const page = await listWorkInteractionResponsesByVersion(db, {
@@ -1082,7 +1082,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		interactionId: string,
 	) {
 		const { listWorkInteractionDeliveriesPage } =
-			await import("@tedix/db/queries/work-items/interactions");
+			await import("@tedix/db/queries/work-items/interaction-sync");
 		const rows: WorkInteractionDeliveryRow[] = [];
 		for (let cursor = ""; ;) {
 			const page = await listWorkInteractionDeliveriesPage(db, {

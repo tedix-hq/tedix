@@ -5,7 +5,7 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	supersedeSupportDraftInteractions,
 	sweepSupersededSupportDraftInteractions,
-} from "./interactions";
+} from "@tedix/db/queries/work-items/interaction-support-drafts";
 import type { DatabaseSync } from "node:sqlite";
 
 function seedOrganizations(sqlite: DatabaseSync, orgs: string[]) {

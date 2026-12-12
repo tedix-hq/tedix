@@ -14,8 +14,8 @@ import { defaultDecisionExpiry } from "@tedix/api-contract/utils/decision-expiry
 import {
 	createWorkInteraction,
 	getWorkInteraction,
-	supersedeSupportDraftInteractions,
 } from "@tedix/db/queries/work-items/interactions";
+import { supersedeSupportDraftInteractions } from "@tedix/db/queries/work-items/interaction-support-drafts";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../rpc/orpc";
 import { generateDecisionCard } from "./decision-card-generator";

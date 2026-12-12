@@ -20,16 +20,22 @@ import { settleRecoveredRepositoryCiObservations } from "../repository-observer"
 import {
 	snoozeWorkInteraction,
 	createWorkInteraction,
+	delegateWorkInteraction,
+	respondToWorkInteraction,
+} from "./interactions";
+import {
 	createRepositoryCiAlert,
 	refreshRepositoryCiAlerts,
-	reconcileWorkInteractionConditions,
-	delegateWorkInteraction,
+} from "@tedix/db/queries/work-items/interaction-ci-alerts";
+import { reconcileWorkInteractionConditions } from "@tedix/db/queries/work-items/interaction-conditions";
+import {
 	listWorkInteractionInboxEnrichment,
 	listWorkInteractionInbox,
-	respondToWorkInteraction,
+} from "@tedix/db/queries/work-items/interaction-inbox";
+import {
 	sweepObsoleteWorkInteractions,
 	restoreExpiredWorkInteraction,
-} from "./interactions";
+} from "@tedix/db/queries/work-items/interaction-expiry";
 
 const NOW = "2026-08-21T12:00:00.000Z";
 

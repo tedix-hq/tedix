@@ -10,7 +10,7 @@ import {
 	raiseSkillStoppedNotice,
 } from "./skill-stop-notice";
 import { recordSkillRunOutcome } from "./skill-usage";
-import { listWorkInteractionInbox } from "./work-items/interactions";
+import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 
 const T0 = "2026-11-07T08:00:00.000Z";
 const SKILL = "3f2e8e1a-a21d-44b7-ba8a-13d089160185";

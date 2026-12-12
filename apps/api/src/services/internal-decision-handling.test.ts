@@ -4,9 +4,9 @@ import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import {
 	getWorkInteraction,
-	listWorkInteractionInbox,
 	listWorkInteractionResponses,
 } from "@tedix/db/queries/work-items/interactions";
+import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 import { listCardRevisions } from "@tedix/db/queries/work-items/card-revisions";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";

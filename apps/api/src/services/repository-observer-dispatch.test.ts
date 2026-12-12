@@ -19,6 +19,8 @@ vi.mock("@orpc/server", async (importOriginal) => ({
 }));
 vi.mock("@tedix/db/queries/work-items/interactions", () => ({
 	createWorkInteraction: deps.createAlert,
+}));
+vi.mock("@tedix/db/queries/work-items/interaction-ci-alerts", () => ({
 	createRepositoryCiAlert: deps.createAlert,
 	refreshRepositoryCiAlerts: deps.refreshAlerts,
 }));

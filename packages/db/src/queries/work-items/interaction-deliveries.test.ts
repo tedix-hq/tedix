@@ -7,7 +7,7 @@ import {
 	listWorkInteractionDeliveries,
 	recordWorkInteractionDeliveries,
 } from "./interaction-deliveries";
-import { listWorkInteractionInbox } from "./interactions";
+import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 
 const USER = { type: "user" as const, id: "user-a" };
 const SESSION = "11111111-1111-4111-8111-111111111111";

@@ -29,6 +29,8 @@ import {
 import {
 	listWorkInteractionInbox,
 	listWorkInteractionInboxEnrichment,
+} from "@tedix/db/queries/work-items/interaction-inbox";
+import {
 	setWorkInteractionAttention,
 	getWorkInteractionAttention,
 	getWorkInteraction,
@@ -66,12 +68,14 @@ import { reviewWorkInteraction } from "./interaction-reviews";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import {
 	createWorkInteraction,
+	respondToWorkInteraction,
+} from "./interactions";
+import {
 	listWorkInteractionDeliveriesPage,
 	listWorkInteractionResponsesByVersion,
 	readWorkInteractionResponseReceipt,
 	readWorkInteractionSyncHead,
-	respondToWorkInteraction,
-} from "./interactions";
+} from "@tedix/db/queries/work-items/interaction-sync";
 import { workItemComments } from "../../schema/work-items";
 import {
 	addWorkItemComment,

@@ -2,7 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { sweepSupersededSupportDraftInteractions } from "./interactions";
+import { sweepSupersededSupportDraftInteractions } from "@tedix/db/queries/work-items/interaction-support-drafts";
 
 function fixture(
 	latest: { targetId?: string; source?: string; version?: number } = {},
