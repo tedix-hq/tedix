@@ -114,7 +114,6 @@
         "@tedix/container-runtime": "workspace:*",
         "@tedix/db": "workspace:*",
         "@tedix/deploy-values": "workspace:*",
-        "@tedix/design-tokens": "workspace:*",
         "@tedix/mcp-shared": "workspace:*",
         "@tedix/provisioning": "workspace:*",
         "@tedix/ssrf-guard": "workspace:*",
@@ -302,7 +301,6 @@
         "@cloudflare/vite-plugin": "catalog:",
         "@cloudflare/vitest-plugin": "catalog:",
         "@modelcontextprotocol/ext-apps": "catalog:",
-        "@orpc/server": "catalog:",
         "@tedix/tsconfig": "workspace:*",
         "cf": "catalog:",
         "jose": "^6.3.1",
@@ -439,7 +437,6 @@
         "@tedix/deploy-values": "workspace:*",
         "@tedix/design-tokens": "workspace:*",
         "@tedix/worker-kit": "workspace:*",
-        "drizzle-orm": "catalog:",
       },
       "devDependencies": {
         "@cloudflare/vite-plugin": "catalog:",
@@ -584,13 +581,13 @@
       "name": "@tedix/tedi-workstation-runtime",
       "version": "0.1.1",
       "dependencies": {
-        "@cloudflare/sandbox": "catalog:",
         "@tedix/api-client": "workspace:*",
         "@tedix/container-runtime": "workspace:*",
         "@tedix/ssrf-guard": "workspace:*",
         "@tedix/worker-kit": "workspace:*",
       },
       "devDependencies": {
+        "@cloudflare/sandbox": "catalog:",
         "@tedix/tsconfig": "workspace:*",
         "@types/node": "catalog:",
         "typescript": "catalog:",
@@ -674,7 +671,6 @@
         "@tedix/worker-kit": "workspace:*",
       },
       "devDependencies": {
-        "@cloudflare/vitest-plugin": "catalog:",
         "@cloudflare/workers-types": "catalog:",
         "@tedix/tsconfig": "workspace:*",
         "typescript": "catalog:",
@@ -693,7 +689,6 @@
       },
       "devDependencies": {
         "@cloudflare/workers-types": "catalog:",
-        "@orpc/server": "catalog:",
         "@tedix/tsconfig": "workspace:*",
         "vite": "catalog:",
         "vite-plus": "catalog:",
@@ -790,7 +785,6 @@
         "@types/node": "catalog:",
         "@types/react": "^19.3.3",
         "bun-types": "^1.4.5",
-        "ink-testing-library": "4.0.0",
         "typescript": "catalog:",
       },
     },
@@ -3646,8 +3640,6 @@
     "ini": ["ini@6.0.0", "", {}, "sha512-IBTdIkzZNOpqm7q3dRqJvMaldXjDHWkEDfrwGEQTs5eaQMWV+djAhR+wahyNNMAa+qpbDUhBMVt4ZKNwpPm7xQ=="],
 
     "ink": ["ink@8.0.0", "", { "dependencies": { "@alcalzone/ansi-tokenize": "^0.3.1", "ansi-escapes": "^7.3.0", "ansi-styles": "^7.0.0", "auto-bind": "^5.0.1", "chalk": "^6.0.1", "cli-boxes": "^4.0.1", "cli-cursor": "^4.0.0", "cli-truncate": "^6.0.0", "code-excerpt": "^4.0.0", "es-toolkit": "^1.52.0", "indent-string": "^5.0.0", "is-in-ci": "^2.0.0", "patch-console": "^2.0.0", "quick-lru": "^7.3.0", "react-reconciler": "^0.34.0", "signal-exit": "^3.0.7", "stack-utils": "^2.0.6", "string-width": "^8.3.0", "terminal-size": "^4.0.1", "type-fest": "^5.10.0", "widest-line": "^6.0.0", "wrap-ansi": "^10.0.2", "yoga-layout": "~3.2.1" }, "peerDependencies": { "@types/react": ">=19.3.0", "react": ">=19.3.0", "react-devtools-core": ">=6.1.2" }, "optionalPeers": ["@types/react", "react-devtools-core"] }, "sha512-M2aFwZOqmkFxCwedy6xrP4E+DGoK57iahAFnfTqNyOyJ54O7DZzu027z/NI8EGy44Sw9O9BcbTF4QEUS2GHAtg=="],
-
-    "ink-testing-library": ["ink-testing-library@4.0.0", "", { "peerDependencies": { "@types/react": ">=18.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-yF92kj3pmBvk7oKbSq5vEALO//o7Z9Ck/OaLNlkzXNeYdwfpxMQkSowGTFUCS5MSu9bWfSZMewGpp7bFc66D7Q=="],
 
     "inline-style-parser": ["inline-style-parser@0.2.7", "", {}, "sha512-Nb2ctOyNR8DqQoR0OwRG95uNWIC0C1lCgf5Naz5H6Ji72KZ8OcFZLz2P5sNgwlyoJ8Yif11oMuYs5pBQa86csA=="],
 

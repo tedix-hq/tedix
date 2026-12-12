@@ -22,7 +22,6 @@
 	},
 	"devDependencies": {
 		"@cloudflare/workers-types": "catalog:",
-		"@orpc/server": "catalog:",
 		"@tedix/tsconfig": "workspace:*",
 		"vite": "catalog:",
 		"vite-plus": "catalog:",

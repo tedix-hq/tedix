@@ -51,16 +51,23 @@
 		},
 		"apps/desktop": {
 			"entry": ["src/{main,preload,panel}.ts!"],
-			"project": ["src/**/*.ts!"]
+			"project": ["src/**/*.ts!"],
+			"ignoreDependencies": ["@tedix/design-tokens"]
 		},
 		"apps/api": {
 			"entry": [
 				"src/worker-app.ts!",
 				"src/workflows/*.ts!",
 				"scripts/**/*.{ts,mjs,js}!",
-				"eval/**/*.{ts,js}!"
+				"eval/**/*.{ts,js}!",
+				"selfhost/*.ts"
 			],
-			"project": ["src/**/*.ts!", "scripts/**/*.{ts,mjs,js}!", "eval/**/*.ts!"],
+			"project": [
+				"src/**/*.ts!",
+				"scripts/**/*.{ts,mjs,js}!",
+				"eval/**/*.ts!",
+				"selfhost/*.ts"
+			],
 			"ignoreFiles": ["src/rpc/public-rest-operations.ts"],
 			"ignoreUnresolved": ["src/index.ts"]
 		},
@@ -77,10 +84,15 @@
 				"src/{index,worker,main,server}.{ts,tsx}!",
 				"src/pages/**/*.astro!",
 				"src/layouts/**/*.astro!",
-				"scripts/**/*.{ts,mjs,js}!"
+				"scripts/**/*.{ts,mjs,js}!",
+				"cloudflare.config.ts!"
 			],
 			"project": ["src/**/*.{ts,tsx,astro}!", "scripts/**/*.{ts,mjs,js}!"],
-			"ignoreDependencies": ["recharts"]
+			"ignoreDependencies": [
+				"recharts",
+				"@fontsource-variable/comfortaa",
+				"@fontsource-variable/raleway"
+			]
 		},
 		"apps/os": {
 			"project": ["src/**/*.{ts,tsx}!"],
@@ -148,8 +160,13 @@
 			"project": ["src/**/*.ts!"]
 		},
 		"packages/installation-manifest": {
-			"entry": ["src/*-cli.ts!"],
-			"project": ["src/**/*.ts!"]
+			"entry": ["src/*-cli.ts!", "selfhost/*/src/index.ts!"],
+			"project": ["src/**/*.ts!", "selfhost/*/src/**/*.ts!"],
+			"ignoreDependencies": ["wrangler"]
+		},
+		"packages/agent-governance": {
+			"entry": ["examples/*.mjs"],
+			"project": ["src/**/*.ts!", "examples/*.mjs"]
 		},
 		"packages/cli": {
 			"entry": [
@@ -206,7 +223,11 @@
 			],
 			"vitest": {
 				"config": ["vitest*.config.ts"]
-			}
+			},
+			"ignoreDependencies": ["@cloudflare/sandbox"]
+		},
+		"apps/tedi-workstation-runtime": {
+			"ignoreDependencies": ["@cloudflare/sandbox"]
 		},
 		"packages/webmcp-core": {
 			"entry": ["src/index.ts!", "src/spec-conformance.ts!"],

@@ -25,8 +25,7 @@
 		"@tedix/db": "workspace:*",
 		"@tedix/deploy-values": "workspace:*",
 		"@tedix/design-tokens": "workspace:*",
-		"@tedix/worker-kit": "workspace:*",
-		"drizzle-orm": "catalog:"
+		"@tedix/worker-kit": "workspace:*"
 	},
 	"devDependencies": {
 		"@cloudflare/vite-plugin": "catalog:",

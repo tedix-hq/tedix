@@ -51,7 +51,6 @@
 		"@cloudflare/vite-plugin": "catalog:",
 		"@cloudflare/vitest-plugin": "catalog:",
 		"@modelcontextprotocol/ext-apps": "catalog:",
-		"@orpc/server": "catalog:",
 		"@tedix/tsconfig": "workspace:*",
 		"cf": "catalog:",
 		"jose": "^6.3.1",

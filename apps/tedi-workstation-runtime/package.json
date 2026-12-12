@@ -19,13 +19,13 @@
 		"type-check": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@cloudflare/sandbox": "catalog:",
 		"@tedix/api-client": "workspace:*",
 		"@tedix/container-runtime": "workspace:*",
 		"@tedix/ssrf-guard": "workspace:*",
 		"@tedix/worker-kit": "workspace:*"
 	},
 	"devDependencies": {
+		"@cloudflare/sandbox": "catalog:",
 		"@tedix/tsconfig": "workspace:*",
 		"@types/node": "catalog:",
 		"typescript": "catalog:",
