@@ -69,7 +69,7 @@ import {
 	type OrganizationMemoryOwner,
 	type TediMemoryQuery,
 } from "@tedix/db/queries/tedi-memory-store";
-import type { WorkspaceRpc } from "./do";
+import type { WorkspaceRpc } from "./workspace-rpc";
 import type { WorkspaceRecoveryPhase } from "./workspace-recovery-drill";
 import { personChatsName, type PersonChatsOwner } from "./person-chats";
 import type {

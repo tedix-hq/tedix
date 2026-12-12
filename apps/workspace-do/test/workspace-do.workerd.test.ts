@@ -146,7 +146,8 @@ import {
 	validateWorkspaceAppSource,
 } from "../src/sandbox";
 import type { WorkspaceEnv, WorkspaceScope } from "../src/env";
-import type { WorkspaceDO, WorkspaceRpc } from "../src/do";
+import type { WorkspaceDO } from "../src/do";
+import type { WorkspaceRpc } from "../src/workspace-rpc";
 import { type ScriptStep, workSubscriptionKey } from "./worker";
 import { personChatsName } from "../src/person-chats";
 

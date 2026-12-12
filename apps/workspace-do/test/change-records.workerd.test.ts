@@ -1,7 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { expect, test } from "vite-plus/test";
 import { tenantStoreStub } from "@tedix/db/tenant-store/router";
-import type { WorkspaceRpc } from "../src/do";
+import type { WorkspaceRpc } from "../src/workspace-rpc";
 import type { WorkspaceEnv } from "../src/env";
 
 const scope = {

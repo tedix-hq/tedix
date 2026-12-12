@@ -1,4 +1,10 @@
 import type {
+	ActivityPageInput,
+	TurnStatus,
+	ApprovalResult,
+	WorkspaceRpc,
+} from "./workspace-rpc";
+import type {
 	AgentBrowserChatOperation,
 	AgentBrowserChatRuntime,
 } from "@tedix/api-contract/schemas/agent-browser-chat";
@@ -115,7 +121,6 @@ import {
 	type SkillCollaborationOperation,
 	type SkillCollaborationQuery,
 	type SkillCollaborationResult,
-	type WorkspaceSkillCollaborationRuntime,
 } from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
 import {
 	executeOutputQuery,
@@ -124,7 +129,6 @@ import {
 	type OutputTransferResult,
 	type DocumentTransfer,
 	type DocumentTransferPackage,
-	type DocumentTransferRuntime,
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import {
 	purgeWorkspaceDocuments,
@@ -201,7 +205,6 @@ import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type {
 	PersonalHomeOwner,
 	PersonalHomeRows,
-	PersonalHomeRuntime,
 } from "@tedix/db/queries/durable-sqlite/personal-home-rpc";
 import { refreshPersonalHomePage } from "./personal-home-state";
 import {
@@ -537,23 +540,6 @@ function defaultApprovalMode(
 /** How long the default tedi's profile may take before the agent answers. */
 const DEFAULT_TEDI_PROFILE_TIMEOUT_MS = 4_000;
 
-/** Position in both activity streams; each half only moves forward. */
-export interface MergedActivityCursor {
-	actions: number;
-	events: number;
-}
-
-interface ActivityPageInput {
-	afterSequence?: number;
-	limit?: number;
-	/** `merged` reads binding actions and workspace events as one ordered stream. */
-	source?: "bindings" | "events" | "merged";
-	/** Where a merged page resumes; absent means from the start. */
-	cursor?: MergedActivityCursor;
-}
-
-type TurnStatus = "running" | "finished" | "failed" | "cancelled" | "waiting";
-
 /** A turn's status as the core's run rollups name it. */
 const CORE_RUN_STATUS: Record<TurnStatus, string> = {
 	running: "running",
@@ -635,25 +621,6 @@ function approvalParties(turn: TurnRow | undefined) {
 
 /** The most waiting requests one hello carries. */
 const WAITING_APPROVALS_LIMIT = 200;
-
-/** What one decision did to one waiting request. */
-export interface ApprovalResult {
-	applied: boolean;
-	/** The turn that continues the conversation with the result. */
-	turnId?: string;
-	/**
-	 * Someone else decided this request first. This decision changed nothing;
-	 * `applied` says what the first one did.
-	 */
-	alreadyDecided?: true;
-	/**
-	 * The run stopped at this request and left the ones after it waiting:
-	 * its change failed to apply, or someone decided it the other way.
-	 */
-	stopped?: { reason: "failed" | "decided_otherwise"; error?: string };
-	/** An earlier request stopped the run before this one; it still waits. */
-	left?: true;
-}
 
 interface ApprovalRow {
 	approval_id: string;
@@ -10224,267 +10191,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			conversationId,
 		);
 	}
-}
-
-/** The RPC surface other workers call; typed by hand so callers avoid deep stub inference. */
-export interface WorkspaceRpc
-	extends
-		DocumentTransferRuntime,
-		AgentBrowserChatRuntime,
-		PersonalHomeRuntime {
-	syncFeedOwnerStore(
-		scope: WorkspaceScope,
-	): Promise<FeedOwnerReadout | "disabled">;
-	syncCalendarOwnerStore(
-		scope: WorkspaceScope,
-	): Promise<CalendarOwnerReadout | "disabled">;
-	readKernelConversationProjection(
-		scope: WorkspaceScope,
-		input: {
-			conversationId: string;
-			userId: string;
-			includePins: boolean;
-			includePolicy?: boolean;
-		},
-	): Promise<ConversationProjection | "disabled" | null>;
-	readOwnSchemaVersion(): {
-		objectId: string;
-		version: number;
-		appliedAt: string | null;
-	};
-	rehearseStorageRecovery(
-		scope: WorkspaceScope,
-		phase: WorkspaceRecoveryDrillPhase,
-		agentId: string,
-		drillId: string,
-	): ReturnType<typeof runWorkspaceRecoveryDrill>;
-	readGadgetExecutionOutput(
-		scope: WorkspaceScope,
-		executionId: string,
-		sha256: string,
-	): Promise<string>;
-	copyGadgetExecutionOutput(
-		scope: WorkspaceScope,
-		executionId: string,
-		output: string,
-	): Promise<{ executionId: string; sha256: string; bytes: number }>;
-	deliverConversationWorkChanges(
-		link: ConversationWorkLink,
-	): Promise<"linked" | "more" | "gone">;
-	reportAgentRun(
-		scope: WorkspaceScope,
-		report: AgentRunReport,
-	): Promise<{ turnId: string } | null>;
-	transferOutput(
-		scope: WorkspaceScope,
-		outputId: string,
-		targetWorkspaceId: string,
-	): Promise<OutputTransferResult>;
-	completeOutputTransfer(
-		scope: WorkspaceScope,
-		outputId: string,
-		transferId: string,
-	): Promise<void>;
-	replayActivity(
-		scope: WorkspaceScope,
-		input?: ActivityPageInput,
-	): Promise<{
-		published: number;
-		lastSequence: number;
-		cursor?: MergedActivityCursor;
-	}>;
-	reconcileActivity(
-		scope: WorkspaceScope,
-		input?: ActivityPageInput,
-	): Promise<{
-		checked: number;
-		missing: string[];
-		lastSequence: number;
-		cursor?: MergedActivityCursor;
-		coverage:
-			| "recorded_binding_actions"
-			| "recorded_workspace_events"
-			| "recorded_activity";
-	}>;
-
-	refreshOutputProjection(
-		scope: WorkspaceScope,
-		outputId: string,
-	): Promise<void>;
-	workspaceSkillCollaboration: WorkspaceSkillCollaborationRuntime["workspaceSkillCollaboration"];
-	outputQuery<K extends OutputQuery["op"]>(
-		scope: WorkspaceScope,
-		query: OutputQuery<K>,
-	): Promise<OutputQueryResult<K>>;
-	readCurrentWorkspaceOutput(
-		scope: WorkspaceScope,
-		outputId: string,
-	): Promise<WorkspaceCurrentOutput | undefined>;
-	seedLocalDemo(
-		scope: WorkspaceScope,
-		tables: Record<string, TenantStoreImportRow[]>,
-	): Promise<{ seeded: boolean }>;
-	sendTurn(
-		scope: WorkspaceScope,
-		input: TurnRequest,
-	): Promise<{
-		turnId: string;
-		conversationId: string;
-		seq: number;
-		/** Held for the turn already working; `turnId` is that turn. */
-		queued?: true;
-	}>;
-	cancelTurn(
-		scope: WorkspaceScope,
-		turnId: string,
-		replyThroughSeq?: number,
-	): Promise<boolean>;
-	readEvents(
-		scope: WorkspaceScope,
-		input?: { conversationId?: string | null; after?: number; limit?: number },
-	): Promise<WireEvent[]>;
-	readLedger(
-		scope: WorkspaceScope,
-		conversationId: string,
-		input?: { before?: number | null; limit?: number },
-	): Promise<WireEvent[]>;
-	listConversations(scope: WorkspaceScope): Promise<ConversationSummary[]>;
-	listPersonSchedules(
-		scope: WorkspaceScope,
-		userId: string,
-	): Promise<
-		Array<{
-			id: string;
-			kind: "reminder" | "task";
-			text: string;
-			nextRunAt: string;
-		}>
-	>;
-	cancelPersonSchedule(
-		scope: WorkspaceScope,
-		userId: string,
-		id: string,
-	): Promise<{ removed: boolean }>;
-	hasConversation(
-		scope: WorkspaceScope,
-		conversationId: string,
-	): Promise<boolean>;
-	recordPersonChats(
-		owner: PersonChatsOwner,
-		snapshot: PersonChatsSnapshot,
-	): Promise<boolean>;
-	personChatSequence(
-		owner: PersonChatsOwner,
-		workspaceId: string,
-	): Promise<number>;
-	rebuildPersonChats(
-		scope: WorkspaceScope,
-		previousUserIds?: string[],
-	): Promise<void>;
-	listPersonChats(
-		owner: PersonChatsOwner,
-		limit?: number,
-	): Promise<PersonChat[]>;
-	forgetPersonChatWorkspace(
-		owner: PersonChatsOwner,
-		workspaceId: string,
-	): Promise<void>;
-	conversationRedirect(
-		scope: WorkspaceScope,
-		id: string,
-	): Promise<ConversationAddress | null>;
-	moveConversation(
-		scope: WorkspaceScope,
-		id: string,
-		targetWorkspaceId: string,
-	): Promise<ConversationMoveResult>;
-	conversationImportCursor(
-		scope: WorkspaceScope,
-		transfer: ConversationTransfer,
-		table: ConversationTransferTable,
-	): Promise<number>;
-	importConversationPage(
-		scope: WorkspaceScope,
-		transfer: ConversationTransfer,
-		table: ConversationTransferTable,
-		after: number,
-		rows: ConversationTransferRow[],
-	): Promise<number>;
-	finishConversationImport(
-		scope: WorkspaceScope,
-		transfer: ConversationTransfer,
-		metadata: ConversationMetadata,
-		compaction?: string,
-	): Promise<void>;
-	listConversationTurnIds(
-		scope: WorkspaceScope,
-		conversationId: string,
-	): Promise<string[]>;
-	readTurn(
-		scope: WorkspaceScope,
-		turnId: string,
-	): Promise<ReturnType<WorkspaceDO["readTurn"]>>;
-	awaitTurn(
-		scope: WorkspaceScope,
-		turnId: string,
-		timeoutMs: number,
-	): Promise<{
-		status: TurnStatus;
-		conversationId: string;
-		text?: string;
-		error?: string;
-	}>;
-	exportChangeRecords(
-		scope: WorkspaceScope,
-		query: OsWorkspaceChangeRecordsQuery,
-	): Promise<OsWorkspaceChangeRecordsExport>;
-	exportMemory(
-		scope: WorkspaceScope,
-	): Promise<{ bundle: string; keys: number; revisions: number }>;
-	readChangeRecords(
-		scope: WorkspaceScope,
-		query?: ChangeRecordQuery,
-	): Promise<ChangeRecord[]>;
-	readFileActionUndo(
-		scope: WorkspaceScope,
-		approvalId: string,
-	): Promise<WorkspaceFileUndo | undefined>;
-
-	readMessages(
-		scope: WorkspaceScope,
-		conversationId: string,
-		limit?: number,
-	): Promise<Message[]>;
-	decideApproval(
-		scope: WorkspaceScope,
-		input: {
-			approvalId: string;
-			decision: "approve" | "deny";
-			by: string;
-			note?: string;
-			likeThis?: boolean;
-		},
-	): Promise<ApprovalResult>;
-	setApprovalMode(
-		scope: WorkspaceScope,
-		input: { conversationId: string; userId: string; mode: ApprovalMode },
-	): Promise<{ mode: ApprovalMode; highest: ApprovalMode }>;
-	decideApprovals(
-		scope: WorkspaceScope,
-		input: {
-			approvalIds: string[];
-			decision: "approve" | "deny";
-			by: string;
-			note?: string;
-		},
-	): Promise<ApprovalResult[]>;
-	describe(scope: WorkspaceScope): Promise<{
-		organizationId: string;
-		workspaceId: string;
-		createdAt: string;
-		migrations: string[];
-	}>;
-	fetch(request: Request): Promise<Response>;
 }
 
 /** Everything a turn needs from the host, whichever object runs it. */

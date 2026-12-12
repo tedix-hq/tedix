@@ -2,7 +2,7 @@ import {
 	durableObjectIdFromString,
 	durableObjectNamespace,
 } from "@tedix/worker-kit/durable-objects";
-import type { WorkspaceRpc } from "./do";
+import type { WorkspaceRpc } from "./workspace-rpc";
 import type { WorkspaceEnv } from "./env";
 import { WORKSPACE_SCHEMA_VERSION } from "./workspace-schema";
 

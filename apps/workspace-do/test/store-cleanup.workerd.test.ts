@@ -1,7 +1,7 @@
 import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { tenantStoreStub } from "@tedix/db/tenant-store/router";
 import { expect, test } from "vite-plus/test";
-import type { WorkspaceRpc } from "../src/do";
+import type { WorkspaceRpc } from "../src/workspace-rpc";
 import type { WorkspaceEnv } from "../src/env";
 import { sweepWorkspaceSchemaVersions } from "../src/schema-sweep";
 import {

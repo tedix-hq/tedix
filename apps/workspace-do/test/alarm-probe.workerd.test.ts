@@ -2,7 +2,7 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, test } from "vite-plus/test";
 import { tenantStoreStub } from "@tedix/db/tenant-store/router";
 import type { WorkspaceEnv, WorkspaceScope } from "../src/env";
-import type { WorkspaceRpc } from "../src/do";
+import type { WorkspaceRpc } from "../src/workspace-rpc";
 
 const scope: WorkspaceScope = {
 	organizationId: "org_test",
