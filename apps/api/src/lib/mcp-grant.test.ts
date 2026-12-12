@@ -4,6 +4,7 @@ import {
 } from "@tedix/api-contract/schemas/mcp-grant";
 import { MCP_GRANULAR_CAPABILITY_SCOPES } from "@tedix/api-contract/schemas/mcp-capability-scopes";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { forgetHumanMcpProviderFacts } from "./mcp-grant";
 
 const mocks = vi.hoisted(() => ({
 	setAttribute: vi.fn(),
@@ -157,8 +158,8 @@ vi.mock("@tedix/auth/client", () => ({
 }));
 
 // Cases change provider answers between calls; each starts with no kept facts.
-beforeEach(async () => {
-	(await import("./mcp-grant")).forgetHumanMcpProviderFacts();
+beforeEach(() => {
+	forgetHumanMcpProviderFacts();
 });
 
 const orgIds = [
@@ -275,7 +276,7 @@ describe("verifyHumanMcpGrant", () => {
 	});
 
 	it("verifies a Minimal profile/email grant without granting operational scopes", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		mocks.loadDescopeMcpServer.mockResolvedValue({
 			id: input.mcpServerId,
 			type: "mcp",
@@ -315,7 +316,7 @@ describe("verifyHumanMcpGrant", () => {
 	it.each([undefined, { slug: "" }])(
 		"does not stage a multi-org selection with an unusable gateway %j",
 		async (gateway) => {
-			const { stageHumanMcpConsent } = await import("./mcp-grant");
+			const { stageHumanMcpConsent } = await import("./human-mcp-consent");
 			const gateways = new Map([[orgIds[0], { slug: "org-one-unified" }]]);
 			if (gateway) gateways.set(orgIds[1]!, gateway);
 			mocks.getOrganizationAggregatorGateways.mockResolvedValue(gateways);
@@ -379,7 +380,7 @@ describe("verifyHumanMcpGrant", () => {
 				},
 			],
 		});
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		const request = {
 			...input,
 			clientId,
@@ -462,7 +463,7 @@ describe("verifyHumanMcpGrant", () => {
 
 		it("denies a first token with no approved scope overlap", async () => {
 			stage(["mcp:work.read"]);
-			const { verifyHumanMcpGrant } = await import("./mcp-grant");
+			const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 			expect(
 				await verifyHumanMcpGrant({} as never, env, {
 					...request,
@@ -493,7 +494,7 @@ describe("verifyHumanMcpGrant", () => {
 					userTenants: tenantIds.map((tenantId) => ({ tenantId })),
 				},
 			});
-			const { verifyHumanMcpGrant } = await import("./mcp-grant");
+			const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 			const { supportsConsentScopeCeiling: _support, ...oldRequest } = request;
 			expect(
 				await verifyHumanMcpGrant({} as never, env, oldRequest),
@@ -550,7 +551,7 @@ describe("verifyHumanMcpGrant", () => {
 						return true;
 					},
 				);
-			const { verifyHumanMcpGrant } = await import("./mcp-grant");
+			const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 			expect(
 				await verifyHumanMcpGrant({} as never, env, request),
 			).toMatchObject({ allowed: false });
@@ -567,7 +568,7 @@ describe("verifyHumanMcpGrant", () => {
 					data: { userTenants: tenantIds.map((tenantId) => ({ tenantId })) },
 				};
 			});
-			const { verifyHumanMcpGrant } = await import("./mcp-grant");
+			const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 			expect(
 				await verifyHumanMcpGrant({} as never, env, request),
 			).toMatchObject({ allowed: false, reason: "consent_obsolete" });
@@ -591,7 +592,7 @@ describe("verifyHumanMcpGrant", () => {
 					.mockResolvedValueOnce(selection)
 					.mockResolvedValue(null);
 			}
-			const { verifyHumanMcpGrant } = await import("./mcp-grant");
+			const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 			expect(
 				await verifyHumanMcpGrant({} as never, env, {
 					...input,
@@ -615,7 +616,7 @@ describe("verifyHumanMcpGrant", () => {
 
 	it("fails closed when the active ceiling cannot be read", async () => {
 		mocks.getMcpConsentGrant.mockRejectedValue(new Error("ledger unavailable"));
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		expect(
 			await verifyHumanMcpGrant({} as never, env, {
 				...input,
@@ -626,7 +627,7 @@ describe("verifyHumanMcpGrant", () => {
 	});
 
 	it("refuses a new consent that selects a cancelled or retired organization", async () => {
-		const { stageHumanMcpConsent } = await import("./mcp-grant");
+		const { stageHumanMcpConsent } = await import("./human-mcp-consent");
 		const stage = {
 			resourceUrl: input.resourceUrl,
 			clientId: input.clientId,
@@ -662,7 +663,7 @@ describe("verifyHumanMcpGrant", () => {
 	});
 
 	it("ends access on the next request after a Tedix revoke or switch-off despite kept facts", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		expect((await verifyHumanMcpGrant({} as never, env, input)).allowed).toBe(
 			true,
 		);
@@ -681,7 +682,7 @@ describe("verifyHumanMcpGrant", () => {
 	});
 
 	it("ends access on the next request after membership removal despite kept facts", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		expect((await verifyHumanMcpGrant({} as never, env, input)).allowed).toBe(
 			true,
 		);
@@ -693,7 +694,7 @@ describe("verifyHumanMcpGrant", () => {
 	});
 
 	it("does not share a decision across signed revisions or scopes", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		const results = await Promise.all([
 			verifyHumanMcpGrant({} as never, env, input),
 			verifyHumanMcpGrant({} as never, env, {
@@ -714,7 +715,7 @@ describe("verifyHumanMcpGrant", () => {
 	});
 
 	it("fails closed when registration rejects during the concurrent wave", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		mocks.loadDescopeMcpServer.mockRejectedValueOnce(
 			new Error("provider unavailable"),
 		);
@@ -727,7 +728,7 @@ describe("verifyHumanMcpGrant", () => {
 	});
 
 	it("activates an exact pending token only after provider and membership checks", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		const candidate = {
 			appId: "app-1",
 			revision: input.consentRevision,
@@ -774,7 +775,7 @@ describe("verifyHumanMcpGrant", () => {
 	])(
 		"does not activate/allow a pending token after %s failure",
 		async (failure) => {
-			const { verifyHumanMcpGrant } = await import("./mcp-grant");
+			const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 			mocks.getMcpConsentSelection.mockResolvedValue({
 				revision: "old",
 				status: "active",
@@ -822,11 +823,8 @@ describe("verifyHumanMcpGrant", () => {
 				},
 			},
 		});
-		const {
-			stageHumanMcpConsent,
-			verifyHumanMcpGrant,
-			forgetHumanMcpProviderFacts,
-		} = await import("./mcp-grant");
+		const { stageHumanMcpConsent } = await import("./human-mcp-consent");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		const stage = {
 			resourceUrl: input.resourceUrl,
 			clientId: input.clientId,
@@ -872,7 +870,7 @@ describe("verifyHumanMcpGrant", () => {
 				mcpConfig: { multiOrgConsent: true, descopeResourceId: "other" },
 			},
 		});
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		expect(await verifyHumanMcpGrant({} as never, env, input)).toMatchObject({
 			allowed: false,
 		});
@@ -927,8 +925,8 @@ describe("verifyHumanMcpGrant", () => {
 					connectionsScopes: [{ name: "mcp:apps.read" }],
 				},
 			});
-			const { stageHumanMcpConsent, verifyHumanMcpGrant } =
-				await import("./mcp-grant");
+			const { stageHumanMcpConsent } = await import("./human-mcp-consent");
+			const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 			expect(
 				await stageHumanMcpConsent({} as never, env, input.descopeUserId, {
 					resourceUrl: input.resourceUrl,
@@ -948,8 +946,8 @@ describe("verifyHumanMcpGrant", () => {
 		mocks.loadDescopeMcpServer.mockRejectedValue(
 			new Error("Provider resource unavailable"),
 		);
-		const { stageHumanMcpConsent, verifyHumanMcpGrant } =
-			await import("./mcp-grant");
+		const { stageHumanMcpConsent } = await import("./human-mcp-consent");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		await expect(
 			stageHumanMcpConsent({} as never, env, input.descopeUserId, {
 				resourceUrl: input.resourceUrl,
@@ -967,7 +965,7 @@ describe("verifyHumanMcpGrant", () => {
 	});
 
 	it("returns only the two explicitly selected, active organization gateways", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		await expect(verifyHumanMcpGrant({} as never, env, input)).resolves.toEqual(
 			{
 				allowed: true,
@@ -998,8 +996,8 @@ describe("verifyHumanMcpGrant", () => {
 	});
 
 	it("checks dynamic write exceptions at consent and again for an existing grant", async () => {
-		const { stageHumanMcpConsent, verifyHumanMcpGrant } =
-			await import("./mcp-grant");
+		const { stageHumanMcpConsent } = await import("./human-mcp-consent");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		const scopes = ["mcp:apps.write"];
 		const server = await mocks.loadDescopeMcpServer();
 		server.approvedScopes.connectionsScopes.push({ name: scopes[0] });
@@ -1067,8 +1065,8 @@ describe("verifyHumanMcpGrant", () => {
 	});
 
 	it("applies each selected organization's inbound client policy at consent and on every grant check", async () => {
-		const { stageHumanMcpConsent, verifyHumanMcpGrant } =
-			await import("./mcp-grant");
+		const { stageHumanMcpConsent } = await import("./human-mcp-consent");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		const stage = {
 			resourceUrl: input.resourceUrl,
 			clientId: input.clientId,
@@ -1180,7 +1178,7 @@ describe("verifyHumanMcpGrant", () => {
 				resourceUrl: input.resourceUrl,
 			},
 		]);
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		await expect(
 			verifyHumanMcpGrant({} as never, env, input),
 		).resolves.toMatchObject({
@@ -1205,7 +1203,7 @@ describe("verifyHumanMcpGrant", () => {
 				},
 			],
 		});
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		await expect(
 			verifyHumanMcpGrant({} as never, env, input),
 		).resolves.toMatchObject({ allowed: false, reason: "selection_mismatch" });
@@ -1213,7 +1211,7 @@ describe("verifyHumanMcpGrant", () => {
 
 	it("rejects the same unexpired token after its consent is revoked", async () => {
 		mocks.searchConsents.mockResolvedValue({ ok: true, data: [] });
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		await expect(verifyHumanMcpGrant({} as never, env, input)).resolves.toEqual(
 			{
 				allowed: false,
@@ -1231,7 +1229,7 @@ describe("verifyHumanMcpGrant", () => {
 			selectedTenantIds: [tenantIds[0]],
 			approvedScopes: input.tokenScopes,
 		});
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		await expect(verifyHumanMcpGrant({} as never, env, input)).resolves.toEqual(
 			{
 				allowed: false,
@@ -1285,8 +1283,7 @@ describe("verifyHumanMcpGrant", () => {
 			supportsConsentScopeCeiling: true,
 			inheritExistingGrant: true,
 		});
-		const { verifyHumanMcpGrant, forgetHumanMcpProviderFacts } =
-			await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		const allowed = await verifyHumanMcpGrant({} as never, env, resignIn);
 		expect(VerifyHumanMcpGrantResultSchema.parse(allowed)).toMatchObject({
 			allowed: true,
@@ -1372,7 +1369,7 @@ describe("verifyHumanMcpGrant", () => {
 	it.each(["invited", "pending", "inactive"])(
 		"does not stage consent for a %s member, even with provider tenant membership",
 		async (status) => {
-			const { stageHumanMcpConsent } = await import("./mcp-grant");
+			const { stageHumanMcpConsent } = await import("./human-mcp-consent");
 			mocks.getMemberByUserId.mockResolvedValue({ status });
 			await expect(
 				stageHumanMcpConsent({} as never, env, input.descopeUserId, {
@@ -1389,7 +1386,7 @@ describe("verifyHumanMcpGrant", () => {
 
 	it("stages only a verified client's exact member organizations and scopes, then revokes them", async () => {
 		const { stageHumanMcpConsent, revokeHumanMcpConsent } =
-			await import("./mcp-grant");
+			await import("./human-mcp-consent");
 		const revision = await stageHumanMcpConsent(
 			{} as never,
 			env,
@@ -1445,8 +1442,8 @@ describe("verifyHumanMcpGrant", () => {
 	});
 
 	it("stages without deleting provider consent or replacing active access", async () => {
-		const { stageHumanMcpConsent, verifyHumanMcpGrant } =
-			await import("./mcp-grant");
+		const { stageHumanMcpConsent } = await import("./human-mcp-consent");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		const revision = await stageHumanMcpConsent(
 			{} as never,
 			env,
@@ -1469,7 +1466,7 @@ describe("verifyHumanMcpGrant", () => {
 
 	it("does not stage an inbound app absent from the resource's verified client inventory", async () => {
 		mocks.searchDescopeMcpServerClients.mockResolvedValue([]);
-		const { stageHumanMcpConsent } = await import("./mcp-grant");
+		const { stageHumanMcpConsent } = await import("./human-mcp-consent");
 		await expect(
 			stageHumanMcpConsent({} as never, env, input.descopeUserId, {
 				clientId: "TPAunregistered",
@@ -1482,7 +1479,7 @@ describe("verifyHumanMcpGrant", () => {
 	});
 
 	it("does not stage for forged membership", async () => {
-		const { stageHumanMcpConsent } = await import("./mcp-grant");
+		const { stageHumanMcpConsent } = await import("./human-mcp-consent");
 		expect(
 			await stageHumanMcpConsent({} as never, env, input.descopeUserId, {
 				clientId: input.clientId,
@@ -1496,7 +1493,7 @@ describe("verifyHumanMcpGrant", () => {
 	});
 
 	it("rejects a selected tenant lost from Descope or D1 membership", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		mocks.loadByUserId.mockResolvedValue({
 			ok: true,
 			data: { userTenants: [{ tenantId: tenantIds[0] }] },
@@ -1523,7 +1520,7 @@ describe("verifyHumanMcpGrant", () => {
 	});
 
 	it("rejects scope expansion and provider failure", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		await expect(
 			verifyHumanMcpGrant({} as never, env, {
 				...input,
@@ -1577,7 +1574,8 @@ describe("human authorization management", () => {
 	])(
 		"does not label a disabled grant from mismatched registration %j",
 		async (mismatch) => {
-			const { listHumanMcpAuthorizations } = await import("./mcp-grant");
+			const { listHumanMcpAuthorizations } =
+				await import("./human-mcp-sign-ins");
 			mocks.listMcpConsentSelections.mockResolvedValue([
 				{
 					...row,
@@ -1608,7 +1606,8 @@ describe("human authorization management", () => {
 		},
 	);
 	it("disables owned revision without client registration, releasing unused provider consent", async () => {
-		const { disableHumanMcpAuthorization } = await import("./mcp-grant");
+		const { disableHumanMcpAuthorization } =
+			await import("./human-mcp-sign-ins");
 		mocks.disableMcpConsentSelection.mockResolvedValue({
 			...row,
 			revision: "next",
@@ -1733,8 +1732,8 @@ describe("explicit human platform administration", () => {
 					})),
 				},
 			});
-			const { stageHumanMcpConsent, verifyHumanMcpGrant } =
-				await import("./mcp-grant");
+			const { stageHumanMcpConsent } = await import("./human-mcp-consent");
+			const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 			await expect(
 				stageHumanMcpConsent({} as never, env, input.descopeUserId, {
 					clientId: input.clientId,
@@ -1760,8 +1759,8 @@ describe("explicit human platform administration", () => {
 				userTenants: [{ tenantId: tenantIds[0] }],
 			},
 		});
-		const { stageHumanMcpConsent, verifyHumanMcpGrant } =
-			await import("./mcp-grant");
+		const { stageHumanMcpConsent } = await import("./human-mcp-consent");
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		await expect(
 			stageHumanMcpConsent({} as never, env, input.descopeUserId, {
 				clientId: input.clientId,

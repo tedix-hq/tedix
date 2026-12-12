@@ -25,10 +25,12 @@ import {
 	revokeHumanMcpConsentContract,
 } from "./organizations-mcp-authorizations";
 const revision = "00000000-0000-4000-8000-000000000099";
-vi.mock("../../lib/mcp-grant", () => ({
+vi.mock("../../lib/human-mcp-sign-ins", () => ({
 	disableHumanMcpAuthorization: vi.fn(
 		async () => "00000000-0000-4000-8000-000000000099",
 	),
+}));
+vi.mock("../../lib/human-mcp-consent", () => ({
 	stageHumanMcpConsent: vi.fn(
 		async () => "00000000-0000-4000-8000-000000000099",
 	),

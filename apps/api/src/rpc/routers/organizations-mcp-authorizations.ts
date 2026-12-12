@@ -25,13 +25,15 @@ import {
 	disableHumanMcpAuthorization,
 	listHumanMcpSignIns,
 	listOrganizationMcpSignIns,
-	revokeHumanMcpConsent,
 	revokeHumanMcpSignIn,
 	revokeOrganizationMcpSignIn,
+} from "../../lib/human-mcp-sign-ins";
+import {
+	revokeHumanMcpConsent,
 	stageHumanMcpConsent,
 	getHumanMcpConsentOptions,
-	verifyHumanMcpGrant,
-} from "../../lib/mcp-grant";
+} from "../../lib/human-mcp-consent";
+import { verifyHumanMcpGrant } from "../../lib/human-mcp-grant-verify";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { createError, ErrorCodes } from "../orpc";
 import { withServiceAuth } from "../orpc-forwarded-identity";

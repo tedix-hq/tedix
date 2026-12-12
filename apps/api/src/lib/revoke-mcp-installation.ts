@@ -7,10 +7,8 @@ import {
 	getMcpConsentResource,
 	revokeMcpConsentGrant,
 } from "@tedix/db/queries/mcp-consent";
-import {
-	forgetHumanMcpProviderFacts,
-	releaseUnusedProviderConsent,
-} from "./mcp-grant";
+import { forgetHumanMcpProviderFacts } from "./mcp-grant";
+import { releaseUnusedProviderConsent } from "./human-mcp-consent";
 
 export async function revokeMcpInstallation(
 	db: DbClient,
