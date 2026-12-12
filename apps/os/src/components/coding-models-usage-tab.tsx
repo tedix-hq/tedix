@@ -1,0 +1,273 @@
+import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-policy";
+import { useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
+import { Input } from "@/components/kumo/input";
+import { Meter } from "@/components/kumo/meter";
+import { Surface } from "@/components/kumo/surface";
+import { Text } from "@/components/kumo/text";
+import { formatCount, formatUsd } from "@/lib/format";
+import { absoluteTime } from "@/lib/time";
+import { type ProviderSummary } from "@/lib/runner-policy";
+import {
+	hasOwnCredential,
+	type ProviderSpend,
+	type QueryState,
+} from "./coding-models-shared";
+
+export function SpendBar({
+	costUsd,
+	limitUsd,
+}: {
+	costUsd: number;
+	limitUsd: number;
+}) {
+	return (
+		<Meter
+			className="w-full max-w-72"
+			label={`${formatUsd(costUsd)} of ${formatUsd(limitUsd)} this month`}
+			value={Math.min(costUsd, limitUsd)}
+			max={limitUsd}
+			indicatorClassName={costUsd >= limitUsd ? "bg-kumo-danger" : undefined}
+		/>
+	);
+}
+
+function DailySpendChart({ daily }: { daily: ProviderSpend["daily"] }) {
+	const max = Math.max(...daily.map((d) => d.costUsd), 0.000001);
+	return (
+		<div className="grid gap-1">
+			<Text role="caption" tone="secondary">
+				Spend per day (UTC)
+			</Text>
+			<div
+				className="flex h-24 items-end gap-0.5"
+				role="img"
+				aria-label={`Daily spend this month: ${daily
+					.map((d) => `${d.day} ${formatUsd(d.costUsd)}`)
+					.join(", ")}`}
+			>
+				{daily.map((d) => (
+					<div
+						key={d.day}
+						title={`${d.day}: ${formatUsd(d.costUsd)}, ${d.calls} calls`}
+						className="min-w-1 flex-1 rounded-t bg-kumo-brand"
+						style={{ height: `${Math.max((d.costUsd / max) * 100, 2)}%` }}
+					/>
+				))}
+			</div>
+			<div className="flex justify-between text-xs text-kumo-subtle">
+				<span>{daily[0]?.day}</span>
+				<span>{daily[daily.length - 1]?.day}</span>
+			</div>
+		</div>
+	);
+}
+
+export function UsageTab({
+	provider,
+	live,
+	spend,
+	spendState,
+}: {
+	provider: RunnerProvider;
+	live: ProviderSummary | undefined;
+	spend: ProviderSpend | undefined;
+	spendState: QueryState;
+}) {
+	if (hasOwnCredential(provider)) {
+		if (spendState.isPending)
+			return (
+				<Text role="caption" tone="secondary" aria-busy="true">
+					Loading this month's usage…
+				</Text>
+			);
+		if (spendState.isError)
+			return (
+				<Alert variant="destructive">
+					<AlertTitle>Usage could not be loaded</AlertTitle>
+					<AlertDescription>Try again in a moment.</AlertDescription>
+				</Alert>
+			);
+		const limit = provider.monthlySpendLimitUsd;
+		return (
+			<div className="grid gap-4">
+				<div className="grid grid-cols-2 gap-3">
+					<Surface className="grid gap-1 p-3">
+						<Text role="caption" tone="secondary">
+							Spend this month
+						</Text>
+						<Text role="metric">{formatUsd(spend?.costUsd ?? 0)}</Text>
+					</Surface>
+					<Surface className="grid gap-1 p-3">
+						<Text role="caption" tone="secondary">
+							Calls this month
+						</Text>
+						<Text role="metric">{spend?.calls ?? 0}</Text>
+					</Surface>
+				</div>
+				{limit !== undefined ? (
+					<SpendBar costUsd={spend?.costUsd ?? 0} limitUsd={limit} />
+				) : (
+					<Text role="caption" tone="secondary">
+						No spend limit. Set one from the menu.
+					</Text>
+				)}
+				{spend && spend.daily.length > 0 && (
+					<DailySpendChart daily={spend.daily} />
+				)}
+				{spend && spend.models.length > 0 && (
+					<table className="w-full text-left text-sm">
+						<thead>
+							<tr className="text-kumo-subtle">
+								<th className="py-1 font-medium">Model</th>
+								<th className="py-1 text-right font-medium">Tokens</th>
+								<th className="py-1 text-right font-medium">Calls</th>
+								<th className="py-1 text-right font-medium">Cost</th>
+							</tr>
+						</thead>
+						<tbody>
+							{spend.models.map((m) => (
+								<tr key={m.model} className="border-t border-kumo-hairline">
+									<td className="py-1 break-all">{m.model}</td>
+									<td className="py-1 text-right tabular-nums">
+										{formatCount(m.tokens)}
+									</td>
+									<td className="py-1 text-right tabular-nums">{m.calls}</td>
+									<td className="py-1 text-right tabular-nums">
+										{formatUsd(m.costUsd)}
+									</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				)}
+				<Text role="caption" tone="secondary">
+					{spend
+						? provider.gateway
+							? "Estimated from calls Tedix sent through this gateway."
+							: "Estimated from priced calls; updates about every 15 minutes."
+						: "No calls recorded yet this month. Usage shows here once chat or coding routes through this provider."}
+				</Text>
+			</div>
+		);
+	}
+	if (provider.kind === "subscription" && live?.allowanceLeftPercent != null)
+		return (
+			<div className="grid gap-2">
+				<Meter
+					className="max-w-72"
+					label="Allowance left"
+					value={live.allowanceLeftPercent}
+					max={100}
+				/>
+				{live.resetsAt && (
+					<Text role="caption" tone="secondary">
+						Resets {absoluteTime(live.resetsAt)}.
+					</Text>
+				)}
+			</div>
+		);
+	return (
+		<Text role="caption" tone="secondary">
+			{provider.kind === "tedix_included"
+				? "Billed to your Tedix credits. See Usage in the sidebar for totals."
+				: provider.kind === "subscription"
+					? "Your plan's allowance shows here once a runner reports it."
+					: "Runs on your own machines; Tedix does not bill or count these calls."}
+		</Text>
+	);
+}
+
+export function SpendLimitDialog({
+	open,
+	onOpenChange,
+	provider,
+	busy,
+	onSave,
+}: {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	provider: RunnerProvider | undefined;
+	busy: boolean;
+	onSave: (limitUsd: number | null) => void;
+}) {
+	const saved = provider?.monthlySpendLimitUsd;
+	const [limit, setLimit] = useState("");
+	const parsed = limit.trim() === "" ? null : Number(limit);
+	const valid = parsed === null || (Number.isFinite(parsed) && parsed > 0);
+	return (
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (next) setLimit(saved === undefined ? "" : String(saved));
+				onOpenChange(next);
+			}}
+		>
+			<DialogContent size="sm" showCloseButton>
+				<DialogHeader>
+					<DialogTitle>
+						Spend limit for {provider?.name ?? "provider"}
+					</DialogTitle>
+					<DialogDescription>
+						Tedix stops sending calls here once this month's spend reaches the
+						limit. Leave it empty for no limit.
+					</DialogDescription>
+				</DialogHeader>
+				<form
+					className="grid gap-4"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (valid) onSave(parsed);
+					}}
+				>
+					<label className="grid gap-1.5">
+						<Text role="label" weight="medium">
+							US dollars a month
+						</Text>
+						<Input
+							size="sm"
+							inputMode="decimal"
+							autoFocus
+							placeholder="No spend limit"
+							value={limit}
+							onChange={(event) => setLimit(event.target.value)}
+						/>
+						{!valid && (
+							<Text role="caption" tone="error">
+								Enter an amount above zero, or leave it empty.
+							</Text>
+						)}
+					</label>
+					<DialogFooter>
+						<Button
+							type="button"
+							size="sm"
+							variant="ghost"
+							onClick={() => onOpenChange(false)}
+						>
+							Cancel
+						</Button>
+						<Button
+							type="submit"
+							size="sm"
+							disabled={busy || !valid || (parsed ?? undefined) === saved}
+						>
+							{parsed === null && saved !== undefined
+								? "Remove limit"
+								: "Save limit"}
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
+	);
+}
