@@ -741,12 +741,9 @@ export async function prefetchSkillDetailRoute(
 	skillId: string,
 ) {
 	const validatedSkillId = requireUuidRouteParam(skillId);
-	const detail = await withFirstPaintDeadline(
+	await withFirstPaintDeadline(
 		queryClient.ensureQueryData(skillDetailQueryOptions(validatedSkillId)),
 	);
-	// A slow read stays in the cache for the detail component to observe. Only
-	// an already-settled empty response proves that the skill is missing.
-	if (detail && !detail.entry) throw notFound();
 	return { skillId: validatedSkillId };
 }
 

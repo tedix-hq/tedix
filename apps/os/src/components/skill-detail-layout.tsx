@@ -1,12 +1,10 @@
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { DetailUnavailable } from "@/components/detail-unavailable";
-import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
 import {
 	Archive,
 	ArrowCounterClockwise,
 	Copy,
-	DotsThree,
 	FolderOpen,
 	Play,
 	Power,
@@ -44,27 +42,19 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/components/kumo/dropdown-menu";
+import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import { Empty } from "@/components/kumo/empty";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { jsonTextSchema } from "@/components/kumo/forms/json-text-schema";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
+import { PageBack } from "@/components/kumo/page";
 import {
-	Page,
-	PageActions,
-	PageBack,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageMeta,
-	PageTitle,
-} from "@/components/kumo/page";
+	DetailFact,
+	DetailFacts,
+	DetailLayout,
+} from "@/components/kumo/page-shell";
 import { SelectItem } from "@/components/kumo/select";
 import { KumoTabs } from "@/components/kumo/tabs";
 import type { SkillRunSummary } from "@tedix/api-contract/contracts/cognitive";
@@ -72,7 +62,7 @@ import { RunAgainContext } from "@/components/skill-runs-page";
 import { SkillDuplicateDialog } from "@/components/skill-duplicate-dialog";
 import { useSkillsWebMcpTools } from "@/components/skills-webmcp-tools";
 import { osApi } from "@/lib/api";
-import { errorMessage } from "@/lib/orpc-error";
+import { errorMessage, isNotFoundError } from "@/lib/orpc-error";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
 	osQueryKeys,
@@ -115,6 +105,14 @@ const SKILL_TABS = [
 	{ value: "settings", label: "Settings" },
 	{ value: "source", label: "Files" },
 ] as const;
+
+const skillBack = (
+	<PageBack render={<Link to="/skills" />}>All skills</PageBack>
+);
+
+export function SkillDetailPending() {
+	return <DetailLayout back={skillBack} isPending />;
+}
 
 export function SkillDetailLayout() {
 	const { skillId } = useParams({ from: "/_session/_tenant/skills/$skillId" });
@@ -216,6 +214,10 @@ export function SkillDetailLayout() {
 			"paramsText",
 			JSON.stringify(run.params ?? {}, null, 2),
 		);
+		setTestRun(false);
+		setDialogOpen(true);
+	};
+	const openRun = () => {
 		setTestRun(false);
 		setDialogOpen(true);
 	};
@@ -330,8 +332,8 @@ export function SkillDetailLayout() {
 	});
 
 	// A flow draft can ask the owners to keep it; the request lands in their Inbox.
-	const isFlowDraft =
-		isDraft && Boolean(skill?.tags?.includes("flow-ephemeral"));
+	const canAskToKeep =
+		canRun && isDraft && Boolean(skill?.tags?.includes("flow-ephemeral"));
 	const askToKeep = useMutation({
 		mutationFn: () => osApi.skills.requestDraftPromotion({ skillId }),
 	});
@@ -353,244 +355,168 @@ export function SkillDetailLayout() {
 		(turnBackOn.error as { data?: { rule?: string } } | null)?.data?.rule ===
 		"pace_layer_requires_eval";
 
-	if (!skill)
+	if (!skill) {
+		if (detail.isPending) return <SkillDetailPending />;
 		return (
-			<Page width="lg">
-				<PageBack render={<Link to="/skills" />}>All skills</PageBack>
-				{detail.isPending ? (
-					<ListSkeleton rows={6} />
-				) : (
-					<DetailUnavailable
-						resource="Skill"
-						error={detail.error}
-						onRetry={() => detail.refetch()}
-						retrying={detail.isFetching}
-					/>
-				)}
-			</Page>
+			<DetailLayout
+				back={skillBack}
+				error={
+					detail.error == null || isNotFoundError(detail.error) ? (
+						<Empty
+							title="Skill not found"
+							description="Open All skills to find another skill."
+							contents={
+								<Button render={<Link to="/skills" />}>Open All skills</Button>
+							}
+						/>
+					) : (
+						<DetailUnavailable
+							resource="Skill"
+							error={detail.error}
+							onRetry={() => detail.refetch()}
+							retrying={detail.isFetching}
+						/>
+					)
+				}
+			/>
 		);
+	}
+
+	const testLeads = canTest && !turnOnLeads;
+	const turnOnIsPrimary = canTurnBackOn && turnOnLeads;
+	const askIsPrimary = canAskToKeep && !canTurnBackOn;
+	const runIsSecondary =
+		executable && (canTurnBackOn || canAskToKeep || canRestore);
+	const hasMenu = canRun || canTurnOff || canArchive || runIsSecondary;
+
+	let primaryAction;
+	if (testLeads) {
+		primaryAction = <Button onClick={openTest}>Test run</Button>;
+	} else if (turnOnIsPrimary) {
+		primaryAction = (
+			<Button
+				disabled={turnBackOn.isPending}
+				onClick={() => turnBackOn.mutate()}
+			>
+				{turnBackOn.isPending ? "Turning back on…" : "Turn back on"}
+			</Button>
+		);
+	} else if (askIsPrimary) {
+		primaryAction = (
+			<Button
+				disabled={askToKeep.isPending || askToKeep.isSuccess}
+				onClick={() => askToKeep.mutate()}
+			>
+				{askToKeep.isPending ? "Asking…" : "Ask to keep as a skill"}
+			</Button>
+		);
+	} else if (canRestore) {
+		primaryAction = (
+			<Button disabled={restore.isPending} onClick={() => restore.mutate()}>
+				<ArrowCounterClockwise size={15} />
+				{restore.isPending ? "Restoring…" : "Restore"}
+			</Button>
+		);
+	} else if (executable) {
+		primaryAction = (
+			<Button
+				disabled={!canRun}
+				title={canRun ? undefined : TEDIS_MANAGE_DENIED_REASON}
+				onClick={openRun}
+			>
+				<Play size={15} /> Run now
+			</Button>
+		);
+	}
+
 	return (
-		<Page width="lg">
-			<PageBack render={<Link to="/skills" />}>All skills</PageBack>
-			<div className="grid min-w-0 gap-4">
-				<PageHeader>
-					<PageHeading>
-						<PageTitle>{skill.title}</PageTitle>
-						<PageDescription>
-							{skill.description ?? skill.summary ?? "Reusable procedure"}
-						</PageDescription>
-						<PageMeta>
-							{status ? (
-								<li>
-									<Badge
-										variant={
-											status.tone === "success"
-												? "success"
-												: status.tone === "warning"
-													? "warning"
-													: "secondary"
-										}
-									>
-										{status.label}
-									</Badge>
-									{status.reason ? ` ${status.reason}` : ""}
-								</li>
-							) : null}
-							{skill.tediId ? <li>Owned by {owner ?? "a tedi"}</li> : null}
-							{nextRun ? (
-								<li>
-									Next run{" "}
-									<time dateTime={nextRun}>{absoluteTime(nextRun)}</time>
-								</li>
-							) : null}
-							<li>Version {skill.revision}</li>
-						</PageMeta>
-					</PageHeading>
-					{executable ||
-					canRun ||
-					canTurnBackOn ||
-					canTurnOff ||
-					canArchive ||
-					canRestore ? (
-						<PageActions>
-							{canTest ? (
-								<Button
-									variant={turnOnLeads ? "outline" : "default"}
-									onClick={openTest}
-								>
-									Test run
-								</Button>
-							) : null}
-							{canTurnBackOn ? (
-								<Button
-									variant={turnOnLeads ? "default" : "outline"}
-									disabled={turnBackOn.isPending}
-									onClick={() => turnBackOn.mutate()}
-								>
-									{turnBackOn.isPending ? "Turning back on…" : "Turn back on"}
-								</Button>
-							) : null}
-							{isFlowDraft && canRun ? (
-								<Button
-									variant="outline"
-									disabled={askToKeep.isPending || askToKeep.isSuccess}
-									onClick={() => askToKeep.mutate()}
-								>
-									{askToKeep.isPending ? "Asking…" : "Ask to keep as a skill"}
-								</Button>
-							) : null}
-							{canRestore ? (
-								<Button
-									disabled={restore.isPending}
-									onClick={() => restore.mutate()}
-								>
-									<ArrowCounterClockwise size={15} />{" "}
-									{restore.isPending ? "Restoring…" : "Restore"}
-								</Button>
-							) : null}
-							{executable ? (
-								<Button
-									disabled={!canRun}
-									title={canRun ? undefined : TEDIS_MANAGE_DENIED_REASON}
+		<DetailLayout
+			back={skillBack}
+			title={skill.title}
+			description={skill.description ?? skill.summary ?? "Reusable procedure"}
+			status={
+				status && (
+					<>
+						<Badge
+							variant={
+								status.tone === "success" || status.tone === "warning"
+									? status.tone
+									: "secondary"
+							}
+						>
+							{status.label}
+						</Badge>
+						{status.reason ? ` ${status.reason}` : ""}
+					</>
+				)
+			}
+			actions={primaryAction}
+			menuLabel="More skill actions"
+			menu={
+				hasMenu ? (
+					<>
+						{canTest && !testLeads ? (
+							<DropdownMenuItem onClick={openTest}>Test run</DropdownMenuItem>
+						) : null}
+						{canTurnBackOn && !turnOnIsPrimary ? (
+							<DropdownMenuItem
+								disabled={turnBackOn.isPending}
+								onClick={() => turnBackOn.mutate()}
+							>
+								{turnBackOn.isPending ? "Turning back on…" : "Turn back on"}
+							</DropdownMenuItem>
+						) : null}
+						{canAskToKeep && !askIsPrimary ? (
+							<DropdownMenuItem
+								disabled={askToKeep.isPending || askToKeep.isSuccess}
+								onClick={() => askToKeep.mutate()}
+							>
+								{askToKeep.isPending ? "Asking…" : "Ask to keep as a skill"}
+							</DropdownMenuItem>
+						) : null}
+						{runIsSecondary ? (
+							<DropdownMenuItem disabled={!canRun} onClick={openRun}>
+								<Play size={15} /> Run now
+							</DropdownMenuItem>
+						) : null}
+						{canRun ? (
+							<>
+								<DropdownMenuItem
 									onClick={() => {
-										setTestRun(false);
-										setDialogOpen(true);
+										setFolderDraft(skill.folderPath ?? "");
+										setFolderDialogOpen(true);
 									}}
 								>
-									<Play size={15} /> Run now
-								</Button>
-							) : null}
-							{canRun || canTurnOff || canArchive ? (
-								<DropdownMenu>
-									<DropdownMenuTrigger
-										render={
-											<Button
-												variant="outline"
-												size="icon"
-												aria-label="More skill actions"
-											/>
-										}
-									>
-										<DotsThree size={18} weight="bold" />
-									</DropdownMenuTrigger>
-									<DropdownMenuContent align="end">
-										{canRun ? (
-											<DropdownMenuItem
-												onClick={() => {
-													setFolderDraft(skill.folderPath ?? "");
-													setFolderDialogOpen(true);
-												}}
-											>
-												<FolderOpen size={14} /> Move to folder
-											</DropdownMenuItem>
-										) : null}
-										{canRun ? (
-											<DropdownMenuItem onClick={() => setDuplicateOpen(true)}>
-												<Copy size={14} /> Duplicate skill
-											</DropdownMenuItem>
-										) : null}
-										{canTurnOff ? (
-											<DropdownMenuItem
-												variant="danger"
-												onClick={() => setTurnOffOpen(true)}
-											>
-												<Power size={14} /> Turn off
-											</DropdownMenuItem>
-										) : null}
-										{canArchive ? (
-											<DropdownMenuItem
-												variant="danger"
-												onClick={() => {
-													archive.reset();
-													setArchiveOpen(true);
-												}}
-											>
-												<Archive size={14} /> Archive
-											</DropdownMenuItem>
-										) : null}
-									</DropdownMenuContent>
-								</DropdownMenu>
-							) : null}
-						</PageActions>
-					) : null}
-				</PageHeader>
-				{draft ? (
-					<Alert
-						variant={draft.kind === "failed_runs" ? "warning" : "info"}
-						aria-label="Why this skill is a draft"
-					>
-						<AlertTitle>{draft.title}</AlertTitle>
-						<AlertDescription className="grid gap-2 text-pretty">
-							{draft.why.map((line) => (
-								<div key={line} className="[overflow-wrap:anywhere]">
-									{line}
-								</div>
-							))}
-							{draft.lastFailedRunId ? (
-								<div>
-									<Link
-										to="/work/runs/$runId"
-										params={{ runId: draft.lastFailedRunId }}
-									>
-										Open the failed run
-									</Link>
-								</div>
-							) : null}
-							<div>
-								<span className="font-medium">What to do next</span>
-								<ol className="m-0 mt-1 grid list-decimal gap-1 pl-5">
-									{draft.next.map((step) => (
-										<li key={step}>{step}</li>
-									))}
-								</ol>
-							</div>
-						</AlertDescription>
-					</Alert>
-				) : null}
-				{askToKeep.error ? (
-					<div role="alert">
-						<Text role="label" tone="error">
-							{errorMessage(
-								askToKeep.error,
-								"The owners could not be asked to keep this skill.",
-							)}
-						</Text>
-					</div>
-				) : null}
-				{askToKeep.data ? (
-					<Alert variant="info" aria-label="Request to keep this skill">
-						<AlertDescription>
-							{askToKeep.data.created
-								? "Asked the owners to keep this as a skill."
-								: "The owners were already asked to keep this as a skill."}{" "}
-							<Link to="/inbox">Open the Inbox</Link>
-						</AlertDescription>
-					</Alert>
-				) : null}
-				{restore.error ? (
-					<div role="alert">
-						<Text role="label" tone="error">
-							{errorMessage(restore.error, "The skill could not be restored.")}
-						</Text>
-					</div>
-				) : null}
-				{turnBackOn.error ? (
-					<div role="alert">
-						<Text role="label" tone="error">
-							{needsTest
-								? "This version hasn't passed a test run yet; run a test first, then turn it back on."
-								: errorMessage(
-										turnBackOn.error,
-										"The skill could not be turned back on.",
-									)}
-						</Text>
-						{needsTest && executable && canRun && canTurnBackOn ? (
-							<Button variant="outline" onClick={openTest}>
-								Run a test first
-							</Button>
+									<FolderOpen size={14} /> Move to folder
+								</DropdownMenuItem>
+								<DropdownMenuItem onClick={() => setDuplicateOpen(true)}>
+									<Copy size={14} /> Duplicate skill
+								</DropdownMenuItem>
+							</>
 						) : null}
-					</div>
-				) : null}
+						{canTurnOff ? (
+							<DropdownMenuItem
+								variant="danger"
+								onClick={() => setTurnOffOpen(true)}
+							>
+								<Power size={14} /> Turn off
+							</DropdownMenuItem>
+						) : null}
+						{canArchive ? (
+							<DropdownMenuItem
+								variant="danger"
+								onClick={() => {
+									archive.reset();
+									setArchiveOpen(true);
+								}}
+							>
+								<Archive size={14} /> Archive
+							</DropdownMenuItem>
+						) : null}
+					</>
+				) : undefined
+			}
+			tabs={
 				<KumoTabs
 					aria-label="Skill sections"
 					variant="underline"
@@ -611,7 +537,98 @@ export function SkillDetailLayout() {
 						),
 					}))}
 				/>
-			</div>
+			}
+			summary={
+				<DetailFacts>
+					{skill.tediId ? (
+						<DetailFact label="Owner">{owner ?? "A tedi"}</DetailFact>
+					) : null}
+					<DetailFact label="Version">{skill.revision}</DetailFact>
+					{nextRun ? (
+						<DetailFact label="Next run">
+							<time dateTime={nextRun}>{absoluteTime(nextRun)}</time>
+						</DetailFact>
+					) : null}
+				</DetailFacts>
+			}
+		>
+			{draft ? (
+				<Alert
+					variant={draft.kind === "failed_runs" ? "warning" : "info"}
+					aria-label="Why this skill is a draft"
+				>
+					<AlertTitle>{draft.title}</AlertTitle>
+					<AlertDescription className="grid gap-2 text-pretty">
+						{draft.why.map((line) => (
+							<div key={line} className="[overflow-wrap:anywhere]">
+								{line}
+							</div>
+						))}
+						{draft.lastFailedRunId ? (
+							<div>
+								<Link
+									to="/work/runs/$runId"
+									params={{ runId: draft.lastFailedRunId }}
+								>
+									Open the failed run
+								</Link>
+							</div>
+						) : null}
+						<div>
+							<span className="font-medium">What to do next</span>
+							<ol className="m-0 mt-1 grid list-decimal gap-1 pl-5">
+								{draft.next.map((step) => (
+									<li key={step}>{step}</li>
+								))}
+							</ol>
+						</div>
+					</AlertDescription>
+				</Alert>
+			) : null}
+			{askToKeep.error ? (
+				<div role="alert">
+					<Text role="label" tone="error">
+						{errorMessage(
+							askToKeep.error,
+							"The owners could not be asked to keep this skill.",
+						)}
+					</Text>
+				</div>
+			) : null}
+			{askToKeep.data ? (
+				<Alert variant="info" aria-label="Request to keep this skill">
+					<AlertDescription>
+						{askToKeep.data.created
+							? "Asked the owners to keep this as a skill."
+							: "The owners were already asked to keep this as a skill."}{" "}
+						<Link to="/inbox">Open the Inbox</Link>
+					</AlertDescription>
+				</Alert>
+			) : null}
+			{restore.error ? (
+				<div role="alert">
+					<Text role="label" tone="error">
+						{errorMessage(restore.error, "The skill could not be restored.")}
+					</Text>
+				</div>
+			) : null}
+			{turnBackOn.error ? (
+				<div role="alert">
+					<Text role="label" tone="error">
+						{needsTest
+							? "This version hasn't passed a test run yet; run a test first, then turn it back on."
+							: errorMessage(
+									turnBackOn.error,
+									"The skill could not be turned back on.",
+								)}
+					</Text>
+					{needsTest && executable && canRun && canTurnBackOn ? (
+						<Button variant="outline" onClick={openTest}>
+							Run a test first
+						</Button>
+					) : null}
+				</div>
+			) : null}
 			<RunAgainContext.Provider value={executable && canRun ? runAgain : null}>
 				<Outlet />
 			</RunAgainContext.Provider>
@@ -861,6 +878,6 @@ export function SkillDetailLayout() {
 					</form>
 				</DialogContent>
 			</Dialog>
-		</Page>
+		</DetailLayout>
 	);
 }
