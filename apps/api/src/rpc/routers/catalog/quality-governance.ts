@@ -35,6 +35,7 @@ import { publishMcpListChangedEventsSoon } from "../../../lib/mcp-subscriptions"
 import { requireCatalogOperatorAccess } from "../catalog-operator-access";
 import { runCatalogIntegrityMaintenance } from "@tedix/db/queries/catalog/maintenance-reports";
 import { syncCatalogAppFromStore } from "@tedix/db/queries/catalog/upsert-sync";
+import { getCatalogStoreListings } from "@tedix/db/queries/catalog/store-listings";
 import { syncCatalogToolsToApp } from "@tedix/db/queries/catalog/sync-tools-to-app";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { upsertConnectionProviderWithId } from "@tedix/auth/connection-providers";
@@ -114,6 +115,24 @@ export const createTenantOpenApiMcpAppProcedure =
 					input.authEncoding ?? providerCredentialProfile?.authEncoding,
 			};
 			const existingCatalog = await getCatalogAppBySlug(db, catalogSlug);
+			if (existingCatalog && !isPlatformPrincipal(context)) {
+				// The catalog is shared. A tenant reuses only an entry this flow made
+				// for its own organization, never a public or another tenant's one.
+				const tenantSource = `tenant-openapi:${orgId}:`;
+				const listings = await getCatalogStoreListings(db, existingCatalog.id);
+				if (
+					listings.length === 0 ||
+					listings.some(
+						(listing) =>
+							listing.source !== "tedi" ||
+							!listing.sourceAppId.startsWith(tenantSource),
+					)
+				)
+					throw createError(
+						ErrorCodes.CONFLICT,
+						`Catalog slug "${catalogSlug}" belongs to another catalog entry; choose a different catalogSlug`,
+					);
+			}
 			let catalogApp = existingCatalog;
 			let catalogCreated = false;
 			if (!catalogApp && !dryRun) {
