@@ -7,6 +7,7 @@ import {
 	appendRunnerPolicyRevision,
 	listRunnerPolicyRevisions,
 } from "./runner-policy";
+import { getOrgSecret } from "./organization-secrets";
 
 it("keeps runner policy revisions per organization and fences a stale edit", async () => {
 	const { db, engine, close } = await createPGliteFacade();
@@ -105,6 +106,38 @@ it("keeps runner policy revisions per organization and fences a stale edit", asy
 				([id]) => id,
 			),
 		).toEqual(shown);
+
+		await engine.exec(`
+			CREATE TABLE organization_secrets (
+				id text PRIMARY KEY, organization_id text NOT NULL, name text NOT NULL,
+				encrypted_value text NOT NULL, hint text, key_version bigint DEFAULT 1,
+				created_by text, created_at text NOT NULL, updated_at text NOT NULL,
+				UNIQUE (organization_id, name)
+			);
+		`);
+		const importGateway = (expectedRevision: number, name: string) =>
+			appendRunnerPolicyRevision(db, {
+				organizationId: "first",
+				expectedRevision,
+				updatedAt,
+				updatedBy: "first-admin",
+				policy: platformRunnerPolicy,
+				newSecrets: [{ name, encryptedValue: "ciphertext", hint: "...abcd" }],
+			});
+		expect(await importGateway(3, "GATEWAY_KEY")).toMatchObject({
+			revision: 4,
+			updatedBy: "first-admin",
+		});
+		expect(await getOrgSecret(db, "first", "GATEWAY_KEY")).toMatchObject({
+			encryptedValue: "ciphertext",
+			hint: "...abcd",
+		});
+		expect(await importGateway(3, "STALE_KEY")).toBeUndefined();
+		expect(await getOrgSecret(db, "first", "STALE_KEY")).toBeUndefined();
+		await expect(importGateway(4, "GATEWAY_KEY")).rejects.toThrow();
+		expect(await listRunnerPolicyRevisions(db, "first", 1)).toMatchObject([
+			{ revision: 4, policy: platformRunnerPolicy },
+		]);
 	} finally {
 		await close();
 	}

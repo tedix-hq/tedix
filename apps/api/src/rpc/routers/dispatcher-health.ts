@@ -8,13 +8,18 @@ import {
 	azureKeyResource,
 	effectiveProviders,
 	gatewayForModelRef,
+	gatewayProviderId,
 } from "@tedix/api-contract/utils/runner-providers";
 import {
 	getOrgSecret,
 	listOrgSecrets,
 } from "@tedix/db/queries/organization-secrets";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
+import {
+	decryptSecret,
+	encryptSecret,
+	generateSecretHint,
+} from "@tedix/db/utils/secrets-encryption";
 import { resolveGatewayHeaders } from "../../services/provider-key-admission";
 import { probeGateway } from "../../services/gateway-probe";
 import { testProviderKey as runProviderKeyTest } from "../../services/provider-key-test";
@@ -340,6 +345,79 @@ const restoreRunnerProviders = os.restoreRunnerProviders
 				providers,
 				sourceOrder: previousPolicy.sourceOrder,
 			},
+		});
+		if (!saved) throw conflict();
+		return saved;
+	});
+
+const importOpenCodeGateways = os.importOpenCodeGateways
+	.use(withAuthorization("settings:manage", "work:write"))
+	.handler(async ({ context, input }) => {
+		if (
+			context.ownerHostSessionId ||
+			context.externalAgentPrincipalId ||
+			context.externalAgentSessionId ||
+			context.externalAgentClientRecordId
+		)
+			throw baseErrorConstructors.FORBIDDEN({
+				message: "A signed-in administrator must import gateways.",
+			});
+		const { organizationId, updatedBy } = await requireOwner(context, true);
+		const masterKey = context.env.SECRETS_MASTER_KEY;
+		if (isD1CoreStore(context.env) || !masterKey)
+			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
+				message: "Gateway import is unavailable for this organization.",
+			});
+
+		const conflict = () =>
+			baseErrorConstructors.CONFLICT({
+				message:
+					"Provider settings changed. Refresh the page before importing again.",
+			});
+		const [current] = await listRunnerPolicyRevisions(
+			context.db,
+			organizationId,
+			1,
+		);
+		if ((current?.revision ?? 0) !== input.expectedRevision) throw conflict();
+		const policy = current?.policy ?? platformRunnerPolicy;
+		const providers = { ...effectiveProviders(policy) };
+		const newSecrets = [];
+		for (const { name, baseUrl, models, key } of input.gateways) {
+			const id = gatewayProviderId(name);
+			if (!id)
+				throw baseErrorConstructors.BAD_REQUEST({
+					message: "Use a provider name with letters or digits.",
+				});
+			if (Object.hasOwn(providers, id))
+				throw baseErrorConstructors.BAD_REQUEST({
+					message: "Each imported gateway needs a unique provider name.",
+				});
+			const suffix = crypto.randomUUID().replaceAll("-", "").toUpperCase();
+			const keySecretRef = `${id.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_KEY_${suffix}`;
+			providers[id] = {
+				name,
+				kind: "gateway",
+				enabled: true,
+				billing: "Your own gateway: it bills you, Tedix adds no fee",
+				gateway: { type: "openai-compatible", baseUrl, keySecretRef },
+				efforts: [],
+				models,
+			};
+			newSecrets.push({
+				name: keySecretRef,
+				encryptedValue: await encryptSecret(masterKey, organizationId, key),
+				hint: generateSecretHint(key),
+			});
+		}
+		const saved = await appendRunnerPolicyRevision(context.db, {
+			organizationId,
+			expectedRevision: input.expectedRevision,
+			policy: { ...policy, providers },
+			updatedAt: new Date().toISOString(),
+			updatedBy,
+			reason: "Imported OpenCode gateways",
+			newSecrets,
 		});
 		if (!saved) throw conflict();
 		return saved;
@@ -896,6 +974,7 @@ export const dispatcherHealthContractRouter = os.router({
 	listRunnerPolicyRevisions: policyHistory,
 	setRunnerPolicy,
 	restoreRunnerProviders,
+	importOpenCodeGateways,
 	testRunnerGateway,
 	verifySavedGateway,
 	testProviderKey,

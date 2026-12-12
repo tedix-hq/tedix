@@ -1,4 +1,4 @@
-import { and, desc, eq, lt } from "drizzle-orm";
+import { and, desc, eq, lt, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import {
 	defaultRunnerChecks,
@@ -12,6 +12,7 @@ import {
 } from "@tedix/api-contract/utils/runner-providers";
 import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
+import { organizationSecrets } from "../schema-pg/core";
 import { runnerPolicyRevisions as revisions } from "../schema-pg/runner-policy";
 
 const revisionFields = {
@@ -115,6 +116,7 @@ export async function appendRunnerPolicyRevision(
 		updatedAt,
 		updatedBy,
 		reason,
+		newSecrets,
 	}: {
 		organizationId: string;
 		expectedRevision: number;
@@ -122,6 +124,7 @@ export async function appendRunnerPolicyRevision(
 		updatedAt: string;
 		updatedBy: string;
 		reason?: string;
+		newSecrets?: { name: string; encryptedValue: string; hint: string }[];
 	},
 ) {
 	const [current] = await listRunnerPolicyRevisions(db, organizationId, 1);
@@ -129,7 +132,7 @@ export async function appendRunnerPolicyRevision(
 
 	const pg = db as unknown as PostgresJsDatabase;
 	// Both concurrent writers target the same organization and next revision.
-	const [saved] = await pg
+	const insertRevision = pg
 		.insert(revisions)
 		.values({
 			organizationId,
@@ -141,5 +144,31 @@ export async function appendRunnerPolicyRevision(
 		})
 		.onConflictDoNothing()
 		.returning(revisionFields);
+	if (newSecrets?.length) {
+		// The vault rows are written only by the winning revision, in the same statement.
+		const saved = pg
+			.$with("saved_policy", revisionFields)
+			.as(insertRevision.getSQL());
+		const keys = sql.join(
+			newSecrets.map(
+				({ name, encryptedValue, hint }) =>
+					sql`(${crypto.randomUUID()}, ${name}, ${encryptedValue}, ${hint})`,
+			),
+			sql`, `,
+		);
+		const stored = pg.$with("stored_keys", { id: organizationSecrets.id }).as(
+			sql`insert into ${organizationSecrets}
+				("id", "organization_id", "name", "encrypted_value", "hint",
+				 "created_by", "created_at", "updated_at")
+				select keys.id, ${organizationId}, keys.name, keys.encrypted_value,
+					keys.hint, ${updatedBy}, ${updatedAt}, ${updatedAt}
+				from ${saved}, (values ${keys}) as keys(id, name, encrypted_value, hint)
+				returning "id"
+			`,
+		);
+		const [revision] = await pg.with(saved, stored).select().from(saved);
+		return revision;
+	}
+	const [saved] = await insertRevision;
 	return saved;
 }

@@ -608,6 +608,19 @@ export const vaultSecretReferenceSchema = z
 		"Use a password manager reference starting with op:// or pass://; raw keys are never stored in organization policy",
 	);
 
+const modelTokenLimitsSchema = z.strictObject({
+	context: z.number().int().positive().optional(),
+	input: z.number().int().positive().optional(),
+	output: z.number().int().positive().optional(),
+});
+
+const modelTokenCostsSchema = z.strictObject({
+	input: z.number().nonnegative().optional(),
+	output: z.number().nonnegative().optional(),
+	cache_read: z.number().nonnegative().optional(),
+	cache_write: z.number().nonnegative().optional(),
+});
+
 const opencodeModelDefinitionSchema = z.strictObject({
 	id: z.string().trim().min(1).max(200).optional(),
 	name: z.string().trim().min(1).max(200).optional(),
@@ -622,21 +635,8 @@ const opencodeModelDefinitionSchema = z.strictObject({
 			output: z.array(z.string().trim().min(1).max(40)).max(16).optional(),
 		})
 		.optional(),
-	limit: z
-		.strictObject({
-			context: z.number().int().positive().optional(),
-			input: z.number().int().positive().optional(),
-			output: z.number().int().positive().optional(),
-		})
-		.optional(),
-	cost: z
-		.strictObject({
-			input: z.number().nonnegative().optional(),
-			output: z.number().nonnegative().optional(),
-			cache_read: z.number().nonnegative().optional(),
-			cache_write: z.number().nonnegative().optional(),
-		})
-		.optional(),
+	limit: modelTokenLimitsSchema.optional(),
+	cost: modelTokenCostsSchema.optional(),
 });
 
 const opencodeProviderDefinitionSchema = z.strictObject({
@@ -687,6 +687,9 @@ const providerEffortSchema = z.enum(["low", "medium", "high", "xhigh", "max"]);
 /** One model a provider offers. Models the policy does not list are still offered. */
 export const runnerProviderModelSchema = z.strictObject({
 	name: z.string().trim().min(1).max(120).optional(),
+	limit: modelTokenLimitsSchema.optional(),
+	/** Catalog prices in USD per million tokens, supplied by the organization. */
+	cost: modelTokenCostsSchema.optional(),
 	/** What this model is good at, in the line Clef reads. */
 	goodAt: z.string().trim().min(1).max(160).optional(),
 	hidden: z.boolean().optional(),
@@ -855,6 +858,34 @@ export const RunnerProviderGatewaySchema = z.discriminatedUnion("type", [
 		headerSecretRefs: gatewayHeaderSecretRefsSchema.optional(),
 	}),
 ]);
+
+export const openCodeGatewayImportSchema = z.strictObject({
+	name: z.string().trim().min(1).max(80),
+	baseUrl: httpsUrlSchema.refine((value) => {
+		const url = URL.parse(value);
+		return url && !url.username && !url.password && !url.search && !url.hash;
+	}, "Use an HTTPS address without credentials, query parameters or a fragment"),
+	models: z.record(
+		z
+			.string()
+			.min(1)
+			.max(200)
+			.regex(/^\S+$/)
+			.refine((id) => !Object.hasOwn(Object.prototype, id)),
+		runnerProviderModelSchema.pick({ name: true, limit: true, cost: true }),
+	),
+});
+
+export const importOpenCodeGatewaysInputSchema = z.strictObject({
+	expectedRevision: z.number().int().nonnegative(),
+	gateways: z
+		.array(
+			openCodeGatewayImportSchema.extend({
+				key: z.string().trim().min(1).max(10000),
+			}),
+		)
+		.min(1),
+});
 
 /**
  * One provider instance ("codex", "claudeAgent", "opencode/azure"), used by

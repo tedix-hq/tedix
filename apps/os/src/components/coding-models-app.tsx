@@ -17,6 +17,8 @@ import {
 	platformRunnerPolicy,
 	type RunnerProvider,
 	type RunnerProviderKind,
+	type RunnerProviderModel,
+	type RunnerPolicyRevision,
 	type RunnerProviders,
 } from "@tedix/api-contract/schemas/runner-policy";
 import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
@@ -130,6 +132,7 @@ import {
 	type GatewayTest,
 	ProviderGatewayDialog,
 } from "@/components/provider-gateway-dialog";
+import { ProviderOpenCodeImportDialog } from "@/components/provider-opencode-import-dialog";
 import {
 	addCustomModel,
 	addListedProviderModels,
@@ -231,6 +234,7 @@ export function CodingModelsApp() {
 		runners: mapRunnerExecutorNames(storedPolicy.runners, currentExecutorName),
 	};
 	const [message, setMessage] = useState<string | null>(null);
+	const [importing, setImporting] = useState(false);
 	const [adding, setAdding] = useState<{
 		open: boolean;
 		kind: "subscription" | "local";
@@ -269,19 +273,36 @@ export function CodingModelsApp() {
 		open: boolean;
 	}>({ id: null, open: false });
 	const [test, setTest] = useState<ProviderTestRun | null>(null);
-	const organizationId = useQuery(operationalContextQueryOptions()).data
-		?.organization?.id;
+	const context = useQuery(operationalContextQueryOptions()).data;
+	const organizationId = context?.organization?.id;
+	const canImport =
+		canEdit ||
+		(context?.authority?.authType === "user" &&
+			context.authority.role === "admin");
 	// Only owners and admins may read secret hints; others see no hint.
 	const secretsQuery = useQuery({
 		...osQuery.secrets.list.queryOptions({
 			input: { organizationId: organizationId ?? "" },
 		}),
-		enabled: canEdit && Boolean(organizationId),
+		enabled: canImport && Boolean(organizationId),
 		retry: false,
 	});
 	const spendQuery = useQuery(
 		osQuery.dispatcherHealth.getProviderKeySpend.queryOptions({ input: {} }),
 	);
+	const publishPolicy = async (saved: RunnerPolicyRevision) => {
+		setMessage(null);
+		queryClient.setQueryData(
+			osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
+			{ current: saved },
+		);
+		await queryClient.invalidateQueries({
+			queryKey: osQuery.dispatcherHealth.listRunnerPolicyRevisions.key(),
+		});
+		void queryClient.invalidateQueries({
+			queryKey: osQuery.modelCatalog.list.key(),
+		});
+	};
 
 	const removalPreview = useMutation({
 		mutationFn: async (id: string) => {
@@ -330,18 +351,8 @@ export function CodingModelsApp() {
 						.slice(0, 300),
 			}),
 		onSuccess: async (saved) => {
-			setMessage(null);
 			setAdding((state) => ({ ...state, open: false }));
-			queryClient.setQueryData(
-				osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
-				{ current: saved },
-			);
-			await queryClient.invalidateQueries({
-				queryKey: osQuery.dispatcherHealth.listRunnerPolicyRevisions.key(),
-			});
-			void queryClient.invalidateQueries({
-				queryKey: osQuery.modelCatalog.list.key(),
-			});
+			await publishPolicy(saved);
 		},
 		onError: (error) => {
 			if (isRevisionConflict(error)) {
@@ -460,7 +471,10 @@ export function CodingModelsApp() {
 		if (!id) throw new Error("Name the gateway with letters or digits.");
 		if (!gatewayDialog?.replacing && providers[id])
 			throw new Error(`A provider named ${input.name.trim()} already exists.`);
-		const secretRef = gatewaySecretName(id);
+		const existing = providers[id]?.gateway;
+		const secretRef = existing
+			? gatewaySecretRef(existing)
+			: gatewaySecretName(id);
 		// Entered headers replace the list; none entered keeps the saved one.
 		const headerSecretRefs = input.headers.length
 			? Object.fromEntries(
@@ -717,11 +731,13 @@ export function CodingModelsApp() {
 									? `Revision #${current.revision}.`
 									: "Not customized yet."}
 							</Text>
-							{canEdit && (
+							{canImport && (
 								<AddProviderMenu
 									busy={save.isPending}
+									canEdit={canEdit}
 									onKey={() => setKeyDialog({})}
 									onGateway={() => setGatewayDialog({})}
+									onImport={() => setImporting(true)}
 									onTemplate={(kind) => setAdding({ open: true, kind })}
 								/>
 							)}
@@ -1087,6 +1103,28 @@ export function CodingModelsApp() {
 				onAdd={(input) => commit(() => addProvider(policy, input).policy)}
 				catalogModels={catalogModels}
 			/>
+			<ProviderOpenCodeImportDialog
+				open={importing}
+				onOpenChange={setImporting}
+				existingIds={Object.keys(providers)}
+				onSave={async (gateways) => {
+					try {
+						const saved = await osApi.dispatcherHealth.importOpenCodeGateways({
+							expectedRevision: current?.revision ?? 0,
+							gateways,
+						});
+						await Promise.all([publishPolicy(saved), refreshSecrets()]);
+					} catch (error) {
+						if (isRevisionConflict(error)) {
+							void queryClient.invalidateQueries({
+								queryKey: osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
+							});
+							throw new Error(CONFLICT_MESSAGE);
+						}
+						throw error;
+					}
+				}}
+			/>
 		</Tabs>
 	);
 }
@@ -1325,13 +1363,17 @@ function TedixCreditsRow({
 
 function AddProviderMenu({
 	busy,
+	canEdit,
 	onKey,
 	onGateway,
+	onImport,
 	onTemplate,
 }: {
 	busy: boolean;
+	canEdit: boolean;
 	onKey: () => void;
 	onGateway: () => void;
+	onImport: () => void;
 	onTemplate: (kind: "subscription" | "local") => void;
 }) {
 	return (
@@ -1343,25 +1385,34 @@ function AddProviderMenu({
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-72">
 				<DropdownMenuGroup>
+					{canEdit && (
+						<>
+							<MenuChoice
+								onClick={onKey}
+								title="Your key"
+								detail="Anthropic, OpenAI, Azure, Bedrock or Workers AI. The vendor bills you."
+							/>
+							<MenuChoice
+								onClick={onGateway}
+								title="Your gateway"
+								detail="Cloudflare AI Gateway, OpenRouter, LiteLLM or Portkey."
+							/>
+							<MenuChoice
+								onClick={() => onTemplate("subscription")}
+								title="Subscription"
+								detail="A Codex, Claude, Devin or Antigravity plan signed in on a runner."
+							/>
+							<MenuChoice
+								onClick={() => onTemplate("local")}
+								title="Local"
+								detail="OpenCode with a model server on your own machines."
+							/>
+						</>
+					)}
 					<MenuChoice
-						onClick={onKey}
-						title="Your key"
-						detail="Anthropic, OpenAI, Azure, Bedrock or Workers AI. The vendor bills you."
-					/>
-					<MenuChoice
-						onClick={onGateway}
-						title="Your gateway"
-						detail="Cloudflare AI Gateway, OpenRouter, LiteLLM or Portkey."
-					/>
-					<MenuChoice
-						onClick={() => onTemplate("subscription")}
-						title="Subscription"
-						detail="A Codex, Claude, Devin or Antigravity plan signed in on a runner."
-					/>
-					<MenuChoice
-						onClick={() => onTemplate("local")}
-						title="Local"
-						detail="OpenCode with a model server on your own machines."
+						onClick={onImport}
+						title="Import from OpenCode"
+						detail="Paste opencode.json to add its gateways and models."
 					/>
 				</DropdownMenuGroup>
 			</DropdownMenuContent>
@@ -2175,7 +2226,11 @@ function TestResult({
 }
 
 /** "$3.00 / $15.00" per 1M tokens, input then output. */
-function shortPrice(model: ModelsDevModel | undefined) {
+function shortPrice(
+	model:
+		| Pick<ModelsDevModel, "inputUsdPerMillion" | "outputUsdPerMillion">
+		| undefined,
+) {
 	if (
 		!model ||
 		model.inputUsdPerMillion === null ||
@@ -2407,8 +2462,8 @@ function ModelsTab({
 									Price per 1M
 									<MoreInfo label="Where prices come from">
 										Input / output price in US dollars per million tokens, from
-										models.dev. Your provider's own price list decides what you
-										pay.
+										models.dev or the imported configuration. Your provider
+										decides what you pay.
 									</MoreInfo>
 								</span>
 							</TableHead>
@@ -2513,7 +2568,7 @@ function ModelRow({
 	info: ModelsDevModel | undefined;
 	/** models.dev lists this vendor's models but no longer this one. */
 	retired?: boolean;
-	model: { goodAt?: string; hidden?: boolean };
+	model: RunnerProviderModel;
 	reported: boolean;
 	/** Coding Work can run on this provider's models. */
 	forCoding: boolean;
@@ -2524,13 +2579,21 @@ function ModelRow({
 	onHidden: (hidden: boolean) => void;
 	onGoodAt: (line: string) => void;
 }) {
-	const price = shortPrice(info);
+	const name = model.name ?? info?.name ?? slug;
+	const price = shortPrice(
+		model.cost
+			? {
+					inputUsdPerMillion: model.cost.input ?? null,
+					outputUsdPerMillion: model.cost.output ?? null,
+				}
+			: info,
+	);
 	return (
 		<TableRow data-state={selected ? "selected" : undefined}>
 			{onSelect && (
 				<TableCell className="w-8">
 					<Checkbox
-						aria-label={`Select ${info?.name ?? slug}`}
+						aria-label={`Select ${name}`}
 						checked={selected}
 						onCheckedChange={(checked) => onSelect(checked === true)}
 					/>
@@ -2539,7 +2602,7 @@ function ModelRow({
 			<TableCell className="min-w-48 whitespace-normal">
 				<span className="flex flex-wrap items-center gap-1.5">
 					<Text as="span" weight="medium">
-						{info?.name ?? slug}
+						{name}
 					</Text>
 					{info?.reasoning && <Badge variant="outline">Reasoning</Badge>}
 					{info?.toolCall && (
@@ -2598,7 +2661,7 @@ function ModelRow({
 						onSave={onGoodAt}
 					/>
 				</span>
-				{info && info.name !== slug && (
+				{name !== slug && (
 					<Text
 						as="span"
 						role="caption"
@@ -2611,10 +2674,9 @@ function ModelRow({
 			</TableCell>
 			<TableCell className="max-sm:hidden">
 				<Text as="span" role="caption" tone="secondary">
-					{formatContextTokens(info?.contextTokens ?? null)?.replace(
-						" context",
-						"",
-					) ?? "—"}
+					{formatContextTokens(
+						model.limit?.context ?? info?.contextTokens ?? null,
+					)?.replace(" context", "") ?? "—"}
 				</Text>
 			</TableCell>
 			<TableCell>

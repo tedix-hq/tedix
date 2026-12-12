@@ -803,8 +803,9 @@ const UNPROJECTABLE_ENDPOINTS = new Set([
 	// A live event stream for the Tedix OS Supervisor app; a tool call cannot
 	// hold it open. Agents read the same state with get_supervisor_activity.
 	"dispatcherHealth/watchSupervisor",
-	// Provider restore requires a signed-in owner or admin in Tedix OS.
+	// Provider restore and credential import require a signed-in owner or admin in Tedix OS.
 	"dispatcherHealth/restoreRunnerProviders",
+	"dispatcherHealth/importOpenCodeGateways",
 ]);
 
 function isProjectableEndpoint(endpoint: ResolvedContractEndpoint): boolean {

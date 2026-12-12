@@ -15,7 +15,10 @@ import {
 import type { BaseContext } from "../orpc";
 import { announceCoreChanges } from "../../services/work-change-signal";
 import { installCoreChangeSink } from "@tedix/db/core-store/work-change";
-import { encryptSecret } from "@tedix/db/utils/secrets-encryption";
+import {
+	decryptSecret,
+	encryptSecret,
+} from "@tedix/db/utils/secrets-encryption";
 
 const runnerPolicy = vi.hoisted(() => ({
 	listRunnerPolicyRevisions: vi.fn(),
@@ -638,6 +641,91 @@ describe("dispatcher health router", () => {
 			2,
 		);
 		expect(gatewayMocks.getOrgSecret).not.toHaveBeenCalled();
+	});
+
+	it("imports a gateway as an admin with its listed models and encrypted key", async () => {
+		const base = context("org-1");
+		const masterKey = btoa("s".repeat(32));
+		const client = createRouterClient(dispatcherHealthContractRouter, {
+			context: {
+				...base,
+				env: {
+					...base.env,
+					CORE_STORE: "postgres",
+					SECRETS_MASTER_KEY: masterKey,
+				},
+				user: { ...base.user!, permissions: ["settings:manage"] },
+			} as BaseContext,
+		});
+		const input = {
+			expectedRevision: 0,
+			gateways: [
+				{
+					name: "OpenRouter",
+					baseUrl: "https://openrouter.ai/api/v1",
+					key: "test-import-key",
+					models: {
+						"openai/gpt-5-mini": {
+							limit: { context: 400_000, output: 128_000 },
+							cost: { input: 0.25, output: 2 },
+						},
+					},
+				},
+			],
+		};
+		runnerPolicy.listRunnerPolicyRevisions.mockReset().mockResolvedValue([]);
+		runnerPolicy.appendRunnerPolicyRevision
+			.mockReset()
+			.mockImplementation(
+				async (_db, { policy, updatedAt, updatedBy, reason }) => ({
+					revision: 1,
+					policy,
+					updatedAt,
+					updatedBy,
+					reason,
+				}),
+			);
+		membership.getRequestOrganizationMembership.mockResolvedValue({
+			status: "active",
+			role: "member",
+			userId: "member-id",
+		});
+		await expect(client.importOpenCodeGateways(input)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(runnerPolicy.appendRunnerPolicyRevision).not.toHaveBeenCalled();
+
+		membership.getRequestOrganizationMembership.mockResolvedValue({
+			status: "active",
+			role: "admin",
+			userId: "admin-id",
+		});
+		const saved = await client.importOpenCodeGateways(input);
+		const provider = saved.policy.providers?.["gateway/openrouter"];
+		expect(provider).toMatchObject({
+			kind: "gateway",
+			enabled: true,
+			gateway: {
+				type: "openai-compatible",
+				baseUrl: input.gateways[0]!.baseUrl,
+			},
+			models: input.gateways[0]!.models,
+		});
+		expect(JSON.stringify(saved)).not.toContain(input.gateways[0]!.key);
+		const { newSecrets } =
+			runnerPolicy.appendRunnerPolicyRevision.mock.calls[0]![1];
+		expect(newSecrets).toMatchObject([
+			{
+				name:
+					provider?.gateway?.type === "openai-compatible"
+						? provider.gateway.keySecretRef
+						: undefined,
+				hint: "...-key",
+			},
+		]);
+		expect(
+			await decryptSecret(masterKey, "org-1", newSecrets[0].encryptedValue),
+		).toBe(input.gateways[0]!.key);
 	});
 
 	it("uses this organization's heartbeat grace for lane freshness", async () => {

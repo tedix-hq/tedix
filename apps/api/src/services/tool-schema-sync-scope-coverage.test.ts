@@ -66,6 +66,7 @@ describe("tool-schema-sync scope coverage", () => {
 	it.each([
 		"workItems/sendBackHandIn",
 		"dispatcherHealth/restoreRunnerProviders",
+		"dispatcherHealth/importOpenCodeGateways",
 	])("keeps %s out of tool projection even for explicit repair", (endpoint) => {
 		const { endpoints } = planToolSchemaSyncProjection(
 			{ endpoints: [endpoint], includeInternal: true },

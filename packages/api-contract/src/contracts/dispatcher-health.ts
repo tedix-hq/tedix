@@ -10,6 +10,7 @@ import {
 } from "../schemas/dispatcher-health";
 import {
 	getRunnerPolicyResultSchema,
+	importOpenCodeGatewaysInputSchema,
 	listRunnerPolicyRevisionsInputSchema,
 	listRunnerPolicyRevisionsResultSchema,
 	restoreRunnerProvidersInputSchema,
@@ -117,6 +118,15 @@ export const dispatcherHealthContract = oc
 				summary: "Restore providers from an earlier runner policy revision",
 			})
 			.input(restoreRunnerProvidersInputSchema)
+			.output(runnerPolicyRevisionSchema),
+		importOpenCodeGateways: oc
+			.route({
+				tags: [signedInOnly("admin-or-owner")],
+				method: "POST",
+				path: "/runner-policy/import-opencode",
+				summary: "Add new OpenCode gateways and store their keys encrypted",
+			})
+			.input(importOpenCodeGatewaysInputSchema)
 			.output(runnerPolicyRevisionSchema),
 		testRunnerGateway: oc
 			.route({
