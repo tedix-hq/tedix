@@ -708,12 +708,15 @@ export const listDispatcherHealthProcedure = os.list
 	.use(withAuthorization("tedis:read", "work:read"))
 	.handler(async ({ context }) => {
 		const now = new Date();
-		const rows = await listDispatcherHealthReports(
-			context.db,
-			requireOrgId(context),
-		);
-		const { reportStaleAfterSeconds: staleAfterSeconds } =
-			await getDispatcherHealthSettings(context.db, requireOrgId(context));
+		const orgId = requireOrgId(context);
+		const [rows, { reportStaleAfterSeconds: staleAfterSeconds }, [policy]] =
+			await Promise.all([
+				listDispatcherHealthReports(context.db, orgId),
+				getDispatcherHealthSettings(context.db, orgId),
+				isD1CoreStore(context.env)
+					? []
+					: listRunnerPolicyRevisions(context.db, orgId, 1),
+			]);
 		const reports = rows.map((row) => toReport(row, now, staleAfterSeconds));
 		const fresh = reports.filter(
 			(row) =>
@@ -730,13 +733,9 @@ export const listDispatcherHealthProcedure = os.list
 			...(duty?.skips?.entries.map(({ workItemId }) => workItemId) ?? []),
 		]);
 		const work = new Map(
-			(
-				await listDispatcherWorkReferences(
-					context.db,
-					requireOrgId(context),
-					ids,
-				)
-			).map((row) => [row.id, row]),
+			(await listDispatcherWorkReferences(context.db, orgId, ids)).map(
+				(row) => [row.id, row],
+			),
 		);
 		for (const report of reports) {
 			const duty = report.duty;
@@ -803,6 +802,7 @@ export const listDispatcherHealthProcedure = os.list
 		}
 		return {
 			reportedAt: now.toISOString(),
+			currentRoutingRevision: policy?.revision ?? 0,
 			data: reports,
 		};
 	});

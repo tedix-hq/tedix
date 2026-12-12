@@ -807,6 +807,7 @@ function SessionRow({
 
 function ComputerCard({
 	group,
+	currentRoutingRevision,
 	attempts,
 	running,
 	quotaAttempts = [],
@@ -816,6 +817,7 @@ function ComputerCard({
 	onToggleRow,
 }: {
 	group: RunnerMachineGroup;
+	currentRoutingRevision?: number;
 	attempts: readonly WorkAttemptProjection[];
 	running: readonly WorkAttemptProjection[];
 	quotaAttempts?: readonly WorkAttemptProjection[];
@@ -826,6 +828,19 @@ function ComputerCard({
 }) {
 	const rows: ComputerAgentRow[] = computerAgentRows(group, running, now);
 	const quotas = machineRunnerQuotas(group.runners, quotaAttempts, now);
+	const runningDispatchers = group.runners.filter(
+		(runner) => runner.running && runner.duty?.kind !== "task",
+	);
+	const routingRevisions = Array.from(
+		new Set(
+			(runningDispatchers.length > 0 ? runningDispatchers : group.runners)
+				.map((runner) => runner.duty?.appliedRoutingRevision)
+				.filter((revision) => revision !== undefined),
+		),
+	).sort((a, b) => a - b);
+	const routingBehind =
+		currentRoutingRevision !== undefined &&
+		routingRevisions.some((revision) => revision < currentRoutingRevision);
 	const counts = { working: 0, needsYou: 0, idle: 0, stopped: 0 };
 	for (const row of rows) {
 		const kind =
@@ -866,11 +881,23 @@ function ComputerCard({
 							</Text>
 						) : null}
 					</div>
-					{group.cliVersion ? (
+					<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+						{group.cliVersion ? (
+							<Text role="caption" tone="secondary">
+								Tedix CLI {group.cliVersion}
+							</Text>
+						) : null}
 						<Text role="caption" tone="secondary">
-							Tedix CLI {group.cliVersion}
+							{routingRevisions.length === 0
+								? "Routing revision unknown"
+								: `Routing revision${routingRevisions.length === 1 ? "" : "s"} ${routingRevisions.join(", ")}`}
 						</Text>
-					) : null}
+						{routingBehind ? (
+							<Badge variant="warning">
+								Routing out of date · current revision {currentRoutingRevision}
+							</Badge>
+						) : null}
+					</div>
 				</div>
 				{quotas.size > 0 ? (
 					<ul
@@ -966,6 +993,7 @@ export function ComputersPage() {
 		...workRefreshOptions,
 		refetchInterval: 30_000,
 	});
+	const currentRoutingRevision = health.data?.currentRoutingRevision;
 	const attemptsQuery = useQuery({
 		...workRunnerAttemptsQueryOptions(),
 		...workRefreshOptions,
@@ -1087,6 +1115,7 @@ export function ComputersPage() {
 					<ComputerCard
 						key={group.reporterId}
 						group={group}
+						currentRoutingRevision={currentRoutingRevision}
 						attempts={attempts}
 						running={running}
 						quotaAttempts={active.length === 1 ? attempts : undefined}
@@ -1112,6 +1141,7 @@ export function ComputersPage() {
 								<ComputerCard
 									key={`historical-${group.reporterId}`}
 									group={group}
+									currentRoutingRevision={currentRoutingRevision}
 									attempts={attempts}
 									running={[]}
 									now={now}

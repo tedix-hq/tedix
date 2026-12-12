@@ -361,6 +361,7 @@ import {
 	recordDispatcherCompletion,
 	recordDispatcherNextCheck,
 	recordDispatcherReliability,
+	recordDispatcherRoutingRevision,
 	writeDispatcherHealthSource,
 	type LocalDispatcherHealth,
 	recordDispatcherRules,
@@ -8495,6 +8496,7 @@ export class LaneDispatcher {
 				this.organizationPolicy = current;
 				this.policy = this.mergeOrganizationRouting(this.policy);
 				this.writeRoutingCache();
+				recordDispatcherRoutingRevision(this.directory, current.revision);
 				const source = inherits
 					? "inherited platform default"
 					: `organization revision ${current.revision}`;

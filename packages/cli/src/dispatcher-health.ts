@@ -89,6 +89,7 @@ export interface DispatcherHealthSource {
 	reliability?: z.infer<typeof ReliabilityJournalSchema>;
 	idle?: DispatcherIdle;
 	skips?: DispatcherSkips;
+	appliedRoutingRevision?: number;
 	/** The skill this runner reads as its standing rules, once it has read it. */
 	rulesSkillId?: string;
 	/** Why the rules skill admits no Work now; absent while it is active. */
@@ -281,6 +282,13 @@ export function recordDispatcherRules(
 		},
 		process.pid,
 	);
+}
+
+export function recordDispatcherRoutingRevision(
+	directory: string,
+	appliedRoutingRevision: number,
+) {
+	updateSource(directory, { appliedRoutingRevision }, process.pid);
 }
 
 export function readDispatcherIdentityApprovals(directory: string) {
@@ -958,6 +966,7 @@ export function collectDispatcherHealth(
 	const providersByLane = new Map<string, ReportedProviderStatus[]>();
 	const hostAppNames = new Map<string, string>();
 	const holds = new Map<string, string | null>();
+	const routingRevisions = new Map<string, number>();
 	const pausesByLane = new Map<string, ReportedProviderPause[]>();
 	const planUsageByLane = new Map<
 		string,
@@ -977,6 +986,13 @@ export function collectDispatcherHealth(
 			if (pauses.success && pauses.data.length)
 				pausesByLane.set(name, pauses.data);
 			const prior = previous?.get(name);
+			const revision = source.appliedRoutingRevision;
+			if (
+				typeof revision === "number" &&
+				Number.isSafeInteger(revision) &&
+				revision >= 0
+			)
+				routingRevisions.set(name, revision);
 			if (
 				running &&
 				(source.dispatcherHoldReason === null ||
@@ -1081,6 +1097,7 @@ export function collectDispatcherHealth(
 						reliability: reliability.get(row.id),
 						idle: idle.get(row.id),
 						skips: skips.get(row.id),
+						appliedRoutingRevision: routingRevisions.get(row.id),
 						planUsage: planUsageByLane.get(row.id),
 						...(providersByLane.has(row.id)
 							? { providers: providersByLane.get(row.id) }
@@ -1108,15 +1125,17 @@ export function collectDispatcherHealth(
 		// Missing duty history must not suppress the independent dispatcher observations.
 	}
 	for (const report of reports) {
+		const revision = routingRevisions.get(report.lane);
 		if (
 			!report.duty &&
-			report.running &&
-			(holds.has(report.lane) || providersByLane.has(report.lane))
+			(revision !== undefined ||
+				(report.running &&
+					(holds.has(report.lane) || providersByLane.has(report.lane))))
 		) {
 			report.duty = {
 				id: report.lane,
 				kind: "service",
-				state: "running",
+				state: report.running ? "running" : "stopped",
 				observedAt,
 				lastRunAt: null,
 				lastExitAt: null,
@@ -1125,6 +1144,7 @@ export function collectDispatcherHealth(
 				restartsLastHour: 0,
 				retryAt: null,
 				lastProblem: null,
+				appliedRoutingRevision: revision,
 				dispatcherHoldReason: holds.get(report.lane),
 				providers: providersByLane.get(report.lane),
 				providerPauses: pausesByLane.get(report.lane),

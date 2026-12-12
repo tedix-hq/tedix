@@ -96,6 +96,7 @@ function context(organizationId?: string): BaseContext {
 }
 
 beforeEach(() => {
+	runnerPolicy.listRunnerPolicyRevisions.mockReset().mockResolvedValue([]);
 	mocks.getDispatcherHealthSettings
 		.mockReset()
 		.mockResolvedValue({ reportStaleAfterSeconds: 300 });
@@ -805,15 +806,25 @@ describe("dispatcher health router", () => {
 		expect(result.reportedAt).toBe(NOW);
 	});
 
-	it("lists only the caller organization and exposes staleness", async () => {
+	it("lists the caller organization's current routing revision and report staleness", async () => {
+		runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([{ revision: 3 }]);
 		const client = createRouterClient(dispatcherHealthContractRouter, {
-			context: context("org-1"),
+			context: {
+				...context("org-1"),
+				env: { ENVIRONMENT: "test", CORE_STORE: "postgres" } as CloudflareEnv,
+			},
 		});
 		const result = await client.list();
 
 		expect(mocks.listDispatcherHealthReports).toHaveBeenCalledWith({}, "org-1");
+		expect(runnerPolicy.listRunnerPolicyRevisions).toHaveBeenCalledWith(
+			{},
+			"org-1",
+			1,
+		);
 		expect(result).toMatchObject({
 			reportedAt: NOW,
+			currentRoutingRevision: 3,
 			data: [
 				{
 					ageSeconds: 301,

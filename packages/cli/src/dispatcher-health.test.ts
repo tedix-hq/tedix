@@ -2,10 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ReportDispatcherHealthInputSchema } from "@tedix/api-contract/schemas/dispatcher-health";
 import { recordDutyStatus } from "./supervise-duty-status";
 import {
 	collectDispatcherHealth,
 	observeDispatcherSkip,
+	recordDispatcherRoutingRevision,
 	recordDispatcherSkips,
 	writeDispatcherHealthSource,
 } from "./dispatcher-health";
@@ -25,6 +27,25 @@ function lane() {
 }
 
 describe("local dispatcher health", () => {
+	test("reports applied revisions, including the default, without carrying them across a restart", () => {
+		const { root, directory } = lane();
+		const options = {
+			scope: ["--workspace", "fixture", "--organization", "org_fixture"],
+			executor: "codex",
+		};
+		const report = () =>
+			ReportDispatcherHealthInputSchema.parse(
+				collectDispatcherHealth({ TEDIX_CONFIG_DIR: root })[0],
+			);
+		writeDispatcherHealthSource(directory, options);
+		recordDispatcherRoutingRevision(directory, 0);
+		expect(report().duty?.appliedRoutingRevision).toBe(0);
+		recordDispatcherRoutingRevision(directory, 2);
+		expect(report().duty?.appliedRoutingRevision).toBe(2);
+		writeDispatcherHealthSource(directory, options);
+		expect(report().duty?.appliedRoutingRevision).toBeUndefined();
+	});
+
 	test("publishes up to twenty bounded, redacted skips in supervisor health", () => {
 		const { root, directory } = lane();
 		const env = { TEDIX_CONFIG_DIR: root };

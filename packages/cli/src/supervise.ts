@@ -355,6 +355,7 @@ export class Supervisor {
 			const fingerprint = JSON.stringify([
 				report.running,
 				duty?.state,
+				duty?.appliedRoutingRevision,
 				duty?.lastProblem,
 				duty?.recentRestarts,
 				duty?.dispatcherHoldReason?.replace(/\d+(?:\.\d+)?/g, "#"),

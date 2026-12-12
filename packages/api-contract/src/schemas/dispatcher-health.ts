@@ -327,6 +327,8 @@ export const SupervisorDutyHealthSchema = z.object({
 	reliability: DispatcherReliabilitySchema.optional(),
 	idle: DispatcherIdleSchema.optional(),
 	skips: DispatcherSkipsSchema.optional(),
+	/** The policy the dispatcher applied. Zero means the platform default. */
+	appliedRoutingRevision: z.int().nonnegative().optional(),
 	providers: z.array(ReportedProviderStatusSchema).max(32).optional(),
 	providerPauses: z.array(ReportedProviderPauseSchema).max(30).optional(),
 	planUsage: z
@@ -382,6 +384,7 @@ export const DispatcherHealthReportSchema = z.object({
 
 export const ListDispatcherHealthResultSchema = z.object({
 	reportedAt: z.iso.datetime(),
+	currentRoutingRevision: z.int().nonnegative().optional(),
 	data: z.array(DispatcherHealthReportSchema),
 });
 
