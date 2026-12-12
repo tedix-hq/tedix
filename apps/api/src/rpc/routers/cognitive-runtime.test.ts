@@ -1155,7 +1155,7 @@ describe("cognitive runtime router invariants", () => {
 		]);
 	});
 
-	it("assembles in-flight chunked deltas for readMessages instead of rendering only the latest fragment", async () => {
+	it("assembles chunked deltas while streaming and persists the full message on completion", async () => {
 		const db = createRuntimeDb();
 		const client = createRuntimeClient(createContext(db));
 
@@ -1193,6 +1193,30 @@ describe("cognitive runtime router invariants", () => {
 				startedAt: "2026-06-01T21:07:00.000Z",
 			}),
 		]);
+
+		await client.recordEvent({
+			tediId: TEDI_ID,
+			kind: "run.completed",
+			conversationId: "agent:main:local-canonical",
+			runId: "run-local-canonical",
+			payload: { status: "completed" },
+			runtime: { backend: "cloudflare-agents" },
+			createdAt: "2026-06-01T21:07:05.000Z",
+		});
+
+		expect(
+			db.events.find(
+				(event) =>
+					event.kind === "message.completed" &&
+					event.runId === "run-local-canonical",
+			),
+		).toMatchObject({
+			messageId: "assistant:run-local-canonical",
+			payload: {
+				content: "LOCAL_CTO_CANONICAL_1780348002648 ok",
+				assemblyMode: "chunked",
+			},
+		});
 	});
 
 	it("separates recovered cumulative turns in one run", async () => {
@@ -2024,8 +2048,13 @@ describe("cognitive runtime router invariants", () => {
 		mockTedi({ runtimeKind: "agent", isolateAgentId: "alpha" });
 		const db = createRuntimeDb();
 		const client = createRuntimeClient(createContext(db));
+		const runId = `${TEDI_ID}:mcp:isolate-enqueue-key`;
+		const recordStarted = vi.spyOn(
+			runtimeSubmissionBridge,
+			"recordTediSubmissionStarted",
+		);
 		mocks.injectAgentMessage.mockResolvedValue({
-			run_id: "alpha:mcp:isolate-enqueue-key",
+			run_id: runId,
 			success: true,
 			session_key: "agent:main:main",
 		});
@@ -2042,9 +2071,13 @@ describe("cognitive runtime router invariants", () => {
 		expect(result).toMatchObject({
 			idempotencyKey: "isolate-enqueue-key",
 			conversationId: "agent:main:main",
-			runId: "alpha:mcp:isolate-enqueue-key",
+			runId,
 			status: "queued",
 		});
+		// Pre-admit and run.started must address the same submission row.
+		expect(
+			recordStarted.mock.calls.map(([, admission]) => admission.runId),
+		).toEqual([runId, runId]);
 		expect(mocks.enqueueRuntimeChatMessage).not.toHaveBeenCalled();
 		expect(mocks.injectAgentMessage).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -2075,8 +2108,8 @@ describe("cognitive runtime router invariants", () => {
 			(event) => event.kind === "message.received",
 		);
 		expect(received).toMatchObject({
-			id: "alpha:mcp:isolate-enqueue-key:0",
-			runId: "alpha:mcp:isolate-enqueue-key",
+			id: `${runId}:0`,
+			runId,
 			payload: {
 				role: "user",
 				content: "Durable isolate async send",
@@ -3212,6 +3245,9 @@ describe("cognitive runtime router invariants", () => {
 				],
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(
+			db.artifacts.find((artifact) => artifact.id === "duplicate-paths"),
+		).toBeUndefined();
 
 		await expect(
 			client.recordArtifact({
