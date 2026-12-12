@@ -1488,22 +1488,10 @@ const config = (r: PgRelationsBuilder) => ({
 			from: r.tedis.id,
 			to: r.tediSessionStates.tediId,
 		}),
-		emailAddresses: r.many.tediEmailAddresses({
-			from: r.tedis.id,
-			to: r.tediEmailAddresses.tediId,
-		}),
-		emailThreads: r.many.tediEmailThreads({
-			from: r.tedis.id,
-			to: r.tediEmailThreads.tediId,
-		}),
-		emailMessages: r.many.tediEmailMessages({
-			from: r.tedis.id,
-			to: r.tediEmailMessages.tediId,
-		}),
-		emailEvents: r.many.tediEmailEvents({
-			from: r.tedis.id,
-			to: r.tediEmailEvents.tediId,
-		}),
+		emailAddresses: r.many.tediEmailAddresses(),
+		emailThreads: r.many.tediEmailThreads(),
+		emailMessages: r.many.tediEmailMessages(),
+		emailEvents: r.many.tediEmailEvents(),
 		knowledgeEntries: r.many.knowledgeEntries({
 			from: r.tedis.id,
 			to: r.knowledgeEntries.tediId,
@@ -1616,8 +1604,8 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediEmailAddresses.tediId,
-			to: r.tedis.id,
+			from: [r.tediEmailAddresses.organizationId, r.tediEmailAddresses.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 
@@ -1627,17 +1615,11 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediEmailThreads.tediId,
-			to: r.tedis.id,
+			from: [r.tediEmailThreads.organizationId, r.tediEmailThreads.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
-		messages: r.many.tediEmailMessages({
-			from: r.tediEmailThreads.id,
-			to: r.tediEmailMessages.threadId,
-		}),
-		events: r.many.tediEmailEvents({
-			from: r.tediEmailThreads.id,
-			to: r.tediEmailEvents.threadId,
-		}),
+		messages: r.many.tediEmailMessages(),
+		events: r.many.tediEmailEvents(),
 	},
 
 	tediEmailMessages: {
@@ -1646,21 +1628,26 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediEmailMessages.tediId,
-			to: r.tedis.id,
+			from: [r.tediEmailMessages.organizationId, r.tediEmailMessages.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		thread: r.one.tediEmailThreads({
-			from: r.tediEmailMessages.threadId,
-			to: r.tediEmailThreads.id,
+			from: [
+				r.tediEmailMessages.organizationId,
+				r.tediEmailMessages.tediId,
+				r.tediEmailMessages.threadId,
+			],
+			to: [
+				r.tediEmailThreads.organizationId,
+				r.tediEmailThreads.tediId,
+				r.tediEmailThreads.id,
+			],
 		}),
 		attachments: r.many.tediEmailAttachments({
 			from: r.tediEmailMessages.id,
 			to: r.tediEmailAttachments.messageId,
 		}),
-		events: r.many.tediEmailEvents({
-			from: r.tediEmailMessages.id,
-			to: r.tediEmailEvents.messageId,
-		}),
+		events: r.many.tediEmailEvents(),
 	},
 
 	tediEmailAttachments: {
@@ -1676,16 +1663,32 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediEmailEvents.tediId,
-			to: r.tedis.id,
+			from: [r.tediEmailEvents.organizationId, r.tediEmailEvents.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		thread: r.one.tediEmailThreads({
-			from: r.tediEmailEvents.threadId,
-			to: r.tediEmailThreads.id,
+			from: [
+				r.tediEmailEvents.organizationId,
+				r.tediEmailEvents.tediId,
+				r.tediEmailEvents.threadId,
+			],
+			to: [
+				r.tediEmailThreads.organizationId,
+				r.tediEmailThreads.tediId,
+				r.tediEmailThreads.id,
+			],
 		}),
 		message: r.one.tediEmailMessages({
-			from: r.tediEmailEvents.messageId,
-			to: r.tediEmailMessages.id,
+			from: [
+				r.tediEmailEvents.organizationId,
+				r.tediEmailEvents.tediId,
+				r.tediEmailEvents.messageId,
+			],
+			to: [
+				r.tediEmailMessages.organizationId,
+				r.tediEmailMessages.tediId,
+				r.tediEmailMessages.id,
+			],
 		}),
 	},
 

@@ -28,6 +28,14 @@ import {
 	normalizeStoredThread,
 } from "./storage-normalization";
 
+export function emailThreadMatch() {
+	return and(
+		eq(tediEmailMessages.threadId, tediEmailThreads.id),
+		eq(tediEmailMessages.organizationId, tediEmailThreads.organizationId),
+		eq(tediEmailMessages.tediId, tediEmailThreads.tediId),
+	);
+}
+
 async function recalcUnreadCount(
 	db: DbClient,
 	threadId: string,
@@ -122,6 +130,8 @@ export async function listTediEmailThreads(
 				.from(tediEmailMessages)
 				.where(
 					and(
+						eq(tediEmailMessages.organizationId, input.organizationId),
+						eq(tediEmailMessages.tediId, input.tediId),
 						anyIds(
 							db,
 							tediEmailMessages.threadId,
@@ -130,6 +140,8 @@ export async function listTediEmailThreads(
 						sql`${tediEmailMessages.id} = (
 							SELECT latest.id FROM tedi_email_messages latest
 							WHERE latest.thread_id = ${tediEmailMessages.threadId}
+							  AND latest.organization_id = ${tediEmailMessages.organizationId}
+							  AND latest.tedi_id = ${tediEmailMessages.tediId}
 							ORDER BY latest.created_at DESC NULLS LAST, latest.id DESC LIMIT 1
 						)`,
 					),
@@ -198,7 +210,13 @@ export async function getTediEmailThread(
 	const messages = await db
 		.select()
 		.from(tediEmailMessages)
-		.where(eq(tediEmailMessages.threadId, input.threadId))
+		.where(
+			and(
+				eq(tediEmailMessages.threadId, input.threadId),
+				eq(tediEmailMessages.organizationId, input.organizationId),
+				eq(tediEmailMessages.tediId, input.tediId),
+			),
+		)
 		.orderBy(tediEmailMessages.createdAt);
 	return {
 		thread: normalizeStoredThread(thread),
@@ -241,10 +259,7 @@ export async function searchTediEmail(
 			thread: prefixedColumns(tediEmailThreads, "thread"),
 		})
 		.from(tediEmailMessages)
-		.innerJoin(
-			tediEmailThreads,
-			eq(tediEmailMessages.threadId, tediEmailThreads.id),
-		)
+		.innerJoin(tediEmailThreads, emailThreadMatch())
 		.where(
 			and(
 				eq(tediEmailMessages.tediId, input.tediId),

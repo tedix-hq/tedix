@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	type TediEmailSenderTrust,
@@ -7,7 +7,7 @@ import {
 	tediEmailMessages,
 	tediEmailThreads,
 } from "../../schema/tedi-email";
-import { chunkForBoundParams } from "../../utils/batch";
+import { anyIds } from "../../core-store/dialect";
 import { toJsonRecord } from "../../utils/json";
 import { recordTediEmailEvent } from "./events";
 import {
@@ -26,10 +26,7 @@ import {
 	unique,
 	uniqueRecipients,
 } from "./storage-normalization";
-import { getTediEmailThread } from "./threads";
-
-// tediId, senderTrust, and Drizzle's LIMIT use three binds.
-const INBOUND_REFERENCE_CHUNK_SIZE = 97;
+import { emailThreadMatch } from "./threads";
 
 /**
  * In-Reply-To, References and the subject are all written by the sender, so
@@ -40,6 +37,7 @@ async function findThreadForInbound(
 	db: DbClient,
 	input: {
 		tediId: string;
+		organizationId: string;
 		subject: string;
 		senderTrust: TediEmailSenderTrust;
 		inReplyTo?: string | null;
@@ -51,42 +49,24 @@ async function findThreadForInbound(
 		...(input.references ?? []),
 	]).filter(Boolean);
 	if (referenceIds.length > 0) {
-		let newestMatch: {
-			thread: TediEmailThread;
-			createdAt: string | null;
-		} | null = null;
-		for (const referenceChunk of chunkForBoundParams(
-			referenceIds,
-			INBOUND_REFERENCE_CHUNK_SIZE,
-		)) {
-			const rows = await db
-				.select({
-					thread: tediEmailThreads,
-					createdAt: tediEmailMessages.createdAt.as("message_created_at"),
-				})
-				.from(tediEmailMessages)
-				.innerJoin(
-					tediEmailThreads,
-					eq(tediEmailMessages.threadId, tediEmailThreads.id),
-				)
-				.where(
-					and(
-						eq(tediEmailMessages.tediId, input.tediId),
-						eq(tediEmailThreads.senderTrust, input.senderTrust),
-						inArray(tediEmailMessages.messageIdHeader, referenceChunk),
-					),
-				)
-				.orderBy(desc(tediEmailMessages.createdAt))
-				.limit(1);
-			const match = rows[0];
-			if (
-				match &&
-				(!newestMatch ||
-					(match.createdAt ?? "") > (newestMatch.createdAt ?? ""))
+		const [match] = await db
+			.select(getColumns(tediEmailThreads))
+			.from(tediEmailMessages)
+			.innerJoin(tediEmailThreads, emailThreadMatch())
+			.where(
+				and(
+					eq(tediEmailMessages.organizationId, input.organizationId),
+					eq(tediEmailMessages.tediId, input.tediId),
+					eq(tediEmailThreads.senderTrust, input.senderTrust),
+					anyIds(db, tediEmailMessages.messageIdHeader, referenceIds),
+				),
 			)
-				newestMatch = match;
-		}
-		if (newestMatch) return newestMatch.thread;
+			.orderBy(
+				sql`${tediEmailMessages.createdAt} DESC NULLS LAST`,
+				desc(tediEmailMessages.id),
+			)
+			.limit(1);
+		if (match) return match;
 	}
 
 	const subjectNorm = normalizeEmailSubject(input.subject);
@@ -95,6 +75,7 @@ async function findThreadForInbound(
 		.from(tediEmailThreads)
 		.where(
 			and(
+				eq(tediEmailThreads.organizationId, input.organizationId),
 				eq(tediEmailThreads.tediId, input.tediId),
 				eq(tediEmailThreads.subjectNorm, subjectNorm),
 				eq(tediEmailThreads.senderTrust, input.senderTrust),
@@ -199,7 +180,13 @@ export async function ingestInboundTediEmail(
 				unreadCount: sql`${tediEmailThreads.unreadCount} + 1`,
 				updatedAt: sql`(CURRENT_TIMESTAMP)`,
 			})
-			.where(eq(tediEmailThreads.id, thread.id))
+			.where(
+				and(
+					eq(tediEmailThreads.id, thread.id),
+					eq(tediEmailThreads.organizationId, input.organizationId),
+					eq(tediEmailThreads.tediId, input.tediId),
+				),
+			)
 			.returning();
 		thread = updated[0]!;
 	}
@@ -307,15 +294,15 @@ export async function createOutboundTediEmailMessage(
 	const cc = normalizeEmailRecipients(input.cc ?? []);
 	const bcc = normalizeEmailRecipients(input.bcc ?? []);
 	const replyTo = input.replyTo ? normalizeEmailRecipient(input.replyTo) : null;
-	let thread: TediEmailThread | null = null;
-	if (input.threadId) {
-		const found = await getTediEmailThread(db, {
-			threadId: input.threadId,
-			tediId: input.tediId,
-			organizationId: input.organizationId,
-		});
-		thread = found?.thread ?? null;
-	}
+	let thread = input.threadId
+		? await db.query.tediEmailThreads.findFirst({
+				where: {
+					id: input.threadId,
+					tediId: input.tediId,
+					organizationId: input.organizationId,
+				},
+			})
+		: undefined;
 	if (!thread) {
 		thread = await createThread(db, {
 			tediId: input.tediId,
@@ -338,7 +325,13 @@ export async function createOutboundTediEmailMessage(
 				lastMessageAt: sentAt,
 				updatedAt: sql`(CURRENT_TIMESTAMP)`,
 			})
-			.where(eq(tediEmailThreads.id, thread.id));
+			.where(
+				and(
+					eq(tediEmailThreads.id, thread.id),
+					eq(tediEmailThreads.organizationId, input.organizationId),
+					eq(tediEmailThreads.tediId, input.tediId),
+				),
+			);
 		thread = { ...thread, participants, lastMessageAt: sentAt };
 	}
 
