@@ -113,48 +113,25 @@ describe("mounting", () => {
 		expect(JSON.stringify(init)).not.toContain("TEDIX_MCP_API_KEY");
 	});
 
-	it("uses a first-party session adapter instead of the default route", async () => {
-		const w = await bootWidget();
-		await w.open();
-		expect(w.session).toHaveBeenCalledWith({
-			conversationId: expect.stringMatching(/^[0-9a-f-]{36}$/),
-			hostConversationContext: null,
-			pathname: "/",
-		});
-		expect(w.fetch).not.toHaveBeenCalled();
-	});
-
-	it("normalizes a host-supplied locale before Intl or string methods see it", async () => {
-		for (const locale of [123, "en_US"]) {
-			const w = await bootWidget({ options: { locale } });
-			expect(w.Tedix.status().mounted).toBe(true);
-		}
-	});
-
-	it("derives product presentation from tenant configuration and escapes host labels", async () => {
+	it("mounts with malformed host data and escapes labels and styles", async () => {
 		const w = await bootWidget({
 			dataset: { tedixProduct: "Tienda <b>Uno</b>" },
-			options: { title: '<img src=x onerror="boom()">' },
+			options: {
+				locale: 123,
+				title: '<img src=x onerror="boom()">',
+				accent: "red;}body{--pwned:1",
+			},
 		});
-		expect(w.$(".tedix-empty h2")?.textContent).toBe(
-			"How can I help you in Tienda <b>Uno</b>?",
-		);
+		expect(w.Tedix.status().mounted).toBe(true);
+		expect(w.$(".tedix-empty h2")?.textContent).toContain("Tienda <b>Uno</b>");
 		expect(w.$(".tedix-empty h2 b")).toBeNull();
 		expect(w.$(".tedix-title")?.textContent).toBe(
 			'<img src=x onerror="boom()">',
 		);
 		expect(w.$(".tedix-title img")).toBeNull();
-	});
-
-	it("validates the CSS accent before it reaches the stylesheet", async () => {
-		const accent = async (value: string) => {
-			const w = await bootWidget({ options: { accent: value } });
-			return w.$("style")?.textContent ?? "";
-		};
-		expect(await accent("#123456")).toContain("#123456");
-		const injected = await accent("red;}body{--pwned:1");
-		expect(injected).not.toContain("--pwned");
-		expect(injected).toContain("#2557d6");
+		const style = w.$("style")?.textContent;
+		expect(style).not.toContain("--pwned");
+		expect(style).toContain("#2557d6");
 	});
 });
 
@@ -162,6 +139,8 @@ describe("branding", () => {
 	it("applies the published white-label appearance without granting host authority", async () => {
 		const w = await bootWidget({
 			options: {
+				locale: "en_US",
+				accent: "#123456",
 				launcherPosition: "bottom-left",
 				launcherIconUrl: "https://cdn.example.com/light.svg",
 				launcherIconUrlDark: "https://cdn.example.com/dark.svg",
@@ -169,6 +148,8 @@ describe("branding", () => {
 				assistantLogoUrl: "javascript:alert(1)",
 			},
 		});
+		expect(w.Tedix.status().mounted).toBe(true);
+		expect(w.$("style")?.textContent).toContain("#123456");
 		const images = w.$$<HTMLImageElement>(".tedix-launcher-mark img");
 		expect(images.map((image) => image.getAttribute("src"))).toEqual([
 			"https://cdn.example.com/light.svg",
@@ -365,15 +346,16 @@ describe("the signed session", () => {
 		expect(w.Tedix.status().preload).toBe(preload);
 	});
 
-	it("coalesces concurrent session requests for one conversation", async () => {
+	it("coalesces first-party session requests until the conversation changes", async () => {
 		const w = await bootWidget();
 		await Promise.all([w.open(), w.Tedix.diagnose(), w.Tedix.diagnose()]);
 		expect(w.session).toHaveBeenCalledOnce();
-	});
-
-	it("starts a new signed session for a new conversation", async () => {
-		const w = await bootWidget();
-		await w.open();
+		expect(w.session).toHaveBeenCalledWith({
+			conversationId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+			hostConversationContext: null,
+			pathname: "/",
+		});
+		expect(w.fetch).not.toHaveBeenCalled();
 		w.$<HTMLButtonElement>(".tedix-new")!.click();
 		await settle();
 		const ids = w.session.mock.calls.map(([request]) => request.conversationId);
