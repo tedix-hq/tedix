@@ -85,6 +85,7 @@ import {
 	workflowDefinitionHealthQueryOptions,
 	workflowDefinitionsQueryOptions,
 } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useTediNames } from "@/lib/use-tedi-names";
 import { workHref } from "@/lib/work-home-search";
@@ -1059,8 +1060,10 @@ export function SkillsPage({
 						<SkillPromotionRequests />
 						{restore.isError ? (
 							<Text as="p" role="body" tone="error" aria-live="polite">
-								Couldn't restore {restore.variables.title}:{" "}
-								{(restore.error as Error).message}
+								{errorMessage(
+									restore.error,
+									`Could not restore ${restore.variables.title}.`,
+								)}
 							</Text>
 						) : null}
 						<SkillPromotionCandidates />

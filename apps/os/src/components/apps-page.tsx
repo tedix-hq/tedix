@@ -85,6 +85,7 @@ import {
 	installedAppsQueryOptions,
 	userConnectionsQueryOptions,
 } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	useOsFormattingPreferences,
 	formatCount,
@@ -727,9 +728,10 @@ export function ConnectionsPanel({
 			{manage && disconnectMutation.isError && (
 				<Alert variant="destructive">
 					<AlertDescription>
-						The disconnect failed:{" "}
-						{(disconnectMutation.error as Error).message ||
-							"the credential could not be removed."}
+						{errorMessage(
+							disconnectMutation.error,
+							"The credential could not be removed.",
+						)}
 					</AlertDescription>
 				</Alert>
 			)}
@@ -885,10 +887,7 @@ export function AppsPage({
 					status: "error",
 					checkedAt: new Date().toISOString(),
 					toolCount: null,
-					detail:
-						error instanceof Error
-							? error.message
-							: "The MCP service check could not run.",
+					detail: errorMessage(error, "The MCP service check could not run."),
 				},
 			}));
 		}

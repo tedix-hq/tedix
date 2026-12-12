@@ -8,6 +8,7 @@ import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 
 type Change = Parameters<
 	typeof osApi.mcpGovernance.setOrganizationAutoApproval
@@ -184,7 +185,10 @@ export function OrganizationAutoApproval({
 					) : null}
 					{change.error ? (
 						<Text as="p" className="m-0" role="label" tone="error">
-							Couldn't save this change. {(change.error as Error).message}
+							{errorMessage(
+								change.error,
+								"The approval settings could not be saved.",
+							)}
 						</Text>
 					) : null}
 				</>

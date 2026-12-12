@@ -82,6 +82,7 @@ import {
 	workflowRetryCandidatesQueryOptions,
 	workflowRunInspectQueryOptions,
 } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime } from "@/lib/time";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { useTediNames } from "@/lib/use-tedi-names";
@@ -459,7 +460,10 @@ export function RunDetailPage() {
 					{mutationError != null && (
 						<Alert variant="destructive">
 							<AlertDescription>
-								{(mutationError as Error).message}
+								{errorMessage(
+									mutationError,
+									"The run action could not be completed.",
+								)}
 							</AlertDescription>
 						</Alert>
 					)}
@@ -699,9 +703,7 @@ function RunWaitingGate({
 												});
 											} catch (error) {
 												setEventPayloadError(
-													error instanceof Error
-														? error.message
-														: "Invalid event payload.",
+													errorMessage(error, "Invalid event payload."),
 												);
 											}
 										}}

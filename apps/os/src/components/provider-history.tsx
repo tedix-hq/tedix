@@ -36,6 +36,7 @@ import {
 	operationalContextQueryOptions,
 	osQuery,
 } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 import { diffRunnerProviders } from "@/lib/runner-policy";
 import { absoluteTime } from "@/lib/time";
 import { isRevisionConflict } from "@/lib/use-os-preferences";
@@ -138,7 +139,10 @@ export function ProviderHistory({
 					<AlertDescription>
 						{isRevisionConflict(restore.error)
 							? "Someone saved a newer revision. Review the current providers before restoring again."
-							: restore.error.message}
+							: errorMessage(
+									restore.error,
+									"Try restoring the providers again.",
+								)}
 					</AlertDescription>
 				</Alert>
 			)}

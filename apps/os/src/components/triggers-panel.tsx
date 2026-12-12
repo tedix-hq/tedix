@@ -35,6 +35,7 @@ import {
 	workflowDefinitionHealthQueryOptions,
 	workflowDefinitionsQueryOptions,
 } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useOsFormattingPreferences, osTimeZone } from "@/lib/format";
 import { useTediNames } from "@/lib/use-tedi-names";
@@ -533,7 +534,7 @@ export function TriggersPanel({
 			    elements rather than losing the ARIA announcement. */}
 			{runNow.isError && (
 				<p className="m-0 text-kumo-danger text-sm" role="alert">
-					Could not dispatch the run: {(runNow.error as Error).message}
+					{errorMessage(runNow.error, "The run could not be started.")}
 				</p>
 			)}
 			{runNow.isSuccess && (
@@ -545,7 +546,7 @@ export function TriggersPanel({
 			)}
 			{update.isError && (
 				<p className="m-0 text-kumo-danger text-sm" role="alert">
-					Could not update the schedule: {(update.error as Error).message}
+					{errorMessage(update.error, "The schedule could not be saved.")}
 				</p>
 			)}
 			{editing ? (

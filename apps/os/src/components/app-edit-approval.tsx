@@ -18,6 +18,7 @@ import {
 	canvasGadgetDetailQueryOptions,
 	osQueryKeys,
 } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 
 const KIND_LABEL = {
 	added: "New file",
@@ -146,7 +147,7 @@ export function AppEditUndo({
 			</Button>
 			{undo.error && (
 				<Text as="span" role="caption" tone="error">
-					{(undo.error as Error).message}
+					{errorMessage(undo.error, "The app change could not be undone.")}
 				</Text>
 			)}
 		</div>

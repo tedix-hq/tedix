@@ -27,6 +27,7 @@ import {
 } from "@/components/skill-schedule-controls";
 import { Text } from "@/components/kumo/text";
 import { skillSpecificSchedulesQueryOptions } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 import { osLocale, osTimeZone, useOsFormattingPreferences } from "@/lib/format";
 import { inputLabel } from "@/lib/skill-anatomy";
 import { scheduleInWords } from "@/lib/skill-schedule-words";
@@ -257,7 +258,7 @@ export function SkillSchedulePage() {
 			</ListState>
 			{update.isError ? (
 				<p className="m-0 px-4 text-kumo-danger text-sm" role="alert">
-					{(update.error as Error).message}
+					{errorMessage(update.error, "The schedule could not be saved.")}
 				</p>
 			) : null}
 			{editing ? (
