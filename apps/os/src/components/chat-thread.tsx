@@ -141,7 +141,10 @@ import {
 	skillCatalogQueryOptions,
 } from "@/lib/os-query-options";
 import { modelsForNewSelection } from "@/lib/model-selection";
-import { useChatModelPreference } from "@/lib/use-chat-model-preference";
+import {
+	useChatModelPreference,
+	useFavoriteChatModels,
+} from "@/lib/use-chat-model-preference";
 import { assistantLinkedOutputIds } from "@/lib/output-navigation";
 import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference";
 import {
@@ -642,6 +645,7 @@ export function ChatThread({
 		[modelCatalog.data],
 	);
 	const modelPreference = useChatModelPreference();
+	const favoriteModels = useFavoriteChatModels();
 	const selectedModelRef =
 		modelPreference.settled && (conversationId === null || runSet)
 			? homeChatModelRef({
@@ -3062,6 +3066,8 @@ export function ChatThread({
 									choices={selectableModels}
 									unavailable={unavailableModels}
 									selectedRef={selectedModelRef}
+									favorites={favoriteModels.favorites}
+									onToggleFavorite={favoriteModels.toggle}
 									onSelect={(ref) => {
 										setPickedModel({ conversationId, ref });
 										modelPreference.save(ref);

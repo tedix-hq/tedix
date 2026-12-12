@@ -139,3 +139,75 @@ export function useChatModelPreference() {
 export function useChatTediPreference() {
 	return useChatPreference("conversationTediId");
 }
+
+const favoriteSaves = new WeakMap<
+	ReturnType<typeof useQueryClient>,
+	Promise<void>
+>();
+
+/**
+ * The chat models a person starred, kept on their preference row. A star shows
+ * at once and the newest list is what ends up saved.
+ */
+export function useFavoriteChatModels() {
+	const queryClient = useQueryClient();
+	const query = useQuery(userPreferencesQueryOptions());
+	const favorites = query.data?.preferences.favoriteModelRefs ?? [];
+
+	const toggle = useCallback(
+		(modelRef: string) => {
+			if (!parseModelRef(modelRef)) return;
+			const key = userPreferencesQueryOptions().queryKey;
+			const current = queryClient.getQueryData(key);
+			if (!current) return;
+			const before = current.preferences.favoriteModelRefs ?? [];
+			const next = before.includes(modelRef)
+				? before.filter((ref) => ref !== modelRef)
+				: [...before, modelRef];
+			queryClient.setQueryData(key, {
+				...current,
+				preferences: { ...current.preferences, favoriteModelRefs: next },
+			});
+			favoriteSaves.set(
+				queryClient,
+				(favoriteSaves.get(queryClient) ?? Promise.resolve())
+					.then(async () => {
+						// Only the newest list is written; an older save is skipped.
+						const latest =
+							queryClient.getQueryData(key)?.preferences.favoriteModelRefs ??
+							[];
+						for (let attempt = 0; attempt < 3; attempt++) {
+							const fresh = await osApi.userSettings.getPreferences({});
+							try {
+								const saved = await osApi.userSettings.updatePreferences({
+									expectedRevision: fresh.revision,
+									preferences: {
+										...fresh.preferences,
+										favoriteModelRefs: latest,
+									},
+								});
+								queryClient.setQueryData(key, {
+									...saved,
+									preferences: {
+										...saved.preferences,
+										favoriteModelRefs:
+											queryClient.getQueryData(key)?.preferences
+												.favoriteModelRefs ?? latest,
+									},
+								});
+								return;
+							} catch (error) {
+								if (attempt === 2 || !isRevisionConflict(error)) throw error;
+							}
+						}
+					})
+					.catch(() => {
+						// A failed save leaves the star on this page only.
+					}),
+			);
+		},
+		[queryClient],
+	);
+
+	return { favorites, toggle };
+}
