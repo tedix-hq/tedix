@@ -101,14 +101,13 @@ import {
 } from "@/lib/runner-policy-providers-read";
 import { isRevisionConflict } from "@/lib/use-os-preferences";
 import {
-	AddProviderDialog,
-	AddProviderMenu,
 	ProviderDetails,
 	ProviderRow,
 	TedixCreditsRow,
 	type DetailsTab,
 	type ProviderActions,
 } from "./coding-models-provider-row";
+import { AddProviderDialog, AddProviderMenu } from "./coding-models-setup";
 import { providerStatus } from "./coding-models-status";
 import {
 	errorText,
