@@ -22,7 +22,7 @@ vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationByDescopeId: async () => ({ id: "local-org" }),
 }));
 vi.mock("@tedix/db/queries/organization-members", () => ({
-	getMemberByUserId: mocks.member,
+	getMemberAccessByUserId: mocks.member,
 }));
 vi.mock("./services/workspace-output-storage", () => ({
 	getOsOutput: mocks.output,

@@ -1,12 +1,8 @@
 import { resolveUntrustedContentOrigin } from "../lib/untrusted-origin";
 
 /**
- * Resolve the org a media/artifact request addresses from its Descope token,
- * honoring the `X-Tedix-Tenant-Id` override ONLY when the caller actually
- * belongs to the target org. A bare tenant id is an identifier, not a
- * credential: without this membership gate any valid Descope subject could
- * address another org and read its artifacts by id. Same-tenant requests (the
- * common case) skip the membership lookup. Returns undefined to fail closed.
+ * A tenant override requires active membership in the target organization.
+ * Same-tenant requests use the verified tenant claim without an extra lookup.
  */
 export async function resolveMediaRouteOrgId(
 	db: import("@tedix/db/client").DbClient,
@@ -25,10 +21,10 @@ export async function resolveMediaRouteOrgId(
 	if (!org) return undefined;
 	if (isCrossTenantOverride) {
 		if (!payload.sub) return undefined;
-		const { getMemberByUserId } =
+		const { getMemberAccessByUserId } =
 			await import("@tedix/db/queries/organization-members");
-		const member = await getMemberByUserId(db, org.id, payload.sub);
-		if (!member) return undefined;
+		const member = await getMemberAccessByUserId(db, org.id, payload.sub);
+		if (member?.status !== "active") return undefined;
 	}
 	return org.id;
 }
