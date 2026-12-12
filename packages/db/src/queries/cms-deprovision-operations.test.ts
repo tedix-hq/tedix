@@ -468,7 +468,7 @@ describe("CMS deprovision operation ledger", () => {
 		).toEqual([{ id: "other" }]);
 	});
 
-	it("finds the newest finished deprovision of a slug", async () => {
+	it("finds the newest finished deprovision of a slug no live site holds", async () => {
 		const { db, sqlite } = fixture();
 		sqlite.exec(`
 			INSERT INTO cms_deprovision_operations (id, organization_id, slug, status, created_at) VALUES
@@ -477,6 +477,10 @@ describe("CMS deprovision operation ledger", () => {
 				('running', 'org-1', 'example', 'running', '2026-03-01 00:00:00'),
 				('other', 'org-1', 'elsewhere', 'succeeded', '2026-04-01 00:00:00');
 		`);
+		expect(
+			await getLatestSucceededCmsDeprovisionBySlug(db, "example"),
+		).toBeNull();
+		sqlite.exec("DELETE FROM cms_sites WHERE slug = 'example'");
 		expect(
 			(await getLatestSucceededCmsDeprovisionBySlug(db, "example"))?.id,
 		).toBe("new");

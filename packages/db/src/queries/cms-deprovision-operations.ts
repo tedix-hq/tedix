@@ -106,7 +106,9 @@ export async function getCmsDeprovisionOperation(
 }
 
 /** The newest finished deprovision of a slug. It was created before any of
- * the site's data was deleted, which makes it the point to recover to. */
+ * the site's data was deleted, which makes it the point to recover to. A slug
+ * that a live site holds again is not recoverable: its storage, named by the
+ * slug, now belongs to that site and possibly another organization. */
 export async function getLatestSucceededCmsDeprovisionBySlug(
 	db: DbQueryClient,
 	slug: string,
@@ -115,6 +117,7 @@ export async function getLatestSucceededCmsDeprovisionBySlug(
 		db,
 		schemaCmsDeprovisionOperations,
 	);
+	const cmsSites = coreTable(db, schemaCmsSites);
 	const [row] = await db
 		.select()
 		.from(cmsDeprovisionOperations)
@@ -122,6 +125,12 @@ export async function getLatestSucceededCmsDeprovisionBySlug(
 			and(
 				eq(cmsDeprovisionOperations.slug, slug),
 				eq(cmsDeprovisionOperations.status, "succeeded"),
+				notExists(
+					db
+						.select({ id: cmsSites.id })
+						.from(cmsSites)
+						.where(eq(cmsSites.slug, slug)),
+				),
 			),
 		)
 		.orderBy(desc(cmsDeprovisionOperations.createdAt))
