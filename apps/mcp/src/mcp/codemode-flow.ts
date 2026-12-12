@@ -1,7 +1,7 @@
 import { type NamespaceGroup } from "@tedix/mcp-shared/compact-types";
 import { type ToolProvider, sanitizeToolName } from "@cloudflare/codemode";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { recordFrom } from "./codemode-ui";
+import { recordFrom } from "./codemode-ui-normalize";
 import { jsonSchemaToInputSchema } from "./utils/schema";
 import { type ToolJsonSchema } from "@tedix/api-contract/schemas/tools";
 import {

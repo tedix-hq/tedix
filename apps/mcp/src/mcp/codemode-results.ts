@@ -22,7 +22,7 @@ import {
 	resolveToolWidgetRoute,
 	getToolLayoutSpec,
 } from "./utils/render-widget";
-import { recordFrom, humanizeSlug } from "./codemode-ui";
+import { recordFrom, humanizeSlug } from "./codemode-ui-normalize";
 import { resolveWidgetAppSlug } from "./utils/widget-app";
 import {
 	type TedixPaymentRequiredMeta,

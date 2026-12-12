@@ -46,7 +46,7 @@ import {
 	type OwnedReadObservation,
 	type OwnedConnectedCollectionRead,
 } from "@tedix/mcp-shared/read-observation-receipt";
-import { recordFrom } from "./codemode-ui";
+import { recordFrom } from "./codemode-ui-normalize";
 import { type ServerContext, type AppTool } from "./server-context";
 import { codeModeAnalyticsSessionId } from "./caller-identity";
 import { createTelemetryWriter } from "@tedix/worker-kit/telemetry";

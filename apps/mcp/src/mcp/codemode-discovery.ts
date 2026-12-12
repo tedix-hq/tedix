@@ -1,5 +1,5 @@
 import { projectCatalogMeta } from "@tedix/mcp-shared/catalog-projection";
-import { recordFrom } from "./codemode-ui";
+import { recordFrom } from "./codemode-ui-normalize";
 import {
 	type CatalogToolEntry,
 	SHARED_CATALOG_PROJECTION,

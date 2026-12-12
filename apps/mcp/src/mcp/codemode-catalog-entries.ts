@@ -9,7 +9,7 @@ import {
 	SKILL_WORKFLOW_SURFACE_BY_TEDI_TOOL,
 	FLOW_NAMESPACE,
 } from "./codemode-flow";
-import { recordFrom } from "./codemode-ui";
+import { recordFrom } from "./codemode-ui-normalize";
 
 /**
  * Back-reference from a request's private catalog row to the shared
