@@ -1,0 +1,352 @@
+import { invalidateToolDefinitionsByScope } from "./aggregate-internal-tools";
+import { invalidateOrgSkillDiscovery } from "./mcp/skill-discovery-cache";
+import { toolCallCountStub } from "./tool-call-counts";
+import { purgeAggregateSurfaceCaches } from "./aggregate-surface-cache";
+import { isServiceBinding } from "@tedix/worker-kit/request-auth";
+import { invalidateAihM2mClientScopeCache } from "./auth-helpers";
+import { deliverDueEventWebhooks } from "./event-webhooks";
+import { settleFlowWatchTask } from "./mcp/flow-watch-task";
+import { purgeAppResolutionCacheKeys } from "./resolution";
+
+export async function handleInternalRoutes(
+	request: Request,
+	url: URL,
+	env: CloudflareEnv,
+	ctx: ExecutionContext,
+): Promise<Response | undefined> {
+	if (
+		request.method === "POST" &&
+		url.pathname === "/_internal/tenant-tool-policy/probe-machine"
+	) {
+		if (!isServiceBinding(request.headers))
+			return Response.json({ error: "Forbidden" }, { status: 403 });
+		try {
+			const body = (await request.json()) as Record<string, unknown>;
+			if (
+				typeof body.organizationId !== "string" ||
+				!body.organizationId ||
+				typeof body.receiptId !== "string" ||
+				!body.receiptId ||
+				!body.exampleArgs ||
+				typeof body.exampleArgs !== "object" ||
+				Array.isArray(body.exampleArgs)
+			)
+				return Response.json(
+					{ error: "Invalid probe request" },
+					{ status: 400 },
+				);
+			const { redeemAndPrepareMachineProviderProof } =
+				await import("./mcp/tenant-machine-probe");
+			const result = await redeemAndPrepareMachineProviderProof({
+				organizationId: body.organizationId,
+				receiptId: body.receiptId,
+				exampleArgs: body.exampleArgs as Record<string, unknown>,
+				env,
+			});
+			return Response.json(result);
+		} catch {
+			return Response.json(
+				{ error: "Identity proof unavailable" },
+				{ status: 503 },
+			);
+		}
+	}
+
+	if (
+		request.method === "POST" &&
+		url.pathname === "/_internal/tenant-tool-policy/probe-profile"
+	) {
+		if (!isServiceBinding(request.headers))
+			return Response.json({ error: "Forbidden" }, { status: 403 });
+		try {
+			const body = (await request.json()) as Record<string, unknown>;
+			if (
+				typeof body.organizationId !== "string" ||
+				!body.organizationId ||
+				typeof body.receiptId !== "string" ||
+				!body.receiptId ||
+				!body.exampleArgs ||
+				typeof body.exampleArgs !== "object" ||
+				Array.isArray(body.exampleArgs)
+			)
+				return Response.json(
+					{ error: "Invalid probe request" },
+					{ status: 400 },
+				);
+			const { probeReviewedProviderIdentity } =
+				await import("./mcp/tenant-profile-probe");
+			let credentialSummary:
+				| { scope: "user" | "tenant"; connectionInstanceId?: string }
+				| undefined;
+			const digest = await probeReviewedProviderIdentity({
+				onCredentialSummary: (summary) => {
+					credentialSummary = summary;
+				},
+				organizationId: body.organizationId,
+				receiptId: body.receiptId,
+				exampleArgs: body.exampleArgs as Record<string, unknown>,
+				env,
+				ctx,
+			});
+			return digest
+				? Response.json({
+						accountRevisionDigest: digest,
+						...(credentialSummary ? { credentialSummary } : {}),
+					})
+				: Response.json(
+						{ error: "Identity proof unavailable" },
+						{ status: 403 },
+					);
+		} catch {
+			return Response.json(
+				{ error: "Identity proof unavailable" },
+				{ status: 503 },
+			);
+		}
+	}
+
+	// An owner-facing API asks the internal gateway to resolve a fresh mount.
+	// The descriptor is evidence for a policy revision, never an approval itself.
+	if (
+		request.method === "POST" &&
+		(url.pathname === "/_internal/tenant-tool-policy/prepare" ||
+			url.pathname === "/_internal/tenant-tool-policy/prepare-profile" ||
+			url.pathname === "/_internal/tenant-tool-policy/prepare-native")
+	) {
+		if (!isServiceBinding(request.headers))
+			return Response.json({ error: "Forbidden" }, { status: 403 });
+		try {
+			const body = (await request.json()) as Record<string, unknown>;
+			if (
+				typeof body.organizationId !== "string" ||
+				!body.organizationId ||
+				typeof body.rootAppId !== "string" ||
+				!body.rootAppId ||
+				typeof body.mountedToolId !== "string" ||
+				!body.mountedToolId
+			)
+				return Response.json(
+					{ error: "Invalid mount selection" },
+					{ status: 400 },
+				);
+			const {
+				prepareTenantPolicyMount,
+				prepareTenantIdentityProfileMount,
+				prepareTenantNativePolicyMount,
+			} = await import("./mcp/tenant-policy-mount");
+			const prepare = url.pathname.endsWith("/prepare-native")
+				? prepareTenantNativePolicyMount
+				: url.pathname.endsWith("/prepare-profile")
+					? prepareTenantIdentityProfileMount
+					: prepareTenantPolicyMount;
+			const result = await prepare({
+				organizationId: body.organizationId,
+				rootAppId: body.rootAppId,
+				mountedToolId: body.mountedToolId,
+				env,
+				ctx,
+			});
+			return result
+				? Response.json(result)
+				: Response.json({ error: "Mount cannot be verified" }, { status: 404 });
+		} catch {
+			return Response.json(
+				{ error: "Mount verification unavailable" },
+				{ status: 503 },
+			);
+		}
+	}
+
+	// Installation-wide usage reports are available only over service bindings.
+	if (request.method === "POST" && url.pathname === "/__internal/tool-counts") {
+		if (!isServiceBinding(request.headers))
+			return Response.json({ error: "Forbidden" }, { status: 403 });
+		const { day } = (await request.json()) as { day?: unknown };
+		if (
+			typeof day !== "string" ||
+			!/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+			!Number.isFinite(Date.parse(day)) ||
+			new Date(day).toISOString().slice(0, 10) !== day
+		)
+			return Response.json({ error: "Invalid UTC day" }, { status: 400 });
+		const report = await toolCallCountStub(env, day).fetch(
+			"https://tool-counts.internal/tool-counts/report",
+			{ method: "POST" },
+		);
+		return Response.json({ day, ...((await report.json()) as object) });
+	}
+
+	if (
+		request.method === "POST" &&
+		url.pathname === "/__internal/invalidate-skill-discovery-cache"
+	) {
+		if (!isServiceBinding(request.headers))
+			return Response.json({ error: "Forbidden" }, { status: 403 });
+		const body = (await request.json()) as { organizationId?: unknown };
+		if (
+			typeof body.organizationId !== "string" ||
+			!body.organizationId ||
+			body.organizationId.length > 200
+		) {
+			return Response.json(
+				{ error: "organizationId required" },
+				{ status: 400 },
+			);
+		}
+		await invalidateOrgSkillDiscovery(env, body.organizationId);
+		return Response.json({ ok: true });
+	}
+
+	// Internal scope cache invalidation after syncTediAihClientForAssignment.
+	if (
+		request.method === "POST" &&
+		url.pathname === "/__internal/invalidate-scope-cache"
+	) {
+		if (!isServiceBinding(request.headers)) {
+			return new Response(JSON.stringify({ error: "Forbidden" }), {
+				status: 403,
+				headers: { "Content-Type": "application/json" },
+			});
+		}
+		try {
+			const body = (await request.json()) as { mcpServerId?: string };
+			invalidateToolDefinitionsByScope();
+			const cleared = invalidateAihM2mClientScopeCache(
+				body.mcpServerId ? { mcpServerId: body.mcpServerId } : undefined,
+			);
+			return new Response(JSON.stringify({ ok: true, cleared }), {
+				status: 200,
+				headers: { "Content-Type": "application/json" },
+			});
+		} catch {
+			return new Response(JSON.stringify({ ok: true, cleared: 0 }), {
+				status: 200,
+				headers: { "Content-Type": "application/json" },
+			});
+		}
+	}
+
+	// Internal service-binding-only route: best-effort Workers Cache purge for
+	// an app's `.well-known/*` discovery documents (see well-known.ts, which
+	// stamps `Cache-Tag: app:{id}` on the two cacheable responses). Called by
+	// apps/api after a mutation that can change discovery content: mcpConfig
+	// (updateAppProcedure / updateByIdOrSlugProcedure) or the OpenAI challenge
+	// token, once an endpoint writes that field.
+	// Purge the durable aggregate-surface cache (L3/R2 globally, L1 for this
+	// isolate). Called by the tool-schema-sync workflow after it applies
+	// schema changes, because these layers otherwise have no invalidation
+	// (see `docs/engineering/mcp/runtime.md`). Purge rolls the
+	// global activation epoch before deleting snapshots; every aggregate
+	// request reads that marker before addressing L1/L2 so notifications
+	// never outrun it.
+	if (
+		request.method === "POST" &&
+		url.pathname === "/__internal/purge-aggregate-cache"
+	) {
+		if (!isServiceBinding(request.headers)) {
+			return new Response(JSON.stringify({ error: "Forbidden" }), {
+				status: 403,
+				headers: { "Content-Type": "application/json" },
+			});
+		}
+		try {
+			const { deleted, l2Deleted, localEntries, activationEpoch } =
+				await purgeAggregateSurfaceCaches(env);
+			console.log(
+				`[aggregate] purge-aggregate-cache: r2Deleted=${deleted} localEntriesCleared=${localEntries}`,
+			);
+			return new Response(
+				JSON.stringify({
+					ok: true,
+					r2Deleted: deleted,
+					l2Deleted,
+					localEntries,
+					activationEpoch,
+				}),
+				{ status: 200, headers: { "Content-Type": "application/json" } },
+			);
+		} catch (error) {
+			return new Response(
+				JSON.stringify({
+					ok: false,
+					error: error instanceof Error ? error.message : String(error),
+				}),
+				{ status: 200, headers: { "Content-Type": "application/json" } },
+			);
+		}
+	}
+	if (
+		request.method === "POST" &&
+		url.pathname === "/__internal/purge-discovery-cache"
+	) {
+		if (!isServiceBinding(request.headers)) {
+			return new Response(JSON.stringify({ error: "Forbidden" }), {
+				status: 403,
+				headers: { "Content-Type": "application/json" },
+			});
+		}
+		try {
+			const body = (await request.json()) as {
+				appId?: string;
+				appResolutionKeys?: string[];
+			};
+			if (!body.appId) {
+				return new Response(
+					JSON.stringify({ ok: false, error: "appId required" }),
+					{ status: 400, headers: { "Content-Type": "application/json" } },
+				);
+			}
+			const result = await ctx.cache?.purge({
+				tags: [`app:${body.appId}`],
+			});
+			const resolution = await purgeAppResolutionCacheKeys(
+				env,
+				body.appResolutionKeys ?? [],
+			);
+			return new Response(
+				JSON.stringify({
+					ok: result?.success !== false,
+					discoveryPurged: result?.success ?? false,
+					...resolution,
+				}),
+				{
+					status: 200,
+					headers: { "Content-Type": "application/json" },
+				},
+			);
+		} catch {
+			return new Response(JSON.stringify({ ok: false }), {
+				status: 200,
+				headers: { "Content-Type": "application/json" },
+			});
+		}
+	}
+
+	// skill-runtime reports a flow.watch run's terminal state here.
+	if (
+		request.method === "POST" &&
+		url.pathname === "/__internal/flow-watch/finished"
+	) {
+		if (!isServiceBinding(request.headers))
+			return Response.json({ error: "Forbidden" }, { status: 403 });
+		const body = await request.json().catch(() => null);
+		return Response.json({
+			ok: true,
+			settled: await settleFlowWatchTask(env, body),
+		});
+	}
+
+	// The API's two-minute cron drives SEP-3415 webhook delivery here.
+	if (
+		request.method === "POST" &&
+		url.pathname === "/__internal/events/deliver"
+	) {
+		if (!isServiceBinding(request.headers))
+			return Response.json({ error: "Forbidden" }, { status: 403 });
+		return Response.json({
+			ok: true,
+			...(await deliverDueEventWebhooks(env)),
+		});
+	}
+	return undefined;
+}

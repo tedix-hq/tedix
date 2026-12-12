@@ -230,13 +230,21 @@ export const WORKER_APPS: WorkerAppConfig[] = [
 	{
 		app: "apps/mcp",
 		honoDirs: ["apps/mcp/src"],
-		pathnameFiles: ["apps/mcp/src/index.ts"],
+		pathnameFiles: [
+			"apps/mcp/src/index.ts",
+			"apps/mcp/src/internal-routes.ts",
+			"apps/mcp/src/public-routes.ts",
+			"apps/mcp/src/request-auth-stage.ts",
+			"apps/mcp/src/hostname-routing.ts",
+		],
 		upstreamGuardWindowLines: 220,
 		guards: {
 			"\\benforceMcpAccess\\s*\\(":
 				"The MCP access gate: resolves the caller principal and enforces app auth mode, tool scopes, and policies before any MCP dispatch.",
 			"\\bhandleExternalAgentSessionExchange\\s*\\(":
 				"Self-authenticating credential exchange: rejects anything without an sk_ API key up front and forwards that exact key to apps/api for verification.",
+			"\\brevokeInstallation\\s*\\(":
+				"The revocation handler sends signed installation proof to the API, which can revoke only the installation bound to that proof.",
 			"\\bhandleInternalSubscriptionPublish\\s*\\(":
 				"Self-guarding internal fanout: its first statement rejects every caller that is not an apps/api service binding.",
 			"\\bisServiceBinding\\s*\\(":
