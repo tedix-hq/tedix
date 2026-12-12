@@ -195,13 +195,17 @@ vi.mock("@cloudflare/codemode", async () => {
 
 vi.mock("./tool-execution", () => ({
 	executeTool: vi.fn(),
+}));
+
+vi.mock("./tool-execution-preflight", () => ({
 	preflightSecretEgress: vi.fn(),
 }));
 
 import { registerCodeModeTools } from "./codemode";
 import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 import type { AppTool, ServerContext } from "./server-context";
-import { executeTool, preflightSecretEgress } from "./tool-execution";
+import { executeTool } from "./tool-execution";
+import { preflightSecretEgress } from "./tool-execution-preflight";
 
 function tool(overrides: Partial<AppTool> = {}): AppTool {
 	return {

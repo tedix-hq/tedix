@@ -2,7 +2,7 @@ import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { type ToolExecutionContext, ToolHandler } from "./handler";
 import { resetUpstreamEraCache } from "./upstream-mcp-client";
-import { preflightSecretEgress } from "./tool-execution";
+import { preflightSecretEgress } from "./tool-execution-preflight";
 
 // The dual-era upstream client negotiates protocol once per origin and caches
 // it on the module. Clear the cache so each test negotiates independently.

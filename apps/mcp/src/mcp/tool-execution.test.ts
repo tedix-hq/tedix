@@ -45,7 +45,8 @@ vi.mock("./generic-task-store", async (importOriginal) => {
 	};
 });
 
-import { executeTool, preflightSecretEgress } from "./tool-execution";
+import { executeTool } from "./tool-execution";
+import { preflightSecretEgress } from "./tool-execution-preflight";
 import { emitMcpAuditEvent, trackMcpEvent } from "./utils/analytics";
 import { selectNativeStructuredContent } from "./utils/schema";
 

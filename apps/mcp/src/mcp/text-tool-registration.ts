@@ -27,7 +27,8 @@ import { attachPaymentResponseMeta, checkToolPayment } from "./payments";
 import { getToolPaymentPolicy } from "./payments-policy";
 import { settleToolPayment } from "./payments-settlement";
 import type { AppTool, ServerContext } from "./server-context";
-import { executeTool, preflightSecretEgress } from "./tool-execution";
+import { executeTool } from "./tool-execution";
+import { preflightSecretEgress } from "./tool-execution-preflight";
 import type { ToolGatewayRouteState } from "./tool-gateway";
 import { guardGatewayCall, recordGatewayRefusal } from "./gateway-adapters";
 import {
