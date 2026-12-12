@@ -1464,6 +1464,10 @@ provider permission still needs the normal owner access path.
 `--since` accepts a duration (`s`, `m`, `h`, `d`) or ISO timestamp; `--until`
 defaults to now. `--limit` defaults to 100 (maximum 1000); a full page warns
 that results may be incomplete. Narrow the window before claiming absence.
+`--service` accepts the short names `tedi-runtime`, `workspace-do`, `api`,
+`mcp`, and `os` and queries their deployed names (`tedix-tedi-runtime`,
+`tedix-workspace-do`, `tedix-api`, `tedix-mcp`, `tedix-os`); other names pass
+through unchanged. The first line on stderr names the service queried.
 Omit `--service` to include other Workers in a trace. `--trace` matches
 Cloudflare `$metadata.traceId`, which differs from application trace IDs.
 

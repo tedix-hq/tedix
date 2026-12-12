@@ -6,6 +6,15 @@ const gatewayNeedle =
 export const usage =
 	"Usage: bun run logs -- [--service <name>] [--needle <text>] [--gateway] [--trace <id>] [--since <20m|ISO>] [--until <ISO>] [--limit <1-1000>]";
 
+// Operators use the short Worker names; Cloudflare records the deployed ones.
+const deployedServices: Record<string, string> = {
+	"tedi-runtime": "tedix-tedi-runtime",
+	"workspace-do": "tedix-workspace-do",
+	api: "tedix-api",
+	mcp: "tedix-mcp",
+	os: "tedix-os",
+};
+
 export function wantsHelp(args: string[]) {
 	return args.some((arg) => arg === "--help" || arg === "-h");
 }
@@ -37,9 +46,12 @@ export function buildQuery(args: string[], now = Date.now()) {
 		);
 	if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
 		throw new Error("--limit must be an integer from 1 to 1000.");
+	const service = values.service
+		? (deployedServices[values.service] ?? values.service)
+		: undefined;
 	const filters = [];
 	for (const [key, value] of [
-		["$metadata.service", values.service],
+		["$metadata.service", service],
 		["$metadata.traceId", values.trace],
 	] as const) {
 		if (value) filters.push({ key, value, operation: "eq", type: "string" });
@@ -64,7 +76,11 @@ export function buildQuery(args: string[], now = Date.now()) {
 		},
 	};
 	// Cloudflare accepts one full-text needle per query.
-	return { query, gatewayText: values.gateway ? values.needle : undefined };
+	return {
+		query,
+		service,
+		gatewayText: values.gateway ? values.needle : undefined,
+	};
 }
 
 export function filterGatewayEvents<T>(events: T[], text: string | undefined) {
@@ -232,7 +248,8 @@ if (import.meta.main) {
 			console.log(usage);
 			process.exit(0);
 		}
-		const { query, gatewayText } = buildQuery(Bun.argv.slice(2));
+		const { query, service, gatewayText } = buildQuery(Bun.argv.slice(2));
+		console.error(`Service: ${service ?? "all Workers"}`);
 		const child = Bun.spawn(
 			["cf", "o11y", "telemetry", "query", "--body", JSON.stringify(query)],
 			{
