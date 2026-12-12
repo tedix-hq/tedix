@@ -73,7 +73,7 @@ function showPage(body: string) {
 		<title>Tedix on this Mac</title><style>
 		:root{color-scheme:light dark}
 		body{margin:0;font:15px/1.5 system-ui;color:CanvasText;background:Canvas}
-		main{max-width:38rem;margin:10vh auto;padding:0 1.5rem}
+		main{max-width:38rem;margin:10vh auto;padding:0 1.5rem;overflow-wrap:anywhere}
 		h1{font-size:2rem;line-height:1.17;letter-spacing:-.03em;margin:0 0 .6rem}
 		p{margin:.5rem 0 1.15rem}
 		a,button{display:inline-block;padding:.5rem .8rem;border:1px solid color-mix(in srgb,CanvasText 24%,Canvas);border-radius:.6rem;text-decoration:none;color:CanvasText;background:Canvas;font:inherit;font-weight:600;cursor:pointer}
@@ -81,7 +81,8 @@ function showPage(body: string) {
 		a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #5267ea;outline-offset:3px}
 		nav,.actions{display:flex;gap:.55rem;align-items:center;flex-wrap:wrap}
 		nav{height:52px;box-sizing:border-box;padding:0 12px;border-bottom:1px solid color-mix(in srgb,CanvasText 20%,Canvas)}
-		nav span{margin-right:auto;font-weight:600} nav a{padding:.26rem .6rem}
+		nav{flex-wrap:nowrap}
+		nav span{margin-right:auto;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} nav a{padding:.26rem .6rem;flex:none}
 		label{display:grid;gap:.25rem;margin:.75rem 0}
 		input,select{padding:.45rem;font:inherit;background:Canvas;color:CanvasText;border:1px solid color-mix(in srgb,CanvasText 35%,Canvas);border-radius:.4rem}
 		.track{height:5px;border-radius:8px;overflow:hidden;background:color-mix(in srgb,#5368ec 24%,Canvas);margin:1.25rem 0}
@@ -102,9 +103,13 @@ function showProgress(
 	);
 }
 
-function showError(message: string) {
+function showError(
+	message: string,
+	retry: "start" | "reload" | "folder" | "cloudflare",
+) {
+	hideWorkspace();
 	showPage(
-		`<main><h1>Couldn’t open Tedix on this Mac</h1><p>${escape(message)}</p><div class="actions">${action("choose", "Try again", true)}${action("back", "Back to setup")}</div></main>`,
+		`<main><h1>Couldn’t open Tedix on this Mac</h1><p>${escape(message)}</p><div class="actions">${action(retry, "Try again", true)}${action("choose", "Folder options")}${action("back", "Back to setup")}</div></main>`,
 	);
 }
 
@@ -144,19 +149,30 @@ async function showHome() {
 }
 
 async function chooseFolder(): Promise<boolean> {
-	if (!window) return false;
+	const owner = window;
+	if (!owner) return false;
 	const current = settings().localFolder;
 	// macOS shows the message, not the title, and would start in Downloads.
-	const { canceled, filePaths } = await dialog.showOpenDialog(window, {
-		title: "Choose a folder for Tedix on this Mac",
-		message:
-			"Choose the folder or repository that agents on this Mac work on. Its workspace and tasks stay on this Mac.",
-		buttonLabel: "Use folder",
-		properties: ["openDirectory", "createDirectory"],
-		defaultPath: current ?? app.getPath("home"),
-	});
-	const folder = filePaths[0];
-	if (canceled || !folder) return false;
+	const result = await dialog
+		.showOpenDialog(owner, {
+			title: "Choose a folder for Tedix on this Mac",
+			message:
+				"Choose the folder or repository that agents on this Mac work on. Its workspace and tasks stay on this Mac.",
+			buttonLabel: "Use folder",
+			properties: ["openDirectory", "createDirectory"],
+			defaultPath: current ?? app.getPath("home"),
+		})
+		.catch(() => undefined);
+	if (window !== owner) return false;
+	if (!result) {
+		showError(
+			"The folder picker didn’t open. Try choosing a folder again.",
+			"folder",
+		);
+		return false;
+	}
+	const folder = result.filePaths[0];
+	if (result.canceled || !folder) return false;
 	if (folder !== current) {
 		stopFolderTasks();
 		workspacePath = undefined;
@@ -198,18 +214,21 @@ async function loadCloudflare(signIn = false) {
 	const page = setupPage;
 	try {
 		if (signIn) await signInToCloudflare();
-		accounts = await cloudflareAccounts();
+		const available = await cloudflareAccounts();
 		if (window !== owner || setupPage !== page) return;
+		accounts = available;
 		if (!accounts.length)
 			return showError(
 				"No Cloudflare accounts are available to this sign-in. Choose an account with Workers AI access.",
+				"cloudflare",
 			);
 		selectCloudflare();
 	} catch {
 		if (window !== owner || setupPage !== page) return;
 		if (signIn)
 			showError(
-				"Cloudflare sign-in did not finish. Try again from the options.",
+				"Cloudflare sign-in did not finish. Check your browser and try again.",
+				"cloudflare",
 			);
 		else selectCloudflare(true);
 	}
@@ -274,6 +293,7 @@ async function openWorkspace(cloudflare: DemoCloudflare | null) {
 		return;
 	}
 	busy = true;
+	accounts = [];
 	hideWorkspace();
 	startupMessage = "Getting Tedix ready on this Mac";
 	showProgress(startupMessage);
@@ -306,7 +326,8 @@ async function openWorkspace(cloudflare: DemoCloudflare | null) {
 					? error.message
 					: cloudflare
 						? "Check that your Cloudflare account has Workers AI access and the gateway name is correct, then try again."
-						: "Try again. If it still won’t open, quit and reopen Tedix.",
+						: "Check that the folder is still available. You can also choose another folder in Folder options.",
+				cloudflare ? "cloudflare" : "start",
 			);
 	} finally {
 		busy = false;
@@ -323,6 +344,10 @@ function handleAction(url: URL) {
 			break;
 		case "start":
 			void openWorkspace(null);
+			break;
+		case "reload":
+			if (bundledLocalRunning() && workspacePath) loadWorkspace();
+			else void openWorkspace(null);
 			break;
 		case "folder":
 			void chooseFolder().then((chosen) => {
@@ -346,7 +371,6 @@ function handleAction(url: URL) {
 				(gateway && !/^[a-z0-9-]{1,64}$/.test(gateway))
 			)
 				return;
-			accounts = [];
 			void openWorkspace({ accountId, gateway });
 			break;
 		}
@@ -403,7 +427,8 @@ function loadWorkspace() {
 		return { action: "deny" };
 	});
 	contents.on("did-fail-load", (_event, code, _name, url, isMainFrame) => {
-		if (!isMainFrame || code === -3 || !inside(url)) return;
+		if (workspace !== view || !isMainFrame || code === -3 || !inside(url))
+			return;
 		hideWorkspace();
 		if (!bundled) {
 			showPage(
@@ -411,7 +436,10 @@ function loadWorkspace() {
 			);
 			return;
 		}
-		showError("Try again. If it still won’t open, quit and reopen Tedix.");
+		showError(
+			"The local workspace didn’t load. Try reloading it or choose another folder.",
+			"reload",
+		);
 	});
 	const page = bundled ? (workspacePath ?? "/workspaces") : "/chat";
 	void contents.loadURL(origin + page).catch(() => {});
