@@ -39,9 +39,10 @@ Confirm the exact workspace before any mutation:
 tedix -w acme auth status
 ```
 
-For a private repository, connect the appropriate Git provider in your Tedix
-workspace first. The connection remains tenant-scoped; do not paste a personal
-access token into a Docs tool call or site record.
+For a private repository, connect the Git provider in your Tedix workspace
+first. The connection belongs to your organization, and Docs uses it only while
+it builds the site. Do not paste a personal access token into a Docs tool call
+or site record.
 
 ## Install Docs into your workspace
 
@@ -157,20 +158,31 @@ for a build of that change. The release history attributes these publishes to
 the Docs release service. A manual rollback pauses scheduled publishes
 until a maintainer publishes again.
 
-## Validate the tenant boundary
+## Check who can read each site
 
-Run the acceptance check from a browser profile that is not signed in to Tedix:
+Who can read a site depends on its `accessMode`:
 
-1. The public URL must return documentation without redirecting to login.
-2. The organization-only URL must redirect to the Tedix login screen.
-3. Signing in as a member of a different Tedix organization must not reveal the
-   private content.
-4. Signing in as an Acme member must serve the private site with
-   `Cache-Control: private, no-store` and an `X-Robots-Tag` that blocks indexing.
+- `accessMode: "public"`: anyone with the link can read the site, with no
+  login. Search engines can index it.
+- `accessMode: "organization"`: only signed-in members of the owning
+  organization can read it. Visitors who are not signed in are sent to the Tedix
+  login screen. Members of other organizations cannot see its content, and
+  search engines are asked not to index it.
 
-An API client can also prove cross-tenant rejection by sending a valid bearer
-token from another organization to the private URL; the runtime returns `403`
-instead of a login redirect. Never paste that token into a Docs MCP argument.
+Check both rules before you share a link. Open each site's URL in a browser
+window that is not signed in to Tedix:
+
+1. The public URL shows the documentation without redirecting to login.
+2. The organization-only URL redirects to the Tedix login screen.
+3. Sign in as a member of a different organization. The private content must
+   not appear.
+4. Sign in as a member of the owning organization. The private site loads, and
+   its response includes `Cache-Control: private, no-store` and an
+   `X-Robots-Tag` header that blocks indexing.
+
+An API client can run the same check. A bearer token from another organization
+sent to the private URL gets `403` instead of a login redirect. Never paste that
+token into a Docs MCP argument.
 
 ## Daily package checks
 
@@ -193,14 +205,24 @@ The check updates those items with its findings. Only platform admins in the
 configured organization see one linked alert per site above Sites, combining
 its affected sources. The check never builds, upgrades, or publishes a site.
 
-## Safety model and current non-guarantees
+## Source privacy and current limits
 
-Docs builds a locked platform-owned documentation template. It copies documentation
-content but never runs the repository's package scripts. The template carries
-the Tedix mark and favicon on every site; a per-site logo is not configurable
-yet. Private clone
-credentials are build-scoped and are not stored in site configuration, build
-records, build job parameters, release objects, or output.
+A public site can be built from a private repository. Only the documentation
+folder you set as `contentRoot` is built into the site, so anything in that
+folder is visible to every reader of the site. Before you publish, check that
+the folder holds only content you are willing to show those readers. Review the
+private preview first.
+
+Docs builds a locked, platform-owned documentation template. It copies
+documentation content but never runs the repository's package scripts. The
+template carries the Tedix mark and favicon on every site; a per-site logo is
+not configurable yet. Private clone credentials are used only during the build.
+They are not stored in site configuration, build records, build job parameters,
+release objects, or output.
+
+Tedix does not check your documentation for secrets, personal data, or internal
+notes before a build or publish. Choosing a safe folder and reviewing the
+preview are the owner's job.
 
 A Git push does not automatically build or publish a site. Trigger the build
 through the Docs MCP namespace after the desired revision reaches the configured
