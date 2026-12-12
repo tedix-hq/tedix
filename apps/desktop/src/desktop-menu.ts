@@ -1,0 +1,440 @@
+import { join } from "node:path";
+import {
+	app,
+	clipboard,
+	Menu,
+	type MenuItemConstructorOptions,
+	nativeImage,
+	shell,
+	Tray,
+} from "electron";
+import { desktopChannel, isolatedDesktop } from "./channel";
+import type { createDesktopUpdates } from "./desktop-updates";
+import { windowState } from "./desktop-windows";
+import { DOCK_WAITING_ID, dockMenuItems } from "./dock-menu";
+import { helpMenu } from "./help-menu";
+import { reloadLocalTedix } from "./local-mode";
+import { log } from "./log";
+import { isOsPage } from "./navigation";
+import { runnersPaused, runnersProblem, runnersRunning } from "./runners";
+import { settings } from "./setup-runtime";
+import { type AppSignIn, refreshSetup, setupState } from "./setup";
+import { configDir } from "./shell";
+import type { Status } from "./status";
+import { bindTrayMenu, diagnosticItems, trayStatus } from "./tray-menu";
+import { downloadPercent, readyVersion } from "./update";
+import {
+	COPY_PAGE_LINK_ID,
+	OPEN_IN_BROWSER_ID,
+	pageLinkItems,
+	shareablePageUrl,
+} from "./view-menu";
+
+export function createDesktopMenu({
+	root,
+	getStatus,
+	getAppSignIn,
+	openInputBar,
+	openSettings,
+	openSetup,
+	reopenTedix,
+	openOsPage,
+	getHelp,
+	pauseAsked,
+	restartRunners,
+	registerNewChatHotkey,
+	quitFrom,
+	zoomItems,
+	updates,
+}: {
+	root: string;
+	getStatus: () => Status | undefined;
+	getAppSignIn: () => AppSignIn;
+	openInputBar: (prepare?: boolean) => void;
+	openSettings: (section?: "this-mac" | "coding-tools") => void;
+	openSetup: () => void;
+	reopenTedix: () => void;
+	openOsPage: (path: string) => Promise<void>;
+	getHelp: () => Promise<void>;
+	pauseAsked: () => Promise<void>;
+	restartRunners: () => Promise<void>;
+	registerNewChatHotkey: () => void;
+	quitFrom: (source: string) => void;
+	zoomItems: () => MenuItemConstructorOptions[];
+	updates: Pick<
+		ReturnType<typeof createDesktopUpdates>,
+		| "applying"
+		| "updateCheck"
+		| "failure"
+		| "fetchFailure"
+		| "applyUpdate"
+		| "checkForUpdates"
+		| "cliOffer"
+	>;
+}) {
+	const { applyUpdate, checkForUpdates, cliOffer } = updates;
+	let loginBadge = false;
+
+	/** What the menus show that can change, so they are rebuilt only then. */
+	let menuKey: string | undefined;
+	function refreshMenu(): void {
+		const key = `${runnersItem().label}|${updateItems(true)
+			.map((item) => `${item.label}${item.enabled}`)
+			.join()}`;
+		if (key === menuKey || !app.isReady()) return;
+		menuKey = key;
+		setMenu();
+	}
+
+	/**
+	 * The update line of the menus, like other Mac apps: "Update Tedix" while an
+	 * update is ready (a click updates at once), a greyed-out line saying what
+	 * is happening while it checks, downloads or updates, "Update Failed · Try
+	 * Again" after a failure, and otherwise Check for Updates… (`withCheck`: the
+	 * Tedix menu only; the menu bar icon's menu shows nothing then).
+	 */
+	function updateItems(withCheck: boolean): MenuItemConstructorOptions[] {
+		const busy = (label: string) => [{ label, enabled: false }];
+		if (updates.applying)
+			return busy(
+				updates.applying === "Updating…" ? "Updating Tedix…" : updates.applying,
+			);
+		if (readyVersion() || cliOffer())
+			return [{ label: "Update Tedix", click: () => void applyUpdate() }];
+		const percent = downloadPercent();
+		if (percent !== undefined) return busy(`Downloading Update… ${percent}%`);
+		if (updates.updateCheck?.requestedFrom)
+			return busy("Checking for Updates…");
+		if (updates.failure || updates.fetchFailure)
+			return [
+				{ label: "Update Failed · Try Again", click: () => void applyUpdate() },
+			];
+		return withCheck
+			? [
+					{
+						label: "Check for Updates…",
+						click: () => void checkForUpdates(true),
+					},
+				]
+			: [];
+	}
+
+	function navigate(action: "back" | "forward" | "reload"): void {
+		const contents = windowState.os?.webContents;
+		if (action === "back") contents?.navigationHistory.goBack();
+		else if (action === "forward") contents?.navigationHistory.goForward();
+		else contents?.reload();
+	}
+
+	function newChatItem(): MenuItemConstructorOptions {
+		return {
+			label: "New Chat…",
+			accelerator: "CmdOrCtrl+N",
+			click: () => openInputBar(),
+		};
+	}
+
+	function setMenu(): void {
+		const settingsItem: MenuItemConstructorOptions = {
+			label: "Settings…",
+			accelerator: "CmdOrCtrl+,",
+			click: () => openSettings(),
+		};
+		const mac = process.platform === "darwin";
+		const menu = Menu.buildFromTemplate([
+			{
+				label: mac ? app.name : "Tedix",
+				// Short, like other Mac apps: everything else is in Settings.
+				submenu: [
+					...(mac ? [{ role: "about" as const }] : []),
+					...updateItems(true),
+					{ type: "separator" },
+					settingsItem,
+					{ label: "Set up this Mac…", click: () => openSetup() },
+					{ label: "Check this Mac…", click: checkThisMac },
+					{ type: "separator" },
+					...(mac
+						? [
+								{ role: "services" as const },
+								{ type: "separator" as const },
+								{ role: "hide" as const },
+								{ role: "hideOthers" as const },
+								{ role: "unhide" as const },
+								{ type: "separator" as const },
+							]
+						: []),
+					{
+						label: mac ? `Quit ${app.name}` : "Quit",
+						accelerator: "CmdOrCtrl+Q",
+						click: () => quitFrom("the app menu or Cmd+Q"),
+					},
+				],
+			},
+			{ label: "File", submenu: [newChatItem()] },
+			{ role: "editMenu" },
+			{
+				label: "View",
+				submenu: [
+					{
+						label: "Tedix Home",
+						accelerator: "CmdOrCtrl+Shift+H",
+						click: () => void openOsPage("/"),
+					},
+					{
+						label: "Back",
+						accelerator: "CmdOrCtrl+[",
+						click: () => navigate("back"),
+					},
+					{
+						label: "Forward",
+						accelerator: "CmdOrCtrl+]",
+						click: () => navigate("forward"),
+					},
+					{
+						label: "Reload",
+						accelerator: "CmdOrCtrl+R",
+						click: (_item, focused) => {
+							if (!reloadLocalTedix(focused)) navigate("reload");
+						},
+					},
+					{ type: "separator" },
+					...pageLinkItems(
+						currentPageUrl,
+						(url) => void shell.openExternal(url),
+						(text) => clipboard.writeText(text),
+					),
+					{ type: "separator" },
+					...zoomItems(),
+				],
+			},
+			{ role: "windowMenu" },
+			helpMenu(
+				() => void getHelp(),
+				(url) => void shell.openExternal(url),
+			),
+		]);
+		Menu.setApplicationMenu(menu);
+		// The page changes while the menu stays, so check it each time View opens.
+		menu.items
+			.find((entry) => entry.label === "View")
+			?.submenu?.on("menu-will-show", () => {
+				const shareable = shareablePageUrl(currentPageUrl()) !== undefined;
+				for (const id of [OPEN_IN_BROWSER_ID, COPY_PAGE_LINK_ID]) {
+					const entry = menu.getMenuItemById(id);
+					if (entry) entry.enabled = shareable;
+				}
+			});
+	}
+
+	function currentPageUrl(): string | undefined {
+		const contents = windowState.os?.webContents;
+		return contents && !contents.isDestroyed() ? contents.getURL() : undefined;
+	}
+
+	/**
+	 * The menu bar icon: the astronaut of the app icon, from the helmet to the
+	 * waving hand, cut out of its dark tile. Its light parts become one colour
+	 * that macOS tints for light and dark menu bars. It is 18 points high, the
+	 * size of the other icons in the menu bar.
+	 */
+	function trayImage(): Electron.NativeImage {
+		const points = 18;
+		const scale = 2;
+		const size = points * scale;
+		const icon = nativeImage.createFromPath(
+			join(
+				root,
+				desktopChannel === "nightly"
+					? "assets/icon-nightly.png"
+					: "assets/icon.png",
+			),
+		);
+		// Where the figure's upper half is in the 1024-pixel icon.
+		const unit = icon.getSize().width / 1024;
+		const pixels = icon
+			.crop({
+				x: Math.round(290 * unit),
+				y: Math.round(195 * unit),
+				width: Math.round(520 * unit),
+				height: Math.round(520 * unit),
+			})
+			.resize({ width: size, height: size, quality: "best" })
+			.toBitmap();
+		for (let at = 0; at < pixels.length; at += 4) {
+			const light = (pixels[at]! + pixels[at + 1]! + pixels[at + 2]!) / 3;
+			// The suit is opaque, its purple parts half so, the tile and visor clear.
+			const shown = pixels[at + 3] === 0 ? 0 : (light - 60) / 120;
+			pixels[at] = pixels[at + 1] = pixels[at + 2] = 0;
+			pixels[at + 3] = Math.round(255 * Math.max(0, Math.min(1, shown)));
+		}
+		const image = nativeImage.createFromBitmap(pixels, {
+			width: size,
+			height: size,
+			scaleFactor: scale,
+		});
+		image.setTemplateImage(true);
+		return image;
+	}
+
+	/** One line on this Mac's runners for the menu bar menu. */
+	function runnersLine(): string {
+		if (runnersPaused()) return "Tasks are paused";
+		if (runnersProblem() || !runnersRunning()) return "Tasks are not running";
+		const runs = getStatus()?.activeRuns ?? 0;
+		return `${runs} ${runs === 1 ? "task" : "tasks"} running`;
+	}
+
+	/**
+	 * Pause or Resume, in the menu bar icon's menu and in the app menu. The app
+	 * menu copy is the one that accessibility and scripts can reach: the icon's
+	 * menu opens only on a real right click.
+	 */
+	function runnersItem(): MenuItemConstructorOptions {
+		if (isolatedDesktop)
+			return { label: "Tasks are managed by Tedix", enabled: false };
+		return runnersPaused() || !runnersRunning()
+			? { label: "Resume Tasks", click: () => void restartRunners() }
+			: {
+					// Pausing stops the tasks running on this Mac, so it says how many.
+					label: "Pause Tasks",
+					click: () => void pauseAsked(),
+				};
+	}
+
+	let tray: Tray | undefined;
+	let waitingCount: unknown;
+	let trayRead = 0;
+
+	function updateTrayStatus(): void {
+		const { title, tooltip, menuLabel } = trayStatus(loginBadge, waitingCount);
+		tray?.setTitle(title);
+		tray?.setToolTip(tooltip);
+		const dock = app.dock;
+		const waitingItem = dock?.getMenu()?.getMenuItemById(DOCK_WAITING_ID);
+		if (waitingItem) {
+			waitingItem.label = menuLabel;
+			waitingItem.visible = Boolean(menuLabel);
+		}
+		dock?.setBadge(menuLabel ? title : "");
+	}
+
+	function clearTrayCount(): void {
+		trayRead++;
+		waitingCount = undefined;
+		updateTrayStatus();
+	}
+
+	async function refreshTrayCount(): Promise<void> {
+		const contents = windowState.os?.webContents;
+		if (
+			!contents ||
+			contents.isDestroyed() ||
+			!isOsPage(contents.getURL()) ||
+			getAppSignIn().state !== "in" ||
+			loginBadge ||
+			settings().taskNotifications === false
+		) {
+			if (waitingCount !== undefined) clearTrayCount();
+			return;
+		}
+		const read = ++trayRead;
+		const count: unknown = await contents
+			.executeJavaScript(
+				`document.querySelector("data[data-tedix-waiting]")?.value`,
+			)
+			.catch(() => undefined);
+		if (read !== trayRead || count === waitingCount) return;
+		waitingCount = count;
+		updateTrayStatus();
+	}
+
+	/**
+	 * Check this Mac: opens Settings where the result shows and runs every setup
+	 * check again; the row names the first thing to fix.
+	 */
+	function checkThisMac(): void {
+		log("check: Check this Mac chosen");
+		openSettings("this-mac");
+		void refreshSetup(true);
+	}
+
+	/** Right click on the menu bar icon. */
+	function trayMenu(): Menu {
+		const status = getStatus();
+		const { menuLabel } = trayStatus(loginBadge, waitingCount);
+		return Menu.buildFromTemplate([
+			{ label: "Open Tedix", click: reopenTedix },
+			...(menuLabel
+				? [
+						{
+							label: menuLabel,
+							click: () =>
+								void openOsPage("/work?tab=needs-you&type=decisions"),
+						},
+					]
+				: []),
+			newChatItem(),
+			{ type: "separator" },
+			// One line only when tasks are paused or stopped.
+			...(runnersPaused() || !runnersRunning()
+				? [{ label: runnersLine(), enabled: false }]
+				: []),
+			runnersItem(),
+			...(status?.servingIndex === undefined
+				? []
+				: [
+						{
+							label: `Machine edits: ${status.machineWrite ? "on" : "off"}`,
+							click: () => openSettings("this-mac"),
+						},
+					]),
+			{ type: "separator" },
+			...updateItems(false),
+			{ label: "Check this Mac…", click: checkThisMac },
+			{ label: "Settings…", click: () => openSettings() },
+			...diagnosticItems(
+				() => void shell.openPath(configDir()),
+				() => clipboard.writeText(setupState().report.slice(0, 20_000)),
+			),
+			{ type: "separator" },
+			{ label: "Quit Tedix", click: () => quitFrom("the menu bar icon") },
+		]);
+	}
+
+	function createTray(): void {
+		tray = new Tray(trayImage());
+		registerNewChatHotkey();
+		updateTrayStatus();
+		bindTrayMenu(tray, openInputBar, trayMenu);
+		openInputBar(true);
+	}
+
+	function setDockMenu(): void {
+		app.dock?.setMenu(
+			Menu.buildFromTemplate(
+				dockMenuItems(
+					newChatItem(),
+					openOsPage,
+					() => openSettings(),
+					trayStatus(loginBadge, waitingCount).menuLabel,
+				),
+			),
+		);
+	}
+
+	return {
+		checkThisMac,
+		clearTrayCount,
+		createTray,
+		refreshMenu,
+		refreshTrayCount,
+		setDockMenu,
+		setMenu,
+		get loginBadge() {
+			return loginBadge;
+		},
+		set loginBadge(needsSignIn: boolean) {
+			loginBadge = needsSignIn;
+		},
+	};
+}

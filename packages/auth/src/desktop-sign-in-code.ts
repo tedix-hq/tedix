@@ -6,7 +6,7 @@ import { base64UrlDecode, base64UrlEncode } from "./utils";
  * travels back through the browser and the `tedix://` link is readable only
  * by the app instance that asked for it. P-256 key agreement with a one-off
  * sender key, HKDF-SHA-256, AES-256-GCM. The desktop app opens the code with
- * the same steps in `apps/desktop/src/main.ts`.
+ * the same steps in `apps/desktop/src/desktop-sign-in.ts`.
  */
 export const DESKTOP_SIGN_IN_KEY_PATTERN = /^[A-Za-z0-9_-]{87}$/;
 
