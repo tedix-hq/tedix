@@ -48,20 +48,23 @@ a small table does not use goes to a larger one. A table that runs out stops
 with `time_budget`, like `page_budget`, and its cursor resumes next run.
 Either stop fails the replay, because the run did not cover the table.
 
-The run log reports, per binding and table, the cursor, high water, rowid
-span left, pages, rows, D1 read time and R2 write time; per lake table, the
-listed objects, receipts reused or read, chunks converted with their rows,
-and the median, 95th percentile and slowest chunk conversion time. A chunk
-that takes 10 s or more gets its own line. The manifest keeps the same
-figures under `timings`.
+The run log reports cursor, high water, rowid span left, pages, rows, D1
+read time and R2 write time for each binding and table. Each receipt read
+and chunk conversion logs elapsed time and row count using a hash of the
+source key. Conversion lines include separate conversion and receipt write
+times. Table summaries include the receipts reused or read, converted rows,
+and median, 95th percentile and slowest chunk time. The manifest records
+the table summaries under `timings`.
 
-After writing and reading back the run manifest, the job publishes every
-receipt it counted as one index object per table under
-`lake/v1/_source_index/<run>/` and moves `lake/v1/_source_index/latest.json`
-to them, with each object's SHA-256. The next run checks those digests and
-uses the indexed receipt for a listed source key instead of reading that
-key's receipt object, so a run reads receipts only for new chunks. A missing
-or mismatched index falls back to reading receipts.
+After read-only replay passes, the job publishes one index object per table
+under `lake/v1/_source_index/<run>/` and moves
+`lake/v1/_source_index/latest-verified.json` to them, with each object's
+SHA-256. The next run checks those digests and uses the indexed receipts to
+carry forward immutable files for the source keys it lists. It reads
+individual receipts for keys the verified index does not cover. When
+bootstrapping from the legacy `latest.json` pointer, the job replays its
+manifest before using it. A missing, mismatched or failed bootstrap falls
+back to reading individual receipts.
 
 The job resends a D1 read, an R2 request or the standby read that fails,
 for example on a dropped connection, a few times before it ends the run.

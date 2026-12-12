@@ -50,18 +50,21 @@ test("archive lake reconciles UTC partitions and publishes receipts only after v
 		`${rows.map((row) => JSON.stringify(row)).join("\n")}\n`,
 	);
 	const inputSha = sha256(input);
-	const key = `d1-archive/v1/audit_events/org-a/2026-01-01/first-last-${inputSha}.ndjson.gz`;
+	const key = "d1-archive/v1/audit_events/2026-01-01/42-18.ndjson.gz";
+	const inputs = new Map<string, Uint8Array>([[key, input]]);
 	const stored = new Map<string, Uint8Array>();
-	let sourceReads = 0;
+	const sourceReads: string[] = [];
 	let receiptReads = 0;
 	let corrupt = true;
 	const source = {
 		list: async ({ prefix }: { prefix: string }) => ({
-			contents: key.startsWith(prefix) ? [{ key }] : [],
+			contents: [...inputs.keys()]
+				.filter((key) => key.startsWith(prefix))
+				.map((key) => ({ key })),
 		}),
-		get: async () => {
-			sourceReads++;
-			return input;
+		get: async (key: string) => {
+			sourceReads.push(key);
+			return inputs.get(key)!;
 		},
 	};
 	const destination = {
@@ -140,24 +143,77 @@ test("archive lake reconciles UTC partitions and publishes receipts only after v
 	expect(await exportArchiveLake(source, destination, { receipts })).toEqual(
 		totals,
 	);
-	expect(sourceReads).toBe(2);
+	expect(sourceReads).toEqual([key, key]);
 
-	// The next run reuses the published index instead of reading each receipt.
-	await publishSourceIndex(
+	const run = {
+		manifestKey:
+			"lake/v1/_runs/2026-01-03/0d48794e-c5d3-470b-a420-d6a538f0dea5.json",
+		manifestSha256: "0".repeat(64),
+		completedAt: "2026-01-03T02:30:00.000Z",
+	};
+	const verifiedPointer = "lake/v1/_source_index/latest-verified.json";
+	await publishSourceIndex(destination, { ...run, replay: "passed" }, receipts);
+	stored.set("lake/v1/_source_index/latest.json", stored.get(verifiedPointer)!);
+	stored.delete(verifiedPointer);
+	const log = () => {};
+	expect(await loadSourceIndex(destination, log)).toHaveProperty("size", 0);
+	expect(
+		await loadSourceIndex(destination, log, async () => {
+			throw new Error("DuckDB archive-lake replay failed");
+		}),
+	).toHaveProperty("size", 0);
+	expect(stored.has(verifiedPointer)).toBe(false);
+	const replayed: unknown[] = [];
+	await loadSourceIndex(destination, log, async (candidate) => {
+		replayed.push(candidate);
+	});
+	expect(replayed).toEqual([expect.objectContaining(run)]);
+	const previous = await loadSourceIndex(
 		destination,
-		{
-			manifestKey: "lake/v1/_runs/2026-01-03/run.json",
-			manifestSha256: "0".repeat(64),
-			completedAt: "2026-01-03T02:30:00.000Z",
+		log,
+		async (candidate) => {
+			replayed.push(candidate);
 		},
-		receipts,
 	);
-	const previous = await loadSourceIndex(destination, () => {});
+	expect(replayed).toHaveLength(1);
+
+	const newRow = { ...rows[0]!, id: "new", __rowid: 45 };
+	const newChunk = gzipSync(`${JSON.stringify(newRow)}\n`);
+	const newKey = `d1-archive/v1/audit_events/org-a/2026-01-01/new-new-${sha256(newChunk)}.ndjson.gz`;
+	inputs.set(newKey, newChunk);
 	receiptReads = 0;
-	expect(await exportArchiveLake(source, destination, { previous })).toEqual(
-		totals,
+	sourceReads.length = 0;
+	const logs: string[] = [];
+	const resumed = await exportArchiveLake(source, destination, {
+		previous,
+		log: (line) => logs.push(line),
+	});
+	const resumedAudit = resumed.find(({ table }) => table === "audit_events")!;
+	expect(resumedAudit.sourceObjects).toBe(2);
+	expect(resumedAudit.rejects).toEqual(audit.rejects);
+	expect(resumedAudit.files).toEqual(expect.arrayContaining(audit.files));
+	expect(resumedAudit.files).toHaveLength(audit.files.length + 1);
+	expect(
+		resumedAudit.days.map(({ archiveRows, parquetRows }) => [
+			archiveRows,
+			parquetRows,
+		]),
+	).toEqual([
+		[3, 3],
+		[1, 1],
+	]);
+	expect(receiptReads).toBe(1);
+	expect(sourceReads).toEqual([newKey]);
+	expect(logs).toEqual(
+		expect.arrayContaining([
+			expect.stringMatching(
+				/receipt chunk=.* elapsedMs=\d+ found=false rows=0$/,
+			),
+			expect.stringMatching(
+				/chunk=.* conversionMs=\d+ receiptWriteMs=\d+ rows=1 partitions=1$/,
+			),
+		]),
 	);
-	expect([receiptReads, sourceReads]).toEqual([0, 2]);
 });
 
 test("paced D1 export keeps the pause between reads of one database and resumes after a budget stop", async () => {

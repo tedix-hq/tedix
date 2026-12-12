@@ -228,7 +228,7 @@ export async function replayArchiveLake(
 			throw new Error("DuckDB archive-lake replay failed");
 		return {
 			...receipt,
-			replay: "passed",
+			replay: "passed" as const,
 			replayedAt: new Date().toISOString(),
 			parquetFilesVerified: files.length,
 			replaySqlSha256: sha256(sql),
