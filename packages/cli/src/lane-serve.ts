@@ -1,3 +1,10 @@
+import {
+	LaneResultProof,
+	admittedLaneFence,
+	LaneSkillProofReadError,
+	LaneResultRevisionError,
+	LaneResultRefusedError,
+} from "./lane-result-proof";
 import { DispatcherRouting } from "./lane-dispatch-policy";
 import { RunMaintenance } from "./lane-run-maintenance";
 import { DispatcherLog } from "./lane-dispatch-log";
@@ -44,7 +51,6 @@ import {
 	laneDispatchModelRequirement,
 	type WorkItem,
 	type WorkItemComment,
-	type WorkEventSchema,
 } from "@tedix/api-contract/schemas/work-items";
 import { AppendWorkAttemptStepsResultSchema } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed";
@@ -272,7 +278,6 @@ import {
 	TURN_INTERRUPT_TIMEOUT_MS,
 	turnInterruptSignal,
 	laneDeferralAt,
-	type SkillRevisionProof,
 	RestartResumeFallback,
 	runnerFailure,
 	type Receipt,
@@ -306,7 +311,6 @@ import {
 	orphanStopNote,
 } from "./lane-receipts";
 import {
-	type AttemptPage,
 	type QueueReadiness,
 	pollProjection,
 	type PollWorkReads,
@@ -433,8 +437,6 @@ export function followUpRefusal(
 		return;
 	return "Follow-up not applied: it needs the owner's own message";
 }
-class LaneSkillProofReadError extends Error {}
-
 /**
  * The owner revised the Work, or another runner moved it to another tool,
  * while this runner prepared it. Not an execution failure: the next poll
@@ -459,14 +461,6 @@ class WorkReassignedDuringPreparationError extends WorkRevisedDuringPreparationE
 }
 /** Completion this Attempt can never obtain, however often it asks. */
 class CompletionRefusedError extends Error {}
-class LaneResultRevisionError extends Error {}
-/**
- * Tedix validated this run's declared result and refused it. Retrying the
- * same write fails the same way while the lease lapses, and the expired
- * Attempt relaunches the run; on 2 Dec 2026 one Work looped like this for
- * hours. The Attempt settles failed with the refusal recorded instead.
- */
-class LaneResultRefusedError extends Error {}
 /** Subject of the Interaction an owner comment opens for the live run. */
 const OWNER_UPDATE_SUBJECT = "Acknowledge the owner update before closeout";
 /** Closeout refused because the run has not acknowledged an owner comment. */
@@ -525,28 +519,6 @@ function runsPinnedModel(model: string, pin: string) {
 	return model === pin || model.slice(model.indexOf("/") + 1) === pin;
 }
 
-function permanentSkillProofFailure(error: unknown): boolean {
-	if (!(error instanceof CliReadError)) return false;
-	return (
-		["NOT_FOUND", "FORBIDDEN", "BAD_REQUEST"].includes(error.code ?? "") ||
-		(error.code === undefined &&
-			(error.message === "Tedix CLI read failed (exit 2)" ||
-				error.message.includes("Tedix CLI read failed (exit 1): no skill ")))
-	);
-}
-
-/** The fence fields a lane result echoes; the brief shows exactly these. */
-function admittedLaneFence(
-	item: Pick<DispatchItem, "id" | "version" | "title" | "acceptanceContract">,
-) {
-	return {
-		workItemId: item.id,
-		workVersion: item.version,
-		contractVersion: item.acceptanceContract?.version,
-		outcomeText: item.acceptanceContract?.doneLooksLike ?? item.title,
-	};
-}
-
 export class LaneDispatcher {
 	private static antigravityPathLogged = false;
 	private running = new Map<string, Promise<void>>();
@@ -557,6 +529,7 @@ export class LaneDispatcher {
 	private readonly events: DispatcherLog;
 	private readonly log: DispatcherLog["log"];
 	private readonly rules: DispatcherRules;
+	private readonly proof: LaneResultProof;
 	private receipts = new Map<string, { stamp: string; row: Receipt }>();
 	private reportedInvalidReceipts = new Set<string>();
 	/** Missing checkouts already logged, by Attempt and path, once per loss. */
@@ -680,6 +653,7 @@ export class LaneDispatcher {
 		this.deps = { ...defaultDeps, ...deps };
 		this.events = new DispatcherLog(directory, options.scope);
 		this.log = this.events.log.bind(this.events);
+		this.proof = new LaneResultProof(this.call.bind(this), this.log);
 		this.maintenance = new RunMaintenance(
 			directory,
 			options,
@@ -2101,15 +2075,12 @@ export class LaneDispatcher {
 					) {
 						// Older reconciliation parked retryable results as terminal receipts.
 						// Canonical history must permit retry before releasing the receipt.
-						const history = await this.admissionHistory(
-							item.id,
-							undefined,
-							undefined,
-							reads.attempts,
-						).catch((error) => {
-							observeSkip(item, String(error));
-							this.log("receipt-recovery-held", item.id, String(error));
-						});
+						const history = await this.proof
+							.admissionHistory(item.id, undefined, undefined, reads.attempts)
+							.catch((error) => {
+								observeSkip(item, String(error));
+								this.log("receipt-recovery-held", item.id, String(error));
+							});
 						if (!history) continue;
 						const attempt = history.data.find(
 							(row) =>
@@ -5089,7 +5060,7 @@ export class LaneDispatcher {
 			}
 			if (item.version !== candidate.version)
 				throw new Error("Work changed before admission");
-			const history = await this.admissionHistory(
+			const history = await this.proof.admissionHistory(
 				item.id,
 				undefined,
 				undefined,
@@ -8581,328 +8552,6 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			? "This computer has no project folder; code tasks need one"
 			: undefined;
 	}
-	private async skillRevisionProof(
-		receipt: Receipt,
-	): Promise<SkillRevisionProof | undefined> {
-		const expected = receipt.skillRevisionArtifact;
-		if (!expected) return undefined;
-		let ledger: {
-			data?: Array<Record<string, unknown>>;
-			nextCursor?: unknown;
-		};
-		try {
-			ledger = await this.call(
-				["work", "evidence", receipt.itemId, "--limit", "100"],
-				receipt.session,
-				receipt.executorKey,
-			);
-		} catch (error) {
-			throw new LaneSkillProofReadError(String(error));
-		}
-		if (!Array.isArray(ledger.data))
-			throw new LaneSkillProofReadError("Skill evidence ledger is unavailable");
-		const candidates = ledger.data.filter(
-			(row) =>
-				row.kind === "skill_revision" && row.attemptId === receipt.attemptId,
-		);
-		for (const evidence of candidates) {
-			const uri = typeof evidence.uri === "string" ? evidence.uri : "";
-			const runId = uri.startsWith("skill://runs/")
-				? uri.slice("skill://runs/".length)
-				: "";
-			if (!UUID_RE.test(runId)) continue;
-			let run: Record<string, unknown>;
-			try {
-				run = await this.call(
-					["skill", "status", runId],
-					receipt.session,
-					receipt.executorKey,
-				);
-			} catch (error) {
-				if (permanentSkillProofFailure(error)) continue;
-				throw new LaneSkillProofReadError(String(error));
-			}
-			if (
-				run.runId !== runId ||
-				run.status !== "completed" ||
-				typeof run.skillId !== "string" ||
-				!UUID_RE.test(run.skillId) ||
-				!Number.isInteger(run.skillRevision) ||
-				Number(run.skillRevision) < 1 ||
-				run.skillId !== expected.skillId ||
-				run.skillRevision !== expected.skillRevision ||
-				(typeof run.workItemId === "string" &&
-					run.workItemId !== receipt.itemId)
-			)
-				continue;
-			let skill: Record<string, unknown>;
-			try {
-				skill = await this.call(
-					["skill", "show", run.skillId],
-					receipt.session,
-					receipt.executorKey,
-				);
-			} catch (error) {
-				if (permanentSkillProofFailure(error)) continue;
-				throw new LaneSkillProofReadError(String(error));
-			}
-			if (
-				skill.id !== run.skillId ||
-				skill.lifecycleState !== "active" ||
-				skill.tediId !== null
-			)
-				continue;
-			return {
-				evidenceId: String(evidence.id),
-				evidenceUri: uri,
-				skillId: run.skillId,
-				skillRevision: Number(run.skillRevision),
-				skillRunId: runId,
-			};
-		}
-		if (ledger.nextCursor !== null)
-			throw new LaneSkillProofReadError(
-				"Complete skill evidence ledger is unavailable",
-			);
-		return undefined;
-	}
-	private async checkCommitCustody(
-		receipt: Receipt,
-		session: string,
-		commitSha: string,
-		committedAt: number,
-	) {
-		if (
-			receipt.admissionState !== "admitted" ||
-			!receipt.session ||
-			!receipt.executorKey ||
-			!receipt.attemptId
-		)
-			throw new LaneOutcomeReadError(
-				"Original admitted receipt is unavailable",
-			);
-		await this.checkResultFence(receipt);
-		let history: { data: WorkAttempt[]; nextCursor: string | null };
-		try {
-			history = await this.admissionHistory(
-				receipt.itemId,
-				receipt.session,
-				receipt.executorKey,
-			);
-		} catch (error) {
-			throw new LaneOutcomeReadError(String(error));
-		}
-		// A native session can have several Attempts. Bind the commit to the
-		// unique admitted interval, rather than picking its latest Attempt.
-		const originals = history.data.filter(
-			(row) =>
-				row.externalSessionKey === session &&
-				Date.parse(row.startedAt) <= committedAt &&
-				committedAt <=
-					Math.min(
-						Date.parse(row.expiresAt ?? ""),
-						row.finishedAt ? Date.parse(row.finishedAt) : Infinity,
-					),
-		);
-		const original = originals[0];
-		// Any admitted Attempt on this Work whose interval covers the commit
-		// vouches for it: a lane of an earlier dispatch, or an interactive
-		// session that pushed the fix before this lane was dispatched. A peer
-		// still running keeps custody of its own commit. Requiring the lane's
-		// own dispatchVersion and a failed or expired original left every such
-		// Work open until an owner completed it (6-7 Nov 2026).
-		if (originals.length === 0)
-			return this.rejectCommitCustody(
-				receipt,
-				session,
-				commitSha,
-				"no admitted Attempt of that session covers the commit time",
-			);
-		if (originals.length !== 1)
-			return this.rejectCommitCustody(
-				receipt,
-				session,
-				commitSha,
-				"several Attempts of that session cover the commit time",
-			);
-		if (!original)
-			return this.rejectCommitCustody(
-				receipt,
-				session,
-				commitSha,
-				"no original Attempt",
-			);
-		if (original.workItemId !== receipt.itemId)
-			return this.rejectCommitCustody(
-				receipt,
-				session,
-				commitSha,
-				"the original Attempt belongs to another Work Item",
-			);
-		if (!original.admissionId)
-			return this.rejectCommitCustody(
-				receipt,
-				session,
-				commitSha,
-				"the original Attempt was never admitted",
-			);
-		if (
-			original.id !== receipt.attemptId &&
-			original.outcome !== "failed" &&
-			original.outcome !== "expired" &&
-			original.outcome !== "succeeded" &&
-			original.outcome !== "cancelled"
-		)
-			return this.rejectCommitCustody(
-				receipt,
-				session,
-				commitSha,
-				"the original Attempt has not reached a terminal outcome",
-			);
-		receipt.recoveredCommits = [
-			...(receipt.recoveredCommits ?? []).filter(
-				(row) => row.commitSha !== commitSha,
-			),
-			{ commitSha, attemptId: original.id, session },
-		];
-		return true;
-	}
-	private rejectCommitCustody(
-		receipt: Receipt,
-		session: string,
-		commitSha: string,
-		reason: string,
-	) {
-		this.log(
-			"custody-rejected",
-			receipt.itemId,
-			`${commitSha.slice(0, 12)} from ${session}: ${reason}`,
-		);
-		return false;
-	}
-	private async checkResultFence(receipt: Receipt) {
-		// A run that cited an earlier commit without declaring a result has no
-		// declaration to compare; the Work and its live Attempt are still checked.
-		const result = receipt.laneResult;
-		let detail: { workItem: DispatchItem & { orgId: string } };
-		let history: { data: WorkAttempt[] };
-		try {
-			detail = await this.call(
-				["work", "get", receipt.itemId, "--input", '{"detail":"full"}'],
-				receipt.session,
-				receipt.executorKey,
-			);
-			history = await this.call(
-				["work", "attempts", receipt.itemId, "--input", '{"limit":1}'],
-				receipt.session,
-				receipt.executorKey,
-			);
-		} catch (error) {
-			throw new LaneOutcomeReadError(String(error));
-		}
-		const work = detail.workItem;
-		const latest = history.data?.[0];
-		if (
-			!work ||
-			work.id !== receipt.itemId ||
-			work.disposition !== "accepted" ||
-			work.version < receipt.version ||
-			!latest ||
-			latest.id !== receipt.attemptId ||
-			latest.externalSessionKey !== receipt.session ||
-			latest.metadata?.dispatchVersion !== receipt.version ||
-			latest.outcome ||
-			!latest.expiresAt ||
-			!(Date.parse(latest.expiresAt) > Date.now()) ||
-			(result?.outcome === "waiting_on_user" && work.orgId !== result.orgId)
-		)
-			throw new LaneOutcomeReadError(
-				"Structured result retained: current Work or original live Attempt fence is unavailable",
-			);
-		const live =
-			result && admittedLaneFence({ ...work, version: receipt.version });
-		const drifted =
-			result && live
-				? (Object.keys(live) as (keyof typeof live)[]).filter(
-						(field) => result[field] !== live[field],
-					)
-				: [];
-		if (drifted.length) {
-			// The same revision gives the same answer on every retry; retaining
-			// the result only lets the lease lapse and relaunch the run.
-			if (work.version === receipt.version)
-				throw new LaneResultRefusedError(
-					`Work contract does not match the recorded revision (${drifted
-						.map(
-							(field) =>
-								`${field} live ${String(JSON.stringify(live![field])).slice(0, 120)}, result ${String(JSON.stringify(result![field])).slice(0, 120)}`,
-						)
-						.join("; ")})`,
-				);
-			throw new LaneResultRevisionError(
-				"The accepted Work contract changed before settlement",
-			);
-		}
-		if (work.version > receipt.version) {
-			const versions = new Set<number>();
-			let afterSequence: number | null = null;
-			do {
-				let page: {
-					events: z.infer<typeof WorkEventSchema>[];
-					nextSequence: number | null;
-				};
-				try {
-					page = await this.call(
-						[
-							"work",
-							"events",
-							receipt.itemId,
-							"--input",
-							JSON.stringify({
-								limit: 100,
-								...(afterSequence === null ? {} : { afterSequence }),
-							}),
-						],
-						receipt.session,
-						receipt.executorKey,
-					);
-					if (
-						!Array.isArray(page.events) ||
-						(page.nextSequence !== null &&
-							!(page.nextSequence > (afterSequence ?? 0)))
-					)
-						throw new Error("Work edit history is unavailable");
-				} catch (error) {
-					throw new LaneOutcomeReadError(String(error));
-				}
-				for (const event of page.events) {
-					const version = event.payload.workItemVersion;
-					if (
-						event.eventType === "work.specification_updated" &&
-						event.workItemId === receipt.itemId &&
-						event.actorType === "external_agent" &&
-						event.actorId === latest.executorId &&
-						latest.executorSessionId &&
-						event.actorSessionId === latest.executorSessionId &&
-						typeof version === "number" &&
-						version > receipt.version &&
-						version <= work.version
-					)
-						versions.add(version);
-				}
-				afterSequence = page.nextSequence;
-			} while (
-				afterSequence !== null &&
-				versions.size < work.version - receipt.version
-			);
-			if (versions.size !== work.version - receipt.version)
-				throw new LaneResultRevisionError(
-					"Work was revised outside this Attempt's session before settlement",
-				);
-		}
-		receipt.settlementWorkVersion = work.version;
-		return work;
-	}
 	/**
 	 * A finished run without a valid declaration is not automatically a
 	 * failure: a commit already landed under this Attempt's custody or its
@@ -8971,7 +8620,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				unverified:
 					"Attempt landed commits without a result declaration confirming the scope is done; verification is required.",
 			};
-			await this.checkResultFence(receipt);
+			await this.proof.checkResultFence(receipt);
 			receipt.outcome = "landed_unverified";
 			receipt.note = `Result declaration recovered as landed_unverified from Attempt evidence (${evidence.join(", ")}); Work remains open for verification. ${receipt.note}`;
 			return;
@@ -8983,7 +8632,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			contractVersion: contract.version,
 			outcomeText: contract.doneLooksLike,
 		};
-		await this.checkResultFence(receipt);
+		await this.proof.checkResultFence(receipt);
 		receipt.note = `Result declaration recovered from Attempt evidence (${evidence.join(", ")}). ${receipt.note}`;
 	}
 	/**
@@ -9305,7 +8954,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 						receipt.laneResult.repositoryProof !== undefined)
 				) {
 					let fencedWork:
-						| Awaited<ReturnType<typeof this.checkResultFence>>
+						| Awaited<ReturnType<typeof this.proof.checkResultFence>>
 						| undefined;
 					if (
 						receipt.laneResult.outcome === "already_satisfied" ||
@@ -9313,7 +8962,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 						receipt.laneResult.outcome === "blocked" ||
 						receipt.laneResult.outcome === "deferred"
 					)
-						fencedWork = await this.checkResultFence(receipt);
+						fencedWork = await this.proof.checkResultFence(receipt);
 					if (receipt.laneResult.outcome === "already_satisfied") {
 						if (!receipt.laneResult.ciApprovalId) {
 							receipt.outcome = "failed";
@@ -9375,7 +9024,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 									receipt.laneResult?.outcome === "landed_unverified" ||
 									receipt.laneResult === undefined)
 									? (session, sha, at) =>
-											this.checkCommitCustody(receipt, session, sha, at)
+											this.proof.checkCommitCustody(receipt, session, sha, at)
 									: undefined,
 						},
 					);
@@ -9471,7 +9120,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					!receipt.commits?.length
 				) {
 					receipt.skillRevisionProof = receipt.skillRevisionArtifact
-						? await this.skillRevisionProof(receipt)
+						? await this.proof.skillRevisionProof(receipt)
 						: undefined;
 					receipt.runtimeAppProof = receipt.runtimeAppArtifact
 						? await runtimeAppRevisionProof(
@@ -9492,7 +9141,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 										attemptId: receipt.attemptId!,
 										commitSha: receipt.laneResult.commitSha,
 										verifySession: (session, sha, at) =>
-											this.checkCommitCustody(receipt, session, sha, at),
+											this.proof.checkCommitCustody(receipt, session, sha, at),
 										call: (args) =>
 											this.call(args, receipt.session, receipt.executorKey),
 									})
@@ -9602,7 +9251,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 						receipt.repo === workCommitsRepo &&
 						(await this.deps.canPushRetained(workCommitsRepo, receipt.itemId))
 					) {
-						await this.checkResultFence(receipt);
+						await this.proof.checkResultFence(receipt);
 						receipt.missingResultPush = "attempted";
 						this.save(path, receipt);
 						receipt.missingResultPushRefusal = await this.deps.pushRetained(
@@ -9866,7 +9515,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					error instanceof CliReadError &&
 					(error.status === 409 || error.code === "CONFLICT")
 				) {
-					const work = await this.checkResultFence(receipt);
+					const work = await this.proof.checkResultFence(receipt);
 					if (work.version === sentComplete.expectedWorkItemVersion)
 						throw error;
 					sentComplete = { expectedWorkItemVersion: work.version };
@@ -10219,48 +9868,6 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			receipt,
 		);
 	}
-	private async admissionHistory(
-		itemId: string,
-		session?: string,
-		executorKey?: string,
-		firstPage?: (id: string) => Promise<AttemptPage>,
-	) {
-		const data: WorkAttempt[] = [];
-		let cursor: { at: string; id: string } | undefined;
-		const seen = new Set<string>();
-		do {
-			const page: AttemptPage = firstPage
-				? await firstPage(itemId)
-				: await this.call<AttemptPage>(
-						[
-							"work",
-							"attempts",
-							itemId,
-							"--input",
-							JSON.stringify({ limit: 100, cursor }),
-						],
-						session,
-						executorKey,
-					);
-			firstPage = undefined;
-			if (
-				!Array.isArray(page.data) ||
-				(page.nextCursor !== null &&
-					(!isRecord(page.nextCursor) ||
-						typeof page.nextCursor.at !== "string" ||
-						typeof page.nextCursor.id !== "string" ||
-						!page.data.length ||
-						seen.has(JSON.stringify(page.nextCursor))))
-			)
-				throw new Error(
-					"Complete Attempt history is unavailable; admission remains held",
-				);
-			data.push(...page.data);
-			cursor = page.nextCursor ?? undefined;
-			if (cursor) seen.add(JSON.stringify(cursor));
-		} while (cursor);
-		return { data, nextCursor: null };
-	}
 	/**
 	 * A lost admission response leaves the receipt "unknown". Canonical
 	 * Attempts decide it: adopt this session's Attempt, or re-admit when none
@@ -10270,7 +9877,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		const path = this.path({ id: receipt.itemId, version: receipt.version });
 		let history: { data: WorkAttempt[]; nextCursor: string | null };
 		try {
-			history = await this.admissionHistory(receipt.itemId);
+			history = await this.proof.admissionHistory(receipt.itemId);
 		} catch (error) {
 			receipt.admissionCheckFailures =
 				(receipt.admissionCheckFailures ?? 0) + 1;
