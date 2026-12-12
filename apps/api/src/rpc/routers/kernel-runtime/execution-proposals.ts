@@ -42,8 +42,8 @@ import {
 	KERNEL_DELEGATE_ENQUEUE_BUDGET_MS,
 	createDelegationWorkItem,
 	homeRequestingPerson,
-	directDelegationDispatchContent,
 } from "../kernel/delegation-work-item";
+import { directDelegationDispatchContent } from "../kernel/delegation-dispatch-staleness";
 import {
 	KERNEL_RUNTIME_BACKEND,
 	ensureHomeConversationAccess,

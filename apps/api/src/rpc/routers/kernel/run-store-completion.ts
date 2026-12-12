@@ -28,10 +28,8 @@ import {
 	type BlockerRecoveryResult,
 	recoverBlockedDelegation,
 } from "./delegation-blocker-recovery";
-import {
-	type DelegationAttemptResult,
-	resolveDelegationWorkItemId,
-} from "./delegation-work-item";
+import { type DelegationAttemptResult } from "./delegation-disposal";
+import { resolveDelegationWorkItemId } from "./delegation-work-item";
 import { homeNarrationMetadata } from "./home-narration";
 import { type KernelEnv, configuredKernelModel } from "./llm";
 import {

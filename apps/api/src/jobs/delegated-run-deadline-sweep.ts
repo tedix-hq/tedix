@@ -40,7 +40,7 @@ export async function sweepDelegatedRunDeadlines(
 	const { listQuietDelegatedRuns } =
 		await import("@tedix/db/queries/kernel-runtime-runs");
 	const { KERNEL_DELEGATE_FIRST_EVENT_TIMEOUT_MS } =
-		await import("../rpc/routers/kernel/delegation-work-item");
+		await import("../rpc/routers/kernel/delegation-dispatch-staleness");
 	const { readChildRunStatusesForRunRows } =
 		await import("../rpc/routers/kernel/home-plan");
 	const { reconcileHomeRunRowsFromChildStatus } =

@@ -9,7 +9,7 @@ vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
 	listQuietDelegatedRuns: (...args: unknown[]) =>
 		listQuietDelegatedRuns(...args),
 }));
-vi.mock("../rpc/routers/kernel/delegation-work-item", () => ({
+vi.mock("../rpc/routers/kernel/delegation-dispatch-staleness", () => ({
 	KERNEL_DELEGATE_FIRST_EVENT_TIMEOUT_MS: 90_000,
 }));
 vi.mock("../rpc/routers/kernel/home-plan", () => ({

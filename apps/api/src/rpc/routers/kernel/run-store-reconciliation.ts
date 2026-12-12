@@ -19,14 +19,14 @@ import {
 import { type BaseContext } from "../../orpc";
 import { readSingleChildRunSummary } from "./child-run-reads";
 import { stalledChildRunStatus } from "./child-run-stall";
+import { disposeTerminalDirectDelegationWorkItem } from "./delegation-disposal";
 import {
-	disposeTerminalDirectDelegationWorkItem,
 	isStaleDelegationDispatchRow,
 	isStaleDispatchConfirmed,
-	recordDelegationWorkItemHeartbeat,
-	resolveDelegationWorkItemId,
 	staleDispatchObservedAt,
-} from "./delegation-work-item";
+} from "./delegation-dispatch-staleness";
+import { recordDelegationWorkItemHeartbeat } from "./delegation-heartbeat";
+import { resolveDelegationWorkItemId } from "./delegation-work-item";
 import { readOptionalHomePlanFromRun } from "./home-plan";
 import {
 	buildDelegationFailureEnvelope,

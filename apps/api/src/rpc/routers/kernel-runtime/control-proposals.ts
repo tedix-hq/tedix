@@ -14,10 +14,8 @@ import {
 } from "@tedix/api-contract/schemas/codemode-execute-write";
 import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/execution-evidence";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
-import {
-	KERNEL_DELEGATE_ENQUEUE_BUDGET_MS,
-	releaseCanceledDelegationWorkItem,
-} from "../kernel/delegation-work-item";
+import { KERNEL_DELEGATE_ENQUEUE_BUDGET_MS } from "../kernel/delegation-work-item";
+import { releaseCanceledDelegationWorkItem } from "../kernel/delegation-disposal";
 import {
 	type KernelRuntimeRun,
 	getDurableKernelRuntimeRun,

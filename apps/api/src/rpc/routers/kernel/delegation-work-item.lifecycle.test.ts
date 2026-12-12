@@ -60,10 +60,12 @@ vi.mock("@tedix/db/queries/work-items/evidence", async (importOriginal) => ({
 
 import {
 	type DelegationProofRefs,
+	extractDelegationProofRefs,
+} from "./delegation-proof";
+import {
 	disposeDelegationWorkItem,
 	disposeTerminalDirectDelegationWorkItem,
-	extractDelegationProofRefs,
-} from "./delegation-work-item";
+} from "./delegation-disposal";
 
 describe("delegation terminal refusal proof", () => {
 	it.each([

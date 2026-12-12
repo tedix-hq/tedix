@@ -3,21 +3,29 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import {
 	autoDispatchDeferredAssignment,
-	classifyDelegationFailureRecovery,
 	createDelegationWorkItem,
-	delegationCompletionProofBody,
-	delegationTerminalCommentId,
-	delegationWorkItemHeartbeatBody,
-	delegationWorkItemHeartbeatCommentId,
-	directDelegationDispatchContent,
-	extractDelegationProofRefs,
-	isStaleDelegationDispatchRow,
 	KERNEL_DELEGATE_ENQUEUE_BUDGET_MS,
-	KERNEL_DELEGATE_FIRST_EVENT_TIMEOUT_MS,
-	KERNEL_WORKSTATION_DISPATCH_TIMEOUT_MS,
-	recordDelegationWorkItemHeartbeat,
 	resolveDelegationWorkItemId,
 } from "./delegation-work-item";
+import {
+	classifyDelegationFailureRecovery,
+	delegationTerminalCommentId,
+} from "./delegation-disposal";
+import {
+	delegationCompletionProofBody,
+	extractDelegationProofRefs,
+} from "./delegation-proof";
+import {
+	delegationWorkItemHeartbeatBody,
+	delegationWorkItemHeartbeatCommentId,
+	recordDelegationWorkItemHeartbeat,
+} from "./delegation-heartbeat";
+import {
+	directDelegationDispatchContent,
+	isStaleDelegationDispatchRow,
+	KERNEL_DELEGATE_FIRST_EVENT_TIMEOUT_MS,
+	KERNEL_WORKSTATION_DISPATCH_TIMEOUT_MS,
+} from "./delegation-dispatch-staleness";
 
 vi.mock("@tedix/db/queries/work-items/admissions", async (importOriginal) => {
 	const original =

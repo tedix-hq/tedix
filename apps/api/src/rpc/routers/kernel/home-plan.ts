@@ -19,7 +19,7 @@ import type { BaseContext } from "../../orpc";
 import { readChildRunEvidenceRows } from "./child-run-reads";
 import { summarizeChildRuntimeEvents } from "./child-run-events";
 import { delegationVerifyCommand } from "./delegated-stop";
-import { isWorkstationDispatchedRunRow } from "./delegation-work-item";
+import { isWorkstationDispatchedRunRow } from "./delegation-dispatch-staleness";
 import {
 	childRunStatusKey,
 	delegatedChildSteerRunId,
