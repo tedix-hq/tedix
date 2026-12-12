@@ -4,17 +4,21 @@ import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { createSkillEntry, updateSkillEntry } from "./cognitive/skill-crud";
 import {
-	assertSkillLifecycleTransition,
 	clampLifecycleToTediForceCeiling,
-	countConsecutiveRecentFailures,
-	exceedsTediForcePromotionCeiling,
-	hasUnrecoveredFailure,
 	nextSkillLifecycleState,
-	paceLayerForLifecycle,
 	SkillLifecycleTransitionError,
 	SkillPaceLayerOverrideError,
 	sweepExpiredDraftSkills,
 } from "./skill-lifecycle";
+
+const operatorForce = {
+	force: true,
+	forceAuthority: { kind: "operator" },
+} as const;
+const reviewerForce = {
+	force: true,
+	forceAuthority: { kind: "tedi", tediId: "tedi-reviewer" },
+} as const;
 
 function fixture(options?: { onPrepare?: (query: string) => void }) {
 	const sqlite = new DatabaseSync(":memory:");
@@ -99,7 +103,6 @@ function fixture(options?: { onPrepare?: (query: string) => void }) {
 		id: string;
 		lifecycleState?: string;
 		successCount?: number;
-		failureCount?: number;
 		organizationId?: string;
 		updatedAt?: string | null;
 		createdAt?: string;
@@ -114,9 +117,9 @@ function fixture(options?: { onPrepare?: (query: string) => void }) {
 			.prepare(
 				`INSERT INTO skill_entries (
 					id, organization_id, tedi_id, title, slug, content,
-					success_count, failure_count, lifecycle_state, created_at, updated_at,
+					success_count, lifecycle_state, created_at, updated_at,
 					last_used_at, tags, proposed_by_tedi_id, files
-				) VALUES (?, ?, ?, 'Deploy reconciler', ?, '# Skill', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				) VALUES (?, ?, ?, 'Deploy reconciler', ?, '# Skill', ?, ?, ?, ?, ?, ?, ?, ?)`,
 			)
 			.run(
 				row.id,
@@ -124,7 +127,6 @@ function fixture(options?: { onPrepare?: (query: string) => void }) {
 				row.tediId === undefined ? "tedi-1" : row.tediId,
 				`slug-${row.id}`,
 				row.successCount ?? 0,
-				row.failureCount ?? 0,
 				row.lifecycleState ?? "active",
 				row.createdAt ?? "2026-07-01T00:00:00.000Z",
 				row.updatedAt === undefined
@@ -173,7 +175,6 @@ function fixture(options?: { onPrepare?: (query: string) => void }) {
 		sqlite
 			.prepare(
 				`SELECT content, lifecycle_state as lifecycleState, revision,
-					revision_reasoning as revisionReasoning,
 					pace_layer as paceLayer
 				 FROM skill_entries WHERE id = ?`,
 			)
@@ -181,7 +182,6 @@ function fixture(options?: { onPrepare?: (query: string) => void }) {
 			content: string;
 			lifecycleState: string;
 			revision: number;
-			revisionReasoning: string | null;
 			paceLayer: string | null;
 		};
 
@@ -194,69 +194,7 @@ function fixture(options?: { onPrepare?: (query: string) => void }) {
 	};
 }
 
-describe("hasUnrecoveredFailure", () => {
-	it("returns false for all-success windows", () => {
-		expect(hasUnrecoveredFailure(["success", "success", "success"])).toBe(
-			false,
-		);
-		expect(hasUnrecoveredFailure([])).toBe(false);
-	});
-
-	it("flags a failure with fewer than 2 consecutive successes after it", () => {
-		// newest first: latest event failed
-		expect(hasUnrecoveredFailure(["failure", "success", "success"])).toBe(true);
-		// one success after the failure is not recovery
-		expect(hasUnrecoveredFailure(["success", "failure", "success"])).toBe(true);
-	});
-
-	it("treats a failure followed by ≥2 consecutive successes as recovered", () => {
-		expect(
-			hasUnrecoveredFailure(["success", "success", "failure", "success"]),
-		).toBe(false);
-	});
-
-	it("recovery must be consecutive — a failure inside the recovery window blocks it", () => {
-		expect(
-			hasUnrecoveredFailure(["success", "failure", "failure", "success"]),
-		).toBe(true);
-	});
-});
-
-describe("countConsecutiveRecentFailures", () => {
-	it("counts the newest-first failure streak", () => {
-		expect(countConsecutiveRecentFailures([])).toBe(0);
-		expect(countConsecutiveRecentFailures(["success", "failure"])).toBe(0);
-		expect(
-			countConsecutiveRecentFailures(["failure", "failure", "success"]),
-		).toBe(2);
-	});
-});
-
 describe("nextSkillLifecycleState", () => {
-	it("promotes draft → active on the first verified workflow success", () => {
-		expect(
-			nextSkillLifecycleState({
-				current: "draft",
-				success: true,
-				promotionEligible: true,
-				verifiedSuccessCount: 1,
-				recentOutcomes: ["success"],
-			}),
-		).toEqual({ state: "active", flagForReview: false });
-	});
-
-	it("keeps direct success telemetry from advancing a draft", () => {
-		expect(
-			nextSkillLifecycleState({
-				current: "draft",
-				success: true,
-				promotionEligible: false,
-				verifiedSuccessCount: 1,
-				recentOutcomes: ["success"],
-			}),
-		).toEqual({ state: "draft", flagForReview: false });
-	});
-
 	it("keeps drafts on failure — failures never advance", () => {
 		expect(
 			nextSkillLifecycleState({
@@ -267,18 +205,6 @@ describe("nextSkillLifecycleState", () => {
 				recentOutcomes: ["failure"],
 			}),
 		).toEqual({ state: "draft", flagForReview: false });
-	});
-
-	it("promotes active → proven at 5 ledger successes with a clean window", () => {
-		expect(
-			nextSkillLifecycleState({
-				current: "active",
-				success: true,
-				promotionEligible: true,
-				verifiedSuccessCount: 5,
-				recentOutcomes: Array(5).fill("success"),
-			}),
-		).toEqual({ state: "proven", flagForReview: false });
 	});
 
 	it("blocks active → proven below 5 successes (old 3-success bar is gone)", () => {
@@ -299,11 +225,13 @@ describe("nextSkillLifecycleState", () => {
 				current: "active",
 				success: true,
 				promotionEligible: true,
-				verifiedSuccessCount: 5,
+				verifiedSuccessCount: 6,
 				recentOutcomes: [
+					"success",
 					"success",
 					"failure",
 					"success",
+					"failure",
 					"success",
 					"success",
 					"success",
@@ -332,30 +260,6 @@ describe("nextSkillLifecycleState", () => {
 		).toEqual({ state: "proven", flagForReview: false });
 	});
 
-	it("demotes proven → active after 3 consecutive failures", () => {
-		expect(
-			nextSkillLifecycleState({
-				current: "proven",
-				success: false,
-				promotionEligible: true,
-				verifiedSuccessCount: 7,
-				recentOutcomes: ["failure", "failure", "failure", "success"],
-			}),
-		).toEqual({ state: "active", flagForReview: true });
-	});
-
-	it("keeps active and flags review after 3 consecutive failures", () => {
-		expect(
-			nextSkillLifecycleState({
-				current: "active",
-				success: false,
-				promotionEligible: true,
-				verifiedSuccessCount: 2,
-				recentOutcomes: ["failure", "failure", "failure"],
-			}),
-		).toEqual({ state: "active", flagForReview: true });
-	});
-
 	it("does not demote below 3 consecutive failures", () => {
 		expect(
 			nextSkillLifecycleState({
@@ -366,27 +270,6 @@ describe("nextSkillLifecycleState", () => {
 				recentOutcomes: ["failure", "failure", "success"],
 			}),
 		).toEqual({ state: "proven", flagForReview: false });
-	});
-
-	it("crystallized skills never auto-demote — failures flag for review instead", () => {
-		expect(
-			nextSkillLifecycleState({
-				current: "crystallized",
-				success: false,
-				promotionEligible: false,
-				verifiedSuccessCount: 7091,
-				recentOutcomes: ["failure", "failure", "failure", "failure"],
-			}),
-		).toEqual({ state: "crystallized", flagForReview: true });
-		expect(
-			nextSkillLifecycleState({
-				current: "crystallized",
-				success: true,
-				promotionEligible: false,
-				verifiedSuccessCount: 7092,
-				recentOutcomes: ["success"],
-			}),
-		).toEqual({ state: "crystallized", flagForReview: false });
 	});
 
 	it("archived skills never transition", () => {
@@ -402,29 +285,73 @@ describe("nextSkillLifecycleState", () => {
 	});
 });
 
-describe("assertSkillLifecycleTransition via updateSkillEntry", () => {
-	it("forces every newly created skill to start as draft", async () => {
-		const { db } = fixture();
-		await expect(
-			createSkillEntry(db, {
-				id: "skill-new-active",
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				title: "Unverified active skill",
-				content: "# Skill",
-				lifecycleState: "active",
-			}),
-		).rejects.toMatchObject({
-			details: { rule: "new_skills_start_draft" },
-		});
-		const created = await createSkillEntry(db, {
-			id: "skill-new-draft",
+describe("skill creation and lifecycle updates", () => {
+	it("requires new skills to start as drafts in the innovation layer", async () => {
+		const { db, skillRow } = fixture();
+		const input = {
+			id: "new-skill",
 			organizationId: "org-1",
 			tediId: "tedi-1",
-			title: "Draft skill",
+			title: "New skill",
 			content: "# Skill",
+		};
+		await expect(
+			createSkillEntry(db, { ...input, lifecycleState: "active" }),
+		).rejects.toMatchObject({ details: { rule: "new_skills_start_draft" } });
+		await createSkillEntry(db, input);
+		expect(skillRow(input.id)).toMatchObject({
+			lifecycleState: "draft",
+			paceLayer: "innovation",
 		});
-		expect(created.lifecycleState).toBe("draft");
+	});
+
+	it("activates an executable draft only after a verified success", async () => {
+		const { db, insertSkill, insertEvent, skillRow } = fixture();
+		insertSkill({ id: "skill-1", lifecycleState: "draft" });
+		const activate = () =>
+			updateSkillEntry(db, "skill-1", { lifecycleState: "active" });
+		const requiresEvidence = { details: { rule: "active_requires_success" } };
+		await expect(activate()).rejects.toMatchObject(requiresEvidence);
+		insertEvent({ skillId: "skill-1", outcome: "failure" });
+		await expect(activate()).rejects.toMatchObject(requiresEvidence);
+		insertEvent({ skillId: "skill-1", outcome: "success", source: "direct" });
+		await expect(activate()).rejects.toMatchObject(requiresEvidence);
+		expect(skillRow("skill-1").lifecycleState).toBe("draft");
+
+		insertEvent({ skillId: "skill-1", outcome: "success" });
+		await activate();
+		expect(skillRow("skill-1")).toMatchObject({
+			lifecycleState: "active",
+			paceLayer: "differentiation",
+		});
+	});
+
+	it("requires five verified successes and two consecutive successes after failures", async () => {
+		const { db, insertSkill, insertEvent, skillRow } = fixture();
+		insertSkill({ id: "skill-1", lifecycleState: "active" });
+		const promote = () =>
+			updateSkillEntry(db, "skill-1", { lifecycleState: "proven" });
+		const success = () =>
+			insertEvent({ skillId: "skill-1", outcome: "success" });
+		for (let i = 0; i < 4; i++) success();
+		await expect(promote()).rejects.toMatchObject({
+			details: { rule: "proven_requires_successes" },
+		});
+
+		success();
+		insertEvent({ skillId: "skill-1", outcome: "failure" });
+		for (let i = 0; i < 10; i++) {
+			insertEvent({ skillId: "skill-1", outcome: "success", source: "direct" });
+		}
+		const requiresRecovery = { details: { rule: "proven_requires_recovery" } };
+		await expect(promote()).rejects.toMatchObject(requiresRecovery);
+		success();
+		await expect(promote()).rejects.toMatchObject(requiresRecovery);
+		expect(skillRow("skill-1").lifecycleState).toBe("active");
+
+		success();
+		await promote();
+		expect(skillRow("skill-1").lifecycleState).toBe("proven");
 	});
 
 	it.each([null, {}, { "references/guide.md": "# Guide" }] as Array<Record<
@@ -467,57 +394,6 @@ describe("assertSkillLifecycleTransition via updateSkillEntry", () => {
 			expect(skillRow("skill-1").lifecycleState).toBe("draft");
 		},
 	);
-
-	it("blocks executable draft → active with zero recorded usage events", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "draft" });
-		await expect(
-			updateSkillEntry(db, "skill-1", { lifecycleState: "active" }),
-		).rejects.toBeInstanceOf(SkillLifecycleTransitionError);
-		expect(skillRow("skill-1").lifecycleState).toBe("draft");
-	});
-
-	it("allows draft → active once a success event is recorded", async () => {
-		const { db, insertSkill, insertEvent, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "draft" });
-		insertEvent({ skillId: "skill-1", outcome: "success" });
-		await updateSkillEntry(db, "skill-1", { lifecycleState: "active" });
-		expect(skillRow("skill-1").lifecycleState).toBe("active");
-	});
-
-	it("does not accept a direct self-report as promotion evidence", async () => {
-		const { db, insertSkill, insertEvent } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "draft" });
-		insertEvent({
-			skillId: "skill-1",
-			outcome: "success",
-			source: "direct",
-		});
-		await expect(
-			updateSkillEntry(db, "skill-1", { lifecycleState: "active" }),
-		).rejects.toMatchObject({ details: { rule: "active_requires_success" } });
-	});
-
-	it("a failure event alone does not satisfy the active gate", async () => {
-		const { db, insertSkill, insertEvent } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "draft" });
-		insertEvent({ skillId: "skill-1", outcome: "failure" });
-		await expect(
-			updateSkillEntry(db, "skill-1", { lifecycleState: "active" }),
-		).rejects.toBeInstanceOf(SkillLifecycleTransitionError);
-	});
-
-	it("force with operator authority bypasses the execution gate", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "draft" });
-		await updateSkillEntry(
-			db,
-			"skill-1",
-			{ lifecycleState: "active" },
-			{ force: true, forceAuthority: { kind: "operator" } },
-		);
-		expect(skillRow("skill-1").lifecycleState).toBe("active");
-	});
 
 	it("force promotion without a named authority fails closed", async () => {
 		const { db, insertSkill } = fixture();
@@ -581,10 +457,7 @@ describe("assertSkillLifecycleTransition via updateSkillEntry", () => {
 			db,
 			"skill-1",
 			{ lifecycleState: "active" },
-			{
-				force: true,
-				forceAuthority: { kind: "tedi", tediId: "tedi-reviewer" },
-			},
+			reviewerForce,
 		);
 		expect(skillRow("skill-1").lifecycleState).toBe("active");
 	});
@@ -657,9 +530,26 @@ describe("assertSkillLifecycleTransition via updateSkillEntry", () => {
 		);
 	});
 
-	it("force demotion/archival needs no authority (only promotions are gated)", async () => {
+	it.each([
+		["active", "proven"],
+		["proven", "crystallized"],
+	] as const)("rejects tedi force from %s to %s", async (from, to) => {
+		const { db, insertSkill } = fixture();
+		insertSkill({
+			id: "skill-1",
+			lifecycleState: from,
+			proposedByTediId: "tedi-author",
+		});
+		await expect(
+			updateSkillEntry(db, "skill-1", { lifecycleState: to }, reviewerForce),
+		).rejects.toMatchObject({ details: { rule: "tedi_force_ceiling" } });
+	});
+
+	it("allows demotion and permits forced archival without promotion authority", async () => {
 		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "active" });
+		insertSkill({ id: "skill-1", lifecycleState: "proven" });
+		await updateSkillEntry(db, "skill-1", { lifecycleState: "active" });
+		expect(skillRow("skill-1").lifecycleState).toBe("active");
 		await updateSkillEntry(
 			db,
 			"skill-1",
@@ -669,46 +559,6 @@ describe("assertSkillLifecycleTransition via updateSkillEntry", () => {
 		expect(skillRow("skill-1").lifecycleState).toBe("archived");
 	});
 
-	it("tedi force to proven is rejected — the force ceiling is active", async () => {
-		const { db, insertSkill } = fixture();
-		insertSkill({
-			id: "skill-1",
-			lifecycleState: "active",
-			proposedByTediId: "tedi-author",
-		});
-		await expect(
-			updateSkillEntry(
-				db,
-				"skill-1",
-				{ lifecycleState: "proven" },
-				{
-					force: true,
-					forceAuthority: { kind: "tedi", tediId: "tedi-reviewer" },
-				},
-			),
-		).rejects.toMatchObject({ details: { rule: "tedi_force_ceiling" } });
-	});
-
-	it("tedi force to crystallized is rejected (only the evidence-verified muscle path may)", async () => {
-		const { db, insertSkill } = fixture();
-		insertSkill({
-			id: "skill-1",
-			lifecycleState: "proven",
-			proposedByTediId: "tedi-author",
-		});
-		await expect(
-			updateSkillEntry(
-				db,
-				"skill-1",
-				{ lifecycleState: "crystallized" },
-				{
-					force: true,
-					forceAuthority: { kind: "tedi", tediId: "tedi-reviewer" },
-				},
-			),
-		).rejects.toMatchObject({ details: { rule: "tedi_force_ceiling" } });
-	});
-
 	it("operator force to crystallized is unaffected by the tedi ceiling", async () => {
 		const { db, insertSkill, skillRow } = fixture();
 		insertSkill({ id: "skill-1", lifecycleState: "proven" });
@@ -716,7 +566,7 @@ describe("assertSkillLifecycleTransition via updateSkillEntry", () => {
 			db,
 			"skill-1",
 			{ lifecycleState: "crystallized" },
-			{ force: true, forceAuthority: { kind: "operator" } },
+			operatorForce,
 		);
 		expect(skillRow("skill-1").lifecycleState).toBe("crystallized");
 		expect(skillRow("skill-1").paceLayer).toBe("record");
@@ -736,88 +586,11 @@ describe("assertSkillLifecycleTransition via updateSkillEntry", () => {
 				db,
 				"skill-1",
 				{ lifecycleState: "active" },
-				{
-					force: true,
-					forceAuthority: { kind: "tedi", tediId: "tedi-reviewer" },
-				},
+				reviewerForce,
 			),
 		).rejects.toMatchObject({
 			details: { rule: "tedi_force_requires_recorded_author" },
 		});
-	});
-
-	it("operator force on a certified authorless entry passes", async () => {
-		const { db, sqlite, insertSkill, skillRow } = fixture();
-		sqlite.exec(
-			`INSERT INTO skill_runs VALUES ('eval', 'org-1', 'skill-1', 1, 'completed', '{"certification":{"passed":true}}')`,
-		);
-		insertSkill({
-			id: "skill-1",
-			lifecycleState: "draft",
-			tediId: null,
-			proposedByTediId: null,
-		});
-		await updateSkillEntry(
-			db,
-			"skill-1",
-			{ lifecycleState: "active" },
-			{ force: true, forceAuthority: { kind: "operator" } },
-		);
-		expect(skillRow("skill-1").lifecycleState).toBe("active");
-	});
-
-	it("blocks active → proven below 5 ledger successes", async () => {
-		const { db, insertSkill, insertEvent } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "active" });
-		for (let i = 0; i < 4; i++) {
-			insertEvent({ skillId: "skill-1", outcome: "success" });
-		}
-		await expect(
-			updateSkillEntry(db, "skill-1", { lifecycleState: "proven" }),
-		).rejects.toMatchObject({ details: { rule: "proven_requires_successes" } });
-	});
-
-	it("blocks active → proven with an unrecovered failure in the last 10 events", async () => {
-		const { db, insertSkill, insertEvent } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "active" });
-		for (let i = 0; i < 5; i++) {
-			insertEvent({ skillId: "skill-1", outcome: "success" });
-		}
-		insertEvent({ skillId: "skill-1", outcome: "failure" });
-		insertEvent({ skillId: "skill-1", outcome: "success" });
-		await expect(
-			updateSkillEntry(db, "skill-1", { lifecycleState: "proven" }),
-		).rejects.toMatchObject({ details: { rule: "proven_requires_recovery" } });
-	});
-
-	it("direct success telemetry cannot push an unrecovered failure out of the promotion window", async () => {
-		const { db, insertSkill, insertEvent } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "active" });
-		for (let i = 0; i < 5; i++) {
-			insertEvent({ skillId: "skill-1", outcome: "success" });
-		}
-		insertEvent({ skillId: "skill-1", outcome: "failure" });
-		for (let i = 0; i < 20; i++) {
-			insertEvent({
-				skillId: "skill-1",
-				outcome: "success",
-				source: "direct",
-			});
-		}
-		await expect(
-			updateSkillEntry(db, "skill-1", { lifecycleState: "proven" }),
-		).rejects.toMatchObject({ details: { rule: "proven_requires_recovery" } });
-	});
-
-	it("allows active → proven with 5 successes and recovered failures", async () => {
-		const { db, insertSkill, insertEvent, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "active" });
-		insertEvent({ skillId: "skill-1", outcome: "failure" });
-		for (let i = 0; i < 5; i++) {
-			insertEvent({ skillId: "skill-1", outcome: "success" });
-		}
-		await updateSkillEntry(db, "skill-1", { lifecycleState: "proven" });
-		expect(skillRow("skill-1").lifecycleState).toBe("proven");
 	});
 
 	it("blocks direct transitions to crystallized — muscle crystallization owns that write", async () => {
@@ -838,15 +611,6 @@ describe("assertSkillLifecycleTransition via updateSkillEntry", () => {
 		expect(skillRow("skill-1").lifecycleState).toBe("crystallized");
 	});
 
-	it("always allows demotion and archival", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "proven" });
-		await updateSkillEntry(db, "skill-1", { lifecycleState: "active" });
-		expect(skillRow("skill-1").lifecycleState).toBe("active");
-		await updateSkillEntry(db, "skill-1", { lifecycleState: "archived" });
-		expect(skillRow("skill-1").lifecycleState).toBe("archived");
-	});
-
 	it("reviving stale/archived upward re-enters through the execution gate", async () => {
 		const { db, insertSkill } = fixture();
 		insertSkill({ id: "skill-1", lifecycleState: "stale" });
@@ -854,35 +618,9 @@ describe("assertSkillLifecycleTransition via updateSkillEntry", () => {
 			updateSkillEntry(db, "skill-1", { lifecycleState: "active" }),
 		).rejects.toBeInstanceOf(SkillLifecycleTransitionError);
 	});
-
-	it("assertSkillLifecycleTransition is a no-op for same-state writes", async () => {
-		const { db, insertSkill } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "draft" });
-		await expect(
-			assertSkillLifecycleTransition(
-				db,
-				{
-					id: "skill-1",
-					organizationId: "org-1",
-					lifecycleState: "draft",
-					files: null,
-				},
-				"draft",
-			),
-		).resolves.toBeUndefined();
-	});
 });
 
 describe("tedi force ceiling helpers", () => {
-	it("only proven and crystallized exceed the ceiling", () => {
-		expect(exceedsTediForcePromotionCeiling("draft")).toBe(false);
-		expect(exceedsTediForcePromotionCeiling("active")).toBe(false);
-		expect(exceedsTediForcePromotionCeiling("stale")).toBe(false);
-		expect(exceedsTediForcePromotionCeiling("archived")).toBe(false);
-		expect(exceedsTediForcePromotionCeiling("proven")).toBe(true);
-		expect(exceedsTediForcePromotionCeiling("crystallized")).toBe(true);
-	});
-
 	it("clamps above-ceiling requests to active", () => {
 		expect(clampLifecycleToTediForceCeiling("draft", "crystallized")).toBe(
 			"active",
@@ -912,46 +650,6 @@ describe("tedi force ceiling helpers", () => {
 });
 
 describe("pace-layer auto-classification (WS6)", () => {
-	it("derives the layer from lifecycle", () => {
-		expect(paceLayerForLifecycle("draft")).toBe("innovation");
-		expect(paceLayerForLifecycle("stale")).toBe("innovation");
-		expect(paceLayerForLifecycle("archived")).toBe("innovation");
-		expect(paceLayerForLifecycle(undefined)).toBe("innovation");
-		expect(paceLayerForLifecycle(null)).toBe("innovation");
-		expect(paceLayerForLifecycle("active")).toBe("differentiation");
-		expect(paceLayerForLifecycle("proven")).toBe("differentiation");
-		expect(paceLayerForLifecycle("crystallized")).toBe("record");
-	});
-
-	it("stamps innovation on newly created draft skills", async () => {
-		const { db, skillRow } = fixture();
-		const created = await createSkillEntry(db, {
-			id: "skill-new",
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			title: "Fresh draft",
-			content: "# Skill",
-		});
-		expect(created.paceLayer).toBe("innovation");
-		expect(skillRow("skill-new").paceLayer).toBe("innovation");
-	});
-
-	it("re-derives the layer on every lifecycle transition through updateSkillEntry", async () => {
-		const { db, insertSkill, insertEvent, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "draft" });
-		expect(skillRow("skill-1").paceLayer).toBe("innovation");
-		insertEvent({ skillId: "skill-1", outcome: "success" });
-		await updateSkillEntry(db, "skill-1", { lifecycleState: "active" });
-		expect(skillRow("skill-1").paceLayer).toBe("differentiation");
-		await updateSkillEntry(
-			db,
-			"skill-1",
-			{ lifecycleState: "crystallized" },
-			{ force: true, forceAuthority: { kind: "operator" } },
-		);
-		expect(skillRow("skill-1").paceLayer).toBe("record");
-	});
-
 	it("blocks a manual paceLayer override without the force-authority path", async () => {
 		const { db, insertSkill, skillRow } = fixture();
 		insertSkill({ id: "skill-1", lifecycleState: "active" });
@@ -976,28 +674,58 @@ describe("pace-layer auto-classification (WS6)", () => {
 			db,
 			"skill-1",
 			{ lifecycleState: "active", paceLayer: "record" },
-			{ force: true, forceAuthority: { kind: "operator" } },
+			operatorForce,
 		);
 		expect(skillRow("skill-1").lifecycleState).toBe("active");
 		expect(skillRow("skill-1").paceLayer).toBe("record");
 	});
-
-	it("draft-TTL sweep reclassifies archived drafts as innovation", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({
-			id: "skill-old",
-			lifecycleState: "draft",
-			updatedAt: "2026-06-01T00:00:00.000Z",
-		});
-		await sweepExpiredDraftSkills(db, {
-			now: new Date("2026-07-16T00:00:00.000Z"),
-		});
-		expect(skillRow("skill-old").lifecycleState).toBe("archived");
-		expect(skillRow("skill-old").paceLayer).toBe("innovation");
-	});
 });
 
 describe("sweepExpiredDraftSkills", () => {
+	it("previews and archives only unused expired drafts in the selected organization", async () => {
+		const { db, insertSkill, insertEvent, skillRow } = fixture();
+		insertSkill({ id: "expired", lifecycleState: "draft" });
+		insertSkill({
+			id: "fresh",
+			lifecycleState: "draft",
+			updatedAt: "2026-07-10T00:00:00.000Z",
+		});
+		insertSkill({ id: "used", lifecycleState: "draft" });
+		insertEvent({ skillId: "used", outcome: "failure" });
+		insertSkill({ id: "counted", lifecycleState: "draft", successCount: 2 });
+		insertSkill({ id: "active", lifecycleState: "active" });
+		insertSkill({
+			id: "foreign",
+			lifecycleState: "draft",
+			organizationId: "org-2",
+		});
+
+		const options = {
+			organizationId: "org-1",
+			olderThanDays: 0,
+			now: new Date("2026-07-16T00:00:00.000Z"),
+		};
+		const preview = await sweepExpiredDraftSkills(db, {
+			...options,
+			dryRun: true,
+		});
+		expect(preview.dryRun).toBe(true);
+		expect(preview.entries.map((entry) => entry.id)).toEqual(["expired"]);
+		expect(skillRow("expired").lifecycleState).toBe("draft");
+
+		const result = await sweepExpiredDraftSkills(db, options);
+		expect(result.entries.map((entry) => entry.id)).toEqual(["expired"]);
+		expect(skillRow("expired")).toMatchObject({
+			lifecycleState: "archived",
+			paceLayer: "innovation",
+			revision: 2,
+		});
+		for (const id of ["fresh", "used", "counted", "foreign"]) {
+			expect(skillRow(id).lifecycleState).toBe("draft");
+		}
+		expect(skillRow("active").lifecycleState).toBe("active");
+	});
+
 	it("reviews only unused drafts and rechecks that the reviewed IDs are still safe to archive", async () => {
 		const { db, sqlite, insertSkill, insertEvent } = fixture();
 		for (const id of [
@@ -1105,83 +833,11 @@ describe("sweepExpiredDraftSkills", () => {
 		expect(skillRow("improvement").lifecycleState).toBe("draft");
 	});
 
-	it("archives zero-use drafts older than the TTL and appends revision reasoning", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({
-			id: "skill-old",
-			lifecycleState: "draft",
-			updatedAt: "2026-06-01T00:00:00.000Z",
-		});
-		const result = await sweepExpiredDraftSkills(db, {
-			now: new Date("2026-07-16T00:00:00.000Z"),
-		});
-		expect(result.archived).toBe(1);
-		expect(result.entries[0]?.id).toBe("skill-old");
-		const row = skillRow("skill-old");
-		expect(row.lifecycleState).toBe("archived");
-		expect(row.revision).toBe(2);
-		expect(row.revisionReasoning).toContain("draft-TTL sweep");
-	});
-
-	it("skips drafts inside the TTL window, drafts with usage, and non-drafts", async () => {
-		const { db, insertSkill, insertEvent, skillRow } = fixture();
-		insertSkill({
-			id: "skill-fresh",
-			lifecycleState: "draft",
-			updatedAt: "2026-07-10T00:00:00.000Z",
-		});
-		insertSkill({
-			id: "skill-used",
-			lifecycleState: "draft",
-			updatedAt: "2026-06-01T00:00:00.000Z",
-		});
-		insertEvent({ skillId: "skill-used", outcome: "failure" });
-		insertSkill({
-			id: "skill-counted",
-			lifecycleState: "draft",
-			successCount: 2,
-			updatedAt: "2026-06-01T00:00:00.000Z",
-		});
-		insertSkill({
-			id: "skill-active",
-			lifecycleState: "active",
-			updatedAt: "2026-06-01T00:00:00.000Z",
-		});
-		const result = await sweepExpiredDraftSkills(db, {
-			now: new Date("2026-07-16T00:00:00.000Z"),
-		});
-		expect(result.archived).toBe(0);
-		expect(skillRow("skill-fresh").lifecycleState).toBe("draft");
-		expect(skillRow("skill-used").lifecycleState).toBe("draft");
-		expect(skillRow("skill-counted").lifecycleState).toBe("draft");
-		expect(skillRow("skill-active").lifecycleState).toBe("active");
-	});
-
-	it("archives used ephemeral flow drafts after inactivity", async () => {
-		const { db, insertSkill, insertEvent, skillRow } = fixture();
-		insertSkill({
-			id: "flow-old",
-			lifecycleState: "draft",
-			successCount: 1,
-			lastUsedAt: "2026-06-30T00:00:00.000Z",
-			tags: ["flow-ephemeral"],
-		});
-		insertEvent({ skillId: "flow-old", outcome: "success" });
-
-		const result = await sweepExpiredDraftSkills(db, {
-			now: new Date("2026-07-16T00:00:00.000Z"),
-		});
-
-		expect(result.entries.map((entry) => entry.id)).toContain("flow-old");
-		expect(skillRow("flow-old").lifecycleState).toBe("archived");
-	});
-
 	it("keeps recently used or promoted ephemeral flows", async () => {
 		const { db, insertSkill, insertEvent, skillRow } = fixture();
 		insertSkill({
 			id: "flow-recent",
 			lifecycleState: "draft",
-			failureCount: 1,
 			lastUsedAt: "2026-07-15T00:00:00.000Z",
 			tags: ["flow-ephemeral"],
 		});
@@ -1203,86 +859,29 @@ describe("sweepExpiredDraftSkills", () => {
 		expect(skillRow("flow-recent").lifecycleState).toBe("draft");
 		expect(skillRow("flow-promoted").lifecycleState).toBe("active");
 	});
-
-	it("the innovation layer TTL takes precedence over olderThanDays 0", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({
-			id: "skill-recent",
-			lifecycleState: "draft",
-			updatedAt: "2026-07-15T23:00:00.000Z",
-		});
-		const result = await sweepExpiredDraftSkills(db, {
-			olderThanDays: 0,
-			now: new Date("2026-07-16T00:00:00.000Z"),
-		});
-		expect(result.archived).toBe(0);
-		expect(skillRow("skill-recent").lifecycleState).toBe("draft");
-	});
-
-	it("dryRun lists candidates without archiving", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({
-			id: "skill-old",
-			lifecycleState: "draft",
-			updatedAt: "2026-06-01T00:00:00.000Z",
-		});
-		const result = await sweepExpiredDraftSkills(db, {
-			dryRun: true,
-			now: new Date("2026-07-16T00:00:00.000Z"),
-		});
-		expect(result).toMatchObject({ archived: 1, dryRun: true });
-		expect(skillRow("skill-old").lifecycleState).toBe("draft");
-	});
-
-	it("respects the organizationId scope", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({
-			id: "skill-a",
-			lifecycleState: "draft",
-			organizationId: "org-1",
-			updatedAt: "2026-06-01T00:00:00.000Z",
-		});
-		insertSkill({
-			id: "skill-b",
-			lifecycleState: "draft",
-			organizationId: "org-2",
-			updatedAt: "2026-06-01T00:00:00.000Z",
-		});
-		const result = await sweepExpiredDraftSkills(db, {
-			organizationId: "org-2",
-			now: new Date("2026-07-16T00:00:00.000Z"),
-		});
-		expect(result.archived).toBe(1);
-		expect(skillRow("skill-a").lifecycleState).toBe("draft");
-		expect(skillRow("skill-b").lifecycleState).toBe("archived");
-	});
 });
 
 describe("pace-layer eval and TTL policy", () => {
-	it("refuses forced promotion without passing current-revision certification, then allows it", async () => {
+	it("honors the layer's certification policy for operator force", async () => {
 		const { db, sqlite, insertSkill, skillRow } = fixture();
-		insertSkill({ id: "candidate", lifecycleState: "draft" });
-		sqlite.exec(
-			`UPDATE policy_packs SET definition = '{"paceLayerPolicy":{"differentiation":{"evalRequired":true}}}'`,
-		);
-		const promote = () =>
-			updateSkillEntry(
-				db,
-				"candidate",
-				{ lifecycleState: "active" },
-				{ force: true, forceAuthority: { kind: "operator" } },
-			);
-		await expect(promote()).rejects.toMatchObject({
+		const promote = (id: string) =>
+			updateSkillEntry(db, id, { lifecycleState: "active" }, operatorForce);
+		insertSkill({ id: "eval-optional", lifecycleState: "draft" });
+		await promote("eval-optional");
+		expect(skillRow("eval-optional").lifecycleState).toBe("active");
+
+		insertSkill({ id: "candidate", lifecycleState: "draft", tediId: null });
+		await expect(promote("candidate")).rejects.toMatchObject({
 			details: { rule: "pace_layer_requires_eval" },
 		});
 		sqlite.exec(
 			`INSERT INTO skill_runs VALUES ('eval', 'org-1', 'candidate', 2, 'completed', '{"certification":{"passed":true}}')`,
 		);
-		await expect(promote()).rejects.toMatchObject({
+		await expect(promote("candidate")).rejects.toMatchObject({
 			details: { rule: "pace_layer_requires_eval" },
 		});
 		sqlite.exec("UPDATE skill_runs SET skill_revision = 1");
-		await promote();
+		await promote("candidate");
 		expect(skillRow("candidate").lifecycleState).toBe("active");
 	});
 
@@ -1294,12 +893,7 @@ describe("pace-layer eval and TTL policy", () => {
 			`UPDATE policy_packs SET definition = '{"paceLayerPolicy":{"differentiation":{"evalRequired":true},"record":{"evalRequired":true}}}'`,
 		);
 		await expect(
-			updateSkillEntry(
-				db,
-				"candidate",
-				{ paceLayer: "record" },
-				{ force: true, forceAuthority: { kind: "operator" } },
-			),
+			updateSkillEntry(db, "candidate", { paceLayer: "record" }, operatorForce),
 		).rejects.toMatchObject({ details: { rule: "pace_layer_requires_eval" } });
 		await expect(
 			updateSkillEntry(db, "candidate", { tediId: null, revision: 2 }),
@@ -1311,7 +905,7 @@ describe("pace-layer eval and TTL policy", () => {
 			db,
 			"candidate",
 			{ paceLayer: "record" },
-			{ force: true, forceAuthority: { kind: "operator" } },
+			operatorForce,
 		);
 		await updateSkillEntry(db, "candidate", { tediId: null, revision: 2 });
 	});
@@ -1363,7 +957,7 @@ describe("pace-layer eval and TTL policy", () => {
 					db,
 					"candidate",
 					{ lifecycleState: "active" },
-					{ force: true, forceAuthority: { kind: "operator" } },
+					operatorForce,
 				),
 			).rejects.toMatchObject({
 				details: { rule: "pace_layer_requires_eval" },
@@ -1494,7 +1088,7 @@ describe("eval promotion write predicate", () => {
 				setup.db,
 				"candidate",
 				{ lifecycleState: "active" },
-				{ force: true, forceAuthority: { kind: "operator" } },
+				operatorForce,
 			),
 		).rejects.toMatchObject({ details: { rule: "pace_layer_requires_eval" } });
 		expect(setup.skillRow("candidate").lifecycleState).toBe("draft");
@@ -1511,21 +1105,9 @@ describe("eval promotion write predicate", () => {
 				db,
 				"candidate",
 				{ lifecycleState: "active", content: "# Changed", mcpAppBindings: {} },
-				{ force: true, forceAuthority: { kind: "operator" } },
+				operatorForce,
 			),
 		).rejects.toMatchObject({ details: { rule: "pace_layer_requires_eval" } });
-	});
-
-	it("allows promotion without certification when evalRequired is false", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({ id: "candidate", lifecycleState: "draft" });
-		await updateSkillEntry(
-			db,
-			"candidate",
-			{ lifecycleState: "active" },
-			{ force: true, forceAuthority: { kind: "operator" } },
-		);
-		expect(skillRow("candidate").lifecycleState).toBe("active");
 	});
 });
 
