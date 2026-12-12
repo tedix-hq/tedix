@@ -57,7 +57,7 @@ import {
 	sanitizePublicText,
 	syncLogSourceLabel,
 } from "./policy-quality";
-import { runClaudeRegistrySync } from "./install-scan";
+import { runClaudeRegistrySync } from "./claude-registry-sync";
 import {
 	isSupportedCatalogR2Path,
 	loadCatalogMaintenancePolicy,

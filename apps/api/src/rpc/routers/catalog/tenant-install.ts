@@ -27,7 +27,7 @@ import {
 	installTenantMcpAppFromCatalog,
 	installTenantMcpAppsFromCatalog,
 	uninstallTenantMcpAppFromAggregator,
-} from "./install-scan";
+} from "./catalog-install";
 import { verifyTenantMcpBinding } from "./tenant-mcp-binding";
 
 /**

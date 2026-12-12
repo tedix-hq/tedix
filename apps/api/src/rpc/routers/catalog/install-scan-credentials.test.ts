@@ -4,7 +4,7 @@ import {
 	fetchTenantConnectionToken,
 } from "@tedix/auth/connections";
 import { decryptCatalogAppSecret } from "@tedix/db/utils/secrets-encryption";
-import { resolveCatalogScanHeaders } from "./install-scan";
+import { resolveCatalogScanHeaders } from "./upstream-catalog-scan";
 vi.mock("@tedix/auth/client", () => ({ getManagementClient: () => ({}) }));
 vi.mock("@tedix/auth/connections", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/auth/connections")>()),

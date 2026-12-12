@@ -48,16 +48,16 @@ import {
 	requireOpenApiImportAccess,
 	sanitizeNamespace,
 } from "./policy-quality";
+import { CATALOG_APP_INVENTORY_METHODS } from "./install-scan";
+import { installTenantMcpAppFromCatalog } from "./catalog-install";
 import {
-	CATALOG_APP_INVENTORY_METHODS,
 	TenantOpenApiImportOverrides,
-	installTenantMcpAppFromCatalog,
 	openApiSyncMetadataFromInput,
-	propagationChangedAppIds,
 	resolveTenantMcpTargetAggregator,
 	tenantOpenApiConnectionProviderPlan,
 	tenantOpenApiImportInput,
-} from "./install-scan";
+} from "./tenant-openapi-install";
+import { propagationChangedAppIds } from "./upstream-catalog-scan";
 
 export const createTenantOpenApiMcpAppProcedure =
 	fleetCatalogOs.createTenantOpenApiMcpApp

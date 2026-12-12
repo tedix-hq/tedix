@@ -20,7 +20,7 @@ import {
 	parseOpenApiSpecText,
 	tenantOpenApiConnectionProviderPlan,
 	tenantOpenApiImportInput,
-} from "./catalog/install-scan";
+} from "./catalog/tenant-openapi-install";
 import {
 	createBaseAppFromCatalogProcedure,
 	createFromEndpointCatalog,

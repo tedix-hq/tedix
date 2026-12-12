@@ -94,12 +94,12 @@ import {
 	stageData,
 	summarizeBaseApp,
 } from "./policy-quality";
+import { CATALOG_APP_INVENTORY_METHODS } from "./install-scan";
+import { runClaudeRegistrySync } from "./claude-registry-sync";
 import {
-	CATALOG_APP_INVENTORY_METHODS,
 	propagationChangedAppIds,
-	runClaudeRegistrySync,
 	scanUpstreamCatalogAppNow,
-} from "./install-scan";
+} from "./upstream-catalog-scan";
 
 export // =============================================================================
 // RECONCILE CATALOG APP (one-shot lifecycle)

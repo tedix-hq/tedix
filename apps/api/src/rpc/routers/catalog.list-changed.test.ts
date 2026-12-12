@@ -65,7 +65,7 @@ vi.mock("./catalog/policy-quality", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
 	getCatalogBaseApp: mocks.getCatalogBaseApp,
 }));
-vi.mock("./catalog/install-scan", async (importOriginal) => ({
+vi.mock("./catalog/upstream-catalog-scan", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
 	scanUpstreamCatalogAppNow: mocks.scanUpstreamCatalogAppNow,
 }));
