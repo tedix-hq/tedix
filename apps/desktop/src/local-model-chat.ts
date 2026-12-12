@@ -4,12 +4,14 @@ import {
 	type LocalModelPreferences,
 	type LocalModelProvider,
 	type LocalModelServer,
+	validModelPort,
 } from "./local-model-client";
 
 const api = window.localModelChat;
 const model = document.querySelector<HTMLSelectElement>("#model")!;
 const refresh = document.querySelector<HTMLButtonElement>("#refresh")!;
 const connection = document.querySelector("#connection")!;
+const connections = document.querySelector("details")!;
 const conversation = document.querySelector("#conversation")!;
 const messages = document.querySelector("#messages")!;
 const empty = document.querySelector<HTMLElement>("#empty")!;
@@ -68,9 +70,12 @@ async function loadModels() {
 	updateControls();
 	for (const entry of providers) entry.status.textContent = "Checking…";
 	const results = await Promise.allSettled(
-		providers.map((entry) =>
-			api.models({ provider: entry.provider, port: entry.port.valueAsNumber }),
-		),
+		providers.map(async (entry) => {
+			const port = entry.port.valueAsNumber;
+			if (!validModelPort(port))
+				throw new Error("Enter a port from 1 to 65535.");
+			return api.models({ provider: entry.provider, port });
+		}),
 	);
 	if (current !== discovery) return;
 	model.replaceChildren(new Option("Choose a model", ""));
@@ -92,8 +97,12 @@ async function loadModels() {
 	}
 	if (choices.has(previous)) model.value = previous;
 	else if (!previous && choices.size) model.selectedIndex = 1;
+	if (!choices.size) connections.open = true;
+	empty.textContent = choices.size
+		? "What would you like to talk about?"
+		: "Load a chat model in Ollama or LM Studio, start its local server, then choose Refresh models.";
 	connection.textContent = !choices.size
-		? "Start Ollama or LM Studio with a chat model, then refresh in Connections."
+		? "No chat models found. Check Connections above."
 		: previous && !choices.has(previous)
 			? "The last model is unavailable. Choose an available model."
 			: "";
@@ -102,6 +111,7 @@ async function loadModels() {
 }
 
 function savePreferences() {
+	if (providers.some(({ port }) => !validModelPort(port.valueAsNumber))) return;
 	const ports = Object.fromEntries(
 		providers.map((entry) => [entry.provider, entry.port.valueAsNumber]),
 	) as LocalModelPreferences["ports"];
