@@ -20,16 +20,13 @@ import {
 	DropdownMenuLinkItem,
 	DropdownMenuSeparator,
 } from "@/components/kumo/dropdown-menu";
+import { Empty } from "@/components/kumo/empty";
+import { PageBack } from "@/components/kumo/page";
 import {
-	Page,
-	PageActions,
-	PageBack,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageMeta,
-	PageTitle,
-} from "@/components/kumo/page";
+	DetailFact,
+	DetailFacts,
+	DetailLayout,
+} from "@/components/kumo/page-shell";
 import { SavedOutputContentView } from "@/components/output-content";
 import { OutputExportButtons } from "@/components/output-export-buttons";
 import {
@@ -49,7 +46,21 @@ import { canEditOutputs, READ_ONLY_OUTPUT_VIEW } from "@/lib/output-navigation";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useWorkspaceViewOnly } from "@/lib/workspace-view-only";
 import { relativeTime } from "@/lib/time";
-import { LoadingArea } from "@/components/loading-area";
+import { isNotFoundError } from "@/lib/orpc-error";
+
+function OutputDetailBack() {
+	return <PageBack render={<Link to="/outputs" />}>All files</PageBack>;
+}
+
+export function OutputDetailPending() {
+	return (
+		<DetailLayout
+			className="output-detail-reading"
+			back={<OutputDetailBack />}
+			isPending
+		/>
+	);
+}
 
 export function OutputDetailPage() {
 	useOsFormattingPreferences();
@@ -105,78 +116,88 @@ function OutputDetail({
 		});
 	}, [activeWorkspace, navigate, openInWorkspace, outputId]);
 
+	if (detail.isPending) return <OutputDetailPending />;
+
+	const error = detail.isError ? (
+		<DetailUnavailable
+			resource="Output"
+			error={detail.error}
+			onRetry={() => detail.refetch()}
+			retrying={detail.isFetching}
+		/>
+	) : null;
+	const data = detail.data;
+	const revision = data?.currentRevision;
+
 	return (
-		<Page width="md" className="output-detail-reading">
-			<PageBack render={<Link to="/outputs" />}>All files</PageBack>
-			{detail.isPending && <LoadingArea label="Loading document" />}
-			{/* The route loader no longer gates on this read (see
-			    `prefetchOutputRoute`), so the not-found verdict is owned here: only
-			    a settled NOT_FOUND says the output is gone. */}
-			{detail.isError && (
-				<DetailUnavailable
-					resource="Output"
-					error={detail.error}
-					onRetry={() => detail.refetch()}
-					retrying={detail.isFetching}
-				/>
-			)}
-			{detail.data && (
-				<>
-					<PageHeader>
-						<PageHeading>
-							<PageTitle className="[overflow-wrap:anywhere]">
-								{detail.data.output.title}
-							</PageTitle>
-							<PageDescription>
-								{outputWorkshopKindLabel(detail.data.output.kind)} · Version{" "}
-								{detail.data.currentRevision.revision} · updated{" "}
-								{relativeTime(detail.data.currentRevision.createdAt)}
-								{detail.data.currentRevision.note
-									? ` · ${detail.data.currentRevision.note}`
-									: ""}
-							</PageDescription>
-							{detail.data.authoringHomeRun ||
-							detail.data.currentRevision.producedBy ? (
-								<PageMeta>
-									{/* Producer lineage exists only when a skill run authored the
-									    bytes. A human-authored revision, and every revision written
-									    before the column existed, says nothing rather than guessing.
-									    The referenced run may have been pruned, so the link is not
-									    an assertion that it still resolves. */}
-									{detail.data.currentRevision.producedBy && (
-										<li>
-											Made by{" "}
-											{detail.data.currentRevision.producedBy.skillId ??
-												"a skill"}
-										</li>
-									)}
-									{detail.data.authoringHomeRun && (
-										<li>
-											<Link
-												to="/work/executions/$runId"
-												search={{ branch: undefined }}
-												params={{ runId: detail.data.authoringHomeRun.runId }}
-											>
-												See how it was made
-											</Link>
-										</li>
-									)}
-								</PageMeta>
-							) : null}
-						</PageHeading>
-					</PageHeader>
+		<DetailLayout
+			className="output-detail-reading"
+			back={<OutputDetailBack />}
+			title={data?.output.title}
+			error={
+				data ? null : isNotFoundError(detail.error) ? (
+					<Empty
+						appearance="quiet"
+						title="Output not found"
+						description="Go to All files to find another file."
+					/>
+				) : (
+					error
+				)
+			}
+			actions={
+				data && (
 					<OutputDetailActions
-						output={detail.data.output}
-						currentRevision={detail.data.currentRevision}
+						output={data.output}
+						currentRevision={data.currentRevision}
 						activeWorkspaceId={activeWorkspace?.id ?? null}
 					/>
+				)
+			}
+			summary={
+				data &&
+				revision && (
+					<DetailFacts>
+						<DetailFact label="Type">
+							{outputWorkshopKindLabel(data.output.kind)}
+						</DetailFact>
+						<DetailFact label="Version">{revision.revision}</DetailFact>
+						<DetailFact label="Updated">
+							{relativeTime(revision.createdAt)}
+						</DetailFact>
+						{revision.note && (
+							<DetailFact label="Revision note">{revision.note}</DetailFact>
+						)}
+						{revision.producedBy && (
+							<DetailFact label="Made by">
+								{revision.producedBy.skillId ?? "a skill"}
+							</DetailFact>
+						)}
+						{data.authoringHomeRun && (
+							<DetailFact label="Source">
+								<Link
+									to="/work/executions/$runId"
+									search={{ branch: undefined }}
+									params={{ runId: data.authoringHomeRun.runId }}
+								>
+									See how it was made
+								</Link>
+							</DetailFact>
+						)}
+					</DetailFacts>
+				)
+			}
+		>
+			{revision && (
+				<>
+					{error}
 					<SavedOutputContentView
 						outputId={outputId}
-						content={detail.data.currentRevision.content}
+						content={revision.content}
 					/>
 				</>
 			)}
-		</Page>
+		</DetailLayout>
 	);
 }
 
@@ -234,7 +255,7 @@ function OutputDetailActions({
 		/>
 	) : null;
 	return (
-		<PageActions className="output-detail-actions ms-0 w-full justify-start sm:w-auto [&>[data-slot=button]:not([data-icon-only])]:max-sm:flex-1">
+		<>
 			<ShareControls
 				outputId={output.id}
 				currentRevisionId={currentRevision.id}
@@ -285,6 +306,6 @@ function OutputDetailActions({
 				className="hidden sm:inline-flex"
 			/>
 			{file.dialogs}
-		</PageActions>
+		</>
 	);
 }
