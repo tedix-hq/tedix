@@ -358,6 +358,7 @@ await assert.rejects(
 					.get("Authorization")
 					?.endsWith(":new-key");
 				const payload = {
+					exp: Math.floor(clock / 1000) + 900,
 					[TEDI_RUNTIME_API_SCOPES_CLAIM]: [...TEDI_RUNTIME_API_SCOPES],
 					tedixAccessKeyRotateAt: fresh
 						? at / 1000 + 60 * 24 * 60 * 60
