@@ -7,7 +7,7 @@ import {
 	Table,
 	VideoCamera,
 } from "@phosphor-icons/react";
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { type ReactNode, useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";

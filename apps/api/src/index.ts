@@ -416,9 +416,9 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 	}
 
 	async readLinkedDrive(
-		input: import("@tedix/api-contract/schemas/os-workspaces").WorkspaceChatDriveInput,
+		input: import("@tedix/api-contract/schemas/os-workspace-resources").WorkspaceChatDriveInput,
 	): Promise<
-		import("@tedix/api-contract/schemas/os-workspaces").WorkspaceChatDriveResult
+		import("@tedix/api-contract/schemas/os-workspace-resources").WorkspaceChatDriveResult
 	> {
 		return this.withStore(async () => {
 			const { readWorkspaceChatDrive } =

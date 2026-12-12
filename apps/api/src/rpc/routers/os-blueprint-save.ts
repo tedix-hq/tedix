@@ -3,10 +3,10 @@ import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspace
 import {
 	OsBlueprintDefinitionSchema,
 	type OsBlueprintOutputRequirement,
-	OsGadgetManifestSchema,
-	OsOutputContentSchema,
 	parseStoredOsBlueprintDefinition,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprints";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { AppRuntimeFilesSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import {
 	isWorkspaceLinkResource,

@@ -1,7 +1,7 @@
 import type {
 	OsDocumentBlock,
 	OsOutputContent,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 
 export const documentTemplates = [

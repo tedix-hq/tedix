@@ -36,7 +36,7 @@ import {
 	X,
 } from "@phosphor-icons/react";
 import type { AppRuntimeExportFormat } from "@tedix/api-contract/schemas/os-app-runtime";
-import type { OsOutputKind } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputKind } from "@tedix/api-contract/schemas/os-output-content";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Kbd } from "@/components/kumo/kbd";

@@ -13,7 +13,7 @@ import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
 import type {
 	OsOutputContent,
 	OsRichTextNode,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { createZip, relationships, xmlEscape, xmlPart } from "./zip";
 
 type DocumentContent = Extract<OsOutputContent, { kind: "document" }>;

@@ -2,12 +2,12 @@ import {
 	CalendarResourcePicker,
 	calendarResourceSelection,
 } from "./calendar-resource-picker";
-import type { OsWorkspaceResourceSelection } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsWorkspaceResourceSelection } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type {
 	OsBlueprintDefinition,
 	OsBlueprintPreflight,
-	OsBlueprintResourceBinding,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsBlueprintResourceBinding } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useMemo, useState } from "react";

@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { OsBlueprintDefinitionSchema } from "./os-workspaces";
+import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-blueprints";
 
 export const WorkOnboardingSchema = z.strictObject({
 	version: z.literal(1),

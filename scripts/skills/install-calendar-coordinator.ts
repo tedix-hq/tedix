@@ -4,9 +4,9 @@ import { readFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import type { getApiClient } from "@tedix/api-client/client";
 import type { ApiContract } from "@tedix/api-contract/contracts/api";
-import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-blueprints";
 import type { z } from "zod";
-import type { OsBlueprintResourceRequirementSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsBlueprintResourceRequirementSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
 type OsBlueprintResourceRequirement = z.infer<
 	typeof OsBlueprintResourceRequirementSchema
 >;

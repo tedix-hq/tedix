@@ -1,5 +1,5 @@
 import type { JsonValue } from "../schemas/common";
-import type { OsOutputContent } from "../schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	projectSheet,
 	type OutputMergeOptions,

@@ -9,11 +9,11 @@ import type {
 	ListAppOperations,
 	RunAppOperation,
 } from "@tedix/api-contract/schemas/workspace-app-operation";
-import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import type {
 	OsOutputContent,
 	OsOutputContentInput,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import type {
 	AllowAppReadInput,
 	AppRuntimeReads,

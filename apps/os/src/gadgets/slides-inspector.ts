@@ -2,7 +2,7 @@ import type {
 	OsPresentationCanvasSlide,
 	OsPresentationElement,
 	OsPresentationLogo,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { slideTone } from "@tedix/api-contract/utils/presentation-style";
 import {
 	OS_SLIDE_MAX_X,

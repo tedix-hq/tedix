@@ -1,4 +1,4 @@
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OutputMergeOptions } from "@tedix/api-contract/utils/output-merge";
 import {
 	applyOutputPatch,

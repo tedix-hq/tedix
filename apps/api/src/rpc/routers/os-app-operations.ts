@@ -7,8 +7,8 @@ import {
 	OsOutputContentInputSchema,
 	OsOutputContentSchema,
 	OsOutputPatchSchema,
-	OsGadgetManifestSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import {

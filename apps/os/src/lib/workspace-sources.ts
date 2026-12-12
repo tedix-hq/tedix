@@ -1,4 +1,4 @@
-import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 
 /** The fields a Connected sources card reads from a workspace resource. */
 export type WorkspaceSource = Pick<

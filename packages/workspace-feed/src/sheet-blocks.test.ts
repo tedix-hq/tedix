@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	readSheetBlocks,
 	storeSheetBlocks,

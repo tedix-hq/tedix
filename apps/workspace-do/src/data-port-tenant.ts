@@ -48,10 +48,8 @@ import {
 	listOsGadgetRevisions,
 	setOsAppTriggerEnabled,
 } from "@tedix/db/queries/os-workspaces/gadgets";
-import {
-	OsAppDraftContentSchema,
-	OsGadgetManifestSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprints";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	APP_RUNTIME_ENTRY,
 	AllowAppReadInputSchema,
@@ -172,10 +170,10 @@ import type { WorkspaceOutputRevisionNotice } from "@tedix/api-contract/utils/wo
 import {
 	OsOutputContentInputSchema,
 	OsOutputContentSchema,
-	OsDerivedAccessEnvelopeSchema,
 	type OsOutputContent,
 	type OsOutputContentInput,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import type {
 	AppCode,
 	AppVersion,

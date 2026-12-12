@@ -6,7 +6,7 @@ import type {
 import type {
 	OsBlueprintDefinition,
 	OsBlueprintStatus,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprints";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {

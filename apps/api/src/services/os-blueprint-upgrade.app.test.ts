@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprints";
 import { clients } from "../rpc/routers/__tests__/os-workspaces-env";
 import { mergeBlueprintApp } from "./os-blueprint-upgrade";
 

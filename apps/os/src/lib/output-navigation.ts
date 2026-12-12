@@ -1,7 +1,5 @@
-import type {
-	OsOutput,
-	OsOutputLibraryItem,
-} from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
 import { canvasDocKey, type CanvasSearch } from "@/lib/canvas-search";
 
 const OUTPUT_ROUTE_PATTERN =

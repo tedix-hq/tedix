@@ -1,5 +1,5 @@
 import { LockKey, VideoCamera } from "@phosphor-icons/react";
-import type { OsOutputLibraryPreview } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputLibraryPreview } from "@tedix/api-contract/schemas/os-output-content";
 import { Text } from "@/components/kumo/text";
 
 function previewValue(value: string | number | boolean | null): string {

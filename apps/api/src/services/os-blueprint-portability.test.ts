@@ -8,8 +8,8 @@
  * adds a field, so the addition is a decision rather than a side effect.
  */
 
-import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-workspaces";
-import { OsBlueprintExportSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprints";
+import { OsBlueprintExportSchema } from "@tedix/api-contract/schemas/os-blueprints";
 import type {
 	OsBlueprintRevisionRow,
 	OsBlueprintRow,

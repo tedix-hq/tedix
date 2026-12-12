@@ -2,7 +2,7 @@ import { Link } from "@/components/kumo/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer } from "react";
 import type { z } from "zod";
-import type { PersonalReadConsentConfigSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import type { PersonalReadConsentConfigSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { Button } from "@/components/kumo/button";
 import { Card, CardContent } from "@/components/kumo/card";
 import { Text } from "@/components/kumo/text";

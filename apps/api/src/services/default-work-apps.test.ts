@@ -27,7 +27,7 @@ import {
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
-import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { installDefaultWorkApps } from "./default-work-apps";
 
 function fixture() {

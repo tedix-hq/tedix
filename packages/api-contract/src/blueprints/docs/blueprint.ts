@@ -2,11 +2,13 @@ import { z } from "zod";
 import portableDocClient from "./doc-client.v3.generated.json";
 import {
 	OsBlueprintDefinitionSchema,
+	type OsBlueprintDefinition,
+} from "@tedix/api-contract/schemas/os-blueprints";
+import {
 	OsDocumentBlockSchema,
 	OsDocumentPatchOpSchema,
-	OsWorkspaceResourceSlotSchema,
-	type OsBlueprintDefinition,
-} from "../../schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
+import { OsWorkspaceResourceSlotSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
 
 import { DOC_BLUEPRINT_VERSION } from "../../assets/office-editor-versions";
 import { decodeClientSource } from "../decode-client-source";

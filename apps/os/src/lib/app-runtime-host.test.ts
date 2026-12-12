@@ -1,4 +1,4 @@
-import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import {
 	afterEach,

@@ -6,7 +6,7 @@ import type {
 	OsWorkbookCell,
 	OsWorkbookCellFormat,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 
 export interface Coordinate {
 	row: number;

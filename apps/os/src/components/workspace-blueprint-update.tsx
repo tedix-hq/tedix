@@ -4,10 +4,10 @@ import { useState } from "react";
 import type {
 	OsAppDraftContent,
 	OsBlueprintUpgradeReport,
-	OsCollaborationProposal,
-	OsGadget,
-	OsWorkspace,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
+import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
+import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
 import { LoadingArea } from "@/components/loading-area";
 import { AppDraftEditor } from "@/components/app-draft-editor";
 import {

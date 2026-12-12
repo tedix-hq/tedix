@@ -1,7 +1,7 @@
 import type {
 	OsGadget,
 	OsGadgetManifest,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-gadgets";
 import { isCancelledError, useQueryClient } from "@tanstack/react-query";
 import {
 	canvasDocKey,

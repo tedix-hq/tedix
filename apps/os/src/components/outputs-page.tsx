@@ -30,10 +30,8 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type {
-	OsOutputLibraryItem,
-	OsOutputLibraryPreview,
-} from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputLibraryPreview } from "@tedix/api-contract/schemas/os-output-content";
 import { getOsSurface } from "@/lib/os-navigation";
 import type { ComponentType } from "react";
 import { useEffect, useState } from "react";

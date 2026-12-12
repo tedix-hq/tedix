@@ -1,4 +1,4 @@
-import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-blueprints";
 import manifest from "../src/runtime-apps/work-progress/manifest.json";
 
 const sourceDir = `${import.meta.dir}/../src/runtime-apps/work-progress`;

@@ -5,7 +5,7 @@ import {
 	WORKSPACE_CONNECTION_RESOURCE,
 	WORKSPACE_TEDI_RESOURCE,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
-import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { Button } from "@/components/kumo/button";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import { Text } from "@/components/kumo/text";

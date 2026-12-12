@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { AppRuntimeWorkReadSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
-import type { OsCreatedByKind } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsCreatedByKind } from "@tedix/api-contract/schemas/os-collaboration";
 import type { WorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";

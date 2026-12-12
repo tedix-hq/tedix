@@ -1,4 +1,4 @@
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	listOutputImageSources,
 	outputAssetDigest,

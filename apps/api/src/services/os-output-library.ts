@@ -1,16 +1,14 @@
 import { canonicalizeStoredOutputContent } from "@tedix/api-contract/utils/os-output-content";
+import type { OsCreatedByKind } from "@tedix/api-contract/schemas/os-collaboration";
 import type {
-	OsCreatedByKind,
 	OsOutputKind,
-	OsOutputLibraryItem,
 	OsOutput,
 	OsOutputRevision,
 	OsOutputStatus,
-} from "@tedix/api-contract/schemas/os-workspaces";
-import {
-	OsDerivedAccessEnvelopeSchema,
-	OsOutputContentSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
+import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { isWorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import { workspaceUploadKind } from "@tedix/api-contract/utils/workspace-file-text";
 import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-outputs";

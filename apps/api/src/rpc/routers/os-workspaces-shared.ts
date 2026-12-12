@@ -9,21 +9,25 @@ import type { OsBlueprintWithVisibility } from "@tedix/api-contract/contracts/os
 import {
 	type OsBlueprintPreflight,
 	type OsBlueprintRevision,
-	type OsCollaborationProposal,
-	type OsCreatedByKind,
-	type OsGadget,
-	type OsGadgetExecution,
-	type OsGadgetRevision,
-	type OsWorkspace,
 	type OsWorkspaceBlueprintDecision,
 	type OsWorkspaceRollbackReference,
 	parseStoredOsBlueprintDefinition,
 	OsBlueprintPreflightSchema,
+	OsWorkspaceBlueprintDecisionSchema,
+} from "@tedix/api-contract/schemas/os-blueprints";
+import {
+	type OsCollaborationProposal,
+	type OsCreatedByKind,
 	OsCollaborationProposalSchema,
+} from "@tedix/api-contract/schemas/os-collaboration";
+import {
+	type OsGadget,
+	type OsGadgetExecution,
+	type OsGadgetRevision,
 	OsGadgetExecutionPolicyDecisionSchema,
 	OsGadgetManifestSchema,
-	OsWorkspaceBlueprintDecisionSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-gadgets";
+import { type OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getOsBlueprint } from "@tedix/db/queries/os-workspaces/blueprints";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";

@@ -21,7 +21,7 @@ import {
 import {
 	OsOutputContentInputSchema,
 	type OsOutputContent,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import type {
 	OutputDetail,

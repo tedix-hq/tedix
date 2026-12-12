@@ -2,8 +2,8 @@ import type { CardReviewConfig } from "@tedix/api-contract/schemas/os-card-revie
 import type {
 	OsGadget,
 	OsGadgetManifest,
-	OsOutput,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-gadgets";
+import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	cardSheetsForSource,
 	cardsFromSheet,

@@ -3,7 +3,7 @@ import {
 	type verifyWorkspaceAppSession,
 } from "@tedix/auth/workspace-app-session";
 import { appRuntimePermission } from "@tedix/api-contract/utils/app-runtime";
-import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";

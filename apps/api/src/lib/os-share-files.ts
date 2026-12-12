@@ -8,7 +8,7 @@ import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
  */
 
 import type { OsSharedFile } from "@tedix/api-contract/contracts/os-shares";
-import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeStoredOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { base64UrlEncode } from "@tedix/auth/utils";
 import {

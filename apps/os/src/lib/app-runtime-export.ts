@@ -1,4 +1,4 @@
-import type { OsOutputExportFormat } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputExportFormat } from "@tedix/api-contract/schemas/os-output-content";
 
 export async function exportAppRuntimeOutput(input: {
 	workspaceId: string;

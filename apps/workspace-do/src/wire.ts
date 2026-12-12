@@ -17,7 +17,7 @@ import type {
  */
 
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OutputDetail } from "./data-port";
 
 export type AuthorKind = "person" | "tedi";

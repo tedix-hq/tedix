@@ -1,8 +1,6 @@
-import type {
-	OsAppStarterSlot,
-	OsBlueprintDefinition,
-	OsGadgetManifest,
-} from "../schemas/os-workspaces";
+import type { OsAppStarterSlot } from "@tedix/api-contract/schemas/os-workspace-resources";
+import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 
 export type OsAppStarterApp = OsBlueprintDefinition["gadgets"][number];
 

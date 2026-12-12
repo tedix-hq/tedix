@@ -11,10 +11,8 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { Plus } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type {
-	OsGadget,
-	OsOutput,
-} from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
+import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 import { useState } from "react";
 import {
 	LoadError,

@@ -14,8 +14,8 @@ import {
 import {
 	type OsDerivedAccessEnvelope,
 	OsDerivedAccessEnvelopeSchema,
-	OsGadgetManifestSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-collaboration";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	appRuntimeGuestRefusal,
 	type AppRuntimeGuestRefusal,

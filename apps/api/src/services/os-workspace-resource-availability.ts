@@ -7,7 +7,7 @@ import {
 	fetchTenantConnectionToken,
 	fetchTenantConnectionTokenByScopes,
 } from "@tedix/auth/connections";
-import type { OsWorkspaceResourceAvailabilitySchema } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsWorkspaceResourceAvailabilitySchema } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
 import type { z } from "zod";
 import type { BaseContext } from "../rpc/orpc";

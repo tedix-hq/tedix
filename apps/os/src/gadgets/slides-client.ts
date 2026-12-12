@@ -4,7 +4,7 @@ import type {
 	OsPresentationElement,
 	OsPresentationElementType,
 	OsPresentationLogo,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import {
 	slideElementStyle,
 	slideThemeFontFamily,

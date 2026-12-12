@@ -1,7 +1,7 @@
 import "./workspace-app-cards.css";
 import { Cards } from "@phosphor-icons/react";
 import type { CardReviewConfig } from "@tedix/api-contract/schemas/os-card-review";
-import type { OsGadget } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/kumo/badge";
 import { Skeleton } from "@/components/kumo/skeleton";

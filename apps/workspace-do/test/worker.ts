@@ -39,7 +39,7 @@ import type { PersonService } from "../src/person";
 import type {
 	WorkspaceChatDriveInput,
 	WorkspaceChatDriveResult,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { WorkspacePersonMemoryInput } from "@tedix/api-contract/schemas/workspace-person-memory";
 import type {
 	WorkspaceMachineInput,

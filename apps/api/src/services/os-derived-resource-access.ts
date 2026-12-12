@@ -3,7 +3,7 @@ import { authorizePersonalDerivedSource } from "./personal-resource-delegation-a
 import {
 	type OsDerivedAccessEnvelope,
 	OsDerivedAccessEnvelopeSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-collaboration";
 import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
 import type { BaseContext } from "../rpc/orpc";
 import { resolveWorkspaceResourceAvailability } from "./os-workspace-resource-availability";

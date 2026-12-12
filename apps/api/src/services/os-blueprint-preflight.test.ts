@@ -5,7 +5,7 @@ import {
 import type {
 	OsBlueprintDefinition,
 	OsBlueprintRequirements,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprints";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 

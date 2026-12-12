@@ -1,4 +1,4 @@
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { useQueries } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { outputImageQueryOptions } from "./os-query-options";

@@ -4,7 +4,7 @@ import type {
 	OsPresentationElement,
 	OsPresentationLogo,
 	OsPresentationTheme,
-} from "../schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import {
 	DEFAULT_ORGANIZATION_OS_THEME,
 	type OrganizationOsTheme,

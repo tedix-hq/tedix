@@ -10,7 +10,7 @@ import {
 import {
 	OsBlueprintDefinitionSchema,
 	type OsBlueprintDefinition,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprints";
 import type { BlueprintProvisioningRows } from "@tedix/db/queries/os-workspaces/provisioning";
 import type { InstantiateOsBlueprintParams } from "@tedix/db/queries/os-workspaces/instantiate";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";

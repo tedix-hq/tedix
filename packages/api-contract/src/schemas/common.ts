@@ -245,3 +245,8 @@ export const WorkflowEventTypeSchema = z
 		/^[A-Za-z0-9_-]+$/,
 		"Workflow event types may contain only letters, digits, hyphens, and underscores",
 	);
+
+/** Lowercase sha-256 hex digest. */
+export const Sha256HexSchema = z
+	.string()
+	.regex(/^[0-9a-f]{64}$/, "expected a lowercase sha-256 hex digest");

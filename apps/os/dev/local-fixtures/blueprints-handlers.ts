@@ -5,11 +5,13 @@ import type {
 	OsBlueprintPreflight,
 	OsBlueprintExport,
 	OsBlueprintRevision,
+} from "@tedix/api-contract/schemas/os-blueprints";
+import type {
 	OsGadget,
 	OsGadgetRevision,
-	OsWorkspace,
-	OsWorkspaceResource,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-gadgets";
+import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { singleAppStarter } from "@tedix/api-contract/utils/os-app-starter";
 import {
 	APP_RUNTIME_ENTRY,

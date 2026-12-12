@@ -1,6 +1,6 @@
 import { UploadSimple } from "@phosphor-icons/react";
 import type { OsBlueprintWithVisibility } from "@tedix/api-contract/contracts/os-workspaces";
-import { OsBlueprintExportSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsBlueprintExportSchema } from "@tedix/api-contract/schemas/os-blueprints";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "@tanstack/react-form";
 import * as z from "zod";

@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vite-plus/test";
-import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
 
 const api = vi.hoisted(() => ({
 	get: vi.fn(),

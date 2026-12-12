@@ -1,8 +1,8 @@
 import { errorMessage } from "@/lib/orpc-error";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
-import type { OsAppDraftContent } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsAppDraftContent } from "@tedix/api-contract/schemas/os-blueprints";
 import { hasAppConflictMarkers } from "@tedix/api-contract/utils/app-draft-merge";
 import { AppCodeEditor } from "@/components/app-code-editor-lazy";
 import { Button } from "@/components/kumo/button";

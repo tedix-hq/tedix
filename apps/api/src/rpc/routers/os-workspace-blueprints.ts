@@ -6,12 +6,12 @@ import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspace
 import {
 	type OsBlueprintDefinition,
 	type OsBlueprintPreflight,
-	type OsBlueprintResourceBinding,
 	type OsBlueprintUpgradeReport,
 	type OsWorkspaceBlueprintDecision,
 	parseStoredOsBlueprintDefinition,
-	OsGadgetManifestSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprints";
+import { type OsBlueprintResourceBinding } from "@tedix/api-contract/schemas/os-workspace-resources";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	CATALOG_PREVIEW_APP_LIMIT,
 	createOsBlueprint,

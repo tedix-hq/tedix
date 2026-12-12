@@ -7,7 +7,7 @@ import type {
 	OsWorkbook,
 	OsWorkbookCell,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import {
 	parseWorkbookRange,
 	workbookRangeText,

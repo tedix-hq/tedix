@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OutputDetail, WorkspaceDataPort } from "./data-port";
 import { buildSheetBinding } from "./sheet-binding";
 

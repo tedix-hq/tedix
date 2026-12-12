@@ -3,7 +3,7 @@ import {
 	OsOutputContentSchema,
 	type OsOutputContent,
 	type OsSheetCell,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { unzipSync } from "fflate";
 import { describe, it } from "vite-plus/test";
 import { buildOsSheetCsv } from "./os-output-csv";

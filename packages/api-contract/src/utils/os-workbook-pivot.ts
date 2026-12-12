@@ -3,7 +3,7 @@ import type {
 	OsWorkbookCell,
 	OsWorkbookPivot,
 	OsWorkbookSheet,
-} from "../schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import {
 	OS_SHEET_MAX_COLUMNS,
 	OS_SHEET_MAX_ROWS,

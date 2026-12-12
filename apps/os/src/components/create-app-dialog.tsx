@@ -18,11 +18,13 @@ import {
 import { CATALOG_SURFACE_ENTRY } from "@tedix/api-contract/schemas/os-catalog-surface";
 import type {
 	OsAppStarterSlot,
-	OsBlueprintDefinition,
+	OsWorkspaceResource,
+} from "@tedix/api-contract/schemas/os-workspace-resources";
+import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprints";
+import type {
 	OsGadget,
 	OsGadgetManifest,
-	OsWorkspaceResource,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-gadgets";
 import { projectWorkbookSheetRows } from "@tedix/api-contract/utils/catalog-surface";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import {

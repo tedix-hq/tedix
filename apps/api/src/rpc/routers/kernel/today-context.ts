@@ -5,10 +5,8 @@ import { getOsOutput } from "../../../services/workspace-output-storage";
 import { getOsOutputRevision } from "../../../services/os-workspace-outputs";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { ActivityFeedConfigSchema } from "@tedix/api-contract/schemas/os-activity-feed";
-import {
-	OsGadgetManifestSchema,
-	OsOutputContentSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeStoredOutputContent } from "@tedix/api-contract/utils/os-output-content";
 
 export async function readSavedToday(

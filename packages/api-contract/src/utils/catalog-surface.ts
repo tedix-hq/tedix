@@ -7,7 +7,7 @@ import {
 	type CatalogSheetSource,
 	type CatalogSurfaceConfig,
 } from "../schemas/os-catalog-surface";
-import type { OsOutputContent } from "../schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { isRecord } from "./is-record";
 
 export type ProjectedSheetRow = Record<

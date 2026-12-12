@@ -31,7 +31,7 @@ import {
 	TediArtifactOwnershipConflictError,
 	upsertChatDispatchIdempotency,
 } from "@tedix/db/queries/cognitive-runtime";
-import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import { getOsGadgetExecutionByRunId } from "@tedix/db/queries/os-workspaces/executions";
 import {
 	recordTediArtifactContributionReceipt,

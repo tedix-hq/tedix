@@ -1,9 +1,9 @@
 import { getSkillRun } from "@tedix/db/queries/skill-runs";
+import { type OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 import {
-	type OsOutput,
 	type OsDerivedAccessEnvelope,
 	OsDerivedAccessEnvelopeSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-collaboration";
 import { getOsGadgetExecutionByRunId } from "@tedix/db/queries/os-workspaces/executions";
 import {
 	getOsOutputRevision,

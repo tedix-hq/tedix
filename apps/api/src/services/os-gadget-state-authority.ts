@@ -3,11 +3,11 @@ import {
 	GADGET_STATE_WRITE,
 	type OsGadgetStateExecution,
 } from "@tedix/api-contract/schemas/os-gadget-state";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import {
-	OsGadgetManifestSchema,
 	OsDerivedAccessEnvelopeSchema,
 	type OsDerivedAccessEnvelope,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-collaboration";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getOsGadgetExecutionByRunId } from "@tedix/db/queries/os-workspaces/executions";
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadgets";

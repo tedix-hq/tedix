@@ -20,7 +20,8 @@ import {
 	CardReviewConfigSchema,
 	type CardReviewSource,
 } from "../schemas/os-card-review";
-import type { OsGadgetManifest, OsOutput } from "../schemas/os-workspaces";
+import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
+import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 
 /**
  * Card review: a built-in workspace app that turns a factory's card sheets

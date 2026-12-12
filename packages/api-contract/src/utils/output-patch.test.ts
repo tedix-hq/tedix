@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { OsOutputContent } from "../schemas/os-workspaces";
-import { OsOutputContentSchema } from "../schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { blocksFromRichText } from "./os-document";
 import {
 	applyOutputPatch,

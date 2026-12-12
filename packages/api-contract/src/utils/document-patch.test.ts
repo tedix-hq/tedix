@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { OsOutputContent, OsRichTextNode } from "../schemas/os-workspaces";
+import type {
+	OsOutputContent,
+	OsRichTextNode,
+} from "@tedix/api-contract/schemas/os-output-content";
 import { blocksFromRichText, richTextFromBlocks } from "./os-document";
 import { applyDocumentBlockPatch } from "./document-patch";
 

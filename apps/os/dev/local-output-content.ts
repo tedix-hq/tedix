@@ -1,4 +1,4 @@
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 
 export const documentContent: OsOutputContent = canonicalizeOutputContent({

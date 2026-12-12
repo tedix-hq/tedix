@@ -26,8 +26,8 @@ import {
 	type OsBlueprintRequirementChange,
 	type OsBlueprintUpgradeDecisionSummary,
 	type OsBlueprintUpgradeReport,
-	OsGadgetManifestSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprints";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import type {
 	ExecutionPreflightPin,
 	WorkItemExecutionPreflightDecision,

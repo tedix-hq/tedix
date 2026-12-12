@@ -4,7 +4,7 @@ import {
 	OsDerivedAccessEnvelopeSchema,
 	OsDerivedResourceAccessSchema,
 	type OsDerivedAccessEnvelope,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-collaboration";
 import { getProviderEventSubscription } from "@tedix/db/queries/provider-events";
 import type { CreatePersonalResourceDelegation } from "@tedix/api-contract/schemas/personal-resource-delegations";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";

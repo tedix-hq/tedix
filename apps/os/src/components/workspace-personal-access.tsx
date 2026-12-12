@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PersonalAccessLevelValue } from "@tedix/api-contract/schemas/os-workspace-schedules";
-import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { personalAccessLevel } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import {
 	Select,

@@ -3,7 +3,7 @@ import type {
 	OsOutputContent,
 	OsWorkbookCell,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
 import {
 	OS_DECK_MAX_SLIDES,

@@ -3,7 +3,7 @@ import {
 	OS_SHEET_MAX_ROWS,
 } from "@tedix/api-contract/utils/os-output-limits";
 import * as z from "zod";
-import { OsDocumentBlockSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsDocumentBlockSchema } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	blocksFromRichText,
 	markdownDocument,
@@ -15,7 +15,7 @@ import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspace
 import type {
 	OsDocumentBlock,
 	OsOutputContent,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import type {
 	WebMcpToolDef,
 	WebMcpToolExecuteOptions,

@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type {
 	OsOutput,
 	OsOutputRevision,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import {
 	appRuntimeCodeQueryOptions,
 	canvasGadgetDetailQueryOptions,

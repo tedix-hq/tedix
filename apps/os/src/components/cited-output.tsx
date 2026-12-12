@@ -5,7 +5,7 @@ import {
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { FileText, CaretLeft, CaretRight } from "@phosphor-icons/react";
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { slideDeckLogo } from "@tedix/api-contract/utils/presentation-style";
 import { Button } from "./kumo/button";
 import { Surface } from "./kumo/surface";

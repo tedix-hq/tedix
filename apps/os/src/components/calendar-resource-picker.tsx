@@ -5,7 +5,7 @@ import type {
 	CalendarAccountSelectionSchema,
 	CalendarInfoSchema,
 } from "@tedix/api-contract/schemas/calendar-coordinator";
-import type { OsWorkspaceResourceSelection } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsWorkspaceResourceSelection } from "@tedix/api-contract/schemas/os-workspace-resources";
 import {
 	LoadError,
 	Alert,

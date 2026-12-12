@@ -13,7 +13,7 @@ import type {
 	OsWorkbookCell,
 	OsWorkbookChart,
 	OsWorkbookCellFormat,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import {
 	workbookExcelNumberFormat,
 	type WorkbookNumberContext,

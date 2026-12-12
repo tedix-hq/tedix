@@ -1,4 +1,4 @@
-import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-collaboration";
 /**
  * Skill + skill_runs data access.
  *

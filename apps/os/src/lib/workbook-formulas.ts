@@ -3,7 +3,7 @@ import type {
 	OsWorkbook,
 	OsWorkbookCell,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { Parser, type FormulaCoordinate } from "hot-formula-parser";
 
 import { osSpreadsheetLocale } from "./format";

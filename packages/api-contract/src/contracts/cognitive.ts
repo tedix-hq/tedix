@@ -1,4 +1,4 @@
-import { OsDerivedAccessEnvelopeSchema } from "../schemas/os-workspaces";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import "@orpc/openapi/extensions/route";
 /**
  * Cognitive Stack Contract

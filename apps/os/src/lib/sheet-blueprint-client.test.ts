@@ -7,7 +7,7 @@ import {
 } from "@tedix/api-contract/utils/output-patch";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { SHEET_SERVER_SOURCE } from "@tedix/api-contract/assets/sheet-blueprint";
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	projectWorkbook,
 	workbookFromProjection,

@@ -3,7 +3,7 @@ import type {
 	OsWorkbookChart,
 	OsWorkbookPivot,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import {
 	cellLabel,

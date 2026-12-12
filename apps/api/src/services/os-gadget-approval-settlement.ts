@@ -2,14 +2,16 @@ import { validatePersonalRunSources } from "./personal-resource-delegation-autho
 import type { BaseContext } from "../rpc/orpc";
 import { ExecutionCapabilitySchema } from "@tedix/api-contract/schemas/execution-evidence";
 import { parseModelRef } from "@tedix/api-contract/schemas/model-catalog";
+import { type OsGadgetContextEnvelope } from "@tedix/api-contract/schemas/os-workspace-resources";
 import {
-	type OsGadgetContextEnvelope,
 	type OsDerivedResourceAccess,
 	type OsDerivedAccessEnvelope,
 	OsDerivedAccessEnvelopeSchema,
+} from "@tedix/api-contract/schemas/os-collaboration";
+import {
 	type OsGadgetManifest,
 	OsGadgetManifestSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-gadgets";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { SkillRunStatus } from "@tedix/api-contract/schemas/cognitive";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";

@@ -3,7 +3,7 @@ import { ORPCError } from "@orpc/server";
 import {
 	OsOutputContentSchema,
 	type OsSheetCell,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
 import {
 	applyOutputPatch,

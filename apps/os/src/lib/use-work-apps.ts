@@ -11,7 +11,7 @@ import type {
 	OsGadgetManifest,
 	OsGadgetRevision,
 	OsSidebarPage,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	installedAppQueryOptions,
 	sidebarAppQueryOptions,

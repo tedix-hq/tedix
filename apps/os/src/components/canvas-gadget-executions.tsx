@@ -16,7 +16,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
 	OsGadgetExecution,
 	OsGadgetExportDescriptor,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	useContext,
 	useEffect,

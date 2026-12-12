@@ -4,10 +4,8 @@ import {
 	osSharesContract,
 } from "@tedix/api-contract/contracts/os-shares";
 import type { OsShareLink } from "@tedix/api-contract/contracts/os-shares";
-import {
-	OsDerivedAccessEnvelopeSchema,
-	OsGadgetManifestSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { listConnectionProviderNames } from "@tedix/db/queries/connection-providers";
 import {

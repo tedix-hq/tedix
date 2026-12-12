@@ -2,7 +2,7 @@ import { osGadgetHasWorkNavigation } from "./gadget-navigation";
 import {
 	OsAppDraftContentSchema,
 	type OsAppDraftContent,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprints";
 import {
 	and,
 	asc,

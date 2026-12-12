@@ -1,5 +1,5 @@
 import { withIdentityRoutingSnapshot } from "@tedix/db/identity-routing-cache";
-import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-collaboration";
 import { createContext } from "./context";
 import { authenticateUserJwt } from "./orpc-authentication";
 import { userHoldsPermission } from "./orpc-authorization";

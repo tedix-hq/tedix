@@ -1,4 +1,4 @@
-import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 
 export type GadgetWidgetTarget = {
 	appSlug: string;

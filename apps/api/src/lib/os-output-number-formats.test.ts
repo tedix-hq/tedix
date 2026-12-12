@@ -1,4 +1,4 @@
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { unzipSync } from "fflate";
 import { expect, it } from "vite-plus/test";
 import { buildOsOutputOfficeExport } from "./os-output-office";

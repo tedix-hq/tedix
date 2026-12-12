@@ -1,4 +1,4 @@
-import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import type { TediArtifactRow } from "@tedix/db/queries/cognitive-runtime";
 import type { BaseContext } from "../rpc/orpc";
 import { authorizeDerivedOutputSources } from "../services/os-derived-resource-access";

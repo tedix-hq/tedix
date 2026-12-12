@@ -15,7 +15,7 @@ import {
 import type { BillingUsageWindow } from "@tedix/api-contract/schemas/billing";
 import type { AppRuntimeCode } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog";
-import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-gadgets";
 import type { LearningSubjectKind } from "@tedix/api-contract/schemas/learning-feedback";
 import type { KernelTraceBundleFileNameSchema } from "@tedix/api-contract/contracts/harness";
 import type { MemoryEntityTypeSchema } from "@tedix/api-contract/contracts/memory-entities";

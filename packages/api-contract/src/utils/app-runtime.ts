@@ -6,7 +6,7 @@ import {
 	type AppRuntimeOperation,
 	type AppRuntimeRole,
 } from "../schemas/os-app-runtime";
-import type { OsGadgetManifest } from "../schemas/os-workspaces";
+import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import type { JsonValue } from "../schemas/common";
 import { rewriteServerTsImports, transpileAppModule } from "./app-ts-transpile";
 

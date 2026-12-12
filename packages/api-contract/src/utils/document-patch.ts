@@ -7,7 +7,7 @@ import {
 	type OsDocumentBlock,
 	type OsOutputContent,
 	type OsRichTextNode,
-} from "../schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { blocksFromRichText } from "./os-document";
 import { normalizeOsOutputInput } from "./os-output-input";
 

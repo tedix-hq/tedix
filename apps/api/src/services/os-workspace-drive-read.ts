@@ -6,7 +6,7 @@ import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import {
 	OsWorkspaceDriveFileSchema,
 	type OsWorkspaceDriveRead,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-workspace-resources";
 import { resolveWorkspacePersonalReadCredential } from "./os-workspace-resource-read-authority";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 

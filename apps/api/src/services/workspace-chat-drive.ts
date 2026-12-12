@@ -1,7 +1,7 @@
 import {
 	WorkspaceChatDriveInputSchema,
 	type WorkspaceChatDriveResult,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-workspace-resources";
 import { personalResourceScopesCover } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import {
 	getConnectionInstance,

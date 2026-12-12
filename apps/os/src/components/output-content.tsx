@@ -4,7 +4,7 @@ import { documentColorCss } from "@tedix/api-contract/utils/os-document";
 import type {
 	OsOutputContent,
 	OsRichTextNode,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { FileText, PencilSimple } from "@phosphor-icons/react";
 import {
 	lazy,

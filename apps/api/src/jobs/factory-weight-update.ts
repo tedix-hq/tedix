@@ -5,10 +5,8 @@ import type {
 	CardReviewSource,
 	FactoryWeightProposal,
 } from "@tedix/api-contract/schemas/os-card-review";
-import {
-	OsGadgetManifestSchema,
-	OsOutputContentSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	cellText,
 	columnIndex,

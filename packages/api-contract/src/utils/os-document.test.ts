@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { OsOutputContentInputSchema } from "../schemas/os-workspaces";
+import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-output-content";
 
 describe("documents never lose content silently", () => {
 	it("refuses document fields that would otherwise be stripped", () => {

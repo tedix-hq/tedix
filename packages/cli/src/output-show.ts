@@ -1,4 +1,4 @@
-import { OsOutputRevisionSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsOutputRevisionSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { renderOsDocumentMarkdown } from "@tedix/api-contract/utils/os-output-markdown";
 import {
 	sheetCsvRows,

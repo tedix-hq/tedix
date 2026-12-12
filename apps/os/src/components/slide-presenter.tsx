@@ -6,7 +6,7 @@ import {
 	Notepad,
 	SquaresFour,
 } from "@phosphor-icons/react";
-import type { OsPresentationDeck } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsPresentationDeck } from "@tedix/api-contract/schemas/os-output-content";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Dialog, DialogStage } from "@/components/kumo/dialog";

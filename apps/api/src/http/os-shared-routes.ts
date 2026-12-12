@@ -342,7 +342,7 @@ async function shareRecipient(request: Request, env: CloudflareEnv) {
 		authorize: (
 			link: { organizationId: string },
 			role: "viewer" | "use" | "edit" | "build",
-			accessEnvelope?: import("@tedix/api-contract/schemas/os-workspaces").OsDerivedAccessEnvelope,
+			accessEnvelope?: import("@tedix/api-contract/schemas/os-collaboration").OsDerivedAccessEnvelope,
 		) =>
 			authorizeOsShareRecipient(request, env, {
 				organizationId: link.organizationId,

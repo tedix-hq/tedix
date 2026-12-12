@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type {
 	OsOutputContent,
 	OsRichTextDocument,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { blocksFromRichText } from "./doc-engine";
 import { mountDocClient, type DocClientBridge } from "./doc-client";
 

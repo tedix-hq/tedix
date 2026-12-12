@@ -1,11 +1,11 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
 import type {
-	OsCollaborationProposal,
 	OsGadget,
 	OsGadgetRevision,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-gadgets";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const collaboration = vi.hoisted(() => ({

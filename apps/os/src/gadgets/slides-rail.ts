@@ -2,7 +2,7 @@ import type {
 	OsPresentationCanvasSlide,
 	OsPresentationDeck,
 	OsPresentationLogo,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { editorIcon } from "./editor-icons";
 import { type SlidesContext } from "./slides-context";
 

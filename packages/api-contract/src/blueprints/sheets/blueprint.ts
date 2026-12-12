@@ -3,11 +3,13 @@ import portableSheetClient from "./sheet-client.v3.generated.json";
 import { SHEET_BLUEPRINT_VERSION } from "../../assets/office-editor-versions";
 import {
 	OsBlueprintDefinitionSchema,
+	type OsBlueprintDefinition,
+} from "@tedix/api-contract/schemas/os-blueprints";
+import {
 	OsOutputContentSchema,
 	OsOutputPatchSchema,
-	OsWorkspaceResourceSlotSchema,
-	type OsBlueprintDefinition,
-} from "../../schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
+import { OsWorkspaceResourceSlotSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { sheetCsvText } from "../../utils/sheet-csv";
 import { decodeClientSource } from "../decode-client-source";
 

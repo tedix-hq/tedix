@@ -5,7 +5,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { Folder, FolderPlus } from "@phosphor-icons/react";
-import type { OsOutput } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 import { useId, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -101,12 +101,14 @@ export function MoveToFolderDialog({
 	const queryClient = useQueryClient();
 	const formId = useId();
 	// The server's list covers folders the loaded files do not show.
-	const serverFolders = useQuery(workspaceOutputFoldersQueryOptions(workspaceId));
+	const serverFolders = useQuery(
+		workspaceOutputFoldersQueryOptions(workspaceId),
+	);
 	const folders = useMemo(
 		() =>
-			[...new Set([...knownFolders, ...(serverFolders.data?.items ?? [])])].sort(
-				(a, b) => a.localeCompare(b),
-			),
+			[
+				...new Set([...knownFolders, ...(serverFolders.data?.items ?? [])]),
+			].sort((a, b) => a.localeCompare(b)),
 		[knownFolders, serverFolders.data],
 	);
 	const [target, setTarget] = useState<string>(initialTarget);

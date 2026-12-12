@@ -5,7 +5,7 @@ import type {
 	OsPresentationElement,
 	OsPresentationElementType,
 	OsPresentationLogo,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
 import type { SnapTargets } from "../lib/slide-snap";
 import type { createSlideLinkedImages } from "../lib/slide-linked-images";

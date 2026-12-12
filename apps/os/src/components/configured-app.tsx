@@ -1,5 +1,5 @@
 import { APP_RUNTIME_ENTRY } from "@tedix/api-contract/schemas/os-app-runtime";
-import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import { type ComponentProps, lazy, type ReactNode, Suspense } from "react";
 import type { ComputersNavigation } from "@/components/computers-app";
 import { Page } from "@/components/kumo/page";

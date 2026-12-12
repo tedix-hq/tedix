@@ -2,7 +2,7 @@ import type {
 	OsWorkbook,
 	OsWorkbookCellFormat,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { copyBounds, parseClipboardTable } from "../lib/sheet-grid";
 import {
 	deleteColumns,

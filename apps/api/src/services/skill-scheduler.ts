@@ -4,7 +4,7 @@ import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule
 import {
 	OsDerivedAccessEnvelopeSchema,
 	type OsDerivedAccessEnvelope,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-collaboration";
 
 import type { DbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";

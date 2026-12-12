@@ -1,7 +1,7 @@
 import { AppConfigVersionSchema } from "@tedix/api-contract/schemas/app";
 import { BillingDailyUsageSchema } from "@tedix/api-contract/schemas/billing";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
-import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-gadgets";
 import * as z from "zod";
 import { McpProxyError } from "../widgets/proxy";
 import {

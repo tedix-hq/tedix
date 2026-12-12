@@ -12,13 +12,13 @@ import {
 } from "@tedix/api-contract/utils/output-patch";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
 import type { AppRuntimeFiles } from "@tedix/api-contract/schemas/os-app-runtime";
+import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
+import type { OsGadgetRevision } from "@tedix/api-contract/schemas/os-gadgets";
 import type {
-	OsCollaborationProposal,
-	OsGadgetRevision,
 	OsOutput,
 	OsOutputContent,
 	OsOutputRevision,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import {
 	editableLocalContent,
 	LOCAL_OUTPUT_PROJECTIONS,

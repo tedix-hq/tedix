@@ -2,10 +2,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type {
 	OsGadget,
 	OsGadgetRevision,
+} from "@tedix/api-contract/schemas/os-gadgets";
+import type {
 	OsOutput,
 	OsOutputContent,
-	OsWorkspace,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
+import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import {

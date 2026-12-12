@@ -1,5 +1,5 @@
 import type { SkillRuntimeEnv } from "./env";
-import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import { WorkflowEventTypeSchema } from "@tedix/api-contract/schemas/common";
 import * as z from "zod";
 

@@ -13,7 +13,7 @@ import {
 	type OsBlueprintPublicPage,
 	OsBlueprintPublicPageSchema,
 } from "@tedix/api-contract/contracts/os-workspaces";
-import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-workspaces";
+import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprints";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import {
 	getCatalogOsBlueprint,

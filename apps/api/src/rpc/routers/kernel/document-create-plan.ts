@@ -1,4 +1,4 @@
-import { OsDocumentBlockSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsDocumentBlockSchema } from "@tedix/api-contract/schemas/os-output-content";
 import type { LanguageModel } from "ai";
 import * as z from "zod";
 import { objectSpanTelemetry, tracedAi } from "../../../lib/traced-ai";

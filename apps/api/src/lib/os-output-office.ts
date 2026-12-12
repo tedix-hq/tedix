@@ -13,7 +13,7 @@
 import type {
 	OsOutputContent,
 	OsOutputExportFormat,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { buildDocx } from "./ooxml/docx";
 import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
 import { buildPptx } from "./ooxml/pptx";

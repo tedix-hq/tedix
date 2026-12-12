@@ -4,7 +4,7 @@ import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspace
 import {
 	type OsOutputContent,
 	type OsRichTextNode,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { listOsOutputRevisions } from "../../services/workspace-output-storage";
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import { fetchOsExportImage } from "../../lib/os-export-images";

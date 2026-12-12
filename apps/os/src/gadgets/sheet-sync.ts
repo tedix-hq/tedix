@@ -4,7 +4,7 @@ import type {
 	OsOutputContent,
 	OsWorkbook,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { cellLabel } from "../lib/sheet-grid";
 import {
 	mergeOutputContent,

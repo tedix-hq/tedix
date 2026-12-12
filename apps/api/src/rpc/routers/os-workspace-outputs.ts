@@ -10,7 +10,7 @@ import {
 	type OsOutputContentInput,
 	type OsOutputKind,
 	OsOutputContentSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import {
 	getOsOutput,
 	type MoveOsOutputResult,

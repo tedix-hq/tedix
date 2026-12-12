@@ -22,9 +22,9 @@ import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import type {
 	OsBlueprintDefinition,
 	OsBlueprintPreflight,
-	OsBlueprintResourceBinding,
 	OsBlueprintRequirements,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsBlueprintResourceBinding } from "@tedix/api-contract/schemas/os-workspace-resources";
 import {
 	findCatalogEntry,
 	type ModelCatalogEntry,

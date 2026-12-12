@@ -1,4 +1,4 @@
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { XMLParser } from "fast-xml-parser";
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vite-plus/test";

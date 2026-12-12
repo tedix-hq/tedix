@@ -19,7 +19,7 @@ import type {
 	CalendarConfigurationSchema,
 	CalendarPlanSchema,
 } from "@tedix/api-contract/schemas/calendar-coordinator";
-import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { PersonalResourceDelegationSchema } from "@tedix/api-contract/schemas/personal-resource-delegations";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import {

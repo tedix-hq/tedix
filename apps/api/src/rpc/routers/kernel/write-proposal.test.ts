@@ -7,7 +7,7 @@ import {
 	normalizeOsSheetCellAddress,
 	readEditTargetOutput,
 } from "./write-edit-target";
-import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { planWriteCall, validateProposedCall } from "./write-call-plan";
 import * as z from "zod";
 import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";

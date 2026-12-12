@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vite-plus/test";
-import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { prepareOsPptxImages } from "./os-pptx-images";
 const webp = "data:image/webp;base64,UklGRgAAAABXRUJQ";
 const content = OsOutputContentSchema.parse({

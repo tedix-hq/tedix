@@ -3,13 +3,11 @@ import { oc } from "@orpc/contract";
 import { z } from "zod";
 import { baseErrors } from "../errors";
 import { JsonValueSchema } from "../schemas/common";
-import {
-	OsAppDraftContentSchema,
-	OsGadgetRevisionSchema,
-	OsGadgetResourceGrantSchema,
-	OsCollaborationProposalSchema,
-	OsOutputContentSchema,
-} from "../schemas/os-workspaces";
+import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprints";
+import { OsGadgetRevisionSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import { OsGadgetResourceGrantSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
+import { OsCollaborationProposalSchema } from "@tedix/api-contract/schemas/os-collaboration";
+import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	AppRuntimeScopeSchema,
 	AppRuntimeTriggerStateSchema,

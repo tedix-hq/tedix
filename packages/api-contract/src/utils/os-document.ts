@@ -7,7 +7,7 @@ import type {
 	OsRichTextDocument,
 	OsRichTextNode,
 	OsOutputContent,
-} from "../schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 
 type DocumentContent = Extract<OsOutputContent, { kind: "document" }>;
 

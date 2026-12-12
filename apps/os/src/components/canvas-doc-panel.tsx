@@ -14,7 +14,7 @@ import { ShareButton } from "@/components/share-controls";
 import type {
 	OsGadgetExecution,
 	OsGadgetManifest,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-gadgets";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	type ReactNode,

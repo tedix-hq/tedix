@@ -1,7 +1,7 @@
 import type {
 	OsRichTextDocument,
 	OsRichTextNode,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 
 /**
  * A document as Markdown, written from the rich text the editor shows, so

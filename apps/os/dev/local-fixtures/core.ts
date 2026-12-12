@@ -14,20 +14,24 @@ import type { AppRuntimeFiles } from "@tedix/api-contract/schemas/os-app-runtime
 import type { Organization } from "@tedix/api-contract/schemas/organization";
 import type { OsUserPreferences } from "@tedix/api-contract/schemas/user-settings";
 import type { OsBlueprintWithVisibility as OsBlueprint } from "@tedix/api-contract/contracts/os-workspaces";
+import type { OsBlueprintRevision } from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
 import type {
-	OsBlueprintRevision,
-	OsCollaborationProposal,
 	OsGadget,
 	OsGadgetExecution,
 	OsGadgetRevision,
+} from "@tedix/api-contract/schemas/os-gadgets";
+import type {
 	OsOutput,
 	OsOutputContent,
 	OsOutputRevision,
+} from "@tedix/api-contract/schemas/os-output-content";
+import type {
 	OsWorkspace,
 	OsWorkspacePreference,
 	OsWorkspaceProject,
-	OsWorkspaceResource,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 
 /** Mirrors `APP_RUNTIME_ENTRY` in `@tedix/api-contract/schemas/os-app-runtime` (type-only imports here). */
 export const APP_RUNTIME_ENTRY = "tedix:runtime/v1";

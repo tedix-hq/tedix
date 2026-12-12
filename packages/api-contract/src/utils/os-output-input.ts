@@ -2,7 +2,7 @@ import {
 	OsOutputContentInputSchema,
 	type OsOutputContentInput,
 	type OsOutputContent,
-} from "../schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import {
 	blocksFromRichText,
 	markdownDocument,

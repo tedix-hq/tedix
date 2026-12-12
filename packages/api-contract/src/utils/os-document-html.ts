@@ -1,4 +1,4 @@
-import type { OsRichTextNode } from "../schemas/os-workspaces";
+import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-content";
 import { escapeHtml } from "./escape-html";
 import { documentColorCss } from "./os-document";
 

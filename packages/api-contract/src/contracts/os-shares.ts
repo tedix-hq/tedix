@@ -2,7 +2,7 @@ import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
-import { OsCreatedByKindSchema } from "../schemas/os-workspaces";
+import { OsCreatedByKindSchema } from "@tedix/api-contract/schemas/os-collaboration";
 
 /**
  * Tedix OS governed sharing: revocable capability links for outputs,

@@ -1,5 +1,5 @@
 import type { CardReviewSource } from "@tedix/api-contract/schemas/os-card-review";
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { type SheetBody } from "@tedix/api-contract/utils/card-review";
 
 export type Cell = string | number | boolean | null;

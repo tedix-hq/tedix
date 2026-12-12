@@ -4,7 +4,7 @@ import type {
 	OsWorkbookCell,
 	OsWorkbookPivot,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import {
 	buildOsWorkbookPivotRows,
 	parseWorkbookRange,

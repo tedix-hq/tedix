@@ -1,5 +1,5 @@
 import type { ActivityFeedItem } from "@tedix/api-contract/schemas/os-activity-feed";
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { isTypingEvent } from "@/lib/keyboard";
 
 export const TODAY_COLUMNS = [

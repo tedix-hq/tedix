@@ -8,7 +8,7 @@ import {
 	type OsPresentationDeck,
 	type OsPresentationElement,
 	type OsPresentationSlide,
-} from "../schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 
 type Presentation = Extract<OsOutputContent, { kind: "presentation" }>;
 type Outline = z.infer<typeof OsPresentationSlideOutlineSchema>;

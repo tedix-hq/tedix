@@ -12,7 +12,7 @@ import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resour
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
-import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	isAppRuntimeManifest,
 	appRuntimePermission,

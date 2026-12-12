@@ -21,7 +21,7 @@ import {
 	AppRuntimeGuestNameSchema,
 	AppRuntimeMethodSchema,
 } from "@tedix/api-contract/schemas/os-app-runtime";
-import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	appRuntimePermission,
 	isAppRuntimeManifest,
@@ -61,7 +61,7 @@ import type {
 } from "@tedix/db/schema/os-shares";
 import type { OsShareGuestRefusal } from "@tedix/api-contract/contracts/os-shares";
 import { OsOutputContentPatchSchema } from "@tedix/api-contract/schemas/os-output-patch";
-import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import { OS_OUTPUT_CONTENT_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import { outputAssetDigest } from "@tedix/api-contract/utils/os-output-assets";
 import { ORPCError } from "@orpc/server";

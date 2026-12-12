@@ -6,7 +6,7 @@ import {
 	DotsThree,
 } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { OsOutput } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {

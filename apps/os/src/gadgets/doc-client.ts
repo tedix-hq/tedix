@@ -19,7 +19,7 @@ import type {
 	OsOutputContent,
 	OsRichTextDocument,
 	OsRichTextNode,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import {
 	documentColorCss,
 	migrateDocumentColors,

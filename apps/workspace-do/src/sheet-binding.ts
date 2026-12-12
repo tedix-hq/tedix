@@ -5,7 +5,7 @@ import {
 	OsOutputContentSchema,
 	OsOutputPatchSchema,
 	type OsOutputContent,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
 import { OS_SHEET_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";

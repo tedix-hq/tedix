@@ -1,4 +1,4 @@
-import type { OsGadgetManifest } from "../schemas/os-workspaces";
+import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import { APP_RUNTIME_ENTRY } from "../schemas/os-app-runtime";
 
 import activityFiles from "../blueprints/activity/files.json";

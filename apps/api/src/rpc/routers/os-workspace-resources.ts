@@ -25,7 +25,7 @@ import {
 	type OsWorkspaceResource,
 	type OsWorkspaceResourceSelection,
 	OsWorkspaceResourceSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-workspace-resources";
 import {
 	isWorkspaceLinkResource,
 	isWorkspaceSkillResource,

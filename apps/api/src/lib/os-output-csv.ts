@@ -5,7 +5,7 @@ import {
 import type {
 	OsOutputContent,
 	OsSheetCell,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { createZip } from "./ooxml/zip";
 
 /** Formula-injection-safe CSV (CRLF rows), shared by every CSV export. */

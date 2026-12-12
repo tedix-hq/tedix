@@ -34,7 +34,7 @@ import type {
 	OsPresentationTheme,
 	OsRichTextNode,
 	OsSheetCell,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 
 // Keep the browser network boundary narrower than arbitrary tenant image URLs.
 const OS_EXPORT_REQUEST_PATTERNS = [

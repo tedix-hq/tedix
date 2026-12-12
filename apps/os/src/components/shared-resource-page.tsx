@@ -9,10 +9,8 @@ import type {
 	OsShareAccess,
 	OsShareRole,
 } from "@tedix/api-contract/contracts/os-shares";
-import type {
-	OsGadgetManifest,
-	OsOutputContent,
-} from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";

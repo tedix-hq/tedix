@@ -4,7 +4,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
 	OsBlueprintDefinition,
 	OsBlueprintPreflight,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprints";
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";

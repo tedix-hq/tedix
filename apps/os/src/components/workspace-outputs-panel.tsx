@@ -15,11 +15,11 @@ import {
 	Table as TableIcon,
 	Tray,
 } from "@phosphor-icons/react";
+import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
 import type {
-	OsGadget,
 	OsOutput,
 	OsOutputKind,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import {
 	type CSSProperties,
 	type DragEvent as ReactDragEvent,

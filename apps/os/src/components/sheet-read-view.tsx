@@ -5,7 +5,7 @@ import type {
 	OsOutputContent,
 	OsWorkbookCell,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";

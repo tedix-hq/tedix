@@ -1,5 +1,5 @@
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
-import { OsDocumentPatchOpSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsDocumentPatchOpSchema } from "@tedix/api-contract/schemas/os-output-content";
 import type { WebMcpToolDef } from "@tedix/webmcp-core/model-context";
 import { expect, it } from "vite-plus/test";
 import * as z from "zod";

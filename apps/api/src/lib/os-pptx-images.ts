@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { slideFocalPosition } from "@tedix/api-contract/utils/presentation-style";
 import {
 	runBrowserQuickAction,

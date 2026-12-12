@@ -1,9 +1,7 @@
 import { useQueries } from "@tanstack/react-query";
-import type {
-	OsGadget,
-	OsOutput,
-	OsWorkspaceResource,
-} from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
+import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { CanvasWorkpieceSelection } from "@/lib/canvas-search";
 import {
 	canvasGadgetDetailQueryOptions,

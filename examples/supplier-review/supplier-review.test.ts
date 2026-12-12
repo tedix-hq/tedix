@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	refreshSupplierImport,
 	supplierDocument,

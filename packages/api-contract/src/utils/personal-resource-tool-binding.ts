@@ -2,7 +2,7 @@ import {
 	PersonalResourceToolBindingSchema,
 	type PersonalResourceToolBinding,
 } from "../schemas/tools";
-import type { OsDerivedAccessEnvelope } from "../schemas/os-workspaces";
+import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-collaboration";
 import {
 	PERSONAL_ORGANISE_OPERATION,
 	SCOPE_IMPLICATION_PROFILES,

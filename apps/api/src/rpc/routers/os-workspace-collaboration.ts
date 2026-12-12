@@ -11,10 +11,10 @@ import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspace
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	OsAppDraftContentSchema,
-	OsGadgetManifestSchema,
-	OsOutputContentInputSchema,
 	parseStoredOsBlueprintDefinition,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprints";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import {
 	getOsBlueprint,

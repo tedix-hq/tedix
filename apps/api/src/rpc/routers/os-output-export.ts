@@ -10,7 +10,7 @@ import {
 	type OsOutputKind,
 	type OsOutputRevision,
 	OS_OUTPUT_EXPORT_FORMAT_KINDS,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import {
 	isUsableScreenshot,

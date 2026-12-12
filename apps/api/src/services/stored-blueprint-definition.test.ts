@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	OsBlueprintDefinitionSchema,
 	parseStoredOsBlueprintDefinition,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprints";
 import preset from "./agent-surface-assurance.fixture.json";
 
 /** A factory revision as stored before 2026-09-10: each contract carried `claims[]`. */

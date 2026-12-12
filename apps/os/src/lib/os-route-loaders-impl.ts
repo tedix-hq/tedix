@@ -3,7 +3,7 @@ import type {
 	MemberRole,
 	MemberStatus,
 } from "@tedix/api-contract/schemas/organization";
-import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-gadgets";
 import { isLocalSession } from "@/lib/local-inference";
 import { type TediRosterSort, tediRosterSortInput } from "@/lib/team-tabs";
 import { notFound, redirect } from "@tanstack/react-router";

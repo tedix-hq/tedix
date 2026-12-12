@@ -1,4 +1,4 @@
-import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-collaboration";
 /**
  * Skill Runs Query Helpers
  * Lifecycle operations for skill workflow execution records.

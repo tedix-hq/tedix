@@ -1,4 +1,4 @@
-import type { OsOutputContent } from "../schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 
 type SheetContent = Extract<OsOutputContent, { kind: "sheet" }>;
 type Cell = SheetContent["rows"][number][number];

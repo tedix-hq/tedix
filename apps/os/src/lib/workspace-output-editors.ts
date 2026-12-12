@@ -4,10 +4,8 @@ import {
 	type WorkspaceFileMediaKind,
 } from "@tedix/api-contract/schemas/workspace-files";
 import { workspaceUploadKind } from "@tedix/api-contract/utils/workspace-file-text";
-import type {
-	OsOutputLibraryItem,
-	OsWorkspaceResource,
-} from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 
 type EditorResource = Pick<
 	OsWorkspaceResource,

@@ -7,11 +7,13 @@ import type {
 	OsGadget,
 	OsGadgetExecution,
 	OsGadgetRevision,
+} from "@tedix/api-contract/schemas/os-gadgets";
+import type {
 	OsWorkspace,
 	OsWorkspacePreference,
 	OsWorkspaceProject,
-	OsWorkspaceResource,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import {
 	emptyUnreadState,
 	fid,

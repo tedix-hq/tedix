@@ -23,7 +23,7 @@ import {
 	OsBlueprintSkillAssetSchema,
 	type OsBlueprintStewardRequirement,
 	type OsBlueprintTediTemplate,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprints";
 import type { DbClient } from "@tedix/db/client";
 import {
 	getSkillEntry,

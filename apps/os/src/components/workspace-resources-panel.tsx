@@ -15,7 +15,7 @@ import {
 import { WorkspacePersonalAccess } from "./workspace-personal-access";
 import { WorkspaceSkillDraftPanel } from "./workspace-skill-drafts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import {
 	isWorkspaceLinkResource,
 	isWorkspaceSkillResource,

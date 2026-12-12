@@ -1,11 +1,13 @@
 import { z } from "zod";
 import {
 	OsBlueprintDefinitionSchema,
+	type OsBlueprintDefinition,
+} from "@tedix/api-contract/schemas/os-blueprints";
+import {
 	OsPresentationPatchOpSchema,
 	OsPresentationSlideSchema,
-	OsWorkspaceResourceSlotSchema,
-	type OsBlueprintDefinition,
-} from "../../schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
+import { OsWorkspaceResourceSlotSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
 
 import { SLIDES_BLUEPRINT_VERSION } from "../../assets/office-editor-versions";
 import { OS_DECK_MAX_SLIDES } from "../../utils/os-output-limits";

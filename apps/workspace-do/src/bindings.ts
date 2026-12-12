@@ -33,9 +33,11 @@ import { wrapBinding } from "@tedix/agent-governance/wrap-binding";
 import {
 	OsOutputContentInputSchema,
 	type OsOutputContentInput,
+} from "@tedix/api-contract/schemas/os-output-content";
+import {
 	type WorkspaceChatDriveInput,
 	type WorkspaceChatDriveResult,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-workspace-resources";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import type {

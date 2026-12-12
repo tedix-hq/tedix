@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import type {
 	OsOutputContent,
 	OsRichTextNode,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import {
 	listOutputImageSources,
 	outputAssetDigest,

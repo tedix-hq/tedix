@@ -12,11 +12,9 @@ import {
 	PresentationChart,
 	Table as TableIcon,
 } from "@phosphor-icons/react";
-import type {
-	OsGadget,
-	OsOutputKind,
-	OsOutputLibraryItem,
-} from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
+import type { OsOutputKind } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
 import { isWorkspaceLinkResource } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";

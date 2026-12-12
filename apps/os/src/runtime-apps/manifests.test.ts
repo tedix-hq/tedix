@@ -1,4 +1,4 @@
-import { OsGadgetManifestWriteSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsGadgetManifestWriteSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { describe, expect, it } from "vite-plus/test";
 import workOutcomes from "./work-outcomes/manifest.json";
 import workProgress from "./work-progress/manifest.json";

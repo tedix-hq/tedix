@@ -10,7 +10,7 @@ import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtim
 import {
 	OsOutputSchema,
 	OsOutputRevisionSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import {
 	type KernelWriteApprovalDecision,
 	runtimeApprovalAuditAction,

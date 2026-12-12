@@ -6,7 +6,7 @@ import type {
 	OsPresentationSlide,
 	OsRichTextDocument,
 	OsWorkbook,
-} from "../schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { refreshOsWorkbookPivots } from "@tedix/api-contract/utils/os-workbook-pivot";
 
 /**

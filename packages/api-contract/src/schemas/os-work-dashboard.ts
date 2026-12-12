@@ -1,5 +1,5 @@
 import * as z from "zod";
-import type { OsGadgetManifest } from "./os-workspaces";
+import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import { APP_RUNTIME_ENTRY } from "./os-app-runtime";
 
 export const WorkDashboardScopeSchema = z.discriminatedUnion("kind", [

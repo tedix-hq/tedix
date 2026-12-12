@@ -1,4 +1,7 @@
-import type { OsSheetCell, OsWorkbookSheet } from "../schemas/os-workspaces";
+import type {
+	OsSheetCell,
+	OsWorkbookSheet,
+} from "@tedix/api-contract/schemas/os-output-content";
 
 export function sheetCsvRows(sheet: OsWorkbookSheet): OsSheetCell[][] {
 	return [

@@ -1,7 +1,5 @@
-import type {
-	OsBlueprintDefinition,
-	OsOutputContent,
-} from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import type { InstantiateOsBlueprintParams } from "@tedix/db/queries/os-workspaces/instantiate";
 import { canonicalDigest } from "../lib/blueprint-digest";

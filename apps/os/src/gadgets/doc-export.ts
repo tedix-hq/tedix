@@ -1,7 +1,7 @@
 import type {
 	OsRichTextDocument,
 	OsRichTextNode,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { richTextToMarkdown } from "../lib/rich-text-markdown";
 import type { DocClientBridge } from "./doc-client";
 import type { Editor } from "./doc-engine";

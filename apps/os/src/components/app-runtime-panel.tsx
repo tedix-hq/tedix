@@ -15,7 +15,7 @@ import type {
 	OsGadget,
 	OsGadgetManifest,
 	OsGadgetRevision,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-gadgets";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	useMutation,

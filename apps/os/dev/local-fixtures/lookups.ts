@@ -13,11 +13,15 @@ import type { OsBlueprintWithVisibility as OsBlueprint } from "@tedix/api-contra
 import type {
 	OsBlueprintPreflight,
 	OsBlueprintRevision,
-	OsCollaborationProposal,
-	OsGadget,
+} from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
+import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
+import type {
 	OsOutput,
-	OsOutputLibraryItem,
 	OsOutputRevision,
+} from "@tedix/api-contract/schemas/os-output-content";
+import type {
+	OsOutputLibraryItem,
 	OsWorkspace,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import {

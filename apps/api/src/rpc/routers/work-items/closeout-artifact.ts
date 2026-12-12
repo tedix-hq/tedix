@@ -2,7 +2,7 @@ import type {
 	RuntimeAppProofTarget,
 	WorkAttemptSettlement,
 } from "@tedix/api-contract/schemas/work-items";
-import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";

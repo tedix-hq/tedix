@@ -16,7 +16,7 @@ import type {
 	WorkspaceFileMediaKind,
 	WorkspaceUploadKind,
 } from "@tedix/api-contract/schemas/workspace-files";
-import type { OsOutputKind } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputKind } from "@tedix/api-contract/schemas/os-output-content";
 import type { ComponentProps } from "react";
 
 import { cn } from "@/lib/utils";

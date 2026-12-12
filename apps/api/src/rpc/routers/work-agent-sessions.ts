@@ -36,7 +36,7 @@ import {
 	enrichLaneTelemetry,
 } from "../../services/lane-telemetry";
 import { SESSION_ACTIVITY_RESOURCE } from "@tedix/api-contract/schemas/agent-session-requests";
-import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import { scrubText } from "@tedix/context-core/trace-safety";
 import { getSkillRun } from "@tedix/db/queries/skill-runs";
 import { authorizePersonalResourceDelegation } from "../../services/personal-resource-delegation-authority";

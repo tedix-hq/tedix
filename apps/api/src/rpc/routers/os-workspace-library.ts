@@ -12,8 +12,8 @@ import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { type OsCreatedByKind } from "@tedix/api-contract/schemas/os-collaboration";
 import {
-	type OsCreatedByKind,
 	type OsWorkspacePreference,
 	OsWorkspacePreferenceSchema,
 	type WorkspaceRecoveryDrillResult,

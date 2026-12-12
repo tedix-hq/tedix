@@ -2,7 +2,7 @@ import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
-import { OsCreatedByKindSchema } from "../schemas/os-workspaces";
+import { OsCreatedByKindSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import { OrganizationApprovalRuleSchema } from "../schemas/organization-approval-policy";
 
 /**

@@ -1,5 +1,5 @@
 import { stripVTControlCharacters } from "node:util";
-import type { OsOutput } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	callGatewayTool,
 	type GatewayProjectionClient,

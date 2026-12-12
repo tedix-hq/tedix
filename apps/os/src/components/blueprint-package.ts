@@ -1,4 +1,4 @@
-import type { OsBlueprintExport } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsBlueprintExport } from "@tedix/api-contract/schemas/os-blueprints";
 
 function blueprintPackageFilename(name: string, revision: number): string {
 	const safeName = name

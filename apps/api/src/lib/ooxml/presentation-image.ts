@@ -1,4 +1,4 @@
-import type { OsPresentationElement } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsPresentationElement } from "@tedix/api-contract/schemas/os-output-content";
 
 export function presentationImageDimensions(
 	source: string,

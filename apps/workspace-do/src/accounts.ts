@@ -8,7 +8,7 @@ import {
 import type {
 	WorkspaceChatDriveInput,
 	WorkspaceChatDriveResult,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { TenantDataPort } from "./data-port-tenant";
 import { boundedEventText } from "./event-ledger";
 import { MAX_TOOL_RESULT_CHARS } from "./turn-loop";

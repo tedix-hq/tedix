@@ -3,7 +3,7 @@ import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access"
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getSkillRun } from "@tedix/db/queries/skill-runs";
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
-import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { resolveOsWorkspacePrincipal } from "./os-workspace-visibility";

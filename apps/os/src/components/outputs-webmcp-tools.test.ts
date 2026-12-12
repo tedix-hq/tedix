@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-content";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	buildOutputsWebMcpTools,

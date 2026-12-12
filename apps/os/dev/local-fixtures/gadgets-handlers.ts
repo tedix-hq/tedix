@@ -5,15 +5,15 @@ import {
 	mergeAppText,
 	hasAppConflictMarkers,
 } from "@tedix/api-contract/utils/app-draft-merge";
-import type { OsAppDraftContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsAppDraftContent } from "@tedix/api-contract/schemas/os-blueprints";
 import type { AppRuntimeFiles } from "@tedix/api-contract/schemas/os-app-runtime";
 import { demoWorkOutcomesId } from "../demo-pack";
+import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
 import type {
-	OsCollaborationProposal,
 	OsGadget,
 	OsGadgetExecution,
 	OsGadgetRevision,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	APP_RUNTIME_ENTRY,
 	nextId,

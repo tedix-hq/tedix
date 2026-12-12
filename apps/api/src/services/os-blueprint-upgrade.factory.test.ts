@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-blueprints";
 import preset from "./agent-surface-assurance.fixture.json";
 import { factoryUpgradeBlockers } from "./os-blueprint-upgrade";
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { type OsOutputContent } from "../../schemas/os-workspaces";
+import { type OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { applySheetRange } from "../../utils/sheet-range";
 import { sheetCsvText } from "../../utils/sheet-csv";
 import { SHEET_SERVER_SOURCE } from "./blueprint";

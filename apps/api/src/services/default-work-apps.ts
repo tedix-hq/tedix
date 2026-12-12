@@ -1,5 +1,5 @@
 import { getOsBlueprintRevision } from "@tedix/db/queries/os-workspaces/blueprints";
-import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-workspaces";
+import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprints";
 import { installWorkspaceApp } from "./workspace-resource-storage";
 import { workLayouts } from "@tedix/api-contract/blueprints/work-layout";
 import { AppRuntimeFilesSchema } from "@tedix/api-contract/schemas/os-app-runtime";
@@ -10,10 +10,8 @@ import {
 import { appRuntimeCodeLength } from "@tedix/api-contract/utils/app-runtime";
 import { initializeWorkspaceDocumentOwner } from "./workspace-document-owner";
 import { ORPCError } from "@orpc/server";
-import {
-	OsBlueprintDefinitionSchema,
-	OsGadgetManifestSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-blueprints";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { instantiateOsBlueprint } from "./os-workspace-outputs";
 import {
 	createOsGadgetRevision,
@@ -25,7 +23,7 @@ import {
 	getOsWorkspaceByName,
 } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import type { OsCreatedByKind } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsCreatedByKind } from "@tedix/api-contract/schemas/os-collaboration";
 import { canonicalDigest } from "../lib/blueprint-digest";
 import { getWorkOnboarding } from "@tedix/db/queries/work-onboarding";
 

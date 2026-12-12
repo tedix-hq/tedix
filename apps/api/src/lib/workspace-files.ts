@@ -8,7 +8,7 @@ import {
 	WorkspaceFileManifestSchema,
 	workspaceFileKey,
 } from "@tedix/api-contract/schemas/workspace-files";
-import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-content";
 import { officeExtractBlocks } from "@tedix/api-contract/utils/office-file-blocks";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
 import {

@@ -9,7 +9,7 @@ import {
 	type GuestBrowserView,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 
 export type StagedOutputPreview = {
 	output: {

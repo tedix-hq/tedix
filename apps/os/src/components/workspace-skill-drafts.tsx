@@ -5,7 +5,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
-import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
 import { useState } from "react";

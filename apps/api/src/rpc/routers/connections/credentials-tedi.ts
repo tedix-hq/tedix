@@ -8,7 +8,7 @@ import { requireDcrException } from "./provider-registration";
 import type { ConnectionProviderDcrException } from "@tedix/api-contract/schemas/connections";
 import { getDescopeManagement } from "../../../lib/descope-management";
 import { ORPCError } from "@orpc/server";
-import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	constrainPersonalResourceToolArguments,

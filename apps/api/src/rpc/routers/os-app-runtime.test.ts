@@ -5,7 +5,7 @@ import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import { createOsOutput } from "../../services/os-workspace-outputs";
 import { storeOutputRevisionBody } from "../../services/os-output-revision-body-store";
 import { proposeOsAppFileEdits } from "@tedix/db/queries/os-workspaces/collaboration";
-import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprints";
 import { getOsGadgetCode } from "@tedix/db/queries/os-workspaces/gadgets";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { createRouterClient } from "@orpc/server";
@@ -65,7 +65,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { userContext, apiKeyContext } from "../test-context";
 import { createOsAppRuntimeRouter } from "./os-app-runtime";
 import { hydrateOutputRevision } from "../../services/os-output-revision-body-store";
-import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import { splitOsGadgetCodeRow } from "@tedix/db/queries/os-workspaces/gadget-code";
 
 /** Store an app revision's files the way the product does: a shared blob and a pointer row. */

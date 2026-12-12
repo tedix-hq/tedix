@@ -2,7 +2,7 @@ import type { ComputersSection } from "@tedix/api-contract/schemas/os-session-ap
 import {
 	type OsSidebarPage,
 	OsSidebarPageSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-gadgets";
 import type { ComponentProps } from "react";
 import { ConfiguredApp } from "@/components/configured-app";
 import { Page } from "@/components/kumo/page";

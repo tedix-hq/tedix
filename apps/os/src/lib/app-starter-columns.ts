@@ -3,10 +3,8 @@ import {
 	CatalogSurfaceConfigSchema,
 	type CatalogSurfaceConfig,
 } from "@tedix/api-contract/schemas/os-catalog-surface";
-import type {
-	OsGadgetManifest,
-	OsOutputContent,
-} from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { ProjectedSheetRow } from "@tedix/api-contract/utils/catalog-surface";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";

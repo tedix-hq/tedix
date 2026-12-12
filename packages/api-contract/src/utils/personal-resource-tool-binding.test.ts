@@ -3,7 +3,7 @@ import {
 	personalResourceScopesCover,
 	constrainPersonalResourceToolArguments as constrain,
 } from "./personal-resource-tool-binding";
-import type { OsDerivedAccessEnvelope } from "../schemas/os-workspaces";
+import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-collaboration";
 const source = {
 	workspaceResourceId: "10000000-0000-4000-8000-000000000001",
 	workspaceId: "10000000-0000-4000-8000-000000000001",

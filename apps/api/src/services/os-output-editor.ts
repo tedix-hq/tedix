@@ -13,7 +13,7 @@ import {
 	SLIDES_BLUEPRINT_VERSION,
 } from "@tedix/api-contract/assets/office-editor-versions";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import { appRuntimeCodeLength } from "@tedix/api-contract/utils/app-runtime";
 import {
 	createOsGadgetRevision,

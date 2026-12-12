@@ -18,7 +18,7 @@ import { Button } from "@/components/kumo/button";
 import { CodeBlock, CodeInline } from "@/components/kumo/code";
 import { Link } from "@/components/kumo/link";
 import type { FileRoutesByFullPath } from "@/routeTree.gen";
-import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	Table,
 	TableBody,

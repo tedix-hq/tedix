@@ -11,11 +11,9 @@ import {
 	type AppRuntimeFiles,
 	type AppRuntimeRole,
 } from "@tedix/api-contract/schemas/os-app-runtime";
-import type {
-	OsGadgetManifest,
-	OsOutputContent,
-	OsWorkspaceResource,
-} from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { appRuntimePermission } from "@tedix/api-contract/utils/app-runtime";
 import { isLoopbackHostname } from "@tedix/auth/local-demo";
 import { OS_OUTPUT_CONTENT_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
@@ -29,7 +27,7 @@ import {
 	OsOutputContentInputSchema,
 	OsOutputExportFormatSchema,
 	type OsOutputExportFormat,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import {
 	OsOutputContentPatchSchema,
 	type OsOutputContentPatch,

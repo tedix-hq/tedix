@@ -3,8 +3,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
 	OsAppDraftContentSchema,
 	type OsAppDraftContent,
-	type OsCollaborationProposal,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprints";
+import { type OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
 import { hasAppConflictMarkers } from "@tedix/api-contract/utils/app-draft-merge";
 import { CanvasCodeEditor } from "@/components/canvas-editor";
 import { Button } from "@/components/kumo/button";

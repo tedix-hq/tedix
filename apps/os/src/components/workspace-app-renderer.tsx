@@ -33,7 +33,7 @@ import {
 	AgentScorecardConfigSchema,
 	ComputersConfigSchema,
 } from "@tedix/api-contract/schemas/os-session-apps";
-import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	SCHEDULES_APP_ENTRY,
 	SchedulesAppConfigSchema,
@@ -41,7 +41,7 @@ import {
 import {
 	PERSONAL_READ_CONSENT_ENTRY,
 	PersonalReadConsentConfigSchema,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	DECISION_DECK_ENTRY,
 	DecisionDeckConfigSchema,

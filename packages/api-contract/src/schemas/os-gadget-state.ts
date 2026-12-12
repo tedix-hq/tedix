@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { OsDerivedAccessEnvelopeSchema } from "./os-workspaces";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 
 /** Explicit capabilities a pinned Gadget revision must declare for durable state. */
 export const GADGET_STATE_READ = "os.gadget.state.read";

@@ -1,4 +1,4 @@
-import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-content";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import {
 	columnLabel,
@@ -7,7 +7,7 @@ import {
 } from "../lib/sheet-grid";
 import { sortFilter } from "../lib/workbook-structure";
 import type { Bounds } from "../lib/sheet-grid";
-import type { OsWorkbook } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsWorkbook } from "@tedix/api-contract/schemas/os-output-content";
 import type { SheetState } from "./sheet-client";
 
 /** Most values one column's filter can choose. */

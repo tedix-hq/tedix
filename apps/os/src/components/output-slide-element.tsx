@@ -3,7 +3,7 @@ import type {
 	OsPresentationElement,
 	OsPresentationLogo,
 	OsPresentationTheme,
-} from "@tedix/api-contract/schemas/os-workspaces";
+} from "@tedix/api-contract/schemas/os-output-content";
 import { useEffect } from "react";
 import { ensureSlideFontLoaded } from "@/lib/slide-fonts";
 import {

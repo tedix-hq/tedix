@@ -8,11 +8,9 @@ import { requireSavableText } from "../lib/savable-text";
  */
 import { ORPCError } from "@orpc/server";
 import type { OsOutputContentPatch } from "@tedix/api-contract/schemas/os-output-patch";
-import type {
-	OsCreatedByKind,
-	OsOutputContent,
-} from "@tedix/api-contract/schemas/os-workspaces";
-import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsCreatedByKind } from "@tedix/api-contract/schemas/os-collaboration";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { blocksFromRichText } from "@tedix/api-contract/utils/os-document";
 import { continuesOutputAutosaveBurst } from "@tedix/api-contract/utils/os-output-autosave";
 import { OS_OUTPUT_AUTOSAVE_NOTE } from "@tedix/api-contract/utils/os-output-limits";
