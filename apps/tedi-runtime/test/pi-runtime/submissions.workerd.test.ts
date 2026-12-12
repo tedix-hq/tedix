@@ -870,10 +870,17 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 		};
 		let modelCalls = 0;
 		parent.summarizeAdmittedCompaction = async (
-			..._args: [unknown, unknown, string, unknown, string, () => void]
+			..._args: [
+				unknown,
+				unknown,
+				string,
+				unknown,
+				string,
+				{ onDispatchReady(): void },
+			]
 		) => {
 			modelCalls++;
-			_args[5]();
+			_args[5].onDispatchReady();
 			throw new Error("provider receipt unknown");
 		};
 		await expect(

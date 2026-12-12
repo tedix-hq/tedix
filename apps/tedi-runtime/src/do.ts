@@ -5016,7 +5016,7 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		sessionKey: string,
 		options: { modelRef: string | null; deployment: string | null },
 		operationId: string,
-		onDispatchReady?: () => void,
+		observer?: Parameters<typeof runtimeMemory.summarizeAdmittedCompaction>[5],
 	) {
 		return runtimeMemory.summarizeAdmittedCompaction.call(
 			this.memoryHost(),
@@ -5025,7 +5025,7 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			sessionKey,
 			options,
 			operationId,
-			onDispatchReady,
+			observer,
 		);
 	}
 	private async runCompaction(

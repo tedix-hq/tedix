@@ -76,6 +76,7 @@ import {
 	onDailyLogFlush,
 } from "./runtime-memory-effects";
 import {
+	type CompactionSummaryObserver,
 	onCompactSession,
 	prepareCompaction,
 	summarizeAdmittedCompaction,
@@ -284,7 +285,7 @@ export interface RuntimeMemoryHost {
 		sessionKey: string,
 		options: { modelRef: string | null; deployment: string | null },
 		operationId: string,
-		onDispatchReady?: () => void,
+		observer?: CompactionSummaryObserver,
 	): Promise<string | null>;
 }
 

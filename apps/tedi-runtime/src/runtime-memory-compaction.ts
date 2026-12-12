@@ -6,6 +6,7 @@ import {
 } from "@tedix/tedi-session/session-repo";
 import { buildCompactionLedgerPayload } from "./compaction-ledger";
 import { sanitizeTurnKey } from "./ledger-mirror";
+import { observerCompletion } from "./observer-llm";
 import { summarizeContextEntries } from "./pi-compaction";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import type { RuntimeMemoryHost } from "./runtime-memory";
@@ -96,6 +97,12 @@ export async function prepareCompaction(
  * Returns the {@link CompactionResult} (or null) so the FORCE route can echo it
  * back to the operator as proof.
  */
+export type CompactionSummaryObserver = {
+	onDispatchReady?: () => void;
+	/** The summarizer returns null on any failure; this names the cause. */
+	onFailure?: (error: unknown) => void;
+};
+
 export async function summarizeAdmittedCompaction(
 	this: RuntimeMemoryHost,
 	entries: Parameters<typeof summarizeContextEntries>[1],
@@ -103,7 +110,7 @@ export async function summarizeAdmittedCompaction(
 	sessionKey: string,
 	options: { modelRef: string | null; deployment: string | null },
 	operationId: string,
-	onDispatchReady?: () => void,
+	observer?: CompactionSummaryObserver,
 ) {
 	return summarizeContextEntries(
 		this.env,
@@ -117,8 +124,16 @@ export async function summarizeAdmittedCompaction(
 			beforeDispatch: this.observerBeforeDispatch(
 				operationId,
 				operationId,
-				onDispatchReady,
+				observer?.onDispatchReady,
 			),
+		},
+		async (call) => {
+			try {
+				return await observerCompletion(call);
+			} catch (error) {
+				observer?.onFailure?.(error);
+				throw error;
+			}
 		},
 	);
 }
@@ -220,8 +235,13 @@ export async function runCompaction(
 				sessionKey,
 				original.input.options,
 				operationId,
-				() => {
-					dispatchReady = true;
+				{
+					onDispatchReady: () => {
+						dispatchReady = true;
+					},
+					onFailure: (error) => {
+						summarizerFailure = error;
+					},
 				},
 			).catch((error: unknown) => {
 				summarizerFailure = error;
