@@ -1,0 +1,252 @@
+import {
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	type SetStateAction,
+	type Dispatch,
+	type RefObject,
+} from "react";
+import {
+	CanvasWorkpieceViewMenu,
+	canvasWorkpieceModeOptions,
+} from "@/components/canvas-workpiece-tabs";
+import { SegmentedControl } from "@/components/kumo/segmented-control";
+import {
+	canvasDocsSearchValue,
+	canvasDocKey,
+	type CanvasWorkpieceSelection,
+	type CanvasSearch,
+	type CanvasWorkpieceMode,
+} from "@/lib/canvas-search";
+import { outputDetailQueryOptions } from "@/lib/os-query-options";
+import {
+	attachOutputEditor,
+	outputEditorKind,
+} from "@/lib/output-editor-attach";
+import type { QueryClient } from "@tanstack/react-query";
+import type { useCanvasWorkspaceData } from "./use-canvas-workspace-data";
+
+export function useCanvasWorkpieceEditor({
+	queryClient,
+	canvasSearch,
+	selectedDoc,
+	setSelectedDoc,
+	openedDocs,
+	phone,
+	workpieceMode,
+	mountedRef,
+	openedDocsRef,
+	writeCanvasSearch,
+	updateOpenedDocs,
+	workspaceId,
+	operationalContext,
+	canAttachEditor,
+	outputs,
+	mediaFiles,
+	outputEditors,
+	outputEditorsReady,
+	selectedIsRuntimeApp,
+	selectedDraftCount,
+	selectedAppDataVisible,
+	selectedMediaKind,
+	selectedOutputKind,
+	selectWorkpieceMode,
+}: {
+	queryClient: QueryClient;
+	canvasSearch: CanvasSearch;
+	selectedDoc: CanvasWorkpieceSelection | null;
+	setSelectedDoc: Dispatch<SetStateAction<CanvasWorkpieceSelection | null>>;
+	openedDocs: CanvasWorkpieceSelection[];
+	phone: boolean;
+	workpieceMode: CanvasWorkpieceMode;
+	mountedRef: RefObject<boolean>;
+	openedDocsRef: RefObject<CanvasWorkpieceSelection[]>;
+	writeCanvasSearch: (next: CanvasSearch, replace?: boolean) => void;
+	updateOpenedDocs: (
+		update: (current: CanvasWorkpieceSelection[]) => CanvasWorkpieceSelection[],
+	) => void;
+	workspaceId: string | null;
+	operationalContext: ReturnType<
+		typeof useCanvasWorkspaceData
+	>["operationalContext"];
+	canAttachEditor: boolean;
+	outputs: ReturnType<typeof useCanvasWorkspaceData>["outputs"];
+	mediaFiles: Map<string, "audio" | "video" | "image" | "pdf">;
+	outputEditors: Map<string, string>;
+	outputEditorsReady: boolean;
+	selectedIsRuntimeApp: boolean;
+	selectedDraftCount: number;
+	selectedAppDataVisible: boolean;
+	selectedMediaKind: "audio" | "video" | "image" | "pdf" | undefined;
+	selectedOutputKind:
+		| "video"
+		| "document"
+		| "presentation"
+		| "sheet"
+		| null
+		| undefined;
+	selectWorkpieceMode: (mode: CanvasWorkpieceMode) => void;
+}) {
+	const [readOnlyOutputs, setReadOnlyOutputs] = useState<ReadonlySet<string>>(
+		() => new Set(),
+	);
+	const attachingOutputsRef = useRef(new Set<string>());
+	/*
+	 * A file with no editor app yet opens straight in its editor for someone
+	 * who may attach one: the editor is attached first and takes the file's
+	 * tab. Everyone else, and a file whose editor could not be attached, gets
+	 * the read-only view.
+	 */
+	const opensInEditor =
+		selectedDoc?.type === "output" &&
+		!readOnlyOutputs.has(selectedDoc.id) &&
+		!mediaFiles.has(selectedDoc.id) &&
+		(operationalContext.isPending || canAttachEditor);
+	const attachOutputId =
+		opensInEditor &&
+		canAttachEditor &&
+		outputEditorsReady &&
+		!outputEditors.has(selectedDoc.id)
+			? selectedDoc.id
+			: null;
+	useEffect(() => {
+		const attaching = attachingOutputsRef.current;
+		if (!workspaceId || !attachOutputId || attaching.has(attachOutputId))
+			return;
+		const outputId = attachOutputId;
+		attaching.add(outputId);
+		void (async () => {
+			const kind = outputEditorKind(
+				await queryClient.fetchQuery(outputDetailQueryOptions(outputId)),
+			);
+			if (!kind) throw new Error("This file has no editor.");
+			const gadgetId = await attachOutputEditor(
+				queryClient,
+				workspaceId,
+				outputId,
+				kind,
+			);
+			const outputKey = canvasDocKey({ type: "output", id: outputId });
+			const editor: CanvasWorkpieceSelection = { type: "gadget", id: gadgetId };
+			const tabs = openedDocsRef.current
+				.map((doc) => (canvasDocKey(doc) === outputKey ? editor : doc))
+				.filter(
+					(doc, at, all) =>
+						all.findIndex(
+							(other) => canvasDocKey(other) === canvasDocKey(doc),
+						) === at,
+				);
+			// The person closed the file or left while its editor was attached.
+			if (
+				!mountedRef.current ||
+				!tabs.some((doc) => canvasDocKey(doc) === canvasDocKey(editor))
+			)
+				return;
+			updateOpenedDocs(() => tabs);
+			setSelectedDoc((current) =>
+				current && canvasDocKey(current) === outputKey ? editor : current,
+			);
+			if (canvasSearch.workpiece === outputKey)
+				writeCanvasSearch(
+					{
+						...canvasSearch,
+						workpiece: canvasDocKey(editor),
+						workpieces: canvasDocsSearchValue(tabs),
+					},
+					true,
+				);
+		})()
+			.catch(() => {
+				setReadOnlyOutputs((current) => new Set(current).add(outputId));
+			})
+			.finally(() => {
+				attaching.delete(outputId);
+			});
+		// One attach per file: later renders must not restart it.
+	}, [attachOutputId, workspaceId]);
+
+	/* The file a selected app edits, when it is a Doc, Sheet or Slides editor. */
+	const selectedEditedOutputId = useMemo(() => {
+		if (selectedDoc?.type !== "gadget") return null;
+		for (const [outputId, gadgetId] of outputEditors)
+			if (gadgetId === selectedDoc.id) return outputId;
+		return null;
+	}, [outputEditors, selectedDoc]);
+	const selectedShareItem = selectedEditedOutputId
+		? { type: "output" as const, id: selectedEditedOutputId }
+		: selectedDoc && selectedDoc.type !== "repository"
+			? {
+					type: selectedDoc.type,
+					id: selectedDoc.id,
+					onOpenReview: () => selectWorkpieceMode("activity"),
+				}
+			: undefined;
+	const selectedFileEditorKind = useMemo(() => {
+		if (selectedDoc?.type !== "gadget") return null;
+		for (const [outputId, gadgetId] of outputEditors) {
+			if (gadgetId !== selectedDoc.id) continue;
+			return (
+				outputs.data?.items.find((output) => output.id === outputId)?.kind ??
+				null
+			);
+		}
+		return null;
+	}, [outputEditors, outputs.data?.items, selectedDoc]);
+	const showSelectedAppData = selectedAppDataVisible && !selectedFileEditorKind;
+	/* A file editor has no History; an old link to it shows the editor. A link
+	   to Data shows the app to someone who cannot see its data. */
+	const shownWorkpieceMode =
+		(workpieceMode === "history" && selectedFileEditorKind) ||
+		(workpieceMode === "data" && !showSelectedAppData) ||
+		(workpieceMode === "operations" && !selectedIsRuntimeApp)
+			? "workpiece"
+			: workpieceMode;
+	const fileEditorIds = new Set(outputEditors.values());
+	// Use a stable DOM order even when the user reorders the tab strip:
+	// a normal DOM move would reload the editor's iframe.
+	const gadgetTabs = openedDocs
+		.filter((doc) => doc.type === "gadget")
+		.sort((a, b) => a.id.localeCompare(b.id));
+	const workpieceViewOptions = selectedDoc
+		? canvasWorkpieceModeOptions(
+				selectedDoc,
+				selectedMediaKind ?? selectedOutputKind,
+				selectedDraftCount,
+				workpieceMode,
+				selectedFileEditorKind,
+				showSelectedAppData,
+				selectedIsRuntimeApp,
+			)
+		: [];
+	// A phone has room for one row above the open item, so the view tabs fold
+	// into a menu on that row.
+	const workpieceViewControls = !selectedDoc ? null : phone ? (
+		<CanvasWorkpieceViewMenu
+			draftCount={selectedDraftCount}
+			onValueChange={selectWorkpieceMode}
+			options={workpieceViewOptions}
+			value={shownWorkpieceMode}
+		/>
+	) : (
+		<SegmentedControl
+			ariaLabel="Active workpiece view"
+			className="canvas-workpiece-mode-switcher"
+			compact
+			onValueChange={selectWorkpieceMode}
+			options={workpieceViewOptions}
+			value={shownWorkpieceMode}
+		/>
+	);
+
+	return {
+		opensInEditor,
+		selectedEditedOutputId,
+		selectedShareItem,
+		selectedFileEditorKind,
+		shownWorkpieceMode,
+		fileEditorIds,
+		gadgetTabs,
+		workpieceViewControls,
+	};
+}
