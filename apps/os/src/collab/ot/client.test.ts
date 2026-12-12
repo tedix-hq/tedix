@@ -9,11 +9,11 @@ import {
 	transformCodeChange,
 } from "./code-change";
 import {
-	CAPACITY_MESSAGE,
 	type OtAuthorityStorage,
 	OtAuthority,
 	type CodeChangeSubmitResult,
 } from "./authority";
+import { CAPACITY_MESSAGE } from "./ot-synchronous-ops";
 import type { CodeChangeRow, CodeChangeSubmission } from "./wire";
 import {
 	OtClient,

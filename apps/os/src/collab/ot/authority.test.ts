@@ -10,17 +10,19 @@ import {
 	transformCodeChange,
 } from "./code-change";
 import {
-	adoptCanonicalSynchronously,
 	type CanonicalStamp,
-	MATERIALIZE_THRESHOLD_ROWS,
 	type OtAuthorityDeps,
 	type OtAuthorityStorage,
 	type OtPrefetch,
 	type OtStreamState,
 	OtAuthority,
 	type PreparedAdoption,
-	RETIRED_ROW_TTL_MS,
 } from "./authority";
+import {
+	adoptCanonicalSynchronously,
+	MATERIALIZE_THRESHOLD_ROWS,
+	RETIRED_ROW_TTL_MS,
+} from "./ot-synchronous-ops";
 import {
 	type CodeChangeRow,
 	type CodeChangeSubmission,

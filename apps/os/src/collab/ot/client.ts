@@ -77,7 +77,7 @@ export interface RemoteFileEvent {
  * It is not actionable by the user, and the message must not pretend otherwise. The only action a
  * document surface offers is Commit, and a client with an unacknowledged submission -- which is
  * exactly what this state describes -- has no stream position to commit from, so the surface has
- * already disabled it. `CAPACITY_MESSAGE` in `./authority` therefore says what this really is: a
+ * already disabled it. `CAPACITY_MESSAGE` in `./ot-synchronous-ops` therefore says what this really is: a
  * server-side fault that holds the edits and clears itself. Local edits are not discarded: they are
  * valid and merely unacceptable for now, so the client keeps retrying and clears the state the
  * moment one is accepted.
