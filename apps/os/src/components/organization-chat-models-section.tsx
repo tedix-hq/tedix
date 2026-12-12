@@ -5,6 +5,7 @@ import {
 	type OrganizationChatModelPreferences,
 } from "@tedix/api-contract/schemas/model-catalog-preferences";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
+import { isModelsDevRetired } from "@tedix/api-contract/utils/models-dev";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";
@@ -27,7 +28,11 @@ import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { modelCatalogQueryOptions, osQueryKeys } from "@/lib/os-query-options";
+import {
+	modelCatalogQueryOptions,
+	osQuery,
+	osQueryKeys,
+} from "@/lib/os-query-options";
 
 const PLATFORM_DEFAULT = "__platform_default__";
 
@@ -153,7 +158,18 @@ function ChatModelsEditor({
 			),
 	);
 	const [chosenDefault, setChosenDefault] = useState<string | null>(defaultRef);
+	const modelsDev = useQuery({
+		...osQuery.modelCatalog.listProviderModels.queryOptions({ input: {} }),
+		staleTime: 5 * 60_000,
+	});
 	const byRef = new Map(models.map((model) => [model.ref, model]));
+	const retired = (model: ModelCatalogModel | undefined) =>
+		!!model &&
+		isModelsDevRetired(
+			modelsDev.data?.models ?? [],
+			model.provider,
+			model.modelId,
+		);
 	const ordered = order.flatMap((ref) => byRef.get(ref) ?? []);
 	const providers = [...new Set(ordered.map((model) => model.provider))];
 
@@ -225,6 +241,15 @@ function ChatModelsEditor({
 				<Text role="label" tone="secondary">
 					New chats start on this model unless the person picks another.
 				</Text>
+				{chosenDefault && retired(byRef.get(chosenDefault)) && (
+					<Alert variant="destructive" role="status">
+						<AlertDescription>
+							models.dev no longer lists {defaultLabel}, so its vendor may have
+							retired it. New chats on it may fail. Choose another default
+							model.
+						</AlertDescription>
+					</Alert>
+				)}
 			</div>
 			{providers.map((provider) => (
 				<div key={provider} className="grid min-w-0 gap-2">
@@ -261,7 +286,10 @@ function ChatModelsEditor({
 											}
 										/>
 										<div className="grid min-w-0 flex-1">
-											<Text role="body">{model.label}</Text>
+											<Text role="body">
+												{model.label}
+												{retired(model) && " (Retired?)"}
+											</Text>
 											{!model.allowed && model.deniedBy && (
 												<Text role="label" tone="secondary">
 													Not available now: {model.deniedBy.detail}

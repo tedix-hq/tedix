@@ -22,6 +22,7 @@ import {
 import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
 import {
 	formatContextTokens,
+	isModelsDevRetired,
 	modelsDevProviderFor,
 } from "@tedix/api-contract/utils/models-dev";
 import {
@@ -1967,6 +1968,7 @@ function ModelsTab({
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const [newModel, setNewModel] = useState("");
 	const catalogById = new Map(catalog.map((m) => [m.modelId, m]));
+	const catalogProvider = catalog[0]?.provider ?? "";
 	const reported = new Set(live?.liveModels.map((m) => m.id) ?? []);
 	// Models the policy lists, then models runners report, then the rest of the
 	// models.dev list. A model a gateway reports that none of them know still gets a row.
@@ -2161,6 +2163,10 @@ function ModelsTab({
 								providerName={provider.name}
 								slug={slug}
 								info={catalogById.get(slug)}
+								retired={
+									slug in provider.models &&
+									isModelsDevRetired(catalog, catalogProvider, slug)
+								}
 								model={provider.models[slug] ?? {}}
 								reported={reported.has(slug)}
 								selected={selected.has(slug)}
@@ -2221,6 +2227,7 @@ function ModelRow({
 	providerName,
 	slug,
 	info,
+	retired,
 	model,
 	reported,
 	selected,
@@ -2234,6 +2241,8 @@ function ModelRow({
 	slug: string;
 	/** What models.dev lists for this model, when it lists it. */
 	info: ModelsDevModel | undefined;
+	/** models.dev lists this vendor's models but no longer this one. */
+	retired?: boolean;
 	model: { goodAt?: string; hidden?: boolean };
 	reported: boolean;
 	selected: boolean;
@@ -2270,6 +2279,13 @@ function ModelRow({
 						<Badge variant="outline">
 							Effort ({info.reasoningEfforts.join(", ")})
 						</Badge>
+					)}
+					{retired && (
+						<WithTooltip label="models.dev no longer lists this model, so its vendor may have retired it. Calls to it may fail.">
+							<span className="inline-flex cursor-default">
+								<Badge variant="warning">Retired?</Badge>
+							</span>
+						</WithTooltip>
 					)}
 					{model.goodAt && (
 						<WithTooltip label={`Good at: ${model.goodAt}`}>

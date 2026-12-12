@@ -65,6 +65,27 @@ export function modelsDevProviderForOrigin(
 	return null;
 }
 
+/**
+ * True when models.dev lists models for this provider but no longer lists this
+ * one, so a vendor may have retired it. False while the catalog has no models
+ * for the provider (not synced yet), so an empty sync never flags everything.
+ */
+export function isModelsDevRetired(
+	catalog: readonly Pick<ModelsDevModel, "provider" | "modelId">[],
+	provider: string,
+	modelId: string,
+): boolean {
+	const source = NAME_TO_MODELS_DEV[provider];
+	if (!source) return false;
+	const listed = catalog.filter((model) => model.provider === source);
+	if (listed.length === 0) return false;
+	const ids = new Set([modelId, modelId.replace(BEDROCK_REGION_PREFIX, "")]);
+	return !listed.some((model) => ids.has(model.modelId));
+}
+
+/** Regional inference-profile prefixes Bedrock puts before a model id ("us.anthropic..."). */
+const BEDROCK_REGION_PREFIX = /^(?:us|eu|apac|global|us-gov|jp|au)\./;
+
 /** "200K context" / "1M context". */
 export function formatContextTokens(tokens: number | null): string | null {
 	if (!tokens) return null;
