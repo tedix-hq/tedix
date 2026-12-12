@@ -56,12 +56,6 @@ export function workstationOperationLockDir(): string {
 	return `${WORKSTATION_OPERATION_LOCKS_DIR}/non-idempotent`;
 }
 
-export function workstationOperationLockOwner(
-	kind: WorkstationOperationLock,
-): string {
-	return `edge-${kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
 export function workstationOperationLockAcquireInvocation(
 	kind: WorkstationOperationLock,
 	ownerExpression: string,

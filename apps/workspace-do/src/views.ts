@@ -11,13 +11,6 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 export const MAX_VIEWS_PER_TURN = 3;
 export const MAX_VIEW_BYTES = 64 * 1024;
 
-export interface ViewInput {
-	title: string;
-	summary?: string;
-	data: Record<string, unknown> | Array<Record<string, unknown>>;
-	layoutSpec?: Record<string, unknown>;
-}
-
 export interface ShownView {
 	viewId: string;
 	appSlug: string;

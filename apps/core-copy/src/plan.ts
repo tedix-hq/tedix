@@ -1,4 +1,3 @@
-import type { CopyState } from "../../../scripts/db/core-copy.ts";
 import {
 	CORE_COPY_PLAN,
 	CORE_COPY_SKIPPED,
@@ -18,5 +17,3 @@ export function coreCopyPlan(): CoreCopyTable[] {
 export function planTable(name: string): CoreCopyTable | undefined {
 	return CORE_COPY_PLAN.find((entry) => entry.table === name);
 }
-
-export type { CopyState };

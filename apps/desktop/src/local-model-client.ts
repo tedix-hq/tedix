@@ -16,15 +16,6 @@ export type LocalModelRequest = LocalModelServer & {
 	messages: LocalModelMessage[];
 };
 
-export interface LocalModelChatApi {
-	preferences(): Promise<LocalModelPreferences>;
-	savePreferences(preferences: LocalModelPreferences): Promise<void>;
-	models(server: LocalModelServer): Promise<string[]>;
-	reply(request: LocalModelRequest): Promise<string>;
-	stop(): Promise<void>;
-	onText(listener: (text: string) => void): void;
-}
-
 type LocalFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export function validModelPort(value: unknown): value is number {

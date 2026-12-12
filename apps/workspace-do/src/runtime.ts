@@ -1,11 +1,3 @@
-export interface WorkspaceEvent {
-	seq: number;
-	turnId: string;
-	at: string;
-	type: string;
-	data: Record<string, unknown>;
-}
-
 export interface WorkspaceEventInput {
 	turnId: string;
 	type: string;

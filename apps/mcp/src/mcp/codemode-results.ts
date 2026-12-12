@@ -34,25 +34,8 @@ export const CONNECTED_CREDENTIAL_META_KEY = "com.tedix/credential";
 export const CODE_MODE_RECEIPT_META_KEY = "com.tedix/receipt";
 
 /**
- * Bound the model-facing `code` result without silent type degradation. An
- * oversized structured result becomes a `__tedix_truncated` envelope (see
- * `@tedix/tedi-codemode-core/bounded-result`) instead of a bare clipped JSON
- * string that downstream parsers mistake for an empty/real string. Within
- * budget the value passes through byte-identical. Exported for tests.
- */
-export function shapeCodeModeResultForModel(
-	result: unknown,
-	options?: CodeModeTruncationOptions,
-): unknown {
-	return shapeBoundedCodeModeResult(
-		serializeCodeModeResult(result, true),
-		options,
-	);
-}
-
-/**
- * Like {@link shapeCodeModeResultForModel}, but an over-budget result is kept
- * whole in `store` and replaced by a `__tedix_result_handle` envelope the
+ * Keep an over-budget model-facing result whole in `store` and replace it
+ * with a `__tedix_result_handle` envelope the
  * caller pages through `discover.read_result`. Falls back to the truncation
  * envelope when there is no store or the write fails, so nothing new can make
  * a `code` call error. Within budget the value passes through untouched.

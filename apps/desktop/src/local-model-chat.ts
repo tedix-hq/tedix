@@ -1,17 +1,10 @@
 import {
 	localModelProviders,
-	type LocalModelChatApi,
 	type LocalModelMessage,
 	type LocalModelPreferences,
 	type LocalModelProvider,
 	type LocalModelServer,
 } from "./local-model-client";
-
-declare global {
-	interface Window {
-		localModelChat: LocalModelChatApi;
-	}
-}
 
 const api = window.localModelChat;
 const model = document.querySelector<HTMLSelectElement>("#model")!;
