@@ -4,11 +4,7 @@ import type {
 	OsWorkbookCell,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-workspaces";
-import {
-	Parser,
-	SUPPORTED_FORMULAS,
-	type FormulaCoordinate,
-} from "hot-formula-parser";
+import { Parser, type FormulaCoordinate } from "hot-formula-parser";
 
 import { osSpreadsheetLocale } from "./format";
 import {
@@ -17,22 +13,10 @@ import {
 	type WorkbookNumberContext,
 } from "@tedix/api-contract/utils/workbook-number-format";
 import {
-	WORKBOOK_CUSTOM_FUNCTIONS,
-	WORKBOOK_LAZY_FUNCTIONS,
 	registerWorkbookFunctions,
 	parseWorkbookExpression,
 } from "./workbook-custom-functions";
 import { refreshOsWorkbookPivots } from "@tedix/api-contract/utils/os-workbook-pivot";
-
-const WORKBOOK_SUPPORTED_FORMULAS = [
-	...new Set([
-		...SUPPORTED_FORMULAS,
-		...Object.keys(WORKBOOK_CUSTOM_FUNCTIONS),
-		...WORKBOOK_LAZY_FUNCTIONS,
-	]),
-];
-export const WORKBOOK_FUNCTION_NAMES: readonly string[] =
-	WORKBOOK_SUPPORTED_FORMULAS;
 
 type FormulaValue = OsSheetCell | Error;
 

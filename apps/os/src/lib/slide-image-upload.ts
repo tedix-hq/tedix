@@ -1,8 +1,4 @@
 import {
-	PRESENTATION_HEIGHT,
-	PRESENTATION_WIDTH,
-} from "@tedix/api-contract/utils/os-output-content";
-import {
 	fileToStoredImage,
 	IMAGE_MAX_STILL_CHARS,
 	IMAGE_TOO_LARGE,
@@ -66,31 +62,4 @@ export async function fileToSlideImageSource(file: File): Promise<string> {
 			throw new Error(TOO_LARGE);
 		throw error;
 	}
-}
-
-/** The slide coordinates under a pointer, given the canvas's on-screen box. */
-export function slidePointFromClient(
-	clientX: number,
-	clientY: number,
-	rect: Pick<DOMRect, "left" | "top" | "width" | "height">,
-): { x: number; y: number } {
-	if (!rect.width || !rect.height)
-		return { x: PRESENTATION_WIDTH / 2, y: PRESENTATION_HEIGHT / 2 };
-	return {
-		x: ((clientX - rect.left) / rect.width) * PRESENTATION_WIDTH,
-		y: ((clientY - rect.top) / rect.height) * PRESENTATION_HEIGHT,
-	};
-}
-
-/** Top-left position that centers a box on a point while keeping it on the slide. */
-export function centeredSlidePosition(
-	center: { x: number; y: number },
-	size: { width: number; height: number },
-): { x: number; y: number } {
-	const clamp = (value: number, max: number) =>
-		Math.round(Math.max(0, Math.min(max, value)));
-	return {
-		x: clamp(center.x - size.width / 2, PRESENTATION_WIDTH - size.width),
-		y: clamp(center.y - size.height / 2, PRESENTATION_HEIGHT - size.height),
-	};
 }

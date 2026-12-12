@@ -331,21 +331,6 @@ export function deleteColumns(
 	return structure(workbook, sheetId, "column", at, count, true);
 }
 
-export function resizeRow(
-	workbook: OsWorkbook,
-	sheetId: string,
-	row: number,
-	height: number,
-): OsWorkbook {
-	return changeSheet(workbook, sheetId, (sheet) => ({
-		...sheet,
-		rowHeights: sheet.rows.map((_, i) =>
-			i === row
-				? Math.round(Math.max(20, Math.min(600, height)))
-				: (sheet.rowHeights?.[i] ?? DEFAULT_ROW_HEIGHT),
-		),
-	}));
-}
 export function resizeColumn(
 	workbook: OsWorkbook,
 	sheetId: string,

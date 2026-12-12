@@ -32,17 +32,11 @@ import { FontFamily, FontSize, TextStyle } from "@tiptap/extension-text-style";
 import {
 	DocumentFormatting,
 	moveDocumentBlock,
-	canMoveDocumentBlock,
 	applyDocumentStyle,
 	currentDocumentStyle,
 } from "../lib/document-formatting";
 
-export {
-	moveDocumentBlock,
-	canMoveDocumentBlock,
-	applyDocumentStyle,
-	currentDocumentStyle,
-};
+export { moveDocumentBlock, applyDocumentStyle, currentDocumentStyle };
 export { blocksFromRichText } from "@tedix/api-contract/utils/os-document";
 export type { Editor };
 

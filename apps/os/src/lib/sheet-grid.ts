@@ -1,15 +1,12 @@
 /**
  * Pure grid interaction rules for the workbook editor: A1 references, range
- * selection, data-edge jumps, clipboard tables and the presence encoding of a
- * cell selection. The component owns React state; everything here is a
- * function of its inputs so it can be tested without a DOM.
+ * selection, data-edge jumps, and clipboard tables.
  */
 import type {
 	OsWorkbookCell,
 	OsWorkbookCellFormat,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-workspaces";
-import type { CollabSelection } from "@/collab/presence";
 
 export interface Coordinate {
 	row: number;
@@ -50,15 +47,6 @@ export function selectedBounds(selection: Selection): Bounds {
 		columnStart: Math.min(selection.anchor.column, selection.focus.column),
 		columnEnd: Math.max(selection.anchor.column, selection.focus.column),
 	};
-}
-
-export function boundsContain(bounds: Bounds, row: number, column: number) {
-	return (
-		row >= bounds.rowStart &&
-		row <= bounds.rowEnd &&
-		column >= bounds.columnStart &&
-		column <= bounds.columnEnd
-	);
 }
 
 /** `B3` for one cell, `B3:D7` for a range. */
@@ -139,39 +127,6 @@ export function jumpToDataEdge(
 	}
 	while (inside(next) && !filled(next)) next = step(next);
 	return inside(next) ? next : clampCoordinate(next, rows, columns);
-}
-
-/**
- * Tab/Enter inside a multi-cell selection walks the selection, wrapping at its
- * edges, instead of collapsing it.
- */
-export function moveWithinSelection(
-	selection: Selection,
-	direction: 1 | -1,
-	axis: "row" | "column",
-): Selection {
-	const bounds = selectedBounds(selection);
-	let { row, column } = selection.focus;
-	if (axis === "column") {
-		column += direction;
-		if (column > bounds.columnEnd) {
-			column = bounds.columnStart;
-			row = row + 1 > bounds.rowEnd ? bounds.rowStart : row + 1;
-		} else if (column < bounds.columnStart) {
-			column = bounds.columnEnd;
-			row = row - 1 < bounds.rowStart ? bounds.rowEnd : row - 1;
-		}
-	} else {
-		row += direction;
-		if (row > bounds.rowEnd) {
-			row = bounds.rowStart;
-			column = column + 1 > bounds.columnEnd ? bounds.columnStart : column + 1;
-		} else if (row < bounds.rowStart) {
-			row = bounds.rowEnd;
-			column = column - 1 < bounds.columnStart ? bounds.columnEnd : column - 1;
-		}
-	}
-	return { anchor: selection.anchor, focus: { row, column } };
 }
 
 function displayText(cell: OsWorkbookCell | null | undefined): string {
@@ -281,39 +236,6 @@ export function parseClipboardTable(text: string): string[][] {
 	if (csv.length > 1 && width > 1 && csv.every((row) => row.length === width))
 		return csv;
 	return parseDelimited(normalized, "\t");
-}
-
-/**
- * A cell range rides the collab presence channel as a `CollabSelection` whose
- * path names the sheet and whose offsets encode row and column. Such a path
- * never matches a document file, so the OT layer leaves it unmapped.
- */
-const SHEET_PRESENCE_PREFIX = "sheet:";
-const PRESENCE_ROW_STRIDE = 1024;
-
-export function sheetSelectionToPresence(
-	sheetId: string,
-	selection: Selection,
-): CollabSelection {
-	const encode = (point: Coordinate) =>
-		point.row * PRESENCE_ROW_STRIDE + point.column;
-	return {
-		path: `${SHEET_PRESENCE_PREFIX}${sheetId}`,
-		anchor: encode(selection.anchor),
-		head: encode(selection.focus),
-	};
-}
-
-export function presenceToSheetSelection(
-	selection: CollabSelection | null,
-	sheetId: string,
-): Selection | null {
-	if (selection?.path !== `${SHEET_PRESENCE_PREFIX}${sheetId}`) return null;
-	const decode = (offset: number) => ({
-		row: Math.floor(offset / PRESENCE_ROW_STRIDE),
-		column: offset % PRESENCE_ROW_STRIDE,
-	});
-	return { anchor: decode(selection.anchor), focus: decode(selection.head) };
 }
 
 /** Function picker groups, filtered to what the formula engine evaluates. */
@@ -434,26 +356,6 @@ export function selectionStats(
 		min,
 		max,
 	};
-}
-
-/**
- * True when a stored sheet holds an input whose cached value was never
- * computed (an import, or a writer that skipped recalculation), so a view must
- * evaluate before it can show it.
- */
-export function hasUncomputedCells(
-	sheets: readonly Pick<OsWorkbookSheet, "rows">[],
-): boolean {
-	return sheets.some((sheet) =>
-		sheet.rows.some((row) =>
-			row.some(
-				(cell) =>
-					!!cell &&
-					cell.input !== "" &&
-					(cell.value === null || cell.value === undefined),
-			),
-		),
-	);
 }
 
 export interface ViewSort {
