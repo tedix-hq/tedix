@@ -9,8 +9,8 @@ import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kerne
 import {
 	decideAutonomousAction,
 	humanReservedActionClasses,
-	PLATFORM_DEFAULT_AUTONOMY,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/delegation-autonomy-policy";
+import { PLATFORM_DEFAULT_AUTONOMY } from "@tedix/api-contract/utils/kernel-write-approval";
 import { acceptedWorkRiskLevel } from "@tedix/db/queries/work-items/acceptance-labels";
 import {
 	type EarnedDelegationEnforcementMode,

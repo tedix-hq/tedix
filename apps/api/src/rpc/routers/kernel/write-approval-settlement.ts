@@ -11,10 +11,8 @@ import {
 	OsOutputSchema,
 	OsOutputRevisionSchema,
 } from "@tedix/api-contract/schemas/os-output-content";
-import {
-	type KernelWriteApprovalDecision,
-	runtimeApprovalAuditAction,
-} from "@tedix/api-contract/utils/approval-policy";
+import { type KernelWriteApprovalDecision } from "@tedix/api-contract/utils/kernel-write-approval";
+import { runtimeApprovalAuditAction } from "@tedix/api-contract/utils/runtime-approval-authority";
 import {
 	admitKernelAutoWrite,
 	type CreateApprovalRequestParams,

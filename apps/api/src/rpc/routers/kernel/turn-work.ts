@@ -38,7 +38,7 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
 	decideKernelWriteApproval,
 	type KernelWriteApprovalDecision,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/kernel-write-approval";
 import { readLatestRunAwaitingDelegationApproval } from "@tedix/db/queries/kernel-runtime-runs";
 import { createKernelTurnStageTimings } from "../../../kernel/turn-stage-timings";
 import {

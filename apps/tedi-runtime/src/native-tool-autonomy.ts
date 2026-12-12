@@ -9,7 +9,7 @@ import {
 	nativeToolActionContent,
 	nativeToolAutonomyRisk,
 	type DelegationAutonomyPolicy,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import type { ResolveTrustedRecipientSendOutput } from "@tedix/api-contract/schemas/tedi-email";
 import {
 	trustedRecipientEmailAction,

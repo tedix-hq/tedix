@@ -6,7 +6,7 @@ import type { BaseContext } from "../rpc/context";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-context";
 import { injectAgentMessage } from "@tedix/provisioning";
-import { resolveApprovalTtlHours } from "@tedix/api-contract/utils/approval-policy";
+import { resolveApprovalTtlHours } from "@tedix/api-contract/utils/kernel-write-approval";
 import type { TediRequeueDeps } from "./runtime-submission-bridge";
 import {
 	loadRuntimeSubmissionBridge,

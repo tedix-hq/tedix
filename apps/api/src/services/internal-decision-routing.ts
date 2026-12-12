@@ -2,7 +2,7 @@ import {
 	DecisionAutonomyActionSchema,
 	decideDecisionAutonomy,
 } from "@tedix/api-contract/utils/decision-autonomy";
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { readOrgDispatchPolicyLayer } from "../rpc/routers/kernel/tedi-capabilities";
 import type { VerifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
 import type { BaseContext } from "../rpc/orpc";

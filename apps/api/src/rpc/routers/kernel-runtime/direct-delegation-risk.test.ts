@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { decideAutonomousAction } from "@tedix/api-contract/utils/approval-policy";
+import { decideAutonomousAction } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { directDelegationRisk } from "./direct-delegation-risk";
 
 const policy = { version: 1, maxRisk: "medium" } as const;

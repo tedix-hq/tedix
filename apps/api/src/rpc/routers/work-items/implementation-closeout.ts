@@ -3,7 +3,7 @@ import {
 	RepositoryEventSchema,
 	RepositoryObserverConfigSchema,
 } from "@tedix/api-contract/schemas/repository-observer";
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { withoutNegatedClauses } from "@tedix/api-contract/utils/work-instructions";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { findWorkImplementationPushes } from "@tedix/db/queries/repository-observer";

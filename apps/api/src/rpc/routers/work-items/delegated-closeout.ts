@@ -21,7 +21,7 @@ import { readConfiguredRepositoryDelivery } from "../../../kernel/request-target
 import { guardedFetch } from "@tedix/ssrf-guard";
 import { createRouterClient } from "@orpc/server";
 import { DelegationCapabilityPlanSchema } from "@tedix/api-contract/schemas/kernel-runtime";
-import { decideAutonomousAction } from "@tedix/api-contract/utils/approval-policy";
+import { decideAutonomousAction } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import {
 	closeoutRequiresHuman,
 	delegatedCloseoutProjects,

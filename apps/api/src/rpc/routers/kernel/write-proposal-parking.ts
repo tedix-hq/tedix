@@ -13,7 +13,7 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
 	decideKernelWriteApproval,
 	resolveApprovalTtlHours,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/kernel-write-approval";
 import {
 	createApprovalRequestWithAudit,
 	getApprovalRequestById,

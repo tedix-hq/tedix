@@ -1,6 +1,6 @@
 // Runtime catalog: regenerate with bun scripts/mcp/generate-aggregate-tedi-catalog.ts.
 // Projecting the contracts here exhausted memory when imported after app aggregation.
-import { builtinToolPolicyMetadata } from "@tedix/api-contract/utils/approval-policy";
+import { builtinToolPolicyMetadata } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import type { ToolJsonSchema } from "@tedix/api-contract/schemas/tools";
 import {
 	type AggregateTediEntry,

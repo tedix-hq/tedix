@@ -3,7 +3,7 @@ import {
 	classifyDeckCard,
 	DecisionEnvelopeSchema,
 } from "../schemas/os-decision-deck";
-import { humanReservedActionClasses } from "./approval-policy";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 
 /** System follow-ups carry no authority from the decision they replace. */
 export function isFactsChangedReview(request: {

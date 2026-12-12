@@ -17,7 +17,7 @@
  * default later; this module holds only the engine.
  */
 import { calendarDay, factoryCardDeadline } from "./card-schedule";
-import { humanReservedActionClasses } from "./approval-policy";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 
 export type RuleRankTier = 1 | 2 | 3 | 4 | 5;
 

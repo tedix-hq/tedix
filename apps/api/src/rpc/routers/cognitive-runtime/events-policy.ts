@@ -56,7 +56,7 @@ import {
 	runEventKindToSubmissionOutcome,
 	settleTediSubmission,
 } from "../../../kernel/runtime-submission-bridge";
-import { runtimeApprovalReviewSemantics } from "@tedix/api-contract/utils/approval-policy";
+import { runtimeApprovalReviewSemantics } from "@tedix/api-contract/utils/runtime-approval-authority";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { findRuntimeEventRow } from "./event-reads";
 

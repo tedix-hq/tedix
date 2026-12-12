@@ -69,7 +69,7 @@ import {
 	readChildRunStatusesForRunRows,
 	readOptionalHomePlanFromRun,
 } from "../kernel/home-plan";
-import { resolveRuntimeApprovalTimeout } from "@tedix/api-contract/utils/approval-policy";
+import { resolveRuntimeApprovalTimeout } from "@tedix/api-contract/utils/runtime-approval-authority";
 import { summarizeChildRuntimeEvents } from "../kernel/child-run-events";
 import { toJsonRecord } from "@tedix/db/utils/json";
 

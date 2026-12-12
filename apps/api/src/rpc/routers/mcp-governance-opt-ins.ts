@@ -1,10 +1,12 @@
 import { createError, ErrorCodes } from "../orpc";
 import {
 	autoApprovalToolName,
+	PLATFORM_AUTO_APPROVAL_GROUPS,
+} from "@tedix/api-contract/utils/kernel-write-approval";
+import {
 	humanReservedActionClasses,
 	isPlatformCriticalActionType,
-	PLATFORM_AUTO_APPROVAL_GROUPS,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import {
 	AGENT_DELEGATION_ENTRY_VALUE,
 	findActionTypeOptIn,

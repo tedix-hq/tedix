@@ -3,9 +3,11 @@ import {
 	humanReservedActionClasses,
 	builtinToolPolicyMetadata,
 	isWorkItemPurposeRepairCall,
+} from "@tedix/api-contract/utils/delegation-autonomy-policy";
+import {
 	platformAutonomousOperation,
 	type KernelWriteRiskTier,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/kernel-write-approval";
 import {
 	declaredAutoApproval,
 	wireDeclaredToolClass,

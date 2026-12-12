@@ -4,7 +4,7 @@ import {
 	DecisionEnvelopeSchema,
 	type DeckRoutingPolicy,
 } from "../schemas/os-decision-deck";
-import { humanReservedActionClasses } from "./approval-policy";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { credentialCard } from "./card-secrets";
 import { DEFAULT_DECISION_AUTONOMY } from "./decision-autonomy";
 

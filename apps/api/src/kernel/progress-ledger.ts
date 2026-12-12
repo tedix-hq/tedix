@@ -1,8 +1,8 @@
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import {
-	humanReservedActionClasses,
 	parseRuntimeApprovalTimestamp,
 	resolveRuntimeApprovalTimeout,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/runtime-approval-authority";
 import { isCapacityDeferredDelegation } from "./delegation-deferral";
 
 /**

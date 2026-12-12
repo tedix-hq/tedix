@@ -22,7 +22,7 @@ import {
 	decideAutonomousAction,
 	humanReservedActionClasses,
 	parseDelegationAutonomyPolicy,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/delegation-autonomy-policy";
 
 export function approvalHeldDelegationIntent(content: string): boolean {
 	// Prohibitions on waiting for or granting approval forbid self-approval;

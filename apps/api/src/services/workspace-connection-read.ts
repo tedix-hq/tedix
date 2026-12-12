@@ -9,7 +9,7 @@ import {
 import {
 	resolveRuntimeApprovalTimeout,
 	runtimeApprovalAuditAction,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/runtime-approval-authority";
 import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
 import {
 	getApprovalRequestById,

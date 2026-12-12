@@ -40,7 +40,7 @@ import {
 	runtimeApprovalAuditAction,
 	runtimeApprovalResolutionStatus,
 	runtimeApprovalResolvedPayload,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/runtime-approval-authority";
 import { parseCodemodeExecuteWritePayload } from "@tedix/api-contract/schemas/codemode-execute-write";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {

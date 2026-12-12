@@ -1,5 +1,5 @@
 import { gateDecisionMetadata } from "./gate-decision";
-import { reviewedConnectedEffect } from "@tedix/api-contract/utils/approval-policy";
+import { reviewedConnectedEffect } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import {
 	parseToolPolicyMetadata,
 	type ToolBlastRadius,

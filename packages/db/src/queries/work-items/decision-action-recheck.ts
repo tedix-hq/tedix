@@ -2,7 +2,7 @@ import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
 import { and, desc, eq, gt, or, sql } from "drizzle-orm";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import type { DbQueryClient } from "../../query-client";
 import {
 	workItemComments as d1WorkItemComments,

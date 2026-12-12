@@ -11,7 +11,7 @@
  */
 
 import { WorkStewardshipPolicySchema } from "@tedix/api-contract/schemas/work-stewardship";
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { type DbClient } from "@tedix/db/client";
 import {

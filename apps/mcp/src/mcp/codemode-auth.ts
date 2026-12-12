@@ -1,6 +1,6 @@
 import { gateDecisionMetadata } from "./gate-decision";
 import { gatewayAuthError } from "../gateway-auth-error";
-import { reviewedConnectedEffect } from "@tedix/api-contract/utils/approval-policy";
+import { reviewedConnectedEffect } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { connectedProviderId } from "@tedix/mcp-shared/auth/tool-scopes";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";

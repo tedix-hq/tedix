@@ -22,7 +22,7 @@ import {
 import { listActiveKernelApprovalMirrors } from "@tedix/db/queries/kernel-approval-mirrors";
 import { readChildRunStatusesForRunRows } from "../kernel/home-plan";
 import { authed, readOrgGovernancePolicy } from "./policy-normalization";
-import { resolveApprovalTtlHours } from "@tedix/api-contract/utils/approval-policy";
+import { resolveApprovalTtlHours } from "@tedix/api-contract/utils/kernel-write-approval";
 import { homeDelegationApprovalExpiresAt } from "../../../kernel/progress-ledger";
 import { emptyKernelRunSet } from "./run-reads-streams";
 import { withDelegationResolutionRecovery } from "./delegation-resolution-recovery";

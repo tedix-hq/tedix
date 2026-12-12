@@ -73,7 +73,7 @@ import {
 	type KernelExecutionAttempt,
 } from "./gateway-attribution";
 import { selectJevAction, type JevActionEnv } from "./jev-action-selection";
-import type { KernelWriteRiskTier } from "@tedix/api-contract/utils/approval-policy";
+import type { KernelWriteRiskTier } from "@tedix/api-contract/utils/kernel-write-approval";
 import type { ApprovalEditableField } from "@tedix/api-contract/schemas/approval-edits";
 import { deriveApprovalEditableFields } from "@tedix/api-contract/utils/approval-edits";
 import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tool-policy-metadata";

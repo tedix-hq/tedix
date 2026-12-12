@@ -7,7 +7,7 @@ import {
 	type DecisionEnvelope,
 	type DeckRoutingPolicy,
 } from "../schemas/os-decision-deck";
-import { humanReservedActionClasses } from "./approval-policy";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import {
 	factoryCardDecisionEnvelope,
 	factoryLearningClass,

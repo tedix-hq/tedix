@@ -15,7 +15,7 @@ import {
 	DecisionSourcesSchema,
 	type DecisionSource,
 } from "@tedix/api-contract/schemas/os-decision-deck";
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import type { DbQueryClient } from "../../query-client";
 
 import {

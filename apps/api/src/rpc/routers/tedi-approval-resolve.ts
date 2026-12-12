@@ -10,7 +10,7 @@ import { approverEditedPayload } from "../../services/approval-edits";
 import {
 	resolveRuntimeApprovalTimeout,
 	runtimeApprovalAuditAction,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/runtime-approval-authority";
 import {
 	getApprovalRequestById,
 	resolveApprovalRequest,

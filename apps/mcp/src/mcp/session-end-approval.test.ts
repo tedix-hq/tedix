@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { builtinToolPolicyMetadata } from "@tedix/api-contract/utils/approval-policy";
+import { builtinToolPolicyMetadata } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { callToolResultText } from "./governance";
 import { requireDestructiveToolApproval } from "./destructive-approval";
 import type { ServerContext } from "./server-context";

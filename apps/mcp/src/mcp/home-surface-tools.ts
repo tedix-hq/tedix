@@ -24,7 +24,7 @@ import {
 	SAVED_GATEWAY_VERIFICATION_TOOL,
 	verifySavedGatewayInputSchema,
 } from "@tedix/api-contract/schemas/dispatcher-health";
-import { builtinToolPolicyMetadata } from "@tedix/api-contract/utils/approval-policy";
+import { builtinToolPolicyMetadata } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { RetryHomeRunInputSchema } from "@tedix/api-contract/schemas/kernel-runtime";
 import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
 import { zodToToolInputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";

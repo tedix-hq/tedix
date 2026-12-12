@@ -1,4 +1,4 @@
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 
 /**
  * Who or what a card's decision affects. A card about someone else's account

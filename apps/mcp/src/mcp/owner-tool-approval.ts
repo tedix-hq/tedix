@@ -4,7 +4,7 @@ import {
 } from "@tedix/api-contract/utils/signed-in-route";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import {
 	trustedRecipientEmailAction,
 	trustedRecipientSkipsCard,

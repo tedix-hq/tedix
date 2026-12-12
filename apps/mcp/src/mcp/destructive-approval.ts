@@ -20,13 +20,13 @@ import {
 	builtinToolPolicyMetadata,
 	reviewedConnectedEffect,
 	decideAutonomousAction,
-	decideAutoApproval,
 	humanReservedActionClasses,
-	isInternalWorkAttemptMessage,
 	isPlatformCriticalActionType,
 	isWorkItemPurposeRepairCall,
 	type DelegationAutonomyPolicy,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/delegation-autonomy-policy";
+import { decideAutoApproval } from "@tedix/api-contract/utils/approval-policy";
+import { isInternalWorkAttemptMessage } from "@tedix/api-contract/utils/kernel-write-approval";
 import { AgentLifecycleEndpointSchema } from "@tedix/api-contract/schemas/mcp-governance";
 import {
 	ToolActionTypeSchema,

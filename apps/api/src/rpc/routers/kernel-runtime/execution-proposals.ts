@@ -20,10 +20,11 @@ import {
 } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { withServiceAuth } from "../../orpc-forwarded-identity";
+import { decideAutonomousAction } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import {
-	decideAutonomousAction,
 	PLATFORM_DEFAULT_AUTONOMY,
-} from "@tedix/api-contract/utils/approval-policy";
+	resolveApprovalTtlHours,
+} from "@tedix/api-contract/utils/kernel-write-approval";
 import { directDelegationRisk } from "./direct-delegation-risk";
 import {
 	authorizeVerifiedAgentBrief,
@@ -97,7 +98,6 @@ import {
 	kernelRunStatusToSubmissionOutcome,
 	settleKernelSubmission,
 } from "../../../kernel/runtime-submission-bridge";
-import { resolveApprovalTtlHours } from "@tedix/api-contract/utils/approval-policy";
 import { unresolvedSkillReferences } from "../kernel/context-assembly";
 import { kernelPlanAssistantContent } from "../kernel/plan-dispatch";
 import { verificationRequirementLines } from "../kernel/delegated-stop";

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { DecisionContextSchema } from "@tedix/api-contract/schemas/decision-graph";
 import { DeckPipelineConfigSchema } from "@tedix/api-contract/schemas/deck-pipeline";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
 import { deckAskKind } from "@tedix/api-contract/utils/deck-ask";
 import { deckSourceKey } from "@tedix/api-contract/utils/deck-pipeline";

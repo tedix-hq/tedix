@@ -40,8 +40,8 @@ import {
 	REQUEST_TTL_DEFAULT_HOURS,
 	REQUEST_TTL_MIN_HOURS,
 	REQUEST_TTL_MAX_HOURS,
-	humanReservedActionClasses,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/kernel-write-approval";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { humanOnlyAskReasons } from "@tedix/api-contract/utils/human-only-ask";
 import { cardScheduleDates } from "@tedix/api-contract/utils/card-schedule";
 import {

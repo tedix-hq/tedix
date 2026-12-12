@@ -19,7 +19,7 @@ import {
 } from "@tedix/db/queries/sensitive-data-latch";
 import { createError, ErrorCodes } from "../orpc";
 import { resolveAgentLifecycleAuthorization } from "@tedix/db/queries/mcp-agent-lifecycle";
-import { parseKernelGovernancePolicy } from "@tedix/api-contract/utils/approval-policy";
+import { parseKernelGovernancePolicy } from "@tedix/api-contract/utils/kernel-write-approval";
 import {
 	isMethodAllowed,
 	readPinnedCapabilityManifest,

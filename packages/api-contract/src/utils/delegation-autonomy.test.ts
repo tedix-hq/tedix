@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-	decideAutonomousAction,
-	parseKernelGovernancePolicy,
-} from "./approval-policy";
+import { decideAutonomousAction } from "@tedix/api-contract/utils/delegation-autonomy-policy";
+import { parseKernelGovernancePolicy } from "@tedix/api-contract/utils/kernel-write-approval";
 
 const policy = { version: 1 as const, maxRisk: "medium" as const };
 describe("critical-only autonomy v1", () => {

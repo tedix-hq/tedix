@@ -49,7 +49,7 @@ import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import {
 	parseKernelGovernancePolicy,
 	platformAutonomyOptedOut,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/kernel-write-approval";
 import { readDelegationAutonomyLessons } from "@tedix/db/queries/work-items/delegation-autonomy";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import {

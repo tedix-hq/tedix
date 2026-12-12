@@ -11,7 +11,7 @@ import {
 import {
 	resolveRuntimeApprovalTimeout,
 	runtimeApprovalReviewSemantics,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/runtime-approval-authority";
 import { getApprovalRequestById } from "@tedix/db/queries/approvals";
 import type { TediApprovalRequest as DbApprovalRequest } from "@tedix/db/schema/approvals";
 import { canonicalDigest } from "../../lib/blueprint-digest";

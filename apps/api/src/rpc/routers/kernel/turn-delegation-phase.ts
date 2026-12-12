@@ -9,7 +9,7 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
 	resolveApprovalTtlHours,
 	resolveKernelFanOutCap,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/kernel-write-approval";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
 	type AutoDelegationDispatchResult,

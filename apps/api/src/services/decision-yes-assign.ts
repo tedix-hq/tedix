@@ -1,6 +1,6 @@
 import { workExecutorReference } from "@tedix/api-contract/schemas/work-items";
 import { call } from "@orpc/server";
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import {
 	addWorkItemCommentIfAbsent,
 	getWorkItemCommentById,

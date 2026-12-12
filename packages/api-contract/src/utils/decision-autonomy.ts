@@ -4,7 +4,7 @@ import { DecisionEnvelopeSchema } from "../schemas/os-decision-deck";
 import {
 	decideAutonomousAction,
 	type DelegationAutonomyPolicy,
-} from "./approval-policy";
+} from "@tedix/api-contract/utils/delegation-autonomy-policy";
 
 export const DecisionAutonomyActionSchema = z.strictObject({
 	classId: z.string().min(1).max(100),

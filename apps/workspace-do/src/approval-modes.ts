@@ -11,7 +11,7 @@ import { namesOtherOrganization } from "@tedix/api-contract/utils/approval-holds
  * gate applies it to every wrapped binding in workspace chat.
  */
 import type { RiskTier } from "@tedix/agent-governance/types";
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { isDestructiveCommand } from "./destructive-commands";
 
 import type { ActionClass } from "@tedix/api-contract/utils/approval-holds";

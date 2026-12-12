@@ -25,7 +25,7 @@ import type {
 import type {
 	KernelGovernancePolicy,
 	KernelWriteApprovalDecision,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/kernel-write-approval";
 import type { DbClient } from "@tedix/db/client";
 import type { KernelRuntimeRunUpdate } from "@tedix/db/queries/kernel-runtime-runs";
 import type { KernelTurnStageTimings } from "../../../kernel/turn-stage-timings";

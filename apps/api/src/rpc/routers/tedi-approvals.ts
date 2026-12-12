@@ -25,7 +25,7 @@ import {
 	hasApprovalProvenanceRequest,
 	listApprovalExecutionReceiptPage,
 } from "@tedix/db/queries/approval-simulations";
-import { runtimeApprovalAuditAction } from "@tedix/api-contract/utils/approval-policy";
+import { runtimeApprovalAuditAction } from "@tedix/api-contract/utils/runtime-approval-authority";
 import {
 	createApprovalRequest,
 	createApprovalRequestWithAudit,

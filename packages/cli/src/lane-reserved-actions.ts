@@ -1,5 +1,5 @@
 import { withoutNegatedClauses } from "@tedix/api-contract/utils/work-instructions";
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 
 /**
  * Which human-reserved actions a piece of text asks for: a run's question, a

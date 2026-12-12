@@ -8,7 +8,7 @@ import {
 	getOrganizationApprovalPolicy,
 	evaluateRuntimeApprovalPolicy,
 } from "@tedix/db/queries/os-approval-rules";
-import { nativeToolAutonomyRisk } from "@tedix/api-contract/utils/approval-policy";
+import { nativeToolAutonomyRisk } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import type { AigMetadata } from "./llm";
 
 interface NativeApproval {

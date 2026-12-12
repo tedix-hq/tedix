@@ -1,4 +1,4 @@
-import type { KernelWriteRiskTier } from "@tedix/api-contract/utils/approval-policy";
+import type { KernelWriteRiskTier } from "@tedix/api-contract/utils/kernel-write-approval";
 import {
 	APICallError,
 	jsonSchema,

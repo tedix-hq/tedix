@@ -67,7 +67,7 @@ import {
 } from "../external-agent-identity/canonical-party";
 import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../../schema/external-agent-identity";
 import { dispatcherHealthReports as d1DispatcherHealthReports } from "../../schema/dispatcher-health";
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { getActiveOrganizationPolicyPack } from "../kernel-runtime-support";
 import { tedis as d1Tedis } from "../../schema/tedis";
 import { noteWorkItemChange } from "../../core-store/work-change";

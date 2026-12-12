@@ -1,4 +1,4 @@
-import type { KernelGovernancePolicy } from "@tedix/api-contract/utils/approval-policy";
+import type { KernelGovernancePolicy } from "@tedix/api-contract/utils/kernel-write-approval";
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";

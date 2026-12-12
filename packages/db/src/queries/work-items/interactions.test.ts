@@ -4,7 +4,7 @@ import { workItems } from "../../schema/work-items";
 import { routeWorkOwnershipRequest } from "./route-ownership-request";
 import { retireStaleLaneDelegationRequests } from "./lane-delegation-requests";
 import { auditEvents } from "../../schema/audit-events";
-import { parseKernelGovernancePolicy } from "@tedix/api-contract/utils/approval-policy";
+import { parseKernelGovernancePolicy } from "@tedix/api-contract/utils/kernel-write-approval";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";

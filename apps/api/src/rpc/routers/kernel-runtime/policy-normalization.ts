@@ -31,7 +31,7 @@ import type { KernelDO } from "../../../kernel/kernel-do";
 import {
 	type KernelGovernancePolicy,
 	parseKernelGovernancePolicy,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/kernel-write-approval";
 import type {
 	KernelRuntimeEvent,
 	TediArtifactRow,

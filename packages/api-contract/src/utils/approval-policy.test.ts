@@ -2,9 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	decideKernelWriteApproval,
 	parseKernelGovernancePolicy,
+} from "@tedix/api-contract/utils/kernel-write-approval";
+import {
 	resolveRuntimeApprovalAuthority,
 	resolveRuntimeApprovalTimeout,
-} from "./approval-policy";
+} from "@tedix/api-contract/utils/runtime-approval-authority";
 
 describe("resolveRuntimeApprovalAuthority", () => {
 	it("fails closed for unattributed allow decisions", () => {

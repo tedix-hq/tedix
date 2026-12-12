@@ -25,7 +25,7 @@ import type {
 	HomeRun,
 	KernelRuntimeEvent,
 } from "@tedix/api-contract/schemas/kernel-runtime";
-import { type KernelWriteApprovalDecision } from "@tedix/api-contract/utils/approval-policy";
+import { type KernelWriteApprovalDecision } from "@tedix/api-contract/utils/kernel-write-approval";
 import { buildBodyExecutionResult } from "@tedix/api-contract/utils/body-execution-result";
 import { traceBundleId as buildTraceBundleId } from "@tedix/context-core/harness-version";
 import {

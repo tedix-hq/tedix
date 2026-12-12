@@ -2,7 +2,7 @@ import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import {
 	humanReservedActionClasses,
 	isPlatformCriticalActionType,
-} from "@tedix/api-contract/utils/approval-policy";
+} from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { ToolActionTypeSchema } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { getApiClient } from "../lib/api-client";
 import { getInternalApiClient } from "@tedix/api-client/internal";

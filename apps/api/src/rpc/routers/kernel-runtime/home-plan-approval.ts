@@ -39,7 +39,7 @@ import {
 import { homePlanAssignmentDispatchContent } from "../kernel/plan-dispatch";
 import { insertKernelRuntimeEvent } from "../kernel/run-store";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
-import { resolveKernelFanOutCap } from "@tedix/api-contract/utils/approval-policy";
+import { resolveKernelFanOutCap } from "@tedix/api-contract/utils/kernel-write-approval";
 import { startWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";
 import {
