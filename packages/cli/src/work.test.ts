@@ -1195,7 +1195,7 @@ describe("native Work transport", () => {
 				expect(steps.snapshot()).toEqual(
 					inBudget ? { steps: [], appliedMessageIds: [] } : queued,
 				);
-				expect(logs).toEqual(inBudget ? [] : ["run-steps-failed"]);
+				expect(logs).toEqual(inBudget ? [] : ["run-steps-retrying"]);
 			} finally {
 				clock.mockRestore();
 				await fixture.client.close();

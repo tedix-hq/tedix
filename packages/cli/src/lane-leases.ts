@@ -266,6 +266,8 @@ type WorkerMessage =
 
 /** Longer than a step send's own budget, so only a stuck worker trips it. */
 const RUN_CALL_TIMEOUT_MS = RUN_STEP_SEND_BUDGET_MS + 15_000;
+/** How often the dispatcher counts down its pending run calls. */
+const RUN_CALL_TICK_MS = 1_000;
 /** How long the worker keeps an idle run's gateway connection. */
 const RUN_CONNECTION_IDLE_MS = 10 * 60_000;
 
@@ -281,29 +283,46 @@ function serveRunCalls(calls: {
 }) {
 	// Connections are cached per receipt object; keep one per admitted run.
 	const receipts = new Map<string, { receipt: LeaseReceipt; at: number }>();
-	const receiptFor = (identity: RunIdentity) => {
-		const now = Date.now();
-		for (const [key, entry] of receipts)
-			if (now - entry.at > RUN_CONNECTION_IDLE_MS) receipts.delete(key);
-		const key = JSON.stringify([
+	// A run's step sends go one at a time: a send the dispatcher gave up on
+	// still finishes before its replay, which the server then deduplicates.
+	const stepSends = new Map<string, Promise<unknown>>();
+	const keyFor = (identity: RunIdentity) =>
+		JSON.stringify([
 			identity.itemId,
 			identity.attemptId,
 			identity.session,
 			identity.executorKey,
 		]);
+	const receiptFor = (identity: RunIdentity) => {
+		const now = Date.now();
+		for (const [key, entry] of receipts)
+			if (now - entry.at > RUN_CONNECTION_IDLE_MS) receipts.delete(key);
+		const key = keyFor(identity);
 		const entry = receipts.get(key) ?? { receipt: { ...identity }, at: now };
 		entry.at = now;
 		receipts.set(key, entry);
 		return entry.receipt;
 	};
-	return async (run: RunCall): Promise<unknown> =>
-		run.kind === "steps"
-			? calls.sendSteps(
+	return async (run: RunCall): Promise<unknown> => {
+		if (run.kind === "inspection")
+			return calls.reportInspection(receiptFor(run.receipt), run.input);
+		const key = keyFor(run.receipt);
+		const send = (stepSends.get(key) ?? Promise.resolve())
+			.catch(() => {})
+			.then(() =>
+				calls.sendSteps(
 					receiptFor(run.receipt),
 					run.steps,
 					run.appliedMessageIds,
-				)
-			: calls.reportInspection(receiptFor(run.receipt), run.input);
+				),
+			);
+		stepSends.set(key, send);
+		try {
+			return await send;
+		} finally {
+			if (stepSends.get(key) === send) stepSends.delete(key);
+		}
+	};
 }
 
 function callError(error: unknown): CallError {
@@ -374,16 +393,20 @@ export function childLaneWorker(
 	scope: string[],
 	env: NodeJS.ProcessEnv,
 	program = selfCommand,
+	timing: { callTimeoutMs?: number; tickMs?: number } = {},
 ): {
 	watch: LeaseWatch;
 	sendSteps: SendSteps;
 	reportInspection: ReportInspection;
 } {
+	const callTimeoutMs = timing.callTimeoutMs ?? RUN_CALL_TIMEOUT_MS;
+	const tickMs = timing.tickMs ?? RUN_CALL_TICK_MS;
 	const watches = new Map<number, { state: LeaseState; notify: Notify }>();
 	const calls = new Map<
 		number,
 		{
 			run: RunCall;
+			waitedMs: number;
 			resolve: (value: unknown) => void;
 			reject: (error: Error) => void;
 		}
@@ -392,6 +415,39 @@ export function childLaneWorker(
 	let nextCall = 0;
 	let child: ChildProcess | undefined;
 	let ready = false;
+	let countdown: ReturnType<typeof setInterval> | undefined;
+	let lastTick = 0;
+	// A call's budget counts only time this process could read the worker's
+	// answer. A dispatcher event loop blocked for a minute fires its timers
+	// before it reads the answers that arrived meanwhile, so wall time alone
+	// failed calls the worker had already answered.
+	const tick = () => {
+		const at = Date.now();
+		const elapsed = Math.min(at - lastTick, tickMs * 2);
+		lastTick = at;
+		// Read replies already in the pipe before judging any call.
+		setImmediate(() => {
+			for (const [id, pending] of calls) {
+				pending.waitedMs += elapsed;
+				if (pending.waitedMs < callTimeoutMs) continue;
+				calls.delete(id);
+				pending.reject(
+					new Error("Lease worker did not answer the run call in time"),
+				);
+			}
+			settleCountdown();
+			release();
+		});
+	};
+	const settleCountdown = () => {
+		if (calls.size && !countdown) {
+			lastTick = Date.now();
+			countdown = setInterval(tick, tickMs);
+		} else if (!calls.size && countdown) {
+			clearInterval(countdown);
+			countdown = undefined;
+		}
+	};
 	const send = (command: WatchCommand) => {
 		if (ready && child?.connected) child.send(command, () => {});
 	};
@@ -423,6 +479,7 @@ export function childLaneWorker(
 				calls.delete(message.call);
 				if (message.error) pending.reject(callFailure(message.error));
 				else pending.resolve(message.value);
+				settleCountdown();
 				release();
 				return;
 			}
@@ -449,6 +506,7 @@ export function childLaneWorker(
 				calls.delete(call);
 				pending.reject(new Error("Lease worker exited during a run call"));
 			}
+			settleCountdown();
 			if (watches.size) {
 				console.error("Lease worker exited while watching active Attempts");
 				setTimeout(() => {
@@ -461,22 +519,8 @@ export function childLaneWorker(
 	const call = (run: RunCall) =>
 		new Promise<unknown>((resolve, reject) => {
 			const id = ++nextCall;
-			const timer = setTimeout(() => {
-				if (!calls.delete(id)) return;
-				reject(new Error("Lease worker did not answer the run call in time"));
-				release();
-			}, RUN_CALL_TIMEOUT_MS);
-			calls.set(id, {
-				run,
-				resolve: (value) => {
-					clearTimeout(timer);
-					resolve(value);
-				},
-				reject: (error) => {
-					clearTimeout(timer);
-					reject(error);
-				},
-			});
+			calls.set(id, { run, waitedMs: 0, resolve, reject });
+			settleCountdown();
 			if (child?.connected) send({ call: id, run });
 			else start();
 		});

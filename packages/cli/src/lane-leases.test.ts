@@ -62,6 +62,52 @@ serveLeaseWatches(() => ({ update() {}, stop() {} }), {
 	}
 });
 
+it("reads a run call's answer that arrived while the dispatcher was blocked", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "lane-worker-"));
+	const fixture = join(dir, "worker.ts");
+	writeFileSync(
+		fixture,
+		`import { serveLeaseWatches } from ${JSON.stringify(join(import.meta.dirname, "lane-leases.ts"))};
+serveLeaseWatches(() => ({ update() {}, stop() {} }), {
+	sendSteps: async (_receipt, steps) => {
+		await new Promise((done) => setTimeout(done, steps.length * 100));
+		return { steps: steps.length };
+	},
+	reportInspection: async () => {},
+});
+`,
+	);
+	const worker = childLaneWorker(
+		[],
+		{},
+		() => [process.versions.bun ? process.execPath : "bun", [fixture]],
+		{ callTimeoutMs: 400, tickMs: 50 },
+	);
+	const run = {
+		itemId: "work",
+		attemptId: "attempt",
+		session: "codex:session",
+		executorKey: "runner",
+	};
+	const step = { seq: 0, at: 1, kind: "message", text: "hi" };
+	try {
+		await worker.sendSteps(run, [], []);
+		const answer = worker.sendSteps(run, [step], []);
+		// The worker answers after 100 ms; this process cannot read it for 1 s.
+		const blockedUntil = Date.now() + 1_000;
+		while (Date.now() < blockedUntil);
+		expect(await answer).toEqual({ steps: 1 });
+		const stuck = worker
+			.sendSteps(run, Array(20).fill(step), [])
+			.catch((error) => error);
+		expect(String(await stuck)).toContain(
+			"did not answer the run call in time",
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 it("includes the latest runner sample on the next fenced renewal", async () => {
 	const now = Date.parse("2026-10-01T00:02:00.000Z");
 	const expiresAt = new Date(now + 300_000).toISOString();

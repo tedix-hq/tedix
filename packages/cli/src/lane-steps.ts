@@ -115,7 +115,7 @@ export function createRunStepLog(options: {
 	let buffer = [...(options.queued?.steps ?? [])];
 	let applied = [...(options.queued?.appliedMessageIds ?? [])];
 	let unavailable = false;
-	let failing = false;
+	let failures = 0;
 	let lastError: string | undefined;
 	let sentAt = Number.NEGATIVE_INFINITY;
 	// After a rate-limit refusal: the wait before the next timed send, and
@@ -163,13 +163,16 @@ export function createRunStepLog(options: {
 						`Next send in ${backoffMs / 1000} s: ${errorDetail}`,
 					);
 				}
-			} else if (!failing) {
-				failing = true;
-				options.log("run-steps-failed", errorDetail);
+			} else {
+				// One slow or lost answer is retried with the same batch on the
+				// next send; only a second failure in a row is reported.
+				failures++;
+				if (failures === 1) options.log("run-steps-retrying", errorDetail);
+				else if (failures === 2) options.log("run-steps-failed", errorDetail);
 			}
 			return false;
 		}
-		failing = false;
+		failures = 0;
 		lastError = undefined;
 		backoffMs = 0;
 		quietUntil = Number.NEGATIVE_INFINITY;
