@@ -20,6 +20,7 @@ import {
 	type RunnerProviders,
 } from "@tedix/api-contract/schemas/runner-policy";
 import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
+import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
 import {
 	formatContextTokens,
 	isModelsDevRetired,
@@ -138,6 +139,7 @@ import {
 	moveSource,
 	PROVIDER_TEMPLATES,
 	type ProviderSummary,
+	providerRemovalUses,
 	removeProvider,
 	reportedLocalProvider,
 	resolveProviderSummaries,
@@ -256,6 +258,9 @@ export function CodingModelsApp() {
 		id: string | null;
 		open: boolean;
 	}>({ id: null, open: false });
+	const [confirmedUses, setConfirmedUses] = useState<ReadonlySet<string>>(
+		() => new Set(),
+	);
 	const [codingWorkFor, setCodingWorkFor] = useState<{
 		id: string | null;
 		open: boolean;
@@ -274,6 +279,36 @@ export function CodingModelsApp() {
 	const spendQuery = useQuery(
 		osQuery.dispatcherHealth.getProviderKeySpend.queryOptions({ input: {} }),
 	);
+
+	const removalPreview = useMutation({
+		mutationFn: async (id: string) => {
+			const readWork = async (disposition: "accepted" | "proposed") => {
+				const work: Pick<WorkItem, "id" | "title" | "metadata">[] = [];
+				const limit = 100;
+				let offset = 0;
+				while (true) {
+					const page = await queryClient.fetchQuery({
+						...osQuery.workItems.list.queryOptions({
+							input: { disposition, limit, offset },
+						}),
+						staleTime: 0,
+					});
+					for (const { id, title, metadata } of page.data)
+						work.push({ id, title, metadata });
+					if (!page.pagination.hasMore) return work;
+					offset += limit;
+				}
+			};
+			const [accepted, proposed] = await Promise.all([
+				readWork("accepted"),
+				readWork("proposed"),
+				chatCatalog.refetch({ throwOnError: true }),
+				healthQuery.refetch({ throwOnError: true }),
+				policyQuery.refetch({ throwOnError: true }),
+			]);
+			return { id, work: [...accepted, ...proposed] };
+		},
+	});
 
 	const save = useMutation({
 		mutationFn: (input: {
@@ -611,13 +646,41 @@ export function CodingModelsApp() {
 		canMoveUp: index > 0,
 		canMoveDown: index < ordered.length - 1,
 		onRemove: canRemove(id, provider, listed)
-			? () => setRemoving({ id, open: true })
+			? () => {
+					setConfirmedUses(new Set());
+					setRemoving({ id, open: true });
+					removalPreview.mutate(id);
+				}
 			: undefined,
 	});
 
 	const detailsProvider = details.id ? providers[details.id] : undefined;
 	const limitProvider = limitFor.id ? providers[limitFor.id] : undefined;
 	const removingProvider = removing.id ? providers[removing.id] : undefined;
+	const removalUses =
+		removing.id &&
+		removalPreview.data?.id === removing.id &&
+		chatCatalog.isSuccess &&
+		healthQuery.isSuccess
+			? providerRemovalUses({
+					id: removing.id,
+					policy,
+					chatCatalog: chatCatalog.data,
+					work: removalPreview.data.work,
+					machines: summaries.get(removing.id)?.machines ?? [],
+				})
+			: null;
+	const removalReady =
+		canEdit &&
+		!save.isPending &&
+		!policyQuery.isFetching &&
+		!chatCatalog.isFetching &&
+		!healthQuery.isFetching &&
+		policyQuery.isSuccess &&
+		removing.id !== null &&
+		removingProvider !== undefined &&
+		canRemove(removing.id, removingProvider, listed) &&
+		removalUses?.every((use) => confirmedUses.has(use.key));
 	const codingWorkProvider = codingWorkFor.id
 		? providers[codingWorkFor.id]
 		: undefined;
@@ -842,15 +905,75 @@ export function CodingModelsApp() {
 								: "Chat and coding stop using it right away. You can add it again from Add provider."}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
+					<div className="grid gap-2 px-4 pb-3 sm:px-5">
+						{removalPreview.isError ||
+						chatCatalog.isError ||
+						healthQuery.isError ||
+						policyQuery.isError ? (
+							<>
+								<Text role="body">Couldn’t check what uses this provider.</Text>
+								<Button
+									size="sm"
+									variant="outline"
+									disabled={removalPreview.isPending}
+									onClick={() => {
+										if (!removing.id) return;
+										setConfirmedUses(new Set());
+										removalPreview.mutate(removing.id);
+									}}
+								>
+									Try again
+								</Button>
+							</>
+						) : !removalUses ? (
+							<Text role="body">Checking what uses this provider…</Text>
+						) : removalUses.length ? (
+							<>
+								<Text role="body" weight="medium">
+									Confirm each use before removing this provider.
+								</Text>
+								<fieldset className="grid gap-2">
+									<legend className="sr-only">Uses to confirm</legend>
+									{removalUses.map(({ key, label }) => (
+										<label key={key} className="flex items-start gap-2">
+											<span className="flex h-lh shrink-0 items-center">
+												<Checkbox
+													aria-label={label}
+													checked={confirmedUses.has(key)}
+													onCheckedChange={(checked) =>
+														setConfirmedUses((previous) => {
+															const next = new Set(previous);
+															if (checked) next.add(key);
+															else next.delete(key);
+															return next;
+														})
+													}
+												/>
+											</span>
+											<Text
+												as="span"
+												role="body"
+												className="min-w-0 wrap-anywhere"
+											>
+												{label}
+											</Text>
+										</label>
+									))}
+								</fieldset>
+							</>
+						) : (
+							<Text role="body">No current uses found.</Text>
+						)}
+					</div>
 					<AlertDialogFooter>
 						<AlertDialogCancel size="sm">Cancel</AlertDialogCancel>
 						<AlertDialogAction
 							size="sm"
 							variant="destructive"
-							disabled={save.isPending}
+							disabled={!removalReady}
 							onClick={() => {
 								const id = removing.id;
-								if (!id) return;
+								if (!id || !removalReady) return;
 								if (details.id === id)
 									setDetails((state) => ({ ...state, open: false }));
 								remove(id).catch((error) => setMessage(errorText(error)));

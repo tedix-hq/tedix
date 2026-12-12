@@ -8,6 +8,11 @@ import type {
 	ReportedProviderStatus,
 } from "@tedix/api-contract/schemas/dispatcher-health";
 import type { ModelProviderId } from "@tedix/api-contract/schemas/model-catalog";
+import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
+import {
+	laneDispatchModelRequirement,
+	type WorkItem,
+} from "@tedix/api-contract/schemas/work-items";
 import {
 	type ApiKeyVendor,
 	type LocalExecutor,
@@ -23,8 +28,11 @@ import {
 } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	effectiveProviders,
+	gatewayForModelRef,
 	orderedProviders,
+	providerKeyFor,
 	providerKeyId,
+	routeProvider,
 } from "@tedix/api-contract/utils/runner-providers";
 
 export const ROUTING_TIERS: readonly RoutingTier[] = [
@@ -1370,6 +1378,91 @@ export function removeProvider(
 	return withProviders(policy, (providers) => {
 		delete providers[providerId];
 	});
+}
+
+export function providerRemovalUses(input: {
+	id: string;
+	policy: OrganizationRunnerPolicy;
+	chatCatalog: {
+		personChatModelRef?: string | null;
+		models: readonly ModelCatalogModel[];
+	};
+	work: readonly Pick<WorkItem, "id" | "title" | "metadata">[];
+	machines: readonly Pick<ProviderSummary["machines"][number], "source">[];
+}) {
+	const { id, policy, chatCatalog, work, machines } = input;
+	const providers = effectiveProviders(policy);
+	const provider = providers[id];
+	if (!provider) return [];
+
+	const uses: { key: string; label: string }[] = [];
+	for (const [purpose, ref] of [
+		["Chat default model", chatCatalog.personChatModelRef],
+		["Background model", policy.backgroundModelRef],
+	] as const) {
+		const model = chatCatalog.models.find((model) => model.ref === ref);
+		if (!model || !provider.enabled) continue;
+		const vendor = provider.apiKey?.vendor;
+		const servesModel =
+			provider.kind === "gateway"
+				? gatewayForModelRef(providers, model.ref)?.id === id
+				: vendor
+					? vendor === model.provider &&
+						providerKeyFor(providers, vendor)?.id === id
+					: provider.chatProviders?.includes(model.provider);
+		if (servesModel)
+			uses.push({
+				key: `${purpose}:${model.ref}`,
+				label: `${purpose}: ${model.presentation?.displayName ?? model.label}`,
+			});
+	}
+
+	const usesProvider = (executor: string, model?: string) =>
+		routeProvider(providers, { tool: executor, model: model ?? null })?.id ===
+		id;
+	for (const [ruleIndex, rule] of policy.routing.rules.entries()) {
+		for (const [routeIndex, route] of rule.routes.entries()) {
+			if (!usesProvider(route.executor, route.model)) continue;
+			const target = [route.tier, route.model ?? route.executor]
+				.filter(Boolean)
+				.join(" · ");
+			uses.push({
+				key: `route:${ruleIndex}:${routeIndex}:${rule.name}:${target}`,
+				label: `Routing rule ${rule.name}: ${target}`,
+			});
+		}
+	}
+	for (const [executor, tool] of Object.entries(policy.routing.tools ?? {})) {
+		for (const model of new Set(tool?.menu?.map((choice) => choice.model))) {
+			if (usesProvider(executor, model))
+				uses.push({
+					key: `menu:${executor}:${model}`,
+					label: `Routing menu for ${formatProviderName(executor)}: ${model}`,
+				});
+		}
+	}
+
+	const workTitles = new Map(work.map((item) => [item.id, item.title]));
+	const pins: { workItemId: string; executor: string; model: string }[] = [
+		...(policy.routing.workModels ?? []),
+	];
+	for (const item of work) {
+		const pin = laneDispatchModelRequirement(item.metadata?.laneDispatch);
+		if (pin) pins.push({ workItemId: item.id, ...pin });
+	}
+	const seenPins = new Set<string>();
+	for (const { workItemId, executor, model } of pins) {
+		const key = `work:${workItemId}:${executor}:${model}`;
+		if (!usesProvider(executor, model) || seenPins.has(key)) continue;
+		seenPins.add(key);
+		uses.push({
+			key,
+			label: `Pinned Work ${workTitles.get(workItemId) ?? workItemId}: ${model}`,
+		});
+	}
+	for (const source of new Set(machines.map((machine) => machine.source)))
+		uses.push({ key: `machine:${source}`, label: `Reported by ${source}` });
+	return uses;
 }
 
 export function setProviderEnabled(
