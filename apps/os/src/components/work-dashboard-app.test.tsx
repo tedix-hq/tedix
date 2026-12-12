@@ -12,7 +12,11 @@ import type {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { osQuery, workMapQueryOptions } from "@/lib/os-query-options";
+import {
+	osQuery,
+	workDashboardReadyQueryOptions,
+	workMapQueryOptions,
+} from "@/lib/os-query-options";
 import { WorkDashboardApp } from "./work-dashboard-app";
 
 vi.mock("./decision-deck-app", () => ({ DecisionDeckApp: () => null }));
@@ -134,6 +138,11 @@ it("counts reasons across all stuck Work and filters before limiting the list", 
 		data: [],
 		pagination: { total: 3, limit: 1, offset: 0, hasMore: true },
 	});
+	client.setQueryData(workDashboardReadyQueryOptions({ projectId }).queryKey, {
+		data: [],
+		pagination: { total: 4, limit: 1, offset: 0, hasMore: true },
+		readinessCounts: { ready: 4, notReady: 13, truncated: false },
+	});
 	const host = document.createElement("div");
 	const root = createRoot(host);
 	const router = createRouter({
@@ -167,6 +176,20 @@ it("counts reasons across all stuck Work and filters before limiting the list", 
 		expect(ungrouped?.getAttribute("href")).toBe(
 			`/work?tab=planned&status=open&group=none&project=${projectId}`,
 		);
+
+		const ready = [...host.querySelectorAll("a")].find(
+			(link) => link.textContent === "Ready to start",
+		)!;
+		const readyLink = new URL(ready.href);
+		expect(readyLink.pathname).toBe("/work");
+		expect(Object.fromEntries(readyLink.searchParams)).toEqual({
+			tab: "planned",
+			status: "accepted",
+			readiness: "ready",
+			project: projectId,
+		});
+		expect(ready.parentElement?.nextElementSibling?.textContent).toBe("4");
+
 		const stuck = host.querySelector('section[aria-labelledby="dash-stuck"]')!;
 		const reason = (label: string) =>
 			[...stuck.querySelectorAll("button")].find(

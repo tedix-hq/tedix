@@ -261,10 +261,14 @@ export function WorkDashboardApp({
 	}, []);
 	const poll = { ...workRefreshOptions, refetchInterval: REFRESH_MS };
 	const organizationScope = scope.kind === "organization";
+	const readyScope = {
+		projectId: scope.kind === "project" ? scope.projectId : undefined,
+		goalId: scope.kind === "goal" ? scope.objectiveId : undefined,
+		epicId: scope.kind === "epic" ? scope.epicId : undefined,
+	};
 	const ready = useQuery({
-		...workDashboardReadyQueryOptions(),
+		...workDashboardReadyQueryOptions(readyScope),
 		...poll,
-		enabled: organizationScope,
 	});
 	const areaApps = useQuery({
 		...osQuery.osWorkspaces.gadgets.workApps.queryOptions({
@@ -587,7 +591,7 @@ export function WorkDashboardApp({
 		...queries,
 		...(scope.kind !== "epic" ? [ungrouped] : []),
 		leadTime,
-		...(organizationScope ? [ready] : []),
+		ready,
 		...(organizationScope && workspaceId ? [areaApps] : []),
 		...(shownLandedIds.length > 0 ? [landedReadiness] : []),
 	];
@@ -675,21 +679,25 @@ export function WorkDashboardApp({
 				</select>
 			</label>
 
-			<div
-				className={
-					organizationScope
-						? "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
-						: "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
-				}
-			>
-				{organizationScope && (
-					<Tile
-						label={
-							agentChoice ? "Ready to start (all agents)" : "Ready to start"
-						}
-						value={ready.data?.count}
-					/>
-				)}
+			<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+				<Tile
+					label="Ready to start"
+					value={ready.data?.count}
+					note={[
+						agentChoice && "All agents",
+						ready.data?.truncated && "Partial count",
+					]
+						.filter(Boolean)
+						.join(" · ")}
+					href={workHref({
+						tab: "planned",
+						status: "accepted",
+						readiness: "ready",
+						project: readyScope.projectId,
+						goal: readyScope.goalId,
+						group: readyScope.epicId,
+					})}
+				/>
 				<Tile label="Running now" value={runningRows.length} />
 				<Tile label="Stuck" value={stuckRows.length} tone="warning" />
 				<Tile label="Landed, not checked" value={landedRows.length} />
@@ -1145,15 +1153,19 @@ function Tile({
 	label,
 	value,
 	tone,
+	href,
+	note,
 }: {
 	label: string;
 	value: number | undefined;
 	tone?: "warning";
+	href?: string;
+	note?: string;
 }) {
 	return (
 		<Surface className="grid gap-1 p-3">
 			<Text role="caption" tone="secondary">
-				{label}
+				{href ? <Link href={href}>{label}</Link> : label}
 			</Text>
 			<Text
 				role="metric"
@@ -1165,6 +1177,11 @@ function Tile({
 			>
 				{value === undefined ? "—" : formatCount(value)}
 			</Text>
+			{note && (
+				<Text role="caption" tone="secondary">
+					{note}
+				</Text>
+			)}
 		</Surface>
 	);
 }

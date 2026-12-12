@@ -46,7 +46,7 @@ export type WorkHomeSearch = {
 	kind?: WorkItem["workKind"];
 	/** All work and Done: keep one status or one executor. */
 	status?: WorkItem["disposition"] | "open";
-	group?: "none";
+	group?: string;
 	goal?: string;
 	executor?: WorkExecutor;
 	/** All work: keep accepted Work that can start now, or Work that cannot yet. */
@@ -99,7 +99,7 @@ export function workHomeSearch(
 			["open", ...WorkItemDispositionSchema.options],
 			search.status,
 		),
-		group: oneOf(["none"] as const, search.group),
+		group: search.group === "none" ? "none" : id(search.group),
 		goal: id(search.goal),
 		executor: WorkExecutorSchema.safeParse(search.executor).success
 			? (search.executor as WorkExecutor)
@@ -130,7 +130,9 @@ export function workListScopeFilters(
 ) {
 	return {
 		...(search.status === "open" ? { openOnly: true } : {}),
-		...(search.group === "none" ? { withoutWorkGroup: true } : {}),
+		...(search.group === "none"
+			? { withoutWorkGroup: true }
+			: { epicId: search.group }),
 		projectId: search.project,
 		goalId: search.goal,
 	};

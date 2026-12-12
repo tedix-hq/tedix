@@ -1010,12 +1010,19 @@ let workListRead: typeof osQuery | undefined;
 const workListReadQuery = () =>
 	(workListRead ??= createTanstackQueryUtils(osWorkListReadApi));
 
-export const workDashboardReadyQueryOptions = () =>
+export const workDashboardReadyQueryOptions = (
+	scope: Pick<
+		ClientInput<typeof osApi.workItems.list>,
+		"projectId" | "goalId" | "epicId"
+	> = {},
+) =>
 	workListReadQuery().workItems.list.queryOptions({
 		input: {
+			...scope,
 			disposition: "accepted",
 			readiness: "ready",
-			groupReadyByProject: true,
+			groupReadyByProject:
+				scope.projectId || scope.goalId || scope.epicId ? undefined : true,
 			limit: 1,
 		},
 		select: ({ readinessCounts, readyByProject }) => ({
@@ -1037,6 +1044,7 @@ export const workItemPagesQueryOptions = (
 		| "withoutWorkGroup"
 		| "goalId"
 		| "projectId"
+		| "epicId"
 		| "executor"
 		| "readiness"
 		| "includeReadiness"

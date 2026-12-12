@@ -1306,6 +1306,75 @@ describe("bounded CLI projections", () => {
 			]),
 		);
 	});
+	it("counts ready Work before paging in an area, goal, or work group", async () => {
+		fileable();
+		const inArea = "00000000-0000-4000-8000-000000000031";
+		const inGoal = "00000000-0000-4000-8000-000000000032";
+		const outside = "00000000-0000-4000-8000-000000000033";
+		const deferred = "00000000-0000-4000-8000-000000000034";
+		const caseId = "00000000-0000-4000-8000-000000000035";
+		const otherGoalId = "00000000-0000-4000-8000-000000000036";
+		for (const [id, objectiveId, projectId] of [
+			[inArea, otherGoalId, PROJECT_ID],
+			[inGoal, OBJECTIVE_ID, undefined],
+			[outside, otherGoalId, undefined],
+			[deferred, OBJECTIVE_ID, PROJECT_ID],
+		] as const)
+			seed({
+				id,
+				disposition: "accepted",
+				workClass: "objective",
+				objectiveId,
+				projectId,
+			});
+		sqlite
+			.prepare("UPDATE work_items SET start_at = ? WHERE id = ?")
+			.run("2999-01-01T00:00:00.000Z", deferred);
+		sqlite
+			.prepare(
+				"INSERT INTO work_cases(id,org_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES (?,?,'Orchard delivery','delivery','executing','user','owner-1','2026-08-20','2026-08-20')",
+			)
+			.run(caseId, ORG_ID);
+		for (const itemId of [inGoal, deferred])
+			sqlite
+				.prepare(
+					"INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES (?,?,?,?,'2026-08-20')",
+				)
+				.run(itemId, ORG_ID, caseId, itemId);
+
+		const c = projectionClient();
+		const filters = {
+			disposition: "accepted",
+			readiness: "ready",
+			limit: 1,
+		} as const;
+		const cli = await c.listCliProjection({
+			...filters,
+			view: "board",
+			projectId: PROJECT_ID,
+		});
+		const area = await c.list({ ...filters, projectId: PROJECT_ID });
+		expect(area.pagination.total).toBe(cli.pagination.total);
+		expect(area.readinessCounts).toEqual({
+			ready: 1,
+			notReady: 1,
+			truncated: false,
+		});
+		const goal = await c.list({ ...filters, goalId: OBJECTIVE_ID });
+		expect(goal.readinessCounts).toEqual({
+			ready: 2,
+			notReady: 1,
+			truncated: false,
+		});
+		expect(goal.data).toHaveLength(1);
+		const group = await c.list({ ...filters, epicId: caseId });
+		expect(group.data.map((item) => item.id)).toEqual([inGoal]);
+		expect(group.readinessCounts).toEqual({
+			ready: 1,
+			notReady: 1,
+			truncated: false,
+		});
+	});
 	it("retains org and scope refusals instead of returning empty data", async () => {
 		const id = "00000000-0000-4000-8000-000000000009";
 		seed({ id, orgId: "00000000-0000-4000-8000-000000000099" });

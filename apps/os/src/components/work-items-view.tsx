@@ -984,7 +984,12 @@ function MoreFilters({
 						showLabel
 						label="Work group"
 						value={filters.group}
-						options={{ none: "No work group" }}
+						options={{
+							none: "No work group",
+							...(filters.group && filters.group !== "none"
+								? { [filters.group]: "Selected work group" }
+								: {}),
+						}}
 						onChange={(group) => change({ group })}
 					/>
 				)}
