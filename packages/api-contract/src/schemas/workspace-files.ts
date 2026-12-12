@@ -142,7 +142,12 @@ export const WorkspaceFileMetadataSchema = z.object({
 });
 export const WorkspaceFilePartSchema = z.object({
 	partNumber: z.number().int().min(1).max(25),
-	etag: z.string().min(1).max(200),
+	etag: z
+		.string()
+		.overwrite((etag) => etag.replace(/^"(.*)"$/, "$1"))
+		.min(1)
+		.max(200)
+		.describe("Copy etag from the successful PUT JSON body or ETag header"),
 });
 
 export const WorkspaceFileManifestSchema = WorkspaceFileMetadataSchema.extend({

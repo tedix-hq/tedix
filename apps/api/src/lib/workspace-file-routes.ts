@@ -160,7 +160,10 @@ export async function uploadWorkspaceFilePart(
 	);
 	const receipt = await upload.uploadPart(part, bytes);
 	return Response.json(receipt, {
-		headers: { "Cache-Control": "private, no-store" },
+		headers: {
+			"Cache-Control": "private, no-store",
+			ETag: `"${receipt.etag}"`,
+		},
 	});
 }
 

@@ -924,7 +924,7 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/files/upload",
 					summary: "Request a workspace file upload",
 					description:
-						"Request signed upload URLs (15 min). PUT up to 200 MiB in ordered parts, then pass receipts to confirmFileUpload or confirmChatFileUpload for chatOnly.",
+						"Request signed upload URLs (15 min) for up to 200 MiB. Each successful PUT returns a JSON receipt with partNumber and etag. Pass those receipts in order to confirmFileUpload or confirmChatFileUpload for chatOnly.",
 				})
 				.input(
 					WorkspaceFileMetadataSchema.extend({
@@ -952,7 +952,7 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/files/confirm",
 					summary: "Confirm a workspace file upload",
 					description:
-						"Confirm uploaded parts. Set document to also create a previewable Output. Safe to retry with the same resourceId and receipts.",
+						"Confirm with the resourceId from requestFileUpload and the ordered partNumber and etag receipts from the successful PUT responses. Set document to also create a previewable Output. Safe to retry with the same resourceId and receipts.",
 				})
 				.input(
 					WorkspaceFileReferenceSchema.extend({
