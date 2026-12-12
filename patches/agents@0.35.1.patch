@@ -67,6 +67,34 @@
 -//# sourceMappingURL=durable-object-lifecycle-C_rPJ07l.js.map
 \ No newline at end of file
 +//# sourceMappingURL=durable-object-lifecycle-C_rPJ07l.js.map
+--- a/dist/keep-alive-Bhd41Vpa.js
++++ b/dist/keep-alive-Bhd41Vpa.js
+@@ -87,20 +87,19 @@
+ 		throw error;
+ 	}
+ }
+-async function _close() {
++function _close() {
++	// Release in memory. The armed heartbeat deletes its job when no holds remain.
++	// Storage can be unavailable as a turn exits, and this release needs no SQL.
+ 	_classPrivateFieldSet2(_holds, this, Math.max(0, _classPrivateFieldGet2(_holds, this) - 1));
+-	if (_classPrivateFieldGet2(_holds, this) === 0) await this.lifecycle.jobs.cancel(HEARTBEAT_JOB_ID);
+ }
+-/** A release function that runs once and reports its own failure. */
++/** A release function that runs once. */
+ function _once(release) {
+ 	let released = false;
+ 	return () => {
+ 		if (released) return;
+ 		released = true;
+-		release().catch((error) => {
+-			console.error("[KeepAlive] Failed to release a hold:", error);
+-		});
++		release();
+ 	};
+ }
+ //#endregion
+ export { KeepAlive as n, DEFAULT_KEEP_ALIVE_INTERVAL_MS as t };
 --- a/dist/src-DSadBy1w.js
 +++ b/dist/src-DSadBy1w.js
 @@ -3395,7 +3395,8 @@
