@@ -52,28 +52,32 @@ import { absoluteTime, relativeTime } from "@/lib/time";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import {
 	type ComputerAgentRow,
+	type HostedSession,
+	type UnmatchedLaneTasks,
 	computerAgentRows,
+	isAgentLane,
+} from "@/lib/computer-agent-rows";
+import {
+	type RunnerMachineGroup,
+	type WorkAttemptProjection,
 	formatNativeActivityShort,
 	formatPhaseLabel,
-	formatSkipDetail,
-	groupRunnerProblems,
 	groupRunnersByMachine,
-	type HostedSession,
-	isAgentLane,
 	laneTaskCount,
-	machineRunnerQuotas,
-	parseSkipReason,
-	type RunnerMachineGroup,
-	type RunnerProblemGroup,
-	runnerExecutorName,
 	runnerRecentRuns,
 	runnerStatus,
-	type UnmatchedLaneTasks,
 	runnerTodayOutcomes,
-	type SkipCategory,
-	summarizeRunnerSkips,
-	type WorkAttemptProjection,
 } from "@/lib/work-runners";
+import {
+	type RunnerProblemGroup,
+	type SkipCategory,
+	formatSkipDetail,
+	groupRunnerProblems,
+	parseSkipReason,
+	summarizeRunnerSkips,
+} from "@/lib/runner-skip-reasons";
+import { machineRunnerQuotas } from "@/lib/runner-quota";
+import { runnerExecutorName } from "@/lib/runner-names";
 
 function TimeWithTooltip({
 	iso,

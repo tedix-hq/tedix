@@ -1,7 +1,7 @@
 import { Info, Warning, WarningCircle } from "@phosphor-icons/react";
 import { Banner } from "@/components/kumo/banner";
 import { Link } from "@/components/kumo/link";
-import type { RunnerProblemGroup } from "@/lib/work-runners";
+import type { RunnerProblemGroup } from "@/lib/runner-skip-reasons";
 
 export function ProblemBanner({ problem }: { problem: RunnerProblemGroup }) {
 	const icon =

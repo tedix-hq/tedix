@@ -15,7 +15,8 @@ import {
 	formatPercent,
 	useOsFormattingPreferences,
 } from "@/lib/format";
-import { groupRunnerProblems, isAgentLane } from "@/lib/work-runners";
+import { groupRunnerProblems } from "@/lib/runner-skip-reasons";
+import { isAgentLane } from "@/lib/computer-agent-rows";
 import { absoluteTime, formatDurationMs } from "@/lib/time";
 import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
 import {

@@ -48,7 +48,7 @@ import {
 	readWorkAttemptTelemetry,
 	sumWorkRunCost,
 } from "@/lib/work-attempt-telemetry";
-import { runnerExecutorName } from "@/lib/work-runners";
+import { runnerExecutorName } from "@/lib/runner-names";
 import {
 	readWorkRunDrafts,
 	reconcileWorkRunDrafts,

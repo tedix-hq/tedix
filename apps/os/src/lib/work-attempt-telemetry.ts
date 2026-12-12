@@ -1,7 +1,7 @@
 import { RouteReasonSchema } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { formatCount, formatUsd } from "@/lib/format";
-import { runnerExecutorName } from "@/lib/work-runners";
+import { runnerExecutorName } from "@/lib/runner-names";
 
 export type WorkAttemptTelemetrySource = {
 	metadata?: Record<string, unknown> | null;

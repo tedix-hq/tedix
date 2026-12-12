@@ -1,12 +1,11 @@
 import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
 import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 import {
-	groupRunnerProblems,
-	isAgentLane,
-	isStaleRunnerReport,
 	type RunnerProblemGroup,
-	runnerStatus,
-} from "./work-runners";
+	groupRunnerProblems,
+} from "./runner-skip-reasons";
+import { isAgentLane } from "./computer-agent-rows";
+import { isStaleRunnerReport, runnerStatus } from "./work-runners";
 
 export type RunnersNowAction = { label: string; href: string };
 
