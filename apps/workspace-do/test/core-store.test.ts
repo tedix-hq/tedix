@@ -26,7 +26,7 @@ import {
 	workspaceOutputIndex,
 } from "@tedix/db/schema/workspace-feed";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
-import { WorkspaceDO } from "../src/do";
+import { createWorkspaceActivity } from "../src/workspace-activity";
 import { withWorkspaceCoreStore } from "../src/core-store";
 import { turnPricingIdentity } from "../src/model";
 import { priceTurn } from "../src/pricing";
@@ -165,18 +165,14 @@ for (const dialect of ["d1", "postgres"] as const) {
 					updatedAt: at,
 				});
 				const scheduled: Promise<unknown>[] = [];
-				const receiver = {
+				const activity = createWorkspaceActivity({
 					env,
 					ctx: {
 						waitUntil: (promise: Promise<unknown>) => {
 							scheduled.push(promise);
 						},
 					},
-				} as unknown as WorkspaceDO;
-				const methods = WorkspaceDO.prototype as unknown as {
-					projectEvent(event: unknown): Promise<void>;
-					projectUsage(scope: unknown, counts: unknown): Promise<void>;
-				};
+				} as unknown as Parameters<typeof createWorkspaceActivity>[0]);
 				const event = {
 					...scope,
 					kind: "run",
@@ -194,17 +190,14 @@ for (const dialect of ["d1", "postgres"] as const) {
 							traceId: "turn-1",
 						},
 					},
-				};
-				await methods.projectEvent.call(receiver, event);
-				await methods.projectEvent.call(receiver, event);
-				await methods.projectUsage.call(receiver, scope, {
+				} as const;
+				await activity.projectEvent(event);
+				await activity.projectEvent(event);
+				await activity.projectUsage(scope, {
 					usage: { conversationCount: 1, messageCount: 2, runCount: 1 },
 					runStatus: {
-						total: 1,
-						active: 0,
-						latestStatus: "completed",
-						latestRunId: "turn-1",
-						updatedAt: at,
+						activeRunCount: 0,
+						latestRun: { id: "turn-1", status: "completed", updatedAt: at },
 					},
 				});
 				expect(
