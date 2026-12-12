@@ -130,6 +130,36 @@ describe("ToolHandler RPC transport logging", () => {
 		vi.restoreAllMocks();
 	});
 
+	it("does not warn about a missing tedi policy for a runner session", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		globalThis.fetch = vi.fn(async () =>
+			Response.json({ json: { readiness: "ready" } }),
+		);
+
+		const result = await new ToolHandler().execute(
+			{ id: "work_1" },
+			{
+				...ctx({ transport: "rpc", endpoint: "workItems/getReadiness" }),
+				toolId: "tedix__get_work_item_readiness",
+				appMetadata: { mcpConfig: {} },
+				callerIdentity: {
+					authType: "external_agent",
+					organizationId: "org_1",
+					externalAgentPrincipalId: "agent_1",
+					externalAgentSessionId: "session_1",
+					externalAgentClientRecordId: "client_1",
+				},
+			},
+		);
+
+		expect(result.status).toBe(200);
+		expect(warn).not.toHaveBeenCalledWith(
+			expect.objectContaining({
+				event: "handler.tedi_identity_missing_policy",
+			}),
+		);
+	});
+
 	it("does not forward caller OAuth tokens for public source RPC tools", async () => {
 		const apiFetch = vi.fn(
 			async (input: string | URL | Request, init?: RequestInit) => {
