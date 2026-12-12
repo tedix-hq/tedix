@@ -129,12 +129,15 @@ describe("maintained Work Item totals", () => {
 		expect(
 			(await listWorkItemsPage(db, { orgId: "org-a", limit: 2 })).total,
 		).toBe(3);
-		// The page, then its total: two statements, one of them on Work Items.
-		expect(statements).toHaveLength(2);
+		// The page and the indexed total must share a single round trip.
+		expect(statements).toHaveLength(1);
+		const page = statements[0]!;
+		expect(page).toContain('from "work_items"');
 		expect(
-			statements.filter((query) => query.includes('from "work_items"')),
-		).toHaveLength(1);
-		expect(explain(sqlite, statements[1]!)).toEqual([
+			explain(sqlite, page).filter((step) =>
+				step.includes("work_item_org_counts"),
+			),
+		).toEqual([
 			"SEARCH work_item_org_counts USING INDEX sqlite_autoindex_work_item_org_counts_1 (org_id=?)",
 		]);
 
