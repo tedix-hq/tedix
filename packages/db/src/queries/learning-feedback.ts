@@ -1070,6 +1070,7 @@ export async function getLearningFeedbackSummary(
 			attribution: learningFeedbackAttributions,
 			eventKind: learningInteractionEvents.eventKind,
 			issueKey: learningInteractionEvents.issueKey,
+			measurement: prefixedColumns(learningFeedbackMeasurements, "measurement"),
 		})
 		.from(learningFeedbackAttributions)
 		.innerJoin(
@@ -1085,30 +1086,35 @@ export async function getLearningFeedbackSummary(
 				),
 			),
 		)
+		.leftJoin(
+			learningFeedbackMeasurements,
+			and(
+				eq(
+					learningFeedbackMeasurements.organizationId,
+					learningFeedbackAttributions.organizationId,
+				),
+				eq(
+					learningFeedbackMeasurements.attributionId,
+					learningFeedbackAttributions.id,
+				),
+			),
+		)
 		.where(and(...conditions));
 
-	const attributions: SummaryAttribution[] = joined.map((row) => ({
-		...row.attribution,
-		eventKind: row.eventKind,
-		issueKey: row.issueKey,
-	}));
-	const attributionIds = attributions.map((attribution) => attribution.id);
-	const measurementRows: LearningFeedbackMeasurementRow[] = await db
-		.select()
-		.from(learningFeedbackMeasurements)
-		.where(
-			and(
-				eq(learningFeedbackMeasurements.organizationId, input.organizationId),
-				anyIds(db, learningFeedbackMeasurements.attributionId, attributionIds),
-			),
-		);
+	// Multiple measurement windows still represent a single attribution.
+	const attributions = new Map<string, SummaryAttribution>();
+	const measurements: LearningFeedbackMeasurementRow[] = [];
+	for (const { attribution, eventKind, issueKey, measurement } of joined) {
+		attributions.set(attribution.id, { ...attribution, eventKind, issueKey });
+		if (measurement?.id != null) measurements.push(measurement);
+	}
 
 	return summarizeLearningFeedback({
 		subjectKind: input.subjectKind,
 		subjectId: input.subjectId,
 		issueKey: input.issueKey,
-		attributions,
-		measurements: measurementRows,
+		attributions: [...attributions.values()],
+		measurements,
 	});
 }
 
