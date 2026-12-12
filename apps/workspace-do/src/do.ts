@@ -1,3 +1,4 @@
+import { createWorkspaceConversationMove } from "./workspace-conversation-move";
 import {
 	createWorkspaceMessageQueue,
 	type QueuedRequest,
@@ -17,11 +18,7 @@ import {
 } from "./workspace-chat-rows";
 import { createWorkspacePersonChats } from "./workspace-person-chats";
 import { createWorkspaceOutputTransfers } from "./workspace-output-transfers";
-import type {
-	ActivityPageInput,
-	ApprovalResult,
-	WorkspaceRpc,
-} from "./workspace-rpc";
+import type { ActivityPageInput, ApprovalResult } from "./workspace-rpc";
 import type {
 	AgentBrowserChatOperation,
 	AgentBrowserChatRuntime,
@@ -76,17 +73,13 @@ import {
 	migrateWorkspaceSchema,
 	readWorkspaceSchemaVersion,
 } from "./workspace-schema";
-import {
-	conversationTransferPage,
-	conversationTransferTables,
-	copyConversationUploads,
-	insertTransferredConversationRows,
-	type ConversationAddress,
-	type ConversationMetadata,
-	type ConversationMoveResult,
-	type ConversationTransfer,
-	type ConversationTransferRow,
-	type ConversationTransferTable,
+import type {
+	ConversationAddress,
+	ConversationMetadata,
+	ConversationMoveResult,
+	ConversationTransfer,
+	ConversationTransferRow,
+	ConversationTransferTable,
 } from "./conversation-transfer";
 
 import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
@@ -148,7 +141,6 @@ import {
 import {
 	purgeWorkspaceDocuments,
 	initializeWorkspaceDirectory,
-	listOutputIdsCreatedByWorkspaceConversation,
 } from "@tedix/db/queries/durable-sqlite/os-outputs";
 import { getScopedOsShareLink } from "@tedix/db/queries/os-shares";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
@@ -763,10 +755,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	 * decision on the same request can wait and report what the first did.
 	 */
 	readonly #deciding = new Map<string, Promise<void>>();
-	readonly #conversationMoves = new Map<
-		string,
-		Promise<ConversationMoveResult>
-	>();
 	#pushSerial: Promise<void> = Promise.resolve();
 	#workspaceRead: Promise<WorkspaceSnapshot> | null = null;
 	#modelCatalog: {
@@ -827,6 +815,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	readonly #projection: ReturnType<typeof createWorkspaceOutputProjection>;
 
 	readonly #queue: ReturnType<typeof createWorkspaceMessageQueue>;
+
+	readonly #moves: ReturnType<typeof createWorkspaceConversationMove>;
 
 	constructor(ctx: DurableObjectState, env: WorkspaceEnv) {
 		super(ctx, env, tenantStoreDefinition);
@@ -954,6 +944,20 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			runningTurnIn: this.#runningTurnIn.bind(this),
 			sendTurn: this.sendTurn.bind(this),
 			diagnostics: this.#diagnostics.bind(this),
+		});
+
+		this.#moves = createWorkspaceConversationMove({
+			...workspace,
+			running: this.#running,
+			deciding: this.#deciding,
+			db: this.db as TenantStoreDb,
+			diagnostics: this.#diagnostics.bind(this),
+			transferOutput: this.transferOutput.bind(this),
+			removeConversation: this.#removeConversation.bind(this),
+			personChats: this.#personChats,
+			announceConversation: this.#announceConversation.bind(this),
+			events: this.#events,
+			conversationTediId: this.#conversationTediId.bind(this),
 		});
 		const scope = this.#store.get<WorkspaceScope>("activity-scope");
 		let interrupted = 0;
@@ -2710,11 +2714,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		id: string,
 	): ConversationAddress | null {
-		this.bindScope(scope);
-		return (
-			this.#store.get<ConversationAddress>(`conversation-redirect:${id}`) ??
-			null
-		);
+		return this.#moves.conversationRedirect(scope, id);
 	}
 
 	moveConversation(
@@ -2722,167 +2722,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		id: string,
 		targetWorkspaceId: string,
 	): Promise<ConversationMoveResult> {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			this.bindScope(scope);
-			const redirect = this.conversationRedirect(scope, id);
-			if (redirect)
-				return redirect.workspaceId === targetWorkspaceId
-					? { ok: true, destination: redirect }
-					: { ok: false, reason: "different_destination" };
-			const [metadata] = this.#store.exec<ConversationMetadata>(
-				"SELECT title, created_at, updated_at, last_turn_at, archived_at, pinned_at FROM conversations WHERE id = ?",
-				id,
-			);
-			if (!metadata) return { ok: false, reason: "missing" };
-			if (targetWorkspaceId === scope.workspaceId)
-				return {
-					ok: true,
-					destination: { workspaceId: scope.workspaceId, conversationId: id },
-				};
-			const key = `conversation-transfer:${id}`;
-			let pending = this.#store.get<{
-				transfer: ConversationTransfer;
-				outputIds: string[];
-			}>(key);
-			if (
-				pending &&
-				pending.transfer.destination.workspaceId !== targetWorkspaceId
-			)
-				return { ok: false, reason: "different_destination" };
-			const running = this.#conversationMoves.get(id);
-			if (running) return running;
-			if (!pending) {
-				if (
-					this.#store.exec(
-						"SELECT 1 FROM turns WHERE conversation_id = ? AND status IN ('running', 'waiting') UNION ALL SELECT 1 FROM approvals WHERE conversation_id = ? AND status = 'pending' UNION ALL SELECT 1 FROM queued_messages WHERE conversation_id = ? AND status IN ('queued', 'next', 'editing') LIMIT 1",
-						id,
-						id,
-						id,
-					).length ||
-					this.#store.get<DecisionNote[]>(`decision-notes:${id}`)?.length ||
-					this.#store
-						.exec<{ turn_id: string }>(
-							"SELECT turn_id FROM turns WHERE conversation_id = ?",
-							id,
-						)
-						.some(({ turn_id }) => this.#running.has(turn_id)) ||
-					this.#store
-						.exec<{ approval_id: string }>(
-							"SELECT approval_id FROM approvals WHERE conversation_id = ?",
-							id,
-						)
-						.some(({ approval_id }) => this.#deciding.has(approval_id))
-				)
-					return { ok: false, reason: "busy" };
-				const outputIds = listOutputIdsCreatedByWorkspaceConversation(
-					this.db as TenantStoreDb,
-					scope,
-					id,
-				);
-				pending = {
-					transfer: {
-						source: { workspaceId: scope.workspaceId, conversationId: id },
-						destination: {
-							workspaceId: targetWorkspaceId,
-							conversationId: crypto.randomUUID(),
-						},
-					},
-					outputIds,
-				};
-				this.#store.put("conversation-transfers", [
-					...(this.#store.get<string[]>("conversation-transfers") ?? []),
-					id,
-				]);
-				this.#store.put(key, pending);
-			}
-			const move = this.#finishConversationMove(scope, pending, metadata)
-				.catch((error): ConversationMoveResult => {
-					workspaceLog.warn("Workspace chat move interrupted", {
-						event: "workspace.conversation_move_interrupted",
-						error,
-						...this.#diagnostics(),
-					});
-					return { ok: false, reason: "interrupted" };
-				})
-				.finally(() => this.#conversationMoves.delete(id));
-			this.#conversationMoves.set(id, move);
-			return move;
-		});
-	}
-
-	async #finishConversationMove(
-		scope: WorkspaceScope,
-		{
-			transfer,
-			outputIds,
-		}: { transfer: ConversationTransfer; outputIds: string[] },
-		metadata: ConversationMetadata,
-	): Promise<ConversationMoveResult> {
-		const id = transfer.source.conversationId;
-		const target = {
-			organizationId: scope.organizationId,
-			workspaceId: transfer.destination.workspaceId,
-		};
-		const destination = durableObjectStubByName(
-			this.env.WORKSPACE,
-			this.env,
-			tenantStoreName(target),
-		) as unknown as WorkspaceRpc;
-		for (const outputId of outputIds) {
-			const result = await this.transferOutput(
-				scope,
-				outputId,
-				target.workspaceId,
-			);
-			if (!result.ok && result.reason !== "not_found")
-				throw new Error("A file transfer is still in progress");
-		}
-		for (const table of conversationTransferTables) {
-			let after = await destination.conversationImportCursor(
-				target,
-				transfer,
-				table,
-			);
-			for (;;) {
-				const rows = conversationTransferPage(this.#store, table, id, after);
-				if (!rows.length) break;
-				if (table === "events")
-					await copyConversationUploads(
-						this.env.SKILL_ARTIFACTS,
-						scope,
-						target,
-						rows,
-					);
-				after = await destination.importConversationPage(
-					target,
-					transfer,
-					table,
-					after,
-					rows,
-				);
-			}
-		}
-		await destination.finishConversationImport(
-			target,
-			transfer,
-			metadata,
-			this.#store.get<string>(`compaction:${id}`),
-		);
-		this.#removeConversation(id, { redirect: transfer.destination });
-		return { ok: true, destination: transfer.destination };
-	}
-
-	#conversationImportKey(
-		scope: WorkspaceScope,
-		transfer: ConversationTransfer,
-	) {
-		this.bindScope(scope);
-		if (
-			scope.workspaceId !== transfer.destination.workspaceId ||
-			scope.workspaceId === transfer.source.workspaceId
-		)
-			throw new Error("Invalid conversation transfer scope");
-		return `conversation-import:${transfer.destination.conversationId}`;
+		return this.#moves.moveConversation(scope, id, targetWorkspaceId);
 	}
 
 	conversationImportCursor(
@@ -2890,8 +2730,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		transfer: ConversationTransfer,
 		table: ConversationTransferTable,
 	): number {
-		const key = this.#conversationImportKey(scope, transfer);
-		return this.#store.get<number>(`${key}:${table}`) ?? 0;
+		return this.#moves.conversationImportCursor(scope, transfer, table);
 	}
 
 	importConversationPage(
@@ -2901,20 +2740,13 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		after: number,
 		rows: ConversationTransferRow[],
 	): number {
-		const key = this.#conversationImportKey(scope, transfer);
-		return this.ctx.storage.transactionSync(() => {
-			const cursor = this.conversationImportCursor(scope, transfer, table);
-			if (cursor !== after) return cursor;
-			insertTransferredConversationRows(
-				this.#store,
-				table,
-				transfer.destination.conversationId,
-				rows,
-			);
-			const next = rows.at(-1)!.row_cursor;
-			this.#store.put(`${key}:${table}`, next);
-			return next;
-		});
+		return this.#moves.importConversationPage(
+			scope,
+			transfer,
+			table,
+			after,
+			rows,
+		);
 	}
 
 	finishConversationImport(
@@ -2923,36 +2755,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		metadata: ConversationMetadata,
 		compaction?: string,
 	): void {
-		const key = this.#conversationImportKey(scope, transfer);
-		if (this.#store.get(key)) return;
-		const id = transfer.destination.conversationId;
-		this.ctx.storage.transactionSync(() => {
-			this.#store.run(
-				"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at, archived_at, pinned_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-				id,
-				metadata.title,
-				metadata.created_at,
-				metadata.updated_at,
-				metadata.last_turn_at,
-				metadata.archived_at,
-				metadata.pinned_at ?? null,
-			);
-			if (compaction) this.#store.put(`compaction:${id}`, compaction);
-			this.#store.put(key, true);
-		});
-		this.#personChats.markPersonChats(
-			conversationParticipants(this.#store, id),
-		);
-		this.#personChats.flushPersonChatsSoon();
-		this.#announceConversation(
-			this.#events.append(id, {
-				type: "conversation.updated",
-				conversationId: id,
-				title: metadata.title ?? undefined,
-				archivedAt: metadata.archived_at,
-				pinnedAt: metadata.pinned_at ?? null,
-				tediId: this.#conversationTediId(id),
-			}),
+		return this.#moves.finishConversationImport(
+			scope,
+			transfer,
+			metadata,
+			compaction,
 		);
 	}
 
