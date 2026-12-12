@@ -20,7 +20,12 @@ import {
 	type BindingSlot,
 	type SecretScope,
 } from "@tedix/api-contract/schemas/adapter-bindings";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import {
+	Alert,
+	AlertDescription,
+	AlertTitle,
+	LoadError,
+} from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -31,8 +36,16 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "@/components/kumo/dialog";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { APPS_MANAGE_DENIED_REASON } from "@/lib/app-permissions";
 import {
@@ -129,6 +142,18 @@ function AdapterSecretsPanel({
 		);
 	}
 
+	if (bindings.isPending) return <ListSkeleton rows={slots.length} />;
+	if (bindings.isError) {
+		return (
+			<LoadError
+				title="Bound secrets could not be read"
+				error={bindings.error}
+				onRetry={() => bindings.refetch()}
+				retrying={bindings.isFetching}
+			/>
+		);
+	}
+
 	const choices: SecretChoice[] = [
 		...(appSecrets.data?.data ?? []).map((secret) => ({
 			value: choiceValue("app", secret.id),
@@ -144,10 +169,7 @@ function AdapterSecretsPanel({
 		})),
 	];
 	const bound = new Map(
-		(bindings.data?.bindings ?? []).map((binding) => [
-			binding.configPath,
-			binding,
-		]),
+		bindings.data.bindings.map((binding) => [binding.configPath, binding]),
 	);
 
 	return (
@@ -159,11 +181,6 @@ function AdapterSecretsPanel({
 				problems={validation.data?.errors ?? []}
 				slots={slots}
 			/>
-			{bindings.isError && (
-				<Text as="p" role="label" tone="secondary" className="m-0">
-					Bound secrets could not be read.
-				</Text>
-			)}
 			{(appSecrets.isError || orgSecrets.isError) && (
 				<Text as="p" role="label" tone="secondary" className="m-0">
 					Some secrets could not be listed, so the picker may be incomplete.
@@ -271,8 +288,8 @@ function SlotRow({
 	const current = boundBinding
 		? choiceValue(boundBinding.secretScope, boundBinding.secretId)
 		: "";
-	const selected = picked || current;
-	const choice = choices.find((entry) => entry.value === selected);
+	const choice = choices.find((entry) => entry.value === picked);
+	const selected = choice?.value ?? current;
 	const refresh = () =>
 		queryClient.invalidateQueries({
 			queryKey: osQuery.adapterBindings.key({ type: "query" }),
@@ -327,28 +344,33 @@ function SlotRow({
 				{slot.description}
 			</Text>
 			<div className="flex flex-wrap items-center gap-2">
-				<select
-					aria-label={`Secret for ${slot.label}`}
-					title={denied}
+				<Select<string>
 					value={selected}
 					disabled={!canManage || busy}
-					onChange={(event) => setPicked(event.target.value)}
+					onValueChange={(value) => setPicked(value ?? "")}
 				>
-					<option value="">
-						{boundBinding && !current ? "Choose a secret" : "No secret"}
-					</option>
-					{boundBinding &&
-						!choices.some((entry) => entry.value === current) && (
-							<option value={current}>
-								{boundBinding.secretName ?? "Deleted secret"}
-							</option>
-						)}
-					{choices.map((entry) => (
-						<option key={entry.value} value={entry.value}>
-							{entry.label}
-						</option>
-					))}
-				</select>
+					<SelectTrigger
+						aria-label={`Secret for ${slot.label}`}
+						title={denied}
+						className="min-w-0 max-w-full flex-1"
+					>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						{!boundBinding && <SelectItem value="">No secret</SelectItem>}
+						{boundBinding &&
+							!choices.some((entry) => entry.value === current) && (
+								<SelectItem value={current}>
+									{boundBinding.secretName ?? "Deleted secret"}
+								</SelectItem>
+							)}
+						{choices.map((entry) => (
+							<SelectItem key={entry.value} value={entry.value}>
+								{entry.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
 				<Button
 					size="sm"
 					aria-label={`Bind secret to ${slot.label}`}
