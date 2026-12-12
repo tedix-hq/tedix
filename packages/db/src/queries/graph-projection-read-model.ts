@@ -93,6 +93,7 @@ export async function listProjectionSkills(db: DbClient, input: PageInput) {
 }
 export async function listProjectionExpertise(db: DbClient, input: PageInput) {
 	const tediExpertise = coreTable(db, d1TediExpertise);
+	const memoryDomains = coreTable(db, d1MemoryDomains);
 	const tedis = coreTable(db, d1Tedis);
 	return db
 		.select({
@@ -104,6 +105,13 @@ export async function listProjectionExpertise(db: DbClient, input: PageInput) {
 		})
 		.from(tediExpertise)
 		.innerJoin(tedis, eq(tedis.id, tediExpertise.tediId))
+		.innerJoin(
+			memoryDomains,
+			and(
+				eq(memoryDomains.id, tediExpertise.domainId),
+				eq(memoryDomains.organizationId, tedis.organizationId),
+			),
+		)
 		.where(
 			and(
 				eq(tedis.organizationId, input.organizationId),
@@ -335,6 +343,7 @@ export function getProjectionCapabilityLink(db: DbClient, input: EntityInput) {
 }
 export function getProjectionExpertise(db: DbClient, input: EntityInput) {
 	const tediExpertise = coreTable(db, d1TediExpertise);
+	const memoryDomains = coreTable(db, d1MemoryDomains);
 	const tedis = coreTable(db, d1Tedis);
 	return first(
 		db
@@ -346,6 +355,13 @@ export function getProjectionExpertise(db: DbClient, input: EntityInput) {
 			})
 			.from(tediExpertise)
 			.innerJoin(tedis, eq(tedis.id, tediExpertise.tediId))
+			.innerJoin(
+				memoryDomains,
+				and(
+					eq(memoryDomains.id, tediExpertise.domainId),
+					eq(memoryDomains.organizationId, tedis.organizationId),
+				),
+			)
 			.where(
 				and(
 					eq(tediExpertise.id, input.entityId),

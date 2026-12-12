@@ -152,6 +152,13 @@ export async function getGraphProjectionCanonicalManagedCounts(
 			.select({ value: count() })
 			.from(tediExpertise)
 			.innerJoin(tedis, eq(tedis.id, tediExpertise.tediId))
+			.innerJoin(
+				memoryDomains,
+				and(
+					eq(memoryDomains.id, tediExpertise.domainId),
+					eq(memoryDomains.organizationId, tedis.organizationId),
+				),
+			)
 			.where(eq(tedis.organizationId, orgId)),
 		db
 			.select({ value: count() })
