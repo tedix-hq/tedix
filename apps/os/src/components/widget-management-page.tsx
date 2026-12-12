@@ -194,7 +194,7 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 						<CollapsibleDefaultContent>
 							<WidgetSection
 								title="Tenant route profiles"
-								description="Catalog-driven Portable WebMCP publication with tenant-scoped revisions and rollback."
+								description="Choose which read-only tools website chat can use on each customer's site. Each customer keeps its own published versions. To undo a change, pick the customer and select Restore revision to publish an earlier version again."
 							>
 								<PortableWebMcpBuilder fallbackProfile={config.webMcpProfile} />
 							</WidgetSection>
@@ -292,8 +292,10 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 							{organization.name} can see only its own embedded installations
 						</AlertTitle>
 						<AlertDescription>
-							Signed activity is provider-scoped. Regular Tedix OS sign-ins are
-							not listed here, and each embedded tenant remains isolated.
+							You see sign-ins from visitors on the customer sites listed here.
+							Each customer site is kept separate, so one customer never sees
+							another customer's visitors. People who sign in to Tedix OS
+							directly are not listed.
 						</AlertDescription>
 					</Alert>
 				</TabsContent>
