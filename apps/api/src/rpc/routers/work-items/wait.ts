@@ -80,8 +80,11 @@ export const waitProcedure = readerOs.wait.handler(
 						})()
 					: await (async () => {
 							// Reuse the participant checks, tenant scope and delivery policy of reads.
-							const { getProcedure, listUndeliveredProcedure } =
-								await import("../work-interactions");
+							const [{ getProcedure }, { listUndeliveredProcedure }] =
+								await Promise.all([
+									import("../work-interactions"),
+									import("../work-interactions-inbox"),
+								]);
 							const detail = await call(
 								getProcedure,
 								{ requestId: input.interactionId! },

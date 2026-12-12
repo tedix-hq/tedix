@@ -597,7 +597,7 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 	) {
 		return this.withStore(async () => {
 			const { workspaceWorkInbox } =
-				await import("./rpc/routers/work-interactions");
+				await import("./rpc/routers/work-interactions-delegation");
 			return workspaceWorkInbox(this.env, input, (promise) =>
 				this.ctx.waitUntil(promise),
 			);

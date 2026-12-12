@@ -20,7 +20,7 @@ import { beforeEach, expect, it } from "vite-plus/test";
 import { userContext } from "../test-context";
 import { normalizeHomeRunRecord } from "./kernel/run-store-normalization";
 import { tediApprovalsContractRouter } from "./tedi-approvals";
-import { requestOutput } from "./work-interactions";
+import { requestOutput } from "./work-interactions-shared";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const ID = "00000000-0000-4000-8000-000000000002";

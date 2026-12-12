@@ -97,7 +97,7 @@ export async function readWorkspaceAreaSummary(
 	// Work. Request prompts and decision payloads stay out of the app.
 	const [{ readInteractionInbox }, { verifiedActiveUserMembership }] =
 		await Promise.all([
-			import("../rpc/routers/work-interactions"),
+			import("../rpc/routers/work-interactions-inbox"),
 			import("../rpc/routers/work-items-principal"),
 		]);
 	const { userId } = await verifiedActiveUserMembership(context, orgId);

@@ -38,6 +38,11 @@ vi.mock("../work-interactions", async () => {
 	const { os } = await import("@orpc/server");
 	return {
 		getProcedure: os.handler(() => mocks.detail()),
+	};
+});
+vi.mock("../work-interactions-inbox", async () => {
+	const { os } = await import("@orpc/server");
+	return {
 		listUndeliveredProcedure: os.handler(() => mocks.answers()),
 	};
 });

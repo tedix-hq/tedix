@@ -6,10 +6,8 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import {
-	workInteractionsContractRouter,
-	workspaceWorkInbox,
-} from "./work-interactions";
+import { workspaceWorkInbox } from "./work-interactions-delegation";
+import { workInteractionsContractRouter } from "./work-interactions";
 import type { OrganizationInteractionRuntime } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import {
 	getWorkInteraction,

@@ -10,7 +10,7 @@ import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbou
 import { listDecisionCardPresentations } from "@tedix/db/queries/work-items/card-presentation";
 import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
 import { requireOrgId } from "../rpc/org-scope";
-import { requestOutput } from "../rpc/routers/work-interactions";
+import { requestOutput } from "../rpc/routers/work-interactions-shared";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
 import type { BaseContext } from "../rpc/orpc";
 

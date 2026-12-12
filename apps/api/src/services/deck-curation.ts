@@ -30,7 +30,7 @@ import {
 } from "@tedix/db/queries/work-items/card-revisions";
 import { reserveDeckRankingBudget } from "@tedix/db/queries/deck-curator-budget";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
-import { requestOutput } from "../rpc/routers/work-interactions";
+import { requestOutput } from "../rpc/routers/work-interactions-shared";
 import {
 	deckCurationAccess,
 	deckCurationEditAccess,
