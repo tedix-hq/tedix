@@ -343,6 +343,7 @@ export async function getEnabledGovernedLearningCronNamesByTedi(
 			skillSchedules,
 			and(
 				eq(skillSchedules.tediId, tedis.id),
+				eq(skillSchedules.organizationId, tedis.organizationId),
 				sql`${skillSchedules.enabled} = ${booleanValue(db, true)}`,
 			),
 		)
@@ -350,6 +351,7 @@ export async function getEnabledGovernedLearningCronNamesByTedi(
 			skillEntries,
 			and(
 				eq(skillEntries.id, skillSchedules.skillId),
+				eq(skillEntries.organizationId, skillSchedules.organizationId),
 				inArray(skillEntries.slug, [...COGNITIVE_SKILL_SLUGS]),
 			),
 		)

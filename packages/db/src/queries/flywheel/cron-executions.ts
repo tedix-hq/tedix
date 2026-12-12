@@ -342,7 +342,13 @@ export async function getGovernedLearningScheduleStates(
 			),
 		})
 		.from(skillSchedules)
-		.innerJoin(skillEntries, eq(skillEntries.id, skillSchedules.skillId))
+		.innerJoin(
+			skillEntries,
+			and(
+				eq(skillEntries.id, skillSchedules.skillId),
+				eq(skillEntries.organizationId, skillSchedules.organizationId),
+			),
+		)
 		.where(
 			and(
 				eq(skillSchedules.tediId, access.tediId),

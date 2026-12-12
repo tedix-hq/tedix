@@ -484,6 +484,7 @@ describe("upsertCronDarknessWorkItems dedupe", () => {
 const OPERATIONS_SUMMARY_SQLITE_DDL = `
 CREATE TABLE skill_entries (
 	id TEXT PRIMARY KEY NOT NULL,
+	organization_id TEXT NOT NULL,
 	slug TEXT
 );
 CREATE TABLE skill_schedules (
@@ -526,6 +527,7 @@ CREATE TABLE skill_runs (
 const OPERATIONS_SUMMARY_PG_DDL = `
 CREATE TABLE skill_entries (
 	id TEXT PRIMARY KEY NOT NULL,
+	organization_id TEXT NOT NULL,
 	slug TEXT
 );
 CREATE TABLE skill_schedules (
@@ -617,10 +619,10 @@ for (const store of ["d1", "pglite"] as const) {
 			);
 
 			await db.run(
-				sql`INSERT INTO skill_entries (id, slug)
+				sql`INSERT INTO skill_entries (id, organization_id, slug)
 				 VALUES
-				 ('sk-1', 'platform-objective-review-dogfood'),
-				 ('sk-2', 'platform-growth-snapshot-dogfood')`,
+				 ('sk-1', ${ORG}, 'platform-objective-review-dogfood'),
+				 ('sk-2', 'org-other', 'platform-growth-snapshot-dogfood')`,
 			);
 			await db.run(
 				sql`INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, enabled, last_budget_blocked_at, last_budget_blocked_reason, last_budget_reset_at, last_budget_admission_class)

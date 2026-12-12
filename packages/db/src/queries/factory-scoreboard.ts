@@ -218,7 +218,13 @@ export async function listFactoryScoreboard(
 				title: skillEntries.title,
 			})
 			.from(skillSchedules)
-			.innerJoin(skillEntries, eq(skillEntries.id, skillSchedules.skillId))
+			.innerJoin(
+				skillEntries,
+				and(
+					eq(skillEntries.id, skillSchedules.skillId),
+					eq(skillEntries.organizationId, skillSchedules.organizationId),
+				),
+			)
 			.where(eq(skillSchedules.organizationId, orgId)),
 		db
 			.select({ id: osBlueprints.id, name: osBlueprints.name })

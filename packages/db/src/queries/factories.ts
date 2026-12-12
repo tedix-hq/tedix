@@ -337,7 +337,13 @@ export async function loadFactoryBuildState(
 					nextFireAt: skillSchedules.nextFireAt,
 				})
 				.from(skillSchedules)
-				.innerJoin(skillEntries, eq(skillEntries.id, skillSchedules.skillId))
+				.innerJoin(
+					skillEntries,
+					and(
+						eq(skillEntries.id, skillSchedules.skillId),
+						eq(skillEntries.organizationId, skillSchedules.organizationId),
+					),
+				)
 				.where(
 					and(
 						eq(skillSchedules.organizationId, orgId),
@@ -839,7 +845,13 @@ export async function listFactoryHealth(
 				),
 			})
 			.from(skillEntries)
-			.leftJoin(skillSchedules, eq(skillSchedules.skillId, skillEntries.id))
+			.leftJoin(
+				skillSchedules,
+				and(
+					eq(skillSchedules.skillId, skillEntries.id),
+					eq(skillSchedules.organizationId, skillEntries.organizationId),
+				),
+			)
 			.where(
 				and(
 					eq(skillEntries.organizationId, orgId),
