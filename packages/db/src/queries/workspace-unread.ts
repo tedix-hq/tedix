@@ -233,6 +233,13 @@ function buildWorkspaceUnreadFeedStatement(
 			workspaceFeedLedger,
 			and(
 				eq(workspaceFeedLedger.id, workspaceActivity.id),
+				eq(
+					workspaceFeedLedger.organizationId,
+					workspaceActivity.organizationId,
+				),
+				eq(workspaceFeedLedger.workspaceId, workspaceActivity.workspaceId),
+				eq(workspaceFeedLedger.entityId, workspaceActivity.entityId),
+				eq(workspaceFeedLedger.kind, workspaceActivity.kind),
 				eq(workspaceActivity.kind, "run"),
 			),
 		)
