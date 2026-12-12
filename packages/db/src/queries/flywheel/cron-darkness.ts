@@ -98,9 +98,14 @@ export async function getFleetLatestCronExecutions(
 				})
 				.from(tediCronExecutions)
 				.where(
-					inArray(
-						tediCronExecutions.cronName,
-						EXPECTED_COGNITIVE_CRONS.map((cron) => cron.name),
+					and(
+						options.orgId !== undefined
+							? eq(tediCronExecutions.orgId, options.orgId)
+							: undefined,
+						inArray(
+							tediCronExecutions.cronName,
+							EXPECTED_COGNITIVE_CRONS.map((cron) => cron.name),
+						),
 					),
 				),
 			db
@@ -124,6 +129,9 @@ export async function getFleetLatestCronExecutions(
 				.from(skillRuns)
 				.where(
 					and(
+						options.orgId !== undefined
+							? eq(skillRuns.organizationId, options.orgId)
+							: undefined,
 						eq(skillRuns.createdBy, "schedule"),
 						inArray(skillRuns.skillSlug, [...COGNITIVE_SKILL_SLUGS]),
 					),
@@ -138,13 +146,14 @@ export async function getFleetLatestCronExecutions(
 		db
 			.select({
 				tediId: executions.tediId,
+				orgId: executions.orgId,
 				cronName: executions.cronName,
 				firstStartedAt: sql<string>`MIN(${executions.startedAt})`.as(
 					"firstStartedAt",
 				),
 			})
 			.from(executions)
-			.groupBy(executions.tediId, executions.cronName),
+			.groupBy(executions.tediId, executions.orgId, executions.cronName),
 	);
 	if (coreStore(db) === "postgres") {
 		// Postgres has no bare columns: status and mechanism come from each
@@ -177,21 +186,22 @@ export async function getFleetLatestCronExecutions(
 				mechanism: latest.mechanism,
 			})
 			.from(latest)
-			.innerJoin(tedis, eq(tedis.id, latest.tediId))
+			.innerJoin(
+				tedis,
+				and(
+					eq(tedis.id, latest.tediId),
+					eq(tedis.organizationId, latest.orgId),
+				),
+			)
 			.innerJoin(
 				firstStamps,
 				and(
+					eq(firstStamps.orgId, latest.orgId),
 					eq(firstStamps.tediId, latest.tediId),
 					eq(firstStamps.cronName, latest.cronName),
 				),
 			)
-			.where(
-				and(
-					eq(latest.rank, 1),
-					eq(tedis.runtimeState, "active"),
-					options.orgId ? eq(latest.orgId, options.orgId) : undefined,
-				),
-			);
+			.where(and(eq(latest.rank, 1), eq(tedis.runtimeState, "active")));
 	}
 	return db
 		.with(executions, firstStamps)
@@ -206,20 +216,22 @@ export async function getFleetLatestCronExecutions(
 			mechanism: executions.mechanism,
 		})
 		.from(executions)
-		.innerJoin(tedis, eq(tedis.id, executions.tediId))
+		.innerJoin(
+			tedis,
+			and(
+				eq(tedis.id, executions.tediId),
+				eq(tedis.organizationId, executions.orgId),
+			),
+		)
 		.innerJoin(
 			firstStamps,
 			and(
+				eq(firstStamps.orgId, executions.orgId),
 				eq(firstStamps.tediId, executions.tediId),
 				eq(firstStamps.cronName, executions.cronName),
 			),
 		)
-		.where(
-			and(
-				eq(tedis.runtimeState, "active"),
-				options.orgId ? eq(executions.orgId, options.orgId) : undefined,
-			),
-		)
+		.where(eq(tedis.runtimeState, "active"))
 		.groupBy(executions.tediId, executions.orgId, executions.cronName);
 }
 
