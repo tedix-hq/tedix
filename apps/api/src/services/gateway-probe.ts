@@ -1,7 +1,7 @@
 import { modelRouteTargetBlockReason } from "@tedix/api-contract/schemas/model-route";
 import { applyGatewayKey } from "@tedix/workers-ai/customer-gateway";
 import type { z } from "zod";
-import type { testRunnerGatewayResultSchema } from "@tedix/api-contract/schemas/runner-policy";
+import type { testRunnerGatewayResultSchema } from "@tedix/api-contract/schemas/runner-provider-io";
 
 export type GatewayProbeResult = z.infer<typeof testRunnerGatewayResultSchema>;
 

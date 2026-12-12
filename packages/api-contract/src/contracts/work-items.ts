@@ -28,7 +28,7 @@ import {
 import {
 	issueAttemptProviderCredentialInputSchema,
 	issueAttemptProviderCredentialResultSchema,
-} from "../schemas/runner-policy";
+} from "../schemas/runner-provider-io";
 import { runnerRoutingPickSchema } from "../schemas/runner-routing";
 import { WorkProposalVerdictStateSchema } from "../schemas/work-proposal-triage";
 import { WebsiteAuthorizationSchema } from "../schemas/mcp-governance";

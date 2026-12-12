@@ -1,9 +1,7 @@
 import { AwsV4Signer } from "aws4fetch";
 import { bedrockExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
-import type {
-	RunnerProviderApiKey,
-	testProviderKeyResultSchema,
-} from "@tedix/api-contract/schemas/runner-policy";
+import type { RunnerProviderApiKey } from "@tedix/api-contract/schemas/runner-policy";
+import type { testProviderKeyResultSchema } from "@tedix/api-contract/schemas/runner-provider-io";
 import { parseAwsKeySecret } from "@tedix/api-contract/utils/runner-providers";
 import { signBedrockOwnKey } from "@tedix/workers-ai/bedrock";
 import {

@@ -79,6 +79,7 @@
 		"./utils/tenant-policy-predicate": "./src/utils/tenant-policy-predicate.ts",
 		"./schemas/organization-domains": "./src/schemas/organization-domains.ts",
 		"./schemas/runner-policy": "./src/schemas/runner-policy.ts",
+		"./schemas/runner-provider-io": "./src/schemas/runner-provider-io.ts",
 		"./schemas/runner-providers": "./src/schemas/runner-providers.ts",
 		"./schemas/runner-routing": "./src/schemas/runner-routing.ts",
 		"./schemas/models-dev": "./src/schemas/models-dev.ts",

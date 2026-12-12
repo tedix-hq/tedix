@@ -12,9 +12,11 @@ import {
 	getRunnerPolicyResultSchema,
 	listRunnerPolicyRevisionsInputSchema,
 	listRunnerPolicyRevisionsResultSchema,
-	restoreRunnerProvidersInputSchema,
 	runnerPolicyRevisionSchema,
 	setRunnerPolicyInputSchema,
+} from "../schemas/runner-policy";
+import {
+	restoreRunnerProvidersInputSchema,
 	testRunnerGatewayInputSchema,
 	testRunnerGatewayResultSchema,
 	verifySavedGatewayResultSchema,
@@ -23,7 +25,7 @@ import {
 	listProviderKeyModelsInputSchema,
 	listProviderKeyModelsResultSchema,
 	providerKeySpendResultSchema,
-} from "../schemas/runner-policy";
+} from "../schemas/runner-provider-io";
 import { importOpenCodeGatewaysInputSchema } from "../schemas/runner-providers";
 import * as z from "zod";
 import { signedInOnly } from "../utils/signed-in-route";

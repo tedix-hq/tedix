@@ -3,7 +3,7 @@ import {
 	providerKeySpendResultSchema,
 	testProviderKeyResultSchema,
 	testRunnerGatewayResultSchema,
-} from "@tedix/api-contract/schemas/runner-policy";
+} from "@tedix/api-contract/schemas/runner-provider-io";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
 import { errorText } from "./format";
 import { parseRunnerPolicyResult } from "./runner-policy-client";

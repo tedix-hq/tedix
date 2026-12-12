@@ -17,7 +17,6 @@ import {
 	organizationOpencodeSetupSchema,
 	type runnerProviderModelSchema,
 	RunnerProviderApiKeySchema,
-	RunnerProviderGatewaySchema,
 	runnerProviderSchema,
 	type RunnerProvider,
 } from "./runner-providers";
@@ -428,162 +427,11 @@ export const listRunnerPolicyRevisionsInputSchema = z.strictObject({
 export const listRunnerPolicyRevisionsResultSchema = z.object({
 	revisions: z.array(runnerPolicyRevisionSchema),
 });
-/** Check a customer AI gateway before it is saved: list its models, run one call. */
-export const testRunnerGatewayInputSchema = z.strictObject({
-	gateway: RunnerProviderGatewaySchema,
-	/** Model to call for the test; the first listed model when omitted. */
-	model: z.string().trim().min(1).max(200).optional(),
-});
-/** What a provider test found, in the words the Providers page shows. */
-export const providerTestStatusSchema = z.enum([
-	"ok",
-	"auth_failed",
-	"unreachable",
-	"no_models",
-]);
-export const verifySavedGatewayResultSchema = z.strictObject({
-	status: providerTestStatusSchema,
-	modelRef: z.string(),
-	listedModelCount: z.number().int().nonnegative(),
-	ok: z.boolean(),
-	latencyMs: z.number().int().nonnegative(),
-});
-export const testRunnerGatewayResultSchema = z.strictObject({
-	status: providerTestStatusSchema,
-	/** Model ids the gateway lists; empty when it has no model list. */
-	models: z.array(z.string()).max(500),
-	/** Why the list is missing (the admin then adds model ids by hand). */
-	modelsError: z.string().max(300).optional(),
-	call: z.strictObject({
-		ok: z.boolean(),
-		model: z.string().nullable(),
-		latencyMs: z.number().int().nonnegative(),
-		/** The gateway's own words, never the key. */
-		error: z.string().max(300).optional(),
-	}),
-});
-/** One live test call with an organization's own key, before it is saved as a provider. */
-export const testProviderKeyInputSchema = z.strictObject({
-	apiKey: RunnerProviderApiKeySchema,
-	/** Model to call; a small model of the vendor when omitted. */
-	model: z.string().trim().min(1).max(200).optional(),
-});
-export const testProviderKeyResultSchema = z.strictObject({
-	ok: z.boolean(),
-	status: providerTestStatusSchema,
-	/** Model ids the key can use, where the vendor lists them; empty otherwise. */
-	models: z.array(z.string()).max(500),
-	model: z.string().nullable(),
-	latencyMs: z.number().int().nonnegative(),
-	/** The vendor's own words, never the key. */
-	error: z.string().max(300).optional(),
-	/** The AWS account a Bedrock key belongs to. */
-	accountId: z.string().max(64).optional(),
-});
-export const listProviderKeyModelsInputSchema = z.strictObject({
-	providerId: z.string().trim().min(1).max(80),
-});
-export const listProviderKeyModelsResultSchema = z.strictObject({
-	models: z.array(z.string()),
-});
-/** Estimated spend this month of each own-key provider whose usage Tedix can attribute. */
-export const providerKeySpendResultSchema = z.strictObject({
-	since: z.iso.datetime(),
-	checks: z.array(
-		z.strictObject({
-			providerId: z.string(),
-			checkedAt: z.iso.datetime(),
-			ok: z.boolean(),
-		}),
-	),
-	providers: z.array(
-		z.strictObject({
-			providerId: z.string(),
-			costUsd: z.number().nonnegative(),
-			calls: z.number().int().nonnegative(),
-			/** Newest recorded successful call; null when none is recorded. */
-			lastSuccessAt: z.string().nullable(),
-			/** Newest recorded failed call, with the model it asked for. */
-			lastErrorAt: z.string().nullable(),
-			lastErrorModel: z.string().nullable(),
-			/** This month's spend per UTC day (`YYYY-MM-DD`), oldest first. */
-			daily: z.array(
-				z.strictObject({
-					day: z.string(),
-					costUsd: z.number().nonnegative(),
-					calls: z.int().nonnegative(),
-				}),
-			),
-			/** This month's tokens, calls and spend per model, costliest first. */
-			models: z.array(
-				z.strictObject({
-					model: z.string(),
-					tokens: z.int().nonnegative(),
-					calls: z.int().nonnegative(),
-					costUsd: z.number().nonnegative(),
-				}),
-			),
-		}),
-	),
-});
 export const setRunnerPolicyInputSchema = z.strictObject({
 	expectedRevision: z.number().int().nonnegative().max(2147483646),
 	policy: organizationRunnerPolicySchema,
 	reason: z.string().trim().min(1).max(300).optional(),
 });
-export const restoreRunnerProvidersInputSchema = z.strictObject({
-	expectedRevision: z.number().int().positive().max(2147483646),
-	revision: z.number().int().nonnegative().max(2147483646),
-});
-
-/** A runner asks for the credential of the own key or gateway its admitted Attempt was routed to. */
-export const issueAttemptProviderCredentialInputSchema = z.strictObject({
-	id: z.uuid(),
-	attemptId: z.uuid(),
-	provider: z
-		.string()
-		.regex(/^(?:key|gateway)\/[a-z0-9-]+$/)
-		.describe(
-			"The own-key or gateway provider the Attempt's route names, e.g. key/aws-bedrock or gateway/acme",
-		),
-});
-/**
- * A credential for one Attempt that expires on its own; the organization's key
- * itself never leaves Tedix. Bedrock uses temporary AWS session credentials.
- * Anthropic, OpenAI, Gemini API, Azure OpenAI and gateways use the relay at
- * `baseUrl` while the Attempt is live, for its routed model and within the
- * provider's spend limit. The relay calls an Azure key's own resource, on the
- * deployment named by the model.
- */
-export const issueAttemptProviderCredentialResultSchema = z.discriminatedUnion(
-	"vendor",
-	[
-		z.strictObject({
-			provider: z.string(),
-			vendor: z.literal("aws-bedrock"),
-			region: z.string(),
-			accountId: z.string(),
-			accessKeyId: z.string(),
-			secretAccessKey: z.string(),
-			sessionToken: z.string(),
-			expiresAt: z.iso.datetime(),
-		}),
-		z.strictObject({
-			provider: z.string(),
-			vendor: z.enum([
-				"gateway",
-				"anthropic",
-				"openai",
-				"google",
-				"azure-openai",
-			]),
-			model: z.string(),
-			baseUrl: z.url(),
-			apiKey: z.string(),
-			expiresAt: z.iso.datetime(),
-		}),
-	],
-);
 
 /** The Settings page where an organization manages its coding providers and models. */
 export const CODING_MODELS_ENTRY = "tedix:app/coding-models";
