@@ -338,6 +338,9 @@ const ENGLISH_COPY = {
 			empty: "No open cards are waiting in your curation inbox.",
 			rankedLower: "Ranked lower",
 			incomplete: "Showing the first cards only.",
+			loading: "Loading your curation inbox",
+			error: "Your curation inbox could not be loaded.",
+			retry: "Retry",
 		},
 		projects: {
 			Examples: "Examples",

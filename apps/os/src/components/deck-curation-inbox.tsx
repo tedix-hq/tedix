@@ -4,6 +4,8 @@ import { currentDeckCuration } from "@tedix/api-contract/utils/deck-curator";
 import type * as z from "zod";
 import { osQuery } from "@/lib/os-query-options";
 import { OS_COPY } from "@/shared/os-copy";
+import { Button } from "./kumo/button";
+import { Skeleton } from "./kumo/skeleton";
 import { Text } from "./kumo/text";
 
 type Grant = z.infer<typeof DeckCuratorGrantSchema>;
@@ -34,7 +36,40 @@ function CurationInboxList({
 			input: { recipientId, gadgetId },
 		}),
 	);
-	if (!inbox.data) return null;
+	if (!inbox.data) {
+		return (
+			<section className="grid gap-2" data-deck-curation-inbox>
+				<Text weight="semibold">{copy.title}</Text>
+				{inbox.isError ? (
+					<div
+						className="flex items-center gap-2"
+						role="alert"
+						data-deck-curation-inbox-error
+					>
+						<Text tone="secondary">{copy.error}</Text>
+						<Button
+							variant="outline"
+							size="sm"
+							loading={inbox.isFetching}
+							onClick={() => void inbox.refetch()}
+						>
+							{copy.retry}
+						</Button>
+					</div>
+				) : (
+					<div
+						className="grid gap-1"
+						role="status"
+						aria-label={copy.loading}
+						data-deck-curation-inbox-loading
+					>
+						<Skeleton className="h-5 w-full" />
+						<Skeleton className="h-5 w-2/3" />
+					</div>
+				)}
+			</section>
+		);
+	}
 	const ranked = rankCurationRows(inbox.data.items);
 	return (
 		<section className="grid gap-2" data-deck-curation-inbox>

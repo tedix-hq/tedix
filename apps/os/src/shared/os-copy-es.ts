@@ -308,6 +308,9 @@ export const SPANISH_FEED_DECK_COPY = {
 			empty: "No hay tarjetas abiertas en tu bandeja de curación.",
 			rankedLower: "Prioridad baja",
 			incomplete: "Solo se muestran las primeras tarjetas.",
+			loading: "Cargando tu bandeja de curación",
+			error: "No se pudo cargar tu bandeja de curación.",
+			retry: "Reintentar",
 		},
 		projects: {
 			Examples: "Ejemplos",
