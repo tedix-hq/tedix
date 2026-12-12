@@ -141,7 +141,6 @@ import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";
 import {
 	decorateModernFastPathResult,
 	jsonRpcEnvelopeResponse,
-	readJsonRpcBody,
 	readJsonRpcEnvelope,
 	resolvedMcpServerInfo,
 	validateModernFastPathRequest,
@@ -173,21 +172,6 @@ const log = createMcpLogger("mcp.router");
 // wide fan-out, and persistent failure still reaches the existing diagnostic.
 const SELECTIVE_AGGREGATE_HYDRATION_ATTEMPTS = 2;
 
-async function readInboundMcpTraceMeta(
-	request: Request,
-): Promise<Record<string, unknown> | undefined> {
-	const contentType = request.headers.get("Content-Type") ?? "";
-	if (request.method !== "POST" || !contentType.includes("application/json")) {
-		return undefined;
-	}
-
-	try {
-		return extractMcpTraceMeta(await request.clone().json());
-	} catch {
-		return undefined;
-	}
-}
-
 // =============================================================================
 // stateless MCP handler
 // =============================================================================
@@ -210,6 +194,14 @@ export async function handleMcpRequest(
 	personalAgentSession?: PersonalAgentVisitor,
 ): Promise<Response> {
 	const phaseTimings = requestPhaseTimings(ctx);
+	// One bounded read of this request's JSON-RPC envelope serves trace metadata
+	// and every routing decision below.
+	let envelopeRead: ReturnType<typeof readJsonRpcEnvelope> | undefined;
+	const readEnvelope = () => (envelopeRead ??= readJsonRpcEnvelope(request));
+	const readBody = async () => {
+		const envelope = await readEnvelope();
+		return envelope && "body" in envelope ? envelope.body : null;
+	};
 	const catalogStartedAt = performance.now();
 	const eventResponse = await maybeHandleInteractionEvents(
 		request,
@@ -234,7 +226,7 @@ export async function handleMcpRequest(
 	}
 	const requestedToolName = await extractMcpToolCallName(request);
 	const organizationTarget = request.headers.get("X-Tedix-Organization");
-	const taskBody = multiOrgResource ? await readJsonRpcBody(request) : null;
+	const taskBody = multiOrgResource ? await readBody() : null;
 	const connectTaskRequest =
 		typeof taskBody?.method === "string" &&
 		["tasks/get", "tasks/update", "tasks/cancel"].includes(taskBody.method);
@@ -421,9 +413,7 @@ export async function handleMcpRequest(
 		callerIdentity?.authType === "service" && callerIdentity.skillRunId
 			? (request.headers.get("X-Tedix-Workflow-Tedi-Task-Id") ?? undefined)
 			: undefined;
-	const workflowTaskBody = delegatedTediTaskId
-		? await readJsonRpcBody(request)
-		: null;
+	const workflowTaskBody = delegatedTediTaskId ? await readBody() : null;
 	// A trusted workflow polling its exact tedi task needs only the canonical
 	// run projection. Upstream task lookups still need their owning tool row.
 	if (
@@ -569,7 +559,15 @@ export async function handleMcpRequest(
 	// Prefer inbound W3C trace context (HTTP header first, then SEP-414
 	// `params._meta.traceparent`) so a caller's distributed trace continues through
 	// Tedix; fall back to legacy `X-Trace-Id`, then a fresh UUID.
-	const inboundTraceMeta = await readInboundMcpTraceMeta(request);
+	const inboundEnvelope =
+		request.method === "POST" &&
+		(request.headers.get("Content-Type") ?? "").includes("application/json")
+			? await readEnvelope()
+			: null;
+	const inboundTraceMeta =
+		inboundEnvelope && "body" in inboundEnvelope
+			? extractMcpTraceMeta(inboundEnvelope.body)
+			: undefined;
 	const traceId = resolveInboundTraceId(request.headers, inboundTraceMeta);
 	const tracestate = resolveInboundTracestate(
 		request.headers,
@@ -758,7 +756,7 @@ export async function handleMcpRequest(
 		return Response.json(
 			{
 				jsonrpc: "2.0",
-				id: (await readJsonRpcBody(request))?.id ?? null,
+				id: (await readBody())?.id ?? null,
 				error: {
 					code: -32000,
 					message: "The discovery index is refreshing. Retry shortly.",
@@ -952,7 +950,7 @@ export async function handleMcpRequest(
 	// forked D1 tools that inherit app-level connection routing.
 	const connectionLabel = headerConnectionLabel ?? mcpConnectionLabel;
 	if (requestedToolName === "get_info") {
-		const envelope = await readJsonRpcEnvelope(request);
+		const envelope = await readEnvelope();
 		if (envelope && "error" in envelope) return envelope.error;
 		if (!envelope) return new Response("Invalid MCP request", { status: 400 });
 		const modernError = validateModernFastPathRequest(request, envelope);
@@ -1011,7 +1009,7 @@ export async function handleMcpRequest(
 			}),
 		);
 	}
-	const requestBody = await readJsonRpcBody(request);
+	const requestBody = await readBody();
 	const clientAppsSupported = clientSupportsMcpApps(
 		requestBody,
 		request.headers,
