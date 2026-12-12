@@ -611,7 +611,7 @@ describe("coding validation contract", () => {
 			projectValidation: false,
 		},
 	] as const)(
-		"sets project validation to $projectValidation for $userContent",
+		"sets and renders project validation as $projectValidation for $userContent",
 		({ userContent, effortClass, hasRepository, projectValidation }) => {
 			const wo = buildDelegationWorkOrder({
 				route: makeRoute({ effortClass }),
@@ -619,6 +619,20 @@ describe("coding validation contract", () => {
 				userContent,
 			});
 			expect(wo.projectValidation).toBe(projectValidation);
+			const rendered = renderDelegationWorkOrderMessage({
+				workOrder: wo as unknown as Record<string, unknown>,
+				fallbackContent: userContent,
+				fallbackWorkOrderId: "run-1:auto:tedi-123",
+			});
+			if (projectValidation) {
+				expect(rendered).toContain("Project validation contract:");
+				expect(rendered).toContain("bun run --filter @tedix/<pkg> test:run");
+				expect(rendered).toContain(
+					"Only commit/push after that validation is green.",
+				);
+			} else {
+				expect(rendered).not.toContain("Project validation contract:");
+			}
 		},
 	);
 });
