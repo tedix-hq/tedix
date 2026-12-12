@@ -294,13 +294,13 @@ function graphFreshnessNote(
 ): string | null {
 	if (!meta) return null;
 	if (!meta.graphConfigured || meta.source === "none") {
-		return "No graph projection is configured, so this map is empty by configuration rather than because nothing was learned.";
+		return "The memory map is turned off for this organization, so it is empty. That does not mean nothing was learned.";
 	}
 	if (meta.projectionState === "disabled") {
-		return "The graph projection is disabled; this map is not a current view of memory.";
+		return "The memory map is turned off, so this map is not a current view of memory.";
 	}
 	if (meta.projectionState === "catching_up" || !meta.projectionReady) {
-		return `The graph projection is still catching up${
+		return `The memory map is still updating${
 			meta.projectionReason ? ` (${meta.projectionReason})` : ""
 		}, so recent facts may be missing from this map.`;
 	}
@@ -309,7 +309,7 @@ function graphFreshnessNote(
 		meta.degraded ||
 		!meta.graphHealthy
 	) {
-		return `The graph projection is degraded${
+		return `The memory map is having problems${
 			meta.projectionReason ? ` (${meta.projectionReason})` : ""
 		}; treat this map as incomplete.`;
 	}
