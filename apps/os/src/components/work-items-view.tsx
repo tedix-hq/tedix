@@ -60,7 +60,7 @@ import {
 import {
 	dispositionVariant,
 	workOwnerName,
-} from "@/components/work-factory-pages";
+} from "@/components/work-item-status";
 import { useWorkPrincipalNames } from "@/components/work-operations-shared";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { copyText } from "@/hooks/use-copy-text";

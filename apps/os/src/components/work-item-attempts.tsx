@@ -1,0 +1,258 @@
+import { LoadingArea } from "@/components/loading-area";
+import {
+	PROJECTION_FAILURE_FALLBACK,
+	WorkReadFailure,
+} from "@/components/work-surface-primitives";
+import { useQuery } from "@tanstack/react-query";
+import { readWorkAttemptTelemetry } from "@/lib/work-attempt-telemetry";
+import { Link } from "@/components/kumo/link";
+import {
+	Collapsible,
+	CollapsibleDefaultTrigger,
+	CollapsibleDefaultContent,
+} from "@/components/kumo/collapsible";
+import { attemptCommits } from "@/components/agent-run-card";
+import { ClipboardText } from "@/components/kumo/clipboard-text";
+import { SectionCollection } from "@/components/kumo/page";
+import { Text } from "@/components/kumo/text";
+import {
+	formatPercent,
+	useOsFormattingPreferences,
+	sentenceCase,
+} from "@/lib/format";
+import { settingsPagePath } from "@/lib/os-settings-pages";
+import { ROUTING_MODE_LABELS } from "@tedix/api-contract/utils/routing-mode";
+import type { RoutingModeSource } from "@tedix/api-contract/schemas/routing-mode";
+import { workItemRoutingModeQueryOptions } from "@/lib/os-query-options";
+import { absoluteTime } from "@/lib/time";
+
+export type WorkAttemptActivityFields = {
+	executorSessionId?: string | null;
+	externalSessionKey?: string | null;
+	heartbeatAt?: string | null;
+	expiresAt?: string | null;
+	finishedAt?: string | null;
+	summary?: string | null;
+	metadata?: Record<string, unknown>;
+	runnerMetrics?: Record<string, unknown>;
+};
+
+function workAttemptSessionLabel(session: string): string {
+	if (!session.startsWith("codex:")) return "Agent session";
+	const slug =
+		/^codex:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}[-:]([a-z][a-z0-9-]*)$/i.exec(
+			session,
+		)?.[1];
+	return slug ? `Codex chat · ${slug}` : "Codex chat";
+}
+
+export function WorkAttemptActivity({
+	attempt,
+}: {
+	attempt: WorkAttemptActivityFields;
+}) {
+	useOsFormattingPreferences();
+	const session = attempt.externalSessionKey || attempt.executorSessionId;
+	const timestamp = attempt.finishedAt ?? attempt.heartbeatAt;
+	const telemetry = readWorkAttemptTelemetry(attempt);
+	const overdue =
+		!attempt.finishedAt &&
+		attempt.expiresAt &&
+		Date.parse(attempt.expiresAt) <= Date.now();
+	return (
+		<Collapsible className="grid gap-0.5 whitespace-normal">
+			{overdue ? (
+				<Text as="span" role="label" tone="secondary">
+					Update overdue
+				</Text>
+			) : null}
+			<Text as="span" role="label" tone="secondary">
+				{timestamp ? (
+					<>
+						{attempt.finishedAt ? "Finished" : "Last update"}{" "}
+						<time dateTime={timestamp} title={absoluteTime(timestamp)}>
+							{absoluteTime(timestamp)}
+						</time>
+					</>
+				) : (
+					"Activity time not recorded"
+				)}
+			</Text>
+			<Text as="span" role="label" tone="secondary" className="break-words">
+				Runner {telemetry.runner ?? "not recorded"} · Routing rule{" "}
+				{telemetry.routingRule ?? "not recorded"}
+			</Text>
+			{telemetry.summaryLine ? (
+				<Text
+					as="span"
+					role="label"
+					tone="secondary"
+					className="tabular-nums"
+					data-attempt-telemetry=""
+				>
+					{telemetry.summaryLine}
+				</Text>
+			) : null}
+			{!telemetry.model ? (
+				<Text as="span" role="label" tone="secondary">
+					Model not recorded
+				</Text>
+			) : null}
+			<Text as="span" role="label" tone="secondary" className="break-words">
+				{telemetry.routingReason ?? "No routing reason was recorded."}
+			</Text>
+			<CollapsibleDefaultTrigger>Session details</CollapsibleDefaultTrigger>
+			<CollapsibleDefaultContent keepMounted>
+				<Text as="span" role="label" tone="secondary" className="break-all">
+					{session ? workAttemptSessionLabel(session) : "Session not recorded"}
+				</Text>
+			</CollapsibleDefaultContent>
+		</Collapsible>
+	);
+}
+
+function attemptOutcomeLabel(attempt: {
+	outcome: string | null;
+	runtimeState: string;
+}) {
+	if (attempt.outcome) return sentenceCase(attempt.outcome);
+	return ["queued", "running", "waiting", "retrying"].includes(
+		attempt.runtimeState,
+	)
+		? "In progress"
+		: "No recorded outcome";
+}
+
+export function WorkRecordedOutcome({
+	onRetry,
+	retrying,
+	attempt,
+	pending = false,
+	error,
+}: {
+	attempt?: {
+		runtimeState: string;
+		outcome: string | null;
+	} & WorkAttemptActivityFields;
+	pending?: boolean;
+	error?: unknown;
+	onRetry?: () => unknown;
+	retrying?: boolean;
+}) {
+	const commits = attemptCommits(attempt);
+	return (
+		<SectionCollection
+			title="Recorded outcome"
+			description="Work is marked complete. Check the latest run result and any published changes below."
+			empty="No run result recorded."
+		>
+			<li className="grid gap-2">
+				{error ? (
+					<WorkReadFailure
+						fallback={PROJECTION_FAILURE_FALLBACK}
+						title="Recorded outcome unavailable"
+						error={error}
+						onRetry={onRetry}
+						retrying={retrying}
+					/>
+				) : pending ? (
+					<LoadingArea className="h-16" label="Loading recorded outcome" />
+				) : attempt ? (
+					<>
+						<Text weight="medium">
+							Latest run: {sentenceCase(attempt.runtimeState)} ·{" "}
+							{attemptOutcomeLabel(attempt)}
+						</Text>
+						<WorkAttemptActivity attempt={attempt} />
+						{attempt.summary ? (
+							<Text as="p" className="m-0 whitespace-pre-wrap break-words">
+								{attempt.summary}
+							</Text>
+						) : null}
+						{!attempt.finishedAt || !attempt.outcome ? (
+							<Text as="p" role="label" tone="secondary">
+								The latest run has no recorded outcome.
+							</Text>
+						) : null}
+						<Text as="p" role="label" tone="secondary">
+							Recorded commits
+						</Text>
+						{commits.shas.length ? (
+							commits.shas.map((sha) => (
+								<span key={sha} className="flex flex-wrap items-center gap-2">
+									{commits.repository ? (
+										<Link
+											href={`https://github.com/${commits.repository}/commit/${sha}`}
+											target="_blank"
+											rel="noreferrer"
+											className="font-mono"
+										>
+											{sha.slice(0, 7)}
+										</Link>
+									) : (
+										<code>{sha.slice(0, 7)}</code>
+									)}
+									<ClipboardText
+										text={sha}
+										textToCopy={sha}
+										size="sm"
+										className="max-w-full"
+									/>
+								</span>
+							))
+						) : (
+							<Text as="p" role="label" tone="secondary">
+								No commits recorded for this run.
+							</Text>
+						)}
+					</>
+				) : (
+					<Text as="p" role="body" tone="secondary">
+						The task is closed. No run result or deployment is recorded here.
+					</Text>
+				)}
+			</li>
+		</SectionCollection>
+	);
+}
+
+const ROUTING_MODE_SOURCE_COPY: Record<RoutingModeSource, string> = {
+	work_item: "pinned on this Work Item",
+	project: "pinned on this Work Item's project",
+	organization: "set for the organization",
+	default: "the default, because nothing is set",
+};
+
+/** Which routing mode the next run of this Work Item uses, and where it comes from. */
+export function WorkItemRoutingMode({ itemId }: { itemId: string }) {
+	const resolved = useQuery(workItemRoutingModeQueryOptions(itemId));
+	if (resolved.isPending) return null;
+	if (resolved.isError)
+		return (
+			<Text as="p" tone="secondary">
+				The routing mode for this Work Item could not be loaded.
+			</Text>
+		);
+	const { mode, source, economySuccessFloor } = resolved.data;
+	const pinned = source === "work_item";
+	return (
+		<section aria-label="Routing mode" className="grid gap-1">
+			<Text as="p">
+				Routing mode: <strong>{ROUTING_MODE_LABELS[mode]}</strong>,{" "}
+				{ROUTING_MODE_SOURCE_COPY[source]}
+				{mode === "economy"
+					? `. Lowest success rate: ${formatPercent(economySuccessFloor)}`
+					: ""}
+				.{" "}
+				<Link href={settingsPagePath("routing")}>
+					{pinned ? "Change or remove the pin" : "Change routing mode"}
+				</Link>
+			</Text>
+			{pinned ? (
+				<Text as="p" tone="secondary">
+					This Work Item ignores its project's pin and the organization's mode.
+				</Text>
+			) : null}
+		</section>
+	);
+}

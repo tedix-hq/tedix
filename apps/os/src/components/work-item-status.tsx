@@ -1,0 +1,545 @@
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { Textarea } from "@/components/kumo/textarea";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import {
+	type GetWorkItemResult,
+	type WorkItem,
+} from "@tedix/api-contract/schemas/work-items";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
+import * as z from "zod";
+import { WorkHandInSendBack } from "@/components/work-hand-in-send-back";
+import { OS_COPY } from "@/shared/os-copy";
+import { WORK_CHECK_STATE_LABEL, workCheckState } from "@/lib/work-check-state";
+import { plainWorkText } from "@/lib/work-detail";
+import { Link } from "@/components/kumo/link";
+import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
+import { Surface } from "@/components/kumo/surface";
+import { Text } from "@/components/kumo/text";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import {
+	osQuery,
+	workItemAttemptsQueryOptions,
+	workItemDetailQueryOptions,
+	workItemPendingApprovalsQueryOptions,
+	workItemReadinessQueryOptions,
+} from "@/lib/os-query-options";
+import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
+import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { workStatusDetail } from "@/lib/work-display";
+
+export function dispositionVariant(disposition: WorkItem["disposition"]) {
+	if (disposition === "completed") return "success" as const;
+	if (disposition === "cancelled") return "outline" as const;
+	if (disposition === "accepted") return "secondary" as const;
+	return "warning" as const;
+}
+
+export type PrincipalNames = ReadonlyMap<string, string>;
+
+/**
+ * The accountable owner's display name, resolved from the `type:id` name map
+ * (people by Descope user id, tedis by id). Opaque identifiers stay hidden
+ * while names load or when the reader cannot list members.
+ */
+export function workOwnerName(
+	type: string | null | undefined,
+	id: string | null,
+	names: PrincipalNames = new Map(),
+): string {
+	if (!id) return OS_COPY.work.unassigned;
+	const named = type
+		? names.get(`${type}:${id}`)
+		: (names.get(`user:${id}`) ??
+			names.get(`tedi:${id}`) ??
+			names.get(`external_agent:${id}`));
+	return named ?? OS_COPY.work.ownerUnavailable;
+}
+
+export function WorkItemStatusSummary({
+	disposition,
+	accountableOwnerType,
+	accountableOwnerId,
+	principalNames,
+	readiness,
+	requirements: { requiredCapabilities, requiredAuthorities },
+	needsExecutor,
+	readyForRunner,
+	acceptAction,
+	laneRetryAction,
+	approvalAction,
+	completeAction,
+	escalatedReviewAction,
+	checkLine,
+	attemptState,
+	latestRunOutcome,
+	showStatus = true,
+}: {
+	/** False where the page header already shows the status badge. */
+	showStatus?: boolean;
+	/** Runtime state of the newest Attempt, when one is known. */
+	attemptState?: string | null;
+	/** How the newest run ended, when it has. */
+	latestRunOutcome?: string | null;
+	disposition: WorkItem["disposition"];
+	accountableOwnerType?: string | null;
+	accountableOwnerId: string | null;
+	principalNames?: PrincipalNames;
+	readiness?: {
+		state: string;
+		ready: boolean;
+		reasons: Array<{ detail: string }>;
+	};
+	requirements: Pick<WorkItem, "requiredCapabilities" | "requiredAuthorities">;
+	needsExecutor?: boolean;
+	readyForRunner?: boolean;
+	acceptAction?: ReactNode;
+	laneRetryAction?: ReactNode;
+	/** The item's open approval request; defaults to a link to the queue. */
+	approvalAction?: ReactNode;
+	completeAction?: ReactNode;
+	escalatedReviewAction?: ReactNode;
+	checkLine?: ReactNode;
+}) {
+	const owner = workOwnerName(
+		accountableOwnerType,
+		accountableOwnerId,
+		principalNames,
+	);
+	const firstName =
+		owner === OS_COPY.work.ownerUnavailable || owner === OS_COPY.work.unassigned
+			? "The owner"
+			: owner.split(/\s+/)[0]!;
+	// Say what is still needed, such as a second person's approval, unless the
+	// reason only names the missing authority.
+	const readinessDetail = readiness?.reasons[0]?.detail;
+	const approvalDetail =
+		readinessDetail && !/^Missing approval \S+$/.test(readinessDetail)
+			? readinessDetail
+			: null;
+	return (
+		<Surface
+			render={<section />}
+			tier="panel"
+			aria-label="Work item status"
+			className="grid gap-3 p-4"
+		>
+			{showStatus ? (
+				<Text as="p" className="flex flex-wrap items-center gap-2">
+					{OS_COPY.work.status}{" "}
+					<Badge variant={dispositionVariant(disposition)}>
+						{OS_COPY.work.dispositions[disposition]}
+					</Badge>
+				</Text>
+			) : null}
+			{checkLine}
+			{disposition === "proposed" ? (
+				<div className="flex flex-wrap items-center gap-3">
+					<Text as="p" tone="secondary">
+						{OS_COPY.work.needsAcceptance(firstName)}
+					</Text>
+					{acceptAction}
+				</div>
+			) : disposition === "accepted" && laneRetryAction ? (
+				laneRetryAction
+			) : disposition === "accepted" &&
+			  readiness?.state === "approval_blocked" ? (
+				<div className="flex flex-wrap items-center gap-3">
+					<Text as="p" tone="secondary">
+						{OS_COPY.work.needsApproval}
+					</Text>
+					{approvalDetail ? (
+						<Text as="p" className="m-0 basis-full break-words" role="label">
+							{approvalDetail}
+						</Text>
+					) : null}
+					{approvalAction ?? (
+						<Link href="/work?tab=needs-you&type=approvals">
+							{OS_COPY.work.openApprovals}
+						</Link>
+					)}
+				</div>
+			) : disposition === "accepted" &&
+			  (attemptState === "running" || attemptState === "retrying") ? (
+				<Text as="p" tone="secondary">
+					{OS_COPY.work.inProgress}
+				</Text>
+			) : disposition === "accepted" &&
+			  latestRunOutcome === "waiting_on_user" ? (
+				<div className="flex flex-wrap items-center gap-3">
+					<Text as="p" tone="secondary">
+						The agent asked a question and waits for your answer.
+					</Text>
+					<Button
+						size="sm"
+						render={<Link href="/work?tab=needs-you&type=decisions" />}
+					>
+						Answer in Decisions
+					</Button>
+				</div>
+			) : disposition === "accepted" ? (
+				<Text as="p" tone="secondary">
+					{needsExecutor && !readinessDetail
+						? OS_COPY.work.needsExecutor
+						: readyForRunner && readiness?.ready
+							? OS_COPY.work.queuedForRunner
+							: readiness?.ready
+								? OS_COPY.work.ready
+								: (readinessDetail ?? OS_COPY.work.waitingNextStep)}
+				</Text>
+			) : null}
+			{requiredCapabilities.length || requiredAuthorities.length ? (
+				<dl className="m-0 grid gap-2">
+					{requiredCapabilities.length > 0 && (
+						<div>
+							<Text as="dt" role="label" tone="secondary">
+								Required capabilities
+							</Text>
+							<Text as="dd" className="m-0 wrap-anywhere">
+								{requiredCapabilities.join(", ")}
+							</Text>
+						</div>
+					)}
+					{requiredAuthorities.length > 0 && (
+						<div>
+							<Text as="dt" role="label" tone="secondary">
+								Required authorities
+							</Text>
+							<Text as="dd" className="m-0 wrap-anywhere">
+								{requiredAuthorities.join(", ")}
+							</Text>
+						</div>
+					)}
+				</dl>
+			) : null}
+			{completeAction}
+			{escalatedReviewAction}
+		</Surface>
+	);
+}
+
+/** Links a landed item to its Check, and a Check to the Work it checks. */
+export function WorkItemCheckLine({ item }: { item: WorkItem }) {
+	const isCheck = item.metadata?.reviewStep === "check";
+	const activeStepId = isCheck ? null : item.reviewWorkItemId;
+	const activeStep = useQuery({
+		...workItemDetailQueryOptions(activeStepId ?? ""),
+		enabled: Boolean(activeStepId),
+	}).data?.workItem;
+	const activeCheck =
+		activeStep?.metadata?.reviewStep === "check" ? activeStep : null;
+
+	// Settlement clears the active step after a pass and replaces it with a Fix
+	// after a failure. The saved verdict still points to the Check in both cases.
+	const receipt = item.metadata?.reviewLastVerdict;
+	const verdict = isRecord(receipt) ? receipt : null;
+	const lastCheckId =
+		verdict?.verdict === "pass" || verdict?.verdict === "fail"
+			? z.uuid().safeParse(verdict.checkWorkItemId).data
+			: undefined;
+	const otherId = isCheck
+		? item.reviewOfWorkItemId
+		: (activeCheck?.id ?? lastCheckId);
+	const other = useQuery({
+		...workItemDetailQueryOptions(otherId ?? ""),
+		enabled: Boolean(otherId) && !activeCheck,
+	});
+	const checkAttempts = useQuery({
+		...workItemAttemptsQueryOptions(activeCheck?.id ?? ""),
+		enabled: Boolean(activeCheck),
+	});
+	if (!otherId) return null;
+	const linkedItem = activeCheck ?? other.data?.workItem;
+	const title = linkedItem?.title ? plainWorkText(linkedItem.title) : null;
+	if (isCheck)
+		return (
+			<Text as="p" tone="secondary">
+				<span>Checks Work: </span>
+				<Link variant="record" href={`/work/items/${otherId}`}>
+					{title ?? "Open the Work this Check covers"}
+				</Link>
+			</Text>
+		);
+	const state = activeCheck
+		? checkAttempts.data && workCheckState(checkAttempts.data.data)
+		: verdict?.verdict === "pass"
+			? "passed"
+			: "failed";
+	return (
+		<Text as="p" tone="secondary">
+			<span>Check: </span>
+			<Link variant="record" href={`/work/items/${otherId}`}>
+				{title ?? "Open the Check"}
+			</Link>
+			{state ? (
+				<>
+					{" · "}
+					<Badge
+						variant={
+							state === "passed"
+								? "success"
+								: state === "failed"
+									? "error"
+									: "secondary"
+						}
+					>
+						{WORK_CHECK_STATE_LABEL[state]}
+					</Badge>
+				</>
+			) : null}
+		</Text>
+	);
+}
+
+export function WorkItemAcceptance({ item }: { item: WorkItem }) {
+	const role = useOsOperationalContext().data?.authority?.role;
+	const client = useQueryClient();
+	const accept = useMutation({
+		mutationFn: () =>
+			osApi.workItems.accept({
+				id: item.id,
+				acceptanceContract: item.acceptanceContract ?? {
+					version: 1,
+					doneLooksLike: item.title,
+				},
+			}),
+		onSuccess: () =>
+			client.invalidateQueries({
+				queryKey: osQuery.workItems.key({ type: "query" }),
+			}),
+	});
+	// The API accepts for an organization owner or admin, whoever owns the
+	// Work: a tedi's proposal needs a person who may accept it.
+	if (role !== "owner" && role !== "admin") return null;
+	return (
+		<div className="grid gap-1">
+			<Button disabled={accept.isPending} onClick={() => accept.mutate()}>
+				{accept.isPending ? OS_COPY.work.accepting : OS_COPY.work.accept}
+			</Button>
+			{accept.isError ? (
+				<Text role="label" tone="error">
+					{/* The API names what acceptance still needs. */}
+					{errorMessage(accept.error, OS_COPY.work.acceptError)}
+				</Text>
+			) : null}
+		</div>
+	);
+}
+
+export function WorkItemLaneRetry({
+	itemId,
+	retry,
+}: {
+	itemId: string;
+	retry: NonNullable<
+		Awaited<ReturnType<typeof osApi.workItems.getReadiness>>["laneRetry"]
+	>;
+}) {
+	const role = useOsOperationalContext().data?.authority?.role;
+	const client = useQueryClient();
+	const grant = useMutation({
+		mutationFn: () =>
+			osApi.workItems.grantLaneAttempt({
+				id: itemId,
+				attemptId: retry.attemptId,
+				expectedWorkItemVersion: retry.workItemVersion,
+				reason: "Allowed one more run from the Work Item page.",
+			}),
+		onSuccess: () =>
+			Promise.all([
+				client.invalidateQueries({
+					queryKey: osQuery.workItems.key({ type: "query" }),
+				}),
+				client.invalidateQueries({
+					queryKey: osQuery.workInteractions.key({ type: "query" }),
+				}),
+			]),
+	});
+
+	return (
+		<div className="grid gap-2">
+			<Text as="p" tone="secondary">
+				Held after reaching the run failure limit.
+			</Text>
+			<Text as="p" className="whitespace-pre-wrap break-words">
+				Last failure:{" "}
+				{sanitizeUntrustedText(
+					retry.summary?.trim() || "No failure summary was recorded.",
+				)}
+			</Text>
+			{role === "owner" || role === "admin" ? (
+				<Button
+					size="sm"
+					className="justify-self-start"
+					disabled={grant.isPending}
+					onClick={() => grant.mutate()}
+				>
+					{grant.isPending ? "Allowing one more run…" : "Allow one more run"}
+				</Button>
+			) : null}
+			{grant.isError ? (
+				<Text as="p" role="label" tone="error">
+					<span role="alert">
+						{errorMessage(grant.error, "Could not allow another run.")}
+					</span>
+				</Text>
+			) : null}
+		</div>
+	);
+}
+
+/** The item's open approval request, decided here or opened on Approvals. */
+export function WorkItemApprovalRequest({ itemId }: { itemId: string }) {
+	const client = useQueryClient();
+	const pending = useQuery(workItemPendingApprovalsQueryOptions(itemId));
+	const row = pending.data?.data.find((entry) => entry.canDecide);
+	const decide = useMutation({
+		mutationFn: (decision: "approved" | "rejected") =>
+			osApi.workApprovals.decide({
+				proposalId: row!.proposal.id,
+				expectedProposalVersion: row!.proposal.version,
+				decision,
+				rationale:
+					decision === "approved"
+						? "Approved on the Work item page."
+						: "Rejected on the Work item page.",
+			}),
+		onSuccess: () =>
+			Promise.all([
+				client.invalidateQueries({
+					queryKey: osQuery.workApprovals.listInbox.key({ type: "query" }),
+				}),
+				client.invalidateQueries({
+					queryKey: workItemReadinessQueryOptions(itemId).queryKey,
+				}),
+			]),
+	});
+	const open = pending.data?.data[0];
+	const href = open
+		? `/work?tab=needs-you&type=approvals&proposal=${open.proposal.id}`
+		: "/work?tab=needs-you&type=approvals";
+	return (
+		<div className="grid gap-2">
+			{row ? (
+				<Text as="p" className="m-0 break-words" role="label">
+					{sanitizeUntrustedText(row.proposal.requestRationale)}
+				</Text>
+			) : null}
+			<div className="flex flex-wrap items-center gap-2">
+				{row ? (
+					<>
+						<Button
+							size="sm"
+							disabled={decide.isPending}
+							onClick={() => decide.mutate("approved")}
+						>
+							Approve
+						</Button>
+						<Button
+							size="sm"
+							variant="secondary"
+							disabled={decide.isPending}
+							onClick={() => decide.mutate("rejected")}
+						>
+							Reject
+						</Button>
+					</>
+				) : null}
+				<Link href={href}>{OS_COPY.work.openApprovals}</Link>
+			</div>
+			{decide.error ? (
+				<Text as="p" className="m-0" role="label" tone="error">
+					{errorMessage(decide.error)}
+				</Text>
+			) : null}
+		</div>
+	);
+}
+
+export function WorkItemCompletion({
+	itemId,
+	handInVersion,
+	requiresNote,
+}: {
+	itemId: string;
+	handInVersion?: number;
+	requiresNote: boolean;
+}) {
+	const approval = handInVersion !== undefined;
+	const label = approval ? "Approve hand-in" : OS_COPY.work.complete;
+	const [open, setOpen] = useState(false);
+	const [note, setNote] = useState("");
+	const client = useQueryClient();
+	const complete = useMutation({
+		mutationFn: () =>
+			osApi.workItems.complete(
+				approval
+					? { id: itemId, expectedHandInVersion: handInVersion }
+					: { id: itemId, ...(requiresNote ? { note: note.trim() } : {}) },
+			),
+		onSuccess: (workItem) => {
+			setOpen(false);
+			client.setQueryData<GetWorkItemResult>(
+				workItemDetailQueryOptions(itemId).queryKey,
+				(current) =>
+					current && current.workItem.version <= workItem.version
+						? { ...current, workItem, canComplete: false }
+						: current,
+			);
+			return client.invalidateQueries({
+				queryKey: osQuery.workItems.key({ type: "query" }),
+			});
+		},
+	});
+	return (
+		<div className="flex flex-wrap gap-2">
+			<Button
+				disabled={complete.isPending}
+				onClick={() => {
+					complete.reset();
+					setOpen(true);
+				}}
+			>
+				{label}
+			</Button>
+			{approval && (
+				<WorkHandInSendBack
+					itemId={itemId}
+					version={handInVersion}
+					disabled={complete.isPending}
+				/>
+			)}
+			<ConfirmDialog
+				open={open}
+				onOpenChange={setOpen}
+				title={approval ? "Approve this Work?" : OS_COPY.work.completeTitle}
+				description={
+					approval
+						? "Approval completes this Work and releases dependent items."
+						: requiresNote
+							? "Complete the Work and any linked pending Check. Your note will be recorded in Work history."
+							: OS_COPY.work.completeDescription
+				}
+				confirmLabel={label}
+				pendingLabel={OS_COPY.work.completing}
+				isPending={complete.isPending}
+				error={complete.error && workStatusDetail(errorMessage(complete.error))}
+				confirmDisabled={requiresNote && !note.trim()}
+				onConfirm={() => complete.mutate()}
+			>
+				{requiresNote ? (
+					<Textarea
+						aria-label="Completion note"
+						placeholder="Why are you completing this Work?"
+						value={note}
+						maxLength={4000}
+						disabled={complete.isPending}
+						onChange={(event) => setNote(event.target.value)}
+					/>
+				) : null}
+			</ConfirmDialog>
+		</div>
+	);
+}

@@ -10,7 +10,7 @@ import {
 	operationalContextQueryOptions,
 	workItemReadinessQueryOptions,
 } from "@/lib/os-query-options";
-import { WorkItemLaneRetry } from "./work-factory-pages";
+import { WorkItemLaneRetry } from "./work-item-status";
 
 const mocks = vi.hoisted(() => ({ readiness: vi.fn(), grant: vi.fn() }));
 vi.mock("@/lib/api", async (original) => {

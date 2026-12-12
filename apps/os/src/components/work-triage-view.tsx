@@ -47,7 +47,7 @@ import {
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
-import { workOwnerName } from "@/components/work-factory-pages";
+import { workOwnerName } from "@/components/work-item-status";
 import {
 	OperationPicker,
 	useWorkPrincipalNames,

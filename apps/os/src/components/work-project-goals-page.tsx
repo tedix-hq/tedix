@@ -8,7 +8,7 @@ import {
 	ProjectBrief,
 	ProjectSummary,
 	WorkItemsTable,
-} from "@/components/work-factory-pages";
+} from "@/components/work-items-table";
 import { ProjectEpics } from "@/components/work-project-epics";
 import {
 	ProjectFactoryHealth,

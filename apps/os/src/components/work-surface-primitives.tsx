@@ -80,6 +80,9 @@ export function WorkListSkeleton({
 	);
 }
 
+export const PROJECTION_FAILURE_FALLBACK =
+	"This list could not be loaded. Try again; if it keeps failing, ask an administrator to check the service status.";
+
 export function WorkReadFailure({
 	title,
 	error,
