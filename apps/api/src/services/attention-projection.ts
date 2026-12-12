@@ -68,10 +68,8 @@ import {
 } from "@tedix/api-contract/utils/factory-class-autonomy";
 import { factoryCardDelivery } from "@tedix/api-contract/utils/decision-class-policy";
 import { osWorkspacesContractRouter } from "../rpc/routers/os-workspaces";
-import {
-	listVisibleWorkspaceSheets,
-	readVisibleOutputRevision,
-} from "../rpc/routers/os-workspace-outputs";
+import { readVisibleOutputRevision } from "../rpc/routers/os-output-access";
+import { listVisibleWorkspaceSheets } from "../rpc/routers/os-workspace-outputs";
 import { userSettingsContractRouter } from "../rpc/routers/user-settings";
 import { workItemsContractRouter } from "../rpc/routers/work-items";
 import { internalDecisionFeed } from "./internal-decision-feed";

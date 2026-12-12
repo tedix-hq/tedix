@@ -1,0 +1,324 @@
+import {
+	getOrganizationProfile,
+	getOrganizationOsTheme,
+} from "@tedix/db/queries/organizations";
+import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
+import { implement } from "@orpc/server";
+import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
+import {
+	type OsOutputExportFormat,
+	type OsOutputKind,
+	type OsOutputRevision,
+	OS_OUTPUT_EXPORT_FORMAT_KINDS,
+} from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
+import {
+	isUsableScreenshot,
+	runBrowserQuickAction,
+} from "../../integrations/browser-run/client";
+import {
+	inlineOsExportImages,
+	inlineOsOutputAssets,
+	type OsExportAssetReader,
+} from "../../lib/os-export-images";
+import { outputAssetReader } from "../../services/os-output-assets";
+import {
+	OS_EXPORT_RESOURCE_WAIT,
+	renderOsOutputHtml,
+} from "../../lib/os-output-html";
+import {
+	mapOsOutputRevisionRow,
+	mapOsOutputRow,
+} from "../../services/os-output-library";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
+import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
+import { requireOutput } from "./os-workspaces-shared";
+import { requireCurrentOutputRevision } from "./os-output-edits";
+
+const os = implement(osWorkspacesContract).$context<BaseContext>();
+const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
+const authorOs = authed.use(AUTHZ.osAuthor);
+
+const EXPORT_CONTENT_TYPES = {
+	pdf: "application/pdf",
+	png: "image/png",
+	markdown: "text/markdown; charset=utf-8",
+	html: "text/html; charset=utf-8",
+	csv: "text/csv; charset=utf-8",
+	xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+} as const satisfies Record<OsOutputExportFormat, string>;
+
+/**
+ * Print or photograph the output through Browser Rendering. Only `pdf` and
+ * `png` come through here: they are renderings of a laid-out page, and that
+ * layout is exactly what an Office file must not be made of.
+ */
+async function renderExportBytes(
+	context: BaseContext,
+	output: OsOutputRow,
+	revision: OsOutputRevision,
+	format: "pdf" | "png",
+	organization: PresentationAppearance,
+	readAsset: OsExportAssetReader,
+	revisionHeader: boolean,
+): Promise<Uint8Array> {
+	if (!context.env.BROWSER) {
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Output export requires Browser Rendering; the BROWSER binding is not configured",
+		);
+	}
+	const content = await inlineOsExportImages(revision.content, readAsset);
+	const html = renderOsOutputHtml(
+		mapOsOutputRow(output),
+		{
+			...revision,
+			content,
+		},
+		organization,
+		{ loadBodyFont: true, revisionHeader },
+	);
+	const response = await runBrowserQuickAction(
+		context.env.BROWSER,
+		format === "pdf" ? "pdf" : "screenshot",
+		{
+			html,
+			...OS_EXPORT_RESOURCE_WAIT,
+			...(format === "png" && content.kind === "presentation"
+				? {
+						viewport: { width: 1200, height: 675 },
+						screenshotOptions: { fullPage: true },
+					}
+				: {}),
+			...(format === "pdf"
+				? { pdfOptions: { preferCSSPageSize: true, printBackground: true } }
+				: {}),
+		},
+	);
+	const bytes = new Uint8Array(await response.arrayBuffer());
+	if (format === "png") {
+		const responseType =
+			response.headers.get("content-type") ?? EXPORT_CONTENT_TYPES.png;
+		if (!isUsableScreenshot(bytes, responseType)) {
+			throw createError(
+				ErrorCodes.INTERNAL_SERVER_ERROR,
+				`Browser Rendering returned an unusable image (${responseType}, ${bytes.byteLength} bytes)`,
+			);
+		}
+	} else if (bytes.byteLength === 0) {
+		throw createError(
+			ErrorCodes.INTERNAL_SERVER_ERROR,
+			"Browser Rendering returned an empty PDF",
+		);
+	}
+	return bytes;
+}
+
+export const outputsExport = authorOs.outputs.export.handler(
+	async ({ input, context }) => {
+		const output = await requireOutput(context, input.outputId);
+		if (
+			input.expectedWorkspaceId !== undefined &&
+			input.expectedWorkspaceId !== output.workspaceId
+		)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"This file moved to another workspace. Reopen it before exporting.",
+			);
+		// The kind gate runs before anything else is loaded or rendered: a
+		// `.pptx` of a spreadsheet is not a degraded export, it is a category
+		// error, and hiding the button in one client is not a refusal.
+		const applicableKinds: readonly OsOutputKind[] =
+			OS_OUTPUT_EXPORT_FORMAT_KINDS[input.format];
+		if (!applicableKinds.includes(output.kind)) {
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				`${input.format} export applies to ${applicableKinds.join(", ")} outputs; this output is a ${output.kind}`,
+			);
+		}
+		const revisionRow = await requireCurrentOutputRevision(context, output);
+		const revision = mapOsOutputRevisionRow(revisionRow);
+		if (
+			input.expectedRevision !== undefined &&
+			input.expectedRevision !== revision.revision
+		)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"The saved revision changed. Reload before exporting.",
+			);
+		let selectedSheetIndex: number | undefined;
+		if (input.sheetId) {
+			if (input.format !== "csv") {
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"sheetId is valid only for CSV exports",
+				);
+			}
+			selectedSheetIndex =
+				revision.content.kind === "sheet"
+					? revision.content.workbook?.sheets.findIndex(
+							(sheet) => sheet.id === input.sheetId,
+						)
+					: undefined;
+			if (selectedSheetIndex === undefined || selectedSheetIndex < 0) {
+				throw createError(ErrorCodes.BAD_REQUEST, "Sheet not found");
+			}
+		}
+		const revisionHeader = input.revisionHeader === true;
+		if (
+			revisionHeader &&
+			((output.kind !== "document" && output.kind !== "sheet") ||
+				(input.format !== "pdf" &&
+					input.format !== "png" &&
+					input.format !== "html"))
+		) {
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"revisionHeader is valid only for pdf, png and html exports of documents and sheets",
+			);
+		}
+		let organization: PresentationAppearance = {};
+		if (output.kind === "presentation") {
+			const [profile, appearance] = await Promise.all([
+				getOrganizationProfile(context.db, output.organizationId),
+				getOrganizationOsTheme(context.db, output.organizationId),
+			]);
+			organization = {
+				name: profile?.name,
+				logoUrl: profile?.logoUrl,
+				appearance,
+			};
+			if (revision.content.kind === "presentation") {
+				for (const slide of revision.content.deck?.slides ?? []) {
+					for (const element of slide.elements) {
+						if (element.type === "logo") {
+							element.src ??= organization.logoUrl ?? undefined;
+							element.type = element.src ? "image" : "text";
+							element.text = organization.name ?? "";
+						}
+					}
+				}
+			}
+		}
+		const readAsset = outputAssetReader({
+			organizationId: output.organizationId,
+			outputId: output.id,
+		});
+		let bytes: Uint8Array;
+		let extension: string = input.format === "markdown" ? "md" : input.format;
+		let contentType: string = EXPORT_CONTENT_TYPES[input.format];
+		if (input.format === "pdf" || input.format === "png") {
+			bytes = await renderExportBytes(
+				context,
+				output,
+				revision,
+				input.format,
+				organization,
+				readAsset,
+				revisionHeader,
+			);
+		} else if (input.format === "csv" && revision.content.kind === "sheet") {
+			const { buildOsSheetCsv } = await import("../../lib/os-output-csv");
+			({ bytes, extension, contentType } = await buildOsSheetCsv(
+				revision.content,
+				input.sheetId,
+			));
+		} else if (
+			(input.format === "markdown" || input.format === "html") &&
+			revision.content.kind === "document"
+		) {
+			const content = await inlineOsExportImages(revision.content, readAsset);
+			const { renderOsDocumentMarkdown } =
+				await import("@tedix/api-contract/utils/os-output-markdown");
+			bytes = new TextEncoder().encode(
+				input.format === "markdown"
+					? renderOsDocumentMarkdown(content)
+					: renderOsOutputHtml(
+							mapOsOutputRow(output),
+							{ ...revision, content },
+							{},
+							{ revisionHeader },
+						),
+			);
+		} else if (
+			input.format === "html" &&
+			revision.content.kind === "presentation"
+		) {
+			// The same page the PDF is printed from, with every image inlined,
+			// so the file opens on its own.
+			const content = await inlineOsExportImages(revision.content, readAsset);
+			bytes = new TextEncoder().encode(
+				renderOsOutputHtml(
+					mapOsOutputRow(output),
+					{ ...revision, content },
+					organization,
+				),
+			);
+		} else if (
+			input.format === "xlsx" ||
+			input.format === "docx" ||
+			input.format === "pptx"
+		) {
+			// Deferred so the OOXML writers stay off the router's import graph
+			// until an Office export is actually asked for.
+			const { buildOsOutputOfficeExport } =
+				await import("../../lib/os-output-office");
+			const { prepareOsPptxImages, rasterizeOsPptxImage } =
+				await import("../../lib/os-pptx-images");
+			bytes = await buildOsOutputOfficeExport(
+				input.format,
+				input.format === "pptx"
+					? await prepareOsPptxImages(
+							revision.content,
+							context.env.BROWSER,
+							readAsset,
+						)
+					: await inlineOsOutputAssets(revision.content, readAsset),
+				output.title,
+				organization,
+				input.format === "pptx" && context.env.BROWSER
+					? (source, width, height) =>
+							rasterizeOsPptxImage(context.env.BROWSER, source, width, height)
+					: undefined,
+			);
+		} else {
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Export format does not match stored content",
+			);
+		}
+		const tabSuffix =
+			selectedSheetIndex !== undefined ? `-tab-${selectedSheetIndex + 1}` : "";
+		// A copy with the header is a different file from the plain export of
+		// the same revision, so neither replaces the other.
+		const headerSuffix = revisionHeader ? "-header" : "";
+		const file = `rev-${revision.revision}${tabSuffix}${headerSuffix}.${extension}`;
+		const key = `os-exports/${output.organizationId}/${output.id}/${file}`;
+		await context.env.R2_BUCKET.put(key, bytes, {
+			httpMetadata: { contentType },
+			customMetadata: {
+				organizationId: output.organizationId,
+				outputId: output.id,
+				revision: String(revision.revision),
+				exportedAt: new Date().toISOString(),
+			},
+		});
+		return {
+			key,
+			format: input.format,
+			revision: revision.revision,
+			sizeBytes: bytes.byteLength,
+			// Built on the configured public origin, never the request URL: a
+			// service-binding or OS-proxy call arrives as `https://api/...`,
+			// which no browser can open.
+			url: new URL(
+				`/os-exports/${output.id}/${file}`,
+				context.env.API_URL,
+			).toString(),
+		};
+	},
+);

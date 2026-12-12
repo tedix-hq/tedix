@@ -47,6 +47,8 @@ vi.mock("../rpc/routers/os-workspace-outputs", () => ({
 				}),
 			),
 		),
+}));
+vi.mock("../rpc/routers/os-output-access", () => ({
 	readVisibleOutputRevision: async () =>
 		(await mocks.call("output")).currentRevision,
 }));
