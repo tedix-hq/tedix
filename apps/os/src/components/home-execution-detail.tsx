@@ -21,7 +21,8 @@ import type {
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import { parseModelRef } from "@tedix/api-contract/schemas/model-catalog";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
-import { compactPreview, RunStatusChip } from "@/components/chat-cards";
+import { compactPreview } from "@/components/chat-tool-call-card";
+import { RunStatusChip } from "@/components/chat-cards";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { DetailUnavailable } from "@/components/detail-unavailable";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";

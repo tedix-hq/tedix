@@ -24,7 +24,7 @@ import {
 	approvalsForAuthority,
 	approvalsFromRunSet,
 	hasOsApprovalAuthority,
-} from "@/components/chat-cards";
+} from "@/components/chat-approval-card";
 import { osApi, osChatMutationApi } from "@/lib/api";
 import {
 	appLabel,

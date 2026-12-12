@@ -1,6 +1,6 @@
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
 import { describe, expect, it } from "vite-plus/test";
-import { approvalsFromRunSet } from "./chat-cards";
+import { approvalsFromRunSet } from "./chat-approval-card";
 import { contextUsedItems } from "./chat-context-used";
 import {
 	isBlockingApprovalCard,

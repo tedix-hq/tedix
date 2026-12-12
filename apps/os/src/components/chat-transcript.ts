@@ -5,11 +5,11 @@ import type {
 	HomeRun,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import type { QueryClient } from "@tanstack/react-query";
+import { type ApprovalCardData } from "@/components/chat-approval-card";
 import {
-	type ApprovalCardData,
 	type DelegationWork,
 	dedupeDelegations,
-} from "@/components/chat-cards";
+} from "@/components/chat-delegation-cards";
 import type { RuntimeStreamEvent } from "@tedix/api-contract/schemas/runtime-submissions";
 import { provisionalSendMessageId } from "@/lib/provisional-send";
 import type { ConversationStreamStatus } from "@/lib/conversation-stream";

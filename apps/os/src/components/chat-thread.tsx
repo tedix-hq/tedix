@@ -73,17 +73,21 @@ import {
 	ApprovalCard,
 	approvalsFromRunSet,
 	approvalsForAuthority,
+} from "@/components/chat-approval-card";
+import {
 	offeredWorkflowFromRuns,
 	WorkflowOfferCard,
-	DelegationSummaryRow,
-	mergeToolEvents,
-	pruneDepartedRunFrames,
 	isStoppableRunStatus,
 	RunControls,
+} from "@/components/chat-cards";
+import { DelegationSummaryRow } from "@/components/chat-delegation-cards";
+import {
+	mergeToolEvents,
+	pruneDepartedRunFrames,
 	sortToolStates,
 	TOOL_EVENT_KINDS,
 	WorkTraceCard,
-} from "@/components/chat-cards";
+} from "@/components/chat-tool-call-card";
 import {
 	StreamedAssistantBubble,
 	StreamedPhaseRow,

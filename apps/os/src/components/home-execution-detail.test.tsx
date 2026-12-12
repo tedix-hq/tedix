@@ -65,8 +65,10 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/components/artifact-release-review", () => ({
 	ArtifactReleaseReview: () => null,
 }));
-vi.mock("@/components/chat-cards", () => ({
+vi.mock("@/components/chat-tool-call-card", () => ({
 	compactPreview: () => null,
+}));
+vi.mock("@/components/chat-cards", () => ({
 	RunStatusChip: ({ status }: { status: string }) => <span>{status}</span>,
 }));
 

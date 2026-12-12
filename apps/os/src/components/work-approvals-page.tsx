@@ -18,7 +18,7 @@ import {
 	isOpenDecision,
 	useApprovalInbox,
 } from "@/components/approval-inbox";
-import { resolutionNote } from "@/components/chat-cards";
+import { resolutionNote } from "@/components/chat-approval-card";
 import { BrowserTakeoverLiveView } from "@/components/browser-takeover-live-view";
 import { ProvisionalOutcomes } from "@/components/provisional-outcomes";
 import { EntityAvatar } from "@/shared/entity-avatar";

@@ -2,12 +2,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
-import {
-	type ApprovalCardData,
-	ApprovalCard,
-	type ToolCallState,
-	ToolCallCard,
-} from "./chat-cards";
+import { type ApprovalCardData, ApprovalCard } from "./chat-approval-card";
+import { type ToolCallState, ToolCallCard } from "./chat-tool-call-card";
 
 const RUN_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const TOOL_CALL_ID = "call-1";

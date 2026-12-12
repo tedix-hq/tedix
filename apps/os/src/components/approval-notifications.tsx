@@ -25,7 +25,7 @@ import {
 	groupApprovalItems,
 	useApprovalInbox,
 } from "@/components/approval-inbox";
-import { resolutionNote } from "@/components/chat-cards";
+import { resolutionNote } from "@/components/chat-approval-card";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";

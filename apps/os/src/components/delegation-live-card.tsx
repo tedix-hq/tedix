@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
 	DelegationWorkCard,
 	type DelegationWork,
-} from "@/components/chat-cards";
+} from "@/components/chat-delegation-cards";
 import { delegationLiveState } from "@/lib/delegation-activity";
 import { homeChildRunActivityQueryOptions } from "@/lib/os-query-options";
 import { useNow } from "@/lib/use-now";
