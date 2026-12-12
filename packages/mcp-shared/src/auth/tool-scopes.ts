@@ -231,6 +231,7 @@ const RPC_ENDPOINT_CAPABILITY_SCOPES: Record<string, string> = {
 	"dispatcherHealth/getSupervisorActivity": "mcp:work.read",
 	"dispatcherHealth/reportRunnerThroughput": "mcp:work.write",
 	"dispatcherHealth/verifySavedGateway": "mcp:work.write",
+	"dispatcherHealth/listProviderKeyModels": "mcp:work.write",
 	"workAgentSessions/report": "mcp:work.write",
 	"workAgentSessions/recordOperation": "mcp:work.write",
 	"workAgentSessions/list": "mcp:work.read",
