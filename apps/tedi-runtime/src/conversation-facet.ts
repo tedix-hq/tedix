@@ -1,10 +1,16 @@
-import { withCoreStore } from "@tedix/db/core-store/scope";
-import { nativeToolPolicyApproval } from "./native-tool-approval";
-import { estimateInferenceTokens } from "./inference-guardrails";
 import {
-	recordRestrictedProviderCall,
-	resolveTurnExecutionRestriction,
-} from "./turn-execution-restriction";
+	conversationProjection,
+	FALLBACK_SYSTEM,
+	PI_MODEL,
+} from "./conversation-facet-projection";
+import {
+	conversationApprovals,
+	type ToolApproval,
+} from "./conversation-facet-approvals";
+import { conversationBudgets } from "./conversation-facet-budgets";
+import { conversationPiExtension } from "./conversation-facet-pi-extension";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import { resolveTurnExecutionRestriction } from "./turn-execution-restriction";
 import type { TurnExecutionRestriction } from "@tedix/api-contract/schemas/turn-execution-restriction";
 import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
 import {
@@ -16,18 +22,11 @@ import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { RunSteering } from "./run-steering";
-import {
-	REPOSITORY_FEEDBACK_WAIT_TOOL,
-	repositoryFeedbackWaitOutcome,
-	repositoryFeedbackReadIds,
-} from "./repository-feedback-wait";
 import { steeringTextForRun } from "./turn-trust";
 import {
 	RuntimeRunSteeringInputSchema,
 	type RuntimeRunSteeringInput,
 } from "@tedix/api-contract/schemas/kernel-runtime";
-import { selectRetainIndex } from "@tedix/context-core/compaction-boundary";
-import { classifyTediContextOverflow } from "./context-overflow";
 import { resolveModelInputBudgetTokens } from "./model-input-budget";
 import type { ModelGenerationSettings } from "@tedix/api-contract/schemas/model-generation";
 import {
@@ -35,56 +34,27 @@ import {
 	type AdaptiveRoutingContext,
 } from "@tedix/api-contract/schemas/model-catalog";
 import type { TurnImagePart } from "@tedix/voice/stt";
+import { type Message } from "@earendil-works/pi-ai";
 import {
-	createModels,
-	type Api,
-	type Model,
-	type Message,
-} from "@earendil-works/pi-ai";
-import {
-	defineTask,
-	hook,
-	GenerationTask,
-	ToolTask,
-	CompactionTask,
 	type Extension,
 	type AgentChange,
-	type ToolRegistration,
-	type ToolExecutionResult,
 	type HookApi,
-	type TaskId,
-	type EntryRecord,
 	LiveDoc,
 } from "@earendil-works/pi-durable";
 import type { SessionMessage } from "agents/sessions";
-import {
-	conversationCompactionSettings,
-	summarizeContextEntries,
-} from "./pi-compaction";
+import { conversationCompactionSettings } from "./pi-compaction";
 import { admitTediNativeRecovery, canceledChatRunMessage } from "./pi-recovery";
-import { invalidateReadEvidence } from "./read-evidence";
 import { PiAgent } from "./pi-agent";
-import { sessionUserInput, legacySessionMessages } from "./pi-session-messages";
 import {
 	PiImageBridge,
 	createPiEventProjection,
 	piViewShowsSettlement,
 } from "./pi-event-projection";
 import type { PiApplicationProjection, PiContext } from "./pi-types";
-import {
-	createTedixPiProvider,
-	piToSdkPrompt,
-	type TedixSdkModel,
-	governedPiCompactionCompletion,
-	estimateSdkPromptTokens,
-} from "./pi-model";
+import { type TedixSdkModel } from "./pi-model";
 
-import { PiTurnAccounting, type PiProviderAttempt } from "./pi-turn-accounting";
-import {
-	configureFacetGeneration,
-	resolveFacetGeneration,
-	supportsReasoningNone,
-} from "./facet-generation-settings";
+import { PiTurnAccounting } from "./pi-turn-accounting";
+import { configureFacetGeneration } from "./facet-generation-settings";
 import { type FacetToolDescriptor } from "./facet-tool-descriptors";
 import {
 	workflowImageUri,
@@ -97,31 +67,23 @@ import {
 	type SelectedConversationModelIdentity,
 } from "./turn-model-attribution";
 import { FacetTurnGate } from "./facet-turn-gate";
-import { payloadSize, TurnHeapProxy } from "./turn-heap-proxy";
-import { assertFacetToolRegistryAvailable } from "./facet-turn-guard";
+import { TurnHeapProxy } from "./turn-heap-proxy";
 import { type AigMetadata, type AzureChatEnv } from "./llm";
-import { type FacetTurnUsage, shapeStepTelemetry } from "./step-telemetry";
+import { type FacetTurnUsage } from "./step-telemetry";
 import {
 	resolveFacetStepCeiling,
-	accountingStepPolicy,
 	stoppedTurnNotice,
-	reservedFinalStepConfig,
 	emptyTurnModelError,
 	finalReportReason,
 	composeStoppedTurnText,
 	CONTINUATION_WITHOUT_ANSWER,
-	finalReportIsToolFree,
 	finalReportPrompt,
 	finalReportStopFor,
 	selectedModelRef,
 	type FinalReportStop,
 } from "./facet-turn-stop";
-import { promptCacheKey, explicitPromptCacheConfig } from "./prompt-cache";
+import { promptCacheKey } from "./prompt-cache";
 import { MODEL_TURN_FAILED_PREFIX } from "./runtime-error-settlement";
-import { codeModeToolModelOutput } from "./codemode-model-output";
-import { computerReadToolModelOutput } from "./computer-read-model-output";
-import { computerExecutionModelOutput } from "./computer-execution-model-output";
-import { browserScreenshotModelOutput } from "./browser-interaction-tools";
 import {
 	DelegationBudgetGate,
 	isDelegatedToolCallBudgetStop,
@@ -249,22 +211,6 @@ export interface ConfiguredConversationTurn {
 	durableSubmissionId?: string;
 }
 
-interface ConversationProviderReceipt {
-	runId: string;
-	ordinal: number;
-	operationId?: string;
-	providerAttempt: PiProviderAttempt;
-	toolsOff: boolean;
-	sessionKey: string | null;
-	executionRestriction:
-		| (TurnExecutionRestriction & {
-				providerToolCount: number;
-				facetToolCount: number;
-				providerAttemptId: string;
-		  })
-		| null;
-}
-
 interface PendingFacetSubmission {
 	originalUiMessage?: SessionMessage;
 	configuration: ConversationTurnConfiguration;
@@ -276,9 +222,6 @@ interface PendingFacetSubmission {
 		images?: TurnImagePart[];
 	};
 }
-
-const FALLBACK_SYSTEM =
-	"You are a Tedix agent (a tedi). Answer the message directly and concisely.";
 const EMPTY_STATE: ConversationFacetState = {
 	system: null,
 	modelRef: null,
@@ -289,18 +232,6 @@ const EMPTY_STATE: ConversationFacetState = {
 	maxSteps: null,
 	toolDescriptors: [],
 	turnCount: 0,
-};
-const PI_MODEL: Model<Api> = {
-	id: "selected",
-	name: "Tedix governed selection",
-	provider: "tedix",
-	api: "tedix-ai-sdk",
-	baseUrl: "",
-	input: ["text", "image"],
-	reasoning: true,
-	contextWindow: 128000,
-	maxTokens: 16000,
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 };
 
 export type ConversationParentPort = Pick<
@@ -585,965 +516,28 @@ export class ConversationFacet extends PiAgent<
 			identity: selected.identity,
 		};
 	}
+
 	protected summarizeCompaction(
 		messages: ReadonlyArray<{ role: "user" | "assistant"; content: string }>,
 		context: PiContext,
 	): Promise<string | null> {
-		const completion = governedPiCompactionCompletion({
-			model: PI_MODEL,
-			accounting: this.accounting,
-			runId: () => this.requireRunId(),
-			assertReady: async () => {
-				await this.assertFacetRuntimeDispatch();
-				this.assertToolRegistryAvailable();
-				context.abortSignal?.throwIfAborted();
-				await (await this.parent()).assertChatTurnActive(this.requireRunId());
-			},
-			resolveSdkModel: (options) =>
-				selectChatModelForTurn(
-					{
-						...this.env,
-						AZURE_CHAT_DEPLOYMENT:
-							options.deployment ?? this.env.AZURE_OBSERVER_DEPLOYMENT,
-					},
-					options.modelRef ? { modelRef: options.modelRef } : null,
-					options.metadata,
-					undefined,
-					undefined,
-					this.facetBeforeDispatch(),
-					undefined,
-					undefined,
-					this.state.modelCatalog,
-				).model as TedixSdkModel,
-		});
-		return summarizeContextEntries(
-			this.env,
+		return conversationProjection.summarizeCompaction.call(
+			this,
 			messages,
-			undefined,
-			{ ...this.state.aigMetadata, source: "observer:session-compaction" },
-			{
-				modelRef: this.state.observerModelRef ?? undefined,
-				deployment: this.state.observerDeployment ?? undefined,
-			},
-			(options) => completion({ ...options, signal: context.abortSignal }),
+			context,
 		);
 	}
-	protected projection(): PiApplicationProjection {
-		const models = createModels();
-		models.setProvider(
-			createTedixPiProvider<ConversationProviderReceipt>({
-				beforeDispatch: async (call, receipt) => {
-					console.log({
-						event: "tedi.context.request",
-						runId: receipt?.runId ?? this.state.runId,
-						stepNumber: receipt?.ordinal ?? null,
-						estimatedSystemTokens: estimateSdkPromptTokens(
-							call.prompt.filter((message) => message.role === "system"),
-						),
-						estimatedConversationTokens: estimateSdkPromptTokens(
-							call.prompt.filter((message) => message.role !== "system"),
-						),
-						estimatedToolTokens: call.tools?.length
-							? estimateInferenceTokens(call.tools)
-							: 0,
-						toolCount: call.tools?.length ?? 0,
-					});
-					if (!this.state.executionRestriction) return;
-					if (
-						!receipt ||
-						receipt.runId !== this.state.runId ||
-						receipt.providerAttempt.runId !== receipt.runId
-					)
-						throw new Error("Restricted provider receipt has stale ownership");
-					await recordRestrictedProviderCall({
-						storage: this.ctx.storage,
-						runId: receipt.runId,
-						providerAttemptId: receipt.providerAttempt.attemptId,
-						restriction: this.state.executionRestriction,
-						facetToolCount: this.state.toolDescriptors.length,
-						call,
-					});
-				},
-				deadlineAt: () => this.state.delegationBudget?.deadlineAt,
-				catalog: () => [this.selectedPiModel()],
-				resolveModel: () => {
-					this.selected = this.selectModelForTurn();
-					this.setState({
-						...this.state,
-						selectedTurnModels: [
-							...(this.state.selectedTurnModels ?? []),
-							this.selected.identity,
-						],
-					});
-					return this.selected.model as TedixSdkModel;
-				},
-				prepare: async (_model, context) => {
-					const runId = this.requireRunId();
-					if (
-						(await this.checkDelegationBudget()) &&
-						!this.toolBudgetFinalReport()
-					)
-						throw new Error(this.state.budgetStop!.reason);
-					await this.assertFacetRuntimeDispatch();
-					this.assertToolRegistryAvailable();
-					if (
-						this.state.recoveryBlockedRunId === runId &&
-						!this.state.finalReportStop
-					)
-						throw new Error("Stopped Pi run cannot infer");
-					await this.accounting.begin(runId);
-					await this.accounting.reconcileEffects(runId);
-					const augmentedMessages = await this.compactedModelMessages(
-						context.messages,
-					);
-					const selected = this.selected;
-					if (!selected) throw new Error("Pi dispatch has no selected model");
-					const generation = resolveFacetGeneration(
-						selected.identity,
-						this.state.generation ?? {},
-						{
-							...(this.state.maxOutputTokens == null
-								? {}
-								: { maxOutputTokens: this.state.maxOutputTokens }),
-							...(this.state.reasoning != null
-								? { reasoningEffort: this.state.reasoning }
-								: this.state.maxOutputTokens != null &&
-									  supportsReasoningNone(
-											selected.identity.model === "cloudflare/auto"
-												? "cloudflare/auto"
-												: `${selected.identity.provider}/${selected.identity.model}`,
-											this.state.modelCatalog?.entries,
-									  )
-									? { reasoningEffort: "none" as const }
-									: {}),
-						},
-						this.state.modelCatalog?.entries,
-					);
-					const translated = piToSdkPrompt(augmentedMessages);
-					await this.imageBridge().expand(
-						translated.prompt,
-						(this.state.imageRefs ?? []).map(workflowImageUri),
-					);
-					const prompt = [...translated.prompt];
-					this.heapProxy.promptChars = payloadSize(prompt).chars;
-					const { ordinal, providerAttempt } =
-						await this.accounting.prepareProviderAttempt(
-							runId,
-							{
-								messages: prompt,
-								estimatedTokens:
-									estimateSdkPromptTokens(prompt) +
-									(generation.turnConfig.maxOutputTokens ?? PI_MODEL.maxTokens),
-							},
-							this.state.finalReportStop
-								? {}
-								: accountingStepPolicy(
-										resolveFacetStepCeiling(this.state.maxSteps),
-									),
-						);
-					if (this.state.lastToolsOffAnswer)
-						this.setState({ ...this.state, lastToolsOffAnswer: null });
-					const cache = explicitPromptCacheConfig({
-						provider: selected.identity.provider,
-						model: selected.identity.model,
-						system: this.state.system ?? FALLBACK_SYSTEM,
-						stableSystemPrefix: this.state.stableSystemPrefix ?? null,
-						cacheKey: this.state.promptCacheKey ?? null,
-					});
-					// The provider bridge owns lower-level wire options. Exact cache instruction
-					// blocks need its instructions->provider prompt adapter before enabling cache.
-					if (cache) {
-						const systemIndex = prompt.findIndex(
-							(message) => message.role === "system",
-						);
-						if (systemIndex < 0)
-							throw new Error(
-								"Pi cache prompt lacks native system instructions",
-							);
-						const nativeSystem = prompt[systemIndex];
-						if (
-							!nativeSystem ||
-							nativeSystem.role !== "system" ||
-							typeof nativeSystem.content !== "string"
-						)
-							throw new Error("Invalid native Pi system prompt");
-						const source = this.state.system ?? FALLBACK_SYSTEM;
-						const offset = nativeSystem.content.indexOf(source);
-						if (
-							offset < 0 ||
-							nativeSystem.content.indexOf(source, offset + source.length) >= 0
-						)
-							throw new Error("Pi cache prefix is not uniquely parent-owned");
-						const before = nativeSystem.content.slice(0, offset),
-							after = nativeSystem.content.slice(offset + source.length);
-						prompt.splice(
-							systemIndex,
-							1,
-							...(before ? [{ role: "system" as const, content: before }] : []),
-							...cache.instructions.map((message) => ({
-								role: "system" as const,
-								content: message.content,
-								...(message.providerOptions
-									? {
-											providerOptions: {
-												azure: { promptCacheBreakpoint: { mode: "explicit" } },
-											},
-										}
-									: {}),
-							})),
-							...(after ? [{ role: "system" as const, content: after }] : []),
-						);
-					}
 
-					const final =
-						this.state.executionRestriction ||
-						finalReportIsToolFree(this.state.finalReportStop)
-							? { toolChoice: "none" as const }
-							: reservedFinalStepConfig(
-									ordinal,
-									resolveFacetStepCeiling(this.state.maxSteps),
-								);
-					const providerOptions = cache
-						? {
-								...generation.turnConfig.providerOptions,
-								azure: {
-									...generation.turnConfig.providerOptions?.azure,
-									...cache.providerOptions.azure,
-								},
-							}
-						: generation.turnConfig.providerOptions;
-					return {
-						model: selected.model as TedixSdkModel,
-						prompt,
-						callOptions: {
-							maxOutputTokens: generation.turnConfig.maxOutputTokens,
-							...(providerOptions ? { providerOptions } : {}),
-							...(final
-								? { toolChoice: { type: "none" as const }, tools: [] }
-								: {}),
-						},
-						receipt: {
-							runId,
-							ordinal,
-							operationId: this.facetReceiptOperation(),
-							providerAttempt,
-							toolsOff: final?.toolChoice === "none",
-							executionRestriction: this.state.executionRestriction
-								? {
-										...this.state.executionRestriction,
-										providerToolCount: 0,
-										facetToolCount: this.state.toolDescriptors.length,
-										providerAttemptId: providerAttempt.attemptId,
-									}
-								: null,
-							sessionKey: this.state.sessionKey,
-						},
-					};
-				},
-				settled: async (receipt, message, measurement) => {
-					await this.checkDelegationBudget();
-					// Pi consumes this same settled AssistantMessage after the canonical receipt.
-					// Preserve provider detail while normalizing Tedix's broader Azure overflow
-					// classifier to Pi's recognized native overflow marker, never retrying it as transient.
-					if (
-						message.stopReason === "error" &&
-						classifyTediContextOverflow(message.errorMessage) ===
-							"context_overflow"
-					)
-						message.errorMessage = `context_length_exceeded: ${message.errorMessage ?? "Provider context overflow"}`;
-					// Pi settles an errored step as an empty assistant entry, so the
-					// submission still completes; keep the provider text for the turn.
-					this.setState({
-						...this.state,
-						lastModelError:
-							message.stopReason === "error"
-								? message.errorMessage || "model step ended with an error"
-								: null,
-						lastToolsOffAnswer: null,
-					});
-					if (!receipt) return;
-					await this.assertFacetOriginalReceipt(
-						receipt.runId,
-						receipt.operationId,
-					);
-					if (receipt.runId !== receipt.providerAttempt.runId)
-						throw new Error(
-							"Pi accounting receipt changed original run ownership",
-						);
-					const usage: FacetTurnUsage = measurement.usage ?? {
-						inputTokens: null,
-						outputTokens: null,
-						totalTokens: null,
-					};
-					await this.accounting.recordProviderUsage(
-						usage,
-						message.content
-							.filter((part) => part.type === "toolCall")
-							.map((call) => call.id),
-						receipt.providerAttempt,
-					);
-					const settledText = assistantMessageText(
-						message.content.filter((part) => part.type === "text"),
-					);
-					if (
-						receipt.toolsOff &&
-						message.stopReason === "stop" &&
-						settledText.trim() &&
-						!message.content.some((part) => part.type === "toolCall")
-					)
-						this.setState({
-							...this.state,
-							lastToolsOffAnswer: {
-								runId: receipt.runId,
-								textSha256: await sha256Hex(settledText),
-							},
-						});
-					try {
-						await (
-							await this.parent()
-						).recordFacetModelStep({
-							runId: receipt.runId,
-							sessionKey: receipt.sessionKey ?? "",
-							payload: {
-								...shapeStepTelemetry({
-									heapProxy: this.heapProxy.snapshot(),
-									// Pi only sees the stable `tedix/selected` catalog entry; the
-									// turn's actual choice is the resolved selection.
-									model: this.selected
-										? {
-												provider: this.selected.identity.provider,
-												modelId:
-													message.responseModel ?? this.selected.identity.model,
-											}
-										: {
-												provider: message.provider,
-												modelId: message.responseModel ?? message.model,
-											},
-									providerMetadata: measurement.providerMetadata,
-									stepNumber: receipt.ordinal,
-									finishReason: message.stopReason,
-									text: message.content
-										.filter((part) => part.type === "text")
-										.map((part) => part.text)
-										.join(""),
-									usage: measurement.usage
-										? {
-												inputTokens: usage.inputTokens,
-												outputTokens: usage.outputTokens,
-												totalTokens: usage.totalTokens,
-												inputTokenDetails: {
-													cacheReadTokens: message.usage.cacheRead,
-													cacheWriteTokens: message.usage.cacheWrite,
-												},
-												...(typeof message.usage.reasoning === "number"
-													? {
-															outputTokenDetails: {
-																reasoningTokens: message.usage.reasoning,
-															},
-														}
-													: {}),
-											}
-										: undefined,
-									toolCalls: message.content
-										.filter((part) => part.type === "toolCall")
-										.map((part) => ({ toolName: part.name })),
-									toolResults: [],
-								}),
-								...(receipt.executionRestriction
-									? { executionRestriction: receipt.executionRestriction }
-									: {}),
-							},
-						});
-					} catch (error) {
-						console.error("[tedi.pi.model-telemetry]", {
-							exception: exceptionTopology(error),
-						});
-					}
-				},
-			}),
-		);
-		return {
-			models: () => models,
-			input: async (message) =>
-				sessionUserInput(await this.imageBridge().project(message)),
-			legacy: async (message) =>
-				legacySessionMessages(
-					(await this.imageBridge().project(message, {
-						legacy: true,
-					})) as SessionMessage,
-				),
-			message: (entry) => this.projectDisplayMessage(entry),
-			event: createPiEventProjection((entry) =>
-				this.projectDisplayMessage(entry),
-			),
-		};
+	protected projection(): PiApplicationProjection {
+		return conversationProjection.projection.call(this);
 	}
+
 	protected async piExtension(): Promise<Extension> {
-		if (this.state.executionRestriction && this.state.toolDescriptors.length)
-			throw new Error("Restricted tool registry is not empty");
-		const RepositoryFeedbackWaitTask = defineTask<
-			{ runId: string; deadlineAt: number; priorReadIds: string[] },
-			{ phase: "wait"; revision: number },
-			"feedback_received" | "timeout" | "cancelled"
-		>({
-			name: "tedix.repository-feedback-wait",
-			version: 1,
-			initial: () => ({ phase: "wait", revision: 0 }),
-			phases: {
-				wait: async (task, runtime, context) => {
-					const { runId, deadlineAt, priorReadIds } = task.input;
-					const messages =
-						Date.now() < deadlineAt
-							? await this.runSteering.inspect(runId)
-							: [];
-					const outcome = repositoryFeedbackWaitOutcome(
-						Date.now(),
-						deadlineAt,
-						priorReadIds,
-						messages,
-					);
-					if (outcome) {
-						await runtime.commit(
-							() => ({
-								status: "terminal",
-								outcome: { status: "completed", result: outcome },
-							}),
-							context,
-						);
-						return;
-					}
-					await runtime.sleepUntil(
-						Math.min(Date.now() + 1000, deadlineAt),
-						{ phase: "wait", revision: task.state.checkpoint.revision + 1 },
-						context,
-					);
-				},
-			},
-			abort: async (_task, runtime, context) => {
-				await runtime.commit(
-					() => ({
-						status: "terminal",
-						outcome: {
-							status: "aborted",
-							reason: "repository feedback wait cancelled",
-							result: "cancelled",
-						},
-					}),
-					context,
-				);
-			},
-		});
-		const tools: ToolRegistration[] = this.state.toolDescriptors.map(
-			(descriptor) => {
-				return {
-					name: descriptor.name,
-					description: descriptor.description,
-					parameters: descriptor.inputSchema as object,
-					replay:
-						descriptor.name === REPOSITORY_FEEDBACK_WAIT_TOOL
-							? "safe"
-							: "unsafe",
-					execute: async (args, api, context) => {
-						this.assertToolRegistryAvailable();
-						const denied = this.state.delegationBudget
-							? await new DelegationBudgetGate(this.ctx.storage).claim(
-									this.requireRunId(),
-									api.callId,
-								)
-							: null;
-						if (denied) {
-							this.stopDelegationBudget(denied);
-							return {
-								...nativeToolOutput({ error: denied }),
-								control: { terminate: true },
-							};
-						}
-						const reviewWait =
-							descriptor.name === REPOSITORY_FEEDBACK_WAIT_TOOL;
-						const reviewWindowKey = `repository-feedback-wait:${this.requireRunId()}`;
-						type ReviewWindow = {
-							callId: string;
-							deadlineAt: number;
-							priorReadIds: string[];
-						};
-						const retainedWindow = reviewWait
-							? await this.ctx.storage.get<ReviewWindow>(reviewWindowKey)
-							: undefined;
-						const result = retainedWindow
-							? { deadlineAt: retainedWindow.deadlineAt }
-							: await (
-									await this.parent()
-								).executeFacetTool({
-									args,
-									runId: this.requireRunId(),
-									tool: descriptor.name,
-									toolCallId: api.callId,
-									deadlineAt: this.state.delegationBudget?.deadlineAt,
-								});
-						const releaseResult = this.heapProxy.holdToolResult(result);
-						try {
-							try {
-								assertFacetToolRegistryAvailable(result);
-							} catch (error) {
-								this.setState({
-									...this.state,
-									toolRegistryUnavailableRunId: this.state.runId,
-								});
-								throw error;
-							}
-							let projected: unknown = result;
-							if (
-								reviewWait &&
-								result !== null &&
-								typeof result === "object" &&
-								"deadlineAt" in result &&
-								typeof result.deadlineAt === "number" &&
-								Number.isFinite(result.deadlineAt)
-							) {
-								const runId = this.requireRunId();
-								const deadlineAt = Math.min(
-									result.deadlineAt,
-									this.state.delegationBudget?.deadlineAt ??
-										Number.POSITIVE_INFINITY,
-								);
-								const priorReadIds =
-									retainedWindow?.priorReadIds ??
-									repositoryFeedbackReadIds(
-										await this.runSteering.inspect(runId),
-									);
-								const window =
-									retainedWindow ??
-									(await this.ctx.storage.transaction(async (tx) => {
-										const prior = await tx.get<ReviewWindow>(reviewWindowKey);
-										if (prior) return prior;
-										const next = {
-											callId: api.callId,
-											deadlineAt,
-											priorReadIds,
-										};
-										await tx.put(reviewWindowKey, next);
-										return next;
-									}));
-								if (window.callId !== api.callId) {
-									projected = { status: "already_waited" };
-								} else {
-									const savedTask = await api.memo<number>(
-										"tedix-repository-feedback-wait",
-										context,
-									);
-									const taskId =
-										savedTask ??
-										(await api.createTask(
-											RepositoryFeedbackWaitTask,
-											{
-												runId,
-												deadlineAt: Math.min(window.deadlineAt, deadlineAt),
-												priorReadIds: window.priorReadIds,
-											},
-											{ ownership: { kind: "task", taskId: api.taskId } },
-											context,
-										));
-									const id = await api.memo<number>(
-										"tedix-repository-feedback-wait",
-										taskId,
-										context,
-									);
-									const settled = await api.waitForTask(
-										id as TaskId<"feedback_received" | "timeout" | "cancelled">,
-										context,
-									);
-									projected = {
-										status:
-											settled.state.outcome.status === "completed"
-												? settled.state.outcome.result
-												: "cancelled",
-									};
-								}
-							} else if (descriptor.codeModeOutput)
-								projected = codeModeToolModelOutput({ output: result });
-							else if (descriptor.computerExecutionOutput)
-								projected = computerExecutionModelOutput({ output: result });
-							else if (descriptor.browserScreenshotOutput)
-								projected = browserScreenshotModelOutput({ output: result });
-							else if (descriptor.computerReadOutput)
-								projected = await computerReadToolModelOutput({
-									toolCallId: api.callId,
-									input: args,
-									output: result,
-								});
-							const output = nativeToolOutput(projected);
-							if (await this.checkNativeToolBudget())
-								return { ...output, control: { terminate: true } };
-							return output;
-						} finally {
-							releaseResult();
-						}
-					},
-				};
-			},
-		);
-		const ApprovalWaitTask = defineTask<
-			{ approvalId: string; expiresAt: number },
-			{ phase: "wait"; revision: number },
-			boolean
-		>({
-			name: "tedix.tool-approval",
-			version: 1,
-			initial: () => ({ phase: "wait", revision: 0 }),
-			phases: {
-				wait: async (task, runtime, context) => {
-					const approval = await this.ctx.storage.get<ToolApproval>(
-						`pi-tool-approval:${task.input.approvalId}`,
-					);
-					if (!approval) throw new Error("Pi tool approval record missing");
-					if (
-						approval.status !== "rejected" &&
-						Date.now() < task.input.expiresAt
-					) {
-						const status = await withCoreStore(this.env, () =>
-							nativeToolPolicyApproval(
-								this.env,
-								this.state.aigMetadata,
-								approval,
-							),
-						);
-						approval.status =
-							status === "pending"
-								? "pending"
-								: status === "approved"
-									? "approved"
-									: "rejected";
-					}
-					if (
-						approval.status === "approved" ||
-						approval.status === "rejected" ||
-						Date.now() >= task.input.expiresAt
-					) {
-						await runtime.commit(
-							() => ({
-								status: "terminal",
-								outcome: {
-									status: "completed",
-									result:
-										approval.status === "approved" &&
-										Date.now() < task.input.expiresAt,
-								},
-							}),
-							context,
-						);
-						return;
-					}
-					await runtime.sleepUntil(
-						Math.min(Date.now() + 1000, task.input.expiresAt),
-						{ phase: "wait", revision: task.state.checkpoint.revision + 1 },
-						context,
-					);
-				},
-			},
-			abort: async (_task, runtime, context) => {
-				await runtime.commit(
-					() => ({
-						status: "terminal",
-						outcome: {
-							status: "aborted",
-							reason: "approval cancelled",
-							result: false,
-						},
-					}),
-					context,
-				);
-			},
-		});
-		return {
-			name: "tedix-conversation",
-			tools,
-			tasks: [ApprovalWaitTask, RepositoryFeedbackWaitTask],
-			hooks: [
-				hook(GenerationTask, {
-					beforeRequest: async (_request, api, context) => {
-						await this.admitResumedNativeTask(api, context);
-						this.assertToolRegistryAvailable();
-						await (
-							await this.parent()
-						).assertChatTurnActive(this.requireRunId());
-					},
-					afterTools: async () => {
-						await this.accounting.reconcileEffects(this.requireRunId());
-					},
-				}),
-				hook(ToolTask, {
-					beforeTool: async (call, api, context) => {
-						await this.assertFacetRuntimeDispatch();
-						await this.admitResumedNativeTask(api, context);
-						if (finalReportIsToolFree(this.state.finalReportStop))
-							return { block: "Forced final report is tool-free" };
-						await this.accounting.begin(this.requireRunId());
-						await this.accounting.restoreAttemptForTool(call.id);
-						const descriptor = this.state.toolDescriptors.find(
-							(descriptor) => descriptor.name === call.name,
-						);
-						if (!descriptor)
-							return { block: "Tool is outside the admitted parent surface" };
-						const decision = await (
-							await this.parent()
-						).facetToolApprovalDecision({
-							runId: this.requireRunId(),
-							toolCallId: call.id,
-							tool: call.name,
-							args: call.arguments,
-						});
-						if (
-							(descriptor.needsApproval && !decision.autoApprove) ||
-							decision.critical
-						) {
-							const approvalId = `${this.requireRunId()}:${call.id}`;
-							let approval = await this.ctx.storage.get<ToolApproval>(
-								`pi-tool-approval:${approvalId}`,
-							);
-							if (!approval) {
-								approval = {
-									approvalId,
-									runId: this.requireRunId(),
-									toolCallId: call.id,
-									toolName: call.name,
-									status: "pending",
-									expiresAt: Date.now() + 30 * 60 * 1000,
-								};
-								await this.ctx.storage.put(
-									`pi-tool-approval:${approvalId}`,
-									approval,
-								);
-								this.publishApproval({
-									type: "tool-approval-request",
-									approvalId,
-									toolCallId: call.id,
-								});
-							}
-							const pi = await this.piHarness.pi();
-							const known = await api.memo<number>(
-								"tedix-approval-wait-task",
-								context,
-							);
-							const taskId =
-								known ??
-								(await pi.commit(
-									(tx) =>
-										tx.createTask(
-											ApprovalWaitTask,
-											{ approvalId, expiresAt: approval!.expiresAt },
-											{
-												conversationId: api.conversationId,
-												ownership: { kind: "task", taskId: api.taskId },
-											},
-										),
-									context,
-								));
-							const durableTask = await api.memo<number>(
-								"tedix-approval-wait-task",
-								taskId,
-								context,
-							);
-							const settled = await pi.waitForTask<boolean>(
-								durableTask as TaskId<boolean>,
-								context,
-							);
-							if (
-								settled.state.outcome.status !== "completed" ||
-								!settled.state.outcome.result
-							)
-								return {
-									block: "Tool approval rejected, expired, or cancelled",
-								};
-						}
-						await this.accounting.beforeToolCall(call.id, call.name);
-					},
-				}),
-				hook(CompactionTask, {
-					beforeCompact: async (compaction, api, context) => {
-						try {
-							await (
-								await this.parent()
-							).assertChatTurnActive(this.requireRunId());
-							const allowed = await this.ctx.storage.transaction(async (tx) => {
-								const key = `pi-compaction-budget:v1:${this.requireRunId()}`;
-								const budget = (await tx.get<{
-									threshold: number[];
-									overflow: number[];
-								}>(key)) ?? { threshold: [], overflow: [] };
-								const lane =
-									compaction.reason === "overflow" ? "overflow" : "threshold";
-								if (budget[lane].includes(api.taskId)) return true;
-								if (budget[lane].length >= (lane === "overflow" ? 2 : 8))
-									return false;
-								budget[lane].push(api.taskId);
-								await tx.put(key, budget);
-								return true;
-							});
-							if (!allowed) return { kind: "decline" as const };
-							const view = await (
-								await this.nativeConversation()
-							).context(context);
-							// Preserve model contributions by entry, including assistant/tool-result groups.
-							// Pi's token-based tail can contain fewer than 20 rows, so carry any of the
-							// protected last 20 rows its chosen prefix would otherwise remove.
-							const contributingEntries = compaction.entries.filter((entry) =>
-								entry.model?.some((message) => message.role !== "system"),
-							);
-							const headKey = "pi-protected-head:v1";
-							let head = await this.ctx.storage.get<Message[]>(headKey);
-							if (!head) {
-								const calls = new Set(
-									contributingEntries
-										.slice(0, 2)
-										.flatMap((entry) => entry.model ?? [])
-										.flatMap((message) =>
-											message.role === "assistant"
-												? message.content
-														.filter((block) => block.type === "toolCall")
-														.map((block) => block.id)
-												: [],
-										),
-								);
-								const protectedEntries = contributingEntries.filter(
-									(entry, index) =>
-										index < 2 ||
-										(entry.model ?? []).some(
-											(message) =>
-												message.role === "toolResult" &&
-												calls.has(message.toolCallId),
-										),
-								);
-								head = protectedEntries.flatMap((entry) => entry.model ?? []);
-								await this.ctx.storage.put(headKey, head);
-								await this.ctx.storage.put(
-									"pi-protected-head-ids:v1",
-									protectedEntries.map((entry) => entry.id),
-								);
-							}
-							const nativeHead = view.head;
-							const priorMarker =
-								nativeHead?.kind === "pi.compaction"
-									? JSON.stringify(nativeHead.model).match(
-											/\[(tedix-compaction:\d+)\]/,
-										)?.[1]
-									: undefined;
-							const priorBridge = priorMarker
-								? await this.ctx.storage.get<{ tailEntries?: EntryRecord[] }>(
-										`pi-compaction-bridge:${priorMarker}`,
-									)
-								: undefined;
-							const priorTail = priorBridge?.tailEntries ?? [];
-							const virtualEntries = [
-								...priorTail,
-								...view.entries.filter(
-									(entry) =>
-										entry.id !== nativeHead?.id &&
-										entry.model?.some((message) => message.role !== "system"),
-								),
-							];
-							const retainFrom =
-								selectRetainIndex(
-									virtualEntries.map((entry) => ({
-										role: entry.model?.some(
-											(message) => message.role === "user",
-										)
-											? "user"
-											: "assistant",
-										weight: 1,
-									})),
-									20,
-								)?.retainFrom ?? 0;
-							const tailIds = new Set(
-								virtualEntries.slice(retainFrom).map((entry) => entry.id),
-							);
-							const headIds = new Set(
-								(await this.ctx.storage.get<number[]>(
-									"pi-protected-head-ids:v1",
-								)) ?? [],
-							);
-							const selected = [
-								...contributingEntries.filter(
-									(entry) => entry.id === nativeHead?.id,
-								),
-								...priorTail,
-								...contributingEntries.filter(
-									(entry) => entry.id !== nativeHead?.id,
-								),
-							];
-							const tailEntries = selected.filter(
-								(entry) => tailIds.has(entry.id) && !headIds.has(entry.id),
-							);
-							const tail = tailEntries.flatMap((entry) => entry.model ?? []);
-							const middle = selected
-								.filter(
-									(entry) => !headIds.has(entry.id) && !tailIds.has(entry.id),
-								)
-								.flatMap((entry) => entry.model ?? []);
-							if (!middle.length) return { kind: "decline" as const };
-							const summary = await this.summarizeCompaction(
-								middle.map((message) => ({
-									role:
-										message.role === "user"
-											? ("user" as const)
-											: ("assistant" as const),
-									content: JSON.stringify(message),
-								})),
-								context,
-							);
-							if (!summary) return { kind: "decline" as const };
-							const marker = `tedix-compaction:${api.taskId}`;
-							await this.ctx.storage.put(`pi-compaction-bridge:${marker}`, {
-								head,
-								tail,
-								tailEntries,
-							});
-							invalidateReadEvidence();
-							// The marker is accepted only from the current native pi.compaction entry.
-							return {
-								kind: "summary" as const,
-								summary: `[${marker}]\n${summary}`,
-							};
-						} catch (error) {
-							console.error("[tedi.pi.compaction]", {
-								exception: exceptionTopology(error),
-							});
-							return { kind: "decline" as const };
-						}
-					},
-				}),
-			],
-		};
+		return conversationPiExtension.piExtension.call(this);
 	}
-	/** Per-turn provider-call and delegation ceilings; spend is admitted per call
-	 * against the organization's monthly credit pool. */
+
 	private async checkNativeToolBudget(): Promise<boolean> {
-		if (this.state.budgetStop) return true;
-		if (await this.checkDelegationBudget()) return true;
-		try {
-			const runId = this.requireRunId();
-			const checkpoint = await this.accounting.inspect(runId);
-			const stepCount = checkpoint.attempts.filter(
-				(attempt) => attempt.phase !== "prepared",
-			).length;
-			const ceiling = resolveFacetStepCeiling(this.state.maxSteps);
-			if (ceiling !== null && stepCount >= ceiling) {
-				this.setState({
-					...this.state,
-					budgetStop: {
-						kind: "step_ceiling",
-						reason: `per-turn provider-call ceiling reached (${stepCount}/${ceiling} steps)`,
-					},
-					recoveryBlockedRunId: runId,
-				});
-				return true;
-			}
-			return false;
-		} catch (error) {
-			console.error("[tedi.pi.budget] native tool budget check failed", {
-				exception: exceptionTopology(error),
-			});
-			return this.accounting.block(error);
-		}
+		return conversationBudgets.checkNativeToolBudget.call(this);
 	}
 	private selectedPiModel(): typeof PI_MODEL {
 		const selected = this.selectModelForTurn();
@@ -1580,96 +574,45 @@ export class ConversationFacet extends PiAgent<
 	private readonly approvalSinks = new Set<
 		(frame: Record<string, unknown>) => void
 	>();
-	private publishApproval(frame: Record<string, unknown>): void {
-		for (const sink of this.approvalSinks) sink(frame);
+
+	private publishApproval(
+		...args: Parameters<typeof conversationApprovals.publishApproval>
+	): void {
+		return conversationApprovals.publishApproval.call(this, ...args);
 	}
+
 	async pendingToolApprovals(): Promise<ToolApproval[]> {
-		return withCoreStore(
-			this.env,
-			async () => {
-				const values = await this.ctx.storage.list<ToolApproval>({
-					prefix: "pi-tool-approval:",
-				});
-				return [...values.values()].filter(
-					(approval) =>
-						approval.runId === this.state.runId &&
-						approval.status === "pending" &&
-						approval.expiresAt > Date.now(),
-				);
-			},
-			(promise) => this.ctx.waitUntil(promise),
-		);
+		return conversationApprovals.pendingToolApprovals.call(this);
 	}
-	/** Parent invokes only after authenticating the same conversation's approval response. */
+
 	async resolveToolApproval(input: {
 		approvalId: string;
 		approved: boolean;
 		userId: string;
 	}): Promise<void> {
-		return withCoreStore(
-			this.env,
-			async () => {
-				const key = `pi-tool-approval:${input.approvalId}`;
-				const approval = await this.ctx.storage.get<ToolApproval>(key);
-				if (
-					!approval ||
-					approval.runId !== this.state.runId ||
-					approval.status !== "pending" ||
-					approval.expiresAt <= Date.now()
-				)
-					throw new Error("Tool approval is no longer pending for this run");
-				const status = await nativeToolPolicyApproval(
-					this.env,
-					this.state.aigMetadata,
-					approval,
-					{ userId: input.userId, approved: input.approved },
-				);
-				await this.ctx.storage.put(key, {
-					...approval,
-					status:
-						status === "pending"
-							? "pending"
-							: status === "approved"
-								? "approved"
-								: "rejected",
-				});
-			},
-			(promise) => this.ctx.waitUntil(promise),
-		);
+		return conversationApprovals.resolveToolApproval.call(this, input);
 	}
 	private requireRunId(): string {
 		if (!this.state.runId) throw new Error("Pi turn has no parent run");
 		return this.state.runId;
 	}
-	private stopDelegationBudget(reason: string): void {
-		this.setState({
-			...this.state,
-			budgetStop: { kind: "delegation_budget", reason },
-			recoveryBlockedRunId: this.state.runId,
-		});
+
+	private stopDelegationBudget(
+		...args: Parameters<typeof conversationBudgets.stopDelegationBudget>
+	): void {
+		return conversationBudgets.stopDelegationBudget.call(this, ...args);
 	}
-	/** A spent tool-call budget still admits the tool-free closing answer. */
+
 	private toolBudgetFinalReport(): boolean {
-		return (
-			finalReportIsToolFree(this.state.finalReportStop) &&
-			this.state.budgetStop?.kind === "delegation_budget" &&
-			isDelegatedToolCallBudgetStop(this.state.budgetStop.reason)
-		);
+		return conversationBudgets.toolBudgetFinalReport.call(this);
 	}
+
 	private async checkDelegationBudget(): Promise<boolean> {
-		if (!this.state.delegationBudget) return false;
-		const reason = await new DelegationBudgetGate(this.ctx.storage).stopReason(
-			this.requireRunId(),
-		);
-		if (reason) this.stopDelegationBudget(reason);
-		return Boolean(reason);
+		return conversationBudgets.checkDelegationBudget.call(this);
 	}
+
 	private assertToolRegistryAvailable(): void {
-		if (
-			this.state.toolRegistryUnavailableRunId === this.state.runId &&
-			this.state.runId
-		)
-			assertFacetToolRegistryAvailable({ code: "facet_tool_unavailable" });
+		return conversationBudgets.assertToolRegistryAvailable.call(this);
 	}
 	async onPiMessagesCleared(): Promise<void> {
 		return withCoreStore(
@@ -2445,65 +1388,4 @@ export class ConversationFacet extends PiAgent<
 			return { tediId, orgId };
 		});
 	}
-}
-
-/** Preserve projected JSON/text/media rather than passing raw receipts to Pi. */
-function nativeToolOutput(output: unknown): ToolExecutionResult {
-	if (output && typeof output === "object" && "type" in output) {
-		if (output.type === "json" && "value" in output)
-			return {
-				output: [{ type: "text", text: JSON.stringify(output.value) }],
-			};
-		if (
-			output.type === "text" &&
-			"value" in output &&
-			typeof output.value === "string"
-		)
-			return { output: [{ type: "text", text: output.value }] };
-		if (
-			output.type === "content" &&
-			"value" in output &&
-			Array.isArray(output.value)
-		)
-			return {
-				output: output.value.map((part: unknown) => {
-					if (part && typeof part === "object" && "type" in part) {
-						if (
-							part.type === "text" &&
-							"text" in part &&
-							typeof part.text === "string"
-						)
-							return { type: "text" as const, text: part.text };
-						if (
-							part.type === "image-data" &&
-							"data" in part &&
-							typeof part.data === "string" &&
-							"mediaType" in part &&
-							typeof part.mediaType === "string"
-						)
-							return {
-								type: "image" as const,
-								data: part.data,
-								mimeType: part.mediaType,
-							};
-					}
-					throw new Error(
-						"Native Pi tool model projection contains unsupported content",
-					);
-				}),
-			};
-	}
-	const serialized = JSON.stringify(output);
-	if (serialized === undefined)
-		throw new Error("Tool result has no durable JSON representation");
-	return { output: [{ type: "text", text: serialized }] };
-}
-
-interface ToolApproval {
-	approvalId: string;
-	runId: string;
-	toolCallId: string;
-	toolName: string;
-	status: "pending" | "approved" | "rejected";
-	expiresAt: number;
 }
