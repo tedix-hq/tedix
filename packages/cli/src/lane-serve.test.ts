@@ -1821,6 +1821,54 @@ describe("structured dispatcher outcomes", () => {
 	});
 });
 
+describe("provider limits from a failed exit", () => {
+	// Sanitized from Work c6befc89 (12 Dec 2026): the agent's summary named
+	// "rate limits" and the process still exited non-zero.
+	const summary = `I cut the test file from 1694 to 782 lines, and its tests pass.\n\n**Removed:**\n- Direct error-mapping checks for not found, bad credentials and both rate limits.`;
+	it.each([
+		{ name: "an Anthropic completion summary", limited: false },
+		{
+			name: "an Anthropic rate-limit error",
+			message: `API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your rate limit."}}`,
+			limited: true,
+		},
+		{
+			name: "an Anthropic usage limit",
+			message: "You've hit your limit · resets 3pm (UTC)",
+			limited: true,
+		},
+	])(
+		"$name starts cooldown: $limited",
+		async ({ message, limited }) => {
+			const f = fixture({ executor: "claude-code" });
+			f.items.splice(1);
+			f.control.releaseTurnsImmediately = true;
+			f.control.exitCode = 1;
+			if (message) {
+				f.control.finalMessage = message;
+				f.control.declareCompleted = false;
+				f.control.telemetryOutcome = "failed";
+			} else f.control.finalMessage = summary;
+			const dispatcher = f.restart();
+			await dispatcher.tick();
+			await dispatcher.drain();
+			const receipt = JSON.parse(
+				readFileSync(join(f.dir, `${item().id}-2.json`), "utf8"),
+			);
+			const budgets = join(f.dir, "budgets.state");
+			const cooldown =
+				existsSync(budgets) &&
+				readFileSync(budgets, "utf8").includes("backoffUntil");
+			expect(cooldown).toBe(limited);
+			expect(receipt.failure?.category === "provider_quota").toBe(limited);
+			expect(String(receipt.note).includes("Provider limit reached")).toBe(
+				limited,
+			);
+		},
+		30_000,
+	);
+});
+
 describe("push conflict recovery", () => {
 	it.each([
 		{ reason: "conflict", turns: 2, recovered: true },

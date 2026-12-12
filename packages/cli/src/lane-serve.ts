@@ -7704,11 +7704,16 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				delete this.budgets[executor]!.consecutiveLimits;
 				this.saveBudgets();
 			}
+			// A final message that declares the lane's result is the agent's own
+			// answer, not a provider refusal, even when its summary mentions rate
+			// limits or quotas (Work c6befc89, 12 Dec 2026).
+			const agentAnswered = /^\s*TEDIX_LANE_RESULT\b/m.test(runMessage);
 			if (
 				exit !== 0 &&
 				!receipt.providerRecovery &&
 				!run.stop &&
-				!receipt.approvalWait
+				!receipt.approvalWait &&
+				(providerFault || !agentAnswered)
 			) {
 				const refusal = this.recordTurnRefusal(
 					executor,
