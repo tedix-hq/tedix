@@ -17,6 +17,7 @@ import {
 import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { chatTurnProbe, memoryStorage, tediDo } from "../test/tedi-do";
 import { AgentTediDO } from "./do";
+import type { LearningTraceJob } from "./runtime-memory-reflect";
 
 // The gate itself: evidence:judge:* is blind, workflow:synth:* is lean
 // synthesis, and BOTH are lean-context; ordinary sessions are neither.
@@ -220,4 +221,59 @@ for (const [sessionKey, expected] of [
 	});
 	await Promise.all(background);
 	assert.equal(awaited, expected, `workflow commit ${sessionKey}`);
+}
+
+// A durable trace job must restore its links even if the bounded ring was
+// pruned, and a failed row write must reach the queue so it can redeliver.
+{
+	const links: string[][] = [];
+	const writes: string[] = [];
+	const job: LearningTraceJob = {
+		runId: "run-1",
+		traceId: "trace-1",
+		startedAt: "2026-01-01T00:00:00.000Z",
+		endedAt: "2026-01-01T00:00:01.000Z",
+		evidence: { userText: "hello", assistantText: "done" },
+		rationaleRecordIds: ["rationale-1"],
+		artifactIds: ["artifact-1"],
+	};
+	let unavailable = true;
+	const tedi = tediDo({
+		runtimeAdmission: () => null,
+		async ensureIdentity() {},
+		async getPlatformClient() {
+			return {
+				forRequest({ traceId }: { traceId: string }) {
+					assert.equal(traceId, job.traceId);
+					return this;
+				},
+			};
+		},
+		recordPendingTraceIds(
+			runId: string,
+			rationale: string[],
+			artifacts: string[],
+		) {
+			links.push([runId, ...rationale, ...artifacts]);
+		},
+		async scoreTurn() {
+			return "eval-1";
+		},
+		async emitTraceBundleForRun(input: {
+			runId: string;
+			evalResultId: string;
+			throwOnFailure: boolean;
+		}) {
+			if (unavailable && input.throwOnFailure) throw new Error("unavailable");
+			writes.push(input.runId, input.evalResultId);
+		},
+	});
+	await assert.rejects(tedi.onLearningTrace(job), /unavailable/);
+	unavailable = false;
+	await tedi.onLearningTrace(job);
+	assert.deepEqual(links, [
+		["run-1", "rationale-1", "artifact-1"],
+		["run-1", "rationale-1", "artifact-1"],
+	]);
+	assert.deepEqual(writes, ["run-1", "eval-1"]);
 }

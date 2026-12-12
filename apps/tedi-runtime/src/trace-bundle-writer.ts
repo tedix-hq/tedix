@@ -319,39 +319,43 @@ export async function writeTraceBundle(opts: {
 	const { bucket, evidence } = opts;
 	const knownSecrets = (opts.knownSecrets ?? []).filter(Boolean);
 	const prefix = traceBundlePrefix(evidence.tediId, evidence.runId);
-	let wrote = 0;
 	try {
-		const files = assembleTraceBundleFiles(evidence);
-		for (const file of files) {
+		const files = assembleTraceBundleFiles(evidence).map((file) => ({
 			// FAIL-CLOSED: redactBundleFile never returns raw content on error.
-			const redacted = redactBundleFile(file.name, file.content, knownSecrets);
-			const isMd = file.name.endsWith(".md") || file.name.endsWith(".jsonl");
-			try {
-				await opts.withWrite(() =>
-					bucket.put(`${prefix}/${redacted.name}`, redacted.content, {
-						httpMetadata: {
-							contentType: isMd ? "text/markdown" : "application/json",
-						},
-						customMetadata: {
-							tediId: evidence.tediId,
-							runId: evidence.runId,
-							producer: "isolate-do",
-							subKind: "trace_bundle",
-							traceSafetyPolicyId: traceSafetyPolicyId(
-								DEFAULT_TRACE_SAFETY_POLICY,
-							),
-							redactionFailed: String(redacted.redactionFailed),
-						},
-					}),
-				);
-				wrote += 1;
-			} catch (r2Err) {
-				logTediPersistenceFailure("tedi.trace.bundle_put_failed", r2Err);
-			}
-		}
+			...redactBundleFile(file.name, file.content, knownSecrets),
+			isMd: file.name.endsWith(".md") || file.name.endsWith(".jsonl"),
+		}));
+		const policyId = traceSafetyPolicyId(DEFAULT_TRACE_SAFETY_POLICY);
+		// Hold one organization write fence until every put settles, including failures.
+		const wrote = await opts.withWrite(async () => {
+			const results = await Promise.all(
+				files.map(async (file) => {
+					try {
+						await bucket.put(`${prefix}/${file.name}`, file.content, {
+							httpMetadata: {
+								contentType: file.isMd ? "text/markdown" : "application/json",
+							},
+							customMetadata: {
+								tediId: evidence.tediId,
+								runId: evidence.runId,
+								producer: "isolate-do",
+								subKind: "trace_bundle",
+								traceSafetyPolicyId: policyId,
+								redactionFailed: String(file.redactionFailed),
+							},
+						});
+						return true;
+					} catch (err) {
+						logTediPersistenceFailure("tedi.trace.bundle_put_failed", err);
+						return false;
+					}
+				}),
+			);
+			return results.some(Boolean);
+		});
+		return wrote ? `r2://${opts.bucketName}/${prefix}/` : null;
 	} catch (err) {
 		logTediPersistenceFailure("tedi.trace.bundle_write_failed", err);
+		return null;
 	}
-	if (wrote === 0) return null;
-	return `r2://${opts.bucketName}/${prefix}/`;
 }

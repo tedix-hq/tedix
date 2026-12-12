@@ -12,6 +12,7 @@ import { adaptiveLearningModeForTurn } from "./adaptive-learning";
 import { recordTurnSummaryArtifact } from "./artifact-recorder";
 import { bridgeObservations } from "./brain/bridge";
 import { runCrystallization } from "./brain/crystallizer";
+import type { HttpPlatformClient } from "./brain/platform-client";
 import { runRationaleBridge } from "./brain/rationale-bridge";
 import { reflect } from "./brain/reflector";
 import { promoteWorkItems } from "./brain/task-bridge";
@@ -405,57 +406,37 @@ export async function runBridgeTurnInner(
 			rationaleRecordIds,
 			collectedArtifactIds,
 		);
+		const traceJob: LearningTraceJob = {
+			runId: traceRunId,
+			traceId: payload.traceId,
+			sessionKey: payload.sessionKey || payload.user.sessionKey,
+			startedAt: new Date(payload.user.ts).toISOString(),
+			endedAt: new Date(payload.assistant.ts).toISOString(),
+			evidence: {
+				userText: payload.user.content,
+				assistantText: payload.assistant.content,
+			},
+			rationaleRecordIds,
+			artifactIds: collectedArtifactIds,
+		};
 		await runLearningStage(
 			stageContext,
 			"trace_bundle",
 			async (stageSignal) => {
-				const stagePlatform = platformFor(stageSignal);
-				// Score the just-closed turn against the active harness version
-				// FIRST (Slice B), so every production episode feeds meanScore;
-				// the returned id links this run's trace bundle to its score.
-				const evalResultId =
-					(await this.scoreTurn({
-						platform: stagePlatform,
-						tediId: this.state.tediId,
-						orgId: this.state.orgId || undefined,
-						runId: traceRunId,
-						assistantText: payload.assistant.content,
-						outcome: "success",
-						unrecoveredError: false,
-					})) ?? undefined;
-				stageSignal.throwIfAborted();
-				if (
-					rationaleRecordIds.length === 0 &&
-					collectedArtifactIds.length === 0
-				)
+				if (stageContext.strict) {
+					// The admitted memory turn must retain its fence until its writes finish.
+					await projectLearningTrace.call(
+						this,
+						traceJob,
+						platformFor(stageSignal),
+						stageSignal,
+					);
 					return;
-				const conversationId = buildTediConversationId({
-					tediRef: this.state.slug || this.state.tediId,
-					sessionKey: payload.sessionKey || payload.user.sessionKey,
-				});
-				// Read-only: match the ledger mirror's conversation.created
-				// without mutating the seen-set (the mirror owns that).
-				const emitConversationCreated = !(
-					this.state.ledgerConversationsSeen ?? []
-				).includes(conversationId);
-				await this.emitTraceBundleForRun({
-					platform: stagePlatform,
-					tediId: this.state.tediId,
-					orgId: this.state.orgId || undefined,
-					conversationId,
-					sessionKey:
-						payload.sessionKey ||
-						payload.user.sessionKey ||
-						DEFAULT_SESSION_KEY,
-					runId: traceRunId,
-					startedAt: new Date(payload.user.ts).toISOString(),
-					endedAt: new Date(payload.assistant.ts).toISOString(),
-					emitConversationCreated,
-					evidence: {
-						userText: payload.user.content,
-						assistantText: payload.assistant.content,
-					},
-					evalResultId,
+				}
+				stageSignal.throwIfAborted();
+				await this.queue("onLearningTrace", traceJob, {
+					id: `${traceRunId}:learning-trace`,
+					retry: { maxAttempts: 3 },
 				});
 			},
 		);
@@ -468,6 +449,85 @@ export async function runBridgeTurnInner(
 		});
 		// Fail-soft — never break chat.
 	}
+}
+
+export interface LearningTraceJob {
+	runId: string;
+	traceId?: string;
+	sessionKey?: string;
+	startedAt: string;
+	endedAt: string;
+	evidence: { userText: string; assistantText: string };
+	rationaleRecordIds: string[];
+	artifactIds: string[];
+}
+
+async function projectLearningTrace(
+	this: RuntimeMemoryHost,
+	job: LearningTraceJob,
+	platform: HttpPlatformClient,
+	signal?: AbortSignal,
+): Promise<void> {
+	const { tediId, slug, orgId } = this.state;
+	const evalResultId =
+		(await this.scoreTurn({
+			platform,
+			tediId,
+			orgId: orgId || undefined,
+			runId: job.runId,
+			assistantText: job.evidence.assistantText,
+			outcome: "success",
+		})) ?? undefined;
+	signal?.throwIfAborted();
+	if (job.rationaleRecordIds.length === 0 && job.artifactIds.length === 0)
+		return;
+	const conversationId = buildTediConversationId({
+		tediRef: slug || tediId,
+		sessionKey: job.sessionKey,
+	});
+	await this.emitTraceBundleForRun({
+		platform,
+		tediId,
+		orgId: orgId || undefined,
+		runId: job.runId,
+		conversationId,
+		sessionKey: job.sessionKey || DEFAULT_SESSION_KEY,
+		startedAt: job.startedAt,
+		endedAt: job.endedAt,
+		emitConversationCreated: !(
+			this.state.ledgerConversationsSeen ?? []
+		).includes(conversationId),
+		evidence: job.evidence,
+		evalResultId,
+		throwOnFailure: !signal,
+	});
+}
+
+export async function onLearningTrace(
+	this: RuntimeMemoryHost,
+	job: LearningTraceJob,
+): Promise<void> {
+	if (this.runtimeAdmission())
+		throw new Error(
+			"Queued learning trace cannot write under runtime admission",
+		);
+	await this.ensureIdentity();
+	const platform = await this.getPlatformClient();
+	if (!platform) throw new Error("Learning trace platform is unavailable");
+	// The bounded pending-id ring can turn over while the job waits.
+	this.recordPendingTraceIds(
+		job.runId,
+		job.rationaleRecordIds,
+		job.artifactIds,
+	);
+	await projectLearningTrace.call(
+		this,
+		job,
+		platform.forRequest({
+			signal: new AbortController().signal,
+			traceId: job.traceId ?? job.runId,
+		}),
+	);
 }
 
 /**

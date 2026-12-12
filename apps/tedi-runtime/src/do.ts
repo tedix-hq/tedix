@@ -69,6 +69,7 @@ import {
 	workflowEvent,
 } from "./runtime-facet-turns";
 import { runtimeMemory, type RuntimeMemoryHost } from "./runtime-memory";
+import type { LearningTraceJob } from "./runtime-memory-reflect";
 import {
 	type ActiveTurnBinding,
 	INITIAL_STATE,
@@ -4879,6 +4880,14 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		);
 	}
 
+	async onLearningTrace(job: LearningTraceJob): Promise<void> {
+		return withCoreStore(
+			this.env,
+			() => runtimeMemory.onLearningTrace.call(this.memoryHost(), job),
+			(promise) => this.ctx.waitUntil(promise),
+		);
+	}
+
 	async onLedgerMirror(payload: {
 		sessionKey: string;
 		user: RecentTurn;
@@ -4952,6 +4961,7 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		 * it wins; the ledger-mirror path leaves it unset.
 		 */
 		evalResultId?: string;
+		throwOnFailure?: boolean;
 	}): Promise<void> {
 		return runtimeTrace.emitTraceBundleForRun.call(this.traceHost(), opts);
 	}

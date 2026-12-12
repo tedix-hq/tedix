@@ -569,6 +569,7 @@ export const runtimeTrace = {
 			 * it wins; the ledger-mirror path leaves it unset.
 			 */
 			evalResultId?: string;
+			throwOnFailure?: boolean;
 		},
 	): Promise<void> {
 		try {
@@ -589,6 +590,8 @@ export const runtimeTrace = {
 				opts.orgId,
 			);
 			if (!harnessVersionId) {
+				if (opts.throwOnFailure)
+					throw new Error("Learning trace harness version is unavailable");
 				console.warn(
 					"[isolate.harness] no harness version; skipping trace bundle",
 				);
@@ -597,10 +600,7 @@ export const runtimeTrace = {
 			const { rationaleRecordIds, artifactIds } =
 				this.getPendingTraceIds(runId);
 
-			// Read (non-destructively) the per-run step telemetry for the canonical
-			// usage sum BEFORE the evidence block consumes the buffer via
-			// `takePendingToolSteps`. Peeking here keeps the buffer-consumption
-			// behaviour identical to before (only the evidence path clears it).
+			// Retain the steps until the row is recorded so a delivery retry can reuse them.
 			const usageSteps = this.peekPendingToolSteps(runId);
 
 			// Raw-evidence layer (FAIL-CLOSED redaction inside writeTraceBundle):
@@ -641,7 +641,7 @@ export const runtimeTrace = {
 						assistantText: opts.evidence.assistantText,
 						memoryHits,
 						skills,
-						toolSteps: this.takePendingToolSteps(runId),
+						toolSteps: usageSteps,
 						outcome: "success",
 						createdAt,
 					},
@@ -714,10 +714,15 @@ export const runtimeTrace = {
 					createdAt,
 				}),
 			);
+			if (opts.evidence) this.takePendingToolSteps(runId);
+			if (opts.throwOnFailure)
+				console.log({ event: "tedi.learning.trace_bundle.persisted", runId });
 		} catch (err) {
 			console.warn("[isolate.harness] emitTraceBundleForRun failed", {
 				exception: exceptionTopology(err),
 			});
+			if (opts.throwOnFailure)
+				throw new Error("Learning trace bundle persistence failed");
 			// Fail-soft — never break the ledger mirror or chat.
 		}
 	},

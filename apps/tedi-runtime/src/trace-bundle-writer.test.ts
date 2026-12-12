@@ -215,8 +215,12 @@ assert.equal(
 // ── writeTraceBundle APPLIES redaction before R2 put (the security wiring) ────
 {
 	const puts: Array<{ key: string; body: string }> = [];
+	let writeAdmissions = 0;
+	let insideFence = false;
 	const fakeBucket = {
 		put: async (key: string, body: string) => {
+			await Promise.resolve();
+			assert.ok(insideFence, "every put must finish inside the write fence");
 			puts.push({ key, body: String(body) });
 			return undefined;
 		},
@@ -228,7 +232,15 @@ assert.equal(
 		assistantText: "ok",
 	};
 	const uri = await writeTraceBundle({
-		withWrite: (write) => write(),
+		withWrite: async (write) => {
+			writeAdmissions++;
+			insideFence = true;
+			try {
+				return await write();
+			} finally {
+				insideFence = false;
+			}
+		},
 		bucketName: "test-tedi-artifacts",
 		bucket: fakeBucket,
 		evidence: leaky,
@@ -239,6 +251,7 @@ assert.equal(
 		uri,
 		"r2://test-tedi-artifacts/tedi_cto/harness/runs/tedi_cto:chat:msg-123/",
 	);
+	assert.equal(writeAdmissions, 1, "the bundle uses one write fence");
 	assert.ok(puts.length >= 5, "all bundle files written");
 	// every R2 key is under the run prefix
 	assert.ok(

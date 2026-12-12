@@ -63,7 +63,11 @@ import {
 	observerBeforeDispatch,
 	getObserverLlmClient,
 } from "./runtime-memory-observe";
-import { runBridgeTurnInner, onBridgeTurn } from "./runtime-memory-reflect";
+import {
+	runBridgeTurnInner,
+	onBridgeTurn,
+	onLearningTrace,
+} from "./runtime-memory-reflect";
 import {
 	onAuditCorpus,
 	onCompileBrainDigest,
@@ -249,6 +253,7 @@ export interface RuntimeMemoryHost {
 		 * it wins; the ledger-mirror path leaves it unset.
 		 */
 		evalResultId?: string;
+		throwOnFailure?: boolean;
 	}): Promise<void>;
 	completeRuntimeTurn(
 		runId: string,
@@ -309,6 +314,7 @@ export const runtimeMemory = {
 	onDailyLogFlush,
 	runBridgeTurnInner,
 	onBridgeTurn,
+	onLearningTrace,
 	onCompactSession,
 	prepareCompaction,
 	summarizeAdmittedCompaction,
