@@ -43,7 +43,8 @@ import {
 	heldLandingAttemptId,
 	heldLandingFinishedAt,
 } from "./dependency-readiness";
-import { ownerOnlyCompletionProblem, reviewEvent } from "./hand-in";
+import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/work-review-policy";
+import { reviewEvent } from "@tedix/db/queries/work-items/review-steps";
 import { workCheckRequirement } from "./review-level";
 
 /** Work bundled into one pass; the rest waits for the next one. */

@@ -106,9 +106,9 @@ import {
 	defaultWorkReviewPolicy,
 	assertWorkReviewPolicyChange,
 	normalizeWorkReviewPolicy,
-	settlementVerification,
 	workReviewPolicy,
-} from "./hand-in";
+} from "@tedix/db/queries/work-items/work-review-policy";
+import { settlementVerification } from "@tedix/db/queries/work-items/review-steps";
 import {
 	buildInboxProjectStatements,
 	getProjectByIdForOrganization,

@@ -34,7 +34,7 @@ import {
 	verifiedActiveUserMembership,
 	verifiedWorkItemCommentAuthor,
 } from "../work-items-principal";
-import { shareOwnerEvidenceWithParkedChecks } from "@tedix/db/queries/work-items/hand-in";
+import { shareOwnerEvidenceWithParkedChecks } from "@tedix/db/queries/work-items/check-statements";
 import {
 	assertWorkItemAccess,
 	authOs,

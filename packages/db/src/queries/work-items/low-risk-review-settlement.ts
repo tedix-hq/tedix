@@ -11,13 +11,13 @@ import {
 import { jsonWrite } from "../../core-store/dialect";
 import { createWorkItem } from "./crud";
 import { ACTIVE_ATTEMPT_STATES, getScopedWorkItem } from "./factory-state";
+import { awaitsEscalatedReviewDecision } from "./hand-in";
+import { workReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
+import { postedReviewFindings } from "@tedix/db/queries/work-items/review-findings";
 import {
-	awaitsEscalatedReviewDecision,
-	postedReviewFindings,
 	reviewEvent,
 	settlementVerification,
-	workReviewPolicy,
-} from "./hand-in";
+} from "@tedix/db/queries/work-items/review-steps";
 
 /** Low and medium Work completes on landing; only high, critical or irreversible Work waits on a Check. */
 function skipsCheckGate(item: WorkItem) {

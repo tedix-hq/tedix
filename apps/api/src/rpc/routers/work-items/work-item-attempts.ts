@@ -8,7 +8,7 @@ import { estimateObservedWorkCost } from "@tedix/db/queries/work-items/attempt-o
 import { grantLaneAttempt } from "@tedix/db/queries/work-items/lane-attempt-grants";
 import { isOrganizationOwnerLeadAgent } from "@tedix/db/queries/work-items/delegated-approvals";
 import { getRunnerChecks } from "@tedix/db/queries/runner-policy";
-import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/hand-in";
+import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/work-review-policy";
 import { hasRecoveredCommitCustody } from "./recovered-commit-custody";
 import {
 	normalizeNativeStewardCloseoutInput,

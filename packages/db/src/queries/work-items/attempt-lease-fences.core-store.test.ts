@@ -1,7 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { appendRunnerPolicyRevision } from "../runner-policy";
-import { completeCheckedWork, sendBackWorkHandIn } from "./hand-in";
+import { sendBackWorkHandIn } from "./hand-in";
+import { completeCheckedWork } from "@tedix/db/queries/work-items/landed-work-close";
 import type { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";

@@ -30,7 +30,7 @@ import {
 	getWorkAttemptRepositoryAdmission,
 	listWorkItemAttempts,
 } from "@tedix/db/queries/work-items/attempts";
-import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/hand-in";
+import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/work-review-policy";
 import { getRunnerChecks } from "@tedix/db/queries/runner-policy";
 import { requireOrgId } from "../../org-scope";
 import { withAuth } from "../../orpc-forwarded-identity";

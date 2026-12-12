@@ -53,15 +53,15 @@ import {
 } from "./production-verification";
 import {
 	blockingWorkItem,
-	changePendingWorkReviewPolicy,
-	completeCheckedWork,
 	decideEscalatedWorkReview,
 	isReviewExcludedSession,
 	recordOverdueWorkReviews,
 	sendBackWorkHandIn,
-	shareOwnerEvidenceWithParkedChecks,
 	workReviewWaitDetail,
 } from "./hand-in";
+import { changePendingWorkReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
+import { shareOwnerEvidenceWithParkedChecks } from "@tedix/db/queries/work-items/check-statements";
+import { completeCheckedWork } from "@tedix/db/queries/work-items/landed-work-close";
 import {
 	appendWorkAttemptSteps,
 	listWorkAttemptSteps,

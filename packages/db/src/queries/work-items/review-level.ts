@@ -8,7 +8,7 @@ import {
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
 import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
-import { normalizeWorkReviewPolicy } from "./hand-in";
+import { normalizeWorkReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
 import type { DbQueryClient } from "../../query-client";
 import { projects as d1Projects } from "../../schema/projects";
 import {

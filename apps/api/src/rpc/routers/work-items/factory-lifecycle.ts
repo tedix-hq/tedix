@@ -29,12 +29,12 @@ import {
 } from "@tedix/db/queries/work-items/admissions";
 import { completeLandedWork } from "@tedix/db/queries/work-items/production-verification";
 import {
-	completeCheckedWork,
-	changePendingWorkReviewPolicy,
 	decideEscalatedWorkReview,
 	openHistoricalWorkCheck,
 	sendBackWorkHandIn,
 } from "@tedix/db/queries/work-items/hand-in";
+import { changePendingWorkReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
+import { completeCheckedWork } from "@tedix/db/queries/work-items/landed-work-close";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";

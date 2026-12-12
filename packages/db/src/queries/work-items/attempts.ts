@@ -51,14 +51,13 @@ import {
 	buildWorkCostAlertComment,
 	buildMarkAttemptOutcomesReworked,
 } from "./attempt-outcomes";
+import { buildHandInStatements, isReviewExcludedSession } from "./hand-in";
 import {
 	assertWorkReviewPolicyChange,
-	buildHandInStatements,
 	ownerOnlyCompletionProblem,
-	reviewVerdictOf,
-	isReviewExcludedSession,
 	workReviewPolicy,
-} from "./hand-in";
+} from "@tedix/db/queries/work-items/work-review-policy";
+import { reviewVerdictOf } from "@tedix/db/queries/work-items/check-statements";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import { chooseHandInReview } from "./review-level";
 import { completeWorkWaitingOnUnrequiredChecks } from "./production-verification";
