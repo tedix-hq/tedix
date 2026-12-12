@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { OAuthClientProvider } from "@modelcontextprotocol/client";
 import type { InspectViewOptions } from "./format";
-import type { InteractiveOAuthScopeProfile } from "./oauth-provider";
+import type { InteractiveOAuthScopeProfile } from "./oauth-scope-selection";
 
 export const LEASE_WORKER_ENV = "TEDIX_INTERNAL_LEASE_WORKER";
 

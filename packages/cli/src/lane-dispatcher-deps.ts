@@ -38,7 +38,7 @@ import { unpushedLaneCommits } from "./lane-unpushed";
 import { diskUsage, StorageBlocks } from "./storage-blocks";
 import { machineAdmission } from "./lane-machine-admission";
 import { readRunnerDuties } from "./supervise-runners";
-import { inDarkWake } from "./oauth-provider";
+import { inDarkWake } from "./stored-session-renewal";
 import { runLaneProcess, reportLaneObservation } from "./lane-run";
 import {
 	createLaneHeartbeat,

@@ -15,7 +15,7 @@ import {
 	opencodeAuthFile,
 	syncOpencodeOrganizationSetup,
 } from "./opencode-config";
-import { TEDIX_CONNECT_MCP_URL } from "./oauth-provider";
+import { TEDIX_CONNECT_MCP_URL } from "./oauth-scope-selection";
 import { runnerPolicyReadArgs } from "./runner-policy-client";
 const roots: string[] = [];
 afterEach(() => {

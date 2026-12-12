@@ -12,6 +12,8 @@ import {
 isolateRenewalTests();
 
 const providerModule = new URL("./oauth-provider.ts", import.meta.url).pathname;
+const renewalModule = new URL("./stored-session-renewal.ts", import.meta.url)
+	.pathname;
 const storeModule = new URL("./credential-store.ts", import.meta.url).pathname;
 
 test("eight processes share one rotated refresh", async () => {
@@ -73,7 +75,8 @@ test("eight processes share one rotated refresh", async () => {
 				process.execPath,
 				"-e",
 				`
-				import { WorkspaceOAuthProvider, refreshStoredSession, renewStoredSession } from ${JSON.stringify(providerModule)};
+				import { WorkspaceOAuthProvider } from ${JSON.stringify(providerModule)};
+				import { refreshStoredSession, renewStoredSession } from ${JSON.stringify(renewalModule)};
 				import { readWorkspaceCredentials } from ${JSON.stringify(storeModule)};
 				const credential = readWorkspaceCredentials("fixture");
 				const provider = new WorkspaceOAuthProvider({

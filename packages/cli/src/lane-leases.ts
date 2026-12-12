@@ -11,7 +11,7 @@ import {
 	RUN_STEP_SEND_BUDGET_MS,
 	RunStepsUnavailableError,
 } from "./lane-steps";
-import { inDarkWake } from "./oauth-provider";
+import { inDarkWake } from "./stored-session-renewal";
 import { LEASE_WORKER_ENV, selfCommand } from "./shared";
 import { createLeaseRenewer, type LeaseRenewer } from "./lease-renewer";
 

@@ -6,7 +6,8 @@ import {
 	writeWorkspaceCredentials,
 	type WorkspaceCredential,
 } from "./credential-store";
-import { renewStoredSession, WorkspaceOAuthProvider } from "./oauth-provider";
+import { renewStoredSession } from "./stored-session-renewal";
+import { WorkspaceOAuthProvider } from "./oauth-provider";
 
 isolateRenewalTests();
 

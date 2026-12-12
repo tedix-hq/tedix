@@ -24,14 +24,18 @@ import {
 	canPromptForConsent,
 	isTedixHostedMcpUrl,
 	issuedOAuthScopes,
+} from "./oauth-scope-selection";
+import {
 	TEDIX_OAUTH_CLIENT_ID,
 	WorkspaceOAuthProvider,
+} from "./oauth-provider";
+import {
 	refreshStoredSession,
 	renewStoredSession,
 	type SessionRefreshOutcome,
 	sessionNeedsRefresh,
 	sessionRefreshDeferralMessage,
-} from "./oauth-provider";
+} from "./stored-session-renewal";
 import type { AuthResolution, CliOptions } from "./shared";
 import { externalAgentSessionWorkspaces } from "./external-agent-store";
 import { resolveAgentSession } from "./work-identity";

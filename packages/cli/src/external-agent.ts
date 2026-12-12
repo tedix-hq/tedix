@@ -50,7 +50,7 @@ import {
 	type WorkAttemptStore,
 } from "./work-attempt-store";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { isMultiOrganizationMcpUrl } from "./oauth-provider";
+import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";
 import {
 	cliTargetError,
 	resolveCliSelectors,

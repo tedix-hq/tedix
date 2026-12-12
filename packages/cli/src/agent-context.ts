@@ -35,7 +35,7 @@ import {
 	resolveCliTarget,
 	selectedCliOrganizations,
 } from "./organization-target";
-import { isMultiOrganizationMcpUrl } from "./oauth-provider";
+import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";
 
 interface Repo {
 	root: string;

@@ -3,7 +3,7 @@ import {
 	readAgentHostProfile,
 	revokeAgentHostGrants,
 } from "./agent-host-grant";
-import { TEDIX_CONNECT_MCP_URL } from "./oauth-provider";
+import { TEDIX_CONNECT_MCP_URL } from "./oauth-scope-selection";
 
 const token = (revision: string, aud = TEDIX_CONNECT_MCP_URL) =>
 	`e30.${Buffer.from(JSON.stringify({ aud, token_type: "access_token", dci: "shared-consent", tedixConsentRevision: revision })).toString("base64url")}.signature`;

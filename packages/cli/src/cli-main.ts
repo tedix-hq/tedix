@@ -102,18 +102,22 @@ import { runLocalInstallation } from "./local-installation";
 import { resetTerminalModes } from "./interrupt";
 import {
 	beginSdkOAuthLogin,
+	openBrowser,
+	TEDIX_OAUTH_CLIENT_ID,
+	WorkspaceOAuthProvider,
+} from "./oauth-provider";
+import {
 	requireHumanLogin,
 	issuedOAuthScopes,
 	TEDIX_CONNECT_MCP_URL,
 	isMultiOrganizationMcpUrl,
 	isTedixHostedMcpUrl,
+} from "./oauth-scope-selection";
+import {
 	handOffRenewal,
-	openBrowser,
 	RENEWAL_HANDOFF_ENV,
 	RENEWAL_REJECTED_TOKEN_ENV,
-	TEDIX_OAUTH_CLIENT_ID,
-	WorkspaceOAuthProvider,
-} from "./oauth-provider";
+} from "./stored-session-renewal";
 import { CLI_VERSION, looksLikeUuid, type CliOptions } from "./shared";
 import { runSkillCommand } from "./skill";
 import { parseOutputShow, showOutput } from "./output-show";

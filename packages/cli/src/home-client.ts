@@ -75,7 +75,7 @@ import {
 import {
 	type SessionRefreshOutcome,
 	sessionRefreshDeferralMessage,
-} from "./oauth-provider";
+} from "./stored-session-renewal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	gatewayTrafficFetch,

@@ -12,7 +12,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { RemovableHost } from "./agent-host-remove";
-import { TEDIX_CONNECT_MCP_URL } from "./oauth-provider";
+import { TEDIX_CONNECT_MCP_URL } from "./oauth-scope-selection";
 import { TedixHomeClient } from "./home-client";
 
 type Grant = {

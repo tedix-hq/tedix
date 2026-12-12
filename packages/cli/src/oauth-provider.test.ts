@@ -12,8 +12,8 @@ import {
 	beginSdkOAuthLogin,
 	TEDIX_OAUTH_CLIENT_ID,
 	WorkspaceOAuthProvider,
-	refreshStoredSession,
 } from "./oauth-provider";
+import { refreshStoredSession } from "./stored-session-renewal";
 
 isolateRenewalTests();
 

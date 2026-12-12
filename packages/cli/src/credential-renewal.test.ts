@@ -7,7 +7,8 @@ import {
 	readWorkspaceCredentials,
 	writeWorkspaceCredentials,
 } from "./credential-store";
-import { refreshStoredSession, WorkspaceOAuthProvider } from "./oauth-provider";
+import { refreshStoredSession } from "./stored-session-renewal";
+import { WorkspaceOAuthProvider } from "./oauth-provider";
 
 isolateRenewalTests();
 const WORKSPACE = "acme";

@@ -1,6 +1,6 @@
 import type { WorkAttemptStore } from "./work-attempt-store";
 import { decodeJwtPayload } from "./jwt-payload";
-import { isMultiOrganizationMcpUrl } from "./oauth-provider";
+import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";
 import { savedDefaultOrganization } from "./agent-context-store";
 import {
 	DEFAULT_WORKSPACE,
