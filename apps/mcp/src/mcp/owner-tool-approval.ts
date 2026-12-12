@@ -1,4 +1,3 @@
-import { resolveContractEndpoint } from "@tedix/api-contract/utils/contract-routers";
 import {
 	signedInOnlyRole,
 	type SignedInRole,
@@ -91,15 +90,17 @@ function ownerApprovalRefusal(error: unknown): string | null {
  * declare this with a `signedInOnly` tag in their contract; certification
  * runs of a skill are the one case decided by an argument.
  */
-function signedInRoleNeeded(
+async function signedInRoleNeeded(
 	tool: ApprovalTool,
 	args: Record<string, unknown> | undefined,
-): SignedInRole | undefined {
+): Promise<SignedInRole | undefined> {
 	if (tool.config?.transport !== "rpc") return undefined;
 	const endpoint = tool.config.endpoint;
 	if (typeof endpoint !== "string") return undefined;
 	if (endpoint === "skills/runWorkflow" && args?.certification === true)
 		return "admin_or_owner";
+	const { resolveContractEndpoint } =
+		await import("@tedix/api-contract/utils/contract-routers");
 	return signedInOnlyRole(resolveContractEndpoint(endpoint)?.route?.tags);
 }
 
@@ -156,7 +157,7 @@ export async function ownerToolApproval(
 			!identity?.ownerHostSessionId &&
 			!identity?.externalAgentPrincipalId)
 			? undefined
-			: signedInRoleNeeded(tool, options?.args);
+			: await signedInRoleNeeded(tool, options?.args);
 	if (signedInRole) return signedInOnlyFailure(tool, signedInRole);
 	const requestingAgent =
 		identity?.authType === "external_agent" &&
