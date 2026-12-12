@@ -319,6 +319,7 @@ const SUBMIT_REFUSALS: Record<
 export function WorkDecisionCard({
 	kind,
 	title,
+	pageTitle,
 	askedBy,
 	actor,
 	askerActor,
@@ -350,6 +351,7 @@ export function WorkDecisionCard({
 }: {
 	kind: DecisionCardKind;
 	title: string;
+	pageTitle?: string;
 	askedBy: string;
 	actor?: WorkActorReference;
 	/** Displayed asker when the authenticated submitter only carries the request. */
@@ -1125,9 +1127,11 @@ export function WorkDecisionCard({
 											) : null}
 										</div>
 									</CardDescription>
-									<CardTitle className="text-xl leading-snug">
-										<DecisionProposalHeading title={heading} />
-									</CardTitle>
+									{heading !== pageTitle && (
+										<CardTitle className="text-xl leading-snug">
+											<DecisionProposalHeading title={heading} />
+										</CardTitle>
+									)}
 								</CardHeader>
 							</>
 						),

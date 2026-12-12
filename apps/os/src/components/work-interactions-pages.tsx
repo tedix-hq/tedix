@@ -3,7 +3,6 @@ import {
 	WorkListSkeleton,
 	WorkReadFailure,
 	WorkEmpty,
-	WorkSectionIntro,
 } from "@/components/work-surface-primitives";
 import { markdownLineToPlainText } from "@tedix/api-contract/utils/markdown-plain-text";
 import { laneRunnerAsker } from "@tedix/api-contract/utils/lane-runner-asker";
@@ -28,8 +27,27 @@ import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { Link } from "@/components/kumo/link";
 import {
-	Collection,
-	Page,
+	DataTable,
+	RowActionsMenu,
+	type TableColumn,
+} from "@/components/kumo/data-table";
+import {
+	DropdownMenuItem,
+	DropdownMenuLinkItem,
+} from "@/components/kumo/dropdown-menu";
+import {
+	CopyableId,
+	DetailFact,
+	DetailFacts,
+	DetailLayout,
+	ListLayout,
+} from "@/components/kumo/page-shell";
+import { Skeleton } from "@/components/kumo/skeleton";
+import { toast } from "@/components/kumo/toast";
+import { copyText } from "@/hooks/use-copy-text";
+import { isNotFoundError } from "@/lib/orpc-error";
+import { workRefreshOptions } from "@/lib/work-refresh";
+import {
 	PageBack,
 	PageSection,
 	SectionDescription,
@@ -40,17 +58,9 @@ import {
 import { Surface } from "@/components/kumo/surface";
 import { SelectItem } from "@/components/kumo/select";
 import { KumoTabs } from "@/components/kumo/tabs";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
+import { sentenceCase } from "@/lib/format";
 import {
 	workInteractionDetailQueryOptions,
 	workInteractionsQueryOptions,
@@ -59,6 +69,7 @@ import {
 	workSchedulerQueryOptions,
 	workUrgentInteractionsQueryOptions,
 } from "@/lib/os-query-options";
+import { workHref } from "@/lib/work-home-search";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { usePushConversation } from "@/lib/use-push-conversation";
 import {
@@ -147,6 +158,76 @@ function requestSender(
 	);
 }
 
+function requestHref(id: string) {
+	return `/work/interactions/${id}`;
+}
+
+function CopyRequestLink({ id }: { id: string }) {
+	return (
+		<DropdownMenuItem
+			onClick={async () => {
+				if (
+					await copyText(new URL(requestHref(id), window.location.origin).href)
+				)
+					toast.success("Link copied");
+				else toast.warning("Copy it by hand; the clipboard is blocked");
+			}}
+		>
+			Copy link
+		</DropdownMenuItem>
+	);
+}
+
+function requestRowActions({ request }: InteractionRow) {
+	return (
+		<>
+			<DropdownMenuLinkItem render={<Link href={requestHref(request.id)} />}>
+				Open request
+			</DropdownMenuLinkItem>
+			<CopyRequestLink id={request.id} />
+		</>
+	);
+}
+
+function requestRowActionsLabel({ request }: InteractionRow) {
+	return `Actions for ${interactionSubject(request)}`;
+}
+
+function RequestRowMenu({ row }: { row: InteractionRow }) {
+	return (
+		<RowActionsMenu label={requestRowActionsLabel(row)}>
+			{requestRowActions(row)}
+		</RowActionsMenu>
+	);
+}
+
+function requestRows(
+	rows: InteractionRow[],
+	groups: ReturnType<typeof useExpandedGroups>,
+	grouped = true,
+) {
+	const sessionRows = grouped
+		? groupSessionQuestions(rows)
+		: rows.map((row) => ({ row, earlier: [] }));
+	return sessionRows.flatMap(({ row, earlier }) => [
+		{ row, earlierCount: earlier.length },
+		...(groups.isExpanded(row.request.id)
+			? earlier.map((older) => ({ row: older, earlierCount: 0 }))
+			: []),
+	]);
+}
+
+function requestStatus(
+	request: InteractionRow["request"],
+	state: InteractionRow["effectiveState"],
+) {
+	return (
+		<Badge variant={state === "open" ? "warning" : "outline"}>
+			{decisionOutcome(request, state)?.label ?? sentenceCase(state)}
+		</Badge>
+	);
+}
+
 function NeedsYouNowSection({
 	rows,
 	names,
@@ -156,11 +237,7 @@ function NeedsYouNowSection({
 }) {
 	const groups = useExpandedGroups();
 	if (rows.length === 0) return null;
-	const renderRow = (
-		row: InteractionRow,
-		earlier?: InteractionRow[],
-		mobile = false,
-	) => {
+	const data = requestRows(rows, groups).map(({ row, earlierCount }) => {
 		const { request, workItem } = row;
 		const summary = urgentInteractionSummary(request.metadata);
 		const subject = interactionSubject(request);
@@ -183,13 +260,11 @@ function NeedsYouNowSection({
 						{workItem.title}
 					</Text>
 				)}
-				{earlier && (
-					<EarlierTurnsToggle
-						count={earlier.length}
-						expanded={groups.isExpanded(request.id)}
-						onToggle={() => groups.toggle(request.id)}
-					/>
-				)}
+				<EarlierTurnsToggle
+					count={earlierCount}
+					expanded={groups.isExpanded(request.id)}
+					onToggle={() => groups.toggle(request.id)}
+				/>
 			</>
 		);
 		const reasons = (
@@ -252,20 +327,8 @@ function NeedsYouNowSection({
 				) : null}
 			</div>
 		);
-		return mobile ? (
-			<li key={request.id} className="grid min-w-0 gap-2 px-3 py-3">
-				<div>{title}</div>
-				{reasons}
-				{origin}
-			</li>
-		) : (
-			<TableRow key={request.id}>
-				<TableCell className="whitespace-normal">{title}</TableCell>
-				<TableCell className="whitespace-normal">{reasons}</TableCell>
-				<TableCell className="whitespace-normal">{origin}</TableCell>
-			</TableRow>
-		);
-	};
+		return { row, title, reasons, origin };
+	});
 	return (
 		<PageSection aria-labelledby="interaction-urgent-title">
 			<SectionHeader>
@@ -279,38 +342,40 @@ function NeedsYouNowSection({
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
-			<Collection
-				appearance="inline"
-				aria-label="Requests that need you now"
-				className="sm:hidden"
-			>
-				{groupSessionQuestions(rows).flatMap(({ row, earlier }) => [
-					renderRow(row, earlier, true),
-					...(groups.isExpanded(row.request.id)
-						? earlier.map((older) => renderRow(older, undefined, true))
-						: []),
-				])}
-			</Collection>
-			<Table
+			<DataTable
+				data={data}
+				rowKey={({ row }) => row.request.id}
 				scrollLabel="Requests that need you now"
-				containerClassName="hidden sm:block"
-			>
-				<TableHeader>
-					<TableRow>
-						<TableHead>Request</TableHead>
-						<TableHead>Why</TableHead>
-						<TableHead>From</TableHead>
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{groupSessionQuestions(rows).flatMap(({ row, earlier }) => [
-						renderRow(row, earlier),
-						...(groups.isExpanded(row.request.id)
-							? earlier.map((older) => renderRow(older))
-							: []),
-					])}
-				</TableBody>
-			</Table>
+				columns={[
+					{
+						header: "Request",
+						accessor: "title",
+						cellClassName: "whitespace-normal",
+					},
+					{
+						header: "Why",
+						accessor: "reasons",
+						cellClassName: "whitespace-normal",
+					},
+					{
+						header: "From",
+						accessor: "origin",
+						cellClassName: "whitespace-normal",
+					},
+				]}
+				rowActions={({ row }) => requestRowActions(row)}
+				rowActionsLabel={({ row }) => requestRowActionsLabel(row)}
+				collectionItem={({ row, title, reasons, origin }) => (
+					<li className="grid min-w-0 gap-2 px-3 py-3">
+						<div className="flex items-start justify-between gap-3">
+							<div className="min-w-0 break-words">{title}</div>
+							<RequestRowMenu row={row} />
+						</div>
+						{reasons}
+						{origin}
+					</li>
+				)}
+			/>
 		</PageSection>
 	);
 }
@@ -439,107 +504,121 @@ export function WorkInteractionsPage({
 	const expiredRows = visibleRows.filter(
 		(row) => row.effectiveState === "expired",
 	);
-	const renderInteractionRow = (
-		row: InteractionRow,
-		earlier: InteractionRow[] | undefined,
-		mobile = false,
-	) => {
-		const { request, effectiveState, workItem, responseCount } = row;
-		const sender = requestSender(row, names);
-		const context = (
-			<Text as="p" role="label" tone="secondary" className="break-words">
-				{interactionContextLabel(request, {
-					workItemTitle: workItem?.title,
-					epicTitle: epicOptions.find(
-						(option) => option.value === request.caseId,
-					)?.label,
-					projectName: projectOptions.find(
-						(option) => option.value === request.projectId,
-					)?.label,
-				})}{" "}
-				· {sentenceCase(request.kind)}
-			</Text>
-		);
-		const toggle = earlier ? (
-			<EarlierTurnsToggle
-				count={earlier.length}
-				expanded={groups.isExpanded(request.id)}
-				onToggle={() => groups.toggle(request.id)}
-			/>
-		) : null;
-		const state = (
-			<Badge
-				variant={effectiveState === "open" ? "warning" : "outline"}
-				className={mobile ? "mt-1 shrink-0" : undefined}
-			>
-				{decisionOutcome(request, effectiveState)?.label ??
-					sentenceCase(effectiveState)}
-			</Badge>
-		);
-		const target = (
-			<span
-				title={workPrincipalTooltip(
-					request.requestedFromType,
-					request.requestedFromId,
-					names,
-				)}
-			>
-				{namedWorkPrincipal(
-					request.requestedFromType,
-					request.requestedFromId,
-					names,
-				)}
-			</span>
-		);
-		return mobile ? (
-			<li
-				key={request.id}
-				className="grid min-w-0 gap-1 px-3 py-2"
-				data-mobile-interaction-row
-			>
-				<div className="flex min-w-0 items-start justify-between gap-3">
-					<Link
-						variant="record"
-						href={`/work/interactions/${request.id}`}
-						className="flex min-h-11 min-w-0 flex-1 items-center py-1 font-medium leading-snug"
+	const toTableRows = (rows: InteractionRow[]) =>
+		requestRows(rows, groups, listView === "inbox").map(
+			({ row, earlierCount }) => {
+				const { request, effectiveState, workItem, responseCount } = row;
+				const sender = requestSender(row, names);
+				const context = (
+					<Text as="p" role="label" tone="secondary" className="break-words">
+						{interactionContextLabel(request, {
+							workItemTitle: workItem?.title,
+							epicTitle: epicOptions.find(
+								(option) => option.value === request.caseId,
+							)?.label,
+							projectName: projectOptions.find(
+								(option) => option.value === request.projectId,
+							)?.label,
+						})}{" "}
+						· {sentenceCase(request.kind)}
+					</Text>
+				);
+				const target = (
+					<span
+						title={workPrincipalTooltip(
+							request.requestedFromType,
+							request.requestedFromId,
+							names,
+						)}
 					>
-						<span className="line-clamp-2">{interactionSubject(request)}</span>
-					</Link>
-					{state}
-				</div>
-				{context}
-				<Text as="p" role="label" tone="secondary" className="truncate">
-					From {sender} · To {target} ·{" "}
-					{responseCount === 1 ? "1 response" : `${responseCount} responses`}
-				</Text>
-				{toggle}
-			</li>
-		) : (
-			<TableRow key={request.id}>
-				<TableCell className="whitespace-normal">
-					<Link variant="record" href={`/work/interactions/${request.id}`}>
-						{interactionSubject(request)}
-					</Link>
-					{toggle}
-					{context}
-				</TableCell>
-				<TableCell>{state}</TableCell>
-				<TableCell>{sender}</TableCell>
-				<TableCell>{target}</TableCell>
-				<TableCell>{responseCount}</TableCell>
-			</TableRow>
+						{namedWorkPrincipal(
+							request.requestedFromType,
+							request.requestedFromId,
+							names,
+						)}
+					</span>
+				);
+				const toggle = (
+					<EarlierTurnsToggle
+						count={earlierCount}
+						expanded={groups.isExpanded(request.id)}
+						onToggle={() => groups.toggle(request.id)}
+					/>
+				);
+				return {
+					row,
+					context,
+					target,
+					toggle,
+					sender,
+					responseCount,
+					state: requestStatus(request, effectiveState),
+				};
+			},
 		);
-	};
-	const interactionRows = (rows: InteractionRow[], mobile: boolean) =>
-		(listView === "inbox"
-			? groupSessionQuestions(rows)
-			: rows.map((row) => ({ row, earlier: [] }))
-		).flatMap(({ row, earlier }) => [
-			renderInteractionRow(row, earlier, mobile),
-			...(groups.isExpanded(row.request.id)
-				? earlier.map((older) => renderInteractionRow(older, undefined, mobile))
-				: []),
-		]);
+	const columns: TableColumn<ReturnType<typeof toTableRows>[number]>[] = [
+		{
+			header: "Request",
+			cellClassName: "whitespace-normal",
+			accessor: ({ row, context, toggle }) => (
+				<>
+					<Link variant="record" href={requestHref(row.request.id)}>
+						{interactionSubject(row.request)}
+					</Link>
+					{context}
+					{toggle}
+				</>
+			),
+		},
+		{ header: "State", accessor: "state" },
+		{ header: "From", accessor: "sender" },
+		{ header: "Target", accessor: "target" },
+		{ header: "Responses", accessor: "responseCount" },
+	];
+	const requestTable = (rows: InteractionRow[], label: string) => (
+		<DataTable
+			data={toTableRows(rows)}
+			columns={columns}
+			rowKey={({ row }) => row.request.id}
+			rowActions={({ row }) => requestRowActions(row)}
+			rowActionsLabel={({ row }) => requestRowActionsLabel(row)}
+			scrollLabel={label}
+			collectionItem={({
+				row,
+				context,
+				target,
+				toggle,
+				sender,
+				responseCount,
+				state,
+			}) => (
+				<li
+					className="grid min-w-0 gap-1 px-3 py-2"
+					data-mobile-interaction-row
+				>
+					<div className="flex min-w-0 items-center justify-between gap-2">
+						<Link
+							variant="record"
+							href={requestHref(row.request.id)}
+							className="flex min-h-11 min-w-0 flex-1 items-center py-1 font-medium leading-snug"
+						>
+							<span className="line-clamp-2 break-words">
+								{interactionSubject(row.request)}
+							</span>
+						</Link>
+						{state}
+						<RequestRowMenu row={row} />
+					</div>
+					{context}
+					<Text as="p" role="label" tone="secondary" className="truncate">
+						From {sender} · To {target} ·{" "}
+						{responseCount === 1 ? "1 response" : `${responseCount} responses`}
+					</Text>
+					{toggle}
+				</li>
+			)}
+		/>
+	);
 	const activeView =
 		listView === "inbox"
 			? {
@@ -561,49 +640,51 @@ export function WorkInteractionsPage({
 								: "Requests across your organization, including past responses.",
 					};
 	return (
-		<>
-			<WorkSectionIntro
-				description="Questions and requests for input, and who can answer them."
-				action={
-					<Button
-						variant={interactionFormOpen ? "outline" : "default"}
-						onClick={() => setInteractionFormOpen((open) => !open)}
-						aria-expanded={interactionFormOpen}
-						aria-controls="ask-for-input-form"
-					>
-						{interactionFormOpen ? "Close form" : "Ask for input"}
-					</Button>
-				}
-			/>
-			<KumoTabs
-				variant="underline"
-				aria-label="Request view"
-				value={listView}
-				onValueChange={(value) => {
-					paging.reset();
-					setListView(value as "inbox" | "outbox" | "audit");
-				}}
-				tabs={[
-					{ value: "inbox", label: "Assigned to me" },
-					{ value: "outbox", label: "Requested by me" },
-					{ value: "audit", label: "Organization" },
-				]}
-			/>
-			<KumoTabs
-				aria-label="Request state"
-				value={search.state}
-				onValueChange={(state) => {
-					paging.reset();
-					onSearchChange({
-						view: listView,
-						state: state === "open" ? "open" : "all",
-					});
-				}}
-				tabs={[
-					{ value: "open", label: "Open" },
-					{ value: "all", label: "All" },
-				]}
-			/>
+		<ListLayout
+			filters={
+				<div className="flex flex-wrap gap-2">
+					<KumoTabs
+						variant="underline"
+						aria-label="Request view"
+						value={listView}
+						onValueChange={(value) => {
+							paging.reset();
+							setListView(value as "inbox" | "outbox" | "audit");
+						}}
+						tabs={[
+							{ value: "inbox", label: "Assigned to me" },
+							{ value: "outbox", label: "Requested by me" },
+							{ value: "audit", label: "Organization" },
+						]}
+					/>
+					<KumoTabs
+						aria-label="Request state"
+						value={search.state}
+						onValueChange={(state) => {
+							paging.reset();
+							onSearchChange({
+								view: listView,
+								state: state === "open" ? "open" : "all",
+							});
+						}}
+						tabs={[
+							{ value: "open", label: "Open" },
+							{ value: "all", label: "All" },
+						]}
+					/>
+				</div>
+			}
+			toolbar={
+				<Button
+					variant={interactionFormOpen ? "outline" : "default"}
+					onClick={() => setInteractionFormOpen((open) => !open)}
+					aria-expanded={interactionFormOpen}
+					aria-controls="ask-for-input-form"
+				>
+					{interactionFormOpen ? "Close form" : "Ask for input"}
+				</Button>
+			}
+		>
 			{interactionFormOpen ? (
 				<PageSection
 					id="ask-for-input-form"
@@ -733,6 +814,14 @@ export function WorkInteractionsPage({
 					</Surface>
 				</PageSection>
 			) : null}
+			{listView === "inbox" && urgentQuery.isError && (
+				<WorkReadFailure
+					title="Urgent requests unavailable"
+					error={urgentQuery.error}
+					onRetry={() => urgentQuery.refetch()}
+					retrying={urgentQuery.isFetching}
+				/>
+			)}
 			<NeedsYouNowSection rows={urgentRows} names={names} />
 			<PageSection aria-labelledby="interaction-queue-title">
 				<SectionHeader>
@@ -766,56 +855,24 @@ export function WorkInteractionsPage({
 										: "No organization requests"
 						}
 						description={
-							listView === "inbox"
-								? "No other requests match this view on this page."
-								: listView === "outbox"
-									? "Create a targeted request to populate your outbox."
-									: "No requests match this view on this page."
+							listView === "inbox" && search.state === "all"
+								? "Open Requested by me to see requests you sent."
+								: listView !== "outbox" && search.state === "open"
+									? "Choose All to see past requests."
+									: "Choose Ask for input to send a request."
 						}
 					/>
 				) : (
 					<>
-						<Collection
-							appearance="inline"
-							aria-label="Requests"
-							className="border-kumo-line border-y sm:hidden"
-						>
-							{interactionRows(currentRows, true)}
-							{expiredRows.length > 0 && (
-								<li className="bg-kumo-fill px-3 py-2">
-									<Text as="h3" role="label">
-										Expired requests
-									</Text>
-								</li>
-							)}
-							{interactionRows(expiredRows, true)}
-						</Collection>
-						<Table scrollLabel="Requests" containerClassName="hidden sm:block">
-							<TableHeader>
-								<TableRow>
-									<TableHead>Request</TableHead>
-									<TableHead>State</TableHead>
-									<TableHead>From</TableHead>
-									<TableHead>Target</TableHead>
-									<TableHead>Responses</TableHead>
-								</TableRow>
-							</TableHeader>
-							<TableBody>{interactionRows(currentRows, false)}</TableBody>
-							{expiredRows.length > 0 && (
-								<TableBody>
-									<TableRow>
-										<th
-											scope="rowgroup"
-											colSpan={5}
-											className="bg-kumo-fill px-3 py-2 text-left"
-										>
-											Expired requests
-										</th>
-									</TableRow>
-									{interactionRows(expiredRows, false)}
-								</TableBody>
-							)}
-						</Table>
+						{currentRows.length > 0 && requestTable(currentRows, "Requests")}
+						{expiredRows.length > 0 && (
+							<>
+								<Text as="h3" role="section">
+									Expired requests
+								</Text>
+								{requestTable(expiredRows, "Expired requests")}
+							</>
+						)}
 					</>
 				)}
 				{query.data?.hasMore ? (
@@ -840,39 +897,135 @@ export function WorkInteractionsPage({
 					/>
 				) : null}
 			</PageSection>
-		</>
+		</ListLayout>
+	);
+}
+
+const questionsHref = workHref({ tab: "needs-you", type: "questions" });
+
+function RequestBack() {
+	return <PageBack render={<Link href={questionsHref} />}>Questions</PageBack>;
+}
+
+function RequestSkeleton() {
+	return (
+		<Skeleton
+			className="h-60 w-full"
+			role="status"
+			aria-label="Loading request"
+		/>
+	);
+}
+
+export function WorkInteractionPending() {
+	return (
+		<DetailLayout
+			back={<RequestBack />}
+			isPending
+			summary={<Skeleton className="h-36 w-full" />}
+		>
+			<RequestSkeleton />
+		</DetailLayout>
 	);
 }
 
 export function WorkInteractionPage({ requestId }: { requestId: string }) {
-	useOsFormattingPreferences();
 	const visibilityRef = usePushConversation<HTMLElement>(
 		`work-interaction:${requestId}`,
 	);
-	const query = useQuery(workInteractionDetailQueryOptions(requestId));
-	const names = useWorkPrincipalNames(query.data?.request.orgId);
-	const request = query.data?.request;
-	const draft = latestDraftOf(query.data);
-	useDocumentTitle(
-		request ? `${interactionSubject(request)} · Needs you` : "Needs you · Work",
-	);
+	const query = useQuery({
+		...workInteractionDetailQueryOptions(requestId),
+		...workRefreshOptions,
+	});
+	const detail = query.data;
+	const request = detail?.request;
+	const names = useWorkPrincipalNames(request?.orgId);
+	const draft = latestDraftOf(detail);
+	const title = request ? interactionSubject(request) : undefined;
+	useDocumentTitle(title ? `${title} · Needs you` : "Needs you · Work");
+
+	const notFound = isNotFoundError(query.error);
 	return (
-		<Page ref={visibilityRef} width="lg">
-			<PageBack render={<Link href="/work?tab=needs-you" />}>
-				Needs you
-			</PageBack>
-			<div className="feed-deck fd-deck mx-auto grid w-full min-w-0">
-				<WorkInteractionDecisionCard
-					deliveryText={answerDeliveryLine(request?.metadata)?.text}
-					requestId={requestId}
-					askedBy={
-						request
-							? names.get(`${request.creatorType}:${request.creatorId}`)
-							: undefined
-					}
-					drafterName={draft ? names.get(`tedi:${draft.drafterId}`) : undefined}
-				/>
-			</div>
-		</Page>
+		<DetailLayout
+			ref={visibilityRef}
+			back={<RequestBack />}
+			title={title}
+			isPending={query.isPending}
+			error={
+				!request && !query.isPending ? (
+					notFound || !query.error ? (
+						<WorkEmpty
+							title="Request not found"
+							description="Go back to Questions to open another request."
+						/>
+					) : (
+						<WorkReadFailure
+							title="Request unavailable"
+							error={query.error}
+							onRetry={() => query.refetch()}
+							retrying={query.isFetching}
+						/>
+					)
+				) : undefined
+			}
+			status={detail && requestStatus(detail.request, detail.effectiveState)}
+			meta={request && <li>{sentenceCase(request.kind)}</li>}
+			menu={request && <CopyRequestLink id={request.id} />}
+			menuLabel="Request actions"
+			summaryLabel="Request details"
+			summary={
+				request ? (
+					<DetailFacts>
+						<DetailFact label="Requested from">
+							{namedWorkPrincipal(
+								request.requestedFromType,
+								request.requestedFromId,
+								names,
+							)}
+						</DetailFact>
+						{request.workItemId ? (
+							<DetailFact label="Work item">
+								<Link href={`/work/items/${request.workItemId}`}>
+									Open linked Work
+								</Link>
+							</DetailFact>
+						) : request.caseId ? (
+							<DetailFact label="Work group">
+								<Link href={`/work/cases/${request.caseId}`}>
+									Open work group
+								</Link>
+							</DetailFact>
+						) : request.projectId ? (
+							<DetailFact label="Project">
+								<Link href={`/work/projects/${request.projectId}`}>
+									Open project
+								</Link>
+							</DetailFact>
+						) : null}
+						<DetailFact label="Request ID">
+							<CopyableId value={request.id} label="request ID" />
+						</DetailFact>
+					</DetailFacts>
+				) : query.isPending ? (
+					<Skeleton className="h-36 w-full" />
+				) : undefined
+			}
+		>
+			{request ? (
+				<div className="feed-deck fd-deck mx-auto grid w-full min-w-0">
+					<WorkInteractionDecisionCard
+						deliveryText={answerDeliveryLine(request.metadata)?.text}
+						requestId={requestId}
+						pageTitle={title}
+						askedBy={names.get(`${request.creatorType}:${request.creatorId}`)}
+						drafterName={
+							draft ? names.get(`tedi:${draft.drafterId}`) : undefined
+						}
+					/>
+				</div>
+			) : query.isPending ? (
+				<RequestSkeleton />
+			) : null}
+		</DetailLayout>
 	);
 }

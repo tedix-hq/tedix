@@ -192,6 +192,7 @@ export function WorkInteractionDecisionCard({
 	askedBy,
 	drafterName,
 	deliveryText,
+	pageTitle,
 	autoFocus,
 	onNext,
 	onPrevious,
@@ -201,6 +202,7 @@ export function WorkInteractionDecisionCard({
 	askedBy?: string;
 	drafterName?: string;
 	deliveryText?: string;
+	pageTitle?: string;
 	autoFocus?: boolean;
 	onNext?: () => void;
 	onPrevious?: () => void;
@@ -668,6 +670,7 @@ export function WorkInteractionDecisionCard({
 						: undefined
 				}
 				key={`${request.id}:${effectiveState}`}
+				pageTitle={pageTitle}
 				kind={
 					approval
 						? "approval"
