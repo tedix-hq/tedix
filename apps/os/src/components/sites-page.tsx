@@ -2,8 +2,9 @@ import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { useStore } from "@tanstack/react-form";
 import { Input } from "@/components/kumo/input";
 import type { CmsTemplateSlug } from "@tedix/api-contract/schemas/cms-template";
-import { DotsThree, Globe, Plus } from "@phosphor-icons/react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import type { SiteSummarySchema } from "@tedix/api-contract/contracts/sites";
+import { Globe, Plus } from "@phosphor-icons/react";
+import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import * as z from "zod";
@@ -18,11 +19,13 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import {
-	DropdownMenu,
-	DropdownMenuContent,
+	DataTable,
+	RowActionsMenu,
+	type TableColumn,
+} from "@/components/kumo/data-table";
+import {
 	DropdownMenuItem,
 	DropdownMenuLinkItem,
-	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
@@ -35,29 +38,11 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
-import {
-	Page,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-	PageDescription,
-	PageActions,
-	PageSection,
-	SectionTitle,
-	PageToolbar,
-} from "@/components/kumo/page";
+import { SectionTitle } from "@/components/kumo/page";
+import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import { getOsSurface } from "@/lib/os-navigation";
 import { SearchInput } from "@/components/kumo/search-input";
 import { Surface } from "@/components/kumo/surface";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/components/kumo/table";
-import { Empty } from "@/components/kumo/empty";
 import { toast } from "@/components/kumo/toast";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SiteDeleteStatus } from "@/components/site-delete-status";
@@ -317,10 +302,96 @@ function GitHubDocsForm({ onClose }: { onClose: () => void }) {
 	);
 }
 
+type SiteSummary = z.infer<typeof SiteSummarySchema>;
+
+function SiteIdentity({ site }: { site: SiteSummary }) {
+	return (
+		<div className="flex min-w-0 items-start gap-3">
+			<span className="flex h-lh shrink-0 items-center text-kumo-subtle">
+				<Globe size={20} aria-hidden />
+			</span>
+			<div className="min-w-0">
+				<div className="flex flex-wrap items-center gap-2">
+					<KumoLink
+						href={`/sites/${encodeURIComponent(site.id)}`}
+						variant="record"
+						className="break-all font-medium"
+					>
+						{site.name}
+					</KumoLink>
+					{site.type === "docs" ? <Badge variant="outline">Docs</Badge> : null}
+				</div>
+				<KumoLink
+					href={site.url}
+					target="_blank"
+					rel="noreferrer"
+					variant="record"
+					className="break-all text-kumo-subtle type-tedix-control"
+				>
+					{new URL(site.url).host}
+				</KumoLink>
+			</div>
+		</div>
+	);
+}
+
+function SiteStatus({ site }: { site: SiteSummary }) {
+	const label =
+		site.status === "paused" ? "Archived" : sentenceCase(site.status);
+	return (
+		<Badge variant={site.status === "active" ? "secondary" : "warning"}>
+			{label}
+		</Badge>
+	);
+}
+
+function SiteLastChanged({ site }: { site: SiteSummary }) {
+	if (!site.changedAt) return null;
+	const changedAt = normalizeD1Timestamp(site.changedAt);
+	return (
+		<time dateTime={changedAt} title={absoluteTime(changedAt)}>
+			{relativeTime(changedAt)}
+		</time>
+	);
+}
+
+function SiteRowActions({ site }: { site: SiteSummary }) {
+	return (
+		<>
+			<DropdownMenuLinkItem
+				href={site.url}
+				target="_blank"
+				rel="noopener noreferrer"
+			>
+				Open site
+			</DropdownMenuLinkItem>
+			{site.editorUrl ? (
+				<DropdownMenuLinkItem
+					href={site.editorUrl}
+					target="_blank"
+					rel="noopener noreferrer"
+				>
+					Open editor
+				</DropdownMenuLinkItem>
+			) : null}
+		</>
+	);
+}
+
+const siteColumns: TableColumn<SiteSummary>[] = [
+	{ header: "Site", accessor: (site) => <SiteIdentity site={site} /> },
+	{ header: "Status", accessor: (site) => <SiteStatus site={site} /> },
+	{
+		header: "Last changed",
+		align: "right",
+		cellClassName: "text-kumo-subtle",
+		accessor: (site) => <SiteLastChanged site={site} />,
+	},
+];
+
 export function SitesPage() {
 	useOsFormattingPreferences();
 	const surface = getOsSurface("sites");
-	const navigate = useNavigate();
 	const operationalContext = useOsOperationalContext();
 	const canCreateCmsSite =
 		resolveOsTenant(window.location.hostname).kind === "local" ||
@@ -384,10 +455,10 @@ export function SitesPage() {
 		(state) => state.values,
 	);
 
-	const filteredSites = sites.data?.sites.filter((site) =>
-		[site.name, site.url].some((value) =>
-			value.toLowerCase().includes(siteSearch.trim().toLowerCase()),
-		),
+	const siteRows = sites.data?.sites ?? [];
+	const search = siteSearch.trim().toLowerCase();
+	const filteredSites = siteRows.filter((site) =>
+		[site.name, site.url].some((value) => value.toLowerCase().includes(search)),
 	);
 	const check = useMutation({
 		mutationFn: () => osApi.sites.runReconciliation({}),
@@ -399,195 +470,190 @@ export function SitesPage() {
 			toast.error(errorMessage(error, "The site health check failed.")),
 	});
 	return (
-		<Page width="bleed">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>{surface.label}</PageTitle>
-					<PageDescription>{surface.description}</PageDescription>
-				</PageHeading>
-				<PageActions>
-					{canCreateCmsSite ? (
-						<Button
-							onClick={() => setCreateOpen((open) => !open)}
-							aria-expanded={createOpen}
-							aria-controls="create-cms-site"
-						>
-							<Plus size={16} />
-							New site
-						</Button>
-					) : null}
-					<DropdownMenu>
-						<DropdownMenuTrigger
-							render={
-								<Button size="icon" variant="ghost" aria-label="Site actions" />
-							}
-						>
-							<DotsThree size={20} />
-						</DropdownMenuTrigger>
-						<DropdownMenuContent align="end">
-							<DropdownMenuItem
-								disabled={check.isPending}
-								onClick={() => check.mutate()}
-							>
-								Check now
-							</DropdownMenuItem>
-						</DropdownMenuContent>
-					</DropdownMenu>
-				</PageActions>
-			</PageHeader>
-			{canCreateCmsSite && createOpen ? (
-				<Surface
-					id="create-cms-site"
-					tier="panel"
-					className="@container grid w-full max-w-3xl min-w-0 gap-4 p-4 sm:p-5"
-				>
-					<SectionTitle>New site</SectionTitle>
-					<SegmentedControl
-						ariaLabel="Site type"
-						value={siteType}
-						onValueChange={setSiteType}
-						options={[
-							{ value: "website", label: "Website" },
-							{ value: "docs", label: "Documentation" },
-						]}
-					/>
-					{siteType === "docs" ? (
-						<GitHubDocsForm onClose={() => setCreateOpen(false)} />
-					) : (
-						<form
-							className="grid items-start gap-4 @min-[34rem]:grid-cols-3"
-							onSubmit={(event) => {
-								event.preventDefault();
-								void createSiteForm.handleSubmit();
-							}}
-						>
-							<p className="col-span-full type-tedix-body text-kumo-subtle">
-								Create a site and its authoring tools. Deploy a theme when you
-								are ready to publish.
-							</p>
-							<FormField form={createSiteForm} name="name" label="Name">
-								{(field, meta) => (
-									<FormInput field={field} {...meta} maxLength={100} required />
-								)}
-							</FormField>
-							<FormField form={createSiteForm} name="slug" label="Slug">
-								{(field, meta) => (
-									<FormInput
-										field={field}
-										{...meta}
-										maxLength={63}
-										required
-										pattern="[a-z0-9]+(-[a-z0-9]+)*"
-									/>
-								)}
-							</FormField>
-							<div className="grid gap-2">
-								<Label htmlFor="new-cms-template">Starter template</Label>
-								<Select
-									value={newSiteTemplate}
-									items={{
-										starter: "Starter",
-										blog: "Blog",
-										portfolio: "Portfolio",
-										marketing: "Marketing",
-										tedix: "Tedix",
-									}}
-									onValueChange={(value) =>
-										setNewSiteTemplate(value as CmsTemplateSlug)
-									}
-								>
-									<SelectTrigger id="new-cms-template">
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="starter">Starter</SelectItem>
-										<SelectItem value="blog">Blog</SelectItem>
-										<SelectItem value="portfolio">Portfolio</SelectItem>
-										<SelectItem value="marketing">Marketing</SelectItem>
-										<SelectItem value="tedix">Tedix</SelectItem>
-									</SelectContent>
-								</Select>
-							</div>
-							<div className="col-span-full flex flex-wrap justify-end gap-2">
-								<Button
-									type="button"
-									variant="outline"
-									onClick={() => setCreateOpen(false)}
-								>
-									Cancel
-								</Button>
-								<Button
-									type="submit"
-									disabled={
-										createCmsSite.isPending ||
-										cmsSiteLimitReached ||
-										!createSiteValues.name.trim() ||
-										!createSiteValues.slug.trim()
-									}
-								>
-									{createCmsSite.isPending ? "Creating…" : "New site"}
-								</Button>
-							</div>
-						</form>
-					)}
-				</Surface>
-			) : null}
-
-			{sites.data?.versionAlerts?.length ? (
-				<Alert>
-					<AlertDescription>
-						{sites.data.versionAlerts.map((alert, index) => (
-							<span key={`${alert.workItemId}:${index}`}>
-								{index ? "; " : ""}
-								<Link
-									to="/work/items/$workItemId"
-									params={{ workItemId: alert.workItemId }}
-								>
-									{alert.message}
-								</Link>
-							</span>
-						))}
-					</AlertDescription>
-				</Alert>
-			) : null}
-			{reconciliation.isError ? (
-				<LoadError
-					title="Could not load site health."
-					error={reconciliation.error}
-					retrying={reconciliation.isFetching}
-					onRetry={() => void reconciliation.refetch()}
-				/>
-			) : null}
-			{reconciliation.data?.issues.length ? (
-				<Alert>
-					<AlertTitle>Some sites need attention</AlertTitle>
-					<AlertDescription>
-						<ul>
-							{reconciliation.data.issues.map((issue) => (
-								<li key={`${issue.siteId}:${issue.code}`}>
-									<Link to="/sites/$siteId" params={{ siteId: issue.siteId }}>
-										{issue.slug}
-									</Link>
-									: {issue.detail}
-								</li>
-							))}
-						</ul>
-					</AlertDescription>
-				</Alert>
-			) : null}
-			<PageSection>
-				{sites.data?.sites.length ? (
-					<PageToolbar appearance="inline">
+		<PageShell
+			width="bleed"
+			title={surface.label}
+			description={surface.description}
+			actions={
+				<RowActionsMenu label="Site actions">
+					<DropdownMenuItem
+						disabled={check.isPending}
+						onClick={() => check.mutate()}
+					>
+						Check now
+					</DropdownMenuItem>
+				</RowActionsMenu>
+			}
+		>
+			<ListLayout
+				toolbar={
+					<>
 						<SearchInput
 							aria-label="Search sites"
 							placeholder="Search by site or domain"
 							value={siteSearch}
 							onChange={(event) => setSiteSearch(event.target.value)}
-							containerClassName="w-full sm:w-md"
+							containerClassName="w-full lg:max-w-md"
 						/>
-					</PageToolbar>
+						{canCreateCmsSite ? (
+							<Button
+								onClick={() => setCreateOpen((open) => !open)}
+								aria-expanded={createOpen}
+								aria-controls="create-cms-site"
+								className="self-start"
+							>
+								<Plus size={16} />
+								New site
+							</Button>
+						) : null}
+					</>
+				}
+			>
+				{canCreateCmsSite && createOpen ? (
+					<Surface
+						id="create-cms-site"
+						tier="panel"
+						className="@container grid w-full max-w-3xl min-w-0 gap-4 p-4 sm:p-5"
+					>
+						<SectionTitle>New site</SectionTitle>
+						<SegmentedControl
+							ariaLabel="Site type"
+							value={siteType}
+							onValueChange={setSiteType}
+							options={[
+								{ value: "website", label: "Website" },
+								{ value: "docs", label: "Documentation" },
+							]}
+						/>
+						{siteType === "docs" ? (
+							<GitHubDocsForm onClose={() => setCreateOpen(false)} />
+						) : (
+							<form
+								className="grid items-start gap-4 @min-[34rem]:grid-cols-3"
+								onSubmit={(event) => {
+									event.preventDefault();
+									void createSiteForm.handleSubmit();
+								}}
+							>
+								<p className="col-span-full type-tedix-body text-kumo-subtle">
+									Create a site and its authoring tools. Deploy a theme when you
+									are ready to publish.
+								</p>
+								<FormField form={createSiteForm} name="name" label="Name">
+									{(field, meta) => (
+										<FormInput
+											field={field}
+											{...meta}
+											maxLength={100}
+											required
+										/>
+									)}
+								</FormField>
+								<FormField form={createSiteForm} name="slug" label="Slug">
+									{(field, meta) => (
+										<FormInput
+											field={field}
+											{...meta}
+											maxLength={63}
+											required
+											pattern="[a-z0-9]+(-[a-z0-9]+)*"
+										/>
+									)}
+								</FormField>
+								<div className="grid gap-2">
+									<Label htmlFor="new-cms-template">Starter template</Label>
+									<Select
+										value={newSiteTemplate}
+										items={{
+											starter: "Starter",
+											blog: "Blog",
+											portfolio: "Portfolio",
+											marketing: "Marketing",
+											tedix: "Tedix",
+										}}
+										onValueChange={(value) =>
+											setNewSiteTemplate(value as CmsTemplateSlug)
+										}
+									>
+										<SelectTrigger id="new-cms-template">
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											<SelectItem value="starter">Starter</SelectItem>
+											<SelectItem value="blog">Blog</SelectItem>
+											<SelectItem value="portfolio">Portfolio</SelectItem>
+											<SelectItem value="marketing">Marketing</SelectItem>
+											<SelectItem value="tedix">Tedix</SelectItem>
+										</SelectContent>
+									</Select>
+								</div>
+								<div className="col-span-full flex flex-wrap justify-end gap-2">
+									<Button
+										type="button"
+										variant="outline"
+										onClick={() => setCreateOpen(false)}
+									>
+										Cancel
+									</Button>
+									<Button
+										type="submit"
+										disabled={
+											createCmsSite.isPending ||
+											cmsSiteLimitReached ||
+											!createSiteValues.name.trim() ||
+											!createSiteValues.slug.trim()
+										}
+									>
+										{createCmsSite.isPending ? "Creating…" : "New site"}
+									</Button>
+								</div>
+							</form>
+						)}
+					</Surface>
 				) : null}
-				{sites.isPending ? <ListSkeleton /> : null}
+
+				{sites.data?.versionAlerts?.length ? (
+					<Alert>
+						<AlertDescription>
+							{sites.data.versionAlerts.map((alert, index) => (
+								<span key={`${alert.workItemId}:${index}`}>
+									{index ? "; " : ""}
+									<Link
+										to="/work/items/$workItemId"
+										params={{ workItemId: alert.workItemId }}
+									>
+										{alert.message}
+									</Link>
+								</span>
+							))}
+						</AlertDescription>
+					</Alert>
+				) : null}
+				{reconciliation.isError ? (
+					<LoadError
+						title="Could not load site health."
+						error={reconciliation.error}
+						retrying={reconciliation.isFetching}
+						onRetry={() => void reconciliation.refetch()}
+					/>
+				) : null}
+				{reconciliation.data?.issues.length ? (
+					<Alert>
+						<AlertTitle>Some sites need attention</AlertTitle>
+						<AlertDescription>
+							<ul>
+								{reconciliation.data.issues.map((issue) => (
+									<li key={`${issue.siteId}:${issue.code}`}>
+										<Link to="/sites/$siteId" params={{ siteId: issue.siteId }}>
+											{issue.slug}
+										</Link>
+										: {issue.detail}
+									</li>
+								))}
+							</ul>
+						</AlertDescription>
+					</Alert>
+				) : null}
 				{sites.isError ? (
 					<LoadError
 						title="Sites are unavailable"
@@ -596,138 +662,41 @@ export function SitesPage() {
 						retrying={sites.isFetching}
 					/>
 				) : null}
-				{sites.data?.sites.length === 0 ? (
-					<Empty
-						appearance="quiet"
-						title="No sites yet"
-						description="Create a site to start publishing a website."
+				{!sites.isError || sites.data ? (
+					<DataTable
+						data={filteredSites}
+						columns={siteColumns}
+						rowKey="id"
+						scrollLabel="Sites"
+						isLoading={sites.isPending}
+						emptyTitle={siteRows.length ? "No matching sites" : "No sites yet"}
+						emptyMessage={
+							siteRows.length
+								? "Try another name or domain."
+								: canCreateCmsSite
+									? "Choose New site to start publishing."
+									: "Ask an organization admin to add a site."
+						}
+						rowActions={(site) => <SiteRowActions site={site} />}
+						rowActionsLabel={(site) => `More actions for ${site.name}`}
+						collectionItem={(site) => (
+							<li className="flex items-start gap-2 p-3">
+								<div className="grid min-w-0 flex-1 gap-2">
+									<SiteIdentity site={site} />
+									<div className="flex flex-wrap items-center gap-2 ps-8 type-tedix-caption text-kumo-subtle">
+										<SiteStatus site={site} />
+										<SiteLastChanged site={site} />
+									</div>
+								</div>
+								<RowActionsMenu label={`More actions for ${site.name}`}>
+									<SiteRowActions site={site} />
+								</RowActionsMenu>
+							</li>
+						)}
 					/>
 				) : null}
-				{sites.data?.sites.length && filteredSites?.length === 0 ? (
-					<Empty
-						appearance="quiet"
-						title="No matching sites"
-						description="Try another name or domain."
-					/>
-				) : null}
-				{filteredSites?.length ? (
-					<Table scrollLabel="Sites">
-						<TableHeader variant="compact">
-							<TableRow>
-								<TableHead scope="col">Site</TableHead>
-								<TableHead scope="col" className="text-right">
-									Last changed
-								</TableHead>
-								<TableHead scope="col">
-									<span className="sr-only">Actions</span>
-								</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{filteredSites.map((site) => (
-								<TableRow
-									key={site.id}
-									className="cursor-pointer"
-									onClick={() =>
-										void navigate({
-											to: "/sites/$siteId",
-											params: { siteId: site.id },
-										})
-									}
-								>
-									<TableCell>
-										<div className="flex min-w-0 items-center gap-3">
-											<Globe size={22} className="shrink-0 text-kumo-subtle" />
-											<div className="min-w-0">
-												<div className="flex flex-wrap items-center gap-2">
-													<Link
-														to="/sites/$siteId"
-														params={{ siteId: site.id }}
-														className="font-medium"
-														onClick={(event) => event.stopPropagation()}
-													>
-														{site.name}
-													</Link>
-													{site.type === "docs" ? (
-														<Badge variant="outline">Docs</Badge>
-													) : null}
-													{site.status !== "active" ? (
-														<Badge variant="warning">
-															{site.status === "paused"
-																? "Archived"
-																: sentenceCase(site.status)}
-														</Badge>
-													) : null}
-												</div>
-												<KumoLink
-													href={site.url}
-													target="_blank"
-													rel="noreferrer"
-													variant="record"
-													className="break-all text-kumo-subtle type-tedix-control"
-													onClick={(event) => event.stopPropagation()}
-												>
-													{new URL(site.url).host}
-												</KumoLink>
-											</div>
-										</div>
-									</TableCell>
-									<TableCell className="text-right text-kumo-subtle">
-										{site.changedAt ? (
-											<time
-												dateTime={normalizeD1Timestamp(site.changedAt)}
-												title={absoluteTime(
-													normalizeD1Timestamp(site.changedAt),
-												)}
-											>
-												Changed{" "}
-												{relativeTime(normalizeD1Timestamp(site.changedAt))}
-											</time>
-										) : null}
-									</TableCell>
-									<TableCell
-										className="w-12"
-										onClick={(event) => event.stopPropagation()}
-									>
-										<DropdownMenu>
-											<DropdownMenuTrigger
-												render={
-													<Button
-														size="icon-sm"
-														variant="ghost"
-														aria-label={`More actions for ${site.name}`}
-													/>
-												}
-											>
-												<DotsThree size={18} />
-											</DropdownMenuTrigger>
-											<DropdownMenuContent align="end">
-												<DropdownMenuLinkItem
-													href={site.url}
-													target="_blank"
-													rel="noopener noreferrer"
-												>
-													Open site
-												</DropdownMenuLinkItem>
-												{site.editorUrl ? (
-													<DropdownMenuLinkItem
-														href={site.editorUrl}
-														target="_blank"
-														rel="noopener noreferrer"
-													>
-														Open editor
-													</DropdownMenuLinkItem>
-												) : null}
-											</DropdownMenuContent>
-										</DropdownMenu>
-									</TableCell>
-								</TableRow>
-							))}
-						</TableBody>
-					</Table>
-				) : null}
-			</PageSection>
+			</ListLayout>
 			<SiteDeleteStatus />
-		</Page>
+		</PageShell>
 	);
 }

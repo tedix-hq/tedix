@@ -618,7 +618,6 @@ const PAGE_LAYOUT_BASELINE = new Set([
 	"apps/os/src/components/os-home.tsx",
 	"apps/os/src/components/output-detail.tsx",
 	"apps/os/src/components/site-page.tsx",
-	"apps/os/src/components/sites-page.tsx",
 	"apps/os/src/components/skill-detail-layout.tsx",
 	"apps/os/src/components/unread-page.tsx",
 	"apps/os/src/components/widget-management-page.tsx",
