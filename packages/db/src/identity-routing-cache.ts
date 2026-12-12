@@ -95,10 +95,19 @@ async function refreshStorageReadDeadline(
 	// Anchor freshness before the primary query so a delayed result cannot
 	// extend the time during which a pre-fence observation can be reused.
 	const deleted = await isOrganizationStorageDeleted(ledger, owner);
+	return rememberStorageReadDeadline(readAllowedUntil, owner, now, deleted);
+}
+
+function rememberStorageReadDeadline(
+	readAllowedUntil: Map<string, number>,
+	owner: string,
+	startedAt: number,
+	deleted: boolean,
+) {
 	const deadline =
 		deleted || readAllowedUntil.get(owner) === 0
 			? 0
-			: now + STORAGE_READ_TTL_MS;
+			: startedAt + STORAGE_READ_TTL_MS;
 	readAllowedUntil.delete(owner);
 	readAllowedUntil.set(owner, deadline);
 	if (readAllowedUntil.size > MAX_STORAGE_READ_ENTRIES) {
@@ -211,7 +220,16 @@ export async function readIdentityRoutingValue<T>(
 					await kv.put(key, body, { expiration });
 					return;
 				}
+				const startedAt = Date.now();
 				await withOrganizationStorageWrite(ledger, owner, "kv", async () => {
+					// Admission already checked the same primary deletion fence.
+					// Reuse it for reads only. Every write still needs admission.
+					rememberStorageReadDeadline(
+						readAllowedUntil,
+						owner,
+						startedAt,
+						false,
+					);
 					await registerIdentityRoutingCacheKey(
 						ledger,
 						owner,
