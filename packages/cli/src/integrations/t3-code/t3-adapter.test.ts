@@ -1,11 +1,9 @@
 import { afterEach, expect, it } from "bun:test";
 import { rmSync } from "node:fs";
-import {
-	isCompatibleT3Version,
-	t3AgentIdentity,
-	t3TurnResult,
-	type T3ThreadState,
-} from "./t3-adapter";
+import { t3AgentIdentity } from "./t3-adapter";
+import { isCompatibleT3Version } from "./t3-endpoint";
+import { t3TurnResult } from "./t3-run-result";
+import type { T3ThreadState } from "./t3-schemas";
 
 const dirs: string[] = [];
 afterEach(() => {

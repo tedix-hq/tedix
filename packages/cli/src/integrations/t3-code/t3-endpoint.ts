@@ -1,0 +1,243 @@
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { z } from "zod";
+import { laneChildEnv } from "../../lane-child-env";
+import { agentProcess } from "../../agent-process";
+import { T3Connection, T3Unavailable } from "./t3-connection";
+import { id, sessionSchema } from "./t3-schemas";
+
+export const minimumT3Version = "0.1.13";
+const minimumT3VersionParts = [0, 1, 13] as const;
+
+export function isCompatibleT3Version(raw: string): boolean {
+	const match = raw
+		.trim()
+		.match(/^(?:t3\s+v)?(\d+)\.(\d+)\.(\d+)(?:-[\w.]+)?$/);
+	if (!match) return false;
+	const parts = [Number(match[1]), Number(match[2]), Number(match[3])] as const;
+	for (let index = 0; index < 3; index++) {
+		if (parts[index]! > minimumT3VersionParts[index]!) return true;
+		if (parts[index]! < minimumT3VersionParts[index]!) return false;
+	}
+	return true;
+}
+export const requestTimeout = 15_000;
+/** One bearer per runner process; T3 closes the socket when it expires. */
+const sessionTtl = "12h";
+
+export function t3Command(env = process.env) {
+	const home = homedir();
+	const t3Bin = join(env.T3CODE_HOME || join(home, ".t3"), "bin", "t3");
+	const local = join(home, ".local", "bin", "t3");
+	return (
+		env.T3CODE_CLI_PATH ||
+		(existsSync(t3Bin) ? t3Bin : existsSync(local) ? local : "t3")
+	);
+}
+
+export async function t3Cli(args: string[], cwd?: string, input?: string) {
+	const result = await agentProcess(t3Command(), args, {
+		cwd,
+		env: laneChildEnv(),
+		timeoutMs: requestTimeout,
+		input,
+	});
+	if (result.error?.code === "ENOENT")
+		throw Object.assign(new Error("T3 CLI is missing"), { code: "ENOENT" });
+	if (result.error?.code === "ETIMEDOUT" || result.signal)
+		throw new T3Unavailable(
+			`T3 ${args.slice(0, 2).join(" ")} did not answer within ${requestTimeout / 1000} s`,
+		);
+	if (result.error) throw result.error;
+	if (result.status !== 0) {
+		const lines = result.stderr.split("\n");
+		// Under load T3's SQLite database is busy; its log lines may carry the only reason.
+		const busy = lines.find((line) => transientT3Failure.test(line));
+		if (busy) throw new T3Unavailable(busy.trim().slice(0, 350));
+		throw new Error(
+			lines
+				.find((line) => !line.startsWith("[") && line.trim())
+				?.slice(0, 350) ?? `T3 ${args.slice(0, 2).join(" ")} failed`,
+		);
+	}
+	return result.stdout.trim();
+}
+
+const transientT3Failure =
+	/database (?:is )?(?:locked|busy)|SQLITE_BUSY|ECONNREFUSED|ECONNRESET|timed? ?out/i;
+
+async function resolveT3Endpoint() {
+	const version = await t3Cli(["--version"]);
+	if (!isCompatibleT3Version(version))
+		throw new Error(
+			`T3 CLI ${minimumT3Version} or newer required (found ${version || "unknown"})`,
+		);
+	const root = process.env.T3CODE_HOME || join(homedir(), ".t3");
+	let runtime: { origin: string; serverVersion: string };
+	try {
+		runtime = z
+			.object({ origin: z.url(), serverVersion: z.string() })
+			.parse(
+				JSON.parse(
+					readFileSync(join(root, "userdata", "server-runtime.json"), "utf8"),
+				),
+			);
+	} catch {
+		throw new Error(
+			"No running T3 server found. Open T3 Code or run t3 serve.",
+		);
+	}
+	const url = new URL(runtime.origin);
+	if (
+		url.protocol !== "http:" ||
+		!["127.0.0.1", "[::1]", "localhost"].includes(url.hostname) ||
+		url.username ||
+		url.password ||
+		!url.port
+	)
+		throw new Error("T3 must advertise a local loopback server");
+	if (!isCompatibleT3Version(runtime.serverVersion))
+		throw new Error(
+			`T3 server ${minimumT3Version} or newer required (found ${runtime.serverVersion})`,
+		);
+	url.protocol = "ws:";
+	url.pathname = "/ws";
+	url.search = "?orchestrationProtocol=2";
+	return { url, version: runtime.serverVersion };
+}
+
+export let endpointCache:
+	| { url: URL; version: string; at: number; key: string }
+	| undefined;
+
+/** The version check spawns the T3 CLI, so reuse a recent answer. */
+export async function t3Endpoint() {
+	const key = JSON.stringify([t3Command(), process.env.T3CODE_HOME]);
+	if (
+		!endpointCache ||
+		endpointCache.key !== key ||
+		Date.now() - endpointCache.at > 60_000
+	) {
+		const resolved = await resolveT3Endpoint();
+		endpointCache = { ...resolved, at: Date.now(), key };
+	}
+	return new URL(endpointCache.url);
+}
+
+/** Shared by every thread this process drives; see T3Connection. */
+export const connection = new T3Connection({
+	endpoint: t3Endpoint,
+	async issue() {
+		try {
+			return sessionSchema.parse(
+				JSON.parse(
+					await t3Cli([
+						"auth",
+						"session",
+						"issue",
+						"--ttl",
+						sessionTtl,
+						"--label",
+						"Tedix runner",
+						"--scope",
+						"orchestration:read",
+						"--scope",
+						"orchestration:operate",
+						"--json",
+					]),
+				),
+			);
+		} catch (error) {
+			// T3's database is busy under load ("database is locked"); try again later.
+			throw error instanceof T3Unavailable
+				? error
+				: new T3Unavailable(
+						`T3 session could not be issued: ${String(error).slice(0, 200)}`,
+					);
+		}
+	},
+	async revoke(sessionId) {
+		await t3Cli(["auth", "session", "revoke", sessionId]);
+	},
+});
+
+/**
+ * Requests share this process's T3 connection. A snapshot of a stream still uses
+ * a temporary client with only orchestration access.
+ */
+export async function t3Rpc(
+	endpoint: URL,
+	tag: string,
+	payload: object,
+	mode: "read" | "snapshot" | "write" = "read",
+) {
+	if (mode !== "snapshot") return connection.request(tag, payload);
+	const auth = z
+		.object({ sessionId: id, token: z.string().min(1) })
+		.parse(
+			JSON.parse(
+				await t3Cli([
+					"auth",
+					"session",
+					"issue",
+					"--ttl",
+					"1m",
+					"--label",
+					"Tedix runner",
+					"--scope",
+					"orchestration:read",
+					"--json",
+				]),
+			),
+		);
+	try {
+		return await new Promise<unknown>((resolve, reject) => {
+			const socket = new WebSocket(endpoint, {
+				headers: { Authorization: `Bearer ${auth.token}` },
+			});
+			const finish = (error?: string, value?: unknown, unavailable = true) => {
+				clearTimeout(timer);
+				socket.onclose = null;
+				socket.close();
+				if (error)
+					reject(unavailable ? new T3Unavailable(error) : new Error(error));
+				else resolve(value);
+			};
+			const timer = setTimeout(
+				() => finish("T3 server did not answer"),
+				requestTimeout,
+			);
+			socket.onopen = () =>
+				socket.send(
+					JSON.stringify({
+						_tag: "Request",
+						id: "1",
+						tag,
+						payload,
+						headers: [],
+					}),
+				);
+			socket.onmessage = ({ data }) => {
+				try {
+					const message = JSON.parse(String(data));
+					if (message.requestId !== "1") return;
+					if (message._tag === "Exit")
+						return message.exit?._tag === "Success"
+							? finish(undefined, message.exit.value)
+							: finish(`T3 server refused ${tag}`, undefined, false);
+					if (message._tag === "Chunk" && mode === "snapshot")
+						finish(undefined, message.values?.[0]);
+				} catch {
+					finish("T3 server returned an invalid response", undefined, false);
+				}
+			};
+			socket.onerror = () => finish("T3 server is unreachable");
+			socket.onclose = () => finish("T3 server closed the connection");
+		});
+	} finally {
+		await t3Cli(["auth", "session", "revoke", auth.sessionId]).catch(() => {
+			// The bearer expires after one minute even if revocation is unreachable.
+		});
+	}
+}

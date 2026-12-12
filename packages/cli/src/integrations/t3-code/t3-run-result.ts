@@ -1,0 +1,346 @@
+import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
+import type { AgentTurnTelemetry } from "../../agent-adapter";
+import type { T3TurnReceipt } from "../../t3";
+import { T3Unavailable } from "./t3-connection";
+import { connection } from "./t3-endpoint";
+import { t3Idle } from "./t3-quota";
+import type { T3ThreadState } from "./t3-schemas";
+import { readT3Thread, showT3Thread } from "./t3-threads";
+
+const readInterval = 5_000;
+const maxReadBackoff = 60_000;
+/** How long T3 may stay silent before a watched run counts as lost. */
+const t3SilenceLimit = 10 * 60_000;
+/** While the pushed status is unchanged, still read the full thread this often. */
+const fullReadInterval = 60_000;
+/** How long a sent run may take to show up as the thread's latest run. */
+const runRecordGrace = 60_000;
+/** Messages read to find a run's answer once later runs follow it. */
+const laterRunMessages = 40;
+const activeStatuses = new Set(["preparing", "queued", "starting", "running"]);
+
+export function extractT3RunTelemetry(
+	state: T3ThreadState,
+	runId: string,
+): AgentTurnTelemetry {
+	const attemptIds = new Set(
+		(state.attempts ?? [])
+			.filter((attempt) => attempt.runId === runId)
+			.map((attempt) => attempt.id),
+	);
+	const encodedRunPrefix = `run-attempt:run:${encodeURIComponent(runId)}:`;
+	const seenTurnIds = new Set<string>();
+	const samples: NonNullable<AgentTurnTelemetry["usageSamples"]> = [];
+	let totalInput = 0;
+	let totalCached = 0;
+	let totalOutput = 0;
+	let totalReasoning = 0;
+	let hasUsage = false;
+	let completedTurns = 0;
+
+	for (const turn of state.providerTurns ?? []) {
+		const matchesAttempt = turn.runAttemptId
+			? attemptIds.size > 0
+				? attemptIds.has(turn.runAttemptId)
+				: turn.runAttemptId === runId ||
+					turn.runAttemptId.startsWith(encodedRunPrefix)
+			: false;
+		if (!matchesAttempt || seenTurnIds.has(turn.id)) continue;
+		seenTurnIds.add(turn.id);
+		if (turn.status === "completed") completedTurns++;
+
+		const ttu = turn.turnTokenUsage;
+		const tok = turn.tokenUsage;
+		if (!ttu && !tok) continue;
+
+		const cached = Math.trunc(
+			ttu?.cachedInputTokens ?? tok?.cachedInputTokens ?? 0,
+		);
+		const cacheWrite = Math.trunc(
+			ttu?.cacheCreationTokens ?? tok?.cacheCreationTokens ?? 0,
+		);
+		const rawInput = Math.trunc(ttu?.inputTokens ?? tok?.inputTokens ?? 0);
+		const input = Math.max(rawInput, cached + cacheWrite);
+		const reasoning = Math.trunc(
+			ttu?.reasoningTokens ?? tok?.reasoningOutputTokens ?? 0,
+		);
+		const rawOutput = Math.trunc(ttu?.outputTokens ?? tok?.outputTokens ?? 0);
+		const output = Math.max(rawOutput, reasoning);
+		if (input === 0 && output === 0) continue;
+
+		totalInput += input;
+		totalCached += cached;
+		totalOutput += output;
+		totalReasoning += reasoning;
+		hasUsage = true;
+
+		const sampleModel = turn.model || ttu?.models?.[0] || state.thread.model;
+		if (samples.length < 10_000) {
+			const parsed = LaneTelemetryInputSchema.shape.usageSamples
+				.unwrap()
+				.element.safeParse({
+					model: sampleModel,
+					input,
+					cached,
+					output,
+					reasoning,
+					cacheWrite,
+				});
+			if (parsed.success) samples.push(parsed.data);
+		}
+	}
+
+	const tools: Record<string, number> = {};
+	const seenItems = new Set<string>();
+	for (const item of state.turnItems ?? []) {
+		if (item.runId !== runId || seenItems.has(item.id)) continue;
+		seenItems.add(item.id);
+		let name: string | undefined;
+		if (
+			item.type === "command_execution" ||
+			item.type === "file_change" ||
+			item.type === "web_search" ||
+			item.type === "subagent"
+		) {
+			name = item.type;
+		} else if (item.type === "dynamic_tool" || item.type === "mcp_tool_call") {
+			name = (item.toolName?.trim() || item.type).slice(0, 200);
+		}
+		if (!name) continue;
+		if (!Object.hasOwn(tools, name) && Object.keys(tools).length >= 200)
+			continue;
+		tools[name] = (tools[name] ?? 0) + 1;
+	}
+
+	const usageParsed = hasUsage
+		? LaneTelemetryInputSchema.shape.usage.safeParse({
+				input: totalInput,
+				cached: totalCached,
+				output: totalOutput,
+				reasoning: totalReasoning,
+			})
+		: null;
+
+	return {
+		usage: usageParsed?.success ? usageParsed.data : null,
+		...(samples.length ? { usageSamples: samples } : {}),
+		tools,
+		turns: completedTurns,
+	};
+}
+
+const runOrdinal = (runId: string) => {
+	const match = /:ordinal:(\d+)$/.exec(runId);
+	return match ? Number(match[1]) : undefined;
+};
+
+/**
+ * T3 returns a run id before its thread projection lists that run as latest.
+ * Until then the thread shows no run or an earlier one; only a later run
+ * means another turn took the thread.
+ */
+export function t3RunNotRecorded(
+	thread: T3ThreadState["thread"],
+	runId: string,
+) {
+	if (thread.latestRunId === runId) return false;
+	if (thread.latestRunId === null) return true;
+	const latest = runOrdinal(thread.latestRunId);
+	const sent = runOrdinal(runId);
+	return latest !== undefined && sent !== undefined && latest < sent;
+}
+
+/**
+ * A later run on the thread: the provider continued on its own (for example
+ * after a background task finished) or a message was queued behind the run.
+ */
+export function t3LaterRun(thread: T3ThreadState["thread"], runId: string) {
+	if (!thread.latestRunId || thread.latestRunId === runId) return false;
+	const latest = runOrdinal(thread.latestRunId);
+	const sent = runOrdinal(runId);
+	return latest !== undefined && sent !== undefined && latest > sent;
+}
+
+const failedRunStatuses = ["failed", "interrupted", "cancelled", "rolled_back"];
+
+function ownRunResult(state: T3ThreadState, runId: string) {
+	if (
+		state.attempts?.some(
+			(attempt) =>
+				attempt.runId === runId &&
+				failedRunStatuses.includes(attempt.status ?? ""),
+		)
+	)
+		return { exit: 1, message: state.error ?? "T3 run did not complete" };
+	const message = state.messages
+		.filter((row) => row.role === "assistant" && row.runId === runId)
+		.at(-1);
+	// Some providers finish after committing without a final message. The
+	// run is finished: settle it from the checkout's evidence rather than
+	// resuming it.
+	if (!message)
+		return {
+			exit: 0,
+			message: "T3 run completed without a final assistant message",
+		};
+	return { exit: 0, message: message.text };
+}
+
+export function t3TurnResult(state: T3ThreadState, runId: string) {
+	const { thread } = state;
+	if (t3RunNotRecorded(thread, runId)) return undefined;
+	if (t3LaterRun(thread, runId)) {
+		// Runs on a thread are sequential: once a later run has started, this
+		// one has ended. Its result settles the Attempt after the later run
+		// stops changing the checkout, or once it waits on a person.
+		if (thread.activeRunId === runId) return undefined;
+		if (
+			t3Idle(thread) ||
+			(thread.status === "waiting" && thread.pendingRequestCount > 0)
+		)
+			return ownRunResult(state, runId);
+		return undefined;
+	}
+	if (thread.latestRunId !== runId)
+		throw new Error(
+			"T3 thread has a different latest run; its result cannot settle this Attempt",
+		);
+	if (thread.status === "completed" && thread.activeRunId === null)
+		return ownRunResult(state, runId);
+	if (failedRunStatuses.includes(thread.status))
+		return { exit: 1, message: state.error ?? `T3 run ${thread.status}` };
+	if (thread.status === "waiting" && thread.pendingRequestCount > 0)
+		return {
+			exit: 2,
+			message: "T3 is waiting for a provider request in its thread",
+		};
+}
+
+const watches = new Set<() => void>();
+let watchTimer: ReturnType<typeof setInterval> | undefined;
+
+/** All native threads share one refresh clock; each read finishes before another starts. */
+export function watchT3Turn(
+	threadId: string,
+	runId: string,
+	onRead: (state: T3ThreadState) => void,
+	signal: AbortSignal,
+) {
+	return new Promise<NonNullable<ReturnType<typeof t3TurnResult>>>(
+		(resolve, reject) => {
+			let reading = false;
+			// A slow or unreachable T3 is not a lost run: keep the Attempt and
+			// back off. Only a long silence or a definite answer ends the watch.
+			let lastAnswer = Date.now();
+			const watchedSince = lastAnswer;
+			let nextReadAt = 0;
+			let nextFullReadAt = 0;
+			let backoff = readInterval;
+			const release = connection.hold();
+			void connection.connect().catch(() => {
+				// Reads fall back to the CLI while the connection backs off.
+			});
+			let stopped = false;
+			const stop = () => {
+				if (stopped) return;
+				stopped = true;
+				signal.removeEventListener("abort", abort);
+				release();
+				watches.delete(read);
+				if (watches.size === 0) {
+					clearInterval(watchTimer);
+					watchTimer = undefined;
+				}
+			};
+			const abort = () => {
+				stop();
+				reject(new Error("Thread observation closed"));
+			};
+			const read = () => {
+				if (stopped || reading || Date.now() < nextReadAt) return;
+				// The pushed status shows the run still working: nothing to read yet.
+				const shell = connection.thread(threadId);
+				if (
+					shell &&
+					Date.now() < nextFullReadAt &&
+					shell.latestRunId === runId &&
+					shell.activeRunId === runId &&
+					activeStatuses.has(shell.status) &&
+					!shell.pendingRuntimeRequest
+				) {
+					lastAnswer = Date.now();
+					return;
+				}
+				reading = true;
+				void showT3Thread(threadId)
+					// A later run's messages can push this run's answer out of the
+					// default window.
+					.then((state) =>
+						t3LaterRun(state.thread, runId)
+							? showT3Thread(threadId, laterRunMessages)
+							: state,
+					)
+					.then((state) => {
+						if (stopped) return;
+						lastAnswer = Date.now();
+						backoff = readInterval;
+						nextFullReadAt = Date.now() + fullReadInterval;
+						onRead(state);
+						if (
+							t3RunNotRecorded(state.thread, runId) &&
+							Date.now() - watchedSince > runRecordGrace
+						)
+							throw new Error(
+								`T3 has not recorded run ${runId} on its thread after ${runRecordGrace / 1000} seconds`,
+							);
+						const result = t3TurnResult(state, runId);
+						if (result && result.exit !== 2) {
+							stop();
+							resolve(result);
+						}
+					})
+					.catch((error) => {
+						if (stopped) return;
+						const silent = Date.now() - lastAnswer;
+						if (error instanceof T3Unavailable && silent < t3SilenceLimit) {
+							nextReadAt = Date.now() + backoff;
+							backoff = Math.min(backoff * 2, maxReadBackoff);
+							return;
+						}
+						stop();
+						reject(
+							error instanceof T3Unavailable
+								? new Error(
+										`T3 has not answered for ${Math.round(silent / 60_000)} minutes: ${error.message}`,
+									)
+								: error,
+						);
+					})
+					.finally(() => {
+						reading = false;
+					});
+			};
+			if (signal.aborted) {
+				abort();
+				return;
+			}
+			signal.addEventListener("abort", abort, { once: true });
+			watches.add(read);
+			watchTimer ??= setInterval(() => {
+				for (const watch of watches) watch();
+			}, readInterval);
+			read();
+		},
+	);
+}
+
+export async function recoverT3Run(threadId: string, pending: T3TurnReceipt) {
+	if (pending.runId) return pending.runId;
+	const state = await readT3Thread(threadId, 12);
+	const matches = state.messages.filter(
+		(row) => row.role === "user" && row.text.endsWith(pending.marker),
+	);
+	if (matches.length !== 1 || !matches[0]?.runId)
+		throw new Error("T3 delivery is unconfirmed; the brief was not sent again");
+	return matches[0].runId;
+}
