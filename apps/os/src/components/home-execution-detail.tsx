@@ -13,7 +13,7 @@ import {
 	Warning,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type {
 	HomeChildRunEvidence,
 	HomeRun,
@@ -30,18 +30,27 @@ import { Button } from "@/components/kumo/button";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { CodeBlock } from "@/components/kumo/code";
 import { Loader } from "@/components/kumo/loader";
+import {
+	DropdownMenuItem,
+	DropdownMenuLinkItem,
+} from "@/components/kumo/dropdown-menu";
+import {
+	CopyableId as FactId,
+	DetailFact,
+	DetailFacts,
+	DetailLayout,
+} from "@/components/kumo/page-shell";
+import { Skeleton } from "@/components/kumo/skeleton";
+import { KumoTabs } from "@/components/kumo/tabs";
+import { toast } from "@/components/kumo/toast";
+import { copyText } from "@/hooks/use-copy-text";
 import { Link } from "@/components/kumo/link";
-import { HomeRunIdentity } from "@/components/home-run-identity";
 import { HomeToolResult } from "@/components/home-tool-result";
 import {
 	Collection,
 	Page,
 	PageBack,
-	PageHeader,
-	PageHeading,
-	PageMeta,
 	PageSection,
-	PageTitle,
 	SectionDescription,
 	SectionHeader,
 	SectionHeading,
@@ -442,6 +451,111 @@ function runBranch(
 		: undefined;
 }
 
+type ExecutionTab = "overview" | "how" | "events";
+
+/** The route's pending state: the page's header as a skeleton, never a spinner. */
+export function HomeExecutionPending() {
+	return (
+		<DetailLayout
+			width="lg"
+			back={<PageBack render={<Link href="/chat" />}>Chat</PageBack>}
+			isPending
+		/>
+	);
+}
+
+/** The run's page: back link, heading with status and facts, and a '⋯' menu. */
+function HomeExecutionFrame({
+	run,
+	title,
+	tabs,
+	summary,
+	children,
+}: {
+	run: HomeRun;
+	title: string;
+	tabs?: React.ReactNode;
+	summary?: React.ReactNode;
+	children?: React.ReactNode;
+}) {
+	useOsFormattingPreferences();
+	const chargeShare = useCreditShare(run.settledCharge?.credits);
+	const workItemId = safeText(asRecord(run.metadata)?.workItemId);
+	return (
+		<DetailLayout
+			width="lg"
+			back={
+				<PageBack
+					render={<Link href={`/chat?conversation=${run.conversationId}`} />}
+				>
+					Conversation
+				</PageBack>
+			}
+			title={title}
+			status={<RunStatusChip status={run.status} />}
+			meta={
+				<>
+					<li>
+						Started{" "}
+						<strong>
+							{run.startedAt ? absoluteTime(run.startedAt) : "not recorded"}
+						</strong>
+					</li>
+					{run.completedAt ? (
+						<li>
+							Finished <strong>{absoluteTime(run.completedAt)}</strong>
+						</li>
+					) : null}
+					{chargeShare ? (
+						<li>
+							Delegated run used{" "}
+							<strong>{chargeShare.label} of this month&apos;s credits</strong>
+						</li>
+					) : null}
+					{run.usage?.costUsd != null ? (
+						<li>
+							Kernel cost <strong>{formatUsd(run.usage.costUsd)}</strong>
+						</li>
+					) : null}
+				</>
+			}
+			menuLabel="More run actions"
+			menu={
+				<>
+					<DropdownMenuLinkItem
+						render={<Link href={`/chat?conversation=${run.conversationId}`} />}
+					>
+						Open conversation
+					</DropdownMenuLinkItem>
+					{workItemId ? (
+						<DropdownMenuLinkItem
+							render={<Link href={`/work/items/${workItemId}`} />}
+						>
+							Open work item
+						</DropdownMenuLinkItem>
+					) : null}
+					<DropdownMenuItem
+						onClick={() =>
+							void copyText(run.id).then((copied) =>
+								copied
+									? toast.success("Run ID copied")
+									: toast.warning("Copy it by hand; the clipboard is blocked"),
+							)
+						}
+					>
+						Copy run ID
+					</DropdownMenuItem>
+				</>
+			}
+			tabs={tabs}
+			summary={summary}
+			summaryLabel="Run summary"
+		>
+			{children}
+		</DetailLayout>
+	);
+}
+
 export function HomeExecutionDetailView({
 	run,
 	trace,
@@ -469,6 +583,7 @@ export function HomeExecutionDetailView({
 	eventsError?: unknown;
 }) {
 	useOsFormattingPreferences();
+	const [tab, setTab] = useState<ExecutionTab>("overview");
 	const now = useNow(isActiveRunStatus(run.status));
 	// Outside Billing › Usage a charge is a share of this month's credits.
 	const chargeShare = useCreditShare(run.settledCharge?.credits);
@@ -547,110 +662,62 @@ export function HomeExecutionDetailView({
 	if (!workers.length && run.delegatedTediId)
 		workers.push(nameOfTedi(run.delegatedTediId));
 
-	return (
-		<Page width="lg" className={embedded ? "flex-none gap-6 pt-0" : undefined}>
-			{!embedded ? (
-				<>
-					<PageBack
-						render={<Link href={`/chat?conversation=${run.conversationId}`} />}
-					>
-						Conversation
-					</PageBack>
-					<PageHeader>
-						<PageHeading>
-							<PageTitle>
-								{selectedTedi
-									? `Delegation to ${selectedTedi}`
-									: executionTitle(branchId)}
-							</PageTitle>
-							<PageMeta className="gap-x-5">
-								<li>
-									<RunStatusChip status={run.status} />
-								</li>
-								<li>
-									Started{" "}
-									<strong>
-										{run.startedAt
-											? absoluteTime(run.startedAt)
-											: "not recorded"}
-									</strong>
-								</li>
-								{run.completedAt ? (
-									<li>
-										Finished <strong>{absoluteTime(run.completedAt)}</strong>
-									</li>
-								) : null}
-								{chargeShare ? (
-									<li>
-										Delegated run used{" "}
-										<strong>
-											{chargeShare.label} of this month&apos;s credits
-										</strong>
-									</li>
-								) : null}
-								{run.usage?.costUsd != null ? (
-									<li>
-										Kernel cost <strong>{formatUsd(run.usage.costUsd)}</strong>
-									</li>
-								) : null}
-							</PageMeta>
-						</PageHeading>
-					</PageHeader>
-				</>
-			) : null}
-			{personalReads.length ? (
-				<PageSection aria-label="Personal accounts used">
-					{personalReads.map((notice) => (
-						<Text key={notice} role="body">
-							{notice}
-						</Text>
-					))}
-				</PageSection>
-			) : null}
-			{recalledFactIds.length ? (
-				<PageSection aria-label="Memory used">
-					<SectionHeader>
-						<SectionHeading>
-							<SectionTitle>Memory used</SectionTitle>
-							<SectionDescription>
-								Memory recalled for this run.
-							</SectionDescription>
-						</SectionHeading>
-						<Badge variant="secondary">{recalledFactIds.length}</Badge>
-					</SectionHeader>
-					<Collection aria-label="Memory facts recalled for this run">
-						{recalledFactIds.map((factId) => (
-							<li key={factId} className="min-w-0 px-3 py-2">
-								<Link
-									href={`/brain?tab=observations&detail=${encodeURIComponent(factId)}`}
-									className="[overflow-wrap:anywhere]"
-								>
-									Memory fact {factId.slice(0, 8)}
-								</Link>
-							</li>
-						))}
-					</Collection>
-				</PageSection>
-			) : null}
-			<PageSection aria-label="Response summary">
-				<Text role="body" className="[overflow-wrap:anywhere]">
-					{safeText(workOrder?.objective) ??
-						safeText(route?.rationale) ??
-						`This response ${run.status === "running" ? "is in progress" : run.status === "queued" ? "is waiting to start" : sentenceCase(run.status).toLowerCase()}.`}
+	const personalSection = personalReads.length ? (
+		<PageSection aria-label="Personal accounts used">
+			{personalReads.map((notice) => (
+				<Text key={notice} role="body">
+					{notice}
 				</Text>
-				{wakeNotification?.result === "accepted" && (
-					<Text role="body">
-						Notified{" "}
-						{safeText(wakeNotification.recipientName) ?? "the last writer"}
-					</Text>
-				)}
-				<dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 type-tedix-body [&>dd]:min-w-0 [&>dd]:[overflow-wrap:anywhere]">
-					<dt className="text-kumo-subtle">Tedi</dt>
-					<dd>{workers.join(", ") || "Home"}</dd>
-					{modelRef && (
-						<>
-							<dt className="text-kumo-subtle">Model</dt>
-							<dd title={modelId ?? undefined}>
+			))}
+		</PageSection>
+	) : null;
+	const memorySection = recalledFactIds.length ? (
+		<PageSection aria-label="Memory used">
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Memory used</SectionTitle>
+					<SectionDescription>Memory recalled for this run.</SectionDescription>
+				</SectionHeading>
+				<Badge variant="secondary">{recalledFactIds.length}</Badge>
+			</SectionHeader>
+			<Collection aria-label="Memory facts recalled for this run">
+				{recalledFactIds.map((factId) => (
+					<li key={factId} className="min-w-0 px-3 py-2">
+						<Link
+							href={`/brain?tab=observations&detail=${encodeURIComponent(factId)}`}
+							className="[overflow-wrap:anywhere]"
+						>
+							Memory fact {factId.slice(0, 8)}
+						</Link>
+					</li>
+				))}
+			</Collection>
+		</PageSection>
+	) : null;
+	const summaryBody = (
+		<>
+			<Text role="body" className="[overflow-wrap:anywhere]">
+				{safeText(workOrder?.objective) ??
+					safeText(route?.rationale) ??
+					`This response ${run.status === "running" ? "is in progress" : run.status === "queued" ? "is waiting to start" : sentenceCase(run.status).toLowerCase()}.`}
+			</Text>
+			{wakeNotification?.result === "accepted" && (
+				<Text role="body">
+					Notified{" "}
+					{safeText(wakeNotification.recipientName) ?? "the last writer"}
+				</Text>
+			)}
+		</>
+	);
+	const facts: { label: string; title?: string; value: React.ReactNode }[] = [
+		{ label: "Tedi", value: workers.join(", ") || "Home" },
+		...(modelRef
+			? [
+					{
+						label: "Model",
+						title: modelId ?? undefined,
+						value: (
+							<>
 								{model?.presentation?.displayName ?? model?.label ?? modelRef}
 								{model?.presentation?.note && (
 									<Text
@@ -662,219 +729,297 @@ export function HomeExecutionDetailView({
 										{model.presentation.note}
 									</Text>
 								)}
-							</dd>
-						</>
-					)}
-					<dt className="text-kumo-subtle">Tools</dt>
-					<dd>
-						{toolNames.join(", ") ||
-							(trace.branches.some((branch) => branch.toolEventIds.length)
-								? "See the delegation's tool activity"
-								: events
-									? "None used"
-									: "Not available yet")}
-						<HomeToolResult
-							conversationId={run.conversationId}
-							reference={metadata?.kernelToolResultReference}
-						/>
-					</dd>
-					<dt className="text-kumo-subtle">Time</dt>
-					<dd>{runTime(run, trace, now)}</dd>
-					<dt className="text-kumo-subtle">Cost</dt>
-					<dd>
-						{run.settledCharge
-							? chargeShare
-								? `${chargeShare.label} of this month's credits, settled for the delegated run`
-								: "Settled for the delegated run"
-							: run.usage?.costUsd != null
-								? `${formatUsd(run.usage.costUsd)} (Home only)`
-								: isActiveRunStatus(run.status)
-									? "Counted when it finishes"
-									: "Not recorded"}
-					</dd>
-				</dl>
-			</PageSection>
-			<Disclosure label="How it ran" defaultOpen={Boolean(branchId)}>
-				<div className="space-y-6">
-					{branchId && !selectedBranch ? (
-						<Alert variant="warning">
-							<AlertTitle>Delegation not found</AlertTitle>
-							<AlertDescription>
-								This delegation is not part of this response.
-							</AlertDescription>
-						</Alert>
-					) : null}
+							</>
+						),
+					},
+				]
+			: []),
+		{
+			label: "Tools",
+			value: (
+				<>
+					{toolNames.join(", ") ||
+						(trace.branches.some((branch) => branch.toolEventIds.length)
+							? "See the delegation's tool activity"
+							: events
+								? "None used"
+								: "Not available yet")}
+					<HomeToolResult
+						conversationId={run.conversationId}
+						reference={metadata?.kernelToolResultReference}
+					/>
+				</>
+			),
+		},
+		{ label: "Time", value: runTime(run, trace, now) },
+		{
+			label: "Cost",
+			value: run.settledCharge
+				? chargeShare
+					? `${chargeShare.label} of this month's credits, settled for the delegated run`
+					: "Settled for the delegated run"
+				: run.usage?.costUsd != null
+					? `${formatUsd(run.usage.costUsd)} (Home only)`
+					: isActiveRunStatus(run.status)
+						? "Counted when it finishes"
+						: "Not recorded",
+		},
+	];
+	const howItRan = (
+		<div className="space-y-6">
+			{branchId && !selectedBranch ? (
+				<Alert variant="warning">
+					<AlertTitle>Delegation not found</AlertTitle>
+					<AlertDescription>
+						This delegation is not part of this response.
+					</AlertDescription>
+				</Alert>
+			) : null}
 
-					<PageSection>
-						<SectionHeader>
-							<SectionHeading>
-								<SectionTitle>Execution</SectionTitle>
-								<SectionDescription>
-									How Home handled this request.
-								</SectionDescription>
-							</SectionHeading>
-						</SectionHeader>
-						<Collection aria-label="Execution summary">
-							<EvidenceRow title="Home run">
-								<CopyableId value={run.id} />
-							</EvidenceRow>
-							{route ? (
-								<EvidenceRow
-									title={`Route: ${sentenceCase(safeText(route.routeKind) ?? "unknown")}`}
-									detail={safeText(route.rationale)}
-								/>
-							) : null}
-							{workOrder ? (
-								<EvidenceRow
-									title={
-										safeText(workOrder.objective) ?? "Delegated work order"
-									}
-									detail={safeText(workOrder.outputContract)}
-								/>
-							) : null}
-							{workItemId ? (
-								<EvidenceRow title="Work item">
-									<CopyableId value={workItemId} />
-								</EvidenceRow>
-							) : null}
-							<EvidenceRow title={summary.title} tone={summary.tone}>
-								{summary.notes.length ? (
-									<ul className="grid gap-0.5">
-										{summary.notes.map((note) => (
-											<Text
-												key={note}
-												as="li"
-												role="label"
-												tone="secondary"
-												className="[overflow-wrap:anywhere]"
-											>
-												{note}
-											</Text>
-										))}
-									</ul>
-								) : null}
-							</EvidenceRow>
-							{proof && safeText(proof.verdict) ? (
-								<EvidenceRow
-									title={`Record status: ${sentenceCase(safeText(proof.verdict)!)}`}
-									detail={safeText(proof.note)}
-								/>
-							) : null}
-						</Collection>
-					</PageSection>
-
-					{trace.branches.length ? (
-						<PageSection>
-							<SectionHeader>
-								<SectionHeading>
-									<SectionTitle>Delegations</SectionTitle>
-									<SectionDescription>
-										Select one to see its answer, tools, and artifacts.
-									</SectionDescription>
-								</SectionHeading>
-							</SectionHeader>
-							<Collection aria-label="Delegated branches">
-								{trace.branches.map((branch) => {
-									const selected = branch.childRunId === branchId;
-									const label = selected ? "Showing" : "Show details";
-									return (
-										<li
-											key={branch.childRunId}
-											className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2"
-										>
-											<TreeStructure size={18} className="shrink-0" />
-											<span className="flex min-w-0 flex-1 basis-40 flex-col">
-												<Text as="strong" weight="medium">
-													{nameOfTedi(branch.delegatedTediId)}
-												</Text>
-												<Text as="span" role="label" tone="secondary">
-													{branch.eventIds.length} step
-													{branch.eventIds.length === 1 ? "" : "s"} ·{" "}
-													{branch.artifactIds.length} artifact
-													{branch.artifactIds.length === 1 ? "" : "s"}
-												</Text>
-											</span>
-											<Badge variant={statusVariant(branch.status)}>
-												{sentenceCase(branch.status)}
-											</Badge>
-											{branch.workItemId ? (
-												<Link
-													href={`/work/items/${branch.workItemId}`}
-													className="text-sm"
-												>
-													Work item
-												</Link>
-											) : null}
-											{onSelectBranch ? (
-												<Button
-													type="button"
-													variant="ghost"
-													size="sm"
-													aria-pressed={selected}
-													disabled={selected}
-													onClick={() => onSelectBranch(branch.childRunId)}
-												>
-													{label}
-												</Button>
-											) : (
-												<Link
-													href={`/work/executions/${run.id}?branch=${branch.childRunId}`}
-													aria-current={selected ? "true" : undefined}
-													className="inline-flex items-center gap-1 text-sm"
-												>
-													{label} <CaretRight size={12} aria-hidden />
-												</Link>
-											)}
-										</li>
-									);
-								})}
-							</Collection>
-						</PageSection>
-					) : null}
-
-					{selectedBranch && evidence ? (
-						<DelegationEvidence
-							run={run}
-							now={now}
-							evidence={evidence}
-							tediName={selectedTedi ?? UNNAMED_TEDI}
-						/>
-					) : null}
-					{selectedBranch && evidenceError ? (
-						<DetailUnavailable
-							resource="Delegation records"
-							error={evidenceError}
-						/>
-					) : null}
-					{selectedBranch && !evidence && !evidenceError ? (
-						<LoadingArea label="Loading delegation records" />
-					) : null}
-				</div>
-			</Disclosure>
-			<Disclosure
-				label={`Events${events ? ` (${events.length}${events.length === 100 ? "+" : ""})` : ""}`}
-			>
-				{eventsError ? (
-					<DetailUnavailable resource="Execution events" error={eventsError} />
-				) : !events ? (
-					<LoadingArea className="h-20" label="Loading execution events" />
-				) : null}
-				{events?.length === 100 ? (
-					<Text role="label" tone="secondary">
-						Showing the first 100 recorded events.
-					</Text>
-				) : null}
-				<Collection aria-label="Execution events">
-					{(events ?? []).map((event) => (
+			<PageSection>
+				<SectionHeader>
+					<SectionHeading>
+						<SectionTitle>Execution</SectionTitle>
+						<SectionDescription>
+							How Home handled this request.
+						</SectionDescription>
+					</SectionHeading>
+				</SectionHeader>
+				<Collection aria-label="Execution summary">
+					<EvidenceRow title="Home run">
+						<CopyableId value={run.id} />
+					</EvidenceRow>
+					{route ? (
 						<EvidenceRow
-							key={event.id}
-							title={sentenceCase(event.kind.replaceAll(".", " "))}
-							detail={absoluteTime(event.createdAt)}
+							title={`Route: ${sentenceCase(safeText(route.routeKind) ?? "unknown")}`}
+							detail={safeText(route.rationale)}
 						/>
-					))}
+					) : null}
+					{workOrder ? (
+						<EvidenceRow
+							title={safeText(workOrder.objective) ?? "Delegated work order"}
+							detail={safeText(workOrder.outputContract)}
+						/>
+					) : null}
+					{workItemId ? (
+						<EvidenceRow title="Work item">
+							<CopyableId value={workItemId} />
+						</EvidenceRow>
+					) : null}
+					<EvidenceRow title={summary.title} tone={summary.tone}>
+						{summary.notes.length ? (
+							<ul className="grid gap-0.5">
+								{summary.notes.map((note) => (
+									<Text
+										key={note}
+										as="li"
+										role="label"
+										tone="secondary"
+										className="[overflow-wrap:anywhere]"
+									>
+										{note}
+									</Text>
+								))}
+							</ul>
+						) : null}
+					</EvidenceRow>
+					{proof && safeText(proof.verdict) ? (
+						<EvidenceRow
+							title={`Record status: ${sentenceCase(safeText(proof.verdict)!)}`}
+							detail={safeText(proof.note)}
+						/>
+					) : null}
 				</Collection>
-			</Disclosure>
-		</Page>
+			</PageSection>
+
+			{trace.branches.length ? (
+				<PageSection>
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle>Delegations</SectionTitle>
+							<SectionDescription>
+								Select one to see its answer, tools, and artifacts.
+							</SectionDescription>
+						</SectionHeading>
+					</SectionHeader>
+					<Collection aria-label="Delegated branches">
+						{trace.branches.map((branch) => {
+							const selected = branch.childRunId === branchId;
+							const label = selected ? "Showing" : "Show details";
+							return (
+								<li
+									key={branch.childRunId}
+									className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2"
+								>
+									<TreeStructure size={18} className="shrink-0" />
+									<span className="flex min-w-0 flex-1 basis-40 flex-col">
+										<Text as="strong" weight="medium">
+											{nameOfTedi(branch.delegatedTediId)}
+										</Text>
+										<Text as="span" role="label" tone="secondary">
+											{branch.eventIds.length} step
+											{branch.eventIds.length === 1 ? "" : "s"} ·{" "}
+											{branch.artifactIds.length} artifact
+											{branch.artifactIds.length === 1 ? "" : "s"}
+										</Text>
+									</span>
+									<Badge variant={statusVariant(branch.status)}>
+										{sentenceCase(branch.status)}
+									</Badge>
+									{branch.workItemId ? (
+										<Link
+											href={`/work/items/${branch.workItemId}`}
+											className="text-sm"
+										>
+											Work item
+										</Link>
+									) : null}
+									{onSelectBranch ? (
+										<Button
+											type="button"
+											variant="ghost"
+											size="sm"
+											aria-pressed={selected}
+											disabled={selected}
+											onClick={() => onSelectBranch(branch.childRunId)}
+										>
+											{label}
+										</Button>
+									) : (
+										<Link
+											href={`/work/executions/${run.id}?branch=${branch.childRunId}`}
+											aria-current={selected ? "true" : undefined}
+											className="inline-flex items-center gap-1 text-sm"
+										>
+											{label} <CaretRight size={12} aria-hidden />
+										</Link>
+									)}
+								</li>
+							);
+						})}
+					</Collection>
+				</PageSection>
+			) : null}
+
+			{selectedBranch && evidence ? (
+				<DelegationEvidence
+					run={run}
+					now={now}
+					evidence={evidence}
+					tediName={selectedTedi ?? UNNAMED_TEDI}
+				/>
+			) : null}
+			{selectedBranch && evidenceError ? (
+				<DetailUnavailable
+					resource="Delegation records"
+					error={evidenceError}
+				/>
+			) : null}
+			{selectedBranch && !evidence && !evidenceError ? (
+				<LoadingArea label="Loading delegation records" />
+			) : null}
+		</div>
+	);
+	const eventsLabel = `Events${events ? ` (${events.length}${events.length === 100 ? "+" : ""})` : ""}`;
+	const eventsContent = (
+		<>
+			{eventsError ? (
+				<DetailUnavailable resource="Execution events" error={eventsError} />
+			) : !events ? (
+				<LoadingArea className="h-20" label="Loading execution events" />
+			) : null}
+			{events?.length === 100 ? (
+				<Text role="label" tone="secondary">
+					Showing the first 100 recorded events.
+				</Text>
+			) : null}
+			<Collection aria-label="Execution events">
+				{(events ?? []).map((event) => (
+					<EvidenceRow
+						key={event.id}
+						title={sentenceCase(event.kind.replaceAll(".", " "))}
+						detail={absoluteTime(event.createdAt)}
+					/>
+				))}
+			</Collection>
+		</>
+	);
+
+	if (embedded) {
+		return (
+			<Page width="lg" className="flex-none gap-6 pt-0">
+				{personalSection}
+				{memorySection}
+				<PageSection aria-label="Response summary">
+					{summaryBody}
+					<dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 type-tedix-body [&>dd]:min-w-0 [&>dd]:[overflow-wrap:anywhere]">
+						{facts.map((fact) => (
+							<Fragment key={fact.label}>
+								<dt className="text-kumo-subtle">{fact.label}</dt>
+								<dd title={fact.title}>{fact.value}</dd>
+							</Fragment>
+						))}
+					</dl>
+				</PageSection>
+				<Disclosure label="How it ran" defaultOpen={Boolean(branchId)}>
+					{howItRan}
+				</Disclosure>
+				<Disclosure label={eventsLabel}>{eventsContent}</Disclosure>
+			</Page>
+		);
+	}
+
+	return (
+		<HomeExecutionFrame
+			run={run}
+			title={
+				selectedTedi
+					? `Delegation to ${selectedTedi}`
+					: executionTitle(branchId)
+			}
+			tabs={
+				<KumoTabs
+					aria-label="Run sections"
+					variant="underline"
+					value={tab}
+					onValueChange={(value) => setTab(value as ExecutionTab)}
+					tabs={[
+						{ value: "overview", label: "Overview" },
+						{ value: "how", label: "How it ran" },
+						{ value: "events", label: eventsLabel },
+					]}
+				/>
+			}
+			summary={
+				<DetailFacts>
+					<DetailFact label="Home run">
+						<FactId value={run.id} label="run ID" />
+					</DetailFact>
+					{workItemId ? (
+						<DetailFact label="Work item">
+							<Link href={`/work/items/${workItemId}`}>Open work item</Link>
+						</DetailFact>
+					) : null}
+					{facts.map((fact) => (
+						<DetailFact key={fact.label} label={fact.label}>
+							<span title={fact.title}>{fact.value}</span>
+						</DetailFact>
+					))}
+				</DetailFacts>
+			}
+		>
+			{tab === "overview" ? (
+				<>
+					{personalSection}
+					{memorySection}
+					<PageSection aria-label="Response summary">{summaryBody}</PageSection>
+				</>
+			) : tab === "how" ? (
+				howItRan
+			) : (
+				<PageSection aria-label="Events">{eventsContent}</PageSection>
+			)}
+		</HomeExecutionFrame>
 	);
 }
 
@@ -955,7 +1100,58 @@ export function HomeExecutionDetailPage({
 				: false,
 	});
 
-	const identity = embedded ? null : <HomeRunIdentity runId={runId} />;
+	if (!embedded) {
+		const run = runQuery.data?.run;
+		if (!run) {
+			return (
+				<DetailLayout
+					width="lg"
+					back={<PageBack render={<Link href="/chat" />}>Chat</PageBack>}
+					isPending={runQuery.isPending}
+					error={
+						<DetailUnavailable
+							resource="Home execution"
+							error={runQuery.error}
+							onRetry={() => runQuery.refetch()}
+							retrying={runQuery.isFetching}
+						/>
+					}
+				/>
+			);
+		}
+		if (!traceQuery.data) {
+			return (
+				<HomeExecutionFrame run={run} title={executionTitle(branchId)}>
+					<PageSection aria-label="Saved execution">
+						<ChatMarkdown
+							content={
+								safeText(asRecord(run.metadata)?.childRunPreview) ??
+								run.progress?.detail ??
+								"The saved run is available."
+							}
+						/>
+					</PageSection>
+					{traceQuery.isError ? (
+						<DetailUnavailable
+							resource="Execution trace"
+							error={traceQuery.error}
+							onRetry={() => traceQuery.refetch()}
+							retrying={traceQuery.isFetching}
+						/>
+					) : (
+						<div
+							aria-busy="true"
+							aria-label="Loading execution trace"
+							className="grid gap-2"
+						>
+							<Skeleton className="h-5 w-48" />
+							<Skeleton className="h-20 w-full" />
+						</div>
+					)}
+				</HomeExecutionFrame>
+			);
+		}
+	}
 	if (
 		runQuery.isError ||
 		traceQuery.isError ||
@@ -963,7 +1159,6 @@ export function HomeExecutionDetailPage({
 	) {
 		return (
 			<Page width="lg">
-				{identity}
 				{runQuery.data ? (
 					<PageSection aria-label="Saved execution">
 						<Text as="h2" weight="medium">
@@ -1031,7 +1226,6 @@ export function HomeExecutionDetailPage({
 	if (runQuery.isPending || traceQuery.isPending) {
 		return (
 			<Page width="lg">
-				{identity}
 				<LoadingArea className="h-64" label="Loading Home execution" />
 			</Page>
 		);

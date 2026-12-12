@@ -1,5 +1,8 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
-import { homeRunQueryOptions } from "@/lib/os-query-options";
+import { createFileRoute } from "@tanstack/react-router";
+import {
+	HomeExecutionDetailPage,
+	HomeExecutionPending,
+} from "@/components/home-execution-detail";
 import { prefetchHomeExecutionRoute } from "@/lib/os-route-loaders";
 
 export const Route = createFileRoute(
@@ -11,20 +14,14 @@ export const Route = createFileRoute(
 				? search.branch
 				: undefined,
 	}),
-	loaderDeps: ({ search }) => ({ branch: search.branch }),
-	loader: async ({ context, params, deps }) => {
-		await prefetchHomeExecutionRoute(context.queryClient, params.runId);
-		const result = await context.queryClient.ensureQueryData(
-			homeRunQueryOptions(params.runId),
-		);
-		throw redirect({
-			to: "/chat",
-			search: {
-				conversation: result.run.conversationId,
-				details: params.runId,
-				branch: deps.branch,
-			},
-			replace: true,
-		});
-	},
+	loader: ({ context, params }) =>
+		prefetchHomeExecutionRoute(context.queryClient, params.runId),
+	component: HomeExecutionRoute,
+	pendingComponent: HomeExecutionPending,
 });
+
+function HomeExecutionRoute() {
+	const { runId } = Route.useParams();
+	const { branch } = Route.useSearch();
+	return <HomeExecutionDetailPage runId={runId} branchId={branch} />;
+}
