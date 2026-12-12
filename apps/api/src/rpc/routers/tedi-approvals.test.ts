@@ -1,11 +1,9 @@
 import { approverEditedPayload } from "../../services/approval-edits";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import {
-	canCancelOwnApproval,
-	normalizeProvisionalOutcome,
-	resolveApprovalPrincipal,
-} from "./tedi-approvals";
+import { canCancelOwnApproval } from "./tedi-approvals";
+import { normalizeProvisionalOutcome } from "./tedi-provisional-outcomes";
+import { resolveApprovalPrincipal } from "./tedi-approval-resolve";
 import { signalApprovalWorkflow } from "./kernel/write-approval-settlement";
 import { isApprovedProvisionalPromotion } from "../../services/provisional-outcome-promotion";
 
