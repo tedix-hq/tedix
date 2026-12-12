@@ -1,18 +1,16 @@
-/** Chat context envelope, run status, draft, hydrate, merge and approval-reconcile helpers for the transcript. */
+/** Chat context envelope, run status, draft, hydrate, merge helpers for the transcript. */
 import type {
 	EnqueueHomeMessageOutput,
 	HomeMessage,
 	HomeRun,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import type { QueryClient } from "@tanstack/react-query";
-import { type ApprovalCardData } from "@/components/chat-approval-card";
 import {
 	type DelegationWork,
 	dedupeDelegations,
 } from "@/components/chat-delegation-cards";
 import type { RuntimeStreamEvent } from "@tedix/api-contract/schemas/runtime-submissions";
 import { provisionalSendMessageId } from "@/lib/provisional-send";
-import type { ConversationStreamStatus } from "@/lib/conversation-stream";
 import { chatWidgetTargetsFromMetadata } from "@/lib/chat-widget-targets";
 import { plainFailure } from "@/lib/delegation-activity";
 import {
@@ -262,53 +260,6 @@ export function invalidateOnFocus(
 	invalidateHomeTranscript(queryClient, conversationId);
 }
 
-/**
- * A pending approval needs one canonical re-read whenever its stream becomes
- * usable. That includes `idle` -> `open` when the shared stream was already
- * established before this conversation mounted: React Query may have retained
- * a run set from an earlier visit, and the approval may have been resolved
- * externally while that cached query was inactive.
- */
-export function shouldReconcileApprovalsOnStreamOpen(
-	previous: ConversationStreamStatus,
-	next: ConversationStreamStatus,
-): boolean {
-	return next === "open" && previous !== "open";
-}
-
-/** A card the operator is still being asked to decide — expiry is terminal. */
-function isUnresolvedApprovalCard(card: ApprovalCardData): boolean {
-	return card.expired !== true;
-}
-
-/**
- * Reconnect reconciliation. The durable event stream is live-only for state
- * the client did not fold itself: an approval resolved by another tab, the
- * CLI, or an approval rule while this connection was down publishes exactly
- * one `approval.resolved`, and a card that missed it renders "pending"
- * forever between canonical reconciliation ticks. An ordinary reconnect also
- * refreshes immediately instead of waiting for that backstop, querying current
- * state after the subscription reconnects.
- *
- * Bounded on purpose. It refetches the one run set — the batched join that
- * already carries the authoritative state of every card on screen
- * (`approvalsFromRunSet`) — and never the transcript, per-card reads, or run
- * event history. It is skipped entirely when nothing is pending, so a
- * reconnect on a quiet conversation costs no read at all.
- */
-export function reconcileApprovalsAfterReconnect(
-	queryClient: Pick<QueryClient, "invalidateQueries">,
-	conversationId: string | null,
-	approvals: readonly ApprovalCardData[],
-): boolean {
-	if (conversationId === null) return false;
-	if (!approvals.some(isUnresolvedApprovalCard)) return false;
-	queryClient.invalidateQueries({
-		queryKey: homeRunSetQueryKey(conversationId),
-	});
-	return true;
-}
-
 const ROLE_ORDER_RANK: Record<HomeMessage["role"], number> = {
 	// Same-instant tie-break: a run's `<runId>:input` row sorts before its
 	// `<runId>:assistant` row even when they share a createdAt.
@@ -486,27 +437,4 @@ export function executionLinkMessageIds(
 		if (message.runId) latest.set(message.runId, message.id);
 	}
 	return new Set(latest.values());
-}
-export function isBlockingApprovalCard(card: ApprovalCardData): boolean {
-	return (
-		card.expired !== true &&
-		(card.decisionMode ?? "approve_or_reject") === "approve_or_reject"
-	);
-}
-
-/** Selects one exact-scope approval for the in-memory session allowance. */
-export function nextSessionAutoApproval(
-	cards: readonly ApprovalCardData[],
-	allowedScopes: ReadonlySet<string>,
-	attemptedApprovalIds: ReadonlySet<string>,
-): ApprovalCardData | null {
-	return (
-		cards.find(
-			(card) =>
-				isBlockingApprovalCard(card) &&
-				card.sessionScopeKey !== undefined &&
-				allowedScopes.has(card.sessionScopeKey) &&
-				!attemptedApprovalIds.has(card.approvalId),
-		) ?? null
-	);
 }

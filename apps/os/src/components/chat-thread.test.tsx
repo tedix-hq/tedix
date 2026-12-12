@@ -2,11 +2,11 @@ import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
 import { describe, expect, it } from "vite-plus/test";
 import { approvalsFromRunSet } from "./chat-approval-card";
 import { contextUsedItems } from "./chat-context-used";
+import { nextIdempotencyKey } from "./chat-transcript";
 import {
 	isBlockingApprovalCard,
-	nextIdempotencyKey,
 	nextSessionAutoApproval,
-} from "./chat-transcript";
+} from "./use-chat-approvals";
 
 const ORG_ID = "33333333-3333-4333-8333-333333333333";
 const RUN_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
