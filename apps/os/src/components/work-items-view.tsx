@@ -511,7 +511,7 @@ function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 			),
 		},
 		{
-			header: "Owner / executor",
+			header: "Owner / runs on",
 			width: "11rem",
 			cellClassName: "whitespace-normal",
 			accessor: (item) => {
@@ -1012,7 +1012,7 @@ function MoreFilters({
 				{done ? null : (
 					<FilterSelect
 						showLabel
-						label="Readiness"
+						label="Can start"
 						value={filters.readiness}
 						options={READINESS_FILTER_LABELS}
 						onChange={(readiness) => change({ readiness })}
