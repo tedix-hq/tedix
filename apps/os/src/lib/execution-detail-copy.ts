@@ -3,6 +3,8 @@ import type {
 	HomeRunTrace,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 
+import { sentenceCase } from "@/lib/format";
+
 /**
  * Plain-language copy for the Response details panel. The trace and the
  * delegated-result preview carry machine codes and transport envelopes; the
@@ -18,6 +20,12 @@ const ACTIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
 
 export function isActiveRunStatus(status: string): boolean {
 	return ACTIVE_RUN_STATUSES.has(status);
+}
+
+export function runEventLabel(kind: string): string {
+	if (kind === "delegation.authority.evaluated")
+		return "Checked what the agent can do";
+	return sentenceCase(kind.replaceAll(".", " "));
 }
 
 type TediName = (childRunId: string) => string;
@@ -36,7 +44,7 @@ const HEALTH_SENTENCES: Record<string, (who: string) => string> = {
 	repeated_synthesis_failures: () =>
 		"Home failed several times to write the final answer.",
 	repeated_redrive_failures: () =>
-		"Retrying the delegation failed several times.",
+		"Several attempts to retry the agent run failed.",
 };
 
 /**
@@ -47,7 +55,7 @@ const HEALTH_SENTENCES: Record<string, (who: string) => string> = {
 function traceGapSentence(gap: string, tediName: TediName): string {
 	const [code = "", ...rest] = gap.split(":");
 	const branchId = rest.join(":");
-	const who = branchId ? tediName(branchId) : "The delegated tedi";
+	const who = branchId ? tediName(branchId) : "The agent";
 	switch (code) {
 		case "parent_not_terminal":
 			return "Still running.";
@@ -56,9 +64,9 @@ function traceGapSentence(gap: string, tediName: TediName): string {
 		case "parent_events_truncated":
 			return "Only the first part of the activity is shown.";
 		case "branch_limit_exceeded":
-			return "Some delegations are not shown.";
+			return "Some work handed to other agents is missing here.";
 		case "child_not_terminal":
-			return `${who}'s delegated run hasn't finished.`;
+			return `${who}'s run hasn't finished.`;
 		case "child_evidence_missing":
 		case "child_evidence_truncated":
 			return HEALTH_SENTENCES[code]!(who);
@@ -71,8 +79,8 @@ function traceGapSentence(gap: string, tediName: TediName): string {
 			const childId = childParts.join(":");
 			const sentence = HEALTH_SENTENCES[health];
 			return sentence
-				? sentence(childId ? tediName(childId) : "the delegated tedi")
-				: "Part of the delegation did not settle cleanly.";
+				? sentence(childId ? tediName(childId) : "the agent")
+				: "Some agent activity could not be confirmed.";
 		}
 		case "request_acceptance_unverified":
 			return "Result not yet checked against the request.";
@@ -118,7 +126,7 @@ export function traceSummary(
 			tone: "complete",
 			title: "Activity fully recorded",
 			notes: [
-				`${trace.parentEventIds.length} step${trace.parentEventIds.length === 1 ? "" : "s"}${branches ? ` and ${branches} delegation${branches === 1 ? "" : "s"}` : ""} recorded.`,
+				`${trace.parentEventIds.length} step${trace.parentEventIds.length === 1 ? "" : "s"}${branches ? ` and ${branches} agent run${branches === 1 ? "" : "s"}` : ""} recorded.`,
 			],
 		};
 	}

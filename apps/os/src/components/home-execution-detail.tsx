@@ -60,6 +60,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import {
 	delegatedResult,
+	runEventLabel,
 	elapsedSince,
 	isActiveRunStatus,
 	traceSummary,
@@ -117,7 +118,7 @@ function statusVariant(status: string) {
 }
 
 export function executionTitle(branchId?: string): string {
-	return branchId ? "Delegated execution" : "Home execution";
+	return branchId ? "Agent run" : "Home run";
 }
 
 function runTime(run: HomeRun, trace: HomeRunTrace, now: number): string {
@@ -348,7 +349,7 @@ function DelegationEvidence({
 					<Badge variant="secondary">{toolEvents.length}</Badge>
 				</SectionHeader>
 				{toolEvents.length ? (
-					<Collection aria-label="Delegated tool events">
+					<Collection aria-label="Tool activity">
 						{toolEvents.map((event) => {
 							const payload = asRecord(event.payload);
 							const name = safeText(payload?.name) ?? "Tool action";
@@ -382,11 +383,11 @@ function DelegationEvidence({
 					<Badge variant="secondary">{events.length}</Badge>
 				</SectionHeader>
 				{events.length ? (
-					<Collection aria-label="Delegated events">
+					<Collection aria-label="Agent events">
 						{events.map((event) => (
 							<EvidenceRow
 								key={event.id}
-								title={sentenceCase(event.kind.replaceAll(".", " "))}
+								title={runEventLabel(event.kind)}
 								detail={absoluteTime(event.createdAt)}
 								tone={event.kind.endsWith(".failed") ? "warning" : "complete"}
 							/>
@@ -410,7 +411,7 @@ function DelegationEvidence({
 					<Badge variant="secondary">{evidence.artifacts.length}</Badge>
 				</SectionHeader>
 				{evidence.artifacts.length ? (
-					<Collection aria-label="Delegated artifacts">
+					<Collection aria-label="Saved files and documents">
 						{evidence.artifacts.map((artifact) => (
 							<EvidenceRow
 								key={artifact.id}
@@ -509,13 +510,13 @@ function HomeExecutionFrame({
 					) : null}
 					{chargeShare ? (
 						<li>
-							Delegated run used{" "}
+							Agent used{" "}
 							<strong>{chargeShare.label} of this month&apos;s credits</strong>
 						</li>
 					) : null}
 					{run.usage?.costUsd != null ? (
 						<li>
-							Kernel cost <strong>{formatUsd(run.usage.costUsd)}</strong>
+							Home cost <strong>{formatUsd(run.usage.costUsd)}</strong>
 						</li>
 					) : null}
 				</>
@@ -602,6 +603,10 @@ export function HomeExecutionDetailView({
 		(modelRef && parseModelRef(modelRef)?.modelId) ??
 		modelRef;
 	const route = asRecord(metadata?.kernelRoute);
+	const routeReason = safeText(route?.rationale)?.replace(
+		" [kernel guard: removed an undispatched delegation promise]",
+		"",
+	);
 	const delegation = asRecord(metadata?.homeDelegation);
 	const workOrder = asRecord(delegation?.workOrder);
 	const proof = asRecord(metadata?.delegationProof);
@@ -610,7 +615,7 @@ export function HomeExecutionDetailView({
 		const branch = trace.branches.find(
 			(candidate) => candidate.childRunId === childRunId,
 		);
-		return branch ? nameOfTedi(branch.delegatedTediId) : "The delegated tedi";
+		return branch ? nameOfTedi(branch.delegatedTediId) : "The agent";
 	};
 	const selectedTedi = selectedBranch
 		? nameOfTedi(selectedBranch.delegatedTediId)
@@ -699,7 +704,7 @@ export function HomeExecutionDetailView({
 		<>
 			<Text role="body" className="[overflow-wrap:anywhere]">
 				{safeText(workOrder?.objective) ??
-					safeText(route?.rationale) ??
+					routeReason ??
 					`This response ${run.status === "running" ? "is in progress" : run.status === "queued" ? "is waiting to start" : sentenceCase(run.status).toLowerCase()}.`}
 			</Text>
 			{wakeNotification?.result === "accepted" && (
@@ -741,7 +746,7 @@ export function HomeExecutionDetailView({
 				<>
 					{toolNames.join(", ") ||
 						(trace.branches.some((branch) => branch.toolEventIds.length)
-							? "See the delegation's tool activity"
+							? "See the agent's tool activity"
 							: events
 								? "None used"
 								: "Not available yet")}
@@ -757,8 +762,8 @@ export function HomeExecutionDetailView({
 			label: "Cost",
 			value: run.settledCharge
 				? chargeShare
-					? `${chargeShare.label} of this month's credits, settled for the delegated run`
-					: "Settled for the delegated run"
+					? `${chargeShare.label} of this month's credits, charged for the agent run`
+					: "Charged for the agent run"
 				: run.usage?.costUsd != null
 					? `${formatUsd(run.usage.costUsd)} (Home only)`
 					: isActiveRunStatus(run.status)
@@ -770,9 +775,9 @@ export function HomeExecutionDetailView({
 		<div className="space-y-6">
 			{branchId && !selectedBranch ? (
 				<Alert variant="warning">
-					<AlertTitle>Delegation not found</AlertTitle>
+					<AlertTitle>Agent run not found</AlertTitle>
 					<AlertDescription>
-						This delegation is not part of this response.
+						The link points to an agent run outside this response.
 					</AlertDescription>
 				</Alert>
 			) : null}
@@ -780,25 +785,25 @@ export function HomeExecutionDetailView({
 			<PageSection>
 				<SectionHeader>
 					<SectionHeading>
-						<SectionTitle>Execution</SectionTitle>
+						<SectionTitle>What Home did</SectionTitle>
 						<SectionDescription>
 							How Home handled this request.
 						</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>
-				<Collection aria-label="Execution summary">
+				<Collection aria-label="Home activity summary">
 					<EvidenceRow title="Home run">
 						<CopyableId value={run.id} />
 					</EvidenceRow>
 					{route ? (
 						<EvidenceRow
 							title={`Route: ${sentenceCase(safeText(route.routeKind) ?? "unknown")}`}
-							detail={safeText(route.rationale)}
+							detail={routeReason}
 						/>
 					) : null}
 					{workOrder ? (
 						<EvidenceRow
-							title={safeText(workOrder.objective) ?? "Delegated work order"}
+							title={safeText(workOrder.objective) ?? "Task for another agent"}
 							detail={safeText(workOrder.outputContract)}
 						/>
 					) : null}
@@ -837,13 +842,13 @@ export function HomeExecutionDetailView({
 				<PageSection>
 					<SectionHeader>
 						<SectionHeading>
-							<SectionTitle>Delegations</SectionTitle>
+							<SectionTitle>Work handed to other agents</SectionTitle>
 							<SectionDescription>
 								Select one to see its answer, tools, and artifacts.
 							</SectionDescription>
 						</SectionHeading>
 					</SectionHeader>
-					<Collection aria-label="Delegated branches">
+					<Collection aria-label="Work handed to other agents">
 						{trace.branches.map((branch) => {
 							const selected = branch.childRunId === branchId;
 							const label = selected ? "Showing" : "Show details";
@@ -912,12 +917,12 @@ export function HomeExecutionDetailView({
 			) : null}
 			{selectedBranch && evidenceError ? (
 				<DetailUnavailable
-					resource="Delegation records"
+					resource="Agent activity record"
 					error={evidenceError}
 				/>
 			) : null}
 			{selectedBranch && !evidence && !evidenceError ? (
-				<LoadingArea label="Loading delegation records" />
+				<LoadingArea label="Loading agent activity" />
 			) : null}
 		</div>
 	);
@@ -925,20 +930,20 @@ export function HomeExecutionDetailView({
 	const eventsContent = (
 		<>
 			{eventsError ? (
-				<DetailUnavailable resource="Execution events" error={eventsError} />
+				<DetailUnavailable resource="Run events" error={eventsError} />
 			) : !events ? (
-				<LoadingArea className="h-20" label="Loading execution events" />
+				<LoadingArea className="h-20" label="Loading run events" />
 			) : null}
 			{events?.length === 100 ? (
 				<Text role="label" tone="secondary">
 					Showing the first 100 recorded events.
 				</Text>
 			) : null}
-			<Collection aria-label="Execution events">
+			<Collection aria-label="Run events">
 				{(events ?? []).map((event) => (
 					<EvidenceRow
 						key={event.id}
-						title={sentenceCase(event.kind.replaceAll(".", " "))}
+						title={runEventLabel(event.kind)}
 						detail={absoluteTime(event.createdAt)}
 					/>
 				))}
@@ -973,11 +978,7 @@ export function HomeExecutionDetailView({
 	return (
 		<HomeExecutionFrame
 			run={run}
-			title={
-				selectedTedi
-					? `Delegation to ${selectedTedi}`
-					: executionTitle(branchId)
-			}
+			title={selectedTedi ? `Run by ${selectedTedi}` : executionTitle(branchId)}
 			tabs={
 				<KumoTabs
 					aria-label="Run sections"
@@ -1111,7 +1112,7 @@ export function HomeExecutionDetailPage({
 					isPending={runQuery.isPending}
 					error={
 						<DetailUnavailable
-							resource="Home execution"
+							resource="Home run"
 							error={runQuery.error}
 							onRetry={() => runQuery.refetch()}
 							retrying={runQuery.isFetching}
@@ -1123,7 +1124,7 @@ export function HomeExecutionDetailPage({
 		if (!traceQuery.data) {
 			return (
 				<HomeExecutionFrame run={run} title={executionTitle(branchId)}>
-					<PageSection aria-label="Saved execution">
+					<PageSection aria-label="Saved run">
 						<ChatMarkdown
 							content={
 								safeText(asRecord(run.metadata)?.childRunPreview) ??
@@ -1134,7 +1135,7 @@ export function HomeExecutionDetailPage({
 					</PageSection>
 					{traceQuery.isError ? (
 						<DetailUnavailable
-							resource="Execution trace"
+							resource="Activity record"
 							error={traceQuery.error}
 							onRetry={() => traceQuery.refetch()}
 							retrying={traceQuery.isFetching}
@@ -1142,7 +1143,7 @@ export function HomeExecutionDetailPage({
 					) : (
 						<div
 							aria-busy="true"
-							aria-label="Loading execution trace"
+							aria-label="Loading activity record"
 							className="grid gap-2"
 						>
 							<Skeleton className="h-5 w-48" />
@@ -1161,7 +1162,7 @@ export function HomeExecutionDetailPage({
 		return (
 			<Page width="lg">
 				{runQuery.data ? (
-					<PageSection aria-label="Saved execution">
+					<PageSection aria-label="Saved run">
 						<Text as="h2" weight="medium">
 							{executionTitle(branchId)}
 						</Text>
@@ -1173,8 +1174,8 @@ export function HomeExecutionDetailPage({
 								) ??
 								runQuery.data.run.progress?.detail ??
 								(traceQuery.isError
-									? "The saved run is available. Its execution trace could not be loaded."
-									: "The saved run is available. Its execution trace is still loading.")
+									? "The saved run is available. Its activity record could not be loaded."
+									: "The saved run is available. Its activity record is still loading.")
 							}
 						/>
 						<Link
@@ -1185,12 +1186,12 @@ export function HomeExecutionDetailPage({
 					</PageSection>
 				) : null}
 				{runQuery.data && traceQuery.isPending ? (
-					<LoadingArea className="h-20" label="Loading execution trace" />
+					<LoadingArea className="h-20" label="Loading activity record" />
 				) : null}
 				{runQuery.isError ? (
 					<div className="grid gap-2">
 						<DetailUnavailable
-							resource="Home execution"
+							resource="Home run"
 							error={runQuery.error}
 							onRetry={() => runQuery.refetch()}
 							retrying={runQuery.isFetching}
@@ -1200,14 +1201,14 @@ export function HomeExecutionDetailPage({
 							disabled={runQuery.isFetching}
 							onClick={() => void runQuery.refetch()}
 						>
-							Retry Home execution
+							Retry loading the Home run
 						</Button>
 					</div>
 				) : null}
 				{traceQuery.isError ? (
 					<div className="grid gap-2">
 						<DetailUnavailable
-							resource="Execution trace"
+							resource="Activity record"
 							error={traceQuery.error}
 							onRetry={() => traceQuery.refetch()}
 							retrying={traceQuery.isFetching}
@@ -1217,7 +1218,7 @@ export function HomeExecutionDetailPage({
 							disabled={traceQuery.isFetching}
 							onClick={() => void traceQuery.refetch()}
 						>
-							Retry execution trace
+							Retry loading activity
 						</Button>
 					</div>
 				) : null}
@@ -1227,7 +1228,7 @@ export function HomeExecutionDetailPage({
 	if (runQuery.isPending || traceQuery.isPending) {
 		return (
 			<Page width="lg">
-				<LoadingArea className="h-64" label="Loading Home execution" />
+				<LoadingArea className="h-64" label="Loading Home run" />
 			</Page>
 		);
 	}

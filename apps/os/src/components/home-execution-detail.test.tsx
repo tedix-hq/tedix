@@ -182,9 +182,69 @@ it("shows the delegated run's settled cost instead of the kernel's routing cost"
 	await flush();
 	const summary = host.querySelector('[aria-label="Response summary"]');
 	expect(summary?.textContent).toContain(
-		"4% of this month's credits, settled for the delegated run",
+		"4% of this month's credits, charged for the agent run",
 	);
 	expect(summary?.textContent).not.toContain("Home only");
+});
+
+it("uses plain words in the Home run heading, missing agent run message and event list", async () => {
+	const props = detailProps();
+	act(() =>
+		root.render(
+			<HomeExecutionDetailView
+				{...props}
+				embedded={false}
+				branchId="unknown"
+				run={{
+					...props.run,
+					metadata: {
+						kernelRoute: {
+							routeKind: "answer_in_home",
+							rationale:
+								"Home could answer directly. [kernel guard: removed an undispatched delegation promise]",
+						},
+					},
+				}}
+				trace={{
+					...props.trace,
+					complete: false,
+					gaps: ["branch_limit_exceeded"],
+				}}
+				events={[
+					{
+						id: "authority-check",
+						kind: "delegation.authority.evaluated",
+						createdAt: props.run.createdAt,
+					},
+				]}
+			/>,
+		),
+	);
+	await flush();
+
+	const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+
+	expect(host.querySelector("h1")?.textContent).toBe("Agent run");
+	expect(host.textContent).toContain("Home cost");
+	expect(host.textContent).toContain("Home could answer directly.");
+	expect(host.textContent).not.toMatch(
+		/\b(kernel|delegated|delegations?|execution)\b/i,
+	);
+
+	act(() => tabs.find((tab) => tab.textContent === "How it ran")?.click());
+	expect(host.textContent).toContain("Agent run not found");
+	expect(host.textContent).toContain(
+		"Some work handed to other agents is missing here.",
+	);
+	expect(host.textContent).not.toMatch(
+		/\b(kernel|delegated|delegations?|execution)\b/i,
+	);
+
+	act(() => tabs.find((tab) => tab.textContent === "Events (1)")?.click());
+	expect(host.textContent).toContain("Checked what the agent can do");
+	expect(host.textContent).not.toMatch(
+		/\b(kernel|delegated|delegations?|execution)\b/i,
+	);
 });
 
 it("shows the recorded model's display name, note and hover ID", async () => {
