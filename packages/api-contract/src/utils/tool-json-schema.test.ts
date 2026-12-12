@@ -1,6 +1,21 @@
 import * as z from "zod";
 import { describe, expect, it } from "vite-plus/test";
-import { zodToStructuredOutputJsonSchema } from "./tool-json-schema";
+import { WorkAttemptCliProjectionInputSchema } from "../schemas/work-items";
+import {
+	zodToStructuredOutputJsonSchema,
+	zodToToolInputJsonSchema,
+} from "./tool-json-schema";
+
+it("publishes the distinct limits for single and batched Attempt reads", () => {
+	const input = z.fromJSONSchema(
+		zodToToolInputJsonSchema(WorkAttemptCliProjectionInputSchema),
+	);
+	const id = "00000000-0000-4000-8000-000000000022";
+	expect(input.safeParse({ id, limit: 3 }).success).toBe(true);
+	expect(input.safeParse({ workItemIds: [id] }).success).toBe(true);
+	expect(input.safeParse({ workItemIds: [id], limit: 3 }).success).toBe(false);
+	expect(input.safeParse({ id, workItemIds: [id] }).success).toBe(false);
+});
 
 describe("zodToStructuredOutputJsonSchema", () => {
 	it("wraps root arrays in the ToolHandler structuredContent envelope", () => {

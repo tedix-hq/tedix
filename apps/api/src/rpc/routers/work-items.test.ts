@@ -1183,10 +1183,8 @@ describe("bounded CLI projections", () => {
 		expect(local.data.map((row) => row.id)).toEqual([localId]);
 		expect(local.pagination).toMatchObject({ total: 1, hasMore: false });
 
-		const cloud = await c.listCliProjection({
-			view: "board",
-			executor: "tedi",
-		});
+		const cloud = await c.listCliProjection({ executor: "tedi" });
+		expect(cloud.view).toBe("board");
 		expect(cloud.data.map((row) => row.id)).toEqual([cloudId]);
 
 		const resolved = await c.listCliProjection({

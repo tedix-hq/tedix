@@ -2986,7 +2986,7 @@ export const WorkCliResolveRowSchema = WorkCliBoardRowSchema.omit({
 	readiness: true,
 });
 export const ListWorkCliProjectionInputSchema = z.strictObject({
-	view: z.enum(["board", "resolve"]),
+	view: z.enum(["board", "resolve"]).default("board"),
 	disposition: WorkItemDispositionSchema.optional(),
 	workKind: WorkItemKindSchema.optional(),
 	projectId: z.uuid().optional(),
@@ -3119,15 +3119,13 @@ export const WorkCliLedgerInputSchema = z.strictObject({
 	limit: z.number().int().min(1).max(100).default(50),
 });
 export const CLI_ATTEMPT_BATCH_SIZE = 10;
-export const WorkAttemptCliProjectionInputSchema =
-	WorkCliLedgerInputSchema.partial({ id: true }).extend({
-		workItemIds: z
-			.array(z.uuid())
-			.min(1)
-			.max(CLI_ATTEMPT_BATCH_SIZE)
-			.optional(),
-		limit: z.number().int().min(1).max(100).optional(),
-	});
+export const WorkAttemptCliProjectionInputSchema = z.union([
+	WorkCliLedgerInputSchema,
+	z.strictObject({
+		workItemIds: z.array(z.uuid()).min(1).max(CLI_ATTEMPT_BATCH_SIZE),
+		limit: z.number().int().min(1).max(2).default(2),
+	}),
+]);
 export const ListWorkAttemptCliProjectionResultSchema = z.strictObject({
 	data: z.array(WorkAttemptCliRowSchema).max(100),
 	nextCursor: WorkFactoryProjectionCursorSchema.strict().nullable(),

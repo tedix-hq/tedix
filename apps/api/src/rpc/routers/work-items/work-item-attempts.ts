@@ -715,17 +715,12 @@ export const listAttemptsProcedure = factoryOs.listAttempts.handler(
 export const listAttemptCliProjectionProcedure =
 	cliLedgerOs.listAttemptCliProjection.handler(async ({ input, context }) => {
 		const resolver = createCommitResolver(context.db);
-		if (input.workItemIds) {
-			if (input.id || input.cursor || (input.limit ?? 2) > 2)
-				throw createError(
-					ErrorCodes.BAD_REQUEST,
-					"Batch Attempt reads accept only Work Item IDs and a limit of at most 2 per item",
-				);
+		if ("workItemIds" in input) {
 			const pages = await listWorkItemAttemptPages(
 				context.db,
 				requireOrgId(context),
 				input.workItemIds,
-				input.limit ?? 2,
+				input.limit,
 			);
 			return {
 				data: [],
@@ -749,8 +744,6 @@ export const listAttemptCliProjectionProcedure =
 				),
 			};
 		}
-		if (!input.id)
-			throw createError(ErrorCodes.BAD_REQUEST, "A Work Item ID is required");
 		const w = await assertWorkItemAccess(context, input.id);
 		const p = await listWorkItemAttempts(context.db, {
 			orgId: w.orgId,
