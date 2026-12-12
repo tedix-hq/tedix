@@ -22,7 +22,8 @@ import { PLATFORM_OPERATOR_TOOL_DEFINITIONS } from "./platform-operator-tools";
 import { createNativeDescriptorLookup } from "./registration/bootstrap";
 import { enforceNativeToolScopeGate } from "./tool-registration-policy";
 
-import { buildCatalogProvider, catalogToolCallables } from "./codemode-catalog";
+import { catalogToolCallables } from "./codemode-catalog-authorization";
+import { buildCatalogProvider } from "./codemode-catalog-provider";
 import { withRetiredToolAliases } from "./retired-tool-aliases";
 import { buildConnectPlatformGroup } from "./codemode-execution";
 import type { AppTool, ServerContext } from "./server-context";

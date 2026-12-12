@@ -1,6 +1,6 @@
 import { selectResponseFields } from "./field-selection";
 import { describe, expect, it } from "vite-plus/test";
-import { buildCatalogProvider } from "./codemode-catalog";
+import { buildCatalogProvider } from "./codemode-catalog-provider";
 import {
 	codeModeResultOwner,
 	createCodeModeResultStore,

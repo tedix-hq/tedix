@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { resolveProvider } from "@cloudflare/codemode";
 import { copyCatalogTool } from "./catalog-projection";
-import { buildCatalogProvider } from "./codemode-catalog";
+import { buildCatalogProvider } from "./codemode-catalog-provider";
 import type { AppTool, ServerContext } from "./server-context";
 import type { CatalogToolEntry } from "./codemode-catalog-entries";
 import * as scopeAuthorization from "./codemode-auth";

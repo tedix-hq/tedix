@@ -67,10 +67,8 @@ import {
 } from "./codemode-flow";
 import { registerFlowWatchTask } from "./flow-watch-task";
 import { UI_NAMESPACE, buildUiProvider } from "./codemode-ui";
-import {
-	catalogToolCallables,
-	resolveLazyCatalogProvider,
-} from "./codemode-catalog";
+import { resolveLazyCatalogProvider } from "./codemode-catalog";
+import { catalogToolCallables } from "./codemode-catalog-authorization";
 import {
 	CONNECT_PLATFORM_NAMESPACE,
 	connectPlatformMounts,
