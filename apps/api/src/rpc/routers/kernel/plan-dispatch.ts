@@ -1,7 +1,41 @@
 import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";
 import type { KernelContext } from "./context-assembly";
-import { MAX_PLAN_OWNERS_DEFAULT, pruneDependencyCycles } from "./plan-planner";
 import type { KernelRouteDecision } from "./route-schema";
+
+const MAX_PLAN_OWNERS_DEFAULT = 16;
+type PlanDependencyEdge = NonNullable<
+	KernelRouteDecision["plan"]
+>["dependencies"][number];
+
+/** Drop only DFS back edges, preserving proposal order for the remaining blockers. */
+function pruneDependencyCycles(
+	edges: PlanDependencyEdge[],
+): PlanDependencyEdge[] {
+	const outgoing = new Map<string, PlanDependencyEdge[]>();
+	const owners = new Set<string>();
+	for (const edge of edges) {
+		owners.add(edge.fromOwner);
+		owners.add(edge.toOwner);
+		const list = outgoing.get(edge.fromOwner);
+		if (list) list.push(edge);
+		else outgoing.set(edge.fromOwner, [edge]);
+	}
+	const active = new Set<string>();
+	const visited = new Set<string>();
+	const dropped = new Set<PlanDependencyEdge>();
+	function visit(owner: string) {
+		if (visited.has(owner)) return;
+		visited.add(owner);
+		active.add(owner);
+		for (const edge of outgoing.get(owner) ?? []) {
+			if (active.has(edge.toOwner)) dropped.add(edge);
+			else visit(edge.toOwner);
+		}
+		active.delete(owner);
+	}
+	for (const owner of owners) visit(owner);
+	return edges.filter((edge) => !dropped.has(edge));
+}
 
 export function buildModelHomePlan(input: {
 	route: KernelRouteDecision;
@@ -51,7 +85,7 @@ export function buildModelHomePlan(input: {
 		});
 	}
 
-	const edges = new Map<string, (typeof proposal.dependencies)[number]>();
+	const edges = new Map<string, PlanDependencyEdge>();
 	for (const edge of proposal.dependencies) {
 		if (
 			edge.fromOwner !== edge.toOwner &&
