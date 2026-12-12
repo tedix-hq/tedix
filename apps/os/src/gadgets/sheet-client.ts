@@ -1,8 +1,4 @@
-import type { AppRuntimeFormatters } from "@/lib/app-runtime-formatting";
-import type { AppRuntimeFocus } from "../lib/app-runtime-protocol";
 import type {
-	OsOutputContent,
-	OsWorkbook,
 	OsWorkbookCellFormat,
 	OsWorkbookChart,
 	OsWorkbookPivot,
@@ -13,15 +9,10 @@ import {
 	cellLabel,
 	clampCoordinate,
 	columnLabel,
-	copyBounds,
-	detectFilterRange,
-	filterChoices,
 	filterColumns,
-	functionGroups,
 	filteredRows,
 	isErrorValue,
 	jumpToDataEdge,
-	parseClipboardTable,
 	parseRangeLabel,
 	rangeLabel,
 	selectedBounds,
@@ -32,49 +23,18 @@ import {
 } from "../lib/sheet-grid";
 import {
 	autoSum,
-	deleteColumns,
-	deleteRows,
-	deleteSheet,
-	duplicateSheet,
 	dragFill,
 	fillRange,
-	sortFilter,
-	freezePanes,
 	insertColumns,
 	insertRows,
-	moveSheet,
-	offsetFormula,
-	renameSheet,
 	resizeColumn,
 	sortRange,
 } from "../lib/workbook-structure";
-import {
-	mergeOutputContent,
-	type OutputMergePreference,
-} from "@tedix/api-contract/utils/output-merge";
 import { iconButton } from "./editor-icons";
-import {
-	FUNCTION_HELP,
-	callAt,
-	signatureArguments,
-	cycleReference,
-	functionSuggestions,
-	referenceSlot,
-} from "../lib/formula-assist";
-import { lastingSaveFailure } from "../lib/save-failure";
 import {
 	EDITOR_SAVE_STATUS,
 	EDITOR_SAVE_STATUS_CSS,
-	showEditorSaveStatus,
 } from "./editor-save-status";
-import { createOutputSync } from "../lib/output-sync";
-import {
-	createLandedChanges,
-	savedByAgent,
-	watchForInput,
-	LANDED_SHOWN_MS,
-	LANDED_UNDO_MS,
-} from "../lib/landed-changes";
 import {
 	OS_SHEET_MAX_COLUMNS,
 	OS_SHEET_MAX_ROWS,
@@ -88,17 +48,49 @@ import {
 	osWorkbookPivotFields,
 	workbookRangeText,
 } from "@tedix/api-contract/utils/os-workbook-pivot";
+import { createSheetFormulaEditor } from "./sheet-formula-editor";
+import { createSheetFilters } from "./sheet-filters";
+import { createSheetMenus } from "./sheet-menus";
+import { createSheetFind } from "./sheet-find";
+import {
+	createSheetSync,
+	type Content,
+	type Saved,
+	type SheetClientBridge,
+} from "./sheet-sync";
 
-type Content = Extract<OsOutputContent, { kind: "sheet" }>;
-type Saved = {
-	output: { id: string; title: string; workspaceId: string; kind: string };
-	revision: { revision: number; content: Content };
-};
-type RetainedDraft = { revision: number; content: Content };
-export interface SheetClientBridge {
-	format: AppRuntimeFormatters;
-	call<T = unknown>(method: string, args?: unknown): Promise<T>;
-	reportFocus?(focus: AppRuntimeFocus | null): void;
+export interface SheetState {
+	loaded: Saved | undefined;
+	draft: Content | undefined;
+	visitor: boolean;
+	busy: boolean;
+	dirty: boolean;
+	available: boolean;
+	destroyed: boolean;
+	selection: Selection;
+	editing: HTMLInputElement | undefined;
+	tabBounds: Bounds | undefined;
+	formulaDirty: boolean;
+	copied:
+		| { data: CopiedCells; row: number; column: number; cut?: boolean }
+		| undefined;
+	lit: Map<string, Set<string>>;
+	offering: boolean;
+	tabsShown: string;
+	headCells: HTMLTableCellElement[];
+	slots: Map<number, number>;
+	hiddenRows: Set<number>;
+	picking:
+		| {
+				input: HTMLInputElement;
+				start: number;
+				anchor: { row: number; column: number };
+				end: number;
+		  }
+		| undefined;
+	closeMenu: (() => void) | undefined;
+	findHits: Set<string>;
+	findCurrent: string;
 }
 
 /** Grid metrics in CSS pixels. */
@@ -106,21 +98,11 @@ const ROW = 24,
 	HEAD = 22,
 	INDEX = 40,
 	COLUMN = 100;
-/** Autosave waits for a pause in editing, but never longer than the cap. */
 /** Sheets wider than this draw only the columns near the viewport. */
 const COLUMN_WINDOW_MIN = 64,
 	COLUMN_WINDOW_MARGIN = 12;
 const MAX_ROWS = OS_SHEET_MAX_ROWS,
 	MAX_COLUMNS = OS_SHEET_MAX_COLUMNS;
-// A save sends only the changed cells, so it follows a short pause in editing
-// and never waits long while someone keeps editing. A failed save that may
-// pass is tried again quickly at first, then less and less often.
-const SAVE_PAUSE = 220,
-	SAVE_CAP = 1200,
-	RETRY_FIRST = 40,
-	RETRY_CAP = 10000,
-	RETAIN_PAUSE = 400,
-	NOTE_TIME = 6000;
 
 /** Icons only the Sheet toolbar uses, drawn like the shared editor icons. */
 const ICONS = {
@@ -208,51 +190,9 @@ const css = [
 	`@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}`,
 ].join("");
 
-/** Most values one column's filter can choose. */
-const MAX_FILTER_CHOICES = 500;
 /** Narrowest and widest a column can be fitted to its contents. */
 const FIT_MIN = 36;
 const FIT_MAX = 640;
-/** How long an agent's change marks a tab out of view. */
-const TOUCH_MS = 1500;
-/** Undo steps kept per editor. */
-const UNDO_DEPTH = 200;
-/** How long this tab remembers cells it saved, to say when someone replaces them. */
-const RACE_WINDOW_MS = 3000;
-/** A save touching more cells than this (a paste) is not followed cell by cell. */
-const RACE_NOTICE_CELLS = 100;
-
-const SHORTCUTS: [string, string][] = [
-	["Arrows", "Move; hold Shift to select a range"],
-	["Ctrl/⌘ Arrows", "Jump to the edge of the data"],
-	["Enter or F2", "Edit the cell; Escape cancels"],
-	["Tab, Enter", "Move on, staying inside a selected range"],
-	["Ctrl/⌘ C, X, V", "Copy, cut and paste"],
-	["Ctrl/⌘ Z, Shift Z", "Undo and redo"],
-	["Ctrl/⌘ B, I, U", "Bold, italic and underline"],
-	["Ctrl/⌘ D, R", "Fill down and fill right"],
-	["Drag the corner square", "Fill the selection down or right"],
-	["Ctrl/⌘ F", "Find in the sheet; Enter for the next match"],
-	[
-		"While writing a formula",
-		"Pick a function with ↑ ↓ and Enter; click or drag over cells to add them",
-	],
-	["Ctrl/⌘ Shift L", "Lock a reference: A1 → $A$1 → A$1 → $A1"],
-	["Double-click a column edge", "Fit the column to its contents"],
-	["Delete", "Clear the selected cells"],
-	["Ctrl/⌘ S", "Save now (changes also save on their own)"],
-	["Right-click", "More actions for cells, headings and tabs"],
-];
-
-type MenuItem =
-	| "-"
-	| {
-			label: string;
-			action: string;
-			run: () => void;
-			disabled?: boolean;
-			danger?: boolean;
-	  };
 
 export async function mountSheetClient(
 	root: HTMLElement,
@@ -314,256 +254,56 @@ export async function mountSheetClient(
 		alignToggles = [
 			...root.querySelectorAll<HTMLButtonElement>("[data-align]"),
 		];
-	let loaded: Saved | undefined,
-		draft: Content | undefined,
-		canEdit = false,
+	const state: SheetState = {
+		loaded: undefined,
+		draft: undefined,
 		// Invited through a link to edit: that page cannot build an Excel file.
-		visitor = false,
+		visitor: false,
 		// Only the first load and an explicit reload block the grid.
-		busy = false,
-		dirty = false,
-		slot = "",
-		// Counts every change to the unsaved sheet, so late answers can be dropped.
-		generation = 0,
-		pendingRevision = 0,
-		basis = 0,
-		available = false,
-		destroyed = false,
-		workspaceId = "",
-		// A newer saved version that overlaps the unsaved changes, awaiting a choice.
-		choice = 0;
-	let selection: Selection = {
+		busy: false,
+		dirty: false,
+		available: false,
+		destroyed: false,
+		selection: {
 			anchor: { row: 0, column: 0 },
 			focus: { row: 0, column: 0 },
 		},
-		dragging = false,
-		editing: HTMLInputElement | undefined;
-	let tabBounds: Bounds | undefined,
-		formulaDirty = false,
-		viewRows = 30,
-		viewColumns = 8;
-	let copied:
-		| { data: CopiedCells; row: number; column: number; cut?: boolean }
-		| undefined;
-	/**
-	 * Undo and redo steps. Each remembers how many changes from others had
-	 * arrived when it was taken, so stepping back replays those changes on top
-	 * and never reverts someone else's work.
-	 */
-	/**
-	 * An undo or redo step: the cells an edit changed, as they were, so
-	 * stepping back writes exactly those cells and nothing someone else did.
-	 * An edit that changed the sheet's shape keeps the whole earlier copy.
-	 */
-	type CellRecord = {
-		sheet: string;
-		row: number;
-		column: number;
-		cell: OsWorkbookSheet["rows"][number][number] | undefined;
+		editing: undefined,
+		tabBounds: undefined,
+		formulaDirty: false,
+		copied: undefined,
+		lit: new Map<string, Set<string>>(),
+		offering: false,
+		tabsShown: "",
+		// Indexed by column; a column outside the drawn window has no entry.
+		headCells: [],
+		slots: new Map<number, number>(),
+		hiddenRows: new Set<number>(),
+		picking: undefined,
+		closeMenu: undefined,
+		// Cells on the sheet in view that match, and the current one, for their tint.
+		findHits: new Set<string>(),
+		findCurrent: "",
 	};
-	type Step = { content?: Content; seen: number; cells?: CellRecord[] };
-	const undo: Step[] = [],
-		redo: Step[] = [];
-	// Others' changes since the oldest step, in order: the sheet before and after.
-	let arrived: Array<{ before: Content; after: Content }> = [],
-		arrivedFrom = 0;
 
-	let retainedConflict: RetainedDraft | undefined,
-		// Looking at changes from an earlier visit that were never saved.
-		reviewing = false;
-	let draftQueue: Promise<unknown> = Promise.resolve(),
-		draftWriteVersion = 0;
-	const pendingDraftWrites = new Set<Promise<unknown>>();
-	let calcTimer: ReturnType<typeof setTimeout> | undefined,
-		retainTimer: ReturnType<typeof setTimeout> | undefined,
-		saveTimer: ReturnType<typeof setTimeout> | undefined,
-		statusTimer: ReturnType<typeof setTimeout> | undefined;
-	// What someone else changed while the sheet was open here: the cells to
-	// light up, by tab, the one to bring into view, and whether undoing an
-	// agent's change is on offer.
-	const landed = createLandedChanges<Content>(),
-		input = watchForInput(window);
-	let lit = new Map<string, Set<string>>(),
-		shown: { row: number; column: number } | undefined,
-		litTimer: typeof statusTimer,
-		offerTimer: typeof statusTimer,
-		offering = false;
-	/** Bring the first changed cell into view, once the grid shows the change. */
-	const showLanded = () => {
-		if (shown) reveal(shown);
-		shown = undefined;
-	};
-	let saving: Promise<void> | undefined,
-		saveQueued = false,
-		saveDeadline = 0,
-		retryDelay = 0,
-		retryAt = 0,
-		saveError = "",
-		// Why the last save cannot succeed as it is; empty while saving may recover.
-		lasting = "",
-		fatal = "",
-		flash = false,
-		merging = false,
-		refreshing = false,
-		// A short message is on screen; a quiet save must not wipe it early.
-		noting = false,
-		// What to keep for the next visit when the editor closes mid-save.
-		closing: { content: Content; raw: boolean; version: number } | undefined;
+	let dragging = false;
+	let viewRows = 30;
+	let viewColumns = 8;
 
-	const call = <T = Saved>(method: string, input: unknown = {}) =>
-		bridge.call<T>("app.call", { method, args: [input] });
-	// The host reads the bound Output directly; the app server is the fallback
-	// for hosts that cannot (share links, older hosts).
-	const readSheet = () =>
-		bridge
-			.call<Saved>("outputs.readRevision", { slot })
-			.catch(() => call("readSheet"));
-	// Saves send only what changed and catching up fetches only what changed.
-	// The slot is known once the host has answered, hence the late start.
-	let sync: ReturnType<typeof createOutputSync<Content, Saved>>;
-	const readLatest = () => sync.latest(readSheet);
-	/** The saved sheet at `revision`, or undefined when it is no longer stored. */
-	const olderSheet = (revision: number) =>
-		bridge
-			.call<Saved>("outputs.readRevision", { slot, revision })
-			.then((value) =>
-				value?.revision?.revision === revision &&
-				value.revision.content?.kind === "sheet"
-					? value.revision.content
-					: undefined,
-			)
-			.catch(() => undefined);
-	const evaluate = (content: Content) =>
-		bridge.call<Content>("sheet.evaluate", { content });
 	const sheet = () =>
-		draft!.workbook!.sheets.find(
-			(s) => s.id === draft!.workbook!.activeSheetId,
-		) ?? draft!.workbook!.sheets[0]!;
-	const bounds = () => tabBounds ?? selectedBounds(selection);
+		state.draft!.workbook!.sheets.find(
+			(s) => s.id === state.draft!.workbook!.activeSheetId,
+		) ?? state.draft!.workbook!.sheets[0]!;
+	const bounds = () => state.tabBounds ?? selectedBounds(state.selection);
 	const dimensions = () => ({
 		rows: Math.max(viewRows, sheet().rows.length),
 		columns: Math.max(viewColumns, sheet().columns.length),
 	});
-	const text = (error: unknown) =>
-		error instanceof Error ? error.message : String(error);
 	const frame = (run: () => void) =>
 		typeof requestAnimationFrame === "function"
 			? requestAnimationFrame(run)
 			: setTimeout(run, 16);
-	const activeIsPivot = () => {
-		const workbook = draft?.workbook;
-		return !!workbook?.sheets.find((item) => item.id === workbook.activeSheetId)
-			?.pivot;
-	};
-	const canSave = () =>
-		canEdit && available && !busy && !destroyed && !retainedConflict && !!draft;
-	const editable = () => canSave() && !activeIsPivot();
-	const unsaved = () => dirty || formulaDirty || !!editing;
 
-	// ---- Status -------------------------------------------------------------
-
-	function markSave() {
-		showEditorSaveStatus(saveStatus, {
-			active: available && canEdit && !busy,
-			dirty,
-			saving: !!saving,
-			error: saveError,
-		});
-	}
-
-	function setStatus(state: string, value = "", detail = "") {
-		clearTimeout(statusTimer);
-		noting = false;
-		status.dataset.state = state;
-		status.dataset.error = String(state === "error");
-		statusText.textContent = value;
-		status.title = detail;
-	}
-	/** Show whatever is true right now; nothing at all when everything is fine. */
-	function restStatus() {
-		markSave();
-		if (fatal) setStatus("error", fatal);
-		else if (saveError)
-			setStatus(
-				"error",
-				lasting
-					? "Not saved. " + lasting
-					: !navigator.onLine
-						? "Your changes will save when you are back online."
-						: "Couldn't save. Trying again…",
-				saveError,
-			);
-		else if (busy) setStatus("loading", "Loading…");
-		else if (available && !canEdit) setStatus("readonly", "View only");
-		else if (available && activeIsPivot())
-			setStatus("readonly", "Pivot table. Edit source data to refresh it.");
-		else setStatus("idle");
-	}
-	/** A short message about what just happened; it clears on its own. */
-	function note(value: string, error = false, time = NOTE_TIME) {
-		setStatus(error ? "error" : "note", value);
-		noting = true;
-		statusTimer = setTimeout(restStatus, time);
-	}
-	function banner(value = "", actions: [string, string, () => void][] = []) {
-		updates.replaceChildren();
-		if (!value) return;
-		const label = document.createElement("span");
-		label.textContent = value;
-		updates.append(label);
-		actions.forEach(([name, key, run], index) => {
-			const button = document.createElement("button");
-			button.type = "button";
-			button.textContent = name;
-			button.dataset.choice = key;
-			if (index === 0) button.className = "primary";
-			button.onclick = run;
-			updates.append(button);
-		});
-	}
-
-	function historyButtons() {
-		q<HTMLButtonElement>("#undo").disabled = !editable() || !undo.length;
-		q<HTMLButtonElement>("#redo").disabled = !editable() || !redo.length;
-	}
-	function controls() {
-		markSave();
-		const on = editable();
-		formula.disabled = !on;
-		for (const node of toolControls) node.disabled = !on;
-		historyButtons();
-		tabs.disabled = busy || !available;
-		q<HTMLButtonElement>("#download").disabled = busy || !available;
-		grid.hidden = !available;
-		table.setAttribute("aria-readonly", String(!on));
-	}
-
-	// ---- Draft kept by the host as a safety net -------------------------------
-
-	const draftArgs = () => ({ slot, outputId: loaded!.output.id });
-	function draftOperation<T = unknown>(method: string, args: unknown) {
-		if (method === "app.draft.write") {
-			draftWriteVersion++;
-			const result = bridge.call<T>(method, args);
-			pendingDraftWrites.add(result);
-			void result
-				.finally(() => pendingDraftWrites.delete(result))
-				.catch(() => undefined);
-			return result;
-		}
-		const version = draftWriteVersion;
-		const result = draftQueue.then(async () => {
-			await Promise.allSettled([...pendingDraftWrites]);
-			if (method === "app.draft.clear" && version !== draftWriteVersion)
-				return null;
-			const result = await bridge.call<T>(method, args);
-			if (method === "app.draft.clear" && version !== draftWriteVersion)
-				void retainDraft();
-			return result;
-		});
-		draftQueue = result.catch(() => undefined);
-		return result;
-	}
 	const blankColumn = (index: number) => ({
 		id: "column-" + crypto.randomUUID(),
 		label: columnLabel(index),
@@ -577,208 +317,9 @@ export async function mountSheetClient(
 		for (const line of target.rows)
 			while (line.length < target.columns.length) line.push(null);
 	}
-	/** The unsaved sheet including text still being typed into a cell. */
-	function snapshotDraft() {
-		const content = structuredClone(draft!);
-		const input = editing?.value ?? (formulaDirty ? formula.value : undefined);
-		if (input !== undefined) {
-			const current = content.workbook!.sheets.find(
-				(item) => item.id === content.workbook!.activeSheetId,
-			)!;
-			const { row, column } = selection.focus;
-			pad(current, row, column);
-			const previous = current.rows[row]![column];
-			current.rows[row]![column] = { ...previous, input, value: null };
-			content.columns = current.columns.map((item) => item.label);
-			content.rows = current.rows.map((line) =>
-				current.columns.map((_, index) => line[index]?.value ?? null),
-			);
-		}
-		return content;
-	}
-	async function retainDraft() {
-		clearTimeout(retainTimer);
-		retainTimer = undefined;
-		if (
-			!loaded ||
-			!draft ||
-			!available ||
-			!canEdit ||
-			busy ||
-			destroyed ||
-			retainedConflict ||
-			!unsaved()
-		)
-			return;
-		try {
-			await draftOperation("app.draft.write", {
-				...draftArgs(),
-				revision: basis,
-				content: snapshotDraft(),
-			});
-		} catch {
-			// Autosave is the main path; a missed safety copy needs no alarm.
-		}
-	}
-	function retainSoon() {
-		if (retainTimer) return;
-		retainTimer = setTimeout(() => void retainDraft(), RETAIN_PAUSE);
-	}
-	function syncRetainedDraft() {
-		if (!available || !loaded || !canEdit || retainedConflict) return;
-		if (unsaved()) void retainDraft();
-		else {
-			clearTimeout(retainTimer);
-			retainTimer = undefined;
-			void draftOperation("app.draft.clear", draftArgs()).catch(
-				() => undefined,
-			);
-		}
-	}
-
-	function parse(value: Saved) {
-		if (
-			value?.output?.workspaceId !== workspaceId ||
-			value.output.kind !== "sheet" ||
-			!value.output.id ||
-			!Number.isInteger(value.revision?.revision) ||
-			value.revision.revision < 1 ||
-			value.revision.content?.kind !== "sheet"
-		)
-			throw new Error("The sheet response does not match this workspace");
-		return value;
-	}
-	/** True when the host says this person may no longer open the sheet. */
-	const denied = (error: unknown) =>
-		/denied|forbidden|not_permitted|slot_unbound|access unavailable|binding changed|does not match/i.test(
-			text(error),
-		);
-	/**
-	 * After a failed call, find out whether the sheet can still be opened. Only
-	 * a clear refusal locks the editor; a dropped connection keeps the work.
-	 */
-	async function verifyAccess() {
-		try {
-			const current = parse(await readLatest());
-			if (current.output.id !== loaded?.output.id)
-				throw new Error("The sheet binding changed");
-			pendingRevision = Math.max(pendingRevision, current.revision.revision);
-			return true;
-		} catch (error) {
-			if (destroyed) return false;
-			if (!denied(error)) return true;
-			await unavailable(error);
-			return false;
-		}
-	}
-
-	async function unavailable(error: unknown) {
-		generation++;
-		available = false;
-		for (const timer of [calcTimer, retainTimer, saveTimer])
-			clearTimeout(timer);
-		retainTimer = undefined;
-		const args = loaded ? draftArgs() : undefined;
-		closeMenu?.();
-		editing = undefined;
-		formulaDirty = false;
-		dirty = false;
-		reviewing = false;
-		draft = undefined;
-		loaded = undefined;
-		retainedConflict = undefined;
-		copied = undefined;
-		saveError = "";
-		undo.length = redo.length = 0;
-		arrived = [];
-		resetGrid();
-		tabs.replaceChildren();
-		tabButtons.replaceChildren();
-		tabsShown = "";
-		formula.value = "";
-		namebox.value = "";
-		q("h1").textContent = "Sheet";
-		statsBox.textContent = "";
-		banner();
-		q(".command").hidden = true;
-		fatal =
-			error instanceof Error ? error.message : "This sheet can't be opened";
-		restStatus();
-		controls();
-		if (args && canEdit)
-			await draftOperation("app.draft.clear", args).catch(() => undefined);
-	}
 
 	// ---- Editing the unsaved sheet --------------------------------------------
 
-	function mark() {
-		// The person's own edit is now the newest change.
-		landed.clear();
-		if (offering) {
-			offering = false;
-			banner();
-		}
-		generation++;
-		dirty = true;
-		markSave();
-		retainSoon();
-		scheduleSave();
-	}
-	const ensure = (row: number, column: number) => pad(sheet(), row, column);
-	function edit(change: () => void) {
-		if (!editable()) return;
-		commitCell();
-		commitFormula();
-		const before = step();
-		change();
-		before.cells = changedCells(before.content!, draft!);
-		// A cell step needs only its cells, not the whole earlier copy.
-		if (before.cells) delete before.content;
-		undo.push(before);
-		if (undo.length > UNDO_DEPTH) undo.shift();
-		redo.length = 0;
-		mark();
-		syncGrid();
-		scheduleCalculation();
-		if (pendingRevision > basis) external();
-	}
-	function rangeWorkbook(change: (workbook: OsWorkbook) => OsWorkbook) {
-		edit(() => {
-			const b = bounds();
-			ensure(b.rowEnd, b.columnEnd);
-			draft!.workbook = change(draft!.workbook!);
-		});
-	}
-	function workbook(change: (workbook: OsWorkbook) => OsWorkbook) {
-		edit(() => {
-			draft!.workbook = change(draft!.workbook!);
-		});
-	}
-	/** Take a newer copy of the sheet without leaving the tab this person is on. */
-	function adopt(content: Content) {
-		const active = draft?.workbook?.activeSheetId;
-		if (active && content.workbook?.sheets.some((item) => item.id === active))
-			content.workbook.activeSheetId = active;
-		draft = content;
-	}
-	async function calculate() {
-		if (!draft) return;
-		const version = generation;
-		try {
-			const content = await evaluate(structuredClone(draft));
-			if (version !== generation || destroyed) return;
-			adopt(content);
-			paintWindow();
-			syncChrome();
-			renderCharts();
-		} catch (error) {
-			if (!destroyed) note(text(error), true);
-		}
-	}
-	function scheduleCalculation() {
-		clearTimeout(calcTimer);
-		calcTimer = setTimeout(() => void calculate(), 10);
-	}
 	/** What a typed value shows as before the formulas are worked out again. */
 	function literal(input: string) {
 		const trimmed = input.trim();
@@ -814,16 +355,16 @@ export async function mountSheetClient(
 	}
 	function clampSelection() {
 		const d = dimensions();
-		if (tabBounds)
-			tabBounds = {
-				rowStart: Math.min(tabBounds.rowStart, d.rows - 1),
-				rowEnd: Math.min(tabBounds.rowEnd, d.rows - 1),
-				columnStart: Math.min(tabBounds.columnStart, d.columns - 1),
-				columnEnd: Math.min(tabBounds.columnEnd, d.columns - 1),
+		if (state.tabBounds)
+			state.tabBounds = {
+				rowStart: Math.min(state.tabBounds.rowStart, d.rows - 1),
+				rowEnd: Math.min(state.tabBounds.rowEnd, d.rows - 1),
+				columnStart: Math.min(state.tabBounds.columnStart, d.columns - 1),
+				columnEnd: Math.min(state.tabBounds.columnEnd, d.columns - 1),
 			};
-		selection = {
-			anchor: clampCoordinate(selection.anchor, d.rows, d.columns),
-			focus: clampCoordinate(selection.focus, d.rows, d.columns),
+		state.selection = {
+			anchor: clampCoordinate(state.selection.anchor, d.rows, d.columns),
+			focus: clampCoordinate(state.selection.focus, d.rows, d.columns),
 		};
 	}
 
@@ -834,33 +375,29 @@ export async function mountSheetClient(
 	// selection only switches classes on the cells already there.
 
 	const rowEls = new Map<number, HTMLTableRowElement>();
-	let offsets: number[] = [0],
-		headerShown = "",
-		tabsShown = "",
-		windowShown = "",
-		// Indexed by column; a column outside the drawn window has no entry.
-		headCells: HTMLTableCellElement[] = [],
-		cols: HTMLTableColElement[] = [],
-		// A wide sheet draws its frozen columns plus [colFrom, colTo), the
-		// columns near the viewport. `slots` maps a drawn column to its place
-		// in a row; `rowSlots` counts the cells of a row, spacers included.
-		colFrom = 0,
-		colTo = 0,
-		rowSlots = 0,
-		slots = new Map<number, number>(),
-		gaps: { slot: number; width: number }[] = [],
-		shownBounds: Bounds | undefined,
-		shownWhole = "",
-		activeCell: Element | undefined,
-		scrollQueued = false,
-		statsQueued = false;
+	let offsets: number[] = [0];
+	let headerShown = "";
+	let windowShown = "";
+	let cols: HTMLTableColElement[] = [];
+	// A wide sheet draws its frozen columns plus [colFrom, colTo), the
+	// columns near the viewport. `slots` maps a drawn column to its place
+	// in a row; `rowSlots` counts the cells of a row, spacers included.
+	let colFrom = 0;
+	let colTo = 0;
+	let rowSlots = 0;
+	let gaps: { slot: number; width: number }[] = [];
+	let shownBounds: Bounds | undefined;
+	let shownWhole = "";
+	let activeCell: Element | undefined;
+	let scrollQueued = false;
+	let statsQueued = false;
 	const rowHeight = (s: OsWorkbookSheet, row: number) =>
 		s.rowHeights?.[row] ?? ROW;
 	// Rows the active sheet's filter hides, recomputed when the sheet changes.
-	let hiddenRows = new Set<number>();
+
 	/** A row's height on screen: none while its filter hides it. */
 	const shownHeight = (s: OsWorkbookSheet, row: number) =>
-		hiddenRows.has(row) ? 0 : rowHeight(s, row);
+		state.hiddenRows.has(row) ? 0 : rowHeight(s, row);
 	const columnWidth = (s: OsWorkbookSheet, column: number) =>
 		s.columns[column]?.width ?? COLUMN;
 	const columnLeft = (s: OsWorkbookSheet, column: number) => {
@@ -870,13 +407,13 @@ export async function mountSheetClient(
 	};
 	// Tabs someone else changed while this person was on another one.
 	const touched = new Set<string>();
-	let touchTimer: ReturnType<typeof setTimeout> | undefined;
+
 	const fillGrip = document.createElement("span");
 	fillGrip.className = "fill-grip";
 	fillGrip.setAttribute("aria-hidden", "true");
 	fillGrip.title = "Drag to fill";
 	fillGrip.onpointerdown = (event) => {
-		if (!editable() || !draft) return;
+		if (!editable() || !state.draft) return;
 		event.preventDefault();
 		event.stopPropagation();
 		const start = bounds();
@@ -924,8 +461,8 @@ export async function mountSheetClient(
 				range.columnEnd === start.columnEnd
 			)
 				return;
-			tabBounds = undefined;
-			selection = {
+			state.tabBounds = undefined;
+			state.selection = {
 				anchor: { row: range.rowStart, column: range.columnStart },
 				focus: { row: range.rowEnd, column: range.columnEnd },
 			};
@@ -972,7 +509,7 @@ export async function mountSheetClient(
 	 * The heading does not count; a filter heading leaves room for its button.
 	 */
 	function fitColumn(col: number) {
-		if (!editable() || !draft) return;
+		if (!editable() || !state.draft) return;
 		const s = sheet(),
 			b = bounds(),
 			whole = b.rowStart === 0 && b.rowEnd >= dimensions().rows - 1;
@@ -1000,7 +537,7 @@ export async function mountSheetClient(
 			for (const [row, line] of s.rows.entries()) {
 				const cell = line?.[column];
 				if (!cell) continue;
-				const shown = formatWorkbookNumber(cell, draft!.workbook);
+				const shown = formatWorkbookNumber(cell, state.draft!.workbook);
 				if (!shown) continue;
 				const f = cell.format;
 				const weight = f?.bold ? 700 : isErrorValue(cell.value) ? 550 : 400;
@@ -1029,7 +566,7 @@ export async function mountSheetClient(
 		});
 	}
 	const cellAt = (row: number, column: number) => {
-		const slot = slots.get(column);
+		const slot = state.slots.get(column);
 		return slot === undefined ? undefined : rowEls.get(row)?.children[slot];
 	};
 	/**
@@ -1040,7 +577,8 @@ export async function mountSheetClient(
 	function columnWindow(s: OsWorkbookSheet, columns: number): [number, number] {
 		const frozen = Math.min(s.frozenColumns, columns);
 		if (columns <= COLUMN_WINDOW_MIN) return [frozen, columns];
-		if (editing && colTo > colFrom) return [colFrom, Math.min(colTo, columns)];
+		if (state.editing && colTo > colFrom)
+			return [colFrom, Math.min(colTo, columns)];
 		const left = grid.scrollLeft,
 			right = left + (grid.clientWidth || 700);
 		let x = INDEX,
@@ -1070,7 +608,7 @@ export async function mountSheetClient(
 	}
 	/** After a scroll: redraw the columns if the view left them, then the rows. */
 	function follow() {
-		if (!draft) return;
+		if (!state.draft) return;
 		const [from, to] = columnWindow(sheet(), dimensions().columns);
 		if (from === colFrom && to === colTo) return updateWindow();
 		syncHeader();
@@ -1084,33 +622,33 @@ export async function mountSheetClient(
 		rowEls.clear();
 		headerShown = windowShown = shownWhole = "";
 		shownBounds = activeCell = undefined;
-		headCells = [];
+		state.headCells = [];
 		cols = [];
-		slots = new Map();
+		state.slots = new Map();
 		gaps = [];
 		rowSlots = 0;
 	}
 	function selectAll() {
 		const d = dimensions();
-		tabBounds = undefined;
-		selection = {
+		state.tabBounds = undefined;
+		state.selection = {
 			anchor: { row: 0, column: 0 },
 			focus: { row: d.rows - 1, column: d.columns - 1 },
 		};
 		selectionChanged();
 	}
 	function selectColumn(column: number, extend = false) {
-		tabBounds = undefined;
-		selection = {
-			anchor: extend ? selection.anchor : { row: 0, column },
+		state.tabBounds = undefined;
+		state.selection = {
+			anchor: extend ? state.selection.anchor : { row: 0, column },
 			focus: { row: dimensions().rows - 1, column },
 		};
 		selectionChanged();
 	}
 	function selectRow(row: number, extend = false) {
-		tabBounds = undefined;
-		selection = {
-			anchor: extend ? selection.anchor : { row, column: 0 },
+		state.tabBounds = undefined;
+		state.selection = {
+			anchor: extend ? state.selection.anchor : { row, column: 0 },
 			focus: { row, column: dimensions().columns - 1 },
 		};
 		selectionChanged();
@@ -1179,7 +717,7 @@ export async function mountSheetClient(
 			if (col === frozen) gap(frozen, from);
 			if (col >= frozen && col < from) continue;
 			if (col >= to) break;
-			slots.set(col, tr.children.length);
+			state.slots.set(col, tr.children.length);
 			const item = document.createElement("col");
 			item.style.width = columnWidth(s, col) + "px";
 			colgroup.append(item);
@@ -1238,7 +776,7 @@ export async function mountSheetClient(
 			};
 			th.append(handle);
 			tr.append(th);
-			headCells[col] = th;
+			state.headCells[col] = th;
 		}
 		gap(Math.max(to, frozen), d.columns);
 		rowSlots = tr.children.length - 1;
@@ -1254,7 +792,7 @@ export async function mountSheetClient(
 		index.textContent = String(row + 1);
 		tr.append(index);
 		const cells: HTMLTableCellElement[] = [];
-		for (const [col, slot] of slots) {
+		for (const [col, slot] of state.slots) {
 			const td = document.createElement("td");
 			cells[slot] = td;
 			td.dataset.row = String(row);
@@ -1284,16 +822,16 @@ export async function mountSheetClient(
 			tr.style.height = height + "px";
 			tr.style.setProperty("--h", height - 1 + "px");
 		}
-		const here = lit.get(s.id);
+		const here = state.lit.get(s.id);
 		const index = tr.firstElementChild as HTMLElement;
 		index.style.top = top < 0 ? "" : top + "px";
 		index.style.zIndex = top < 0 ? "" : "5";
-		for (const [col, slot] of slots) {
+		for (const [col, slot] of state.slots) {
 			const td = tr.children[slot] as HTMLTableCellElement,
 				output = td.firstElementChild as HTMLElement,
 				cell = line?.[col] ?? null,
 				f = cell?.format,
-				shown = formatWorkbookNumber(cell, draft!.workbook),
+				shown = formatWorkbookNumber(cell, state.draft!.workbook),
 				left = col < s.frozenColumns ? columnLeft(s, col) : -1;
 			if (output.textContent !== shown) output.textContent = shown;
 			// Numbers line up on the right unless the cell says otherwise.
@@ -1320,8 +858,11 @@ export async function mountSheetClient(
 			}
 			td.classList.toggle("wrap", !!f?.wrap);
 			td.classList.toggle("error", isErrorValue(cell?.value));
-			td.classList.toggle("find-hit", findHits.has(row + ":" + col));
-			td.classList.toggle("find-current", findCurrent === row + ":" + col);
+			td.classList.toggle("find-hit", state.findHits.has(row + ":" + col));
+			td.classList.toggle(
+				"find-current",
+				state.findCurrent === row + ":" + col,
+			);
 			if (here || td.classList.contains("landed"))
 				td.classList.toggle("landed", !!here?.has(row + ":" + col));
 			// The filter header carries a button per column for its filter menu.
@@ -1359,7 +900,7 @@ export async function mountSheetClient(
 			head = tr.firstElementChild!;
 		head.classList.toggle("sel", inRow);
 		head.classList.toggle("all", inRow && whole);
-		for (const [col, slot] of slots) {
+		for (const [col, slot] of state.slots) {
 			if (col < from || col > to) continue;
 			const td = tr.children[slot]!;
 			const selected = inRow && col >= b.columnStart && col <= b.columnEnd;
@@ -1371,7 +912,7 @@ export async function mountSheetClient(
 	}
 	/** Show the selection by switching classes; nothing is rebuilt. */
 	function paintSelection(everything = false) {
-		if (!draft) return;
+		if (!state.draft) return;
 		const b = bounds(),
 			d = dimensions(),
 			wholeRows = b.columnStart === 0 && b.columnEnd >= d.columns - 1,
@@ -1386,13 +927,16 @@ export async function mountSheetClient(
 			if (row >= rowFrom && row <= rowTo)
 				markRow(tr, row, b, from, to, wholeRows);
 		for (let col = from; col <= to; col++) {
-			const th = headCells[col];
+			const th = state.headCells[col];
 			if (!th) continue;
 			const inColumn = col >= b.columnStart && col <= b.columnEnd;
 			th.classList.toggle("sel", inColumn);
 			th.classList.toggle("all", inColumn && wholeColumns);
 		}
-		const next = cellAt(selection.focus.row, selection.focus.column);
+		const next = cellAt(
+			state.selection.focus.row,
+			state.selection.focus.column,
+		);
 		if (next !== activeCell) {
 			activeCell?.classList.remove("active");
 			activeCell = next;
@@ -1400,7 +944,7 @@ export async function mountSheetClient(
 		next?.classList.add("active");
 		// The fill handle sits on the selection's bottom-right cell.
 		const corner =
-			editable() && !editing ? cellAt(b.rowEnd, b.columnEnd) : undefined;
+			editable() && !state.editing ? cellAt(b.rowEnd, b.columnEnd) : undefined;
 		if (corner) {
 			if (fillGrip.parentElement !== corner) corner.append(fillGrip);
 		} else fillGrip.remove();
@@ -1412,7 +956,7 @@ export async function mountSheetClient(
 	 * are reused; `repaint` also refreshes what they show.
 	 */
 	function updateWindow(repaint = false) {
-		if (!draft) return;
+		if (!state.draft) return;
 		const s = sheet(),
 			d = dimensions();
 		const view = grid.clientHeight || 420,
@@ -1428,7 +972,7 @@ export async function mountSheetClient(
 		let end = start;
 		while (end < d.rows && offsets[end]! < scroll + view + 120) end++;
 		end = Math.min(d.rows, Math.max(end, start + 20));
-		const pinned = editing ? selection.focus.row : -1,
+		const pinned = state.editing ? state.selection.focus.row : -1,
 			shape = `${start}:${end}:${pinned}:${d.rows}:${d.columns}`;
 		if (shape === windowShown && !repaint) return;
 		const fresh = shape !== windowShown;
@@ -1484,7 +1028,10 @@ export async function mountSheetClient(
 				last = row;
 			}
 			gap(offsets[d.rows]! - offsets[last + 1]!, null);
-			const active = cellAt(selection.focus.row, selection.focus.column);
+			const active = cellAt(
+				state.selection.focus.row,
+				state.selection.focus.column,
+			);
 			if (active !== activeCell) {
 				activeCell?.classList.remove("active");
 				activeCell = active;
@@ -1505,14 +1052,14 @@ export async function mountSheetClient(
 		}
 	}
 	function renderTabs() {
-		const list = draft!.workbook!.sheets,
+		const list = state.draft!.workbook!.sheets,
 			active = sheet().id,
 			shape = JSON.stringify([
 				active,
 				list.map((item) => [item.id, item.name]),
 			]);
-		if (shape === tabsShown) return;
-		tabsShown = shape;
+		if (shape === state.tabsShown) return;
+		state.tabsShown = shape;
 		tabs.replaceChildren();
 		tabButtons.replaceChildren();
 		for (const item of list) {
@@ -1534,16 +1081,24 @@ export async function mountSheetClient(
 	}
 	/** Everything outside the grid that follows the selection. */
 	function syncChrome() {
-		if (!draft) return;
+		if (!state.draft) return;
 		const s = sheet();
-		namebox.value = tabBounds
+		namebox.value = state.tabBounds
 			? rangeLabel({
-					anchor: { row: tabBounds.rowStart, column: tabBounds.columnStart },
-					focus: { row: tabBounds.rowEnd, column: tabBounds.columnEnd },
+					anchor: {
+						row: state.tabBounds.rowStart,
+						column: state.tabBounds.columnStart,
+					},
+					focus: {
+						row: state.tabBounds.rowEnd,
+						column: state.tabBounds.columnEnd,
+					},
 				})
-			: rangeLabel(selection);
-		const cell = s.rows[selection.focus.row]?.[selection.focus.column];
-		if (!formulaDirty && !editing) formula.value = cell?.input ?? "";
+			: rangeLabel(state.selection);
+		const cell =
+			s.rows[state.selection.focus.row]?.[state.selection.focus.column];
+		if (!state.formulaDirty && !state.editing)
+			formula.value = cell?.input ?? "";
 		const format = cell?.format ?? {};
 		for (const button of formatToggles)
 			button.setAttribute(
@@ -1573,7 +1128,7 @@ export async function mountSheetClient(
 		statsQueued = true;
 		frame(() => {
 			statsQueued = false;
-			if (!draft || destroyed) return;
+			if (!state.draft || state.destroyed) return;
 			const b = bounds();
 			if (b.rowStart === b.rowEnd && b.columnStart === b.columnEnd) {
 				statsBox.textContent = "";
@@ -1595,7 +1150,7 @@ export async function mountSheetClient(
 			paintSelection();
 			syncChrome();
 		}
-		if (!loaded || !bridge.reportFocus) return;
+		if (!state.loaded || !bridge.reportFocus) return;
 		const { id: sheetId, name: sheetName } = sheet();
 		const range = namebox.value;
 		const label = `${sheetName.slice(0, 117 - range.length).toWellFormed()} · ${range}`;
@@ -1603,7 +1158,7 @@ export async function mountSheetClient(
 			anchor: `${sheetId}:${range}`,
 			label,
 			context: JSON.stringify({
-				outputId: loaded.output.id,
+				outputId: state.loaded.output.id,
 				sheetId,
 				sheetName: sheetName.slice(0, 120).toWellFormed(),
 				range,
@@ -1612,7 +1167,7 @@ export async function mountSheetClient(
 	}
 	function renderCharts() {
 		chartLayer.replaceChildren();
-		if (!draft) return;
+		if (!state.draft) return;
 		const current = sheet();
 		for (const chart of current.charts ?? []) {
 			const card = document.createElement("section");
@@ -1690,14 +1245,14 @@ export async function mountSheetClient(
 	}
 	/** Redraw after the sheet itself changed. Scroll and selection stay put. */
 	function syncGrid() {
-		if (!draft) return;
+		if (!state.draft) return;
 		clampSelection();
 		renderTabs();
 		syncHeader();
 		const s = sheet(),
 			d = dimensions();
 		table.setAttribute("aria-rowcount", String(d.rows));
-		hiddenRows = filteredRows(s);
+		state.hiddenRows = filteredRows(s);
 		q("#filter-toggle").setAttribute("aria-pressed", String(!!s.filter));
 		offsets = [0];
 		for (let row = 0; row < d.rows; row++)
@@ -1713,23 +1268,23 @@ export async function mountSheetClient(
 	function measure() {
 		const rows = Math.min(MAX_ROWS, Math.ceil(grid.clientHeight / ROW) + 2),
 			columns = Math.min(MAX_COLUMNS, Math.ceil(grid.clientWidth / COLUMN) + 1);
-		if (!editing && (rows > viewRows || columns > viewColumns)) {
+		if (!state.editing && (rows > viewRows || columns > viewColumns)) {
 			viewRows = Math.max(viewRows, rows);
 			viewColumns = Math.max(viewColumns, columns);
 			syncGrid();
 		} else follow();
 	}
 	function choose(row: number, column: number, extend = false) {
-		tabBounds = undefined;
+		state.tabBounds = undefined;
 		// Rows the filter hides are stepped over, in the direction of travel.
-		if (hiddenRows.has(row)) {
-			const step = row >= selection.focus.row ? 1 : -1;
+		if (state.hiddenRows.has(row)) {
+			const step = row >= state.selection.focus.row ? 1 : -1;
 			let next = row;
-			while (hiddenRows.has(next)) next += step;
-			row = next < 0 ? selection.focus.row : next;
+			while (state.hiddenRows.has(next)) next += step;
+			row = next < 0 ? state.selection.focus.row : next;
 		}
 		// Walking past the last row or column opens more of the sheet.
-		const d = draft ? dimensions() : undefined,
+		const d = state.draft ? dimensions() : undefined,
 			grow =
 				!!d &&
 				((row >= d.rows && row < MAX_ROWS) ||
@@ -1738,15 +1293,15 @@ export async function mountSheetClient(
 			viewRows = Math.max(viewRows, Math.min(MAX_ROWS, row + 1));
 			viewColumns = Math.max(viewColumns, Math.min(MAX_COLUMNS, column + 1));
 		}
-		selection = {
-			anchor: extend ? selection.anchor : { row, column },
+		state.selection = {
+			anchor: extend ? state.selection.anchor : { row, column },
 			focus: { row, column },
 		};
 		clampSelection();
 		selectionChanged(grow);
 	}
 	/** Scroll just enough to bring the active cell into view. */
-	function reveal(point = selection.focus) {
+	function reveal(point = state.selection.focus) {
 		const s = sheet();
 		if (point.row >= s.frozenRows) {
 			const frozen = offsets[Math.min(s.frozenRows, offsets.length - 1)] ?? 0,
@@ -1768,464 +1323,137 @@ export async function mountSheetClient(
 		}
 		follow();
 	}
-	// ---- Formula help: suggestions, argument hints, clicked cells, F4 ----
-	const help = document.createElement("div");
-	help.className = "formula-help";
-	help.setAttribute("role", "listbox");
-	help.setAttribute("aria-label", "Formula help");
-	help.hidden = true;
-	help.addEventListener("mousedown", (event) => event.preventDefault());
-	root.append(help);
-	let helpFor: HTMLInputElement | undefined,
-		helpPick = 0,
-		helpNames: string[] = [],
-		helpStart = 0;
-	/** Put `next` in the input with the caret at `caret`, as if typed. */
-	function typeInto(input: HTMLInputElement, next: string, caret: number) {
-		input.value = next;
-		input.setSelectionRange(caret, caret);
-		input.dispatchEvent(new Event("input", { bubbles: true }));
-	}
-	function closeHelp() {
-		help.hidden = true;
-		helpNames = [];
-		helpFor = undefined;
-	}
-	/** Show what fits the caret: matching functions, or the current call's arguments. */
-	function showHelp(input: HTMLInputElement) {
-		const caret = input.selectionStart ?? input.value.length;
-		const found = functionSuggestions(input.value, caret);
-		help.replaceChildren();
-		helpFor = input;
-		if (found) {
-			helpNames = found.names;
-			helpStart = found.start;
-			helpPick = Math.min(helpPick, helpNames.length - 1);
-			help.setAttribute("role", "listbox");
-			helpNames.forEach((name, index) => {
-				const option = document.createElement("button");
-				option.type = "button";
-				option.setAttribute("role", "option");
-				option.setAttribute("aria-selected", String(index === helpPick));
-				option.innerHTML = `<span></span><small></small>`;
-				option.firstElementChild!.textContent = name;
-				option.lastElementChild!.textContent = FUNCTION_HELP[name]!.about;
-				option.onclick = () => chooseHelp(index);
-				help.append(option);
-			});
-		} else {
-			helpNames = [];
-			helpPick = 0;
-			const call = callAt(input.value, caret);
-			if (!call) return closeHelp();
-			const { signature: text, about } = FUNCTION_HELP[call.name]!;
-			const args = signatureArguments(text);
-			const signature = document.createElement("div");
-			signature.className = "sig";
-			signature.setAttribute("role", "note");
-			signature.append(`${call.name}(`);
-			// The argument being written; past the last, the last stays marked.
-			const current = Math.min(call.argument, args.length - 1);
-			args.forEach((arg, index) => {
-				if (index) signature.append(", ");
-				if (index === current) {
-					const mark = document.createElement("span");
-					mark.className = "current";
-					mark.textContent = arg;
-					signature.append(mark);
-				} else signature.append(arg);
-			});
-			signature.append(")");
-			const line = document.createElement("small");
-			line.textContent = about;
-			line.style.display = "block";
-			signature.append(line);
-			help.setAttribute("role", "tooltip");
-			help.append(signature);
-		}
-		help.hidden = false;
-		const box = input.getBoundingClientRect();
-		help.style.left = `${Math.max(8, Math.min(box.left, innerWidth - help.offsetWidth - 8))}px`;
-		help.style.top = `${box.bottom + 4}px`;
-	}
-	function chooseHelp(index: number) {
-		const input = helpFor;
-		const name = helpNames[index];
-		if (!input || !name) return;
-		const caret = input.selectionStart ?? input.value.length;
-		const next =
-			input.value.slice(0, helpStart) + name + "()" + input.value.slice(caret);
-		typeInto(input, next, helpStart + name.length + 1);
-		input.focus();
-		showHelp(input);
-	}
-	/** Cycle the $ form of the reference at the caret: A1 → $A$1 → A$1 → $A1 → A1. */
-	function lockReference(input?: HTMLInputElement) {
-		if (!input || !input.value.startsWith("="))
-			return note("Choose a cell reference first");
-		const caret = input.selectionStart ?? input.value.length;
-		const next = cycleReference(input.value, caret);
-		if (!next) return note("Put the caret inside a cell reference");
-		typeInto(input, next.text, next.caret);
-		input.focus();
-	}
-	/** The formula being written, in the cell or the formula bar, if any. */
-	const formulaInput = () =>
-		editing ??
-		(document.activeElement === formula
-			? (formula as HTMLInputElement)
-			: undefined);
-	/** Put a function in the formula being written, or start one in the active cell. */
-	function insertFunction(name: string) {
-		const input = formulaInput();
-		if (input && input.value.startsWith("=")) {
-			const start = input.selectionStart ?? input.value.length,
-				end = input.selectionEnd ?? start;
-			typeInto(
-				input,
-				input.value.slice(0, start) + name + "()" + input.value.slice(end),
-				start + name.length + 1,
-			);
-			input.focus();
-			return;
-		}
-		if (!editable()) return;
-		startEdit(`=${name}()`);
-		const cell = editing as HTMLInputElement | undefined;
-		cell?.setSelectionRange(name.length + 2, name.length + 2);
-	}
-	/** The Insert function menu: groups to open, a search box, Enter for the first match. */
-	function openFunctionMenu(owner: HTMLElement) {
-		popover(owner, "Insert function", "dialog", (panel, close) => {
-			panel.classList.add("fn-menu");
-			const search = document.createElement("input");
-			search.type = "search";
-			search.placeholder = "Search functions";
-			search.setAttribute("aria-label", "Search functions");
-			panel.append(search);
-			const groups = functionGroups(Object.keys(FUNCTION_HELP)).map(
-				({ name, functions }, index) => {
-					const group = document.createElement("section");
-					group.className = "fn-group";
-					const head = document.createElement("button");
-					head.type = "button";
-					head.className = "fn-head";
-					head.innerHTML =
-						'<span></span><small></small><i aria-hidden="true">›</i>';
-					head.children[0]!.textContent = name;
-					head.children[1]!.textContent = String(functions.length);
-					const items = functions.map((fn) => {
-						const item = document.createElement("button");
-						item.type = "button";
-						item.className = "fn-item";
-						item.innerHTML = "<span></span><small></small>";
-						item.children[0]!.textContent = fn;
-						item.children[1]!.textContent = FUNCTION_HELP[
-							fn
-						]!.signature.replace(/^[^(]*/, "").slice(0, 26);
-						item.onclick = () => {
-							close();
-							insertFunction(fn);
-						};
-						return { fn, item };
-					});
-					const list = document.createElement("div");
-					list.className = "fn-items";
-					list.append(...items.map(({ item }) => item));
-					const toggle = (open: boolean) => {
-						group.classList.toggle("open", open);
-						head.setAttribute("aria-expanded", String(open));
-					};
-					head.onclick = () => {
-						if (!search.value.trim()) toggle(!group.classList.contains("open"));
-					};
-					toggle(index === 0);
-					group.append(head, list);
-					panel.append(group);
-					return { group, toggle, items, first: index === 0 };
-				},
-			);
-			const empty = document.createElement("div");
-			empty.className = "fn-empty";
-			empty.textContent = "No functions found";
-			empty.hidden = true;
-			panel.append(empty);
-			search.oninput = () => {
-				const query = search.value.trim().toUpperCase();
-				let found = 0;
-				for (const { group, toggle, items, first } of groups) {
-					let shown = 0;
-					for (const { fn, item } of items) {
-						const match = !query || fn.includes(query);
-						item.hidden = !match;
-						if (match) shown++;
-					}
-					group.hidden = !shown;
-					toggle(query ? true : first);
-					found += shown;
-				}
-				empty.hidden = !!found;
-			};
-			search.onkeydown = (event) => {
-				event.stopPropagation();
-				if (event.key !== "Enter" || !search.value.trim()) return;
-				event.preventDefault();
-				const first = groups
-					.flatMap(({ items }) => items)
-					.find(({ item }) => !item.hidden);
-				if (first) {
-					close();
-					insertFunction(first.fn);
-				}
-			};
-			requestAnimationFrame(() => search.focus());
-		});
-	}
-	const refMarks: Element[] = [];
-	/** Outline every range the formula being written refers to on this sheet. */
-	function markReferences(text: string) {
-		for (const cell of refMarks.splice(0)) cell.classList.remove("ref-range");
-		if (!text.startsWith("=")) return;
-		const pattern =
-			/(?:'[^']+'!|[A-Za-z0-9_]+!)?\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?/g;
-		const index = (letters: string) =>
-			[...letters.toUpperCase()].reduce(
-				(sum, char) => sum * 26 + char.charCodeAt(0) - 64,
-				0,
-			) - 1;
-		for (const match of text.matchAll(pattern)) {
-			// References to other sheets are not on this grid.
-			if (match[0].includes("!")) continue;
-			const [, c1 = "", r1 = "", c2 = c1, r2 = r1] = match;
-			const top = Math.min(Number(r1), Number(r2)) - 1,
-				bottom = Math.max(Number(r1), Number(r2)) - 1,
-				left = Math.min(index(c1), index(c2)),
-				right = Math.max(index(c1), index(c2));
-			if (bottom - top > 500 || right - left > 100) continue;
-			for (let row = top; row <= bottom; row++)
-				for (let column = left; column <= right; column++) {
-					const cell = cellAt(row, column);
-					if (cell) {
-						cell.classList.add("ref-range");
-						refMarks.push(cell);
-					}
-				}
-		}
-	}
-	/** Give a formula input suggestions and argument hints. */
-	function assist(input: HTMLInputElement) {
-		const refresh = () => {
-			if (input.value.startsWith("=") && document.activeElement === input)
-				showHelp(input);
-			else if (helpFor === input) closeHelp();
-			markReferences(document.activeElement === input ? input.value : "");
-		};
-		input.addEventListener("input", refresh);
-		input.addEventListener("click", refresh);
-		input.addEventListener("keyup", (event) => {
-			if (event.key.startsWith("Arrow") && !helpNames.length) refresh();
-		});
-		input.addEventListener("blur", () => {
-			if (helpFor === input) closeHelp();
-			markReferences("");
-		});
-		// Runs before the input's own keys, so a picked suggestion is not also
-		// taken as Enter or Tab.
-		input.addEventListener(
-			"keydown",
-			(event) => {
-				if (event.isComposing) return;
-				if (
-					(event.ctrlKey || event.metaKey) &&
-					event.shiftKey &&
-					event.key.toLowerCase() === "l"
-				) {
-					event.preventDefault();
-					event.stopImmediatePropagation();
-					lockReference(input);
-					return;
-				}
-				if (!helpNames.length || helpFor !== input) return;
-				const stop = () => {
-					event.preventDefault();
-					event.stopImmediatePropagation();
-				};
-				if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-					stop();
-					helpPick =
-						(helpPick +
-							(event.key === "ArrowDown" ? 1 : helpNames.length - 1)) %
-						helpNames.length;
-					showHelp(input);
-				} else if (event.key === "Enter" || event.key === "Tab") {
-					stop();
-					chooseHelp(helpPick);
-				} else if (event.key === "Escape") {
-					stop();
-					closeHelp();
-				}
-			},
-			true,
-		);
-	}
-	/**
-	 * The formula being written that a click on a cell adds to, and where its
-	 * reference goes; undefined when a click should just select the cell.
-	 */
-	function pickTarget() {
-		const input =
-			editing ??
-			(document.activeElement === formula
-				? (formula as HTMLInputElement)
-				: undefined);
-		if (!input || !input.value.startsWith("=")) return undefined;
-		const caret = input.selectionStart ?? input.value.length;
-		const slot = referenceSlot(input.value, caret);
-		return slot ? { input, slot } : undefined;
-	}
-	let picking:
-		| {
-				input: HTMLInputElement;
-				start: number;
-				anchor: { row: number; column: number };
-				end: number;
-		  }
-		| undefined;
-	const pickMarks: Element[] = [];
-	/** Write the picked cell or range into the formula and outline it. */
-	function placePick(focus: { row: number; column: number }) {
-		if (!picking) return;
-		const { input, start, anchor, end } = picking;
-		const range =
-			focus.row === anchor.row && focus.column === anchor.column
-				? cellLabel(anchor)
-				: `${cellLabel({ row: Math.min(anchor.row, focus.row), column: Math.min(anchor.column, focus.column) })}:${cellLabel({ row: Math.max(anchor.row, focus.row), column: Math.max(anchor.column, focus.column) })}`;
-		const next = input.value.slice(0, start) + range + input.value.slice(end);
-		picking.end = start + range.length;
-		typeInto(input, next, picking.end);
-		for (const cell of pickMarks.splice(0)) cell.classList.remove("picking");
-		for (
-			let row = Math.min(anchor.row, focus.row);
-			row <= Math.max(anchor.row, focus.row);
-			row++
-		)
-			for (
-				let column = Math.min(anchor.column, focus.column);
-				column <= Math.max(anchor.column, focus.column);
-				column++
-			) {
-				const cell = cellAt(row, column);
-				if (cell) {
-					cell.classList.add("picking");
-					pickMarks.push(cell);
-				}
-			}
-	}
-	function clearPickMarks() {
-		for (const cell of pickMarks.splice(0)) cell.classList.remove("picking");
-	}
-	function startEdit(initial?: string) {
-		if (!editable()) return;
-		const point = selection.focus;
-		reveal();
-		const cell = cellAt(point.row, point.column);
-		if (!cell) return;
-		const input = document.createElement("input");
-		input.className = "cell-edit";
-		input.setAttribute("aria-label", "Edit " + cellLabel(point));
-		input.value =
-			initial ?? sheet().rows[point.row]?.[point.column]?.input ?? "";
-		input.maxLength = 8192;
-		editing = input;
-		cell.append(input);
-		assist(input);
-		input.oninput = () => {
-			formula.value = input.value;
-			retainSoon();
-		};
-		input.onkeydown = (event) => {
-			if (event.isComposing) return;
-			if (event.key === "Escape") {
-				event.preventDefault();
-				event.stopPropagation();
-				editing = undefined;
-				input.remove();
-				syncChrome();
-				grid.focus();
-				syncRetainedDraft();
-				external();
-			} else if (
-				(event.ctrlKey || event.metaKey) &&
-				event.key.toLowerCase() === "s"
-			) {
-				event.preventDefault();
-				event.stopPropagation();
-				void save(true);
-			} else if (event.key === "Enter" || event.key === "Tab") {
-				event.preventDefault();
-				event.stopPropagation();
-				commitCell();
-				advance(
-					event.key === "Tab" ? "horizontal" : "vertical",
-					event.shiftKey ? -1 : 1,
-				);
-			}
-		};
-		input.onblur = () => commitCell();
-		input.focus();
-		if (initial !== undefined) retainSoon();
-		if (initial === undefined) input.select();
-	}
-	function commitCell() {
-		if (!editing) return;
-		const input = editing,
-			value = input.value,
-			point = { ...selection.focus };
-		editing = undefined;
-		input.remove();
-		if (value !== (sheet().rows[point.row]?.[point.column]?.input ?? ""))
-			edit(() => put(point.row, point.column, value));
-		else {
-			syncChrome();
-			syncRetainedDraft();
-		}
-	}
-	function advance(axis: "horizontal" | "vertical", direction: 1 | -1) {
-		const b = bounds();
-		if (b.rowStart !== b.rowEnd || b.columnStart !== b.columnEnd) {
-			tabBounds = b;
-			let { row, column } = selection.focus;
-			if (axis === "horizontal") {
-				column += direction;
-				if (column > b.columnEnd) {
-					column = b.columnStart;
-					row = row + 1 > b.rowEnd ? b.rowStart : row + 1;
-				} else if (column < b.columnStart) {
-					column = b.columnEnd;
-					row = row - 1 < b.rowStart ? b.rowEnd : row - 1;
-				}
-			} else {
-				row += direction;
-				if (row > b.rowEnd) {
-					row = b.rowStart;
-					column = column + 1 > b.columnEnd ? b.columnStart : column + 1;
-				} else if (row < b.rowStart) {
-					row = b.rowEnd;
-					column = column - 1 < b.columnStart ? b.columnEnd : column - 1;
-				}
-			}
-			selection.focus = { row, column };
-			selectionChanged();
-		} else {
-			const p = selection.focus;
-			choose(
-				p.row + (axis === "vertical" ? direction : 0),
-				p.column + (axis === "horizontal" ? direction : 0),
-			);
-		}
-		reveal();
-		grid.focus();
-	}
+	// Read callbacks between modules when invoked, after all five are initialized.
+	const context = {
+		state,
+		root,
+		grid,
+		formula,
+		sheet,
+		bounds,
+		get editable(): ReturnType<typeof createSheetSync>["editable"] {
+			return editable;
+		},
+		get note(): ReturnType<typeof createSheetSync>["note"] {
+			return note;
+		},
+		get retainSoon(): ReturnType<typeof createSheetSync>["retainSoon"] {
+			return retainSoon;
+		},
+		get syncRetainedDraft(): ReturnType<
+			typeof createSheetSync
+		>["syncRetainedDraft"] {
+			return syncRetainedDraft;
+		},
+		get edit(): ReturnType<typeof createSheetSync>["edit"] {
+			return edit;
+		},
+		put,
+		cellAt,
+		syncChrome,
+		selectionChanged,
+		choose,
+		reveal,
+		get popover(): ReturnType<typeof createSheetMenus>["popover"] {
+			return popover;
+		},
+		get external(): ReturnType<typeof createSheetSync>["external"] {
+			return external;
+		},
+		get save(): ReturnType<typeof createSheetSync>["save"] {
+			return save;
+		},
+		get workbook(): ReturnType<typeof createSheetSync>["workbook"] {
+			return workbook;
+		},
+		bridge,
+		q,
+		table,
+		toolbar,
+		blankColumn,
+		get ensure(): ReturnType<typeof createSheetSync>["ensure"] {
+			return ensure;
+		},
+		rowHeight,
+		columnWidth,
+		selectColumn,
+		selectRow,
+		renameColumn,
+		get commitCell(): ReturnType<
+			typeof createSheetFormulaEditor
+		>["commitCell"] {
+			return commitCell;
+		},
+		clear,
+		get toggleFilter(): ReturnType<typeof createSheetFilters>["toggleFilter"] {
+			return toggleFilter;
+		},
+		get download(): ReturnType<typeof createSheetSync>["download"] {
+			return download;
+		},
+		dimensions,
+		rowEls,
+		switchTab,
+		style,
+		namebox,
+		tabs,
+		tabButtons,
+		status,
+		statusText,
+		saveStatus,
+		statsBox,
+		updates,
+		toolControls,
+		pad,
+		touched,
+		resetGrid,
+		paintWindow,
+		markTabs,
+		renderCharts,
+		syncGrid,
+		measure,
+		get commitFormula(): ReturnType<
+			typeof createSheetFormulaEditor
+		>["commitFormula"] {
+			return commitFormula;
+		},
+		fitToolbar,
+	};
+	const {
+		undo,
+		redo,
+		landed,
+		editable,
+		note,
+		historyButtons,
+		controls,
+		retainSoon,
+		syncRetainedDraft,
+		ensure,
+		edit,
+		rangeWorkbook,
+		workbook,
+		history,
+		undoLanded,
+		external,
+		save,
+		download,
+		connect,
+		dispose,
+	} = createSheetSync(context);
+	const {
+		lockReference,
+		formulaInput,
+		openFunctionMenu,
+		assist,
+		pickTarget,
+		placePick,
+		clearPickMarks,
+		startEdit,
+		commitCell,
+		advance,
+		commitFormula,
+	} = createSheetFormulaEditor(context);
 	function format(patch: Partial<OsWorkbookCellFormat> | null) {
 		commitCell();
 		const b = bounds();
@@ -2252,908 +1480,33 @@ export async function mountSheetClient(
 					if (sheet().rows[row]?.[col]) put(row, col, "");
 		});
 	}
-	const step = (): Step => ({
-		content: structuredClone(draft!),
-		seen: arrivedFrom + arrived.length,
-	});
-	/** Note someone else's change, so undo steps taken before it keep it. */
-	function arrive(before: Content, after: Content) {
-		if (!undo.length && !redo.length) {
-			arrivedFrom += arrived.length;
-			arrived = [];
-			return;
-		}
-		arrived.push({ before, after: structuredClone(after) });
-		// Changes older than every remaining step are never replayed again.
-		const oldest = Math.min(...[...undo, ...redo].map((entry) => entry.seen));
-		if (oldest > arrivedFrom) {
-			arrived = arrived.slice(oldest - arrivedFrom);
-			arrivedFrom = oldest;
-		}
-	}
-	/** A step's sheet with every change from others since it was taken. */
-	function replay(entry: Step): Content {
-		let content = entry.content!;
-		for (const change of arrived.slice(Math.max(0, entry.seen - arrivedFrom))) {
-			const result = mergeOutputContent(change.before, content, change.after, {
-				prefer: "theirs",
-			});
-			content = result.ok ? (result.content as Content) : change.after;
-		}
-		return content;
-	}
-	/**
-	 * The cells that differ between two copies of the workbook when only cell
-	 * contents changed; undefined when the shape did (tabs, sizes, rows added).
-	 */
-	function changedCells(
-		before: Content,
-		after: Content,
-	): CellRecord[] | undefined {
-		const a = before.workbook!.sheets,
-			b = after.workbook!.sheets;
-		if (a.length !== b.length) return undefined;
-		const records: CellRecord[] = [];
-		for (let index = 0; index < b.length; index++) {
-			const old = a[index]!,
-				now = b[index]!;
-			const { rows: oldRows, ...oldShape } = old,
-				{ rows: newRows, ...newShape } = now;
-			if (JSON.stringify(oldShape) !== JSON.stringify(newShape))
-				return undefined;
-			const height = Math.max(oldRows.length, newRows.length);
-			for (let row = 0; row < height; row++) {
-				const was = oldRows[row],
-					is = newRows[row];
-				if (
-					was === is ||
-					JSON.stringify(was ?? null) === JSON.stringify(is ?? null)
-				)
-					continue;
-				const width = Math.max(was?.length ?? 0, is?.length ?? 0);
-				for (let column = 0; column < width; column++)
-					if (
-						JSON.stringify(was?.[column] ?? null) !==
-						JSON.stringify(is?.[column] ?? null)
-					)
-						records.push({
-							sheet: now.id,
-							row,
-							column,
-							cell: structuredClone(was?.[column] ?? undefined),
-						});
-			}
-		}
-		return records;
-	}
-	/** Write recorded cells back, returning what they held, for the opposite step. */
-	function writeCells(records: CellRecord[]): CellRecord[] {
-		return records.map(({ sheet: id, row, column, cell }) => {
-			const target = draft!.workbook!.sheets.find((item) => item.id === id);
-			const current = target?.rows[row]?.[column];
-			if (target) {
-				while (target.rows.length <= row) target.rows.push([]);
-				const line = target.rows[row]!;
-				while (line.length <= column) line.push(null);
-				line[column] = cell ? structuredClone(cell) : null;
-			}
-			return {
-				sheet: id,
-				row,
-				column,
-				cell: structuredClone(current ?? undefined),
-			};
-		});
-	}
-	function history(from: Step[], to: Step[]) {
-		if (!editable()) return;
-		commitCell();
-		commitFormula();
-		if (!from.length) return;
-		const entry = from.pop()!;
-		if (entry.cells) {
-			// Only the recorded cells change, even if someone edited them since;
-			// the tab in view stays.
-			const opposite = writeCells(entry.cells);
-			to.push({ seen: arrivedFrom + arrived.length, cells: opposite });
-		} else {
-			to.push(step());
-			const active = draft!.workbook!.activeSheetId;
-			draft = replay(entry);
-			if (draft.workbook!.sheets.some((item) => item.id === active))
-				draft.workbook!.activeSheetId = active;
-		}
-		mark();
-		syncGrid();
-		scheduleCalculation();
-	}
 	function switchTab(id: string) {
-		if (busy || !draft || !available || destroyed) return;
+		if (state.busy || !state.draft || !state.available || state.destroyed)
+			return;
 		commitCell();
 		commitFormula();
 		if (id === sheet().id) return;
 		touched.delete(id);
-		tabBounds = undefined;
-		draft.workbook!.activeSheetId = id;
-		selection = { anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } };
+		state.tabBounds = undefined;
+		state.draft.workbook!.activeSheetId = id;
+		state.selection = {
+			anchor: { row: 0, column: 0 },
+			focus: { row: 0, column: 0 },
+		};
 		grid.scrollTop = grid.scrollLeft = 0;
 		syncGrid();
 		bridge.reportFocus?.(null);
-		if (dirty) retainSoon();
+		if (state.dirty) retainSoon();
 	}
-	function command(
-		label: string,
-		value: string,
-		apply: (value: string) => void,
-	) {
-		if (!editable()) return;
-		const panel = q(".command"),
-			input = q<HTMLInputElement>("#command-value");
-		panel.hidden = false;
-		q("#command-label").textContent = label;
-		input.value = value;
-		const finish = () => {
-			panel.hidden = true;
-			grid.focus();
-			apply(input.value);
-		};
-		q("#command-apply").onclick = finish;
-		input.onkeydown = (event) => {
-			if (event.key === "Enter") {
-				event.preventDefault();
-				finish();
-			}
-			if (event.key === "Escape") {
-				event.stopPropagation();
-				panel.hidden = true;
-				grid.focus();
-			}
-		};
-		input.focus();
-		input.select();
-	}
-	q("#command-cancel").onclick = () => {
-		q(".command").hidden = true;
-		grid.focus();
-	};
-	/** Set or remove the active sheet's filter, as one undo step that saves. */
-	function setFilter(filter: OsWorkbookSheet["filter"]) {
-		const id = sheet().id;
-		workbook((w) => ({
-			...w,
-			sheets: w.sheets.map((item) => {
-				if (item.id !== id) return item;
-				const next = { ...item, filter };
-				if (!filter) delete next.filter;
-				return next;
-			}),
-		}));
-	}
-	/** Turn the filter on (finding the table and its header) or off. */
-	function toggleFilter() {
-		if (!editable() || !draft) return;
-		if (sheet().filter) return setFilter(undefined);
-		const found = detectFilterRange(sheet(), bounds(), selection.focus);
-		if (!found)
-			return note("Choose a range that includes column headings", true);
-		setFilter(found);
-	}
-	/** One column's filter: sort, and choose which values show. */
-	function openFilter(anchor: HTMLElement, column: number) {
-		const s = sheet(),
-			filter = s.filter;
-		if (!filter) return;
-		const choices = filterChoices(s, column, (cell) =>
-			formatWorkbookNumber(cell, draft!.workbook),
-		);
-		const current = filter.criteria[String(column)] ?? [];
-		const everything = !current.length;
-		popover(
-			anchor,
-			`Column ${columnLabel(column)}`,
-			"dialog",
-			(panel, close) => {
-				panel.classList.add("filter-menu");
-				const heading = document.createElement("div");
-				heading.className = "filter-head";
-				heading.textContent = `Column ${columnLabel(column)}`;
-				const sorts = document.createElement("div");
-				sorts.className = "filter-sorts";
-				const sortedBy =
-					filter.sort?.column === column ? filter.sort.direction : null;
-				for (const [label, direction, disabled] of [
-					["Sort A → Z", "asc", false],
-					["Sort Z → A", "desc", false],
-					["Original order", null, !filter.sort],
-				] as const) {
-					const sort = document.createElement("button");
-					sort.type = "button";
-					sort.setAttribute("role", "menuitemcheckbox");
-					sort.setAttribute(
-						"aria-checked",
-						String(direction !== null && sortedBy === direction),
-					);
-					sort.textContent = `${direction !== null && sortedBy === direction ? "✓ " : ""}${label}`;
-					sort.disabled = disabled || !editable();
-					sort.onclick = () => {
-						close();
-						workbook((w) => sortFilter(w, sheet().id, column, direction));
-					};
-					sorts.append(sort);
-				}
-				const list = document.createElement("div");
-				list.className = "filter-values";
-				const boxes: Array<{
-					token: string;
-					label: string;
-					box: HTMLInputElement;
-					row: HTMLElement;
-				}> = [];
-				if (!choices.length) {
-					const empty = document.createElement("div");
-					empty.className = "filter-empty";
-					empty.textContent = "There are no values under this heading";
-					list.append(empty);
-				}
-				for (const { token, label } of choices) {
-					const row = document.createElement("label");
-					row.title = label;
-					const box = document.createElement("input");
-					box.type = "checkbox";
-					box.checked = everything || current.includes(token);
-					const text = document.createElement("span");
-					text.textContent = label;
-					row.append(box, text);
-					list.append(row);
-					boxes.push({ token, label, box, row });
-				}
-				const apply = document.createElement("button");
-				apply.type = "button";
-				apply.className = "primary";
-				apply.textContent = "Apply";
-				apply.disabled = !editable();
-				panel.append(heading, sorts, document.createElement("hr"));
-				if (boxes.length > 6) {
-					const search = document.createElement("input");
-					search.type = "search";
-					search.placeholder = "Search values";
-					search.setAttribute("aria-label", "Search filter values");
-					search.oninput = () => {
-						const query = search.value.trim().toLowerCase();
-						for (const entry of boxes)
-							entry.row.hidden =
-								!!query && !entry.label.toLowerCase().includes(query);
-					};
-					search.onkeydown = (event) => {
-						event.stopPropagation();
-						if (event.key === "Enter") {
-							event.preventDefault();
-							apply.click();
-						}
-					};
-					panel.append(search);
-					requestAnimationFrame(() => search.focus());
-				}
-				if (boxes.length > 1) {
-					const links = document.createElement("div");
-					links.className = "filter-links";
-					const all = document.createElement("button");
-					all.type = "button";
-					all.textContent = `Select all ${boxes.length}`;
-					all.onclick = () =>
-						boxes.forEach((entry) => (entry.box.checked = true));
-					const none = document.createElement("button");
-					none.type = "button";
-					none.textContent = "Clear";
-					none.onclick = () =>
-						boxes.forEach((entry) => (entry.box.checked = false));
-					links.append(all, none);
-					panel.append(links);
-				}
-				panel.append(list);
-				const actions = document.createElement("div");
-				actions.className = "filter-actions";
-				if (current.length) {
-					const reset = document.createElement("button");
-					reset.type = "button";
-					reset.textContent = "Reset";
-					reset.onclick = () => {
-						close();
-						const now = sheet().filter;
-						if (!now) return;
-						const criteria = { ...now.criteria };
-						delete criteria[String(column)];
-						setFilter({ ...now, criteria });
-					};
-					actions.append(reset);
-				}
-				apply.onclick = () => {
-					const now = sheet().filter;
-					if (!now) return close();
-					const chosen = boxes
-						.filter((entry) => entry.box.checked)
-						.map((entry) => entry.token);
-					if (
-						chosen.length !== boxes.length &&
-						chosen.length > MAX_FILTER_CHOICES
-					) {
-						note(
-							`Choose no more than ${MAX_FILTER_CHOICES} values, or clear enough choices to stay under the limit`,
-							true,
-						);
-						return;
-					}
-					close();
-					const criteria = { ...now.criteria };
-					if (chosen.length === boxes.length) delete criteria[String(column)];
-					else
-						criteria[String(column)] = chosen.length ? chosen : ["x:__none__"];
-					setFilter({ ...now, criteria });
-				};
-				actions.append(apply);
-				panel.append(actions);
-			},
-		);
-	}
-	function structure(action: string) {
-		commitCell();
-		if (!editable()) return;
-		const s = sheet(),
-			b = bounds(),
-			id = s.id,
-			countRows = b.rowEnd - b.rowStart + 1,
-			countCols = b.columnEnd - b.columnStart + 1;
-		const apply = (change: (w: OsWorkbook) => OsWorkbook) => workbook(change);
-		switch (action) {
-			case "add-sheet":
-				if (draft!.workbook!.sheets.length >= 32) {
-					note("A workbook can hold up to 32 sheets.", true);
-					return;
-				}
-				command(
-					"New sheet name",
-					"Sheet " + (draft!.workbook!.sheets.length + 1),
-					(name) => {
-						const value = name.trim().slice(0, 120);
-						if (
-							!value ||
-							draft!.workbook!.sheets.some(
-								(item) => item.name.toLowerCase() === value.toLowerCase(),
-							)
-						) {
-							note("Give the sheet a name no other sheet has.", true);
-							return;
-						}
-						edit(() => {
-							const next = {
-								id: "sheet-" + crypto.randomUUID(),
-								name: value,
-								columns: [{ ...blankColumn(0), label: "A" }],
-								rows: [],
-								frozenRows: 0,
-								frozenColumns: 0,
-							};
-							draft!.workbook!.sheets.push(next);
-							draft!.workbook!.activeSheetId = next.id;
-							selection = {
-								anchor: { row: 0, column: 0 },
-								focus: { row: 0, column: 0 },
-							};
-							grid.scrollTop = grid.scrollLeft = 0;
-						});
-					},
-				);
-				break;
-			case "rename-sheet":
-				command("Sheet name", s.name, (value) =>
-					apply((w) => renameSheet(w, id, value)),
-				);
-				break;
-			case "duplicate-sheet":
-				apply((w) => duplicateSheet(w, id));
-				break;
-			case "delete-sheet":
-				if (draft!.workbook!.sheets.length === 1) {
-					note("A workbook needs at least one sheet.", true);
-					return;
-				}
-				command('Type "delete" to delete ' + s.name, "", (value) => {
-					if (value === "delete") apply((w) => deleteSheet(w, id));
-				});
-				break;
-			case "move-left":
-			case "move-right": {
-				const index = draft!.workbook!.sheets.findIndex(
-					(item) => item.id === id,
-				);
-				apply((w) =>
-					moveSheet(w, index, index + (action === "move-left" ? -1 : 1)),
-				);
-				break;
-			}
-			case "insert-row":
-				if (s.rows.length + countRows > MAX_ROWS) {
-					note(
-						`A sheet can hold up to ${bridge.format.count(MAX_ROWS)} rows.`,
-						true,
-					);
-					return;
-				}
-				apply((w) =>
-					insertRows(w, id, Math.min(b.rowStart, s.rows.length), countRows),
-				);
-				break;
-			case "delete-row":
-				apply((w) => deleteRows(w, id, b.rowStart, countRows));
-				break;
-			case "insert-column":
-				if (s.columns.length + countCols > MAX_COLUMNS) {
-					note(`A sheet can hold up to ${MAX_COLUMNS} columns.`, true);
-					return;
-				}
-				apply((w) =>
-					insertColumns(
-						w,
-						id,
-						Math.min(b.columnStart, s.columns.length),
-						countCols,
-					),
-				);
-				break;
-			case "delete-column":
-				if (countCols >= s.columns.length) {
-					note("A sheet needs at least one column.", true);
-					return;
-				}
-				apply((w) => deleteColumns(w, id, b.columnStart, countCols));
-				break;
-			case "rename-column":
-				renameColumn(b.columnStart);
-				break;
-			case "row-height":
-			case "column-width":
-				command(
-					action === "row-height"
-						? "Row height (20–600)"
-						: "Column width (36–640)",
-					String(
-						action === "row-height"
-							? rowHeight(s, b.rowStart)
-							: columnWidth(s, b.columnStart),
-					),
-					(value) => {
-						const size = Number(value);
-						if (!Number.isFinite(size)) return;
-						apply((w) => {
-							ensure(b.rowEnd, b.columnEnd);
-							if (action === "column-width")
-								return resizeColumn(w, id, b.columnStart, size);
-							// Rows without a height of their own keep the grid's default.
-							const current = sheet();
-							current.rowHeights = current.rows.map((_, i) =>
-								i === b.rowStart
-									? Math.round(Math.max(20, Math.min(600, size)))
-									: rowHeight(current, i),
-							);
-							return w;
-						});
-					},
-				);
-				break;
-			case "freeze":
-				apply((w) => freezePanes(w, id, b.rowStart, b.columnStart));
-				break;
-			case "unfreeze":
-				apply((w) => freezePanes(w, id, 0, 0));
-				break;
-			case "filter-create":
-			case "filter-remove":
-				toggleFilter();
-				break;
-		}
-	}
-	function paste(value: string) {
-		if (!editable()) return;
-		commitCell();
-		const cells = parseClipboardTable(value),
-			origin = selection.focus,
-			internal = copied?.data.tsv === value ? copied : undefined;
-		const width = Math.max(...cells.map((row) => row.length));
-		if (
-			origin.row + cells.length > MAX_ROWS ||
-			origin.column + width > MAX_COLUMNS
-		) {
-			note(
-				`Paste exceeds the ${bridge.format.count(MAX_ROWS)} row × ${bridge.format.count(MAX_COLUMNS)} column sheet limit.`,
-				true,
-			);
-			return;
-		}
-		if (cells.some((row) => row.some((item) => item.length > 8192))) {
-			note("A pasted cell exceeds 8192 characters.", true);
-			return;
-		}
-		edit(() => {
-			for (let row = 0; row < cells.length; row++)
-				for (let col = 0; col < cells[row]!.length; col++) {
-					const source = internal?.data.cells[row]?.[col];
-					put(
-						origin.row + row,
-						origin.column + col,
-						source
-							? internal?.cut
-								? source.input
-								: offsetFormula(
-										source.input,
-										origin.row - internal!.row,
-										origin.column - internal!.column,
-									)
-							: cells[row]![col]!,
-						source?.format,
-					);
-					if (source && !source.format)
-						delete sheet().rows[origin.row + row]![origin.column + col]!.format;
-				}
-			selection = {
-				anchor: { ...origin },
-				focus: {
-					row: origin.row + cells.length - 1,
-					column: origin.column + width - 1,
-				},
-			};
-		});
-	}
-	function copySelection(cut = false) {
-		const b = bounds(),
-			data = copyBounds(sheet(), b);
-		copied = { data, row: b.rowStart, column: b.columnStart, cut };
-		return data.tsv;
-	}
-	grid.addEventListener("copy", (event) => {
-		if (editing || !draft) return;
-		event.clipboardData?.setData("text/plain", copySelection());
-		event.preventDefault();
-	});
-	grid.addEventListener("cut", (event) => {
-		if (editing || !editable()) return;
-		event.clipboardData?.setData("text/plain", copySelection(true));
-		event.preventDefault();
-		clear();
-	});
-	grid.addEventListener("paste", (event) => {
-		if (editing) return;
-		event.preventDefault();
-		paste(event.clipboardData?.getData("text/plain") ?? "");
-	});
-	/** Copy, cut and paste from a menu, where no clipboard event is at hand. */
-	function menuCopy(cut = false) {
-		if (!draft || (cut && !editable())) return;
-		const value = copySelection(cut);
-		void navigator.clipboard?.writeText(value).catch(() => undefined);
-		if (cut) clear();
-	}
-	async function menuPaste() {
-		let value: string | undefined;
-		try {
-			value = await navigator.clipboard.readText();
-		} catch {
-			value = copied?.data.tsv;
-		}
-		if (value) paste(value);
-		else note("Press Ctrl/⌘ V to paste.");
-	}
-
-	// ---- Menus ----------------------------------------------------------------
-
-	let closeMenu: (() => void) | undefined,
-		reopenGuard: { anchor: Element; until: number } | undefined;
-	function popover(
-		at: HTMLElement | { x: number; y: number },
-		label: string,
-		role: string,
-		fill: (panel: HTMLElement, close: () => void) => void,
-	) {
-		closeMenu?.();
-		const anchor = at instanceof HTMLElement ? at : undefined;
-		// A second press on the button that opened a menu only closes it.
-		if (
-			anchor &&
-			reopenGuard?.anchor === anchor &&
-			Date.now() < reopenGuard.until
-		)
-			return;
-		const panel = document.createElement("div");
-		panel.className = "menu";
-		panel.setAttribute("role", role);
-		panel.setAttribute("aria-label", label);
-		const close = () => {
-			panel.remove();
-			document.removeEventListener("mousedown", outside, true);
-			window.removeEventListener("blur", close);
-			anchor?.setAttribute("aria-expanded", "false");
-			closeMenu = undefined;
-		};
-		const outside = (event: Event) => {
-			if (panel.contains(event.target as Node)) return;
-			if (anchor?.contains(event.target as Node))
-				reopenGuard = { anchor, until: Date.now() + 400 };
-			close();
-		};
-		fill(panel, close);
-		panel.addEventListener("keydown", (event) => {
-			const items = [
-				...panel.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
-			];
-			const index = items.indexOf(document.activeElement as HTMLButtonElement);
-			if (event.key === "Escape" || event.key === "Tab") {
-				event.preventDefault();
-				event.stopPropagation();
-				close();
-				(anchor ?? grid).focus();
-			} else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-				event.preventDefault();
-				event.stopPropagation();
-				items[
-					(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) %
-						items.length
-				]?.focus();
-			}
-		});
-		root.append(panel);
-		const box = anchor?.getBoundingClientRect(),
-			x = box ? box.left : (at as { x: number }).x,
-			y = box ? box.bottom + 4 : (at as { y: number }).y;
-		panel.style.left =
-			Math.max(8, Math.min(x, window.innerWidth - panel.offsetWidth - 8)) +
-			"px";
-		panel.style.top =
-			Math.max(8, Math.min(y, window.innerHeight - panel.offsetHeight - 8)) +
-			"px";
-		anchor?.setAttribute("aria-expanded", "true");
-		document.addEventListener("mousedown", outside, true);
-		window.addEventListener("blur", close);
-		closeMenu = close;
-		panel.tabIndex = -1;
-		(panel.querySelector<HTMLElement>("button:not(:disabled)") ?? panel).focus({
-			preventScroll: true,
-		});
-	}
-	function openMenu(
-		at: HTMLElement | { x: number; y: number },
-		label: string,
-		items: MenuItem[],
-	) {
-		popover(at, label, "menu", (panel, close) => {
-			for (const item of items) {
-				if (item === "-") {
-					if (panel.lastElementChild?.tagName === "BUTTON")
-						panel.append(document.createElement("hr"));
-					continue;
-				}
-				const button = document.createElement("button");
-				button.type = "button";
-				button.textContent = item.label;
-				button.dataset.action = item.action;
-				button.disabled = !!item.disabled;
-				button.setAttribute("role", "menuitem");
-				if (item.danger) button.className = "danger";
-				button.onclick = () => {
-					close();
-					grid.focus();
-					item.run();
-				};
-				panel.append(button);
-			}
-		});
-	}
-	const act = (
-		label: string,
-		action: string,
-		extra: Partial<Exclude<MenuItem, "-">> = {},
-	): MenuItem => ({
-		label,
-		action,
-		run: () => structure(action),
-		disabled: !editable(),
-		...extra,
-	});
-	const clipboardItems = (): MenuItem[] => [
-		{
-			label: "Cut",
-			action: "cut",
-			run: () => menuCopy(true),
-			disabled: !editable(),
-		},
-		{ label: "Copy", action: "copy", run: () => menuCopy() },
-		{
-			label: "Paste",
-			action: "paste",
-			run: () => void menuPaste(),
-			disabled: !editable(),
-		},
-	];
-	const clearItem = (): MenuItem => ({
-		label: "Clear cells",
-		action: "clear",
-		run: clear,
-		disabled: !editable(),
-	});
-	const rowItems = (): MenuItem[] => [
-		act("Insert rows above", "insert-row"),
-		act("Delete selected rows", "delete-row", { danger: true }),
-	];
-	const columnItems = (): MenuItem[] => [
-		act("Insert columns before", "insert-column"),
-		act("Delete selected columns", "delete-column", { danger: true }),
-	];
-	const sheetItems = (): MenuItem[] => [
-		act("Rename sheet", "rename-sheet"),
-		act("Duplicate sheet", "duplicate-sheet"),
-		act("Move sheet left", "move-left"),
-		act("Move sheet right", "move-right"),
-		act("Delete sheet", "delete-sheet", { danger: true }),
-	];
-	const sortItems = (): MenuItem[] =>
-		(
-			[
-				["Sort A to Z", "ascending"],
-				["Sort Z to A", "descending"],
-			] as const
-		).map(([label, direction]) => ({
-			label,
-			action: "sort-" + direction,
-			disabled: !editable(),
-			run: () =>
-				workbook((w) =>
-					sortRange(w, sheet().id, bounds(), selection.focus.column, direction),
-				),
-		}));
-	/** Tools the toolbar had no room for stay reachable from More actions. */
-	const overflowItems = (): MenuItem[] =>
-		[
-			...toolbar.querySelectorAll<HTMLButtonElement>(
-				".group[hidden] button[title]",
-			),
-		].map((button) => ({
-			label: button.title.replace(/ \(.*\)$/, ""),
-			action: "tool-" + (button.id || button.dataset.format || button.title),
-			disabled: button.disabled,
-			run: () => button.click(),
-		}));
-	q("#more").onclick = (event) =>
-		openMenu(event.currentTarget as HTMLElement, "More actions", [
-			...overflowItems(),
-			"-",
-			...rowItems(),
-			...columnItems(),
-			"-",
-			act("Rename column", "rename-column"),
-			act("Row height", "row-height"),
-			act("Column width", "column-width"),
-			"-",
-			act("Freeze up to the selection", "freeze"),
-			act("Unfreeze", "unfreeze"),
-			"-",
-			sheet().filter
-				? act("Remove filter", "filter-remove")
-				: act("Create a filter", "filter-create"),
-			"-",
-			act("Add sheet", "add-sheet"),
-			...sheetItems(),
-		]);
-	q("#help").onclick = (event) =>
-		popover(
-			event.currentTarget as HTMLElement,
-			"Keyboard shortcuts",
-			"dialog",
-			(panel) => {
-				panel.classList.add("keys");
-				const title = document.createElement("h2"),
-					list = document.createElement("dl");
-				title.textContent = "Keyboard shortcuts";
-				for (const [keys, what] of SHORTCUTS) {
-					const term = document.createElement("dt"),
-						detail = document.createElement("dd");
-					term.textContent = keys;
-					detail.textContent = what;
-					list.append(term, detail);
-				}
-				panel.append(title, list);
-			},
-		);
-	q("#download").onclick = (event) =>
-		openMenu(event.currentTarget as HTMLElement, "Download", [
-			{ label: "CSV file", action: "csv", run: () => void download("csv") },
-			...(visitor
-				? []
-				: [
-						{
-							label: "Excel file",
-							action: "xlsx",
-							run: () => void download("xlsx"),
-						},
-						{ label: "PDF", action: "pdf", run: () => void download("pdf") },
-						{
-							label: "PDF with title and revision",
-							action: "pdf-revision",
-							run: () => void download("pdf", true),
-						},
-					]),
-		]);
-	function gridMenu(target: Element | null, at: { x: number; y: number }) {
-		if (!draft || !available) return;
-		const td = target?.closest<HTMLElement>("td[data-row]"),
-			rowHead = target?.closest<HTMLElement>("th[data-head]"),
-			columnHead = target?.closest("thead th"),
-			column = columnHead
-				? headCells.indexOf(columnHead as HTMLTableCellElement)
-				: -1,
-			b = bounds();
-		if (td) {
-			const row = Number(td.dataset.row),
-				col = Number(td.dataset.column);
-			// Right-clicking outside the selection moves it, like a normal click.
-			if (
-				row < b.rowStart ||
-				row > b.rowEnd ||
-				col < b.columnStart ||
-				col > b.columnEnd
-			) {
-				commitCell();
-				choose(row, col);
-			}
-			openMenu(at, "Cell actions", [
-				...clipboardItems(),
-				"-",
-				...rowItems(),
-				...columnItems(),
-				"-",
-				clearItem(),
-			]);
-		} else if (rowHead) {
-			const row = Number(rowHead.dataset.head);
-			if (row < b.rowStart || row > b.rowEnd) selectRow(row);
-			openMenu(at, "Row actions", [
-				...clipboardItems(),
-				"-",
-				...rowItems(),
-				act("Row height", "row-height"),
-				act("Freeze up to the selection", "freeze"),
-				"-",
-				clearItem(),
-			]);
-		} else if (column >= 0) {
-			if (column < b.columnStart || column > b.columnEnd) selectColumn(column);
-			openMenu(at, "Column actions", [
-				...clipboardItems(),
-				"-",
-				...columnItems(),
-				act("Rename column", "rename-column"),
-				act("Column width", "column-width"),
-				act("Freeze up to the selection", "freeze"),
-				"-",
-				...sortItems(),
-				"-",
-				clearItem(),
-			]);
-		}
-	}
-	table.addEventListener("contextmenu", (event) => {
-		if (event.target === editing) return;
-		event.preventDefault();
-		gridMenu(event.target as Element, { x: event.clientX, y: event.clientY });
-	});
-	// Toolbar buttons act on the selection, so pressing one must not move focus
-	// out of the grid or close the cell being typed in.
-	q(".bar").addEventListener("mousedown", (event) => {
-		if ((event.target as Element).closest("button")) event.preventDefault();
-	});
+	const { command, structure, popover, openMenu, act, gridMenu } =
+		createSheetMenus(context);
+	const { toggleFilter, openFilter } = createSheetFilters(context);
 
 	// ---- Pointer and keyboard -------------------------------------------------
 
 	table.addEventListener("mousedown", (event) => {
 		const td = (event.target as Element).closest<HTMLElement>("td[data-row]");
-		if (!td || event.button !== 0 || event.target === editing) return;
+		if (!td || event.button !== 0 || event.target === state.editing) return;
 		// Writing a formula: a click adds the cell to it instead of moving there.
 		const target = pickTarget();
 		if (target) {
@@ -3162,7 +1515,7 @@ export async function mountSheetClient(
 				row: Number(td.dataset.row),
 				column: Number(td.dataset.column),
 			};
-			picking = {
+			state.picking = {
 				input: target.input,
 				start: target.slot.start,
 				end: target.slot.end,
@@ -3178,7 +1531,7 @@ export async function mountSheetClient(
 		grid.focus();
 	});
 	table.addEventListener("mouseover", (event) => {
-		if (picking) {
+		if (state.picking) {
 			const td = (event.target as Element).closest<HTMLElement>("td[data-row]");
 			if (td)
 				placePick({
@@ -3192,9 +1545,12 @@ export async function mountSheetClient(
 		if (!td) return;
 		const row = Number(td.dataset.row),
 			column = Number(td.dataset.column);
-		if (row === selection.focus.row && column === selection.focus.column)
+		if (
+			row === state.selection.focus.row &&
+			column === state.selection.focus.column
+		)
 			return;
-		selection.focus = { row, column };
+		state.selection.focus = { row, column };
 		selectionChanged();
 	});
 	table.addEventListener("click", (event) => {
@@ -3247,227 +1603,16 @@ export async function mountSheetClient(
 		ArrowLeft: { row: 0, column: -1 },
 		ArrowRight: { row: 0, column: 1 },
 	};
-	// ---- Find: searches what cells show and hold, on this sheet or all ----
-	const findBar = q(".find"),
-		findInput = q<HTMLInputElement>("#find-value"),
-		findCount = q("#find-count"),
-		findOptions = q<HTMLButtonElement>("#find-options");
-	const findState = {
-		matchCase: false,
-		wholeCell: false,
-		formulas: false,
-		allSheets: false,
-	};
-	let matches: Array<{ sheet: string; row: number; column: number }> = [],
-		matchAt = -1,
-		filteredMatches = 0;
-	// Cells on the sheet in view that match, and the current one, for their tint.
-	let findHits = new Set<string>(),
-		findCurrent = "";
-	function findTest() {
-		const query = findState.matchCase
-			? findInput.value
-			: findInput.value.toLocaleLowerCase();
-		return (text: string) => {
-			const value = findState.matchCase ? text : text.toLocaleLowerCase();
-			return findState.wholeCell ? value === query : value.includes(query);
-		};
-	}
-	/** Every match in reading order: sheet order, then rows, then columns. */
-	function search() {
-		const query = findInput.value;
-		matches = [];
-		filteredMatches = 0;
-		if (query && draft?.workbook) {
-			const test = findTest();
-			const sheets = findState.allSheets
-				? draft.workbook.sheets
-				: draft.workbook.sheets.filter((item) => item.id === sheet().id);
-			for (const item of sheets) {
-				const hidden = item.id === sheet().id ? hiddenRows : filteredRows(item);
-				item.rows.forEach((line, row) =>
-					line?.forEach((cell, column) => {
-						if (!cell) return;
-						const input = cell.input ?? "";
-						const shown = formatWorkbookNumber(cell, draft!.workbook);
-						const formula = input.startsWith("=");
-						const hit =
-							test(shown) ||
-							(!formula && test(input)) ||
-							(formula && findState.formulas && test(input));
-						if (!hit) return;
-						if (hidden.has(row)) filteredMatches++;
-						else matches.push({ sheet: item.id, row, column });
-					}),
-				);
-			}
-		}
-		// Typing goes to the first match at or after the active cell.
-		const here = selection.focus;
-		const next = matches.findIndex(
-			(match) =>
-				(match.sheet === sheet().id &&
-					(match.row > here.row ||
-						(match.row === here.row && match.column >= here.column))) ||
-				(findState.allSheets &&
-					draft!.workbook!.sheets.findIndex((item) => item.id === match.sheet) >
-						draft!.workbook!.sheets.findIndex(
-							(item) => item.id === sheet().id,
-						)),
-		);
-		matchAt = -1;
-		if (matches.length) showMatch(0, next < 0 ? 0 : next);
-		else countFind();
-		paintFind();
-	}
-	function countFind() {
-		const query = findInput.value;
-		findCount.removeAttribute("data-bad");
-		findCount.title =
-			filteredMatches === 0
-				? ""
-				: matches.length
-					? `${filteredMatches} more ${filteredMatches === 1 ? "match is" : "matches are"} in rows hidden by a filter`
-					: `${filteredMatches} ${filteredMatches === 1 ? "result is" : "results are"} in rows hidden by a filter`;
-		if (!query) findCount.textContent = "";
-		else if (!matches.length) {
-			findCount.textContent = filteredMatches
-				? "Hidden by filter"
-				: "Nothing found";
-			findCount.setAttribute("data-bad", "");
-		} else
-			findCount.textContent =
-				matchAt >= 0
-					? `${matchAt + 1} of ${matches.length}`
-					: `${matches.length} found`;
-	}
-	/** Tint the matches on the sheet in view; the current one more strongly. */
-	function paintFind() {
-		findHits = new Set(
-			findBar.hidden
-				? []
-				: matches
-						.filter((match) => match.sheet === sheet().id)
-						.map((match) => `${match.row}:${match.column}`),
-		);
-		const current = matches[matchAt];
-		findCurrent =
-			!findBar.hidden && current && current.sheet === sheet().id
-				? `${current.row}:${current.column}`
-				: "";
-		for (const [row, tr] of rowEls)
-			for (const [col, slot] of slots) {
-				const td = tr.children[slot];
-				if (!td) continue;
-				const key = `${row}:${col}`;
-				td.classList.toggle("find-hit", findHits.has(key));
-				td.classList.toggle("find-current", findCurrent === key);
-			}
-	}
-	function showMatch(by: number, at?: number) {
-		if (!matches.length) return countFind();
-		matchAt =
-			at ??
-			(Math.max(matchAt, by < 0 ? 0 : -1) + by + matches.length) %
-				matches.length;
-		const match = matches[matchAt]!;
-		if (match.sheet !== sheet().id) switchTab(match.sheet);
-		tabBounds = undefined;
-		selection = {
-			anchor: { row: match.row, column: match.column },
-			focus: { row: match.row, column: match.column },
-		};
-		const d = dimensions();
-		selectionChanged(match.row >= d.rows || match.column >= d.columns);
-		reveal();
-		countFind();
-		paintFind();
-	}
-	function openFind() {
-		findBar.hidden = false;
-		findInput.select();
-		findInput.focus();
-		if (findInput.value) search();
-	}
-	function closeFind() {
-		findBar.hidden = true;
-		matches = [];
-		paintFind();
-		grid.focus();
-	}
-	function syncFindOptions() {
-		findOptions.toggleAttribute(
-			"data-on",
-			findState.matchCase ||
-				findState.wholeCell ||
-				findState.formulas ||
-				findState.allSheets,
-		);
-		findInput.placeholder = findState.allSheets
-			? "Find in all sheets"
-			: "Find in sheet";
-	}
-	findOptions.onclick = () =>
-		popover(findOptions, "Search options", "menu", (panel, close) => {
-			const option = (label: string, on: boolean, run: () => void) => {
-				const button = document.createElement("button");
-				button.type = "button";
-				button.setAttribute("role", "menuitemcheckbox");
-				button.setAttribute("aria-checked", String(on));
-				button.textContent = `${on ? "✓ " : ""}${label}`;
-				button.onclick = () => {
-					close();
-					run();
-					syncFindOptions();
-					search();
-					findInput.focus();
-				};
-				panel.append(button);
-			};
-			option(
-				"Match case",
-				findState.matchCase,
-				() => (findState.matchCase = !findState.matchCase),
-			);
-			option(
-				"Match entire cell",
-				findState.wholeCell,
-				() => (findState.wholeCell = !findState.wholeCell),
-			);
-			option(
-				"Also search formulas",
-				findState.formulas,
-				() => (findState.formulas = !findState.formulas),
-			);
-			panel.append(document.createElement("hr"));
-			option(
-				"This sheet",
-				!findState.allSheets,
-				() => (findState.allSheets = false),
-			);
-			option(
-				"All sheets",
-				findState.allSheets,
-				() => (findState.allSheets = true),
-			);
-		});
-	findInput.oninput = search;
-	findInput.onkeydown = (event) => {
-		event.stopPropagation();
-		const mod = event.ctrlKey || event.metaKey;
-		if (event.key === "Enter" || (mod && event.key.toLowerCase() === "g")) {
-			event.preventDefault();
-			showMatch(event.shiftKey ? -1 : 1);
-		} else if (event.key === "Escape") {
-			event.preventDefault();
-			closeFind();
-		}
-	};
-	q("#find-next").onclick = () => showMatch(1);
-	q("#find-previous").onclick = () => showMatch(-1);
-	q("#find-close").onclick = closeFind;
+	const { findBar, showMatch, openFind } = createSheetFind(context);
 	grid.onkeydown = (event) => {
-		if (event.isComposing || editing || !draft || busy || !available) return;
+		if (
+			event.isComposing ||
+			state.editing ||
+			!state.draft ||
+			state.busy ||
+			!state.available
+		)
+			return;
 		const mod = event.ctrlKey || event.metaKey,
 			key = event.key.toLowerCase();
 		if (mod && key === "f") {
@@ -3483,7 +1628,12 @@ export async function mountSheetClient(
 		if (mod && ["s", "z", "y", "a", "b", "i", "u", "d", "r"].includes(key)) {
 			event.preventDefault();
 			if (key === "s") void save(true);
-			else if (key === "z" && !event.shiftKey && offering && landed.undoable)
+			else if (
+				key === "z" &&
+				!event.shiftKey &&
+				state.offering &&
+				landed.undoable
+			)
 				// The agent's change is the newest one: undo takes that back first.
 				undoLanded();
 			else if (key === "z")
@@ -3495,8 +1645,9 @@ export async function mountSheetClient(
 					key === "b" ? "bold" : key === "i" ? "italic" : "underline";
 				format({
 					[name]:
-						!sheet().rows[selection.focus.row]?.[selection.focus.column]
-							?.format?.[name],
+						!sheet().rows[state.selection.focus.row]?.[
+							state.selection.focus.column
+						]?.format?.[name],
 				});
 			} else
 				workbook((w) =>
@@ -3508,10 +1659,10 @@ export async function mountSheetClient(
 		if (delta) {
 			event.preventDefault();
 			const point = mod
-				? jumpToDataEdge(sheet(), selection.focus, delta)
+				? jumpToDataEdge(sheet(), state.selection.focus, delta)
 				: {
-						row: selection.focus.row + delta.row,
-						column: selection.focus.column + delta.column,
+						row: state.selection.focus.row + delta.row,
+						column: state.selection.focus.column + delta.column,
 					};
 			choose(point.row, point.column, event.shiftKey);
 			reveal();
@@ -3528,7 +1679,7 @@ export async function mountSheetClient(
 					? event.key === "Home"
 						? 0
 						: dimensions().rows - 1
-					: selection.focus.row,
+					: state.selection.focus.row,
 				event.key === "Home" ? 0 : dimensions().columns - 1,
 				event.shiftKey,
 			);
@@ -3542,9 +1693,9 @@ export async function mountSheetClient(
 			choose(
 				Math.max(
 					0,
-					selection.focus.row + (event.key === "PageDown" ? page : -page),
+					state.selection.focus.row + (event.key === "PageDown" ? page : -page),
 				),
-				selection.focus.column,
+				state.selection.focus.column,
 				event.shiftKey,
 			);
 			reveal();
@@ -3557,7 +1708,10 @@ export async function mountSheetClient(
 		) {
 			event.preventDefault();
 			reveal();
-			const cell = cellAt(selection.focus.row, selection.focus.column),
+			const cell = cellAt(
+					state.selection.focus.row,
+					state.selection.focus.column,
+				),
 				box = cell?.getBoundingClientRect();
 			if (cell && box) gridMenu(cell, { x: box.left + 8, y: box.bottom });
 		} else if (event.key === "Delete" || event.key === "Backspace") {
@@ -3568,17 +1722,6 @@ export async function mountSheetClient(
 			startEdit(event.key);
 		}
 	};
-	function commitFormula() {
-		if (!formulaDirty || !editable()) return;
-		const p = selection.focus,
-			value = formula.value;
-		formulaDirty = false;
-		if (value === (sheet().rows[p.row]?.[p.column]?.input ?? "")) {
-			syncRetainedDraft();
-			return;
-		}
-		edit(() => put(p.row, p.column, value));
-	}
 	formula.maxLength = 8192;
 	assist(formula as HTMLInputElement);
 	q("#fx").addEventListener("mousedown", (event) => event.preventDefault());
@@ -3591,7 +1734,7 @@ export async function mountSheetClient(
 	q("#lock-ref").onclick = () => lockReference(formulaInput());
 	formula.oninput = () => {
 		if (!editable()) return;
-		formulaDirty = true;
+		state.formulaDirty = true;
 		retainSoon();
 	};
 	formula.onkeydown = (event) => {
@@ -3602,7 +1745,7 @@ export async function mountSheetClient(
 			grid.focus();
 		} else if (event.key === "Escape") {
 			event.preventDefault();
-			formulaDirty = false;
+			state.formulaDirty = false;
 			formula.blur();
 			syncChrome();
 			grid.focus();
@@ -3629,16 +1772,29 @@ export async function mountSheetClient(
 
 	formula.onchange = commitFormula;
 	namebox.onkeydown = (event) => {
-		if (event.key !== "Enter" || !draft) return;
+		if (event.key !== "Enter" || !state.draft) return;
 		const d = dimensions(),
 			next = parseRangeLabel(namebox.value, MAX_ROWS, MAX_COLUMNS);
 		if (next) {
-			tabBounds = undefined;
-			selection = next;
-			selection.anchor = clampCoordinate(next.anchor, MAX_ROWS, MAX_COLUMNS);
-			selection.focus = clampCoordinate(next.focus, MAX_ROWS, MAX_COLUMNS);
-			const rows = Math.max(selection.focus.row, selection.anchor.row) + 1,
-				columns = Math.max(selection.focus.column, selection.anchor.column) + 1;
+			state.tabBounds = undefined;
+			state.selection = next;
+			state.selection.anchor = clampCoordinate(
+				next.anchor,
+				MAX_ROWS,
+				MAX_COLUMNS,
+			);
+			state.selection.focus = clampCoordinate(
+				next.focus,
+				MAX_ROWS,
+				MAX_COLUMNS,
+			);
+			const rows =
+					Math.max(state.selection.focus.row, state.selection.anchor.row) + 1,
+				columns =
+					Math.max(
+						state.selection.focus.column,
+						state.selection.anchor.column,
+					) + 1;
 			const grow = rows > d.rows || columns > d.columns;
 			if (grow) {
 				viewRows = Math.max(d.rows, rows);
@@ -3659,8 +1815,9 @@ export async function mountSheetClient(
 				| "wrap";
 			format({
 				[key]:
-					!sheet().rows[selection.focus.row]?.[selection.focus.column]
-						?.format?.[key],
+					!sheet().rows[state.selection.focus.row]?.[
+						state.selection.focus.column
+					]?.format?.[key],
 			});
 		};
 	q<HTMLInputElement>("#font-size").onchange = (event) =>
@@ -3793,7 +1950,7 @@ export async function mountSheetClient(
 			note("Select a row label and at least one value column.", true);
 			return;
 		}
-		if (draft!.workbook!.sheets.length >= 32) {
+		if (state.draft!.workbook!.sheets.length >= 32) {
 			note("A workbook can hold up to 32 sheets.", true);
 			return;
 		}
@@ -3812,7 +1969,7 @@ export async function mountSheetClient(
 		let name = "Pivot",
 			suffix = 2;
 		while (
-			draft!.workbook!.sheets.some(
+			state.draft!.workbook!.sheets.some(
 				(item) => item.name.toLowerCase() === name.toLowerCase(),
 			)
 		)
@@ -3845,670 +2002,23 @@ export async function mountSheetClient(
 	] as const)
 		q(id).onclick = () =>
 			workbook((w) =>
-				sortRange(w, sheet().id, bounds(), selection.focus.column, direction),
-			);
-
-	// ---- Other people's saves ---------------------------------------------------
-
-	/** Decide what to do about a newer saved version, if there is one. */
-	/**
-	 * Light up the cells that differ from `before` on screen. Someone who is
-	 * only watching is taken to the first of them, on its tab.
-	 */
-	function light(before: Content, agent = false) {
-		const old = new Map(
-			before.workbook?.sheets.map((item) => [item.id, item.rows]),
-		);
-		const found = new Map<string, Set<string>>();
-		// A cell with nothing in it is the same as no cell: a grid that grew
-		// has not changed where it is still empty.
-		const print = (
-			cell:
-				| { input?: unknown; format?: unknown; value?: unknown }
-				| null
-				| undefined,
-		) =>
-			cell && (cell.input || cell.format || cell.value != null)
-				? JSON.stringify(cell)
-				: "";
-		let first: { id: string; row: number; column: number } | undefined;
-		for (const item of draft!.workbook!.sheets) {
-			const rows = old.get(item.id);
-			const cells = new Set<string>();
-			item.rows.forEach((line, row) =>
-				line.forEach((cell, column) => {
-					if (print(rows?.[row]?.[column]) === print(cell)) return;
-					cells.add(row + ":" + column);
-					first ??= { id: item.id, row, column };
-				}),
-			);
-			if (cells.size) found.set(item.id, cells);
-		}
-		if (!first) return;
-		lit = found;
-		// An agent's change to a tab out of view marks it for a moment.
-		if (agent) {
-			for (const id of found.keys()) if (id !== sheet().id) touched.add(id);
-			markTabs();
-			clearTimeout(touchTimer);
-			touchTimer = setTimeout(() => {
-				touched.clear();
-				if (!destroyed && draft) markTabs();
-			}, TOUCH_MS);
-		}
-		clearTimeout(litTimer);
-		litTimer = setTimeout(() => {
-			lit = new Map();
-			if (!destroyed && draft) paintWindow();
-		}, LANDED_SHOWN_MS);
-		if (!input.watching || unsaved()) return;
-		const at = found.has(sheet().id)
-			? [...found.get(sheet().id)!][0]!.split(":").map(Number)
-			: [first.row, first.column];
-		if (!found.has(sheet().id)) {
-			tabBounds = undefined;
-			draft!.workbook!.activeSheetId = first.id;
-		}
-		shown = { row: at[0]!, column: at[1]! };
-	}
-	/** Someone else's save replaced `before` on screen: show it, and offer undo for an agent's. */
-	function land(before: Content, agent: boolean) {
-		landed.add(before, structuredClone(draft!), agent);
-		light(before, agent);
-		offering = agent && canEdit;
-		clearTimeout(offerTimer);
-		if (offering)
-			offerTimer = setTimeout(() => {
-				offering = false;
-				external();
-			}, LANDED_UNDO_MS);
-	}
-	/**
-	 * Take the agent's change set back out as an edit of the person's own: it
-	 * saves as a new change and their own undo brings the agent's work back.
-	 */
-	function undoLanded() {
-		if (!editable()) return;
-		const before = draft!,
-			content = landed.undo(structuredClone(before));
-		if (!content) return;
-		edit(() => adopt(content));
-		light(before);
-		paintWindow();
-		note("Agent change undone.");
-	}
-	function external() {
-		if (!loaded || busy || !available || destroyed) return;
-		if (retainedConflict) {
-			banner(
-				"You have changes from an earlier visit that were never saved, and this sheet has changed since.",
-				[
-					["Show my changes", "review", () => void review()],
-					["Discard them", "discard", () => void load(true)],
-				],
-			);
-			return;
-		}
-		if (reviewing) {
-			banner(
-				"These are your earlier changes. Keeping them replaces what others changed in this sheet since.",
-				[
-					["Keep mine", "mine", keepReviewed],
-					["Use theirs", "theirs", () => void load(true)],
-				],
-			);
-			return;
-		}
-		if (dirty && choice > basis) {
-			banner(
-				"Someone else changed the same cells you just edited. Choose which version to keep there; all other changes from both of you are kept.",
-				[
-					["Keep mine", "mine", () => void mergeLatest("mine")],
-					["Use theirs", "theirs", () => void mergeLatest("theirs")],
-				],
-			);
-			return;
-		}
-		if (offering && landed.undoable)
-			banner("An agent changed this sheet.", [
-				["Undo agent change", "undo", undoLanded],
-			]);
-		else {
-			offering = false;
-			banner();
-		}
-		const current = Math.max(pendingRevision, loaded.revision.revision);
-		if (current <= basis) {
-			pendingRevision = 0;
-			return;
-		}
-		if (saving || merging || refreshing) return;
-		// Text still being typed waits; the update merges once the cell is done.
-		if (formulaDirty || editing) return;
-		if (dirty) {
-			if (current > choice) void mergeLatest();
-		} else void refresh();
-	}
-	/**
-	 * Cells this tab saved a moment ago, so a later save by someone else that
-	 * replaces them is said out loud instead of changing them unseen.
-	 */
-	const recentSaves = new Map<string, { input: string; at: number }>();
-	function rememberSaved(before: Content | undefined, after: Content) {
-		const now = Date.now();
-		for (const [key, entry] of recentSaves)
-			if (now - entry.at > RACE_WINDOW_MS) recentSaves.delete(key);
-		const changed: Array<[string, string]> = [];
-		for (const item of after.workbook?.sheets ?? []) {
-			const old = before?.workbook?.sheets.find((row) => row.id === item.id);
-			item.rows.forEach((line, row) =>
-				line.forEach((cell, column) => {
-					const input = cell?.input ?? "";
-					if ((old?.rows[row]?.[column]?.input ?? "") !== input)
-						changed.push([`${item.id}!${row}:${column}`, input]);
-				}),
-			);
-			if (changed.length > RACE_NOTICE_CELLS) return;
-		}
-		for (const [key, input] of changed)
-			recentSaves.set(key, { input, at: now });
-	}
-	/** Say so when someone else's save just replaced cells this tab saved. */
-	function noticeReplaced(incoming: Content, agent: boolean) {
-		if (agent || !recentSaves.size) return;
-		const now = Date.now();
-		const replaced: Array<{
-			sheet: OsWorkbookSheet;
-			row: number;
-			column: number;
-		}> = [];
-		for (const item of incoming.workbook?.sheets ?? [])
-			item.rows.forEach((line, row) =>
-				line.forEach((cell, column) => {
-					const key = `${item.id}!${row}:${column}`,
-						saved = recentSaves.get(key);
-					if (!saved || now - saved.at > RACE_WINDOW_MS) return;
-					recentSaves.delete(key);
-					if ((cell?.input ?? "") !== saved.input)
-						replaced.push({ sheet: item, row, column });
-				}),
-			);
-		if (!replaced.length) return;
-		const first = replaced[0]!,
-			ref = cellLabel({ row: first.row, column: first.column }),
-			name = first.sheet.id === sheet().id ? ref : `${first.sheet.name}!${ref}`;
-		note(
-			replaced.length === 1
-				? `${name} changed elsewhere after your edit, so the other value is shown`
-				: `${replaced.length} cells changed elsewhere after your edits, so the other values are shown`,
-			true,
-			2200,
-		);
-	}
-	/** Show someone else's save in place when nothing here is unsaved. */
-	async function refresh() {
-		if (!loaded || !draft) return;
-		refreshing = true;
-		const version = generation;
-		let again = false;
-		try {
-			const latest = parse(await readLatest());
-			if (latest.output.id !== loaded?.output.id)
-				throw new Error("The sheet binding changed");
-			if (destroyed) return;
-			pendingRevision = 0;
-			if (latest.revision.revision <= basis) return;
-			const content = await evaluate(latest.revision.content);
-			if (destroyed) return;
-			if (version !== generation || unsaved()) {
-				// Edited meanwhile: the merge path takes it from here.
-				pendingRevision = latest.revision.revision;
-				again = true;
-				return;
-			}
-			const before = draft;
-			loaded = latest;
-			basis = latest.revision.revision;
-			adopt(content);
-			arrive(before!, draft!);
-			noticeReplaced(content, savedByAgent(latest.revision));
-			q("h1").textContent = latest.output.title;
-			land(before, savedByAgent(latest.revision));
-			syncGrid();
-			showLanded();
-			external();
-		} catch (error) {
-			pendingRevision = 0;
-			if (!destroyed && denied(error)) await unavailable(error);
-		} finally {
-			refreshing = false;
-			if (again) external();
-		}
-	}
-	/**
-	 * Bring someone else's newer save into the unsaved sheet, without locking
-	 * the grid. Only changes made on top of the version this editor loaded can
-	 * merge here.
-	 */
-	async function mergeLatest(prefer?: OutputMergePreference) {
-		if (
-			!loaded ||
-			!draft ||
-			!dirty ||
-			formulaDirty ||
-			editing ||
-			busy ||
-			merging ||
-			saving ||
-			destroyed ||
-			retainedConflict ||
-			reviewing ||
-			basis !== loaded.revision.revision
-		)
-			return;
-		merging = true;
-		const version = generation;
-		let again = false;
-		try {
-			const latest = parse(await readLatest());
-			if (destroyed) return;
-			// Never retry in a loop: the next change notice or save tries again.
-			pendingRevision = 0;
-			if (latest.revision.revision <= basis) {
-				choice = 0;
-				return;
-			}
-			const [base, theirs] = await Promise.all([
-				evaluate(loaded.revision.content),
-				evaluate(latest.revision.content),
-			]);
-			if (destroyed) return;
-			const stale = () => {
-				if (version === generation) return false;
-				pendingRevision = latest.revision.revision;
-				again = true;
-				return true;
-			};
-			if (stale()) return;
-			// Where both changed one cell, this unsaved edit is the later one and
-			// wins, without a question.
-			const result = mergeOutputContent(base, draft, theirs, {
-				prefer: prefer ?? "mine",
-			});
-			if (!result.ok) {
-				choice = latest.revision.revision;
-				return;
-			}
-			const merged = await evaluate(result.content as Content);
-			if (destroyed || stale()) return;
-			choice = 0;
-			const before = draft;
-			loaded = latest;
-			basis = latest.revision.revision;
-			adopt(merged);
-			generation++;
-			arrive(before!, draft!);
-			noticeReplaced(theirs, savedByAgent(latest.revision));
-			land(before, savedByAgent(latest.revision));
-			syncGrid();
-			showLanded();
-			void retainDraft();
-			scheduleSave(0);
-		} catch (error) {
-			pendingRevision = 0;
-			if (destroyed) return;
-			if (denied(error)) await unavailable(error);
-			else {
-				note(
-					"Couldn't bring in the latest changes yet. Your work is still here.",
-					true,
-				);
-				status.title = text(error);
-			}
-		} finally {
-			merging = false;
-			// Typing during the merge restarts it shortly, not in a tight loop.
-			if (again) setTimeout(external, 300);
-			else external();
-		}
-	}
-	const sameCells = (a: Content, b: Content) =>
-		JSON.stringify(
-			a.workbook?.sheets.map((item) => ({
-				...item,
-				rows: item.rows.map((row) =>
-					row.map((cell) =>
-						cell && (cell.input || cell.format)
-							? [cell.input, cell.format]
-							: null,
-					),
+				sortRange(
+					w,
+					sheet().id,
+					bounds(),
+					state.selection.focus.column,
+					direction,
 				),
-			})),
-		) ===
-		JSON.stringify(
-			b.workbook?.sheets.map((item) => ({
-				...item,
-				rows: item.rows.map((row) =>
-					row.map((cell) =>
-						cell && (cell.input || cell.format)
-							? [cell.input, cell.format]
-							: null,
-					),
-				),
-			})),
-		);
-	async function load(discardDraft = false) {
-		busy = true;
-		generation++;
-		clearTimeout(saveTimer);
-		controls();
-		restStatus();
-		try {
-			// Opening reads the whole sheet once; everything after is changes only.
-			sync.forget();
-			const result = sync.remember(parse(await readSheet()));
-			if (destroyed) return;
-			loaded = result;
-			choice = 0;
-			reviewing = false;
-			let retained: RetainedDraft | null = null;
-			if (canEdit) {
-				if (discardDraft) await draftOperation("app.draft.clear", draftArgs());
-				else
-					retained = await draftOperation<RetainedDraft | null>(
-						"app.draft.read",
-						draftArgs(),
-					);
-			}
-			if (destroyed) return;
-			if (
-				retained &&
-				(retained.content?.kind !== "sheet" ||
-					!Number.isInteger(retained.revision) ||
-					retained.revision < 1)
-			)
-				throw new Error("The retained sheet draft is invalid");
-			const [saved, kept] = await Promise.all([
-				evaluate(result.revision.content),
-				retained ? evaluate(retained.content) : undefined,
-			]);
-			if (destroyed) return;
-			// A copy that already made it into the saved sheet needs no question.
-			if (kept && sameCells(kept, saved)) {
-				retained = null;
-				void draftOperation("app.draft.clear", draftArgs()).catch(
-					() => undefined,
-				);
-			}
-			// Changes kept from an older revision merge into the newer saved
-			// sheet cell by cell; a question is left only when the same cells
-			// changed or that older revision is no longer stored.
-			let combined: Content | undefined;
-			if (retained && kept && retained.revision !== result.revision.revision) {
-				const older = await olderSheet(retained.revision);
-				const merged = older
-					? mergeOutputContent(await evaluate(older), kept, saved)
-					: undefined;
-				if (destroyed) return;
-				if (merged?.ok) combined = await evaluate(merged.content as Content);
-				if (destroyed) return;
-			}
-			retainedConflict =
-				retained && retained.revision !== result.revision.revision && !combined
-					? retained
-					: undefined;
-			const matching =
-				combined ?? (retained && !retainedConflict ? kept : undefined);
-			draft = matching ?? saved;
-			basis = result.revision.revision;
-			available = true;
-			fatal = saveError = "";
-			dirty = !!matching;
-			formulaDirty = false;
-			saveDeadline = retryDelay = retryAt = 0;
-			undo.length = redo.length = 0;
-			arrived = [];
-			q("h1").textContent = result.output.title;
-			busy = false;
-			controls();
-			syncGrid();
-			restStatus();
-			if (dirty) {
-				note("Restored your unsaved changes");
-				scheduleSave();
-			}
-		} catch (error) {
-			if (!destroyed) await unavailable(error);
-		} finally {
-			busy = false;
-			controls();
-			if (status.dataset.state === "loading") restStatus();
-			external();
-		}
-	}
-	/** Put the earlier, never-saved changes on screen so they can be judged. */
-	async function review() {
-		if (!retainedConflict || busy || !available) return;
-		const retained = retainedConflict,
-			outputId = loaded!.output.id;
-		busy = true;
-		controls();
-		try {
-			const result = parse(await readLatest());
-			if (result.output.id !== outputId)
-				throw new Error("The sheet binding changed");
-			const content = await evaluate(retained.content);
-			if (destroyed) return;
-			loaded = result;
-			draft = content;
-			basis = retained.revision;
-			retainedConflict = undefined;
-			reviewing = true;
-			dirty = true;
-			generation++;
-			busy = false;
-			controls();
-			syncGrid();
-		} catch (error) {
-			if (!destroyed) await unavailable(error);
-		} finally {
-			busy = false;
-			controls();
-			external();
-		}
-	}
-	function keepReviewed() {
-		if (!reviewing || !loaded) return;
-		reviewing = false;
-		basis = loaded.revision.revision;
-		banner();
-		void save(true);
-	}
-
-	// ---- Saving -----------------------------------------------------------------
-
-	/** Save after a pause in editing, at the latest a few seconds after the first change. */
-	function scheduleSave(pause = SAVE_PAUSE) {
-		if (!canEdit || !available || destroyed) return;
-		const now = Date.now();
-		if (!saveDeadline) saveDeadline = now + SAVE_CAP;
-		clearTimeout(saveTimer);
-		saveTimer = setTimeout(
-			() => void save(),
-			Math.max(0, Math.min(pause, saveDeadline - now), retryAt - now),
-		);
-	}
-	/**
-	 * Save the sheet. One save runs at a time; changes made meanwhile go out
-	 * with the next one. `now` is someone asking for it (Ctrl/⌘ S): it also
-	 * takes the cell being typed and records an explicit revision.
-	 */
-	function save(now = false): Promise<void> {
-		if (now) {
-			commitCell();
-			commitFormula();
-			flash = true;
-			retryAt = 0;
-		}
-		if (saving) {
-			saveQueued = true;
-			return saving;
-		}
-		if (!canSave() || reviewing || !dirty || choice > basis || merging) {
-			if (!dirty) flash = false;
-			return Promise.resolve();
-		}
-		saving = run().finally(() => {
-			saving = undefined;
-			after();
-		});
-		markSave();
-		return saving;
-	}
-	let saveOutcome: "saved" | "failed" | "conflict" | "stopped" = "stopped";
-	async function run() {
-		clearTimeout(saveTimer);
-		saveDeadline = 0;
-		saveQueued = false;
-		saveOutcome = "stopped";
-		const version = generation;
-		try {
-			const content = await evaluate(structuredClone(draft!));
-			const sentFrom = loaded?.revision.content;
-			const result = parse(await sync.save(content, basis, readSheet, flash));
-			rememberSaved(sentFrom, content);
-			if (destroyed) {
-				// The editor closed mid-save: leave the next visit a clean start, or
-				// exactly what was still unsaved, on top of what was just saved.
-				if (closing)
-					await (
-						version === closing.version && !closing.raw
-							? bridge.call("app.draft.clear", draftArgs())
-							: bridge.call("app.draft.write", {
-									...draftArgs(),
-									revision: result.revision.revision,
-									content: closing.content,
-								})
-					).catch(() => undefined);
-				return;
-			}
-			loaded = result;
-			basis = result.revision.revision;
-			saveOutcome = "saved";
-			if (version === generation) {
-				dirty = false;
-				// The saved copy stays as stored: later saves compare against it,
-				// and edits here change cells in place.
-				adopt(structuredClone(result.revision.content));
-				paintWindow();
-				syncChrome();
-				syncRetainedDraft();
-			} else {
-				// Changes made while saving stay on top of what the server kept. Its
-				// answer can hold other people's saves that it merged in; without
-				// them here, the next save would put the older cells back.
-				const theirs = await evaluate(result.revision.content);
-				if (!destroyed && draft) {
-					const merged = mergeOutputContent(content, draft, theirs, {
-						prefer: "mine",
-					});
-					if (merged.ok) {
-						const before = draft;
-						adopt(merged.content as Content);
-						generation++;
-						arrive(before, draft);
-						noticeReplaced(theirs, savedByAgent(result.revision));
-						land(before, savedByAgent(result.revision));
-						scheduleCalculation();
-						syncGrid();
-						showLanded();
-					}
-				}
-				void retainDraft();
-			}
-		} catch (error) {
-			if (destroyed || !(await verifyAccess())) return;
-			if (pendingRevision > basis) saveOutcome = "conflict";
-			else {
-				saveOutcome = "failed";
-				lasting = lastingSaveFailure(error);
-				saveError = lasting || text(error);
-			}
-		}
-	}
-	/** Report the save and line up whatever comes next. */
-	function after() {
-		if (destroyed || !available) return;
-		if (saveOutcome === "saved") {
-			saveError = lasting = "";
-			retryDelay = retryAt = 0;
-			if (!noting) restStatus();
-			flash = false;
-			if (dirty) scheduleSave(saveQueued ? 0 : SAVE_PAUSE);
-		} else if (saveOutcome === "failed" && lasting) {
-			// Sending the same sheet again cannot work: say why once and wait
-			// for the next change.
-			retryDelay = retryAt = 0;
-			restStatus();
-		} else if (saveOutcome === "failed") {
-			retryDelay = Math.min(
-				RETRY_CAP,
-				retryDelay ? retryDelay * 2 : RETRY_FIRST,
 			);
-			retryAt = Date.now() + retryDelay;
-			restStatus();
-			scheduleSave(retryDelay);
-		} else if (!noting) restStatus();
-		markSave();
-		// A conflict merges the newer version in, then saves again.
-		external();
-	}
-	async function download(
-		kind: "csv" | "xlsx" | "pdf",
-		revisionHeader = false,
-	) {
-		if (!loaded || !available || busy) return;
-		try {
-			// Download what is on screen, not the version from a moment ago.
-			commitCell();
-			commitFormula();
-			if (dirty) await save();
-			if (!loaded) return;
-			if (kind === "csv") {
-				const result = await call<{
-					title: string;
-					revision: number;
-					mimeType: string;
-					text: string;
-				}>("exportCsv");
-				await bridge.call("app.download", {
-					filename:
-						(result.title || "Sheet").replace(/[\\/:*?"<>|]/g, "_") + ".csv",
-					mimeType: result.mimeType,
-					text: result.text,
-				});
-			} else
-				await bridge.call("app.exportOutput", {
-					slot,
-					format: kind,
-					...(revisionHeader ? { revisionHeader: true } : {}),
-					expectedRevision: loaded.revision.revision,
-				});
-			if (dirty) note("Downloaded the last saved version.");
-		} catch (error) {
-			if (destroyed || !(await verifyAccess())) return;
-			note("Couldn't download the sheet. " + text(error), true);
-		}
-	}
 
 	// ---- Page wiring ------------------------------------------------------------
 
 	const mouseup = () => {
 		dragging = false;
 		// A picked range stays outlined only while it is being chosen.
-		if (picking) {
-			const input = picking.input;
-			picking = undefined;
+		if (state.picking) {
+			const input = state.picking.input;
+			state.picking = undefined;
 			clearPickMarks();
 			input.focus();
 		}
@@ -4517,13 +2027,13 @@ export async function mountSheetClient(
 	grid.addEventListener(
 		"scroll",
 		() => {
-			closeMenu?.();
+			state.closeMenu?.();
 			if (scrollQueued) return;
 			scrollQueued = true;
 			// One window update per frame, however many scroll events arrive.
 			frame(() => {
 				scrollQueued = false;
-				if (draft && !destroyed) follow();
+				if (state.draft && !state.destroyed) follow();
 			});
 		},
 		{ passive: true },
@@ -4542,130 +2052,11 @@ export async function mountSheetClient(
 		typeof ResizeObserver === "function"
 			? new ResizeObserver(() => {
 					fitToolbar();
-					if (draft && available && !destroyed) measure();
+					if (state.draft && state.available && !state.destroyed) measure();
 				})
 			: undefined;
 	observer?.observe(grid);
 	observer?.observe(toolbar);
-	const onMessage = (event: MessageEvent) => {
-		if (
-			event.source !== window.parent ||
-			event.data?.jsonrpc !== "2.0" ||
-			event.data.method !== "tedix/outputs-changed" ||
-			!Array.isArray(event.data.params?.outputs)
-		)
-			return;
-		for (const output of event.data.params.outputs)
-			if (
-				output.slot === slot &&
-				(!loaded || output.outputId === loaded.output.id) &&
-				Number.isInteger(output.revision) &&
-				output.revision > 0
-			)
-				pendingRevision = Math.max(pendingRevision, output.revision);
-		external();
-	};
-	window.addEventListener("message", onMessage);
-	/** Leaving the page: keep a safety copy and save what is finished. */
-	const leaving = () => {
-		if (!unsaved()) return;
-		void retainDraft();
-		if (dirty) {
-			retryAt = 0;
-			void save();
-		}
-	};
-	const onVisibility = () => {
-		if (document.visibilityState === "hidden") leaving();
-	};
-	const onOnline = () => {
-		if (!noting) restStatus();
-		else markSave();
-		if (!dirty || lasting) return;
-		retryAt = 0;
-		void save();
-	};
-	const beforeUnload = (event: BeforeUnloadEvent) => {
-		if (!unsaved()) return;
-		leaving();
-		event.preventDefault();
-		event.returnValue = "";
-	};
-	document.addEventListener("visibilitychange", onVisibility);
-	window.addEventListener("pagehide", leaving);
-	window.addEventListener("online", onOnline);
-	window.addEventListener("offline", markSave);
-	window.addEventListener("beforeunload", beforeUnload);
-	const settled = () =>
-		Promise.allSettled([saving, ...pendingDraftWrites, draftQueue]);
-	try {
-		const context = await bridge.call<{
-			role: string;
-			workspaceId: string;
-			grants: { slot: string; operations: string[] }[];
-			settings?: { slot?: string };
-		}>("context");
-		workspaceId = context.workspaceId;
-		slot = context.settings?.slot ?? "";
-		sync = createOutputSync<Content, Saved>(bridge, slot);
-		visitor = context.role === "edit";
-		canEdit =
-			(context.role === "owner" ||
-				context.role === "build" ||
-				context.role === "edit") &&
-			context.grants?.some(
-				(grant) =>
-					grant.slot === slot && grant.operations.includes("outputs.write"),
-			) === true;
-		await load();
-		fitToolbar();
-		if (available) measure();
-	} catch (error) {
-		fatal = text(error);
-		restStatus();
-		controls();
-	}
-	return {
-		dispose() {
-			if (destroyed) return settled();
-			closeMenu?.();
-			// Finished changes are saved on the way out; text still being typed is
-			// kept as a draft for the next visit.
-			if (editable() && unsaved()) {
-				closing = {
-					content: snapshotDraft(),
-					raw: !!editing || formulaDirty,
-					version: generation,
-				};
-				void retainDraft();
-				if (dirty && !reviewing) {
-					retryAt = 0;
-					void save();
-				}
-			}
-			destroyed = true;
-			generation++;
-			for (const timer of [
-				calcTimer,
-				retainTimer,
-				saveTimer,
-				statusTimer,
-				litTimer,
-				offerTimer,
-			])
-				clearTimeout(timer);
-			input.stop();
-			observer?.disconnect();
-			document.removeEventListener("mouseup", mouseup);
-			document.removeEventListener("visibilitychange", onVisibility);
-			window.removeEventListener("message", onMessage);
-			window.removeEventListener("pagehide", leaving);
-			window.removeEventListener("online", onOnline);
-			window.removeEventListener("offline", markSave);
-			window.removeEventListener("beforeunload", beforeUnload);
-			style.remove();
-			return settled();
-		},
-		save: () => save(true),
-	};
+	await connect();
+	return { dispose: () => dispose(observer, mouseup), save: () => save(true) };
 }

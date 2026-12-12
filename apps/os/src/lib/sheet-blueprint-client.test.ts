@@ -13,10 +13,8 @@ import {
 	workbookFromProjection,
 } from "@tedix/api-contract/utils/os-output-content";
 import { evaluateWorkbook } from "./workbook-formulas";
-import {
-	mountSheetClient,
-	type SheetClientBridge,
-} from "../gadgets/sheet-client";
+import { mountSheetClient } from "../gadgets/sheet-client";
+import type { SheetClientBridge } from "../gadgets/sheet-sync";
 
 type Sheet = Extract<OsOutputContent, { kind: "sheet" }>;
 const cleanups: Array<() => unknown> = [];
