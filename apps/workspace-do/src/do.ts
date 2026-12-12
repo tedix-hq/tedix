@@ -1,3 +1,10 @@
+import {
+	type TurnRow,
+	respondingTediId,
+	approvalParties,
+	type ApprovalRow,
+	type QueuedMessageRow,
+} from "./workspace-chat-rows";
 import { createWorkspacePersonChats } from "./workspace-person-chats";
 import { createWorkspaceOutputTransfers } from "./workspace-output-transfers";
 import type {
@@ -72,7 +79,7 @@ import {
 	type ConversationTransferRow,
 	type ConversationTransferTable,
 } from "./conversation-transfer";
-import type { ActionClass } from "@tedix/api-contract/utils/approval-holds";
+
 import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
 import type {
 	OsWorkspaceChangeRecordsQuery,
@@ -549,20 +556,6 @@ export interface WorkspaceUsage {
 	runStatus: OsWorkspaceRunStatusSummary;
 }
 
-interface TurnRow {
-	turn_id: string;
-	conversation_id: string;
-	status: TurnStatus;
-	actor_id: string;
-	actor_kind: ActorKind;
-	tedi_id: string | null;
-	text: string | null;
-	error: string | null;
-	first_seq: number | null;
-	started_at: string;
-	finished_at: string | null;
-}
-
 function isAgentBrowserTurn(actorKind: ActorKind, actorId: string) {
 	return (
 		actorKind === "external_agent" &&
@@ -584,11 +577,6 @@ function appFocusPrompt(focus: WorkspaceChatFocus | undefined): string {
 		: "";
 }
 
-/** The tedi that answers a turn: a picked guest or the tedi that started it. */
-function respondingTediId(turn: TurnRow): string | null {
-	return turn.tedi_id ?? (turn.actor_kind === "tedi" ? turn.actor_id : null);
-}
-
 // Prefer a person's own message over a handoff, app request or run report.
 const CHAT_RECIPIENT_TURN = `SELECT t.turn_id FROM turns t
 LEFT JOIN events e ON e.seq = t.first_seq
@@ -598,72 +586,8 @@ WHERE t.conversation_id = c.id ORDER BY (
 	AND json_extract(e.body, '$.runReport') IS NULL
 ) DESC, t.started_at DESC, t.first_seq DESC LIMIT 1`;
 
-/**
- * Who an approval card names: the one who sent the turn and, when a person
- * addressed a tedi, the tedi that will apply the change.
- */
-function approvalParties(turn: TurnRow | undefined) {
-	if (!turn) return {};
-	return {
-		requester: {
-			id: turn.actor_id,
-			kind:
-				turn.actor_kind === "tedi" ? ("tedi" as const) : ("person" as const),
-		},
-		...(turn.tedi_id ? { actingTediId: turn.tedi_id } : {}),
-	};
-}
-
 /** The most waiting requests one hello carries. */
 const WAITING_APPROVALS_LIMIT = 200;
-
-interface ApprovalRow {
-	approval_id: string;
-	turn_id: string;
-	conversation_id: string;
-	step_id: string;
-	binding: string;
-	method: string;
-	args: string;
-	resource: string;
-	args_hash: string;
-	actor_id: string;
-	actor_kind: ActorKind;
-	tedi_id: string | null;
-	/** `expired`: a staged change nobody decided in time. */
-	status: "pending" | "approved" | "denied" | "applied" | "failed" | "expired";
-	decided_by: string | null;
-	/** Set when the gate held it; see `approval-modes.ts`. */
-	action_class: ActionClass | null;
-}
-
-/**
- * A message sent while a turn was working. `queued` until that turn reads it
- * (`read`), Stop hands it back (`returned`) or, when the turn ended first, it
- * starts the next turn (`started`).
- */
-interface QueuedMessageRow {
-	message_id: string;
-	conversation_id: string;
-	at: string;
-	status:
-		| "queued"
-		| "next"
-		| "editing"
-		| "read"
-		| "removed"
-		| "returned"
-		| "started";
-	/** The turn it waited for, then the turn that read it. */
-	turn_id: string;
-	seq: number;
-	actor_id: string;
-	actor_kind: ActorKind;
-	/** What the model reads: the message and its attached files. */
-	model_text: string;
-	/** JSON `QueuedRequest`. */
-	request: string;
-}
 
 /** What a queued message needs to start a turn of its own. */
 interface QueuedRequest {
