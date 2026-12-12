@@ -1,4 +1,5 @@
 import {
+	type UseQueryResult,
 	useInfiniteQuery,
 	useMutation,
 	useQuery,
@@ -26,7 +27,7 @@ import {
 } from "@/components/kumo/table";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Input } from "@/components/kumo/input";
-import { Label } from "@/components/kumo/label";
+import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
@@ -200,16 +201,15 @@ export function SchedulesApp() {
 					</Button>
 				</div>
 			</div>
-			{creating ? (
-				<NewTriggerDialog
-					onClose={() => setCreating(false)}
-					onCreated={() =>
-						queryClient.invalidateQueries({
-							queryKey: osQuery.osWorkspaces.schedules.key(),
-						})
-					}
-				/>
-			) : null}
+			<NewTriggerDialog
+				open={creating}
+				onClose={() => setCreating(false)}
+				onCreated={() =>
+					queryClient.invalidateQueries({
+						queryKey: osQuery.osWorkspaces.schedules.key(),
+					})
+				}
+			/>
 			{loaded.length || list.isPending ? (
 				<div className="flex flex-wrap gap-3">
 					<SegmentedControl
@@ -253,7 +253,12 @@ export function SchedulesApp() {
 			))}
 			{change.isError && !confirm ? (
 				<Alert variant="warning">
-					<AlertDescription>{errorMessage(change.error, "Could not save that change. Try again.")}</AlertDescription>
+					<AlertDescription>
+						{errorMessage(
+							change.error,
+							"Could not save that change. Try again.",
+						)}
+					</AlertDescription>
 				</Alert>
 			) : null}
 			{items.length ? (
@@ -378,7 +383,12 @@ export function SchedulesApp() {
 					</DialogHeader>
 					{change.isError ? (
 						<Alert variant="warning">
-							<AlertDescription>{errorMessage(change.error, "Could not save that change. Try again.")}</AlertDescription>
+							<AlertDescription>
+								{errorMessage(
+									change.error,
+									"Could not save that change. Try again.",
+								)}
+							</AlertDescription>
 						</Alert>
 					) : null}
 					<DialogFooter>
@@ -408,10 +418,58 @@ export function SchedulesApp() {
 	);
 }
 
+function TriggerChoice({
+	label,
+	query,
+	items,
+	value,
+	onChange,
+	empty,
+	disabled = false,
+}: {
+	label: string;
+	query: Pick<
+		UseQueryResult<unknown, unknown>,
+		"isPending" | "isFetching" | "isError" | "error" | "refetch"
+	>;
+	items: { value: string; label: string }[];
+	value: string | null;
+	onChange: (value: string) => void;
+	empty: string;
+	disabled?: boolean;
+}) {
+	if (!disabled && query.isError) {
+		return (
+			<LoadError
+				title={`Could not load ${label.toLowerCase()} choices`}
+				error={query.error}
+				onRetry={() => query.refetch()}
+				retrying={query.isFetching}
+			/>
+		);
+	}
+	return (
+		<KumoSelect<string>
+			label={label}
+			items={items}
+			value={value}
+			placeholder={`Choose ${label === "Account" ? "an" : "a"} ${label.toLowerCase()}`}
+			loading={!disabled && query.isPending}
+			disabled={disabled || items.length === 0}
+			description={
+				!disabled && !query.isPending && !items.length ? empty : undefined
+			}
+			onValueChange={(next) => onChange(next ?? "")}
+		/>
+	);
+}
+
 function NewTriggerDialog({
+	open,
 	onClose,
 	onCreated,
 }: {
+	open: boolean;
 	onClose: () => void;
 	onCreated: () => Promise<unknown>;
 }) {
@@ -422,17 +480,19 @@ function NewTriggerDialog({
 	const [target, setTarget] = useState("");
 	const spec = events[event];
 	const tedis = useQuery(
-		osQuery.tedis.list.queryOptions({ input: { limit: 100 } }),
+		osQuery.tedis.list.queryOptions({ input: { limit: 100 }, enabled: open }),
 	);
+	const tedi = tedis.data?.data.find((row) => row.id === tediId);
 	const skills = useQuery({
 		...osQuery.skills.listByOrg.queryOptions({
 			input: { tediId, limit: 100, summary: true, excludeDrafts: true },
 		}),
-		enabled: Boolean(tediId),
+		enabled: open && !!tedi,
 	});
 	const accounts = useQuery(
 		osQuery.connections.getConnectionsOverview.queryOptions({
 			input: { scope: "organization" },
+			enabled: open,
 		}),
 	);
 	const choices = (accounts.data?.rows ?? []).filter(
@@ -441,13 +501,11 @@ function NewTriggerDialog({
 			(spec.providerIds as readonly string[]).includes(row.provider.appId),
 	);
 	const workflows = skills.data?.entries ?? [];
+	const account = choices.find((row) => row.connectionInstanceId === accountId);
+	const skill = workflows.find((entry) => entry.id === skillKey);
 	const create = useMutation({
 		mutationFn: async () => {
-			const account = choices.find(
-				(row) => row.connectionInstanceId === accountId,
-			);
-			const skill = workflows.find((entry) => entry.id === skillKey);
-			if (!account?.connectionInstanceId || !skill)
+			if (!tedi || !account?.connectionInstanceId || !skill)
 				throw new Error("Choose a tedi, an account and a workflow.");
 			const base = {
 				tediId,
@@ -479,15 +537,28 @@ function NewTriggerDialog({
 		},
 	});
 	const ready =
-		tediId &&
-		accountId &&
-		skillKey &&
+		!create.isPending &&
+		tedis.isSuccess &&
+		accounts.isSuccess &&
+		skills.isSuccess &&
+		tedi &&
+		account &&
+		skill &&
 		(spec.field === null || target.trim() !== "");
 	return (
 		<Dialog
-			open
-			onOpenChange={(open) => {
-				if (!open && !create.isPending) onClose();
+			open={open}
+			onOpenChange={(next) => {
+				if (!next && !create.isPending) onClose();
+			}}
+			onOpenChangeComplete={(next) => {
+				if (next) return;
+				setTediId("");
+				setEvent("pull_request_opened");
+				setAccountId("");
+				setSkillKey("");
+				setTarget("");
+				create.reset();
 			}}
 		>
 			<DialogContent>
@@ -504,90 +575,73 @@ function NewTriggerDialog({
 						if (ready) create.mutate();
 					}}
 				>
-					<Label>
-						Tedi
-						<select
-							className="w-full rounded border p-2"
-							value={tediId}
-							onChange={(change) => {
-								setTediId(change.target.value);
-								setSkillKey("");
-							}}
-						>
-							<option value="">Choose a tedi</option>
-							{(tedis.data?.data ?? []).map((tedi) => (
-								<option key={tedi.id} value={tedi.id}>
-									{tedi.displayName ?? tedi.name}
-								</option>
-							))}
-						</select>
-					</Label>
-					<Label>
-						Event
-						<select
-							className="w-full rounded border p-2"
-							value={event}
-							onChange={(change) => {
-								setEvent(change.target.value as EventKind);
-								setAccountId("");
-								setTarget("");
-							}}
-						>
-							{(Object.keys(events) as EventKind[]).map((key) => (
-								<option key={key} value={key}>
-									{events[key].label}
-								</option>
-							))}
-						</select>
-					</Label>
-					<Label>
-						Account
-						<select
-							className="w-full rounded border p-2"
-							value={accountId}
-							onChange={(change) => setAccountId(change.target.value)}
-						>
-							<option value="">Choose an account</option>
-							{choices.map((row) => (
-								<option
-									key={row.connectionInstanceId}
-									value={row.connectionInstanceId}
-								>
-									{row.provider.name} ·{" "}
-									{row.instanceLabel ?? row.accountLabel ?? "Account"}
-								</option>
-							))}
-						</select>
-					</Label>
-					{spec.field ? (
-						<Label>
-							{spec.field}
-							<Input
-								value={target}
-								placeholder={spec.placeholder}
-								onChange={(change) => setTarget(change.target.value)}
-							/>
-						</Label>
-					) : null}
-					<Label>
-						Workflow
-						<select
-							className="w-full rounded border p-2"
-							value={skillKey}
-							disabled={!tediId}
-							onChange={(change) => setSkillKey(change.target.value)}
-						>
-							<option value="">Choose a workflow</option>
-							{workflows.map((entry) => (
-								<option key={entry.id} value={entry.id}>
-									{entry.title}
-								</option>
-							))}
-						</select>
-					</Label>
+					<TriggerChoice
+						label="Tedi"
+						query={tedis}
+						value={tedi?.id ?? null}
+						items={(tedis.data?.data ?? []).map((row) => ({
+							value: row.id,
+							label: row.displayName ?? row.name,
+						}))}
+						empty="Add a tedi in Team before creating a trigger."
+						onChange={(value) => {
+							setTediId(value);
+							setSkillKey("");
+						}}
+					/>
+					<KumoSelect<EventKind>
+						label="Event"
+						value={event}
+						items={(Object.keys(events) as EventKind[]).map((value) => ({
+							value,
+							label: events[value].label,
+						}))}
+						onValueChange={(value) => {
+							if (!value) return;
+							setEvent(value);
+							setAccountId("");
+							setTarget("");
+						}}
+					/>
+					<TriggerChoice
+						label="Account"
+						query={accounts}
+						value={account?.connectionInstanceId ?? null}
+						items={choices.map((row) => ({
+							value: row.connectionInstanceId!,
+							label: `${row.provider.name} · ${row.instanceLabel ?? row.accountLabel ?? "Account"}`,
+						}))}
+						empty="Connect an organization account for this event in Accounts."
+						onChange={setAccountId}
+					/>
+					{spec.field && (
+						<Input
+							label={spec.field}
+							value={target}
+							placeholder={spec.placeholder}
+							onChange={(change) => setTarget(change.target.value)}
+						/>
+					)}
+					<TriggerChoice
+						label="Workflow"
+						query={skills}
+						value={tedi ? (skill?.id ?? null) : null}
+						items={workflows.map(({ id, title }) => ({
+							value: id,
+							label: title,
+						}))}
+						disabled={!tedi}
+						empty="Choose another tedi or publish a workflow for this one."
+						onChange={setSkillKey}
+					/>
 					{create.isError ? (
 						<Alert variant="warning">
-							<AlertDescription>{errorMessage(create.error, "Could not create the schedule. Try again.")}</AlertDescription>
+							<AlertDescription>
+								{errorMessage(
+									create.error,
+									"Could not create the schedule. Try again.",
+								)}
+							</AlertDescription>
 						</Alert>
 					) : null}
 					<DialogFooter>
@@ -602,7 +656,8 @@ function NewTriggerDialog({
 						<Button
 							type="submit"
 							variant="default"
-							disabled={!ready || create.isPending}
+							disabled={!ready}
+							loading={create.isPending}
 						>
 							Create trigger
 						</Button>
