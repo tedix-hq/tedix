@@ -10,7 +10,6 @@
  */
 
 import { getInternalApiClient } from "@tedix/api-client/internal";
-import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
 import type { CallerIdentity } from "./caller-identity";
 
 export class OwnerHostSessionError extends Error {
@@ -93,13 +92,12 @@ export async function verifyOwnerHostSession(input: {
 		input.caller,
 		input.appOrganizationId,
 	);
-	for (const organizationId of organizations) {
+	if (organizations.length) {
 		const client = getInternalApiClient(input.env, {
-			organizationId,
+			organizationId: organizations.length === 1 ? organizations[0] : undefined,
 			headers: {
 				"X-Forwarded-Authorization": `Bearer ${input.bearerToken}`,
 				"X-Tedix-Caller-Type": "mcp-edge-user",
-				[OWNER_HOST_SESSION_HEADER]: input.sessionId,
 				...(input.caller.scopes?.length
 					? { "X-Tedix-Mcp-Caller-Scopes": input.caller.scopes.join(" ") }
 					: {}),
@@ -109,10 +107,13 @@ export async function verifyOwnerHostSession(input: {
 			const resolved =
 				await client.externalAgentIdentity.resolveOwnerHostSession({
 					sessionId: input.sessionId,
+					candidateOrganizationIds:
+						organizations.length > 1 ? organizations : undefined,
 				});
+			const { organizationId } = resolved.session;
 			if (
 				resolved.session.id === input.sessionId &&
-				resolved.session.organizationId === organizationId &&
+				organizations.includes(organizationId) &&
 				resolved.session.status === "active"
 			) {
 				return {
@@ -140,7 +141,6 @@ export async function verifyOwnerHostSession(input: {
 					"agentSessionId could not be verified right now; retry shortly",
 				);
 			}
-			// Not this organization's session; a uniform refusal follows.
 		}
 	}
 	throw new OwnerHostSessionError(

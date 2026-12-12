@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
 import type { CallerIdentity } from "./caller-identity";
 import {
 	OwnerHostSessionError,
@@ -34,6 +35,52 @@ function apiService(handler: (request: Request) => Promise<Response>) {
 }
 
 describe("Code Mode agentSessionId", () => {
+	it("resolves a session in the second selected organization in one preflight", async () => {
+		const secondOrg = "00000000-0000-4000-8000-000000000002";
+		const api = apiService(async () =>
+			rpcResponse(200, {
+				json: {
+					session: {
+						id: SESSION,
+						organizationId: secondOrg,
+						status: "active",
+						harness: "claude-desktop",
+					},
+				},
+			}),
+		);
+		await expect(
+			resolveCodeModeOwnerHostSession({
+				agentSessionId: SESSION,
+				caller: {
+					...HUMAN,
+					verifiedMultiOrgOrganizations: [
+						{
+							organizationId: ORG,
+							descopeTenantId: "tenant-first",
+							gatewaySlug: "first",
+						},
+						{
+							organizationId: secondOrg,
+							descopeTenantId: "tenant-second",
+							gatewaySlug: "second",
+						},
+					],
+				},
+				bearerToken: "token",
+				env: api.env,
+				appOrganizationId: ORG,
+			}),
+		).resolves.toMatchObject({ sessionId: SESSION });
+		expect(api.requests).toHaveLength(1);
+		const [request] = api.requests;
+		expect(request!.headers.has(OWNER_HOST_SESSION_HEADER)).toBe(false);
+		expect(request!.headers.has("X-Tedix-Org-Id")).toBe(false);
+		expect(await request!.json()).toMatchObject({
+			json: { sessionId: SESSION, candidateOrganizationIds: [ORG, secondOrg] },
+		});
+	});
+
 	it("fails the call for an invalid session instead of falling back", async () => {
 		const api = apiService(async () =>
 			rpcResponse(401, {

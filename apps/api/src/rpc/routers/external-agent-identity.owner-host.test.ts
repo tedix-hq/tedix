@@ -367,6 +367,37 @@ describe("owner-host Work identity", () => {
 			}),
 		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
 	});
+
+	it("resolves only the gateway's selected organization with active owner membership", async () => {
+		const opened = await client(
+			userContext(OWNER, { organizationId: OTHER_ORG }),
+		).openOwnerHostSession(TUPLE);
+		const input = {
+			sessionId: opened.session.id,
+			candidateOrganizationIds: [ORG, OTHER_ORG],
+		};
+		const owner = userContext(OWNER);
+		await expect(
+			client(owner).resolveOwnerHostSession(input),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+
+		const edge = client({ ...owner, serviceBindingPrincipal: "mcp-edge" });
+		await expect(edge.resolveOwnerHostSession(input)).resolves.toMatchObject({
+			session: { id: opened.session.id, organizationId: OTHER_ORG },
+		});
+		await expect(
+			edge.resolveOwnerHostSession({
+				...input,
+				candidateOrganizationIds: [ORG],
+			}),
+		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+		members.delete(`${OTHER_ORG}:${OWNER}`);
+		await expect(edge.resolveOwnerHostSession(input)).rejects.toMatchObject({
+			code: "UNAUTHORIZED",
+		});
+	});
 });
 
 describe("renamePrincipal", () => {

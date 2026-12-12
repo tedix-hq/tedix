@@ -977,12 +977,50 @@ const openOwnerHostSession = authed.openOwnerHostSession.handler(
 const resolveOwnerHostSession = authed.resolveOwnerHostSession.handler(
 	async ({ input, context }) => {
 		requireHumanUser(context);
-		const organizationId = requireOrganization(context);
-		const { principal, session } = await resolveCallerOwnerHostSession(
-			context,
-			organizationId,
-			input.sessionId,
-		);
+		let resolved:
+			| Awaited<ReturnType<typeof resolveCallerOwnerHostSession>>
+			| undefined;
+		if (input.candidateOrganizationIds) {
+			if (context.serviceBindingPrincipal !== "mcp-edge") {
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Resolving across selected organizations requires the MCP gateway",
+				);
+			}
+			for (const organizationId of new Set(input.candidateOrganizationIds)) {
+				try {
+					resolved = await resolveCallerOwnerHostSession(
+						context,
+						organizationId,
+						input.sessionId,
+					);
+					break;
+				} catch (error) {
+					// Another selected organization may own the session.
+					if (
+						!(error instanceof ORPCError) ||
+						(error.code !== ErrorCodes.UNAUTHORIZED &&
+							error.code !== ErrorCodes.FORBIDDEN)
+					) {
+						throw error;
+					}
+				}
+			}
+			if (!resolved) {
+				throw createError(
+					ErrorCodes.UNAUTHORIZED,
+					"No active owner-host Agent-Session of this user in the selected organizations",
+				);
+			}
+		} else {
+			const organizationId = requireOrganization(context);
+			resolved = await resolveCallerOwnerHostSession(
+				context,
+				organizationId,
+				input.sessionId,
+			);
+		}
+		const { principal, session } = resolved;
 		return {
 			session,
 			principal: {

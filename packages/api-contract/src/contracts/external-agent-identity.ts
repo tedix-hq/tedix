@@ -275,7 +275,12 @@ export const externalAgentIdentityContract = oc
 				summary:
 					"Resolve the caller's active owner-host Agent-Session for a trusted edge",
 			})
-			.input(z.object({ sessionId: z.uuid() }).strict())
+			.input(
+				z.strictObject({
+					sessionId: z.uuid(),
+					candidateOrganizationIds: z.array(z.uuid()).min(1).max(10).optional(),
+				}),
+			)
 			.output(OpenOwnerHostSessionOutputSchema),
 
 		authorizeWorkloadSession: oc
