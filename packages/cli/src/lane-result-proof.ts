@@ -150,17 +150,9 @@ export class LaneResultProof {
 			throw new LaneOutcomeReadError(
 				"Original admitted receipt is unavailable",
 			);
-		await this.checkResultFence(receipt);
-		let history: { data: WorkAttempt[]; nextCursor: string | null };
-		try {
-			history = await this.admissionHistory(
-				receipt.itemId,
-				receipt.session,
-				receipt.executorKey,
-			);
-		} catch (error) {
-			throw new LaneOutcomeReadError(String(error));
-		}
+		// Attempt pages are newest first. The same fresh read verifies the
+		// live Attempt and supplies the intervals needed for commit custody.
+		const { history } = await this.readFencedWork(receipt, "all");
 		// A native session can have several Attempts. Bind the commit to the
 		// unique admitted interval, rather than picking its latest Attempt.
 		const originals = history.data.filter(
@@ -250,6 +242,9 @@ export class LaneResultProof {
 		return false;
 	}
 	async checkResultFence(receipt: Receipt) {
+		return (await this.readFencedWork(receipt, "latest")).work;
+	}
+	private async readFencedWork(receipt: Receipt, attempts: "latest" | "all") {
 		// A run that cited an earlier commit without declaring a result has no
 		// declaration to compare; the Work and its live Attempt are still checked.
 		const result = receipt.laneResult;
@@ -261,11 +256,18 @@ export class LaneResultProof {
 				receipt.session,
 				receipt.executorKey,
 			);
-			history = await this.call(
-				["work", "attempts", receipt.itemId, "--input", '{"limit":1}'],
-				receipt.session,
-				receipt.executorKey,
-			);
+			history =
+				attempts === "all"
+					? await this.admissionHistory(
+							receipt.itemId,
+							receipt.session,
+							receipt.executorKey,
+						)
+					: await this.call<{ data: WorkAttempt[] }>(
+							["work", "attempts", receipt.itemId, "--input", '{"limit":1}'],
+							receipt.session,
+							receipt.executorKey,
+						);
 		} catch (error) {
 			throw new LaneOutcomeReadError(String(error));
 		}
@@ -370,7 +372,7 @@ export class LaneResultProof {
 				);
 		}
 		receipt.settlementWorkVersion = work.version;
-		return work;
+		return { work, history };
 	}
 	async admissionHistory(
 		itemId: string,
