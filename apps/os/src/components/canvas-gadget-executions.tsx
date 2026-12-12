@@ -382,7 +382,9 @@ function ValueSection({ title, value }: { title: string; value: JsonValue }) {
 					rows={plain.map(([key, entry]) => [
 						key,
 						typeof entry === "object" && entry !== null ? (
-							<code className="font-mono text-xs">{JSON.stringify(entry)}</code>
+							<code className="font-mono type-tedix-caption">
+								{JSON.stringify(entry)}
+							</code>
 						) : (
 							shortValue(entry)
 						),
@@ -569,7 +571,7 @@ function RunDetails({
 							? ([
 									[
 										"With",
-										<code key="args" className="font-mono text-xs">
+										<code key="args" className="font-mono type-tedix-caption">
 											{JSON.stringify(appCall.data.args)}
 										</code>,
 									],
@@ -965,7 +967,7 @@ function RunManuallyForm({
 								{...meta}
 								aria-label="Input as JSON"
 								rows={4}
-								className="font-mono text-xs"
+								className="font-mono"
 							/>
 						)}
 					</FormField>
@@ -1080,7 +1082,7 @@ export function CanvasGadgetExecutions({
 				</Text>
 				<select
 					aria-label="Filter runs by status"
-					className="ml-auto rounded border border-kumo-line bg-kumo-base px-2 py-1 text-sm"
+					className="ml-auto rounded border border-kumo-line bg-kumo-base px-2 py-1 type-tedix-control"
 					value={filter}
 					onChange={(event) => {
 						setFilter(event.target.value as RunFilter);

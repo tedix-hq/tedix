@@ -103,7 +103,7 @@ export function WidgetAccessSettings({
 		);
 	return (
 		<section className="grid gap-4" aria-label="Widget access settings">
-			<p className="text-sm text-kumo-subtle">
+			<p className="type-tedix-body text-kumo-subtle">
 				Choose who can use the assistant in each installed business. Saving a
 				restriction blocks new turns and widget operations, including existing
 				sessions. A response already in progress may finish.
@@ -129,7 +129,7 @@ export function WidgetAccessSettings({
 					setOffset(0);
 				}}
 			/>
-			<p className="text-sm text-kumo-subtle">
+			<p className="type-tedix-body text-kumo-subtle">
 				Search people identified by your application, including those who have
 				not used the widget recently.
 			</p>
@@ -368,7 +368,7 @@ function InstallationAccess({
 						}{" "}
 						of {users.length} people in this sample would have access.
 					</p>
-					<p className="text-sm text-kumo-subtle">
+					<p className="type-tedix-caption text-kumo-subtle">
 						Previewing up to 50 saved contacts. Search included or excluded
 						people above to find other customers.
 					</p>
@@ -415,7 +415,7 @@ function InstallationAccess({
 						</AlertDescription>
 					</Alert>
 				)}
-				<p className="text-sm text-kumo-subtle">
+				<p className="type-tedix-caption text-kumo-subtle">
 					{row.revision
 						? row.updatedAt
 							? `Saved · ${formatDateTime(new Date(row.updatedAt))}`

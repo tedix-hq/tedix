@@ -652,11 +652,11 @@ export function WorkDashboardApp({
 				/>
 			)}
 
-			<label className="flex items-center gap-2 text-sm">
+			<label className="flex items-center gap-2 type-tedix-label">
 				<span>Agent</span>
 				<select
 					data-agent-filter
-					className="rounded border border-kumo-line bg-kumo-base px-2 py-1"
+					className="rounded border border-kumo-line bg-kumo-base px-2 py-1 type-tedix-control"
 					value={agentChoice ?? ""}
 					onChange={(event) => chooseAgent(event.target.value || undefined)}
 				>
@@ -821,7 +821,7 @@ export function WorkDashboardApp({
 				{runningRows.length === 0 ? (
 					<Text tone="secondary">Nothing is running here.</Text>
 				) : (
-					<table className="w-full text-left text-sm">
+					<table className="w-full text-left type-tedix-body">
 						<thead>
 							<tr className="text-kumo-subtle">
 								<th className="py-1 font-normal">Work</th>
@@ -996,7 +996,7 @@ export function WorkDashboardApp({
 				{finished.length === 0 ? (
 					<Text tone="secondary">No finished tries to compare yet.</Text>
 				) : (
-					<table className="w-full text-left text-sm">
+					<table className="w-full text-left type-tedix-body">
 						<thead>
 							<tr className="text-kumo-subtle">
 								<th className="py-1 font-normal">Work</th>
@@ -1090,7 +1090,7 @@ function FinishedThisWeek({
 												}
 												target="_blank"
 												rel="noreferrer"
-												className="break-all font-mono text-xs"
+												className="break-all font-mono type-tedix-caption"
 											>
 												{sha}
 											</Link>

@@ -619,7 +619,7 @@ export function WorkspaceResourcesPanel({
 						</DialogDescription>
 					</DialogHeader>
 					<div className="grid gap-3">
-						<Label className="grid gap-1 text-sm">
+						<Label className="grid gap-1">
 							Tedi
 							<Select
 								value={tediId}
@@ -637,7 +637,7 @@ export function WorkspaceResourcesPanel({
 								</SelectContent>
 							</Select>
 						</Label>
-						<Label className="grid gap-1 text-sm">
+						<Label className="grid gap-1">
 							Project
 							<Select
 								value={projectId}
@@ -655,7 +655,7 @@ export function WorkspaceResourcesPanel({
 								</SelectContent>
 							</Select>
 						</Label>
-						<Label className="grid gap-1 text-sm">
+						<Label className="grid gap-1">
 							Task
 							<Textarea
 								aria-label="Repository work task"
@@ -665,7 +665,7 @@ export function WorkspaceResourcesPanel({
 								onChange={(event) => setTask(event.target.value)}
 							/>
 						</Label>
-						<Label className="grid gap-1 text-sm">
+						<Label className="grid gap-1">
 							Done when
 							<Textarea
 								aria-label="Repository work outcome"

@@ -233,8 +233,8 @@ export function OutputExportButtons({
 				<span
 					className={
 						compact
-							? "min-w-0 max-w-48 text-xs text-kumo-danger [overflow-wrap:anywhere]"
-							: "min-w-0 max-w-full text-sm text-kumo-danger [overflow-wrap:anywhere]"
+							? "min-w-0 max-w-48 type-tedix-caption text-kumo-danger [overflow-wrap:anywhere]"
+							: "min-w-0 max-w-full type-tedix-body text-kumo-danger [overflow-wrap:anywhere]"
 					}
 					role="alert"
 				>
@@ -245,8 +245,8 @@ export function OutputExportButtons({
 				<span
 					className={
 						compact
-							? "min-w-0 max-w-48 text-xs text-kumo-danger [overflow-wrap:anywhere]"
-							: "min-w-0 max-w-full text-sm text-kumo-danger [overflow-wrap:anywhere]"
+							? "min-w-0 max-w-48 type-tedix-caption text-kumo-danger [overflow-wrap:anywhere]"
+							: "min-w-0 max-w-full type-tedix-body text-kumo-danger [overflow-wrap:anywhere]"
 					}
 					role="alert"
 				>

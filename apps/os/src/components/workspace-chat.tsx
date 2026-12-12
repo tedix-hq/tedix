@@ -3960,7 +3960,7 @@ function Composer({
 						)}
 						{localAiRoute ? (
 							<span
-								className="text-xs text-kumo-subtle"
+								className="type-tedix-caption text-kumo-subtle"
 								title="Model requests are billed to your Cloudflare account"
 							>
 								{localAiRoute}
@@ -4001,7 +4001,9 @@ function Composer({
 									recipients.length > 0 &&
 									disabledReason === null ? (
 										<>
-											<span className="text-xs text-kumo-subtle">Agent</span>
+											<span className="type-tedix-label text-kumo-subtle">
+												Agent
+											</span>
 											<Select
 												value={pickedTedi?.id ?? ""}
 												onValueChange={(id) =>
@@ -4033,7 +4035,7 @@ function Composer({
 									state.approvalMode &&
 									disabledReason === null ? (
 										<>
-											<span className="text-xs text-kumo-subtle">
+											<span className="type-tedix-label text-kumo-subtle">
 												Approval mode
 											</span>
 											<ApprovalModePicker
@@ -4091,7 +4093,9 @@ function Composer({
 									) : null}
 									{modelControl && (
 										<>
-											<span className="text-xs text-kumo-subtle">Model</span>
+											<span className="type-tedix-label text-kumo-subtle">
+												Model
+											</span>
 											{modelControl}
 										</>
 									)}
