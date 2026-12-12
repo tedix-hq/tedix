@@ -22,12 +22,14 @@ it.each(["d1", "postgres"] as const)(
 		const pg = dialect === "postgres" ? await createPGliteFacade() : undefined;
 		try {
 			const ddl = `
-				CREATE TABLE apps (id text PRIMARY KEY, gating_metadata text);
+				CREATE TABLE apps (
+					id text PRIMARY KEY, organization_id text, gating_metadata text
+				);
 				CREATE TABLE app_tools (
 					app_id text, tool_id text, enabled boolean,
 					review_state text, review_pending text
 				);
-				INSERT INTO apps VALUES ('${APP_ID}', NULL);
+				INSERT INTO apps VALUES ('${APP_ID}', '${ORGANIZATION_ID}', NULL);
 				INSERT INTO app_tools VALUES
 					('${APP_ID}', 'live_tool', true, 'live', NULL),
 					('${APP_ID}', 'disabled_tool', false, 'live', NULL),

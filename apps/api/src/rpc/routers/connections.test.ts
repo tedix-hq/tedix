@@ -153,6 +153,7 @@ describe("connection credential scope resolution", () => {
 		const base = {
 			id: "base-app",
 			slug: "base",
+			organizationId: "org-1",
 			metadata: {
 				mcpConfig: {
 					connectionProviderId: "gmail",

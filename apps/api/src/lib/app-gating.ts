@@ -440,9 +440,17 @@ export async function checkAppEligibilityById(
 	descopeUserId?: string,
 ): Promise<EligibilityResult> {
 	// Fetch app's gating metadata from the gating_metadata JSON column
-	const app = await getAppGatingMetadata(db, appId);
+	const app = await getAppGatingMetadata(db, { appId, organizationId: orgId });
 
-	if (!app?.gatingMetadata) {
+	if (!app)
+		return {
+			eligible: true,
+			degraded: false,
+			missing: [],
+			availableTools: [],
+			unavailableTools: [],
+		};
+	if (!app.gatingMetadata) {
 		// No gating metadata = app is always eligible (all tools available)
 		const toolIds = await getEnabledToolIdsForApp(db, appId);
 		return {

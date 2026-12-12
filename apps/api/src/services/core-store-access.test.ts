@@ -62,7 +62,7 @@ it.each(["d1", "postgres"] as const)(
 					.spyOn(gatingQueries, "getAppGatingMetadata")
 					.mockImplementation(async (db) => {
 						expect(await readAuthContextCacheVersion(db)).toBe("before");
-						return undefined;
+						return { gatingMetadata: null };
 					});
 				const tools = vi
 					.spyOn(gatingQueries, "getEnabledToolIdsForApp")

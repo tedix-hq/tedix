@@ -18,6 +18,7 @@ import {
 	listAppReferenceMetadataByIds,
 	listAppReferenceMetadataBySlugs,
 } from "@tedix/db/queries/apps";
+import { getAggregateAllowedSourceOrganizationIds } from "@tedix/db/queries/app-records";
 import { listConnectionToolPoliciesByAppIds } from "@tedix/db/queries/tools";
 import { normalizeRequestedScopes } from "./url-and-scopes";
 
@@ -634,11 +635,31 @@ export async function collectReferencedProviders(
 				}
 			}
 
-			appWave = [
-				...(await listAppReferenceMetadataBySlugs(db, aggregateSlugs)),
-				...(aggregateIds.length > 0
+			const slugRows = await listAppReferenceMetadataBySlugs(
+				db,
+				aggregateSlugs,
+			);
+			const idRows =
+				aggregateIds.length > 0
 					? await listAppReferenceMetadataByIds(db, aggregateIds)
-					: []),
+					: [];
+			// Follow an aggregate only into a source the organization may use, as
+			// the aggregate preview does. Slugs repeat across organizations, so a
+			// slug resolves to the organization's own app before an allowed one.
+			const allowed = await getAggregateAllowedSourceOrganizationIds(
+				db,
+				orgId,
+				[...slugRows, ...idRows].map((row) => row.organizationId),
+			);
+			const bySlug = new Map<string, (typeof slugRows)[number]>();
+			for (const row of slugRows) {
+				if (!allowed.has(row.organizationId)) continue;
+				const current = bySlug.get(row.slug);
+				if (!current || row.organizationId === orgId) bySlug.set(row.slug, row);
+			}
+			appWave = [
+				...bySlug.values(),
+				...idRows.filter((row) => allowed.has(row.organizationId)),
 			];
 		}
 	} catch (error) {
