@@ -1,3 +1,8 @@
+import {
+	currentSessionKey,
+	migrateT3Turn,
+} from "@tedix/api-contract/utils/retained-session-migration";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { createHash } from "node:crypto";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
@@ -192,9 +197,12 @@ export async function readActiveRuns(
 		if (!name.endsWith(".json") || name === "health-source.json") continue;
 		const filePath = join(folder, name);
 		const text = await readFile(filePath, "utf8").catch(() => "");
-		if (!text.includes('"pid"') && !text.includes('"t3Turn"')) continue;
+		if (!text) continue;
 		try {
-			const record = JSON.parse(text) as {
+			const parsed: unknown = JSON.parse(text);
+			if (!isRecord(parsed)) continue;
+			migrateT3Turn(parsed);
+			const record: {
 				phase?: unknown;
 				pid?: unknown;
 				itemId?: unknown;
@@ -204,10 +212,10 @@ export async function readActiveRuns(
 				limitState?: { startedAt?: unknown };
 				telemetry?: { startedAt?: unknown };
 				routing?: { at?: unknown };
-			};
+			} = parsed;
 			const observedT3 =
 				typeof record.session === "string" &&
-				record.session.split(":", 1)[0] === "t3" &&
+				currentSessionKey(record.session).startsWith("t3:") &&
 				typeof record.t3Turn?.runId === "string" &&
 				isAlive(dispatcher?.pid);
 			if (isLivePhase(record.phase) && (isAlive(record.pid) || observedT3)) {

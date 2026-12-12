@@ -120,6 +120,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 		launches: [] as string[][],
 		events: [] as string[],
 		t3Providers: ["example"],
+		t3Resume: undefined as string | undefined,
 		t3Admissions: [] as Array<{
 			session?: string;
 			t3ThreadId?: string;
@@ -188,14 +189,15 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					headroom: () => undefined,
 				})),
 			}),
-			prepareHostedSession: async (_executor, { model }) => {
+			prepareHostedSession: async (_executor, { model, resume }) => {
 				control.events.push("native-t3");
+				control.t3Resume = resume?.sessionId;
 				return {
 					thread: {
-						id: "33333333-3333-4333-8333-000000000001",
+						id: resume?.sessionId ?? "33333333-3333-4333-8333-000000000001",
 						cliVersion: "1.2.3",
 					},
-					model: model!.split("/")[1]!,
+					model: model!.slice(model!.indexOf("/") + 1),
 					modelProvider: model!.split("/")[0]!,
 					openSession: async () => {
 						throw new Error("Launch is stubbed by this routing test");
@@ -616,7 +618,7 @@ it("offers Clef only the executors with a runner for a project that has its own 
 	expect(f.item.executorId).toBe("claude-code");
 });
 
-it("offers Bedrock routes from a stored executor policy and lists them in the shadow log", async () => {
+it("offers stored Bedrock routes and resumes the retained T3 thread", async () => {
 	const f = fixture(false);
 	const executor = "t3";
 	const sonnet = "opencode/amazon-bedrock/us.anthropic.claude-sonnet-5-5";
@@ -655,16 +657,30 @@ it("offers Bedrock routes from a stored executor policy and lists them in the sh
 						tags: [],
 						sizes: [],
 						risks: [],
-						routes: [
-							{ executor, model: sonnet, tier: "general" },
-						],
+						routes: [{ executor, model: sonnet, tier: "general" }],
 					},
 				],
 			},
 		},
 	});
 
-	await f.create().tick();
+	const threadId = "33333333-3333-4333-8333-000000000099";
+	writeFileSync(
+		f.receiptPath,
+		JSON.stringify({
+			itemId: f.item.id,
+			version: f.item.version,
+			phase: "preparing",
+			session: `thread-host:${threadId}`,
+		}),
+	);
+	const dispatcher = f.create({ repo: process.cwd() });
+	await dispatcher.tick();
+	await dispatcher.drain();
+	await dispatcher.tick();
+	await dispatcher.drain();
+	expect(f.control.t3Resume).toBe(threadId);
+	expect(f.control.admittedSession).toBe(`t3:${threadId}`);
 
 	expect(
 		f.control.toolChoices.map(({ shadow, tools }) => ({

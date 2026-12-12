@@ -1,4 +1,5 @@
 import type { LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-policy";
+import { LEGACY_T3_STORAGE_NAME } from "@tedix/api-contract/utils/retained-session-migration";
 import { randomUUID } from "node:crypto";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";
 import { antigravityCommand } from "./antigravity-config";
@@ -706,7 +707,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 	t3: {
 		dispatcherPerProject: true,
 		// Named before the T3 rename (Work 4b480f1b).
-		dispatcherKeyName: "thread-host",
+		dispatcherKeyName: LEGACY_T3_STORAGE_NAME,
 		probeKind: "hosted",
 		tracksProviderLoad: true,
 		skipsLocalPreflight: true,

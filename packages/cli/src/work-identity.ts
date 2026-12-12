@@ -3,6 +3,7 @@ import {
 	externalAgentProfileSlot,
 	ownHarnessSessionKey,
 	readExternalAgentProfile,
+	storedSessionByKey,
 } from "./external-agent-store";
 import { nearestHostHarness } from "./host-ancestry";
 import type { WorkAttemptKey } from "./work-attempt-store";
@@ -328,7 +329,7 @@ export function executorIdentityHint(
 		"`tedix agent start --agent-harness-version <version> --model-provider <provider> --model-id <id> [--model-version <snapshot>]`";
 	if (!session)
 		return `\nThis call ran with the owner login and no Agent-Session. Set TEDIX_AGENT_SESSION (or run inside a Codex, Claude or Cursor session), run ${start}, then rerun as it: ${rerun}.`;
-	if (profile && session in profile.sessions)
+	if (profile && storedSessionByKey(profile, session))
 		return `\nAgent-Session ${session} is already started as principal ${profile.key}, but this call ran with the owner login. Rerun as it: ${rerun}.`;
 	if (profile)
 		return `\nAgent-Session ${session} is not started for principal ${profile.key}. Run ${start}, then rerun as it: ${rerun}.`;

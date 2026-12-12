@@ -10,12 +10,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	externalAgentProfileSlot,
 	readExternalAgentProfile,
 	readExternalAgentCredential,
 	writeExternalAgentCredential,
 	removeExternalAgentSession,
 	writeExternalAgentProfile,
 	writeExternalAgentSession,
+	storedSessionByKey,
 } from "./external-agent-store";
 
 const dirs: string[] = [];
@@ -165,6 +167,58 @@ function concurrentSession(key: string) {
 		startedAt: new Date().toISOString(),
 	};
 }
+
+test("migrates the session lookup on first read and preserves both server bindings", () => {
+	const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
+	dirs.push(configDir);
+	const options = { configDir };
+	const path = join(configDir, "external-agents.json");
+	const slot = "connect@principal-principal";
+	const oldKey = "thread-host:existing";
+	const key = "t3:existing";
+	const harness = "t3";
+	const profileAlias = `connect#${harness}`;
+	const legacy = { ...concurrentSession(oldKey), harness: "thread-host" };
+	writeFileSync(
+		path,
+		JSON.stringify({
+			version: 2,
+			profileAliases: { "connect#thread-host": slot },
+			workspaces: {
+				[slot]: {
+					...concurrentProfile(),
+					key: "thread-host-machine",
+					sessions: { [oldKey]: legacy },
+				},
+			},
+		}),
+	);
+	expect(externalAgentProfileSlot("connect", key, options)).toBe(slot);
+	const upgraded = JSON.parse(readFileSync(path, "utf8"));
+	expect(upgraded.profileAliases).toEqual({ [profileAlias]: slot });
+	expect(upgraded.workspaces[slot].sessions).toEqual({ [key]: legacy });
+	const profile = readExternalAgentProfile(profileAlias, options)!;
+	expect(storedSessionByKey(profile, oldKey)).toEqual(legacy);
+	writeExternalAgentCredential(
+		slot,
+		profile,
+		legacy,
+		"legacy-token",
+		Date.now() + 60_000,
+		options,
+	);
+	const current = { ...concurrentSession(key), harness };
+	writeExternalAgentSession(slot, profile, current, options);
+	const both = readExternalAgentProfile(slot, options)!;
+	expect(storedSessionByKey(both, key)?.id).toBe(current.id);
+	expect(readExternalAgentCredential(slot, both, legacy, options)).toBe(
+		"legacy-token",
+	);
+	removeExternalAgentSession(slot, oldKey, options);
+	expect(
+		storedSessionByKey(readExternalAgentProfile(slot, options)!, key)?.id,
+	).toBe(current.id);
+});
 
 describe("external-agent concurrent storage", () => {
 	test("independent processes preserve simultaneous workspace and session writes", async () => {

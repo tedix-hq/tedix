@@ -12,6 +12,31 @@ import {
 	resolveRunnerOnlineStatus,
 } from "./status";
 
+test("readActiveRuns observes a retained turn receipt using the dispatcher's PID", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "tedix-status-test-"));
+	try {
+		writeFileSync(
+			join(dir, "health-source.json"),
+			JSON.stringify({ pid: 1001 }),
+		);
+		writeFileSync(
+			join(dir, "existing-1.json"),
+			JSON.stringify({
+				phase: "running",
+				session: "thread-host:existing",
+				threadHostTurn: { runId: "turn" },
+			}),
+		);
+		const tasks = await readActiveRuns(dir, (pid) => pid === 1001);
+		assert.deepEqual(
+			tasks.map(({ itemId, executor }) => [itemId, executor]),
+			[["existing", "t3"]],
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("the runner file reports read problems while allowing first-run and empty lists", () => {
 	const dir = mkdtempSync(join(tmpdir(), "tedix-runner-file-test-"));
 	const path = join(dir, "supervisor-runners.json");

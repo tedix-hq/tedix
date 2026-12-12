@@ -24,6 +24,7 @@ import {
 	principalServesSession,
 	readBootstrapApproval,
 	readExternalAgentProfile,
+	storedSessionByKey,
 	writeBootstrapApproval,
 	discardExternalAgentCredential,
 	laneAgentStoreActive,
@@ -1186,9 +1187,11 @@ async function startExternalAgentSessionLocked(
 			error.code === "session_ended"
 		) {
 			const hadStoredSession = Boolean(
-				profile.sessions[tuple.externalSessionKey],
+				storedSessionByKey(profile, tuple.externalSessionKey)
+					?.externalSessionKey === tuple.externalSessionKey,
 			);
-			removeExternalAgentSession(slot, tuple.externalSessionKey);
+			if (hadStoredSession)
+				removeExternalAgentSession(slot, tuple.externalSessionKey);
 			throw new Error(
 				endedSessionRecoveryMessage(
 					{
@@ -1243,7 +1246,7 @@ function findStoredSession(
 	profile: StoredExternalAgentProfile,
 	resolvedSessionKey: string,
 ): StoredExternalAgentSession | undefined {
-	const exact = profile.sessions[resolvedSessionKey];
+	const exact = storedSessionByKey(profile, resolvedSessionKey);
 	if (exact) return exact;
 	const explicit = process.env.TEDIX_AGENT_SESSION?.trim();
 	if (!explicit || explicit.includes(":")) return undefined;

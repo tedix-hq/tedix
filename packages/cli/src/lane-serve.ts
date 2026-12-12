@@ -1,3 +1,7 @@
+import {
+	currentSessionKey,
+	migrateT3Turn,
+} from "@tedix/api-contract/utils/retained-session-migration";
 import { agentTraits, type OwnKeyCredential } from "./agent-traits";
 import { openCodingAttemptLocalRelay } from "./coding-attempt-local-relay";
 import {
@@ -2058,6 +2062,9 @@ function laneHoldReason(row: Receipt): string | undefined {
 function readReceipt(path: string): Receipt {
 	const row = JSON.parse(readFileSync(path, "utf8"));
 	if (isRecord(row)) {
+		migrateT3Turn(row);
+		if (!row.attemptId && typeof row.session === "string")
+			row.session = currentSessionKey(row.session);
 		// Old client budgets must not prevent the server from evaluating admission.
 		if (
 			(row.identicalFailures !== undefined ||
@@ -2483,9 +2490,15 @@ function resumableAfterRestart(row: Receipt, attempt: WorkAttempt): boolean {
 		Date.parse(attempt.expiresAt) > Date.now() + RESTART_RESUME_MIN_LEASE_MS
 	);
 }
+function receiptSessionExecutor(
+	session: string | undefined,
+): string | undefined {
+	return session && currentSessionKey(session).split(":", 1)[0];
+}
+
 /** A run a previous runner left that a later runner continues under its Attempt. */
 function resumableReceipt(row: Receipt): boolean {
-	const executor = row.session?.split(":")[0];
+	const executor = receiptSessionExecutor(row.session);
 	return (
 		(row.phase === "admitted" ||
 			row.phase === "running" ||
@@ -6379,7 +6392,9 @@ export class LaneDispatcher {
 					!this.running.has(row.itemId) &&
 					!this.preparing.has(row.itemId)
 				) {
-					const resumeExecutor = row.session.split(":")[0] as LocalExecutor;
+					const resumeExecutor = receiptSessionExecutor(
+						row.session,
+					) as LocalExecutor;
 					if (this.availability[resumeExecutor]?.preflightFailed) {
 						if (row.phase === "settling" && !isSettlementOutcome(row.outcome)) {
 							row.phase = "admitted";
@@ -9151,8 +9166,9 @@ export class LaneDispatcher {
 	}
 
 	private async stopExpiredT3(row: Receipt): Promise<boolean> {
-		const threadId = row.session?.startsWith("t3:")
-			? row.session.slice("t3:".length)
+		const key = row.session && currentSessionKey(row.session);
+		const threadId = key?.startsWith("t3:")
+			? key.slice("t3:".length)
 			: undefined;
 		if (!threadId || !row.t3Turn) return false;
 		try {
@@ -10293,7 +10309,7 @@ export class LaneDispatcher {
 		// An executor still in backoff — for example after a provider sign-in
 		// rejection — is not resumed yet; the receipt stays admitted and a
 		// later pass tries again.
-		const resumeExecutor = row.session?.split(":")[0] as
+		const resumeExecutor = receiptSessionExecutor(row.session) as
 			| LocalExecutor
 			| undefined;
 		const backoffUntil = resumeExecutor
@@ -10482,7 +10498,7 @@ export class LaneDispatcher {
 						resultCorrectionRequested: adopted.resultCorrectionRequested,
 						answerBeforeResultCorrection: adopted.answerBeforeResultCorrection,
 						tediTurn: adopted.tediTurn,
-						...(adopted.session?.startsWith("t3:")
+						...(currentSessionKey(adopted.session ?? "").startsWith("t3:")
 							? {
 									t3Turn: adopted.t3Turn,
 									limitState: adopted.limitState,
@@ -10589,7 +10605,7 @@ export class LaneDispatcher {
 			const tediStatus = this.tediStatus();
 			if (!tediStatus.available || requestedRun.getStore()?.direct)
 				this.availability.tedi = tediStatus;
-			const adoptedExecutor = adopted?.session?.split(":")[0] as
+			const adoptedExecutor = receiptSessionExecutor(adopted?.session) as
 				| LocalExecutor
 				| undefined;
 			if (adopted && adoptedExecutor) {
@@ -11319,7 +11335,8 @@ export class LaneDispatcher {
 				: interrupted?.repo === repo
 					? interrupted
 					: undefined;
-			const retainedSession = sessionLane?.session;
+			const retainedSession =
+				sessionLane?.session && currentSessionKey(sessionLane.session);
 			// A T3 session preparation that failed after its thread was allocated
 			// — an enrollment parked on approval, a pin mismatch — left that idle
 			// thread on this same receipt. It never ran a turn, so the retry
@@ -11678,14 +11695,16 @@ export class LaneDispatcher {
 					const blocked = this.identityApproval(executor);
 					if (blocked && !adopted)
 						throw new RunnerIdentityApprovalError(blocked);
-					receipt.session = `${executor}:${thread.thread.id}`;
+					receipt.session =
+						adopted?.session ?? `${executor}:${thread.thread.id}`;
+					const sessionHarness = receipt.session.split(":", 1)[0]!;
 					this.save(path, receipt);
 					return this.call<{ principalKey: string }>(
 						[
 							"agent",
 							"start",
 							"--agent-harness",
-							executor,
+							sessionHarness,
 							"--agent-harness-version",
 							thread.thread.cliVersion,
 							"--model-provider",
@@ -11693,7 +11712,7 @@ export class LaneDispatcher {
 							"--model-id",
 							thread.model,
 							"--model-version",
-							`unpinned:${thread.model}@${executor}/${thread.thread.cliVersion}`,
+							`unpinned:${thread.model}@${sessionHarness}/${thread.thread.cliVersion}`,
 						],
 						receipt.session,
 					).catch((error: unknown) => {
@@ -15973,7 +15992,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					return;
 				}
 				if (resumableAfterRestart(receipt, attempt) && !this.stopping) {
-					const resumeExecutor = receipt.session?.split(":")[0] as
+					const resumeExecutor = receiptSessionExecutor(receipt.session) as
 						| LocalExecutor
 						| undefined;
 					if (
@@ -16189,7 +16208,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					return;
 				}
 				if (resumableAfterRestart(receipt, attempt) && !this.stopping) {
-					const resumeExecutor = receipt.session?.split(":")[0] as
+					const resumeExecutor = receiptSessionExecutor(receipt.session) as
 						| LocalExecutor
 						| undefined;
 					if (

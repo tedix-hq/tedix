@@ -13,6 +13,11 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { CLI_VERSION, IS_STANDALONE_BUILD } from "./shared";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import {
+	currentSessionKey,
+	LEGACY_T3_STORAGE_NAME,
+	T3_EXECUTOR,
+} from "@tedix/api-contract/utils/retained-session-migration";
 import { credentialDirectory } from "./credential-store";
 import { resolveCliSelectors } from "./organization-target";
 import { beginFileLock, withFileLockSync } from "./local-file-lock";
@@ -330,7 +335,10 @@ function coerceSession(value: unknown): StoredExternalAgentSession | null {
 	};
 }
 
-function coerceProfile(value: unknown): StoredExternalAgentProfile | null {
+function coerceProfile(
+	value: unknown,
+	migration: { changed: boolean },
+): StoredExternalAgentProfile | null {
 	if (!isRecord(value)) return null;
 	const required = [
 		"organizationId",
@@ -357,9 +365,21 @@ function coerceProfile(value: unknown): StoredExternalAgentProfile | null {
 	if (isRecord(value.sessions)) {
 		for (const [sessionKey, candidate] of Object.entries(value.sessions)) {
 			const session = coerceSession(candidate);
-			if (session && session.externalSessionKey === sessionKey) {
-				sessions[sessionKey] = session;
-			}
+			if (!session) continue;
+			const boundKey = session.externalSessionKey;
+			const currentKey = currentSessionKey(boundKey);
+			if (sessionKey !== boundKey && sessionKey !== currentKey) continue;
+			// A current session can already occupy the lookup key. Keep both
+			// bindings in that case so an admitted older session stays reachable.
+			const current: unknown = value.sessions[currentKey];
+			const key =
+				currentKey !== boundKey &&
+				isRecord(current) &&
+				current.externalSessionKey === currentKey
+					? boundKey
+					: currentKey;
+			sessions[key] = session;
+			migration.changed ||= key !== sessionKey;
 		}
 	}
 	return {
@@ -385,7 +405,10 @@ function coerceProfile(value: unknown): StoredExternalAgentProfile | null {
 	};
 }
 
-function readStore(options?: ExternalAgentStoreOptions): ExternalAgentStore {
+function readStoreSnapshot(
+	migration: { changed: boolean },
+	options?: ExternalAgentStoreOptions,
+): ExternalAgentStore {
 	const path = externalAgentStorePath(options);
 	if (!existsSync(path)) return { version: 1, workspaces: {} };
 	try {
@@ -399,7 +422,7 @@ function readStore(options?: ExternalAgentStoreOptions): ExternalAgentStore {
 		}
 		const workspaces: Record<string, StoredExternalAgentProfile> = {};
 		for (const [workspace, candidate] of Object.entries(parsed.workspaces)) {
-			const profile = coerceProfile(candidate);
+			const profile = coerceProfile(candidate, migration);
 			if (profile) workspaces[workspace] = profile;
 		}
 		const bootstrapApprovals: Record<string, PendingBootstrapApproval> = {};
@@ -425,6 +448,21 @@ function readStore(options?: ExternalAgentStoreOptions): ExternalAgentStore {
 			for (const [alias, target] of Object.entries(parsed.profileAliases))
 				if (typeof target === "string" && workspaces[target])
 					profileAliases[alias] = target;
+		for (const [alias, target] of Object.entries(profileAliases)) {
+			const current = currentProfileAlias(alias);
+			if (current === alias) continue;
+			profileAliases[current] ??= target;
+			delete profileAliases[alias];
+			migration.changed = true;
+		}
+		// Keep physical slots stable so cached credentials keep their paths.
+		for (const slot of Object.keys(workspaces)) {
+			const current = currentProfileAlias(slot);
+			if (current === slot || workspaces[current] || profileAliases[current])
+				continue;
+			profileAliases[current] = slot;
+			migration.changed = true;
+		}
 		if (typeof parsed.minimumCliVersion === "string")
 			requireSessionStoreVersion(parsed.minimumCliVersion);
 		return {
@@ -447,6 +485,27 @@ function readStore(options?: ExternalAgentStoreOptions): ExternalAgentStore {
 			"[tedix] external-agents.json is corrupt or unreadable; repair or remove it before using external-agent auth.",
 		);
 	}
+}
+
+function currentProfileAlias(slot: string): string {
+	if (profileSlotFamily(slot) !== LEGACY_T3_STORAGE_NAME) return slot;
+	return slot.replace(`#${LEGACY_T3_STORAGE_NAME}`, `#${T3_EXECUTOR}`);
+}
+
+function storeLock(options?: ExternalAgentStoreOptions): string {
+	return join(resolveStoreDir(options), "locks", "external-agent-store");
+}
+
+function readStore(options?: ExternalAgentStoreOptions): ExternalAgentStore {
+	const migration = { changed: false };
+	const store = readStoreSnapshot(migration, options);
+	if (!migration.changed) return store;
+	return withFileLockSync(storeLock(options), () => {
+		migration.changed = false;
+		const current = readStoreSnapshot(migration, options);
+		if (migration.changed) writeStore(current, options);
+		return current;
+	});
 }
 
 function writeStore(
@@ -473,25 +532,22 @@ function mutateStore<T>(
 	options: ExternalAgentStoreOptions | undefined,
 	operation: (store: ExternalAgentStore) => T,
 ): T {
-	return withFileLockSync(
-		join(resolveStoreDir(options), "locks", "external-agent-store"),
-		() => {
-			const store = readStore(options);
-			pruneIdleSessions(store, options);
-			// Legacy companion cleanup runs here, under the store lock older CLIs
-			// used for that file, so renewals never wait on it.
-			try {
-				pruneCompanionCredentials(options);
-			} catch {
-				console.warn(
-					"[tedix] Legacy credential cleanup failed; run tedix agent migrate-store after upgrading all runners. Session authentication is unaffected.",
-				);
-			}
-			const result = operation(store);
-			writeStore(store, options);
-			return result;
-		},
-	);
+	return withFileLockSync(storeLock(options), () => {
+		const store = readStoreSnapshot({ changed: false }, options);
+		pruneIdleSessions(store, options);
+		// Legacy companion cleanup runs here, under the store lock older CLIs
+		// used for that file, so renewals never wait on it.
+		try {
+			pruneCompanionCredentials(options);
+		} catch {
+			console.warn(
+				"[tedix] Legacy credential cleanup failed; run tedix agent migrate-store after upgrading all runners. Session authentication is unaffected.",
+			);
+		}
+		const result = operation(store);
+		writeStore(store, options);
+		return result;
+	});
 }
 
 /**
@@ -589,13 +645,9 @@ function assertProfileIdentity(
 
 /** Harness family a principal key or harness names: `codex-gtm-1` and `codex-desktop` are both codex. */
 export function harnessFamily(name: string): string | undefined {
-	const family =
-		/^(codex|claude|devin|opencode|cursor|t3|thread-host)(?:[-_:]|$)/i
-			.exec(name)?.[1]
-			?.toLowerCase();
-	// Principal keys registered before the T3 rename start with thread-host.
-	// They are identities, so they keep that name and still serve T3 sessions.
-	return family === "thread-host" ? "t3" : family;
+	return /^(codex|claude|devin|opencode|cursor|t3)(?:[-_:]|$)/i
+		.exec(name)?.[1]
+		?.toLowerCase();
 }
 
 /** Whether a principal key may act for a session key: never across harness families. */
@@ -604,10 +656,34 @@ export function principalServesSession(
 	sessionKey: string | undefined,
 ): boolean {
 	const family = sessionKey?.includes(":")
-		? harnessFamily(sessionKey)
+		? harnessFamily(currentSessionKey(sessionKey))
 		: undefined;
-	const owner = harnessFamily(principalKey);
+	// Principal keys are immutable too. Classify them without renaming them.
+	const name = principalKey.toLowerCase();
+	const legacyOwner =
+		name.startsWith(LEGACY_T3_STORAGE_NAME) &&
+		/^[-_:]?$/.test(name.charAt(LEGACY_T3_STORAGE_NAME.length));
+	const owner = harnessFamily(legacyOwner ? "t3" : principalKey);
 	return !family || !owner || owner === family;
+}
+
+function storedSessionIndex(
+	sessions: StoredExternalAgentProfile["sessions"],
+	key: string,
+): string {
+	return Object.hasOwn(sessions, key) ? key : currentSessionKey(key);
+}
+
+export function storedSessionByKey(
+	profile: StoredExternalAgentProfile,
+	key: string,
+): StoredExternalAgentSession | undefined {
+	const index = storedSessionIndex(profile.sessions, key);
+	if (!Object.hasOwn(profile.sessions, index)) return undefined;
+	const session = profile.sessions[index];
+	return key === index || session?.externalSessionKey === key
+		? session
+		: undefined;
 }
 
 /**
@@ -637,14 +713,21 @@ export function externalAgentProfileSlot(
 			principalServesSession(profile.key, sessionKey) &&
 			(!organization || profileNamesOrganization(profile, organization)),
 	);
-	const recorded = Object.entries(store.workspaces).filter(
+	const matching = Object.entries(store.workspaces).filter(
 		([slot, profile]) =>
 			profileSlotWorkspace(slot) === workspace &&
 			principalServesSession(profile.key, sessionKey) &&
 			(!organization || profileNamesOrganization(profile, organization)) &&
 			sessionKey &&
-			sessionKey in profile.sessions,
+			storedSessionByKey(profile, sessionKey),
 	);
+	const exact = matching.filter(
+		([, profile]) =>
+			sessionKey &&
+			storedSessionByKey(profile, sessionKey)?.externalSessionKey ===
+				sessionKey,
+	);
+	const recorded = exact.length ? exact : matching;
 	if (recorded.length > 1)
 		throw new Error(
 			"Agent-Session has ambiguous principal bindings; existing identities were preserved.",
@@ -662,7 +745,7 @@ export function externalAgentProfileSlot(
 	for (const [alias, target] of Object.entries(store.profileAliases ?? {}))
 		workspaces[alias] = workspaces[target]!;
 	const family = sessionKey?.includes(":")
-		? harnessFamily(sessionKey)
+		? harnessFamily(currentSessionKey(sessionKey))
 		: undefined;
 	let slot = workspace;
 	if (family) {
@@ -755,13 +838,13 @@ export function ownHarnessSessionKey(
 	options?: ExternalAgentStoreOptions,
 ): string {
 	const family = sessionKey.includes(":")
-		? harnessFamily(sessionKey)
+		? harnessFamily(currentSessionKey(sessionKey))
 		: undefined;
 	if (!family) return sessionKey;
 	const borrowed = Object.entries(readStore(options).workspaces).some(
 		([slot, profile]) =>
 			!slot.includes("#") &&
-			sessionKey in profile.sessions &&
+			storedSessionByKey(profile, sessionKey) &&
 			!principalServesSession(profile.key, sessionKey),
 	);
 	if (!borrowed) return sessionKey;
@@ -849,15 +932,17 @@ export function writeExternalAgentSession(
 				"External-agent profile disappeared during session issuance; inspect agent status before retrying.",
 			);
 		assertProfileIdentity(current, profile);
+		const sessions = { ...current.sessions };
+		const key = session.externalSessionKey;
+		const canonical = currentSessionKey(key);
+		const existing = sessions[canonical];
+		if (key === canonical && existing && existing.externalSessionKey !== key)
+			sessions[existing.externalSessionKey] = existing;
+		const index = existing?.externalSessionKey === canonical ? key : canonical;
+		sessions[index] = { ...session, openedAt: new Date().toISOString() };
 		const updated = {
 			...current,
-			sessions: {
-				...current.sessions,
-				[session.externalSessionKey]: {
-					...session,
-					openedAt: new Date().toISOString(),
-				},
-			},
+			sessions,
 		};
 		store.workspaces[workspace] = updated;
 		return updated;
@@ -888,7 +973,7 @@ export function externalAgentSessionWorkspaces(
 		readStore(options).workspaces,
 	)) {
 		const match =
-			key in profile.sessions ||
+			storedSessionByKey(profile, key) ||
 			(bare &&
 				Object.values(profile.sessions).some(
 					(session) => session.externalSessionKey.split(":").at(-1) === key,
@@ -908,16 +993,15 @@ export function removeExternalAgentSession(
 	mutateStore(options, (store) => {
 		workspace = store.profileAliases?.[workspace] ?? workspace;
 		const profile = store.workspaces[workspace];
-		if (!profile || !(externalSessionKey in profile.sessions)) return;
+		const session = profile && storedSessionByKey(profile, externalSessionKey);
+		if (!profile || !session) return;
 		rmSync(
-			credentialPath(
-				workspace,
-				credentialBinding(profile, profile.sessions[externalSessionKey]!),
-				options,
-			),
+			credentialPath(workspace, credentialBinding(profile, session), options),
 			{ force: true },
 		);
-		delete profile.sessions[externalSessionKey];
+		delete profile.sessions[
+			storedSessionIndex(profile.sessions, externalSessionKey)
+		];
 	});
 }
 
@@ -933,9 +1017,10 @@ export function discardExternalAgentCredential(
 	mutateStore(options, (store) => {
 		workspace = store.profileAliases?.[workspace] ?? workspace;
 		const profile = store.workspaces[workspace];
-		const session = externalSessionKey
-			? profile?.sessions[externalSessionKey]
-			: undefined;
+		const session =
+			externalSessionKey && profile
+				? storedSessionByKey(profile, externalSessionKey)
+				: undefined;
 		if (profile && session)
 			rmSync(
 				credentialPath(workspace, credentialBinding(profile, session), options),
@@ -1030,7 +1115,8 @@ export function readExternalAgentCredentialEntry(
 	const binding = credentialBinding(profile, session);
 	const cached = readCredential(workspace, binding, options);
 	const current = store.workspaces[workspace];
-	const currentSession = current?.sessions[session.externalSessionKey];
+	const currentSession =
+		current && storedSessionByKey(current, session.externalSessionKey);
 	return cached &&
 		current &&
 		currentSession &&
@@ -1057,7 +1143,8 @@ export function writeExternalAgentCredential(
 	const store = readStore(options);
 	workspace = store.profileAliases?.[workspace] ?? workspace;
 	const current = store.workspaces[workspace];
-	const currentSession = current?.sessions[session.externalSessionKey];
+	const currentSession =
+		current && storedSessionByKey(current, session.externalSessionKey);
 	const binding = credentialBinding(profile, session);
 	// Do not cache against a profile or session changed during the exchange.
 	if (
