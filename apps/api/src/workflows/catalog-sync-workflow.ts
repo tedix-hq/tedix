@@ -1,5 +1,6 @@
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { assetsBaseUrl as resolveAssetsBaseUrl } from "./assets-base-url";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	CatalogSnapshotManifestSchema,
 	type CatalogSnapshotItem,
@@ -161,8 +162,10 @@ interface R2FileBatchResult {
 	sourceAppIds: string[];
 }
 
-/** A listing's stored image copies by asset slot, with the source each was copied from. */
-type StoredCatalogAssets = Map<string, { key: string; sourceUrl: string }>;
+type StoredCatalogAssets = {
+	copies: Map<string, { key: string; sourceUrl: string }>;
+	unavailable: Map<string, string>;
+};
 
 type NormalizedCatalogAsset = {
 	url: string | null;
@@ -1371,23 +1374,30 @@ export class CatalogSyncWorkflow extends WorkflowEntrypoint<
 	}
 
 	/**
-	 * The copies a listing already has, keyed by asset slot (the key without its
-	 * extension). One list call per listing replaces a download and an upload
-	 * per image on every run for the images that have not changed.
+	 * One list call per listing recovers its copied images and unavailable logos.
 	 */
 	private async listStoredCatalogAssets(
 		keyRoot: string,
 	): Promise<StoredCatalogAssets> {
-		const stored: StoredCatalogAssets = new Map();
+		const stored: StoredCatalogAssets = {
+			copies: new Map(),
+			unavailable: new Map(),
+		};
 		try {
 			const listed = await this.env.R2_BUCKET.list({
 				prefix: `${keyRoot}/`,
 				include: ["customMetadata"],
 			});
 			for (const object of listed.objects) {
+				const unavailableSourceHash =
+					object.customMetadata?.unavailableSourceHash;
+				if (unavailableSourceHash) {
+					stored.unavailable.set(object.key, unavailableSourceHash);
+					continue;
+				}
 				const sourceUrl = object.customMetadata?.sourceUrl;
 				if (!sourceUrl) continue;
-				stored.set(object.key.replace(/\.[^./]+$/, ""), {
+				stored.copies.set(object.key.replace(/\.[^./]+$/, ""), {
 					key: object.key,
 					sourceUrl,
 				});
@@ -1403,7 +1413,8 @@ export class CatalogSyncWorkflow extends WorkflowEntrypoint<
 	private async copyCatalogAssetToR2(
 		sourceUrl: string | null | undefined,
 		keyBase: string,
-		stored?: StoredCatalogAssets,
+		stored: StoredCatalogAssets,
+		unavailableKey?: string,
 	): Promise<NormalizedCatalogAsset> {
 		if (!sourceUrl) return { url: null, normalized: false, status: "missing" };
 		const trimmed = sourceUrl.trim();
@@ -1411,7 +1422,7 @@ export class CatalogSyncWorkflow extends WorkflowEntrypoint<
 		if (this.isTedixCatalogAsset(trimmed)) {
 			return { url: trimmed, normalized: true, status: "already_normalized" };
 		}
-		const existing = stored?.get(keyBase);
+		const existing = stored.copies.get(keyBase);
 		if (existing && existing.sourceUrl === trimmed.slice(0, 1024)) {
 			return {
 				url: `${this.assetsBaseUrl()}/${existing.key}`,
@@ -1437,6 +1448,15 @@ export class CatalogSyncWorkflow extends WorkflowEntrypoint<
 				trimmed.startsWith("http://") ||
 				trimmed.startsWith("https://")
 			) {
+				// The declared URL identifies the source snapshot asset. Reuse
+				// its result across imports while allowing a new URL to be tried.
+				const sourceHash = unavailableKey ? await sha256Hex(trimmed) : null;
+				if (
+					unavailableKey &&
+					stored.unavailable.get(unavailableKey) === sourceHash
+				) {
+					return { url: null, normalized: false, status: "missing" };
+				}
 				const response = await fetch(trimmed, {
 					headers: {
 						accept:
@@ -1447,6 +1467,17 @@ export class CatalogSyncWorkflow extends WorkflowEntrypoint<
 				});
 				if (!response.ok) {
 					await response.body?.cancel();
+					// Private object stores can return 403 for absent keys.
+					if (
+						unavailableKey &&
+						sourceHash &&
+						[403, 404, 410].includes(response.status)
+					) {
+						await this.env.R2_BUCKET.put(unavailableKey, "", {
+							customMetadata: { unavailableSourceHash: sourceHash },
+						});
+						return { url: null, normalized: false, status: "missing" };
+					}
 					console.warn(
 						`[App Catalog Sync] Asset fetch failed ${response.status}: ${trimmed}`,
 					);
@@ -1519,6 +1550,7 @@ export class CatalogSyncWorkflow extends WorkflowEntrypoint<
 				input.logoUrl,
 				`${keyRoot}/logo`,
 				stored,
+				`${keyRoot}/logo.unavailable`,
 			);
 			if (logo.url) {
 				next.logoUrl = logo.url;
@@ -1560,6 +1592,7 @@ export class CatalogSyncWorkflow extends WorkflowEntrypoint<
 				input.logoUrlDark,
 				`${keyRoot}/logo-dark`,
 				stored,
+				`${keyRoot}/logo-dark.unavailable`,
 			);
 			if (logoDark.url) next.logoUrlDark = logoDark.url;
 		}
@@ -1604,7 +1637,7 @@ export class CatalogSyncWorkflow extends WorkflowEntrypoint<
 	private async copyFallbackFaviconToR2(
 		input: SyncCatalogAppInput,
 		keyBase: string,
-		stored?: StoredCatalogAssets,
+		stored: StoredCatalogAssets,
 	): Promise<NormalizedCatalogAsset> {
 		const domain = this.resolveBrandDomain(input);
 		if (!domain) return { url: null, normalized: false, status: "missing" };
@@ -1612,6 +1645,7 @@ export class CatalogSyncWorkflow extends WorkflowEntrypoint<
 			`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=256`,
 			keyBase,
 			stored,
+			`${keyBase}.favicon-unavailable`,
 		);
 	}
 
