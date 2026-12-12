@@ -1,4 +1,5 @@
 /** Durable approval mirrors and blocked-descendant escalation alarms. */
+import type { KernelDO } from "./kernel-do";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "../rpc/context";
 import type { KernelState } from "./kernel-state";
@@ -11,6 +12,23 @@ interface BlockedDescendantsHost {
 	setState(state: KernelState): void;
 	turnContext(): Promise<BaseContext>;
 	ensureStorageAlarm(targetMs: number): Promise<void>;
+}
+
+export function blockedDescendantsHost(
+	owner: KernelDO,
+): BlockedDescendantsHost {
+	return {
+		storage: owner["ctx"].storage,
+		get state() {
+			return owner.state;
+		},
+		idName: owner["ctx"].id.name,
+		env: owner["env"],
+		setState: (state: KernelState) => owner["setState"](state),
+		turnContext: () => owner["turnContext"](),
+		ensureStorageAlarm: (targetMs: number) =>
+			owner["ensureStorageAlarm"](targetMs),
+	};
 }
 
 const BLOCKED_DESCENDANT_GRACE_MS = 90_000;
