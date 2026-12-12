@@ -17,21 +17,17 @@ import {
 	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
+import { Empty } from "@/components/kumo/empty";
 import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/kumo/card";
-import {
-	Page,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
+	Collection,
+	PageSection,
 	PageToolbar,
+	SectionDescription,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
 } from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
 import {
 	Select,
 	SelectContent,
@@ -39,7 +35,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
-import { LoadingArea } from "@/components/loading-area";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Switch } from "@/components/kumo/switch";
 import {
 	Tabs,
@@ -60,7 +56,26 @@ import { resolveTediWidgetConfig } from "@/lib/tedi-widget-config";
 
 type Tab = "experience" | "customers" | "settings" | "performance";
 
-function Panel({
+const widgetTitle = getOsSurface("widget").label;
+
+function WidgetLoading() {
+	return (
+		<PageShell isPending width="full">
+			<div
+				role="status"
+				aria-label="Loading website chat settings"
+				aria-busy="true"
+				className="grid gap-4"
+			>
+				<Skeleton className="h-10 w-96 max-w-full" />
+				<Skeleton className="h-24 w-full" />
+				<Skeleton className="h-40 w-full" />
+			</div>
+		</PageShell>
+	);
+}
+
+function WidgetSection({
 	title,
 	description,
 	children,
@@ -70,27 +85,24 @@ function Panel({
 	children: ReactNode;
 }) {
 	return (
-		<Card>
-			<CardHeader>
-				<CardTitle>{title}</CardTitle>
-				<CardDescription>{description}</CardDescription>
-			</CardHeader>
-			<CardContent className="grid gap-4">{children}</CardContent>
-		</Card>
+		<PageSection>
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>{title}</SectionTitle>
+					<SectionDescription>{description}</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
+			{children}
+		</PageSection>
 	);
 }
 
 export function WidgetManagementPage() {
 	const context = useQuery(operationalContextQueryOptions());
-	if (context.isPending)
+	if (context.isPending) return <WidgetLoading />;
+	if (context.isLoadingError)
 		return (
-			<Page width="bleed">
-				<LoadingArea className="h-64" />
-			</Page>
-		);
-	if (context.isError)
-		return (
-			<Page width="bleed">
+			<PageShell title={widgetTitle} width="full">
 				<LoadError
 					title="Website chat settings unavailable"
 					error={context.error}
@@ -100,13 +112,12 @@ export function WidgetManagementPage() {
 					retrying={context.isFetching}
 					help="The organization context could not be loaded."
 				/>
-			</Page>
+			</PageShell>
 		);
 	return <WidgetManagementBody organizationId={context.data.organization.id} />;
 }
 
 function WidgetManagementBody({ organizationId }: { organizationId: string }) {
-	const surface = getOsSurface("widget");
 	const [tab, setTab] = useState<Tab>("experience");
 	const [performanceInstallation, setPerformanceInstallation] = useState("all");
 	const [audienceBusiness, setAudienceBusiness] = useState<string | null>();
@@ -132,15 +143,10 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 	});
 	const rows = businesses.data?.data ?? [];
 	const hasProviderInstallations = rows.length > 0;
-	if (organizationQuery.isPending)
+	if (organizationQuery.isPending) return <WidgetLoading />;
+	if (organizationQuery.isLoadingError)
 		return (
-			<Page width="bleed">
-				<LoadingArea className="h-64" />
-			</Page>
-		);
-	if (organizationQuery.isError)
-		return (
-			<Page width="bleed">
+			<PageShell title={widgetTitle} width="full">
 				<LoadError
 					title="Website chat settings unavailable"
 					error={organizationQuery.error}
@@ -150,7 +156,7 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 					retrying={organizationQuery.isFetching}
 					help="The organization profile could not be loaded."
 				/>
-			</Page>
+			</PageShell>
 		);
 	const organization = organizationQuery.data;
 	const config = resolveTediWidgetConfig(organization);
@@ -159,29 +165,24 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 	);
 
 	return (
-		<Page width="bleed">
-			<Tabs
-				className="gap-8"
-				value={tab}
-				onValueChange={(value) => setTab(value as Tab)}
-			>
-				<div className="grid min-w-0 gap-4">
-					<PageHeader className="font-normal">
-						<PageHeading>
-							<PageTitle>{surface.label}</PageTitle>
-							<PageDescription>
-								Customize your assistant, manage customer access, and review
-								usage for {organization.name}.
-							</PageDescription>
-						</PageHeading>
-					</PageHeader>
+		<Tabs
+			className="min-h-0 flex-1 font-normal"
+			value={tab}
+			onValueChange={(value) => setTab(value as Tab)}
+		>
+			<PageShell
+				width="full"
+				title={widgetTitle}
+				description={`Customize your assistant, manage customer access, and review usage for ${organization.name}.`}
+				tabs={
 					<TabsList variant="line" aria-label="Website chat settings">
 						<TabsTrigger value="experience">Customize</TabsTrigger>
 						<TabsTrigger value="customers">Customers</TabsTrigger>
 						<TabsTrigger value="settings">Installations</TabsTrigger>
 						<TabsTrigger value="performance">Performance</TabsTrigger>
 					</TabsList>
-				</div>
+				}
+			>
 				<TabsContent value="experience" keepMounted className="grid gap-8">
 					<ExperienceEditor
 						key={organization.id}
@@ -191,20 +192,12 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 					<Collapsible>
 						<CollapsibleDefaultTrigger>Advanced</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent>
-							<Card>
-								<CardHeader>
-									<CardTitle>Tenant route profiles</CardTitle>
-									<CardDescription>
-										Catalog-driven Portable WebMCP publication with
-										tenant-scoped revisions and rollback.
-									</CardDescription>
-								</CardHeader>
-								<CardContent>
-									<PortableWebMcpBuilder
-										fallbackProfile={config.webMcpProfile}
-									/>
-								</CardContent>
-							</Card>
+							<WidgetSection
+								title="Tenant route profiles"
+								description="Catalog-driven Portable WebMCP publication with tenant-scoped revisions and rollback."
+							>
+								<PortableWebMcpBuilder fallbackProfile={config.webMcpProfile} />
+							</WidgetSection>
 						</CollapsibleDefaultContent>
 					</Collapsible>
 				</TabsContent>
@@ -237,23 +230,63 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 					)}
 				</TabsContent>
 				<TabsContent value="settings" className="grid max-w-4xl gap-8">
-					<Panel
+					<WidgetSection
 						title="Distribution"
-						description={
-							hasProviderInstallations
-								? `${organization.name} is the provider and billing relationship.`
-								: "No external host installations are connected to this organization."
-						}
+						description="Embedded website chat installations for this organization."
 					>
-						<p>
-							{rows.length} tenant installation{rows.length === 1 ? "" : "s"}
-						</p>
-						<Badge variant={hasProviderInstallations ? "success" : "outline"}>
-							{hasProviderInstallations
-								? "Embedded provider"
-								: "Not acting as an embedded provider"}
-						</Badge>
-					</Panel>
+						{businesses.isPending ? (
+							<Skeleton
+								role="status"
+								aria-label="Loading installations"
+								aria-busy="true"
+								className="h-16 w-full"
+							/>
+						) : businesses.isLoadingError ? (
+							<LoadError
+								title="Installations unavailable"
+								error={businesses.error}
+								onRetry={() => void businesses.refetch()}
+								retrying={businesses.isFetching}
+							/>
+						) : hasProviderInstallations ? (
+							<>
+								<p>
+									{organization.name} is the provider and billing relationship.
+								</p>
+								<div className="flex flex-wrap items-center gap-2">
+									<p>
+										{rows.length} tenant installation
+										{rows.length === 1 ? "" : "s"}
+									</p>
+									<Badge variant="success">Embedded provider</Badge>
+								</div>
+								<Collection
+									aria-label="Tenant installations"
+									className="[&>li]:px-4 [&>li]:py-3"
+								>
+									{rows.map((row) => (
+										<li
+											key={row.installationId}
+											className="[overflow-wrap:anywhere]"
+										>
+											<p className="font-medium text-kumo-strong">
+												{row.businessName || "Unnamed installation"}
+											</p>
+											<p className="text-kumo-subtle type-tedix-label">
+												{row.allowedOrigin ?? "Business details unavailable"}
+											</p>
+										</li>
+									))}
+								</Collection>
+							</>
+						) : (
+							<Empty
+								appearance="inline"
+								title="No external host installations"
+								description="Connected installations appear here when an external host installs website chat."
+							/>
+						)}
+					</WidgetSection>
 					<Alert>
 						<AlertTitle>
 							{organization.name} can see only its own embedded installations
@@ -263,18 +296,6 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 							not listed here, and each embedded tenant remains isolated.
 						</AlertDescription>
 					</Alert>
-					{rows.map((row) => (
-						<Card key={row.installationId}>
-							<CardContent className="py-4">
-								<p className="font-medium text-kumo-strong">
-									{row.businessName || "Unnamed installation"}
-								</p>
-								<p className="text-kumo-subtle type-tedix-label">
-									{row.allowedOrigin ?? "Business details unavailable"}
-								</p>
-							</CardContent>
-						</Card>
-					))}
 				</TabsContent>
 				<TabsContent value="performance" className="grid max-w-4xl gap-8">
 					<PageToolbar
@@ -288,9 +309,9 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 							}
 						>
 							<SelectTrigger
-								disabled={businesses.isPending || businesses.isError}
+								disabled={businesses.isPending || businesses.isLoadingError}
 								aria-label="Customer app"
-								className="min-w-64"
+								className="w-full min-w-0 max-w-full sm:w-64"
 							>
 								<SelectValue>
 									{performanceInstallation === "all"
@@ -321,22 +342,40 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 							Refresh
 						</Button>
 					</PageToolbar>
-					{businesses.isError && (
-						<p className="text-kumo-subtle">
-							Customer filters are unavailable. Try again shortly.
-						</p>
+					{businesses.isLoadingError && (
+						<LoadError
+							title="Customer filters unavailable"
+							error={businesses.error}
+							onRetry={() => void businesses.refetch()}
+							retrying={businesses.isFetching}
+						/>
 					)}
-					<Panel
+					<WidgetSection
 						title="Assistant performance"
 						description="Response speed and reliability in your customers’ apps over the last 30 days. Updates every 30 seconds; new measurements can take a few minutes to appear. Console chat is excluded."
 					>
 						{lifecycleHealth.isPending ? (
-							<LoadingArea className="h-16" size="base" />
-						) : lifecycleHealth.isError ? (
-							<Badge variant="warning">Health unavailable</Badge>
+							<div
+								role="status"
+								aria-label="Loading performance"
+								aria-busy="true"
+								className="grid gap-2"
+							>
+								<Skeleton className="h-6 w-24" />
+								<Skeleton className="h-5 w-72 max-w-full" />
+								<Skeleton className="h-5 w-96 max-w-full" />
+							</div>
+						) : lifecycleHealth.isLoadingError ? (
+							<LoadError
+								title="Performance unavailable"
+								error={lifecycleHealth.error}
+								onRetry={() => void lifecycleHealth.refetch()}
+								retrying={lifecycleHealth.isFetching}
+							/>
 						) : (
 							<>
 								<Badge
+									className="w-fit"
 									variant={
 										lifecycleHealth.data.status === "healthy"
 											? "success"
@@ -378,8 +417,8 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 								)}
 							</>
 						)}
-					</Panel>
-					<Panel
+					</WidgetSection>
+					<WidgetSection
 						title="Performance analytics"
 						description="Choose whether to collect assistant performance measurements."
 					>
@@ -412,9 +451,9 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 								}}
 							/>
 						</div>
-					</Panel>
+					</WidgetSection>
 				</TabsContent>
-			</Tabs>
-		</Page>
+			</PageShell>
+		</Tabs>
 	);
 }
