@@ -234,16 +234,10 @@ export function documentBlocksToMarkdown(
 		.join("\n\n");
 }
 
-export function markdownToDocumentBlocks(markdown: string): OsDocumentBlock[] {
-	return blocksFromRichText(markdownDocument(markdown));
-}
-
 /**
  * Convert patch_document's simplified block shape ({ kind, text/items, … })
- * into a real OsDocumentBlock, applying the exact truncation bounds
- * {@link markdownToDocumentBlocks} applies — the module's one
- * block-construction path, just fed structured fields instead of markdown
- * lines. New structural blocks use the canonical schema.
+ * into a real OsDocumentBlock, applying the document block size limits.
+ * Structural blocks use the canonical schema.
  */
 function simplifiedBlockToDocumentBlock(
 	value: unknown,
@@ -515,7 +509,7 @@ const REVISE_OUTPUT_SCHEMA = deriveToolSchema(
 	contractInputSchema(outputsContract.revise),
 	{
 		// `content` is remapped: the contract takes OsOutputContent; the tool
-		// takes markdown and converts via markdownToDocumentBlocks.
+		// takes Markdown and parses it into a document body.
 		pick: ["outputId", "expectedRevision", "note"],
 		require: ["content", "expectedRevision"],
 		override: {

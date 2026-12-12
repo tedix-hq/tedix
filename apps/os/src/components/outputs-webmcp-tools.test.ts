@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	buildOutputsWebMcpTools,
 	documentBlocksToMarkdown,
-	markdownToDocumentBlocks,
 } from "@/components/outputs-webmcp-tools";
 import { osApi } from "@/lib/api";
 import type { ModelContextLike } from "@tedix/webmcp-core/model-context";
@@ -107,7 +106,7 @@ describe("buildOutputsWebMcpTools", () => {
 });
 
 describe("markdown round trip", () => {
-	it("round-trips the full block vocabulary losslessly", () => {
+	it("saves projected document blocks through revise_output", async () => {
 		const blocks: OsDocumentBlock[] = [
 			{ type: "heading", level: 2, text: "Plan" },
 			{ type: "paragraph", text: "Intro **kept literal**." },
@@ -117,6 +116,20 @@ describe("markdown round trip", () => {
 			{ type: "quote", text: "line one\nline two" },
 		];
 		const markdown = documentBlocksToMarkdown(blocks);
-		expect(markdownToDocumentBlocks(markdown)).toEqual(blocks);
+		outputsApi.revise.mockResolvedValueOnce({ revision: { revision: 2 } });
+
+		const { byName } = tools();
+		const result = await byName.get("revise_output")!.execute({
+			outputId: OUTPUT_ID,
+			expectedRevision: 1,
+			content: markdown,
+		});
+
+		expect(result.isError).not.toBe(true);
+		expect(outputsApi.revise).toHaveBeenCalledWith({
+			outputId: OUTPUT_ID,
+			expectedRevision: 1,
+			content: { kind: "document", blocks, richText: expect.any(Object) },
+		});
 	});
 });

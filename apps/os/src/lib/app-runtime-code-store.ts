@@ -136,8 +136,3 @@ export async function clearAppRuntimeCodeStore(): Promise<void> {
 	memory.clear();
 	await clearStoredAppFiles();
 }
-
-/** Forget the in-memory copies; tests start from an empty browser. */
-export function resetAppRuntimeCodeStore(): void {
-	memory.clear();
-}

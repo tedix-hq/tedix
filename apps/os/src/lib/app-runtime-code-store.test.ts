@@ -10,7 +10,6 @@ import {
 	clearAppRuntimeCodeStore,
 	knownAppRuntimeFiles,
 	loadAppRuntimeCode,
-	resetAppRuntimeCodeStore,
 } from "./app-runtime-code-store";
 
 const files = { "client.js": "render()", "server.js": "export {}" };
@@ -46,9 +45,11 @@ describe("app files kept by content hash", () => {
 	beforeEach(() => {
 		store = fakeCaches();
 		vi.stubGlobal("caches", store.caches);
-		resetAppRuntimeCodeStore();
 	});
-	afterEach(() => vi.unstubAllGlobals());
+	afterEach(async () => {
+		await clearAppRuntimeCodeStore();
+		vi.unstubAllGlobals();
+	});
 
 	const code = async (withFiles: boolean) => ({
 		revisionId: "00000000-0000-4000-8000-000000000001",
@@ -61,15 +62,16 @@ describe("app files kept by content hash", () => {
 
 	it("downloads again when the stored copy no longer matches its hash", async () => {
 		const full = await code(true);
-		await loadAppRuntimeCode(async () => ({ code: full }));
-		resetAppRuntimeCodeStore();
-		for (const key of store.entries.keys())
-			store.entries.set(key, JSON.stringify({ "client.js": "tampered()" }));
+		store.entries.set(
+			`https://os.test/app-files/${full.filesSha256}`,
+			JSON.stringify({ "client.js": "tampered()" }),
+		);
 		const read = vi.fn(async (known: string[] | undefined) => ({
 			code: known ? await code(false) : full,
 		}));
 		expect((await loadAppRuntimeCode(read)).code?.files).toEqual(files);
 		expect(read).toHaveBeenCalledTimes(2);
+		expect(read).toHaveBeenNthCalledWith(1, [full.filesSha256]);
 		expect(read).toHaveBeenLastCalledWith(undefined);
 	});
 
