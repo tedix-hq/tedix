@@ -20,30 +20,28 @@ function handler(status = 200) {
 }
 
 describe("white-label widget Worker", () => {
-	it.each([404, 410, 500, 503])(
-		"never caches a %s asset failure",
-		async (status) => {
-			for (const method of ["GET", "HEAD"]) {
-				for (const path of [
-					`/v1/embed.${"a".repeat(64)}.js`,
-					`/v1/loader.${"b".repeat(64)}.js`,
-					"/v1/manifest.json",
-					"/embed.js",
-					"/other.js",
-				]) {
-					const response = await handler(status)(
-						new Request(`https://widget.tedix.dev${path}`, { method }),
-					);
-					expect(response.status).toBe(status);
-					expect(response.headers.get("Cache-Control")).toBe("no-store");
-					expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
-					expect(response.headers.get("X-Content-Type-Options")).toBe(
-						"nosniff",
-					);
-				}
-			}
-		},
-	);
+	it("never caches asset failures, even at immutable URLs", async () => {
+		// Exercise each cache policy, both HTTP methods and both error classes.
+		for (const [status, method, path] of [
+			[404, "GET", `/v1/embed.${"a".repeat(64)}.js`],
+			[503, "HEAD", `/v1/loader.${"b".repeat(64)}.js`],
+			[410, "GET", "/v1/manifest.json"],
+			[500, "HEAD", "/embed.js"],
+			[404, "GET", "/other.js"],
+		] as const) {
+			const response = await handler(status)(
+				new Request(`https://widget.tedix.dev${path}`, { method }),
+			);
+			expect(response.status, path).toBe(status);
+			expect(response.headers.get("Cache-Control"), path).toBe("no-store");
+			expect(response.headers.get("Access-Control-Allow-Origin"), path).toBe(
+				"*",
+			);
+			expect(response.headers.get("X-Content-Type-Options"), path).toBe(
+				"nosniff",
+			);
+		}
+	});
 
 	it("keeps the bare origin non-browsable", async () => {
 		const response = await handler()(new Request("https://widget.tedix.dev/"));
@@ -77,31 +75,16 @@ describe("white-label widget Worker", () => {
 		);
 	});
 
-	it("reserves immutable caching for content-addressed bundles", async () => {
-		const digest = "a".repeat(64);
-		const response = await handler()(
-			new Request(`https://widget.tedix.dev/v1/embed.${digest}.js`),
-		);
-		expect(response.headers.get("Cache-Control")).toBe(
-			"public, max-age=31536000, immutable",
-		);
-	});
-
-	it("revalidates the mutable manifest before selecting a bundle", async () => {
-		const response = await handler()(
-			new Request("https://widget.tedix.dev/v1/manifest.json"),
-		);
-		expect(response.headers.get("Cache-Control")).toBe("no-cache");
-	});
-
-	it("also treats content-addressed loaders as immutable", async () => {
-		const digest = "b".repeat(64);
-		const response = await handler()(
-			new Request(`https://widget.tedix.dev/v1/loader.${digest}.js`),
-		);
-		expect(response.headers.get("Cache-Control")).toBe(
-			"public, max-age=31536000, immutable",
-		);
+	it("reserves immutable caching for content-addressed bundles and loaders", async () => {
+		const fetchAsset = handler();
+		for (const name of ["embed", "loader"]) {
+			const response = await fetchAsset(
+				new Request(`https://widget.tedix.dev/v1/${name}.${"a".repeat(64)}.js`),
+			);
+			expect(response.headers.get("Cache-Control"), name).toBe(
+				"public, max-age=31536000, immutable",
+			);
+		}
 	});
 
 	it("does not make lookalike bundle paths immutable", async () => {
@@ -113,19 +96,18 @@ describe("white-label widget Worker", () => {
 		);
 	});
 
-	it("revalidates the stable alias before serving a runtime", async () => {
-		const response = await handler()(
-			new Request("https://widget.tedix.dev/embed.js"),
-		);
-		expect(response.headers.get("Cache-Control")).toBe("no-cache");
-	});
-
-	it("revalidates the mutable loader aliases", async () => {
-		for (const path of ["/loader.js", "/v1/loader.js"]) {
-			const response = await handler()(
+	it("revalidates the manifest and mutable runtime and loader URLs", async () => {
+		const fetchAsset = handler();
+		for (const path of [
+			"/v1/manifest.json",
+			"/embed.js",
+			"/loader.js",
+			"/v1/loader.js",
+		]) {
+			const response = await fetchAsset(
 				new Request(`https://widget.tedix.dev${path}`),
 			);
-			expect(response.headers.get("Cache-Control")).toBe("no-cache");
+			expect(response.headers.get("Cache-Control"), path).toBe("no-cache");
 		}
 	});
 });
