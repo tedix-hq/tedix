@@ -1,0 +1,118 @@
+import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@/components/kumo/alert-dialog";
+import { Button } from "@/components/kumo/button";
+import { Checkbox } from "@/components/kumo/checkbox";
+import { Text } from "@/components/kumo/text";
+import { providerSecret } from "./coding-models-shared";
+
+export function RemoveProviderDialog({
+	open,
+	onOpenChange,
+	provider,
+	uses,
+	confirmedUses,
+	onConfirmUse,
+	failed,
+	checking,
+	onRetry,
+	ready,
+	onRemove,
+}: {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	provider: RunnerProvider | undefined;
+	uses: readonly { key: string; label: string }[] | null;
+	confirmedUses: ReadonlySet<string>;
+	onConfirmUse: (key: string, checked: boolean) => void;
+	failed: boolean;
+	checking: boolean;
+	onRetry: () => void;
+	ready: boolean;
+	onRemove: () => void;
+}) {
+	const removesKey = provider && providerSecret(provider);
+	return (
+		<AlertDialog open={open} onOpenChange={onOpenChange}>
+			<AlertDialogContent size="sm">
+				<AlertDialogHeader>
+					<AlertDialogTitle>
+						Remove {provider?.name ?? "provider"}?
+					</AlertDialogTitle>
+					<AlertDialogDescription>
+						{removesKey
+							? "Chat and coding stop using it right away, and Tedix deletes its stored key. To use it again, add it with a new key."
+							: "Chat and coding stop using it right away. You can add it again from Add provider."}
+					</AlertDialogDescription>
+				</AlertDialogHeader>
+				<div className="grid gap-2 px-4 pb-3 sm:px-5">
+					{failed ? (
+						<>
+							<Text role="body">Couldn’t check what uses this provider.</Text>
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={checking}
+								onClick={onRetry}
+							>
+								Try again
+							</Button>
+						</>
+					) : !uses ? (
+						<Text role="body">Checking what uses this provider…</Text>
+					) : uses.length ? (
+						<>
+							<Text role="body" weight="medium">
+								Confirm each use before removing this provider.
+							</Text>
+							<fieldset className="grid gap-2">
+								<legend className="sr-only">Uses to confirm</legend>
+								{uses.map(({ key, label }) => (
+									<label key={key} className="flex items-start gap-2">
+										<span className="flex h-lh shrink-0 items-center">
+											<Checkbox
+												aria-label={label}
+												checked={confirmedUses.has(key)}
+												onCheckedChange={(checked) =>
+													onConfirmUse(key, checked === true)
+												}
+											/>
+										</span>
+										<Text
+											as="span"
+											role="body"
+											className="min-w-0 wrap-anywhere"
+										>
+											{label}
+										</Text>
+									</label>
+								))}
+							</fieldset>
+						</>
+					) : (
+						<Text role="body">No current uses found.</Text>
+					)}
+				</div>
+				<AlertDialogFooter>
+					<AlertDialogCancel size="sm">Cancel</AlertDialogCancel>
+					<AlertDialogAction
+						size="sm"
+						variant="destructive"
+						disabled={!ready}
+						onClick={onRemove}
+					>
+						{removesKey ? "Remove provider and key" : "Remove provider"}
+					</AlertDialogAction>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
+	);
+}

@@ -21,18 +21,6 @@ import {
 } from "@tedix/api-contract/utils/runner-providers";
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
-import {
-	AlertDialog,
-	AlertDialogAction,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-} from "@/components/kumo/alert-dialog";
-import { Button } from "@/components/kumo/button";
-import { Checkbox } from "@/components/kumo/checkbox";
 import { Sheet, SheetContent } from "@/components/kumo/sheet";
 import { Surface } from "@/components/kumo/surface";
 import {
@@ -108,6 +96,7 @@ import {
 import { SpendLimitDialog } from "./coding-models-usage-tab";
 import { BackgroundModelField } from "./coding-models-background";
 import { CodingWorkDialog } from "./coding-models-coding-work-dialog";
+import { RemoveProviderDialog } from "./coding-models-remove-dialog";
 
 const CONFLICT_MESSAGE =
 	"Someone saved a newer version of these settings first. The page now shows their version; make your change again.";
@@ -837,102 +826,42 @@ export function CodingModelsApp() {
 					commit(() => setProviderSpendLimit(policy, id, limit));
 				}}
 			/>
-			<AlertDialog
+			<RemoveProviderDialog
 				open={removing.open}
 				onOpenChange={(open) => setRemoving((state) => ({ ...state, open }))}
-			>
-				<AlertDialogContent size="sm">
-					<AlertDialogHeader>
-						<AlertDialogTitle>
-							Remove {removingProvider?.name ?? "provider"}?
-						</AlertDialogTitle>
-						<AlertDialogDescription>
-							{removingProvider && providerSecret(removingProvider)
-								? "Chat and coding stop using it right away, and Tedix deletes its stored key. To use it again, add it with a new key."
-								: "Chat and coding stop using it right away. You can add it again from Add provider."}
-						</AlertDialogDescription>
-					</AlertDialogHeader>
-					<div className="grid gap-2 px-4 pb-3 sm:px-5">
-						{removalPreview.isError ||
-						chatCatalog.isError ||
-						healthQuery.isError ||
-						policyQuery.isError ? (
-							<>
-								<Text role="body">Couldn’t check what uses this provider.</Text>
-								<Button
-									size="sm"
-									variant="outline"
-									disabled={removalPreview.isPending}
-									onClick={() => {
-										if (!removing.id) return;
-										setConfirmedUses(new Set());
-										removalPreview.mutate(removing.id);
-									}}
-								>
-									Try again
-								</Button>
-							</>
-						) : !removalUses ? (
-							<Text role="body">Checking what uses this provider…</Text>
-						) : removalUses.length ? (
-							<>
-								<Text role="body" weight="medium">
-									Confirm each use before removing this provider.
-								</Text>
-								<fieldset className="grid gap-2">
-									<legend className="sr-only">Uses to confirm</legend>
-									{removalUses.map(({ key, label }) => (
-										<label key={key} className="flex items-start gap-2">
-											<span className="flex h-lh shrink-0 items-center">
-												<Checkbox
-													aria-label={label}
-													checked={confirmedUses.has(key)}
-													onCheckedChange={(checked) =>
-														setConfirmedUses((previous) => {
-															const next = new Set(previous);
-															if (checked) next.add(key);
-															else next.delete(key);
-															return next;
-														})
-													}
-												/>
-											</span>
-											<Text
-												as="span"
-												role="body"
-												className="min-w-0 wrap-anywhere"
-											>
-												{label}
-											</Text>
-										</label>
-									))}
-								</fieldset>
-							</>
-						) : (
-							<Text role="body">No current uses found.</Text>
-						)}
-					</div>
-					<AlertDialogFooter>
-						<AlertDialogCancel size="sm">Cancel</AlertDialogCancel>
-						<AlertDialogAction
-							size="sm"
-							variant="destructive"
-							disabled={!removalReady}
-							onClick={() => {
-								const id = removing.id;
-								if (!id || !removalReady) return;
-								if (details.id === id)
-									setDetails((state) => ({ ...state, open: false }));
-								remove(id).catch((error) => setMessage(errorText(error)));
-							}}
-						>
-							{removingProvider && providerSecret(removingProvider)
-								? "Remove provider and key"
-								: "Remove provider"}
-						</AlertDialogAction>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			</AlertDialog>
+
+				provider={removingProvider}
+				uses={removalUses}
+				confirmedUses={confirmedUses}
+				checking={removalPreview.isPending}
+				ready={Boolean(removalReady)}
+				failed={
+					removalPreview.isError ||
+					chatCatalog.isError ||
+					healthQuery.isError ||
+					policyQuery.isError
+				}
+				onRetry={() => {
+					if (!removing.id) return;
+					setConfirmedUses(new Set());
+					removalPreview.mutate(removing.id);
+				}}
+				onRemove={() => {
+					const id = removing.id;
+					if (!id || !removalReady) return;
+					if (details.id === id)
+						setDetails((state) => ({ ...state, open: false }));
+					remove(id).catch((error) => setMessage(errorText(error)));
+				}}
+				onConfirmUse={(key, checked) =>
+					setConfirmedUses((previous) => {
+						const next = new Set(previous);
+						if (checked) next.add(key);
+						else next.delete(key);
+						return next;
+					})
+				}
+			/>
 			<CodingWorkDialog
 				open={codingWorkFor.open}
 				onOpenChange={(open) =>
