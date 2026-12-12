@@ -378,9 +378,9 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(graph.collaborators).toHaveLength(1);
 			expect(graph.edges).toHaveLength(1);
 			expect(graph.edges[0]?.role).toBe("use");
-			expect(
-				await getLatestOsWorkspaceEventCursor(db, "workspace"),
-			).toBeGreaterThan(0);
+			expect(await getLatestOsWorkspaceEventCursor(db, scope)).toBeGreaterThan(
+				0,
+			);
 			expect(
 				(
 					await loadOsWorkspacePermissionRows(db, {

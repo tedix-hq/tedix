@@ -2448,6 +2448,10 @@
 		{
 			"name": "20261212090832_tedi_memory_store_routes/migration.sql",
 			"sha256": "68845db9ef35d2b1f619aca9743358e4c21df880b7c3fa7a34dd3c6d61f60f6e"
+		},
+		{
+			"name": "20261212120322_os_workspace_event_owner/migration.sql",
+			"sha256": "8b39bd9badd4ca5d4b91ab3ede2ea2977ba1ee1c1a444f5e37860ead59afcfe9"
 		}
 	]
 }

@@ -179,6 +179,7 @@ export async function runWorkspaceRecoveryDrill(input: {
 	const prior = object ? await object.json<Receipt>() : null;
 	const sourceHistory = () =>
 		listOsWorkspaceEventsAfter(shared, {
+			organizationId: scope.organizationId,
 			workspaceId: scope.workspaceId,
 			after: 0,
 			limit: CHANGE_HINT_PILOT_LIMIT + 1,
@@ -191,7 +192,10 @@ export async function runWorkspaceRecoveryDrill(input: {
 		const expected = await eventWitness(source);
 		if (
 			expected.head !==
-			(await getLatestOsWorkspaceEventCursor(shared, scope.workspaceId))
+			(await getLatestOsWorkspaceEventCursor(shared, {
+				organizationId: scope.organizationId,
+				workspaceId: scope.workspaceId,
+			}))
 		)
 			throw new Error("Workspace event source moved while reading the pilot");
 		if (restoredReplay) requireEventParity(expected, restoredReplay);
@@ -409,6 +413,7 @@ export async function runWorkspaceRecoveryDrill(input: {
 		const bookmark = await ctx.storage.getCurrentBookmark();
 		const capturedAt = new Date().toISOString();
 		const tail = await recordOsWorkspaceEvent(shared, {
+			organizationId: scope.organizationId,
 			workspaceId: scope.workspaceId,
 			kind: "access",
 		});

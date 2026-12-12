@@ -140,6 +140,8 @@ export const osWorkspaceEvents = sqliteTable(
 	"os_workspace_events",
 	{
 		seq: integer("seq").primaryKey({ autoIncrement: true }),
+		/** The workspace owner. Null only on hints older than this column. */
+		organizationId: text("organization_id"),
 		workspaceId: text("workspace_id").notNull(),
 		kind: text("kind", {
 			enum: ["access", "proposals", "runs", "drafts"],
@@ -150,6 +152,11 @@ export const osWorkspaceEvents = sqliteTable(
 	},
 	(table) => [
 		index("os_workspace_events_workspace_seq_idx").on(
+			table.workspaceId,
+			table.seq,
+		),
+		index("os_workspace_events_org_workspace_seq_idx").on(
+			table.organizationId,
 			table.workspaceId,
 			table.seq,
 		),

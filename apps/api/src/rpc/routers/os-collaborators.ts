@@ -89,7 +89,12 @@ const events = collaborator.events
 				input.workspaceId,
 				"metadata.read",
 			);
-		const { callerId } = await full();
+		const { callerId, workspace } = await full();
+		// External collaborators read the owner's hints, not their own org's.
+		const scope = {
+			organizationId: workspace.organizationId,
+			workspaceId: input.workspaceId,
+		};
 		// A revoke advances the role fence. Recheck it before reading on wake.
 		const check = async () => {
 			if (context.authType !== "user") return void (await full());
@@ -106,7 +111,7 @@ const events = collaborator.events
 		};
 		if (input.after === undefined) {
 			return {
-				cursor: await getLatestOsWorkspaceEventCursor(db, input.workspaceId),
+				cursor: await getLatestOsWorkspaceEventCursor(db, scope),
 				kinds: [],
 			};
 		}
@@ -120,7 +125,7 @@ const events = collaborator.events
 			for (;;) {
 				signal?.throwIfAborted();
 				const found = await listOsWorkspaceEventsAfter(db, {
-					workspaceId,
+					...scope,
 					after,
 					limit: EVENT_PAGE_LIMIT,
 				});

@@ -108,4 +108,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261212055340_provider_key_instance",
 	"20261212083811_t3-executor-cutover",
 	"20261212090833_tedi_memory_store_routes",
+	"20261212120323_os_workspace_event_owner",
 ];

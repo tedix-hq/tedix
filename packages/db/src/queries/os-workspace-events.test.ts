@@ -20,6 +20,7 @@ import {
 const EVENTS_DDL = `
 	CREATE TABLE os_workspace_events (
 		seq INTEGER PRIMARY KEY AUTOINCREMENT,
+		organization_id TEXT,
 		workspace_id TEXT NOT NULL,
 		kind TEXT NOT NULL,
 		created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -29,6 +30,11 @@ const EVENTS_DDL = `
 function fixture(withEvents = true) {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(`
+		CREATE TABLE os_workspaces (
+			id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL
+		);
+		INSERT INTO os_workspaces (id, organization_id)
+			VALUES ('ws-1', 'org-1'), ('ws-2', 'org-2');
 		CREATE TABLE os_gadget_executions (
 			id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL,
 			workspace_id TEXT NOT NULL, gadget_id TEXT NOT NULL, revision_id TEXT,
@@ -67,10 +73,12 @@ const execution = (id: string, workspaceId: string) => ({
 	createdById: "svc",
 });
 
+const ws1 = { organizationId: "org-1", workspaceId: "ws-1" };
+
 describe("workspace events", () => {
 	it("returns events after a cursor, scoped to one workspace and oldest first", async () => {
 		const { db } = fixture();
-		expect(await getLatestOsWorkspaceEventCursor(db, "ws-1")).toBe(0);
+		expect(await getLatestOsWorkspaceEventCursor(db, ws1)).toBe(0);
 		const first = await recordOsWorkspaceEvent(db, {
 			workspaceId: "ws-1",
 			kind: "access",
@@ -80,10 +88,10 @@ describe("workspace events", () => {
 			workspaceId: "ws-1",
 			kind: "proposals",
 		});
-		expect(await getLatestOsWorkspaceEventCursor(db, "ws-1")).toBe(last);
+		expect(await getLatestOsWorkspaceEventCursor(db, ws1)).toBe(last);
 		expect(
 			await listOsWorkspaceEventsAfter(db, {
-				workspaceId: "ws-1",
+				...ws1,
 				after: 0,
 				limit: 10,
 			}),
@@ -93,11 +101,26 @@ describe("workspace events", () => {
 		]);
 		expect(
 			await listOsWorkspaceEventsAfter(db, {
-				workspaceId: "ws-1",
+				...ws1,
 				after: first,
 				limit: 10,
 			}),
 		).toEqual([{ cursor: last, kind: "proposals" }]);
+		expect(
+			await listOsWorkspaceEventsAfter(db, {
+				organizationId: "org-2",
+				workspaceId: "ws-1",
+				after: 0,
+				limit: 10,
+			}),
+		).toEqual([]);
+		await expect(
+			recordOsWorkspaceEvent(db, {
+				organizationId: "org-2",
+				workspaceId: "ws-1",
+				kind: "access",
+			}),
+		).rejects.toThrow();
 	});
 
 	it("never fails the change when the hint cannot be written", async () => {
@@ -118,13 +141,14 @@ describe("workspace events", () => {
 			status: "completed",
 		});
 		const events = await listOsWorkspaceEventsAfter(db, {
-			workspaceId: "ws-1",
+			...ws1,
 			after: 0,
 			limit: 10,
 		});
 		expect(events.map((event) => event.kind)).toEqual(["runs", "runs"]);
 		expect(
 			await listOsWorkspaceEventsAfter(db, {
+				organizationId: "org-2",
 				workspaceId: "ws-2",
 				after: 0,
 				limit: 10,
@@ -143,19 +167,19 @@ describe("workspace events", () => {
 			linkId: "missing",
 			set: { role: "build" },
 		});
-		expect(await getLatestOsWorkspaceEventCursor(db, "ws-1")).toBe(0);
+		expect(await getLatestOsWorkspaceEventCursor(db, ws1)).toBe(0);
 		await updateOsWorkspaceShareLink(db, {
 			...scope,
 			linkId: "l1",
 			set: { role: "build" },
 		});
 		const events = await listOsWorkspaceEventsAfter(db, {
-			workspaceId: "ws-1",
+			...ws1,
 			after: 0,
 			limit: 10,
 		});
 		expect(events.map((event) => event.kind)).toEqual(["access"]);
 		await grantOsWorkspaceAccess(db, { ...scope, edges: [], now: "now" });
-		expect(await getLatestOsWorkspaceEventCursor(db, "ws-1")).toBe(1);
+		expect(await getLatestOsWorkspaceEventCursor(db, ws1)).toBe(1);
 	});
 });

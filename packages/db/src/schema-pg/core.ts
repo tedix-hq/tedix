@@ -15592,6 +15592,7 @@ export const osWorkspaceEvents = pgTable(
 		seq: bigint("seq", { mode: "number" })
 			.generatedByDefaultAsIdentity()
 			.primaryKey(),
+		organizationId: text("organization_id"),
 		workspaceId: text("workspace_id").notNull(),
 		kind: text("kind").notNull(),
 		createdAt: text("created_at")
@@ -15604,6 +15605,11 @@ export const osWorkspaceEvents = pgTable(
 	},
 	(t) => [
 		index("os_workspace_events_workspace_seq_idx").on(
+			t["workspaceId"],
+			t["seq"],
+		),
+		index("os_workspace_events_org_workspace_seq_idx").on(
+			t["organizationId"],
 			t["workspaceId"],
 			t["seq"],
 		),

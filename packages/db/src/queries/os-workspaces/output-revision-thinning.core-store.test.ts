@@ -334,7 +334,18 @@ for (const store of ["d1", "postgres"] as const) {
 		});
 
 		it("records and pages workspace events in sequence order", async () => {
-			expect(await getLatestOsWorkspaceEventCursor(db, "ws-events")).toBe(0);
+			const scope = { organizationId: "org-1", workspaceId: "ws-events" };
+			await db.insert(coreTable(db, osWorkspaces)).values({
+				id: "ws-events",
+				organizationId: "org-1",
+				name: "Events",
+				status: "active",
+				visibility: "org",
+				ownerUserId: "user-1",
+				createdByKind: "user",
+				createdById: "user-1",
+			});
+			expect(await getLatestOsWorkspaceEventCursor(db, scope)).toBe(0);
 			const c1 = await recordOsWorkspaceEvent(db, {
 				workspaceId: "ws-events",
 				kind: "runs",
@@ -344,17 +355,23 @@ for (const store of ["d1", "postgres"] as const) {
 				kind: "proposals",
 			});
 			expect(c2).toBeGreaterThan(c1);
-			expect(await getLatestOsWorkspaceEventCursor(db, "ws-events")).toBe(c2);
+			expect(await getLatestOsWorkspaceEventCursor(db, scope)).toBe(c2);
 			const afterC1 = await listOsWorkspaceEventsAfter(db, {
-				workspaceId: "ws-events",
+				...scope,
 				after: c1,
 				limit: 10,
 			});
 			expect(afterC1).toEqual([{ cursor: c2, kind: "proposals" }]);
-			await announceOsWorkspaceChange(db, "ws-events", "access");
 			expect(
-				await getLatestOsWorkspaceEventCursor(db, "ws-events"),
-			).toBeGreaterThan(c2);
+				await getLatestOsWorkspaceEventCursor(db, {
+					...scope,
+					organizationId: "org-2",
+				}),
+			).toBe(0);
+			await announceOsWorkspaceChange(db, "ws-events", "access");
+			expect(await getLatestOsWorkspaceEventCursor(db, scope)).toBeGreaterThan(
+				c2,
+			);
 		});
 	});
 }

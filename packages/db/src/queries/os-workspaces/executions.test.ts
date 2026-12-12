@@ -96,7 +96,7 @@ async function fixture(store: "d1" | "postgres") {
 		INSERT INTO organizations (id) VALUES ('org-1'), ('org-2');
 	`);
 	sqlite.exec(
-		"CREATE TABLE os_workspace_events(seq INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, kind TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+		"CREATE TABLE os_workspace_events(seq INTEGER PRIMARY KEY AUTOINCREMENT, organization_id TEXT, workspace_id TEXT NOT NULL, kind TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
 	);
 	return {
 		exec: async (statement: string) => {
@@ -527,7 +527,13 @@ for (const store of ["d1", "postgres"] as const) {
 		});
 
 		it("settles a large receipt set with one deduplicated hint write", async () => {
-			const { db } = await fixture(store);
+			const { db, exec } = await fixture(store);
+			await exec(
+				`INSERT INTO os_workspaces VALUES ${Array.from(
+					{ length: 120 },
+					(_, index) => `('workspace-${index}', 'org-1', 'active', 'org')`,
+				).join(",")}`,
+			);
 			await db.batch(
 				batchNonEmpty(
 					Array.from({ length: 150 }, (_, index) =>
@@ -551,6 +557,7 @@ for (const store of ["d1", "postgres"] as const) {
 			const hints = await db.select().from(coreTable(db, osWorkspaceEvents));
 			expect(hints).toHaveLength(120);
 			expect(new Set(hints.map((row) => row.workspaceId)).size).toBe(120);
+			expect(hints.every((row) => row.organizationId === "org-1")).toBe(true);
 		});
 	});
 

@@ -1,0 +1,101 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "cd60fb39-5f94-4afa-9ebb-785ecbcd3870",
+	"prevIds": ["d73d4f0e-5b4a-45af-b22c-40522c7b7ff1"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"os_workspace_events",
+				"organization_id"
+			],
+			"writes": [
+				"s|col|public.os_workspace_events.organization_id",
+				"n|col|public.os_workspace_events.organization_id",
+				"e|col|public.os_workspace_events.organization_id"
+			],
+			"reads": ["n|tbl|public.os_workspace_events", "n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"os_workspace_events",
+				"os_workspace_events_org_workspace_seq_idx"
+			],
+			"writes": [
+				"s|idx|public.os_workspace_events_org_workspace_seq_idx",
+				"n|idx|public.os_workspace_events_org_workspace_seq_idx",
+				"e|idx|public.os_workspace_events_org_workspace_seq_idx",
+				"n|rel|public.os_workspace_events_org_workspace_seq_idx"
+			],
+			"reads": [
+				"n|tbl|public.os_workspace_events",
+				"n|sch|public",
+				"n|col|public.os_workspace_events.organization_id",
+				"n|col|public.os_workspace_events.workspace_id",
+				"n|col|public.os_workspace_events.seq"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_workspace_events",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_workspace_events",
+				"name": "os_workspace_events_org_workspace_seq_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "workspace_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "seq",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

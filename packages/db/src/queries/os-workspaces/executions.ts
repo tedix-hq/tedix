@@ -421,6 +421,7 @@ export async function settleOsGadgetExecutionFromRun(
 ): Promise<OsGadgetExecutionRow[]> {
 	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const osWorkspaceEvents = coreTable(db, d1OsWorkspaceEvents);
+	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const terminal =
 		params.status === "completed" ||
 		params.status === "failed" ||
@@ -455,10 +456,15 @@ export async function settleOsGadgetExecutionFromRun(
 			await db.insert(osWorkspaceEvents).select(
 				db
 					.selectDistinct({
-						workspaceId: osGadgetExecutions.workspaceId,
+						organizationId: osWorkspaces.organizationId,
+						workspaceId: osWorkspaces.id,
 						kind: sql<"runs">`'runs'`.as("kind"),
 					})
 					.from(osGadgetExecutions)
+					.innerJoin(
+						osWorkspaces,
+						eq(osWorkspaces.id, osGadgetExecutions.workspaceId),
+					)
 					.where(
 						anyIds(
 							db,

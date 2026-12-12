@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lt, sql } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import { announceCommittedWorkspaceChange } from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
@@ -6,6 +6,7 @@ import {
 	type OsWorkspaceEventRow,
 	osWorkspaceEvents as d1OsWorkspaceEvents,
 } from "../schema/os-collaborators";
+import { osWorkspaces as d1OsWorkspaces } from "../schema/os-workspaces";
 
 export type OsWorkspaceEventKind = OsWorkspaceEventRow["kind"];
 
@@ -14,21 +15,59 @@ const EVENT_RETENTION_MS = 24 * 60 * 60 * 1000;
 /** Pruning rides one insert in this many, so no producer pays for it each time. */
 const PRUNE_EVERY = 100;
 
+/** `created_at` text in the stored `datetime('now')` format. */
+const storedTime = (ms: number) =>
+	new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+
+/** The owner organization and workspace whose hints a reader may see. */
+export interface OsWorkspaceEventScope {
+	organizationId: string;
+	workspaceId: string;
+}
+
 /**
- * Appends a change hint for a workspace and returns its cursor. Producers call
+ * Appends a change hint for a workspace and returns its cursor. The row
+ * carries the workspace's owner organization, read from the workspace in the
+ * same statement; a caller that names an owner must match it. Producers call
  * this after the change committed; a failed hint must never fail the change,
  * so the caller decides whether to await or swallow.
  */
 export async function recordOsWorkspaceEvent(
 	db: DbQueryClient,
-	params: { workspaceId: string; kind: OsWorkspaceEventKind },
+	params: {
+		workspaceId: string;
+		organizationId?: string;
+		kind: OsWorkspaceEventKind;
+	},
 ): Promise<number> {
 	const osWorkspaceEvents = coreTable(db, d1OsWorkspaceEvents);
+	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const [row] = await db
 		.insert(osWorkspaceEvents)
-		.values({ workspaceId: params.workspaceId, kind: params.kind })
+		.select(
+			db
+				.select({
+					organizationId: osWorkspaces.organizationId,
+					workspaceId: osWorkspaces.id,
+					kind: sql<OsWorkspaceEventKind>`cast(${params.kind} as text)`.as(
+						"kind",
+					),
+					createdAt: sql<string>`cast(${storedTime(Date.now())} as text)`.as(
+						"created_at",
+					),
+				})
+				.from(osWorkspaces)
+				.where(
+					and(
+						eq(osWorkspaces.id, params.workspaceId),
+						params.organizationId === undefined
+							? undefined
+							: eq(osWorkspaces.organizationId, params.organizationId),
+					),
+				),
+		)
 		.returning({ cursor: osWorkspaceEvents.seq });
-	if (!row) throw new Error("OS workspace event insert returned no row");
+	if (!row) throw new Error("OS workspace event has no owning workspace");
 	announceCommittedWorkspaceChange(params.workspaceId);
 	if (row.cursor % PRUNE_EVERY === 0) {
 		await db
@@ -36,10 +75,7 @@ export async function recordOsWorkspaceEvent(
 			.where(
 				lt(
 					osWorkspaceEvents.createdAt,
-					new Date(Date.now() - EVENT_RETENTION_MS)
-						.toISOString()
-						.slice(0, 19)
-						.replace("T", " "),
+					storedTime(Date.now() - EVENT_RETENTION_MS),
 				),
 			);
 	}
@@ -49,13 +85,18 @@ export async function recordOsWorkspaceEvent(
 /** The newest cursor of a workspace; 0 when nothing was ever recorded. */
 export async function getLatestOsWorkspaceEventCursor(
 	db: DbQueryClient,
-	workspaceId: string,
+	scope: OsWorkspaceEventScope,
 ): Promise<number> {
 	const osWorkspaceEvents = coreTable(db, d1OsWorkspaceEvents);
 	const [row] = await db
 		.select({ cursor: osWorkspaceEvents.seq })
 		.from(osWorkspaceEvents)
-		.where(eq(osWorkspaceEvents.workspaceId, workspaceId))
+		.where(
+			and(
+				eq(osWorkspaceEvents.organizationId, scope.organizationId),
+				eq(osWorkspaceEvents.workspaceId, scope.workspaceId),
+			),
+		)
 		.orderBy(desc(osWorkspaceEvents.seq))
 		.limit(1);
 	return row?.cursor ?? 0;
@@ -64,7 +105,7 @@ export async function getLatestOsWorkspaceEventCursor(
 /** Events newer than `after`, oldest first. */
 export async function listOsWorkspaceEventsAfter(
 	db: DbQueryClient,
-	params: { workspaceId: string; after: number; limit: number },
+	params: OsWorkspaceEventScope & { after: number; limit: number },
 ): Promise<Array<{ cursor: number; kind: OsWorkspaceEventKind }>> {
 	const osWorkspaceEvents = coreTable(db, d1OsWorkspaceEvents);
 	return db
@@ -72,6 +113,7 @@ export async function listOsWorkspaceEventsAfter(
 		.from(osWorkspaceEvents)
 		.where(
 			and(
+				eq(osWorkspaceEvents.organizationId, params.organizationId),
 				eq(osWorkspaceEvents.workspaceId, params.workspaceId),
 				gt(osWorkspaceEvents.seq, params.after),
 			),

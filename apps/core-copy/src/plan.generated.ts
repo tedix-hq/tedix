@@ -894,6 +894,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		],
 		"columns": {
 			"seq": "value",
+			"organization_id": "value",
 			"workspace_id": "value",
 			"kind": "value",
 			"created_at": "value"
