@@ -1,4 +1,5 @@
-import { LoadingArea } from "@/components/loading-area";
+import { LoadError } from "@/components/kumo/alert";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { LedgerRow, RelativeTime } from "@/components/work-ledger-row";
 import { OfficeActivityTimeline } from "@/components/office-activity-timeline";
 import { WeeklyDecisionDigest } from "@/components/weekly-decision-digest";
@@ -35,16 +36,13 @@ import { MetricGrid } from "@/components/kumo/metric-grid";
 import { MetricTile } from "@/components/metric-tile";
 import {
 	Collection,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
 	PageSection,
 	SectionDescription,
 	SectionHeader,
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
 import { OfficeReadError } from "@/components/office-read-error";
 import { OfficeLeaderboard } from "@/components/office-leaderboard";
 import { SessionRequestsSection } from "@/components/work-session-requests";
@@ -220,32 +218,23 @@ function useTodayTotals(since: string) {
 	};
 }
 
-function OfficeHeader({ since }: { since: string }) {
+function OfficeSummary({ since }: { since: string }) {
 	const { knocks, rows } = useTodayKnocks(since);
 	const totals = useTodayTotals(since);
+	if (knocks.isError || totals.acceptance.isError || totals.urgent.isError)
+		return "Review requests and replies from your agents.";
+	if (
+		knocks.isPending ||
+		totals.acceptance.isPending ||
+		totals.urgent.isPending
+	)
+		return "Reading today's requests…";
 	return (
-		<PageHeader>
-			<PageHeading>
-				<PageTitle>For you</PageTitle>
-				<PageDescription className="text-kumo-default type-tedix-dialog">
-					{knocks.isError ||
-					totals.acceptance.isError ||
-					totals.urgent.isError ? (
-						"Office activity could not be read. See the errors below."
-					) : knocks.isPending ||
-					  totals.acceptance.isPending ||
-					  totals.urgent.isPending ? (
-						"Reading today's requests…"
-					) : (
-						<OfficeSummarySentence
-							knocks={rows.length}
-							answered={totals.answered}
-							waiting={totals.waiting}
-						/>
-					)}
-				</PageDescription>
-			</PageHeading>
-		</PageHeader>
+		<OfficeSummarySentence
+			knocks={rows.length}
+			answered={totals.answered}
+			waiting={totals.waiting}
+		/>
 	);
 }
 
@@ -271,10 +260,12 @@ function TodayTiles({ since }: { since: string }) {
 		return (
 			<>
 				{failures.map(({ resource, query }) => (
-					<OfficeReadError
+					<LoadError
 						key={resource}
-						resource={resource}
+						title={`Couldn't load ${resource}`}
 						error={query.error}
+						onRetry={query.refetch}
+						retrying={query.isFetching}
 					/>
 				))}
 			</>
@@ -284,7 +275,18 @@ function TodayTiles({ since }: { since: string }) {
 		totals.acceptance.isPending ||
 		totals.urgent.isPending
 	)
-		return <LoadingArea className="h-24" label="Loading today" />;
+		return (
+			<div
+				className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+				role="status"
+				aria-busy="true"
+				aria-label="Loading today"
+			>
+				{["requests", "answered", "waiting", "corrected"].map((metric) => (
+					<Skeleton key={metric} className="h-24" />
+				))}
+			</div>
+		);
 	return (
 		<div className="grid gap-2">
 			<TodayMetrics
@@ -404,10 +406,12 @@ function Knocks({ since }: { since: string }) {
 		return (
 			<>
 				{failures.map(({ resource, query }, index) => (
-					<OfficeReadError
+					<LoadError
 						key={`${resource}-${index}`}
-						resource={resource}
+						title={`Couldn't load ${resource}`}
 						error={query.error}
+						onRetry={query.refetch}
+						retrying={query.isFetching}
 					/>
 				))}
 			</>
@@ -418,7 +422,11 @@ function Knocks({ since }: { since: string }) {
 		tedis.isPending ||
 		details.some((query) => query.isPending)
 	)
-		return <LoadingArea className="h-24" label="Loading requests" />;
+		return (
+			<div role="status" aria-busy="true" aria-label="Loading requests">
+				<ListSkeleton />
+			</div>
+		);
 	const items = rows.map((row, index) => {
 		const summary = decisionCaptureSummary(row.request.metadata);
 		const draft = latestDraftOf(details[index]?.data);
@@ -477,11 +485,11 @@ function Knocks({ since }: { since: string }) {
 			<PageSection aria-labelledby="office-for-you-title">
 				<SectionHeader>
 					<SectionHeading>
-						<SectionTitle id="office-for-you-title">For you</SectionTitle>
+						<SectionTitle id="office-for-you-title">Needs you</SectionTitle>
 					</SectionHeading>
 				</SectionHeader>
 				{forYou.length ? (
-					<Collection aria-label="For you">
+					<Collection aria-label="Needs you">
 						{forYou.map(({ row, urgent, outcome, arriving }) => (
 							<LedgerRow
 								key={row.request.id}
@@ -826,9 +834,16 @@ function Notebook({ since }: { since: string }) {
 				</SectionHeading>
 			</SectionHeader>
 			{lessons.isPending ? (
-				<LoadingArea className="h-24" label="Loading notebook" />
+				<div role="status" aria-busy="true" aria-label="Loading notebook">
+					<ListSkeleton />
+				</div>
 			) : lessons.isError ? (
-				<OfficeReadError resource="notebook" error={lessons.error} />
+				<LoadError
+					title="Couldn't load the notebook"
+					error={lessons.error}
+					onRetry={lessons.refetch}
+					retrying={lessons.isFetching}
+				/>
 			) : groups.length === 0 ? (
 				<Empty appearance="quiet">
 					<EmptyHeader>
@@ -890,11 +905,17 @@ export function OfficeApp() {
 	const since = startOfToday();
 	const requests = useQuery(agentSessionRequestsQueryOptions());
 	return (
-		<div className="grid min-w-0 gap-10" data-workspace-app-entry="office">
+		<PageShell
+			width="lg"
+			title="For you"
+			description={<OfficeSummary since={since} />}
+			announceDescription
+			data-workspace-app-entry="office"
+		>
+			<Knocks since={since} />
 			<div className="grid gap-5">
-				<OfficeHeader since={since} />
-				<Activity />
 				<TodayTiles since={since} />
+				<Activity />
 			</div>
 			<Collapsible>
 				<CollapsibleDefaultTrigger>Decision context</CollapsibleDefaultTrigger>
@@ -905,7 +926,6 @@ export function OfficeApp() {
 					</div>
 				</CollapsibleDefaultContent>
 			</Collapsible>
-			<Knocks since={since} />
 			<OfficeActivityTimeline />
 			<OfficeLeaderboard />
 			<Notebook since={since} />
@@ -922,6 +942,6 @@ export function OfficeApp() {
 			{requests.isError && (
 				<OfficeReadError resource="your requests" error={requests.error} />
 			)}
-		</div>
+		</PageShell>
 	);
 }
