@@ -4,25 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import { AdminAutomationInventory } from "@/components/admin-automation-inventory";
 import { AdminScheduleHealth } from "@/components/admin-schedule-health";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
-import {
-	Collection,
-	PageSection,
-	SectionHeader,
-	SectionTitle,
-	Page,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-	SectionDescription,
-	SectionHeading,
-} from "@/components/kumo/page";
+import { Collection, PageSection, SectionTitle } from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
+import { ListState } from "@/components/list-state";
 import {
 	billingOverviewQueryOptions,
 	connectionsOverviewQueryOptions,
 } from "@/lib/os-query-options";
-import { allowanceUsage } from "@/lib/billing-credits";
 import { ADMIN_OVERVIEW_LABEL } from "@/lib/os-navigation";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
@@ -32,7 +21,7 @@ type OverviewStatus = {
 	detail: string;
 };
 
-export function AdminStatusRow({
+function AdminStatusRow({
 	to,
 	title,
 	status,
@@ -42,32 +31,30 @@ export function AdminStatusRow({
 	status: OverviewStatus;
 }) {
 	return (
-		<li>
-			<Link
-				variant="collection"
-				className="flex w-full min-w-0 gap-3! px-4 py-3 max-sm:flex-col max-sm:items-start max-sm:gap-2!"
-				href={to}
-			>
-				<div className="min-w-0 flex-1">
-					<Text weight="medium">{title}</Text>
-					<Text
-						role="label"
-						tone="secondary"
-						className="mt-1 max-sm:max-w-[18rem] break-words"
-						data-row-description
-					>
-						{status.detail}
-					</Text>
-				</div>
-				<Badge variant={status.variant} className="shrink-0">
-					{status.label}
-				</Badge>
-				<CaretRight
-					className="shrink-0 text-kumo-subtle max-sm:hidden"
-					size={14}
-				/>
-			</Link>
-		</li>
+		<Link
+			variant="collection"
+			className="flex w-full min-w-0 gap-3! px-4 py-3 max-sm:flex-col max-sm:items-start max-sm:gap-2!"
+			href={to}
+		>
+			<div className="min-w-0 flex-1">
+				<Text weight="medium">{title}</Text>
+				<Text
+					role="label"
+					tone="secondary"
+					className="mt-1 max-sm:max-w-[18rem] break-words"
+					data-row-description
+				>
+					{status.detail}
+				</Text>
+			</div>
+			<Badge variant={status.variant} className="shrink-0">
+				{status.label}
+			</Badge>
+			<CaretRight
+				className="shrink-0 text-kumo-subtle max-sm:hidden"
+				size={14}
+			/>
+		</Link>
 	);
 }
 
@@ -96,183 +83,154 @@ export function AdminPage() {
 		...billingOverviewQueryOptions(),
 		enabled: canReadBilling,
 	});
-	const organizationStatus: OverviewStatus = context.isPending
-		? {
-				label: "Loading",
-				variant: "secondary",
-				detail: "Loading organization details…",
-			}
-		: context.isError || !context.data
-			? {
-					label: "Unavailable",
-					variant: "warning",
-					detail: "Organization details could not be loaded.",
-				}
-			: {
-					label: "Active",
-					variant: "outline",
-					detail: authority?.role
-						? `${context.data.organization.name} · Your role: ${authority.role}`
-						: context.data.organization.name,
-				};
 	const missingCredentials =
 		connections.data?.rows.filter(
 			(row) => row.accountState === "missing" || row.accountState === "expired",
-		).length ?? 0;
-	const unknownCredentials =
-		connections.data?.rows.filter((row) =>
-			["restricted", "unknown"].includes(row.accountState),
 		).length ?? 0;
 	const partialConnections =
 		connections.data?.hasMore ||
 		!connections.data?.verificationComplete ||
 		!connections.data?.referencesComplete ||
-		unknownCredentials > 0;
-	const connectionsStatus: OverviewStatus = context.isPending
+		connections.data.rows.some((row) =>
+			["restricted", "unknown"].includes(row.accountState),
+		);
+	const connectionsStatus: OverviewStatus | null = !canReadConnections
 		? {
-				label: "Loading",
-				variant: "secondary",
-				detail: "Waiting for organization access…",
+				label: "No access",
+				variant: "outline",
+				detail:
+					"You don't have access to the organization's connected accounts.",
 			}
-		: context.isError || !context.data
-			? {
-					label: "Unknown",
-					variant: "secondary",
-					detail: "Organization details are needed first.",
-				}
-			: !canReadConnections
+		: !connections.data
+			? null
+			: missingCredentials > 0
 				? {
-						label: "No access",
-						variant: "outline",
-						detail:
-							"You don't have access to the organization's connected accounts.",
+						label: "Needs attention",
+						variant: "warning",
+						detail: `${missingCredentials} of ${connections.data.rows.length} accounts need to be connected again.${partialConnections ? " Some accounts were not checked." : ""}`,
 					}
-				: connections.isPending
+				: partialConnections
 					? {
-							label: "Loading",
+							label: "Not fully checked",
 							variant: "secondary",
-							detail: "Checking connected accounts…",
+							detail:
+								"Open Connected accounts to see which accounts still need to be checked.",
 						}
-					: connections.isError || !connections.data
+					: connections.data.rows.length === 0
 						? {
-								label: "Unavailable",
-								variant: "warning",
-								detail: "Connected accounts could not be loaded.",
+								label: "No accounts",
+								variant: "outline",
+								detail: "Open Connected accounts to connect an account.",
 							}
-						: missingCredentials > 0
-							? {
-									label: "Needs attention",
-									variant: "warning",
-									detail: `${missingCredentials} of ${connections.data.rows.length} accounts need to be connected again${partialConnections ? "; some accounts were not checked" : ""}.`,
-								}
-							: partialConnections
-								? {
-										label: "Not fully checked",
-										variant: "secondary",
-										detail: "Some accounts could not be checked yet.",
-									}
-								: connections.data.rows.length === 0
-									? {
-											label: "No accounts",
-											variant: "outline",
-											detail:
-												"No accounts are connected to this organization yet.",
-										}
-									: {
-											label: "All signed in",
-											variant: "outline",
-											detail: `All ${connections.data.rows.length} connected accounts are signed in.`,
-										};
-	const billingStatus: OverviewStatus = context.isPending
+						: {
+								label: "All signed in",
+								variant: "outline",
+								detail: "Connected accounts are ready to use.",
+							};
+	const plan = billing.data?.plan.name;
+	const billingStatus: OverviewStatus | null = !canReadBilling
 		? {
-				label: "Loading",
-				variant: "secondary",
-				detail: "Waiting for billing access…",
+				label: "No access",
+				variant: "outline",
+				detail: "You don't have access to billing.",
 			}
-		: context.isError || !context.data
-			? {
-					label: "Unknown",
-					variant: "secondary",
-					detail: "Organization details are needed first.",
-				}
-			: !canReadBilling
+		: !billing.data
+			? null
+			: billing.data.admission.available
 				? {
-						label: "No access",
-						variant: "outline",
-						detail: "You don't have access to billing.",
+						label: "Available",
+						variant: "success",
+						detail: `${plan} plan · Tedix credits are available.`,
 					}
-				: billing.isPending
-					? {
-							label: "Loading",
-							variant: "secondary",
-							detail: "Checking plan and Tedix credits…",
-						}
-					: billing.isError || !billing.data
-						? {
-								label: "Unavailable",
-								variant: "warning",
-								detail: "Plan and credits could not be read.",
-							}
-						: billing.data.admission.available
-							? {
-									label: "Available",
-									variant: "success",
-									detail: `${billing.data.plan.name} plan · ${allowanceUsage(billing.data.credits).label} of this month's credits used.`,
-								}
-							: {
-									label: "Action needed",
-									variant: "warning",
-									detail: `${billing.data.plan.name} plan · No Tedix credits left this month.`,
-								};
+				: {
+						label: "Action needed",
+						variant: "warning",
+						detail: `${plan} plan · No Tedix credits left this month.`,
+					};
+
+	const settings = [
+		{
+			title: "Connected accounts",
+			to: "/admin/connections",
+			status: connectionsStatus,
+			query: canReadConnections ? connections : undefined,
+			needsAttention:
+				canReadConnections &&
+				(connectionsStatus?.variant === "warning" || connections.isError),
+		},
+		{
+			title: "Plan and credits",
+			to: "/admin/billing",
+			status: billingStatus,
+			query: canReadBilling ? billing : undefined,
+			needsAttention:
+				canReadBilling &&
+				(billingStatus?.variant === "warning" || billing.isError),
+		},
+	].sort((a, b) => Number(b.needsAttention) - Number(a.needsAttention));
+	const isPlatformAdmin = authority?.permissions.includes("platform:admin");
 
 	return (
-		<Page width="xl">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>{ADMIN_OVERVIEW_LABEL}</PageTitle>
-					<PageDescription>
-						Check that your organization, connected accounts and plan are ready.
-						Use the menu to change a setting.
-					</PageDescription>
-				</PageHeading>
-			</PageHeader>
+		<PageShell
+			width="lg"
+			title={ADMIN_OVERVIEW_LABEL}
+			description="Check what needs attention in your organization."
+		>
 			<PageSection>
-				<SectionHeader>
-					<SectionHeading>
-						<SectionTitle>At a glance</SectionTitle>
-						<SectionDescription>
-							Check your organization, connected accounts and plan.
-						</SectionDescription>
-					</SectionHeading>
-				</SectionHeader>
-				<Collection aria-label="At a glance">
-					{[
-						{
-							title: "Organization",
-							to: "/admin/organization",
-							status: organizationStatus,
-						},
-						{
-							title: "Connected accounts",
-							to: "/admin/connections",
-							status: connectionsStatus,
-						},
-						{
-							title: "Plan and credits",
-							to: "/admin/billing",
-							status: billingStatus,
-						},
-					].map((item) => (
-						<AdminStatusRow key={item.to} {...item} />
-					))}
-				</Collection>
+				<SectionTitle>At a glance</SectionTitle>
+				<ListState
+					query={context}
+					label="organization details"
+					isEmpty={false}
+					empty={null}
+				>
+					{context.data ? (
+						<Collection aria-label="At a glance">
+							{settings.map(({ title, to, status, query }) => {
+								const row = status ? (
+									<AdminStatusRow title={title} to={to} status={status} />
+								) : null;
+								return (
+									<li key={to}>
+										{query ? (
+											<ListState
+												query={query}
+												label={title.toLowerCase()}
+												rows={1}
+												isEmpty={false}
+												empty={null}
+											>
+												{row}
+											</ListState>
+										) : (
+											row
+										)}
+									</li>
+								);
+							})}
+							<li>
+								<AdminStatusRow
+									title="Organization"
+									to="/admin/organization"
+									status={{
+										label: "Active",
+										variant: "outline",
+										detail: authority?.role
+											? `${context.data.organization.name} · Your role: ${authority.role}`
+											: context.data.organization.name,
+									}}
+								/>
+							</li>
+						</Collection>
+					) : null}
+				</ListState>
 			</PageSection>
-			{authority?.permissions.includes("platform:admin") ? (
-				<AdminAutomationInventory />
+			{isPlatformAdmin ? (
+				<>
+					<AdminScheduleHealth />
+					<AdminAutomationInventory />
+				</>
 			) : null}
-			{authority?.permissions.includes("platform:admin") ? (
-				<AdminScheduleHealth />
-			) : null}
-		</Page>
+		</PageShell>
 	);
 }

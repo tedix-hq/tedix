@@ -598,7 +598,6 @@ const PAGE_FRAME_PIECES = new Set(["PageHeader", "PageTitle"]);
  * `DetailLayout` and delete its line; never add one.
  */
 const PAGE_LAYOUT_BASELINE = new Set([
-	"apps/os/src/components/admin-page.tsx",
 	"apps/os/src/components/agent-scorecard-app.tsx",
 	"apps/os/src/components/app-store-detail-page.tsx",
 	"apps/os/src/components/canvas-page.tsx",

@@ -17,6 +17,9 @@ vi.mock("@/lib/api", () => ({
 	osApi: {
 		billing: { getOverview: vi.fn() },
 		connections: { getConnectionsOverview: vi.fn() },
+		controlPlane: {
+			listPlatformCronHealth: vi.fn().mockResolvedValue({ schedules: [] }),
+		},
 		organizations: { listAutomationInventory: mocks.inventory },
 	},
 }));
