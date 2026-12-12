@@ -190,11 +190,12 @@ it again, and a login service reloads it. A supervisor started by an older
 CLI that lacks this keeps its version until you choose Restart Runners.
 
 After such an update, or after `tedix update`, each runner in that file moves
-to the new version by itself. If a runner has active Codex Work, it pauses
-new starts and keeps the existing Codex connection open until that Work
-finishes. Other running tasks can continue under the replacement runner in
-the same session and checkout under the same Attempt. A stopping runner waits
-up to 10 seconds for remaining tasks. The supervisor normally waits 5 seconds
+to the new version by itself. If a runner has active Codex Work, it keeps
+admitting Work while giving active turns up to four minutes to finish after
+it detects the update. When the grace period ends, the runner restarts after
+its current pass. Unfinished Codex turns can resume under the replacement
+runner in the same session and checkout under the same Attempt. A stopping
+runner waits up to 10 seconds for remaining tasks. The supervisor normally waits 5 seconds
 before restarting an exited runner, doubling the wait for repeated exits
 within an hour up to 15 minutes. An update skips that wait, and the supervisor
 logs `runner <executor> now on <version>` when the replacement starts.

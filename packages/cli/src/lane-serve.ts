@@ -396,6 +396,8 @@ type RoutingHold = {
 };
 /** Spreads dispatchers that wake on the same cooldown end. */
 const COOLDOWN_WAKE_JITTER_MS = 5_000;
+/** Leave time for the bounded stop and supervisor restart within five minutes. */
+const CLI_UPDATE_GRACE_MS = 4 * 60_000;
 /** A deferred wait with no declared recheck time is revisited after this delay. */
 const DEFERRED_RETRY_MS = 60 * 60_000;
 /**
@@ -525,7 +527,7 @@ export class LaneDispatcher {
 	private static antigravityPathLogged = false;
 	private running = new Map<string, Promise<void>>();
 	private runsBlockingCliUpdate = new Set<MachineRunReservation>();
-	private pendingCliUpdate?: string;
+	private cliUpdateDeadline?: number;
 	private identityReads = new Set<Promise<void>>();
 	private preparing = new Set<string>();
 	private readonly events: DispatcherLog;
@@ -741,17 +743,23 @@ export class LaneDispatcher {
 		for (const stop of this.bridgedLeases.values()) stop();
 		this.bridgedLeases.clear();
 	};
-	/** Pause pickup while runs that need this process reach a durable outcome. */
+	/** Give active turns a bounded chance to finish while pickup continues. */
 	canRestartForCliUpdate(version?: string): boolean {
-		const pending = this.runsBlockingCliUpdate.size ? version : undefined;
-		if (pending && pending !== this.pendingCliUpdate)
+		if (!version || !this.runsBlockingCliUpdate.size) {
+			this.cliUpdateDeadline = undefined;
+			return !!version;
+		}
+		const now = performance.now();
+		// A superseding release shares the deadline of the first one detected.
+		if (this.cliUpdateDeadline === undefined) {
+			this.cliUpdateDeadline = now + CLI_UPDATE_GRACE_MS;
 			this.log(
 				"cli-update-wait",
 				undefined,
-				`Waiting for active Work before restarting onto Tedix CLI ${pending}`,
+				`Giving active Work up to four minutes to finish before restarting onto Tedix CLI ${version}; still admitting Work`,
 			);
-		this.pendingCliUpdate = pending;
-		return !!version && !pending;
+		}
+		return now >= this.cliUpdateDeadline;
 	}
 	/**
 	 * A spawn can be reported before exec shows the session in argv on a busy
@@ -1008,7 +1016,11 @@ export class LaneDispatcher {
 	}
 	/** How long the serve loop waits before its next tick. */
 	nextTickDelayMs(now = Date.now()) {
-		if (this.pendingCliUpdate) return 30_000;
+		if (this.cliUpdateDeadline !== undefined)
+			return Math.max(
+				0,
+				Math.min(30_000, this.cliUpdateDeadline - performance.now()),
+			);
 		const remaining = this.cooldownUntil() - now;
 		return remaining > 30_000
 			? remaining + Math.round(Math.random() * COOLDOWN_WAKE_JITTER_MS)
@@ -1042,19 +1054,17 @@ export class LaneDispatcher {
 	 * also in the middle of a pass, and without waiting in the call queue. An
 	 * item this runner already knows, or may not take now, is left to the pass.
 	 * Every outcome writes a log line. Returns false only when this runner is
-	 * stopping or waiting to restart: the request then stays in the folder for
+	 * stopping: the request then stays in the folder for
 	 * the runner that replaces it.
 	 */
 	async startRequested(workItemId: string): Promise<boolean> {
 		return requestedRun.run({ direct: true }, async () => {
 			const leaving = () => {
-				if (!this.stopping && !this.pendingCliUpdate) return false;
+				if (!this.stopping) return false;
 				this.log(
 					"request-held",
 					workItemId,
-					this.stopping
-						? "Runner is stopping; the request stays for the next runner"
-						: "Runner is waiting to update; the request stays for the next runner",
+					"Runner is stopping; the request stays for the next runner",
 				);
 				return true;
 			};
@@ -1183,7 +1193,7 @@ export class LaneDispatcher {
 					workItemId,
 					`${String(error)}; left to the next pass`,
 				);
-				return !this.stopping && !this.pendingCliUpdate;
+				return !this.stopping;
 			}
 			return true;
 		});
@@ -1705,9 +1715,7 @@ export class LaneDispatcher {
 		const laneHold =
 			diskHold ??
 			(preflightFailed ? "The executor preflight check failed" : null);
-		const admissionPause = this.pendingCliUpdate
-			? "Waiting for active Work before restarting onto an updated Tedix CLI"
-			: (laneHold ?? machine.holdReason);
+		const admissionPause = laneHold ?? machine.holdReason;
 		const healthSource = existsSync(join(this.directory, "health-source.json"));
 		recordDispatcherHold(this.directory, laneHold);
 		// Owner-answer reads and previously unready starts must wait until the
@@ -2432,7 +2440,6 @@ export class LaneDispatcher {
 		}
 		if (
 			!this.preparing.size &&
-			!this.pendingCliUpdate &&
 			this.options.acceptProposed &&
 			!preflightFailed &&
 			this.options.project &&

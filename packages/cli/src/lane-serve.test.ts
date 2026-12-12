@@ -798,10 +798,11 @@ it("waits for the predecessor to drain before taking over the dispatcher lock", 
 	}
 });
 
-it("lets active Codex Work finish before restarting onto an updated CLI", async () => {
+it("admits queued and requested Codex Work while a CLI update waits, then restarts on schedule", async () => {
 	await using f = fixture({ autoCleanup: false });
 	f.items.splice(1);
 	f.control.checkpointNative = true;
+	f.control.uniqueAttempts = true;
 	const previous = process.env.TEDIX_CONFIG_DIR;
 	process.env.TEDIX_CONFIG_DIR = f.dir;
 	const duty = runnerDutyFromServeOptions(f.config);
@@ -814,15 +815,30 @@ it("lets active Codex Work finish before restarting onto an updated CLI", async 
 		LaneDispatcher.prototype,
 		"reportThroughput",
 	).mockImplementation(() => {});
+	let elapsed = 0;
+	const clock = spyOn(performance, "now").mockImplementation(() => elapsed);
+	const resumeUpdateCheck = Promise.withResolvers<void>();
+	const originalDrain = LaneDispatcher.prototype.drain;
+	const drain = spyOn(LaneDispatcher.prototype, "drain").mockImplementation(
+		function (this: LaneDispatcher, deadline) {
+			// Let the fixture exits finish once the serve loop has chosen to restart.
+			for (const release of f.releases) release();
+			return originalDrain.call(this, deadline);
+		},
+	);
 	let updateChecks = 0;
 	let exited = false;
 	writeRunnerDuty(process.env, duty);
 	const running = runLaneServe(
 		[...runnerServeArgs(duty).slice(6), ...options.scope],
-		() => {
+		async () => {
 			if (!f.releases.length) return;
-			if (++updateChecks === 1) f.items.push(item(2));
-			return "999.0.0";
+			if (++updateChecks === 1) {
+				f.items.push(item(2));
+				return "999.0.0";
+			}
+			if (updateChecks === 2) await resumeUpdateCheck.promise;
+			return "999.0.1";
 		},
 		f.deps,
 	).finally(() => {
@@ -833,27 +849,31 @@ it("lets active Codex Work finish before restarting onto an updated CLI", async 
 			(event) => event.args[4] === "work" && event.verb === "start",
 		);
 	try {
-		await until(() => updateChecks >= 2 || exited);
-		expect(updateChecks).toBeGreaterThanOrEqual(2);
+		await until(() => updateChecks === 2 && f.releases.length === 2);
 		expect(exited).toBe(false);
 		const log = join(directory, "dispatcher.log");
 		expect(readFileSync(log, "utf8")).toContain('"event":"cli-update-wait"');
-		const request = join(dispatchRequestsDirectory(directory), item(2).id);
+		f.items.push(item(3));
+		const request = join(dispatchRequestsDirectory(directory), item(3).id);
 		writeFileSync(request, "");
-		await until(() =>
-			readFileSync(log, "utf8").includes('"event":"request-held"'),
+		await until(() => f.releases.length === 3 && !existsSync(request));
+		expect(starts().map((event) => event.args[6])).toEqual(
+			f.items.map((row) => row.id),
 		);
-		expect(existsSync(request)).toBe(true);
-		expect(starts()).toHaveLength(1);
+		expect(readFileSync(log, "utf8")).not.toContain('"event":"request-held"');
+		elapsed = 2 * 60_000;
+		resumeUpdateCheck.resolve();
+		await until(() => updateChecks >= 3);
 		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
-		f.releases[0]!();
+		elapsed = 4 * 60_000;
+		await until(() => exited);
 		expect(await running).toBe(RUNNER_UPDATE_EXIT_CODE);
-		expect(starts()).toHaveLength(1);
-		const settle = f.events.find((event) => event.verb === "settle")!;
-		expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("succeeded");
 	} finally {
+		resumeUpdateCheck.resolve();
 		await f.cleanup();
 		await running;
+		drain.mockRestore();
+		clock.mockRestore();
 		delay.mockRestore();
 		throughput.mockRestore();
 		if (previous === undefined) delete process.env.TEDIX_CONFIG_DIR;
