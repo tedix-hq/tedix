@@ -585,8 +585,10 @@ export async function boardCall(
 				Date.now() - cached.at < NATIVE_DESCRIPTOR_CACHE_TTL_MS;
 			const search = usableDescriptor(bootstrap.nativeCatalog.search);
 			const describe = usableDescriptor(bootstrap.nativeCatalog.describe);
-			// Search and describe are independent reads; the checks below still
-			// require both to agree before the call.
+			// Check the deadline before starting either read. If a second
+			// nativeOptions() throws while building the array, Promise.all never
+			// observes the first call's rejection and the worker can exit.
+			const catalogOptions = nativeOptions(ctx);
 			const [result, detail] = cachedResolution
 				? [{ results: [cached!.row] }, cached!.detail]
 				: await Promise.all([
@@ -598,13 +600,9 @@ export async function boardCall(
 								limit: 100,
 								includeOutputSchema: true,
 							},
-							nativeOptions(ctx),
+							catalogOptions,
 						),
-						ctx.client.callTool(
-							describe.name,
-							{ callable },
-							nativeOptions(ctx),
-						),
+						ctx.client.callTool(describe.name, { callable }, catalogOptions),
 					]);
 			if (!isRecord(result) || !Array.isArray(result.results))
 				throw new Error("Malformed native Work catalog search");
@@ -698,6 +696,8 @@ export async function boardCall(
 				return await resolve();
 			} catch (error) {
 				// Cache repair shares the current read slice and command deadline.
+				if (Date.now() >= (state.callDeadlineAt ?? state.deadlineAt))
+					throw error;
 				if (!forgetCachedBootstrap(ctx)) throw error;
 				return resolve();
 			}

@@ -1,4 +1,5 @@
 import { agentTraits } from "./agent-traits";
+import { CLI_ATTEMPT_BATCH_SIZE } from "@tedix/api-contract/schemas/work-items";
 import type { LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-policy";
 import { DispatchReadTrace } from "./dispatch-read-trace";
 import { localBranchProof } from "./lane-local-branch-proof";
@@ -7,6 +8,7 @@ import {
 	verifyRepositoryLaneResult,
 } from "./lane-result";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { setImmediate } from "node:timers/promises";
 import { existsSync, statfsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -190,15 +192,40 @@ export function latestLeaseAttempt(
 	env: NodeJS.ProcessEnv,
 	read: typeof cli,
 ) {
+	// Expiry timers often fire together. Bound the number of CLI children
+	// checking ownership without queuing renewals behind those reads.
+	const queue = serialCalls(() => 2);
+	type Page = { workItemId: string; data: WorkAttempt[] };
+	let batch: { ids: Set<string>; pages: Promise<Page[]> } | undefined;
 	return async (id: string) => {
-		const { data } = await read<{ data: WorkAttempt[] }>(
-			[...scope, "work", "attempts", id, "--input", '{"limit":1}'],
-			env,
-			undefined,
-			undefined,
-			10_000,
-		);
-		return data[0];
+		if (!batch || batch.ids.size >= CLI_ATTEMPT_BATCH_SIZE) {
+			const ids = new Set<string>();
+			const pages = setImmediate().then(() =>
+				queue(async () => {
+					if (batch?.ids === ids) batch = undefined;
+					const result = await read<{ pages?: Page[] }>(
+						[
+							...scope,
+							"work",
+							"attempts-projection",
+							"--input",
+							JSON.stringify({ workItemIds: [...ids], limit: 1 }),
+						],
+						env,
+						undefined,
+						undefined,
+						10_000,
+					);
+					if (!result.pages) throw new Error("Missing batched Attempt pages");
+					return result.pages;
+				}),
+			);
+			batch = { ids, pages };
+		}
+		batch.ids.add(id);
+		const page = (await batch.pages).find((row) => row.workItemId === id);
+		if (!page) throw new Error(`Missing Attempt page for ${id}`);
+		return page.data[0];
 	};
 }
 

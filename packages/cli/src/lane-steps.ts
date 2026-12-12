@@ -3,6 +3,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { scrubText } from "@tedix/context-core/trace-safety";
 import { agentTraits } from "./agent-traits";
 import { STEP_TEXT_LIMIT, stepText, type LaneStep } from "./lane-step-text";
+import { withTimeout } from "./shared";
 
 /** What someone sent to a run in progress. */
 export interface RunMessage {
@@ -18,6 +19,7 @@ export interface RunMessage {
 
 const STEP_BATCH = 50;
 const STEP_BUFFER = 500;
+const STEP_WAIT_MS = 10_000;
 export const RUN_STEP_SEND_BUDGET_MS = 20_000;
 /** How often the runner calls `tick`, and a run with new steps sends them. */
 export const RUN_STEP_FLUSH_MS = 5_000;
@@ -103,6 +105,8 @@ export function createRunStepLog(options: {
 	seq?: number;
 	queued?: RunStepQueue;
 	send: SendRunSteps;
+	poll?: (appliedMessageIds: string[]) => Promise<unknown>;
+	onReply?: (result: unknown) => void;
 	onSeq?: (seq: number) => void;
 	onMessage: (message: RunMessage) => void;
 	log: (event: string, detail: string) => void;
@@ -113,7 +117,7 @@ export function createRunStepLog(options: {
 	const now = options.now ?? Date.now;
 	let seq = options.seq ?? 0;
 	let buffer = [...(options.queued?.steps ?? [])];
-	let applied = [...(options.queued?.appliedMessageIds ?? [])];
+	const applied = new Set(options.queued?.appliedMessageIds);
 	let unavailable = false;
 	let failures = 0;
 	let lastError: string | undefined;
@@ -123,21 +127,30 @@ export function createRunStepLog(options: {
 	let backoffMs = 0;
 	let quietUntil = Number.NEGATIVE_INFINITY;
 	let inFlight: Promise<boolean> | undefined;
-	const seen = new Set<string>();
-	const sendOnce = async (): Promise<boolean> => {
-		const steps = buffer.slice(0, STEP_BATCH);
-		const ids = [...applied];
+	const seen = new Set(applied);
+	const sendOnce = async (pollOnly = false): Promise<boolean> => {
+		const steps = pollOnly ? [] : buffer.slice(0, STEP_BATCH);
+		const ids = [...applied].slice(0, STEP_BATCH);
 		let result: unknown;
 		sentAt = now();
 		try {
-			result = await options.send(steps, ids);
+			result = pollOnly
+				? await withTimeout(
+						options.poll ? options.poll(ids) : options.send([], ids),
+						STEP_WAIT_MS,
+						"Turn-end follow-up read timed out",
+					)
+				: await options.send(steps, ids);
+			if (!isRecord(result) || !Array.isArray(result.pending))
+				throw new Error("Run step reply omitted pending messages");
+			options.onReply?.(result);
 		} catch (error) {
 			const errorDetail = String(error).slice(0, 400);
 			lastError = errorDetail;
 			if (error instanceof RunStepsUnavailableError) {
 				unavailable = true;
 				buffer = [];
-				applied = [];
+				applied.clear();
 				options.log(
 					"run-steps-unavailable",
 					`This run goes on without a step log: ${error.message}`,
@@ -146,7 +159,7 @@ export function createRunStepLog(options: {
 				// The Attempt is no longer this run's; the lease check ends the run.
 				unavailable = true;
 				buffer = [];
-				applied = [];
+				applied.clear();
 				options.log(
 					"run-steps-stopped",
 					"The Attempt is stale; this run sends no more steps",
@@ -172,16 +185,15 @@ export function createRunStepLog(options: {
 			}
 			return false;
 		}
-		failures = 0;
+		// A successful message poll says nothing about a pending step write.
+		if (!pollOnly || !buffer.length) failures = 0;
 		lastError = undefined;
 		backoffMs = 0;
 		quietUntil = Number.NEGATIVE_INFINITY;
 		const sent = new Set(steps.map((step) => step.seq));
 		buffer = buffer.filter((step) => !sent.has(step.seq));
-		applied = applied.filter((id) => !ids.includes(id));
-		const pending =
-			isRecord(result) && Array.isArray(result.pending) ? result.pending : [];
-		for (const message of pending) {
+		for (const id of ids) applied.delete(id);
+		for (const message of result.pending) {
 			if (
 				!isRecord(message) ||
 				typeof message.id !== "string" ||
@@ -218,7 +230,7 @@ export function createRunStepLog(options: {
 		(inFlight ??= (async () => {
 			for (let sends = 0; sends < 10; sends++) {
 				if (!(await sendOnce())) return false;
-				if (!buffer.length && !applied.length) return true;
+				if (!buffer.length && !applied.size) return true;
 			}
 			return false;
 		})().finally(() => {
@@ -248,7 +260,11 @@ export function createRunStepLog(options: {
 			return step;
 		},
 		applied(ids: string[]) {
-			if (!unavailable) applied.push(...ids);
+			if (unavailable) return;
+			for (const id of ids) {
+				seen.add(id);
+				applied.add(id);
+			}
 		},
 		snapshot(): RunStepQueue {
 			return { steps: [...buffer], appliedMessageIds: [...applied] };
@@ -261,7 +277,7 @@ export function createRunStepLog(options: {
 		 */
 		async tick(): Promise<void> {
 			if (unavailable || inFlight) return;
-			const idle = !buffer.length && !applied.length;
+			const idle = !buffer.length && !applied.size;
 			const shared = Math.max(1, options.runs?.() ?? 1) * RUN_STEP_SHARE_MS;
 			const wait = Math.max(
 				idle ? RUN_STEP_POLL_MS : RUN_STEP_FLUSH_MS,
@@ -277,7 +293,7 @@ export function createRunStepLog(options: {
 		 * the call. Waits at most `waitMs`; the send itself goes on. False means
 		 * the send failed, timed out or left buffered steps or applied ids.
 		 */
-		async flush(fresh = false, waitMs = 10_000): Promise<boolean> {
+		async flush(fresh = false, waitMs = STEP_WAIT_MS): Promise<boolean> {
 			if (unavailable) return true;
 			let expired = false;
 			let timer: ReturnType<typeof setTimeout> | undefined;
@@ -300,9 +316,11 @@ export function createRunStepLog(options: {
 			}
 		},
 		async endTurn(): Promise<void> {
-			for (let tries = 0; tries < 3; tries++) {
-				if (await this.flush(true)) return;
-			}
+			if (await this.flush(true)) return;
+			// A step write can still be queued or rejected. Read messages
+			// independently under the same Attempt, leaving unsent steps intact.
+			for (let tries = 0; tries < 2; tries++)
+				if (unavailable || (await sendOnce(true))) return;
 			throw new TurnEndFollowUpReadError(lastError);
 		},
 	};

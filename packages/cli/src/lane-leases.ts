@@ -57,9 +57,16 @@ export function createLeaseWatch(
 		  >
 		| undefined
 	>,
-	darkWake: () => boolean | Promise<boolean> = inDarkWake,
+	checkWake: () => boolean | Promise<boolean> = inDarkWake,
 	timing?: { now?: () => number; wait?: (ms: number) => Promise<void> },
 ): LeaseWatch {
+	// Every watch on this worker sees the same machine state. Share only
+	// the pending probe so a burst of renewals starts one check.
+	let waking: Promise<boolean> | undefined;
+	const darkWake = () =>
+		(waking ??= Promise.resolve(checkWake()).finally(() => {
+			waking = undefined;
+		}));
 	return (leaseState, notify) => {
 		const { receipt } = leaseState;
 		const now = timing?.now ?? Date.now;
@@ -407,12 +414,15 @@ export function childLaneWorker(
 		{
 			run: RunCall;
 			waitedMs: number;
+			replayed: boolean;
+			repliesAtStart: number;
 			resolve: (value: unknown) => void;
 			reject: (error: Error) => void;
 		}
 	>();
 	let nextId = 0;
 	let nextCall = 0;
+	let replies = 0;
 	let child: ChildProcess | undefined;
 	let ready = false;
 	let countdown: ReturnType<typeof setInterval> | undefined;
@@ -425,15 +435,26 @@ export function childLaneWorker(
 		const at = Date.now();
 		const elapsed = Math.min(at - lastTick, tickMs * 2);
 		lastTick = at;
+		const worker = child;
+		const through = nextCall;
 		// Read replies already in the pipe before judging any call.
 		setImmediate(() => {
+			if (!worker || child !== worker) return;
 			for (const [id, pending] of calls) {
+				if (id > through) break;
 				pending.waitedMs += elapsed;
 				if (pending.waitedMs < callTimeoutMs) continue;
-				calls.delete(id);
-				pending.reject(
-					new Error("Lease worker did not answer the run call in time"),
+				const error = new Error(
+					"Lease worker did not answer the run call in time",
 				);
+				// One slow request must not interrupt other runs' renewals.
+				if (pending.repliesAtStart === replies) {
+					restart(worker, error);
+					worker.kill();
+					return;
+				}
+				calls.delete(id);
+				pending.reject(error);
 			}
 			settleCountdown();
 			release();
@@ -453,8 +474,32 @@ export function childLaneWorker(
 	};
 	const release = () => {
 		if (!watches.size && !calls.size && child?.connected) {
-			child.disconnect();
+			const worker = child;
 			child = undefined;
+			worker.disconnect();
+		}
+	};
+	const restart = (worker: ChildProcess, error: Error) => {
+		if (child !== worker) return;
+		child = undefined;
+		// Replay a step batch once under the original fence and sequence
+		// numbers. An inspection answer has no such replay guarantee.
+		for (const [id, pending] of calls) {
+			if (pending.run.kind === "steps" && !pending.replayed) {
+				pending.replayed = true;
+				pending.waitedMs = 0;
+				pending.repliesAtStart = replies;
+				continue;
+			}
+			calls.delete(id);
+			pending.reject(error);
+		}
+		settleCountdown();
+		if (watches.size || calls.size) {
+			console.error("Restarting lease worker:", error.message);
+			setTimeout(() => {
+				if (!child && (watches.size || calls.size)) start();
+			}, tickMs).unref();
 		}
 	};
 	const start = () => {
@@ -474,6 +519,7 @@ export function childLaneWorker(
 				return;
 			}
 			if ("call" in message) {
+				replies++;
 				const pending = calls.get(message.call);
 				if (!pending) return;
 				calls.delete(message.call);
@@ -484,6 +530,7 @@ export function childLaneWorker(
 				return;
 			}
 			const { id, event } = message;
+			if (event.kind !== "log") replies++;
 			const entry = watches.get(id);
 			if (!entry) return;
 			if (
@@ -498,30 +545,25 @@ export function childLaneWorker(
 		worker.on("error", (error) =>
 			console.error("Lease worker:", error.message),
 		);
-		worker.once("close", () => {
-			if (child !== worker) return;
-			child = undefined;
-			// The caller retries; a step replay is deduplicated by sequence.
-			for (const [call, pending] of calls) {
-				calls.delete(call);
-				pending.reject(new Error("Lease worker exited during a run call"));
-			}
-			settleCountdown();
-			if (watches.size) {
-				console.error("Lease worker exited while watching active Attempts");
-				setTimeout(() => {
-					if (!child && watches.size) start();
-				}, 1000).unref();
-			}
-		});
+		const exited = () =>
+			restart(worker, new Error("Lease worker exited during a run call"));
+		worker.once("disconnect", exited);
+		worker.once("close", exited);
 		worker.unref();
 	};
 	const call = (run: RunCall) =>
 		new Promise<unknown>((resolve, reject) => {
 			const id = ++nextCall;
-			calls.set(id, { run, waitedMs: 0, resolve, reject });
+			calls.set(id, {
+				run,
+				waitedMs: 0,
+				replayed: false,
+				repliesAtStart: replies,
+				resolve,
+				reject,
+			});
 			settleCountdown();
-			if (child?.connected) send({ call: id, run });
+			if (child) send({ call: id, run });
 			else start();
 		});
 	const identity = (receipt: LeaseReceipt): RunIdentity => ({
@@ -534,7 +576,7 @@ export function childLaneWorker(
 		watch: (state, notify) => {
 			const id = ++nextId;
 			watches.set(id, { state, notify });
-			if (child?.connected) send({ id, watch: state });
+			if (child) send({ id, watch: state });
 			else start();
 			return {
 				update: (update) => {

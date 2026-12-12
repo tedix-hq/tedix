@@ -229,7 +229,6 @@ import {
 import {
 	createRunStepLog,
 	RUN_STEP_FLUSH_MS,
-	RUN_STEP_SEND_BUDGET_MS,
 	type RunMessage,
 	TurnEndFollowUpReadError,
 } from "./lane-steps";
@@ -910,6 +909,7 @@ export class LaneDispatcher {
 	/** Lease renewals for runs a previous runner left, by Attempt ID. */
 	private bridgedLeases = new Map<string, () => void>();
 	private sendSteps: ReturnType<typeof createLaneStepSender>;
+	private pollMessages: ReturnType<typeof createLaneStepSender>;
 	private reportInspection: ReturnType<typeof createLaneInspectionReporter>;
 	private policy: RoutingPolicy;
 	private policyRaw?: string;
@@ -976,10 +976,9 @@ export class LaneDispatcher {
 					deps.leaseTiming,
 				);
 		// Steps and inspection answers leave this busy process with the leases.
+		this.pollMessages = this.deps.createStepSender(options.scope);
 		this.sendSteps =
-			worker && !deps.createStepSender
-				? worker.sendSteps
-				: this.deps.createStepSender(options.scope);
+			worker && !deps.createStepSender ? worker.sendSteps : this.pollMessages;
 		this.reportInspection =
 			worker && !deps.createInspectionReporter
 				? worker.reportInspection
@@ -8104,7 +8103,6 @@ ${message.body}`,
 					if (urgent) interruptTurn(urgent);
 				}
 			};
-			let readPending = false;
 			/**
 			 * Bounded live inspections the viewer asked for through the fenced
 			 * step channel. Each claim is answered once, against this run's own
@@ -8161,9 +8159,9 @@ ${message.body}`,
 			const steps = createRunStepLog({
 				seq: receipt.stepSeq,
 				queued: pendingTurnEnd?.queuedSteps,
-				send: async (batch, applied) => {
-					const result = await this.sendSteps(receipt, batch, applied);
-					readPending = isRecord(result) && Array.isArray(result.pending);
+				send: (batch, applied) => this.sendSteps(receipt, batch, applied),
+				poll: (applied) => this.pollMessages(receipt, [], applied),
+				onReply: (result) => {
 					const claims =
 						AppendWorkAttemptStepsResultSchema.shape.inspections.safeParse(
 							isRecord(result) ? result.inspections : undefined,
@@ -8185,7 +8183,6 @@ ${message.body}`,
 						this.save(path, receipt);
 						stopAgent();
 					}
-					return result;
 				},
 				onSeq: (seq) => {
 					receipt.stepSeq = seq;
@@ -9604,13 +9601,23 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					? this.keepLease(receipt)
 					: undefined);
 			try {
+				let finished: Promise<unknown> | undefined;
 				if (admitted && stepLog && !preflightPaused && !turnEndDeferred) {
 					stepLog.add("finished", `Agent run ended: ${receipt.outcome}`);
-					await stepLog.flush(false, RUN_STEP_SEND_BUDGET_MS);
+					finished = stepLog
+						.flush(false, RUN_STEP_FLUSH_MS)
+						.catch((error) =>
+							this.log(
+								"run-steps-failed",
+								candidate.id,
+								String(error).slice(0, 400),
+							),
+						);
 				}
 				await recordingCommits;
 				if (admitted && !turnEndDeferred)
 					await this.recordUnpushedCommits(receipt);
+				await finished;
 			} finally {
 				stop?.();
 			}
