@@ -5,7 +5,11 @@ const WORK_READ_RETRIES = 2;
 const WORK_READ_BUSY_RETRIES = 3;
 
 export function retryWorkRead(failures: number, error: unknown): boolean {
-	const code = (error as { code?: string } | null)?.code;
+	const { code, data } = (error ?? {}) as {
+		code?: string;
+		data?: { retryable?: boolean };
+	};
+	if (code === "TOO_MANY_REQUESTS" && data?.retryable === false) return false;
 	return (
 		failures <
 			(code === "SERVICE_UNAVAILABLE"

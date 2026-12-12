@@ -592,17 +592,20 @@ const verificationBudgetWrites = new Set([
 	setVerificationBudgetPath,
 	disableVerificationBudgetPath,
 ]);
+const workDashboardReads = new Set([
+	"/api/rpc/projects/get",
+	"/api/rpc/workItems/listCases",
+	"/api/rpc/workItems/list",
+	"/api/rpc/workItems/listAttemptProjection",
+]);
 const readPaths = new Set([
+	...workDashboardReads,
 	"/api/rpc/osWorkspaces/workspaces/list",
 	"/api/rpc/osWorkspaces/workspaces/get",
 	"/api/rpc/osWorkspaces/work/listProjects",
 	"/api/rpc/projects/list",
-	"/api/rpc/projects/get",
-	"/api/rpc/workItems/listCases",
-	"/api/rpc/workItems/list",
 	"/api/rpc/osWorkspaces/gadgets/workApps",
 	"/api/rpc/dispatcherHealth/list",
-	"/api/rpc/workItems/listAttemptProjection",
 	"/api/rpc/workItems/listResourcePools",
 	"/api/rpc/billing/getAgentUsage",
 	billingOverviewPath,
@@ -803,6 +806,17 @@ export async function handleAgentBrowserPage(
 			return failure(401, "UNAUTHORIZED", "Agent access refused or expired.");
 		if (error instanceof McpProxyError && error.status === 403)
 			return failure(403, "FORBIDDEN", "The agent could not read this page.");
+		if (
+			error instanceof McpProxyError &&
+			error.status === 429 &&
+			workDashboardReads.has(path)
+		)
+			return failure(
+				429,
+				"TOO_MANY_REQUESTS",
+				"Too many Work requests. Wait a moment before refreshing.",
+				{ retryable: false },
+			);
 		return failure(
 			503,
 			"SERVICE_UNAVAILABLE",

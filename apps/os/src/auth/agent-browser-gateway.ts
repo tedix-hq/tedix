@@ -94,9 +94,10 @@ export function agentBrowserFailure(
 	status: number,
 	code: string,
 	message: string,
+	data?: Record<string, unknown>,
 ) {
 	return Response.json(
-		{ json: { defined: true, code, message } },
+		{ json: { defined: true, code, message, data } },
 		{ status, headers: { "Cache-Control": "private, no-store" } },
 	);
 }
