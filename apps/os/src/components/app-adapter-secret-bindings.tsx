@@ -142,18 +142,6 @@ function AdapterSecretsPanel({
 		);
 	}
 
-	if (bindings.isPending) return <ListSkeleton rows={slots.length} />;
-	if (bindings.isError) {
-		return (
-			<LoadError
-				title="Bound secrets could not be read"
-				error={bindings.error}
-				onRetry={() => bindings.refetch()}
-				retrying={bindings.isFetching}
-			/>
-		);
-	}
-
 	const choices: SecretChoice[] = [
 		...(appSecrets.data?.data ?? []).map((secret) => ({
 			value: choiceValue("app", secret.id),
@@ -168,9 +156,11 @@ function AdapterSecretsPanel({
 			secretId: secret.id,
 		})),
 	];
-	const bound = new Map(
-		bindings.data.bindings.map((binding) => [binding.configPath, binding]),
-	);
+	const bound = bindings.isSuccess
+		? new Map(
+				bindings.data.bindings.map((binding) => [binding.configPath, binding]),
+			)
+		: null;
 
 	return (
 		<div className="flex flex-col gap-4">
@@ -186,22 +176,33 @@ function AdapterSecretsPanel({
 					Some secrets could not be listed, so the picker may be incomplete.
 				</Text>
 			)}
-			<ul
-				aria-label="Secret slots"
-				className="m-0 flex list-none flex-col gap-3 p-0"
-			>
-				{slots.map((slot) => (
-					<SlotRow
-						key={slot.configKey}
-						slot={slot}
-						appId={appId}
-						adapterId={adapterId}
-						choices={choices}
-						boundBinding={bound.get(slot.configKey) ?? null}
-						canManage={canManage}
-					/>
-				))}
-			</ul>
+			{bindings.isPending && <ListSkeleton rows={slots.length} />}
+			{bindings.isError && (
+				<LoadError
+					title="Bound secrets could not be read"
+					error={bindings.error}
+					onRetry={() => bindings.refetch()}
+					retrying={bindings.isFetching}
+				/>
+			)}
+			{bound && (
+				<ul
+					aria-label="Secret slots"
+					className="m-0 flex list-none flex-col gap-3 p-0"
+				>
+					{slots.map((slot) => (
+						<SlotRow
+							key={slot.configKey}
+							slot={slot}
+							appId={appId}
+							adapterId={adapterId}
+							choices={choices}
+							boundBinding={bound.get(slot.configKey) ?? null}
+							canManage={canManage}
+						/>
+					))}
+				</ul>
+			)}
 		</div>
 	);
 }
