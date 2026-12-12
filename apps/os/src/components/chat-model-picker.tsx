@@ -3,6 +3,7 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuGroup,
+	DropdownMenuItem,
 	DropdownMenuLabel,
 	DropdownMenuRadioGroup,
 	DropdownMenuRadioItem,
@@ -56,42 +57,37 @@ export function ChatModelPicker({
 		const starred = favorites.includes(model.ref);
 		const name = model.presentation?.displayName ?? model.label;
 		return (
-			<DropdownMenuRadioItem
-				closeOnClick
-				key={model.ref}
-				value={model.ref}
-				title={model.modelId}
-			>
-				<span className="grid min-w-0 flex-1">
-					<span className="truncate">{name}</span>
-					{model.presentation?.note && (
-						<span className="whitespace-normal [overflow-wrap:anywhere] type-tedix-caption text-kumo-subtle">
-							{model.presentation.note}
-						</span>
-					)}
-				</span>
+			<div key={model.ref} className="flex min-w-0">
+				<DropdownMenuRadioItem
+					closeOnClick
+					className="min-w-0 flex-1"
+					value={model.ref}
+					title={model.modelId}
+				>
+					<span className="grid min-w-0 flex-1">
+						<span className="truncate">{name}</span>
+						{model.presentation?.note && (
+							<span className="whitespace-normal [overflow-wrap:anywhere] type-tedix-caption text-kumo-subtle">
+								{model.presentation.note}
+							</span>
+						)}
+					</span>
+					<DropdownMenuRadioItemIndicator />
+				</DropdownMenuRadioItem>
 				{onToggleFavorite && (
-					<button
-						type="button"
+					<DropdownMenuItem
 						aria-label={
 							starred
 								? `Remove ${name} from favourites`
 								: `Add ${name} to favourites`
 						}
-						aria-pressed={starred}
-						className="inline-flex items-center"
-						onPointerDown={(event) => event.stopPropagation()}
-						onClick={(event) => {
-							event.preventDefault();
-							event.stopPropagation();
-							onToggleFavorite(model.ref);
-						}}
+						className="min-w-8 shrink-0 justify-center max-sm:min-w-11 coarse:min-w-11"
+						onClick={() => onToggleFavorite(model.ref)}
 					>
-						<Star weight={starred ? "fill" : "regular"} size={14} />
-					</button>
+						<Star aria-hidden weight={starred ? "fill" : "regular"} size={16} />
+					</DropdownMenuItem>
 				)}
-				<DropdownMenuRadioItemIndicator />
-			</DropdownMenuRadioItem>
+			</div>
 		);
 	};
 	if (choices.length === 0 && unavailable.length === 0) {
