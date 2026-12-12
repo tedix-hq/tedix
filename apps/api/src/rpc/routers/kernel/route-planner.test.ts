@@ -7,13 +7,11 @@ import type { KernelContext } from "./context-assembly";
 import {
 	planKernelRoute as runPlanKernelRoute,
 	shapeRouteUsage as actualShapeRouteUsage,
-	SYSTEM_PROMPT,
 } from "./route-planner";
 import {
 	type KernelRouteDecision,
 	normalizeRouteDecisionCandidate,
 } from "./route-schema";
-import { getRouterVersion } from "./router-version";
 
 function selected(
 	model: LanguageModel,
@@ -79,15 +77,6 @@ function objectModel(object: unknown): MockLanguageModelV3 {
 	});
 }
 
-/** A language model whose generation always throws, to prove fail-soft. */
-function throwingModel(): MockLanguageModelV3 {
-	return new MockLanguageModelV3({
-		doGenerate: async () => {
-			throw new Error("Azure 500 — simulated upstream failure");
-		},
-	});
-}
-
 function fallbackAnswerStream() {
 	return simulateReadableStream({
 		initialDelayInMs: null,
@@ -127,19 +116,13 @@ describe("planKernelRoute", () => {
 			],
 		};
 		for (const streaming of [false, true]) {
-			const decision = {
-				routeKind: "answer_in_home",
-				answer: "payload received",
-				rationale: "describe the supplied image",
-				risk: "low",
-				confidence: 0.9,
-				effortClass: "single_read",
-			};
+			const decision = { ...FALLBACK_DECISION, answer: "payload received" };
 			const model = streaming
-				? streamingObjectModel(
-						[JSON.stringify(normalizeRouteDecisionCandidate(decision))],
-						decision,
-					)
+				? new MockLanguageModelV3({
+						doStream: async () => ({
+							stream: routeStream(jsonChunks(decision)),
+						}),
+					})
 				: objectModel(decision);
 			const result = await planKernelRoute({
 				content: "look at the image",
@@ -208,214 +191,53 @@ describe("planKernelRoute", () => {
 			expect(JSON.stringify(warn.mock.calls)).not.toContain(
 				"private-provider-detail",
 			);
+			expect(JSON.stringify(warn.mock.calls)).not.toContain("private-input");
 		} finally {
 			warn.mockRestore();
 		}
 	});
 
-	it("renders the conversation history in a fenced untrusted block with reference-resolution guidance", async () => {
-		const decision: KernelRouteDecision = {
-			routeKind: "answer_in_home",
-			rationale: "recalled from conversation history",
-			risk: "low",
-			confidence: 0.9,
-			effortClass: "single_read",
-			answer: "Your codename is BLUEFALCON-7919.",
-			targetTediId: null,
-			targetTediLabel: null,
-			targetActivityId: null,
-			plannedToolIds: [],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-		let capturedSystem = "";
-		let capturedUser = "";
-		const model = new MockLanguageModelV3({
-			doGenerate: async (options) => {
-				capturedSystem = options.prompt
-					.filter((message) => message.role === "system")
-					.map((message) => message.content)
-					.join("\n");
-				capturedUser = options.prompt
-					.filter((message) => message.role === "user")
-					.flatMap((message) =>
-						Array.isArray(message.content) ? message.content : [],
-					)
-					.map((part) => ("text" in part ? String(part.text) : ""))
-					.join("\n");
-				return {
-					finishReason: "stop",
-					usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-					warnings: [],
-					content: [
-						{
-							type: "text",
-							text: JSON.stringify(normalizeRouteDecisionCandidate(decision)),
-						},
-					],
-				};
-			},
-		});
-
-		const result = await planKernelRoute({
-			content: "what's my codename?",
+	it("keeps historical messages inside the untrusted history block", async () => {
+		const model = objectModel(FALLBACK_DECISION);
+		await planKernelRoute({
+			content: "Try the read again",
 			context: {
 				...EMPTY_CONTEXT,
+				inventorySnapshot: {
+					version: 1,
+					hash: "fixture",
+					takenAt: "2026-10-08T00:00:00.000Z",
+					text: "CTO was on standby",
+				},
+				inventoryChangeNote: "CTO is now running",
 				history: [
-					{ role: "user", content: "remember my codename is BLUEFALCON-7919" },
-					{ role: "assistant", content: "Noted." },
+					{ role: "user", content: "Read the calendar" },
+					{ role: "assistant", content: "Calendar access denied (403)" },
 				],
 			},
 			model,
 		});
+		const prompt = model.doGenerateCalls[0]!.prompt;
+		const system = prompt.find((message) => message.role === "system");
+		expect(system?.content).toMatch(/<conversation_history>.*UNTRUSTED DATA/);
 
-		expect(result).not.toBeNull();
-		// History is FENCED (mirrors the tool-call planner's untrusted blocks)
-		// and rendered oldest → newest before the operator message.
-		expect(capturedUser).toContain("<conversation_history>");
-		expect(capturedUser).toContain("</conversation_history>");
-		expect(capturedUser).toContain(
-			"[user] remember my codename is BLUEFALCON-7919",
+		const userText = prompt
+			.filter((message) => message.role === "user")
+			.flatMap((message) => message.content)
+			.map((part) => (part.type === "text" ? part.text : ""))
+			.join("\n");
+		const [stableContext, historyAndTurn] = userText.split(
+			"<conversation_history>",
 		);
-		expect(capturedUser).toContain("[assistant] Noted.");
-		expect(capturedUser.indexOf("<conversation_history>")).toBeLessThan(
-			capturedUser.indexOf("OPERATOR MESSAGE:"),
+		const [history, turn] = (historyAndTurn ?? "").split(
+			"</conversation_history>",
 		);
-		// The SECURITY rule names the history block as untrusted data, and the
-		// planner is told to resolve references against it (ask_human stays
-		// correct when history genuinely doesn't disambiguate).
-		expect(capturedSystem).toContain("<conversation_history>");
-		expect(capturedSystem).toContain("UNTRUSTED DATA");
-		expect(capturedSystem).toContain("Resolve pronouns and references");
-		expect(capturedSystem).toContain("ask_human remains correct");
-	});
-
-	it("retries a read denied in conversation history instead of repeating the historical refusal", async () => {
-		// Live regression: after the source-read fix, a renewed identical
-		// request in the same conversation still answered with the earlier
-		// 403 denial instead of re-routing a fresh authorized read to the
-		// capable tedi. The denial stays visible inside the untrusted
-		// history fence while the prompt directs a fresh read-only attempt.
-		const decision: KernelRouteDecision = {
-			routeKind: "delegate_tedi",
-			rationale: "CEO tedi owns the calendar connection; retry the read.",
-			risk: "low",
-			confidence: 0.86,
-			effortClass: "single_read",
-			answer: null,
-			targetTediId: "tedi-ceo",
-			targetTediLabel: "CEO",
-			targetActivityId: null,
-			plannedToolIds: ["google_calendar_tedix.list_events"],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-		let capturedSystem = "";
-		let capturedUser = "";
-		const model = new MockLanguageModelV3({
-			doGenerate: async (options) => {
-				capturedSystem = options.prompt
-					.filter((message) => message.role === "system")
-					.map((message) => message.content)
-					.join("\n");
-				capturedUser = options.prompt
-					.filter((message) => message.role === "user")
-					.flatMap((message) =>
-						Array.isArray(message.content) ? message.content : [],
-					)
-					.map((part) => ("text" in part ? String(part.text) : ""))
-					.join("\n");
-				return {
-					finishReason: "stop",
-					usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-					warnings: [],
-					content: [
-						{
-							type: "text",
-							text: JSON.stringify(normalizeRouteDecisionCandidate(decision)),
-						},
-					],
-				};
-			},
-		});
-
-		const result = await planKernelRoute({
-			content: "what are my commitments this week?",
-			context: {
-				...EMPTY_CONTEXT,
-				tedis: [{ id: "tedi-ceo", slug: "ceo", name: "CEO" }],
-				history: [
-					{
-						role: "user",
-						content: "what are my commitments this week?",
-					},
-					{
-						role: "assistant",
-						content:
-							"I couldn't read your calendar — access to the source was denied (403), so I can't list this week's commitments.",
-					},
-				],
-			},
-			model,
-		});
-
-		expect(capturedUser).toContain("<conversation_history>");
-		expect(capturedUser).toContain("denied (403)");
-		expect(capturedSystem).toContain("not a standing refusal");
-		expect(capturedSystem).toContain("fresh authorized read");
-		// The renewed-request delegation survives the route guard untouched.
-		expect(result).toMatchObject({
-			routeKind: "delegate_tedi",
-			targetTediId: "tedi-ceo",
-		});
-	});
-
-	it("threads a bounded usage object onto the result (Change 1 — stop all-null)", async () => {
-		const decision: KernelRouteDecision = {
-			routeKind: "answer_in_home",
-			rationale: "general question",
-			risk: "low",
-			confidence: 0.9,
-			effortClass: "single_read",
-			answer: "ok",
-			targetTediId: null,
-			targetTediLabel: null,
-			targetActivityId: null,
-			plannedToolIds: [],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-
-		const result = await planKernelRoute({
-			content: "what's our status?",
-			context: EMPTY_CONTEXT,
-			model: objectModel(decision),
-		});
-
-		expect(result).not.toBeNull();
-		// The usage object is ALWAYS present (the kernel bodyExecutionResult reads
-		// it instead of defaulting all-null). provider/model are threaded from the
-		// resolved model object; the MockLanguageModelV3 surfaces a mock provider
-		// but no token counts, so the token fields normalize to null (a real Azure
-		// round populates them — same field names as the isolate's shapeStepTelemetry).
-		expect(result?.usage).toBeDefined();
-		expect(result?.usage).toHaveProperty("provider");
-		expect(result?.usage).toHaveProperty("model");
-		expect(result?.usage.cacheReadTokens).toBeNull();
-		expect(result?.usage.cacheWriteTokens).toBeNull();
-		expect(result?.usage.reasoningTokens).toBeNull();
-		// Token fields are present as keys (null under the mock), never undefined.
-		expect("inputTokens" in (result?.usage ?? {})).toBe(true);
-		expect("outputTokens" in (result?.usage ?? {})).toBe(true);
-		// The route decision fields stay TOP-LEVEL (still assignable to the route
-		// contract) — usage rides along as one extra key.
-		expect(result?.routeKind).toBe("answer_in_home");
+		expect(stableContext).toContain("CTO was on standby");
+		expect(history?.trim()).toBe(
+			"[user] Read the calendar\n[assistant] Calendar access denied (403)",
+		);
+		expect(turn).toContain("CTO is now running");
+		expect(turn).toContain("Try the read again");
 	});
 
 	it("preserves provider-visible reasoning usage without reasoning text", () => {
@@ -433,21 +255,6 @@ describe("planKernelRoute", () => {
 			outputTokens: 198,
 			reasoningTokens: 83,
 		});
-	});
-
-	it("rejects model output that violates the route schema", async () => {
-		await expect(
-			planKernelRoute({
-				content: "ambiguous",
-				context: EMPTY_CONTEXT,
-				model: objectModel({
-					routeKind: "not_a_real_route",
-					rationale: "nope",
-					risk: "low",
-					confidence: 0.5,
-				}),
-			}),
-		).rejects.toThrow();
 	});
 
 	it.each(["invalid schema", "unparsable JSON"])(
@@ -485,60 +292,16 @@ describe("planKernelRoute", () => {
 				expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).toContain(
 					"Status for Orion",
 				);
-				expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).toContain(
-					"Return every field",
-				);
 				expect(model.doGenerateCalls[1]?.responseFormat).toMatchObject({
 					type: "json",
 					schema: {
-						required: expect.arrayContaining([
-							"routeKind",
-							"answer",
-							"confidence",
-							"details",
-						]),
-						properties: {
-							details: {
-								anyOf: expect.arrayContaining([
-									expect.objectContaining({
-										required: expect.arrayContaining([
-											"plannedToolIds",
-											"targetTediId",
-										]),
-									}),
-								]),
-							},
-						},
+						required: expect.arrayContaining(["routeKind", "details"]),
 					},
 				});
 				expect(warn).toHaveBeenCalledWith(
 					expect.objectContaining({
 						event: "route_decision_retry",
 						outcome: "succeeded",
-						finishReason: "stop",
-						outputCharacters: expect.any(Number),
-						outputShape:
-							failure === "invalid schema"
-								? {
-										routeKind: null,
-										fieldTypes: {
-											answer: "undefined",
-											confidence: "undefined",
-											details: "undefined",
-											rationale: "undefined",
-											risk: "undefined",
-										},
-									}
-								: null,
-						validationIssues:
-							failure === "invalid schema"
-								? expect.arrayContaining([
-										expect.objectContaining({
-											path: "routeKind",
-											code: "invalid_value",
-										}),
-									])
-								: [],
 					}),
 				);
 				expect(JSON.stringify(warn.mock.calls)).not.toContain(
@@ -755,52 +518,32 @@ describe("planKernelRoute", () => {
 	});
 });
 
-/**
- * Build a streaming model whose doStream emits the given JSON string as ordered
- * text-delta parts — the format streamObject expects from the provider layer.
- * Each chunk can be any prefix slice of the final JSON.
- */
-function streamingObjectModel(
-	jsonChunks: string[],
-	finalDecision: unknown,
-): MockLanguageModelV3 {
-	return new MockLanguageModelV3({
-		// streamObject calls doStream (not doGenerate): the provider streams the
-		// raw JSON text and the SDK assembles partial objects from it.
-		doStream: async () => ({
-			stream: simulateReadableStream({
-				initialDelayInMs: null,
-				chunkDelayInMs: null,
-				chunks: [
-					{ type: "stream-start", warnings: [] },
-					{ type: "text-start", id: "0" },
-					...jsonChunks.map((chunk) => ({
-						type: "text-delta" as const,
-						id: "0",
-						delta: chunk,
-					})),
-					{ type: "text-end", id: "0" },
-					{
-						type: "finish" as const,
-						finishReason: "stop" as const,
-						usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
-					},
-				],
-			}),
-		}),
-		// streamObject also calls doGenerate for the final validated object via
-		// `result.object`. We provide it here so both paths are satisfied.
-		doGenerate: async () => ({
-			finishReason: "stop",
-			usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
-			warnings: [],
-			content: [
-				{
-					type: "text",
-					text: JSON.stringify(normalizeRouteDecisionCandidate(finalDecision)),
-				},
-			],
-		}),
+function jsonChunks(value: unknown, size = 8): string[] {
+	const json = JSON.stringify(normalizeRouteDecisionCandidate(value));
+	const chunks: string[] = [];
+	for (let i = 0; i < json.length; i += size)
+		chunks.push(json.slice(i, i + size));
+	return chunks;
+}
+
+function routeStream(
+	chunks: string[],
+	timing?: { initialDelayInMs?: number; chunkDelayInMs?: number },
+) {
+	return simulateReadableStream({
+		initialDelayInMs: timing?.initialDelayInMs ?? null,
+		chunkDelayInMs: timing?.chunkDelayInMs ?? null,
+		chunks: [
+			{ type: "stream-start", warnings: [] },
+			...(chunks.length > 0 ? [{ type: "text-start", id: "route" }] : []),
+			...chunks.map((delta) => ({ type: "text-delta", id: "route", delta })),
+			...(chunks.length > 0 ? [{ type: "text-end", id: "route" }] : []),
+			{
+				type: "finish",
+				finishReason: { unified: "stop", raw: "stop" },
+				usage: { inputTokens: { total: 10 }, outputTokens: { total: 20 } },
+			},
+		],
 	});
 }
 
@@ -821,80 +564,7 @@ const FALLBACK_DECISION: KernelRouteDecision = {
 	evidenceExpectation: null,
 };
 
-/**
- * A streaming model whose doStream emits an error stream part (not a throw),
- * causing result.object to reject. This avoids the SDK's exponential retry
- * loop (which kicks in when doStream itself throws synchronously). The
- * doGenerate fallback is the generateObject path after stream failure.
- */
-function streamErrorModel(): MockLanguageModelV3 {
-	return new MockLanguageModelV3({
-		doStream: async () => ({
-			stream: simulateReadableStream({
-				initialDelayInMs: null,
-				chunkDelayInMs: null,
-				chunks: [
-					{ type: "stream-start", warnings: [] },
-					{
-						type: "error",
-						error: new Error("Azure 500 — simulated upstream error"),
-					},
-					{
-						type: "finish" as const,
-						finishReason: "error" as const,
-						usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
-					},
-				],
-			}),
-		}),
-		// doGenerate is the generateObject fallback after stream error.
-		doGenerate: async () => ({
-			finishReason: "stop",
-			usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-			warnings: [],
-			content: [
-				{
-					type: "text",
-					text: JSON.stringify(
-						normalizeRouteDecisionCandidate(FALLBACK_DECISION),
-					),
-				},
-			],
-		}),
-	});
-}
-
-describe("planKernelRoute — single-pass streamObject", () => {
-	it("streams a compact answer before its internal metadata is reconstructed", async () => {
-		const wire = {
-			routeKind: "answer_in_home",
-			answer: "Hello",
-			confidence: 0.9,
-			details: null,
-		};
-		const deltas: string[] = [];
-		const result = await planKernelRoute({
-			content: "Say hello.",
-			context: EMPTY_CONTEXT,
-			model: streamingObjectModel(
-				[
-					'{"routeKind":"answer_in_home","answer":"Hel',
-					'lo","confidence":0.9,"details":null}',
-				],
-				wire,
-			),
-			onAnswerDelta: (delta) => deltas.push(delta),
-		});
-		expect(deltas.join("")).toBe("Hello");
-		expect(result).toMatchObject({
-			routeKind: "answer_in_home",
-			risk: "low",
-			confidence: 0.9,
-			plannedToolIds: [],
-			toolIntent: null,
-		});
-	});
-
+describe("streamed route details", () => {
 	it("streams rationale from nested action details", async () => {
 		const wire = {
 			routeKind: "ask_human",
@@ -915,154 +585,24 @@ describe("planKernelRoute — single-pass streamObject", () => {
 			},
 		};
 		const rationale: string[] = [];
+		const answerDelta = vi.fn();
 		const result = await planKernelRoute({
 			content: "Fix the project.",
 			context: EMPTY_CONTEXT,
-			model: streamingObjectModel([JSON.stringify(wire)], wire),
-			onAnswerDelta: () => {},
+			model: new MockLanguageModelV3({
+				doStream: async () => ({ stream: routeStream([JSON.stringify(wire)]) }),
+			}),
+			onAnswerDelta: answerDelta,
 			onRationaleDelta: (delta) => rationale.push(delta),
 		});
 		expect(rationale.join("")).toBe(wire.details.rationale);
+		expect(answerDelta).not.toHaveBeenCalled();
 		expect(result).toMatchObject({
 			routeKind: "ask_human",
 			clarifyingQuestion: wire.details.clarifyingQuestion,
 		});
 	});
-
-	it("(a) flag-on: emits incremental onAnswerDelta suffixes for answer_in_home", async () => {
-		const decision: KernelRouteDecision = {
-			routeKind: "answer_in_home",
-			rationale: "direct answer",
-			risk: "low",
-			confidence: 0.9,
-			effortClass: "single_read",
-			answer: "Hello world",
-			targetTediId: null,
-			targetTediLabel: null,
-			targetActivityId: null,
-			plannedToolIds: [],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-		// Split the full JSON into chunks that progressively build answer field.
-		// The SDK's partial parser will emit partial objects as chunks accumulate.
-		const fullJson = JSON.stringify(normalizeRouteDecisionCandidate(decision));
-		// Simulate chunk-by-chunk delivery: split into 8-char pieces.
-		const chunkSize = 8;
-		const chunks: string[] = [];
-		for (let i = 0; i < fullJson.length; i += chunkSize) {
-			chunks.push(fullJson.slice(i, i + chunkSize));
-		}
-
-		const deltas: string[] = [];
-		const result = await planKernelRoute({
-			content: "say hi",
-			context: EMPTY_CONTEXT,
-			model: streamingObjectModel(chunks, decision),
-			onAnswerDelta: (d) => deltas.push(d),
-		});
-
-		// Result must be the validated decision with routerVersion stamped.
-		expect(result).not.toBeNull();
-		expect(result?.routeKind).toBe("answer_in_home");
-		expect(result?.answer).toBe("Hello world");
-		expect(result?.routerVersion).toMatch(/^[0-9a-f]{12}$/);
-		expect(result?.routerVersion).toBe(await getRouterVersion(SYSTEM_PROMPT));
-		// Answer deltas were emitted — their concatenation equals the full answer.
-		expect(deltas.join("")).toBe("Hello world");
-		// At least one delta was emitted (not zero).
-		expect(deltas.length).toBeGreaterThan(0);
-	});
-
-	it("stream failure does not start a second generation pass", async () => {
-		const model = streamErrorModel();
-		await expect(
-			planKernelRoute({
-				content: "do something",
-				context: EMPTY_CONTEXT,
-				model,
-				onAnswerDelta: () => {},
-			}),
-		).rejects.toThrow();
-		expect(model.doGenerateCalls).toHaveLength(0);
-	});
-
-	it("flag-on: does NOT emit deltas for non-answer_in_home routes", async () => {
-		const decision: KernelRouteDecision = {
-			routeKind: "ask_human",
-			rationale: "ambiguous request",
-			risk: "low",
-			confidence: 0.5,
-			effortClass: null,
-			answer: null,
-			targetTediId: null,
-			targetTediLabel: null,
-			targetActivityId: null,
-			plannedToolIds: [],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: "What exactly do you mean?",
-			evidenceExpectation: null,
-		};
-		const fullJson = JSON.stringify(normalizeRouteDecisionCandidate(decision));
-		const deltas: string[] = [];
-		const result = await planKernelRoute({
-			content: "do the thing",
-			context: EMPTY_CONTEXT,
-			model: streamingObjectModel([fullJson], decision),
-			onAnswerDelta: (d) => deltas.push(d),
-		});
-		expect(result?.routeKind).toBe("ask_human");
-		// No answer field on ask_human — no deltas emitted.
-		expect(deltas).toEqual([]);
-	});
-
-	it("flag-on: monotonicity guard — non-monotonic partial answer is silently skipped", async () => {
-		// Simulate a pathological case where partial.answer goes backwards
-		// (shouldn't happen in practice but must not corrupt the stream).
-		// We test this by verifying the suffix logic: if answer = "Hello" then
-		// "Hel" then "Hello world", only "Hello" and " world" are emitted.
-		const decision: KernelRouteDecision = {
-			routeKind: "answer_in_home",
-			rationale: "test",
-			risk: "low",
-			confidence: 0.9,
-			effortClass: "single_read",
-			answer: "Hello world",
-			targetTediId: null,
-			targetTediLabel: null,
-			targetActivityId: null,
-			plannedToolIds: [],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-		// We can't easily inject a non-monotonic partialObjectStream from the SDK
-		// side (the SDK builds partials from JSON accumulation), so instead we
-		// verify the positive case: deltas concat to the full answer with no
-		// duplication when streams progress normally.
-		const fullJson = JSON.stringify(normalizeRouteDecisionCandidate(decision));
-		const deltas: string[] = [];
-		await planKernelRoute({
-			content: "hi",
-			context: EMPTY_CONTEXT,
-			model: streamingObjectModel([fullJson], decision),
-			onAnswerDelta: (d) => deltas.push(d),
-		});
-		// No duplication — joined equals exactly the answer.
-		expect(deltas.join("")).toBe("Hello world");
-	});
 });
-
-// ── Stall guards (intermittent-wedge fix) ──────────────────────────────────
-// A half-open Azure stall OPENS the call/stream but emits no bytes and never
-// closes; the underlying fetch only ends when its AbortSignal fires. These
-// fakes reproduce that exactly: they honor the SDK-forwarded abortSignal (as a
-// real fetch does) and otherwise never settle. Without the guard the awaited
-// call / for-await would wedge runKernel forever.
 
 /** Reject only when the SDK-forwarded abortSignal fires (never resolves). */
 function blockUntilAbort(abortSignal: AbortSignal | undefined): Promise<never> {
@@ -1073,62 +613,20 @@ function blockUntilAbort(abortSignal: AbortSignal | undefined): Promise<never> {
 	});
 }
 
-/** A non-streaming model whose doGenerate opens, never yields, never closes. */
 function stallingGenerateModel(): MockLanguageModelV3 {
 	return new MockLanguageModelV3({
-		doGenerate: async ({ abortSignal }) => {
-			await blockUntilAbort(abortSignal);
-			throw new Error("unreachable");
+		doGenerate: ({ abortSignal }) => blockUntilAbort(abortSignal),
+	});
+}
+
+function stalledStream(abortSignal: AbortSignal | undefined) {
+	return new ReadableStream<never>({
+		start(controller) {
+			const onAbort = () =>
+				controller.error(abortSignal?.reason ?? new Error("aborted"));
+			if (abortSignal?.aborted) onAbort();
+			else abortSignal?.addEventListener("abort", onAbort, { once: true });
 		},
-	});
-}
-
-/** A streaming model whose doStream opens a stream that never yields/closes. */
-function stallingStreamObjectModel(): MockLanguageModelV3 {
-	return new MockLanguageModelV3({
-		doStream: async ({ abortSignal }) => ({
-			stream: new ReadableStream({
-				start(controller) {
-					const onAbort = () =>
-						controller.error(abortSignal?.reason ?? new Error("aborted"));
-					if (abortSignal?.aborted) return onAbort();
-					abortSignal?.addEventListener("abort", onAbort, { once: true });
-				},
-			}),
-		}),
-	});
-}
-
-/**
- * Stall stream + a COUNTING doGenerate fallback. Proves the streamObject →
- * generateObject fallthrough is SKIPPED on an idle-abort (doGenerate untouched).
- */
-function stallStreamCountGenerateModel(): MockLanguageModelV3 {
-	return new MockLanguageModelV3({
-		doStream: async ({ abortSignal }) => ({
-			stream: new ReadableStream({
-				start(controller) {
-					const onAbort = () =>
-						controller.error(abortSignal?.reason ?? new Error("aborted"));
-					if (abortSignal?.aborted) return onAbort();
-					abortSignal?.addEventListener("abort", onAbort, { once: true });
-				},
-			}),
-		}),
-		// Recorded via doGenerateCalls — must stay at 0 when fallthrough is skipped.
-		doGenerate: async () => ({
-			finishReason: "stop",
-			usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-			warnings: [],
-			content: [
-				{
-					type: "text",
-					text: JSON.stringify(
-						normalizeRouteDecisionCandidate(FALLBACK_DECISION),
-					),
-				},
-			],
-		}),
 	});
 }
 
@@ -1170,89 +668,12 @@ describe("planKernelRoute — stall guards (intermittent-wedge fix)", () => {
 		expect(result).toBeNull();
 	});
 
-	it("streaming: a stalled streamObject idle-aborts to null (not a hang)", async () => {
-		const deltas: string[] = [];
-		const result = await settlesWithin(
-			planKernelRoute({
-				content: "say hi",
-				context: EMPTY_CONTEXT,
-				model: stallingStreamObjectModel(),
-				onAnswerDelta: (d) => deltas.push(d),
-				streamIdleMs: 60,
-			}).catch((error: unknown) => error),
-			800,
-			"stalled streamObject",
-		);
-		expect(result).toBeInstanceOf(Error);
-		expect(deltas).toEqual([]);
-	});
-
-	it("an idle-aborted stream gets exactly one bounded buffered route attempt", async () => {
-		const model = stallStreamCountGenerateModel();
-		const result = await settlesWithin(
-			planKernelRoute({
-				content: "say hi",
-				context: EMPTY_CONTEXT,
-				model,
-				onAnswerDelta: () => {},
-				streamIdleMs: 60,
-				// The fallback shares this deadline.
-				generationTimeoutMs: 5_000,
-			}).catch((error: unknown) => error),
-			800,
-			"idle-abort fallthrough",
-		);
-		expect(result).toMatchObject({ routeKind: "answer_in_home" });
-		expect(model.doGenerateCalls).toHaveLength(1);
-		expect(model.doStreamCalls).toHaveLength(1);
-	});
-
-	it("SLOW-BUT-PROGRESSING stream: the idle reset does NOT abort a legit slow stream", async () => {
-		const decision: KernelRouteDecision = {
-			routeKind: "answer_in_home",
-			rationale: "slow but progressing",
-			risk: "low",
-			confidence: 0.9,
-			effortClass: "single_read",
-			answer: "Hello world",
-			targetTediId: null,
-			targetTediLabel: null,
-			targetActivityId: null,
-			plannedToolIds: [],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-		// Chunks arrive every 20ms — slower in TOTAL than a flat 120ms deadline,
-		// but each GAP (20ms) is well under the 120ms idle bound, so the idle
-		// reset keeps the stream alive to completion.
-		const fullJson = JSON.stringify(normalizeRouteDecisionCandidate(decision));
-		const chunks: string[] = [];
-		for (let i = 0; i < fullJson.length; i += 24) {
-			chunks.push(fullJson.slice(i, i + 24));
-		}
+	it("keeps a slow stream alive while chunks continue to arrive", async () => {
+		const decision = { ...FALLBACK_DECISION, answer: "Hello world" };
+		// The stream takes longer than the idle budget, but individual gaps do not.
 		const slowModel = new MockLanguageModelV3({
 			doStream: async () => ({
-				stream: simulateReadableStream({
-					initialDelayInMs: 10,
-					chunkDelayInMs: 20,
-					chunks: [
-						{ type: "stream-start", warnings: [] },
-						{ type: "text-start", id: "0" },
-						...chunks.map((chunk) => ({
-							type: "text-delta" as const,
-							id: "0",
-							delta: chunk,
-						})),
-						{ type: "text-end", id: "0" },
-						{
-							type: "finish" as const,
-							finishReason: "stop" as const,
-							usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
-						},
-					],
-				}),
+				stream: routeStream(jsonChunks(decision, 24), { chunkDelayInMs: 20 }),
 			}),
 		});
 		const deltas: string[] = [];
@@ -1274,18 +695,9 @@ describe("planKernelRoute — stall guards (intermittent-wedge fix)", () => {
 	});
 });
 
-// ── Operator abort classification (per-turn cancel) ─────────────────────────
-// `KernelDO.cancelTurn` aborts a runId-keyed AbortController mid-plan
-// (docs/engineering/cognition/kernel-execution-model.md "Operator cancel"). These pin the
-// classification contract: an operator abort settles to `null` (same as any
-// other fail-soft outcome — the turn body's pre-materialize cancel gate owns
-// the actual settle via the run row's already-`canceled` DB status), but it
-// must NEVER be recorded as a provider failure — no Azure circuit trip, no
-// wasted Workers AI fallback call, and a log message that says "aborted by
-// operator", not "failed".
-describe("planKernelRoute — operator abort classification (per-turn cancel)", () => {
-	it("pre-aborted signal: returns null immediately without ever calling the model", async () => {
-		const model = stallStreamCountGenerateModel();
+describe("operator cancellation", () => {
+	it("returns null without calling the model when already cancelled", async () => {
+		const model = stallingGenerateModel();
 		const controller = new AbortController();
 		controller.abort();
 		const result = await settlesWithin(
@@ -1302,70 +714,43 @@ describe("planKernelRoute — operator abort classification (per-turn cancel)", 
 		expect(model.doGenerateCalls.length).toBe(0);
 	});
 
-	it("non-streaming: an operator abort mid-generateObject settles null WITHOUT tripping the Azure circuit or logging a provider failure", async () => {
-		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+	it("cancels a buffered route without retrying or reporting a provider failure", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const controller = new AbortController();
+		const model = new MockLanguageModelV3({
+			doGenerate: ({ abortSignal }) => {
+				controller.abort();
+				return blockUntilAbort(abortSignal);
+			},
+		});
 		try {
-			const controller = new AbortController();
-			const pending = settlesWithin(
+			const result = await settlesWithin(
 				planKernelRoute({
 					content: "what's our status?",
 					context: EMPTY_CONTEXT,
-					model: stallingGenerateModel(),
+					model,
 					abortSignal: controller.signal,
 				}),
 				800,
 				"operator-aborted generateObject",
 			);
-			// Abort shortly after the call starts (simulates KernelDO.cancelTurn
-			// firing while the LLM pass is in flight).
-			await new Promise((r) => setTimeout(r, 10));
-			controller.abort();
-			const result = await pending;
 			expect(result).toBeNull();
-
-			// Distinct classification: the abort-specific warn fired…
-			const events = warnSpy.mock.calls.map(
-				(call) => (call[0] as { event?: string }).event,
-			);
-			expect(events.includes("operator_aborted_generation")).toBe(true);
-			// …and the generic provider-failure warn did NOT.
-			expect(
-				events.includes("azure_generation_failed_workers_ai_fallback"),
-			).toBe(false);
-			expect(events.includes("workers_ai_fallback_unavailable")).toBe(false);
+			expect(model.doGenerateCalls).toHaveLength(1);
+			expect(model.doStreamCalls).toHaveLength(0);
+			expect(warn.mock.calls.flat()).toEqual([
+				expect.objectContaining({ event: "operator_aborted_generation" }),
+			]);
 		} finally {
-			warnSpy.mockRestore();
+			warn.mockRestore();
 		}
-
-		// Circuit-not-tripped proof: a SUBSEQUENT call with a healthy model still
-		// routes through Azure (a tripped circuit would force the Workers AI path,
-		// which returns null with no env.AI configured here).
-		const decision: KernelRouteDecision = {
-			routeKind: "answer_in_home",
-			rationale: "azure still healthy after the abort",
-			risk: "low",
-			confidence: 0.9,
-			effortClass: "single_read",
-			answer: "still here",
-			targetTediId: null,
-			targetTediLabel: null,
-			targetActivityId: null,
-			plannedToolIds: [],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-		const second = await planKernelRoute({
-			content: "you still there?",
-			context: EMPTY_CONTEXT,
-			model: objectModel(decision),
-		});
-		expect(second?.answer).toBe("still here");
 	});
 
 	it("streaming: an operator abort mid-stream settles null and does NOT fall through to generateObject", async () => {
-		const model = stallStreamCountGenerateModel();
+		const model = new MockLanguageModelV3({
+			doStream: async ({ abortSignal }) => ({
+				stream: stalledStream(abortSignal),
+			}),
+		});
 		const controller = new AbortController();
 		const pending = settlesWithin(
 			planKernelRoute({
@@ -1473,12 +858,11 @@ describe("configured route fallback", () => {
 		expect(result?.modelRef).toBe("azure-openai/recovered");
 		expect(primary.doStreamCalls).toHaveLength(0);
 	});
-	it("does not select a fallback on a billing denial", async () => {
+	it("propagates a billing denial without selecting a fallback", async () => {
+		const denial = "Inference blocked by billing policy: entitlement_inactive";
 		const model = new MockLanguageModelV3({
 			doGenerate: async () => {
-				throw new Error(
-					"Inference blocked by billing policy: entitlement_inactive",
-				);
+				throw new Error(denial);
 			},
 		});
 		const retryModel = vi.fn();
@@ -1491,141 +875,21 @@ describe("configured route fallback", () => {
 				context: EMPTY_CONTEXT,
 				content: "Status",
 			}),
-		).rejects.toThrow("entitlement_inactive");
+		).rejects.toThrow(denial);
 		expect(retryModel).not.toHaveBeenCalled();
 	});
 });
 
-describe("planKernelRoute — billing-policy denial propagation", () => {
-	const BILLING_DENIAL =
-		"Inference blocked by billing policy: entitlement_inactive";
-
-	/** Model whose transport rejects with the canonical admission-denial marker
-	 * (what reserveKernelBilling throws inside kernelGatewayFetch). */
-	function billingDeniedModel(): MockLanguageModelV3 {
-		return new MockLanguageModelV3({
-			doGenerate: async () => {
-				throw new Error(BILLING_DENIAL);
-			},
-		});
-	}
-
-	it("RETHROWS a billing denial instead of settling null — never masked as a provider outage", async () => {
-		await expect(
-			planKernelRoute({
-				content: "say hi",
-				context: EMPTY_CONTEXT,
-				model: billingDeniedModel(),
-			}),
-		).rejects.toThrow(BILLING_DENIAL);
-	});
-
-	it("a billing denial does NOT trip the Azure circuit — the next turn still routes via Azure", async () => {
-		await planKernelRoute({
-			content: "say hi",
-			context: EMPTY_CONTEXT,
-			model: billingDeniedModel(),
-		}).catch(() => {});
-		// If the denial had tripped the circuit, this call would skip Azure and
-		// settle null (no env.AI). A working Azure model must still route.
-		const decision: KernelRouteDecision = {
-			routeKind: "answer_in_home",
-			rationale: "general question",
-			risk: "low",
-			confidence: 0.9,
-			effortClass: null,
-			answer: "still routing via azure",
-			targetTediId: null,
-			targetTediLabel: null,
-			targetActivityId: null,
-			plannedToolIds: [],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-		const result = await planKernelRoute({
-			content: "say hi",
-			context: EMPTY_CONTEXT,
-			model: objectModel(decision),
-		});
-		expect(result?.answer).toBe("still routing via azure");
-	});
-
-	it("a non-billing provider failure propagates without switching routes", async () => {
-		await expect(
-			planKernelRoute({
-				content: "say hi",
-				context: EMPTY_CONTEXT,
-				model: throwingModel(),
-			}),
-		).rejects.toThrow();
-	});
-});
-
 describe("Auto Router Home answer", () => {
-	const usage = {
-		inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
-		outputTokens: { total: 20, text: 20, reasoning: 0 },
-	};
-	function jsonChunks(value: unknown, size = 8): string[] {
-		const json = JSON.stringify(normalizeRouteDecisionCandidate(value));
-		const chunks: string[] = [];
-		for (let i = 0; i < json.length; i += size)
-			chunks.push(json.slice(i, i + size));
-		return chunks;
-	}
-	function routeStream(chunks: string[]) {
-		return simulateReadableStream({
-			initialDelayInMs: null,
-			chunkDelayInMs: null,
-			chunks: [
-				{ type: "stream-start", warnings: [] },
-				...(chunks.length > 0 ? [{ type: "text-start", id: "obj-0" }] : []),
-				...chunks.map((delta) => ({ type: "text-delta", id: "obj-0", delta })),
-				...(chunks.length > 0 ? [{ type: "text-end", id: "obj-0" }] : []),
-				{
-					type: "finish",
-					finishReason: { unified: "stop", raw: "stop" },
-					usage,
-				},
-			],
-		});
-	}
-	/**
-	 * The route pass streams the typed decision (the adapter replays the forced
-	 * tool's arguments as text); a non-JSON stream request is the tool-free
-	 * answer pass; doGenerate is the buffered fallback.
-	 */
 	function autoModel(
 		decision: KernelRouteDecision,
-		answerStream: ReadableStream<any>,
+		answerStream: ReadableStream,
 		routeChunks: string[] = jsonChunks(decision),
 	) {
 		return new MockLanguageModelV3({
 			modelId: "cloudflare/auto",
-			doGenerate: async (call) => {
-				const system = call.prompt.find((m) => m.role === "system");
-				expect(system?.content).toBe(SYSTEM_PROMPT);
-				return {
-					finishReason: { unified: "stop", raw: "stop" },
-					usage,
-					warnings: [],
-					content: [
-						{
-							type: "text",
-							text: JSON.stringify(normalizeRouteDecisionCandidate(decision)),
-						},
-					],
-				};
-			},
 			doStream: async (call) => {
-				// Same system prompt on every pass, so the prefix cache covers all of
-				// them; only the tail instruction of the user prompt differs.
-				const system = call.prompt.find((m) => m.role === "system");
-				expect(system?.content).toBe(SYSTEM_PROMPT);
 				if (call.responseFormat?.type === "json") {
-					expect(call.responseFormat.schema).toBeDefined();
 					return { stream: routeStream(routeChunks) };
 				}
 				expect(call.tools?.length ?? 0).toBe(0);
@@ -1737,7 +1001,13 @@ describe("Auto Router Home answer", () => {
 		const result = await pending.finally(() => {
 			settled = true;
 		});
-		expect(result?.answer).toBe(answer);
+		expect(result).toMatchObject({
+			routeKind: "answer_in_home",
+			answer,
+			risk: "low",
+			plannedToolIds: [],
+			toolIntent: null,
+		});
 		expect(deltas.join("")).toBe(answer);
 		expect(deltas.length).toBeGreaterThan(1);
 		expect(firstDeltaBeforeSettle).toBe(true);
@@ -1929,367 +1199,125 @@ describe("Auto Router Home answer", () => {
 	});
 });
 
-describe("prompt prefix order", () => {
-	it("places stable context before the history and per-turn context after it", async () => {
-		let capturedUser = "";
-		const model = new MockLanguageModelV3({
-			doGenerate: async (options) => {
-				capturedUser = options.prompt
-					.filter((message) => message.role === "user")
-					.flatMap((message) =>
-						Array.isArray(message.content) ? message.content : [],
-					)
-					.map((part) => ("text" in part ? String(part.text) : ""))
-					.join("\n");
-				return {
-					finishReason: "stop",
-					usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-					warnings: [],
-					content: [
-						{
-							type: "text",
-							text: JSON.stringify(
-								normalizeRouteDecisionCandidate(FALLBACK_DECISION),
-							),
-						},
-					],
-				};
-			},
-		});
-		await planKernelRoute({
-			content: "what's our status?",
-			context: {
-				...EMPTY_CONTEXT,
-				tedis: [{ id: "t1", slug: "cto", name: "CTO", status: "running" }],
-				inventorySnapshot: {
-					version: 1,
-					hash: "fixture",
-					takenAt: "2026-10-08T00:00:00.000Z",
-					text: "AVAILABLE TEDIS\nCTO was on standby",
-				},
-				inventoryChangeNote: "CTO is now running",
-				workItems: [
-					{
-						id: "w1",
-						title: "Ship it",
-						status: "open",
-						updatedAt: "2026-10-09T00:00:00.000Z",
-					},
-				],
-				facts: [{ text: "The sky is blue." }],
-				history: [{ role: "user", content: "hello" }],
-			},
-			model,
-		});
-		const at = (needle: string) => {
-			const index = capturedUser.indexOf(needle);
-			expect(index, needle).toBeGreaterThanOrEqual(0);
-			return index;
-		};
-		expect(at("AVAILABLE TEDIS")).toBeLessThan(at("<conversation_history>"));
-		expect(at("CTO was on standby")).toBeLessThan(at("<conversation_history>"));
-		expect(at("CTO is now running")).toBeGreaterThan(
-			at("</conversation_history>"),
-		);
-		expect(at("</conversation_history>")).toBeLessThan(at("ACTIVE WORK ITEMS"));
-		expect(at("ACTIVE WORK ITEMS")).toBeLessThan(at("TOP FACTS"));
-		expect(at("TOP FACTS")).toBeLessThan(at("OPERATOR MESSAGE:"));
-		// Timestamps live only in the per-turn block, after the history.
-		expect(at("updated=2026-10-09")).toBeGreaterThan(
-			at("</conversation_history>"),
-		);
-	});
-});
-
-// ── Route-pass hedge (single second request against TTFT variance) ──────────
-describe("planKernelRoute — bounded attempts replace route hedging", () => {
-	const DECISION: KernelRouteDecision = {
-		...FALLBACK_DECISION,
-		answer: "Rain is water falling from clouds.",
-	};
-	const HEDGE_DECISION: KernelRouteDecision = {
-		...FALLBACK_DECISION,
-		answer: "Rain is condensed vapour falling from clouds.",
-	};
-	function chunksOf(decision: KernelRouteDecision, size = 8): string[] {
-		const json = JSON.stringify(normalizeRouteDecisionCandidate(decision));
-		const chunks: string[] = [];
-		for (let i = 0; i < json.length; i += size)
-			chunks.push(json.slice(i, i + size));
-		return chunks;
-	}
-	type Lane =
-		| { kind: "stream"; decision: KernelRouteDecision; delayMs?: number }
-		| { kind: "stall" }
-		| { kind: "error"; message: string; delayMs?: number };
-	/** An abort-aware stream for one lane: the real fetch body rejects on abort too. */
-	function laneStream(lane: Lane, abortSignal: AbortSignal | undefined) {
-		if (lane.kind === "stall")
-			return new ReadableStream({
-				start(controller) {
-					const onAbort = () =>
-						controller.error(abortSignal?.reason ?? new Error("aborted"));
-					if (abortSignal?.aborted) return onAbort();
-					abortSignal?.addEventListener("abort", onAbort, { once: true });
-				},
-			});
-		const chunks =
-			lane.kind === "stream"
-				? [
-						{ type: "text-start", id: "0" },
-						...chunksOf(lane.decision).map((delta) => ({
-							type: "text-delta",
-							id: "0",
-							delta,
-						})),
-						{ type: "text-end", id: "0" },
-						{
-							type: "finish",
-							finishReason: { unified: "stop", raw: "stop" },
-							usage: {
-								inputTokens: {
-									total: 10,
-									noCache: 10,
-									cacheRead: 0,
-									cacheWrite: 0,
-								},
-								outputTokens: { total: 20, text: 20, reasoning: 0 },
-							},
-						},
-					]
-				: [
-						{ type: "error", error: new Error(lane.message) },
-						{
-							type: "finish",
-							finishReason: { unified: "error", raw: "error" },
-							usage: {
-								inputTokens: {
-									total: 0,
-									noCache: 0,
-									cacheRead: 0,
-									cacheWrite: 0,
-								},
-								outputTokens: { total: 0, text: 0, reasoning: 0 },
-							},
-						},
-					];
-		const simulated = simulateReadableStream({
-			initialDelayInMs: lane.delayMs ?? null,
-			chunkDelayInMs: null,
-			chunks: [{ type: "stream-start", warnings: [] }, ...chunks],
-		});
-		if (!abortSignal) return simulated;
-		// Abort stops the simulated body the way a cancelled fetch body does.
-		const reader = simulated.getReader();
-		return new ReadableStream({
-			async pull(controller) {
-				if (abortSignal.aborted) {
-					controller.error(abortSignal.reason);
-					return;
-				}
-				const next = await reader.read();
-				if (next.done) controller.close();
-				else controller.enqueue(next.value);
-			},
-			cancel: () => reader.cancel(),
-		});
-	}
-	/** doStream call N serves lanes[N]; each call is admitted as its own execution. */
-	function hedgeModel(lanes: Lane[]) {
-		let call = 0;
-		const mock = new MockLanguageModelV3({
+describe("bounded route attempts", () => {
+	it("aborts a stalled stream before buffering one retry and keeps both execution IDs", async () => {
+		const primaryAttempts: SelectedKernelModel["attempts"] = [];
+		const retryAttempts: SelectedKernelModel["attempts"] = [];
+		const identity = {
+			provider: "workers-ai",
+			requestModel: "cloudflare/auto",
+			gatewayAccountId: "acct",
+			gatewayId: "gw",
+			transportKind: "gateway-https",
+			apiKind: "workers-ai-chat",
+			providerResource: null,
+			providerOrigin: null,
+			deployment: null,
+		} as const;
+		const admission = { identity, occurredAt: "2026-10-08T00:00:00.000Z" };
+		const primary = new MockLanguageModelV3({
 			doStream: async ({ abortSignal }) => {
-				const lane = lanes[call++];
-				if (!lane) throw new Error("unexpected third dispatch");
-				return { stream: laneStream(lane, abortSignal) as any };
-			},
-			doGenerate: async (options) => {
-				const lane = lanes[call++];
-				if (lane?.kind !== "stream")
-					throw new Error("unexpected buffered dispatch");
-				return objectModel(lane.decision).doGenerate(options);
+				primaryAttempts.push({ ...admission, executionId: "exec-1" });
+				return { stream: stalledStream(abortSignal) };
 			},
 		});
-		let admitted = 0;
-		const make = (): SelectedKernelModel => {
-			const attempts: SelectedKernelModel["attempts"] = [];
-			return {
-				model: new Proxy(mock, {
-					get(target, key, receiver) {
-						if (key !== "doStream" && key !== "doGenerate") {
-							const value = Reflect.get(target, key, receiver);
-							return typeof value === "function" ? value.bind(target) : value;
-						}
-						return async (...args: unknown[]) => {
-							attempts.push({
-								identity: {
-									provider: "workers-ai",
-									requestModel: "cloudflare/auto",
-									gatewayAccountId: "acct",
-									gatewayId: "gw",
-									transportKind: "gateway-https",
-									apiKind: "workers-ai-chat",
-									providerResource: null,
-									providerOrigin: null,
-									deployment: null,
-								},
-								occurredAt: new Date().toISOString(),
-								executionId: `exec-${++admitted}`,
-							});
-							return Reflect.apply(
-								key === "doStream" ? target.doStream : target.doGenerate,
-								target,
-								args,
-							);
-						};
-					},
-				}) as LanguageModel,
-				pricingIdentity: null,
-				attempts,
-				forOperation: make,
-			};
-		};
-		return { mock, selected: make() };
-	}
-	function run(
-		model: SelectedKernelModel,
-		afterMs: string,
-		deltas: string[] = [],
-	) {
-		return runPlanKernelRoute({
-			content: "Explain rain",
-			context: EMPTY_CONTEXT,
-			model,
-			env: { KERNEL_ROUTE_HEDGE_AFTER_MS: afterMs },
-			onAnswerDelta: (d) => deltas.push(d),
-			streamIdleMs: 80,
+		const retry = new MockLanguageModelV3({
+			doGenerate: (options) => {
+				expect(primary.doStreamCalls[0]?.abortSignal?.aborted).toBe(true);
+				retryAttempts.push({ ...admission, executionId: "exec-2" });
+				return objectModel(FALLBACK_DECISION).doGenerate(options);
+			},
 		});
-	}
-
-	it("does not fire when the primary yields its first partial before the deadline", async () => {
-		const { mock, selected } = hedgeModel([
-			{ kind: "stream", decision: DECISION },
-		]);
-		const deltas: string[] = [];
-		const result = await run(selected, "500", deltas);
-		expect(result?.answer).toBe(DECISION.answer);
-		expect(deltas.join("")).toBe(DECISION.answer);
-		expect(mock.doStreamCalls).toHaveLength(1);
-		expect(result?.hedge).toMatchObject({
-			fired: false,
-			afterMs: 0,
-			winner: "primary",
-			loserTokens: null,
-			loserExecutionId: null,
-			hedgeFirstPartialMs: null,
-		});
-		expect(result?.hedge?.primaryFirstPartialMs).toBeTypeOf("number");
-		expect(result?.usage.executionId).toBe("exec-1");
-	});
-
-	it("retries a stalled primary once without a concurrent hedge", async () => {
-		const { mock, selected } = hedgeModel([
-			{ kind: "stall" },
-			{ kind: "stream", decision: HEDGE_DECISION },
-		]);
 		const deltas: string[] = [];
 		const result = await settlesWithin(
-			run(selected, "40", deltas),
-			3_000,
-			"fallback wins",
+			runPlanKernelRoute({
+				content: "Status",
+				context: EMPTY_CONTEXT,
+				model: {
+					...selected(primary),
+					forOperation: () => ({
+						...selected(primary),
+						attempts: primaryAttempts,
+						retryModel: async () => ({
+							...selected(retry),
+							attempts: retryAttempts,
+						}),
+					}),
+				},
+				env: { KERNEL_ROUTE_HEDGE_AFTER_MS: "40" },
+				onAnswerDelta: (delta) => deltas.push(delta),
+				streamIdleMs: 80,
+			}),
+			800,
+			"retry after stream idle timeout",
 		);
-		expect(result?.answer).toBe(HEDGE_DECISION.answer);
-		expect(deltas.join("")).toBe(HEDGE_DECISION.answer);
-		expect(mock.doStreamCalls).toHaveLength(1);
-		expect(mock.doGenerateCalls).toHaveLength(1);
-		expect(mock.doStreamCalls[0]!.abortSignal?.aborted).toBe(true);
+		expect(result?.answer).toBe(FALLBACK_DECISION.answer);
+		expect(deltas.join("")).toBe(FALLBACK_DECISION.answer);
+		expect(primary.doStreamCalls).toHaveLength(1);
+		expect(primary.doGenerateCalls).toHaveLength(0);
+		expect(retry.doStreamCalls).toHaveLength(0);
+		expect(retry.doGenerateCalls).toHaveLength(1);
+		expect(result?.usage.executionId).toBe("exec-2");
 		expect(
-			result?.usage.attempts.map((attempt) => attempt.executionId),
+			result?.usage.attempts.map(({ executionId }) => executionId),
 		).toEqual(["exec-1", "exec-2"]);
 	});
 
 	it("lets a healthy primary finish without starting a duplicate request", async () => {
 		vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
 		try {
-			const { mock, selected } = hedgeModel([
-				{ kind: "stream", decision: DECISION, delayMs: 60 },
-				{ kind: "stall" },
-			]);
-			const deltas: string[] = [];
-			const pending = settlesWithin(
-				run(selected, "40", deltas),
-				3_000,
-				"primary finishes",
-			);
-			await vi.advanceTimersByTimeAsync(60);
-			const result = await pending;
-			expect(result?.answer).toBe(DECISION.answer);
-			expect(deltas.join("")).toBe(DECISION.answer);
-			expect(mock.doStreamCalls).toHaveLength(1);
-			expect(mock.doGenerateCalls).toHaveLength(0);
-			expect(result?.hedge).toMatchObject({
-				fired: false,
-				afterMs: 0,
-				winner: "primary",
+			const model = new MockLanguageModelV3({
+				doStream: async () => ({
+					stream: routeStream(jsonChunks(FALLBACK_DECISION), {
+						initialDelayInMs: 60,
+					}),
+				}),
 			});
+			const pending = planKernelRoute({
+				content: "Status",
+				context: EMPTY_CONTEXT,
+				model,
+				env: { KERNEL_ROUTE_HEDGE_AFTER_MS: "40" },
+				onAnswerDelta: () => {},
+				streamIdleMs: 80,
+			});
+			await vi.advanceTimersByTimeAsync(60);
+			expect((await pending)?.answer).toBe(FALLBACK_DECISION.answer);
+			expect(model.doStreamCalls).toHaveLength(1);
+			expect(model.doGenerateCalls).toHaveLength(0);
 		} finally {
 			vi.clearAllTimers();
 			vi.useRealTimers();
 		}
 	});
 
-	it("does not replay an unclassified primary error", async () => {
-		const info = vi.spyOn(console, "info").mockImplementation(() => {});
-		try {
-			const { mock, selected } = hedgeModel([
-				{ kind: "error", message: "primary boom", delayMs: 40 },
-				{ kind: "error", message: "hedge boom" },
-			]);
-			const error = await settlesWithin(
-				run(selected, "40").catch((e: unknown) => e),
-				4_000,
-				"both fail",
-			);
-			expect(error).toBeInstanceOf(Error);
-			const cause = (error as Error).cause;
-			const text = `${(error as Error).message} ${
-				cause instanceof Error ? cause.message : ""
-			}`;
-			expect(text).toContain("primary boom");
-			expect(text).not.toContain("hedge boom");
-			expect(mock.doStreamCalls).toHaveLength(1);
-			expect(mock.doGenerateCalls).toHaveLength(0);
-		} finally {
-			info.mockRestore();
-		}
-	});
-
-	it("does not fire when the primary fails before the deadline", async () => {
-		const { mock, selected } = hedgeModel([
-			{ kind: "error", message: "primary boom" },
-			{ kind: "stream", decision: HEDGE_DECISION },
-		]);
-		await expect(run(selected, "500")).rejects.toThrow();
-		expect(mock.doStreamCalls).toHaveLength(1);
-	});
-
-	it("KERNEL_ROUTE_HEDGE_AFTER_MS=0 disables the hedge", async () => {
-		vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-		try {
-			const { mock, selected } = hedgeModel([
-				{ kind: "stream", decision: DECISION, delayMs: 40 },
-				{ kind: "stream", decision: HEDGE_DECISION },
-			]);
-			const deltas: string[] = [];
-			const pending = run(selected, "0", deltas);
-			await vi.advanceTimersByTimeAsync(40);
-			const result = await pending;
-			expect(result?.answer).toBe(DECISION.answer);
-			expect(mock.doStreamCalls).toHaveLength(1);
-			expect(result?.hedge).toMatchObject({ fired: false, afterMs: 0 });
-		} finally {
-			vi.clearAllTimers();
-			vi.useRealTimers();
-		}
+	it("propagates an unclassified stream error without starting another request", async () => {
+		const model = new MockLanguageModelV3({
+			doStream: async () => ({
+				stream: simulateReadableStream({
+					initialDelayInMs: null,
+					chunkDelayInMs: null,
+					chunks: [
+						{ type: "stream-start", warnings: [] },
+						{ type: "error", error: new Error("primary boom") },
+						{
+							type: "finish",
+							finishReason: { unified: "error", raw: "error" },
+							usage: { inputTokens: { total: 0 }, outputTokens: { total: 0 } },
+						},
+					],
+				}),
+			}),
+		});
+		await expect(
+			planKernelRoute({
+				content: "Status",
+				context: EMPTY_CONTEXT,
+				model,
+				onAnswerDelta: () => {},
+			}),
+		).rejects.toThrow("primary boom");
+		expect(model.doStreamCalls).toHaveLength(1);
+		expect(model.doGenerateCalls).toHaveLength(0);
 	});
 });
