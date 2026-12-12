@@ -10,8 +10,11 @@ import type {
 import { internalToolCache } from "./aggregate-internal-tools";
 import { writeAggregateActivationEpoch } from "./aggregate-activation-epoch";
 import { pruneExpiredCacheEntries } from "./lib/bounded-cache";
-import { hashAggregateCacheKey } from "./lib/cache-key-hash";
-import { compressCacheJson } from "./lib/cache-compression";
+import {
+	createAggregateCacheKeyHash,
+	hashAggregateCacheKey,
+} from "./lib/cache-key-hash";
+import { compressCacheJsonStream } from "./lib/cache-compression";
 import {
 	CACHE_TIER_BUDGET_MS,
 	runCacheWrite,
@@ -119,26 +122,90 @@ export function touchAggregateSurface(cacheKey: string): void {
 }
 
 /**
- * One serialized aggregate snapshot, shared by the L2 and R2 writes.
+ * One aggregate snapshot, shared by the L2 and R2 writes.
  *
- * Root surfaces serialize to ~25 MB. Serializing once per write tier doubled
- * the transient heap of every rebuild on the 128 MB isolate that is also
- * serving requests (2026-10-27 `exceededMemory` on connect). `generation` is a
- * content hash of `body`, so a reader can recognize a snapshot it already
- * holds in memory without parsing it again.
+ * Root surfaces serialize to ~25 MB. Holding that text, its encoded bytes and
+ * a gzip input copy beside the graph being served crossed the 128 MB isolate
+ * limit during stale revalidations (tedix-unified `exceededMemory`, 12 Dec
+ * 2026). The text is never built: `generation` hashes the JSON piece by piece
+ * and `body` streams the same JSON again for each write. `generation` equals
+ * `hashAggregateCacheKey(JSON.stringify(surface))`, so a reader can recognize
+ * a snapshot it already holds in memory without parsing it again.
  */
 export type SerializedAggregateSnapshot = {
-	body: string;
+	/** A new UTF-8 stream of the snapshot JSON on every call. */
+	body: () => ReadableStream<Uint8Array>;
+	/** JSON length in UTF-16 code units. */
+	length: number;
 	generation: string;
 	cachedAt: number;
 };
+
+/** The pieces of `JSON.stringify(surface)`, one array element at a time. */
+function* aggregateSnapshotPieces(
+	surface: AggregatedMcpSurface,
+): Generator<string> {
+	let separator = "{";
+	for (const [key, value] of Object.entries(surface)) {
+		if (Array.isArray(value)) {
+			yield `${separator}${JSON.stringify(key)}:[`;
+			for (let index = 0; index < value.length; index++) {
+				yield (index ? "," : "") + (JSON.stringify(value[index]) ?? "null");
+			}
+			yield "]";
+		} else {
+			const text = JSON.stringify(value);
+			if (text === undefined) continue;
+			yield `${separator}${JSON.stringify(key)}:${text}`;
+		}
+		separator = ",";
+	}
+	yield separator === "{" ? "{}" : "}";
+}
+
+const SNAPSHOT_STREAM_CHUNK_CHARS = 64 * 1024;
+
+export function aggregateSnapshotStream(
+	surface: AggregatedMcpSurface,
+): ReadableStream<Uint8Array> {
+	const pieces = aggregateSnapshotPieces(surface);
+	const encoder = new TextEncoder();
+	return new ReadableStream<Uint8Array>({
+		pull(controller) {
+			let text = "";
+			while (text.length < SNAPSHOT_STREAM_CHUNK_CHARS) {
+				const next = pieces.next();
+				if (next.done) {
+					if (text) controller.enqueue(encoder.encode(text));
+					controller.close();
+					return;
+				}
+				text += next.value;
+			}
+			controller.enqueue(encoder.encode(text));
+		},
+		cancel() {
+			pieces.return(undefined);
+		},
+	});
+}
 
 export function serializeAggregateSnapshot(
 	result: AggregatedMcpSurface,
 	cachedAt = Date.now(),
 ): SerializedAggregateSnapshot {
-	const body = JSON.stringify(result);
-	return { body, generation: hashAggregateCacheKey(body), cachedAt };
+	const hash = createAggregateCacheKeyHash();
+	let length = 0;
+	for (const piece of aggregateSnapshotPieces(result)) {
+		hash.update(piece);
+		length += piece.length;
+	}
+	return {
+		body: () => aggregateSnapshotStream(result),
+		length,
+		generation: hash.digest(),
+		cachedAt,
+	};
 }
 
 // Bump when aggregation changes the meaning or shape of a serialized surface.
@@ -262,6 +329,7 @@ async function readSnapshotBody(
 	source: SnapshotBodySource,
 	reuse: AggregateSurfaceCacheEntry | undefined,
 	isAbandoned: () => boolean,
+	release?: () => void,
 ): Promise<SnapshotBodyRead | null> {
 	if (isAbandoned()) {
 		cancelSnapshotBody(source.cancel);
@@ -278,6 +346,9 @@ async function readSnapshotBody(
 				reused: true,
 			};
 		}
+		// The isolate's expired copy is being replaced; let it go before the
+		// replacement is parsed instead of holding both graphs.
+		release?.();
 		return {
 			surface: (await source.json()) as AggregatedMcpSurface,
 			cachedAt,
@@ -287,6 +358,18 @@ async function readSnapshotBody(
 	}
 	cancelSnapshotBody(source.cancel);
 	return null;
+}
+
+/** Drop an expired L1 entry unless a newer one already replaced it. */
+function releaseReusedSurface(
+	cacheKey: string,
+	reuse: AggregateSurfaceCacheEntry | undefined,
+): (() => void) | undefined {
+	if (!reuse) return undefined;
+	return () => {
+		if (aggregateSurfaceCache.get(cacheKey) === reuse)
+			aggregateSurfaceCache.delete(cacheKey);
+	};
 }
 
 function toTierRead(
@@ -351,6 +434,7 @@ export async function readAggregateL2(
 					},
 					options.reuse,
 					() => abandoned,
+					releaseReusedSurface(cacheKey, options.reuse),
 				);
 			},
 			cacheKey,
@@ -374,8 +458,9 @@ export async function readAggregateL2(
 }
 export async function writeAggregateL2(
 	cacheKey: string,
-	snapshot: Omit<SerializedAggregateSnapshot, "body"> & {
-		body: string | ReadableStream<Uint8Array>;
+	snapshot: Pick<SerializedAggregateSnapshot, "generation" | "cachedAt"> & {
+		/** A ready stream may be a teed branch, which buffers until read. */
+		body: ReadableStream<Uint8Array> | SerializedAggregateSnapshot["body"];
 	},
 	ctx?: object,
 ): Promise<void> {
@@ -386,20 +471,24 @@ export async function writeAggregateL2(
 			() =>
 				caches.default.put(
 					aggregateL2Request(cacheKey),
-					new Response(snapshot.body, {
-						headers: {
-							"Content-Type": "application/json",
-							"Cache-Control": `max-age=${AGGREGATE_L2_HARD_TTL_SECONDS}`,
-							[AGGREGATE_CACHED_AT_HEADER]: String(snapshot.cachedAt),
-							[AGGREGATE_GENERATION_HEADER]: snapshot.generation,
+					new Response(
+						typeof snapshot.body === "function"
+							? snapshot.body()
+							: snapshot.body,
+						{
+							headers: {
+								"Content-Type": "application/json",
+								"Cache-Control": `max-age=${AGGREGATE_L2_HARD_TTL_SECONDS}`,
+								[AGGREGATE_CACHED_AT_HEADER]: String(snapshot.cachedAt),
+								[AGGREGATE_GENERATION_HEADER]: snapshot.generation,
+							},
 						},
-					}),
+					),
 				),
 			{
 				ctx,
 				resource: cacheKey,
-				// A teed R2 branch buffers in memory until it is read.
-				immediate: typeof snapshot.body !== "string",
+				immediate: typeof snapshot.body !== "function",
 			},
 		);
 	} catch (error) {
@@ -532,6 +621,7 @@ export async function readAggregateR2(
 					},
 					options.reuse,
 					() => abandoned,
+					releaseReusedSurface(cacheKey, options.reuse),
 				);
 			})(),
 			cacheKey,
@@ -621,18 +711,25 @@ export async function writeAggregateR2(
 					}
 				}
 				// Compress inside the lane so a queued write holds no gzip copy.
-				const compressed = await compressCacheJson(snapshot.body);
-				return bucket.put(r2Key, compressed ?? snapshot.body, {
-					httpMetadata: {
-						contentType: "application/json",
-						...(compressed ? { contentEncoding: "gzip" } : {}),
+				const compressed = await compressCacheJsonStream(
+					snapshot.body,
+					snapshot.length,
+				);
+				return bucket.put(
+					r2Key,
+					compressed ?? (await new Response(snapshot.body()).text()),
+					{
+						httpMetadata: {
+							contentType: "application/json",
+							...(compressed ? { contentEncoding: "gzip" } : {}),
+						},
+						customMetadata: {
+							cachedAt: String(snapshot.cachedAt),
+							generation: snapshot.generation,
+							...(compressed ? { encoding: "gzip" } : {}),
+						},
 					},
-					customMetadata: {
-						cachedAt: String(snapshot.cachedAt),
-						generation: snapshot.generation,
-						...(compressed ? { encoding: "gzip" } : {}),
-					},
-				});
+				);
 			},
 			{ ctx: options?.ctx, resource: cacheKey },
 		);

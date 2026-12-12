@@ -20,6 +20,7 @@ import {
 	touchAggregateSurface,
 	rememberAggregateSurface,
 	serializeAggregateSnapshot,
+	aggregateSnapshotStream,
 	readAggregateL2,
 	writeAggregateL2,
 	readAggregateR2,
@@ -83,26 +84,25 @@ async function revalidateAggregate(
 		if (!(await claimAggregateRevalidationLease(cacheKey))) return;
 		console.log(JSON.stringify({ _cm: "aggregate", event: cacheEvent }));
 		emitAggregateCacheMetric(env, { cacheEvent, appSlug: rootSlug });
-		const fresh = await aggregateAndPrefixToolsUncached(
-			entries,
-			env,
-			visited,
-			"revalidate",
-			rootSlug,
-			activationEpoch,
-			true,
-			ctx,
-			retainNested,
+		const rebuilt = revalidatedSnapshot(
+			cacheKey,
+			await aggregateAndPrefixToolsUncached(
+				entries,
+				env,
+				visited,
+				"revalidate",
+				rootSlug,
+				activationEpoch,
+				true,
+				ctx,
+				retainNested,
+			),
 		);
-		if (!fresh.degraded) {
-			const snapshot = serializeAggregateSnapshot(fresh);
-			// An unchanged rebuild keeps the object this isolate already serves,
-			// so revision-owned catalog projections stay valid.
-			const current = aggregateSurfaceCache.get(cacheKey);
-			const unchanged = current?.generation === snapshot.generation;
+		if (rebuilt) {
+			const { snapshot, unchanged, toolCount } = rebuilt;
 			rememberAggregateSurface(
 				cacheKey,
-				unchanged ? current.result : fresh,
+				rebuilt.surface,
 				retain,
 				snapshot.generation,
 			);
@@ -113,24 +113,17 @@ async function revalidateAggregate(
 			await Promise.all([
 				l2Write,
 				visited.size === 0
-					? writeAggregateR2(
-							env,
-							cacheKey,
-							snapshot,
-							rootSlug,
-							fresh.tools.length,
-							{
-								skipIfFresh: unchanged,
-								ctx,
-							},
-						)
+					? writeAggregateR2(env, cacheKey, snapshot, rootSlug, toolCount, {
+							skipIfFresh: unchanged,
+							ctx,
+						})
 					: undefined,
 			]);
 			console.log(JSON.stringify({ _cm: "aggregate", event: "revalidated" }));
 			emitAggregateCacheMetric(env, {
 				cacheEvent: "revalidated",
 				appSlug: rootSlug,
-				toolCount: fresh.tools.length,
+				toolCount,
 			});
 		}
 	} catch (error) {
@@ -142,6 +135,25 @@ async function revalidateAggregate(
 	} finally {
 		aggregateRevalidateInFlight.delete(cacheKey);
 	}
+}
+
+// An unchanged rebuild keeps the object this isolate already serves, so
+// revision-owned catalog projections stay valid, and its writes stream from
+// that object so the rebuilt graph can be released before they run.
+function revalidatedSnapshot(cacheKey: string, fresh: AggregatedMcpSurface) {
+	if (fresh.degraded) return null;
+	const snapshot = serializeAggregateSnapshot(fresh);
+	const current = aggregateSurfaceCache.get(cacheKey);
+	const unchanged = current?.generation === snapshot.generation;
+	const surface = unchanged ? current.result : fresh;
+	return {
+		surface,
+		snapshot: unchanged
+			? { ...snapshot, body: () => aggregateSnapshotStream(surface) }
+			: snapshot,
+		unchanged,
+		toolCount: fresh.tools.length,
+	};
 }
 
 export function aggregateAndPrefixTools(

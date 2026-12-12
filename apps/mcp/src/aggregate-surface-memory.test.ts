@@ -6,7 +6,10 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import type { AggregateAppEntry } from "./aggregate-types";
+import type {
+	AggregateAppEntry,
+	AggregatedMcpSurface,
+} from "./aggregate-types";
 import { selectDiscoveryMounts } from "./codemode-targeting";
 
 const { resolveUpstreamToolsInternally } = vi.hoisted(() => ({
@@ -34,6 +37,7 @@ import {
 	aggregateSurfaceInFlight,
 	AGGREGATE_SURFACE_CACHE_TTL_MS,
 	DISCOVERY_SHARD_LAST_PREFIX,
+	serializeAggregateSnapshot,
 } from "./aggregate-surface-cache";
 import {
 	discoveryShardCache,
@@ -219,6 +223,30 @@ describe("aggregate snapshot memory", () => {
 
 		expect(publishedAtProbe).toBe(true);
 		expect(r2.bucket.put).not.toHaveBeenCalled();
+	});
+
+	describe("snapshot serialization", () => {
+		it("streams the exact JSON that older snapshot generations hash", async () => {
+			const surface = {
+				tools: Array.from({ length: 300 }, (_, i) => ({
+					toolId: `ns__tool_${i}`,
+					title: `Werkzeug ${i} – 🚀`,
+					description: "x".repeat(400),
+					skipped: undefined,
+				})),
+				resources: [],
+				resourceTemplates: [],
+				prompts: [],
+				degraded: undefined,
+				toolScopes: { ns__tool_0: ["mcp:read"] },
+			} as unknown as AggregatedMcpSurface;
+			const expected = JSON.stringify(surface);
+			const snapshot = serializeAggregateSnapshot(surface);
+			expect(snapshot.generation).toBe(hashAggregateCacheKey(expected));
+			expect(snapshot.length).toBe(expected.length);
+			expect(await new Response(snapshot.body()).text()).toBe(expected);
+			expect(await new Response(snapshot.body()).text()).toBe(expected);
+		});
 	});
 
 	describe("discovery shards", () => {
