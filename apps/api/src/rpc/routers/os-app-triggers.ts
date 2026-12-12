@@ -1,0 +1,91 @@
+import {
+	appTriggerDefinition,
+	appTriggerEnabled,
+} from "@tedix/api-contract/schemas/os-app-runtime";
+import {
+	getOsGadget,
+	setOsAppTriggerEnabled,
+	lastOsAppTriggerRuns,
+} from "@tedix/db/queries/os-workspaces/gadgets";
+import { createError, ErrorCodes } from "../orpc";
+import { queryDb } from "./os-workspaces-shared";
+import { requireBuilder } from "./os-app-drafts";
+import { author, load, read } from "./os-app-runtime-shared";
+
+export const listTriggers = read.listTriggers.handler(
+	async ({ context, input }) => {
+		const scope = await requireBuilder(context, input);
+		const [code, gadget, runs] = await Promise.all([
+			load(context, scope),
+			getOsGadget(queryDb(context), scope),
+			lastOsAppTriggerRuns(queryDb(context), scope),
+		]);
+		return {
+			items: (code.config.triggers ?? []).map((trigger) => ({
+				trigger,
+				enabled: appTriggerEnabled(trigger, gadget!.triggerEnabled),
+				lastRunAt:
+					runs.find((run) => run.triggerId === trigger.id)?.lastRunAt ?? null,
+			})),
+		};
+	},
+);
+export const setTriggerEnabled = author.setTriggerEnabled.handler(
+	async ({ context, input }) => {
+		const scope = await requireBuilder(context, input);
+		if (context.authType !== "user")
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only a person can switch automatic runs on or off",
+			);
+		const code = await load(context, scope);
+		const trigger = code.config.triggers?.find(
+			(candidate) => candidate.id === input.triggerId,
+		);
+		if (!trigger)
+			throw createError(ErrorCodes.NOT_FOUND, "Automatic run not found");
+		const updated = await setOsAppTriggerEnabled(queryDb(context), {
+			...scope,
+			triggerId: input.triggerId,
+			enabled: input.enabled,
+			definition: appTriggerDefinition(trigger),
+			cron: trigger.kind === "schedule" ? trigger.cron : undefined,
+		});
+		if (!updated)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"The app changed. Refresh and try again.",
+			);
+		return { enabled: input.enabled };
+	},
+);
+export const triggerWebhook = author.triggerWebhook.handler(
+	async ({ context, input }) => {
+		const scope = await requireBuilder(context, input);
+		const code = await load(context, scope);
+		if (
+			!code.config.triggers?.some(
+				(trigger) =>
+					trigger.kind === "webhook" && trigger.id === input.triggerId,
+			)
+		)
+			throw createError(ErrorCodes.NOT_FOUND, "Webhook trigger not found");
+		const { appTriggerWebhookPath, appTriggerWebhookSecret } =
+			await import("../../services/os-app-triggers");
+		const target = {
+			organizationId: scope.organizationId,
+			gadgetId: scope.gadgetId,
+			triggerId: input.triggerId,
+		};
+		return {
+			url: new URL(
+				appTriggerWebhookPath(target),
+				context.env.API_URL,
+			).toString(),
+			secret: await appTriggerWebhookSecret(
+				context.env.SECRETS_MASTER_KEY,
+				target,
+			),
+		};
+	},
+);
