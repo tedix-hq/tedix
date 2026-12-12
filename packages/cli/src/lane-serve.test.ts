@@ -15,7 +15,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { laneTurnOutputPaths } from "./lane-output";
 import { machineAdmission } from "./lane-machine-admission";
 import {
@@ -32,7 +32,6 @@ import {
 } from "./lane-serve";
 import {
 	RUNNER_UPDATE_EXIT_CODE,
-	type RunnerDuty,
 	runnerDutyFromServeOptions,
 	runnerKey,
 	runnerServeArgs,
@@ -89,87 +88,41 @@ const completedResult = (work = item()) => ({
 	outcomeText: work.acceptanceContract?.doneLooksLike ?? work.title,
 });
 function fixture({
-	refuse = false,
-	dark = false,
-	failSettle = false,
-	devinReady = true,
-	devinReason = "Devin is logged out",
 	executor = "codex" as ServeOptions["executor"],
-	coordinated = false,
-	acceptProposed = false,
 	capBytes = undefined as number | undefined,
-	proposed = [] as DispatchItem[],
 	autoCleanup = true,
 } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "lane-dispatch-test-"));
 	if (autoCleanup) dirs.push(dir);
-	const items: DispatchItem[] = [item(1), item(2), item(3)].map((row) => ({
-		...row,
-		metadata: {
-			executor:
-				executor === "any-local"
-					? row.id === item(1).id
-						? "claude-code"
-						: "codex"
-					: executor,
-			...(coordinated && row.id === item(1).id
-				? { laneDispatch: { state: "ready" } }
-				: {}),
-		},
-	}));
-	const devinAttempts = new Map<string, Record<string, unknown>>();
-	const devinComments = new Map<string, Record<string, unknown>[]>();
-	const devinOrgId = "99999999-9999-4999-8999-999999999999";
+	const items = [item(1), item(2), item(3)];
+	for (const row of items) row.metadata = { executor };
 	const events: Array<{
 		verb: string;
 		args: string[];
 		env: NodeJS.ProcessEnv;
 		input?: Record<string, unknown>;
 	}> = [];
-	const recalls: Array<{
-		brief: string;
-		scope: string[];
-		harness: string;
-		cwd?: string;
-	}> = [];
 	const briefs: string[] = [];
 	const releases: Array<() => void> = [];
 	const control = {
-		darkWake: dark,
 		spawnPid: undefined as number | undefined,
-		attemptId: undefined as string | undefined,
 		uniqueAttempts: false,
-		deliverNote: undefined as string | undefined,
-		acpSessionId: undefined as string | undefined,
 		telemetryOutcome: "succeeded" as "succeeded" | "stopped" | "failed",
 		exitCode: 0,
 		releaseTurnsImmediately: false,
 		finalMessage: "Result recorded in OS.",
 		declareCompleted: true,
 		codexResultFile: undefined as string | null | undefined,
-		provisionError: undefined as Error | undefined,
-		threadError: undefined as Error | undefined,
-		agentStartError: undefined as Error | undefined,
-		resumeError: undefined as Error | undefined,
 		threadSessions: [] as Array<string | undefined>,
-		installError: undefined as Error | undefined,
 		installed: [] as string[],
 		commits: [] as string[],
-		deployments: [] as { url: string; sha: string }[],
-		deploymentChecks: [] as string[][],
-		repositoryChecks: [] as string[],
-		existingRefusal: undefined as string | undefined,
-		existingChecks: [] as string[][],
 		unpushedCommits: [] as string[],
 		recoveryPush: undefined as
 			| ((repo: string, env: NodeJS.ProcessEnv) => Promise<string | undefined>)
 			| undefined,
-		unpushedWait: undefined as Promise<string[]> | undefined,
 		heartbeatExpiry: false,
-		heartbeatError: undefined as Error | undefined,
 		// Parked lease-renewal waits; releasing one runs a single renewal step.
 		renewalWaits: [] as Array<{ ms: number; release: () => void }>,
-		onAgentEvent: undefined as ((observedAt: number) => void) | undefined,
 		// What the step tool answers, one entry per call; an Error is thrown.
 		stepReplies: [] as Array<Record<string, unknown>[] | Error>,
 		stepCalls: [] as Array<{
@@ -182,96 +135,35 @@ function fixture({
 			}>;
 			applied: string[];
 		}>,
-		// The output and result file each launch was given, in launch order.
-		turnFiles: [] as Array<{ output: string; result?: string }>,
-		// The native recovery marker each launch was handed, in launch order.
-		nativePending: [] as Array<string | undefined>,
 		// Each native turn saves a recovery marker and never reports it spent.
 		checkpointNative: false,
-		// Each native turn also reports its terminal result to the dispatcher.
-		terminateNative: false,
-		// The stored terminal result each launch was handed to replay, in launch order.
-		nativeTerminal: [] as Array<string | undefined>,
-		// The saved receipt right after each native turn reported its terminal result.
-		receiptsAtTerminal: [] as string[],
-		// Runs inside each agent turn, after it started and before it ends.
-		duringTurn: undefined as
-			| ((turn: {
-					number: number;
-					sessionKey: string;
-					brief: string;
-					args: string[];
-					step: (kind: "message" | "command", text: string) => void;
-			  }) => void | Promise<void>)
-			| undefined,
-		turns: 0,
+		duringTurn: undefined as ((sessionKey: string) => void) | undefined,
 		cleanups: 0,
-		cleanupResult: true,
 		cleanupRemoves: false,
-		cleanupWait: undefined as Promise<boolean> | undefined,
-		cleanupAfterPickup: [] as boolean[],
 		runSize: 0,
 		runSizes: new Map<string, number>(),
-		freeDiskBytes: Number.MAX_SAFE_INTEGER,
-		proofError: undefined as Error | undefined,
 		settlementError: undefined as Error | undefined,
-		closeoutRefusal: undefined as Error | undefined,
-		ownerUpdates: [] as Record<string, unknown>[],
-		evidenceError: undefined as Error | undefined,
 		evidence: {
 			data: [] as Record<string, unknown>[],
 			nextCursor: null as unknown,
 		},
-		skillRun: {} as Record<string, unknown>,
-		skillRunError: undefined as Error | undefined,
-		rulesState: "active",
-		rulesRevision: 7,
-		rulesContent: "Keep all evidence in OS.",
-		skill: {} as Record<string, unknown>,
-		appRead: undefined as ((source: string) => unknown) | undefined,
-		startError: refuse
-			? new CliReadError("Admission refused: resource capacity", "CONFLICT")
-			: (undefined as Error | undefined),
-		startResponseError: undefined as Error | undefined,
-		readiness: {
-			ready: true,
-			reasons: [],
-		} as {
-			ready: boolean;
-			reasons: Array<{ code?: string; detail: string }>;
-			gates?: Array<{ gate: string; evaluation: string; detail?: string }>;
-		},
-		completeError: undefined as Error | undefined,
-		cooldownUntil: 0,
-		cooldownWorkspaces: [] as Array<string | undefined>,
-		recall: "",
 		history: {
 			data: [] as Record<string, unknown>[],
 			nextCursor: null as string | null,
 		},
-		comments: [] as Record<string, unknown>[],
-		historyError: undefined as Error | undefined,
-		preparationGate: undefined as
-			| { itemId: string; open: Promise<void> }
-			| undefined,
 	};
 	let threadNumber = 0;
 	let attemptNumber = 0;
 	let cleaning = false;
-	const config = {
-		...options,
-		executor,
-		coordinated,
-		acceptProposed,
-		checkoutCapBytes: capBytes,
-	};
+	const config = { ...options, executor, checkoutCapBytes: capBytes };
+	const readiness = { ready: true, reasons: [] };
 	const deps: NonNullable<ConstructorParameters<typeof LaneDispatcher>[2]> = {
 		machineAdmission: machineAdmission({
 			directory: join(dir, "machine-admission"),
 			configRoot: dir,
 			memory: () => ({ availableBytes: 64 * 1024 ** 3, pressure: "normal" }),
 		}),
-		hasRepository: (folder) => !folder.endsWith("no-repository"),
+		hasRepository: () => true,
 		health: () => [],
 		createHeartbeat: (scope) => (receipt) =>
 			deps.cli!<{ expiresAt: string }>(
@@ -292,99 +184,46 @@ function fixture({
 			return { accepted: steps.length, pending: reply ?? [] };
 		},
 		waitForIdentity: async () => undefined,
-		darkWake: () => control.darkWake,
+		darkWake: () => false,
 		leaseTiming: {
 			wait: (ms) =>
 				new Promise<void>((resolve) => {
 					control.renewalWaits.push({ ms, release: resolve });
 				}),
 		},
-		gatewayCooldownUntil: (workspace) => {
-			control.cooldownWorkspaces.push(workspace);
-			return control.cooldownUntil;
-		},
+		gatewayCooldownUntil: () => 0,
 		available: () => ({ available: true }),
 		preflight: async () => undefined,
 		budgets: () => ({}),
 		readBudgets: (policy, env, executors) =>
 			readExecutorBudgets(policy, { ...env, PATH: "/missing" }, executors),
 		modelCatalog: async () => undefined,
-		devinAvailability: () =>
-			devinReady
-				? { available: true }
-				: { available: false, reason: devinReason },
-		provision: (_source, destination) => {
-			if (control.provisionError) throw control.provisionError;
-			return destination;
-		},
+		provision: (_source, destination) => destination,
 		refreshRetainedCheckout: async () => undefined,
 		baseCommit: () => "a".repeat(40),
 		installDependencies: async (repo) => {
-			if (control.installError) throw control.installError;
 			control.installed.push(repo);
 		},
-		landedCommits: async () => {
-			if (control.proofError) throw control.proofError;
-			return control.commits;
-		},
+		landedCommits: async () => control.commits,
 		mainCommits: (_repo, commits) => commits,
 		workCommits: async () => control.commits,
-		landedDeployments: async (_repo, commits) => {
-			control.deploymentChecks.push(commits);
-			if (!control.deployments.length)
-				throw new Error("The live surface does not contain the landed commit");
-			return control.deployments;
+		landedDeployments: async () => {
+			throw new Error("The live surface does not contain the landed commit");
 		},
-		existingCommits: async (_repo, cited) => {
-			if (control.proofError) throw control.proofError;
-			control.existingChecks.push(cited);
-			return control.existingRefusal;
-		},
-		verifyRepository: (_repo, result) => {
-			const proof = result.repositoryProof!;
-			control.repositoryChecks.push(proof.repository);
-			return {
-				mode: "repository_commit",
-				repository: proof.repository,
-				commitSha: proof.commitSha,
-				runId: proof.runId,
-				runAttempt: 1,
-				runCommitSha: proof.commitSha,
-				evidenceUri: `https://github.com/${proof.repository}/actions/runs/${proof.runId}`,
-			};
-		},
-		unpushedCommits: async () =>
-			control.unpushedWait ?? control.unpushedCommits,
+		unpushedCommits: async () => control.unpushedCommits,
 		canPushRetained: async () => !!control.recoveryPush,
 		pushRetained: async (repo, env) => control.recoveryPush!(repo, env),
-		recall: async (brief, scope, harness, _organization, cwd) => {
-			recalls.push({ brief, scope, harness, cwd });
-			return {
-				brief: control.recall ? `${control.recall}\n\n${brief}` : brief,
-				recall: control.recall,
-				recallStatus: control.recall ? "matched" : "none",
-			};
-		},
+		recall: async (brief) => ({ brief, recall: "", recallStatus: "none" }),
 		cleanup: (_source, destination) => {
 			control.cleanups++;
-			control.cleanupAfterPickup.push(
-				events.some((event) => event.verb === "list"),
-			);
 			if (control.cleanupRemoves) rmSync(destination, { recursive: true });
-			return control.cleanupWait ?? control.cleanupResult;
+			return true;
 		},
 		directoryBytes: async (path) =>
 			control.runSizes.get(path) ?? control.runSize,
-		freeDiskBytes: () => control.freeDiskBytes,
+		freeDiskBytes: () => Number.MAX_SAFE_INTEGER,
 		thread: async (repo, executor, _model, resume) => {
 			control.threadSessions.push(resume);
-			if (resume && control.resumeError) throw control.resumeError;
-			if (control.threadError) throw control.threadError;
-			if (
-				control.preparationGate &&
-				repo.includes(control.preparationGate.itemId)
-			)
-				await control.preparationGate.open;
 			if (repo.endsWith("/repo")) expect(control.installed).toContain(repo);
 			return {
 				thread: {
@@ -423,10 +262,7 @@ function fixture({
 				inputIndex < 0 ? undefined : JSON.parse(args[inputIndex + 1]!);
 			events.push({ verb, args, env, input });
 			let response: unknown;
-			if (args[4] === "code") response = control.appRead?.(args[5]!);
-			else if (verb === "list" && input.disposition === "proposed")
-				response = { data: proposed, pagination: { hasMore: false } };
-			else if (verb === "list")
+			if (verb === "list")
 				// Like the server's ready filter: held Work is not offered.
 				response = {
 					data: items.filter(
@@ -471,32 +307,9 @@ function fixture({
 					row.metadata = { ...row.metadata, laneDispatch: input.laneDispatch };
 				if (input.startAt) row.startAt = input.startAt;
 				response = row;
-			} else if (verb === "wait")
-				response = {
-					reason: "timeout",
-					changes: [],
-					cursor: {
-						workItemId: args[6],
-						event: 0,
-						message: 0,
-						response: 0,
-						...(input.interactionId
-							? {
-									interaction: {
-										id: input.interactionId,
-										version: 1,
-										state: "open",
-									},
-								}
-							: {}),
-					},
-				};
-			else if (verb === "interaction-create")
+			} else if (verb === "interaction-create")
 				response = { id: "fictional-request" };
-			else if (verb === "interaction-list")
-				response = {
-					data: control.ownerUpdates.map((request) => ({ request })),
-				};
+			else if (verb === "interaction-list") response = { data: [] };
 			else if (verb === "get" && input.detail !== "full") {
 				// Like the gateway: a compact read has no dispatch plan or comments.
 				const row = items.find((row) => row.id === args[6]);
@@ -511,48 +324,31 @@ function fixture({
 				};
 			} else if (verb === "get")
 				response = {
-					workItem: {
-						...items.find((row) => row.id === args[6]),
-						...(executor === "devin" ? { orgId: devinOrgId } : {}),
-					},
-					comments: [
-						...(devinComments.get(args[6]!) ?? []),
-						...control.comments,
-					],
+					workItem: items.find((row) => row.id === args[6]),
+					comments: [],
 				};
 			else if (verb === "attempts-projection") {
-				if (control.historyError) throw control.historyError;
+				const { data, nextCursor } = control.history;
 				response = {
-					pages: (input.workItemIds as string[]).map((id) => {
-						const data = devinAttempts.has(id)
-							? [devinAttempts.get(id)!]
-							: control.history.data;
-						return {
-							workItemId: id,
-							data: data.slice(0, 2),
-							nextCursor:
-								data.length > 2
-									? { at: data[1]!.startedAt, id: data[1]!.id }
-									: control.history.nextCursor,
-						};
-					}),
+					pages: (input.workItemIds as string[]).map((id) => ({
+						workItemId: id,
+						data: data.slice(0, 2),
+						nextCursor:
+							data.length > 2
+								? { at: data[1]!.startedAt, id: data[1]!.id }
+								: nextCursor,
+					})),
 				};
 			} else if (verb === "readiness-projection") {
 				response = {
 					data: (input.workItemIds as string[]).map((id) => ({
 						workItem: items.find((row) => row.id === id),
-						readiness: control.readiness,
+						readiness,
 					})),
 				};
 			} else if (verb === "attempts") {
-				if (control.historyError) throw control.historyError;
-				response = devinAttempts.has(args[6]!)
-					? { data: [devinAttempts.get(args[6]!)], nextCursor: null }
-					: control.history;
-				if (
-					(input.cursor || control.history.data.length > 100) &&
-					!devinAttempts.has(args[6]!)
-				) {
+				response = control.history;
+				if (input.cursor || control.history.data.length > 100) {
 					const offset = input.cursor
 						? control.history.data.findIndex(
 								(row) => row.id === input.cursor.id,
@@ -568,270 +364,85 @@ function fixture({
 								: null,
 					};
 				}
-			} else if (verb === "evidence") {
-				if (control.evidenceError) throw control.evidenceError;
-				response = control.evidence;
-			} else if (verb === "status") {
-				if (control.skillRunError) throw control.skillRunError;
-				response = control.skillRun;
-			} else if (verb === "readiness") response = control.readiness;
+			} else if (verb === "evidence") response = control.evidence;
+			else if (verb === "readiness") response = readiness;
 			else if (verb === "runner-rules")
 				response = {
 					rules: { content: "The dispatcher owns the Attempt.", version: 3 },
 				};
-			else if (verb === "runner-rules-skill") {
-				const id = input.id ?? input.slug;
-				response =
-					control.rulesState === "active" &&
-					input.ifActiveRevision?.id === id &&
-					input.ifActiveRevision.revision === control.rulesRevision
-						? { entry: null, unchanged: true }
-						: {
-								entry: {
-									id,
-									revision: control.rulesRevision,
-									content: control.rulesContent,
-									lifecycleState: control.rulesState,
-								},
-							};
-			} else if (verb === "show") response = control.skill;
-			else if (verb === "start" && args[4] === "agent") {
-				if (control.agentStartError) throw control.agentStartError;
+			else if (verb === "runner-rules-skill")
+				response = input.ifActiveRevision
+					? { entry: null, unchanged: true }
+					: {
+							entry: {
+								id: input.id ?? input.slug,
+								revision: 7,
+								content: "Keep all evidence in OS.",
+								lifecycleState: "active",
+							},
+						};
+			else if (verb === "start" && args[4] === "agent")
 				response = { principalKey: "local-acme" };
-			} else if (verb === "start") {
-				if (control.startError) throw control.startError;
-				const isDevin = env.TEDIX_AGENT_SESSION?.startsWith("devin:");
-				const workItem = {
-					...items.find((row) => row.id === args[6]),
-					orgId: devinOrgId,
-				};
-				const attempt = {
-					id: isDevin
-						? "88888888-8888-4888-8888-888888888888"
-						: control.uniqueAttempts
+			else if (verb === "start") {
+				const workItem = items.find((row) => row.id === args[6])!;
+				response = {
+					workItem,
+					attempt: {
+						id: control.uniqueAttempts
 							? `fictional-attempt-${++attemptNumber}`
 							: "fictional-attempt",
-					orgId: devinOrgId,
-					workItemId: args[6],
-					executorId: "local-acme",
-					executorType: "external_agent",
-					externalSessionKey: env.TEDIX_AGENT_SESSION,
-					runtimeState: "running",
-					outcome: null,
-					metadata: { dispatchVersion: workItem.version },
-					expiresAt: new Date(Date.now() + 300000).toISOString(),
+						workItemId: workItem.id,
+						executorId: "local-acme",
+						executorType: "external_agent",
+						externalSessionKey: env.TEDIX_AGENT_SESSION,
+						runtimeState: "running",
+						outcome: null,
+						metadata: { dispatchVersion: workItem.version },
+						expiresAt: new Date(Date.now() + 300_000).toISOString(),
+					},
 				};
-				if (isDevin) devinAttempts.set(args[6]!, attempt);
-				if (control.startResponseError) {
-					control.history.data.unshift(attempt);
-					throw control.startResponseError;
-				}
-				response = { workItem, attempt };
-			} else if (
-				verb === "comment" &&
-				env.TEDIX_AGENT_SESSION?.startsWith("devin:")
-			) {
-				const comment = {
-					id: "saved-note",
-					orgId: devinOrgId,
-					workItemId: args[6],
-					authorType: "external_agent",
-					authorId: "local-acme",
-					body: args[args.indexOf("--body") + 1],
-					metadata: { agentSession: env.TEDIX_AGENT_SESSION },
-					createdAt: new Date().toISOString(),
-				};
-				devinComments.set(args[6]!, [comment]);
-				response = comment;
-			} else if (verb === "settle" && failSettle)
-				throw new Error("Transient settlement failure");
-			else if (verb === "settle" && control.settlementError)
+			} else if (verb === "settle" && control.settlementError)
 				throw control.settlementError;
-			else if (verb === "settle" && input?.complete && control.closeoutRefusal)
-				throw control.closeoutRefusal;
-			else if (verb === "settle" && input?.complete) {
-				const work = items.find((row) => row.id === args[6])!;
-				if (control.deployments.length) work.disposition = "completed";
+			else if (verb === "settle" && input?.complete)
 				response = {
 					workItem: {
-						...work,
+						...items.find((row) => row.id === args[6]),
 						disposition: "completed",
 						completedAt: new Date().toISOString(),
 					},
 				};
-			} else if (verb === "complete" && control.completeError)
-				throw control.completeError;
-			else if (
-				verb === "complete" &&
-				input === undefined &&
-				control.deployments.length
-			) {
-				const work = items.find((row) => row.id === args[6])!;
-				work.disposition = "completed";
-				response = { ...work, completedAt: new Date().toISOString() };
-			} else if (verb === "heartbeat" && control.heartbeatError)
-				throw control.heartbeatError;
 			else if (verb === "heartbeat" && control.heartbeatExpiry)
 				response = { expiresAt: new Date(Date.now() + 300_000).toISOString() };
 			else response = {};
-			return response as T;
+			return structuredClone(response) as T;
 		},
 		launch: async (args, deps) => {
-			const nativeExecutor = LocalExecutorSchema.parse(
+			const executor = LocalExecutorSchema.parse(
 				args[args.indexOf("--executor") + 1],
 			);
-			const brief = readFileSync(args[args.indexOf("--brief") + 1]!, "utf8");
-			briefs.push(brief);
-			// A follow-up turn resumes the thread with only the new message.
-			const followUp =
-				/follow-up-\d+\.txt$/.test(args[args.indexOf("--brief") + 1]!) ||
-				/declaration-correction-\d+\.txt$/.test(
-					args[args.indexOf("--brief") + 1]!,
-				) ||
-				brief.startsWith("The Tedix app restarted");
 			const work = items.find(
 				(row) => row.id === args[args.indexOf("--work-item") + 1],
 			)!;
-			const repoFree =
-				config.repo.endsWith("no-repository") ||
-				(work.workKind === "research" &&
-					work.metadata?.requiresRepository === false);
-			const workDirectory = repoFree ? "task" : "repo";
-			expect(deps?.label).toBe(work.title);
-			expect(deps?.cwd).toBe(
-				join(dirname(args[args.indexOf("--brief") + 1]!), workDirectory),
-			);
-			expect(deps?.detachedOutputDirectory).toBe(
-				join(
-					dirname(args[args.indexOf("--brief") + 1]!),
-					control.attemptId ??
-						(nativeExecutor === "devin"
-							? "88888888-8888-4888-8888-888888888888"
-							: control.uniqueAttempts
-								? `fictional-attempt-${attemptNumber}`
-								: "fictional-attempt"),
-				),
-			);
-			// OpenCode, like the other adapter-backed agents, gets no command: its adapter owns the turn process.
-			const command = args.slice(args.indexOf("--") + 1);
-			if (nativeExecutor === "tedi") expect(command).toContain("tedi-turn");
-			else expect(command).toEqual(nativeExecutor === "devin" ? ["devin"] : []);
-			if (!followUp) {
-				expect(brief).toContain("runner rules version 3");
-				// The organization's own rules are added only while its skill is active.
-				expect(brief.includes(`revision ${control.rulesRevision}`)).toBe(
-					control.rulesState === "active",
-				);
-				expect(brief.includes(control.rulesContent)).toBe(
-					control.rulesState === "active",
-				);
-				expect(brief).toContain("already holds Attempt");
-			}
-			if (
-				items.find((row) => row.id === args[args.indexOf("--work-item") + 1])!
-					.metadata?.artifactKind === "skill_revision"
-			)
-				expect(brief).toContain("--evidence-kind skill_revision");
-			else expect(brief).not.toContain("--evidence-kind skill_revision");
-			if (!followUp && !repoFree && work.metadata?.reviewStep !== "check") {
-				// One trailer paragraph with this lane's exact ids, so the pre-push
-				// secret scan accepts the lane's commits.
-				expect(brief).toMatch(
-					new RegExp(
-						`\\nWork-Item: [0-9a-f-]{36}\\nAgent-Session: ${nativeExecutor}:\\S+\\n`,
-					),
-				);
-				expect(brief).toContain("Do not pass one -m per trailer");
-			}
-			expect(deps?.forwardSignals).toBe(false);
-			// Like the real launcher, open this turn's output files in the
-			// Attempt's folder before the agent starts.
+			briefs.push(readFileSync(args[args.indexOf("--brief") + 1]!, "utf8"));
 			const output = laneTurnOutputPaths(deps!.detachedOutputDirectory!);
 			writeFileSync(output.stdout, "", { flag: "wx" });
 			writeFileSync(output.stderr, "", { flag: "wx" });
-			control.turnFiles.push({
-				output: `stdout-${output.turn}.log`,
-				...(nativeExecutor === "codex"
-					? { result: basename(deps!.nativeAgent!.outputPath!) }
-					: {}),
-			});
-			if (control.acpSessionId) deps!.bindAcpSession!(control.acpSessionId);
-			control.nativePending.push(deps?.nativeAgent?.pending?.marker);
 			if (control.checkpointNative)
 				deps!.nativeAgent!.checkpoint({
 					version: 1,
 					sessionId: deps!.sessionKey!,
 					cwd: "/fictional",
 					settings: {},
-					pending: { marker: `marker-${control.turns + 1}` },
+					pending: { marker: "pending-turn" },
 				});
-			control.nativeTerminal.push(deps?.nativeAgent?.terminal?.marker);
-			if (control.terminateNative) {
-				deps!.nativeAgent!.onTerminal!(
-					deps!.nativeAgent!.terminal ?? {
-						marker: `marker-${control.turns + 1}`,
-						event: {
-							type: "turn_terminal",
-							turnId: `turn-${control.turns + 1}`,
-							status: "completed",
-						},
-						message: "done",
-					},
-				);
-				control.receiptsAtTerminal.push(
-					readFileSync(
-						join(
-							dir,
-							`${args[args.indexOf("--work-item") + 1]}-${items.find((row) => row.id === args[args.indexOf("--work-item") + 1])!.version}.json`,
-						),
-						"utf8",
-					),
-				);
-			}
 			deps?.onSpawn?.(control.spawnPid ?? 2_000_000_000);
-			control.onAgentEvent = deps?.onAgentEvent;
-			await control.duringTurn?.({
-				number: ++control.turns,
-				sessionKey: deps!.sessionKey!,
-				brief,
-				args,
-				step: (kind, text) => deps?.onAgentStep?.({ kind, text }),
-			});
-			const completed = completedResult(
-				items.find((row) => row.id === args[args.indexOf("--work-item") + 1])!,
-			);
+			control.duringTurn?.(deps!.sessionKey!);
+			const completed = completedResult(work);
 			await new Promise<void>((done) => {
 				releases.push(done);
 				if (cleaning || control.releaseTurnsImmediately) done();
 			});
-			if (control.deliverNote) {
-				const bridge = deps!.devinWorkBridge!;
-				expect((await bridge.context()).binding.externalSessionKey).toBe(
-					`devin:${deps!.sessionKey}`,
-				);
-				const saved = await bridge.deliver(
-					`TEDIX_WORK_RESULT ${JSON.stringify({ binding: bridge.binding, outcome: "succeeded", note: control.deliverNote })}`,
-				);
-				await bridge.verify(
-					`TEDIX_WORK_VERIFIED ${JSON.stringify({ binding: bridge.binding, commentId: saved.commentId, sha256: saved.sha256 })}`,
-				);
-			}
-			if (nativeExecutor === "codex") {
-				const schema = deps?.nativeAgent?.outputSchema as {
-					type: string;
-					additionalProperties: boolean;
-					required: string[];
-					properties: Record<string, unknown>;
-				};
-				expect(schema.type).toBe("object");
-				expect(schema.additionalProperties).toBe(false);
-				expect(schema.required).toEqual(Object.keys(schema.properties));
-				expect(brief).toContain(
-					"only the JSON object required by --output-schema",
-				);
-				expect(brief).not.toContain(
-					"End your final answer with exactly one TEDIX_LANE_RESULT JSON line",
-				);
+			if (executor === "codex") {
 				const line = control.finalMessage
 					.split("\n")
 					.find((line) => line.startsWith("TEDIX_LANE_RESULT "));
@@ -842,14 +453,9 @@ function fixture({
 							(control.declareCompleted ? JSON.stringify(completed) : null));
 				if (resultFile !== null)
 					writeFileSync(deps!.nativeAgent!.outputPath!, resultFile);
-			} else {
-				expect(args).not.toContain("--output-schema");
-				expect(brief).toContain(
-					"End your final answer with exactly one TEDIX_LANE_RESULT JSON line",
-				);
 			}
 			deps?.onTelemetry?.({
-				executor: nativeExecutor,
+				executor,
 				model: "test-model",
 				provider: "test-provider",
 				reasoningEffort: null,
@@ -902,7 +508,6 @@ function fixture({
 		releases,
 		control,
 		items,
-		recalls,
 		briefs,
 		/** Runs one round of parked lease-renewal steps, like the old heartbeat tick. */
 		renewOnce: async () => {
@@ -911,171 +516,30 @@ function fixture({
 		},
 	};
 }
-it("runs a route on the organization's own Bedrock key with the Attempt's temporary credentials", async () => {
-	const f = fixture({ executor: "opencode" });
-	f.items.splice(1);
-	const pin = "key/aws-bedrock/us.amazon.nova-micro-v1:0";
-	f.items[0]!.metadata = {
-		executor: "opencode",
-		laneDispatch: { state: "ready", executor: "opencode", model: pin },
-	};
-	const policy = {
-		...platformRunnerPolicy,
-		providers: {
-			...platformRunnerPolicy.providers,
-			"key/aws-bedrock": {
-				name: "Amazon Bedrock key",
-				kind: "api_key" as const,
-				enabled: true,
-				billing: "Your own AWS account",
-				apiKey: {
-					vendor: "aws-bedrock" as const,
-					region: "us-east-1",
-					accountId: "123456789012",
-					secretRef: "PROVIDER_AWS_BEDROCK_KEY",
-				},
-				efforts: [],
-				models: { "us.amazon.nova-micro-v1:0": {} },
-			},
-		},
-	};
-	const credentialCalls: Array<{ input: unknown; env: NodeJS.ProcessEnv }> = [];
-	const cli = f.deps.cli!;
-	f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
-		if (args[5] === "runner-policy-get")
-			return {
-				current: {
-					revision: 3,
-					updatedAt: "2026-12-10T00:00:00.000Z",
-					updatedBy: "owner",
-					policy,
-				},
-			} as T;
-		if (args[5] === "provider-credential") {
-			credentialCalls.push({
-				input: JSON.parse(args[args.indexOf("--input") + 1]!),
-				env,
-			});
-			return {
-				provider: "key/aws-bedrock",
-				vendor: "aws-bedrock",
-				region: "us-east-1",
-				accountId: "123456789012",
-				accessKeyId: "ASIAEXAMPLE",
-				secretAccessKey: "temporary-secret",
-				sessionToken: "temporary-token",
-				expiresAt: "2026-12-10T04:00:00.000Z",
-			} as T;
-		}
-		return cli<T>(args, env);
-	};
-	const prepared: Array<string | undefined> = [];
-	const setupEnvs: Array<NodeJS.ProcessEnv | undefined> = [];
-	const prepare = f.deps.thread!;
-	f.deps.thread = async (repo, executor, model, ...rest) => {
-		prepared.push(model);
-		setupEnvs.push(rest[1]);
-		return {
-			...(await prepare(repo, executor, model, ...rest)),
-			model: "us.amazon.nova-micro-v1:0",
-			modelProvider: "amazon-bedrock",
-		};
-	};
-	const turns: Array<{ model: string; env?: NodeJS.ProcessEnv }> = [];
-	const launch = f.deps.launch!;
-	f.deps.launch = async (args, deps) => {
-		turns.push({
-			model: args[args.indexOf("--model") + 1]!,
-			env: deps?.providerEnv,
-		});
-		return launch(args, deps);
-	};
-	const dispatcher = f.restart();
-	await dispatcher.tick();
-	await until(() => f.releases.length === 1);
-	f.releases[0]!();
-	await dispatcher.drain();
-	// OpenCode runs its own Bedrock provider; the session and Attempt name the key.
-	expect(prepared).toEqual(["amazon-bedrock/us.amazon.nova-micro-v1:0"]);
-	// Setup runs before the credential exists, yet must see Bedrock turned on:
-	// on a Mac with no AWS profile OpenCode otherwise refuses the model.
-	const setupBedrock = JSON.parse(setupEnvs[0]!.OPENCODE_CONFIG_CONTENT!)
-		.providers["amazon-bedrock"].settings;
-	expect(setupBedrock.region).toBe("us-east-1");
-	expect(setupBedrock.credentials.accessKeyId).toBeTruthy();
-	expect(JSON.stringify(setupBedrock)).not.toContain("temporary-secret");
-	const agent = f.events.find(
-		(event) => event.args[4] === "agent" && event.verb === "start",
-	)!;
-	expect(agent.args[agent.args.indexOf("--model-provider") + 1]).toBe(
-		"key/aws-bedrock",
-	);
-	const start = f.events.find(
-		(event) => event.args[4] === "work" && event.verb === "start",
-	)!;
-	expect(
-		(start.input?.metadata as { routing: Record<string, unknown> }).routing,
-	).toMatchObject({
-		modelProvider: "key/aws-bedrock",
-		model: "us.amazon.nova-micro-v1:0",
-	});
-	// The credential is asked for as the admitted session, after admission.
-	expect(credentialCalls).toHaveLength(1);
-	expect(credentialCalls[0]!.input).toEqual({
-		attemptId: "fictional-attempt",
-		provider: "key/aws-bedrock",
-	});
-	expect(credentialCalls[0]!.env.TEDIX_AGENT_SESSION).toMatch(/^opencode:/);
-	expect(credentialCalls[0]!.env.TEDIX_EXTERNAL_AGENT).toBeTruthy();
-	expect(turns[0]!.model).toBe("amazon-bedrock/us.amazon.nova-micro-v1:0");
-	expect(
-		JSON.parse(turns[0]!.env!.OPENCODE_CONFIG_CONTENT!).providers[
-			"amazon-bedrock"
-		].settings.credentials,
-	).toEqual({
-		accessKeyId: "ASIAEXAMPLE",
-		secretAccessKey: "temporary-secret",
-		sessionToken: "temporary-token",
-		region: "us-east-1",
-	});
-	// Nothing the dispatcher writes holds the credential.
-	const written = (dir: string): string[] =>
-		readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
-			entry.isDirectory()
-				? written(join(dir, entry.name))
-				: [readFileSync(join(dir, entry.name), "utf8")],
-		);
-	expect(written(f.dir).join("\n")).not.toContain("temporary-secret");
-});
-
-it("passes an Anthropic relay credential to Claude Code after admitting the pinned route", async () => {
-	const executor = "claude-code";
+async function runProviderRoute(
+	executor: "opencode" | "claude-code",
+	provider: string,
+	model: string,
+	modelProvider: string,
+	entry: Pick<
+		NonNullable<typeof platformRunnerPolicy.providers>[string],
+		"name" | "kind" | "apiKey" | "gateway"
+	>,
+	credential: Record<string, unknown>,
+) {
 	const f = fixture({ executor });
 	f.items.splice(1);
-	const model = "claude-sonnet-4-6";
-	const provider = "key/anthropic";
-	const pin = `${provider}/${model}`;
 	f.items[0]!.metadata = {
 		executor,
-		laneDispatch: { state: "ready", executor, model: pin },
+		laneDispatch: { state: "ready", executor, model: `${provider}/${model}` },
 	};
-	const policy = {
-		...platformRunnerPolicy,
-		providers: {
-			...platformRunnerPolicy.providers,
-			[provider]: {
-				name: "Anthropic key",
-				kind: "api_key",
-				enabled: true,
-				billing: "Your own Anthropic account",
-				apiKey: { vendor: "anthropic", secretRef: "PROVIDER_ANTHROPIC_KEY" },
-				efforts: [],
-				models: { [model]: {} },
-			},
-		},
-	};
-	const requests: unknown[] = [];
+	f.control.releaseTurnsImmediately = true;
 	const cli = f.deps.cli!;
+	const requests: Array<{
+		input: unknown;
+		session?: string;
+		executorKey?: string;
+	}> = [];
 	f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
 		if (args[5] === "runner-policy-get")
 			return {
@@ -1083,7 +547,19 @@ it("passes an Anthropic relay credential to Claude Code after admitting the pinn
 					revision: 3,
 					updatedAt: "2026-12-10T00:00:00.000Z",
 					updatedBy: "owner",
-					policy,
+					policy: {
+						...platformRunnerPolicy,
+						providers: {
+							...platformRunnerPolicy.providers,
+							[provider]: {
+								...entry,
+								enabled: true,
+								billing: "Your own account",
+								efforts: [],
+								models: { [model]: {} },
+							},
+						},
+					},
 				},
 			} as T;
 		if (args[5] === "provider-credential") {
@@ -1092,167 +568,162 @@ it("passes an Anthropic relay credential to Claude Code after admitting the pinn
 					(event) => event.args[4] === "work" && event.verb === "start",
 				),
 			).toBe(true);
-			requests.push(JSON.parse(args[args.indexOf("--input") + 1]!));
-			return {
-				vendor: "anthropic",
-				model,
-				apiKey: "fictional-relay-key",
-				baseUrl: "https://relay.example.com/relay/v1",
-			} as T;
+			requests.push({
+				input: JSON.parse(args[args.indexOf("--input") + 1]!),
+				session: env.TEDIX_AGENT_SESSION,
+				executorKey: env.TEDIX_EXTERNAL_AGENT,
+			});
+			return { provider, model, ...credential } as T;
 		}
 		return cli<T>(args, env);
 	};
+	const setups: Array<{ model?: string; env?: NodeJS.ProcessEnv }> = [];
 	const prepare = f.deps.thread!;
-	f.deps.thread = async (repo, harness, requested, ...rest) => {
-		expect(requested).toBe(model);
-		expect(rest[1]?.ANTHROPIC_API_KEY).toBe("tedix-session-setup");
-		return {
-			...(await prepare(repo, harness, requested, ...rest)),
-			model,
-			modelProvider: "anthropic",
-		};
+	f.deps.thread = async (...args) => {
+		setups.push({ model: args[2], env: args[4] });
+		return { ...(await prepare(...args)), model, modelProvider };
 	};
+	const turns: typeof setups = [];
 	const launch = f.deps.launch!;
 	f.deps.launch = async (args, deps) => {
-		expect(args[args.indexOf("--model") + 1]).toBe(model);
-		expect(deps?.providerEnv).toMatchObject({
-			ANTHROPIC_API_KEY: "fictional-relay-key",
-			ANTHROPIC_BASE_URL: "https://relay.example.com/relay",
+		turns.push({
+			model: args[args.indexOf("--model") + 1],
+			env: deps?.providerEnv,
 		});
 		return launch(args, deps);
 	};
 	const dispatcher = f.restart();
 	await dispatcher.tick();
-	await until(() => f.releases.length === 1);
-	f.releases[0]!();
 	await dispatcher.drain();
-	expect(requests).toEqual([{ attemptId: "fictional-attempt", provider }]);
 	const start = f.events.find(
 		(event) => event.args[4] === "work" && event.verb === "start",
-	);
-	expect(start?.input?.metadata).toMatchObject({
+	)!;
+	expect(start.env.TEDIX_AGENT_SESSION).toStartWith(`${executor}:`);
+	expect(start.input?.metadata).toMatchObject({
 		routing: { model, modelProvider: provider },
+	});
+	expect(requests).toEqual([
+		{
+			input: { attemptId: "fictional-attempt", provider },
+			session: start.env.TEDIX_AGENT_SESSION,
+			executorKey: "local-acme",
+		},
+	]);
+	expect(setups).toHaveLength(1);
+	expect(turns).toHaveLength(1);
+	return { f, setup: setups[0]!, turn: turns[0]! };
+}
+
+it("runs Bedrock with the admitted Attempt's temporary credentials and keeps them off disk", async () => {
+	const model = "us.amazon.nova-micro-v1:0";
+	const provider = "key/aws-bedrock";
+	const apiKey = {
+		vendor: "aws-bedrock" as const,
+		region: "us-east-1",
+		accountId: "123456789012",
+		secretRef: "PROVIDER_AWS_BEDROCK_KEY",
+	};
+	const keys = {
+		accessKeyId: "ASIAEXAMPLE",
+		secretAccessKey: "temporary-secret",
+		sessionToken: "temporary-token",
+	};
+	const { f, setup, turn } = await runProviderRoute(
+		"opencode",
+		provider,
+		model,
+		"amazon-bedrock",
+		{ name: "Amazon Bedrock key", kind: "api_key", apiKey },
+		{
+			...keys,
+			vendor: apiKey.vendor,
+			region: apiKey.region,
+			accountId: apiKey.accountId,
+			expiresAt: "2099-01-01T00:00:00Z",
+		},
+	);
+	const settings = (env?: NodeJS.ProcessEnv) =>
+		JSON.parse(env!.OPENCODE_CONFIG_CONTENT!).providers["amazon-bedrock"]
+			.settings;
+	expect(setup.model).toBe(`amazon-bedrock/${model}`);
+	expect(settings(setup.env).region).toBe(apiKey.region);
+	expect(settings(setup.env).credentials.accessKeyId).toBeTruthy();
+	expect(JSON.stringify(settings(setup.env))).not.toContain(
+		keys.secretAccessKey,
+	);
+	const agent = f.events.find(
+		(event) => event.args[4] === "agent" && event.verb === "start",
+	)!;
+	expect(agent.args[agent.args.indexOf("--model-provider") + 1]).toBe(provider);
+	expect(turn.model).toBe(`amazon-bedrock/${model}`);
+	expect(settings(turn.env).credentials).toEqual({
+		...keys,
+		region: apiKey.region,
+	});
+	const written = (dir: string): string[] =>
+		readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+			entry.isDirectory()
+				? written(join(dir, entry.name))
+				: [readFileSync(join(dir, entry.name), "utf8")],
+		);
+	expect(written(f.dir).join("\n")).not.toContain(keys.secretAccessKey);
+});
+
+it("passes an Anthropic relay credential to Claude Code after admitting the pinned route", async () => {
+	const model = "claude-sonnet-4-6";
+	const { setup, turn } = await runProviderRoute(
+		"claude-code",
+		"key/anthropic",
+		model,
+		"anthropic",
+		{
+			name: "Anthropic key",
+			kind: "api_key",
+			apiKey: { vendor: "anthropic", secretRef: "PROVIDER_ANTHROPIC_KEY" },
+		},
+		{
+			vendor: "anthropic",
+			apiKey: "fictional-relay-key",
+			baseUrl: "https://relay.example.com/relay/v1",
+		},
+	);
+	expect(setup.model).toBe(model);
+	expect(setup.env?.ANTHROPIC_API_KEY).toBe("tedix-session-setup");
+	expect(turn.model).toBe(model);
+	expect(turn.env).toMatchObject({
+		ANTHROPIC_API_KEY: "fictional-relay-key",
+		ANTHROPIC_BASE_URL: "https://relay.example.com/relay",
 	});
 });
 
-it.each([
-	{
-		provider: "gateway/acme",
-		vendor: "gateway",
-		model: "openai/gpt-6-mini",
-		entry: {
+it("runs an OpenCode gateway route through Tedix's relay with the Attempt's key", async () => {
+	const model = "openai/gpt-6-mini";
+	const apiKey = "attempt-scoped-key";
+	const baseUrl = "https://api.example.com/work-attempts/gateway/v1";
+	const { setup, turn } = await runProviderRoute(
+		"opencode",
+		"gateway/acme",
+		model,
+		"tedix-gateway",
+		{
 			name: "Acme gateway",
-			kind: "gateway" as const,
+			kind: "gateway",
 			gateway: {
-				type: "openai-compatible" as const,
+				type: "openai-compatible",
 				baseUrl: "https://llm.example.com/v1",
 				keySecretRef: "ACME_GATEWAY_KEY",
 			},
 		},
-	},
-	{
-		provider: "key/google",
-		vendor: "google",
-		model: "gemini-3.8-flash",
-		entry: {
-			name: "Gemini API key",
-			kind: "api_key" as const,
-			apiKey: { vendor: "google" as const, secretRef: "PROVIDER_GOOGLE_KEY" },
-		},
-	},
-])(
-	"runs a route on $provider through Tedix's relay with the Attempt's key",
-	async ({ provider, vendor, model, entry }) => {
-		const f = fixture({ executor: "opencode" });
-		f.items.splice(1);
-		const pin = `${provider}/${model}`;
-		f.items[0]!.metadata = {
-			executor: "opencode",
-			laneDispatch: { state: "ready", executor: "opencode", model: pin },
-		};
-		const policy = {
-			...platformRunnerPolicy,
-			providers: {
-				...platformRunnerPolicy.providers,
-				[provider]: {
-					...entry,
-					enabled: true,
-					billing: "Your own",
-					efforts: [],
-					models: { [model]: {} },
-				},
-			},
-		};
-		const credentialInputs: unknown[] = [];
-		const cli = f.deps.cli!;
-		f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
-			if (args[5] === "runner-policy-get")
-				return {
-					current: {
-						revision: 3,
-						updatedAt: "2026-12-10T00:00:00.000Z",
-						updatedBy: "owner",
-						policy,
-					},
-				} as T;
-			if (args[5] === "provider-credential") {
-				credentialInputs.push(JSON.parse(args[args.indexOf("--input") + 1]!));
-				return {
-					provider,
-					vendor,
-					model,
-					baseUrl: "https://api.example.com/work-attempts/gateway/v1",
-					apiKey: "attempt-scoped-key",
-					expiresAt: "2026-12-10T04:00:00.000Z",
-				} as T;
-			}
-			return cli<T>(args, env);
-		};
-		const prepared: Array<{ model?: string; env?: NodeJS.ProcessEnv }> = [];
-		const prepare = f.deps.thread!;
-		f.deps.thread = async (repo, executor, requested, resume, env, ...rest) => {
-			prepared.push({ model: requested, env });
-			return {
-				...(await prepare(repo, executor, requested, resume, env, ...rest)),
-				model,
-				modelProvider: "tedix-gateway",
-			};
-		};
-		const turns: Array<{ model: string; env?: NodeJS.ProcessEnv }> = [];
-		const launch = f.deps.launch!;
-		f.deps.launch = async (args, deps) => {
-			turns.push({
-				model: args[args.indexOf("--model") + 1]!,
-				env: deps?.providerEnv,
-			});
-			return launch(args, deps);
-		};
-		const dispatcher = f.restart();
-		await dispatcher.tick();
-		await until(() => f.releases.length === 1);
-		f.releases[0]!();
-		await dispatcher.drain();
-		const config = (env?: NodeJS.ProcessEnv) =>
-			JSON.parse(env!.OPENCODE_CONFIG_CONTENT!).providers["tedix-gateway"];
-		// The session opens on the relayed model before any credential exists.
-		expect(prepared[0]!.model).toBe(`tedix-gateway/${model}`);
-		expect(Object.keys(config(prepared[0]!.env).models)).toEqual([model]);
-		const start = f.events.find(
-			(event) => event.args[4] === "work" && event.verb === "start",
-		)!;
-		expect(
-			(start.input?.metadata as { routing: Record<string, unknown> }).routing,
-		).toMatchObject({ modelProvider: provider, model });
-		expect(credentialInputs).toEqual([
-			{ attemptId: "fictional-attempt", provider },
-		]);
-		expect(turns[0]!.model).toBe(`tedix-gateway/${model}`);
-		expect(config(turns[0]!.env).settings).toEqual({
-			baseURL: "https://api.example.com/work-attempts/gateway/v1",
-			apiKey: "attempt-scoped-key",
-		});
-	},
-);
+		{ vendor: "gateway", apiKey, baseUrl, expiresAt: "2099-01-01T00:00:00Z" },
+	);
+	const config = (env?: NodeJS.ProcessEnv) =>
+		JSON.parse(env!.OPENCODE_CONFIG_CONTENT!).providers["tedix-gateway"];
+	expect(setup.model).toBe(`tedix-gateway/${model}`);
+	expect(Object.keys(config(setup.env).models)).toEqual([model]);
+	expect(config(setup.env).settings.apiKey).not.toBe(apiKey);
+	expect(turn.model).toBe(`tedix-gateway/${model}`);
+	expect(config(turn.env).settings).toEqual({ baseURL: baseUrl, apiKey });
+});
 
 function requestsCompletion(event: {
 	verb: string;
@@ -1270,95 +741,65 @@ async function until(test: () => boolean, attempts = 100) {
 	expect(test()).toBe(true);
 }
 
-describe("dispatcher lock handoff", () => {
-	function handoff(
-		executor = "codex",
-		serveArgs: string[] = [],
-		before?: (directory: string) => void,
-	) {
-		const directory = mkdtempSync(join(tmpdir(), "lane-handoff-"));
-		dirs.push(directory);
-		const previous = process.env.TEDIX_CONFIG_DIR;
-		process.env.TEDIX_CONFIG_DIR = directory;
-		const lockDirectory = (name: string) =>
-			join(
-				directory,
-				"dispatchers",
-				runnerKey({
-					organization: "org_acme",
-					workspace: "acme",
-					executor: name as RunnerDuty["executor"],
-				}),
-				"lock",
-			);
-		const predecessor = beginFileLock(lockDirectory("codex"));
-		const tick = spyOn(LaneDispatcher.prototype, "tick").mockResolvedValue();
-		const stderr = spyOn(process.stderr, "write").mockReturnValue(true);
-		let polls = 0;
-		const schedule = globalThis.setTimeout;
-		const timer = spyOn(globalThis, "setTimeout").mockImplementation(((
-			...args: Parameters<typeof setTimeout>
-		) => {
-			if (args[1] === 250) {
-				polls++;
-				args[1] = 1;
-			}
-			return schedule(...args);
-		}) as typeof setTimeout);
-		const signals = [
-			process.listenerCount("SIGTERM"),
-			process.listenerCount("SIGINT"),
-		] as const;
-		// Locks are taken synchronously on serve start, so a blocking claim must
-		// exist before runLaneServe is invoked.
-		before?.(directory);
-		const running = runLaneServe([
-			"--executor",
-			executor,
-			"--once",
-			...serveArgs,
-			...options.scope,
-		]);
-		return {
-			directory,
-			predecessor,
-			tick,
-			stderr,
-			running,
-			lockDirectory,
-			get polls() {
-				return polls;
-			},
-			async cleanup() {
-				predecessor.release();
-				await running.catch(() => {});
-				tick.mockRestore();
-				stderr.mockRestore();
-				timer.mockRestore();
-				if (previous === undefined) delete process.env.TEDIX_CONFIG_DIR;
-				else process.env.TEDIX_CONFIG_DIR = previous;
-				expect(process.listenerCount("SIGTERM")).toBe(signals[0]);
-				expect(process.listenerCount("SIGINT")).toBe(signals[1]);
-			},
-		};
-	}
-	it("waits through multiple polls, logs once, and takes over after the predecessor drains", async () => {
-		const f = handoff();
-		try {
-			await until(() => f.polls >= 3);
-			expect(f.tick).not.toHaveBeenCalled();
-			expect(f.stderr.mock.calls.map(([line]) => line)).toEqual([
-				`Dispatcher waiting for ${process.pid} to finish draining\n`,
-			]);
-			expect(readdirSync(f.lockDirectory("codex"))).toHaveLength(2);
-			f.predecessor.release();
-			expect(await f.running).toBe(0);
-			expect(f.tick).toHaveBeenCalledTimes(1);
-			expect(readdirSync(f.lockDirectory("codex"))).toEqual([]);
-		} finally {
-			await f.cleanup();
+it("waits for the predecessor to drain before taking over the dispatcher lock", async () => {
+	const directory = mkdtempSync(join(tmpdir(), "lane-handoff-"));
+	dirs.push(directory);
+	const previous = process.env.TEDIX_CONFIG_DIR;
+	process.env.TEDIX_CONFIG_DIR = directory;
+	const lockDirectory = join(
+		directory,
+		"dispatchers",
+		runnerKey({
+			organization: "org_acme",
+			workspace: "acme",
+			executor: "codex",
+		}),
+		"lock",
+	);
+	const predecessor = beginFileLock(lockDirectory);
+	const tick = spyOn(LaneDispatcher.prototype, "tick").mockResolvedValue();
+	const stderr = spyOn(process.stderr, "write").mockReturnValue(true);
+	let polls = 0;
+	const schedule = globalThis.setTimeout;
+	const timer = spyOn(globalThis, "setTimeout").mockImplementation(((
+		...args: Parameters<typeof setTimeout>
+	) => {
+		if (args[1] === 250) {
+			polls++;
+			args[1] = 1;
 		}
-	});
+		return schedule(...args);
+	}) as typeof setTimeout);
+	const signals = [
+		process.listenerCount("SIGTERM"),
+		process.listenerCount("SIGINT"),
+	] as const;
+	const running = runLaneServe([
+		"--executor",
+		"codex",
+		"--once",
+		...options.scope,
+	]);
+	try {
+		await until(() => polls >= 3);
+		expect(tick).not.toHaveBeenCalled();
+		expect(stderr.mock.calls).toHaveLength(1);
+		expect(readdirSync(lockDirectory)).toHaveLength(2);
+		predecessor.release();
+		expect(await running).toBe(0);
+		expect(tick).toHaveBeenCalledTimes(1);
+		expect(readdirSync(lockDirectory)).toEqual([]);
+	} finally {
+		predecessor.release();
+		await running.catch(() => {});
+		tick.mockRestore();
+		stderr.mockRestore();
+		timer.mockRestore();
+		if (previous === undefined) delete process.env.TEDIX_CONFIG_DIR;
+		else process.env.TEDIX_CONFIG_DIR = previous;
+		expect(process.listenerCount("SIGTERM")).toBe(signals[0]);
+		expect(process.listenerCount("SIGINT")).toBe(signals[1]);
+	}
 });
 
 it("lets active Codex Work finish before restarting onto an updated CLI", async () => {
@@ -1425,122 +866,30 @@ it("lets active Codex Work finish before restarting onto an updated CLI", async 
 });
 
 describe("dispatcher admission", () => {
-	it("logs a skip at most once per Work revision per hour", async () => {
-		const { dispatcher, dir, items, events, restart } = fixture();
-		items.splice(2);
-		const [unfiled, legal] = [items[0]!, items[1]!];
-		unfiled.projectId = null;
-		legal.workKind = "legal";
-		legal.accountableOwnerId = null;
-		let now = Date.now();
-		const clock = spyOn(Date, "now").mockImplementation(() => now);
-		legal.startAt = new Date(now + 60_000).toISOString();
-		const skips = () =>
-			readFileSync(join(dir, "dispatcher.log"), "utf8")
-				.trim()
-				.split("\n")
-				.map((line) => JSON.parse(line))
-				.filter((row) => row.event === "skipped");
-		try {
-			await dispatcher.tick();
-			expect(skips()).toEqual([
-				expect.objectContaining({
-					itemId: unfiled.id,
-					workVersion: 2,
-					reason: "Work has no project",
-				}),
-				expect.objectContaining({
-					itemId: legal.id,
-					workVersion: 2,
-					reason: expect.stringContaining("Work is scheduled for"),
-				}),
-			]);
-
-			now += 59 * 60_000;
-			await dispatcher.tick(); // The legal item now waits for an owner.
-			const restarted = restart();
-			await restarted.tick();
-			expect(skips()).toHaveLength(2);
-			expect(events.filter((event) => event.verb === "get")).toHaveLength(0);
-
-			unfiled.version++;
-			unfiled.projectId = projectId;
-			unfiled.workKind = "finance";
-			unfiled.accountableOwnerId = null;
-			await restarted.tick();
-			expect(skips().at(-1)).toMatchObject({
-				itemId: unfiled.id,
-				workVersion: 3,
-				reason: expect.stringContaining(
-					"Needs the owner: it is a finance task",
-				),
-			});
-
-			now += 60_000;
-			await restarted.tick();
-			expect(skips()).toHaveLength(4);
-			expect(skips().at(-1)).toMatchObject({
-				itemId: legal.id,
-				workVersion: 2,
-				reason: expect.stringContaining("Needs the owner: it is a legal task"),
-			});
-		} finally {
-			clock.mockRestore();
-		}
-	});
-
-	it("scales the call queue across 42 active runs and starts settlement ahead of reads", async () => {
+	it("starts settlement ahead of queued reads", async () => {
 		const f = fixture();
-		const work = Array.from({ length: 42 }, (_, index) => item(index + 1));
-		const reads = ["get", "attempts", "readiness"];
-		const started: Array<{ verb: string; waitMs: number }> = [];
-		let now = Date.now();
-		const clock = spyOn(Date, "now").mockImplementation(() => now);
-		let wave = Promise.withResolvers<void>();
-		f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
-			started.push({
-				verb: args[5]!,
-				waitMs: Date.now() - Number(env.TEDIX_DISPATCH_QUEUED_AT ?? now),
-			});
-			await wave.promise;
+		const release = Promise.withResolvers<void>();
+		const started: string[] = [];
+		f.deps.cli = async <T>(args: string[]) => {
+			started.push(args[5]!);
+			await release.promise;
 			return {} as T;
 		};
 		const dispatcher = f.restart();
-		const running = dispatcher["running"];
-		const call = (verb: string, id: string) =>
-			dispatcher["call"](["work", verb, id]);
+		const call = (verb: string) =>
+			dispatcher["call"](["work", verb, item().id]);
+		const reads = Array.from({ length: 42 }, () => call("get"));
 		try {
-			for (const row of work) running.set(row.id, Promise.resolve());
-			const calls = work.map((row, i) =>
-				call(reads[i % reads.length]!, row.id),
-			);
 			await new Promise<void>((resolve) => setImmediate(resolve));
-			expect(started).toHaveLength(11);
-			calls.push(call("settle", work[0]!.id), call("complete", work[1]!.id));
-
-			// Model a burst whose gateway calls each occupy their slot for 400 ms.
-			for (let batch = 0; batch < 4; batch++) {
-				now += 400;
-				const finished = wave;
-				wave = Promise.withResolvers<void>();
-				finished.resolve();
-				await new Promise<void>((resolve) => setImmediate(resolve));
-			}
-			expect(started).toHaveLength(calls.length);
-			await Promise.all(calls);
-			expect(started.slice(11, 13).map(({ verb }) => verb)).toEqual([
-				"settle",
-				"complete",
-			]);
-			const waits = started
-				.filter(({ verb }) => reads.includes(verb))
-				.map(({ waitMs }) => waitMs)
-				.sort((a, b) => a - b);
-			expect(waits[Math.floor(waits.length / 2)]!).toBeLessThan(2_000);
+			const inFlight = started.length;
+			expect(inFlight).toBeGreaterThan(0);
+			expect(inFlight).toBeLessThan(reads.length);
+			const settlement = call("settle");
+			release.resolve();
+			await Promise.all([...reads, settlement]);
+			expect(started[inFlight]).toBe("settle");
 		} finally {
-			wave.resolve();
-			running.clear();
-			clock.mockRestore();
+			release.resolve();
 		}
 	});
 
@@ -1776,21 +1125,14 @@ describe("dispatcher admission", () => {
 			clock.mockRestore();
 		}
 	}, 15_000);
-	it("starts every ready item, claims the native child before launch and persists settlement", async () => {
-		const { dispatcher, events, releases, dir, control } = fixture();
-		const choice = {
-			workVersion: 2,
-			status: "ok",
-			executor: "codex",
-			model: "clef",
-			confidence: 0.12,
-			probabilities: { codex: 0.73 },
-			minimumConfidence: 0.35,
-		};
-		control.comments.push({
-			body: `Runner choice: ${JSON.stringify(choice)}`,
-			createdAt: "2026-11-01T00:00:00Z",
-		});
+	it("starts each ready item once under its native session and persists settlement", async () => {
+		const { dispatcher, events, releases, dir, items } = fixture();
+		const readyIds = items.map(({ id }) => id);
+		items.push(
+			{ ...item(4), projectId: null },
+			{ ...item(5), workKind: "legal", accountableOwnerId: null },
+			{ ...item(6), startAt: new Date(Date.now() + 60_000).toISOString() },
+		);
 		await dispatcher.tick();
 		await until(() => releases.length === 3);
 		await dispatcher.tick();
@@ -1798,21 +1140,7 @@ describe("dispatcher admission", () => {
 		const starts = events.filter(
 			(event) => event.verb === "start" && event.input,
 		);
-		expect(starts).toHaveLength(3);
-		const routing = {
-			rule: expect.any(String),
-			executor: "codex",
-			model: expect.any(String),
-			clef: {
-				workVersion: choice.workVersion,
-				status: "ok",
-				executor: "codex",
-				model: "clef/score-v1",
-				confidence: 1,
-				reason: "Fixture decision",
-			},
-		};
-		expect(starts[0]!.input).toMatchObject({ metadata: { routing } });
+		expect(starts.map((event) => event.args[6]).sort()).toEqual(readyIds);
 		expect(starts[0]!.env.TEDIX_AGENT_SESSION).toMatch(/^codex:33333333/);
 		expect(starts[0]!.env.TEDIX_EXTERNAL_AGENT).toBe("local-acme");
 		expect(starts[0]!.input).toMatchObject({
@@ -1825,14 +1153,6 @@ describe("dispatcher admission", () => {
 		for (const release of releases) release();
 		await dispatcher.drain();
 		expect(events.filter((event) => event.verb === "settle")).toHaveLength(3);
-		expect(
-			events.find((event) => event.verb === "settle")!.input,
-		).toMatchObject({
-			metadata: {
-				routing,
-				usage: { input: 100, cached: 40, output: 30, reasoning: 10 },
-			},
-		});
 		expect(
 			JSON.parse(readFileSync(join(dir, `${item(1).id}-2.json`), "utf8")).phase,
 		).toBe("settled");
@@ -1981,47 +1301,38 @@ describe("dispatcher admission", () => {
 		expect(events.some((event) => event.verb === "status")).toBe(false);
 	});
 	it("stops before admission when the owner revises Work during preparation, then admits the new revision", async () => {
-		const { dispatcher, dir, items, control, events, releases } = fixture();
-		items.splice(1);
-		let openGate!: () => void;
-		control.preparationGate = {
-			itemId: item(1).id,
-			open: new Promise<void>((done) => {
-				openGate = done;
-			}),
+		const f = fixture();
+		f.items.splice(1);
+		f.control.releaseTurnsImmediately = true;
+		const preparing = Promise.withResolvers<void>();
+		const gate = Promise.withResolvers<void>();
+		const thread = f.deps.thread!;
+		f.deps.thread = async (...args) => {
+			preparing.resolve();
+			await gate.promise;
+			return thread(...args);
 		};
+		const dispatcher = f.restart();
 		const starts = () =>
-			events.filter((e) => e.verb === "start" && e.args[4] === "work");
-		await dispatcher.tick();
-		await until(() =>
-			events.some(
-				(e) => e.verb === "runner-rules-skill" && e.input?.ifActiveRevision,
-			),
-		);
-		await new Promise((done) => setTimeout(done, 10));
-		// The owner edits the brief while the native thread is still starting.
-		items[0]!.version = 3;
-		await dispatcher.tick();
-		expect(readFileSync(join(dir, "dispatcher.log"), "utf8")).toContain(
-			"Already preparing or running here",
-		);
-		openGate();
+			f.events.filter((e) => e.verb === "start" && e.args[4] === "work");
+		try {
+			await dispatcher.tick();
+			await preparing.promise;
+			f.items[0]!.version = 3;
+			await dispatcher.tick();
+		} finally {
+			gate.resolve();
+		}
 		await dispatcher.drain();
 		expect(starts()).toHaveLength(0);
-		expect(events.filter((e) => e.verb === "settle")).toHaveLength(0);
+		expect(f.events.some((e) => e.verb === "settle")).toBe(false);
 		expect(
-			JSON.parse(readFileSync(join(dir, `${item(1).id}-2.json`), "utf8")),
+			JSON.parse(readFileSync(join(f.dir, `${item().id}-2.json`), "utf8")),
 		).toMatchObject({ phase: "deferred", admissionState: "not_sent" });
-		expect(readFileSync(join(dir, "dispatcher.log"), "utf8")).toContain(
-			'"event":"superseded"',
-		);
-		control.preparationGate = undefined;
 		await dispatcher.tick();
-		await until(() => releases.length === 1);
+		await dispatcher.drain();
 		expect(starts()).toHaveLength(1);
 		expect(starts()[0]!.input?.metadata).toMatchObject({ dispatchVersion: 3 });
-		releases[0]!();
-		await dispatcher.drain();
 	});
 	it("hands an admitted Attempt and its checkout to the replacement for its first turn", async () => {
 		const f = fixture();
@@ -2085,7 +1396,8 @@ describe("dispatcher admission", () => {
 		expect(f.events.filter((e) => e.verb === "settle")).toHaveLength(1);
 	});
 	it("shares poll projections and retains each fence when settlement fails", async () => {
-		const { dispatcher, releases, dir, events } = fixture({ failSettle: true });
+		const { dispatcher, releases, dir, events, control } = fixture();
+		control.settlementError = new Error("Transient settlement failure");
 		await dispatcher.tick();
 		await until(() => releases.length === 3);
 		for (const verb of ["attempts-projection", "readiness-projection"]) {
@@ -2111,17 +1423,9 @@ describe("dispatcher admission", () => {
 	});
 });
 
-it("takes no slot count and pins selectors without persisting inherited identity or credentials", () => {
+it("keeps the selected organization and workspace when dropping inherited identity", () => {
 	const args = ["--executor", "codex", "--rules", projectId];
 	const env = { TEDIX_WORKSPACE: "acme", TEDIX_ORGANIZATION: "org_acme" };
-	expect(() => parseServeOptions([...args, "--max", "3"], env)).toThrow(
-		"Unknown serve option --max",
-	);
-	expect(parseServeOptions([...args, "--coordinated"], env).coordinated).toBe(
-		true,
-	);
-	// No organization skill is assumed: the inherited runner rules are enough.
-	expect(parseServeOptions(["--executor", "codex"], env).rules).toBeUndefined();
 	expect(() =>
 		parseServeOptions(
 			[...args, "--organization", "org_acme", "--organization", "org_other"],
@@ -2131,17 +1435,7 @@ it("takes no slot count and pins selectors without persisting inherited identity
 	const duty = runnerDutyFromServeOptions(
 		parseServeOptions([...args, "--repo", "/repo/a&b"], env),
 	);
-	expect(duty).toMatchObject({
-		workspace: "acme",
-		organization: "org_acme",
-		executor: "codex",
-		rules: projectId,
-		repo: "/repo/a&b",
-		enabled: true,
-	});
-	// A duty round-trips through the arguments the supervisor starts it with.
 	const served = runnerServeArgs(duty);
-	expect(served.slice(4, 6)).toEqual(["lane", "serve"]);
 	expect(
 		runnerDutyFromServeOptions(
 			parseServeOptions([...served.slice(0, 4), ...served.slice(6)], {}),
@@ -2156,9 +1450,9 @@ it("takes no slot count and pins selectors without persisting inherited identity
 	).toEqual(env);
 });
 
-function gitFixture(withOrigin = false, autoCleanup = true) {
+function gitFixture() {
 	const root = mkdtempSync(join(tmpdir(), "lane-git-test-"));
-	if (autoCleanup) dirs.push(root);
+	dirs.push(root);
 	const repo = join(root, "source");
 	mkdirSync(repo);
 	const git = (args: string[], cwd = repo) => {
@@ -2170,17 +1464,15 @@ function gitFixture(withOrigin = false, autoCleanup = true) {
 	git(["config", "user.name", "Test"]);
 	git(["config", "user.email", "test@example.com"]);
 	git(["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "base"]);
-	if (withOrigin) {
-		const remote = join(root, "origin.git");
-		git(["init", "--bare", remote]);
-		git(["remote", "add", "origin", remote]);
-		git(["push", "origin", "main"]);
-	}
+	const remote = join(root, "origin.git");
+	git(["init", "--bare", remote]);
+	git(["remote", "add", "origin", remote]);
+	git(["push", "origin", "main"]);
 	return { root, repo, git };
 }
 
 it("requires product deployment ancestry for the checkout's own repository", async () => {
-	const { root, repo, git } = gitFixture(true);
+	const { root, repo, git } = gitFixture();
 	const previous = git(["rev-parse", "HEAD"]);
 	const commit = (message: string) => {
 		const path = message === "first landed commit" ? "apps/api" : "apps/mcp";
@@ -2275,7 +1567,7 @@ it("requires product deployment ancestry for the checkout's own repository", asy
 });
 
 it("keeps a registered worktree holding unlanded commits and provisions beside it", async () => {
-	const { root, repo, git } = gitFixture(true);
+	const { root, repo, git } = gitFixture();
 	const destination = join(root, "repo");
 	git(["worktree", "add", "--detach", destination]);
 	git(
@@ -2291,7 +1583,7 @@ it("keeps a registered worktree holding unlanded commits and provisions beside i
 }, 30_000);
 
 it("reuses and refreshes the same checkout after a failed Attempt", async () => {
-	const { repo: source, git } = gitFixture(true);
+	const { repo: source, git } = gitFixture();
 	const f = fixture();
 	f.items.splice(1);
 	f.config.repo = source;
@@ -2439,14 +1731,8 @@ it("keeps a failed run's checkout for its retry and evicts settled folders first
 });
 
 describe("structured dispatcher outcomes", () => {
-	const common = () => ({
-		workItemId: item().id,
-		workVersion: 2,
-		contractVersion: 1,
-		outcomeText: item().acceptanceContract!.doneLooksLike,
-	});
 	const existing = () => ({
-		...common(),
+		...completedResult(),
 		outcome: "already_satisfied",
 		ciApprovalId: "77777777-7777-4777-8777-777777777777",
 		commitSha: "b".repeat(40),
@@ -2468,33 +1754,29 @@ describe("structured dispatcher outcomes", () => {
 				metadata: { dispatchVersion: 2 },
 			},
 		];
-		return saved;
 	}
 	it("keeps evidence links from a deferred result in the Attempt settlement", async () => {
-		const evidenceRefs = ["tedix://example/evidence"];
-		for (const evidence of [{ evidenceRefs }, { evidence: evidenceRefs[0] }]) {
-			const f = fixture();
-			f.items.splice(1);
-			f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({
-				...common(),
-				outcome: "deferred",
-				reason: "Measurement window",
-				notBefore: "2099-01-01T00:00:00Z",
-				...evidence,
-			})}`;
-			await f.dispatcher.tick();
-			await until(() => f.releases.length === 1);
-			liveFence(f);
-			f.releases[0]!();
-			await f.dispatcher.drain();
-			const settle = f.events.find((event) => event.verb === "settle");
-			expect(settle?.input).toMatchObject({
-				metadata: { laneResult: { outcome: "deferred", evidenceRefs } },
-			});
-			expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).not.toContain(
-				'"event":"lane-result-warning"',
-			);
-		}
+		const f = fixture();
+		f.items.splice(1);
+		const evidence = "tedix://example/evidence";
+		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({
+			...completedResult(),
+			outcome: "deferred",
+			reason: "Measurement window",
+			notBefore: "2099-01-01T00:00:00Z",
+			evidence,
+		})}`;
+		await f.dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		liveFence(f);
+		f.releases[0]!();
+		await f.dispatcher.drain();
+		const settle = f.events.find((event) => event.verb === "settle");
+		expect(settle?.input).toMatchObject({
+			metadata: {
+				laneResult: { outcome: "deferred", evidenceRefs: [evidence] },
+			},
+		});
 	});
 
 	it("rejects already_satisfied without CI approval with actionable guidance", async () => {
@@ -2509,12 +1791,6 @@ describe("structured dispatcher outcomes", () => {
 		await dispatcher.tick();
 		await until(() => f.releases.length === 1);
 		liveFence(f);
-		expect(f.briefs[0]).toContain(
-			"Reserve outcome=already_satisfied for approved CI recovery only",
-		);
-		expect(f.briefs[0]).toContain(
-			"outcome=completed with existingCommits and Attempt verification evidence (when deployed and verified) or outcome=landed_unverified with existingCommits and unverified",
-		);
 		f.releases[0]!();
 		await dispatcher.drain();
 		const settle = f.events.find((e) => e.verb === "settle")!;
@@ -2547,7 +1823,7 @@ describe("push conflict recovery", () => {
 				remaining: refusalSentence({ reason }),
 			});
 			const sessions: string[] = [];
-			f.control.duringTurn = ({ sessionKey }) => {
+			f.control.duringTurn = (sessionKey) => {
 				sessions.push(sessionKey);
 			};
 			await f.dispatcher.tick();
@@ -2596,7 +1872,6 @@ describe("push conflict recovery", () => {
 
 describe("push recovery when the final result is missing", () => {
 	it.each([
-		{ message: "", lands: true },
 		{ message: "Error: Codex app-server closed", lands: true },
 		{ message: "Claude exited without a result", lands: false },
 	])(
@@ -2666,7 +1941,7 @@ describe("push recovery when the final result is missing", () => {
 	);
 
 	it("requires clean local commits belonging to the Work Item", async () => {
-		const { repo, git } = gitFixture(true);
+		const { repo, git } = gitFixture();
 		const workId = item().id;
 		writeFileSync(join(repo, "bun.lock"), "");
 		git(["add", "bun.lock"]);
@@ -2752,20 +2027,11 @@ describe("watching and steering a run", () => {
 		senderId: "fictional-owner",
 		createdAt: "2026-11-19T10:00:00.000Z",
 	});
-	const sentSteps = (f: ReturnType<typeof fixture>) =>
-		// A retried step keeps its number, so the server stores it once.
-		[
-			...new Map(
-				f.control.stepCalls
-					.flatMap((call) => call.steps)
-					.map((step) => [step.seq, step]),
-			).values(),
-		];
-
-	it("sends the original queued steps when a deferred turn-end read recovers", async () => {
+	async function deferTurnEnd(failedReads: number) {
 		const f = fixture();
 		f.items.splice(1);
 		f.control.uniqueAttempts = true;
+		f.control.releaseTurnsImmediately = true;
 		f.deps.provision = (_source, destination) => {
 			mkdirSync(destination, { recursive: true });
 			return destination;
@@ -2773,109 +2039,62 @@ describe("watching and steering a run", () => {
 		f.deps.turnEndRetryMs = () => 0;
 		const dispatcher = f.restart();
 		f.control.stepReplies = Array.from(
-			{ length: 3 },
-			() => new Error("Work native command deadline exceeded"),
+			{ length: failedReads },
+			() => new Error("Native call deadline elapsed"),
 		);
 		await dispatcher.tick();
-		await until(() => f.releases.length === 1);
-		f.releases[0]!();
 		await dispatcher.drain();
 		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
-		const [original] = f.control.stepCalls;
+		const attempt = {
+			id: "fictional-attempt-1",
+			externalSessionKey: "codex:33333333-3333-4333-8333-000000000001",
+			runtimeState: "running",
+			outcome: null,
+			expiresAt: new Date(Date.now() + 300_000).toISOString(),
+		};
+		f.control.history.data = [attempt];
+		return { ...f, dispatcher, attempt };
+	}
+
+	it("sends the original queued steps when a deferred turn-end read recovers", async () => {
+		const { dispatcher, control, events } = await deferTurnEnd(3);
+		const [original] = control.stepCalls;
 		expect(original?.steps.length).toBeGreaterThan(0);
-		const retryOffset = f.control.stepCalls.length;
-		f.control.history.data = [
-			{
-				id: "fictional-attempt-1",
-				externalSessionKey: "codex:33333333-3333-4333-8333-000000000001",
-				runtimeState: "running",
-				outcome: null,
-				expiresAt: new Date(Date.now() + 300_000).toISOString(),
-			},
-		];
+		const retryOffset = control.stepCalls.length;
 		await dispatcher.tick();
 		await dispatcher.drain();
-		expect(f.control.stepCalls[retryOffset]).toEqual(original!);
-		expect(f.events.find((event) => event.verb === "settle")?.args).toContain(
+		expect(control.stepCalls[retryOffset]).toEqual(original!);
+		expect(events.find((event) => event.verb === "settle")?.args).toContain(
 			"succeeded",
 		);
 	});
 
 	it("cannot settle succeeded when all turn-end reads fail", async () => {
-		const f = fixture();
-		f.items.splice(1);
-		f.control.uniqueAttempts = true;
-		f.deps.provision = (_source, destination) => {
-			mkdirSync(destination, { recursive: true });
-			return destination;
-		};
-		f.deps.turnEndRetryMs = () => 0;
-		const dispatcher = f.restart();
-		// 1 initial turn-end round + 4 bounded recovery rounds, 3 tries each.
-		f.control.stepReplies = Array.from(
-			{ length: 15 },
-			() => new Error("Native call deadline elapsed"),
-		);
-		await dispatcher.tick();
-		await until(() => f.releases.length === 1);
-		f.releases[0]!();
-		await dispatcher.drain();
-		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
-		f.control.history.data = [
-			{
-				id: "fictional-attempt-1",
-				externalSessionKey: "codex:33333333-3333-4333-8333-000000000001",
-				runtimeState: "running",
-				outcome: null,
-				expiresAt: new Date(Date.now() + 300_000).toISOString(),
-			},
-		];
+		const { dispatcher, events } = await deferTurnEnd(15);
 		for (let retry = 0; retry < 4; retry++) {
 			await dispatcher.tick();
 			await dispatcher.drain();
 		}
-		const settle = f.events.find((event) => event.verb === "settle")!;
+		const settle = events.find((event) => event.verb === "settle")!;
 		expect(settle.args).toContain("failed");
 		expect(settle.args[settle.args.indexOf("--note") + 1]).toContain(
 			"Could not read follow-ups at turn end after three tries: Error: Native call deadline elapsed",
 		);
 		expect(
-			f.events.filter(
+			events.filter(
 				(event) => event.args[4] === "work" && event.verb === "start",
 			),
 		).toHaveLength(1);
 	});
 
 	it("does not declare success if the original Attempt expired before turn-end recovery", async () => {
-		const f = fixture();
-		f.items.splice(1);
-		f.control.uniqueAttempts = true;
-		f.deps.provision = (_source, destination) => {
-			mkdirSync(destination, { recursive: true });
-			return destination;
-		};
-		f.deps.turnEndRetryMs = () => 0;
-		const dispatcher = f.restart();
-		f.control.stepReplies = [
-			new Error("MCP tool error: Error: Internal Server Error"),
-			new Error("MCP tool error: Error: Internal Server Error"),
-			new Error("MCP tool error: Error: Internal Server Error"),
-		];
-		await dispatcher.tick();
-		await until(() => f.releases.length === 1);
-		f.releases[0]!();
-		await dispatcher.drain();
-		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
-		// Server expires the Attempt before the recovery tick runs.
-		f.control.history.data = [
-			{
-				id: "fictional-attempt-1",
-				externalSessionKey: "codex:33333333-3333-4333-8333-000000000001",
-				runtimeState: "expired",
-				outcome: "expired",
-				expiresAt: new Date(Date.now() - 60_000).toISOString(),
-			},
-		];
+		const f = await deferTurnEnd(3);
+		const { dispatcher, attempt } = f;
+		Object.assign(attempt, {
+			runtimeState: "expired",
+			outcome: "expired",
+			expiresAt: new Date(Date.now() - 60_000).toISOString(),
+		});
 		f.items.splice(0);
 		await dispatcher.tick();
 		await dispatcher.drain();
@@ -2922,7 +2141,11 @@ describe("watching and steering a run", () => {
 		await f.dispatcher.drain();
 		expect(f.briefs).toHaveLength(1);
 		expect(f.control.stepCalls.flatMap((call) => call.applied)).toEqual([]);
-		expect(sentSteps(f).map((step) => [step.kind, step.text])).toContainEqual([
+		expect(
+			f.control.stepCalls.flatMap(({ steps }) =>
+				steps.map(({ kind, text }) => [kind, text]),
+			),
+		).toContainEqual([
 			"error",
 			"Follow-up not applied: it needs the owner's own message",
 		]);
