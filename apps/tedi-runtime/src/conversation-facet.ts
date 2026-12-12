@@ -63,7 +63,13 @@ import {
 } from "./pi-compaction";
 import { admitTediNativeRecovery, canceledChatRunMessage } from "./pi-recovery";
 import { invalidateReadEvidence } from "./read-evidence";
-import { PiAgent, PiImageBridge } from "./pi-agent";
+import { PiAgent } from "./pi-agent";
+import { sessionUserInput, legacySessionMessages } from "./pi-session-messages";
+import {
+	PiImageBridge,
+	createPiEventProjection,
+	piViewShowsSettlement,
+} from "./pi-event-projection";
 import type { PiApplicationProjection, PiContext } from "./pi-types";
 import {
 	createTedixPiProvider,
@@ -72,12 +78,7 @@ import {
 	governedPiCompactionCompletion,
 	estimateSdkPromptTokens,
 } from "./pi-model";
-import {
-	sessionUserInput,
-	legacySessionMessages,
-	createPiEventProjection,
-	piViewShowsSettlement,
-} from "./pi-agent";
+
 import { PiTurnAccounting, type PiProviderAttempt } from "./pi-turn-accounting";
 import {
 	configureFacetGeneration,

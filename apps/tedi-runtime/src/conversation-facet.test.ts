@@ -13,13 +13,11 @@ mock.module("cloudflare:workers", () => ({
 }));
 mock.module("cloudflare:email", () => ({ EmailMessage: class {} }));
 const { memoryStorage, tediDo } = await import("../test/tedi-do");
-const {
-	PiAgent,
-	sessionUserInput,
-	legacySessionMessages,
-	createPiEventProjection,
-	piViewShowsSettlement,
-} = await import("./pi-agent");
+const { PiAgent } = await import("./pi-agent");
+const { sessionUserInput, legacySessionMessages } =
+	await import("./pi-session-messages");
+const { createPiEventProjection, piViewShowsSettlement } =
+	await import("./pi-event-projection");
 import type { SessionMessage } from "agents/sessions";
 import { conversationCompactionSettings } from "./pi-compaction";
 import type { AssistantMessage } from "@earendil-works/pi-ai";

@@ -18,18 +18,19 @@ import {
 } from "@earendil-works/pi-durable";
 import type { TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
 import { PiAgent } from "./pi-agent";
+import {
+	sessionUserInput,
+	legacySessionMessages,
+	entrySessionMessage,
+} from "./pi-session-messages";
+import { piEventFrames } from "./pi-event-projection";
 import type { TedixSdkModel } from "./pi-model";
 import {
 	createToolFreePiModels,
 	toolFreePiModel,
 } from "./tool-free-pi-provider";
 import type { PiApplicationProjection } from "./pi-types";
-import {
-	sessionUserInput,
-	legacySessionMessages,
-	entrySessionMessage,
-	piEventFrames,
-} from "./pi-agent";
+
 import { PiTurnAccounting } from "./pi-turn-accounting";
 import { selectChatModelForTurn } from "./turn-model-selection";
 import type { AigMetadata, AzureChatEnv } from "./llm";
