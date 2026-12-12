@@ -7888,6 +7888,25 @@
 													"minLength": 1,
 													"maxLength": 80
 												},
+												"version": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 64
+												},
+												"account": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 200
+												},
+												"versionIssue": {
+													"type": "string",
+													"enum": ["unsupported", "update-available"]
+												},
+												"recommendedVersion": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 64
+												},
 												"allowanceLeftPercent": {
 													"anyOf": [
 														{
@@ -9365,7 +9384,8 @@
 														"openai",
 														"azure-openai",
 														"aws-bedrock",
-														"workers-ai"
+														"workers-ai",
+														"google"
 													]
 												},
 												"region": {
@@ -9420,6 +9440,19 @@
 															"minLength": 1,
 															"maxLength": 100,
 															"pattern": "^[A-Z][A-Z0-9_]*$"
+														},
+														"headerSecretRefs": {
+															"type": "object",
+															"propertyNames": {
+																"type": "string",
+																"pattern": "^[A-Za-z][A-Za-z0-9-]{0,63}$"
+															},
+															"additionalProperties": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 100,
+																"pattern": "^[A-Z][A-Z0-9_]*$"
+															}
 														}
 													},
 													"required": [
@@ -9447,6 +9480,19 @@
 															"minLength": 1,
 															"maxLength": 100,
 															"pattern": "^[A-Z][A-Z0-9_]*$"
+														},
+														"headerSecretRefs": {
+															"type": "object",
+															"propertyNames": {
+																"type": "string",
+																"pattern": "^[A-Za-z][A-Za-z0-9-]{0,63}$"
+															},
+															"additionalProperties": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 100,
+																"pattern": "^[A-Z][A-Z0-9_]*$"
+															}
 														}
 													},
 													"required": ["type", "baseUrl", "keySecretRef"],
@@ -9463,6 +9509,7 @@
 													"azure-openai",
 													"aws-bedrock",
 													"google-vertex",
+													"google",
 													"anthropic",
 													"openai",
 													"cloudflare",
@@ -24157,6 +24204,11 @@
 									},
 									"filter": {
 										"type": "string"
+									},
+									"checkInWakeAt": {
+										"type": "string",
+										"format": "date-time",
+										"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
 									}
 								},
 								"required": [
