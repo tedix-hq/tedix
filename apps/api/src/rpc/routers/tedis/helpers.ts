@@ -15,15 +15,9 @@ import {
 	ProvisioningHttpError,
 } from "@tedix/provisioning";
 import { slugify } from "../../../utils/app";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-	withAuthorization,
-	withServiceAuth,
-} from "../../orpc";
+import { AUTHZ, withAuthorization } from "../../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../../orpc";
+import { withAuth, withServiceAuth } from "../../orpc-forwarded-identity";
 import {
 	requireTediAccess as requireTediAccessUnderPolicy,
 	type TediAccessPolicy,

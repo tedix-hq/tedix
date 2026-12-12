@@ -76,8 +76,8 @@ import { readFactoryConstants } from "@tedix/db/queries/cognitive/skill-factory-
 import { measureMiningPhase } from "../../lib/mining-phase-timing";
 import { ownerTediNamespaceIssues } from "../../services/skill-owner-tedi-check";
 import { assertSkillPromotionPremortem } from "../../services/decision-hygiene";
+import { AUTHZ } from "../orpc-authorization";
 import {
-	AUTHZ,
 	type BaseContext,
 	createError,
 	createErrorWithData,

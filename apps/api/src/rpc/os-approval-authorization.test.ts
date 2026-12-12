@@ -1,7 +1,8 @@
 import { call, os } from "@orpc/server";
 import { expect, it } from "vite-plus/test";
 import { apiKeyContext, userContext } from "./test-context";
-import { AUTHZ, assertOsApprovalAuthorization, type BaseContext } from "./orpc";
+import { AUTHZ, assertOsApprovalAuthorization } from "./orpc-authorization";
+import { type BaseContext } from "./orpc";
 
 const canonical = os
 	.$context<BaseContext>()

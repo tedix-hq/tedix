@@ -12,15 +12,14 @@ import { getConnectionProviderById } from "@tedix/db/queries/connection-provider
 import { resolveConnectionAccessCheck } from "../../services/connection-access-check";
 import { resolveCredentialChain } from "./connections/policy-resolution";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { withAuthorization } from "../orpc-authorization";
 import {
-	withAuthorization,
 	type BaseContext,
 	createError,
 	type ErrorCode,
 	ErrorCodes,
-	FORWARDED_AUTH_HEADER,
-	withAuth,
 } from "../orpc";
+import { FORWARDED_AUTH_HEADER, withAuth } from "../orpc-forwarded-identity";
 import {
 	FirstPartyMcpError,
 	type FirstPartyMcpFetch,

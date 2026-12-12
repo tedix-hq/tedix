@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "@tedix/db/client";
 import type { WorkItem } from "@tedix/db/schema/work-items";
-import { callerCanReadWorkItems, type BaseContext } from "../../orpc";
+import { callerCanReadWorkItems } from "../../orpc-authorization";
+import { type BaseContext } from "../../orpc";
 import {
 	extractReferencedWorkIds,
 	readReferencedWorkItems,

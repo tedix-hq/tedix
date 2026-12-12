@@ -29,7 +29,7 @@ import {
 	setProviderInstallationPaused,
 } from "@tedix/db/queries/provider-installations";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
-import { withExactApiKeyScope } from "../../orpc";
+import { withExactApiKeyScope } from "../../orpc-authorization";
 import { issueEmbeddedSession } from "./gateway";
 import {
 	admitPortableWebMcpProfile,

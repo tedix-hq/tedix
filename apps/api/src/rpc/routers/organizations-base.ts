@@ -5,7 +5,8 @@ import { implement } from "@orpc/server";
 import { organizationsContract } from "@tedix/api-contract/contracts/organizations";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
 import { isTenantGrantablePermission } from "@tedix/auth/rbac";
-import { type BaseContext, createError, ErrorCodes, withAuth } from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 /**
  * Create the contract implementer with base context

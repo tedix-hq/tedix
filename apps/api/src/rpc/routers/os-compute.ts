@@ -52,7 +52,9 @@ import { CLOUDFLARE_CREDENTIAL_CONDITION_KEY } from "../../lib/cloudflare-creden
 import { resolveAiGatewayAdmissionPolicy } from "../../services/ai-gateway-admission-policy";
 import { buildModelCatalogProjection } from "../../services/model-catalog-projection";
 import { withOrg } from "../org-scope";
-import { AUTHZ, type BaseContext, withAuth } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const os = implement(osComputeContract).$context<BaseContext>();
 

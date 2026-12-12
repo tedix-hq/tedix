@@ -13,7 +13,8 @@ import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import { awsSessionCredentials } from "../../../services/provider-key-session";
-import { createError, ErrorCodes, withAuthorization } from "../../orpc";
+import { createError, ErrorCodes } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
 import { resolveAttemptIdentity } from "./factory-lifecycle";
 import {
 	assertWorkItemAccess,

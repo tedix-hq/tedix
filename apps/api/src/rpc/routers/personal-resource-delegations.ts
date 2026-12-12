@@ -10,13 +10,9 @@ import {
 	preparePersonalResourceDelegation,
 	requirePersonalDelegationOwner,
 } from "../../services/personal-resource-delegation-authority";
-import {
-	type BaseContext,
-	withAuth,
-	withAuthorization,
-	createError,
-	ErrorCodes,
-} from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withAuthorization } from "../orpc-authorization";
 const os = implement(personalResourceDelegationsContract)
 	.$context<BaseContext>()
 	.use(withAuth);

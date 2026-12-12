@@ -14,25 +14,31 @@ import type { BaseContext } from "./orpc";
 import {
 	AUTHZ,
 	hasOsReadAuthorization,
-	authorizeOsShareRecipient,
-	authorizeOsOutputExportRecipient,
-	createError,
 	createScopeMiddleware,
-	ErrorCodes,
 	hasConnectionCredentialResolutionAuthority,
 	withConnectionCredentialResolutionAuthority,
 	hasRequiredScope,
-	isAuthInfrastructureError,
-	isExternalAgentWorkloadExchangeCall,
-	logProcedureCall,
-	resolveMcpServiceBindingAuthorization,
-	skipOutputValidation,
 	userHoldsPermission,
-	withAuth,
 	withAuthorization,
 	withExactApiKeyScope,
 	withPermission,
+} from "./orpc-authorization";
+import {
+	authorizeOsShareRecipient,
+	authorizeOsOutputExportRecipient,
+} from "./os-share-authorization";
+import {
+	createError,
+	ErrorCodes,
+	isAuthInfrastructureError,
+	logProcedureCall,
+	skipOutputValidation,
 } from "./orpc";
+import {
+	isExternalAgentWorkloadExchangeCall,
+	resolveMcpServiceBindingAuthorization,
+	withAuth,
+} from "./orpc-forwarded-identity";
 
 describe("optional Home document authorization", () => {
 	it.each(["os:read", "settings:manage"])(

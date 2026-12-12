@@ -20,13 +20,9 @@ import {
 	sendPushToDevices,
 	webPushKeys,
 } from "../../services/web-push";
-import {
-	AUTHZ,
-	withAuth,
-	createError,
-	ErrorCodes,
-	type BaseContext,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { withAuth } from "../orpc-forwarded-identity";
+import { createError, ErrorCodes, type BaseContext } from "../orpc";
 import { requireOrgId } from "../org-scope";
 
 // Each person keeps their newest devices; older ones stop receiving pushes.

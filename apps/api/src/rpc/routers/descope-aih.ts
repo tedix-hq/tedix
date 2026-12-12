@@ -44,12 +44,10 @@ import {
 import {
 	AUTHZ,
 	withAuthorization,
-	type BaseContext,
-	createError,
-	ErrorCodes,
 	hasRequiredScope,
-	withAuth,
-} from "../orpc";
+} from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { requireAihEnv } from "./descope-aih-env";
 
 const TEDIX_UNIFIED_MCP_URL = "https://tedix-unified.mcp.tedix.dev/mcp";

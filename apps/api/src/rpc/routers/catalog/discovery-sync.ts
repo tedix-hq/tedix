@@ -12,7 +12,7 @@ import {
 	catalogDetailCache,
 	catalogListCache,
 } from "../../../lib/catalog-cache";
-import { AUTHZ } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
 import { countAutoSyncBaseApps } from "@tedix/db/queries/apps";
 import {
 	createAppCatalogSyncLog,

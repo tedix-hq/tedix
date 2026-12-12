@@ -36,13 +36,9 @@ import {
 	summarizeAeoResults,
 } from "../../services/aeo-citation-scoring";
 import { withOrg } from "../org-scope";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const aeoOs = implement(aeoContract).$context<BaseContext>();
 const authedOs = aeoOs.use(withAuth);

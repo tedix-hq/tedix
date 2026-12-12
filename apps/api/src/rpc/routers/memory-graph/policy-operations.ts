@@ -1,9 +1,5 @@
-import {
-	type BaseContext,
-	ErrorCodes,
-	createError,
-	withAuth,
-} from "../../orpc";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
+import { withAuth } from "../../orpc-forwarded-identity";
 import type { CuriosityStatus } from "@tedix/db/queries/memory-graph/curiosity";
 import type { GraphClient } from "../../../integrations/graph-db/neo4j";
 import {

@@ -15,14 +15,9 @@ import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 
-import {
-	AUTHZ,
-	type BaseContext,
-	withAuth,
-	withAuthorization,
-	createError,
-	ErrorCodes,
-} from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
 import { requireBlueprint, resolveCreator } from "./os-workspaces-shared";
 import {

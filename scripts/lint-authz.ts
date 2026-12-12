@@ -32,7 +32,10 @@ export const REPO_ROOT = join(
 );
 
 const ROUTERS_DIR = join(REPO_ROOT, "apps/api/src/rpc/routers");
-const ORPC_PATH = join(REPO_ROOT, "apps/api/src/rpc/orpc.ts");
+const AUTHORIZATION_PATH = join(
+	REPO_ROOT,
+	"apps/api/src/rpc/orpc-authorization.ts",
+);
 
 /**
  * Routers that authorize per principal class inside handler bodies rather than
@@ -146,7 +149,7 @@ const HANDLER_OWNED_USER_AUTHZ_RATIONALE_RE =
 	/withAuthorization\(\s*\{\s*handlerOwnedUserAuthorization:\s*"[^"\n]{12,}"\s*,?\s*\}/;
 const SCOPE_ONLY_AUTHZ_NAMES = new Set(
 	[
-		...readFileSync(ORPC_PATH, "utf8").matchAll(
+		...readFileSync(AUTHORIZATION_PATH, "utf8").matchAll(
 			/(\w+):\s*withAuthorization\(\s*null\b/g,
 		),
 	].map((match) => match[1]!),

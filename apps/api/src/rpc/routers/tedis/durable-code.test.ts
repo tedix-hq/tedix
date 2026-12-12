@@ -31,8 +31,8 @@ vi.mock("@tedix/db/queries/organization-members", () => ({
 }));
 // Fixtures represent the owning auth layer's verified context; real RBAC and
 // operation scope guards remain enabled below.
-vi.mock("../../orpc", async (original) => ({
-	...(await original<typeof import("../../orpc")>()),
+vi.mock("../../orpc-forwarded-identity", async (original) => ({
+	...(await original<typeof import("../../orpc-forwarded-identity")>()),
 	withAuth: os
 		.$context<BaseContext>()
 		.middleware(({ context, next }) => next({ context })),

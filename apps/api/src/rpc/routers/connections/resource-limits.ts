@@ -4,7 +4,8 @@ import {
 	setOrganizationConnectionAllowedResources,
 	setConnectionAllowedResources,
 } from "@tedix/db/queries/connection-instances";
-import { AUTHZ, ErrorCodes, createError, withAuthorization } from "../../orpc";
+import { AUTHZ, withAuthorization } from "../../orpc-authorization";
+import { ErrorCodes, createError } from "../../orpc";
 import { withOrg } from "../../org-scope";
 import { authedOs } from "./policy-resolution";
 

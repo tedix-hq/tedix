@@ -4,12 +4,8 @@ import {
 	readWorkAttemptRepository,
 	WorkAttemptRepositoryReadError,
 } from "../../../services/work-artifacts-repository";
-import {
-	AUTHZ,
-	createError,
-	ErrorCodes,
-	userHoldsPermission,
-} from "../../orpc";
+import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
+import { createError, ErrorCodes } from "../../orpc";
 import {
 	assertWorkItemAccess,
 	authOs,

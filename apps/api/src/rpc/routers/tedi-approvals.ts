@@ -90,16 +90,13 @@ import {
 	provisionalOutcomeRecordHash,
 	provisionalPromotionApprovalRequestId,
 } from "../../services/provisional-outcome-promotion";
+import { AUTHZ, userHoldsPermission } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
 	withAuth,
 	withServiceAuth,
 	withTediAuth,
-	userHoldsPermission,
-} from "../orpc";
+} from "../orpc-forwarded-identity";
 import {
 	settleHomeToolWriteApproval,
 	signalApprovalWorkflow,

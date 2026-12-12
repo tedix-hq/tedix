@@ -14,7 +14,8 @@ import {
 import { DEFAULT_ORGANIZATION_FEATURES_BY_PLAN } from "@tedix/db/schema/organizations";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { requireOrgId } from "../org-scope";
-import { createError, ErrorCodes, withAuthorization } from "../orpc";
+import { createError, ErrorCodes } from "../orpc";
+import { withAuthorization } from "../orpc-authorization";
 import {
 	authedSitesOs,
 	createCmsAuthoringApp,

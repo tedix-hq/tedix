@@ -50,13 +50,9 @@ import {
 	type WorkspaceChatFollows,
 	type WorkspaceUnread,
 } from "../../services/workspace-unread";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
 import { queryDb, requireWorkspace } from "./os-workspaces-shared";
 

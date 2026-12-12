@@ -120,14 +120,9 @@ import {
 	outputMetadataChange,
 	publishWorkspaceChangeSafely,
 } from "../../services/workspace-feed";
-import {
-	AUTHZ,
-	hasTedisReadAuthorization,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ, hasTedisReadAuthorization } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
 import { listOsShareSessionPeople } from "@tedix/db/queries/os-shares";
 import { listTedixPeople } from "@tedix/db/queries/os-collaborators";

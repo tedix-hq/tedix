@@ -1,5 +1,6 @@
 import { ensureCatalogSnapshotSyncLog } from "@tedix/db/queries/catalog/sync-logs";
-import { AUTHZ, createError, ErrorCodes } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { createError, ErrorCodes } from "../../orpc";
 import { requireOrgId } from "../../org-scope";
 import { requireCatalogOperatorAccess } from "../catalog-operator-access";
 import { fleetCatalogOs } from "./policy-quality";

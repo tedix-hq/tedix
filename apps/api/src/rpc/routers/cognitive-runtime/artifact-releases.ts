@@ -1,4 +1,5 @@
-import { AUTHZ, ErrorCodes, createError } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { ErrorCodes, createError } from "../../orpc";
 import { requireStepUp } from "../../step-up";
 import {
 	ArtifactReleaseReviewError,

@@ -19,7 +19,9 @@ import {
 } from "@tedix/db/queries/workspace-feed/read";
 import type { WorkspaceActivityRow } from "@tedix/db/schema/workspace-feed";
 import { withOrg } from "../org-scope";
-import { AUTHZ, type BaseContext, withAuth } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
 import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
 import {

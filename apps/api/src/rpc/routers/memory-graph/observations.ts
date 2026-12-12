@@ -3,7 +3,8 @@ import {
 	listMemoryObservations,
 } from "@tedix/db/queries/memory-graph/observations";
 import { FactSchema } from "@tedix/api-contract/schemas/memory-graph";
-import { AUTHZ, ErrorCodes, createError, type BaseContext } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { ErrorCodes, createError, type BaseContext } from "../../orpc";
 import { requireOrgId } from "../../org-scope";
 import { authed } from "./policy-operations";
 import { readOwnedMemory } from "../../../services/memory-owner-read";

@@ -18,7 +18,7 @@ vi.mock("@tedix/db/queries/skill-run-artifacts", async (load) => ({
 	...(await load<object>()),
 	getRunArtifact: mocks.artifact,
 }));
-vi.mock("../rpc/orpc", async (load) => ({
+vi.mock("../rpc/orpc-authorization", async (load) => ({
 	...(await load<object>()),
 	hasTedisReadAuthorization: mocks.allowed,
 	hasRequiredScope: mocks.scope,

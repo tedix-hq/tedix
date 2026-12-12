@@ -13,13 +13,9 @@ import {
 } from "@tedix/db/queries/os-workspaces/gadget-state";
 import type { OsGadgetStateRow } from "@tedix/db/schema/os-gadget-state";
 
-import {
-	AUTHZ,
-	type BaseContext,
-	withAuth,
-	createError,
-	ErrorCodes,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import {
 	authorizeGadgetState,

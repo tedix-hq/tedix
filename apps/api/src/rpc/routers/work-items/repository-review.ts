@@ -1,10 +1,6 @@
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
-import {
-	AUTHZ,
-	createError,
-	ErrorCodes,
-	userHoldsPermission,
-} from "../../orpc";
+import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
+import { createError, ErrorCodes } from "../../orpc";
 import {
 	assertWorkItemAccess,
 	authOs,

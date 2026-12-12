@@ -70,7 +70,9 @@ import { getRequestOrganizationMembership } from "../org-membership";
 import { requireOrgId } from "../org-scope";
 import { machineReporterAccount } from "./machines-principal";
 import { verifiedExternalAgent } from "./work-items-principal";
-import { type BaseContext, withAuth, withAuthorization } from "../orpc";
+import { type BaseContext } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withAuthorization } from "../orpc-authorization";
 
 const os = implement(dispatcherHealthContract)
 	.$context<BaseContext>()

@@ -64,12 +64,9 @@ import { getTedisByOrganization } from "@tedix/db/queries/tedis";
 import { DEFAULT_PACE_LAYER_POLICY } from "@tedix/db/schema/control-plane";
 import type { TediObjective } from "@tedix/db/schema/tedi-objectives";
 import { requireOrgIdOrInput } from "../org-scope";
-import {
-	AUTHZ,
-	type BaseContext,
-	skipOutputValidation,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, skipOutputValidation } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { isLifecycleOverrideAuthority } from "./cognitive-shared";
 import { AGENT_UNREACHABLE_CAPABILITY_FIELDS } from "./tedis/update";
 

@@ -11,14 +11,9 @@ import {
 } from "@tedix/db/queries/decision-graph";
 import { listDeckSourceObjectives } from "@tedix/db/queries/work-items/deck-sweep";
 import { requireOrgId } from "../org-scope";
-import {
-	AUTHZ,
-	type BaseContext,
-	withAuth,
-	withAuthorization,
-	createError,
-	ErrorCodes,
-} from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { runDecisionGraphBackfillPage } from "../../services/decision-graph-backfill";
 import {
 	createDecisionGraphReader,

@@ -29,14 +29,14 @@ import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { getEnabledAdapters } from "@tedix/db/queries/adapters";
 import { AdapterRegistry } from "../../adapters/registry";
 import { withOrg } from "../org-scope";
+import { AUTHZ } from "../orpc-authorization";
 import {
-	AUTHZ,
 	type BaseContext,
 	createError,
 	ErrorCodes,
 	skipOutputValidation,
-	withAuth,
 } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 // =============================================================================
 // CONSTANTS

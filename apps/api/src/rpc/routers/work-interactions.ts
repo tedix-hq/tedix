@@ -135,13 +135,11 @@ import { startIncrementalLessons } from "../../services/lesson-incremental-dispa
 import { requireOrgId } from "../org-scope";
 import {
 	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
 	withAuthorization,
 	userHoldsPermission,
-} from "../orpc";
+} from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { createContext } from "../context";
 import {
 	type VerifiedActiveWorkActor,

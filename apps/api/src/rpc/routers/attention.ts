@@ -11,7 +11,9 @@ import {
 	rowWrite,
 } from "@tedix/api-contract/utils/card-review";
 import { osWorkspacesContractRouter } from "./os-workspaces";
-import { AUTHZ, type BaseContext, withAuth, withAuthorization } from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { type BaseContext } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { workInteractionsContractRouter } from "./work-interactions";
 import {
 	deckResponseRequiresHuman,

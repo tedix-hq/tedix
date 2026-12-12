@@ -10,13 +10,9 @@ import {
 	type ReadyWorkCandidate,
 } from "@tedix/db/queries/work-items/scheduler";
 import { withOrg } from "../org-scope";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { verifiedActiveWorkActor } from "./work-items-principal";
 import { rethrowWorkControlError } from "./work-items/policy-helpers";
 

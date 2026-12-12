@@ -36,7 +36,8 @@ import {
 } from "../../services/skill-tedi-move";
 import { runTediMcpAccessBatchOnTargets } from "../../services/tedi-mcp-access";
 import { auditActor } from "../audit-helpers";
-import { AUTHZ, type BaseContext, createError, ErrorCodes } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withOrg } from "../org-scope";
 import { authedSkills, isLifecycleOverrideAuthority } from "./cognitive-shared";
 

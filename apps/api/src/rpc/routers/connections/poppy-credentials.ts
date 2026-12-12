@@ -6,7 +6,8 @@ import {
 	getOrganizationById,
 	isOrganizationOffboarding,
 } from "@tedix/db/queries/organizations";
-import { createError, ErrorCodes, withServiceAuth } from "../../orpc";
+import { createError, ErrorCodes } from "../../orpc";
+import { withServiceAuth } from "../../orpc-forwarded-identity";
 import { connectionsOs, resolveCredentialChain } from "./policy-resolution";
 
 export const fetchPoppyToken = connectionsOs.fetchPoppyToken

@@ -23,7 +23,7 @@ import {
 } from "@tedix/db/queries/work-items/verification-outcomes";
 import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness";
 import { requireOrgId } from "../../org-scope";
-import { withAuthorization } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
 import { authOs } from "./policy-helpers";
 import { readLaneState } from "@tedix/db/queries/work-items/lane-lifecycle";
 

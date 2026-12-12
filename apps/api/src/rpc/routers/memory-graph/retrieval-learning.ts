@@ -7,7 +7,8 @@ import {
 } from "@tedix/db/queries/memory-graph/edges";
 import { observationNeedsVerification } from "@tedix/context-core/memory-freshness";
 import { FactSchema } from "@tedix/api-contract/schemas/memory-graph";
-import { AUTHZ, ErrorCodes, createError } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { ErrorCodes, createError } from "../../orpc";
 import {
 	type FactType,
 	findCurrentFactsByTopicKey,

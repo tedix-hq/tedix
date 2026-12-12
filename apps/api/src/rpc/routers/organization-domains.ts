@@ -16,7 +16,9 @@ import {
 	finishOrganizationDomainVerification,
 	deleteOrganizationDomain,
 } from "@tedix/db/queries/organization-domains";
-import { AUTHZ, withAuth, type BaseContext } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { withAuth } from "../orpc-forwarded-identity";
+import { type BaseContext } from "../orpc";
 import { requireOrgId } from "../org-scope";
 import {
 	assertCustomHostname,

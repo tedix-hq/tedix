@@ -108,12 +108,8 @@ import {
 	WorkResourcePoolSchema,
 } from "@tedix/api-contract/schemas/work-items";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuthorization,
-} from "../../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
 import {
 	assertTediAccess,
 	workObservationPrincipal,

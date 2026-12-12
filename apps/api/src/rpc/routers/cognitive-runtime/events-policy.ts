@@ -1,13 +1,8 @@
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { approvalPayloadForViewer } from "../../../services/approval-result-privacy";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import {
-	type BaseContext,
-	ErrorCodes,
-	createError,
-	withAuth,
-	withServiceAuth,
-} from "../../orpc";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
+import { withAuth, withServiceAuth } from "../../orpc-forwarded-identity";
 import {
 	DEFAULT_COGNITIVE_RUNTIME_BACKEND,
 	buildTediRuntimeEvent,

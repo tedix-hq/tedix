@@ -14,13 +14,11 @@ import {
 } from "@tedix/db/tenant-store/memory-owner";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { requireOrgId } from "../rpc/org-scope";
+import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import {
-	createError,
-	ErrorCodes,
 	hasRequiredScope,
 	userHoldsPermission,
-	type BaseContext,
-} from "../rpc/orpc";
+} from "../rpc/orpc-authorization";
 import { assertOsWorkspaceVisible } from "./os-workspace-visibility";
 
 const READ_OPERATIONS = [

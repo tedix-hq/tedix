@@ -17,13 +17,11 @@ import {
 	isAppRuntimeManifest,
 	appRuntimePermission,
 } from "@tedix/api-contract/utils/app-runtime";
+import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
 	hasTedisReadAuthorization,
 	hasRequiredScope,
-} from "../rpc/orpc";
+} from "../rpc/orpc-authorization";
 
 export interface GuestSkillReadScope {
 	organizationId: string;

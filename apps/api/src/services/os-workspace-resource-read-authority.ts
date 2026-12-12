@@ -18,12 +18,8 @@ import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { assertOsWorkspaceVisible } from "./os-workspace-visibility";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { requireOrgId } from "../rpc/org-scope";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	hasConnectionCredentialResolutionAuthority,
-} from "../rpc/orpc";
+import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
+import { hasConnectionCredentialResolutionAuthority } from "../rpc/orpc-authorization";
 
 function appConnectionProviderId(metadata: unknown): string | null {
 	if (typeof metadata !== "object" || metadata === null) return null;

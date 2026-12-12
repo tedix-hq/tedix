@@ -23,13 +23,8 @@ import { describeWorkAttemptRun } from "@tedix/api-contract/utils/work-attempt-r
 import type { WorkAttemptMessageRow } from "@tedix/db/schema/work-items";
 import { writeRunSteeringRecord } from "../../../services/machine-change-records";
 import { requireOrgId } from "../../org-scope";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuthorization,
-} from "../../orpc";
+import { AUTHZ, withAuthorization } from "../../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { withTimeout } from "../kernel/runtime-shared";
 import { resolveAttemptIdentity } from "./factory-lifecycle";
 import {

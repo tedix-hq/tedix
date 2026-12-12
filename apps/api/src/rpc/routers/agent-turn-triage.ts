@@ -161,14 +161,9 @@ import {
 	getSessionLessons,
 	listNotebookLessons,
 } from "./agent-session-lessons";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-	withAuthorization,
-} from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import type { AgentTurnDefaults } from "@tedix/api-contract/schemas/agent-turn-defaults";
 import { getAgentTurnDefaults } from "@tedix/db/queries/agent-turn-defaults";
 import { unusedReportNote } from "@tedix/db/queries/read-marks";

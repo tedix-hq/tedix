@@ -60,13 +60,9 @@ import {
 	indexContentDocument,
 } from "../../integrations/ai-search/content-index";
 import { scrapeMarkdownPage } from "../../integrations/browser-run/client";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 async function scrapePage(
 	browserBinding: unknown | undefined,

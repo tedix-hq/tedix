@@ -23,14 +23,14 @@ import {
 } from "@tedix/db/queries/organization-members";
 import { getOrganizationByDescopeId } from "@tedix/db/queries/organizations";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
+import { AUTHZ } from "../orpc-authorization";
 import {
-	AUTHZ,
 	type BaseContext,
 	createError,
 	ErrorCodes,
-	withAuth,
 	withFleetAuthority,
 } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 type DescopeUserLike = {
 	userId: string;

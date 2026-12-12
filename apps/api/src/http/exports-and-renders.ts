@@ -256,7 +256,8 @@ export function registerExportsAndRenders(
 			await import("../services/os-derived-resource-access");
 		const accessEnvelope = parseDerivedAccessEnvelope(revision.accessEnvelope);
 		if (!accessEnvelope) return c.text("Forbidden", 403);
-		const { authorizeOsOutputExportRecipient } = await import("../rpc/orpc");
+		const { authorizeOsOutputExportRecipient } =
+			await import("../rpc/os-share-authorization");
 		if (
 			!(await authorizeOsOutputExportRecipient(c.req.raw, c.env, {
 				organizationId: orgId,

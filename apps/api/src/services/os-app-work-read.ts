@@ -9,12 +9,8 @@ import { listRepositoryPushObservations } from "@tedix/db/queries/repository-obs
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	hasRequiredScope,
-} from "../rpc/orpc";
+import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
+import { hasRequiredScope } from "../rpc/orpc-authorization";
 import { excludedAgentReviewProjectId } from "./agent-review-access";
 import { readWorkspaceWorkProgress } from "./os-app-work-progress";
 

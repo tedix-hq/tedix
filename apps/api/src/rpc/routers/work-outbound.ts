@@ -35,14 +35,9 @@ import {
 } from "@tedix/db/queries/user-configs";
 import { requireOwnerAdminWorkItemAuthor } from "./work-items/policy-helpers";
 import { requireOrgId } from "../org-scope";
-import {
-	AUTHZ,
-	withAuth,
-	withAuthorization,
-	createError,
-	ErrorCodes,
-	type BaseContext,
-} from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { withAuth } from "../orpc-forwarded-identity";
+import { createError, ErrorCodes, type BaseContext } from "../orpc";
 import { verifiedActiveWorkActor } from "./work-items-principal";
 import {
 	observedLearningActor,

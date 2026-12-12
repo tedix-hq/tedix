@@ -24,12 +24,8 @@ import type {
 	NewPersonalResourceDelegationRow,
 	PersonalResourceDelegationRow,
 } from "@tedix/db/schema/personal-resource-delegations";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	hasConnectionCredentialResolutionAuthority,
-} from "../rpc/orpc";
+import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
+import { hasConnectionCredentialResolutionAuthority } from "../rpc/orpc-authorization";
 import { requireOrgId } from "../rpc/org-scope";
 import { fetchNamedConnection } from "../rpc/routers/connections/policy-resolution";
 

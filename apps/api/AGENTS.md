@@ -12,7 +12,7 @@ title: "apps/api agent guide"
 Root rules live in `/AGENTS.md`. This file owns only what is specific to this
 app — the constraints that are load-bearing and expensive to rediscover.
 
-Start with `apps/api/README.md`, `src/rpc/orpc.ts` (authorization), and
+Start with `apps/api/README.md`, `src/rpc/orpc-authorization.ts`, and
 `packages/db/AGENTS.md` (D1 ownership and query rules).
 
 ## The thin-entrypoint contract

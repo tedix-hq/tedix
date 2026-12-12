@@ -20,13 +20,9 @@ import {
 	runBrowserQuickAction,
 	scrapeMarkdownPage,
 } from "../../integrations/browser-run/client";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const DEFAULT_TEXT_RESPONSE_CHARS = 20_000;
 const MAX_TEXT_RESPONSE_CHARS = 100_000;

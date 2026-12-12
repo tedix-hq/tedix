@@ -61,13 +61,9 @@ import type { App, McpConfig } from "@tedix/db/schema/apps";
 import { normalizeAppMetadata } from "./app-metadata";
 import { requireAppForOrgOrNotFound } from "../app-scope";
 import { withOrg } from "../org-scope";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const mcpServerOs = implement(mcpServerContract).$context<BaseContext>();
 const authedMcpServerOs = mcpServerOs.use(withAuth);

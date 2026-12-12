@@ -84,13 +84,9 @@ import { requireOrganizationAccess, requireOrgId } from "../org-scope";
 import { assertRowDependentsClear } from "../row-dependents";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { diffControlPlaneJson } from "../../services/control-plane-revision-diff";
 
 import { invalidateConfig, triggerCronSync } from "@tedix/provisioning";

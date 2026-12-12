@@ -8,12 +8,8 @@ import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/at
 import { submitWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
 import type { WorkAttempt } from "@tedix/db/schema/work-items";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import {
-	AUTHZ,
-	createError,
-	ErrorCodes,
-	userHoldsPermission,
-} from "../../orpc";
+import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
+import { createError, ErrorCodes } from "../../orpc";
 import {
 	assertWorkItemAccess,
 	authOs,

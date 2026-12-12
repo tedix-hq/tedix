@@ -17,7 +17,7 @@ import { readPersonalConnectionConsumerPolicy } from "@tedix/db/queries/personal
 import { listPersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
 import { getDescopeManagement } from "../../../lib/descope-management";
 import { requireOrgId } from "../../org-scope";
-import { withAuthorization } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
 import { readConnectionProviders } from "./discovery-user";
 import { summarizeCredential } from "./inventory";
 import { authedOs } from "./policy-resolution";

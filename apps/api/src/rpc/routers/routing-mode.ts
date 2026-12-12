@@ -51,7 +51,9 @@ import {
 	type WorkAttemptOutcomeSummaryRow,
 } from "@tedix/db/queries/work-items/attempt-outcomes";
 import { summarizeAgentHistory } from "../../services/agent-history";
-import { AUTHZ, type BaseContext, withAuth } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { requireOrgId } from "../org-scope";
 import { ROUTING_MODE_AUDIT } from "../settings-audit";

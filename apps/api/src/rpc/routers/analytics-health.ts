@@ -7,7 +7,9 @@ import {
 	hasAEConfig,
 	hasWidgetAEConfig,
 } from "../../lib/analytics-engine-query";
-import { AUTHZ, type BaseContext, withAuth } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
 
 const authedAnalyticsOs = implement(analyticsContract)

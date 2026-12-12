@@ -11,7 +11,7 @@ import {
 	TENANT_GRANTABLE_PERMISSIONS,
 } from "@tedix/auth/rbac";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userHoldsPermission } from "../orpc";
+import { userHoldsPermission } from "../orpc-authorization";
 import { bindTestContexts } from "../test-context";
 import {
 	__organizationsTest,

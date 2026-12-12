@@ -30,14 +30,14 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 
 import { getRequestOrganizationMembership } from "../org-membership";
 import { requireOrgId, requireOrgIdOrInput } from "../org-scope";
+import { AUTHZ } from "../orpc-authorization";
 import {
-	AUTHZ,
 	type BaseContext,
 	createError,
 	ErrorCodes,
 	skipOutputValidation,
-	withAuth,
 } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { hasEarnedDelegationGovernanceAuthority } from "./earned-delegation-access";
 
 function optionalJsonRecord(

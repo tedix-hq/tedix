@@ -42,14 +42,9 @@ import {
 } from "../../lib/audit-event-output";
 import { isActiveOwnerOrAdmin } from "../org-membership";
 import { withOrg } from "../org-scope";
-import {
-	createError,
-	ErrorCodes,
-	withAuthorization,
-	type BaseContext,
-	withAuth,
-	withServiceAuth,
-} from "../orpc";
+import { createError, ErrorCodes, type BaseContext } from "../orpc";
+import { withAuthorization } from "../orpc-authorization";
+import { withAuth, withServiceAuth } from "../orpc-forwarded-identity";
 
 const auditOs = implement(auditContract).$context<BaseContext>();
 const authedOs = auditOs.use(withAuth);

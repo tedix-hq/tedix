@@ -35,13 +35,9 @@ import {
 } from "../../services/machine-tool-calls";
 import { isActiveOwnerOrAdmin } from "../org-membership";
 import { withOrg } from "../org-scope";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-	withAuthorization,
-} from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withAuthorization } from "../orpc-authorization";
 import { machineReporterAccount } from "./machines-principal";
 import {
 	assertTediAccess,

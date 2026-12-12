@@ -13,12 +13,8 @@ import {
 } from "@tedix/db/queries/work-items/attempts";
 import { assertRepositoryCandidateAdmission } from "../../../services/work-repository-candidate-access";
 import { RepositoryCandidateError } from "../../../services/work-repository-draft";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	userHoldsPermission,
-} from "../../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../../orpc";
+import { userHoldsPermission } from "../../orpc-authorization";
 import {
 	assertTediAccess,
 	verifiedExternalAgent,

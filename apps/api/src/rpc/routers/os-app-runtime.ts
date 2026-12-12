@@ -95,15 +95,9 @@ import {
 	resolveGuestAppCapabilityScope,
 	SHARE_SESSION_PRINCIPAL_KIND,
 } from "../../lib/os-share-app-runtime";
-import {
-	withServiceAuth,
-	type BaseContext,
-	withAuth,
-	withAuthorization,
-	hasRequiredScope,
-	createError,
-	ErrorCodes,
-} from "../orpc";
+import { withServiceAuth, withAuth } from "../orpc-forwarded-identity";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuthorization, hasRequiredScope } from "../orpc-authorization";
 import {
 	queryDb,
 	requireWorkspace,

@@ -1,7 +1,7 @@
 import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "./orpc";
-import { bindForwardedOwnerHostSession } from "./orpc";
+import { bindForwardedOwnerHostSession } from "./orpc-authentication";
 
 const resolveOwnerHostSession = vi.hoisted(() => vi.fn());
 

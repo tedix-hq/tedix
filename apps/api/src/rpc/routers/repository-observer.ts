@@ -4,7 +4,9 @@ import { repositoryObserverContract } from "@tedix/api-contract/contracts/reposi
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import * as observations from "@tedix/db/queries/repository-observer";
-import { withAuth, withAuthorization, AUTHZ, type BaseContext } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withAuthorization, AUTHZ } from "../orpc-authorization";
+import { type BaseContext } from "../orpc";
 import { withOrg } from "../org-scope";
 import { auditActor } from "../audit-helpers";
 import {

@@ -1,4 +1,4 @@
-import { AUTHZ } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
 import {
 	type TediConversation,
 	type TediConversationCompaction,

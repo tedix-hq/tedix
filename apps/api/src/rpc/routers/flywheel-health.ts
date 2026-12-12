@@ -38,7 +38,9 @@ import { getReferenceClassEstimate } from "@tedix/db/queries/reference-class";
 import { getStrategyMapValidation } from "@tedix/db/queries/strategy-map";
 import { getTedisByOrganization } from "@tedix/db/queries/tedis";
 import { withOrg } from "../org-scope";
-import { AUTHZ, type BaseContext, withAuth } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { requireTediAccess, type TediAccessPolicy } from "../tedi-access";
 import { getOrphanRunHealth } from "./cognitive-runtime/recovery-artifacts";
 

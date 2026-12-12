@@ -19,13 +19,9 @@ import { getRuntimeEntitlement } from "@tedix/db/queries/runtime-entitlements";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getTedisByOrganization } from "@tedix/db/queries/tedis";
 import { listOrgCallCostLedger } from "@tedix/db/queries/usage-ledger";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
 import {
 	buildCostDrilldown,

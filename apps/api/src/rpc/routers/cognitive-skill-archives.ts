@@ -1,6 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
-import { AUTHZ, type BaseContext, createError, ErrorCodes } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withOrg } from "../org-scope";
 import { authedSkills } from "./cognitive-shared";
 import { skillsImprove } from "./cognitive-skill-catalog";

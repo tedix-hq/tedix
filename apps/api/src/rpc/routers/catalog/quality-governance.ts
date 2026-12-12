@@ -1,6 +1,7 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
-import { AUTHZ, ErrorCodes, createError, withAuthorization } from "../../orpc";
+import { AUTHZ, withAuthorization } from "../../orpc-authorization";
+import { ErrorCodes, createError } from "../../orpc";
 import { CatalogProxyAppToolMutationError } from "@tedix/db/queries/catalog/tool-source-policy";
 import type { ConnectionCredentialProfile } from "@tedix/api-contract/schemas/connections";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";

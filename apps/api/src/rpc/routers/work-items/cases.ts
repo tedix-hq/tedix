@@ -19,7 +19,7 @@ import {
 } from "@tedix/api-contract/schemas/work-items";
 import { requireOrgId } from "../../org-scope";
 import { verifiedWorkItemCommentAuthor } from "../work-items-principal";
-import { AUTHZ, withAuthorization } from "../../orpc";
+import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import {
 	authOs,
 	requireOwnerAdminWorkItemAuthor,

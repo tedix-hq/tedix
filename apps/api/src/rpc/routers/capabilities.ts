@@ -37,14 +37,14 @@ import {
 } from "@tedix/db/queries/capabilities";
 import type { OrgCapability } from "@tedix/db/schema/capabilities";
 import { requireOrgIdOrInput } from "../org-scope";
+import { AUTHZ } from "../orpc-authorization";
 import {
-	AUTHZ,
 	type BaseContext,
 	createError,
 	ErrorCodes,
 	skipOutputValidation,
-	withAuth,
 } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const capabilitiesOs = implement(capabilitiesContract).$context<BaseContext>();
 const authOs = capabilitiesOs.use(withAuth);

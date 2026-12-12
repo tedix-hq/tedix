@@ -58,14 +58,14 @@ import type { Project } from "@tedix/db/schema/projects";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { requireOrgIdOrInput } from "../org-scope";
 import { assertRowDependentsClear } from "../row-dependents";
+import { AUTHZ } from "../orpc-authorization";
 import {
-	AUTHZ,
 	type BaseContext,
 	createError,
 	ErrorCodes,
 	skipOutputValidation,
-	withAuth,
 } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { verifiedActiveWorkActor } from "./work-items-principal";
 import {
 	requireOwnerAdminWorkItemAuthor,

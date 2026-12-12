@@ -31,14 +31,9 @@ import {
 	supportStaff,
 	supportWorkOwner,
 } from "../../services/support";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-	withAuthorization,
-} from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 

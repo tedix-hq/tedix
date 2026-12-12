@@ -50,14 +50,14 @@ import {
 } from "../../services/mcp-config-validation";
 import { requireAppForOrg } from "../app-scope";
 import { requireOrgId } from "../org-scope";
+import { AUTHZ } from "../orpc-authorization";
 import {
-	AUTHZ,
 	type BaseContext,
 	createError,
 	ErrorCodes,
 	skipOutputValidation,
-	withAuth,
 } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 // =============================================================================
 // CONTRACT-BASED IMPLEMENTER

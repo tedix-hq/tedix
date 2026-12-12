@@ -4,7 +4,9 @@ import { readWorkMapSnapshot } from "@tedix/db/queries/work-items/map";
 import { excludedAgentReviewProjectId } from "../../services/agent-review-access";
 import { buildWorkMap } from "../../services/work-map";
 import { withOrg } from "../org-scope";
-import { type BaseContext, withAuth, withAuthorization } from "../orpc";
+import { type BaseContext } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withAuthorization } from "../orpc-authorization";
 
 const os = implement(workMapContract).$context<BaseContext>().use(withAuth);
 

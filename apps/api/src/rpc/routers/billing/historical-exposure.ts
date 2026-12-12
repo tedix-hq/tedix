@@ -22,7 +22,8 @@ import {
 } from "@tedix/db/queries/billing/historical-exposure";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { requireOrgId } from "../../org-scope";
-import { userHoldsPermission, type BaseContext } from "../../orpc";
+import { userHoldsPermission } from "../../orpc-authorization";
+import { type BaseContext } from "../../orpc";
 import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mode";
 import { resolveStripeEnvironment } from "../../../lib/stripe-environment";
 

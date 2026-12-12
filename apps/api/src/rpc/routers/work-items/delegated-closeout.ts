@@ -30,12 +30,8 @@ import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
 import { completeWorkItem } from "@tedix/db/queries/work-items/crud";
-import {
-	createError,
-	ErrorCodes,
-	type BaseContext,
-	withAuthorization,
-} from "../../orpc";
+import { createError, ErrorCodes, type BaseContext } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
 import { requireOrgId } from "../../org-scope";
 import { assertTediAccess } from "../work-items-principal";
 import {

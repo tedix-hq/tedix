@@ -1,5 +1,6 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import { AUTHZ, ErrorCodes, createError, withAuthorization } from "../../orpc";
+import { AUTHZ, withAuthorization } from "../../orpc-authorization";
+import { ErrorCodes, createError } from "../../orpc";
 import {
 	getCatalogAppById,
 	getCatalogAppBySlug,

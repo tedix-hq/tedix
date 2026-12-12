@@ -64,15 +64,9 @@ import {
 	INBOUND_EMAIL_POLICY,
 	parseInboundRoutingPolicy,
 } from "../../lib/inbound-email-policy";
-import {
-	AUTHZ,
-	withAuthorization,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-	withServiceAuth,
-} from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth, withServiceAuth } from "../orpc-forwarded-identity";
 
 function normalizeOptionalJsonRecord(
 	value: Record<string, unknown> | null | undefined,

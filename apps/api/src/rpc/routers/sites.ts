@@ -44,8 +44,8 @@ import {
 	createError,
 	ErrorCodes,
 	skipOutputValidation,
-	withAuthorization,
 } from "../orpc";
+import { withAuthorization } from "../orpc-authorization";
 import { reconcileOrganizationSites } from "../../services/site-reconciliation";
 import {
 	inspectCmsMediaResource,

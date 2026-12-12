@@ -4,13 +4,11 @@ import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import { getSkillRun } from "@tedix/db/queries/skill-runs";
 import { getRunArtifact } from "@tedix/db/queries/skill-run-artifacts";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
+import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
 	hasTedisReadAuthorization,
 	hasRequiredScope,
-} from "../rpc/orpc";
+} from "../rpc/orpc-authorization";
 import { authorizeDerivedOutputSources } from "./os-derived-resource-access";
 
 /** The caller, current app grants and active slot have already been checked by the app router. */

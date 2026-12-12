@@ -1,4 +1,5 @@
-import { AUTHZ, type BaseContext, ErrorCodes, createError } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { attachDelegationRecovery } from "./child-tree-recovery";
 import { excludeWithdrawnSteering } from "../kernel/steering-history";
 import {

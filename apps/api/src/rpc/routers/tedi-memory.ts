@@ -35,13 +35,9 @@ import {
 } from "../../services/tedi-memory";
 import { tediMemoryStore } from "../../services/tedi-memory-store";
 import { requireOrgId } from "../org-scope";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-	withAuthorization,
-} from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withAuthorization } from "../orpc-authorization";
 
 const os = implement(tediMemoryContract).$context<BaseContext>().use(withAuth);
 const readOs = os.use(

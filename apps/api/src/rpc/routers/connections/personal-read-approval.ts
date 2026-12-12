@@ -20,12 +20,8 @@ import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import { canonicalDigest } from "../../../lib/blueprint-digest";
-import {
-	bindForwardedOwnerHostSession,
-	createError,
-	ErrorCodes,
-	type BaseContext,
-} from "../../orpc";
+import { bindForwardedOwnerHostSession } from "../../orpc-authentication";
+import { createError, ErrorCodes, type BaseContext } from "../../orpc";
 import { fetchNamedConnection } from "./policy-resolution";
 
 /** Only an owner-host can ask for one read. A browser decision cannot change standing policy. */

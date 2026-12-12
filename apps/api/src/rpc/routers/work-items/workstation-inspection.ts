@@ -15,12 +15,10 @@ import type { WorkAttempt } from "@tedix/db/schema/work-items";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	AUTHZ,
-	createError,
-	createErrorWithData,
-	ErrorCodes,
 	userHoldsPermission,
 	withAuthorization,
-} from "../../orpc";
+} from "../../orpc-authorization";
+import { createError, createErrorWithData, ErrorCodes } from "../../orpc";
 import { resolveAttemptIdentity } from "./factory-lifecycle";
 import {
 	assertWorkItemAccess,

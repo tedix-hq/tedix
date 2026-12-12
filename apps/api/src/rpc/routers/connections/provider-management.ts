@@ -1,11 +1,6 @@
 import { getDescopeManagement } from "../../../lib/descope-management";
-import {
-	AUTHZ,
-	type BaseContext,
-	ErrorCodes,
-	createError,
-	createScopeMiddleware,
-} from "../../orpc";
+import { AUTHZ, createScopeMiddleware } from "../../orpc-authorization";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { type ConnectionCredentialProfile } from "@tedix/api-contract/schemas/connection-provider-templates";
 import { ORPCError } from "@orpc/server";
 import { uploadTenantApiKeyToken } from "@tedix/auth/connections";

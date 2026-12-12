@@ -17,13 +17,9 @@ import {
 	reconcileMcpGatewayDetections,
 	type ApprovedMcpDestination,
 } from "../../services/mcp-network-security";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const os = implement(mcpNetworkSecurityContract).$context<BaseContext>();
 const authed = os.use(withAuth);

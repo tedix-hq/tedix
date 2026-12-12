@@ -32,13 +32,9 @@ import {
 	updateMemberRole as updateMemberRoleD1,
 } from "@tedix/db/queries/organization-members";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import {
-	withAuthorization,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { withAuthorization } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import {
 	ASSIGNABLE_ROLES,
 	isTenantGrantablePermission,

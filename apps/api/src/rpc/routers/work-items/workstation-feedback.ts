@@ -4,7 +4,8 @@ import { findKernelRuntimeRunByChild } from "@tedix/db/queries/kernel-runtime-ru
 import { recordWorkAttemptMessageDelivery } from "@tedix/db/queries/work-items/attempt-steps";
 import { getWorkstationInspectionAuthority } from "@tedix/db/queries/workstations";
 import type { WorkAttemptMessageRow } from "@tedix/db/schema/work-items";
-import { type BaseContext, userHoldsPermission } from "../../orpc";
+import { type BaseContext } from "../../orpc";
+import { userHoldsPermission } from "../../orpc-authorization";
 import { controlHomeRunSteering } from "../kernel-runtime/run-steering";
 import { requireOwnerAdminWorkItemAuthor } from "./policy-helpers";
 

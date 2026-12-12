@@ -12,7 +12,7 @@ import {
 	searchKnowledge,
 } from "@tedix/db/queries/cognitive/knowledge-entries";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
-import { AUTHZ, withAuthorization } from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { withOrg } from "../org-scope";
 import { authedKnowledge } from "./cognitive-shared";
 

@@ -36,13 +36,9 @@ import {
 	requestDirectUpload,
 	uploadImageBytes,
 } from "../../lib/cf-images";
-import {
-	type BaseContext,
-	createError,
-	createScopeMiddleware,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { createScopeMiddleware } from "../orpc-authorization";
+import { withAuth } from "../orpc-forwarded-identity";
 
 type EntityType = "organization" | "app" | "tedi";
 

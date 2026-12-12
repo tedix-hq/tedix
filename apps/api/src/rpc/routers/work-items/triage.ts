@@ -14,7 +14,8 @@ import { listProjects } from "@tedix/db/queries/projects";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/crud";
 import { requireFactoryAcceptance } from "../../../services/factory-cycle";
 import { withOrg } from "../../org-scope";
-import { createError, ErrorCodes, withAuthorization } from "../../orpc";
+import { createError, ErrorCodes } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
 import {
 	assertWorkItemAccess,
 	authOs,

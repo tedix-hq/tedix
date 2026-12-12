@@ -36,14 +36,9 @@ import {
 	resolveBillingSettlementMode,
 	resolveInstallationEntitlementGrants,
 } from "../../lib/billing-settlement-mode";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuthorization,
-	withServiceAuth,
-} from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withServiceAuth } from "../orpc-forwarded-identity";
 import { requireStepUp } from "../step-up";
 import {
 	requireOrganizationAccess,

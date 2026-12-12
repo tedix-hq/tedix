@@ -1,6 +1,7 @@
 import { call, os } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
-import { AUTHZ, type BaseContext } from "./orpc";
+import { AUTHZ } from "./orpc-authorization";
+import { type BaseContext } from "./orpc";
 
 const useHome = os
 	.$context<BaseContext>()

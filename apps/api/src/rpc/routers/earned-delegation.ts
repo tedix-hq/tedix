@@ -24,13 +24,9 @@ import {
 } from "@tedix/db/queries/earned-delegation/promotion-proposals";
 import { invalidateKernelContextCache } from "../../kernel/context-cache";
 import { requireOrgIdOrInput } from "../org-scope";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import {
 	earnedDelegationEvidenceReviewerActor,
 	governanceAuthorityActor,

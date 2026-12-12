@@ -14,7 +14,8 @@ import {
 	rotateApiKey as rotateApiKeyDb,
 } from "@tedix/db/queries/api-keys";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import { AUTHZ, type BaseContext, createError, ErrorCodes } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { requireStepUp } from "../step-up";
 import {
 	requireOrganizationAccess,

@@ -7,7 +7,8 @@ import { mcpEventSettings } from "../../../services/provider-events/types";
 import { disableSubscription } from "../../../services/provider-events/subscriptions";
 import { ensureHomeConversationAccess } from "../kernel/run-store";
 import { resolveOrganizationId } from "../kernel/runtime-shared";
-import { AUTHZ, ErrorCodes, createError } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { ErrorCodes, createError } from "../../orpc";
 import { authed } from "./policy-normalization";
 
 export const listConversationWaitsRoute = authed.listConversationWaits

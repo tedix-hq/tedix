@@ -49,13 +49,9 @@ import {
 } from "../../integrations/dataforseo/research";
 import { requireAppForOrg } from "../app-scope";
 import { type OrgContext, withOrg } from "../org-scope";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const seoOs = implement(seoContract).$context<BaseContext>();
 const authedOs = seoOs.use(withAuth);

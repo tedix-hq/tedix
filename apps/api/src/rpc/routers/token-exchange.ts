@@ -9,14 +9,9 @@ import {
 	TokenExchangeRefused,
 } from "../../services/token-exchange-broker";
 import { withOrg } from "../org-scope";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-	withAuthorization,
-} from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const tokenExchangeOs = implement(
 	tokenExchangeContract,

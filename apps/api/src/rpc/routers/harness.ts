@@ -54,13 +54,9 @@ import {
 } from "../../services/harness-persistence";
 import { archiveHarnessEvalResultBody } from "../../services/harness-eval-archive";
 import { archiveTraceBundleBody } from "../../services/trace-bundle-archive";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { requireTediAccess, type TediAccessPolicy } from "../tedi-access";
 import {

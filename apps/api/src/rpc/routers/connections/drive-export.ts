@@ -1,5 +1,5 @@
 import { saveDriveExport } from "../../../services/drive-export-save";
-import { AUTHZ } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
 import { requireOrgId } from "../../org-scope";
 import { authedOs } from "./policy-resolution";
 

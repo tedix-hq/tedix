@@ -179,7 +179,7 @@ describe("OIDC Tedix sessions", () => {
 			});
 		}
 		expect(statements).toHaveLength(0);
-		const { hasRequiredScope } = await import("./rpc/orpc");
+		const { hasRequiredScope } = await import("./rpc/orpc-authorization");
 		expect(hasRequiredScope(context, "apps:read")).toBe(true);
 		expect(hasRequiredScope(context, "apps:write")).toBe(false);
 		const { organizationsContractRouter } =

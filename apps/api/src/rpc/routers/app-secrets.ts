@@ -31,14 +31,9 @@ import {
 	encryptAppSecret,
 	generateSecretHint,
 } from "@tedix/db/utils/secrets-encryption";
-import {
-	AUTHZ,
-	type BaseContext,
-	base,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, base, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 /**
  * Create the contract implementer with base context

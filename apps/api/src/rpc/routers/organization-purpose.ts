@@ -9,7 +9,9 @@ import {
 	listPurposeCharterRevisions,
 } from "@tedix/db/queries/organization-purpose";
 import { requireOrgId } from "../org-scope";
-import { AUTHZ, withAuthorization, type BaseContext, withAuth } from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { type BaseContext } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const purposeOs = implement(
 	organizationPurposeContract,

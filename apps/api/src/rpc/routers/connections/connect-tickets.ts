@@ -14,13 +14,12 @@ import {
 } from "@tedix/db/queries/connection-instances";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
 import {
-	AUTHZ,
 	type BaseContext,
 	createError,
 	createErrorWithData,
 	ErrorCodes,
-	userHoldsPermission,
 } from "../../orpc";
 import { requireOrgId } from "../../org-scope";
 import { authedOs, requireUserId } from "./policy-resolution";

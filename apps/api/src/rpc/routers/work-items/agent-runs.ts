@@ -8,7 +8,8 @@ import { requireOrgId } from "../../org-scope";
 import { AGENT_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-runs";
 import { sendAgentRunPersonUpdate } from "../../../services/agent-run-person-update";
 import { describeAgentRuns } from "../../../services/agent-run-status";
-import { createError, ErrorCodes, withAuthorization } from "../../orpc";
+import { createError, ErrorCodes } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
 import { assertTediAccess } from "../work-items-principal";
 import { assertWorkItemAccess, authOs } from "./policy-helpers";
 

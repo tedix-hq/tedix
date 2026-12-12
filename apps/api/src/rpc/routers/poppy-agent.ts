@@ -14,14 +14,9 @@ import { loadPoppyIssuer } from "../../services/poppy-issuer";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { withOrg } from "../org-scope";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-	withAuthorization,
-} from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { type TediAccessPolicy, requireTediAccess } from "../tedi-access";
 
 const poppyAgentOs = implement(poppyAgentContract).$context<BaseContext>();

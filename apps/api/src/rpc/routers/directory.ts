@@ -13,13 +13,9 @@ import {
 } from "@tedix/db/queries/organizations";
 import { getOrganizationSurfaceSignals } from "@tedix/db/queries/tenant-directory";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-	withAuthorization,
-} from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withAuthorization } from "../orpc-authorization";
 import { platformDomain as platformDomainOf } from "@tedix/worker-kit/platform-hosts";
 
 /**

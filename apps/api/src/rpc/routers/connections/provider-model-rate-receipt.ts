@@ -1,6 +1,7 @@
 import { getProviderModelRateReceipt } from "@tedix/db/queries/billing/provider-model-rates";
 import { withOrg } from "../../org-scope";
-import { createError, ErrorCodes, withAuthorization } from "../../orpc";
+import { createError, ErrorCodes } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
 import { mcpOrAuthOs } from "./policy-resolution";
 import { authorizeProductionReadCheck } from "./production-read-check";
 

@@ -20,7 +20,8 @@ import { purgeMcpDiscoveryCache } from "./app-discovery-cache";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import type { AppMetadata } from "@tedix/db/schema/apps";
 import { requireOrgId } from "../org-scope";
-import { type BaseContext, createError, ErrorCodes, withAuth } from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 export const sitesOs = implement(sitesContract).$context<BaseContext>();
 export const authedSitesOs = sitesOs.use(withAuth);

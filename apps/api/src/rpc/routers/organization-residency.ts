@@ -15,7 +15,9 @@ import {
 	getMemberByUserId,
 	getMemberByCanonicalUserId,
 } from "@tedix/db/queries/organization-members";
-import { AUTHZ, withAuth, type BaseContext } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { withAuth } from "../orpc-forwarded-identity";
+import { type BaseContext } from "../orpc";
 import { requireOrgId } from "../org-scope";
 import { allowedResidencyProviders } from "../../services/data-residency";
 

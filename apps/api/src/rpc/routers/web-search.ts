@@ -21,13 +21,9 @@ import { getConnectionProviderById } from "@tedix/db/queries/connection-provider
 import { runWebSearch } from "../../services/web-search";
 import { resolveCredentialChain } from "./connections/policy-resolution";
 import { withOrg } from "../org-scope";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-	withAuthorization,
-} from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withAuthorization } from "../orpc-authorization";
 
 const webSearchOs = implement(webSearchContract).$context<BaseContext>();
 // Machine plane: the dedicated scope the tedi runtime delegates over its

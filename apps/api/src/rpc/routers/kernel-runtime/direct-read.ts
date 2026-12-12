@@ -34,7 +34,8 @@ import {
 } from "@tedix/mcp-shared/bounded-list";
 import { resolveConnectionAvailability } from "../../../services/connection-availability";
 import { retainKernelToolResult } from "../../../services/kernel-tool-result-retention";
-import { AUTHZ, ErrorCodes, createError } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { ErrorCodes, createError } from "../../orpc";
 import {
 	ensureHomeConversationAccess,
 	insertKernelRuntimeEvent,

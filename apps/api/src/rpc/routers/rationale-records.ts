@@ -56,15 +56,14 @@ import {
 	mergeAutoCitedFactEvidence,
 } from "../../services/rationale-evidence";
 import { episodeTraceId } from "../episode-trace";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import {
-	AUTHZ,
-	withAuthorization,
 	type BaseContext,
 	createError,
 	ErrorCodes,
 	skipOutputValidation,
-	withAuth,
 } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import {
 	insertRuntimeEvent,
 	resolveTediRuntimeBackend,

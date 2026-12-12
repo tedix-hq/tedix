@@ -48,13 +48,11 @@ import { getUserConfig, putUserConfig } from "@tedix/db/queries/user-configs";
 import { withOrg } from "../org-scope";
 import {
 	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
 	hasRequiredScope,
 	userHoldsPermission,
-	withAuth,
-} from "../orpc";
+} from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const os = implement(userSettingsContract).$context<BaseContext>();
 

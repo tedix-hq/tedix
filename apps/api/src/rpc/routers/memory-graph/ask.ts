@@ -2,7 +2,8 @@ import * as z from "zod";
 import { objectSpanTelemetry, tracedAi } from "../../../lib/traced-ai";
 import { recallMemoryFacts } from "../../../services/memory-hybrid-recall";
 import { withOrg } from "../../org-scope";
-import { AUTHZ, ErrorCodes, createError } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { ErrorCodes, createError } from "../../orpc";
 import type { KernelEnv } from "../kernel/llm";
 import { authed } from "./policy-operations";
 

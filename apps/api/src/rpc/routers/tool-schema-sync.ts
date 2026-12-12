@@ -10,14 +10,14 @@ import {
 	type ToolSchemaSyncInput,
 	toolSchemaSyncContract,
 } from "@tedix/api-contract/contracts/tool-schema-sync";
+import { AUTHZ } from "../orpc-authorization";
 import {
-	AUTHZ,
 	type BaseContext,
 	createError,
 	ErrorCodes,
-	withAuth,
 	withFleetAuthority,
 } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 type WorkflowBinding = {
 	create(input: { params: ToolSchemaSyncInput }): Promise<{ id: string }>;

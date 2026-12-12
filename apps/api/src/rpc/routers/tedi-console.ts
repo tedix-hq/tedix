@@ -14,14 +14,9 @@ import { getRequestOrganizationMembership } from "../org-membership";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { listOsOutputs } from "../../services/workspace-output-storage";
 import { extractBearerToken } from "@tedix/worker-kit/request-auth";
-import {
-	AUTHZ,
-	withAuthorization,
-	withAuth,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-} from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { withAuth } from "../orpc-forwarded-identity";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { requireOrgId } from "../org-scope";
 import { emitAuditEvent } from "../audit-helpers";
 import { requireWorkspace } from "./os-workspaces-shared";

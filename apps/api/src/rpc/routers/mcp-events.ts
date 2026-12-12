@@ -53,14 +53,11 @@ import { getRequestOrganizationMembership } from "../org-membership";
 import { enforceConnectionConsumerGrants } from "./connections/consumer-grant-resolution";
 import {
 	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
 	hasTedisReadAuthorization,
-	withAuth,
 	withAuthorization,
-	withServiceAuth,
-} from "../orpc";
+} from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth, withServiceAuth } from "../orpc-forwarded-identity";
 
 const eventsOs = implement(mcpEventsContract).$context<BaseContext>();
 const authenticatedOs = eventsOs.use(withAuth);

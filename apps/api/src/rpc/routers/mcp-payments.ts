@@ -35,27 +35,27 @@ import * as z from "zod";
 import {
 	AUTHZ,
 	withAuthorization,
+	userHoldsPermission,
+} from "../orpc-authorization";
+import {
 	type BaseContext,
 	createError,
 	ErrorCodes,
-	userHoldsPermission,
-	withAuth,
 	withFleetAuthority,
 } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const mcpPaymentsOs = implement(mcpPaymentsContract).$context<BaseContext>();
 const authedOs = mcpPaymentsOs.use(withAuth);
-const fixtureOs = authedOs
-	.use(withFleetAuthority)
-	.use(
-		withAuthorization(
-			{
-				handlerOwnedUserAuthorization:
-					"Only the designated verified agent in the isolated test organization can change its test budget.",
-			},
-			"mcp:settings.write",
-		),
-	);
+const fixtureOs = authedOs.use(withFleetAuthority).use(
+	withAuthorization(
+		{
+			handlerOwnedUserAuthorization:
+				"Only the designated verified agent in the isolated test organization can change its test budget.",
+		},
+		"mcp:settings.write",
+	),
+);
 
 async function budgetOverrideRequestId(eventId: string): Promise<string> {
 	const digest = new Uint8Array(

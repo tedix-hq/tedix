@@ -73,16 +73,14 @@ import {
 } from "../../lib/work-agent-session-board";
 import { acceptAgentSessionEvents } from "../../services/agent-session-request-ledger";
 import { requireOrgId } from "../org-scope";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
 	userHoldsPermission,
 	withAuthorization,
 	AUTHZ,
 	createScopeMiddleware,
-} from "../orpc";
+} from "../orpc-authorization";
 
 const sessionsOs = implement(workAgentSessionsContract).$context<BaseContext>();
 const authenticatedOs = sessionsOs.use(withAuth);

@@ -337,7 +337,7 @@ async function shareRecipient(request: Request, env: CloudflareEnv) {
 		authorizeOsShareRecipient,
 		identifyOsShareRecipient,
 		osShareCallerMayManage,
-	} = await import("../rpc/orpc");
+	} = await import("../rpc/os-share-authorization");
 	return {
 		authorize: (
 			link: { organizationId: string },

@@ -20,7 +20,9 @@ import {
 	getRuntimeTools,
 } from "../../lib/app-gating";
 import { withOrg } from "../org-scope";
-import { AUTHZ, withAuthorization, type BaseContext, withAuth } from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { type BaseContext } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const gatingOs = implement(appGatingContract).$context<BaseContext>();
 const authedOs = gatingOs.use(withAuth);

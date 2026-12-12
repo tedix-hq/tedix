@@ -20,13 +20,8 @@ import {
 	candidateRoom,
 	candidateGuarded,
 } from "./repository-candidate-policy";
-import {
-	AUTHZ,
-	createError,
-	ErrorCodes,
-	userHoldsPermission,
-	type BaseContext,
-} from "../../orpc";
+import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
+import { createError, ErrorCodes, type BaseContext } from "../../orpc";
 import {
 	assertTediAccess,
 	verifiedExternalAgent,

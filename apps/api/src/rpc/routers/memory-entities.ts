@@ -11,13 +11,9 @@ import type {
 } from "@tedix/db/queries/memory-entities";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { requireOrgId } from "../org-scope";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const memoryEntitiesOs = implement(
 	memoryEntitiesContract,

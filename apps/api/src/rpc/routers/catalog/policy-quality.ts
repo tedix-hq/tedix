@@ -2,9 +2,9 @@ import {
 	type BaseContext,
 	ErrorCodes,
 	createError,
-	withAuth,
 	withFleetAuthority,
 } from "../../orpc";
+import { withAuth } from "../../orpc-forwarded-identity";
 import type {
 	CatalogInstallability,
 	CatalogQuality,

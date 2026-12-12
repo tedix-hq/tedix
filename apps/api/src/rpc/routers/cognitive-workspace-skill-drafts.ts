@@ -10,13 +10,8 @@ import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-sch
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { requireOrgId } from "../org-scope";
 import { getRequestOrganizationMembership } from "../org-membership";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuthorization,
-} from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import {
 	authedSkills,
 	skillSchedulePolicyChanged,

@@ -1,6 +1,7 @@
 import { resolveCorsOrigin } from "../../../lib/cors-origins";
 import { settleOutboundMcpOAuth } from "../../../oauth-cimd-callback";
-import { AUTHZ, type BaseContext, createError, ErrorCodes } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { requireOrgId } from "../../org-scope";
 import { authedOs, requireUserId } from "./policy-resolution";
 

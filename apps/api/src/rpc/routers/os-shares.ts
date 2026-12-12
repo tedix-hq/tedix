@@ -73,13 +73,11 @@ import {
 import { requireOrgId } from "../org-scope";
 import {
 	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
 	userHoldsPermission,
-	withAuth,
 	withAuthorization,
-} from "../orpc";
+} from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { OS_SHARES_AUDIT, osAudit } from "../os-audit";
 import { resolveCreator } from "./os-workspaces-shared";
 import { resolveWorkspaceResourceAvailability } from "../../services/os-workspace-resource-availability";

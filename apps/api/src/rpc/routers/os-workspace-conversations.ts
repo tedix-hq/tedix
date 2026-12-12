@@ -14,13 +14,9 @@ import { implement, ORPCError } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { queryDb } from "./os-workspaces-shared";
 import { requireOrgId } from "../org-scope";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
 
 const osWorkspacesOs = implement(osWorkspacesContract).$context<BaseContext>();

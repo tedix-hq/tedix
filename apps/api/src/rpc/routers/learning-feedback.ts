@@ -42,13 +42,11 @@ import {
 import { requireOrgId } from "../org-scope";
 import {
 	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
 	withAuthorization,
 	userHoldsPermission,
-} from "../orpc";
+} from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const learningFeedbackOs = implement(
 	learningFeedbackContract,

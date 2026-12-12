@@ -58,13 +58,8 @@ import {
 	renameOrganizationUnifiedGateway,
 } from "../../lib/organization-mcp-gateway";
 import { autoProvisionFirstTedi } from "../../lib/tedi-provisioning";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuthorization,
-} from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import {
 	descopeTenantRolesForMemberRole,
 	ensurePersonalDescopeTenantMembership,

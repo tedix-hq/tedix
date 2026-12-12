@@ -20,7 +20,7 @@ import {
 	type WorkItemRelationEdge,
 	isLaneReadyExecutorReference,
 } from "@tedix/api-contract/schemas/work-items";
-import { AUTHZ, withAuthorization } from "../../orpc";
+import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { isWorkReminder } from "../../../services/work-reminders";
 import {
 	defaultAccountableOwner,

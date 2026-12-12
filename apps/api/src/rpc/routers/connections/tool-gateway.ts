@@ -11,14 +11,12 @@ import {
 	TOOL_GATEWAY_POLICY_SLUG,
 	parseToolGatewayPolicy,
 } from "@tedix/api-contract/schemas/tool-gateway";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import {
-	type BaseContext,
-	ErrorCodes,
-	createError,
 	withAuthorization,
 	withConnectionCredentialResolutionAuthority,
-	resolveServiceBindingOrganizationId,
-} from "../../orpc";
+} from "../../orpc-authorization";
+import { resolveServiceBindingOrganizationId } from "../../orpc-forwarded-identity";
 import { mcpOrAuthOs } from "./policy-resolution";
 
 /**

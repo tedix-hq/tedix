@@ -1,11 +1,7 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import {
-	AUTHZ,
-	ErrorCodes,
-	createError,
-	skipOutputValidation,
-} from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { ErrorCodes, createError, skipOutputValidation } from "../../orpc";
 import {
 	acquireGraphProjectionLease,
 	getGraphProjectionBacklogStats,

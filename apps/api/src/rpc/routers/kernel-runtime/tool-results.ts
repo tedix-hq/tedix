@@ -5,7 +5,8 @@ import {
 } from "../../../services/kernel-tool-result-retention";
 import { ensureHomeConversationAccess } from "../kernel/run-store";
 import { resolveOrganizationId } from "../kernel/runtime-shared";
-import { AUTHZ, ErrorCodes, createError } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { ErrorCodes, createError } from "../../orpc";
 import { authed } from "./policy-normalization";
 
 export const readToolResultRoute = authed.readToolResult

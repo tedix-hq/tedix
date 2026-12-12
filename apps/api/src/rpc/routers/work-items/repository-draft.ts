@@ -5,7 +5,8 @@ import {
 	recordedRepositoryCandidate,
 	repositoryCandidateDescriptor,
 } from "../../../services/work-repository-draft";
-import { AUTHZ, createError, ErrorCodes } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { createError, ErrorCodes } from "../../orpc";
 import { authOs } from "./policy-helpers";
 import {
 	candidateAccess as access,

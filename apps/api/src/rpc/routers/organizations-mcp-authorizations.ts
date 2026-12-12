@@ -32,13 +32,9 @@ import {
 	getHumanMcpConsentOptions,
 	verifyHumanMcpGrant,
 } from "../../lib/mcp-grant";
-import {
-	AUTHZ,
-	createError,
-	ErrorCodes,
-	withAuthorization,
-	withServiceAuth,
-} from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { createError, ErrorCodes } from "../orpc";
+import { withServiceAuth } from "../orpc-forwarded-identity";
 import {
 	gatewayUrl,
 	requireAdminOrOwner,

@@ -1,4 +1,4 @@
-import { AUTHZ } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
 import { requireOrgId } from "../../org-scope";
 import { authed } from "./policy-normalization";
 import { storeHomeAttachment } from "./attachment-storage";

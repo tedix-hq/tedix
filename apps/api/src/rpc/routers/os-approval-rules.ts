@@ -29,13 +29,11 @@ import type { OsApprovalRuleRow } from "@tedix/db/schema/os-approval-rules";
 import { withOrg } from "../org-scope";
 import {
 	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
 	withAuthorization,
 	hasRequiredScope,
-} from "../orpc";
+} from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { OS_APPROVAL_RULES_AUDIT, osAudit } from "../os-audit";
 import { matchingApprovalRule, recordRuleUse } from "./approval-rule-matcher";
 import { resolveCreator } from "./os-workspaces-shared";

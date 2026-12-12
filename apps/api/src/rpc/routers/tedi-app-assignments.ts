@@ -53,13 +53,9 @@ import {
 } from "../../services/tedi-mcp-access";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { withOrg } from "../org-scope";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const assignmentsOs = implement(
 	tediAppAssignmentsContract,

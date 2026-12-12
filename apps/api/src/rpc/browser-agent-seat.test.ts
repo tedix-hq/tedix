@@ -14,11 +14,11 @@ import { auditActor, emitAuditEvent } from "./audit-helpers";
 import { bindBrowserAgentSeat } from "./browser-agent-seat";
 import {
 	AUTHZ,
-	withAuth,
 	withPermission,
 	userHoldsPermission,
-	type BaseContext,
-} from "./orpc";
+} from "./orpc-authorization";
+import { withAuth } from "./orpc-forwarded-identity";
+import { type BaseContext } from "./orpc";
 import { verifiedWorkItemCommentAuthor } from "./routers/work-items-principal";
 import { insertKernelRuntimeEvent } from "./routers/kernel/run-store";
 import { defaultHomeConversationIdForCaller } from "./routers/kernel/conversation-origin";

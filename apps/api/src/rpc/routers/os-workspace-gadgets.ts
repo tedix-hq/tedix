@@ -70,13 +70,9 @@ import {
 } from "./os-workspaces-shared";
 import { requireOrgId } from "../org-scope";
 import { assertRowDependentsClear } from "../row-dependents";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
 import { readWorkspaceExecutionOutput } from "./os-workspace-executions";
 

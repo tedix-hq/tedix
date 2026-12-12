@@ -17,7 +17,8 @@ import {
 	deleteCanonicalMemoryProjection,
 	reconcileCanonicalMemoryProjection,
 } from "../../../integrations/cloudflare/agent-memory";
-import { AUTHZ, type BaseContext, ErrorCodes, createError } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { autoLinkFactsWithJev } from "../../../services/jev-graph-auto-linking";
 import {
 	countEdgesForFact,

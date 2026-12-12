@@ -35,14 +35,14 @@ import {
 } from "@tedix/db/queries/role-templates";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { requireOrgId, requireOrgIdOrInput } from "../org-scope";
+import { AUTHZ } from "../orpc-authorization";
 import {
-	AUTHZ,
 	type BaseContext,
 	createError,
 	ErrorCodes,
 	skipOutputValidation,
-	withAuth,
 } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { hasEarnedDelegationGovernanceAuthority } from "./earned-delegation-access";
 
 const roleTemplatesOs = implement(

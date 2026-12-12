@@ -41,7 +41,7 @@ import {
 import { appHasAihMcpResource } from "../../services/tedi-mcp-access";
 import { requireTediRequestIdentity } from "../org-scope";
 import type { BaseContext } from "../orpc";
-import { withTediAuth } from "../orpc";
+import { withTediAuth } from "../orpc-forwarded-identity";
 import { evaluateExternalMcpCatalogGate } from "./mcp-credential-catalog-gate";
 import { authorizeTediCredentialExchange } from "./mcp-credential-policy";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";

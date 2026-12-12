@@ -13,12 +13,8 @@ import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { insertTediRuntimeEvent } from "@tedix/db/queries/cognitive-runtime";
 import { resolveKernelConversationAccess } from "../../../kernel/conversation-access";
 import { requireOrgId, requireTediRequestIdentity } from "../../org-scope";
-import {
-	type BaseContext,
-	withTediAuth,
-	createError,
-	ErrorCodes,
-} from "../../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../../orpc";
+import { withTediAuth } from "../../orpc-forwarded-identity";
 import { assembleHomeContext } from "../kernel/context-assembly";
 import { fetchConversationHistory } from "../kernel/context-history";
 import { renderHomeTurnContext } from "../kernel/context-render";

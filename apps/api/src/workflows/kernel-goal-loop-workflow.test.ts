@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { hasRequiredScope } from "../rpc/orpc";
+import { hasRequiredScope } from "../rpc/orpc-authorization";
 
 vi.mock("cloudflare:workers", () => ({
 	WorkflowEntrypoint: class {},

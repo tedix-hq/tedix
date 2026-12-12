@@ -18,13 +18,11 @@ import {
 } from "@tedix/auth/oauth-client-registration";
 import {
 	AUTHZ,
-	type BaseContext,
-	ErrorCodes,
-	createError,
 	withAuthorization,
 	withConnectionCredentialResolutionAuthority,
 	userHoldsPermission,
-} from "../../orpc";
+} from "../../orpc-authorization";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import {
 	buildConnectionProviderMaps,
 	getConnectionProviderByDescopeAppId,

@@ -22,13 +22,9 @@ import {
 	resolveTenantBehavioralEvalRunDetail,
 } from "../../services/tenant-behavioral-eval-archive";
 import { advanceTenantBehavioralEvalRun } from "../../services/tenant-behavioral-evals";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { kernelRuntimeContractRouter } from "./kernel-runtime";
 
 const os = implement(tenantBehavioralEvalsContract).$context<BaseContext>();

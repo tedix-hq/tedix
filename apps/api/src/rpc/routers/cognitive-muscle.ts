@@ -21,7 +21,8 @@ import {
 } from "@tedix/db/queries/skill-lifecycle";
 import { recordSkillUsageEvent } from "@tedix/db/queries/skill-usage";
 import { assertSkillPromotionPremortem } from "../../services/decision-hygiene";
-import { AUTHZ, createError, createErrorWithData, ErrorCodes } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { createError, createErrorWithData, ErrorCodes } from "../orpc";
 import {
 	appendRevisionReasoning,
 	authedMuscle,

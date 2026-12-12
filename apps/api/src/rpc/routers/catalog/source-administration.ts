@@ -12,13 +12,8 @@ import {
 	getSyncLogsCatalog,
 	listCatalog,
 } from "./discovery-sync";
-import {
-	AUTHZ,
-	ErrorCodes,
-	createError,
-	skipOutputValidation,
-	withAuthorization,
-} from "../../orpc";
+import { AUTHZ, withAuthorization } from "../../orpc-authorization";
+import { ErrorCodes, createError, skipOutputValidation } from "../../orpc";
 import type { ReconcileCatalogAppStage } from "@tedix/api-contract/schemas/catalog";
 import { createBaseAppFromCatalog } from "@tedix/db/queries/catalog/create-base-app";
 import { validateUrl } from "@tedix/ssrf-guard";

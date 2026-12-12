@@ -26,7 +26,8 @@ import { listSkillSchedules } from "@tedix/db/queries/skill-schedules";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { eventArgumentsReadback } from "../../../services/provider-events/types";
 import { registerSubscription } from "../../../services/provider-events/subscriptions";
-import { createError, ErrorCodes, withAuthorization } from "../../orpc";
+import { createError, ErrorCodes } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
 import { agentAdminFetch } from "./runtime-admin";
 import {
 	authedTedisOs,

@@ -8,13 +8,11 @@ import {
 	pilotTediApprovalProposals,
 } from "../../../services/organization-interactions";
 import { resolveHomeAttachments } from "./attachment-storage";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import {
-	type BaseContext,
-	ErrorCodes,
 	callerCanReadWorkItems,
-	createError,
 	assertOsApprovalAuthorization,
-} from "../../orpc";
+} from "../../orpc-authorization";
 import { recordDelegationFyi } from "@tedix/db/queries/work-items/delegation-autonomy";
 import type { CodemodeExecuteWritePayload } from "@tedix/api-contract/schemas/codemode-execute-write";
 import type {

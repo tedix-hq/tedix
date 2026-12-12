@@ -3,7 +3,8 @@ import { fencedOrganizationBucket } from "../../../services/organization-storage
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { artifactContributionCustody } from "./artifact-contribution-custody";
-import { AUTHZ, ErrorCodes, createError, withAuthorization } from "../../orpc";
+import { AUTHZ, withAuthorization } from "../../orpc-authorization";
+import { ErrorCodes, createError } from "../../orpc";
 import {
 	ProvisioningHttpError,
 	getAgentDiagnostics,

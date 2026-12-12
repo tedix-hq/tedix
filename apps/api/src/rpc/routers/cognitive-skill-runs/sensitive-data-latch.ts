@@ -11,7 +11,8 @@ import {
 	clearRunSensitiveDataLatch,
 	getRunSensitiveDataLatch,
 } from "@tedix/db/queries/sensitive-data-latch";
-import { AUTHZ, createError, ErrorCodes } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { createError, ErrorCodes } from "../../orpc";
 import { withOrg } from "../../org-scope";
 import { authedSkills } from "../cognitive-shared";
 import { verifiedActiveUserMembership } from "../work-items-principal";

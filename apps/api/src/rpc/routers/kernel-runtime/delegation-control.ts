@@ -6,13 +6,8 @@ import { insertKernelRuntimeEvent } from "../kernel/run-store";
 import { homeDelegationCompletionEventId } from "../kernel/run-store-completion";
 import { EnqueueHomeMessageInputSchema } from "@tedix/api-contract/schemas/kernel-runtime";
 import { isHomeRouteRetryable } from "@tedix/api-contract/utils/home-route-retry";
-import {
-	AUTHZ,
-	type BaseContext,
-	ErrorCodes,
-	createError,
-	userHoldsPermission,
-} from "../../orpc";
+import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { approvalDecision } from "@tedix/api-contract/utils/approval-decision";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { grantConversationSessionPolicy } from "@tedix/db/queries/conversation-session-policies";

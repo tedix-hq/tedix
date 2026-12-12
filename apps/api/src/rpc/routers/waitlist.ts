@@ -22,14 +22,14 @@ import type {
 import type { getManagementClient } from "@tedix/auth/client";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
+import { AUTHZ } from "../orpc-authorization";
 import {
-	AUTHZ,
 	type BaseContext,
 	createError,
 	ErrorCodes,
-	withAuth,
 	withFleetAuthority,
 } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 /** Descope custom attribute key backing the waitlist gate. */
 const WAITLIST_ATTR = "waitlistStatus";

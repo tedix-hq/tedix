@@ -20,13 +20,9 @@ import {
 	getCfImage,
 	requestDirectUpload,
 } from "../../lib/cf-images";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-	withAuthorization,
-} from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withAuthorization } from "../orpc-authorization";
 
 const os = implement(userProfileContract).$context<BaseContext>();
 const authed = os.use(withAuth);

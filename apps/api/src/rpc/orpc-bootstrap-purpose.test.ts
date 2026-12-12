@@ -8,7 +8,8 @@ import { apiKeys } from "@tedix/db/schema/api-keys";
 import * as agentTables from "@tedix/db/schema/external-agent-identity";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
-import { type BaseContext, withAuth } from "./orpc";
+import { type BaseContext } from "./orpc";
+import { withAuth } from "./orpc-forwarded-identity";
 import { workItemsContractRouter } from "./routers/work-items";
 
 const ORG = "00000000-0000-4000-8000-000000000001";

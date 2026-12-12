@@ -1,6 +1,8 @@
 import { call, os } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { type BaseContext, withAuth, createScopeMiddleware } from "../../orpc";
+import { type BaseContext } from "../../orpc";
+import { withAuth } from "../../orpc-forwarded-identity";
+import { createScopeMiddleware } from "../../orpc-authorization";
 import { internalDelegationContext } from "../kernel-runtime/delegation-context";
 import {
 	TEDI_ACCESS_CASES,

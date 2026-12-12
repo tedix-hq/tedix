@@ -7,7 +7,7 @@ import {
 	resolveProviderContactInstallation,
 } from "@tedix/db/queries/embedded-contacts";
 import { requireOrgId } from "../../org-scope";
-import { withExactApiKeyScope } from "../../orpc";
+import { withExactApiKeyScope } from "../../orpc-authorization";
 import { AUTHZ, authedTedisOs, createError, ErrorCodes } from "./helpers";
 function companyDto(
 	row: NonNullable<Awaited<ReturnType<typeof getEmbeddedContactCompany>>>,

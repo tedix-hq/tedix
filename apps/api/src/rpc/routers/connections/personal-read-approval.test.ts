@@ -45,8 +45,8 @@ vi.mock("@tedix/db/queries/tools", () => ({
 	getToolByAppAndToolIdForOrganization: fixture.tool,
 }));
 vi.mock("./policy-resolution", () => ({ fetchNamedConnection: fixture.fetch }));
-vi.mock("../../orpc", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../../orpc")>()),
+vi.mock("../../orpc-authentication", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../../orpc-authentication")>()),
 	bindForwardedOwnerHostSession: async (context: BaseContext) => {
 		context.ownerHostSessionId = context.headers.get(
 			OWNER_HOST_SESSION_HEADER,

@@ -2,13 +2,8 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { enforceConnectionConsumerGrants } from "./consumer-grant-resolution";
 import { getDescopeManagement } from "../../../lib/descope-management";
 import { DESCOPE_SESSION_COOKIE, readCookieHeader } from "@tedix/auth/web";
-import {
-	type BaseContext,
-	ErrorCodes,
-	createError,
-	withAuth,
-	withTediAuth,
-} from "../../orpc";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
+import { withAuth, withTediAuth } from "../../orpc-forwarded-identity";
 import {
 	assertConnectionResourceArguments,
 	assertOrganizationConnectionResourceArguments,

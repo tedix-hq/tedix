@@ -38,7 +38,8 @@ import {
 	parseSkillWorkflowRecords,
 } from "../../../services/skill-workflow-inspection";
 import { episodeTraceId } from "../../episode-trace";
-import { AUTHZ, type BaseContext, createError, ErrorCodes } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { insertRuntimeEvent } from "../cognitive-runtime/events-policy";
 import { withOrg } from "../../org-scope";
 import { authedSkills } from "../cognitive-shared";

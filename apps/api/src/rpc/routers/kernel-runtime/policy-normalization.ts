@@ -12,13 +12,9 @@ import { listWorkItemComments } from "@tedix/db/queries/work-items/comments";
 import { resolveDelegationWorkContext } from "../kernel/delegation-work-context";
 import { requireOrgId } from "../../org-scope";
 import { homeAttachmentContent } from "../kernel/attachment-content";
-import {
-	type BaseContext,
-	ErrorCodes,
-	createError,
-	withAuth,
-	userHoldsPermission,
-} from "../../orpc";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
+import { withAuth } from "../../orpc-forwarded-identity";
+import { userHoldsPermission } from "../../orpc-authorization";
 import {
 	type EnqueueHomeMessageInput,
 	type HomeChildRunEvidence,

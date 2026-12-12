@@ -10,7 +10,8 @@ import {
 	settleTediSubmission,
 } from "../../../kernel/runtime-submission-bridge";
 import { callSkillRuntime } from "../../../services/skill-runtime-client";
-import { AUTHZ, type BaseContext, createError, ErrorCodes } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { withOrg } from "../../org-scope";
 import { authedSkills } from "../cognitive-shared";
 import {

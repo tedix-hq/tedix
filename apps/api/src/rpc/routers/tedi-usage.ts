@@ -21,13 +21,9 @@ import {
 import { getTediById } from "@tedix/db/queries/tedis";
 import { getUserToolCallMetrics } from "../../lib/analytics-engine";
 import { hasAEConfig } from "../../lib/analytics-engine-query";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 // =============================================================================
 // HELPERS

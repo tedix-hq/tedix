@@ -2,7 +2,8 @@ import { call, os } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { stripServiceBindingMarker } from "@tedix/worker-kit/request-auth";
 import { requireOrgId, requireTediRequestIdentity } from "./org-scope";
-import { type BaseContext, withTediAuth } from "./orpc";
+import { type BaseContext } from "./orpc";
+import { withTediAuth } from "./orpc-forwarded-identity";
 
 const organizations = vi.hoisted(() => ({
 	byId: vi.fn(),

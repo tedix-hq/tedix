@@ -32,13 +32,9 @@ import {
 	workspaceLeaveStatus,
 } from "../../services/os-workspace-collaborators";
 import { requireOrgId } from "../org-scope";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-	withAuthorization,
-} from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withAuthorization } from "../orpc-authorization";
 
 const os = implement(osCollaboratorsContract).$context<BaseContext>();
 

@@ -9,12 +9,8 @@ import {
 	recordOwnedChannelAuthorizationEvent,
 	signOwnedChannelAuthorizationProof,
 } from "@tedix/db/queries/mcp-governance";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuthorization,
-} from "../../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
 import {
 	assertWorkItemAccess,
 	authOs,

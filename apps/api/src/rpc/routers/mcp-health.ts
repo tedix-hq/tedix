@@ -36,14 +36,14 @@ import {
 	withFirstPartyMcp,
 } from "../../lib/first-party-mcp";
 import { buildMcpHost, buildMcpUrl } from "../../lib/mcp-client";
+import { AUTHZ } from "../orpc-authorization";
 import {
-	AUTHZ,
 	type BaseContext,
 	createError,
 	ErrorCodes,
-	withAuth,
 	withFleetAuthority,
 } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 // =============================================================================
 // MCP Client helpers

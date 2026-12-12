@@ -8,7 +8,7 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { exchangeToken } from "@tedix/auth/token-exchange";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/context";
-import { hasRequiredScope } from "../rpc/orpc";
+import { hasRequiredScope } from "../rpc/orpc-authorization";
 
 const ORG = "00000000-0000-4000-8000-0000000000c1";
 const TEDI = "00000000-0000-4000-8000-0000000000d1";

@@ -4,7 +4,8 @@ import { actingMemberSubject } from "../../../services/acting-member";
 import { admitPersonalRequest } from "../../../services/personal-request-authority";
 import { requireUnrestrictedModelEgress } from "../../../services/unrouted-model-egress";
 import { createVoiceBilling } from "../../../services/voice-billing";
-import { AUTHZ, ErrorCodes, createError } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { ErrorCodes, createError } from "../../orpc";
 import {
 	ProvisioningHttpError,
 	cancelRuntimeTurn,

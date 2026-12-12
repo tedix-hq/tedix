@@ -26,13 +26,9 @@ import {
 	TELEGRAM_SECRET_NAME,
 } from "@tedix/db/utils/telegram-secret-pilot";
 import { buildProvisioningConfig, invalidateConfig } from "@tedix/provisioning";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { requireTediAccess, type TediAccessPolicy } from "../tedi-access";
 import { writePilotTelegramToken } from "./tedis/telegram-secret-pilot";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";

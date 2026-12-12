@@ -13,7 +13,8 @@ import {
 import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-schedule";
 import type { ForcedSkillPromotionAuthority } from "@tedix/db/queries/skill-lifecycle";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";
-import { type BaseContext, createError, ErrorCodes, withAuth } from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 export const knowledgeOs = implement(knowledgeContract).$context<BaseContext>();
 export const skillsOs = implement(skillsContract).$context<BaseContext>();

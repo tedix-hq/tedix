@@ -37,13 +37,9 @@ import {
 import { isReservedAppSlug } from "../../utils/app";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { requireOrgId } from "../org-scope";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { purgeMcpDiscoveryCache } from "./app-discovery-cache";
 
 const maintenanceOs = implement(appsContract)

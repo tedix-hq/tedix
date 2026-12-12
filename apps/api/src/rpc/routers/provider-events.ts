@@ -1,7 +1,9 @@
 import { implement } from "@orpc/server";
 import { providerEventsContract } from "@tedix/api-contract/contracts/provider-events";
 import { listProviderEventSubscriptions } from "@tedix/db/queries/provider-events";
-import { withAuth, withAuthorization, type BaseContext } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withAuthorization } from "../orpc-authorization";
+import { type BaseContext } from "../orpc";
 import { requireOrgId } from "../org-scope";
 import {
 	registerSubscription,

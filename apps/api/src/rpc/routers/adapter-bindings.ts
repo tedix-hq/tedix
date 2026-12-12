@@ -34,13 +34,9 @@ import { getAppById } from "@tedix/db/queries/app-records";
 import { getAppSecretById } from "@tedix/db/queries/app-secrets";
 import { getOrgSecretById } from "@tedix/db/queries/organization-secrets";
 import type { SecretScope } from "@tedix/db/schema/app-adapter-secret-bindings";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 /**
  * Create the contract implementer with base context

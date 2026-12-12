@@ -6,7 +6,8 @@ import {
 	platformCallCostArchiveDigest,
 	readPlatformCallCostParitySnapshot,
 } from "../../../services/platform-call-cost-parity";
-import { createError, ErrorCodes, withAuthorization } from "../../orpc";
+import { createError, ErrorCodes } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
 import { withOrg } from "../../org-scope";
 import { mcpOrAuthOs } from "./policy-resolution";
 import { authorizeProductionReadCheck } from "./production-read-check";

@@ -1,5 +1,5 @@
 import { recordDelegationAutonomyFeedback } from "@tedix/db/queries/work-items/delegation-autonomy";
-import { withAuthorization } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
 import {
 	assertWorkItemAccess,
 	authOs,

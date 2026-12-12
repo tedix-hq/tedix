@@ -45,13 +45,9 @@ import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
 import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools";
 
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
 import {
 	preparePersonalResourceDelegation,

@@ -51,15 +51,14 @@ import {
 	mapOsOutputRow,
 } from "../../services/os-output-library";
 import { requireOrgId } from "../org-scope";
+import { AUTHZ, hasRequiredScope } from "../orpc-authorization";
 import {
-	AUTHZ,
 	type BaseContext,
 	createError,
 	createErrorWithData,
 	ErrorCodes,
-	hasRequiredScope,
-	withAuth,
 } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
 import {
 	mapCollaborationProposal,

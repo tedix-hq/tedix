@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 	revision: vi.fn(),
 	authorize: vi.fn(),
 }));
-vi.mock("./rpc/orpc", async (original) => ({
+vi.mock("./rpc/os-share-authorization", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	authorizeOsOutputExportRecipient: mocks.authorize,
 }));

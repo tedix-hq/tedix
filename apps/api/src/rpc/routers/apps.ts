@@ -72,14 +72,16 @@ import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import {
 	AUTHZ,
 	withAuthorization,
+	hasRequiredScope,
+	userHoldsPermission,
+} from "../orpc-authorization";
+import {
 	type BaseContext,
 	createError,
 	ErrorCodes,
 	skipOutputValidation,
-	withAuth,
-	hasRequiredScope,
-	userHoldsPermission,
 } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { mergeAppMetadataPatch, normalizeAppMetadata } from "./app-metadata";
 import {
 	getPlatformCmsApp,

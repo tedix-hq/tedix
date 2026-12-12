@@ -22,13 +22,9 @@ import {
 import { getProjectById } from "@tedix/db/queries/projects";
 
 import type { OsWorkspaceProjectRow } from "@tedix/db/schema/os-workspaces";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
 import { scheduleOsWorkspaceSummaryPublish } from "../../services/workspace-summaries";
 import {

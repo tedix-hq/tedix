@@ -49,12 +49,8 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { auditActor } from "../rpc/audit-helpers";
 import { requireOrgId } from "../rpc/org-scope";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	hasTedisWriteAuthorization,
-} from "../rpc/orpc";
+import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
+import { hasTedisWriteAuthorization } from "../rpc/orpc-authorization";
 import { HOME_MAIN_CONVERSATION_ID } from "../rpc/routers/kernel/conversation-index";
 import { cleanupExactKernelToolResults } from "./kernel-tool-result-retention";
 import { requireWorkspaceCollaboratorAccess } from "./os-workspace-collaborators";

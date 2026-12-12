@@ -7,14 +7,12 @@ import {
 	getPersonalConnectionConsumerGrants,
 	setPersonalConnectionConsumerGrants,
 } from "@tedix/db/queries/personal-connection-grants";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import {
-	type BaseContext,
 	AUTHZ,
-	ErrorCodes,
-	createError,
 	userHoldsPermission,
 	withAuthorization,
-} from "../../orpc";
+} from "../../orpc-authorization";
 import { requireOrgId } from "../../org-scope";
 import { authedOs } from "./policy-resolution";
 

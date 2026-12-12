@@ -15,12 +15,11 @@ import {
 import { resolveHomeAttachments } from "./attachment-storage";
 import {
 	AUTHZ,
-	ErrorCodes,
 	callerCanReadWorkItems,
-	createError,
-	withServiceAuth,
 	userHoldsPermission,
-} from "../../orpc";
+} from "../../orpc-authorization";
+import { ErrorCodes, createError } from "../../orpc";
+import { withServiceAuth } from "../../orpc-forwarded-identity";
 import {
 	decideAutonomousAction,
 	PLATFORM_DEFAULT_AUTONOMY,

@@ -4,12 +4,8 @@ import { getCmsDeprovisionOperationForOrganization } from "@tedix/db/queries/cms
 import { listDocsBuilds } from "@tedix/db/queries/docs-sites/builds";
 import { listTenantBundleRecoveryPoints } from "@tedix/db/queries/tenant-bundles";
 import { requireOrgId } from "../org-scope";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuthorization,
-} from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuthorization } from "../orpc-authorization";
 import { inspectCmsMediaResource } from "../../services/cms-media-resources";
 import { inspectCmsProviderResources } from "../../services/cms-provider-resources";
 import {

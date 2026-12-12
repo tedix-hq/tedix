@@ -58,7 +58,8 @@ import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { canonicalDigest } from "../../../lib/blueprint-digest";
 import { organizationGatewaySlug } from "../../../lib/organization-mcp-gateway";
-import { type BaseContext, userHoldsPermission } from "../../orpc";
+import { type BaseContext } from "../../orpc";
+import { userHoldsPermission } from "../../orpc-authorization";
 import { errorMessage, nowIso } from "./runtime-shared";
 import {
 	approvingUserId,

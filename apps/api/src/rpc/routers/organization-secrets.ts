@@ -30,13 +30,9 @@ import {
 	generateSecretHint,
 } from "@tedix/db/utils/secrets-encryption";
 import { collectMasterKeyFingerprints } from "../../services/master-key-fingerprints";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 /**
  * Create the contract implementer with base context

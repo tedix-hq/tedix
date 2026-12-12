@@ -107,14 +107,9 @@ import {
 import { recordVoiceProviderUsage } from "../../lib/voice-provider-usage";
 import { readOrganizationAttemptPricing } from "../../services/lane-telemetry";
 import { requireOrgId } from "../org-scope";
-import {
-	AUTHZ,
-	type BaseContext,
-	withAuth,
-	withAuthorization,
-	withFleetAuthority,
-	withServiceAuth,
-} from "../orpc";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { type BaseContext, withFleetAuthority } from "../orpc";
+import { withAuth, withServiceAuth } from "../orpc-forwarded-identity";
 
 const os = implement(billingContract).$context<BaseContext>();
 

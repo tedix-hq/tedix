@@ -33,13 +33,11 @@ import {
 	getTediByIdForOrganization,
 	getTediBySlug,
 } from "@tedix/db/queries/tedis";
+import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
 	hasTedisCreateAuthorization,
 	hasTedisWriteAuthorization,
-} from "../rpc/orpc";
+} from "../rpc/orpc-authorization";
 import { createSkillFromInput } from "../rpc/routers/cognitive-skill-shared";
 import { createTediForBlueprintSteward } from "../rpc/routers/tedis/create";
 import {

@@ -1,6 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import { fileAgentReview } from "../../../services/agent-review";
-import { createError, ErrorCodes, withAuthorization } from "../../orpc";
+import { createError, ErrorCodes } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
 import { requireOrgId } from "../../org-scope";
 import { authOs } from "./policy-helpers";
 

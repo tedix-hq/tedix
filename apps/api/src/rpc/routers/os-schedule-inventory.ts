@@ -28,12 +28,8 @@ import { requireWorkspaceCollaboratorAccess } from "../../services/os-workspace-
 import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
 import { type PersonChatsRuntime } from "../../services/workspace-recent-chats";
 import { requireOrgId } from "../org-scope";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	userHoldsPermission,
-} from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { userHoldsPermission } from "../orpc-authorization";
 import { agentAdminFetch } from "./tedis/runtime-admin";
 
 const PAGE_SIZE = 10;

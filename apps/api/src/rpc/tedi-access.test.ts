@@ -1,5 +1,6 @@
 import { call, os } from "@orpc/server";
-import { type BaseContext, withAuth } from "./orpc";
+import { type BaseContext } from "./orpc";
+import { withAuth } from "./orpc-forwarded-identity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { requireTediAccess } from "./tedi-access";
 import { tediAccessContext } from "./tedi-access-test-cases";

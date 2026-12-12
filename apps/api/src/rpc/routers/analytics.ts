@@ -63,14 +63,9 @@ import { buildDrilldownFromAuditRows } from "../../lib/execution-drilldown";
 import type { AuditEventRow } from "../../lib/audit-event-output";
 import { getToolCallPayloadsFromR2, hasR2SqlConfig } from "../../lib/r2-sql";
 import { readRecentMcpTelemetry } from "../../services/mcp-telemetry-archive";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-	withServiceAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth, withServiceAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
 import { auditActor } from "../audit-helpers";
 import {

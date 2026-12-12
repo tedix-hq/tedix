@@ -13,7 +13,7 @@ vi.mock("@tedix/db/queries/projects", () => ({
 vi.mock("@tedix/db/queries/work-items/project-access", () => ({
 	hasProjectWorkItemReference: mocks.reference,
 }));
-import { withAuth } from "../rpc/orpc";
+import { withAuth } from "../rpc/orpc-forwarded-identity";
 
 function context(tediId: string) {
 	return {

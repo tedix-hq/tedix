@@ -13,12 +13,8 @@ import {
 } from "@tedix/db/queries/cms-deprovision-operations";
 import { getTenantBundleSummary } from "@tedix/db/queries/tenant-bundles";
 import { requireOrgId } from "../org-scope";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuthorization,
-} from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuthorization } from "../orpc-authorization";
 import { inspectCmsMediaResource } from "../../services/cms-media-resources";
 import { controlCmsPublishedFallback } from "../../services/cms-published-fallback";
 import {

@@ -31,13 +31,9 @@ import {
 	getRecentWorkflowRunRecords,
 } from "@tedix/db/queries/workflow-runs";
 import type { WorkflowRunLedger } from "@tedix/db/schema/workflow-runs";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
 
 // =============================================================================

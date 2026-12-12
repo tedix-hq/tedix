@@ -29,12 +29,8 @@ import {
 import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/hand-in";
 import { getRunnerChecks } from "@tedix/db/queries/runner-policy";
 import { requireOrgId } from "../../org-scope";
-import {
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../../orpc";
+import { withAuth } from "../../orpc-forwarded-identity";
 import {
 	verifiedActiveUserMembership,
 	verifiedActiveWorkActor,

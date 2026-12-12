@@ -4,13 +4,9 @@ import { CalendarConfigurationSchema } from "@tedix/api-contract/schemas/calenda
 
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import * as ledger from "@tedix/db/queries/calendar-coordinator";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
 import { requireWorkspace } from "./os-workspaces-shared";
 const authed = implement(calendarCoordinatorContract)

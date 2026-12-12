@@ -11,7 +11,8 @@ import type {
 	ConnectionInventoryInput,
 	ConnectionInventoryRow,
 } from "@tedix/api-contract/schemas/connections";
-import { AUTHZ, createError, ErrorCodes, type BaseContext } from "../../orpc";
+import { AUTHZ } from "../../orpc-authorization";
+import { createError, ErrorCodes, type BaseContext } from "../../orpc";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getUserOrganizationMemberships } from "@tedix/db/queries/organization-members";
 import { listPersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";

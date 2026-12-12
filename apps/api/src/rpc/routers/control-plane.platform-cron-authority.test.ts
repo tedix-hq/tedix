@@ -14,7 +14,7 @@
 
 import { Procedure, unlazy } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
-import { AUTHZ } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
 import { apiRouter } from "./index";
 
 describe("platform cron health authority", () => {

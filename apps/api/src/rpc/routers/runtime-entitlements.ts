@@ -14,7 +14,9 @@ import { resolveAiGatewayAdmissionPolicy } from "../../services/ai-gateway-admis
 import { recordProviderKeyUsage } from "../../services/provider-key-usage";
 import { authorizeRuntimeInference } from "../../services/runtime-entitlement-admission";
 import { withOrg } from "../org-scope";
-import { AUTHZ, type BaseContext, withAuth, withServiceAuth } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext } from "../orpc";
+import { withAuth, withServiceAuth } from "../orpc-forwarded-identity";
 
 const os = implement(runtimeEntitlementsContract).$context<BaseContext>();
 

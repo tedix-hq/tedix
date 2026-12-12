@@ -174,15 +174,15 @@ import { requireOrgId } from "../org-scope";
 import { isExternalAgentEnrollment } from "@tedix/api-contract/utils/owner-tool-execution";
 import { isActiveOwnerOrAdmin } from "../org-membership";
 import { mayDecideWorkspaceConnection } from "../../services/os-app-connection";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext } from "../orpc";
 import {
-	AUTHZ,
-	type BaseContext,
 	readGatewayAgentIdentityHeaders,
 	readGatewayIdentityHeaders,
 	resolveServiceBindingOrganizationId,
 	withAuth,
 	withServiceAuth,
-} from "../orpc";
+} from "../orpc-forwarded-identity";
 
 const mcpGovernanceOs = implement(
 	mcpGovernanceContract,

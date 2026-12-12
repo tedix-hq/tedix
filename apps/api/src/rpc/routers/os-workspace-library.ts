@@ -49,14 +49,9 @@ import {
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import { requireOrgId } from "../org-scope";
 import { assertRowDependentsClear } from "../row-dependents";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	userHoldsPermission,
-	withAuth,
-} from "../orpc";
+import { AUTHZ, userHoldsPermission } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
 import { mapWorkspace } from "./os-workspaces-shared";
 import {

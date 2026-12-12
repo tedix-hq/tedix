@@ -16,7 +16,8 @@ import {
 	D1MigrationEvidencePolicy,
 	readMigrationEvidence,
 } from "../../../services/d1-migration-evidence";
-import { createError, ErrorCodes, withAuthorization } from "../../orpc";
+import { createError, ErrorCodes } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
 import { withOrg } from "../../org-scope";
 import { verifiedExternalAgent } from "../work-items-principal";
 import { mcpOrAuthOs } from "./policy-resolution";

@@ -23,12 +23,10 @@ import {
 } from "../../../services/personal-resource-delegation-authority";
 import {
 	AUTHZ,
-	type BaseContext,
-	ErrorCodes,
-	createError,
 	withAuthorization,
 	withConnectionCredentialResolutionAuthority,
-} from "../../orpc";
+} from "../../orpc-authorization";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { type ConnectionCredentialProfile } from "@tedix/api-contract/schemas/connection-provider-templates";
 import {
 	fetchConnectionToken,

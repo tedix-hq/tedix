@@ -4,13 +4,9 @@ import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { requireWorkspaceCollaboratorAccess } from "../../services/os-workspace-collaborators";
 import { requireOrgId } from "../org-scope";
 import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
-import {
-	AUTHZ,
-	createError,
-	ErrorCodes,
-	withAuth,
-	type BaseContext,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { createError, ErrorCodes, type BaseContext } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 import { verifiedExternalAgent } from "./work-items-principal";
 
 const authed = implement(osWorkspacesContract)

@@ -11,14 +11,14 @@ import { findCatalogEntry } from "@tedix/api-contract/schemas/model-catalog";
 import { implement } from "@orpc/server";
 import { mcpEvalContract } from "@tedix/api-contract/contracts/mcp-eval";
 import { getAppBySlug } from "@tedix/db/queries/apps";
+import { AUTHZ } from "../orpc-authorization";
 import {
-	AUTHZ,
 	type BaseContext,
 	createError,
 	ErrorCodes,
-	withAuth,
 	withFleetAuthority,
 } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const mcpEvalOs = implement(mcpEvalContract).$context<BaseContext>();
 const authed = mcpEvalOs.use(withAuth).use(withFleetAuthority);

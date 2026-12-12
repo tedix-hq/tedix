@@ -8,13 +8,9 @@ import { implement } from "@orpc/server";
 import { voiceContract } from "@tedix/api-contract/contracts/voice";
 import { getTediById } from "@tedix/db/queries/tedis";
 import { synthesizeSpeech, type VoiceTtsEnv } from "@tedix/voice/tts";
-import {
-	AUTHZ,
-	type BaseContext,
-	createError,
-	ErrorCodes,
-	withAuth,
-} from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
 
 const voiceOs = implement(voiceContract).$context<BaseContext>();
 const authed = voiceOs.use(withAuth);
