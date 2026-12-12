@@ -15,7 +15,7 @@ import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import { awsSessionCredentials } from "../../../services/provider-key-session";
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
-import { resolveAttemptIdentity } from "./factory-lifecycle";
+import { resolveAttemptIdentity } from "./work-item-attempts";
 import {
 	assertWorkItemAccess,
 	authOs,

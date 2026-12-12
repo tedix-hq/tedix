@@ -28,11 +28,13 @@ import {
 	acceptProcedure,
 	cancelFactoryWorkItemProcedure,
 	completeProcedure,
-	putBudgetEnvelopeProcedure,
-	putResourcePoolProcedure,
-	settleAttemptProcedure,
 	updateSpecificationProcedure,
 } from "./factory-lifecycle";
+import {
+	putBudgetEnvelopeProcedure,
+	putResourcePoolProcedure,
+} from "./work-resource-pools";
+import { settleAttemptProcedure } from "./work-item-attempts";
 
 const { session } = vi.hoisted(() => ({ session: vi.fn() }));
 const native = vi.hoisted(() => ({

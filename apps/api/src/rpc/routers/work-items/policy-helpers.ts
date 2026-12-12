@@ -1,3 +1,10 @@
+import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import {
+	WorkAdmissionError,
+	WorkAdmissionSpecificationError,
+} from "@tedix/db/queries/work-items/admissions";
+import { createError, ErrorCodes, type BaseContext } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
 import { artifactCloseoutProblem } from "./closeout-artifact";
 import { workItemOperatorAuthor } from "./operator-policy";
 import { implement } from "@orpc/server";
@@ -29,7 +36,6 @@ import {
 import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/hand-in";
 import { getRunnerChecks } from "@tedix/db/queries/runner-policy";
 import { requireOrgId } from "../../org-scope";
-import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
 import {
 	verifiedActiveUserMembership,
@@ -728,3 +734,92 @@ export function ownerHeldRiskLevel<T>(
 		? requested
 		: undefined;
 }
+
+export const factoryOs = authOs.use(
+	withAuthorization(
+		{
+			handlerOwnedUserAuthorization:
+				"Each handler enforces organization scope plus its operation-specific member, owner, or executor policy",
+		},
+		"mcp:messaging.write",
+	),
+);
+
+/**
+ * Every admission-plane rejection is a typed client error. `WorkAdmissionError`
+ * is the evaluated verdict and carries its rejection code; a specification that
+ * names unregistered pools is unprocessable and carries the missing keys. Any
+ * other `WorkControlError` here is a CAS or eligibility conflict. Nothing from
+ * this plane may fall through as a 500.
+ */
+export function rethrowAdmissionError(error: unknown): never {
+	if (error instanceof WorkAdmissionSpecificationError) {
+		throw baseErrorConstructors.UNPROCESSABLE_CONTENT({
+			message: error.message,
+			data: { missingResourceKeys: error.missingResourceKeys },
+			cause: error,
+		});
+	}
+	if (error instanceof WorkAdmissionError) {
+		throw baseErrorConstructors.CONFLICT({
+			message: error.message,
+			data: {
+				rejectionCode: error.rejectionCode,
+				reason: error.message.replace(/^NOT_ELIGIBLE: /, ""),
+			},
+			cause: error,
+		});
+	}
+	if (
+		error instanceof Error &&
+		error.name === "WorkControlError" &&
+		"code" in error &&
+		typeof error.code === "string"
+	) {
+		if (error.code === "NOT_FOUND") {
+			throw createError(ErrorCodes.NOT_FOUND, error.message);
+		}
+		if (error.code === "INVALID_PRINCIPAL") {
+			throw createError(ErrorCodes.UNPROCESSABLE_CONTENT, error.message);
+		}
+		throw createError(ErrorCodes.CONFLICT, error.message);
+	}
+	const cause =
+		error instanceof Error && "cause" in error
+			? (error as Error & { cause?: unknown }).cause
+			: undefined;
+	if (
+		(error instanceof Error && /(?:unique|constraint)/i.test(error.message)) ||
+		(cause instanceof Error && /(?:unique|constraint)/i.test(cause.message))
+	) {
+		throw createError(ErrorCodes.CONFLICT, "The resource changed concurrently");
+	}
+	throw error;
+}
+
+/**
+ * Attempt writes cross both planes: the admission queries throw
+ * `WorkControlError`/`WorkAdmissionError`, the attempt ledger throws
+ * `WorkFactoryError`. Map the admission plane first, then the ledger.
+ */
+export function rethrowAttemptWriteError(error: unknown): never {
+	if (
+		error instanceof Error &&
+		(error.name === "WorkControlError" ||
+			error.name === "WorkAdmissionError" ||
+			error.name === "WorkAdmissionSpecificationError")
+	) {
+		rethrowAdmissionError(error);
+	}
+	rethrowWorkItemWriteError(error);
+}
+
+export const cliLedgerOs = authOs.use(
+	withAuthorization(
+		{
+			handlerOwnedUserAuthorization:
+				"Each ledger verifies Work Item organization access before reading scoped rows",
+		},
+		"mcp:work.read",
+	),
+);

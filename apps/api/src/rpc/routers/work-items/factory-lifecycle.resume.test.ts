@@ -28,7 +28,7 @@ vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => ({
 }));
 vi.mock("./attempt-admission", () => ({ admitWorkAttempt: mocks.admit }));
 
-import { startAttemptProcedure } from "./factory-lifecycle";
+import { startAttemptProcedure } from "./work-item-attempts";
 
 const workItem = {
 	id: "11111111-1111-4111-8111-111111111111",

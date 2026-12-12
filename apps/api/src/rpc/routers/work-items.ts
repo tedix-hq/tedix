@@ -4,11 +4,6 @@ import {
 	getManyProcedure,
 } from "./work-items/creation-reads";
 import {
-	listAttemptCliProjectionProcedure,
-	listEvidenceCliProjectionProcedure,
-	listEventCliProjectionProcedure,
-} from "./work-items/factory-lifecycle";
-import {
 	authorizeOwnedChannelProcedure,
 	revokeOwnedChannelProcedure,
 } from "./work-items/owned-channel";
@@ -64,27 +59,36 @@ import {
 	cancelFactoryWorkItemProcedure,
 	completeProcedure,
 	sendBackHandInProcedure,
-	getReadinessProcedure,
 	getAdmissionSpecificationProcedure,
-	heartbeatAttemptProcedure,
-	listAttemptsProcedure,
-	listEventsProcedure,
-	listEvidenceProcedure,
-	previewEvidenceProcedure,
-	settleAttemptProcedure,
-	startAttemptProcedure,
-	submitEvidenceProcedure,
 	updateSpecificationProcedure,
 	decideEscalatedReviewProcedure,
 	openHistoricalCheckProcedure,
 	restoreFilingProcedure,
 	replaceAdmissionSpecificationProcedure,
+} from "./work-items/factory-lifecycle";
+import { getReadinessProcedure } from "./work-items/work-item-readiness";
+import {
+	heartbeatAttemptProcedure,
+	listAttemptCliProjectionProcedure,
+	listAttemptsProcedure,
+	settleAttemptProcedure,
+	startAttemptProcedure,
 	grantLaneAttemptProcedure,
+} from "./work-items/work-item-attempts";
+import {
+	listEventCliProjectionProcedure,
+	listEventsProcedure,
+	listEvidenceCliProjectionProcedure,
+	listEvidenceProcedure,
+	previewEvidenceProcedure,
+	submitEvidenceProcedure,
+} from "./work-items/work-item-evidence";
+import {
 	putResourcePoolProcedure,
 	putBudgetEnvelopeProcedure,
 	listResourcePoolsProcedure,
 	listBudgetEnvelopesProcedure,
-} from "./work-items/factory-lifecycle";
+} from "./work-items/work-resource-pools";
 import { workItemsOs } from "./work-items/policy-helpers";
 import { fileAgentReviewProcedure } from "./work-items/agent-review";
 import {

@@ -91,10 +91,10 @@ vi.mock("./attempt-admission", () => ({
 
 import {
 	grantLaneAttemptProcedure,
-	replaceAdmissionSpecificationProcedure,
 	startAttemptProcedure,
-	getReadinessProcedure,
-} from "./factory-lifecycle";
+} from "./work-item-attempts";
+import { replaceAdmissionSpecificationProcedure } from "./factory-lifecycle";
+import { getReadinessProcedure } from "./work-item-readiness";
 
 const workItem = {
 	id: "11111111-1111-4111-8111-111111111111",

@@ -6,7 +6,7 @@ import { externalAgentPrincipals } from "@tedix/db/schema/external-agent-identit
 import { workAttempts } from "@tedix/db/schema/work-items";
 import { createWorkItem } from "@tedix/db/queries/work-items/crud";
 import type { BaseContext } from "../../orpc";
-import { settleAttemptProcedure } from "./factory-lifecycle";
+import { settleAttemptProcedure } from "./work-item-attempts";
 
 const { session, enqueueMessage } = vi.hoisted(() => ({
 	session: vi.fn(),

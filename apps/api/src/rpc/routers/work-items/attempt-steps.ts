@@ -26,7 +26,7 @@ import { requireOrgId } from "../../org-scope";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { withTimeout } from "../kernel/runtime-shared";
-import { resolveAttemptIdentity } from "./factory-lifecycle";
+import { resolveAttemptIdentity } from "./work-item-attempts";
 import {
 	assertWorkItemAccess,
 	authOs,

@@ -28,9 +28,9 @@ import {
 import { createProcedure, listCliProjectionProcedure } from "./creation-reads";
 import {
 	acceptProcedure,
-	getReadinessProcedure,
 	updateSpecificationProcedure,
 } from "./factory-lifecycle";
+import { getReadinessProcedure } from "./work-item-readiness";
 import {
 	acceptTriageProcedure,
 	listTriageProcedure,

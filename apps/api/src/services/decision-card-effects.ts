@@ -337,7 +337,7 @@ async function dispatchEffect(
 				);
 			// The budget API's own owner/admin check applies.
 			const { putBudgetEnvelopeProcedure } =
-				await import("../rpc/routers/work-items/factory-lifecycle");
+				await import("../rpc/routers/work-items/work-resource-pools");
 			const raised = await call(
 				putBudgetEnvelopeProcedure,
 				{

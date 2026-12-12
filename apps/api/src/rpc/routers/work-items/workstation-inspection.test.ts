@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 	requestInspection: vi.fn(),
 	identity: vi.fn(),
 }));
-vi.mock("./factory-lifecycle", () => ({
+vi.mock("./work-item-attempts", () => ({
 	resolveAttemptIdentity: mocks.identity,
 }));
 

@@ -1,0 +1,777 @@
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
+import {
+	canonicalSettlementMetadata,
+	createCommitResolver,
+} from "@tedix/db/queries/git-commit-aliases";
+import { estimateObservedWorkCost } from "@tedix/db/queries/work-items/attempt-outcomes";
+import { grantLaneAttempt } from "@tedix/db/queries/work-items/lane-attempt-grants";
+import { isOrganizationOwnerLeadAgent } from "@tedix/db/queries/work-items/delegated-approvals";
+import { getRunnerChecks } from "@tedix/db/queries/runner-policy";
+import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/hand-in";
+import { hasRecoveredCommitCustody } from "./recovered-commit-custody";
+import {
+	normalizeNativeStewardCloseoutInput,
+	assertNativeStewardCloseout,
+} from "./delegated-closeout";
+import {
+	WorkAttemptCliRowSchema,
+	WorkAttemptSettlementSchema,
+	ListWorkAttemptCliProjectionResultSchema,
+} from "@tedix/api-contract/schemas/work-items";
+import {
+	getAuthoritativeWorkItemAttempt,
+	getRecordedWorkItemAttempt,
+	heartbeatWorkItemAttempt,
+	listWorkItemAttemptPages,
+	listWorkItemAttempts,
+	recordWorkAttemptRepository,
+	settleWorkItemAttempt,
+	startWorkItemAttempt,
+} from "@tedix/db/queries/work-items/attempts";
+import { toJsonRecord } from "@tedix/db/utils/json";
+import { createError, ErrorCodes } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
+import {
+	assertTediAccess,
+	stampExternalAgentMetadata,
+	verifiedExternalAgent,
+	verifiedActiveUserMembership,
+} from "../work-items-principal";
+import {
+	assertWorkItemAccess,
+	authOs,
+	requireOwnerAdminWorkItemAuthor,
+	workItemStewardActor,
+	ownAttemptCompletionProblem,
+	rethrowWorkItemWriteError,
+	factoryOs,
+	rethrowAttemptWriteError,
+	cliLedgerOs,
+} from "./policy-helpers";
+import type { OrganizationWorkStateRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
+import { releaseWorkAdmissionHolds } from "@tedix/db/queries/work-items/resources";
+import { admitWorkAttempt } from "./attempt-admission";
+import {
+	organizationAttemptPilot,
+	unwrapOrganizationAttempt,
+} from "../../../services/organization-interactions";
+import { requireOrgId } from "../../org-scope";
+import {
+	findAssignedActiveAttempt,
+	isAssignedTediExecutor,
+} from "./delegated-assignment";
+import { provisionWorkAttemptRepository } from "../../../services/work-artifacts-repository";
+import { runnerCostForecast } from "./work-item-readiness";
+import type { WorkActor } from "./work-item-evidence";
+import { recordWorkCompletedLearning } from "./factory-lifecycle";
+
+export const WORK_ATTEMPT_LEASE_TTL_MS = 5 * 60_000;
+
+export async function resolveAttemptIdentity(
+	context: Parameters<typeof verifiedExternalAgent>[0],
+	orgId: string,
+) {
+	const external = await verifiedExternalAgent(context, orgId);
+	if (external) return { executor: external.executor, external };
+	if (!context.tediId && context.authType === "user") {
+		const member = await verifiedActiveUserMembership(context, orgId);
+		return {
+			executor: { type: "human" as const, id: member.userId },
+			external: null,
+		};
+	}
+	if (!context.tediId) {
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Attempt execution requires a tedi identity or verified external-agent session. This call carried neither an external-agent credential nor an owner-host Agent-Session: run `tedix agent start`, then retry with TEDIX_EXTERNAL_AGENT set to its principal key",
+		);
+	}
+	await assertTediAccess(context, context.tediId, orgId);
+	return {
+		executor: { type: "tedi" as const, id: context.tediId },
+		external: null,
+	};
+}
+
+export const startAttemptProcedure = factoryOs.startAttempt.handler(
+	async ({ input, context }) => {
+		const workItem = await assertWorkItemAccess(context, input.id);
+		const { executor, external } = await resolveAttemptIdentity(
+			context,
+			workItem.orgId,
+		);
+		// Human Attempts existed only for hand-cut CLI releases, which now
+		// publish automatically from certified main.
+		if (executor.type === "human")
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Attempts need an agent or tedi executor; CLI releases publish automatically from certified main",
+			);
+		const startedAt = new Date().toISOString();
+		if (input.metadata?.delegatedAssignedWorkItem === true) {
+			// Home may already have admitted this actor without changing ownership.
+			// Resume that live authority before checking permission for a new attempt.
+			if (executor.type === "tedi") {
+				const attempts = await listWorkItemAttempts(context.db, {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					limit: 5,
+				});
+				const active = findAssignedActiveAttempt(
+					attempts.data,
+					executor.id,
+					startedAt,
+				);
+				if (active) return { workItem, attempt: active, resumed: true };
+			}
+			if (
+				!isAssignedTediExecutor({
+					accountableOwnerType: workItem.accountableOwnerType,
+					accountableOwnerId: workItem.accountableOwnerId,
+					executorType: executor.type,
+					executorId: executor.id,
+				})
+			) {
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Delegated execution is limited to Work Items assigned to this tedi",
+				);
+			}
+		}
+		try {
+			const routedForecast = external
+				? runnerCostForecast(input.metadata)
+				: undefined;
+			const measured =
+				!routedForecast && external?.modelId
+					? await estimateObservedWorkCost(context.db, {
+							orgId: workItem.orgId,
+							workKind: workItem.workKind,
+							tool: external.harness,
+							model: external.modelId,
+							since: new Date(
+								Date.parse(startedAt) - 30 * 86_400_000,
+							).toISOString(),
+						})
+					: null;
+			const forecast =
+				routedForecast ??
+				(measured !== null && measured <= Number.MAX_SAFE_INTEGER / 100_000_000
+					? { expectedCostUsd: measured, expectedCostSource: "measured" }
+					: { expectedCostUsd: null, expectedCostSource: "none" });
+			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
+			// The pilot store decides who holds the lease before admission runs.
+			const claim = pilot
+				? unwrapOrganizationAttempt(
+						await pilot.organizationAttemptClaim({
+							orgId: workItem.orgId,
+							workItemId: workItem.id,
+							executorType: executor.type,
+							executorId: executor.id,
+							sessionId:
+								executor.type === "external_agent"
+									? executor.sessionId
+									: undefined,
+							externalSessionKey: external?.externalSessionKey,
+							now: startedAt,
+						}),
+					)
+				: undefined;
+			let admission: Awaited<ReturnType<typeof admitWorkAttempt>> | undefined;
+			let started: Awaited<ReturnType<typeof startWorkItemAttempt>>;
+			try {
+				admission =
+					executor.type === "external_agent"
+						? await admitWorkAttempt(context.db, {
+								workItem,
+								executor,
+								externalSessionKey: external!.externalSessionKey,
+								expectedCostUsd: forecast.expectedCostUsd,
+								leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
+								now: startedAt,
+							})
+						: await admitWorkAttempt(context.db, {
+								workItem,
+								executor,
+								leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
+								now: startedAt,
+							});
+				// Use the prepared claims: the shared reservations are inserted
+				// only when the start batch commits.
+				if (pilot && claim)
+					unwrapOrganizationAttempt(
+						await (
+							pilot as unknown as OrganizationWorkStateRuntime
+						).organizationResourceReserve({
+							orgId: workItem.orgId,
+							workItemId: workItem.id,
+							fence: claim.fence,
+							resources: admission.resourceClaims,
+							now: startedAt,
+							expiresAt: admission.expiresAt,
+						}),
+					);
+				started = await startWorkItemAttempt(context.db, {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					admissionId: admission.id,
+					admission,
+					executor,
+					sessionId:
+						executor.type === "external_agent" ? executor.sessionId : undefined,
+					externalSessionKey: external?.externalSessionKey,
+					runId: input.runId,
+					expiresAt: admission.expiresAt,
+					metadata: external
+						? toJsonRecord(
+								stampExternalAgentMetadata(external, {
+									...input.metadata,
+									...forecast,
+								}),
+							)
+						: input.metadata
+							? toJsonRecord(input.metadata)
+							: undefined,
+					startedAt,
+				});
+			} catch (error) {
+				if (pilot && claim) {
+					// A failure reaching the owner store must not skip shared cleanup.
+					const cleanup = await Promise.allSettled([
+						pilot.organizationAttemptRelease({
+							orgId: workItem.orgId,
+							workItemId: workItem.id,
+							fence: claim.fence,
+						}),
+						admission &&
+							releaseWorkAdmissionHolds(context.db, {
+								orgId: workItem.orgId,
+								admissionId: admission.id,
+								now: new Date().toISOString(),
+							}),
+					]);
+					for (const result of cleanup) {
+						if (result.status === "rejected")
+							console.warn("Work start cleanup failed", {
+								workItemId: workItem.id,
+								admissionId: admission?.id,
+								error: result.reason,
+							});
+					}
+				}
+				throw error;
+			}
+			if (pilot && claim)
+				unwrapOrganizationAttempt(
+					await pilot.organizationAttemptConfirm({
+						orgId: workItem.orgId,
+						workItemId: workItem.id,
+						fence: claim.fence,
+						attemptId: started.attempt.id,
+						expiresAt: started.attempt.expiresAt ?? startedAt,
+					}),
+				);
+			if (!input.repository) return started;
+			const repository = await provisionWorkAttemptRepository({
+				artifacts: context.env.ARTIFACTS,
+				enabled: true,
+				request: input.repository,
+				workItemId: workItem.id,
+				workItemVersion: workItem.version,
+				admissionSpecRevision: workItem.admissionSpecRevision,
+				admissionId: admission.id,
+				attemptId: started.attempt.id,
+			});
+			const attempt = await recordWorkAttemptRepository(context.db, {
+				orgId: workItem.orgId,
+				workItemId: workItem.id,
+				attemptId: started.attempt.id,
+				executor,
+				sessionId:
+					executor.type === "external_agent" ? executor.sessionId : undefined,
+				externalSessionKey: external?.externalSessionKey,
+				repository,
+				recordedAt: repository.observedAt,
+			});
+			return { ...started, attempt, repository };
+		} catch (error) {
+			rethrowAttemptWriteError(error);
+		}
+	},
+);
+
+export const grantLaneAttemptProcedure = authOs
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only an owner, admin or verified designated LEAD can grant a retry",
+			},
+			"mcp:work.write",
+		),
+	)
+	.grantLaneAttempt.handler(async ({ input, context }) => {
+		const workItem = await assertWorkItemAccess(context, input.id);
+		const external = await verifiedExternalAgent(context, workItem.orgId);
+		if (
+			external &&
+			(workItem.disposition !== "accepted" ||
+				workItem.workKind !== "coding" ||
+				!(await isOrganizationOwnerLeadAgent(
+					context.db,
+					workItem.orgId,
+					external.executor.id,
+				)) ||
+				ownerOnlyCompletionProblem(
+					workItem,
+					await getRunnerChecks(context.db, workItem.orgId),
+				))
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only the organization's designated LEAD can grant an agent retry on accepted coding Work within the owner's delegation",
+			);
+		const actor = external?.executor ?? {
+			type: "user" as const,
+			id: await requireOwnerAdminWorkItemAuthor(
+				context,
+				workItem.orgId,
+				"Granting a lane Attempt",
+			),
+		};
+		if (external && input.expectedWorkItemVersion !== undefined)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only an organization owner or admin can act on this hold",
+			);
+		try {
+			return await grantLaneAttempt(context.db, {
+				orgId: workItem.orgId,
+				workItemId: workItem.id,
+				attemptId: input.attemptId,
+				actor,
+				expectedWorkItemVersion:
+					input.expectedWorkItemVersion ?? workItem.version,
+				requireFailureLimit: input.expectedWorkItemVersion !== undefined,
+				reason: input.reason,
+				now: new Date().toISOString(),
+			});
+		} catch (error) {
+			rethrowAttemptWriteError(error);
+		}
+	});
+
+export const heartbeatAttemptProcedure = factoryOs.heartbeatAttempt.handler(
+	async ({ input, context }) => {
+		const workItem = await assertWorkItemAccess(context, input.id);
+		const { executor, external } = await resolveAttemptIdentity(
+			context,
+			workItem.orgId,
+		);
+		try {
+			const heartbeat = {
+				orgId: workItem.orgId,
+				workItemId: workItem.id,
+				attemptId: input.attemptId,
+				executor,
+				sessionId:
+					executor.type === "external_agent" ? executor.sessionId : undefined,
+				externalSessionKey: external?.externalSessionKey,
+				heartbeatAt: new Date().toISOString(),
+				leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
+				costMicros: input.costMicros,
+				runnerSample: input.runnerSample,
+			};
+			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
+			return pilot
+				? unwrapOrganizationAttempt(
+						await pilot.organizationAttemptHeartbeat(heartbeat),
+					)
+				: await heartbeatWorkItemAttempt(context.db, heartbeat);
+		} catch (error) {
+			rethrowWorkItemWriteError(error);
+		}
+	},
+);
+
+export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
+	async ({ input, context }) => {
+		const workItem = await assertWorkItemAccess(context, input.id);
+		const { executor, external } = await resolveAttemptIdentity(
+			context,
+			workItem.orgId,
+		);
+		try {
+			const { complete, settlement } = input;
+			if (input.metadata && "runQuestion" in input.metadata)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Create a canonical Work Interaction before returning waiting_on_user",
+				);
+			if (input.metadata && "settlement" in input.metadata)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Put result proof in the typed settlement field.",
+				);
+			if (complete && input.outcome !== "succeeded")
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Closeout requires outcome succeeded.",
+				);
+			if (complete && workItem.disposition === "completed") {
+				const prior = await getRecordedWorkItemAttempt(context.db, {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					attemptId: input.attemptId,
+				});
+				if (
+					prior?.outcome === "succeeded" &&
+					prior.executorType === executor.type &&
+					prior.executorId === executor.id &&
+					prior.executorSessionId === (external?.executor.sessionId ?? null) &&
+					prior.externalSessionKey === (external?.externalSessionKey ?? null) &&
+					prior.metadata.closedWorkVersion ===
+						complete.expectedWorkItemVersion &&
+					workItem.version === complete.expectedWorkItemVersion + 1 &&
+					prior.finishedAt === workItem.completedAt
+				)
+					return {
+						workItem,
+						attempt: prior,
+						settlement: WorkAttemptSettlementSchema.safeParse(
+							prior.metadata.settlement,
+						).data,
+					};
+			}
+			// An exact retry of a settled Attempt gets the stored receipt before
+			// any check that needs the Attempt to still be active.
+			const earlyPilot = organizationAttemptPilot(context.env, workItem.orgId);
+			if (earlyPilot) {
+				const { receipt } = unwrapOrganizationAttempt(
+					await earlyPilot.organizationAttemptReplay({
+						orgId: workItem.orgId,
+						workItemId: workItem.id,
+						attemptId: input.attemptId,
+						executor,
+						sessionId:
+							executor.type === "external_agent"
+								? executor.sessionId
+								: undefined,
+						externalSessionKey: external?.externalSessionKey,
+						outcome: input.outcome,
+					}),
+				);
+				if (receipt)
+					return {
+						workItem: receipt.workItem,
+						attempt: receipt.attempt,
+						settlement,
+					};
+			}
+			const attempt = await getAuthoritativeWorkItemAttempt(context.db, {
+				orgId: workItem.orgId,
+				workItemId: workItem.id,
+				attemptId: input.attemptId,
+				executor,
+				sessionId:
+					executor.type === "external_agent" ? executor.sessionId : undefined,
+				externalSessionKey: external?.externalSessionKey,
+			});
+			const receiptMetadata = {
+				...input.metadata,
+				...(settlement ? { settlement } : {}),
+			};
+			const mergedMetadata = {
+				...attempt.metadata,
+				...toJsonRecord(receiptMetadata),
+			};
+			if (
+				input.outcome === "succeeded" &&
+				!(await hasRecoveredCommitCustody(context, attempt, mergedMetadata))
+			) {
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Recovered commits require custody from an admitted Attempt of this Work and its recorded session",
+				);
+			}
+			let completion:
+				| { actor: WorkActor; expectedWorkItemVersion: number }
+				| undefined;
+			if (complete) {
+				if (
+					workItem.disposition !== "accepted" ||
+					workItem.version !== complete.expectedWorkItemVersion
+				)
+					throw createError(
+						ErrorCodes.CONFLICT,
+						"Work changed before closeout. Read its current revision before retrying.",
+					);
+				if (external) {
+					const problem = await ownAttemptCompletionProblem(context, workItem, {
+						...attempt,
+						metadata: mergedMetadata,
+					});
+					if (problem) throw createError(ErrorCodes.FORBIDDEN, problem);
+					completion = {
+						actor: {
+							type: "external_agent",
+							id: executor.id,
+							sessionId: external.executor.sessionId,
+						},
+						expectedWorkItemVersion: complete.expectedWorkItemVersion,
+					};
+				} else {
+					completion = {
+						actor: await workItemStewardActor(context, workItem, "completion"),
+						expectedWorkItemVersion: complete.expectedWorkItemVersion,
+					};
+				}
+			}
+			const { summarizeFeedOutcome } =
+				await import("../../../services/feed-outcome-summary");
+			const feedSentence = await summarizeFeedOutcome(context, {
+				organizationId: workItem.orgId,
+				title: workItem.title,
+				outcome: input.outcome,
+				summary: input.summary,
+			});
+			const { attemptRunnerMetrics } =
+				await import("../../../services/attempt-runner-metrics");
+			const runnerMetrics = await attemptRunnerMetrics(
+				context,
+				external,
+				mergedMetadata,
+				workItem.orgId,
+			);
+			const metadata = {
+				...receiptMetadata,
+				feedSentence,
+				runnerMetrics,
+			};
+			const estimatedUsd = runnerMetrics.estimatedCostUsd;
+			const runnerCostMicros = mergedMetadata.runnerCostMicros;
+			const resolvedCostMicros =
+				input.costMicros ??
+				(typeof estimatedUsd === "number" &&
+				Number.isFinite(estimatedUsd) &&
+				estimatedUsd >= 0
+					? Math.round(estimatedUsd * 1_000_000)
+					: typeof runnerCostMicros === "number" &&
+						  Number.isFinite(runnerCostMicros) &&
+						  runnerCostMicros >= 0
+						? Math.round(runnerCostMicros)
+						: undefined);
+			const settledAt = new Date().toISOString();
+			const attemptSettlement = {
+				orgId: workItem.orgId,
+				workItemId: workItem.id,
+				attemptId: input.attemptId,
+				executor,
+				sessionId:
+					executor.type === "external_agent" ? executor.sessionId : undefined,
+				externalSessionKey: external?.externalSessionKey,
+				outcome: input.outcome,
+				reviewPolicy: input.reviewPolicy,
+				summary: input.summary,
+				metadata: external
+					? toJsonRecord(stampExternalAgentMetadata(external, metadata))
+					: toJsonRecord(metadata),
+				repositoryLifecycle: input.repositoryLifecycle,
+				completion,
+				costMicros: resolvedCostMicros,
+				settledAt,
+			};
+			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
+			const pilotSettled = pilot
+				? unwrapOrganizationAttempt(
+						await pilot.organizationAttemptSettle(attemptSettlement),
+					)
+				: undefined;
+			// An exact retry gets the stored receipt; nothing else runs again.
+			if (pilotSettled?.replayed)
+				return {
+					workItem: pilotSettled.workItem,
+					attempt: pilotSettled.attempt,
+					settlement,
+				};
+			const settled =
+				pilotSettled ??
+				(await settleWorkItemAttempt(context.db, attemptSettlement));
+			if (
+				isRecord(mergedMetadata.routing) &&
+				typeof mergedMetadata.routing.modelProvider === "string" &&
+				mergedMetadata.routing.modelProvider.startsWith("key/")
+			) {
+				const { recordOwnKeyAttemptUsage } =
+					await import("../../../services/own-key-attempt-usage");
+				// The settle is recorded; a ledger write failure must not undo it.
+				await recordOwnKeyAttemptUsage(context, {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					attemptId: input.attemptId,
+					metadata: mergedMetadata,
+					runnerMetrics,
+					settledAt,
+				}).catch((error: unknown) =>
+					console.warn("own-key Attempt ledger row failed", {
+						workItemId: workItem.id,
+						exception: safeExceptionTopology(error),
+					}),
+				);
+			}
+			const block = settled.workItem.metadata?.runBlock;
+			if (
+				context.waitUntil &&
+				isRecord(block) &&
+				block.kind === "person" &&
+				block.version === settled.workItem.version &&
+				block.settledAt === settledAt &&
+				block.interactionId === null
+			) {
+				context.waitUntil(
+					import("../agent-turn-triage")
+						.then(({ triageHeldWorkQuestions }) =>
+							triageHeldWorkQuestions(context, {
+								orgId: workItem.orgId,
+								at: settledAt,
+								deadlineMs: Date.now() + 10_000,
+								workItemId: workItem.id,
+							}),
+						)
+						.catch((error: unknown) =>
+							console.warn("held Work question triage failed", {
+								workItemId: workItem.id,
+								exception: safeExceptionTopology(error),
+							}),
+						),
+				);
+			}
+			const { notifyAgentRunEnded } =
+				await import("../../../services/agent-run-ended-notice");
+			// The settle is recorded; reporting it to the chat must not delay or
+			// fail the runner's response.
+			const notice = notifyAgentRunEnded(
+				context,
+				settled.workItem,
+				settled.attempt,
+			);
+			if (context.waitUntil) context.waitUntil(notice);
+			else await notice;
+			const { recordAgentRunOutcomeLesson } =
+				await import("../../../services/agent-run-outcome-lesson");
+			// The tedi that started the run remembers how it ended.
+			const lesson = recordAgentRunOutcomeLesson(
+				context,
+				settled.workItem,
+				settled.attempt,
+			);
+			if (context.waitUntil) context.waitUntil(lesson);
+			else await lesson;
+			if (settled.workItem.disposition === "completed")
+				await recordWorkCompletedLearning(context, settled.workItem);
+			return { ...settled, settlement };
+		} catch (error) {
+			rethrowWorkItemWriteError(error);
+		}
+	},
+);
+
+export const listAttemptsProcedure = factoryOs.listAttempts.handler(
+	async ({ input, context }) => {
+		const request =
+			input.nativeStewardCloseout !== undefined
+				? normalizeNativeStewardCloseoutInput({
+						nativeStewardCloseout: input.nativeStewardCloseout,
+					})
+				: { id: input.id, nativeStewardCloseout: undefined };
+		if (request.nativeStewardCloseout)
+			await assertNativeStewardCloseout(context, {
+				id: request.id,
+				nativeStewardCloseout: request.nativeStewardCloseout,
+			});
+		const workItem = await assertWorkItemAccess(context, request.id);
+		const cursor = "cursor" in input ? input.cursor : undefined;
+		const resolver = createCommitResolver(context.db);
+		return listWorkItemAttempts(context.db, {
+			orgId: workItem.orgId,
+			workItemId: workItem.id,
+			cursor: cursor ? { startedAt: cursor.at, id: cursor.id } : undefined,
+			limit: "limit" in input ? input.limit : 1,
+		}).then(async (page) => ({
+			data: await Promise.all(
+				page.data.map(async (row) => ({
+					...row,
+					metadata: await canonicalSettlementMetadata(resolver, row.metadata),
+				})),
+			),
+			nextCursor: page.nextCursor
+				? { at: page.nextCursor.startedAt, id: page.nextCursor.id }
+				: null,
+		}));
+	},
+);
+
+export const listAttemptCliProjectionProcedure =
+	cliLedgerOs.listAttemptCliProjection.handler(async ({ input, context }) => {
+		const resolver = createCommitResolver(context.db);
+		if (input.workItemIds) {
+			if (input.id || input.cursor || (input.limit ?? 2) > 2)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Batch Attempt reads accept only Work Item IDs and a limit of at most 2 per item",
+				);
+			const pages = await listWorkItemAttemptPages(
+				context.db,
+				requireOrgId(context),
+				input.workItemIds,
+				input.limit ?? 2,
+			);
+			return {
+				data: [],
+				nextCursor: null,
+				pages: await Promise.all(
+					pages.map(async (page) => ({
+						...page,
+						data: await Promise.all(
+							page.data.map(async (row) => ({
+								...row,
+								metadata: await canonicalSettlementMetadata(
+									resolver,
+									row.metadata,
+								),
+							})),
+						),
+						nextCursor: page.nextCursor
+							? { at: page.nextCursor.startedAt, id: page.nextCursor.id }
+							: null,
+					})),
+				),
+			};
+		}
+		if (!input.id)
+			throw createError(ErrorCodes.BAD_REQUEST, "A Work Item ID is required");
+		const w = await assertWorkItemAccess(context, input.id);
+		const p = await listWorkItemAttempts(context.db, {
+			orgId: w.orgId,
+			workItemId: w.id,
+			cursor: input.cursor
+				? { startedAt: input.cursor.at, id: input.cursor.id }
+				: undefined,
+			limit: input.limit,
+		});
+		return ListWorkAttemptCliProjectionResultSchema.parse({
+			data: await Promise.all(
+				p.data.map(async (row) =>
+					WorkAttemptCliRowSchema.strip().parse({
+						...row,
+						runnerMetrics: row.metadata.runnerMetrics,
+						metadata: await canonicalSettlementMetadata(resolver, row.metadata),
+					}),
+				),
+			),
+			nextCursor: p.nextCursor
+				? { at: p.nextCursor.startedAt, id: p.nextCursor.id }
+				: null,
+		});
+	});
