@@ -419,10 +419,7 @@ export async function listCommitmentChanges(
 				OR (w.steward_type = 'tedi' AND w.steward_id = t.id)
 				OR EXISTS (SELECT 1 FROM projects p WHERE p.org_id = w.org_id AND p.id = w.project_id AND p.lead_tedi_id = t.id)
 				OR EXISTS (SELECT 1 FROM work_attempts a${attemptNumberIndex} WHERE a.org_id = w.org_id AND a.work_item_id = w.id AND a.executor_type = 'tedi' AND a.executor_id = t.id))
-			WHERE w.disposition != 'cancelled'
-				AND (w.disposition != 'completed' OR (
-					e.event_type = 'attempt.settled' AND e.actor_type = 'external_agent'
-					AND ${outcome} = 'succeeded'))
+			WHERE w.disposition NOT IN ('completed', 'cancelled')
 				AND NOT (e.actor_type = 'tedi' AND e.actor_id = t.id)
 				AND (e.event_type NOT IN ('lane.stale', 'attempt.expired') OR NOT EXISTS (
 					SELECT 1 FROM work_attempts a${attemptNumberIndex}

@@ -115,4 +115,29 @@ describe("commitment writer outbox", () => {
 				.get(),
 		).toEqual({ completed_at: new Date(now).toISOString() });
 	});
+
+	it("acknowledges a queued successful settlement after its Work closes without delivering it", async () => {
+		const f = fixture();
+		f.sqlite.exec(
+			`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES ('settled','org-one','work','attempt.settled','external_agent','runner','{"outcome":"succeeded"}','${changed}');`,
+		);
+		await dispatchCommitmentWakes(f.env, now);
+		const wake = {
+			kind: "commitment_wake",
+			id: `work_event:settled:${changed}`,
+		};
+		expect(f.messages).toContainEqual(wake);
+		f.sqlite.exec(
+			"UPDATE work_items SET disposition='completed' WHERE id='work'",
+		);
+		expect(await handleAutomationEventMessage(f.env, wake)).toBe("ack");
+		expect(f.fetch).not.toHaveBeenCalled();
+		expect(
+			f.sqlite
+				.prepare(
+					"SELECT completed_at FROM commitment_wake_outbox WHERE source_id='settled'",
+				)
+				.get(),
+		).toEqual({ completed_at: new Date(now).toISOString() });
+	});
 });
