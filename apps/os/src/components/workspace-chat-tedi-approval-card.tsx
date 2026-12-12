@@ -97,6 +97,15 @@ export function TediApprovalCard({ request }: { request: ChatTediApproval }) {
 			: null;
 	const waiting =
 		!detail || (detail.status === "pending" && !detail.review.timeout.expired);
+	const failedRead =
+		isGmailDraft && approval.isError
+			? approval
+			: mayReadDraft && provenance.isError
+				? provenance
+				: undefined;
+	const loading =
+		(isGmailDraft && approval.isLoading) ||
+		(mayReadDraft && provenance.isLoading);
 	return (
 		<ChatCard
 			attention={waiting}
@@ -129,6 +138,34 @@ export function TediApprovalCard({ request }: { request: ChatTediApproval }) {
 			}
 		>
 			<Text role="body">{request.description}</Text>
+			<div
+				className="flex flex-wrap items-center gap-x-2 gap-y-1 empty:contents"
+				role="status"
+			>
+				{failedRead ? (
+					<>
+						<Text role="caption" tone="error">
+							{failedRead === approval
+								? "Could not load approval."
+								: "Could not load the Gmail draft link."}
+						</Text>
+						<Button
+							size="xs"
+							variant="secondary"
+							disabled={failedRead.isFetching}
+							onClick={() => void failedRead.refetch()}
+						>
+							Retry
+						</Button>
+					</>
+				) : loading ? (
+					<Text role="caption" tone="secondary">
+						{approval.isLoading
+							? "Loading approval…"
+							: "Loading Gmail draft link…"}
+					</Text>
+				) : null}
+			</div>
 		</ChatCard>
 	);
 }
