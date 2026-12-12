@@ -60,7 +60,10 @@ import { estimateProviderUnitCostMicros } from "@tedix/db/utils/provider-pricing
 import { createProviderUsagePricer } from "../services/provider-model-pricing";
 import { estimateModelsDevCost } from "../services/models-dev-catalog";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";
-import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";
+import {
+	callCostAnalyticsEvent,
+	type CallCostAnalyticsEvent,
+} from "@tedix/api-contract/schemas/call-cost-analytics";
 import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
 
 const CF_API_BASE = "https://api.cloudflare.com/client/v4";
@@ -731,6 +734,7 @@ async function ingestGateway(
 	gatewayId: GatewayId,
 	maxPages: number,
 	priceUsage: ReturnType<typeof createProviderUsagePricer>,
+	analytics: CallCostAnalyticsEvent[],
 ): Promise<GatewayIngestionResult> {
 	const cursor = await getCursor(db, gatewayId);
 	let expectedCursor = cursor
@@ -1084,16 +1088,15 @@ async function ingestGateway(
 			await settleReceiptCosts(db, gatewayId, costRows, inserted);
 			// Only `inserted` rows emit — the same dedupe that makes the D1 write
 			// idempotent keeps the Analytics Engine mirror free of replay doubles.
-			emitCallCostDataPoints(
-				env.D1_REQUESTS,
-				inserted.map((insertedRow) =>
+			// The run emits once at the end so its rows merge into few points.
+			for (const insertedRow of inserted)
+				analytics.push(
 					callCostAnalyticsEvent({
 						...insertedRow,
 						reasoningTokens:
 							reasoningByLogId.get(insertedRow.gatewayLogId) ?? null,
 					}),
-				),
-			);
+				);
 
 			if (inserted.length === 0) {
 				// ON CONFLICT DO NOTHING returns zero when every page row was
@@ -1230,9 +1233,23 @@ export async function ingestGatewayLogCosts(
 
 	const results: GatewayIngestionResult[] = [];
 	const priceUsage = createProviderUsagePricer(env);
-	// Sequential, not parallel — keeps D1 write pressure and CF API burst modest.
-	for (const gatewayId of gatewayIds) {
-		results.push(await ingestGateway(db, env, gatewayId, maxPages, priceUsage));
+	const analytics: CallCostAnalyticsEvent[] = [];
+	try {
+		// Sequential, not parallel — keeps D1 write pressure and CF API burst modest.
+		for (const gatewayId of gatewayIds) {
+			results.push(
+				await ingestGateway(
+					db,
+					env,
+					gatewayId,
+					maxPages,
+					priceUsage,
+					analytics,
+				),
+			);
+		}
+	} finally {
+		emitCallCostDataPoints(env.D1_REQUESTS, analytics);
 	}
 
 	return results;

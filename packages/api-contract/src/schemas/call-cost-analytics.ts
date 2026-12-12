@@ -35,6 +35,12 @@ export const CALL_COST_ANALYTICS_DOUBLE = {
 	cacheReadTokens: "double6",
 	cacheWriteTokens: "double7",
 	reasoningTokens: "double8",
+	/**
+	 * Ledger rows this point stands for. Analytics Engine accepts at most 250
+	 * points per invocation, so writers merge rows with identical dimensions.
+	 * Points written before this slot read 0 and count as one call.
+	 */
+	calls: "double9",
 } as const;
 
 export const CALL_COST_ANALYTICS_BLOB_ORDER = [
@@ -55,6 +61,7 @@ export const CALL_COST_ANALYTICS_DOUBLE_ORDER = [
 	"cacheReadTokens",
 	"cacheWriteTokens",
 	"reasoningTokens",
+	"calls",
 ] as const;
 
 /** Org attribution rides `index1` for cheap org-sharded scans. */
@@ -81,6 +88,8 @@ export interface CallCostAnalyticsEvent {
 	cacheReadTokens?: number | null;
 	cacheWriteTokens?: number | null;
 	reasoningTokens?: number | null;
+	/** Ledger rows merged into this event; absent means one. */
+	calls?: number | null;
 }
 
 /**
@@ -126,6 +135,74 @@ function nonNegativeTokenCount(value: number | null | undefined): number {
 		: 0;
 }
 
+function isPriced(event: CallCostAnalyticsEvent): boolean {
+	return (
+		typeof event.costUsd === "number" &&
+		Number.isFinite(event.costUsd) &&
+		event.costUsd >= 0
+	);
+}
+
+function callCount(event: CallCostAnalyticsEvent): number {
+	return typeof event.calls === "number" &&
+		Number.isFinite(event.calls) &&
+		event.calls >= 1
+		? event.calls
+		: 1;
+}
+
+/**
+ * Merge events whose blobs, index and priced flag match into one weighted
+ * event. Costs, token counts and calls add up, so every aggregate reader sees
+ * the same totals with far fewer points.
+ */
+export function mergeCallCostAnalyticsEvents(
+	events: readonly CallCostAnalyticsEvent[],
+): CallCostAnalyticsEvent[] {
+	const merged = new Map<string, CallCostAnalyticsEvent>();
+	for (const event of events) {
+		const priced = isPriced(event);
+		const key = JSON.stringify([
+			event.provider ?? "",
+			event.model ?? "",
+			event.organizationId ?? "unattributed",
+			event.tediId ?? "",
+			event.dataQuality ?? "",
+			event.sessionType ?? "",
+			priced,
+		]);
+		const existing = merged.get(key);
+		if (!existing) {
+			merged.set(key, {
+				provider: event.provider ?? null,
+				model: event.model ?? null,
+				organizationId: event.organizationId ?? null,
+				tediId: event.tediId ?? null,
+				sessionType: event.sessionType ?? null,
+				dataQuality: event.dataQuality ?? null,
+				costUsd: priced ? event.costUsd : null,
+				inputTokens: nonNegativeTokenCount(event.inputTokens),
+				outputTokens: nonNegativeTokenCount(event.outputTokens),
+				totalTokens: nonNegativeTokenCount(event.totalTokens),
+				cacheReadTokens: nonNegativeTokenCount(event.cacheReadTokens),
+				cacheWriteTokens: nonNegativeTokenCount(event.cacheWriteTokens),
+				reasoningTokens: nonNegativeTokenCount(event.reasoningTokens),
+				calls: callCount(event),
+			});
+			continue;
+		}
+		if (priced) existing.costUsd = (existing.costUsd ?? 0) + event.costUsd!;
+		existing.inputTokens! += nonNegativeTokenCount(event.inputTokens);
+		existing.outputTokens! += nonNegativeTokenCount(event.outputTokens);
+		existing.totalTokens! += nonNegativeTokenCount(event.totalTokens);
+		existing.cacheReadTokens! += nonNegativeTokenCount(event.cacheReadTokens);
+		existing.cacheWriteTokens! += nonNegativeTokenCount(event.cacheWriteTokens);
+		existing.reasoningTokens! += nonNegativeTokenCount(event.reasoningTokens);
+		existing.calls! += callCount(event);
+	}
+	return [...merged.values()];
+}
+
 export function buildCallCostAnalyticsDataPoint(
 	event: CallCostAnalyticsEvent,
 ): {
@@ -133,10 +210,7 @@ export function buildCallCostAnalyticsDataPoint(
 	doubles: number[];
 	indexes: string[];
 } {
-	const priced =
-		typeof event.costUsd === "number" &&
-		Number.isFinite(event.costUsd) &&
-		event.costUsd >= 0;
+	const priced = isPriced(event);
 	return {
 		blobs: [
 			CALL_COST_ANALYTICS_EVENT,
@@ -155,6 +229,7 @@ export function buildCallCostAnalyticsDataPoint(
 			nonNegativeTokenCount(event.cacheReadTokens),
 			nonNegativeTokenCount(event.cacheWriteTokens),
 			nonNegativeTokenCount(event.reasoningTokens),
+			callCount(event),
 		],
 		indexes: [event.organizationId ?? "unattributed"],
 	};

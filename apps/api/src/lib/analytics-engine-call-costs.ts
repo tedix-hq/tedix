@@ -19,6 +19,7 @@ import {
 	CALL_COST_ANALYTICS_DOUBLE,
 	CALL_COST_ANALYTICS_EVENT,
 	buildCallCostAnalyticsDataPoint,
+	mergeCallCostAnalyticsEvents,
 	type CallCostAnalyticsEvent,
 } from "@tedix/api-contract/schemas/call-cost-analytics";
 import type {
@@ -31,28 +32,41 @@ const B = CALL_COST_ANALYTICS_BLOB;
 const D = CALL_COST_ANALYTICS_DOUBLE;
 
 /**
- * Fail-open emit of one datapoint per ledger row. Pass ONLY rows that were
- * actually inserted (`insertCallCosts` return) — the gateway-log dedupe that
- * keeps `tedi_call_costs` idempotent is what keeps this mirror idempotent too.
- * Telemetry must never fail the ledger path: per-point failures are warned and
- * dropped (AE drops the point anyway on transport hiccups).
+ * Fail-open emit of the ledger rows as merged datapoints. Pass ONLY rows that
+ * were actually inserted (`insertCallCosts` return) — the gateway-log dedupe
+ * that keeps `tedi_call_costs` idempotent is what keeps this mirror idempotent
+ * too. Analytics Engine throws once an invocation has written 250 points, so
+ * rows with identical dimensions share one weighted point (`calls`). Telemetry
+ * must never fail the ledger path: failed points are warned once and dropped.
  */
 export function emitCallCostDataPoints(
 	sink: Pick<AnalyticsEngineDataset, "writeDataPoint"> | undefined,
 	events: readonly CallCostAnalyticsEvent[],
 ): void {
 	if (!sink || events.length === 0) return;
-	for (const event of events) {
+	const dropped: CallCostAnalyticsEvent[] = [];
+	let exception = "";
+	for (const event of mergeCallCostAnalyticsEvents(events)) {
 		try {
 			sink.writeDataPoint(buildCallCostAnalyticsDataPoint(event));
 		} catch (error) {
-			console.warn("call-cost analytics datapoint dropped", {
-				provider: event.provider ?? null,
-				model: event.model ?? null,
-				exception: error instanceof Error ? error.name : String(error),
-			});
+			dropped.push(event);
+			exception ||= error instanceof Error ? error.message : String(error);
 		}
 	}
+	if (dropped.length > 0)
+		console.warn("call-cost analytics datapoint dropped", {
+			points: dropped.length,
+			calls: dropped.reduce((sum, event) => sum + (event.calls ?? 1), 0),
+			models: [
+				...new Set(
+					dropped.map(
+						(event) => `${event.provider ?? ""}/${event.model ?? ""}`,
+					),
+				),
+			].slice(0, 10),
+			exception: exception.slice(0, 200),
+		});
 }
 
 function tediFilter(tediId: string | null): string {
@@ -61,6 +75,9 @@ function tediFilter(tediId: string | null): string {
 
 /** `dataQuality = 'ok' AND priced` — the ledger's effective-cost-known shape. */
 const COST_KNOWN = `(${B.dataQuality} = 'ok' AND ${D.priced} = 1)`;
+
+/** Sampled ledger rows behind a point; pre-`calls` points stand for one row. */
+const CALLS = `(_sample_interval * IF(${D.calls} > 0, ${D.calls}, 1.0))`;
 
 /**
  * AE equivalent of `getDailySpendRate`: current-window spend, per-model
@@ -93,11 +110,11 @@ export async function getCallCostSpendRate(
 			env,
 			`SELECT
 				${B.model} AS model,
-				SUM(_sample_interval) AS calls,
-				SUM(IF(NOT ${COST_KNOWN}, _sample_interval, 0.0)) AS unpricedCalls,
+				SUM(${CALLS}) AS calls,
+				SUM(IF(NOT ${COST_KNOWN}, ${CALLS}, 0.0)) AS unpricedCalls,
 				SUM(IF(${COST_KNOWN}, _sample_interval * ${D.costUsd}, 0.0)) AS cost,
 				SUM(IF(${B.dataQuality} != 'ok', _sample_interval * ${D.costUsd}, 0.0)) AS quarantinedCost,
-				SUM(IF(${B.dataQuality} != 'ok', _sample_interval, 0.0)) AS quarantinedCalls
+				SUM(IF(${B.dataQuality} != 'ok', ${CALLS}, 0.0)) AS quarantinedCalls
 			FROM ${dataset}
 			${scope}
 				AND timestamp >= toDateTime('${escapeSql(toAEDatetime(windowStart.toISOString()))}')
@@ -109,7 +126,7 @@ export async function getCallCostSpendRate(
 		}>(
 			env,
 			`SELECT
-				SUM(IF(NOT ${COST_KNOWN}, _sample_interval, 0.0)) AS unpricedCalls,
+				SUM(IF(NOT ${COST_KNOWN}, ${CALLS}, 0.0)) AS unpricedCalls,
 				SUM(IF(${COST_KNOWN}, _sample_interval * ${D.costUsd}, 0.0)) AS cost
 			FROM ${dataset}
 			${scope}
@@ -203,10 +220,10 @@ export async function getProviderCallCostWindowTotals(
 	}>(
 		env,
 		`SELECT
-			SUM(_sample_interval) AS callCount,
+			SUM(${CALLS}) AS callCount,
 			SUM(_sample_interval * ${D.totalTokens}) AS totalTokens,
 			SUM(IF(${COST_KNOWN}, _sample_interval * ${D.costUsd}, 0.0)) AS knownCostUsd,
-			SUM(IF(${B.dataQuality} != 'ok', _sample_interval, 0.0)) AS quarantinedCalls
+			SUM(IF(${B.dataQuality} != 'ok', ${CALLS}, 0.0)) AS quarantinedCalls
 		FROM ${dataset}
 		WHERE ${B.eventType} = '${CALL_COST_ANALYTICS_EVENT}'
 			AND ${B.provider} = '${escapeSql(params.provider)}'
