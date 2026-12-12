@@ -19,11 +19,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-	LaneDispatcher,
-	type DispatchItem,
-	type ServeOptions,
-} from "./lane-serve";
+import { LaneDispatcher, type ServeOptions } from "./lane-serve";
+import type { DispatchItem } from "./lane-dispatch-skips";
 import type { ExecutorBudgets } from "./lane-usage-pace";
 import type { LocalExecutor } from "./lane-routing";
 import type { NativeModelCatalog } from "./lane-route-pool";

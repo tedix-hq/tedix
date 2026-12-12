@@ -654,7 +654,7 @@ async function removeExpiredCheckout(
 		refused("git cannot name the source repository");
 		return false;
 	}
-	const { cleanupLaneWorktree } = await import("./lane-serve");
+	const { cleanupLaneWorktree } = await import("./lane-worktree");
 	return cleanupLaneWorktree(source, checkout, inUse, true, refused);
 }
 

@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "bun:test";
-import { cleanupLaneWorktree } from "./lane-serve";
+import { cleanupLaneWorktree } from "./lane-worktree";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { createRestorePoint, runRetention } from "./lane-retention";
 

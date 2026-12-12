@@ -1,0 +1,1106 @@
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { randomUUID } from "node:crypto";
+import {
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	renameSync,
+	statSync,
+} from "node:fs";
+import { rm } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { detachedGitEnv } from "../../../scripts/oss/git-env";
+import { kernelProcessCwd, kernelProcessTable } from "./process-facts";
+import { beginFileLock } from "./local-file-lock";
+import { leaseMayBeLive } from "./lane-dispatch-skips";
+import {
+	type Receipt,
+	readLaneReceipts,
+	retainsInterruptedWork,
+	retryableCheckoutOutcome,
+} from "./lane-receipts";
+
+/**
+ * Below this much free disk under the dispatcher directory no new Work is
+ * admitted; a lane checkout with dependencies takes about 2.5 GB.
+ */
+export const MIN_FREE_DISK_BYTES = 150_000_000_000;
+/**
+ * Retained checkouts under `runs/` stay below this ceiling once their runs
+ * settle; `--checkout-cap-gb` or `TEDIX_LANE_CHECKOUT_CAP_GB` overrides it.
+ */
+export const DEFAULT_LANE_CHECKOUT_CAP_BYTES = 10 * 1024 ** 3;
+// Provisioning locks a UUID-named worktree before moving it into place.
+export const RUN_CHECKOUT_NAME =
+	/^(?:repo(?:-\d+)?|lane-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+/**
+ * A checkout whose cleanup was refused is tried again after this long, and
+ * each further refusal doubles the wait up to the ceiling. A refusal rarely
+ * changes within minutes and every try costs a full `git status` of the
+ * checkout, which kept a core busy across a hundred retained checkouts.
+ */
+export const CLEANUP_RETRY_MS = 10 * 60_000;
+export const CLEANUP_RETRY_CEILING_MS = 2 * 60 * 60_000;
+/**
+ * A run in progress is measured again at most this often. A finished run is
+ * measured once and again only when its directory or receipt changes.
+ */
+export const LIVE_RUN_SIZE_MS = 60 * 60_000;
+export const alive = (pid: number) => {
+	try {
+		process.kill(-pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code !== "ESRCH";
+	}
+};
+
+/**
+ * What a new try of the same Work revision keeps from the receipt it
+ * replaces: the checkout an earlier run left and the commits in it that are
+ * not on `origin/main`. A try can end before it gets a checkout of its own (a
+ * hold, a refused admission, a failed read); the receipt it saved then named
+ * no checkout, so finished commits stayed in a folder no later run was told
+ * about.
+ */
+export function retainedCheckout(
+	directory: string,
+	candidate: { id: string; version: number },
+	previous?: Receipt,
+	hasRepository = (repo: string) => existsSync(join(repo, ".git")),
+): Pick<
+	Receipt,
+	| "repo"
+	| "baseCommit"
+	| "unpushedCommits"
+	| "unpushedCommented"
+	| "unpushedReason"
+	| "retainedAttemptId"
+> {
+	if (
+		previous?.itemId !== candidate.id ||
+		previous.version !== candidate.version ||
+		!previous.repo ||
+		!resolve(previous.repo).startsWith(resolve(directory, "runs") + sep) ||
+		!existsSync(previous.repo) ||
+		(!previous.repoFree && !hasRepository(previous.repo))
+	)
+		return {};
+	return {
+		repo: previous.repo,
+		baseCommit: previous.baseCommit,
+		unpushedCommits: previous.unpushedCommits,
+		unpushedCommented: previous.unpushedCommented,
+		unpushedReason: previous.unpushedReason,
+		retainedAttemptId: previous.attemptId ?? previous.retainedAttemptId,
+	};
+}
+
+/**
+ * Records why a finished run left commits off origin/main, in the run's own
+ * words, and returns the line its settlement note starts with. Commits the
+ * settlement proved landed no longer count.
+ */
+export function recordUnlandedCommits(receipt: Receipt): string {
+	const landed = new Set(receipt.commits ?? []);
+	const commits = (receipt.unpushedCommits ?? []).filter(
+		(sha) => !landed.has(sha),
+	);
+	if (!receipt.repo || !commits.length) {
+		delete receipt.unpushedReason;
+		return "";
+	}
+	const result = receipt.laneResult;
+	const reason =
+		result?.outcome === "incomplete"
+			? result.remaining
+			: result?.outcome === "deferred"
+				? result.reason
+				: result?.outcome === "landed_unverified"
+					? result.unverified
+					: receipt.outcome === "expired"
+						? "The runner lost contact before it pushed."
+						: (receipt.missingResultPushRefusal ??
+							"The run ended without saying why.");
+	receipt.unpushedReason = /[.!?]$/.test(reason) ? reason : `${reason}.`;
+	return `Unlanded: ${commits.length} commit${commits.length === 1 ? " is" : "s are"} not on origin/main (${commits.slice(0, 5).join(", ")}${commits.length > 5 ? ` and ${commits.length - 5} more` : ""}), kept in ${receipt.repo}. Reason: ${receipt.unpushedReason}\n`;
+}
+
+export function retainedLaneWorktree(
+	directory: string,
+	itemId: string,
+	history: Array<{
+		id: string;
+		outcome: string | null;
+		expiresAt?: string | null;
+		externalSessionKey?: string | null;
+		metadata?: Record<string, unknown> | null;
+	}>,
+	onMissing?: (repo: string, attemptId: string) => void,
+	hasRepository = (repo: string) => existsSync(join(repo, ".git")),
+) {
+	// A rejected Attempt is a run that ended incomplete (its push refused, a
+	// write denied): its checkout and session hold that work for the retry.
+	const reusable = new Set(
+		history
+			.filter(
+				(row) =>
+					retryableCheckoutOutcome(row.outcome) ||
+					(row.outcome === "cancelled" && isRecord(row.metadata?.approvalWait)),
+			)
+			.map((row) => row.id),
+	);
+	const elapsed = new Map(
+		history
+			.filter((row) => !row.outcome && !leaseMayBeLive(row))
+			.map((row) => [row.id, row.externalSessionKey]),
+	);
+	const { receipts, invalid } = readLaneReceipts(directory);
+	const blocker = invalid.find((row) => row.workItemIds.includes(itemId));
+	if (blocker) throw new Error(blocker.reason);
+	const previous = receipts
+		.filter((row) => {
+			const attemptId = row.attemptId ?? row.retainedAttemptId;
+			if (
+				row.itemId !== itemId ||
+				!attemptId ||
+				(!reusable.has(attemptId) &&
+					!(
+						retainsInterruptedWork(row) &&
+						elapsed.get(attemptId) === row.session
+					)) ||
+				!row.repo?.startsWith(join(directory, "runs") + sep)
+			)
+				return false;
+			if (
+				!existsSync(row.repo) ||
+				(!row.repoFree && !hasRepository(row.repo))
+			) {
+				onMissing?.(row.repo, attemptId);
+				return false;
+			}
+			return true;
+		})
+		.sort((a, b) => b.version - a.version)[0];
+	if (previous?.pid && alive(previous.pid))
+		throw new Error(
+			"The previous lane process group is still alive; its worktree cannot be reused",
+		);
+	return previous;
+}
+
+/**
+ * False only when Git says the checkout has no commit in common with
+ * `origin/main`: main's history was replaced after the checkout was made.
+ * Work resumed there would be rebased onto the new history and could publish
+ * the replaced commits again. A folder that is no checkout counts as sharing.
+ */
+export async function sharesHistoryWithMain(repo: string): Promise<boolean> {
+	try {
+		await promisify(execFile)(
+			"git",
+			["-C", repo, "merge-base", "HEAD", "refs/remotes/origin/main"],
+			{ encoding: "utf8", timeout: 30_000 },
+		);
+		return true;
+	} catch (error) {
+		return (error as { code?: unknown }).code !== 1;
+	}
+}
+
+/**
+ * True when Git left the checkout inside an unfinished operation — a
+ * cherry-pick, merge, revert or rebase recorded in its own git metadata.
+ * A retained checkout like that is kept for inspection rather than reused:
+ * resuming inside it hands the new run another run's conflict state, and
+ * clearing that state would rewrite the retained checkout's Git metadata.
+ */
+export async function laneCheckoutInterrupted(repo: string): Promise<boolean> {
+	try {
+		const gitDir = await gitOutput(repo, ["rev-parse", "--absolute-git-dir"]);
+		return [
+			"CHERRY_PICK_HEAD",
+			"MERGE_HEAD",
+			"REVERT_HEAD",
+			"REBASE_HEAD",
+			"rebase-merge",
+			"rebase-apply",
+		].some((name) => existsSync(join(gitDir, name)));
+	} catch {
+		return false;
+	}
+}
+
+async function laneWorktreeInUse(destination: string): Promise<boolean> {
+	try {
+		const root = realpathSync(dirname(destination));
+		// A known cwd match is enough to retain the checkout. Missing kernel
+		// facts still need the complete lsof/ps probes before allowing removal.
+		for (const row of kernelProcessTable() ?? []) {
+			try {
+				const cwd = kernelProcessCwd(row.pid);
+				if (cwd === root || cwd?.startsWith(`${root}${sep}`)) return true;
+			} catch {}
+		}
+		const options = {
+			encoding: "utf8" as const,
+			timeout: 5000,
+			maxBuffer: 16 * 1024 * 1024,
+		};
+		const processes = await promisify(execFile)(
+			"ps",
+			["-axo", "pid=,ppid=,command="],
+			options,
+		).catch(() => undefined);
+		if (!processes) return true;
+		if (
+			processes.stdout.includes(root) ||
+			processes.stdout.includes(dirname(destination))
+		)
+			return true;
+		const rows = processes.stdout
+			.split("\n")
+			.map((line) => line.match(/^\s*(\d+)\s+(\d+)\s/))
+			.filter((row): row is RegExpMatchArray => Boolean(row));
+		// A global cwd scan can exceed the cleanup test's entire five-second
+		// budget on a busy runner. Lane children stay in this process tree.
+		const descendants = new Set([process.pid]);
+		for (let added = true; added;) {
+			added = false;
+			for (const row of rows) {
+				const pid = Number(row[1]);
+				if (!descendants.has(pid) && descendants.has(Number(row[2]))) {
+					descendants.add(pid);
+					added = true;
+				}
+			}
+		}
+		const cwds = await promisify(execFile)(
+			"lsof",
+			["-a", "-p", [...descendants].join(","), "-d", "cwd", "-Fn"],
+			options,
+		).catch((error: { stdout?: unknown }) =>
+			// lsof exits nonzero when a snapshotted child ended, but its output for
+			// the remaining live processes is still complete and usable.
+			typeof error.stdout === "string" ? { stdout: error.stdout } : undefined,
+		);
+		if (!cwds?.stdout) return true;
+		return cwds.stdout
+			.split("\n")
+			.some((line) => line === `n${root}` || line.startsWith(`n${root}${sep}`));
+	} catch {
+		return true;
+	}
+}
+
+/**
+ * Stops the dev servers and watchers an ended run left behind in its run
+ * folder. They outlive the agent, are re-parented to init, and otherwise keep
+ * a stale checkout "in use" forever: one runner held 45 GB this way. Only
+ * processes whose parent is init and their descendants are stopped; when any
+ * other process uses the folder, nothing is stopped. True when one was.
+ */
+async function stopLeakedRunProcesses(destination: string): Promise<boolean> {
+	try {
+		const root = realpathSync(dirname(destination));
+		const listing = await promisify(execFile)(
+			"ps",
+			["-axo", "pid=,ppid=,command="],
+			{ encoding: "utf8", timeout: 5000, maxBuffer: 16 * 1024 * 1024 },
+		);
+		const rows = listing.stdout.split("\n").flatMap((line) => {
+			const match = line.match(/^\s*(\d+)\s+(\d+)\s(.*)$/);
+			return match
+				? [
+						{
+							pid: Number(match[1]),
+							ppid: Number(match[2]),
+							command: match[3]!,
+						},
+					]
+				: [];
+		});
+		const inside = (row: (typeof rows)[number]) => {
+			if (row.command.includes(root)) return true;
+			try {
+				const cwd = kernelProcessCwd(row.pid);
+				return cwd === root || !!cwd?.startsWith(`${root}${sep}`);
+			} catch {
+				return false;
+			}
+		};
+		const leaked = new Set(
+			rows
+				.filter(
+					(row) => row.ppid === 1 && row.pid !== process.pid && inside(row),
+				)
+				.map((row) => row.pid),
+		);
+		for (let added = leaked.size > 0; added;) {
+			added = false;
+			for (const row of rows)
+				if (!leaked.has(row.pid) && leaked.has(row.ppid)) {
+					leaked.add(row.pid);
+					added = true;
+				}
+		}
+		if (!leaked.size || rows.some((row) => !leaked.has(row.pid) && inside(row)))
+			return false;
+		const signal = (pid: number, name: NodeJS.Signals) => {
+			try {
+				process.kill(pid, name);
+			} catch {}
+		};
+		const running = (pid: number) => {
+			try {
+				process.kill(pid, 0);
+				return true;
+			} catch (error) {
+				return (error as NodeJS.ErrnoException).code !== "ESRCH";
+			}
+		};
+		for (const pid of leaked) signal(pid, "SIGTERM");
+		for (
+			let waited = 0;
+			waited < 5000 && [...leaked].some(running);
+			waited += 250
+		)
+			await new Promise((done) => setTimeout(done, 250));
+		for (const pid of leaked) if (running(pid)) signal(pid, "SIGKILL");
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** How long a folder Git cannot read is kept before eviction deletes it. */
+const STALE_CHECKOUT_MS = 60 * 60_000;
+
+export function staleFolder(path: string): boolean {
+	try {
+		return Date.now() - statSync(path).mtimeMs > STALE_CHECKOUT_MS;
+	} catch {
+		return false;
+	}
+}
+
+/** A checkout whose `.git` is missing or points at a removed registration. */
+function lostGitDir(destination: string): boolean {
+	try {
+		const pointer = readFileSync(join(destination, ".git"), "utf8");
+		const gitDir = pointer.match(/^gitdir: (.+)$/m)?.[1];
+		return !gitDir || !existsSync(gitDir);
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "ENOENT";
+	}
+}
+
+/** Where the work of an evicted checkout is saved in the source repository. */
+export function evictedLaneRef(destination: string): string {
+	return `refs/lane-evicted/${basename(dirname(destination))}/${basename(destination)}`;
+}
+
+export async function evictedLaneWork(
+	source: string,
+	destination: string,
+): Promise<string | undefined> {
+	const ref = evictedLaneRef(destination);
+	return (await gitSucceeds(source, [
+		"rev-parse",
+		"--verify",
+		"--quiet",
+		`${ref}^{commit}`,
+	]))
+		? ref
+		: undefined;
+}
+
+const EVICTION_IDENTITY = [
+	"-c",
+	"user.name=Tedix runner",
+	"-c",
+	"user.email=runner@tedix.invalid",
+	"-c",
+	"commit.gpgsign=false",
+];
+
+/**
+ * Git registers the canonical path, so a folder that is gone is compared
+ * through its parent's realpath to match the recorded entry.
+ */
+function canonicalPath(path: string): string {
+	if (existsSync(path)) return realpathSync(path);
+	const parent = dirname(path);
+	return existsSync(parent)
+		? join(realpathSync(parent), basename(path))
+		: resolve(path);
+}
+
+/**
+ * Saves the files of a folder that lost its Git registration as one snapshot
+ * commit on top of `origin/main`, under the same ref an evicted checkout uses.
+ * A half-made checkout holds nothing but files `origin/main` already has, and
+ * then no ref is written. False means the files could not be saved.
+ */
+async function saveLostCheckout(
+	source: string,
+	destination: string,
+): Promise<boolean> {
+	const scratch = mkdtempSync(join(tmpdir(), "tedix-lane-evict-"));
+	try {
+		const gitDir = await gitOutput(source, ["rev-parse", "--absolute-git-dir"]);
+		const main = "refs/remotes/origin/main";
+		const git = async (args: string[]) =>
+			(
+				await promisify(execFile)(
+					"git",
+					[
+						...EVICTION_IDENTITY,
+						`--git-dir=${gitDir}`,
+						`--work-tree=${destination}`,
+						...args,
+					],
+					{
+						cwd: destination,
+						encoding: "utf8",
+						timeout: 5 * 60_000,
+						maxBuffer: 64 * 1024 * 1024,
+						env: { ...process.env, GIT_INDEX_FILE: join(scratch, "index") },
+					},
+				)
+			).stdout.trim();
+		await git(["read-tree", main]);
+		await git(["add", "--all"]);
+		// Missing files alone are a deletion in progress or a checkout that
+		// never finished: nothing a commit could bring back.
+		if (
+			!(await git([
+				"diff-index",
+				"--cached",
+				"--name-only",
+				"--diff-filter=d",
+				main,
+			]))
+		)
+			return true;
+		const commit = await git([
+			"commit-tree",
+			await git(["write-tree"]),
+			"-p",
+			main,
+			"-m",
+			"Evicted checkout snapshot",
+		]);
+		await git(["update-ref", evictedLaneRef(destination), commit]);
+		return true;
+	} catch {
+		return false;
+	} finally {
+		await rm(scratch, { recursive: true, force: true });
+	}
+}
+
+/**
+ * Removes a lane worktree when nothing in it is still the only copy of the
+ * work: every change is already a deletion or ignored build output, HEAD has
+ * no commit missing from `origin/main`, and no live process uses it.
+ *
+ * With `evict`, a checkout untouched for `STALE_CHECKOUT_MS` that still holds
+ * work is removed too, after that work is saved in the source repository under
+ * `refs/lane-evicted/<run>/<checkout>`: its commits, plus one snapshot commit
+ * of its uncommitted files. Agents leave scratch files behind and a rebased
+ * commit never matches `origin/main`, so without this a full disk had nothing
+ * it was allowed to remove. A folder that old which Git no longer knows is
+ * deleted after its files are saved the same way. `"terminal"` skips the age
+ * delay after an Attempt ends; process and foreign-lock protection still apply.
+ *
+ * A checkout whose folder is already gone counts as removed: only its
+ * registration is released, so the path is free for the next run.
+ */
+export async function cleanupLaneWorktree(
+	source: string,
+	destination: string,
+	inUse: (
+		destination: string,
+	) => boolean | Promise<boolean> = laneWorktreeInUse,
+	evict: boolean | "terminal" = false,
+	refused: (reason: string) => void = () => {},
+	preserve?: () => Promise<unknown>,
+): Promise<boolean> {
+	let failure = "";
+	const run = async (repo: string, args: string[]) => {
+		try {
+			return await promisify(execFile)("git", ["-C", repo, ...args], {
+				encoding: "utf8",
+				timeout: 10_000,
+				maxBuffer: 16 * 1024 * 1024,
+				env: detachedGitEnv(),
+			});
+		} catch (error) {
+			const { killed, stderr } = error as { killed?: boolean; stderr?: string };
+			failure = killed
+				? `git ${args[0]} timed out after 10 s`
+				: (stderr?.trim().split("\n")[0] ?? String(error)).slice(0, 200);
+			return undefined;
+		}
+	};
+	const registration = async () => {
+		const list = await run(source, ["worktree", "list", "--porcelain", "-z"]);
+		if (!list) return undefined;
+		const target = canonicalPath(destination);
+		const entry = list.stdout
+			.split("\0\0")
+			.map((block) => block.split("\0"))
+			.find(
+				(lines) =>
+					lines[0]?.startsWith("worktree ") &&
+					canonicalPath(lines[0].slice("worktree ".length)) === target,
+			);
+		return {
+			lock: entry?.find(
+				(line) => line === "locked" || line.startsWith("locked "),
+			),
+		};
+	};
+	// Eviction of a stale checkout first stops what an ended run leaked.
+	const stillInUse = async () =>
+		(await inUse(destination)) &&
+		!(
+			evict &&
+			inUse === laneWorktreeInUse &&
+			staleFolder(destination) &&
+			(await stopLeakedRunProcesses(destination)) &&
+			!(await inUse(destination))
+		);
+	if (!existsSync(destination)) {
+		const registered = await registration();
+		// A lock someone else placed keeps its registration.
+		if (registered?.lock === `locked ${LANE_WORKTREE_LOCK_REASON}`)
+			await run(source, ["worktree", "unlock", canonicalPath(destination)]);
+		await withLaneWorktreeLock(source, () =>
+			run(source, ["worktree", "prune"]),
+		);
+		return true;
+	}
+	const status = await run(destination, [
+		"status",
+		"--porcelain",
+		"-z",
+		"--untracked-files=all",
+		"--ignored=matching",
+		"--ignore-submodules=none",
+	]);
+	const head = await run(destination, ["rev-parse", "HEAD"]);
+	if (!status || !head) {
+		if (
+			!evict ||
+			(evict !== "terminal" && !staleFolder(destination)) ||
+			!lostGitDir(destination)
+		) {
+			refused(`git cannot read the checkout: ${failure}`);
+			return false;
+		}
+		if (await stillInUse()) {
+			refused("a process still uses the checkout");
+			return false;
+		}
+		if (!(await saveLostCheckout(source, destination))) {
+			refused("saving the files of a checkout Git no longer knows failed");
+			return false;
+		}
+		await rm(destination, { recursive: true, force: true });
+		// The registration of a half-deleted checkout may outlive its folder.
+		await withLaneWorktreeLock(source, () =>
+			run(source, ["worktree", "prune"]),
+		);
+		return true;
+	}
+	const changes = status.stdout
+		.split("\0")
+		.filter(
+			(line) =>
+				line &&
+				!(
+					line.startsWith("!! ") &&
+					/(?:^|\/)(?:node_modules|dist|build|out|coverage|storybook-static|\.cache|\.output|\.wrangler|\.cloudflare|\.astro|\.turbo|\.next|\.svelte-kit)\/|\.tsbuildinfo$/.test(
+						line.slice(3),
+					)
+				),
+		);
+	// A tree whose only changes are deletions holds nothing a commit could
+	// still save; such checkouts are left behind by interrupted removals.
+	const emptied = changes.every((line) => /^(?: D|D )/.test(line));
+	// A terminal Attempt cannot resume; preserve its work without an age delay.
+	const evictable = evict && (evict === "terminal" || staleFolder(destination));
+	if (!emptied && !evictable) {
+		refused(
+			evict
+				? "holds uncommitted files and changed under the last hour"
+				: "holds uncommitted files",
+		);
+		return false;
+	}
+	// Recording a SHA on Work does not preserve the commit's Git objects.
+	const unpushed = await run(destination, [
+		"rev-list",
+		head.stdout.trim(),
+		"--not",
+		"refs/remotes/origin/main",
+	]);
+	if (!unpushed) {
+		refused("git rev-list failed");
+		return false;
+	}
+	const holdsWork = !emptied || !!unpushed.stdout.trim();
+	if (holdsWork && !evictable) {
+		refused("holds unpushed commits");
+		return false;
+	}
+	if (await stillInUse()) {
+		refused("a process still uses the checkout");
+		return false;
+	}
+	const registered = await registration();
+	if (!registered) {
+		refused("git worktree list failed");
+		return false;
+	}
+	const { lock } = registered;
+	// A lock someone else placed keeps the checkout; only release our own.
+	if (lock && lock !== `locked ${LANE_WORKTREE_LOCK_REASON}`) {
+		refused("locked by someone else");
+		return false;
+	}
+	if (holdsWork) {
+		try {
+			await preserve?.();
+		} catch (error) {
+			refused(`creating a restore point failed: ${(error as Error).message}`);
+			return false;
+		}
+		// Ignored files such as generated local config count as changes but
+		// `add` stages none of them; with nothing staged there is no commit to
+		// make, and `commit` failing on that had kept such checkouts forever.
+		if (
+			!emptied &&
+			(!(await run(destination, ["add", "--all"])) ||
+				(!(await run(destination, ["diff", "--cached", "--quiet"])) &&
+					!(await run(destination, [
+						...EVICTION_IDENTITY,
+						"commit",
+						"--no-verify",
+						"--quiet",
+						"--message",
+						"Evicted checkout snapshot",
+					]))))
+		) {
+			refused("snapshot commit failed");
+			return false;
+		}
+		const saved = await run(destination, ["rev-parse", "HEAD"]);
+		if (
+			!saved ||
+			!(await run(source, [
+				"update-ref",
+				evictedLaneRef(destination),
+				saved.stdout.trim(),
+			]))
+		) {
+			refused("saving the work as a Git ref failed");
+			return false;
+		}
+	}
+	const locked =
+		lock !== undefined &&
+		(await run(source, ["worktree", "unlock", destination])) !== undefined;
+	try {
+		await promisify(execFile)(
+			"git",
+			[
+				"-C",
+				source,
+				"worktree",
+				"remove",
+				...(changes.length || holdsWork ? ["--force"] : []),
+				destination,
+			],
+			{
+				timeout: 30 * 60_000,
+				env: detachedGitEnv(),
+			},
+		);
+		// A leaked installer can recreate ignored files during Git's removal.
+		await rm(destination, { recursive: true, force: true });
+		return true;
+	} catch {
+		if (locked) await run(source, lockLaneWorktreeArgs(destination));
+		refused("git worktree remove failed");
+		return false;
+	}
+}
+
+/**
+ * Lane workers follow the repository's worktree-closeout guide, which removes
+ * a landed checkout. The dispatcher still needs it to collect proof, so it
+ * holds a Git lock that plain `git worktree remove` refuses until
+ * `cleanupLaneWorktree` releases it.
+ */
+const LANE_WORKTREE_LOCK_REASON =
+	"Tedix dispatcher checkout: removed by the dispatcher after it collects proof";
+
+/**
+ * A lane worker that deletes its checkout folder leaves a registration the
+ * run sweep never revisits, and the dispatcher's lock keeps `worktree prune`
+ * from dropping it. Release our lock on every registration whose folder is
+ * gone, then prune. Call it inside `withLaneWorktreeLock`.
+ */
+async function pruneLaneWorktrees(source: string): Promise<void> {
+	const orphaned = (
+		await gitOutput(source, ["worktree", "list", "--porcelain", "-z"])
+	)
+		.split("\0\0")
+		.map((entry) => entry.split("\0"))
+		.filter((lines) => lines.includes(`locked ${LANE_WORKTREE_LOCK_REASON}`))
+		.map((lines) => lines[0]?.slice("worktree ".length) ?? "")
+		.filter((path) => path && !existsSync(path));
+	for (const path of orphaned)
+		await gitSucceeds(source, ["worktree", "unlock", path]);
+	await gitOutput(source, ["worktree", "prune"]);
+}
+
+function lockLaneWorktreeArgs(destination: string): string[] {
+	return [
+		"worktree",
+		"lock",
+		"--reason",
+		LANE_WORKTREE_LOCK_REASON,
+		destination,
+	];
+}
+
+async function lockLaneWorktree(source: string, destination: string) {
+	try {
+		await gitOutput(source, lockLaneWorktreeArgs(destination));
+	} catch (error) {
+		if (!/already locked/i.test(String(error))) throw error;
+	}
+}
+
+export async function gitOutput(repo: string, args: string[]): Promise<string> {
+	const result = await promisify(execFile)("git", ["-C", repo, ...args], {
+		encoding: "utf8",
+		timeout: 30_000,
+		maxBuffer: 16 * 1024 * 1024,
+	});
+	return result.stdout.trim();
+}
+
+export async function laneCommitChanges(repo: string, commits: string[]) {
+	if (!commits.length) return null;
+	try {
+		const files = new Set<string>();
+		let linesAdded = 0,
+			linesDeleted = 0;
+		let binary = false;
+		for (const sha of new Set(commits)) {
+			const stats = await gitOutput(repo, [
+				"diff-tree",
+				"--root",
+				"--first-parent",
+				"-m",
+				"--no-commit-id",
+				"--numstat",
+				"-r",
+				"--no-renames",
+				sha,
+			]);
+			for (const line of stats.split("\n").filter(Boolean)) {
+				const [added, deleted, ...name] = line.split("\t");
+				files.add(name.join("\t"));
+				if (added === "-" || deleted === "-") binary = true;
+				else {
+					linesAdded += Number(added);
+					linesDeleted += Number(deleted);
+				}
+			}
+		}
+		return {
+			commitShas: [...new Set(commits)],
+			filesChanged: files.size,
+			linesAdded: binary ? null : linesAdded,
+			linesDeleted: binary ? null : linesDeleted,
+		};
+	} catch {
+		// A missing local commit leaves change counts unknown.
+		return null;
+	}
+}
+
+export async function gitSucceeds(
+	repo: string,
+	args: string[],
+): Promise<boolean> {
+	try {
+		await promisify(execFile)("git", ["-C", repo, ...args], {
+			encoding: "utf8",
+			timeout: 10_000,
+			maxBuffer: 16 * 1024 * 1024,
+		});
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+async function withGitDirLock<T>(
+	source: string,
+	name: string,
+	operation: () => Promise<T>,
+): Promise<T> {
+	const common = await gitOutput(source, [
+		"rev-parse",
+		"--path-format=absolute",
+		"--git-common-dir",
+	]);
+	const lock = beginFileLock(join(common, name));
+	try {
+		while (!lock.ready()) await sleep(50);
+		return await operation();
+	} finally {
+		lock.release();
+	}
+}
+
+// Git creates a metadata directory before writing its initialization lock.
+// Coordinate add and prune across dispatcher processes sharing one repository.
+function withLaneWorktreeLock<T>(
+	source: string,
+	operation: () => Promise<T>,
+): Promise<T> {
+	return withGitDirLock(source, "tedix-worktree-lock", operation);
+}
+
+// Refreshing the shared checkout rewrites its index under index.lock; an
+// admission racing that merge failed on "File exists" and deferred ready
+// Work. Serialize fetch and merge across dispatcher processes so a peer
+// waits its turn; a real Git error or someone else's index.lock still fails.
+function withLaneSourceLock<T>(
+	source: string,
+	operation: () => Promise<T>,
+): Promise<T> {
+	return withGitDirLock(source, "tedix-source-lock", operation);
+}
+
+// Run checkouts share refs/remotes/origin/main with the dispatcher's source
+// repository, so two fetches racing on that ref fail with "cannot lock ref ...
+// is at X but expected Y" and used to fail Work preparation. Take the shared
+// source lock and retry the lock-ref error once more before giving up.
+export async function fetchOriginMain(
+	repo: string,
+	flags: string[] = [],
+): Promise<void> {
+	const args = [
+		"fetch",
+		...flags,
+		"origin",
+		"refs/heads/main:refs/remotes/origin/main",
+	];
+	for (let attempt = 0; ; attempt++) {
+		try {
+			await withLaneSourceLock(repo, () => gitOutput(repo, args));
+			return;
+		} catch (error) {
+			if (attempt >= 3 || !/cannot lock ref/i.test(String(error))) throw error;
+			await sleep(200 * 2 ** attempt);
+		}
+	}
+}
+
+/**
+ * Adds the checkout without blocking the runner: a whole-repository checkout
+ * can take minutes. Git names metadata after the checkout basename, so use a
+ * UUID before moving to the run path: a removed registration can never alias
+ * another run. Keep the registration locked throughout checkout and move.
+ */
+async function addLaneWorktree(
+	source: string,
+	destination: string,
+	head: string,
+	timeoutMs: number,
+) {
+	const staging = join(dirname(destination), `lane-${randomUUID()}`);
+	try {
+		await promisify(execFile)(
+			"git",
+			[
+				"-C",
+				source,
+				"worktree",
+				"add",
+				"--quiet",
+				"--detach",
+				"--lock",
+				"--reason",
+				LANE_WORKTREE_LOCK_REASON,
+				staging,
+				head,
+			],
+			{ encoding: "utf8", timeout: timeoutMs },
+		);
+		await gitOutput(source, [
+			"worktree",
+			"move",
+			"--force",
+			"--force",
+			staging,
+			destination,
+		]);
+	} catch (error) {
+		const failure = error as { killed?: boolean; stderr?: string };
+		await gitOutput(source, [
+			"worktree",
+			"remove",
+			"--force",
+			"--force",
+			staging,
+		]).catch(() => {});
+		await rm(staging, { recursive: true, force: true });
+		throw new Error(
+			`git worktree add failed: ${
+				failure.killed
+					? `timed out after ${Math.round(timeoutMs / 1000)} s`
+					: failure.stderr?.trim() || String(error)
+			}`,
+		);
+	}
+}
+
+function fetchLaneMain(source: string): Promise<string> {
+	return withLaneSourceLock(source, async () => {
+		const originMain = ["origin", "refs/heads/main:refs/remotes/origin/main"];
+		try {
+			await gitOutput(source, ["fetch", ...originMain]);
+		} catch (error) {
+			if (
+				!/^fatal: (?:pack has \d+ unresolved deltas?|unresolved deltas left after unpacking)$/m.test(
+					String(error),
+				)
+			)
+				throw error;
+			// A full pack can restore a delta base that negotiation assumed we had.
+			await gitOutput(source, [
+				"fetch",
+				"--refetch",
+				"--no-auto-maintenance",
+				"--no-prune",
+				"--no-prune-tags",
+				"--no-tags",
+				...originMain,
+			]);
+		}
+		const fetched = await gitOutput(source, [
+			"rev-parse",
+			"refs/remotes/origin/main",
+		]);
+		if (
+			!(await gitOutput(source, ["status", "--porcelain"])) &&
+			(await gitSucceeds(source, [
+				"merge-base",
+				"--is-ancestor",
+				"HEAD",
+				fetched,
+			]))
+		)
+			await gitOutput(source, ["merge", "--ff-only", fetched]);
+		return fetched;
+	});
+}
+
+async function checkoutCleanLaneMain(
+	repo: string,
+	head: string,
+): Promise<boolean> {
+	if (
+		(await gitOutput(repo, ["status", "--porcelain"])) ||
+		(await laneCheckoutInterrupted(repo)) ||
+		!(await gitSucceeds(repo, ["merge-base", "--is-ancestor", "HEAD", head]))
+	)
+		return false;
+	await gitOutput(repo, [
+		"checkout",
+		"--detach",
+		"--no-overwrite-ignore",
+		head,
+	]);
+	return true;
+}
+
+/** Refresh a retry's base when doing so leaves all unfinished work intact. */
+export async function refreshRetainedLaneWorktree(
+	source: string,
+	repo: string,
+) {
+	const head = await fetchLaneMain(source);
+	return (await checkoutCleanLaneMain(repo, head)) ? head : undefined;
+}
+
+/**
+ * Provisions the checkout for one dispatch of a Work revision and returns its
+ * path. The caller only passes a path inside this dispatcher's own `runs/`
+ * directory and has already excluded a live lane process for that receipt.
+ *
+ * A worktree still registered there was left by an earlier dispatch of the
+ * same revision that failed before any model turn. It is reused when it is
+ * clean and holds no commit origin/main lacks; otherwise it stays untouched for
+ * inspection and the retry gets the next free sibling path.
+ */
+export async function provisionLaneWorktree(
+	source: string,
+	destination: string,
+	addTimeoutMs = 5 * 60_000,
+): Promise<string> {
+	const head = await fetchLaneMain(source);
+	await withLaneWorktreeLock(source, () => pruneLaneWorktrees(source));
+	const registered = new Set(
+		(await gitOutput(source, ["worktree", "list", "--porcelain", "-z"]))
+			.split("\0")
+			.filter((line) => line.startsWith("worktree "))
+			.map((line) => canonicalPath(line.slice("worktree ".length))),
+	);
+	const isRegistered = (path: string) => registered.has(canonicalPath(path));
+	if (isRegistered(destination)) {
+		// A locked or stale registration survives `worktree prune` after its
+		// folder was removed; `git -C` into it fails, so it is not reusable and
+		// falls through to the next free suffix like a dirty checkout.
+		if (
+			existsSync(destination) &&
+			(await checkoutCleanLaneMain(destination, head))
+		) {
+			await lockLaneWorktree(source, destination);
+			return destination;
+		}
+		let next = 2;
+		while (
+			isRegistered(`${destination}-${next}`) ||
+			existsSync(`${destination}-${next}`)
+		)
+			next++;
+		destination = `${destination}-${next}`;
+	}
+	if (existsSync(destination)) {
+		// Files Git does not know may be unfinished work. Preserve them outside
+		// the retry path.
+		const recovery = mkdtempSync(`${destination}.orphan-`);
+		renameSync(destination, join(recovery, "repo"));
+	}
+	await withLaneWorktreeLock(source, () =>
+		addLaneWorktree(source, destination, head, addTimeoutMs),
+	);
+	await lockLaneWorktree(source, destination);
+	return destination;
+}
