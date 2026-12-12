@@ -318,7 +318,7 @@ function NeedsYouNowSection({
 					</Link>
 				) : request.creatorSessionId ? (
 					<Text as="p" role="label" tone="secondary">
-						Requesting session
+						Sent from an agent session
 					</Text>
 				) : request.creatorType !== "system" ? (
 					<Text as="p" role="label" tone="secondary">
@@ -664,7 +664,7 @@ export function WorkInteractionsPage({
 						]}
 					/>
 					<KumoTabs
-						aria-label="Request state"
+						aria-label="Status"
 						value={search.state}
 						onValueChange={(state) => {
 							paging.reset();
@@ -715,7 +715,11 @@ export function WorkInteractionsPage({
 								void form.handleSubmit();
 							}}
 						>
-							<FormField form={form} name="contextType" label="Context type">
+							<FormField
+								form={form}
+								name="contextType"
+								label="What is it about?"
+							>
 								{(field, meta) => (
 									<FormSelect field={field} {...meta}>
 										<SelectItem value="work_item">Work Item</SelectItem>
@@ -724,7 +728,11 @@ export function WorkInteractionsPage({
 									</FormSelect>
 								)}
 							</FormField>
-							<FormField form={form} name="kind" label="Request kind">
+							<FormField
+								form={form}
+								name="kind"
+								label="What are you asking for?"
+							>
 								{(field, meta) => (
 									<FormSelect field={field} {...meta}>
 										{["question", "input", "handoff", "coordination"].map(
@@ -737,13 +745,17 @@ export function WorkInteractionsPage({
 									</FormSelect>
 								)}
 							</FormField>
-							<FormField form={form} name="targetType" label="Target type">
+							<FormField
+								form={form}
+								name="targetType"
+								label="Who should answer?"
+							>
 								{(field, meta) => (
 									<FormSelect field={field} {...meta}>
 										<SelectItem value="user">User</SelectItem>
 										<SelectItem value="tedi">Tedi</SelectItem>
 										<SelectItem value="external_agent">
-											External agent
+											Connected agent
 										</SelectItem>
 									</FormSelect>
 								)}
@@ -879,7 +891,7 @@ export function WorkInteractionsPage({
 				)}
 				{query.data?.hasMore ? (
 					<PageControls
-						label="interactions"
+						label="request"
 						hasPrevious={paging.hasPrevious}
 						hasNext={Boolean(query.data.nextCursor)}
 						onPrevious={paging.reset}
@@ -890,7 +902,7 @@ export function WorkInteractionsPage({
 					/>
 				) : paging.hasPrevious ? (
 					<PageControls
-						label="interactions"
+						label="request"
 						hasPrevious
 						hasNext={false}
 						onPrevious={paging.reset}
