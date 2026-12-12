@@ -12,6 +12,7 @@ import {
 	getRunnerPolicyResultSchema,
 	listRunnerPolicyRevisionsInputSchema,
 	listRunnerPolicyRevisionsResultSchema,
+	restoreRunnerProvidersInputSchema,
 	runnerPolicyRevisionSchema,
 	setRunnerPolicyInputSchema,
 	testRunnerGatewayInputSchema,
@@ -107,6 +108,15 @@ export const dispatcherHealthContract = oc
 				summary: "Save a runner policy revision as an organization owner",
 			})
 			.input(setRunnerPolicyInputSchema)
+			.output(runnerPolicyRevisionSchema),
+		restoreRunnerProviders: oc
+			.route({
+				tags: [signedInOnly("admin_or_owner")],
+				method: "POST",
+				path: "/runner-policy/providers/restore",
+				summary: "Restore providers from an earlier runner policy revision",
+			})
+			.input(restoreRunnerProvidersInputSchema)
 			.output(runnerPolicyRevisionSchema),
 		testRunnerGateway: oc
 			.route({

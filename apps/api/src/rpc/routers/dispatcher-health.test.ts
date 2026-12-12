@@ -1,5 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { EMPTY_RUNNER_AWAKE_MASK } from "@tedix/api-contract/schemas/runner-throughput";
+import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -28,11 +29,13 @@ vi.mock("@tedix/db/queries/runner-policy", () => runnerPolicy);
 vi.mock("../org-membership", () => membership);
 const gatewayMocks = vi.hoisted(() => ({
 	getOrgSecret: vi.fn(),
+	listOrgSecrets: vi.fn(),
 	getOrganizationById: vi.fn(),
 	verifiedExternalAgent: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/organization-secrets", () => ({
 	getOrgSecret: gatewayMocks.getOrgSecret,
+	listOrgSecrets: gatewayMocks.listOrgSecrets,
 }));
 vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/organizations")>()),
@@ -547,6 +550,94 @@ describe("dispatcher health router", () => {
 		await expect(client.getRunnerPolicy()).resolves.toEqual({
 			current: adminRevision,
 		});
+	});
+
+	it("restores only provider settings as an admin without reviving removed keys", async () => {
+		const base = context("org-1");
+		const client = createRouterClient(dispatcherHealthContractRouter, {
+			context: {
+				...base,
+				env: { ...base.env, CORE_STORE: "postgres" },
+				user: { ...base.user!, permissions: ["settings:manage"] },
+			} as BaseContext,
+		});
+		const gateway = {
+			name: "Example gateway",
+			kind: "gateway" as const,
+			enabled: true,
+			billing: "Example account",
+			efforts: [],
+			models: {},
+			gateway: {
+				type: "openai-compatible" as const,
+				baseUrl: "https://gateway.example.com",
+				keySecretRef: "GATEWAY_KEY",
+			},
+		};
+		const previous = {
+			revision: 1,
+			policy: {
+				...platformRunnerPolicy,
+				providers: { "gateway/example": gateway },
+				sourceOrder: ["gateway/example"],
+			},
+		};
+		const current = {
+			revision: 2,
+			policy: {
+				...platformRunnerPolicy,
+				providers: {},
+				sourceOrder: [],
+				machineWriteMode: "off" as const,
+				tedixCredits: "off" as const,
+			},
+		};
+		runnerPolicy.listRunnerPolicyRevisions
+			.mockReset()
+			.mockImplementation(async (_db, _org, _limit, before) =>
+				before === 2 ? [previous] : [current],
+			);
+		runnerPolicy.appendRunnerPolicyRevision
+			.mockReset()
+			.mockImplementation(async (_db, input) => ({ revision: 3, ...input }));
+		gatewayMocks.listOrgSecrets.mockResolvedValue([]);
+		membership.getRequestOrganizationMembership.mockResolvedValue({
+			status: "active",
+			role: "member",
+			userId: "member-id",
+		});
+		await expect(
+			client.restoreRunnerProviders({ revision: 1, expectedRevision: 2 }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		membership.getRequestOrganizationMembership.mockResolvedValue({
+			status: "active",
+			role: "admin",
+			userId: "admin-id",
+		});
+		await expect(
+			client.restoreRunnerProviders({ revision: 1, expectedRevision: 1 }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(runnerPolicy.appendRunnerPolicyRevision).not.toHaveBeenCalled();
+
+		await expect(
+			client.restoreRunnerProviders({ revision: 1, expectedRevision: 2 }),
+		).resolves.toMatchObject({
+			revision: 3,
+			updatedBy: "admin-id",
+			reason: "Restored providers from revision #1",
+			policy: {
+				...current.policy,
+				providers: { "gateway/example": { ...gateway, enabled: false } },
+				sourceOrder: previous.policy.sourceOrder,
+			},
+		});
+		expect(runnerPolicy.listRunnerPolicyRevisions).toHaveBeenLastCalledWith(
+			base.db,
+			"org-1",
+			1,
+			2,
+		);
+		expect(gatewayMocks.getOrgSecret).not.toHaveBeenCalled();
 	});
 
 	it("uses this organization's heartbeat grace for lane freshness", async () => {

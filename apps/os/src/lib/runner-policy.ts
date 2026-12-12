@@ -34,6 +34,7 @@ import {
 	providerKeyId,
 	routeProvider,
 } from "@tedix/api-contract/utils/runner-providers";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 
 export const ROUTING_TIERS: readonly RoutingTier[] = [
 	"mechanical",
@@ -1604,8 +1605,13 @@ export function diffRunnerProviders(
 			lines.push(`Added provider ${provider.name}`);
 			continue;
 		}
-		if (JSON.stringify(was.apiKey) !== JSON.stringify(provider.apiKey))
-			lines.push(`${provider.name}: replaced key settings`);
+		const start = lines.length;
+		if (was.name !== provider.name)
+			lines.push(`Renamed ${was.name} to ${provider.name}`);
+		if (stableStringify(was.apiKey) !== stableStringify(provider.apiKey))
+			lines.push(`${provider.name}: updated key settings`);
+		if (stableStringify(was.gateway) !== stableStringify(provider.gateway))
+			lines.push(`${provider.name}: updated gateway settings`);
 		if (was.monthlySpendLimitUsd !== provider.monthlySpendLimitUsd)
 			lines.push(
 				provider.monthlySpendLimitUsd === undefined
@@ -1631,6 +1637,9 @@ export function diffRunnerProviders(
 			lines.push(
 				`${provider.name}: now ${PROVIDER_KIND_LABELS[provider.kind].toLowerCase()}`,
 			);
+		for (const slug of Object.keys(was.models))
+			if (!provider.models[slug])
+				lines.push(`${provider.name}: removed model ${slug}`);
 		for (const [slug, model] of Object.entries(provider.models)) {
 			const old = was.models[slug];
 			if (!old) lines.push(`${provider.name}: added model ${slug}`);
@@ -1641,6 +1650,11 @@ export function diffRunnerProviders(
 			if ((old?.goodAt ?? "") !== (model.goodAt ?? ""))
 				lines.push(`${provider.name}: changed what ${slug} is good at`);
 		}
+		if (
+			lines.length === start &&
+			stableStringify(was) !== stableStringify(provider)
+		)
+			lines.push(`${provider.name}: updated provider settings`);
 	}
 	return lines;
 }

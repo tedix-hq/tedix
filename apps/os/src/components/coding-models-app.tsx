@@ -124,6 +124,7 @@ import {
 	type ProviderKeySettings,
 	type ProviderKeyTest,
 } from "@/components/provider-key-dialog";
+import { ProviderHistory } from "@/components/provider-history";
 import {
 	type GatewaySettings,
 	type GatewayTest,
@@ -317,13 +318,16 @@ export function CodingModelsApp() {
 			previous: OrganizationRunnerPolicy;
 			policy: OrganizationRunnerPolicy;
 			expectedRevision?: number;
+			reason?: string;
 		}) =>
 			osApi.dispatcherHealth.setRunnerPolicy({
 				expectedRevision: input.expectedRevision ?? current?.revision ?? 0,
 				policy: input.policy,
-				reason: diffRunnerPolicies(input.previous, input.policy)
-					.join("; ")
-					.slice(0, 300),
+				reason:
+					input.reason ??
+					diffRunnerPolicies(input.previous, input.policy)
+						.join("; ")
+						.slice(0, 300),
 			}),
 		onSuccess: async (saved) => {
 			setMessage(null);
@@ -333,9 +337,7 @@ export function CodingModelsApp() {
 				{ current: saved },
 			);
 			await queryClient.invalidateQueries({
-				queryKey: osQuery.dispatcherHealth.listRunnerPolicyRevisions.queryKey({
-					input: {},
-				}),
+				queryKey: osQuery.dispatcherHealth.listRunnerPolicyRevisions.key(),
 			});
 			void queryClient.invalidateQueries({
 				queryKey: osQuery.modelCatalog.list.key(),
@@ -431,6 +433,7 @@ export function CodingModelsApp() {
 		});
 		await save.mutateAsync({
 			previous: policy,
+			reason: listed[saved.id] ? `Replaced key for ${saved.id}` : undefined,
 			// The platform catalog lists no Gemini models: the model that answered
 			// the test becomes the key's first chat model.
 			policy:
@@ -491,6 +494,7 @@ export function CodingModelsApp() {
 		});
 		await save.mutateAsync({
 			previous: policy,
+			reason: listed[id] ? `Replaced key for ${id}` : undefined,
 			policy: setGatewayProvider(policy, {
 				id,
 				name: input.name,
@@ -697,123 +701,137 @@ export function CodingModelsApp() {
 		: undefined;
 
 	return (
-		<ListLayout
-			toolbar={
-				<>
-					<Text role="caption" tone="secondary">
-						Sources are tried from the top. Chat and coding use only providers
-						that are on and models that are not hidden.{" "}
-						{current ? `Revision #${current.revision}.` : "Not customized yet."}
-					</Text>
-					{canEdit && (
-						<AddProviderMenu
-							busy={save.isPending}
-							onKey={() => setKeyDialog({})}
-							onGateway={() => setGatewayDialog({})}
-							onTemplate={(kind) => setAdding({ open: true, kind })}
-						/>
-					)}
-				</>
-			}
-		>
-			{message && (
-				<Alert variant="destructive">
-					<AlertTitle>Not saved</AlertTitle>
-					<AlertDescription>{message}</AlertDescription>
-				</Alert>
-			)}
-			<TedixCreditsRow
-				off={tedixCreditsOff(policy)}
-				canEdit={canEdit}
-				busy={save.isPending}
-				onChange={(on) => commit(() => setTedixCredits(policy, on))}
-			/>
-			<Surface className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-				<div>
-					<Text weight="medium">Background model</Text>
-					<Text role="caption" tone="secondary">
-						Used for chat titles, default routing, and conversation summaries.
-					</Text>
-				</div>
-				<Select
-					value={policy.backgroundModelRef ?? ""}
-					disabled={!canEdit || save.isPending}
-					onValueChange={(value) => {
-						if (value === null) return;
-						commit(() => ({
-							...policy,
-							backgroundModelRef: value || undefined,
-						}));
-					}}
+		<Tabs defaultValue="providers" className="min-w-0">
+			<TabsList aria-label="Provider settings" variant="line">
+				<TabsTrigger value="providers">Providers</TabsTrigger>
+				<TabsTrigger value="history">History</TabsTrigger>
+			</TabsList>
+			<TabsContent value="providers" className="pt-3">
+				<ListLayout
+					toolbar={
+						<>
+							<Text role="caption" tone="secondary">
+								Sources are tried from the top. Chat and coding use only
+								providers that are on and models that are not hidden.{" "}
+								{current
+									? `Revision #${current.revision}.`
+									: "Not customized yet."}
+							</Text>
+							{canEdit && (
+								<AddProviderMenu
+									busy={save.isPending}
+									onKey={() => setKeyDialog({})}
+									onGateway={() => setGatewayDialog({})}
+									onTemplate={(kind) => setAdding({ open: true, kind })}
+								/>
+							)}
+						</>
+					}
 				>
-					<SelectTrigger
-						aria-label="Background model"
-						size="sm"
-						className="max-w-full"
-					>
-						<SelectValue>
-							{(value) =>
-								value
-									? (backgroundModels.find((model) => model.ref === value)
-											?.label ?? String(value))
-									: "Platform default"
-							}
-						</SelectValue>
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="">Platform default</SelectItem>
-						{backgroundModels.map((model) => (
-							<SelectItem key={model.ref} value={model.ref}>
-								{model.label}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
-			</Surface>
-			<ListState
-				query={policyQuery}
-				label="providers"
-				rowClassName="h-14"
-				isEmpty={ordered.length === 0}
-				empty={
-					<ListEmpty
-						title="No providers yet"
-						description={
-							canEdit
-								? "Choose Add provider to add your key, your gateway, a subscription or a model on your Mac."
-								: "Ask an organization owner or admin to add a provider."
-						}
+					{message && (
+						<Alert variant="destructive">
+							<AlertTitle>Not saved</AlertTitle>
+							<AlertDescription>{message}</AlertDescription>
+						</Alert>
+					)}
+					<TedixCreditsRow
+						off={tedixCreditsOff(policy)}
+						canEdit={canEdit}
+						busy={save.isPending}
+						onChange={(on) => commit(() => setTedixCredits(policy, on))}
 					/>
-				}
-			>
-				<Surface className="overflow-hidden p-0">
-					<ul aria-label="Providers, in the order they are tried">
-						{ordered.map(([id, provider], index) => (
-							<ProviderRow
-								key={id}
-								position={index + 1}
-								provider={provider}
-								status={providerStatus(
-									provider,
-									summaries.get(id),
-									spendFor(id),
-								)}
-								spend={spendFor(id)}
-								spendState={spendQuery}
-								testing={test?.id === id && test.running}
-								canEdit={canEdit}
-								busy={save.isPending}
-								onToggle={(enabled) =>
-									commit(() =>
-										setProviderEnabled(policy, id, enabled, providers[id]),
-									)
+					<Surface className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+						<div>
+							<Text weight="medium">Background model</Text>
+							<Text role="caption" tone="secondary">
+								Used for chat titles, default routing, and conversation
+								summaries.
+							</Text>
+						</div>
+						<Select
+							value={policy.backgroundModelRef ?? ""}
+							disabled={!canEdit || save.isPending}
+							onValueChange={(value) => {
+								if (value === null) return;
+								commit(() => ({
+									...policy,
+									backgroundModelRef: value || undefined,
+								}));
+							}}
+						>
+							<SelectTrigger
+								aria-label="Background model"
+								size="sm"
+								className="max-w-full"
+							>
+								<SelectValue>
+									{(value) =>
+										value
+											? (backgroundModels.find((model) => model.ref === value)
+													?.label ?? String(value))
+											: "Platform default"
+									}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="">Platform default</SelectItem>
+								{backgroundModels.map((model) => (
+									<SelectItem key={model.ref} value={model.ref}>
+										{model.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</Surface>
+					<ListState
+						query={policyQuery}
+						label="providers"
+						rowClassName="h-14"
+						isEmpty={ordered.length === 0}
+						empty={
+							<ListEmpty
+								title="No providers yet"
+								description={
+									canEdit
+										? "Choose Add provider to add your key, your gateway, a subscription or a model on your Mac."
+										: "Ask an organization owner or admin to add a provider."
 								}
-								actions={actionsFor(id, provider, index)}
 							/>
-						))}
-					</ul>
-				</Surface>
-			</ListState>
+						}
+					>
+						<Surface className="overflow-hidden p-0">
+							<ul aria-label="Providers, in the order they are tried">
+								{ordered.map(([id, provider], index) => (
+									<ProviderRow
+										key={id}
+										position={index + 1}
+										provider={provider}
+										status={providerStatus(
+											provider,
+											summaries.get(id),
+											spendFor(id),
+										)}
+										spend={spendFor(id)}
+										spendState={spendQuery}
+										testing={test?.id === id && test.running}
+										canEdit={canEdit}
+										busy={save.isPending}
+										onToggle={(enabled) =>
+											commit(() =>
+												setProviderEnabled(policy, id, enabled, providers[id]),
+											)
+										}
+										actions={actionsFor(id, provider, index)}
+									/>
+								))}
+							</ul>
+						</Surface>
+					</ListState>
+				</ListLayout>
+			</TabsContent>
+			<TabsContent value="history" className="pt-3">
+				<ProviderHistory currentRevision={current?.revision ?? 0} />
+			</TabsContent>
 			<Sheet
 				open={details.open}
 				onOpenChange={(open) => setDetails((state) => ({ ...state, open }))}
@@ -1069,7 +1087,7 @@ export function CodingModelsApp() {
 				onAdd={(input) => commit(() => addProvider(policy, input).policy)}
 				catalogModels={catalogModels}
 			/>
-		</ListLayout>
+		</Tabs>
 	);
 }
 

@@ -1424,6 +1424,10 @@ export const setRunnerPolicyInputSchema = z.strictObject({
 	policy: organizationRunnerPolicySchema,
 	reason: z.string().trim().min(1).max(300).optional(),
 });
+export const restoreRunnerProvidersInputSchema = z.strictObject({
+	expectedRevision: z.number().int().positive().max(2147483646),
+	revision: z.number().int().nonnegative().max(2147483646),
+});
 
 /** A runner asks for the credential of the own key or gateway its admitted Attempt was routed to. */
 export const issueAttemptProviderCredentialInputSchema = z.strictObject({

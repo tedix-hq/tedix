@@ -6,9 +6,13 @@ import { gatewayEndpoint } from "@tedix/api-contract/utils/gateway-endpoint";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import {
 	azureKeyResource,
+	effectiveProviders,
 	gatewayForModelRef,
 } from "@tedix/api-contract/utils/runner-providers";
-import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
+import {
+	getOrgSecret,
+	listOrgSecrets,
+} from "@tedix/db/queries/organization-secrets";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import { resolveGatewayHeaders } from "../../services/provider-key-admission";
@@ -253,6 +257,92 @@ const setRunnerPolicy = os.setRunnerPolicy
 		});
 		if (!revision) throw conflict();
 		return revision;
+	});
+
+const restoreRunnerProviders = os.restoreRunnerProviders
+	.use(withAuthorization("settings:manage", "work:write"))
+	.handler(async ({ context, input }) => {
+		if (context.externalAgentPrincipalId)
+			throw baseErrorConstructors.FORBIDDEN({
+				message:
+					"Only a signed-in organization owner or admin can restore providers",
+			});
+		const { organizationId, updatedBy } = await requireOwner(context, true);
+		if (isD1CoreStore(context.env))
+			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
+				message: "Runner policy requires the Postgres core store",
+			});
+		const conflict = () =>
+			baseErrorConstructors.CONFLICT({
+				message:
+					"Providers changed. Review the current revision before restoring.",
+			});
+		const [current] = await listRunnerPolicyRevisions(
+			context.db,
+			organizationId,
+			1,
+		);
+		if (!current || current.revision !== input.expectedRevision)
+			throw conflict();
+		const [target] =
+			input.revision === 0
+				? []
+				: await listRunnerPolicyRevisions(
+						context.db,
+						organizationId,
+						1,
+						input.revision + 1,
+					);
+		if (
+			input.revision >= current.revision ||
+			(input.revision !== 0 && target?.revision !== input.revision)
+		)
+			throw baseErrorConstructors.NOT_FOUND({
+				message: "Choose an earlier provider revision.",
+			});
+
+		const previousPolicy = target?.policy ?? platformRunnerPolicy;
+		const providers = { ...effectiveProviders(previousPolicy) };
+		const active = effectiveProviders(current.policy);
+		const names = new Set(
+			(await listOrgSecrets(context.db, organizationId)).map(
+				({ name }) => name,
+			),
+		);
+		for (const [id, provider] of Object.entries(providers)) {
+			const gateway = provider.gateway && gatewayEndpoint(provider.gateway);
+			const refs = gateway
+				? [gateway.secretRef, ...Object.values(gateway.headerSecretRefs)]
+				: provider.apiKey
+					? [provider.apiKey.secretRef]
+					: [];
+			if (refs.length === 0) continue;
+			// A stored key may have changed since this snapshot. Do not send it to a
+			// historical endpoint or re-enable a provider whose key was removed.
+			if (
+				refs.some((ref) => !names.has(ref)) ||
+				stableStringify(provider.gateway ?? provider.apiKey) !==
+					stableStringify(active[id]?.gateway ?? active[id]?.apiKey)
+			)
+				providers[id] = { ...provider, enabled: false };
+		}
+		const saved = await appendRunnerPolicyRevision(context.db, {
+			organizationId,
+			expectedRevision: input.expectedRevision,
+			updatedBy,
+			updatedAt: new Date().toISOString(),
+			reason:
+				input.revision === 0
+					? "Restored default providers"
+					: `Restored providers from revision #${input.revision}`,
+			policy: {
+				...current.policy,
+				providers,
+				sourceOrder: previousPolicy.sourceOrder,
+			},
+		});
+		if (!saved) throw conflict();
+		return saved;
 	});
 
 async function probeOrganizationGateway(
@@ -805,6 +895,7 @@ export const dispatcherHealthContractRouter = os.router({
 	getRunnerPolicy,
 	listRunnerPolicyRevisions: policyHistory,
 	setRunnerPolicy,
+	restoreRunnerProviders,
 	testRunnerGateway,
 	verifySavedGateway,
 	testProviderKey,
