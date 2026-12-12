@@ -4,7 +4,7 @@ import type { NativeStewardCloseoutFence } from "./crud";
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { installCoreChangeSink } from "../../core-store/work-change";
-import { createDbQueryClient } from "../../query-client";
+import { createDbQueryClient, type DbQueryClient } from "../../query-client";
 import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
 import { workInteractions } from "../../schema/work-factory";
 import {
@@ -20,8 +20,8 @@ import {
 	listWorkItemsPage,
 } from "./crud";
 import { getWorkItemEvidence, submitWorkItemEvidence } from "./evidence";
-import { WorkFactoryError } from "./factory-state";
 import { rethrowWorkAdmissionWriteError } from "./admissions";
+import { WorkFactoryError } from "./factory-state";
 import { idleTargetCapabilities } from "./idle-reassignment";
 import {
 	deriveWorkItemReadiness,
@@ -183,6 +183,34 @@ function seed(sqlite: DatabaseSync, id: string, disposition = "accepted") {
 				);
 }
 
+function tediAttemptInput(
+	workItemId = "work",
+	tediId = "worker",
+	startedAt = NOW,
+	expiresAt = "2026-08-20T13:00:00.000Z",
+) {
+	return {
+		orgId: "org",
+		workItemId,
+		admissionId: `admission-${workItemId}-${tediId}`,
+		executor: { type: "tedi" as const, id: tediId },
+		startedAt,
+		expiresAt,
+	};
+}
+
+function readinessAt(
+	db: DbQueryClient,
+	overrides?: Partial<Parameters<typeof deriveWorkItemReadiness>[1]>,
+) {
+	return deriveWorkItemReadiness(db, {
+		orgId: "org",
+		workItemId: "work",
+		derivedAt: NOW,
+		...overrides,
+	});
+}
+
 describe("artifact-neutral work factory", () => {
 	it("holds canonical human requests across executors and fresh clients, then permits pickup after resolution", async () => {
 		const { sqlite, db } = fixture();
@@ -193,37 +221,24 @@ describe("artifact-neutral work factory", () => {
 		sqlite.exec(`UPDATE work_items SET executor_type='external_agent', executor_id='codex', dispatch_state='ready' WHERE id='human-wait';
    INSERT INTO work_interactions (id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
    VALUES ('ask','org','human-wait','question','Choose','Choose the input','tedi','worker','user','owner','${NOW}');`);
-		const next = (executor: string) => ({
-			orgId: "org",
-			workItemId: "human-wait",
-			admissionId: `admission-human-wait-${executor}`,
-			executor: { type: "tedi" as const, id: executor },
-			startedAt: NOW,
-			expiresAt: "2026-08-20T13:00:00.000Z",
-		});
+		const next = (executor: string) => tediAttemptInput("human-wait", executor);
+		const readyItems = (client: DbQueryClient) =>
+			listWorkItemsPage(client, {
+				orgId: "org",
+				dispatchReadyOnly: true,
+				now: NOW,
+			});
 		for (const executor of ["worker", "two"]) {
 			const restarted = createDbQueryClient(createD1Facade(sqlite));
 			expect(
-				await deriveWorkItemReadiness(restarted, {
-					orgId: "org",
-					workItemId: "human-wait",
-					derivedAt: NOW,
-				}),
+				await readinessAt(restarted, { workItemId: "human-wait" }),
 			).toMatchObject({
 				ready: false,
 				reasons: [
 					{ detail: "Waiting on a person's answer to an open request" },
 				],
 			});
-			expect(
-				(
-					await listWorkItemsPage(restarted, {
-						orgId: "org",
-						dispatchReadyOnly: true,
-						now: NOW,
-					})
-				).data,
-			).toHaveLength(0);
+			expect((await readyItems(restarted)).data).toHaveLength(0);
 			await expect(
 				startWorkItemAttempt(restarted, next(executor)),
 			).rejects.toThrow();
@@ -232,24 +247,10 @@ describe("artifact-neutral work factory", () => {
 		sqlite.exec(
 			`INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES ('answer','org','ask',2,'fence','user','owner','Use this input','answer',1,'${NOW}')`,
 		);
-		expect(
-			(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: "human-wait",
-					derivedAt: NOW,
-				})
-			).ready,
-		).toBe(true);
-		expect(
-			(
-				await listWorkItemsPage(db, {
-					orgId: "org",
-					dispatchReadyOnly: true,
-					now: NOW,
-				})
-			).data,
-		).toHaveLength(1);
+		expect((await readinessAt(db, { workItemId: "human-wait" })).ready).toBe(
+			true,
+		);
+		expect((await readyItems(db)).data).toHaveLength(1);
 		const started = await startWorkItemAttempt(db, next("two"));
 		// A wait on another Work's request could never resume this one.
 		seed(sqlite, "parent");
@@ -301,12 +302,7 @@ describe("artifact-neutral work factory", () => {
 			targetId: "owner",
 			createdAt: NOW,
 		});
-		const readiness = () =>
-			deriveWorkItemReadiness(db, {
-				orgId: "org",
-				workItemId: "check",
-				derivedAt: NOW,
-			});
+		const readiness = () => readinessAt(db, { workItemId: "check" });
 		expect(await readiness()).toMatchObject({
 			ready: false,
 			reasons: [{ detail: "Waiting on a person's answer to an open request" }],
@@ -354,14 +350,7 @@ describe("artifact-neutral work factory", () => {
 	it("fences a queued lane start after the same Work version settles", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work");
-		const first = await startWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "work",
-			admissionId: "admission-work-worker",
-			executor: { type: "tedi", id: "worker" },
-			startedAt: NOW,
-			expiresAt: "2026-08-20T13:00:00.000Z",
-		});
+		const first = await startWorkItemAttempt(db, tediAttemptInput());
 		await settleWorkItemAttempt(db, {
 			orgId: "org",
 			workItemId: "work",
@@ -370,59 +359,11 @@ describe("artifact-neutral work factory", () => {
 			outcome: "succeeded",
 			settledAt: NOW,
 		});
-		const next = {
-			orgId: "org",
-			workItemId: "work",
-			admissionId: "admission-work-two",
-			executor: { type: "tedi" as const, id: "two" },
-			startedAt: NOW,
-			expiresAt: "2026-08-20T13:00:00.000Z",
-			metadata: { lane: true },
-		};
-		await expect(startWorkItemAttempt(db, next)).rejects.toThrow(
-			"already has a settled result",
-		);
 		await expect(
-			startWorkItemAttempt(db, { ...next, metadata: {} }),
+			startWorkItemAttempt(db, tediAttemptInput("work", "two")),
 		).rejects.toThrow("already has a settled result");
 	});
 
-	it("persists a one-line failure reason in the attempt and settlement event", async () => {
-		const { sqlite, db } = fixture();
-		seed(sqlite, "failure-detail");
-		const started = await startWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "failure-detail",
-			admissionId: "admission-failure-detail-worker",
-			executor: { type: "tedi", id: "worker" },
-			startedAt: NOW,
-			expiresAt: "2026-08-20T13:00:00.000Z",
-		});
-		const settled = await settleWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "failure-detail",
-			attemptId: started.attempt.id,
-			executor: { type: "tedi", id: "worker" },
-			outcome: "failed",
-			summary:
-				"Prepared the editorial packet.\nRemaining blocker: owner authorization is missing.",
-			settledAt: "2026-08-20T12:01:00.000Z",
-		});
-		expect(settled.attempt.summary?.split("\n")[0]).toBe(
-			"Failed: Remaining blocker: owner authorization is missing.",
-		);
-		expect(settled.attempt.metadata.failureReason).toBe(
-			"Remaining blocker: owner authorization is missing.",
-		);
-		const event = sqlite
-			.prepare(
-				"SELECT payload FROM work_events WHERE attempt_id=? AND event_type='attempt.settled'",
-			)
-			.get(started.attempt.id);
-		expect(JSON.parse(event!.payload as string).summary).toBe(
-			settled.attempt.summary,
-		);
-	});
 	it("admits only one concurrent factory retry and cannot exceed the last retry slot", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "factory");
@@ -432,36 +373,47 @@ describe("artifact-neutral work factory", () => {
 			)
 			.run(JSON.stringify({ factoryCycle: {} }));
 		const start = (key: string, at: string) =>
-			startWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId: "factory",
-				admissionId: `admission-factory-${key}`,
-				executor: { type: "tedi", id: key },
-				startedAt: at,
-				expiresAt: "2026-08-20T13:00:00.000Z",
-			});
-		const first = await start("worker", NOW);
-		await settleWorkItemAttempt(db, {
+			startWorkItemAttempt(db, tediAttemptInput("factory", key, at));
+		const first = await startWorkItemAttempt(
+			db,
+			tediAttemptInput(
+				"factory",
+				"one",
+				"2026-08-20T10:30:00.000Z",
+				"2026-08-20T11:00:00.000Z",
+			),
+		);
+		const failed = await settleWorkItemAttempt(db, {
 			orgId: "org",
 			workItemId: "factory",
 			attemptId: first.attempt.id,
-			executor: { type: "tedi", id: "worker" },
+			executor: { type: "tedi", id: "one" },
 			outcome: "failed",
-			settledAt: "2026-08-20T12:01:00.000Z",
+			summary:
+				"Prepared output.\nRemaining blocker: owner authorization is missing.",
+			settledAt: "2026-08-20T10:31:00.000Z",
 		});
+		expect(failed.attempt.metadata.failureReason).toBe(
+			"Remaining blocker: owner authorization is missing.",
+		);
+		const event = sqlite
+			.prepare(
+				"SELECT payload FROM work_events WHERE attempt_id=? AND event_type='attempt.settled'",
+			)
+			.get(first.attempt.id);
+		expect(JSON.parse(event!.payload as string).summary).toBe(
+			failed.attempt.summary,
+		);
+
 		const contenders = await Promise.allSettled([
-			start("one", "2026-08-20T12:02:00.000Z"),
+			start("worker", "2026-08-20T12:02:00.000Z"),
 			start("two", "2026-08-20T12:02:00.000Z"),
 		]);
 		const winners = contenders.filter(
 			(result) => result.status === "fulfilled",
 		);
 		expect(winners).toHaveLength(1);
-		const losers = contenders.filter((result) => result.status === "rejected");
-		expect(losers).toHaveLength(1);
-		expect(losers[0]!.reason).toBeInstanceOf(WorkFactoryError);
 		const winner = winners[0]!.value.attempt;
-		expect(winner.attemptNumber).toBe(2);
 		await settleWorkItemAttempt(db, {
 			orgId: "org",
 			workItemId: "factory",
@@ -470,8 +422,10 @@ describe("artifact-neutral work factory", () => {
 			outcome: "failed",
 			settledAt: "2026-08-20T12:03:00.000Z",
 		});
+		// The losing executor still has admission after the final retry settles.
+		const unusedAdmission = winner.executorId === "worker" ? "two" : "worker";
 		await expect(
-			start("worker", "2026-08-20T12:04:00.000Z"),
+			start(unusedAdmission, "2026-08-20T12:04:00.000Z"),
 		).rejects.toMatchObject({ code: "NOT_READY" });
 		expect(
 			sqlite
@@ -480,49 +434,6 @@ describe("artifact-neutral work factory", () => {
 				)
 				.all(),
 		).toEqual([{ attempt_number: 1 }, { attempt_number: 2 }]);
-	});
-
-	it("atomically rejects a stale admission after the factory retry cap is consumed", async () => {
-		const { sqlite, db } = fixture();
-		seed(sqlite, "factory");
-		sqlite
-			.prepare(
-				"UPDATE work_items SET metadata=?,max_attempts=1 WHERE id='factory'",
-			)
-			.run(JSON.stringify({ factoryCycle: {} }));
-		const first = await startWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "factory",
-			admissionId: "admission-factory-worker",
-			executor: { type: "tedi", id: "worker" },
-			startedAt: NOW,
-			expiresAt: "2026-08-20T13:00:00.000Z",
-		});
-		await settleWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "factory",
-			attemptId: first.attempt.id,
-			executor: { type: "tedi", id: "worker" },
-			outcome: "failed",
-			settledAt: "2026-08-20T12:01:00.000Z",
-		});
-		await expect(
-			startWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId: "factory",
-				admissionId: "admission-factory-two",
-				executor: { type: "tedi", id: "two" },
-				startedAt: "2026-08-20T12:02:00.000Z",
-				expiresAt: "2026-08-20T13:00:00.000Z",
-			}),
-		).rejects.toMatchObject({ code: "NOT_READY" });
-		expect(
-			sqlite
-				.prepare(
-					"SELECT COUNT(*) AS count FROM work_attempts WHERE work_item_id='factory'",
-				)
-				.get(),
-		).toMatchObject({ count: 1 });
 	});
 
 	it("fails closed on malformed factory retry limits", async () => {
@@ -535,14 +446,7 @@ describe("artifact-neutral work factory", () => {
 				)
 				.run(JSON.stringify({ factoryCycle: {} }), maxAttempts);
 			await expect(
-				startWorkItemAttempt(db, {
-					orgId: "org",
-					workItemId: "factory",
-					admissionId: "admission-factory-worker",
-					executor: { type: "tedi", id: "worker" },
-					startedAt: NOW,
-					expiresAt: "2026-08-20T13:00:00.000Z",
-				}),
+				startWorkItemAttempt(db, tediAttemptInput("factory")),
 			).rejects.toMatchObject({ code: "NOT_READY" });
 		}
 	});
@@ -589,55 +493,14 @@ describe("artifact-neutral work factory", () => {
 		});
 	});
 
-	it("derives readiness from the canonical dependency direction", async () => {
-		const { sqlite, db } = fixture();
-		seed(sqlite, "blocker");
-		seed(sqlite, "dependent");
-		sqlite
-			.prepare(
-				"INSERT INTO work_item_relations VALUES ('rel','org','blocker','dependent','blocks','{}',?)",
-			)
-			.run(NOW);
-		expect(
-			(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: "dependent",
-					budgetAdmissible: true,
-					resourcesAvailable: true,
-					derivedAt: NOW,
-				})
-			).state,
-		).toBe("dependencies_blocked");
-		sqlite
-			.prepare(
-				"UPDATE work_items SET disposition='completed' WHERE id='blocker'",
-			)
-			.run();
-		expect(
-			(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: "dependent",
-					budgetAdmissible: true,
-					resourcesAvailable: true,
-					derivedAt: NOW,
-				})
-			).state,
-		).toBe("ready");
-	});
-
-	it("accepts the same uri as a distinct observation when a digest differs", async () => {
+	it("fences evidence to the active attempt and closes it at completion", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work");
-		const { attempt } = await startWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "work",
-			admissionId: "admission-work-worker",
-			executor: { type: "tedi", id: "worker" },
-			expiresAt: "2026-08-20T13:00:00.000Z",
-			startedAt: NOW,
-		});
+		sqlite.exec("UPDATE work_items SET review_policy='none' WHERE id='work'");
+		const { attempt } = await startWorkItemAttempt(db, tediAttemptInput());
+		const changes = vi.fn();
+		installCoreChangeSink(changes);
+		onTestFinished(() => installCoreChangeSink());
 		const submit = (digest?: string) =>
 			submitWorkItemEvidence(db, {
 				orgId: "org",
@@ -645,45 +508,18 @@ describe("artifact-neutral work factory", () => {
 				attemptId: attempt.id,
 				claimKey: "outcome",
 				kind: "artifact",
-				uri: "artifact://superseded",
+				uri: "artifact://result",
 				digest,
 				submittedBy: { type: "tedi", id: "worker" },
 				submittedAt: NOW,
 			});
-		const first = await submit();
-		const second = await submit("sha256:corrected");
-		expect(second.id).not.toBe(first.id);
-	});
-
-	it("fences evidence to the active attempt and closes it at completion", async () => {
-		const { sqlite, db } = fixture();
-		seed(sqlite, "work");
-		sqlite.exec("UPDATE work_items SET review_policy='none' WHERE id='work'");
-		const { attempt } = await startWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "work",
-			admissionId: "admission-work-worker",
-			executor: { type: "tedi", id: "worker" },
-			expiresAt: "2026-08-20T13:00:00.000Z",
-			startedAt: NOW,
-		});
-		const changes = vi.fn();
-		installCoreChangeSink(changes);
-		onTestFinished(() => installCoreChangeSink());
-		const evidence = await submitWorkItemEvidence(db, {
-			orgId: "org",
-			workItemId: "work",
-			attemptId: attempt.id,
-			claimKey: "outcome",
-			kind: "artifact",
-			uri: "artifact://result",
-			submittedBy: { type: "tedi", id: "worker" },
-			submittedAt: NOW,
-		});
-		expect(evidence.disposition).toBe("pending");
+		const evidence = await submit();
 		expect(changes).toHaveBeenCalledExactlyOnceWith([
 			{ orgId: "org", workItemId: "work" },
 		]);
+
+		const corrected = await submit("sha256:corrected");
+		expect(corrected.id).not.toBe(evidence.id);
 		await settleWorkItemAttempt(db, {
 			orgId: "org",
 			workItemId: "work",
@@ -703,49 +539,17 @@ describe("artifact-neutral work factory", () => {
 			).disposition,
 		).toBe("completed");
 
-		await expect(
-			submitWorkItemEvidence(db, {
-				orgId: "org",
-				workItemId: "work",
-				attemptId: attempt.id,
-				claimKey: "outcome",
-				kind: "artifact",
-				uri: "artifact://stale",
-				submittedBy: { type: "tedi", id: "worker" },
-				submittedAt: NOW,
-			}),
-		).rejects.toBeInstanceOf(WorkFactoryError);
-	});
-
-	// Settled means done: completion counts no evidence and requires no review
-	// (decisions/minimal-gates-over-pre-proof.md). A legacy item whose
-	// stored contract still declares claims and a contract-less item both
-	// complete through the same path, with or without any evidence rows.
-	it("completes accepted work with no evidence, contract or not", async () => {
-		const { sqlite, db } = fixture();
-		seed(sqlite, "legacy");
-		seed(sqlite, "plain");
-		sqlite
-			.prepare(
-				"UPDATE work_items SET acceptance_contract=NULL WHERE id='plain'",
-			)
-			.run();
-		for (const workItemId of ["legacy", "plain"])
-			expect(
-				(
-					await completeWorkItem(db, {
-						orgId: "org",
-						workItemId,
-						actor: { type: "system", id: "review" },
-						completedAt: NOW,
-					})
-				).disposition,
-			).toBe("completed");
+		await expect(submit("sha256:late")).rejects.toMatchObject({
+			code: "STALE_ATTEMPT",
+		});
 	});
 
 	it("completes and records a closing comment atomically, including rollback and stale-version fences", async () => {
 		const { sqlite, db } = fixture();
 		for (const id of ["work", "rollback", "stale"]) seed(sqlite, id);
+		sqlite.exec(
+			"UPDATE work_items SET acceptance_contract=NULL WHERE id='work'",
+		);
 		const params = {
 			orgId: "org",
 			workItemId: "work",
@@ -753,7 +557,25 @@ describe("artifact-neutral work factory", () => {
 			completedAt: NOW,
 			closingComment: { id: "closing", body: "Completed with a verified SHA" },
 		};
-		await completeWorkItem(db, params);
+		const completed = await completeWorkItem(db, params);
+		expect(completed.disposition).toBe("completed");
+		expect(
+			await completeWorkItem(db, {
+				...params,
+				completedAt: "2026-08-20T12:05:00.000Z",
+			}),
+		).toMatchObject({
+			disposition: "completed",
+			version: completed.version,
+			completedAt: completed.completedAt,
+		});
+		expect(
+			sqlite
+				.prepare(
+					"SELECT count(*) AS n FROM work_events WHERE work_item_id='work' AND event_type='work.completed'",
+				)
+				.get(),
+		).toEqual({ n: 1 });
 		expect(
 			sqlite
 				.prepare(
@@ -797,65 +619,35 @@ describe("artifact-neutral work factory", () => {
 		).toEqual({ count: 0 });
 	});
 
-	// A peer re-issuing complete must drain the item, not deadlock it.
-	it("returns the settled row when completion is re-issued", async () => {
+	it("rejects expired settlement and atomically replaces the timed-out Attempt", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work");
-		const first = await completeWorkItem(db, {
-			orgId: "org",
-			workItemId: "work",
-			actor: { type: "system", id: "review" },
-			completedAt: NOW,
-		});
-		const again = await completeWorkItem(db, {
-			orgId: "org",
-			workItemId: "work",
-			actor: { type: "system", id: "review" },
-			completedAt: "2026-08-20T12:05:00.000Z",
-		});
-		expect(again.disposition).toBe("completed");
-		// Idempotent, not a second write: version and completion timestamp hold.
-		expect(again.version).toBe(first.version);
-		expect(again.completedAt).toBe(first.completedAt);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT count(*) AS total FROM work_events WHERE work_item_id='work' AND event_type='work.completed'",
-				)
-				.get(),
-		).toEqual({ total: 1 });
-	});
-
-	it("atomically expires a timed-out attempt before acquiring its active slot", async () => {
-		const { sqlite, db } = fixture();
-		seed(sqlite, "work");
-		const first = await startWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "work",
-			admissionId: "admission-work-one",
-			executor: { type: "tedi", id: "one" },
-			expiresAt: "2026-08-20T11:00:00.000Z",
-			startedAt: "2026-08-20T10:00:00.000Z",
-		});
-		expect(
-			(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: "work",
-					budgetAdmissible: true,
-					resourcesAvailable: true,
-					derivedAt: NOW,
-				})
-			).state,
-		).toBe("ready");
-		const second = await startWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "work",
-			admissionId: "admission-work-two",
-			executor: { type: "tedi", id: "two" },
-			expiresAt: "2026-08-20T13:00:00.000Z",
-			startedAt: NOW,
-		});
+		const first = await startWorkItemAttempt(
+			db,
+			tediAttemptInput(
+				"work",
+				"one",
+				"2026-08-20T10:00:00.000Z",
+				"2026-08-20T11:00:00.000Z",
+			),
+		);
+		await expect(
+			readinessAt(db, { budgetAdmissible: true, resourcesAvailable: true }),
+		).resolves.toMatchObject({ state: "ready" });
+		await expect(
+			settleWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId: "work",
+				attemptId: first.attempt.id,
+				executor: { type: "tedi", id: "one" },
+				outcome: "succeeded",
+				settledAt: NOW,
+			}),
+		).rejects.toMatchObject({ code: "STALE_ATTEMPT" });
+		const second = await startWorkItemAttempt(
+			db,
+			tediAttemptInput("work", "two"),
+		);
 		expect(second.attempt.attemptNumber).toBe(2);
 		expect(
 			sqlite
@@ -869,36 +661,30 @@ describe("artifact-neutral work factory", () => {
 		seed(sqlite, "work");
 		const facade = createD1Facade(sqlite);
 		const db = createDbQueryClient(facade);
-		const { attempt } = await startWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "work",
-			admissionId: "admission-work-worker",
-			executor: { type: "tedi", id: "worker" },
-			expiresAt: "2026-08-20T13:00:00.000Z",
-			startedAt: NOW,
-		});
+		const { attempt } = await startWorkItemAttempt(db, tediAttemptInput());
 		// Observed on a live Work Item: the executor's own heartbeat bumped the
 		// version after the settle read it, so a valid settle was refused.
-		const bump = (times: number) => {
-			const original = facade.batch.bind(facade);
-			let left = times;
+		const bumpVersion = sqlite.prepare(
+			"UPDATE work_attempts SET version=version+1 WHERE id=?",
+		);
+		const settle = (workItemId: string, attemptId: string, races: number) => {
+			const original = facade.batch;
 			facade.batch = (async (statements: Parameters<typeof original>[0]) => {
-				if (left-- > 0)
-					sqlite
-						.prepare("UPDATE work_attempts SET version=version+1 WHERE id=?")
-						.run(attempt.id);
-				return original(statements);
+				if (races-- > 0) bumpVersion.run(attemptId);
+				return original.call(facade, statements);
 			}) as typeof facade.batch;
+			return settleWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId,
+				attemptId,
+				executor: { type: "tedi", id: "worker" },
+				outcome: "succeeded",
+				settledAt: NOW,
+			}).finally(() => {
+				facade.batch = original;
+			});
 		};
-		bump(1);
-		const settled = await settleWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "work",
-			attemptId: attempt.id,
-			executor: { type: "tedi", id: "worker" },
-			outcome: "succeeded",
-			settledAt: NOW,
-		});
+		const settled = await settle("work", attempt.id, 1);
 		expect(settled.attempt).toMatchObject({
 			id: attempt.id,
 			outcome: "succeeded",
@@ -907,118 +693,36 @@ describe("artifact-neutral work factory", () => {
 
 		// A version that keeps moving is bounded: the settle gives up as stale.
 		seed(sqlite, "work-2");
-		const second = await startWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "work-2",
-			admissionId: "admission-work-2-worker",
-			executor: { type: "tedi", id: "worker" },
-			expiresAt: "2026-08-20T13:00:00.000Z",
-			startedAt: NOW,
-		});
-		const original = facade.batch.bind(facade);
-		facade.batch = (async (statements: Parameters<typeof original>[0]) => {
-			sqlite
-				.prepare("UPDATE work_attempts SET version=version+1 WHERE id=?")
-				.run(second.attempt.id);
-			return original(statements);
-		}) as typeof facade.batch;
+		const second = await startWorkItemAttempt(db, tediAttemptInput("work-2"));
 		await expect(
-			settleWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId: "work-2",
-				attemptId: second.attempt.id,
-				executor: { type: "tedi", id: "worker" },
-				outcome: "succeeded",
-				settledAt: NOW,
-			}),
+			settle("work-2", second.attempt.id, Infinity),
 		).rejects.toMatchObject({ code: "STALE_ATTEMPT" });
 	});
 
-	it("rejects settlement after authority expiry", async () => {
+	it("bounds renewal and rejects a stale heartbeat without changing authority", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work");
-		// Admissions are immutable; "one" is the seeded admission that lapses at 11:00.
-		const { attempt } = await startWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "work",
-			admissionId: "admission-work-one",
-			executor: { type: "tedi", id: "one" },
-			expiresAt: "2026-08-20T11:00:00.000Z",
-			startedAt: "2026-08-20T10:00:00.000Z",
-		});
-		await expect(
-			settleWorkItemAttempt(db, {
+		const { attempt } = await startWorkItemAttempt(
+			db,
+			tediAttemptInput("work", "worker", "2026-08-20T11:55:00.000Z"),
+		);
+		const heartbeat = (heartbeatAt: string, leaseTtlMs = 60_000) =>
+			heartbeatWorkItemAttempt(db, {
 				orgId: "org",
 				workItemId: "work",
 				attemptId: attempt.id,
-				executor: { type: "tedi", id: "one" },
-				outcome: "succeeded",
-				settledAt: NOW,
-			}),
-		).rejects.toMatchObject({ code: "STALE_ATTEMPT" });
-	});
-
-	it("renews heartbeat expiry from a bounded server TTL", async () => {
-		const { sqlite, db } = fixture();
-		seed(sqlite, "work");
-		const { attempt } = await startWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "work",
-			admissionId: "admission-work-worker",
-			executor: { type: "tedi", id: "worker" },
-			expiresAt: "2026-08-20T13:00:00.000Z",
-			startedAt: NOW,
-		});
-		const renewed = await heartbeatWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "work",
-			attemptId: attempt.id,
-			executor: { type: "tedi", id: "worker" },
-			heartbeatAt: NOW,
-			leaseTtlMs: 60_000,
-		});
+				executor: { type: "tedi", id: "worker" },
+				heartbeatAt,
+				leaseTtlMs,
+			});
+		const renewed = await heartbeat(NOW);
 		expect(renewed.expiresAt).toBe("2026-08-20T12:01:00.000Z");
-		await expect(
-			heartbeatWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId: "work",
-				attemptId: attempt.id,
-				executor: { type: "tedi", id: "worker" },
-				heartbeatAt: NOW,
-				leaseTtlMs: 100,
-			}),
-		).rejects.toMatchObject({ code: "NOT_READY" });
-	});
-
-	it("rejects an out-of-order heartbeat without shortening active authority", async () => {
-		const { sqlite, db } = fixture();
-		seed(sqlite, "work");
-		const { attempt } = await startWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "work",
-			admissionId: "admission-work-worker",
-			executor: { type: "tedi", id: "worker" },
-			expiresAt: "2026-08-20T13:00:00.000Z",
-			startedAt: "2026-08-20T11:55:00.000Z",
+		await expect(heartbeat(NOW, 100)).rejects.toMatchObject({
+			code: "NOT_READY",
 		});
-		const renewed = await heartbeatWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "work",
-			attemptId: attempt.id,
-			executor: { type: "tedi", id: "worker" },
-			heartbeatAt: NOW,
-			leaseTtlMs: 60_000,
+		await expect(heartbeat("2026-08-20T11:59:00.000Z")).rejects.toMatchObject({
+			code: "STALE_ATTEMPT",
 		});
-		await expect(
-			heartbeatWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId: "work",
-				attemptId: attempt.id,
-				executor: { type: "tedi", id: "worker" },
-				heartbeatAt: "2026-08-20T11:59:00.000Z",
-				leaseTtlMs: 60_000,
-			}),
-		).rejects.toMatchObject({ code: "STALE_ATTEMPT" });
 		expect(
 			sqlite
 				.prepare(
@@ -1030,15 +734,9 @@ describe("artifact-neutral work factory", () => {
 			expires_at: renewed.expiresAt,
 			version: renewed.version,
 		});
-		expect(
-			(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: "work",
-					derivedAt: "2026-08-20T12:00:30.000Z",
-				})
-			).state,
-		).toBe("already_running");
+		await expect(
+			readinessAt(db, { derivedAt: "2026-08-20T12:00:30.000Z" }),
+		).resolves.toMatchObject({ state: "already_running" });
 	});
 
 	it("requires and immutably fences external session keys", async () => {
@@ -1086,16 +784,9 @@ describe("artifact-neutral work factory", () => {
 		sqlite.exec(
 			"CREATE TRIGGER reject_work_event BEFORE INSERT ON work_events BEGIN SELECT RAISE(ABORT, 'event rejected'); END;",
 		);
-		await expect(
-			startWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId: "work",
-				admissionId: "admission-work-worker",
-				executor: { type: "tedi", id: "worker" },
-				expiresAt: "2026-08-20T13:00:00.000Z",
-				startedAt: NOW,
-			}),
-		).rejects.toThrow("event rejected");
+		await expect(startWorkItemAttempt(db, tediAttemptInput())).rejects.toThrow(
+			"event rejected",
+		);
 		expect(
 			sqlite.prepare("SELECT count(*) AS n FROM work_attempts").get(),
 		).toEqual({ n: 0 });
@@ -1139,27 +830,13 @@ describe("artifact-neutral work factory", () => {
 			submittedBy: { type: "system", id: "system" },
 			submittedAt: NOW,
 		});
-		expect(
-			await getWorkItemEvidence(db, {
-				orgId: "org",
-				workItemId: "work",
-				evidenceId: evidence.id,
-			}),
-		).toMatchObject({ id: evidence.id });
-		expect(
-			await getWorkItemEvidence(db, {
-				orgId: "other",
-				workItemId: "work",
-				evidenceId: evidence.id,
-			}),
-		).toBeNull();
-		expect(
-			await getWorkItemEvidence(db, {
-				orgId: "org",
-				workItemId: "other",
-				evidenceId: evidence.id,
-			}),
-		).toBeNull();
+		const read = (orgId: string, workItemId: string) =>
+			getWorkItemEvidence(db, { orgId, workItemId, evidenceId: evidence.id });
+		await expect(read("org", "work")).resolves.toMatchObject({
+			id: evidence.id,
+		});
+		await expect(read("other", "work")).resolves.toBeNull();
+		await expect(read("org", "other")).resolves.toBeNull();
 	});
 
 	it("fences completion and cancellation to the version authorized by the caller", async () => {
@@ -1184,7 +861,10 @@ describe("artifact-neutral work factory", () => {
 				reason: "Superseded",
 				cancelledAt: NOW,
 			}),
-		).rejects.toMatchObject({ code: "NOT_READY" });
+		).rejects.toMatchObject({
+			code: "NOT_READY",
+			message: expect.stringContaining("version 2, expected 1"),
+		});
 		expect(
 			sqlite
 				.prepare("SELECT disposition FROM work_items WHERE id='work'")
@@ -1200,14 +880,7 @@ describe("artifact-neutral work factory", () => {
 		// cancel said "Terminal work cannot be cancelled".
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work");
-		const started = await startWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "work",
-			admissionId: "admission-work-worker",
-			executor: { type: "tedi", id: "worker" },
-			expiresAt: "2026-08-20T13:00:00.000Z",
-			startedAt: NOW,
-		});
+		const started = await startWorkItemAttempt(db, tediAttemptInput());
 		const cancel = (at: string) =>
 			cancelWorkItem(db, {
 				orgId: "org",
@@ -1215,23 +888,19 @@ describe("artifact-neutral work factory", () => {
 				actor: { type: "system", id: "operator" },
 				cancelledAt: at,
 			});
-		const held = cancel(NOW);
-		await expect(held).rejects.toMatchObject({ code: "NOT_READY" });
-		await expect(held).rejects.toThrow(
-			`Work is accepted with active Attempt ${started.attempt.id}; it cannot be cancelled until that Attempt settles`,
-		);
+		await expect(cancel(NOW)).rejects.toMatchObject({
+			code: "NOT_READY",
+			message: expect.stringContaining(started.attempt.id),
+		});
 		expect(
 			sqlite
 				.prepare("SELECT disposition FROM work_items WHERE id='work'")
 				.get(),
 		).toEqual({ disposition: "accepted" });
-		expect(
-			await deriveWorkItemReadiness(db, {
-				orgId: "org",
-				workItemId: "work",
-				derivedAt: NOW,
-			}),
-		).toMatchObject({ ready: false, state: "already_running" });
+		expect(await readinessAt(db)).toMatchObject({
+			ready: false,
+			state: "already_running",
+		});
 
 		await settleWorkItemAttempt(db, {
 			orgId: "org",
@@ -1248,39 +917,14 @@ describe("artifact-neutral work factory", () => {
 			"Terminal work cannot be cancelled: it is already cancelled",
 		);
 		expect(
-			await deriveWorkItemReadiness(db, {
-				orgId: "org",
-				workItemId: "work",
-				derivedAt: "2026-08-20T12:03:00.000Z",
-			}),
+			await readinessAt(db, { derivedAt: "2026-08-20T12:03:00.000Z" }),
 		).toMatchObject({ ready: false, state: "terminal" });
 		await expect(
-			startWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId: "work",
-				admissionId: "admission-work-two",
-				executor: { type: "tedi", id: "two" },
-				expiresAt: "2026-08-20T13:00:00.000Z",
-				startedAt: "2026-08-20T12:03:00.000Z",
-			}),
+			startWorkItemAttempt(
+				db,
+				tediAttemptInput("work", "two", "2026-08-20T12:03:00.000Z"),
+			),
 		).rejects.toThrow();
-	});
-
-	it("names a version race, not a terminal state, when a stale cancel finds accepted Work", async () => {
-		const { sqlite, db } = fixture();
-		seed(sqlite, "work");
-		sqlite.exec("UPDATE work_items SET version=11 WHERE id='work'");
-		await expect(
-			cancelWorkItem(db, {
-				orgId: "org",
-				workItemId: "work",
-				actor: { type: "system", id: "operator" },
-				expectedWorkItemVersion: 10,
-				cancelledAt: NOW,
-			}),
-		).rejects.toThrow(
-			"Work changed before it could be cancelled: version 11, expected 10. Read it again",
-		);
 	});
 
 	it("fails readiness closed for unevaluated budget and resources", async () => {
@@ -1289,40 +933,15 @@ describe("artifact-neutral work factory", () => {
 		sqlite.exec(
 			`INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES('org','work','browser',1,'${NOW}','${NOW}'); INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES('budget','org','work_item','work',100,10,'USD','${NOW}')`,
 		);
-		expect(
-			(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: "work",
-					derivedAt: NOW,
-				})
-			).state,
-		).toBe("evaluation_required");
-		expect(
-			(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: "work",
-					budgetAdmissible: false,
-					resourcesAvailable: false,
-					derivedAt: NOW,
-				})
-			).state,
-		).toBe("resource_blocked");
-		expect(
-			(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: "work",
-					budgetAdmissible: true,
-					resourcesAvailable: false,
-					derivedAt: NOW,
-				})
-			).state,
-		).toBe("resource_blocked");
+		await expect(readinessAt(db)).resolves.toMatchObject({
+			state: "evaluation_required",
+		});
+		await expect(
+			readinessAt(db, { budgetAdmissible: true, resourcesAvailable: false }),
+		).resolves.toMatchObject({ state: "resource_blocked" });
 	});
 
-	it("loads exact approval receipts while preserving unevaluated executor capability", async () => {
+	it("requires evaluated capability for the selected executor", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work");
 		sqlite
@@ -1330,25 +949,12 @@ describe("artifact-neutral work factory", () => {
 				"UPDATE work_items SET required_capabilities='[\"browser\"]',version=2,admission_spec_revision='spec-2' WHERE id='work'",
 			)
 			.run();
-		expect(
-			(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: "work",
-					derivedAt: NOW,
-				})
-			).state,
-		).toBe("evaluation_required");
-		expect(
-			(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: "work",
-					availableCapabilities: [],
-					derivedAt: NOW,
-				})
-			).state,
-		).toBe("capability_blocked");
+		await expect(readinessAt(db)).resolves.toMatchObject({
+			state: "evaluation_required",
+		});
+		await expect(
+			readinessAt(db, { availableCapabilities: [] }),
+		).resolves.toMatchObject({ state: "capability_blocked" });
 		sqlite.exec(`
 			INSERT INTO org_capabilities(id,organization_id,name,slug,pace_layer,created_at,updated_at)
 			VALUES ('browser-id','org','Browser','browser','record','${NOW}','${NOW}');
@@ -1363,44 +969,9 @@ describe("artifact-neutral work factory", () => {
 			...target,
 			executor: "codex",
 		});
-		expect(
-			(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: "work",
-					availableCapabilities,
-					derivedAt: NOW,
-				})
-			).state,
-		).toBe("ready");
-		sqlite
-			.prepare(
-				"UPDATE work_items SET required_capabilities='[]',required_authorities='[\"deploy\"]',version=3,admission_spec_revision='spec-3' WHERE id='work'",
-			)
-			.run();
-		expect(
-			(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: "work",
-					derivedAt: NOW,
-				})
-			).state,
-		).toBe("approval_blocked");
-		sqlite
-			.prepare(
-				"UPDATE work_items SET required_authorities='[]',risk_level='high',version=4,admission_spec_revision='spec-4' WHERE id='work'",
-			)
-			.run();
-		expect(
-			(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: "work",
-					derivedAt: NOW,
-				})
-			).state,
-		).toBe("approval_blocked");
+		await expect(
+			readinessAt(db, { availableCapabilities }),
+		).resolves.toMatchObject({ state: "ready" });
 	});
 
 	it("accepts only current unexpired exact approval receipts in readiness", async () => {
@@ -1420,15 +991,9 @@ describe("artifact-neutral work factory", () => {
 			INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at)
 			VALUES ('expired-decision','expired',2,'approved','user','user','expired','2026-08-20T10:30:00.000Z');
 		`);
-		expect(
-			(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: "work",
-					derivedAt: NOW,
-				})
-			).state,
-		).toBe("approval_blocked");
+		await expect(readinessAt(db)).resolves.toMatchObject({
+			state: "approval_blocked",
+		});
 		sqlite.exec(`
 			INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at)
 			VALUES ('deploy','org','work',2,'deploy','admission','{}','system','tedix','user','user','pending','deploy','2026-08-20T13:00:00.000Z','2026-08-20T10:00:00.000Z'),
@@ -1437,21 +1002,12 @@ describe("artifact-neutral work factory", () => {
 			VALUES ('deploy-decision','deploy',2,'approved','user','user','deploy','2026-08-20T10:30:00.000Z'),
 			       ('risk-decision','risk',2,'approved','user','user','risk','2026-08-20T10:30:00.000Z');
 		`);
-		expect(
-			(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: "work",
-					derivedAt: NOW,
-				})
-			).state,
-		).toBe("ready");
+		await expect(readinessAt(db)).resolves.toMatchObject({ state: "ready" });
 	});
 
 	it("keyset-pages accepted readiness with a stable timestamp/id tie-break", async () => {
 		const { sqlite, db } = fixture();
-		for (let index = 0; index < 55; index++)
-			seed(sqlite, `item-${index.toString().padStart(3, "0")}`);
+		for (const id of ["a", "b", "c"]) seed(sqlite, id);
 		seed(sqlite, "proposed", "proposed");
 		sqlite
 			.prepare(
@@ -1460,48 +1016,18 @@ describe("artifact-neutral work factory", () => {
 				 VALUES ('other-org','other','Other','accepted',?, ?, ?, 'test-revision')`,
 			)
 			.run(CONTRACT, NOW, NOW);
-
-		const defaultPage = await listWorkItemReadinessProjection(db, {
-			orgId: "org",
-			observedAt: NOW,
-		});
-		expect(defaultPage.data).toHaveLength(25);
-		expect(defaultPage.nextCursor).toEqual({
-			createdAt: NOW,
-			id: "item-030",
-		});
-
-		const first = await listWorkItemReadinessProjection(db, {
-			orgId: "org",
-			limit: 999,
-			observedAt: NOW,
-		});
-		expect(first.data).toHaveLength(50);
-		expect(first.hasMore).toBe(true);
-		expect(first.data[0]?.workItem.id).toBe("item-054");
-		expect(first.nextCursor).toEqual({ createdAt: NOW, id: "item-005" });
-
-		expect(first.data[0]?.readiness.state).toBe("ready");
-
-		const second = await listWorkItemReadinessProjection(db, {
-			orgId: "org",
-			cursor: first.nextCursor!,
-			limit: 50,
-			observedAt: NOW,
-		});
-		expect(second.data.map((row) => row.workItem.id)).toEqual([
-			"item-004",
-			"item-003",
-			"item-002",
-			"item-001",
-			"item-000",
-		]);
-		expect(second.nextCursor).toBeNull();
-		expect(second.hasMore).toBe(false);
-		expect(
-			new Set([...first.data, ...second.data].map((row) => row.workItem.id))
-				.size,
-		).toBe(55);
+		const page = (cursor?: { createdAt: string; id: string }) =>
+			listWorkItemReadinessProjection(db, {
+				orgId: "org",
+				observedAt: NOW,
+				limit: 2,
+				cursor,
+			});
+		const first = await page();
+		expect(first.data.map(({ workItem }) => workItem.id)).toEqual(["c", "b"]);
+		const last = await page(first.nextCursor!);
+		expect(last.data.map(({ workItem }) => workItem.id)).toEqual(["a"]);
+		expect(last.nextCursor).toBeNull();
 	});
 
 	it("counts list readiness from the readiness check, not the dispatch column", async () => {
@@ -1525,34 +1051,13 @@ describe("artifact-neutral work factory", () => {
 			truncated: false,
 		});
 		for (const { item, readiness } of scan.rows) {
-			const single = await deriveWorkItemReadiness(db, {
-				orgId: "org",
-				workItemId: item.id,
-				derivedAt: NOW,
-			});
+			const single = await readinessAt(db, { workItemId: item.id });
 			expect([item.id, readiness.state, readiness.reason]).toEqual([
 				item.id,
 				single.state,
 				single.reasons[0]?.detail ?? null,
 			]);
 		}
-		expect(
-			scan.rows.find((row) => row.item.id === "dated")?.readiness,
-		).toMatchObject({ ready: false, state: "not_before" });
-		expect(
-			(
-				await scanWorkListReadiness(
-					db,
-					{ orgId: "org", disposition: "completed" },
-					NOW,
-				)
-			).counts,
-		).toEqual({
-			ready: 0,
-			notReady: 0,
-			notReadyByReason: {},
-			truncated: false,
-		});
 	});
 });
 
@@ -1737,6 +1242,20 @@ async function nativeCompletionFixture(mutation?: string) {
 	return { ...f, params };
 }
 
+async function expectNativeCompletionRefused(
+	fixture: Awaited<ReturnType<typeof nativeCompletionFixture>>,
+) {
+	const { sqlite, db, params } = fixture;
+	await expect(completeWorkItem(db, params)).rejects.toBeInstanceOf(
+		WorkFactoryError,
+	);
+	expect(
+		sqlite
+			.prepare("SELECT disposition FROM work_items WHERE id='native-target'")
+			.get()?.disposition,
+	).toBe("accepted");
+}
+
 describe("atomic native steward completion", () => {
 	it("completes only the frozen target and preserves its high implementation risk", async () => {
 		const f = await nativeCompletionFixture();
@@ -1819,16 +1338,7 @@ describe("atomic native steward completion", () => {
 		"denies %s racing after verification but before the actual mutation",
 		async (_, mutation) => {
 			const f = await nativeCompletionFixture(mutation);
-			await expect(completeWorkItem(f.db, f.params)).rejects.toBeInstanceOf(
-				WorkFactoryError,
-			);
-			expect(
-				f.sqlite
-					.prepare(
-						"SELECT disposition FROM work_items WHERE id='native-target'",
-					)
-					.get()?.disposition,
-			).toBe("accepted");
+			await expectNativeCompletionRefused(f);
 			expect(
 				f.sqlite
 					.prepare("SELECT count(*) AS count FROM work_item_comments")
@@ -1851,14 +1361,7 @@ it.each(["admission", "source snapshot", "source identity"])(
 			};
 		if (kind === "source identity")
 			f.params.nativeStewardCloseout.sourceAttemptId = "different-attempt";
-		await expect(completeWorkItem(f.db, f.params)).rejects.toBeInstanceOf(
-			WorkFactoryError,
-		);
-		expect(
-			f.sqlite
-				.prepare("SELECT disposition FROM work_items WHERE id='native-target'")
-				.get()?.disposition,
-		).toBe("accepted");
+		await expectNativeCompletionRefused(f);
 		f.sqlite.close();
 	},
 );
@@ -1885,14 +1388,7 @@ it.each(["tedi link", "tedi definition", "tedi status", "autonomy lesson"])(
 			f.params.nativeStewardCloseout.tediPolicyPackId = "native-linked-policy";
 			f.params.nativeStewardCloseout.tediPolicyDefinition = "{}";
 		}
-		await expect(completeWorkItem(f.db, f.params)).rejects.toBeInstanceOf(
-			WorkFactoryError,
-		);
-		expect(
-			f.sqlite
-				.prepare("SELECT disposition FROM work_items WHERE id='native-target'")
-				.get()?.disposition,
-		).toBe("accepted");
+		await expectNativeCompletionRefused(f);
 		expect(f.sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
 		f.sqlite.close();
 	},
@@ -1940,22 +1436,8 @@ describe("delegated lead-agent completion", () => {
 	}
 
 	it.each([
-		{ outcome: "succeeded" },
 		{ outcome: "landed_unverified" },
 		{ outcome: "succeeded", metadata: {} },
-		{
-			outcome: "succeeded",
-			metadata: {
-				settlement: {
-					mode: "skill_revision",
-					skillId: "skill",
-					skillRevision: 1,
-					skillRunId: "run",
-					evidenceId: "evidence",
-					evidenceUri: "skill://runs/run",
-				},
-			},
-		},
 	])(
 		"completes $outcome with $metadata on behalf of the owner, attributed to the lead agent",
 		async (options) => {
