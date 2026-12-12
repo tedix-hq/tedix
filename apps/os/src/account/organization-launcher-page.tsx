@@ -1,4 +1,4 @@
-import { PageTitle } from "@/components/kumo/page";
+import { Collection } from "@/components/kumo/page";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	ArrowRight,
@@ -7,7 +7,6 @@ import {
 	type Icon,
 	MagnifyingGlass,
 	PlugsConnected,
-	Plus,
 	Signpost,
 } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
@@ -32,7 +31,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import { Card } from "@/components/kumo/card";
 import { InlineCopyText } from "@/components/kumo/clipboard-text";
 import {
 	Empty,
@@ -53,7 +51,7 @@ import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
 import { TedixBrandMark } from "@/shared/tedix-brand";
-import { AccountFocusPanel, AccountFrame } from "./account-frame";
+import { AccountFocusPanel } from "./account-frame";
 
 /**
  * The bounded onboarding panel inside `AccountFocusPanel`. `Surface` owns
@@ -249,7 +247,15 @@ function OrganizationOnboardingFormView({
 						>
 							<Check size={24} weight="bold" />
 						</span>
-						<PageTitle>Your organization is ready</PageTitle>
+						<Text
+							as="h1"
+							role="title"
+							tone="strong"
+							weight="semibold"
+							className="text-balance leading-tight"
+						>
+							Your organization is ready
+						</Text>
 						<Link className="break-all font-mono" href={successUrl}>
 							{displayHost(successUrl)}
 						</Link>
@@ -265,9 +271,15 @@ function OrganizationOnboardingFormView({
 		<AccountFocusPanel>
 			<Surface tier="panel" className={ONBOARDING_PANEL}>
 				<TedixBrandMark />
-				<PageTitle>
+				<Text
+					as="h1"
+					role="title"
+					tone="strong"
+					weight="semibold"
+					className="text-balance leading-tight"
+				>
 					{localEvaluation ? "Name your OS" : "Create your organization"}
-				</PageTitle>
+				</Text>
 				<Text role="control" tone="secondary">
 					{localEvaluation
 						? "Start with an empty organization on this machine. Choose its name and local address."
@@ -726,12 +738,10 @@ function WorkspaceRow({
 
 export function OrganizationLauncherContent({
 	workspaces,
-	email,
 	blockedReturnTarget = false,
 	localEvaluation = false,
 }: {
 	workspaces: readonly LauncherWorkspace[];
-	email: string;
 	blockedReturnTarget?: boolean;
 	localEvaluation?: boolean;
 }) {
@@ -820,25 +830,7 @@ export function OrganizationLauncherContent({
 	};
 
 	return (
-		<AccountFrame
-			activePath="/account/organizations"
-			email={email}
-			signOut={!localEvaluation}
-			title={localEvaluation ? "Open your local OS" : "Organizations"}
-			description={
-				localEvaluation
-					? "Your local OS data stays on this machine."
-					: "Open an organization or use its connected services."
-			}
-			actions={
-				localEvaluation ? null : (
-					<Button render={<a href="/account/onboarding?new=1" />} size="sm">
-						<Plus size={15} aria-hidden="true" />
-						New organization
-					</Button>
-				)
-			}
-		>
+		<>
 			{blockedReturnTarget ? (
 				<Alert variant="destructive">
 					<AlertTitle>That organization is not available</AlertTitle>
@@ -899,10 +891,7 @@ export function OrganizationLauncherContent({
 					</EmptyContent>
 				</Empty>
 			) : (
-				<Card
-					className="gap-0 divide-y divide-kumo-hairline overflow-hidden p-0!"
-					render={<ul onKeyDown={moveWorkspaceFocus} />}
-				>
+				<Collection aria-label="Organizations" onKeyDown={moveWorkspaceFocus}>
 					{visibleWorkspaces.map((workspace) => (
 						<li key={workspace.organizationId}>
 							<WorkspaceRow
@@ -911,13 +900,13 @@ export function OrganizationLauncherContent({
 							/>
 						</li>
 					))}
-				</Card>
+				</Collection>
 			)}
 			{localEvaluation ? (
 				<Text role="caption" tone="secondary" className="pt-1 text-center">
 					This local profile stays on your machine, separate from production.
 				</Text>
 			) : null}
-		</AccountFrame>
+		</>
 	);
 }

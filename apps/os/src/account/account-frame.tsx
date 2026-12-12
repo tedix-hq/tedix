@@ -8,14 +8,7 @@ import {
 } from "@phosphor-icons/react";
 import type { CSSProperties, ReactNode } from "react";
 import { Button } from "@/components/kumo/button";
-import {
-	Page,
-	PageActions,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-} from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
 import {
 	Sidebar,
 	SidebarContent,
@@ -137,18 +130,14 @@ export function AccountFrame({
 				<AccountMenuTrigger
 					label={ACCOUNT_PAGES.find((page) => page.path === activePath)?.label}
 				/>
-				<Page width="lg">
-					<PageHeader>
-						<PageHeading>
-							<PageTitle>{title}</PageTitle>
-							{description ? (
-								<PageDescription>{description}</PageDescription>
-							) : null}
-						</PageHeading>
-						{actions ? <PageActions>{actions}</PageActions> : null}
-					</PageHeader>
+				<PageShell
+					width="lg"
+					title={title}
+					description={description}
+					actions={actions}
+				>
 					{children}
-				</Page>
+				</PageShell>
 			</div>
 		</SidebarProvider>
 	);

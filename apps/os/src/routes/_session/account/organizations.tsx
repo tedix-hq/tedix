@@ -1,3 +1,4 @@
+import { Plus } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { resolveOsTenant } from "@/shared/os-tenant";
@@ -15,17 +16,11 @@ import {
 } from "@/account/launcher-routing";
 import { OrganizationLauncherContent } from "@/account/organization-launcher-page";
 import { useOsOnboardingState } from "@/account/use-os-onboarding-state";
-import {
-	LoadError,
-	Alert,
-	AlertDescription,
-	AlertTitle,
-} from "@/components/kumo/alert";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import { Loader } from "@/components/kumo/loader";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { myWorkspacesDirectoryQueryOptions } from "@/lib/os-query-options";
 import { IDENTITY_JOURNEY_COPY } from "@/shared/identity-journey-copy";
-import { TedixBrandLogo } from "@/shared/tedix-brand";
 import { AccountFrame } from "@/account/account-frame";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { useOsIdentity } from "@/lib/use-os-identity";
@@ -96,84 +91,77 @@ function AccountOrganizationsRoute() {
 		[localEvaluation, items, nextPath, osPlatformDomain, records],
 	);
 
+	const isOpening = directoryReady && returnTarget && returnAuthorized;
+	const isPending =
+		isLoading || (!localEvaluation && directory.isLoading) || isOpening;
+	const directoryFailed = organizations.isError || directory.isError;
+	const preparationError = items.length === 0 ? error : null;
+
 	if (
-		isLoading ||
-		(!localEvaluation && directory.isLoading) ||
-		(directoryReady && returnTarget && returnAuthorized)
+		!isPending &&
+		!directoryFailed &&
+		!preparationError &&
+		items.length === 0 &&
+		onboardingOwner
 	) {
 		return (
-			// Match the centered `.centered-state` sign-in loader: the interstitial
-			// is a full-viewport centered brand + status, not the top-anchored
-			// launcher card, so the two onboarding loaders read as one screen.
-			<main className="centered-state" aria-busy="true">
-				<TedixBrandLogo />
-				<Loader size="base" />
-				<p>Opening your Tedix OS workspace…</p>
-			</main>
+			<Navigate to="/account/onboarding" search={{ new: undefined }} replace />
 		);
 	}
-	if (organizations.isError || directory.isError) {
-		return (
-			<AccountFrame
-				activePath="/account/organizations"
-				email={identity.email}
-				signOut={!localEvaluation}
-				title="Organizations"
-			>
+
+	return (
+		<AccountFrame
+			activePath="/account/organizations"
+			email={identity.email}
+			signOut={!localEvaluation}
+			title={localEvaluation ? "Open your local OS" : "Organizations"}
+			description={
+				localEvaluation
+					? "Your local OS data stays on this machine."
+					: "Open an organization or use its connected services."
+			}
+			actions={
+				localEvaluation ? null : (
+					<Button render={<a href="/account/onboarding?new=1" />} size="sm">
+						<Plus size={15} aria-hidden="true" />
+						New organization
+					</Button>
+				)
+			}
+		>
+			{isPending ? (
+				<div
+					role="status"
+					aria-busy="true"
+					aria-label={
+						isOpening ? "Opening your organization" : "Loading organizations"
+					}
+				>
+					<ListSkeleton rowClassName="h-15 max-[460px]:h-17" />
+				</div>
+			) : directoryFailed ? (
 				<LoadError
 					title="Could not load your workspaces"
 					error={organizations.error ?? directory.error}
 					onRetry={() => {
 						refetchOnboardingState();
-						void directory.refetch();
+						if (!localEvaluation) void directory.refetch();
 					}}
 					retrying={organizations.isFetching || directory.isFetching}
 				/>
-			</AccountFrame>
-		);
-	}
-	if (items.length === 0 && error) {
-		return (
-			<AccountFrame
-				activePath="/account/organizations"
-				email={identity.email}
-				signOut={!localEvaluation}
-				title="Organizations"
-			>
-				<Alert variant="destructive">
-					<AlertTitle>Could not prepare your workspace</AlertTitle>
-					<AlertDescription>
-						<p>
-							{error instanceof Error
-								? error.message
-								: "This is usually temporary."}
-						</p>
-						<Button
-							type="button"
-							variant="secondary"
-							size="sm"
-							onClick={() => {
-								refetchOnboardingState();
-							}}
-						>
-							Try again
-						</Button>
-					</AlertDescription>
-				</Alert>
-			</AccountFrame>
-		);
-	}
-	if (items.length === 0 && onboardingOwner) {
-		return (
-			<Navigate to="/account/onboarding" search={{ new: undefined }} replace />
-		);
-	}
-	return (
-		<OrganizationLauncherContent
-			workspaces={workspaces}
-			email={identity.email}
-			blockedReturnTarget={Boolean(returnTarget && !returnAuthorized)}
-			localEvaluation={localEvaluation}
-		/>
+			) : preparationError ? (
+				<LoadError
+					title="Could not prepare your workspace"
+					error={preparationError}
+					onRetry={refetchOnboardingState}
+				/>
+			) : (
+				<OrganizationLauncherContent
+					workspaces={workspaces}
+					blockedReturnTarget={Boolean(returnTarget && !returnAuthorized)}
+					localEvaluation={localEvaluation}
+				/>
+			)}
+		</AccountFrame>
 	);
 }
