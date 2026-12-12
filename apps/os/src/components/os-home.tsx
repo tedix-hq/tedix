@@ -7,6 +7,7 @@ import {
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { ComponentType } from "react";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
@@ -17,14 +18,9 @@ import {
 	LayerCardSecondary,
 } from "@/components/kumo/layer-card";
 import { Link } from "@/components/kumo/link";
-import {
-	Page,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-} from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { NeedsYouCard } from "@/components/needs-you-card";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { useOpenCommandPalette } from "@/lib/os-command-palette-context";
@@ -121,15 +117,18 @@ function useRecentItems() {
 		.sort((a, b) => b.at.localeCompare(a.at))
 		.slice(0, RECENT_LIMIT);
 	const sources = [workspaces, preferences, chats, files];
+	const failed = sources.filter((query) => query.isError && !query.data);
 	return {
 		items,
 		pending: items.length === 0 && sources.some((query) => query.isPending),
-		failed: sources.every((query) => query.isError),
+		failed: failed.length > 0,
+		retrying: failed.some((query) => query.isFetching),
+		retry: () => Promise.all(failed.map((query) => query.refetch())),
 	};
 }
 
 function RecentCard() {
-	const { items, pending, failed } = useRecentItems();
+	const { items, pending, failed, retrying, retry } = useRecentItems();
 	return (
 		<LayerCard>
 			<LayerCardSecondary className="flex min-w-0 items-center justify-between gap-2">
@@ -139,21 +138,32 @@ function RecentCard() {
 				<Link href="/workspaces">All workspaces</Link>
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
-				{pending ? (
-					<Text as="p" className="m-0 px-4 py-3" role="label" tone="secondary">
-						Loading recent work…
-					</Text>
-				) : failed ? (
-					<Text as="p" className="m-0 px-4 py-3" role="label" tone="error">
-						Recent work could not be loaded.
-					</Text>
-				) : items.length === 0 ? (
-					<Empty
-						appearance="inline"
-						className="px-4! py-4!"
-						title="Nothing yet"
-						description="Workspaces you open, chats you join and files you change show up here."
+				{failed ? (
+					<LoadError
+						className="m-3"
+						title="Couldn't load all recent activity"
+						onRetry={retry}
+						retrying={retrying}
 					/>
+				) : null}
+				{pending ? (
+					<div
+						aria-busy="true"
+						aria-label="Loading recent activity"
+						className="px-4 py-3"
+						role="status"
+					>
+						<ListSkeleton />
+					</div>
+				) : items.length === 0 ? (
+					!failed && (
+						<Empty
+							appearance="inline"
+							className="px-4! py-4!"
+							title="No recent activity"
+							description="Open a workspace to see it here."
+						/>
+					)
 				) : (
 					<ul
 						aria-label="Recent"
@@ -204,6 +214,7 @@ function RecentCard() {
 
 function InboxSummary() {
 	const unread = useUnreadTotal();
+	if (unread === 0) return null;
 	return (
 		<LayerCard>
 			<LayerCardPrimary className="p-0">
@@ -216,38 +227,27 @@ function InboxSummary() {
 					<span className="min-w-0 flex-1 text-kumo-default type-tedix-control">
 						Inbox
 					</span>
-					{unread > 0 ? (
-						<Badge variant="info" className="tabular-nums">
-							{unread > 99 ? "99+" : unread} unread
-						</Badge>
-					) : (
-						<Text as="span" role="label" tone="secondary">
-							All caught up
-						</Text>
-					)}
+					<Badge variant="info" className="tabular-nums">
+						{unread > 99 ? "99+" : unread} unread
+					</Badge>
 				</Link>
 			</LayerCardPrimary>
 		</LayerCard>
 	);
 }
 
-function HomeSearch() {
-	const openPalette = useOpenCommandPalette();
-	if (!openPalette) return null;
+function HomeSearch({ openPalette }: { openPalette: () => void }) {
 	const apple =
 		typeof navigator !== "undefined" &&
 		/Mac|iPhone|iPad/.test(navigator.userAgent);
 	return (
 		<Button
 			aria-keyshortcuts="Meta+K Control+K"
-			className="!h-11 w-full justify-start gap-3 bg-kumo-base px-4 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
 			onClick={openPalette}
 			variant="outline"
 		>
 			<MagnifyingGlass aria-hidden size={18} />
-			<span className="min-w-0 flex-1 truncate text-start">
-				Search workspaces, files, chats, people and pages
-			</span>
+			Search
 			<Kbd className="max-sm:hidden">{apple ? "⌘K" : "Ctrl+K"}</Kbd>
 		</Button>
 	);
@@ -257,29 +257,22 @@ function HomeSearch() {
 export function OsHome() {
 	const identity = useOsIdentity();
 	const firstName = identity.name.trim().split(/\s+/)[0];
+	const salutation = greeting(new Date());
+	const openPalette = useOpenCommandPalette();
 	return (
-		<Page width="lg">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>
-						{firstName
-							? `${greeting(new Date())}, ${firstName}`
-							: greeting(new Date())}
-					</PageTitle>
-					<PageDescription>
-						Find anything, pick up where you left off, and answer what is
-						waiting on you.
-					</PageDescription>
-				</PageHeading>
-			</PageHeader>
-			<HomeSearch />
+		<PageShell
+			width="lg"
+			title={firstName ? `${salutation}, ${firstName}` : salutation}
+			description="See what needs you and pick up where you left off."
+			actions={openPalette ? <HomeSearch openPalette={openPalette} /> : null}
+		>
 			<div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-				<RecentCard />
+				<NeedsYouCard limit={5} />
 				<div className="grid min-w-0 gap-4">
-					<NeedsYouCard limit={5} />
+					<RecentCard />
 					<InboxSummary />
 				</div>
 			</div>
-		</Page>
+		</PageShell>
 	);
 }
