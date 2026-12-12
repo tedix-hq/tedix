@@ -5,16 +5,20 @@ import {
 import { collectComputerExecutionWake } from "./computer-execution-wake";
 import assert from "node:assert/strict";
 import { reconcileWorkstation } from "./workstation";
+import { ComputerEnvironmentController } from "./computer-environment";
 import {
-	ComputerEnvironmentController,
 	computerEffectKey,
+	type ExecRoundTrip,
+} from "./computer-environment-receipts";
+import {
 	reconcileComputerEffect,
-	createComputerEnvironmentTools,
-	computerEnvironmentWorkspace,
 	computerRepositoryReader,
 	computerScratchState,
-	type ExecRoundTrip,
-} from "./computer-environment";
+} from "./computer-repository-readers";
+import {
+	createComputerEnvironmentTools,
+	computerEnvironmentWorkspace,
+} from "./computer-environment-tools";
 import { asSchema, tool } from "ai";
 import { z } from "zod";
 const values = new Map<string, unknown>();

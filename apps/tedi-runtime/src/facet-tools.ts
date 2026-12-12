@@ -6,10 +6,8 @@ import {
 	originalAcquisitionAuthority,
 	reconcileComputerAcquisition,
 } from "./computer-acquisition";
-import {
-	computerEffectKey,
-	reconcileComputerEffect,
-} from "./computer-environment";
+import { computerEffectKey } from "./computer-environment-receipts";
+import { reconcileComputerEffect } from "./computer-repository-readers";
 import { facetToolResultIndicatesFailure } from "./cron-turn-outcome";
 import { withDelegatedWorkLease } from "./delegated-work-lease";
 import {

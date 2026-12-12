@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import {
-	computerRepositoryGitReader,
-	type ComputerEnvironmentController,
-} from "./computer-environment";
+import { computerRepositoryGitReader } from "./computer-repository-readers";
+import { type ComputerEnvironmentController } from "./computer-environment";
 
 let scratchReads = 0;
 const scratch = async () => {

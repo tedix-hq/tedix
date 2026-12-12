@@ -15,8 +15,8 @@ import { originalAcquisitionAuthority } from "./computer-acquisition";
 import {
 	type ComputerEnvironment,
 	ComputerEnvironmentController,
-	createComputerEnvironmentTools,
 } from "./computer-environment";
+import { createComputerEnvironmentTools } from "./computer-environment-tools";
 import {
 	canDispatchComputerExecutionWake,
 	collectComputerExecutionWake,

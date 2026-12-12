@@ -17,10 +17,8 @@ import {
 	OPERATOR_COMPUTER_SCOPE,
 } from "../../src/computer-workspace-scope";
 import type { TediComputerWorkspaceDO } from "../../src/computer-workspace-do";
-import {
-	ComputerEnvironmentController,
-	createComputerEnvironmentTools,
-} from "../../src/computer-environment";
+import { ComputerEnvironmentController } from "../../src/computer-environment";
+import { createComputerEnvironmentTools } from "../../src/computer-environment-tools";
 import { captureWorkstationTurnContext } from "../../src/workstation-turn-context";
 import {
 	computerExecutionProvenance,

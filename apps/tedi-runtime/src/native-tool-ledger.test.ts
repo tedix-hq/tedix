@@ -4,10 +4,8 @@ import { tool } from "ai";
 import { redactValue } from "@tedix/context-core/trace-safety";
 import { computerExecutionModelOutput } from "./computer-execution-model-output";
 import { z } from "zod";
-import {
-	ComputerEnvironmentController,
-	createComputerEnvironmentTools,
-} from "./computer-environment";
+import { ComputerEnvironmentController } from "./computer-environment";
+import { createComputerEnvironmentTools } from "./computer-environment-tools";
 import {
 	NativeToolHookCalls,
 	NativeToolLedger,

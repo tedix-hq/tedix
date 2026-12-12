@@ -2,7 +2,7 @@ import { type ProxyToolOutput } from "@cloudflare/codemode";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { hashCode } from "./cm-execution-store";
 import { type ComputerCodeBinding } from "./computer-codemode-routing";
-import { computerEnvironmentWorkspace } from "./computer-environment";
+import { computerEnvironmentWorkspace } from "./computer-environment-tools";
 import { type ComputerWorkspaceScope } from "./computer-workspace-scope";
 import type { AgentTediDO } from "./do";
 import { createTediDurableCodemode } from "./durable-codemode";

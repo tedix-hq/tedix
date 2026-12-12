@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import { tool } from "ai";
 import { z } from "zod";
-import {
-	ComputerEnvironmentController,
-	createComputerEnvironmentTools,
-} from "./computer-environment";
+import { ComputerEnvironmentController } from "./computer-environment";
+import { createComputerEnvironmentTools } from "./computer-environment-tools";
 import { invalidateReadEvidence, readEvidenceKey } from "./read-evidence";
 
 const values = new Map<string, unknown>();

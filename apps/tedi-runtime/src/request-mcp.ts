@@ -20,7 +20,7 @@ import {
 	computerRepositoryReader,
 	computerRepositoryGitReader,
 	computerScratchState,
-} from "./computer-environment";
+} from "./computer-repository-readers";
 import { computerMcpContext } from "./computer-mcp-context";
 import { OPERATOR_COMPUTER_SCOPE } from "./computer-workspace-scope";
 import {

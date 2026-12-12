@@ -241,9 +241,11 @@ import { ComputerCodeRouting } from "./computer-codemode-routing";
 import {
 	type ComputerEnvironment,
 	ComputerEnvironmentController,
+} from "./computer-environment";
+import {
 	computerRepositoryReader,
 	computerRepositoryGitReader,
-} from "./computer-environment";
+} from "./computer-repository-readers";
 import { type ComputerExecutionWakeRecord } from "./computer-execution-wake";
 import { createComputerRepoTools } from "./computer-repo-tools";
 import {

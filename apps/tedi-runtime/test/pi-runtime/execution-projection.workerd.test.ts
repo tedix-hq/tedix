@@ -6,10 +6,8 @@ import { expect, it } from "vite-plus/test";
 import { convertToModelMessages, dynamicTool, jsonSchema } from "ai";
 import { computerExecutionModelOutput } from "../../src/computer-execution-model-output";
 import { describeFacetTools } from "../../src/facet-tool-descriptors";
-import {
-	ComputerEnvironmentController,
-	createComputerEnvironmentTools,
-} from "../../src/computer-environment";
+import { ComputerEnvironmentController } from "../../src/computer-environment";
+import { createComputerEnvironmentTools } from "../../src/computer-environment-tools";
 
 it.each(["exec", "read_execution", "cancel_execution"])(
 	"projects %s through persisted facet descriptors without changing retained results",
