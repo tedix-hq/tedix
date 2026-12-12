@@ -100,12 +100,8 @@ import {
 	resolveProviderSummaries,
 } from "@/lib/runner-policy-providers-read";
 import { isRevisionConflict } from "@/lib/use-os-preferences";
-import {
-	ProviderDetails,
-	ProviderRow,
-	TedixCreditsRow,
-	type DetailsTab,
-} from "./coding-models-provider-row";
+import { ProviderRow, TedixCreditsRow } from "./coding-models-provider-row";
+import { ProviderDetails, type DetailsTab } from "./coding-models-details";
 import { type ProviderActions } from "./coding-models-actions";
 import { AddProviderDialog, AddProviderMenu } from "./coding-models-setup";
 import { providerStatus } from "./coding-models-status";
