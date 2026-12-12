@@ -1,4 +1,4 @@
-import { type ToolConfig } from "@tedix/api-contract/schemas/tools";
+import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { isCodeModeAvailable } from "@tedix/mcp-shared/codemode";
 import { withModelAuthoredCodeIsolation } from "@tedix/tedi-codemode-core/model-authored-code-loader";
 import { admitCodeModeRun } from "./code-run-admission";

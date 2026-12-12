@@ -22,7 +22,7 @@
  */
 import { toolGatewayTargetBlockReason } from "@tedix/api-contract/schemas/tool-gateway";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { contentFreeMcpException, createMcpLogger } from "../log";
 import { callApiRpc } from "../lib/rpc";
 import { credentialDelegationHeaders } from "./handler-connection-credentials";

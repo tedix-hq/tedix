@@ -9,9 +9,9 @@ import {
 	CatalogueDescribeInputJsonSchema,
 	CatalogueSearchInputJsonSchema,
 	type CatalogueTransportConfig,
-	TEDIX_TOOL_POLICY_META_KEY,
 	ToolInputJsonSchemaSchema,
 } from "@tedix/api-contract/schemas/tools";
+import { TEDIX_TOOL_POLICY_META_KEY } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import type { AppTool } from "./server-context";
 
 /**

@@ -3,7 +3,7 @@ import type {
 	OpenApiImportInput,
 	OpenApiImportResult,
 } from "@tedix/api-contract/schemas/catalog";
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { DbClient } from "@tedix/db/client";
 import {
 	type PortableWebMcpReconciliation,

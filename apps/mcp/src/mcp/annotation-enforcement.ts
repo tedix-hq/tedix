@@ -1,6 +1,6 @@
 import { gateDecisionMetadata } from "./gate-decision";
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import type { ToolAnnotations } from "@tedix/api-contract/schemas/tools";
+import type { ToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import {
 	checkAnnotationAssertion,
 	type ExpectedAnnotations,

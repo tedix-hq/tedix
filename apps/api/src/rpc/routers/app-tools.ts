@@ -9,10 +9,8 @@
 import { autoFixSpec, isNonEmptySpec, validateSpec } from "@json-render/core";
 import { implement } from "@orpc/server";
 import { appToolsContract } from "@tedix/api-contract/contracts/app-tools";
-import {
-	deriveToolWriteCapability,
-	parseAdapterScopeStrict,
-} from "@tedix/api-contract/schemas/tools";
+import { deriveToolWriteCapability } from "@tedix/api-contract/schemas/tool-policy-metadata";
+import { parseAdapterScopeStrict } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "@tedix/db/client";
 import type { ToolReviewSnapshot } from "@tedix/db/schema/tools";

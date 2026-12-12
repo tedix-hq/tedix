@@ -8,7 +8,7 @@ import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import {
 	parseAdapterScope,
 	type ResultStrategy,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-adapter-config";
 import * as z from "zod";
 import {
 	textToolRequestBinding,

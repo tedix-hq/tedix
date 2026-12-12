@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { deriveToolWriteCapability } from "@tedix/api-contract/schemas/tools";
+import { deriveToolWriteCapability } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { apps } from "../../schema/apps";

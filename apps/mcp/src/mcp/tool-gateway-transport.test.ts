@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { ToolExecutionContext } from "./handler";
 import type { ToolGatewayRouteState } from "./tool-gateway";
 type UpstreamReply =

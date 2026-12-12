@@ -3,7 +3,7 @@ import type { McpServer } from "@tedix/mcp-shared/server";
 import {
 	deriveToolWriteCapability,
 	type ToolAnnotations,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { toolClassDeclarationGap } from "@tedix/api-contract/utils/tool-declared-class";
 import { registerStarterTools } from "./tools-starter";
 import type { SiteBuilderToolContext } from "./tools-shared";

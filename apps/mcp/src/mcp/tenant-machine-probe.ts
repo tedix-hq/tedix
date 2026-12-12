@@ -1,5 +1,5 @@
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { resolveFreshExternalAgentAihAuthority } from "../aih-m2m-scope-context";
 import { getApiClient } from "../lib/api-client";

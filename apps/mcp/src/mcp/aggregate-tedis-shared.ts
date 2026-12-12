@@ -1,9 +1,7 @@
 // Shared aggregate-tedi tool-spec machinery: the AggregateTediEntry input,
 // the TediToolSpec shape, annotation tiers, and cross-domain schema helpers.
-import type {
-	ToolAnnotations,
-	ToolInputJsonSchema,
-} from "@tedix/api-contract/schemas/tools";
+import type { ToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
+import type { ToolInputJsonSchema } from "@tedix/api-contract/schemas/tools";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 
 export interface AggregateTediEntry {

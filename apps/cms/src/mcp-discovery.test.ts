@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
-import { deriveToolWriteCapability } from "@tedix/api-contract/schemas/tools";
+import { deriveToolWriteCapability } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { toolClassDeclarationGap } from "@tedix/api-contract/utils/tool-declared-class";
 
 import { createMcpServer } from "@tedix/mcp-shared/server";

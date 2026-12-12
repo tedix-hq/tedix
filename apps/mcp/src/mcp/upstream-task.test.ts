@@ -14,7 +14,7 @@ vi.mock("./generic-task-store", async (importOriginal) => {
 	};
 });
 
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import type { McpTaskState } from "@tedix/mcp-shared/tasks";
 import { mountMcp } from "@tedix/mcp-shared/transport";

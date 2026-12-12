@@ -76,7 +76,7 @@ import {
 import {
 	parseAdapterScope,
 	type ResultStrategy,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-adapter-config";
 import { callToolResultText } from "./governance";
 import { isApprovedReplayCall } from "./owner-tool-approval";
 import { withDestructiveApprovalSchema } from "./destructive-approval";

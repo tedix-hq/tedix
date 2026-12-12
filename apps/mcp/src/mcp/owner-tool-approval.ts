@@ -12,7 +12,7 @@ import {
 import {
 	parseToolPolicyMetadata,
 	type ToolAnnotations,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { connectedProviderId } from "@tedix/mcp-shared/auth/tool-scopes";
 import { hashValue } from "@tedix/agent-governance/hash";
 import { isRecord } from "@tedix/api-contract/utils/is-record";

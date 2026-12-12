@@ -20,7 +20,7 @@
 import {
 	deriveToolWriteCapability,
 	type ToolAnnotations,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { apps as schemaApps } from "../../schema/apps";

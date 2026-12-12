@@ -4,7 +4,7 @@ import {
 	parseToolPolicyMetadata,
 	type ToolBlastRadius,
 	type ToolOperationalRiskTier,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { declaredToolClass } from "@tedix/api-contract/utils/tool-declared-class";
 import { serializeException } from "@tedix/worker-kit/logger";
 import { createMcpLogger } from "../log";

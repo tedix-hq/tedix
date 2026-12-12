@@ -6,7 +6,7 @@
 import * as z from "zod";
 import { JsonValueSchema } from "./common";
 import { UpstreamHealthSchema } from "./upstream-health";
-import { TOOL_OPERATIONAL_RISK_TIER_VALUES } from "./tools";
+import { TOOL_OPERATIONAL_RISK_TIER_VALUES } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { OS_OUTPUT_CONTENT_MAX_BYTES } from "../utils/os-output-limits";
 
 /** Identity of the vault selection, never the credential or its secret.

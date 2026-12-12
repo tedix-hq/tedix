@@ -1,4 +1,4 @@
-import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tools";
+import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import {
 	resolveContractEndpoint,
 	type ResolvedContractEndpoint,

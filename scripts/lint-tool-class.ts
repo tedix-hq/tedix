@@ -24,7 +24,7 @@ import {
 	ToolPolicyMetadataSchema,
 	withDerivedToolOperationalRiskPolicy,
 	type ToolAnnotations,
-} from "../packages/api-contract/src/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 import criticalActions from "../packages/api-contract/src/assets/critical-actions.v1.json";
 import { toolClassDeclarationGap } from "../packages/api-contract/src/utils/tool-declared-class";
 

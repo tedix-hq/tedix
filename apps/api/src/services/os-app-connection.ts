@@ -3,9 +3,9 @@ import { z } from "zod";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import {
 	PersonalResourceToolBindingSchema,
-	resolveToolAnnotations,
 	type ToolConfig,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-adapter-config";
+import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import type { WorkspaceConnectionActor } from "@tedix/api-contract/schemas/workspace-connection-read";
 import type { WorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import { coreQueryDb } from "@tedix/db/core-store/scope";

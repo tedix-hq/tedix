@@ -1,9 +1,7 @@
 import { runtimeApprovalDelegate } from "../../services/delegated-runtime-approval";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
-import {
-	resolveToolAnnotations,
-	type ToolConfig,
-} from "@tedix/api-contract/schemas/tools";
+import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
+import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { SensitiveDataEgressApprovalSchema } from "@tedix/api-contract/schemas/sensitive-data-latch";
 import {
 	createApprovalRequestWithAudit,

@@ -9,22 +9,24 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
 	ToolAnnotations,
+	ToolInvocationStatus,
+	ToolWriteCapability,
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
+import type {
 	ToolExecutionTaskSupport,
 	ToolIcon,
 	ToolInputJsonSchema,
-	ToolInvocationStatus,
 	ToolJsonSchema,
 	ToolSchemaDialect,
 	ToolSchemaSource,
-	ToolWriteCapability,
 } from "@tedix/api-contract/schemas/tools";
 
 import {
 	TOOL_EXECUTION_TASK_SUPPORT_VALUES,
 	TOOL_SCHEMA_DIALECT_VALUES,
 	TOOL_SCHEMA_SOURCE_VALUES,
-	TOOL_WRITE_CAPABILITY_VALUES,
 } from "@tedix/api-contract/schemas/tools";
+import { TOOL_WRITE_CAPABILITY_VALUES } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { sql } from "drizzle-orm";
 import {
 	index,
@@ -316,6 +318,8 @@ export type NewAppTool = typeof appTools.$inferInsert;
 export type {
 	AdapterScope,
 	ResultStrategy,
+} from "@tedix/api-contract/schemas/tool-adapter-config";
+export type {
 	ToolInputJsonSchema,
 	ToolJsonSchema,
 } from "@tedix/api-contract/schemas/tools";
@@ -328,4 +332,4 @@ export type {
 export {
 	parseAdapterScope,
 	serializeAdapterScope,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-adapter-config";

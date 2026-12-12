@@ -1,5 +1,5 @@
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { ToolExecutionContext } from "./handler";
 import { readToolConfigExtension } from "./tool-config-extensions";
 import { collectReturnedOpaqueValues } from "./utils/secret-egress-scan";

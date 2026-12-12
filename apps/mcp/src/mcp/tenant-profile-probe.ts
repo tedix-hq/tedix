@@ -1,4 +1,4 @@
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getApiClient } from "../lib/api-client";
 import { fetchConnectionToken } from "./handler-connection-credentials";

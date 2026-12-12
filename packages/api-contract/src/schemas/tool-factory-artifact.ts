@@ -1,9 +1,6 @@
 import * as z from "zod";
-import {
-	ToolInputJsonSchemaSchema,
-	ToolJsonSchemaSchema,
-	ToolWriteCapabilitySchema,
-} from "./tools";
+import { ToolInputJsonSchemaSchema, ToolJsonSchemaSchema } from "./tools";
+import { ToolWriteCapabilitySchema } from "@tedix/api-contract/schemas/tool-policy-metadata";
 
 const Sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
 const ArtifactVersionSchema = z.string().regex(/^[1-9]\d*\.\d+\.\d+$/);

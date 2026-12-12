@@ -6,7 +6,7 @@ import {
 	TOOL_BLAST_RADIUS_VALUES,
 	TOOL_OPERATIONAL_RISK_TIER_VALUES,
 	ToolPolicyMetadataSchema,
-} from "./tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 
 export const TenantToolPolicyPredicateSchema = JsonValueSchema.refine(
 	isTenantPolicyPredicate,

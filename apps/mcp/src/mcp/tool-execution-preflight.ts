@@ -1,9 +1,7 @@
 import { tracing } from "@tedix/worker-kit/tracing";
 import { runWithTelemetrySpan } from "@tedix/worker-kit/telemetry";
-import {
-	resolveToolAnnotations,
-	type ToolConfig,
-} from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import type { ToolExecutionContext } from "./handler";
 import { checkSecretEgress } from "./handler-egress";
 import { parseConnectedCollectionRead } from "@tedix/mcp-shared/read-observation-receipt";

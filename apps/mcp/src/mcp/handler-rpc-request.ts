@@ -1,5 +1,5 @@
 import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { delegatedMachineScopes } from "@tedix/mcp-shared/auth/scopes";
 import { createMcpLogger } from "../log";
 import type { RpcToolResult, ToolExecutionContext } from "./handler";

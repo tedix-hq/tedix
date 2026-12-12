@@ -22,15 +22,17 @@ import {
 	TOOL_EXECUTION_TASK_SUPPORT_VALUES,
 	TOOL_SCHEMA_DIALECT_VALUES,
 	TOOL_SCHEMA_SOURCE_VALUES,
-	ToolActionTypeSchema,
-	ToolAnnotationsSchema,
 	ToolIconSchema,
 	ToolInputJsonSchemaSchema,
-	ToolInvocationStatusSchema,
 	ToolJsonSchemaSchema,
+} from "../schemas/tools";
+import {
+	ToolActionTypeSchema,
+	ToolAnnotationsSchema,
+	ToolInvocationStatusSchema,
 	ToolMetaSchema,
 	ToolWriteCapabilitySchema,
-} from "../schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 
 // =============================================================================
 // PARAMETER SCHEMAS

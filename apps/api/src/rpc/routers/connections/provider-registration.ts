@@ -11,7 +11,7 @@ import {
 	type ConnectionProviderDcrExceptionRecord,
 } from "@tedix/api-contract/schemas/connections";
 import type { ConnectionToolCapability } from "@tedix/api-contract/schemas/connections";
-import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tools";
+import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { DESCOPE_DEFAULT_BASE_URL } from "@tedix/auth/types";
 import {
 	listAppReferenceMetadataByOrganization,

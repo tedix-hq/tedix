@@ -18,7 +18,7 @@ import {
 	isConfiguredCatalogTool,
 	nativeCatalogToolMeta,
 } from "./mcp/registration/bootstrap";
-import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tools";
+import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { isDelegatedWorkTool } from "@tedix/auth/delegated-mcp-token";
 import { CODE_MODE_TOOL_ANNOTATIONS } from "@tedix/mcp-shared/codemode";
 import {

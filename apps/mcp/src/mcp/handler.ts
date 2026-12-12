@@ -25,8 +25,8 @@ import {
 	CatalogueSearchInputSchema,
 	CatalogueDescribeInputSchema,
 	type CatalogueTransportCallback,
-	type ToolConfig,
 } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import {
 	type ConnectionRecovery,
 	readConnectionRecovery,

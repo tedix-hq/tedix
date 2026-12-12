@@ -93,9 +93,9 @@ import { isWorkspaceSkillResource } from "@tedix/api-contract/schemas/os-workspa
 import { findWorkspaceConnectionTool } from "@tedix/db/queries/tools";
 import {
 	PersonalResourceToolBindingSchema,
-	resolveToolAnnotations,
 	type ToolConfig,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-adapter-config";
+import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";

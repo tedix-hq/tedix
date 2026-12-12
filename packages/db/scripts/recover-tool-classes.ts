@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tools";
+import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { toolClassDeclarationGap } from "@tedix/api-contract/utils/tool-declared-class";
 
 const Row = z.object({

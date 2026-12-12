@@ -1,7 +1,7 @@
 import {
 	PersonalResourceToolBindingSchema,
 	type PersonalResourceToolBinding,
-} from "../schemas/tools";
+} from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-collaboration";
 import {
 	PERSONAL_ORGANISE_OPERATION,

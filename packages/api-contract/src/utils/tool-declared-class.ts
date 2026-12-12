@@ -5,7 +5,7 @@ import {
 	TOOL_OPERATIONAL_RISK_TIER_VALUES,
 	ToolWriteCapabilitySchema,
 	type ToolWriteCapability,
-} from "../schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 
 /**
  * The actions that never run on a standing approval, an organization policy

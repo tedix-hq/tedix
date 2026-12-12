@@ -338,7 +338,7 @@ it("keeps interleaved factory-built caller catalogs isolated on the shared handl
 			env: context.env,
 			catalogTransport: context.catalogTransport,
 		} as import("./handler").ToolExecutionContext<
-			import("@tedix/api-contract/schemas/tools").ToolConfig
+			import("@tedix/api-contract/schemas/tool-adapter-config").ToolConfig
 		>);
 	const [a, b, again] = await Promise.all([
 		call(alpha),
@@ -358,7 +358,7 @@ it("keeps interleaved factory-built caller catalogs isolated on the shared handl
 			env: context.env,
 			catalogTransport: context.catalogTransport,
 		} as import("./handler").ToolExecutionContext<
-			import("@tedix/api-contract/schemas/tools").ToolConfig
+			import("@tedix/api-contract/schemas/tool-adapter-config").ToolConfig
 		>);
 	const alphaPending = rankedCall(alpha);
 	try {

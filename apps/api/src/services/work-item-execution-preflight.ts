@@ -1,4 +1,4 @@
-import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tools";
+import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import type { WorkItemExecutionPreflight } from "@tedix/api-contract/schemas/work-items";
 import { WorkItemCapabilityBundleSchema } from "@tedix/api-contract/schemas/work-items";
 import { resolveExecutionRequirement } from "@tedix/api-contract/utils/execution-requirement";

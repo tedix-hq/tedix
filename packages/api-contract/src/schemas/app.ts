@@ -21,15 +21,17 @@ import {
 	TOOL_EXECUTION_TASK_SUPPORT_VALUES,
 	TOOL_SCHEMA_DIALECT_VALUES,
 	TOOL_SCHEMA_SOURCE_VALUES,
+	ToolIconSchema,
+	ToolInputJsonSchemaSchema,
+	ToolJsonSchemaSchema,
+} from "./tools";
+import {
 	TOOL_WRITE_CAPABILITY_VALUES,
 	ToolActionTypeSchema,
 	ToolAnnotationsSchema,
-	ToolIconSchema,
-	ToolInputJsonSchemaSchema,
 	ToolInvocationStatusSchema,
-	ToolJsonSchemaSchema,
 	ToolMetaSchema,
-} from "./tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 
 // =============================================================================
 // ENUMS

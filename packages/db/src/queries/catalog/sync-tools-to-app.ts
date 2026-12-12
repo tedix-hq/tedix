@@ -10,15 +10,15 @@ import {
 import type { ConnectionCredentialProfile } from "@tedix/api-contract/schemas/connection-provider-templates";
 import type {
 	ToolAnnotations,
-	ToolConfig,
 	ToolWriteCapability,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import {
 	deriveToolWriteCapability,
 	TEDIX_TOOL_POLICY_META_KEY,
 	ToolPolicyMetadataSchema,
 	withoutToolClassDeclaration,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import {

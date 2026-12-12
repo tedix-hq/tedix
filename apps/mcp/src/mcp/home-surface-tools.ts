@@ -13,8 +13,8 @@ import {
 	HookTurnContextInputSchema,
 	HookWorkBoundaryInputSchema,
 } from "@tedix/api-contract/schemas/hook-context";
+import type { ToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import type {
-	ToolAnnotations,
 	NativeProjectionTransportConfig,
 	ToolInputJsonSchema,
 } from "@tedix/api-contract/schemas/tools";

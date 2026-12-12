@@ -30,7 +30,7 @@ import {
 	type ToolBlastRadius,
 	type ToolOperationalRiskTier,
 	type ToolWriteCapability,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";

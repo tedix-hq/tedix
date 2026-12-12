@@ -22,10 +22,10 @@ import type { ToolGatewayRouteState } from "./tool-gateway";
 import { contentFreeMcpException, createMcpLogger } from "../log";
 import {
 	parseAdapterScope,
-	resolveToolAnnotations,
 	type ResultStrategy,
 	type ToolConfig,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-adapter-config";
+import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { buildCompletionEvidence } from "@tedix/api-contract/schemas/execution-evidence";
 import {
 	verifyAction,

@@ -12,7 +12,7 @@ import {
 	type AdapterScope,
 	type ResultStrategy,
 	type ToolConfig,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-adapter-config";
 import { type ToolExecutionContext } from "./handler";
 import { redactPersonalDataValue } from "@tedix/mcp-shared/personal-data-redact";
 import { personalDataRedactionEnabled } from "./personal-data-redaction";

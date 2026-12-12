@@ -1,10 +1,10 @@
 import { declaredToolClass } from "@tedix/api-contract/utils/tool-declared-class";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type {
-	ToolConfig,
 	ToolInputJsonSchema,
 	ToolJsonSchema,
 } from "@tedix/api-contract/schemas/tools";
-import { deriveToolWriteCapability } from "@tedix/api-contract/schemas/tools";
+import { deriveToolWriteCapability } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import type { DbClient } from "@tedix/db/client";
 import { getAppById, updateApp } from "@tedix/db/queries/app-records";
 import {

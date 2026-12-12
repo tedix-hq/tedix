@@ -20,7 +20,7 @@
  */
 
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connections";
 import {
 	DOCS_TOOL_SCOPES,

@@ -1,4 +1,4 @@
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 
 export function readToolConfigExtension(
 	config: ToolConfig,

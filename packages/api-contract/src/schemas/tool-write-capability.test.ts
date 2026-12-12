@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { resolveToolAnnotations } from "./tools";
+import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 
 it("bounded operational metadata cannot clear an explicit destructive hint", () => {
 	expect(

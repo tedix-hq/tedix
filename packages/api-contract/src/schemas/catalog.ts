@@ -13,11 +13,11 @@ import { OpenApiWidgetDefaultsSchema } from "./openapi-sync";
 import {
 	TOOL_EXECUTION_TASK_SUPPORT_VALUES,
 	TOOL_SCHEMA_SOURCE_VALUES,
-	ToolAnnotationsSchema,
 	ToolIconSchema,
 	ToolInputJsonSchemaSchema,
 	ToolJsonSchemaSchema,
 } from "./tools";
+import { ToolAnnotationsSchema } from "@tedix/api-contract/schemas/tool-policy-metadata";
 
 // ============================================================
 // Enums (re-exported from app-catalog for consistency)

@@ -9,7 +9,7 @@ import { createPersonalAgentSessionVerifier } from "@tedix/auth/personal-agent-s
 import { checkSignedOutPersonalAgentSession } from "./personal-agent-session";
 import { extractCallerIdentity } from "./mcp/server-factory";
 import { ToolHandler, type ToolExecutionContext } from "./mcp/handler";
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 
 afterEach(() => vi.unstubAllGlobals());
 

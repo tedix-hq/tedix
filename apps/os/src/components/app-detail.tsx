@@ -10,7 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink, useParams } from "@tanstack/react-router";
 import type { App, AppTool } from "@tedix/api-contract/schemas/app";
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connections";
-import type { ToolAnnotations } from "@tedix/api-contract/schemas/tools";
+import type { ToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import type { ReactNode } from "react";
 import { Component, useMemo, useState } from "react";
 import { AppGatewayMembership } from "@/components/app-gateway-membership";

@@ -69,7 +69,7 @@ vi.mock("./mcp/server-factory", async (importOriginal) => {
 import { aggregateAndPrefixTools } from "./aggregate-surface";
 import { executeMcpTransport } from "./mcp/handler-mcp-transport";
 import type { ToolExecutionContext } from "./mcp/handler";
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import {
 	aggregateSurfaceCache,
 	aggregateSurfaceInFlight,

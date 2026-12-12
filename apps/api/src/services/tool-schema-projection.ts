@@ -14,7 +14,7 @@ import {
 	TEDIX_TOOL_POLICY_META_KEY,
 	withDerivedToolOperationalRiskPolicy,
 	operatorKindToAnnotations,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 import {
 	listContractEndpoints,
 	type ResolvedContractEndpoint,
@@ -279,7 +279,7 @@ export function annotationsForEndpoint(
 		};
 	if (kind) {
 		// Single source of truth — see operatorKindToAnnotations in
-		// packages/api-contract/src/schemas/tools.ts. Same mapping is used by
+		// packages/api-contract/src/schemas/tool-policy-metadata.ts. Same mapping is used by
 		// the retired one-off operator-annotation backfill.
 		return {
 			...operatorKindToAnnotations(kind),

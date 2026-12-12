@@ -1,5 +1,5 @@
 import { describe, expect, it, afterEach, vi } from "vite-plus/test";
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { googleProviderFailure } from "./google-provider-error";
 import {
 	callUpstreamMcpTool,

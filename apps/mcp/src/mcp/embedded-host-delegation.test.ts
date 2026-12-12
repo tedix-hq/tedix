@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vite-plus/test";
 import { callApiRpc } from "../lib/rpc";
 import { resolveEmbeddedHostDelegation } from "./embedded-host-delegation";
 import type { ToolExecutionContext } from "./handler";
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 vi.mock("../lib/rpc", () => ({ callApiRpc: vi.fn() }));
 const config = {
 	baseUrl: "https://provider.example/api",

@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import type { McpServer } from "@tedix/mcp-shared/server";
-import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tools";
+import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { registerCmsProxyTools } from "./cms-proxy-tools";
 it("declares Tedix risk policy on the native section write tools", () => {
 	const meta = new Map<string, unknown>();

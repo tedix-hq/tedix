@@ -16,7 +16,7 @@
 import {
 	parseAdapterScope,
 	type ToolConfig,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-adapter-config";
 import { createToolHandler, type ToolExecutionContext } from "./mcp/handler";
 import {
 	type CachedAppData,

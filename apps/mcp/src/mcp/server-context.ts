@@ -20,15 +20,17 @@ import type {
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
 	CatalogueTransportCallback,
-	ToolAnnotations,
 	ToolIcon,
 	ToolInputJsonSchema,
-	ToolInvocationStatus,
 	ToolJsonSchema,
 	ToolSchemaDialect,
 	ToolSchemaSource,
-	ToolWriteCapability,
 } from "@tedix/api-contract/schemas/tools";
+import type {
+	ToolAnnotations,
+	ToolInvocationStatus,
+	ToolWriteCapability,
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 import type { PersonalAgentVisitor } from "@tedix/api-contract/schemas/personal-agent-session";
 import type { ApiClient } from "../lib/api-client";
 import type { AggregateTediEntry } from "./aggregate-tedis-shared";

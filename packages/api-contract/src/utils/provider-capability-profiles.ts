@@ -1,5 +1,5 @@
 import * as z from "zod";
-import type { PersonalResourceToolBinding } from "../schemas/tools";
+import type { PersonalResourceToolBinding } from "@tedix/api-contract/schemas/tool-adapter-config";
 
 /**
  * Reviewed provider capability profiles: the only place public source says what

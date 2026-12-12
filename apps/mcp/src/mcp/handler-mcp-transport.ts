@@ -13,7 +13,7 @@ import {
 	readToolConfigExtension,
 	readToolConfigString,
 } from "./tool-config-extensions";
-import { type ToolConfig } from "@tedix/api-contract/schemas/tools";
+import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { requiredTediMcpToolScope } from "@tedix/mcp-shared/auth/scopes";
 import {
 	MCP_RESULT_TYPE_INPUT_REQUIRED,

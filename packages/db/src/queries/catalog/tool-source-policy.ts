@@ -6,7 +6,6 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	EMPTY_TOOL_INPUT_SCHEMA,
-	type ToolAnnotations,
 	type ToolExecutionTaskSupport,
 	type ToolIcon,
 	type ToolInputJsonSchema,
@@ -15,9 +14,12 @@ import {
 	ToolJsonSchemaSchema,
 	type ToolSchemaDialect,
 	type ToolSchemaSource,
+} from "@tedix/api-contract/schemas/tools";
+import {
+	type ToolAnnotations,
 	TOOL_WRITE_CAPABILITY_VALUES,
 	type ToolWriteCapability,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 import type { DbClient } from "../../client";
 import type {
 	appCatalog,

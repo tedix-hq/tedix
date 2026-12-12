@@ -6,7 +6,7 @@ import {
 	resolveToolAnnotations,
 	type ToolAnnotations,
 	ToolAnnotationsSchema,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 import {
 	enforceMcpToolScopeAuthorization,
 	evaluateMcpToolScopeAuthorization,

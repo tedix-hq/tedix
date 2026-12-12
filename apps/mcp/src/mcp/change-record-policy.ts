@@ -9,7 +9,7 @@
  *   session reports) and its tier is `bounded_write`;
  * - every other applied call is stored, including unclassified ones.
  */
-import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tools";
+import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import type {
 	ChangeRecordInput,
 	RiskTier,

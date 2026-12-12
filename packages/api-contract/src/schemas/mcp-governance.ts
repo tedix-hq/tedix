@@ -15,7 +15,7 @@
 import * as z from "zod";
 import { OrganizationApprovalRuleSchema } from "./organization-approval-policy";
 import { JsonValueSchema } from "./common";
-import { ToolActionTypeSchema } from "./tools";
+import { ToolActionTypeSchema } from "@tedix/api-contract/schemas/tool-policy-metadata";
 
 /**
  * Who approved a consumed request and a SHA-256 of what they were shown,

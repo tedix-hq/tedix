@@ -11,7 +11,7 @@ import {
 	parseToolPolicyMetadata,
 	type ToolAnnotations,
 	type ToolWriteCapability,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 
 const CAPABILITY_FAMILY_SCOPE_RE =
 	/^mcp:(tedis|apps|memory|skills|content|catalog|observe|messaging|settings|work)$/;

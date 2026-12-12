@@ -4,7 +4,7 @@ import {
 	adoptSkillImprovementCopy,
 	removeSkillImprovementCopy,
 } from "@tedix/db/queries/cognitive/skill-improvement-cleanup";
-import { isToolExcludedFromSkillCoverage } from "@tedix/api-contract/schemas/tools";
+import { isToolExcludedFromSkillCoverage } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { getAppById } from "@tedix/db/queries/app-records";
 import {
 	listSkillsByApp,

@@ -3,7 +3,7 @@ import {
 	humanReservedActionClasses,
 	isPlatformCriticalActionType,
 } from "@tedix/api-contract/utils/approval-policy";
-import { ToolActionTypeSchema } from "@tedix/api-contract/schemas/tools";
+import { ToolActionTypeSchema } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { getApiClient } from "../lib/api-client";
 import { getInternalApiClient } from "@tedix/api-client/internal";
 import { resolveFreshExternalAgentAihAuthority } from "../aih-m2m-scope-context";

@@ -1,4 +1,4 @@
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { ToolHandler, type ToolExecutionContext } from "./handler";
 

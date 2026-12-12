@@ -1,4 +1,4 @@
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { contentFreeMcpException, createMcpLogger } from "../log";
 import type { RpcToolResult, ToolExecutionContext } from "./handler";
 import {

@@ -11,7 +11,7 @@ import { guardedFetch, SsrfBlockedError } from "@tedix/ssrf-guard";
 import {
 	parseAdapterScope,
 	type ResultStrategy,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-adapter-config";
 import type {
 	CatalogMcpResource,
 	CatalogMcpResourceTemplate,

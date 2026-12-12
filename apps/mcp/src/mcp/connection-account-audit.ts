@@ -1,5 +1,5 @@
 import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connections";
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import {
 	CONNECTION_ACCOUNT_RESOURCE,
 	CONNECTION_ACCOUNT_USED,

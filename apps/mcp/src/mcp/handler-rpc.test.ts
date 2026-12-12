@@ -1,4 +1,4 @@
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { skillsContract } from "@tedix/api-contract/contracts/cognitive";
 import { CreateTediEventTriggerSchema } from "@tedix/api-contract/schemas/provider-events";
 import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";

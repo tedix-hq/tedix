@@ -13,7 +13,7 @@ import {
 	parseExternalResponse,
 } from "./handler-external-request";
 import { readToolConfigExtension } from "./tool-config-extensions";
-import { type ToolConfig } from "@tedix/api-contract/schemas/tools";
+import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { getByPath } from "./handlers/path-utils";
 import { validateUrl } from "@tedix/ssrf-guard";
 import {

@@ -14,8 +14,8 @@ import type { StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import {
 	parseAdapterScope,
 	type ResultStrategy,
-	type ToolAnnotations,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-adapter-config";
+import { type ToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { clientSupportsTasks } from "@tedix/mcp-shared/tasks";
 import { isApprovedReplayCall } from "./owner-tool-approval";
 import { textToolRequestBinding } from "./destructive-approval";

@@ -76,7 +76,7 @@ import { selectJevAction, type JevActionEnv } from "./jev-action-selection";
 import type { KernelWriteRiskTier } from "@tedix/api-contract/utils/approval-policy";
 import type { ApprovalEditableField } from "@tedix/api-contract/schemas/approval-edits";
 import { deriveApprovalEditableFields } from "@tedix/api-contract/utils/approval-edits";
-import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tools";
+import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import {
 	wireDeclaredToolClass,
 	type DeclaredToolClass,

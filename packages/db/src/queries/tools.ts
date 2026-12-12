@@ -10,11 +10,9 @@ import { toolClassDeclarationGap } from "@tedix/api-contract/utils/tool-declared
 import type {
 	ToolInvocationStatus,
 	ToolMeta,
-} from "@tedix/api-contract/schemas/tools";
-import {
-	EMPTY_TOOL_INPUT_SCHEMA,
-	withDerivedToolOperationalRiskPolicy,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
+import { EMPTY_TOOL_INPUT_SCHEMA } from "@tedix/api-contract/schemas/tools";
+import { withDerivedToolOperationalRiskPolicy } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import {
 	and,
 	asc,

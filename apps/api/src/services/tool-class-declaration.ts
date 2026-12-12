@@ -5,7 +5,7 @@ import {
 	withDerivedToolOperationalRiskPolicy,
 	withoutToolClassDeclaration,
 	type ToolWriteCapability,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { toolClassDeclarationGap } from "@tedix/api-contract/utils/tool-declared-class";
 
 type ToolMeta = Record<string, JsonValue> | null | undefined;

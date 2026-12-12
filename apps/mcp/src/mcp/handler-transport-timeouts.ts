@@ -1,4 +1,4 @@
-import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 
 /**
  * Deadlines for the trusted MCP -> API RPC hop. Most endpoints use the tool's

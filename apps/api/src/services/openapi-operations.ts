@@ -1,9 +1,9 @@
 import {
 	EMPTY_TOOL_INPUT_SCHEMA,
-	type ToolConfig,
 	type ToolInputJsonSchema,
 	ToolInputJsonSchemaSchema,
 } from "@tedix/api-contract/schemas/tools";
+import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	type JsonObject,

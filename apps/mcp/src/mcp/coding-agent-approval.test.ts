@@ -2,7 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 import {
 	resolveToolAnnotations,
 	withDerivedToolOperationalRiskPolicy,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { assertCodeModeInnerToolAuthorized } from "./codemode-auth";
 import { requireDestructiveToolApproval } from "./destructive-approval";
 import type { AppTool, ServerContext } from "./server-context";

@@ -7,9 +7,9 @@ import {
 	ShopifyAdapterConfigSchema,
 	WebhookAdapterConfigSchema,
 } from "@tedix/api-contract/schemas/adapters";
+import { getToolIdNamingViolation } from "@tedix/api-contract/schemas/tool-id-naming";
+import { parseAdapterScopeStrict } from "@tedix/api-contract/schemas/tool-adapter-config";
 import {
-	getToolIdNamingViolation,
-	parseAdapterScopeStrict,
 	ToolInputJsonSchemaSchema,
 	ToolJsonSchemaSchema,
 } from "@tedix/api-contract/schemas/tools";
@@ -132,7 +132,7 @@ export function validateAdapterScopeString(
  * MCP tool ids follow the verb-first snake_case convention from CLAUDE.md
  * "MCP Tool Naming" (`list_skills`, `run_skill_workflow`). The rule itself —
  * regex, verb allowlist, and the grandfather set for pre-convention D1 rows —
- * lives in `@tedix/api-contract/schemas/tools` (`getToolIdNamingViolation`),
+ * lives in `@tedix/api-contract/schemas/tool-id-naming` (`getToolIdNamingViolation`),
  * the same source of truth `ToolIdSchema` enforces on the create contract.
  *
  * `enforce: true` (default) returns violations as errors, matching the

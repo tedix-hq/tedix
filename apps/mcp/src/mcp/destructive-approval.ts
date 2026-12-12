@@ -31,7 +31,7 @@ import { AgentLifecycleEndpointSchema } from "@tedix/api-contract/schemas/mcp-go
 import {
 	ToolActionTypeSchema,
 	type ToolAnnotations,
-} from "@tedix/api-contract/schemas/tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
 import {
 	sensitiveDataLatchRefusal,
 	SensitiveDataEgressApprovalSchema,

@@ -10,9 +10,9 @@ import * as z from "zod";
 import { JsonValueSchema } from "./common";
 import {
 	ToolAnnotationsSchema,
-	ToolInputJsonSchemaSchema,
 	ToolInvocationStatusSchema,
-} from "./tools";
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
+import { ToolInputJsonSchemaSchema } from "./tools";
 
 // =============================================================================
 // CONSTANTS

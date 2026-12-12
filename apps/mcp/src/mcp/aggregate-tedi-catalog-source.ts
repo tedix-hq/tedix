@@ -1,5 +1,5 @@
 // Build-time catalog source; the request path reads its generated snapshot.
-import { getToolIdNamingViolation } from "@tedix/api-contract/schemas/tools";
+import { getToolIdNamingViolation } from "@tedix/api-contract/schemas/tool-id-naming";
 import { BROWSER_TOOLS } from "./aggregate-tedis-browser";
 import { CAPABILITY_MAP_TOOLS } from "./aggregate-tedis-capabilities";
 import {
