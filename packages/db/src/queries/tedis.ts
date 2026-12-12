@@ -81,7 +81,16 @@ export async function getAlwaysOnTedis(
 	const rows = await db
 		.select({ id: tedis.id, slug: tedis.slug })
 		.from(tedis)
-		.innerJoin(runtimeProfiles, eq(tedis.runtimeProfileId, runtimeProfiles.id))
+		.innerJoin(
+			runtimeProfiles,
+			and(
+				eq(tedis.runtimeProfileId, runtimeProfiles.id),
+				or(
+					eq(runtimeProfiles.organizationId, tedis.organizationId),
+					eq(runtimeProfiles.scope, "system"),
+				),
+			),
+		)
 		.where(
 			and(
 				sql`${jsonRead(db, runtimeProfiles.config, ["runtimePolicy", "alwaysOn"], "boolean")} = ${booleanValue(db, true)}`,

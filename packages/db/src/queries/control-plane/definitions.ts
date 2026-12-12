@@ -57,39 +57,47 @@ function deepMergeJson(
 	return merged;
 }
 
+// System definitions are shared. Organization definitions with the same slug
+// have separate heads even though revision numbers are globally unique.
+function visibleDefinitionHead(
+	table:
+		| typeof runtimeProfiles
+		| typeof policyPacks
+		| typeof workspaceTemplateSets,
+	options?: { organizationId?: string; includeSystem?: boolean },
+) {
+	const owner = options?.organizationId;
+	const visibility =
+		options?.includeSystem === false
+			? and(
+					eq(table.scope, "organization"),
+					owner ? eq(table.organizationId, owner) : undefined,
+				)
+			: owner
+				? or(eq(table.organizationId, owner), eq(table.scope, "system"))
+				: undefined;
+	return and(
+		visibility,
+		sql`${table.version} = (
+		select max(candidate.version)
+		from ${table} candidate
+		where candidate.scope = ${table.scope}
+			and candidate.slug = ${table.slug}
+			and (candidate.scope = 'system' or candidate.organization_id = ${table.organizationId})
+	)`,
+	);
+}
+
 export async function listRuntimeProfiles(
 	db: DbClient,
 	options?: { organizationId?: string; includeSystem?: boolean },
 ): Promise<RuntimeProfile[]> {
-	const includeSystem = options?.includeSystem !== false;
-	const organizationId = options?.organizationId;
-
-	const visibilityCondition = organizationId
-		? includeSystem
-			? or(
-					eq(runtimeProfiles.organizationId, organizationId),
-					eq(runtimeProfiles.scope, "system"),
-				)
-			: eq(runtimeProfiles.organizationId, organizationId)
-		: includeSystem
-			? undefined
-			: eq(runtimeProfiles.scope, "organization");
-
-	const headCondition = sql`${runtimeProfiles.version} = (
-		select max(candidate.version)
-		from runtime_profiles candidate
-		where candidate.scope = ${runtimeProfiles.scope}
-			and candidate.slug = ${runtimeProfiles.slug}
-	)`;
-	const conditions = visibilityCondition
-		? and(visibilityCondition, headCondition)
-		: headCondition;
-	const filtered = db.select().from(runtimeProfiles).where(conditions);
-	return filtered.orderBy(
-		asc(runtimeProfiles.scope),
-		asc(runtimeProfiles.name),
-		desc(runtimeProfiles.version),
-	);
+	const table = coreTable(db, runtimeProfiles);
+	return db
+		.select()
+		.from(table)
+		.where(visibleDefinitionHead(table, options))
+		.orderBy(asc(table.scope), asc(table.name), desc(table.version));
 }
 
 export async function getRuntimeProfileById(
@@ -127,39 +135,16 @@ export async function listPolicyPacks(
 	},
 ): Promise<PolicyPack[]> {
 	const table = coreTable(db, policyPacks);
-	const includeSystem = options?.includeSystem !== false;
-	const organizationId = options?.organizationId;
-	const target = options?.target;
-
-	const ownershipCondition = organizationId
-		? includeSystem
-			? or(eq(table.organizationId, organizationId), eq(table.scope, "system"))
-			: eq(table.organizationId, organizationId)
-		: includeSystem
-			? undefined
-			: eq(table.scope, "organization");
-
-	const visibilityConditions = target
-		? ownershipCondition
-			? and(ownershipCondition, eq(table.target, target))
-			: eq(table.target, target)
-		: ownershipCondition;
-
-	const headCondition = sql`${table.version} = (
-		select max(candidate.version)
-		from policy_packs candidate
-		where candidate.scope = ${table.scope}
-			and candidate.slug = ${table.slug}
-	)`;
-	const conditions = visibilityConditions
-		? and(visibilityConditions, headCondition)
-		: headCondition;
-	const filtered = db.select().from(table).where(conditions);
-	return filtered.orderBy(
-		asc(table.scope),
-		asc(table.name),
-		desc(table.version),
-	);
+	return db
+		.select()
+		.from(table)
+		.where(
+			and(
+				visibleDefinitionHead(table, options),
+				options?.target ? eq(table.target, options.target) : undefined,
+			),
+		)
+		.orderBy(asc(table.scope), asc(table.name), desc(table.version));
 }
 
 export async function getPolicyPackById(
@@ -263,35 +248,12 @@ export async function listWorkspaceTemplateSets(
 	db: DbClient,
 	options?: { organizationId?: string; includeSystem?: boolean },
 ): Promise<WorkspaceTemplateSet[]> {
-	const includeSystem = options?.includeSystem !== false;
-	const organizationId = options?.organizationId;
-
-	const visibilityCondition = organizationId
-		? includeSystem
-			? or(
-					eq(workspaceTemplateSets.organizationId, organizationId),
-					eq(workspaceTemplateSets.scope, "system"),
-				)
-			: eq(workspaceTemplateSets.organizationId, organizationId)
-		: includeSystem
-			? undefined
-			: eq(workspaceTemplateSets.scope, "organization");
-
-	const headCondition = sql`${workspaceTemplateSets.version} = (
-		select max(candidate.version)
-		from workspace_template_sets candidate
-		where candidate.scope = ${workspaceTemplateSets.scope}
-			and candidate.slug = ${workspaceTemplateSets.slug}
-	)`;
-	const conditions = visibilityCondition
-		? and(visibilityCondition, headCondition)
-		: headCondition;
-	const filtered = db.select().from(workspaceTemplateSets).where(conditions);
-	return filtered.orderBy(
-		asc(workspaceTemplateSets.scope),
-		asc(workspaceTemplateSets.name),
-		desc(workspaceTemplateSets.version),
-	);
+	const table = coreTable(db, workspaceTemplateSets);
+	return db
+		.select()
+		.from(table)
+		.where(visibleDefinitionHead(table, options))
+		.orderBy(asc(table.scope), asc(table.name), desc(table.version));
 }
 
 export async function getWorkspaceTemplateSetById(

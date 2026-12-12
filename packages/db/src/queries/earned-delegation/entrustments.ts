@@ -79,7 +79,13 @@ export async function getActiveDelegationEntrustmentProjections(
 					organizationId: input.organizationId,
 					tediId: { in: tediIds },
 					status: "active",
-					activity: { status: "active" },
+					activity: {
+						status: "active",
+						OR: [
+							{ organizationId: input.organizationId },
+							{ organizationId: { isNull: true } },
+						],
+					},
 					lastDecision: { status: "applied" },
 					AND: [
 						{

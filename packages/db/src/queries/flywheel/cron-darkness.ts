@@ -1,5 +1,5 @@
 import { resolveEnabledGovernedLearningCronNames } from "@tedix/api-contract/utils/governed-learning";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";
 import { booleanValue, coreStore } from "../../core-store/dialect";
@@ -338,7 +338,16 @@ export async function getEnabledGovernedLearningCronNamesByTedi(
 			skillSlug: sql<string | null>`${skillEntries.slug}`.as("skillSlug"),
 		})
 		.from(tedis)
-		.leftJoin(policyPacks, eq(policyPacks.id, tedis.policyPackId))
+		.leftJoin(
+			policyPacks,
+			and(
+				eq(policyPacks.id, tedis.policyPackId),
+				or(
+					eq(policyPacks.organizationId, tedis.organizationId),
+					eq(policyPacks.scope, "system"),
+				),
+			),
+		)
 		.leftJoin(
 			skillSchedules,
 			and(
