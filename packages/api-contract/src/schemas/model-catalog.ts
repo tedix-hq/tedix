@@ -163,6 +163,7 @@ export const ModelCatalogEntrySchema = z
 		lifecycle: ModelCatalogLifecycleSchema,
 		/** Kept resolvable but left out of every chat model picker. */
 		hidden: z.boolean().optional(),
+		contextTokens: z.number().int().positive().max(100_000_000).optional(),
 		maxOutputTokens: z.number().int().positive().max(128_000).optional(),
 		reasoningEfforts: z
 			.array(z.enum(["none", "low", "medium", "high", "xhigh", "max"]))

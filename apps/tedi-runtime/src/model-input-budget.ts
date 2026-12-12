@@ -13,9 +13,8 @@
  */
 
 /**
- * Context window the runtime budgets against when it knows nothing else. The
- * cognition model catalog (`@tedix/api-contract/schemas/model-catalog`) does
- * not model context windows, so an unlisted model resolves here.
+ * Context window the runtime budgets against when the selected catalog entry
+ * does not supply one.
  */
 export const TEDI_CONTEXT_WINDOW_TOKENS = 200_000;
 

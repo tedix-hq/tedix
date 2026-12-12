@@ -34,8 +34,7 @@ export function chatCompletionUsage(body: unknown): ProviderTokenUsage | null {
 /**
  * The usage row for one call the organization paid on its own key. It costs
  * Tedix nothing and bills 0 credits; it carries no reservation and never
- * enters settlement. Its cost is the models.dev estimate when the model is
- * listed there, else a known zero.
+ * enters settlement. It records the estimate when one is available.
  */
 export function buildTenantPaidCallRow(input: {
 	organizationId: string;
@@ -47,8 +46,11 @@ export function buildTenantPaidCallRow(input: {
 	upstreamModelId: string;
 	providerOrigin: string;
 	usage: ProviderTokenUsage | null;
-	/** models.dev estimate for a model without a published rate; absent means a known zero. */
-	estimate?: { costUsd: number; rateVersionId: string } | null;
+	estimate?: {
+		costUsd: number;
+		rateVersionId: string | null;
+		costReason?: string;
+	} | null;
 	success: boolean;
 	occurredAt: string;
 	callDurationMs: number;
@@ -81,7 +83,9 @@ export function buildTenantPaidCallRow(input: {
 		executionId: input.executionId,
 		callDurationMs: input.callDurationMs,
 		costBasis: "governed_estimate",
-		costReason: input.estimate ? "models_dev_estimate" : "tenant_paid",
+		costReason:
+			input.estimate?.costReason ??
+			(input.estimate ? "models_dev_estimate" : "tenant_paid"),
 		sessionCount: 1,
 		success: input.success,
 		cached: false,

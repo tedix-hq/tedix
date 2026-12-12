@@ -400,6 +400,12 @@ export function gatewayCatalogEntries(
 				lifecycle: "active",
 				...(settings.hidden ? { hidden: true } : {}),
 				gatewayBaseUrl: baseUrl,
+				...(settings.limit?.context !== undefined
+					? { contextTokens: Math.min(settings.limit.context, 100_000_000) }
+					: {}),
+				...(settings.limit?.output !== undefined
+					? { maxOutputTokens: Math.min(settings.limit.output, 128_000) }
+					: {}),
 			}));
 	});
 }

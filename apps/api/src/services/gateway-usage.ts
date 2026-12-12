@@ -1,10 +1,19 @@
-import { gatewayProviderOfRef } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	gatewayProviderOfRef,
+	VENDOR_KEY_ORIGINS,
+} from "@tedix/api-contract/schemas/provider-execution";
 import type { RecordGatewayUsageInput } from "@tedix/api-contract/schemas/runtime-entitlements";
-import { VENDOR_KEY_ORIGINS } from "@tedix/api-contract/schemas/provider-execution";
+import type { RunnerProviderModel } from "@tedix/api-contract/schemas/runner-policy";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
+import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { getProviderExecutionsByIds } from "@tedix/db/queries/provider-executions";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
+import type { DbQueryClient } from "@tedix/db/query-client";
+import {
+	computeCost,
+	type ProviderTokenUsage,
+} from "@tedix/db/utils/model-pricing";
 import { estimateModelsDevCost } from "./models-dev-catalog";
 import { buildTenantPaidCallRow } from "./tenant-paid-usage";
 
@@ -13,7 +22,7 @@ import { buildTenantPaidCallRow } from "./tenant-paid-usage";
  * AI Gateway's `anthropic/…` and `openai/…` models at those vendors' prices,
  * any other model by the gateway's own origin (OpenRouter by its own ids).
  */
-export function gatewayCallPricing(providerOrigin: string, model: string) {
+function gatewayCallPricing(providerOrigin: string, model: string) {
 	const vendor = /^(anthropic|openai)\/(.+)$/.exec(model);
 	return vendor &&
 		new URL(providerOrigin).hostname === "gateway.ai.cloudflare.com"
@@ -25,38 +34,86 @@ export function gatewayCallPricing(providerOrigin: string, model: string) {
 		: { providerOrigin, modelId: model };
 }
 
+/** Estimate at the catalog price, or use the prices saved for this gateway model. */
+export async function estimateGatewayCost(
+	db: DbQueryClient,
+	providerOrigin: string,
+	modelId: string,
+	usage: ProviderTokenUsage,
+	loadModel: () =>
+		| RunnerProviderModel
+		| undefined
+		| Promise<RunnerProviderModel | undefined>,
+) {
+	const catalog = await estimateModelsDevCost(
+		db,
+		gatewayCallPricing(providerOrigin, modelId),
+		usage,
+	).catch(() => null);
+	if (catalog) return { ...catalog, costReason: "models_dev_estimate" };
+
+	const price = (await loadModel())?.cost;
+	if (price?.input === undefined || price.output === undefined) return null;
+	const toMicrousd = (dollars: number) => Math.round(dollars * 1_000_000);
+	const costUsd = computeCost(
+		{
+			inputMicrousdPerMillion: toMicrousd(price.input),
+			outputMicrousdPerMillion: toMicrousd(price.output),
+			cacheReadMicrousdPerMillion: toMicrousd(price.cache_read ?? price.input),
+			cacheWriteMicrousdPerMillion: toMicrousd(
+				price.cache_write ?? price.input,
+			),
+		},
+		usage,
+	);
+	return costUsd === null
+		? null
+		: {
+				costUsd,
+				rateVersionId: null,
+				costReason: "provider_model_estimate",
+			};
+}
+
 /**
  * Record one call to an organization's own gateway (Settings > Providers >
  * Your gateway). Only an admitted gateway execution of that organization
- * records, and only once. The cost is the models.dev estimate of the model
- * where models.dev lists it: OpenRouter by its own ids, a Cloudflare AI
- * Gateway's `anthropic/…` and `openai/…` models at those vendors' prices.
+ * records, and only once. The estimate uses models.dev prices when available
+ * and the gateway model's saved prices otherwise.
  */
 export async function recordGatewayUsage(
 	env: CoreStoreEnv,
 	input: RecordGatewayUsageInput,
 ): Promise<{ recorded: boolean }> {
-	const [execution] = await getProviderExecutionsByIds(coreQueryDb(env), [
-		input.executionId,
-	]);
+	const db = coreQueryDb(env);
+	const [execution] = await getProviderExecutionsByIds(db, [input.executionId]);
 	if (
 		!execution ||
 		execution.organizationId !== input.organizationId ||
 		execution.provider !== "tenant" ||
 		execution.settlementMode !== "external" ||
-		!gatewayProviderOfRef(execution.requestModel) ||
 		!execution.providerOrigin ||
 		!execution.deployment
 	)
 		return { recorded: false };
-	const priced = gatewayCallPricing(
-		execution.providerOrigin,
-		execution.deployment,
-	);
+	const providerId = gatewayProviderOfRef(execution.requestModel);
+	if (!providerId) return { recorded: false };
+
+	const modelId = execution.deployment;
 	const estimate = input.usage
-		? await estimateModelsDevCost(coreQueryDb(env), priced, input.usage).catch(
-				() => null,
-			)
+		? await estimateGatewayCost(
+				db,
+				execution.providerOrigin,
+				modelId,
+				input.usage,
+				async () => {
+					const providers = await getOrganizationProviders(
+						db,
+						execution.organizationId,
+					);
+					return providers[providerId]?.models[modelId];
+				},
+			).catch(() => null)
 		: null;
 	const rows = await insertCallCosts(coreDb(env), [
 		buildTenantPaidCallRow({

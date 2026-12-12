@@ -29,7 +29,7 @@ import {
 	verifySignedTokenPayload,
 } from "../kernel/ws-token";
 import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
-import { gatewayCallPricing } from "./gateway-usage";
+import { estimateGatewayCost } from "./gateway-usage";
 import { estimateModelsDevCost } from "./models-dev-catalog";
 
 /** How long an Attempt's gateway key lasts; every call also needs the Attempt live. */
@@ -174,8 +174,8 @@ const error = (status: number, message: string) =>
  * minted must be unexpired, and on every call the Attempt must still be live
  * and routed to this gateway and model, the gateway on, listing the model and
  * under its monthly spend limit. The call goes to the gateway with the
- * organization's key; each answered call writes one ledger row at the
- * models.dev price, with no execution so no Tedix credits move.
+ * organization's key. Each answered call writes a usage row with its
+ * estimated cost, with no execution so no Tedix credits move.
  */
 export async function handleAttemptGatewayRequest(
 	request: Request,
@@ -369,9 +369,8 @@ export async function handleAttemptGatewayRequest(
 }
 
 /**
- * The ledger row of one relayed gateway call: pass-through at the models.dev
- * price of the gateway's model, no execution so no Tedix credits move, and
- * counted against the gateway's monthly spend limit.
+ * The ledger row of one relayed call. Its estimated cost counts against the
+ * provider's monthly spend limit.
  */
 async function recordAttemptGatewayCall(
 	env: RelayEnv,
@@ -390,15 +389,30 @@ async function recordAttemptGatewayCall(
 	const { vendor } = route;
 	const providerOrigin = new URL(baseUrl).origin;
 	const spend = relaySpendIdentity(route);
-	const estimate = await estimateModelsDevCost(
-		db,
+	const estimate = await (
 		vendor === "gateway"
-			? gatewayCallPricing(providerOrigin, claims.model)
-			: vendor === "azure-openai"
-				? // Deployments are named like the OpenAI model they serve.
-					{ providerOrigin: VENDOR_KEY_ORIGINS.openai, modelId: claims.model }
-				: { providerOrigin, modelId: claims.model },
-		usage,
+			? estimateGatewayCost(
+					db,
+					providerOrigin,
+					claims.model,
+					usage,
+					() => route.provider.models[claims.model],
+				)
+			: estimateModelsDevCost(
+					db,
+					{
+						// Azure deployments use the names of the OpenAI models they serve.
+						providerOrigin:
+							vendor === "azure-openai"
+								? VENDOR_KEY_ORIGINS.openai
+								: providerOrigin,
+						modelId: claims.model,
+					},
+					usage,
+				).then(
+					(estimate) =>
+						estimate && { ...estimate, costReason: "models_dev_estimate" },
+				)
 	).catch(() => null);
 	const row: NewTediCallCost = {
 		id: crypto.randomUUID(),
@@ -427,7 +441,7 @@ async function recordAttemptGatewayCall(
 		executionId: null,
 		rateVersionId: estimate?.rateVersionId ?? null,
 		costBasis: estimate ? "governed_estimate" : "unknown",
-		costReason: estimate ? "models_dev_estimate" : "missing_rate",
+		costReason: estimate?.costReason ?? "missing_rate",
 		sessionCount: 1,
 		success: true,
 		cached: false,

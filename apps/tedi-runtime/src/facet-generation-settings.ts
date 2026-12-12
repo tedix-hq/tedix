@@ -52,8 +52,6 @@ export function resolveFacetGeneration(
 		...profile,
 		...override,
 	});
-	const maxOutputTokens =
-		requested.maxOutputTokens ?? FACET_GENERATION_SETTINGS.maxOutputTokens;
 	const ref =
 		model.model === "cloudflare/auto"
 			? model.model
@@ -61,6 +59,12 @@ export function resolveFacetGeneration(
 	const catalog = findCatalogEntry(ref, entries);
 	const outputLimit =
 		catalog?.maxOutputTokens ?? FACET_GENERATION_SETTINGS.maxOutputTokens;
+	const defaultOutputTokens = FACET_GENERATION_SETTINGS.maxOutputTokens;
+	const maxOutputTokens =
+		requested.maxOutputTokens ??
+		(model.provider === "gateway"
+			? Math.min(defaultOutputTokens, outputLimit)
+			: defaultOutputTokens);
 	if (maxOutputTokens > outputLimit)
 		throw new Error(
 			`Output allowance exceeds the configured ${outputLimit}-token limit of ${model.provider}/${model.model}`,

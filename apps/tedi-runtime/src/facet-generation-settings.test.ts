@@ -37,6 +37,12 @@ const supportsReasoningNone = (
 	);
 };
 import assert from "node:assert/strict";
+import {
+	findCatalogEntry,
+	ModelCatalogEntrySchema,
+} from "@tedix/api-contract/schemas/model-catalog";
+import { gatewayCatalogEntries } from "@tedix/api-contract/utils/runner-providers";
+import { resolveModelInputBudgetTokens } from "./model-input-budget";
 import { ModelGenerationPolicySchema } from "@tedix/api-contract/schemas/model-generation";
 import {
 	configureFacetGeneration,
@@ -45,6 +51,39 @@ import {
 	supportsReasoningNone as configured_supportsReasoningNone,
 } from "./facet-generation-settings";
 import { generationForSurface, normalizeModelPolicy } from "./model-policy";
+
+const gatewayEntries = gatewayCatalogEntries({
+	"gateway/test": {
+		name: "Test gateway",
+		kind: "gateway",
+		enabled: true,
+		billing: "Your gateway",
+		gateway: {
+			type: "openai-compatible",
+			baseUrl: "https://gateway.example.com/v1",
+			keySecretRef: "TEST_GATEWAY_KEY",
+		},
+		efforts: [],
+		models: { "vendor/custom": { limit: { context: 32_000, output: 4_096 } } },
+	},
+});
+const gatewayRef = "gateway/test/vendor/custom";
+const gatewayEntry = ModelCatalogEntrySchema.parse(
+	findCatalogEntry(gatewayRef, gatewayEntries),
+);
+assert.equal(
+	resolveModelInputBudgetTokens(gatewayRef, gatewayEntry.contextTokens),
+	32_000,
+);
+assert.equal(
+	resolveFacetGeneration(
+		{ provider: "gateway", model: "test/vendor/custom" },
+		{},
+		{},
+		gatewayEntries,
+	).turnConfig.maxOutputTokens,
+	4_096,
+);
 
 const terra = { provider: "azure-openai", model: "gpt-5.6-terra" } as const;
 assert.deepEqual(resolveFacetGeneration(terra).turnConfig, {

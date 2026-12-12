@@ -30,7 +30,10 @@ import { selectRetainIndex } from "@tedix/context-core/compaction-boundary";
 import { classifyTediContextOverflow } from "./context-overflow";
 import { resolveModelInputBudgetTokens } from "./model-input-budget";
 import type { ModelGenerationSettings } from "@tedix/api-contract/schemas/model-generation";
-import type { AdaptiveRoutingContext } from "@tedix/api-contract/schemas/model-catalog";
+import {
+	findCatalogEntry,
+	type AdaptiveRoutingContext,
+} from "@tedix/api-contract/schemas/model-catalog";
 import type { TurnImagePart } from "@tedix/voice/stt";
 import {
 	createModels,
@@ -1543,9 +1546,9 @@ export class ConversationFacet extends PiAgent<
 	}
 	private selectedPiModel(): typeof PI_MODEL {
 		const selected = this.selectModelForTurn();
-		const budget = resolveModelInputBudgetTokens(
-			`${selected.identity.provider}/${selected.identity.model}`,
-		);
+		const ref = `${selected.identity.provider}/${selected.identity.model}`;
+		const entry = findCatalogEntry(ref, this.state.modelCatalog?.entries);
+		const budget = resolveModelInputBudgetTokens(ref, entry?.contextTokens);
 		return { ...PI_MODEL, contextWindow: budget };
 	}
 	protected piConfiguration(): AgentChange {

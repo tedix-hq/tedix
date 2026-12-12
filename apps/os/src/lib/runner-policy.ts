@@ -22,6 +22,7 @@ import {
 	type RunnerProvider,
 	type RunnerProviderApiKey,
 	type RunnerProviderKind,
+	type RunnerProviderModel,
 	type RunnerProviders,
 	organizationRunnerPolicySchema,
 	runnerChoiceEffort,
@@ -1530,6 +1531,30 @@ export function setModelGoodAt(
 	});
 }
 
+/** The limits and prices an admin can set on a model models.dev does not list. */
+export type ModelLimitsAndPrices = Pick<RunnerProviderModel, "limit" | "cost">;
+
+/** Set context, output limit and prices for one model; a missing field clears it. */
+export function setModelLimitsAndPrices(
+	policy: OrganizationRunnerPolicy,
+	providerId: string,
+	slug: string,
+	values: ModelLimitsAndPrices,
+) {
+	return withProviders(policy, (providers) => {
+		const model = providers[providerId]?.models[slug];
+		if (!model) return;
+		const limit = { ...model.limit, ...values.limit };
+		const cost = { ...model.cost, ...values.cost };
+		model.limit = Object.values(limit).some((value) => value !== undefined)
+			? limit
+			: undefined;
+		model.cost = Object.values(cost).some((value) => value !== undefined)
+			? cost
+			: undefined;
+	});
+}
+
 export function addCustomModel(
 	policy: OrganizationRunnerPolicy,
 	providerId: string,
@@ -1646,6 +1671,13 @@ export function diffRunnerProviders(
 				);
 			if ((old?.goodAt ?? "") !== (model.goodAt ?? ""))
 				lines.push(`${provider.name}: changed what ${slug} is good at`);
+			if (
+				old?.limit?.context !== model.limit?.context ||
+				old?.limit?.output !== model.limit?.output ||
+				old?.cost?.input !== model.cost?.input ||
+				old?.cost?.output !== model.cost?.output
+			)
+				lines.push(`${provider.name}: changed limits or prices of ${slug}`);
 		}
 		if (
 			lines.length === start &&
