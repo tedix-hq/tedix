@@ -1219,10 +1219,8 @@ export async function handleRuntimeRequest(
 								{ status: 202 },
 							);
 						}
-						const error =
-							e instanceof Error ? e.message : "workflow dispatch failed";
 						console.warn("[isolate.do] async-inject workflow dispatch failed", {
-							exception: exceptionTopology(error),
+							exception: exceptionTopology(e),
 						});
 						throw e;
 					}

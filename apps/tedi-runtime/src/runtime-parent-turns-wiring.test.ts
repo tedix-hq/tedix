@@ -113,6 +113,53 @@ for (const failure of [
 		assert.equal(dispatches, 1);
 	}
 }
+// A native instance created despite a failed or unrecorded dispatch is the
+// receipt: redelivery acknowledges it instead of failing as uncertain forever.
+{
+	const params = { runId: "run", sessionKey: "chat:fixture" };
+	const storage = memoryStorage();
+	let exists = false;
+	let dispatches = 0;
+	const agent = tediDo({
+		ctx: { storage },
+		runtimeAdmission: () => null,
+		env: {
+			CHAT_TURN_WORKFLOW: {
+				get: async () => {
+					if (!exists) throw new Error("instance.not_found");
+					return { status: async () => ({ status: "running" }) };
+				},
+			},
+		},
+		runWorkflow: async () => {
+			dispatches++;
+			exists = true;
+			throw new Error("network connection lost");
+		},
+	});
+	const options = { id: "workflow", agentBinding: "TEDI_AGENT" } as const;
+	await agent.dispatchAdmittedChatWorkflow(
+		"CHAT_TURN_WORKFLOW",
+		params,
+		options,
+	);
+	const key = "runtime-admission-workflow:run";
+	assert.equal(
+		(await storage.get<{ stage: string }>(key))?.stage,
+		"dispatched",
+	);
+	await storage.put(key, { params, id: "workflow", stage: "uncertain" });
+	await agent.dispatchAdmittedChatWorkflow(
+		"CHAT_TURN_WORKFLOW",
+		params,
+		options,
+	);
+	assert.equal(
+		(await storage.get<{ stage: string }>(key))?.stage,
+		"dispatched",
+	);
+	assert.equal(dispatches, 1);
+}
 // An unmirrored local row has no canonical run/outcome evidence.
 {
 	const agent = tediDo({

@@ -37,6 +37,7 @@ import type { ArtifactsPushReceipt } from "./artifacts-git";
 import type { HttpPlatformClient } from "./brain/platform-client";
 import type { RecentTurn } from "./bridge-turn-input";
 import type { ChatTurnParams } from "./chat-turn-input";
+import { isDuplicateWorkflowInstanceError } from "./durable-messages-send";
 import {
 	buildCronBudgetSuppression,
 	CRON_BUDGET_SUPPRESSION_STORAGE_KEY,
@@ -1268,29 +1269,53 @@ export const runtimeParentTurns = {
 					prior.id !== options.id)
 			)
 				throw new Error("Original admitted workflow dispatch changed");
-			if (prior?.stage === "dispatched") return false;
-			if (prior)
-				throw new Error("Original native workflow dispatch remains uncertain");
+			if (prior?.stage === "dispatched") return "done";
+			if (prior) return "uncertain";
 			await storage.put(key, {
 				params,
 				id: options.id,
 				stage: "dispatching",
 			});
-			return true;
+			return "dispatch";
 		});
-		if (!dispatch) return;
+		if (dispatch === "done") return;
+		const markDispatched = () =>
+			this.ctx.storage.put(key, {
+				params,
+				id: options.id,
+				stage: "dispatched",
+			});
+		// The instance id is deterministic, so the native service is the receipt
+		// for an earlier dispatch whose outcome this journal did not record.
+		const nativeInstanceExists = async () => {
+			try {
+				await (await this.env[binding].get(options.id)).status();
+				return true;
+			} catch {
+				return false;
+			}
+		};
+		if (dispatch === "uncertain") {
+			if (!(await nativeInstanceExists()))
+				throw new Error("Original native workflow dispatch remains uncertain");
+			await markDispatched();
+			return;
+		}
 		await admission?.assertAcceptedTurn({
 			runId: params.runId,
 			sessionKey: params.sessionKey,
 		});
 		try {
 			await this.runWorkflow(binding, params, options);
-			await this.ctx.storage.put(key, {
-				params,
-				id: options.id,
-				stage: "dispatched",
-			});
+			await markDispatched();
 		} catch (error) {
+			if (
+				!isDuplicateWorkflowInstanceError(error) &&
+				(await nativeInstanceExists())
+			) {
+				await markDispatched();
+				return;
+			}
 			await this.ctx.storage.put(key, {
 				params,
 				id: options.id,
