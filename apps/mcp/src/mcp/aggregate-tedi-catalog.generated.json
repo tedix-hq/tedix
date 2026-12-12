@@ -7855,6 +7855,11 @@
 										},
 										"required": ["observedAt", "entries"]
 									},
+									"appliedRoutingRevision": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
 									"providers": {
 										"maxItems": 32,
 										"type": "array",
