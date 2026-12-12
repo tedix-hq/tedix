@@ -16,19 +16,17 @@ import * as z from "zod";
 import { FormInput } from "@/components/forms/form-input";
 import { FormSelect } from "@/components/forms/form-select";
 import { FormTextarea } from "@/components/forms/form-textarea";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import {
+	Alert,
+	AlertDescription,
+	AlertTitle,
+	LoadError,
+} from "@/components/kumo/alert";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { toast } from "@/components/kumo/toast";
 import { Text } from "@/components/kumo/text";
-import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import {
-	Card,
-	CardContent,
-	CardHeader,
-	CardTitle,
-} from "@/components/kumo/card";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -36,16 +34,11 @@ import {
 } from "@/components/kumo/collapsible";
 import { Label } from "@/components/kumo/label";
 import { Loader } from "@/components/kumo/loader";
-import {
-	Page,
-	PageActions,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-} from "@/components/kumo/page";
+import { PageBack, PageSection, SectionTitle } from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
 import { SelectItem } from "@/components/kumo/select";
 import { SensitiveInput } from "@/components/kumo/sensitive-input";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Switch } from "@/components/kumo/switch";
 import { Surface } from "@/components/kumo/surface";
 import { osApi } from "@/lib/api";
@@ -555,80 +548,99 @@ export function CreateTediPage({
 	}
 
 	return (
-		<Page width="md">
-			<PageHeader>
-				<PageHeading>
-					<Link
-						to="/team"
-						search={{ tab: "tedis", page: 1 }}
-						className="text-kumo-subtle type-tedix-body hover:text-kumo-default"
-					>
-						← Back to Tedis
-					</Link>
-					<PageTitle className="mt-3">Add a tedi</PageTitle>
-					<PageDescription>
-						Choose a name and instructions for your new assistant.
-					</PageDescription>
-				</PageHeading>
-				<PageActions>
-					<Badge variant="secondary">New tedi</Badge>
-				</PageActions>
-			</PageHeader>
-
+		<PageShell
+			width="md"
+			title="Add a tedi"
+			description="Choose a name and instructions for your new assistant."
+			above={
+				<PageBack
+					render={<Link to="/team" search={{ tab: "tedis", page: 1 }} />}
+				>
+					Back to Tedis
+				</PageBack>
+			}
+			actions={
+				<Button
+					type="submit"
+					form="create-tedi-form"
+					disabled={!canLaunch || createMutation.isPending}
+					title={!canCreateTedis ? TEDIS_CREATE_DENIED_REASON : undefined}
+				>
+					<RocketLaunch aria-hidden className="mr-2 h-4 w-4" />
+					{createMutation.isPending ? "Adding…" : "Add a tedi"}
+				</Button>
+			}
+		>
 			<form
+				id="create-tedi-form"
 				onSubmit={(event) => {
 					event.preventDefault();
 					event.stopPropagation();
 					if (canLaunch && !createMutation.isPending) void form.handleSubmit();
 				}}
-				className="min-w-0"
+				className="grid min-w-0 gap-6"
 			>
-				<Card>
-					<CardHeader>
-						<CardTitle>Tedi settings</CardTitle>
-					</CardHeader>
-					<CardContent className="space-y-4">
-						<FormField
-							form={form}
-							name="name"
-							label="Tedi name"
-							description="Choose a name your team will recognize."
-						>
-							{(field, meta) => (
-								<FormInput
-									field={field}
-									{...meta}
-									required
-									placeholder="Support tedi"
-								/>
-							)}
-						</FormField>
+				{error ? (
+					<Alert variant="destructive">
+						<AlertTitle>{error}</AlertTitle>
+					</Alert>
+				) : null}
+				{!canCreateTedis ? (
+					<Text role="body" tone="secondary">
+						{TEDIS_CREATE_DENIED_REASON}
+					</Text>
+				) : null}
+				<PageSection aria-labelledby="tedi-settings-title" className="gap-4">
+					<SectionTitle id="tedi-settings-title">Tedi settings</SectionTitle>
+					<FormField
+						form={form}
+						name="name"
+						label="Tedi name"
+						description="Choose a name your team will recognize."
+					>
+						{(field, meta) => (
+							<FormInput
+								field={field}
+								{...meta}
+								required
+								placeholder="Support tedi"
+							/>
+						)}
+					</FormField>
 
-						<FormField
-							form={form}
-							name="displayName"
-							label="Display name"
-							optional
-							description="Optional friendly name shown throughout Tedix."
-						>
-							{(field, meta) => (
-								<FormInput
-									field={field}
-									{...meta}
-									placeholder="Optional friendly name"
-								/>
-							)}
-						</FormField>
+					<FormField
+						form={form}
+						name="displayName"
+						label="Display name"
+						optional
+						description="Optional friendly name shown throughout Tedix."
+					>
+						{(field, meta) => (
+							<FormInput
+								field={field}
+								{...meta}
+								placeholder="Optional friendly name"
+							/>
+						)}
+					</FormField>
 
-						<div className="grid gap-4 md:grid-cols-2">
-							<div className="min-w-0 space-y-2">
-								<FormField
-									form={form}
-									name="model"
-									label="Model"
-									description="Choose an allowed model from the organization catalog."
-								>
-									{(field, meta) => (
+					<div className="grid gap-4 md:grid-cols-2">
+						<div className="min-w-0 space-y-2">
+							<FormField
+								form={form}
+								name="model"
+								label="Model"
+								description="Choose an allowed model from the organization catalog."
+							>
+								{(field, meta) =>
+									modelCatalog.isPending ? (
+										<div role="status">
+											<span className="sr-only">
+												Loading the model catalog…
+											</span>
+											<Skeleton className="h-9 w-full" />
+										</div>
+									) : (
 										<FormSelect
 											field={field}
 											{...meta}
@@ -645,41 +657,137 @@ export function CreateTediPage({
 												</SelectItem>
 											))}
 										</FormSelect>
-									)}
-								</FormField>
-								{modelCatalog.isPending ? (
-									<Text role="label" tone="secondary">
-										Loading the model catalog…
-									</Text>
-								) : modelCatalog.error ? (
-									<Text role="label" className="text-kumo-danger">
-										The model catalog could not be read, so no model can be
-										selected.
-									</Text>
-								) : selectedModel && !selectedModel.allowed ? (
-									<Text role="label" className="text-kumo-danger">
-										{modelDenialText(selectedModel)}
-									</Text>
-								) : null}
-							</div>
+									)
+								}
+							</FormField>
+							{modelCatalog.error ? (
+								<LoadError
+									title="The model catalog could not be loaded"
+									error={modelCatalog.error}
+									onRetry={() => modelCatalog.refetch()}
+									retrying={modelCatalog.isFetching}
+								/>
+							) : modelCatalog.isSuccess && models.length === 0 ? (
+								<Text role="label" tone="secondary">
+									No models are available. Ask an organization admin to enable a
+									model.
+								</Text>
+							) : selectedModel && !selectedModel.allowed ? (
+								<Text role="label" className="text-kumo-danger">
+									{modelDenialText(selectedModel)}
+								</Text>
+							) : null}
+						</div>
 
-							<div className="min-w-0">
+						<div className="min-w-0">
+							<FormField
+								form={form}
+								name="channel"
+								label="Connection"
+								description="Connect a channel now or launch without one."
+							>
+								{(field, meta) => (
+									<FormSelect
+										field={field}
+										{...meta}
+										items={CHANNEL_OPTIONS}
+										onValueChange={(value) =>
+											onChannelChange(value as CreateTediChannel)
+										}
+									>
+										{CHANNEL_OPTIONS.map((option) => (
+											<SelectItem key={option.value} value={option.value}>
+												{option.label}
+											</SelectItem>
+										))}
+									</FormSelect>
+								)}
+							</FormField>
+						</div>
+					</div>
+
+					{state.channel === "telegram" ? (
+						<Surface className="space-y-4 p-4">
+							<div className="space-y-2">
 								<FormField
 									form={form}
-									name="channel"
-									label="Connection"
-									description="Connect a channel now or launch without one."
+									name="telegramBotToken"
+									label="Telegram bot token"
+									description="Required for immediate Telegram connectivity."
+								>
+									{(field, meta) => (
+										<SensitiveInput
+											id={meta.id}
+											aria-labelledby={`${meta.id}-label`}
+											aria-invalid={meta.invalid || undefined}
+											aria-describedby={meta.descriptionId}
+											aria-errormessage={meta.errorId}
+											value={field.state.value}
+											onValueChange={(value) => {
+												field.handleChange(value);
+												setValidationResults((prev) => ({
+													...prev,
+													telegram: undefined,
+												}));
+											}}
+											placeholder="123456:ABC-DEF..."
+											className="font-mono"
+										/>
+									)}
+								</FormField>
+								<ChannelTestButton
+									channel="telegram"
+									token={state.telegramBotToken}
+								/>
+							</div>
+
+							<div className="grid gap-4 md:grid-cols-2">
+								<FormField
+									form={form}
+									name="telegramDmPolicy"
+									label="DM access"
+									description={
+										state.telegramDmPolicy === "pairing"
+											? "Users must DM the bot and wait for you to approve their pairing request."
+											: state.telegramDmPolicy === "open"
+												? "Anyone who finds the bot can start chatting with your tedi."
+												: "Direct messages are disabled until you change this later."
+									}
 								>
 									{(field, meta) => (
 										<FormSelect
 											field={field}
 											{...meta}
-											items={CHANNEL_OPTIONS}
-											onValueChange={(value) =>
-												onChannelChange(value as CreateTediChannel)
-											}
+											items={TELEGRAM_DM_POLICY_OPTIONS}
 										>
-											{CHANNEL_OPTIONS.map((option) => (
+											{TELEGRAM_DM_POLICY_OPTIONS.map((option) => (
+												<SelectItem key={option.value} value={option.value}>
+													{option.label}
+												</SelectItem>
+											))}
+										</FormSelect>
+									)}
+								</FormField>
+
+								<FormField
+									form={form}
+									name="telegramGroupPolicy"
+									label="Group access"
+									description={
+										state.telegramGroupPolicy === "open"
+											? "Anyone in a group can interact with the tedi."
+											: state.telegramGroupPolicy === "allowlist"
+												? "Only listed Telegram user IDs can use the tedi in groups."
+												: "The tedi ignores Telegram groups."
+									}
+								>
+									{(field, meta) => (
+										<FormSelect
+											field={field}
+											{...meta}
+											items={TELEGRAM_GROUP_POLICY_OPTIONS}
+										>
+											{TELEGRAM_GROUP_POLICY_OPTIONS.map((option) => (
 												<SelectItem key={option.value} value={option.value}>
 													{option.label}
 												</SelectItem>
@@ -688,348 +796,228 @@ export function CreateTediPage({
 									)}
 								</FormField>
 							</div>
-						</div>
 
-						{state.channel === "telegram" ? (
-							<Surface className="space-y-4 p-4">
-								<div className="space-y-2">
-									<FormField
-										form={form}
-										name="telegramBotToken"
-										label="Telegram bot token"
-										description="Required for immediate Telegram connectivity."
+							<Surface className="flex items-center justify-between gap-4 px-3 py-2">
+								<div>
+									<Label
+										htmlFor="telegram-require-mention"
+										className="font-medium"
 									>
-										{(field, meta) => (
-											<SensitiveInput
-												id={meta.id}
-												aria-labelledby={`${meta.id}-label`}
-												aria-invalid={meta.invalid || undefined}
-												aria-describedby={meta.descriptionId}
-												aria-errormessage={meta.errorId}
-												value={field.state.value}
-												onValueChange={(value) => {
-													field.handleChange(value);
-													setValidationResults((prev) => ({
-														...prev,
-														telegram: undefined,
-													}));
-												}}
-												placeholder="123456:ABC-DEF..."
-												className="font-mono"
-											/>
-										)}
-									</FormField>
-									<ChannelTestButton
-										channel="telegram"
-										token={state.telegramBotToken}
-									/>
+										Require @mention in groups
+									</Label>
+									<Text role="label" tone="secondary">
+										Recommended for busy chats and safer launch defaults.
+									</Text>
 								</div>
-
-								<div className="grid gap-4 md:grid-cols-2">
-									<FormField
-										form={form}
-										name="telegramDmPolicy"
-										label="DM access"
-										description={
-											state.telegramDmPolicy === "pairing"
-												? "Users must DM the bot and wait for you to approve their pairing request."
-												: state.telegramDmPolicy === "open"
-													? "Anyone who finds the bot can start chatting with your tedi."
-													: "Direct messages are disabled until you change this later."
-										}
-									>
-										{(field, meta) => (
-											<FormSelect
-												field={field}
-												{...meta}
-												items={TELEGRAM_DM_POLICY_OPTIONS}
-											>
-												{TELEGRAM_DM_POLICY_OPTIONS.map((option) => (
-													<SelectItem key={option.value} value={option.value}>
-														{option.label}
-													</SelectItem>
-												))}
-											</FormSelect>
-										)}
-									</FormField>
-
-									<FormField
-										form={form}
-										name="telegramGroupPolicy"
-										label="Group access"
-										description={
-											state.telegramGroupPolicy === "open"
-												? "Anyone in a group can interact with the tedi."
-												: state.telegramGroupPolicy === "allowlist"
-													? "Only listed Telegram user IDs can use the tedi in groups."
-													: "The tedi ignores Telegram groups."
-										}
-									>
-										{(field, meta) => (
-											<FormSelect
-												field={field}
-												{...meta}
-												items={TELEGRAM_GROUP_POLICY_OPTIONS}
-											>
-												{TELEGRAM_GROUP_POLICY_OPTIONS.map((option) => (
-													<SelectItem key={option.value} value={option.value}>
-														{option.label}
-													</SelectItem>
-												))}
-											</FormSelect>
-										)}
-									</FormField>
-								</div>
-
-								<Surface className="flex items-center justify-between gap-4 px-3 py-2">
-									<div>
-										<Label
-											htmlFor="telegram-require-mention"
-											className="font-medium"
-										>
-											Require @mention in groups
-										</Label>
-										<Text role="label" tone="secondary">
-											Recommended for busy chats and safer launch defaults.
-										</Text>
-									</div>
-									<Switch
-										id="telegram-require-mention"
-										checked={state.telegramRequireMention}
-										onCheckedChange={(checked) =>
-											form.setFieldValue("telegramRequireMention", checked)
-										}
-										size="sm"
-									/>
-								</Surface>
-
-								{!state.telegramRequireMention &&
-								state.telegramGroupPolicy !== "disabled" ? (
-									<Alert variant="warning">
-										<ShieldWarning aria-hidden />
-										<AlertTitle>Telegram privacy mode required</AlertTitle>
-										<AlertDescription>
-											For the bot to see full group traffic, disable privacy
-											mode in @BotFather or make the bot a group admin, then
-											re-add it to the group.
-										</AlertDescription>
-									</Alert>
-								) : null}
-
-								{state.telegramGroupPolicy === "allowlist" ? (
-									<div className="space-y-1">
-										<FormField
-											form={form}
-											name="telegramGroupAllowFrom"
-											label="Allowed Telegram user IDs"
-											description="Enter one numeric Telegram user ID per line. Required when group access uses allowlist."
-										>
-											{(field, meta) => (
-												<FormTextarea
-													field={field}
-													{...meta}
-													placeholder={"123456789\n987654321"}
-													rows={3}
-													className="font-mono"
-												/>
-											)}
-										</FormField>
-										<div className="space-y-1 text-kumo-subtle type-tedix-label">
-											<p>Parsed IDs: {parsedTelegramAllowlist.length}</p>
-											{invalidTelegramAllowlist.length > 0 ? (
-												<Text role="label" tone="error">
-													Invalid entries: {invalidTelegramAllowlist.join(", ")}
-												</Text>
-											) : null}
-										</div>
-									</div>
-								) : null}
+								<Switch
+									id="telegram-require-mention"
+									checked={state.telegramRequireMention}
+									onCheckedChange={(checked) =>
+										form.setFieldValue("telegramRequireMention", checked)
+									}
+									size="sm"
+								/>
 							</Surface>
-						) : null}
 
-						{state.channel === "webchat" ? (
-							<Text role="body" tone="secondary">
-								No extra secrets needed — the tedi launches with built-in
-								webchat only.
-							</Text>
-						) : null}
+							{!state.telegramRequireMention &&
+							state.telegramGroupPolicy !== "disabled" ? (
+								<Alert variant="warning">
+									<ShieldWarning aria-hidden />
+									<AlertTitle>Telegram privacy mode required</AlertTitle>
+									<AlertDescription>
+										For the bot to see full group traffic, disable privacy mode
+										in @BotFather or make the bot a group admin, then re-add it
+										to the group.
+									</AlertDescription>
+								</Alert>
+							) : null}
 
-						{state.channel === "none" ? (
-							<Text role="body" tone="secondary">
-								Launch now with no channel token. You can connect Telegram or
-								pair devices later.
-							</Text>
-						) : null}
-
-						<Collapsible open={advanced} onOpenChange={onAdvancedChange}>
-							<CollapsibleDefaultTrigger className="flex min-h-9 w-full items-center gap-2 rounded-lg border border-kumo-line px-3 py-2 text-left hover:bg-kumo-tint coarse:min-h-11">
-								<Text as="span" role="body" weight="medium">
-									Advanced options
-								</Text>
-							</CollapsibleDefaultTrigger>
-							<CollapsibleDefaultContent className="pt-4">
-								<div className="space-y-4">
+							{state.telegramGroupPolicy === "allowlist" ? (
+								<div className="space-y-1">
 									<FormField
 										form={form}
-										name="personality"
-										label="Personality"
-										optional
-										description="Optional working style and tone; what it may do is set separately."
+										name="telegramGroupAllowFrom"
+										label="Allowed Telegram user IDs"
+										description="Enter one numeric Telegram user ID per line. Required when group access uses allowlist."
 									>
 										{(field, meta) => (
 											<FormTextarea
 												field={field}
 												{...meta}
-												placeholder="Optional SOUL.md-style personality prompt"
-												rows={5}
+												placeholder={"123456789\n987654321"}
+												rows={3}
+												className="font-mono"
 											/>
 										)}
 									</FormField>
-									<div className="grid gap-4 md:grid-cols-2">
-										<FormField
-											form={form}
-											name="language"
-											label="Language"
-											description="Preferred response language."
-										>
-											{(field, meta) => (
-												<FormSelect field={field} {...meta} items={LANGUAGES}>
-													{LANGUAGES.map((language) => (
-														<SelectItem
-															key={language.value}
-															value={language.value}
-														>
-															{language.label}
-														</SelectItem>
-													))}
-												</FormSelect>
-											)}
-										</FormField>
-										<FormField
-											form={form}
-											name="timezone"
-											label="Timezone"
-											description="Local-time context for schedules and coordination."
-										>
-											{(field, meta) => (
-												<FormSelect
-													field={field}
-													{...meta}
-													items={TIMEZONE_OPTIONS}
-												>
-													{TIMEZONE_OPTIONS.map((timezone) => (
-														<SelectItem
-															key={timezone.value}
-															value={timezone.value}
-														>
-															{timezone.label}
-														</SelectItem>
-													))}
-												</FormSelect>
-											)}
-										</FormField>
+									<div className="space-y-1 text-kumo-subtle type-tedix-label">
+										<p>Parsed IDs: {parsedTelegramAllowlist.length}</p>
+										{invalidTelegramAllowlist.length > 0 ? (
+											<Text role="label" tone="error">
+												Invalid entries: {invalidTelegramAllowlist.join(", ")}
+											</Text>
+										) : null}
 									</div>
 								</div>
-							</CollapsibleDefaultContent>
-						</Collapsible>
+							) : null}
+						</Surface>
+					) : null}
 
-						<section
-							aria-labelledby="launch-readiness-title"
-							className="grid gap-4 border-kumo-line border-t pt-5 sm:grid-cols-2"
-						>
-							<div className="sm:col-span-2">
-								<Text
-									as="h2"
-									id="launch-readiness-title"
-									role="section"
-									weight="semibold"
-								>
-									Ready to add your tedi?
-								</Text>
-								<Text role="body" tone="secondary" className="mt-1">
-									Confirm the model, connection, and authority checks before
-									creating this durable worker.
-								</Text>
-							</div>
-							<div className="grid gap-3">
-								<div>
-									<Text role="label" tone="secondary">
-										Model
-									</Text>
-									<Text weight="medium">
-										{selectedModel?.label ?? (state.model || "Not selected")}
-									</Text>
-								</div>
-								<div>
-									<Text role="label" tone="secondary">
-										Connection
-									</Text>
-									<Text weight="medium" className="capitalize">
-										{state.channel === "none" ? "Connect later" : state.channel}
-									</Text>
-									{state.channel === "telegram" ? (
-										<Text role="label" tone="secondary" className="mt-1">
-											DMs: {state.telegramDmPolicy} · Groups:{" "}
-											{state.telegramGroupPolicy} · Mention-only:{" "}
-											{state.telegramRequireMention ? "on" : "off"}
-										</Text>
-									) : null}
-								</div>
-							</div>
-							<div className="grid gap-3">
-								<div>
-									<Text role="label" tone="secondary">
-										Readiness
-									</Text>
-									<div className="mt-1 space-y-1 text-kumo-subtle type-tedix-label">
-										<p>Name: {state.name.trim() ? "ready" : "missing"}</p>
-										<p>
-											Channel inputs:{" "}
-											{channelPresenceReady ? "ready" : "needs attention"}
-										</p>
-										<p>
-											Token test:{" "}
-											{state.channel === "none" || state.channel === "webchat"
-												? "not required"
-												: selectedValidation?.valid
-													? "verified"
-													: "not verified"}
-										</p>
-									</div>
-								</div>
-								<div>
-									<Text role="label" tone="secondary">
-										Secrets to store
-									</Text>
-									<Text weight="medium">{secretCount}</Text>
-								</div>
-							</div>
-						</section>
+					{state.channel === "webchat" ? (
+						<Text role="body" tone="secondary">
+							No extra secrets needed — the tedi launches with built-in webchat
+							only.
+						</Text>
+					) : null}
 
-						{error ? (
-							<Text role="body" tone="error" as="p">
-								{error}
+					{state.channel === "none" ? (
+						<Text role="body" tone="secondary">
+							Launch now with no channel token. You can connect Telegram or pair
+							devices later.
+						</Text>
+					) : null}
+
+					<Collapsible open={advanced} onOpenChange={onAdvancedChange}>
+						<CollapsibleDefaultTrigger className="flex min-h-9 w-full items-center gap-2 rounded-lg border border-kumo-line px-3 py-2 text-left hover:bg-kumo-tint coarse:min-h-11">
+							<Text as="span" role="body" weight="medium">
+								Advanced options
 							</Text>
-						) : null}
+						</CollapsibleDefaultTrigger>
+						<CollapsibleDefaultContent className="pt-4">
+							<div className="space-y-4">
+								<FormField
+									form={form}
+									name="personality"
+									label="Personality"
+									optional
+									description="Optional working style and tone; what it may do is set separately."
+								>
+									{(field, meta) => (
+										<FormTextarea
+											field={field}
+											{...meta}
+											placeholder="Optional SOUL.md-style personality prompt"
+											rows={5}
+										/>
+									)}
+								</FormField>
+								<div className="grid gap-4 md:grid-cols-2">
+									<FormField
+										form={form}
+										name="language"
+										label="Language"
+										description="Preferred response language."
+									>
+										{(field, meta) => (
+											<FormSelect field={field} {...meta} items={LANGUAGES}>
+												{LANGUAGES.map((language) => (
+													<SelectItem
+														key={language.value}
+														value={language.value}
+													>
+														{language.label}
+													</SelectItem>
+												))}
+											</FormSelect>
+										)}
+									</FormField>
+									<FormField
+										form={form}
+										name="timezone"
+										label="Timezone"
+										description="Local-time context for schedules and coordination."
+									>
+										{(field, meta) => (
+											<FormSelect
+												field={field}
+												{...meta}
+												items={TIMEZONE_OPTIONS}
+											>
+												{TIMEZONE_OPTIONS.map((timezone) => (
+													<SelectItem
+														key={timezone.value}
+														value={timezone.value}
+													>
+														{timezone.label}
+													</SelectItem>
+												))}
+											</FormSelect>
+										)}
+									</FormField>
+								</div>
+							</div>
+						</CollapsibleDefaultContent>
+					</Collapsible>
+				</PageSection>
 
-						{!canCreateTedis ? (
-							<p className="text-kumo-subtle text-sm" role="note">
-								{TEDIS_CREATE_DENIED_REASON}
-							</p>
-						) : null}
-
-						<Button
-							type="submit"
-							disabled={!canLaunch || createMutation.isPending}
-							className="w-full"
-							title={!canCreateTedis ? TEDIS_CREATE_DENIED_REASON : undefined}
-						>
-							<RocketLaunch className="mr-2 h-4 w-4" />
-							{createMutation.isPending ? "Adding…" : "Add a tedi"}
-						</Button>
-					</CardContent>
-				</Card>
+				<PageSection
+					aria-labelledby="launch-readiness-title"
+					className="grid gap-4 border-kumo-line border-t pt-5 sm:grid-cols-2"
+				>
+					<div className="sm:col-span-2">
+						<SectionTitle id="launch-readiness-title">
+							Ready to add your tedi?
+						</SectionTitle>
+						<Text role="body" tone="secondary" className="mt-1">
+							Confirm the model, connection, and authority checks before
+							creating this durable worker.
+						</Text>
+					</div>
+					<div className="grid gap-3">
+						<div>
+							<Text role="label" tone="secondary">
+								Model
+							</Text>
+							<Text weight="medium">
+								{selectedModel?.label ?? (state.model || "Not selected")}
+							</Text>
+						</div>
+						<div>
+							<Text role="label" tone="secondary">
+								Connection
+							</Text>
+							<Text weight="medium" className="capitalize">
+								{state.channel === "none" ? "Connect later" : state.channel}
+							</Text>
+							{state.channel === "telegram" ? (
+								<Text role="label" tone="secondary" className="mt-1">
+									DMs: {state.telegramDmPolicy} · Groups:{" "}
+									{state.telegramGroupPolicy} · Mention-only:{" "}
+									{state.telegramRequireMention ? "on" : "off"}
+								</Text>
+							) : null}
+						</div>
+					</div>
+					<div className="grid gap-3">
+						<div>
+							<Text role="label" tone="secondary">
+								Readiness
+							</Text>
+							<div className="mt-1 space-y-1 text-kumo-subtle type-tedix-label">
+								<p>Name: {state.name.trim() ? "ready" : "missing"}</p>
+								<p>
+									Channel inputs:{" "}
+									{channelPresenceReady ? "ready" : "needs attention"}
+								</p>
+								<p>
+									Token test:{" "}
+									{state.channel === "none" || state.channel === "webchat"
+										? "not required"
+										: selectedValidation?.valid
+											? "verified"
+											: "not verified"}
+								</p>
+							</div>
+						</div>
+						<div>
+							<Text role="label" tone="secondary">
+								Secrets to store
+							</Text>
+							<Text weight="medium">{secretCount}</Text>
+						</div>
+					</div>
+				</PageSection>
 			</form>
-		</Page>
+		</PageShell>
 	);
 }
