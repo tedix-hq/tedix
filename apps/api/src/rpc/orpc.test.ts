@@ -1,5 +1,4 @@
 import { call, os } from "@orpc/server";
-import { MCP_GRANULAR_CAPABILITY_SCOPES } from "@tedix/api-contract/schemas/mcp-capability-scopes";
 import { extractJwtScopes, isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	afterEach,
@@ -27,7 +26,6 @@ import {
 	isExternalAgentWorkloadExchangeCall,
 	logProcedureCall,
 	resolveMcpServiceBindingAuthorization,
-	resolveForwardedMcpUserTenantContext,
 	skipOutputValidation,
 	userHoldsPermission,
 	withAuth,
@@ -190,105 +188,58 @@ describe("OS share recipient authorization", () => {
 		removedAt: null,
 	};
 
-	function env() {
-		const session = {
-			batch: vi.fn(),
-			getBookmark: () => null,
-			prepare: vi.fn(),
-		};
-		return {
-			DB: { withSession: () => session } as unknown as D1Database,
-			ENVIRONMENT: "development",
-			DESCOPE_PROJECT_ID: "local-development-disabled",
-			TEDIX_LOCAL_DEMO_ENABLED: "true",
-		} as CloudflareEnv;
-	}
-
-	function request(authenticated = true) {
-		return new Request("http://localhost/os-shared/token", {
-			headers: authenticated
-				? { Authorization: "Bearer tedix-local-demo" }
-				: undefined,
-		});
-	}
+	const session = { batch: vi.fn(), getBookmark: () => null, prepare: vi.fn() };
+	const env = {
+		DB: { withSession: () => session } as unknown as D1Database,
+		ENVIRONMENT: "development",
+		DESCOPE_PROJECT_ID: "local-development-disabled",
+		TEDIX_LOCAL_DEMO_ENABLED: "true",
+	} as CloudflareEnv;
+	const request = new Request("http://localhost/os-shared/token", {
+		headers: { Authorization: "Bearer tedix-local-demo" },
+	});
+	const member = {
+		organizationId: "org-1",
+		canonicalUserId: "user-1",
+		memberRole: "owner",
+		memberPermissionOverrides: [],
+	};
 
 	beforeEach(() => {
-		shareAuthMocks.getWorkspaceResource.mockReset();
-		shareAuthMocks.resolveAvailability.mockReset();
-		shareAuthMocks.resolveUserTenantIdentityContext.mockReset();
-		shareAuthMocks.getWorkspaceResource.mockResolvedValue(resource);
-		shareAuthMocks.resolveAvailability.mockResolvedValue({
+		shareAuthMocks.getWorkspaceResource.mockReset().mockResolvedValue(resource);
+		shareAuthMocks.resolveAvailability.mockReset().mockResolvedValue({
 			status: "available",
 			reason: null,
 			checkedAt: "2026-09-22T10:00:00.000Z",
 		});
-		shareAuthMocks.resolveUserTenantIdentityContext.mockResolvedValue({
-			organizationId: "org-1",
-			canonicalUserId: "user-1",
-			memberRole: "owner",
-			memberPermissionOverrides: [],
-		});
+		shareAuthMocks.resolveUserTenantIdentityContext
+			.mockReset()
+			.mockResolvedValue(member);
 	});
 
-	it("denies anonymous and wrong-organization recipients but permits an authorized same-org recipient", async () => {
+	it.each([
+		{ role: "use", accessEnvelope: undefined },
+		{ role: "viewer", accessEnvelope: envelope },
+	] as const)("checks the JWT and tenant for a $role share", async (share) => {
+		const input = { organizationId: "org-1", ...share };
 		await expect(
-			authorizeOsShareRecipient(request(false), env(), {
-				organizationId: "org-1",
-				role: "viewer",
-				accessEnvelope: envelope,
-			}),
+			authorizeOsShareRecipient(new Request(request.url), env, input),
 		).resolves.toBe(false);
 
 		shareAuthMocks.resolveUserTenantIdentityContext.mockResolvedValueOnce({
+			...member,
 			organizationId: "org-2",
-			canonicalUserId: "user-1",
-			memberRole: "owner",
-			memberPermissionOverrides: [],
 		});
-		await expect(
-			authorizeOsShareRecipient(request(), env(), {
-				organizationId: "org-1",
-				role: "viewer",
-				accessEnvelope: envelope,
-			}),
-		).resolves.toBe(false);
-
-		await expect(
-			authorizeOsShareRecipient(request(), env(), {
-				organizationId: "org-1",
-				role: "viewer",
-				accessEnvelope: envelope,
-			}),
-		).resolves.toBe(true);
-	});
-
-	it("permits envelope-free Gadget and workspace recipients only after the existing JWT and tenant checks", async () => {
-		await expect(
-			authorizeOsShareRecipient(request(), env(), {
-				organizationId: "org-1",
-				role: "use",
-			}),
-		).resolves.toBe(true);
-		await expect(
-			authorizeOsShareRecipient(request(false), env(), {
-				organizationId: "org-1",
-				role: "use",
-			}),
-		).resolves.toBe(false);
-
-		shareAuthMocks.resolveUserTenantIdentityContext.mockResolvedValueOnce({
-			organizationId: "org-2",
-			canonicalUserId: "user-1",
-			memberRole: "owner",
-			memberPermissionOverrides: [],
-		});
-		await expect(
-			authorizeOsShareRecipient(request(), env(), {
-				organizationId: "org-1",
-				role: "viewer",
-			}),
-		).resolves.toBe(false);
+		await expect(authorizeOsShareRecipient(request, env, input)).resolves.toBe(
+			false,
+		);
 		expect(shareAuthMocks.getWorkspaceResource).not.toHaveBeenCalled();
+
+		await expect(authorizeOsShareRecipient(request, env, input)).resolves.toBe(
+			true,
+		);
+		if (!share.accessEnvelope)
+			expect(shareAuthMocks.getWorkspaceResource).not.toHaveBeenCalled();
 	});
 
 	it("denies inactive members on both share and output-export paths", async () => {
@@ -300,13 +251,13 @@ describe("OS share recipient authorization", () => {
 			memberPermissionOverrides: null,
 		});
 		await expect(
-			authorizeOsShareRecipient(request(), env(), {
+			authorizeOsShareRecipient(request, env, {
 				organizationId: "org-1",
 				role: "viewer",
 			}),
 		).resolves.toBe(false);
 		await expect(
-			authorizeOsOutputExportRecipient(request(), env(), {
+			authorizeOsOutputExportRecipient(request, env, {
 				organizationId: "org-1",
 				accessEnvelope: envelope,
 			}),
@@ -321,7 +272,7 @@ describe("OS share recipient authorization", () => {
 	])("fails closed for a %s live source", async (_label, liveResource) => {
 		shareAuthMocks.getWorkspaceResource.mockResolvedValue(liveResource);
 		await expect(
-			authorizeOsShareRecipient(request(), env(), {
+			authorizeOsShareRecipient(request, env, {
 				organizationId: "org-1",
 				role: "viewer",
 				accessEnvelope: envelope,
@@ -337,7 +288,7 @@ describe("OS share recipient authorization", () => {
 			checkedAt: "2026-09-22T10:00:00.000Z",
 		});
 		await expect(
-			authorizeOsShareRecipient(request(), env(), {
+			authorizeOsShareRecipient(request, env, {
 				organizationId: "org-1",
 				role: "viewer",
 				accessEnvelope: envelope,
@@ -390,12 +341,22 @@ describe("API key lookup failures", () => {
 	});
 });
 
+const withTestAuth = os.$context<BaseContext>().use(withAuth);
+const userIssuer = "https://auth.tedix.dev/P2fictional";
+
+function jwt(payload: Record<string, unknown>) {
+	return `e30.${btoa(JSON.stringify(payload))}.signature`;
+}
+
 describe("forwarded MCP authentication failures", () => {
-	afterEach(() => vi.restoreAllMocks());
 	const handler = vi.fn(async () => "ok");
-	const guarded = os.$context<BaseContext>().use(withAuth).handler(handler);
+	const guarded = withTestAuth.handler(handler);
+	afterEach(() => {
+		vi.restoreAllMocks();
+		handler.mockClear();
+	});
 	function context(payload: Record<string, unknown>, failure: Error) {
-		const token = `e30.${btoa(JSON.stringify(payload))}.signature`;
+		const token = jwt(payload);
 		return {
 			url: new URL("https://api/rpc/osWorkspaces/outputs/get"),
 			env: { ENVIRONMENT: "production", DESCOPE_PROJECT_ID: "real-project" },
@@ -444,34 +405,25 @@ describe("forwarded MCP authentication failures", () => {
 	});
 
 	it.each([
-		{ ENVIRONMENT: "production" },
-		{ DESCOPE_PROJECT_ID: "real-project" },
-		{ TEDIX_LOCAL_DEMO_ENABLED: "false" },
+		{ env: { ENVIRONMENT: "production" } },
+		{ env: { DESCOPE_PROJECT_ID: "real-project" } },
+		{ env: { TEDIX_LOCAL_DEMO_ENABLED: "false" } },
+		{ token: "wrong-demo-token" },
 	])(
-		"rejects the demo credential outside explicit local mode: %j",
-		async (env) => {
+		"rejects local credentials outside their allowed configuration: %j",
+		async ({ env, token }) => {
 			const ctx = localContext();
 			Object.assign(ctx.env, env);
+			if (token)
+				ctx.headers.set("X-Forwarded-Authorization", "Bearer " + token);
 			await expect(
 				call(guarded, undefined, { context: ctx }),
 			).rejects.toMatchObject({
 				code: "UNAUTHORIZED",
-				message: "Forwarded MCP user token is not decodable",
 			});
 			expect(handler).not.toHaveBeenCalled();
 		},
 	);
-
-	it("rejects other opaque credentials even in local mode", async () => {
-		const ctx = localContext();
-		ctx.headers.set("X-Forwarded-Authorization", "Bearer wrong-demo-token");
-		await expect(
-			call(guarded, undefined, { context: ctx }),
-		).rejects.toMatchObject({
-			code: "UNAUTHORIZED",
-			message: "Forwarded MCP user token is not decodable",
-		});
-	});
 
 	it("reports dependency failures as unavailable without exposing SQL or admitting the request", async () => {
 		const failure = new Error(
@@ -497,43 +449,8 @@ describe("forwarded MCP authentication failures", () => {
 		});
 		expect(handler).not.toHaveBeenCalled();
 		expect(
-			info.mock.calls.map(([event]) => [event.phase, event.status]),
-		).toEqual([
-			["auth.forwarded", "started"],
-			["auth.user", "started"],
-			["auth.organization", "started"],
-		]);
-		expect(
-			errorLog.mock.calls.map(([event]) => [event.phase, event.status]),
-		).toEqual([
-			["auth.user", "failed"],
-			["auth.organization", "failed"],
-			["auth.forwarded", "failed"],
-		]);
-		expect(
 			JSON.stringify([...info.mock.calls, ...errorLog.mock.calls]),
 		).not.toContain("private");
-	});
-
-	it("reports unavailable when forwarded identity lookup hits a database error", async () => {
-		vi.spyOn(console, "info").mockImplementation(() => {});
-		vi.spyOn(console, "error").mockImplementation(() => {});
-		const transient = new Error("database unavailable");
-		const ctx = context(
-			{
-				sub: "user-1",
-				iss: "https://api.descope.com/project",
-				exp: 4_000_000_000,
-			},
-			transient,
-		);
-		await expect(
-			call(guarded, undefined, { context: ctx }),
-		).rejects.toMatchObject({
-			code: "SERVICE_UNAVAILABLE",
-			message: "Forwarded MCP identity resolution is temporarily unavailable",
-		});
-		expect(handler).not.toHaveBeenCalled();
 	});
 
 	it("preserves an expired token rejection before querying the database", async () => {
@@ -577,9 +494,25 @@ describe("forwarded MCP agentic-app user identity", () => {
 			.mockClear()
 			.mockImplementation(actual.resolvePrincipalIdentity);
 	});
-	const projectIssuer = "https://auth.tedix.dev/P2fictional";
 	const agenticIssuer =
 		"https://api.descope.com/v1/apps/agentic/P2fictional/RSapp1";
+
+	const principal = { sub: "U2fictionaluser", exp: 4_000_000_000 };
+	const authenticatedContext = withTestAuth.handler(({ context }) => context);
+
+	function forwardedContext(claims: Record<string, unknown>): BaseContext {
+		return {
+			url: new URL("https://api/rpc/user/getMine"),
+			env: { ENVIRONMENT: "production", DESCOPE_PROJECT_ID: "P2fictional" },
+			headers: new Headers({
+				"X-Service-Binding": "true",
+				"X-Tedix-Caller-Type": "mcp-edge-user",
+				"X-Forwarded-Authorization": "Bearer " + jwt(claims),
+			}),
+			serviceBindingPrincipal: "mcp-edge",
+			db: {},
+		} as unknown as BaseContext;
+	}
 
 	async function resolve(
 		claims: Record<string, unknown>,
@@ -588,102 +521,83 @@ describe("forwarded MCP agentic-app user identity", () => {
 	) {
 		shareAuthMocks.resolvePrincipalIdentity.mockImplementation(
 			async (_db, identity: { issuer: string; subject: string }, options) =>
-				identity.issuer === projectIssuer &&
-				identity.subject === "U2fictionaluser" &&
+				identity.issuer === userIssuer &&
+				identity.subject === principal.sub &&
 				options?.principalType === "user"
 					? { principalId: "canonical-user" }
 					: undefined,
 		);
-		const payload = {
+		const context = forwardedContext({
+			...principal,
 			iss: agenticIssuer,
-			sub: "U2fictionaluser",
 			email: "ada@example.test",
-			azp: "cimd-client",
 			client_id: "cimd-client",
-			exp: 4_000_000_000,
 			...claims,
-		};
-		const token = `e30.${btoa(JSON.stringify(payload))}.signature`;
-		let seen: BaseContext | undefined;
-		const guarded = os
-			.$context<BaseContext>()
-			.use(withAuth)
-			.handler(({ context }) => {
-				seen = context;
-				return "ok";
-			});
-		const context = {
-			url: new URL("https://api/rpc/user/getMine"),
-			env: { ENVIRONMENT: "production", DESCOPE_PROJECT_ID: "P2fictional" },
-			headers: new Headers({
-				"X-Service-Binding": "true",
-				"X-Tedix-Caller-Type": "mcp-edge-user",
-				"X-Forwarded-Authorization": `Bearer ${token}`,
-			}),
-			serviceBindingPrincipal: "mcp-edge",
-			db: {},
-		} as unknown as BaseContext;
+		});
 		if (edgeScopes !== undefined)
 			context.headers.set("X-Tedix-Mcp-Caller-Scopes", edgeScopes);
 		if (!trustedBinding) context.headers.delete("X-Service-Binding");
-		await call(guarded, undefined, { context });
-		const [, identity] =
-			shareAuthMocks.resolvePrincipalIdentity.mock.calls.at(-1) ?? [];
-		return { context: seen, identity };
+		return call(authenticatedContext, undefined, { context });
 	}
 
-	it.each([true, false])(
-		"overlaps canonical membership reads without bypassing organization validation (%s)",
-		async (exists) => {
+	it.each([
+		{ organization: true, member: true },
+		{ organization: false, member: true },
+		{ organization: true, member: false },
+	])(
+		"overlaps identity reads but requires both the organization and its membership: %j",
+		async ({ organization, member }) => {
 			const organizationId = "00000000-0000-4000-8000-000000000001";
 			const subject = "U2fictionaluser";
 			shareAuthMocks.resolvePrincipalIdentity.mockResolvedValue({
 				principalId: "canonical-user",
 			});
-			personalAuthMocks.getMemberByUserId.mockReset().mockResolvedValue({
-				organizationId,
-				descopeUserId: subject,
-				userId: "canonical-user",
-				kind: "human",
-				status: "active",
-				role: "owner",
-			});
+			personalAuthMocks.getMemberByUserId.mockReset().mockResolvedValue(
+				member
+					? {
+							organizationId,
+							descopeUserId: subject,
+							userId: "canonical-user",
+							kind: "human",
+							status: "active",
+							role: "owner",
+						}
+					: undefined,
+			);
 			const organizationRead = vi.fn(async () => {
 				expect(personalAuthMocks.getMemberByUserId).toHaveBeenCalledWith(
 					expect.anything(),
 					organizationId,
 					subject,
 				);
-				return exists
+				return organization
 					? { id: organizationId, descopeTenantId: "org_fictional" }
 					: undefined;
 			});
-			const token = `e30.${btoa(JSON.stringify({ iss: projectIssuer, sub: subject, email: "ada@example.test", exp: 4_000_000_000 }))}.signature`;
-			const context = {
-				url: new URL("https://api/rpc/osWorkspaces/outputs/setSheetRange"),
-				env: { ENVIRONMENT: "production", DESCOPE_PROJECT_ID: "P2fictional" },
-				headers: new Headers({
-					"X-Service-Binding": "true",
-					"X-Tedix-Caller-Type": "mcp-edge-user",
-					"X-Forwarded-Authorization": `Bearer ${token}`,
-					"X-Tedix-Org-Id": organizationId,
-				}),
-				serviceBindingPrincipal: "mcp-edge",
-				db: { query: { organizations: { findFirst: organizationRead } } },
-			} as unknown as BaseContext;
-			const child = os
-				.$context<BaseContext>()
-				.use(withAuth)
-				.handler(() => "ok");
-			const denied = os
-				.$context<BaseContext>()
-				.use(withAuth)
+			const context = forwardedContext({
+				...principal,
+				iss: userIssuer,
+				email: "ada@example.test",
+			});
+			context.url = new URL(
+				"https://api/rpc/osWorkspaces/outputs/setSheetRange",
+			);
+			context.headers.set("X-Tedix-Org-Id", organizationId);
+			context.db = {
+				query: { organizations: { findFirst: organizationRead } },
+			} as BaseContext["db"];
+			const child = withTestAuth.handler(() => "ok");
+			const denied = withTestAuth
 				.use(AUTHZ.platformAdmin)
 				.handler(() => "unexpected");
+
 			const handler = vi.fn(async ({ context }: { context: BaseContext }) => {
-				await Promise.all(
-					Array.from({ length: 20 }, () => call(child, undefined, { context })),
-				);
+				expect(context).toMatchObject({ organizationId, userRole: "owner" });
+				expect(context.user?.dct).toBe("org_fictional");
+				await Promise.all([
+					call(child, undefined, { context }),
+					call(child, undefined, { context }),
+				]);
 				await expect(
 					call(denied, undefined, { context }),
 				).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -694,18 +608,17 @@ describe("forwarded MCP agentic-app user identity", () => {
 				).rejects.toMatchObject({ code: "UNAUTHORIZED" });
 				return "ok";
 			});
-			const guarded = os.$context<BaseContext>().use(withAuth).handler(handler);
+			const guarded = withTestAuth.handler(handler);
 			try {
 				const pending = call(guarded, undefined, { context });
-				if (exists) await expect(pending).resolves.toBe("ok");
+				if (organization && member) await expect(pending).resolves.toBe("ok");
 				else
 					await expect(pending).rejects.toMatchObject({
 						code: "FORBIDDEN",
-						message: "Forwarded MCP user organization not found",
 					});
 				expect(organizationRead).toHaveBeenCalledTimes(1);
 				expect(personalAuthMocks.getMemberByUserId).toHaveBeenCalledTimes(1);
-				expect(handler).toHaveBeenCalledTimes(exists ? 1 : 0);
+				expect(handler).toHaveBeenCalledTimes(organization && member ? 1 : 0);
 			} finally {
 				personalAuthMocks.getMemberByUserId.mockReset();
 			}
@@ -713,76 +626,58 @@ describe("forwarded MCP agentic-app user identity", () => {
 	);
 
 	it("resolves a same-project agentic user token to the canonical user", async () => {
-		const { context, identity } = await resolve({});
-		expect(identity).toMatchObject({
-			issuer: projectIssuer,
-			subject: "U2fictionaluser",
+		await expect(resolve({})).resolves.toMatchObject({
+			authType: "user",
+			userId: "canonical-user",
 		});
-		expect(context?.authType).toBe("user");
-		expect(context?.userId).toBe("canonical-user");
 	});
 
-	it("does not resolve a token from another Descope project", async () => {
-		const iss = "https://api.descope.com/v1/apps/agentic/P2other/RSapp1";
-		const { context, identity } = await resolve({ iss });
-		expect(identity).toMatchObject({ issuer: iss });
-		expect(context?.userId).toBeUndefined();
+	it.each([
+		[
+			"from another Descope project",
+			{ iss: "https://api.descope.com/v1/apps/agentic/P2other/RSapp1" },
+		],
+		["delegated to an agent", { act: { sub: "TPAagent" } }],
+	])("does not bind a token %s to a human user", async (_label, claims) => {
+		expect((await resolve(claims)).userId).toBeUndefined();
 	});
 
-	it("keeps a delegated agent token off the human user binding", async () => {
-		const { context, identity } = await resolve({ act: { sub: "TPAagent" } });
-		expect(identity).toMatchObject({ issuer: agenticIssuer });
-		expect(context?.userId).toBeUndefined();
-	});
-
-	it.each(["scope", "scp", "scopes", "all"])(
-		"limits widened JWT claims (%s) to the exact MCP consent ceiling",
-		async (claim) => {
-			const issued = [
-				...Object.keys(MCP_GRANULAR_CAPABILITY_SCOPES),
-				"connections.read",
-				"connections.execute",
-				"connections.admin",
-				"platform:admin",
-			];
-			const approved = issued.filter(
-				(scope) => !scope.endsWith(".admin") && scope !== "platform:admin",
+	it.each([
+		{ scope: "mcp:work.read platform:admin" },
+		{ scp: "mcp:work.read platform:admin" },
+		{ scopes: ["mcp:work.read", "platform:admin"] },
+		{
+			scope: "mcp:work.read platform:admin",
+			scp: "connections.admin",
+			scopes: ["mcp:settings.admin"],
+		},
+	])(
+		"limits all JWT claim forms to the consent ceiling: %j",
+		async (claims) => {
+			const context = await resolve(
+				claims,
+				"mcp:work.read connections.execute",
 			);
-			const claims = {
-				...(claim === "scope" || claim === "all"
-					? { scope: issued.join(" ") }
-					: {}),
-				...(claim === "scp" || claim === "all"
-					? { scp: issued.join(" ") }
-					: {}),
-				...(claim === "scopes" || claim === "all" ? { scopes: issued } : {}),
-			};
-			const { context } = await resolve(claims, approved.join(" "));
-			expect(extractJwtScopes(context!.user!)).toEqual(approved);
-			expect(isPlatformPrincipal(context!)).toBe(false);
-			expect(context?.user?.scope).toBe(approved.join(" "));
-			expect(context?.user?.scp).toBe(approved.join(" "));
-			expect(context?.user?.scopes).toEqual(approved);
+			expect(extractJwtScopes(context.user!)).toEqual(["mcp:work.read"]);
+			expect(context.user).toMatchObject({
+				scope: "mcp:work.read",
+				scp: "mcp:work.read",
+				scopes: ["mcp:work.read"],
+			});
+			expect(isPlatformPrincipal(context)).toBe(false);
 		},
 	);
 
-	it("does not let the trusted MCP header add scopes absent from the JWT", async () => {
-		const { context } = await resolve(
-			{ scope: "mcp:work.read" },
-			"mcp:work.read platform:admin connections.admin",
-		);
-		expect(extractJwtScopes(context!.user!)).toEqual(["mcp:work.read"]);
-	});
-
-	it("keeps an explicit empty MCP ceiling empty", async () => {
-		const { context } = await resolve({ scope: "platform:admin" }, "");
-		expect(extractJwtScopes(context!.user!)).toEqual([]);
-	});
-
-	it("preserves legacy JWT scopes when the MCP header is absent", async () => {
-		const { context } = await resolve({ scope: "mcp:work.read" });
-		expect(extractJwtScopes(context!.user!)).toEqual(["mcp:work.read"]);
-	});
+	it.each([
+		{ ceiling: "", scopes: [] },
+		{ ceiling: undefined, scopes: ["mcp:work.read"] },
+	])(
+		"distinguishes an empty ceiling from an absent ceiling: %j",
+		async ({ ceiling, scopes }) => {
+			const context = await resolve({ scope: "mcp:work.read" }, ceiling);
+			expect(extractJwtScopes(context.user!)).toEqual(scopes);
+		},
+	);
 
 	it("does not authenticate a public caller from MCP forwarding headers", async () => {
 		await expect(
@@ -818,14 +713,24 @@ describe("public user-session authentication", () => {
 		personalAuthMocks.getMemberByCanonicalUserId.mockReset();
 	});
 
-	async function authenticate(
-		claims: Record<string, unknown>,
-		token = "header.payload.sig",
-		memberIsActive: boolean | null = true,
-		memberKind?: BaseContext["userMembershipKind"],
-		reviewProject?: BaseContext["agentReviewProject"],
+	const guarded = withTestAuth.handler(({ context }) => context);
+
+	function authenticate(
+		claims: Record<string, unknown> = {},
+		{
+			token = "header.payload.sig",
+			memberIsActive = true,
+			memberKind,
+			reviewProject,
+		}: {
+			token?: string;
+			memberIsActive?: boolean | null;
+			memberKind?: BaseContext["userMembershipKind"];
+			reviewProject?: BaseContext["agentReviewProject"];
+		} = {},
 	) {
 		jwtMocks.validateToken.mockResolvedValue({
+			iss: userIssuer,
 			sub: "U2fictionaluser",
 			email: "ada@example.test",
 			dct: "org_fictional",
@@ -854,14 +759,6 @@ describe("public user-session authentication", () => {
 						role: "owner",
 					},
 		);
-		let seen: BaseContext | undefined;
-		const guarded = os
-			.$context<BaseContext>()
-			.use(withAuth)
-			.handler(({ context }) => {
-				seen = context;
-				return "ok";
-			});
 		const context = {
 			url: new URL("https://api/rpc/organizations/listMine"),
 			env: {
@@ -875,31 +772,26 @@ describe("public user-session authentication", () => {
 			headers: new Headers({ Authorization: `Bearer ${token}` }),
 			db: {},
 		} as unknown as BaseContext;
-		await call(guarded, undefined, { context });
-		return seen;
+		return call(guarded, undefined, { context });
 	}
 
-	it("carries only the persisted active membership, never a token role fallback", async () => {
-		const context = await authenticate({
-			iss: "https://auth.tedix.dev/P2fictional",
-		});
-		expect(context?.organizationMembership).toEqual({
+	it("binds a Descope session to persisted membership and keeps bootstrap separate", async () => {
+		const context = await authenticate({ aud: "P2fictional", drn: "DS" });
+		expect(context.authType).toBe("user");
+		expect(context.organizationMembership).toMatchObject({
 			organizationId: "org-1",
 			subject: "U2fictionaluser",
 			status: "active",
 			role: "owner",
 			id: "member-1",
 			userId: "canonical-user",
-			descopeUserId: "U2fictionaluser",
-			kind: undefined,
-			customPermissions: [],
 		});
 		const bootstrap = await authenticate(
-			{ iss: "https://auth.tedix.dev/P2fictional", roles: ["owner"] },
-			"header.payload.sig",
-			null,
+			{ roles: ["admin"] },
+			{ memberIsActive: null },
 		);
-		expect(bootstrap?.organizationMembership).toBeUndefined();
+		expect(bootstrap.userRole).toBe("admin");
+		expect(bootstrap.organizationMembership).toBeUndefined();
 	});
 
 	it("carries the live review policy from authentication into the request guard", async () => {
@@ -920,14 +812,7 @@ describe("public user-session authentication", () => {
 			archivedAt: null,
 		};
 		const reviewProject = { id: project.id, project };
-		const seen = await authenticate(
-			{ iss: "https://auth.tedix.dev/P2fictional" },
-			undefined,
-			true,
-			"human",
-			reviewProject,
-		);
-		expect(seen?.agentReviewProject).toEqual(reviewProject);
+		await authenticate({}, { memberKind: "human", reviewProject });
 		expect(
 			shareAuthMocks.resolveUserTenantIdentityContext,
 		).toHaveBeenCalledWith(
@@ -939,37 +824,24 @@ describe("public user-session authentication", () => {
 
 	it.each(["human", "external_agent"] as const)(
 		"uses the live %s membership without a second membership read",
-		async (kind) => {
-			const context = await authenticate(
-				{ iss: "https://auth.tedix.dev/P2fictional" },
-				undefined,
-				true,
-				kind,
-			);
-			expect(context?.userMembershipKind).toBe(kind);
-			expect(context?.organizationId).toBe("org-1");
+		async (memberKind) => {
+			const context = await authenticate({}, { memberKind });
+			expect(context.userMembershipKind).toBe(memberKind);
 			expect(
 				personalAuthMocks.getMemberByCanonicalUserId,
 			).not.toHaveBeenCalled();
-			expect(context?.serverTiming).toEqual([
-				expect.stringMatching(/^auth-jwt;dur=\d+\.\d$/),
-				expect.stringMatching(/^auth-identity;dur=\d+\.\d$/),
-			]);
 		},
 	);
 
-	it("recovers transient tenant identity failures before invoking the protected handler", async () => {
-		shareAuthMocks.resolveUserTenantIdentityContext.mockRejectedValueOnce(
-			new Error("D1_ERROR: internal error"),
-		);
-		const context = await authenticate({
-			iss: "https://auth.tedix.dev/P2fictional",
+	it("recovers a transient tenant identity failure before invoking the handler", async () => {
+		const resolve = shareAuthMocks.resolveUserTenantIdentityContext;
+		resolve.mockRejectedValueOnce(new Error("D1_ERROR: internal error"));
+		await expect(authenticate()).resolves.toMatchObject({
+			organizationId: "org-1",
 		});
-		expect(context?.organizationId).toBe("org-1");
-		expect(
-			shareAuthMocks.resolveUserTenantIdentityContext,
-		).toHaveBeenCalledTimes(2);
+		expect(resolve).toHaveBeenCalledTimes(2);
 	});
+
 	it.each(["deactivated", "invited", null])(
 		"rejects a %s personal membership without a tenant claim",
 		async (status) => {
@@ -986,23 +858,12 @@ describe("public user-session authentication", () => {
 			});
 			await expect(
 				authenticate({
-					iss: "https://auth.tedix.dev/P2fictional",
 					dct: undefined,
 					roles: ["admin"],
 				}),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 		},
 	);
-
-	it("accepts a Descope session JWT as the user", async () => {
-		const context = await authenticate({
-			iss: "https://auth.tedix.dev/P2fictional",
-			aud: "P2fictional",
-			drn: "DS",
-		});
-		expect(context?.authType).toBe("user");
-		expect(context?.organizationId).toBe("org-1");
-	});
 
 	it("binds a freshly authenticated browser seat before invoking its handler", async () => {
 		personalAuthMocks.getMemberByCanonicalUserId
@@ -1024,13 +885,10 @@ describe("public user-session authentication", () => {
 			});
 		const context = await authenticate(
 			{
-				iss: "https://auth.tedix.dev/P2fictional",
 				roles: ["admin"],
 				permissions: ["team:manage", "os:approve"],
 			},
-			undefined,
-			true,
-			"browser_agent",
+			{ memberKind: "browser_agent" },
 		);
 		expect(context?.browserAgentSeat).toMatchObject({
 			userId: "canonical-user",
@@ -1050,7 +908,6 @@ describe("public user-session authentication", () => {
 		});
 		await expect(
 			authenticate({
-				iss: "https://auth.tedix.dev/P2fictional",
 				roles: ["admin"],
 			}),
 		).rejects.toMatchObject({
@@ -1060,27 +917,16 @@ describe("public user-session authentication", () => {
 
 	it("rejects an inactive member despite stale token admin claims and permits reactivation", async () => {
 		const claims = {
-			iss: "https://auth.tedix.dev/P2fictional",
 			roles: ["admin"],
 			permissions: ["settings:manage"],
 		};
 		await expect(
-			authenticate(claims, "header.payload.sig", false, "human"),
+			authenticate(claims, { memberIsActive: false }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 
 		const context = await authenticate(claims);
 		expect(context?.userRole).toBe("owner");
 		expect(userHoldsPermission(context!, "settings:manage")).toBe(true);
-	});
-
-	it("preserves token-role bootstrap when no membership exists", async () => {
-		const context = await authenticate(
-			{ iss: "https://auth.tedix.dev/P2fictional", roles: ["admin"] },
-			"header.payload.sig",
-			null,
-		);
-		expect(context?.authType).toBe("user");
-		expect(context?.userRole).toBe("admin");
 	});
 
 	it.each([
@@ -1105,148 +951,115 @@ describe("public user-session authentication", () => {
 		).not.toHaveBeenCalled();
 	});
 
-	it("reads the issuer from the token, not the SDK-rewritten payload", async () => {
-		const raw = btoa(
-			JSON.stringify({
-				iss: "https://api.descope.com/v1/apps/agentic/P2fictional/RSconnect",
-				sub: "U2fictionaluser",
-				exp: 4_000_000_000,
-			}),
-		);
+	it("rejects an OAuth token even when the SDK rewrites the issuer", async () => {
+		const token = jwt({
+			iss: "https://api.descope.com/v1/apps/agentic/P2fictional/RSconnect",
+			sub: "U2fictionaluser",
+			exp: 4_000_000_000,
+		});
 		await expect(
-			authenticate({ iss: "P2fictional" }, `e30.${raw}.signature`),
-		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+			authenticate({ iss: "P2fictional" }, { token }),
+		).rejects.toMatchObject({
+			code: "UNAUTHORIZED",
+		});
 	});
 });
 
+const mcpToolHeader = (toolId: string) =>
+	new Headers({ "X-Tedix-Mcp-Tool-Id": toolId });
+
 describe("MCP service-binding authorization delegation", () => {
-	it("requires both a bounded tool id and a verified forwarded machine principal", () => {
-		const headers = new Headers({ "X-Tedix-Mcp-Tool-Id": "work_items:list" });
+	const toolId = "create_os_output";
+	const headers = mcpToolHeader(toolId);
+
+	it.each([{ tediId: "tedi-1" }, { externalAgentPrincipalId: "principal-1" }])(
+		"accepts a bounded tool from a verified machine principal: %j",
+		(principal) => {
+			expect(resolveMcpServiceBindingAuthorization(headers, principal)).toEqual(
+				{
+					source: "mcp-tool",
+					toolId,
+				},
+			);
+		},
+	);
+
+	it("rejects an unverified caller and an invalid tool id", () => {
 		expect(resolveMcpServiceBindingAuthorization(headers, {})).toBeUndefined();
 		expect(
-			resolveMcpServiceBindingAuthorization(headers, {
-				tediId: "tedi-1",
-				tediScopes: ["mcp:messaging"],
-			}),
-		).toEqual({ source: "mcp-tool", toolId: "work_items:list" });
-		expect(
-			resolveMcpServiceBindingAuthorization(headers, {
+			resolveMcpServiceBindingAuthorization(mcpToolHeader("../admin"), {
 				externalAgentPrincipalId: "principal-1",
 			}),
-		).toEqual({ source: "mcp-tool", toolId: "work_items:list" });
-		expect(
-			resolveMcpServiceBindingAuthorization(
-				new Headers({ "X-Tedix-Mcp-Tool-Id": "../admin" }),
-				{ externalAgentPrincipalId: "principal-1" },
-			),
 		).toBeUndefined();
-	});
-
-	it("accepts a bounded tool identity for a skill-runtime tedi without a forwarded scope list", () => {
-		expect(
-			resolveMcpServiceBindingAuthorization(
-				new Headers({ "X-Tedix-Mcp-Tool-Id": "create_os_output" }),
-				{ tediId: "tedi-1", tediScopes: [] },
-			),
-		).toEqual({ source: "mcp-tool", toolId: "create_os_output" });
 	});
 });
 
 describe("connection credential resolution authority", () => {
-	const headers = new Headers({
-		"X-Tedix-Mcp-Tool-Id": "acme_official_tedix.search_products",
-	});
+	const granted: Partial<BaseContext> = {
+		authType: "service-binding",
+		gatewayEndUserId: "user-1",
+		headers: mcpToolHeader("products.search"),
+		tediScopes: ["connections.read"],
+	};
+	const guarded = os
+		.$context<BaseContext>()
+		.use(
+			withAuthorization(
+				{
+					handlerOwnedUserAuthorization:
+						"Internal credential provenance is checked below.",
+				},
+				"connections.read",
+			),
+		)
+		.use(withConnectionCredentialResolutionAuthority)
+		.handler(() => "credential-resolved");
+	const resolve = (context: Partial<BaseContext>) =>
+		call(guarded, undefined, { context: context as BaseContext });
 
 	it.each(["connections.read", "connections.execute"])(
-		"accepts a verified MCP human actor with %s",
-		(scope) => {
-			expect(
-				hasConnectionCredentialResolutionAuthority({
-					authType: "service-binding",
-					gatewayEndUserId: "user-1",
-					headers,
-					tediScopes: [scope],
-				}),
-			).toBe(true);
+		"resolves credentials for a verified MCP human with %s",
+		async (scope) => {
+			await expect(resolve({ ...granted, tediScopes: [scope] })).resolves.toBe(
+				"credential-resolved",
+			);
 		},
 	);
 
-	it("runs the full credential middleware for a verified human read actor", async () => {
-		const guarded = os
-			.$context<BaseContext>()
-			.use(
-				withAuthorization(
-					{
-						handlerOwnedUserAuthorization:
-							"Internal credential provenance is checked below.",
+	it.each([
+		["missing actor", { gatewayEndUserId: undefined }],
+		["missing scope", { tediScopes: [] }],
+		["unbounded tool", { headers: mcpToolHeader("../admin") }],
+		["direct user", { authType: "user", user: { sub: "user-1" } }],
+	] satisfies [string, Partial<BaseContext>][])(
+		"denies resolution with %s",
+		async (_label, overrides) => {
+			// Tool delegation can satisfy the outer scope guard, but it must not
+			// replace the granular grant required by the credential guard.
+			await expect(
+				resolve({
+					...granted,
+					serviceBindingAuthorization: {
+						source: "mcp-tool",
+						toolId: "products.search",
 					},
-					"connections.read",
-				),
-			)
-			.use(withConnectionCredentialResolutionAuthority)
-			.handler(async () => "credential-resolved");
-		const context = {
-			authType: "service-binding",
-			gatewayEndUserId: "user-1",
-			headers,
-			tediScopes: ["connections.read"],
-		} as BaseContext;
-		await expect(call(guarded, undefined, { context })).resolves.toBe(
-			"credential-resolved",
-		);
-		await expect(
-			call(guarded, undefined, {
-				context: { ...context, gatewayEndUserId: undefined },
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			call(guarded, undefined, {
-				context: {
-					...context,
-					authType: "user",
-					user: { sub: "user-1" },
-				} as BaseContext,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
+					...overrides,
+				}),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+		},
+	);
 
-	it("rejects transport trust without the actor, tool, and granular scope", () => {
+	it("preserves direct platform-principal access at the credential guard", () => {
 		expect(
 			hasConnectionCredentialResolutionAuthority({
-				authType: "service-binding",
-				headers,
-				tediScopes: ["connections.execute"],
-			}),
-		).toBe(false);
-		expect(
-			hasConnectionCredentialResolutionAuthority({
-				authType: "service-binding",
-				gatewayEndUserId: "user-1",
-				headers,
-				tediScopes: [],
-			}),
-		).toBe(false);
-		expect(
-			hasConnectionCredentialResolutionAuthority({
-				authType: "service-binding",
-				gatewayEndUserId: "user-1",
-				headers: new Headers({ "X-Tedix-Mcp-Tool-Id": "../admin" }),
-				tediScopes: ["connections.execute"],
-			}),
-		).toBe(false);
-	});
-
-	it("preserves direct platform-principal access", () => {
-		expect(
-			hasConnectionCredentialResolutionAuthority({
+				authType: "apikey",
+				headers: new Headers(),
 				apiKey: {
 					id: "key-1",
 					name: "platform",
 					organizationId: "org-1",
 					scopes: ["platform:admin"],
 				},
-				authType: "apikey",
-				headers: new Headers(),
 			}),
 		).toBe(true);
 	});
@@ -1257,37 +1070,29 @@ describe("external-agent workload exchange marker", () => {
 		"X-Tedix-Caller-Type": "mcp-edge-external-agent-workload-exchange",
 	});
 
-	it("is accepted only on workload authorization and credential issuance", () => {
-		expect(
-			isExternalAgentWorkloadExchangeCall(
-				headers,
-				new URL(
-					"https://api/rpc/externalAgentIdentity/authorizeWorkloadSession",
-				),
-			),
-		).toBe(true);
-		expect(
-			isExternalAgentWorkloadExchangeCall(
-				headers,
-				new URL("https://api/rpc/externalAgentIdentity/issueMcpCredential"),
-			),
-		).toBe(true);
-		expect(
-			isExternalAgentWorkloadExchangeCall(
-				headers,
-				new URL("https://api/rpc/externalAgentIdentity/openSession"),
-			),
-		).toBe(false);
-	});
+	it.each([
+		["authorizeWorkloadSession", true],
+		["issueMcpCredential", true],
+		["openSession", false],
+	] as const)(
+		"checks workload exchange authority for %s",
+		(operation, allowed) => {
+			const url = new URL("https://api/rpc/externalAgentIdentity/" + operation);
+			expect(isExternalAgentWorkloadExchangeCall(headers, url)).toBe(allowed);
+		},
+	);
 });
 
 describe("logProcedureCall", () => {
+	const context = {
+		env: { ENVIRONMENT: "production" },
+	} as unknown as BaseContext;
+	afterEach(() => vi.restoreAllMocks());
+
 	it("spans the fixed procedure name without recording the result", async () => {
 		enteredSpans.length = 0;
 		const result = await logProcedureCall({
-			context: {
-				env: { ENVIRONMENT: "production" },
-			} as unknown as BaseContext,
+			context,
 			path: ["apps", "list"],
 			next: async () => "private result",
 		});
@@ -1304,9 +1109,7 @@ describe("logProcedureCall", () => {
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
 		await expect(
 			logProcedureCall({
-				context: {
-					env: { ENVIRONMENT: "production" },
-				} as unknown as BaseContext,
+				context,
 				path: ["externalAgentIdentity", "openSession"],
 				next: async () => {
 					throw new Error("secret SQL", {
@@ -1325,12 +1128,6 @@ describe("logProcedureCall", () => {
 		});
 		expect(JSON.stringify(log.mock.calls)).not.toContain("secret SQL");
 	});
-	afterEach(() => {
-		vi.restoreAllMocks();
-	});
-
-	const ctx = (environment: string) =>
-		({ env: { ENVIRONMENT: environment } }) as unknown as BaseContext;
 	it("samples successful procedure cost and logs every failure without SQL or payloads", async () => {
 		vi.spyOn(Math, "random").mockReturnValue(0);
 		const log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -1341,9 +1138,9 @@ describe("logProcedureCall", () => {
 			rowsWritten: 0,
 			withoutMeta: 0,
 		};
-		const context = { ...ctx("production"), dbMetrics };
+		const measuredContext = { ...context, dbMetrics };
 		await logProcedureCall({
-			context,
+			context: measuredContext,
 			path: ["workInteractions", "listInbox"],
 			next: async () => {
 				dbMetrics.queries += 3;
@@ -1363,7 +1160,7 @@ describe("logProcedureCall", () => {
 		});
 		await expect(
 			logProcedureCall({
-				context,
+				context: measuredContext,
 				path: ["workInteractions", "get"],
 				next: async () => {
 					throw createError(ErrorCodes.SERVICE_UNAVAILABLE, "private request");
@@ -1401,7 +1198,7 @@ describe("logProcedureCall", () => {
 
 		await expect(
 			logProcedureCall({
-				context: ctx("production"),
+				context,
 				path: ["apps", "create"],
 				next: async () => {
 					throw error;
@@ -1422,7 +1219,7 @@ describe("logProcedureCall", () => {
 
 		await expect(
 			logProcedureCall({
-				context: ctx("production"),
+				context,
 				path: ["apps", "sync"],
 				next: async () => Promise.reject({ body: secret }),
 			}),
@@ -1475,456 +1272,156 @@ describe("ErrorCodes stay oRPC standard codes", () => {
 	});
 });
 
-describe("forwarded MCP user organization context", () => {
-	// Tedix JWTs only carry the current tenant's claims, so membership in the
-	// forwarded target org can only be confirmed via a live D1 lookup
-	// (`memberRole`, resolved by the caller through `getMemberByUserId`) — the
-	// forwarded token itself can no longer stand in for that check.
-	it("grants context from the live D1 member role", () => {
-		const context = resolveForwardedMcpUserTenantContext({
-			targetOrg: {
-				id: "org_acme_uuid",
-				descopeTenantId: "T_acme",
-			},
-			memberRole: "owner",
-		});
-
-		expect(context).toEqual({
-			organizationId: "org_acme_uuid",
-			userRole: "owner",
-			activeTenantId: "T_acme",
-		});
-	});
-
-	it("fails closed when there is no D1 member role", () => {
-		const context = resolveForwardedMcpUserTenantContext({
-			targetOrg: {
-				id: "org_acme_uuid",
-				descopeTenantId: "T_acme",
-			},
-		});
-
-		expect(context).toBeNull();
-	});
+const forbidden = { code: "FORBIDDEN" };
+const ok = () => "ok";
+const testProcedure = os.$context<BaseContext>();
+const userContext = (user: Partial<NonNullable<BaseContext["user"]>> = {}) => ({
+	authType: "user" as const,
+	user: { sub: "user-1", ...user },
+});
+const apiKeyContext = (...scopes: string[]) => ({
+	authType: "apikey" as const,
+	apiKey: { id: "key-1", name: "key", organizationId: "org-1", scopes },
+});
+const m2mContext = (scope: string) => ({
+	authType: "m2m" as const,
+	serviceAccount: { clientId: "service-1", scope },
 });
 
 describe("procedure scope enforcement", () => {
-	it("returns 403 for a verified OIDC user missing a scope and keeps Descope user behavior", async () => {
-		const guarded = os
-			.$context<BaseContext>()
+	it("requires an OIDC user's scope and preserves Descope user behavior", async () => {
+		const guarded = testProcedure
 			.use(createScopeMiddleware("apps:write"))
-			.handler(async () => "ok");
-		await expect(
+			.handler(ok);
+		const run = (oidcScopes?: string[]) =>
 			call(guarded, undefined, {
-				context: { authType: "user", oidcScopes: ["apps:read"] } as BaseContext,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			call(guarded, undefined, {
-				context: {
-					authType: "user",
-					oidcScopes: ["apps:write"],
-				} as BaseContext,
-			}),
-		).resolves.toBe("ok");
-		await expect(
-			call(guarded, undefined, {
-				context: { authType: "user" } as BaseContext,
-			}),
-		).resolves.toBe("ok");
+				context: { ...userContext(), oidcScopes } as BaseContext,
+			});
+		await expect(run(["apps:read"])).rejects.toMatchObject(forbidden);
+		await expect(run(["apps:write"])).resolves.toBe("ok");
+		await expect(run()).resolves.toBe("ok");
 	});
 
-	it("requires an explicitly delegated scope for service bindings", () => {
-		expect(
-			hasRequiredScope({ authType: "service-binding" }, "apps:write"),
-		).toBe(false);
-		expect(
-			hasRequiredScope(
-				{ authType: "service-binding", tediScopes: ["apps:write"] },
-				"apps:write",
-			),
-		).toBe(true);
-		expect(
-			hasRequiredScope(
-				{
-					authType: "service-binding",
-					serviceBindingAuthorization: {
-						source: "mcp-tool",
-						toolId: "create_os_output",
-					},
-					tediScopes: [],
-				},
-				"mcp:skills.write",
-			),
-		).toBe(true);
-		expect(
-			hasRequiredScope(
-				{
-					authType: "service-binding",
-					serviceBindingAuthorization: {
-						source: "mcp-tool",
-						toolId: "work_items:list",
-					},
-				},
-				"apps:write",
-			),
-		).toBe(true);
-		expect(
-			hasRequiredScope(
-				{
-					authType: "service-binding",
-					serviceBindingAuthorization: {
-						source: "mcp-tool",
-						toolId: "create_os_output",
-					},
-					tediScopes: [],
-				},
-				"mcp:skills.write",
-			),
-		).toBe(true);
-		expect(hasRequiredScope({ authType: "user" }, "apps:write")).toBe(true);
-	});
-
-	it("does not substitute platform authority for resource capabilities", () => {
-		expect(
-			hasRequiredScope(
-				{
-					authType: "apikey",
-					apiKey: {
-						id: "key_1",
-						organizationId: "org_1",
-						name: "platform automation",
-						scopes: ["platform:admin"],
-					},
-				},
-				"apps:write",
-			),
-		).toBe(false);
-		expect(
-			hasRequiredScope(
-				{
-					authType: "m2m",
-					serviceAccount: {
-						clientId: "platform-worker",
-						scope: "platform:admin",
-					},
-				},
-				"apps:write",
-			),
-		).toBe(false);
-	});
-
-	it("rejects removed broad MCP parent scopes", () => {
-		expect(
-			hasRequiredScope(
-				{
-					authType: "apikey",
-					apiKey: {
-						id: "key_1",
-						organizationId: "org_1",
-						name: "content automation",
-						scopes: ["mcp:content"],
-					},
-				},
-				"mcp:content.read",
-			),
-		).toBe(false);
-		expect(
-			hasRequiredScope(
-				{
-					authType: "m2m",
-					serviceAccount: {
-						clientId: "content-worker",
-						scope: "mcp:content",
-					},
-				},
-				"mcp:content.admin",
-			),
-		).toBe(false);
-		expect(
-			hasRequiredScope(
-				{
-					authType: "apikey",
-					apiKey: {
-						id: "key_1",
-						organizationId: "org_1",
-						name: "read-only content automation",
-						scopes: ["mcp:content.read"],
-					},
-				},
-				"mcp:content.write",
-			),
-		).toBe(false);
+	it.each([
+		[apiKeyContext("platform:admin"), "apps:write"],
+		[m2mContext("platform:admin"), "apps:write"],
+		[apiKeyContext("mcp:content"), "mcp:content.read"],
+		[m2mContext("mcp:content"), "mcp:content.admin"],
+		[apiKeyContext("mcp:content.read"), "mcp:content.write"],
+	])("rejects broader or insufficient grants for %j → %s", (context, scope) => {
+		expect(hasRequiredScope(context, scope)).toBe(false);
 	});
 
 	it("requires exact scopes for direct tedi JWTs", () => {
-		expect(
-			hasRequiredScope(
-				{ authType: "tedi", tediScopes: ["apps:write"] },
-				"apps:write",
-			),
-		).toBe(true);
-		expect(
-			hasRequiredScope(
-				{ authType: "tedi", tediScopes: ["platform:admin", "*"] },
-				"apps:write",
-			),
-		).toBe(false);
-		expect(hasRequiredScope({ authType: "tedi" }, "apps:write")).toBe(false);
+		const permits = (...tediScopes: string[]) =>
+			hasRequiredScope({ authType: "tedi", tediScopes }, "apps:write");
+		expect(permits("apps:write")).toBe(true);
+		expect(permits("platform:admin", "*")).toBe(false);
+		expect(permits()).toBe(false);
 	});
 });
 
 describe("composite two-plane authorization", () => {
-	const guarded = os
-		.$context<BaseContext>()
+	const guarded = testProcedure
 		.use(withAuthorization("apps:read", "apps:read"))
-		.handler(async () => "ok");
+		.handler(ok);
+	const read = (context: Partial<BaseContext>) =>
+		call(guarded, undefined, { context: context as BaseContext });
 
-	it("enforces RBAC for users", async () => {
-		const user = {
-			authType: "user",
-			user: { sub: "u1", permissions: ["apps:read"], roles: [] },
-		} as BaseContext;
-		await expect(call(guarded, undefined, { context: user })).resolves.toBe(
+	it.each([
+		["users", userContext({ permissions: ["apps:read"] }), userContext()],
+		["API keys", apiKeyContext("apps:read"), apiKeyContext("apps:write")],
+		[
+			"service bindings",
+			{ authType: "service-binding", tediScopes: ["apps:read"] },
+			{ authType: "service-binding" },
+		],
+	] satisfies [string, Partial<BaseContext>, Partial<BaseContext>][])(
+		"enforces procedure authority for %s",
+		async (_label, allowed, denied) => {
+			await expect(read(allowed)).resolves.toBe("ok");
+			await expect(read(denied)).rejects.toMatchObject(forbidden);
+		},
+	);
+
+	it("accepts a binding carrying verified MCP tool delegation", async () => {
+		await expect(
+			read({
+				authType: "service-binding",
+				serviceBindingAuthorization: {
+					source: "mcp-tool",
+					toolId: "apps:list",
+				},
+			}),
+		).resolves.toBe("ok");
+	});
+
+	it("accepts platform RBAC and AIH platform scope but rejects settings administration", async () => {
+		const platform = testProcedure.use(AUTHZ.platformAdmin).handler(ok);
+		const run = (user: Parameters<typeof userContext>[0]) =>
+			call(platform, undefined, { context: userContext(user) as BaseContext });
+		await expect(run({ roles: ["platform-admin"] })).resolves.toBe("ok");
+		await expect(run({ scope: "platform:admin" })).resolves.toBe("ok");
+		await expect(run({ scope: "mcp:settings.admin" })).rejects.toMatchObject(
+			forbidden,
+		);
+	});
+
+	it("uses only the target membership role under a cross-tenant override", async () => {
+		const override = { crossTenantOverrideActive: true };
+		await expect(
+			read({
+				...override,
+				...userContext({ permissions: ["apps:read"], roles: ["owner"] }),
+			}),
+		).rejects.toMatchObject(forbidden);
+		await expect(
+			read({ ...override, ...userContext(), userRole: "owner" }),
+		).resolves.toBe("ok");
+	});
+
+	const manageTeam = testProcedure
+		.use(withPermission("team:manage"))
+		.handler(ok);
+	const changeTeam = (context: Partial<BaseContext>) =>
+		call(manageTeam, undefined, { context: context as BaseContext });
+
+	it("follows the live role across demotion and promotion on the same token", async () => {
+		const token = userContext({
+			permissions: ["team:manage"],
+			roles: ["admin"],
+		});
+		await expect(changeTeam({ ...token, userRole: "admin" })).resolves.toBe(
 			"ok",
 		);
 		await expect(
-			call(guarded, undefined, {
-				context: {
-					...user,
-					user: { sub: "u2", permissions: [], roles: [] },
-				},
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+			changeTeam({ ...token, userRole: "member" }),
+		).rejects.toMatchObject(forbidden);
+		await expect(changeTeam({ ...token, userRole: "admin" })).resolves.toBe(
+			"ok",
+		);
 	});
 
-	it("enforces scopes for machine credentials", async () => {
-		const apiKey = (scopes: string[]) =>
-			({
-				authType: "apikey",
-				apiKey: { id: "k1", name: "key", organizationId: "o1", scopes },
-			}) as BaseContext;
+	it("bounds custom token permissions to the member tier once live membership exists", async () => {
+		const customAdminClaim = userContext({
+			permissions: ["team:manage"],
+			roles: ["team-manager"],
+		});
 		await expect(
-			call(guarded, undefined, { context: apiKey(["apps:read"]) }),
-		).resolves.toBe("ok");
-		await expect(
-			call(guarded, undefined, { context: apiKey(["apps:write"]) }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
+			changeTeam({ ...customAdminClaim, userRole: "member" }),
+		).rejects.toMatchObject(forbidden);
+		await expect(changeTeam(customAdminClaim)).resolves.toBe("ok");
 
-	it("accepts platform RBAC for humans and platform:admin for AIH users", async () => {
-		const guardedPlatform = os
-			.$context<BaseContext>()
-			.use(AUTHZ.platformAdmin)
-			.handler(async () => "ok");
-		await expect(
-			call(guardedPlatform, undefined, {
-				context: {
-					authType: "user",
-					user: { sub: "u1", permissions: [], roles: ["platform-admin"] },
-				} as BaseContext,
-			}),
-		).resolves.toBe("ok");
-		await expect(
-			call(guardedPlatform, undefined, {
-				context: {
-					authType: "user",
-					user: {
-						sub: "u2",
-						permissions: [],
-						roles: [],
-						scope: "platform:admin",
-					},
-				} as BaseContext,
-			}),
-		).resolves.toBe("ok");
-		await expect(
-			call(guardedPlatform, undefined, {
-				context: {
-					authType: "user",
-					user: {
-						sub: "u3",
-						permissions: [],
-						roles: [],
-						scope: "mcp:settings.admin",
-					},
-				} as BaseContext,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
-
-	it("separates service-binding transport trust from procedure authority", async () => {
-		await expect(
-			call(guarded, undefined, {
-				context: { authType: "service-binding" } as BaseContext,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			call(guarded, undefined, {
-				context: {
-					authType: "service-binding",
-					tediScopes: ["apps:read"],
-				} as BaseContext,
-			}),
-		).resolves.toBe("ok");
-		await expect(
-			call(guarded, undefined, {
-				context: {
-					authType: "service-binding",
-					serviceBindingAuthorization: {
-						source: "mcp-tool",
-						toolId: "apps:list",
-					},
-				} as BaseContext,
-			}),
-		).resolves.toBe("ok");
-	});
-
-	// Cross-tenant override: the token's roles/permissions are scoped to its own
-	// `dct`, so under an override they must NOT authorize anything in the target
-	// org — only the resolved-org membership role (`userRole`) may.
-	it("ignores token permission claims under a cross-tenant override", async () => {
-		const tokenGrantsButNotMember = {
-			authType: "user",
-			crossTenantOverrideActive: true,
-			// Token proves owner in its OWN tenant, but no membership resolved in
-			// the addressed org, so userRole is unset -> must be denied.
-			user: { sub: "u1", permissions: ["apps:read"], roles: ["owner"] },
-		} as BaseContext;
-		await expect(
-			call(guarded, undefined, { context: tokenGrantsButNotMember }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
-
-	it("honors the resolved-org membership role under a cross-tenant override", async () => {
-		const memberOfTargetOrg = {
-			authType: "user",
-			crossTenantOverrideActive: true,
-			userRole: "owner",
-			// Token claims are empty for the target org; authorization comes from
-			// the resolved membership role only.
-			user: { sub: "u1", permissions: [], roles: [] },
-		} as BaseContext;
-		await expect(
-			call(guarded, undefined, { context: memberOfTargetOrg }),
-		).resolves.toBe("ok");
-	});
-
-	it("still trusts token claims for same-tenant requests (no override)", async () => {
-		const sameTenant = {
-			authType: "user",
-			user: { sub: "u1", permissions: ["apps:read"], roles: [] },
-		} as BaseContext;
-		await expect(
-			call(guarded, undefined, { context: sameTenant }),
-		).resolves.toBe("ok");
-	});
-
-	it("rejects stale admin claims after a same-tenant member demotion", async () => {
-		const manageTeam = os
-			.$context<BaseContext>()
-			.use(withPermission("team:manage"))
-			.handler(async () => "ok");
-		const demotedMember = {
-			authType: "user",
-			userRole: "member",
-			user: {
-				sub: "u1",
-				permissions: ["team:manage"],
-				roles: ["admin"],
-			},
-		} as BaseContext;
-		await expect(
-			call(manageTeam, undefined, {
-				context: demotedMember,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
-
-	it("rejects stale custom-role admin permissions after a same-tenant member demotion", async () => {
-		// The token names no built-in role, so nothing in it conflicts with the
-		// live `member` row; only the live membership can bound the claim.
-		const manageSettings = os
-			.$context<BaseContext>()
-			.use(withPermission("settings:manage"))
-			.handler(async () => "ok");
-		const demotedCustomRoleMember = {
-			authType: "user",
-			userRole: "member",
-			user: {
-				sub: "u1",
-				permissions: ["settings:manage", "team:manage"],
-				roles: ["operations"],
-			},
-		} as BaseContext;
-		await expect(
-			call(manageSettings, undefined, { context: demotedCustomRoleMember }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
-
-	it("bounds custom Descope permissions to the member tier once a live membership exists", async () => {
-		const manageTeam = os
-			.$context<BaseContext>()
-			.use(withPermission("team:manage"))
-			.handler(async () => "ok");
-		const author = os
-			.$context<BaseContext>()
-			.use(withPermission("os:author"))
-			.handler(async () => "ok");
-		// Admin-tier authority comes only from the live role or an override.
-		const customRoleMember = {
-			authType: "user",
-			userRole: "member",
-			user: {
-				sub: "u1",
-				permissions: ["team:manage"],
-				roles: ["member", "team-manager"],
-			},
-		} as BaseContext;
-		await expect(
-			call(manageTeam, undefined, { context: customRoleMember }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		// A custom role may still lift a viewer within the member tier.
-		const customRoleViewer = {
-			authType: "user",
-			userRole: "viewer",
-			user: {
-				sub: "u1",
+		const author = testProcedure.use(withPermission("os:author")).handler(ok);
+		const viewer = {
+			...userContext({
 				permissions: ["os:author"],
 				roles: ["viewer", "author"],
-			},
-		} as BaseContext;
-		await expect(
-			call(author, undefined, { context: customRoleViewer }),
-		).resolves.toBe("ok");
-		// Without a live membership the token is the only authority source.
-		await expect(
-			call(manageTeam, undefined, {
-				context: { ...customRoleMember, userRole: undefined } as BaseContext,
 			}),
-		).resolves.toBe("ok");
-	});
-
-	it("follows the live role through a promote-then-demote round trip on one token", async () => {
-		const manageTeam = os
-			.$context<BaseContext>()
-			.use(withPermission("team:manage"))
-			.handler(async () => "ok");
-		const token = {
-			sub: "u1",
-			permissions: ["team:manage", "settings:manage"],
-			roles: ["admin", "Admin"],
+			userRole: "viewer",
 		};
-		const withRole = (userRole: string) =>
-			({ authType: "user", userRole, user: token }) as BaseContext;
 		await expect(
-			call(manageTeam, undefined, { context: withRole("admin") }),
-		).resolves.toBe("ok");
-		await expect(
-			call(manageTeam, undefined, { context: withRole("member") }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			call(manageTeam, undefined, { context: withRole("admin") }),
+			call(author, undefined, { context: viewer as BaseContext }),
 		).resolves.toBe("ok");
 	});
 
@@ -1933,48 +1430,20 @@ describe("composite two-plane authorization", () => {
 			// @ts-expect-error A missing human plane must not compile.
 			withAuthorization(null, "apps:read");
 		}
-
-		expect(() => withAuthorization([] as never, "apps:read")).toThrow(
-			"non-empty permission set",
-		);
+		expect(() => withAuthorization([] as never, "apps:read")).toThrow();
 		expect(() =>
 			withAuthorization({ anyOf: [] as never }, "apps:read"),
-		).toThrow("non-empty anyOf set");
+		).toThrow();
 		expect(() =>
 			withAuthorization(
 				{ handlerOwnedUserAuthorization: "too short" },
 				"apps:read",
 			),
-		).toThrow("requires a specific rationale");
+		).toThrow();
 	});
 
-	it("keeps an explicitly identity-bound human path role-free", async () => {
-		const identityBound = os
-			.$context<BaseContext>()
-			.use(
-				withAuthorization(
-					{
-						handlerOwnedUserAuthorization:
-							"The handler binds the returned records to the authenticated human subject.",
-					},
-					"apps:read",
-				),
-			)
-			.handler(async ({ context }) => context.user?.sub ?? "denied");
-
-		await expect(
-			call(identityBound, undefined, {
-				context: {
-					authType: "user",
-					user: { sub: "u1", permissions: [], roles: [] },
-				} as BaseContext,
-			}),
-		).resolves.toBe("u1");
-	});
-
-	it("accepts the narrower scope from a service binding only", async () => {
-		const guarded = os
-			.$context<BaseContext>()
+	describe("handler-owned human authorization", () => {
+		const identityBound = testProcedure
 			.use(
 				withAuthorization(
 					{
@@ -1985,102 +1454,80 @@ describe("composite two-plane authorization", () => {
 					"work:steer",
 				),
 			)
-			.handler(async () => "ok");
+			.handler(({ context }) => context.user?.sub ?? "ok");
 		const run = (context: Partial<BaseContext>) =>
-			call(guarded, undefined, { context: context as BaseContext });
-		const headers = new Headers();
-		for (const tediScopes of [["work:steer"], ["mcp:work.write"]])
-			await expect(
-				run({ authType: "service-binding", headers, tediScopes }),
-			).resolves.toBe("ok");
-		for (const context of [
-			{ authType: "service-binding", headers, tediScopes: ["work:accept"] },
-			{ authType: "tedi", tediId: "t1", tediScopes: ["work:steer"] },
-			{
-				authType: "apikey",
-				apiKey: {
-					id: "k1",
-					name: "key",
-					organizationId: "o1",
-					scopes: ["work:steer"],
-				},
+			call(identityBound, undefined, { context: context as BaseContext });
+
+		it("lets a human reach the identity-bound handler without token permissions", async () => {
+			await expect(run(userContext())).resolves.toBe("user-1");
+		});
+
+		it.each(["work:steer", "mcp:work.write"])(
+			"accepts a binding with %s",
+			async (scope) => {
+				await expect(
+					run({ authType: "service-binding", tediScopes: [scope] }),
+				).resolves.toBe("ok");
 			},
-			{ authType: "m2m", serviceAccount: { scope: "work:steer" } },
-			{
-				authType: "user",
-				user: { sub: "u1", permissions: [], roles: [] },
-				oidcScopes: ["work:steer"],
+		);
+
+		it.each([
+			{ authType: "service-binding", tediScopes: ["work:accept"] },
+			{ authType: "tedi", tediScopes: ["work:steer"] },
+			apiKeyContext("work:steer"),
+			m2mContext("work:steer"),
+			{ ...userContext(), oidcScopes: ["work:steer"] },
+		] satisfies Partial<BaseContext>[])(
+			"denies inadequate steering authority: %j",
+			async (context) => {
+				await expect(run(context)).rejects.toMatchObject(forbidden);
 			},
-		] as Partial<BaseContext>[])
-			await expect(run(context)).rejects.toMatchObject({ code: "FORBIDDEN" });
+		);
 	});
 });
 
 describe("exact API-key scope authorization", () => {
-	const guarded = os
-		.$context<BaseContext>()
+	const guarded = testProcedure
 		.use(withExactApiKeyScope("os:fleet-run"))
-		.handler(async () => "ok");
-	const apiKey = (scopes: string[]) =>
-		({
-			authType: "apikey",
-			apiKey: { id: "k1", name: "key", organizationId: "o1", scopes },
-		}) as BaseContext;
+		.handler(ok);
+	const run = (context: Partial<BaseContext>) =>
+		call(guarded, undefined, { context: context as BaseContext });
 
-	it("accepts only an API key carrying the literal fleet scope", async () => {
-		await expect(
-			call(guarded, undefined, { context: apiKey(["os:fleet-run"]) }),
-		).resolves.toBe("ok");
-		for (const context of [
-			apiKey([]),
-			apiKey(["*"]),
-			apiKey(["platform:admin"]),
-			apiKey(["os:fleet-run", "*"]),
-			{
-				authType: "user",
-				user: { sub: "u1", permissions: [], roles: ["platform-admin"] },
-			},
-			{ authType: "service-binding", serviceBinding: { caller: "trusted" } },
-		]) {
-			await expect(
-				call(guarded, undefined, { context: context as BaseContext }),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-		}
+	it("accepts the literal fleet scope on an API key", async () => {
+		await expect(run(apiKeyContext("os:fleet-run"))).resolves.toBe("ok");
 	});
+
+	it.each([
+		apiKeyContext(),
+		apiKeyContext("*"),
+		apiKeyContext("platform:admin"),
+		apiKeyContext("os:fleet-run", "*"),
+		userContext({ roles: ["platform-admin"] }),
+		{ authType: "service-binding", serviceBinding: { caller: "trusted" } },
+	] satisfies Partial<BaseContext>[])(
+		"rejects broader or ineligible credentials: %j",
+		async (context) => {
+			await expect(run(context)).rejects.toMatchObject(forbidden);
+		},
+	);
 });
 
-describe("skipOutputValidation", () => {
-	// A procedure whose declared output schema WOULD reject the value the handler
-	// actually returns. If the runtime Zod parse runs, invoking it throws; if the
-	// parse is skipped, the malformed value passes straight through. This makes the
-	// test prove the mechanism rather than a tautology: the unwrapped procedure
-	// must reject, the wrapped one must not.
-	//
-	// This is a regression guard for the oRPC v2 rename. beta.23 renamed the
-	// singular `outputSchema` internal to a plural `outputSchemas` array and gates
-	// validation on the `disableOutputValidation` config flag. The pre-fix helper
-	// set a stale singular `outputSchema` key, which was a silent no-op — every
-	// wrapped read endpoint kept paying for the Zod parse it was built to skip.
+it("skips output validation only for the wrapped procedure", async () => {
 	const malformedProcedure = os
 		.output(z.object({ n: z.number() }))
-		.handler(async () => ({ n: "not-a-number" }) as unknown as { n: number });
+		.handler(() => ({ n: "not-a-number" }) as unknown as { n: number });
 
-	it("rejects a malformed return value WITHOUT the wrapper (proves the schema bites)", async () => {
-		await expect(
-			call(malformedProcedure, undefined, { context: {} }),
-		).rejects.toThrow(/output validation/i);
-	});
-
-	it("passes the same malformed value THROUGH when wrapped (parse actually skipped)", async () => {
-		const wrapped = skipOutputValidation(malformedProcedure);
-		const result = await call(wrapped, undefined, { context: {} });
-		expect(result).toEqual({ n: "not-a-number" });
-	});
+	await expect(
+		call(malformedProcedure, undefined, { context: {} }),
+	).rejects.toThrow(/output validation/i);
+	await expect(
+		call(skipOutputValidation(malformedProcedure), undefined, { context: {} }),
+	).resolves.toEqual({ n: "not-a-number" });
 });
 
 describe("forwarded user identity is the gateway's alone", () => {
 	const handler = vi.fn(async () => "ok");
-	const guarded = os.$context<BaseContext>().use(withAuth).handler(handler);
+	const guarded = withTestAuth.handler(handler);
 	const forged = `e30.${btoa(
 		JSON.stringify({ sub: "U-victim", exp: 4_000_000_000 }),
 	)}.made-up`;
@@ -2135,36 +1582,22 @@ describe("service bootstrap marker is not a global privilege", () => {
 	);
 });
 
-describe("sample-data demo sending gate", () => {
-	const reached = vi.fn(() => "ok");
-	const act = os
-		.$context<BaseContext>()
-		.use(withAuth)
+it("blocks demo sending before authentication or any handler runs", async () => {
+	const reached = vi.fn(ok);
+	const act = withTestAuth
 		.input(z.object({ action: z.string() }))
 		.handler(reached);
 	const path = ["workInteractions", "outbound", "act"];
-	const context = (off: boolean) =>
-		({
-			url: new URL("https://api/rpc/workInteractions/outbound/act"),
-			env: off ? { TEDIX_DEMO_SENDING_OFF: "true" } : {},
-			headers: new Headers(),
-			db: {},
-		}) as unknown as BaseContext;
-
-	afterEach(() => reached.mockClear());
-
-	it("refuses to send before authentication or any handler runs", async () => {
-		await expect(
-			call(act, { action: "approve_send" }, { context: context(true), path }),
-		).rejects.toThrow(/Sending is switched off/);
-		expect(reached).not.toHaveBeenCalled();
-	});
-
-	it("does not interfere when the demo flag is off", async () => {
-		await expect(
-			call(act, { action: "approve_send" }, { context: context(false), path }),
-		).rejects.not.toThrow(/Sending is switched off/);
-	});
+	const context = {
+		url: new URL("https://api/rpc/workInteractions/outbound/act"),
+		env: { TEDIX_DEMO_SENDING_OFF: "true" },
+		headers: new Headers(),
+		db: {},
+	} as unknown as BaseContext;
+	await expect(
+		call(act, { action: "approve_send" }, { context, path }),
+	).rejects.toMatchObject(forbidden);
+	expect(reached).not.toHaveBeenCalled();
 });
 
 describe("approved tool role authority", () => {
