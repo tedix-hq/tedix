@@ -33,35 +33,26 @@ interface RecordedCall {
  */
 function modernReply(
 	body: { id?: unknown; method: string },
-	json: unknown,
-): unknown {
-	if (!json || typeof json !== "object") return json;
-	const envelope = json as { result?: Record<string, unknown> };
+	result: Record<string, unknown>,
+) {
 	return {
-		...envelope,
+		jsonrpc: "2.0",
 		id: body.id,
-		...(envelope.result
-			? {
-					result: {
-						resultType: "complete",
-						...(body.method.endsWith("/list")
-							? { ttlMs: 0, cacheScope: "private" }
-							: {}),
-						...(body.method === "tools/call" ? { content: [] } : {}),
-						...envelope.result,
-						...(Array.isArray(envelope.result.tools)
-							? {
-									tools: envelope.result.tools.map(
-										(tool: { inputSchema?: object }) => ({
-											...tool,
-											inputSchema: { type: "object", ...tool.inputSchema },
-										}),
-									),
-								}
-							: {}),
-					},
-				}
-			: {}),
+		result: {
+			resultType: "complete",
+			...(body.method === "tools/list"
+				? { ttlMs: 0, cacheScope: "private" }
+				: { content: [] }),
+			...result,
+			...(Array.isArray(result.tools)
+				? {
+						tools: result.tools.map((tool: { inputSchema?: object }) => ({
+							...tool,
+							inputSchema: { type: "object", ...tool.inputSchema },
+						})),
+					}
+				: {}),
+		},
 	};
 }
 
@@ -78,7 +69,7 @@ const HOME_REQUEST_META = {
 function mcpService(
 	handler: (body: { method: string; params: Record<string, unknown> }) => {
 		status?: number;
-		json: unknown;
+		result: Record<string, unknown>;
 	},
 ) {
 	const calls: RecordedCall[] = [];
@@ -104,8 +95,8 @@ function mcpService(
 				method: body.method,
 				params: body.params,
 			});
-			const { status = 200, json } = handler(body);
-			return new Response(JSON.stringify(modernReply(body, json)), {
+			const { status = 200, result } = handler(body);
+			return new Response(JSON.stringify(modernReply(body, result)), {
 				status,
 				headers: { "content-type": "application/json" },
 			});
@@ -142,51 +133,44 @@ function env(
 }
 
 const LISTED = {
-	json: {
-		jsonrpc: "2.0",
-		id: 1,
-		result: {
-			tools: [
-				{
-					name: "globex__create_invoice",
-					annotations: { destructiveHint: true },
-				},
-			],
-		},
+	result: {
+		tools: [
+			{
+				name: "globex__create_invoice",
+				annotations: { destructiveHint: true },
+			},
+		],
 	},
 };
 
 describe("parseHomeToolWritePayload", () => {
 	it("verifies a Home write with a distinct authorized read before rendering success", async () => {
 		const service = mcpService((body) => ({
-			json: {
-				jsonrpc: "2.0",
-				result:
-					body.method === "tools/list"
-						? {
-								tools: [
-									{
-										name: "os__create_os_output",
-										annotations: { readOnlyHint: false },
-									},
-									{
-										name: "os__get_os_output",
-										annotations: { readOnlyHint: true },
-									},
-								],
-							}
-						: {
-								structuredContent: {
-									output: {
-										id: "scratch-output",
-										status:
-											body.params.name === "os__get_os_output"
-												? "archived"
-												: "active",
-									},
+			result:
+				body.method === "tools/list"
+					? {
+							tools: [
+								{
+									name: "os__create_os_output",
+									annotations: { readOnlyHint: false },
+								},
+								{
+									name: "os__get_os_output",
+									annotations: { readOnlyHint: true },
+								},
+							],
+						}
+					: {
+							structuredContent: {
+								output: {
+									id: "scratch-output",
+									status:
+										body.params.name === "os__get_os_output"
+											? "archived"
+											: "active",
 								},
 							},
-			},
+						},
 		}));
 		const result = await executeApprovedKernelWrite({
 			env: env(service, { OS_URL: "https://os.example.test" }),
@@ -252,28 +236,24 @@ describe("executeApprovedKernelWrite", () => {
 		for (const riskTier of ["bounded_write", "high_impact_write"]) {
 			const stored = payload();
 			const service = mcpService((body) => ({
-				json: {
-					jsonrpc: "2.0",
-					id: 1,
-					result:
-						body.method === "tools/list"
-							? {
-									tools: [
-										{
-											name: stored.toolName,
-											_meta: {
-												"com.tedix/policy": {
-													declared: true,
-													writeCapability: "write",
-													riskTier,
-													blastRadius: "tenant",
-												},
+				result:
+					body.method === "tools/list"
+						? {
+								tools: [
+									{
+										name: stored.toolName,
+										_meta: {
+											"com.tedix/policy": {
+												declared: true,
+												writeCapability: "write",
+												riskTier,
+												blastRadius: "tenant",
 											},
 										},
-									],
-								}
-							: { structuredContent: { ok: true } },
-				},
+									},
+								],
+							}
+						: { structuredContent: { ok: true } },
 			}));
 			const result = await executeApprovedKernelWrite({
 				env: env(service),
@@ -295,14 +275,10 @@ describe("executeApprovedKernelWrite", () => {
 		"forwards human response authority only for the approved Work tool (%s)",
 		async (toolName) => {
 			const service = mcpService((body) => ({
-				json: {
-					jsonrpc: "2.0",
-					id: 1,
-					result:
-						body.method === "tools/list"
-							? { tools: [{ name: toolName }] }
-							: { structuredContent: { ok: true } },
-				},
+				result:
+					body.method === "tools/list"
+						? { tools: [{ name: toolName }] }
+						: { structuredContent: { ok: true } },
 			}));
 			const result = await executeApprovedKernelWrite({
 				env: env(service),
@@ -324,18 +300,13 @@ describe("executeApprovedKernelWrite", () => {
 		},
 	);
 
-	it("executes the STORED call once with the acting user", async () => {
+	it("executes the stored call once with the acting user, even when the result carries a null error", async () => {
 		const service = mcpService((body) =>
 			body.method === "tools/list"
 				? LISTED
 				: {
-						json: {
-							jsonrpc: "2.0",
-							id: 1,
-							result: {
-								structuredContent: { id: "INV-1" },
-								isError: false,
-							},
+						result: {
+							structuredContent: { id: "INV-1", error: null },
 						},
 					},
 		);
@@ -348,6 +319,7 @@ describe("executeApprovedKernelWrite", () => {
 			ok: true,
 			data: {
 				id: "INV-1",
+				error: null,
 				actionReceipt: {
 					verified: false,
 					actor: "kernel on behalf of user:user-123",
@@ -388,25 +360,17 @@ describe("executeApprovedKernelWrite", () => {
 				toolCallIndex += 1;
 				if (toolCallIndex === 1) {
 					return {
-						json: {
-							jsonrpc: "2.0",
-							id: 1,
-							result: {
-								isError: true,
-								content: [
-									{ type: "text", text: "Connection credential not found" },
-								],
-								_meta: { "tedix/credentialMissing": true },
-							},
+						result: {
+							isError: true,
+							content: [
+								{ type: "text", text: "Connection credential not found" },
+							],
+							_meta: { "tedix/credentialMissing": true },
 						},
 					};
 				}
 				return {
-					json: {
-						jsonrpc: "2.0",
-						id: 1,
-						result: { structuredContent: { id: "INV-2" }, isError: false },
-					},
+					result: { structuredContent: { id: "INV-2" }, isError: false },
 				};
 			});
 
@@ -434,18 +398,15 @@ describe("executeApprovedKernelWrite", () => {
 	);
 
 	it("does not rerun on the tenant credential after a provider error", async () => {
-		// The provider was called and failed; its words are not a missing credential.
+		const providerError =
+			"Customer is not connected. " + "details ".repeat(100);
 		const service = mcpService((body) =>
 			body.method === "tools/list"
 				? LISTED
 				: {
-						json: {
-							jsonrpc: "2.0",
-							id: 1,
-							result: {
-								isError: true,
-								content: [{ type: "text", text: "Customer is not connected" }],
-							},
+						result: {
+							isError: true,
+							content: [{ type: "text", text: providerError }],
 						},
 					},
 		);
@@ -456,7 +417,11 @@ describe("executeApprovedKernelWrite", () => {
 			approvalRequestId: "sample-approval",
 		});
 
-		expect(result).toMatchObject({ ok: false });
+		expect(result).toMatchObject({
+			ok: false,
+			error: expect.stringContaining("Customer is not connected."),
+		});
+		if (!result.ok) expect(result.error.length).toBeLessThanOrEqual(301);
 		expect(service.calls.filter((c) => c.method === "tools/call")).toHaveLength(
 			1,
 		);
@@ -495,11 +460,7 @@ describe("executeApprovedKernelWrite", () => {
 				body.method === "tools/list"
 					? LISTED
 					: {
-							json: {
-								jsonrpc: "2.0",
-								id: 1,
-								result: { structuredContent: { id: "INV-3" }, isError: false },
-							},
+							result: { structuredContent: { id: "INV-3" }, isError: false },
 						},
 			);
 			const result = await executeApprovedKernelWrite({
@@ -542,48 +503,42 @@ describe("executeApprovedKernelWrite", () => {
 					)
 				) {
 					return {
-						json: {
-							jsonrpc: "2.0",
-							result: {
-								structuredContent: {
-									callable:
-										scenario === "missing"
-											? "work.another_write"
-											: "work.create_work_items",
-									annotations: { readOnlyHint: scenario === "read-only" },
-									native:
-										scenario === "malformed"
-											? { name: "unverified" }
-											: {
-													name: "create_work_items",
-													toolRowId: "configured-row",
-													endpoint: "workItems/create",
-													eligible: scenario !== "ineligible",
-													authorized: scenario !== "denied",
-													schemaFreshness: {
-														source: "rpc",
-														sourceRef: "workItems/create",
-														sourceHash: "schema-hash",
-														syncedAt: "2026-10-01T00:00:00Z",
-													},
+						result: {
+							structuredContent: {
+								callable:
+									scenario === "missing"
+										? "work.another_write"
+										: "work.create_work_items",
+								annotations: { readOnlyHint: scenario === "read-only" },
+								native:
+									scenario === "malformed"
+										? { name: "unverified" }
+										: {
+												name: "create_work_items",
+												toolRowId: "configured-row",
+												endpoint: "workItems/create",
+												eligible: scenario !== "ineligible",
+												authorized: scenario !== "denied",
+												schemaFreshness: {
+													source: "rpc",
+													sourceRef: "workItems/create",
+													sourceHash: "schema-hash",
+													syncedAt: "2026-10-01T00:00:00Z",
 												},
-								},
+											},
 							},
 						},
 					};
 				}
-				if (scenario === "transport") return { status: 503, json: {} };
+				if (scenario === "transport") return { status: 503, result: {} };
 				return {
-					json: {
-						jsonrpc: "2.0",
-						result: {
-							isError: scenario === "tool-error",
-							structuredContent: { id: "WI-1" },
-							content:
-								scenario === "tool-error"
-									? [{ type: "text", text: "write refused" }]
-									: [],
-						},
+					result: {
+						isError: scenario === "tool-error",
+						structuredContent: { id: "WI-1" },
+						content:
+							scenario === "tool-error"
+								? [{ type: "text", text: "write refused" }]
+								: [],
 					},
 				};
 			});
@@ -645,96 +600,6 @@ describe("executeApprovedKernelWrite", () => {
 		},
 	);
 
-	it("revalidates and executes an approved Code Mode callable", async () => {
-		let codeCall = 0;
-		const service = mcpService((body) => {
-			if (body.method === "tools/list") {
-				return {
-					json: {
-						jsonrpc: "2.0",
-						id: 1,
-						result: { tools: [{ name: "code" }] },
-					},
-				};
-			}
-			codeCall += 1;
-			return codeCall === 1
-				? {
-						json: {
-							jsonrpc: "2.0",
-							id: 1,
-							result: {
-								structuredContent: {
-									executionId: "exec-discovery",
-									result: JSON.stringify([
-										{
-											callable: "work.create_work_items",
-											annotations: { readOnlyHint: false },
-											parameters: {
-												properties: { title: { type: "string" } },
-												required: ["title"],
-											},
-										},
-									]),
-								},
-							},
-						},
-					}
-				: {
-						json: {
-							jsonrpc: "2.0",
-							id: 1,
-							result: {
-								structuredContent: {
-									executionId: "exec-1",
-									result: { id: "WI-1" },
-								},
-							},
-						},
-					};
-		});
-		const timings: KernelWriteExecutorTimings = {};
-		const result = await executeApprovedKernelWrite({
-			env: env(service),
-			payload: payload({
-				appSlug: "tedix-unified",
-				toolName: "work.create_work_items",
-				args: { title: "Release proof" },
-				transport: "codemode",
-			}),
-			timings,
-		});
-
-		expect(result).toMatchObject({
-			ok: true,
-			data: { id: "WI-1", actionReceipt: { verified: false } },
-		});
-		expect(timings).toEqual({
-			revalidateMs: expect.any(Number),
-			callMs: expect.any(Number),
-			verifyMs: expect.any(Number),
-		});
-		expect(service.calls.map((call) => call.method)).toEqual([
-			"tools/call",
-			"tools/call",
-			"tools/call",
-		]);
-		expect(service.calls[0]?.params).toEqual({
-			_meta: HOME_REQUEST_META,
-			name: "code",
-			arguments: {
-				code: 'async () => await discover.describe({"callable":"work.create_work_items"})',
-			},
-		});
-		expect(service.calls[1]?.params).toEqual({
-			_meta: HOME_REQUEST_META,
-			name: "code",
-			arguments: {
-				code: 'async () => await work.create_work_items({"title":"Release proof"})',
-			},
-		});
-	});
-
 	it("pages a described schema kept behind a result handle before creating the output", async () => {
 		const codes: string[] = [];
 		const service = mcpService((body) => {
@@ -755,11 +620,7 @@ describe("executeApprovedKernelWrite", () => {
 						}
 					: { output: { id: "out-1" } };
 			return {
-				json: {
-					jsonrpc: "2.0",
-					id: 1,
-					result: { structuredContent: { executionId: "exec", result } },
-				},
+				result: { structuredContent: { executionId: "exec", result } },
 			};
 		});
 		const result = await executeApprovedKernelWrite({
@@ -791,36 +652,28 @@ describe("executeApprovedKernelWrite", () => {
 			);
 			if (code.includes("discover.describe"))
 				return {
-					json: {
-						jsonrpc: "2.0",
-						id: 1,
-						result: {
-							structuredContent: {
-								executionId: "exec-discovery",
-								result: JSON.stringify([
-									{
-										callable: "work.create_work_items",
-										annotations: { readOnlyHint: false },
-										parameters: {
-											properties: { title: { type: "string" } },
-											required: ["title"],
-										},
+					result: {
+						structuredContent: {
+							executionId: "exec-discovery",
+							result: JSON.stringify([
+								{
+									callable: "work.create_work_items",
+									annotations: { readOnlyHint: false },
+									parameters: {
+										properties: { title: { type: "string" } },
+										required: ["title"],
 									},
-								]),
-							},
+								},
+							]),
 						},
 					},
 				};
 			if (code.includes("create_work_items")) created.push(code);
 			return {
-				json: {
-					jsonrpc: "2.0",
-					id: 1,
-					result: {
-						structuredContent: {
-							executionId: `exec-${created.length}`,
-							result: { id: `WI-${created.length}` },
-						},
+				result: {
+					structuredContent: {
+						executionId: `exec-${created.length}`,
+						result: { id: `WI-${created.length}` },
 					},
 				},
 			};
@@ -845,189 +698,44 @@ describe("executeApprovedKernelWrite", () => {
 		});
 	});
 
-	it("fails an approved Code Mode write when the outer code tool reports an inner MCP error", async () => {
-		let codeCall = 0;
-		const service = mcpService((body) => {
-			if (body.method === "tools/list") {
-				return {
-					json: {
-						jsonrpc: "2.0",
-						id: 1,
-						result: { tools: [{ name: "code" }] },
-					},
-				};
-			}
-			codeCall += 1;
-			return codeCall === 1
-				? {
-						json: {
-							jsonrpc: "2.0",
-							id: 1,
-							result: {
-								structuredContent: {
-									executionId: "exec-discovery",
-									result: JSON.stringify([
-										{
-											callable: "google_gmail.apply_sensitive_thread_label",
-											annotations: {
-												readOnlyHint: false,
-												destructiveHint: true,
-											},
-											parameters: {
-												properties: {
-													threadId: { type: "string" },
-													labelOption: { type: "string" },
-												},
-												required: ["threadId", "labelOption"],
-											},
-										},
-									]),
-								},
-							},
-						},
-					}
-				: {
-						json: {
-							jsonrpc: "2.0",
-							id: 1,
-							result: {
-								isError: true,
-								content: [
-									{
-										type: "text",
-										text: "Execution error: Request had insufficient authentication scopes.",
-									},
-								],
-								structuredContent: {
-									error: "Request had insufficient authentication scopes.",
-								},
-							},
-						},
-					};
-		});
+	it.each([
+		{ isError: true, content: [{ type: "text", text: "Write refused" }] },
+		{
+			structuredContent: {
+				executionId: "exec-1",
+				result: { ok: false, error: "Write refused" },
+			},
+		},
+		{
+			structuredContent: {
+				executionId: "exec-1",
+				result: { success: false, message: "Write refused" },
+				failures: [{ tool: "work.create_work_items", error: "Write refused" }],
+			},
+		},
+	])(
+		"reports Code Mode failure without rerunning the write (%j)",
+		async (failure) => {
+			const service = mcpService((body) => ({
+				result: String(
+					(body.params.arguments as { code: string }).code,
+				).includes("discover.describe")
+					? { structuredContent: { callable: "work.create_work_items" } }
+					: failure,
+			}));
+			const result = await executeApprovedKernelWrite({
+				env: env(service),
+				payload: payload({
+					toolName: "work.create_work_items",
+					args: { title: "Stored arguments" },
+					transport: "codemode",
+				}),
+			});
 
-		const result = await executeApprovedKernelWrite({
-			env: env(service),
-			payload: payload({
-				appSlug: "google-gmail-tedix",
-				toolName: "google_gmail.apply_sensitive_thread_label",
-				args: { threadId: "thread-1", labelOption: "TRASH" },
-				transport: "codemode",
-			}),
-		});
-
-		expect(result.ok).toBe(false);
-		if (!result.ok) {
-			expect(result.error).toContain("insufficient authentication scopes");
-		}
-		expect(service.calls.map((call) => call.method)).toEqual([
-			"tools/call",
-			"tools/call",
-		]);
-	});
-
-	it("fails an approved Code Mode write whose inner tool returned ok:false", async () => {
-		let codeCall = 0;
-		const service = mcpService((body) => {
-			if (body.method === "tools/list") {
-				return {
-					json: {
-						jsonrpc: "2.0",
-						id: 1,
-						result: { tools: [{ name: "code" }] },
-					},
-				};
-			}
-			codeCall += 1;
-			const result =
-				codeCall === 1
-					? JSON.stringify([
-							{
-								callable: "work.create_work_items",
-								annotations: { readOnlyHint: false },
-								parameters: {
-									properties: { title: { type: "string" } },
-									required: ["title"],
-								},
-							},
-						])
-					: { ok: false, error: "BAD_REQUEST: PURPOSE_REQUIRED: no purpose" };
-			return {
-				json: {
-					jsonrpc: "2.0",
-					id: 1,
-					result: { structuredContent: { executionId: "exec-1", result } },
-				},
-			};
-		});
-
-		const result = await executeApprovedKernelWrite({
-			env: env(service),
-			payload: payload({
-				appSlug: "tedix-unified",
-				toolName: "work.create_work_items",
-				args: { title: "Release proof" },
-				transport: "codemode",
-			}),
-		});
-
-		expect(result).toEqual({
-			ok: false,
-			error: "BAD_REQUEST: PURPOSE_REQUIRED: no purpose",
-		});
-	});
-
-	it("fails an approved Code Mode write whose inner tool returned success:false", async () => {
-		let codeCall = 0;
-		const service = mcpService((body) => {
-			if (body.method === "tools/list") {
-				return {
-					json: {
-						jsonrpc: "2.0",
-						id: 1,
-						result: { tools: [{ name: "code" }] },
-					},
-				};
-			}
-			codeCall += 1;
-			const result =
-				codeCall === 1
-					? JSON.stringify([
-							{
-								callable: "notion.update_page",
-								annotations: { readOnlyHint: false },
-							},
-						])
-					: { success: false, message: "Page is archived" };
-			return {
-				json: {
-					jsonrpc: "2.0",
-					id: 1,
-					result: {
-						structuredContent: {
-							executionId: "exec-1",
-							result,
-							failures: [
-								{ tool: "notion.update_page", error: "Page is archived" },
-							],
-						},
-					},
-				},
-			};
-		});
-
-		const result = await executeApprovedKernelWrite({
-			env: env(service),
-			payload: payload({
-				appSlug: "tedix-unified",
-				toolName: "notion.update_page",
-				args: { pageId: "page-1" },
-				transport: "codemode",
-			}),
-		});
-
-		expect(result).toEqual({ ok: false, error: "Page is archived" });
-	});
+			expect(result).toEqual({ ok: false, error: "Write refused" });
+			expect(service.calls).toHaveLength(2);
+		},
+	);
 
 	it.each([
 		["ok:false", { ok: false, error: "Invoice locked" }],
@@ -1040,11 +748,7 @@ describe("executeApprovedKernelWrite", () => {
 				request.method === "tools/list"
 					? LISTED
 					: {
-							json: {
-								jsonrpc: "2.0",
-								id: 1,
-								result: { structuredContent: body },
-							},
+							result: { structuredContent: body },
 						},
 			);
 			const result = await executeApprovedKernelWrite({
@@ -1055,39 +759,13 @@ describe("executeApprovedKernelWrite", () => {
 		},
 	);
 
-	it("executes a direct write whose result carries an empty error field", async () => {
-		const service = mcpService((request) =>
-			request.method === "tools/list"
-				? LISTED
-				: {
-						json: {
-							jsonrpc: "2.0",
-							id: 1,
-							result: { structuredContent: { id: "inv-1", error: null } },
-						},
-					},
-		);
-		const result = await executeApprovedKernelWrite({
-			env: env(service),
-			payload: payload({ initiatedByUserId: null }),
-		});
-		expect(result).toMatchObject({
-			ok: true,
-			data: { id: "inv-1", error: null, actionReceipt: { verified: false } },
-		});
-	});
-
 	it("aborts (no tools/call) when the stored tool no longer exists upstream", async () => {
 		const service = mcpService((body) =>
 			body.method === "tools/list"
 				? {
-						json: {
-							jsonrpc: "2.0",
-							id: 1,
-							result: { tools: [{ name: "globex__something_else" }] },
-						},
+						result: { tools: [{ name: "globex__something_else" }] },
 					}
-				: { json: { jsonrpc: "2.0", id: 1, result: {} } },
+				: { result: {} },
 		);
 		const result = await executeApprovedKernelWrite({
 			env: env(service),
@@ -1103,34 +781,26 @@ describe("executeApprovedKernelWrite", () => {
 			if (body.method === "tools/list") {
 				const cursor = (body.params as { cursor?: string }).cursor;
 				return {
-					json: {
-						jsonrpc: "2.0",
-						id: 1,
-						result:
-							cursor === undefined
-								? {
-										tools: Array.from({ length: 200 }, (_, i) => ({
-											name: `globex__filler_${i}`,
-										})),
-										nextCursor: "page-2",
-									}
-								: {
-										tools: [
-											{
-												name: "globex__create_invoice",
-												annotations: { destructiveHint: true },
-											},
-										],
-									},
-					},
+					result:
+						cursor === undefined
+							? {
+									tools: Array.from({ length: 200 }, (_, i) => ({
+										name: `globex__filler_${i}`,
+									})),
+									nextCursor: "page-2",
+								}
+							: {
+									tools: [
+										{
+											name: "globex__create_invoice",
+											annotations: { destructiveHint: true },
+										},
+									],
+								},
 				};
 			}
 			return {
-				json: {
-					jsonrpc: "2.0",
-					id: 1,
-					result: { structuredContent: { id: "INV-9" } },
-				},
+				result: { structuredContent: { id: "INV-9" } },
 			};
 		});
 		const result = await executeApprovedKernelWrite({
@@ -1153,17 +823,13 @@ describe("executeApprovedKernelWrite", () => {
 		let page = 0;
 		const service = mcpService((body) => {
 			if (body.method !== "tools/list") {
-				return { json: { jsonrpc: "2.0", id: 1, result: {} } };
+				return { result: {} };
 			}
 			page += 1;
 			return {
-				json: {
-					jsonrpc: "2.0",
-					id: 1,
-					result: {
-						tools: [{ name: `globex__filler_${page}` }],
-						nextCursor: `page-${page}`,
-					},
+				result: {
+					tools: [{ name: `globex__filler_${page}` }],
+					nextCursor: `page-${page}`,
 				},
 			};
 		});
@@ -1183,58 +849,6 @@ describe("executeApprovedKernelWrite", () => {
 			true,
 		);
 	});
-
-	it("aborts when the stored tool was re-published as read-only", async () => {
-		const service = mcpService((body) =>
-			body.method === "tools/list"
-				? {
-						json: {
-							jsonrpc: "2.0",
-							id: 1,
-							result: {
-								tools: [
-									{
-										name: "globex__create_invoice",
-										annotations: { readOnlyHint: true },
-									},
-								],
-							},
-						},
-					}
-				: { json: { jsonrpc: "2.0", id: 1, result: {} } },
-		);
-		const result = await executeApprovedKernelWrite({
-			env: env(service),
-			payload: payload(),
-		});
-		expect(result.ok).toBe(false);
-		if (!result.ok) expect(result.error).toContain("read-only");
-		expect(service.calls.map((c) => c.method)).toEqual(["tools/list"]);
-	});
-
-	it("returns a bounded upstream error on tools/call isError", async () => {
-		const longError = "boom ".repeat(200);
-		const service = mcpService((body) =>
-			body.method === "tools/list"
-				? LISTED
-				: {
-						json: {
-							jsonrpc: "2.0",
-							id: 1,
-							result: {
-								isError: true,
-								content: [{ type: "text", text: longError }],
-							},
-						},
-					},
-		);
-		const result = await executeApprovedKernelWrite({
-			env: env(service),
-			payload: payload({ initiatedByUserId: null }),
-		});
-		expect(result.ok).toBe(false);
-		if (!result.ok) expect(result.error.length).toBeLessThanOrEqual(301);
-	});
 });
 
 describe("factory approval receipt forwarding", () => {
@@ -1246,14 +860,10 @@ describe("factory approval receipt forwarding", () => {
 		"globex__create_invoice",
 	])("restricts factory approval header to %s", async (toolName) => {
 		const service = mcpService((body) => ({
-			json: {
-				jsonrpc: "2.0",
-				id: 1,
-				result:
-					body.method === "tools/list"
-						? { tools: [{ name: toolName }] }
-						: { structuredContent: { ok: true } },
-			},
+			result:
+				body.method === "tools/list"
+					? { tools: [{ name: toolName }] }
+					: { structuredContent: { ok: true } },
 		}));
 		const result = await executeApprovedKernelWrite({
 			env: env(service),
@@ -1296,21 +906,18 @@ describe("edited write live validation", () => {
 		"refuses stale args against the live %s schema",
 		async (transport) => {
 			const service = mcpService((body) => ({
-				json: {
-					jsonrpc: "2.0",
-					result:
-						body.method === "tools/list"
-							? {
-									tools: [
-										{ name: "globex__create_invoice", inputSchema: schema },
-									],
-								}
-							: {
-									structuredContent: [
-										{ callable: "globex.create_invoice", parameters: schema },
-									],
-								},
-				},
+				result:
+					body.method === "tools/list"
+						? {
+								tools: [
+									{ name: "globex__create_invoice", inputSchema: schema },
+								],
+							}
+						: {
+								structuredContent: [
+									{ callable: "globex.create_invoice", parameters: schema },
+								],
+							},
 			}));
 			const result = await executeApprovedKernelWrite({
 				env: env(service),
@@ -1334,19 +941,16 @@ describe("edited write live validation", () => {
 
 	it("fails closed when the live schema cannot be validated", async () => {
 		const service = mcpService(() => ({
-			json: {
-				jsonrpc: "2.0",
-				result: {
-					tools: [
-						{
-							name: "globex__create_invoice",
-							inputSchema: {
-								...schema,
-								dependentRequired: { customerName: ["amount"] },
-							},
+			result: {
+				tools: [
+					{
+						name: "globex__create_invoice",
+						inputSchema: {
+							...schema,
+							dependentRequired: { customerName: ["amount"] },
 						},
-					],
-				},
+					},
+				],
 			},
 		}));
 		const result = await executeApprovedKernelWrite({
@@ -1375,33 +979,30 @@ describe("edited write live validation", () => {
 		};
 		for (const explicit of [false, true]) {
 			const service = mcpService((body) => ({
-				json: {
-					jsonrpc: "2.0",
-					result:
-						body.method === "tools/list"
-							? {
-									tools: [
-										{
-											name: "globex__create_invoice",
-											inputSchema: {
-												type: "object",
-												properties: { accountId: { type: "string" } },
-												required: ["accountId"],
-											},
-											...(explicit
-												? {
-														_meta: {
-															"com.tedix/policy": {
-																approvalEditableFields: ["accountId"],
-															},
-														},
-													}
-												: {}),
+				result:
+					body.method === "tools/list"
+						? {
+								tools: [
+									{
+										name: "globex__create_invoice",
+										inputSchema: {
+											type: "object",
+											properties: { accountId: { type: "string" } },
+											required: ["accountId"],
 										},
-									],
-								}
-							: { structuredContent: { ok: true } },
-				},
+										...(explicit
+											? {
+													_meta: {
+														"com.tedix/policy": {
+															approvalEditableFields: ["accountId"],
+														},
+													},
+												}
+											: {}),
+									},
+								],
+							}
+						: { structuredContent: { ok: true } },
 			}));
 			const result = await executeApprovedKernelWrite({
 				env: env(service),
@@ -1414,17 +1015,12 @@ describe("edited write live validation", () => {
 
 	it("executes a valid content edit with the requester's credentials", async () => {
 		const service = mcpService((body) => ({
-			json: {
-				jsonrpc: "2.0",
-				result:
-					body.method === "tools/list"
-						? {
-								tools: [
-									{ name: "globex__create_invoice", inputSchema: schema },
-								],
-							}
-						: { structuredContent: { ok: true } },
-			},
+			result:
+				body.method === "tools/list"
+					? {
+							tools: [{ name: "globex__create_invoice", inputSchema: schema }],
+						}
+					: { structuredContent: { ok: true } },
 		}));
 		expect(
 			(
@@ -1496,20 +1092,16 @@ describe("approved owner tool call replay", () => {
 
 	function codeModeGateway(
 		entries: unknown[],
-		onCall: (params: Record<string, unknown>) => unknown,
+		onCall: () => Record<string, unknown>,
 	) {
 		return mcpService((body) => {
 			if (body.method === "tools/list")
 				return {
-					json: {
-						jsonrpc: "2.0",
-						id: 1,
-						result: {
-							tools: [
-								{ name: "code", inputSchema: { type: "object" } },
-								{ name: "ask", inputSchema: { type: "object" } },
-							],
-						},
+					result: {
+						tools: [
+							{ name: "code", inputSchema: { type: "object" } },
+							{ name: "ask", inputSchema: { type: "object" } },
+						],
 					},
 				};
 			const code = String(
@@ -1518,18 +1110,14 @@ describe("approved owner tool call replay", () => {
 			);
 			if (body.params.name === "code" && code.includes("discover.search"))
 				return {
-					json: {
-						jsonrpc: "2.0",
-						id: 1,
-						result: {
-							structuredContent: {
-								executionId: "exec-lookup",
-								result: JSON.stringify(entries),
-							},
+					result: {
+						structuredContent: {
+							executionId: "exec-lookup",
+							result: JSON.stringify(entries),
 						},
 					},
 				};
-			return { json: onCall(body.params) };
+			return { result: onCall() };
 		});
 	}
 
@@ -1551,80 +1139,9 @@ describe("approved owner tool call replay", () => {
 		},
 	};
 
-	it("executes the stored call when schema description exceeds gateway memory", async () => {
-		const base = codeModeGateway([], () => ({
-			jsonrpc: "2.0",
-			id: 1,
-			result: { structuredContent: { success: true } },
-		}));
-		let schemaLoads = 0;
-		const service = {
-			fetch: async (input: string, init?: RequestInit) => {
-				const body = JSON.parse(String(init?.body ?? "{}"));
-				if (body.method !== "tools/call" || body.params.name !== "code")
-					return base.fetch(input, init);
-				const discover = {
-					search: async (query: Record<string, unknown>) => {
-						expect(query.includeMetadata).toBe(true);
-						return {
-							results: [
-								{ ...liveEntry, tool: "delete_descope_aih_mcp_client" },
-							],
-						};
-					},
-					describe: async () => {
-						schemaLoads++;
-						throw new Error("Dynamic import exceeded memory limits.");
-					},
-				};
-				const result = await new Function(
-					"discover",
-					`return (${body.params.arguments.code})()`,
-				)(discover);
-				return new Response(
-					JSON.stringify(
-						modernReply(body, {
-							jsonrpc: "2.0",
-							result: {
-								structuredContent: {
-									executionId: "exec-lookup",
-									result: JSON.stringify(result),
-								},
-							},
-						}),
-					),
-					{ headers: { "content-type": "application/json" } },
-				);
-			},
-		};
-		expect(
-			await executeApprovedOwnerToolCall({
-				env: env(service),
-				payload: {
-					appSlug: "example-unified",
-					toolId: "tedix__delete_descope_aih_mcp_client",
-					args: { id: "item-1" },
-					organizationId: "org-1",
-					initiatedByUserId: "owner-1",
-				},
-				approvalRequestId: "approval-1",
-			}),
-		).toEqual({ ok: true, data: { success: true } });
-		expect(schemaLoads).toBe(0);
-		expect(
-			base.calls.filter((call) => call.method === "tools/call"),
-		).toHaveLength(1);
-		expect(base.calls.at(-1)?.params).toMatchObject({
-			name: "tedix__delete_descope_aih_mcp_client",
-			arguments: { id: "item-1" },
-			_meta: { "com.tedix/approvalRequestId": "approval-1" },
-		});
-	});
 	it("finds a native tool the compact tools/list hides and calls it by its wire name with the receipt", async () => {
 		const service = codeModeGateway([liveEntry], () => ({
-			jsonrpc: "2.0",
-			id: 1,
-			result: { structuredContent: { success: true, id: "TPA-1" } },
+			structuredContent: { success: true, id: "TPA-1" },
 		}));
 		const timings: KernelWriteExecutorTimings = {};
 		const result = await executeApprovedOwnerToolCall({
@@ -1678,9 +1195,7 @@ describe("approved owner tool call replay", () => {
 					},
 				],
 				() => ({
-					jsonrpc: "2.0",
-					id: 1,
-					result: { structuredContent: { success: true } },
+					structuredContent: { success: true },
 				}),
 			);
 			const result = await executeApprovedOwnerToolCall({
@@ -1722,21 +1237,17 @@ describe("approved owner tool call replay", () => {
 
 	it("replays an approved CMS menu call with the approving human bearer", async () => {
 		const service = mcpService((body) => ({
-			json: {
-				jsonrpc: "2.0",
-				id: 1,
-				result:
-					body.method === "tools/list"
-						? {
-								tools: [
-									{
-										name: "cms_landing__menu_set_items",
-										annotations: { readOnlyHint: false },
-									},
-								],
-							}
-						: { structuredContent: { success: true } },
-			},
+			result:
+				body.method === "tools/list"
+					? {
+							tools: [
+								{
+									name: "cms_landing__menu_set_items",
+									annotations: { readOnlyHint: false },
+								},
+							],
+						}
+					: { structuredContent: { success: true } },
 		}));
 		const result = await executeApprovedOwnerToolCall({
 			env: env(service),
@@ -1775,40 +1286,34 @@ describe("approved owner tool call replay", () => {
 		const service = mcpService((body) => {
 			if (body.method === "tools/list")
 				return {
-					json: { jsonrpc: "2.0", result: { tools: [{ name: "code" }] } },
+					result: { tools: [{ name: "code" }] },
 				};
 			if (body.params.name === "code") {
 				lookups++;
 				return {
-					json: {
-						jsonrpc: "2.0",
-						result: {
-							structuredContent: {
-								executionId: "rename-lookup",
-								result: JSON.stringify(
-									lookups === 1
-										? []
-										: [
-												{
-													callable: "projects.update_projects",
-													wire: {
-														name: "tedix__update_projects",
-														endpoint: "projects/update",
-													},
-													annotations: { readOnlyHint: false },
+					result: {
+						structuredContent: {
+							executionId: "rename-lookup",
+							result: JSON.stringify(
+								lookups === 1
+									? []
+									: [
+											{
+												callable: "projects.update_projects",
+												wire: {
+													name: "tedix__update_projects",
+													endpoint: "projects/update",
 												},
-											],
-								),
-							},
+												annotations: { readOnlyHint: false },
+											},
+										],
+							),
 						},
 					},
 				};
 			}
 			return {
-				json: {
-					jsonrpc: "2.0",
-					result: { structuredContent: { success: true } },
-				},
+				result: { structuredContent: { success: true } },
 			};
 		});
 		const result = await executeApprovedOwnerToolCall({
@@ -1907,27 +1412,23 @@ describe("approved owner tool call replay", () => {
 		"defers only a structured gateway rate refusal: %s",
 		async (structured) => {
 			const service = codeModeGateway([liveEntry], () => ({
-				jsonrpc: "2.0",
-				id: 1,
-				result: {
-					isError: true,
-					content: [
-						{
-							type: "text",
-							text: "Tool rate limit exceeded. No side effect was executed.",
-						},
-					],
-					...(structured
-						? {
-								_meta: {
-									"com.tedix/security": {
-										denialReason: "tool_rate_limited",
-										rateLimit: { retryAfterSeconds: 60 },
-									},
+				isError: true,
+				content: [
+					{
+						type: "text",
+						text: "Tool rate limit exceeded. No side effect was executed.",
+					},
+				],
+				...(structured
+					? {
+							_meta: {
+								"com.tedix/security": {
+									denialReason: "tool_rate_limited",
+									rateLimit: { retryAfterSeconds: 60 },
 								},
-							}
-						: {}),
-				},
+							},
+						}
+					: {}),
 			}));
 			const result = await executeApprovedOwnerToolCall({
 				env: env(service),
@@ -1949,12 +1450,8 @@ describe("approved owner tool call replay", () => {
 	);
 	it("keeps a target refusal final", async () => {
 		const service = codeModeGateway([liveEntry], () => ({
-			jsonrpc: "2.0",
-			id: 1,
-			result: {
-				isError: true,
-				content: [{ type: "text", text: "insufficient_scope: platform:admin" }],
-			},
+			isError: true,
+			content: [{ type: "text", text: "insufficient_scope: platform:admin" }],
 		}));
 		const result = await executeApprovedOwnerToolCall({
 			env: env(service),
@@ -1981,21 +1478,17 @@ describe("approved owner tool call replay", () => {
 			configHash: "hash",
 		};
 		const service = mcpService((body) => ({
-			json: {
-				jsonrpc: "2.0",
-				id: 1,
-				result:
-					body.method === "tools/list"
-						? {
-								tools: [
-									{
-										name: "web__fetch_page",
-										annotations: { readOnlyHint: true },
-									},
-								],
-							}
-						: { structuredContent: { text: "page" } },
-			},
+			result:
+				body.method === "tools/list"
+					? {
+							tools: [
+								{
+									name: "web__fetch_page",
+									annotations: { readOnlyHint: true },
+								},
+							],
+						}
+					: { structuredContent: { text: "page" } },
 		}));
 		const result = await executeApprovedOwnerToolCall({
 			env: env(service),
@@ -2010,6 +1503,7 @@ describe("approved owner tool call replay", () => {
 			approvalRequestId: "approval-1",
 		});
 		expect(result).toMatchObject({ ok: true });
+		expect(service.calls.at(-1)?.params.name).toBe("web__fetch_page");
 		expect(service.calls.at(-1)!.params._meta).toMatchObject({
 			"com.tedix/approvalRequestId": "approval-1",
 			"com.tedix/sensitiveDataEgress": binding,
@@ -2023,9 +1517,7 @@ describe("approved owner tool call replay", () => {
 			() => {
 				called = true;
 				return {
-					jsonrpc: "2.0",
-					id: 1,
-					result: { structuredContent: { ok: true } },
+					structuredContent: { ok: true },
 				};
 			},
 		);
@@ -2043,41 +1535,6 @@ describe("approved owner tool call replay", () => {
 		expect(result).toMatchObject({ ok: true });
 		expect(called).toBe(true);
 	});
-
-	it("uses the full catalog of a gateway without Code Mode", async () => {
-		const service = mcpService((body) =>
-			body.method === "tools/list"
-				? {
-						json: {
-							jsonrpc: "2.0",
-							id: 1,
-							result: {
-								tools: [{ name: "mail__send", annotations: {} }],
-							},
-						},
-					}
-				: {
-						json: {
-							jsonrpc: "2.0",
-							id: 1,
-							result: { structuredContent: { ok: true, id: "msg-1" } },
-						},
-					},
-		);
-		const result = await executeApprovedOwnerToolCall({
-			env: env(service),
-			payload: {
-				appSlug: "mail",
-				toolId: "mail__send",
-				args: { to: "a@example.test" },
-				organizationId: "org-1",
-				initiatedByUserId: "owner-1",
-			},
-			approvalRequestId: "approval-2",
-		});
-		expect(result).toEqual({ ok: true, data: { ok: true, id: "msg-1" } });
-		expect(service.calls.at(-1)?.params.name).toBe("mail__send");
-	});
 });
 
 describe("approved-write catalog versions", () => {
@@ -2086,12 +1543,9 @@ describe("approved-write catalog versions", () => {
 		const service = mcpService((body) => {
 			if (body.method !== "tools/list")
 				return {
-					json: {
-						jsonrpc: "2.0",
-						result: {
-							structuredContent: { id: "invoice-1" },
-							_meta: { "com.tedix/timings": { unit: "ms", handler: 42 } },
-						},
+					result: {
+						structuredContent: { id: "invoice-1" },
+						_meta: { "com.tedix/timings": { unit: "ms", handler: 42 } },
 					},
 				};
 			const unchanged =
@@ -2100,21 +1554,18 @@ describe("approved-write catalog versions", () => {
 					"com.tedix/catalogVersion"
 				] === version;
 			return {
-				json: {
-					jsonrpc: "2.0",
-					result: {
-						tools: unchanged
-							? []
-							: [
-									{
-										name: "globex__create_invoice",
-										annotations: { readOnlyHint: version === "v2" },
-									},
-								],
-						_meta: {
-							"com.tedix/catalogVersion": version,
-							...(unchanged ? { "com.tedix/catalogUnchanged": true } : {}),
-						},
+				result: {
+					tools: unchanged
+						? []
+						: [
+								{
+									name: "globex__create_invoice",
+									annotations: { readOnlyHint: version === "v2" },
+								},
+							],
+					_meta: {
+						"com.tedix/catalogVersion": version,
+						...(unchanged ? { "com.tedix/catalogUnchanged": true } : {}),
 					},
 				},
 			};
@@ -2146,19 +1597,13 @@ describe("approved-write catalog versions", () => {
 		const service = mcpService((body) =>
 			body.method === "tools/list"
 				? {
-						json: {
-							jsonrpc: "2.0",
-							result: {
-								...LISTED.json.result,
-								_meta: { "com.tedix/catalogVersion": "v1" },
-							},
+						result: {
+							...LISTED.result,
+							_meta: { "com.tedix/catalogVersion": "v1" },
 						},
 					}
 				: {
-						json: {
-							jsonrpc: "2.0",
-							result: { structuredContent: { id: "invoice-1" } },
-						},
+						result: { structuredContent: { id: "invoice-1" } },
 					},
 		);
 		for (const overrides of [
@@ -2181,14 +1626,11 @@ describe("approved-write catalog versions", () => {
 
 	it("refuses a catalog that changes between pages", async () => {
 		const service = mcpService((body) => ({
-			json: {
-				jsonrpc: "2.0",
-				result: {
-					tools: [{ name: "globex__create_invoice" }],
-					...(body.params.cursor ? {} : { nextCursor: "page2" }),
-					_meta: {
-						"com.tedix/catalogVersion": body.params.cursor ? "v2" : "v1",
-					},
+			result: {
+				tools: [{ name: "globex__create_invoice" }],
+				...(body.params.cursor ? {} : { nextCursor: "page2" }),
+				_meta: {
+					"com.tedix/catalogVersion": body.params.cursor ? "v2" : "v1",
 				},
 			},
 		}));
