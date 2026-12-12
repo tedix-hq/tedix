@@ -373,11 +373,15 @@ async function writeAuditEventViaApi(
 		externalAgentSessionId &&
 		externalAgentClientRecordId
 	) {
+		// A trace or Code Mode execution can call the same tool many times; each
+		// call needs its own receipt key, or a later call with a different outcome
+		// collides with the first receipt and is refused.
 		const targetBase = event.executionId ?? event.traceId ?? event.timestamp;
-		const targetId = `${targetBase}:${event.eventType}:${resourceId}`.slice(
-			0,
-			500,
-		);
+		const targetId =
+			`${targetBase}:${crypto.randomUUID()}:${event.eventType}:${resourceId}`.slice(
+				0,
+				500,
+			);
 		await client.externalAgentIdentity.recordVerifiedMcpExecution({
 			organizationId: event.organizationId,
 			principalId: externalAgentPrincipalId,

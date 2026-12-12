@@ -20,7 +20,7 @@ vi.mock("../../lib/api-client", () => ({
 
 import { getApiClient } from "../../lib/api-client";
 
-import { truncateErrorMessage } from "./analytics";
+import { truncateErrorMessage, emitMcpAuditEvent } from "./analytics";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(async () => {
@@ -42,5 +42,38 @@ describe("MCP caller telemetry helpers", () => {
 		expect(message).not.toContain("eyJ");
 		expect(message).not.toContain("ghp_");
 		expect(message).toContain("[REDACTED]");
+	});
+
+	it("gives each verified call in one trace its own receipt key", async () => {
+		const env = { API_SERVICE: {} } as unknown as CloudflareEnv;
+		const pending: Promise<unknown>[] = [];
+		for (const success of [true, false]) {
+			emitMcpAuditEvent(
+				env,
+				{
+					timestamp: "2026-12-12T09:34:08.000Z",
+					eventType: "tool_call",
+					appId: "app",
+					organizationId: "org",
+					toolName: "content_get",
+					authType: "external_agent",
+					traceId: "trace",
+					success,
+					metadata: {
+						externalAgentPrincipalId: "principal",
+						externalAgentSessionId: "session",
+						externalAgentClientRecordId: "client",
+					},
+				},
+				(promise) => pending.push(promise),
+			);
+		}
+		await vi.runAllTimersAsync();
+		await Promise.all(pending);
+		const targets = recordVerifiedMcpExecution.mock.calls.map(
+			([input]) => input.targetId,
+		);
+		expect(targets).toHaveLength(2);
+		expect(new Set(targets).size).toBe(2);
 	});
 });

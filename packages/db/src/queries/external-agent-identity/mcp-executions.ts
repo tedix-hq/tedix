@@ -158,6 +158,12 @@ export async function recordVerifiedExternalAgentMcpExecution(
 	) {
 		return existing;
 	}
+	if (existing) {
+		throw new ExternalAgentIdentityError(
+			"binding_conflict",
+			"MCP execution receipt already exists with different details",
+		);
+	}
 	throw new ExternalAgentIdentityError(
 		"credential_inactive",
 		"MCP execution was not authorized by this credential at occurrence time",
