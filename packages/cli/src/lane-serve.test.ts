@@ -18,13 +18,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { laneTurnOutputPaths } from "./lane-output";
 import { machineAdmission } from "./lane-machine-admission";
-import {
-	LaneDispatcher,
-	followUpRefusal,
-	parseServeOptions,
-	runLaneServe,
-	type ServeOptions,
-} from "./lane-serve";
+import { LaneDispatcher, followUpRefusal, runLaneServe } from "./lane-serve";
+import { parseServeOptions, type ServeOptions } from "./lane-serve-options";
 import { canPushRetainedLane, landedDeployments } from "./lane-landing";
 import {
 	provisionLaneWorktree,

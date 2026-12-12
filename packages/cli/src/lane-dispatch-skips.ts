@@ -19,7 +19,7 @@ import {
 import { backoffEta } from "./lane-usage-pace";
 import type { ToolLoad } from "./lane-tool-load";
 import type { WorkAttempt, Receipt } from "./lane-receipts";
-import type { ServeOptions } from "./lane-serve";
+import type { ServeOptions } from "./lane-serve-options";
 
 export type AttemptPage = {
 	data: WorkAttempt[];

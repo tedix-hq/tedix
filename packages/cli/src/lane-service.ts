@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import type { ServeOptions } from "./lane-serve";
+import type { ServeOptions } from "./lane-serve-options";
 import {
 	RUNNERS_FILE,
 	runnerDutyFromServeOptions,
