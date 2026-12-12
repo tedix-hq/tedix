@@ -9,8 +9,8 @@ import { kernelRuntimeTestHooks } from "./kernel-runtime/policy-normalization";
 import {
 	proposeCodemodeExecuteImpl,
 	proposeRepoCommitImpl,
-	resolveKernelWorkstationAttachWorkOrder,
-} from "./kernel-runtime/control-proposals";
+} from "./kernel-runtime/codemode-repo-proposals";
+import { resolveKernelWorkstationAttachWorkOrder } from "./kernel-runtime/workstation-attach";
 import { settleHomeToolWriteApproval } from "./kernel/write-approval-settlement";
 
 import {

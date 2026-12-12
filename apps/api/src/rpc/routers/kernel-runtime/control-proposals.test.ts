@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	delegationRetryState,
 	recoverableDelegationWorkOrder,
-} from "./control-proposals";
+} from "./delegation-retry";
 
 describe("delegationRetryState", () => {
 	it("derives the ceiling from immutable attempt history", () => {

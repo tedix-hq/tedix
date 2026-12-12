@@ -14,7 +14,7 @@ import {
 } from "../kernel/runtime-shared";
 import { resolveKernelDelegateTarget } from "./run-reads-streams";
 import { homeWorkstationAttachPayload } from "../kernel/workstation-attach";
-import { resolveKernelWorkstationAttachWorkOrder } from "./control-proposals";
+import { resolveKernelWorkstationAttachWorkOrder } from "./workstation-attach";
 import { reviewDelegationAutonomy } from "./delegation-autonomy-review";
 import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/execution-evidence";
 

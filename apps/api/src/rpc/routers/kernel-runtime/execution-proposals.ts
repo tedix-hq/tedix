@@ -130,7 +130,7 @@ import { runWorkstationWorkOrderDispatch } from "./workstation-dispatch";
 import {
 	proposeCodemodeExecuteImpl,
 	proposeRepoCommitImpl,
-} from "./control-proposals";
+} from "./codemode-repo-proposals";
 import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
 
 export const enqueueMessageRoute = authed.enqueueMessage

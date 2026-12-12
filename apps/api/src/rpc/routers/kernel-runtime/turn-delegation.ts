@@ -95,7 +95,7 @@ import {
 	assertKernelApprovalStillPending,
 	reconcileInboxWakeRuns,
 } from "./run-reads-streams";
-import { resolveKernelWorkstationAttachWorkOrder } from "./control-proposals";
+import { resolveKernelWorkstationAttachWorkOrder } from "./workstation-attach";
 import {
 	requestHomeDelegationAgentReview,
 	wakeHomeDelegationAgentReview,

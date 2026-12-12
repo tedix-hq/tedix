@@ -78,10 +78,12 @@ import { respondKernelDelegationRecommendationApprovalCore } from "./delegation-
 import { retryKernelRunCore } from "./kernel-run-retry";
 import {
 	cancelKernelRunCore,
+	steerKernelRunCore,
+} from "./kernel-run-cancel-steer";
+import {
 	retryDelegationWorkItem,
 	resolveDelegationRecoveryBinding,
-	steerKernelRunCore,
-} from "./control-proposals";
+} from "./delegation-retry";
 
 export const readRunEventsRoute = authed.readRunEvents
 	.use(AUTHZ.tedisRead)

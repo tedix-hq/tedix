@@ -109,10 +109,8 @@ import {
 } from "./run-reads-streams";
 import { approveHomePlanAssignmentsCore } from "./home-plan-approval";
 import { withDelegationResolutionRecovery } from "./delegation-resolution-recovery";
-import {
-	cancelKernelRunCore,
-	resolveKernelWorkstationAttachWorkOrder,
-} from "./control-proposals";
+import { cancelKernelRunCore } from "./kernel-run-cancel-steer";
+import { resolveKernelWorkstationAttachWorkOrder } from "./workstation-attach";
 import {
 	collapseHomeDelegationNarration,
 	readHomeNarrationClass,

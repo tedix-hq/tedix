@@ -68,7 +68,7 @@ vi.mock("./run-reads-streams", () => ({
 		slug: "researcher",
 	})),
 }));
-vi.mock("./control-proposals", () => ({
+vi.mock("./workstation-attach", () => ({
 	resolveKernelWorkstationAttachWorkOrder: mocks.dispatch,
 }));
 vi.mock("./delegation-autonomy-review", () => ({

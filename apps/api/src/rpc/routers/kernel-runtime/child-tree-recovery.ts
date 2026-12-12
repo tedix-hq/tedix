@@ -7,7 +7,7 @@ import type {
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
 import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
 import { nonNullRecord, stringFromPayload } from "../kernel/runtime-shared";
-import { delegationRetryState } from "./control-proposals";
+import { delegationRetryState } from "./delegation-retry";
 import { MAX_DELEGATION_RETRIES } from "./policy-normalization";
 
 const MAX_RECOVERY_READS = 10;

@@ -97,7 +97,7 @@ interface ResolvedRecipients {
  *  2. Active owners, then active admins — the role class that can actually
  *     resolve the request (`AUTHZ.osApprove` on `tediApprovals.resolve`). This
  *     is the fallback and the only option for approval kinds with no initiator
- *     (workstation-attach, control-proposals).
+ *     (workstation-attach, codemode-repo-proposals).
  */
 async function resolveRecipients(
 	db: DbClient,

@@ -6,7 +6,7 @@ import * as childEvidence from "./kernel/child-run-reads";
 import {
 	retryDelegationWorkItem,
 	resolveDelegationRecoveryBinding,
-} from "./kernel-runtime/control-proposals";
+} from "./kernel-runtime/delegation-retry";
 import * as eventQueries from "@tedix/db/queries/kernel-runtime-events";
 import type { BaseContext } from "../orpc";
 import {

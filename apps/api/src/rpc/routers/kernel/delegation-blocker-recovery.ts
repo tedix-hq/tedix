@@ -251,7 +251,7 @@ export async function recoverBlockedDelegation(
 	if (!input.workItemId) return ask("no linked Work Item to re-dispatch");
 	try {
 		const { retryDelegationWorkItem } =
-			await import("../kernel-runtime/control-proposals");
+			await import("../kernel-runtime/delegation-retry");
 		await retryDelegationWorkItem(context, {
 			organizationId: input.row.organizationId,
 			workItemId: input.workItemId,
