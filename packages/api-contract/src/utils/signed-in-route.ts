@@ -9,9 +9,13 @@
 export type SignedInRole = "owner" | "admin_or_owner";
 
 const PREFIX = "signed-in-only:";
+const SIGNED_IN_ROLES = {
+	owner: "owner",
+	"admin-or-owner": "admin_or_owner",
+} as const satisfies Record<string, SignedInRole>;
 
 /** The route tag that marks a route as callable only by a signed-in person with this role. */
-export function signedInOnly(role: SignedInRole): string {
+export function signedInOnly(role: keyof typeof SIGNED_IN_ROLES): string {
 	return `${PREFIX}${role}`;
 }
 
@@ -21,5 +25,7 @@ export function signedInOnlyRole(
 ): SignedInRole | undefined {
 	const tag = tags?.find((value) => value.startsWith(PREFIX));
 	const role = tag?.slice(PREFIX.length);
-	return role === "owner" || role === "admin_or_owner" ? role : undefined;
+	return role === "owner" || role === "admin-or-owner"
+		? SIGNED_IN_ROLES[role]
+		: undefined;
 }

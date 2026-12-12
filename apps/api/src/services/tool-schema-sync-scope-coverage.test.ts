@@ -63,9 +63,12 @@ describe("tool-schema-sync scope coverage", () => {
 		expect(endpoints).toEqual(["poppyAgent/get", "poppyAgent/setEnabled"]);
 	});
 
-	it("keeps reviewer send-back out of tool projection even for explicit repair", () => {
+	it.each([
+		"workItems/sendBackHandIn",
+		"dispatcherHealth/restoreRunnerProviders",
+	])("keeps %s out of tool projection even for explicit repair", (endpoint) => {
 		const { endpoints } = planToolSchemaSyncProjection(
-			{ endpoints: ["workItems/sendBackHandIn"], includeInternal: true },
+			{ endpoints: [endpoint], includeInternal: true },
 			ADMIN_APP_ID,
 		);
 		expect(endpoints).toEqual([]);

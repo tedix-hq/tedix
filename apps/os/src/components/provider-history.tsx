@@ -98,7 +98,12 @@ export function ProviderHistory({
 			osApi.dispatcherHealth.restoreRunnerProviders(input),
 		onSuccess: async (saved) => {
 			queryClient.setQueryData(currentKey, { current: saved });
-			await queryClient.invalidateQueries({ queryKey: historyEndpoint.key() });
+			await Promise.all([
+				queryClient.invalidateQueries({ queryKey: historyEndpoint.key() }),
+				queryClient.invalidateQueries({
+					queryKey: osQuery.modelCatalog.list.key(),
+				}),
+			]);
 		},
 		onError: async (error) => {
 			if (isRevisionConflict(error))

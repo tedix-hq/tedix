@@ -111,7 +111,7 @@ export const dispatcherHealthContract = oc
 			.output(runnerPolicyRevisionSchema),
 		restoreRunnerProviders: oc
 			.route({
-				tags: [signedInOnly("admin_or_owner")],
+				tags: [signedInOnly("admin-or-owner")],
 				method: "POST",
 				path: "/runner-policy/providers/restore",
 				summary: "Restore providers from an earlier runner policy revision",

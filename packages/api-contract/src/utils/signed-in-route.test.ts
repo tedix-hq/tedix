@@ -14,6 +14,15 @@ describe("signed-in-only route tag", () => {
 		).toBe("owner");
 	});
 
+	it("requires an admin or owner to restore providers", () => {
+		expect(
+			signedInOnlyRole(
+				resolveContractEndpoint("dispatcherHealth/restoreRunnerProviders")
+					?.route?.tags,
+			),
+		).toBe("admin_or_owner");
+	});
+
 	it("leaves a read route ordinary", () => {
 		expect(
 			signedInOnlyRole(
