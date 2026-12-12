@@ -964,7 +964,12 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 	expect(unpriced.routeReason?.refused[0]?.why).toMatch(/no price/);
 });
 
-it("seeds a new route from its family and paces its shared subscription", async () => {
+it("seeds a new route from its family and paces its shared subscription", async ({
+	onTestFinished,
+}) => {
+	const now = Date.parse("2026-10-15T12:00:00Z");
+	const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+	onTestFinished(() => clock.mockRestore());
 	const { env, sqlite } = createEnv(async () => null);
 	sqlite.exec("PRAGMA foreign_keys=OFF");
 	const context = apiKeyContext(env, ["mcp:messaging.read"]);
@@ -1008,24 +1013,36 @@ it("seeds a new route from its family and paces its shared subscription", async 
 	// Cold-start judgment cannot put a paced route back in the running.
 	expect((await choose(0)).selectedModel).toBe("claudeAgent/frontier");
 	for (let n = 0; n < 3; n++) {
+		const finishedAt = new Date(now - n * 7 * 86_400_000).toISOString();
 		await context.db.insert(workAttemptOutcomes).values([
 			{
 				...outcome(`astra-${n}`, "azure/gpt-6.2-astra", "low", "succeeded"),
 				tool: "opencode",
+				startedAt: finishedAt,
+				finishedAt,
 			},
-			outcome(`other-${n}`, "other", "low", "failed"),
+			{
+				...outcome(`other-${n}`, "other", "low", "failed"),
+				finishedAt: new Date(now).toISOString(),
+			},
+		]);
+		const mass = [1, 1 + 0.5, 1 + 0.5 + 0.25][n]!;
+		expect((await choose(100)).scoring?.choices).toMatchObject([
+			{
+				attempts: 0,
+				evidenceLevel: "family",
+				expectedSuccess: expect.closeTo((1 + mass) / (2 + mass), 10),
+			},
+			{
+				evidenceLevel: "all",
+				expectedSuccess: expect.closeTo((1 + mass) / (2 + mass + n + 1), 10),
+			},
 		]);
 	}
 	const first = await choose(100);
 	expect(first).toMatchObject({
 		selectedModel: astra,
-		scoring: {
-			basis: "sampled",
-			choices: [
-				{ attempts: 0, evidenceLevel: "family", expectedSuccess: 0.8 },
-				{ evidenceLevel: "all", expectedSuccess: 0.5 },
-			],
-		},
+		scoring: { basis: "sampled" },
 	});
 	expect((await choose(100, true)).chosenKey).toBe(first.chosenKey);
 	expect(await choose(56)).toMatchObject({
@@ -1035,6 +1052,31 @@ it("seeds a new route from its family and paces its shared subscription", async 
 		),
 	});
 	expect(judge).not.toHaveBeenCalled();
+	// Move a single route success from two weeks ago to today. Its receipt
+	// still counts one result, while its influence on the posterior increases.
+	const old = "2026-10-01T12:00:00.000Z";
+	const own = outcome("own", astra, "high", "succeeded");
+	await context.db
+		.insert(workAttemptOutcomes)
+		.values({ ...own, startedAt: old, finishedAt: old });
+	for (const weight of [0.25, 1]) {
+		if (weight === 1)
+			await context.db
+				.update(workAttemptOutcomes)
+				.set({ finishedAt: new Date(now).toISOString() })
+				.where(eq(workAttemptOutcomes.id, own.id));
+		const familyMean = (1 + 1.75 + weight) / (2 + 1.75 + weight);
+		expect((await choose(100)).scoring?.choices[0]).toMatchObject({
+			attempts: 1,
+			successes: 1,
+			successRate: 1,
+			evidenceLevel: "route",
+			expectedSuccess: expect.closeTo(
+				(5 * familyMean + weight) / (5 + weight),
+				10,
+			),
+		});
+	}
 });
 
 it("prices a Bedrock route with no results of its own at Bedrock rates", async () => {

@@ -1276,6 +1276,12 @@ export async function summarizeRoutingOutcomes(
 	const items = coreTable(db, d1WorkItems);
 	const cost = observedCostMicros(db, outcomes);
 	const provider = jsonRead(db, outcomes.metadata, ["routing", "providerKey"]);
+	const success = sql`${outcomes.outcome} in ('succeeded', 'landed_unverified') and ${outcomes.reworkedAt} is null`;
+	const ageDays =
+		coreStore(db) === "postgres"
+			? sql`extract(epoch from (${params.until}::timestamptz - ${outcomes.finishedAt}::timestamptz))::double precision / 86400`
+			: sql`julianday(${params.until}) - julianday(${outcomes.finishedAt})`;
+	const weight = sql`pow(2, -(${ageDays}) / 7.0)`;
 	// Failure provenance is on the original Attempt, including for historical rows.
 	const attempts = coreTable(db, d1WorkAttempts);
 	const infrastructureFailure = db
@@ -1319,10 +1325,16 @@ export async function summarizeRoutingOutcomes(
 			effort: outcomes.effort,
 			provider: sql<string | null>`${provider}`.as("g_provider_key"),
 			attempts: sql<number>`count(*)`.mapWith(Number).as("g_attempts"),
-			successes:
-				sql<number>`sum(case when ${outcomes.outcome} in ('succeeded', 'landed_unverified') and ${outcomes.reworkedAt} is null then 1 else 0 end)`
+			successes: sql<number>`sum(case when ${success} then 1 else 0 end)`
+				.mapWith(Number)
+				.as("g_successes"),
+			weightedAttempts: sql<number>`sum(${weight})`
+				.mapWith(Number)
+				.as("g_weighted_attempts"),
+			weightedSuccesses:
+				sql<number>`sum(case when ${success} then ${weight} else 0 end)`
 					.mapWith(Number)
-					.as("g_successes"),
+					.as("g_weighted_successes"),
 			costMicros: sql<number>`coalesce(sum(${cost}), 0)`
 				.mapWith(Number)
 				.as("g_cost_micros"),

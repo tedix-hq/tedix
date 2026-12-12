@@ -52,6 +52,8 @@ export interface ScoringOutcome {
 	attempts: number;
 	/** Succeeded or landed without verification, and not reworked later. */
 	successes: number;
+	weightedAttempts: number;
+	weightedSuccesses: number;
 	/** Reported spend over all Attempts, in micro-USD. */
 	costMicros: number;
 	/** Attempts whose spend was reported. */
@@ -207,26 +209,34 @@ export function pickRoute(input: {
 	);
 	const seed = input.seed ?? input.title ?? "";
 	const now = input.now ?? Date.now();
-	const all = { attempts: 0, successes: 0 };
+	const emptyPool = () => ({
+		attempts: 0,
+		weightedAttempts: 0,
+		weightedSuccesses: 0,
+	});
+	const all = emptyPool();
+	const addOutcome = (pool: typeof all, row: ScoringOutcome) => {
+		pool.attempts += row.attempts;
+		pool.weightedAttempts += row.weightedAttempts;
+		pool.weightedSuccesses += row.weightedSuccesses;
+	};
 	const families = new Map<string, typeof all>();
 	for (const row of input.outcomes) {
-		all.attempts += row.attempts;
-		all.successes += row.successes;
+		addOutcome(all, row);
 		const family = modelFamily(row.model);
 		if (!family || !row.attempts) continue;
-		const pool = families.get(family) ?? { attempts: 0, successes: 0 };
-		pool.attempts += row.attempts;
-		pool.successes += row.successes;
+		const pool = families.get(family) ?? emptyPool();
+		addOutcome(pool, row);
 		families.set(family, pool);
 	}
 	const candidates = runnable.map((choice) => {
-		let attempts = 0;
+		const route = emptyPool();
 		let successes = 0;
 		let costMicros = 0;
 		let pricedAttempts = 0;
 		for (const row of input.outcomes) {
 			if (!same(row, choice)) continue;
-			attempts += row.attempts;
+			addOutcome(route, row);
 			successes += row.successes;
 			costMicros += row.costMicros;
 			pricedAttempts += row.pricedAttempts;
@@ -239,9 +249,11 @@ export function pickRoute(input: {
 				: null;
 		const family = families.get(modelFamily(choice.model));
 		const prior = family ?? all;
-		const mean = (prior.successes + 1) / (prior.attempts + 2);
-		const alpha = MIN_ROUTE_RESULTS * mean + successes;
-		const beta = MIN_ROUTE_RESULTS * (1 - mean) + (attempts - successes);
+		const mean = (prior.weightedSuccesses + 1) / (prior.weightedAttempts + 2);
+		const { attempts, weightedAttempts, weightedSuccesses } = route;
+		const alpha = MIN_ROUTE_RESULTS * mean + weightedSuccesses;
+		const beta =
+			MIN_ROUTE_RESULTS * (1 - mean) + (weightedAttempts - weightedSuccesses);
 		const scored = {
 			key: choice.key,
 			tool: choice.tool,
