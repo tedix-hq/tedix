@@ -1,3 +1,4 @@
+import { createWorkspaceOutputTransfers } from "./workspace-output-transfers";
 import type {
 	ActivityPageInput,
 	TurnStatus,
@@ -151,7 +152,6 @@ import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-acce
 import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference";
 import {
 	retireWorkspaceOutputIndex,
-	getWorkspaceOutputIndexRevision,
 	listWorkspaceOutputIndexCurrent,
 } from "@tedix/db/queries/workspace-feed/read";
 import { listWorkspaceFeedLedger } from "@tedix/db/queries/workspace-feed/ledger";
@@ -173,7 +173,7 @@ import {
 	type OsWorkspaceRunStatusSummary,
 	type OsWorkspaceUsageSummary,
 } from "@tedix/db/queries/os-workspaces/summaries";
-import { repointDocumentTransferIndex } from "@tedix/db/queries/workspace-feed/document-transfer";
+
 import { unreferencedObjectOutputRevisions } from "@tedix/db/queries/os-workspaces/output-revision-thinning";
 import { continuesOutputAutosaveBurst } from "@tedix/api-contract/utils/os-output-autosave";
 import {
@@ -219,7 +219,7 @@ import {
 	type PersonChatsOwner,
 	type PersonChatsSnapshot,
 } from "./person-chats";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
+
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import {
 	WorkspaceChatFocusSchema,
@@ -885,27 +885,6 @@ function admittedTurnModel(env: WorkspaceEnv, plan: TurnPlan): ModelPort {
 /** What the loop reports while it runs; the object turns it into wire events. */
 export type LoopEvent = { type: string; data?: Record<string, unknown> };
 
-interface PendingOutputTransfer {
-	scope: WorkspaceScope;
-	targetWorkspaceId: string;
-	transferId: string;
-}
-
-interface DocumentTransferReceipt {
-	transfer: DocumentTransfer;
-	snapshot: DocumentTransferPackage["snapshot"];
-	payloadSha256: string;
-}
-
-function sameDocumentTransfer(a: DocumentTransfer, b: DocumentTransfer) {
-	return (
-		a.transferId === b.transferId &&
-		a.outputId === b.outputId &&
-		a.sourceWorkspaceId === b.sourceWorkspaceId &&
-		a.targetWorkspaceId === b.targetWorkspaceId
-	);
-}
-
 export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	readonly #sandbox = createLoaderSandbox(this.env.LOADER, COMPATIBILITY_DATE);
 	readonly #store: WorkspaceStorage;
@@ -924,10 +903,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	#outputSerial: Promise<void> = Promise.resolve();
 	/** File publishes to the workspace feed, one at a time and apart from writes. */
 	#publishSerial: Promise<void> = Promise.resolve();
-	#inflightTransfers = new Map<
-		string,
-		Promise<NonNullable<OutputQueryResult<"get">>>
-	>();
 	readonly #conversationMoves = new Map<
 		string,
 		Promise<ConversationMoveResult>
@@ -983,6 +958,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	/** The organization's gateway app slug, looked up on its first view. */
 	#viewApp: { organizationId: string; slug: string } | null = null;
 	readonly #waiters = new Map<string, Array<() => void>>();
+
+	readonly #transfers: ReturnType<typeof createWorkspaceOutputTransfers>;
 
 	constructor(ctx: DurableObjectState, env: WorkspaceEnv) {
 		super(ctx, env, tenantStoreDefinition);
@@ -1047,6 +1024,21 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			writesNeedApproval: true,
 		});
 		this.#staged = new StagedChanges(this.#store);
+		this.#transfers = createWorkspaceOutputTransfers({
+			store: this.#store,
+			env,
+			ctx,
+			bindScope: this.bindScope.bind(this),
+			initializeOutputs: this.#initializeOutputs.bind(this),
+			writeOutputs: this.#writeOutputs.bind(this),
+			db: this.db as TenantStoreDb,
+			importRowsSync: this.importRowsSync.bind(this),
+			serializeOutput: this.#serializeOutput.bind(this),
+			pendingOutputProjections: this.#pendingOutputProjections.bind(this),
+			scheduleAlarm: this.#scheduleAlarm.bind(this),
+			keepaliveMs: KEEPALIVE_MS,
+			published: () => this.#publishSerial,
+		});
 		const scope = this.#store.get<WorkspaceScope>("activity-scope");
 		let interrupted = 0;
 		for (const row of this.#store.exec<TurnRow>(
@@ -1426,7 +1418,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					if (this.#store.get("output-purge-receipt"))
 						return undefined as OutputQueryResult<K>;
 					if (
-						Object.keys(this.#outputTransfers()).length ||
+						Object.keys(this.#transfers.outputTransfers()).length ||
 						["document-transfer-owner:", "incoming-output:"].some(
 							(prefix) =>
 								Array.from(this.ctx.storage.kv.list({ prefix, limit: 1 }))
@@ -1640,405 +1632,34 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		});
 	}
 
-	#outputTransfers() {
-		return (
-			this.#store.get<Record<string, PendingOutputTransfer>>(
-				"output-transfers",
-			) ?? {}
-		);
-	}
-
-	async prepareDocumentTransfer(
+	prepareDocumentTransfer(
 		scope: WorkspaceScope,
 		transfer: DocumentTransfer,
 	): Promise<DocumentTransferPackage> {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			this.bindScope(scope);
-			await this.#initializeOutputs(scope);
-			return this.#writeOutputs(async () => {
-				if (
-					!transfer.transferId.trim() ||
-					transfer.sourceWorkspaceId !== scope.workspaceId ||
-					transfer.targetWorkspaceId === scope.workspaceId
-				)
-					throw new Error("Invalid document transfer scope");
-				const key = `document-transfer:${transfer.transferId}`;
-				const saved = this.#store.get<DocumentTransferPackage>(key);
-				if (saved) {
-					if (!sameDocumentTransfer(saved.transfer, transfer))
-						throw new Error("Document transfer id conflicts with its receipt");
-					return this.#store.get(
-						`document-transfer-removed:${transfer.transferId}`,
-					)
-						? { ...saved, completed: true }
-						: saved;
-				}
-				if (
-					this.#store.get(`document-transfer-owner:${transfer.outputId}`) ||
-					(this.#outputTransfers()[transfer.outputId] &&
-						this.#outputTransfers()[transfer.outputId]!.transferId !==
-							transfer.transferId) ||
-					this.#store.get(`incoming-output:${transfer.outputId}`)
-				)
-					throw new Error("Output transfer already in progress");
-				const snapshot = await executeOutputQuery(
-					this.db as TenantStoreDb,
-					scope,
-					{ op: "snapshot", outputId: transfer.outputId },
-				);
-				if (!snapshot) throw new Error("Document transfer source not found");
-				if (
-					!snapshot.revisions.length ||
-					!snapshot.revisions.some(
-						(row) => row.id === snapshot.output.currentRevisionId,
-					) ||
-					snapshot.revisions.some((row) => !row.bodyR2Key)
-				)
-					throw new Error(
-						"Document transfer requires all revision bodies in R2",
-					);
-				const outputRows = this.#store
-					.exec<TenantStoreImportRow>(
-						"SELECT * FROM os_outputs WHERE id = ?",
-						transfer.outputId,
-					)
-					.map((row) => ({ ...row, workspace_id: transfer.targetWorkspaceId }));
-				const revisions = this.#store.exec<TenantStoreImportRow>(
-					"SELECT * FROM os_output_revisions WHERE output_id = ? ORDER BY revision",
-					transfer.outputId,
-				);
-				const batches: DocumentTransferPackage["batches"] = [];
-				for (const [table, rows] of [
-					["os_outputs", outputRows],
-					["os_output_revisions", revisions],
-				] as const)
-					for (let offset = 0; offset < rows.length; offset += 1000)
-						batches.push({
-							batchId: `document-transfer:${transfer.transferId}:${table}:${offset}`,
-							table,
-							rows: rows.slice(offset, offset + 1000),
-						});
-				const payload = {
-					transfer,
-					snapshot: {
-						...snapshot,
-						output: {
-							...snapshot.output,
-							workspaceId: transfer.targetWorkspaceId,
-						},
-					},
-					batches,
-				};
-				this.ctx.storage.transactionSync(() => {
-					this.#store.put(key, payload);
-					this.#store.put(
-						`document-transfer-owner:${transfer.outputId}`,
-						transfer.transferId,
-					);
-				});
-				return payload;
-			});
-		});
+		return this.#transfers.prepareDocumentTransfer(scope, transfer);
 	}
 
-	async importDocumentTransfer(
+	importDocumentTransfer(
 		scope: WorkspaceScope,
 		payload: DocumentTransferPackage,
 	) {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			this.bindScope(scope);
-			await this.#initializeOutputs(scope);
-			return this.#writeOutputs(async () => {
-				const { transfer, snapshot, batches } = payload;
-				if (
-					transfer.targetWorkspaceId !== scope.workspaceId ||
-					snapshot.output.workspaceId !== scope.workspaceId ||
-					snapshot.output.organizationId !== scope.organizationId ||
-					snapshot.output.id !== transfer.outputId
-				)
-					throw new Error("Document transfer scope mismatch");
-				const key = `document-transfer-import:${transfer.transferId}`;
-				const payloadSha256 = await sha256Hex(JSON.stringify(payload));
-				const receipt = { transfer, snapshot, payloadSha256 };
-				const saved = this.#store.get<DocumentTransferReceipt>(key);
-				if (saved) {
-					if (saved.payloadSha256 !== payloadSha256)
-						throw new Error("Document transfer id conflicts with its receipt");
-					return;
-				}
-				if (
-					this.#store.get(`incoming-output:${transfer.outputId}`) ||
-					this.#store.get(`document-transfer-owner:${transfer.outputId}`) ||
-					this.#outputTransfers()[transfer.outputId]
-				)
-					throw new Error("Output transfer already in progress");
-				this.ctx.storage.transactionSync(() => {
-					for (const batch of batches) {
-						if (
-							!["os_outputs", "os_output_revisions"].includes(batch.table) ||
-							!batch.batchId.startsWith(
-								`document-transfer:${transfer.transferId}:`,
-							)
-						)
-							throw new Error("Invalid document transfer batch");
-						this.importRowsSync(scope, batch);
-					}
-					this.#store.put(
-						`incoming-output:${transfer.outputId}`,
-						transfer.transferId,
-					);
-					this.#store.delete(`transferred-output:${transfer.outputId}`);
-					this.#store.put(key, receipt);
-				});
-			});
-		});
+		return this.#transfers.importDocumentTransfer(scope, payload);
 	}
 
-	async confirmDocumentTransfer(
-		scope: WorkspaceScope,
-		transfer: DocumentTransfer,
-	) {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			this.bindScope(scope);
-			await this.#initializeOutputs(scope);
-			const saved = this.#store.get<DocumentTransferReceipt>(
-				`document-transfer-import:${transfer.transferId}`,
-			);
-			if (!saved || !sameDocumentTransfer(saved.transfer, transfer))
-				throw new Error("Document transfer is not confirmed");
-			const current = await executeOutputQuery(
-				this.db as TenantStoreDb,
-				scope,
-				{
-					op: "snapshot",
-					outputId: transfer.outputId,
-				},
-			);
-			if (JSON.stringify(current) !== JSON.stringify(saved.snapshot))
-				throw new Error("Document transfer destination changed after import");
-			return saved.snapshot;
-		});
+	confirmDocumentTransfer(scope: WorkspaceScope, transfer: DocumentTransfer) {
+		return this.#transfers.confirmDocumentTransfer(scope, transfer);
 	}
 
-	async removeDocumentTransfer(
-		scope: WorkspaceScope,
-		transfer: DocumentTransfer,
-	) {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			this.bindScope(scope);
-			await this.#initializeOutputs(scope);
-			const saved = this.#store.get<DocumentTransferPackage>(
-				`document-transfer:${transfer.transferId}`,
-			);
-			if (!saved || !sameDocumentTransfer(saved.transfer, transfer))
-				throw new Error("Document transfer source receipt mismatch");
-			const target = {
-				organizationId: scope.organizationId,
-				workspaceId: transfer.targetWorkspaceId,
-			};
-			const destination = durableObjectStubByName(
-				this.env.WORKSPACE,
-				this.env,
-				tenantStoreName(target),
-			) as unknown as WorkspaceRpc;
-			if (this.#store.get(`document-transfer-removed:${transfer.transferId}`)) {
-				await destination.completeOutputTransfer(
-					target,
-					transfer.outputId,
-					transfer.transferId,
-				);
-				return;
-			}
-			const confirmed = await destination.confirmDocumentTransfer(
-				target,
-				transfer,
-			);
-			if (JSON.stringify(confirmed) !== JSON.stringify(saved.snapshot))
-				throw new Error("Document transfer confirmation mismatch");
-			for (const revision of confirmed.revisions) {
-				const indexed = await getWorkspaceOutputIndexRevision(
-					coreQueryDb(this.env),
-					{ organizationId: scope.organizationId, revisionId: revision.id },
-				);
-				if (indexed?.workspaceId !== target.workspaceId)
-					throw new Error("Document transfer index is not repointed");
-			}
-			await this.#serializeOutput(async () => {
-				if (
-					!this.#store.get(`document-transfer-removed:${transfer.transferId}`)
-				) {
-					if (
-						this.#store.get(`document-transfer-owner:${transfer.outputId}`) !==
-						transfer.transferId
-					)
-						throw new Error("Document transfer source owner changed");
-					this.ctx.storage.transactionSync(() => {
-						this.#store.run(
-							"DELETE FROM os_output_revisions WHERE output_id = ?",
-							transfer.outputId,
-						);
-						this.#store.run(
-							"DELETE FROM os_outputs WHERE id = ?",
-							transfer.outputId,
-						);
-						this.#store.put(`transferred-output:${transfer.outputId}`, true);
-						this.#store.delete(`document-transfer-owner:${transfer.outputId}`);
-						const projections = this.#pendingOutputProjections();
-						delete projections[transfer.outputId];
-						this.#store.put("pending-output-projections", projections);
-						this.#store.put(
-							`document-transfer-removed:${transfer.transferId}`,
-							true,
-						);
-						this.#store.put(`document-transfer:${transfer.transferId}`, {
-							...saved,
-							batches: [],
-						});
-					});
-				}
-			});
-			await destination.completeOutputTransfer(
-				target,
-				transfer.outputId,
-				transfer.transferId,
-			);
-		});
+	removeDocumentTransfer(scope: WorkspaceScope, transfer: DocumentTransfer) {
+		return this.#transfers.removeDocumentTransfer(scope, transfer);
 	}
 
-	async transferOutput(
+	transferOutput(
 		scope: WorkspaceScope,
 		outputId: string,
 		targetWorkspaceId: string,
 	): Promise<OutputTransferResult> {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			this.bindScope(scope);
-			await this.#initializeOutputs(scope);
-			if (scope.workspaceId === targetWorkspaceId) {
-				const output = await executeOutputQuery(
-					this.db as TenantStoreDb,
-					scope,
-					{
-						op: "get",
-						outputId,
-					},
-				);
-				return output
-					? { ok: true, output }
-					: { ok: false, reason: "not_found" };
-			}
-			const prepared = await this.#writeOutputs(async () => {
-				let pending = this.#outputTransfers()[outputId];
-				const owner = this.#store.get<string>(
-					`document-transfer-owner:${outputId}`,
-				);
-				if (
-					(pending && pending.targetWorkspaceId !== targetWorkspaceId) ||
-					(owner && owner !== pending?.transferId) ||
-					this.#store.get(`incoming-output:${outputId}`)
-				)
-					return { ok: false as const, reason: "conflict" as const };
-				if (!pending) {
-					const snapshot = await executeOutputQuery(
-						this.db as TenantStoreDb,
-						scope,
-						{ op: "snapshot", outputId },
-					);
-					if (!snapshot)
-						return { ok: false as const, reason: "not_found" as const };
-					pending = {
-						scope,
-						targetWorkspaceId,
-						transferId: crypto.randomUUID(),
-					};
-					await this.#scheduleAlarm(Date.now() + KEEPALIVE_MS);
-					this.#store.put("output-transfers", {
-						...this.#outputTransfers(),
-						[outputId]: pending,
-					});
-				}
-				// A publish already running must land before the index is repointed;
-				// later ones skip a file that is moving.
-				await this.#publishSerial;
-				return { pending };
-			});
-			if (!prepared.pending) return prepared;
-			return {
-				ok: true,
-				output: await this.#runOutputTransfer(outputId, prepared.pending),
-			};
-		});
-	}
-
-	#runOutputTransfer(outputId: string, pending: PendingOutputTransfer) {
-		const running = this.#inflightTransfers.get(outputId);
-		if (running) return running;
-		const next = this.#finishOutputTransfer(outputId, pending).finally(() =>
-			this.#inflightTransfers.delete(outputId),
-		);
-		this.#inflightTransfers.set(outputId, next);
-		return next;
-	}
-
-	async #finishOutputTransfer(
-		outputId: string,
-		pending: PendingOutputTransfer,
-	) {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			const target = {
-				organizationId: pending.scope.organizationId,
-				workspaceId: pending.targetWorkspaceId,
-			};
-			const destination = durableObjectStubByName(
-				this.env.WORKSPACE,
-				this.env,
-				tenantStoreName(target),
-			) as unknown as WorkspaceRpc;
-			const transfer = {
-				transferId: pending.transferId,
-				outputId,
-				sourceWorkspaceId: pending.scope.workspaceId,
-				targetWorkspaceId: pending.targetWorkspaceId,
-			};
-			const payload = await this.prepareDocumentTransfer(
-				pending.scope,
-				transfer,
-			);
-			if (!payload.completed) {
-				await destination.importDocumentTransfer(target, payload);
-				const snapshot = payload.snapshot;
-				for (const revision of snapshot.revisions)
-					await publishOutputProjection(
-						coreQueryDb(this.env),
-						snapshot.output,
-						revision,
-						{
-							historical: revision.id !== snapshot.output.currentRevisionId,
-							continuesBurst: continuesOutputAutosaveBurst(
-								snapshot.revisions.find(
-									(row) => row.revision === revision.revision - 1,
-								),
-								revision,
-							),
-						},
-					);
-				const confirmed = await destination.confirmDocumentTransfer(
-					target,
-					transfer,
-				);
-				if (JSON.stringify(confirmed) !== JSON.stringify(payload.snapshot))
-					throw new Error("Document transfer confirmation mismatch");
-				await repointDocumentTransferIndex(
-					coreQueryDb(this.env),
-					pending.scope.organizationId,
-					payload,
-				);
-			}
-			await this.removeDocumentTransfer(pending.scope, transfer);
-			const transfers = this.#outputTransfers();
-			delete transfers[outputId];
-			this.#store.put("output-transfers", transfers);
-			return payload.snapshot.output;
-		});
+		return this.#transfers.transferOutput(scope, outputId, targetWorkspaceId);
 	}
 
 	completeOutputTransfer(
@@ -2046,9 +1667,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		outputId: string,
 		transferId: string,
 	) {
-		this.bindScope(scope);
-		if (this.#store.get(`incoming-output:${outputId}`) === transferId)
-			this.#store.delete(`incoming-output:${outputId}`);
+		return this.#transfers.completeOutputTransfer(scope, outputId, transferId);
 	}
 
 	/**
@@ -6193,9 +5812,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				});
 				return true;
 			}));
-		for (const [outputId, pending] of Object.entries(this.#outputTransfers())) {
+		for (const [outputId, pending] of Object.entries(
+			this.#transfers.outputTransfers(),
+		)) {
 			try {
-				await this.#runOutputTransfer(outputId, pending);
+				await this.#transfers.runOutputTransfer(outputId, pending);
 			} catch (error) {
 				console.error("Workspace output transfer pending", error);
 			}
@@ -6211,7 +5832,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			Number.isFinite(nextReportRetry) ||
 			this.#store.get<string>("pending-activity-push") ||
 			this.#running.size > 0 ||
-			Object.keys(this.#outputTransfers()).length > 0 ||
+			Object.keys(this.#transfers.outputTransfers()).length > 0 ||
 			Object.keys(this.#pendingOutputProjections()).length > 0 ||
 			(
 				await this.#ledger.list({
@@ -6704,7 +6325,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	#outputMoving(outputId: string) {
 		return Boolean(
-			this.#outputTransfers()[outputId] ||
+			this.#transfers.outputTransfers()[outputId] ||
 			this.#store.get(`document-transfer-owner:${outputId}`) ||
 			this.#store.get(`incoming-output:${outputId}`) ||
 			this.#store.get(`transferred-output:${outputId}`),
@@ -6910,7 +6531,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		)) {
 			if (only && !only.includes(outputId)) continue;
 			if (
-				this.#outputTransfers()[outputId] ||
+				this.#transfers.outputTransfers()[outputId] ||
 				this.#store.get(`document-transfer-owner:${outputId}`) ||
 				this.#store.get(`transferred-output:${outputId}`)
 			)
