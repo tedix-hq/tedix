@@ -28,16 +28,29 @@ export function sidebarAppSearch(search: Record<string, unknown>) {
 	};
 }
 
+/** The Work Item page's tabs, Overview first. */
+export const WORK_ITEM_TABS = [
+	"overview",
+	"runs",
+	"activity",
+	"evidence",
+	"children",
+] as const;
+export type WorkItemTab = (typeof WORK_ITEM_TABS)[number];
+
 export function workItemSearch(search: Record<string, unknown>): {
 	attempt?: string;
 	file?: string;
+	tab?: WorkItemTab;
 } {
 	const file =
 		typeof search.file === "string" && isSafeAttemptFilePath(search.file)
 			? search.file
 			: undefined;
+	const tab = WORK_ITEM_TABS.find((value) => value === search.tab);
 	return {
 		attempt: uuidParam(search.attempt),
 		file,
+		...(tab && tab !== "overview" ? { tab } : {}),
 	};
 }

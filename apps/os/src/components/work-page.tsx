@@ -1,12 +1,19 @@
-import { Link as RouterLink } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
-import { KumoTabs } from "@/components/kumo/tabs";
-import { LoadingArea } from "@/components/loading-area";
+import { SegmentedControl } from "@/components/kumo/segmented-control";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/kumo/select";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { useOsLocale } from "@/lib/use-os-locale";
 import {
 	type PlannedView,
+	WORK_TABS,
 	type WorkHomeSearch,
 	type WorkTab,
 } from "@/lib/work-home-search";
@@ -55,56 +62,40 @@ function defaultWorkTab(needsYou: {
 	return needsYou.total > 0 ? "needs-you" : "in-progress";
 }
 
-function WorkPlanned({
-	search,
-	navigate,
-}: {
-	search: WorkHomeSearch;
-	navigate: (search: WorkHomeSearch) => void;
-}) {
-	const plan = search.plan;
+function plannedViewSelect(
+	plan: PlannedView | undefined,
+	navigate: (search: WorkHomeSearch) => void,
+) {
 	return (
-		<ListLayout
-			filters={
-				<KumoTabs
-					aria-label="Planned work"
-					value={plan ?? "work"}
-					onValueChange={(value) =>
-						navigate({
-							tab: "planned",
-							...(value === "work" ? {} : { plan: value as PlannedView }),
-						})
-					}
-					tabs={(["work", "projects", "goals", "groups"] as const).map(
-						(value) => ({ value, label: PLANNED_LABELS[value] }),
-					)}
-				/>
+		<Select
+			value={plan ?? "work"}
+			items={PLANNED_LABELS}
+			onValueChange={(value) =>
+				navigate({
+					tab: "planned",
+					...(!value || value === "work" ? {} : { plan: value as PlannedView }),
+				})
 			}
 		>
-			{plan === undefined ? <WorkContinuityPanel /> : null}
-			<Suspense fallback={<LoadingArea className="h-64" />}>
-				{plan === "projects" || plan === "goals" ? (
-					<OrganizationPortfolioApp lead={plan} />
-				) : plan === "groups" ? (
-					<WorkCasesPage />
-				) : (
-					<WorkItemsView
-						filters={search}
-						onFiltersChange={(filters) =>
-							navigate({ tab: "planned", ...filters })
-						}
-					/>
-				)}
-			</Suspense>
-		</ListLayout>
+			<SelectTrigger aria-label="Planned view" className="w-full sm:w-40">
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent>
+				{(["work", "projects", "goals", "groups"] as const).map((value) => (
+					<SelectItem key={value} value={value}>
+						{PLANNED_LABELS[value]}
+					</SelectItem>
+				))}
+			</SelectContent>
+		</Select>
 	);
 }
 
 /**
- * Work: one page header and four tabs. Needs you merges decisions, approvals,
- * questions and proposed work; In progress shows what moves, waits and is
- * stuck; Planned holds all work, projects, goals and work groups; Done is the
- * finished history.
+ * Work: one page header and one list. The segmented filter switches between
+ * Needs you (decisions, approvals, questions and proposed work), In progress
+ * (what moves, waits and is stuck), Planned (the Work table, or projects,
+ * goals and work groups) and Done (the finished part of the Work table).
  */
 export function WorkPage({
 	search,
@@ -126,13 +117,47 @@ export function WorkPage({
 			? { "in-progress": String(progress.rows.length) }
 			: {}),
 	};
+	const segments = (
+		<SegmentedControl
+			ariaLabel="Show Work"
+			className="lg:shrink-0"
+			value={tab ?? "needs-you"}
+			onValueChange={(value) =>
+				navigate({
+					tab: value,
+					...(search.project ? { project: search.project } : {}),
+					...(search.kind ? { kind: search.kind } : {}),
+				})
+			}
+			options={WORK_TABS.map((value) => ({
+				value,
+				label: counts[value] ? (
+					<>
+						{TAB_LABELS[value]}{" "}
+						<span className="text-kumo-subtle tabular-nums">
+							{counts[value]}
+						</span>
+					</>
+				) : (
+					TAB_LABELS[value]
+				),
+				ariaLabel: counts[value]
+					? `${TAB_LABELS[value]}, ${counts[value]}`
+					: TAB_LABELS[value],
+			}))}
+		/>
+	);
+	const plannedLead = (
+		<div className="flex min-w-0 flex-wrap items-center gap-2 lg:flex-nowrap">
+			{segments}
+			{plannedViewSelect(search.plan, navigate)}
+		</div>
+	);
 	return (
-		// Tighter on a phone, where the Deck fits its card to the room below.
 		<PageShell
 			width="full"
 			className="max-sm:gap-4"
 			title="Work"
-			// The tab counts say the same on a phone, where the Deck needs the room.
 			descriptionClassName="max-sm:hidden"
 			announceDescription
 			description={
@@ -143,46 +168,68 @@ export function WorkPage({
 						)
 					: "What needs you, what is moving, and what is planned."
 			}
-			tabs={
-				<KumoTabs
-					aria-label="Work"
-					variant="underline"
-					value={tab ?? ""}
-					tabs={(Object.keys(TAB_LABELS) as WorkTab[]).map((value) => ({
-						value,
-						label: counts[value]
-							? `${TAB_LABELS[value]} ${counts[value]}`
-							: TAB_LABELS[value],
-						nativeButton: false,
-						render: (
-							<RouterLink
-								to="/work"
-								search={{ tab: value }}
-								aria-current={tab === value ? "page" : undefined}
-								preload="intent"
-							/>
-						),
-					}))}
-				/>
-			}
 		>
 			{tab === "needs-you" ? (
-				<WorkNeedsYou list={needsYou} search={search} navigate={navigate} />
+				<WorkNeedsYou
+					list={needsYou}
+					search={search}
+					navigate={navigate}
+					toolbarLead={segments}
+				/>
 			) : tab === "in-progress" ? (
-				<WorkInProgress progress={progress} />
+				<WorkInProgress progress={progress} toolbarLead={segments} />
 			) : tab === "planned" ? (
-				<WorkPlanned search={search} navigate={navigate} />
+				search.plan === undefined ? (
+					<Suspense fallback={<ListLoading />}>
+						<WorkItemsView
+							toolbarLead={plannedLead}
+							filters={search}
+							onFiltersChange={(filters) =>
+								navigate({ tab: "planned", ...filters })
+							}
+						/>
+						<WorkContinuityPanel />
+					</Suspense>
+				) : (
+					<ListLayout filters={plannedLead}>
+						<Suspense fallback={<ListLoading />}>
+							{search.plan === "groups" ? (
+								<WorkCasesPage />
+							) : (
+								<OrganizationPortfolioApp lead={search.plan} />
+							)}
+						</Suspense>
+					</ListLayout>
+				)
 			) : tab === "done" ? (
-				<Suspense fallback={<LoadingArea className="h-64" />}>
+				<Suspense fallback={<ListLoading />}>
 					<WorkItemsView
 						done
+						toolbarLead={segments}
 						filters={search}
 						onFiltersChange={(filters) => navigate({ tab: "done", ...filters })}
 					/>
 				</Suspense>
 			) : (
-				<LoadingArea className="h-64" />
+				<ListLoading />
 			)}
 		</PageShell>
+	);
+}
+
+/** The list's own shape while its code or first read loads. */
+function ListLoading() {
+	return (
+		<div
+			role="status"
+			aria-busy="true"
+			aria-label="Loading Work"
+			className="grid gap-3"
+		>
+			<Skeleton className="h-9 w-full max-w-xl" />
+			{Array.from({ length: 6 }, (_, index) => (
+				<Skeleton key={index} className="h-12 w-full" />
+			))}
+		</div>
 	);
 }

@@ -361,13 +361,16 @@ function GroupTable({
 /** Work → In progress: what is moving, what waits and what is stuck. */
 export function WorkInProgress({
 	progress,
+	toolbarLead,
 }: {
 	progress: ReturnType<typeof useInProgress>;
+	/** The Work page's segmented filter, first in the one toolbar. */
+	toolbarLead?: ReactNode;
 }) {
 	const { query, rows } = progress;
 	const names = useWorkPrincipalNames(query.data?.organizationId);
 	return (
-		<ListLayout>
+		<ListLayout filters={toolbarLead}>
 			{!rows ? (
 				query.isError ? (
 					<WorkReadFailure

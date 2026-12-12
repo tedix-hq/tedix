@@ -13,6 +13,7 @@ import {
 import {
 	readRunnerUsage,
 	summarizeWorkAttemptOutcomes,
+	sumWorkItemRunCosts,
 } from "./attempt-outcomes";
 
 const NOW = "2026-10-01T12:00:00.000Z";
@@ -239,6 +240,42 @@ describe("attempt outcome records", () => {
 				costUsd: null,
 			},
 		]);
+	});
+
+	it("sums each Work Item's run estimates without counting unpriced runs as $0 or reading another tenant", async () => {
+		const { sqlite, db } = fixture();
+		const insert = sqlite.prepare(
+			`INSERT INTO work_attempt_outcomes
+			 (id,org_id,work_item_id,attempt_id,attempt_number,work_kind,risk_level,executor_type,executor_id,estimated_cost_usd,started_at,finished_at,outcome,metadata)
+			 VALUES (?, ?, ?, ?, 1, 'coding', 'medium', 'tedi', 'worker', ?, ?, ?, 'succeeded', ?)`,
+		);
+		for (const [id, orgId, item, cost, basis] of [
+			["a1", "org", "priced", 0.5, "metered_rate"],
+			["a2", "org", "priced", 0.25, "metered_rate"],
+			["b1", "org", "partial", 0.1, "metered_rate"],
+			["b2", "org", "partial", null, null],
+			["c1", "org", "unpriced", 0, "unknown"],
+			["d1", "other", "priced", 9, "metered_rate"],
+		] as const)
+			insert.run(
+				id,
+				orgId,
+				item,
+				`attempt-${id}`,
+				cost,
+				NOW,
+				NOW,
+				JSON.stringify(basis ? { costBasis: basis } : {}),
+			);
+		const totals = await sumWorkItemRunCosts(db, {
+			orgId: "org",
+			workItemIds: ["priced", "partial", "unpriced", "none"],
+		});
+		expect(Object.fromEntries(totals)).toEqual({
+			priced: { usd: 0.75, runs: 2, unreported: 0 },
+			partial: { usd: 0.1, runs: 2, unreported: 1 },
+			unpriced: { usd: null, runs: 1, unreported: 1 },
+		});
 	});
 
 	it("shares each weekly increase once across native and hosted runs by token count", async () => {

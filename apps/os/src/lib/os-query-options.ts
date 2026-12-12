@@ -1043,6 +1043,8 @@ export const workItemPagesQueryOptions = (
 		| "titleContains"
 		| "priority"
 		| "accountableOwnerId"
+		| "workKind"
+		| "includeCost"
 	>,
 ) =>
 	workListReadQuery().workItems.list.infiniteOptions({

@@ -9832,6 +9832,10 @@
 					"includeDelivery": {
 						"type": "boolean"
 					},
+					"includeCost": {
+						"description": "Add runCost to each row: what its finished runs cost together.",
+						"type": "boolean"
+					},
 					"includeCommitProof": {
 						"type": "boolean"
 					},

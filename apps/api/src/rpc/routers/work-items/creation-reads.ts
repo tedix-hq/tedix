@@ -1,3 +1,4 @@
+import { sumWorkItemRunCosts } from "@tedix/db/queries/work-items/attempt-outcomes";
 import { ownKeyCodingRoute } from "@tedix/api-contract/utils/runner-providers";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { createChildWorkItem } from "@tedix/db/queries/work-items/child-delegation";
@@ -509,7 +510,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 	const workItemIds = data.map((item) => item.id);
 	const includeRelationships =
 		input?.includeRelationships && workItemIds.length > 0;
-	const [holders, latest, epicRows, blockerRows] = await Promise.all([
+	const [holders, latest, epicRows, blockerRows, runCosts] = await Promise.all([
 		listLiveWorkAttemptHolders(context.db, { orgId }),
 		listLatestWorkAttemptSummaries(context.db, {
 			orgId,
@@ -534,6 +535,9 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 						.map((item) => item.id),
 				)
 			: [],
+		input?.includeCost
+			? sumWorkItemRunCosts(context.db, { orgId, workItemIds })
+			: undefined,
 	]);
 	const epics = groupWorkItemRelationships(epicRows);
 	const blockers = groupWorkItemRelationships(blockerRows);
@@ -555,6 +559,15 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 					: {}),
 				...(input?.openOrFinishedSince
 					? { firstAttemptStartedAt: firstAttemptStartedAt ?? null }
+					: {}),
+				...(runCosts
+					? {
+							runCost: runCosts.get(item.id) ?? {
+								usd: null,
+								runs: 0,
+								unreported: 0,
+							},
+						}
 					: {}),
 				activeAttempt: holders.get(String(item.id)) ?? null,
 				latestAttempt: "attemptId" in latestAttempt ? latestAttempt : null,

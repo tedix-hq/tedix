@@ -1,22 +1,49 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkItemListRowSchema } from "@tedix/api-contract/contracts/work-items";
 import {
 	WorkExecutorSchema,
 	WorkItemDispositionSchema,
+	WorkItemKindSchema,
 	type WorkExecutor,
 	type WorkItem,
 } from "@tedix/api-contract/schemas/work-items";
-import { useEffect, useId, useMemo, useState } from "react";
+import { FunnelSimple, MagnifyingGlass } from "@phosphor-icons/react";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import type { z } from "zod";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import { Input } from "@/components/kumo/input";
+import {
+	DataTable,
+	RowActionsMenu,
+	type TableColumn,
+} from "@/components/kumo/data-table";
+import {
+	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuLinkItem,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
+	DropdownMenuSeparator,
+} from "@/components/kumo/dropdown-menu";
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
+import { OsRouterLink } from "@/components/kumo/link-provider";
 import { PageToolbar } from "@/components/kumo/page";
 import { ListLayout } from "@/components/kumo/page-shell";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@/components/kumo/popover";
+import { SearchInput } from "@/components/kumo/search-input";
 import {
 	Select,
 	SelectContent,
@@ -24,15 +51,8 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
+import { toast } from "@/components/kumo/toast";
 import {
 	WORK_EXECUTOR_LABELS,
 	workExecutorLabel,
@@ -41,23 +61,19 @@ import {
 	dispositionVariant,
 	workOwnerName,
 } from "@/components/work-factory-pages";
-import {
-	listRowProps,
-	useListShortcuts,
-} from "@/components/use-list-shortcuts";
 import { useWorkPrincipalNames } from "@/components/work-operations-shared";
-import {
-	TruncatedWorkLink,
-	WorkSectionIntro,
-} from "@/components/work-surface-primitives";
 import { ListEmpty, ListState } from "@/components/list-state";
+import { copyText } from "@/hooks/use-copy-text";
+import { osApi } from "@/lib/api";
 import {
+	osQuery,
 	projectListQueryOptions,
 	workItemPagesQueryOptions,
 	workTriageQueryOptions,
 } from "@/lib/os-query-options";
-import { formatDurationBetween } from "@/lib/time";
+import { absoluteTime, relativeTime } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
+import { formatAttemptCostUsd } from "@/lib/work-attempt-telemetry";
 import { plainWorkText, workDate } from "@/lib/work-detail";
 import { workStatusDetail } from "@/lib/work-display";
 import {
@@ -70,6 +86,7 @@ type WorkItemsFilters = Pick<
 	WorkHomeSearch,
 	| "status"
 	| "project"
+	| "kind"
 	| "executor"
 	| "readiness"
 	| "q"
@@ -93,6 +110,9 @@ type WorkItemRow = Pick<
 	| "executorType"
 	| "executorId"
 	| "createdAt"
+	| "updatedAt"
+	| "workKind"
+	| "version"
 > &
 	Partial<
 		Pick<
@@ -115,6 +135,7 @@ type WorkItemRow = Pick<
 			| "latestAttempt"
 			| "activeAttempt"
 			| "readiness"
+			| "runCost"
 		>
 	>;
 
@@ -322,56 +343,362 @@ function nextWorkAction(
 	};
 }
 
-function Filter<T extends string>({
+function FilterSelect<T extends string>({
 	label,
 	value,
 	options,
 	onChange,
+	className,
+	showLabel = false,
 }: {
 	label: string;
 	value: T | undefined;
 	options: Record<T, string>;
 	onChange: (value: T | undefined) => void;
+	className?: string;
+	/** A visible label above the control; the toolbar row relies on aria-label. */
+	showLabel?: boolean;
 }) {
 	const id = useId();
 	const items = { [ALL]: `Any ${label.toLowerCase()}`, ...options };
+	const select = (
+		<Select
+			value={value ?? ALL}
+			items={items}
+			onValueChange={(next) =>
+				onChange(!next || next === ALL ? undefined : (next as T))
+			}
+		>
+			<SelectTrigger
+				id={id}
+				aria-label={showLabel ? undefined : label}
+				className={className ?? "w-full"}
+			>
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent>
+				{Object.entries<string>(items).map(([key, text]) => (
+					<SelectItem key={key} value={key}>
+						{text}
+					</SelectItem>
+				))}
+			</SelectContent>
+		</Select>
+	);
+	if (!showLabel) return select;
 	return (
 		<div className="grid min-w-0 gap-1">
 			<Label htmlFor={id}>{label}</Label>
-			<Select
-				value={value ?? ALL}
-				items={items}
-				onValueChange={(next) =>
-					onChange(!next || next === ALL ? undefined : (next as T))
-				}
-			>
-				<SelectTrigger id={id} className="w-full">
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					{Object.entries<string>(items).map(([key, text]) => (
-						<SelectItem key={key} value={key}>
-							{text}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
+			{select}
 		</div>
 	);
 }
 
-/** The epic is the parent Work Item; its title and date come from the loaded rows. */
-function epicOf(item: WorkItemRow, items: readonly WorkItemRow[]) {
+/** The epic is the parent Work Item; its title comes from the loaded rows. */
+function parentOf(item: WorkItemRow, items: readonly WorkItemRow[]) {
 	if (!item.parentWorkItemId) return null;
 	const parent = items.find((row) => row.id === item.parentWorkItemId);
+	return { id: item.parentWorkItemId, title: parent?.title };
+}
+
+/**
+ * What the item's finished runs cost. Unknown cost is never shown as $0; a
+ * total that leaves out runs without a reported cost says it is a floor.
+ */
+function runCostLabel(cost: WorkItemRow["runCost"]): {
+	text: string;
+	title: string;
+} {
+	if (!cost || cost.runs === 0)
+		return { text: "—", title: "No finished runs yet" };
+	const amount = cost.usd === null ? null : formatAttemptCostUsd(cost.usd);
+	const runs = `Estimated across ${cost.runs} finished ${cost.runs === 1 ? "run" : "runs"}`;
+	if (!amount)
+		return { text: "Unknown", title: `${runs}; none reported a cost` };
+	return cost.unreported > 0
+		? {
+				text: `≥ ${amount}`,
+				title: `${runs}; ${cost.unreported} reported no cost`,
+			}
+		: { text: amount, title: runs };
+}
+
+const updatedAt = (item: WorkItemRow) => item.updatedAt ?? item.createdAt;
+const workItemHref = (id: string) => `/work/items/${id}`;
+const isOpen = (item: WorkItemRow) =>
+	item.disposition === "proposed" || item.disposition === "accepted";
+
+type RowContext = {
+	items: readonly WorkItemRow[];
+	projectNames: ReadonlyMap<string, string>;
+	principalNames?: Map<string, string>;
+	now: number;
+};
+
+function rowFacts(item: WorkItemRow, context: RowContext) {
+	const owner = workOwnerName(
+		item.accountableOwnerType,
+		item.accountableOwnerId,
+		context.principalNames,
+	);
 	return {
-		id: item.parentWorkItemId,
-		title: parent?.title,
-		due: parent && due(parent),
+		owner,
+		executor: executorLabel(item),
+		next: nextWorkAction(item, owner, context.now, context.principalNames),
+		project: item.projectId
+			? (context.projectNames.get(item.projectId) ?? "Open project")
+			: null,
+		parent: parentOf(item, context.items),
+		cost: runCostLabel(item.runCost),
 	};
 }
 
-function AllWorkTable({
+function StatusCell({ item, next }: { item: WorkItemRow; next: ReactNode }) {
+	return (
+		<span className="grid min-w-0 justify-items-start gap-1">
+			<Badge variant={dispositionVariant(item.disposition)}>
+				{OS_COPY.work.dispositions[item.disposition]}
+			</Badge>
+			{next ? (
+				<Text
+					as="span"
+					role="label"
+					tone="secondary"
+					className="line-clamp-2 break-words"
+				>
+					{next}
+				</Text>
+			) : null}
+		</span>
+	);
+}
+
+function UpdatedTime({ item }: { item: WorkItemRow }) {
+	const at = updatedAt(item);
+	return (
+		<time dateTime={at} title={absoluteTime(at)}>
+			{relativeTime(at)}
+		</time>
+	);
+}
+
+function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
+	return [
+		{
+			header: "Title",
+			cellClassName: "whitespace-normal",
+			accessor: (item) => (
+				<span className="grid min-w-0 gap-0.5">
+					<Link
+						href={workItemHref(item.id)}
+						className="min-w-0 font-medium text-kumo-strong"
+					>
+						<span className="line-clamp-2 break-words">
+							{plainWorkText(item.title)}
+						</span>
+					</Link>
+					<Text as="span" role="label" tone="secondary">
+						{OS_COPY.work.kinds[item.workKind]} ·{" "}
+						{PRIORITY_LABELS[item.priority]}
+					</Text>
+				</span>
+			),
+		},
+		{
+			header: OS_COPY.work.status,
+			width: "12rem",
+			cellClassName: "whitespace-normal",
+			accessor: (item) => (
+				<StatusCell item={item} next={rowFacts(item, context).next?.label} />
+			),
+		},
+		{
+			header: "Owner / executor",
+			width: "11rem",
+			cellClassName: "whitespace-normal",
+			accessor: (item) => {
+				const facts = rowFacts(item, context);
+				return (
+					<span className="grid min-w-0 gap-0.5">
+						<span className="truncate" title={facts.owner}>
+							{facts.owner}
+						</span>
+						<Text as="span" role="label" tone="secondary" className="truncate">
+							{facts.executor}
+						</Text>
+					</span>
+				);
+			},
+		},
+		{
+			header: OS_COPY.work.project,
+			width: "12rem",
+			cellClassName: "whitespace-normal",
+			accessor: (item) => {
+				const facts = rowFacts(item, context);
+				return (
+					<span className="grid min-w-0 gap-0.5">
+						{item.projectId ? (
+							<Link
+								href={`/work/projects/${item.projectId}`}
+								className="truncate"
+							>
+								{facts.project}
+							</Link>
+						) : (
+							<Text as="span" tone="secondary">
+								{OS_COPY.work.noProject}
+							</Text>
+						)}
+						{facts.parent ? (
+							<Link
+								href={workItemHref(facts.parent.id)}
+								className="truncate text-kumo-subtle type-tedix-label"
+							>
+								{facts.parent.title
+									? plainWorkText(facts.parent.title)
+									: "Parent item"}
+							</Link>
+						) : null}
+					</span>
+				);
+			},
+		},
+		{
+			header: "Updated",
+			width: "8rem",
+			cellClassName: "text-kumo-subtle tabular-nums",
+			accessor: (item) => <UpdatedTime item={item} />,
+		},
+		{
+			header: "Cost",
+			width: "6.5rem",
+			align: "right",
+			cellClassName: "text-kumo-subtle tabular-nums",
+			accessor: (item) => {
+				const cost = rowFacts(item, context).cost;
+				return <span title={cost.title}>{cost.text}</span>;
+			},
+		},
+	];
+}
+
+/** Row actions: open, copy the link, change priority and cancel open Work. */
+function WorkRowActions({
+	item,
+	onPriority,
+	onCancel,
+}: {
+	item: WorkItemRow;
+	onPriority: (item: WorkItemRow, priority: WorkItem["priority"]) => void;
+	onCancel: (item: WorkItemRow) => void;
+}) {
+	return (
+		<>
+			<DropdownMenuLinkItem
+				render={
+					<OsRouterLink
+						to="/work/items/$workItemId"
+						params={{ workItemId: item.id }}
+					/>
+				}
+			>
+				Open
+			</DropdownMenuLinkItem>
+			<DropdownMenuItem
+				onClick={async () => {
+					if (
+						await copyText(`${window.location.origin}${workItemHref(item.id)}`)
+					)
+						toast.success("Link copied");
+					else toast.warning("Copy it by hand; the clipboard is blocked");
+				}}
+			>
+				{OS_COPY.work.copyLink}
+			</DropdownMenuItem>
+			{isOpen(item) ? (
+				<>
+					<DropdownMenuSeparator />
+					<DropdownMenuLabel>Change priority</DropdownMenuLabel>
+					<DropdownMenuRadioGroup
+						value={item.priority}
+						onValueChange={(value) => {
+							if (value !== item.priority)
+								onPriority(item, value as WorkItem["priority"]);
+						}}
+					>
+						{(Object.keys(PRIORITY_LABELS) as WorkItem["priority"][]).map(
+							(priority) => (
+								<DropdownMenuRadioItem key={priority} value={priority}>
+									{PRIORITY_LABELS[priority]}
+								</DropdownMenuRadioItem>
+							),
+						)}
+					</DropdownMenuRadioGroup>
+					<DropdownMenuSeparator />
+					<DropdownMenuItem variant="danger" onClick={() => onCancel(item)}>
+						Cancel Work Item…
+					</DropdownMenuItem>
+				</>
+			) : null}
+		</>
+	);
+}
+
+function WorkRow({
+	item,
+	context,
+	actions,
+}: {
+	item: WorkItemRow;
+	context: RowContext;
+	actions: ReactNode;
+}) {
+	const facts = rowFacts(item, context);
+	const title = plainWorkText(item.title);
+	return (
+		<li className="flex min-w-0 items-start">
+			<Link
+				variant="collection"
+				href={workItemHref(item.id)}
+				className="flex min-h-16 w-full min-w-0 flex-1 items-start py-3 ps-4 pe-2"
+			>
+				<span className="grid min-w-0 flex-1 gap-1">
+					<Text
+						as="strong"
+						role="body"
+						weight="medium"
+						className="line-clamp-2 break-words"
+					>
+						{title}
+					</Text>
+					<span className="flex min-w-0 flex-wrap items-center gap-2">
+						<Badge variant={dispositionVariant(item.disposition)}>
+							{OS_COPY.work.dispositions[item.disposition]}
+						</Badge>
+						{facts.next ? (
+							<Text as="span" role="label" tone="secondary">
+								{facts.next.label}
+							</Text>
+						) : null}
+					</span>
+					<Text as="span" role="label" tone="secondary" className="truncate">
+						{facts.owner} · {facts.project ?? OS_COPY.work.noProject} ·{" "}
+						<UpdatedTime item={item} />
+						{facts.cost.text !== "—" ? ` · ${facts.cost.text}` : ""}
+					</Text>
+				</span>
+			</Link>
+			<span className="shrink-0 pe-2 pt-3">
+				<RowActionsMenu label={`Actions for ${title}`}>
+					{actions}
+				</RowActionsMenu>
+			</span>
+		</li>
+	);
+}
+
+function WorkTable({
 	items,
 	projectNames,
 	principalNames,
@@ -384,225 +711,94 @@ function AllWorkTable({
 		items.some((item) => item.disposition === "accepted"),
 		60_000,
 	);
-	const { activeId, sheet } = useListShortcuts(items.map((item) => item.id));
+	const client = useQueryClient();
+	const refresh = () =>
+		client.invalidateQueries({ queryKey: osQuery.workItems.key() });
+	const priority = useMutation({
+		mutationFn: ({
+			item,
+			value,
+		}: {
+			item: WorkItemRow;
+			value: WorkItem["priority"];
+		}) =>
+			osApi.workItems.updateSpecification({
+				id: item.id,
+				expectedWorkItemVersion: item.version,
+				priority: value,
+			}),
+		onSuccess: (_result, { value }) => {
+			toast.success(`Priority set to ${PRIORITY_LABELS[value].toLowerCase()}`);
+			return refresh();
+		},
+		onError: (error) =>
+			toast.error(
+				error instanceof Error ? error.message : "Priority was not changed",
+			),
+	});
+	const [cancelling, setCancelling] = useState<WorkItemRow | null>(null);
+	const [confirmOpen, setConfirmOpen] = useState(false);
+	const cancel = useMutation({
+		mutationFn: (item: WorkItemRow) =>
+			osApi.workItems.cancel({ id: item.id, reason: "Cancelled from Work" }),
+		onSuccess: async () => {
+			setConfirmOpen(false);
+			toast.success("Work Item cancelled");
+			await refresh();
+		},
+	});
+	const context: RowContext = { items, projectNames, principalNames, now };
+	const actions = (item: WorkItemRow) => (
+		<WorkRowActions
+			item={item}
+			onPriority={(row, value) => priority.mutate({ item: row, value })}
+			onCancel={(row) => {
+				cancel.reset();
+				setCancelling(row);
+				setConfirmOpen(true);
+			}}
+		/>
+	);
 	return (
 		<>
-			{sheet}
-			<Table
-				scrollLabel="All work"
-				mobileLayout="stacked"
-				className="table-fixed sm:min-w-[54rem]"
-			>
-				<TableHeader>
-					<TableRow>
-						<TableHead scope="col" sticky="left" className="w-[24%]">
-							Title
-						</TableHead>
-						<TableHead scope="col" className="w-[12%]">
-							{OS_COPY.work.status}
-						</TableHead>
-						<TableHead scope="col" className="w-[25%]">
-							Next action
-						</TableHead>
-						<TableHead scope="col" className="w-[15%]">
-							{OS_COPY.work.project}
-						</TableHead>
-						<TableHead scope="col" className="w-[14%]">
-							{OS_COPY.work.owner}
-						</TableHead>
-						<TableHead scope="col" className="w-[10%]">
-							{OS_COPY.work.due}
-						</TableHead>
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{items.map((item) => {
-						const project = item.projectId
-							? projectNames.get(item.projectId)
-							: undefined;
-						const owner = workOwnerName(
-							item.accountableOwnerType,
-							item.accountableOwnerId,
-							principalNames,
-						);
-						const executor = executorLabel(item);
-						const dueOn = due(item);
-						const epic = epicOf(item, items);
-						const next = nextWorkAction(item, owner, now, principalNames);
-						const elapsed = formatDurationBetween(
-							next?.since,
-							new Date(now).toISOString(),
-						);
-						const delivery = item.latestAttempt?.delivery;
-						const verification = formatDurationBetween(
-							delivery?.landedAt,
-							delivery?.verifiedAt,
-						);
-						const closeout = formatDurationBetween(
-							delivery?.verifiedAt,
-							item.completedAt,
-						);
-						return (
-							<TableRow key={item.id} {...listRowProps(item.id, activeId)}>
-								<TableCell sticky="left" className="py-2! whitespace-normal">
-									<Link
-										variant="record"
-										href={`/work/items/${item.id}`}
-										className="font-medium"
-									>
-										<span className="line-clamp-2">
-											{plainWorkText(item.title)}
-										</span>
-									</Link>
-								</TableCell>
-								<TableCell
-									className="py-2! whitespace-normal align-top!"
-									label={OS_COPY.work.status}
-								>
-									<div className="grid gap-1 max-sm:justify-items-end">
-										<Badge variant={dispositionVariant(item.disposition)}>
-											{OS_COPY.work.dispositions[item.disposition]}
-										</Badge>
-										<Text as="span" role="caption" tone="secondary">
-											{PRIORITY_LABELS[item.priority]}
-										</Text>
-									</div>
-								</TableCell>
-								<TableCell
-									className="py-2! whitespace-normal align-top!"
-									label="Next action"
-								>
-									{next && (
-										<div className="grid gap-0.5">
-											<span className="font-medium">{next.label}</span>
-											<Text as="span" role="caption" tone="secondary">
-												{next.who}
-												{elapsed ? ` · ${elapsed}` : ""}
-											</Text>
-											{next.missing && (
-												<Text
-													as="span"
-													role="caption"
-													tone="secondary"
-													className="line-clamp-3 break-words"
-													title={plainWorkText(next.missing)}
-												>
-													Needs · {plainWorkText(next.missing)}
-												</Text>
-											)}
-										</div>
-									)}
-									{(verification || closeout) && (
-										<div className="mt-1 grid gap-0.5">
-											{verification && (
-												<Text as="span" role="caption" tone="secondary">
-													Landed to verified · {verification}
-												</Text>
-											)}
-											{closeout && (
-												<Text as="span" role="caption" tone="secondary">
-													Verified to closed · {closeout}
-												</Text>
-											)}
-										</div>
-									)}
-								</TableCell>
-								<TableCell
-									className="py-2! whitespace-normal align-top!"
-									label={OS_COPY.work.project}
-								>
-									<div className="grid min-w-0 gap-0.5">
-										<div className="min-w-0">
-											{item.projectId ? (
-												<TruncatedWorkLink
-													href={`/work/projects/${item.projectId}`}
-													className="sm:block sm:max-w-full sm:truncate"
-												>
-													{project ?? "Open project"}
-												</TruncatedWorkLink>
-											) : (
-												<Text
-													as="span"
-													tone="secondary"
-													className="sm:block sm:truncate"
-												>
-													No project
-												</Text>
-											)}
-										</div>
-										<Text
-											as="span"
-											role="caption"
-											tone="secondary"
-											className="min-w-0 sm:truncate"
-										>
-											{epic ? (
-												<>
-													<TruncatedWorkLink
-														href={`/work/items/${epic.id}`}
-														className="sm:inline-block sm:max-w-full sm:align-bottom sm:truncate"
-													>
-														{epic.title
-															? plainWorkText(epic.title)
-															: "Open parent item"}
-													</TruncatedWorkLink>
-													{epic.due ? (
-														<>
-															{" "}
-															· target{" "}
-															<time dateTime={epic.due}>
-																{workDate(epic.due)}
-															</time>
-														</>
-													) : null}
-												</>
-											) : (
-												"No parent item"
-											)}
-										</Text>
-									</div>
-								</TableCell>
-								<TableCell
-									className="py-2! whitespace-normal align-top!"
-									label={OS_COPY.work.owner}
-									title={owner}
-								>
-									<div className="grid min-w-0 gap-0.5">
-										<span className="min-w-0 sm:truncate">{owner}</span>
-										<Text
-											as="span"
-											role="caption"
-											tone="secondary"
-											className="min-w-0 sm:truncate"
-										>
-											{executor}
-										</Text>
-									</div>
-								</TableCell>
-								<TableCell
-									className="py-2! align-top!"
-									label={OS_COPY.work.due}
-								>
-									{dueOn ? (
-										<time dateTime={dueOn}>{workDate(dueOn)}</time>
-									) : (
-										<Text as="span" tone="secondary">
-											{OS_COPY.work.noDue}
-										</Text>
-									)}
-								</TableCell>
-							</TableRow>
-						);
-					})}
-				</TableBody>
-			</Table>
+			<DataTable
+				data={[...items]}
+				columns={workColumns(context)}
+				rowKey="id"
+				scrollLabel="Work Items"
+				tableClassName="table-fixed min-w-[60rem]"
+				rowActions={actions}
+				rowActionsLabel={(item) => `Actions for ${plainWorkText(item.title)}`}
+				collectionItem={(item) => (
+					<WorkRow item={item} context={context} actions={actions(item)} />
+				)}
+				collectionLabel="Work Items"
+			/>
+			<ConfirmDialog
+				open={confirmOpen}
+				onOpenChange={setConfirmOpen}
+				title="Cancel this Work Item?"
+				description={
+					cancelling
+						? `“${plainWorkText(cancelling.title)}” stops and leaves the open list. Its runs and history stay on the record.`
+						: ""
+				}
+				confirmLabel="Cancel Work Item"
+				pendingLabel="Cancelling…"
+				retryLabel="Try again"
+				cancelLabel="Keep it"
+				destructive
+				isPending={cancel.isPending}
+				error={cancel.error}
+				onConfirm={() => cancelling && cancel.mutate(cancelling)}
+			/>
 		</>
 	);
 }
 
 /**
  * What the list asks the server for. Without a status filter it leaves out
- * proposed Work Items: they wait in Triage until someone accepts them.
+ * proposed Work Items: they wait in Needs you until someone accepts them.
  */
 function allWorkQuery(filters: WorkItemsFilters) {
 	return {
@@ -613,6 +809,7 @@ function allWorkQuery(filters: WorkItemsFilters) {
 		...(filters.status && filters.status !== "open"
 			? { disposition: filters.status }
 			: {}),
+		...(filters.kind ? { workKind: filters.kind } : {}),
 		executor: filters.executor,
 		...(filters.readiness ? { readiness: filters.readiness } : {}),
 		...(titleText(filters) ? { titleContains: titleText(filters) } : {}),
@@ -635,7 +832,6 @@ function TitleSearch({
 	value: string | undefined;
 	onChange: (q: string | undefined) => void;
 }) {
-	const id = useId();
 	const [text, setText] = useState(value ?? "");
 	useEffect(() => setText(value ?? ""), [value]);
 	useEffect(() => {
@@ -645,17 +841,14 @@ function TitleSearch({
 		return () => clearTimeout(timer);
 	}, [text, value, onChange]);
 	return (
-		<div className="grid min-w-0 gap-1">
-			<Label htmlFor={id}>{OS_COPY.work.searchTitle}</Label>
-			<Input
-				id={id}
-				type="search"
-				value={text}
-				placeholder={OS_COPY.work.searchTitlePlaceholder}
-				maxLength={200}
-				onChange={(event) => setText(event.target.value)}
-			/>
-		</div>
+		<SearchInput
+			aria-label={OS_COPY.work.searchTitle}
+			placeholder={OS_COPY.work.searchTitlePlaceholder}
+			maxLength={200}
+			containerClassName="w-full"
+			value={text}
+			onChange={(event) => setText(event.target.value)}
+		/>
 	);
 }
 
@@ -687,31 +880,171 @@ function TriageLink({ count, project }: { count: number; project?: string }) {
 	const search = new URLSearchParams({ tab: "needs-you", type: "proposed" });
 	if (project) search.set("project", project);
 	return (
-		<Text className="m-0">
-			<Link href={`/work?${search}`}>
-				{count} proposed {count === 1 ? "task waits" : "tasks wait"} for a
-				decision
-			</Link>
-		</Text>
+		<Link href={`/work?${search}`}>
+			{count} proposed {count === 1 ? "task waits" : "tasks wait"} for a
+			decision
+		</Link>
 	);
 }
 
 const DONE_STATUSES = ["completed", "cancelled"] as const;
+const KIND_LABELS = Object.fromEntries(
+	WorkItemKindSchema.options.map((kind) => [kind, OS_COPY.work.kinds[kind]]),
+) as Record<WorkItem["workKind"], string>;
+
+/** Project and kind filters, shared by the Work page toolbar. */
+export function WorkProjectKindFilters({
+	project,
+	kind,
+	onChange,
+}: {
+	project: string | undefined;
+	kind: WorkItem["workKind"] | undefined;
+	onChange: (next: {
+		project: string | undefined;
+		kind: WorkItem["workKind"] | undefined;
+	}) => void;
+}) {
+	const projects = useQuery(projectListQueryOptions(100));
+	const projectNames = Object.fromEntries(
+		(projects.data?.data ?? []).map((row) => [row.id, row.name]),
+	);
+	return (
+		<>
+			<FilterSelect
+				label={OS_COPY.work.project}
+				value={project}
+				options={projectNames}
+				className="w-full lg:w-40"
+				onChange={(next) => onChange({ project: next, kind })}
+			/>
+			<FilterSelect
+				label="Kind"
+				value={kind}
+				options={KIND_LABELS}
+				className="w-full lg:w-40"
+				onChange={(next) => onChange({ project, kind: next })}
+			/>
+		</>
+	);
+}
+
+/** The less common filters, behind one button that counts the active ones. */
+function MoreFilters({
+	filters,
+	done,
+	statuses,
+	owners,
+	change,
+}: {
+	filters: WorkItemsFilters;
+	done: boolean;
+	statuses: readonly WorkItem["disposition"][];
+	owners: Record<string, string>;
+	change: (next: Partial<WorkItemsFilters>) => void;
+}) {
+	const [open, setOpen] = useState(false);
+	const active = [
+		done ? filters.status === "cancelled" : filters.status,
+		filters.priority,
+		filters.owner,
+		filters.executor,
+		done ? undefined : filters.group,
+		done ? undefined : filters.readiness,
+	].filter(Boolean).length;
+	return (
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger
+				render={
+					<Button
+						variant={active ? "secondary" : "outline"}
+						className="max-lg:col-span-2 max-lg:w-full"
+					/>
+				}
+			>
+				<FunnelSimple aria-hidden size={14} />
+				{active ? `Filters (${active})` : "Filters"}
+			</PopoverTrigger>
+			<PopoverContent align="end" className="grid w-72 gap-3 p-3">
+				<FilterSelect
+					showLabel
+					label={OS_COPY.work.status}
+					value={filters.status}
+					options={
+						{
+							...(done ? {} : { open: "Open" }),
+							...Object.fromEntries(
+								statuses.map((status) => [
+									status,
+									OS_COPY.work.dispositions[status],
+								]),
+							),
+						} as Record<NonNullable<WorkItemsFilters["status"]>, string>
+					}
+					onChange={(status) => change({ status })}
+				/>
+				{done ? null : (
+					<FilterSelect
+						showLabel
+						label="Work group"
+						value={filters.group}
+						options={{ none: "No work group" }}
+						onChange={(group) => change({ group })}
+					/>
+				)}
+				<FilterSelect
+					showLabel
+					label="Priority"
+					value={filters.priority}
+					options={PRIORITY_LABELS}
+					onChange={(priority) => change({ priority })}
+				/>
+				<FilterSelect
+					showLabel
+					label={OS_COPY.work.owner}
+					value={filters.owner}
+					options={owners}
+					onChange={(owner) => change({ owner })}
+				/>
+				<FilterSelect<WorkExecutor>
+					showLabel
+					label="Done by"
+					value={filters.executor}
+					options={WORK_EXECUTOR_LABELS}
+					onChange={(executor) => change({ executor })}
+				/>
+				{done ? null : (
+					<FilterSelect
+						showLabel
+						label="Readiness"
+						value={filters.readiness}
+						options={READINESS_FILTER_LABELS}
+						onChange={(readiness) => change({ readiness })}
+					/>
+				)}
+			</PopoverContent>
+		</Popover>
+	);
+}
 
 /**
- * Work → Planned → All work: accepted, completed and cancelled Work Items in
- * one list, filtered in the URL. Proposed ones wait in Needs you unless the
- * status filter asks for them. Work → Done is the same list kept to finished
- * Work Items, completed unless the filter asks for cancelled ones.
+ * The Work list as an operational table: accepted, completed and cancelled
+ * Work Items with title, status, owner and executor, project, last update and
+ * run cost, filtered in the URL. Proposed ones wait in Needs you unless the
+ * status filter asks for them. With `done` it keeps finished Work Items,
+ * completed unless the filter asks for cancelled ones.
  */
 export function WorkItemsView({
 	filters: requested,
 	onFiltersChange,
 	done = false,
+	toolbarLead,
 }: {
 	filters: WorkItemsFilters;
 	onFiltersChange: (filters: WorkItemsFilters) => void;
 	done?: boolean;
+	/** The page's segmented filter, first in the one toolbar. */
+	toolbarLead?: ReactNode;
 }) {
 	const filters = done
 		? {
@@ -726,13 +1059,15 @@ export function WorkItemsView({
 	const pages = useInfiniteQuery(
 		workItemPagesQueryOptions({
 			...allWorkQuery(filters),
+			includeCost: true,
 			...(done ? {} : { includeReadiness: true }),
 		}),
 	);
 	const readinessCounts = done
 		? undefined
 		: pages.data?.pages[0]?.readinessCounts;
-	const showTriage = !filters.status && !filters.group && !filters.goal;
+	const showTriage =
+		!done && !filters.status && !filters.group && !filters.goal;
 	const triage = useQuery({
 		...workTriageQueryOptions(filters.project),
 		enabled: showTriage,
@@ -761,10 +1096,11 @@ export function WorkItemsView({
 	const total = pages.data?.pages[0]?.pagination.total ?? 0;
 	const change = (next: Partial<WorkItemsFilters>) =>
 		onFiltersChange({
-			status: filters.status,
+			status: requested.status,
 			project: filters.project,
 			group: filters.group,
 			goal: filters.goal,
+			kind: filters.kind,
 			executor: filters.executor,
 			readiness: filters.readiness,
 			q: filters.q,
@@ -796,93 +1132,97 @@ export function WorkItemsView({
 		);
 	}, [loaded, filters.owner, principalNames]);
 	const statuses = done ? DONE_STATUSES : WorkItemDispositionSchema.options;
+	const filtered = Boolean(
+		(done ? filters.status === "cancelled" : filters.status) ||
+		titleText(filters) ||
+		filters.priority ||
+		filters.owner ||
+		filters.project ||
+		filters.kind ||
+		filters.goal ||
+		filters.group ||
+		filters.executor ||
+		filters.readiness,
+	);
+	const summary = [
+		pages.hasNextPage
+			? `Showing ${items.length} of ${total}`
+			: `${total} ${total === 1 ? "Work Item" : "Work Items"}`,
+		readinessCounts ? readinessSummary(readinessCounts) : null,
+	]
+		.filter(Boolean)
+		.join(" · ");
 	return (
-		<>
-			<WorkSectionIntro
-				description={
-					done
-						? "Finished Work Items, newest first."
-						: filters.status === "open"
-							? "Open Work Items, most important first."
-							: "Accepted, completed and cancelled Work Items, most important first."
-				}
-			/>
-			<ListLayout
-				toolbarProps={{
-					role: "group",
-					"aria-label": "Work filters",
-					appearance: "bounded",
-					className: done
-						? "grid sm:grid-cols-3 lg:max-w-5xl lg:grid-cols-5"
-						: "grid sm:grid-cols-2 lg:max-w-6xl lg:grid-cols-4 xl:grid-cols-8",
-				}}
-				toolbar={
-					<>
+		<ListLayout
+			toolbarProps={{
+				"aria-label": "Work filters",
+				className: "flex flex-wrap items-center justify-between gap-2",
+			}}
+			filters={toolbarLead}
+			toolbar={
+				<div className="grid w-full grid-cols-2 items-center gap-2 lg:ms-auto lg:flex lg:w-auto">
+					<div className="col-span-2 min-w-0 lg:w-52">
 						<TitleSearch value={filters.q} onChange={(q) => change({ q })} />
-						<Filter<NonNullable<WorkItemsFilters["status"]>>
-							label={OS_COPY.work.status}
-							value={filters.status}
-							options={
-								{
-									...(done ? {} : { open: "Open" }),
-									...Object.fromEntries(
-										statuses.map((status) => [
-											status,
-											OS_COPY.work.dispositions[status],
-										]),
-									),
-								} as Record<NonNullable<WorkItemsFilters["status"]>, string>
+					</div>
+					<WorkProjectKindFilters
+						project={filters.project}
+						kind={filters.kind}
+						onChange={(next) => change(next)}
+					/>
+					<MoreFilters
+						filters={filters}
+						done={done}
+						statuses={statuses}
+						owners={owners}
+						change={change}
+					/>
+				</div>
+			}
+		>
+			<ListState
+				query={pages}
+				label="Work Items"
+				rows={8}
+				rowClassName="h-12"
+				isEmpty={!items.length}
+				empty={
+					filtered ? (
+						<ListEmpty
+							icon={<MagnifyingGlass size={20} />}
+							title={OS_COPY.work.noMatch}
+							description="Try another title, project or kind."
+							action={
+								<Button variant="outline" onClick={() => onFiltersChange({})}>
+									Clear filters
+								</Button>
 							}
-							onChange={(status) => change({ status })}
 						/>
-						<Filter
-							label={OS_COPY.work.project}
-							value={filters.project}
-							options={Object.fromEntries(projectNames)}
-							onChange={(project) => change({ project })}
+					) : (
+						<ListEmpty
+							title={done ? "No finished Work Items yet" : "No Work Items yet"}
+							description={
+								done
+									? "Work Items appear here once they are completed or cancelled."
+									: "Ask an agent in a workspace chat to plan work. Accepted Work Items appear here."
+							}
 						/>
-						{!done && (
-							<Filter
-								label="Work group"
-								value={filters.group}
-								options={{ none: "No work group" }}
-								onChange={(group) => change({ group })}
-							/>
-						)}
-						<Filter
-							label="Priority"
-							value={filters.priority}
-							options={PRIORITY_LABELS}
-							onChange={(priority) => change({ priority })}
-						/>
-						<Filter
-							label={OS_COPY.work.owner}
-							value={filters.owner}
-							options={owners}
-							onChange={(owner) => change({ owner })}
-						/>
-						<Filter<WorkExecutor>
-							label="Done by"
-							value={filters.executor}
-							options={WORK_EXECUTOR_LABELS}
-							onChange={(executor) => change({ executor })}
-						/>
-						{done ? null : (
-							<Filter
-								label="Readiness"
-								value={filters.readiness}
-								options={READINESS_FILTER_LABELS}
-								onChange={(readiness) => change({ readiness })}
-							/>
-						)}
-					</>
+					)
 				}
 			>
-				{done ? null : (
-					<TriageLink count={inTriage} project={filters.project} />
-				)}
-				{filters.goal && (
-					<div>
+				<WorkTable
+					items={items}
+					projectNames={projectNames}
+					principalNames={principalNames}
+				/>
+				<PageToolbar appearance="inline">
+					<Text tone="secondary" aria-live="polite">
+						{summary}
+						{inTriage ? " · " : ""}
+						{inTriage ? (
+							<TriageLink count={inTriage} project={filters.project} />
+						) : null}
+					</Text>
+					{filters.goal ? (
 						<Button
 							variant="ghost"
 							size="sm"
@@ -890,72 +1230,19 @@ export function WorkItemsView({
 						>
 							Clear goal filter
 						</Button>
-					</div>
-				)}
-				{readinessCounts ? (
-					<Text className="m-0" tone="secondary" aria-live="polite">
-						Accepted work: {readinessSummary(readinessCounts)}. Readiness is the
-						check runners make before they start a task.
-					</Text>
-				) : null}
-				<ListState
-					query={pages}
-					label="Work Items"
-					rows={8}
-					rowClassName="h-11"
-					isEmpty={!items.length}
-					empty={
-						filters.status ||
-						titleText(filters) ||
-						filters.priority ||
-						filters.owner ||
-						filters.project ||
-						filters.goal ||
-						filters.group ||
-						filters.executor ||
-						filters.readiness ? (
-							<ListEmpty
-								title={OS_COPY.work.noMatch}
-								description="Clear a filter or the title text to see more Work Items."
-							/>
-						) : (
-							<ListEmpty
-								title={
-									done ? "No finished Work Items yet" : "No Work Items yet"
-								}
-								description={
-									done
-										? "Work Items appear here once they are completed or cancelled."
-										: "Ask an agent in a workspace chat to plan work. Accepted Work Items appear here."
-								}
-							/>
-						)
-					}
-				>
-					<AllWorkTable
-						items={items}
-						projectNames={projectNames}
-						principalNames={principalNames}
-					/>
-					<PageToolbar appearance="inline">
-						<Text tone="secondary" aria-live="polite">
-							{pages.hasNextPage
-								? `Showing the ${items.length} newest of ${total}. Priority order covers what is shown.`
-								: `${total} ${total === 1 ? "Work Item" : "Work Items"}`}
-						</Text>
-						{pages.hasNextPage ? (
-							<Button
-								variant="outline"
-								onClick={() => void pages.fetchNextPage()}
-								disabled={pages.isFetchingNextPage}
-								loading={pages.isFetchingNextPage}
-							>
-								Show more
-							</Button>
-						) : null}
-					</PageToolbar>
-				</ListState>
-			</ListLayout>
-		</>
+					) : null}
+					{pages.hasNextPage ? (
+						<Button
+							variant="outline"
+							onClick={() => void pages.fetchNextPage()}
+							disabled={pages.isFetchingNextPage}
+							loading={pages.isFetchingNextPage}
+						>
+							Show more
+						</Button>
+					) : null}
+				</PageToolbar>
+			</ListState>
+		</ListLayout>
 	);
 }

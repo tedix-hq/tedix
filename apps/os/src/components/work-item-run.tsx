@@ -12,8 +12,10 @@ import {
 	Collapsible,
 	CollapsibleDefaultContent,
 	CollapsibleDefaultTrigger,
+	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
+import { cn } from "@/lib/utils";
 import { osApi } from "@/lib/api";
 import { osTimeZone } from "@/lib/format";
 import {
@@ -203,11 +205,38 @@ function workRunResultText(raw: string): string {
 		.join("\n");
 }
 
+/** A runner report longer than this many lines opens on demand. */
+const REPORT_PREVIEW_LINES = 3;
+
+/**
+ * The runner report: its first three lines, with the rest behind a
+ * disclosure, closed by default.
+ */
 export function WorkRunResult({ text }: { text: string }) {
 	const readable = workRunResultText(text);
+	const [open, setOpen] = useState(false);
+	// Wrapped lines count too: a long single paragraph clamps the same way.
+	const long =
+		readable.split("\n").length > REPORT_PREVIEW_LINES || readable.length > 280;
 	return (
 		<>
-			<p className="m-0 whitespace-pre-wrap break-words">{readable}</p>
+			{long ? (
+				<Collapsible open={open} onOpenChange={setOpen} className="grid gap-1">
+					<p
+						className={cn(
+							"m-0 whitespace-pre-wrap break-words",
+							!open && "line-clamp-3",
+						)}
+					>
+						{readable}
+					</p>
+					<CollapsibleTrigger className="justify-self-start">
+						{open ? "Show less" : "Show full report"}
+					</CollapsibleTrigger>
+				</Collapsible>
+			) : (
+				<p className="m-0 whitespace-pre-wrap break-words">{readable}</p>
+			)}
 			{readable !== text ? (
 				<Collapsible className="min-w-0 text-kumo-subtle">
 					<CollapsibleDefaultTrigger>

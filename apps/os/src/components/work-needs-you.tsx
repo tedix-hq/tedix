@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { deckInteractionKind } from "@tedix/api-contract/utils/deck-projection";
-import { lazy, Suspense, useMemo } from "react";
+import { lazy, type ReactNode, Suspense, useMemo } from "react";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Link } from "@/components/kumo/link";
 import { ListLayout } from "@/components/kumo/page-shell";
@@ -13,7 +13,13 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/kumo/table";
-import { KumoTabs } from "@/components/kumo/tabs";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { ListEmpty, ListState } from "@/components/list-state";
@@ -290,34 +296,59 @@ export function WorkNeedsYou({
 	list,
 	search,
 	navigate,
+	toolbarLead,
 }: {
 	list: ReturnType<typeof useNeedsYouList>;
 	search: WorkHomeSearch;
 	navigate: (search: WorkHomeSearch) => void;
+	/** The Work page's segmented filter, first in the one toolbar. */
+	toolbarLead?: ReactNode;
 }) {
 	const type = search.type;
 	const count = (value: number, more = false) =>
 		list.ready ? ` ${value}${more ? "+" : ""}` : "";
+	const types: Record<NeedsYouType | "all", string> = {
+		all: `Everything${count(list.total, list.more)}`,
+		...(Object.fromEntries(
+			NEEDS_YOU_TYPES.map((value) => [
+				value,
+				`${NEEDS_YOU_LABELS[value]}${count(list.counts[value])}`,
+			]),
+		) as Record<NeedsYouType, string>),
+	};
 	return (
 		<ListLayout
-			filters={
-				<KumoTabs
-					aria-label="Show"
+			toolbarProps={{
+				className: "grid items-center gap-2 lg:flex lg:flex-wrap",
+			}}
+			filters={toolbarLead}
+			toolbar={
+				<Select
 					value={type ?? "all"}
+					items={types}
 					onValueChange={(value) =>
 						navigate({
 							tab: "needs-you",
-							...(value === "all" ? {} : { type: value as NeedsYouType }),
+							...(!value || value === "all"
+								? {}
+								: { type: value as NeedsYouType }),
 						})
 					}
-					tabs={[
-						{ value: "all", label: `All${count(list.total, list.more)}` },
-						...NEEDS_YOU_TYPES.map((value) => ({
-							value,
-							label: `${NEEDS_YOU_LABELS[value]}${count(list.counts[value])}`,
-						})),
-					]}
-				/>
+				>
+					<SelectTrigger
+						aria-label="Show"
+						className="w-full lg:ms-auto lg:w-52"
+					>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						{Object.entries(types).map(([value, label]) => (
+							<SelectItem key={value} value={value}>
+								{label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
 			}
 		>
 			{type === "decisions" ? (

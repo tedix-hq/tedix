@@ -1,6 +1,7 @@
 import {
 	WorkExecutorSchema,
 	WorkItemDispositionSchema,
+	WorkItemKindSchema,
 	type WorkExecutor,
 	type WorkItem,
 } from "@tedix/api-contract/schemas/work-items";
@@ -41,6 +42,8 @@ export type WorkHomeSearch = {
 	requests?: "outbox" | "audit";
 	state?: "all";
 	project?: string;
+	/** Planned and Done: keep one kind of Work, such as software changes. */
+	kind?: WorkItem["workKind"];
 	/** All work and Done: keep one status or one executor. */
 	status?: WorkItem["disposition"] | "open";
 	group?: "none";
@@ -89,6 +92,9 @@ export function workHomeSearch(
 		requests: oneOf(["outbox", "audit"] as const, search.requests),
 		state: oneOf(["all"] as const, search.state),
 		project: id(search.project),
+		kind: WorkItemKindSchema.safeParse(search.kind).success
+			? (search.kind as WorkItem["workKind"])
+			: undefined,
 		status: oneOf(
 			["open", ...WorkItemDispositionSchema.options],
 			search.status,

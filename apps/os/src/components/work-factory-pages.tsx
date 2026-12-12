@@ -2,13 +2,22 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { WorkItemRelations } from "@/components/work-item-relations";
 import { LoadingArea } from "@/components/loading-area";
 import {
-	WorkPageHeader,
 	WorkListSkeleton,
 	WorkReadFailure,
-	WorkEmpty,
 } from "@/components/work-surface-primitives";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
-import { Pagination } from "@/components/kumo/pagination";
+import {
+	CopyableId,
+	DetailFact,
+	DetailFacts,
+	DetailLayout,
+} from "@/components/kumo/page-shell";
+import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import { Skeleton } from "@/components/kumo/skeleton";
+import { KumoTabs } from "@/components/kumo/tabs";
+import { toast } from "@/components/kumo/toast";
+import { copyText } from "@/hooks/use-copy-text";
+import { WORK_ITEM_TABS, type WorkItemTab } from "@/lib/work-route-search";
 import { Textarea } from "@/components/kumo/textarea";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { WorkActorAvatar } from "@/components/work-actor-avatar";
@@ -17,17 +26,11 @@ import { WorkExecutorChoice } from "@/components/work-dispatch-app";
 import {
 	type GetWorkItemResult,
 	type WorkItem,
-	type WorkItemRelationEdge,
 	workCompletionNeedsCheckNote,
 } from "@tedix/api-contract/schemas/work-items";
 import type { Project } from "@tedix/api-contract/contracts/projects";
-import {
-	useMutation,
-	useQueries,
-	useQuery,
-	useQueryClient,
-} from "@tanstack/react-query";
-import { type ComponentProps, type ReactNode, type Ref, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import * as z from "zod";
 import { WorkItemDescription } from "@/components/work-item-description";
 import { WorkItemSources } from "@/components/work-item-sources";
@@ -76,17 +79,8 @@ import {
 import { attemptCommits } from "@/components/agent-run-card";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/kumo/card";
-import {
 	Collection,
-	Page,
 	PageBack,
-	PageGrid,
 	PageSection,
 	SectionCollection,
 	SectionDescription,
@@ -130,6 +124,7 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
 	osQuery,
 	workItemAttemptsQueryOptions,
+	workItemChildrenQueryOptions,
 	workItemDetailQueryOptions,
 	workItemEventsQueryOptions,
 	workItemEvidenceQueryOptions,
@@ -137,13 +132,12 @@ import {
 	workEvidencePreviewQueryOptions,
 	workItemPendingApprovalsQueryOptions,
 	workItemReadinessQueryOptions,
-	workItemRelationsQueryOptions,
 	workProposalVerdictQueryOptions,
 } from "@/lib/os-query-options";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
-import { absoluteDate, absoluteTime } from "@/lib/time";
+import { absoluteDate, absoluteTime, relativeTime } from "@/lib/time";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { workPrincipalTooltip, workStatusDetail } from "@/lib/work-display";
 import {
@@ -155,92 +149,240 @@ import {
 const PROJECTION_FAILURE_FALLBACK =
 	"This list could not be loaded. Try again; if it keeps failing, ask an administrator to check the service status.";
 
-function WorkItemInspectorPage({
-	children,
-	ref,
-}: {
-	children: ReactNode;
-	ref?: Ref<HTMLElement>;
-}) {
+const WORK_LIST_HREF = "/work?tab=planned";
+
+function WorkItemBack() {
+	return <PageBack render={<Link href={WORK_LIST_HREF} />}>All work</PageBack>;
+}
+
+const WORK_ITEM_TAB_LABELS: Record<WorkItemTab, string> = {
+	overview: "Overview",
+	runs: "Runs",
+	activity: "Activity",
+	evidence: "Evidence",
+	children: "Children",
+};
+
+/** The route's pending frame: the detail layout's skeleton, never a spinner. */
+export function WorkItemPending() {
 	return (
-		<Page ref={ref} width="lg">
-			<PageBack render={<Link href="/work?tab=planned" />}>All work</PageBack>
-			{children}
-		</Page>
+		<DetailLayout
+			back={<WorkItemBack />}
+			isPending
+			tabs={
+				<div
+					aria-hidden
+					className="flex gap-4 border-kumo-hairline border-b pb-2"
+				>
+					{WORK_ITEM_TABS.map((tab) => (
+						<Skeleton key={tab} className="h-5 w-16" />
+					))}
+				</div>
+			}
+			summary={<Skeleton className="h-64 w-full rounded-lg" />}
+		>
+			<WorkListSkeleton rows={4} label="Loading Work item" />
+		</DetailLayout>
 	);
 }
 
-function WorkItemReadOnlyLedgers({
-	acceptanceContract,
-	attempts,
-	attemptsError,
-	attemptsRetry,
-	attemptsRetrying,
-	attemptControls,
-	evidence,
-	evidenceError,
-	evidenceRetry,
-	evidenceRetrying,
-	evidenceControls,
-	events,
-	filingUndoItem,
+type WorkAttemptLedgerRow = {
+	id: string;
+	runtimeState: string;
+	executorType: string;
+	executorId: string;
+	attemptNumber: number;
+} & WorkAttemptActivityFields;
+
+/** Every run on this page of the ledger, with its raw Attempt ID behind copy. */
+function WorkRunsLedger({
 	workItemId,
-	repositoryWorkspaceId,
+	attempts,
+	error,
+	onRetry,
+	retrying,
+	controls,
 	principalNames,
+	repositoryWorkspaceId,
 	focusAttemptId,
 	focusFilePath,
 }: {
-	/** `type:id` to display name; tooltips show the name, never the raw id. */
+	workItemId: string;
+	attempts: WorkAttemptLedgerRow[];
+	error?: unknown;
+	onRetry?: () => unknown;
+	retrying?: boolean;
+	controls?: ReactNode;
 	principalNames?: PrincipalNames;
+	repositoryWorkspaceId?: string;
+	focusAttemptId?: string;
+	focusFilePath?: string;
+}) {
+	useOsFormattingPreferences();
+	return (
+		<SectionCollection
+			title={`All runs (${attempts.length})`}
+			description="Who worked on this task and how each run ended."
+			empty="No runs yet."
+			footer={controls}
+		>
+			{error ? (
+				<li>
+					<WorkReadFailure
+						fallback={PROJECTION_FAILURE_FALLBACK}
+						title="Runs unavailable"
+						error={error}
+						onRetry={onRetry}
+						retrying={retrying}
+					/>
+				</li>
+			) : attempts.length ? (
+				attempts.map((attempt) => (
+					<li
+						className="flex min-w-0 flex-wrap items-center justify-between gap-3"
+						key={attempt.id}
+						id={`attempt-${attempt.id}`}
+					>
+						<div className="grid min-w-0 gap-0.5">
+							<Text weight="medium">Run {attempt.attemptNumber}</Text>
+							<Text role="label" tone="secondary">
+								{workPrincipalTooltip(
+									attempt.executorType,
+									attempt.executorId,
+									principalNames,
+								)}
+							</Text>
+							<WorkAttemptActivity attempt={attempt} />
+							<CopyableId value={attempt.id} label="Attempt ID" />
+						</div>
+						<Badge variant="outline">
+							{sentenceCase(attempt.runtimeState)}
+						</Badge>
+						{attempt.metadata?.repository ? (
+							<WorkRepositoryReview
+								workItemId={workItemId}
+								attempt={attempt}
+								canvasWorkspaceId={repositoryWorkspaceId}
+								initialOpen={Boolean(
+									focusAttemptId === attempt.id && focusFilePath,
+								)}
+								initialFilePath={
+									focusAttemptId === attempt.id ? focusFilePath : undefined
+								}
+							/>
+						) : null}
+					</li>
+				))
+			) : undefined}
+		</SectionCollection>
+	);
+}
+
+type WorkEvidenceLedgerRow = {
+	id: string;
+	uri: string;
+	label: string | null;
+	kind: string;
+	claimKey: string;
+	disposition: string;
+	reference?: {
+		kind: string;
+		status: string;
+		reason?: string | null;
+		bundleDigestKind?: string | null;
+	};
+};
+
+/** Supporting records submitted for this Work, with their review state. */
+function WorkEvidenceLedger({
+	workItemId,
+	evidence,
+	error,
+	onRetry,
+	retrying,
+	controls,
+}: {
+	workItemId: string;
+	evidence: WorkEvidenceLedgerRow[];
+	error?: unknown;
+	onRetry?: () => unknown;
+	retrying?: boolean;
+	controls?: ReactNode;
+}) {
+	return (
+		<SectionCollection
+			title={`Supporting records (${evidence.length})`}
+			description="Saved records may still need to be reviewed."
+			empty="No supporting records submitted yet."
+			footer={controls}
+		>
+			{error ? (
+				<li>
+					<WorkReadFailure
+						fallback={PROJECTION_FAILURE_FALLBACK}
+						title="Supporting records unavailable"
+						error={error}
+						onRetry={onRetry}
+						retrying={retrying}
+					/>
+				</li>
+			) : evidence.length ? (
+				evidence.map((record) => (
+					<li className="grid min-w-0 gap-2" key={record.id}>
+						<div className="flex min-w-0 items-center justify-between gap-3">
+							<div className="min-w-0 flex-1">
+								<EvidenceReference
+									uri={record.uri}
+									label={record.label ?? sentenceCase(record.kind)}
+									compact
+								/>
+								<Text role="label" tone="secondary">
+									{sentenceCase(record.claimKey)}
+								</Text>
+								<EvidenceTrustBadge
+									reference={
+										record.reference ?? {
+											kind: "unsupported",
+											status: "unavailable",
+										}
+									}
+								/>
+							</div>
+							<Badge variant={evidenceDispositionVariant(record.disposition)}>
+								{sentenceCase(record.disposition)}
+							</Badge>
+						</div>
+						{record.reference ? (
+							<EvidencePreview workItemId={workItemId} evidenceId={record.id} />
+						) : null}
+					</li>
+				))
+			) : undefined}
+		</SectionCollection>
+	);
+}
+
+type WorkEventRow = {
+	payload?: Record<string, unknown>;
+	id: string;
+	eventType: string;
+	actorType: string;
+	actorId: string;
+	occurredAt: string;
+};
+
+/** Lifecycle events, newest move undoable while it still applies. */
+function WorkHistory({
+	events,
+	filingUndoItem,
+	principalNames,
+}: {
+	events: WorkEventRow[];
 	/** Set when the viewer may undo a filing change now (owner/admin, open Work, no live run). */
 	filingUndoItem?: ComponentProps<typeof WorkItemFilingUndo>["item"] & {
 		projectId: string | null;
 	};
-	repositoryWorkspaceId?: string;
-	workItemId: string;
-	focusAttemptId?: string;
-	focusFilePath?: string;
-	acceptanceContract: WorkItem["acceptanceContract"];
-	attempts: Array<
-		{
-			id: string;
-			runtimeState: string;
-			executorType: string;
-			executorId: string;
-			attemptNumber: number;
-		} & WorkAttemptActivityFields
-	>;
-
-	attemptsError?: unknown;
-	attemptsRetry?: () => unknown;
-	attemptsRetrying?: boolean;
-	attemptControls?: ReactNode;
-	evidence: Array<{
-		id: string;
-		uri: string;
-		label: string | null;
-		kind: string;
-		claimKey: string;
-		disposition: string;
-		reference?: {
-			kind: string;
-			status: string;
-			reason?: string | null;
-			bundleDigestKind?: string | null;
-		};
-	}>;
-	evidenceError?: unknown;
-	evidenceRetry?: () => unknown;
-	evidenceRetrying?: boolean;
-	evidenceControls?: ReactNode;
-	events: Array<{
-		payload?: Record<string, unknown>;
-		id: string;
-		eventType: string;
-		actorType: string;
-		actorId: string;
-		occurredAt: string;
-	}>;
+	principalNames?: PrincipalNames;
 }) {
 	useOsFormattingPreferences();
 	const eventActorName = (type: string, id: string) =>
@@ -262,174 +404,49 @@ function WorkItemReadOnlyLedgers({
 			? newestMove?.id
 			: undefined;
 	return (
-		<>
-			<SectionCollection
-				title="What done looks like"
-				description={
-					acceptanceContract
-						? "The result this task should deliver."
-						: "Describe the result before starting work."
-				}
-				empty="The expected result has not been described yet."
-			>
-				{acceptanceContract?.doneLooksLike ? (
-					<li>{acceptanceContract.doneLooksLike}</li>
-				) : undefined}
-			</SectionCollection>
-			<PageGrid className="items-start">
-				<SectionCollection
-					title={`Runs on this page (${attempts.length})`}
-					description="See who worked on this task and how each run ended."
-					empty="No runs on this page."
-					footer={attemptControls}
-				>
-					{attemptsError ? (
-						<li>
-							<WorkReadFailure
-								fallback={PROJECTION_FAILURE_FALLBACK}
-								title="Runs unavailable"
-								error={attemptsError}
-								onRetry={attemptsRetry}
-								retrying={attemptsRetrying}
+		<SectionCollection
+			title="History"
+			description="Lifecycle changes recorded for this Work item."
+			empty="No lifecycle events recorded."
+		>
+			{events.length
+				? events.map((event) => (
+						<li className="min-w-0" key={event.id}>
+							<WorkActorAvatar
+								actor={workActorReference(event.actorType, event.actorId)}
+								name={eventActorName(event.actorType, event.actorId)}
 							/>
-						</li>
-					) : attempts.length ? (
-						attempts.map((attempt) => (
-							<li
-								className="flex min-w-0 flex-wrap items-center justify-between gap-3"
-								key={attempt.id}
-								id={`attempt-${attempt.id}`}
-							>
-								<div className="min-w-0">
-									<Text weight="medium">Run {attempt.attemptNumber}</Text>
-									<Text role="label" tone="mono-secondary">
-										{workPrincipalTooltip(
-											attempt.executorType,
-											attempt.executorId,
-											principalNames,
-										)}
-									</Text>
-									<WorkAttemptActivity attempt={attempt} />
-								</div>
-								<Badge variant="outline">
-									{sentenceCase(attempt.runtimeState)}
-								</Badge>
-								{attempt.metadata?.repository ? (
-									<WorkRepositoryReview
-										workItemId={workItemId}
-										attempt={attempt}
-										canvasWorkspaceId={repositoryWorkspaceId}
-										initialOpen={Boolean(
-											focusAttemptId === attempt.id && focusFilePath,
-										)}
-										initialFilePath={
-											focusAttemptId === attempt.id ? focusFilePath : undefined
-										}
-									/>
-								) : null}
-							</li>
-						))
-					) : undefined}
-				</SectionCollection>
-				<SectionCollection
-					title={`Supporting records on this page (${evidence.length})`}
-					description="Saved records may still need to be reviewed."
-					empty="No supporting records submitted on this page."
-					footer={evidenceControls}
-				>
-					{evidenceError ? (
-						<li>
-							<WorkReadFailure
-								fallback={PROJECTION_FAILURE_FALLBACK}
-								title="Supporting records unavailable"
-								error={evidenceError}
-								onRetry={evidenceRetry}
-								retrying={evidenceRetrying}
-							/>
-						</li>
-					) : evidence.length ? (
-						evidence.map((record) => (
-							<li className="grid min-w-0 gap-2" key={record.id}>
-								<div className="flex min-w-0 items-center justify-between gap-3">
-									<div className="min-w-0 flex-1">
-										<EvidenceReference
-											uri={record.uri}
-											label={record.label ?? sentenceCase(record.kind)}
-											compact
-										/>
-										<Text role="label" tone="secondary">
-											{sentenceCase(record.claimKey)}
-										</Text>
-										<EvidenceTrustBadge
-											reference={
-												record.reference ?? {
-													kind: "unsupported",
-													status: "unavailable",
-												}
-											}
-										/>
-									</div>
-									<Badge
-										variant={evidenceDispositionVariant(record.disposition)}
-									>
-										{sentenceCase(record.disposition)}
-									</Badge>
-								</div>
-								{record.reference ? (
-									<EvidencePreview
-										workItemId={workItemId}
-										evidenceId={record.id}
-									/>
-								) : null}
-							</li>
-						))
-					) : undefined}
-				</SectionCollection>
-			</PageGrid>
-			<SectionCollection
-				title="History"
-				description="Discussion remains in comments; lifecycle state is recorded here."
-				empty="No lifecycle events recorded."
-			>
-				{events.length
-					? events.map((event) => (
-							<li className="min-w-0" key={event.id}>
-								<WorkActorAvatar
-									actor={workActorReference(event.actorType, event.actorId)}
-									name={eventActorName(event.actorType, event.actorId)}
+							<Text weight="medium">
+								{sentenceCase(event.eventType.replaceAll(".", "_"))}
+							</Text>
+							<WorkProposalVerdictEventDetails payload={event.payload} />
+							{filingUndoItem && move && event.id === undoEventId ? (
+								<WorkItemFilingUndo
+									item={filingUndoItem}
+									restoreProjectId={move.from}
 								/>
-								<Text weight="medium">
-									{sentenceCase(event.eventType.replaceAll(".", "_"))}
+							) : null}
+							{event.payload &&
+							isRecord(event.payload.priority) &&
+							typeof event.payload.priority.to === "string" ? (
+								<Text>
+									Priority: {String(event.payload.priority.from ?? "unset")} →{" "}
+									{event.payload.priority.to}
 								</Text>
-								<WorkProposalVerdictEventDetails payload={event.payload} />
-								{filingUndoItem && move && event.id === undoEventId ? (
-									<WorkItemFilingUndo
-										item={filingUndoItem}
-										restoreProjectId={move.from}
-									/>
-								) : null}
-								{event.payload &&
-								isRecord(event.payload.priority) &&
-								typeof event.payload.priority.to === "string" ? (
-									<Text>
-										Priority: {String(event.payload.priority.from ?? "unset")} →{" "}
-										{event.payload.priority.to}
-									</Text>
-								) : null}
-								<Text role="label" tone="secondary">
-									{eventActorName(event.actorType, event.actorId)} ·{" "}
-									<time
-										dateTime={event.occurredAt}
-										title={absoluteTime(event.occurredAt)}
-									>
-										{absoluteTime(event.occurredAt)}
-									</time>
-								</Text>
-							</li>
-						))
-					: undefined}
-			</SectionCollection>
-		</>
+							) : null}
+							<Text role="label" tone="secondary">
+								{eventActorName(event.actorType, event.actorId)} ·{" "}
+								<time
+									dateTime={event.occurredAt}
+									title={absoluteTime(event.occurredAt)}
+								>
+									{absoluteTime(event.occurredAt)}
+								</time>
+							</Text>
+						</li>
+					))
+				: undefined}
+		</SectionCollection>
 	);
 }
 
@@ -653,7 +670,10 @@ export function WorkItemStatusSummary({
 	checkLine,
 	attemptState,
 	latestRunOutcome,
+	showStatus = true,
 }: {
+	/** False where the page header already shows the status badge. */
+	showStatus?: boolean;
 	/** Runtime state of the newest Attempt, when one is known. */
 	attemptState?: string | null;
 	/** How the newest run ended, when it has. */
@@ -701,12 +721,14 @@ export function WorkItemStatusSummary({
 			aria-label="Work item status"
 			className="grid gap-3 p-4"
 		>
-			<Text as="p" className="flex flex-wrap items-center gap-2">
-				{OS_COPY.work.status}{" "}
-				<Badge variant={dispositionVariant(disposition)}>
-					{OS_COPY.work.dispositions[disposition]}
-				</Badge>
-			</Text>
+			{showStatus ? (
+				<Text as="p" className="flex flex-wrap items-center gap-2">
+					{OS_COPY.work.status}{" "}
+					<Badge variant={dispositionVariant(disposition)}>
+						{OS_COPY.work.dispositions[disposition]}
+					</Badge>
+				</Text>
+			) : null}
 			{checkLine}
 			{disposition === "proposed" ? (
 				<div className="flex flex-wrap items-center gap-3">
@@ -888,11 +910,7 @@ export function WorkItemAcceptance({ item }: { item: WorkItem }) {
 	if (role !== "owner" && role !== "admin") return null;
 	return (
 		<div className="grid gap-1">
-			<Button
-				size="sm"
-				disabled={accept.isPending}
-				onClick={() => accept.mutate()}
-			>
+			<Button disabled={accept.isPending} onClick={() => accept.mutate()}>
 				{accept.isPending ? OS_COPY.work.accepting : OS_COPY.work.accept}
 			</Button>
 			{accept.isError ? (
@@ -1073,8 +1091,6 @@ function WorkItemCompletion({
 	return (
 		<div className="flex flex-wrap gap-2">
 			<Button
-				size="sm"
-				variant="outline"
 				disabled={complete.isPending}
 				onClick={() => {
 					complete.reset();
@@ -1656,14 +1672,136 @@ function evidenceDispositionVariant(disposition: string) {
 	return "warning" as const;
 }
 
+/** Key facts beside every tab: what a person checks before acting. */
+function WorkItemFacts({
+	item,
+	detail,
+	principalNames,
+	nextStep,
+	latestAttemptId,
+}: {
+	item: WorkItem;
+	detail: GetWorkItemResult;
+	principalNames: PrincipalNames;
+	nextStep: string;
+	latestAttemptId?: string;
+}) {
+	const parent = useQuery({
+		...workItemDetailQueryOptions(item.parentWorkItemId ?? ""),
+		enabled: Boolean(item.parentWorkItemId),
+	}).data?.workItem;
+	const doneWhen = item.acceptanceContract?.doneLooksLike;
+	const dueOn = item.deadline || item.dueDate;
+	const reminders = workReminders(item.metadata, item.description ?? "");
+	const executor = item.executorId
+		? workPrincipalTooltip(
+				item.executorType ?? "",
+				item.executorId,
+				principalNames,
+			)
+		: OS_COPY.work.unassigned;
+	return (
+		<DetailFacts>
+			<DetailFact label="Done when">
+				{doneWhen ? (
+					<span className="line-clamp-6" title={doneWhen}>
+						{doneWhen}
+					</span>
+				) : (
+					<Text as="span" tone="secondary">
+						Not described yet
+					</Text>
+				)}
+			</DetailFact>
+			<DetailFact label={OS_COPY.work.owner}>
+				{workOwnerName(
+					item.accountableOwnerType,
+					item.accountableOwnerId,
+					principalNames,
+				)}
+				<WorkItemOwnerEditor key={`${item.id}:${item.version}`} item={item} />
+			</DetailFact>
+			<DetailFact label="Executor">{executor}</DetailFact>
+			<DetailFact label={OS_COPY.work.project}>
+				{detail.project ? (
+					<Link href={`/work/projects/${detail.project.id}`}>
+						{detail.project.name}
+					</Link>
+				) : (
+					OS_COPY.work.noProject
+				)}
+			</DetailFact>
+			<DetailFact label="Parent">
+				{item.parentWorkItemId ? (
+					<Link href={`/work/items/${item.parentWorkItemId}`}>
+						{parent ? plainWorkText(parent.title) : "Parent item"}
+					</Link>
+				) : (
+					<Text as="span" tone="secondary">
+						No parent item
+					</Text>
+				)}
+			</DetailFact>
+			{detail.epics?.length ? (
+				<DetailFact label="Work groups">
+					<span className="flex flex-wrap gap-x-3 gap-y-1">
+						{detail.epics.map((epic) => (
+							<Link key={epic.id} href={`/work/cases/${epic.id}`}>
+								{epic.title}
+							</Link>
+						))}
+					</span>
+				</DetailFact>
+			) : null}
+			<DetailFact label={OS_COPY.work.due}>
+				{dueOn ? (
+					<time dateTime={dueOn}>
+						{workDate(dueOn)} · {workDue(dueOn)}
+					</time>
+				) : (
+					OS_COPY.work.noDue
+				)}
+			</DetailFact>
+			<DetailFact label={OS_COPY.work.nextStep}>
+				<span className="line-clamp-4">{plainWorkText(nextStep)}</span>
+			</DetailFact>
+			{reminders.length ? (
+				<DetailFact label={OS_COPY.work.reminders}>
+					{reminders.join(" · ")}
+				</DetailFact>
+			) : null}
+			<DetailFact label="Work item ID">
+				<CopyableId value={item.id} label="Work item ID" />
+			</DetailFact>
+			{latestAttemptId ? (
+				<DetailFact label="Latest Attempt ID">
+					<CopyableId value={latestAttemptId} label="Attempt ID" />
+				</DetailFact>
+			) : null}
+		</DetailFacts>
+	);
+}
+
+/** Copies the Work item's link or ID from its '⋯' menu. */
+function useCopyWithToast() {
+	return async (value: string, done: string) => {
+		if (await copyText(value)) toast.success(done);
+		else toast.warning("Copy it by hand; the clipboard is blocked");
+	};
+}
+
 export function WorkItemPage({
 	itemId,
 	focusAttemptId,
 	focusFilePath,
+	tab: requestedTab,
+	onTabChange,
 }: {
 	itemId: string;
 	focusAttemptId?: string;
 	focusFilePath?: string;
+	tab?: WorkItemTab;
+	onTabChange?: (tab: WorkItemTab) => void;
 }) {
 	useOsFormattingPreferences();
 	const visibilityRef = usePushConversation<HTMLElement>(`work-item:${itemId}`);
@@ -1678,7 +1816,9 @@ export function WorkItemPage({
 		workItemEvidenceQueryOptions(itemId, evidencePaging.cursor),
 	);
 	const events = useQuery(workItemEventsQueryOptions(itemId));
+	const children = useQuery(workItemChildrenQueryOptions(itemId));
 	const proposalVerdict = useQuery(workProposalVerdictQueryOptions(itemId));
+	const copy = useCopyWithToast();
 	const item = detail.data?.workItem;
 	const canComplete =
 		item?.disposition === "accepted" && detail.data?.canComplete === true;
@@ -1708,31 +1848,19 @@ export function WorkItemPage({
 		!awaitsApproval &&
 		(latestAttempt?.outcome === "landed_unverified" ||
 			(item ? workCompletionNeedsCheckNote(item) : false));
+	// A link to one run opens Runs; otherwise the page opens on Overview.
+	const tab: WorkItemTab =
+		requestedTab ?? (focusAttemptId ? "runs" : "overview");
 	useDocumentTitle(item ? `${item.title} · Work` : "Work item");
 	useWorkItemWebMcpTools(itemId);
 	// Ledger failures must not prevent the task itself from appearing.
-	if (detail.isError || (!detail.isPending && !item))
+	if (detail.isPending) return <WorkItemPending />;
+	if (detail.isError || !item)
 		return (
-			<WorkItemInspectorPage>
-				<DetailUnavailable resource="Work item" error={detail.error} />
-			</WorkItemInspectorPage>
-		);
-	if (detail.isPending)
-		return (
-			<WorkItemInspectorPage>
-				<WorkListSkeleton />
-			</WorkItemInspectorPage>
-		);
-	// Unreachable given the verdict above; kept so `item` narrows and so a future
-	// reorder of these guards cannot silently render the page without a record.
-	if (!item)
-		return (
-			<WorkItemInspectorPage>
-				<WorkReadFailure
-					fallback={PROJECTION_FAILURE_FALLBACK}
-					title="Work item unavailable"
-				/>
-			</WorkItemInspectorPage>
+			<DetailLayout
+				back={<WorkItemBack />}
+				error={<DetailUnavailable resource="Work item" error={detail.error} />}
+			/>
 		);
 	// With the checklist done, the next step is whatever the run panel says.
 	const newestAttempt = attempts.data?.data[0];
@@ -1741,374 +1869,354 @@ export function WorkItemPage({
 		: newestAttempt?.outcome === "landed_unverified"
 			? "Verify the accepted Work outcome"
 			: undefined;
-	const hasFocusedSettledRepoAttempt = Boolean(
-		focusAttemptId &&
-		attempts.data?.data.some(
-			(attempt) =>
-				attempt.id === focusAttemptId &&
-				Boolean(attempt.finishedAt) &&
-				Boolean(attempt.metadata?.repository),
-		),
-	);
-	return (
-		<WorkItemInspectorPage ref={visibilityRef}>
-			<WorkPageHeader
-				title={plainWorkText(item.title)}
-				description={OS_COPY.work.kinds[item.workKind]}
-				action={
-					<ClipboardText
-						size="sm"
-						text={OS_COPY.work.copyLink}
-						className="max-w-full"
-						textToCopy={`${window.location.origin}/work/items/${item.id}`}
-					/>
-				}
-			/>
-			<WorkItemStatusSummary
-				disposition={item.disposition}
-				accountableOwnerType={item.accountableOwnerType}
-				accountableOwnerId={item.accountableOwnerId}
-				principalNames={principalNames}
-				readiness={readiness.data}
-				requirements={item}
-				needsExecutor={
-					item.workKind === "coding" &&
-					!item.executorId &&
-					item.dispatchState !== "held"
-				}
-				readyForRunner={
-					item.executorType === "external_agent" &&
-					item.dispatchState === "ready"
-				}
-				acceptAction={<WorkItemAcceptance item={item} />}
-				laneRetryAction={
-					readiness.data?.laneRetry ? (
-						<WorkItemLaneRetry
-							key={readiness.data.laneRetry.attemptId}
-							itemId={item.id}
-							retry={readiness.data.laneRetry}
-						/>
-					) : null
-				}
-				approvalAction={<WorkItemApprovalRequest itemId={item.id} />}
-				checkLine={<WorkItemCheckLine item={item} />}
-				completeAction={
-					canComplete && !hasActiveAttempt && !agentsComplete ? (
-						<WorkItemCompletion
-							key={awaitsApproval ? `${item.id}:${item.version}` : item.id}
-							itemId={item.id}
-							requiresNote={workCompletionNeedsCheckNote(item)}
-							handInVersion={awaitsApproval ? item.version : undefined}
-						/>
-					) : null
-				}
-				escalatedReviewAction={
-					detail.data?.canDecideEscalatedReview ? (
-						<WorkItemEscalatedReviewDecision
-							key={`${item.id}:${item.version}`}
-							itemId={item.id}
-						/>
-					) : null
-				}
-				latestRunOutcome={attempts.data?.data[0]?.outcome ?? null}
-				attemptState={
-					attempts.data?.data.find(
-						(a) =>
-							a.runtimeState === "running" || a.runtimeState === "retrying",
-					)?.runtimeState
-				}
-			/>
-			{proposalVerdict.data && (
-				<Card>
-					<CardHeader>
-						<CardTitle>Proposal decision</CardTitle>
-					</CardHeader>
-					<CardContent className="space-y-3">
-						<WorkProposalVerdictDetails
-							verdict={proposalVerdict.data.verdict}
-							status={proposalVerdict.data.status}
-							ownerReason={proposalVerdict.data.ownerReason}
-						/>
-						{/* The server applies the same rule the reversal API enforces. */}
-						{proposalVerdict.data.reversible && (
-							<ReverseWorkProposalVerdict
-								key={proposalVerdict.data.workItemVersion}
-								id={item.id}
-								version={proposalVerdict.data.workItemVersion}
-							/>
-						)}
-					</CardContent>
-				</Card>
-			)}
-			<WorkItemRunSection
-				key={item.id}
+	const nextStep =
+		workChecklist(item.description ?? "", detail.data?.comments).find(
+			(task) => !task.checked,
+		)?.text ??
+		runNextStep ??
+		OS_COPY.work.noNextStep;
+	const primaryAction =
+		item.disposition === "proposed" ? (
+			<WorkItemAcceptance item={item} />
+		) : canComplete && !hasActiveAttempt && !agentsComplete ? (
+			<WorkItemCompletion
+				key={awaitsApproval ? `${item.id}:${item.version}` : item.id}
 				itemId={item.id}
-				names={principalNames}
-				focusAttemptId={focusAttemptId}
-				focusFilePath={focusFilePath}
+				requiresNote={workCompletionNeedsCheckNote(item)}
+				handInVersion={awaitsApproval ? item.version : undefined}
 			/>
-			<WorkItemRoutingMode key={`mode:${item.id}`} itemId={item.id} />
-			<WorkExecutorChoice item={item} />
-			<WorkRoutingHistory key={`routing:${item.id}`} workItemId={item.id} />
-			<WorkItemSpecificationEditor
-				key={`${item.id}:${item.version}`}
-				item={item}
-			/>
-			<WorkItemRulesSection itemId={item.id} />
-			{detail.data?.canRequestCheck ? (
-				<WorkRequestCheck key={`check:${item.id}`} itemId={item.id} />
-			) : null}
-			{item.disposition === "completed" ? (
-				<WorkRecordedOutcome
-					attempt={latestAttempt}
-					pending={latestAttempts.isPending}
-					error={latestAttempts.error}
-					onRetry={() => latestAttempts.refetch({ cancelRefetch: false })}
-					retrying={latestAttempts.isFetching}
-				/>
-			) : null}
-			<WorkItemRelations item={item} />
-			<Card render={<section />} aria-label={OS_COPY.work.atAGlance}>
-				<CardHeader>
-					<CardTitle>{OS_COPY.work.atAGlance}</CardTitle>
-				</CardHeader>
-				<CardContent>
-					<dl className="m-0 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-						{[
-							[
-								OS_COPY.work.owner,
-								workOwnerName(
-									item.accountableOwnerType,
-									item.accountableOwnerId,
-									principalNames,
-								),
-							],
-							[
-								OS_COPY.work.due,
-								item.deadline || item.dueDate
-									? `${workDate((item.deadline || item.dueDate)!)} · ${workDue((item.deadline || item.dueDate)!)}`
-									: OS_COPY.work.noDue,
-							],
-							[
-								OS_COPY.work.nextStep,
-								workChecklist(
-									item.description ?? "",
-									detail.data?.comments,
-								).find((task) => !task.checked)?.text ??
-									runNextStep ??
-									OS_COPY.work.noNextStep,
-							],
-							[
-								OS_COPY.work.reminders,
-								workReminders(item.metadata, item.description ?? "").join(
-									" · ",
-								) || OS_COPY.work.noReminders,
-							],
-						].map(([label, value]) => (
-							<div key={label} className="min-w-0">
-								<Text as="dt" role="label" tone="secondary">
-									{label}
-								</Text>
-								<dd className="m-0">
-									<WorkItemDescription
-										item={item}
-										comments={[]}
-										content={value}
-										interactive={false}
-									/>
-									{label === OS_COPY.work.owner ? (
-										<WorkItemOwnerEditor
-											key={`${item.id}:${item.version}`}
-											item={item}
-										/>
-									) : null}
-								</dd>
-							</div>
-						))}
-						<div className="min-w-0">
-							<Text as="dt" role="label" tone="secondary">
-								{OS_COPY.work.project}
-							</Text>
-							<dd className="m-0">
-								{detail.data?.project ? (
-									<Link
-										variant="record"
-										className="tap-target-y"
-										href={`/work/projects/${detail.data.project.id}`}
-									>
-										{detail.data.project.name}
-									</Link>
-								) : (
-									OS_COPY.work.noProject
-								)}
-							</dd>
-						</div>
-						<div className="min-w-0">
-							<Text as="dt" role="label" tone="secondary">
-								Work groups
-							</Text>
-							<dd className="m-0 flex flex-wrap gap-x-3 gap-y-1">
-								{detail.data?.epics?.length
-									? detail.data.epics.map((epic) => (
-											<Link
-												key={epic.id}
-												variant="record"
-												href={`/work/cases/${epic.id}`}
-											>
-												{epic.title}
-											</Link>
-										))
-									: "No work group"}
-							</dd>
-						</div>
-					</dl>
-				</CardContent>
-			</Card>
-			{item.description ? (
-				<Card>
-					<CardHeader>
-						<CardTitle>{OS_COPY.work.description}</CardTitle>
-					</CardHeader>
-					<CardContent>
-						<WorkItemDescription
-							item={item}
-							comments={detail.data?.comments ?? []}
-						/>
-					</CardContent>
-				</Card>
-			) : null}
-			<Card>
-				<CardHeader>
-					<CardTitle>Sources</CardTitle>
-				</CardHeader>
-				<CardContent>
-					<WorkItemSources itemId={item.id} />
-				</CardContent>
-			</Card>
-			<PageSection aria-label={OS_COPY.work.activity}>
-				<SectionHeader>
-					<SectionHeading>
-						<SectionTitle>{OS_COPY.work.activity}</SectionTitle>
-						<SectionDescription>
-							{OS_COPY.work.activityDescription}
-						</SectionDescription>
-					</SectionHeading>
-				</SectionHeader>
-				<WorkItemCommentComposer key={item.id} itemId={item.id} />
-				{detail.data?.comments.length ? (
-					<Collection
-						aria-label={OS_COPY.work.activity}
-						className="[&>li]:px-4 [&>li]:py-3"
+		) : null;
+	const updated = item.updatedAt ?? item.createdAt;
+	const counts: Partial<Record<WorkItemTab, number>> = {
+		runs: attempts.data?.data.length,
+		evidence: evidence.data?.data.length,
+		activity: detail.data?.comments.length,
+		children: children.data?.data.length,
+	};
+	const tabLabel = (value: WorkItemTab) => {
+		const count = counts[value];
+		// A page of the ledger shows "+" when more pages follow.
+		const more =
+			(value === "runs" && attempts.data?.nextCursor) ||
+			(value === "evidence" && evidence.data?.nextCursor);
+		return count
+			? `${WORK_ITEM_TAB_LABELS[value]} ${count}${more ? "+" : ""}`
+			: WORK_ITEM_TAB_LABELS[value];
+	};
+	return (
+		<DetailLayout
+			ref={visibilityRef}
+			back={<WorkItemBack />}
+			title={plainWorkText(item.title)}
+			description={OS_COPY.work.kinds[item.workKind]}
+			status={
+				<Badge variant={dispositionVariant(item.disposition)}>
+					{OS_COPY.work.dispositions[item.disposition]}
+				</Badge>
+			}
+			meta={
+				<>
+					<li>{sentenceCase(item.priority)} priority</li>
+					<li>
+						Updated{" "}
+						<time dateTime={updated} title={absoluteTime(updated)}>
+							{relativeTime(updated)}
+						</time>
+					</li>
+				</>
+			}
+			actions={primaryAction}
+			menuLabel="More Work item actions"
+			menu={
+				<>
+					<DropdownMenuItem
+						onClick={() =>
+							void copy(
+								`${window.location.origin}/work/items/${item.id}`,
+								"Link copied",
+							)
+						}
 					>
-						{detail.data.comments
-							.slice(-20)
-							.reverse()
-							.map((comment) => (
-								<li className="min-w-0" key={comment.id}>
-									<WorkActorAvatar
-										actor={workActorReference(
-											comment.authorType,
-											comment.authorId,
-											comment.metadata,
-										)}
-										name={
-											principalNames.get(
-												`${comment.authorType}:${comment.authorId}`,
-											) ?? "Team member"
-										}
+						{OS_COPY.work.copyLink}
+					</DropdownMenuItem>
+					<DropdownMenuItem
+						onClick={() => void copy(item.id, "Work item ID copied")}
+					>
+						Copy Work item ID
+					</DropdownMenuItem>
+				</>
+			}
+			tabs={
+				<KumoTabs
+					aria-label="Work item sections"
+					variant="underline"
+					value={tab}
+					onValueChange={(value) => onTabChange?.(value as WorkItemTab)}
+					tabs={WORK_ITEM_TABS.map((value) => ({
+						value,
+						label: tabLabel(value),
+					}))}
+				/>
+			}
+			summary={
+				detail.data ? (
+					<WorkItemFacts
+						item={item}
+						detail={detail.data}
+						principalNames={principalNames}
+						nextStep={nextStep}
+						latestAttemptId={newestAttempt?.id}
+					/>
+				) : null
+			}
+			summaryLabel="Work item summary"
+		>
+			{tab === "overview" ? (
+				<>
+					<WorkItemStatusSummary
+						showStatus={false}
+						disposition={item.disposition}
+						accountableOwnerType={item.accountableOwnerType}
+						accountableOwnerId={item.accountableOwnerId}
+						principalNames={principalNames}
+						readiness={readiness.data}
+						requirements={item}
+						needsExecutor={
+							item.workKind === "coding" &&
+							!item.executorId &&
+							item.dispatchState !== "held"
+						}
+						readyForRunner={
+							item.executorType === "external_agent" &&
+							item.dispatchState === "ready"
+						}
+						laneRetryAction={
+							readiness.data?.laneRetry ? (
+								<WorkItemLaneRetry
+									key={readiness.data.laneRetry.attemptId}
+									itemId={item.id}
+									retry={readiness.data.laneRetry}
+								/>
+							) : null
+						}
+						approvalAction={<WorkItemApprovalRequest itemId={item.id} />}
+						checkLine={<WorkItemCheckLine item={item} />}
+						escalatedReviewAction={
+							detail.data?.canDecideEscalatedReview ? (
+								<WorkItemEscalatedReviewDecision
+									key={`${item.id}:${item.version}`}
+									itemId={item.id}
+								/>
+							) : null
+						}
+						latestRunOutcome={newestAttempt?.outcome ?? null}
+						attemptState={
+							attempts.data?.data.find(
+								(a) =>
+									a.runtimeState === "running" || a.runtimeState === "retrying",
+							)?.runtimeState
+						}
+					/>
+					{proposalVerdict.data && (
+						<PageSection aria-label="Proposal decision">
+							<SectionHeader>
+								<SectionHeading>
+									<SectionTitle>Proposal decision</SectionTitle>
+								</SectionHeading>
+							</SectionHeader>
+							<div className="grid gap-3">
+								<WorkProposalVerdictDetails
+									verdict={proposalVerdict.data.verdict}
+									status={proposalVerdict.data.status}
+									ownerReason={proposalVerdict.data.ownerReason}
+								/>
+								{/* The server applies the same rule the reversal API enforces. */}
+								{proposalVerdict.data.reversible && (
+									<ReverseWorkProposalVerdict
+										key={proposalVerdict.data.workItemVersion}
+										id={item.id}
+										version={proposalVerdict.data.workItemVersion}
 									/>
-									<Text role="label" tone="secondary">
-										{principalNames.get(
-											`${comment.authorType}:${comment.authorId}`,
-										) ?? "Team member"}{" "}
-										·{" "}
-										<time
-											dateTime={comment.createdAt}
-											title={absoluteTime(comment.createdAt)}
-										>
-											{workDate(comment.createdAt, true)}
-										</time>
-									</Text>
-									<WorkItemCommentBody
-										itemId={item.id}
-										commentId={comment.id}
-										body={comment.body}
-										editedAt={commentEditedAt(comment.metadata)}
-										own={
-											detail.data?.ownCommentIds?.includes(comment.id) ?? false
-										}
-									>
-										<WorkItemDescription
-											item={item}
-											comments={[]}
-											content={comment.body}
-											interactive={false}
-										/>
-									</WorkItemCommentBody>
-								</li>
-							))}
-					</Collection>
-				) : (
-					<Text tone="secondary">{OS_COPY.work.emptyActivity}</Text>
-				)}
-			</PageSection>
-			<Collapsible
-				key={hasFocusedSettledRepoAttempt ? "repo-open" : "repo-closed"}
-				defaultOpen={hasFocusedSettledRepoAttempt}
-			>
-				<CollapsibleDefaultTrigger>
-					{OS_COPY.work.technicalDetails}
-				</CollapsibleDefaultTrigger>
-				<CollapsibleDefaultContent>
-					<div className="grid gap-4 pt-4">
-						<ClipboardText size="sm" text="Work item ID" textToCopy={item.id} />
-						<WorkItemReadOnlyLedgers
-							principalNames={principalNames}
-							workItemId={item.id}
-							focusAttemptId={focusAttemptId}
-							focusFilePath={focusFilePath}
-							repositoryWorkspaceId={
-								z.uuid().safeParse(item.provenance?.workspaceId).data
-							}
-							acceptanceContract={item.acceptanceContract}
-							attempts={attempts.data?.data ?? []}
-							attemptsError={attempts.error}
-							attemptsRetry={() => attempts.refetch({ cancelRefetch: false })}
-							attemptsRetrying={attempts.isFetching}
-							attemptControls={
-								<PageControls
-									hasPrevious={attemptPaging.hasPrevious}
-									hasNext={Boolean(attempts.data?.nextCursor)}
-									onPrevious={attemptPaging.reset}
-									onBack={attemptPaging.previous}
-									onNext={() => {
-										if (attempts.data?.nextCursor)
-											attemptPaging.next(attempts.data.nextCursor);
-									}}
-								/>
-							}
-							evidence={evidence.data?.data ?? []}
-							evidenceError={evidence.error}
-							evidenceRetry={() => evidence.refetch({ cancelRefetch: false })}
-							evidenceRetrying={evidence.isFetching}
-							evidenceControls={
-								<PageControls
-									hasPrevious={evidencePaging.hasPrevious}
-									hasNext={Boolean(evidence.data?.nextCursor)}
-									onPrevious={evidencePaging.reset}
-									onBack={evidencePaging.previous}
-									onNext={() => {
-										if (evidence.data?.nextCursor)
-											evidencePaging.next(evidence.data.nextCursor);
-									}}
-								/>
-							}
-							events={events.data?.events ?? []}
-							filingUndoItem={canUndoFiling ? { ...item } : undefined}
+								)}
+							</div>
+						</PageSection>
+					)}
+					{item.disposition === "completed" ? (
+						<WorkRecordedOutcome
+							attempt={latestAttempt}
+							pending={latestAttempts.isPending}
+							error={latestAttempts.error}
+							onRetry={() => latestAttempts.refetch({ cancelRefetch: false })}
+							retrying={latestAttempts.isFetching}
 						/>
-					</div>
-				</CollapsibleDefaultContent>
-			</Collapsible>
-		</WorkItemInspectorPage>
+					) : null}
+					{item.description ? (
+						<PageSection aria-label={OS_COPY.work.description}>
+							<SectionHeader>
+								<SectionHeading>
+									<SectionTitle>{OS_COPY.work.description}</SectionTitle>
+								</SectionHeading>
+							</SectionHeader>
+							<WorkItemDescription
+								item={item}
+								comments={detail.data?.comments ?? []}
+							/>
+						</PageSection>
+					) : null}
+					<WorkExecutorChoice item={item} />
+					<WorkItemSpecificationEditor
+						key={`${item.id}:${item.version}`}
+						item={item}
+					/>
+					<WorkItemRulesSection itemId={item.id} />
+					{detail.data?.canRequestCheck ? (
+						<WorkRequestCheck key={`check:${item.id}`} itemId={item.id} />
+					) : null}
+					<PageSection aria-label="Sources">
+						<SectionHeader>
+							<SectionHeading>
+								<SectionTitle>Sources</SectionTitle>
+							</SectionHeading>
+						</SectionHeader>
+						<WorkItemSources itemId={item.id} />
+					</PageSection>
+				</>
+			) : tab === "runs" ? (
+				<>
+					<WorkItemRunSection
+						key={item.id}
+						itemId={item.id}
+						names={principalNames}
+						focusAttemptId={focusAttemptId}
+						focusFilePath={focusFilePath}
+					/>
+					<WorkItemRoutingMode key={`mode:${item.id}`} itemId={item.id} />
+					<WorkRunsLedger
+						workItemId={item.id}
+						attempts={attempts.data?.data ?? []}
+						error={attempts.error}
+						onRetry={() => attempts.refetch({ cancelRefetch: false })}
+						retrying={attempts.isFetching}
+						controls={
+							<PageControls
+								hasPrevious={attemptPaging.hasPrevious}
+								hasNext={Boolean(attempts.data?.nextCursor)}
+								onPrevious={attemptPaging.reset}
+								onBack={attemptPaging.previous}
+								onNext={() => {
+									if (attempts.data?.nextCursor)
+										attemptPaging.next(attempts.data.nextCursor);
+								}}
+							/>
+						}
+						principalNames={principalNames}
+						repositoryWorkspaceId={
+							z.uuid().safeParse(item.provenance?.workspaceId).data
+						}
+						focusAttemptId={focusAttemptId}
+						focusFilePath={focusFilePath}
+					/>
+					<WorkRoutingHistory key={`routing:${item.id}`} workItemId={item.id} />
+				</>
+			) : tab === "activity" ? (
+				<>
+					<PageSection aria-label={OS_COPY.work.activity}>
+						<SectionHeader>
+							<SectionHeading>
+								<SectionTitle>{OS_COPY.work.activity}</SectionTitle>
+								<SectionDescription>
+									{OS_COPY.work.activityDescription}
+								</SectionDescription>
+							</SectionHeading>
+						</SectionHeader>
+						<WorkItemCommentComposer key={item.id} itemId={item.id} />
+						{detail.data?.comments.length ? (
+							<Collection
+								aria-label={OS_COPY.work.activity}
+								className="[&>li]:px-4 [&>li]:py-3"
+							>
+								{detail.data.comments
+									.slice(-20)
+									.reverse()
+									.map((comment) => (
+										<li className="min-w-0" key={comment.id}>
+											<WorkActorAvatar
+												actor={workActorReference(
+													comment.authorType,
+													comment.authorId,
+													comment.metadata,
+												)}
+												name={
+													principalNames.get(
+														`${comment.authorType}:${comment.authorId}`,
+													) ?? "Team member"
+												}
+											/>
+											<Text role="label" tone="secondary">
+												{principalNames.get(
+													`${comment.authorType}:${comment.authorId}`,
+												) ?? "Team member"}{" "}
+												·{" "}
+												<time
+													dateTime={comment.createdAt}
+													title={absoluteTime(comment.createdAt)}
+												>
+													{workDate(comment.createdAt, true)}
+												</time>
+											</Text>
+											<WorkItemCommentBody
+												itemId={item.id}
+												commentId={comment.id}
+												body={comment.body}
+												editedAt={commentEditedAt(comment.metadata)}
+												own={
+													detail.data?.ownCommentIds?.includes(comment.id) ??
+													false
+												}
+											>
+												<WorkItemDescription
+													item={item}
+													comments={[]}
+													content={comment.body}
+													interactive={false}
+												/>
+											</WorkItemCommentBody>
+										</li>
+									))}
+							</Collection>
+						) : (
+							<Text tone="secondary">{OS_COPY.work.emptyActivity}</Text>
+						)}
+					</PageSection>
+					<WorkHistory
+						events={events.data?.events ?? []}
+						filingUndoItem={canUndoFiling ? { ...item } : undefined}
+						principalNames={principalNames}
+					/>
+				</>
+			) : tab === "evidence" ? (
+				<WorkEvidenceLedger
+					workItemId={item.id}
+					evidence={evidence.data?.data ?? []}
+					error={evidence.error}
+					onRetry={() => evidence.refetch({ cancelRefetch: false })}
+					retrying={evidence.isFetching}
+					controls={
+						<PageControls
+							hasPrevious={evidencePaging.hasPrevious}
+							hasNext={Boolean(evidence.data?.nextCursor)}
+							onPrevious={evidencePaging.reset}
+							onBack={evidencePaging.previous}
+							onNext={() => {
+								if (evidence.data?.nextCursor)
+									evidencePaging.next(evidence.data.nextCursor);
+							}}
+						/>
+					}
+				/>
+			) : (
+				<WorkItemRelations item={item} />
+			)}
+		</DetailLayout>
 	);
 }

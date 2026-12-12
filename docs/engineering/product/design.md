@@ -61,11 +61,11 @@ Choose one before composing a route; width comes from the `Page` lanes in
 
 | Archetype                 | Use for                                  | Lane          | Required behavior                                                 |
 | ------------------------- | ---------------------------------------- | ------------- | ----------------------------------------------------------------- |
-| Operational table         | Queues, runs, outputs, connections       | `xl` / `full` | One bounded toolbar; rows without card chrome; detail keeps list  |
+| Operational table         | Work, queues, runs, outputs, connections | `xl` / `full` | One bounded toolbar; rows without card chrome; detail keeps list  |
 | Master-detail inspector   | Work Items, runs, approvals, apps, tedis | `lg` / `xl`   | Summary stays visible while the inspector discloses progressively |
 | System canvas             | Workspace, topology, live collaboration  | `bleed`       | Canvas earns edge-to-edge space; overlays are explicit layers     |
 | Conversation and artifact | Chat, documents, sheets, slides          | `bleed`       | Peer panes, not nested cards; approvals keep a visible boundary   |
-| Operational overview      | Work queue and domain landing pages      | `lg`          | Ready work leads; metrics only when they change a decision        |
+| Operational overview      | Domain landing pages                     | `lg`          | Ready work leads; metrics only when they change a decision        |
 | Settings / forms          | Settings, focused detail                 | `md`          | Single lane, named sections, sticky rail with one `aria-current`  |
 
 `Page` owns the gutters (16px phone, 24px from `sm`, 40px desktop); routes never
@@ -86,7 +86,8 @@ uses its own navigation rail inside the same shell.
 Pages use one of three layouts from
 `apps/os/src/components/kumo/page-shell.tsx`; list rows use `DataTable` from
 `apps/os/src/components/kumo/data-table.tsx`. Team (`/team`) and a tedi's page
-(`/team/<id>`) are the reference pages.
+(`/team/<id>`) are the reference pages; Work (`/work`) and a Work item
+(`/work/items/<id>`) follow the same layouts.
 
 - **`PageShell`** — a top-level page: title, one-line description, the
   primary action on the right, then tabs, then the body.
@@ -100,7 +101,10 @@ Pages use one of three layouts from
   the list has an action for several rows. Use stable row IDs and place the
   selection control outside the phone row's link. The bulk bar appears when
   rows are selected and acts on the selected rows on the current page. Team
-  clears its selection when the page or filters change.
+  clears its selection when the page or filters change. When a list has a
+  few fixed views (Work: Needs you, In progress, Planned, Done), a
+  `SegmentedControl` leads the toolbar instead of page tabs, and the view stays
+  in the URL.
 - **`DetailLayout`** (master-detail) — `PageBack`, then the heading with
   avatar, status badge and short facts, the primary action and a '⋯' menu
   (`menu`), then tabs with Overview first. Key facts sit in a summary panel

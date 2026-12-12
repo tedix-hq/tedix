@@ -206,6 +206,26 @@ export const WorkItemListRowSchema = WorkItemSchema.extend({
 	blockers: z.array(WorkItemSchema.pick({ id: true, title: true })).optional(),
 	firstAttemptStartedAt: z.string().nullable().optional(),
 	reviewExecutorId: z.string().nullable().optional(),
+	runCost: z
+		.object({
+			usd: z
+				.number()
+				.nonnegative()
+				.nullable()
+				.describe(
+					"The runners' estimates added up. Null when no finished run reported one.",
+				),
+			runs: z.number().int().nonnegative(),
+			unreported: z
+				.number()
+				.int()
+				.nonnegative()
+				.describe("Finished runs that reported no cost; the total is a floor."),
+		})
+		.optional()
+		.describe(
+			"What this Work Item's finished runs cost together. Present when includeCost is set; runs still in progress are not counted.",
+		),
 	latestAttempt: WorkAttemptSummarySchema.nullable().describe(
 		"Latest canonical Attempt summary. Null means no Attempt. A succeeded Attempt is not Work completion.",
 	),
@@ -380,6 +400,12 @@ export const workItemsContract = oc
 								"Add each accepted row's readiness (the `work readiness` result and its one-line reason) and, on the first page, readinessCounts over the accepted Work these filters select.",
 							),
 						includeDelivery: z.boolean().optional(),
+						includeCost: z
+							.boolean()
+							.optional()
+							.describe(
+								"Add runCost to each row: what its finished runs cost together.",
+							),
 						includeCommitProof: z.boolean().optional(),
 						sortBy: z.literal("completion").optional(),
 						includeRelationships: z
