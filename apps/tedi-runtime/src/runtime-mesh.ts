@@ -2,7 +2,7 @@ import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { readRuntimeReplicaFirst } from "./runtime-core-store";
 import { CALLER_TRUST_HEADER } from "@tedix/mcp-shared/auth/caller-trust";
 import { resolveTediRuntimeIdentity } from "@tedix/db/queries/tedi-runtime-bootstrap";
-import { identityValue } from "./runtime-facet-turns";
+import { identityValue } from "./facet-turn-context";
 
 /**
  * Cross-tedi mesh loop guard. A peer message lands a real turn on the receiver,

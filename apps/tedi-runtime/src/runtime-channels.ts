@@ -38,7 +38,7 @@ import {
 } from "./ledger-mirror";
 import { createPageToolSet, PAGE_TOOLS_SYSTEM_NOTE } from "./page-tool-broker";
 import { cacheOrderedSystemPrompt } from "./prompt-cache";
-import { CODE_MODE_BATCHING_NOTE } from "./runtime-facet-turns";
+import { CODE_MODE_BATCHING_NOTE } from "./facet-turn-context";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import { WORKSPACE_TOOLS_NOTE } from "./runtime-tool-guidance";
 import { parseLastEventId } from "./sse-resume";

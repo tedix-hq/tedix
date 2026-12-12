@@ -73,7 +73,7 @@ import {
 	runRepoClone,
 	runRepoLoad,
 } from "./repo-load";
-import { identityValue } from "./runtime-facet-turns";
+import { identityValue } from "./facet-turn-context";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import { type WorkstationTurnContext } from "./workstation-turn-context";
 import type { ActiveTurnBinding } from "./runtime-state";

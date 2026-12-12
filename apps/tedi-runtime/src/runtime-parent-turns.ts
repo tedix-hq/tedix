@@ -89,7 +89,7 @@ import {
 	RuntimeAdmissionDO,
 } from "./runtime-admission-do";
 import { LEDGER_OUTBOX_REDRIVE_SECONDS } from "./runtime-event-outbox";
-import { identityValue } from "./runtime-facet-turns";
+import { identityValue } from "./facet-turn-context";
 import {
 	logTediRuntimeDiagnostic,
 	logTediRuntimeFailure,

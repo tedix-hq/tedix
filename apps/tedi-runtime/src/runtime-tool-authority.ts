@@ -59,7 +59,7 @@ import {
 import { type RecoverableCodemodeRuntimeHandle } from "./durable-codemode-recovery";
 import { createDurableCodemodeTools } from "./durable-codemode-tools";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
-import { COLD_MCP_SYNC_TIMEOUT_MS, identityValue } from "./runtime-facet-turns";
+import { COLD_MCP_SYNC_TIMEOUT_MS, identityValue } from "./facet-turn-context";
 import {
 	logTediRuntimeFailure,
 	logTediRuntimeState,

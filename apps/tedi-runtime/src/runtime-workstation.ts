@@ -46,7 +46,7 @@ import {
 	readRepoSnapshotResult,
 	type RepoSnapshotInput,
 } from "./repo-commit-snapshot";
-import { identityValue, unknownRecord } from "./runtime-facet-turns";
+import { identityValue, unknownRecord } from "./facet-turn-context";
 import {
 	logTediRuntimeFailure,
 	logTediRuntimeState,
