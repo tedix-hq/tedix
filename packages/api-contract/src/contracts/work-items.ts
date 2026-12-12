@@ -677,6 +677,12 @@ export const workItemsContract = oc
 									.int()
 									.min(0)
 									.describe("Linked Work Items with completed disposition."),
+								cancelledItemCount: z
+									.number()
+									.int()
+									.min(0)
+									.optional()
+									.describe("Linked Work Items with cancelled disposition."),
 								totalItemCount: z
 									.number()
 									.int()

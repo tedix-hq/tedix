@@ -192,3 +192,98 @@ it("counts reasons across all stuck Work and filters before limiting the list", 
 		vi.unstubAllGlobals();
 	}
 });
+
+it("reports cancelled Work separately and uses eligible Work for the meter and pace", async () => {
+	const projectId = "9fc2e42c-d0f8-49ba-81ea-defb661464b2";
+	const now = Date.now();
+	const day = 86_400_000;
+	const openedAt = new Date(now - 72 * day).toISOString();
+	const client = new QueryClient({
+		defaultOptions: {
+			queries: {
+				staleTime: Infinity,
+				initialData: { data: [], items: [], projects: [] },
+			},
+		},
+	});
+	client.setQueryData(
+		osQuery.workItems.list.queryOptions({
+			input: { projectId, openOnly: true, withoutWorkGroup: true, limit: 1 },
+		}).queryKey,
+		{ data: [], pagination: { total: 0, limit: 1, offset: 0, hasMore: false } },
+	);
+	const listKey = osQuery.workItems.listCases.queryOptions({
+		input: {
+			projectId,
+			stages: ["investigating", "planning", "executing", "monitoring"],
+			limit: 50,
+		},
+	}).queryKey;
+	client.setQueryData(listKey, {
+		data: [
+			{
+				id: "1afef8b8-b921-4af7-90b2-a0db1722e847",
+				orgId: "4b2fcd0f-c968-4db8-a5ca-604dcbf04676",
+				projectId,
+				objectiveId: null,
+				kind: "delivery",
+				title: "Example group",
+				description: null,
+				stage: "executing",
+				accountableOwnerType: "system",
+				accountableOwnerId: "example",
+				openedAt,
+				targetResolutionAt: new Date(now + 28 * day).toISOString(),
+				proofRef: null,
+				closedAt: null,
+				createdAt: openedAt,
+				updatedAt: null,
+				version: 1,
+				openItemCount: 1,
+				finishedItemCount: 1,
+				cancelledItemCount: 1,
+				totalItemCount: 2,
+			},
+		],
+		nextCursor: null,
+	});
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const router = createRouter({
+		history: createMemoryHistory(),
+		routeTree: createRootRoute({
+			component: () => (
+				<WorkDashboardApp
+					config={{
+						workView: "dashboard",
+						scope: { kind: "project", projectId },
+						stalledAfterHours: 12,
+					}}
+				/>
+			),
+		}),
+	});
+	await router.load();
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<RouterProvider router={router} />
+				</QueryClientProvider>,
+			),
+		);
+		const group = host.querySelector(
+			'section[aria-labelledby="dash-epics"] ul > li',
+		);
+		expect(group?.textContent).toContain("1 of 2 finished, 1 cancelled");
+		expect(group?.textContent).toContain("Behind");
+		expect(
+			group?.querySelector('[role="meter"]')?.getAttribute("aria-valuenow"),
+		).toBe("50");
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		vi.unstubAllGlobals();
+	}
+});

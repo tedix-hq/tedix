@@ -136,12 +136,16 @@ export const listCasesProcedure = caseReadOs.listCases.handler(
 		});
 		return {
 			data: result.data.map((row) => {
-				const { openItemCount = 0, finishedItemCount = 0 } =
-					counts.get(row.id) ?? {};
+				const {
+					openItemCount = 0,
+					finishedItemCount = 0,
+					cancelledItemCount = 0,
+				} = counts.get(row.id) ?? {};
 				return {
 					...caseOutput(row),
 					openItemCount,
 					finishedItemCount,
+					cancelledItemCount,
 					totalItemCount: openItemCount + finishedItemCount,
 				};
 			}),

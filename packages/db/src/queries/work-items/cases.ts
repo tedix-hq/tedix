@@ -360,11 +360,20 @@ export async function listWorkCases(
 	};
 }
 
-/** Progress counts for a page of epics, excluding cancelled Work Items. */
+/** Linked Work Item counts for a page of epics. */
 export async function countWorkCaseItems(
 	db: DbQueryClient,
 	p: { orgId: string; caseIds: string[] },
-): Promise<Map<string, { openItemCount: number; finishedItemCount: number }>> {
+): Promise<
+	Map<
+		string,
+		{
+			openItemCount: number;
+			finishedItemCount: number;
+			cancelledItemCount: number;
+		}
+	>
+> {
 	if (!p.caseIds.length) return new Map();
 	const workCaseItems = coreTable(db, d1WorkCaseItems);
 	const workItems = coreTable(db, d1WorkItems);
@@ -379,6 +388,10 @@ export async function countWorkCaseItems(
 				sql<number>`count(*) filter (where ${eq(workItems.disposition, "completed")})`
 					.mapWith(Number)
 					.as("finished_item_count"),
+			cancelledItemCount:
+				sql<number>`count(*) filter (where ${eq(workItems.disposition, "cancelled")})`
+					.mapWith(Number)
+					.as("cancelled_item_count"),
 		})
 		.from(workCaseItems)
 		.innerJoin(

@@ -425,6 +425,9 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					...row,
 					openItemCount,
 					finishedItemCount,
+					cancelledItemCount: dispositions.filter(
+						(disposition) => disposition === "cancelled",
+					).length,
 					totalItemCount: openItemCount + finishedItemCount,
 				};
 			}),

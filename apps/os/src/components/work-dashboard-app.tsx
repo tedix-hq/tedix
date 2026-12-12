@@ -352,7 +352,11 @@ export function WorkDashboardApp({
 	const shownEpics = showAllEpics ? epics : epics.slice(0, EPIC_LIMIT);
 	// Which Work group holds an agent's Work is only known from each group's
 	// items, so with a filter on every group is read, not just the first few.
-	const detailEpics = agentChoice ? epics.slice(0, 50) : shownEpics;
+	const detailEpics = agentChoice
+		? epics.slice(0, 50)
+		: scope.kind === "epic"
+			? shownEpics
+			: [];
 	const epicDetails = useQueries({
 		queries: detailEpics.map((epic) => ({
 			...osQuery.workItems.getCase.queryOptions({
@@ -467,16 +471,12 @@ export function WorkDashboardApp({
 	}
 
 	const epicRows = agentChoice
-		? detailEpics.flatMap((epic, index) => {
-				const items = epicDetails[index]?.data?.items.data ?? [];
-				return items.some((row) => agentOf.get(row.workItemId) === agentChoice)
-					? [{ epic, items }]
-					: [];
-			})
-		: shownEpics.map((epic, index) => ({
-				epic,
-				items: epicDetails[index]?.data?.items.data ?? [],
-			}));
+		? detailEpics.filter((_, index) =>
+				epicDetails[index]?.data?.items.data.some(
+					(row) => agentOf.get(row.workItemId) === agentChoice,
+				),
+			)
+		: shownEpics;
 	const epicTotal = agentChoice ? epicRows.length : epics.length;
 
 	const runningRows = latestPerItem(
@@ -757,17 +757,26 @@ export function WorkDashboardApp({
 					<Text tone="secondary">No open work groups here.</Text>
 				) : (
 					<ul className="grid gap-2">
-						{epicRows.map(({ epic, items: ids }) => {
-							const total = ids.length;
-							const open = ids.filter((row) =>
-								openItems.has(row.workItemId),
-							).length;
-							const done = total - open;
-							const percent = total ? Math.round((done / total) * 100) : 0;
+						{epicRows.map((epic) => {
+							const {
+								finishedItemCount: finished,
+								cancelledItemCount: cancelled,
+								totalItemCount: eligible,
+							} = epic;
+							const percent = eligible
+								? Math.round((finished / eligible) * 100)
+								: 0;
+							const caption =
+								cancelled === undefined
+									? "Progress unavailable"
+									: eligible + cancelled
+										? `${finished} of ${eligible} finished, ${cancelled} cancelled (${formatPercentPoints(percent)})`
+										: "No Work linked yet";
 							const target = epic.targetResolutionAt;
-							const pace = target
-								? paceLabel(epic.openedAt, target, percent, now)
-								: null;
+							const pace =
+								cancelled !== undefined && target
+									? paceLabel(epic.openedAt, target, percent, now)
+									: null;
 							return (
 								<Surface
 									key={epic.id}
@@ -784,15 +793,15 @@ export function WorkDashboardApp({
 										</Link>
 										{pace && <Badge variant={pace.variant}>{pace.label}</Badge>}
 									</div>
-									<Meter
-										label={`${epic.title} progress`}
-										hideLabel
-										value={percent}
-									/>
+									{cancelled !== undefined && (
+										<Meter
+											label={`${epic.title} progress`}
+											hideLabel
+											value={percent}
+										/>
+									)}
 									<Text role="caption" tone="secondary">
-										{total
-											? `${done} of ${total} closed (${formatPercentPoints(percent)})`
-											: "No Work linked yet"}
+										{caption}
 										{" · "}
 										{target
 											? `Target ${formatDateTime(new Date(target), { dateStyle: "medium" })}`
@@ -1214,7 +1223,7 @@ function ageLabel(iso: string, now: number) {
 	return `${Math.floor(hours / 24)} days`;
 }
 
-/** Compares closed share with elapsed share of the time to the target date. */
+/** Compares finished share with elapsed share of the time to the target date. */
 export function paceLabel(
 	openedAt: string,
 	target: string,

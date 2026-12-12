@@ -354,7 +354,12 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			const epicPage = { orgId: "orchard", caseIds: ["first", "second"] };
 			expect(await countWorkCaseItems(db, epicPage)).toEqual(
-				new Map([["first", { openItemCount: 1, finishedItemCount: 0 }]]),
+				new Map([
+					[
+						"first",
+						{ openItemCount: 1, finishedItemCount: 0, cancelledItemCount: 1 },
+					],
+				]),
 			);
 			// A case with open Work cannot close.
 			await expect(
@@ -368,7 +373,12 @@ for (const store of ["d1", "postgres"] as const)
 				.set({ disposition: "completed", completedAt: at, version: 2 })
 				.where(eq(items.id, "held"));
 			expect(await countWorkCaseItems(db, epicPage)).toEqual(
-				new Map([["first", { openItemCount: 0, finishedItemCount: 1 }]]),
+				new Map([
+					[
+						"first",
+						{ openItemCount: 0, finishedItemCount: 1, cancelledItemCount: 1 },
+					],
+				]),
 			);
 			expect(await listEpicWorkWaves(db, "orchard", "first")).toMatchObject([
 				{ id: "cancelled-epic-item", startedAt: null, endedAt: at },
