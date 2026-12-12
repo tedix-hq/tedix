@@ -8,11 +8,9 @@ import { Checkbox } from "@/components/kumo/checkbox";
 import { Text } from "@/components/kumo/text";
 import { formatUsd } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
-import {
-	describeProviderTest,
-	type ProviderSummary,
-	PROVIDER_EFFORT_LEVELS,
-} from "@/lib/runner-policy";
+import { describeProviderTest } from "@/lib/runner-policy-diff";
+import { PROVIDER_EFFORT_LEVELS } from "@/lib/runner-policy-provider-edits";
+import { type ProviderSummary } from "@/lib/runner-policy-providers-read";
 import {
 	MoreInfo,
 	hasOwnCredential,

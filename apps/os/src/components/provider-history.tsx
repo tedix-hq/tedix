@@ -37,7 +37,7 @@ import {
 	osQuery,
 } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
-import { diffRunnerProviders } from "@/lib/runner-policy";
+import { diffRunnerProviders } from "@/lib/runner-policy-diff";
 import { absoluteTime } from "@/lib/time";
 import { isRevisionConflict } from "@/lib/use-os-preferences";
 

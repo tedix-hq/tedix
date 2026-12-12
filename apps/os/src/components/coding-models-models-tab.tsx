@@ -34,10 +34,8 @@ import { Text } from "@/components/kumo/text";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { ListEmpty } from "@/components/list-state";
 import { formatUsd } from "@/lib/format";
-import {
-	type ProviderSummary,
-	type ModelLimitsAndPrices,
-} from "@/lib/runner-policy";
+import { type ModelLimitsAndPrices } from "@/lib/runner-policy-provider-edits";
+import { type ProviderSummary } from "@/lib/runner-policy-providers-read";
 import {
 	MoreInfo,
 	errorText,

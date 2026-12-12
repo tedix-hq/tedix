@@ -55,11 +55,9 @@ import { Text } from "@/components/kumo/text";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { formatUsd } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
-import {
-	PROVIDER_TEMPLATES,
-	type ProviderSummary,
-	type ModelLimitsAndPrices,
-} from "@/lib/runner-policy";
+import { PROVIDER_TEMPLATES } from "@/lib/runner-policy";
+import { type ModelLimitsAndPrices } from "@/lib/runner-policy-provider-edits";
+import { type ProviderSummary } from "@/lib/runner-policy-providers-read";
 import {
 	hasOwnCredential,
 	type ProviderSpend,

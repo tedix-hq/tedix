@@ -9,7 +9,8 @@ import {
 	PopoverTrigger,
 } from "@/components/kumo/popover";
 import { Text } from "@/components/kumo/text";
-import { describeProviderTest, gatewaySecretRef } from "@/lib/runner-policy";
+import { describeProviderTest } from "@/lib/runner-policy-diff";
+import { gatewaySecretRef } from "@/lib/runner-policy-provider-edits";
 
 type ProviderTestStatus = Parameters<typeof describeProviderTest>[0];
 

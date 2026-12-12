@@ -23,7 +23,7 @@ import { Textarea } from "@/components/kumo/textarea";
 import {
 	parseGatewayHeaderLines,
 	type RunnerProviderGateway,
-} from "@/lib/runner-policy";
+} from "@/lib/runner-policy-provider-edits";
 
 type GatewayType = RunnerProviderGateway["type"];
 

@@ -85,26 +85,30 @@ import {
 	workItemDetailQueryOptions,
 } from "@/lib/os-query-options";
 import {
-	addWorkModelPin,
-	diffRunnerPolicies,
 	type EffortLevel,
-	formatModelLabel,
-	formatProviderName,
-	moveTierFallbackRoute,
-	type ProviderSummary,
-	providerDescriptor,
-	readTierFallbackRoutes,
-	readTierProviderCell,
-	removeWorkModelPin,
-	resolveProviderSummaries,
 	ROUTING_TIERS,
 	TIER_DESCRIPTIONS,
 	TIER_LABELS,
 	toggleDirectRunner,
 	updateClefDecisionSettings,
 	updateOrganizationSupervisionSettings,
-	updateTierProviderCell,
 } from "@/lib/runner-policy";
+import { diffRunnerPolicies } from "@/lib/runner-policy-diff";
+import {
+	formatModelLabel,
+	formatProviderName,
+	type ProviderSummary,
+	providerDescriptor,
+	readTierProviderCell,
+	resolveProviderSummaries,
+} from "@/lib/runner-policy-providers-read";
+import {
+	addWorkModelPin,
+	moveTierFallbackRoute,
+	readTierFallbackRoutes,
+	removeWorkModelPin,
+	updateTierProviderCell,
+} from "@/lib/runner-policy-tiers";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import {
 	isRevisionConflict,

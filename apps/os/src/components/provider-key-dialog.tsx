@@ -22,7 +22,7 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
-import { API_KEY_VENDOR_LABELS } from "@/lib/runner-policy";
+import { API_KEY_VENDOR_LABELS } from "@/lib/runner-policy-provider-edits";
 
 /** Key settings without the secret name, which Tedix picks for the provider instance. */
 export type ProviderKeySettings = Omit<RunnerProviderApiKey, "secretRef">;

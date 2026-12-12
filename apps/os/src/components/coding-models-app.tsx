@@ -70,21 +70,21 @@ import {
 	ProviderGatewayDialog,
 } from "@/components/provider-gateway-dialog";
 import { ProviderOpenCodeImportDialog } from "@/components/provider-opencode-import-dialog";
+import { moveSource, setTedixCredits } from "@/lib/runner-policy";
+import {
+	describeProviderTest,
+	diffRunnerPolicies,
+} from "@/lib/runner-policy-diff";
 import {
 	addCustomModel,
 	addListedProviderModels,
 	addProvider,
-	describeProviderTest,
-	diffRunnerPolicies,
 	gatewayHeaderSecretName,
 	gatewaySecretName,
 	gatewaySecretRef,
-	moveSource,
-	type ProviderSummary,
 	providerRemovalUses,
 	removeProvider,
 	reportedLocalProvider,
-	resolveProviderSummaries,
 	setModelGoodAt,
 	setModelLimitsAndPrices,
 	setGatewayProvider,
@@ -94,8 +94,11 @@ import {
 	setProviderKey,
 	setProviderSpendLimit,
 	setProviderUseForCodingWork,
-	setTedixCredits,
-} from "@/lib/runner-policy";
+} from "@/lib/runner-policy-provider-edits";
+import {
+	type ProviderSummary,
+	resolveProviderSummaries,
+} from "@/lib/runner-policy-providers-read";
 import { isRevisionConflict } from "@/lib/use-os-preferences";
 import {
 	AddProviderDialog,

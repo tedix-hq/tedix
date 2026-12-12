@@ -16,7 +16,7 @@ import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { formatCount, formatUsd } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
-import { type ProviderSummary } from "@/lib/runner-policy";
+import { type ProviderSummary } from "@/lib/runner-policy-providers-read";
 import {
 	hasOwnCredential,
 	type ProviderSpend,
