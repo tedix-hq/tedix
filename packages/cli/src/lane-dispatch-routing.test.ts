@@ -618,3 +618,72 @@ it("offers Clef only the executors with a runner for a project that has its own 
 	).toEqual(new Set(["claude-code"]));
 	expect(f.item.executorId).toBe("claude-code");
 });
+
+it("offers Bedrock routes from a stored executor policy and lists them in the shadow log", async () => {
+	const f = fixture(false);
+	const executor = "t3";
+	const sonnet = "opencode/amazon-bedrock/us.anthropic.claude-sonnet-5-5";
+	const opus = "opencode/amazon-bedrock/us.anthropic.claude-opus-5-5";
+	f.control.t3Providers = ["opencode"];
+	f.control.clefPick = executor;
+	f.control.policy = () => ({
+		revision: 1,
+		updatedAt: "2026-11-30T12:20:00.000Z",
+		updatedBy: "owner",
+		policy: {
+			runners: ["any-local"],
+			routing: {
+				version: 1,
+				nearLimitPercent: 10,
+				signalMaxAgeMs: 300_000,
+				tools: {
+					"thread-host": {
+						strengths: "Runs provider models",
+						menu: [
+							{ model: sonnet, difficulty: "general" },
+							{ model: opus, difficulty: "hard" },
+						],
+					},
+				},
+				rules: [
+					{
+						name: "hard",
+						tags: [],
+						sizes: [],
+						risks: ["high"],
+						routes: [{ executor: "thread-host", model: opus, tier: "hard" }],
+					},
+					{
+						name: "general",
+						tags: [],
+						sizes: [],
+						risks: [],
+						routes: [
+							{ executor: "thread-host", model: sonnet, tier: "general" },
+						],
+					},
+				],
+			},
+		},
+	});
+
+	await f.create().tick();
+
+	expect(
+		f.control.toolChoices.map(({ shadow, tools }) => ({
+			shadow: shadow === true,
+			models: tools
+				.find((tool) => tool.executor === executor)
+				?.menu?.map(({ model }) => model),
+		})),
+	).toEqual([
+		{ shadow: false, models: [sonnet] },
+		{ shadow: true, models: [sonnet, opus] },
+	]);
+	const shadowLog = readFileSync(join(f.dir, "dispatcher.log"), "utf8")
+		.split("\n")
+		.find((line) => JSON.parse(line || "{}").event === "tool-choice-shadow");
+	expect(JSON.parse(shadowLog!).reason).toContain(
+		`hosted choices: ${executor}/${sonnet}, ${executor}/${opus}`,
+	);
+});

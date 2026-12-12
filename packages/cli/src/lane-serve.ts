@@ -9769,10 +9769,19 @@ export class LaneDispatcher {
 			await this.holdRouting(item, menu, reason);
 			return null;
 		}
+		const hostedChoices: string[] = [];
 		const shadow =
 			!refusedMove && routeOffer(this.policy) === "shadow"
 				? await (async (): Promise<RoutingShadow> => {
 						const all = buildOffer("all");
+						for (const { executor, settings } of all.candidates) {
+							if (!settings || !agentTraits(executor).hostedMultiProvider)
+								continue;
+							const effort = runnerChoiceEffort(settings);
+							hostedChoices.push(
+								`${executor}/${settings.model}${effort ? ` (${effort})` : ""}`,
+							);
+						}
 						const keys = (offer: typeof candidates) =>
 							JSON.stringify(
 								offer
@@ -9828,14 +9837,18 @@ export class LaneDispatcher {
 						};
 					})()
 				: undefined;
-		if (shadow)
+		if (shadow) {
+			const summary = shadow.sameOffer
+				? `All routes offer the same ${shadow.choices} choices as the rules`
+				: `All routes offer ${shadow.choices} choices (rules: ${shadow.liveChoices}); Clef would pick ${shadow.selected ? `${shadow.selected.executor}${shadow.selected.model ? ` on ${shadow.selected.model}` : ""}` : "nothing"} (${shadow.agrees ? "same as" : "differs from"} the live pick)`;
 			this.log(
 				"tool-choice-shadow",
 				item.id,
-				shadow.sameOffer
-					? `All routes offer the same ${shadow.choices} choices as the rules`
-					: `All routes offer ${shadow.choices} choices (rules: ${shadow.liveChoices}); Clef would pick ${shadow.selected ? `${shadow.selected.executor}${shadow.selected.model ? ` on ${shadow.selected.model}` : ""}` : "nothing"} (${shadow.agrees ? "same as" : "differs from"} the live pick)`,
+				hostedChoices.length
+					? `${summary}; hosted choices: ${hostedChoices.join(", ")}`
+					: summary,
 			);
+		}
 		const decider =
 			answer.decider ?? (answer.model.includes("jev") ? "Jev" : "Clef");
 		const { executor, settings } = target;
