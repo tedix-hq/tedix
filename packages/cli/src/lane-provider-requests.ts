@@ -5,7 +5,6 @@ import {
 	NativeProviderApprovalMetadataSchema,
 	type NativeProviderApprovalProvider,
 } from "@tedix/api-contract/schemas/work-attempt-steps";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { stepText } from "./lane-step-text";
 
 export type ProviderApprovalDecision = "approve" | "decline";
@@ -505,12 +504,3 @@ export function createLaneProviderRequestBridge(options: {
 export type LaneProviderRequestBridge = ReturnType<
 	typeof createLaneProviderRequestBridge
 >;
-
-export function isNativeProviderApprovalMetadata(
-	value: unknown,
-): value is NativeProviderApprovalMetadata {
-	return (
-		isRecord(value) &&
-		NativeProviderApprovalMetadataSchema.safeParse(value).success
-	);
-}

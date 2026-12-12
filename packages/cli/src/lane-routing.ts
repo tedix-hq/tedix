@@ -1547,13 +1547,6 @@ export function statedReset(message: string, now = Date.now()): StatedReset {
 	return { at: undefined, exact: false };
 }
 
-export function statedResetAt(
-	message: string,
-	now = Date.now(),
-): number | undefined {
-	return statedReset(message, now).at;
-}
-
 const routingTiers = routingTierSchema.options;
 
 function nextRoutingTier(tier: RoutingTier): RoutingTier {

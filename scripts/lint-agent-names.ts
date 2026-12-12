@@ -51,7 +51,6 @@ const HOST_BOUNDARIES = new Set([
 	"agent-traits.ts",
 	"antigravity-config.ts",
 	"antigravity-lane-thread.ts",
-	"antigravity-stream.ts",
 	"claude-lane-thread.ts",
 	"codex-lane-thread.ts",
 	"codex-thread.ts",

@@ -524,17 +524,6 @@ export function createOtlpLaneCollector(defaultModel: string | null = null) {
 	return { ingest, snapshot };
 }
 
-export function parseOtlpLaneExport(
-	payloads: unknown | readonly unknown[],
-	defaultModel: string | null = null,
-): OtlpLaneSnapshot {
-	const collector = createOtlpLaneCollector(defaultModel);
-	for (const item of Array.isArray(payloads) ? payloads : [payloads]) {
-		collector.ingest(item);
-	}
-	return collector.snapshot();
-}
-
 function readBoundedJsonBody(req: IncomingMessage): Promise<unknown> {
 	return new Promise((resolve, reject) => {
 		const encoding = String(req.headers["content-encoding"] ?? "")
