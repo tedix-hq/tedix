@@ -1,3 +1,4 @@
+import { RunMaintenance } from "./lane-run-maintenance";
 import { DispatcherLog } from "./lane-dispatch-log";
 import { DispatcherRules } from "./lane-dispatch-rules";
 import { parseServeOptions, type ServeOptions } from "./lane-serve-options";
@@ -95,13 +96,9 @@ import {
 	existsSync,
 	mkdirSync,
 	readFileSync,
-	readdirSync,
 	renameSync,
-	statSync,
-	unlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { rm } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
@@ -188,7 +185,6 @@ import {
 import { createDevinWorkBridge } from "./devin-work-bridge";
 import { laneChildEnv } from "./lane-child-env";
 import { reapLaneProcess } from "./lane-process-recovery";
-import { StorageBlocks } from "./storage-blocks";
 import type { MachineRunReservation } from "./lane-machine-admission";
 import { beginFileLock } from "./local-file-lock";
 import {
@@ -303,7 +299,6 @@ import {
 	hasSettledOutcome,
 	retainsInterruptedWork,
 	hasRetryCheckout,
-	awaitsRetry,
 	LEASE_BRIDGE_WINDOW_MS,
 	isSettlementOutcome,
 	boundedTelemetryTools,
@@ -362,18 +357,12 @@ import {
 import { type DispatcherDeps, defaultDeps } from "./lane-dispatcher-deps";
 import {
 	MIN_FREE_DISK_BYTES,
-	DEFAULT_LANE_CHECKOUT_CAP_BYTES,
-	RUN_CHECKOUT_NAME,
-	CLEANUP_RETRY_MS,
-	CLEANUP_RETRY_CEILING_MS,
-	LIVE_RUN_SIZE_MS,
 	alive,
 	retainedCheckout,
 	recordUnlandedCommits,
 	retainedLaneWorktree,
 	sharesHistoryWithMain,
 	laneCheckoutInterrupted,
-	staleFolder,
 	evictedLaneRef,
 	laneCommitChanges,
 } from "./lane-worktree";
@@ -432,17 +421,6 @@ type RoutingShadow = {
 	reason?: string;
 };
 /**
- * How often a runner sweeps `runs/` for settled checkouts and enforces the
- * retained cap; the first pass after start always sweeps.
- */
-const RUNS_SWEEP_INTERVAL_MS = 10 * 60_000;
-/**
- * Maintenance key for the runs sweep; receipt maintenance is keyed by Work id,
- * which is a UUID and can never equal this.
- */
-const RUNS_SWEEP_KEY = "runs-sweep";
-
-/**
  * Why a follow-up sent to a run is not passed to its agent. Consent, MFA and
  * sign-in steps stay with the person whoever asks; any other human-reserved
  * action needs the accountable user owner's own message.
@@ -463,8 +441,6 @@ export function followUpRefusal(
 		return;
 	return "Follow-up not applied: it needs the owner's own message";
 }
-/** Archived run folders kept per runner; the sweep deletes older ones. */
-export const ARCHIVED_RUNS_KEPT = 100;
 class LaneSkillProofReadError extends Error {}
 
 /**
@@ -594,19 +570,9 @@ export class LaneDispatcher {
 	/** Missing checkouts already logged, by Attempt and path, once per loss. */
 	private reportedMissingCheckouts = new Set<string>();
 	private releasedAttempts = new Map<string, Receipt>();
-	private cleanupCursor = 0;
-	private orphanCursor = 0;
+	private readonly maintenance: RunMaintenance;
 	private reconciliationCursor = 0;
 	private settlementChecked = new Set<string>();
-	private cleanupAfter = new Map<string, { at: number; tries: number }>();
-	private maintenance = new Map<string, Promise<void>>();
-	private runsSweptAt = 0;
-	private runsSweepChanged?: Set<string>;
-	/** Measured run directory sizes, kept across restarts in `run-sizes.state`. */
-	private runSizes: Record<
-		string,
-		{ key: string; bytes: number; at: number; failed?: boolean }
-	> = {};
 	// Active runs share this queue with pickup and settlement. Bound the number
 	// of concurrent gateway calls even when the dispatcher is at full load.
 	private queue = serialCalls(() =>
@@ -720,6 +686,19 @@ export class LaneDispatcher {
 		this.deps = { ...defaultDeps, ...deps };
 		this.events = new DispatcherLog(directory, options.scope);
 		this.log = this.events.log.bind(this.events);
+		this.maintenance = new RunMaintenance(
+			directory,
+			options,
+			this.deps,
+			this.log,
+			{
+				running: this.running,
+				preparing: this.preparing,
+				stopping: () => this.stopping,
+				scanReceipts: () => this.scanReceipts(),
+				forgetReceipt: (name) => this.receipts.delete(name),
+			},
+		);
 		this.rules = new DispatcherRules(
 			directory,
 			() => options.rules ?? this.organizationPolicy?.policy.rules,
@@ -791,36 +770,6 @@ export class LaneDispatcher {
 		const budgetPath = join(directory, "budgets.state");
 		if (existsSync(budgetPath))
 			this.budgets = JSON.parse(readFileSync(budgetPath, "utf8"));
-		try {
-			const sizes: unknown = JSON.parse(
-				readFileSync(join(directory, "run-sizes.state"), "utf8"),
-			);
-			if (isRecord(sizes)) this.runSizes = sizes as typeof this.runSizes;
-		} catch {}
-	}
-	/**
-	 * Whether a cleanup of this path may run now. Saying yes books the next
-	 * try, later after each refusal; a successful cleanup forgets the path.
-	 */
-	private refusals = new Map<string, string>();
-	/** Remembers why a path was last refused, whichever pass asked. */
-	private noteRefusal(path: string, then?: (reason: string) => void) {
-		return (reason: string) => {
-			this.refusals.set(path, reason);
-			then?.(reason);
-		};
-	}
-	private cleanupDue(path: string): boolean {
-		const last = this.cleanupAfter.get(path);
-		if (last && Date.now() < last.at) return false;
-		const tries = last?.tries ?? 0;
-		this.cleanupAfter.set(path, {
-			at:
-				Date.now() +
-				Math.min(CLEANUP_RETRY_MS * 2 ** tries, CLEANUP_RETRY_CEILING_MS),
-			tries: tries + 1,
-		});
-		return true;
 	}
 	stop = () => {
 		this.stopping = true;
@@ -1056,7 +1005,7 @@ export class LaneDispatcher {
 		}
 		writeFileSync(`${path}.tmp`, JSON.stringify(receipt), { mode: 0o600 });
 		renameSync(`${path}.tmp`, path);
-		this.runsSweepChanged?.add(receipt.itemId);
+		this.maintenance.receiptChanged(receipt.itemId);
 		if (receipt.held && !previouslyHeld)
 			recordDispatcherReliability(this.directory, {
 				id: `${receipt.itemId}:${receipt.version}`,
@@ -2663,43 +2612,7 @@ export class LaneDispatcher {
 			await this.acceptProposedWork();
 		}
 
-		// The first pass and every interval afterwards sweep every settled run
-		// and enforce the retained cap; one task keeps cleanup sequential.
-		if (
-			!this.maintenance.size &&
-			Date.now() - this.runsSweptAt >= RUNS_SWEEP_INTERVAL_MS
-		) {
-			this.runsSweptAt = Date.now();
-			const task = this.sweepRuns()
-				.catch((error) =>
-					this.log("runs-sweep-deferred", undefined, String(error)),
-				)
-				.finally(() => {
-					this.runsSweepChanged = undefined;
-					this.maintenance.delete(RUNS_SWEEP_KEY);
-					// The interval runs from the end of a sweep, so a slow sweep is
-					// not followed at once by the next.
-					this.runsSweptAt = Date.now();
-				});
-			this.maintenance.set(RUNS_SWEEP_KEY, task);
-		}
-		// One old checkout per pass, after pickup. Retained work is revisited
-		// every ten minutes rather than multiplying Git work by run history.
-		for (let n = 0; !this.maintenance.size && n < retained.length; n++) {
-			const row = retained[this.cleanupCursor++ % retained.length]!;
-			if (
-				!["settled", "deferred", "failed"].includes(row.phase) ||
-				this.running.has(row.itemId) ||
-				blockers.has(row.itemId) ||
-				!row.repo ||
-				!existsSync(row.repo) ||
-				!this.cleanupDue(row.repo)
-			)
-				continue;
-			this.scheduleCleanup(row);
-			break;
-		}
-		if (!this.maintenance.size) this.reclaimOrphanRun(retained, blockers);
+		this.maintenance.afterPickup(retained, blockers);
 		const hasCapacity = !this.preparing.size;
 		const idle = {
 			observedAt: new Date().toISOString(),
@@ -2918,606 +2831,6 @@ export class LaneDispatcher {
 					this.log("reassignment-retained", item.id, String(error));
 				}
 			}
-		}
-	}
-	private runReferences(retained: Receipt[]) {
-		return {
-			referenced: retained.flatMap((row) =>
-				row.repo ? [resolve(row.repo)] : [],
-			),
-			receipted: new Set(retained.map((row) => `${row.itemId}-${row.version}`)),
-		};
-	}
-	/** The run directory names under `runs/`, empty when it cannot be read. */
-	private runDirectories(runs: string): string[] {
-		try {
-			return readdirSync(runs, { withFileTypes: true })
-				.filter((entry) => entry.isDirectory())
-				.map((entry) => entry.name)
-				.sort();
-		} catch {
-			return [];
-		}
-	}
-	/**
-	 * A run directory is reclaimable only when no receipt refers to it and no
-	 * live or preparing run holds its Work.
-	 */
-	private orphanRun(
-		name: string,
-		itemId: string,
-		run: string,
-		receipted: ReadonlySet<string>,
-		referenced: string[],
-	): boolean {
-		return (
-			!receipted.has(name) &&
-			!this.running.has(itemId) &&
-			!this.preparing.has(itemId) &&
-			!this.maintenance.has(itemId) &&
-			!referenced.some(
-				(repo) => repo === resolve(run) || repo.startsWith(resolve(run) + sep),
-			)
-		);
-	}
-	/**
-	 * One run directory per pass that no receipt of any version refers to. A
-	 * revision bump or a lost receipt leaves the earlier checkout behind, and
-	 * the receipt-driven cleanup above never visits it.
-	 */
-	private reclaimOrphanRun(
-		retained: Receipt[],
-		blockers: ReadonlyMap<string, string>,
-	) {
-		const runs = join(this.directory, "runs");
-		const names = this.runDirectories(runs);
-		const { referenced, receipted } = this.runReferences(retained);
-		for (let n = 0; n < names.length; n++) {
-			const name = names[this.orphanCursor++ % names.length]!;
-			const run = join(runs, name);
-			const itemId = name.slice(0, 36);
-			if (
-				blockers.has(itemId) ||
-				!this.orphanRun(name, itemId, run, receipted, referenced) ||
-				!this.cleanupDue(run)
-			)
-				continue;
-			this.trackCleanup(itemId, () =>
-				this.cleanupOrphanRun(run, itemId).catch((error) =>
-					this.log("cleanup-deferred", itemId, String(error)),
-				),
-			);
-			break;
-		}
-	}
-	private async cleanupOrphanRun(
-		run: string,
-		itemId: string,
-		evict = false,
-		refused?: (reason: string) => void,
-	) {
-		let kept = false;
-		for (const name of readdirSync(run)) {
-			if (!RUN_CHECKOUT_NAME.test(name) && !name.startsWith("repo")) continue;
-			// A dispatch that began after this run looked orphaned provisions
-			// its checkout here; keep the directory for it.
-			if (this.running.has(itemId) || this.preparing.has(itemId)) return;
-			const repo = join(run, name);
-			if (
-				await this.deps.cleanup(
-					this.options.repo,
-					repo,
-					evict,
-					this.noteRefusal(run, refused),
-				)
-			)
-				this.log("worktree-cleaned", itemId, repo);
-			else kept = true;
-		}
-		if (kept) return;
-		if (this.running.has(itemId) || this.preparing.has(itemId)) return;
-		const archive = join(this.directory, "archive");
-		mkdirSync(archive, { recursive: true, mode: 0o700 });
-		renameSync(run, join(archive, `${basename(run)}-${Date.now()}`));
-		this.cleanupAfter.delete(run);
-		this.log("run-archived", itemId, run);
-	}
-	/**
-	 * A retry that found its checkout dirty or unlanded got a sibling path
-	 * (`repo-2`, `repo-3`, …) and the receipt moved on with it. The earlier
-	 * siblings belong to no receipt, so receipt-driven cleanup never visits
-	 * them; one Work revision had kept thirty. Each gets the same safe removal:
-	 * a checkout with uncommitted or unpushed work, or a live process, stays.
-	 */
-	private async cleanupUnreferencedCheckouts(
-		run: string,
-		itemId: string,
-		referenced: string[],
-		evict = false,
-		refused?: (reason: string) => void,
-	) {
-		for (const name of readdirSync(run)) {
-			if (this.running.has(itemId) || this.preparing.has(itemId)) return;
-			const repo = join(run, name);
-			if (
-				!RUN_CHECKOUT_NAME.test(name) ||
-				referenced.includes(resolve(repo)) ||
-				!this.cleanupDue(evict ? `evict:${repo}` : repo)
-			)
-				continue;
-			if (
-				await this.deps.cleanup(
-					this.options.repo,
-					repo,
-					evict,
-					this.noteRefusal(repo, refused),
-				)
-			) {
-				this.cleanupAfter.delete(repo);
-				this.cleanupAfter.delete(`evict:${repo}`);
-				this.log("worktree-cleaned", itemId, repo);
-			}
-		}
-	}
-	/**
-	 * Archives a run folder once no checkout or recovery folder is left in it.
-	 * The checkout a receipt names can be removed while a sibling still stands;
-	 * when the sibling goes later, nothing else returns to the folder, and the
-	 * cap pass kept asking Git to read a checkout that was already gone.
-	 */
-	private archiveEmptiedRun(run: string, itemId: string) {
-		if (
-			!existsSync(run) ||
-			readdirSync(run).some(
-				(name) => name.startsWith("repo") || RUN_CHECKOUT_NAME.test(name),
-			)
-		)
-			return;
-		const archive = join(this.directory, "archive");
-		mkdirSync(archive, { recursive: true, mode: 0o700 });
-		renameSync(run, join(archive, `${basename(run)}-${Date.now()}`));
-		this.cleanupAfter.delete(run);
-		this.log("run-archived", itemId, run);
-	}
-	/**
-	 * `provisionLaneWorktree` moves a folder Git does not know out of the
-	 * checkout path into `repo.orphan-*` beside it. They are not Git worktrees, so
-	 * no cleanup could ever remove them and their run folder never archived.
-	 */
-	private async removeStaleRecoveries(run: string, itemId: string) {
-		for (const name of readdirSync(run)) {
-			if (this.running.has(itemId) || this.preparing.has(itemId)) return;
-			const recovery = join(run, name);
-			if (!name.startsWith("repo.orphan-") || !staleFolder(recovery)) continue;
-			await rm(recovery, { recursive: true, force: true });
-			this.log("recovery-removed", itemId, recovery);
-		}
-	}
-	/** Deletes the oldest archived run folders beyond `ARCHIVED_RUNS_KEPT`. */
-	private async trimArchive() {
-		const archive = join(this.directory, "archive");
-		// An archived name ends with the time it was archived.
-		const oldestFirst = this.runDirectories(archive)
-			.map((name) => ({
-				name,
-				at: Number(name.slice(name.lastIndexOf("-") + 1)) || 0,
-			}))
-			.sort((a, b) => a.at - b.at);
-		const excess = oldestFirst.slice(
-			0,
-			Math.max(0, oldestFirst.length - ARCHIVED_RUNS_KEPT),
-		);
-		for (const { name } of excess) {
-			if (this.stopping) return;
-			await rm(join(archive, name), { recursive: true, force: true });
-		}
-		if (excess.length)
-			this.log(
-				"archive-trimmed",
-				undefined,
-				`${excess.length} oldest archived run folders deleted; ${ARCHIVED_RUNS_KEPT} kept`,
-			);
-	}
-	/**
-	 * The startup and interval sweep: every settled receipt, every orphaned
-	 * run directory and every checkout a retry left behind is revisited, the
-	 * retained total is trimmed to the configured cap, the archive is trimmed to
-	 * its newest folders, and inactive receipts superseded by a newer Work
-	 * revision are removed. It runs as one maintenance task so cleanup stays
-	 * sequential; each candidate keeps the retry backoff the per-pass cleanup
-	 * uses.
-	 */
-	private async sweepRuns() {
-		const { receipts: retained, blockers } = this.scanReceipts();
-		// A sweep can outlast an entire run. Defer receipts changed since the snapshot.
-		const changed = (this.runsSweepChanged = new Set());
-		const runs = join(this.directory, "runs");
-		for (const row of retained) {
-			if (this.stopping) return;
-			// A checkout that is gone still leaves its run folder to archive.
-			if (
-				!row.repo ||
-				!existsSync(dirname(row.repo)) ||
-				this.running.has(row.itemId) ||
-				this.preparing.has(row.itemId) ||
-				this.maintenance.has(row.itemId) ||
-				blockers.has(row.itemId) ||
-				changed.has(row.itemId) ||
-				!this.checkoutCleanupReady(row) ||
-				!this.cleanupDue(row.repo)
-			)
-				continue;
-			try {
-				await this.trackCleanup(row.itemId, () => this.cleanupWorktree(row));
-			} catch (error) {
-				this.log("cleanup-deferred", row.itemId, String(error));
-			}
-		}
-		const { referenced, receipted } = this.runReferences(retained);
-		for (const name of this.runDirectories(runs)) {
-			if (this.stopping) return;
-			const run = join(runs, name);
-			const itemId = name.slice(0, 36);
-			if (
-				this.running.has(itemId) ||
-				this.preparing.has(itemId) ||
-				this.maintenance.has(itemId) ||
-				blockers.has(itemId) ||
-				changed.has(itemId)
-			)
-				continue;
-			const orphan = this.orphanRun(name, itemId, run, receipted, referenced);
-			try {
-				await this.trackCleanup(itemId, async () => {
-					await this.removeStaleRecoveries(run, itemId);
-					if (orphan) {
-						if (this.cleanupDue(run)) await this.cleanupOrphanRun(run, itemId);
-					} else {
-						await this.cleanupUnreferencedCheckouts(run, itemId, referenced);
-					}
-				});
-			} catch (error) {
-				this.log("cleanup-deferred", itemId, String(error));
-			}
-		}
-		await this.enforceCheckoutCap(retained, blockers, changed);
-		await this.trimArchive();
-		this.pruneOldReceipts(
-			retained.filter(
-				(row) => !blockers.has(row.itemId) && !changed.has(row.itemId),
-			),
-		);
-	}
-	private pruneOldReceipts(retained: Receipt[]) {
-		const latestVersions = new Map<string, number>();
-		for (const row of retained)
-			latestVersions.set(
-				row.itemId,
-				Math.max(latestVersions.get(row.itemId) ?? 0, row.version),
-			);
-		let pruned = 0;
-		for (const row of retained) {
-			if (
-				row.version >= (latestVersions.get(row.itemId) ?? row.version) ||
-				// An expired run of an older revision is over too: its Attempt
-				// cannot report, and the Work moved on to a newer revision.
-				!(
-					hasSettledOutcome(row) ||
-					(row.phase === "deferred" && row.outcome === "expired")
-				) ||
-				this.running.has(row.itemId) ||
-				this.preparing.has(row.itemId) ||
-				(!!row.pid && alive(row.pid)) ||
-				(row.pendingCommitProof !== undefined && row.outcome !== "expired") ||
-				row.pendingObservation !== undefined ||
-				row.completionPending === true ||
-				existsSync(
-					join(this.directory, "runs", `${row.itemId}-${row.version}`),
-				) ||
-				(!!row.repo && existsSync(row.repo))
-			)
-				continue;
-			const name = `${row.itemId}-${row.version}.json`;
-			try {
-				unlinkSync(join(this.directory, name));
-				this.receipts.delete(name);
-				pruned++;
-			} catch (error) {
-				this.log("receipt-prune-deferred", row.itemId, String(error));
-			}
-		}
-		if (pruned)
-			this.log(
-				"receipts-pruned",
-				undefined,
-				`${pruned} receipts for superseded Work revisions deleted`,
-			);
-	}
-	/**
-	 * A run directory's size. Measuring one reads every file of a checkout
-	 * with its dependencies, and a runner with a hundred retained runs spent a
-	 * whole core doing that on every sweep. A finished run is measured once and
-	 * again only when its directory or receipt changes; a run in progress, or
-	 * one whose measurement failed, at most hourly.
-	 */
-	private async runBytes(
-		name: string,
-		run: string,
-		mtimeMs: number,
-		row: Receipt | undefined,
-		seen: StorageBlocks,
-	): Promise<number> {
-		const itemId = name.slice(0, 36);
-		const live =
-			this.running.has(itemId) ||
-			this.preparing.has(itemId) ||
-			(!!row?.pid && alive(row.pid));
-		const key = [mtimeMs, row?.phase, row?.attemptId, row?.repo, live].join();
-		const known = this.runSizes[name];
-		if (
-			known?.key === key &&
-			(!(live || known.failed) || Date.now() - known.at < LIVE_RUN_SIZE_MS)
-		)
-			return known.bytes;
-		try {
-			const bytes = await this.deps.directoryBytes(run, seen);
-			this.runSizes[name] = { key, bytes, at: Date.now() };
-			return bytes;
-		} catch (error) {
-			// A directory too large to measure in time would otherwise cost a
-			// full timed-out scan on every sweep. Its last known size stands in
-			// until the next hourly try.
-			this.runSizes[name] = {
-				key,
-				bytes: known?.bytes ?? 0,
-				at: Date.now(),
-				failed: true,
-			};
-			this.log("run-size-deferred", itemId, String(error));
-			return this.runSizes[name].bytes;
-		}
-	}
-	private saveRunSizes(names: string[]) {
-		const present = new Set(names);
-		for (const name of Object.keys(this.runSizes))
-			if (!present.has(name)) delete this.runSizes[name];
-		const path = join(this.directory, "run-sizes.state");
-		writeFileSync(`${path}.tmp`, JSON.stringify(this.runSizes), {
-			mode: 0o600,
-		});
-		renameSync(`${path}.tmp`, path);
-	}
-	/**
-	 * Keeps `runs/` under the configured cap by evicting removable checkouts,
-	 * settled ones oldest first and those a retry may reuse last. Runs a
-	 * receipt still protects, live process groups and
-	 * checkouts with unpushed commits count toward the total. Protected
-	 * checkouts can keep usage above the cap until they are safe to remove.
-	 */
-	private async enforceCheckoutCap(
-		retained: Receipt[],
-		blockers: ReadonlyMap<string, string>,
-		changed: ReadonlySet<string>,
-	) {
-		const cap =
-			this.options.checkoutCapBytes ?? DEFAULT_LANE_CHECKOUT_CAP_BYTES;
-		const runs = join(this.directory, "runs");
-		const names = this.runDirectories(runs);
-		if (!names.length) return;
-		const { referenced, receipted } = this.runReferences(retained);
-		const receiptFor = new Map<string, Receipt>();
-		for (const row of retained) {
-			if (!row.repo || !basename(row.repo).startsWith("repo")) continue;
-			const run = resolve(dirname(row.repo));
-			if (dirname(run) !== resolve(runs)) continue;
-			const name = basename(run);
-			const existing = receiptFor.get(name);
-			if (!existing || row.version > existing.version)
-				receiptFor.set(name, row);
-		}
-		let total = 0;
-		const candidates: Array<{
-			name: string;
-			run: string;
-			path: string;
-			itemId: string;
-			at: number;
-			size: number;
-			/** A retry may reuse it; evicted only after every settled folder. */
-			retry: boolean;
-			remove: (refused: (reason: string) => void) => Promise<void>;
-		}> = [];
-		const held = new Map<string, { itemId: string; reason: string }>();
-		const hold = (name: string, itemId: string, reason: string) =>
-			held.set(name, { itemId, reason });
-		// Share the allocation scan across run folders.
-		const seen = new StorageBlocks();
-		for (const name of names) {
-			if (this.stopping) return;
-			const run = join(runs, name);
-			const row = receiptFor.get(name);
-			let at: number;
-			let size: number;
-			try {
-				at = statSync(run).mtimeMs;
-				size = await this.runBytes(name, run, at, row, seen);
-			} catch (error) {
-				this.log("run-size-deferred", name.slice(0, 36), String(error));
-				continue;
-			}
-			// A terminal cleanup can archive this folder during measurement.
-			if (!existsSync(run)) continue;
-			total += size;
-			const itemId = name.slice(0, 36);
-			if (blockers.has(itemId)) {
-				hold(name, itemId, "protected: receipt needs repair");
-				continue;
-			}
-			if (row) {
-				if (!this.checkoutCleanupReady(row, true)) {
-					hold(
-						name,
-						itemId,
-						`protected: phase ${row.phase}${row.pid && alive(row.pid) ? ", process alive" : ""}${row.pendingCommitProof !== undefined || row.pendingObservation ? ", proof pending" : ""}${row.admissionState === "unknown" ? ", admission unknown" : ""}`,
-					);
-				} else
-					candidates.push({
-						name,
-						run,
-						path: row.repo!,
-						itemId: row.itemId,
-						at,
-						size,
-						retry: !this.checkoutCleanupReady(row),
-						// Earlier tries of this revision left sibling checkouts no
-						// receipt names; under the cap they are evicted the same way.
-						remove: async (refused) => {
-							await this.cleanupWorktree(row, { retained: true, refused });
-							if (!existsSync(run)) return;
-							await this.cleanupUnreferencedCheckouts(
-								run,
-								row.itemId,
-								referenced,
-								true,
-								refused,
-							);
-							if (
-								!this.running.has(row.itemId) &&
-								!this.preparing.has(row.itemId)
-							)
-								this.archiveEmptiedRun(run, row.itemId);
-						},
-					});
-			} else if (!this.orphanRun(name, itemId, run, receipted, referenced)) {
-				// A receipt that names no checkout here (a held or failed
-				// admission drops `repo`) never reuses the checkouts left in the
-				// folder, so under the cap they are evicted like retry siblings.
-				const stray =
-					receipted.has(name) &&
-					!this.running.has(itemId) &&
-					!this.preparing.has(itemId) &&
-					!this.maintenance.has(itemId) &&
-					!referenced.some(
-						(repo) =>
-							repo === resolve(run) || repo.startsWith(resolve(run) + sep),
-					) &&
-					readdirSync(run).some((entry) => RUN_CHECKOUT_NAME.test(entry));
-				if (!stray)
-					hold(name, itemId, "protected: a live run or receipt refers to it");
-				else
-					candidates.push({
-						name,
-						run,
-						// The run folder, not the checkout: the removal books each
-						// checkout's own eviction backoff.
-						path: run,
-						itemId,
-						at,
-						size,
-						retry: false,
-						remove: async (refused) => {
-							await this.cleanupUnreferencedCheckouts(
-								run,
-								itemId,
-								referenced,
-								true,
-								refused,
-							);
-							if (!this.running.has(itemId) && !this.preparing.has(itemId))
-								this.archiveEmptiedRun(run, itemId);
-						},
-					});
-			} else {
-				candidates.push({
-					name,
-					run,
-					path: run,
-					itemId,
-					at,
-					size,
-					retry: false,
-					remove: (refused) =>
-						this.cleanupOrphanRun(run, itemId, true, refused),
-				});
-			}
-		}
-		this.saveRunSizes(names);
-		if (total <= cap) return;
-		const retries = candidates.filter((candidate) => candidate.retry).length;
-		this.log(
-			"checkout-cap",
-			undefined,
-			`runs/ holds ${(total / 1024 ** 3).toFixed(1)} GB, above the ${(cap / 1024 ** 3).toFixed(1)} GB retained-checkout cap; ${candidates.length} of ${names.length} run folders may be evicted, settled ones oldest first, then the ${retries} a retry may reuse`,
-		);
-		candidates.sort((a, b) => Number(a.retry) - Number(b.retry) || a.at - b.at);
-		for (const candidate of candidates) {
-			if (this.stopping || total <= cap) break;
-			if (
-				this.running.has(candidate.itemId) ||
-				this.preparing.has(candidate.itemId) ||
-				this.maintenance.has(candidate.itemId) ||
-				changed.has(candidate.itemId)
-			)
-				continue;
-			// An eviction that was refused is not tried again until its backoff
-			// ends. The backoff is its own: the ordinary cleanup above visits the
-			// same checkout first on every sweep, and sharing one booking meant
-			// a checkout it had refused was never offered for eviction at all.
-			const eviction = `evict:${candidate.path}`;
-			if (!this.cleanupDue(eviction)) {
-				hold(
-					candidate.name,
-					candidate.itemId,
-					`waiting for its retry backoff${this.refusals.has(candidate.path) ? `; last refused: ${this.refusals.get(candidate.path)}` : ""}`,
-				);
-				continue;
-			}
-			try {
-				await this.trackCleanup(candidate.itemId, () =>
-					candidate.remove((reason) =>
-						hold(candidate.name, candidate.itemId, `refused: ${reason}`),
-					),
-				);
-			} catch (error) {
-				hold(candidate.name, candidate.itemId, `failed: ${String(error)}`);
-				this.log("cleanup-deferred", candidate.itemId, String(error));
-				continue;
-			}
-			if (existsSync(candidate.run) && !held.has(candidate.name))
-				hold(
-					candidate.name,
-					candidate.itemId,
-					"refused: it still has a checkout inside",
-				);
-			if (!existsSync(candidate.run)) {
-				this.cleanupAfter.delete(eviction);
-				// The removed folder may have been the first member the shared
-				// measurement credited with a clone family's blocks; the cached
-				// sizes of the survivors no longer add up, so measure again.
-				this.runSizes = {};
-				total -= candidate.size;
-				this.log(
-					"checkout-evicted",
-					candidate.itemId,
-					`${candidate.run} released ${(candidate.size / 1024 ** 3).toFixed(1)} GB; ${(total / 1024 ** 3).toFixed(1)} GB retained`,
-				);
-			}
-		}
-		if (total > cap) {
-			for (const candidate of candidates)
-				if (existsSync(candidate.run) && !held.has(candidate.name))
-					hold(
-						candidate.name,
-						candidate.itemId,
-						"not reached before the cap was met",
-					);
-			for (const [name, { itemId, reason }] of held)
-				this.log("checkout-held", itemId, `${name}: ${reason}`);
-			this.log(
-				"checkout-cap-held",
-				undefined,
-				`${(total / 1024 ** 3).toFixed(1)} GB still retained: ${candidates.filter((candidate) => existsSync(candidate.run)).length} removable run folders refused removal or wait for their next try and ${names.length - candidates.length} are running, awaiting proof or protected; each folder's reason is in the checkout-held lines above`,
-			);
 		}
 	}
 	/** A held Work never occupies the dispatcher's serialized call queue. */
@@ -9180,7 +8493,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				}
 			}
 			if (!preflightPaused && !turnEndDeferred)
-				this.scheduleCleanup(receipt, true);
+				this.maintenance.scheduleCleanup(receipt, true);
 			// A pre-flight pause before preparation has no receipt to update.
 			if (!preflightPaused || receipt.session) this.save(path, receipt);
 		}
@@ -9512,19 +8825,6 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			this.log("unpushed-record-deferred", receipt.itemId, String(error));
 		}
 	}
-	private scheduleCleanup(receipt: Receipt, ownRun = false) {
-		if (this.maintenance.has(receipt.itemId)) return;
-		this.trackCleanup(receipt.itemId, () =>
-			this.cleanupWorktree(receipt, { ownRun }).catch((error) =>
-				this.log("cleanup-deferred", receipt.itemId, String(error)),
-			),
-		);
-	}
-	private trackCleanup(itemId: string, cleanup: () => Promise<void>) {
-		const task = cleanup().finally(() => this.maintenance.delete(itemId));
-		this.maintenance.set(itemId, task);
-		return task;
-	}
 	/**
 	 * A runner whose folder is no Git repository gives every task an empty
 	 * folder, so it can write documents and answers but not change code.
@@ -9534,86 +8834,6 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			!this.deps.hasRepository(this.options.repo)
 			? "This computer has no project folder; code tasks need one"
 			: undefined;
-	}
-	/**
-	 * A checkout may be removed once its run is terminal, admission is resolved,
-	 * proof collection and reporting finished, and no live process owns it.
-	 * Terminal Attempts save remaining work in Git refs before removal. Cap
-	 * pressure may also evict a checkout retained for a retry (`retained`),
-	 * including a failed run's checkout kept for the next try.
-	 */
-	private checkoutCleanupReady(receipt: Receipt, retained = false): boolean {
-		return (
-			["settled", "deferred", "failed"].includes(receipt.phase) &&
-			(retained ||
-				(!awaitsRetry(receipt) &&
-					((receipt.outcome === "expired" && !receipt.transportInterrupted) ||
-						(!retainsInterruptedWork(receipt) &&
-							!hasRetiredQuestion(receipt))))) &&
-			receipt.admissionState !== "unknown" &&
-			// An expired Attempt cannot report its result. If its checkout is
-			// evicted, a fresh Attempt restores the saved work from the Git ref.
-			(receipt.outcome === "expired" ||
-				(receipt.pendingCommitProof === undefined &&
-					!receipt.pendingObservation)) &&
-			!!receipt.repo &&
-			resolve(receipt.repo).startsWith(resolve(this.directory, "runs") + sep) &&
-			(!receipt.pid || !alive(receipt.pid))
-		);
-	}
-	private async cleanupWorktree(
-		receipt: Receipt,
-		{
-			retained = false,
-			ownRun = false,
-			refused,
-		}: {
-			retained?: boolean;
-			ownRun?: boolean;
-			refused?: (reason: string) => void;
-		} = {},
-	) {
-		if (!this.checkoutCleanupReady(receipt, retained)) return;
-		// A settle-time call finishes the running slot it holds; every other
-		// call rechecks that no live or preparing run uses this checkout. An
-		// earlier version can share the checkout a newer run is reusing.
-		if (
-			!ownRun &&
-			(this.running.has(receipt.itemId) || this.preparing.has(receipt.itemId))
-		)
-			return;
-		// An earlier pass may have removed the checkout while a sibling or a
-		// recovery folder kept the run folder; the call then only releases the
-		// registration, and the booked retry stays so the folder is revisited.
-		if (receipt.repoFree) {
-			this.archiveEmptiedRun(dirname(receipt.repo!), receipt.itemId);
-			return;
-		}
-		const present = existsSync(receipt.repo!);
-		const freeBefore = present ? this.deps.freeDiskBytes(this.directory) : 0;
-		if (
-			await this.deps.cleanup(
-				this.options.repo,
-				receipt.repo!,
-				isSettlementOutcome(receipt.outcome) ? "terminal" : retained,
-				this.noteRefusal(receipt.repo!, refused),
-			)
-		) {
-			this.refusals.delete(receipt.repo!);
-			if (present) {
-				this.cleanupAfter.delete(receipt.repo!);
-				const freedBytes = Math.max(
-					0,
-					this.deps.freeDiskBytes(this.directory) - freeBefore,
-				);
-				this.log(
-					"worktree-cleaned",
-					receipt.itemId,
-					`${receipt.repo}; freed ${freedBytes} bytes`,
-				);
-			}
-			this.archiveEmptiedRun(dirname(receipt.repo!), receipt.itemId);
-		}
 	}
 	private async skillRevisionProof(
 		receipt: Receipt,
@@ -11596,7 +10816,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				receipt.itemId,
 				"Canonical lease elapsed; result retained, fresh admission required",
 			);
-			this.scheduleCleanup(receipt);
+			this.maintenance.scheduleCleanup(receipt);
 			return;
 		}
 		if (attempt.outcome) {
@@ -11624,7 +10844,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			this.save(path, receipt);
 			this.log("settlement-reconciled", receipt.itemId, attempt.outcome);
 			await this.complete(receipt, true);
-			this.scheduleCleanup(receipt);
+			this.maintenance.scheduleCleanup(receipt);
 		} else if (
 			attempt.expiresAt &&
 			Date.parse(attempt.expiresAt) > Date.now()
@@ -11636,7 +10856,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					evidence.kind === "terminal_error"
 				) {
 					await this.reconcileOpenCodeTerminalEvidence(receipt, evidence);
-					this.scheduleCleanup(receipt);
+					this.maintenance.scheduleCleanup(receipt);
 					return;
 				}
 				if (resumableAfterRestart(receipt, attempt) && !this.stopping) {
@@ -11685,7 +10905,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			if (receipt.pendingCommitProof === undefined)
 				await this.renewLease(this.leaseIdentity(receipt));
 			await this.settle(receipt);
-			this.scheduleCleanup(receipt);
+			this.maintenance.scheduleCleanup(receipt);
 		} else {
 			receipt.recheckAt = Math.max(
 				receipt.recheckAt ?? 0,
@@ -11716,7 +10936,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				(async () => {
 					await Promise.all(this.running.values());
 					await Promise.all(this.identityReads);
-					await Promise.all(this.maintenance.values());
+					await Promise.all(this.maintenance.pending());
 					return true as const;
 				})(),
 				deadline,
