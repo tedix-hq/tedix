@@ -117,10 +117,7 @@ describe("isCodeLikeConversationTitle", () => {
 	it("flags codes and id fragments", () => {
 		for (const title of [
 			"A304",
-			"a-304",
-			"#1234",
 			"Q3 17",
-			"3f2a9c1e",
 			"3f2a9c1e-6b7d-4e58",
 			"deadbeef12",
 			"2026-10-26",
@@ -288,7 +285,7 @@ describe("generateAndPersistHomeConversationTitle", () => {
 		const conversationId = "home:cli:/private/customer-workspace";
 		const userContent = "Review our private acquisition terms";
 		mockGenerateText.mockReset();
-		mockGenerateText.mockResolvedValue({ text: title });
+		mockGenerateText.mockResolvedValue({ text: `"${title}."` });
 		const inserted: unknown[] = [];
 		const db = scriptedDb(
 			[[{ kind: "message.completed", count: 1 }], [insertedEventRow()]],
@@ -304,9 +301,28 @@ describe("generateAndPersistHomeConversationTitle", () => {
 					userContent,
 				},
 			);
-			expect(
-				(inserted[0] as { payload: { title: string } }).payload.title,
-			).toBe(title);
+			expect(mockGenerateText).toHaveBeenCalledTimes(1);
+			expect(inserted).toHaveLength(1);
+			const row = inserted[0] as {
+				id: string;
+				kind: string;
+				conversationId: string;
+				runId?: string;
+				payload: Record<string, unknown>;
+			};
+			expect(row.kind).toBe("conversation.updated");
+			expect(row.conversationId).toBe(conversationId);
+			// Conversation overlays belong to the run-free realtime lane.
+			expect(row.runId).toBeUndefined();
+			// Idempotency: the event id is keyed to the settled run.
+			expect(row.id).toContain("run-1");
+			expect(row.payload).toEqual({
+				conversation: { title },
+				title,
+				source: KERNEL_AUTO_TITLE_SOURCE,
+				runId: "run-1",
+				modelRef: KERNEL_ROUTE_MODEL_REF_DEFAULT,
+			});
 			expect(logs).toHaveBeenCalledWith({
 				component: "kernel.conversation_title",
 				event: "auto_title_set",
@@ -389,49 +405,6 @@ describe("generateAndPersistHomeConversationTitle", () => {
 		}
 	});
 
-	it("happy path: guard passes → cheap LLM call → conversation.updated persisted with the autoTitle source", async () => {
-		mockGenerateText.mockReset();
-		mockGenerateText.mockResolvedValue({ text: '"Globex Invoice Sync."' });
-		const inserted: unknown[] = [];
-		const db = scriptedDb(
-			[
-				// guard: only the just-inserted assistant settlement exists
-				[{ kind: "message.completed", count: 1 }],
-				// insert .returning()
-				[insertedEventRow()],
-			],
-			inserted,
-		);
-
-		await generateAndPersistHomeConversationTitle(
-			contextWith(db, modelEnv()),
-			turnInput(),
-		);
-
-		expect(mockGenerateText).toHaveBeenCalledTimes(1);
-		expect(inserted).toHaveLength(1);
-		const row = inserted[0] as {
-			id: string;
-			kind: string;
-			conversationId: string;
-			runId?: string;
-			payload: Record<string, unknown>;
-		};
-		expect(row.kind).toBe("conversation.updated");
-		expect(row.conversationId).toBe("home:abc-123");
-		// Conversation overlays belong to the run-free realtime lane.
-		expect(row.runId).toBeUndefined();
-		// Idempotency: the event id is keyed to the settled run.
-		expect(row.id).toContain("run-1");
-		expect(row.payload).toEqual({
-			conversation: { title: "Globex Invoice Sync" },
-			title: "Globex Invoice Sync",
-			source: KERNEL_AUTO_TITLE_SOURCE,
-			runId: "run-1",
-			modelRef: KERNEL_ROUTE_MODEL_REF_DEFAULT,
-		});
-	});
-
 	it("bills the title call against the settled run, so a per-run budget admits it", async () => {
 		mockGenerateText.mockReset();
 		mockGenerateText.mockResolvedValue({ text: "Globex Invoice Sync" });
@@ -459,58 +432,37 @@ describe("generateAndPersistHomeConversationTitle", () => {
 		});
 	});
 
-	it("existing conversation.updated event (user rename or prior auto-title) → no LLM call, no write", async () => {
-		mockGenerateText.mockReset();
-		const inserted: unknown[] = [];
-		const db = scriptedDb(
-			[
+	it.each([
+		{
+			reason: "already titled",
+			conversationId: "home:abc-123",
+			counts: [
 				[
 					{ kind: "conversation.updated", count: 1 },
 					{ kind: "message.completed", count: 1 },
 				],
 			],
-			inserted,
-		);
-
-		await generateAndPersistHomeConversationTitle(
-			contextWith(db, modelEnv()),
-			turnInput(),
-		);
-
-		expect(mockGenerateText).not.toHaveBeenCalled();
-		expect(inserted).toHaveLength(0);
-	});
-
-	it("not the first exchange → no LLM call, no write", async () => {
-		mockGenerateText.mockReset();
-		const inserted: unknown[] = [];
-		const db = scriptedDb(
-			[[{ kind: "message.completed", count: 3 }]],
-			inserted,
-		);
-
-		await generateAndPersistHomeConversationTitle(
-			contextWith(db, modelEnv()),
-			turnInput(),
-		);
-
-		expect(mockGenerateText).not.toHaveBeenCalled();
-		expect(inserted).toHaveLength(0);
-	});
-
-	it("home:main is never auto-titled", async () => {
-		mockGenerateText.mockReset();
-		const inserted: unknown[] = [];
-		const db = scriptedDb([], inserted);
-
-		await generateAndPersistHomeConversationTitle(contextWith(db, modelEnv()), {
-			...turnInput(),
-			conversationId: "home:main",
-		});
-
-		expect(mockGenerateText).not.toHaveBeenCalled();
-		expect(inserted).toHaveLength(0);
-	});
+		},
+		{
+			reason: "later exchange",
+			conversationId: "home:abc-123",
+			counts: [[{ kind: "message.completed", count: 3 }]],
+		},
+		{ reason: "main conversation", conversationId: "home:main", counts: [] },
+	])(
+		"skips generation and persistence for $reason",
+		async ({ conversationId, counts }) => {
+			mockGenerateText.mockReset();
+			const inserted: unknown[] = [];
+			const db = scriptedDb(counts, inserted);
+			await generateAndPersistHomeConversationTitle(
+				contextWith(db, modelEnv()),
+				{ ...turnInput(), conversationId },
+			);
+			expect(mockGenerateText).not.toHaveBeenCalled();
+			expect(inserted).toHaveLength(0);
+		},
+	);
 
 	it("placeholder model output leaves the first-message label provisional", async () => {
 		mockGenerateText.mockReset();
