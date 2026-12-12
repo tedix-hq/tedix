@@ -1,8 +1,14 @@
+import { createWorkspaceApprovals } from "./workspace-approvals";
+import {
+	type BindingTurn,
+	type TurnPolicy,
+	type WorkspaceCodeRun,
+	ENDED_CODE_RUN_ERROR,
+} from "./workspace-binding-call";
 import { createWorkspaceConversationMove } from "./workspace-conversation-move";
 import {
 	createWorkspaceMessageQueue,
 	type QueuedRequest,
-	type DecisionNote,
 	queuedReceipt,
 } from "./workspace-message-queue";
 import { createWorkspaceOutputProjection } from "./workspace-output-projection";
@@ -239,7 +245,6 @@ import {
 	actionClass,
 	READ_ONLY_REFUSAL,
 	STAGED_REASON,
-	isChatSchedulerChange,
 	TEDI_TOOL_RESOURCE,
 } from "./approval-modes";
 import {
@@ -475,13 +480,6 @@ function busyFrameText(type: string | undefined) {
 	return `${frameWhat(type)}: Tedix is busy right now. Try again in a moment.`;
 }
 
-/** Gates that run something on the sender's computer. */
-const MACHINE_RESOURCES = new Set([
-	"machine_read",
-	"machine_write",
-	"machine_command_read",
-]);
-
 /** The workspace row's chat settings, defaults applied. */
 interface WorkspaceChatSettings {
 	defaultTediId: string | null;
@@ -492,16 +490,6 @@ interface WorkspaceChatSettings {
 	/** The organization's mode for a person who picked none; null if unset. */
 	defaultApprovalMode: ApprovalMode | null;
 	readAt: number;
-}
-
-interface TurnPolicy {
-	/** A signed-in person sent it themself, not from an app. */
-	personSent: boolean;
-	machineAccess: boolean;
-	mode: ApprovalMode;
-	/** Someone other than the sender can open the workspace. */
-	shared: boolean;
-	readOnlyCommands?: ReadOnlyCommandPattern[];
 }
 
 /**
@@ -559,28 +547,6 @@ interface HandOff {
 	/** Who handed it: the answering tedi's name or the workspace agent. */
 	from: string;
 	note: string;
-}
-
-/**
- * The file an approved write saved, read from the write's result, so the
- * chat can take the change back later. Revision 1 means the write created it.
- */
-function changedOutput(
-	value: unknown,
-): { outputId: string; revision: number } | null {
-	if (!value || typeof value !== "object") return null;
-	const { id, revision, kind } = value as Record<string, unknown>;
-	if (typeof id !== "string" || typeof kind !== "string") return null;
-	if (typeof revision !== "number" || !Number.isInteger(revision)) return null;
-	return { outputId: id, revision };
-}
-
-/** The app an approved `env.apps.create` saved, read from its result. */
-function createdApp(value: unknown): { appId: string; name: string } | null {
-	if (!value || typeof value !== "object") return null;
-	const { id, name } = value as Record<string, unknown>;
-	if (typeof id !== "string" || typeof name !== "string") return null;
-	return { appId: id, name: name.slice(0, 120) };
 }
 
 /**
@@ -780,15 +746,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		Promise<AvailableWorkspaceConnection[]>
 	>();
 	/** The code run each running turn is waiting for; no entry between runs. */
-	readonly #codeRuns = new Map<
-		string,
-		{
-			id: string;
-			supportsImages: boolean;
-			files: Array<() => Promise<string>>;
-			imageAttachments: WorkspaceImageAttachment[];
-		}
-	>();
+	readonly #codeRuns = new Map<string, WorkspaceCodeRun>();
 	/** Views each running turn has put in its answer. */
 	readonly #viewsShown = new Map<string, number>();
 	readonly #toolImagesShown = new Map<string, number>();
@@ -817,6 +775,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	readonly #queue: ReturnType<typeof createWorkspaceMessageQueue>;
 
 	readonly #moves: ReturnType<typeof createWorkspaceConversationMove>;
+
+	readonly #approvals: ReturnType<typeof createWorkspaceApprovals>;
 
 	constructor(ctx: DurableObjectState, env: WorkspaceEnv) {
 		super(ctx, env, tenantStoreDefinition);
@@ -958,6 +918,24 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			announceConversation: this.#announceConversation.bind(this),
 			events: this.#events,
 			conversationTediId: this.#conversationTediId.bind(this),
+		});
+
+		this.#approvals = createWorkspaceApprovals({
+			...workspace,
+			turn: this.#turn.bind(this),
+			expireStaged: this.#expireStaged.bind(this),
+			deciding: this.#deciding,
+			staged: this.#staged,
+			queue: this.#queue,
+			runningTurnIn: this.#runningTurnIn.bind(this),
+			stagedReceipts: this.#stagedReceipts,
+			accountService: this.accountService.bind(this),
+			stagedReady: this.#stagedReady.bind(this),
+			turnPolicy: this.#turnPolicy.bind(this),
+			machineService: this.machineService.bind(this),
+			compliance: this.#compliance,
+			events: this.#events,
+			invokeBinding: this.#invokeBinding.bind(this),
 		});
 		const scope = this.#store.get<WorkspaceScope>("activity-scope");
 		let interrupted = 0;
@@ -2913,13 +2891,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return this.#history(conversationId, limit);
 	}
 
-	/**
-	 * A person decides a held write. On approve the same call runs again with
-	 * the receipt, lands as a second change record, and the turn continues so
-	 * the model can finish its answer; on deny the hold is recorded and the
-	 * conversation moves on.
-	 */
-	async decideApproval(
+	decideApproval(
 		scope: WorkspaceScope,
 		input: {
 			approvalId: string;
@@ -2930,72 +2902,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			likeThis?: boolean;
 		},
 	): Promise<ApprovalResult> {
-		this.bindScope(scope);
-		const alike =
-			input.likeThis && input.decision === "approve"
-				? this.#approveAllLike(input.approvalId, input.by)
-				: [];
-		return (
-			await this.decideApprovals(scope, {
-				approvalIds: [input.approvalId, ...alike],
-				decision: input.decision,
-				by: input.by,
-				...(input.note ? { note: input.note } : {}),
-			})
-		)[0]!;
+		return this.#approvals.decideApproval(scope, input);
 	}
 
-	/** Only the person whose computer it is decides what runs on it. */
-	#mayDecide(approval: ApprovalRow, by: string) {
-		return (
-			!MACHINE_RESOURCES.has(approval.resource) ||
-			this.#turn(approval.turn_id)?.actor_id === by
-		);
-	}
-
-	/**
-	 * "Approve all like this": the same gate and kind of action in the same
-	 * turn. Records it for the rest of that turn while it runs and returns the
-	 * other requests of that kind still waiting in it. Never across turns, and
-	 * never for what Tedix always asks for.
-	 */
-	#approveAllLike(approvalId: string, by: string): string[] {
-		const [approval] = this.#store.exec<ApprovalRow>(
-			"SELECT * FROM approvals WHERE approval_id = ?",
-			approvalId,
-		);
-		if (
-			!approval?.action_class ||
-			approval.action_class === "always" ||
-			!this.#mayDecide(approval, by)
-		)
-			return [];
-		if (this.#turn(approval.turn_id)?.status === "running") {
-			const key = `approve-all:${approval.turn_id}`;
-			const kinds = this.#store.get<string[]>(key) ?? [];
-			const kind = `${approval.resource}:${approval.action_class}`;
-			if (!kinds.includes(kind)) this.#store.put(key, [...kinds, kind]);
-		}
-		return this.#store
-			.exec<{ approval_id: string }>(
-				"SELECT approval_id FROM approvals WHERE turn_id = ? AND resource = ? AND action_class = ? AND status = 'pending' AND approval_id != ? ORDER BY rowid ASC",
-				approval.turn_id,
-				approval.resource,
-				approval.action_class,
-				approvalId,
-			)
-			.map((row) => row.approval_id);
-	}
-
-	/**
-	 * Decide several held writes together, one at a time in the order given;
-	 * they may come from different conversations. The run stops at the first
-	 * change that fails to apply, or at a request someone decided the other
-	 * way, and leaves the rest waiting: a later change may build on the one
-	 * that did not land. Held calls and staged changes that unblock the
-	 * agent's plan can continue in one turn per conversation.
-	 */
-	async decideApprovals(
+	decideApprovals(
 		scope: WorkspaceScope,
 		input: {
 			approvalIds: string[];
@@ -3005,160 +2915,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			alwaysAllow?: true;
 		},
 	): Promise<ApprovalResult[]> {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			this.bindScope(scope);
-			const results: ApprovalResult[] = [];
-			const approve = input.decision === "approve";
-			const rows = input.approvalIds.map((approvalId) => {
-				const [approval] = this.#store.exec<ApprovalRow>(
-					"SELECT * FROM approvals WHERE approval_id = ?",
-					approvalId,
-				);
-				if (!approval) throw new Error("Unknown approval");
-				this.#expireStaged(approval.conversation_id);
-				if (!this.#mayDecide(approval, input.by))
-					throw new Error(
-						"Not decided: only the person who sent the message can approve using their computer.",
-					);
-				return approval;
-			});
-			/** What this run decided, by conversation, in the order it happened. */
-			const decided = new Map<
-				string,
-				{
-					first: ApprovalRow;
-					settled: Array<{
-						index: number;
-						approvalId: string;
-						originTurnIds: string[];
-						applied: boolean;
-					}>;
-					summaries: string[];
-				}
-			>();
-			let stopped = false;
-			for (const [index, approval] of rows.entries()) {
-				if (stopped) {
-					results.push({ applied: false, left: true });
-					continue;
-				}
-				const approvalId = approval.approval_id;
-				// The rows above were read before the first change was applied, and
-				// applying one lets other calls in. So each request is taken here,
-				// just before it is applied, and only if it is still waiting.
-				const outcome = await this.#settleApproval(scope, approval, input);
-				if (!outcome) {
-					// Someone else decided it, or is still applying it: wait for that
-					// to land and report what it was.
-					await this.#deciding.get(approvalId);
-					const [current] = this.#store.exec<{ status: ApprovalRow["status"] }>(
-						"SELECT status FROM approvals WHERE approval_id = ?",
-						approvalId,
-					);
-					const otherwise = approve
-						? current?.status === "denied"
-						: current?.status !== "denied";
-					stopped = otherwise;
-					results.push({
-						...(this.#store.get<{ applied: boolean; turnId?: string }>(
-							`approval-result:${approvalId}`,
-						) ?? { applied: current?.status === "applied" }),
-						alreadyDecided: true,
-						...(otherwise
-							? { stopped: { reason: "decided_otherwise" as const } }
-							: {}),
-					});
-					continue;
-				}
-				if (outcome.refusal) {
-					stopped = true;
-					results.push({
-						applied: false,
-						stopped: { reason: "failed", error: outcome.refusal },
-					});
-					continue;
-				}
-				const staged = this.#staged.get(approvalId);
-				const waitKey = `approval-wait:${approvalId}`;
-				const waitingTurnId = staged
-					? this.#store.get<string>(waitKey)
-					: undefined;
-				if (waitingTurnId) this.#store.delete(waitKey);
-				if (!staged || (waitingTurnId && outcome.applied)) {
-					const conversation = decided.get(approval.conversation_id) ?? {
-						first: approval,
-						settled: [],
-						summaries: [],
-					};
-					decided.set(approval.conversation_id, conversation);
-					conversation.settled.push({
-						index,
-						approvalId,
-						applied: outcome.applied,
-						originTurnIds: waitingTurnId
-							? [approval.turn_id, waitingTurnId]
-							: [approval.turn_id],
-					});
-					conversation.summaries.push(outcome.summary);
-				}
-				const failed = approve && !outcome.applied;
-				stopped = failed;
-				results.push({
-					applied: outcome.applied,
-					...(failed
-						? {
-								stopped: {
-									reason: "failed" as const,
-									...(outcome.outcome && !outcome.outcome.ok
-										? { error: outcome.outcome.error }
-										: {}),
-								},
-							}
-						: {}),
-				});
-			}
-			for (const [conversationId, { first, settled, summaries }] of decided) {
-				const note: DecisionNote = {
-					by: input.by,
-					tediId: first.tedi_id,
-					originTurnIds: [
-						...new Set(
-							settled.flatMap(({ originTurnIds }) =>
-								originTurnIds.flatMap((id) => this.#queue.createOrigins(id)),
-							),
-						),
-					],
-					text: summaries.join("\n"),
-					displayText:
-						settled.length > 1
-							? approve
-								? `Approved ${settled.length} requested actions.`
-								: `Denied ${settled.length} requested actions.`
-							: approve
-								? "Approved the requested action."
-								: "Denied the requested action.",
-				};
-				// The person kept chatting and a turn is still working: it would race
-				// a second answer. The results wait for that turn to finish.
-				if (this.#runningTurnIn(conversationId)) {
-					this.#queue.queueDecisionNote(conversationId, note);
-					continue;
-				}
-				const { turnId } = await this.#queue.sendDecisionNotes(
-					scope,
-					conversationId,
-					[note],
-				);
-				for (const item of settled) {
-					this.#store.put(`approval-result:${item.approvalId}`, {
-						applied: item.applied,
-						turnId,
-					});
-					results[item.index] = { ...results[item.index]!, turnId };
-				}
-			}
-			return results;
-		});
+		return this.#approvals.decideApprovals(scope, input);
 	}
 
 	#runningTurnIn(conversationId: string): TurnRow | undefined {
@@ -3166,35 +2923,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			"SELECT * FROM turns WHERE conversation_id = ? AND status = 'running' LIMIT 1",
 			conversationId,
 		)[0];
-	}
-
-	/** A finished reply opted in to resuming after a specific staged change. */
-	#waitForStagedApproval(turn: TurnRow, approvalId: string) {
-		const [approval] = this.#store.exec<ApprovalRow>(
-			"SELECT * FROM approvals WHERE approval_id = ? AND conversation_id = ?",
-			approvalId,
-			turn.conversation_id,
-		);
-		if (!approval || !this.#staged.get(approvalId)) return;
-		const origin = this.#turn(approval.turn_id);
-		if (origin?.actor_id !== turn.actor_id || origin.tedi_id !== turn.tedi_id)
-			return;
-		if (approval.status === "pending" || approval.status === "approved") {
-			this.#store.put(`approval-wait:${approvalId}`, turn.turn_id);
-		} else if (approval.status === "applied" && approval.decided_by) {
-			// The person accepted while the model was still writing its reply.
-			const summary = this.#stagedReceipts.get(turn.turn_id)?.get(approvalId);
-			if (!summary) return;
-			this.#queue.queueDecisionNote(turn.conversation_id, {
-				by: approval.decided_by,
-				tediId: turn.tedi_id,
-				originTurnIds: [approval.turn_id, turn.turn_id].flatMap((id) =>
-					this.#queue.createOrigins(id),
-				),
-				text: summary,
-				displayText: "Approved the requested action.",
-			});
-		}
 	}
 
 	takeQueuedMessages(scope: WorkspaceScope, turnId: string): AddedMessage[] {
@@ -3521,337 +3249,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	/**
-	 * Record one decision and, on approve, run the held call.
-	 *
-	 * Take the request before awaiting anything. Other decisions wait for the
-	 * first caller, including while the API authorizes an account read decision.
-	 */
-	async #settleApproval(
-		scope: WorkspaceScope,
-		approval: ApprovalRow,
-		input: {
-			decision: "approve" | "deny";
-			by: string;
-			note?: string;
-			alwaysAllow?: true;
-			/** A file write that applies at once, not a decision made by hand. */
-			automatic?: boolean;
-			dependsOnRejected?: boolean;
-		},
-	): Promise<{
-		applied: boolean;
-		summary: string;
-		refusal?: string;
-		outcome?: { ok: true; value: unknown } | { ok: false; error: string };
-	} | null> {
-		const approvalId = approval.approval_id;
-		if (
-			approval.binding === "work" &&
-			approval.method === "respondInteraction" &&
-			(input.automatic || this.#turn(approval.turn_id)?.actor_id !== input.by)
-		)
-			return {
-				applied: false,
-				summary: "",
-				refusal:
-					"Only the person this Work request is waiting for can decide its answer.",
-			};
-		while (this.#deciding.has(approvalId)) await this.#deciding.get(approvalId);
-		const [current] = this.#store.exec<{ status: ApprovalRow["status"] }>(
-			"SELECT status FROM approvals WHERE approval_id = ?",
-			approvalId,
-		);
-		if (current?.status !== "pending") return null;
-		const now = new Date().toISOString();
-		const state = input.decision === "approve" ? "approved" : "denied";
-		let landed = () => {};
-		this.#deciding.set(
-			approvalId,
-			new Promise<void>((resolve) => {
-				landed = resolve;
-			}),
-		);
-		try {
-			const rule = input.alwaysAllow
-				? await this.#commandRuleForDecision(scope, approval, input.by)
-				: null;
-			if (input.alwaysAllow && !rule)
-				return {
-					applied: false,
-					summary: "",
-					refusal:
-						"You can only save a rule for a command on your own computer.",
-				};
-			if (
-				approval.binding === "accounts" &&
-				["read", "write"].includes(approval.method)
-			) {
-				const decision =
-					await this.accountService().decideLinkedAccountApproval({
-						...scope,
-						conversationId: approval.conversation_id,
-						approvalRequestId: approvalId,
-						by: input.by,
-						decision: input.decision,
-					});
-				if (decision.status === "refused")
-					return { applied: false, summary: "", refusal: decision.message };
-			}
-			const staged = this.#staged.get(approvalId);
-			const prepared =
-				staged && input.decision === "approve"
-					? await this.#stagedReady(scope, approval, staged)
-					: undefined;
-			if (prepared && "wait" in prepared)
-				return { applied: false, summary: "", refusal: prepared.wait };
-			const result = await this.#applyDecision(
-				scope,
-				approval,
-				input,
-				state,
-				now,
-				staged,
-				prepared,
-			);
-			if (rule && result.outcome?.ok) {
-				const command = result.outcome.value as {
-					status?: string;
-					error?: string;
-				};
-				if (
-					command.status === "done" ||
-					command.status === "pending" ||
-					command.status === "claimed"
-				)
-					new CommandRules(this.#store).save(input.by, approvalId, rule);
-				else
-					return {
-						...result,
-						refusal:
-							command.error ??
-							"The computer did not accept the command. The rule was not saved.",
-					};
-			}
-			return result;
-		} finally {
-			this.#deciding.delete(approvalId);
-			landed();
-		}
-	}
-
-	async #commandRuleForDecision(
-		scope: WorkspaceScope,
-		approval: ApprovalRow,
-		by: string,
-	) {
-		if (
-			approval.actor_id !== by ||
-			approval.binding !== "machine" ||
-			!approval.action_class ||
-			approval.action_class === "always"
-		)
-			return null;
-		const args = JSON.parse(approval.args) as unknown[];
-		if (boundedEventInput(args[0]) !== args[0]) return null;
-		const rule = commandRuleScope(approval.resource, approval.method, args);
-		if (!rule) return null;
-		const policy = await this.#turnPolicy(scope, approval.turn_id);
-		if (
-			!policy.personSent ||
-			!policy.machineAccess ||
-			policy.mode === "read_only"
-		)
-			return null;
-		const machine = workspaceMachine({
-			scope,
-			userId: by,
-			tediId: approval.tedi_id,
-			api: this.machineService(),
-		});
-		return (await machine.isOwn(rule.machine)) ? rule : null;
-	}
-
-	async #applyDecision(
-		scope: WorkspaceScope,
-		approval: ApprovalRow,
-		input: {
-			decision: "approve" | "deny";
-			by: string;
-			note?: string;
-			automatic?: boolean;
-			/** Rejected because the staged change it builds on was rejected. */
-			dependsOnRejected?: boolean;
-		},
-		state: "approved" | "denied",
-		now: string,
-		staged?: StagedRow,
-		/** For a staged change: the call accepting it runs, or why it cannot. */
-		prepared?: { args: unknown[]; argsHash: string } | { error: string },
-	): Promise<{
-		applied: boolean;
-		summary: string;
-		outcome?: { ok: true; value: unknown } | { ok: false; error: string };
-	}> {
-		const approvalId = approval.approval_id;
-		const call =
-			prepared && "args" in prepared
-				? prepared
-				: {
-						args: JSON.parse(approval.args) as unknown[],
-						argsHash: approval.args_hash,
-					};
-		if (approval.binding !== "accounts")
-			this.#compliance.recordApproval(approvalId, state, input.by, {
-				resource: approval.resource,
-				operation: approval.method,
-				argsHash: call.argsHash,
-			});
-		this.#store.run(
-			"UPDATE approvals SET status = ?, decided_by = ?, decided_at = ? WHERE approval_id = ?",
-			state,
-			input.by,
-			now,
-			approvalId,
-		);
-		this.#events.append(approval.conversation_id, {
-			type: "approval.decided",
-			approvalId,
-			decision: input.decision,
-			by: input.by,
-			at: now,
-			...(input.automatic ? { automatic: true as const } : {}),
-			...(input.dependsOnRejected ? { dependsOnRejected: true as const } : {}),
-		});
-		let summary: string;
-		let applied = false;
-		let result:
-			| { ok: true; value: unknown }
-			| { ok: false; error: string }
-			| undefined;
-		if (input.decision === "approve") {
-			const refused =
-				prepared && "error" in prepared
-					? { ok: false as const, error: prepared.error }
-					: null;
-			const schedulerChange = isChatSchedulerChange(
-				approval.resource,
-				approval.method,
-				call.args[0],
-			);
-			const outcome =
-				refused ??
-				(await this.#invokeBinding(
-					scope,
-					{
-						turnId: approval.turn_id,
-						conversationId: approval.conversation_id,
-						actor:
-							approval.binding === "memory" && approval.method === "review"
-								? { id: input.by, kind: "user" }
-								: { id: approval.actor_id, kind: approval.actor_kind },
-					},
-					approval.binding,
-					approval.method,
-					call.args,
-					approval.binding === "accounts" ||
-						schedulerChange ||
-						(approval.binding === "tedi" && !input.automatic)
-						? approvalId
-						: undefined,
-					true,
-					staged?.kind === "file_action"
-						? (JSON.parse(staged.state) as WorkspaceFileState)
-						: undefined,
-					schedulerChange ? approval.step_id : undefined,
-				).catch((error: unknown) => ({
-					ok: false as const,
-					error: error instanceof Error ? error.message : String(error),
-				})));
-			applied = outcome.ok;
-			result = outcome;
-			const status = applied ? "applied" : "failed";
-			this.#store.run(
-				"UPDATE approvals SET status = ? WHERE approval_id = ?",
-				status,
-				approvalId,
-			);
-			const createsApp =
-				approval.binding === "apps" && approval.method === "create";
-			const accountRead = approval.binding === "accounts";
-			const output =
-				outcome.ok && !createsApp && !accountRead
-					? changedOutput(outcome.value)
-					: null;
-			const app = outcome.ok && createsApp ? createdApp(outcome.value) : null;
-			const fileUndo =
-				outcome.ok && isWorkspaceFileAction(approval.binding, approval.method)
-					? (outcome.value as WorkspaceFileActionResult).undo
-					: undefined;
-			if (fileUndo) this.#store.put(`file-action-undo:${approvalId}`, fileUndo);
-			this.#events.append(approval.conversation_id, {
-				type: "approval.executed",
-				approvalId,
-				status,
-				...(!outcome.ok ? { error: outcome.error } : {}),
-				...(output ? { output } : {}),
-				...(app ? { app } : {}),
-				...(fileUndo ? { undoFileAction: true as const } : {}),
-			});
-			const resultText = outcome.ok ? JSON.stringify(outcome.value) : "";
-			const createdId =
-				outcome.ok && staged?.creates
-					? (outcome.value as { id?: unknown } | null)?.id
-					: undefined;
-			if (staged && typeof createdId === "string")
-				this.#staged.setResult(approvalId, createdId);
-			summary = staged
-				? outcome.ok
-					? `Accepted by ${input.by}; the staged change ${staged.title} is now applied: ${resultText.slice(0, 2_000)}`
-					: `Accepted by ${input.by}, but the staged change ${staged.title} was not applied: ${outcome.error}`
-				: outcome.ok
-					? accountRead
-						? `The approved connected account read returned:\n${wrapUntrustedInput(resultText, "connected_account")}`
-						: `Approved by ${input.by}; ${approval.binding}.${approval.method} applied: ${resultText.slice(0, 2_000)}`
-					: `Approved by ${input.by} but ${approval.binding}.${approval.method} failed: ${outcome.error}`;
-		} else if (staged) {
-			summary = `Rejected by ${input.by}${input.note ? ` (${input.note})` : ""}: the staged change ${staged.title} was discarded and nothing was applied. Do not stage it again unless the person asks.`;
-			// What builds on a rejected change is rejected with it, flagged.
-			const dependents = this.#staged.dependents(approvalId);
-			for (const dependent of dependents) {
-				const [row] = this.#store.exec<ApprovalRow>(
-					"SELECT * FROM approvals WHERE approval_id = ?",
-					dependent.approval_id,
-				);
-				if (row)
-					await this.#settleApproval(scope, row, {
-						decision: "deny",
-						by: input.by,
-						note: `it builds on ${staged.title}, which was rejected`,
-						dependsOnRejected: true,
-					});
-			}
-			if (dependents.length)
-				summary += ` Also rejected because they built on it: ${dependents.map((row) => row.title).join("; ")}.`;
-		} else {
-			summary = `Denied by ${input.by}${input.note ? `: ${input.note}` : ""}. Do not retry this action.`;
-		}
-		this.#store.put(`approval-result:${approvalId}`, { applied });
-		if (staged) {
-			if (!applied) this.#store.delete(`approval-wait:${approvalId}`);
-			else if (!this.#store.get<string>(`approval-wait:${approvalId}`)) {
-				const running = this.#runningTurnIn(approval.conversation_id);
-				if (running) {
-					const receipts =
-						this.#stagedReceipts.get(running.turn_id) ?? new Map();
-					receipts.set(approvalId, summary);
-					this.#stagedReceipts.set(running.turn_id, receipts);
-				}
-			}
-		}
-		return { applied, summary, ...(result ? { outcome: result } : {}) };
-	}
-
-	/**
 	 * Called by the sandbox loopback: run one method of one wrapped binding
 	 * for a turn that is running, on behalf of the code run that turn is
 	 * waiting for. Code that timed out, failed or finished may still be
@@ -3907,12 +3304,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	 */
 	async #stageCall(
 		scope: WorkspaceScope,
-		turn: {
-			turnId: string;
-			conversationId: string;
-			actor: { id: string; kind: ActorKind };
-			tediId?: string | null;
-		},
+		turn: BindingTurn,
 		policy: TurnPolicy,
 		call: { binding: string; method: string; args: unknown[]; stepId: string },
 		approvalId: string,
@@ -4149,11 +3541,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	async #stageWork(
 		scope: WorkspaceScope,
-		turn: {
-			turnId: string;
-			conversationId: string;
-			actor: { id: string; kind: ActorKind };
-		},
+		turn: BindingTurn,
 		call: { method: string; args: unknown[]; stepId: string },
 		approvalId: string,
 		now: Date,
@@ -4252,12 +3640,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	#insertStaged(
-		turn: {
-			turnId: string;
-			conversationId: string;
-			actor: { id: string; kind: ActorKind };
-			tediId?: string | null;
-		},
+		turn: BindingTurn,
 		stepId: string,
 		approvalId: string,
 		call: {
@@ -4779,7 +4162,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 								? [
 										frame.approvalId,
 										...(frame.likeThis && frame.decision === "approve"
-											? this.#approveAllLike(
+											? this.#approvals.approveAllLike(
 													frame.approvalId,
 													attachment.actorId,
 												)
@@ -5852,12 +5235,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	#bindings(
 		scope: WorkspaceScope,
-		turn: {
-			turnId: string;
-			runId?: string;
-			conversationId: string;
-			actor: { id: string; kind: ActorKind };
-		},
+		turn: BindingTurn,
 		policy: TurnPolicy,
 		approvalRequestId?: string,
 		/** Run against the conversation's pending layer: file writes stage. */
@@ -6302,13 +5680,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	async #invokeBinding(
 		scope: WorkspaceScope,
-		turn: {
-			turnId: string;
-			runId?: string;
-			conversationId: string;
-			actor: { id: string; kind: ActorKind };
-			tediId?: string | null;
-		},
+		turn: BindingTurn,
 		binding: string,
 		method: string,
 		args: unknown[],
@@ -6683,7 +6055,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				if (held) {
 					// Recorded under whoever the turn acts for, applied now, and
 					// the turn gets the result.
-					const settled = await this.#settleApproval(scope, held, {
+					const settled = await this.#approvals.settleApproval(scope, held, {
 						decision: "approve",
 						by: turn.actor.id,
 						automatic: true,
@@ -8061,7 +7433,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						result.stopReason === "answered" &&
 						result.waitForApprovalId
 					)
-						this.#waitForStagedApproval(
+						this.#approvals.waitForStagedApproval(
 							this.#turn(turnId)!,
 							result.waitForApprovalId,
 						);
@@ -8305,10 +7677,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		);
 	}
 }
-
-/** What a call is answered when its code run is not the one the turn waits for. */
-export const ENDED_CODE_RUN_ERROR =
-	"Not done: this code run has ended, so its calls are no longer accepted. This call changed nothing.";
 
 /**
  * Each code run of a turn has its own id, carried by the stubs in its `env`.
