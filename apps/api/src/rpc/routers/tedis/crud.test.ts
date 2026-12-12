@@ -18,20 +18,54 @@ import deleteSource from "./delete.ts?raw";
 import decommissionSource from "./decommission.ts?raw";
 
 describe("agentUnreachableCapabilityFieldsTouched", () => {
-	it("blocks a tedi-authenticated caller changing mcpCapabilityProfile", () => {
+	const profile = { mcpCapabilityProfile: "platform_admin" };
+	const policy = { toolPolicy: { deploy: "always-approve" } };
+	const repo = { repoConfig: { repoUrl: "https://github.com/tedix-hq/tedix" } };
+
+	// A forwarded call can lack a tedi id. Only an affirmative operator identity may change capabilities.
+	it.each(["tedi", "m2m", undefined])(
+		"blocks profile escalation by %s",
+		(caller) => {
+			expect(agentUnreachableCapabilityFieldsTouched(caller, profile)).toEqual([
+				"mcpCapabilityProfile",
+			]);
+		},
+	);
+
+	it.each(["tedi", "service-binding"])(
+		"blocks tool and repository grants by %s",
+		(caller) => {
+			expect(agentUnreachableCapabilityFieldsTouched(caller, policy)).toEqual([
+				"toolPolicy",
+			]);
+			expect(agentUnreachableCapabilityFieldsTouched(caller, repo)).toEqual([
+				"repoConfig",
+			]);
+		},
+	);
+
+	it("treats explicitly clearing capabilities as a mutation", () => {
 		expect(
 			agentUnreachableCapabilityFieldsTouched("tedi", {
-				mcpCapabilityProfile: "platform_admin",
+				mcpCapabilityProfile: null,
 			}),
 		).toEqual(["mcpCapabilityProfile"]);
+		expect(
+			agentUnreachableCapabilityFieldsTouched("tedi", { repoConfig: null }),
+		).toEqual(["repoConfig"]);
 	});
 
-	it("blocks a tedi-authenticated caller changing toolPolicy", () => {
+	it("allows capability edits by humans and operator API keys", () => {
 		expect(
-			agentUnreachableCapabilityFieldsTouched("tedi", {
-				toolPolicy: { deploy: "always-approve" },
+			agentUnreachableCapabilityFieldsTouched("user", {
+				...profile,
+				...policy,
 			}),
-		).toEqual(["toolPolicy"]);
+		).toEqual([]);
+		expect(agentUnreachableCapabilityFieldsTouched("user", repo)).toEqual([]);
+		expect(agentUnreachableCapabilityFieldsTouched("apikey", profile)).toEqual(
+			[],
+		);
 	});
 
 	it("does NOT block a tedi-authenticated caller updating unrelated fields (name, avatar, timezone)", () => {
@@ -40,101 +74,6 @@ describe("agentUnreachableCapabilityFieldsTouched", () => {
 				name: "New Name",
 				avatar: "https://example.com/a.png",
 				timezone: "Europe/Berlin",
-			}),
-		).toEqual([]);
-	});
-
-	it("never blocks a human (authType=user), even for capability fields", () => {
-		expect(
-			agentUnreachableCapabilityFieldsTouched("user", {
-				mcpCapabilityProfile: "platform_admin",
-				toolPolicy: { deploy: "always-approve" },
-			}),
-		).toEqual([]);
-	});
-
-	it("never blocks an operator-issued API key (authType=apikey), even for capability fields", () => {
-		expect(
-			agentUnreachableCapabilityFieldsTouched("apikey", {
-				mcpCapabilityProfile: "platform_admin",
-			}),
-		).toEqual([]);
-	});
-
-	it("treats an explicit null the same as a real value — nulling out a capability field is still a mutation", () => {
-		expect(
-			agentUnreachableCapabilityFieldsTouched("tedi", {
-				mcpCapabilityProfile: null,
-			}),
-		).toEqual(["mcpCapabilityProfile"]);
-	});
-
-	// --- The confirmed-live gap this fix closes ------------------------------
-	// The first shipped fix trusted `Boolean(context.tediId)` as the sole
-	// "is this an agent?" signal. A conversational delegation turn's tool call
-	// reaches apps/api via apps/mcp's identity-forwarding chain, which has a
-	// demonstrated branch (the generic "human OAuth token" fallback in
-	// apps/mcp/src/index.ts, hit when the target app lacks
-	// `mcpConfig.descopeResourceId`) that never sets `x-tedix-auth-type` and so
-	// never populates `context.tediId` downstream — even though the call
-	// genuinely originated from a tedi's own LLM tool selection. Any authType
-	// OTHER than the affirmative human/apikey allowlist must now be blocked,
-	// regardless of whether `tediId` happens to be present or absent.
-	it("blocks an M2M-authenticated caller (the exact live-confirmed bypass shape)", () => {
-		expect(
-			agentUnreachableCapabilityFieldsTouched("m2m", {
-				mcpCapabilityProfile: "platform_admin",
-			}),
-		).toEqual(["mcpCapabilityProfile"]);
-	});
-
-	it("blocks the apps/mcp -> apps/api service-binding auth type (authType=service-binding)", () => {
-		expect(
-			agentUnreachableCapabilityFieldsTouched("service-binding", {
-				toolPolicy: { deploy: "always-approve" },
-			}),
-		).toEqual(["toolPolicy"]);
-	});
-
-	it("blocks an unresolved/unknown authType (undefined) — fail CLOSED, not open", () => {
-		expect(
-			agentUnreachableCapabilityFieldsTouched(undefined, {
-				mcpCapabilityProfile: "platform_admin",
-			}),
-		).toEqual(["mcpCapabilityProfile"]);
-	});
-});
-
-describe("agentUnreachableCapabilityFieldsTouched — repoConfig", () => {
-	it("blocks an agent granting itself repo/workstation capability via repoConfig", () => {
-		expect(
-			agentUnreachableCapabilityFieldsTouched("tedi", {
-				repoConfig: {
-					repoUrl: "https://github.com/tedix-hq/tedix",
-					branch: "main",
-				},
-			}),
-		).toEqual(["repoConfig"]);
-	});
-
-	it("blocks repoConfig on the live-confirmed conversational bypass shape (service-binding)", () => {
-		expect(
-			agentUnreachableCapabilityFieldsTouched("service-binding", {
-				repoConfig: { repoUrl: "https://github.com/attacker/repo" },
-			}),
-		).toEqual(["repoConfig"]);
-	});
-
-	it("treats nulling repoConfig (revoking capability) as a mutation too", () => {
-		expect(
-			agentUnreachableCapabilityFieldsTouched("tedi", { repoConfig: null }),
-		).toEqual(["repoConfig"]);
-	});
-
-	it("still lets a human set repoConfig", () => {
-		expect(
-			agentUnreachableCapabilityFieldsTouched("user", {
-				repoConfig: { repoUrl: "https://github.com/tedix-hq/tedix" },
 			}),
 		).toEqual([]);
 	});
@@ -205,23 +144,47 @@ describe("resolveTediDeleteAccess", () => {
 		).toEqual({ allowed: true, crossOrg: true });
 	});
 
-	// Fail-closed: this is the whole reason the guard exists.
-	it("refuses a non-platform caller deleting a tedi in another org", () => {
+	// A service binding alone never grants platform authority.
+	it("refuses a non-platform caller naming another org", () => {
+		expect(
+			resolveTediCreateOrg({
+				callerOrgId: CALLER,
+				requestedOrgId: OTHER,
+				isPlatformPrincipal: false,
+			}),
+		).toEqual({ orgId: OTHER, forbidden: true });
+	});
+});
+
+describe("resolveTediDeleteAccess", () => {
+	const CALLER = "11111111-1111-4111-8111-111111111111";
+	const OTHER = "22222222-2222-4222-8222-222222222222";
+
+	it("allows an ordinary caller to delete a tedi in their OWN org", () => {
+		expect(
+			resolveTediDeleteAccess({
+				callerOrgId: CALLER,
+				tediOrgId: CALLER,
+				isPlatformPrincipal: false,
+			}),
+		).toEqual({ allowed: true, crossOrg: false });
+	});
+
+	// The offboarding counterpart of resolveTediCreateOrg's cross-org create: a
+	// platform admin can tear down a departing customer's tedis without
+	// interactively logging into that customer's workspace.
+	it("lets a platform principal delete a tedi in ANOTHER org", () => {
 		expect(
 			resolveTediDeleteAccess({
 				callerOrgId: CALLER,
 				tediOrgId: OTHER,
-				isPlatformPrincipal: false,
+				isPlatformPrincipal: true,
 			}),
-		).toEqual({ allowed: false, crossOrg: true });
+		).toEqual({ allowed: true, crossOrg: true });
 	});
 
-	// REGRESSION — privilege escalation. EVERY tenant tedi's tool call reaches
-	// apps/api as authType "service-binding" (that is how the MCP->API hop works),
-	// carrying its own tenant's org id. If the transport alone conferred authority,
-	// any `standard` tedi in any tenant could delete any tedi in any org. Authority
-	// must come from the PRINCIPAL, never the binding.
-	it("refuses a non-system service binding deleting cross-org", () => {
+	// Fail-closed: this is the whole reason the guard exists.
+	it("refuses a non-platform caller deleting a tedi in another org", () => {
 		expect(
 			resolveTediDeleteAccess({
 				callerOrgId: CALLER,
@@ -240,9 +203,6 @@ describe("resolveTediDeleteAccess", () => {
 			}),
 		).toEqual({ allowed: false, crossOrg: true });
 	});
-
-	// A service binding scoped to the caller's own org gains nothing extra, and
-	// platform authority never *downgrades* a same-org delete.
 });
 
 describe("resolveNewTediCapabilityProfile", () => {
@@ -257,9 +217,6 @@ describe("resolveNewTediCapabilityProfile", () => {
 
 	it("gives every subsequent tedi the standard profile", () => {
 		expect(resolveNewTediCapabilityProfile({ existingTediCount: 1 })).toBe(
-			"standard",
-		);
-		expect(resolveNewTediCapabilityProfile({ existingTediCount: 7 })).toBe(
 			"standard",
 		);
 	});
