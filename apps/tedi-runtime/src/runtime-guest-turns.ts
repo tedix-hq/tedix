@@ -1,0 +1,142 @@
+import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
+import {
+	guestToolCatalog,
+	guestToolRun,
+	guestTurnLearn,
+	type GuestTurnHost,
+} from "./guest-turn";
+import {
+	type GuestBrowserViewer,
+	type GuestToolCatalogInput,
+	type GuestToolRunInput,
+	type GuestTurnLearnInput,
+} from "@tedix/api-contract/schemas/tedi-guest-turn";
+import { guestReminderCron } from "./runtime-cron";
+import { runtimeToolAuthority } from "./runtime-tool-authority";
+import { createPoppyAgentAiTools } from "./poppy-agent-tools";
+import { coreMemoryPromptBlock } from "./tedi-memory-tools";
+import { type SurfaceTrust } from "./turn-trust";
+import type { AgentTediDO } from "./do";
+
+interface RuntimeGuestHost extends GuestTurnHost {
+	env: AgentTediDO["env"];
+	ctx: AgentTediDO["ctx"];
+	getPlatformClient: AgentTediDO["getPlatformClient"];
+	getSystemPrompt: AgentTediDO["getSystemPrompt"];
+	cognitiveAddenda: AgentTediDO["cognitiveAddenda"];
+}
+
+/**
+ * Guest turns on the workspace chat loop: the tedi's own skills and
+ * connected tools, and learning from the finished turn. See `guest-turn.ts`.
+ */
+export function guestTurnHost(parent: AgentTediDO): RuntimeGuestHost {
+	return {
+		get env() {
+			return parent["env"];
+		},
+		get ctx() {
+			return parent["ctx"];
+		},
+		getSystemPrompt: () => parent.getSystemPrompt(),
+		cognitiveAddenda: (...args) => parent["cognitiveAddenda"](...args),
+		ensureIdentity: (hints) => parent["ensureIdentity"](hints),
+		getPlatformClient: () => parent["getPlatformClient"](),
+		getMcpRuntime: () => parent["getMcpRuntime"](),
+		getGuestBrowserTools: (preview) =>
+			runtimeToolAuthority.browserAiTools.call(
+				parent["toolAuthorityHost"](),
+				null,
+				null,
+				true,
+				preview,
+			),
+		scheduleGuestReminder: (input, sessionKey, reminder) =>
+			guestReminderCron(parent["cronHost"](), input, sessionKey, reminder),
+		getPoppyAgentTools: () =>
+			createPoppyAgentAiTools({
+				enabled: parent.state.poppyAgentEnabled,
+				db: coreQueryDb(parent["env"]),
+				masterKey: parent["env"].SECRETS_MASTER_KEY,
+				apiBaseUrl: parent["env"].API_URL,
+				tediId: parent.state.tediId,
+				slug: parent.state.slug,
+			}),
+		dispatchTurnMemoryEffects: (input) =>
+			parent["dispatchTurnMemoryEffects"](input),
+	};
+}
+
+export const runtimeGuestTurns = {
+	/**
+	 * What a workspace object needs to run a turn as this tedi: its composed
+	 * persona and per-turn context, including core memory on trusted turns.
+	 */
+	async guestProfile(
+		this: RuntimeGuestHost,
+		input: {
+			tediId: string;
+			organizationId: string;
+			sessionKey: string;
+			userText: string;
+			trust: SurfaceTrust;
+			personaOnly?: true;
+		},
+	): Promise<{ systemPrompt: string; addenda: string }> {
+		return withCoreStore(
+			this.env,
+			async () => {
+				await this.ensureIdentity({
+					tediId: input.tediId,
+					orgId: input.organizationId,
+				});
+				// Local replies must not use hosted model calls for memory recall.
+				if (input.personaOnly)
+					return { systemPrompt: await this.getSystemPrompt(), addenda: "" };
+				const [systemPrompt, addenda, coreMemory] = await Promise.all([
+					this.getSystemPrompt(),
+					this.cognitiveAddenda(input.sessionKey, input.userText),
+					coreMemoryPromptBlock({
+						trust: input.trust,
+						sessionKey: input.sessionKey,
+						tediId: input.tediId,
+						getPlatform: () => this.getPlatformClient(),
+					}),
+				]);
+				return {
+					systemPrompt,
+					addenda: [addenda, coreMemory].filter(Boolean).join("\n\n"),
+				};
+			},
+			(promise) => this.ctx.waitUntil(promise),
+		);
+	},
+
+	async guestToolCatalog(this: RuntimeGuestHost, input: GuestToolCatalogInput) {
+		return withCoreStore(
+			this.env,
+			() => guestToolCatalog.call(this, input),
+			(promise) => this.ctx.waitUntil(promise),
+		);
+	},
+
+	async guestToolRun(
+		this: RuntimeGuestHost,
+		input: GuestToolRunInput,
+		viewer?: GuestBrowserViewer,
+	) {
+		return withCoreStore(
+			this.env,
+			() => guestToolRun.call(this, input, viewer),
+			(promise) => this.ctx.waitUntil(promise),
+		);
+	},
+
+	async guestTurnLearn(this: RuntimeGuestHost, input: GuestTurnLearnInput) {
+		return withCoreStore(
+			this.env,
+			() => guestTurnLearn.call(this, input),
+			(promise) => this.ctx.waitUntil(promise),
+		);
+	},
+};

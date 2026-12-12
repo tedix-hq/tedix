@@ -1,3 +1,4 @@
+import { guestTurnHost, runtimeGuestTurns } from "./runtime-guest-turns";
 import { runtimeDurableCode } from "./runtime-durable-code";
 import { runtimeHosts } from "./runtime-hosts";
 import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
@@ -24,12 +25,6 @@ import {
 } from "@tedix/api-contract/schemas/model-fallback";
 import { nativeToolAutonomy } from "./native-tool-autonomy";
 import {
-	guestToolCatalog,
-	guestToolRun,
-	guestTurnLearn,
-	type GuestTurnHost,
-} from "./guest-turn";
-import {
 	type GuestBrowserViewer,
 	type GuestToolCatalogInput,
 	type GuestToolRunInput,
@@ -50,7 +45,6 @@ import {
 	cronProtectionError,
 	cronTool,
 	durableObjectReference,
-	guestReminderCron,
 	isOrphanedIsolateForCron,
 	loadPolicyPackCronTemplates,
 	maybeReconcileCrons,
@@ -242,7 +236,6 @@ import { DoBrowserBudgetStore } from "./browser-budget-store-do";
 import { createTediBrowser, type TediBrowserSession } from "./browser-session";
 import { persistentBrowserEgress } from "./browser-egress-policy";
 import { ChatStreamHub, type FrameSink } from "./chat-stream-hub";
-import { createPoppyAgentAiTools } from "./poppy-agent-tools";
 import { PoppyRuntime } from "./poppy-runtime";
 import { type InboundEmailTrust } from "./email-turn-tools";
 import {
@@ -332,7 +325,6 @@ import {
 	type FacetTurnUsage,
 	type StepTelemetryPayload,
 } from "./step-telemetry";
-import { coreMemoryPromptBlock } from "./tedi-memory-tools";
 import { type TelegramChannelLike } from "./telegram-config";
 import {
 	type TraceMemoryHit,
@@ -1427,100 +1419,26 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		return runtimeParentTurns.getSystemPrompt.call(this.parentTurnsHost());
 	}
 
-	/**
-	 * What a workspace object needs to run a turn as this tedi: its composed
-	 * persona and per-turn context, including core memory on trusted turns.
-	 */
-	async guestProfile(input: {
-		tediId: string;
-		organizationId: string;
-		sessionKey: string;
-		userText: string;
-		trust: SurfaceTrust;
-		personaOnly?: true;
-	}): Promise<{ systemPrompt: string; addenda: string }> {
-		return withCoreStore(
-			this.env,
-			async () => {
-				await this.ensureIdentity({
-					tediId: input.tediId,
-					orgId: input.organizationId,
-				});
-				// Local replies must not use hosted model calls for memory recall.
-				if (input.personaOnly)
-					return { systemPrompt: await this.getSystemPrompt(), addenda: "" };
-				const [systemPrompt, addenda, coreMemory] = await Promise.all([
-					this.getSystemPrompt(),
-					this.cognitiveAddenda(input.sessionKey, input.userText),
-					coreMemoryPromptBlock({
-						trust: input.trust,
-						sessionKey: input.sessionKey,
-						tediId: input.tediId,
-						getPlatform: () => this.getPlatformClient(),
-					}),
-				]);
-				return {
-					systemPrompt,
-					addenda: [addenda, coreMemory].filter(Boolean).join("\n\n"),
-				};
-			},
-			(promise) => this.ctx.waitUntil(promise),
-		);
+	private guestTurnHost() {
+		return guestTurnHost(this);
 	}
-
-	/**
-	 * Guest turns on the workspace chat loop: the tedi's own skills and
-	 * connected tools, and learning from the finished turn. See `guest-turn.ts`.
-	 */
-	private guestTurnHost(): GuestTurnHost {
-		const parent = this;
-		return {
-			ensureIdentity: (hints) => parent.ensureIdentity(hints),
-			getPlatformClient: () => parent.getPlatformClient(),
-			getMcpRuntime: () => parent.getMcpRuntime(),
-			getGuestBrowserTools: (preview) =>
-				runtimeToolAuthority.browserAiTools.call(
-					parent.toolAuthorityHost(),
-					null,
-					null,
-					true,
-					preview,
-				),
-			scheduleGuestReminder: (input, sessionKey, reminder) =>
-				guestReminderCron(parent.cronHost(), input, sessionKey, reminder),
-			getPoppyAgentTools: () =>
-				createPoppyAgentAiTools({
-					enabled: parent.state.poppyAgentEnabled,
-					db: coreQueryDb(parent.env),
-					masterKey: parent.env.SECRETS_MASTER_KEY,
-					apiBaseUrl: parent.env.API_URL,
-					tediId: parent.state.tediId,
-					slug: parent.state.slug,
-				}),
-			dispatchTurnMemoryEffects: (input) =>
-				parent.dispatchTurnMemoryEffects(input),
-		};
+	async guestProfile(
+		input: Parameters<typeof runtimeGuestTurns.guestProfile>[0],
+	) {
+		return runtimeGuestTurns.guestProfile.call(this.guestTurnHost(), input);
 	}
 	async guestToolCatalog(input: GuestToolCatalogInput) {
-		return withCoreStore(
-			this.env,
-			() => guestToolCatalog.call(this.guestTurnHost(), input),
-			(promise) => this.ctx.waitUntil(promise),
-		);
+		return runtimeGuestTurns.guestToolCatalog.call(this.guestTurnHost(), input);
 	}
 	async guestToolRun(input: GuestToolRunInput, viewer?: GuestBrowserViewer) {
-		return withCoreStore(
-			this.env,
-			() => guestToolRun.call(this.guestTurnHost(), input, viewer),
-			(promise) => this.ctx.waitUntil(promise),
+		return runtimeGuestTurns.guestToolRun.call(
+			this.guestTurnHost(),
+			input,
+			viewer,
 		);
 	}
 	async guestTurnLearn(input: GuestTurnLearnInput) {
-		return withCoreStore(
-			this.env,
-			() => guestTurnLearn.call(this.guestTurnHost(), input),
-			(promise) => this.ctx.waitUntil(promise),
-		);
+		return runtimeGuestTurns.guestTurnLearn.call(this.guestTurnHost(), input);
 	}
 
 	// ===========================================================================
