@@ -162,7 +162,10 @@ function lookingAtTab(): boolean {
  *
  * `viewing` names what the person has in front of them. Anything unread there
  * is marked read while the tab is visible and focused, so a message that
- * arrives in the open conversation never becomes a badge.
+ * arrives in the open conversation never becomes a badge. The open
+ * conversation is marked only while `chatCaughtUp` says its transcript has
+ * loaded and its latest message is in view; a chat still replaying, restored
+ * at an older row or scrolled up keeps its new messages unread.
  */
 export function useWorkspaceUnread(
 	workspaceId: string,
@@ -170,16 +173,27 @@ export function useWorkspaceUnread(
 		/** False while no workspace is selected; nothing is read or marked. */
 		enabled?: boolean;
 		signal?: unknown;
-		viewing?: { conversationId?: string | null; outputId?: string | null };
+		viewing?: {
+			conversationId?: string | null;
+			outputId?: string | null;
+			chatCaughtUp?: boolean;
+		};
 	} = {},
 ) {
 	const queryClient = useQueryClient();
 	const enabled = options.enabled ?? true;
-	const { data: unread, isFetching } = useQuery({
+	const {
+		data: unread,
+		isFetching,
+		dataUpdatedAt,
+	} = useQuery({
 		...workspaceUnreadQueryOptions(workspaceId),
 		enabled,
 	});
 	const { mutate, isPending } = useMarkWorkspaceRead();
+	// The automatic mark the server last refused, with the unread read it was
+	// based on. The same mark is not sent again until a new read or a focus.
+	const refused = useRef<string | null>(null);
 
 	useEffect(() => {
 		if (!enabled) return;
@@ -251,32 +265,49 @@ export function useWorkspaceUnread(
 							: newest,
 					0,
 				);
-	const chatUnread = chatPosition > 0;
+	const chatUnread = chatPosition > 0 && !!options.viewing?.chatCaughtUp;
 	const fileUnread =
 		outputId !== null && !!unreadHere?.fileIds.includes(outputId);
 	useEffect(() => {
 		if (isPending || (!chatUnread && !fileUnread)) return;
-		const mark = () => {
+		const mark = (retry: boolean) => {
 			if (!lookingAtTab()) return;
-			if (chatUnread && conversationId)
-				mutate({
-					workspaceId,
-					target: { type: "chat", conversationId, position: chatPosition },
-				});
-			else if (fileUnread && outputId)
-				mutate({ workspaceId, target: { type: "file", outputId } });
+			const target =
+				chatUnread && conversationId
+					? {
+							type: "chat" as const,
+							conversationId,
+							position: chatPosition,
+						}
+					: fileUnread && outputId
+						? { type: "file" as const, outputId }
+						: null;
+			if (!target) return;
+			const attempt = JSON.stringify([workspaceId, target, dataUpdatedAt]);
+			if (!retry && refused.current === attempt) return;
+			refused.current = null;
+			mutate(
+				{ workspaceId, target },
+				{
+					onError: () => {
+						refused.current = attempt;
+					},
+				},
+			);
 		};
-		mark();
-		window.addEventListener("focus", mark);
-		document.addEventListener("visibilitychange", mark);
+		const retry = () => mark(true);
+		mark(false);
+		window.addEventListener("focus", retry);
+		document.addEventListener("visibilitychange", retry);
 		return () => {
-			window.removeEventListener("focus", mark);
-			document.removeEventListener("visibilitychange", mark);
+			window.removeEventListener("focus", retry);
+			document.removeEventListener("visibilitychange", retry);
 		};
 	}, [
 		chatPosition,
 		chatUnread,
 		conversationId,
+		dataUpdatedAt,
 		fileUnread,
 		isPending,
 		mutate,

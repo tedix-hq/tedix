@@ -79,7 +79,7 @@ import {
 } from "@tedix/api-contract/schemas/os-gadget-state";
 import { ApprovalNotifications } from "@/components/approval-notifications";
 import { ChatOutputLinkContext } from "@/components/chat-markdown";
-import { WorkspaceChat } from "@/components/workspace-chat";
+import { type CaughtUpChat, WorkspaceChat } from "@/components/workspace-chat";
 import {
 	Empty,
 	EmptyContent,
@@ -2359,12 +2359,17 @@ export function CanvasPage({
 		visible: stageOpen && !chatCollapsedActive && !narrow && !focusMode,
 	});
 	const resizingPanel = sidePanel.dragging || filesPanel.dragging;
+	const [caughtUpChat, setCaughtUpChat] = useState<CaughtUpChat | null>(null);
 	const { unread, firstUnread } = useWorkspaceUnread(workspaceId ?? "", {
 		enabled: workspaceId !== null,
 		signal: `${chatAt}:${peerChatAt}`,
 		viewing: {
 			conversationId:
 				chatHidden || conversationListOpen ? null : activeConversationId,
+			chatCaughtUp:
+				caughtUpChat !== null &&
+				caughtUpChat.workspaceId === workspaceId &&
+				caughtUpChat.conversationId === activeConversationId,
 			outputId:
 				selectedOutput && (!narrow || mobilePane === "workpiece")
 					? selectedOutput.id
@@ -3174,6 +3179,7 @@ export function CanvasPage({
 									onOpenAgents={() => showPane("agents")}
 									unreadByConversation={unreadByConversation}
 									firstUnread={firstUnread}
+									onCaughtUp={setCaughtUpChat}
 									chatNotifications={chatNotifications}
 									viewOnly={chatViewOnly}
 									workspaceId={workspaceId}

@@ -268,6 +268,8 @@ const StagedPreview = lazy(async () => ({
 		.WorkspaceChatStagedPreview,
 }));
 
+export type CaughtUpChat = { workspaceId: string; conversationId: string };
+
 export type WorkspaceChatProps = {
 	workspaceId: string;
 	/** `null` = a fresh conversation; the first turn creates it in the object. */
@@ -287,6 +289,12 @@ export type WorkspaceChatProps = {
 	/** Unread chat rows per conversation id, for the badges in the list. */
 	unreadByConversation?: ReadonlyMap<string, number>;
 	firstUnread?: WorkspaceUnreadAnchor;
+	/**
+	 * The open conversation has finished loading over an open connection and
+	 * its latest message is in view; `null` while it replays, reconnects, is
+	 * scrolled up, or closes.
+	 */
+	onCaughtUp?: (chat: CaughtUpChat | null) => void;
 	/** Which conversations notify the person, and how to change one. */
 	chatNotifications?: ConversationNotifications;
 	/** Something happened in the open conversation: a turn started, finished or asked for a decision. */
@@ -368,6 +376,7 @@ export function WorkspaceChat({
 	autoFocusComposer = false,
 	unreadByConversation,
 	firstUnread,
+	onCaughtUp,
 	chatNotifications,
 	onActivity,
 	viewOnly = false,
@@ -915,6 +924,7 @@ export function WorkspaceChat({
 				starters={starters}
 				turns={state.turns}
 				firstUnread={firstUnread}
+				onCaughtUp={onCaughtUp}
 				seen={state.seen}
 				browserView={state.browserView}
 				canSaveFiles={!viewOnly}
@@ -1210,6 +1220,7 @@ function Thread({
 	starters = STARTER_PROMPTS,
 	turns,
 	firstUnread,
+	onCaughtUp,
 	seen,
 	browserView,
 	canSaveFiles,
@@ -1238,6 +1249,7 @@ function Thread({
 	starters?: readonly Starter[];
 	turns: ChatTurn[];
 	firstUnread?: WorkspaceUnreadAnchor;
+	onCaughtUp?: (chat: CaughtUpChat | null) => void;
 	seen: ReadonlySet<number>;
 	browserView?: WorkspaceChatState["browserView"];
 	canSaveFiles: boolean;
@@ -1473,6 +1485,21 @@ function Thread({
 			mutations?.disconnect();
 		};
 	}, [threadKey]);
+	// Only a drawn, live thread scrolled to its latest message counts as read.
+	const caughtUp =
+		conversationId !== null &&
+		sendConnectionOpen &&
+		!catchingUp &&
+		shownKey === threadKey &&
+		atLatest &&
+		!jump;
+	const reportCaughtUp = useRef(onCaughtUp);
+	reportCaughtUp.current = onCaughtUp;
+	useEffect(() => {
+		if (!caughtUp || conversationId === null) return;
+		reportCaughtUp.current?.({ workspaceId, conversationId });
+		return () => reportCaughtUp.current?.(null);
+	}, [caughtUp, conversationId, workspaceId]);
 	return (
 		<div className="workspace-chat-thread-frame">
 			{firstUnread && (unreadIndex >= 0 || hasEarlier) && !loading ? (
