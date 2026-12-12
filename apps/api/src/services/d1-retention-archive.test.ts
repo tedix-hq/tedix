@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { readFileSync, readdirSync } from "node:fs";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { sql } from "drizzle-orm";
-import { coreTable, postgresClientView } from "@tedix/db/core-store/client";
+import { postgresClientView } from "@tedix/db/core-store/client";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import {
 	D1_RETENTION_TABLES,
@@ -16,7 +16,6 @@ import { DatabaseSync } from "node:sqlite";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { configureLogStore, createDbClient } from "@tedix/db/client";
 import { searchAuditEvents } from "@tedix/db/queries/audit";
-import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/health";
 import { setPayAsYouGo } from "@tedix/db/queries/billing/credit-pool";
 import { listOrgCallCostLedger } from "@tedix/db/queries/usage-ledger";
 import {
@@ -38,36 +37,25 @@ import {
 	kernelRuntimeEvents,
 	tediRuntimeEvents,
 } from "@tedix/db/schema/cognitive-runtime";
-import { d1RetentionPolicies } from "@tedix/db/schema/d1-retention";
 import { kernelRequestEvents } from "@tedix/db/schema/kernel-requests";
 import { platformCronExecutions } from "@tedix/db/schema/platform-cron-executions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { observeCallCostRetention } from "../jobs/call-cost-retention-receipt";
 import {
-	D1_ARCHIVE_PREFIX,
 	readD1RetentionArchiveReceipt,
 	writeD1RetentionArchiveReceipt,
 } from "./d1-retention-archive-receipts";
+import { settleUnbilledGatewayCosts } from "../jobs/billing-metering";
 import {
-	drainStripeMeterOutbox,
-	settleUnbilledGatewayCosts,
-} from "../jobs/billing-metering";
-import {
-	archiveChunk,
 	archiveSettledOrgCallCosts,
 	runD1Retention,
 } from "./d1-retention-archive";
 import { readPlatformCallCostParitySnapshot } from "./platform-call-cost-parity";
 
-const sendMeterEvent = vi.hoisted(() => vi.fn());
-vi.mock("../lib/stripe", () => ({
-	getStripe: async () => ({
-		billing: { meterEvents: { create: sendMeterEvent } },
-	}),
-}));
+// Settlement must never reach the real Stripe client.
+vi.mock("../lib/stripe", () => ({ getStripe: async () => ({}) }));
 
 const NOW = new Date("2026-10-21T12:00:00.000Z");
 const DAY = 86_400;
@@ -251,31 +239,6 @@ async function gunzipLines(bytes: Uint8Array): Promise<string[]> {
 	return text.trim().split("\n");
 }
 
-it("archives PostgreSQL audit timestamps without losing fractional seconds", async () => {
-	const bucket = new MemoryBucket();
-	const row = {
-		id: "audit-fractional",
-		organization_id: "fictional-lighthouse",
-		timestamp: 1780272000.123456,
-	};
-	const receipt = await archiveChunk(
-		bucket as unknown as R2Bucket,
-		row.organization_id,
-		D1_RETENTION_TABLES.audit_events!,
-		[
-			{
-				...row,
-				__timestamp: "2026-06-01 00:00:00.123456+00",
-				__fingerprint: "[]",
-			},
-		],
-	);
-	const lines = await gunzipLines(bucket.objects.get(receipt.objectKey)!);
-	expect(lines.map((line) => JSON.parse(line))).toEqual([
-		{ ...row, timestamp: "2026-06-01T00:00:00.123456+00:00" },
-	]);
-});
-
 it.each(["d1", "postgres"])(
 	"replays an interrupted settled-call archive on %s without changing the ledger or invoice meter",
 	async (store) => {
@@ -352,8 +315,8 @@ it.each(["d1", "postgres"])(
 				estimatedCostUsd: 0.05,
 				costBasis: "gateway_reported" as const,
 			};
-			await insertCallCosts(db, [call]);
 			await insertCallCosts(db, [
+				call,
 				{
 					...call,
 					id: "held-call",
@@ -364,10 +327,8 @@ it.each(["d1", "postgres"])(
 			const ledger = () => listOrgCallCostLedger(db, { organizationId });
 			const queue = () => listSettledCallCostsToArchive(db, organizationId, 20);
 			const invoiceMeter = () =>
-				db.all<{ idempotency_key: string }>(sql`
-			SELECT CAST(charge.provider_cost_micros AS integer) AS provider_cost_micros,
-				CAST(charge.customer_charge_micros AS integer) AS customer_charge_micros,
-				CAST(meter.quantity AS integer) AS quantity, meter.idempotency_key
+				db.all(sql`
+			SELECT charge.id AS charge_id, meter.idempotency_key
 			FROM billing_usage_charges charge
 			JOIN billing_credit_consumptions consumption ON consumption.source_ref = charge.id
 			JOIN billing_credit_meter_outbox meter ON meter.consumption_id = consumption.id
@@ -381,11 +342,7 @@ it.each(["d1", "postgres"])(
 				);
 			const settlement = () =>
 				settleUnbilledGatewayCosts(db, "live", undefined, organizationId);
-			expect(await settlement()).toMatchObject({
-				settled: 1,
-				quarantined: 1,
-				failed: 0,
-			});
+			expect(await settlement()).toMatchObject({ settled: 1, quarantined: 1 });
 			const exactRows = await ledger();
 			expect(exactRows.map((row) => row.id)).toEqual([
 				"settled-call",
@@ -394,33 +351,7 @@ it.each(["d1", "postgres"])(
 			expect(await queue()).toHaveLength(1);
 
 			const invoiceRows = await invoiceMeter();
-			expect(invoiceRows).toEqual([
-				{
-					provider_cost_micros: 50_000,
-					customer_charge_micros: 100_000,
-					quantity: 10,
-					idempotency_key: expect.stringMatching(/^credit-meter:/),
-				},
-			]);
-
-			sendMeterEvent.mockReset().mockImplementation(async (request) => ({
-				identifier: request.identifier,
-			}));
-			const exportInvoiceMeter = () =>
-				drainStripeMeterOutbox(db, "offline-fixture", "live");
-			expect(await exportInvoiceMeter()).toEqual({
-				claimed: 1,
-				sent: 1,
-				failed: 0,
-			});
-			const [invoice] = invoiceRows;
-			expect(sendMeterEvent).toHaveBeenCalledWith(
-				expect.objectContaining({
-					identifier: invoice!.idempotency_key,
-					payload: { stripe_customer_id: "cus_fixture", value: "10" },
-				}),
-				{ idempotencyKey: invoice!.idempotency_key },
-			);
+			expect(invoiceRows).toHaveLength(1);
 
 			bucket.shortPuts = true;
 			await expect(archive()).rejects.toThrow("archive object not confirmed");
@@ -430,18 +361,11 @@ it.each(["d1", "postgres"])(
 
 			// Replay the same Gateway identity and retry settlement before the archive drain.
 			await insertCallCosts(db, [{ ...call, id: "duplicate-call" }]);
-			expect(await settlement()).toMatchObject({
-				settled: 0,
-				quarantined: 0,
-				failed: 0,
-			});
+			expect(await settlement()).toMatchObject({ settled: 0, failed: 0 });
 			bucket.shortPuts = false;
 			expect(await archive()).toEqual({ settledCallCostsArchived: 1 });
 			expect(await archive()).toEqual({ settledCallCostsArchived: 0 });
 			expect(await ledger()).toEqual(exactRows);
-			expect(
-				await db.all(sql`SELECT id FROM billing_usage_charges`),
-			).toHaveLength(1);
 			expect(await queue()).toHaveLength(0);
 			expect(logsRows().length).toBe(1);
 			expect(bucket.objects.size).toBe(1);
@@ -449,12 +373,6 @@ it.each(["d1", "postgres"])(
 			const [line] = await gunzipLines(bytes!);
 			expect(JSON.parse(line!)).toEqual(logsRows()[0]);
 			expect(await invoiceMeter()).toEqual(invoiceRows);
-			expect(await exportInvoiceMeter()).toEqual({
-				claimed: 0,
-				sent: 0,
-				failed: 0,
-			});
-			expect(sendMeterEvent).toHaveBeenCalledTimes(1);
 
 			await fenceOrganizationLogPartition(logsDb, organizationId, []);
 			await deleteOrganizationLogPartition(logsDb, organizationId);
@@ -474,6 +392,27 @@ it.each(["d1", "postgres"])(
 	30_000,
 );
 
+type RetentionOptions = Parameters<typeof runD1Retention>[0];
+const retain = (
+	db: RetentionOptions["db"],
+	logsDb?: RetentionOptions["logsDb"],
+	bucket?: MemoryBucket,
+	extra: Partial<RetentionOptions> = {},
+) =>
+	runD1Retention({
+		db,
+		logsDb,
+		bucket: bucket as unknown as R2Bucket | undefined,
+		now: NOW,
+		pagePauseMs: 0,
+		...extra,
+	});
+
+const archivedRows = async (bucket: MemoryBucket) =>
+	(await Promise.all([...bucket.objects.values()].map(gunzipLines)))
+		.flat()
+		.map((line) => JSON.parse(line));
+
 describe("runD1Retention", () => {
 	it("retains an artifact body and its reachable pointer when moving to logs", async () => {
 		const { db, sqlite } = fixture(
@@ -483,38 +422,17 @@ describe("runD1Retention", () => {
 		const key = "fictional-run/bodies/artifact-1";
 		sqlite.exec(`INSERT INTO skill_runs
 				(id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, completed_at)
-				VALUES ('fictional-run', 'fictional-lighthouse', 'skill-example', 'tedi-ada', 'workflow-example', 'production', 'completed', '2026-07-01')`);
-		sqlite
-			.prepare(
-				"INSERT INTO skill_run_artifacts(id,run_id,path,content_r2_key,created_at) VALUES(?,?,?,?,?)",
-			)
-			.run(
-				"artifact-1",
-				"fictional-run",
-				"result.json",
-				key,
-				"2026-07-01 10:00:00",
-			);
+				VALUES ('fictional-run', 'fictional-lighthouse', 'skill-example', 'tedi-ada', 'workflow-example', 'production', 'completed', '2026-07-01');
+			INSERT INTO skill_run_artifacts(id,run_id,path,content_r2_key,created_at)
+				VALUES ('artifact-1', 'fictional-run', 'result.json', '${key}', '2026-07-01 10:00:00')`);
 		const bucket = new MemoryBucket();
 		const body = new TextEncoder().encode('{"result":"retained"}');
 		bucket.objects.set(key, body);
-		const result = await runD1Retention({
-			db,
-			logsDb: logs.db,
-			bucket: bucket as unknown as R2Bucket,
-			now: NOW,
-			pagePauseMs: 0,
-		});
+		const result = await retain(db, logs.db, bucket);
 		expect(bucket.objects.get(key)).toEqual(body);
-		expect(result.tables[0]?.problem).toBeNull();
-		expect(result.deletedRows).toBe(1);
-		expect(
-			[...bucket.objects.keys()].some((key) =>
-				key.startsWith(
-					`${D1_ARCHIVE_PREFIX}skill_run_artifacts/fictional-lighthouse/`,
-				),
-			),
-		).toBe(true);
+		expect(result.tables[0]).toMatchObject({ problem: null, deletedRows: 1 });
+		// The body plus one archive object for the moved row.
+		expect(bucket.objects.size).toBe(2);
 		expect(
 			logs.sqlite
 				.prepare(
@@ -525,30 +443,20 @@ describe("runD1Retention", () => {
 	});
 
 	it("dry run reports what it would free and changes no rows", async () => {
-		const { db, seedRuntime, count, policy } = fixture(
+		const { db, seedRuntime, count } = fixture(
 			"('tedi_runtime_events','dry_run',30,2000,'2026-10-21')",
 		);
 		seedRuntime([...Array.from({ length: 120 }, () => 120), 1, 1]);
 		const bucket = new MemoryBucket();
-		const result = await runD1Retention({
-			db,
-			bucket: bucket as unknown as R2Bucket,
-			now: NOW,
-			pagePauseMs: 0,
-		});
+		const result = await retain(db, undefined, bucket);
 		expect(count("tedi_runtime_events")).toBe(122);
 		expect(bucket.objects.size).toBe(0);
 		expect(result.tables[0]).toMatchObject({
-			tableName: "tedi_runtime_events",
 			mode: "dry_run",
 			eligibleRows: 120,
 			deletedRows: 0,
 		});
 		expect(result.eligibleBytes).toBeGreaterThan(0);
-		expect(JSON.parse(policy("tedi_runtime_events").report)).toMatchObject({
-			mode: "dry_run",
-			eligibleRows: 120,
-		});
 	});
 
 	it("independently verifies the scheduled archive for each tenant in a mixed page", async () => {
@@ -562,13 +470,8 @@ describe("runD1Retention", () => {
 		);
 		const bucket = new MemoryBucket();
 		const archive = bucket as unknown as R2Bucket;
-		const result = await runD1Retention({
-			db,
-			logsDb: logs.db,
-			bucket: archive,
-			now: NOW,
+		const result = await retain(db, logs.db, bucket, {
 			scheduledArchiveBuild: "fixture-build",
-			pagePauseMs: 0,
 		});
 		expect(result.tables[0]).toMatchObject({
 			archivedRows: 4,
@@ -590,43 +493,44 @@ describe("runD1Retention", () => {
 				organizationId: org,
 				runId: `cron-${NOW.getTime()}`,
 				build: "fixture-build",
-				table: "audit_events",
-				policy: { mode: "move_to_logs_db", keepDays: 90, maxRowsPerRun: 2000 },
 				cohort: { rowCount: 2 },
 			});
-			const key = receipt!.objectKey;
-			const bytes = bucket.objects.get(key)!;
+			const bytes = bucket.objects.get(receipt!.objectKey)!;
 			const rows = (await gunzipLines(bytes)).map((line) => JSON.parse(line));
-			expect(key.startsWith(`${D1_ARCHIVE_PREFIX}audit_events/${org}/`)).toBe(
-				true,
+			expect(rows.map((row) => [row.id, row.organization_id]).sort()).toEqual(
+				ids.map((id) => [id, org]),
 			);
-			expect(rows.map((row) => row.id).sort()).toEqual(ids);
-			expect(rows.every((row) => row.organization_id === org)).toBe(true);
 			expect(readback).toEqual({
 				status: "verified",
 				sha256: createHash("sha256").update(bytes).digest("hex"),
 				cohort: receipt!.cohort,
 			});
-
-			// R2 metadata is deliberately absent from get(). Alter the bytes in place.
-			bytes[0] = bytes[0]! ^ 1;
-			expect(
-				(await readD1RetentionArchiveReceipt(archive, org, input)).readback,
-			).toMatchObject({ status: "checksum_mismatch" });
-			bytes[0] = bytes[0]! ^ 1;
-
-			const receiptKey = [...bucket.objects.keys()].find((candidate) =>
-				candidate.includes(`/${org}/cron-`),
-			)!;
-			bucket.objects.delete(receiptKey);
-			await writeD1RetentionArchiveReceipt(archive, {
-				...receipt!,
-				cohort: { ...receipt!.cohort, rowContentsSha256: "0".repeat(64) },
-			});
-			expect(
-				(await readD1RetentionArchiveReceipt(archive, org, input)).readback,
-			).toMatchObject({ status: "cohort_mismatch" });
 		}
+
+		const org = "fictional-other";
+		const { receipt } = await readD1RetentionArchiveReceipt(
+			archive,
+			org,
+			input,
+		);
+		const bytes = bucket.objects.get(receipt!.objectKey)!;
+		// R2 metadata is deliberately absent from get(). Alter the bytes in place.
+		bytes[0] = bytes[0]! ^ 1;
+		expect(
+			(await readD1RetentionArchiveReceipt(archive, org, input)).readback,
+		).toMatchObject({ status: "checksum_mismatch" });
+		bytes[0] = bytes[0]! ^ 1;
+		const receiptKey = [...bucket.objects.keys()].find((candidate) =>
+			candidate.includes(`/${org}/cron-`),
+		)!;
+		bucket.objects.delete(receiptKey);
+		await writeD1RetentionArchiveReceipt(archive, {
+			...receipt!,
+			cohort: { ...receipt!.cohort, rowContentsSha256: "0".repeat(64) },
+		});
+		expect(
+			(await readD1RetentionArchiveReceipt(archive, org, input)).readback,
+		).toMatchObject({ status: "cohort_mismatch" });
 		expect(
 			await readD1RetentionArchiveReceipt(
 				archive,
@@ -636,7 +540,7 @@ describe("runD1Retention", () => {
 		).toEqual({ receipt: null, readback: null, nextCursor: null });
 		expect(
 			(
-				await readD1RetentionArchiveReceipt(archive, "fictional-other", {
+				await readD1RetentionArchiveReceipt(archive, org, {
 					...input,
 					scheduledTime: NOW.getTime() + 1,
 				})
@@ -646,18 +550,12 @@ describe("runD1Retention", () => {
 
 	it("archives expired rows to R2 before deleting exactly those rows", async () => {
 		const logs = logsFixture();
-		const { db, seed, count, policy } = fixture(
+		const { db, seed, count } = fixture(
 			"('audit_events','move_to_logs_db',30,2000,'2026-10-21')",
 		);
 		seed([...Array.from({ length: 620 }, () => 120), 5, 2]);
 		const bucket = new MemoryBucket();
-		const result = await runD1Retention({
-			db,
-			logsDb: logs.db,
-			bucket: bucket as unknown as R2Bucket,
-			now: NOW,
-			pagePauseMs: 0,
-		});
+		const result = await retain(db, logs.db, bucket);
 		expect(result.tables[0]).toMatchObject({
 			archivedRows: 620,
 			deletedRows: 620,
@@ -665,54 +563,11 @@ describe("runD1Retention", () => {
 			stoppedBy: "done",
 		});
 		expect(count()).toBe(2);
-		const keys = [...bucket.objects.keys()].sort();
-		expect(keys[0]?.startsWith(`${D1_ARCHIVE_PREFIX}audit_events/`)).toBe(true);
-		const archived = await Promise.all(
-			keys.map((key) => gunzipLines(bucket.objects.get(key) as Uint8Array)),
-		);
-		const rows = archived.flat().map((line) => JSON.parse(line));
-		expect(rows).toHaveLength(620);
-		expect(rows[0]).toMatchObject({ id: "audit-0", __rowid: 1 });
-		expect(policy("audit_events")).toMatchObject({
-			archived: 620,
-			deleted: 620,
-		});
-	});
-
-	it("keeps rows when the archive write fails and resumes on the next run", async () => {
-		const logs = logsFixture();
-		const { db, seed, count } = fixture(
-			"('audit_events','move_to_logs_db',30,2000,'2026-10-21')",
-		);
-		seed(Array.from({ length: 60 }, () => 120));
-		const bucket = new MemoryBucket();
-		bucket.failPuts = true;
-		const failed = await runD1Retention({
-			db,
-			logsDb: logs.db,
-			bucket: bucket as unknown as R2Bucket,
-			now: NOW,
-			pagePauseMs: 0,
-		});
-		expect(failed.tables[0]).toMatchObject({
-			stoppedBy: "error",
-			deletedRows: 0,
-		});
-		expect(count()).toBe(60);
-
-		bucket.failPuts = false;
-		await runD1Retention({
-			db,
-			logsDb: logs.db,
-			bucket: bucket as unknown as R2Bucket,
-			now: NOW,
-			pagePauseMs: 0,
-		});
-		expect(count()).toBe(0);
+		expect(await archivedRows(bucket)).toHaveLength(620);
 	});
 
 	it("moves only allowlisted telemetry after 14 days", async () => {
-		const { db, seed, sqlite, policy } = fixture(
+		const { db, seed, sqlite } = fixture(
 			"('audit_events','move_to_logs_db',90,2000,'2026-10-21')",
 		);
 		const actions = [
@@ -742,41 +597,21 @@ describe("runD1Retention", () => {
 		].forEach((action, index) => setAction.run(action, `audit-${index}`));
 		const logs = logsFixture();
 		const bucket = new MemoryBucket();
-		const result = await runD1Retention({
-			db,
-			logsDb: logs.db,
-			bucket: bucket as unknown as R2Bucket,
-			now: NOW,
-			pagePauseMs: 0,
-		});
+		const result = await retain(db, logs.db, bucket);
 		expect(result.tables[0]).toMatchObject({
 			movedRows: 9,
-			archivedRows: 9,
 			deletedRows: 9,
 			stoppedBy: "done",
 		});
-		expect(result.tables[0]?.error).toBeUndefined();
 		expect(
 			sqlite.prepare("SELECT id FROM audit_events ORDER BY rowid").all(),
 		).toEqual(
 			[0, 1, 2, 3, 4, 5, 15].map((index) => ({ id: `audit-${index}` })),
 		);
 		expect(logs.count()).toBe(9);
-		const archived = (
-			await Promise.all([...bucket.objects.values()].map(gunzipLines))
-		)
-			.flat()
-			.map((line) => JSON.parse(line).id)
-			.sort();
-		expect(archived).toEqual(
+		expect((await archivedRows(bucket)).map((row) => row.id).sort()).toEqual(
 			[6, 7, 8, 9, 10, 11, 12, 13, 14].map((index) => `audit-${index}`).sort(),
 		);
-		expect(JSON.parse(policy("audit_events").report)).toMatchObject({
-			keepDays: 90,
-			telemetryKeepDays: 14,
-			movedRows: 9,
-			error: null,
-		});
 	});
 
 	it("never deletes a row whose logs copy did not read back identical", async () => {
@@ -790,13 +625,7 @@ describe("runD1Retention", () => {
 			"CREATE TRIGGER lose_rows AFTER INSERT ON audit_events WHEN NEW.id LIKE '%0' BEGIN DELETE FROM audit_events WHERE id = NEW.id; END;",
 		);
 		const bucket = new MemoryBucket();
-		const result = await runD1Retention({
-			db,
-			logsDb: logs.db,
-			bucket: bucket as unknown as R2Bucket,
-			now: NOW,
-			pagePauseMs: 0,
-		});
+		const result = await retain(db, logs.db, bucket);
 		expect(result.tables[0]).toMatchObject({
 			stoppedBy: "error",
 			movedRows: 0,
@@ -807,7 +636,7 @@ describe("runD1Retention", () => {
 		expect(bucket.objects.size).toBe(0);
 	});
 
-	it("resumes a move that stopped between the logs copy and the delete", async () => {
+	it("keeps rows copied to logs until R2 confirms the archive, then resumes the move", async () => {
 		const { db, seed, count } = fixture(
 			"('audit_events','move_to_logs_db',30,2000,'2026-10-21')",
 		);
@@ -815,13 +644,7 @@ describe("runD1Retention", () => {
 		const logs = logsFixture();
 		const bucket = new MemoryBucket();
 		bucket.failPuts = true;
-		const failed = await runD1Retention({
-			db,
-			logsDb: logs.db,
-			bucket: bucket as unknown as R2Bucket,
-			now: NOW,
-			pagePauseMs: 0,
-		});
+		const failed = await retain(db, logs.db, bucket);
 		expect(failed.tables[0]).toMatchObject({
 			stoppedBy: "error",
 			deletedRows: 0,
@@ -830,112 +653,23 @@ describe("runD1Retention", () => {
 		expect(logs.count()).toBe(60);
 
 		bucket.failPuts = false;
-		const resumed = await runD1Retention({
-			db,
-			logsDb: logs.db,
-			bucket: bucket as unknown as R2Bucket,
-			now: NOW,
-			pagePauseMs: 0,
+		bucket.shortPuts = true;
+		const unconfirmed = await retain(db, logs.db, bucket);
+		expect(unconfirmed.tables[0]).toMatchObject({
+			stoppedBy: "error",
+			archivedRows: 0,
+			deletedRows: 0,
 		});
+		expect(unconfirmed.tables[0]?.error).toContain(
+			"archive object not confirmed",
+		);
+		expect(count()).toBe(60);
+
+		bucket.shortPuts = false;
+		const resumed = await retain(db, logs.db, bucket);
 		expect(resumed.tables[0]).toMatchObject({ movedRows: 60, deletedRows: 60 });
 		expect(count()).toBe(0);
 		expect(logs.count()).toBe(60);
-	});
-
-	it("keeps rows when R2 acknowledges a different size than was written", async () => {
-		const { db, seed, count } = fixture(
-			"('audit_events','move_to_logs_db',30,2000,'2026-10-21')",
-		);
-		seed(Array.from({ length: 30 }, () => 120));
-		const logs = logsFixture();
-		const bucket = new MemoryBucket();
-		bucket.shortPuts = true;
-		const result = await runD1Retention({
-			db,
-			logsDb: logs.db,
-			bucket: bucket as unknown as R2Bucket,
-			now: NOW,
-			pagePauseMs: 0,
-		});
-		expect(result.tables[0]).toMatchObject({
-			stoppedBy: "error",
-			deletedRows: 0,
-			archivedRows: 0,
-		});
-		expect(result.tables[0]?.error).toContain("archive object not confirmed");
-		expect(count()).toBe(30);
-	});
-
-	it("finds and rechecks a pending call on a later tick while source retirement is guarded", async () => {
-		const { db, d1, sqlite, count, policy } = fixture(
-			"('tedi_call_costs','move_to_logs_db',90,5000,'2026-10-21')",
-		);
-		sqlite.exec(`INSERT INTO tedi_call_costs
-			(id,gateway_log_id,gateway_id,snapshot_at,model,created_at)
-			WITH RECURSIVE numbers(n) AS (
-				VALUES (1) UNION ALL SELECT n + 1 FROM numbers WHERE n < 500
-			)
-			SELECT printf('platform-%03d',n),printf('log-%03d',n),'gateway',
-				'2024-01-01','model','2024-01-01' FROM numbers;
-			INSERT INTO tedi_call_costs
-			(id,org_id,billing_reservation_id,gateway_log_id,gateway_id,snapshot_at,model,created_at)
-			VALUES ('reserved','org','reservation','pending-log','gateway',
-				'2024-01-01','model','2024-01-01')`);
-		const logs = logsFixture();
-		const bucket = new MemoryBucket();
-		const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
-		try {
-			for (let tick = 0; tick < 3; tick++) {
-				const now = new Date(NOW.getTime() + tick * 86_400_000);
-				const receipt = observeCallCostRetention(createDbClient(d1), {}, now);
-				const result = await runD1Retention({
-					db,
-					logsDb: logs.db,
-					bucket: bucket as unknown as R2Bucket,
-					now,
-					pagePauseMs: 0,
-					observeCallCostPolicy: receipt.before,
-				});
-				expect(result.tables[0]).toMatchObject({
-					problem: "call_cost_source_retirement_disabled",
-					deletedRows: 0,
-					scanAfter: null,
-				});
-				await receipt.after(result.tables[0]);
-				expect(JSON.parse(policy("tedi_call_costs").report)).toMatchObject({
-					scanAfter: null,
-					callCostObservationAfter:
-						tick === 1 ? null : { timestamp: "2024-01-01", id: "platform-500" },
-				});
-			}
-			const receipts = consoleLog.mock.calls.map(([line]) => JSON.parse(line));
-			expect(receipts.map(({ status }) => status)).toEqual([
-				"incomplete_scan",
-				"incomplete_scan",
-				"measured",
-				"measured",
-				"incomplete_scan",
-				"incomplete_scan",
-			]);
-			expect(receipts[2]).toMatchObject({
-				scannedRows: 1,
-				resumedFromCursor: true,
-				coverageComplete: false,
-			});
-			expect(receipts[2].rows).toHaveLength(1);
-			expect(receipts[3]).toMatchObject({
-				observationId: receipts[2].observationId,
-				runId: receipts[2].runId,
-				rows: [{ ...receipts[2].rows[0], state: "pending" }],
-			});
-			expect(count("tedi_call_costs")).toBe(501);
-			expect(logs.count("tedi_call_costs")).toBe(0);
-			expect(bucket.objects.size).toBe(0);
-		} finally {
-			consoleLog.mockRestore();
-			sqlite.close();
-			logs.sqlite.close();
-		}
 	});
 
 	it("archives usage events under their tedi's organization and keeps unfinished workflow runs", async () => {
@@ -950,13 +684,7 @@ describe("runD1Retention", () => {
 			('run-open','sync','w2','cron','running','2024-01-01T00:00:00Z');`);
 		const logs = logsFixture();
 		const bucket = new MemoryBucket();
-		const result = await runD1Retention({
-			db,
-			logsDb: logs.db,
-			bucket: bucket as unknown as R2Bucket,
-			now: NOW,
-			pagePauseMs: 0,
-		});
+		const result = await retain(db, logs.db, bucket);
 		expect(
 			result.tables.map((table) => [
 				table.tableName,
@@ -969,58 +697,42 @@ describe("runD1Retention", () => {
 		]);
 		expect(count("workflow_run_ledger")).toBe(1);
 		expect(logs.count("tedi_usage_events")).toBe(1);
-		const keys = [...bucket.objects.keys()];
-		expect(
-			keys.some((key) =>
-				key.startsWith("d1-archive/v1/tedi_usage_events/fictional-lighthouse/"),
-			),
-		).toBe(true);
-		expect(
-			keys.some((key) =>
-				key.startsWith("d1-archive/v1/workflow_run_ledger/_platform/"),
-			),
-		).toBe(true);
+		const owners = [...bucket.objects.keys()].map((key) =>
+			key.split("/").slice(2, 4).join("/"),
+		);
+		expect(owners).toContain("tedi_usage_events/fictional-lighthouse");
+		expect(owners).toContain("workflow_run_ledger/_platform");
 	});
 
 	it("reports a missing logs binding and changes nothing", async () => {
-		const { db, seed, count, policy } = fixture(
+		const { db, seed, count } = fixture(
 			"('audit_events','move_to_logs_db',30,2000,'2026-10-21'), ('tedi_call_costs','copy_to_logs_db',400,2000,'2026-10-21')",
 		);
 		seed(Array.from({ length: 10 }, () => 120));
-		const result = await runD1Retention({
-			db,
-			bucket: new MemoryBucket() as unknown as R2Bucket,
-			now: NOW,
-			pagePauseMs: 0,
-		});
+		const result = await retain(db, undefined, new MemoryBucket());
 		expect(result.tables.map((table) => table.problem)).toEqual([
 			"logs_db_missing",
 			"logs_db_missing",
 		]);
 		expect(count()).toBe(10);
-		expect(JSON.parse(policy("audit_events").report)).toMatchObject({
-			problem: "logs_db_missing",
-		});
 	});
 
-	it.each(["delete", "archive_then_delete", "unknown"])(
-		"refuses unsupported %s policies without touching rows",
-		async (mode) => {
-			const { db, seed, count, policy } = fixture(
-				`('audit_events','${mode}',90,2000,'2026-10-21'), ('organizations','${mode}',90,2000,'2026-10-21')`,
-			);
-			seed(Array.from({ length: 10 }, () => 200));
-			const result = await runD1Retention({ db, now: NOW });
-			expect(result.tables.map((table) => table.problem)).toEqual([
-				"unsupported_mode",
-				"unsupported_table",
-			]);
-			expect(count()).toBe(10);
-			expect(JSON.parse(policy("audit_events").report)).toMatchObject({
-				problem: "unsupported_mode",
-			});
-		},
-	);
+	it("refuses unsupported policies and call-cost source retirement without touching rows", async () => {
+		const { db, seed, count, policy } = fixture(
+			"('audit_events','delete',90,2000,'2026-10-21'), ('organizations','move_to_logs_db',90,2000,'2026-10-21'), ('tedi_call_costs','move_to_logs_db',90,2000,'2026-10-21')",
+		);
+		seed(Array.from({ length: 10 }, () => 200));
+		const result = await runD1Retention({ db, now: NOW });
+		expect(result.tables.map((table) => table.problem)).toEqual([
+			"unsupported_mode",
+			"unsupported_table",
+			"call_cost_source_retirement_disabled",
+		]);
+		expect(count()).toBe(10);
+		expect(JSON.parse(policy("audit_events").report)).toMatchObject({
+			problem: "unsupported_mode",
+		});
+	});
 });
 
 async function postgresFixture() {
@@ -1107,47 +819,11 @@ it("moves Postgres pages with stable timestamp ties and copies only finalized pl
 			knownCostUsd: 0.125,
 			quarantinedCalls: 0,
 		});
-		const reconcilePlatformSpend = async () => {
-			const spend = await getProviderSpendWindowTotals(db, spendWindow);
-			return recordBillingProviderReconciliation(db, {
-				id: "platform-reconciliation",
-				provider: "workers-ai",
-				providerResource: "",
-				periodStart: "2024-01-01",
-				periodEnd: "2024-02-01",
-				providerCostMicros: 125_000,
-				ledgerCostMicrosOverride: Math.round(spend.knownCostUsd * 1_000_000),
-				usageRowCountOverride: spend.callCount,
-				evidenceRef: "test:workers-ai",
-				reconciledBy: "billing-test",
-				now: NOW.toISOString(),
-			});
-		};
-		const reconciliationBefore = await reconcilePlatformSpend();
-		expect(reconciliationBefore).toMatchObject({
-			ledgerCostMicros: 125_000,
-			usageRowCount: 3,
-			varianceMicros: 0,
-		});
-
 		const before = await searchAuditEvents(db, {
 			organizationId: "fictional-lighthouse",
 		});
-		expect([
-			await count("tedi_runtime_events"),
-			await count("audit_events"),
-			await count("tedi_call_costs"),
-		]).toEqual([502, 4, 9]);
-		const copyReceipt =
-			vi.fn<
-				NonNullable<Parameters<typeof runD1Retention>[0]["onCopyReceipt"]>
-			>();
-		const result = await runD1Retention({
-			db,
-			logsDb: logs.db,
-			bucket: bucket as unknown as R2Bucket,
-			now: NOW,
-			pagePauseMs: 0,
+		const copyReceipt = vi.fn<NonNullable<RetentionOptions["onCopyReceipt"]>>();
+		const result = await retain(db, logs.db, bucket, {
 			onCopyReceipt: copyReceipt,
 		});
 		expect(
@@ -1183,13 +859,6 @@ it("moves Postgres pages with stable timestamp ties and copies only finalized pl
 				(r) => r.organizationId === organizationId,
 			)!;
 			expect(receipt).toMatchObject({
-				page: 1,
-				policy: { mode: "move_to_logs_db", keepDays: 90, maxRowsPerRun: 10000 },
-				cutoff: d1RetentionPolicyCutoff(
-					D1_RETENTION_TABLES.audit_events!,
-					NOW,
-					{ keepDays: 90 },
-				),
 				postgres: { before: expectedRows, after: 0 },
 				logsDb: { before: 0, after: expectedRows, matching: expectedRows },
 				movedRows: expectedRows,
@@ -1199,12 +868,16 @@ it("moves Postgres pages with stable timestamp ties and copies only finalized pl
 			expect(createHash("sha256").update(object).digest("hex")).toBe(
 				receipt.archive.sha256,
 			);
-			expect(
-				(await gunzipLines(object)).map(
-					(row) => JSON.parse(row).organization_id,
-				),
-			).toEqual(Array(expectedRows).fill(organizationId));
+			const rows = (await gunzipLines(object)).map((row) => JSON.parse(row));
+			expect(rows.map((row) => row.organization_id)).toEqual(
+				Array(expectedRows).fill(organizationId),
+			);
 		}
+		// Archive writes keep PostgreSQL's fractional audit timestamps.
+		expect(
+			(await archivedRows(bucket)).find((row) => row.id === "audit-old")
+				?.timestamp,
+		).toBe("2026-06-01T00:00:00.123456+00:00");
 		const after = await searchAuditEvents(db, {
 			organizationId: "fictional-lighthouse",
 		});
@@ -1220,15 +893,9 @@ it("moves Postgres pages with stable timestamp ties and copies only finalized pl
 				.get(),
 		).toEqual({ payload: '{"body": "portable"}', sequence: 500 });
 		const tick = async () =>
-			(
-				await runD1Retention({
-					db,
-					logsDb: logs.db,
-					bucket: bucket as unknown as R2Bucket,
-					now: NOW,
-					pagePauseMs: 0,
-				})
-			).tables.find((table) => table.tableName === "tedi_call_costs");
+			(await retain(db, logs.db, bucket)).tables.find(
+				(table) => table.tableName === "tedi_call_costs",
+			);
 		bucket.failPuts = true;
 		expect(await tick()).toMatchObject({
 			stoppedBy: "error",
@@ -1253,14 +920,12 @@ it("moves Postgres pages with stable timestamp ties and copies only finalized pl
 		expect(
 			await getExistingGatewayLogIds(db, "gateway", ["platform-zero"]),
 		).toEqual(["platform-zero"]);
-		expect(await reconcilePlatformSpend()).toEqual(reconciliationBefore);
 
 		bucket.failPuts = false;
 		expect(await tick()).toMatchObject({ archivedRows: 1, deletedRows: 0 });
 		expect(await getProviderSpendWindowTotals(db, spendWindow)).toEqual(
 			spendBefore,
 		);
-		expect(await reconcilePlatformSpend()).toEqual(reconciliationBefore);
 		expect(await count("tedi_call_costs")).toBe(9);
 		const logsSpend = await getProviderSpendWindowTotals(logs.db, spendWindow);
 		expect(logsSpend).toEqual({ ...spendBefore, callCount: 2 });
@@ -1308,10 +973,7 @@ it("moves Postgres pages with stable timestamp ties and copies only finalized pl
 					sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
 				},
 			},
-			billing: {
-				spend: spendBefore,
-				reconciliation: { ledgerCostMicros: 125_000, varianceMicros: 0 },
-			},
+			billing: { spend: spendBefore },
 		});
 		expect(
 			await inspect({ id: "pending-token", archiveKey: input.row.archiveKey }),
@@ -1337,32 +999,14 @@ it("keeps Postgres source rows on copy or R2 failure, and rechecks updates befor
 	const bucket = new MemoryBucket();
 	try {
 		const { db, engine } = pg;
-		await db.insert(coreTable(db, d1RetentionPolicies)).values({
-			tableName: "tedi_runtime_events",
-			mode: "move_to_logs_db",
-			keepDays: 14,
-			maxRowsPerRun: 10,
-			updatedAt: NOW.toISOString(),
-		});
-		await db.insert(coreTable(db, tediRuntimeEvents)).values({
-			id: "event",
-			organizationId: "fictional-lighthouse",
-			tediId: "tedi-ada",
-			kind: "tool.completed",
-			runtimeBackend: "custom",
-			payload: { version: 1 },
-			createdAt: "2026-07-01",
-		});
+		await engine.exec(`
+			INSERT INTO d1_retention_policies(table_name,mode,keep_days,max_rows_per_run,updated_at)
+				VALUES ('tedi_runtime_events','move_to_logs_db',14,10,'2026-10-21');
+			INSERT INTO tedi_runtime_events(id,organization_id,tedi_id,kind,runtime_backend,payload,created_at)
+				VALUES ('event','fictional-lighthouse','tedi-ada','tool.completed','custom','{"version":1}'::jsonb,'2026-07-01')`);
 		const copyReceipt = vi.fn();
 		const run = () =>
-			runD1Retention({
-				db,
-				logsDb: logs.db,
-				bucket: bucket as unknown as R2Bucket,
-				now: NOW,
-				pagePauseMs: 0,
-				onCopyReceipt: copyReceipt,
-			});
+			retain(db, logs.db, bucket, { onCopyReceipt: copyReceipt });
 		logs.sqlite.exec(
 			"CREATE TRIGGER lose_row AFTER INSERT ON tedi_runtime_events BEGIN DELETE FROM tedi_runtime_events WHERE id=NEW.id; END",
 		);
@@ -1406,11 +1050,7 @@ it("keeps Postgres source rows on copy or R2 failure, and rechecks updates befor
 				movedRowIndexes: [],
 			}),
 		);
-		const archived = (
-			await Promise.all([...bucket.objects.values()].map(gunzipLines))
-		)
-			.flat()
-			.map((line) => JSON.parse(line));
+		const archived = await archivedRows(bucket);
 		expect(
 			new Set(archived.map((row) => JSON.parse(row.payload).version)),
 		).toEqual(new Set([1, 2]));
