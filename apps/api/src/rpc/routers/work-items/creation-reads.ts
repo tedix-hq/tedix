@@ -31,6 +31,7 @@ import { getOrgGraphHealth } from "@tedix/db/queries/org-graph-health";
 import {
 	getProjectById,
 	getProjectByIdForOrganization,
+	listProjectNamesByIds,
 } from "@tedix/db/queries/projects";
 import {
 	getWorkGraphHealth,
@@ -510,35 +511,42 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 	const workItemIds = data.map((item) => item.id);
 	const includeRelationships =
 		input?.includeRelationships && workItemIds.length > 0;
-	const [holders, latest, epicRows, blockerRows, runCosts] = await Promise.all([
-		listLiveWorkAttemptHolders(context.db, { orgId }),
-		listLatestWorkAttemptSummaries(context.db, {
-			orgId,
-			workItemIds,
-			includeDelivery: input?.includeDelivery,
-			includeCommitProof: input?.includeCommitProof,
-			includeFirstStart: input?.openOrFinishedSince !== undefined,
-		}),
-		includeRelationships
-			? listWorkItemEpicMemberships(context.db, orgId, workItemIds)
-			: [],
-		includeRelationships
-			? listActiveWorkItemBlockers(
-					context.db,
-					orgId,
-					data
-						.filter(
-							(item) =>
-								item.disposition === "proposed" ||
-								item.disposition === "accepted",
-						)
-						.map((item) => item.id),
-				)
-			: [],
-		input?.includeCost
-			? sumWorkItemRunCosts(context.db, { orgId, workItemIds })
-			: undefined,
-	]);
+	const [holders, latest, epicRows, blockerRows, runCosts, projectNames] =
+		await Promise.all([
+			listLiveWorkAttemptHolders(context.db, { orgId }),
+			listLatestWorkAttemptSummaries(context.db, {
+				orgId,
+				workItemIds,
+				includeDelivery: input?.includeDelivery,
+				includeCommitProof: input?.includeCommitProof,
+				includeFirstStart: input?.openOrFinishedSince !== undefined,
+			}),
+			includeRelationships
+				? listWorkItemEpicMemberships(context.db, orgId, workItemIds)
+				: [],
+			includeRelationships
+				? listActiveWorkItemBlockers(
+						context.db,
+						orgId,
+						data
+							.filter(
+								(item) =>
+									item.disposition === "proposed" ||
+									item.disposition === "accepted",
+							)
+							.map((item) => item.id),
+					)
+				: [],
+			input?.includeCost
+				? sumWorkItemRunCosts(context.db, { orgId, workItemIds })
+				: undefined,
+			listProjectNamesByIds(context.db, {
+				orgId,
+				projectIds: data.flatMap((item) =>
+					item.projectId ? [item.projectId] : [],
+				),
+			}),
+		]);
 	const epics = groupWorkItemRelationships(epicRows);
 	const blockers = groupWorkItemRelationships(blockerRows);
 	return {
@@ -548,6 +556,9 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 			) ?? { firstAttemptStartedAt: null };
 			return {
 				...item,
+				projectName: item.projectId
+					? (projectNames.get(item.projectId) ?? null)
+					: null,
 				...(input?.includeReadiness || input?.readiness
 					? { readiness: readiness.get(item.id) ?? null }
 					: {}),

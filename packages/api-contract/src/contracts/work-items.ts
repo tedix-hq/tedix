@@ -206,6 +206,13 @@ export const WorkItemListRowSchema = WorkItemSchema.extend({
 	blockers: z.array(WorkItemSchema.pick({ id: true, title: true })).optional(),
 	firstAttemptStartedAt: z.string().nullable().optional(),
 	reviewExecutorId: z.string().nullable().optional(),
+	projectName: z
+		.string()
+		.nullable()
+		.optional()
+		.describe(
+			"Name of the row's project. Null when the row has no project or its project is not in this organization.",
+		),
 	runCost: z
 		.object({
 			usd: z

@@ -127,6 +127,7 @@ type WorkItemRow = Pick<
 			| "reviewDueAt"
 			| "reviewWorkItemId"
 			| "reviewExecutorId"
+			| "projectName"
 			| "reviewRound"
 			| "reviewerId"
 			| "reviewerType"
@@ -430,7 +431,6 @@ const isOpen = (item: WorkItemRow) =>
 
 type RowContext = {
 	items: readonly WorkItemRow[];
-	projectNames: ReadonlyMap<string, string>;
 	principalNames?: Map<string, string>;
 	now: number;
 };
@@ -445,9 +445,7 @@ function rowFacts(item: WorkItemRow, context: RowContext) {
 		owner,
 		executor: executorLabel(item),
 		next: nextWorkAction(item, owner, context.now, context.principalNames),
-		project: item.projectId
-			? (context.projectNames.get(item.projectId) ?? "Open project")
-			: null,
+		project: item.projectId ? (item.projectName ?? "Open project") : null,
 		parent: parentOf(item, context.items),
 		cost: runCostLabel(item.runCost),
 	};
@@ -700,11 +698,9 @@ function WorkRow({
 
 function WorkTable({
 	items,
-	projectNames,
 	principalNames,
 }: {
 	items: readonly WorkItemRow[];
-	projectNames: ReadonlyMap<string, string>;
 	principalNames?: Map<string, string>;
 }) {
 	const now = useNow(
@@ -747,7 +743,7 @@ function WorkTable({
 			await refresh();
 		},
 	});
-	const context: RowContext = { items, projectNames, principalNames, now };
+	const context: RowContext = { items, principalNames, now };
 	const actions = (item: WorkItemRow) => (
 		<WorkRowActions
 			item={item}
@@ -1073,17 +1069,6 @@ export function WorkItemsView({
 		enabled: showTriage,
 	});
 	const inTriage = showTriage ? triageCount(triage.data, filters.project) : 0;
-	const projects = useQuery(projectListQueryOptions(100));
-	const projectNames = useMemo(
-		() =>
-			new Map(
-				(projects.data?.data ?? []).map((project) => [
-					project.id,
-					project.name,
-				]),
-			),
-		[projects.data],
-	);
 	const loaded = useMemo(
 		() => (pages.data?.pages ?? []).flatMap((page) => page.data),
 		[pages.data],
@@ -1209,11 +1194,7 @@ export function WorkItemsView({
 					)
 				}
 			>
-				<WorkTable
-					items={items}
-					projectNames={projectNames}
-					principalNames={principalNames}
-				/>
+				<WorkTable items={items} principalNames={principalNames} />
 				<PageToolbar appearance="inline">
 					<Text tone="secondary" aria-live="polite">
 						{summary}

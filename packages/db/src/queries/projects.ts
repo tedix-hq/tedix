@@ -683,6 +683,32 @@ export async function getProjectByIdForOrganization(
 	)[0];
 }
 
+/** Names of the given projects in one organization, keyed by project id. */
+export async function listProjectNamesByIds(
+	db: DbQueryClient,
+	params: { orgId: string; projectIds: readonly string[] },
+): Promise<Map<string, string>> {
+	const names = new Map<string, string>();
+	const ids = [...new Set(params.projectIds)];
+	if (!ids.length) return names;
+	const { projects } = projectTables(db);
+	// D1 binds at most 100 parameters; 50 IDs plus the org stay well under it.
+	const chunk = coreStore(db) === "postgres" ? ids.length : 50;
+	for (let offset = 0; offset < ids.length; offset += chunk) {
+		const rows = await db
+			.select({ id: projects.id, name: projects.name })
+			.from(projects)
+			.where(
+				and(
+					eq(projects.orgId, params.orgId),
+					inArray(projects.id, ids.slice(offset, offset + chunk)),
+				),
+			);
+		for (const row of rows) names.set(row.id, row.name);
+	}
+	return names;
+}
+
 /** The organization's active projects by key, for choosing where work goes. */
 export async function listActiveProjectsForOrganization(
 	db: DbQueryClient,

@@ -473,6 +473,30 @@ describe("Work Item router canonical specification reads and writes", () => {
 		await owner.snooze({ id: later, until: null });
 		expect((await client().listTriage()).pagination.total).toBe(2);
 	});
+	it("names each listed row's project, however many projects exist", async () => {
+		for (let i = 0; i < 120; i++)
+			sqlite
+				.prepare(
+					"INSERT INTO projects(id,org_id,key,name,created_at) VALUES (?,?,?,?,?)",
+				)
+				.run(
+					`00000000-0000-4000-9000-${String(i).padStart(12, "0")}`,
+					ORG_ID,
+					`P${i}`,
+					`Project ${i}`,
+					"2026-08-20T00:00:00.000Z",
+				);
+		const last = "00000000-0000-4000-8000-000000000119";
+		seed({ id: last, projectId: "00000000-0000-4000-9000-000000000119" });
+		seed({ id: "00000000-0000-4000-8000-000000000120" });
+		const rows = (await client().list({})).data;
+		expect(
+			Object.fromEntries(rows.map((row) => [row.id, row.projectName])),
+		).toMatchObject({
+			[last]: "Project 119",
+			"00000000-0000-4000-8000-000000000120": null,
+		});
+	});
 });
 
 describe("tedi Work stewardship", () => {
