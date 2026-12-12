@@ -474,7 +474,30 @@ it("does not answer or classify when installation configuration is unavailable",
 	expect(env.AI.run).not.toHaveBeenCalled();
 });
 
-it("routes with Clef, records the full distribution and falls back to measured results", async () => {
+const outcome = (
+	id: string,
+	model: string,
+	effort: string | null,
+	outcome: "succeeded" | "failed",
+) => ({
+	id: `outcome-${id}`,
+	orgId: ORG_1,
+	workItemId: `done-${id}`,
+	attemptId: `attempt-${id}`,
+	attemptNumber: 1,
+	workKind: "coding" as const,
+	riskLevel: "low" as const,
+	executorType: "external_agent" as const,
+	executorId: "t3",
+	tool: "t3",
+	model,
+	effort,
+	startedAt: new Date(Date.now() - 60_000).toISOString(),
+	finishedAt: new Date(Date.now() - 60_000).toISOString(),
+	outcome,
+});
+
+it("asks Clef only on a cold start and records the decision and its evidence", async () => {
 	const { env, sqlite } = createEnv(async () => {
 		throw new Error("chooseTool uses governed model execution");
 	});
@@ -507,44 +530,6 @@ it("routes with Clef, records the full distribution and falls back to measured r
 			createdAt: finished,
 		},
 	]);
-	const outcome = (
-		id: string,
-		model: string,
-		effort: string,
-		outcome: "succeeded" | "failed",
-		workItemId = `done-${id}`,
-	) => ({
-		id: `outcome-${id}`,
-		orgId: ORG_1,
-		workItemId,
-		attemptId: `attempt-${id}`,
-		attemptNumber: 1,
-		workKind: "coding" as const,
-		riskLevel: "low" as const,
-		executorType: "external_agent" as const,
-		executorId: "t3",
-		tool: "t3",
-		model,
-		effort,
-		costMicros: model.includes("frontier") ? 2_000_000 : 100_000,
-		startedAt: finished,
-		finishedAt: finished,
-		outcome,
-	});
-	// The cheap route lands 4 of 6 coding results, the frontier route 6 of 6.
-	for (let n = 0; n < 6; n++) {
-		await context.db
-			.insert(workAttemptOutcomes)
-			.values([
-				outcome(
-					`cheap-${n}`,
-					"codex/example",
-					"low",
-					n < 4 ? "succeeded" : "failed",
-				),
-				outcome(`frontier-${n}`, "claudeAgent/frontier", "high", "succeeded"),
-			]);
-	}
 	const tools = [
 		{
 			executor: "t3" as const,
@@ -589,6 +574,11 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		ORG_1,
 		{ scope: "owner", scopeId: "route-owner" },
 		{
+			defaultRoute: {
+				tool: "t3",
+				model: "claudeAgent/frontier",
+				effort: "high",
+			},
 			routeDescriptions: { [cheapKey]: "Codex for focused TypeScript changes" },
 		},
 		new Date().toISOString(),
@@ -620,9 +610,10 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		evidenceRefs: ["https://console.example.test/work?tab=in-progress"],
 		selectedModel: "codex/example",
 		effort: "low",
-		reason:
-			"Clef: Codex for focused TypeScript changes fits (0.30); best measured: t3 claudeAgent/frontier high, 100% of 6 similar results.",
-		scoring: { basis: "best_measured", chosen: frontierKey },
+		reason: expect.stringContaining(
+			"Codex for focused TypeScript changes fits (0.30)",
+		),
+		scoring: { basis: "default_route", chosen: frontierKey },
 	});
 	expect(selected.probabilities).toEqual({
 		[cheapKey]: 0.3,
@@ -657,12 +648,10 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		},
 	});
 	judge.mockResolvedValueOnce(clefAnswer(0.29));
-	const measured = await choose();
-	expect(measured).toMatchObject({
+	expect(await choose()).toMatchObject({
 		selectedModel: "claudeAgent/frontier",
 		probabilities: { [cheapKey]: 0.29, [frontierKey]: 0.25 },
-		reason:
-			"Clef unsure (0.29); best measured: t3 claudeAgent/frontier high, 100% of 6 similar results.",
+		reason: expect.stringContaining("Clef unsure (0.29)"),
 	});
 	judge.mockImplementationOnce(async (input) => {
 		input.onUnavailable?.("rate_missing_rate");
@@ -672,9 +661,22 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		selectedModel: "claudeAgent/frontier",
 		model: "@cf/cloudflare/clef-flash",
 		probabilities: null,
-		reason:
-			"Clef unavailable (no price for clef-flash); best measured: t3 claudeAgent/frontier high, 100% of 6 similar results.",
+		reason: expect.stringContaining("no price for clef-flash"),
 	});
+
+	// A single result is enough to use the measured picker.
+	await context.db
+		.insert(workAttemptOutcomes)
+		.values(outcome("cheap", "codex/example", "low", "succeeded"));
+	const measured = await choose();
+	expect(judge).toHaveBeenCalledTimes(3);
+	expect(measured).toMatchObject({
+		model: "tedix/measured-v1",
+		probabilities: null,
+		routeReason: { cutoff: null },
+		scoring: { basis: "sampled", chosen: measured.chosenKey },
+	});
+	expect(measured.reason).toBe(measured.scoring?.summary);
 	// A provider in back-off cannot run now, so it is not offered.
 	const backedOff = await client(context).chooseTool({
 		title: "Implement an example",
@@ -707,7 +709,15 @@ it("routes with Clef, records the full distribution and falls back to measured r
 	expect(backedOff).toMatchObject({
 		model: "tedix/measured-v1",
 		selectedModel: "codex/example",
-		reason: "best measured: t3 codex/example low, 67% of 6 similar results",
+		scoring: {
+			choices: [
+				{
+					attempts: 1,
+					evidenceLevel: "route",
+					expectedSuccess: expect.closeTo(13 / 18),
+				},
+			],
+		},
 	});
 	// A check is measured on checks only, so the coding results do not count.
 	await saveRoutingProfile(
@@ -733,8 +743,7 @@ it("routes with Clef, records the full distribution and falls back to measured r
 	).toMatchObject({
 		status: "ok",
 		selectedModel: "codex/example",
-		reason:
-			"Clef unavailable (no route answer returned); default route: t3 codex/example low, fewer than 5 results on every route.",
+		reason: expect.stringContaining("Clef unavailable"),
 		scoring: { basis: "default_route" },
 	});
 	// The owner switches the frontier route off; an unmeasured kind of Work
@@ -892,7 +901,7 @@ it("routes with Clef, records the full distribution and falls back to measured r
 	const decisions = await context.db.select().from(routingDecisions);
 	expect(decisions.find(({ id }) => id === measured.decisionId)).toMatchObject({
 		decider: "Clef",
-		model: "@cf/cloudflare/clef-flash",
+		model: "tedix/measured-v1",
 		workVersion: 7,
 		reason: measured.reason,
 		detail: {
@@ -902,8 +911,10 @@ it("routes with Clef, records the full distribution and falls back to measured r
 			probabilities: measured.probabilities,
 		},
 	});
-	for (const { reason } of decisions)
-		expect(reason).not.toMatch(/\bbar\b|rung|explor/i);
+	expect(
+		decisions.find(({ id }) => id === selected.decisionId)?.detail
+			?.probabilities,
+	).toEqual(selected.probabilities);
 	// An unpriced lane executor is never offered: admission would refuse its route.
 	await context.db
 		.update(workItems)
@@ -953,6 +964,79 @@ it("routes with Clef, records the full distribution and falls back to measured r
 	expect(unpriced.routeReason?.refused[0]?.why).toMatch(/no price/);
 });
 
+it("seeds a new route from its family and paces its shared subscription", async () => {
+	const { env, sqlite } = createEnv(async () => null);
+	sqlite.exec("PRAGMA foreign_keys=OFF");
+	const context = apiKeyContext(env, ["mcp:messaging.read"]);
+	const judge = vi.mocked(executeJevJudgment).mockClear();
+	const astra = "codex/gpt-6.3-astra";
+	const choose = (allowanceLeftPercent: number, shadow = false) =>
+		client(context).chooseTool({
+			title: "Implement an example",
+			workItemId: "astra-task",
+			workKind: "coding",
+			shadow,
+			tools: [
+				{
+					executor: "t3",
+					strengths: "Native threads",
+					menu: [
+						{ model: astra, options: { reasoningEffort: "high" }, unitCost: 1 },
+						{ model: "claudeAgent/frontier", options: { effort: "high" } },
+					],
+					load: {
+						running: 0,
+						waiting: 0,
+						allowanceLeftPercent: null,
+						resetsAt: null,
+						recent: null,
+						providerCapacity: [
+							{
+								provider: "codex",
+								allowanceLeftPercent,
+								resetsAt: new Date(Date.now() + 6.3 * 86_400_000).toISOString(),
+								backoffUntil: null,
+								recentAttempts: 0,
+								fastOrLimitFailureShare: 0,
+							},
+							null,
+						],
+					},
+				},
+			],
+		});
+	// Cold-start judgment cannot put a paced route back in the running.
+	expect((await choose(0)).selectedModel).toBe("claudeAgent/frontier");
+	for (let n = 0; n < 3; n++) {
+		await context.db.insert(workAttemptOutcomes).values([
+			{
+				...outcome(`astra-${n}`, "azure/gpt-6.2-astra", "low", "succeeded"),
+				tool: "opencode",
+			},
+			outcome(`other-${n}`, "other", "low", "failed"),
+		]);
+	}
+	const first = await choose(100);
+	expect(first).toMatchObject({
+		selectedModel: astra,
+		scoring: {
+			basis: "sampled",
+			choices: [
+				{ attempts: 0, evidenceLevel: "family", expectedSuccess: 0.8 },
+				{ evidenceLevel: "all", expectedSuccess: 0.5 },
+			],
+		},
+	});
+	expect((await choose(100, true)).chosenKey).toBe(first.chosenKey);
+	expect(await choose(56)).toMatchObject({
+		selectedModel: "claudeAgent/frontier",
+		reason: expect.stringContaining(
+			"codex paced: 56% left with 90% of the week to go",
+		),
+	});
+	expect(judge).not.toHaveBeenCalled();
+});
+
 it("prices a Bedrock route with no results of its own at Bedrock rates", async () => {
 	const { env, sqlite } = createEnv(async () => {
 		throw new Error("chooseTool uses governed model execution");
@@ -963,26 +1047,17 @@ it("prices a Bedrock route with no results of its own at Bedrock rates", async (
 	});
 	sqlite.exec("PRAGMA foreign_keys=OFF");
 	const context = apiKeyContext(env, ["mcp:messaging.read"]);
-	const finished = new Date(Date.now() - 60_000).toISOString();
 	// Two Claude plan Haiku runs used 3,000 input and 400 output tokens in all.
 	await context.db.insert(workAttemptOutcomes).values(
 		[1, 2].map((n) => ({
-			id: `outcome-haiku-${n}`,
-			orgId: ORG_1,
-			workItemId: `done-haiku-${n}`,
-			attemptId: `attempt-haiku-${n}`,
-			attemptNumber: 1,
-			workKind: "coding" as const,
-			riskLevel: "low" as const,
-			executorType: "external_agent" as const,
-			executorId: "t3",
-			tool: "t3",
-			model: "claudeAgent/claude-haiku-5-5",
+			...outcome(
+				`haiku-${n}`,
+				"claudeAgent/claude-haiku-5-5",
+				null,
+				"succeeded",
+			),
 			tokensIn: 1_500,
 			tokensOut: 200,
-			startedAt: finished,
-			finishedAt: finished,
-			outcome: "succeeded" as const,
 		})),
 	);
 	await publishProviderModelRate(context.db, {
@@ -1008,7 +1083,6 @@ it("prices a Bedrock route with no results of its own at Bedrock rates", async (
 		publishedBy: "test",
 		changeReason: "fixture",
 	});
-	vi.mocked(executeJevJudgment).mockResolvedValueOnce(null);
 	const bedrock = "opencode/amazon-bedrock/us.anthropic.claude-haiku-5-5";
 	const result = await client(context).chooseTool({
 		title: "Fix a typo",
@@ -1025,5 +1099,9 @@ it("prices a Bedrock route with no results of its own at Bedrock rates", async (
 	// 1,500 input * $1/M + 200 output * $5/M = $0.0025 per run.
 	expect(
 		result.scoring?.choices.find((choice) => choice.model === bedrock),
-	).toMatchObject({ attempts: 0, expectedCostUsd: 0.0025 });
+	).toMatchObject({
+		attempts: 0,
+		evidenceLevel: "family",
+		expectedCostUsd: 0.0025,
+	});
 });

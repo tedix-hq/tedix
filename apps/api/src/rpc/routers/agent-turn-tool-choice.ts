@@ -24,7 +24,11 @@ import {
 	describeOfferedRoute,
 	vendorModelName,
 } from "@tedix/api-contract/utils/routing-route";
-import { routeOffered } from "@tedix/api-contract/utils/runner-providers";
+import {
+	routeOffered,
+	routeProvider,
+} from "@tedix/api-contract/utils/runner-providers";
+import { resolveAttemptPricing } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	resolveRoutingModeFor,
 	resolveRoutingProfileFor,
@@ -41,8 +45,8 @@ import type {
 import { runnerChoiceEffort } from "@tedix/api-contract/schemas/runner-routing";
 import {
 	priceLaneTelemetryUsage,
+	readOrganizationAttemptPricing,
 	readOrganizationProviders,
-	resolveOrganizationAttemptPricing,
 	subscriptionAttemptUnitCostUsd,
 } from "../../services/lane-telemetry";
 import { summarizeRoutingOutcomes } from "@tedix/db/queries/work-items/attempt-outcomes";
@@ -84,7 +88,7 @@ function clefUnavailableReason(code: string) {
 	}
 }
 
-/** Clef judges fit among runnable routes; the measured picker supplies the fallback. */
+/** Use measured outcomes when available and ask Clef for cold starts. */
 export const chooseTool = readOs.chooseTool.handler(
 	async ({ input, context }) => {
 		const organizationId = requireOrgId(context);
@@ -295,7 +299,10 @@ async function decideTool(
 		workKind: input.workKind as WorkItemKind | undefined,
 		checks: workIsCheck === null ? undefined : workIsCheck ? "only" : "exclude",
 	});
-	const providers = await readOrganizationProviders(context, organizationId);
+	const [providers, attemptPricing] = await Promise.all([
+		readOrganizationProviders(context, organizationId),
+		readOrganizationAttemptPricing(context, organizationId),
+	]);
 	const choices = new Map(
 		await Promise.all(
 			input.tools.flatMap((tool) =>
@@ -370,33 +377,55 @@ async function decideTool(
 		);
 	}
 	const choiceEntries = await Promise.all(
-		Array.from(choices, async ([key, { tool, settings, provider }]) => {
+		Array.from(choices, async ([key, route]) => {
+			const { tool, settings, provider, capacity } = route;
+			// Pricing is configured per t3 provider instance, so
+			// "opencode/azure" prices as "opencode".
+			const inferredProvider =
+				provider?.split("/", 1)[0] ??
+				(tool.executor === "tedi" || tool.executor === "t3"
+					? undefined
+					: tool.executor);
+			const choiceModel = settings?.model ?? null;
+			const bareChoiceModel =
+				tool.executor === "t3" && choiceModel?.includes("/")
+					? choiceModel.slice(choiceModel.indexOf("/") + 1)
+					: choiceModel;
+			const orgPricing = resolveAttemptPricing(
+				{ attemptPricing },
+				tool.executor,
+				inferredProvider,
+				bareChoiceModel,
+			);
+			const subscription =
+				routeProvider(providers, { tool: tool.executor, model: choiceModel })
+					?.provider.kind === "subscription";
+			const windowMinutes =
+				orgPricing?.basis === "subscription_share"
+					? orgPricing.windowMinutes
+					: subscription
+						? 10_080
+						: undefined;
+			const reading =
+				capacity ?? (tool.executor !== "t3" ? tool.load : undefined);
+			const pace =
+				windowMinutes &&
+				reading?.resetsAt &&
+				reading.allowanceLeftPercent !== null
+					? {
+							allowanceLeftPercent: reading.allowanceLeftPercent,
+							resetsAt: reading.resetsAt,
+							windowMinutes,
+						}
+					: undefined;
 			let unitCost: number | null | undefined = settings?.unitCost;
 			if (unitCost === undefined) {
-				// Pricing is configured per t3 provider instance, so
-				// "opencode/azure" prices as "opencode".
-				const inferredProvider =
-					provider?.split("/", 1)[0] ??
-					(tool.executor === "tedi" || tool.executor === "t3"
-						? undefined
-						: tool.executor);
-				const orgPricing = await resolveOrganizationAttemptPricing(
-					context,
-					organizationId,
-					[tool.executor],
-					inferredProvider,
-				);
 				if (orgPricing?.basis === "subscription_share") {
 					unitCost = subscriptionAttemptUnitCostUsd(orgPricing, {
 						recentAttempts14d: tool.load?.recent?.total ?? null,
 						outcomes30d: outcomesByTool.get(tool.executor) ?? null,
 					});
 				} else if (inferredProvider) {
-					const choiceModel = settings?.model ?? null;
-					const bareChoiceModel =
-						tool.executor === "t3" && choiceModel?.includes("/")
-							? choiceModel.slice(choiceModel.indexOf("/") + 1)
-							: choiceModel;
 					const choiceEffort = settings
 						? (runnerChoiceEffort(settings) ?? null)
 						: null;
@@ -445,15 +474,19 @@ async function decideTool(
 			return {
 				key,
 				tool: tool.executor,
-				model: settings?.model ?? null,
+				model: choiceModel,
 				effort: settings ? (runnerChoiceEffort(settings) ?? null) : null,
 				provider: provider ?? null,
+				pace,
 				...(unitCost !== undefined ? { unitCost } : {}),
 			};
 		}),
 	);
 	const scoring = pickRoute({
 		choices: choiceEntries,
+		seed: input.workItemId,
+		title: input.title,
+		now,
 		outcomes,
 		profile,
 		providers,
@@ -582,15 +615,22 @@ async function decideTool(
 					choice.model === previousRoute.model &&
 					choice.effort === previousRoute.effort,
 			);
+		const hasEvidence = scoring.choices.some(
+			(choice) =>
+				choice.evidenceLevel === "route" || choice.evidenceLevel === "family",
+		);
+		const coldChoices = hasEvidence
+			? []
+			: scoring.choices.filter((choice) => choice.eligible !== false);
 		// A lone runnable route needs no judgment: Choice requires at least two options.
 		if (retained) {
 			picked = retained.key;
 			reason = `Keeping ${routeLabel(retained)} for this retry.`;
-		} else if (scoring.choices.length >= 2) {
+		} else if (coldChoices.length >= 2) {
 			model = CLEF_FLASH_MODEL;
 			const routeBySlug = new Map<string, (typeof scoring.choices)[number]>();
 			const criteria = Object.fromEntries(
-				scoring.choices.map((choice) => {
+				coldChoices.map((choice) => {
 					// A t3 model path already starts with the runner name.
 					const name =
 						choice.tool === "t3" && choice.model?.includes("/")
@@ -668,7 +708,7 @@ async function decideTool(
 				const probability = answer.probabilities[answer.choice]!;
 				if (probability >= CLEF_ROUTE_MIN_PROBABILITY) {
 					picked = selected.key;
-					reason = `Clef: ${criteria[answer.choice]} fits (${probability.toFixed(2)}); ${scoring.summary}.`;
+					reason = `Clef: ${criteria[answer.choice]} fits (${probability.toFixed(2)}).`;
 				} else {
 					reason = `Clef unsure (${probability.toFixed(2)}); ${scoring.summary}.`;
 				}

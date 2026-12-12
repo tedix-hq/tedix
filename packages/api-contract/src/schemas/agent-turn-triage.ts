@@ -925,7 +925,7 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 		)
 		.describe("Only the tools available right now"),
 	model: DecisionModelSchema.optional().describe(
-		"typesafe/jev explicitly asks Jev; ordinary routing uses Clef with a measured fallback",
+		"Use typesafe/jev to ask Jev. Otherwise measured outcomes decide, with Clef for routes that lack both route and family history.",
 	),
 	stepUp: z
 		.boolean()
@@ -1004,7 +1004,7 @@ export const ChooseWorkToolResultSchema = z.object({
 			"Decision context for a menu pick, or why the decision was unavailable",
 		),
 	routingMode: ResolvedRoutingModeSchema.optional().describe(
-		"The routing mode Clef was asked to follow and where it was set",
+		"The routing mode for this Work Item and where it was set",
 	),
 	scoring: RoutingScoreSchema.optional().describe(
 		"Each runnable route's results and the one reason for the pick",

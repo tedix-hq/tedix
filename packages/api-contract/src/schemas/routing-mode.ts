@@ -178,24 +178,25 @@ export const ScoredRoutingChoiceSchema = z.object({
 	successRate: z.number().min(0).max(1).nullable().optional(),
 	expectedCostUsd: z.number().nonnegative().nullable(),
 	costSource: z.enum(["measured", "similar", "none"]).optional(),
-	/** Enough results to be compared. */
+	/** Whether the route has its own measured results. */
 	measured: z.boolean(),
+	evidenceLevel: z.enum(["route", "model", "family", "all", "none"]).optional(),
+	expectedSuccess: z.number().min(0).max(1).optional(),
+	/** Eligible after allowance pacing, including when every route would be paced. */
+	eligible: z.boolean().optional(),
 	// Older receipts from the scored pick also carry these.
 	frontier: z.boolean().optional(),
-	evidenceLevel: z.enum(["route", "model", "family", "all", "none"]).optional(),
 	weightedAttempts: z.number().nonnegative().optional(),
-	expectedSuccess: z.number().min(0).max(1).optional(),
 	expectedOwnerQuestionCostUsd: z.number().nonnegative().optional(),
 	score: z.number().optional(),
 	source: z.enum(["similar", "kind", "none"]).optional(),
-	eligible: z.boolean().optional(),
 	clearsBar: z.boolean().optional(),
 });
 
-/** What Clef weighed for one pick: each runnable route's results, and the one plain reason. */
+/** Each runnable route's results and the reason for the pick. */
 export const RoutingScoreSchema = z.object({
-	/** Best measured route, or the default route while results are thin. Older receipts omit it. */
-	basis: z.enum(["best_measured", "default_route"]).optional(),
+	/** Older receipts use best_measured or omit the basis. */
+	basis: z.enum(["sampled", "best_measured", "default_route"]).optional(),
 	chosen: z.string().nullable(),
 	fallback: z
 		.enum([

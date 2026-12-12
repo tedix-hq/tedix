@@ -32,6 +32,7 @@ import {
 	lte,
 	ne,
 	notExists,
+	notInArray,
 	or,
 	sql,
 	type SQL,
@@ -1259,7 +1260,7 @@ export async function summarizeWorkAttemptOutcomes(
 	};
 }
 
-/** The outcome counts and usage Clef scores, without per-item report aggregates. */
+/** Counts and usage for routing, excluding failures outside the model's control. */
 export async function summarizeRoutingOutcomes(
 	db: DbQueryClient,
 	params: {
@@ -1275,6 +1276,34 @@ export async function summarizeRoutingOutcomes(
 	const items = coreTable(db, d1WorkItems);
 	const cost = observedCostMicros(db, outcomes);
 	const provider = jsonRead(db, outcomes.metadata, ["routing", "providerKey"]);
+	// Failure provenance is on the original Attempt, including for historical rows.
+	const attempts = coreTable(db, d1WorkAttempts);
+	const infrastructureFailure = db
+		.select({ one: sql`1` })
+		.from(attempts)
+		.where(
+			and(
+				eq(attempts.id, outcomes.attemptId),
+				eq(attempts.orgId, outcomes.orgId),
+				eq(attempts.workItemId, outcomes.workItemId),
+				or(
+					inArray(jsonRead(db, attempts.metadata, ["failureSource"]), [
+						"runner",
+						"tedix",
+					]),
+					eq(jsonRead(db, attempts.metadata, ["failureClass"]), "environment"),
+					eq(
+						jsonRead(
+							db,
+							attempts.metadata,
+							["routing", "capacityRefused"],
+							"boolean",
+						),
+						booleanValue(db, true),
+					),
+				),
+			),
+		);
 	const group = [
 		outcomes.workKind,
 		outcomes.tool,
@@ -1313,6 +1342,11 @@ export async function summarizeRoutingOutcomes(
 				eq(outcomes.orgId, params.orgId),
 				gte(outcomes.finishedAt, params.since),
 				lte(outcomes.finishedAt, params.until),
+				notInArray(outcomes.outcome, ["cancelled", "expired"]),
+				or(
+					notInArray(outcomes.outcome, ["failed", "rejected"]),
+					notExists(infrastructureFailure),
+				),
 				params.workKind ? eq(outcomes.workKind, params.workKind) : undefined,
 				params.checks
 					? (params.checks === "only" ? exists : notExists)(

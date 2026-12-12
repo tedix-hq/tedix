@@ -12,6 +12,7 @@ import {
 } from "./attempts";
 import {
 	readRunnerUsage,
+	summarizeRoutingOutcomes,
 	summarizeWorkAttemptOutcomes,
 	sumWorkItemRunCosts,
 } from "./attempt-outcomes";
@@ -705,6 +706,35 @@ describe("attempt outcome records", () => {
 		});
 	});
 
+	it("learns from model failures but excludes interrupted and refused Attempts", async () => {
+		const { sqlite, db } = fixture();
+		const until = "2026-10-01T13:00:00.000Z";
+		for (const [id, outcome, metadata] of [
+			["success", "succeeded", {}],
+			["model", "failed", {}],
+			["runner", "failed", { failureSource: "runner" }],
+			["platform", "rejected", { failureSource: "tedix" }],
+			["environment", "failed", { failureClass: "environment" }],
+			["capacity", "rejected", { routing: { capacityRefused: true } }],
+			["cancelled", "cancelled", {}],
+		] as const) {
+			seed(sqlite, id);
+			const { attempt } = await start(db, id, "a1", NOW);
+			await settleWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId: id,
+				attemptId: attempt.id,
+				executor: { type: "tedi", id: "worker" },
+				outcome,
+				metadata,
+				settledAt: until,
+			});
+		}
+		expect(
+			await summarizeRoutingOutcomes(db, { orgId: "org", since: NOW, until }),
+		).toMatchObject([{ attempts: 2, successes: 1 }]);
+	});
+
 	it("a later admitted Attempt stamps reworked on the item's earlier rows", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work", { admissions: ["a1", "a2"] });
@@ -776,5 +806,12 @@ describe("attempt outcome records", () => {
 			wallTimeMs: 7_200_000,
 			tool: "tedi",
 		});
+		expect(
+			await summarizeRoutingOutcomes(db, {
+				orgId: "org",
+				since: "2026-10-01T10:00:00.000Z",
+				until: NOW,
+			}),
+		).toEqual([]);
 	});
 });

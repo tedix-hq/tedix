@@ -4,6 +4,7 @@ import {
 	type RouteIdentity,
 	routeIdentity,
 	t3RouteRecorded,
+	vendorModelName,
 } from "./routing-route";
 import type { RunnerProviders } from "../schemas/runner-policy";
 import type {
@@ -17,7 +18,7 @@ import {
 	routeRefMatches,
 } from "./routing-profile";
 
-/** A route needs this many results on this kind of Work to be compared by the measured picker. */
+/** Weight of the prior, in equivalent route results. */
 export const MIN_ROUTE_RESULTS = 5;
 
 /** One runnable tool, provider, model and effort, as the picker sees it. */
@@ -30,6 +31,11 @@ export interface ScoringChoice {
 	provider?: string | null;
 	/** Configured or plan-derived per-Attempt USD cost used when outcomes lack settled spend. */
 	unitCost?: number | null;
+	pace?: {
+		allowanceLeftPercent: number;
+		resetsAt: string;
+		windowMinutes: number;
+	};
 }
 
 /** Recorded results for one tool, model and effort on a kind of Work. */
@@ -79,12 +85,68 @@ export function describeRouteResults(
 		: "no similar results yet";
 }
 
+function modelFamily(model: string | null) {
+	// gpt-6.3-astra → gpt-astra, us.anthropic.claude-opus-5-5 → claude-opus.
+	return model
+		? vendorModelName(model.toLowerCase()).replace(
+				/[-_.:]v?\d+(?=[-_.:]|$)/g,
+				"",
+			)
+		: "";
+}
+
+/** FNV-1a seed and Mulberry32. Keep draws off both endpoints for log and power. */
+function randomStream(seed: string) {
+	let state = 0x811c9dc5;
+	for (let i = 0; i < seed.length; i++)
+		state = Math.imul(state ^ seed.charCodeAt(i), 0x01000193);
+	return () => {
+		state = (state + 0x6d2b79f5) | 0;
+		let t = Math.imul(state ^ (state >>> 15), state | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return (((t ^ (t >>> 14)) >>> 0) + 0.5) / 2 ** 32;
+	};
+}
+
+/** Marsaglia and Tsang's gamma sampler, including fractional prior counts below one. */
+function gamma(shape: number, random: () => number): number {
+	if (shape < 1) return gamma(shape + 1, random) * random() ** (1 / shape);
+	const d = shape - 1 / 3;
+	const c = 1 / Math.sqrt(9 * d);
+	for (;;) {
+		const x =
+			Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+		const v = (1 + c * x) ** 3;
+		if (v > 0 && Math.log(random()) < (x * x) / 2 + d * (1 - v + Math.log(v)))
+			return d * v;
+	}
+}
+
+function paceReason(choice: ScoringChoice, seed: string, now: number) {
+	const pace = choice.pace;
+	if (!pace) return null;
+	const timeLeft = Math.min(
+		1,
+		Math.max(
+			0,
+			(Date.parse(pace.resetsAt) - now) / (pace.windowMinutes * 60_000),
+		),
+	);
+	const allowance = pace.allowanceLeftPercent / 100;
+	// Models sharing an allowance get the same pacing draw, independent of their quality draws.
+	const provider = choice.provider ?? choice.tool;
+	if (
+		!(allowance < timeLeft) ||
+		randomStream(`${seed}:pace:${provider}`)() < allowance / timeLeft
+	)
+		return null;
+	const window = pace.windowMinutes === 10_080 ? "week" : "window";
+	return `${provider} paced: ${percent(allowance)} left with ${percent(timeLeft)} of the ${window} to go`;
+}
+
 /**
- * Pick the route with the best measured success rate among the routes that
- * can run now. Only routes with at least MIN_ROUTE_RESULTS results on this
- * kind of Work are compared, and the cheaper route wins a tie. While no
- * route has that many, the profile's default route runs, or the first
- * offered route when no default route can run. Every pick has one reason.
+ * Draw once from each route's Beta posterior. A new route starts from
+ * its model family's results, then all results if its family is new.
  *
  * A route's results are its organization-wide outcomes on the same harness,
  * provider, model and effort, from every runner. An outcome whose provider
@@ -97,6 +159,9 @@ export function pickRoute(input: {
 	choices: readonly ScoringChoice[];
 	/** Results on this kind of Work. */
 	outcomes: readonly ScoringOutcome[];
+	seed?: string;
+	title?: string;
+	now?: number;
 	profile?: RoutingProfile;
 	/** The organization's providers, which say how a route's provider is named. */
 	providers: RunnerProviders;
@@ -140,7 +205,21 @@ export function pickRoute(input: {
 	const runnable = input.choices.filter((choice) =>
 		routeEnabled(profile, choice),
 	);
-	const choices: ScoredChoice[] = runnable.map((choice) => {
+	const seed = input.seed ?? input.title ?? "";
+	const now = input.now ?? Date.now();
+	const all = { attempts: 0, successes: 0 };
+	const families = new Map<string, typeof all>();
+	for (const row of input.outcomes) {
+		all.attempts += row.attempts;
+		all.successes += row.successes;
+		const family = modelFamily(row.model);
+		if (!family || !row.attempts) continue;
+		const pool = families.get(family) ?? { attempts: 0, successes: 0 };
+		pool.attempts += row.attempts;
+		pool.successes += row.successes;
+		families.set(family, pool);
+	}
+	const candidates = runnable.map((choice) => {
 		let attempts = 0;
 		let successes = 0;
 		let costMicros = 0;
@@ -158,7 +237,12 @@ export function pickRoute(input: {
 			choice.unitCost >= 0
 				? choice.unitCost
 				: null;
-		return {
+		const family = families.get(modelFamily(choice.model));
+		const prior = family ?? all;
+		const mean = (prior.successes + 1) / (prior.attempts + 2);
+		const alpha = MIN_ROUTE_RESULTS * mean + successes;
+		const beta = MIN_ROUTE_RESULTS * (1 - mean) + (attempts - successes);
+		const scored = {
 			key: choice.key,
 			tool: choice.tool,
 			model: choice.model,
@@ -167,13 +251,35 @@ export function pickRoute(input: {
 			attempts,
 			successes,
 			successRate: attempts ? successes / attempts : null,
+			expectedSuccess: alpha / (alpha + beta),
+			evidenceLevel: attempts
+				? "route"
+				: family
+					? "family"
+					: all.attempts
+						? "all"
+						: "none",
 			expectedCostUsd: pricedAttempts
 				? costMicros / pricedAttempts / 1_000_000
 				: unitCost,
 			costSource: pricedAttempts ? "measured" : "none",
-			measured: attempts >= MIN_ROUTE_RESULTS,
+			measured: attempts > 0,
+		} satisfies ScoredChoice;
+		// Key the stream by route so filtering or reordering the menu cannot redraw it.
+		const random = randomStream(`${seed}:route:${choice.key}`);
+		const a = gamma(alpha, random);
+		return {
+			choice: scored,
+			draw: a / (a + gamma(beta, random)),
+			paced: paceReason(choice, seed, now),
+			familyAttempts: family?.attempts ?? 0,
 		};
 	});
+	const eligible = candidates.filter((candidate) => !candidate.paced);
+	const choices = candidates.map(({ choice, paced }) => ({
+		...choice,
+		eligible: !paced || !eligible.length,
+	}));
 	if (!choices.length)
 		return {
 			chosen: null,
@@ -183,40 +289,50 @@ export function pickRoute(input: {
 				? "No route can run now: the routing profile switches off every offered route."
 				: "No route can run now.",
 		};
-	const cost = (choice: ScoredChoice) =>
-		choice.expectedCostUsd ?? Number.POSITIVE_INFINITY;
-	const best = choices
-		.filter((choice) => choice.measured)
-		.sort(
-			(a, b) =>
-				b.successRate! - a.successRate! ||
-				cost(a) - cost(b) ||
-				b.attempts - a.attempts,
-		)[0];
-	if (best)
-		return {
-			basis: "best_measured",
-			chosen: best.key,
-			fallback: null,
-			choices,
-			summary: `best measured: ${routeLabel(best)}, ${describeRouteResults(best)}`,
-		};
-	const fallback = profile.defaultRoute;
-	const configured = fallback
-		? choices.find((choice) => routeRefMatches(fallback, choice))
-		: undefined;
-	const pick = configured ?? choices[0]!;
-	const thin = `fewer than ${MIN_ROUTE_RESULTS} results on every route`;
-	const note = configured
-		? ""
-		: fallback
-			? ` (first offered route; ${routeLabel(fallback)} cannot run now)`
-			: " (first offered route; no default route set)";
+	const select = (pool: typeof candidates) => {
+		if (!all.attempts) {
+			const fallback = profile.defaultRoute;
+			return (
+				(fallback &&
+					pool.find(({ choice }) => routeRefMatches(fallback, choice))) ||
+				pool[0]!
+			);
+		}
+		const top = pool.reduce((a, b) => (b.draw > a.draw ? b : a));
+		return pool.reduce((best, candidate) => {
+			const price = candidate.choice.expectedCostUsd;
+			const current = best.choice.expectedCostUsd;
+			return top.draw - candidate.draw <= 0.03 &&
+				price !== null &&
+				current !== null &&
+				price < current
+				? candidate
+				: best;
+		}, top);
+	};
+	const original = select(candidates);
+	const pick =
+		eligible.length && eligible.length < candidates.length
+			? select(eligible)
+			: original;
+	const { choice, familyAttempts } = pick;
+	const other = familyAttempts - choice.attempts;
+	const results = (count: number) => (count === 1 ? "result" : "results");
+	const evidence =
+		choice.evidenceLevel === "all"
+			? `${all.attempts} ${results(all.attempts)} across all routes`
+			: `${choice.attempts} own${other > 0 ? ` + ${other} family` : ""} ${results(familyAttempts || choice.attempts)}`;
+	const summary = all.attempts
+		? `sampled: ${routeLabel(choice)}, ${percent(choice.expectedSuccess)} expected from ${evidence}`
+		: `default route: ${routeLabel(choice)}, no results yet`;
 	return {
-		basis: "default_route",
-		chosen: pick.key,
+		basis: all.attempts ? "sampled" : "default_route",
+		chosen: choice.key,
 		fallback: null,
 		choices,
-		summary: `default route: ${routeLabel(pick)}${note}, ${thin}`,
+		summary:
+			pick !== original && original.paced
+				? `${summary} (${original.paced})`
+				: summary,
 	};
 }
