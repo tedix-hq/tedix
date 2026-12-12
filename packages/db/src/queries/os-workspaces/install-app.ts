@@ -221,11 +221,18 @@ export async function findWorkspaceOutputEditor(
 		.from(osGadgets)
 		.innerJoin(
 			osBlueprintRevisions,
-			eq(osBlueprintRevisions.id, osGadgets.sourceBlueprintRevisionId),
+			and(
+				eq(osBlueprintRevisions.id, osGadgets.sourceBlueprintRevisionId),
+				eq(osBlueprintRevisions.organizationId, osGadgets.organizationId),
+			),
 		)
 		.innerJoin(
 			osGadgetRevisions,
-			eq(osGadgetRevisions.id, osGadgets.currentRevisionId),
+			and(
+				eq(osGadgetRevisions.id, osGadgets.currentRevisionId),
+				eq(osGadgetRevisions.organizationId, osGadgets.organizationId),
+				eq(osGadgetRevisions.gadgetId, osGadgets.id),
+			),
 		)
 		.where(
 			and(

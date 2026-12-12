@@ -129,7 +129,10 @@ export async function listSkillUsers(
 			.from(osWorkspaceResources)
 			.innerJoin(
 				osWorkspaces,
-				eq(osWorkspaces.id, osWorkspaceResources.workspaceId),
+				and(
+					eq(osWorkspaces.id, osWorkspaceResources.workspaceId),
+					eq(osWorkspaces.organizationId, osWorkspaceResources.organizationId),
+				),
 			)
 			.where(
 				and(
@@ -147,7 +150,13 @@ export async function listSkillUsers(
 				tediName: sql<string>`coalesce(${tedis.displayName}, ${tedis.name})`,
 			})
 			.from(skillEntries)
-			.innerJoin(tedis, eq(tedis.id, skillEntries.tediId))
+			.innerJoin(
+				tedis,
+				and(
+					eq(tedis.id, skillEntries.tediId),
+					eq(tedis.organizationId, skillEntries.organizationId),
+				),
+			)
 			.where(
 				and(
 					eq(skillEntries.organizationId, params.orgId),
