@@ -67,6 +67,8 @@ export async function readWorkListReadiness(
 }
 
 export interface WorkListReadinessScan {
+	/** Unfiltered by readiness, including the exact accepted count beyond the scan cap. */
+	firstPage?: { data: WorkItem[]; total: number };
 	/** Accepted rows in list order with their readiness. */
 	rows: { item: WorkItem; readiness: WorkListReadiness }[];
 	counts: {
@@ -133,5 +135,5 @@ export async function scanWorkListReadiness(
 		}
 		return [{ item, readiness: row }];
 	});
-	return { rows, counts };
+	return { rows, counts, firstPage: first };
 }

@@ -67,7 +67,15 @@ export async function readWorkListPage(
 			readyByProject,
 		};
 	}
-	const page = await listWorkItemsPage(db, options);
+	// Counting readiness already fetched the first accepted page in list order.
+	// Mixed-disposition lists still need their own page.
+	const page =
+		scan?.firstPage && options.disposition === "accepted" && offset === 0
+			? {
+					data: scan.firstPage.data.slice(0, limit),
+					total: scan.firstPage.total,
+				}
+			: await listWorkItemsPage(db, options);
 	const readiness = new Map(
 		scan?.rows.map((row) => [row.item.id, row.readiness]) ?? [],
 	);
