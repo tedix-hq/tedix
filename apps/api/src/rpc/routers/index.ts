@@ -40,12 +40,9 @@ import { Lazy } from "@orpc/server";
  * Most of that evaluation cost is `packages/api-contract` schemas plus
  * contracts, and in an isolate it runs to seconds of CPU.
  *
- * A request touches exactly one namespace. oRPC's matcher indexes a `Lazy`
- * child as a pending path prefix and only unlazies the branch a request routes
- * into (`RPCMatcher.resolvePendingLazyRouters` → `unlazy`), so the other 74
- * namespaces never evaluate. `OpenAPIGenerator.generate` walks with
- * `walkProcedureContractsAsync`, which unlazies everything — /openapi.json and
- * /v1/* still see the complete tree, unchanged.
+ * RPC requests load only the matching namespace. The /v1/* REST matcher
+ * still walks this tree. /openapi.json reads unprefixed contracts directly
+ * and never needs the implementations.
  *
  * WHY `new Lazy` AND NOT `implement(contract).lazy()`. The implementer needs
  * its contract eagerly, and the contract is what imports the schemas — so that

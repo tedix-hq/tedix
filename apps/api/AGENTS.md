@@ -43,10 +43,10 @@ land on fresh isolates and each pays it again. Without per-namespace laziness
 most of that cost is evaluating `@tedix/api-contract` schemas and contracts for
 the namespaces a request does not touch.
 
-So the router graph is lazy **per namespace**: every entry in
-`src/rpc/routers/index.ts` is wrapped in `lazyRouter()`, and a request unlazies
-only the branch it routes into (`/openapi.json` and `/v1/*` still see the whole
-tree — the generator unlazies everything). Consequences:
+Every namespace in `src/rpc/routers/index.ts` uses `lazyRouter()`. An RPC
+request loads only the matching branch. The `/v1/*` matcher walks the whole
+implementation tree. The `/openapi.json` handler loads the unprefixed contract
+map on demand and caches the serialized document for the life of the isolate.
 
 - **Never static-import a router into `worker-app.ts` or anything it reaches at
   module scope.** One such import re-eagers the whole contract graph. Route
@@ -75,13 +75,12 @@ procedures and no `publicProcedure`/`internalProcedure`/`mcpProcedure`
 builders. Contracts live in `packages/api-contract/src/contracts/`, never
 inline in a router.
 
-Three registries must agree and `rpc/routers/contract-parity.test.ts` enforces
-it: `apiRouter` (the complete RPC implementation tree), `apiContract` (what
-typed clients see), and `ROUTERS` in
-`packages/api-contract/src/utils/contract-routers.ts` (what contract-endpoint
-resolution and the MCP tool-schema projection see). Adding a router to only one
-of the three ships an endpoint that is live but invisible to clients — that has
-regressed before.
+`rpc/routers/contract-parity.test.ts` compares the complete `apiRouter`
+implementation with `ROUTERS` in
+`packages/api-contract/src/utils/contract-routers.ts`. This unprefixed map
+supplies MCP tool projection and OpenAPI. The typed client `apiContract`
+applies the `/v1` prefix to it. Keep the public spec relative to its server
+URL, which already includes `/v1`.
 
 The public REST/OpenAPI surface is a strict operation-level subset. Procedures
 opt in with the `REST` metadata tag; `rpc/public-rest-operations.ts` owns the

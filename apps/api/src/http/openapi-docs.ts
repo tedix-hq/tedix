@@ -1,34 +1,19 @@
 import type { Hono } from "hono";
-import { OpenAPIGenerator } from "@orpc/openapi";
-import { ZodToJsonSchemaConverter } from "@orpc/zod";
 import { getApiDiscoveryUrls, renderApiReferenceHtml } from "../api-discovery";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import {
-	createPublicOpenApiGenerateOptions,
-	OPENAPI_SECURITY_EXTENSIONS,
-	stripPublicRestMarker,
-} from "../openapi-document";
-import { apiRouter } from "../rpc/routers/index";
 import { createContext } from "../rpc/orpc";
 import { byIp, rateLimit } from "../middleware/rate-limit";
 
-/**
- * OpenAPI specification generator — also LAZY, same reasoning.
- * Note: Uses Zod v4 converter for schema transformation.
- * Only `/openapi.json` needs it, and the generated spec is cached below.
- */
-let openAPIGeneratorInstance: OpenAPIGenerator | undefined;
-function getOpenAPIGenerator(): OpenAPIGenerator {
-	openAPIGeneratorInstance ??= new OpenAPIGenerator({
-		converters: [new ZodToJsonSchemaConverter()],
-	});
-	return openAPIGeneratorInstance;
+// The public contract changes only with a new Worker version. Share generation
+// across concurrent requests, caching JSON rather than a consumable Response.
+let publicSpec: Promise<string> | undefined;
+async function renderPublicSpec() {
+	const [{ ROUTERS }, { generatePublicOpenApiDocument }] = await Promise.all([
+		import("@tedix/api-contract/utils/contract-routers"),
+		import("../openapi-document"),
+	]);
+	return JSON.stringify(await generatePublicOpenApiDocument(ROUTERS));
 }
-
-// Cached OpenAPI spec (generated lazily on first request)
-let cachedOpenApiSpec: object | null = null;
-let specGeneratedAt: number = 0;
-const SPEC_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 export function registerOpenApiDocs(app: Hono<{ Bindings: CloudflareEnv }>) {
 	// authz: public — API metadata landing response; contains no tenant or principal data.
@@ -41,45 +26,16 @@ export function registerOpenApiDocs(app: Hono<{ Bindings: CloudflareEnv }>) {
 		});
 	});
 
-	/**
-	 * OpenAPI specification endpoint (JSON)
-	 * Returns the complete OpenAPI 3.1 spec for the public REST API
-	 * Cached for performance (spec generation is expensive)
-	 */
 	// authz: public — machine-readable public API contract and security scheme metadata.
 	app.get("/openapi.json", async (c) => {
 		try {
-			const now = Date.now();
-
-			// Return cached spec if still valid
-			if (cachedOpenApiSpec && now - specGeneratedAt < SPEC_CACHE_TTL_MS) {
-				return c.json(cachedOpenApiSpec);
-			}
-
-			// Generate fresh spec (excluding internal procedures)
-			const generatedSpec = await getOpenAPIGenerator().generate(
-				apiRouter,
-				createPublicOpenApiGenerateOptions(),
-			);
-			stripPublicRestMarker(generatedSpec);
-
-			// Merge security schemes into generated spec
-			// oRPC doesn't support securitySchemes natively, so we inject them
-			const spec = {
-				...generatedSpec,
-				security: OPENAPI_SECURITY_EXTENSIONS.security,
-				components: {
-					...((generatedSpec as unknown as Record<string, unknown>)
-						.components as Record<string, unknown> | undefined),
-					...OPENAPI_SECURITY_EXTENSIONS.components,
-				},
-			};
-
-			// Cache it
-			cachedOpenApiSpec = spec;
-			specGeneratedAt = now;
-
-			return c.json(spec);
+			publicSpec ??= renderPublicSpec().catch((error) => {
+				publicSpec = undefined;
+				throw error;
+			});
+			return c.body(await publicSpec, 200, {
+				"Content-Type": "application/json",
+			});
 		} catch (err) {
 			console.error(
 				JSON.stringify({

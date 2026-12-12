@@ -3,13 +3,8 @@
  * operation manifest. RPC stays the complete backend surface.
  */
 
-import { OpenAPIGenerator } from "@orpc/openapi";
-import { ZodToJsonSchemaConverter } from "@orpc/zod";
 import { describe, expect, it } from "vite-plus/test";
-import {
-	createPublicOpenApiGenerateOptions,
-	stripPublicRestMarker,
-} from "./openapi-document";
+import { generatePublicOpenApiDocument } from "./openapi-document";
 import { PUBLIC_REST_OPERATIONS } from "./rpc/public-rest-operations";
 import { apiRouter } from "./rpc/routers/index";
 
@@ -26,17 +21,8 @@ const HTTP_METHODS = new Set([
 
 describe("OpenAPI spec generation", () => {
 	it("generates exactly the operation-opt-in public contract", async () => {
-		const generator = new OpenAPIGenerator({
-			converters: [new ZodToJsonSchemaConverter()],
-		});
-
-		const spec = (await generator.generate(
-			apiRouter,
-			createPublicOpenApiGenerateOptions(),
-		)) as {
-			paths?: Record<string, Record<string, unknown>>;
-		};
-		stripPublicRestMarker(spec);
+		// Check the served router against the same generator used for the contract.
+		const spec = await generatePublicOpenApiDocument(apiRouter);
 
 		const generatedOperations = Object.entries(spec.paths ?? {}).flatMap(
 			([path, pathItem]) =>

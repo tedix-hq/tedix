@@ -1,23 +1,11 @@
 /**
  * Contract/router parity guard.
  *
- * `apiContract` is never imported by `apps/api` — the handlers and the OpenAPI
- * generator are all built from `apiRouter` (see `worker-app.ts`). Nothing else
- * checks the two against each other, so a router could ship, serve traffic, and
- * still be invisible to every typed client and to `/openapi.json`.
- *
- * That is not hypothetical: `harness` (13 procedures), `tenantMembership` (2)
- * and `waitlist` (3) were all live and served while absent from `apiContract`,
- * and `ROUTERS` — which backs `resolveContractEndpoint()` and therefore the MCP
- * tool-schema projection — was separately missing `harness` and `voice`.
- * The defect class had been fixed before and regressed because there was no
- * test.
- *
- * Three registries have to agree:
- *   - `apiRouter`   — what the RPC handler can serve; the public REST/spec
- *                     filter selects a strict subset
- *   - `apiContract` — what typed clients can see
- *   - `ROUTERS`     — what contract-endpoint resolution / tool-schema sync sees
+ * The server implements apiRouter independently of the unprefixed ROUTERS
+ * map used by tool projection and OpenAPI. Typed clients use that same map
+ * with the /v1 prefix applied by apiContract. Check every nested procedure
+ * against the implementation so serving a route cannot silently omit it
+ * from the contract.
  */
 
 import { readdir } from "node:fs/promises";

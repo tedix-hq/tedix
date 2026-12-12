@@ -1,4 +1,8 @@
-import type { OpenAPIGeneratorGenerateOptions } from "@orpc/openapi";
+import {
+	OpenAPIGenerator,
+	type OpenAPIGeneratorGenerateOptions,
+} from "@orpc/openapi";
+import { ZodToJsonSchemaConverter } from "@orpc/zod";
 import { isPublicProcedure, PUBLIC_REST_TAG } from "./rpc/openapi-filter";
 
 /**
@@ -7,9 +11,11 @@ import { isPublicProcedure, PUBLIC_REST_TAG } from "./rpc/openapi-filter";
  * pinning keeps the published document byte-comparable with what beta.23
  * emitted instead of changing the public contract inside a dependency bump.
  */
-export const OPENAPI_VERSION = "3.1.2" as const;
+const OPENAPI_VERSION = "3.1.2" as const;
 
-export const OPENAPI_SPEC_BASE = {
+const OPENAPI_SPEC_BASE: OpenAPIGeneratorGenerateOptions<
+	typeof OPENAPI_VERSION
+>["base"] = {
 	info: {
 		title: "Tedix API",
 		version: "1.0.0",
@@ -28,42 +34,6 @@ export const OPENAPI_SPEC_BASE = {
 		description: "Tedix API reference",
 		url: "https://api.tedix.dev/docs",
 	},
-} satisfies OpenAPIGeneratorGenerateOptions<typeof OPENAPI_VERSION>["base"];
-
-/**
- * oRPC v2 accepts document metadata under `base`; top-level fields on the
- * generate options object are ignored. Keep this shape shared with the
- * regression test so an upgrade cannot silently restore oRPC's placeholder
- * `API Reference` / `0.0.0` metadata.
- */
-export function createPublicOpenApiGenerateOptions(): OpenAPIGeneratorGenerateOptions<
-	typeof OPENAPI_VERSION
-> {
-	return {
-		version: OPENAPI_VERSION,
-		base: OPENAPI_SPEC_BASE,
-		filter: isPublicProcedure,
-	};
-}
-
-/** Remove the publication marker from the user-visible OpenAPI tag groups. */
-export function stripPublicRestMarker(document: unknown): void {
-	if (!document || typeof document !== "object") return;
-	const paths = (document as { paths?: Record<string, unknown> }).paths;
-	if (!paths) return;
-	for (const pathItem of Object.values(paths)) {
-		if (!pathItem || typeof pathItem !== "object") continue;
-		for (const operation of Object.values(pathItem)) {
-			if (!operation || typeof operation !== "object") continue;
-			const record = operation as { tags?: unknown };
-			if (!Array.isArray(record.tags)) continue;
-			record.tags = record.tags.filter((tag) => tag !== PUBLIC_REST_TAG);
-		}
-	}
-}
-
-/** oRPC does not generate security schemes, so the endpoint merges these in. */
-export const OPENAPI_SECURITY_EXTENSIONS = {
 	security: [{ bearerAuth: [] }, { apiKey: [] }],
 	components: {
 		securitySchemes: {
@@ -89,3 +59,32 @@ export const OPENAPI_SECURITY_EXTENSIONS = {
 		},
 	},
 };
+
+export async function generatePublicOpenApiDocument(
+	router: Parameters<OpenAPIGenerator["generate"]>[0],
+) {
+	const generator = new OpenAPIGenerator({
+		converters: [new ZodToJsonSchemaConverter()],
+	});
+	const document = await generator.generate(router, {
+		version: OPENAPI_VERSION,
+		base: OPENAPI_SPEC_BASE,
+		filter: isPublicProcedure,
+	});
+	// The REST tag controls publication and should not appear as a docs group.
+	for (const pathItem of Object.values(document.paths ?? {})) {
+		for (const operation of Object.values(pathItem)) {
+			if (
+				operation &&
+				typeof operation === "object" &&
+				"tags" in operation &&
+				Array.isArray(operation.tags)
+			) {
+				operation.tags = operation.tags.filter(
+					(tag: string) => tag !== PUBLIC_REST_TAG,
+				);
+			}
+		}
+	}
+	return document;
+}
