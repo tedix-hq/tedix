@@ -101,15 +101,13 @@ const GROUPS: readonly {
 	{
 		id: "ready",
 		title: "Ready to start",
-		description:
-			"Accepted work that passes the readiness check runners make, waiting for an agent.",
+		description: "Ready to start and waiting for an agent.",
 		badge: "info",
 	},
 	{
 		id: "queued",
 		title: "Cannot start yet",
-		description:
-			"Accepted work that has not started, with the reason readiness gives.",
+		description: "Not started yet, with what it is waiting for.",
 		badge: "secondary",
 	},
 	{
