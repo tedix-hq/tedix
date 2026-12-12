@@ -149,6 +149,17 @@ describe("Usage and Billing cost totals", () => {
 		).toEqual(["2", "60", "50%", "$2.00", "$2.00", "$80,000.00", "50%"]);
 	});
 
+	it("lists runs without a model once as 'Model not reported' with their count", () => {
+		const body = render(["billing:read"]);
+		expect(body.textContent).not.toContain("Unknown model");
+		const rows = Array.from(
+			body.querySelectorAll('[aria-label="Success by model"] tbody tr'),
+			(row) => row.textContent,
+		).filter((text) => text?.startsWith("Model not reported"));
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toContain("1");
+	});
+
 	it("shows Bedrock ledger estimates without adding them to Cloudflare billed usage", () => {
 		const body = render(
 			["billing:read"],

@@ -124,6 +124,8 @@ function totals(groups: AgentUsage["groups"]) {
 	};
 }
 
+const MODEL_NOT_REPORTED = "Model not reported";
+
 function groupBy<Key, Row>(rows: readonly Row[], keyOf: (row: Row) => Key) {
 	const groups = new Map<Key, Row[]>();
 	for (const row of rows) {
@@ -612,7 +614,7 @@ function UsageMetrics({
 													setDetail({ model: row.model });
 												}}
 											>
-												{row.model ?? "Unknown model"}
+												{row.model ?? MODEL_NOT_REPORTED}
 											</Button>
 										</th>
 										<td className="px-2 text-right">{formatCount(row.runs)}</td>
@@ -701,7 +703,7 @@ function UsageMetrics({
 													scope="row"
 													className="break-all py-2 text-left font-medium"
 												>
-													{row.model ?? "Unknown model"}
+													{row.model ?? MODEL_NOT_REPORTED}
 												</th>
 												<td className="px-2 text-right">
 													{formatCount(row.attempts)}
@@ -776,7 +778,7 @@ function UsageMetrics({
 				<DialogContent showCloseButton>
 					<DialogHeader>
 						<DialogTitle>
-							{model ? (model.model ?? "Unknown model") : "Unpriced runs"}
+							{model ? (model.model ?? MODEL_NOT_REPORTED) : "Unpriced runs"}
 						</DialogTitle>
 						<DialogDescription>
 							{model
@@ -793,7 +795,7 @@ function UsageMetrics({
 									<li key={row.attemptId} className="grid gap-1 py-2">
 										<span>
 											{providerName(row.harness)} ·{" "}
-											{row.model ?? "Unknown model"}
+											{row.model ?? MODEL_NOT_REPORTED}
 										</span>
 										<span className="text-kumo-subtle">
 											{formatDateTime(new Date(row.startedAt))} ·{" "}
