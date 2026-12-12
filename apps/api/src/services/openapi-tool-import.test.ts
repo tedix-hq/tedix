@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
+	inputSchemaForOperation,
+	operationRequiresAuth,
+	providerManagedCredentialHeaderNames,
+} from "./openapi-operations";
+import {
 	buildOpenApiSyncMetadata,
+	mergeStoredOpenApiImportInput,
+} from "./openapi-sync-config";
+import {
 	executeOpenApiToolImport,
 	openApiToolImportTestInternals,
 } from "./openapi-tool-import";
@@ -52,7 +60,7 @@ const baseResult = {
 describe("OpenAPI tool import", () => {
 	it("rejects injected arguments that collide with upstream parameters", () => {
 		expect(() =>
-			openApiToolImportTestInternals.inputSchemaForOperation(
+			inputSchemaForOperation(
 				{},
 				{},
 				{
@@ -117,7 +125,6 @@ describe("OpenAPI tool import", () => {
 	});
 
 	it("derives tool auth from OpenAPI operation security", () => {
-		const { operationRequiresAuth } = openApiToolImportTestInternals;
 		const rootAuthedSpec = { security: [{ Authorization: [] }] };
 
 		expect(operationRequiresAuth({}, {})).toBe(false);
@@ -165,8 +172,6 @@ describe("OpenAPI tool import", () => {
 	});
 
 	it("omits provider-injected credential headers from generated input schemas", () => {
-		const { inputSchemaForOperation, providerManagedCredentialHeaderNames } =
-			openApiToolImportTestInternals;
 		const operation = {
 			parameters: [
 				{
@@ -234,7 +239,7 @@ describe("allowlist clearing", () => {
 	};
 
 	it("clears a stored allowlist when the caller passes null", () => {
-		const merged = openApiToolImportTestInternals.mergeStoredOpenApiImportInput(
+		const merged = mergeStoredOpenApiImportInput(
 			{
 				appId,
 				dryRun: false,
