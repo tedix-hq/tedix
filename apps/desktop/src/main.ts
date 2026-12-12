@@ -120,6 +120,7 @@ import {
 	downloadUpdate,
 	type FoundUpdate,
 	findUpdate,
+	installAdvice,
 	readyVersion,
 	restartToUpdate,
 } from "./update";
@@ -235,6 +236,7 @@ async function state(): Promise<PanelState> {
 		taskNotifications: settings().taskNotifications !== false,
 		app: {
 			version: app.getVersion(),
+			installAdvice: installAdvice(),
 			paused: runnersPaused(),
 			onBattery: powerMonitor.isOnBatteryPower(),
 			running: runnersRunning(),

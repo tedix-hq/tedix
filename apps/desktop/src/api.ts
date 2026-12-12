@@ -21,6 +21,7 @@ export interface PanelState {
 	taskNotifications: boolean;
 	app: {
 		version: string;
+		installAdvice?: string;
 		/** The person paused the runners. */
 		paused: boolean;
 		/** Running on battery: macOS then sleeps when the lid closes, whatever Tedix asks. */

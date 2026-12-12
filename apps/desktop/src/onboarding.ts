@@ -371,6 +371,16 @@ function screenFor(id: StepId, now: PanelState): Screen {
 	const { app, desktopApps } = now.setup;
 
 	if (id === "welcome") {
+		const lines = [];
+		if (now.app.installAdvice) lines.push(el("p", "", now.app.installAdvice));
+		if (!now.app.localWorkspace)
+			lines.push(
+				el(
+					"p",
+					"",
+					"This copy doesn’t include the local workspace. Sign in to use Tedix Cloud or install the full Mac app to work without an account.",
+				),
+			);
 		const signIn = {
 			title: app.state === "in" ? "Connect apps" : "Sign in",
 			sub:
@@ -386,15 +396,7 @@ function screenFor(id: StepId, now: PanelState): Screen {
 			headline: "Welcome to Tedix",
 			centre: {
 				mark: appIcon(),
-				lines: now.app.localWorkspace
-					? []
-					: [
-							el(
-								"p",
-								"",
-								"This copy doesn’t include the local workspace. Sign in to use Tedix Cloud or install the full Mac app to work without an account.",
-							),
-						],
+				lines,
 				choices: now.app.localWorkspace
 					? [
 							signIn,
