@@ -1,11 +1,7 @@
 /**
  * `memoryGraph.expertise` tenant scoping.
  *
- * The underlying `getExpertise` query filters on `tediId` ALONE — it takes no
- * organization — so the router is the only place the caller's org is checked.
- * Without that check a `tedis:read` principal reads any organization's tedi
- * expertise by passing its id, which became reachable from a URL path segment
- * once the Tedix OS grew a per-tedi detail route.
+ * The router checks the owner of an explicit tedi before reading its domains.
  */
 
 import { createRouterClient } from "@orpc/server";

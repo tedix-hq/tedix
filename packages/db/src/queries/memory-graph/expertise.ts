@@ -99,7 +99,13 @@ export async function getExpertise(
 			domainName: memoryDomains.name,
 		})
 		.from(tediExpertise)
-		.leftJoin(memoryDomains, eq(tediExpertise.domainId, memoryDomains.id))
+		.innerJoin(
+			memoryDomains,
+			and(
+				eq(memoryDomains.id, tediExpertise.domainId),
+				eq(memoryDomains.organizationId, organizationId),
+			),
+		)
 		.where(and(...conditions));
 
 	// Compute weighted competence scores from memory_facts:

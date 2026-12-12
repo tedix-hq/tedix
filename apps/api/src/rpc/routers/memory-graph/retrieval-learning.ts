@@ -1257,10 +1257,7 @@ const expertise = authed.expertise
 				ErrorCodes.BAD_REQUEST,
 				"tediId is required — provide it explicitly or authenticate as a tedi",
 			);
-		// `getExpertise` filters on tediId ALONE, so the caller's org must be
-		// checked against the tedi here or a `tedis:read` principal reads any
-		// org's expertise by passing its tedi id. Auto-resolved and
-		// context-derived ids are already in-org; an explicit one is not.
+		// The query scopes domains. Check the owner of an explicit tedi separately.
 		if (input.tediId) {
 			const tedi = await getTediById(context.db, input.tediId);
 			if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
