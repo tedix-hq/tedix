@@ -105,8 +105,8 @@ import {
 	ProviderRow,
 	TedixCreditsRow,
 	type DetailsTab,
-	type ProviderActions,
 } from "./coding-models-provider-row";
+import { type ProviderActions } from "./coding-models-actions";
 import { AddProviderDialog, AddProviderMenu } from "./coding-models-setup";
 import { providerStatus } from "./coding-models-status";
 import {
