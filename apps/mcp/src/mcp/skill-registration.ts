@@ -40,10 +40,7 @@ import {
 	reserveRenderedSkillsRevalidate,
 	writeRenderedSkills,
 } from "./skill-snapshot-cache";
-import {
-	paginateSortedSkillsList,
-	sortSkillEntriesDeterministically,
-} from "./skills-list-pagination";
+import { paginateSortedList } from "./list-pagination";
 import { toMcpDateTime } from "./utils/datetime";
 import { trackResourceRead } from "./resource-read-telemetry";
 import { retiredAliasOf } from "./retired-tool-aliases";
@@ -51,6 +48,8 @@ import {
 	loadCachedSkillSnapshot,
 	skillSnapshotFingerprint,
 } from "./skill-registration-snapshot";
+
+const SKILLS_LIST_PAGE_SIZE = 100;
 
 /**
  * Skill entry from D1 cognitive skill_entries table.
@@ -241,28 +240,29 @@ export async function registerAppSkills(agent: ServerContext): Promise<void> {
 			entry.uri.slice("skill://".length, -"/SKILL.md".length),
 		),
 	);
-	// Deterministic catalog order for cursor pagination: the skillIndex Map's
-	// insertion order derives from D1 read order and is not stable across
-	// isolates, so sort by uri once here — a cursor minted on one isolate must
-	// anchor the same position on the next.
-	const sortedProtocolSkills = sortSkillEntriesDeterministically([
-		...protocolSkillsByUri.values(),
-	]);
+	// D1 read order can differ between isolates. Sort once for stable cursors.
+	const sortedProtocolSkills = [...protocolSkillsByUri.values()].sort((a, b) =>
+		a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : 0,
+	);
 	agent.server.server.setRequestHandler(
 		"skills/list",
 		{ params: ListSkillsParamsSchema, result: ListSkillsResultSchema },
 		async ({ cursor }) => {
-			const page = paginateSortedSkillsList(sortedProtocolSkills, cursor);
-			if (!page.ok) {
-				// Spec (2026-07-28 pagination): invalid cursors SHOULD
-				// result in -32602 Invalid params.
+			const page = paginateSortedList(
+				sortedProtocolSkills,
+				cursor,
+				"skills-after:",
+				SKILLS_LIST_PAGE_SIZE,
+				(skill) => skill.uri,
+			);
+			if (!page) {
 				throw new ProtocolError(
 					ProtocolErrorCode.InvalidParams,
 					"Invalid params: unrecognized skills/list cursor",
 				);
 			}
 			return {
-				skills: page.skills,
+				skills: page.items,
 				...(page.nextCursor !== undefined
 					? { nextCursor: page.nextCursor }
 					: {}),

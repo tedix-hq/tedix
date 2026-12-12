@@ -46,7 +46,6 @@ import {
 	type CachedAppData,
 	extractCallerIdentity,
 } from "./server-factory";
-import { SKILLS_LIST_PAGE_SIZE } from "./skills-list-pagination";
 import { __resetSkillSnapshotCache } from "./skill-snapshot-cache";
 
 // registerAppSkills now caches its D1 snapshot in module-global L1/L2 keyed by
