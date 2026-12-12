@@ -19,6 +19,7 @@ import { OutputContentView } from "./output-content";
 import { ReadOnlySlide } from "./output-slide-element";
 import { useOutputContentWithImages } from "@/lib/use-output-assets";
 import { osQuery } from "@/lib/os-query-options";
+import { isAuthorizationError, isNotFoundError } from "@/lib/orpc-error";
 
 type Citation = {
 	outputId: string;
@@ -86,11 +87,13 @@ function PreviewBody({
 }
 
 function Revision({ outputId, revisionId, slide }: Citation) {
-	const query = useQuery(
-		osQuery.osWorkspaces.outputs.history.queryOptions({
+	const query = useQuery({
+		...osQuery.osWorkspaces.outputs.history.queryOptions({
 			input: { outputId, revisionId },
 		}),
-	);
+		retry: (count, error) =>
+			!isNotFoundError(error) && !isAuthorizationError(error) && count < 2,
+	});
 	if (query.isPending) return <p role="status">Opening source…</p>;
 	const revision = query.data?.revisions.find(
 		(row) => row.id === revisionId && row.outputId === outputId,
