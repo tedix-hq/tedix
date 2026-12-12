@@ -22,10 +22,7 @@ import { requireActivePrincipal } from "@tedix/db/queries/work-items/factory-val
 import { getTediById } from "@tedix/db/queries/tedis";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { WorkAttempt, WorkItem } from "@tedix/db/schema/work-items";
-import {
-	getProjectById,
-	getProjectByIdForOrganization,
-} from "@tedix/db/queries/projects";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
 import { workItemCreatedByActor } from "@tedix/db/queries/work-items/specification-access";
 import {
@@ -465,12 +462,15 @@ export async function workItemStewardActor(
 	if (actor.type === "tedi") {
 		if (action === "cancellation") {
 			const project = item.projectId
-				? await getProjectById(context.db, item.projectId)
+				? await getProjectByIdForOrganization(
+						context.db,
+						item.orgId,
+						item.projectId,
+					)
 				: undefined;
 			const lastChanged = Date.parse(item.updatedAt ?? item.createdAt);
 			if (
-				project?.orgId === item.orgId &&
-				project.leadTediId === actor.id &&
+				project?.leadTediId === actor.id &&
 				lastChanged <= Date.now() - 7 * 24 * 3600 * 1000 &&
 				reason?.trim()
 			)

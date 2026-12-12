@@ -29,7 +29,6 @@ import {
 } from "./creation-actor";
 import { getOrgGraphHealth } from "@tedix/db/queries/org-graph-health";
 import {
-	getProjectById,
 	getProjectByIdForOrganization,
 	listProjectNamesByIds,
 } from "@tedix/db/queries/projects";
@@ -682,7 +681,11 @@ export const getByIdProcedure = authOs.getById.handler(
 					limit: 100,
 				}),
 				workItem.projectId
-					? getProjectById(context.db, workItem.projectId)
+					? getProjectByIdForOrganization(
+							context.db,
+							workItem.orgId,
+							workItem.projectId,
+						)
 					: undefined,
 				listWorkCasesForWorkItem(context.db, {
 					orgId: workItem.orgId,
@@ -710,14 +713,13 @@ export const getByIdProcedure = authOs.getById.handler(
 				workItem,
 			),
 			canRequestCheck: await canShowHistoricalCheckRequest(context, workItem),
-			project:
-				project && project.orgId === workItem.orgId
-					? {
-							id: project.id,
-							name: project.name,
-							description: project.description,
-						}
-					: null,
+			project: project
+				? {
+						id: project.id,
+						name: project.name,
+						description: project.description,
+					}
+				: null,
 			epics: epics.map(({ metadata: _metadata, ...epic }) =>
 				WorkCaseSchema.parse(epic),
 			),
