@@ -240,7 +240,7 @@ const updateProcedure = authOs.update
 
 		let updated: Awaited<ReturnType<typeof updateProject>>;
 		try {
-			updated = await updateProject(context.db, input.id, {
+			updated = await updateProject(context.db, existing, {
 				name: input.name,
 				description: input.description,
 				status: input.status,
@@ -286,7 +286,7 @@ const archiveProcedure = authOs.archive
 		);
 		const archived = await archiveProject(
 			context.db,
-			input.id,
+			project,
 			new Date().toISOString(),
 		);
 		if (!archived) {

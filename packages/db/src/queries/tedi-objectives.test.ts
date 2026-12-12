@@ -258,7 +258,7 @@ describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
 		expect(epic.objectiveId).toBeNull();
 
 		const now = "2026-07-17T00:00:00.000Z";
-		const updated = await updateProject(db, project.id, {
+		const updated = await updateProject(db, project, {
 			objectiveId: goal.id,
 			updatedAt: now,
 		});

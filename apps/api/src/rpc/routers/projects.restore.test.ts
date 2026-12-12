@@ -45,8 +45,8 @@ it("restores the saved project status and archive date only for an owner/admin i
 			status: "paused",
 			createdAt: now,
 		});
-		await archiveProject(db, id, now);
-		await archiveProject(db, id, now);
+		await archiveProject(db, { orgId, id }, now);
+		await archiveProject(db, { orgId, id }, now);
 		const context = {
 			authType: "user",
 			db,

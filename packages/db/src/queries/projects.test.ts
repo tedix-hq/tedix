@@ -101,7 +101,7 @@ describe("projects CRUD", () => {
 			createdAt: NOW,
 		});
 		await expect(
-			updateProject(db, project.id, {
+			updateProject(db, project, {
 				objectiveId: "objective-new",
 				updatedAt: LATER,
 			}),
@@ -138,7 +138,7 @@ describe("projects CRUD", () => {
 			createdAt: NOW,
 		});
 
-		const updated = await updateProject(db, project.id, {
+		const updated = await updateProject(db, project, {
 			objectiveId: "objective-new",
 			updatedAt: LATER,
 		});
@@ -259,7 +259,7 @@ it("preserves observer authority at the write even when an ordinary edit read st
 	expect(
 		await configureRepositoryObserver(db, ORG, project.id, config, LATER),
 	).toBe(true);
-	const updated = await updateProject(db, project.id, {
+	const updated = await updateProject(db, project, {
 		metadata: {
 			...project.metadata,
 			label: "new",
@@ -279,7 +279,7 @@ it("cannot install observer authority through ordinary project metadata", async 
 		name: "Unconfigured",
 		createdAt: NOW,
 	});
-	const updated = await updateProject(db, project.id, {
+	const updated = await updateProject(db, project, {
 		metadata: { repositoryObserver: { owner: "attacker" }, label: "safe" },
 		updatedAt: LATER,
 	});

@@ -30,7 +30,7 @@ import {
 import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
 import {
 	createProject,
-	getProjectById,
+	getProjectByIdForOrganization,
 	ProjectPurposeError,
 	updateProject,
 } from "@tedix/db/queries/projects";
@@ -184,8 +184,12 @@ function factoryStore(context: BaseContext, orgId: string): FactoryStore {
 			return { id: project.id, key: project.key };
 		},
 		async bindProject(params) {
-			const project = await getProjectById(db, params.projectId);
-			if (!project || project.orgId !== orgId) {
+			const project = await getProjectByIdForOrganization(
+				db,
+				orgId,
+				params.projectId,
+			);
+			if (!project) {
 				throw createError(ErrorCodes.NOT_FOUND, "Factory project not found");
 			}
 			const metadata: Record<string, JsonValue> = {
@@ -194,7 +198,7 @@ function factoryStore(context: BaseContext, orgId: string): FactoryStore {
 			};
 			const updatedAt = new Date().toISOString();
 			try {
-				await updateProject(db, project.id, {
+				await updateProject(db, project, {
 					metadata,
 					updatedAt,
 					...(params.objectiveId ? { objectiveId: params.objectiveId } : {}),
@@ -205,7 +209,7 @@ function factoryStore(context: BaseContext, orgId: string): FactoryStore {
 				if (!(error instanceof ProjectPurposeError) || !params.objectiveId) {
 					throw error;
 				}
-				await updateProject(db, project.id, { metadata, updatedAt });
+				await updateProject(db, project, { metadata, updatedAt });
 			}
 		},
 		async createHealthItem(params) {

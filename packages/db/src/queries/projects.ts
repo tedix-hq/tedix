@@ -262,11 +262,11 @@ export async function listProjects(
 
 export async function updateProject(
 	db: DbClient,
-	id: string,
+	{ orgId, id }: Pick<Project, "orgId" | "id">,
 	params: UpdateProjectParams,
 ): Promise<Project | undefined> {
 	const { projects, workItems } = projectTables(db);
-	const existing = await getProjectById(db, id);
+	const existing = await getProjectByIdForOrganization(db, orgId, id);
 	if (!existing) return undefined;
 	const objectiveChanges =
 		params.objectiveId !== undefined &&
@@ -280,7 +280,7 @@ export async function updateProject(
 		const linked = await db
 			.select({ id: workItems.id })
 			.from(workItems)
-			.where(eq(workItems.projectId, id))
+			.where(and(eq(workItems.orgId, orgId), eq(workItems.projectId, id)))
 			.limit(1);
 		if (linked[0]) {
 			throw new ProjectPurposeError(
@@ -332,6 +332,7 @@ export async function updateProject(
 		.set(set)
 		.where(
 			and(
+				eq(projects.orgId, orgId),
 				eq(projects.id, id),
 				existing.updatedAt === null
 					? isNull(projects.updatedAt)
@@ -349,6 +350,7 @@ export async function updateProject(
 				.set({ objectiveId: params.objectiveId, workClass: "objective" })
 				.where(
 					and(
+						eq(workItems.orgId, orgId),
 						eq(workItems.projectId, id),
 						isNull(workItems.objectiveId),
 						or(
@@ -361,6 +363,7 @@ export async function updateProject(
 								.from(projects)
 								.where(
 									and(
+										eq(projects.orgId, orgId),
 										eq(projects.id, id),
 										eq(projects.objectiveId, params.objectiveId as string),
 									),
@@ -387,7 +390,7 @@ export async function updateProject(
  */
 export async function archiveProject(
 	db: DbClient,
-	id: string,
+	{ orgId, id }: Pick<Project, "orgId" | "id">,
 	archivedAt: string,
 ): Promise<Project | undefined> {
 	const { projects } = projectTables(db);
@@ -399,7 +402,7 @@ export async function archiveProject(
 			updatedAt: archivedAt,
 			archivedFromStatus: sql`case when ${projects.status} <> 'archived' then ${projects.status} else ${projects.archivedFromStatus} end`,
 		})
-		.where(eq(projects.id, id))
+		.where(and(eq(projects.orgId, orgId), eq(projects.id, id)))
 		.returning();
 	return rows[0];
 }
