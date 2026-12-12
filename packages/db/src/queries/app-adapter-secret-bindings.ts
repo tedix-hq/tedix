@@ -7,7 +7,7 @@
  * @module @tedix/db/queries/app-adapter-secret-bindings
  */
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, exists, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { anyIds } from "../core-store/dialect";
@@ -17,9 +17,10 @@ import {
 	type SafeBindingMetadata,
 	type SecretScope,
 } from "../schema/app-adapter-secret-bindings";
+import { appAdapters as schemaAppAdapters } from "../schema/adapters";
+import { apps as schemaApps } from "../schema/apps";
 import { appSecrets as schemaAppSecrets } from "../schema/app-secrets";
 import { organizationSecrets as schemaOrganizationSecrets } from "../schema/organization-secrets";
-import { prefixedColumns } from "../utils/select";
 
 // =============================================================================
 // READ OPERATIONS
@@ -30,90 +31,55 @@ export async function listBindingsForApp(
 	db: DbClient,
 	params: { appId: string; organizationId: string; adapterId?: string },
 ): Promise<SafeBindingMetadata[]> {
-	const appAdapterSecretBindings = coreTable(
-		db,
-		schemaAppAdapterSecretBindings,
-	);
+	const bindings = coreTable(db, schemaAppAdapterSecretBindings);
 	const appSecrets = coreTable(db, schemaAppSecrets);
-	const organizationSecrets = coreTable(db, schemaOrganizationSecrets);
-	// Query bindings with left joins to get secret metadata.
-	//
-	// The two secrets tables both have `name` and `hint`, and an unaliased
-	// projection emits each name twice — D1 collapses the pair, so the org side
-	// (NULL for an app-scoped binding) overwrote the app secret's values and
-	// every field after it shifted. App-scoped bindings came back with
-	// secretName/secretHint null, which is the operator UI's whole secret label.
-	const appSecret = prefixedColumns(appSecrets, "appSecret");
-	const orgSecret = prefixedColumns(organizationSecrets, "orgSecret");
-
-	const results = await db
+	const orgSecrets = coreTable(db, schemaOrganizationSecrets);
+	// Look up only the selected owner by primary key. The same id may exist in both tables.
+	const metadata = (field: "name" | "hint") => {
+		const app = db
+			.select({ value: appSecrets[field] })
+			.from(appSecrets)
+			.where(
+				and(
+					eq(appSecrets.id, bindings.secretId),
+					eq(appSecrets.appId, bindings.appId),
+				),
+			);
+		const org = db
+			.select({ value: orgSecrets[field] })
+			.from(orgSecrets)
+			.where(
+				and(
+					eq(orgSecrets.id, bindings.secretId),
+					eq(orgSecrets.organizationId, params.organizationId),
+				),
+			);
+		return sql<string | null>`CASE ${bindings.secretScope}
+			WHEN 'app' THEN (${app})
+			WHEN 'organization' THEN (${org})
+		END`.as(`secret_${field}`);
+	};
+	return db
 		.select({
-			id: appAdapterSecretBindings.id,
-			adapterId: appAdapterSecretBindings.adapterId,
-			appId: appAdapterSecretBindings.appId,
-			configPath: appAdapterSecretBindings.configPath,
-			secretId: appAdapterSecretBindings.secretId,
-			secretScope: appAdapterSecretBindings.secretScope,
-			createdAt: appAdapterSecretBindings.createdAt,
-			updatedAt: appAdapterSecretBindings.updatedAt,
-			// App secret metadata (may be null)
-			appSecretName: appSecret.name,
-			appSecretHint: appSecret.hint,
-			// Org secret metadata (may be null)
-			orgSecretName: orgSecret.name,
-			orgSecretHint: orgSecret.hint,
+			...getColumns(bindings),
+			secretName: metadata("name"),
+			secretHint: metadata("hint"),
 		})
-		.from(appAdapterSecretBindings)
-		.leftJoin(
-			appSecrets,
-			and(
-				eq(appAdapterSecretBindings.secretScope, "app"),
-				eq(appAdapterSecretBindings.secretId, appSecrets.id),
-				eq(appSecrets.appId, appAdapterSecretBindings.appId),
-			),
-		)
-		.leftJoin(
-			organizationSecrets,
-			and(
-				eq(appAdapterSecretBindings.secretScope, "organization"),
-				eq(appAdapterSecretBindings.secretId, organizationSecrets.id),
-				eq(organizationSecrets.organizationId, params.organizationId),
-			),
-		)
+		.from(bindings)
 		.where(
 			and(
-				eq(appAdapterSecretBindings.appId, params.appId),
+				eq(bindings.appId, params.appId),
 				params.adapterId !== undefined
-					? eq(appAdapterSecretBindings.adapterId, params.adapterId)
+					? eq(bindings.adapterId, params.adapterId)
 					: undefined,
 			),
 		);
-
-	return results.map((row) => ({
-		id: row.id,
-		adapterId: row.adapterId,
-		appId: row.appId,
-		configPath: row.configPath,
-		secretId: row.secretId,
-		secretScope: row.secretScope,
-		secretName: row.appSecretName || row.orgSecretName || null,
-		secretHint: row.appSecretHint || row.orgSecretHint || null,
-		createdAt: row.createdAt,
-		updatedAt: row.updatedAt,
-	}));
 }
 
-/**
- * Get all bindings for multiple adapters (batch query)
- * Returns map: adapterId → bindings[]
- *
- * Used for efficient hydration of multiple adapters at once.
- *
- * @param db - Database client
- * @param adapterIds - Array of adapter IDs to get bindings for
- */
+/** Fetch bindings only for the app whose adapters are being hydrated. */
 export async function getBindingsBatch(
 	db: DbClient,
+	appId: string,
 	adapterIds: string[],
 ): Promise<Map<string, AppAdapterSecretBinding[]>> {
 	const appAdapterSecretBindings = coreTable(
@@ -128,7 +94,12 @@ export async function getBindingsBatch(
 		.select()
 		.from(appAdapterSecretBindings)
 		.where(
-			anyIds(db, appAdapterSecretBindings.adapterId, [...new Set(adapterIds)]),
+			and(
+				eq(appAdapterSecretBindings.appId, appId),
+				anyIds(db, appAdapterSecretBindings.adapterId, [
+					...new Set(adapterIds),
+				]),
+			),
 		);
 	for (const binding of bindings) {
 		const existing = map.get(binding.adapterId) || [];
@@ -139,55 +110,27 @@ export async function getBindingsBatch(
 	return map;
 }
 
-/**
- * Get a single binding by ID
- *
- * @param db - Database client
- * @param bindingId - Binding ID
- */
-export async function getBindingById(
+/** Resolve an opaque binding id through both owners before reading metadata or deleting. */
+export async function getBindingScope(
 	db: DbClient,
+	organizationId: string,
 	bindingId: string,
-): Promise<AppAdapterSecretBinding | undefined> {
-	const appAdapterSecretBindings = coreTable(
-		db,
-		schemaAppAdapterSecretBindings,
-	);
-	const rows = await db
-		.select()
-		.from(appAdapterSecretBindings)
-		.where(eq(appAdapterSecretBindings.id, bindingId))
-		.limit(1);
-	return rows[0];
-}
-
-/**
- * Get a single binding by adapter and config path
- *
- * @param db - Database client
- * @param adapterId - Adapter ID
- * @param configPath - Config path in dot notation
- */
-async function getBindingByPath(
-	db: DbClient,
-	adapterId: string,
-	configPath: string,
-): Promise<AppAdapterSecretBinding | undefined> {
-	const appAdapterSecretBindings = coreTable(
-		db,
-		schemaAppAdapterSecretBindings,
-	);
-	const rows = await db
-		.select()
-		.from(appAdapterSecretBindings)
+) {
+	const bindings = coreTable(db, schemaAppAdapterSecretBindings);
+	const apps = coreTable(db, schemaApps);
+	const [scope] = await db
+		.select({ appId: bindings.appId, adapterId: bindings.adapterId })
+		.from(bindings)
+		.innerJoin(apps, eq(apps.id, bindings.appId))
 		.where(
 			and(
-				eq(appAdapterSecretBindings.adapterId, adapterId),
-				eq(appAdapterSecretBindings.configPath, configPath),
+				eq(bindings.id, bindingId),
+				eq(apps.organizationId, organizationId),
+				adapterOwnsBinding(db),
 			),
 		)
 		.limit(1);
-	return rows[0];
+	return scope ? { ...scope, organizationId } : undefined;
 }
 
 // =============================================================================
@@ -236,6 +179,7 @@ export async function setBinding(
 				appAdapterSecretBindings.adapterId,
 				appAdapterSecretBindings.configPath,
 			],
+			setWhere: eq(appAdapterSecretBindings.appId, appId),
 			set: { secretId, secretScope, updatedAt: now },
 		})
 		.returning();
@@ -246,141 +190,96 @@ export async function setBinding(
 	return binding;
 }
 
-/**
- * Delete a binding by ID
- *
- * @param db - Database client
- * @param bindingId - Binding ID to delete
- * @returns true if deleted, false if not found
- */
+/** Remove only the binding belonging to the adapter and app that were authorized. */
 export async function deleteBinding(
 	db: DbClient,
-	bindingId: string,
+	params: { appId: string; adapterId: string } & (
+		| { bindingId: string }
+		| { configPath: string }
+	),
 ): Promise<boolean> {
-	const appAdapterSecretBindings = coreTable(
-		db,
-		schemaAppAdapterSecretBindings,
-	);
-	const existing = await getBindingById(db, bindingId);
-	if (!existing) {
-		return false;
-	}
-
-	await db
-		.delete(appAdapterSecretBindings)
-		.where(eq(appAdapterSecretBindings.id, bindingId));
-
-	return true;
-}
-
-/**
- * Delete binding by adapter and config path
- * More ergonomic than deleteBinding for API endpoints
- *
- * @param db - Database client
- * @param adapterId - Adapter ID
- * @param configPath - Config path in dot notation
- * @returns true if deleted, false if not found
- */
-export async function deleteBindingByPath(
-	db: DbClient,
-	adapterId: string,
-	configPath: string,
-): Promise<boolean> {
-	const appAdapterSecretBindings = coreTable(
-		db,
-		schemaAppAdapterSecretBindings,
-	);
-	const existing = await getBindingByPath(db, adapterId, configPath);
-	if (!existing) {
-		return false;
-	}
-
-	await db
-		.delete(appAdapterSecretBindings)
-		.where(eq(appAdapterSecretBindings.id, existing.id));
-
-	return true;
+	const bindings = coreTable(db, schemaAppAdapterSecretBindings);
+	const [deleted] = await db
+		.delete(bindings)
+		.where(
+			and(
+				eq(bindings.appId, params.appId),
+				eq(bindings.adapterId, params.adapterId),
+				"bindingId" in params
+					? eq(bindings.id, params.bindingId)
+					: eq(bindings.configPath, params.configPath),
+			),
+		)
+		.returning({ id: bindings.id });
+	return !!deleted;
 }
 
 // =============================================================================
 // VALIDATION HELPERS
 // =============================================================================
 
-/**
- * List all adapters that reference a specific secret
- * Useful for showing "secret in use by X adapters" in an operator UI
- *
- * @param db - Database client
- * @param secretId - Secret ID
- * @param secretScope - Secret scope
- */
+function adapterOwnsBinding(db: DbClient) {
+	const bindings = coreTable(db, schemaAppAdapterSecretBindings);
+	const adapters = coreTable(db, schemaAppAdapters);
+	return exists(
+		db
+			.select({ id: adapters.id })
+			.from(adapters)
+			.where(
+				and(
+					eq(adapters.id, bindings.adapterId),
+					eq(adapters.appId, bindings.appId),
+				),
+			),
+	);
+}
+
+/** List usage only through adapters belonging to the authorized secret owner. */
 export async function listAdaptersUsingSecret(
 	db: DbClient,
-	secretId: string,
-	secretScope: SecretScope,
+	params: { organizationId: string; secretId: string } & (
+		| { secretScope: "app"; appId: string }
+		| { secretScope: "organization" }
+	),
 ): Promise<string[]> {
-	const appAdapterSecretBindings = coreTable(
-		db,
-		schemaAppAdapterSecretBindings,
-	);
+	const bindings = coreTable(db, schemaAppAdapterSecretBindings);
+	const apps = coreTable(db, schemaApps);
 	const results = await db
-		.select({ adapterId: appAdapterSecretBindings.adapterId })
-		.from(appAdapterSecretBindings)
+		.selectDistinct({ adapterId: bindings.adapterId })
+		.from(bindings)
+		.innerJoin(
+			apps,
+			and(
+				eq(apps.id, bindings.appId),
+				eq(apps.organizationId, params.organizationId),
+			),
+		)
 		.where(
 			and(
-				eq(appAdapterSecretBindings.secretId, secretId),
-				eq(appAdapterSecretBindings.secretScope, secretScope),
+				eq(bindings.secretId, params.secretId),
+				eq(bindings.secretScope, params.secretScope),
+				adapterOwnsBinding(db),
+				params.secretScope === "app"
+					? eq(bindings.appId, params.appId)
+					: undefined,
 			),
 		);
-
 	return results.map((r) => r.adapterId);
 }
 
-/**
- * Get unique secret IDs used by bindings, grouped by scope
- * Used for batch fetching secrets during hydration
- *
- * @param db - Database client
- * @param adapterIds - Array of adapter IDs
- */
-export async function getUniqueSecretIds(
-	db: DbClient,
-	adapterIds: string[],
-): Promise<{ appSecretIds: string[]; orgSecretIds: string[] }> {
-	const appAdapterSecretBindings = coreTable(
-		db,
-		schemaAppAdapterSecretBindings,
-	);
-	if (adapterIds.length === 0) {
-		return { appSecretIds: [], orgSecretIds: [] };
-	}
-
+/** Hydrate from the same snapshot used to inject each binding. */
+export function getUniqueSecretIds(
+	bindings: ReadonlyMap<string, AppAdapterSecretBinding[]>,
+) {
 	const appSecretIds = new Set<string>();
 	const orgSecretIds = new Set<string>();
-
-	const bindings = await db
-		.select({
-			secretId: appAdapterSecretBindings.secretId,
-			secretScope: appAdapterSecretBindings.secretScope,
-		})
-		.from(appAdapterSecretBindings)
-		.where(
-			anyIds(db, appAdapterSecretBindings.adapterId, [...new Set(adapterIds)]),
-		);
-
-	for (const binding of bindings) {
-		if (binding.secretScope === "app") {
-			appSecretIds.add(binding.secretId);
-		} else if (binding.secretScope === "organization") {
-			orgSecretIds.add(binding.secretId);
+	for (const rows of bindings.values()) {
+		for (const { secretScope, secretId } of rows) {
+			if (secretScope === "app") appSecretIds.add(secretId);
+			else if (secretScope === "organization") orgSecretIds.add(secretId);
 		}
 	}
-
-	return {
-		appSecretIds: Array.from(appSecretIds),
-		orgSecretIds: Array.from(orgSecretIds),
-	};
+	return { appSecretIds: [...appSecretIds], orgSecretIds: [...orgSecretIds] };
 }
 
 // =============================================================================

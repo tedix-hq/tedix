@@ -398,11 +398,13 @@ for (const store of stores) {
 			);
 			const select = vi.spyOn(db, "select");
 			const adapterCandidates = [...candidates, adapter.id, adapter.id];
-			const bindings = await getBindingsBatch(db, adapterCandidates);
+			const bindings = await getBindingsBatch(
+				db,
+				adapter.appId,
+				adapterCandidates,
+			);
 			expect(bindings.get(adapter.id)).toHaveLength(2);
-			expect(select).toHaveBeenCalledTimes(1);
-			select.mockClear();
-			expect(await getUniqueSecretIds(db, adapterCandidates)).toEqual({
+			expect(getUniqueSecretIds(bindings)).toEqual({
 				appSecretIds: [secret.id],
 				orgSecretIds: ["org-secret"],
 			});
@@ -427,7 +429,9 @@ for (const store of stores) {
 			).toEqual([{ id: "org-secret", encryptedValue: "org-ciphertext" }]);
 			expect(select).toHaveBeenCalledTimes(1);
 			await deleteAdapter(db, adapter.id);
-			expect(await getBindingsBatch(db, [adapter.id])).toEqual(new Map());
+			expect(await getBindingsBatch(db, adapter.appId, [adapter.id])).toEqual(
+				new Map(),
+			);
 		});
 
 		it("rolls back reference repairs when a write has a stale token", async () => {

@@ -23,8 +23,7 @@ import {
 import { getAdapterById } from "@tedix/db/queries/adapters";
 import {
 	deleteBinding,
-	deleteBindingByPath,
-	getBindingById,
+	getBindingScope,
 	listAdaptersUsingSecret,
 	listBindingsForApp,
 	setBinding,
@@ -93,12 +92,11 @@ export const getBindingProcedure = readAdapterBindingsOs.get.handler(
 		const { db } = context;
 		const { bindingId } = input;
 
-		const binding = await getBindingById(db, bindingId);
-		if (!binding) {
+		const scope = await getBindingScope(db, context.organizationId, bindingId);
+		if (!scope) {
 			return null;
 		}
 
-		const { scope } = await requireAdapterAccess(context, binding.adapterId);
 		const bindings = await listBindingsForApp(db, scope);
 		return bindings.find((b) => b.id === bindingId) ?? null;
 	},
@@ -208,15 +206,12 @@ export const deleteBindingProcedure = manageAdapterBindingsOs.delete.handler(
 
 		requireAdminOrOwner(context);
 
-		// Get binding to verify access
-		const binding = await getBindingById(db, bindingId);
-		if (!binding) {
+		const scope = await getBindingScope(db, context.organizationId, bindingId);
+		if (!scope) {
 			throw createError(ErrorCodes.NOT_FOUND, "Binding not found");
 		}
 
-		await requireAdapterAccess(context, binding.adapterId);
-
-		const success = await deleteBinding(db, bindingId);
+		const success = await deleteBinding(db, { ...scope, bindingId });
 		return { success };
 	},
 );
@@ -230,9 +225,8 @@ export const deleteByPathProcedure =
 		const { adapterId, configPath } = input;
 
 		requireAdminOrOwner(context);
-		await requireAdapterAccess(context, adapterId);
-
-		const success = await deleteBindingByPath(db, adapterId, configPath);
+		const { scope } = await requireAdapterAccess(context, adapterId);
+		const success = await deleteBinding(db, { ...scope, configPath });
 		return { success };
 	});
 
@@ -287,33 +281,30 @@ export const listAdaptersUsingSecretProcedure =
 				if (!secret) {
 					throw createError(ErrorCodes.NOT_FOUND, "Secret not found");
 				}
-				const app = await getAppById(db, secret.appId);
-				if (app?.organizationId !== organizationId) {
-					throw createError(
-						ErrorCodes.FORBIDDEN,
-						"Secret does not belong to your organization",
-					);
-				}
-			} else {
-				const secret = await getOrgSecretById(db, secretId);
-				if (!secret) {
-					throw createError(ErrorCodes.NOT_FOUND, "Secret not found");
-				}
-				if (secret.organizationId !== organizationId) {
-					throw createError(
-						ErrorCodes.FORBIDDEN,
-						"Secret does not belong to your organization",
-					);
-				}
+				const scope = await requireAppAccess(context, secret.appId);
+				return {
+					adapterIds: await listAdaptersUsingSecret(db, {
+						...scope,
+						secretId,
+						secretScope,
+					}),
+				};
 			}
-
-			const adapterIds = await listAdaptersUsingSecret(
-				db,
-				secretId,
-				secretScope as SecretScope,
-			);
-
-			return { adapterIds };
+			const secret = await getOrgSecretById(db, secretId);
+			if (!secret) throw createError(ErrorCodes.NOT_FOUND, "Secret not found");
+			if (secret.organizationId !== organizationId) {
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Secret does not belong to your organization",
+				);
+			}
+			return {
+				adapterIds: await listAdaptersUsingSecret(db, {
+					organizationId,
+					secretId,
+					secretScope,
+				}),
+			};
 		},
 	);
 

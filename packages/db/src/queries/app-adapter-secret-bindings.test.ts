@@ -14,7 +14,6 @@ import { organizationSecrets } from "../schema/organization-secrets";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
-	getBindingById,
 	getBindingsBatch,
 	listBindingsForApp,
 	setBinding,
@@ -67,7 +66,9 @@ describe("adapter secret binding upserts", () => {
 			createdAt: CREATED_AT,
 			updatedAt: CREATED_AT,
 		});
-		expect(await getBindingById(db, binding.id)).toEqual(binding);
+		expect(
+			(await getBindingsBatch(db, "app-a", ["adapter-a"])).get("adapter-a"),
+		).toEqual([binding]);
 	});
 
 	it("updates only the reference, scope and update timestamp", async () => {
@@ -83,7 +84,7 @@ describe("adapter secret binding upserts", () => {
 		const updated = await setBinding(
 			db,
 			"adapter-a",
-			"app-other",
+			"app-a",
 			"auth.token",
 			"secret-org",
 			"organization",
@@ -97,12 +98,18 @@ describe("adapter secret binding upserts", () => {
 		const repeated = await setBinding(
 			db,
 			"adapter-a",
-			"app-other",
+			"app-a",
 			"auth.token",
 			"secret-org",
 			"organization",
 		);
 		expect(repeated).toEqual(updated);
+		await expect(
+			setBinding(db, "adapter-a", "app-other", "auth.token", "secret-a", "app"),
+		).rejects.toThrow("Failed to set binding");
+		expect(
+			(await getBindingsBatch(db, "app-a", ["adapter-a"])).get("adapter-a"),
+		).toEqual([updated]);
 		expect(
 			await listBindingsForApp(db, {
 				organizationId: "org-a",
@@ -114,8 +121,8 @@ describe("adapter secret binding upserts", () => {
 	it("saves concurrent same-path writes after both callers observe no binding", async () => {
 		const otherWriter = createDbClient(createD1Facade(sqlite));
 		const observations = await Promise.all([
-			getBindingsBatch(db, ["adapter-a"]),
-			getBindingsBatch(otherWriter, ["adapter-a"]),
+			getBindingsBatch(db, "app-a", ["adapter-a"]),
+			getBindingsBatch(otherWriter, "app-a", ["adapter-a"]),
 		]);
 		expect(observations.map((bindings) => bindings.size)).toEqual([0, 0]);
 
@@ -136,7 +143,7 @@ describe("adapter secret binding upserts", () => {
 		expect(second.secretId).toBe("secret-org");
 		expect(second.secretScope).toBe("organization");
 		expect(
-			(await getBindingsBatch(db, ["adapter-a"])).get("adapter-a"),
+			(await getBindingsBatch(db, "app-a", ["adapter-a"])).get("adapter-a"),
 		).toEqual([second]);
 	});
 
@@ -161,12 +168,18 @@ describe("adapter secret binding upserts", () => {
 			),
 		]);
 		expect(new Set(bindings.map((binding) => binding.id)).size).toBe(3);
-		const stored = await getBindingsBatch(db, ["adapter-a", "adapter-b"]);
+		const stored = await getBindingsBatch(db, "app-a", [
+			"adapter-a",
+			"adapter-b",
+		]);
 		expect(stored.get("adapter-a")).toEqual(
 			expect.arrayContaining(bindings.slice(0, 2)),
 		);
 		expect(stored.get("adapter-a")).toHaveLength(2);
-		expect(stored.get("adapter-b")).toEqual([bindings[2]]);
+		expect(stored.has("adapter-b")).toBe(false);
+		expect(
+			(await getBindingsBatch(db, "app-b", ["adapter-b"])).get("adapter-b"),
+		).toEqual([bindings[2]]);
 	});
 
 	it("reads scoped metadata without selecting encrypted or decrypted values", async () => {

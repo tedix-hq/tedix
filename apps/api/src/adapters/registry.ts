@@ -515,7 +515,7 @@ export class AdapterRegistry {
 		let bindingsMap: Map<string, AppAdapterSecretBinding[]>;
 
 		try {
-			bindingsMap = await getBindingsBatch(this.db, adapterIds);
+			bindingsMap = await getBindingsBatch(this.db, appId, adapterIds);
 		} catch (error) {
 			logSecretHydrationFailure("fetch_bindings", error);
 			// Continue with empty map - adapters will use configs as-is
@@ -523,10 +523,7 @@ export class AdapterRegistry {
 		}
 
 		// STEP 2: Collect unique secret IDs by scope
-		const { appSecretIds, orgSecretIds } = await getUniqueSecretIds(
-			this.db,
-			adapterIds,
-		);
+		const { appSecretIds, orgSecretIds } = getUniqueSecretIds(bindingsMap);
 
 		// STEP 3: Batch fetch and decrypt secrets
 		const appSecretsMap = new Map<string, string>();
