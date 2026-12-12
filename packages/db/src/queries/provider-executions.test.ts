@@ -99,6 +99,15 @@ async function setup() {
 			"utf8",
 		),
 	);
+	sqlite.exec(
+		readFileSync(
+			new URL(
+				"../../drizzle/20261212003014_model-route-revision-on-execution/migration.sql",
+				import.meta.url,
+			),
+			"utf8",
+		),
+	);
 	sqlite.exec("INSERT INTO tedis VALUES ('tedi','org','root')");
 	const db = createDbClient(createD1Facade(sqlite));
 	await db.insert(billing.billingPlanVersions).values({
@@ -198,6 +207,28 @@ describe("immutable provider execution admission", () => {
 				receipt({ gatewayAccountId: "other" }),
 			),
 		).toThrow();
+		// A tenant model-route call records the override revision it ran on;
+		// a replay naming another revision is a different call.
+		await buildProviderExecutionInsertStatement(
+			db,
+			receipt({
+				id: "routed",
+				idempotencyKey: "routed-key",
+				modelRouteRevisionId: "route-rev-1",
+			}),
+		);
+		const routed = await findProviderExecutionAdmission(
+			db,
+			"org",
+			"routed-key",
+		);
+		expect(routed?.modelRouteRevisionId).toBe("route-rev-1");
+		expect(() =>
+			assertProviderExecutionMatches(
+				routed!,
+				receipt({ id: "routed", modelRouteRevisionId: "route-rev-2" }),
+			),
+		).toThrow(/provenance/);
 		expect(
 			sqlite
 				.prepare("SELECT count(*) AS n FROM billing_usage_reservations")

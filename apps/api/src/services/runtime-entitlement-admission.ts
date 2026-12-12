@@ -339,6 +339,8 @@ export async function authorizeRuntimeInference(
 			deploymentScope: providerDeploymentScope(identity),
 			authorizedAt: new Date(now).toISOString(),
 			sendBefore: new Date(sendBefore).toISOString(),
+			// The organization model-route revision this call runs on.
+			modelRouteRevisionId: tenantRouteRevisionId,
 		};
 		enterPhase("replay_read_result");
 		const existingResult = await existingRead;

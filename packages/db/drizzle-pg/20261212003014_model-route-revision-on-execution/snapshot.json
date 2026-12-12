@@ -1,0 +1,47 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "d66afd55-7d86-4e3f-a954-9d84f90cfa21",
+	"prevIds": [
+		"06c45afa-5e32-482c-9af5-6b5bce16cac3"
+	],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"provider_execution_attempts",
+				"model_route_revision_id"
+			],
+			"writes": [
+				"s|col|public.provider_execution_attempts.model_route_revision_id",
+				"n|col|public.provider_execution_attempts.model_route_revision_id",
+				"e|col|public.provider_execution_attempts.model_route_revision_id"
+			],
+			"reads": [
+				"n|tbl|public.provider_execution_attempts",
+				"n|sch|public"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "provider_execution_attempts",
+				"name": "model_route_revision_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

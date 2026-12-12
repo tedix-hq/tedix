@@ -14,6 +14,16 @@ const mocks = vi.hoisted(() => ({
 	find: vi.fn(),
 	insert: vi.fn(),
 	rate: vi.fn(),
+	capability: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/control-plane/capability", () => ({
+	resolveCapability: mocks.capability,
+}));
+vi.mock("@tedix/db/queries/organization-secrets", () => ({
+	getOrgSecret: async () => ({ encryptedValue: "sealed" }),
+}));
+vi.mock("@tedix/db/utils/secrets-encryption", () => ({
+	decryptSecret: async () => "org-key",
 }));
 vi.mock("./runtime-budget-admission", () => ({
 	authorizeRuntimeBudget: mocks.budget,
@@ -218,6 +228,76 @@ describe("provider execution admission", () => {
 		await expect(
 			authorizeRuntimeInference({ ...input, nowMs: now + 600000 }),
 		).rejects.toThrow(/expired/);
+	});
+	it("records the organization model-route revision a tenant call runs on", async () => {
+		mocks.capability.mockResolvedValue({
+			capability: "model-route",
+			owner: "organization",
+			revisionId: "route-rev-1",
+			version: 1,
+			publishedAt: null,
+			definition: {
+				modelRoutes: {
+					version: 1,
+					routes: [
+						{
+							id: "litellm",
+							api: "openai-chat",
+							baseUrl: "https://gateway.example.com/v1",
+							auth: {
+								kind: "bearer",
+								header: "authorization",
+								credentialRef: "ORG_LLM_KEY",
+							},
+							models: { "azure/chat": "litellm-chat" },
+						},
+					],
+					defaultRouteId: "litellm",
+					backup: [],
+					platformFallback: false,
+				},
+			},
+		});
+		const admitted = await authorizeRuntimeInference({
+			plane: "organization_kernel" as const,
+			db: {} as never,
+			env: {
+				TEDIX_BILLING_SETTLEMENT_MODE: "external",
+				SECRETS_MASTER_KEY: "secret",
+			},
+			request: {
+				...request("external"),
+				execution: {
+					provider: "tenant" as const,
+					requestModel: "azure/chat",
+					gatewayAccountId: null,
+					gatewayId: null,
+					transportKind: "direct-https" as const,
+					apiKind: "tenant-chat" as const,
+					providerResource: null,
+					providerOrigin: "https://gateway.example.com",
+					deployment: "litellm-chat",
+				},
+				metadata: { modelRouteRevisionId: "route-rev-1" },
+			},
+			nowMs: now,
+		});
+		expect(mocks.capability).toHaveBeenCalledWith(
+			expect.anything(),
+			"org",
+			"model-route",
+			"route-rev-1",
+		);
+		expect(admitted).toMatchObject({
+			allowed: true,
+			tenantPaid: true,
+			modelRouteRevisionId: "route-rev-1",
+		});
+		expect(mocks.insert).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ modelRouteRevisionId: "route-rev-1" }),
+			undefined,
+		);
 	});
 	it("rejects cross-account replay of the admission key", async () => {
 		const input = {

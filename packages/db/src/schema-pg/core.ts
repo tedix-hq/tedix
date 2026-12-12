@@ -8526,6 +8526,7 @@ export const providerExecutionAttempts = pgTable(
 		originHash: text("origin_hash"),
 		policy: jsonb("policy"),
 		policyHash: text("policy_hash"),
+		modelRouteRevisionId: text("model_route_revision_id"),
 	},
 	(t) => [
 		uniqueIndex("uniq_provider_execution_admission").on(

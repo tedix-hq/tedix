@@ -31,6 +31,18 @@ const ROUTES_V1 = {
 	},
 };
 
+const TOOL_GATEWAY_V1 = {
+	toolGateway: {
+		version: 1,
+		endpoint: "https://tools.example.com/mcp",
+		auth: {
+			kind: "bearer",
+			header: "authorization",
+			credentialRef: "ORG_TOOL_KEY",
+		},
+	},
+};
+
 function setup(): DbClient {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = ON;");
@@ -153,5 +165,52 @@ describe("resolveCapability — organization model routes", () => {
 		expect(await resolveCapability(db, "org-1", "model-route")).toBeNull();
 		const pinned = await resolveCapability(db, "org-1", "model-route", pack.id);
 		expect(pinned?.revisionId).toBe(pack.id);
+	});
+
+	it("one organization gets its model-route and tool-gateway overrides, each with its own revision", async () => {
+		const db = setup();
+		const routes = await createPolicyPack(db, {
+			name: "Model routes",
+			slug: "model-routes",
+			description: null,
+			scope: "organization",
+			status: "active",
+			target: "shared",
+			definition: ROUTES_V1,
+			organizationId: "org-1",
+			publishedBy: "test",
+			changeSummary: "Initial revision",
+		});
+		const gateway = await createPolicyPack(db, {
+			name: "Tool gateway",
+			slug: "tool-gateway",
+			description: null,
+			scope: "organization",
+			status: "active",
+			target: "shared",
+			definition: TOOL_GATEWAY_V1,
+			organizationId: "org-1",
+			publishedBy: "test",
+			changeSummary: "Initial revision",
+		});
+		const model = await resolveCapability(db, "org-1", "model-route");
+		const tools = await resolveCapability(db, "org-1", "tool-gateway");
+		expect(model).toMatchObject({
+			owner: "organization",
+			revisionId: routes.id,
+			definition: ROUTES_V1,
+		});
+		expect(tools).toMatchObject({
+			owner: "organization",
+			revisionId: gateway.id,
+			definition: TOOL_GATEWAY_V1,
+		});
+		// A pin answers only the capability whose revision it names.
+		expect(
+			await resolveCapability(db, "org-1", "tool-gateway", routes.id),
+		).toBeNull();
+		expect(
+			await resolveCapability(db, "org-1", "model-route", gateway.id),
+		).toBeNull();
 	});
 });

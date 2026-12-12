@@ -1107,7 +1107,8 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"origin": "json",
 			"origin_hash": "value",
 			"policy": "json",
-			"policy_hash": "value"
+			"policy_hash": "value",
+			"model_route_revision_id": "value"
 		}
 	},
 	{

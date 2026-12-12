@@ -78,6 +78,11 @@ export const providerExecutionAttempts = sqliteTable(
 		originHash: text("origin_hash"),
 		policy: text("policy", { mode: "json" }).$type<ProviderExecutionPolicy>(),
 		policyHash: text("policy_hash"),
+		/**
+		 * The organization model-route `policy_packs` revision that admitted
+		 * this call (resolveCapability "model-route"); null on platform calls.
+		 */
+		modelRouteRevisionId: text("model_route_revision_id"),
 	},
 	(table) => [
 		uniqueIndex("uniq_provider_execution_admission").on(
