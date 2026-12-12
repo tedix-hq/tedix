@@ -46,10 +46,7 @@ export const appRelations = (r: D1RelationsBuilder) => ({
 			from: r.apps.id,
 			to: r.appSecrets.appId,
 		}),
-		widgetEvents: r.many.widgetEvents({
-			from: r.apps.id,
-			to: r.widgetEvents.appId,
-		}),
+		widgetEvents: r.many.widgetEvents(),
 		contentSources: r.many.contentSources({
 			from: r.apps.id,
 			to: r.contentSources.appId,
@@ -67,10 +64,7 @@ export const appRelations = (r: D1RelationsBuilder) => ({
 			to: r.apps.sourceAppId,
 			alias: "appLineage",
 		}),
-		skillEntries: r.many.skillEntries({
-			from: r.apps.id,
-			to: r.skillEntries.appId,
-		}),
+		skillEntries: r.many.skillEntries(),
 	},
 
 	appAdapters: {
@@ -142,8 +136,8 @@ export const appRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		app: r.one.apps({
-			from: r.widgetEvents.appId,
-			to: r.apps.id,
+			from: [r.widgetEvents.organizationId, r.widgetEvents.appId],
+			to: [r.apps.organizationId, r.apps.id],
 		}),
 	},
 });

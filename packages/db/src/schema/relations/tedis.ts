@@ -44,56 +44,29 @@ export const tediRelations = (r: D1RelationsBuilder) => ({
 			from: r.tedis.id,
 			to: r.tediSecrets.tediId,
 		}),
-		sessionStates: r.many.tediSessionStates({
-			from: r.tedis.id,
-			to: r.tediSessionStates.tediId,
-		}),
+		sessionStates: r.many.tediSessionStates(),
 		emailAddresses: r.many.tediEmailAddresses(),
 		emailThreads: r.many.tediEmailThreads(),
 		emailMessages: r.many.tediEmailMessages(),
 		emailEvents: r.many.tediEmailEvents(),
-		knowledgeEntries: r.many.knowledgeEntries({
-			from: r.tedis.id,
-			to: r.knowledgeEntries.tediId,
-		}),
-		tediMuscleMemory: r.many.tediMuscleMemory({
-			from: r.tedis.id,
-			to: r.tediMuscleMemory.tediId,
-		}),
+		knowledgeEntries: r.many.knowledgeEntries(),
+		tediMuscleMemory: r.many.tediMuscleMemory(),
 		tediExpertise: r.many.tediExpertise({
 			from: r.tedis.id,
 			to: r.tediExpertise.tediId,
 		}),
-		tediCuriosityQueue: r.many.tediCuriosityQueue({
-			from: r.tedis.id,
-			to: r.tediCuriosityQueue.tediId,
-		}),
-		tediOptimizationSignals: r.many.tediOptimizationSignals({
-			from: r.tedis.id,
-			to: r.tediOptimizationSignals.tediId,
-		}),
+		tediCuriosityQueue: r.many.tediCuriosityQueue(),
+		tediOptimizationSignals: r.many.tediOptimizationSignals(),
 		approvalRequests: r.many.tediApprovalRequests(),
 		rationaleRecords: r.many.tediRationaleRecords(),
 		growthSnapshots: r.many.tediGrowthSnapshots(),
 		objectives: r.many.tediObjectives(),
 
 		ledProjects: r.many.projects({ alias: "projectLead" }),
-		pluginInstalls: r.many.tediPluginInstalls({
-			from: r.tedis.id,
-			to: r.tediPluginInstalls.tediId,
-		}),
-		pluginEvents: r.many.tediPluginEvents({
-			from: r.tedis.id,
-			to: r.tediPluginEvents.tediId,
-		}),
-		memoryFacts: r.many.memoryFacts({
-			from: r.tedis.id,
-			to: r.memoryFacts.tediId,
-		}),
-		billingServiceCreditReservations: r.many.billingServiceCreditReservations({
-			from: r.tedis.id,
-			to: r.billingServiceCreditReservations.tediId,
-		}),
+		pluginInstalls: r.many.tediPluginInstalls(),
+		pluginEvents: r.many.tediPluginEvents(),
+		memoryFacts: r.many.memoryFacts(),
+		billingServiceCreditReservations: r.many.billingServiceCreditReservations(),
 	},
 
 	tediCustomDomains: {
@@ -137,8 +110,8 @@ export const tediRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediSessionStates.tediId,
-			to: r.tedis.id,
+			from: [r.tediSessionStates.organizationId, r.tediSessionStates.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 

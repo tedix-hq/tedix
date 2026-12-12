@@ -89,8 +89,11 @@ export const kernelRelations = (r: D1RelationsBuilder) => ({
 			],
 		}),
 		delegatedTedi: r.one.tedis({
-			from: r.kernelRuntimeRuns.delegatedTediId,
-			to: r.tedis.id,
+			from: [
+				r.kernelRuntimeRuns.organizationId,
+				r.kernelRuntimeRuns.delegatedTediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		events: r.many.kernelRuntimeEvents({
 			from: [r.kernelRuntimeRuns.organizationId, r.kernelRuntimeRuns.id],
@@ -119,8 +122,11 @@ export const kernelRelations = (r: D1RelationsBuilder) => ({
 			to: [r.kernelRuntimeRuns.organizationId, r.kernelRuntimeRuns.id],
 		}),
 		delegatedTedi: r.one.tedis({
-			from: r.kernelRuntimeEvents.delegatedTediId,
-			to: r.tedis.id,
+			from: [
+				r.kernelRuntimeEvents.organizationId,
+				r.kernelRuntimeEvents.delegatedTediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 
@@ -185,12 +191,18 @@ export const kernelRelations = (r: D1RelationsBuilder) => ({
 		}),
 		// Canonical approval state — the mirror is only a rendering projection.
 		approvalRequest: r.one.tediApprovalRequests({
-			from: r.kernelHomeApprovalMirrors.approvalRequestId,
-			to: r.tediApprovalRequests.id,
+			from: [
+				r.kernelHomeApprovalMirrors.organizationId,
+				r.kernelHomeApprovalMirrors.approvalRequestId,
+			],
+			to: [r.tediApprovalRequests.orgId, r.tediApprovalRequests.id],
 		}),
 		delegatedTedi: r.one.tedis({
-			from: r.kernelHomeApprovalMirrors.delegatedTediId,
-			to: r.tedis.id,
+			from: [
+				r.kernelHomeApprovalMirrors.organizationId,
+				r.kernelHomeApprovalMirrors.delegatedTediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 });

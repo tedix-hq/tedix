@@ -27,13 +27,10 @@ export const mcpRelations = (r: D1RelationsBuilder) => ({
 		}),
 		// Nullable: a null tediId is an org-wide account, not one tedi's.
 		tedi: r.one.tedis({
-			from: r.mcpPaymentAccounts.tediId,
-			to: r.tedis.id,
+			from: [r.mcpPaymentAccounts.organizationId, r.mcpPaymentAccounts.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
-		reservations: r.many.mcpPaymentReservations({
-			from: r.mcpPaymentAccounts.id,
-			to: r.mcpPaymentReservations.accountId,
-		}),
+		reservations: r.many.mcpPaymentReservations(),
 	},
 
 	// Targeting rows: narrower nulls widen the scope (org > tedi > app > tool),
@@ -44,13 +41,10 @@ export const mcpRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.mcpPaymentPolicies.tediId,
-			to: r.tedis.id,
+			from: [r.mcpPaymentPolicies.organizationId, r.mcpPaymentPolicies.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
-		reservations: r.many.mcpPaymentReservations({
-			from: r.mcpPaymentPolicies.id,
-			to: r.mcpPaymentReservations.policyId,
-		}),
+		reservations: r.many.mcpPaymentReservations(),
 	},
 
 	mcpPaymentReservations: {
@@ -59,30 +53,40 @@ export const mcpRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.mcpPaymentReservations.tediId,
-			to: r.tedis.id,
+			from: [
+				r.mcpPaymentReservations.organizationId,
+				r.mcpPaymentReservations.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		// Both nullable and ON DELETE SET NULL: the reservation outlives the
 		// account/policy that was evaluated when it was taken.
 		account: r.one.mcpPaymentAccounts({
-			from: r.mcpPaymentReservations.accountId,
-			to: r.mcpPaymentAccounts.id,
+			from: [
+				r.mcpPaymentReservations.organizationId,
+				r.mcpPaymentReservations.accountId,
+			],
+			to: [r.mcpPaymentAccounts.organizationId, r.mcpPaymentAccounts.id],
 		}),
 		policy: r.one.mcpPaymentPolicies({
-			from: r.mcpPaymentReservations.policyId,
-			to: r.mcpPaymentPolicies.id,
+			from: [
+				r.mcpPaymentReservations.organizationId,
+				r.mcpPaymentReservations.policyId,
+			],
+			to: [r.mcpPaymentPolicies.organizationId, r.mcpPaymentPolicies.id],
 		}),
 		// ORM-level: the settling event id is a plain column backed by the
 		// events primary key, with no `.references()` on the ledger side.
 		settledEvent: r.one.mcpPaymentEvents({
-			from: r.mcpPaymentReservations.settledEventId,
-			to: r.mcpPaymentEvents.id,
+			from: [
+				r.mcpPaymentReservations.organizationId,
+				r.mcpPaymentReservations.settledEventId,
+			],
+			to: [r.mcpPaymentEvents.organizationId, r.mcpPaymentEvents.id],
 			alias: "mcpPaymentSettledEvent",
 		}),
 		// Every request/settlement/rejection emitted for this requirement.
 		events: r.many.mcpPaymentEvents({
-			from: r.mcpPaymentReservations.requirementId,
-			to: r.mcpPaymentEvents.requirementId,
 			alias: "mcpPaymentRequirementEvent",
 		}),
 	},
@@ -95,12 +99,12 @@ export const mcpRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		app: r.one.apps({
-			from: r.mcpPaymentEvents.appId,
-			to: r.apps.id,
+			from: [r.mcpPaymentEvents.organizationId, r.mcpPaymentEvents.appId],
+			to: [r.apps.organizationId, r.apps.id],
 		}),
 		tedi: r.one.tedis({
-			from: r.mcpPaymentEvents.tediId,
-			to: r.tedis.id,
+			from: [r.mcpPaymentEvents.organizationId, r.mcpPaymentEvents.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		// ORM-level: `tool_row_id` is the app_tools primary key captured at
 		// call time, deliberately kept FK-free so pruning a tool row cannot
@@ -112,14 +116,18 @@ export const mcpRelations = (r: D1RelationsBuilder) => ({
 		// ORM-level: joins on the x402 requirement id, unique on the
 		// reservation side via `uniq_mcp_payment_reservation_requirement`.
 		reservation: r.one.mcpPaymentReservations({
-			from: r.mcpPaymentEvents.requirementId,
-			to: r.mcpPaymentReservations.requirementId,
+			from: [
+				r.mcpPaymentEvents.organizationId,
+				r.mcpPaymentEvents.requirementId,
+			],
+			to: [
+				r.mcpPaymentReservations.organizationId,
+				r.mcpPaymentReservations.requirementId,
+			],
 			alias: "mcpPaymentRequirementEvent",
 		}),
 		// The reservation(s) this exact event settled, by `settled_event_id`.
 		settledReservations: r.many.mcpPaymentReservations({
-			from: r.mcpPaymentEvents.id,
-			to: r.mcpPaymentReservations.settledEventId,
 			alias: "mcpPaymentSettledEvent",
 		}),
 	},

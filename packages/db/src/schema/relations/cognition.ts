@@ -16,8 +16,8 @@ export const cognitionRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.knowledgeEntries.tediId,
-			to: r.tedis.id,
+			from: [r.knowledgeEntries.organizationId, r.knowledgeEntries.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		domain: r.one.memoryDomains({
 			from: [r.knowledgeEntries.organizationId, r.knowledgeEntries.domainId],
@@ -27,39 +27,33 @@ export const cognitionRelations = (r: D1RelationsBuilder) => ({
 
 	skillEntries: {
 		app: r.one.apps({
-			from: r.skillEntries.appId,
-			to: r.apps.id,
+			from: [r.skillEntries.organizationId, r.skillEntries.appId],
+			to: [r.apps.organizationId, r.apps.id],
 		}),
 		organization: r.one.organizations({
 			from: r.skillEntries.organizationId,
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.skillEntries.tediId,
-			to: r.tedis.id,
+			from: [r.skillEntries.organizationId, r.skillEntries.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		domain: r.one.memoryDomains({
 			from: [r.skillEntries.organizationId, r.skillEntries.domainId],
 			to: [r.memoryDomains.organizationId, r.memoryDomains.id],
 		}),
-		muscleMemory: r.many.tediMuscleMemory({
-			from: r.skillEntries.id,
-			to: r.tediMuscleMemory.sourceSkillId,
-		}),
-		runs: r.many.skillRuns({
-			from: r.skillEntries.id,
-			to: r.skillRuns.skillId,
-		}),
+		muscleMemory: r.many.tediMuscleMemory(),
+		runs: r.many.skillRuns(),
 	},
 
 	skillRuns: {
 		skill: r.one.skillEntries({
-			from: r.skillRuns.skillId,
-			to: r.skillEntries.id,
+			from: [r.skillRuns.organizationId, r.skillRuns.skillId],
+			to: [r.skillEntries.organizationId, r.skillEntries.id],
 		}),
 		tedi: r.one.tedis({
-			from: r.skillRuns.tediId,
-			to: r.tedis.id,
+			from: [r.skillRuns.organizationId, r.skillRuns.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		organization: r.one.organizations({
 			from: r.skillRuns.organizationId,
@@ -80,16 +74,19 @@ export const cognitionRelations = (r: D1RelationsBuilder) => ({
 
 	tediMuscleMemory: {
 		tedi: r.one.tedis({
-			from: r.tediMuscleMemory.tediId,
-			to: r.tedis.id,
+			from: [r.tediMuscleMemory.organizationId, r.tediMuscleMemory.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		organization: r.one.organizations({
 			from: r.tediMuscleMemory.organizationId,
 			to: r.organizations.id,
 		}),
 		sourceSkill: r.one.skillEntries({
-			from: r.tediMuscleMemory.sourceSkillId,
-			to: r.skillEntries.id,
+			from: [
+				r.tediMuscleMemory.organizationId,
+				r.tediMuscleMemory.sourceSkillId,
+			],
+			to: [r.skillEntries.organizationId, r.skillEntries.id],
 		}),
 	},
 
@@ -117,8 +114,8 @@ export const cognitionRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.memoryFacts.tediId,
-			to: r.tedis.id,
+			from: [r.memoryFacts.organizationId, r.memoryFacts.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		domain: r.one.memoryDomains({
 			from: [r.memoryFacts.organizationId, r.memoryFacts.domainId],
@@ -162,8 +159,8 @@ export const cognitionRelations = (r: D1RelationsBuilder) => ({
 
 	tediCuriosityQueue: {
 		tedi: r.one.tedis({
-			from: r.tediCuriosityQueue.tediId,
-			to: r.tedis.id,
+			from: [r.tediCuriosityQueue.organizationId, r.tediCuriosityQueue.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		organization: r.one.organizations({
 			from: r.tediCuriosityQueue.organizationId,
@@ -173,8 +170,11 @@ export const cognitionRelations = (r: D1RelationsBuilder) => ({
 
 	tediOptimizationSignals: {
 		tedi: r.one.tedis({
-			from: r.tediOptimizationSignals.tediId,
-			to: r.tedis.id,
+			from: [
+				r.tediOptimizationSignals.organizationId,
+				r.tediOptimizationSignals.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		organization: r.one.organizations({
 			from: r.tediOptimizationSignals.organizationId,

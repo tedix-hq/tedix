@@ -36,8 +36,8 @@ export const platformRelations = (r: D1RelationsBuilder) => ({
 			to: r.tediPlugins.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediPluginInstalls.tediId,
-			to: r.tedis.id,
+			from: [r.tediPluginInstalls.orgId, r.tediPluginInstalls.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 
@@ -51,8 +51,8 @@ export const platformRelations = (r: D1RelationsBuilder) => ({
 			to: r.tediPlugins.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediPluginEvents.tediId,
-			to: r.tedis.id,
+			from: [r.tediPluginEvents.orgId, r.tediPluginEvents.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 

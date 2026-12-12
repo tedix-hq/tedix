@@ -22,21 +22,27 @@ export const tediRuntimeRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediRuntimeEvents.tediId,
-			to: r.tedis.id,
+			from: [r.tediRuntimeEvents.organizationId, r.tediRuntimeEvents.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		// ORM-level: artifactId is a plain column (no .references()) carrying the
 		// id of the artifact an artifact-kind event announced. Backed by the
 		// tedi_artifacts primary key, same precedent as workItems.parent.
 		artifact: r.one.tediArtifacts({
-			from: r.tediRuntimeEvents.artifactId,
-			to: r.tediArtifacts.id,
+			from: [
+				r.tediRuntimeEvents.organizationId,
+				r.tediRuntimeEvents.artifactId,
+			],
+			to: [r.tediArtifacts.organizationId, r.tediArtifacts.id],
 		}),
 		// ORM-level for the same reason: approval events carry the canonical
 		// tedi_approval_requests id, backed by that table's primary key.
 		approvalRequest: r.one.tediApprovalRequests({
-			from: r.tediRuntimeEvents.approvalRequestId,
-			to: r.tediApprovalRequests.id,
+			from: [
+				r.tediRuntimeEvents.organizationId,
+				r.tediRuntimeEvents.approvalRequestId,
+			],
+			to: [r.tediApprovalRequests.orgId, r.tediApprovalRequests.id],
 		}),
 	},
 
@@ -46,14 +52,11 @@ export const tediRuntimeRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediArtifacts.tediId,
-			to: r.tedis.id,
+			from: [r.tediArtifacts.organizationId, r.tediArtifacts.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		// Reverse of tediRuntimeEvents.artifact: the events that announced it.
-		events: r.many.tediRuntimeEvents({
-			from: r.tediArtifacts.id,
-			to: r.tediRuntimeEvents.artifactId,
-		}),
+		events: r.many.tediRuntimeEvents(),
 	},
 
 	// Bounded coordination keyspace: one row per (tedi, lease name), no org
@@ -74,8 +77,8 @@ export const tediRuntimeRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediCronExecutions.tediId,
-			to: r.tedis.id,
+			from: [r.tediCronExecutions.orgId, r.tediCronExecutions.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 });

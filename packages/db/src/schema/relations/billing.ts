@@ -69,8 +69,11 @@ export const billingRelations = (r: D1RelationsBuilder) => ({
 			to: r.billingServiceRateCards.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.billingServiceCreditReservations.tediId,
-			to: r.tedis.id,
+			from: [
+				r.billingServiceCreditReservations.organizationId,
+				r.billingServiceCreditReservations.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 
@@ -84,12 +87,13 @@ export const billingRelations = (r: D1RelationsBuilder) => ({
 			to: r.billingPlanVersions.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.billingUsageReservations.tediId,
-			to: r.tedis.id,
+			from: [
+				r.billingUsageReservations.organizationId,
+				r.billingUsageReservations.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		charges: r.many.billingUsageCharges({
-			from: r.billingUsageReservations.id,
-			to: r.billingUsageCharges.reservationId,
 			alias: "reservationCharge",
 		}),
 	},
@@ -104,8 +108,6 @@ export const billingRelations = (r: D1RelationsBuilder) => ({
 			to: r.billingPlanVersions.id,
 		}),
 		charges: r.many.billingUsageCharges({
-			from: r.billingUsagePeriods.id,
-			to: r.billingUsageCharges.usagePeriodId,
 			alias: "periodCharge",
 		}),
 	},
@@ -116,17 +118,29 @@ export const billingRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.billingUsageCharges.tediId,
-			to: r.tedis.id,
+			from: [
+				r.billingUsageCharges.organizationId,
+				r.billingUsageCharges.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		reservation: r.one.billingUsageReservations({
-			from: r.billingUsageCharges.reservationId,
-			to: r.billingUsageReservations.id,
+			from: [
+				r.billingUsageCharges.organizationId,
+				r.billingUsageCharges.reservationId,
+			],
+			to: [
+				r.billingUsageReservations.organizationId,
+				r.billingUsageReservations.id,
+			],
 			alias: "reservationCharge",
 		}),
 		usagePeriod: r.one.billingUsagePeriods({
-			from: r.billingUsageCharges.usagePeriodId,
-			to: r.billingUsagePeriods.id,
+			from: [
+				r.billingUsageCharges.organizationId,
+				r.billingUsageCharges.usagePeriodId,
+			],
+			to: [r.billingUsagePeriods.organizationId, r.billingUsagePeriods.id],
 			alias: "periodCharge",
 		}),
 	},

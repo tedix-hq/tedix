@@ -50,10 +50,7 @@ const config = (r: PgRelationsBuilder) => ({
 			from: r.apps.id,
 			to: r.appSecrets.appId,
 		}),
-		widgetEvents: r.many.widgetEvents({
-			from: r.apps.id,
-			to: r.widgetEvents.appId,
-		}),
+		widgetEvents: r.many.widgetEvents(),
 		contentSources: r.many.contentSources({
 			from: r.apps.id,
 			to: r.contentSources.appId,
@@ -71,10 +68,7 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.apps.sourceAppId,
 			alias: "appLineage",
 		}),
-		skillEntries: r.many.skillEntries({
-			from: r.apps.id,
-			to: r.skillEntries.appId,
-		}),
+		skillEntries: r.many.skillEntries(),
 	},
 
 	appAdapters: {
@@ -146,8 +140,8 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		app: r.one.apps({
-			from: r.widgetEvents.appId,
-			to: r.apps.id,
+			from: [r.widgetEvents.organizationId, r.widgetEvents.appId],
+			to: [r.apps.organizationId, r.apps.id],
 		}),
 	},
 
@@ -213,8 +207,11 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.billingServiceRateCards.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.billingServiceCreditReservations.tediId,
-			to: r.tedis.id,
+			from: [
+				r.billingServiceCreditReservations.organizationId,
+				r.billingServiceCreditReservations.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 
@@ -228,12 +225,13 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.billingPlanVersions.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.billingUsageReservations.tediId,
-			to: r.tedis.id,
+			from: [
+				r.billingUsageReservations.organizationId,
+				r.billingUsageReservations.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		charges: r.many.billingUsageCharges({
-			from: r.billingUsageReservations.id,
-			to: r.billingUsageCharges.reservationId,
 			alias: "reservationCharge",
 		}),
 	},
@@ -248,8 +246,6 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.billingPlanVersions.id,
 		}),
 		charges: r.many.billingUsageCharges({
-			from: r.billingUsagePeriods.id,
-			to: r.billingUsageCharges.usagePeriodId,
 			alias: "periodCharge",
 		}),
 	},
@@ -260,17 +256,29 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.billingUsageCharges.tediId,
-			to: r.tedis.id,
+			from: [
+				r.billingUsageCharges.organizationId,
+				r.billingUsageCharges.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		reservation: r.one.billingUsageReservations({
-			from: r.billingUsageCharges.reservationId,
-			to: r.billingUsageReservations.id,
+			from: [
+				r.billingUsageCharges.organizationId,
+				r.billingUsageCharges.reservationId,
+			],
+			to: [
+				r.billingUsageReservations.organizationId,
+				r.billingUsageReservations.id,
+			],
 			alias: "reservationCharge",
 		}),
 		usagePeriod: r.one.billingUsagePeriods({
-			from: r.billingUsageCharges.usagePeriodId,
-			to: r.billingUsagePeriods.id,
+			from: [
+				r.billingUsageCharges.organizationId,
+				r.billingUsageCharges.usagePeriodId,
+			],
+			to: [r.billingUsagePeriods.organizationId, r.billingUsagePeriods.id],
 			alias: "periodCharge",
 		}),
 	},
@@ -409,8 +417,8 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.knowledgeEntries.tediId,
-			to: r.tedis.id,
+			from: [r.knowledgeEntries.organizationId, r.knowledgeEntries.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		domain: r.one.memoryDomains({
 			from: [r.knowledgeEntries.organizationId, r.knowledgeEntries.domainId],
@@ -420,39 +428,33 @@ const config = (r: PgRelationsBuilder) => ({
 
 	skillEntries: {
 		app: r.one.apps({
-			from: r.skillEntries.appId,
-			to: r.apps.id,
+			from: [r.skillEntries.organizationId, r.skillEntries.appId],
+			to: [r.apps.organizationId, r.apps.id],
 		}),
 		organization: r.one.organizations({
 			from: r.skillEntries.organizationId,
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.skillEntries.tediId,
-			to: r.tedis.id,
+			from: [r.skillEntries.organizationId, r.skillEntries.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		domain: r.one.memoryDomains({
 			from: [r.skillEntries.organizationId, r.skillEntries.domainId],
 			to: [r.memoryDomains.organizationId, r.memoryDomains.id],
 		}),
-		muscleMemory: r.many.tediMuscleMemory({
-			from: r.skillEntries.id,
-			to: r.tediMuscleMemory.sourceSkillId,
-		}),
-		runs: r.many.skillRuns({
-			from: r.skillEntries.id,
-			to: r.skillRuns.skillId,
-		}),
+		muscleMemory: r.many.tediMuscleMemory(),
+		runs: r.many.skillRuns(),
 	},
 
 	skillRuns: {
 		skill: r.one.skillEntries({
-			from: r.skillRuns.skillId,
-			to: r.skillEntries.id,
+			from: [r.skillRuns.organizationId, r.skillRuns.skillId],
+			to: [r.skillEntries.organizationId, r.skillEntries.id],
 		}),
 		tedi: r.one.tedis({
-			from: r.skillRuns.tediId,
-			to: r.tedis.id,
+			from: [r.skillRuns.organizationId, r.skillRuns.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		organization: r.one.organizations({
 			from: r.skillRuns.organizationId,
@@ -473,16 +475,19 @@ const config = (r: PgRelationsBuilder) => ({
 
 	tediMuscleMemory: {
 		tedi: r.one.tedis({
-			from: r.tediMuscleMemory.tediId,
-			to: r.tedis.id,
+			from: [r.tediMuscleMemory.organizationId, r.tediMuscleMemory.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		organization: r.one.organizations({
 			from: r.tediMuscleMemory.organizationId,
 			to: r.organizations.id,
 		}),
 		sourceSkill: r.one.skillEntries({
-			from: r.tediMuscleMemory.sourceSkillId,
-			to: r.skillEntries.id,
+			from: [
+				r.tediMuscleMemory.organizationId,
+				r.tediMuscleMemory.sourceSkillId,
+			],
+			to: [r.skillEntries.organizationId, r.skillEntries.id],
 		}),
 	},
 
@@ -510,8 +515,8 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.memoryFacts.tediId,
-			to: r.tedis.id,
+			from: [r.memoryFacts.organizationId, r.memoryFacts.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		domain: r.one.memoryDomains({
 			from: [r.memoryFacts.organizationId, r.memoryFacts.domainId],
@@ -555,8 +560,8 @@ const config = (r: PgRelationsBuilder) => ({
 
 	tediCuriosityQueue: {
 		tedi: r.one.tedis({
-			from: r.tediCuriosityQueue.tediId,
-			to: r.tedis.id,
+			from: [r.tediCuriosityQueue.organizationId, r.tediCuriosityQueue.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		organization: r.one.organizations({
 			from: r.tediCuriosityQueue.organizationId,
@@ -566,8 +571,11 @@ const config = (r: PgRelationsBuilder) => ({
 
 	tediOptimizationSignals: {
 		tedi: r.one.tedis({
-			from: r.tediOptimizationSignals.tediId,
-			to: r.tedis.id,
+			from: [
+				r.tediOptimizationSignals.organizationId,
+				r.tediOptimizationSignals.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		organization: r.one.organizations({
 			from: r.tediOptimizationSignals.organizationId,
@@ -809,25 +817,25 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.competencyObservations.tediId,
-			to: r.tedis.id,
+			from: [
+				r.competencyObservations.organizationId,
+				r.competencyObservations.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		activity: r.one.entrustableActivities({
 			from: r.competencyObservations.activityId,
 			to: r.entrustableActivities.id,
 		}),
 		workItem: r.one.workItems({
-			from: r.competencyObservations.workItemId,
-			to: r.workItems.id,
+			from: [
+				r.competencyObservations.organizationId,
+				r.competencyObservations.workItemId,
+			],
+			to: [r.workItems.orgId, r.workItems.id],
 		}),
-		attestations: r.many.competencyObservationAttestations({
-			from: r.competencyObservations.id,
-			to: r.competencyObservationAttestations.observationId,
-		}),
-		valueClaims: r.many.delegationValueClaims({
-			from: r.competencyObservations.id,
-			to: r.delegationValueClaims.observationId,
-		}),
+		attestations: r.many.competencyObservationAttestations(),
+		valueClaims: r.many.delegationValueClaims(),
 	},
 
 	competencyObservationAttestations: {
@@ -836,8 +844,14 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		observation: r.one.competencyObservations({
-			from: r.competencyObservationAttestations.observationId,
-			to: r.competencyObservations.id,
+			from: [
+				r.competencyObservationAttestations.organizationId,
+				r.competencyObservationAttestations.observationId,
+			],
+			to: [
+				r.competencyObservations.organizationId,
+				r.competencyObservations.id,
+			],
 		}),
 	},
 
@@ -847,16 +861,28 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.delegationValueClaims.tediId,
-			to: r.tedis.id,
+			from: [
+				r.delegationValueClaims.organizationId,
+				r.delegationValueClaims.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		observation: r.one.competencyObservations({
-			from: r.delegationValueClaims.observationId,
-			to: r.competencyObservations.id,
+			from: [
+				r.delegationValueClaims.organizationId,
+				r.delegationValueClaims.observationId,
+			],
+			to: [
+				r.competencyObservations.organizationId,
+				r.competencyObservations.id,
+			],
 		}),
 		workItem: r.one.workItems({
-			from: r.delegationValueClaims.workItemId,
-			to: r.workItems.id,
+			from: [
+				r.delegationValueClaims.organizationId,
+				r.delegationValueClaims.workItemId,
+			],
+			to: [r.workItems.orgId, r.workItems.id],
 		}),
 	},
 
@@ -869,8 +895,11 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediRoleAssignments.tediId,
-			to: r.tedis.id,
+			from: [
+				r.tediRoleAssignments.organizationId,
+				r.tediRoleAssignments.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		roleTemplate: r.one.roleTemplates({
 			from: r.tediRoleAssignments.roleTemplateId,
@@ -880,13 +909,13 @@ const config = (r: PgRelationsBuilder) => ({
 		// carries the enforced FK back here), backed by the promotion_decisions
 		// primary key.
 		lastDecision: r.one.promotionDecisions({
-			from: r.tediRoleAssignments.lastDecisionId,
-			to: r.promotionDecisions.id,
+			from: [
+				r.tediRoleAssignments.organizationId,
+				r.tediRoleAssignments.lastDecisionId,
+			],
+			to: [r.promotionDecisions.organizationId, r.promotionDecisions.id],
 		}),
-		entrustmentGrants: r.many.tediEntrustmentGrants({
-			from: r.tediRoleAssignments.id,
-			to: r.tediEntrustmentGrants.roleAssignmentId,
-		}),
+		entrustmentGrants: r.many.tediEntrustmentGrants(),
 	},
 
 	// One live grant per (tedi, activity): what this tedi is currently trusted
@@ -897,20 +926,29 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediEntrustmentGrants.tediId,
-			to: r.tedis.id,
+			from: [
+				r.tediEntrustmentGrants.organizationId,
+				r.tediEntrustmentGrants.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		roleAssignment: r.one.tediRoleAssignments({
-			from: r.tediEntrustmentGrants.roleAssignmentId,
-			to: r.tediRoleAssignments.id,
+			from: [
+				r.tediEntrustmentGrants.organizationId,
+				r.tediEntrustmentGrants.roleAssignmentId,
+			],
+			to: [r.tediRoleAssignments.organizationId, r.tediRoleAssignments.id],
 		}),
 		activity: r.one.entrustableActivities({
 			from: r.tediEntrustmentGrants.activityId,
 			to: r.entrustableActivities.id,
 		}),
 		lastDecision: r.one.promotionDecisions({
-			from: r.tediEntrustmentGrants.lastDecisionId,
-			to: r.promotionDecisions.id,
+			from: [
+				r.tediEntrustmentGrants.organizationId,
+				r.tediEntrustmentGrants.lastDecisionId,
+			],
+			to: [r.promotionDecisions.organizationId, r.promotionDecisions.id],
 		}),
 	},
 
@@ -921,8 +959,11 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.earnedDelegationEvidenceRevisions.tediId,
-			to: r.tedis.id,
+			from: [
+				r.earnedDelegationEvidenceRevisions.organizationId,
+				r.earnedDelegationEvidenceRevisions.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 
@@ -1010,8 +1051,11 @@ const config = (r: PgRelationsBuilder) => ({
 			],
 		}),
 		delegatedTedi: r.one.tedis({
-			from: r.kernelRuntimeRuns.delegatedTediId,
-			to: r.tedis.id,
+			from: [
+				r.kernelRuntimeRuns.organizationId,
+				r.kernelRuntimeRuns.delegatedTediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		events: r.many.kernelRuntimeEvents({
 			from: [r.kernelRuntimeRuns.organizationId, r.kernelRuntimeRuns.id],
@@ -1040,8 +1084,11 @@ const config = (r: PgRelationsBuilder) => ({
 			to: [r.kernelRuntimeRuns.organizationId, r.kernelRuntimeRuns.id],
 		}),
 		delegatedTedi: r.one.tedis({
-			from: r.kernelRuntimeEvents.delegatedTediId,
-			to: r.tedis.id,
+			from: [
+				r.kernelRuntimeEvents.organizationId,
+				r.kernelRuntimeEvents.delegatedTediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 
@@ -1106,12 +1153,18 @@ const config = (r: PgRelationsBuilder) => ({
 		}),
 		// Canonical approval state — the mirror is only a rendering projection.
 		approvalRequest: r.one.tediApprovalRequests({
-			from: r.kernelHomeApprovalMirrors.approvalRequestId,
-			to: r.tediApprovalRequests.id,
+			from: [
+				r.kernelHomeApprovalMirrors.organizationId,
+				r.kernelHomeApprovalMirrors.approvalRequestId,
+			],
+			to: [r.tediApprovalRequests.orgId, r.tediApprovalRequests.id],
 		}),
 		delegatedTedi: r.one.tedis({
-			from: r.kernelHomeApprovalMirrors.delegatedTediId,
-			to: r.tedis.id,
+			from: [
+				r.kernelHomeApprovalMirrors.organizationId,
+				r.kernelHomeApprovalMirrors.delegatedTediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 
@@ -1135,13 +1188,10 @@ const config = (r: PgRelationsBuilder) => ({
 		}),
 		// Nullable: a null tediId is an org-wide account, not one tedi's.
 		tedi: r.one.tedis({
-			from: r.mcpPaymentAccounts.tediId,
-			to: r.tedis.id,
+			from: [r.mcpPaymentAccounts.organizationId, r.mcpPaymentAccounts.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
-		reservations: r.many.mcpPaymentReservations({
-			from: r.mcpPaymentAccounts.id,
-			to: r.mcpPaymentReservations.accountId,
-		}),
+		reservations: r.many.mcpPaymentReservations(),
 	},
 
 	// Targeting rows: narrower nulls widen the scope (org > tedi > app > tool),
@@ -1152,13 +1202,10 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.mcpPaymentPolicies.tediId,
-			to: r.tedis.id,
+			from: [r.mcpPaymentPolicies.organizationId, r.mcpPaymentPolicies.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
-		reservations: r.many.mcpPaymentReservations({
-			from: r.mcpPaymentPolicies.id,
-			to: r.mcpPaymentReservations.policyId,
-		}),
+		reservations: r.many.mcpPaymentReservations(),
 	},
 
 	mcpPaymentReservations: {
@@ -1167,30 +1214,40 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.mcpPaymentReservations.tediId,
-			to: r.tedis.id,
+			from: [
+				r.mcpPaymentReservations.organizationId,
+				r.mcpPaymentReservations.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		// Both nullable and ON DELETE SET NULL: the reservation outlives the
 		// account/policy that was evaluated when it was taken.
 		account: r.one.mcpPaymentAccounts({
-			from: r.mcpPaymentReservations.accountId,
-			to: r.mcpPaymentAccounts.id,
+			from: [
+				r.mcpPaymentReservations.organizationId,
+				r.mcpPaymentReservations.accountId,
+			],
+			to: [r.mcpPaymentAccounts.organizationId, r.mcpPaymentAccounts.id],
 		}),
 		policy: r.one.mcpPaymentPolicies({
-			from: r.mcpPaymentReservations.policyId,
-			to: r.mcpPaymentPolicies.id,
+			from: [
+				r.mcpPaymentReservations.organizationId,
+				r.mcpPaymentReservations.policyId,
+			],
+			to: [r.mcpPaymentPolicies.organizationId, r.mcpPaymentPolicies.id],
 		}),
 		// ORM-level: the settling event id is a plain column backed by the
 		// events primary key, with no `.references()` on the ledger side.
 		settledEvent: r.one.mcpPaymentEvents({
-			from: r.mcpPaymentReservations.settledEventId,
-			to: r.mcpPaymentEvents.id,
+			from: [
+				r.mcpPaymentReservations.organizationId,
+				r.mcpPaymentReservations.settledEventId,
+			],
+			to: [r.mcpPaymentEvents.organizationId, r.mcpPaymentEvents.id],
 			alias: "mcpPaymentSettledEvent",
 		}),
 		// Every request/settlement/rejection emitted for this requirement.
 		events: r.many.mcpPaymentEvents({
-			from: r.mcpPaymentReservations.requirementId,
-			to: r.mcpPaymentEvents.requirementId,
 			alias: "mcpPaymentRequirementEvent",
 		}),
 	},
@@ -1203,12 +1260,12 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		app: r.one.apps({
-			from: r.mcpPaymentEvents.appId,
-			to: r.apps.id,
+			from: [r.mcpPaymentEvents.organizationId, r.mcpPaymentEvents.appId],
+			to: [r.apps.organizationId, r.apps.id],
 		}),
 		tedi: r.one.tedis({
-			from: r.mcpPaymentEvents.tediId,
-			to: r.tedis.id,
+			from: [r.mcpPaymentEvents.organizationId, r.mcpPaymentEvents.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		// ORM-level: `tool_row_id` is the app_tools primary key captured at
 		// call time, deliberately kept FK-free so pruning a tool row cannot
@@ -1220,14 +1277,18 @@ const config = (r: PgRelationsBuilder) => ({
 		// ORM-level: joins on the x402 requirement id, unique on the
 		// reservation side via `uniq_mcp_payment_reservation_requirement`.
 		reservation: r.one.mcpPaymentReservations({
-			from: r.mcpPaymentEvents.requirementId,
-			to: r.mcpPaymentReservations.requirementId,
+			from: [
+				r.mcpPaymentEvents.organizationId,
+				r.mcpPaymentEvents.requirementId,
+			],
+			to: [
+				r.mcpPaymentReservations.organizationId,
+				r.mcpPaymentReservations.requirementId,
+			],
 			alias: "mcpPaymentRequirementEvent",
 		}),
 		// The reservation(s) this exact event settled, by `settled_event_id`.
 		settledReservations: r.many.mcpPaymentReservations({
-			from: r.mcpPaymentEvents.id,
-			to: r.mcpPaymentReservations.settledEventId,
 			alias: "mcpPaymentSettledEvent",
 		}),
 	},
@@ -1283,8 +1344,8 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.tediPlugins.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediPluginInstalls.tediId,
-			to: r.tedis.id,
+			from: [r.tediPluginInstalls.orgId, r.tediPluginInstalls.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 
@@ -1298,8 +1359,8 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.tediPlugins.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediPluginEvents.tediId,
-			to: r.tedis.id,
+			from: [r.tediPluginEvents.orgId, r.tediPluginEvents.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 
@@ -1378,21 +1439,27 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediRuntimeEvents.tediId,
-			to: r.tedis.id,
+			from: [r.tediRuntimeEvents.organizationId, r.tediRuntimeEvents.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		// ORM-level: artifactId is a plain column (no .references()) carrying the
 		// id of the artifact an artifact-kind event announced. Backed by the
 		// tedi_artifacts primary key, same precedent as workItems.parent.
 		artifact: r.one.tediArtifacts({
-			from: r.tediRuntimeEvents.artifactId,
-			to: r.tediArtifacts.id,
+			from: [
+				r.tediRuntimeEvents.organizationId,
+				r.tediRuntimeEvents.artifactId,
+			],
+			to: [r.tediArtifacts.organizationId, r.tediArtifacts.id],
 		}),
 		// ORM-level for the same reason: approval events carry the canonical
 		// tedi_approval_requests id, backed by that table's primary key.
 		approvalRequest: r.one.tediApprovalRequests({
-			from: r.tediRuntimeEvents.approvalRequestId,
-			to: r.tediApprovalRequests.id,
+			from: [
+				r.tediRuntimeEvents.organizationId,
+				r.tediRuntimeEvents.approvalRequestId,
+			],
+			to: [r.tediApprovalRequests.orgId, r.tediApprovalRequests.id],
 		}),
 	},
 
@@ -1402,14 +1469,11 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediArtifacts.tediId,
-			to: r.tedis.id,
+			from: [r.tediArtifacts.organizationId, r.tediArtifacts.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		// Reverse of tediRuntimeEvents.artifact: the events that announced it.
-		events: r.many.tediRuntimeEvents({
-			from: r.tediArtifacts.id,
-			to: r.tediRuntimeEvents.artifactId,
-		}),
+		events: r.many.tediRuntimeEvents(),
 	},
 
 	// Bounded coordination keyspace: one row per (tedi, lease name), no org
@@ -1430,8 +1494,8 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediCronExecutions.tediId,
-			to: r.tedis.id,
+			from: [r.tediCronExecutions.orgId, r.tediCronExecutions.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 
@@ -1472,56 +1536,29 @@ const config = (r: PgRelationsBuilder) => ({
 			from: r.tedis.id,
 			to: r.tediSecrets.tediId,
 		}),
-		sessionStates: r.many.tediSessionStates({
-			from: r.tedis.id,
-			to: r.tediSessionStates.tediId,
-		}),
+		sessionStates: r.many.tediSessionStates(),
 		emailAddresses: r.many.tediEmailAddresses(),
 		emailThreads: r.many.tediEmailThreads(),
 		emailMessages: r.many.tediEmailMessages(),
 		emailEvents: r.many.tediEmailEvents(),
-		knowledgeEntries: r.many.knowledgeEntries({
-			from: r.tedis.id,
-			to: r.knowledgeEntries.tediId,
-		}),
-		tediMuscleMemory: r.many.tediMuscleMemory({
-			from: r.tedis.id,
-			to: r.tediMuscleMemory.tediId,
-		}),
+		knowledgeEntries: r.many.knowledgeEntries(),
+		tediMuscleMemory: r.many.tediMuscleMemory(),
 		tediExpertise: r.many.tediExpertise({
 			from: r.tedis.id,
 			to: r.tediExpertise.tediId,
 		}),
-		tediCuriosityQueue: r.many.tediCuriosityQueue({
-			from: r.tedis.id,
-			to: r.tediCuriosityQueue.tediId,
-		}),
-		tediOptimizationSignals: r.many.tediOptimizationSignals({
-			from: r.tedis.id,
-			to: r.tediOptimizationSignals.tediId,
-		}),
+		tediCuriosityQueue: r.many.tediCuriosityQueue(),
+		tediOptimizationSignals: r.many.tediOptimizationSignals(),
 		approvalRequests: r.many.tediApprovalRequests(),
 		rationaleRecords: r.many.tediRationaleRecords(),
 		growthSnapshots: r.many.tediGrowthSnapshots(),
 		objectives: r.many.tediObjectives(),
 
 		ledProjects: r.many.projects({ alias: "projectLead" }),
-		pluginInstalls: r.many.tediPluginInstalls({
-			from: r.tedis.id,
-			to: r.tediPluginInstalls.tediId,
-		}),
-		pluginEvents: r.many.tediPluginEvents({
-			from: r.tedis.id,
-			to: r.tediPluginEvents.tediId,
-		}),
-		memoryFacts: r.many.memoryFacts({
-			from: r.tedis.id,
-			to: r.memoryFacts.tediId,
-		}),
-		billingServiceCreditReservations: r.many.billingServiceCreditReservations({
-			from: r.tedis.id,
-			to: r.billingServiceCreditReservations.tediId,
-		}),
+		pluginInstalls: r.many.tediPluginInstalls(),
+		pluginEvents: r.many.tediPluginEvents(),
+		memoryFacts: r.many.memoryFacts(),
+		billingServiceCreditReservations: r.many.billingServiceCreditReservations(),
 	},
 
 	tediCustomDomains: {
@@ -1565,8 +1602,8 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediSessionStates.tediId,
-			to: r.tedis.id,
+			from: [r.tediSessionStates.organizationId, r.tediSessionStates.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 

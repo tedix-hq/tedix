@@ -48,25 +48,25 @@ export const earnedDelegationRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.competencyObservations.tediId,
-			to: r.tedis.id,
+			from: [
+				r.competencyObservations.organizationId,
+				r.competencyObservations.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		activity: r.one.entrustableActivities({
 			from: r.competencyObservations.activityId,
 			to: r.entrustableActivities.id,
 		}),
 		workItem: r.one.workItems({
-			from: r.competencyObservations.workItemId,
-			to: r.workItems.id,
+			from: [
+				r.competencyObservations.organizationId,
+				r.competencyObservations.workItemId,
+			],
+			to: [r.workItems.orgId, r.workItems.id],
 		}),
-		attestations: r.many.competencyObservationAttestations({
-			from: r.competencyObservations.id,
-			to: r.competencyObservationAttestations.observationId,
-		}),
-		valueClaims: r.many.delegationValueClaims({
-			from: r.competencyObservations.id,
-			to: r.delegationValueClaims.observationId,
-		}),
+		attestations: r.many.competencyObservationAttestations(),
+		valueClaims: r.many.delegationValueClaims(),
 	},
 
 	competencyObservationAttestations: {
@@ -75,8 +75,14 @@ export const earnedDelegationRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		observation: r.one.competencyObservations({
-			from: r.competencyObservationAttestations.observationId,
-			to: r.competencyObservations.id,
+			from: [
+				r.competencyObservationAttestations.organizationId,
+				r.competencyObservationAttestations.observationId,
+			],
+			to: [
+				r.competencyObservations.organizationId,
+				r.competencyObservations.id,
+			],
 		}),
 	},
 
@@ -86,16 +92,28 @@ export const earnedDelegationRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.delegationValueClaims.tediId,
-			to: r.tedis.id,
+			from: [
+				r.delegationValueClaims.organizationId,
+				r.delegationValueClaims.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		observation: r.one.competencyObservations({
-			from: r.delegationValueClaims.observationId,
-			to: r.competencyObservations.id,
+			from: [
+				r.delegationValueClaims.organizationId,
+				r.delegationValueClaims.observationId,
+			],
+			to: [
+				r.competencyObservations.organizationId,
+				r.competencyObservations.id,
+			],
 		}),
 		workItem: r.one.workItems({
-			from: r.delegationValueClaims.workItemId,
-			to: r.workItems.id,
+			from: [
+				r.delegationValueClaims.organizationId,
+				r.delegationValueClaims.workItemId,
+			],
+			to: [r.workItems.orgId, r.workItems.id],
 		}),
 	},
 
@@ -108,8 +126,11 @@ export const earnedDelegationRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediRoleAssignments.tediId,
-			to: r.tedis.id,
+			from: [
+				r.tediRoleAssignments.organizationId,
+				r.tediRoleAssignments.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		roleTemplate: r.one.roleTemplates({
 			from: r.tediRoleAssignments.roleTemplateId,
@@ -119,13 +140,13 @@ export const earnedDelegationRelations = (r: D1RelationsBuilder) => ({
 		// carries the enforced FK back here), backed by the promotion_decisions
 		// primary key.
 		lastDecision: r.one.promotionDecisions({
-			from: r.tediRoleAssignments.lastDecisionId,
-			to: r.promotionDecisions.id,
+			from: [
+				r.tediRoleAssignments.organizationId,
+				r.tediRoleAssignments.lastDecisionId,
+			],
+			to: [r.promotionDecisions.organizationId, r.promotionDecisions.id],
 		}),
-		entrustmentGrants: r.many.tediEntrustmentGrants({
-			from: r.tediRoleAssignments.id,
-			to: r.tediEntrustmentGrants.roleAssignmentId,
-		}),
+		entrustmentGrants: r.many.tediEntrustmentGrants(),
 	},
 
 	// One live grant per (tedi, activity): what this tedi is currently trusted
@@ -136,20 +157,29 @@ export const earnedDelegationRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.tediEntrustmentGrants.tediId,
-			to: r.tedis.id,
+			from: [
+				r.tediEntrustmentGrants.organizationId,
+				r.tediEntrustmentGrants.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		roleAssignment: r.one.tediRoleAssignments({
-			from: r.tediEntrustmentGrants.roleAssignmentId,
-			to: r.tediRoleAssignments.id,
+			from: [
+				r.tediEntrustmentGrants.organizationId,
+				r.tediEntrustmentGrants.roleAssignmentId,
+			],
+			to: [r.tediRoleAssignments.organizationId, r.tediRoleAssignments.id],
 		}),
 		activity: r.one.entrustableActivities({
 			from: r.tediEntrustmentGrants.activityId,
 			to: r.entrustableActivities.id,
 		}),
 		lastDecision: r.one.promotionDecisions({
-			from: r.tediEntrustmentGrants.lastDecisionId,
-			to: r.promotionDecisions.id,
+			from: [
+				r.tediEntrustmentGrants.organizationId,
+				r.tediEntrustmentGrants.lastDecisionId,
+			],
+			to: [r.promotionDecisions.organizationId, r.promotionDecisions.id],
 		}),
 	},
 
@@ -160,8 +190,11 @@ export const earnedDelegationRelations = (r: D1RelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		tedi: r.one.tedis({
-			from: r.earnedDelegationEvidenceRevisions.tediId,
-			to: r.tedis.id,
+			from: [
+				r.earnedDelegationEvidenceRevisions.organizationId,
+				r.earnedDelegationEvidenceRevisions.tediId,
+			],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 	},
 
