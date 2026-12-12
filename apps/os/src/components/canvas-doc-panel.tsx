@@ -78,6 +78,7 @@ import { type CanvasDocSelection, canvasDocKey } from "@/lib/canvas-search";
 import { canonicalJsonText } from "@/lib/diff/canonical-json";
 import { sameDraftText } from "@/collab/ot/draft-equivalence";
 import { sentenceCase } from "@/lib/format";
+import { errorMessage } from "@/lib/orpc-error";
 import { gadgetWidgetTargetFromManifest } from "@/lib/gadget-widget-target";
 import {
 	appRuntimeCodeQueryOptions,
@@ -533,7 +534,10 @@ export function CanvasDocPanel({
 		gadgetCommit.isError && isConflictError(gadgetCommit.error);
 	const failureMessage =
 		gadgetCommit.isError && !isConflictError(gadgetCommit.error)
-			? (gadgetCommit.error as Error).message
+			? errorMessage(
+					gadgetCommit.error,
+					"Could not save your changes. Try again.",
+				)
 			: null;
 	const draftParsed = parseDraft(docText);
 	const savedParsed = canonicalDoc ? parseDraft(canonicalDoc.text) : null;
@@ -866,8 +870,7 @@ export function CanvasDocPanel({
 					}}
 					retrying={detail.isFetching}
 					help={
-						(detail.error as Error).message ===
-						"Output source access is unavailable"
+						errorMessage(detail.error) === "Output source access is unavailable"
 							? "This document uses restricted sources. Workspace access does not grant access to those sources. Ask the document owner for a version they can share with you."
 							: undefined
 					}

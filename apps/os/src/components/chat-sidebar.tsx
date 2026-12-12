@@ -61,6 +61,7 @@ import {
 	conversationToMarkdown,
 	downloadMarkdownFile,
 } from "@/lib/conversation-markdown";
+import { errorMessage } from "@/lib/orpc-error";
 import { pollingBackoff } from "@/lib/polling-backoff";
 import {
 	parseTediChatConversationId,
@@ -895,22 +896,29 @@ export function ChatSidebar({
 					{pin.isError && (
 						<div role="alert">
 							<Text role="label" tone="error">
-								Could not update the pin: {(pin.error as Error).message}
+								{errorMessage(pin.error, "Could not update the pin.")}
 							</Text>
 						</div>
 					)}
 					{rename.isError && (
 						<div role="alert">
 							<Text role="label" tone="error">
-								Could not rename: {(rename.error as Error).message}
+								{errorMessage(
+									rename.error,
+									"Could not rename the conversation.",
+								)}
 							</Text>
 						</div>
 					)}
 					{archive.isError && (
 						<div role="alert">
 							<Text role="label" tone="error">
-								Could not {archive.variables?.archived ? "archive" : "restore"}:{" "}
-								{(archive.error as Error).message}
+								{errorMessage(
+									archive.error,
+									archive.variables?.archived
+										? "Could not archive the conversation."
+										: "Could not restore the conversation.",
+								)}
 							</Text>
 						</div>
 					)}
@@ -959,7 +967,10 @@ export function ChatSidebar({
 						{remove.isError && (
 							<div role="alert">
 								<Text role="label" tone="error">
-									Could not delete: {(remove.error as Error).message}
+									{errorMessage(
+										remove.error,
+										"Could not delete the conversation.",
+									)}
 								</Text>
 							</div>
 						)}

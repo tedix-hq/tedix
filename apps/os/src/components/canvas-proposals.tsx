@@ -38,6 +38,7 @@ import {
 	collapseDiff,
 } from "@/lib/diff/diff-model";
 import { lineSegments } from "@/lib/diff/diff-segments";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	canvasGadgetDetailQueryOptions,
 	collaborationProposalsQueryOptions,
@@ -557,7 +558,7 @@ export function CanvasProposals({
 				<Alert variant="destructive">
 					<AlertTitle>Could not complete your decision</AlertTitle>
 					<AlertDescription>
-						{((decide.error ?? merge.error) as Error).message}
+						{errorMessage(decide.error ?? merge.error, "Try again.")}
 					</AlertDescription>
 				</Alert>
 			)}
