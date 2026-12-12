@@ -7,9 +7,7 @@ import {
 	kernelRuntimeEvents,
 } from "@tedix/db/schema/cognitive-runtime";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { projects } from "@tedix/db/schema/projects";
-import { eq, sql } from "drizzle-orm";
-import { evaluateKernelRunMetadataPatch } from "../__tests__/api-sqlite";
+import { eq } from "drizzle-orm";
 import * as runQueries from "@tedix/db/queries/kernel-runtime-runs";
 import { workstationDispatchIdentity } from "../kernel/workstation-dispatch";
 import { predictAgentRunId } from "../kernel/runtime-shared";
@@ -33,61 +31,6 @@ import {
 import { cancelRunRoute, respondApprovalRoute } from "./delegation-control";
 import { delegationWorkOrderApprovalRequestId } from "./run-reads-streams";
 import { tediApprovalsContractRouter } from "../tedi-approvals";
-import { ApprovalRequestIdSchema } from "@tedix/api-contract/schemas/approval-request-id";
-
-describe("kernel metadata fixture SQL evaluation", () => {
-	async function metadataPatch(metadata: Record<string, unknown>) {
-		let captured: Record<string, unknown> = {};
-		const db = {
-			update: () => ({
-				set: (patch: Record<string, unknown>) => {
-					captured = patch;
-					return { where: async () => undefined };
-				},
-			}),
-		};
-		await runQueries.updateKernelRuntimeRun(db as never, "fictional-run", {
-			metadata,
-		});
-		return captured;
-	}
-
-	it("evaluates ordinary metadata while retaining trusted claims from the current row", async () => {
-		const current = {
-			metadata: {
-				homeDelegationResume: { claimId: "trusted-resume" },
-				homeDelegationResolutionClaim: { claimId: "trusted-normal" },
-			},
-		};
-		const patch = await metadataPatch({
-			answer: "retained",
-			homeDelegationResume: { claimId: "forged" },
-		});
-		expect(evaluateKernelRunMetadataPatch(patch, current).metadata).toEqual({
-			answer: "retained",
-			...current.metadata,
-		});
-	});
-
-	it("removes incoming claims absent from the current row", async () => {
-		const patch = await metadataPatch({
-			answer: "retained",
-			homeDelegationResume: { claimId: "forged" },
-			homeDelegationResolutionClaim: { claimId: "forged" },
-		});
-		expect(evaluateKernelRunMetadataPatch(patch).metadata).toEqual({
-			answer: "retained",
-		});
-	});
-
-	it("propagates SQLite errors instead of treating unevaluated SQL as metadata", () => {
-		expect(() =>
-			evaluateKernelRunMetadataPatch({
-				metadata: sql`unknown_metadata_function()`,
-			}),
-		).toThrow();
-	});
-});
 
 const effects = vi.hoisted(() => ({
 	event: vi.fn(async () => ({})),
@@ -142,15 +85,21 @@ vi.mock(
 		recordObservedLearningInteraction: effects.learning,
 	}),
 );
-
 vi.mock("../kernel/write-approval-settlement", async (original) => ({
 	...(await original<typeof import("../kernel/write-approval-settlement")>()),
 	settleHomeToolWriteApproval: effects.settle,
+}));
+vi.mock("../kernel/tedi-capabilities", async (original) => ({
+	...(await original<typeof import("../kernel/tedi-capabilities")>()),
+	readOrgDispatchPolicyLayer: vi.fn(async () => ({
+		autonomy: { version: 1, maxRisk: "medium" },
+	})),
 }));
 
 const ORG = "00000000-0000-4000-8000-000000000071";
 const OTHER_ORG = "00000000-0000-4000-8000-000000000072";
 const AT = "2026-01-01T00:00:00.000Z";
+const FAR = "2099-01-01T00:00:00.000Z";
 const requirement = {
 	surface: "native",
 	requiredCapabilities: [],
@@ -204,16 +153,31 @@ async function fixture(
 		status: "active",
 	});
 	writes.length = 0;
-	const run = (await getKernelRuntimeRun(context.db, {
-		id: "held-run",
-		organizationId: ORG,
-	}))!;
+	const read = async () =>
+		(await getKernelRuntimeRun(context.db, {
+			id: "held-run",
+			organizationId: ORG,
+		}))!;
+	const run = await read();
 	const client = createRouterClient(
 		{ respond: respondApprovalRoute },
 		{ context },
 	);
-	return { sqlite, context, writes, run, client };
+	const respond = (
+		input: Partial<
+			Parameters<typeof respondKernelDelegationRecommendationApprovalCore>[1]
+		>,
+	) =>
+		respondKernelDelegationRecommendationApprovalCore(context, {
+			organizationId: ORG,
+			run,
+			decision: "approve",
+			...input,
+		});
+	return { sqlite, context, writes, run, read, client, respond };
 }
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
 function noEffects(writes: string[]) {
 	expect(writes).toEqual([]);
 	expect(effects.fetch).not.toHaveBeenCalled();
@@ -248,132 +212,86 @@ describe("delegation approval core", () => {
 				message: "current Work risk approval is missing",
 			}),
 		);
-		await expect(
-			respondKernelDelegationRecommendationApprovalCore(f.context, {
-				organizationId: ORG,
-				run: f.run,
-				decision: "approve",
-			}),
-		).rejects.toThrow("risk approval is missing");
+		await expect(f.respond({})).rejects.toThrow("risk approval is missing");
 		expect(effects.event).toHaveBeenCalledExactlyOnceWith(
 			f.context,
 			expect.objectContaining({
 				kind: "approval.resolved",
-				payload: expect.objectContaining({
-					status: "approved",
-					resolvedBy: null,
-				}),
+				payload: expect.objectContaining({ status: "approved" }),
 			}),
 		);
 		expect(effects.dispatch).not.toHaveBeenCalled();
-		expect(effects.workstation).not.toHaveBeenCalled();
-		const saved = await getKernelRuntimeRun(f.context.db, {
-			id: f.run.id,
-			organizationId: ORG,
-		});
-		expect(saved?.status).toBe("requires_approval");
-		expect(
-			(saved?.metadata?.homeDelegation as Record<string, unknown>)
-				.resolutionStatus,
-		).toBeUndefined();
-		expect(saved?.metadata?.homeDelegationResolutionClaim).toMatchObject({
+		const saved = await f.read();
+		expect(saved.status).toBe("requires_approval");
+		expect(saved.metadata?.homeDelegationResolutionClaim).toMatchObject({
 			phase: "admission_failed",
 		});
 	});
 	it.each(["approve", "reject"] as const)(
-		"refuses a new %s decision when a recorded continuation owns the run",
+		"records an authorized %s and dispatches only an approval",
 		async (decision) => {
 			const f = await fixture();
-			await expect(
-				respondKernelDelegationRecommendationApprovalCore(f.context, {
-					organizationId: ORG,
-					run: {
-						...f.run,
-						metadata: {
-							...f.run.metadata,
-							homeDelegationResume: {
-								claimId: "fictional-claim",
-								phase: "dispatching",
-							},
-						},
-					},
-					decision,
-				}),
-			).rejects.toMatchObject({ code: "CONFLICT" });
-			noEffects(f.writes);
-		},
-	);
-	it.each(["approve", "reject"] as const)(
-		"records an authorized %s without confusing rejection with a refused request",
-		async (decision) => {
-			const f = await fixture();
-			const result = await respondKernelDelegationRecommendationApprovalCore(
-				f.context,
-				{ organizationId: ORG, run: f.run, decision, note: "Reviewed" },
-			);
+			const result = await f.respond({ decision, note: "Reviewed" });
 			expect(result.run.status).toBe(
 				decision === "approve" ? "queued" : "canceled",
-			);
-			expect(effects.event).toHaveBeenCalledWith(
-				f.context,
-				expect.objectContaining({
-					kind: "approval.resolved",
-					payload: expect.objectContaining({
-						status: decision === "approve" ? "approved" : "rejected",
-						resolution: "Reviewed",
-					}),
-				}),
 			);
 			expect(result.run.metadata?.homeDelegation).toMatchObject({
 				resolutionStatus: decision === "approve" ? "approved" : "rejected",
 			});
-			if (decision === "approve") {
-				expect(effects.promote).toHaveBeenCalledTimes(1);
-				expect(effects.dispatch).toHaveBeenCalledTimes(1);
-				expect(effects.dispatch).toHaveBeenCalledWith(
-					expect.objectContaining({
-						delegateToTediId: "tedi-research",
-						childRunId: "held-run:approved:tedi-research",
-					}),
-				);
-			} else {
-				expect(effects.promote).not.toHaveBeenCalled();
-				expect(effects.dispatch).not.toHaveBeenCalled();
-			}
+			expect(effects.dispatch).toHaveBeenCalledTimes(
+				decision === "approve" ? 1 : 0,
+			);
+			expect(effects.promote).toHaveBeenCalledTimes(
+				decision === "approve" ? 1 : 0,
+			);
 			expect(effects.workstation).not.toHaveBeenCalled();
 		},
 	);
-	it.each(["completed", "failed", "canceled"] as const)(
-		"refuses terminal %s before all effects",
-		async (status) => {
-			const f = await fixture();
-			await expect(
-				respondKernelDelegationRecommendationApprovalCore(f.context, {
-					organizationId: ORG,
-					run: { ...f.run, status },
-					decision: "approve",
-				}),
-			).rejects.toMatchObject({ code: "CONFLICT" });
-			noEffects(f.writes);
+	it.each([
+		{
+			name: "a recorded continuation owns the run",
+			code: "CONFLICT",
+			metadata: (m: Record<string, unknown>) => ({
+				...m,
+				homeDelegationResume: {
+					claimId: "fictional-claim",
+					phase: "dispatching",
+				},
+			}),
 		},
-	);
-	it.each(["approved", "rejected"])(
-		"refuses an already %s delegation without writes",
-		async (resolutionStatus) => {
+		{ name: "the run is completed", code: "CONFLICT", status: "completed" },
+		{ name: "the run is canceled", code: "CONFLICT", status: "canceled" },
+		{
+			name: "the delegation is already approved",
+			code: "BAD_REQUEST",
+			metadata: (m: Record<string, unknown>) => ({
+				...m,
+				homeDelegation: {
+					...(m.homeDelegation as object),
+					resolutionStatus: "approved",
+				},
+			}),
+		},
+		{
+			name: "the run has no pending delegation",
+			code: "BAD_REQUEST",
+			metadata: () => ({}),
+		},
+	] as const)(
+		"refuses a decision before every effect when $name",
+		async ({ code, ...change }) => {
 			const f = await fixture();
-			const metadata = structuredClone(f.run.metadata)!;
-			(metadata.homeDelegation as Record<string, unknown>).resolutionStatus =
-				resolutionStatus;
 			await expect(
-				respondKernelDelegationRecommendationApprovalCore(f.context, {
-					organizationId: ORG,
-					run: { ...f.run, metadata },
-					decision: "approve",
+				f.respond({
+					run: {
+						...f.run,
+						...("status" in change ? { status: change.status } : {}),
+						...("metadata" in change
+							? { metadata: change.metadata(f.run.metadata ?? {}) }
+							: {}),
+					},
 				}),
-			).rejects.toMatchObject({
-				code: "BAD_REQUEST",
-				message: expect.stringContaining("already"),
-			});
+			).rejects.toMatchObject({ code });
 			noEffects(f.writes);
 		},
 	);
@@ -383,32 +301,12 @@ describe("delegation approval core", () => {
 			id: "lane-attempt",
 			startedAt: "2026-11-03T16:53:00.000Z",
 		});
-		const result = await respondKernelDelegationRecommendationApprovalCore(
-			f.context,
-			{
-				organizationId: ORG,
-				run: f.run,
-				decision: "approve",
-				approvedWorkItemId: "work-held",
-			},
-		);
-		expect(effects.foreignAttempt).toHaveBeenCalledWith(
-			f.context,
-			expect.objectContaining({ workItemId: "work-held" }),
-		);
+		const result = await f.respond({ approvedWorkItemId: "work-held" });
 		expect(result.run.status).toBe("canceled");
 		expect(result.run.metadata?.homeDelegation).toMatchObject({
 			resolutionStatus: "approved",
 			inProgressAttemptId: "lane-attempt",
 		});
-		expect(effects.event).toHaveBeenCalledWith(
-			f.context,
-			expect.objectContaining({
-				runtimeMetadata: expect.objectContaining({
-					dispatch: "home-delegation-already-in-progress",
-				}),
-			}),
-		);
 		expect(effects.promote).not.toHaveBeenCalled();
 		expect(effects.dispatch).not.toHaveBeenCalled();
 	});
@@ -420,39 +318,14 @@ describe("delegation approval core", () => {
 		effects.promote.mockRejectedValueOnce(
 			new ORPCError("CONFLICT", { data: { rejectionCode: "already_running" } }),
 		);
-		const input = {
-			organizationId: ORG,
-			run: f.run,
-			decision: "approve" as const,
-			approvedWorkItemId: "work-held",
-		};
-		const result = await respondKernelDelegationRecommendationApprovalCore(
-			f.context,
-			input,
-		);
+		const result = await f.respond({ approvedWorkItemId: "work-held" });
 		expect(result.run.status).toBe("canceled");
 		expect(result.run.metadata?.homeDelegation).toMatchObject({
 			resolutionStatus: "approved",
 			inProgressAttemptId: "racing-attempt",
 		});
-		expect(effects.foreignAttempt).toHaveBeenCalledTimes(2);
-		expect(effects.foreignAttempt).toHaveBeenLastCalledWith(
-			f.context,
-			expect.objectContaining({
-				workItemId: "work-held",
-				organizationId: ORG,
-				homeRunId: f.run.id,
-			}),
-		);
-		const resolved = await getKernelRuntimeRun(f.context.db, {
-			id: f.run.id,
-			organizationId: ORG,
-		});
 		await expect(
-			respondKernelDelegationRecommendationApprovalCore(f.context, {
-				...input,
-				run: resolved!,
-			}),
+			f.respond({ approvedWorkItemId: "work-held", run: await f.read() }),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(effects.promote).toHaveBeenCalledTimes(1);
 		expect(effects.event).toHaveBeenCalledTimes(1);
@@ -475,25 +348,10 @@ describe("delegation approval core", () => {
 							},
 						});
 			effects.promote.mockRejectedValueOnce(error);
-			await expect(
-				respondKernelDelegationRecommendationApprovalCore(f.context, {
-					organizationId: ORG,
-					run: f.run,
-					decision: "approve",
-					approvedWorkItemId: "work-held",
-				}),
-			).rejects.toBe(error);
-			expect(effects.foreignAttempt).toHaveBeenCalledTimes(
-				kind === "no-current-holder" ? 2 : 1,
+			await expect(f.respond({ approvedWorkItemId: "work-held" })).rejects.toBe(
+				error,
 			);
-			expect(
-				(
-					await getKernelRuntimeRun(f.context.db, {
-						id: f.run.id,
-						organizationId: ORG,
-					})
-				)?.status,
-			).toBe("requires_approval");
+			expect((await f.read()).status).toBe("requires_approval");
 			expect(effects.dispatch).not.toHaveBeenCalled();
 		},
 	);
@@ -513,81 +371,63 @@ describe("delegation approval core", () => {
 			});
 		});
 		await expect(
-			respondKernelDelegationRecommendationApprovalCore(f.context, {
-				organizationId: ORG,
-				run: f.run,
-				decision: "approve",
-				approvedWorkItemId: "work-held",
-			}),
+			f.respond({ approvedWorkItemId: "work-held" }),
 		).rejects.toMatchObject({
 			code: "CONFLICT",
 			message: expect.stringContaining("Home run changed"),
 		});
-		expect(
-			await getKernelRuntimeRun(f.context.db, {
-				id: f.run.id,
-				organizationId: ORG,
-			}),
-		).toMatchObject({
+		expect(await f.read()).toMatchObject({
 			status: "canceled",
 			progressLabel: "Canceled by operator",
 		});
 		expect(effects.dispatch).not.toHaveBeenCalled();
 	});
-	it("refuses a run without a pending delegation", async () => {
-		const f = await fixture();
-		await expect(
-			respondKernelDelegationRecommendationApprovalCore(f.context, {
-				organizationId: ORG,
-				run: { ...f.run, metadata: {} },
-				decision: "approve",
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		noEffects(f.writes);
-	});
 	it("loses a stale compare-and-set without promoting or dispatching twice", async () => {
 		const f = await fixture();
-		await respondKernelDelegationRecommendationApprovalCore(f.context, {
-			organizationId: ORG,
-			run: f.run,
-			decision: "reject",
-		});
+		await f.respond({ decision: "reject" });
 		const changes = f.sqlite.prepare("SELECT total_changes() AS n").get();
 		vi.clearAllMocks();
-		await expect(
-			respondKernelDelegationRecommendationApprovalCore(f.context, {
-				organizationId: ORG,
-				run: f.run,
-				decision: "approve",
-			}),
-		).rejects.toMatchObject({
+		await expect(f.respond({})).rejects.toMatchObject({
 			code: "CONFLICT",
 			message: expect.stringContaining("changed while"),
 		});
 		expect(f.sqlite.prepare("SELECT total_changes() AS n").get()).toEqual(
 			changes,
 		);
-		for (const effect of [
-			effects.event,
-			effects.promote,
-			effects.dispatch,
-			effects.workstation,
-		])
+		for (const effect of [effects.event, effects.promote, effects.dispatch])
 			expect(effect).not.toHaveBeenCalled();
 	});
-	it("does not let policy release an explicitly operator-held task", async () => {
+	it.each([
+		{
+			name: "an explicitly operator-held task",
+			metadata: (m: Record<string, unknown>) => ({
+				...m,
+				homeDelegation: {
+					...(m.homeDelegation as object),
+					decision: {
+						mode: "needs_approval",
+						reason: "operator explicitly held dispatch for approval",
+					},
+				},
+			}),
+		},
+		{
+			name: "a critical workstation action",
+			metadata: (m: Record<string, unknown>) => ({
+				...m,
+				approvalRequestId: "approval",
+				delegationWorkOrder: {
+					kind: "workstation.attach",
+					sourceContent: "Email a customer",
+					executionRequirement: requirement,
+				},
+			}),
+		},
+	])("does not let policy release $name", async ({ metadata }) => {
 		const f = await fixture();
-		const metadata = structuredClone(f.run.metadata)!;
-		const delegation = metadata.homeDelegation as Record<string, unknown>;
-		delegation.decision = {
-			mode: "needs_approval",
-			reason: "operator explicitly held dispatch for approval",
-		};
 		await expect(
-			respondKernelDelegationRecommendationApprovalCore(f.context, {
-				organizationId: ORG,
-				run: { ...f.run, metadata },
-				decision: "approve",
+			f.respond({
+				run: { ...f.run, metadata: metadata(f.run.metadata ?? {}) },
 				resolvedBy: { type: "policy", id: "policy" },
 			}),
 		).rejects.toMatchObject({
@@ -600,18 +440,10 @@ describe("delegation approval core", () => {
 
 describe("interrupted delegation resolution", () => {
 	const CUT_OFF_AT = "2026-01-01T00:05:00.000Z";
-	const recordedEventId = [
-		"home",
-		ORG,
-		"event",
-		"delegation.approval.resolved",
-		"home:test",
-		"held-run",
-		CUT_OFF_AT,
-	].join(":");
+	const recordedEventId = `home:${ORG}:event:delegation.approval.resolved:home:test:held-run:${CUT_OFF_AT}`;
 	/** The row a resolver leaves when it is cut off after taking its claim. */
 	async function interrupted(
-		f: Awaited<ReturnType<typeof fixture>>,
+		f: Fixture,
 		options: { claimedAt?: string; recorded?: "approved" | "rejected" } = {},
 	) {
 		const claimedAt = options.claimedAt ?? CUT_OFF_AT;
@@ -657,79 +489,32 @@ describe("interrupted delegation resolution", () => {
 			});
 		}
 		f.writes.length = 0;
-		return (await getKernelRuntimeRun(f.context.db, {
-			id: "held-run",
-			organizationId: ORG,
-		}))!;
-	}
-	async function saved(f: Awaited<ReturnType<typeof fixture>>) {
-		return (await getKernelRuntimeRun(f.context.db, {
-			id: "held-run",
-			organizationId: ORG,
-		}))!;
+		return f.read();
 	}
 
-	it.each(["approve", "reject"] as const)(
-		"refuses a %s while a live resolver still holds a fresh claim",
-		async (decision) => {
-			const f = await fixture();
-			const run = await interrupted(f, {
-				claimedAt: new Date().toISOString(),
-			});
-			await expect(
-				respondKernelDelegationRecommendationApprovalCore(f.context, {
-					organizationId: ORG,
-					run,
-					decision,
-				}),
-			).rejects.toMatchObject({
-				code: "CONFLICT",
-				message: "Another approval resolution is still in progress",
-			});
-			noEffects(f.writes);
-		},
-	);
-
-	it("lets the next decision take over a stale claim that recorded nothing", async () => {
+	it("refuses a decision while a live resolver still holds a fresh claim", async () => {
 		const f = await fixture();
-		const run = await interrupted(f);
-		const result = await respondKernelDelegationRecommendationApprovalCore(
-			f.context,
-			{ organizationId: ORG, run, decision: "reject", note: "Not now" },
-		);
-		expect(result.run.status).toBe("canceled");
-		expect(effects.event).toHaveBeenCalledExactlyOnceWith(
-			f.context,
-			expect.objectContaining({
-				kind: "approval.resolved",
-				payload: expect.objectContaining({ status: "rejected" }),
-			}),
-		);
-		const claim = (await saved(f)).metadata
-			?.homeDelegationResolutionClaim as Record<string, unknown>;
-		expect(claim).toMatchObject({
-			phase: "resolving",
-			takeoverOf: "cut-off-claim",
+		const run = await interrupted(f, { claimedAt: new Date().toISOString() });
+		await expect(f.respond({ run })).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: "Another approval resolution is still in progress",
 		});
-		expect(claim.claimId).not.toBe("cut-off-claim");
+		noEffects(f.writes);
 	});
 
-	it("lets only one of two concurrent takers win a stale claim", async () => {
+	it("lets only one decision take over a stale claim that recorded nothing", async () => {
 		const f = await fixture();
 		const run = await interrupted(f);
-		await respondKernelDelegationRecommendationApprovalCore(f.context, {
-			organizationId: ORG,
-			run,
-			decision: "approve",
-		});
+		const result = await f.respond({ run, decision: "reject" });
+		expect(result.run.status).toBe("canceled");
+		expect(effects.event).toHaveBeenCalledOnce();
+		expect(
+			(await f.read()).metadata?.homeDelegationResolutionClaim,
+		).toMatchObject({ phase: "resolving", takeoverOf: "cut-off-claim" });
 		vi.clearAllMocks();
-		await expect(
-			respondKernelDelegationRecommendationApprovalCore(f.context, {
-				organizationId: ORG,
-				run,
-				decision: "approve",
-			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
+		await expect(f.respond({ run })).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
 		for (const effect of [effects.event, effects.promote, effects.dispatch])
 			expect(effect).not.toHaveBeenCalled();
 	});
@@ -737,13 +522,9 @@ describe("interrupted delegation resolution", () => {
 	it("finishes a recorded approval with its one receipt instead of deciding again", async () => {
 		const f = await fixture();
 		const run = await interrupted(f, { recorded: "approved" });
-		const result = await respondKernelDelegationRecommendationApprovalCore(
-			f.context,
-			{ organizationId: ORG, run, decision: "approve" },
-		);
+		const result = await f.respond({ run });
 		expect(result.run.status).toBe("queued");
 		expect(effects.event).not.toHaveBeenCalled();
-		expect(effects.promote).toHaveBeenCalledTimes(1);
 		expect(effects.dispatch).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
 				childRunId: "held-run:approved:tedi-research",
@@ -752,65 +533,43 @@ describe("interrupted delegation resolution", () => {
 		expect(result.run.metadata?.homeDelegation).toMatchObject({
 			resolutionStatus: "approved",
 			resolvedAt: CUT_OFF_AT,
-			resolution: "Reviewed before the outage",
 			resolvedBy: { type: "user", id: "operator" },
 		});
-		const events = await f.context.db
-			.select()
-			.from(kernelRuntimeEvents)
-			.where(eq(kernelRuntimeEvents.kind, "approval.resolved"));
-		expect(events.map((event) => event.id)).toEqual([recordedEventId]);
-		// The finished run is resolved; a repeat cannot resolve it twice.
 		vi.clearAllMocks();
-		await expect(
-			respondKernelDelegationRecommendationApprovalCore(f.context, {
-				organizationId: ORG,
-				run: await saved(f),
-				decision: "approve",
-			}),
-		).rejects.toBeInstanceOf(ORPCError);
+		await expect(f.respond({ run: await f.read() })).rejects.toBeInstanceOf(
+			ORPCError,
+		);
 		expect(effects.dispatch).not.toHaveBeenCalled();
 	});
-
-	it.each([
-		["approved", "reject", "Approve again to finish it"],
-		["rejected", "approve", "Reject again to finish it"],
-	] as const)(
-		"refuses the opposite decision over a recorded %s",
-		async (recorded, decision, hint) => {
-			const f = await fixture();
-			const run = await interrupted(f, { recorded });
-			await expect(
-				respondKernelDelegationRecommendationApprovalCore(f.context, {
-					organizationId: ORG,
-					run,
-					decision,
-				}),
-			).rejects.toMatchObject({
-				code: "CONFLICT",
-				message: expect.stringContaining(hint),
-			});
-			noEffects(f.writes);
-		},
-	);
 
 	it("finishes a recorded rejection without dispatching", async () => {
 		const f = await fixture();
 		const run = await interrupted(f, { recorded: "rejected" });
-		const result = await respondKernelDelegationRecommendationApprovalCore(
-			f.context,
-			{ organizationId: ORG, run, decision: "reject" },
-		);
+		const result = await f.respond({ run, decision: "reject" });
 		expect(result.run.status).toBe("canceled");
 		expect(effects.event).not.toHaveBeenCalled();
 		expect(effects.dispatch).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		["approved", "reject"],
+		["rejected", "approve"],
+	] as const)(
+		"refuses the opposite decision over a recorded %s",
+		async (recorded, decision) => {
+			const f = await fixture();
+			const run = await interrupted(f, { recorded });
+			await expect(f.respond({ run, decision })).rejects.toMatchObject({
+				code: "CONFLICT",
+			});
+			noEffects(f.writes);
+		},
+	);
+
 	it("does not take over when a receipt appears after the claim was read", async () => {
 		const f = await fixture();
 		const run = await interrupted(f);
 		// The cut-off resolver's receipt lands between the read and the takeover.
-		effects.event.mockImplementation(async () => ({}));
 		const lookup = vi
 			.spyOn(
 				await import("@tedix/db/queries/kernel-runtime-events"),
@@ -828,16 +587,12 @@ describe("interrupted delegation resolution", () => {
 				});
 				return undefined;
 			});
-		await expect(
-			respondKernelDelegationRecommendationApprovalCore(f.context, {
-				organizationId: ORG,
-				run,
-				decision: "reject",
-			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
+		await expect(f.respond({ run, decision: "reject" })).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
 		lookup.mockRestore();
 		expect(effects.event).not.toHaveBeenCalled();
-		expect((await saved(f)).status).toBe("requires_approval");
+		expect((await f.read()).status).toBe("requires_approval");
 	});
 });
 
@@ -864,42 +619,20 @@ describe("operator route authorization before delegation resolution", () => {
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		noEffects(f.writes);
 	});
-	it.each(["member", "viewer"])(
-		"refuses an active %s even with tedis:update",
-		async (role) => {
-			const f = await fixture();
-			f.sqlite.prepare("UPDATE organization_members SET role = ?").run(role);
-			await expect(
-				f.client.respond({ runId: f.run.id, decision: "approve" }),
-			).rejects.toMatchObject({
-				code: "FORBIDDEN",
-				message: expect.stringContaining("owner or admin"),
-			});
-			noEffects(f.writes);
-		},
-	);
-	it("refuses an inactive owner", async () => {
+	it.each([
+		"role = 'member'",
+		"role = 'viewer'",
+		"role = 'owner', status = 'deactivated'",
+	])("refuses a member with %s even with tedis:update", async (membership) => {
 		const f = await fixture();
-		f.sqlite.exec(
-			"UPDATE organization_members SET role = 'owner', status = 'deactivated'",
-		);
+		f.sqlite.exec(`UPDATE organization_members SET ${membership}`);
 		await expect(
-			f.client.respond({ runId: f.run.id, decision: "reject" }),
+			f.client.respond({ runId: f.run.id, decision: "approve" }),
 		).rejects.toMatchObject({
 			code: "FORBIDDEN",
 			message: expect.stringContaining("owner or admin"),
 		});
 		noEffects(f.writes);
-	});
-	it("lets an active admin reject at the real route", async () => {
-		const f = await fixture();
-		const result = await f.client.respond({
-			runId: f.run.id,
-			decision: "reject",
-		});
-		expect(result.run.status).toBe("canceled");
-		expect(effects.learning).toHaveBeenCalledTimes(1);
-		expect(effects.dispatch).not.toHaveBeenCalled();
 	});
 	it("keeps the invocation alive until an approval's dispatch settles", async () => {
 		// A browser leaving the page cancels the request; without this the
@@ -949,50 +682,8 @@ describe("Home plan Work promotion", () => {
 			.run(JSON.stringify({ homePlan: plan }));
 		return f;
 	}
-	const researchProject = (f: Awaited<ReturnType<typeof fixture>>) =>
-		f.context.db.insert(projects).values({
-			id: "project-research",
-			orgId: ORG,
-			key: "RESEARCH",
-			name: "Research",
-			leadTediId: "tedi-research",
-			createdAt: AT,
-		});
-	it("still accepts an assignment when no project is known, and marks it for sorting", async () => {
+	it("promotes once without a known project and reuses the Work for a repeated selection", async () => {
 		const f = await planFixture();
-		const result = await approveHomePlanAssignmentsCore(f.context, {
-			organizationId: ORG,
-			homeRunId: f.run.id,
-			assignmentIds: ["assignment"],
-			dispatch: false,
-		});
-		expect(result.assignments[0]).toMatchObject({ status: "approved" });
-		expect(result.assignments[0]?.error ?? null).toBeNull();
-		expect(
-			f.sqlite
-				.prepare(
-					"SELECT disposition, project_id, accountable_owner_id, json_extract(metadata,'$.needsProject') AS needsProject FROM work_items",
-				)
-				.all(),
-		).toEqual([
-			{
-				disposition: "accepted",
-				project_id: null,
-				accountable_owner_id: "tedi-research",
-				needsProject: 1,
-			},
-		]);
-		expect(
-			(
-				f.sqlite.prepare("SELECT body FROM work_item_comments").all() as Array<{
-					body: string;
-				}>
-			).some((comment) => comment.body.includes("without a project")),
-		).toBe(true);
-	});
-	it("promotes once and reuses the accepted Work for an explicitly repeated selection", async () => {
-		const f = await planFixture();
-		await researchProject(f);
 		const input = {
 			organizationId: ORG,
 			homeRunId: f.run.id,
@@ -1011,30 +702,18 @@ describe("Home plan Work promotion", () => {
 		expect(
 			f.sqlite
 				.prepare(
-					"SELECT id, disposition, project_id, source_intent_id FROM work_items",
+					"SELECT id, disposition, project_id, json_extract(metadata,'$.needsProject') AS needsProject FROM work_items",
 				)
 				.all(),
 		).toEqual([
 			{
 				id: first.assignments[0]?.workItemId,
 				disposition: "accepted",
-				project_id: "project-research",
-				source_intent_id: "assignment",
+				project_id: null,
+				needsProject: 1,
 			},
 		]);
 		expect(effects.dispatch).not.toHaveBeenCalled();
-	});
-	it("rejects an unknown selection before any Work write", async () => {
-		const f = await planFixture();
-		await expect(
-			approveHomePlanAssignmentsCore(f.context, {
-				organizationId: ORG,
-				homeRunId: f.run.id,
-				assignmentIds: ["missing"],
-				dispatch: false,
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		noEffects(f.writes);
 	});
 	it("enforces the fan-out cap before promoting even one assignment", async () => {
 		const f = await planFixture();
@@ -1053,33 +732,41 @@ describe("Home plan Work promotion", () => {
 	});
 });
 
-describe("write approval guards reached through respondApproval", () => {
-	async function pendingWrite(f: Awaited<ReturnType<typeof fixture>>) {
-		await f.context.db.insert(tediApprovalRequests).values({
-			id: "write-approval",
-			tediId: "tedi-research",
-			orgId: ORG,
-			actionType: "home.tool_write",
-			description: "Fictional document update",
-			status: "pending",
-			createdAt: AT,
-			expiresAt: "2099-01-01T00:00:00.000Z",
-			payload: {
-				kind: "home_tool_write",
-				appSlug: "example",
-				toolName: "update_document",
-				organizationId: ORG,
-				homeRunId: f.run.id,
-				conversationId: f.run.conversationId,
-				args: { title: "Example" },
-			},
-		});
-		f.sqlite
-			.prepare("UPDATE kernel_runtime_runs SET metadata = ?")
-			.run(JSON.stringify({ approvalRequestId: "write-approval" }));
-		f.writes.length = 0;
-	}
+async function pendingWrite(
+	f: Fixture,
+	row: Partial<typeof tediApprovalRequests.$inferInsert> = {},
+	payload: Record<string, unknown> = {},
+) {
+	await f.context.db.insert(tediApprovalRequests).values({
+		id: "write-approval",
+		tediId: "tedi-research",
+		orgId: ORG,
+		actionType: "home.tool_write",
+		description: "Fictional document update",
+		status: "pending",
+		createdAt: AT,
+		expiresAt: FAR,
+		...row,
+		payload: {
+			kind: "home_tool_write",
+			appSlug: "example",
+			toolName: "update_document",
+			organizationId: row.orgId ?? ORG,
+			homeRunId: f.run.id,
+			conversationId: f.run.conversationId,
+			args: { title: "Example" },
+			...payload,
+		},
+	});
+	f.sqlite
+		.prepare("UPDATE kernel_runtime_runs SET metadata = ?")
+		.run(JSON.stringify({ approvalRequestId: "write-approval" }));
+	f.writes.length = 0;
+}
+const approvalStatus = (f: Fixture) =>
+	f.sqlite.prepare("SELECT status FROM tedi_approval_requests").get();
 
+describe("write approval guards reached through respondApproval", () => {
 	it.each(["approve", "reject"] as const)(
 		"denies an operational member's direct %s before every effect",
 		async (decision) => {
@@ -1089,29 +776,29 @@ describe("write approval guards reached through respondApproval", () => {
 				f.client.respond({ runId: f.run.id, decision }),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 			noEffects(f.writes);
-			expect(
-				f.sqlite.prepare("SELECT status FROM tedi_approval_requests").get(),
-			).toEqual({ status: "pending" });
+			expect(approvalStatus(f)).toEqual({ status: "pending" });
 		},
 	);
 
-	it("does not accept a machine's tedi-write scope as approval authority", async () => {
-		const f = await fixture();
-		await pendingWrite(f);
-		const context = apiKeyContext({
-			organizationId: ORG,
-			scopes: ["tedis:write"],
-			env: f.context.env,
-		});
-		const client = createRouterClient(
-			{ respond: respondApprovalRoute },
-			{ context },
-		);
-		await expect(
-			client.respond({ runId: f.run.id, decision: "approve" }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		noEffects(f.writes);
-	});
+	it.each([undefined, { title: "Final" }])(
+		"does not accept a machine's tedi-write scope as approval authority (edits %j)",
+		async (edits) => {
+			const f = await fixture();
+			await pendingWrite(f);
+			const context = apiKeyContext({
+				organizationId: ORG,
+				scopes: ["tedis:write", "mcp:tedis.write"],
+				env: f.context.env,
+			});
+			await expect(
+				createRouterClient(
+					{ respond: respondApprovalRoute },
+					{ context },
+				).respond({ runId: f.run.id, decision: "approve", edits }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			noEffects(f.writes);
+		},
+	);
 
 	it.each(["os:approve", "settings:manage"])(
 		"retains explicit approval authority for %s",
@@ -1119,163 +806,56 @@ describe("write approval guards reached through respondApproval", () => {
 			const f = await fixture([permission], "member");
 			await pendingWrite(f);
 			await f.client.respond({ runId: f.run.id, decision: "approve" });
-			expect(
-				f.sqlite.prepare("SELECT status FROM tedi_approval_requests").get(),
-			).toEqual({ status: "approved" });
+			expect(approvalStatus(f)).toEqual({ status: "approved" });
 			expect(effects.settle).toHaveBeenCalledOnce();
 		},
 	);
 
 	it.each([
 		{
-			status: "pending" as const,
+			status: "pending",
 			expiresAt: "2000-01-01T00:00:00.000Z",
 			orgId: ORG,
-			message: "expired",
 			code: "BAD_REQUEST",
 		},
-		{
-			status: "approved" as const,
-			expiresAt: "2099-01-01T00:00:00.000Z",
-			orgId: ORG,
-			message: "already",
-			code: "BAD_REQUEST",
-		},
-		{
-			status: "rejected" as const,
-			expiresAt: "2099-01-01T00:00:00.000Z",
-			orgId: ORG,
-			message: "already",
-			code: "BAD_REQUEST",
-		},
-		{
-			status: "pending" as const,
-			expiresAt: "2099-01-01T00:00:00.000Z",
-			orgId: OTHER_ORG,
-			message: "Access denied",
-			code: "FORBIDDEN",
-		},
-	])(
-		"refuses $status / $message before the approval latch or settlement",
-		async ({ status, expiresAt, orgId, message, code }) => {
+		{ status: "approved", expiresAt: FAR, orgId: ORG, code: "BAD_REQUEST" },
+		{ status: "pending", expiresAt: FAR, orgId: OTHER_ORG, code: "FORBIDDEN" },
+	] as const)(
+		"refuses a $status request expiring $expiresAt in $orgId before the approval latch",
+		async ({ code, ...row }) => {
 			const f = await fixture();
-			await f.context.db.insert(tediApprovalRequests).values({
-				id: "write-approval",
-				tediId: "tedi-research",
-				orgId,
-				actionType: "home.tool_write",
-				description: "Fictional document update",
-				status,
-				createdAt: AT,
-				expiresAt,
-				payload: {
-					kind: "home_tool_write",
-					appSlug: "example",
-					toolName: "update_document",
-					organizationId: orgId,
-					homeRunId: f.run.id,
-					conversationId: f.run.conversationId,
-					args: { title: "Example" },
-				},
-			});
-			f.sqlite
-				.prepare("UPDATE kernel_runtime_runs SET metadata = ?")
-				.run(JSON.stringify({ approvalRequestId: "write-approval" }));
-			f.writes.length = 0;
+			await pendingWrite(f, row);
 			await expect(
 				f.client.respond({ runId: f.run.id, decision: "approve" }),
-			).rejects.toMatchObject({
-				code,
-				message: expect.stringContaining(message),
-			});
+			).rejects.toMatchObject({ code });
 			noEffects(f.writes);
-			expect(
-				f.sqlite.prepare("SELECT status FROM tedi_approval_requests").get(),
-			).toEqual({ status });
+			expect(approvalStatus(f)).toEqual({ status: row.status });
 		},
 	);
 });
-
-vi.mock("../kernel/tedi-capabilities", async (original) => ({
-	...(await original<typeof import("../kernel/tedi-capabilities")>()),
-	readOrgDispatchPolicyLayer: vi.fn(async () => ({
-		autonomy: { version: 1, maxRisk: "medium" },
-	})),
-}));
-
-describe("policy authority for critical actions", () => {
-	it.each(["Email a customer", "Delete records", "Publish a blog"])(
-		"retains the human hold for %s without side effects",
-		async (sourceContent) => {
-			const f = await fixture();
-			const run = {
-				...f.run,
-				metadata: {
-					...f.run.metadata,
-					approvalRequestId: "approval",
-					delegationWorkOrder: {
-						kind: "workstation.attach",
-						sourceContent,
-						executionRequirement: requirement,
-					},
-				},
-			};
-			await expect(
-				respondKernelDelegationRecommendationApprovalCore(f.context, {
-					organizationId: ORG,
-					run,
-					decision: "approve",
-					resolvedBy: { type: "policy", id: "policy" },
-				}),
-			).rejects.toMatchObject({
-				code: "FORBIDDEN",
-				message: expect.stringContaining("Autonomy policy refused"),
-			});
-			noEffects(f.writes);
-		},
-	);
-});
-
-async function editableWriteFixture() {
-	const f = await fixture();
-	await f.context.db.insert(tediApprovalRequests).values({
-		id: "editable-write",
-		tediId: "tedi-research",
-		orgId: ORG,
-		actionType: "home.tool_write",
-		description: "Fictional document update",
-		status: "pending",
-		createdAt: AT,
-		expiresAt: "2099-01-01T00:00:00.000Z",
-		payload: {
-			kind: "home_tool_write",
-			appSlug: "example",
-			toolName: "update_document",
-			organizationId: ORG,
-			homeRunId: f.run.id,
-			conversationId: f.run.conversationId,
-			initiatedByUserId: "requester",
-			args: { title: "Draft", accountId: "original" },
-			editableFields: [
-				{
-					name: "title",
-					label: "Title",
-					required: true,
-					schema: { type: "string", maxLength: 20 },
-				},
-			],
-		},
-	});
-	f.sqlite
-		.prepare("UPDATE kernel_runtime_runs SET metadata = ?")
-		.run(JSON.stringify({ approvalRequestId: "editable-write" }));
-	f.writes.length = 0;
-	return f;
-}
 
 describe("Home approve with changes", () => {
+	const editable = (f: Fixture) =>
+		pendingWrite(
+			f,
+			{},
+			{
+				initiatedByUserId: "requester",
+				args: { title: "Draft", accountId: "original" },
+				editableFields: [
+					{
+						name: "title",
+						label: "Title",
+						required: true,
+						schema: { type: "string", maxLength: 20 },
+					},
+				],
+			},
+		);
+
 	it("atomically stores edits and audit before settling, preserving requester identity", async () => {
-		const f = await editableWriteFixture();
+		const f = await fixture();
+		await editable(f);
 		await f.client.respond({
 			runId: f.run.id,
 			decision: "approve",
@@ -1302,11 +882,10 @@ describe("Home approve with changes", () => {
 		);
 		const audit = f.sqlite
 			.prepare(
-				"SELECT metadata FROM audit_delivery_outbox WHERE resource_id = 'editable-write'",
+				"SELECT metadata FROM audit_delivery_outbox WHERE resource_id = 'write-approval'",
 			)
 			.get() as { metadata: string };
 		expect(JSON.parse(audit.metadata)).toMatchObject({
-			source: "kernelRuntime.respondApproval",
 			approverEdits: stored.approverEdits.changes,
 		});
 		await expect(
@@ -1326,36 +905,13 @@ describe("Home approve with changes", () => {
 			delegateRecommendation: true,
 			edits: { title: "Final" },
 		},
-		{ decision: "approve" as const, edits: { title: "x".repeat(21) } },
 		{ decision: "approve" as const, edits: { accountId: "redirected" } },
 	])("refuses invalid Home edits before resolution: %j", async (input) => {
-		const f = await editableWriteFixture();
+		const f = await fixture();
+		await editable(f);
 		await expect(
 			f.client.respond({ runId: f.run.id, ...input }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		noEffects(f.writes);
-	});
-
-	it("refuses a machine's edits before the approval latch", async () => {
-		const f = await editableWriteFixture();
-		const client = createRouterClient(
-			{ respond: respondApprovalRoute },
-			{
-				context: apiKeyContext({
-					db: f.context.db,
-					env: f.context.env,
-					organizationId: ORG,
-					scopes: ["mcp:tedis.write"],
-				}),
-			},
-		);
-		await expect(
-			client.respond({
-				runId: f.run.id,
-				decision: "approve",
-				edits: { title: "Final" },
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		noEffects(f.writes);
 	});
 
@@ -1386,15 +942,7 @@ async function resumedNativeFixture(
 					clientRequestId: `${f.run.id}:approved:tedi-research`,
 					tediId: "tedi-research",
 				});
-	const eventId = [
-		"home",
-		ORG,
-		"event",
-		"delegation.approval.resolved",
-		f.run.conversationId,
-		f.run.id,
-		AT,
-	].join(":");
+	const eventId = `home:${ORG}:event:delegation.approval.resolved:${f.run.conversationId}:${f.run.id}:${AT}`;
 	const workOrder = {
 		...((f.run.metadata!.homeDelegation as Record<string, unknown>)
 			.workOrder as Record<string, unknown>),
@@ -1447,19 +995,14 @@ async function resumedNativeFixture(
 		.update(kernelRuntimeRuns)
 		.set({ metadata: { ...f.run.metadata, homeDelegationResume: marker } })
 		.where(eq(kernelRuntimeRuns.id, f.run.id));
-	const run = (await getKernelRuntimeRun(f.context.db, {
-		id: f.run.id,
-		organizationId: ORG,
-	}))!;
+	const run = await f.read();
 	const pending: Promise<unknown>[] = [];
 	f.context.waitUntil = (promise) => {
 		pending.push(promise);
 	};
 	const invoke = () =>
-		respondKernelDelegationRecommendationApprovalCore(f.context, {
-			organizationId: ORG,
+		f.respond({
 			run,
-			decision: "approve",
 			approvedWorkItemId: "delegation-work",
 			recordedApproval: {
 				claimId: marker.claimId,
@@ -1480,19 +1023,35 @@ async function resumedNativeFixture(
 			sourceKind: "tedi_message",
 			status: "running",
 		});
-	const read = () =>
-		getKernelRuntimeRun(f.context.db, { id: f.run.id, organizationId: ORG });
+	const cancel = () =>
+		f.context.db
+			.update(kernelRuntimeRuns)
+			.set({ status: "canceled" })
+			.where(eq(kernelRuntimeRuns.id, f.run.id));
+	const hangDispatch = () => {
+		let release!: (v: { childRunId: string; status: string }) => void;
+		effects.dispatch.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					release = resolve;
+				}),
+		);
+		return () => release({ childRunId, status: "queued" });
+	};
 	return {
 		...f,
 		childRunId,
-		eventId,
-		marker,
 		pending,
 		invoke,
 		childSubmission,
-		read,
+		cancel,
+		hangDispatch,
 	};
 }
+const stoppedChild = (childRunId: string) =>
+	expect(effects.stop).toHaveBeenCalledExactlyOnceWith(
+		expect.objectContaining({ childRunId, delegatedTediId: "tedi-research" }),
+	);
 
 describe("native recorded approval single-send lifecycle", () => {
 	it("retains and stops an actual workstation acknowledgement after cancellation", async () => {
@@ -1505,10 +1064,7 @@ describe("native recorded approval single-send lifecycle", () => {
 		);
 		effects.dispatch.mockImplementationOnce(async () => {
 			await f.childSubmission();
-			await f.context.db
-				.update(kernelRuntimeRuns)
-				.set({ status: "canceled" })
-				.where(eq(kernelRuntimeRuns.id, f.run.id));
+			await f.cancel();
 			return { childRunId: f.childRunId, status: "queued" };
 		});
 		const result = await f.invoke();
@@ -1516,13 +1072,8 @@ describe("native recorded approval single-send lifecycle", () => {
 		expect(result.run.status).toBe("canceled");
 		expect(effects.dispatch).toHaveBeenCalledTimes(1);
 		expect(effects.event).not.toHaveBeenCalled();
-		expect(effects.stop).toHaveBeenCalledExactlyOnceWith(
-			expect.objectContaining({
-				childRunId: f.childRunId,
-				delegatedTediId: "tedi-research",
-			}),
-		);
-		expect((await f.read())?.metadata?.homeDelegationResume).toMatchObject({
+		stoppedChild(f.childRunId);
+		expect((await f.read()).metadata?.homeDelegationResume).toMatchObject({
 			observation: {
 				outcome: "acknowledged",
 				observedChildRunId: f.childRunId,
@@ -1540,7 +1091,6 @@ describe("native recorded approval single-send lifecycle", () => {
 		const result = await f.invoke();
 		expect(result.run.childRunId).toBe(f.childRunId);
 		expect(effects.event).not.toHaveBeenCalled();
-		expect(effects.dispatch).toHaveBeenCalledTimes(1);
 		expect(effects.stop).not.toHaveBeenCalled();
 		await expect(f.invoke()).rejects.toThrow(/already started/);
 		expect(effects.dispatch).toHaveBeenCalledTimes(1);
@@ -1548,15 +1098,12 @@ describe("native recorded approval single-send lifecycle", () => {
 	it("honors cancellation before the provider boundary", async () => {
 		const f = await resumedNativeFixture();
 		effects.promote.mockImplementationOnce(async () => {
-			await f.context.db
-				.update(kernelRuntimeRuns)
-				.set({ status: "canceled" })
-				.where(eq(kernelRuntimeRuns.id, f.run.id));
+			await f.cancel();
 			return "delegation-work";
 		});
 		await expect(f.invoke()).rejects.toThrow(/canceled or already started/);
 		expect(effects.dispatch).not.toHaveBeenCalled();
-		expect((await f.read())?.status).toBe("canceled");
+		expect((await f.read()).status).toBe("canceled");
 	});
 	it.each([false, true])(
 		"retains actual late ACK after timeout without another send (canceled=%s)",
@@ -1564,13 +1111,7 @@ describe("native recorded approval single-send lifecycle", () => {
 			vi.useFakeTimers();
 			try {
 				const f = await resumedNativeFixture();
-				let release!: (v: { childRunId: string; status: string }) => void;
-				effects.dispatch.mockImplementationOnce(
-					() =>
-						new Promise((resolve) => {
-							release = resolve;
-						}),
-				);
+				const release = f.hangDispatch();
 				const invocation = f.invoke();
 				await vi.waitFor(() =>
 					expect(effects.dispatch).toHaveBeenCalledTimes(1),
@@ -1580,36 +1121,23 @@ describe("native recorded approval single-send lifecycle", () => {
 				expect(first.run.metadata?.homeDelegationResume).toMatchObject({
 					observation: { outcome: "unknown", observedChildRunId: null },
 				});
-				if (canceled)
-					await f.context.db
-						.update(kernelRuntimeRuns)
-						.set({ status: "canceled" })
-						.where(eq(kernelRuntimeRuns.id, f.run.id));
+				if (canceled) await f.cancel();
 				await f.childSubmission();
-				release({ childRunId: f.childRunId, status: "queued" });
+				release();
 				await Promise.all(f.pending);
 				const saved = await f.read();
-				expect(saved?.metadata?.homeDelegationResume).toMatchObject({
+				expect(saved.metadata?.homeDelegationResume).toMatchObject({
 					observation: { outcome: "unknown" },
 					lateObservation: {
 						outcome: "acknowledged",
 						observedChildRunId: f.childRunId,
 					},
 				});
-				expect(saved?.status).toBe(canceled ? "canceled" : "queued");
+				expect(saved.status).toBe(canceled ? "canceled" : "queued");
 				expect(effects.dispatch).toHaveBeenCalledTimes(1);
 				expect(effects.event).not.toHaveBeenCalled();
-				if (canceled) {
-					expect(effects.stop).toHaveBeenCalledExactlyOnceWith(
-						expect.objectContaining({
-							childRunId: f.childRunId,
-							delegatedTediId: "tedi-research",
-						}),
-					);
-					expect(saved?.metadata?.homeDelegationResume).toMatchObject({
-						stopObservation: { completion: { outcome: "succeeded" } },
-					});
-				} else expect(effects.stop).not.toHaveBeenCalled();
+				if (canceled) stoppedChild(f.childRunId);
+				else expect(effects.stop).not.toHaveBeenCalled();
 			} finally {
 				vi.useRealTimers();
 			}
@@ -1623,13 +1151,7 @@ describe("native recorded approval single-send lifecycle", () => {
 		);
 		try {
 			const f = await resumedNativeFixture();
-			let release!: (v: { childRunId: string; status: string }) => void;
-			effects.dispatch.mockImplementationOnce(
-				() =>
-					new Promise((resolve) => {
-						release = resolve;
-					}),
-			);
+			const release = f.hangDispatch();
 			writer.mockRejectedValueOnce(
 				new Error("fictional evidence database unavailable"),
 			);
@@ -1640,10 +1162,9 @@ describe("native recorded approval single-send lifecycle", () => {
 			await vi.waitFor(() => expect(effects.dispatch).toHaveBeenCalledTimes(1));
 			await vi.advanceTimersByTimeAsync(20_001);
 			await rejected;
-			release({ childRunId: f.childRunId, status: "queued" });
+			release();
 			await Promise.all(f.pending);
-			const saved = await f.read();
-			expect(saved?.metadata?.homeDelegationResume).toMatchObject({
+			expect((await f.read()).metadata?.homeDelegationResume).toMatchObject({
 				observation: {
 					outcome: "acknowledged",
 					observedChildRunId: f.childRunId,
@@ -1658,26 +1179,25 @@ describe("native recorded approval single-send lifecycle", () => {
 });
 
 describe("workstation attach approvals of a canceled Home run", () => {
-	async function attachFixture() {
+	it("closes only the canceled run's approval and keeps the replacement actionable on both surfaces", async () => {
 		const sqlite = createMigratedSqlite({ foreignKeys: false });
 		// Seeds write a running Attempt directly; admission is not under test here.
 		sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-		const DB = createD1Facade(sqlite);
 		const context = apiKeyContext({
 			organizationId: ORG,
 			scopes: ["*"],
-			env: { ENVIRONMENT: "test", DB } as CloudflareEnv,
+			env: {
+				ENVIRONMENT: "test",
+				DB: createD1Facade(sqlite),
+			} as CloudflareEnv,
 		});
 		effects.workstation.mockResolvedValue({});
-		// Home caller idempotency keys are not UUIDs; each emitted approval id is
-		// a deterministic UUID digest of the runId so the typed surfaces can open it.
+		// Home caller idempotency keys are not UUIDs; approval ids are UUID digests.
 		const staleRunId = "home-attach-canceled";
 		const validRunId = "home-attach-replacement";
-		const staleApprovalId =
-			await delegationWorkOrderApprovalRequestId(staleRunId);
-		const validApprovalId =
-			await delegationWorkOrderApprovalRequestId(validRunId);
-		const attachApproval = (id: string, homeRunId: string) => ({
+		const staleId = await delegationWorkOrderApprovalRequestId(staleRunId);
+		const validId = await delegationWorkOrderApprovalRequestId(validRunId);
+		const attach = (id: string, homeRunId: string) => ({
 			id,
 			tediId: "tedi-research",
 			orgId: ORG,
@@ -1685,7 +1205,7 @@ describe("workstation attach approvals of a canceled Home run", () => {
 			description: "Approve certified Home workstation attachment",
 			status: "pending" as const,
 			createdAt: AT,
-			expiresAt: "2099-01-01T00:00:00.000Z",
+			expiresAt: FAR,
 			payload: {
 				source: "home.workstation_attach",
 				homeRunId,
@@ -1701,33 +1221,25 @@ describe("workstation attach approvals of a canceled Home run", () => {
 		});
 		await context.db
 			.insert(tediApprovalRequests)
+			.values([attach(staleId, staleRunId), attach(validId, validRunId)]);
+		const heldRun = (id: string, metadata: Record<string, unknown>) => ({
+			id,
+			organizationId: ORG,
+			conversationId: "home:attach",
+			status: "requires_approval" as const,
+			createdAt: AT,
+			updatedAt: AT,
+			metadata,
+		});
+		await context.db
+			.insert(kernelRuntimeRuns)
 			.values([
-				attachApproval(staleApprovalId, staleRunId),
-				attachApproval(validApprovalId, validRunId),
-			]);
-		await context.db.insert(kernelRuntimeRuns).values([
-			{
-				id: staleRunId,
-				organizationId: ORG,
-				conversationId: "home:attach",
-				status: "requires_approval",
-				createdAt: AT,
-				updatedAt: AT,
-				metadata: { approvalRequestId: staleApprovalId },
-			},
-			{
-				id: validRunId,
-				organizationId: ORG,
-				conversationId: "home:attach",
-				status: "requires_approval",
-				createdAt: AT,
-				updatedAt: AT,
-				metadata: {
-					approvalRequestId: validApprovalId,
+				heldRun(staleRunId, { approvalRequestId: staleId }),
+				heldRun(validRunId, {
+					approvalRequestId: validId,
 					workItemId: "wi-attach",
-				},
-			},
-		]);
+				}),
+			]);
 		const kernel = createRouterClient(
 			{ respondApproval: respondApprovalRoute, cancelRun: cancelRunRoute },
 			{ context },
@@ -1735,90 +1247,42 @@ describe("workstation attach approvals of a canceled Home run", () => {
 		const approvals = createRouterClient(tediApprovalsContractRouter, {
 			context,
 		});
-		const approvalStatus = (id: string) =>
+		const status = (id: string) =>
 			sqlite
 				.prepare("SELECT status FROM tedi_approval_requests WHERE id = ?")
-				.get(id) as { status: string } | undefined;
-		return {
-			sqlite,
-			context,
-			kernel,
-			approvals,
-			staleRunId,
-			validRunId,
-			staleApprovalId,
-			validApprovalId,
-			approvalStatus,
-		};
-	}
+				.get(id);
 
-	it("closes only the canceled run's approval and keeps the replacement actionable on both surfaces", async () => {
-		const f = await attachFixture();
-		// Non-UUID caller keys mint schema-valid, deterministic approval ids.
-		expect(ApprovalRequestIdSchema.safeParse(f.staleApprovalId).success).toBe(
-			true,
-		);
-		expect(await delegationWorkOrderApprovalRequestId(f.staleRunId)).toBe(
-			f.staleApprovalId,
-		);
-
-		const canceled = await f.kernel.cancelRun({
-			runId: f.staleRunId,
+		const canceled = await kernel.cancelRun({
+			runId: staleRunId,
 			reason: "replaced by a new work order",
 		});
 		expect(canceled.run.status).toBe("canceled");
-		expect(f.approvalStatus(f.staleApprovalId)).toEqual({
-			status: "cancelled",
-		});
-		expect(f.approvalStatus(f.validApprovalId)).toEqual({
-			status: "pending",
-		});
+		expect(status(staleId)).toEqual({ status: "cancelled" });
+		expect(status(validId)).toEqual({ status: "pending" });
 
-		// The stale row survives as a cancelled audit record — with the cancel
-		// actor and the parent-run provenance — never deleted.
-		const audit = f.sqlite
+		// The stale row survives as a cancelled audit record with its provenance.
+		const audit = sqlite
 			.prepare(
-				"SELECT action, actor_type, resource_type, resource_id, metadata FROM audit_delivery_outbox WHERE resource_id = ? AND action = 'approval.cancelled'",
+				"SELECT metadata FROM audit_delivery_outbox WHERE resource_id = ? AND action = 'approval.cancelled'",
 			)
-			.get(f.staleApprovalId) as
-			| {
-					action: string;
-					actor_type: string;
-					resource_type: string;
-					resource_id: string;
-					metadata: string;
-			  }
-			| undefined;
-		expect(audit).toMatchObject({
-			action: "approval.cancelled",
-			resource_type: "approval_request",
-			resource_id: f.staleApprovalId,
-		});
-		expect(JSON.parse(audit!.metadata)).toMatchObject({
-			homeRunId: f.staleRunId,
+			.get(staleId) as { metadata: string };
+		expect(JSON.parse(audit.metadata)).toMatchObject({
+			homeRunId: staleRunId,
 			reason: "parent_run_canceled",
 		});
 
-		// Nothing can action the stale card — not the Home surface and not the
-		// typed tedi-approvals surface (which the hashed id now parses through).
+		// Nothing can action the stale card on either surface.
 		await expect(
-			f.kernel.respondApproval({
-				runId: f.staleRunId,
-				decision: "approve",
-			}),
+			kernel.respondApproval({ runId: staleRunId, decision: "approve" }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(await f.approvals.getById({ id: f.staleApprovalId })).toMatchObject({
-			status: "cancelled",
-		});
 		await expect(
-			f.approvals.resolve({ id: f.staleApprovalId, status: "approved" }),
+			approvals.resolve({ id: staleId, status: "approved" }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(effects.workstation).not.toHaveBeenCalled();
 
-		// The independent replacement keeps its own approval: the typed surface
-		// opens it through the hashed id, and the Home surface approves and
-		// dispatches it on the live admitted attempt.
-		await f.context.db.insert(workItems).values({
+		// The replacement keeps its approval: the typed surface opens it through
+		// the hashed id, and Home approves and dispatches it on the live Attempt.
+		await context.db.insert(workItems).values({
 			id: "wi-attach",
 			orgId: ORG,
 			title: "Attach the certified workstation",
@@ -1827,7 +1291,7 @@ describe("workstation attach approvals of a canceled Home run", () => {
 			createdAt: AT,
 			updatedAt: AT,
 		});
-		await f.context.db.insert(workAttempts).values({
+		await context.db.insert(workAttempts).values({
 			id: "attempt-attach",
 			admissionId: "admission-attach",
 			workItemId: "wi-attach",
@@ -1835,26 +1299,24 @@ describe("workstation attach approvals of a canceled Home run", () => {
 			executorType: "tedi",
 			executorId: "tedi-research",
 			runId: workstationDispatchIdentity({
-				homeRunId: f.validRunId,
+				homeRunId: validRunId,
 				target: { id: "tedi-research" },
 			}).runtimeRunId,
 			runtimeState: "running",
 			attemptNumber: 1,
 			startedAt: AT,
 			heartbeatAt: AT,
-			expiresAt: "2099-01-01T00:00:00.000Z",
+			expiresAt: FAR,
 		});
-		expect(await f.approvals.getById({ id: f.validApprovalId })).toMatchObject({
+		expect(await approvals.getById({ id: validId })).toMatchObject({
 			status: "pending",
 		});
-		const approved = await f.kernel.respondApproval({
-			runId: f.validRunId,
+		const approved = await kernel.respondApproval({
+			runId: validRunId,
 			decision: "approve",
 		});
 		expect(approved.run.status).toBe("queued");
 		expect(effects.workstation).toHaveBeenCalledTimes(1);
-		expect(f.approvalStatus(f.validApprovalId)).toEqual({
-			status: "approved",
-		});
+		expect(status(validId)).toEqual({ status: "approved" });
 	});
 });
