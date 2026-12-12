@@ -477,6 +477,9 @@ export function HomeExecutionDetailView({
 			runBranch(run, branchId))
 		: undefined;
 	const metadata = asRecord(run.metadata);
+	const wakeNotification = asRecord(
+		asRecord(metadata?.pushRecipient)?.notification,
+	);
 	const modelRef = safeText(metadata?.modelRef);
 	const modelId =
 		model?.modelId ??
@@ -596,6 +599,12 @@ export function HomeExecutionDetailView({
 						safeText(route?.rationale) ??
 						`This response ${run.status === "running" ? "is in progress" : run.status === "queued" ? "is waiting to start" : sentenceCase(run.status).toLowerCase()}.`}
 				</Text>
+				{wakeNotification?.result === "accepted" && (
+					<Text role="body">
+						Notified{" "}
+						{safeText(wakeNotification.recipientName) ?? "the last writer"}
+					</Text>
+				)}
 				<dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 type-tedix-body [&>dd]:min-w-0 [&>dd]:[overflow-wrap:anywhere]">
 					<dt className="text-kumo-subtle">Tedi</dt>
 					<dd>{workers.join(", ") || "Home"}</dd>
@@ -845,11 +854,20 @@ export function HomeExecutionDetailPage({
 	useEffect(() => setSelectedBranchId(branchId), [branchId, runId]);
 	const runQuery = useQuery({
 		...homeRunQueryOptions(runId),
-		refetchInterval: (query) =>
-			query.state.data?.run.status &&
-			["queued", "running"].includes(query.state.data.run.status)
+		refetchInterval: (query) => {
+			const run = query.state.data?.run;
+			if (!run) return false;
+			if (run.status === "queued" || run.status === "running") return 5_000;
+			// Push delivery can finish after the run becomes visible as completed.
+			const pushRecipient = asRecord(asRecord(run.metadata)?.pushRecipient);
+			return run.status === "completed" &&
+				run.completedAt &&
+				Date.now() - Date.parse(run.completedAt) < 60_000 &&
+				pushRecipient?.platformWake === true &&
+				!pushRecipient.notification
 				? 5_000
-				: false,
+				: false;
+		},
 	});
 	const modelRef = safeText(asRecord(runQuery.data?.run.metadata)?.modelRef);
 	const modelCatalog = useQuery({

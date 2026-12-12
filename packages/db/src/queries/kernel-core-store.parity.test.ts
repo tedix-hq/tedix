@@ -51,6 +51,11 @@ import {
 	wakeRepositoryKernelRequests,
 } from "./kernel-requests";
 import {
+	getKernelRuntimeRun,
+	recordKernelRunWakeNotification,
+	updateKernelRuntimeRunForOrg,
+} from "./kernel-runtime-runs";
+import {
 	getActiveOrganizationPolicyPack,
 	getActivePolicyPackDefinition,
 	getOrganizationTedi,
@@ -289,6 +294,43 @@ for (const store of ["d1", "postgres"] as const) {
 					}),
 				).toBeUndefined();
 			}
+		});
+
+		it("keeps the wake recipient and notification through run metadata updates", async () => {
+			const scope = { id: "wake-reply", organizationId: "org" };
+			const pushRecipient = {
+				descopeUserId: "writer",
+				personStarted: true,
+				platformWake: true,
+			};
+			await db.insert(coreTable(db, kernelRuntimeRuns)).values({
+				...scope,
+				conversationId: "home",
+				metadata: { pushRecipient },
+			});
+			await updateKernelRuntimeRunForOrg(db, {
+				...scope,
+				patch: { metadata: { keep: "completion" } },
+			});
+			const notification = {
+				recipientId: "writer",
+				recipientName: "Avery Smith",
+				channel: "web_push",
+				result: "accepted",
+			} as const;
+			await recordKernelRunWakeNotification(db, { ...scope, notification });
+			expect((await getKernelRuntimeRun(db, scope))?.metadata).toEqual({
+				keep: "completion",
+				pushRecipient: { ...pushRecipient, notification },
+			});
+			await updateKernelRuntimeRunForOrg(db, {
+				...scope,
+				patch: { metadata: { keep: "reconciled" } },
+			});
+			expect((await getKernelRuntimeRun(db, scope))?.metadata).toEqual({
+				keep: "reconciled",
+				pushRecipient: { ...pushRecipient, notification },
+			});
 		});
 
 		it("keeps due ordering and scoped Home/Work joins while projecting only request metadata", async () => {

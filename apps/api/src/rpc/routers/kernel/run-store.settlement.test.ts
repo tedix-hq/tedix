@@ -1,11 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import {
+	insertKernelRuntimeEventWithStatus,
 	persistKernelTurnSettlement,
 	type KernelTurnSettlementInput,
 } from "./run-store";
 
-const mocks = vi.hoisted(() => ({ settle: vi.fn(), project: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+	settle: vi.fn(),
+	insert: vi.fn(),
+	project: vi.fn(),
+	push: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/kernel-runtime-events", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/kernel-runtime-events")
+	>()),
+	insertKernelRuntimeEventIfAbsent: mocks.insert,
+}));
+vi.mock("../../../services/web-push", () => ({ deliverWebPush: mocks.push }));
 vi.mock("@tedix/db/queries/kernel-runtime-runs", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/kernel-runtime-runs")>()),
 	settleKernelRuntimeTurn: mocks.settle,
@@ -105,6 +118,29 @@ describe("terminal conversation projection", () => {
 		}));
 		await persistKernelTurnSettlement(context, input);
 		expect(mocks.project).not.toHaveBeenCalled();
+	});
+
+	it("hands off the saved delegated reply for push only on the first insert", async () => {
+		const reply = {
+			...input.events[0],
+			runtimeMetadata: {
+				source: "kernelRuntime.delegationCompletion",
+				childRunStatus: "completed",
+			},
+		};
+		mocks.insert
+			.mockImplementationOnce(async (_db, row) => ({ row, inserted: true }))
+			.mockImplementationOnce(async (_db, row) => ({ row, inserted: false }));
+		await insertKernelRuntimeEventWithStatus(context, reply);
+		await insertKernelRuntimeEventWithStatus(context, reply);
+		expect(mocks.push).toHaveBeenCalledExactlyOnceWith(
+			context,
+			expect.objectContaining({
+				id: reply.id,
+				runId: reply.runId,
+				kind: "message.completed",
+			}),
+		);
 	});
 
 	it("does not hand off anything when canonical settlement fails", async () => {

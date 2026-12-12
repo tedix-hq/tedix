@@ -12,7 +12,10 @@ import {
 	hasVisiblePushConversation,
 	listPushConfigs,
 } from "@tedix/db/queries/web-push";
-import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import {
+	getKernelRuntimeRun,
+	recordKernelRunWakeNotification,
+} from "@tedix/db/queries/kernel-runtime-runs";
 import { getKernelConversation } from "@tedix/db/queries/kernel-conversations";
 import { listOsWorkspaceProjects } from "@tedix/db/queries/os-workspaces/projects";
 import {
@@ -50,9 +53,13 @@ export async function pushEndpointKey(endpoint: string) {
 	return `subscription:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 function pushKind(
-	event: Pick<KernelRuntimeEvent, "kind" | "payload">,
+	event: Pick<KernelRuntimeEvent, "kind" | "payload" | "runtimeMetadata">,
 ): WebPushKind | null {
 	if (event.kind === "approval.requested") return "approval";
+	if (event.kind === "message.completed")
+		return event.runtimeMetadata?.childRunStatus === "completed"
+			? "finished"
+			: null;
 	if (event.kind !== "run.completed") return null;
 	if (
 		event.payload?.status === "needs_delegation" &&
@@ -83,9 +90,10 @@ export async function deliverWebPush(
 	context: BaseContext,
 	event: KernelRuntimeEvent,
 ) {
-	const keys = webPushKeys(context.env);
 	const kind = pushKind(event);
-	if (!keys || !kind || !event.runId) return;
+	if (!kind || !event.runId) return;
+	const keys = context.env ? webPushKeys(context.env) : null;
+	if (!keys && kind !== "finished") return;
 	const run = await getKernelRuntimeRun(context.db, {
 		organizationId: event.organizationId,
 		id: event.runId,
@@ -94,6 +102,53 @@ export async function deliverWebPush(
 	const recipient =
 		stamp && typeof stamp === "object" && !Array.isArray(stamp) ? stamp : null;
 	const subject = recipient?.descopeUserId;
+	if (
+		kind === "finished" &&
+		recipient?.platformWake === true &&
+		typeof subject === "string"
+	) {
+		let recipientName: string | null = null;
+		let result: "accepted" | "not_sent" | "skipped" | "failed" = "skipped";
+		try {
+			const member = await getMemberByUserId(
+				context.db,
+				event.organizationId,
+				subject,
+			);
+			if (member?.status === "active" && member.userId) {
+				recipientName = member.name?.trim() || null;
+				if (keys) {
+					const accepted = await deliverToMember(
+						context,
+						event,
+						kind,
+						member.descopeUserId,
+						member.userId,
+						true,
+						keys,
+					);
+					if (accepted !== undefined)
+						result = accepted > 0 ? "accepted" : "not_sent";
+				}
+			}
+		} catch (error) {
+			result = "failed";
+			throw error;
+		} finally {
+			await recordKernelRunWakeNotification(context.db, {
+				id: event.runId,
+				organizationId: event.organizationId,
+				notification: {
+					recipientId: subject,
+					recipientName,
+					channel: "web_push",
+					result,
+				},
+			});
+		}
+		return;
+	}
+	if (!keys || event.kind === "message.completed") return;
 	const member =
 		typeof subject === "string"
 			? await getMemberByUserId(context.db, event.organizationId, subject)
@@ -197,7 +252,7 @@ async function deliverToMember(
 		/^[0-9a-f-]{36}$/i.test(event.payload.approvalId)
 			? event.payload.approvalId
 			: null;
-	await sendPushToDevices(context, scope, keys, {
+	return sendPushToDevices(context, scope, keys, {
 		title: template.title ?? "",
 		body: template.body ?? "",
 		url: approvalId

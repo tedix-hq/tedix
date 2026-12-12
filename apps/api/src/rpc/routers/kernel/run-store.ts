@@ -293,11 +293,15 @@ async function notifyPersistedPush(
 	context: BaseContext,
 	row: KernelRuntimeEventRow,
 ) {
-	if (row.kind !== "approval.requested" && row.kind !== "run.completed") return;
+	// A directed Home wake first records a dispatch acknowledgment. Its
+	// completed reply is written by delegated-run reconciliation.
+	const delegatedReply =
+		row.kind === "message.completed" &&
+		row.runtimeMetadata?.source === "kernelRuntime.delegationCompletion";
 	if (
-		!context.env?.VAPID_PUBLIC_KEY ||
-		!context.env.VAPID_PRIVATE_KEY ||
-		!context.env.VAPID_SUBJECT
+		!delegatedReply &&
+		row.kind !== "approval.requested" &&
+		row.kind !== "run.completed"
 	)
 		return;
 	const work = import("../../../services/web-push")
@@ -591,9 +595,14 @@ async function platformWakeRecipient(
 			stamp &&
 			typeof stamp === "object" &&
 			!Array.isArray(stamp) &&
-			stamp.personStarted === true
+			stamp.personStarted === true &&
+			typeof stamp.descopeUserId === "string"
 		)
-			return stamp;
+			return {
+				descopeUserId: stamp.descopeUserId,
+				personStarted: true,
+				platformWake: true,
+			};
 	}
 	return null;
 }

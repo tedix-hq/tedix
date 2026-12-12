@@ -150,6 +150,30 @@ function detailProps(): Parameters<typeof HomeExecutionDetailView>[0] {
 	};
 }
 
+it("names the last writer only after the push service accepts the notification", async () => {
+	const props = detailProps();
+	function renderResult(result: string) {
+		return (
+			<HomeExecutionDetailView
+				{...props}
+				run={{
+					...props.run,
+					metadata: {
+						pushRecipient: {
+							notification: { result, recipientName: "Avery Smith" },
+						},
+					},
+				}}
+			/>
+		);
+	}
+	act(() => root.render(renderResult("not_sent")));
+	expect(host.textContent).not.toContain("Notified Avery Smith");
+	act(() => root.render(renderResult("accepted")));
+	expect(host.textContent).toContain("Notified Avery Smith");
+	await flush();
+});
+
 it("shows the delegated run's settled cost instead of the kernel's routing cost", async () => {
 	const props = detailProps();
 	act(() => root.render(<HomeExecutionDetailView {...props} />));

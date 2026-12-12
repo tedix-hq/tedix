@@ -9,6 +9,7 @@ import type { KernelRuntimeEvent } from "@tedix/db/queries/kernel-runtime-events
 
 const mocks = vi.hoisted(() => ({
 	run: vi.fn(),
+	recordNotification: vi.fn(),
 	member: vi.fn(),
 	members: vi.fn(),
 	access: vi.fn(),
@@ -19,6 +20,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
 	getKernelRuntimeRun: mocks.run,
+	recordKernelRunWakeNotification: mocks.recordNotification,
 }));
 vi.mock("@tedix/db/queries/kernel-conversations", () => ({
 	getKernelConversation: vi.fn(async () => ({
@@ -76,6 +78,7 @@ beforeEach(() => {
 		status: "active",
 		userId: "person-a",
 		descopeUserId: "subject-a",
+		name: "Avery Smith",
 	});
 	mocks.access.mockResolvedValue({ allowed: true });
 	mocks.visible.mockResolvedValue(false);
@@ -100,6 +103,54 @@ beforeEach(() => {
 });
 
 describe("Web Push delivery", () => {
+	it.each([
+		{ status: 201, visible: false, result: "accepted" },
+		{ status: 410, visible: false, result: "not_sent" },
+		{ status: 201, visible: true, result: "skipped" },
+	])(
+		"records a woken reply's web push as $result",
+		async ({ status, visible, result }) => {
+			mocks.run.mockResolvedValueOnce({
+				metadata: {
+					pushRecipient: {
+						descopeUserId: "subject-a",
+						personStarted: true,
+						platformWake: true,
+					},
+				},
+			});
+			mocks.visible.mockResolvedValueOnce(visible);
+			vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status }));
+
+			await deliverWebPush(context, {
+				...event,
+				kind: "message.completed",
+				payload: { role: "assistant", content: "private conversation" },
+				runtimeMetadata: {
+					source: "kernelRuntime.delegationCompletion",
+					childRunStatus: "completed",
+				},
+			});
+
+			expect(mocks.configs).toHaveBeenCalledWith(
+				context.db,
+				{ organizationId: "org-a", userId: "person-a" },
+				"preferences",
+			);
+			expect(fetch).toHaveBeenCalledTimes(visible ? 0 : 1);
+			expect(mocks.recordNotification).toHaveBeenCalledWith(context.db, {
+				id: "run-a",
+				organizationId: "org-a",
+				notification: {
+					recipientId: "subject-a",
+					recipientName: "Avery Smith",
+					channel: "web_push",
+					result,
+				},
+			});
+		},
+	);
+
 	it("reports a push redirect without following it or deleting the subscription", async () => {
 		vi.mocked(fetch).mockResolvedValueOnce(
 			new Response(null, {

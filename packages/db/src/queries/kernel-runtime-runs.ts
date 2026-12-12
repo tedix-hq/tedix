@@ -514,16 +514,14 @@ export async function getDurableKernelRuntimeRun(
 	return row;
 }
 
-function preserveHomeDelegationClaims(
-	db: StoreDb,
-	patch: KernelRuntimeRunUpdate,
-) {
+function preserveStoredRunMetadata(db: StoreDb, patch: KernelRuntimeRunUpdate) {
 	if (patch.metadata === undefined) return patch;
 	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	let metadata = jsonDocument(db, patch.metadata);
 	for (const key of [
 		"homeDelegationResume",
 		"homeDelegationResolutionClaim",
+		"pushRecipient",
 	] as const) {
 		const path = [key];
 		metadata = sql`case when ${jsonType(db, kernelRuntimeRuns.metadata, path)} = 'object' then ${jsonSetPaths(db, sql`case when ${jsonDocumentKind(db, metadata)} = 'object' then ${metadata} else ${emptyJsonDocument(db)} end`, [[path, jsonRead(db, kernelRuntimeRuns.metadata, path, "json")]])} else ${jsonRemovePath(db, metadata, path)} end`;
@@ -539,7 +537,7 @@ export async function updateKernelRuntimeRun(
 	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	await db
 		.update(kernelRuntimeRuns)
-		.set(preserveHomeDelegationClaims(db, patch))
+		.set(preserveStoredRunMetadata(db, patch))
 		.where(eq(kernelRuntimeRuns.id, id));
 }
 
@@ -554,11 +552,44 @@ export async function updateKernelRuntimeRunForOrg(
 	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	await db
 		.update(kernelRuntimeRuns)
-		.set(preserveHomeDelegationClaims(db, input.patch))
+		.set(preserveStoredRunMetadata(db, input.patch))
 		.where(
 			and(
 				eq(kernelRuntimeRuns.id, input.id),
 				eq(kernelRuntimeRuns.organizationId, input.organizationId),
+			),
+		);
+}
+
+export async function recordKernelRunWakeNotification(
+	db: DbClient,
+	input: {
+		id: string;
+		organizationId: string;
+		notification: {
+			recipientId: string;
+			recipientName: string | null;
+			channel: "web_push";
+			result: "accepted" | "not_sent" | "skipped" | "failed";
+		};
+	},
+): Promise<void> {
+	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
+	await db
+		.update(kernelRuntimeRuns)
+		.set({
+			metadata: jsonSetPaths(db, kernelRuntimeRuns.metadata, [
+				[
+					["pushRecipient", "notification"],
+					jsonLiteral(db, input.notification),
+				],
+			]),
+		})
+		.where(
+			and(
+				eq(kernelRuntimeRuns.id, input.id),
+				eq(kernelRuntimeRuns.organizationId, input.organizationId),
+				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["pushRecipient", "descopeUserId"])} = ${input.notification.recipientId}`,
 			),
 		);
 }
@@ -579,7 +610,7 @@ export function buildTransitionKernelRuntimeRunStatusStatement(
 	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	return db
 		.update(kernelRuntimeRuns)
-		.set(preserveHomeDelegationClaims(db, input.patch))
+		.set(preserveStoredRunMetadata(db, input.patch))
 		.where(
 			and(
 				eq(kernelRuntimeRuns.id, input.id),
