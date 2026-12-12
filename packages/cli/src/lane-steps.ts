@@ -3,7 +3,6 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { scrubText } from "@tedix/context-core/trace-safety";
 import { agentTraits } from "./agent-traits";
 import { STEP_TEXT_LIMIT, stepText, type LaneStep } from "./lane-step-text";
-import { withTimeout } from "./shared";
 
 /** What someone sent to a run in progress. */
 export interface RunMessage {
@@ -21,6 +20,8 @@ const STEP_BATCH = 50;
 const STEP_BUFFER = 500;
 const STEP_WAIT_MS = 10_000;
 export const RUN_STEP_SEND_BUDGET_MS = 20_000;
+/** Hard worker limit, including connection and catalog setup. */
+export const RUN_CALL_TIMEOUT_MS = RUN_STEP_SEND_BUDGET_MS + 15_000;
 /** How often the runner calls `tick`, and a run with new steps sends them. */
 export const RUN_STEP_FLUSH_MS = 5_000;
 /**
@@ -119,6 +120,7 @@ export function createRunStepLog(options: {
 	let buffer = [...(options.queued?.steps ?? [])];
 	const applied = new Set(options.queued?.appliedMessageIds);
 	let unavailable = false;
+	let finished = false;
 	let failures = 0;
 	let lastError: string | undefined;
 	let sentAt = Number.NEGATIVE_INFINITY;
@@ -134,16 +136,15 @@ export function createRunStepLog(options: {
 		let result: unknown;
 		sentAt = now();
 		try {
-			result = pollOnly
-				? await withTimeout(
-						options.poll ? options.poll(ids) : options.send([], ids),
-						STEP_WAIT_MS,
-						"Turn-end follow-up read timed out",
-					)
-				: await options.send(steps, ids);
+			// The native sender bounds the poll at dispatch. A second timer here
+			// would expire during setup and leave the first poll running.
+			result =
+				pollOnly && options.poll
+					? await options.poll(ids)
+					: await options.send(steps, ids);
 			if (!isRecord(result) || !Array.isArray(result.pending))
 				throw new Error("Run step reply omitted pending messages");
-			options.onReply?.(result);
+			if (!finished) options.onReply?.(result);
 		} catch (error) {
 			const errorDetail = String(error).slice(0, 400);
 			lastError = errorDetail;
@@ -193,6 +194,7 @@ export function createRunStepLog(options: {
 		const sent = new Set(steps.map((step) => step.seq));
 		buffer = buffer.filter((step) => !sent.has(step.seq));
 		for (const id of ids) applied.delete(id);
+		if (finished) return true;
 		for (const message of result.pending) {
 			if (
 				!isRecord(message) ||
@@ -315,11 +317,17 @@ export function createRunStepLog(options: {
 				clearTimeout(timer);
 			}
 		},
+		/** A late progress response must not steer a run that has already ended. */
+		async finish(): Promise<void> {
+			finished = true;
+			if (!unavailable) await round();
+		},
 		async endTurn(): Promise<void> {
-			if (await this.flush(true)) return;
-			// A step write can still be queued or rejected. Read messages
-			// independently under the same Attempt, leaving unsent steps intact.
-			for (let tries = 0; tries < 2; tries++)
+			// Never queue a fresh message check behind a pending or failed
+			// progress write. A healthy fresh flush can answer both at once.
+			const pollOnly = !!inFlight || failures > 0 || backoffMs > 0;
+			if (!pollOnly && (await this.flush(true))) return;
+			for (let tries = pollOnly ? 0 : 1; tries < 3; tries++)
 				if (unavailable || (await sendOnce(true))) return;
 			throw new TurnEndFollowUpReadError(lastError);
 		},

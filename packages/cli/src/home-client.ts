@@ -194,6 +194,8 @@ export interface McpCallOptions {
 	responseProfile?: "output-read";
 	/** Absolute caller deadline; task/input/progress cannot renew it. */
 	deadlineAt?: number;
+	/** Additional bound starting at the first tools/call POST, after setup. */
+	sendDeadline?: () => number;
 	timeoutMs?: number;
 	/** Set internally so one expired-session renewal never retries twice. */
 	retriedAfterSessionRefresh?: boolean;
@@ -272,6 +274,7 @@ export class TedixHomeClient {
 	readonly #oauthProvider: TedixHomeClientOptions["oauthProvider"];
 	readonly #transport: StreamableHTTPClientTransport | undefined;
 	readonly #nativeScopes = new Map<string, NativeCallScope>();
+	readonly #onSend = new WeakMap<AbortSignal, () => void>();
 	readonly #nativeResumptionTokens = new Map<string, string>();
 	readonly #nativeResumptions = new Map<
 		string,
@@ -324,19 +327,28 @@ export class TedixHomeClient {
 				url: options.url,
 			});
 		this.#fetch = retryRateLimitedPosts(
-			options.credentialProvider
-				? async (input, init) => {
-						init?.signal?.throwIfAborted();
-						const credentials = await options.credentialProvider!();
-						init?.signal?.throwIfAborted();
-						const headers = new Headers(init?.headers);
-						headers.delete("Authorization");
-						headers.delete("X-API-Key");
-						for (const [name, value] of Object.entries(credentials))
-							headers.set(name, value);
-						return fetcher(input, { ...init, headers });
+			async (input, init) => {
+				const signal = init?.signal;
+				if (options.credentialProvider) {
+					signal?.throwIfAborted();
+					const credentials = await options.credentialProvider();
+					signal?.throwIfAborted();
+					const headers = new Headers(init?.headers);
+					headers.delete("Authorization");
+					headers.delete("X-API-Key");
+					for (const [name, value] of Object.entries(credentials))
+						headers.set(name, value);
+					init = { ...init, headers };
+				}
+				if (signal) {
+					const start = this.#onSend.get(signal);
+					if (start) {
+						this.#onSend.delete(signal);
+						start();
 					}
-				: fetcher,
+				}
+				return fetcher(input, init);
+			},
 			options.skipSharedGatewayCooldown ? { cooldown: null } : undefined,
 		);
 		this.#discoveryCache = options.discoveryCache;
@@ -639,6 +651,9 @@ export class TedixHomeClient {
 			scope,
 			options.protocolSequence,
 		);
+		const { sendDeadline } = options;
+		if (scope && sendDeadline)
+			this.#onSend.set(scope.signal, () => scope.boundSend(sendDeadline()));
 		try {
 			return await this.#modernToolCallRounds(
 				toolName,

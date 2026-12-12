@@ -8,6 +8,7 @@ import * as z from "zod";
 import { randomUUID } from "node:crypto";
 import { UUID_RE } from "./work-identity";
 import { readBudgetMs, retryRead } from "./read-retry";
+import { SETTLE_SEND_BUDGET_MS } from "./shared";
 import { pollProjection, type PollWorkReads } from "./lane-dispatch-skips";
 import {
 	requestedRun,
@@ -109,7 +110,10 @@ export function createDispatcherCall({
 						args,
 						args[0] === "work" && args[1] === "start"
 							? readBudgetMs(READ_BUDGET_MS, running.size)
-							: undefined,
+							: readOperation === "work.settle"
+								? // The child watchdog covers setup plus one bounded write.
+									READ_BUDGET_MS + SETTLE_SEND_BUDGET_MS
+								: undefined,
 					);
 		const queuedAt = Date.now();
 		const result = requestedRun.getStore()?.direct

@@ -8014,11 +8014,12 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					? this.keepLease(receipt)
 					: undefined);
 			try {
-				let finished: Promise<unknown> | undefined;
 				if (admitted && stepLog && !preflightPaused && !turnEndDeferred) {
 					stepLog.add("finished", `Agent run ended: ${receipt.outcome}`);
-					finished = stepLog
-						.flush(false, RUN_STEP_FLUSH_MS)
+					// The turn-end message check is complete. A best-effort progress
+					// write must never hold the terminal receipt or its settlement.
+					void stepLog
+						.finish()
 						.catch((error) =>
 							this.log(
 								"run-steps-failed",
@@ -8030,7 +8031,6 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				await recordingCommits;
 				if (admitted && !turnEndDeferred)
 					await this.recordUnpushedCommits(receipt);
-				await finished;
 			} finally {
 				stop?.();
 			}
@@ -8732,7 +8732,27 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		);
 		await this.settle(receipt);
 	}
-	private async settle(receipt: Receipt) {
+	private readonly settlements = new Map<string, Promise<void>>();
+	private settle(receipt: Receipt) {
+		if (!receipt.attemptId) return this.settleOnce(receipt);
+		// A recovery pass can encounter the receipt while the run is closing.
+		// Only join a settlement under the same Work and executor fence.
+		const key = JSON.stringify([
+			receipt.itemId,
+			receipt.version,
+			receipt.attemptId,
+			receipt.session,
+			receipt.executorKey,
+		]);
+		const pending = this.settlements.get(key);
+		if (pending) return pending;
+		const settlement = this.settleOnce(receipt).finally(() => {
+			this.settlements.delete(key);
+		});
+		this.settlements.set(key, settlement);
+		return settlement;
+	}
+	private async settleOnce(receipt: Receipt) {
 		const lease = { stop: () => {} };
 		try {
 			await this.settleRun(receipt, lease);

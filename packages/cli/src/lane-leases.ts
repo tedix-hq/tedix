@@ -7,10 +7,7 @@ import type {
 	createLaneStepSender,
 } from "./lane-heartbeat";
 import { CliReadError } from "./hooks/hook-io";
-import {
-	RUN_STEP_SEND_BUDGET_MS,
-	RunStepsUnavailableError,
-} from "./lane-steps";
+import { RUN_CALL_TIMEOUT_MS, RunStepsUnavailableError } from "./lane-steps";
 import { inDarkWake } from "./stored-session-renewal";
 import { LEASE_WORKER_ENV, selfCommand } from "./shared";
 import { createLeaseRenewer, type LeaseRenewer } from "./lease-renewer";
@@ -271,8 +268,6 @@ type WorkerMessage =
 	| { id: number; event: LeaseEvent }
 	| { call: number; value?: unknown; error?: CallError };
 
-/** Longer than a step send's own budget, so only a stuck worker trips it. */
-const RUN_CALL_TIMEOUT_MS = RUN_STEP_SEND_BUDGET_MS + 15_000;
 /** How often the dispatcher counts down its pending run calls. */
 const RUN_CALL_TICK_MS = 1_000;
 /** How long the worker keeps an idle run's gateway connection. */

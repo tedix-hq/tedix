@@ -4,10 +4,11 @@ import { fileDiscoveryCache } from "./discovery-cache";
 import { resolveExternalAgentAuth } from "./external-agent";
 import { CliReadError } from "./hooks/hook-io";
 import { TedixHomeClient, type TedixHomeClientOptions } from "./home-client";
-import { fileNativeBootstrapCache } from "./native-bootstrap-cache";
+import { connectionNativeBootstrapCache } from "./native-bootstrap-cache";
 import { recordSessionScope } from "./session-scope";
 import { withTimeout } from "./shared";
 import {
+	RUN_CALL_TIMEOUT_MS,
 	RUN_STEP_SEND_BUDGET_MS,
 	RunStepsUnavailableError,
 } from "./lane-steps";
@@ -56,7 +57,6 @@ function laneGateway(
 ) {
 	const workspace = scope[scope.indexOf("--workspace") + 1]!;
 	const organization = scope[scope.indexOf("--organization") + 1]!;
-	const bootstrapCache = fileNativeBootstrapCache();
 	const discoveryCache = fileDiscoveryCache();
 	const connections = new WeakMap<
 		LeaseReceipt,
@@ -83,7 +83,12 @@ function laneGateway(
 			fetch: deps.fetch,
 			trafficComponent,
 		});
-		return { auth, client, protocolSequence: {} };
+		return {
+			auth,
+			client,
+			protocolSequence: {},
+			bootstrapCache: connectionNativeBootstrapCache(),
+		};
 	}
 
 	/** The run's connection and a call context that ends at `deadlineAt`. */
@@ -98,7 +103,7 @@ function laneGateway(
 			connection = await connect(session, executorKey);
 			connections.set(receipt, connection);
 		}
-		const { auth, client, protocolSequence } = connection;
+		const { auth, client, protocolSequence, bootstrapCache } = connection;
 		const ctx: NativeToolContext = {
 			client,
 			workspace,
@@ -234,25 +239,37 @@ export function createLaneStepSender(
 		const { attemptId, session, executorKey } = receipt;
 		if (!attemptId || !session || !executorKey)
 			throw new Error("Run steps require an admitted Attempt and executor");
-		const startedAt = Date.now();
-		const deadlineAt = startedAt + RUN_STEP_SEND_BUDGET_MS;
-		const send = async (callDeadlineAt: number) => {
+		// The worker watchdog bounds setup. Only the first actual append POST
+		// starts the two slices for sending and replaying this batch.
+		let deadlineAt = Date.now() + RUN_CALL_TIMEOUT_MS;
+		const send = async (retry = false) => {
 			const { connection, ctx } = await gateway.open(
 				receipt,
 				session,
 				executorKey,
-				callDeadlineAt,
+				deadlineAt,
 			);
-			const result = await boardCall(ctx, "work.append_work_attempt_steps", {
-				id: receipt.itemId,
-				attemptId,
-				steps,
-				...(appliedMessageIds.length ? { appliedMessageIds } : {}),
-			});
+			const result = await boardCall(
+				ctx,
+				"work.append_work_attempt_steps",
+				{
+					id: receipt.itemId,
+					attemptId,
+					steps,
+					...(appliedMessageIds.length ? { appliedMessageIds } : {}),
+				},
+				undefined,
+				() => {
+					if (retry) return deadlineAt;
+					const sentAt = Date.now();
+					deadlineAt = Math.min(deadlineAt, sentAt + RUN_STEP_SEND_BUDGET_MS);
+					return sentAt + RUN_STEP_SEND_BUDGET_MS / 2;
+				},
+			);
 			if (result.error) connection.protocolSequence = {};
 			return result;
 		};
-		let result = await send(startedAt + RUN_STEP_SEND_BUDGET_MS / 2);
+		let result = await send();
 		// A lost response can follow a committed append. The server deduplicates
 		// step sequence numbers per Attempt, so replay the same batch and IDs.
 		if (
@@ -262,7 +279,7 @@ export function createLaneStepSender(
 			) &&
 			Date.now() < deadlineAt
 		) {
-			result = await send(deadlineAt);
+			result = await send(true);
 		}
 		if (!result.error) return result.value;
 		if (runStepToolMissing(result.error.message))

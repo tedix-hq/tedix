@@ -11,6 +11,7 @@ import { resolveCommitFlag } from "./local-context";
 import { dim, errorText, green } from "./format";
 import { isRateLimitError, rateLimitRetryAfterMs } from "./home-rate-limit";
 import { transientReadFailure } from "./read-retry";
+import { SETTLE_SEND_BUDGET_MS } from "./shared";
 import {
 	cleanupAttemptWorktrees,
 	provisionAttemptWorktree,
@@ -540,6 +541,10 @@ export async function workSettle(
 			...(input.complete !== undefined ? { complete: input.complete } : {}),
 			...(metadata ? { metadata } : {}),
 		}),
+		undefined,
+		process.env.TEDIX_CLI_COMPONENT === "dispatcher"
+			? () => Date.now() + SETTLE_SEND_BUDGET_MS
+			: undefined,
 	);
 	if (call.error) {
 		// Preserve the pointer on failure: a heartbeat may have raced settlement.

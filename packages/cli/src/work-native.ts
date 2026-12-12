@@ -546,6 +546,7 @@ export async function boardCall(
 	callable: string,
 	args: Record<string, unknown>,
 	destructiveApprovalReason?: string,
+	sendDeadline?: () => number,
 ): Promise<BoardResult> {
 	const input = JSON.parse(JSON.stringify(args)) as Record<string, unknown>;
 	const state = nativeCommands.get(ctx)!;
@@ -775,6 +776,9 @@ export async function boardCall(
 		recordNativeTool(ctx, callable, descriptor.name);
 		const callOptions = {
 			...nativeOptions(ctx),
+			// Only the resolved tool gets the send budget. Bootstrap, catalog
+			// reads and any overflow evidence keep their own command bounds.
+			...(sendDeadline && { sendDeadline }),
 			...(expectedEndpoint === "osWorkspaces/outputs/get" ||
 			expectedEndpoint === "osWorkspaces/outputs/history"
 				? {

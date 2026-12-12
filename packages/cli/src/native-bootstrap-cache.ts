@@ -44,6 +44,33 @@ export interface NativeBootstrapCache {
 
 type Entries = Record<string, NativeBootstrapEntry & { at: number }>;
 
+/** A runner connection serves one session. Keep its catalog off the shared
+ * file so concurrent runs don't parse and rewrite every other session's
+ * schemas on the lease worker's event loop. Descriptor TTLs still apply. */
+export function connectionNativeBootstrapCache(): NativeBootstrapCache {
+	let cached:
+		| { key: string; at: number; entry: NativeBootstrapEntry }
+		| undefined;
+	return {
+		read(key) {
+			if (cached?.key !== key) return;
+			const age = Date.now() - cached.at;
+			if (age >= 0 && age < NATIVE_BOOTSTRAP_CACHE_TTL_MS) return cached.entry;
+			cached = undefined;
+		},
+		write(key, entry) {
+			const at =
+				cached?.key === key && cached.entry.bootstrap === entry.bootstrap
+					? cached.at
+					: Date.now();
+			cached = { key, at, entry };
+		},
+		forget(key) {
+			if (cached?.key === key) cached = undefined;
+		},
+	};
+}
+
 /** File-backed cache in the CLI credential directory; every failure is a miss. */
 export function fileNativeBootstrapCache(
 	opts?: CredentialStoreOpts & { now?: () => number },

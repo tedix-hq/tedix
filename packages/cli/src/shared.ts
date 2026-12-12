@@ -14,6 +14,8 @@ import type { InspectViewOptions } from "./format";
 import type { InteractiveOAuthScopeProfile } from "./oauth-scope-selection";
 
 export const LEASE_WORKER_ENV = "TEDIX_INTERNAL_LEASE_WORKER";
+/** Time for the runner's settlement POST, independent of CLI startup and discovery. */
+export const SETTLE_SEND_BUDGET_MS = 60_000;
 
 declare const __TEDIX_CLI_VERSION__: string | undefined;
 
