@@ -15,6 +15,7 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { KumoSelect } from "@/components/kumo/select";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
@@ -69,6 +70,14 @@ export function PersonalAgentEnrollments() {
 		},
 	});
 
+	const selectedProject = activeProjects.find(
+		(project) => project.id === projectId,
+	);
+	const canEnroll =
+		projects.isSuccess &&
+		!!selectedProject &&
+		!!name.trim() &&
+		!enroll.isPending;
 	return (
 		<PageSection>
 			<SectionHeader>
@@ -80,7 +89,7 @@ export function PersonalAgentEnrollments() {
 				className="grid gap-3"
 				onSubmit={(event) => {
 					event.preventDefault();
-					if (name.trim() && projectId) enroll.mutate();
+					if (canEnroll) enroll.mutate();
 				}}
 			>
 				<div className="grid gap-1">
@@ -102,22 +111,34 @@ export function PersonalAgentEnrollments() {
 						onChange={(event) => setImageUrl(event.target.value)}
 					/>
 				</div>
-				<div className="grid gap-1">
-					<Label htmlFor="personal-agent-project">Project</Label>
-					<select
+				{projects.isError ? (
+					<LoadError
+						title="Projects could not be loaded"
+						error={projects.error}
+						onRetry={() => projects.refetch()}
+						retrying={projects.isFetching}
+					/>
+				) : projects.isSuccess && !activeProjects.length ? (
+					<Empty
+						appearance="inline"
+						title="No eligible projects"
+						description="Link an active project to an objective to enroll an agent."
+					/>
+				) : (
+					<KumoSelect<string>
 						id="personal-agent-project"
-						className="h-9 rounded-md border border-kumo-line bg-kumo-base px-2"
-						value={projectId}
-						onChange={(event) => setProjectId(event.target.value)}
-					>
-						<option value="">Choose an active project</option>
-						{activeProjects.map((project) => (
-							<option key={project.id} value={project.id}>
-								{project.name}
-							</option>
-						))}
-					</select>
-				</div>
+						label="Project"
+						loading={projects.isPending}
+						disabled={enroll.isPending}
+						placeholder="Choose an active project"
+						value={selectedProject?.id ?? null}
+						onValueChange={(value) => setProjectId(value ?? "")}
+						items={activeProjects.map(({ id, name }) => ({
+							value: id,
+							label: name,
+						}))}
+					/>
+				)}
 				{enroll.isError && (
 					<Alert variant="destructive">
 						<AlertDescription>{errorMessage(enroll.error)}</AlertDescription>
@@ -127,7 +148,7 @@ export function PersonalAgentEnrollments() {
 					<Button
 						type="submit"
 						loading={enroll.isPending}
-						disabled={enroll.isPending || !name.trim() || !projectId}
+						disabled={!canEnroll}
 					>
 						Enroll agent
 					</Button>
