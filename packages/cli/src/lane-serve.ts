@@ -9451,6 +9451,39 @@ export class LaneDispatcher {
 	}
 
 	/**
+	 * The executors with a runner on this machine for the Work's project, when
+	 * the project has runners of its own (such as an ops checkout); undefined
+	 * when any runner may take it. On 12 Dec 2026 Clef moved ops Work to Codex,
+	 * whose runner uses the source checkout; it moved back every 5 minutes and
+	 * never started. A project-scoped any-local runner names no executor.
+	 */
+	private projectRunnerExecutors(
+		item: DispatchItem,
+	): ReadonlySet<string> | undefined {
+		if (!item.projectId) return undefined;
+		const scope = this.options.scope;
+		const workspace = scope.indexOf("--workspace");
+		let duties: ReturnType<typeof runnersForWork>;
+		try {
+			duties = runnersForWork(
+				this.deps.runners(this.ownerEnv),
+				scope[scope.indexOf("--organization") + 1]!,
+				item.projectId,
+				workspace < 0 ? undefined : scope[workspace + 1],
+			);
+		} catch {
+			return undefined;
+		}
+		const named = duties.filter(
+			(duty) =>
+				duty.project === item.projectId && duty.executor !== "any-local",
+		);
+		return named.length
+			? new Set(named.map((duty) => duty.executor))
+			: undefined;
+	}
+
+	/**
 	 * The server picks a tool and model from the routes available now. A saved
 	 * choice is reused while eligible, until the Work retries. Returns the
 	 * updated Work when it moved to another tool, false when it can start on
@@ -9465,6 +9498,8 @@ export class LaneDispatcher {
 	): Promise<DispatchItem | false | null> {
 		const from = String(assignedExecutor(item));
 		if (!this.canChooseSettings(item, this.policy)) return false;
+		const served = this.projectRunnerExecutors(item);
+		if (served) eligible = eligible.filter((executor) => served.has(executor));
 		const key = toolChoiceKey(item, failedAttemptId);
 		const file = join(this.directory, "tool-choices.state");
 		if (!this.toolChoices) {

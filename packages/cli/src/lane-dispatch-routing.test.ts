@@ -584,3 +584,37 @@ it("re-reads Work whose executor changed before reassignment instead of holding 
 		expect(log).not.toContain("Routing hold");
 	}
 });
+it("offers Clef only the executors with a runner for a project that has its own runners", async () => {
+	const f = fixture();
+	const runner = (
+		executor: RunnerDuty["executor"],
+		repo: string,
+		project?: string,
+	): RunnerDuty => ({
+		workspace: "acme",
+		organization: "org_acme",
+		executor,
+		repo,
+		...(project ? { project } : {}),
+		coordinated: true,
+		acceptProposed: false,
+		enabled: true,
+	});
+	// Codex uses the source checkout; only Claude Code and a scoped any-local
+	// runner have the project's own checkout.
+	f.duties.push(
+		runner("codex", "/runners/source"),
+		runner("claude-code", "/runners/ops", f.item.projectId!),
+		runner("any-local", "/runners/ops", f.item.projectId!),
+	);
+	await f.create().tick();
+	// The live ask and its shadow both leave Codex out.
+	expect(
+		new Set(
+			f.control.toolChoices.flatMap(({ tools }) =>
+				tools.map(({ executor }) => executor),
+			),
+		),
+	).toEqual(new Set(["claude-code"]));
+	expect(f.item.executorId).toBe("claude-code");
+});
