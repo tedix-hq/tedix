@@ -91,7 +91,41 @@ type LogEvent = {
 	};
 };
 
-export function compactRow(event: LogEvent) {
+// Cloudflare records the alarm time on the invocation and the thrown error
+// on a separate event. Never borrow an exception from a sibling request.
+function requestKey({ $metadata: meta }: LogEvent) {
+	return meta?.service && meta.traceId && meta.requestId
+		? JSON.stringify([meta.service, meta.traceId, meta.requestId])
+		: undefined;
+}
+
+type WorkerError = { errorName: string; errorMessage: string };
+
+function workerErrors(events: LogEvent[]) {
+	const errors = new Map<string, WorkerError>();
+	for (const event of events) {
+		const key = requestKey(event);
+		const exception = event.source?.exception;
+		const message = event.source?.message;
+		if (
+			key &&
+			typeof message === "string" &&
+			exception &&
+			typeof exception === "object" &&
+			"name" in exception &&
+			typeof exception.name === "string" &&
+			"timestamp" in exception
+		) {
+			errors.set(key, {
+				errorName: exception.name,
+				errorMessage: message.replace(/\x1b\[[0-9;]*m/g, ""),
+			});
+		}
+	}
+	return errors;
+}
+
+export function compactRow(event: LogEvent, error?: WorkerError) {
 	const source = event.source ?? {};
 	const timing = Object.fromEntries(
 		Object.entries(source).filter(
@@ -173,6 +207,13 @@ export function compactRow(event: LogEvent) {
 				}
 			: {}),
 		workerOutcome: event.$workers?.outcome,
+		...error,
+		...(source.component === "tedi-runtime"
+			? {
+					exceptionNames: source.exceptionNames,
+					messageClass: source.messageClass,
+				}
+			: {}),
 		httpStatus: event.$workers?.event?.response?.status,
 		message:
 			typeof source.message === "string"
@@ -215,7 +256,11 @@ if (import.meta.main) {
 			result.events.events,
 			gatewayText,
 		);
-		for (const event of events) console.log(compactRow(event));
+		const errors = workerErrors(events);
+		for (const event of events) {
+			const key = event.$workers?.outcome === "exception" && requestKey(event);
+			console.log(compactRow(event, key ? errors.get(key) : undefined));
+		}
 		console.error(
 			`${events.length} events; ${new Date(query.timeframe.from).toISOString()} to ${new Date(query.timeframe.to).toISOString()}`,
 		);
