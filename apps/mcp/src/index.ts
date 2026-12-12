@@ -57,6 +57,7 @@ import { handleExternalAgentSessionExchange } from "./external-agent-session";
 import { type PoppyDoorTraffic } from "./poppy-door-traffic";
 import { unexpectedGatewayErrorResponse } from "./upstream";
 import { handleInternalSubscriptionPublish } from "./mcp-events-routes";
+import { deferAggregateRevalidation } from "./aggregate-surface";
 import { routeByHostname } from "./hostname-routing";
 import { handleInternalRoutes } from "./internal-routes";
 import { handlePublicProbe, handlePublicRoutes } from "./public-routes";
@@ -151,17 +152,19 @@ const worker = {
 		);
 		if (auth instanceof Response) return auth;
 
-		return routeByHostname({
-			auth,
-			url,
-			hostname,
-			clientIp,
-			isDev,
-			env,
-			ctx,
-			phaseTimings,
-			traffic,
-		});
+		return deferAggregateRevalidation(ctx, () =>
+			routeByHostname({
+				auth,
+				url,
+				hostname,
+				clientIp,
+				isDev,
+				env,
+				ctx,
+				phaseTimings,
+				traffic,
+			}),
+		);
 	},
 };
 

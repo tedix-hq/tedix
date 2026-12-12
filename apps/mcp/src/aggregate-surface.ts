@@ -50,6 +50,28 @@ const log = createMcpLogger("mcp.router");
 const AGGREGATE_ENTRY_TIMEOUT_MS = 12_000;
 const AGGREGATE_LOAD_WEDGE_EVICT_MS = 45_000;
 const requestRevalidations = new WeakMap<object, Set<string>>();
+const foregroundResponses = new WeakMap<
+	ExecutionContext,
+	{ ready: Promise<void>; revalidationScheduled: boolean }
+>();
+
+/** Give the response's tool hydration and cache reads priority over stale refreshes. */
+export async function deferAggregateRevalidation(
+	ctx: ExecutionContext,
+	respond: () => Promise<Response>,
+): Promise<Response> {
+	const ready = Promise.withResolvers<void>();
+	foregroundResponses.set(ctx, {
+		ready: ready.promise,
+		revalidationScheduled: false,
+	});
+	try {
+		return await respond();
+	} finally {
+		foregroundResponses.delete(ctx);
+		ready.resolve();
+	}
+}
 
 // Background rebuild after a stale L2/L3 serve; refreshes L1 + L2 + L3. Single-
 // flight per key; failures are swallowed (the stale entry remains until hard TTL).
@@ -72,6 +94,12 @@ async function revalidateAggregate(
 		if (seen.has(cacheKey)) return;
 		seen.add(cacheKey);
 		requestRevalidations.set(ctx, seen);
+		const foreground = foregroundResponses.get(ctx);
+		if (foreground) {
+			if (foreground.revalidationScheduled) return;
+			foreground.revalidationScheduled = true;
+			await foreground.ready;
+		}
 	}
 	// One background rebuild per isolate at a time. Each rebuild holds a fresh
 	// graph plus its serialized snapshot beside the surfaces being served; on

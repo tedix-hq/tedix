@@ -29,7 +29,10 @@ import {
 	toInternalResolveResult,
 	internalToolCache,
 } from "./aggregate-internal-tools";
-import { aggregateAndPrefixTools } from "./aggregate-surface";
+import {
+	aggregateAndPrefixTools,
+	deferAggregateRevalidation,
+} from "./aggregate-surface";
 import {
 	aggregateRevalidateInFlight,
 	aggregateSurfaceCache,
@@ -227,7 +230,7 @@ describe("aggregate snapshot memory", () => {
 		expect(r2.bucket.put).toHaveBeenCalledTimes(1);
 	});
 
-	it("finishes publishing L2 before probing R2 for an unchanged revalidation", async () => {
+	it("starts stale revalidation after the foreground and publishes L2 before probing R2", async () => {
 		const loadRoot = () =>
 			aggregateAndPrefixTools(
 				[{ slug: "source", prefix: "source" }],
@@ -240,6 +243,7 @@ describe("aggregate snapshot memory", () => {
 		await loadRoot();
 		await settleBackground();
 		vi.setSystemTime(Date.now() + AGGREGATE_SURFACE_CACHE_TTL_MS + 1);
+		colo.cache.match.mockClear();
 		r2.bucket.put.mockClear();
 
 		let published = false;
@@ -254,7 +258,19 @@ describe("aggregate snapshot memory", () => {
 			publishedAtProbe = published;
 			return head(key);
 		});
-		await loadRoot();
+		await deferAggregateRevalidation(ctx, async () => {
+			const stale = await loadRoot();
+			expect(stale.tools.map((tool) => tool.toolId)).toEqual([
+				"source__read_item",
+				"source__list_items",
+			]);
+			expect(
+				colo.cache.match.mock.calls.some(([request]) =>
+					request.url.includes("/revalidation-lease/"),
+				),
+			).toBe(false);
+			return new Response();
+		});
 		await settleBackground();
 
 		expect(publishedAtProbe).toBe(true);
