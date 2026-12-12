@@ -771,6 +771,11 @@ its title or description. Search ignores case, punctuation and word order.
 It accepts `--project <id>`, `--disposition <value>`,
 `--kind <kind>` and `--limit <n>` (1–100).
 
+`tedix -w connect work scorecard` shows runs started in the last 24 hours,
+how many finished or failed, and the models observed for each tedi and runner.
+Finished includes failures. `--json` returns the rows as an array, with `null`
+when no model was observed.
+
 ### Local Work dispatcher
 
 `tedix lane serve --executor codex --rules <skill-uuid> --project <project-uuid> --repo <checkout>`

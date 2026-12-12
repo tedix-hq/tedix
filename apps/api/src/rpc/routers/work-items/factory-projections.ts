@@ -2,7 +2,10 @@ import {
 	readAgentScorecardActivity,
 	readAgentScorecardHistory,
 } from "@tedix/db/queries/work-items/agent-scorecard";
-import { summarizeAgentHistory } from "../../../services/agent-history";
+import {
+	summarizeAgentHistory,
+	summarizeDailyRunnerScorecard,
+} from "../../../services/agent-history";
 import { summarizeAgentWeeklyScorecard } from "../../../services/agent-weekly-scorecard";
 import { summarizeTediScorecard } from "../../../services/agent-scorecard";
 import {
@@ -33,7 +36,7 @@ const projectionOs = authOs.use(
 		"mcp:messaging.read",
 	),
 );
-// Queue readiness and verification are advertised to Work readers.
+// Queue readiness, verification and the agent scorecard are advertised to Work readers.
 const workReadProjectionOs = authOs.use(
 	withAuthorization(
 		{
@@ -228,7 +231,7 @@ export const listRecoveryProjectionProcedure =
 	});
 
 export const getAgentScorecardProcedure =
-	projectionOs.getAgentScorecard.handler(async ({ context, input }) => {
+	workReadProjectionOs.getAgentScorecard.handler(async ({ context, input }) => {
 		const now = Date.now();
 		const activity = await readAgentScorecardActivity(context.db, {
 			orgId: requireOrgId(context),
@@ -246,8 +249,20 @@ export const getAgentScorecardProcedure =
 			since: new Date(now - 30 * 86_400_000).toISOString(),
 			now: new Date(now).toISOString(),
 		});
+		const tedis = summarizeTediScorecard(activity, now);
+		const daily = [
+			...summarizeDailyRunnerScorecard(facts, now),
+			...tedis.map((row) => ({
+				agent: `${row.runner} (tedi)`,
+				runs: row.started,
+				finished: row.finished,
+				failed: row.failed,
+				model: row.model,
+			})),
+		].sort((a, b) => b.runs - a.runs || a.agent.localeCompare(b.agent));
 		return {
-			tedis: summarizeTediScorecard(activity, now),
+			daily,
+			tedis: tedis.map(({ finished, model, ...row }) => row),
 			history: summarizeAgentHistory(facts, now),
 			weekly: summarizeAgentWeeklyScorecard(facts, now),
 			localMetrics: activity.localMetrics.map((metric) => ({

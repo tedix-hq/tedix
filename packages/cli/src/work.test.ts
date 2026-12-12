@@ -433,6 +433,35 @@ test("work health prints project findings and preserves the report in JSON", asy
 	expect(JSON.parse(json.out.join("\n"))).toEqual(report);
 });
 
+test("work scorecard prints the scorecard rows as a table or JSON", async () => {
+	const daily = [
+		{
+			agent: "codex",
+			runs: 5,
+			finished: 3,
+			failed: 1,
+			model: "model-a, model-b",
+		},
+		{ agent: "Juniper (tedi)", runs: 2, finished: 2, failed: 0, model: null },
+	];
+	const respond = () => ({ daily });
+	const { ctx, sources } = makeContext({}, undefined, respond);
+	expect(await capture("scorecard", ctx)).toEqual({
+		code: 0,
+		out: [JSON.stringify(daily)],
+		err: [],
+	});
+	expect(sources).toEqual(["work.get_agent_scorecard({})"]);
+	const text = makeContext({}, undefined, respond, { json: false });
+	const result = await capture("scorecard", text.ctx);
+	expect(result.code).toBe(0);
+	expect(result.out.map((line) => line.replace(/\s{2,}/g, " | "))).toEqual([
+		"AGENT | RUNS | FINISHED | FAILED | MODEL",
+		"codex | 5 | 3 | 1 | model-a, model-b",
+		"Juniper (tedi) | 2 | 2 | 0 | —",
+	]);
+});
+
 test("work find sends search words to the resolve projection", async () => {
 	const query = "resource pools requirements reservations";
 	const { ctx, nativeCalls } = makeContext({}, undefined, () => ({

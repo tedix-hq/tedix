@@ -10,8 +10,8 @@ const nonNegativeNumber = (value: unknown): number | null =>
 		? value
 		: null;
 
-export function summarizeTediScorecard(activity: Activity, now: number): Row[] {
-	const rows = new Map<string, Row>(
+export function summarizeTediScorecard(activity: Activity, now: number) {
+	const rows = new Map<string, Row & { finished: number; models: Set<string> }>(
 		activity.agents.map((agent) => [
 			agent.id,
 			{
@@ -19,7 +19,9 @@ export function summarizeTediScorecard(activity: Activity, now: number): Row[] {
 				runner: agent.name || agent.fallbackName,
 				started: 0,
 				done: 0,
+				finished: 0,
 				failed: 0,
+				models: new Set<string>(),
 				durationMs: 0,
 				costUsd: null,
 				tokens: null,
@@ -35,8 +37,18 @@ export function summarizeTediScorecard(activity: Activity, now: number): Row[] {
 		const row = run.tediId ? rows.get(run.tediId) : undefined;
 		if (!row) return;
 		row.started++;
-		if (run.status === "completed" || run.status === "done") row.done++;
-		if (run.status === "failed" || run.status === "expired") row.failed++;
+		const done = run.status === "completed" || run.status === "done";
+		const failed = run.status === "failed" || run.status === "expired";
+		if (done) row.done++;
+		if (failed) row.failed++;
+		if (
+			run.finishedAt ||
+			done ||
+			failed ||
+			run.status === "canceled" ||
+			run.status === "cancelled"
+		)
+			row.finished++;
 		if (run.startedAt && row.durationMs !== null) {
 			const duration =
 				(run.finishedAt ? Date.parse(run.finishedAt) : now) -
@@ -98,6 +110,7 @@ export function summarizeTediScorecard(activity: Activity, now: number): Row[] {
 	for (const call of usage) {
 		const row = call.tediId ? rows.get(call.tediId) : undefined;
 		if (!row) continue;
+		if (call.model) row.models.add(call.model);
 		const tokens = nonNegativeNumber(call.tokens);
 		if (tokens === null) unknownTokens.add(row.id);
 		else row.tokens = (row.tokens ?? 0) + Math.round(tokens);
@@ -107,5 +120,8 @@ export function summarizeTediScorecard(activity: Activity, now: number): Row[] {
 	}
 	for (const id of unknownTokens) rows.get(id)!.tokens = null;
 	for (const id of unknownCosts) rows.get(id)!.costUsd = null;
-	return [...rows.values()];
+	return [...rows.values()].map(({ models, ...row }) => ({
+		...row,
+		model: [...models].sort().join(", ") || null,
+	}));
 }

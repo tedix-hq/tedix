@@ -17,6 +17,92 @@ const number = (value: unknown): number | null =>
 		? value
 		: null;
 
+function scorecardAttempts(rows: Facts["rows"], now: number) {
+	const attempts = new Map<string, Facts["rows"][number]>();
+	for (const attempt of rows) {
+		const telemetryAt =
+			typeof attempt.telemetryStartedAt === "string"
+				? Date.parse(attempt.telemetryStartedAt)
+				: NaN;
+		const matches =
+			telemetryAt >= Date.parse(attempt.startedAt) &&
+			telemetryAt <=
+				(attempt.finishedAt ? Date.parse(attempt.finishedAt) : now);
+		const candidate = matches
+			? attempt
+			: {
+					...attempt,
+					sessionId: null,
+					model: null,
+					costUsd: null,
+					inputTokens: null,
+					outputTokens: null,
+				};
+		const previous = attempts.get(attempt.id);
+		// Multiple reports of one host session must never multiply Attempts or usage.
+		if (!previous || (!previous.sessionId && candidate.sessionId))
+			attempts.set(attempt.id, candidate);
+	}
+	return [...attempts.values()];
+}
+
+function runnerIdentity(
+	attempt: Facts["rows"][number],
+	metrics: Record<string, unknown>,
+) {
+	const harness = attempt.externalSessionKey?.split(":")[0];
+	const executor =
+		harness === "claude" ? "claude-code" : harness || attempt.executorType;
+	const model =
+		typeof metrics.modelId === "string"
+			? metrics.modelId
+			: typeof attempt.model === "string"
+				? attempt.model
+				: null;
+	return { executor, model };
+}
+
+export function summarizeDailyRunnerScorecard(facts: Facts, now: number) {
+	const recent = facts.rows.filter((attempt) => {
+		const started = Date.parse(attempt.startedAt);
+		return (
+			attempt.executorType === "external_agent" &&
+			started >= now - DAY &&
+			started <= now
+		);
+	});
+	const runners = new Map<
+		string,
+		{ runs: number; finished: number; failed: number; models: Set<string> }
+	>();
+	for (const attempt of scorecardAttempts(recent, now)) {
+		const metadata = isRecord(attempt.metadata) ? attempt.metadata : {};
+		const metrics = isRecord(metadata.runnerMetrics)
+			? metadata.runnerMetrics
+			: {};
+		const { executor, model } = runnerIdentity(attempt, metrics);
+		let row = runners.get(executor);
+		if (!row) {
+			row = { runs: 0, finished: 0, failed: 0, models: new Set<string>() };
+			runners.set(executor, row);
+		}
+		row.runs++;
+		if (attempt.outcome !== null) row.finished++;
+		if (
+			attempt.outcome === "failed" ||
+			attempt.outcome === "expired" ||
+			attempt.outcome === "rejected"
+		)
+			row.failed++;
+		if (model) row.models.add(model);
+	}
+	return [...runners].map(([agent, { models, ...counts }]) => ({
+		agent,
+		...counts,
+		model: [...models].sort().join(", ") || null,
+	}));
+}
+
 export function summarizeAgentHistory(facts: Facts, now: number): History {
 	const eventSchema = RepositoryEventSchema.pick({
 		kind: true,
@@ -66,31 +152,7 @@ export function summarizeAgentHistory(facts: Facts, now: number): History {
 		} else if (event.kind === "ci_red" || event.kind === "ci_green")
 			add(checks, key(event.repository, event.branch, event.sha), event);
 	}
-	const attempts = new Map<string, Facts["rows"][number]>();
-	for (const attempt of facts.rows) {
-		const telemetryAt =
-			typeof attempt.telemetryStartedAt === "string"
-				? Date.parse(attempt.telemetryStartedAt)
-				: NaN;
-		const matches =
-			telemetryAt >= Date.parse(attempt.startedAt) &&
-			telemetryAt <=
-				(attempt.finishedAt ? Date.parse(attempt.finishedAt) : now);
-		const candidate = matches
-			? attempt
-			: {
-					...attempt,
-					sessionId: null,
-					model: null,
-					costUsd: null,
-					inputTokens: null,
-					outputTokens: null,
-				};
-		const previous = attempts.get(attempt.id);
-		// Multiple reports of one host session must never multiply Attempts or usage.
-		if (!previous || (!previous.sessionId && candidate.sessionId))
-			attempts.set(attempt.id, candidate);
-	}
+	const attempts = scorecardAttempts(facts.rows, now);
 	return {
 		observedAt: new Date(now).toISOString(),
 		windows: ([7, 30] as const).map((days) => {
@@ -107,7 +169,7 @@ export function summarizeAgentHistory(facts: Facts, now: number): History {
 					commits: Map<string, string>;
 				}
 			>();
-			for (const attempt of attempts.values()) {
+			for (const attempt of attempts) {
 				const started = Date.parse(attempt.startedAt);
 				if (!Number.isFinite(started) || started < since || started > now)
 					continue;
@@ -115,17 +177,7 @@ export function summarizeAgentHistory(facts: Facts, now: number): History {
 				const metrics = isRecord(metadata.runnerMetrics)
 					? metadata.runnerMetrics
 					: {};
-				const harness = attempt.externalSessionKey?.split(":")[0];
-				const executor =
-					harness === "claude"
-						? "claude-code"
-						: harness || attempt.executorType;
-				const model =
-					typeof metrics.modelId === "string"
-						? metrics.modelId
-						: typeof attempt.model === "string"
-							? attempt.model
-							: null;
+				const { executor, model } = runnerIdentity(attempt, metrics);
 				const key = JSON.stringify([executor, model]);
 				let group = groups.get(key);
 				if (!group) {

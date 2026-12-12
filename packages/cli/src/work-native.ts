@@ -219,6 +219,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	get_capability_coverage: "capabilities/coverage",
 	list_unmapped_capability_entities: "capabilities/unmapped",
 	list_work_item_cli_rows: "workItems/listCliProjection",
+	get_agent_scorecard: "workItems/getAgentScorecard",
 	accept_work_item: "workItems/accept",
 	add_work_item_comment: "workItems/addComment",
 	// Retired spelling, kept for servers that have not renamed the tool yet.

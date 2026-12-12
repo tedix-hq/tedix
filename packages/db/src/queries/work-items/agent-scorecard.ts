@@ -333,6 +333,7 @@ export async function readAgentScorecardActivity(
 				id: costs.gatewayLogId,
 				runId: costs.runId,
 				tediId: costs.tediId,
+				model: costs.model,
 				workItemId: costs.workItemId,
 				tokens: costs.totalTokens,
 				costUsd: costs.estimatedCostUsd,
@@ -355,6 +356,7 @@ export async function readAgentScorecardActivity(
 					string | null
 				>`${jsonRead(db, charges.metadata, ["runId"])}`.as("scorecard_run_id"),
 				tediId: charges.tediId,
+				model: charges.model,
 				tokens: sql<
 					number | null
 				>`${charges.inputTokens} + ${charges.outputTokens}`

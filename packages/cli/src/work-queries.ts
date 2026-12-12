@@ -4,6 +4,7 @@ import {
 	ListWorkActivityResultSchema,
 	type ListWorkActivityInput,
 	type WorkActivityEvent,
+	GetAgentScorecardResultSchema,
 	WorkItemDispositionSchema,
 	WorkItemKindSchema,
 	WorkItemReviewPolicySchema,
@@ -1304,6 +1305,48 @@ export async function workAttempts(
 	return ok(ctx, { data: rows, nextCursor }, () =>
 		console.log(renderWorkAttemptsTable(rows, ctx.color)),
 	);
+}
+
+const workScorecardSchema = GetAgentScorecardResultSchema.pick({ daily: true });
+
+export async function workScorecard(ctx: WorkContext): Promise<number> {
+	const call = await boardCall(ctx, "work.get_agent_scorecard", {});
+	if (call.error)
+		return fail(
+			ctx,
+			call.error,
+			`Could not read agent scorecard: ${call.error.message}`,
+		);
+
+	const result = workScorecardSchema.safeParse(call.value);
+	if (!result.success || !result.data.daily) {
+		const message = "The server did not return a 24-hour agent scorecard.";
+		return fail(ctx, { message }, message);
+	}
+	const rows = result.data.daily;
+	return ok(ctx, rows, () => {
+		if (rows.length === 0) {
+			console.log("No agent activity in the last 24 hours.");
+			return;
+		}
+		const printable = rows.map((row) => ({
+			...row,
+			agent: stripControlChars(row.agent),
+			model: row.model === null ? "—" : stripControlChars(row.model),
+		}));
+		const width = printable.reduce(
+			(max, row) => Math.max(max, row.agent.length),
+			5,
+		);
+		console.log(
+			`${"AGENT".padEnd(width)}  ${"RUNS".padStart(6)}  FINISHED  FAILED  MODEL`,
+		);
+		for (const row of printable) {
+			console.log(
+				`${row.agent.padEnd(width)}  ${String(row.runs).padStart(6)}  ${String(row.finished).padStart(8)}  ${String(row.failed).padStart(6)}  ${row.model}`,
+			);
+		}
+	});
 }
 
 /** `events` — list a Work Item's immutable event ledger. */

@@ -48,6 +48,7 @@ import {
 	workEvidence,
 	workAttempts,
 	workEvents,
+	workScorecard,
 	workCheckpoint,
 } from "./work-queries";
 import {
@@ -337,6 +338,7 @@ Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
            · portfolio [--json] (health and open and ready Work counts by area)
            · get <id> · context <id>
            · health [--project <id>] [--json] (show Work graph findings)
+           · scorecard [--json] (tedi and runner activity over the last 24 hours)
            In a terminal, list and find shorten titles to fit the width; piped output keeps
            them whole.
            Each accepted row shows its readiness, the same check runners use: ready, or why it
@@ -489,6 +491,7 @@ const VERBS: Record<string, VerbHandler> = {
 	activity: (ctx, id) => workActivity(ctx, id),
 	health: (ctx, id) => workHealth(ctx, id),
 	verification: workVerification,
+	scorecard: (ctx) => workScorecard(ctx),
 	find: (ctx, id, text) => workFind(ctx, text ? `${id} ${text}` : id),
 	create: (ctx, id, text) => workCreate(ctx, text ? `${id} ${text}` : id),
 	accept: (ctx, id) => workAccept(ctx, id),

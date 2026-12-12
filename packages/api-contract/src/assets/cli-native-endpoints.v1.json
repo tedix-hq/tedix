@@ -72,6 +72,7 @@
 		"workItems/decideEscalatedReview",
 		"workItems/detachCaseWorkItem",
 		"workItems/getAdmissionSpecification",
+		"workItems/getAgentScorecard",
 		"workItems/getById",
 		"workItems/getCase",
 		"workItems/getCheckpointProjection",

@@ -3422,7 +3422,16 @@ export const AgentWeeklyScorecardSchema = z.object({
 	since: z.iso.datetime(),
 	rows: z.array(AgentKindScorecardRowSchema),
 });
+/** Activity for runs started in the last 24 hours, as of the scorecard read. */
+export const DailyAgentScorecardRowSchema = z.object({
+	agent: z.string(),
+	runs: z.number().int().nonnegative(),
+	finished: z.number().int().nonnegative(),
+	failed: z.number().int().nonnegative(),
+	model: z.string().nullable(),
+});
 export const GetAgentScorecardResultSchema = z.object({
+	daily: z.array(DailyAgentScorecardRowSchema).optional(),
 	history: AgentHistorySchema.optional(),
 	weekly: AgentWeeklyScorecardSchema.optional(),
 	tedis: z.array(AgentScorecardRowSchema),
