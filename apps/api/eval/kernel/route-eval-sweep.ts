@@ -28,7 +28,7 @@ import type { KernelContext } from "../../src/rpc/routers/kernel/context-assembl
 import {
 	buildUserPrompt,
 	SYSTEM_PROMPT,
-} from "../../src/rpc/routers/kernel/route-planner";
+} from "../../src/rpc/routers/kernel/route-prompt";
 import {
 	KernelRouteDecisionSchema,
 	normalizeRouteDecisionCandidate,

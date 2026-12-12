@@ -6,6 +6,13 @@ import {
 	type KernelRouteDecision,
 } from "./route-schema";
 
+// Modest bounds — the planner emits a small typed object plus a short message.
+export const MAX_OUTPUT_TOKENS = 3000;
+// Workers AI reasoning models default to maximum effort, and GLM 5.3 spent the
+// whole route budget thinking and returned no route. A route or a short Home
+// answer needs little.
+export const ROUTE_PROVIDER_OPTIONS = { workersAi: { reasoningEffort: "low" } };
+
 /** Remove presentation text around one complete JSON object; never repair its fields. */
 export async function repairRouteDecisionText({
 	text,

@@ -70,7 +70,7 @@ vi.mock("./organization-gateway-app", () => ({
 	organizationGatewayApp: vi.fn(async () => "org-1-unified"),
 }));
 
-import { HomeAnswerIncompleteError } from "./route-planner";
+import { HomeAnswerIncompleteError } from "./route-streams";
 import { runKernelTurnWork } from "./turn-work";
 import {
 	type HomeTurnRuntimeEventInput,

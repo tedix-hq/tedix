@@ -4,10 +4,8 @@ import { simulateReadableStream } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { KernelContext } from "./context-assembly";
-import {
-	planKernelRoute as runPlanKernelRoute,
-	shapeRouteUsage as actualShapeRouteUsage,
-} from "./route-planner";
+import { planKernelRoute as runPlanKernelRoute } from "./route-planner";
+import { shapeRouteUsage as actualShapeRouteUsage } from "./route-usage";
 import {
 	type KernelRouteDecision,
 	normalizeRouteDecisionCandidate,

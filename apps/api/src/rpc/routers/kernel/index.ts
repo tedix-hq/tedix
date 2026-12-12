@@ -101,12 +101,8 @@ import { groundedRosterDecision } from "./grounded-roster";
 import { createKernelHistorySummarizer } from "./history-summarizer";
 import type { KernelEnv } from "./llm";
 import { configuredKernelModel } from "./llm";
-import type {
-	KernelRouteHedge,
-	PlanKernelRouteArgs,
-	KernelRouteTraceInput,
-	KernelRouteUsage,
-} from "./route-planner";
+import type { KernelRouteHedge, PlanKernelRouteArgs } from "./route-planner";
+import type { KernelRouteTraceInput, KernelRouteUsage } from "./route-usage";
 import { workWriteGateway } from "./work-write-gateway";
 import { planKernelRoute } from "./route-planner";
 import {

@@ -12,7 +12,7 @@ import { env } from "cloudflare:workers";
 
 import type { BodyExecutionResult } from "@tedix/api-contract/schemas/body-certification";
 import type { KernelRouteDecision } from "./route-schema";
-import type { KernelRouteTraceInput } from "./route-planner";
+import type { KernelRouteTraceInput } from "./route-usage";
 import {
 	DEFAULT_TRACE_SAFETY_POLICY,
 	redactBundleFile,

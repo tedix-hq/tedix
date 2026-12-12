@@ -37,7 +37,7 @@ import {
 	unresolvedSkillReferences,
 } from "./context-assembly";
 import { SYSTEM_PROMPT_RESERVE_CHARS } from "./context-relevance";
-import { SYSTEM_PROMPT } from "./route-planner";
+import { SYSTEM_PROMPT } from "./route-prompt";
 import {
 	renderHomeContextPrompt,
 	renderHomeTurnContext,

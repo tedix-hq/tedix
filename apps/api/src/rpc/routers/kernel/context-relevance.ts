@@ -98,7 +98,7 @@ export function rankByQueryRelevance<T>(
 
 /**
  * Chars reserved for the route-planner SYSTEM_PROMPT, which `assembleHomeContext`
- * cannot import without a cycle (`route-planner.ts` imports the renderer from
+ * cannot import without a cycle (`route-prompt.ts` imports the renderer from
  * this module). The measured 9,843 chars round up to 9,900. The budget test
  * catches prompt growth past that reserve.
  */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { KernelExecutionAttempt } from "./gateway-attribution";
-import type { KernelRouteUsage } from "./route-planner";
+import type { KernelRouteUsage } from "./route-usage";
 import { aggregateTurnUsage } from "./turn-usage";
 
 function attempt(id: string, input = 100, output = 20): KernelExecutionAttempt {

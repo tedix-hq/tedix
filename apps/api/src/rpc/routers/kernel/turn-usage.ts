@@ -1,5 +1,5 @@
 import type { KernelExecutionAttempt } from "./gateway-attribution";
-import type { KernelRouteUsage } from "./route-planner";
+import type { KernelRouteUsage } from "./route-usage";
 
 /** Aggregate provider receipts once; route counters are not an extra execution. */
 export function aggregateTurnUsage(
