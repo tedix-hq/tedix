@@ -219,63 +219,75 @@ function tsTerms(terms: string[]): SQL {
 	return sql`to_tsquery('simple', ${terms.map((term) => "'" + term.replaceAll("'", "''") + "'").join(" | ")})`;
 }
 
+function postgresLexicalSample(
+	db: DbQueryClient,
+	scope: RecallScope,
+	contentVector: SQL,
+) {
+	const facts = coreTable(db, d1MemoryFacts);
+	return (
+		db
+			.select({ contentVector: contentVector.as("content_vector") })
+			.from(facts)
+			.where(eligibleColumns(db, scope))
+			// The (organization_id, archived_at, valid_to, ...) index can
+			// stop after the sample instead of walking past archived heap rows.
+			.orderBy(facts.archivedAt, facts.validTo)
+			.limit(LEXICAL_RECALL_DENSITY_SAMPLE)
+			.as("lexical_sample")
+	);
+}
+
 /**
- * Postgres twin of selectLexicalTerms. One word most facts hold ("the",
- * "tedix") makes the OR search dense, and the dense arm ranks every eligible
- * fact: for a tedi with 25,419 private facts that ran past the 450 ms arm
- * budget on most searches (10 Dec 2026), so they returned nothing. Count
- * each term in the eligible density sample and keep the rarest, dropping
- * any far more common than the rarest. A term the sample lacks may be held
- * by no eligible fact; the caller then searches every term again. If the
- * counts fail, the search keeps every term.
+ * Sample matches once for both term frequency and the sparse/dense plan.
+ * A mask retains which terms occur together in a fact without sending the
+ * vectors themselves to the caller. recallTerms caps the mask at 24 bits.
  */
-async function selectPostgresLexicalTerms(
+async function samplePostgresLexicalMatches(
 	db: DbQueryClient,
 	scope: RecallScope,
 	terms: string[],
 	contentVector: SQL,
 	budgetMs: number | undefined,
-): Promise<string[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const sample = db
-		.select({ contentVector: contentVector.as("content_vector") })
-		.from(memoryFacts)
-		.where(eligibleColumns(db, scope))
-		.limit(LEXICAL_RECALL_DENSITY_SAMPLE)
-		.as("lexical_term_sample");
-	const fields: Record<string, SQL.Aliased<number>> = {};
-	terms.forEach((term, order) => {
-		fields[`term_${order}`] =
-			sql<number>`count(*) FILTER (WHERE ${sample.contentVector} @@ ${tsTerms([term])})`.as(
-				`term_${order}`,
-			);
-	});
-	const counts = db.select(fields).from(sample);
-	let row: Record<string, unknown> | undefined;
+): Promise<number[] | undefined> {
+	const sample = postgresLexicalSample(db, scope, contentVector);
+	const bits = terms.map(
+		(term, order) =>
+			sql`CASE WHEN ${sample.contentVector} @@ ${tsTerms([term])} THEN ${1 << order}::integer ELSE 0 END`,
+	);
+	const matches = db
+		.select({
+			mask: sql<number>`${sql.join(bits, sql` + `)}`
+				.mapWith(Number)
+				.as("term_mask"),
+		})
+		.from(sample);
 	try {
-		if (budgetMs === undefined) [row] = await counts;
-		else {
-			const [, rows] = await db.batch([
-				db
-					.select({ timeout: sql<string>`timeout` })
-					.from(
-						sql`set_config('statement_timeout', ${String(Math.max(1, Math.ceil(budgetMs)))}, true) AS timeout`,
-					),
-				counts,
-			]);
-			row = rows[0];
-		}
+		if (budgetMs === undefined) return (await matches).map(({ mask }) => mask);
+		const [, rows] = await db.batch([
+			db
+				.select({ timeout: sql<string>`timeout` })
+				.from(
+					sql`set_config('statement_timeout', ${String(Math.max(1, Math.ceil(budgetMs)))}, true) AS timeout`,
+				),
+			matches,
+		]);
+		return rows.map(({ mask }) => mask);
 	} catch {
-		return terms;
+		return undefined;
 	}
-	if (!row) return terms;
+}
+
+function selectPostgresLexicalTerms(
+	terms: string[],
+	matches: number[],
+): string[] {
 	const counted = terms.map((term, order) => ({
 		term,
 		order,
-		hits: Number(row[`term_${order}`] ?? 0),
+		hits: matches.filter((mask) => (mask & (1 << order)) !== 0).length,
 	}));
-	// Counts come from at most 64 rows; +0.5 keeps a term with one or two
-	// sampled hits beside an unsampled one instead of dropping it for a zero.
+	// +0.5 keeps terms with one or two sampled hits beside an unsampled one.
 	const rarest = Math.min(...counted.map(({ hits }) => hits)) + 0.5;
 	return counted
 		.filter(({ hits }) => hits + 0.5 <= rarest * 4)
@@ -309,6 +321,7 @@ export async function lexicalRecall(
 		const search = async (
 			terms: string[],
 			remainingMs: number | undefined,
+			sampledDense?: boolean,
 		): Promise<RecallCandidate[]> => {
 			const match = tsTerms(terms);
 			// The full vector @@ match decomposes into a content match or an
@@ -367,30 +380,27 @@ export async function lexicalRecall(
 					entityArm,
 				);
 			} else {
-				// A 64-row sample chooses between a tenant scan for common terms and
-				// an indexable filter for sparse terms. Both arms score the same
-				// vectors and apply their own ORDER BY/LIMIT.
-				const sample = db
-					.select({ contentVector: contentVector.as("content_vector") })
-					.from(memoryFacts)
-					.where(eligibleColumns(db, scope))
-					.limit(LEXICAL_RECALL_DENSITY_SAMPLE)
-					.as("lexical_sample");
-				density = db.$with("lexical_density").as(
-					db
-						.select({
-							dense:
-								sql<boolean>`count(*) > 0 AND count(*) FILTER (WHERE ${sample.contentVector} @@ ${match}) * 2 >= count(*)`.as(
-									"dense",
-								),
-						})
-						.from(sample),
-				);
-				const dense = sql`(${db.select({ dense: density.dense }).from(density)})`;
+				let dense: SQL | undefined;
+				if (sampledDense === undefined) {
+					// Single-term searches can choose the plan in the ranked
+					// statement without a separate round trip.
+					const sample = postgresLexicalSample(db, scope, contentVector);
+					density = db.$with("lexical_density").as(
+						db
+							.select({
+								dense:
+									sql<boolean>`count(*) > 0 AND count(*) FILTER (WHERE ${sample.contentVector} @@ ${match}) * 2 >= count(*)`.as(
+										"dense",
+									),
+							})
+							.from(sample),
+					);
+					dense = sql`(${db.select({ dense: density.dense }).from(density)})`;
+				}
 				const sparseArm = db
 					.select({ factId: sql<string>`${memoryFacts.id}`.as("fact_id") })
 					.from(memoryFacts)
-					.where(and(sql`NOT ${dense}`, contentMatch))
+					.where(and(dense && sql`NOT ${dense}`, contentMatch))
 					.orderBy(
 						desc(sql`ts_rank(${contentVector}, ${match})`),
 						memoryFacts.id,
@@ -425,7 +435,12 @@ export async function lexicalRecall(
 						mention.id,
 					)
 					.limit(LEXICAL_RECALL_ARM_CANDIDATES);
-				candidates = union(sparseArm, denseArm, entityArm);
+				candidates =
+					sampledDense === undefined
+						? union(sparseArm, denseArm, entityArm)
+						: sampledDense
+							? union(denseArm, entityArm)
+							: union(sparseArm, entityArm);
 			}
 			// The entity-name subquery runs once per eligible candidate: it sits in
 			// the select list and the sort reuses the lexical_score alias. Outer
@@ -467,18 +482,27 @@ export async function lexicalRecall(
 			return rows;
 		};
 		if (fullIndex || parsed.length < 2) return search(parsed, budgetMs);
-		const rare = await selectPostgresLexicalTerms(
+		const matches = await samplePostgresLexicalMatches(
 			db,
 			scope,
 			parsed,
 			contentVector,
 			budgetMs === undefined ? undefined : Math.min(100, budgetMs / 4),
 		);
-		if (rare.length === parsed.length) return search(parsed, left());
-		// The rare terms take the bounded index arm. If no eligible fact holds
-		// them (a typo, or a word only archived facts use), search every term.
-		const rows = await search(rare, left());
-		return rows.length ? rows : search(parsed, left());
+		if (!matches) return search(parsed, left());
+		const searchSampled = (terms: string[]) => {
+			const termMask = terms.reduce(
+				(mask, term) => mask | (1 << parsed.indexOf(term)),
+				0,
+			);
+			const hits = matches.filter((mask) => (mask & termMask) !== 0).length;
+			return search(terms, left(), hits > 0 && hits * 2 >= matches.length);
+		};
+		const rare = selectPostgresLexicalTerms(parsed, matches);
+		if (rare.length === parsed.length) return searchSampled(parsed);
+		// If the rarer terms match no eligible fact, retry with all terms.
+		const rows = await searchSampled(rare);
+		return rows.length ? rows : searchSampled(parsed);
 	}
 	const terms = fullIndex ? parsed : await selectLexicalTerms(db, parsed);
 	if (!terms.length) return [];
