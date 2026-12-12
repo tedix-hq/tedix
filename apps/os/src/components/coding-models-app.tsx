@@ -141,7 +141,9 @@ import {
 	setModelGoodAt,
 	setGatewayProvider,
 	setModelHidden,
+	setProviderEfforts,
 	setProviderEnabled,
+	PROVIDER_EFFORT_LEVELS,
 	setProviderKey,
 	setProviderSpendLimit,
 	setProviderUseForCodingWork,
@@ -737,6 +739,9 @@ export function CodingModelsApp() {
 							}
 							onGoodAt={(slug, line) =>
 								commit(() => setModelGoodAt(policy, details.id!, slug, line))
+							}
+							onEfforts={(efforts) =>
+								commit(() => setProviderEfforts(policy, details.id!, efforts))
 							}
 							onAddModels={(slugs) =>
 								commit(() =>
@@ -1429,6 +1434,7 @@ function ProviderDetails({
 	actions,
 	onHidden,
 	onGoodAt,
+	onEfforts,
 	onAddModels,
 	onRefreshModels,
 }: {
@@ -1451,6 +1457,7 @@ function ProviderDetails({
 	actions: ProviderActions;
 	onHidden: (slugs: string[], hidden: boolean) => void;
 	onGoodAt: (slug: string, line: string) => void;
+	onEfforts: (efforts: string[]) => void;
 	onAddModels: (slugs: string[]) => void;
 	onRefreshModels?: () => Promise<string>;
 }) {
@@ -1520,7 +1527,9 @@ function ProviderDetails({
 						test={test}
 						canEdit={canEdit}
 						busy={busy}
+						catalog={catalog}
 						onCodingWork={actions.onCodingWork}
+						onEfforts={onEfforts}
 						onAddModels={onAddModels}
 					/>
 				</TabsContent>
@@ -1606,7 +1615,9 @@ function OverviewTab({
 	test,
 	canEdit,
 	busy,
+	catalog,
 	onCodingWork,
+	onEfforts,
 	onAddModels,
 }: {
 	id: string;
@@ -1618,10 +1629,24 @@ function OverviewTab({
 	test: ProviderTestRun | null;
 	canEdit: boolean;
 	busy: boolean;
+	catalog: ModelsDevModel[];
 	onCodingWork?: () => void;
+	onEfforts: (efforts: string[]) => void;
 	onAddModels: (slugs: string[]) => void;
 }) {
 	const key = provider.apiKey;
+	// What this provider's models support (models.dev); all levels when none is listed.
+	const supported = new Set(
+		catalog
+			.filter((m) => m.modelId in provider.models)
+			.flatMap((m) => m.reasoningEfforts),
+	);
+	const offerable = PROVIDER_EFFORT_LEVELS.filter(
+		(level) =>
+			provider.efforts.includes(level) ||
+			supported.size === 0 ||
+			supported.has(level),
+	);
 	const gateway = provider.gateway;
 	const secret = providerSecret(provider);
 	const limit = provider.monthlySpendLimitUsd;
@@ -1706,6 +1731,40 @@ function OverviewTab({
 							</Fact>
 						</>
 					))}
+				{provider.efforts.length > 0 && (
+					<Fact term="Efforts">
+						<span className="flex flex-wrap items-center gap-3">
+							{offerable.map((level) => {
+								const on = provider.efforts.includes(level);
+								return (
+									<label key={level} className="flex items-center gap-1.5">
+										<Checkbox
+											aria-label={`${level} effort`}
+											checked={on}
+											disabled={
+												!canEdit ||
+												busy ||
+												(on && provider.efforts.length === 1)
+											}
+											onCheckedChange={(checked) =>
+												onEfforts(
+													checked === true
+														? [...provider.efforts, level]
+														: provider.efforts.filter((e) => e !== level),
+												)
+											}
+										/>
+										<Text as="span">{level}</Text>
+									</label>
+								);
+							})}
+							<MoreInfo label="About efforts">
+								Clef only picks an effort turned on here for {provider.name}.
+								Models without reasoning ignore it.
+							</MoreInfo>
+						</span>
+					</Fact>
+				)}
 				{onCodingWork && (
 					<Fact term="Coding Work">
 						{provider.useForCodingWork

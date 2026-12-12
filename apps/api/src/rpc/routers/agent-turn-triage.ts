@@ -947,11 +947,12 @@ async function decideTool(
 						!routeOffered(providers, {
 							tool: tool.executor,
 							model: settings?.model ?? null,
+							effort: settings ? runnerChoiceEffort(settings) : null,
 						})
 					) {
 						refused.push({
 							route: refusedRouteName(tool.executor, settings),
-							why: "its provider or model is turned off for this organization",
+							why: "its provider, model or effort is turned off for this organization",
 						});
 						return [];
 					}

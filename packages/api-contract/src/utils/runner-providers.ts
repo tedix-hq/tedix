@@ -136,15 +136,24 @@ export function modelGoodAt(provider: RunnerProvider, slug: string) {
 
 /**
  * Whether Clef may be offered this route. A disabled provider and a hidden
- * model are never offered; a model the policy does not list still is.
+ * model are never offered; a model the policy does not list still is. A route
+ * whose effort the provider no longer lists (when it lists any) is not offered.
  */
 export function routeOffered(
 	providers: RunnerProviders,
-	route: { tool: string; model: string | null },
+	route: { tool: string; model: string | null; effort?: string | null },
 ) {
 	const match = routeProvider(providers, route);
 	if (!match) return true;
 	if (!match.provider.enabled) return false;
+	const { efforts } = match.provider;
+	if (
+		route.effort &&
+		efforts.length > 0 &&
+		["low", "medium", "high", "xhigh", "max"].includes(route.effort) &&
+		!efforts.includes(route.effort as (typeof efforts)[number])
+	)
+		return false;
 	return !(match.slug && match.provider.models[match.slug]?.hidden);
 }
 

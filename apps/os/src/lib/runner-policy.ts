@@ -1330,6 +1330,31 @@ export function setProviderUseForCodingWork(
 	});
 }
 
+export const PROVIDER_EFFORT_LEVELS = [
+	"low",
+	"medium",
+	"high",
+	"xhigh",
+	"max",
+] as const;
+
+/** Save the efforts a provider offers, strongest last; at least one stays on. */
+export function setProviderEfforts(
+	policy: OrganizationRunnerPolicy,
+	providerId: string,
+	efforts: readonly string[],
+) {
+	const chosen = PROVIDER_EFFORT_LEVELS.filter((level) =>
+		efforts.includes(level),
+	);
+	if (chosen.length === 0) throw new Error("Keep at least one effort on.");
+	return withProviders(policy, (providers) => {
+		const provider = providers[providerId];
+		if (!provider) throw new Error("That provider no longer exists.");
+		providers[providerId] = { ...provider, efforts: chosen };
+	});
+}
+
 export function removeProvider(
 	policy: OrganizationRunnerPolicy,
 	providerId: string,
@@ -1492,6 +1517,10 @@ export function diffRunnerProviders(
 		)
 			lines.push(
 				`${provider.name}: ${provider.useForCodingWork ? "used for coding Work without asking each time" : "coding Work asks for approval again"}`,
+			);
+		if (was.efforts.join() !== provider.efforts.join())
+			lines.push(
+				`${provider.name}: efforts ${provider.efforts.join(", ") || "none"}`,
 			);
 		if (was.enabled !== provider.enabled)
 			lines.push(
