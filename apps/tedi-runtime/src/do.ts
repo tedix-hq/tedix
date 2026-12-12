@@ -1,3 +1,4 @@
+import { runtimeDurableCode } from "./runtime-durable-code";
 import { runtimeHosts } from "./runtime-hosts";
 import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { createDbSession } from "@tedix/db/client";
@@ -167,7 +168,6 @@ import { validateRuntimeStateChange } from "./runtime-state-validation";
  * See docs/engineering/tedi/agent-runtime.md for the current routing.
  */
 
-import { type ProxyToolOutput } from "@cloudflare/codemode";
 import { Agent } from "agents";
 import type { SessionMessage } from "agents/sessions";
 import { NativeAcpChannel, type NativeAcpTurnInput } from "./acp-channel";
@@ -263,12 +263,8 @@ import {
 	type DelegationAuthorityMode,
 } from "./delegation-authority";
 import { DoDirectiveStore } from "./directive-store-do";
-import { type RecoverableCodemodeRuntimeHandle } from "./durable-codemode-recovery";
 
-import {
-	type ComputerCodeBinding,
-	ComputerCodeRouting,
-} from "./computer-codemode-routing";
+import { ComputerCodeRouting } from "./computer-codemode-routing";
 import {
 	type ComputerEnvironment,
 	ComputerEnvironmentController,
@@ -1207,111 +1203,92 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 	}
 
 	private async getDurableCodemodeRuntime(
-		scope: ComputerCodeBinding,
-	): Promise<RecoverableCodemodeRuntimeHandle> {
-		return runtimeToolAuthority.getDurableCodemodeRuntime.call(
+		...args: Parameters<typeof runtimeDurableCode.getDurableCodemodeRuntime>
+	) {
+		return runtimeDurableCode.getDurableCodemodeRuntime.call(
 			this.toolAuthorityHost(),
-			scope,
+			...args,
 		);
 	}
 
-	private async recordDurableCodemodeResult(input: {
-		action: "run" | "approve" | "reject" | "rollback";
-		executionId: string;
-		result: unknown;
-		status?: string;
-	}): Promise<void> {
-		return runtimeToolAuthority.recordDurableCodemodeResult.call(
+	private async recordDurableCodemodeResult(
+		...args: Parameters<typeof runtimeDurableCode.recordDurableCodemodeResult>
+	) {
+		return runtimeDurableCode.recordDurableCodemodeResult.call(
 			this.toolAuthorityHost(),
-			input,
+			...args,
 		);
 	}
 
 	private async runDurableCode(
-		input: {
-			code: string;
-		},
-		scope: ComputerWorkspaceScope,
-		binding: ActiveTurnBinding | null,
-	): Promise<ProxyToolOutput> {
-		return runtimeToolAuthority.runDurableCode.call(
+		...args: Parameters<typeof runtimeDurableCode.runDurableCode>
+	) {
+		return runtimeDurableCode.runDurableCode.call(
 			this.toolAuthorityHost(),
-			input,
-			scope,
-			binding,
+			...args,
 		);
 	}
 
 	private async searchDurableCode(
-		query: string,
-		scope: ComputerWorkspaceScope,
-	): Promise<unknown> {
-		return runtimeToolAuthority.searchDurableCode.call(
+		...args: Parameters<typeof runtimeDurableCode.searchDurableCode>
+	) {
+		return runtimeDurableCode.searchDurableCode.call(
 			this.toolAuthorityHost(),
-			query,
-			scope,
+			...args,
 		);
 	}
 
 	private async describeDurableCode(
-		target: string,
-		scope: ComputerWorkspaceScope,
-	): Promise<unknown> {
-		return runtimeToolAuthority.describeDurableCode.call(
+		...args: Parameters<typeof runtimeDurableCode.describeDurableCode>
+	) {
+		return runtimeDurableCode.describeDurableCode.call(
 			this.toolAuthorityHost(),
-			target,
-			scope,
+			...args,
 		);
 	}
 
 	private async getDurableCodeExecution(
-		executionId: string,
-		expectedScope?: ComputerWorkspaceScope,
-	): Promise<unknown> {
-		return runtimeToolAuthority.getDurableCodeExecution.call(
+		...args: Parameters<typeof runtimeDurableCode.getDurableCodeExecution>
+	) {
+		return runtimeDurableCode.getDurableCodeExecution.call(
 			this.toolAuthorityHost(),
-			executionId,
-			expectedScope,
+			...args,
 		);
 	}
 
 	private async listDurableCodeExecutions(
-		limit: number,
-		scope: ComputerWorkspaceScope,
-	): Promise<unknown[]> {
-		return runtimeToolAuthority.listDurableCodeExecutions.call(
+		...args: Parameters<typeof runtimeDurableCode.listDurableCodeExecutions>
+	) {
+		return runtimeDurableCode.listDurableCodeExecutions.call(
 			this.toolAuthorityHost(),
-			limit,
-			scope,
+			...args,
 		);
 	}
 
 	private async approveDurableCodeExecution(
-		executionId: string,
-	): Promise<ProxyToolOutput> {
-		return runtimeToolAuthority.approveDurableCodeExecution.call(
+		...args: Parameters<typeof runtimeDurableCode.approveDurableCodeExecution>
+	) {
+		return runtimeDurableCode.approveDurableCodeExecution.call(
 			this.toolAuthorityHost(),
-			executionId,
+			...args,
 		);
 	}
 
 	private async rejectDurableCodeExecution(
-		executionId: string,
-		seq: number,
-	): Promise<{ ok: boolean; execution_id: string; seq: number }> {
-		return runtimeToolAuthority.rejectDurableCodeExecution.call(
+		...args: Parameters<typeof runtimeDurableCode.rejectDurableCodeExecution>
+	) {
+		return runtimeDurableCode.rejectDurableCodeExecution.call(
 			this.toolAuthorityHost(),
-			executionId,
-			seq,
+			...args,
 		);
 	}
 
 	private async rollbackDurableCodeExecution(
-		executionId: string,
-	): Promise<{ ok: true; execution_id: string }> {
-		return runtimeToolAuthority.rollbackDurableCodeExecution.call(
+		...args: Parameters<typeof runtimeDurableCode.rollbackDurableCodeExecution>
+	) {
+		return runtimeDurableCode.rollbackDurableCodeExecution.call(
 			this.toolAuthorityHost(),
-			executionId,
+			...args,
 		);
 	}
 
