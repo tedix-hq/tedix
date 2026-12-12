@@ -183,7 +183,7 @@ function projectionStatements(
 		// record and the API's described one ("Archived …") are one line, the
 		// described one, whichever arrives first.
 		if (event.kind === "output") {
-			const sameChange = sql`earlier.workspace_id = ${event.workspaceId} AND earlier.seq < ${event.seq} AND earlier.kind = 'output' AND earlier.entity_id = ${event.id} AND earlier.revision = ${event.revision} AND earlier.change_record_id = ${event.changeRecordId} AND earlier.occurred_at = ${event.at}`;
+			const sameChange = sql`earlier.organization_id = ${event.organizationId} AND earlier.workspace_id = ${event.workspaceId} AND earlier.seq < ${event.seq} AND earlier.kind = 'output' AND earlier.entity_id = ${event.id} AND earlier.revision = ${event.revision} AND earlier.change_record_id = ${event.changeRecordId} AND earlier.occurred_at = ${event.at}`;
 			const described = clip(summary.description, 500) !== null;
 			const sameTitle =
 				coreStore(db) === "postgres"
@@ -198,6 +198,8 @@ function projectionStatements(
 					.delete(workspaceActivity)
 					.where(
 						and(
+							eq(workspaceActivity.organizationId, event.organizationId),
+							eq(workspaceActivity.workspaceId, event.workspaceId),
 							eq(workspaceActivity.id, id),
 							described
 								? sql`EXISTS (SELECT 1 FROM workspace_activity AS earlier WHERE ${sameChange} AND ${sameTitle} AND ${sameSummary})`
@@ -210,7 +212,7 @@ function projectionStatements(
 					db
 						.delete(workspaceActivity)
 						.where(
-							sql`${workspaceActivity.workspaceId} = ${event.workspaceId} AND ${workspaceActivity.seq} < ${event.seq} AND ${workspaceActivity.kind} = 'output' AND ${workspaceActivity.entityId} = ${event.id} AND ${workspaceActivity.revision} = ${event.revision} AND ${workspaceActivity.changeRecordId} = ${event.changeRecordId} AND ${workspaceActivity.occurredAt} = ${event.at} AND ${workspaceActivity.summary} IS NULL`,
+							sql`${workspaceActivity.organizationId} = ${event.organizationId} AND ${workspaceActivity.workspaceId} = ${event.workspaceId} AND ${workspaceActivity.seq} < ${event.seq} AND ${workspaceActivity.kind} = 'output' AND ${workspaceActivity.entityId} = ${event.id} AND ${workspaceActivity.revision} = ${event.revision} AND ${workspaceActivity.changeRecordId} = ${event.changeRecordId} AND ${workspaceActivity.occurredAt} = ${event.at} AND ${workspaceActivity.summary} IS NULL`,
 						),
 				);
 		}
@@ -237,6 +239,7 @@ function outputStatements(
 			.set({ isCurrent: 0 })
 			.where(
 				and(
+					eq(workspaceOutputIndex.organizationId, event.organizationId),
 					eq(workspaceOutputIndex.outputId, event.id),
 					sql`${workspaceOutputIndex.revision} <= ${event.revision}`,
 					ne(workspaceOutputIndex.id, rowId),
@@ -273,6 +276,8 @@ function outputStatements(
 			})
 			.onConflictDoUpdate({
 				target: workspaceOutputIndex.id,
+				// A move changes workspace inside one organization.
+				setWhere: eq(workspaceOutputIndex.organizationId, event.organizationId),
 				// A metadata-only event (rename, archive, move) names the current
 				// revision row and carries only what changed; keep the rest.
 				set: {
