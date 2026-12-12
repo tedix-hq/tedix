@@ -75,6 +75,14 @@ objects has no Parquet files; the replay and DuckDB accept it as empty only
 when every paced export in the run finished. Keep the manifest and the files
 it names for as long as the run needs to be reproducible.
 
+Audit timestamps are stored in Parquet as epoch seconds. The converter also
+accepts legacy epoch milliseconds and ISO timestamps and preserves the
+input in `raw_json`. Rows with missing or invalid audit timestamps go into
+compressed NDJSON files under `lake/v1/_rejects/audit_events/`. The manifest's
+audit table entry lists each rejects file with its source key, digest and row
+count, and reports their sum as `rejectedRows`. Replay verifies those files and
+includes the total in its receipt.
+
 The paced exporter stores each page in its cursor before writing any chunk.
 A retry publishes the saved bytes, then reads the next page. The converter
 rejects duplicate rowids across chunks of the same paced table and binding.

@@ -6,21 +6,21 @@ SET TimeZone = 'UTC';
 
 CREATE TEMP TABLE lake_run AS
 SELECT * FROM read_json(getvariable('lake_manifest'), columns = {
-    tables: 'STRUCT("table" VARCHAR, sourceObjects BIGINT, files STRUCT(key VARCHAR, day DATE, store VARCHAR, parquetSha256 VARCHAR, archiveRows BIGINT, parquetRows BIGINT, minRowid BIGINT, maxRowid BIGINT)[])[]',
+    tables: 'STRUCT("table" VARCHAR, sourceObjects BIGINT, rejectedRows BIGINT, files STRUCT(key VARCHAR, day DATE, store VARCHAR, parquetSha256 VARCHAR, archiveRows BIGINT, parquetRows BIGINT, minRowid BIGINT, maxRowid BIGINT)[])[]',
     exports: 'STRUCT(binding VARCHAR, "table" VARCHAR, stoppedBy VARCHAR)[]',
     workCompletions: 'STRUCT(key VARCHAR, rows BIGINT, parquetSha256 VARCHAR)'
 });
 
 CREATE TEMP TABLE lake_tables AS
-SELECT entry."table" AS table_name, entry.sourceObjects AS source_objects, len(entry.files) AS files
+SELECT entry."table" AS table_name, entry.sourceObjects AS source_objects, len(entry.files) AS files,
+    coalesce(entry.rejectedRows, 0) AS rejected_rows
 FROM lake_run, unnest(tables) AS t(entry);
 
 CREATE TEMP TABLE lake_files AS
 SELECT entry."table" AS table_name, file.*
 FROM lake_run, unnest(tables) AS t(entry), unnest(entry.files) AS f(file);
 
--- A table with no archive objects and no exported rows has no files. That is
--- complete coverage only when every paced export in the run finished.
+-- Source rows are represented in Parquet files or counted in the audit rejects.
 SELECT CASE WHEN
     (SELECT count(*) FROM lake_run
      WHERE workCompletions.key IS NOT NULL
@@ -30,7 +30,7 @@ SELECT CASE WHEN
                OR (e.binding = 'DB' AND e."table" = 'work_events')) = 4) <> 1
     OR (SELECT count(DISTINCT table_name) FROM lake_tables
         WHERE table_name IN ('audit_events', 'tedi_call_costs', 'tedi_usage_events', 'work_events')
-          AND (source_objects = 0) = (files = 0)) <> 4
+          AND (source_objects = 0) = (files = 0 AND rejected_rows = 0)) <> 4
     OR (SELECT count(*) FROM lake_tables) <> (SELECT count(DISTINCT table_name) FROM lake_tables)
     OR (SELECT count(*) FROM lake_files) <> (SELECT count(DISTINCT key) FROM lake_files)
 THEN error('Run manifest has incomplete coverage or repeated Parquet keys') END;

@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { randomUUID } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { S3Client, SQL } from "bun";
 import { Database } from "bun:sqlite";
 import {
@@ -23,6 +24,7 @@ import {
 	sha256,
 } from "./history-export";
 import {
+	auditTimestampSeconds,
 	EXPORT_PREFIX,
 	exportD1ToLake,
 	type ExportStore,
@@ -85,11 +87,18 @@ interface PartitionReceipt {
 	maxRowid: number | null;
 }
 
+interface RejectReceipt {
+	key: string;
+	sha256: string;
+	rows: number;
+}
+
 export interface ChunkReceipt {
 	sourceKey: string;
 	sourceSha256: string;
 	rowidRanges?: RowidRange[];
 	partitions: PartitionReceipt[];
+	reject?: RejectReceipt;
 }
 type RowidRange = [first: number, last: number];
 
@@ -153,6 +162,7 @@ async function convertChunk(
 	tableName: TableName,
 	sourceKey: string,
 	checkPacedRanges: (ranges: RowidRange[], rows: number) => void,
+	previousDigest?: string,
 ): Promise<ChunkReceipt> {
 	const table = HISTORY_TABLES.find((entry) => entry.table === tableName)!;
 	const archivePrefix = `d1-archive/v1/${tableName}/`;
@@ -180,7 +190,10 @@ async function convertChunk(
 	const input = await source.get(sourceKey);
 	const sourceSha256 = sha256(input);
 	const keyDigest = archiveKeyDigest(sourceKey);
-	if (keyDigest !== null && keyDigest !== sourceSha256)
+	if (
+		(keyDigest !== null && keyDigest !== sourceSha256) ||
+		(previousDigest !== undefined && previousDigest !== sourceSha256)
+	)
 		throw new Error(`Archive digest mismatch: ${sourceKey}`);
 	const rows = decodeArchiveRows(input);
 	const first = rows[0];
@@ -214,7 +227,11 @@ async function convertChunk(
 		return typeof value === "string" && value ? value : "_platform";
 	};
 
-	const days = new Map<string, HistoryRow[]>();
+	const days = new Map<
+		string,
+		{ row: HistoryRow; auditSeconds: number | null }[]
+	>();
+	const rejected: HistoryRow[] = [];
 	const rowids = new Set<number>();
 	const rowKeys = new Set<string>();
 	for (const row of rows) {
@@ -229,9 +246,21 @@ async function convertChunk(
 				throw new Error(`Invalid archive row identity: ${sourceKey}`);
 			rowids.add(id);
 		}
-		const day = rowTime(table, row)!.slice(0, 10);
+		let auditSeconds: number | null = null;
+		let time: string;
+		if (tableName === "audit_events") {
+			auditSeconds = auditTimestampSeconds(row.timestamp);
+			if (auditSeconds === null) {
+				rejected.push(row);
+				continue;
+			}
+			time = new Date(auditSeconds * 1000).toISOString();
+		} else {
+			time = rowTime(table, row)!;
+		}
+		const day = time.slice(0, 10);
 		const partition = days.get(day) ?? [];
-		partition.push(row);
+		partition.push({ row, auditSeconds });
 		days.set(day, partition);
 	}
 
@@ -242,10 +271,13 @@ async function convertChunk(
 	const columns = [...commonColumns, ...tableColumns[tableName]];
 	const sourceRef = sha256(utf8.encode(sourceKey));
 	for (const [day, partition] of days) {
-		const projected = partition.map((row) => {
+		const projected = partition.map(({ row, auditSeconds }) => {
 			const values = Object.fromEntries(
 				tableColumns[tableName].map(({ name, type }) => {
-					const value = row[name] ?? null;
+					const value =
+						name === "timestamp" && tableName === "audit_events"
+							? auditSeconds
+							: (row[name] ?? null);
 					if (
 						value === null ||
 						(type === "string" && typeof value === "string")
@@ -304,12 +336,32 @@ async function convertChunk(
 			maxRowid: ids.length ? Math.max(...ids) : null,
 		});
 	}
+	let reject: RejectReceipt | undefined;
+	if (rejected.length) {
+		const bytes = gzipSync(
+			`${rejected.map((row) => JSON.stringify(row)).join("\n")}\n`,
+		);
+		const digest = sha256(bytes);
+		const key = `${LAKE}/_rejects/${tableName}/${sourceRef}-${digest}.ndjson.gz`;
+		await destination.put(key, bytes);
+		if (sha256(await destination.get(key)) !== digest)
+			throw new Error(`Reject read-back digest mismatch: ${key}`);
+		reject = { key, sha256: digest, rows: rejected.length };
+	}
 	return {
 		sourceKey,
 		sourceSha256,
 		partitions,
 		rowidRanges,
+		reject,
 	};
+}
+
+function receiptRows(receipt: ChunkReceipt): number {
+	return receipt.partitions.reduce(
+		(count, part) => count + part.archiveRows,
+		receipt.reject?.rows ?? 0,
+	);
 }
 
 /**
@@ -378,6 +430,9 @@ export async function exportArchiveLake(
 		};
 		let sourceObjects = 0;
 		const files: (PartitionReceipt & { store: string })[] = [];
+		const rejects: (RejectReceipt & { sourceKey: string; store: string })[] =
+			[];
+		let rejectedRows = 0;
 		const listStarted = clock();
 		const keys = [
 			...(await Array.fromAsync(
@@ -408,6 +463,14 @@ export async function exportArchiveLake(
 		const countReceipt = (store: string, receipt: ChunkReceipt) => {
 			sourceObjects++;
 			counted.push(receipt);
+			if (receipt.reject) {
+				rejects.push({
+					...receipt.reject,
+					sourceKey: receipt.sourceKey,
+					store,
+				});
+				rejectedRows += receipt.reject.rows;
+			}
 			for (const part of receipt.partitions) {
 				files.push({ ...part, store });
 				const id = `${part.day}/${store}`;
@@ -453,27 +516,36 @@ export async function exportArchiveLake(
 				receipt.sourceKey !== key ||
 				!/^[a-f0-9]{64}$/.test(receipt.sourceSha256) ||
 				(keyDigest !== null && keyDigest !== receipt.sourceSha256) ||
-				!receipt.partitions.length ||
+				(!receipt.partitions.length && !receipt.reject) ||
 				receipt.partitions.some((part) => part.archiveRows !== part.parquetRows)
 			)
 				throw new Error(`Invalid lake source receipt: ${receiptKey}`);
-			if (paced)
-				checkRanges(
-					store,
+			// Old conversion could interpret milliseconds as seconds, producing
+			// a truncated extended-year partition that replay cannot read.
+			if (
+				table === "audit_events" &&
+				receipt.partitions.some(
+					(part) => part.day.startsWith("+") || part.day.startsWith("-"),
+				)
+			) {
+				pending.push({
 					key,
-					receipt.rowidRanges!,
-					receipt.partitions.reduce(
-						(count, part) => count + part.archiveRows,
-						0,
-					),
-				);
+					source,
+					store,
+					receiptKey,
+					previousDigest: receipt.sourceSha256,
+				});
+				continue;
+			}
+			if (paced)
+				checkRanges(store, key, receipt.rowidRanges!, receiptRows(receipt));
 			countReceipt(store, receipt);
 		}
 		const convertStarted = clock();
 		const chunkTimes: { key: string; ms: number }[] = [];
 		const converted = await mapLakeObjects(
 			pending,
-			async ({ key, source, store, receiptKey }) => {
+			async ({ key, source, store, receiptKey, previousDigest }) => {
 				const chunkStarted = clock();
 				const receipt = await convertChunk(
 					source,
@@ -481,13 +553,11 @@ export async function exportArchiveLake(
 					table,
 					key,
 					(ranges, rows) => checkRanges(store, key, ranges, rows),
+					previousDigest,
 				);
 				await destination.put(receiptKey, utf8.encode(JSON.stringify(receipt)));
 				const ms = clock() - chunkStarted;
-				const rows = receipt.partitions.reduce(
-					(count, part) => count + part.archiveRows,
-					0,
-				);
+				const rows = receiptRows(receipt);
 				chunkTimes.push({ key, ms });
 				stats.convertedRows += rows;
 				if (ms >= SLOW_CHUNK_MS)
@@ -520,12 +590,14 @@ export async function exportArchiveLake(
 		stats.elapsedMs = Math.round(clock() - tableStarted);
 		options.stats?.push(stats);
 		log(
-			`convert ${table} done sourceObjects=${sourceObjects} converted=${stats.converted} convertedRows=${stats.convertedRows} convertMs=${stats.convertMs} chunkMsP50=${stats.chunkMs.p50} chunkMsP95=${stats.chunkMs.p95} chunkMsMax=${stats.chunkMs.max} elapsedMs=${stats.elapsedMs}`,
+			`convert ${table} done sourceObjects=${sourceObjects} rejectedRows=${rejectedRows} converted=${stats.converted} convertedRows=${stats.convertedRows} convertMs=${stats.convertMs} chunkMsP50=${stats.chunkMs.p50} chunkMsP95=${stats.chunkMs.p95} chunkMsMax=${stats.chunkMs.max} elapsedMs=${stats.elapsedMs}`,
 		);
 		totals.push({
 			table,
 			sourceObjects,
 			files,
+			rejectedRows,
+			rejects,
 			days: [...days.values()].sort(
 				(a, b) => a.day.localeCompare(b.day) || a.store.localeCompare(b.store),
 			),

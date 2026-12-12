@@ -8,7 +8,7 @@ import {
 	MAIN_EXPORT_TABLES,
 	mapLakeObjects,
 } from "./archive-lake-export";
-import { resend, sha256 } from "./history-export";
+import { decodeArchiveRows, resend, sha256 } from "./history-export";
 
 const tableNames = [...LOGS_EXPORT_TABLES, ...MAIN_EXPORT_TABLES] as const;
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -32,6 +32,12 @@ const replayInput = z.object({
 	expectedBindings: expectedLakeBindings,
 });
 const parquetFile = z.object({ key: z.string(), parquetSha256: digest });
+const rejectFile = z.object({
+	key: z.string(),
+	sha256: digest,
+	rows: z.int().positive(),
+	sourceKey: z.string(),
+});
 const replayManifest = z.object({
 	sourceCommit: replayInput.shape.sourceCommit,
 	startedAt: z.iso.datetime(),
@@ -41,6 +47,8 @@ const replayManifest = z.object({
 			.object({
 				table: z.enum(tableNames),
 				sourceObjects: z.int().nonnegative(),
+				rejects: z.array(rejectFile).default([]),
+				rejectedRows: z.int().nonnegative().default(0),
 				files: z.array(
 					parquetFile.extend({
 						day: z.iso.date(),
@@ -52,11 +60,12 @@ const replayManifest = z.object({
 					}),
 				),
 			})
-			// A table is empty only when no archive or export object exists.
 			.refine(
-				({ sourceObjects, files }) =>
-					(sourceObjects === 0) === (files.length === 0),
-				"Parquet files do not match the table's source objects",
+				({ sourceObjects, files, rejects, rejectedRows }) =>
+					(sourceObjects === 0) === (files.length + rejects.length === 0) &&
+					rejects.length <= sourceObjects &&
+					rejects.reduce((sum, file) => sum + file.rows, 0) === rejectedRows,
+				"Parquet or reject counts do not match the table's source objects",
 			),
 	),
 	exports: z.array(
@@ -119,6 +128,18 @@ export function verifyReplayManifest(
 				throw new Error("Invalid or repeated Parquet partition key");
 			keys.add(file.key);
 		}
+		const rejectSources = new Set<string>();
+		for (const reject of entry.rejects) {
+			const ref = sha256(new TextEncoder().encode(reject.sourceKey));
+			if (
+				entry.table !== "audit_events" ||
+				reject.key !==
+					`lake/v1/_rejects/audit_events/${ref}-${reject.sha256}.ndjson.gz` ||
+				rejectSources.has(reject.sourceKey)
+			)
+				throw new Error("Invalid or repeated archive reject file");
+			rejectSources.add(reject.sourceKey);
+		}
 	}
 	if (missingTables.size) throw new Error("Missing Parquet tables");
 	const snapshot = manifest.workCompletions;
@@ -136,6 +157,10 @@ export function verifyReplayManifest(
 			startedAt: manifest.startedAt,
 			completedAt: manifest.completedAt,
 			exports: manifest.exports,
+			rejectedRows: manifest.tables.reduce(
+				(sum, table) => sum + table.rejectedRows,
+				0,
+			),
 		},
 	};
 }
@@ -151,6 +176,21 @@ export async function replayArchiveLake(
 	const { manifest, files, receipt } = verifyReplayManifest(
 		input,
 		manifestBytes,
+	);
+	await mapLakeObjects(
+		manifest.tables.flatMap((entry) => entry.rejects),
+		async (reject) => {
+			const bytes = new Uint8Array(
+				await resend(() => read(reject.key).arrayBuffer()),
+			);
+			if (
+				sha256(bytes) !== reject.sha256 ||
+				decodeArchiveRows(bytes).length !== reject.rows
+			)
+				throw new Error(
+					`Reject file digest or row count mismatch: ${reject.key}`,
+				);
+		},
 	);
 	const mirror = await mkdtemp(join(tmpdir(), "archive-lake-replay-"));
 	try {

@@ -13,7 +13,7 @@ import {
 	publishSourceIndex,
 } from "./archive-lake";
 import { exportD1ToLake } from "./archive-lake-export";
-import { sha256 } from "./history-export";
+import { decodeArchiveRows, sha256 } from "./history-export";
 
 test("archive lake reconciles UTC partitions and publishes receipts only after verified writes", async () => {
 	const rows = [
@@ -25,11 +25,25 @@ test("archive lake reconciles UTC partitions and publishes receipts only after v
 			timestamp: 1767311999,
 		},
 		{
+			id: "iso",
+			__rowid: 43,
+			organization_id: "org-a",
+			action: "read",
+			timestamp: "2026-01-02T00:59:59.999+01:00",
+		},
+		{
+			id: "bad",
+			__rowid: 44,
+			organization_id: "org-a",
+			action: "read",
+			timestamp: "2026-02-30T00:00:00Z",
+		},
+		{
 			id: "last",
 			__rowid: 18,
 			organization_id: "org-a",
 			action: "write",
-			timestamp: 1767312000,
+			timestamp: 1767312000001,
 		},
 	];
 	const input = gzipSync(
@@ -73,12 +87,13 @@ test("archive lake reconciles UTC partitions and publishes receipts only after v
 	expect(audit).toMatchObject({
 		table: "audit_events",
 		sourceObjects: 1,
+		rejectedRows: 1,
 		days: [
 			{
 				day: "2026-01-01",
 				store: "d1-archive",
-				archiveRows: 1,
-				parquetRows: 1,
+				archiveRows: 2,
+				parquetRows: 2,
 			},
 			{
 				day: "2026-01-02",
@@ -88,12 +103,21 @@ test("archive lake reconciles UTC partitions and publishes receipts only after v
 			},
 		],
 	});
+	const [reject] = audit.rejects;
+	expect(reject).toMatchObject({ rows: 1, sourceKey: key });
+	expect(decodeArchiveRows(stored.get(reject!.key)!)).toEqual([rows[2]!]);
 	const files = [...stored].filter(([key]) => key.endsWith(".parquet"));
 	expect(
 		files.map(([, bytes]) =>
-			decodeParquet(bytes).rows.map((row) => row.__rowid),
+			decodeParquet(bytes).rows.map((row) => [row.__rowid, row.timestamp]),
 		),
-	).toEqual([[42], [18]]);
+	).toEqual([
+		[
+			[42, 1767311999],
+			[43, 1767311999],
+		],
+		[[18, 1767312000]],
+	]);
 	const receiptKey = [...stored.keys()].find((key) => key.endsWith(".json"))!;
 	const receipt = await destination.readJson(receiptKey);
 	expect(receipt.sourceSha256).toBe(inputSha);
@@ -109,7 +133,7 @@ test("archive lake reconciles UTC partitions and publishes receipts only after v
 			part.maxRowid,
 		]),
 	).toEqual([
-		[42, 42],
+		[42, 43],
 		[18, 18],
 	]);
 	const receipts = new Map<string, ChunkReceipt[]>();
@@ -150,6 +174,10 @@ test("paced D1 export keeps the pause between reads of one database and resumes 
 			"INSERT INTO audit_events (id, organization_id, timestamp) VALUES (?, 'org-a', 1767312000)",
 		);
 		for (let i = 0; i < auditRows; i++) insert.run(`a${i}`);
+		if (auditRows)
+			db.exec(
+				"UPDATE audit_events SET timestamp = NULL, organization_id = 'org-b' WHERE id = 'a0'",
+			);
 		const read: HistoryRead = async (sql, params) => {
 			const start = now;
 			now += 100;
@@ -160,6 +188,11 @@ test("paced D1 export keeps the pause between reads of one database and resumes 
 	};
 	const objects = new Map<string, Uint8Array>();
 	const bucket = {
+		list: async ({ prefix }: { prefix: string }) => ({
+			contents: [...objects.keys()]
+				.filter((key) => key.startsWith(prefix))
+				.map((key) => ({ key })),
+		}),
 		get: async (key: string) => objects.get(key)!,
 		put: async (key: string, bytes: Uint8Array) => {
 			now += 300;
@@ -201,6 +234,21 @@ test("paced D1 export keeps the pause between reads of one database and resumes 
 		["LOGS_DB", 700, "done"],
 		["LOGS_DB_1", 700, "done"],
 	]);
+	const emptyArchive = {
+		get: bucket.get,
+		list: async () => ({ contents: [] }),
+	};
+	const converted = await exportArchiveLake(emptyArchive, bucket);
+	expect(converted.find(({ table }) => table === "audit_events")).toMatchObject(
+		{
+			rejectedRows: 2,
+			rejects: [
+				{ rows: 1, store: "LOGS_DB" },
+				{ rows: 1, store: "LOGS_DB_1" },
+			],
+		},
+	);
+	expect(await exportArchiveLake(emptyArchive, bucket)).toEqual(converted);
 	// R2 writes overlap the pause, but reads of one database never come closer.
 	for (const binding of ["LOGS_DB", "LOGS_DB_1"]) {
 		const reads = pageReads.filter((read) => read.binding === binding);

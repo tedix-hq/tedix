@@ -120,6 +120,42 @@ function historyTable(name: string): HistoryTable {
 	return table;
 }
 
+/** Convert D1 epoch seconds and legacy epoch milliseconds or ISO datetimes. */
+export function auditTimestampSeconds(value: unknown): number | null {
+	let ms: number;
+	if (typeof value === "number" && Number.isSafeInteger(value)) {
+		// Current-era epoch seconds have 10 digits and milliseconds have 13.
+		ms = Math.abs(value) >= 100_000_000_000 ? value : value * 1000;
+	} else if (typeof value === "string") {
+		const match =
+			/^(\d{4}-\d{2}-\d{2})[T ](?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(Z|[+-]\d{2}:\d{2})?$/.exec(
+				value,
+			);
+		if (!match) return null;
+		const date = new Date(match[1]!);
+		if (
+			!Number.isFinite(date.getTime()) ||
+			!date.toISOString().startsWith(match[1]!)
+		)
+			return null;
+		ms = Date.parse(value.replace(" ", "T") + (match[2] ? "" : "Z"));
+	} else {
+		return null;
+	}
+	// Partition paths use four-digit UTC years.
+	return ms >= -62_167_219_200_000 && ms < 253_402_300_800_000
+		? Math.floor(ms / 1000)
+		: null;
+}
+
+function exportDay(table: HistoryTable, row: HistoryRow): string {
+	if (table.table !== "audit_events") return rowTime(table, row)!.slice(0, 10);
+	const seconds = auditTimestampSeconds(row.timestamp);
+	return seconds === null
+		? "undated"
+		: new Date(seconds * 1000).toISOString().slice(0, 10);
+}
+
 export function exportChunkKey(
 	table: string,
 	binding: string,
@@ -127,7 +163,7 @@ export function exportChunkKey(
 	rows: HistoryRow[],
 	digest: string,
 ) {
-	const day = rowTime(historyTable(table), rows[0]!)!.slice(0, 10);
+	const day = exportDay(historyTable(table), rows[0]!);
 	return `${EXPORT_PREFIX}/${table}/${binding}/${encodeURIComponent(owner)}/${day}/${encodeURIComponent(String(rows[0]!.id))}-${encodeURIComponent(String(rows.at(-1)!.id))}-${digest}.ndjson.gz`;
 }
 
@@ -167,7 +203,7 @@ async function preparePage(
 		const group = groups.get(owner) ?? [];
 		group.push(row);
 		groups.set(owner, group);
-		const day = rowTime(table, row)!.slice(0, 10);
+		const day = exportDay(table, row);
 		days[day] = (days[day] ?? 0) + 1;
 	}
 	const chunks = Array.from(groups, ([owner, group]) => {
