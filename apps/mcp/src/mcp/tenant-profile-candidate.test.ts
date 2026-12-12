@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./multi-org-tool-target", () => ({
 	resolveMultiOrgToolTarget: mocks.target,
 }));
-vi.mock("../auth-helpers", () => ({
+vi.mock("../aih-m2m-scope-context", () => ({
 	resolveFreshExternalAgentAihAuthority: mocks.authority,
 }));
 vi.mock("@tedix/api-client/internal", () => ({

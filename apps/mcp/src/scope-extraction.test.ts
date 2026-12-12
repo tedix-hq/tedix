@@ -1,7 +1,7 @@
 /** Scope-extraction regression tests for single-message tools/call requests. */
 
 import { describe, expect, it } from "vite-plus/test";
-import { extractRequiredScopes } from "./auth-helpers";
+import { extractRequiredScopes } from "./mcp-tool-scopes";
 import type { AppTool } from "./mcp/server-context";
 
 const URL_OK = "https://test.local/mcp";

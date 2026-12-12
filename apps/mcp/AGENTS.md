@@ -83,7 +83,7 @@ of them:
   scopes come from three config idioms: `mcpConfig.enforcePolicies` (Descope
   policy mode — `mcp:<tool_name>` via `toolToScope`), the explicit
   `mcpConfig.toolScopes` map, or per-tool `authRequired`
-  (`extractRequiredScopes`, `src/auth-helpers.ts`).
+  (`extractRequiredScopes`, `src/mcp-tool-scopes.ts`).
 - **Native dispatch gate:** Home tools and aggregated tools are merged into the tool set AFTER
   `enforceMcpAccess()` has run, so the request-level gate never sees them. They
   are gated by `enforceNativeToolScopeGate`
@@ -126,7 +126,7 @@ Caches are isolate-lifetime `Map`s with TTLs and in-flight dedupe maps
 
 - A cache keyed by caller/token/client input must be **size-bounded** like the
   existing siblings: `userTediCache` (`src/index.ts`, 200),
-  `aihM2mClientScopeCache` (`src/auth-helpers.ts`, 100), `credentialTokenCache` (`src/mcp/handler-connection-credentials.ts`, 500), the x402
+  `aihM2mClientScopeCache` (`src/aih-m2m-scope-context.ts`, 100), `credentialTokenCache` (`src/mcp/handler-connection-credentials.ts`, 500), the x402
   facilitator cache `serverCache` (`src/mcp/x402-facilitator.ts`, 16). TTL-only maps are
   acceptable only when the key space is app/org-bounded. Vault credentials are
   fetched through the API on every tool call; only client-credentials bearers

@@ -4,11 +4,13 @@ import { hasScope, toolToScope } from "@tedix/mcp-shared/auth/scopes";
 import { collectAdvertisedScopes } from "@tedix/api-contract/utils/mcp-scope-catalog";
 import {
 	buildWwwAuthenticate,
+	shouldEnforceTenantMatchForOAuth,
+} from "./auth-helpers";
+import { type MultiOrgMcpSelection } from "./human-mcp-grant";
+import {
 	extractRequiredScopes,
 	shouldEnforceMcpToolScopes,
-	shouldEnforceTenantMatchForOAuth,
-	type MultiOrgMcpSelection,
-} from "./auth-helpers";
+} from "./mcp-tool-scopes";
 import { jwtTenantMatchesApp } from "./lib/tenant-match";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";

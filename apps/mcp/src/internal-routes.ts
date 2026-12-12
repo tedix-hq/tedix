@@ -3,7 +3,7 @@ import { invalidateOrgSkillDiscovery } from "./mcp/skill-discovery-cache";
 import { toolCallCountStub } from "./tool-call-counts";
 import { purgeAggregateSurfaceCaches } from "./aggregate-surface-cache";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
-import { invalidateAihM2mClientScopeCache } from "./auth-helpers";
+import { invalidateAihM2mClientScopeCache } from "./aih-m2m-scope-context";
 import { deliverDueEventWebhooks } from "./event-webhooks";
 import { settleFlowWatchTask } from "./mcp/flow-watch-task";
 import { purgeAppResolutionCacheKeys } from "./resolution";

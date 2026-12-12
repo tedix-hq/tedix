@@ -2,7 +2,7 @@ import { getInternalApiClient } from "@tedix/api-client/internal";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
 import { resolveCodeModeInnerToolScopes } from "./codemode-auth";
-import { resolveFreshExternalAgentAihAuthority } from "../auth-helpers";
+import { resolveFreshExternalAgentAihAuthority } from "../aih-m2m-scope-context";
 import { getApiClient } from "../lib/api-client";
 import { resolveMultiOrgToolTarget } from "./multi-org-tool-target";
 import {

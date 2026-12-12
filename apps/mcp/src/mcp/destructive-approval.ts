@@ -6,7 +6,7 @@ import { declaredToolClass } from "@tedix/api-contract/utils/tool-declared-class
 import { isGeneratedHomeTool } from "./home-surface-tools";
 import { getInternalApiClient } from "@tedix/api-client/internal";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
-import { resolveFreshExternalAgentAihAuthority } from "../auth-helpers";
+import { resolveFreshExternalAgentAihAuthority } from "../aih-m2m-scope-context";
 import { prepareMachineProviderProof } from "./tenant-machine-probe";
 import { resolveMultiOrgToolTarget } from "./multi-org-tool-target";
 import { sanitizeToolName } from "@cloudflare/codemode";

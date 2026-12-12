@@ -1,7 +1,7 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { sanitizeToolName } from "@cloudflare/codemode";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
-import type { MultiOrgMcpSelection } from "../auth-helpers";
+import type { MultiOrgMcpSelection } from "../human-mcp-grant";
 import type { ResolvedApp } from "../resolution";
 import type { ServerContext } from "./server-context";
 import { extractCallerIdentity } from "./server-factory";

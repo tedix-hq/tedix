@@ -97,7 +97,7 @@ import {
 	type McpCompletionResult,
 	type McpDirectoryReadHandler,
 } from "@tedix/mcp-shared/transport";
-import { type MultiOrgMcpSelection } from "./auth-helpers";
+import { type MultiOrgMcpSelection } from "./human-mcp-grant";
 import {
 	defaultConnectOrganization,
 	organizationScopedRequest,

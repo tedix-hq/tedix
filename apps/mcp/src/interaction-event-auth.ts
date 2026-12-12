@@ -1,9 +1,7 @@
 import { getInternalApiClient } from "@tedix/api-client/internal";
-import {
-	validateAuth,
-	resolveHumanMcpSelection,
-	resolveMcpExpectedAudience,
-} from "./auth-helpers";
+import { validateAuth } from "./auth-helpers";
+import { resolveHumanMcpSelection } from "./human-mcp-grant";
+import { resolveMcpExpectedAudience } from "./m2m-token-audience";
 import { resolveConnectOrganization } from "./connect-organization";
 import { extractAppFromHostname } from "./hostname";
 import { resolveAppFromHostname } from "./resolution";

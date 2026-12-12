@@ -11,11 +11,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import worker, { InternalEntrypoint } from "./index";
 import { handleMcpRequest } from "./mcp-request";
 import { McpSubscriptionDurableObject } from "./subscriptions";
-import {
-	resolveAihM2mClientScopeContext,
-	resolveHumanMcpSelection,
-	validateAuth,
-} from "./auth-helpers";
+import { resolveAihM2mClientScopeContext } from "./aih-m2m-scope-context";
+import { validateAuth } from "./auth-helpers";
+import { resolveHumanMcpSelection } from "./human-mcp-grant";
 
 const { resolveGateway } = vi.hoisted(() => ({ resolveGateway: vi.fn() }));
 
@@ -33,6 +31,10 @@ vi.mock("./auth-helpers", async (importOriginal) => ({
 		scopes: [],
 		payload: { sub: "human", dct: "org_tedix" },
 	})),
+}));
+
+vi.mock("./human-mcp-grant", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./human-mcp-grant")>()),
 	resolveHumanMcpSelection: vi.fn(async () => ({
 		ok: true,
 		selection: {
@@ -45,6 +47,10 @@ vi.mock("./auth-helpers", async (importOriginal) => ({
 			],
 		},
 	})),
+}));
+
+vi.mock("./aih-m2m-scope-context", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./aih-m2m-scope-context")>()),
 	resolveAihM2mClientScopeContext: vi.fn(async () => null),
 }));
 

@@ -1,4 +1,4 @@
-import type { MultiOrgMcpSelection } from "./auth-helpers";
+import type { MultiOrgMcpSelection } from "./human-mcp-grant";
 
 export function defaultConnectOrganization(
 	selection: MultiOrgMcpSelection,

@@ -16,14 +16,14 @@ vi.mock("@tedix/auth/jwt", async (importOriginal) => {
 });
 
 import {
-	decideM2mAudiencePolicy,
 	intersectScopes,
 	resolveAihM2mClientScopeContext,
 	resolveAihM2mTediOrganizationId,
 	resolveFreshExternalAgentAihAuthority,
-	validateAuth,
-	validateHumanMcpSelection,
-} from "./auth-helpers";
+} from "./aih-m2m-scope-context";
+import { validateAuth } from "./auth-helpers";
+import { validateHumanMcpSelection } from "./human-mcp-grant";
+import { decideM2mAudiencePolicy } from "./m2m-token-audience";
 
 const originalFetch = globalThis.fetch;
 

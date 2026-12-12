@@ -7,18 +7,21 @@ import {
 	isServiceBinding,
 } from "@tedix/worker-kit/request-auth";
 import {
-	humanMcpGrantFailureResponse,
-	isTrustedBrowserBridge,
-	decideM2mAudiencePolicy,
-	recordM2mTokenAudience,
 	resolveAihM2mClientScopeContext,
 	resolveAihM2mTediOrganizationId,
 	resolveExternalAgentSessionAuth,
+} from "./aih-m2m-scope-context";
+import { isTrustedBrowserBridge, validateAuth } from "./auth-helpers";
+import {
+	humanMcpGrantFailureResponse,
 	resolveHumanMcpSelection,
-	resolveMcpExpectedAudience,
-	validateAuth,
 	type MultiOrgMcpSelection,
-} from "./auth-helpers";
+} from "./human-mcp-grant";
+import {
+	decideM2mAudiencePolicy,
+	recordM2mTokenAudience,
+	resolveMcpExpectedAudience,
+} from "./m2m-token-audience";
 import { extractAppFromHostname } from "./hostname";
 import { reassertTrustedWorkflowTediTaskId } from "./mcp/aggregate-task-handlers";
 import {

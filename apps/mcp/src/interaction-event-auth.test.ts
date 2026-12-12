@@ -11,7 +11,11 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("./auth-helpers", () => ({
 	validateAuth: mocks.validateAuth,
+}));
+vi.mock("./human-mcp-grant", () => ({
 	resolveHumanMcpSelection: mocks.resolveHumanMcpSelection,
+}));
+vi.mock("./m2m-token-audience", () => ({
 	resolveMcpExpectedAudience: mocks.resolveMcpExpectedAudience,
 }));
 vi.mock("./resolution", () => ({
