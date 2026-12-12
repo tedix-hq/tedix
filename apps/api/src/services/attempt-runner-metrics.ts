@@ -1,4 +1,4 @@
-import { isMeteredT3Provider } from "@tedix/api-contract/schemas/runner-policy";
+import { isMeteredT3Provider } from "@tedix/api-contract/schemas/runner-routing";
 import { RunnerPlanUsageSchema } from "@tedix/api-contract/schemas/runner-plan-usage";
 import {
 	LaneTelemetryInputSchema,

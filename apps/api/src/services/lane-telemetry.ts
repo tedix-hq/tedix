@@ -6,11 +6,11 @@ import {
 import { organizationModelEnv } from "./unrouted-model-egress";
 import type { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {
-	isMeteredT3Provider,
 	platformRunnerPolicy,
 	resolveAttemptPricing,
 	type AttemptPricing,
 } from "@tedix/api-contract/schemas/runner-policy";
+import { isMeteredT3Provider } from "@tedix/api-contract/schemas/runner-routing";
 import type { LaneTelemetry } from "@tedix/db/schema/work-agent-sessions";
 import type * as z from "zod";
 import { scrubText } from "@tedix/context-core/trace-safety";

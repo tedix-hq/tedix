@@ -1,6 +1,6 @@
 import type { DispatcherLog } from "./lane-dispatch-log";
 import { type ServeOptions } from "./lane-serve-options";
-import { configuredExecutor } from "@tedix/api-contract/schemas/runner-policy";
+import { configuredExecutor } from "@tedix/api-contract/schemas/runner-routing";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {

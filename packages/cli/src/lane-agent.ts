@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-policy";
+import type { LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-routing";
 import type {
 	AgentAdapter,
 	AgentEvent,

@@ -11,7 +11,7 @@ import {
 	type RunnerModelChoice,
 	type RoutingPolicy,
 	type RoutingTier,
-} from "@tedix/api-contract/schemas/runner-policy";
+} from "@tedix/api-contract/schemas/runner-routing";
 import { agentTraits } from "./agent-traits";
 import type { T3Status } from "./t3";
 

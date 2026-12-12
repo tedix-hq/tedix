@@ -1,7 +1,7 @@
 import {
 	executionSettings,
 	type LaneExecutionSettings,
-} from "@tedix/api-contract/schemas/runner-policy";
+} from "@tedix/api-contract/schemas/runner-routing";
 import { agentTraits } from "./agent-traits";
 
 export function executionFlags(

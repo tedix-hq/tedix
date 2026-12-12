@@ -2,7 +2,7 @@ import {
 	configuredExecutor,
 	executionSettings,
 	parseT3Model,
-} from "@tedix/api-contract/schemas/runner-policy";
+} from "@tedix/api-contract/schemas/runner-routing";
 import type { RoutingRouteRef } from "@tedix/api-contract/schemas/routing-profile";
 import { ROUTING_MODE_LABELS } from "@tedix/api-contract/utils/routing-mode";
 import { readdirSync, readFileSync } from "node:fs";

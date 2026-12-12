@@ -1,8 +1,8 @@
 import {
-	type LaneExecutionSettings,
 	type OrganizationRunnerPolicy,
 	type RunnerPolicyRevision,
 } from "@tedix/api-contract/schemas/runner-policy";
+import { type LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-routing";
 import {
 	ChooseWorkToolInputSchema,
 	ChooseWorkToolResultSchema,

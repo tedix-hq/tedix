@@ -1,7 +1,7 @@
 import {
 	configuredExecutor,
 	tediSlugSchema,
-} from "@tedix/api-contract/schemas/runner-policy";
+} from "@tedix/api-contract/schemas/runner-routing";
 import {
 	ConfiguredLocalExecutorSchema,
 	LocalExecutorSchema,

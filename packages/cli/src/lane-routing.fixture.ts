@@ -1,4 +1,4 @@
-import { routingPolicySchema } from "@tedix/api-contract/schemas/runner-policy";
+import { routingPolicySchema } from "@tedix/api-contract/schemas/runner-routing";
 
 // Fictional operator choices for routing tests, not managed service defaults.
 export const testRoutingPolicy = routingPolicySchema.parse({

@@ -1,5 +1,5 @@
 import { agentTraits } from "./agent-traits";
-import type { LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-policy";
+import type { LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-routing";
 import { localBranchProof } from "./lane-local-branch-proof";
 import {
 	verifyExistingLaneResult,

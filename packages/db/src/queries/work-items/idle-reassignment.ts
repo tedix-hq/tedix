@@ -1,5 +1,5 @@
 import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
-import type { RunnerRoutingPick } from "@tedix/api-contract/schemas/runner-policy";
+import type { RunnerRoutingPick } from "@tedix/api-contract/schemas/runner-routing";
 import { and, eq, exists, sql } from "drizzle-orm";
 import { capabilityLinks, orgCapabilities } from "../../schema/capabilities";
 import {

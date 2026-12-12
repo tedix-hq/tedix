@@ -18,7 +18,7 @@
  */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import type { RoutingPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import type { RoutingPolicy } from "@tedix/api-contract/schemas/runner-routing";
 import { MAX_SUBSCRIPTION_WINDOW_MINUTES } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {
 	and,

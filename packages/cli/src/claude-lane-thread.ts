@@ -1,5 +1,5 @@
 import { AgentUnavailable } from "./agent-unavailable";
-import { type LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-policy";
+import { type LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-routing";
 import { executionFlags } from "./lane-execution-settings";
 import { spawn } from "node:child_process";
 import { readFileSync, readdirSync, existsSync, realpathSync } from "node:fs";

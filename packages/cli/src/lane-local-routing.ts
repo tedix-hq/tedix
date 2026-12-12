@@ -20,7 +20,7 @@ import {
 	type RunnerModelChoice,
 	type RoutingPolicy,
 	type RoutingTier,
-} from "@tedix/api-contract/schemas/runner-policy";
+} from "@tedix/api-contract/schemas/runner-routing";
 import { agentTraits } from "./agent-traits";
 import { LANE_PROMPT_CONTEXT_TOKENS } from "./local-model-servers";
 import type { ProviderRecent } from "./lane-tool-load";

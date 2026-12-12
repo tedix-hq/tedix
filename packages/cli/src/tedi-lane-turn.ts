@@ -1,4 +1,4 @@
-import { tediSlugSchema } from "@tedix/api-contract/schemas/runner-policy";
+import { tediSlugSchema } from "@tedix/api-contract/schemas/runner-routing";
 import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";

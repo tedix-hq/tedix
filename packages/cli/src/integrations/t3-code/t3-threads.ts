@@ -1,7 +1,7 @@
 import {
 	parseT3Model,
 	type t3OptionsSchema,
-} from "@tedix/api-contract/schemas/runner-policy";
+} from "@tedix/api-contract/schemas/runner-routing";
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { z } from "zod";

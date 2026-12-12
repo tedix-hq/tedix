@@ -1,5 +1,5 @@
 import { agentTraits } from "./agent-traits";
-import { routingTierSchema } from "@tedix/api-contract/schemas/runner-policy";
+import { routingTierSchema } from "@tedix/api-contract/schemas/runner-routing";
 import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import {
 	type WorkItemReadinessSchema,

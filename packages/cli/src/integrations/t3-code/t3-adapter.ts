@@ -1,4 +1,4 @@
-import { t3OptionsSchema } from "@tedix/api-contract/schemas/runner-policy";
+import { t3OptionsSchema } from "@tedix/api-contract/schemas/runner-routing";
 import type {
 	AgentSession,
 	AgentSessionSnapshot,

@@ -1,4 +1,4 @@
-import type { LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-policy";
+import type { LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-routing";
 import { LEGACY_T3_STORAGE_NAME } from "@tedix/api-contract/utils/retained-session-migration";
 import { randomUUID } from "node:crypto";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";

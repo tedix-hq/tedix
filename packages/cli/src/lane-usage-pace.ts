@@ -2,7 +2,7 @@ import type { RunnerPlanUsage } from "@tedix/api-contract/schemas/runner-plan-us
 import type {
 	LocalExecutor,
 	RoutingPolicy,
-} from "@tedix/api-contract/schemas/runner-policy";
+} from "@tedix/api-contract/schemas/runner-routing";
 import {
 	defaultPaceReservePercent,
 	defaultRoutingPolicy,

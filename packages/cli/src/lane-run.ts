@@ -10,7 +10,7 @@ import {
 	executionSettings,
 	laneLimitsSchema,
 	type LaneLimits,
-} from "@tedix/api-contract/schemas/runner-policy";
+} from "@tedix/api-contract/schemas/runner-routing";
 import { agentTraits } from "./agent-traits";
 import { executionFlags } from "./lane-execution-settings";
 import { spawn } from "node:child_process";

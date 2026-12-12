@@ -21,7 +21,7 @@ import {
 	effortSchema,
 	RUNNER_MENU_MAX_CHOICES,
 	runnerModelChoiceSchema,
-} from "./runner-policy";
+} from "./runner-routing";
 
 export const AGENT_TURN_TRIAGE_MODELS = [
 	"@cf/cloudflare/clef-flash",

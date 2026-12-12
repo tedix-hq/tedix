@@ -1,11 +1,13 @@
 import {
-	type LocalExecutor,
 	type OrganizationRunnerPolicy,
-	type RoutingTier,
-	type RunnerModelChoice,
 	type RunnerProviders,
 	organizationRunnerPolicySchema,
 } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	type LocalExecutor,
+	type RoutingTier,
+	type RunnerModelChoice,
+} from "@tedix/api-contract/schemas/runner-routing";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
 import type { EffortLevel } from "./runner-policy";
 import {

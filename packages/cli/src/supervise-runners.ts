@@ -1,8 +1,6 @@
 import { MachineFolderNameSchema } from "@tedix/api-contract/schemas/machines";
-import {
-	runnerExecutorSchema,
-	tediSlugSchema,
-} from "@tedix/api-contract/schemas/runner-policy";
+import { runnerExecutorSchema } from "@tedix/api-contract/schemas/runner-policy";
+import { tediSlugSchema } from "@tedix/api-contract/schemas/runner-routing";
 import { agentTraits } from "./agent-traits";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";

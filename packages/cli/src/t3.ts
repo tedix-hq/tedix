@@ -2,7 +2,7 @@ import { join } from "node:path";
 import {
 	parseT3Model,
 	t3OptionsSchema,
-} from "@tedix/api-contract/schemas/runner-policy";
+} from "@tedix/api-contract/schemas/runner-routing";
 import type { BudgetSnapshot } from "./lane-usage-pace";
 import type { AgentAdapter, AgentProbe } from "./agent-adapter";
 

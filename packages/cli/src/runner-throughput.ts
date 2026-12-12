@@ -8,7 +8,7 @@ import {
 	type RunnerHoldReasonSchema,
 	type RunnerThroughputSnapshot,
 } from "@tedix/api-contract/schemas/runner-throughput";
-import { routingTierSchema } from "@tedix/api-contract/schemas/runner-policy";
+import { routingTierSchema } from "@tedix/api-contract/schemas/runner-routing";
 import type { z } from "zod";
 import { laneCommand } from "./lane-command";
 import { createLaneReporter } from "./lane-reporter";

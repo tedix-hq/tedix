@@ -28,8 +28,8 @@ import {
 import {
 	issueAttemptProviderCredentialInputSchema,
 	issueAttemptProviderCredentialResultSchema,
-	runnerRoutingPickSchema,
 } from "../schemas/runner-policy";
+import { runnerRoutingPickSchema } from "../schemas/runner-routing";
 import { WorkProposalVerdictStateSchema } from "../schemas/work-proposal-triage";
 import { WebsiteAuthorizationSchema } from "../schemas/mcp-governance";
 import {

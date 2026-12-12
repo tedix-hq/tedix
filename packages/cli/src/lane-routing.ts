@@ -14,7 +14,7 @@ import {
 	routingPolicySchema,
 	type LocalExecutor,
 	type RoutingPolicy,
-} from "@tedix/api-contract/schemas/runner-policy";
+} from "@tedix/api-contract/schemas/runner-routing";
 
 export { localExecutors };
 export type { LocalExecutor, RoutingPolicy };

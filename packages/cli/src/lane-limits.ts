@@ -1,4 +1,4 @@
-import type { LaneLimits } from "@tedix/api-contract/schemas/runner-policy";
+import type { LaneLimits } from "@tedix/api-contract/schemas/runner-routing";
 import type { TaskContractTerms } from "@tedix/api-contract/schemas/task-contract-terms";
 
 export function withTaskBudget(

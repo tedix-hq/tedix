@@ -1,8 +1,6 @@
 import { RunnerPlanUsageSchema } from "@tedix/api-contract/schemas/runner-plan-usage";
-import {
-	resolveAttemptPricing,
-	type RoutingPolicy,
-} from "@tedix/api-contract/schemas/runner-policy";
+import { resolveAttemptPricing } from "@tedix/api-contract/schemas/runner-policy";
+import { type RoutingPolicy } from "@tedix/api-contract/schemas/runner-routing";
 import { RunnerSubscriptionUsageSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 
 const WEEK_MINUTES = 7 * 24 * 60;

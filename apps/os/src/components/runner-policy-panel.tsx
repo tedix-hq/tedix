@@ -17,12 +17,14 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import type {
-	LocalExecutor,
 	OrganizationRunnerPolicy,
-	RoutingTier,
 	RunnerPolicyRevision,
 } from "@tedix/api-contract/schemas/runner-policy";
-import { localExecutors } from "@tedix/api-contract/schemas/runner-policy";
+import type {
+	LocalExecutor,
+	RoutingTier,
+} from "@tedix/api-contract/schemas/runner-routing";
+import { localExecutors } from "@tedix/api-contract/schemas/runner-routing";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
 import { type ReactNode, useContext, useState } from "react";
 import {

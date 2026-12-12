@@ -1,13 +1,15 @@
 import {
-	type LocalExecutor,
 	type OrganizationRunnerPolicy,
-	type RoutingTier,
-	type RunnerModelChoice,
 	type RunnerProvider,
 	type RunnerProviderKind,
 	type RunnerProviders,
 	organizationRunnerPolicySchema,
 } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	type LocalExecutor,
+	type RoutingTier,
+	type RunnerModelChoice,
+} from "@tedix/api-contract/schemas/runner-routing";
 import { orderedProviders } from "@tedix/api-contract/utils/runner-providers";
 
 export const ROUTING_TIERS: readonly RoutingTier[] = [

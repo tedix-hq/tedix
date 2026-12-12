@@ -38,7 +38,7 @@ import type {
 	ChooseWorkToolResult,
 	RouteReason,
 } from "@tedix/api-contract/schemas/agent-turn-triage";
-import { runnerChoiceEffort } from "@tedix/api-contract/schemas/runner-policy";
+import { runnerChoiceEffort } from "@tedix/api-contract/schemas/runner-routing";
 import {
 	priceLaneTelemetryUsage,
 	readOrganizationProviders,

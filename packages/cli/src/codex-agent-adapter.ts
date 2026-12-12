@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { executionSettings } from "@tedix/api-contract/schemas/runner-policy";
+import { executionSettings } from "@tedix/api-contract/schemas/runner-routing";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type {
 	AgentAdapter,

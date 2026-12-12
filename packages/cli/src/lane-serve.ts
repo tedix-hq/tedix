@@ -19,9 +19,12 @@ import { currentSessionKey } from "@tedix/api-contract/utils/retained-session-mi
 import { agentTraits, type OwnKeyCredential } from "./agent-traits";
 import { openCodingAttemptLocalRelay } from "./coding-attempt-local-relay";
 import {
+	defaultRunnerChecks,
+	resolveAttemptPricing,
+} from "@tedix/api-contract/schemas/runner-policy";
+import {
 	configuredExecutor,
 	configuredModelAllowed,
-	defaultRunnerChecks,
 	effortSchema,
 	t3OptionsSchema,
 	laneLimitsSchema,
@@ -29,8 +32,7 @@ import {
 	type RunnerRoutingPick,
 	runnerChoiceEffort,
 	runnerRoutingPickSchema,
-	resolveAttemptPricing,
-} from "@tedix/api-contract/schemas/runner-policy";
+} from "@tedix/api-contract/schemas/runner-routing";
 import {
 	type ChooseWorkToolResult,
 	RouteReasonSchema,

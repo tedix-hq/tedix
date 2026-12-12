@@ -3,10 +3,8 @@ import {
 	migrateT3Turn,
 } from "@tedix/api-contract/utils/retained-session-migration";
 import { agentTraits } from "./agent-traits";
-import {
-	type LaneLimits,
-	resolveAttemptPricing,
-} from "@tedix/api-contract/schemas/runner-policy";
+import { resolveAttemptPricing } from "@tedix/api-contract/schemas/runner-policy";
+import { type LaneLimits } from "@tedix/api-contract/schemas/runner-routing";
 import { WorkItemWaitCursorSchema as WorkWaitCursorSchema } from "@tedix/api-contract/schemas/work-wait";
 import { AppendWorkAttemptStepsResultSchema } from "@tedix/api-contract/schemas/work-attempt-steps";
 import type {

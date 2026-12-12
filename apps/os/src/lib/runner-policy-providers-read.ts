@@ -4,12 +4,14 @@ import type {
 	ReportedProviderStatus,
 } from "@tedix/api-contract/schemas/dispatcher-health";
 import {
-	type LocalExecutor,
 	type OrganizationRunnerPolicy,
-	type RoutingTier,
 	type RunnerProviders,
-	runnerChoiceEffort,
 } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	type LocalExecutor,
+	type RoutingTier,
+	runnerChoiceEffort,
+} from "@tedix/api-contract/schemas/runner-routing";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
 import { type EffortLevel, ROUTING_TIERS } from "./runner-policy";
 

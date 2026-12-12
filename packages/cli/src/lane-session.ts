@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
 	laneLimitsSchema,
 	type LaneLimits,
-} from "@tedix/api-contract/schemas/runner-policy";
+} from "@tedix/api-contract/schemas/runner-routing";
 import type { NativeProviderActivity } from "@tedix/api-contract/schemas/dispatcher-health";
 import type {
 	AgentSession,
