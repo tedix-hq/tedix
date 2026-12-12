@@ -1,5 +1,19 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import {
+	createContentSource,
+	deleteContentSource,
+	listContentSourceDocumentsByObjectKeys,
+	updateContentSourceDocumentProjection,
+	upsertContentSourceDocument,
+} from "../queries/content-sources";
+import {
+	applyOsWorkspaceObjectUsage,
+	applyOsWorkspaceSummary,
+	getOsWorkspaceSummary,
+	listOsWorkspaceSummaries,
+	parseOsWorkspaceSummaryPayload,
+} from "../queries/os-workspaces/summaries";
 import { coreTable } from "../core-store/client";
 import {
 	createApiKey,
@@ -476,4 +490,129 @@ for (const store of ["d1", "postgres"] as const)
 				expect(replayed?.["provider-app:"]?.tediIds).toEqual([tediId]);
 			});
 		});
+
+		it("fences app content and resets stale search projections", async () => {
+			await seedOrganization(db, "source-org");
+			await db.insert(coreTable(db, apps)).values(
+				["app-1", "app-2"].map((id) => ({
+					id,
+					organizationId: "source-org",
+					name: id,
+					slug: id,
+				})),
+			);
+			await createContentSource(db, {
+				id: "source",
+				appId: "app-1",
+				sourceType: "website",
+				sourceUrl: "https://example.test/docs",
+			});
+			expect(await deleteContentSource(db, "source", "app-2")).toBe(false);
+
+			const document = {
+				id: "doc-1",
+				appId: "app-1",
+				sourceId: null,
+				canonicalUrl: "https://example.test/docs",
+				sourceRevision: "first",
+				visibility: "private" as const,
+				objectKey: "sources/docs.md",
+				digest: "first",
+				title: "Docs",
+				contentType: "docs",
+			};
+			await upsertContentSourceDocument(db, document);
+			await updateContentSourceDocumentProjection(db, document.id, {
+				aiSearchItemId: "item-1",
+				aiSearchStatus: "completed",
+			});
+			const updated = await upsertContentSourceDocument(db, {
+				...document,
+				id: "replacement",
+				sourceRevision: "second",
+				digest: "second",
+			});
+			expect(updated).toMatchObject({
+				id: document.id,
+				digest: "second",
+				aiSearchItemId: null,
+				aiSearchStatus: "pending",
+			});
+			await upsertContentSourceDocument(db, {
+				...document,
+				id: "doc-2",
+				appId: "app-2",
+			});
+			expect(
+				(
+					await listContentSourceDocumentsByObjectKeys(db, "app-1", [
+						document.objectKey,
+					])
+				).map(({ id }) => id),
+			).toEqual([document.id]);
+			expect(await deleteContentSource(db, "source", "app-1")).toBe(true);
+		}, 30_000);
+
+		it("keeps workspace reports tenant-scoped and rejects stale snapshots", async () => {
+			await seedOrganization(db, "summary-org");
+			await seedOrganization(db, "other-summary-org");
+			const scope = {
+				organizationId: "summary-org",
+				workspaceId: "workspace-1",
+			};
+			await db.insert(coreTable(db, osWorkspaces)).values({
+				id: scope.workspaceId,
+				organizationId: scope.organizationId,
+				name: "Example",
+				createdByKind: "user",
+				createdById: "user-1",
+			});
+			const publishedAt = "2026-11-05T00:00:00.000Z";
+			const snapshot = {
+				...scope,
+				revision: 10,
+				usage: '{"conversationCount":0}',
+				runStatus: '{"activeRunCount":0,"latestRun":null}',
+				workLinks: "[]",
+				publishedAt,
+				appliedAt: publishedAt,
+			};
+			expect(await applyOsWorkspaceSummary(db, snapshot)).toMatchObject({
+				revision: 10,
+			});
+
+			const report = {
+				...scope,
+				usage: { conversationCount: 2, messageCount: 4, runCount: 1 },
+				runStatus: { activeRunCount: 1, latestRun: null },
+				publishedAt,
+			};
+			expect(await applyOsWorkspaceObjectUsage(db, report)).toBe(true);
+			expect(
+				await applyOsWorkspaceSummary(db, { ...snapshot, revision: 9 }),
+			).toBeUndefined();
+			expect(await applyOsWorkspaceSummary(db, snapshot)).toBeUndefined();
+			expect(
+				await applyOsWorkspaceSummary(db, { ...snapshot, revision: 11 }),
+			).toMatchObject({
+				revision: 11,
+			});
+			expect(
+				await applyOsWorkspaceObjectUsage(db, {
+					...report,
+					organizationId: "other-summary-org",
+					usage: { ...report.usage, conversationCount: 99 },
+				}),
+			).toBe(false);
+			expect(await listOsWorkspaceSummaries(db, "other-summary-org")).toEqual(
+				[],
+			);
+
+			const stored = await getOsWorkspaceSummary(db, scope);
+			expect(stored).toMatchObject({ revision: 11 });
+			expect(parseOsWorkspaceSummaryPayload(stored!)).toMatchObject({
+				usage: report.usage,
+				runStatus: report.runStatus,
+			});
+		}, 30_000);
 	});
