@@ -735,6 +735,53 @@ describe("attempt outcome records", () => {
 		).toMatchObject([{ attempts: 2, successes: 1 }]);
 	});
 
+	it("matches routing results on the task features Clef recorded, and only those", async () => {
+		const { sqlite, db } = fixture();
+		const until = "2026-10-01T13:00:00.000Z";
+		const hard = { difficulty: "hard", area: "api", size: "large" } as const;
+		for (const [id, features] of [
+			["hard", hard],
+			["small", { difficulty: "mechanical", area: "other", size: "small" }],
+			["unrecorded", undefined],
+		] as const) {
+			seed(sqlite, id);
+			const { attempt } = await start(db, id, "a1", NOW);
+			await settleWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId: id,
+				attemptId: attempt.id,
+				executor: { type: "tedi", id: "worker" },
+				outcome: "succeeded",
+				metadata: features ? { routing: { clef: { features } } } : {},
+				settledAt: until,
+			});
+		}
+		expect(
+			await summarizeRoutingOutcomes(db, {
+				orgId: "org",
+				since: NOW,
+				until,
+				features: hard,
+			}),
+		).toMatchObject([{ attempts: 1, successes: 1 }]);
+		expect(
+			await summarizeRoutingOutcomes(db, {
+				orgId: "org",
+				since: NOW,
+				until,
+				features: { difficulty: "hard", area: null, size: null },
+			}),
+		).toMatchObject([{ attempts: 1, successes: 1 }]);
+		expect(
+			await summarizeRoutingOutcomes(db, {
+				orgId: "org",
+				since: NOW,
+				until,
+				features: { difficulty: "mechanical", area: "api", size: "small" },
+			}),
+		).toEqual([]);
+	});
+
 	it("a later admitted Attempt stamps reworked on the item's earlier rows", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work", { admissions: ["a1", "a2"] });

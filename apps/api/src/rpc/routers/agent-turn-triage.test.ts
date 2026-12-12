@@ -15,6 +15,9 @@ vi.mock("@tedix/db/queries/data-residency", async (original) => ({
 vi.mock("../../services/jev-judgment", () => ({
 	executeJevJudgment: vi.fn(),
 }));
+vi.mock("../../services/work-task-features", () => ({
+	extractWorkTaskFeatures: vi.fn(async () => null),
+}));
 /**
  * Agent-turn triage router: urgency scoring over a mocked Clef binding, the
  * never-throw degradation on model error/timeout, and the policy row's
@@ -41,6 +44,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { eq } from "drizzle-orm";
 import type { BaseContext } from "../orpc";
 import { executeJevJudgment } from "../../services/jev-judgment";
+import { extractWorkTaskFeatures } from "../../services/work-task-features";
 import { JevOffMenuError } from "@tedix/workers-ai/jev";
 import {
 	AGENT_TURN_TRIAGE_NAMESPACE,
@@ -865,6 +869,7 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 	vi.mocked(executeJevJudgment).mockRejectedValueOnce(
 		new JevOffMenuError("Off-menu answer"),
 	);
+	const aiCalls = vi.mocked(env.AI.run).mock.calls.length;
 	const askJev = () =>
 		client(context).chooseTool({
 			title: "Implement an example",
@@ -897,7 +902,7 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 		reason:
 			"Jev picked t3 claudeAgent/frontier high on request; no similar results yet",
 	});
-	expect(env.AI.run).not.toHaveBeenCalled();
+	expect(vi.mocked(env.AI.run).mock.calls.length).toBe(aiCalls);
 	const decisions = await context.db.select().from(routingDecisions);
 	expect(decisions.find(({ id }) => id === measured.decisionId)).toMatchObject({
 		decider: "Clef",
@@ -1145,5 +1150,46 @@ it("prices a Bedrock route with no results of its own at Bedrock rates", async (
 		attempts: 0,
 		evidenceLevel: "family",
 		expectedCostUsd: 0.0025,
+	});
+});
+
+it("records the task features on the routing decision and falls back when no results match", async () => {
+	const { env, sqlite } = createEnv(async () => {
+		throw new Error("chooseTool uses governed model execution");
+	});
+	sqlite.exec("PRAGMA foreign_keys=OFF");
+	const context = apiKeyContext(env, ["mcp:messaging.read"]);
+	vi.mocked(extractWorkTaskFeatures).mockResolvedValueOnce({
+		difficulty: "hard",
+		area: "api",
+		size: "large",
+	});
+	const result = await client(context).chooseTool({
+		title: "Add an example route",
+		workKind: "coding",
+		tools: [
+			{
+				executor: "t3",
+				strengths: "Native threads",
+				examples: [],
+				menu: [
+					{
+						model: "codex/example",
+						options: { reasoningEffort: "low" as const },
+					},
+				],
+			},
+		],
+	});
+	expect(result).toMatchObject({
+		status: "ok",
+		features: { difficulty: "hard", area: "api", size: "large" },
+	});
+	const decision = (await context.db.select().from(routingDecisions)).find(
+		({ id }) => id === result.decisionId,
+	);
+	expect(decision?.detail).toMatchObject({
+		features: { difficulty: "hard", area: "api", size: "large" },
+		featureEvidence: "all-outcomes",
 	});
 });

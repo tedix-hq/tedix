@@ -1084,6 +1084,18 @@ uses the default route or the first offered route when the default cannot run.
 Checks use results from other checks. In Tedix OS, **Settings → Routing** lets
 owners set the default and switch routes off. Routing history shows the
 reason alongside the recorded route.
+
+Before it judges, Clef reads three task features from the Work's title,
+description, kind and tags: difficulty (`mechanical`, `general` or `hard`),
+area (one of the Tedix areas, or `other`) and size (`small`, `medium` or
+`large`). Clef answers only from these closed sets and never picks a route in
+that read. A feature Clef is less than 50% sure of is left unknown. The routing
+decision records the features it read. Routes are then scored on recorded
+results for Attempts routed with the same features, when at least five such
+results exist. Otherwise, or when Clef could not read the features (timeout,
+error or malformed answer), routing continues and scores on every result for
+this kind of Work, as it did before. The routing decision records which basis was
+used: `features`, `all-outcomes` or `no-features`.
 Admission and settlement are Work events; tool calls and run failures are
 Attempt steps. Read them through `workItems/listAttempts`, `workItems/listEvents`
 and `workItems/listAttemptSteps`, respectively.

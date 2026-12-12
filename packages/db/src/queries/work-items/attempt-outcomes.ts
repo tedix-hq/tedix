@@ -19,6 +19,7 @@
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { RoutingPolicy } from "@tedix/api-contract/schemas/runner-routing";
+import type { TaskFeatures } from "@tedix/api-contract/schemas/task-features";
 import { MAX_SUBSCRIPTION_WINDOW_MINUTES } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {
 	and,
@@ -1260,6 +1261,34 @@ export async function summarizeWorkAttemptOutcomes(
 	};
 }
 
+/**
+ * Attempts whose recorded Clef decision read the same task features. A value
+ * Clef could not read is no filter at all.
+ */
+function taskFeatureMatch(
+	db: DbQueryClient,
+	outcomes: typeof d1WorkAttemptOutcomes,
+	features: TaskFeatures,
+): SQL | undefined {
+	const matches = (["difficulty", "area", "size"] as const).flatMap((key) => {
+		const value = features[key];
+		return value
+			? [
+					eq(
+						jsonRead(db, outcomes.metadata, [
+							"routing",
+							"clef",
+							"features",
+							key,
+						]),
+						value,
+					),
+				]
+			: [];
+	});
+	return matches.length ? and(...matches) : undefined;
+}
+
 /** Counts and usage for routing, excluding failures outside the model's control. */
 export async function summarizeRoutingOutcomes(
 	db: DbQueryClient,
@@ -1268,6 +1297,8 @@ export async function summarizeRoutingOutcomes(
 		viewerUserId?: string;
 		workKind?: WorkItemKind;
 		checks?: "only" | "exclude";
+		/** Only Attempts whose Work was routed with these Clef task features. */
+		features?: TaskFeatures;
 		since: string;
 		until: string;
 	},
@@ -1360,6 +1391,9 @@ export async function summarizeRoutingOutcomes(
 					notExists(infrastructureFailure),
 				),
 				params.workKind ? eq(outcomes.workKind, params.workKind) : undefined,
+				params.features
+					? taskFeatureMatch(db, outcomes, params.features)
+					: undefined,
 				params.checks
 					? (params.checks === "only" ? exists : notExists)(
 							db

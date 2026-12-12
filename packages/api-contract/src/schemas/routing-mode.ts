@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { TaskFeatureEvidenceSchema, TaskFeaturesSchema } from "./task-features";
 
 /** OS app entry for the routing mode settings view. */
 export const ROUTING_MODE_ENTRY = "tedix:app/routing-mode";
@@ -246,6 +247,10 @@ export const RoutingDecisionDetailSchema = z.object({
 	shadow: z.boolean().optional(),
 	scoring: RoutingScoreSchema.nullable(),
 	probabilities: z.record(z.string(), z.number()).nullable(),
+	/** Task difficulty, area and size Clef read; null when extraction failed. Older receipts omit it. */
+	features: TaskFeaturesSchema.nullable().optional(),
+	/** Which results the route was scored on. Older receipts omit it. */
+	featureEvidence: TaskFeatureEvidenceSchema.optional(),
 	/**
 	 * Jev decisions only: the routes Jev was given and whether it was asked.
 	 * Older receipts omit it.

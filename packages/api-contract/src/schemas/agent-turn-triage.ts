@@ -22,6 +22,7 @@ import {
 	RUNNER_MENU_MAX_CHOICES,
 	runnerModelChoiceSchema,
 } from "./runner-routing";
+import { TaskFeaturesSchema } from "./task-features";
 
 export const AGENT_TURN_TRIAGE_MODELS = [
 	"@cf/cloudflare/clef-flash",
@@ -996,6 +997,11 @@ export const ChooseWorkToolResultSchema = z.object({
 	routeReason: RouteReasonSchema.optional().describe(
 		"Probability, cutoff and refused routes behind the pick",
 	),
+	features: TaskFeaturesSchema.nullable()
+		.optional()
+		.describe(
+			"Task difficulty, area and size Clef read from the Work text; null when extraction failed",
+		),
 	latencyMs: z.number().int().nonnegative(),
 	reason: z
 		.string()

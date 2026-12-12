@@ -54,6 +54,12 @@ import { requireOrgId } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import type { BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
+import { extractWorkTaskFeatures } from "../../services/work-task-features";
+import {
+	featureEvidence,
+	hasTaskFeature,
+} from "@tedix/api-contract/utils/task-features";
+import type { TaskFeatureEvidence } from "@tedix/api-contract/schemas/task-features";
 
 const os = implement(agentTurnTriageContract).$context<BaseContext>();
 const readOs = os.use(withAuth).use(AUTHZ.messagingRead);
@@ -133,21 +139,19 @@ export const chooseTool = readOs.chooseTool.handler(
 					})
 				: null,
 		]);
-		const { jev, ...answer } = await decideTool(
-			input,
-			context,
-			organizationId,
-			now,
-			{
-				profile,
-				workIsCheck,
-				workItemId,
-				previous: history?.data[0],
-				lanePolicy,
-				laneDropped,
-				refused,
-			},
-		);
+		const {
+			jev,
+			featureEvidence: featureBasis,
+			...answer
+		} = await decideTool(input, context, organizationId, now, {
+			profile,
+			workIsCheck,
+			workItemId,
+			previous: history?.data[0],
+			lanePolicy,
+			laneDropped,
+			refused,
+		});
 		if (input.shadow && !workItemId) return { ...answer, routingMode };
 		const workVersion = workItemId
 			? (input.workVersion ?? storedVersion)
@@ -162,6 +166,8 @@ export const chooseTool = readOs.chooseTool.handler(
 			scoring: answer.scoring ?? null,
 			shadow: input.shadow === true,
 			probabilities: answer.probabilities,
+			features: answer.features ?? null,
+			...(featureBasis && { featureEvidence: featureBasis }),
 			...(jev && { jev }),
 			...(laneDropped.length > 0 && { laneDropped }),
 			menu: input.tools.flatMap(({ executor }) => {
@@ -284,13 +290,30 @@ async function decideTool(
 		laneDropped: NonNullable<RoutingDecisionDetail["laneDropped"]>;
 		refused: RouteReason["refused"];
 	},
-): Promise<ChooseWorkToolResult & { jev?: RoutingDecisionDetail["jev"] }> {
+): Promise<
+	ChooseWorkToolResult & {
+		jev?: RoutingDecisionDetail["jev"];
+		featureEvidence?: TaskFeatureEvidence;
+	}
+> {
 	const started = Date.now();
 	const askingJev = input.model === JEV_PICK_MODEL && !input.shadow;
 	const viewerUserId =
 		context.authType === "user" ? context.user?.sub : undefined;
 	const since30 = new Date(now - 30 * 86_400_000).toISOString();
 	const until = new Date(now).toISOString();
+	// Clef reads the task's features while the outcomes load; a failure is null.
+	// A person who asked Jev directly gets no Clef call, so none is made here.
+	const extraction =
+		input.shadow || askingJev
+			? null
+			: extractWorkTaskFeatures(context.env, context.db, {
+					orgId: organizationId,
+					title: input.title,
+					description: input.description,
+					workKind: input.workKind,
+					tags: input.tags,
+				});
 	const outcomes = await summarizeRoutingOutcomes(context.db, {
 		orgId: organizationId,
 		viewerUserId,
@@ -299,6 +322,21 @@ async function decideTool(
 		workKind: input.workKind as WorkItemKind | undefined,
 		checks: workIsCheck === null ? undefined : workIsCheck ? "only" : "exclude",
 	});
+	const features = extraction ? await extraction : null;
+	const matched =
+		features && hasTaskFeature(features)
+			? await summarizeRoutingOutcomes(context.db, {
+					orgId: organizationId,
+					viewerUserId,
+					since: since30,
+					until,
+					workKind: input.workKind as WorkItemKind | undefined,
+					checks:
+						workIsCheck === null ? undefined : workIsCheck ? "only" : "exclude",
+					features,
+				})
+			: undefined;
+	const evidence = featureEvidence({ features, all: outcomes, matched });
 	const [providers, attemptPricing] = await Promise.all([
 		readOrganizationProviders(context, organizationId),
 		readOrganizationAttemptPricing(context, organizationId),
@@ -487,7 +525,7 @@ async function decideTool(
 		seed: input.workItemId,
 		title: input.title,
 		now,
-		outcomes,
+		outcomes: evidence.outcomes,
 		profile,
 		providers,
 	});
@@ -738,6 +776,8 @@ async function decideTool(
 			reason,
 			scoring,
 			jev: jevReceipt,
+			features,
+			featureEvidence: evidence.basis,
 		};
 	const { tool, settings } = option;
 	const confidence = probabilities?.[picked!] ?? null;
@@ -765,5 +805,7 @@ async function decideTool(
 		}),
 		scoring,
 		jev: jevReceipt,
+		features,
+		featureEvidence: evidence.basis,
 	};
 }
