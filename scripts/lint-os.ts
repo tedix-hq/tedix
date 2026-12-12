@@ -598,7 +598,6 @@ const PAGE_FRAME_PIECES = new Set(["PageHeader", "PageTitle"]);
  * the shell top bar for a canvas, then delete its line; never add one.
  */
 const PAGE_LAYOUT_BASELINE = new Set([
-	"apps/os/src/components/agent-scorecard-app.tsx",
 	"apps/os/src/components/compute-page.tsx",
 	"apps/os/src/components/computers-app.tsx",
 	"apps/os/src/components/widget-management-page.tsx",
