@@ -63,6 +63,7 @@ async function loadModels() {
 	const previous = preferredModel || model.value;
 	choices.clear();
 	model.replaceChildren(new Option("Finding models…", ""));
+	connection.textContent = "Finding models…";
 	pending = true;
 	updateControls();
 	for (const entry of providers) entry.status.textContent = "Checking…";
@@ -162,7 +163,11 @@ async function sendMessage() {
 		replyText = undefined;
 		busy = stopped = false;
 		updateControls();
-		prompt.focus();
+		if (
+			document.activeElement === document.body &&
+			!window.getSelection()?.toString()
+		)
+			prompt.focus();
 	}
 }
 
@@ -173,8 +178,8 @@ api.onText((text) => {
 			conversation.scrollTop -
 			conversation.clientHeight <
 		60;
+	if (!replyText.hasChildNodes()) notice.textContent = "Replying…";
 	replyText.append(text);
-	notice.textContent = "Replying…";
 	if (nearBottom) scrollToReply();
 });
 
@@ -186,6 +191,9 @@ for (const entry of providers)
 refresh.onclick = () => void loadModels();
 model.onchange = () => {
 	preferredModel = model.value;
+	connection.textContent = choices.has(model.value)
+		? ""
+		: "Choose a model to send a message.";
 	savePreferences();
 	updateControls();
 };
