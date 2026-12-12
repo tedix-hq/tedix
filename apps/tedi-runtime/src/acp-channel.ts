@@ -1,3 +1,4 @@
+import { releaseOnExit } from "./rpc-lifetime";
 import type { Connection } from "agents";
 import type { SessionMessage } from "agents/sessions";
 import { parseProtocolMessage, CHAT_MESSAGE_TYPES } from "agents/chat";
@@ -79,6 +80,7 @@ export class NativeAcpChannel {
 			url.searchParams.get("sessionKey") ?? DEFAULT_SESSION_KEY;
 		await this.host.storage.put(`pi:acp:session:${connection.id}`, sessionKey);
 		const facet = await this.host.facet(sessionKey);
+		using _facet = releaseOnExit(facet);
 		connection.send(
 			JSON.stringify({
 				type: CHAT_MESSAGE_TYPES.CHAT_MESSAGES,
@@ -146,6 +148,7 @@ export class NativeAcpChannel {
 				return true;
 			}
 			const facet = await this.host.facet(owned.sessionKey);
+			using _facet = releaseOnExit(facet);
 			const stream = await facet.resumeConfiguredConversationTurn(
 				owned.clientRequestId,
 			);
@@ -188,6 +191,7 @@ export class NativeAcpChannel {
 			const runId = this.host.runId(admitted.clientRequestId);
 			await this.host.cancelRun(runId, "run cancelled");
 			const facet = await this.host.facet(admitted.sessionKey);
+			using _facet = releaseOnExit(facet);
 			await facet.cancelPiTurn();
 			return true;
 		}
@@ -212,6 +216,7 @@ export class NativeAcpChannel {
 				throw new Error("Tool approval has no owned conversation request");
 			const runId = this.host.runId(admitted.clientRequestId);
 			const facet = await this.host.facet(admitted.sessionKey);
+			using _facet = releaseOnExit(facet);
 			const pending = (await facet.pendingToolApprovals()).filter(
 				(approval) =>
 					approval.runId === runId && approval.toolCallId === event.toolCallId,
@@ -252,6 +257,7 @@ export class NativeAcpChannel {
 				await this.host.cancelRun(runId, "conversation cleared");
 			}
 			const facet = await this.host.facet(sessionKey);
+			using _facet = releaseOnExit(facet);
 			await facet.cancelPiTurn();
 			await facet.clearHistory();
 			await this.host.storage.delete(`pi:acp:active:${connection.id}`);

@@ -1,3 +1,4 @@
+import { releaseOnExit } from "./rpc-lifetime";
 import type { CronToolInput } from "./cron-tool-input";
 import { targetsInternalRoute } from "./internal-route";
 import { syncPersonalityFiles } from "./identity-provisioning";
@@ -446,6 +447,7 @@ export async function handleRuntimeRequest(
 			ConversationFacet,
 			sessionKey.replace(/[^a-zA-Z0-9_-]/g, "_"),
 		);
+		using _facet = releaseOnExit(facet);
 		return Response.json(await facet.historyMessages());
 	}
 	if (url.pathname === host.TELEGRAM_WEBHOOK_PATH) {

@@ -1,3 +1,4 @@
+import { releaseOnExit } from "./rpc-lifetime";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	evaluationSystem,
@@ -92,6 +93,7 @@ export const facetJudgeSynthesis = {
 		let firstFacetTurn = false;
 		try {
 			const facet = await this.subAgent(JudgeSessionFacet, facetName);
+			using _facet = releaseOnExit(facet);
 			const source = inferenceSource(input.sessionKey, "judge");
 			const { priorTurnCount } = await facet.configureJudgeTurn({
 				runId,
@@ -128,6 +130,7 @@ export const facetJudgeSynthesis = {
 				}
 			}
 			const result = await facet.runJudgeTurn({ text });
+			using _result = releaseOnExit(result);
 			console.log("[judge-facet] turn complete", {
 				facetName,
 				modelIdentity: result.modelIdentity,
@@ -195,6 +198,7 @@ export const facetJudgeSynthesis = {
 		const t0 = Date.now();
 		try {
 			const facet = await this.subAgent(SynthesisSessionFacet, facetName);
+			using _facet = releaseOnExit(facet);
 			const source = inferenceSource(input.sessionKey, "mcp");
 			await facet.configureSynthesisTurn({
 				evaluation: input.evaluation,
@@ -221,6 +225,7 @@ export const facetJudgeSynthesis = {
 			const result = await facet.runSynthesisTurn({
 				text: input.guardedUserText,
 			});
+			using _result = releaseOnExit(result);
 			console.log("[synthesis-facet] turn complete", {
 				facetName,
 				modelIdentity: result.modelIdentity,

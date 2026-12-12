@@ -1,3 +1,4 @@
+import { releaseOnExit } from "./rpc-lifetime";
 import { RuntimeRunSteeringInputSchema } from "@tedix/api-contract/schemas/kernel-runtime";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import { sanitizeChatAttachments } from "./chat-attachments";
@@ -148,6 +149,7 @@ export async function steerRun(
 		ConversationFacet,
 		input.sessionKey.replace(/[^a-zA-Z0-9_-]/g, "_"),
 	);
+	using _facet = releaseOnExit(facet);
 	try {
 		return Response.json({ messages: await facet.controlRunSteering(input) });
 	} catch (error) {

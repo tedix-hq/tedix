@@ -1,3 +1,4 @@
+import { releaseOnExit } from "./rpc-lifetime";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { readRuntimeReplicaFirst } from "./runtime-core-store";
@@ -1409,12 +1410,12 @@ export async function onCronFire(
 		if (cronStamp) await host.stampCronExecution(cronStamp);
 		let stable: boolean;
 		try {
-			stable = await (
-				await host.subAgent(
-					ConversationFacet,
-					sessionKey.replace(/[^a-zA-Z0-9_-]/g, "_"),
-				)
-			).waitUntilStable({ timeout: 30_000 });
+			const facet = await host.subAgent(
+				ConversationFacet,
+				sessionKey.replace(/[^a-zA-Z0-9_-]/g, "_"),
+			);
+			using _facet = releaseOnExit(facet);
+			stable = await facet.waitUntilStable({ timeout: 30_000 });
 		} catch (error) {
 			if (cronStamp) {
 				await host.stampCronExecution(

@@ -1,3 +1,4 @@
+import { releaseOnExit } from "./rpc-lifetime";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
@@ -164,6 +165,7 @@ export async function cancelDelegatedTurn(
 				ConversationFacet,
 				canceledContext.sessionKey.replace(/[^a-zA-Z0-9_-]/g, "_"),
 			);
+			using _facet = releaseOnExit(facet);
 			await facet.stopConversationTurn(cancelRunId);
 		};
 		const [result] = await Promise.all([

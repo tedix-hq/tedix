@@ -1,3 +1,4 @@
+import { releaseOnExit } from "./rpc-lifetime";
 import {
 	assertOriginalExecutionRestriction,
 	resolveTurnExecutionRestriction,
@@ -269,6 +270,7 @@ export const facetConversationTurns = {
 				(input.images?.length ? undefined : input.runId);
 			const execute = async () => {
 				const facet = await this.subAgent(ConversationFacet, facetName);
+				using _facet = releaseOnExit(facet);
 				const turnCountHint = await facet.completedTurnCount();
 				const firstTurnText = input.freshHistory
 					? input.guardedUserText
@@ -279,7 +281,7 @@ export const facetConversationTurns = {
 							text: input.guardedUserText,
 							userTs: input.userTs,
 						});
-				return executeRuntimeAdapterTurn({
+				return await executeRuntimeAdapterTurn({
 					adapter: cloudflareRuntimeAdapter(scope, facet),
 					scope,
 					control: {
@@ -460,6 +462,7 @@ export const facetConversationTurns = {
 		let firstFacetTurn = false;
 		try {
 			const facet = await this.subAgent(ConversationFacet, facetName);
+			using _facet = releaseOnExit(facet);
 			const toolDescriptors = describeFacetTools(
 				configuredRuntimeTools(
 					input.tools,

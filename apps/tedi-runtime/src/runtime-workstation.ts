@@ -1,3 +1,4 @@
+import { releaseOnExit } from "./rpc-lifetime";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { withCompletionEvidence } from "@tedix/api-contract/schemas/execution-evidence";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
@@ -1025,17 +1026,16 @@ export const runtimeWorkstation = {
 		// A wake dispatched into a conversation that is mid-turn would race that
 		// turn's own settlement, and that turn may still collect the command
 		// itself. Wait for the same stability the scheduler waits for.
-		if (
-			decision.action === "wake" &&
-			!(await (
-				await this.subAgent(
-					ConversationFacet,
-					record.sessionKey.replace(/[^a-zA-Z0-9_-]/g, "_"),
-				)
-			).waitUntilStable({ timeout: 30_000 }))
-		) {
-			await this.rearmComputerExecutionWake(key, record, record.attempt + 1);
-			return;
+		if (decision.action === "wake") {
+			const facet = await this.subAgent(
+				ConversationFacet,
+				record.sessionKey.replace(/[^a-zA-Z0-9_-]/g, "_"),
+			);
+			using _facet = releaseOnExit(facet);
+			if (!(await facet.waitUntilStable({ timeout: 30_000 }))) {
+				await this.rearmComputerExecutionWake(key, record, record.attempt + 1);
+				return;
+			}
 		}
 		if (decision.action === "rearm") {
 			await this.rearmComputerExecutionWake(key, record, decision.attempt);
