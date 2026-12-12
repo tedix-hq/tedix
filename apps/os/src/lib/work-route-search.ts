@@ -54,3 +54,14 @@ export function workItemSearch(search: Record<string, unknown>): {
 		...(tab && tab !== "overview" ? { tab } : {}),
 	};
 }
+
+/** The work group page's tabs, Overview first. */
+export const WORK_CASE_TABS = ["overview", "items", "comments"] as const;
+export type WorkCaseTab = (typeof WORK_CASE_TABS)[number];
+
+export function workCaseSearch(search: Record<string, unknown>): {
+	tab?: WorkCaseTab;
+} {
+	const tab = WORK_CASE_TABS.find((value) => value === search.tab);
+	return tab && tab !== "overview" ? { tab } : {};
+}

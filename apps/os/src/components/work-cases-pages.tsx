@@ -1,9 +1,6 @@
 import {
-	WorkPageHeader,
 	WorkListSkeleton,
 	WorkReadFailure,
-	WorkEmpty,
-	WorkSectionIntro,
 } from "@/components/work-surface-primitives";
 import {
 	useMutation,
@@ -30,14 +27,35 @@ import { FormField } from "@/components/kumo/forms/form-field";
 import { Input } from "@/components/kumo/input";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { Link } from "@/components/kumo/link";
+import {
+	DataTable,
+	RowActionsMenu,
+	type TableColumn,
+} from "@/components/kumo/data-table";
+import {
+	DropdownMenuItem,
+	DropdownMenuLinkItem,
+} from "@/components/kumo/dropdown-menu";
 import { Meter } from "@/components/kumo/meter";
+import { KumoTabs } from "@/components/kumo/tabs";
+import { toast } from "@/components/kumo/toast";
+import {
+	CopyableId,
+	DetailFact,
+	DetailFacts,
+	DetailLayout,
+	ListLayout,
+} from "@/components/kumo/page-shell";
+import { Skeleton } from "@/components/kumo/skeleton";
+import { copyText } from "@/hooks/use-copy-text";
+import { useDocumentTitle } from "@/lib/use-document-title";
+import { WORK_CASE_TABS, type WorkCaseTab } from "@/lib/work-route-search";
+import type { WorkCase } from "@tedix/api-contract/schemas/work-items";
 import { paceLabel } from "@/components/work-dashboard-app";
 import {
 	Collection,
-	Page,
 	PageBack,
 	PageSection,
-	SectionCollection,
 	SectionDescription,
 	SectionHeader,
 	SectionHeading,
@@ -45,14 +63,6 @@ import {
 } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import { Textarea } from "@/components/kumo/textarea";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { osApi } from "@/lib/api";
@@ -71,7 +81,6 @@ import {
 	workItemListQueryOptions,
 	workItemsReadinessQueryOptions,
 	workMapQueryOptions,
-	osQuery,
 	osQueryKeys,
 } from "@/lib/os-query-options";
 import {
@@ -162,8 +171,6 @@ const deliveryFormSchema = z.object({
 });
 
 type EpicDelivery = {
-	accountableOwnerType: string;
-	accountableOwnerId: string;
 	targetResolutionAt: string | null;
 	proofRef: string | null;
 };
@@ -199,62 +206,16 @@ function EpicDelivery({
 				proofRef: value.proofRef || null,
 			}),
 	});
-	const proof = record.proofRef;
 	return (
 		<PageSection data-epic-delivery>
 			<SectionHeader>
 				<SectionHeading>
 					<SectionTitle>Delivery</SectionTitle>
 					<SectionDescription>
-						Who owns this work group, when it is due, and where the result can
-						be checked.
+						When this work group is due and where its result can be checked.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
-			<dl className="grid gap-3 sm:grid-cols-3">
-				<div className="grid min-w-0 gap-1" data-epic-owner>
-					<Text as="dt" role="label" tone="secondary">
-						Owner
-					</Text>
-					<dd className="min-w-0">
-						<OperationActor
-							type={record.accountableOwnerType}
-							id={record.accountableOwnerId}
-						/>
-					</dd>
-				</div>
-				<div className="grid min-w-0 gap-1" data-epic-target>
-					<Text as="dt" role="label" tone="secondary">
-						Target date
-					</Text>
-					<Text as="dd" role="body">
-						{record.targetResolutionAt ? (
-							<time
-								dateTime={record.targetResolutionAt}
-								title={absoluteTime(record.targetResolutionAt)}
-							>
-								{absoluteDate(record.targetResolutionAt)}
-							</time>
-						) : (
-							"No target date yet"
-						)}
-					</Text>
-				</div>
-				<div className="grid min-w-0 gap-1" data-epic-proof>
-					<Text as="dt" role="label" tone="secondary">
-						Proof of delivery
-					</Text>
-					<Text as="dd" role="body" className="min-w-0 break-words">
-						{!proof ? (
-							"No proof yet"
-						) : /^https?:\/\//i.test(proof) ? (
-							<Link href={proof}>{proof}</Link>
-						) : (
-							proof
-						)}
-					</Text>
-				</div>
-			</dl>
 			<form
 				className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-end"
 				data-epic-delivery-form
@@ -316,60 +277,58 @@ function useProjectNames() {
 
 /** Owner/admin action: move the epic to another non-archived project. */
 function MoveEpicToProject({
+	open,
+	onOpenChange,
 	currentProjectId,
 	projectOptions,
 	isPending,
 	error,
 	onMove,
 }: {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
 	currentProjectId: string | null;
 	projectOptions: { value: string; label: string }[];
 	isPending: boolean;
 	error: unknown;
 	onMove: (projectId: string, onDone: () => void) => void;
 }) {
-	const [open, setOpen] = useState(false);
 	const [projectId, setProjectId] = useState("");
 	const options = projectOptions.filter(
 		(option) => option.value !== currentProjectId,
 	);
 	const conflict = orpcErrorCode(error) === "CONFLICT";
 	return (
-		<>
-			<Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-				Move to project
-			</Button>
-			<ConfirmDialog
-				open={open}
-				onOpenChange={setOpen}
-				title="Move to project"
-				description="Linked Work Items keep their own projects and history. The epic takes the new project's objective."
-				confirmLabel="Move"
-				pendingLabel="Moving…"
-				isPending={isPending}
-				confirmDisabled={!projectId}
-				error={
-					conflict
-						? new Error(
-								"This epic changed since you opened it. It has been reloaded; pick the project again.",
-							)
-						: error
-				}
-				onConfirm={() =>
-					onMove(projectId, () => {
-						setOpen(false);
-						setProjectId("");
-					})
-				}
-			>
-				<OperationPicker
-					label="Choose a project"
-					options={options}
-					value={projectId}
-					onSelect={setProjectId}
-				/>
-			</ConfirmDialog>
-		</>
+		<ConfirmDialog
+			open={open}
+			onOpenChange={onOpenChange}
+			title="Move to project"
+			description="Linked Work Items keep their own projects and history. The epic takes the new project's objective."
+			confirmLabel="Move"
+			pendingLabel="Moving…"
+			isPending={isPending}
+			confirmDisabled={!projectId}
+			error={
+				conflict
+					? new Error(
+							"This epic changed since you opened it. It has been reloaded; pick the project again.",
+						)
+					: error
+			}
+			onConfirm={() =>
+				onMove(projectId, () => {
+					onOpenChange(false);
+					setProjectId("");
+				})
+			}
+		>
+			<OperationPicker
+				label="Choose a project"
+				options={options}
+				value={projectId}
+				onSelect={setProjectId}
+			/>
+		</ConfirmDialog>
 	);
 }
 
@@ -490,18 +449,67 @@ export function WorkCasesPage() {
 	const [caseFormOpen, setCaseFormOpen] = useState(false);
 	const records = query.data?.data ?? [];
 	const anyDue = records.some((record) => record.targetResolutionAt);
-	const context = (record: (typeof records)[number]) =>
+	const context = (record: WorkCase) =>
 		[
 			record.projectId ? projects.get(record.projectId) : null,
 			record.kind === "other" ? null : WORK_EPIC_KIND_LABELS[record.kind],
 		]
 			.filter(Boolean)
 			.join(" · ");
+	const href = (record: WorkCase) => `/work/cases/${record.id}`;
+	const columns: TableColumn<WorkCase>[] = [
+		{
+			header: "Work group",
+			accessor: (record) => (
+				<>
+					<Link variant="record" href={href(record)}>
+						{record.title}
+					</Link>
+					{context(record) ? (
+						<Text as="p" role="label" tone="secondary">
+							{context(record)}
+						</Text>
+					) : null}
+				</>
+			),
+			width: "40%",
+			cellClassName: "whitespace-normal wrap-anywhere",
+		},
+		{
+			header: "Stage",
+			accessor: (record) => <StageBadge stage={record.stage} />,
+		},
+		{
+			header: "Owner",
+			accessor: (record) => (
+				<OperationActor
+					type={record.accountableOwnerType}
+					id={record.accountableOwnerId}
+				/>
+			),
+		},
+		...(anyDue
+			? [
+					{
+						header: "Due",
+						accessor: (record: WorkCase) =>
+							record.targetResolutionAt ? (
+								<DueDate at={record.targetResolutionAt} />
+							) : null,
+						cellClassName: "tabular-nums",
+					},
+				]
+			: []),
+	];
 	return (
-		<>
-			<WorkSectionIntro
-				description="Related Work Items grouped around a deliverable, investigation or incident. A group can span projects and has one owner and a target date."
-				action={
+		<ListLayout
+			toolbar={
+				<>
+					<Text tone="secondary">
+						Related Work Items grouped around a deliverable, investigation or
+						incident. A group can span projects and has one owner and a target
+						date.
+					</Text>
 					<Button
 						variant={caseFormOpen ? "outline" : "default"}
 						onClick={() => setCaseFormOpen((open) => !open)}
@@ -510,8 +518,9 @@ export function WorkCasesPage() {
 					>
 						{caseFormOpen ? "Cancel" : "New work group"}
 					</Button>
-				}
-			/>
+				</>
+			}
+		>
 			{caseFormOpen ? (
 				<PageSection id="open-case-form" aria-label="New work group">
 					<NewWorkStreamForm
@@ -527,52 +536,59 @@ export function WorkCasesPage() {
 				</PageSection>
 			) : null}
 			<PageSection aria-label="Work groups">
-				{query.isPending ? (
-					<WorkListSkeleton />
-				) : query.isError ? (
+				{query.isError ? (
 					<WorkReadFailure
 						title="Work groups unavailable"
 						error={query.error}
 						onRetry={() => query.refetch({ cancelRefetch: false })}
 						retrying={query.isFetching}
 					/>
-				) : records.length === 0 ? (
-					<WorkEmpty
-						title="No work groups yet"
-						description="Start one when a piece of work will need several Work Items, and more will turn up as you go."
-					/>
 				) : (
-					<>
-						<Collection
-							appearance="inline"
-							aria-label="Work groups"
-							className="border-kumo-line border-y sm:hidden"
-						>
-							{records.map((record) => (
-								<li
-									key={record.id}
-									className="min-w-0 space-y-1 px-3 py-2"
-									data-mobile-case-row
+					<DataTable
+						data={records}
+						columns={columns}
+						rowKey="id"
+						isLoading={query.isPending}
+						emptyTitle="No work groups yet"
+						emptyMessage="Select New work group to start one when a piece of work will need several Work Items."
+						loadingRows={3}
+						scrollLabel="Work groups"
+						tableClassName="table-fixed min-w-[36rem]"
+						rowActions={(record) => (
+							<>
+								<DropdownMenuLinkItem render={<Link href={href(record)} />}>
+									Open
+								</DropdownMenuLinkItem>
+								<DropdownMenuItem
+									onClick={() =>
+										void copyLink(`${window.location.origin}${href(record)}`)
+									}
 								>
-									<div className="flex min-w-0 items-start justify-between gap-3">
-										<Link
-											variant="record"
-											href={`/work/cases/${record.id}`}
-											className="flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center py-1 font-medium leading-snug"
-										>
-											<span className="line-clamp-2">{record.title}</span>
-											{context(record) ? (
-												<Text as="span" role="label" tone="secondary">
-													{context(record)}
-												</Text>
-											) : null}
-										</Link>
-										<StageBadge
-											stage={record.stage}
-											className="mt-1 shrink-0"
-										/>
-									</div>
-									<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-kumo-subtle type-tedix-label">
+									Copy link
+								</DropdownMenuItem>
+							</>
+						)}
+						rowActionsLabel={(record) => `Actions for ${record.title}`}
+						collectionLabel="Work groups"
+						collectionItem={(record) => (
+							<li className="flex min-w-0 items-start" data-mobile-case-row>
+								<Link
+									variant="collection"
+									href={href(record)}
+									className="min-w-0 flex-1 flex-col items-start! gap-1 py-3 ps-4 pe-2"
+								>
+									<span className="flex w-full min-w-0 items-start justify-between gap-3">
+										<span className="line-clamp-2 font-medium wrap-anywhere">
+											{record.title}
+										</span>
+										<StageBadge stage={record.stage} className="shrink-0" />
+									</span>
+									{context(record) ? (
+										<Text as="span" role="label" tone="secondary">
+											{context(record)}
+										</Text>
+									) : null}
+									<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-kumo-subtle type-tedix-label">
 										<span className="min-w-0 max-w-full" data-mobile-case-owner>
 											<OperationActor
 												type={record.accountableOwnerType}
@@ -584,56 +600,27 @@ export function WorkCasesPage() {
 												<DueDate at={record.targetResolutionAt} />
 											</span>
 										) : null}
-									</div>
-								</li>
-							))}
-						</Collection>
-						<Table
-							scrollLabel="Work groups"
-							containerClassName="hidden sm:block"
-						>
-							<TableHeader>
-								<TableRow>
-									<TableHead>Work group</TableHead>
-									<TableHead>Stage</TableHead>
-									<TableHead>Owner</TableHead>
-									{anyDue ? <TableHead>Due</TableHead> : null}
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{records.map((record) => (
-									<TableRow key={record.id}>
-										<TableCell className="whitespace-normal">
-											<Link variant="record" href={`/work/cases/${record.id}`}>
-												{record.title}
-											</Link>
-											{context(record) ? (
-												<Text as="p" role="label" tone="secondary">
-													{context(record)}
-												</Text>
-											) : null}
-										</TableCell>
-										<TableCell>
-											<StageBadge stage={record.stage} />
-										</TableCell>
-										<TableCell>
-											<OperationActor
-												type={record.accountableOwnerType}
-												id={record.accountableOwnerId}
-											/>
-										</TableCell>
-										{anyDue ? (
-											<TableCell className="tabular-nums">
-												{record.targetResolutionAt ? (
-													<DueDate at={record.targetResolutionAt} />
-												) : null}
-											</TableCell>
-										) : null}
-									</TableRow>
-								))}
-							</TableBody>
-						</Table>
-					</>
+									</span>
+								</Link>
+								<span className="shrink-0 pe-2 pt-3">
+									<RowActionsMenu label={`Actions for ${record.title}`}>
+										<DropdownMenuLinkItem render={<Link href={href(record)} />}>
+											Open
+										</DropdownMenuLinkItem>
+										<DropdownMenuItem
+											onClick={() =>
+												void copyLink(
+													`${window.location.origin}${href(record)}`,
+												)
+											}
+										>
+											Copy link
+										</DropdownMenuItem>
+									</RowActionsMenu>
+								</span>
+							</li>
+						)}
+					/>
 				)}
 				<PageControls
 					hasPrevious={paging.hasPrevious}
@@ -645,8 +632,13 @@ export function WorkCasesPage() {
 					}}
 				/>
 			</PageSection>
-		</>
+		</ListLayout>
 	);
+}
+
+async function copyLink(value: string, done = "Link copied") {
+	if (await copyText(value)) toast.success(done);
+	else toast.warning("Copy it by hand; the clipboard is blocked");
 }
 
 /** Typed text shorter than this lists the project's tasks instead of searching. */
@@ -688,45 +680,6 @@ function useTaskTitles(ids: readonly string[]) {
 					},
 				] as const,
 		),
-	);
-}
-
-function RemoveCaseItem({
-	title,
-	onRemove,
-	isPending,
-	error,
-}: {
-	title: string;
-	onRemove: (onDone: () => void) => void;
-	isPending: boolean;
-	error: unknown;
-}) {
-	const [open, setOpen] = useState(false);
-	return (
-		<>
-			{" "}
-			<Button
-				size="sm"
-				variant="outline"
-				data-remove-case-task
-				onClick={() => setOpen(true)}
-			>
-				Remove
-			</Button>
-			<ConfirmDialog
-				open={open}
-				onOpenChange={setOpen}
-				title="Remove from group"
-				description={`Remove "${title}" from this group? The Work Item and its history stay; only the link to this group is removed.`}
-				confirmLabel="Remove"
-				pendingLabel="Removing…"
-				destructive
-				isPending={isPending}
-				error={error}
-				onConfirm={() => onRemove(() => setOpen(false))}
-			/>
-		</>
 	);
 }
 
@@ -833,7 +786,49 @@ function EpicTimeline({ waves }: { waves: readonly WorkWave[] }) {
 	);
 }
 
-export function WorkCasePage({ caseId }: { caseId: string }) {
+function CaseBack() {
+	return (
+		<PageBack render={<Link href="/work?tab=planned&plan=groups" />}>
+			All work groups
+		</PageBack>
+	);
+}
+
+export function WorkCasePending() {
+	return (
+		<DetailLayout
+			back={<CaseBack />}
+			isPending
+			summary={<Skeleton className="h-40 w-full rounded-lg" />}
+		>
+			<WorkListSkeleton label="Loading work group" />
+		</DetailLayout>
+	);
+}
+
+const WORK_CASE_TAB_LABELS = {
+	overview: "Overview",
+	items: "Work Items",
+	comments: "Comments",
+} as const satisfies Record<WorkCaseTab, string>;
+
+type CaseItemRow = {
+	id: string;
+	workItemId: string;
+	title: string;
+	state: WorkItemState | null;
+	rationale: string | null;
+};
+
+export function WorkCasePage({
+	caseId,
+	tab = "overview",
+	onTabChange,
+}: {
+	caseId: string;
+	tab?: WorkCaseTab;
+	onTabChange?: (tab: WorkCaseTab) => void;
+}) {
 	const client = useQueryClient();
 	const itemPaging = useCursorPaging<string>();
 	const detailOptions = workCaseDetailQueryOptions(caseId, itemPaging.cursor);
@@ -959,301 +954,500 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 			await refresh();
 		},
 	});
-	if (query.isPending)
-		return (
-			<Page width="lg">
-				<PageBack render={<Link href="/work?tab=planned&plan=groups" />}>
-					All work groups
-				</PageBack>
-				<WorkListSkeleton />
-			</Page>
-		);
+	const [moveOpen, setMoveOpen] = useState(false);
+	const [removeOpen, setRemoveOpen] = useState(false);
+	const [removeTarget, setRemoveTarget] = useState<CaseItemRow | null>(null);
+	useDocumentTitle(
+		query.data ? `${query.data.workCase.title} · Work` : "Work group",
+	);
+	if (query.isPending) return <WorkCasePending />;
 	if (query.isError || !query.data)
 		return (
-			<Page width="lg">
-				<PageBack render={<Link href="/work?tab=planned&plan=groups" />}>
-					All work groups
-				</PageBack>
-				<WorkReadFailure
-					title="Work group unavailable"
-					error={query.error}
-					onRetry={() => query.refetch({ cancelRefetch: false })}
-					retrying={query.isFetching}
-				/>
-			</Page>
-		);
-	const record = query.data.workCase;
-
-	return (
-		<Page width="lg">
-			<PageBack render={<Link href="/work?tab=planned&plan=groups" />}>
-				All work groups
-			</PageBack>
-			<WorkPageHeader
-				title={record.title}
-				description={[
-					record.projectId ? projects.get(record.projectId) : null,
-					record.kind === "other" ? null : WORK_EPIC_KIND_LABELS[record.kind],
-					WORK_STREAM_STAGE_LABELS[record.stage],
-				]
-					.filter(Boolean)
-					.join(" · ")}
-				{...(canMove
-					? {
-							action: (
-								<MoveEpicToProject
-									currentProjectId={record.projectId}
-									projectOptions={projectOptions}
-									isPending={move.isPending}
-									error={move.error}
-									onMove={(projectId, onDone) =>
-										move.mutate(projectId, { onSuccess: onDone })
-									}
-								/>
-							),
-						}
-					: {})}
-			/>
-			{query.data.timeline && (
-				<>
-					<EpicProgress
-						waves={query.data.timeline}
-						openedAt={record.openedAt}
-						target={record.targetResolutionAt}
-					/>
-					<EpicTimeline waves={query.data.timeline} />
-				</>
-			)}
-			<EpicDelivery
-				key={`${record.targetResolutionAt}|${record.proofRef}`}
-				record={record}
-				isPending={delivery.isPending}
-				onSave={(value) => delivery.mutate(value)}
-			/>
-			<MutationError error={delivery.error} />
-			<PageSection>
-				<SectionHeader>
-					<SectionHeading>
-						<SectionTitle>Stage</SectionTitle>
-						<SectionDescription>
-							Work Items keep their own status when a group closes.
-						</SectionDescription>
-					</SectionHeading>
-				</SectionHeader>
-				{record.stage === "closed" ? (
-					<div className="flex flex-wrap items-center gap-3">
-						<Text tone="secondary">
-							{canMove
-								? "This group is closed."
-								: "This group is closed. Only an owner or admin can reopen it."}
-						</Text>
-						{canMove ? (
-							<Button
-								size="sm"
-								variant="outline"
-								disabled={reopen.isPending}
-								onClick={() => reopen.mutate()}
-							>
-								{reopen.isPending ? "Reopening…" : "Reopen"}
-							</Button>
-						) : null}
-					</div>
-				) : (
-					<div className="flex flex-wrap gap-2">
-						{CASE_STAGES.map((stage) => (
-							<Button
-								key={stage}
-								size="sm"
-								variant={
-									stage === record.stage
-										? "secondary"
-										: stage === "closed"
-											? "destructive"
-											: "outline"
-								}
-								disabled={update.isPending || stage === record.stage}
-								onClick={() => update.mutate(stage)}
-							>
-								{update.isPending && update.variables === stage
-									? `Moving to ${WORK_STREAM_STAGE_LABELS[stage]}…`
-									: WORK_STREAM_STAGE_LABELS[stage]}
-							</Button>
-						))}
-					</div>
-				)}
-			</PageSection>
-			<MutationError error={update.error} />
-			<MutationError error={reopen.error} />
-			<div className="grid gap-3 lg:grid-cols-2">
-				<Card>
-					<CardHeader>
-						<CardTitle>Add a Work Item</CardTitle>
-						<CardDescription>
-							Search by title. Without a search you see this project&apos;s Work
-							Items.
-						</CardDescription>
-					</CardHeader>
-					<CardContent>
-						<form
-							className="grid gap-3"
-							data-attach-task-form
-							onSubmit={(event) => {
-								event.preventDefault();
-								if (taskId && !attach.isPending) attach.mutate();
-							}}
-						>
-							<OperationPicker
-								label="Choose a Work Item"
-								options={taskOptions}
-								value={taskId}
-								selectedLabel={taskLabel}
-								onSearch={setTaskSearch}
-								onSelect={(id) => {
-									setTaskId(id);
-									setTaskLabel(
-										taskOptions.find((option) => option.value === id)?.label ??
-											"",
-									);
-								}}
-							/>
-							<Input
-								aria-label="Why it belongs here (optional)"
-								placeholder="Why it belongs here (optional)"
-								value={rationale}
-								onChange={(event) => setRationale(event.target.value)}
-							/>
-							<Button type="submit" disabled={!taskId || attach.isPending}>
-								{attach.isPending ? "Adding…" : "Add Work Item"}
-							</Button>
-							<MutationError error={attach.error} />
-						</form>
-					</CardContent>
-				</Card>
-			</div>
-			<SectionCollection
-				title={`Work Items (${query.data.items.data.length})`}
-				description="Work Items in this group and why each belongs here."
-				empty="No Work Items yet."
-				footer={
-					<PageControls
-						hasPrevious={itemPaging.hasPrevious}
-						hasNext={Boolean(query.data.items.nextCursor)}
-						onPrevious={itemPaging.reset}
-						onBack={itemPaging.previous}
-						onNext={() => {
-							if (query.data.items.nextCursor)
-								itemPaging.next(query.data.items.nextCursor);
-						}}
+			<DetailLayout
+				back={<CaseBack />}
+				error={
+					<WorkReadFailure
+						title="Work group unavailable"
+						error={query.error}
+						onRetry={() => query.refetch({ cancelRefetch: false })}
+						retrying={query.isFetching}
 					/>
 				}
+			/>
+		);
+	const record = query.data.workCase;
+	const itemRows: CaseItemRow[] = query.data.items.data.map((item) => ({
+		id: item.id,
+		workItemId: item.workItemId,
+		title: taskDetails.get(item.workItemId)?.title ?? "Work Item",
+		state: taskStates.get(item.workItemId) ?? null,
+		rationale: item.rationale,
+	}));
+	const counts: Partial<Record<WorkCaseTab, number>> = {
+		items: itemRows.length,
+		comments: query.data.notes.length,
+	};
+	const tabLabel = (value: WorkCaseTab) => {
+		const count = counts[value];
+		const more = value === "items" && query.data.items.nextCursor;
+		return count
+			? `${WORK_CASE_TAB_LABELS[value]} ${count}${more ? "+" : ""}`
+			: WORK_CASE_TAB_LABELS[value];
+	};
+	const projectName = record.projectId ? projects.get(record.projectId) : null;
+	const caseLink = `/work/cases/${record.id}`;
+	const itemColumns: TableColumn<CaseItemRow>[] = [
+		{
+			header: "Work Item",
+			accessor: (row) => (
+				<Link
+					variant="record"
+					href={`/work/items/${row.workItemId}`}
+					className="font-medium wrap-anywhere"
+					data-case-task
+				>
+					{row.title}
+				</Link>
+			),
+			width: "40%",
+			cellClassName: "whitespace-normal",
+		},
+		{
+			header: "Status",
+			accessor: (row) =>
+				row.state ? (
+					<Badge
+						variant={WORK_ITEM_STATE_VARIANTS[row.state]}
+						data-work-item-state={row.state}
+					>
+						{WORK_ITEM_STATE_LABELS[row.state]}
+					</Badge>
+				) : null,
+		},
+		{
+			header: "Why it belongs here",
+			accessor: (row) => row.rationale ?? "",
+			cellClassName: "whitespace-normal wrap-anywhere",
+		},
+	];
+	const itemActions = (row: CaseItemRow) => (
+		<>
+			<DropdownMenuLinkItem
+				render={<Link href={`/work/items/${row.workItemId}`} />}
 			>
-				{query.data.items.data.length
-					? query.data.items.data.map((item) => (
-							<Text as="li" role="body" key={item.id} data-case-task>
-								<Link href={`/work/items/${item.workItemId}`}>
-									{taskDetails.get(item.workItemId)?.title ?? "Work Item"}
-								</Link>{" "}
-								{(() => {
-									const state = taskStates.get(item.workItemId);
-									return state ? (
-										<Badge
-											variant={WORK_ITEM_STATE_VARIANTS[state]}
-											data-work-item-state={state}
-										>
-											{WORK_ITEM_STATE_LABELS[state]}
-										</Badge>
-									) : null;
-								})()}
-								{item.rationale ? ` — ${item.rationale}` : ""}
-								{canMove ? (
-									<RemoveCaseItem
-										title={
-											taskDetails.get(item.workItemId)?.title ??
-											"this Work Item"
-										}
-										onRemove={(onDone) =>
-											detach.mutate(item.workItemId, { onSuccess: onDone })
-										}
-										isPending={
-											detach.isPending && detach.variables === item.workItemId
-										}
-										error={
-											detach.variables === item.workItemId ? detach.error : null
-										}
-									/>
-								) : null}
-							</Text>
-						))
-					: undefined}
-			</SectionCollection>
-			<PageSection aria-label="Comments" data-epic-comments>
-				<SectionHeader>
-					<SectionHeading>
-						<SectionTitle>Comments</SectionTitle>
-						<SectionDescription>
-							Decisions and notes about this group as a whole.
-						</SectionDescription>
-					</SectionHeading>
-				</SectionHeader>
-				<form
-					className="grid gap-3"
-					data-epic-comment-form
-					onSubmit={(event) => {
-						event.preventDefault();
-						const body = comment.trim();
-						if (body && !addComment.isPending) addComment.mutate(body);
+				Open
+			</DropdownMenuLinkItem>
+			{canMove ? (
+				<DropdownMenuItem
+					variant="destructive"
+					data-remove-case-task
+					onClick={() => {
+						setRemoveTarget(row);
+						setRemoveOpen(true);
 					}}
 				>
-					<Textarea
-						aria-label="Add a comment"
-						placeholder="Share an update or note a decision"
-						value={comment}
-						maxLength={10_000}
-						disabled={addComment.isPending}
-						onChange={(event) => setComment(event.target.value)}
-					/>
-					<div>
-						<Button
-							type="submit"
-							disabled={!comment.trim() || addComment.isPending}
+					Remove from group
+				</DropdownMenuItem>
+			) : null}
+		</>
+	);
+
+	return (
+		<DetailLayout
+			back={<CaseBack />}
+			title={record.title}
+			description={
+				[
+					projectName,
+					record.kind === "other" ? null : WORK_EPIC_KIND_LABELS[record.kind],
+				]
+					.filter(Boolean)
+					.join(" · ") || undefined
+			}
+			status={<StageBadge stage={record.stage} />}
+			meta={
+				record.targetResolutionAt ? (
+					<li>
+						<DueDate at={record.targetResolutionAt} />
+					</li>
+				) : null
+			}
+			menuLabel="More work group actions"
+			menu={
+				<>
+					{canMove ? (
+						<DropdownMenuItem onClick={() => setMoveOpen(true)}>
+							Move to project
+						</DropdownMenuItem>
+					) : null}
+					<DropdownMenuItem
+						onClick={() =>
+							void copyLink(`${window.location.origin}${caseLink}`)
+						}
+					>
+						Copy link
+					</DropdownMenuItem>
+					<DropdownMenuItem
+						onClick={() => void copyLink(record.id, "Work group ID copied")}
+					>
+						Copy work group ID
+					</DropdownMenuItem>
+				</>
+			}
+			tabs={
+				<KumoTabs
+					aria-label="Work group sections"
+					variant="underline"
+					value={tab}
+					onValueChange={(value) => onTabChange?.(value as WorkCaseTab)}
+					tabs={WORK_CASE_TABS.map((value) => ({
+						value,
+						label: tabLabel(value),
+					}))}
+				/>
+			}
+			summaryLabel="Work group summary"
+			summary={
+				<DetailFacts>
+					<DetailFact label="Owner">
+						<OperationActor
+							type={record.accountableOwnerType}
+							id={record.accountableOwnerId}
+						/>
+					</DetailFact>
+					<DetailFact label="Target date">
+						{record.targetResolutionAt ? (
+							<time
+								dateTime={record.targetResolutionAt}
+								title={absoluteTime(record.targetResolutionAt)}
+							>
+								{absoluteDate(record.targetResolutionAt)}
+							</time>
+						) : (
+							"No target date yet"
+						)}
+					</DetailFact>
+					<DetailFact label="Proof of delivery">
+						{!record.proofRef ? (
+							"No proof yet"
+						) : /^https?:\/\//i.test(record.proofRef) ? (
+							<Link href={record.proofRef}>{record.proofRef}</Link>
+						) : (
+							record.proofRef
+						)}
+					</DetailFact>
+					<DetailFact label="Project">{projectName ?? "No project"}</DetailFact>
+					<DetailFact label="Opened">
+						<time
+							dateTime={record.openedAt}
+							title={absoluteTime(record.openedAt)}
 						>
-							{addComment.isPending ? "Posting…" : "Post comment"}
-						</Button>
-					</div>
-					<MutationError error={addComment.error} />
-				</form>
-				{query.data.notes.length ? (
-					<Collection aria-label="Comments" className="[&>li]:px-4 [&>li]:py-3">
-						{query.data.notes.map((note) => (
-							<li className="min-w-0 space-y-1" key={note.id} data-epic-comment>
-								<div className="flex min-w-0 flex-wrap items-center gap-x-2">
-									<OperationActor
-										type={note.authorType}
-										id={note.authorId ?? "system"}
-									/>
-									<Text as="span" role="label" tone="secondary">
-										<time
-											dateTime={note.createdAt}
-											title={absoluteTime(note.createdAt)}
-										>
-											{absoluteDate(note.createdAt)}
-										</time>
-									</Text>
-								</div>
-								<Text
-									as="p"
-									role="body"
-									className="whitespace-pre-wrap break-words"
-								>
-									{note.body}
+							{absoluteDate(record.openedAt)}
+						</time>
+					</DetailFact>
+					<DetailFact label="ID">
+						<CopyableId value={record.id} label="work group ID" />
+					</DetailFact>
+				</DetailFacts>
+			}
+		>
+			{tab === "overview" ? (
+				<>
+					{query.data.timeline && (
+						<>
+							<EpicProgress
+								waves={query.data.timeline}
+								openedAt={record.openedAt}
+								target={record.targetResolutionAt}
+							/>
+							<EpicTimeline waves={query.data.timeline} />
+						</>
+					)}
+					<EpicDelivery
+						key={`${record.targetResolutionAt}|${record.proofRef}`}
+						record={record}
+						isPending={delivery.isPending}
+						onSave={(value) => delivery.mutate(value)}
+					/>
+					<MutationError error={delivery.error} />
+					<PageSection>
+						<SectionHeader>
+							<SectionHeading>
+								<SectionTitle>Stage</SectionTitle>
+								<SectionDescription>
+									Work Items keep their own status when a group closes.
+								</SectionDescription>
+							</SectionHeading>
+						</SectionHeader>
+						{record.stage === "closed" ? (
+							<div className="flex flex-wrap items-center gap-3">
+								<Text tone="secondary">
+									{canMove
+										? "This group is closed."
+										: "This group is closed. Only an owner or admin can reopen it."}
 								</Text>
-							</li>
-						))}
-					</Collection>
-				) : (
-					<Text tone="secondary">No comments yet.</Text>
-				)}
-			</PageSection>
-		</Page>
+								{canMove ? (
+									<Button
+										size="sm"
+										variant="outline"
+										disabled={reopen.isPending}
+										onClick={() => reopen.mutate()}
+									>
+										{reopen.isPending ? "Reopening…" : "Reopen"}
+									</Button>
+								) : null}
+							</div>
+						) : (
+							<div className="flex flex-wrap gap-2">
+								{CASE_STAGES.map((stage) => (
+									<Button
+										key={stage}
+										size="sm"
+										variant={
+											stage === record.stage
+												? "secondary"
+												: stage === "closed"
+													? "destructive"
+													: "outline"
+										}
+										disabled={update.isPending || stage === record.stage}
+										onClick={() => update.mutate(stage)}
+									>
+										{update.isPending && update.variables === stage
+											? `Moving to ${WORK_STREAM_STAGE_LABELS[stage]}…`
+											: WORK_STREAM_STAGE_LABELS[stage]}
+									</Button>
+								))}
+							</div>
+						)}
+					</PageSection>
+					<MutationError error={update.error} />
+					<MutationError error={reopen.error} />
+				</>
+			) : tab === "items" ? (
+				<>
+					<Card>
+						<CardHeader>
+							<CardTitle>Add a Work Item</CardTitle>
+							<CardDescription>
+								Search by title. Without a search you see this project&apos;s
+								Work Items.
+							</CardDescription>
+						</CardHeader>
+						<CardContent>
+							<form
+								className="grid gap-3"
+								data-attach-task-form
+								onSubmit={(event) => {
+									event.preventDefault();
+									if (taskId && !attach.isPending) attach.mutate();
+								}}
+							>
+								<OperationPicker
+									label="Choose a Work Item"
+									options={taskOptions}
+									value={taskId}
+									selectedLabel={taskLabel}
+									onSearch={setTaskSearch}
+									onSelect={(id) => {
+										setTaskId(id);
+										setTaskLabel(
+											taskOptions.find((option) => option.value === id)
+												?.label ?? "",
+										);
+									}}
+								/>
+								<Input
+									aria-label="Why it belongs here (optional)"
+									placeholder="Why it belongs here (optional)"
+									value={rationale}
+									onChange={(event) => setRationale(event.target.value)}
+								/>
+								<Button type="submit" disabled={!taskId || attach.isPending}>
+									{attach.isPending ? "Adding…" : "Add Work Item"}
+								</Button>
+								<MutationError error={attach.error} />
+							</form>
+						</CardContent>
+					</Card>
+					<PageSection aria-label="Work Items in this group">
+						<SectionHeader>
+							<SectionHeading>
+								<SectionTitle>Work Items ({itemRows.length})</SectionTitle>
+								<SectionDescription>
+									Work Items in this group and why each belongs here.
+								</SectionDescription>
+							</SectionHeading>
+						</SectionHeader>
+						<DataTable
+							data={itemRows}
+							columns={itemColumns}
+							rowKey="id"
+							emptyTitle="No Work Items yet"
+							emptyMessage="Use Add a Work Item above to link the first one."
+							scrollLabel="Work Items in this group"
+							tableClassName="table-fixed min-w-[36rem]"
+							rowActions={itemActions}
+							rowActionsLabel={(row) => `Actions for ${row.title}`}
+							collectionLabel="Work Items in this group"
+							collectionItem={(row) => (
+								<li className="flex min-w-0 items-start" data-case-task>
+									<Link
+										variant="collection"
+										href={`/work/items/${row.workItemId}`}
+										className="min-w-0 flex-1 flex-col items-start! gap-1 py-3 ps-4 pe-2"
+									>
+										<span className="font-medium wrap-anywhere">
+											{row.title}
+										</span>
+										{row.state ? (
+											<span className="flex flex-wrap items-center gap-2">
+												<Badge
+													variant={WORK_ITEM_STATE_VARIANTS[row.state]}
+													data-work-item-state={row.state}
+												>
+													{WORK_ITEM_STATE_LABELS[row.state]}
+												</Badge>
+											</span>
+										) : null}
+										{row.rationale ? (
+											<Text
+												as="span"
+												role="label"
+												tone="secondary"
+												className="wrap-anywhere"
+											>
+												{row.rationale}
+											</Text>
+										) : null}
+									</Link>
+									<span className="shrink-0 pe-2 pt-3">
+										<RowActionsMenu label={`Actions for ${row.title}`}>
+											{itemActions(row)}
+										</RowActionsMenu>
+									</span>
+								</li>
+							)}
+						/>
+						<PageControls
+							hasPrevious={itemPaging.hasPrevious}
+							hasNext={Boolean(query.data.items.nextCursor)}
+							onPrevious={itemPaging.reset}
+							onBack={itemPaging.previous}
+							onNext={() => {
+								if (query.data.items.nextCursor)
+									itemPaging.next(query.data.items.nextCursor);
+							}}
+						/>
+					</PageSection>
+				</>
+			) : (
+				<PageSection aria-label="Comments" data-epic-comments>
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle>Comments</SectionTitle>
+							<SectionDescription>
+								Decisions and notes about this group as a whole.
+							</SectionDescription>
+						</SectionHeading>
+					</SectionHeader>
+					<form
+						className="grid gap-3"
+						data-epic-comment-form
+						onSubmit={(event) => {
+							event.preventDefault();
+							const body = comment.trim();
+							if (body && !addComment.isPending) addComment.mutate(body);
+						}}
+					>
+						<Textarea
+							aria-label="Add a comment"
+							placeholder="Share an update or note a decision"
+							value={comment}
+							maxLength={10_000}
+							disabled={addComment.isPending}
+							onChange={(event) => setComment(event.target.value)}
+						/>
+						<div>
+							<Button
+								type="submit"
+								disabled={!comment.trim() || addComment.isPending}
+							>
+								{addComment.isPending ? "Posting…" : "Post comment"}
+							</Button>
+						</div>
+						<MutationError error={addComment.error} />
+					</form>
+					{query.data.notes.length ? (
+						<Collection
+							aria-label="Comments"
+							className="[&>li]:px-4 [&>li]:py-3"
+						>
+							{query.data.notes.map((note) => (
+								<li
+									className="min-w-0 space-y-1"
+									key={note.id}
+									data-epic-comment
+								>
+									<div className="flex min-w-0 flex-wrap items-center gap-x-2">
+										<OperationActor
+											type={note.authorType}
+											id={note.authorId ?? "system"}
+										/>
+										<Text as="span" role="label" tone="secondary">
+											<time
+												dateTime={note.createdAt}
+												title={absoluteTime(note.createdAt)}
+											>
+												{absoluteDate(note.createdAt)}
+											</time>
+										</Text>
+									</div>
+									<Text
+										as="p"
+										role="body"
+										className="whitespace-pre-wrap break-words"
+									>
+										{note.body}
+									</Text>
+								</li>
+							))}
+						</Collection>
+					) : (
+						<Text tone="secondary">
+							No comments yet. Write the first one above.
+						</Text>
+					)}
+				</PageSection>
+			)}
+			<MoveEpicToProject
+				open={moveOpen}
+				onOpenChange={setMoveOpen}
+				currentProjectId={record.projectId}
+				projectOptions={projectOptions}
+				isPending={move.isPending}
+				error={move.error}
+				onMove={(projectId, onDone) =>
+					move.mutate(projectId, { onSuccess: onDone })
+				}
+			/>
+			<ConfirmDialog
+				open={removeOpen}
+				onOpenChange={setRemoveOpen}
+				title="Remove from group"
+				description={`Remove "${removeTarget?.title ?? "this Work Item"}" from this group? The Work Item and its history stay; only the link to this group is removed.`}
+				confirmLabel="Remove"
+				pendingLabel="Removing…"
+				destructive
+				isPending={detach.isPending}
+				error={detach.error}
+				onConfirm={() => {
+					if (removeTarget)
+						detach.mutate(removeTarget.workItemId, {
+							onSuccess: () => setRemoveOpen(false),
+						});
+				}}
+			/>
+		</DetailLayout>
 	);
 }

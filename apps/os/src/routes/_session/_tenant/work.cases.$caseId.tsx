@@ -1,12 +1,29 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { WorkCasePage } from "@/components/work-cases-pages";
-import { ListPending } from "@/routes/-pending";
+import { WorkCasePage, WorkCasePending } from "@/components/work-cases-pages";
+import { workCaseSearch } from "@/lib/work-route-search";
 
 export const Route = createFileRoute("/_session/_tenant/work/cases/$caseId")({
+	validateSearch: workCaseSearch,
 	component: WorkCaseRoute,
-	pendingComponent: ListPending,
+	pendingComponent: WorkCasePending,
 });
 
 function WorkCaseRoute() {
-	return <WorkCasePage caseId={Route.useParams().caseId} />;
+	const { tab } = Route.useSearch();
+	const navigate = Route.useNavigate();
+	return (
+		<WorkCasePage
+			caseId={Route.useParams().caseId}
+			tab={tab}
+			onTabChange={(next) =>
+				void navigate({
+					search: (current) => ({
+						...current,
+						tab: next === "overview" ? undefined : next,
+					}),
+					replace: true,
+				})
+			}
+		/>
+	);
 }
