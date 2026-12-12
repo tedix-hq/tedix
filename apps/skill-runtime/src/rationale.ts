@@ -50,6 +50,7 @@ async function recordRationale(
 	const body = {
 		tediId: input.tediId,
 		orgId: input.orgId,
+		runId: input.runId,
 		idempotencyKey,
 		action: built.action,
 		rationale: built.rationale,
@@ -77,6 +78,7 @@ async function recordRationale(
 				"X-Service-Binding": "true",
 				"X-Tedix-Org-Id": input.orgId,
 				"X-Tedix-Tedi-Id": input.tediId,
+				"X-Tedix-Tedi-Scopes": "tedis:write",
 				Authorization: `Bearer ${props.serviceToken}`,
 			},
 		});
