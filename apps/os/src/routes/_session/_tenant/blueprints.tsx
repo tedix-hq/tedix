@@ -1,5 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { prefetchBlueprintsRoute } from "@/lib/os-route-loaders";
+import {
+	BLUEPRINT_GALLERY_LIMIT,
+	BLUEPRINTS_LIST_LIMIT,
+	blueprintGalleryQueryOptions,
+	blueprintListQueryOptions,
+} from "@/lib/os-query-options";
 import { ListPending } from "@/routes/-pending";
 import { BlueprintsPage } from "@/components/blueprints-page";
 
@@ -18,7 +23,17 @@ function validateBlueprintsSearch(search: Record<string, unknown>): {
 
 export const Route = createFileRoute("/_session/_tenant/blueprints")({
 	validateSearch: validateBlueprintsSearch,
-	loader: ({ context }) => prefetchBlueprintsRoute(context.queryClient),
+	// Render the list skeleton while its data loads, even on a direct visit.
+	loader: ({ context }) => {
+		void context.queryClient.prefetchQuery({
+			...blueprintListQueryOptions(BLUEPRINTS_LIST_LIMIT),
+			retry: false,
+		});
+		void context.queryClient.prefetchQuery({
+			...blueprintGalleryQueryOptions(BLUEPRINT_GALLERY_LIMIT),
+			retry: false,
+		});
+	},
 	component: function BlueprintsRoute() {
 		const { install, view } = Route.useSearch();
 		return (

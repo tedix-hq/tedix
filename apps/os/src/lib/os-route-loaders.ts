@@ -73,7 +73,6 @@ export const prefetchAdminPaymentsRoute = demandLoaded(
 	"prefetchAdminPaymentsRoute",
 );
 export const prefetchAuditRoute = demandLoaded("prefetchAuditRoute");
-export const prefetchBlueprintsRoute = demandLoaded("prefetchBlueprintsRoute");
 export const prefetchSkillsRoute = demandLoaded("prefetchSkillsRoute");
 export const prefetchSkillDetailRoute = demandLoaded(
 	"prefetchSkillDetailRoute",

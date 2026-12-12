@@ -4,8 +4,6 @@ import {
 } from "./calendar-resource-picker";
 import type { OsWorkspaceResourceSelection } from "@tedix/api-contract/schemas/os-workspaces";
 import {
-	ArrowLeft,
-	CaretRight,
 	DownloadSimple,
 	Plus,
 	Trash,
@@ -42,6 +40,17 @@ import {
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
+import {
+	DataTable,
+	RowActionsMenu,
+	type TableColumn,
+} from "@/components/kumo/data-table";
+import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import {
+	DetailLayout,
+	ListLayout,
+	PageShell,
+} from "@/components/kumo/page-shell";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { errorMessage, isAuthorizationError } from "@/lib/orpc-error";
 import { blueprintShareUrl } from "@/components/blueprint-landing-page";
@@ -51,15 +60,9 @@ import { Link } from "@/components/kumo/link";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import {
-	Collection,
-	Page,
-	PageActions,
-	PageDescription,
-	PageHeader,
-	PageHeading,
+	PageBack,
 	PageSection,
 	PageToolbar,
-	PageTitle,
 	SectionDescription,
 	SectionHeader,
 	SectionHeading,
@@ -72,7 +75,6 @@ import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
-import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import {
 	BLUEPRINTS_LIST_LIMIT,
@@ -336,7 +338,7 @@ async function readBlueprintPackageFile(file: File): Promise<string> {
 
 const BlueprintIcon = SURFACE_ICONS.blueprints;
 
-export function BlueprintsEmpty() {
+function BlueprintsEmpty() {
 	return (
 		<ListEmpty
 			icon={<BlueprintIcon size={20} />}
@@ -346,64 +348,134 @@ export function BlueprintsEmpty() {
 	);
 }
 
-function BlueprintRow({
+function BlueprintStatus({
 	blueprint,
-	onToggle,
 }: {
 	blueprint: OsBlueprintWithVisibility;
-	onToggle?: () => void;
 }) {
-	useOsFormattingPreferences();
 	return (
-		<li className="grid min-w-0 gap-1">
-			<Button
-				onClick={onToggle}
-				className="min-h-14 min-w-0 w-full items-start gap-3 rounded-none px-4 py-3 text-left"
-				multiline
-				variant="ghost"
-			>
-				<IconFrame aria-hidden>
-					<BlueprintIcon size={18} />
-				</IconFrame>
-				<span className="flex min-w-0 flex-1 flex-col gap-1">
-					<Text as="strong" role="body" tone="strong" weight="medium" truncate>
-						{blueprint.name}
+		<Badge
+			variant={blueprintStatusVariant(blueprint.status)}
+			data-status={blueprint.status}
+		>
+			{sentenceCase(blueprint.status)}
+		</Badge>
+	);
+}
+
+function BlueprintName({
+	blueprint,
+	onOpen,
+}: {
+	blueprint: OsBlueprintWithVisibility;
+	onOpen: () => void;
+}) {
+	return (
+		<Button
+			variant="ghost"
+			multiline
+			onClick={onOpen}
+			className="min-w-0 max-w-full justify-start gap-3 text-left"
+		>
+			<IconFrame aria-hidden size="sm">
+				<BlueprintIcon size={16} />
+			</IconFrame>
+			<span className="grid min-w-0 gap-0.5">
+				<Text as="strong" role="body" weight="medium" truncate>
+					{blueprint.name}
+				</Text>
+				{blueprint.description && (
+					<Text as="span" role="label" tone="secondary" truncate>
+						{blueprint.description}
 					</Text>
-					{blueprint.description && (
-						<Text as="span" role="label" tone="secondary" truncate>
-							{blueprint.description}
-						</Text>
-					)}
-					<span className="flex flex-wrap items-center gap-1.5">
-						<Badge
-							variant={blueprintStatusVariant(blueprint.status)}
-							data-status={blueprint.status}
-						>
-							{sentenceCase(blueprint.status)}
-						</Badge>
-						{blueprint.visibility === "catalog" && (
-							<Badge variant="outline" data-visibility="catalog">
-								In gallery
-							</Badge>
-						)}
-						<Text as="span" role="label" tone="secondary">
-							{revisionIndicator(blueprint.currentRevisionId)}
-						</Text>
-					</span>
-				</span>
-				<span className="flex shrink-0 items-center gap-2 self-center text-kumo-subtle type-tedix-label">
-					<time
-						dateTime={blueprint.updatedAt}
-						title={absoluteTime(blueprint.updatedAt)}
-						className="hidden tabular-nums sm:block"
-					>
-						{relativeTime(blueprint.updatedAt)}
-					</time>
-					<span>Open</span>
-					<CaretRight size={14} aria-hidden />
-				</span>
-			</Button>
-		</li>
+				)}
+			</span>
+		</Button>
+	);
+}
+
+function BlueprintUpdated({
+	blueprint,
+}: {
+	blueprint: OsBlueprintWithVisibility;
+}) {
+	return (
+		<time
+			dateTime={blueprint.updatedAt}
+			title={absoluteTime(blueprint.updatedAt)}
+		>
+			{relativeTime(blueprint.updatedAt)}
+		</time>
+	);
+}
+
+function BlueprintTable({
+	items,
+	onSelect,
+}: {
+	items: OsBlueprintWithVisibility[];
+	onSelect: (id: string) => void;
+}) {
+	const name = (blueprint: OsBlueprintWithVisibility) => (
+		<BlueprintName
+			blueprint={blueprint}
+			onOpen={() => onSelect(blueprint.id)}
+		/>
+	);
+	const actions = (blueprint: OsBlueprintWithVisibility) => (
+		<DropdownMenuItem onClick={() => onSelect(blueprint.id)}>
+			Open template
+		</DropdownMenuItem>
+	);
+	const actionsLabel = (blueprint: OsBlueprintWithVisibility) =>
+		`Actions for ${blueprint.name}`;
+	const columns: TableColumn<OsBlueprintWithVisibility>[] = [
+		{ header: "Name", accessor: name, width: "46%", cellClassName: "min-w-0" },
+		{
+			header: "Status",
+			accessor: (blueprint) => <BlueprintStatus blueprint={blueprint} />,
+		},
+		{
+			header: "Visibility",
+			accessor: (blueprint) =>
+				blueprint.visibility === "catalog" ? "In gallery" : "Organization",
+		},
+		{
+			header: "Definition",
+			accessor: (blueprint) => revisionIndicator(blueprint.currentRevisionId),
+		},
+		{
+			header: "Updated",
+			accessor: (blueprint) => <BlueprintUpdated blueprint={blueprint} />,
+		},
+	];
+
+	return (
+		<DataTable
+			data={items}
+			columns={columns}
+			rowKey="id"
+			scrollLabel="Owned templates"
+			collectionLabel="Owned templates"
+			tableClassName="table-fixed"
+			rowActions={actions}
+			rowActionsLabel={actionsLabel}
+			collectionItem={(blueprint) => (
+				<li className="flex min-w-0 items-start gap-2 p-2">
+					<div className="grid min-w-0 flex-1 justify-items-start gap-1">
+						{name(blueprint)}
+						<div className="flex min-w-0 flex-wrap items-center gap-2 px-2 text-kumo-subtle type-tedix-label">
+							<BlueprintStatus blueprint={blueprint} />
+							{blueprint.visibility === "catalog" && <span>In gallery</span>}
+							<BlueprintUpdated blueprint={blueprint} />
+						</div>
+					</div>
+					<RowActionsMenu label={actionsLabel(blueprint)}>
+						{actions(blueprint)}
+					</RowActionsMenu>
+				</li>
+			)}
+		/>
 	);
 }
 
@@ -1125,7 +1197,13 @@ function DefinitionSummary({
 	);
 }
 
-function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
+function BlueprintDetail({
+	blueprintId,
+	onBack,
+}: {
+	blueprintId: string;
+	onBack: () => void;
+}) {
 	useOsFormattingPreferences();
 	const queryClient = useQueryClient();
 	const detail = useQuery(blueprintDetailQueryOptions(blueprintId));
@@ -1185,7 +1263,7 @@ function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
 	const deletePermanently = useMutation({
 		mutationFn: () => osApi.osWorkspaces.blueprints.delete({ blueprintId }),
 		onSuccess: () => {
-			setConfirming(null);
+			onBack();
 			queryClient.removeQueries({
 				queryKey: blueprintDetailQueryOptions(blueprintId).queryKey,
 			});
@@ -1205,57 +1283,39 @@ function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
 		},
 	});
 
-	if (detail.isPending) {
-		return <ListSkeleton rows={2} rowClassName="h-16" />;
-	}
-	if (detail.isError) {
+	const back = <PageBack onClick={onBack}>All templates</PageBack>;
+	const leading = (
+		<IconFrame aria-hidden>
+			<BlueprintIcon size={20} />
+		</IconFrame>
+	);
+	if (detail.isPending || detail.isError) {
 		return (
-			<LoadError
-				title="The template is unavailable"
-				error={detail.error}
-				onRetry={() => {
-					void detail.refetch();
-				}}
-				retrying={detail.isFetching}
+			<DetailLayout
+				back={back}
+				leading={leading}
+				isPending={detail.isPending}
+				error={
+					detail.isError && (
+						<LoadError
+							title="The template is unavailable"
+							error={detail.error}
+							onRetry={detail.refetch}
+							retrying={detail.isFetching}
+						/>
+					)
+				}
 			/>
 		);
 	}
 
 	const { blueprint, currentRevision } = detail.data;
 
-	return (
+	const content = (
 		<Surface
 			data-slot="blueprint-detail"
 			className="grid min-w-0 gap-4 px-4 py-4"
 		>
-			<div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-kumo-subtle type-tedix-label">
-				<span>
-					{currentRevision
-						? `Version ${currentRevision.revision}`
-						: "No version yet"}
-				</span>
-				<span>
-					· created{" "}
-					<time
-						dateTime={blueprint.createdAt}
-						title={absoluteTime(blueprint.createdAt)}
-					>
-						{relativeTime(blueprint.createdAt)}
-					</time>
-				</span>
-				{currentRevision?.publishedAt && (
-					<span>
-						· published{" "}
-						<time
-							dateTime={currentRevision.publishedAt}
-							title={absoluteTime(currentRevision.publishedAt)}
-						>
-							{relativeTime(currentRevision.publishedAt)}
-						</time>
-					</span>
-				)}
-			</div>
-
 			<div className="grid gap-2">
 				<EditorLabel>Portable package</EditorLabel>
 				<div className="flex flex-wrap items-center gap-2">
@@ -1368,8 +1428,8 @@ function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
 			) : null}
 
 			{/* AUTHORITATIVE-ONLY. Publish stamps `publishedAt` and there is no
-			    unpublish verb, so nothing here may render as published before the
-			    server says so — the button stays busy and states the wait. */}
+		    unpublish verb, so nothing here may render as published before the
+		    server says so — the button stays busy and states the wait. */}
 			{blueprint.status === "draft" && (
 				<div
 					className="flex flex-wrap items-center gap-2"
@@ -1410,8 +1470,8 @@ function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
 					<div className="grid gap-2">
 						<EditorLabel>Gallery</EditorLabel>
 						{/* Cross-org disclosure: `catalog` exposes this blueprint to every
-						    authenticated tenant. Retractable, but the disclosure is not,
-						    so the switch never moves before the server confirms. */}
+					    authenticated tenant. Retractable, but the disclosure is not,
+					    so the switch never moves before the server confirms. */}
 						<div
 							className="flex flex-wrap items-center gap-2"
 							data-pending={setVisibility.isPending || undefined}
@@ -1567,6 +1627,48 @@ function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
 				onConfirm={() => deletePermanently.mutate()}
 			/>
 		</Surface>
+	);
+
+	return (
+		<DetailLayout
+			back={back}
+			leading={leading}
+			title={blueprint.name}
+			description={blueprint.description}
+			status={<BlueprintStatus blueprint={blueprint} />}
+			meta={
+				<>
+					{blueprint.visibility === "catalog" && <li>In gallery</li>}
+					<li>
+						{currentRevision
+							? `Version ${currentRevision.revision}`
+							: "No version yet"}
+					</li>
+					<li>
+						Created{" "}
+						<time
+							dateTime={blueprint.createdAt}
+							title={absoluteTime(blueprint.createdAt)}
+						>
+							{relativeTime(blueprint.createdAt)}
+						</time>
+					</li>
+					{currentRevision?.publishedAt && (
+						<li>
+							Published{" "}
+							<time
+								dateTime={currentRevision.publishedAt}
+								title={absoluteTime(currentRevision.publishedAt)}
+							>
+								{relativeTime(currentRevision.publishedAt)}
+							</time>
+						</li>
+					)}
+				</>
+			}
+		>
+			{content}
+		</DetailLayout>
 	);
 }
 
@@ -2086,14 +2188,20 @@ function BlueprintImportForm({
 	);
 }
 
-function MyBlueprints({
-	selectedId,
-	onSelect,
-}: {
-	selectedId: string | null;
-	onSelect: (id: string | null) => void;
-}) {
+export function BlueprintsPage({
+	install,
+	initialView,
+}: { install?: string; initialView?: "explore" } = {}) {
 	useOsFormattingPreferences();
+	const surface = getOsSurface("blueprints");
+	// A shared landing page opens Explore on the template to install.
+	const [focusId, setFocusId] = useState<string | null>(install ?? null);
+	const [tab, setTab] = useState<BlueprintsTab>(
+		install || initialView === "explore" ? "explore" : "mine",
+	);
+	const [selectedId, setSelectedId] = useState<string | null>(null);
+	const [showCreate, setShowCreate] = useState(false);
+	const [showImport, setShowImport] = useState(false);
 	const [query, setQuery] = useState("");
 	const [showArchived, setShowArchived] = useState(false);
 	const [visibleLimit, setVisibleLimit] = useState(
@@ -2101,11 +2209,10 @@ function MyBlueprints({
 	);
 	const blueprints = useQuery({
 		...blueprintListQueryOptions(BLUEPRINTS_LIST_LIMIT),
+		enabled: tab === "mine",
 		retry: false,
 	});
-	const selected = blueprints.data?.items.find(
-		(blueprint) => blueprint.id === selectedId,
-	);
+
 	const normalizedQuery = query.trim().toLocaleLowerCase();
 	const archivedCount = (blueprints.data?.items ?? []).filter(
 		(blueprint) => blueprint.status === "archived",
@@ -2126,242 +2233,162 @@ function MyBlueprints({
 		setQuery(value);
 	};
 
-	if (selected) {
+	if (tab === "mine" && selectedId) {
 		return (
-			<section className="blueprint-detail-view grid min-w-0 gap-4">
-				<Button
-					className="w-fit"
-					onClick={() => onSelect(null)}
-					size="sm"
-					variant="ghost"
-				>
-					<ArrowLeft size={14} /> All templates
-				</Button>
-				<div className="blueprint-detail-heading">
-					<div className="min-w-0">
-						<div className="mb-2 flex flex-wrap items-center gap-1.5">
-							<Badge variant={blueprintStatusVariant(selected.status)}>
-								{sentenceCase(selected.status)}
-							</Badge>
-							{selected.visibility === "catalog" ? (
-								<Badge variant="outline">In gallery</Badge>
-							) : null}
-						</div>
-						<Text
-							as="h2"
-							role="metric"
-							tone="strong"
-							weight="semibold"
-							className="m-0 text-balance"
-						>
-							{selected.name}
-						</Text>
-						<Text
-							role="body"
-							tone="secondary"
-							className="m-0 mt-2 max-w-2xl leading-relaxed"
-						>
-							{selected.description || "A template for creating a workspace."}
-						</Text>
-					</div>
-				</div>
-				<BlueprintDetail blueprintId={selected.id} />
-			</section>
+			<BlueprintDetail
+				key={selectedId}
+				blueprintId={selectedId}
+				onBack={() => setSelectedId(null)}
+			/>
 		);
 	}
 
-	return (
-		<PageSection aria-labelledby="my-blueprints-title">
-			<SectionHeader>
-				<SectionHeading>
-					<SectionTitle id="my-blueprints-title">My templates</SectionTitle>
-					<SectionDescription>
-						Workspace templates saved by your organization.
-					</SectionDescription>
-				</SectionHeading>
-			</SectionHeader>
-			<PageToolbar aria-label="Template library controls" appearance="inline">
-				<SearchInput
-					aria-label="Search templates"
-					containerClassName="w-full sm:w-64 sm:shrink-0"
-					onChange={(event) => changeQuery(event.target.value)}
-					placeholder="Search templates"
-					value={query}
-				/>
-				{archivedCount > 0 && (
-					<Switch
-						size="sm"
-						label={`Show archived (${formatCount(archivedCount)})`}
-						checked={showArchived}
-						onCheckedChange={(checked) => {
-							setVisibleLimit(BLUEPRINTS_VISIBLE_PAGE_SIZE);
-							setShowArchived(checked);
-						}}
-					/>
-				)}
-				{blueprints.data && (
-					<Text
-						role="label"
-						tone="secondary"
-						className="shrink-0"
-						aria-live="polite"
-					>
-						Showing {formatCount(displayedItems.length)} of{" "}
-						{formatCount(visibleItems.length)}{" "}
-						{query.trim() ? "matching templates" : "templates"}
-					</Text>
-				)}
-			</PageToolbar>
-			<ListState
-				query={blueprints}
-				label="templates"
-				isEmpty={visibleItems.length === 0}
-				empty={
-					blueprints.data?.items.length === 0 ? (
-						<BlueprintsEmpty />
-					) : listedItems.length === 0 ? (
-						<ListEmpty
-							title="Every template here is archived"
-							description="Turn on Show archived to see them."
-						/>
-					) : (
-						<ListEmpty
-							title="No matching templates"
-							description={`No templates match “${query.trim()}”. Try another name, or clear the search.`}
-						/>
-					)
-				}
-			>
-				<Collection
-					aria-label="Owned templates"
-					data-slot="blueprint-owned-list"
-					className="min-w-0"
-				>
-					{displayedItems.map((blueprint) => (
-						<BlueprintRow
-							key={blueprint.id}
-							blueprint={blueprint}
-							onToggle={() => onSelect(blueprint.id)}
-						/>
-					))}
-				</Collection>
-				{visibleItems.length > BLUEPRINTS_VISIBLE_PAGE_SIZE ? (
-					<div className="flex justify-end">
-						{displayedItems.length < visibleItems.length ? (
-							<Button
-								className="w-full sm:w-auto"
-								onClick={() =>
-									setVisibleLimit((limit) =>
-										Math.min(
-											limit + BLUEPRINTS_VISIBLE_PAGE_SIZE,
-											visibleItems.length,
-										),
-									)
-								}
-								variant="outline"
-							>
-								Show more
-							</Button>
-						) : null}
-					</div>
-				) : null}
-				{blueprints.data?.truncated && (
-					<Text role="body" tone="secondary" className="m-0">
-						Showing the first {formatCount(blueprints.data?.items.length ?? 0)}{" "}
-						templates — more exist beyond this page.
-					</Text>
-				)}
-			</ListState>
-		</PageSection>
+	const tabs = (
+		<SegmentedControl
+			ariaLabel="Template views"
+			className="w-full sm:w-fit"
+			value={tab}
+			onValueChange={setTab}
+			options={BLUEPRINT_TABS}
+			compact
+		/>
 	);
-}
-
-export function BlueprintsPage({
-	install,
-	initialView,
-}: { install?: string; initialView?: "explore" } = {}) {
-	const surface = getOsSurface("blueprints");
-	// A shared landing page's "Use this blueprint" arrives with ?install=<id>:
-	// open Explore on that one template so its install form is the next step.
-	const [focusId, setFocusId] = useState<string | null>(install ?? null);
-	const [tab, setTab] = useState<BlueprintsTab>(
-		install || initialView === "explore" ? "explore" : "mine",
-	);
-	const [selectedId, setSelectedId] = useState<string | null>(null);
-	const [showCreate, setShowCreate] = useState(false);
-	const [showImport, setShowImport] = useState(false);
 
 	return (
-		<Page width="bleed">
-			<div className="grid min-w-0 gap-4">
-				<PageHeader>
-					<PageHeading>
-						<PageTitle>{surface.label}</PageTitle>
-						<PageDescription>{surface.description}</PageDescription>
-					</PageHeading>
-					{tab === "mine" && (
-						<PageActions>
-							<Button
-								onClick={() => {
-									setShowImport((current) => !current);
-									setShowCreate(false);
-								}}
-								variant="outline"
-							>
-								<UploadSimple size={14} />
-								Import package
-							</Button>
-							<Button
-								onClick={() => {
-									setShowCreate((current) => !current);
-									setShowImport(false);
-								}}
-							>
-								<Plus size={14} />
-								New template
-							</Button>
-						</PageActions>
-					)}
-				</PageHeader>
-
-				<SegmentedControl
-					ariaLabel="Template views"
-					className="w-full sm:w-fit"
-					value={tab}
-					onValueChange={setTab}
-					options={BLUEPRINT_TABS}
-					compact
-				/>
-			</div>
-
-			{tab === "mine" && showCreate && (
-				<CreateBlueprintForm
-					onCreated={(blueprint) => {
-						setShowCreate(false);
-						setSelectedId(blueprint.id);
-					}}
-					onCancel={() => setShowCreate(false)}
-				/>
-			)}
-
-			{tab === "mine" && showImport && (
-				<BlueprintImportForm
-					onImported={(blueprint) => {
-						setShowImport(false);
-						setSelectedId(blueprint.id);
-					}}
-					onCancel={() => setShowImport(false)}
-				/>
-			)}
-
-			{tab === "mine" ? (
-				<MyBlueprints selectedId={selectedId} onSelect={setSelectedId} />
-			) : (
+		<PageShell
+			width="bleed"
+			title={surface.label}
+			description={surface.description}
+			tabs={tabs}
+		>
+			{tab === "explore" ? (
 				<GalleryExplore
 					focusId={focusId}
 					onClearFocus={() => setFocusId(null)}
 				/>
+			) : (
+				<ListLayout
+					toolbarProps={{ "aria-label": "Template library controls" }}
+					toolbar={
+						<>
+							<div className="flex flex-wrap items-center gap-3">
+								<SearchInput
+									aria-label="Search templates"
+									containerClassName="w-full sm:w-64 sm:shrink-0"
+									onChange={(event) => changeQuery(event.target.value)}
+									placeholder="Search templates"
+									value={query}
+								/>
+								{archivedCount > 0 && (
+									<Switch
+										size="sm"
+										label={`Show archived (${formatCount(archivedCount)})`}
+										checked={showArchived}
+										onCheckedChange={(checked) => {
+											setVisibleLimit(BLUEPRINTS_VISIBLE_PAGE_SIZE);
+											setShowArchived(checked);
+										}}
+									/>
+								)}
+							</div>
+							<div className="flex flex-wrap items-center gap-2">
+								<Button
+									onClick={() => {
+										setShowImport((current) => !current);
+										setShowCreate(false);
+									}}
+									variant="outline"
+								>
+									<UploadSimple size={14} /> Import package
+								</Button>
+								<Button
+									onClick={() => {
+										setShowCreate((current) => !current);
+										setShowImport(false);
+									}}
+								>
+									<Plus size={14} /> New template
+								</Button>
+							</div>
+						</>
+					}
+				>
+					{showCreate && (
+						<CreateBlueprintForm
+							onCreated={(blueprint) => {
+								setShowCreate(false);
+								setSelectedId(blueprint.id);
+							}}
+							onCancel={() => setShowCreate(false)}
+						/>
+					)}
+					{showImport && (
+						<BlueprintImportForm
+							onImported={(blueprint) => {
+								setShowImport(false);
+								setSelectedId(blueprint.id);
+							}}
+							onCancel={() => setShowImport(false)}
+						/>
+					)}
+					{blueprints.data && (
+						<Text
+							role="label"
+							tone="secondary"
+							className="shrink-0"
+							aria-live="polite"
+						>
+							Showing {formatCount(displayedItems.length)} of{" "}
+							{formatCount(visibleItems.length)}{" "}
+							{query.trim() ? "matching templates" : "templates"}
+						</Text>
+					)}
+					<ListState
+						query={blueprints}
+						label="templates"
+						isEmpty={visibleItems.length === 0}
+						empty={
+							blueprints.data?.items.length === 0 ? (
+								<BlueprintsEmpty />
+							) : listedItems.length === 0 ? (
+								<ListEmpty
+									title="Every template here is archived"
+									description="Turn on Show archived to see them."
+								/>
+							) : (
+								<ListEmpty
+									title="No matching templates"
+									description={`No templates match “${query.trim()}”. Try another name, or clear the search.`}
+								/>
+							)
+						}
+					>
+						<BlueprintTable items={displayedItems} onSelect={setSelectedId} />
+						{displayedItems.length < visibleItems.length && (
+							<div className="flex justify-end">
+								<Button
+									className="w-full sm:w-auto"
+									onClick={() =>
+										setVisibleLimit(
+											(limit) => limit + BLUEPRINTS_VISIBLE_PAGE_SIZE,
+										)
+									}
+									variant="outline"
+								>
+									Show more
+								</Button>
+							</div>
+						)}
+						{blueprints.data?.truncated && (
+							<Text role="body" tone="secondary" className="m-0">
+								Showing the first{" "}
+								{formatCount(blueprints.data?.items.length ?? 0)} templates —
+								more exist beyond this page.
+							</Text>
+						)}
+					</ListState>
+				</ListLayout>
 			)}
-		</Page>
+		</PageShell>
 	);
 }

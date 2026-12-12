@@ -635,14 +635,6 @@ html:has(.canvas-route-shell) {
  * Page anatomy — flat canvas, eyebrow sections, row-based lists.
  * ------------------------------------------------------------------------- */
 
-.blueprint-detail-heading {
-	display: flex;
-	align-items: flex-start;
-	justify-content: space-between;
-	gap: 16px;
-	padding-inline: 12px;
-}
-
 .blueprint-gallery-card {
 	min-width: 0;
 	transition: border-color var(--duration-tedix-standard)
@@ -785,16 +777,6 @@ html:has(.canvas-route-shell) {
 	color: var(--muted-foreground);
 	font-size: 10px;
 	line-height: 1.3;
-}
-
-.blueprint-detail-view {
-	max-width: 1040px;
-}
-
-@media (max-width: 639px) {
-	.blueprint-detail-heading {
-		flex-direction: column;
-	}
 }
 
 .eyebrow {

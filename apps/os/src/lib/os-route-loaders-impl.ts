@@ -44,10 +44,6 @@ import {
 	EXPIRING_API_KEYS_WINDOW_DAYS,
 	expiringApiKeysQueryOptions,
 	billingOverviewQueryOptions,
-	BLUEPRINT_GALLERY_LIMIT,
-	BLUEPRINTS_LIST_LIMIT,
-	blueprintGalleryQueryOptions,
-	blueprintListQueryOptions,
 	canvasGadgetsQueryOptions,
 	canvasOutputsQueryOptions,
 	connectionsOverviewQueryOptions,
@@ -677,17 +673,6 @@ export async function prefetchAuditRoute(
 		);
 	}
 	await Promise.allSettled(reads);
-}
-
-export async function prefetchBlueprintsRoute(queryClient: QueryClient) {
-	await Promise.allSettled([
-		queryClient.ensureQueryData(
-			blueprintListQueryOptions(BLUEPRINTS_LIST_LIMIT),
-		),
-		queryClient.ensureQueryData(
-			blueprintGalleryQueryOptions(BLUEPRINT_GALLERY_LIMIT),
-		),
-	]);
 }
 
 export async function prefetchSkillsRoute(
