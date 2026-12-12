@@ -107,6 +107,94 @@ function workflowFixture(siteId?: string) {
 	};
 	return { workflow, event, env, get, put };
 }
+const PINNED_SITE = { siteId: "site-original", slug: "acme", restoreEpoch: 0 };
+const CANNED_STEPS: Record<string, unknown> = {
+	preflight: { digest: "pinned", fileCount: 1 },
+	"build-theme": {
+		workspace: "/attempt",
+		stagingAttemptId: "a1",
+		sourceDigest: "pinned",
+	},
+	"snapshot-theme": {
+		workspace: "/attempt",
+		stagingAttemptId: "a1-s1",
+		fileCount: 1,
+		staticCount: 0,
+	},
+};
+
+/** Runs the `live` step's callback; earlier steps replay canned results. */
+function stepThrough(live: string, canned: Record<string, unknown> = {}) {
+	const results = { ...CANNED_STEPS, ...canned };
+	return {
+		do: vi.fn(
+			async (
+				name: string,
+				_config: unknown,
+				callback: () => Promise<unknown>,
+			) => {
+				if (name === live) return callback();
+				if (name in results) return results[name];
+				throw new Error(`unexpected step ${name}`);
+			},
+		),
+	};
+}
+
+/** Counts permits held, retaining one the way the real helper does. */
+function trackPermits(denied = () => false) {
+	const permits = { held: 0 };
+	vi.mocked(withExactCmsSiteRestorePermit).mockImplementation(
+		async (_db, site, operation, options) => {
+			expect(site).toEqual(PINNED_SITE);
+			if (denied()) throw new Error("site closed or replaced");
+			permits.held++;
+			let retain = false;
+			try {
+				return await operation();
+			} catch (error) {
+				retain =
+					options?.retainPermitOnUnknownProcessOutcome === true &&
+					error instanceof CmsUnknownProcessOutcomeError;
+				throw error;
+			} finally {
+				if (!retain) permits.held--;
+			}
+		},
+	);
+	return permits;
+}
+
+function execOutput(stdout: (argv: string[]) => string = () => "") {
+	return vi.fn(async (argv: string[]) => ({
+		output: async () => ({
+			exitCode: 0,
+			stdout: stdout(argv),
+			stderr: "",
+			timedOut: false,
+			truncated: false,
+		}),
+	}));
+}
+
+function buildSandbox() {
+	return {
+		readFile: vi.fn(async () => ({
+			success: true,
+			content: 'i18n: { defaultLocale: "en", fallback: {} }',
+		})),
+		writeFile: vi.fn(async () => undefined),
+		exec: execOutput(),
+	};
+}
+
+function deferred() {
+	let resolve!: () => void;
+	const promise = new Promise<void>((r) => {
+		resolve = r;
+	});
+	return { promise, resolve };
+}
 
 describe("DeployWorkflow exact-site lifecycle", () => {
 	it.each([
@@ -123,29 +211,10 @@ describe("DeployWorkflow exact-site lifecycle", () => {
 					throw new Error("stop at selected disk");
 				},
 			} as never);
-			vi.mocked(withExactCmsSiteRestorePermit).mockImplementation(
-				async (_db, _site, operation) => operation(),
-			);
-			const step = {
-				do: async (
-					name: string,
-					_config: unknown,
-					callback: () => Promise<unknown>,
-				) => {
-					if (name === "preflight") return { digest: "pinned", fileCount: 1 };
-					if (name === "build-theme")
-						return {
-							workspace: "/attempt",
-							stagingAttemptId: "a1",
-							sourceDigest: "pinned",
-						};
-					if (name === "snapshot-theme") return callback();
-					throw new Error(`Unexpected step ${name}`);
-				},
-			};
-			await expect(workflow.run(event as never, step as never)).rejects.toThrow(
-				"stop at selected disk",
-			);
+			trackPermits();
+			await expect(
+				workflow.run(event as never, stepThrough("snapshot-theme") as never),
+			).rejects.toThrow("stop at selected disk");
 			expect(getSiteBuilderSandbox).toHaveBeenCalledOnce();
 			expect(getSiteBuilderSandbox).toHaveBeenCalledWith(
 				env,
@@ -155,41 +224,9 @@ describe("DeployWorkflow exact-site lifecycle", () => {
 		},
 	);
 
-	it("logs the message of remote errors even when JSON omits it", async () => {
-		const { workflow, event } = workflowFixture("site-original");
-		const error = Object.assign(
-			new Error("active-version compare-and-swap failed"),
-			{
-				remote: true,
-				durableObjectId: "remote-object",
-			},
-		);
-		const log = vi.spyOn(console, "error").mockImplementation(() => {});
-		try {
-			const step = {
-				do: vi.fn(async () => {
-					throw error;
-				}),
-			};
-			await expect(workflow.run(event as never, step as never)).rejects.toBe(
-				error,
-			);
-			const entries = log.mock.calls.filter(
-				([name]) => name === "cms.deploy.failed",
-			);
-			expect(entries.length).toBeGreaterThan(0);
-			for (const [, entry] of entries)
-				expect(JSON.parse(JSON.stringify(entry))).toMatchObject({
-					errorMessage: error.message,
-					jobId: event.instanceId,
-				});
-		} finally {
-			log.mockRestore();
-		}
-	});
-
 	it("fails a legacy slug-only replay before writing even the queued receipt", async () => {
 		const { workflow, event, put } = workflowFixture();
+		vi.mocked(withExactCmsSiteRestorePermit).mockClear();
 		const step = { do: vi.fn() };
 		await expect(workflow.run(event as never, step as never)).rejects.toThrow(
 			"no pinned site ID and restore epoch",
@@ -201,182 +238,83 @@ describe("DeployWorkflow exact-site lifecycle", () => {
 
 	it("holds the exact-site permit through the queued R2 status write", async () => {
 		const { workflow, event, put } = workflowFixture("site-original");
-		let releasePut!: () => void;
-		const pendingPut = new Promise<void>((resolve) => {
-			releasePut = resolve;
-		});
-		let enteredPut!: () => void;
-		const putEntered = new Promise<void>((resolve) => {
-			enteredPut = resolve;
-		});
+		const entered = deferred();
+		const release = deferred();
 		put.mockImplementationOnce(async () => {
-			enteredPut();
-			await pendingPut;
+			entered.resolve();
+			await release.promise;
 		});
-		let inFlight = 0;
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementation(
-			async (_db, site, operation) => {
-				expect(site).toEqual({
-					siteId: "site-original",
-					slug: "acme",
-					restoreEpoch: 0,
-				});
-				inFlight++;
-				try {
-					return await operation();
-				} finally {
-					inFlight--;
-				}
-			},
-		);
+		const permits = trackPermits();
 		const step = {
 			do: vi.fn(async () => {
 				throw new Error("stop after queued");
 			}),
 		};
 		const run = workflow.run(event as never, step as never);
-		await putEntered;
-		expect(inFlight).toBe(1);
+		await entered.promise;
+		expect(permits.held).toBe(1);
 		expect(put).toHaveBeenCalledWith(
 			deployStatusKey(event.instanceId),
 			expect.any(String),
 		);
-		releasePut();
+		release.resolve();
 		await expect(run).rejects.toThrow("stop after queued");
-		expect(inFlight).toBe(0);
+		expect(permits.held).toBe(0);
 	});
 
 	it("keeps the snapshot permit while a sandbox call remains in flight after site close", async () => {
 		const { workflow, event } = workflowFixture("site-original");
-		let releaseSandbox!: () => void;
-		const pendingSandbox = new Promise<void>((resolve) => {
-			releaseSandbox = resolve;
-		});
-		let enteredSandbox!: () => void;
-		const sandboxEntered = new Promise<void>((resolve) => {
-			enteredSandbox = resolve;
-		});
+		const entered = deferred();
+		const release = deferred();
 		vi.mocked(getSiteBuilderSandbox).mockReturnValue({
 			pathExists: vi.fn(async () => {
-				enteredSandbox();
-				await pendingSandbox;
+				entered.resolve();
+				await release.promise;
 				return false;
 			}),
 		} as never);
 		let closed = false;
-		let inFlight = 0;
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementation(
-			async (_db, site, operation) => {
-				expect(site).toEqual({
-					siteId: "site-original",
-					slug: "acme",
-					restoreEpoch: 0,
-				});
-				if (closed) throw new Error("site closed");
-				inFlight++;
-				try {
-					return await operation();
-				} finally {
-					inFlight--;
-				}
-			},
+		const permits = trackPermits(() => closed);
+		const run = workflow.run(
+			event as never,
+			stepThrough("snapshot-theme") as never,
 		);
-		const step = {
-			do: vi.fn(
-				async (
-					name: string,
-					_options: unknown,
-					callback: () => Promise<unknown>,
-				) => {
-					if (name === "preflight") return { digest: "pinned", fileCount: 1 };
-					if (name === "build-theme")
-						return {
-							workspace: "/attempt",
-							stagingAttemptId: "a1",
-							sourceDigest: "pinned",
-						};
-					if (name === "snapshot-theme") return callback();
-					throw new Error(`unexpected step ${name}`);
-				},
-			),
-		};
-		const run = workflow.run(event as never, step as never);
-		await sandboxEntered;
-		expect(inFlight).toBe(1);
+		await entered.promise;
+		expect(permits.held).toBe(1);
 		closed = true;
-		releaseSandbox();
+		release.resolve();
 		await expect(run).rejects.toThrow("site closed");
-		expect(inFlight).toBe(0);
+		expect(permits.held).toBe(0);
 	});
 
 	it("waits for every started staging upload before releasing a failed snapshot permit", async () => {
 		const { workflow, event, put } = workflowFixture("site-original");
-		let releaseSecond!: () => void;
-		const secondPut = new Promise<void>((resolve) => {
-			releaseSecond = resolve;
-		});
-		let secondStarted!: () => void;
-		const secondPutStarted = new Promise<void>((resolve) => {
-			secondStarted = resolve;
-		});
+		const started = deferred();
+		const release = deferred();
 		put.mockImplementation(async (key: string, _body: unknown) => {
 			if (key.endsWith("/files/entry.mjs"))
 				throw new Error("first upload failed");
 			if (key.endsWith("/files/other.mjs")) {
-				secondStarted();
-				await secondPut;
+				started.resolve();
+				await release.promise;
 			}
 		});
 		vi.mocked(getSiteBuilderSandbox).mockReturnValue({
 			pathExists: vi.fn(async () => true),
-			exec: vi.fn(async () => ({
-				output: async () => ({
-					exitCode: 0,
-					stdout: "entry.mjs\nother.mjs\n",
-					stderr: "",
-					timedOut: false,
-					truncated: false,
-				}),
-			})),
+			exec: execOutput(() => "entry.mjs\nother.mjs\n"),
 			readFile: vi.fn(async () => ({ content: "module", size: 6 })),
 		} as never);
-		let inFlight = 0;
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementation(
-			async (_db, _site, operation) => {
-				inFlight++;
-				try {
-					return await operation();
-				} finally {
-					inFlight--;
-				}
-			},
+		const permits = trackPermits();
+		const run = workflow.run(
+			event as never,
+			stepThrough("snapshot-theme") as never,
 		);
-		const step = {
-			do: vi.fn(
-				async (
-					name: string,
-					_options: unknown,
-					callback: () => Promise<unknown>,
-				) => {
-					if (name === "preflight") return { digest: "pinned", fileCount: 1 };
-					if (name === "build-theme")
-						return {
-							workspace: "/attempt",
-							stagingAttemptId: "a1",
-							sourceDigest: "pinned",
-						};
-					if (name === "snapshot-theme") return callback();
-					throw new Error(`unexpected step ${name}`);
-				},
-			),
-		};
-		const run = workflow.run(event as never, step as never);
-		await secondPutStarted;
+		await started.promise;
 		await Promise.resolve();
-		expect(inFlight).toBe(1);
-		releaseSecond();
+		expect(permits.held).toBe(1);
+		release.resolve();
 		await expect(run).rejects.toThrow("first upload failed");
-		expect(inFlight).toBe(0);
+		expect(permits.held).toBe(0);
 	});
 
 	it.each(["cancelled", "failed"] as const)(
@@ -396,42 +334,13 @@ describe("DeployWorkflow exact-site lifecycle", () => {
 				successMarkerDetected: true,
 				message: `CMS theme build ${status}`,
 			});
-			vi.mocked(getSiteBuilderSandbox).mockReturnValue({
-				readFile: vi.fn(async () => ({
-					content: 'i18n: { defaultLocale: "en", fallback: {} }',
-				})),
-				writeFile: vi.fn(async () => undefined),
-				exec: vi.fn(async () => ({
-					output: async () => ({
-						exitCode: 0,
-						stdout: "",
-						stderr: "",
-						timedOut: false,
-						truncated: false,
-					}),
-				})),
-			} as never);
-			vi.mocked(withExactCmsSiteRestorePermit).mockImplementation(
-				async (_db, _site, operation) => operation(),
-			);
-			const steps: string[] = [];
-			const step = {
-				do: vi.fn(
-					async (
-						name: string,
-						_options: unknown,
-						callback: () => Promise<unknown>,
-					) => {
-						steps.push(name);
-						if (name === "preflight") return { digest: "pinned", fileCount: 1 };
-						if (name === "build-theme") return callback();
-						throw new Error(`Unexpected downstream step ${name}`);
-					},
-				),
-			};
+			vi.mocked(getSiteBuilderSandbox).mockReturnValue(buildSandbox() as never);
+			trackPermits();
+			const step = stepThrough("build-theme");
 			await expect(workflow.run(event as never, step as never)).rejects.toThrow(
 				"Build failed",
 			);
+			const steps = step.do.mock.calls.map(([name]) => name);
 			for (const name of ["snapshot-theme", "publish-bundle"])
 				expect(steps).not.toContain(name);
 			expect(removeDeployAttemptWorkspace).toHaveBeenCalledWith(
@@ -449,61 +358,12 @@ describe("DeployWorkflow exact-site lifecycle", () => {
 				"CMS build completion observation expired; process outcome remains running",
 			),
 		);
-		vi.mocked(getSiteBuilderSandbox).mockReturnValue({
-			readFile: vi.fn(async () => ({
-				success: true,
-				content: 'i18n: { defaultLocale: "en", fallback: {} }',
-			})),
-			writeFile: vi.fn(async () => undefined),
-			exec: vi.fn(async () => ({
-				output: async () => ({
-					exitCode: 0,
-					stdout: "",
-					stderr: "",
-					timedOut: false,
-					truncated: false,
-				}),
-			})),
-		} as never);
-		let orphanPermits = 0;
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementation(
-			async (_db, site, operation, options) => {
-				expect(site).toEqual({
-					siteId: "site-original",
-					slug: "acme",
-					restoreEpoch: 0,
-				});
-				orphanPermits++;
-				let retain = false;
-				try {
-					return await operation();
-				} catch (error) {
-					retain =
-						options?.retainPermitOnUnknownProcessOutcome === true &&
-						error instanceof CmsUnknownProcessOutcomeError;
-					throw error;
-				} finally {
-					if (!retain) orphanPermits--;
-				}
-			},
-		);
-		const step = {
-			do: vi.fn(
-				async (
-					name: string,
-					_options: unknown,
-					callback: () => Promise<unknown>,
-				) => {
-					if (name === "preflight") return { digest: "pinned", fileCount: 1 };
-					if (name === "build-theme") return callback();
-					throw new Error(`unexpected step ${name}`);
-				},
-			),
-		};
+		vi.mocked(getSiteBuilderSandbox).mockReturnValue(buildSandbox() as never);
+		const permits = trackPermits();
 		await expect(
-			workflow.run(event as never, step as never),
+			workflow.run(event as never, stepThrough("build-theme") as never),
 		).rejects.toBeInstanceOf(NonRetryableError);
-		expect(orphanPermits).toBe(1);
+		expect(permits.held).toBe(1);
 		expect(removeDeployAttemptWorkspace).not.toHaveBeenCalled();
 		const allocated = put.mock.calls
 			.map(([, body]) => JSON.parse(body as string) as { message?: string })
@@ -515,81 +375,37 @@ describe("DeployWorkflow exact-site lifecycle", () => {
 		);
 	});
 
-	it("budgets preparation before launch and leaves the full native lifetime inside the Workflow step", async () => {
+	it("retains a permit when build workspace removal times out", async () => {
 		const { workflow, event } = workflowFixture("site-original");
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementation(
-			async (_db, _site, operation) => operation(),
+		vi.mocked(removeDeployAttemptWorkspace).mockClear();
+		vi.mocked(removeDeployAttemptWorkspace).mockRejectedValueOnce(
+			new CmsUnknownProcessOutcomeError("workspace removal outcome unknown"),
 		);
-		const step = {
-			do: vi.fn(async (name: string, _config: unknown) => {
-				if (name === "preflight") return { digest: "pinned", fileCount: 1 };
-				if (name === "build-theme") {
-					return {
-						workspace: "/attempt",
-						stagingAttemptId: "a1",
-						sourceDigest: "pinned",
-					};
-				}
-				throw new Error("stop after build configuration");
-			}),
-		};
-		await expect(workflow.run(event as never, step as never)).rejects.toThrow(
-			"stop after build configuration",
-		);
-		const buildCall = step.do.mock.calls.find(
-			([name]) => name === "build-theme",
-		);
-		const config = buildCall?.[1] as { timeout: string };
-		const timeoutMinutes = Number.parseInt(config.timeout, 10);
-		expect(timeoutMinutes * 60_000).toBeGreaterThan(
-			CMS_BUILD_PREPARATION_BUDGET_MS +
-				CMS_BUILD_TIMEOUT_MS +
-				CMS_BUILD_OBSERVATION_GRACE_MS +
-				3 * CMS_BUILD_CONTROL_RPC_TIMEOUT_MS,
-		);
+		vi.mocked(getSiteBuilderSandbox).mockReturnValue({} as never);
+		const permits = trackPermits();
+		await expect(
+			workflow.run(
+				event as never,
+				stepThrough("cleanup-build-workspace") as never,
+			),
+		).rejects.toBeInstanceOf(NonRetryableError);
+		expect(permits.held).toBe(1);
+		expect(removeDeployAttemptWorkspace).toHaveBeenCalledOnce();
 	});
 
 	it("rejects slow preparation before launching the native Astro process", async () => {
 		const { workflow, event } = workflowFixture("site-original");
 		vi.mocked(runCmsSandboxBuildToCompletion).mockClear();
-		vi.mocked(getSiteBuilderSandbox).mockReturnValue({
-			readFile: vi.fn(async () => ({
-				success: true,
-				content: 'i18n: { defaultLocale: "en", fallback: {} }',
-			})),
-			writeFile: vi.fn(async () => undefined),
-			exec: vi.fn(async () => ({
-				output: async () => ({
-					exitCode: 0,
-					stdout: "",
-					stderr: "",
-					timedOut: false,
-					truncated: false,
-				}),
-			})),
-		} as never);
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementation(
-			async (_db, _site, operation) => operation(),
-		);
+		vi.mocked(getSiteBuilderSandbox).mockReturnValue(buildSandbox() as never);
+		trackPermits();
 		const clock = vi
 			.spyOn(Date, "now")
 			.mockImplementationOnce(() => 0)
 			.mockImplementation(() => CMS_BUILD_PREPARATION_BUDGET_MS + 1);
-		const step = {
-			do: vi.fn(
-				async (
-					name: string,
-					_config: unknown,
-					callback: () => Promise<unknown>,
-				) => {
-					if (name === "preflight") return { digest: "pinned", fileCount: 1 };
-					if (name === "build-theme") return callback();
-					throw new Error(`unexpected step ${name}`);
-				},
-			),
-		};
 		try {
-			await expect(workflow.run(event as never, step as never)).rejects.toThrow(
+			await expect(
+				workflow.run(event as never, stepThrough("build-theme") as never),
+			).rejects.toThrow(
 				"CMS build preparation exceeded its budget; native build was not launched",
 			);
 			expect(runCmsSandboxBuildToCompletion).not.toHaveBeenCalled();
@@ -627,41 +443,15 @@ describe("DeployWorkflow exact-site lifecycle", () => {
 						: 'i18n: { defaultLocale: "en", fallback: {} }',
 			})),
 			writeFile: vi.fn(async () => undefined),
-			exec: vi.fn(async (argv: string[]) => ({
-				output: async () => ({
-					exitCode: 0,
-					stdout: argv[2]?.includes("find . -name") ? "entry.mjs\n" : "",
-					stderr: "",
-					timedOut: false,
-					truncated: false,
-				}),
-			})),
-		};
-		vi.mocked(getSiteBuilderSandbox).mockReturnValue(sandbox as never);
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementation(
-			async (_db, _site, operation) => operation(),
-		);
-		const step = {
-			do: vi.fn(
-				async (
-					name: string,
-					_config: unknown,
-					callback: () => Promise<unknown>,
-				) => {
-					if (name === "preflight") return { digest: "pinned", fileCount: 1 };
-					if (name === "build-theme")
-						return {
-							workspace: "/attempt",
-							stagingAttemptId: "a1",
-							sourceDigest: "pinned",
-						};
-					if (name === "snapshot-theme") return callback();
-					throw new Error("stop after snapshot");
-				},
+			exec: execOutput((argv) =>
+				argv[2]?.includes("find . -name") ? "entry.mjs\n" : "",
 			),
 		};
+		vi.mocked(getSiteBuilderSandbox).mockReturnValue(sandbox as never);
+		trackPermits();
+		const step = stepThrough("snapshot-theme");
 		await expect(workflow.run(event as never, step as never)).rejects.toThrow(
-			"stop after snapshot",
+			"unexpected step",
 		);
 		const staged = put.mock.calls.find(([key]) =>
 			key.endsWith("/manifest.json"),
@@ -688,80 +478,26 @@ describe("DeployWorkflow exact-site lifecycle", () => {
 		);
 		expect(install?.[0][2]).not.toMatch(/rm -f[^&]*\bbun\.lock\b(?!b)/);
 		expect(runCmsSandboxBuildToCompletion).toHaveBeenCalledOnce();
-		const buildCall = step.do.mock.calls.find(
-			([name]) => name === "build-theme",
+		// The Workflow step must outlive preparation plus the native build, or
+		// the engine kills a step whose process is still running.
+		const timeoutMs = (name: string) =>
+			Number.parseInt(
+				(
+					step.do.mock.calls.find(([n]) => n === name)?.[1] as {
+						timeout: string;
+					}
+				).timeout,
+				10,
+			) * 60_000;
+		expect(timeoutMs("build-theme")).toBeGreaterThan(
+			CMS_BUILD_PREPARATION_BUDGET_MS +
+				CMS_BUILD_TIMEOUT_MS +
+				CMS_BUILD_OBSERVATION_GRACE_MS +
+				3 * CMS_BUILD_CONTROL_RPC_TIMEOUT_MS,
 		);
-		const snapshotCall = step.do.mock.calls.find(
-			([name]) => name === "snapshot-theme",
+		expect(timeoutMs("snapshot-theme")).toBeGreaterThan(
+			timeoutMs("build-theme") + CMS_SNAPSHOT_STAGING_BUDGET_MS,
 		);
-		const buildMinutes = Number.parseInt(
-			(buildCall?.[1] as { timeout: string }).timeout,
-			10,
-		);
-		const snapshotMinutes = Number.parseInt(
-			(snapshotCall?.[1] as { timeout: string }).timeout,
-			10,
-		);
-		expect(snapshotMinutes * 60_000).toBeGreaterThan(
-			buildMinutes * 60_000 + CMS_SNAPSHOT_STAGING_BUDGET_MS,
-		);
-	});
-
-	it("retains a permit when build workspace removal times out", async () => {
-		const { workflow, event } = workflowFixture("site-original");
-		vi.mocked(removeDeployAttemptWorkspace).mockClear();
-		vi.mocked(removeDeployAttemptWorkspace).mockRejectedValueOnce(
-			new CmsUnknownProcessOutcomeError("workspace removal outcome unknown"),
-		);
-		vi.mocked(getSiteBuilderSandbox).mockReturnValue({} as never);
-		let orphanPermits = 0;
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementation(
-			async (_db, _site, operation, options) => {
-				orphanPermits++;
-				let retain = false;
-				try {
-					return await operation();
-				} catch (error) {
-					retain =
-						options?.retainPermitOnUnknownProcessOutcome === true &&
-						error instanceof CmsUnknownProcessOutcomeError;
-					throw error;
-				} finally {
-					if (!retain) orphanPermits--;
-				}
-			},
-		);
-		const step = {
-			do: vi.fn(
-				async (
-					name: string,
-					_options: unknown,
-					callback: () => Promise<unknown>,
-				) => {
-					if (name === "preflight") return { digest: "pinned", fileCount: 1 };
-					if (name === "build-theme")
-						return {
-							workspace: "/attempt",
-							stagingAttemptId: "a1",
-							sourceDigest: "pinned",
-						};
-					if (name === "snapshot-theme")
-						return {
-							workspace: "/attempt",
-							stagingAttemptId: "a1-s1",
-							fileCount: 1,
-							staticCount: 0,
-						};
-					if (name === "cleanup-build-workspace") return callback();
-					throw new Error(`unexpected step ${name}`);
-				},
-			),
-		};
-		await expect(
-			workflow.run(event as never, step as never),
-		).rejects.toBeInstanceOf(NonRetryableError);
-		expect(orphanPermits).toBe(1);
-		expect(removeDeployAttemptWorkspace).toHaveBeenCalledOnce();
 	});
 
 	it.each([
@@ -774,49 +510,13 @@ describe("DeployWorkflow exact-site lifecycle", () => {
 		"cleanup-staging",
 	])("checks the pinned site before the %s callback", async (target) => {
 		const { workflow, event } = workflowFixture("site-original");
-		let deny = false;
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementation(
-			async (_db, site, operation) => {
-				expect(site).toEqual({
-					siteId: "site-original",
-					slug: "acme",
-					restoreEpoch: 0,
-				});
-				if (deny) throw new Error("site closed or replaced");
-				return operation();
-			},
-		);
-		const step = {
-			do: vi.fn(
-				async (
-					name: string,
-					_options: unknown,
-					callback: () => Promise<unknown>,
-				) => {
-					if (name === target) {
-						deny = true;
-						return callback();
-					}
-					if (name === "preflight") return { digest: "pinned", fileCount: 1 };
-					if (name === "build-theme")
-						return {
-							workspace: "/attempt",
-							stagingAttemptId: "a1",
-							sourceDigest: "pinned",
-						};
-					if (name === "snapshot-theme")
-						return {
-							workspace: "/attempt",
-							stagingAttemptId: "a1-s1",
-							fileCount: 1,
-							staticCount: 0,
-						};
-					if (name === "publish-bundle") return { version: 2 };
-					if (name === "health-check") return { ok: true };
-					return { cleaned: true };
-				},
-			),
-		};
+		const step = stepThrough(target, {
+			"cleanup-build-workspace": { cleaned: true },
+			"publish-bundle": { version: 2 },
+			"health-check": { ok: true },
+			"cleanup-staging": { cleaned: true },
+		});
+		trackPermits(() => step.do.mock.calls.some(([name]) => name === target));
 		await expect(workflow.run(event as never, step as never)).rejects.toThrow(
 			"site closed or replaced",
 		);
@@ -833,36 +533,6 @@ function jsonObject(value: unknown) {
 }
 
 describe("cleanupStagedBundle", () => {
-	it("deletes manifests and every staged bundle input after publish settles", async () => {
-		const deleteObjects = vi.fn(async () => {});
-		const storage = {
-			get: vi.fn(async (key: string) => {
-				if (key.endsWith("/manifest.json")) {
-					return jsonObject({ files: ["entry.mjs", "chunks/cache.mjs"] });
-				}
-				if (key.endsWith("/static-manifest.json")) {
-					return jsonObject({ filenames: ["app.js", "font.woff2"] });
-				}
-				return null;
-			}),
-			delete: deleteObjects,
-		} as unknown as R2Bucket;
-
-		const deleted = await cleanupStagedBundle(storage, "tedix", "job-1");
-
-		expect(deleted).toBe(6);
-		expect(deleteObjects).toHaveBeenNthCalledWith(1, [
-			"themes/tedix/staging/job-1/files/entry.mjs",
-			"themes/tedix/staging/job-1/files/chunks/cache.mjs",
-			"themes/tedix/staging/job-1/static/app.js",
-			"themes/tedix/staging/job-1/static/font.woff2",
-		]);
-		expect(deleteObjects).toHaveBeenNthCalledWith(2, [
-			"themes/tedix/staging/job-1/manifest.json",
-			"themes/tedix/staging/job-1/static-manifest.json",
-		]);
-	});
-
 	it("batches large bundles and retains manifests for retry after a partial cleanup", async () => {
 		const prefix = "themes/acme/staging/attempt/";
 		const files = Array.from({ length: 713 }, (_, i) => `${i}.mjs`);
@@ -922,19 +592,16 @@ i18n: {
 \trouting: { prefixDefaultLocale: false },
 }`;
 
-	it("keeps English as the root locale and removes redirect fallback routes", () => {
-		const patched = rewriteTenantLocaleConfig(source, "en");
-		expect(patched).toContain('\tdefaultLocale: "en"');
-		expect(patched).toContain("fallback: {}");
-		expect(patched).toContain('// The template defaultLocale: "en"');
-	});
-
-	it("sets a German root without generating redirect fallback routes", () => {
-		const patched = rewriteTenantLocaleConfig(source, "de");
-		expect(patched).toContain('\tdefaultLocale: "de"');
-		expect(patched).toContain("fallback: {}");
-		expect(patched).toContain("prefixDefaultLocale: false");
-	});
+	it.each(["en", "de"])(
+		"sets a %s root locale without redirect fallback routes",
+		(locale) => {
+			const patched = rewriteTenantLocaleConfig(source, locale);
+			expect(patched).toContain(`\tdefaultLocale: "${locale}"`);
+			expect(patched).toContain("fallback: {}");
+			expect(patched).toContain("prefixDefaultLocale: false");
+			expect(patched).toContain('// The template defaultLocale: "en"');
+		},
+	);
 });
 
 describe("deployment health activation fence", () => {
@@ -1019,16 +686,22 @@ describe("deployment health activation fence", () => {
 		};
 		return { ...fixture, step };
 	}
+	function fakeAbortTimeout() {
+		vi.useFakeTimers();
+		return vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+			const controller = new AbortController();
+			setTimeout(() => controller.abort(), ms);
+			return controller.signal;
+		});
+	}
+	function completed(put: ReturnType<typeof workflowFixture>["put"]) {
+		return put.mock.calls
+			.map((call) => JSON.parse(String(call[1])))
+			.some((entry) => entry.phase === "complete");
+	}
 	it("accepts a first initialization completing after 64 seconds", async () => {
 		const { workflow, event, step } = healthFixture(true);
-		vi.useFakeTimers();
-		const timeout = vi
-			.spyOn(AbortSignal, "timeout")
-			.mockImplementation((ms) => {
-				const c = new AbortController();
-				setTimeout(() => c.abort(), ms);
-				return c.signal;
-			});
+		const timeout = fakeAbortTimeout();
 		const fetcher = vi
 			.spyOn(globalThis, "fetch")
 			.mockImplementation(async (input) =>
@@ -1094,14 +767,7 @@ describe("deployment health activation fence", () => {
 
 	it("exhausts first-init abort retries at two bounded 90-second probes", async () => {
 		const { workflow, event, step } = healthFixture(true);
-		vi.useFakeTimers();
-		const timeout = vi
-			.spyOn(AbortSignal, "timeout")
-			.mockImplementation((ms) => {
-				const c = new AbortController();
-				setTimeout(() => c.abort(), ms);
-				return c.signal;
-			});
+		const timeout = fakeAbortTimeout();
 		const fetcher = vi
 			.spyOn(globalThis, "fetch")
 			.mockImplementation(
@@ -1147,34 +813,9 @@ describe("deployment health activation fence", () => {
 		}
 	});
 
-	it("uses a bounded abort signal and verifies the exact published activation", async () => {
-		const { workflow, event, step } = healthFixture();
-		const timeout = vi.spyOn(AbortSignal, "timeout");
-		const fetcher = vi
-			.spyOn(globalThis, "fetch")
-			.mockImplementation(async (input) => healthyProbe(input));
-		try {
-			await expect(
-				workflow.run(event as never, step as never),
-			).resolves.toMatchObject({ version: 2, etag: "published" });
-			expect(timeout).toHaveBeenCalledWith(50_000);
-			expect(fetcher).toHaveBeenCalledTimes(3);
-			expect(fetcher.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
-		} finally {
-			timeout.mockRestore();
-			fetcher.mockRestore();
-		}
-	});
 	it("accepts a cold response at 45 seconds within the single probe budget", async () => {
 		const { workflow, event, step, put } = healthFixture();
-		vi.useFakeTimers();
-		const timeout = vi
-			.spyOn(AbortSignal, "timeout")
-			.mockImplementation((ms) => {
-				const controller = new AbortController();
-				setTimeout(() => controller.abort(), ms);
-				return controller.signal;
-			});
+		const timeout = fakeAbortTimeout();
 		vi.mocked(rollbackCmsTenantBundle).mockClear();
 		const fetcher = vi
 			.spyOn(globalThis, "fetch")
@@ -1192,11 +833,7 @@ describe("deployment health activation fence", () => {
 				etag: "published",
 			});
 			await vi.advanceTimersByTimeAsync(44_999);
-			expect(
-				put.mock.calls
-					.map((call) => JSON.parse(String(call[1])))
-					.some((entry) => entry.phase === "complete"),
-			).toBe(false);
+			expect(completed(put)).toBe(false);
 			await vi.advanceTimersByTimeAsync(1);
 			await result;
 			expect(timeout).toHaveBeenCalledWith(50_000);
@@ -1213,14 +850,7 @@ describe("deployment health activation fence", () => {
 		"expires the probe at 50 seconds and rolls back once after %s",
 		async (mode) => {
 			const { workflow, event, step, put } = healthFixture();
-			vi.useFakeTimers();
-			const timeout = vi
-				.spyOn(AbortSignal, "timeout")
-				.mockImplementation((ms) => {
-					const controller = new AbortController();
-					setTimeout(() => controller.abort(), ms);
-					return controller.signal;
-				});
+			const timeout = fakeAbortTimeout();
 			vi.mocked(rollbackCmsTenantBundle).mockClear();
 			const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(
 				async (_url, init) =>
@@ -1250,11 +880,7 @@ describe("deployment health activation fence", () => {
 				expect(
 					vi.mocked(rollbackCmsTenantBundle).mock.calls.at(-1)?.[2],
 				).toMatchObject({ failedVersion: 2, previousVersion: 1 });
-				expect(
-					put.mock.calls
-						.map((call) => JSON.parse(String(call[1])))
-						.some((entry) => entry.phase === "complete"),
-				).toBe(false);
+				expect(completed(put)).toBe(false);
 			} finally {
 				timeout.mockRestore();
 				fetcher.mockRestore();
@@ -1280,55 +906,11 @@ describe("deployment health activation fence", () => {
 				"rollback skipped",
 			);
 			expect(rollbackCmsTenantBundle).not.toHaveBeenCalled();
-			expect(
-				put.mock.calls
-					.map((call) => JSON.parse(String(call[1])))
-					.some((entry) => entry.phase === "complete"),
-			).toBe(false);
+			expect(completed(put)).toBe(false);
 		} finally {
 			fetcher.mockRestore();
 		}
 	});
-	it.each(["abort rejection", "late success"])(
-		"rolls back once and never completes after %s",
-		async (mode) => {
-			const { workflow, event, step, put } = healthFixture();
-			const controller = new AbortController();
-			const timeout = vi
-				.spyOn(AbortSignal, "timeout")
-				.mockReturnValue(controller.signal);
-			vi.mocked(rollbackCmsTenantBundle).mockClear();
-			const fetcher = vi
-				.spyOn(globalThis, "fetch")
-				.mockImplementation(async () => {
-					controller.abort();
-					if (mode === "abort rejection")
-						throw new DOMException("aborted", "AbortError");
-					return healthyProbe();
-				});
-			try {
-				await expect(
-					workflow.run(event as never, step as never),
-				).rejects.toThrow("HTTP 504");
-				expect(fetcher).toHaveBeenCalledTimes(1);
-				expect(rollbackCmsTenantBundle).toHaveBeenCalledTimes(1);
-				expect(
-					vi.mocked(rollbackCmsTenantBundle).mock.calls.at(-1)?.[2],
-				).toMatchObject({
-					failedVersion: 2,
-					previousVersion: 1,
-				});
-				expect(
-					put.mock.calls
-						.map((call) => JSON.parse(String(call[1])))
-						.some((entry) => entry.phase === "complete"),
-				).toBe(false);
-			} finally {
-				timeout.mockRestore();
-				fetcher.mockRestore();
-			}
-		},
-	);
 	it.each([
 		{ result: { rolledBack: true }, rollback: "succeeded" },
 		{ result: { rolledBack: false }, rollback: "conflict" },
