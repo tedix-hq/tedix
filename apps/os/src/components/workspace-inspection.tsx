@@ -1,4 +1,3 @@
-import { KumoTabs } from "@/components/kumo/tabs";
 import { Eye } from "@phosphor-icons/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -11,20 +10,18 @@ import {
 	LoadError,
 } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { DataTable, RowActionsMenu } from "@/components/kumo/data-table";
+import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
-import { Surface } from "@/components/kumo/surface";
+import { Collection, PageBack } from "@/components/kumo/page";
 import {
-	Collection,
-	Page,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageSection,
-	PageTitle,
-	SectionHeader,
-	SectionTitle,
-} from "@/components/kumo/page";
+	DetailLayout,
+	ListLayout,
+	PageShell,
+} from "@/components/kumo/page-shell";
+import { Surface } from "@/components/kumo/surface";
+import { KumoTabs } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { ListSkeleton } from "@/components/list-skeleton";
@@ -77,70 +74,79 @@ export function AdminWorkspacesPage() {
 				params: { workspaceId: started.workspaceId },
 			}),
 	});
+	const items = workspaces.data?.items ?? [];
+	type Workspace = (typeof items)[number];
+	const workspaceName = (workspace: Workspace) =>
+		sanitizeUntrustedText(workspace.name);
+	const workspaceAccess = (workspace: Workspace) =>
+		workspace.visibility === "private"
+			? `Private${workspace.ownerName ? ` · ${sanitizeUntrustedText(workspace.ownerName)}` : ""}`
+			: "Open to the organization";
+	const actionsLabel = (workspace: Workspace) =>
+		`Actions for ${workspaceName(workspace)}`;
+	const inspectAction = (workspace: Workspace) => (
+		<DropdownMenuItem
+			icon={<Eye />}
+			onClick={() => {
+				setReason("");
+				start.reset();
+				setChosen({ id: workspace.id, name: workspace.name });
+			}}
+		>
+			Inspect
+		</DropdownMenuItem>
+	);
 	return (
-		<Page width="xl">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>Inspect workspaces</PageTitle>
-					<PageDescription>
-						Open any workspace of your organization read-only, including private
-						ones. You can see its files, apps, chats and activity, but not
-						change anything. Each visit is recorded in the activity log and
-						shown to the workspace's members.
-					</PageDescription>
-				</PageHeading>
-			</PageHeader>
-			<PageSection>
-				<SectionHeader>
-					<SectionTitle>Workspaces</SectionTitle>
-				</SectionHeader>
-				{workspaces.isPending ? (
-					<ListSkeleton />
-				) : workspaces.isError ? (
+		<PageShell
+			title="Inspect workspaces"
+			description="Open any workspace in your organization read-only, including private ones. Each visit is recorded in the activity log and shown to the workspace’s members."
+		>
+			<ListLayout>
+				{workspaces.isError ? (
 					<LoadError
 						title="Workspaces could not be loaded"
 						error={workspaces.error}
 						onRetry={() => void workspaces.refetch()}
 						retrying={workspaces.isFetching}
 					/>
-				) : workspaces.data.items.length === 0 ? (
-					<Text role="label" tone="secondary">
-						This organization has no workspaces yet.
-					</Text>
 				) : (
-					<Collection aria-label="Workspaces">
-						{workspaces.data.items.map((workspace) => (
-							<li
-								key={workspace.id}
-								className="flex min-w-0 items-center gap-3 px-4 py-3"
-							>
-								<div className="min-w-0 flex-1">
-									<Text weight="medium" className="truncate">
-										{sanitizeUntrustedText(workspace.name)}
-									</Text>
+					<DataTable
+						data={items}
+						rowKey="id"
+						scrollLabel="Workspaces"
+						isLoading={workspaces.isPending}
+						emptyTitle="No workspaces yet"
+						emptyMessage="Create a workspace from Workspaces, then come back to inspect it."
+						columns={[
+							{
+								header: "Workspace",
+								accessor: workspaceName,
+								cellClassName: "font-medium wrap-anywhere",
+							},
+							{
+								header: "Access",
+								accessor: workspaceAccess,
+								cellClassName: "text-kumo-subtle wrap-anywhere",
+							},
+						]}
+						rowActions={inspectAction}
+						rowActionsLabel={actionsLabel}
+						collectionItem={(workspace) => (
+							<li className="flex min-w-0 items-center gap-3 px-4 py-3">
+								<div className="min-w-0 flex-1 wrap-anywhere">
+									<Text weight="medium">{workspaceName(workspace)}</Text>
 									<Text role="label" tone="secondary">
-										{workspace.visibility === "private"
-											? `Private${workspace.ownerName ? ` · ${sanitizeUntrustedText(workspace.ownerName)}` : ""}`
-											: "Open to the organization"}
+										{workspaceAccess(workspace)}
 									</Text>
 								</div>
-								<Button
-									variant="outline"
-									size="sm"
-									icon={<Eye />}
-									onClick={() => {
-										setReason("");
-										start.reset();
-										setChosen({ id: workspace.id, name: workspace.name });
-									}}
-								>
-									Inspect
-								</Button>
+								<RowActionsMenu label={actionsLabel(workspace)}>
+									{inspectAction(workspace)}
+								</RowActionsMenu>
 							</li>
-						))}
-					</Collection>
+						)}
+					/>
 				)}
-			</PageSection>
+			</ListLayout>
 			<ConfirmDialog
 				open={chosen !== null}
 				onOpenChange={(open) => {
@@ -166,7 +172,7 @@ export function AdminWorkspacesPage() {
 					/>
 				</Label>
 			</ConfirmDialog>
-		</Page>
+		</PageShell>
 	);
 }
 
@@ -187,39 +193,44 @@ export function WorkspaceInspectionPage({
 		}),
 	);
 	return (
-		<Page width="xl">
-			<Alert variant="info" data-workspace-inspection-banner>
-				<AlertTitle>Inspecting read-only. Your visit is recorded.</AlertTitle>
-				<AlertDescription>
-					You cannot change anything or send messages here. The inspection ends
-					one hour after you started it.{" "}
-					<Link href="/admin/workspaces">Back to workspaces</Link>
-				</AlertDescription>
-			</Alert>
-			{workspace.isPending ? (
-				<LoadingArea label="Opening workspace" />
-			) : workspace.isError ? (
-				<Alert variant="destructive">
-					<AlertTitle>This workspace cannot be inspected now</AlertTitle>
-					<AlertDescription>
-						Your inspection may have ended, or the workspace was removed. Start
-						it again from{" "}
-						<Link href="/admin/workspaces">Inspect workspaces</Link>.
-					</AlertDescription>
-				</Alert>
-			) : (
+		<DetailLayout
+			back={
 				<>
-					<PageHeader>
-						<PageHeading>
-							<PageTitle>
-								{sanitizeUntrustedText(workspace.data.workspace.name)}
-							</PageTitle>
-						</PageHeading>
-					</PageHeader>
+					<PageBack render={<Link href="/admin/workspaces" />}>
+						Back to workspaces
+					</PageBack>
+					<Alert variant="info" data-workspace-inspection-banner>
+						<AlertTitle>
+							Inspecting read-only. Your visit is recorded.
+						</AlertTitle>
+						<AlertDescription>
+							You cannot change anything or send messages here. The inspection
+							ends one hour after you started it.
+						</AlertDescription>
+					</Alert>
+				</>
+			}
+			title={
+				workspace.data && sanitizeUntrustedText(workspace.data.workspace.name)
+			}
+			isPending={workspace.isPending}
+			error={
+				workspace.isError ? (
+					<LoadError
+						title="This workspace cannot be inspected now"
+						help="If your inspection ended, go back to Workspaces and start it again."
+						error={workspace.error}
+						onRetry={() => void workspace.refetch()}
+						retrying={workspace.isFetching}
+					/>
+				) : null
+			}
+			tabs={
+				workspace.isSuccess ? (
 					<KumoTabs
 						aria-label="Show"
 						value={tab}
-						onValueChange={(value) => setTab(value as typeof tab)}
+						onValueChange={(value) => setTab(value as InspectionTab)}
 						tabs={[
 							{ value: "files", label: "Files" },
 							{ value: "apps", label: "Apps" },
@@ -227,18 +238,20 @@ export function WorkspaceInspectionPage({
 							{ value: "activity", label: "Activity" },
 						]}
 					/>
-					{tab === "files" ? (
-						<InspectedFiles workspaceId={workspaceId} />
-					) : tab === "apps" ? (
-						<InspectedApps workspaceId={workspaceId} />
-					) : tab === "chat" ? (
-						<InspectedChat workspaceId={workspaceId} />
-					) : (
-						<InspectedActivity workspaceId={workspaceId} />
-					)}
-				</>
-			)}
-		</Page>
+				) : null
+			}
+		>
+			{workspace.isSuccess &&
+				(tab === "files" ? (
+					<InspectedFiles workspaceId={workspaceId} />
+				) : tab === "apps" ? (
+					<InspectedApps workspaceId={workspaceId} />
+				) : tab === "chat" ? (
+					<InspectedChat workspaceId={workspaceId} />
+				) : (
+					<InspectedActivity workspaceId={workspaceId} />
+				))}
+		</DetailLayout>
 	);
 }
 
