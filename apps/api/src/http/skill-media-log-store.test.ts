@@ -23,7 +23,10 @@ import { signMediaUrl } from "../lib/skill-media-url";
 import { registerSkillMediaRoutes } from "./skill-media-routes";
 
 const { validateToken } = vi.hoisted(() => ({ validateToken: vi.fn() }));
-vi.mock("@tedix/auth/jwt", () => ({ validateToken }));
+vi.mock("@tedix/auth/jwt", async (original) => ({
+	...(await original<typeof import("@tedix/auth/jwt")>()),
+	validateToken,
+}));
 
 const mediaJson = JSON.stringify({
 	value: { imageBase64: "SGVsbG8=", mimeType: "image/png" },

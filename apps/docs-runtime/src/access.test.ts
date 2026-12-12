@@ -5,7 +5,10 @@ import { authorizeDocsSiteRequest, handleDocsSessionBroker } from "./access";
 import { contentFreeDocsException, docsLogger } from "./log";
 import type { RuntimeDocsSite } from "./serving";
 
-vi.mock("@tedix/auth/jwt", () => ({ validateToken: vi.fn() }));
+vi.mock("@tedix/auth/jwt", async (original) => ({
+	...(await original<typeof import("@tedix/auth/jwt")>()),
+	validateToken: vi.fn(),
+}));
 
 const validate = vi.mocked(validateToken);
 const env = {
@@ -69,6 +72,7 @@ describe("organization Docs access", () => {
 
 	it("accepts a valid session only for the site's organization", async () => {
 		validate.mockResolvedValue({
+			sub: "user",
 			dct: "org_tedix",
 			iat: 1,
 			exp: 2,
@@ -88,6 +92,7 @@ describe("organization Docs access", () => {
 
 	it("rejects a bearer token scoped to another organization", async () => {
 		validate.mockResolvedValue({
+			sub: "user",
 			dct: "org_other",
 			iat: 1,
 			exp: 2,

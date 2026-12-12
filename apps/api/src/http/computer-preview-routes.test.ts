@@ -3,7 +3,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { registerComputerPreviewRoutes } from "./computer-preview-routes";
 import { registerCorsAndLimits } from "./cors-and-limits";
 
-vi.mock("@tedix/auth/jwt", () => ({
+vi.mock("@tedix/auth/jwt", async (original) => ({
+	...(await original<typeof import("@tedix/auth/jwt")>()),
 	validateToken: vi.fn(async (token: string) =>
 		token === "signed-in"
 			? { sub: "owner", exp: Date.now() / 1000 + 300 }

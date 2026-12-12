@@ -21,10 +21,10 @@ import { resolveOwnerHostSession } from "@tedix/db/queries/external-agent-identi
 import {
 	decodeTokenUnsafe,
 	isM2MToken,
-	isOAuthClientToken,
 	isUserToken,
 	validateToken,
 } from "@tedix/auth/jwt";
+import { validateUserSession } from "@tedix/auth/user-session";
 import { resolveLocalDemoUser } from "@tedix/auth/local-demo";
 import { demoSendingBlock } from "@tedix/api-contract/utils/demo-sending-gate";
 import {
@@ -1917,28 +1917,10 @@ async function authenticateUserJwt(
 	});
 	const payload =
 		localDemoUser ??
-		(await validateToken(token, {
-			projectId: context.env.DESCOPE_PROJECT_ID,
-			baseUrl: context.env.DESCOPE_BASE_URL,
-			auditClaims: {
-				surface: "api:rpc.user",
-				expected: [context.env.DESCOPE_PROJECT_ID],
-			},
-		}));
+		(await validateUserSession(token, context.env, "api:rpc.user"));
 	(context.serverTiming ??= []).push(
 		`auth-jwt;dur=${(performance.now() - jwtStartedAt).toFixed(1)}`,
 	);
-
-	// Verify this is a user token (not M2M)
-	if (!isUserToken(payload)) {
-		throw new Error("Token is not a user token");
-	}
-	// "Human app -> API" accepts only a Descope session JWT. An MCP OAuth token
-	// (Claude, ChatGPT, the CLI's Connect login) carries a narrow consented scope
-	// set; accepting it here would grant the user's full role instead.
-	if (isOAuthClientToken(decodeTokenUnsafe(token) ?? payload)) {
-		throw new Error("OAuth client tokens are not accepted as a user session");
-	}
 
 	context.user = payload;
 	context.authType = "user";

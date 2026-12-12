@@ -189,8 +189,8 @@ export const WORKER_APPS: WorkerAppConfig[] = [
 				"The OpenAPI transport uses the same authenticated context and contract-first two-plane procedure middleware as RPC.",
 			"\\bhandleKernel(?:Acp|WsToken|VoiceCall|VoiceTranscription)\\s*\\(":
 				"Kernel HTTP and WebSocket handlers validate scoped tokens or Descope sessions and organization membership before dispatch.",
-			"\\bvalidateToken\\s*\\(":
-				"Custom media, event-stream, and export routes validate a Descope token before resolving organization-owned data.",
+			"\\bconst\\s+(\\w+)\\s*=\\s*await\\s+readMediaSession\\s*\\([^;]+\\);\\s*if\\s*\\(!\\1\\)\\s*return\\b":
+				"Media and export routes require a verified user session and return early when the session is missing or invalid.",
 			"\\bverifyMediaToken\\s*\\(":
 				"Signed skill-media routes verify a bounded HMAC capability before reading the artifact.",
 			"\\bverifyPortableSnapshotTicket\\s*\\(":

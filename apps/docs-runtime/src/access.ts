@@ -1,4 +1,4 @@
-import { validateToken } from "@tedix/auth/jwt";
+import { validateUserSession } from "@tedix/auth/user-session";
 import {
 	mountSessionBroker,
 	PRODUCT_SESSION_BROKER_POLICIES,
@@ -134,14 +134,7 @@ export async function authorizeDocsSiteRequest(
 	if (!token) return loginRedirect(request);
 
 	try {
-		const payload = await validateToken(token, {
-			projectId: env.DESCOPE_PROJECT_ID,
-			baseUrl: env.DESCOPE_BASE_URL,
-			auditClaims: {
-				surface: "docs-runtime:site",
-				expected: [env.DESCOPE_PROJECT_ID],
-			},
-		});
+		const payload = await validateUserSession(token, env, "docs-runtime:site");
 		if (getTenantId(payload) === site.descopeTenantId) return null;
 	} catch (error) {
 		docsLogger.error("Private docs session validation failed", {

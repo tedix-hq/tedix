@@ -1,7 +1,11 @@
 import type { Hono } from "hono";
 import { registerCatalogAssets } from "./catalog-assets";
 import { resolveUntrustedContentOrigin } from "../lib/untrusted-origin";
-import { resolveMediaRouteOrgId, untrustedContentRedirect } from "./shared";
+import {
+	readMediaSession,
+	resolveMediaRouteOrgId,
+	untrustedContentRedirect,
+} from "./shared";
 
 export function registerArtifactRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 	registerCatalogAssets(app);
@@ -210,23 +214,8 @@ export function registerArtifactRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 		const tediId = c.req.param("tediId");
 		const artifactId = c.req.param("artifactId");
 
-		const { extractRequestToken } = await import("../lib/request-token");
-		const { validateToken } = await import("@tedix/auth/jwt");
-		const token = extractRequestToken((name) => c.req.header(name));
-		if (!token) return c.text("Unauthorized", 401);
-		let payload: Awaited<ReturnType<typeof validateToken>>;
-		try {
-			payload = await validateToken(token, {
-				projectId: c.env.DESCOPE_PROJECT_ID,
-				baseUrl: c.env.DESCOPE_BASE_URL,
-				auditClaims: {
-					surface: "api:artifacts",
-					expected: [c.env.DESCOPE_PROJECT_ID],
-				},
-			});
-		} catch {
-			return c.text("Unauthorized", 401);
-		}
+		const payload = await readMediaSession(c.req.raw, c.env, "api:artifacts");
+		if (!payload) return c.text("Unauthorized", 401);
 
 		const { coreDb } = await import("@tedix/db/core-store/scope");
 		const db = coreDb(c.env);

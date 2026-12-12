@@ -27,7 +27,7 @@ describe("Hono route model", () => {
 			file("apps/api/src/worker-app.ts", ["const app = new Hono();"]),
 			file("apps/api/src/http/guarded.ts", [
 				"export function registerGuarded(app: Hono) {",
-				'app.get("/guarded", async (c) => { await validateToken(token); return c.json({}); });',
+				'app.get("/guarded", async (c) => { const user = await readMediaSession(c.req.raw, c.env, "api:artifacts"); if (!user) return c.text("Unauthorized", 401); return c.json({}); });',
 				"}",
 			]),
 			file("apps/api/src/http/unguarded.ts", [

@@ -79,16 +79,13 @@ async function authorizeBrowser(c: PreviewContext, orgId: string) {
 	}
 	const token = extractTokenFromCookie(c.req.header("Cookie"), "DS");
 	if (!token) return null;
-	const { validateToken } = await import("@tedix/auth/jwt");
-	const user = await validateToken(token, {
-		projectId: c.env.DESCOPE_PROJECT_ID,
-		baseUrl: c.env.DESCOPE_BASE_URL,
-		auditClaims: {
-			surface: "api:computer-preview",
-			expected: [c.env.DESCOPE_PROJECT_ID],
-		},
-	}).catch(() => null);
-	if (!user?.sub || !user.exp) return null;
+	const { validateUserSession } = await import("@tedix/auth/user-session");
+	const user = await validateUserSession(
+		token,
+		c.env,
+		"api:computer-preview",
+	).catch(() => null);
+	if (!user) return null;
 	const { coreDb } = await import("@tedix/db/core-store/scope");
 	const { getMemberAccessByUserId } =
 		await import("@tedix/db/queries/organization-members");

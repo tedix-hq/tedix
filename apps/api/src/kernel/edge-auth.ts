@@ -1,12 +1,7 @@
 /** Authentication shared by kernel voice routes and scoped-token minting. */
 
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import {
-	decodeTokenUnsafe,
-	isOAuthClientToken,
-	isUserToken,
-	validateToken,
-} from "@tedix/auth/jwt";
+import { validateUserSession } from "@tedix/auth/user-session";
 import { getTenantId } from "@tedix/auth/types";
 import {
 	extractBearerToken,
@@ -110,33 +105,12 @@ export async function authenticateKernelSessionJwt(
 	requestedOrganizationId: string | null,
 	env: CloudflareEnv,
 ): Promise<KernelAuthResult> {
-	let payload: Awaited<ReturnType<typeof validateToken>>;
+	let payload: Awaited<ReturnType<typeof validateUserSession>>;
 	try {
-		payload = await validateToken(token, {
-			projectId: env.DESCOPE_PROJECT_ID,
-			baseUrl: env.DESCOPE_BASE_URL,
-			auditClaims: {
-				surface: "api:kernel-edge",
-				expected: [env.DESCOPE_PROJECT_ID],
-			},
-		});
+		payload = await validateUserSession(token, env, "api:kernel-edge");
 	} catch (error) {
 		const message = error instanceof Error ? error.message : "invalid token";
 		return { ok: false, response: jsonError(401, "Unauthorized", message) };
-	}
-	if (
-		!isUserToken(payload) ||
-		!payload.sub ||
-		isOAuthClientToken(decodeTokenUnsafe(token) ?? payload)
-	) {
-		return {
-			ok: false,
-			response: jsonError(
-				401,
-				"Unauthorized",
-				"Token is not a user session token",
-			),
-		};
 	}
 
 	const db = coreDb(env);

@@ -17,6 +17,7 @@
 		"./client": "./src/client.ts",
 		"./access-key-exchange": "./src/access-key-exchange.ts",
 		"./jwt": "./src/jwt.ts",
+		"./user-session": "./src/user-session.ts",
 		"./oauth-iss": "./src/oauth-iss.ts",
 		"./resource-audience": "./src/resource-audience.ts",
 		"./oauth-client-registration": "./src/oauth-client-registration.ts",

@@ -1,5 +1,34 @@
 import { resolveUntrustedContentOrigin } from "../lib/untrusted-origin";
 
+export async function readMediaSession(
+	request: Request,
+	env: CloudflareEnv,
+	surface:
+		| "api:artifacts"
+		| "api:skill-media"
+		| "api:video-renders"
+		| "api:os-exports",
+) {
+	const { extractRequestToken } = await import("../lib/request-token");
+	const token = extractRequestToken((name) => request.headers.get(name));
+	if (!token) return null;
+	if (surface === "api:os-exports") {
+		const { resolveLocalDemoUser } = await import("@tedix/auth/local-demo");
+		const demo = resolveLocalDemoUser({
+			environment: env.ENVIRONMENT,
+			projectId: env.DESCOPE_PROJECT_ID,
+			token,
+			url: request.url,
+			enabled:
+				(env as CloudflareEnv & { TEDIX_LOCAL_DEMO_ENABLED?: string })
+					.TEDIX_LOCAL_DEMO_ENABLED === "true",
+		});
+		if (demo) return demo;
+	}
+	const { validateUserSession } = await import("@tedix/auth/user-session");
+	return validateUserSession(token, env, surface).catch(() => null);
+}
+
 /**
  * A tenant override requires active membership in the target organization.
  * Same-tenant requests use the verified tenant claim without an extra lookup.

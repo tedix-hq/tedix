@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import { resolveMediaRouteOrgId } from "./shared";
+import { readMediaSession, resolveMediaRouteOrgId } from "./shared";
 
 export function registerExportsAndRenders(
 	app: Hono<{ Bindings: CloudflareEnv }>,
@@ -13,24 +13,13 @@ export function registerExportsAndRenders(
 		) {
 			return c.text("Not found", 404);
 		}
-		const { extractRequestToken } = await import("../lib/request-token");
-		const { validateToken } = await import("@tedix/auth/jwt");
-		const token = extractRequestToken((name) => c.req.header(name));
-		if (!token) return c.text("Unauthorized", 401);
-		let payload: Awaited<ReturnType<typeof validateToken>>;
-		try {
-			payload = await validateToken(token, {
-				projectId: c.env.DESCOPE_PROJECT_ID,
-				baseUrl: c.env.DESCOPE_BASE_URL,
-				auditClaims: {
-					surface: "api:video-renders",
-					expected: [c.env.DESCOPE_PROJECT_ID],
-				},
-			});
-		} catch {
-			return c.text("Unauthorized", 401);
-		}
-		const { coreDb, coreQueryDb } = await import("@tedix/db/core-store/scope");
+		const payload = await readMediaSession(
+			c.req.raw,
+			c.env,
+			"api:video-renders",
+		);
+		if (!payload) return c.text("Unauthorized", 401);
+		const { coreDb } = await import("@tedix/db/core-store/scope");
 		const orgId = await resolveMediaRouteOrgId(
 			coreDb(c.env),
 			payload,
@@ -221,34 +210,8 @@ export function registerExportsAndRenders(
 			);
 		if (!match) return c.text("Not found", 404);
 
-		const { extractRequestToken } = await import("../lib/request-token");
-		const { validateToken } = await import("@tedix/auth/jwt");
-		const { resolveLocalDemoUser } = await import("@tedix/auth/local-demo");
-		const token = extractRequestToken((name) => c.req.header(name));
-		if (!token) return c.text("Unauthorized", 401);
-		let payload: Awaited<ReturnType<typeof validateToken>>;
-		try {
-			payload =
-				resolveLocalDemoUser({
-					environment: c.env.ENVIRONMENT,
-					projectId: c.env.DESCOPE_PROJECT_ID,
-					token,
-					url: c.req.url,
-					enabled:
-						(c.env as CloudflareEnv & { TEDIX_LOCAL_DEMO_ENABLED?: string })
-							.TEDIX_LOCAL_DEMO_ENABLED === "true",
-				}) ??
-				(await validateToken(token, {
-					projectId: c.env.DESCOPE_PROJECT_ID,
-					baseUrl: c.env.DESCOPE_BASE_URL,
-					auditClaims: {
-						surface: "api:os-exports",
-						expected: [c.env.DESCOPE_PROJECT_ID],
-					},
-				}));
-		} catch {
-			return c.text("Unauthorized", 401);
-		}
+		const payload = await readMediaSession(c.req.raw, c.env, "api:os-exports");
+		if (!payload) return c.text("Unauthorized", 401);
 
 		const { coreDb, coreQueryDb } = await import("@tedix/db/core-store/scope");
 		const orgId = await resolveMediaRouteOrgId(

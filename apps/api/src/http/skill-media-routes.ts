@@ -1,7 +1,11 @@
 import type { Hono } from "hono";
 import { isInertContentType } from "../lib/artifact-serve";
 import { resolveUntrustedContentOrigin } from "../lib/untrusted-origin";
-import { resolveMediaRouteOrgId, untrustedContentRedirect } from "./shared";
+import {
+	readMediaSession,
+	resolveMediaRouteOrgId,
+	untrustedContentRedirect,
+} from "./shared";
 
 /**
  * TTL for a signed URL minted purely to bounce a session-authed byte request
@@ -193,28 +197,8 @@ export function registerSkillMediaRoutes(
 		const runId = c.req.param("runId");
 		const path = c.req.param("path");
 
-		// --- Session auth: Bearer JWT or browser session cookie (DS) ---
-		const { extractRequestToken } = await import("../lib/request-token");
-		const { validateToken } = await import("@tedix/auth/jwt");
-		const token = extractRequestToken((name) => c.req.header(name));
-		if (!token) return c.text("Unauthorized", 401);
-		// Accept any valid Descope token (human user session OR tedi) — the real
-		// security gate is org-ownership of the run below, which is org-scoped
-		// regardless of subject. Tedix OS passes the human's session cookie; a tedi can
-		// also read its own org's media with its token.
-		let payload: Awaited<ReturnType<typeof validateToken>>;
-		try {
-			payload = await validateToken(token, {
-				projectId: c.env.DESCOPE_PROJECT_ID,
-				baseUrl: c.env.DESCOPE_BASE_URL,
-				auditClaims: {
-					surface: "api:skill-media",
-					expected: [c.env.DESCOPE_PROJECT_ID],
-				},
-			});
-		} catch {
-			return c.text("Unauthorized", 401);
-		}
+		const payload = await readMediaSession(c.req.raw, c.env, "api:skill-media");
+		if (!payload) return c.text("Unauthorized", 401);
 
 		// --- Resolve org from the Descope tenant claim, then check run ownership ---
 		const [{ configureLogStore }, { coreDb }] = await Promise.all([
