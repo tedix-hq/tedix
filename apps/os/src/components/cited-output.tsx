@@ -26,6 +26,8 @@ type Citation = {
 	title: string;
 	slide?: number;
 	inline?: boolean;
+	/** Names the saved version beside the title, e.g. "Revision 3". */
+	version?: string;
 };
 
 function PreviewBody({
@@ -107,7 +109,10 @@ function Revision({ outputId, revisionId, slide }: Citation) {
 
 export function CitedOutput(props: Citation) {
 	const [open, setOpen] = useState(false);
-	const label = props.title + (props.slide ? " · Slide " + props.slide : "");
+	const label =
+		props.title +
+		(props.version ? " · " + props.version : "") +
+		(props.slide ? " · Slide " + props.slide : "");
 	return (
 		<div className="min-w-0">
 			{props.inline && (
@@ -122,7 +127,10 @@ export function CitedOutput(props: Citation) {
 			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent size="xl">
 					<DialogHeader>
-						<DialogTitle>{props.title}</DialogTitle>
+						<DialogTitle>
+							{props.title}
+							{props.version ? " · " + props.version : ""}
+						</DialogTitle>
 					</DialogHeader>
 					<Revision {...props} />
 				</DialogContent>

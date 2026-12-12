@@ -17,6 +17,7 @@ import {
 	ChatImagePreview,
 } from "@/components/chat-image-preview";
 import { Button } from "@/components/kumo/button";
+import { CitedOutput } from "@/components/cited-output";
 import {
 	Dialog,
 	DialogContent,
@@ -251,6 +252,16 @@ function WorkspaceFile({
 	file: WorkspaceChatAttachment;
 	onOpen: () => void;
 }) {
+	// Shares ChatImagePreview's cached read. An uploaded file keeps its own
+	// original-file preview; a native Output opens the revision saved here.
+	const resource = useQuery({
+		...osQuery.osWorkspaces.resources.get.queryOptions({
+			input: { workspaceId, resourceId: file.outputId },
+		}),
+		retry: false,
+		staleTime: Infinity,
+	});
+	const uploaded = resource.data?.resource.resourceType === "file";
 	return (
 		<>
 			<ChatImagePreview
@@ -259,12 +270,30 @@ function WorkspaceFile({
 				title={file.title}
 				onOpen={onOpen}
 			/>
-			<Link href={`/outputs/${encodeURIComponent(file.outputId)}`}>
-				{file.title}
-			</Link>{" "}
-			<Text as="span" role="caption">
-				· Revision {file.revision}
-			</Text>
+			<div className="flex flex-wrap items-center gap-2">
+				{uploaded || resource.isPending ? (
+					<>
+						<Link href={`/outputs/${encodeURIComponent(file.outputId)}`}>
+							{file.title}
+						</Link>
+						<Text as="span" role="caption">
+							Revision {file.revision}
+						</Text>
+					</>
+				) : (
+					<>
+						<CitedOutput
+							outputId={file.outputId}
+							revisionId={file.revisionId}
+							title={file.title}
+							version={`Revision ${file.revision}`}
+						/>
+						<Link href={`/outputs/${encodeURIComponent(file.outputId)}`}>
+							Open current version
+						</Link>
+					</>
+				)}
+			</div>
 		</>
 	);
 }
