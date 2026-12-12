@@ -15,22 +15,19 @@ import type { WorkAttempt } from "./lane-receipts";
 export const REQUEST_READ_ATTEMPTS = 3;
 export const requestedRun = new AsyncLocalStorage<{ direct: boolean }>();
 export function serialCalls(concurrency: () => number = () => 1) {
-	const pending: Array<{ critical: boolean; run: () => Promise<void> }> = [];
+	const urgent: Array<() => Promise<void>> = [];
+	const normal: Array<() => Promise<void>> = [];
 	let active = 0;
 	let urgentBurst = 0;
+	let scheduled = false;
 	const drain = () => {
-		while (pending.length && active < concurrency()) {
-			const urgent = pending.findIndex((entry) => entry.critical);
-			const normal = pending.findIndex((entry) => !entry.critical);
-			// Prioritize settlement without letting it starve admission.
-			const index =
-				urgent >= 0 && (urgentBurst < 3 || normal < 0)
-					? urgent
-					: Math.max(normal, 0);
-			const [next] = pending.splice(index, 1);
-			urgentBurst = next!.critical ? urgentBurst + 1 : 0;
+		while ((urgent.length || normal.length) && active < concurrency()) {
+			// Give admission a turn after three settlements, FIFO within each queue.
+			const next =
+				urgent.length && (urgentBurst < 3 || !normal.length) ? urgent : normal;
+			urgentBurst = next === urgent ? urgentBurst + 1 : 0;
 			active++;
-			void next!.run().finally(() => {
+			void next.shift()!().finally(() => {
 				active--;
 				drain();
 			});
@@ -38,17 +35,21 @@ export function serialCalls(concurrency: () => number = () => 1) {
 	};
 	return <T>(operation: () => Promise<T>, critical = false): Promise<T> =>
 		new Promise<T>((resolve, reject) => {
-			pending.push({
-				critical,
-				run: async () => {
-					try {
-						resolve(await operation());
-					} catch (error) {
-						reject(error);
-					}
-				},
+			const queue = critical ? urgent : normal;
+			queue.push(async () => {
+				try {
+					resolve(await operation());
+				} catch (error) {
+					reject(error);
+				}
 			});
-			void Promise.resolve().then(drain);
+			if (!scheduled) {
+				scheduled = true;
+				queueMicrotask(() => {
+					scheduled = false;
+					drain();
+				});
+			}
 		});
 }
 
