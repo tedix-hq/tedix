@@ -36,70 +36,6 @@ export function ProviderMenu({
 	testing: boolean;
 	actions: ProviderActions;
 }) {
-	const edits = canEdit
-		? [
-				actions.onTest && (
-					<DropdownMenuItem
-						key="test"
-						disabled={busy || testing}
-						onClick={actions.onTest}
-					>
-						{testing ? "Testing…" : "Test connection"}
-					</DropdownMenuItem>
-				),
-				actions.onReplace && (
-					<DropdownMenuItem
-						key="replace"
-						disabled={busy}
-						onClick={actions.onReplace}
-					>
-						Replace key
-					</DropdownMenuItem>
-				),
-				actions.onLimit && (
-					<DropdownMenuItem
-						key="limit"
-						disabled={busy}
-						onClick={actions.onLimit}
-					>
-						Set spend limit…
-					</DropdownMenuItem>
-				),
-				actions.onCodingWork && (
-					<DropdownMenuItem
-						key="coding"
-						disabled={busy}
-						onClick={actions.onCodingWork}
-					>
-						<Check
-							aria-hidden
-							size={14}
-							className={provider.useForCodingWork ? "" : "invisible"}
-						/>
-						Use for coding Work
-					</DropdownMenuItem>
-				),
-			].filter(Boolean)
-		: [];
-	const move =
-		canEdit && actions.onMove
-			? [
-					<DropdownMenuItem
-						key="up"
-						disabled={busy || !actions.canMoveUp}
-						onClick={() => actions.onMove?.(-1)}
-					>
-						Move up
-					</DropdownMenuItem>,
-					<DropdownMenuItem
-						key="down"
-						disabled={busy || !actions.canMoveDown}
-						onClick={() => actions.onMove?.(1)}
-					>
-						Move down
-					</DropdownMenuItem>,
-				]
-			: [];
 	return (
 		<DropdownMenu>
 			<WithTooltip label="More actions">
@@ -120,12 +56,52 @@ export function ProviderMenu({
 					<DropdownMenuItem onClick={actions.onDetails}>
 						Details
 					</DropdownMenuItem>
-					{edits}
+					{canEdit && actions.onTest && (
+						<DropdownMenuItem
+							disabled={busy || testing}
+							onClick={actions.onTest}
+						>
+							{testing ? "Testing…" : "Test connection"}
+						</DropdownMenuItem>
+					)}
+					{canEdit && actions.onReplace && (
+						<DropdownMenuItem disabled={busy} onClick={actions.onReplace}>
+							Replace key
+						</DropdownMenuItem>
+					)}
+					{canEdit && actions.onLimit && (
+						<DropdownMenuItem disabled={busy} onClick={actions.onLimit}>
+							Set spend limit…
+						</DropdownMenuItem>
+					)}
+					{canEdit && actions.onCodingWork && (
+						<DropdownMenuItem disabled={busy} onClick={actions.onCodingWork}>
+							<Check
+								aria-hidden
+								size={14}
+								className={provider.useForCodingWork ? "" : "invisible"}
+							/>
+							Use for coding Work
+						</DropdownMenuItem>
+					)}
 				</DropdownMenuGroup>
-				{move.length > 0 && (
+				{canEdit && actions.onMove && (
 					<>
 						<DropdownMenuSeparator />
-						<DropdownMenuGroup>{move}</DropdownMenuGroup>
+						<DropdownMenuGroup>
+							<DropdownMenuItem
+								disabled={busy || !actions.canMoveUp}
+								onClick={() => actions.onMove?.(-1)}
+							>
+								Move up
+							</DropdownMenuItem>
+							<DropdownMenuItem
+								disabled={busy || !actions.canMoveDown}
+								onClick={() => actions.onMove?.(1)}
+							>
+								Move down
+							</DropdownMenuItem>
+						</DropdownMenuGroup>
 					</>
 				)}
 				{canEdit && actions.onRemove && (
