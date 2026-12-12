@@ -37,6 +37,31 @@ const MAX_WRITING_CONTEXT_CHARS = 3000;
 const RECOMMENDATION_REPAIR =
 	"Start recommendation with the recommended action, such as Yes, No or a verb like Record or Keep, then a short reason. A fact on its own is not a recommendation.";
 const RAW_IDENTIFIER = new RegExp(copySpec.rawIdentifierPattern, "i");
+const FACE_COPY_LIMITS = [
+	`Return title (at most ${copySpec.fields.title.maxLength} characters), context (at most ${copySpec.contextMaxLength}), body (at most ${copySpec.fields.body.maxLength}), and recommendation (at most ${copySpec.fields.recommendation.maxLength}) as single lines. Aim for 100 characters in body so dates and names fit. Use just the concrete consequence and any known cost.`,
+	`Count whitespace-separated words across title, story, whyMe, recommendation, stakes and every actionLabels value. Context and body are excluded when story is present. The hard limit is ${copySpec.faceWordLimit - copySpec.faceChromeWords} displayed words with context, after reserving ${copySpec.faceChromeWords} for controls. Aim for 40 total, including buttons. Budget roughly 7 for title, 15 for story, 6 for whyMe, 8 for recommendation and 4 for labels.`,
+	"Omit optional stakes if the face is too long. Count again before returning the JSON. Keep the decision, consequence, why this reader is needed and the recommended action distinct.",
+].join("\n");
+
+function trimFaceCopy(copy: Parameters<typeof checkDecisionCardCopy>[0]) {
+	let issues = checkDecisionCardCopy(copy);
+	if (!issues.includes("face_word_limit")) return issues;
+	if (copy.stakes) {
+		delete copy.stakes;
+		issues = checkDecisionCardCopy(copy);
+	}
+	if (!issues.includes("face_word_limit") || issues.includes("story"))
+		return issues;
+
+	// Keep the required two full sentences and any distinct consequence or caveat.
+	const sentences = copy.story?.match(/[^.!?。！？]+[.!?。！？]+(?:\s|$)/gu);
+	if (sentences?.length !== 3 || sentences.join("") !== copy.story)
+		return issues;
+	const distinct = [...new Set(sentences.map((sentence) => sentence.trim()))];
+	if (distinct.length !== 2) return issues;
+	copy.story = distinct.join(" ");
+	return checkDecisionCardCopy(copy);
+}
 
 export function decisionCardProducerContext(
 	metadata: Record<string, unknown>,
@@ -373,6 +398,7 @@ export async function generateDecisionCard(
 				copySpec.rewritePass,
 				copySpec.faceInstruction,
 				filing ? "" : copySpec.faceFacts,
+				FACE_COPY_LIMITS,
 			].join("\n"),
 			validationFeedback: repair || undefined,
 			system: [
@@ -385,6 +411,7 @@ export async function generateDecisionCard(
 				filing ? copySpec.filing : copySpec.faceFacts,
 				repair ? copySpec.repair : "",
 				copySpec.faceInstruction,
+				FACE_COPY_LIMITS,
 			].join("\n"),
 		});
 		if (!answer) return null;
@@ -487,12 +514,7 @@ export async function generateDecisionCard(
 				}
 			}
 			if (parsed.success) {
-				let issues = checkDecisionCardCopy(parsed.data);
-				// Stakes are optional; drop them before rejecting an over-long face.
-				if (issues.includes("face_word_limit") && parsed.data.stakes) {
-					delete parsed.data.stakes;
-					issues = checkDecisionCardCopy(parsed.data);
-				}
+				const issues = trimFaceCopy(parsed.data);
 				if (options?.requireStory) {
 					if (!parsed.data.story) issues.push("story");
 					if (!parsed.data.whyMe) issues.push("why_me");

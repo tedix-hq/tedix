@@ -55,3 +55,26 @@ it("keeps secrets out of model inputs and never resubmits secret-bearing output 
 	expect(await generateDecisionCard(context, request)).toBeNull();
 	expect(mocks.model).toHaveBeenCalledTimes(1);
 });
+
+it("fits an over-budget story by removing a repeated sentence before repair", async () => {
+	const reason =
+		"The owner asked for a separate browser to protect their personal profile.";
+	const consequence = "Agreeing lets the assistant check the sample page.";
+	mocks.model.mockResolvedValue(
+		JSON.stringify({
+			...copy,
+			story: `${reason} ${consequence} ${reason}`,
+			whyMe: "Only you can authorize access.",
+		}),
+	);
+	const onFailure = vi.fn();
+	const result = await generateDecisionCard(
+		{ db: {}, env: {} } as never,
+		request,
+		onFailure,
+		{ requireContext: true, requireStory: true },
+	);
+	expect(result).toMatchObject({ story: `${reason} ${consequence}` });
+	expect(mocks.model).toHaveBeenCalledTimes(1);
+	expect(onFailure).not.toHaveBeenCalled();
+});
