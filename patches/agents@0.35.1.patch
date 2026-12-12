@@ -97,7 +97,39 @@
  export { KeepAlive as n, DEFAULT_KEEP_ALIVE_INTERVAL_MS as t };
 --- a/dist/src-DSadBy1w.js
 +++ b/dist/src-DSadBy1w.js
-@@ -3395,7 +3395,8 @@
+@@ -1298,10 +1298,15 @@
+ */
+ function _holdRootChannel() {
+ 	if (!_classPrivateFieldGet2(_host, this)._isFacet || !_classPrivateFieldGet2(_rootChannel, this)) return;
+-	if (_classPrivateFieldGet2(_rootChannelTimer, this) !== void 0) clearTimeout(_classPrivateFieldGet2(_rootChannelTimer, this));
+-	_classPrivateFieldSet2(_rootChannelTimer, this, setTimeout(() => {
++	_classPrivateFieldGet2(_rootChannelTimer, this)?.abort();
++	const idle = new AbortController();
++	_classPrivateFieldSet2(_rootChannelTimer, this, idle);
++	// Keep disposal of the duplicated RPC channel alive after the call returns.
++	const cleanup = scheduler.wait(ROOT_CHANNEL_IDLE_MS, { signal: idle.signal }).then(() => {
++		if (_classPrivateFieldGet2(_rootChannelTimer, this) !== idle) return;
+ 		_classPrivateFieldSet2(_rootChannelTimer, this, void 0);
+ 		if (_classPrivateFieldGet2(_rootChannelCalls, this) > 0) _assertClassBrand(_DynamicAgentsInternal_brand, this, _holdRootChannel).call(this);
+ 		else _assertClassBrand(_DynamicAgentsInternal_brand, this, _releaseRootChannel).call(this);
+-	}, ROOT_CHANNEL_IDLE_MS));
++	}, () => {});
++	_classPrivateFieldGet2(_host, this).ctx.waitUntil(cleanup);
+ }
+@@ -1310,10 +1315,8 @@
+ 	if (!_classPrivateFieldGet2(_host, this)._isFacet) return;
+ 	const channel = _classPrivateFieldGet2(_rootChannel, this);
+ 	_classPrivateFieldSet2(_rootChannel, this, void 0);
+-	if (_classPrivateFieldGet2(_rootChannelTimer, this) !== void 0) {
+-		clearTimeout(_classPrivateFieldGet2(_rootChannelTimer, this));
+-		_classPrivateFieldSet2(_rootChannelTimer, this, void 0);
+-	}
++	_classPrivateFieldGet2(_rootChannelTimer, this)?.abort();
++	_classPrivateFieldSet2(_rootChannelTimer, this, void 0);
+ 	try {
+ 		channel?.[Symbol.dispose]?.();
+ 	} catch {}
+@@ -3395,7 +3398,8 @@
  	_routeLifecycleToRoot(envelope) {
  		return this._dynamicAgents.routeLifecycleToRoot(envelope);
  	}
@@ -107,7 +139,7 @@
  		return this._dynamicAgents.routeLifecycleToTarget(target, envelope);
  	}
  	/**
-@@ -3415,9 +3416,11 @@
+@@ -3415,9 +3419,11 @@
  	}
  	/** Single native-RPC aperture for routed Lifecycle capabilities. */
  	async _cf_routeLifecycle(target, envelope) {
@@ -119,7 +151,7 @@
  	/**
  	* Clean root-owned bookkeeping for a sub-tree of facets. This
  	* bulk-cancels schedules whose `owner_path` starts with the given
-@@ -4648,4 +4651,4 @@
+@@ -4648,4 +4654,4 @@
  //#endregion
  export { getCurrentAgent as n, Agent as t };
  
