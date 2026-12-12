@@ -81,13 +81,19 @@ export function readTextPart(
 		);
 	const limit = Math.min(total, first - 1 + count);
 	const head = lines[first - 1]!;
-	if (length(head) > maxChars) {
-		let shown = Math.min(head.length, maxChars);
-		while (shown > 0 && length(head.slice(0, shown)) > maxChars)
-			shown -= Math.max(1, length(head.slice(0, shown)) - maxChars);
-		// Never split a character that takes two code units.
-		const code = head.charCodeAt(shown - 1);
-		if (code >= 0xd800 && code <= 0xdbff) shown -= 1;
+	let chars = head.length > maxChars ? head.length : length(head);
+	if (chars > maxChars) {
+		// Escapes cost more than one character. Find the longest prefix that
+		// fits, measuring only complete characters so the cost never decreases.
+		let shown = 0;
+		let high = Math.min(head.length, maxChars);
+		while (shown < high) {
+			const mid = Math.ceil((shown + high) / 2);
+			const end = characterBoundary(head, mid);
+			if (length(head.slice(0, end)) <= maxChars) shown = mid;
+			else high = mid - 1;
+		}
+		shown = characterBoundary(head, shown);
 		return {
 			text: head.slice(0, shown),
 			startLine: first,
@@ -98,12 +104,13 @@ export function readTextPart(
 		};
 	}
 	const shown = [head];
-	let chars = length(head);
 	let last = first;
+	const newline = length("\n");
 	while (last < limit) {
 		const next = lines[last]!;
 		// The line break that joins it counts too.
-		const cost = length(next) + length("\n");
+		if (chars + next.length + newline > maxChars) break;
+		const cost = length(next) + newline;
 		if (chars + cost > maxChars) break;
 		shown.push(next);
 		chars += cost;
@@ -116,6 +123,11 @@ export function readTextPart(
 		totalLines: total,
 		nextStartLine: last < total ? last + 1 : null,
 	};
+}
+
+/** Step back if the cut would split a surrogate pair. */
+function characterBoundary(text: string, index: number) {
+	return (text.codePointAt(index - 1) ?? 0) > 0xffff ? index - 1 : index;
 }
 
 export interface FileTextSearch {
@@ -135,24 +147,33 @@ export function searchTextLines(
 	const query = input.query.toLowerCase();
 	const first = wholeNumber(input.startLine, "startLine") ?? 1;
 	const matches: FileTextSearch["matches"] = [];
+	let remaining = FILE_TEXT_PART_CHARS;
 	for (let index = first - 1; index < lines.length; index += 1) {
 		const line = lines[index]!;
 		const at = line.toLowerCase().indexOf(query);
 		if (at < 0) continue;
-		if (matches.length === FILE_TEXT_SEARCH_MATCHES)
-			return { totalLines: lines.length, matches, nextStartLine: index + 1 };
-		const from = Math.max(
+		const start = Math.max(
 			0,
 			Math.min(
 				at - Math.floor((FILE_TEXT_SEARCH_LINE_CHARS - query.length) / 2),
 				line.length - FILE_TEXT_SEARCH_LINE_CHARS,
 			),
 		);
-		const to = Math.min(line.length, from + FILE_TEXT_SEARCH_LINE_CHARS);
-		matches.push({
+		const from = characterBoundary(line, start);
+		const to = characterBoundary(
+			line,
+			Math.min(line.length, from + FILE_TEXT_SEARCH_LINE_CHARS),
+		);
+		const match = {
 			line: index + 1,
 			text: `${from > 0 ? "…" : ""}${line.slice(from, to)}${to < line.length ? "…" : ""}`,
-		});
+		};
+		// renderRun indents each of the four lines by two more spaces
+		// inside matches, then adds a comma and newline.
+		remaining -= JSON.stringify(match, null, 1).length + 10;
+		if (remaining < 0 || matches.length === FILE_TEXT_SEARCH_MATCHES)
+			return { totalLines: lines.length, matches, nextStartLine: index + 1 };
+		matches.push(match);
 	}
 	return { totalLines: lines.length, matches, nextStartLine: null };
 }
