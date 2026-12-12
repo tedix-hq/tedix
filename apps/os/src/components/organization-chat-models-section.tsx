@@ -1,6 +1,8 @@
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+	CHAT_MODEL_DISPLAY_NAME_LIMIT,
+	CHAT_MODEL_NOTE_LIMIT,
 	OrganizationChatModelPreferencesSchema,
 	type OrganizationChatModelPreferences,
 } from "@tedix/api-contract/schemas/model-catalog-preferences";
@@ -8,6 +10,7 @@ import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalo
 import { isModelsDevRetired } from "@tedix/api-contract/utils/models-dev";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import {
 	Select,
@@ -35,6 +38,9 @@ import {
 } from "@/lib/os-query-options";
 
 const PLATFORM_DEFAULT = "__platform_default__";
+type ModelPresentations = NonNullable<
+	OrganizationChatModelPreferences["presentationByRef"]
+>;
 
 const PROVIDER_NAMES: Record<string, string> = {
 	"azure-openai": "Azure OpenAI",
@@ -97,8 +103,9 @@ export function OrganizationChatModelsSection({
 					<SectionTitle>Chat models</SectionTitle>
 					<SectionDescription>
 						Choose which models people in your organization can pick for a new
-						chat, put them in the order you want, and set the model a new chat
-						starts on. Hiding a model does not stop tedis that already use it.
+						chat, set their order and default, and give each model a display
+						name and a short note. Hiding a model does not stop tedis that
+						already use it.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -122,7 +129,7 @@ export function OrganizationChatModelsSection({
 				{catalog.data && (
 					<ChatModelsEditor
 						// Reload the editor when the saved list changes.
-						key={`${initialPreferences?.defaultRef ?? ""}|${managedModels(
+						key={`${organizationId}|${JSON.stringify(initialPreferences)}|${managedModels(
 							catalog.data.models,
 						)
 							.map((model) => `${model.ref}:${model.hiddenByOrganization}`)
@@ -130,6 +137,7 @@ export function OrganizationChatModelsSection({
 						organizationId={organizationId}
 						models={managedModels(catalog.data.models)}
 						defaultRef={initialPreferences?.defaultRef ?? null}
+						savedPresentations={initialPreferences?.presentationByRef}
 					/>
 				)}
 			</SettingsSectionContent>
@@ -141,10 +149,12 @@ function ChatModelsEditor({
 	organizationId,
 	models,
 	defaultRef,
+	savedPresentations,
 }: {
 	organizationId: string;
 	models: readonly ModelCatalogModel[];
 	defaultRef: string | null;
+	savedPresentations?: ModelPresentations;
 }) {
 	const id = useId();
 	const queryClient = useQueryClient();
@@ -158,6 +168,9 @@ function ChatModelsEditor({
 			),
 	);
 	const [chosenDefault, setChosenDefault] = useState<string | null>(defaultRef);
+	const [presentations, setPresentations] = useState<ModelPresentations>(
+		() => savedPresentations ?? {},
+	);
 	const modelsDev = useQuery({
 		...osQuery.modelCatalog.listProviderModels.queryOptions({ input: {} }),
 		staleTime: 5 * 60_000,
@@ -178,6 +191,13 @@ function ChatModelsEditor({
 		order,
 		defaultRef:
 			chosenDefault && !hidden.has(chosenDefault) ? chosenDefault : null,
+		presentationByRef: Object.fromEntries(
+			Object.entries(presentations).flatMap(([ref, draft]) => {
+				const displayName = draft.displayName?.trim() || undefined;
+				const note = draft.note?.trim() || undefined;
+				return displayName || note ? [[ref, { displayName, note }]] : [];
+			}),
+		),
 	};
 	const validation =
 		OrganizationChatModelPreferencesSchema.safeParse(preferences);
@@ -199,6 +219,18 @@ function ChatModelsEditor({
 	function edit(change: () => void) {
 		change();
 		save.reset();
+	}
+	function editPresentation(
+		ref: string,
+		field: "displayName" | "note",
+		value: string,
+	) {
+		edit(() =>
+			setPresentations((current) => ({
+				...current,
+				[ref]: { ...current[ref], [field]: value },
+			})),
+		);
 	}
 	const defaultChoices = ordered.filter(
 		(model) => !hidden.has(model.ref) && model.allowed,
@@ -286,7 +318,7 @@ function ChatModelsEditor({
 											}
 										/>
 										<div className="grid min-w-0 flex-1">
-											<Text role="body">
+											<Text role="body" title={model.modelId}>
 												{model.label}
 												{retired(model) && " (Retired?)"}
 											</Text>
@@ -324,6 +356,45 @@ function ChatModelsEditor({
 										>
 											Down
 										</Button>
+										<div className="grid min-w-0 basis-full gap-2 sm:grid-cols-2">
+											<label className="grid gap-1">
+												<Text as="span" role="label">
+													Display name
+												</Text>
+												<Input
+													aria-label={`Display name for ${model.ref}`}
+													value={presentations[model.ref]?.displayName ?? ""}
+													placeholder={model.label}
+													maxLength={CHAT_MODEL_DISPLAY_NAME_LIMIT}
+													disabled={save.isPending}
+													onChange={(event) =>
+														editPresentation(
+															model.ref,
+															"displayName",
+															event.target.value,
+														)
+													}
+												/>
+											</label>
+											<label className="grid gap-1">
+												<Text as="span" role="label">
+													Note
+												</Text>
+												<Input
+													aria-label={`Note for ${model.ref}`}
+													value={presentations[model.ref]?.note ?? ""}
+													maxLength={CHAT_MODEL_NOTE_LIMIT}
+													disabled={save.isPending}
+													onChange={(event) =>
+														editPresentation(
+															model.ref,
+															"note",
+															event.target.value,
+														)
+													}
+												/>
+											</label>
+										</div>
 									</li>
 								);
 							})}
@@ -362,7 +433,18 @@ function ChatModelsEditor({
 				<Button
 					variant="secondary"
 					disabled={save.isPending}
-					onClick={() => save.mutate(null)}
+					onClick={() =>
+						save.mutate(
+							savedPresentations
+								? {
+										hiddenRefs: [],
+										order: [],
+										defaultRef: null,
+										presentationByRef: savedPresentations,
+									}
+								: null,
+						)
+					}
 				>
 					Show every model
 				</Button>

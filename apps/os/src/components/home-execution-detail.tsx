@@ -19,6 +19,8 @@ import type {
 	HomeRun,
 	HomeRunTrace,
 } from "@tedix/api-contract/schemas/kernel-runtime";
+import { parseModelRef } from "@tedix/api-contract/schemas/model-catalog";
+import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 import { compactPreview, RunStatusChip } from "@/components/chat-cards";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { DetailUnavailable } from "@/components/detail-unavailable";
@@ -62,6 +64,7 @@ import {
 	homeChildRunEvidenceQueryOptions,
 	homeRunQueryOptions,
 	homeRunTraceQueryOptions,
+	modelCatalogQueryOptions,
 	osQuery,
 } from "@/lib/os-query-options";
 import {
@@ -442,6 +445,7 @@ function runBranch(
 export function HomeExecutionDetailView({
 	run,
 	trace,
+	model,
 	branchId,
 	onSelectBranch,
 	evidence,
@@ -453,6 +457,7 @@ export function HomeExecutionDetailView({
 }: {
 	run: HomeRun;
 	trace: HomeRunTrace;
+	model?: Pick<ModelCatalogModel, "label" | "modelId" | "presentation">;
 	branchId?: string;
 	/** Select a delegation in place; without it, rows link to the chat URL. */
 	onSelectBranch?: (childRunId: string) => void;
@@ -472,6 +477,11 @@ export function HomeExecutionDetailView({
 			runBranch(run, branchId))
 		: undefined;
 	const metadata = asRecord(run.metadata);
+	const modelRef = safeText(metadata?.modelRef);
+	const modelId =
+		model?.modelId ??
+		(modelRef && parseModelRef(modelRef)?.modelId) ??
+		modelRef;
 	const route = asRecord(metadata?.kernelRoute);
 	const delegation = asRecord(metadata?.homeDelegation);
 	const workOrder = asRecord(delegation?.workOrder);
@@ -589,6 +599,24 @@ export function HomeExecutionDetailView({
 				<dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 type-tedix-body [&>dd]:min-w-0 [&>dd]:[overflow-wrap:anywhere]">
 					<dt className="text-kumo-subtle">Tedi</dt>
 					<dd>{workers.join(", ") || "Home"}</dd>
+					{modelRef && (
+						<>
+							<dt className="text-kumo-subtle">Model</dt>
+							<dd title={modelId ?? undefined}>
+								{model?.presentation?.displayName ?? model?.label ?? modelRef}
+								{model?.presentation?.note && (
+									<Text
+										as="span"
+										role="caption"
+										tone="secondary"
+										className="block"
+									>
+										{model.presentation.note}
+									</Text>
+								)}
+							</dd>
+						</>
+					)}
 					<dt className="text-kumo-subtle">Tools</dt>
 					<dd>
 						{toolNames.join(", ") ||
@@ -823,6 +851,12 @@ export function HomeExecutionDetailPage({
 				? 5_000
 				: false,
 	});
+	const modelRef = safeText(asRecord(runQuery.data?.run.metadata)?.modelRef);
+	const modelCatalog = useQuery({
+		...modelCatalogQueryOptions(),
+		enabled: Boolean(modelRef),
+		staleTime: 60_000,
+	});
 	const traceQuery = useQuery({
 		...homeRunTraceQueryOptions(runId),
 		refetchInterval:
@@ -951,6 +985,7 @@ export function HomeExecutionDetailPage({
 		<HomeExecutionDetailView
 			run={runQuery.data.run}
 			trace={traceQuery.data.trace}
+			model={modelCatalog.data?.models.find((model) => model.ref === modelRef)}
 			branchId={shownBranchId}
 			onSelectBranch={setSelectedBranchId}
 			evidence={evidenceQuery.data?.evidence}

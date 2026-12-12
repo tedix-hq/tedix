@@ -52,6 +52,7 @@ import {
 	ModelProviderIdSchema,
 	offeredInChat,
 } from "./model-catalog";
+import { ChatModelPresentationSchema } from "./model-catalog-preferences";
 import { AiGatewayModelTierSchema } from "./tedi";
 
 // =============================================================================
@@ -137,6 +138,7 @@ export const ModelCatalogModelSchema = z.object({
 	provider: ModelProviderIdSchema,
 	modelId: z.string().min(1),
 	label: z.string().min(1),
+	presentation: ChatModelPresentationSchema.optional(),
 	reasoning: z.boolean(),
 	tier: AiGatewayModelTierSchema,
 	imageInput: ModelImageInputSupportSchema.describe(

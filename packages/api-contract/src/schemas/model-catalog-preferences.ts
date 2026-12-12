@@ -1,6 +1,24 @@
 import * as z from "zod";
 import { type ModelCatalogEntry, ModelRefSchema } from "./model-catalog";
 
+export const CHAT_MODEL_DISPLAY_NAME_LIMIT = 80;
+export const CHAT_MODEL_NOTE_LIMIT = 160;
+
+const singleLine = (limit: number) =>
+	z
+		.string()
+		.trim()
+		.min(1)
+		.max(limit)
+		.regex(/^[^\r\n\u2028\u2029]+$/, {
+			message: "Use a single line",
+		});
+
+export const ChatModelPresentationSchema = z.strictObject({
+	displayName: singleLine(CHAT_MODEL_DISPLAY_NAME_LIMIT).optional(),
+	note: singleLine(CHAT_MODEL_NOTE_LIMIT).optional(),
+});
+
 /**
  * What one organization chooses about the chat models the platform catalog
  * lists: which to hide, in what order to show the rest, and which one a new
@@ -15,6 +33,9 @@ export const OrganizationChatModelPreferencesSchema = z
 		hiddenRefs: z.array(ModelRefSchema).max(200),
 		order: z.array(ModelRefSchema).max(200),
 		defaultRef: ModelRefSchema.nullable().optional(),
+		presentationByRef: z
+			.record(ModelRefSchema, ChatModelPresentationSchema)
+			.optional(),
 	})
 	.superRefine((prefs, ctx) => {
 		if (new Set(prefs.hiddenRefs).size !== prefs.hiddenRefs.length)

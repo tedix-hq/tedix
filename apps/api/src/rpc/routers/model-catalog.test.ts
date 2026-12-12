@@ -487,12 +487,13 @@ describe("modelCatalog.list — provider wiring is presence-only", () => {
 		seedOrganization(ORG);
 		seedPlanAndAccount(ORG);
 		const result = await client(ORG).list({ includeDenied: true });
-		// Anthropic and OpenAI need only the gateway: they run on the
+		// Anthropic, Gemini and OpenAI need only the gateway: they run on the
 		// organization's own key from its providers config.
 		expect(result.wiredProviders).toEqual([
 			"anthropic",
 			"azure-openai",
 			"cloudflare",
+			"google",
 			"openai",
 			"workers-ai",
 		]);
@@ -569,6 +570,12 @@ describe("modelCatalog.list — organization chat model choices", () => {
 		hiddenRefs: ["azure-openai/sample-frontier"],
 		order: ["cloudflare/auto", "azure-openai/sample-economy"],
 		defaultRef: "azure-openai/sample-economy",
+		presentationByRef: {
+			"azure-openai/sample-frontier": {
+				displayName: "Deep analysis",
+				note: "For detailed research",
+			},
+		},
 	};
 
 	it("orders the list, hides a model from new choices and keeps it resolvable", async () => {
@@ -586,6 +593,9 @@ describe("modelCatalog.list — organization chat model choices", () => {
 			selectable: false,
 			allowed: true,
 			hiddenByOrganization: true,
+			modelId: "sample-frontier",
+			presentation:
+				chatModels.presentationByRef["azure-openai/sample-frontier"],
 		});
 		expect(result.personChatModelRef).toBe("azure-openai/sample-economy");
 	});
@@ -601,6 +611,7 @@ describe("modelCatalog.list — organization chat model choices", () => {
 		expect(result.models.some((model) => model.hiddenByOrganization)).toBe(
 			false,
 		);
+		expect(result.models.some((model) => model.presentation)).toBe(false);
 	});
 
 	it("keeps a tedi pinned to a hidden model working", async () => {

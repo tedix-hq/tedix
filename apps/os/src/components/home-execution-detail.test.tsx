@@ -161,6 +161,30 @@ it("shows the delegated run's settled cost instead of the kernel's routing cost"
 	expect(summary?.textContent).not.toContain("Home only");
 });
 
+it("shows the recorded model's display name, note and hover ID", async () => {
+	const props = detailProps();
+	act(() =>
+		root.render(
+			<HomeExecutionDetailView
+				{...props}
+				run={{ ...props.run, metadata: { modelRef: "azure-openai/sample" } }}
+				model={{
+					label: "Sample",
+					modelId: "sample",
+					presentation: {
+						displayName: "Deep analysis",
+						note: "For detailed research",
+					},
+				}}
+			/>,
+		),
+	);
+	await flush();
+	const model = host.querySelector('dd[title="sample"]');
+	expect(model?.textContent).toContain("Deep analysis");
+	expect(model?.textContent).toContain("For detailed research");
+});
+
 it("opens a retained result, pages with the server offset, and finds exact text", async () => {
 	const props = detailProps();
 	const reference = {

@@ -633,13 +633,7 @@ export function ChatThread({
 				!model.allowed &&
 				model.selectable &&
 				model.deniedBy?.filter === "provider_spend_limit"
-					? [
-							{
-								ref: model.ref,
-								label: model.label,
-								reason: model.deniedBy.detail,
-							},
-						]
+					? [{ ...model, reason: model.deniedBy.detail }]
 					: [],
 			),
 		[modelCatalog.data],
@@ -661,8 +655,12 @@ export function ChatThread({
 					routedDefault: modelCatalog.data?.routing.modelRef,
 				})
 			: null;
+	const selectedModel = resolvableModels.find(
+		(model) => model.ref === selectedModelRef,
+	);
 	const selectedModelLabel =
-		resolvableModels.find((model) => model.ref === selectedModelRef)?.label ??
+		selectedModel?.presentation?.displayName ??
+		selectedModel?.label ??
 		selectedModelRef ??
 		"The selected model";
 	// Image capability gate. A MIME type says what the file is; it says nothing

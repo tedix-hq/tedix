@@ -353,11 +353,16 @@ export async function buildModelCatalogProjection(
 			entries: catalog.entries,
 			nowMs,
 		}),
-	}).map((model) =>
-		hiddenByOrganization.has(model.ref)
-			? { ...model, hiddenByOrganization: true }
-			: model,
-	);
+	}).map((model) => {
+		const presentation = preferences?.presentationByRef?.[model.ref];
+		return {
+			...model,
+			...(hiddenByOrganization.has(model.ref)
+				? { hiddenByOrganization: true }
+				: {}),
+			...(presentation ? { presentation } : {}),
+		};
+	});
 
 	const selections = await buildSelections({
 		db: input.db,

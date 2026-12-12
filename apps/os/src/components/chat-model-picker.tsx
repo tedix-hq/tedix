@@ -11,8 +11,12 @@ import {
 } from "@/components/kumo/dropdown-menu";
 
 import { Star } from "@phosphor-icons/react";
+import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 
-type PickerModel = { ref: string; label: string };
+type PickerModel = Pick<
+	ModelCatalogModel,
+	"ref" | "label" | "modelId" | "presentation"
+>;
 
 /**
  * The composer's model button always names what will answer. With nothing
@@ -39,8 +43,9 @@ export function ChatModelPicker({
 	selectedRef: string | null;
 	onSelect: (ref: string) => void;
 }) {
+	const selected = models.find((model) => model.ref === selectedRef);
 	const label =
-		models.find((model) => model.ref === selectedRef)?.label ?? "Auto";
+		selected?.presentation?.displayName ?? selected?.label ?? "Auto";
 	const favoriteChoices = choices.filter((model) =>
 		favorites.includes(model.ref),
 	);
@@ -49,16 +54,29 @@ export function ChatModelPicker({
 	);
 	const renderChoice = (model: PickerModel) => {
 		const starred = favorites.includes(model.ref);
+		const name = model.presentation?.displayName ?? model.label;
 		return (
-			<DropdownMenuRadioItem closeOnClick key={model.ref} value={model.ref}>
-				<span className="flex-1">{model.label}</span>
+			<DropdownMenuRadioItem
+				closeOnClick
+				key={model.ref}
+				value={model.ref}
+				title={model.modelId}
+			>
+				<span className="grid min-w-0 flex-1">
+					<span className="truncate">{name}</span>
+					{model.presentation?.note && (
+						<span className="whitespace-normal [overflow-wrap:anywhere] type-tedix-caption text-kumo-subtle">
+							{model.presentation.note}
+						</span>
+					)}
+				</span>
 				{onToggleFavorite && (
 					<button
 						type="button"
 						aria-label={
 							starred
-								? `Remove ${model.label} from favourites`
-								: `Add ${model.label} to favourites`
+								? `Remove ${name} from favourites`
+								: `Add ${name} to favourites`
 						}
 						aria-pressed={starred}
 						className="inline-flex items-center"
@@ -85,7 +103,7 @@ export function ChatModelPicker({
 				className="chat-composer-picker"
 				disabled
 				aria-label={`Model: ${label}`}
-				title="Your organization picks the model"
+				title={selected?.modelId ?? "Your organization picks the model"}
 			>
 				<span className="truncate">{label}</span>
 			</Button>
@@ -101,6 +119,7 @@ export function ChatModelPicker({
 						variant="ghost"
 						className="chat-composer-picker"
 						aria-label={`Model: ${label}`}
+						title={selected?.modelId}
 					>
 						<span className="truncate">{label}</span>
 					</Button>
@@ -129,11 +148,20 @@ export function ChatModelPicker({
 							key={model.ref}
 							value={model.ref}
 							disabled
-							title={model.reason}
+							title={model.modelId}
 						>
-							<span className="flex flex-col">
-								<span>{model.label} (unavailable)</span>
-								<span className="text-xs text-kumo-subtle">{model.reason}</span>
+							<span className="flex min-w-0 flex-col whitespace-normal [overflow-wrap:anywhere]">
+								<span>
+									{model.presentation?.displayName ?? model.label} (unavailable)
+								</span>
+								{model.presentation?.note && (
+									<span className="type-tedix-caption text-kumo-subtle">
+										{model.presentation.note}
+									</span>
+								)}
+								<span className="type-tedix-caption text-kumo-subtle">
+									{model.reason}
+								</span>
 							</span>
 						</DropdownMenuRadioItem>
 					))}
