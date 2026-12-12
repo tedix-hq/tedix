@@ -1,10 +1,14 @@
-import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { getViteConfig } from "./templates/marketing/node_modules/astro/dist/config/entrypoint.js";
 import react from "./templates/marketing/node_modules/@astrojs/react/dist/index.js";
-import icon from "./templates/marketing/node_modules/astro-iconset/dist/index.js";
 
-const template = fileURLToPath(
-	new URL("./templates/marketing/", import.meta.url),
+const templateUrl = new URL("./templates/marketing/", import.meta.url);
+const template = fileURLToPath(templateUrl);
+// The marketing template owns this integration and installs it separately.
+const templateRequire = createRequire(templateUrl);
+const { default: icon } = await import(
+	pathToFileURL(templateRequire.resolve("astro-iconset")).href
 );
 const formEmbed = fileURLToPath(
 	new URL(

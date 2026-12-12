@@ -66,7 +66,6 @@ export type TediApprovalRequestRow = typeof tediApprovalRequests.$inferSelect;
 export type WorkItemRow = typeof workItems.$inferSelect;
 type WorkItemInsert = typeof workItems.$inferInsert;
 type WorkItemCommentRow = typeof workItemComments.$inferSelect;
-type WorkItemCommentInsert = typeof workItemComments.$inferInsert;
 export type WorkItemRelationRow = typeof workItemRelations.$inferSelect;
 export type WorkAttemptRow = typeof workAttempts.$inferSelect;
 type WorkEventRow = typeof workEvents.$inferSelect;
@@ -232,22 +231,6 @@ export function runningWorkAttempt(
 		summary: null,
 		version: 1,
 		metadata: {},
-	};
-}
-
-export function normalizeWorkItemCommentInsert(
-	input: WorkItemCommentInsert,
-): WorkItemCommentRow {
-	return {
-		id: input.id,
-		workItemId: input.workItemId,
-		orgId: input.orgId,
-		authorType: input.authorType,
-		authorId: input.authorId ?? null,
-		body: input.body,
-		eventType: input.eventType ?? "comment",
-		metadata: input.metadata ?? {},
-		createdAt: input.createdAt,
 	};
 }
 
