@@ -164,7 +164,7 @@ export function unreadWhileMuted(unread: WorkspaceUnread): WorkspaceUnread {
 }
 
 export type WorkspaceReadTarget =
-	| { type: "chat"; conversationId?: string }
+	| { type: "chat"; conversationId?: string; position?: number }
 	| { type: "file"; outputId: string }
 	| { type: "all" }
 	| { type: "visit" };
@@ -173,7 +173,9 @@ export type WorkspaceReadTarget =
  * Move a marker after the person looked at something. `position` is the
  * workspace's newest feed sequence number. A first visit starts the marker at
  * that position, so history from before the person ever opened the workspace
- * is never unread.
+ * is never unread. A chat mark that names the position the person saw moves
+ * no further than it, and never past the workspace's newest position, so a
+ * reply that arrived while the mark was on its way stays unread.
  */
 export function advanceReadMarker(
 	marker: WorkspaceReadMarker | null,
@@ -184,13 +186,20 @@ export function advanceReadMarker(
 		return { floor: position, chat: position, chats: {}, files: {} };
 	if (target.type === "visit") return marker;
 	if (target.type === "chat") {
-		if (!target.conversationId)
-			return { ...marker, chat: Math.max(marker.chat, position), chats: {} };
+		const seen = Math.min(target.position ?? position, position);
+		if (!target.conversationId) {
+			const chat = Math.max(marker.chat, seen);
+			// A conversation already read further than this keeps its marker.
+			const chats = Object.fromEntries(
+				Object.entries(marker.chats).filter(([, seq]) => seq > chat),
+			);
+			return { ...marker, chat, chats };
+		}
 		const chats = { ...marker.chats };
 		// Rows written before conversations were recorded have no id; seeing
 		// any conversation clears them too.
 		for (const id of [target.conversationId, ""])
-			chats[id] = Math.max(chats[id] ?? 0, position);
+			chats[id] = Math.max(chats[id] ?? 0, seen);
 		return { ...marker, chats };
 	}
 	return {

@@ -212,12 +212,20 @@ export function useWorkspaceUnread(
 
 	const unreadHere =
 		enabled && unread?.workspaceId === workspaceId ? unread : undefined;
-	const chatUnread =
-		conversationId !== null &&
-		!!unreadHere?.conversations.some(
-			(entry) =>
-				entry.conversationId === conversationId || entry.conversationId === "",
-		);
+	// The newest row the person has on screen bounds the mark, so a reply that
+	// arrives while it is on its way stays unread.
+	const chatPosition =
+		conversationId === null
+			? 0
+			: (unreadHere?.conversations ?? []).reduce(
+					(newest, entry) =>
+						entry.conversationId === conversationId ||
+						entry.conversationId === ""
+							? Math.max(newest, entry.position)
+							: newest,
+					0,
+				);
+	const chatUnread = chatPosition > 0;
 	const fileUnread =
 		outputId !== null && !!unreadHere?.fileIds.includes(outputId);
 	useEffect(() => {
@@ -225,7 +233,10 @@ export function useWorkspaceUnread(
 		const mark = () => {
 			if (!lookingAtTab()) return;
 			if (chatUnread && conversationId)
-				mutate({ workspaceId, target: { type: "chat", conversationId } });
+				mutate({
+					workspaceId,
+					target: { type: "chat", conversationId, position: chatPosition },
+				});
 			else if (fileUnread && outputId)
 				mutate({ workspaceId, target: { type: "file", outputId } });
 		};
@@ -237,6 +248,7 @@ export function useWorkspaceUnread(
 			document.removeEventListener("visibilitychange", mark);
 		};
 	}, [
+		chatPosition,
 		chatUnread,
 		conversationId,
 		fileUnread,

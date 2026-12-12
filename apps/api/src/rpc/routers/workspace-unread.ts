@@ -100,17 +100,21 @@ function state(
 	unread: WorkspaceUnread,
 	follows: WorkspaceChatFollows,
 ): WorkspaceUnreadState {
-	const conversations = new Map<string, number>();
+	const conversations = new Map<string, { count: number; position: number }>();
 	for (const item of unread.chat) {
 		const id = item.conversationId ?? "";
-		conversations.set(id, (conversations.get(id) ?? 0) + 1);
+		const entry = conversations.get(id);
+		conversations.set(id, {
+			count: (entry?.count ?? 0) + 1,
+			position: Math.max(entry?.position ?? 0, Number(item.id)),
+		});
 	}
 	return {
 		...counts(workspaceId, unread),
 		fileIds: unread.files.flatMap((item) => item.outputId ?? []),
-		conversations: [...conversations].map(([conversationId, count]) => ({
+		conversations: [...conversations].map(([conversationId, entry]) => ({
 			conversationId,
-			count,
+			...entry,
 		})),
 		notifyingConversationIds: [...follows.keys()].filter((id) =>
 			chatNotificationsOn(follows, id),

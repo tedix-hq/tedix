@@ -8,6 +8,13 @@ import * as z from "zod";
  * every conversation.
  */
 
+/** A workspace feed sequence number. */
+const WorkspaceFeedPositionSchema = z
+	.number()
+	.int()
+	.positive()
+	.max(Number.MAX_SAFE_INTEGER);
+
 export const WorkspaceUnreadKindSchema = z.enum([
 	/** A person posted in the workspace chat. */
 	"message",
@@ -65,6 +72,8 @@ export const WorkspaceUnreadStateSchema = WorkspaceUnreadCountsSchema.extend({
 		z.object({
 			conversationId: z.string(),
 			count: z.number().int().positive(),
+			/** Feed position of the newest unread row counted here; a chat mark passes it back as its bound. */
+			position: WorkspaceFeedPositionSchema,
 		}),
 	),
 	/**
@@ -95,6 +104,11 @@ export const WorkspaceMarkReadInputSchema = z.object({
 			type: z.literal("chat"),
 			/** One conversation; leave out to mark every conversation read. */
 			conversationId: z.string().min(1).max(200).optional(),
+			/**
+			 * Newest feed position the person saw. Rows after it stay unread;
+			 * leave out to mark up to the workspace's newest position.
+			 */
+			position: WorkspaceFeedPositionSchema.optional(),
 		}),
 		z.object({ type: z.literal("file"), outputId: z.string().uuid() }),
 		z.object({ type: z.literal("all") }),
