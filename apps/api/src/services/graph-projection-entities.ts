@@ -19,7 +19,7 @@ import type {
 	GraphEntityResolution,
 	SyncEvent,
 } from "../integrations/graph-db/types";
-import type { GraphProjectionExtensionHydrator } from "./graph-projection-drain";
+import type { GraphProjectionExtensionHydrator } from "./graph-projection-hydrate";
 
 export function graphEntityFromCanonical(
 	entity: MemoryEntityProjection,

@@ -432,13 +432,15 @@ export const graphSync = authed.graph.sync
 				writer ? "Graph DB is not healthy" : "Graph DB is not configured",
 			);
 		}
+		const { drainGraphProjectionOrganization } =
+			await loadGraphProjectionDrain();
 		const {
-			drainGraphProjectionOrganization,
 			GRAPH_PROJECTION_REPAIR_CLEANUP_D1_QUERY_BUDGET,
 			GraphProjectionRepairQueryBudgetError,
-			planPostRepairGraphProjectionDrain,
 			repairGraphProjectionCore,
-		} = await loadGraphProjectionDrain();
+		} = await import("../../../services/graph-projection-repair");
+		const { planPostRepairGraphProjectionDrain } =
+			await import("../../../services/graph-repair-events");
 		const { hydrateMemoryEntityProjectionEvent } =
 			await loadGraphProjectionEntities();
 		const {

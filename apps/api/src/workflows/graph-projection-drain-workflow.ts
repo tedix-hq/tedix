@@ -432,7 +432,7 @@ async function hydrateBatch(
 	// this the edge fails, is retried, and is finally poisoned and skipped —
 	// which no longer deadlocks the organization but does silently drop the edge.
 	const { edgeEndpointFactEvents } =
-		await import("../services/graph-projection-drain");
+		await import("../services/graph-projection-hydrate");
 	const endpoints = await edgeEndpointFactEvents(
 		db,
 		organizationId,

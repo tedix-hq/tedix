@@ -36,10 +36,8 @@ vi.mock("@tedix/db/queries/graph-projection", async () => {
 	};
 });
 
-import {
-	drainGraphProjectionOrganization,
-	repairGraphProjectionCore,
-} from "./graph-projection-drain";
+import { drainGraphProjectionOrganization } from "./graph-projection-drain";
+import { repairGraphProjectionCore } from "./graph-projection-repair";
 
 const PROJECTION_EPOCH = "generation-a";
 
