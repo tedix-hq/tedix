@@ -22,6 +22,7 @@ import {
 	SidebarProvider,
 	useSidebar,
 } from "@/components/kumo/sidebar";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
 import { TedixBrandMark } from "@/shared/tedix-brand";
@@ -167,10 +168,34 @@ function AccountMenuTrigger({ label }: { label: string | undefined }) {
  * Focused full-page panel for single-step account flows (first-run naming,
  * creating another organization) that have no section menu.
  */
-export function AccountFocusPanel({ children }: { children: ReactNode }) {
+export function AccountFocusPanel({
+	title,
+	description,
+	isPending = false,
+	children,
+}: {
+	title?: ReactNode;
+	description?: ReactNode;
+	isPending?: boolean;
+	children: ReactNode;
+}) {
 	return (
 		<main className="grid min-h-[var(--viewport-tedix-height)] items-start justify-items-center bg-kumo-recessed px-5 py-[clamp(24px,5vw,56px)] max-md:p-0">
-			{children}
+			<Surface
+				tier="panel"
+				className="w-full max-w-140 max-md:min-h-dvh max-md:rounded-none max-md:border-0"
+			>
+				<PageShell
+					title={title}
+					description={description}
+					above={<TedixBrandMark />}
+					isPending={isPending}
+					aria-busy={isPending || undefined}
+					className="gap-4 px-5 py-5 sm:px-8 sm:py-8"
+				>
+					{children}
+				</PageShell>
+			</Surface>
 		</main>
 	);
 }

@@ -46,19 +46,10 @@ import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { Kbd } from "@/components/kumo/kbd";
 import { Link } from "@/components/kumo/link";
 import { SearchInput } from "@/components/kumo/search-input";
-import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
-import { TedixBrandMark } from "@/shared/tedix-brand";
 import { AccountFocusPanel } from "./account-frame";
-
-/**
- * The bounded onboarding panel inside `AccountFocusPanel`. `Surface` owns
- * background, line and radius; phones get the panel edge to edge.
- */
-const ONBOARDING_PANEL =
-	"flex w-full max-w-140 flex-col gap-4 p-5 sm:p-8 max-md:min-h-dvh max-md:rounded-none max-md:border-0";
 
 /** Divided-collection row rhythm, shared by the enabled and provisioning rows. */
 const WORKSPACE_ROW =
@@ -234,57 +225,34 @@ function OrganizationOnboardingFormView({
 		name.trim().length > 0 && workspaceUrl !== null && !slugUnavailable;
 	if (successUrl) {
 		return (
-			<AccountFocusPanel>
-				<Surface tier="panel" className={ONBOARDING_PANEL}>
-					<TedixBrandMark />
-					<div
-						className="grid justify-items-center gap-2.5 pt-4 pb-2 text-center"
-						role="status"
+			<AccountFocusPanel title="Your organization is ready">
+				<div className="grid justify-items-start gap-2.5" role="status">
+					<span
+						className="grid size-11 place-items-center rounded-full bg-kumo-fill text-kumo-brand"
+						aria-hidden="true"
 					>
-						<span
-							className="grid size-11 place-items-center rounded-full bg-kumo-fill text-kumo-brand"
-							aria-hidden="true"
-						>
-							<Check size={24} weight="bold" />
-						</span>
-						<Text
-							as="h1"
-							role="title"
-							tone="strong"
-							weight="semibold"
-							className="text-balance leading-tight"
-						>
-							Your organization is ready
-						</Text>
-						<Link className="break-all font-mono" href={successUrl}>
-							{displayHost(successUrl)}
-						</Link>
-						<Text role="control" tone="secondary">
-							Opening your organization…
-						</Text>
-					</div>
-				</Surface>
+						<Check size={24} weight="bold" />
+					</span>
+					<Link className="break-all font-mono" href={successUrl}>
+						{displayHost(successUrl)}
+					</Link>
+					<Text role="control" tone="secondary">
+						Opening your organization…
+					</Text>
+				</div>
 			</AccountFocusPanel>
 		);
 	}
 	return (
-		<AccountFocusPanel>
-			<Surface tier="panel" className={ONBOARDING_PANEL}>
-				<TedixBrandMark />
-				<Text
-					as="h1"
-					role="title"
-					tone="strong"
-					weight="semibold"
-					className="text-balance leading-tight"
-				>
-					{localEvaluation ? "Name your OS" : "Create your organization"}
-				</Text>
-				<Text role="control" tone="secondary">
-					{localEvaluation
-						? "Start with an empty organization on this machine. Choose its name and local address."
-						: "Choose a name and web address for your organization. Tedix Cloud is in private beta, by invitation."}
-				</Text>
+		<AccountFocusPanel
+			title={localEvaluation ? "Name your OS" : "Create your organization"}
+			description={
+				localEvaluation
+					? "Start with an empty organization on this machine. Choose its name and local address."
+					: "Choose a name and web address for your organization. Tedix Cloud is in private beta, by invitation."
+			}
+		>
+			<div className="grid gap-4">
 				{email ? (
 					<Text role="control" tone="secondary">
 						{localEvaluation ? "Local profile" : "Signed in as"}{" "}
@@ -443,7 +411,7 @@ function OrganizationOnboardingFormView({
 							? "Tedix creates your organization, then returns you to the CLI on your device."
 							: "Your organization gets its own private address. Invite your team and adjust settings once you're in."}
 				</Text>
-			</Surface>
+			</div>
 		</AccountFocusPanel>
 	);
 }

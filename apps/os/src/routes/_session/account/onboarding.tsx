@@ -1,11 +1,12 @@
-import { Loader } from "@/components/kumo/loader";
+import { LoadError } from "@/components/kumo/alert";
+import { Skeleton } from "@/components/kumo/skeleton";
+import { AccountFocusPanel } from "@/account/account-frame";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { OrganizationOnboardingForm } from "@/account/organization-launcher-page";
 import { useOsOnboardingState } from "@/account/use-os-onboarding-state";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { useOsIdentity } from "@/lib/use-os-identity";
-import { TedixBrandMark } from "@/shared/tedix-brand";
 
 // First-class first-run naming. Reached only when the caller has no provisioned
 // OS membership yet but owns a bootstrapped organization; anyone already
@@ -26,7 +27,8 @@ function AccountOnboardingRoute() {
 	const tenant = resolveOsTenant(window.location.hostname);
 	const localEvaluation = tenant.kind === "local";
 	const identity = useOsIdentity();
-	const { items, onboardingOwner, isLoading } = useOsOnboardingState();
+	const { items, onboardingOwner, isLoading, error, refetch } =
+		useOsOnboardingState();
 
 	// An already-onboarded member creating an additional workspace: the form
 	// creates the organization itself, so no bootstrap state is needed and the
@@ -43,11 +45,27 @@ function AccountOnboardingRoute() {
 
 	if (isLoading) {
 		return (
-			<main className="centered-state" aria-busy="true">
-				<TedixBrandMark />
-				<Loader size="base" />
-				<p>Preparing your workspace…</p>
-			</main>
+			<AccountFocusPanel isPending>
+				<p className="sr-only" role="status">
+					Preparing your workspace…
+				</p>
+				<div className="grid gap-4" aria-hidden="true">
+					<Skeleton className="h-14" />
+					<Skeleton className="h-14" />
+					<Skeleton className="h-10" />
+				</div>
+			</AccountFocusPanel>
+		);
+	}
+	if (error) {
+		return (
+			<AccountFocusPanel title="Set up your workspace">
+				<LoadError
+					title="Could not prepare your workspace"
+					error={error}
+					onRetry={refetch}
+				/>
+			</AccountFocusPanel>
 		);
 	}
 	if (items.length > 0 || !onboardingOwner) {
