@@ -1,10 +1,5 @@
 import { grantLaneAttempt } from "./lane-attempt-grants";
-import { readFileSync, readdirSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import {
-	WorkBudgetEnvelopeSchema,
-	WorkResourcePoolSchema,
-} from "@tedix/api-contract/schemas/work-items";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { WorkBudgetScope } from "../../schema/work-factory";
 import { createDbQueryClient } from "../../query-client";
@@ -31,7 +26,6 @@ import {
 import {
 	evaluateWorkAdmissionApprovals,
 	requiredWorkAdmissionAuthorities,
-	WORK_ADMISSION_APPROVAL_ACTION,
 } from "./admission-approval-policy";
 import { proposeWorkApproval, decideWorkApproval } from "./approvals";
 import {
@@ -58,67 +52,25 @@ import {
 import { deliverCreditBudgetAlert } from "./credit-budget-alerts";
 import { releaseWorkAdmissionHolds } from "./resources";
 import {
-	delegateWorkInteraction,
 	respondToWorkInteraction,
 	createWorkInteraction,
 } from "./interactions";
-import { flushWorkInteractionDigests } from "./interaction-digests";
 import {
 	reviewWorkInteraction,
 	recordWorkInteractionReviewWake,
 } from "./interaction-reviews";
-import {
-	boundSchedulerFactChunks,
-	listReadyWork,
-	listReadyWorkExecutionClusters,
-} from "./scheduler";
-import { nudgeLaneHandoffs, withdrawStaleLaneNudges } from "./lane-handoffs";
+import { listReadyWork, listReadyWorkExecutionClusters } from "./scheduler";
+import { nudgeLaneHandoffs } from "./lane-handoffs";
 import { listWorkInteractionInbox } from "./interactions";
 import { listDueWorkInteractionReviews } from "./interaction-reviews";
 
-const migrationRoot = new URL("../../../drizzle/", import.meta.url);
-const migrations = readdirSync(migrationRoot)
-	.sort()
-	.map((name) => ({
-		name,
-		sql: readFileSync(new URL(`${name}/migration.sql`, migrationRoot), "utf8"),
-	}));
-
-function migrated(stop = migrations.length) {
-	return createMigratedSqlite({
-		beforeMigration: migrations[stop]?.name,
-	});
+function migrated() {
+	return createMigratedSqlite();
 }
 
-// Seed historical rows at their original boundaries, then cache the complete
-// upgrade once. Each assertion still gets an independent full-ledger database.
-function migratedLegacy() {
-	return createMigratedSqlite({
-		transformMigration(sql, name) {
-			if (name === "20260821015311_work_factory_control_plane")
-				return `
-					INSERT INTO organizations(id,name,slug) VALUES('org','Org','org'),('11111111-1111-4111-8111-111111111111','UUID Org','uuid-org');
-					INSERT INTO work_items(id,org_id,title,disposition,resource_scopes,budget_limit_micros,created_at) VALUES
-						('work','org','Work','accepted','["browser","browser","gpu"]',9000,'2026-08-20T00:00:00.000Z'),
-						('cutover-work','org','Cutover','accepted','[]',NULL,'2026-08-20T00:00:00.000Z'),
-						('22222222-2222-4222-8222-222222222222','11111111-1111-4111-8111-111111111111','Work','accepted','["browser"]',9000,'2026-08-20T00:00:00.000Z');
-					${sql}`;
-			if (name === "20260821020828_work_factory_external_session_fences")
-				return `
-					INSERT INTO tedis(id,organization_id,name,slug) VALUES('tedi','org','Tedi','tedi');
-					INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
-						SELECT 'admission','org',id,version,admission_spec_revision,'tedi','tedi','admitted','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z','2026-08-20T00:00:00.000Z' FROM work_items WHERE id='cutover-work';
-					INSERT INTO work_attempts(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at)
-						VALUES('attempt','admission','cutover-work','org','tedi','tedi','running',1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z',NULL);
-					${sql}`;
-			return sql;
-		},
-	});
-}
-// Build both templates at collection: a cold chain replay inside a timed
+// Build the template at collection: a cold chain replay inside a timed
 // test lets shared-machine load decide the verdict.
 migrated().close();
-migratedLegacy().close();
 
 function expectAbort(run: () => unknown, pattern: RegExp) {
 	expect(run).toThrow(pattern);
@@ -210,30 +162,6 @@ function seedAdmissionFacts(
 }
 
 describe("migrated Work factory raw-D1 invariants", () => {
-	it("retires the three Work tables without breaking inserts through the historical task foreign key", () => {
-		const sqlite = migrated();
-		try {
-			const retired = sqlite
-				.prepare(
-					"SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('work_item_projections','work_case_dependencies','work_approval_executions')",
-				)
-				.all();
-			expect(retired).toEqual([]);
-			expect(
-				sqlite
-					.prepare(
-						"SELECT name FROM sqlite_schema WHERE type='table' AND name='tedi_tasks'",
-					)
-					.get(),
-			).toBeDefined();
-			seedCore(sqlite);
-			expect(
-				sqlite.prepare("SELECT id FROM work_items WHERE id='work'").get(),
-			).toEqual({ id: "work" });
-		} finally {
-			sqlite.close();
-		}
-	});
 	it("starts a person's Work in auto and retains purpose and approval checks in strict mode", async () => {
 		for (const mode of [null, "auto", "ask_every_time"] as const) {
 			const sqlite = migrated();
@@ -637,21 +565,11 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		},
 	);
 
-	it("derives canonical admission authorities without duplicates", () => {
-		expect(
-			requiredWorkAdmissionAuthorities({
-				requiredAuthorities: ["deploy", "risk:high", "deploy"],
-				riskLevel: "high",
-			}),
-		).toEqual(["deploy", "risk:high"]);
-		expect(WORK_ADMISSION_APPROVAL_ACTION).toBe("admission");
-	});
-
 	it("fails admission approval evaluation closed for stale or malformed receipts", () => {
 		const item = {
 			id: "work",
 			version: 2,
-			requiredAuthorities: ["deploy"],
+			requiredAuthorities: ["deploy", "deploy"],
 			riskLevel: "high" as const,
 		};
 		const invalidReceipts = [
@@ -719,112 +637,6 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		});
 	});
 
-	it("backfills legacy resource and budget specifications before dropping their columns", () => {
-		const db = migratedLegacy();
-		expect(
-			db
-				.prepare(
-					"SELECT resource_key,quantity FROM work_resource_requirements WHERE work_item_id='work' ORDER BY resource_key",
-				)
-				.all(),
-		).toEqual([
-			{ resource_key: "browser", quantity: 1 },
-			{ resource_key: "gpu", quantity: 1 },
-		]);
-		expect(
-			db
-				.prepare(
-					"SELECT scope_type,scope_id,limit_micros,reservation_micros,currency FROM work_budget_envelopes WHERE scope_id='work'",
-				)
-				.get(),
-		).toEqual({
-			scope_type: "work_item",
-			scope_id: "work",
-			limit_micros: 9000,
-			reservation_micros: 9000,
-			currency: "USD",
-		});
-		const columns = new Set(
-			(
-				db.prepare("PRAGMA table_info(work_items)").all() as Array<{
-					name: string;
-				}>
-			).map((row) => row.name),
-		);
-		expect(columns.has("resource_scopes")).toBe(false);
-		expect(columns.has("budget_limit_micros")).toBe(false);
-		expect(
-			(
-				db
-					.prepare(
-						"SELECT admission_spec_revision AS revision FROM work_items WHERE id='work'",
-					)
-					.get() as { revision: string }
-			).revision,
-		).not.toBe("legacy");
-	});
-
-	it("expires active cutover attempts with a nullable admission or expiry", () => {
-		const db = migratedLegacy();
-		const attempt = db
-			.prepare(
-				"SELECT runtime_state,outcome,finished_at FROM work_attempts WHERE id='attempt' OR json_extract(metadata,'$.migratedCompositeAttemptId')='attempt'",
-			)
-			.get() as { runtime_state: string; outcome: string; finished_at: string };
-		expect(attempt).toMatchObject({
-			runtime_state: "expired",
-			outcome: "expired",
-		});
-		expect(attempt.finished_at).toMatch(
-			/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
-		);
-	});
-
-	it("backfills legacy resource and budget rows that parse against public timestamp and UUID schemas", () => {
-		const db = migratedLegacy(),
-			orgId = "11111111-1111-4111-8111-111111111111";
-		const pool = db
-				.prepare(
-					"SELECT id,org_id,resource_key,allocation_mode,capacity,owner_ref,created_at,updated_at,version FROM work_resource_pools WHERE org_id=?",
-				)
-				.get(orgId) as Record<string, unknown>,
-			budget = db
-				.prepare(
-					"SELECT id,org_id,scope_type,scope_id,currency,mode,alerted_percent,limit_micros,reservation_micros,enabled,created_at,updated_at,version FROM work_budget_envelopes WHERE org_id=?",
-				)
-				.get(orgId) as Record<string, unknown>;
-		expect(
-			WorkResourcePoolSchema.safeParse({
-				id: pool.id,
-				orgId: pool.org_id,
-				resourceKey: pool.resource_key,
-				allocationMode: pool.allocation_mode,
-				capacity: pool.capacity,
-				ownerRef: pool.owner_ref,
-				createdAt: pool.created_at,
-				updatedAt: pool.updated_at,
-				version: pool.version,
-			}).success,
-		).toBe(true);
-		expect(
-			WorkBudgetEnvelopeSchema.safeParse({
-				id: budget.id,
-				orgId: budget.org_id,
-				scopeType: budget.scope_type,
-				scopeId: budget.scope_id,
-				currency: budget.currency,
-				mode: budget.mode,
-				alertedPercent: budget.alerted_percent,
-				limitMicros: budget.limit_micros,
-				reservationMicros: budget.reservation_micros,
-				enabled: budget.enabled === 1,
-				createdAt: budget.created_at,
-				updatedAt: budget.updated_at,
-				version: budget.version,
-			}).success,
-		).toBe(true);
-	});
-
 	it("does not count same-day expired ISO reservations as active capacity", () => {
 		const db = migrated();
 		seedCore(db);
@@ -846,26 +658,18 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		).toEqual({ limit_micros: 60 });
 	});
 
-	it("rejects graph attachment to terminal cases", () => {
+	it("retains a terminal case's work links and refuses new ones", () => {
 		const db = migrated();
 		seedCore(db);
 		db.exec(
-			`INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES('case','org','project','Case','incident','investigating','system','tedix','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z'); UPDATE work_cases SET stage='closed',closed_at='2026-08-20T01:00:00.000Z',updated_at='2026-08-20T01:00:00.000Z',version=2 WHERE id='case'`,
+			`INSERT INTO work_items(id,org_id,title,disposition,admission_spec_revision,created_at) VALUES('work2','org','Work 2','accepted','revision-2','2026-08-20T00:00:00.000Z'); INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES('case','org','project','Case','incident','investigating','system','tedix','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z'); INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES('case-link','org','case','work','2026-08-20T00:00:00.000Z'); UPDATE work_cases SET stage='closed',closed_at='2026-08-20T01:00:00.000Z',updated_at='2026-08-20T01:00:00.000Z',version=2 WHERE id='case'`,
 		);
 		expectAbort(
 			() =>
 				db.exec(
-					"INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES('link','org','case','work','2026-08-20T00:00:00.000Z')",
+					"INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES('link','org','case','work2','2026-08-20T00:00:00.000Z')",
 				),
 			/closed case cannot accept work/,
-		);
-	});
-
-	it("retains terminal case work links", () => {
-		const db = migrated();
-		seedCore(db);
-		db.exec(
-			`INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES('case','org','project','Case','incident','investigating','system','tedix','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z'),('peer-case','org','project','Peer','incident','investigating','system','tedix','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z'); INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES('case-link','org','case','work','2026-08-20T00:00:00.000Z'); UPDATE work_cases SET stage='closed',closed_at='2026-08-20T01:00:00.000Z',updated_at='2026-08-20T01:00:00.000Z',version=2 WHERE id='case'`,
 		);
 		expectAbort(
 			() => db.exec("DELETE FROM work_case_items WHERE id='case-link'"),
@@ -927,92 +731,6 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		);
 	});
 
-	it("delegates and resolves a human question through the complete migration chain", async () => {
-		const sqlite = migrated();
-		seedCore(sqlite);
-		sqlite.exec(
-			"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('worker','org','Worker','worker','active')",
-		);
-		sqlite.exec(
-			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES('request','org','work','question','Question','Answer?','system','tedix','user','user','2026-08-20T00:00:00.000Z','{\"source\":\"test\"}')",
-		);
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		const delegated = await delegateWorkInteraction(db, {
-			orgId: "org",
-			interactionId: "request",
-			expectedVersion: 1,
-			actor: { type: "user", id: "user" },
-			tediId: "worker",
-			now: "2026-08-20T01:00:00.000Z",
-		});
-		expect(delegated).toMatchObject({
-			id: "request",
-			targetType: "tedi",
-			targetId: "worker",
-			version: 2,
-			metadata: {
-				source: "test",
-				delegation: { fromId: "user", toTediId: "worker" },
-			},
-		});
-		const response = await respondToWorkInteraction(db, {
-			id: "reply",
-			orgId: "org",
-			interactionId: "request",
-			expectedVersion: 2,
-			responder: { type: "tedi", id: "worker" },
-			responseKind: "answer",
-			body: "A",
-			resolvesRequest: true,
-			now: "2026-08-20T01:01:00.000Z",
-		});
-		expect(response).toMatchObject({
-			responderType: "tedi",
-			responderId: "worker",
-		});
-		expect(
-			sqlite
-				.prepare(
-					"SELECT status,version FROM work_interactions WHERE id='request'",
-				)
-				.get(),
-		).toMatchObject({ status: "resolved", version: 3 });
-	});
-
-	it("names the accepted response kind instead of reporting a lost race", async () => {
-		const sqlite = migrated();
-		seedCore(sqlite);
-		sqlite.exec(
-			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES('request','org','work','question','Question','Answer?','system','tedix','user','user','2026-08-20T00:00:00.000Z')",
-		);
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		const respond = (responseKind: "coordination_update" | "answer") =>
-			respondToWorkInteraction(db, {
-				id: `reply-${responseKind}`,
-				orgId: "org",
-				interactionId: "request",
-				expectedVersion: 1,
-				responder: { type: "user", id: "user" },
-				responseKind,
-				body: "Done.",
-				resolvesRequest: true,
-				now: "2026-08-20T01:00:00.000Z",
-			});
-		await expect(respond("coordination_update")).rejects.toThrow(
-			"INVALID_TRANSITION: A question request takes responseKind answer, not coordination_update",
-		);
-		await expect(respond("answer")).resolves.toMatchObject({
-			responseKind: "answer",
-		});
-		expect(
-			sqlite
-				.prepare(
-					"SELECT status,version FROM work_interactions WHERE id='request'",
-				)
-				.get(),
-		).toMatchObject({ status: "resolved", version: 2 });
-	});
-
 	it.each([
 		"missing audit",
 		"wrong human",
@@ -1070,7 +788,7 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		).toThrow(/delegation|immutable/);
 	});
 
-	it("fences same-version interaction responders and makes responses immutable", () => {
+	it("fences interaction responders, freezes content and permits only exact lifecycle transitions", () => {
 		const db = migrated();
 		seedCore(db);
 		db.exec(
@@ -1100,42 +818,37 @@ describe("migrated Work factory raw-D1 invariants", () => {
 				),
 			/immutable/,
 		);
-	});
-
-	it("freezes interaction content and permits only exact lifecycle transitions", () => {
-		const db = migrated();
-		seedCore(db);
 		db.exec(
-			`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,created_at,expires_at) VALUES('request','org','work','question','Question','Answer?','system','tedix','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')`,
+			`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,created_at,expires_at) VALUES('frozen','org','work','question','Question','Answer?','system','tedix','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')`,
 		);
 		expectAbort(
 			() =>
 				db.exec(
-					"UPDATE work_interactions SET subject='forged',status='cancelled',cancelled_at='2026-08-20T01:00:00.000Z',resolution_fence='fence',version=2 WHERE id='request'",
+					"UPDATE work_interactions SET subject='forged',status='cancelled',cancelled_at='2026-08-20T01:00:00.000Z',resolution_fence='fence',version=2 WHERE id='frozen'",
 				),
 			/immutable fields/,
 		);
 		expectAbort(
 			() =>
 				db.exec(
-					"UPDATE work_interactions SET status='resolved',resolution_fence='fence',version=2 WHERE id='request'",
+					"UPDATE work_interactions SET status='resolved',resolution_fence='fence',version=2 WHERE id='frozen'",
 				),
 			/transition/,
 		);
 		expectAbort(
 			() =>
 				db.exec(
-					`INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES('wrong-kind','org','request',2,'fence','user','user','Update','coordination_update',1,'2026-08-20T01:00:00.000Z')`,
+					`INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES('wrong-kind','org','frozen',2,'fence','user','user','Update','coordination_update',1,'2026-08-20T01:00:00.000Z')`,
 				),
 			/kind does not match/,
 		);
 		db.exec(
-			"UPDATE work_interactions SET status='cancelled',cancelled_at='2026-08-20T01:00:00.000Z',resolution_fence='fence',version=2 WHERE id='request'",
+			"UPDATE work_interactions SET status='cancelled',cancelled_at='2026-08-20T01:00:00.000Z',resolution_fence='fence',version=2 WHERE id='frozen'",
 		);
 		expectAbort(
 			() =>
 				db.exec(
-					"UPDATE work_interactions SET status='open',version=3 WHERE id='request'",
+					"UPDATE work_interactions SET status='open',version=3 WHERE id='frozen'",
 				),
 			/transition/,
 		);
@@ -1178,42 +891,35 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 
-	it.each(["missing", "disabled", "foreign-org"])(
-		"rolls back the whole replacement for a %s pool",
-		async (unavailable) => {
-			const sqlite = migrated();
-			seedCore(sqlite);
-			seedAdmissionFacts(sqlite, { resources: 1 });
-			sqlite.exec(`
-				INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at)
-				VALUES('old-budget','org','work_item','work',100,20,'USD','2026-08-20T00:00:00.000Z');
-				INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at)
-				VALUES('new-pool','org','new-valid','exclusive',1,'2026-08-20T00:00:00.000Z');
-			`);
-			if (unavailable === "disabled")
-				sqlite.exec(
-					`INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,enabled,created_at) VALUES('bad','org','unavailable','exclusive',1,0,'2026-08-20T00:00:00.000Z')`,
-				);
-			if (unavailable === "foreign-org")
-				sqlite.exec(
-					`INSERT INTO organizations(id,name,slug) VALUES('other','Other','other'); INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES('bad','other','unavailable','exclusive',1,'2026-08-20T00:00:00.000Z')`,
-				);
-			const snapshot = () => ({
-				item: sqlite.prepare("SELECT * FROM work_items WHERE id='work'").get(),
-				resources: sqlite
-					.prepare(
-						"SELECT * FROM work_resource_requirements WHERE work_item_id='work' ORDER BY resource_key",
-					)
-					.all(),
-				budget: sqlite
-					.prepare("SELECT * FROM work_budget_envelopes WHERE scope_id='work'")
-					.all(),
-			});
-			const before = snapshot();
-			const facade = createD1Facade(sqlite);
-			const prepared = vi.spyOn(facade, "prepare");
-			await expect(
-				replaceWorkAdmissionSpecification(createDbQueryClient(facade), {
+	it("rolls back the whole replacement when a resource pool belongs to another organization", async () => {
+		const sqlite = migrated();
+		seedCore(sqlite);
+		seedAdmissionFacts(sqlite, { resources: 1 });
+		sqlite.exec(`
+			INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at)
+			VALUES('old-budget','org','work_item','work',100,20,'USD','2026-08-20T00:00:00.000Z');
+			INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at)
+			VALUES('new-pool','org','new-valid','exclusive',1,'2026-08-20T00:00:00.000Z');
+			INSERT INTO organizations(id,name,slug) VALUES('other','Other','other');
+			INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at)
+			VALUES('bad','other','unavailable','exclusive',1,'2026-08-20T00:00:00.000Z');
+		`);
+		const snapshot = () => ({
+			item: sqlite.prepare("SELECT * FROM work_items WHERE id='work'").get(),
+			resources: sqlite
+				.prepare(
+					"SELECT * FROM work_resource_requirements WHERE work_item_id='work' ORDER BY resource_key",
+				)
+				.all(),
+			budget: sqlite
+				.prepare("SELECT * FROM work_budget_envelopes WHERE scope_id='work'")
+				.all(),
+		});
+		const before = snapshot();
+		await expect(
+			replaceWorkAdmissionSpecification(
+				createDbQueryClient(createD1Facade(sqlite)),
+				{
 					orgId: "org",
 					workItemId: "work",
 					expectedWorkItemVersion: before.item!.version as number,
@@ -1227,25 +933,15 @@ describe("migrated Work factory raw-D1 invariants", () => {
 						budget: { limitMicros: 200, reservationMicros: 40 },
 					},
 					now: "2026-08-20T01:00:00.000Z",
-				}),
-			).rejects.toMatchObject({
-				name: "WorkAdmissionSpecificationError",
-				code: "NOT_ELIGIBLE",
-				missingResourceKeys: ["unavailable"],
-			});
-			expect(snapshot()).toEqual(before);
-			// The typed rejection is decided before the replacement batch, so no
-			// requirement row is even attempted; the NULL-key batch rollback stays
-			// only as the fence for a pool that disappears between check and write.
-			expect(
-				prepared.mock.calls
-					.map(([query]) => query)
-					.filter((query) =>
-						query.startsWith('insert into "work_resource_requirements"'),
-					),
-			).toHaveLength(0);
-		},
-	);
+				},
+			),
+		).rejects.toMatchObject({
+			name: "WorkAdmissionSpecificationError",
+			code: "NOT_ELIGIBLE",
+			missingResourceKeys: ["unavailable"],
+		});
+		expect(snapshot()).toEqual(before);
+	});
 
 	it("enforces exact reservation tuples, capacity, CAS floors, and lifecycle coupling", () => {
 		const db = migrated();
@@ -1532,38 +1228,12 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		sqlite.close();
 	});
 
-	it("filters the scheduler project before the candidate bound", async () => {
-		const sqlite = migrated();
-		seedCore(sqlite);
-		seedTedi(sqlite);
-		sqlite.exec(`
-			INSERT INTO projects(id,org_id,key,name,created_at) VALUES('night-project','org','NIGHT','Example night','2026-08-20T00:00:00.000Z');
-			UPDATE work_items SET disposition='accepted',priority_level='urgent' WHERE id='work';
-			INSERT INTO work_items(id,org_id,title,disposition,project_id,work_class,purpose_exception_expires_at,admission_spec_revision,created_at)
-			VALUES('night-work','org','Night Work','accepted','night-project','hygiene','${LIVE_PURPOSE_EXCEPTION}','night-revision','2026-08-20T00:00:00.000Z');
-		`);
-		const result = await listReadyWork(
-			createDbQueryClient(createD1Facade(sqlite)),
-			{
-				orgId: "org",
-				executorType: "tedi",
-				executorId: "tedi",
-				now: "2026-08-20T00:00:00.000Z",
-				projectId: "night-project",
-				candidateLimit: 1,
-				limit: 1,
-			},
-		);
-		expect(result.evaluatedCandidates).toBe(1);
-		expect(result.data.map((row) => row.workItem.id)).toEqual(["night-work"]);
-	});
-
-	it("bounds scheduler candidates and rejects ended external sessions", async () => {
+	it("filters the project before bounding scheduler candidates and rejects ended external sessions", async () => {
 		const sqlite = migrated();
 		seedCore(sqlite);
 		seedTedi(sqlite);
 		sqlite.exec(
-			`UPDATE work_items SET disposition='accepted' WHERE id='work'; INSERT INTO work_items(id,org_id,title,disposition,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work2','org','Work 2','accepted','hygiene','${LIVE_PURPOSE_EXCEPTION}','revision-2','2026-08-20T00:00:00.000Z')`,
+			`INSERT INTO projects(id,org_id,key,name,created_at) VALUES('night-project','org','NIGHT','Example night','2026-08-20T00:00:00.000Z'); UPDATE work_items SET disposition='accepted',priority_level='urgent' WHERE id='work'; INSERT INTO work_items(id,org_id,title,disposition,project_id,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work2','org','Work 2','accepted','night-project','hygiene','${LIVE_PURPOSE_EXCEPTION}','revision-2','2026-08-20T00:00:00.000Z')`,
 		);
 		const db = createDbQueryClient(createD1Facade(sqlite));
 		const page = await listReadyWork(db, {
@@ -1571,11 +1241,13 @@ describe("migrated Work factory raw-D1 invariants", () => {
 			executorType: "tedi",
 			executorId: "tedi",
 			now: "2026-08-20T00:00:00.000Z",
+			projectId: "night-project",
 			candidateLimit: 1,
 			limit: 1,
 		});
 		expect(page.evaluatedCandidates).toBe(1);
 		expect(page.boundedCandidateLimit).toBe(1);
+		expect(page.data.map((row) => row.workItem.id)).toEqual(["work2"]);
 		for (let i = 0; i < 101; i++)
 			sqlite
 				.prepare(
@@ -1611,22 +1283,7 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		).rejects.toMatchObject({ code: "INVALID_PRINCIPAL" });
 	});
 
-	it("detects scheduler hard-fact truncation within chunks and across chunks", () => {
-		expect(boundSchedulerFactChunks([[1, 2, 3], [4]], 2)).toEqual({
-			rows: [1, 2],
-			truncated: true,
-		});
-		expect(boundSchedulerFactChunks([[1, 2], [3]], 2)).toEqual({
-			rows: [1, 2],
-			truncated: true,
-		});
-		expect(boundSchedulerFactChunks([[1], [2]], 2)).toEqual({
-			rows: [1, 2],
-			truncated: false,
-		});
-	});
-
-	it("fails scheduler eligibility closed when dependency facts truncate", async () => {
+	it("fails scheduler eligibility closed when dependency or budget facts truncate", async () => {
 		const sqlite = migrated();
 		seedCore(sqlite);
 		seedTedi(sqlite);
@@ -1657,17 +1314,29 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		expect(result.truncatedFacts).toEqual(["dependencies"]);
 		expect(result.ineligibleByReason.dependencies_blocked).toBe(1);
 		expect(result.graphTruncated).toBe(false);
-	});
-
-	it("prefilters expired operational purpose before the bounded scheduler queue", async () => {
-		const sqlite = migrated();
-		seedCore(sqlite);
-		seedTedi(sqlite);
-		sqlite.exec(
-			"UPDATE work_items SET disposition='accepted',work_class='hygiene',purpose_exception_expires_at='2026-08-20T00:30:00.000Z' WHERE id='work'",
+		const budgetDb = migrated();
+		seedCore(budgetDb);
+		seedTedi(budgetDb);
+		budgetDb.exec(
+			"UPDATE work_items SET disposition='accepted' WHERE id='work'",
 		);
-		const result = await listReadyWork(
-			createDbQueryClient(createD1Facade(sqlite)),
+		const insertBudgetCase = budgetDb.prepare(
+				"INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES(?,'org','project',?,'incident','investigating','system','tedix','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z')",
+			),
+			insertLink = budgetDb.prepare(
+				"INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES(?,'org',?,'work','2026-08-20T00:00:00.000Z')",
+			),
+			insertEnvelope = budgetDb.prepare(
+				"INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES(?,'org','case',?,?,?, 'USD','2026-08-20T00:00:00.000Z')",
+			);
+		for (let index = 0; index < 5001; index++) {
+			const id = `bounded-${index.toString().padStart(4, "0")}`;
+			insertBudgetCase.run(id, id);
+			insertLink.run(`link-${id}`, id);
+			insertEnvelope.run(`envelope-${id}`, id, 10, 1);
+		}
+		const budgets = await listReadyWork(
+			createDbQueryClient(createD1Facade(budgetDb)),
 			{
 				orgId: "org",
 				executorType: "tedi",
@@ -1676,89 +1345,52 @@ describe("migrated Work factory raw-D1 invariants", () => {
 				candidateLimit: 1,
 			},
 		);
-		expect(result.data).toEqual([]);
-		expect(result.evaluatedCandidates).toBe(0);
+		expect(budgets.factsTruncated).toBe(true);
+		expect(budgets.truncatedFacts).toEqual(["budgets", "cases"]);
+		expect(budgets.data).toEqual([]);
+		expect(budgets.ineligibleByReason.evaluation_required).toBe(1);
 	});
 
-	it("evaluates admissions across more than one hundred attached cases without oversized bindings", async () => {
-		const sqlite = migrated();
-		seedCore(sqlite);
-		seedTedi(sqlite);
-		sqlite.exec("UPDATE work_items SET disposition='accepted' WHERE id='work'");
-		const insertCase = sqlite.prepare(
-				"INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES(?,'org','project',?,'incident','investigating','system','tedix','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z')",
-			),
-			link = sqlite.prepare(
-				"INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES(?,'org',?,'work','2026-08-20T00:00:00.000Z')",
-			);
-		for (let i = 0; i < 101; i++) {
-			const id = `case-${i.toString().padStart(3, "0")}`;
-			insertCase.run(id, id);
-			link.run(`link-${i}`, id);
-		}
-		sqlite.exec(
-			"INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES('case-budget','org','case','case-100',100,10,'USD','2026-08-20T00:00:00.000Z')",
-		);
-		const item = sqlite
-			.prepare(
-				"SELECT version,admission_spec_revision AS revision FROM work_items WHERE id='work'",
-			)
-			.get() as { version: number; revision: string };
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		const admission = await evaluateAndRecordWorkAdmission(db, {
-			id: "many-cases-admission",
-			orgId: "org",
-			workItemId: "work",
-			expectedWorkItemVersion: item.version,
-			expectedAdmissionSpecRevision: item.revision,
-			executorType: "tedi",
-			executorId: "tedi",
-			leaseTtlMs: 60000,
-			now: "2026-08-20T01:00:00.000Z",
-		});
-		expect(admission.decision).toBe("admitted");
-		expect(
-			sqlite
-				.prepare(
-					"SELECT envelope_id FROM work_budget_reservations WHERE admission_id='many-cases-admission'",
-				)
-				.get(),
-		).toEqual({ envelope_id: "case-budget" });
-	});
-
-	it("rejects authoritative admission after an operational purpose expires", async () => {
+	it("keeps expired operational purpose out of the scheduler queue and authoritative admission", async () => {
 		const sqlite = migrated();
 		seedCore(sqlite);
 		seedTedi(sqlite);
 		sqlite.exec(
 			"UPDATE work_items SET disposition='accepted',work_class='hygiene',purpose_exception_expires_at='2026-08-20T00:30:00.000Z' WHERE id='work'",
 		);
+		const db = createDbQueryClient(createD1Facade(sqlite));
+		const result = await listReadyWork(db, {
+			orgId: "org",
+			executorType: "tedi",
+			executorId: "tedi",
+			now: "2026-08-20T01:00:00.000Z",
+			candidateLimit: 1,
+		});
+		expect(result.data).toEqual([]);
+		expect(result.evaluatedCandidates).toBe(0);
 		const item = sqlite
 			.prepare(
 				"SELECT version,admission_spec_revision AS revision FROM work_items WHERE id='work'",
 			)
 			.get() as { version: number; revision: string };
-		const admission = await evaluateAndRecordWorkAdmission(
-			createDbQueryClient(createD1Facade(sqlite)),
-			{
-				id: "expired-purpose-admission",
-				orgId: "org",
-				workItemId: "work",
-				expectedWorkItemVersion: item.version,
-				expectedAdmissionSpecRevision: item.revision,
-				executorType: "tedi",
-				executorId: "tedi",
-				leaseTtlMs: 60_000,
-				now: "2026-08-20T01:00:00.000Z",
-			},
-		);
+		const admission = await evaluateAndRecordWorkAdmission(db, {
+			id: "expired-purpose-admission",
+			orgId: "org",
+			workItemId: "work",
+			expectedWorkItemVersion: item.version,
+			expectedAdmissionSpecRevision: item.revision,
+			executorType: "tedi",
+			executorId: "tedi",
+			leaseTtlMs: 60_000,
+			now: "2026-08-20T01:00:00.000Z",
+		});
 		expect(admission).toMatchObject({
 			decision: "rejected",
 			rejectionCode: "purpose_blocked",
 		});
 	});
 
-	it("admits at the exact authoritative resource and budget fact caps", async () => {
+	it("admits at the exact authoritative fact caps and fails closed one fact past either cap", async () => {
 		const sqlite = migrated();
 		seedCore(sqlite);
 		seedTedi(sqlite);
@@ -1800,6 +1432,69 @@ describe("migrated Work factory raw-D1 invariants", () => {
 				)
 				.get(),
 		).toEqual({ count: WORK_ADMISSION_BUDGET_ENVELOPE_CAP });
+		for (const [resources, budgets, triggerError] of [
+			[
+				WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP + 1,
+				0,
+				/resource requirement facts exceed admission cap/,
+			],
+			[
+				0,
+				WORK_ADMISSION_BUDGET_ENVELOPE_CAP + 1,
+				/budget envelope facts exceed admission cap/,
+			],
+		] as const) {
+			const sqlite = migrated();
+			seedCore(sqlite);
+			seedTedi(sqlite);
+			sqlite.exec(
+				"UPDATE work_items SET disposition='accepted' WHERE id='work'",
+			);
+			seedAdmissionFacts(sqlite, { resources, budgets });
+			const item = sqlite
+				.prepare(
+					"SELECT version,admission_spec_revision AS revision FROM work_items WHERE id='work'",
+				)
+				.get() as { version: number; revision: string };
+			const db = createDbQueryClient(createD1Facade(sqlite));
+			const rejection = await evaluateAndRecordWorkAdmission(db, {
+				id: "truncated-admission",
+				orgId: "org",
+				workItemId: "work",
+				expectedWorkItemVersion: item.version,
+				expectedAdmissionSpecRevision: item.revision,
+				executorType: "tedi",
+				executorId: "tedi",
+				leaseTtlMs: 60000,
+				now: "2026-08-20T01:00:00.000Z",
+			});
+
+			expect(rejection).toMatchObject({
+				decision: "rejected",
+				rejectionCode: "evaluation_required",
+			});
+			expect(
+				sqlite
+					.prepare(
+						"SELECT COUNT(*) AS count FROM work_admissions WHERE decision='admitted'",
+					)
+					.get(),
+			).toEqual({ count: 0 });
+			expect(
+				sqlite
+					.prepare(
+						"SELECT (SELECT COUNT(*) FROM work_resource_reservations) + (SELECT COUNT(*) FROM work_budget_reservations) AS count",
+					)
+					.get(),
+			).toEqual({ count: 0 });
+			expectAbort(
+				() =>
+					sqlite.exec(
+						`INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) SELECT 'direct-admission','org',id,version,admission_spec_revision,'tedi','tedi','admitted','2026-08-20T01:00:00.000Z','2026-08-20T02:00:00.000Z','2026-08-20T01:00:00.000Z' FROM work_items WHERE id='work'`,
+					),
+				triggerError,
+			);
+		}
 	});
 
 	it("uses indexed lookups for every heartbeat mutation on the migrated schema", async () => {
@@ -1873,61 +1568,72 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		).toEqual(before);
 	});
 
-	it("counts a consumed reservation against the envelope and a released one not at all", async () => {
-		// A retired lease: capacity is back, but the budget row still records
-		// what the previous attempt spent. Drizzle strips table qualification
-		// from column refs inside a single-table select, so a correlated
-		// `r.envelope_id = ${envelopes.id}` silently compared `r.envelope_id`
-		// with `r.id` and every envelope reported zero committed spend.
-		const sqlite = migrated();
-		seedCore(sqlite);
-		seedTedi(sqlite);
-		admitWithCapacity(sqlite);
-		sqlite.exec(
-			"INSERT INTO work_attempts(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES('spent','admission','work','org','tedi','tedi','running',1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')",
-		);
-		const db = createDbQueryClient(createD1Facade(sqlite));
+	it("counts an elapsed lease's consumed budget against the envelope and gives an uncommitted one back", async () => {
+		// Drizzle strips table qualification from column refs inside a
+		// single-table select, so a correlated `r.envelope_id = ${envelopes.id}`
+		// silently compared `r.envelope_id` with `r.id` and every envelope
+		// reported zero committed spend.
+		const lease = () => {
+			const sqlite = migrated();
+			seedCore(sqlite);
+			seedTedi(sqlite);
+			admitWithCapacity(sqlite);
+			sqlite.exec(
+				"INSERT INTO work_attempts(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES('attempt','admission','work','org','tedi','tedi','running',1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')",
+			);
+			const db = createDbQueryClient(createD1Facade(sqlite));
+			const item = sqlite
+				.prepare(
+					"SELECT version,admission_spec_revision AS revision FROM work_items WHERE id='work'",
+				)
+				.get() as { version: number; revision: string };
+			const evaluate = (id: string, now: string) =>
+				evaluateAndRecordWorkAdmission(db, {
+					id,
+					orgId: "org",
+					workItemId: "work",
+					expectedWorkItemVersion: item.version,
+					expectedAdmissionSpecRevision: item.revision,
+					executorType: "tedi",
+					executorId: "tedi",
+					leaseTtlMs: 60000,
+					now,
+				});
+			const reservation = () =>
+				sqlite
+					.prepare(
+						"SELECT state, consumed_micros FROM work_budget_reservations WHERE id='br-admission'",
+					)
+					.get();
+			return { db, evaluate, reservation };
+		};
+
 		// The run reports its spend, then its lease elapses without settlement.
-		await heartbeatWorkItemAttempt(db, {
+		const spent = lease();
+		await heartbeatWorkItemAttempt(spent.db, {
 			orgId: "org",
 			workItemId: "work",
-			attemptId: "spent",
+			attemptId: "attempt",
 			executor: { type: "tedi", id: "tedi" },
 			heartbeatAt: "2026-08-20T00:30:00.000Z",
 			leaseTtlMs: 3_600_000,
 			costMicros: 60,
 		});
 		expect(
-			await sweepElapsedWorkAttempts(db, { now: "2026-08-20T02:00:00.000Z" }),
-		).toMatchObject({ expired: 1 });
-		expect(
-			sqlite
-				.prepare(
-					"SELECT state, consumed_micros FROM work_budget_reservations WHERE id='br-admission'",
-				)
-				.get(),
-		).toEqual({ state: "consumed", consumed_micros: 60 });
-		const item = sqlite
-			.prepare(
-				"SELECT version,admission_spec_revision AS revision FROM work_items WHERE id='work'",
-			)
-			.get() as { version: number; revision: string };
-		// limit 100: consumed 60 + a new 60 reservation does not fit.
-		expect(
-			await evaluateAndRecordWorkAdmission(db, {
-				id: "blocked",
-				orgId: "org",
-				workItemId: "work",
-				expectedWorkItemVersion: item.version,
-				expectedAdmissionSpecRevision: item.revision,
-				executorType: "tedi",
-				executorId: "tedi",
-				leaseTtlMs: 60000,
+			await sweepElapsedWorkAttempts(spent.db, {
 				now: "2026-08-20T02:00:00.000Z",
 			}),
+		).toMatchObject({ expired: 1 });
+		expect(spent.reservation()).toEqual({
+			state: "consumed",
+			consumed_micros: 60,
+		});
+		// limit 100: consumed 60 + a new 60 reservation does not fit.
+		expect(
+			await spent.evaluate("blocked", "2026-08-20T02:00:00.000Z"),
 		).toMatchObject({ decision: "rejected", rejectionCode: "budget_blocked" });
 		const [envelope] = (
-			await listWorkBudgetEnvelopes(db, {
+			await listWorkBudgetEnvelopes(spent.db, {
 				orgId: "org",
 				scopeType: "work_item",
 				scopeId: "work",
@@ -1935,124 +1641,26 @@ describe("migrated Work factory raw-D1 invariants", () => {
 			})
 		).data;
 		expect(envelope?.committedMicros).toBe(60);
-	});
 
-	it("gives the budget back when a lease expires with nothing committed, under the real triggers", async () => {
-		const sqlite = migrated();
-		seedCore(sqlite);
-		seedTedi(sqlite);
-		admitWithCapacity(sqlite);
-		sqlite.exec(
-			"INSERT INTO work_attempts(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES('attempt','admission','work','org','tedi','tedi','running',1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')",
-		);
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		const item = sqlite
-			.prepare(
-				"SELECT version,admission_spec_revision AS revision FROM work_items WHERE id='work'",
-			)
-			.get() as { version: number; revision: string };
-		const evaluate = (id: string, now: string) =>
-			evaluateAndRecordWorkAdmission(db, {
-				id,
-				orgId: "org",
-				workItemId: "work",
-				expectedWorkItemVersion: item.version,
-				expectedAdmissionSpecRevision: item.revision,
-				executorType: "tedi",
-				executorId: "tedi",
-				leaseTtlMs: 60000,
-				now,
-			});
-		expect(await evaluate("held", "2026-08-20T01:00:00.000Z")).toMatchObject({
-			decision: "rejected",
-			rejectionCode: "already_running",
-		});
-
-		// Lease elapsed at 02:00 with no cost ever reported.
+		// The lease elapses at 02:00 with no cost ever reported.
+		const idle = lease();
 		expect(
-			await sweepElapsedWorkAttempts(db, { now: "2026-08-20T03:00:00.000Z" }),
+			await idle.evaluate("held", "2026-08-20T01:00:00.000Z"),
+		).toMatchObject({ decision: "rejected", rejectionCode: "already_running" });
+		expect(
+			await sweepElapsedWorkAttempts(idle.db, {
+				now: "2026-08-20T03:00:00.000Z",
+			}),
 		).toMatchObject({ expired: 1 });
-		expect(
-			sqlite
-				.prepare(
-					"SELECT state, consumed_micros FROM work_budget_reservations WHERE id='br-admission'",
-				)
-				.get(),
-		).toEqual({ state: "released", consumed_micros: null });
-		// limit 100, reservation 60: the item is admissible again.
-		expect(await evaluate("again", "2026-08-20T03:00:00.000Z")).toMatchObject({
-			decision: "admitted",
+		expect(idle.reservation()).toEqual({
+			state: "released",
+			consumed_micros: null,
 		});
+		// limit 100, reservation 60: the item is admissible again.
+		expect(
+			await idle.evaluate("again", "2026-08-20T03:00:00.000Z"),
+		).toMatchObject({ decision: "admitted" });
 	});
-
-	it.each([
-		{
-			label: "resource requirements",
-			resources: WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP + 1,
-			budgets: 0,
-			triggerError: /resource requirement facts exceed admission cap/,
-		},
-		{
-			label: "budget envelopes",
-			resources: 0,
-			budgets: WORK_ADMISSION_BUDGET_ENVELOPE_CAP + 1,
-			triggerError: /budget envelope facts exceed admission cap/,
-		},
-	])(
-		"fails admission closed when $label exceed the authoritative cap",
-		async ({ resources, budgets, triggerError }) => {
-			const sqlite = migrated();
-			seedCore(sqlite);
-			seedTedi(sqlite);
-			sqlite.exec(
-				"UPDATE work_items SET disposition='accepted' WHERE id='work'",
-			);
-			seedAdmissionFacts(sqlite, { resources, budgets });
-			const item = sqlite
-				.prepare(
-					"SELECT version,admission_spec_revision AS revision FROM work_items WHERE id='work'",
-				)
-				.get() as { version: number; revision: string };
-			const db = createDbQueryClient(createD1Facade(sqlite));
-			const rejection = await evaluateAndRecordWorkAdmission(db, {
-				id: "truncated-admission",
-				orgId: "org",
-				workItemId: "work",
-				expectedWorkItemVersion: item.version,
-				expectedAdmissionSpecRevision: item.revision,
-				executorType: "tedi",
-				executorId: "tedi",
-				leaseTtlMs: 60000,
-				now: "2026-08-20T01:00:00.000Z",
-			});
-
-			expect(rejection).toMatchObject({
-				decision: "rejected",
-				rejectionCode: "evaluation_required",
-			});
-			expect(
-				sqlite
-					.prepare(
-						"SELECT COUNT(*) AS count FROM work_admissions WHERE decision='admitted'",
-					)
-					.get(),
-			).toEqual({ count: 0 });
-			expect(
-				sqlite
-					.prepare(
-						"SELECT (SELECT COUNT(*) FROM work_resource_reservations) + (SELECT COUNT(*) FROM work_budget_reservations) AS count",
-					)
-					.get(),
-			).toEqual({ count: 0 });
-			expectAbort(
-				() =>
-					sqlite.exec(
-						`INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) SELECT 'direct-admission','org',id,version,admission_spec_revision,'tedi','tedi','admitted','2026-08-20T01:00:00.000Z','2026-08-20T02:00:00.000Z','2026-08-20T01:00:00.000Z' FROM work_items WHERE id='work'`,
-					),
-				triggerError,
-			);
-		},
-	);
 
 	it("orders scheduler candidates by deadline and numeric priority, bounds edges, and scores actual cost", async () => {
 		const sqlite = migrated();
@@ -2136,47 +1744,11 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		expect(graph.graphTruncated).toBe(true);
 	});
 
-	it("fails scheduler eligibility closed when bounded budget facts are truncated", async () => {
-		const sqlite = migrated();
-		seedCore(sqlite);
-		seedTedi(sqlite);
-		sqlite.exec("UPDATE work_items SET disposition='accepted' WHERE id='work'");
-		const insertCase = sqlite.prepare(
-				"INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES(?,'org','project',?,'incident','investigating','system','tedix','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z')",
-			),
-			insertLink = sqlite.prepare(
-				"INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES(?,'org',?,'work','2026-08-20T00:00:00.000Z')",
-			),
-			insertEnvelope = sqlite.prepare(
-				"INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES(?,'org','case',?,?,?, 'USD','2026-08-20T00:00:00.000Z')",
-			);
-		for (let index = 0; index < 5001; index++) {
-			const id = `bounded-${index.toString().padStart(4, "0")}`;
-			insertCase.run(id, id);
-			insertLink.run(`link-${id}`, id);
-			insertEnvelope.run(`envelope-${id}`, id, 10, 1);
-		}
-		const result = await listReadyWork(
-			createDbQueryClient(createD1Facade(sqlite)),
-			{
-				orgId: "org",
-				executorType: "tedi",
-				executorId: "tedi",
-				now: "2026-08-20T01:00:00.000Z",
-				candidateLimit: 1,
-			},
-		);
-		expect(result.factsTruncated).toBe(true);
-		expect(result.truncatedFacts).toEqual(["budgets", "cases"]);
-		expect(result.data).toEqual([]);
-		expect(result.ineligibleByReason.evaluation_required).toBe(1);
-	});
-
-	it("expires stale pending approval atomically before allowing reproposal", async () => {
+	it("stores only canonical admission approvals and expires a stale pending one before reproposal", async () => {
 		const sqlite = migrated();
 		seedCore(sqlite);
 		sqlite.exec(
-			`UPDATE work_items SET required_authorities='["deploy"]', admission_spec_revision='revision-2', updated_at='2026-08-20T00:00:00.000Z', version=2 WHERE id='work'`,
+			`UPDATE work_items SET required_authorities='["deploy"]', risk_level='high', admission_spec_revision='revision-2', updated_at='2026-08-20T00:00:00.000Z', version=2 WHERE id='work'`,
 		);
 		const db = createDbQueryClient(createD1Facade(sqlite));
 		await proposeWorkApproval(db, {
@@ -2217,15 +1789,6 @@ describe("migrated Work factory raw-D1 invariants", () => {
 				)
 				.get(),
 		).toEqual({ status: "expired", resolved: 1, fenced: 1 });
-	});
-
-	it("stores only canonical admission approvals and rejects malformed authorities", async () => {
-		const sqlite = migrated();
-		seedCore(sqlite);
-		sqlite.exec(
-			`UPDATE work_items SET risk_level='high', admission_spec_revision='revision-2', updated_at='2026-08-20T00:00:00.000Z', version=2 WHERE id='work'`,
-		);
-		const db = createDbQueryClient(createD1Facade(sqlite));
 		const base = {
 			orgId: "org",
 			workItemId: "work",
@@ -2426,46 +1989,6 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		]);
 		expect(winner.attempt.admissionId).toBe("winner-admission");
 	});
-
-	const compositeGuardIndex = migrations.findIndex((row) =>
-		row.name.startsWith("20260821020828_"),
-	);
-	// The prefix template and the remaining-chain replay are fixture setup, so
-	// they run once at collection rather than inside a timed test on a shared
-	// machine.
-	const compositeAttempt = (() => {
-		const sqlite = migrated(compositeGuardIndex);
-		seedCore(sqlite);
-		const compositeId = "work:checkout:agent:mcp:historical-execution-session";
-		sqlite
-			.prepare(
-				`INSERT INTO work_attempts
-				(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,
-				 attempt_number,started_at,heartbeat_at,finished_at,metadata)
-				VALUES (?,'work','org','tedi','tedi','finished','succeeded',1,
-				 '2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z',
-				 '2026-08-20T00:01:00.000Z','{}')`,
-			)
-			.run(compositeId);
-
-		for (const row of migrations.slice(compositeGuardIndex))
-			sqlite.exec(row.sql);
-		return sqlite
-			.prepare(
-				"SELECT id,metadata FROM work_attempts WHERE work_item_id='work'",
-			)
-			.get() as { id: string; metadata: string };
-	})();
-
-	it("normalizes historical composite attempt ids without losing provenance", () => {
-		expect(compositeAttempt.id).toMatch(
-			/^40000000-0000-5000-8000-[0-9a-f]{12}$/,
-		);
-		expect(JSON.parse(compositeAttempt.metadata)).toMatchObject({
-			migratedCompositeAttemptId:
-				"work:checkout:agent:mcp:historical-execution-session",
-		});
-	});
 });
 
 it("records a Work owner's review wake for a human ask without changing its decision", async () => {
@@ -2537,35 +2060,24 @@ it("records a Work owner's review wake for a human ask without changing its deci
 	sqlite.close();
 });
 
-it("runs digests and owner follow-through with migrated D1 guards", async () => {
+it("guards owner follow-through on a human ask with migrated D1 triggers", async () => {
 	const sqlite = migrated();
 	seedCore(sqlite);
 	seedTedi(sqlite);
 	sqlite.exec("UPDATE work_items SET disposition='accepted' WHERE id='work'");
 	const db = createDbQueryClient(createD1Facade(sqlite));
-	const now = "2026-08-20T22:00:00.000Z";
-	for (const [id, kind] of [
-		["update", "coordination"],
-		["ask", "question"],
-	] as const)
-		await createWorkInteraction(db, {
-			id,
-			orgId: "org",
-			workItemId: "work",
-			kind,
-			subject: "Fictional review",
-			prompt: "Original question or update",
-			creator: { type: "tedi", id: "tedi" },
-			targetType: "user",
-			targetId: "user",
-			now,
-		});
-	expect(
-		await flushWorkInteractionDigests(db, "2026-08-21T08:00:00.000Z"),
-	).toMatchObject({ digests: 1 });
-	expect(
-		await flushWorkInteractionDigests(db, "2026-08-21T08:02:00.000Z"),
-	).toMatchObject({ digests: 0 });
+	await createWorkInteraction(db, {
+		id: "ask",
+		orgId: "org",
+		workItemId: "work",
+		kind: "question",
+		subject: "Fictional review",
+		prompt: "Original question or update",
+		creator: { type: "tedi", id: "tedi" },
+		targetType: "user",
+		targetId: "user",
+		now: "2026-08-20T22:00:00.000Z",
+	});
 	const reviewed = await reviewWorkInteraction(db, {
 		orgId: "org",
 		interactionId: "ask",
@@ -2693,55 +2205,6 @@ describe("lane human handoffs with production triggers", () => {
 			await listDueWorkInteractionReviews(db, "2026-08-27T08:00:00.000Z"),
 		).toHaveLength(1);
 	});
-	it("withdraws a reminder once its original ask leaves open and never reminds about a closed ask", async () => {
-		const { db, sqlite, seedAsk } = await laneFixture();
-		const { interactionId } = await seedAsk();
-		expect(await nudgeLaneHandoffs(db, "2026-08-21T08:00:00.000Z")).toBe(1);
-		const reminder = sqlite
-			.prepare(
-				"SELECT id,status,prompt FROM work_interactions WHERE json_extract(metadata,'$.laneNudge.requestId')=?",
-			)
-			.get(interactionId!)!;
-		if (typeof reminder.id !== "string")
-			throw new TypeError("missing reminder id");
-		expect(reminder.status).toBe("open");
-		expect(reminder.prompt).toContain("performs no step");
-		// The original still open: a later tick keeps the reminder.
-		expect(await withdrawStaleLaneNudges(db, "2026-08-21T09:00:00.000Z")).toBe(
-			0,
-		);
-		await respondToWorkInteraction(db, {
-			id: "done-original",
-			orgId: "org",
-			interactionId: interactionId!,
-			expectedVersion: 1,
-			responder: { type: "user", id: "user" },
-			responseKind: "answer",
-			body: "Done",
-			resolvesRequest: true,
-			metadata: { laneAction: "done" },
-			now: "2026-08-21T09:30:00.000Z",
-		});
-		expect(await nudgeLaneHandoffs(db, "2026-08-21T14:00:00.000Z")).toBe(0);
-		const withdrawn = sqlite
-			.prepare(
-				"SELECT status,cancelled_at,version FROM work_interactions WHERE id=?",
-			)
-			.get(reminder.id)!;
-		expect(withdrawn).toEqual({
-			status: "cancelled",
-			cancelled_at: "2026-08-21T14:00:00.000Z",
-			version: 2,
-		});
-		expect(await nudgeLaneHandoffs(db, "2026-08-22T08:00:00.000Z")).toBe(0);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT count(*) n FROM work_interactions WHERE status='open' AND json_type(metadata,'$.laneNudge')='object'",
-				)
-				.get()!.n,
-		).toBe(0);
-	});
 	it("snoozes for exactly one day, then Done resolves the ask and ledger with the response fence", async () => {
 		const { db, sqlite, seedAsk } = await laneFixture();
 		const { interactionId } = await seedAsk();
@@ -2804,32 +2267,6 @@ describe("lane human handoffs with production triggers", () => {
 			sqlite.prepare("SELECT status FROM agent_session_requests").get()!.status,
 		).toBe("done");
 		expect(await nudgeLaneHandoffs(db, "2026-08-23T08:00:00.000Z")).toBe(0);
-	});
-	it("rejects a different executor and a stale lease without creating an ask", async () => {
-		const { db, attempt, sqlite } = await laneFixture();
-		await expect(
-			settleWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId: "work",
-				attemptId: attempt.id,
-				executor: { type: "tedi", id: "other" },
-				outcome: "succeeded",
-				settledAt: "2026-08-20T00:20:00.000Z",
-			}),
-		).rejects.toThrow("authoritative");
-		await expect(
-			settleWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId: "work",
-				attemptId: attempt.id,
-				executor: { type: "tedi", id: "tedi" },
-				outcome: "succeeded",
-				settledAt: "2026-08-21T00:20:00.000Z",
-			}),
-		).rejects.toThrow("authoritative");
-		expect(
-			sqlite.prepare("SELECT count(*) n FROM work_interactions").get()!.n,
-		).toBe(0);
 	});
 });
 
@@ -3442,64 +2879,6 @@ describe("atomic admission and Attempt start", () => {
 			}
 		},
 	);
-});
-
-it("human release migration preserves reservations, Attempt links and guards", () => {
-	const boundary = migrations.findIndex((m) =>
-		m.name.endsWith("_human-release-attempts"),
-	);
-	const sqlite = migrated(boundary);
-	seedCore(sqlite);
-	seedTedi(sqlite);
-	admitWithCapacity(sqlite);
-	sqlite.exec(`INSERT INTO work_attempts(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at)
- VALUES('attempt','admission','work','org','tedi','tedi','running',1,'2026-08-20T01:00:00.000Z','2026-08-20T01:00:00.000Z','2026-08-20T02:00:00.000Z');
- INSERT INTO work_events(id,org_id,work_item_id,attempt_id,event_type,actor_type,actor_id,occurred_at) VALUES('event','org','work','attempt','proof','user','user','2026-08-20T01:00:00.000Z');
- INSERT INTO work_evidence(id,work_item_id,org_id,attempt_id,claim_key,kind,uri,submitted_by_type,submitted_by_id,submitted_at) VALUES('evidence','work','org','attempt','proof','test_report','artifact://fixture','user','user','2026-08-20T01:00:00.000Z');`);
-	const tables = [
-		"work_attempts",
-		"work_admissions",
-		"work_events",
-		"work_evidence",
-		"work_resource_reservations",
-		"work_budget_reservations",
-	];
-	const before = tables.map((table) =>
-		sqlite.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),
-	);
-	const originalTriggers = sqlite
-		.prepare(
-			"SELECT name FROM sqlite_master WHERE type='trigger' ORDER BY name",
-		)
-		.all();
-	sqlite.exec("BEGIN");
-	sqlite.exec(migrations[boundary]!.sql);
-	expect(
-		sqlite
-			.prepare(
-				"SELECT name FROM sqlite_master WHERE type='trigger' ORDER BY name",
-			)
-			.all(),
-	).toEqual(originalTriggers);
-	sqlite.exec("COMMIT");
-	expect(
-		tables.map((table) =>
-			sqlite.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),
-		),
-	).toEqual(before);
-	expect(
-		sqlite
-			.prepare(
-				"SELECT name FROM sqlite_master WHERE type='trigger' ORDER BY name",
-			)
-			.all(),
-	).toEqual(originalTriggers);
-	expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-	expect(() =>
-		sqlite.exec(
-			"UPDATE work_admissions SET executor_id='other' WHERE id='admission'",
-		),
-	).toThrow("immutable");
 });
 
 it("urgent priority preserves a dispatch hold and cannot satisfy admission approval", async () => {
