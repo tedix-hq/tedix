@@ -5,6 +5,7 @@ import { createDbClient } from "@tedix/db/client";
 import { getCatalogAppById } from "@tedix/db/queries/catalog/get-app";
 import { getCatalogMcpTools } from "@tedix/db/queries/catalog/mcp-tools";
 import { getCatalogStoreListings } from "@tedix/db/queries/catalog/store-listings";
+import * as vendorVariants from "@tedix/db/queries/catalog/vendor-variants";
 import { apps } from "@tedix/db/schema/apps";
 import {
 	appCatalog,
@@ -347,11 +348,25 @@ it("reuses public catalog details only after the request passes authorization", 
 			headers,
 		},
 	});
+	const listVariants = vi.spyOn(vendorVariants, "listCatalogVendorVariants");
+	onTestFinished(() => listVariants.mockRestore());
+	listVariants.mockRejectedValueOnce(new Error("Fixture database unavailable"));
+	const partial = await get({ slug: "example" });
+	expect(partial).toMatchObject({
+		id: "catalog-public",
+		tools: [{ toolName: "list_examples" }],
+	});
+	expect(partial).not.toHaveProperty("variants");
+	expect(partial).not.toHaveProperty("canonicalSlug");
+	expect(put).not.toHaveBeenCalled();
+
 	const fresh = await get({ slug: "example" });
 	await Promise.all(pending);
 	expect(fresh).toMatchObject({
 		id: "catalog-public",
 		tools: [{ toolName: "list_examples" }],
+		variants: [],
+		canonicalSlug: null,
 	});
 	expect(put).toHaveBeenCalledTimes(1);
 	expect(put.mock.calls[0]?.[1].headers.get("Cache-Control")).toBe(
@@ -364,7 +379,7 @@ it("reuses public catalog details only after the request passes authorization", 
 	await expect(anonymous({ slug: "example" })).rejects.toMatchObject({
 		code: "UNAUTHORIZED",
 	});
-	expect(match).toHaveBeenCalledTimes(1);
+	expect(match).toHaveBeenCalledTimes(2);
 
 	await expect(get({ slug: "unlisted" })).resolves.toMatchObject({
 		id: "catalog-unlisted",

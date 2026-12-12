@@ -312,12 +312,23 @@ export const getBySlugCatalog = fleetCatalogOs.getBySlug
 			result.storeListings[0] ??
 			null;
 		const quality = calculateCatalogQuality(result, primaryListing);
-		const [baseApp, variantRows] = await Promise.all([
+		const [baseApp, vendorVariants] = await Promise.all([
 			getCatalogBaseApp(db, result.id),
-			listCatalogVendorVariants(db, result.id),
+			listCatalogVendorVariants(db, result.id)
+				.then(async (rows) => ({
+					rows,
+					variants: await mapCatalogVariants(db, rows),
+				}))
+				.catch((error: unknown) => {
+					console.warn("[Catalog Detail] Vendor variants unavailable", {
+						event: "catalog.detail.variants_unavailable",
+						exception: safeExceptionTopology(error),
+					});
+					return undefined;
+				}),
 		]);
 		const installability = calculateCatalogInstallability(result, baseApp);
-		const variants = await mapCatalogVariants(db, variantRows);
+		const variantRows = vendorVariants?.rows ?? [];
 		// Point a shadowed row (non-runnable, or runnable with nothing
 		// discovered) at the sibling explore shows instead.
 		const inventory =
@@ -410,8 +421,10 @@ export const getBySlugCatalog = fleetCatalogOs.getBySlug
 			discoverability,
 			quality,
 			installability,
-			variants,
-			canonicalSlug,
+			...(vendorVariants && {
+				variants: vendorVariants.variants,
+				canonicalSlug,
+			}),
 			// Timestamps
 			lastSyncedAt: result.lastSyncedAt,
 			createdAt: result.createdAt,
@@ -514,9 +527,10 @@ export const getBySlugCatalog = fleetCatalogOs.getBySlug
 				lastSeenAt: skill.lastSeenAt,
 			})),
 		};
-		// Detail can also resolve apps that are outside the public browse catalog.
+		// Cache only complete details for apps in the public browse catalog.
 		if (
 			cache &&
+			vendorVariants &&
 			result.isDiscoverable &&
 			result.status === "ENABLED" &&
 			result.reviewStatus === "RELEASED" &&
