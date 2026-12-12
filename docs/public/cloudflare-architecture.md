@@ -38,14 +38,39 @@ these services: simple Home answers need no delegation or MCP tool call.
 ## Platform building blocks
 
 - **Workers** provide global request handling and control-plane services.
-- **Durable Objects** coordinate tedi identity and stateful sessions.
-- **D1** stores canonical relational configuration, ledgers, and audit data.
+- **Durable Objects** coordinate tedi identity and stateful sessions, and hold
+  each workspace's own SQLite store.
+- **Postgres** is the core store. It holds the shared relational tables for
+  platform identity, organization registries, billing, catalogs, and
+  governance. Workers reach it through **Hyperdrive**.
+- **Hyperdrive** gives Workers a pooled connection to Postgres. `apps/api`
+  binds `CORE_HYPERDRIVE` for core reads and writes and
+  `CORE_HYPERDRIVE_CACHED` for stale-tolerant reads.
+- **D1** still holds the stores that have not moved, described below.
 - **R2** stores larger immutable artifacts and published assets.
 - **Workflows** run durable multi-step operations with retries.
 - **Sandbox containers** provide isolated build or workstation capability when
   a job needs an operating-system process.
 - **Cloudflare Artifacts** provides Git-compatible, versioned source storage
   where enabled.
+
+## Where data lives
+
+- **Postgres (core store):** the shared core tables. The core store is
+  selected by the Worker variable `CORE_STORE`. It moves to Postgres only when
+  `CORE_STORE` is `postgres` and a Hyperdrive binding (or, on a self-hosted
+  installation, `CORE_DATABASE_URL`) is present. The example configuration in
+  `apps/api/wrangler.jsonc` still sets `CORE_STORE` to `d1`, so a deployment
+  moves to Postgres by setting that value.
+- **D1 (`DB`):** tables that their Workers write directly, outside the core
+  store. Today these are `mcp_tasks` (`apps/mcp`) and, when that Worker joins
+  the core set, `skill_run_admission_dedup` (`apps/skill-runtime`).
+- **D1 (`LOGS_DB`):** append-only audit, telemetry, and runtime-event history,
+  trimmed by retention jobs in `apps/api/src/jobs/d1-retention.ts`. See
+  `docs/engineering/d1-log-storage.md`.
+- **Durable Object SQLite:** per-workspace state (workspaces, memory, outputs,
+  chat), per-organization logs and interactions, and per-tedi runtime state.
+- **R2:** immutable artifacts and published assets.
 
 ## Separate jobs, separate boundaries
 
