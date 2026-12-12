@@ -24,6 +24,8 @@ const analyticsApi = vi.hoisted(() => ({
 const externalAgentIdentityApi = vi.hoisted(() => ({
 	listPrincipals: vi.fn(async () => []),
 	listPrincipalStatusPage: vi.fn(),
+	listReputationContexts: vi.fn(async () => []),
+	getContextualReputation: vi.fn(),
 	setPrincipalStatus: vi.fn(),
 }));
 
