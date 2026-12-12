@@ -18,7 +18,7 @@ import {
 import { buildSurfaceUrl, resolveSurfaceTenant } from "@tedix/tenant-directory";
 import { chromium, type Page, type Response, type Route } from "playwright";
 import * as z from "zod";
-import { resolveExternalAgentAuth } from "../../../packages/cli/src/external-agent";
+import { resolveExternalAgentAuth } from "../../../packages/cli/src/external-agent-credentials";
 import {
 	callAgentBrowserGateway,
 	type AgentBrowserGateway,

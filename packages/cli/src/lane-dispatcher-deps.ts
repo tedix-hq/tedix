@@ -17,7 +17,7 @@ import type {
 import type { NativeModelCatalog } from "./lane-route-pool";
 import type { ExecutorBudgets } from "./lane-usage-pace";
 import { hostedAgentAdapters, loadT3, type T3Status } from "./t3";
-import { writeLaneExternalAgentCredential } from "./external-agent";
+import { writeLaneExternalAgentCredential } from "./external-agent-credentials";
 import { cachedExecutorProbe, executorBinary } from "./lane-executor-probe";
 import { cachedExecutorPreflight } from "./lane-executor-preflight";
 import type { AgentOpenSession } from "./agent-adapter";

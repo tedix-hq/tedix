@@ -166,7 +166,7 @@ import {
 	type ExecutorBudgets,
 } from "./lane-usage-pace";
 import { hostedAgentAdapters, loadT3 } from "./t3";
-import { BOOTSTRAP_AWAITING_APPROVAL } from "./external-agent";
+import { BOOTSTRAP_AWAITING_APPROVAL } from "./external-agent-gateway";
 import {
 	cachedExecutorProbe,
 	probeExecutorVersion,

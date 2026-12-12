@@ -11,7 +11,7 @@ import { join } from "node:path";
 import {
 	resolveExternalAgentAuth,
 	writeLaneExternalAgentCredential,
-} from "./external-agent";
+} from "./external-agent-credentials";
 import {
 	readExternalAgentProfile,
 	writeExternalAgentCredential,

@@ -3,11 +3,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-	defaultLocalPrincipalKey,
 	externalAgentStatus,
 	finishExternalAgentSession,
-	startExternalAgentSession,
 } from "./external-agent";
+import {
+	defaultLocalPrincipalKey,
+	startExternalAgentSession,
+} from "./external-agent-session-start";
 import {
 	externalAgentSessionWorkspaces,
 	readExternalAgentProfile,

@@ -11,7 +11,7 @@ import { codexAdapter } from "./codex-agent-adapter";
 import { readWorkspaceCredentials } from "./credential-store";
 import { cursorAdapter } from "./cursor-agent-adapter";
 import { cursorCommand } from "./cursor-config";
-import { readCachedAgentAuth } from "./external-agent";
+import { readCachedAgentAuth } from "./external-agent-credentials";
 import { externalAgentStorePath } from "./external-agent-store";
 import { TedixHomeClient } from "./home-client";
 import t3Adapter from "./integrations/t3-code/t3-adapter";

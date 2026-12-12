@@ -1,7 +1,7 @@
 import type { WorkAttemptRunnerSample } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { fileDiscoveryCache } from "./discovery-cache";
-import { resolveExternalAgentAuth } from "./external-agent";
+import { resolveExternalAgentAuth } from "./external-agent-credentials";
 import { CliReadError } from "./hooks/hook-io";
 import { TedixHomeClient, type TedixHomeClientOptions } from "./home-client";
 import { connectionNativeBootstrapCache } from "./native-bootstrap-cache";

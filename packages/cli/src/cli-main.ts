@@ -74,15 +74,17 @@ import {
 } from "./credential-store";
 import {
 	checkpointExternalAgentKnowledge,
-	enrollExternalAgentPrincipal,
-	externalAgentEnrollmentStatus,
 	externalAgentNamesOrganization,
 	externalAgentStatus,
 	finishExternalAgentSession,
 	listStaleExternalAgentKnowledgeSessions,
 	renameExternalAgentPrincipal,
-	startExternalAgentSession,
 } from "./external-agent";
+import {
+	enrollExternalAgentPrincipal,
+	externalAgentEnrollmentStatus,
+	startExternalAgentSession,
+} from "./external-agent-session-start";
 import { runFlowCommand } from "./flow";
 import { logoutMessage, logoutWorkspace } from "./oauth-revoke";
 import { parseMcpCallRequest, runMcpCall } from "./mcp-call";

@@ -14,10 +14,8 @@ import {
 	listWorkspaces,
 	readWorkspaceCredentials,
 } from "./credential-store";
-import {
-	externalAgentStatus,
-	resolveExternalAgentAuth,
-} from "./external-agent";
+import { externalAgentStatus } from "./external-agent";
+import { resolveExternalAgentAuth } from "./external-agent-credentials";
 import { extractJwtScopes, type JWTPayload } from "@tedix/auth/types";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {

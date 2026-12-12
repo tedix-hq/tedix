@@ -822,7 +822,8 @@ async function runLaneProcessWithReporter(
 			else if (laneAgent)
 				await (
 					deps.writeLaneAgentCredential ??
-					(await import("./external-agent")).writeLaneExternalAgentCredential
+					(await import("./external-agent-credentials"))
+						.writeLaneExternalAgentCredential
 				)(laneAgent);
 		} catch (error) {
 			process.stderr.write(`Lane Tedix credential: ${String(error)}\n`);
