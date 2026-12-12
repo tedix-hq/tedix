@@ -1,5 +1,6 @@
 import { formatPercent, formatPercentPoints } from "@/lib/format";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
+import { type ErrorComponentProps, useRouter } from "@tanstack/react-router";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
 	useMutation,
@@ -21,13 +22,22 @@ import { toast } from "@/components/kumo/toast";
 import { AppLogo } from "@/components/app-logo";
 import { CatalogHealthBadge } from "@/components/app-store-shared";
 import { CatalogQualityPanel } from "@/components/catalog-quality-panel";
+import { LoadError } from "@/components/kumo/alert";
+import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import {
+	DetailFact,
+	DetailFacts,
+	DetailLayout,
+} from "@/components/kumo/page-shell";
+import { KumoTabs } from "@/components/kumo/tabs";
+import { copyText } from "@/hooks/use-copy-text";
+import { orpcErrorCode } from "@/lib/orpc-error";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Link as KumoLink } from "@/components/kumo/link";
 import { Card } from "@/components/kumo/card";
 import {
 	Empty,
-	EmptyContent,
 	EmptyDescription,
 	EmptyHeader,
 	EmptyTitle,
@@ -40,14 +50,8 @@ import {
 } from "@/components/kumo/collapsible";
 import {
 	Collection,
-	Page,
-	PageActions,
 	PageBack,
-	PageDescription,
-	PageHeader,
-	PageHeading,
 	PageSection,
-	PageTitle,
 	SectionDescription,
 	SectionHeader,
 	SectionHeading,
@@ -60,24 +64,6 @@ import {
 	catalogAppDetailQueryOptions,
 	osQueryKeys,
 } from "@/lib/os-query-options";
-
-function InfoRow({ label, value }: { label: string; value: string }) {
-	return (
-		<div className="flex min-w-0 items-start justify-between gap-4">
-			<Text as="span" role="body" tone="secondary">
-				{label}
-			</Text>
-			<Text
-				as="span"
-				role="body"
-				weight="medium"
-				className="min-w-0 text-right [overflow-wrap:anywhere]"
-			>
-				{value}
-			</Text>
-		</div>
-	);
-}
 
 export function CatalogToolList({
 	tools,
@@ -161,85 +147,65 @@ function variantSummary(
 	return `${variant.mcpToolCount} ${variant.mcpToolCount === 1 ? "tool" : "tools"}`;
 }
 
-export function CatalogAppMetadata({ app }: { app: CatalogAppDetail }) {
+function CatalogAppFacts({ app }: { app: CatalogAppDetail }) {
+	return (
+		<DetailFacts>
+			<DetailFact label="Status">{app.status ?? "—"}</DetailFact>
+			<DetailFact label="Installability">
+				{app.installability.installable
+					? "Installable"
+					: app.installability.reason}
+			</DetailFact>
+			<DetailFact label="Connector">{app.connectorType ?? "—"}</DetailFact>
+			<DetailFact label="Developer type">{app.developerType ?? "—"}</DetailFact>
+			{app.mcpToolCount != null ? (
+				<DetailFact label="Tools">{String(app.mcpToolCount)}</DetailFact>
+			) : null}
+			{app.mcpResourceCount != null ? (
+				<DetailFact label="Resources">
+					{String(app.mcpResourceCount)}
+				</DetailFact>
+			) : null}
+			{app.healthUptimePercent != null ? (
+				<DetailFact label="Uptime (30d)">
+					{formatPercentPoints(app.healthUptimePercent)}
+				</DetailFact>
+			) : null}
+			{app.healthConnectTimeMs != null ? (
+				<DetailFact label="Connect time">{`${app.healthConnectTimeMs}ms`}</DetailFact>
+			) : null}
+			{app.mcpServerName ? (
+				<DetailFact label="Server">{app.mcpServerName}</DetailFact>
+			) : null}
+			{app.mcpServerVersion ? (
+				<DetailFact label="Version">{app.mcpServerVersion}</DetailFact>
+			) : null}
+			{app.baseUrl ? (
+				<DetailFact label="MCP endpoint">
+					<code className="[overflow-wrap:anywhere]">{app.baseUrl}</code>
+				</DetailFact>
+			) : null}
+		</DetailFacts>
+	);
+}
+
+function CatalogAppLinks({ app }: { app: CatalogAppDetail }) {
 	const listings = app.storeListings ?? [];
 	const variants = app.variants ?? [];
 	const hasLinks = Boolean(
 		app.website || app.privacyPolicy || app.termsOfService,
 	);
+	if (!listings.length && !variants.length && !hasLinks) return null;
 	return (
 		<Card
 			size="sm"
-			aria-label="App metadata"
+			aria-label="Catalog listings and links"
 			className="gap-0 overflow-hidden p-0"
 		>
-			<section
-				aria-labelledby="app-details-heading"
-				className="space-y-3 p-4 text-sm"
-			>
-				<Text
-					as="h2"
-					id="app-details-heading"
-					role="section"
-					weight="semibold"
-					className="m-0"
-				>
-					Details
-				</Text>
-				<InfoRow label="Status" value={app.status ?? "—"} />
-				<InfoRow
-					label="Installability"
-					value={
-						app.installability.installable
-							? "Installable"
-							: app.installability.reason
-					}
-				/>
-				<InfoRow label="Connector" value={app.connectorType ?? "—"} />
-				<InfoRow label="Developer type" value={app.developerType ?? "—"} />
-				{app.mcpToolCount != null ? (
-					<InfoRow label="Tools" value={String(app.mcpToolCount)} />
-				) : null}
-				{app.mcpResourceCount != null ? (
-					<InfoRow label="Resources" value={String(app.mcpResourceCount)} />
-				) : null}
-				{app.healthUptimePercent != null ? (
-					<InfoRow
-						label="Uptime (30d)"
-						value={formatPercentPoints(app.healthUptimePercent)}
-					/>
-				) : null}
-				{app.healthConnectTimeMs != null ? (
-					<InfoRow
-						label="Connect time"
-						value={`${app.healthConnectTimeMs}ms`}
-					/>
-				) : null}
-				{app.mcpServerName ? (
-					<InfoRow label="Server" value={app.mcpServerName} />
-				) : null}
-				{app.mcpServerVersion ? (
-					<InfoRow label="Version" value={app.mcpServerVersion} />
-				) : null}
-				{app.baseUrl ? (
-					<div>
-						<Text as="p" role="label" tone="secondary">
-							MCP endpoint
-						</Text>
-						<Text
-							as="code"
-							role="label"
-							className="block max-w-full [overflow-wrap:anywhere]"
-						>
-							{app.baseUrl}
-						</Text>
-					</div>
-				) : null}
-			</section>
 			{listings.length ? (
 				<section
 					aria-labelledby="store-listings-heading"
-					className="border-kumo-line border-t p-4"
+					className="border-kumo-line border-t p-4 first:border-t-0"
 				>
 					<Text
 						as="h2"
@@ -301,7 +267,7 @@ export function CatalogAppMetadata({ app }: { app: CatalogAppDetail }) {
 			{variants.length ? (
 				<section
 					aria-labelledby="app-variants-heading"
-					className="border-kumo-line border-t p-4"
+					className="border-kumo-line border-t p-4 first:border-t-0"
 				>
 					<Text
 						as="h2"
@@ -338,7 +304,7 @@ export function CatalogAppMetadata({ app }: { app: CatalogAppDetail }) {
 			{hasLinks ? (
 				<section
 					aria-labelledby="app-links-heading"
-					className="border-kumo-line border-t p-4"
+					className="border-kumo-line border-t p-4 first:border-t-0"
 				>
 					<Text
 						as="h2"
@@ -485,11 +451,29 @@ function InstallButton({
 	);
 }
 
-export function AppStoreDetailPage({ slug }: { slug: string }) {
-	const { data: app } = useSuspenseQuery(catalogAppDetailQueryOptions(slug));
-	if (!app)
-		return (
-			<Page width="lg">
+function CatalogDetailFrame(
+	props: Omit<ComponentProps<typeof DetailLayout>, "back">,
+) {
+	return (
+		<DetailLayout
+			back={
+				<PageBack render={<KumoLink href="/explore/apps" />}>
+					Browse apps
+				</PageBack>
+			}
+			{...props}
+		/>
+	);
+}
+
+export function AppStoreDetailPending() {
+	return <CatalogDetailFrame isPending leading={null} />;
+}
+
+export function AppStoreDetailNotFound() {
+	return (
+		<CatalogDetailFrame
+			error={
 				<Empty appearance="quiet">
 					<EmptyHeader>
 						<EmptyTitle>App not found</EmptyTitle>
@@ -497,101 +481,150 @@ export function AppStoreDetailPage({ slug }: { slug: string }) {
 							This app is unavailable in the catalog.
 						</EmptyDescription>
 					</EmptyHeader>
-					<EmptyContent>
-						<Button render={<KumoLink href="/explore/apps" />}>
-							Browse apps
-						</Button>
-					</EmptyContent>
 				</Empty>
-			</Page>
-		);
-	const tools = app.tools ?? [];
+			}
+		/>
+	);
+}
+
+export function AppStoreDetailRouteError({
+	error,
+	reset,
+}: ErrorComponentProps) {
+	const router = useRouter();
+	if (orpcErrorCode(error) === "NOT_FOUND") return <AppStoreDetailNotFound />;
 	return (
-		<Page width="xl">
-			<PageBack render={<KumoLink href="/explore/apps" />}>
-				Browse apps
-			</PageBack>
-			<PageHeader divided>
-				<div className="flex min-w-0 items-start gap-4">
-					<AppLogo
-						id={app.slug ?? app.id}
-						logoUrl={app.logoUrl}
-						domain={app.website}
-						name={app.name}
-						size="xl"
-						decorative
-					/>
-					<PageHeading>
-						<div className="flex min-w-0 flex-wrap items-center gap-2">
-							<PageTitle className="min-w-0 [overflow-wrap:anywhere]">
-								{app.name}
-							</PageTitle>
-							<CatalogHealthBadge status={app.healthStatus ?? null} />
-						</div>
-						{app.developer ? (
-							<Text
-								as="p"
-								role="body"
-								tone="secondary"
-								className="[overflow-wrap:anywhere]"
-							>
-								by {app.developer}
-							</Text>
-						) : null}
-						{app.description ? (
-							<PageDescription className="[overflow-wrap:anywhere]">
-								{app.description}
-							</PageDescription>
-						) : null}
-						<div className="flex flex-wrap gap-2">
-							{app.category ? (
-								<Badge variant="secondary">
-									{catalogCategoryLabel(app.category)}
-								</Badge>
-							) : null}
-							{app.connectorType === "MCP" ? (
-								<Badge variant="outline" className="gap-1">
-									<Code className="size-3" />
-									MCP
-								</Badge>
-							) : null}
-							{app.hasInteractive ? (
-								<Badge variant="secondary">Interactive</Badge>
-							) : null}
-							{app.hasWrites ? <Badge variant="secondary">Writes</Badge> : null}
-							{app.hasFileSearch ? (
-								<Badge variant="secondary">File search</Badge>
-							) : null}
-							{app.hasDeepResearch ? (
-								<Badge variant="secondary">Deep research</Badge>
-							) : null}
-						</div>
-					</PageHeading>
-				</div>
-				<PageActions>
-					<InstallButton
-						appId={app.id}
-						name={app.name}
-						disabled={!app.installability.installable}
-						reason={app.installability.reason}
-					/>
-				</PageActions>
-			</PageHeader>
-			<div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3">
-				<div className="min-w-0 space-y-6 lg:col-span-2">
-					{tools.length ? (
-						<PageSection>
-							<SectionHeader>
-								<SectionHeading>
-									<SectionTitle>Tools</SectionTitle>
-									<SectionDescription>
-										Actions this app provides to your assistant.
-									</SectionDescription>
-								</SectionHeading>
-							</SectionHeader>
-							<CatalogToolList tools={tools} />
-						</PageSection>
+		<CatalogDetailFrame
+			error={
+				<LoadError
+					title="App is unavailable"
+					error={error}
+					onRetry={() => {
+						reset();
+						void router.invalidate();
+					}}
+				/>
+			}
+		/>
+	);
+}
+
+export function AppStoreDetailPage({ slug }: { slug: string }) {
+	const { data: app } = useSuspenseQuery(catalogAppDetailQueryOptions(slug));
+	if (!app) return <AppStoreDetailNotFound />;
+	return <CatalogAppDetailContent key={app.id} app={app} />;
+}
+
+function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
+	const [tab, setTab] = useState("overview");
+	const tools = app.tools ?? [];
+	const showTools = tools.length > 0 && tab === "tools";
+	return (
+		<CatalogDetailFrame
+			leading={
+				<AppLogo
+					id={app.slug ?? app.id}
+					logoUrl={app.logoUrl}
+					domain={app.website}
+					name={app.name}
+					size="lg"
+					decorative
+				/>
+			}
+			title={app.name}
+			description={app.description}
+			status={<CatalogHealthBadge status={app.healthStatus ?? null} />}
+			meta={
+				<>
+					{app.developer ? (
+						<li className="[overflow-wrap:anywhere]">by {app.developer}</li>
 					) : null}
+					{app.category ? (
+						<li>
+							<Badge variant="secondary">
+								{catalogCategoryLabel(app.category)}
+							</Badge>
+						</li>
+					) : null}
+					{app.connectorType === "MCP" ? (
+						<li>
+							<Badge variant="outline" className="gap-1">
+								<Code className="size-3" />
+								MCP
+							</Badge>
+						</li>
+					) : null}
+					{app.hasInteractive ? (
+						<li>
+							<Badge variant="secondary">Interactive</Badge>
+						</li>
+					) : null}
+					{app.hasWrites ? (
+						<li>
+							<Badge variant="secondary">Writes</Badge>
+						</li>
+					) : null}
+					{app.hasFileSearch ? (
+						<li>
+							<Badge variant="secondary">File search</Badge>
+						</li>
+					) : null}
+					{app.hasDeepResearch ? (
+						<li>
+							<Badge variant="secondary">Deep research</Badge>
+						</li>
+					) : null}
+				</>
+			}
+			actions={
+				<InstallButton
+					appId={app.id}
+					name={app.name}
+					disabled={!app.installability.installable}
+					reason={app.installability.reason}
+				/>
+			}
+			menu={
+				<DropdownMenuItem
+					onClick={async () => {
+						if (await copyText(window.location.href))
+							toast.success("Link copied");
+						else toast.warning("The clipboard is unavailable");
+					}}
+				>
+					Copy link
+				</DropdownMenuItem>
+			}
+			tabs={
+				tools.length > 0 ? (
+					<KumoTabs
+						aria-label="App sections"
+						variant="underline"
+						value={showTools ? "tools" : "overview"}
+						onValueChange={setTab}
+						tabs={[
+							{ value: "overview", label: "Overview" },
+							{ value: "tools", label: "Tools" },
+						]}
+					/>
+				) : null
+			}
+			summary={<CatalogAppFacts app={app} />}
+		>
+			{showTools ? (
+				<PageSection>
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle>Tools</SectionTitle>
+							<SectionDescription>
+								Actions this app provides to your assistant.
+							</SectionDescription>
+						</SectionHeading>
+					</SectionHeader>
+					<CatalogToolList tools={tools} />
+				</PageSection>
+			) : (
+				<>
 					{app.seoDescription ? (
 						<CatalogAboutSection content={app.seoDescription} />
 					) : null}
@@ -610,12 +643,10 @@ export function AppStoreDetailPage({ slug }: { slug: string }) {
 							/>
 						</PageSection>
 					) : null}
-				</div>
-				<div className="min-w-0 space-y-6">
-					<CatalogAppMetadata app={app} />
+					<CatalogAppLinks app={app} />
 					<CatalogQualityPanel catalogAppId={app.id} />
-				</div>
-			</div>
-		</Page>
+				</>
+			)}
+		</CatalogDetailFrame>
 	);
 }
