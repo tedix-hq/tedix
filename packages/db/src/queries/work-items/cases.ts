@@ -124,7 +124,13 @@ export async function updateWorkCase(
 		const openItems = await db
 			.select({ id: workCaseItems.workItemId })
 			.from(workCaseItems)
-			.innerJoin(workItems, eq(workItems.id, workCaseItems.workItemId))
+			.innerJoin(
+				workItems,
+				and(
+					eq(workItems.id, workCaseItems.workItemId),
+					eq(workItems.orgId, workCaseItems.orgId),
+				),
+			)
 			.where(
 				and(
 					eq(workCaseItems.orgId, p.orgId),

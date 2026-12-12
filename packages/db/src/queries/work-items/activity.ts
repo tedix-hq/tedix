@@ -147,7 +147,13 @@ export async function listWorkActivity(
 			createdAt: workEvents.occurredAt,
 		})
 		.from(workEvents)
-		.innerJoin(workItems, eq(workItems.id, workEvents.workItemId))
+		.innerJoin(
+			workItems,
+			and(
+				eq(workItems.id, workEvents.workItemId),
+				eq(workItems.orgId, workEvents.orgId),
+			),
+		)
 		.where(and(...conditions))
 		.orderBy(
 			...(params.afterSequence !== undefined

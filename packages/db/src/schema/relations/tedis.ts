@@ -75,28 +75,12 @@ export const tediRelations = (r: D1RelationsBuilder) => ({
 			from: r.tedis.id,
 			to: r.tediOptimizationSignals.tediId,
 		}),
-		approvalRequests: r.many.tediApprovalRequests({
-			from: r.tedis.id,
-			to: r.tediApprovalRequests.tediId,
-		}),
-		rationaleRecords: r.many.tediRationaleRecords({
-			from: r.tedis.id,
-			to: r.tediRationaleRecords.tediId,
-		}),
-		growthSnapshots: r.many.tediGrowthSnapshots({
-			from: r.tedis.id,
-			to: r.tediGrowthSnapshots.tediId,
-		}),
-		objectives: r.many.tediObjectives({
-			from: r.tedis.id,
-			to: r.tediObjectives.tediId,
-		}),
+		approvalRequests: r.many.tediApprovalRequests(),
+		rationaleRecords: r.many.tediRationaleRecords(),
+		growthSnapshots: r.many.tediGrowthSnapshots(),
+		objectives: r.many.tediObjectives(),
 
-		ledProjects: r.many.projects({
-			from: r.tedis.id,
-			to: r.projects.leadTediId,
-			alias: "projectLead",
-		}),
+		ledProjects: r.many.projects({ alias: "projectLead" }),
 		pluginInstalls: r.many.tediPluginInstalls({
 			from: r.tedis.id,
 			to: r.tediPluginInstalls.tediId,

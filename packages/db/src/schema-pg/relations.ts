@@ -1512,28 +1512,12 @@ const config = (r: PgRelationsBuilder) => ({
 			from: r.tedis.id,
 			to: r.tediOptimizationSignals.tediId,
 		}),
-		approvalRequests: r.many.tediApprovalRequests({
-			from: r.tedis.id,
-			to: r.tediApprovalRequests.tediId,
-		}),
-		rationaleRecords: r.many.tediRationaleRecords({
-			from: r.tedis.id,
-			to: r.tediRationaleRecords.tediId,
-		}),
-		growthSnapshots: r.many.tediGrowthSnapshots({
-			from: r.tedis.id,
-			to: r.tediGrowthSnapshots.tediId,
-		}),
-		objectives: r.many.tediObjectives({
-			from: r.tedis.id,
-			to: r.tediObjectives.tediId,
-		}),
+		approvalRequests: r.many.tediApprovalRequests(),
+		rationaleRecords: r.many.tediRationaleRecords(),
+		growthSnapshots: r.many.tediGrowthSnapshots(),
+		objectives: r.many.tediObjectives(),
 
-		ledProjects: r.many.projects({
-			from: r.tedis.id,
-			to: r.projects.leadTediId,
-			alias: "projectLead",
-		}),
+		ledProjects: r.many.projects({ alias: "projectLead" }),
 		pluginInstalls: r.many.tediPluginInstalls({
 			from: r.tedis.id,
 			to: r.tediPluginInstalls.tediId,
@@ -1924,8 +1908,8 @@ const config = (r: PgRelationsBuilder) => ({
 
 	tediApprovalRequests: {
 		tedi: r.one.tedis({
-			from: r.tediApprovalRequests.tediId,
-			to: r.tedis.id,
+			from: [r.tediApprovalRequests.orgId, r.tediApprovalRequests.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		organization: r.one.organizations({
 			from: r.tediApprovalRequests.orgId,
@@ -1935,8 +1919,8 @@ const config = (r: PgRelationsBuilder) => ({
 
 	tediRationaleRecords: {
 		tedi: r.one.tedis({
-			from: r.tediRationaleRecords.tediId,
-			to: r.tedis.id,
+			from: [r.tediRationaleRecords.orgId, r.tediRationaleRecords.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		organization: r.one.organizations({
 			from: r.tediRationaleRecords.orgId,
@@ -1946,8 +1930,8 @@ const config = (r: PgRelationsBuilder) => ({
 
 	tediGrowthSnapshots: {
 		tedi: r.one.tedis({
-			from: r.tediGrowthSnapshots.tediId,
-			to: r.tedis.id,
+			from: [r.tediGrowthSnapshots.orgId, r.tediGrowthSnapshots.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		organization: r.one.organizations({
 			from: r.tediGrowthSnapshots.orgId,
@@ -1957,22 +1941,16 @@ const config = (r: PgRelationsBuilder) => ({
 
 	tediObjectives: {
 		tedi: r.one.tedis({
-			from: r.tediObjectives.tediId,
-			to: r.tedis.id,
+			from: [r.tediObjectives.orgId, r.tediObjectives.tediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 		}),
 		organization: r.one.organizations({
 			from: r.tediObjectives.orgId,
 			to: r.organizations.id,
 		}),
 
-		workItems: r.many.workItems({
-			from: r.tediObjectives.id,
-			to: r.workItems.objectiveId,
-		}),
-		projects: r.many.projects({
-			from: r.tediObjectives.id,
-			to: r.projects.objectiveId,
-		}),
+		workItems: r.many.workItems(),
+		projects: r.many.projects(),
 	},
 
 	projects: {
@@ -1981,18 +1959,15 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		leadTedi: r.one.tedis({
-			from: r.projects.leadTediId,
-			to: r.tedis.id,
+			from: [r.projects.orgId, r.projects.leadTediId],
+			to: [r.tedis.organizationId, r.tedis.id],
 			alias: "projectLead",
 		}),
 		objective: r.one.tediObjectives({
-			from: r.projects.objectiveId,
-			to: r.tediObjectives.id,
+			from: [r.projects.orgId, r.projects.objectiveId],
+			to: [r.tediObjectives.orgId, r.tediObjectives.id],
 		}),
-		workItems: r.many.workItems({
-			from: r.projects.id,
-			to: r.workItems.projectId,
-		}),
+		workItems: r.many.workItems(),
 	},
 
 	workItems: {
@@ -2003,49 +1978,29 @@ const config = (r: PgRelationsBuilder) => ({
 		// Self-referential hierarchy — ORM-level only; parentWorkItemId carries NO
 		// db FK (a db self-FK would force a destructive work_items table recreate).
 		parent: r.one.workItems({
-			from: r.workItems.parentWorkItemId,
-			to: r.workItems.id,
+			from: [r.workItems.orgId, r.workItems.parentWorkItemId],
+			to: [r.workItems.orgId, r.workItems.id],
 			alias: "workItemParent",
 		}),
-		children: r.many.workItems({
-			from: r.workItems.id,
-			to: r.workItems.parentWorkItemId,
-			alias: "workItemParent",
-		}),
+		children: r.many.workItems({ alias: "workItemParent" }),
 		project: r.one.projects({
-			from: r.workItems.projectId,
-			to: r.projects.id,
+			from: [r.workItems.orgId, r.workItems.projectId],
+			to: [r.projects.orgId, r.projects.id],
 		}),
 		objective: r.one.tediObjectives({
-			from: r.workItems.objectiveId,
-			to: r.tediObjectives.id,
+			from: [r.workItems.orgId, r.workItems.objectiveId],
+			to: [r.tediObjectives.orgId, r.tediObjectives.id],
 		}),
-		comments: r.many.workItemComments({
-			from: r.workItems.id,
-			to: r.workItemComments.workItemId,
-		}),
+		comments: r.many.workItemComments(),
 		outgoingRelations: r.many.workItemRelations({
-			from: r.workItems.id,
-			to: r.workItemRelations.fromWorkItemId,
 			alias: "sourceWorkItemRelation",
 		}),
 		incomingRelations: r.many.workItemRelations({
-			from: r.workItems.id,
-			to: r.workItemRelations.toWorkItemId,
 			alias: "targetWorkItemRelation",
 		}),
-		attempts: r.many.workAttempts({
-			from: r.workItems.id,
-			to: r.workAttempts.workItemId,
-		}),
-		evidence: r.many.workEvidence({
-			from: r.workItems.id,
-			to: r.workEvidence.workItemId,
-		}),
-		events: r.many.workEvents({
-			from: r.workItems.id,
-			to: r.workEvents.workItemId,
-		}),
+		attempts: r.many.workAttempts(),
+		evidence: r.many.workEvidence(),
+		events: r.many.workEvents(),
 	},
 
 	workItemComments: {
@@ -2054,8 +2009,8 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		workItem: r.one.workItems({
-			from: r.workItemComments.workItemId,
-			to: r.workItems.id,
+			from: [r.workItemComments.orgId, r.workItemComments.workItemId],
+			to: [r.workItems.orgId, r.workItems.id],
 		}),
 	},
 
@@ -2065,13 +2020,13 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		fromWorkItem: r.one.workItems({
-			from: r.workItemRelations.fromWorkItemId,
-			to: r.workItems.id,
+			from: [r.workItemRelations.orgId, r.workItemRelations.fromWorkItemId],
+			to: [r.workItems.orgId, r.workItems.id],
 			alias: "sourceWorkItemRelation",
 		}),
 		toWorkItem: r.one.workItems({
-			from: r.workItemRelations.toWorkItemId,
-			to: r.workItems.id,
+			from: [r.workItemRelations.orgId, r.workItemRelations.toWorkItemId],
+			to: [r.workItems.orgId, r.workItems.id],
 			alias: "targetWorkItemRelation",
 		}),
 	},
@@ -2082,8 +2037,8 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.organizations.id,
 		}),
 		workItem: r.one.workItems({
-			from: r.workAttempts.workItemId,
-			to: r.workItems.id,
+			from: [r.workAttempts.orgId, r.workAttempts.workItemId],
+			to: [r.workItems.orgId, r.workItems.id],
 		}),
 		executorSession: r.one.externalAgentSessions({
 			from: [
@@ -2101,23 +2056,23 @@ const config = (r: PgRelationsBuilder) => ({
 
 	workEvidence: {
 		workItem: r.one.workItems({
-			from: r.workEvidence.workItemId,
-			to: r.workItems.id,
+			from: [r.workEvidence.orgId, r.workEvidence.workItemId],
+			to: [r.workItems.orgId, r.workItems.id],
 		}),
 		attempt: r.one.workAttempts({
-			from: r.workEvidence.attemptId,
-			to: r.workAttempts.id,
+			from: [r.workEvidence.orgId, r.workEvidence.attemptId],
+			to: [r.workAttempts.orgId, r.workAttempts.id],
 		}),
 	},
 
 	workEvents: {
 		workItem: r.one.workItems({
-			from: r.workEvents.workItemId,
-			to: r.workItems.id,
+			from: [r.workEvents.orgId, r.workEvents.workItemId],
+			to: [r.workItems.orgId, r.workItems.id],
 		}),
 		attempt: r.one.workAttempts({
-			from: r.workEvents.attemptId,
-			to: r.workAttempts.id,
+			from: [r.workEvents.orgId, r.workEvents.attemptId],
+			to: [r.workAttempts.orgId, r.workAttempts.id],
 		}),
 	},
 });
