@@ -10,29 +10,25 @@
 
 import { useQuery } from "@tanstack/react-query";
 import {
+	type ErrorComponentProps,
 	Link,
 	Outlet,
 	useParams,
+	useRouter,
 	useRouterState,
 } from "@tanstack/react-router";
-import {
-	LoadError,
-	Alert,
-	AlertDescription,
-	AlertTitle,
-} from "@/components/kumo/alert";
-import {
-	Page,
-	PageBack,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-} from "@/components/kumo/page";
-import { Skeleton } from "@/components/kumo/skeleton";
-import { KumoTabs } from "@/components/kumo/tabs";
-import { AppLogo } from "@/components/app-logo";
+import type { ComponentProps } from "react";
 import { useIsOrganizationGateway } from "@/components/app-gateway-overview";
+import { AppLogo } from "@/components/app-logo";
+import { LoadError } from "@/components/kumo/alert";
+import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import { Empty } from "@/components/kumo/empty";
+import { PageBack } from "@/components/kumo/page";
+import { DetailLayout } from "@/components/kumo/page-shell";
+import { KumoTabs } from "@/components/kumo/tabs";
+import { toast } from "@/components/kumo/toast";
+import { copyText } from "@/hooks/use-copy-text";
+import { orpcErrorCode } from "@/lib/orpc-error";
 import { appDetailQueryOptions } from "@/lib/os-query-options";
 
 const APP_DETAIL_TABS = [
@@ -82,88 +78,112 @@ function AppTabStrip({ appId }: { appId: string }) {
 	);
 }
 
-export function AppDetailLayout() {
-	// The trailing underscore belongs to the generated route ID, not the URL. It
-	// keeps this detail branch a sibling of /apps so AppsPage is not its layout.
-	const params = useParams({ from: "/_session/_tenant/apps_/$appId" });
-	const appId = params.appId ?? "";
+function AppDetailFrame(
+	props: Omit<ComponentProps<typeof DetailLayout>, "back">,
+) {
+	return (
+		<DetailLayout
+			width="lg"
+			className="lg:[--section-rail-inset:3rem]"
+			back={<PageBack render={<Link to="/apps" />}>Installed apps</PageBack>}
+			{...props}
+		/>
+	);
+}
 
-	const detail = useQuery({
-		...appDetailQueryOptions(appId),
-		enabled: appId.length > 0,
-	});
+export function AppDetailPending() {
+	return <AppDetailFrame isPending leading={null} />;
+}
 
-	const app = detail.data?.app ?? null;
-	const isGateway = useIsOrganizationGateway(app);
+const appNotFound = (
+	<Empty
+		appearance="inline"
+		title="App not found"
+		description="Choose an app from Installed apps."
+	/>
+);
+
+export function AppDetailNotFound() {
+	return <AppDetailFrame error={appNotFound} />;
+}
+
+export function AppDetailRouteError({ error, reset }: ErrorComponentProps) {
+	const router = useRouter();
+	if (orpcErrorCode(error) === "NOT_FOUND") return <AppDetailNotFound />;
 
 	return (
-		<Page width="lg" className="lg:[--section-rail-inset:3rem]">
-			<PageBack render={<Link to="/apps" />}>Installed apps</PageBack>
-
-			{detail.isPending && (
-				<div aria-hidden="true" className="grid gap-4">
-					<Skeleton className="h-8 w-64" />
-					<Skeleton className="h-14" />
-					<Skeleton className="h-14" />
-					<Skeleton className="h-14" />
-				</div>
-			)}
-			{detail.isError && (
+		<AppDetailFrame
+			error={
 				<LoadError
 					title="App is unavailable"
-					error={detail.error}
+					error={error}
 					onRetry={() => {
-						void detail.refetch();
+						reset();
+						void router.invalidate();
 					}}
-					retrying={detail.isFetching}
 				/>
-			)}
-			{detail.data && !app && (
-				<Alert variant="destructive">
-					<AlertTitle>App not found</AlertTitle>
-					<AlertDescription>
-						Choose an app from Installed apps.
-					</AlertDescription>
-				</Alert>
-			)}
+			}
+		/>
+	);
+}
 
-			{app && (
-				<>
-					<div className="grid min-w-0 gap-4">
-						<PageHeader divided>
-							<div className="flex min-w-0 items-start gap-4">
-								<AppLogo
-									id={app.slug}
-									name={app.name}
-									logoUrl={app.logoUrl}
-									inheritedLogoUrl={app.inheritedLogoUrl}
-									domain={app.primaryDomain}
-									size="xl"
-									decorative
-								/>
-								<PageHeading>
-									<PageTitle>{app.name}</PageTitle>
-									{isGateway ? (
-										<PageDescription>
-											Connect your AI tool here to use your organization&apos;s
-											apps.
-										</PageDescription>
-									) : (
-										app.description && (
-											<PageDescription>{app.description}</PageDescription>
-										)
-									)}
-								</PageHeading>
-							</div>
-						</PageHeader>
-					</div>
+export function AppDetailLayout() {
+	// The generated route ID's trailing underscore keeps detail beside /apps.
+	const { appId } = useParams({ from: "/_session/_tenant/apps_/$appId" });
+	const detail = useQuery(appDetailQueryOptions(appId));
+	const app = detail.data?.app;
+	const isGateway = useIsOrganizationGateway(app ?? null);
 
-					<div className="min-w-0 border-kumo-hairline border-b bg-kumo-base pb-3 lg:sticky lg:top-0 lg:z-20 lg:flex lg:h-12 lg:items-center lg:pb-0 lg:before:pointer-events-none lg:before:absolute lg:before:-inset-x-px lg:before:-top-6 lg:before:h-6 lg:before:bg-kumo-base">
-						<AppTabStrip appId={appId} />
-					</div>
-					<Outlet />
-				</>
-			)}
-		</Page>
+	if (detail.isPending) return <AppDetailPending />;
+
+	const loadError = detail.isError ? (
+		<LoadError
+			title="App is unavailable"
+			error={detail.error}
+			onRetry={() => {
+				void detail.refetch();
+			}}
+			retrying={detail.isFetching}
+		/>
+	) : null;
+
+	if (!app) return <AppDetailFrame error={loadError ?? appNotFound} />;
+
+	const copyId = async () => {
+		if (await copyText(app.id)) toast.success("App ID copied");
+		else toast.warning("The clipboard is unavailable");
+	};
+
+	return (
+		<AppDetailFrame
+			leading={
+				<AppLogo
+					id={app.slug}
+					name={app.name}
+					logoUrl={app.logoUrl}
+					inheritedLogoUrl={app.inheritedLogoUrl}
+					domain={app.primaryDomain}
+					size="xl"
+					decorative
+				/>
+			}
+			title={app.name}
+			description={
+				isGateway
+					? "Connect your AI tool here to use your organization's apps."
+					: app.description
+			}
+			menuLabel="More app actions"
+			menu={
+				<DropdownMenuItem onClick={() => void copyId()}>
+					Copy app ID
+				</DropdownMenuItem>
+			}
+			tabs={<AppTabStrip appId={appId} />}
+			stickyTabs
+		>
+			{loadError}
+			<Outlet />
+		</AppDetailFrame>
 	);
 }

@@ -134,6 +134,7 @@ function DetailLayout({
 	menu,
 	menuLabel = "More actions",
 	tabs,
+	stickyTabs = false,
 	summary,
 	summaryLabel = "Summary",
 	isPending = false,
@@ -159,6 +160,8 @@ function DetailLayout({
 	menuLabel?: string;
 	/** Tabs, Overview first. Never nest a second tab bar inside a tab. */
 	tabs?: ReactNode;
+	/** Keep the tabs visible while scrolling on desktop. */
+	stickyTabs?: boolean;
 	/** Key facts (`DetailFacts`) shown to the right; above the content on phones. */
 	summary?: ReactNode;
 	summaryLabel?: string;
@@ -216,8 +219,13 @@ function DetailLayout({
 						) : null}
 					</PageHeader>
 				)}
-				{tabs}
+				{stickyTabs ? null : tabs}
 			</div>
+			{stickyTabs && tabs ? (
+				<div className="min-w-0 border-kumo-hairline border-b bg-kumo-base pb-3 lg:sticky lg:top-0 lg:z-20 lg:flex lg:h-12 lg:items-center lg:pb-0 lg:before:pointer-events-none lg:before:absolute lg:before:-inset-x-px lg:before:-top-6 lg:before:h-6 lg:before:bg-kumo-base">
+					{tabs}
+				</div>
+			) : null}
 			<div
 				data-slot="detail-body"
 				className={cn(
