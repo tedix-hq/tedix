@@ -1,0 +1,652 @@
+import {
+	ArrowClockwise,
+	ChatCircle,
+	PlugsConnected,
+} from "@phosphor-icons/react";
+import { useState } from "react";
+import { Button } from "@/components/kumo/button";
+import { Input } from "@/components/kumo/input";
+import { SettingsRow } from "@/components/kumo/settings-row";
+import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
+import {
+	EXECUTOR_NAMES,
+	TEDIX_MCP_ADDRESS,
+	checkItem,
+	claudeWeeklyUsage,
+	orgName,
+	person,
+	routingItems,
+	runnerAttentionRows,
+	runningTaskSummary,
+	setupDetails,
+	tasksStopped,
+	versionItem,
+	type PanelActionDesc,
+} from "@/lib/desktop-panel";
+import { SessionsPanel } from "./desktop-sessions-panel";
+import {
+	CopyButton,
+	FailNote,
+	PanelButton,
+	PanelGroup,
+	PanelItem,
+	PanelToggle,
+	SettingsDisclosure,
+} from "./desktop-settings-panel-parts";
+
+function AccountFoot({
+	state,
+	api,
+}: {
+	state: PanelState;
+	api: DesktopShellApi;
+}) {
+	const { app } = state.setup;
+	if (app.state !== "in") {
+		return (
+			<SettingsRow
+				description={app.waiting ? "Waiting for your browser…" : undefined}
+				icon={<ChatCircle size={18} />}
+				title="Sign in to Tedix"
+			>
+				<Button
+					onClick={() => void api.setup("app-sign-in")}
+					size="sm"
+					variant="outline"
+				>
+					Sign in
+				</Button>
+			</SettingsRow>
+		);
+	}
+	const name = person(app);
+	return (
+		<SettingsRow
+			description={[
+				app.email !== name && app.email,
+				state.setup.organization &&
+					(state.setup.organizationProfiles?.find(
+						(org) => org.id === state.setup.organization,
+					)?.name ??
+						orgName(state.setup.organization)),
+			]
+				.filter(Boolean)
+				.join(" · ")}
+			icon={
+				<span className="grid size-8 place-items-center rounded-full bg-kumo-tint type-tedix-label font-semibold text-kumo-default">
+					{name.slice(0, 1).toUpperCase()}
+				</span>
+			}
+			title={name}
+		/>
+	);
+}
+
+/* ------------------------------------------------------------------ */
+/* Chat-app connection steps.                                           */
+
+export function ChatGptChatSteps({ api }: { api: DesktopShellApi }) {
+	return (
+		<ol className="m-0 grid list-decimal gap-2 pl-5 type-tedix-body text-kumo-subtle">
+			<li className="flex flex-wrap items-center gap-2">
+				<span>Copy the Tedix address.</span>
+				<CopyButton api={api} text={TEDIX_MCP_ADDRESS} />
+			</li>
+			<li className="flex flex-wrap items-center gap-2">
+				<span>
+					If Tedix is missing, choose + → Add custom MCP server, name it Tedix
+					and paste the address.
+				</span>
+			</li>
+			<li>
+				Keep OAuth for sign-in, accept the warning, choose Create as a plugin
+				and sign in to Tedix.
+			</li>
+		</ol>
+	);
+}
+
+export function ClaudeCoworkFallback({ api }: { api: DesktopShellApi }) {
+	return (
+		<p className="m-0 type-tedix-body text-kumo-subtle">
+			Can’t add a connector?{" "}
+			<Button
+				onClick={() => void api.action("save-claude-plugin")}
+				size="xs"
+				variant="link"
+			>
+				Save the plugin file
+			</Button>{" "}
+			and choose Add → Upload plugin in Claude.
+		</p>
+	);
+}
+
+/* ------------------------------------------------------------------ */
+/* This Mac                                                            */
+
+export function ThisMacBody({
+	state,
+	api,
+}: {
+	state: PanelState;
+	api: DesktopShellApi;
+}) {
+	const { status } = state;
+	const serving = status.servingIndex;
+	const [nameDraft, setNameDraft] = useState<string | undefined>(undefined);
+	const stopped = tasksStopped(state);
+	const noRunner = !status.runners.some((runner) => runner.enabled);
+	const runs = status.activeRuns;
+	const hasTaskHistory = status.activeTasks.length > 0 || runs > 0;
+	const attention = runnerAttentionRows(
+		status,
+		state.app.paused,
+		EXECUTOR_NAMES,
+	);
+	const version = versionItem(state);
+	const check = checkItem(state);
+	const help = setupDetails(state);
+	const signIn = state.setup.steps["sign-in"];
+	const organizations = state.setup.organizationProfiles;
+	const accessBusy =
+		state.busy ||
+		Object.values(state.setup.steps).some((step) => Boolean(step.working));
+	const servingOrganization = status.runners.find(
+		(runner) => runner.index === serving,
+	)?.organization;
+	const organizationName = (id: string) =>
+		organizations?.find((org) => org.id === id)?.name ?? orgName(id);
+	const showAccess = state.setup.signedIn && !state.app.localWorkspace;
+	const tasksRow = noRunner
+		? {
+				title: "This Mac does not run tasks yet",
+				sub: "Sign in and enable an agent in Agents to run tasks here.",
+				controls: [
+					{
+						label: "Computers",
+						kind: "quiet" as const,
+						command: { type: "openOs" as const, path: "/computers" },
+						key: "open-runners",
+					},
+				],
+			}
+		: state.setup.loginRecovery || !state.setup.signedIn
+			? {
+					title:
+						state.setup.loginRecovery?.state === "expiring"
+							? "This Mac’s sign-in ends soon"
+							: "Sign in again to keep running tasks",
+					sub:
+						state.setup.loginRecovery?.state === "expiring"
+							? "Renew your sign-in in your browser to keep tasks running."
+							: "Tasks wait until you sign in again in your browser.",
+					tone: "warn" as const,
+					controls: [
+						{
+							label: "Computers",
+							kind: "quiet" as const,
+							command: { type: "openOs" as const, path: "/computers" },
+							key: "open-runners",
+						},
+						{
+							label:
+								state.setup.loginRecovery?.state === "expiring"
+									? "Renew sign-in"
+									: "Sign in again",
+							kind: "plain" as const,
+							command: { type: "setup" as const, action: "sign-in" as const },
+							pending: "Signing in…",
+							key: "sign-in",
+							disabled: state.busy,
+						},
+					],
+				}
+			: {
+					title: state.app.paused
+						? "Tasks are paused"
+						: stopped
+							? "Tasks are not running"
+							: !status.runners.some((r) => r.enabled && !r.running)
+								? runs
+									? `${runs} ${runs === 1 ? "task" : "tasks"} running`
+									: "Ready for tasks"
+								: "Starting tasks…",
+					tone: stopped ? ("warn" as const) : undefined,
+					sub:
+						state.app.onBattery && !state.app.paused && !stopped
+							? "On battery, tasks pause when you close the lid. Plug this Mac in to keep them running."
+							: stopped && state.app.problem
+								? state.app.problem
+								: undefined,
+					controls: [
+						{
+							label: "Computers",
+							kind: "quiet" as const,
+							command: { type: "openOs" as const, path: "/computers" },
+							key: "open-runners",
+						},
+						state.app.paused || stopped
+							? {
+									label: state.app.paused ? "Resume" : "Restart",
+									kind: "plain" as const,
+									command: { type: "panel" as const, name: "restart" as const },
+									pending: state.app.paused ? "Resuming…" : "Restarting…",
+									key: "runners",
+									disabled: state.busy,
+								}
+							: status.runners.some((r) => r.enabled && !r.running)
+								? undefined
+								: {
+										label: "Pause",
+										kind: "plain" as const,
+										command: { type: "panel" as const, name: "pause" as const },
+										pending: "Pausing…",
+										key: "runners",
+										disabled: state.busy,
+									},
+					].filter(Boolean) as PanelActionDesc[],
+				};
+
+	return (
+		<>
+			{(showAccess ||
+				(organizations && !state.app.localWorkspace) ||
+				state.openAtLogin !== undefined) && (
+				<PanelGroup title="Access and startup">
+					{organizations && !state.app.localWorkspace ? (
+						<PanelItem
+							api={api}
+							title="Organizations on this Mac"
+							sub={
+								<span role="status">
+									{signIn?.working ??
+										signIn?.error ??
+										(organizations.length
+											? organizations.map((org) => org.name).join(", ")
+											: "Sign in to an organization to enable its tasks.")}
+								</span>
+							}
+							tone={signIn?.error ? "warn" : undefined}
+							controls={[
+								{
+									label: "Add organization",
+									kind: "plain",
+									command: { type: "setup", action: "add-organization" },
+									disabled: accessBusy || !state.status.cliFound,
+									pending: "Waiting for browser…",
+									key: "add-organization",
+								},
+								...(showAccess
+									? [
+											{
+												label: "Change Tedix access",
+												kind: "quiet" as const,
+												command: {
+													type: "setup" as const,
+													action: "sign-in" as const,
+												},
+												disabled: accessBusy,
+												pending: "Waiting for browser…",
+												key: "change-tedix-access",
+											},
+										]
+									: []),
+							]}
+						/>
+					) : showAccess ? (
+						<PanelItem
+							api={api}
+							title="Tedix access on this Mac"
+							sub={
+								<span role="status">
+									{signIn?.working
+										? "Finish authorizing this Mac in your browser…"
+										: (signIn?.error ??
+											signIn?.done ??
+											"Choose which organizations and permissions this Mac can use.")}
+								</span>
+							}
+							tone={signIn?.error ? "warn" : undefined}
+							controls={[
+								{
+									label: "Change Tedix access",
+									kind: "plain",
+									command: { type: "setup", action: "sign-in" },
+									disabled: state.busy || Boolean(signIn?.working),
+									pending: "Waiting for browser…",
+									key: "change-tedix-access",
+								},
+							]}
+						/>
+					) : null}
+					{state.openAtLogin !== undefined ? (
+						<SettingsRow
+							description="Turned on when you enable tasks on this Mac."
+							title="Open at Login"
+						>
+							<PanelToggle
+								checked={state.openAtLogin}
+								label="Open at Login"
+								onChange={(on) => void api.openAtLogin(on).catch(() => {})}
+							/>
+						</SettingsRow>
+					) : null}
+				</PanelGroup>
+			)}
+			<PanelGroup title="Tasks on this Mac">
+				{serving !== undefined ? (
+					<SettingsRow
+						description={
+							servingOrganization && organizations
+								? `The name shown for this Mac in ${organizationName(servingOrganization)}.`
+								: "How this Mac is named on Machines and Work."
+						}
+						title="Mac name"
+					>
+						<Input
+							aria-label="Mac name"
+							className="w-48"
+							maxLength={100}
+							onBlur={() => {
+								setNameDraft(undefined);
+								void api
+									.set(
+										serving,
+										"machineName",
+										(nameDraft ?? status.machineName).trim() || undefined,
+									)
+									.catch(() => {});
+							}}
+							onChange={(event) => setNameDraft(event.target.value)}
+							placeholder="Mac name"
+							value={nameDraft ?? status.machineName}
+						/>
+					</SettingsRow>
+				) : null}
+				{status.runnerFileProblem ? (
+					<PanelItem
+						api={api}
+						sub={
+							<span className="break-all" role="status">
+								{status.runnerFileProblem}
+							</span>
+						}
+						title="Runner list unavailable"
+						tone="warn"
+					/>
+				) : (
+					<PanelItem
+						api={api}
+						controls={tasksRow.controls}
+						sub={tasksRow.sub}
+						title={tasksRow.title}
+						tone={"tone" in tasksRow ? tasksRow.tone : undefined}
+					/>
+				)}
+				{state.taskNotifications !== undefined && api.taskNotifications ? (
+					<SettingsRow
+						description="When a task on this Mac finishes, fails or needs your answer, unless Tedix is the window in front."
+						title="Notify about tasks"
+					>
+						<PanelToggle
+							checked={state.taskNotifications}
+							label="Notify about tasks"
+							onChange={(on) =>
+								void api.taskNotifications?.(on).catch(() => {})
+							}
+						/>
+					</SettingsRow>
+				) : null}
+				{status.activeTasks.map((task) => (
+					<PanelItem
+						api={api}
+						controls={[
+							{
+								label: "Open",
+								kind: "quiet" as const,
+								command: { type: "openWork" as const, itemId: task.itemId },
+								key: `task:${task.itemId}`,
+							},
+						]}
+						key={task.itemId}
+						sub={runningTaskSummary(task, EXECUTOR_NAMES)}
+						title={task.title ?? "Task"}
+					/>
+				))}
+			</PanelGroup>
+
+			<PanelGroup title="Updates and setup">
+				<PanelItem
+					api={api}
+					controls={version.controls}
+					sub={version.sub}
+					title={version.title}
+					tone={version.tone}
+				/>
+				<PanelItem
+					api={api}
+					controls={check.controls}
+					sub={state.setup.looking ? "Looking…" : undefined}
+					title={check.title}
+					tone={check.tone}
+				/>
+				<PanelItem
+					api={api}
+					controls={
+						[
+							{
+								label: "Open",
+								kind: "plain",
+								command: { type: "setup", action: "choose-folder" },
+								pending: "Choosing…",
+							},
+							(state.setup.repo || state.setup.steps.folder?.error) && {
+								label: "Use without a folder",
+								kind: "quiet",
+								command: { type: "setup", action: "clear-folder" },
+							},
+						].filter(Boolean) as PanelActionDesc[]
+					}
+					below={
+						<FailNote
+							api={api}
+							details={state.setup.steps.folder?.details}
+							error={state.setup.steps.folder?.error}
+						/>
+					}
+					sub={
+						state.setup.repo.split("/").at(-1) ||
+						"Only for code tasks. Other tasks need no folder."
+					}
+					title="Project folder"
+				/>
+				<SettingsRow
+					description="Open the setup checklist: sign in, connect agents, choose projects."
+					title="Setup guide"
+				>
+					<Button
+						onClick={() => void api.action("setup-window")}
+						size="sm"
+						variant="outline"
+					>
+						Open
+					</Button>
+				</SettingsRow>
+			</PanelGroup>
+
+			<SettingsDisclosure label="Advanced">
+				{(serving !== undefined ||
+					(organizations && status.runners.length > 0) ||
+					attention.length > 0 ||
+					hasTaskHistory) && (
+					<PanelGroup title="Task details">
+						{serving !== undefined ? (
+							<SettingsRow
+								description="Tedis are Tedix's own assistants. With this on, a tedi can change files and run commands for a task, in a work folder Tedix sets up for it on this Mac. Commands run as you, so they can reach what your Mac account can. Off: tedis can only read."
+								title={
+									servingOrganization && organizations
+										? `Let ${organizationName(servingOrganization)} tedis edit files and run commands`
+										: "Let tedis edit files and run commands"
+								}
+							>
+								<PanelToggle
+									checked={status.machineWrite}
+									label="Let tedis edit files and run commands"
+									onChange={(on) =>
+										void api
+											.set(serving, "machineWriteMode", on ? "allow" : "off")
+											.catch(() => {})
+									}
+								/>
+							</SettingsRow>
+						) : null}
+						{organizations &&
+							status.runners.map((runner) => (
+								<PanelItem
+									api={api}
+									key={runner.key ?? runner.index}
+									title={`${organizationName(runner.organization)} · ${EXECUTOR_NAMES[runner.executor] ?? runner.executor}`}
+									sub={
+										!runner.enabled
+											? "Off"
+											: state.app.paused
+												? "Paused"
+												: runner.online === true
+													? ["Online", claudeWeeklyUsage(runner)]
+															.filter(Boolean)
+															.join(" · ")
+													: runner.running
+														? "Waiting to connect"
+														: "Offline"
+									}
+								/>
+							))}
+						{attention.map((row) => (
+							<PanelItem
+								api={api}
+								key={row.words}
+								sub={row.sub}
+								title={row.title}
+								tone={row.tone}
+							/>
+						))}
+						{hasTaskHistory ? (
+							<SettingsRow
+								description="Every task this Mac ran, and the computers running tasks now."
+								title="Task history"
+							>
+								<span className="flex flex-wrap justify-end gap-1.5">
+									<Button
+										onClick={() => void api.openOs("/computers")}
+										size="sm"
+										variant="outline"
+									>
+										Computers
+									</Button>
+									<Button
+										onClick={() => void api.openOs("/work")}
+										size="sm"
+										variant="ghost"
+									>
+										Work
+									</Button>
+								</span>
+							</SettingsRow>
+						) : null}
+					</PanelGroup>
+				)}
+				<PanelGroup title="Help">
+					<SettingsRow title="Installed tools">
+						<Button
+							icon={<ArrowClockwise size={16} />}
+							onClick={() => void api.setup("check").catch(() => {})}
+							size="sm"
+							variant="outline"
+						>
+							Check for tools
+						</Button>
+					</SettingsRow>
+					<SettingsRow
+						description={help.sub}
+						icon={<PlugsConnected size={18} />}
+						title={help.title}
+					>
+						<span className="flex flex-wrap justify-end gap-1.5">
+							{help.controls.map((desc, index) => (
+								<PanelButton
+									api={api}
+									desc={desc}
+									key={desc.key ?? `${desc.label}:${index}`}
+								/>
+							))}
+						</span>
+					</SettingsRow>
+				</PanelGroup>
+				<PanelGroup title="Task assignments">
+					<SettingsRow
+						description="Set which agents and models handle tasks in your organization."
+						title="Choose agents and models"
+					>
+						<Button
+							onClick={() =>
+								void api.openOs("/account/settings/routing").catch(() => {})
+							}
+							size="sm"
+							variant="outline"
+						>
+							Edit in Settings
+						</Button>
+					</SettingsRow>
+					{(state.setup.routing ? routingItems(state.setup.routing) : []).map(
+						(item, index) => (
+							<SettingsRow
+								className="items-start sm:items-start"
+								description={item.sub}
+								key={index}
+								title={
+									<span className={item.plain ? "font-normal" : undefined}>
+										{item.title}
+									</span>
+								}
+							>
+								{item.action ? (
+									<PanelButton api={api} desc={item.action} />
+								) : null}
+							</SettingsRow>
+						),
+					)}
+				</PanelGroup>
+				<PanelGroup>
+					<SettingsRow
+						description="Chat with a model that runs on this Mac."
+						title="Chat with a model on this Mac"
+					>
+						<Button
+							onClick={() => void api.action("local-model")}
+							size="sm"
+							variant="outline"
+						>
+							Open
+						</Button>
+					</SettingsRow>
+					<SettingsRow
+						description="A self-contained sample organization to try, stored on this Mac."
+						title="Try a sample organization"
+					>
+						<Button
+							onClick={() => void api.action("local-workspace")}
+							size="sm"
+							variant="outline"
+						>
+							Open
+						</Button>
+					</SettingsRow>
+				</PanelGroup>
+				<PanelGroup title="Sessions">
+					<SessionsPanel api={api} state={state} />
+				</PanelGroup>
+			</SettingsDisclosure>
+		</>
+	);
+}
