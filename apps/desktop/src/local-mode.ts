@@ -121,7 +121,9 @@ async function showHome() {
 	const owner = window;
 	const folder = settings().localFolder;
 	const render = (message: string) =>
-		showPage(`<main><h1>Tedix on this Mac</h1><p>Choose a folder or repository to work on, with no Tedix account. Post tasks in its workspace, and agents on this Mac do them: Claude Code, Codex or OpenCode with your own sign-ins, an Anthropic or OpenAI API key already on this Mac, or an AI model running in Ollama, LM Studio or another OpenAI-compatible server. The workspace and its tasks stay on this Mac. A sample workspace is included to look around.</p>
+		showPage(`<main><h1>${folder ? "Folder options" : "Choose a folder"}</h1>
+		<p>Each folder has its own workspace on this Mac. For a first try, create an empty folder in the next window.</p>
+		<p>In <strong>Tasks</strong>, try “Draft a checklist for my next trip.” Under <strong>Run with</strong>, keep <strong>Me</strong> to save it for yourself or choose an agent. Choose <strong>Post task</strong>, then <strong>Accept task</strong> to start the agent.</p>
 		<p>${folder ? `Folder: <strong>${escape(folder)}</strong>` : "No folder chosen yet."}</p>
 		<p role="status">${escape(message)}</p>
 		<div class="actions">${folder ? action("start", `Open ${escape(basename(folder) || folder)}`, true) : ""}${action("folder", folder ? "Choose another folder" : "Choose a folder", !folder)}${action("models", "Chat on this Mac")}${action("choose", "Check again")}${action("cloudflare", "Connect Cloudflare")}${action("back", "Back to setup")}</div></main>`);
@@ -136,7 +138,7 @@ async function showHome() {
 			? "Your last model is unavailable. Choose a model in Chat on this Mac, then check again. "
 			: "") +
 			(sources.length
-				? `Tasks can run with ${sources.map(({ label }) => label).join(" or ")}.`
+				? `Also found on this Mac: ${sources.map(({ label }) => label).join(", ")}.`
 				: "Choose Me to save a task for yourself. To see more choices, open an agent app and sign in or start a local model."),
 	);
 }

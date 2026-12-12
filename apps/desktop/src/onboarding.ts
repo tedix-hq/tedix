@@ -258,54 +258,66 @@ function localScreen(now: PanelState): Screen {
 			control: server.models ? done("Found") : undefined,
 		}),
 	);
-	const agents = foundTools(now).filter((tool) => tool.found === "found");
-	const apps = agents.length
-		? agents.map((tool) => {
-				const named = namedAgentTool(tool);
-				const appId = TOOL_APPS[named.id];
-				const local = named.id === "claude" ? now.app.localClaude : undefined;
-				const configured = local?.connection === "configured";
-				const canChange = configured || local?.connection === "absent";
+	const apps = now.setup.tools
+		.filter((tool) => ["claude", "codex", "opencode"].includes(tool.id))
+		.map((tool) => {
+			const named = namedAgentTool(tool);
+			const appId = TOOL_APPS[named.id];
+			const open = openAgentApp(now, named);
+			if (tool.found !== "found") {
+				const get = AGENT_APPS.find((entry) => entry.id === named.id)?.install;
 				return row({
 					key: `local-app:${named.id}`,
 					icon: TOOL_ICONS[named.id] ?? "bubble",
-					image: appId && now.setup.appIcons?.[appId],
 					title: named.name,
-					status: "Found",
-					sub: AGENT_APPS.find((entry) => entry.id === named.id)?.what ?? "",
-					note: !local
-						? "Found on this Mac. Local workspace connection is not available for this app yet."
-						: configured
-							? "Local connection saved. Open the workspace and start a new Claude Code session to use it."
-							: canChange
-								? "Give Claude Code access to the workspace on this Mac, including tools that change files."
-								: "Check the tedix-on-this-mac entry in Claude Code’s user config.",
-					control: canChange
-						? button(
-								configured ? "Remove" : "Connect",
+					sub: open
+						? named.id === "claude"
+							? "Open the Code tab in Claude once, then return here."
+							: "Open the app and sign in, then return here."
+						: "Install the app and sign in to use it for folder tasks.",
+					control:
+						open ??
+						(get &&
+							button(
+								"Get " + named.name,
 								"plain",
-								() => void tedixShell.localClaude(!configured),
-								Boolean(local?.working),
-							)
-						: undefined,
-					working: local?.working,
-					failed: local?.error,
+								() => void tedixShell.open(get),
+							)),
 				});
-			})
-		: [
-				row({
-					key: "local-apps-none",
-					icon: "bubble",
-					title: "No agent apps found yet",
-					sub: now.setup.looking
-						? "Looking…"
-						: "Agent apps such as Claude Code, Codex, Devin, OpenCode or Cursor show here once they are installed.",
-				}),
-			];
+			}
+			const local = named.id === "claude" ? now.app.localClaude : undefined;
+			const configured = local?.connection === "configured";
+			const canChange = configured || local?.connection === "absent";
+			return row({
+				key: `local-app:${named.id}`,
+				icon: TOOL_ICONS[named.id] ?? "bubble",
+				image: appId && now.setup.appIcons?.[appId],
+				title: named.name,
+				status: "Found",
+				sub: "Choose this agent under Run with to use its existing sign-in and plan.",
+				note: !local
+					? undefined
+					: configured
+						? "Local connection saved. Open the workspace and start a new Claude Code session to use it."
+						: canChange
+							? "Optional. Connect to let your own Claude Code sessions use workspace tools that can change files."
+							: "Tedix couldn’t add workspace tools to Claude Code. You can still post tasks here.",
+				control: canChange
+					? button(
+							configured ? "Remove" : "Connect",
+							"plain",
+							() => void tedixShell.localClaude(!configured),
+							Boolean(local?.working),
+						)
+					: open,
+				working: local?.working,
+				failed: local?.error,
+			});
+		});
 	return {
 		headline: "Tedix on this Mac",
 		sentence:
-			"Work on a folder without a Tedix account. Its workspace and tasks stay on this Mac, and the agents found here run its tasks. Claude Code sends what it reads to its own AI provider.",
+			"Choose a folder next. You can save tasks for yourself or pick AI under Run with. Agent apps can edit files and send their contents to a provider.",
 		rows: [
 			heading("AI models on this Mac"),
 			...models,
@@ -319,8 +331,14 @@ function localScreen(now: PanelState): Screen {
 					() => void tedixShell.action("local-model"),
 				),
 			),
-			heading("Agent apps on this Mac"),
+			heading("Use an agent app"),
 			...apps,
+			row({
+				key: "local-keys",
+				icon: "shield",
+				title: "Use your own API key",
+				sub: "Tedix looks for Anthropic and OpenAI keys already set up on this Mac. Choosing a key sends the task and folder listing to that provider, which may charge you. Never paste a key into a task.",
+			}),
 			heading("Cloudflare (optional)"),
 			row({
 				key: "local-cloudflare",

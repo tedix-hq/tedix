@@ -113,8 +113,9 @@ export function taskChoices(
 	sources: readonly TaskSource[],
 ): NonNullable<WorkDispatchConfig["choices"]> {
 	return [
-		...sources.map(({ executor, label }) => ({ executor, label })),
+		// The first choice is preselected. Let the person choose before sharing a task.
 		{ executor: "human", label: "Me" },
+		...sources.map(({ executor, label }) => ({ executor, label })),
 	];
 }
 
