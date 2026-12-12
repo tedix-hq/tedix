@@ -1,9 +1,8 @@
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
 import {
-	CACHE_TIER_BUDGET_MS,
 	runCacheWrite,
 	StepBudgetExceededError,
-	withStepBudget,
+	withCacheReadBudget,
 } from "./lib/step-budget";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 const log = createMcpLogger("mcp.router");
@@ -54,10 +53,9 @@ export async function readToolDefinitionsL2<T>(
 		if (typeof caches === "undefined" || !caches.default) return null;
 		// Budgeted (match + body read together) like the snapshot tiers: a Cache
 		// API hang here would sit inside the shared in-flight load.
-		return await withStepBudget(
+		return await withCacheReadBudget(
 			"tool_definitions_l2_read",
-			CACHE_TIER_BUDGET_MS,
-			(async (): Promise<ToolDefinitionsRead<T> | null> => {
+			async (): Promise<ToolDefinitionsRead<T> | null> => {
 				const hit = await caches.default.match(
 					toolDefinitionsRequest(cacheKey),
 				);
@@ -75,7 +73,7 @@ export async function readToolDefinitionsL2<T>(
 					payload: (await hit.json()) as T,
 					stale: age >= TOOL_DEFINITIONS_SOFT_TTL_MS,
 				};
-			})(),
+			},
 			resource,
 		);
 	} catch (error) {

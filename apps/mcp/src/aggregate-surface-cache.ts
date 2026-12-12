@@ -11,10 +11,12 @@ import { internalToolCache } from "./aggregate-internal-tools";
 import { writeAggregateActivationEpoch } from "./aggregate-activation-epoch";
 import { pruneExpiredCacheEntries } from "./lib/bounded-cache";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
+import { compressCacheJson } from "./lib/cache-compression";
 import {
 	CACHE_TIER_BUDGET_MS,
 	runCacheWrite,
 	StepBudgetExceededError,
+	withCacheReadBudget,
 	withStepBudget,
 } from "./lib/step-budget";
 import { contentFreeMcpException, createMcpLogger } from "./log";
@@ -335,10 +337,9 @@ export async function readAggregateL2(
 		// sits at the top of the shared aggregate load — the silent-hang class in
 		// `docs/engineering/mcp/runtime.md`. A trip emits the
 		// diagnosis line and fails open to the next tier.
-		const read = await withStepBudget(
+		const read = await withCacheReadBudget(
 			"aggregate_l2_read",
-			CACHE_TIER_BUDGET_MS,
-			(async () => {
+			async () => {
 				const hit = await caches.default.match(aggregateL2Request(cacheKey));
 				if (!hit) return null;
 				return readSnapshotBody(
@@ -351,7 +352,7 @@ export async function readAggregateL2(
 					options.reuse,
 					() => abandoned,
 				);
-			})(),
+			},
 			cacheKey,
 		).catch((error: unknown) => {
 			abandoned = true;
@@ -432,10 +433,9 @@ export async function claimAggregateRevalidationLease(
 	try {
 		if (typeof caches === "undefined" || !caches.default) return true;
 		const request = aggregateRevalidationLeaseRequest(cacheKey);
-		return await withStepBudget(
+		return await withCacheReadBudget(
 			"aggregate_revalidation_lease",
-			CACHE_TIER_BUDGET_MS,
-			(async () => {
+			async () => {
 				const held = await caches.default.match(request);
 				if (held) {
 					cancelSnapshotBody(() => held.body?.cancel());
@@ -450,7 +450,7 @@ export async function claimAggregateRevalidationLease(
 					}),
 				);
 				return true;
-			})(),
+			},
 			cacheKey,
 		);
 	} catch {
@@ -469,24 +469,8 @@ export async function claimAggregateRevalidationLease(
 const AGGREGATE_R2_HARD_TTL_MS = 3_600_000; // serve-stale ceiling (1 hour)
 /** Skip re-uploading an unchanged R2 snapshot written within this window. */
 export const AGGREGATE_R2_REFRESH_MS = 600_000;
-/** Compress snapshots above 1 KB; smaller payloads grow under gzip framing. */
-const AGGREGATE_R2_GZIP_MIN_BYTES = 1_024;
 function aggregateR2Key(cacheKey: string): string {
 	return `aggregate-surface/v1/${hashAggregateCacheKey(cacheKey)}`;
-}
-async function compressAggregateSnapshotBody(
-	body: string,
-): Promise<ArrayBuffer | null> {
-	if (
-		body.length < AGGREGATE_R2_GZIP_MIN_BYTES ||
-		typeof CompressionStream === "undefined"
-	) {
-		return null;
-	}
-	const stream = new Blob([body])
-		.stream()
-		.pipeThrough(new CompressionStream("gzip"));
-	return new Response(stream).arrayBuffer();
 }
 export async function readAggregateR2(
 	env: CloudflareEnv,
@@ -615,31 +599,29 @@ export async function writeAggregateR2(
 	try {
 		if (!("AGGREGATE_CACHE" in env) || !env.AGGREGATE_CACHE) return;
 		const r2Key = aggregateR2Key(cacheKey);
-		if (
-			options?.skipIfFresh &&
-			typeof env.AGGREGATE_CACHE.head === "function"
-		) {
-			const existing = await withStepBudget(
-				"aggregate_r2_head",
-				CACHE_TIER_BUDGET_MS,
-				env.AGGREGATE_CACHE.head(r2Key),
-				cacheKey,
-			).catch(() => null);
-			const existingCachedAt = Number(existing?.customMetadata?.cachedAt);
-			if (
-				existing?.customMetadata?.generation === snapshot.generation &&
-				Number.isFinite(existingCachedAt) &&
-				Date.now() - existingCachedAt < AGGREGATE_R2_REFRESH_MS
-			) {
-				return;
-			}
-		}
 		const bucket = env.AGGREGATE_CACHE;
 		await runCacheWrite(
 			"aggregate_r2_write",
 			async () => {
+				// The freshness probe shares the upload's slot. Starting it before
+				// entering the lane competes with the uploads already in flight.
+				if (options?.skipIfFresh && typeof bucket.head === "function") {
+					const existing = await withCacheReadBudget(
+						"aggregate_r2_head",
+						() => bucket.head(r2Key),
+						cacheKey,
+					).catch(() => null);
+					const existingCachedAt = Number(existing?.customMetadata?.cachedAt);
+					if (
+						existing?.customMetadata?.generation === snapshot.generation &&
+						Number.isFinite(existingCachedAt) &&
+						Date.now() - existingCachedAt < AGGREGATE_R2_REFRESH_MS
+					) {
+						return;
+					}
+				}
 				// Compress inside the lane so a queued write holds no gzip copy.
-				const compressed = await compressAggregateSnapshotBody(snapshot.body);
+				const compressed = await compressCacheJson(snapshot.body);
 				return bucket.put(r2Key, compressed ?? snapshot.body, {
 					httpMetadata: {
 						contentType: "application/json",

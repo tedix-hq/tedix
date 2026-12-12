@@ -96,6 +96,28 @@ export function withStepBudget<T>(
 	});
 }
 
+/** Sample completed cache reads alongside the budget errors. A timed-out
+ * read is a censored observation, so it does not enter the completion sample. */
+export function withCacheReadBudget<T>(
+	step: string,
+	read: () => Promise<T>,
+	resource?: string,
+): Promise<T> {
+	const startedAt = Date.now();
+	const result = withStepBudget(step, CACHE_TIER_BUDGET_MS, read(), resource);
+	if (Math.random() >= 0.1) return result;
+	return result.then((value) => {
+		log.info("Cache read completed", {
+			event: "cache_read.completed",
+			step,
+			durationMs: Date.now() - startedAt,
+			outcome: "ok",
+			reason: value == null ? "miss" : undefined,
+		});
+		return value;
+	});
+}
+
 /**
  * Background snapshot writes one request may upload at a time.
  *

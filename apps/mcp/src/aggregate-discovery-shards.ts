@@ -43,11 +43,11 @@ import {
 	aggregateSurfaceCacheKey,
 } from "./aggregate-surface-cache";
 import { pruneExpiredCacheEntries } from "./lib/bounded-cache";
+import { compressCacheJson } from "./lib/cache-compression";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
 import {
-	CACHE_TIER_BUDGET_MS,
 	StepBudgetExceededError,
-	withStepBudget,
+	withCacheReadBudget,
 } from "./lib/step-budget";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 import type { getApiClient } from "./lib/api-client";
@@ -55,7 +55,9 @@ import { filterAggregateAppsForCodeNamespaces } from "./codemode-targeting";
 
 const log = createMcpLogger("mcp.router");
 
-const DISCOVERY_SHARD_FORMAT = "discovery-shard-v4";
+// Older workers still read v4 as JSON during a rolling deploy.
+const DISCOVERY_SHARD_FORMAT = "discovery-shard-v5";
+const LEGACY_DISCOVERY_SHARD_FORMAT = "discovery-shard-v4";
 /** Past this age a shard is served and one organization is refreshed. */
 export const DISCOVERY_SHARD_STALE_AFTER_MS = 3_600_000;
 const DISCOVERY_SHARD_L1_TTL_MS = 120_000;
@@ -91,9 +93,13 @@ export function discoveryShardR2Key(
 
 /** The mount's most recently written shard, kept across epochs and purges. */
 export function discoveryShardLastR2Key(entry: AggregateAppEntry): string {
+	return lastShardKey(entry, DISCOVERY_SHARD_FORMAT);
+}
+
+function lastShardKey(entry: AggregateAppEntry, format: string): string {
 	const { projection: _projection, ...mount } = entry;
 	return `${DISCOVERY_SHARD_LAST_PREFIX}${hashAggregateCacheKey(
-		aggregateSurfaceCacheKey([mount], DISCOVERY_SHARD_FORMAT, "last"),
+		aggregateSurfaceCacheKey([mount], format, "last"),
 	)}`;
 }
 
@@ -253,18 +259,27 @@ export function compileDiscoveryShard(
 			),
 			toolScopes: shard.toolScopes,
 		});
+		const compressed = await compressCacheJson(body);
 		const options = {
-			httpMetadata: { contentType: "application/json" },
+			httpMetadata: {
+				contentType: "application/json",
+				...(compressed ? { contentEncoding: "gzip" } : {}),
+			},
 			customMetadata: { builtAt: String(builtAt) },
 		};
-		await bucket.put(key, body, options);
-		await bucket.put(discoveryShardLastR2Key(entry), body, options);
+		await bucket.put(key, compressed ?? body, options);
+		await bucket.put(
+			discoveryShardLastR2Key(entry),
+			compressed ?? body,
+			options,
+		);
 		console.log(
 			JSON.stringify({
 				_cm: "aggregate",
 				event: "discovery_shard_compiled",
 				toolCount: shard.tools.length,
 				bytes: body.length,
+				storedBytes: compressed?.byteLength ?? new Blob([body]).size,
 			}),
 		);
 	};
@@ -280,21 +295,33 @@ export function compileDiscoveryShard(
 	ctx?.waitUntil(run);
 }
 
-async function readDiscoveryShard(env: CloudflareEnv, key: string) {
+async function readDiscoveryShard(
+	bucket: R2Bucket,
+	key: string,
+	isAbandoned: () => boolean,
+) {
 	const now = Date.now();
 	const cached = discoveryShardCache.get(key);
 	if (cached && cached.expiresAt > now) return cached;
-	if (!("AGGREGATE_CACHE" in env) || !env.AGGREGATE_CACHE) return null;
-	const bucket = env.AGGREGATE_CACHE;
 	const object = await bucket.get(key);
 	if (!object) return null;
+	if (isAbandoned()) {
+		void object.body?.cancel().catch(() => {});
+		return null;
+	}
 	const builtAt = Number(object.customMetadata?.builtAt);
 	if (cached?.builtAt === builtAt) {
 		await object.body?.cancel();
 		cached.expiresAt = now + DISCOVERY_SHARD_L1_TTL_MS;
 		return cached;
 	}
-	const shard = (await object.json()) as DiscoveryShard;
+	const shard =
+		object.httpMetadata?.contentEncoding === "gzip"
+			? ((await new Response(
+					object.body.pipeThrough(new DecompressionStream("gzip")),
+				).json()) as DiscoveryShard)
+			: await object.json<DiscoveryShard>();
+	if (isAbandoned()) return null;
 	if (!Array.isArray(shard?.tools)) return null;
 	// Expired entries stay reusable for one more L1 window (same builtAt skips
 	// the parse above); beyond that they only hold heap.
@@ -318,25 +345,32 @@ async function readDiscoveryShard(env: CloudflareEnv, key: string) {
 async function readShardWithinBudget(
 	env: CloudflareEnv,
 	key: string,
-	previous = false,
+	legacyPreviousKey?: string,
 ) {
-	const step = previous
+	const bucket = env.AGGREGATE_CACHE;
+	if (!bucket) return null;
+	const cached = discoveryShardCache.get(key);
+	if (cached && cached.expiresAt > Date.now()) return cached;
+	const step = legacyPreviousKey
 		? "aggregate_discovery_shard_last_read"
 		: "aggregate_discovery_shard_read";
+	let abandoned = false;
 	try {
-		return await withStepBudget(
-			step,
-			CACHE_TIER_BUDGET_MS,
-			readDiscoveryShard(env, key),
-		);
+		return await withCacheReadBudget(step, async () => {
+			const read = await readDiscoveryShard(bucket, key, () => abandoned);
+			return read || abandoned || !legacyPreviousKey
+				? read
+				: readDiscoveryShard(bucket, legacyPreviousKey, () => abandoned);
+		});
 	} catch (error) {
+		abandoned = true;
 		if (!(error instanceof StepBudgetExceededError)) {
 			log.warn(
-				previous
+				legacyPreviousKey
 					? "Previous discovery shard read failed"
 					: "Discovery shard read failed",
 				{
-					event: previous
+					event: legacyPreviousKey
 						? "aggregate.discovery_shard_last_read_failed"
 						: "aggregate.discovery_shard_read_failed",
 					outcome: "unavailable",
@@ -397,7 +431,7 @@ export async function loadDiscoveryShards(
 					: await readShardWithinBudget(
 							env,
 							discoveryShardLastR2Key(entry),
-							true,
+							lastShardKey(entry, LEGACY_DISCOVERY_SHARD_FORMAT),
 						);
 			return { current, previous };
 		}),

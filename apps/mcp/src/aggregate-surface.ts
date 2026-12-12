@@ -106,8 +106,12 @@ async function revalidateAggregate(
 				retain,
 				snapshot.generation,
 			);
+			const l2Write = writeAggregateL2(cacheKey, snapshot, ctx);
+			// The freshness probe for unchanged snapshots was timing out
+			// alongside L2 puts. Finish L2 before starting that probe.
+			if (unchanged) await l2Write;
 			await Promise.all([
-				writeAggregateL2(cacheKey, snapshot, ctx),
+				l2Write,
 				visited.size === 0
 					? writeAggregateR2(
 							env,
@@ -115,7 +119,10 @@ async function revalidateAggregate(
 							snapshot,
 							rootSlug,
 							fresh.tools.length,
-							{ skipIfFresh: unchanged, ctx },
+							{
+								skipIfFresh: unchanged,
+								ctx,
+							},
 						)
 					: undefined,
 			]);

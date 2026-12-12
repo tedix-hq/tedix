@@ -109,6 +109,10 @@ export function compactRow(event: LogEvent) {
 		phase: source.phase,
 		status: source.status,
 		procedure: source.procedure,
+		...(source.event === "step_budget.exceeded" ||
+		source.event === "cache_read.completed"
+			? { step: source.step }
+			: {}),
 		...(source.event === "d1.retention.call_cost_settlement"
 			? {
 					runId: source.runId,

@@ -30,7 +30,10 @@ import { aggregateAndPrefixTools } from "./aggregate-surface";
 import {
 	aggregateRevalidateInFlight,
 	aggregateSurfaceCache,
+	aggregateSurfaceCacheKey,
 	aggregateSurfaceInFlight,
+	AGGREGATE_SURFACE_CACHE_TTL_MS,
+	DISCOVERY_SHARD_LAST_PREFIX,
 } from "./aggregate-surface-cache";
 import {
 	discoveryShardCache,
@@ -39,6 +42,7 @@ import {
 	loadDiscoveryShards,
 	loadDiscoveryToolDefinition,
 } from "./aggregate-discovery-shards";
+import { hashAggregateCacheKey } from "./lib/cache-key-hash";
 
 type StoredResponse = { body: string; headers: [string, string][] };
 
@@ -72,7 +76,11 @@ function createColoCache() {
 function createR2() {
 	const objects = new Map<
 		string,
-		{ body: string; customMetadata?: Record<string, string> }
+		{
+			body: string | ArrayBuffer;
+			customMetadata?: Record<string, string>;
+			httpMetadata?: { contentEncoding?: string };
+		}
 	>();
 	return {
 		objects,
@@ -83,6 +91,7 @@ function createR2() {
 				const response = new Response(object.body);
 				return {
 					customMetadata: object.customMetadata,
+					httpMetadata: object.httpMetadata,
 					body: response.body,
 					json: () => response.json(),
 				};
@@ -94,10 +103,13 @@ function createR2() {
 			put: vi.fn(
 				async (
 					key: string,
-					body: string,
-					options?: { customMetadata?: Record<string, string> },
+					body: string | ArrayBuffer,
+					options?: {
+						customMetadata?: Record<string, string>;
+						httpMetadata?: { contentEncoding?: string };
+					},
 				) => {
-					objects.set(key, { body, customMetadata: options?.customMetadata });
+					objects.set(key, { body, ...options });
 				},
 			),
 		},
@@ -175,6 +187,40 @@ describe("aggregate snapshot memory", () => {
 		while (pending.length) await Promise.all(pending.splice(0));
 	};
 
+	it("finishes publishing L2 before probing R2 for an unchanged revalidation", async () => {
+		const loadRoot = () =>
+			aggregateAndPrefixTools(
+				[{ slug: "source", prefix: "source" }],
+				env,
+				new Set(),
+				ctx,
+				"root",
+				activation,
+			);
+		await loadRoot();
+		await settleBackground();
+		vi.setSystemTime(Date.now() + AGGREGATE_SURFACE_CACHE_TTL_MS + 1);
+		r2.bucket.put.mockClear();
+
+		let published = false;
+		const put = colo.cache.put.getMockImplementation()!;
+		colo.cache.put.mockImplementation(async (request, response) => {
+			await put(request, response);
+			if (!request.url.includes("/revalidation-lease/")) published = true;
+		});
+		const head = r2.bucket.head.getMockImplementation()!;
+		let publishedAtProbe: boolean | undefined;
+		r2.bucket.head.mockImplementationOnce(async (key) => {
+			publishedAtProbe = published;
+			return head(key);
+		});
+		await loadRoot();
+		await settleBackground();
+
+		expect(publishedAtProbe).toBe(true);
+		expect(r2.bucket.put).not.toHaveBeenCalled();
+	});
+
 	describe("discovery shards", () => {
 		// Above CATALOG_SCHEMA_SEARCH_MAX_ROWS, so ranking never reads schemas.
 		const manyTools = Array.from({ length: 4_001 }, (_, i) => `read_item_${i}`);
@@ -242,6 +288,40 @@ describe("aggregate snapshot memory", () => {
 			expect(selectDiscoveryMounts(mounts, new Set(["flow"]))).toBe(mounts);
 		});
 
+		it("serves a legacy previous shard while the first compressed shard rebuilds", async () => {
+			await loadConnect();
+			await settleBackground();
+			discoveryShardCache.clear();
+			const mount = mounts[0]!;
+			const currentLast = discoveryShardLastR2Key(mount);
+			const stored = r2.objects.get(currentLast)!;
+			expect(stored.httpMetadata?.contentEncoding).toBe("gzip");
+			const body = await new Response(
+				new Blob([stored.body])
+					.stream()
+					.pipeThrough(new DecompressionStream("gzip")),
+			).text();
+			expect(stored.body).toBeInstanceOf(ArrayBuffer);
+			expect((stored.body as ArrayBuffer).byteLength).toBeLessThan(body.length);
+			r2.objects.delete(currentLast);
+			const legacyLast = `${DISCOVERY_SHARD_LAST_PREFIX}${hashAggregateCacheKey(
+				aggregateSurfaceCacheKey([mount], "discovery-shard-v4", "last"),
+			)}`;
+			r2.objects.set(legacyLast, {
+				body,
+				customMetadata: stored.customMetadata,
+			});
+
+			const shards = await loadDiscoveryShards(
+				env,
+				[mount],
+				new Set(),
+				"epoch-after-sync",
+			);
+			expect(shards?.rebuild).toEqual([mount]);
+			expect(shards?.tools).toHaveLength(JSON.parse(body).tools.length);
+		});
+
 		it("serves readable previous shards when one mount has none after an epoch roll", async () => {
 			await loadConnect();
 			await settleBackground();
@@ -257,6 +337,7 @@ describe("aggregate snapshot memory", () => {
 				const response = new Response(object.body);
 				return {
 					customMetadata: object.customMetadata,
+					httpMetadata: object.httpMetadata,
 					body: response.body,
 					json: () => response.json(),
 				};

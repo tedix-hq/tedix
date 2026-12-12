@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { buildQuery, filterGatewayEvents } from "./logs.ts";
+import { buildQuery, compactRow, filterGatewayEvents } from "./logs.ts";
+
+test("keeps the step name so cache budget errors can be counted by step", () => {
+	const source = {
+		event: "step_budget.exceeded",
+		step: "skill_summary_l2_read",
+	};
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
+		source,
+	);
+});
 
 test("narrows the gateway results by case-insensitive literal text", () => {
 	const { query, gatewayText } = buildQuery([

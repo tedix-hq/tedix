@@ -1,6 +1,10 @@
 import type { ApiClient } from "../lib/api-client";
 import { setBoundedExpiringCacheEntry } from "../lib/bounded-cache";
-import { CACHE_TIER_BUDGET_MS, withStepBudget } from "../lib/step-budget";
+import {
+	CACHE_TIER_BUDGET_MS,
+	withCacheReadBudget,
+	withStepBudget,
+} from "../lib/step-budget";
 
 type SkillPage = Awaited<ReturnType<ApiClient["skills"]["listByOrg"]>>;
 const TTL_MS = 60_000;
@@ -32,14 +36,14 @@ async function generationFor(
 ): Promise<string> {
 	const cached = generations.get(orgId);
 	if (cached && cached.expiresAt > Date.now()) return cached.value;
-	const value = withStepBudget(
+	if (!env.AGGREGATE_CACHE) return "local";
+	const bucket = env.AGGREGATE_CACHE;
+	const value = withCacheReadBudget(
 		"skill_discovery_generation_read",
-		CACHE_TIER_BUDGET_MS,
-		(async () => {
-			if (!env.AGGREGATE_CACHE) return "local";
-			const marker = await env.AGGREGATE_CACHE.head(markerKey(orgId));
+		async () => {
+			const marker = await bucket.head(markerKey(orgId));
 			return marker?.etag ?? "initial";
-		})(),
+		},
 	);
 	const entry = { value, expiresAt: Date.now() + GENERATION_TTL_MS };
 	setBoundedExpiringCacheEntry(generations, orgId, entry, MAX_ORGS);
