@@ -155,11 +155,15 @@ export const TURN_TOOLS: Tool[] = [
 ];
 
 export function estimateTokens(messages: Message[], systemPrompt = ""): number {
+	return Math.ceil(estimateContextChars(messages, systemPrompt) / 4);
+}
+
+function estimateContextChars(messages: Message[], systemPrompt = ""): number {
 	let chars = systemPrompt.length;
 	for (const message of messages) {
 		chars += JSON.stringify(message).length;
 	}
-	return Math.ceil(chars / 4);
+	return chars;
 }
 
 function clip(text: string): string {
@@ -258,6 +262,29 @@ export function closeOpenToolCalls(history: Message[]): Message[] {
 	return closed;
 }
 
+function findCompactionBoundary(history: Message[], retainedChars: number) {
+	const maxRows = Math.max(2, Math.floor(history.length * 0.3));
+	const earliestCut = Math.max(1, history.length - maxRows);
+	let cut = history.length;
+	while (cut > earliestCut) {
+		// A user or assistant message starts a group. Keep that message and
+		// its following tool results together, including any synthetic results.
+		let start = cut - 1;
+		while (start >= earliestCut && history[start]?.role === "toolResult")
+			start -= 1;
+		if (start < earliestCut) break;
+
+		retainedChars -= estimateContextChars(
+			closeOpenToolCalls(history.slice(start, cut)),
+		);
+		// An oversized newest group goes into the summary in full. In that
+		// case there is no raw history before the new user message.
+		if (retainedChars < 0) break;
+		cut = start;
+	}
+	return cut;
+}
+
 export async function runTurn(
 	ports: TurnPorts,
 	input: TurnInput,
@@ -312,20 +339,32 @@ export async function runTurn(
 	};
 	ports.emit({ type: "model_started", data: { model } });
 
-	const budget = Math.floor(
-		(ports.model.contextWindow - ports.model.maxOutputTokens) *
-			COMPACTION_TRIGGER_RATIO,
-	);
+	const userMessage: WorkspaceUserMessage | undefined = resumed
+		? undefined
+		: {
+				role: "user",
+				content: input.userText,
+				...(input.imageAttachments?.length
+					? { imageAttachments: input.imageAttachments }
+					: {}),
+				timestamp: now(),
+			};
+	const inputBudget = ports.model.contextWindow - ports.model.maxOutputTokens;
+	const budget = Math.floor(inputBudget * COMPACTION_TRIGGER_RATIO);
 	if (
-		!resumed &&
-		estimateTokens(history, systemPrompt) > budget &&
-		history.length > 2
+		userMessage &&
+		history.length > 0 &&
+		estimateTokens([...history, userMessage], systemPrompt) > budget
 	) {
 		ports.emit({ type: "compacting", data: { messages: history.length } });
-		const keep = Math.max(2, Math.floor(history.length * 0.3));
-		let cut = history.length - keep;
-		// Keep each call and all its results on the same side of the cut.
-		while (history[cut]?.role === "toolResult") cut += 1;
+		// Reserve room for the fresh user message and the replacement summary
+		// as well as the model's answer.
+		const summaryWrapper = priorConversation(" ").length - 1;
+		const retainedChars =
+			Math.min(budget, inputBudget - ports.model.maxOutputTokens) * 4 -
+			estimateContextChars([userMessage], input.systemPrompt) -
+			summaryWrapper;
+		const cut = findCompactionBoundary(history, retainedChars);
 		const dropped = history.slice(0, cut);
 		const summarized = await ports.summarize(
 			closeOpenToolCalls(dropped),
@@ -353,15 +392,7 @@ export async function runTurn(
 		appended.push(message);
 		await ports.save?.({ messages: [message] });
 	};
-	if (!resumed) {
-		const userMessage: WorkspaceUserMessage = {
-			role: "user",
-			content: input.userText,
-			...(input.imageAttachments?.length
-				? { imageAttachments: input.imageAttachments }
-				: {}),
-			timestamp: now(),
-		};
+	if (userMessage) {
 		messages.push(userMessage);
 		appended.push(userMessage);
 		await ports.save?.({
