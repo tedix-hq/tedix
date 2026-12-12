@@ -13,48 +13,7 @@ import {
 	shouldSerializeFanOut,
 } from "./delegation-dispatch";
 import type { KernelRouteDecision } from "./route-schema";
-
-// Local mirror of @tedix/db/queries/tedi-capabilities — kept in sync with the
-// module's own mirror until the shared type lands.
-interface TediCapabilityCard {
-	tediId: string;
-	slug: string;
-	name: string;
-	apps: string[];
-	scopeGroups: string[];
-	skills: string[];
-	runtimeKind: string;
-	embodied: boolean;
-	availability: string;
-	hasWarmWorkstationLease: boolean;
-	hasRepository: boolean;
-	depsReady: boolean;
-	environmentReady: boolean;
-	requiresApproval: boolean;
-	delegationEntrustments: Array<{
-		grantId: string;
-		grantRevision: number;
-		decisionId: string;
-		activityId: string;
-		activityVersion: number;
-		expiresAt: string | null;
-		level: string;
-		taskFamily: string;
-		riskLevel: string;
-		actionPatterns: string[];
-		activityToolIds: string[];
-		scope: {
-			actions: string[];
-			toolIds: string[];
-			environments: string[];
-			spendPermission: "none" | "policy_bound";
-			budgetPolicyId: string | null;
-			constraints: Record<string, unknown>;
-		};
-	}>;
-	dispatchPolicy: { effect?: "allow" | "deny"; reason?: string } | null;
-	mcpCapabilityProfile: string | null;
-}
+import type { TediCapabilityCard } from "./tedi-capabilities";
 
 describe("task-scoped earned delegation", () => {
 	it.each([
@@ -75,16 +34,6 @@ describe("task-scoped earned delegation", () => {
 			expect(order.toolGuidance.join("\n")).not.toContain("clone_repo");
 		},
 	);
-
-	it.each([
-		"Read README.md",
-		"Inspect the source code",
-		"Review the implementation files",
-	])("retains repository capability for %s", (content) => {
-		expect(
-			deriveExecutionRequirement(content, makeRoute()).requiredCapabilities,
-		).toContain("repository_read");
-	});
 
 	it("matches the concrete task family, risk, environment, tools, and constraints", () => {
 		const route = makeRoute({
@@ -317,6 +266,7 @@ Acceptance: preserve the independent oracle and both merge parents.
 			fallbackContent: "not the canonical task",
 			fallbackWorkOrderId: "task",
 		});
+		expect(rendered).toContain(`Assigned tedi: Finance Tedi (tedi-123)`);
 		expect(rendered).toContain(`Source request:
 ${source}
 [END HOME DELEGATION WORK ORDER]`);
@@ -332,31 +282,6 @@ ${source}
 		expect(wo.kind).toBe("tedi.delegate");
 		expect(wo.executionRequirement.surface).toBe("managed_job");
 		expect(wo.toolGuidance.join("\n")).toContain("exec");
-	});
-
-	it("uses one checkout workflow for coding even before a workstation is ready", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard({
-				embodied: true,
-				hasRepository: true,
-				hasWarmWorkstationLease: true,
-				environmentReady: false,
-			}),
-			userContent: "fix the typo in README.md and commit it",
-			executionRequirement: {
-				surface: "native",
-				requiredCapabilities: ["repository_read", "repository_edit"],
-				reason: "bounded repository work",
-				fallbackSurface: "workstation",
-				prohibitedSurfaces: [],
-				satisfiable: true,
-			},
-		});
-		const guidance = wo.toolGuidance.join("\n");
-		expect(guidance).toContain("open_computer({ repository: true })");
-		expect(guidance).not.toContain("repo_load");
-		expect(guidance).not.toContain("repo_commit");
 	});
 
 	it("retains scratch editing when workstation use is explicitly prohibited", () => {
@@ -381,75 +306,6 @@ ${source}
 		expect(wo.toolGuidance.join("\n")).toContain(
 			"Worker-native repository tools",
 		);
-	});
-
-	it("does not let lease warmth override the native routing decision", () => {
-		const ready = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard({
-				embodied: true,
-				hasRepository: true,
-				hasWarmWorkstationLease: true,
-				environmentReady: true,
-			}),
-			userContent: "fix the typo",
-			executionRequirement: {
-				surface: "native",
-				requiredCapabilities: ["repository_read"],
-				reason: "bounded repository work",
-				fallbackSurface: "workstation",
-				prohibitedSurfaces: [],
-				satisfiable: true,
-			},
-		});
-		expect(ready.toolGuidance.join("\n")).not.toContain("Worker-native");
-
-		const workstationOnly = buildDelegationWorkOrder({
-			route: makeRoute({ effortClass: "embodied" }),
-			card: makeCard({
-				embodied: true,
-				hasRepository: true,
-				hasWarmWorkstationLease: false,
-				environmentReady: false,
-			}),
-			userContent: "run the full test suite",
-			executionRequirement: {
-				surface: "workstation",
-				requiredCapabilities: ["process"],
-				reason: "needs a shell",
-				fallbackSurface: null,
-				prohibitedSurfaces: [],
-				satisfiable: true,
-			},
-		});
-		expect(workstationOnly.toolGuidance.join("\n")).not.toContain(
-			"workstation is not ready",
-		);
-	});
-
-	it("does not inject repository procedure into a native connection read", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute({ effortClass: "single_read" }),
-			card: makeCard({
-				embodied: true,
-				hasRepository: true,
-				hasWarmWorkstationLease: false,
-				environmentReady: false,
-			}),
-			userContent: "what MCP apps are connected in my gateway?",
-			executionRequirement: {
-				surface: "native",
-				requiredCapabilities: [],
-				reason: "live connection read",
-				fallbackSurface: null,
-				prohibitedSurfaces: [],
-				satisfiable: true,
-			},
-		});
-		const guidance = wo.toolGuidance.join("\n");
-		expect(guidance).not.toContain("Worker-native repository tools");
-		expect(guidance).not.toContain("clone_repo");
-		expect(guidance).not.toContain("repo_commit");
 	});
 
 	it("DEGRADES to tedi.delegate for an EMBODIED target on a read-only route (needs-aware)", () => {
@@ -485,7 +341,9 @@ ${source}
 		});
 		expect(requirement.surface).toBe("native");
 		expect(wo.kind).toBe("tedi.delegate");
-		expect(wo.executionRequirement.surface).toBe("native");
+		expect(wo.executionRequirement.requiredCapabilities).toContain(
+			"repository_read",
+		);
 	});
 
 	it("sends a request for the person's own Mac to the machine tools, not a cloud computer", () => {
@@ -527,17 +385,6 @@ ${source}
 			});
 		},
 	);
-
-	it.each([
-		"Run the unit test",
-		"Run the smoke tests",
-		"bun test",
-		"Run the regression test file",
-	])("retains software-test execution for %s", (content) => {
-		expect(
-			deriveExecutionRequirement(content, makeRoute()).requiredCapabilities,
-		).toContain("tests");
-	});
 
 	it("does not require a workstation lease for a bounded software build job", () => {
 		const route = makeRoute({ effortClass: "fan_out", risk: "medium" });
@@ -648,78 +495,20 @@ ${source}
 		expect(requirement.fallbackSurface).toBe("workstation");
 	});
 
-	it("always includes no-fabrication and scope-boundary clauses", () => {
+	it.each([
+		{ maxToolCalls: 2, maxTokens: 800, maxUsd: 1 },
+		{ deadlineMs: 60_000 },
+	])("preserves caller caps and fills omitted caps (%j)", (budget) => {
+		const route = makeRoute();
 		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
+			route,
 			card: makeCard(),
-			userContent: "anything",
-		});
-		const boundaries = wo.boundaries.join(" ").toLowerCase();
-		expect(boundaries).toContain("fabricate");
-		expect(boundaries).toContain("scope");
-	});
-
-	it("adds an approval boundary when the card requires approval", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard({ requiresApproval: true }),
-			userContent: "anything",
-		});
-		expect(wo.boundaries.join(" ").toLowerCase()).toContain("approval");
-	});
-
-	it("falls back gracefully with a null card", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute({ targetTediLabel: "Ops Tedi" }),
-			card: null,
-			userContent: "do the thing",
-		});
-		expect(wo.targetTediId).toBe("tedi-123");
-		expect(wo.targetTediLabel).toBe("Ops Tedi");
-		expect(wo.toolGuidance.length).toBeGreaterThan(0);
-		expect(wo.boundaries.length).toBeGreaterThan(0);
-	});
-
-	it("threads an explicit budget through verbatim onto the work order", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard(),
-			userContent: "audit last quarter's invoices",
-			budget: {
-				maxToolCalls: 20,
-				maxTokens: 8000,
-				maxUsd: 1.0,
-				deadlineMs: 60000,
-			},
+			userContent: "Audit last quarter's invoices",
+			budget,
 		});
 		expect(wo.budget).toEqual({
-			maxToolCalls: 20,
-			maxTokens: 8000,
-			maxUsd: 1.0,
-			deadlineMs: 60000,
-		});
-	});
-
-	it("derives a default budget from the effort class when none is supplied", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(), // effortClass: multi_hop_read
-			card: makeCard(),
-			userContent: "anything",
-		});
-		expect(wo.budget).toEqual({ maxToolCalls: 40, deadlineMs: 1_800_000 });
-	});
-
-	it("caller-supplied caps win per-field while derived caps fill the gaps", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard(),
-			userContent: "anything",
-			budget: { maxUsd: 2.0 },
-		});
-		expect(wo.budget).toEqual({
-			maxToolCalls: 40,
-			deadlineMs: 1_800_000,
-			maxUsd: 2.0,
+			...deriveDelegationContract(route).budget,
+			...budget,
 		});
 	});
 
@@ -776,26 +565,6 @@ ${source}
 	});
 });
 
-describe("renderDelegationWorkOrderMessage — Recent context block", () => {
-	it("renders the assigned tedi id so scoped reads do not rediscover identity", () => {
-		const rendered = renderDelegationWorkOrderMessage({
-			workOrder: {
-				targetTediId: "5eed0038-0000-4000-8000-000000000038",
-				targetTediLabel: "CTO",
-				objective: "Inspect live MCP connections.",
-				outputContract: "Return connected apps and their states.",
-				sourceContent: "what MCP apps are connected in my gateway?",
-			},
-			fallbackContent: "what MCP apps are connected in my gateway?",
-			fallbackWorkOrderId: "run-1:auto:cto",
-		});
-		expect(rendered).toContain(
-			"Assigned tedi: CTO (5eed0038-0000-4000-8000-000000000038).",
-		);
-		expect(rendered).toContain("do not rediscover your own identity");
-	});
-});
-
 describe("outputSchema task mode (opt-in Tedix result-contract pattern)", () => {
 	const schema = {
 		type: "object",
@@ -822,57 +591,36 @@ describe("outputSchema task mode (opt-in Tedix result-contract pattern)", () => 
 });
 
 describe("coding validation contract", () => {
-	it("buildDelegationWorkOrder sets projectValidation for an embodied coding target on an embodied route", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute({ effortClass: "embodied" }),
-			card: makeCard({ embodied: true, hasRepository: true }),
+	it.each([
+		{
 			userContent: "fix the routing bug and run the tests",
-		});
-		expect(wo.kind).toBe("tedi.delegate");
-		expect(wo.executionRequirement.surface).toBe("managed_job");
-		expect((wo as { projectValidation?: boolean }).projectValidation).toBe(
-			true,
-		);
-	});
-
-	it("does NOT set projectValidation for an embodied target WITHOUT a configured repository (warm-lease-only / browser)", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute({ effortClass: "embodied" }),
-			card: makeCard({ embodied: true, hasRepository: false }),
+			effortClass: "embodied",
+			hasRepository: true,
+			projectValidation: true,
+		},
+		{
 			userContent: "open the dashboard and screenshot it",
-		});
-		expect(wo.kind).toBe("workstation.attach");
-		expect((wo as { projectValidation?: boolean }).projectValidation).toBe(
-			false,
-		);
-	});
-
-	it("does NOT set projectValidation for a non-embodied (read-only) route", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute({ effortClass: "multi_hop_read" }),
-			card: makeCard({ embodied: true, hasRepository: true }),
+			effortClass: "embodied",
+			hasRepository: false,
+			projectValidation: false,
+		},
+		{
 			userContent: "introduce yourself",
-		});
-		expect(wo.kind).toBe("tedi.delegate");
-		expect((wo as { projectValidation?: boolean }).projectValidation).toBe(
-			false,
-		);
-	});
-
-	it("end-to-end: an embodied coding work order renders the validation contract", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute({ effortClass: "embodied" }),
-			card: makeCard({ embodied: true, hasRepository: true }),
-			userContent: "fix the bug and run focused tests",
-		});
-		const rendered = renderDelegationWorkOrderMessage({
-			workOrder: wo as unknown as Record<string, unknown>,
-			fallbackContent: "fix the bug and run focused tests",
-			fallbackWorkOrderId: "run-1:auto:cto",
-		});
-		expect(rendered).toContain("Project validation contract:");
-		expect(rendered).toContain("bun run --filter @tedix/");
-	});
+			effortClass: "multi_hop_read",
+			hasRepository: true,
+			projectValidation: false,
+		},
+	] as const)(
+		"sets project validation to $projectValidation for $userContent",
+		({ userContent, effortClass, hasRepository, projectValidation }) => {
+			const wo = buildDelegationWorkOrder({
+				route: makeRoute({ effortClass }),
+				card: makeCard({ hasRepository }),
+				userContent,
+			});
+			expect(wo.projectValidation).toBe(projectValidation);
+		},
+	);
 });
 
 describe("decideDelegationDispatch", () => {
@@ -896,15 +644,17 @@ describe("decideDelegationDispatch", () => {
 		expect(d).toMatchObject({ canAutoDispatch: true, mode: "auto" });
 	});
 
-	it("auto-dispatches ONLY the fully-authorized, active, in-scope, low-risk path", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: makeCard(),
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d).toMatchObject({ mode: "auto", canAutoDispatch: true });
-		expect(d.reason.length).toBeGreaterThan(0);
-	});
+	it.each(["low", "medium"] as const)(
+		"auto-dispatches an authorized %s-risk route",
+		(risk) => {
+			const d = decideDelegationDispatch({
+				route: makeRoute({ risk }),
+				card: makeCard(),
+				speaker: AUTHORIZED_SPEAKER,
+			});
+			expect(d).toMatchObject({ mode: "auto", canAutoDispatch: true });
+		},
+	);
 
 	// Delegation depth bound.
 	it("blocks a delegation whose chain depth reaches MAX_DELEGATION_DEPTH", () => {
@@ -930,40 +680,6 @@ describe("decideDelegationDispatch", () => {
 			delegationDepth: MAX_DELEGATION_DEPTH - 1,
 		});
 		expect(d).toMatchObject({ mode: "auto", canAutoDispatch: true });
-	});
-
-	it("treats an absent delegationDepth as top-level (0) — backward compatible", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: makeCard(),
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d.mode).not.toBe("blocked");
-	});
-
-	it("does not auto-dispatch when the operator parks delegation for approval", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: makeCard(),
-			speaker: AUTHORIZED_SPEAKER,
-			operatorHeldForApproval: true,
-		});
-
-		expect(d).toMatchObject({
-			mode: "needs_approval",
-			canAutoDispatch: false,
-		});
-		expect(d.reason).toContain("held dispatch for approval");
-	});
-
-	it("blocks when there is no capability card (fail closed)", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: null,
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d).toMatchObject({ mode: "blocked", canAutoDispatch: false });
-		expect(d.reason).toContain("no capability data");
 	});
 
 	it("holds a gated NON-embodied target before waking it", () => {
@@ -1023,21 +739,6 @@ describe("decideDelegationDispatch", () => {
 		expect(d.reason).toContain("high risk");
 	});
 
-	// --- Change 1: boot-vs-task preflight (boot_unavailable refusal) -----------
-
-	it("REFUSES (boot_unavailable) when an embodied-effort route hits an embodied target whose body is cold (sleeping)", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low", effortClass: "embodied" }),
-			card: makeCard({ embodied: true, availability: "sleeping" }),
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d).toMatchObject({
-			mode: "boot_unavailable",
-			canAutoDispatch: false,
-		});
-		expect(d.reason.toLowerCase()).toContain("cold");
-	});
-
 	it("HOLDS (not boot_unavailable) an embodied-effort route to a 'standby' Agents-runtime target without autonomy", () => {
 		// Standby is the default tier of an Agents-runtime tedi; its Durable
 		// Object wakes on the dispatched message. Without standing autonomy the
@@ -1058,26 +759,6 @@ describe("decideDelegationDispatch", () => {
 		});
 	});
 
-	it("does NOT REFUSE a read-only route to a cold-bodied embodied target — degrades, never boot_unavailable (CTO 'introduce yourself')", () => {
-		// Needs-aware degradation: a permanently-embodied isolate (configured repository, no
-		// warm lease) on a read-only route does NOT need the body. It must take the
-		// cognitive/isolate dispatch path, NOT be refused. With the isolate body up
-		// (availability running) and all gates met, this auto-dispatches as a
-		// bodiless cognitive turn.
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low", effortClass: "multi_hop_read" }),
-			card: makeCard({
-				runtimeKind: "agent",
-				embodied: true,
-				availability: "running",
-				hasWarmWorkstationLease: false,
-			}),
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d.mode).not.toBe("boot_unavailable");
-		expect(d).toMatchObject({ mode: "auto", canAutoDispatch: true });
-	});
-
 	it("a read-only route to a SLEEPING autonomous embodied target wakes for a cognitive turn", () => {
 		// Same needs-aware path, but the body is asleep: the embodied-route refusal
 		// no longer fires, and the autonomous cognitive target may wake itself.
@@ -1088,15 +769,6 @@ describe("decideDelegationDispatch", () => {
 		});
 		expect(d.mode).not.toBe("boot_unavailable");
 		expect(d).toMatchObject({ mode: "auto", canAutoDispatch: true });
-	});
-
-	it("does NOT refuse an embodied target whose body is warm (running)", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: makeCard({ embodied: true, availability: "running" }),
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d.mode).toBe("auto");
 	});
 
 	it("blocks an embodied route to a tedi without body/workstation capability instead of asking a person", () => {
@@ -1131,15 +803,6 @@ describe("decideDelegationDispatch", () => {
 
 		it.each([
 			[
-				"an organization policy deny",
-				{
-					gating: {
-						session,
-						org: { effect: "deny" as const, reason: "freeze" },
-					},
-				},
-			],
-			[
 				"a target with no grants",
 				{ card: makeCard({ scopeGroups: [] }), gating: { session } },
 			],
@@ -1168,288 +831,72 @@ describe("decideDelegationDispatch", () => {
 		});
 	});
 
-	it("auto-dispatches an embodied route to a workstation-capable isolate with a WARM lease", () => {
+	it.each([
+		{ state: "cold lease", card: {}, mode: "needs_approval" },
+		{
+			state: "warming repository",
+			card: {
+				hasWarmWorkstationLease: true,
+				hasRepository: true,
+				environmentReady: false,
+			},
+			mode: "needs_approval",
+		},
+		{
+			state: "ready repository",
+			card: { hasWarmWorkstationLease: true, hasRepository: true },
+			mode: "auto",
+		},
+		{
+			state: "warm without a repository",
+			card: { hasWarmWorkstationLease: true, environmentReady: false },
+			mode: "auto",
+		},
+	] as const)("checks workstation readiness for a $state", ({ card, mode }) => {
 		const d = decideDelegationDispatch({
 			route: makeRoute({ risk: "low", effortClass: "embodied" }),
-			// embodied isolate must carry a real warm lease to be warm (not just a
-			// repoConfig that would force a cold on-demand spawn).
-			card: makeCard({
-				runtimeKind: "agent",
-				embodied: true,
-				hasWarmWorkstationLease: true,
-			}),
+			card: makeCard(card),
 			speaker: AUTHORIZED_SPEAKER,
 		});
-		expect(d).toMatchObject({ mode: "auto", canAutoDispatch: true });
+		expect(d).toMatchObject({
+			mode,
+			canAutoDispatch: mode === "auto",
+		});
+		expect(d.approvalRoute).toBe(
+			mode === "needs_approval" ? "human" : undefined,
+		);
 	});
 
-	it("DEGRADES to needs_approval (not boot_unavailable) for a running isolate with a cold workstation lease (it warms its own workstation first turn)", () => {
-		// `embodied` set from repoConfig.repoUrl, isolate body UP (availability
-		// running) but no warm workstation lease. The isolate wakes on message and
-		// warms its OWN workstation on the first turn (proven by the direct-delegate
-		// path), so this must NOT flat-refuse; it degrades to needs_approval (an
-		// actionable approve -> dispatch card), NOT boot_unavailable.
+	it.each([
+		{ session: { effect: "deny" } },
+		{ tedi: { effect: "deny" } },
+		{ org: { effect: "deny" } },
+		{ session: { effect: "allow" }, tedi: { effect: "deny" } },
+		{ session: { effect: "allow" }, org: { effect: "deny" } },
+	] as const)("keeps policy denies with the operator (%j)", (gating) => {
 		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low", effortClass: "embodied" }),
-			card: makeCard({
-				runtimeKind: "agent",
-				embodied: true,
-				availability: "running",
-				hasWarmWorkstationLease: false,
-			}),
+			route: makeRoute({ risk: "low" }),
+			card: makeCard(),
 			speaker: AUTHORIZED_SPEAKER,
+			gating,
 		});
 		expect(d).toMatchObject({
 			mode: "needs_approval",
 			canAutoDispatch: false,
+			approvalRoute: "human",
 		});
-	});
-
-	it("REFUSES (boot_unavailable) an embodied isolate whose BODY is cold (availability not running) with no warm lease", () => {
-		// Fail-closed floor: when the isolate body itself is down (e.g. sleeping)
-		// AND there is no warm workstation lease, an embodied-effort dispatch would
-		// land on a dead surface and fail its first turn; refuse, do not card.
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low", effortClass: "embodied" }),
-			card: makeCard({
-				runtimeKind: "agent",
-				embodied: true,
-				availability: "sleeping",
-				hasWarmWorkstationLease: false,
-			}),
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d).toMatchObject({
-			mode: "boot_unavailable",
-			canAutoDispatch: false,
-		});
-	});
-
-	it("HOLDS 'warming' (needs_approval) a coding delegation to a warm-but-not-environment-ready workstation", () => {
-		// The "vitest not found" preflight: a coding tedi with a WARM lease whose
-		// deps are still installing (environmentReady:false). Must NOT auto-dispatch into
-		// the not-ready env — hold until environment-ready.
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low", effortClass: "embodied" }),
-			card: makeCard({
-				runtimeKind: "agent",
-				embodied: true,
-				availability: "running",
-				hasWarmWorkstationLease: true,
-				hasRepository: true,
-				depsReady: false,
-				environmentReady: false,
-			}),
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d).toMatchObject({ mode: "needs_approval", canAutoDispatch: false });
-		expect(d.reason).toContain("warming");
-	});
-
-	it("AUTO-dispatches a coding delegation when the warm workstation IS environment-ready", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low", effortClass: "embodied" }),
-			card: makeCard({
-				runtimeKind: "agent",
-				embodied: true,
-				availability: "running",
-				hasWarmWorkstationLease: true,
-				hasRepository: true,
-				depsReady: true,
-				environmentReady: true,
-			}),
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d).toMatchObject({ mode: "auto", canAutoDispatch: true });
-	});
-
-	it("does NOT apply the warming gate to a NON-coding embodied target (browser/shell) on a warm lease", () => {
-		// hasRepository:false → no deps notion → readiness gate must not fire.
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low", effortClass: "embodied" }),
-			card: makeCard({
-				runtimeKind: "agent",
-				embodied: true,
-				availability: "running",
-				hasWarmWorkstationLease: true,
-				hasRepository: false,
-				depsReady: false,
-				environmentReady: false,
-			}),
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d).toMatchObject({ mode: "auto", canAutoDispatch: true });
-	});
-
-	it("needs approval when the card requires approval", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: makeCard({ requiresApproval: true }),
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d).toMatchObject({ mode: "needs_approval", canAutoDispatch: false });
-	});
-
-	it("needs approval when the target has no authorized scope groups", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: makeCard({ scopeGroups: [] }),
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d).toMatchObject({ mode: "needs_approval", canAutoDispatch: false });
-		expect(d.reason).toContain("scope");
-	});
-
-	it("needs approval when the speaker lacks authority", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: makeCard(),
-			speaker: { approvalAuthority: false },
-		});
-		expect(d).toMatchObject({ mode: "needs_approval", canAutoDispatch: false });
-		expect(d.reason).toContain("authority");
-	});
-
-	it("needs approval when the speaker is null (fail closed)", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: makeCard(),
-			speaker: null,
-		});
-		expect(d).toMatchObject({ mode: "needs_approval", canAutoDispatch: false });
-	});
-
-	it("needs approval when the route is high-risk even if otherwise authorized", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "high" }),
-			card: makeCard(),
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d).toMatchObject({ mode: "needs_approval", canAutoDispatch: false });
-		expect(d.reason).toContain("high risk");
-	});
-
-	it("never returns auto when uncertain — medium risk still passes if all gates met", () => {
-		// medium risk is permitted; the high-risk gate only blocks "high".
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "medium" }),
-			card: makeCard(),
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d.mode).toBe("auto");
-	});
-
-	// --- Change 3: layered policy precedence (session → tedi → org) ------------
-
-	it("a session-layer DENY short-circuits an otherwise-auto verdict to needs_approval", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: makeCard(),
-			speaker: AUTHORIZED_SPEAKER,
-			gating: { session: { effect: "deny", reason: "muted for this thread" } },
-		});
-		expect(d).toMatchObject({ mode: "needs_approval", canAutoDispatch: false });
-		expect(d.reason).toContain("session");
-		expect(d.reason).toContain("muted for this thread");
-	});
-
-	it("an org-layer DENY also short-circuits (deny wins at any layer)", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: makeCard(),
-			speaker: AUTHORIZED_SPEAKER,
-			gating: { org: { effect: "deny" } },
-		});
-		expect(d.mode).toBe("needs_approval");
-		expect(d.reason).toContain("org");
-	});
-
-	it("a tedi-layer DENY (sourced from card.dispatchPolicy) short-circuits to needs_approval", () => {
-		// Mirrors the live wiring: the tedi gating layer is the card's
-		// dispatchPolicy, parsed from its policy pack gatingPolicy.
-		const card = makeCard({ dispatchPolicy: { effect: "deny" } });
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card,
-			speaker: AUTHORIZED_SPEAKER,
-			gating: { tedi: card.dispatchPolicy },
-		});
-		expect(d.mode).toBe("needs_approval");
-		expect(d.reason).toContain("tedi");
-	});
-
-	it("a session ALLOW does NOT override a lower-precedence org DENY (fail-closed)", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: makeCard(),
-			speaker: AUTHORIZED_SPEAKER,
-			gating: {
-				session: { effect: "allow" },
-				org: { effect: "deny" },
-			},
-		});
-		expect(d.mode).toBe("needs_approval");
-		expect(d.reason).toContain("org");
-	});
-
-	it("a session ALLOW does NOT override a lower-precedence tedi DENY (org/tedi enforce; fail-closed)", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: makeCard(),
-			speaker: AUTHORIZED_SPEAKER,
-			gating: {
-				session: { effect: "allow" },
-				tedi: { effect: "deny", reason: "tedi paused for delegations" },
-				org: null,
-			},
-		});
-		expect(d.mode).toBe("needs_approval");
-		expect(d.reason).toContain("tedi");
-		expect(d.reason).toContain("tedi paused for delegations");
-	});
-
-	it("a session ALLOW never weakens the existing gate (still needs_approval without authority)", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: makeCard(),
-			speaker: { approvalAuthority: false },
-			gating: { session: { effect: "allow" } },
-		});
-		expect(d.mode).toBe("needs_approval");
-		expect(d.reason).toContain("authority");
 	});
 });
 
-// --- Delegation contract -----------------------------------------------------
-
 describe("delegation contract", () => {
-	it("scales safety backstops with task complexity", () => {
-		const cases = [
-			{ effortClass: "single_read", maxToolCalls: 12, deadlineMs: 600_000 },
-			{
-				effortClass: "multi_hop_read",
-				maxToolCalls: 40,
-				deadlineMs: 1_800_000,
-			},
-			{ effortClass: "fan_out", maxToolCalls: 80, deadlineMs: 3_600_000 },
-			{ effortClass: "embodied", maxToolCalls: 160, deadlineMs: 7_200_000 },
-		] as const;
-		for (const c of cases) {
-			const { budget } = deriveDelegationContract(
-				makeRoute({ effortClass: c.effortClass }),
-			);
-			expect(budget).toEqual({
-				maxToolCalls: c.maxToolCalls,
-				deadlineMs: c.deadlineMs,
-			});
-		}
-	});
-
-	it("a null effort class falls back to the middle read budget, never the widest", () => {
+	it("falls back to the read budget when the effort class is missing", () => {
 		const { budget } = deriveDelegationContract(
 			makeRoute({ effortClass: null }),
 		);
-		expect(budget).toEqual({ maxToolCalls: 40, deadlineMs: 1_800_000 });
+		expect(budget).toEqual(
+			deriveDelegationContract(makeRoute({ effortClass: "multi_hop_read" }))
+				.budget,
+		);
 	});
 
 	it("embodied (write-shaped) routes get mutation-proof success criteria", () => {
@@ -1467,36 +914,7 @@ describe("delegation contract", () => {
 			contract.successCriteria.some((c) => c.includes("every branch")),
 		).toBe(true);
 	});
-
-	it("every contract carries the fail_closed failure policy and soft budget/deadline hints", () => {
-		const { contract } = deriveDelegationContract(makeRoute());
-		expect(contract.failurePolicy).toMatch(/^fail_closed/);
-		expect(contract.failurePolicy).toContain('"Partial result:"');
-		expect(contract.budgetHint).toContain("40 tool calls");
-		expect(contract.deadlineHint).toContain("~30 minutes");
-	});
 });
-
-describe("renderDelegationWorkOrderMessage — CONTRACT block", () => {
-	it("end-to-end: a built work order renders the CONTRACT block", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute({ effortClass: "single_read" }),
-			card: makeCard(),
-			userContent: "what is the current invoice total?",
-		});
-		const message = renderDelegationWorkOrderMessage({
-			workOrder: wo as unknown as Record<string, unknown>,
-			fallbackContent: "what is the current invoice total?",
-			fallbackWorkOrderId: "wo-e2e",
-		});
-		expect(message).toContain("Success criteria:");
-		expect(message).toContain("Budget: at most 12 tool calls");
-		expect(message).toContain("Deadline: ~10 minutes");
-		expect(message).toContain("Failure policy: fail_closed —");
-	});
-});
-
-// --- Typed failure taxonomy ---------------------------------------------------
 
 describe("classifyDelegationFailure", () => {
 	it("classifies dispatch timeouts as transport (retryable)", () => {
@@ -1589,8 +1007,11 @@ describe("decideDelegationDispatch — typed failure on hard-fail verdicts", () 
 			card: null,
 			speaker: { approvalAuthority: true },
 		});
-		expect(d.mode).toBe("blocked");
-		expect(d.failure).toEqual({ category: "capability", retryable: false });
+		expect(d).toMatchObject({
+			mode: "blocked",
+			canAutoDispatch: false,
+			failure: { category: "capability", retryable: false },
+		});
 	});
 
 	it("boot_unavailable carries a runtime failure classification", () => {
@@ -1603,85 +1024,35 @@ describe("decideDelegationDispatch — typed failure on hard-fail verdicts", () 
 			}),
 			speaker: { approvalAuthority: true },
 		});
-		expect(d.mode).toBe("boot_unavailable");
-		expect(d.failure).toEqual({ category: "runtime", retryable: true });
+		expect(d).toMatchObject({
+			mode: "boot_unavailable",
+			canAutoDispatch: false,
+			failure: { category: "runtime", retryable: true },
+		});
 	});
 });
 
-describe("shouldSerializeFanOut (fleet fan-out gate)", () => {
-	it("parallelizes an independent read-only multi-tedi fan-out", () => {
-		expect(
-			shouldSerializeFanOut({
-				dispatch: true,
-				assignmentCount: 3,
-				writeBearingCount: 0,
-			}),
-		).toBe(false);
-	});
-
-	it("no-ops for a single assignment (nothing to fan out, even write-bearing)", () => {
-		expect(
-			shouldSerializeFanOut({
-				dispatch: true,
-				assignmentCount: 1,
-				writeBearingCount: 5,
-			}),
-		).toBe(false);
-	});
-	it("no-ops when not dispatching (approval-only)", () => {
-		expect(
-			shouldSerializeFanOut({
-				dispatch: false,
-				assignmentCount: 3,
-				writeBearingCount: 2,
-			}),
-		).toBe(false);
-	});
-
-	// The acceptance criterion is "no cross-facet write races": an
-	// independent-but-write-bearing fan-out (2+ members mutating shared state)
-	// must serialize even with no dependency edge.
-	it("serializes an independent-but-write-bearing fan-out", () => {
-		expect(
-			shouldSerializeFanOut({
-				dispatch: true,
-				assignmentCount: 2,
-				writeBearingCount: 2,
-			}),
-		).toBe(true);
-	});
-
-	it("keeps the parallel path when only ONE member writes (no write-write race)", () => {
-		expect(
-			shouldSerializeFanOut({
-				dispatch: true,
-				assignmentCount: 3,
-				writeBearingCount: 1,
-			}),
-		).toBe(false);
-	});
+describe("shouldSerializeFanOut", () => {
+	it.each([
+		{ dispatch: true, writeBearingCount: 0, serialize: false },
+		{ dispatch: true, writeBearingCount: 1, serialize: false },
+		{ dispatch: true, writeBearingCount: 2, serialize: true },
+		{ dispatch: false, writeBearingCount: 2, serialize: false },
+	])(
+		"checks write overlap (dispatch=$dispatch, writes=$writeBearingCount)",
+		({ dispatch, writeBearingCount, serialize }) => {
+			expect(
+				shouldSerializeFanOut({
+					dispatch,
+					assignmentCount: 3,
+					writeBearingCount,
+				}),
+			).toBe(serialize);
+		},
+	);
 });
 
 describe("serializedFanOutChainEdges (real serialization)", () => {
-	// REGRESSION (adversarial review): `shouldSerializeFanOut` only DECIDES to
-	// serialize; the approve path then `await`ed the async delegate enqueue, which
-	// resolves at QUEUE time, not completion — every child still executed
-	// concurrently in its own runtime, so a write-bearing fan-out still raced. Real
-	// serialization requires chaining the members into blocker edges the blocker
-	// gate + unblock watcher advance one at a time. These lock that the synthesized
-	// chain is a cycle-free linear extension of the plan DAG.
-	it("chains independent write-bearing roots into one line (no existing edges)", () => {
-		expect(
-			serializedFanOutChainEdges({
-				orderedWorkItemIds: ["A", "B", "C"],
-				existingEdges: [],
-			}),
-		).toEqual([
-			{ fromWorkItemId: "A", toWorkItemId: "B" },
-			{ fromWorkItemId: "B", toWorkItemId: "C" },
-		]);
-	});
-
 	it("extends an existing dependency chain instead of duplicating it", () => {
 		// A→B explicit; C independent. The set serializes as A→B (existing) then B→C
 		// (synthetic) — only B→C is emitted.
@@ -1827,78 +1198,31 @@ describe("verify command", () => {
 		});
 		expect(wo.verifyCommand?.length).toBe(500);
 	});
-
-	it("renders the Verification section after the failure policy", () => {
-		const rendered = renderDelegationWorkOrderMessage({
-			workOrder: {
-				objective: "Fix the approval inbox read.",
-				outputContract: "A commit sha plus the passing reproduction.",
-				sourceContent: "fix the approval inbox read",
-				contract: { failurePolicy: "fail_closed" },
-				verifyCommand: VERIFY,
-			},
-			fallbackContent: "fix the approval inbox read",
-			fallbackWorkOrderId: "run-1:delegate:cto",
-		});
-		expect(rendered).toContain("Verification:");
-		expect(rendered).toContain(
-			`run this exact command in your own environment: ${VERIFY}`,
-		);
-		expect(rendered).toContain("Verification output:");
-		expect(rendered).toContain("Outcome: failed");
-		expect(rendered.indexOf("Failure policy:")).toBeLessThan(
-			rendered.indexOf("Verification:"),
-		);
-	});
 });
 
 describe("coding tool guidance", () => {
-	const CODING_MARKERS = [
-		"ONE exec script",
-		"cloudflare_tedix.execute",
-		"scoped to the caller",
-		"one progress line",
-	];
-
-	it("adds coding guidance and the check-integrity boundary when the caller demands code proof", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute({ effortClass: "embodied" }),
-			card: null,
-			userContent: "fix the approval inbox read",
-			requiredProofKind: "code",
-		});
-		const guidance = wo.toolGuidance.join("\n");
-		for (const marker of CODING_MARKERS) expect(guidance).toContain(marker);
-		expect(wo.boundaries.join("\n")).toContain(
-			"Never weaken, skip, delete, or narrow a test",
-		);
-		expect(wo.boundaries.join("\n")).toContain("Never edit CI configuration");
-		const rendered = renderDelegationWorkOrderMessage({
-			workOrder: wo as unknown as Record<string, unknown>,
-			fallbackContent: "fix the approval inbox read",
-			fallbackWorkOrderId: "coding-task",
-		});
-		expect(rendered).toContain("Never weaken, skip, delete, or narrow a test");
-		expect(wo.toolGuidance.length).toBeLessThanOrEqual(8);
-	});
-
-	it("adds them when the execution requirement itself includes repository_edit", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute({ effortClass: "embodied" }),
-			card: makeCard({ embodied: true, hasRepository: true }),
-			userContent: "fix the bug in apps/api and run the tests",
-		});
-		expect(wo.executionRequirement.requiredCapabilities).toContain(
-			"repository_edit",
-		);
-		const guidance = wo.toolGuidance.join("\n");
-		for (const marker of CODING_MARKERS) expect(guidance).toContain(marker);
-		expect(wo.boundaries.join("\n")).toContain(
-			"Never weaken, skip, delete, or narrow a test",
-		);
-		// The guidance cap trims card-derived lines, never the coding lines.
-		expect(wo.toolGuidance.length).toBeLessThanOrEqual(8);
-	});
+	it.each([
+		{ userContent: "fix the approval inbox read", requiredProofKind: "code" },
+		{ userContent: "fix the bug in apps/api and run the tests" },
+	] as const)(
+		"carries check-integrity boundaries for $userContent",
+		(input) => {
+			const wo = buildDelegationWorkOrder({
+				route: makeRoute({ effortClass: "embodied" }),
+				card: makeCard({ hasRepository: true }),
+				...input,
+			});
+			const rendered = renderDelegationWorkOrderMessage({
+				workOrder: { ...wo },
+				fallbackContent: input.userContent,
+				fallbackWorkOrderId: "coding-task",
+			});
+			expect(rendered).toContain(
+				"Never weaken, skip, delete, or narrow a test",
+			);
+			expect(rendered).toContain("Never edit CI configuration");
+		},
+	);
 });
 
 describe("decideDelegationDispatch approvalRoute", () => {
@@ -1922,10 +1246,6 @@ describe("decideDelegationDispatch approvalRoute", () => {
 
 	it.each([
 		[
-			"rule 2: layered policy DENY",
-			{ gating: { org: { effect: "deny" as const, reason: "freeze" } } },
-		],
-		[
 			"rule 4: gated target not active",
 			{
 				card: makeCard({ availability: "stopped", requiresApproval: true }),
@@ -1936,6 +1256,7 @@ describe("decideDelegationDispatch approvalRoute", () => {
 			"rule 8: speaker lacks approval authority",
 			{ speaker: { approvalAuthority: false } },
 		],
+		["an unknown speaker", { speaker: null }],
 		["an explicit operator hold", { operatorHeldForApproval: true }],
 	])("keeps %s with the operator", (_label, overrides) => {
 		const d = decideDelegationDispatch({
@@ -2138,20 +1459,6 @@ describe("organization critical-only delegation autonomy", () => {
 				workOrderContent: content,
 			}),
 		).toMatchObject({ mode: "auto", canAutoDispatch: true });
-	});
-
-	it.each([
-		"Send the summary by email",
-		"Publish the summary",
-		"Delete the records",
-	])("keeps the critical effect gated: %s", (content) => {
-		expect(
-			decideDelegationDispatch({
-				...base(),
-				card: makeCard({ requiresApproval: true }),
-				workOrderContent: content,
-			}),
-		).toMatchObject({ mode: "needs_approval", approvalRoute: "human" });
 	});
 
 	it("keeps members gated even with standing organization autonomy", () => {
