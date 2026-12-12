@@ -277,6 +277,7 @@ export function buildWorkspaceBindings(
 			outputId: string;
 			startLine?: number;
 			lineCount?: number;
+			startChar?: number;
 		}) => {
 			const file = await fileText(input);
 			if (!file.lines)

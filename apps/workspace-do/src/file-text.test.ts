@@ -96,9 +96,13 @@ describe("reading a file's text in parts", () => {
 		const part = readTextPart(["x".repeat(250), "next"], {}, 100);
 		expect(part.text).toBe("x".repeat(100));
 		expect(part.note).toBe(
-			"Line 1 is 250 characters long; only its first 100 are shown.",
+			"Line 1 is 250 characters long; only characters 1 to 100 are shown. Read the rest of it with startLine 1 and startChar 101.",
 		);
-		expect(part).toMatchObject({ endLine: 1, nextStartLine: 2 });
+		expect(part).toMatchObject({
+			endLine: 1,
+			nextStartLine: 2,
+			nextStartChar: 101,
+		});
 		// A character made of two code units is never split.
 		const emoji = readTextPart(["😀".repeat(60)], {}, 101);
 		expect(emoji.text).toBe("😀".repeat(50));

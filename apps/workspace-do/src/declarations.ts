@@ -194,9 +194,11 @@ interface Outputs {
    * Returns whole lines from startLine (default 1): at most lineCount lines and about 28,000 characters a call.
    * Continue with startLine: nextStartLine until it is null. A sheet row is one line that starts with its row number;
    * a PDF has a "## Page N" line before each page. readable: false comes with the reason, for example a scanned PDF.
+   * A line too long for one call comes back cut, with nextStartChar set: read the rest of that line with
+   * { startLine: endLine, startChar: nextStartChar } until nextStartChar is absent. startChar counts from 1 within startLine.
    */
-  readFileText(input: { outputId: string; startLine?: number; lineCount?: number }): Promise<
-    | { readable: true; outputId: string; title: string; text: string; startLine: number; endLine: number; totalLines: number; nextStartLine: number | null; note?: string }
+  readFileText(input: { outputId: string; startLine?: number; lineCount?: number; startChar?: number }): Promise<
+    | { readable: true; outputId: string; title: string; text: string; startLine: number; endLine: number; totalLines: number; nextStartLine: number | null; nextStartChar?: number; note?: string }
     | { readable: false; outputId: string; title: string; reason: string }>;
   /**
    * Find the lines of an uploaded file that contain some text, ignoring case, so you can read just that part. Read-only.

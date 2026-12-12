@@ -31,6 +31,11 @@ export interface FileTextPart {
 	totalLines: number;
 	/** The line to continue from; null when the part reaches the end. */
 	nextStartLine: number | null;
+	/**
+	 * Set when one line was too long to show whole: read the rest of it with
+	 * startLine endLine and startChar nextStartChar.
+	 */
+	nextStartChar?: number;
 	/** Set when one line was too long to show whole. */
 	note?: string;
 }
@@ -55,19 +60,22 @@ function wholeNumber(value: unknown, name: string): number | undefined {
 
 /**
  * Whole lines from `startLine` (default 1), at most `lineCount` of them, that
- * fit in `maxChars`. A part always holds at least one line: a first line too
- * long to fit is cut, with a note giving its length.
+ * fit in `maxChars`. `startChar` (default 1) starts the first line part way
+ * through, to read on in a line too long for one part. A part always holds at
+ * least one line: a first line too long to fit is cut, with a note giving its
+ * length and the `nextStartChar` to read the rest of it from.
  */
 export function readTextPart(
 	lines: readonly string[],
-	window: { startLine?: unknown; lineCount?: unknown },
+	window: { startLine?: unknown; lineCount?: unknown; startChar?: unknown },
 	maxChars: number,
 	length: (line: string) => number = plainLength,
 ): FileTextPart {
 	const total = lines.length;
 	const first = wholeNumber(window.startLine, "startLine") ?? 1;
 	const count = wholeNumber(window.lineCount, "lineCount") ?? total;
-	if (total === 0 && first === 1)
+	const from = (wholeNumber(window.startChar, "startChar") ?? 1) - 1;
+	if (total === 0 && first === 1 && from === 0)
 		return {
 			text: "",
 			startLine: 1,
@@ -80,7 +88,16 @@ export function readTextPart(
 			`startLine ${first} is past the end of the file, which has ${total} line${total === 1 ? "" : "s"}.`,
 		);
 	const limit = Math.min(total, first - 1 + count);
-	const head = lines[first - 1]!;
+	const line = lines[first - 1]!;
+	if (from > 0 && from >= line.length)
+		throw new Error(
+			`startChar ${from + 1} is past the end of line ${first}, which has ${line.length} characters.`,
+		);
+	if (characterBoundary(line, from) !== from)
+		throw new Error(
+			`startChar ${from + 1} is inside a character of line ${first}; use the nextStartChar a read returned.`,
+		);
+	const head = line.slice(from);
 	let chars = head.length > maxChars ? head.length : length(head);
 	if (chars > maxChars) {
 		// Escapes cost more than one character. Find the longest prefix that
@@ -94,13 +111,15 @@ export function readTextPart(
 			else high = mid - 1;
 		}
 		shown = characterBoundary(head, shown);
+		const end = from + shown;
 		return {
 			text: head.slice(0, shown),
 			startLine: first,
 			endLine: first,
 			totalLines: total,
 			nextStartLine: first < total ? first + 1 : null,
-			note: `Line ${first} is ${head.length} characters long; only its first ${shown} are shown.`,
+			nextStartChar: end + 1,
+			note: `Line ${first} is ${line.length} characters long; only characters ${from + 1} to ${end} are shown. Read the rest of it with startLine ${first} and startChar ${end + 1}.`,
 		};
 	}
 	const shown = [head];

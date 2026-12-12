@@ -296,12 +296,14 @@ export async function resolveAttachments(
 				}
 				const part = readTextPart(lines, {}, room);
 				fileChars += part.text.length;
+				const shown = part.nextStartChar
+					? `Line 1 of ${part.totalLines} is ${lines[0]!.length} characters long; only its first ${part.nextStartChar - 1} are shown here. Read the rest of line 1 with env.outputs.readFileText({ outputId: "${outputId}", startLine: 1, startChar: ${part.nextStartChar} }) and keep following nextStartChar until it is absent.${part.nextStartLine ? ` Then read on from startLine ${part.nextStartLine}.` : ""}`
+					: `These are lines 1 to ${part.endLine} of ${part.totalLines}; the rest is not shown here. ${part.nextStartLine ? `Read on with ${readOn}, from startLine ${part.nextStartLine}, or find lines with env.outputs.searchFileText.` : ""}`.trim();
 				contents.push(
 					JSON.stringify({
 						...attachment,
 						fileText: part.text,
-						fileTextNote:
-							`${part.note ? `${part.note} ` : ""}These are lines 1 to ${part.endLine} of ${part.totalLines}; the rest is not shown here. ${part.nextStartLine ? `Read on with ${readOn}, from startLine ${part.nextStartLine}, or find lines with env.outputs.searchFileText.` : ""}`.trim(),
+						fileTextNote: shown,
 					}),
 				);
 				continue;
