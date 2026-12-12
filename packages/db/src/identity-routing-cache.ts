@@ -17,19 +17,22 @@ export interface IdentityRoutingKv {
 	): Promise<unknown>;
 }
 
+type FillState = { until: number };
+
 const bindings = new WeakMap<
 	DbQueryClient,
 	{
 		kv: IdentityRoutingKv;
 		ledger: DbQueryClient;
+		waitUntil?: (promise: Promise<void>) => void;
 		readAllowedUntil: Map<string, number>;
 		requestStorageReads: Map<string, Promise<number>>;
-		filling: Map<string, number>;
+		filling: Map<string, FillState>;
 	}
 >();
 // Core clients are request-scoped. Share only plain state through stable binding identities.
 const storageReads = new WeakMap<object, Map<string, number>>();
-const cacheFills = new WeakMap<IdentityRoutingKv, Map<string, number>>();
+const cacheFills = new WeakMap<IdentityRoutingKv, Map<string, FillState>>();
 const FILL_COOLDOWN_MS = 60_000;
 const TTL_SECONDS = 300;
 const STORAGE_READ_TTL_MS = 15_000;
@@ -58,6 +61,7 @@ export function configureIdentityRoutingCache(
 	db: DbQueryClient,
 	kv: IdentityRoutingKv | undefined,
 	ledger: DbQueryClient = db,
+	waitUntil?: (promise: Promise<void>) => void,
 ) {
 	if (!kv) return;
 	const ledgerKey = getD1BindingKey(ledger.$client);
@@ -74,6 +78,7 @@ export function configureIdentityRoutingCache(
 	bindings.set(db, {
 		kv,
 		ledger,
+		waitUntil,
 		readAllowedUntil,
 		requestStorageReads: new Map(),
 		filling,
@@ -125,8 +130,14 @@ export async function readIdentityRoutingValue<T>(
 ): Promise<T> {
 	const binding = bindings.get(db);
 	if (!binding) return load();
-	const { kv, ledger, readAllowedUntil, requestStorageReads, filling } =
-		binding;
+	const {
+		kv,
+		ledger,
+		waitUntil,
+		readAllowedUntil,
+		requestStorageReads,
+		filling,
+	} = binding;
 	const snapshot = snapshots.getStore();
 	const version =
 		snapshot?.db === db
@@ -191,13 +202,13 @@ export async function readIdentityRoutingValue<T>(
 	const value = await load();
 	// KV can still miss after a successful put. Return the fresh source value
 	// without repeating the directory writes for this exact generation.
-	if ((filling.get(key) ?? 0) > Date.now()) return value;
+	if ((filling.get(key)?.until ?? 0) > Date.now()) return value;
 	if (
 		value !== undefined &&
 		value !== null &&
 		(valueExpiresAt?.(value) ?? Infinity) > Date.now() &&
 		(await readVersion(db)) === version &&
-		(filling.get(key) ?? 0) <= Date.now()
+		(filling.get(key)?.until ?? 0) <= Date.now()
 	) {
 		const expiration = Math.ceil(Date.now() / 1000) + TTL_SECONDS;
 		// Eventual KV visibility can cause repeated fills for the same key.
@@ -213,7 +224,11 @@ export async function readIdentityRoutingValue<T>(
 			owners,
 		});
 		// Bound per-entry memory and leave unusually large app metadata on the source path.
-		if (body.length <= 524288 && owners.length) {
+		if (
+			body.length <= 524288 &&
+			owners.length &&
+			owners.every((owner) => readAllowedUntil.get(owner) !== 0)
+		) {
 			const put = async (index: number): Promise<void> => {
 				const owner = owners[index];
 				if (!owner) {
@@ -241,17 +256,23 @@ export async function readIdentityRoutingValue<T>(
 			};
 			// A concurrent miss can use its source result without repeating
 			// admission or awaiting I/O owned by another Worker request.
-			const deadline = Date.now() + FILL_COOLDOWN_MS;
 			filling.delete(key);
-			filling.set(key, deadline);
+			const state = { until: Infinity };
+			filling.set(key, state);
 			if (filling.size > MAX_STORAGE_READ_ENTRIES)
 				filling.delete(filling.keys().next().value!);
-			try {
-				await put(0);
-			} catch {
-				// A failed fill should not delay the next attempt.
-				if (filling.get(key) === deadline) filling.delete(key);
-			}
+			const fill = put(0).then(
+				() => {
+					state.until = Date.now() + FILL_COOLDOWN_MS;
+				},
+				() => {
+					// A failed fill should not delay the next attempt.
+					if (filling.get(key) === state) filling.delete(key);
+				},
+			);
+			// Only the D1 ledger and KV remain. The core client is request-scoped.
+			if (waitUntil) waitUntil(fill);
+			else await fill;
 		}
 	}
 	return value;

@@ -252,15 +252,21 @@ it("reuses primary storage reads briefly and rejects KV hits once the purge fenc
 	await beginOrganizationStorageDeletion(ledger, "org-one");
 	// KV can still contain the old entry while a purge waits out its grace period.
 	expect(entries.size).toBe(1);
-	vi.setSystemTime(Date.now() + 16_000);
+	vi.setSystemTime(Date.now() + 61_000);
 	load.mockResolvedValueOnce({ id: "source-result" });
 	kv.put.mockClear();
+	ledgerPrepare.mockClear();
 	expect(await read()).toEqual({ id: "source-result" });
 	expect(kv.put).not.toHaveBeenCalled();
+	expect(
+		ledgerPrepare.mock.calls.some(([sql]) =>
+			sql.startsWith('insert into "organization_storage_writes"'),
+		),
+	).toBe(false);
 });
 
-it("admits one KV fill when concurrent requests miss the same key", async () => {
-	const { kv, ledgerPrepare, newCoreClient, newLedgerClient } =
+it("returns source results while one guarded fill runs through cleanup", async () => {
+	const { kv, ledger, ledgerPrepare, newCoreClient, newLedgerClient } =
 		await fixture("d1");
 	let markStarted!: () => void;
 	let release!: () => void;
@@ -275,9 +281,12 @@ it("admits one KV fill when concurrent requests miss the same key", async () => 
 		await released;
 	});
 	const value = { id: "org-one" };
+	const background: Promise<void>[] = [];
 	const read = () => {
 		const db = newCoreClient();
-		configureIdentityRoutingCache(db, kv, newLedgerClient());
+		configureIdentityRoutingCache(db, kv, newLedgerClient(), (fill) => {
+			background.push(fill);
+		});
 		return readIdentityRoutingValue(
 			db,
 			["organization-id", "org-one"],
@@ -286,8 +295,14 @@ it("admits one KV fill when concurrent requests miss the same key", async () => 
 	};
 	const filling = read();
 	try {
+		expect(await filling).toEqual(value);
 		await started;
+		expect(await ledger.select().from(organizationStorageWrites)).toHaveLength(
+			1,
+		);
+		vi.setSystemTime(Date.now() + 61_000);
 		expect(await read()).toEqual(value);
+		expect(background).toHaveLength(1);
 		expect(
 			ledgerPrepare.mock.calls.filter(([sql]) =>
 				sql.startsWith('insert into "organization_storage_writes"'),
@@ -295,8 +310,11 @@ it("admits one KV fill when concurrent requests miss the same key", async () => 
 		).toHaveLength(1);
 	} finally {
 		release();
-		await filling;
+		await Promise.all(background);
 	}
+	expect(await ledger.select().from(organizationStorageWrites)).toHaveLength(0);
+	expect(await read()).toEqual(value);
+	expect(background).toHaveLength(1);
 });
 
 for (const store of ["d1", "postgres"] as const)
