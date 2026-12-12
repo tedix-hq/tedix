@@ -1,3 +1,4 @@
+import { createWorkspaceOutputProjection } from "./workspace-output-projection";
 import {
 	createWorkspaceActivity,
 	type WorkspaceUsage,
@@ -158,10 +159,7 @@ import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborat
 import { getTediById, getTedisByOrganization } from "@tedix/db/queries/tedis";
 import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access";
 import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference";
-import {
-	retireWorkspaceOutputIndex,
-	listWorkspaceOutputIndexCurrent,
-} from "@tedix/db/queries/workspace-feed/read";
+import { listWorkspaceOutputIndexCurrent } from "@tedix/db/queries/workspace-feed/read";
 import { listWorkspaceFeedLedger } from "@tedix/db/queries/workspace-feed/ledger";
 import { getWorkspaceFeedCursor } from "@tedix/db/queries/workspace-feed/projection";
 import { FeedOwnerStore, type FeedOwnerReadout } from "./feed-owner-store";
@@ -172,10 +170,8 @@ import {
 import { listCalendarCoordinators } from "@tedix/db/queries/calendar-coordinator";
 import { listWorkspacePersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
 
-import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";
-
 import { unreferencedObjectOutputRevisions } from "@tedix/db/queries/os-workspaces/output-revision-thinning";
-import { continuesOutputAutosaveBurst } from "@tedix/api-contract/utils/os-output-autosave";
+
 import {
 	findCatalogEntry,
 	resolveModelImageInput,
@@ -411,14 +407,6 @@ const KEEPALIVE_MS = 60_000;
 // D1 can refuse requests for the remainder of its ten-second resource window.
 const RUN_REPORT_RETRY_MS = 11_000;
 const RUN_REPORT_RETRIES_KEY = "run-report-retries";
-/**
- * How long a save waits for its file to reach the workspace feed. A slow or
- * failing feed must not hold the save: the file stays pending, publishing
- * carries on in the background and the alarm retries it.
- */
-const PROJECTION_WAIT_MS = 250;
-/** Storage errors after the object was replaced, as on a deploy; every later call fails too. */
-const OBJECT_RESET = /durable object (?:was )?reset|caused object to be reset/i;
 /** Client frame types a diagnostic line may name; anything else is "unknown". */
 type StoredWorkLink = ConversationWorkLink & {
 	turnId: string;
@@ -797,9 +785,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	 * decision on the same request can wait and report what the first did.
 	 */
 	readonly #deciding = new Map<string, Promise<void>>();
-	#outputSerial: Promise<void> = Promise.resolve();
-	/** File publishes to the workspace feed, one at a time and apart from writes. */
-	#publishSerial: Promise<void> = Promise.resolve();
 	readonly #conversationMoves = new Map<
 		string,
 		Promise<ConversationMoveResult>
@@ -860,6 +845,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	readonly #personChats: ReturnType<typeof createWorkspacePersonChats>;
 
 	readonly #activity: ReturnType<typeof createWorkspaceActivity>;
+
+	readonly #projection: ReturnType<typeof createWorkspaceOutputProjection>;
 
 	constructor(ctx: DurableObjectState, env: WorkspaceEnv) {
 		super(ctx, env, tenantStoreDefinition);
@@ -924,45 +911,58 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			writesNeedApproval: true,
 		});
 		this.#staged = new StagedChanges(this.#store);
-		this.#activity = createWorkspaceActivity({
+		const workspace = {
+			env,
+			ctx,
 			store: this.#store,
+			bindScope: this.bindScope.bind(this),
+		};
+		this.#projection = createWorkspaceOutputProjection({
+			...workspace,
+			scheduleAlarm: this.#scheduleAlarm.bind(this),
+			projectOutput: this.projectOutput.bind(this),
+			initializeOutputs: this.#initializeOutputs.bind(this),
+			db: this.db as TenantStoreDb,
+			staged: this.#staged,
+			browserSocketSession: this.#browserSocketSession.bind(this),
+			turn: this.#turn.bind(this),
+			tenantDataPort: this.#tenantDataPort.bind(this),
+			diagnostics: this.#diagnostics.bind(this),
+			control: this.#control.bind(this),
+			keepaliveMs: KEEPALIVE_MS,
+			outputTransfers: () => this.#transfers.outputTransfers(),
+			flushActivity: () => this.#activity.flushActivity(),
+		});
+		this.#activity = createWorkspaceActivity({
+			...workspace,
 			activityRecords: this.#activityRecords,
 			scheduleAlarm: this.#scheduleAlarm.bind(this),
 			pushActivity: this.pushActivity.bind(this),
-			env,
 			ledger: this.#ledger,
 			projectAction: this.projectAction.bind(this),
 			projectEvent: this.projectEvent.bind(this),
 			projectUsage: this.projectUsage.bind(this),
-			ctx,
 			turn: this.#turn.bind(this),
 			queuedMessage: this.#queuedMessage.bind(this),
-			bindScope: this.bindScope.bind(this),
 			keepaliveMs: KEEPALIVE_MS,
 			flushPersonChats: () => this.#personChats.flushPersonChats(),
 		});
 		this.#personChats = createWorkspacePersonChats({
-			ctx,
-			store: this.#store,
-			env,
-			bindScope: this.bindScope.bind(this),
+			...workspace,
 			serializeActivity: this.#activity.serializeActivity,
 			conversationTediId: this.#conversationTediId.bind(this),
 		});
 		this.#transfers = createWorkspaceOutputTransfers({
-			store: this.#store,
-			env,
-			ctx,
-			bindScope: this.bindScope.bind(this),
+			...workspace,
 			initializeOutputs: this.#initializeOutputs.bind(this),
-			writeOutputs: this.#writeOutputs.bind(this),
+			writeOutputs: this.#projection.writeOutputs,
 			db: this.db as TenantStoreDb,
 			importRowsSync: this.importRowsSync.bind(this),
-			serializeOutput: this.#serializeOutput.bind(this),
-			pendingOutputProjections: this.#pendingOutputProjections.bind(this),
+			serializeOutput: this.#projection.serializeOutput,
+			pendingOutputProjections: this.#projection.pendingOutputProjections,
 			scheduleAlarm: this.#scheduleAlarm.bind(this),
 			keepaliveMs: KEEPALIVE_MS,
-			published: () => this.#publishSerial,
+			published: this.#projection.published,
 		});
 		const scope = this.#store.get<WorkspaceScope>("activity-scope");
 		let interrupted = 0;
@@ -1119,7 +1119,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			const seeded = !this.#ownsOutputs();
 			await this.#initializeOutputs(scope);
 			const outputIds = (tables.os_outputs ?? []).map((row) => String(row.id));
-			await this.#writeOutputs(async () => {
+			await this.#projection.writeOutputs(async () => {
 				if (seeded) {
 					this.ctx.storage.transactionSync(() => {
 						for (const [table, rows] of Object.entries(tables))
@@ -1130,7 +1130,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 							});
 					});
 					for (const outputId of outputIds)
-						await this.#markOutputPending(scope, outputId);
+						await this.#projection.markOutputPending(scope, outputId);
 				}
 
 				const owner = this.db as TenantStoreDb;
@@ -1153,8 +1153,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				}
 			});
 			if (seeded)
-				await this.#serializePublish(() =>
-					this.#flushOutputProjections(outputIds),
+				await this.#projection.serializePublish(() =>
+					this.#projection.flushOutputProjections(outputIds),
 				);
 			return { seeded };
 		});
@@ -1196,7 +1196,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				replayChangeHints: (expectedHead, hints) =>
 					this.#events.replayChangeHints(expectedHead, hints),
 				pilotExecutionReceipt: (phase, gadgetId, executionId) =>
-					this.#writeOutputs(() =>
+					this.#projection.writeOutputs(() =>
 						checkGadgetExecutionReceiptPilot({
 							storage: this.ctx.storage,
 							db: coreQueryDb(this.env),
@@ -1209,7 +1209,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						}),
 					),
 				pilotGadgetState: (phase, gadgetId) =>
-					this.#writeOutputs(() =>
+					this.#projection.writeOutputs(() =>
 						checkGadgetStatePilot({
 							storage: this.ctx.storage,
 							scope,
@@ -1261,7 +1261,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	async #initializeOutputs(scope: WorkspaceScope): Promise<void> {
 		if (this.#ownsOutputs()) return;
-		await this.#serializeOutput(async () => {
+		await this.#projection.serializeOutput(async () => {
 			if (this.#ownsOutputs()) return;
 			const workspace = await getOsWorkspace(coreQueryDb(this.env), scope);
 			if (!workspace) throw new Error("Workspace directory is missing");
@@ -1282,7 +1282,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			async () => {
 				this.bindScope(scope);
 				await this.#initializeOutputs(scope);
-				return this.#writeOutputs(async () => {
+				return this.#projection.writeOutputs(async () => {
 					const owner = this.db as TenantStoreDb;
 					const source = coreQueryDb(this.env);
 					const operation = query as SkillCollaborationQuery;
@@ -1339,7 +1339,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			await this.#initializeOutputs(scope);
 			const operation = query as OutputQuery;
 			if (operation.op === "purge")
-				return this.#serializeOutput(async () => {
+				return this.#projection.serializeOutput(async () => {
 					if (this.#store.get("output-purge-receipt"))
 						return undefined as OutputQueryResult<K>;
 					if (
@@ -1354,7 +1354,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 							"Finish document transfers before purging workspace documents",
 						);
 					// Let a projection already writing to core finish before the caller deletes the index.
-					await this.#publishSerial;
+					await this.#projection.published();
 					this.ctx.storage.transactionSync(() => {
 						purgeWorkspaceDocuments(this.db as TenantStoreDb, scope);
 						purgeWorkspaceSkillCollaboration(this.db as TenantStoreDb, scope);
@@ -1378,7 +1378,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			if (operation.op === "initialize")
 				return "object" as OutputQueryResult<K>;
 			if (operation.op === "placementPlan")
-				return this.#writeOutputs(async () => {
+				return this.#projection.writeOutputs(async () => {
 					const key = `document-placement:${operation.planId}`;
 					const previous = this.#store.get<DocumentTransfer[]>(key) ?? [];
 					if (
@@ -1404,8 +1404,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					executeOutputQuery(this.db as TenantStoreDb, scope, query);
 				return operation.query.operation === "get" ||
 					operation.query.operation === "find"
-					? this.#serializeOutput(run)
-					: this.#writeOutputs(run);
+					? this.#projection.serializeOutput(run)
+					: this.#projection.writeOutputs(run);
 			}
 			if (operation.op === "snapshot" || operation.op === "import")
 				throw new Error("Use the output transfer RPC");
@@ -1499,9 +1499,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				return result as OutputQueryResult<K>;
 			};
 			const committed = outputId
-				? this.#commitOutput(scope, outputId, write)
+				? this.#projection.commitOutput(scope, outputId, write)
 				: operation.op === "rebody"
-					? this.#writeOutputs(write)
+					? this.#projection.writeOutputs(write)
 					: write();
 			if (!excerptRevisionId) return committed;
 			// Publishing a revision clears its text. A save that stored no revision
@@ -2443,7 +2443,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		)
 			return "disabled";
 		return withWorkspaceCoreStore(this.env, this.ctx, () =>
-			this.#writeOutputs(async () => {
+			this.#projection.writeOutputs(async () => {
 				this.bindScope(scope);
 				const db = coreDb(this.env);
 				const owner = new FeedOwnerStore(this.#store);
@@ -2485,7 +2485,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		)
 			return "disabled";
 		return withWorkspaceCoreStore(this.env, this.ctx, () =>
-			this.#writeOutputs(async () => {
+			this.#projection.writeOutputs(async () => {
 				this.bindScope(scope);
 				const db = coreQueryDb(this.env);
 				const configurations = await listCalendarCoordinators(
@@ -2548,7 +2548,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		)
 			return "disabled";
 		return withWorkspaceCoreStore(this.env, this.ctx, () =>
-			this.#writeOutputs(async () => {
+			this.#projection.writeOutputs(async () => {
 				this.bindScope(scope);
 				const db = coreDb(this.env);
 				const key = {
@@ -5427,7 +5427,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						this.deleteConversation(scope, frame.conversationId);
 						return;
 					case "read_staged":
-						await this.#readStagedOutput(ws, attachment, frame);
+						await this.#projection.readStagedOutput(ws, attachment, frame);
 						return;
 					case "read_ledger": {
 						this.bindScope(scope);
@@ -5595,7 +5595,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				console.error("Workspace output transfer pending", error);
 			}
 		}
-		await this.#serializePublish(() => this.#flushOutputProjections());
+		await this.#projection.serializePublish(() =>
+			this.#projection.flushOutputProjections(),
+		);
 		await this.#activity.flushActivity();
 		await this.#activity.flushActivityPush();
 		const nextReportRetry = Math.min(
@@ -5607,7 +5609,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			this.#store.get<string>("pending-activity-push") ||
 			this.#running.size > 0 ||
 			Object.keys(this.#transfers.outputTransfers()).length > 0 ||
-			Object.keys(this.#pendingOutputProjections()).length > 0 ||
+			Object.keys(this.#projection.pendingOutputProjections()).length > 0 ||
 			(
 				await this.#ledger.list({
 					afterSequence: this.#store.get<number>("activity-sequence") ?? 0,
@@ -5763,118 +5765,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return this.#activity.projectAction(scope, record);
 	}
 
-	#pendingOutputProjections() {
-		return (
-			this.#store.get<
-				Record<string, { scope: WorkspaceScope; generation: string }>
-			>("pending-output-projections") ?? {}
-		);
-	}
-
-	#serializePublish(operation: () => Promise<void>): Promise<void> {
-		const next = this.#publishSerial.then(operation);
-		this.#publishSerial = next.then(
-			() => {},
-			() => {},
-		);
-		return next;
-	}
-
-	#serializeOutput<T>(operation: () => Promise<T>): Promise<T> {
-		const next = this.#outputSerial.then(operation);
-		this.#outputSerial = next.then(
-			() => {},
-			() => {},
-		);
-		return next;
-	}
-
-	#writeOutputs<T>(write: () => Promise<T>): Promise<T> {
-		return this.#serializeOutput(async () => {
-			if (this.#store.get("output-purge-receipt"))
-				throw new Error("Workspace documents have been permanently purged");
-			return write();
-		});
-	}
-
-	async #commitOutput<T>(
-		scope: WorkspaceScope,
-		outputId: string,
-		write: () => Promise<T>,
-	): Promise<T> {
-		const written = this.#writeOutputs(async () => {
-			if (this.#outputMoving(outputId))
-				throw new Error("Output transfer in progress or output moved");
-			this.#store.put("activity-scope", scope);
-			// Persist the retry before the write; the alarm publishes what is left.
-			await this.#markOutputPending(scope, outputId);
-			return write();
-		});
-		// Publishing waits for this write, whatever its outcome, but no later
-		// write waits for publishing: a slow feed cannot hold the queue.
-		const published = this.#publishOutput(
-			outputId,
-			written.then(
-				() => {},
-				() => {},
-			),
-		);
-		const value = await written;
-		await published;
-		return value;
-	}
-
-	#outputMoving(outputId: string) {
-		return Boolean(
-			this.#transfers.outputTransfers()[outputId] ||
-			this.#store.get(`document-transfer-owner:${outputId}`) ||
-			this.#store.get(`incoming-output:${outputId}`) ||
-			this.#store.get(`transferred-output:${outputId}`),
-		);
-	}
-
-	async #markOutputPending(scope: WorkspaceScope, outputId: string) {
-		this.#store.delete(`output-history-before:${outputId}`);
-		this.#store.put("pending-output-projections", {
-			...this.#pendingOutputProjections(),
-			[outputId]: { scope, generation: crypto.randomUUID() },
-		});
-		await this.#scheduleAlarm(Date.now() + KEEPALIVE_MS);
-	}
-
-	/**
-	 * Publish one file to the workspace feed after `after`, waiting at most
-	 * PROJECTION_WAIT_MS. Other pending files are left to the alarm, so one
-	 * slow file no longer rides along on every save of another.
-	 */
-	#publishOutput(outputId: string, after: Promise<void>): Promise<void> {
-		// The caller's core-store scope closes soon after this returns, while a
-		// slow publish is still querying it, so publishing opens its own scope.
-		const run = after
-			.then(() =>
-				withWorkspaceCoreStore(
-					this.env,
-					this.ctx,
-					async () => {
-						await this.#serializePublish(() =>
-							this.#flushOutputProjections([outputId]),
-						);
-						await this.#activity.flushActivity();
-					},
-					true,
-				),
-			)
-			.catch((error) => {
-				// A reset object keeps its pending entry; the next alarm retries it.
-				if (!OBJECT_RESET.test(String(error)))
-					console.error("Workspace output projection queued for retry", error);
-			});
-		return Promise.race([
-			run,
-			new Promise<void>((resolve) => setTimeout(resolve, PROJECTION_WAIT_MS)),
-		]);
-	}
-
 	replayActivity(scope: WorkspaceScope, input: ActivityPageInput = {}) {
 		return this.#activity.replayActivity(scope, input);
 	}
@@ -5883,215 +5773,15 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return this.#activity.reconcileActivity(scope, input);
 	}
 
-	async refreshOutputProjection(
+	refreshOutputProjection(
 		scope: WorkspaceScope,
 		outputId: string,
 	): Promise<void> {
-		this.bindScope(scope);
-		await this.#writeOutputs(async () => {
-			if (this.#outputMoving(outputId))
-				throw new Error("Output transfer in progress or output moved");
-			this.#store.put("activity-scope", scope);
-			this.#store.delete(`output-history-through:${outputId}`);
-			await this.#markOutputPending(scope, outputId);
-		});
-		await this.#publishOutput(outputId, Promise.resolve());
+		return this.#projection.refreshOutputProjection(scope, outputId);
 	}
 
-	/** Publish pending files, all of them or only `only`; failures stay pending. */
-	async #flushOutputProjections(only?: readonly string[]) {
-		for (const [outputId, pending] of Object.entries(
-			this.#pendingOutputProjections(),
-		)) {
-			if (only && !only.includes(outputId)) continue;
-			if (
-				this.#transfers.outputTransfers()[outputId] ||
-				this.#store.get(`document-transfer-owner:${outputId}`) ||
-				this.#store.get(`transferred-output:${outputId}`)
-			)
-				continue;
-			try {
-				const complete = await this.projectOutput(pending.scope, outputId);
-				if (complete === false) continue;
-				const current = this.#pendingOutputProjections();
-				if (current[outputId]?.generation === pending.generation) {
-					delete current[outputId];
-					this.#store.put("pending-output-projections", current);
-				}
-			} catch (error) {
-				// After a reset every remaining file fails the same way.
-				if (OBJECT_RESET.test(String(error))) throw error;
-				console.error("Workspace output projection queued for retry", error);
-			}
-		}
-	}
-
-	protected async projectOutput(scope: WorkspaceScope, outputId: string) {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			const core = coreQueryDb(this.env);
-			await this.#initializeOutputs(scope);
-			const row = await executeOutputQuery(this.db as TenantStoreDb, scope, {
-				op: "get",
-				outputId,
-			});
-			if (!row) {
-				await retireWorkspaceOutputIndex(core, {
-					organizationId: scope.organizationId,
-					outputId,
-				});
-				return;
-			}
-			if (row.workspaceId !== scope.workspaceId || !row.currentRevisionId)
-				return;
-			const revision = await executeOutputQuery(
-				this.db as TenantStoreDb,
-				scope,
-				{
-					op: "revision",
-					revisionId: row.currentRevisionId,
-				},
-			);
-			const publish = async (
-				saved: Omit<NonNullable<typeof revision>, "content">,
-				historical = false,
-			) => {
-				const [previous] = await executeOutputQuery(
-					this.db as TenantStoreDb,
-					scope,
-					{
-						op: "history",
-						outputId,
-						options: { limit: 1, beforeRevision: saved.revision },
-					},
-				);
-				const excerptKey = `output-excerpt:${saved.id}`;
-				await publishOutputProjection(core, row, saved, {
-					historical,
-					continuesBurst: continuesOutputAutosaveBurst(previous, saved),
-					excerpt: this.#store.get<string>(excerptKey),
-				});
-				this.#store.delete(excerptKey);
-			};
-			if (revision) await publish(revision);
-			const throughKey = `output-history-through:${outputId}`;
-			const through = this.#store.get<number>(throughKey);
-			// Advance only from a completely recovered history. An index entry for
-			// the previous revision alone cannot prove older coalesced saves arrived.
-			if (revision && through != null && through >= revision.revision - 1) {
-				this.#store.put(throughKey, revision.revision);
-				return true;
-			}
-			// Immutable revisions recover every file save even when notifications coalesced.
-			const beforeRevision = this.#store.get<number>(
-				`output-history-before:${outputId}`,
-			);
-			const options = {
-				limit: 10,
-				...(beforeRevision ? { beforeRevision } : {}),
-			};
-			const history = await executeOutputQuery(
-				this.db as TenantStoreDb,
-				scope,
-				{
-					op: "history",
-					outputId,
-					options,
-				},
-			);
-			for (const saved of [...history].reverse()) await publish(saved, true);
-			if (history.length === options.limit) {
-				this.#store.put(
-					`output-history-before:${outputId}`,
-					history.at(-1)!.revision,
-				);
-				return false;
-			}
-			this.#store.delete(`output-history-before:${outputId}`);
-			if (revision) this.#store.put(throughKey, revision.revision);
-			return true;
-		});
-	}
-
-	async #readStagedOutput(
-		ws: WebSocket,
-		session: WorkspaceSession & { conversationId: string | null },
-		frame: Extract<ClientFrame, { type: "read_staged" }>,
-	) {
-		if (typeof frame.approvalId !== "string") return;
-		const { scope, conversationId, actorId } = session;
-		this.bindScope(scope);
-		let preview: Extract<
-			WireControlFrame,
-			{ type: "staged.output" }
-		>["preview"] = null;
-		const pending = () => {
-			const row = this.#staged.get(frame.approvalId);
-			return row?.kind === "output" &&
-				row.conversation_id === conversationId &&
-				row.status === "pending" &&
-				row.expires_at > new Date().toISOString()
-				? row
-				: null;
-		};
-		const staged =
-			conversationId && this.#browserSocketSession(ws, actorId, conversationId)
-				? pending()
-				: null;
-		if (staged && conversationId) {
-			// The approval actor can be the guest tedi. The turn names its sender.
-			const [approval] = this.#store.exec<ApprovalRow>(
-				"SELECT * FROM approvals WHERE approval_id = ? AND conversation_id = ?",
-				frame.approvalId,
-				conversationId,
-			);
-			const turn = approval && this.#turn(approval.turn_id);
-			if (turn?.actor_kind === "user" && turn.actor_id === actorId) {
-				try {
-					const baseContent =
-						staged.base_revision === null
-							? null
-							: await this.#tenantDataPort(scope, "user").readStagedOutputBase(
-									staged.target_id,
-									staged.base_revision,
-								);
-					const role = await readWorkspaceRuntimeRole(
-						coreQueryDb(this.env),
-						scope,
-						session,
-					);
-					if (
-						(staged.creates
-							? staged.base_revision === null
-							: baseContent !== null) &&
-						operationAllowed(role, "outputs.read") &&
-						this.#browserSocketSession(ws, actorId, conversationId) &&
-						pending()?.edits === staged.edits
-					) {
-						const { output } = JSON.parse(staged.state) as StagedOutputState;
-						if (output.content && output.kind !== "video")
-							preview = {
-								output,
-								baseRevision: staged.base_revision,
-								baseContent,
-							};
-					}
-				} catch (error) {
-					workspaceLog.warn("Staged output preview unavailable", {
-						event: "workspace.staged_preview_failed",
-						error,
-						...this.#diagnostics(),
-					});
-				}
-			}
-		}
-		this.#control(ws, {
-			type: "staged.output",
-			approvalId: frame.approvalId,
-			...(typeof frame.requestId === "string"
-				? { requestId: frame.requestId }
-				: {}),
-			preview,
-		});
+	protected projectOutput(scope: WorkspaceScope, outputId: string) {
+		return this.#projection.projectOutput(scope, outputId);
 	}
 
 	/**
@@ -6672,8 +6362,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				validateWorkspaceAppSource(this.env.LOADER, files, date),
 			assertWorkspaceAuthority: () => this.#initializeOutputs(scope),
 			commitOutput: (outputId, write) =>
-				this.#commitOutput(scope, outputId, write),
-			commitResource: (write) => this.#writeOutputs(write),
+				this.#projection.commitOutput(scope, outputId, write),
+			commitResource: (write) => this.#projection.writeOutputs(write),
 			// Saves through the API notify there; the agent's saves land here.
 			notifyOutputRevision: (notice) =>
 				notifyOutputRevision(
