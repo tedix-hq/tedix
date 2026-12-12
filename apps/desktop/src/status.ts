@@ -421,7 +421,7 @@ async function dispatcherHealthReports(
 	}
 }
 
-export async function loadStatus(): Promise<Status> {
+export async function loadStatus(localOnly: boolean): Promise<Status> {
 	const { entries, problem: runnerFileProblem } = readRunnerFile();
 	const serving = servingRunner(entries);
 	const status: Status = {
@@ -509,7 +509,7 @@ export async function loadStatus(): Promise<Status> {
 	const pending = status.runners.filter(
 		(runner) => runner.enabled && runner.key,
 	);
-	if (!pending.length) return status;
+	if (localOnly || !pending.length) return status;
 	const workspaces = [
 		...new Set(
 			pending

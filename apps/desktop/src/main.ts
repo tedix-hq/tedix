@@ -220,7 +220,7 @@ let panelUpdate = "";
 let localClaudeWorking: string | undefined;
 let localClaudeError: string | undefined;
 async function state(): Promise<PanelState> {
-	status ??= await loadStatus();
+	status ??= await loadStatus(cloudWaits());
 	const update = updateView();
 	panelUpdate = `${update.kind}|${update.text}`;
 	const localWorkspace = bundledLocalAvailable();
@@ -369,7 +369,7 @@ function noticeTaskEnds(current: Status): void {
 }
 
 async function refresh(): Promise<void> {
-	status = await loadStatus();
+	status = await loadStatus(cloudWaits());
 	noticeTaskEnds(status);
 	await publish();
 }
@@ -657,7 +657,7 @@ async function applyCommandLineTool(appUpdated: boolean): Promise<void> {
 	const from = Date.now();
 	if (cliOffer()) {
 		await updateCli();
-		await refreshSetup(false);
+		await refreshSetup(false, cloudWaits());
 		const last = cliProgress().last;
 		if (last && !last.ok) throw new Error(last.text);
 	}
@@ -997,11 +997,13 @@ async function readAppSignIn(): Promise<void> {
 		);
 	const menuChanged =
 		next.state !== appSignIn.state || next.name !== appSignIn.name;
+	const signedIn = next.state === "in" && appSignIn.state !== "in";
 	if (next.state !== appSignIn.state || next.email !== appSignIn.email)
 		clearTrayCount();
 	appSignIn = next;
 	setAppSignIn(next);
 	if (menuChanged) setMenu();
+	if (signedIn && setupWindow) void refreshSetupAndResume();
 }
 
 /**
@@ -1804,12 +1806,13 @@ function openSetup(): void {
 	window.on("focus", () => {
 		const deep = Date.now() - lookedAt > 15_000;
 		if (deep) lookedAt = Date.now();
-		void refreshSetup(deep);
+		void refreshSetup(deep, cloudWaits());
 		void readAppSignIn();
 	});
 	void window.loadFile(join(root, "setup.html"));
 	void refresh();
-	void refreshSetupAndResume();
+	if (cloudWaits()) void refreshSetup(true, true);
+	else void refreshSetupAndResume();
 }
 
 async function saveClaudePlugin(window: BrowserWindow): Promise<void> {
@@ -1896,7 +1899,7 @@ async function checkForUpdates(
 		// Read the installed version only after the release list is current.
 		const cliProblem = await Promise.race([
 			lookForCliUpdate().then(async (reason) => {
-				await refreshSetup(false);
+				await refreshSetup(false, cloudWaits());
 				const { cli } = setupState();
 				if (cli.kind === "included" && !cli.version)
 					return "Could not read the installed command-line tool version.";
@@ -2689,7 +2692,7 @@ async function takeOverRunners(): Promise<void> {
 		app.setLoginItemSettings({ openAtLogin: true });
 		log("start: Tedix opens at login now, in place of the login service");
 	}
-	status ??= await loadStatus();
+	status ??= await loadStatus(cloudWaits());
 	if (!tookOver && status.runners.length === 0) return;
 	// Paused by the person: they stay stopped until Resume.
 	if (runnersPaused()) return;
@@ -3292,11 +3295,12 @@ else if (process.argv.includes("--local-model")) {
 			// While a browser sign-in is waiting, notice when it ends.
 			if (appSignIn.waiting) void readAppSignIn();
 		}, 5000);
-		setInterval(() => void refreshSetup(false), 25_000);
-		powerMonitor.on("resume", () => void refreshSetup(false));
+		const refreshBackground = () => refreshSetup(false, cloudWaits());
+		setInterval(refreshBackground, 25_000);
+		powerMonitor.on("resume", refreshBackground);
 		onSetupChange(() => void publish());
-		onCliChange(() => void refreshSetup(false).then(refresh));
-		void refreshSetup(true).then(async () => {
+		onCliChange(() => void refreshBackground().then(refresh));
+		void refreshSetup(true, cloudWaits()).then(async () => {
 			// The second half of the click that restarted the app. It runs
 			// before the runners start, so they start on the new tool.
 			if (clicked) {
@@ -3310,7 +3314,7 @@ else if (process.argv.includes("--local-model")) {
 				} else {
 					await working("Updating…", async () => {
 						fetchFailure = await lookForCliUpdate();
-						await refreshSetup(false);
+						await refreshBackground();
 						if (fetchFailure) return;
 						await applyCommandLineTool(true);
 					});
@@ -3318,7 +3322,7 @@ else if (process.argv.includes("--local-model")) {
 				}
 			}
 			if (!isolatedDesktop) await takeOverRunners();
-			await resumeTaskEnrollments(startTaskRunners);
+			if (!cloudWaits()) await resumeTaskEnrollments(startTaskRunners);
 		});
 		// The app and the command-line tool have their own releases. By itself
 		// the app at most asks, downloads a newer app and reads which

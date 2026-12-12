@@ -1892,10 +1892,21 @@ function checkReach(): Promise<void> {
 	return checking;
 }
 
-/** Reads everything again. `deep` also asks the shell for its PATH and each tool for its state. */
-export async function refreshSetup(deep: boolean): Promise<void> {
+/** Local discovery must not run agents' connection checks or query Tedix Cloud. */
+export async function refreshSetup(
+	deep: boolean,
+	localOnly = false,
+): Promise<void> {
 	if (deep) await refreshShellPath();
 	cli = await readCli();
+	if (localOnly) {
+		if (deep) {
+			await locateDesktopApps();
+			await readAppIcons();
+		}
+		changed();
+		return;
+	}
 	const was = signedIn;
 	const previous = activeProfile;
 	await readSignIn();
