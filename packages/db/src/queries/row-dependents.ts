@@ -481,6 +481,7 @@ async function listProjectDependents(
 			.innerJoin(
 				osWorkspaces,
 				and(
+					eq(osWorkspaces.organizationId, osWorkspaceProjects.organizationId),
 					eq(osWorkspaces.id, osWorkspaceProjects.workspaceId),
 					eq(osWorkspaces.status, "active"),
 				),
