@@ -1,30 +1,32 @@
 ---
 title: "Keep factories moving"
-description: "How Tedix detects stalled projects, requests a safe resume and measures delivery promises."
-summary: "Project continuity policy, recovery evidence and coordinator morning briefs"
+description: "What Tedix does when a factory goes quiet, what the Stalled panel shows, when you will be asked to decide, and how to read promises kept or missed."
+summary: "Factory recovery, the Stalled panel and delivery promises for factory owners"
 read_when:
-  - Configuring a factory's idle threshold or delivery cadence
+  - Configuring a factory's idle threshold or delivery schedule
   - Explaining Stalled in Attention
 visibility: public
 ---
 
 # Keep factories moving
 
-An unattended factory is a system problem. Tedix first asks its owning tedi to
-resume useful work. A person is asked only for a specific decision, consent or
-fact the worker cannot supply.
+A factory is a scheduled setup that keeps a project's work going. When it goes
+quiet, that is a problem to fix, not a task to leave for you to notice.
+Tedix first asks the tedi that owns the factory to get back to work. You are
+asked only when the tedi needs a decision, permission or a fact that only you
+can supply.
 
-The existing commitment wake job checks active projects and objectives every
-two minutes. It reads registered lanes, Work heartbeats, linked skill and
-factory runs, and objective task activity. Paused, archived and finished
-projects are excluded. Objectives already represented by an active project are
-handled through that project, rather than receiving a second wake.
+Tedix checks every active project and objective about every two minutes. It
+looks at recent runner activity, Work updates, and factory and skill runs. Paused,
+archived and finished projects are skipped. If an objective already belongs to
+an active project, Tedix handles it through that project, so the same factory
+is never asked to resume twice.
 
 ## Set a continuity policy
 
-Factories use their canonical Work project for continuity. Link a Workspace's
-factory to that project so its runs count as activity. Use the existing project
-update operation to set `metadata.continuity`, preserving other metadata:
+Link a Workspace's factory to its Work project, so the factory's runs count as
+activity for that project. Then update the project's settings to add
+`metadata.continuity`. Keep the other settings as they are:
 
 ```json
 {
@@ -39,63 +41,108 @@ update operation to set `metadata.continuity`, preserving other metadata:
 }
 ```
 
-The idle threshold defaults to 24 hours; allowed values are 15 minutes through
-30 days. An unlinked objective can use the same policy under
-`gateConfig.continuity`. A project uses its own policy.
+- `idleHours` is how long a factory can go without activity before Tedix
+  treats it as stalled. The default is 24 hours. You can set anything from 15
+  minutes to 30 days.
+- `cadence` is your delivery promise. `everyHours` sets how often it runs and
+  `minResults` sets how many finished Work items it needs. `description` is the
+  wording people see.
 
-The project lead, or its linked objective's tedi, owns recovery. Optional
-`coordinatorTediId` names an active tedi in the same organization to take over
-when the owner is missing or inactive. Without either, Tedix records `no owner`
-in its learning ledger; it does not fabricate an owner or send a housekeeping
-request to a human.
+An objective that is not linked to a project can use the same settings under
+`gateConfig.continuity`. A project always uses its own settings.
 
-Cadence periods begin at project or objective creation and use elapsed hours
-in UTC. The latest complete period is kept when at least `minResults` canonical
-Work items reached `completed` during it. Model replies, successful skill runs
-and heartbeat traffic alone do not count as delivered results. A missed promise
-requests recovery even when activity is fresh. New activity during that same
-missed period does not cause another resume request.
+The project lead, or the tedi of the linked objective, is responsible for
+recovery. You can name a backup tedi in `coordinatorTediId`. It takes over when
+the owner is missing or inactive. If neither is set, Tedix notes "no owner" in
+its learning log. It does not invent an owner, and it does not send a
+housekeeping request to a person.
 
-## Recovery and Attention
+## How promises are counted
 
-The resume turn reads pending Work, chooses the next useful item, and starts
-it or dispatches a lane through the existing admission path. It must check
-leases and existing requests first. A wake grants no additional approval,
-budget or Work Attempt. With no open items, the tedi is instructed to propose
-three next goals and continue an already authorized one.
+Promise periods start when the project or objective is created and are measured
+in hours, in UTC. For each complete period, Tedix counts the Work items that
+reached `completed` during it. If the count is at least `minResults`, the
+promise is kept.
 
-Only an accepted recovery appears in **Stalled**. The copy says that a tedi
-resume was requested, with its timestamp and observed cause. Acceptance is not
-proof that execution started. If an open decision is addressed to the current
-viewer, the panel instead names that decision and links to its request.
-Another person's question is never shown as yours. Raw gaps and missed
-promises awaiting a recovery acceptance do not become human to-dos.
+Only finished Work counts. Replies from the model, successful skill runs and
+runner heartbeats do not count. A missed promise triggers recovery even if the
+factory has been busy. Activity during a period that has already been missed
+does not trigger another recovery for that same period.
 
-Retries reuse one incident key and the runtime's durable wake deduplication.
-If a scope remains idle, a fresh bounded recovery is requested after another
-whole idle threshold; acceptance cannot suppress recovery forever. Cadence
-misses receive at most one resume request per completed cadence period.
-The coordinator must reuse an existing open request for the same scope and
-blocker, creating one Needs-you ask only when the human is needed. The ask must
-state the blocker, exact decision, options and evidence link.
+## What recovery does
 
-Every incident records its observed one-line cause in the existing learning
-ledger. A cause recurring in three distinct incidents produces one proposed
-automation fix with those incidents as evidence. Proposals still require the
-normal review; they do not change policy automatically. The resume turn is
-instructed to record its verified cause and action receipt as follow-up evidence.
+When a factory goes quiet or misses a promise, the owning tedi:
 
-## Coordinator morning brief
+1. Reads the pending Work.
+2. Picks the next useful item.
+3. Starts it, or sends it to a runner through the normal approval path.
 
-Discover `get_project_continuity` through the CLI's tool catalog before using
-it. This read-only operation returns `stalls`, `promises` and a `next` cursor.
-Pass `next` as `after` until it is null. Each promise includes its name, period,
-kept/missed status, delivered/required counts and project link. It performs no
-wake or external action.
+A recovery does not approve anything new, add budget or start a run that was
+not already allowed. It must check existing claims and open requests first.
+If there is no open Work, the tedi proposes three next goals and continues one
+that you have already approved.
 
-An installed coordinator's morning brief should include a short **Promises
-kept/missed** line and name the affected factories with counts and links. Read
-the canonical report, then verify any claimed recovery through Work and run
-receipts. Do not infer completion from wake acceptance or from local log files.
-Updating an installed coordinator skill and proving its next scheduled brief
-are separate live operations; publishing source does not update that skill.
+Tedix records each stall once. If the factory is still quiet after another full
+idle period, Tedix sends one more recovery request. Acceptance of a request
+never stops later checks. A missed promise triggers at most one recovery per
+period.
+
+## The Stalled panel
+
+The **Stalled** label appears when a recovery has been accepted by the tedi. The
+panel shows when the recovery was requested and what caused it. Acceptance only
+means the tedi has taken the request. It is not proof that work has started.
+Check the Work item itself to see progress.
+
+If a decision is waiting for you, the panel names that decision and links to
+it. The panel never shows a question addressed to someone else as yours.
+Missed promises and gaps that are still waiting for recovery do not appear as
+tasks for you.
+
+The work map and dashboard use a related **Stalled** signal. Accepted Work
+counts as stalled after the number of hours shown on the map passes without an
+event.
+
+## When you will be asked to decide
+
+You will be asked only when the tedi cannot continue without you. The request
+states:
+
+- The blocker.
+- The exact decision you need to make.
+- The options.
+- A link to the evidence.
+
+The tedi reuses an open request for the same factory and blocker. You will not
+receive a new request for the same problem each time the factory is checked.
+
+Each stall records a one-line cause in the learning log. If the same cause
+appears in three separate stalls, Tedix proposes one automation fix and links
+the stalls as evidence. The fix still goes through normal review. Tedix does
+not change your policy on its own.
+
+## Read the morning brief
+
+A coordinator can check the state of all factories with the read-only tool
+`get_project_continuity`. Find it in the Tedix CLI tool catalog before you use
+it. It returns:
+
+- `stalls`: the factories that have stalled.
+- `promises`: each delivery promise.
+- `next`: the cursor for the next page.
+
+Pass `next` as `after` until `next` is null. Each promise includes its name, its
+period, whether it was kept or missed, how many results were delivered against
+how many were required, and a link to its project. The tool does not restart
+anything or take any action.
+
+A morning brief should include a short **Promises kept/missed** line that names
+each affected factory with its counts and link. For example:
+"Promises kept/missed: 3 kept, 1 missed. Daily delivery for Example Factory
+delivered 0 of 1 result, link."
+
+To confirm a recovery, check the Work items and their run receipts. Do not infer
+that work is done from a request being accepted or from local log files.
+
+Updating an installed coordinator skill and checking its next scheduled brief
+are separate steps. Publishing this page does not update an installed skill.
