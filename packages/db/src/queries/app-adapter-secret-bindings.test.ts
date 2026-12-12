@@ -16,7 +16,6 @@ import { schemaDdl } from "../test/schema-ddl";
 import {
 	getBindingById,
 	getBindingsBatch,
-	listBindingsForAdapter,
 	listBindingsForApp,
 	setBinding,
 } from "./app-adapter-secret-bindings";
@@ -104,7 +103,12 @@ describe("adapter secret binding upserts", () => {
 			"organization",
 		);
 		expect(repeated).toEqual(updated);
-		expect(await listBindingsForApp(db, "app-other")).toEqual([]);
+		expect(
+			await listBindingsForApp(db, {
+				organizationId: "org-a",
+				appId: "app-other",
+			}),
+		).toEqual([]);
 	});
 
 	it("saves concurrent same-path writes after both callers observe no binding", async () => {
@@ -202,8 +206,12 @@ describe("adapter secret binding upserts", () => {
 		);
 		statements.length = 0;
 		for (const metadata of [
-			await listBindingsForAdapter(db, "adapter-a"),
-			await listBindingsForApp(db, "app-a"),
+			await listBindingsForApp(db, {
+				organizationId: "org-a",
+				appId: "app-a",
+				adapterId: "adapter-a",
+			}),
+			await listBindingsForApp(db, { organizationId: "org-a", appId: "app-a" }),
 		]) {
 			expect(metadata).toHaveLength(2);
 			expect(metadata).toEqual(

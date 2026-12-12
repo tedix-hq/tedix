@@ -21,7 +21,7 @@ import {
 	updateAdapterPriority,
 	upsertAdapter,
 } from "@tedix/db/queries/adapters";
-import { listBindingsForAdapter } from "@tedix/db/queries/app-adapter-secret-bindings";
+import { listBindingsForApp } from "@tedix/db/queries/app-adapter-secret-bindings";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import type { AdapterConfig } from "@tedix/db/schema/adapters";
 import { validateAdapterConfig } from "../../services/mcp-config-validation";
@@ -428,7 +428,11 @@ export const enableAppAdapter = manageAppAdaptersOs.enable
 		}
 
 		// Validate required bindings before enabling
-		const bindings = await listBindingsForAdapter(db, adapterId);
+		const bindings = await listBindingsForApp(db, {
+			organizationId: orgId,
+			appId,
+			adapterId,
+		});
 		const bindingsMap: Record<string, string | undefined> = {};
 		for (const binding of bindings) {
 			bindingsMap[binding.configPath] = "bound"; // Placeholder - binding exists

@@ -25,16 +25,10 @@ import { prefixedColumns } from "../utils/select";
 // READ OPERATIONS
 // =============================================================================
 
-/**
- * List all bindings for an adapter
- * Returns safe metadata without decrypted values
- *
- * @param db - Database client
- * @param adapterId - Adapter ID to get bindings for
- */
-export async function listBindingsForAdapter(
+/** Resolve secret labels inside the authorized app and its organization. */
+export async function listBindingsForApp(
 	db: DbClient,
-	adapterId: string,
+	params: { appId: string; organizationId: string; adapterId?: string },
 ): Promise<SafeBindingMetadata[]> {
 	const appAdapterSecretBindings = coreTable(
 		db,
@@ -75,6 +69,7 @@ export async function listBindingsForAdapter(
 			and(
 				eq(appAdapterSecretBindings.secretScope, "app"),
 				eq(appAdapterSecretBindings.secretId, appSecrets.id),
+				eq(appSecrets.appId, appAdapterSecretBindings.appId),
 			),
 		)
 		.leftJoin(
@@ -82,79 +77,17 @@ export async function listBindingsForAdapter(
 			and(
 				eq(appAdapterSecretBindings.secretScope, "organization"),
 				eq(appAdapterSecretBindings.secretId, organizationSecrets.id),
+				eq(organizationSecrets.organizationId, params.organizationId),
 			),
 		)
-		.where(eq(appAdapterSecretBindings.adapterId, adapterId));
-
-	return results.map((row) => ({
-		id: row.id,
-		adapterId: row.adapterId,
-		appId: row.appId,
-		configPath: row.configPath,
-		secretId: row.secretId,
-		secretScope: row.secretScope,
-		secretName: row.appSecretName || row.orgSecretName || null,
-		secretHint: row.appSecretHint || row.orgSecretHint || null,
-		createdAt: row.createdAt,
-		updatedAt: row.updatedAt,
-	}));
-}
-
-/**
- * List all bindings for an app (across all adapters)
- * Useful for app-level secret audit
- *
- * @param db - Database client
- * @param appId - App ID to get bindings for
- */
-export async function listBindingsForApp(
-	db: DbClient,
-	appId: string,
-): Promise<SafeBindingMetadata[]> {
-	const appAdapterSecretBindings = coreTable(
-		db,
-		schemaAppAdapterSecretBindings,
-	);
-	const appSecrets = coreTable(db, schemaAppSecrets);
-	const organizationSecrets = coreTable(db, schemaOrganizationSecrets);
-	// Prefixed, not bare: `app_secrets` and `organization_secrets` both expose
-	// `name` and `hint`, so the select list emitted each of those names twice, D1
-	// collapsed the pairs, and an app-scoped binding decoded the org join's NULLs
-	// — every app-scoped secret in this audit came back with no name and no hint.
-	const appSecretColumns = prefixedColumns(appSecrets, "appSecret");
-	const orgSecretColumns = prefixedColumns(organizationSecrets, "orgSecret");
-
-	const results = await db
-		.select({
-			id: appAdapterSecretBindings.id,
-			adapterId: appAdapterSecretBindings.adapterId,
-			appId: appAdapterSecretBindings.appId,
-			configPath: appAdapterSecretBindings.configPath,
-			secretId: appAdapterSecretBindings.secretId,
-			secretScope: appAdapterSecretBindings.secretScope,
-			createdAt: appAdapterSecretBindings.createdAt,
-			updatedAt: appAdapterSecretBindings.updatedAt,
-			appSecretName: appSecretColumns.name,
-			appSecretHint: appSecretColumns.hint,
-			orgSecretName: orgSecretColumns.name,
-			orgSecretHint: orgSecretColumns.hint,
-		})
-		.from(appAdapterSecretBindings)
-		.leftJoin(
-			appSecrets,
+		.where(
 			and(
-				eq(appAdapterSecretBindings.secretScope, "app"),
-				eq(appAdapterSecretBindings.secretId, appSecrets.id),
+				eq(appAdapterSecretBindings.appId, params.appId),
+				params.adapterId !== undefined
+					? eq(appAdapterSecretBindings.adapterId, params.adapterId)
+					: undefined,
 			),
-		)
-		.leftJoin(
-			organizationSecrets,
-			and(
-				eq(appAdapterSecretBindings.secretScope, "organization"),
-				eq(appAdapterSecretBindings.secretId, organizationSecrets.id),
-			),
-		)
-		.where(eq(appAdapterSecretBindings.appId, appId));
+		);
 
 	return results.map((row) => ({
 		id: row.id,

@@ -26,7 +26,6 @@ import {
 	deleteBindingByPath,
 	getBindingById,
 	listAdaptersUsingSecret,
-	listBindingsForAdapter,
 	listBindingsForApp,
 	setBinding,
 } from "@tedix/db/queries/app-adapter-secret-bindings";
@@ -36,6 +35,7 @@ import { getOrgSecretById } from "@tedix/db/queries/organization-secrets";
 import type { SecretScope } from "@tedix/db/schema/app-adapter-secret-bindings";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { type OrgContext, withOrg } from "../org-scope";
 import { withAuth } from "../orpc-forwarded-identity";
 
 /**
@@ -49,10 +49,12 @@ const adapterBindingsOs = implement(
  * Create authenticated implementer - ALL procedures inherit auth
  */
 const authedAdapterBindingsOs = adapterBindingsOs.use(withAuth);
-const readAdapterBindingsOs = authedAdapterBindingsOs.use(AUTHZ.appsRead);
-const manageAdapterBindingsOs = authedAdapterBindingsOs.use(AUTHZ.appsWrite);
-
-// Alias for logging middleware
+const readAdapterBindingsOs = authedAdapterBindingsOs
+	.use(AUTHZ.appsRead)
+	.use(withOrg);
+const manageAdapterBindingsOs = authedAdapterBindingsOs
+	.use(AUTHZ.appsWrite)
+	.use(withOrg);
 
 // =============================================================================
 // PROCEDURE IMPLEMENTATIONS
@@ -66,25 +68,8 @@ export const listByAdapterProcedure =
 		const { db } = context;
 		const { adapterId } = input;
 
-		// Verify adapter access
-		await requireAdapterAccess(context, adapterId);
-
-		const bindings = await listBindingsForAdapter(db, adapterId);
-
-		return {
-			bindings: bindings.map((b) => ({
-				id: b.id,
-				adapterId: b.adapterId,
-				appId: b.appId,
-				configPath: b.configPath,
-				secretId: b.secretId,
-				secretScope: b.secretScope,
-				secretName: b.secretName,
-				secretHint: b.secretHint,
-				createdAt: b.createdAt,
-				updatedAt: b.updatedAt,
-			})),
-		};
+		const { scope } = await requireAdapterAccess(context, adapterId);
+		return { bindings: await listBindingsForApp(db, scope) };
 	});
 
 /**
@@ -95,25 +80,8 @@ export const listByAppProcedure = readAdapterBindingsOs.listByApp.handler(
 		const { db } = context;
 		const { appId } = input;
 
-		// Verify app access
-		await requireAppAccess(context, appId);
-
-		const bindings = await listBindingsForApp(db, appId);
-
-		return {
-			bindings: bindings.map((b) => ({
-				id: b.id,
-				adapterId: b.adapterId,
-				appId: b.appId,
-				configPath: b.configPath,
-				secretId: b.secretId,
-				secretScope: b.secretScope,
-				secretName: b.secretName,
-				secretHint: b.secretHint,
-				createdAt: b.createdAt,
-				updatedAt: b.updatedAt,
-			})),
-		};
+		const scope = await requireAppAccess(context, appId);
+		return { bindings: await listBindingsForApp(db, scope) };
 	},
 );
 
@@ -130,29 +98,9 @@ export const getBindingProcedure = readAdapterBindingsOs.get.handler(
 			return null;
 		}
 
-		// Verify access via the adapter
-		await requireAdapterAccess(context, binding.adapterId);
-
-		// Get secret metadata via adapter query (already joined)
-		const bindings = await listBindingsForAdapter(db, binding.adapterId);
-		const fullBinding = bindings.find((b) => b.id === bindingId);
-
-		if (!fullBinding) {
-			return null;
-		}
-
-		return {
-			id: fullBinding.id,
-			adapterId: fullBinding.adapterId,
-			appId: fullBinding.appId,
-			configPath: fullBinding.configPath,
-			secretId: fullBinding.secretId,
-			secretScope: fullBinding.secretScope,
-			secretName: fullBinding.secretName,
-			secretHint: fullBinding.secretHint,
-			createdAt: fullBinding.createdAt,
-			updatedAt: fullBinding.updatedAt,
-		};
+		const { scope } = await requireAdapterAccess(context, binding.adapterId);
+		const bindings = await listBindingsForApp(db, scope);
+		return bindings.find((b) => b.id === bindingId) ?? null;
 	},
 );
 
@@ -167,13 +115,8 @@ export const setBindingProcedure = manageAdapterBindingsOs.set.handler(
 
 		requireAdminOrOwner(context);
 
-		// Verify adapter and app access
-		await requireAdapterAccess(context, adapterId);
-		await requireAppAccess(context, appId);
-
-		// Verify adapter belongs to the app
-		const adapter = await getAdapterById(db, adapterId);
-		if (!adapter || adapter.appId !== appId) {
+		const { adapter, scope } = await requireAdapterAccess(context, adapterId);
+		if (adapter.appId !== appId) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				"Adapter does not belong to this app",
@@ -215,7 +158,6 @@ export const setBindingProcedure = manageAdapterBindingsOs.set.handler(
 			}
 		} else {
 			// Organization scope - verify org secret exists and belongs to user's org
-			const app = await getAppById(db, appId);
 			const secret = await getOrgSecretById(db, secretId);
 			if (!secret) {
 				throw createError(
@@ -223,7 +165,7 @@ export const setBindingProcedure = manageAdapterBindingsOs.set.handler(
 					"Organization secret not found",
 				);
 			}
-			if (secret.organizationId !== app?.organizationId) {
+			if (secret.organizationId !== scope.organizationId) {
 				throw createError(
 					ErrorCodes.FORBIDDEN,
 					"Secret does not belong to your organization",
@@ -242,7 +184,7 @@ export const setBindingProcedure = manageAdapterBindingsOs.set.handler(
 		);
 
 		// Get full metadata for response
-		const bindings = await listBindingsForAdapter(db, adapterId);
+		const bindings = await listBindingsForApp(db, scope);
 		const fullBinding = bindings.find((b) => b.id === binding.id);
 
 		if (!fullBinding) {
@@ -252,18 +194,7 @@ export const setBindingProcedure = manageAdapterBindingsOs.set.handler(
 			);
 		}
 
-		return {
-			id: fullBinding.id,
-			adapterId: fullBinding.adapterId,
-			appId: fullBinding.appId,
-			configPath: fullBinding.configPath,
-			secretId: fullBinding.secretId,
-			secretScope: fullBinding.secretScope,
-			secretName: fullBinding.secretName,
-			secretHint: fullBinding.secretHint,
-			createdAt: fullBinding.createdAt,
-			updatedAt: fullBinding.updatedAt,
-		};
+		return fullBinding;
 	},
 );
 
@@ -313,16 +244,10 @@ export const validateBindingsProcedure = readAdapterBindingsOs.validate.handler(
 		const { db } = context;
 		const { adapterId } = input;
 
-		await requireAdapterAccess(context, adapterId);
-
-		// Get adapter to determine type
-		const adapter = await getAdapterById(db, adapterId);
-		if (!adapter) {
-			throw createError(ErrorCodes.NOT_FOUND, "Adapter not found");
-		}
+		const { adapter, scope } = await requireAdapterAccess(context, adapterId);
 
 		// Get current bindings
-		const bindings = await listBindingsForAdapter(db, adapterId);
+		const bindings = await listBindingsForApp(db, scope);
 
 		// Build bindings map for validation (configPath → value placeholder)
 		// We only check if bindings exist, not if values are set
@@ -355,13 +280,6 @@ export const listAdaptersUsingSecretProcedure =
 		async ({ input, context }) => {
 			const { db, organizationId } = context;
 			const { secretId, secretScope } = input;
-
-			if (!organizationId) {
-				throw createError(
-					ErrorCodes.UNAUTHORIZED,
-					"Organization context required",
-				);
-			}
 
 			// Verify secret exists and belongs to caller's organization
 			if (secretScope === "app") {
@@ -421,15 +339,8 @@ export const adapterBindingsContractRouter = authedAdapterBindingsOs.router({
 // HELPERS
 // =============================================================================
 
-async function requireAppAccess(
-	context: BaseContext,
-	appId: string,
-): Promise<void> {
+async function requireAppAccess(context: OrgContext, appId: string) {
 	const { db, organizationId } = context;
-
-	if (!organizationId) {
-		throw createError(ErrorCodes.UNAUTHORIZED, "Organization context required");
-	}
 
 	const app = await getAppById(db, appId);
 	if (!app) {
@@ -442,35 +353,16 @@ async function requireAppAccess(
 			"App does not belong to your organization",
 		);
 	}
+	return { organizationId, appId };
 }
 
-async function requireAdapterAccess(
-	context: BaseContext,
-	adapterId: string,
-): Promise<void> {
-	const { db, organizationId } = context;
-
-	if (!organizationId) {
-		throw createError(ErrorCodes.UNAUTHORIZED, "Organization context required");
-	}
-
-	const adapter = await getAdapterById(db, adapterId);
+async function requireAdapterAccess(context: OrgContext, adapterId: string) {
+	const adapter = await getAdapterById(context.db, adapterId);
 	if (!adapter) {
 		throw createError(ErrorCodes.NOT_FOUND, "Adapter not found");
 	}
-
-	// Verify adapter's app belongs to user's organization
-	const app = await getAppById(db, adapter.appId);
-	if (!app) {
-		throw createError(ErrorCodes.NOT_FOUND, "App not found");
-	}
-
-	if (app.organizationId !== organizationId) {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Adapter does not belong to your organization",
-		);
-	}
+	const app = await requireAppAccess(context, adapter.appId);
+	return { adapter, scope: { ...app, adapterId } };
 }
 
 function requireAdminOrOwner(context: BaseContext): void {
