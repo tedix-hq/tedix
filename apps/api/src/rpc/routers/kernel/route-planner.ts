@@ -49,7 +49,11 @@ import {
 	SYSTEM_PROMPT,
 } from "./route-prompt";
 import type { KernelRouteDecision } from "./route-schema";
-import { EmptyRouteStreamError, streamHomeAnswer } from "./route-streams";
+import {
+	EmptyRouteStreamError,
+	streamHomeAnswer,
+	streamRoutePlan,
+} from "./route-streams";
 import {
 	azureTraceInput,
 	type KernelRouteTraceInput,
@@ -600,6 +604,7 @@ async function planKernelRouteUnguarded(
 
 	if (onAnswerDelta) {
 		const hedged = hedgedRouteStream({
+			streamRoutePlan,
 			images: args.images,
 			content,
 			context,

@@ -4,7 +4,7 @@ import type { SelectedKernelModel } from "./llm";
 import { type IdleAbort, withIdleAbort } from "./llm-guard";
 import type { RouteChoice } from "./route-decision";
 import type { KernelRouteHedge, PlanKernelRouteResult } from "./route-planner";
-import { streamRoutePlan } from "./route-streams";
+import type { streamRoutePlan } from "./route-streams";
 
 const STREAM_SETTLE_BOUND_MS = 2_000;
 
@@ -68,6 +68,7 @@ interface HedgeLaneState {
  * other aborted call.
  */
 export function hedgedRouteStream(input: {
+	streamRoutePlan: typeof streamRoutePlan;
 	routeChoice?: RouteChoice;
 	images?: (string | HomeAttachmentPart)[];
 	content: string;
@@ -86,7 +87,7 @@ export function hedgedRouteStream(input: {
 	/** Whether the decisive lane's idle guard tripped (the stall class). */
 	idleTimedOut: () => boolean;
 } {
-	const { model, hedgeAfterMs } = input;
+	const { model, hedgeAfterMs, streamRoutePlan } = input;
 	let winner: HedgeLane | null = null;
 	const lanes: Partial<Record<HedgeLane, HedgeLaneState>> = {};
 	const claim = (lane: HedgeLane): boolean => {
