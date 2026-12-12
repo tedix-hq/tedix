@@ -497,6 +497,12 @@ export function WorkInteractionsPage({
 	const workItemPicker = useWorkItemOptions();
 	const epicOptions = useEpicOptions();
 	const projectOptions = useProjectOptions();
+	const contextPicker =
+		contextType === "work_item"
+			? workItemPicker
+			: contextType === "case"
+				? epicOptions
+				: projectOptions;
 	const targetOptions = usePrincipalOptions(targetType);
 	const currentRows = visibleRows.filter(
 		(row) => row.effectiveState !== "expired",
@@ -513,10 +519,10 @@ export function WorkInteractionsPage({
 					<Text as="p" role="label" tone="secondary" className="break-words">
 						{interactionContextLabel(request, {
 							workItemTitle: workItem?.title,
-							epicTitle: epicOptions.find(
+							epicTitle: epicOptions.options.find(
 								(option) => option.value === request.caseId,
 							)?.label,
-							projectName: projectOptions.find(
+							projectName: projectOptions.options.find(
 								(option) => option.value === request.projectId,
 							)?.label,
 						})}{" "}
@@ -758,13 +764,9 @@ export function WorkInteractionsPage({
 										key={contextType}
 										field={field}
 										label={`Choose ${contextType === "work_item" ? "a Work Item" : contextType === "case" ? "a work group" : "a project"}`}
-										options={
-											contextType === "work_item"
-												? workItemPicker.options
-												: contextType === "case"
-													? epicOptions
-													: projectOptions
-										}
+										options={contextPicker.options}
+										status={contextPicker.status}
+										onRetry={contextPicker.retry}
 										onSearch={
 											contextType === "work_item"
 												? workItemPicker.onSearch

@@ -1,5 +1,5 @@
 import type { AnyFieldApi } from "@tanstack/react-form";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
@@ -9,16 +9,32 @@ import {
 } from "@/lib/os-query-options";
 import {
 	OperationPicker,
+	type PickerStatus,
 	useWorkPrincipalNames,
 } from "./work-operations-shared";
 
 type Option = { value: string; label: string };
+
+/** Choices from a read, plus whether that read is loading or failed. */
+export type PickerSource = {
+	options: Option[];
+	status: PickerStatus;
+	retry: () => void;
+};
+
+function pickerStatus(query: UseQueryResult<unknown>): PickerStatus {
+	if (query.data !== undefined) return "ready";
+	if (query.isError) return "error";
+	return "loading";
+}
 
 /** A TanStack form field that stores the chosen id but shows only names. */
 export function FormPicker({
 	field,
 	label,
 	options,
+	status,
+	onRetry,
 	onSearch,
 	selectedLabel,
 	disabled,
@@ -26,6 +42,8 @@ export function FormPicker({
 	field: AnyFieldApi;
 	label: string;
 	options: Option[];
+	status?: PickerStatus;
+	onRetry?: () => void;
 	onSearch?: (text: string) => void;
 	selectedLabel?: string;
 	disabled?: boolean;
@@ -41,6 +59,8 @@ export function FormPicker({
 			<OperationPicker
 				label={label}
 				options={options}
+				status={status}
+				onRetry={onRetry}
 				value={(field.state.value as string) ?? ""}
 				onSelect={(id) => field.handleChange(id)}
 				onSearch={onSearch}
@@ -67,28 +87,43 @@ export function useWorkItemOptions() {
 	const versions = new Map(
 		(items.data?.data ?? []).map((item) => [item.id, item.version] as const),
 	);
-	return { options, onSearch: setSearch, versions };
+	return {
+		options,
+		status: pickerStatus(items),
+		retry: () => void items.refetch(),
+		onSearch: setSearch,
+		versions,
+	};
 }
 
 /** Projects by name. */
-export function useProjectOptions(): Option[] {
+export function useProjectOptions(): PickerSource {
 	const portfolio = useQuery(projectPortfolioQueryOptions());
-	return useMemo(
+	const options = useMemo(
 		() =>
 			(portfolio.data?.data ?? [])
 				.map((row) => ({ value: row.project.id, label: row.project.name }))
 				.sort((a, b) => a.label.localeCompare(b.label)),
 		[portfolio.data],
 	);
+	return {
+		options,
+		status: pickerStatus(portfolio),
+		retry: () => void portfolio.refetch(),
+	};
 }
 
 /** Epics by title. */
-export function useEpicOptions(): Option[] {
+export function useEpicOptions(): PickerSource {
 	const cases = useQuery(workCaseListQueryOptions());
-	return (cases.data?.data ?? []).map((row) => ({
-		value: row.id,
-		label: row.title,
-	}));
+	return {
+		options: (cases.data?.data ?? []).map((row) => ({
+			value: row.id,
+			label: row.title,
+		})),
+		status: pickerStatus(cases),
+		retry: () => void cases.refetch(),
+	};
 }
 
 /** People, tedis or agents by name, for the given principal kind. */

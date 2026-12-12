@@ -186,75 +186,83 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 					<WorkListSkeleton rows={2} label={copy.title} />
 				) : (
 					<>
-<RelatedGroup
-	label={copy.blockers}
-	rows={blockerRows}
-	onRemove={(row) => removeRelation.mutate(row.id)}
-	removeLabel={copy.removeLink}
-	disabled={busy}
-/>
-<RelatedGroup label={copy.parent} rows={parentRow} />
-<RelatedGroup label={copy.subTasks} rows={childRows} />
-<div className="flex flex-wrap items-end gap-2">
-	<OperationPicker
-		label={copy.parentPicker}
-		options={targets}
-		value={parentTarget}
-		onSelect={setParentTarget}
-		onSearch={picker.onSearch}
-	/>
-	<Button
-		size="sm"
-		disabled={busy || !parentTarget}
-		onClick={() => setParent.mutate(parentTarget)}
-	>
-		{copy.setParent}
-	</Button>
-	{parentId && (
-		<Button
-			size="sm"
-			variant="ghost"
-			disabled={busy}
-			onClick={() => setParent.mutate(null)}
-		>
-			{copy.clearParent}
-		</Button>
-	)}
-</div>
-<div className="flex flex-wrap items-end gap-2">
-	<select
-		aria-label={copy.linkKind}
-		value={linkKind}
-		onChange={(event) => setLinkKind(event.target.value as LinkKind)}
-	>
-		<option value="waiting">{copy.blockers}</option>
-		<option value="related">{copy.related}</option>
-	</select>
-	<OperationPicker
-		label={copy.linkPicker}
-		options={targets}
-		value={linkTarget}
-		onSelect={setLinkTarget}
-		onSearch={picker.onSearch}
-	/>
-	{linkKind === "waiting" && (
-		<Checkbox
-			label={copy.requiresVerification}
-			checked={requiresVerification}
-			onCheckedChange={setRequiresVerification}
-		/>
-	)}
-	<Button
-		size="sm"
-		disabled={busy || !linkTarget}
-		onClick={() => addRelation.mutate()}
-	>
-		{copy.addLink}
-	</Button>
-</div>
-<MutationError
-	error={setParent.error ?? addRelation.error ?? removeRelation.error}
-/>
+						<RelatedGroup
+							label={copy.blockers}
+							rows={blockerRows}
+							onRemove={(row) => removeRelation.mutate(row.id)}
+							removeLabel={copy.removeLink}
+							disabled={busy}
+						/>
+						<RelatedGroup label={copy.parent} rows={parentRow} />
+						<RelatedGroup label={copy.subTasks} rows={childRows} />
+						<div className="flex flex-wrap items-end gap-2">
+							<OperationPicker
+								label={copy.parentPicker}
+								options={targets}
+								value={parentTarget}
+								onSelect={setParentTarget}
+								status={picker.status}
+								onRetry={picker.retry}
+								onSearch={picker.onSearch}
+							/>
+							<Button
+								size="sm"
+								disabled={busy || !parentTarget}
+								onClick={() => setParent.mutate(parentTarget)}
+							>
+								{copy.setParent}
+							</Button>
+							{parentId && (
+								<Button
+									size="sm"
+									variant="ghost"
+									disabled={busy}
+									onClick={() => setParent.mutate(null)}
+								>
+									{copy.clearParent}
+								</Button>
+							)}
+						</div>
+						<div className="flex flex-wrap items-end gap-2">
+							<select
+								aria-label={copy.linkKind}
+								value={linkKind}
+								onChange={(event) =>
+									setLinkKind(event.target.value as LinkKind)
+								}
+							>
+								<option value="waiting">{copy.blockers}</option>
+								<option value="related">{copy.related}</option>
+							</select>
+							<OperationPicker
+								label={copy.linkPicker}
+								options={targets}
+								value={linkTarget}
+								onSelect={setLinkTarget}
+								status={picker.status}
+								onRetry={picker.retry}
+								onSearch={picker.onSearch}
+							/>
+							{linkKind === "waiting" && (
+								<Checkbox
+									label={copy.requiresVerification}
+									checked={requiresVerification}
+									onCheckedChange={setRequiresVerification}
+								/>
+							)}
+							<Button
+								size="sm"
+								disabled={busy || !linkTarget}
+								onClick={() => addRelation.mutate()}
+							>
+								{copy.addLink}
+							</Button>
+						</div>
+						<MutationError
+							error={
+								setParent.error ?? addRelation.error ?? removeRelation.error
+							}
+						/>
 					</>
 				)}
 			</CardContent>

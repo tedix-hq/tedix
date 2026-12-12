@@ -1259,6 +1259,8 @@ function WorkStartHistory() {
 								field={field}
 								label="Choose a Work Item"
 								options={workItemPicker.options}
+								status={workItemPicker.status}
+								onRetry={workItemPicker.retry}
 								onSearch={workItemPicker.onSearch}
 							/>
 						)}

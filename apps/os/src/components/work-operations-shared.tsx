@@ -103,9 +103,13 @@ export function OperationActor({
 	);
 }
 
+export type PickerStatus = "ready" | "loading" | "error";
+
 export function OperationPicker({
 	label,
 	options,
+	status = "ready",
+	onRetry,
 	value,
 	onSelect,
 	onSearch,
@@ -113,6 +117,9 @@ export function OperationPicker({
 }: {
 	label: string;
 	options: { value: string; label: string }[];
+	/** Say so when the list is still loading or its read failed. */
+	status?: PickerStatus;
+	onRetry?: () => void;
 	value: string;
 	onSelect: (id: string) => void;
 	/** Server-side search: the caller refetches `options` for the typed text. */
@@ -154,7 +161,22 @@ export function OperationPicker({
 					aria-label={label.replace(/^Choose /, "Find ")}
 					placeholder="Search by name…"
 				/>
-				<Combobox.Empty>No matches</Combobox.Empty>
+				{status === "loading" ? (
+					<Text as="p" role="caption" tone="secondary" className="px-3 py-2">
+						Loading…
+					</Text>
+				) : status === "error" ? (
+					<Button
+						variant="ghost"
+						size="sm"
+						className="w-full justify-start"
+						onClick={onRetry}
+					>
+						Could not load — retry
+					</Button>
+				) : (
+					<Combobox.Empty>No matches</Combobox.Empty>
+				)}
 				<Combobox.List>
 					{(option: { value: string; label: string }) => (
 						<Combobox.Item

@@ -212,11 +212,17 @@ export function UsageBudgets() {
 	const workItemPicker = useWorkItemOptions();
 	const epicOptions = useEpicOptions();
 	const projectOptions = useProjectOptions();
+	const scopePicker =
+		scopeType === "project"
+			? projectOptions
+			: scopeType === "case"
+				? epicOptions
+				: workItemPicker;
 	const scopeName = (type: string, id: string) =>
 		(type === "project"
-			? projectOptions
+			? projectOptions.options
 			: type === "case"
-				? epicOptions
+				? epicOptions.options
 				: []
 		).find((option) => option.value === id)?.label;
 	return (
@@ -306,13 +312,9 @@ export function UsageBudgets() {
 											key={scopeType}
 											field={field}
 											label="Choose one"
-											options={
-												scopeType === "project"
-													? projectOptions
-													: scopeType === "case"
-														? epicOptions
-														: workItemPicker.options
-											}
+											options={scopePicker.options}
+											status={scopePicker.status}
+											onRetry={scopePicker.retry}
 											onSearch={
 												scopeType === "work_item"
 													? workItemPicker.onSearch
