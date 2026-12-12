@@ -26,6 +26,11 @@ import {
 import { agentBillingLedgerPath } from "../src/auth/agent-browser-pages";
 import { plainWorkText } from "../src/lib/work-detail";
 import { McpProxyError } from "../src/widgets/proxy";
+import {
+	readBrowserSession,
+	withTestEmailSession,
+	type TestInbox,
+} from "../dev/test-email-sign-in";
 
 async function fetchWithAgent(route: Route, authorization: string) {
 	// Playwright's request client adds the credential outside the page. Never
@@ -396,6 +401,125 @@ async function checkWorkView(
 		),
 		readOnly: true,
 		writeRefused: true,
+	};
+}
+
+/**
+ * The test account's mail arrives in a tedi mailbox. Read it with the agent's
+ * own session; the address is matched in the gateway and never printed.
+ */
+function tediMailboxInbox(
+	gateway: AgentBrowserGateway,
+	authorization: string,
+	email: string,
+): TestInbox {
+	const message = z.object({
+		id: z.string(),
+		textBody: z.string().nullish(),
+		to: z.array(z.object({ email: z.string() })).nullish(),
+	});
+	const entries = z.array(z.object({ tediId: z.uuid(), message }));
+	const read = async (tediIds: string[] | null) =>
+		entries.parse(
+			(
+				await readGateway(
+					gateway,
+					authorization,
+					`async () => {
+						const email = ${JSON.stringify(email)};
+						let ids = ${JSON.stringify(tediIds)};
+						if (!ids) {
+							const listed = await tedis.list_tedis({});
+							ids = (listed.tedis ?? listed.data ?? listed).map((tedi) => tedi.id);
+						}
+						const inboxes = await Promise.all(ids.map((tediId) =>
+							tedis.list_tedi_email_inbox({ tediId, limit: 10, status: "all" })
+								.then((inbox) => inbox.threads.map((thread) => ({ tediId, message: thread.latestMessage })))
+								.catch(() => [])));
+						return inboxes.flat().filter(({ message }) =>
+							message?.to?.length === 1 && message.to[0].email.toLowerCase() === email);
+					}`,
+				)
+			).value,
+		);
+	const mail = new Map<string, z.infer<typeof message>>();
+	let tediIds: string[] | null = null;
+	return {
+		email,
+		async list() {
+			const found = await read(tediIds);
+			// After the first read, poll only the mailboxes that receive this mail.
+			if (!tediIds && found.length)
+				tediIds = [...new Set(found.map(({ tediId }) => tediId))];
+			for (const entry of found) mail.set(entry.message.id, entry.message);
+			return found.map(({ message }) => message.id);
+		},
+		async read(id) {
+			const found = mail.get(id);
+			if (!found) throw new Error("Sign-in email is no longer listed.");
+			return { Text: found.textBody ?? "", HTML: "" };
+		},
+	};
+}
+
+/** Opens Work and one Work Item as the signed-in test account. */
+async function checkSignedInWork(
+	page: Page,
+	osUrl: string,
+	workItemId: string,
+	screenshotDir: string,
+) {
+	const timeout = 50_000;
+	const listUrl = new URL("/work?tab=planned", osUrl);
+	const itemUrl = new URL(`/work/items/${workItemId}`, osUrl);
+	const detailUrl = new URL("/api/rpc/workItems/getById", osUrl).href;
+	await mkdir(screenshotDir, { recursive: true });
+	await page.setViewportSize({ width: 1440, height: 900 });
+
+	await page.goto(listUrl.href, { timeout });
+	await page
+		.getByRole("heading", { name: "Work", exact: true })
+		.waitFor({ timeout });
+	await page
+		.locator("table")
+		.or(page.getByText("No Work Items yet", { exact: true }))
+		.first()
+		.waitFor({ timeout });
+	const workScreenshot = join(screenshotDir, "work.png");
+	await page.screenshot({ path: workScreenshot });
+
+	const detail = page.waitForResponse(
+		(response) =>
+			response.url() === detailUrl && response.request().method() === "POST",
+		{ timeout },
+	);
+	await page.goto(itemUrl.href, { timeout });
+	const response = await detail;
+	if (!response.ok())
+		throw new Error(`Work Item read refused (HTTP ${response.status()}).`);
+	const title = z
+		.object({
+			json: z.object({
+				workItem: z.object({ id: z.literal(workItemId), title: z.string() }),
+			}),
+		})
+		.parse(await response.json()).json.workItem.title;
+	await page
+		.getByRole("heading", { name: plainWorkText(title), exact: true })
+		.first()
+		.waitFor({ timeout });
+	const itemScreenshot = join(screenshotDir, "work-item.png");
+	await page.screenshot({ path: itemScreenshot });
+
+	const session = await readBrowserSession(page, itemUrl.origin);
+	if (!session.authenticated || page.url() !== itemUrl.href)
+		throw new Error("The Work page was not open in the signed-in session.");
+	return {
+		workUrl: listUrl.href,
+		workItemUrl: itemUrl.href,
+		signedInSubject: session.subject,
+		tenantId: session.tenantId,
+		screenshots: [workScreenshot, itemScreenshot],
 	};
 }
 
@@ -1183,12 +1307,12 @@ async function readGateway(
 				return raw.structuredContent;
 			} catch (error) {
 				// A spent session budget answers 429; wait it out like the CLI does.
-				if (
-					!(error instanceof McpProxyError && error.status === 429) ||
-					tries >= 4
-				)
-					throw error;
-				await new Promise((done) => setTimeout(done, 30_000));
+				// The gateway answers 503 briefly while its tool index refreshes.
+				const status = error instanceof McpProxyError ? error.status : 0;
+				if (![429, 503].includes(status) || tries >= 4) throw error;
+				await new Promise((done) =>
+					setTimeout(done, status === 429 ? 30_000 : 5_000),
+				);
 			}
 		}
 	};
@@ -1792,6 +1916,9 @@ async function checkConnectedAgents(
 }
 
 async function checkOsView() {
+	// --sign-in comes first and keeps the other arguments where they were.
+	const signIn = process.argv[2] === "--sign-in";
+	if (signIn) process.argv.splice(2, 1);
 	const pagesCheck = process.argv[2] === "--computers";
 	const verifyPayments = process.argv[2] === "--payments-budget";
 	const billing = process.argv[2] === "--billing";
@@ -1896,6 +2023,42 @@ async function checkOsView() {
 		throw new Error(
 			"The runner session must belong to the specified Payments test organization.",
 		);
+	if (signIn) {
+		if (!work || chat)
+			throw new Error(
+				"Usage: check-workspace-view.ts --sign-in --work <work-item-id> [screenshot-dir]",
+			);
+		const email = process.env.TEDIX_TEST_SIGNIN_EMAIL?.trim().toLowerCase();
+		if (!email)
+			throw new Error(
+				"Set TEDIX_TEST_SIGNIN_EMAIL to the designated test account's address.",
+			);
+		const gateway: AgentBrowserGateway = {
+			service: { fetch: (request) => fetch(request) },
+			tenantSlug: slug!,
+			organizationId: z.string().parse(claims.organizationId),
+		};
+		// Sign-in lives on the shared OS host, e.g. os.tedix.dev for tedix.os.tedix.dev.
+		const login = new URL(
+			"/login",
+			`https://${new URL(osUrl).host.replace(/^[^.]+\./, "")}`,
+		);
+		const proof = await withTestEmailSession(
+			tediMailboxInbox(gateway, authorization, email),
+			login,
+			(page) =>
+				checkSignedInWork(
+					page,
+					osUrl,
+					id,
+					process.argv[4] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`),
+				),
+			// Opening the Work Item signed out leads to the normal /login page.
+			new URL(`/work/items/${id}`, osUrl),
+		);
+		console.log(JSON.stringify({ ...proof, agentSessionId }));
+		return;
+	}
 	if (baselines) {
 		const gateway: AgentBrowserGateway = {
 			service: { fetch: (request) => fetch(request) },

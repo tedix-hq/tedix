@@ -465,6 +465,30 @@ execution IDs. The browser does not need a saved profile or sign-in cookie.
 The credential is sent only to the Work reads and the session check, plus the
 explicit write-refusal check.
 
+### Check Work as the signed-in test account
+
+An agent credential cannot show what a signed-in person sees. To check that,
+sign in as the designated test account through the normal `/login` page. Set
+`TEDIX_TEST_SIGNIN_EMAIL` to that account's address in your environment, keep
+the runner environment from above, and add `--sign-in`:
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --sign-in --work <work-item-id> [screenshot-dir]
+```
+
+A fresh browser opens the Work Item signed out, lands on `/login`, and asks
+for an email sign-in link. The agent's own session reads the link from the tedi
+mailbox that receives the test account's mail, so it needs
+`tedis.list_tedis` and `tedis.list_tedi_email_inbox`. The browser opens the
+link, checks that the session belongs to the test account, then saves
+`work.png` (the Planned tab) and `work-item.png` in the screenshot folder. It
+prints the page links, the account's sign-in subject, and the screenshot paths,
+never the address. Use only the designated test account, never a real person's.
+
+If sign-in fails, the error names the step and any Descope error code. For
+example, `Descope E062115` means Descope treats the test account's address as
+unverified; someone who administers Descope has to fix the account.
+
 ### Check a Work request page in headless Playwright
 
 A runner can open one request page (the decision card) read-only under its own

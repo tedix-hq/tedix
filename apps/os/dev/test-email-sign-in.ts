@@ -63,6 +63,15 @@ type MailAddress = { Address: string };
 type MailSummary = { ID: string; To: MailAddress[]; From: MailAddress };
 type Mail = MailSummary & { Text: string; HTML: string };
 
+/** Where the test account's sign-in email arrives. */
+export interface TestInbox {
+	email: string;
+	/** IDs of sign-in messages already sent to the test account. */
+	list(): Promise<string[]>;
+	/** One of those messages; it must still match the test account. */
+	read(id: string): Promise<Pick<Mail, "Text" | "HTML">>;
+}
+
 async function readInbox<T>(config: Config, path: string): Promise<T> {
 	const response = await fetch(new URL(path, config.mailpit), {
 		headers: config.authorization
@@ -147,22 +156,28 @@ async function extractSignInLink(
 	return [...links][0]!;
 }
 
-async function waitForTestMail(config: Config, previous: Set<string>) {
-	const deadline = Date.now() + timeout;
-	while (Date.now() < deadline) {
-		const fresh = (await listTestMail(config)).filter(
-			(id) => !previous.has(id),
-		);
-		if (fresh.length > 1)
-			throw new Error("Multiple new sign-in emails arrived.");
-		const id = fresh[0];
-		if (id && /^[a-zA-Z0-9_-]+$/.test(id)) {
+export function mailpitInbox(config: Config): TestInbox {
+	return {
+		email: config.email,
+		list: () => listTestMail(config),
+		async read(id) {
+			if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error("Unexpected mail ID.");
 			const mail = await readInbox<Mail>(config, `/api/v1/message/${id}`);
 			if (mail.ID !== id || !matchesTestAccount(mail, config)) {
 				throw new Error("Sign-in email did not match the test identity.");
 			}
 			return mail;
-		}
+		},
+	};
+}
+
+async function waitForTestMail(inbox: TestInbox, previous: Set<string>) {
+	const deadline = Date.now() + timeout;
+	while (Date.now() < deadline) {
+		const fresh = (await inbox.list()).filter((id) => !previous.has(id));
+		if (fresh.length > 1)
+			throw new Error("Multiple new sign-in emails arrived.");
+		if (fresh[0]) return inbox.read(fresh[0]);
 		await delay(500);
 	}
 	throw new Error("No new sign-in email arrived.");
@@ -188,16 +203,36 @@ export async function readBrowserSession(page: Page, origin: string) {
 	}
 }
 
+/**
+ * Signs a clean browser in as the test account through the normal sign-in
+ * form. `start` defaults to `login`; pass a signed-out page that redirects to
+ * the form on `login`'s origin to come back to it after sign-in.
+ */
 export async function withTestEmailSession<T>(
-	config: Config,
+	inbox: TestInbox,
 	login: URL,
 	useSession: (page: Page) => Promise<T>,
+	start: URL = login,
 ): Promise<T> {
 	let stage = "launching the test browser";
+	// Descope's error code (e.g. E062115 for an unverified address) is safe to
+	// report and names the cause; its messages and URLs stay out of the error.
+	let descopeError = "";
 	try {
 		const browser = await chromium.launch();
 		try {
 			const context = await browser.newContext({ serviceWorkers: "block" });
+			context.on("response", (response) => {
+				if (!response.url().endsWith("/v1/flow/next")) return;
+				void response
+					.json()
+					.then((body: { error?: { code?: unknown } | null }) => {
+						const code = body?.error?.code;
+						if (typeof code === "string" && /^E\d{6}$/.test(code))
+							descopeError = ` (Descope ${code})`;
+					})
+					.catch(() => {});
+			});
 			const page = await context.newPage();
 			page.setDefaultTimeout(timeout);
 			stage = "checking that the browser is signed out";
@@ -207,7 +242,7 @@ export async function withTestEmailSession<T>(
 				throw new Error("Expected a signed-out session.");
 			}
 			stage = "opening the test sign-in form";
-			await page.goto(login.href, {
+			await page.goto(start.href, {
 				waitUntil: "domcontentloaded",
 			});
 			const email = page.getByLabel("Email address", { exact: true });
@@ -223,14 +258,14 @@ export async function withTestEmailSession<T>(
 				throw new Error("Expected the ordinary test sign-in form.");
 			}
 			stage = "taking an inbox baseline";
-			const previous = new Set(await listTestMail(config));
+			const previous = new Set(await inbox.list());
 			stage = "requesting a test sign-in email";
-			await email.fill(config.email);
+			await email.fill(inbox.email);
 			await page
 				.getByRole("button", { name: "Continue with email", exact: true })
 				.click();
 			stage = "waiting for a new message from the test sender";
-			const mail = await waitForTestMail(config, previous);
+			const mail = await waitForTestMail(inbox, previous);
 			stage = "validating the email link";
 			const link = await extractSignInLink(mail, signInPage);
 			stage = "opening the email link and verifying the signed-in identity";
@@ -245,7 +280,7 @@ export async function withTestEmailSession<T>(
 			while (Date.now() < deadline) {
 				const session = await readBrowserSession(page, login.origin);
 				if (session.authenticated === true) {
-					if (session.user?.email?.toLowerCase() !== config.email) {
+					if (session.user?.email?.toLowerCase() !== inbox.email) {
 						throw new Error("The signed-in identity did not match.");
 					}
 					stage = "running the signed-in browser check";
@@ -259,7 +294,7 @@ export async function withTestEmailSession<T>(
 		}
 	} catch {
 		// Playwright and fetch errors can contain a sign-in URL or a secret.
-		throw new Error(`Test sign-in failed while ${stage}.`);
+		throw new Error(`Test sign-in failed while ${stage}${descopeError}.`);
 	}
 }
 
@@ -267,7 +302,11 @@ if (import.meta.main) {
 	try {
 		const inbox = readTestInboxConfig(process.env);
 		const os = testOrigin(process.env.TEST_SIGN_IN_OS_ORIGIN ?? "", "Tedix OS");
-		await withTestEmailSession(inbox, new URL(loginPath, os), async () => {});
+		await withTestEmailSession(
+			mailpitInbox(inbox),
+			new URL(loginPath, os),
+			async () => {},
+		);
 		console.log("Test email received; the broker verified the test identity.");
 	} catch (error) {
 		console.error((error as Error).message);

@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
 import * as z from "zod";
 import {
+	mailpitInbox,
 	readBrowserSession,
 	readTestInboxConfig,
 	withTestEmailSession,
@@ -36,7 +37,7 @@ async function checkWorkspaceChat(env: NodeJS.ProcessEnv) {
 	const login = new URL("https://os.tedix.dev/account/organizations");
 	login.searchParams.set("returnTo", workspaceUrl.href);
 
-	return withTestEmailSession(inbox, login, async (page) => {
+	return withTestEmailSession(mailpitInbox(inbox), login, async (page) => {
 		await page.setViewportSize({ width: 800, height: 900 });
 		await page.goto(login.href, { waitUntil: "domcontentloaded" });
 		await page.waitForURL(workspaceUrl.href);
