@@ -1,7 +1,16 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import type { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-items";
 import type { infer as Infer } from "zod";
-import type { createLaneHeartbeat } from "./lane-heartbeat";
+import type {
+	createLaneHeartbeat,
+	createLaneInspectionReporter,
+	createLaneStepSender,
+} from "./lane-heartbeat";
+import { CliReadError } from "./hooks/hook-io";
+import {
+	RUN_STEP_SEND_BUDGET_MS,
+	RunStepsUnavailableError,
+} from "./lane-steps";
 import { inDarkWake } from "./oauth-provider";
 import { LEASE_WORKER_ENV, selfCommand } from "./shared";
 import { createLeaseRenewer, type LeaseRenewer } from "./lease-renewer";
@@ -219,16 +228,124 @@ export function createLeaseWatch(
 	};
 }
 
+type SendSteps = ReturnType<typeof createLaneStepSender>;
+type ReportInspection = ReturnType<typeof createLaneInspectionReporter>;
+type RunIdentity = Pick<
+	LeaseReceipt,
+	"itemId" | "attemptId" | "session" | "executorKey"
+>;
+type RunCall =
+	| {
+			kind: "steps";
+			receipt: RunIdentity;
+			steps: Parameters<SendSteps>[1];
+			appliedMessageIds: string[];
+	  }
+	| {
+			kind: "inspection";
+			receipt: RunIdentity;
+			input: Parameters<ReportInspection>[1];
+	  };
+type CallError = {
+	message: string;
+	code?: string;
+	status?: number;
+	unavailable?: boolean;
+};
+
 type WatchCommand =
 	| { id: number; watch: LeaseState }
 	| { id: number; update: LeaseUpdate }
-	| { id: number; stop: true };
+	| { id: number; stop: true }
+	| { call: number; run: RunCall };
 
-type WorkerMessage = { ready: true } | { id: number; event: LeaseEvent };
+type WorkerMessage =
+	| { ready: true }
+	| { id: number; event: LeaseEvent }
+	| { call: number; value?: unknown; error?: CallError };
 
-export function serveLeaseWatches(watch: LeaseWatch) {
+/** Longer than a step send's own budget, so only a stuck worker trips it. */
+const RUN_CALL_TIMEOUT_MS = RUN_STEP_SEND_BUDGET_MS + 15_000;
+/** How long the worker keeps an idle run's gateway connection. */
+const RUN_CONNECTION_IDLE_MS = 10 * 60_000;
+
+/**
+ * Run step sends and inspection reports in this worker instead of the
+ * dispatcher's own process: a dispatcher busy with many runs read the
+ * gateway's answers too late, and the call deadline elapsed after the
+ * server had already answered.
+ */
+function serveRunCalls(calls: {
+	sendSteps: SendSteps;
+	reportInspection: ReportInspection;
+}) {
+	// Connections are cached per receipt object; keep one per admitted run.
+	const receipts = new Map<string, { receipt: LeaseReceipt; at: number }>();
+	const receiptFor = (identity: RunIdentity) => {
+		const now = Date.now();
+		for (const [key, entry] of receipts)
+			if (now - entry.at > RUN_CONNECTION_IDLE_MS) receipts.delete(key);
+		const key = JSON.stringify([
+			identity.itemId,
+			identity.attemptId,
+			identity.session,
+			identity.executorKey,
+		]);
+		const entry = receipts.get(key) ?? { receipt: { ...identity }, at: now };
+		entry.at = now;
+		receipts.set(key, entry);
+		return entry.receipt;
+	};
+	return async (run: RunCall): Promise<unknown> =>
+		run.kind === "steps"
+			? calls.sendSteps(
+					receiptFor(run.receipt),
+					run.steps,
+					run.appliedMessageIds,
+				)
+			: calls.reportInspection(receiptFor(run.receipt), run.input);
+}
+
+function callError(error: unknown): CallError {
+	if (!(error instanceof Error)) return { message: String(error) };
+	return {
+		message: error.message,
+		...("code" in error && typeof error.code === "string"
+			? { code: error.code }
+			: {}),
+		...("status" in error && typeof error.status === "number"
+			? { status: error.status }
+			: {}),
+		...(error instanceof RunStepsUnavailableError ? { unavailable: true } : {}),
+	};
+}
+
+function callFailure(error: CallError): Error {
+	if (error.unavailable) return new RunStepsUnavailableError(error.message);
+	return new CliReadError(error.message, error.code, error.status);
+}
+
+export function serveLeaseWatches(
+	watch: LeaseWatch,
+	calls?: { sendSteps: SendSteps; reportInspection: ReportInspection },
+) {
 	const watches = new Map<number, ReturnType<LeaseWatch>>();
+	const runCall = calls ? serveRunCalls(calls) : undefined;
 	process.on("message", (message: WatchCommand) => {
+		if ("call" in message) {
+			const reply = (result: { value?: unknown; error?: CallError }) => {
+				if (process.connected)
+					process.send?.({ call: message.call, ...result });
+			};
+			if (!runCall)
+				reply({ error: { message: "This lane worker runs no run calls" } });
+			else
+				runCall(message.run).then(
+					(value) => reply({ value }),
+					(error) => reply({ error: callError(error) }),
+				);
+			return;
+		}
 		const { id } = message;
 		if ("watch" in message) {
 			watches.set(
@@ -248,17 +365,41 @@ export function serveLeaseWatches(watch: LeaseWatch) {
 	process.send?.({ ready: true } satisfies WorkerMessage);
 }
 
-export function childLeaseWatch(
+/**
+ * The dispatcher's lease worker: one child process that renews leases and
+ * carries each run's step sends and inspection reports, away from the
+ * dispatcher's busy event loop.
+ */
+export function childLaneWorker(
 	scope: string[],
 	env: NodeJS.ProcessEnv,
 	program = selfCommand,
-): LeaseWatch {
+): {
+	watch: LeaseWatch;
+	sendSteps: SendSteps;
+	reportInspection: ReportInspection;
+} {
 	const watches = new Map<number, { state: LeaseState; notify: Notify }>();
+	const calls = new Map<
+		number,
+		{
+			run: RunCall;
+			resolve: (value: unknown) => void;
+			reject: (error: Error) => void;
+		}
+	>();
 	let nextId = 0;
+	let nextCall = 0;
 	let child: ChildProcess | undefined;
 	let ready = false;
 	const send = (command: WatchCommand) => {
 		if (ready && child?.connected) child.send(command, () => {});
+	};
+	const release = () => {
+		if (!watches.size && !calls.size && child?.connected) {
+			child.disconnect();
+			child = undefined;
+		}
 	};
 	const start = () => {
 		const [command, prefix] = program();
@@ -273,6 +414,16 @@ export function childLeaseWatch(
 			if ("ready" in message) {
 				ready = true;
 				for (const [id, { state }] of watches) send({ id, watch: state });
+				for (const [call, { run }] of calls) send({ call, run });
+				return;
+			}
+			if ("call" in message) {
+				const pending = calls.get(message.call);
+				if (!pending) return;
+				calls.delete(message.call);
+				if (message.error) pending.reject(callFailure(message.error));
+				else pending.resolve(message.value);
+				release();
 				return;
 			}
 			const { id, event } = message;
@@ -293,6 +444,11 @@ export function childLeaseWatch(
 		worker.once("close", () => {
 			if (child !== worker) return;
 			child = undefined;
+			// The caller retries; a step replay is deduplicated by sequence.
+			for (const [call, pending] of calls) {
+				calls.delete(call);
+				pending.reject(new Error("Lease worker exited during a run call"));
+			}
 			if (watches.size) {
 				console.error("Lease worker exited while watching active Attempts");
 				setTimeout(() => {
@@ -302,24 +458,61 @@ export function childLeaseWatch(
 		});
 		worker.unref();
 	};
-	return (state, notify) => {
-		const id = ++nextId;
-		watches.set(id, { state, notify });
-		if (child?.connected) send({ id, watch: state });
-		else start();
-		return {
-			update: (update) => {
-				applyLeaseUpdate(state, update);
-				send({ id, update });
-			},
-			stop: () => {
-				watches.delete(id);
-				send({ id, stop: true });
-				if (!watches.size && child?.connected) {
-					child.disconnect();
-					child = undefined;
-				}
-			},
-		};
+	const call = (run: RunCall) =>
+		new Promise<unknown>((resolve, reject) => {
+			const id = ++nextCall;
+			const timer = setTimeout(() => {
+				if (!calls.delete(id)) return;
+				reject(new Error("Lease worker did not answer the run call in time"));
+				release();
+			}, RUN_CALL_TIMEOUT_MS);
+			calls.set(id, {
+				run,
+				resolve: (value) => {
+					clearTimeout(timer);
+					resolve(value);
+				},
+				reject: (error) => {
+					clearTimeout(timer);
+					reject(error);
+				},
+			});
+			if (child?.connected) send({ call: id, run });
+			else start();
+		});
+	const identity = (receipt: LeaseReceipt): RunIdentity => ({
+		itemId: receipt.itemId,
+		attemptId: receipt.attemptId,
+		session: receipt.session,
+		executorKey: receipt.executorKey,
+	});
+	return {
+		watch: (state, notify) => {
+			const id = ++nextId;
+			watches.set(id, { state, notify });
+			if (child?.connected) send({ id, watch: state });
+			else start();
+			return {
+				update: (update) => {
+					applyLeaseUpdate(state, update);
+					send({ id, update });
+				},
+				stop: () => {
+					watches.delete(id);
+					send({ id, stop: true });
+					release();
+				},
+			};
+		},
+		sendSteps: (receipt, steps, appliedMessageIds) =>
+			call({
+				kind: "steps",
+				receipt: identity(receipt),
+				steps,
+				appliedMessageIds,
+			}),
+		reportInspection: async (receipt, input) => {
+			await call({ kind: "inspection", receipt: identity(receipt), input });
+		},
 	};
 }

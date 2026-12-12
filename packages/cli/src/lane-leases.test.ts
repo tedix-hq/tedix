@@ -1,6 +1,66 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, it } from "vite-plus/test";
-import { createLeaseWatch } from "./lane-leases";
+import { CliReadError } from "./hooks/hook-io";
+import { childLaneWorker, createLeaseWatch } from "./lane-leases";
 import type { createLaneHeartbeat } from "./lane-heartbeat";
+import { RunStepsUnavailableError } from "./lane-steps";
+
+it("sends run steps through the lease worker and keeps one receipt per run", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "lane-worker-"));
+	const fixture = join(dir, "worker.ts");
+	writeFileSync(
+		fixture,
+		`import { CliReadError } from ${JSON.stringify(join(import.meta.dirname, "hooks/hook-io.ts"))};
+import { serveLeaseWatches } from ${JSON.stringify(join(import.meta.dirname, "lane-leases.ts"))};
+import { RunStepsUnavailableError } from ${JSON.stringify(join(import.meta.dirname, "lane-steps.ts"))};
+const seen = new Set();
+serveLeaseWatches(() => ({ update() {}, stop() {} }), {
+	sendSteps: async (receipt, steps, applied) => {
+		seen.add(receipt);
+		if (receipt.attemptId === "stale")
+			throw new CliReadError("CONFLICT: STALE_ATTEMPT", "CONFLICT", 409);
+		if (receipt.attemptId === "missing")
+			throw new RunStepsUnavailableError("Unknown typed Work endpoint");
+		return { receipt, steps: steps.length, applied, receipts: seen.size };
+	},
+	reportInspection: async () => {},
+});
+`,
+	);
+	const worker = childLaneWorker([], {}, () => [
+		process.versions.bun ? process.execPath : "bun",
+		[fixture],
+	]);
+	const run = {
+		itemId: "work",
+		attemptId: "attempt",
+		session: "codex:session",
+		executorKey: "runner",
+	};
+	const step = { seq: 0, at: 1, kind: "message", text: "hi" };
+	try {
+		await worker.sendSteps({ ...run, costMicros: 5 }, [step], []);
+		expect(await worker.sendSteps({ ...run }, [step, step], ["m1"])).toEqual({
+			receipt: run,
+			steps: 2,
+			applied: ["m1"],
+			receipts: 1,
+		});
+		const stale = await worker
+			.sendSteps({ ...run, attemptId: "stale" }, [step], [])
+			.catch((error) => error);
+		expect(stale).toBeInstanceOf(CliReadError);
+		expect(stale).toMatchObject({ code: "CONFLICT", status: 409 });
+		expect(String(stale)).toContain("STALE_ATTEMPT");
+		await expect(
+			worker.sendSteps({ ...run, attemptId: "missing" }, [step], []),
+		).rejects.toBeInstanceOf(RunStepsUnavailableError);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 it("includes the latest runner sample on the next fenced renewal", async () => {
 	const now = Date.parse("2026-10-01T00:02:00.000Z");

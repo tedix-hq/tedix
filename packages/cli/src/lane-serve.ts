@@ -294,7 +294,7 @@ import {
 } from "./lane-heartbeat";
 import { inspectLaneRepository } from "./lane-repository-inspection";
 import {
-	childLeaseWatch,
+	childLaneWorker,
 	createLeaseWatch,
 	serveLeaseWatches,
 } from "./lane-leases";
@@ -1518,6 +1518,10 @@ export function runLaneLeaseWorker(scope: string[]) {
 			createLaneHeartbeat(scope),
 			latestLeaseAttempt(scope, laneChildEnv(), cli),
 		),
+		{
+			sendSteps: createLaneStepSender(scope),
+			reportInspection: createLaneInspectionReporter(scope),
+		},
 	);
 }
 
@@ -5050,16 +5054,26 @@ export class LaneDispatcher {
 			deps.preflight,
 		);
 		this.renewLease = this.deps.createHeartbeat(options.scope);
-		this.watchLease = deps.createHeartbeat
-			? createLeaseWatch(
+		const worker = deps.createHeartbeat
+			? undefined
+			: childLaneWorker(options.scope, this.ownerEnv);
+		this.watchLease = worker
+			? worker.watch
+			: createLeaseWatch(
 					this.renewLease,
 					latestLeaseAttempt(options.scope, this.ownerEnv, this.deps.cli),
 					this.deps.darkWake,
 					deps.leaseTiming,
-				)
-			: childLeaseWatch(options.scope, this.ownerEnv);
-		this.sendSteps = this.deps.createStepSender(options.scope);
-		this.reportInspection = this.deps.createInspectionReporter(options.scope);
+				);
+		// Steps and inspection answers leave this busy process with the leases.
+		this.sendSteps =
+			worker && !deps.createStepSender
+				? worker.sendSteps
+				: this.deps.createStepSender(options.scope);
+		this.reportInspection =
+			worker && !deps.createInspectionReporter
+				? worker.reportInspection
+				: this.deps.createInspectionReporter(options.scope);
 		if (options.routingConfig) {
 			const raw = readFileSync(options.routingConfig, "utf8");
 			this.policy = parseRoutingPolicy(raw);
