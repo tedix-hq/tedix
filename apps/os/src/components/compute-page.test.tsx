@@ -124,12 +124,12 @@ describe("Usage and Billing cost totals", () => {
 		const table = render(["billing:read"]).querySelector(
 			'[aria-label="Cost by project"] table',
 		);
-		expect(table?.querySelector("thead th:last-child")?.textContent).toBe(
+		expect(table?.querySelector("thead th:nth-child(5)")?.textContent).toBe(
 			"Cost per completed item",
 		);
 		expect(
 			Array.from(
-				table?.querySelectorAll("tbody td:last-child") ?? [],
+				table?.querySelectorAll("tbody td:nth-child(5)") ?? [],
 				(cell) => cell.textContent,
 			),
 		).toEqual(["$1.25", "—"]);
@@ -142,11 +142,19 @@ describe("Usage and Billing cost totals", () => {
 		expect(
 			Array.from(
 				body.querySelectorAll(
-					'[aria-label="Usage by model"] tbody tr:first-child td',
+					'[data-slot="list-layout"][aria-label="Usage by model"] tbody tr:first-child td:not(:first-child):not(:last-child)',
 				),
 				(cell) => cell.textContent,
 			),
 		).toEqual(["2", "60", "50%", "$2.00", "$2.00", "$80,000.00", "50%"]);
+		const models = body.querySelector(
+			'[data-slot="list-layout"][aria-label="Usage by model"]',
+		);
+		const phoneRow = models?.querySelector('[data-slot="collection"] li');
+		expect(phoneRow?.textContent).toContain("Cost per run$2.00");
+		expect(
+			phoneRow?.querySelector('button[aria-label="Actions for test-model"]'),
+		).toBeTruthy();
 	});
 
 	it("lists runs without a model once as 'Model not reported' with their count", () => {

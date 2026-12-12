@@ -597,9 +597,7 @@ const PAGE_FRAME_PIECES = new Set(["PageHeader", "PageTitle"]);
  * Pages that still build their own header. Use the shared page layout or
  * the shell top bar for a canvas, then delete its line; never add one.
  */
-const PAGE_LAYOUT_BASELINE = new Set([
-	"apps/os/src/components/compute-page.tsx",
-]);
+const PAGE_LAYOUT_BASELINE = new Set<string>();
 
 /** Lines of value imports that hand-build a page header. */
 export function scanPageLayoutSource(file: string, source: string): number[] {

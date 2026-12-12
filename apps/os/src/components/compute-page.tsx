@@ -7,27 +7,27 @@ import {
 import { agentHarnessName } from "@tedix/api-contract/utils/agent-harness-name";
 import { CREDIT_VALUE_EUR_MICROS } from "@tedix/api-contract/utils/credit-pricing";
 import { useQuery } from "@tanstack/react-query";
-import { useContext, useState } from "react";
-import { AppLoading } from "@/components/app-loading";
+import { useContext, useState, type ReactNode } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { DataTable, RowActionsMenu } from "@/components/kumo/data-table";
 import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogHeader,
-	DialogTitle,
-} from "@/components/kumo/dialog";
+	DropdownMenuItem,
+	DropdownMenuLinkItem,
+} from "@/components/kumo/dropdown-menu";
 import { ChartPalette } from "@/components/kumo/event-chart";
 import { LayerCard, LayerCardPrimary } from "@/components/kumo/layer-card";
 import { Link } from "@/components/kumo/link";
+import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import {
-	PageActions,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-} from "@/components/kumo/page";
+	Sheet,
+	SheetContent,
+	SheetDescription,
+	SheetHeader,
+	SheetTitle,
+} from "@/components/kumo/sheet";
+import { ListEmpty } from "@/components/list-state";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { RestrictedNotice } from "@/components/restricted-notice";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import {
@@ -36,6 +36,7 @@ import {
 	TabsList,
 	TabsTrigger,
 } from "@/components/kumo/tabs";
+import { TableCell, TableHead, TableRow } from "@/components/kumo/table";
 import { UsageBudgets } from "@/components/usage-budgets";
 import { useTheme } from "@/hooks/use-theme";
 import {
@@ -170,16 +171,15 @@ export function ComputePage({
 		enabled: canRead && activeSection !== "Budgets",
 	});
 	return (
-		<div className="grid min-w-0 gap-5">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>Usage</PageTitle>
-					<PageDescription>
-						What your agents used and what it cost, by model and provider.
-					</PageDescription>
-				</PageHeading>
-				{permissions.includes("billing:manage") && (
-					<PageActions>
+		<Tabs
+			value={activeSection}
+			onValueChange={(value) => setSection(value as Section)}
+		>
+			<PageShell
+				title="Usage"
+				description="What your agents used and what it cost, by model and provider."
+				actions={
+					permissions.includes("billing:manage") && (
 						<Button
 							render={<a href="/admin/billing" />}
 							size="sm"
@@ -187,49 +187,53 @@ export function ComputePage({
 						>
 							Billing and invoices
 						</Button>
-					</PageActions>
-				)}
-			</PageHeader>
-			<Tabs
-				value={activeSection}
-				onValueChange={(value) => setSection(value as Section)}
-				className="gap-4"
+					)
+				}
+				tabs={
+					<TabsList aria-label="Usage sections" variant="line">
+						{usageSections.map((value) => (
+							<TabsTrigger key={value} value={value}>
+								{value}
+							</TabsTrigger>
+						))}
+					</TabsList>
+				}
 			>
-				<TabsList aria-label="Usage sections" variant="line">
-					{usageSections.map((value) => (
-						<TabsTrigger key={value} value={value}>
-							{value}
-						</TabsTrigger>
-					))}
-				</TabsList>
 				{showPeriod && (
-					<div className="flex flex-wrap items-center justify-between gap-2">
-						<SegmentedControl
-							ariaLabel="Usage period"
-							value={period}
-							onValueChange={setPeriod}
-							options={AgentUsagePeriodSchema.options.map((value) => ({
-								value,
-								label: value,
-								ariaLabel: PERIOD_NAMES[value],
-							}))}
-						/>
-						{(activeSection === "Overview" || activeSection === "Models") && (
+					<ListLayout
+						toolbarProps={{ "aria-label": "Usage filters" }}
+						filters={
 							<SegmentedControl
-								ariaLabel="Usage metric"
-								value={mode}
-								onValueChange={setMode}
-								options={modes.map((value) => ({ value, label: value }))}
+								ariaLabel="Usage period"
+								value={period}
+								onValueChange={setPeriod}
+								options={AgentUsagePeriodSchema.options.map((value) => ({
+									value,
+									label: value,
+									ariaLabel: PERIOD_NAMES[value],
+								}))}
 							/>
-						)}
-					</div>
+						}
+						toolbar={
+							(activeSection === "Overview" || activeSection === "Models") && (
+								<SegmentedControl
+									ariaLabel="Usage metric"
+									value={mode}
+									onValueChange={setMode}
+									options={modes.map((value) => ({ value, label: value }))}
+								/>
+							)
+						}
+					/>
 				)}
 				<TabsContent value="Budgets">
 					<UsageBudgets />
 				</TabsContent>
 				{activeSection === "Budgets" ? null : !agent && context.isPending ? (
 					<TabsContent value={activeSection}>
-						<AppLoading />
+						<div role="status" aria-busy="true" aria-label="Loading usage">
+							<ListSkeleton />
+						</div>
 					</TabsContent>
 				) : !agent && context.isError ? (
 					<TabsContent value={activeSection}>
@@ -248,7 +252,9 @@ export function ComputePage({
 					</TabsContent>
 				) : usage.isPending ? (
 					<TabsContent value={activeSection}>
-						<AppLoading />
+						<div role="status" aria-busy="true" aria-label="Loading usage">
+							<ListSkeleton />
+						</div>
 					</TabsContent>
 				) : usage.isError ? (
 					<TabsContent value={activeSection}>
@@ -271,8 +277,8 @@ export function ComputePage({
 						canManageRouting={permissions.includes("settings:manage")}
 					/>
 				)}
-			</Tabs>
-		</div>
+			</PageShell>
+		</Tabs>
 	);
 }
 
@@ -290,6 +296,11 @@ function UsageMetrics({
 	const [detail, setDetail] = useState<
 		{ model: string | null } | "unpriced" | null
 	>(null);
+	const [showDetail, setShowDetail] = useState(false);
+	function openDetail(value: NonNullable<typeof detail>) {
+		setDetail(value);
+		setShowDetail(true);
+	}
 	const { theme } = useTheme();
 	const summary = totals(usage.groups);
 	const showCost = mode === "Cost";
@@ -420,7 +431,7 @@ function UsageMetrics({
 										variant="ghost"
 										size="sm"
 										disabled={unpriced === 0}
-										onClick={() => setDetail("unpriced")}
+										onClick={() => openDetail("unpriced")}
 									>
 										{formatPercent(unpriced / summary.runs)} of runs unpriced
 									</Button>
@@ -566,93 +577,60 @@ function UsageMetrics({
 				</LayerCard>
 			</TabsContent>
 			<TabsContent value="Models" keepMounted>
-				{models.length > 0 ? (
-					<div
-						className="min-w-0 overflow-x-auto"
-						role="region"
-						aria-label="Usage by model"
-						tabIndex={0}
-					>
-						<table className="w-full border-collapse type-tedix-body tabular-nums">
-							<thead className="text-kumo-subtle">
-								<tr>
-									{[
-										"Model",
-										"Runs",
-										"Tokens",
-										"Cached %",
-										"Cost",
-										"Cost per run",
-										"Cost per 1M tokens",
-										"Unpriced runs",
-									].map((heading) => (
-										<th
-											scope="col"
-											key={heading}
-											className="whitespace-nowrap px-2 py-2 text-right font-medium first:pl-0 first:text-left"
-										>
-											{heading}
-										</th>
-									))}
-								</tr>
-							</thead>
-							<tbody>
-								{models.map((row) => (
-									<tr
-										key={JSON.stringify(row.model)}
-										className="border-t border-kumo-hairline hover:bg-kumo-recessed"
-										onClick={() => setDetail({ model: row.model })}
-									>
-										<th scope="row" className="py-2 text-left font-medium">
-											<Button
-												type="button"
-												variant="link"
-												multiline
-												className="break-all !font-medium text-left text-inherit"
-												onClick={(event) => {
-													event.stopPropagation();
-													setDetail({ model: row.model });
-												}}
-											>
-												{row.model ?? MODEL_NOT_REPORTED}
-											</Button>
-										</th>
-										<td className="px-2 text-right">{formatCount(row.runs)}</td>
-										<td className="px-2 text-right">
-											{row.tokens === null ? "—" : formatCount(row.tokens)}
-										</td>
-										<td className="px-2 text-right">
-											{row.cachedShare === null
-												? "—"
-												: formatPercent(row.cachedShare)}
-										</td>
-										<td className="px-2 text-right">{formatUsd(row.cost)}</td>
-										<td className="px-2 text-right">
-											{formatUsd(
-												row.cost === null ? null : row.cost / row.priced,
-											)}
-										</td>
-										<td className="px-2 text-right">
-											{formatUsd(row.costPerMillion)}
-										</td>
-										<td className="px-2 text-right">
-											{formatPercent((row.runs - row.priced) / row.runs)}
-										</td>
-									</tr>
-								))}
-							</tbody>
-						</table>
-					</div>
-				) : (
-					<p className="text-kumo-subtle">No model usage in this period.</p>
-				)}
+				<UsageTable
+					label="Usage by model"
+					emptyTitle="No model usage in this period"
+					rows={models}
+					rowKey={(row) => JSON.stringify(row.model)}
+					nameHeader="Model"
+					name={(row) => row.model ?? MODEL_NOT_REPORTED}
+					renderName={(row) => (
+						<Button
+							type="button"
+							variant="link"
+							multiline
+							className="break-all !font-medium text-left"
+							onClick={() => openDetail({ model: row.model })}
+						>
+							{row.model ?? MODEL_NOT_REPORTED}
+						</Button>
+					)}
+					metrics={[
+						{ label: "Runs", value: (row) => formatCount(row.runs) },
+						{
+							label: "Tokens",
+							value: (row) =>
+								row.tokens === null ? "—" : formatCount(row.tokens),
+						},
+						{
+							label: "Cached %",
+							value: (row) =>
+								row.cachedShare === null ? "—" : formatPercent(row.cachedShare),
+						},
+						{ label: "Cost", value: (row) => formatUsd(row.cost) },
+						{
+							label: "Cost per run",
+							value: (row) =>
+								formatUsd(row.cost === null ? null : row.cost / row.priced),
+						},
+						{
+							label: "Cost per 1M tokens",
+							value: (row) => formatUsd(row.costPerMillion),
+						},
+						{
+							label: "Unpriced runs",
+							value: (row) => formatPercent((row.runs - row.priced) / row.runs),
+						},
+					]}
+					actions={(row) => (
+						<DropdownMenuItem onClick={() => openDetail({ model: row.model })}>
+							View breakdown
+						</DropdownMenuItem>
+					)}
+				/>
 			</TabsContent>
 			<TabsContent value="Projects" keepMounted>
-				{usage.projects.length > 0 ? (
-					<ProjectCosts rows={usage.projects} />
-				) : (
-					<p className="text-kumo-subtle">No project costs in this period.</p>
-				)}
+				<ProjectCosts rows={usage.projects} />
 			</TabsContent>
 			<TabsContent value="Results" keepMounted>
 				<div className="grid gap-4">
@@ -667,65 +645,44 @@ function UsageMetrics({
 							</Button>
 						</div>
 					)}
-					{usage.modelOutcomes.length > 0 ? (
-						<section
-							className="grid min-w-0 gap-2"
-							aria-label="Success by model"
-						>
-							<h2 className="font-semibold">Success by model</h2>
-							<div className="min-w-0 overflow-x-auto" tabIndex={0}>
-								<table className="w-full border-collapse type-tedix-body tabular-nums">
-									<thead className="text-kumo-subtle">
-										<tr>
-											{[
-												"Model",
-												"Runs",
-												"Success rate",
-												"Cost per success",
-											].map((heading) => (
-												<th
-													key={heading}
-													scope="col"
-													className="whitespace-nowrap px-2 py-2 text-right font-medium first:pl-0 first:text-left"
-												>
-													{heading}
-												</th>
-											))}
-										</tr>
-									</thead>
-									<tbody>
-										{usage.modelOutcomes.map((row) => (
-											<tr
-												key={JSON.stringify(row.model)}
-												className="border-t border-kumo-hairline"
-											>
-												<th
-													scope="row"
-													className="break-all py-2 text-left font-medium"
-												>
-													{row.model ?? MODEL_NOT_REPORTED}
-												</th>
-												<td className="px-2 text-right">
-													{formatCount(row.attempts)}
-												</td>
-												<td className="px-2 text-right">
-													{formatPercent(row.successRate)}{" "}
-													<span className="text-kumo-subtle">
-														({formatCount(row.succeeded)})
-													</span>
-												</td>
-												<td className="px-2 text-right">
-													{formatUsd(row.costPerSuccessUsd)}
-												</td>
-											</tr>
-										))}
-									</tbody>
-								</table>
-							</div>
-						</section>
-					) : (
-						<p className="text-kumo-subtle">No model results in this period.</p>
-					)}
+					<section className="grid min-w-0 gap-2">
+						<h2 className="type-tedix-section">Success by model</h2>
+						<UsageTable
+							label="Success by model"
+							emptyTitle="No model results in this period"
+							rows={usage.modelOutcomes}
+							rowKey={(row) => JSON.stringify(row.model)}
+							nameHeader="Model"
+							name={(row) => row.model ?? MODEL_NOT_REPORTED}
+							metrics={[
+								{ label: "Runs", value: (row) => formatCount(row.attempts) },
+								{
+									label: "Success rate",
+									value: (row) => (
+										<>
+											{formatPercent(row.successRate)}{" "}
+											<span className="text-kumo-subtle">
+												({formatCount(row.succeeded)})
+											</span>
+										</>
+									),
+								},
+								{
+									label: "Cost per success",
+									value: (row) => formatUsd(row.costPerSuccessUsd),
+								},
+							]}
+							actions={(row) =>
+								models.some((item) => item.model === row.model) ? (
+									<DropdownMenuItem
+										onClick={() => openDetail({ model: row.model })}
+									>
+										View breakdown
+									</DropdownMenuItem>
+								) : null
+							}
+						/>
+					</section>
 					{usage.overEstimate.length > 0 && (
 						<section aria-label="Over estimate">
 							<h2 className="font-semibold">Over estimate</h2>
@@ -769,24 +726,19 @@ function UsageMetrics({
 					)}
 				</div>
 			</TabsContent>
-			<Dialog
-				open={detail !== null}
-				onOpenChange={(open) => {
-					if (!open) setDetail(null);
-				}}
-			>
-				<DialogContent showCloseButton>
-					<DialogHeader>
-						<DialogTitle>
+			<Sheet open={showDetail} onOpenChange={setShowDetail}>
+				<SheetContent size="md">
+					<SheetHeader>
+						<SheetTitle>
 							{model ? (model.model ?? MODEL_NOT_REPORTED) : "Unpriced runs"}
-						</DialogTitle>
-						<DialogDescription>
+						</SheetTitle>
+						<SheetDescription>
 							{model
 								? `${formatCount(model.runs)} runs · ${formatCount(model.runs - model.priced)} unpriced`
 								: `Showing ${formatCount(usage.unpriced.length)} of ${formatCount(unpriced)} unpriced runs.`}
-						</DialogDescription>
-					</DialogHeader>
-					<div className="min-h-0 overflow-y-auto">
+						</SheetDescription>
+					</SheetHeader>
+					<div className="px-5 pb-5">
 						{model ? (
 							<ModelBreakdown rows={model.rows} />
 						) : (
@@ -806,8 +758,8 @@ function UsageMetrics({
 							</ul>
 						)}
 					</div>
-				</DialogContent>
-			</Dialog>
+				</SheetContent>
+			</Sheet>
 		</>
 	);
 }
@@ -820,61 +772,133 @@ function WorkLink({ id }: { id: string }) {
 	);
 }
 
-function ProjectCosts({ rows }: { rows: AgentUsage["projects"] }) {
+function UsageTable<Row extends Record<string, unknown>>({
+	label,
+	emptyTitle,
+	rows,
+	rowKey,
+	nameHeader,
+	name,
+	renderName = name,
+	metrics,
+	actions,
+}: {
+	label: string;
+	emptyTitle: string;
+	rows: Row[];
+	rowKey: (row: Row) => string;
+	nameHeader: string;
+	name: (row: Row) => string;
+	renderName?: (row: Row) => ReactNode;
+	metrics: { label: string; value: (row: Row) => ReactNode }[];
+	actions?: (row: Row) => ReactNode;
+}) {
+	const actionLabel = (row: Row) => `Actions for ${name(row)}`;
 	return (
-		<section className="grid min-w-0 gap-2" aria-label="Cost by project">
-			<h2 className="font-semibold">Cost by project</h2>
-			<div className="min-w-0 overflow-x-auto" tabIndex={0}>
-				<table className="w-full border-collapse type-tedix-body tabular-nums">
-					<thead className="text-kumo-subtle">
-						<tr>
-							{[
-								"Project",
-								"Runs",
-								"Cost",
-								"Unpriced runs",
-								"Cost per completed item",
-							].map((heading) => (
-								<th
-									key={heading}
-									scope="col"
-									className="whitespace-nowrap px-2 py-2 text-right font-medium first:pl-0 first:text-left"
-								>
-									{heading}
-								</th>
-							))}
-						</tr>
-					</thead>
-					<tbody>
-						{rows.map((row) => (
-							<tr
-								key={row.projectId ?? ""}
-								className="border-t border-kumo-hairline"
-							>
-								<th scope="row" className="py-2 text-left font-medium">
-									{row.projectId === null ? (
-										"No project"
-									) : (
-										<Link
-											href={`/work/projects/${encodeURIComponent(row.projectId)}`}
-										>
-											{row.name ?? `Project ${row.projectId.slice(0, 8)}`}
-										</Link>
-									)}
-								</th>
-								<td className="px-2 text-right">{formatCount(row.runs)}</td>
-								<td className="px-2 text-right">{formatUsd(row.costUsd)}</td>
-								<td className="px-2 text-right">
-									{formatCount(row.unpricedRuns)}
-								</td>
-								<td className="px-2 text-right">
-									{formatUsd(row.costPerCompletedItemUsd)}
-								</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
-			</div>
+		<ListLayout
+			aria-label={label}
+			isEmpty={rows.length === 0}
+			empty={
+				<ListEmpty
+					title={emptyTitle}
+					description="Choose a different usage period."
+				/>
+			}
+		>
+			<DataTable
+				data={rows}
+				rowKey={rowKey}
+				scrollLabel={label}
+				tableClassName="tabular-nums"
+				columns={[
+					{
+						header: nameHeader,
+						accessor: renderName,
+						cellClassName: "break-all font-medium",
+					},
+					...metrics.map((metric) => ({
+						header: metric.label,
+						accessor: metric.value,
+						align: "right" as const,
+						headerClassName: "whitespace-nowrap",
+					})),
+				]}
+				rowActions={actions}
+				rowActionsLabel={actionLabel}
+				collectionItem={(row) => {
+					const items = actions?.(row);
+					return (
+						<li className="grid gap-2 p-3">
+							<div className="flex items-start justify-between gap-2">
+								<div className="min-w-0 break-all type-tedix-control">
+									{renderName(row)}
+								</div>
+								{items ? (
+									<RowActionsMenu label={actionLabel(row)}>
+										{items}
+									</RowActionsMenu>
+								) : null}
+							</div>
+							<dl className="grid grid-cols-2 gap-2 type-tedix-caption tabular-nums">
+								{metrics.map(({ label, value }) => (
+									<div key={label}>
+										<dt className="text-kumo-subtle">{label}</dt>
+										<dd>{value(row)}</dd>
+									</div>
+								))}
+							</dl>
+						</li>
+					);
+				}}
+			/>
+		</ListLayout>
+	);
+}
+
+function ProjectCosts({ rows }: { rows: AgentUsage["projects"] }) {
+	const projectName = (row: (typeof rows)[number]) =>
+		row.projectId === null
+			? "No project"
+			: (row.name ?? `Project ${row.projectId.slice(0, 8)}`);
+	const projectHref = (id: string) =>
+		`/work/projects/${encodeURIComponent(id)}`;
+	return (
+		<section className="grid min-w-0 gap-2">
+			<h2 className="type-tedix-section">Cost by project</h2>
+			<UsageTable
+				label="Cost by project"
+				emptyTitle="No project costs in this period"
+				rows={rows}
+				rowKey={(row) => row.projectId ?? ""}
+				nameHeader="Project"
+				name={projectName}
+				renderName={(row) =>
+					row.projectId === null ? (
+						projectName(row)
+					) : (
+						<Link href={projectHref(row.projectId)}>{projectName(row)}</Link>
+					)
+				}
+				metrics={[
+					{ label: "Runs", value: (row) => formatCount(row.runs) },
+					{ label: "Cost", value: (row) => formatUsd(row.costUsd) },
+					{
+						label: "Unpriced runs",
+						value: (row) => formatCount(row.unpricedRuns),
+					},
+					{
+						label: "Cost per completed item",
+						value: (row) => formatUsd(row.costPerCompletedItemUsd),
+					},
+				]}
+				actions={(row) =>
+					row.projectId === null ? null : (
+						<DropdownMenuLinkItem href={projectHref(row.projectId)}>
+							Open project
+						</DropdownMenuLinkItem>
+					)
+				}
+			/>
 		</section>
 	);
 }
@@ -950,46 +974,42 @@ function CloudflareCostTable({
 					(UTC).
 				</p>
 			)}
-			{products.length ? (
-				<table className="w-full border-collapse type-tedix-body tabular-nums">
-					<thead className="text-kumo-subtle">
-						<tr>
-							<th scope="col" className="py-2 text-left font-medium">
-								Product
-							</th>
-							<th scope="col" className="py-2 text-right font-medium">
-								Billed cost
-							</th>
-						</tr>
-					</thead>
-					<tbody>
-						{products.map(({ name, costMicros }) => (
-							<tr key={name} className="border-t border-kumo-hairline">
-								<th scope="row" className="py-2 text-left font-medium">
-									{name}
-								</th>
-								<td className="text-right">{formatUsdMicros(costMicros)}</td>
-							</tr>
-						))}
-					</tbody>
-					<tfoot className="border-t border-kumo-hairline">
-						<tr>
-							<th scope="row" className="py-2 text-left">
+			<ListLayout
+				isEmpty={products.length === 0}
+				empty={
+					<ListEmpty
+						title="No daily Cloudflare billing data in this period"
+						description="Choose a different usage period."
+					/>
+				}
+			>
+				<DataTable
+					data={products}
+					rowKey="name"
+					scrollLabel="Cloudflare products"
+					tableClassName="tabular-nums"
+					columns={[
+						{ header: "Product", accessor: "name" },
+						{
+							header: "Billed cost",
+							align: "right",
+							accessor: (row) => formatUsdMicros(row.costMicros),
+						},
+					]}
+					footer={
+						<TableRow>
+							<TableHead scope="row">
 								{usage.incompleteDays?.length
 									? "Total for available days"
 									: "Cloudflare total"}
-							</th>
-							<td className="text-right font-semibold">
+							</TableHead>
+							<TableCell className="text-right font-semibold">
 								{formatUsdMicros(billedMicros)}
-							</td>
-						</tr>
-					</tfoot>
-				</table>
-			) : (
-				<p className="type-tedix-body text-kumo-subtle">
-					No daily Cloudflare billing data is available for this period.
-				</p>
-			)}
+							</TableCell>
+						</TableRow>
+					}
+				/>
+			</ListLayout>
 			{ai ? (
 				<p className="type-tedix-body">
 					Workers AI ·{" "}

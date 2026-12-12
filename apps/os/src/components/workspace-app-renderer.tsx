@@ -309,6 +309,22 @@ export function WorkspaceAppRenderer({
 			);
 		}
 	}
+	if (manifest.entry.trim() === AGENT_USAGE_ENTRY) {
+		const loading = <WorkListSkeleton label="Loading usage" />;
+		return (
+			<Suspense
+				fallback={
+					pageWidth ? <Page width={pageWidth}>{loading}</Page> : loading
+				}
+			>
+				<UsageApp
+					defaultPeriod={
+						AgentUsagePeriodSchema.safeParse(manifest.config?.period).data
+					}
+				/>
+			</Suspense>
+		);
+	}
 	const content = (
 		<Suspense fallback={<AppLoading className="h-60" />}>
 			<InstalledApp
@@ -383,14 +399,6 @@ function InstalledApp({
 	)
 		return <AskMemoryApp key={manifest.config.organizationId} />;
 	if (entry === AGENT_BROWSER_CHAT_ENTRY) return <AgentBrowserChatApp />;
-	if (entry === AGENT_USAGE_ENTRY)
-		return (
-			<UsageApp
-				defaultPeriod={
-					AgentUsagePeriodSchema.safeParse(manifest.config?.period).data
-				}
-			/>
-		);
 	if (
 		entry === "tedix:app/delegated-approval-settings" &&
 		typeof manifest.config?.organizationId === "string"
