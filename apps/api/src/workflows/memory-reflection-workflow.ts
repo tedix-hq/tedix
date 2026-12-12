@@ -70,6 +70,7 @@ import { assessDelegatedAnswerCriteriaWithJev } from "../rpc/routers/kernel/jev-
 import { reconcileCanonicalMemoryProjection } from "../integrations/cloudflare/agent-memory";
 import { reconcileTaskMemory } from "../services/task-memory-state";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 interface ReflectionParams {
 	organizationId: string;
@@ -85,8 +86,15 @@ interface ReflectionParams {
 }
 
 /** The lesson distillation runs as its own instance (fresh invocation budget). */
-export function lessonDistillationInstanceId(parentInstanceId: string): string {
-	return `${parentInstanceId}-lessons`.slice(0, 100);
+export async function lessonDistillationInstanceId(
+	parentInstanceId: string,
+): Promise<string> {
+	const childId = `${parentInstanceId}-lessons`;
+	if (childId.length <= 100) return childId;
+
+	// Compaction reflections can use all 100 characters. Hash the whole
+	// parent ID so the child stays distinct from the parent and sibling runs.
+	return `lessons-from-reflection-${await sha256Hex(parentInstanceId)}`;
 }
 
 interface ReflectionResult {
@@ -648,7 +656,7 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 			async () => {
 				try {
 					await this.env.MEMORY_REFLECTION_WORKFLOW.create({
-						id: lessonDistillationInstanceId(event.instanceId),
+						id: await lessonDistillationInstanceId(event.instanceId),
 						params: { organizationId, scope: "lessons" as const },
 					});
 					return true;

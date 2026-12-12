@@ -16,9 +16,25 @@ import type { WorkflowStep } from "cloudflare:workers";
 import { getFactById } from "@tedix/db/queries/memory-graph/facts";
 
 import {
+	lessonDistillationInstanceId,
 	reconcileReflectedMemory,
 	reflectionAutoLinkScope,
 } from "./memory-reflection-workflow";
+
+it("derives distinct, stable lesson IDs for maximum-length reflection IDs", async () => {
+	const prefix = "reflect-compaction-".padEnd(99, "a");
+	const parentId = `${prefix}1`;
+	const otherParentId = `${prefix}2`;
+	const childId = await lessonDistillationInstanceId(parentId);
+
+	expect(childId).toMatch(/^[a-zA-Z0-9_-]{1,100}$/);
+	expect(childId).not.toBe(parentId);
+	expect(childId).not.toBe(await lessonDistillationInstanceId(otherParentId));
+	expect(childId).toBe(await lessonDistillationInstanceId(parentId));
+	expect(await lessonDistillationInstanceId("reflection-org-1")).toBe(
+		"reflection-org-1-lessons",
+	);
+});
 
 describe("reflection memory reconciliation", () => {
 	const fact = (id: string, overrides: Record<string, unknown> = {}) => ({
