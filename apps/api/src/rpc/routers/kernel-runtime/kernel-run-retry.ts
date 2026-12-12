@@ -10,7 +10,7 @@ import {
 import {
 	renderDelegationWorkOrderMessage,
 	withOriginalDelegationRequest,
-} from "../kernel/delegation-dispatch";
+} from "../kernel/delegation-work-order";
 import { auditActor } from "../../audit-helpers";
 import {
 	errorMessage,

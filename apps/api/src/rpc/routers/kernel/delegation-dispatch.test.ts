@@ -1,17 +1,21 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
 	assignmentIsWriteBearing,
-	buildDelegationWorkOrder,
-	classifyDelegationFailure,
-	decideDelegationDispatch,
-	deriveDelegationContract,
-	deriveExecutionRequirement,
-	hasMatchingDelegationEntrustment,
-	MAX_DELEGATION_DEPTH,
-	renderDelegationWorkOrderMessage,
 	serializedFanOutChainEdges,
 	shouldSerializeFanOut,
+} from "./delegation-fan-out";
+import {
+	buildDelegationWorkOrder,
+	deriveDelegationContract,
+	renderDelegationWorkOrderMessage,
+} from "./delegation-work-order";
+import {
+	classifyDelegationFailure,
+	decideDelegationDispatch,
+	MAX_DELEGATION_DEPTH,
 } from "./delegation-dispatch";
+import { deriveExecutionRequirement } from "./delegation-execution-requirement";
+import { hasMatchingDelegationEntrustment } from "./delegation-authority-envelope";
 import type { KernelRouteDecision } from "./route-schema";
 import type { TediCapabilityCard } from "./tedi-capabilities";
 

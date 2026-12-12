@@ -32,7 +32,7 @@ import {
 } from "@tedix/db/queries/kernel-runtime-runs";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../../orpc";
-import { renderDelegationWorkOrderMessage } from "./delegation-dispatch";
+import { renderDelegationWorkOrderMessage } from "./delegation-work-order";
 
 export type WorkstationDispatchTrigger =
 	| "policy-auto-approval"

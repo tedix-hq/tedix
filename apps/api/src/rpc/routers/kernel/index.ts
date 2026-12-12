@@ -86,10 +86,12 @@ import {
 import {
 	buildDelegationWorkOrder,
 	type DelegationWorkOrder,
+} from "./delegation-work-order";
+import {
 	type DispatchDecision,
 	decideDelegationDispatch,
-	deriveExecutionRequirement,
 } from "./delegation-dispatch";
+import { deriveExecutionRequirement } from "./delegation-execution-requirement";
 import {
 	type DispatchPolicyLayer,
 	approvalHeldDelegationIntent,

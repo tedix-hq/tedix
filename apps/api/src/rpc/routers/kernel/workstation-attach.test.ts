@@ -5,7 +5,7 @@ import {
 	classifyDelegatedStop,
 	delegationVerifyCommand,
 } from "./delegated-stop";
-import { renderDelegationWorkOrderMessage } from "./delegation-dispatch";
+import { renderDelegationWorkOrderMessage } from "./delegation-work-order";
 import { offsetIso } from "./runtime-shared";
 
 /**

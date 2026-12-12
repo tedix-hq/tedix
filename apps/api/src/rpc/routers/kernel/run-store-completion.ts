@@ -51,7 +51,7 @@ import {
 /**
  * Read the caller-supplied output schema off a run row's opaque `metadata`
  * JSON column, defensively — `metadata.delegationWorkOrder.outputSchema` (see
- * `buildDelegationWorkOrder` in delegation-dispatch.ts, which is the only
+ * `buildDelegationWorkOrder` in delegation-work-order.ts, which is the only
  * writer of this key). Any shape mismatch (missing, wrong type, historical
  * row predating this feature) resolves to `null`, matching every other
  * defensive metadata read in this file.

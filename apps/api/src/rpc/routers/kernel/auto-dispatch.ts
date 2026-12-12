@@ -27,7 +27,7 @@ import {
 	type DelegationWorkOrder,
 	renderDelegationWorkOrderMessage,
 	withOriginalDelegationRequest,
-} from "./delegation-dispatch";
+} from "./delegation-work-order";
 import type { HomeDelegationEvidence } from "./index";
 
 export interface AutoDelegationDispatchInput {

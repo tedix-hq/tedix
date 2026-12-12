@@ -3,7 +3,7 @@ import { buildAutoDelegationDispatcher } from "./auto-dispatch";
 import {
 	buildDelegationWorkOrder,
 	type DelegationWorkOrder,
-} from "./delegation-dispatch";
+} from "./delegation-work-order";
 
 const WORK_ORDER: DelegationWorkOrder = {
 	kind: "tedi.delegate",

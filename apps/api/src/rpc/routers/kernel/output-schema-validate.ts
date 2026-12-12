@@ -3,7 +3,7 @@
  *
  * A delegation caller may OPTIONALLY supply a JSON Schema-shaped contract the
  * child tedi's final answer must satisfy. This module is deliberately split
- * from `delegation-dispatch.ts` (which THREADS the schema into the work order
+ * from `delegation-work-order.ts` (which THREADS the schema into the work order
  * text) and `run-store.ts` (which VALIDATES the child's final answer against
  * it at the relay point): three pure, dependency-free functions, no I/O.
  *

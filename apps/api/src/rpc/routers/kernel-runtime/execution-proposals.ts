@@ -62,7 +62,7 @@ import { type KernelTurnWorkInput } from "../kernel/turn-work-context";
 import { REPO_COMMIT_WRITE_KIND } from "@tedix/api-contract/schemas/repo-commit-write";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { type VoiceSttEnv, resolveVoiceMessageContent } from "@tedix/voice/stt";
-import { buildDelegationWorkOrder } from "../kernel/delegation-dispatch";
+import { buildDelegationWorkOrder } from "../kernel/delegation-work-order";
 import { classifyWorkstationDispatch } from "../kernel/dispatch-policy";
 import {
 	defaultHomeConversationIdForCaller,

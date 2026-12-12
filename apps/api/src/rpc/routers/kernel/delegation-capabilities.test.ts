@@ -7,10 +7,10 @@ import {
 import { buildAutoDelegationDispatcher } from "./auto-dispatch";
 import {
 	buildDelegationWorkOrder,
-	decideDelegationDispatch,
-	deriveExecutionRequirement,
 	renderDelegationWorkOrderMessage,
-} from "./delegation-dispatch";
+} from "./delegation-work-order";
+import { decideDelegationDispatch } from "./delegation-dispatch";
+import { deriveExecutionRequirement } from "./delegation-execution-requirement";
 import type { KernelRouteDecision } from "./route-schema";
 import type { TediCapabilityCard } from "./tedi-capabilities";
 

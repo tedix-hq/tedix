@@ -1,5 +1,5 @@
 import type { KernelContext } from "./context-assembly";
-import { deriveExecutionRequirement } from "./delegation-dispatch";
+import { deriveExecutionRequirement } from "./delegation-execution-requirement";
 import type { KernelRouteDecision } from "./route-schema";
 
 /** A standby body wakes on the dispatched message, so it counts as ready. */

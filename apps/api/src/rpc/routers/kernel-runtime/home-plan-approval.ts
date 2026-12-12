@@ -27,7 +27,7 @@ import {
 	assignmentIsWriteBearing,
 	serializedFanOutChainEdges,
 	shouldSerializeFanOut,
-} from "../kernel/delegation-dispatch";
+} from "../kernel/delegation-fan-out";
 import {
 	errorMessage,
 	homeRunProgress,

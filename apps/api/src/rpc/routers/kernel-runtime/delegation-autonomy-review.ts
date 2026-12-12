@@ -2,8 +2,8 @@ import type { BaseContext } from "../../orpc";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { decideAutonomousAction } from "@tedix/api-contract/utils/approval-policy";
 import { KernelRouteDecisionSchema } from "../kernel/route-schema";
+import { buildDelegationWorkOrder } from "../kernel/delegation-work-order";
 import {
-	buildDelegationWorkOrder,
 	decideDelegationDispatch,
 	homeDelegationWordingIsHighRisk,
 } from "../kernel/delegation-dispatch";

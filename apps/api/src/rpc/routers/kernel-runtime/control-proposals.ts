@@ -85,7 +85,7 @@ import { readChildRunStatusesForRunRows } from "../kernel/home-plan";
 import {
 	renderDelegationWorkOrderMessage,
 	withOriginalDelegationRequest,
-} from "../kernel/delegation-dispatch";
+} from "../kernel/delegation-work-order";
 import { requestRunAbort } from "../../../kernel/runtime-submission-bridge";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {

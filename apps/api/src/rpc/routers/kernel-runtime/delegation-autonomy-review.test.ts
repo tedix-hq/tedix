@@ -7,11 +7,13 @@ vi.mock("../kernel/tedi-capabilities", () => ({
 	readOrgDispatchPolicyLayer: mocks.policy,
 	getTediCapabilityCards: async () => [],
 }));
-vi.mock("../kernel/delegation-dispatch", () => ({
+vi.mock("../kernel/delegation-work-order", () => ({
 	buildDelegationWorkOrder: () => ({
 		executionRequirement: {},
 		capabilityPlan: {},
 	}),
+}));
+vi.mock("../kernel/delegation-dispatch", () => ({
 	decideDelegationDispatch: () => ({
 		canAutoDispatch: false,
 		mode: "blocked",

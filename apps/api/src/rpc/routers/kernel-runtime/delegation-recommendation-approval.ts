@@ -32,7 +32,7 @@ import {
 	updateKernelRuntimeRun,
 	transitionKernelRuntimeRunStatus,
 } from "@tedix/db/queries/kernel-runtime-runs";
-import { renderDelegationWorkOrderMessage } from "../kernel/delegation-dispatch";
+import { renderDelegationWorkOrderMessage } from "../kernel/delegation-work-order";
 import {
 	errorMessage,
 	isTerminalHomeRunStatus,
