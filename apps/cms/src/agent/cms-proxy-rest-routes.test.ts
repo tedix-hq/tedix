@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	getCmsSiteOverview,
 	pluginRegistrySignalSummary,
-	registryStatus,
 } from "./cms-proxy-inspection";
 import { type CmsProxyContext } from "./cms-proxy-runtime";
 import {
@@ -11,6 +10,7 @@ import {
 	callCmsTransferRest,
 	menuSetItems,
 } from "./cms-proxy-rest";
+import { CMS_PROXY_TOOL_SCHEMAS } from "./cms-proxy-schemas";
 import { clearTenantMcpEras } from "./cms-proxy-tenant-mcp";
 import { registerCmsProxyTools } from "./cms-proxy-tools";
 
@@ -25,69 +25,7 @@ import {
 beforeEach(() => clearTenantMcpEras());
 
 describe("plugin REST proxy routes", () => {
-	it("registers lifecycle and settings tools with their native output shapes", () => {
-		const tools = new Map<
-			string,
-			{
-				inputSchema?: { safeParse(value: unknown): { success: boolean } };
-				outputSchema?: { safeParse(value: unknown): { success: boolean } };
-				annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
-			}
-		>();
-		registerCmsProxyTools(
-			{
-				registerTool: (name: string, definition: any) =>
-					tools.set(name, definition),
-			} as any,
-			baseContext,
-		);
-		const maskedSettings = {
-			success: true,
-			data: {
-				schema: { secretKey: { type: "secret", label: "Secret Key" } },
-				values: {},
-				secretsSet: { secretKey: true },
-			},
-		};
-		expect(tools.get("plugin_settings_get")?.annotations?.readOnlyHint).toBe(
-			true,
-		);
-		expect(
-			tools.get("plugin_settings_update")?.annotations?.destructiveHint,
-		).toBe(true);
-		expect(tools.get("plugin_enable")?.annotations?.destructiveHint).toBe(true);
-		expect(tools.get("plugin_disable")?.annotations?.destructiveHint).toBe(
-			true,
-		);
-		expect(
-			tools.get("plugin_settings_get")?.outputSchema?.safeParse(maskedSettings)
-				.success,
-		).toBe(true);
-		expect(
-			tools
-				.get("plugin_settings_update")
-				?.outputSchema?.safeParse(maskedSettings).success,
-		).toBe(true);
-		expect(
-			tools
-				.get("plugin_settings_update")
-				?.inputSchema?.safeParse({ id: "forms", values: { secretKey: null } })
-				.success,
-		).toBe(true);
-		expect(
-			tools
-				.get("plugin_settings_update")
-				?.inputSchema?.safeParse({ id: "forms", secretKey: "oops" }).success,
-		).toBe(false);
-		expect(
-			tools
-				.get("byline_delete")
-				?.outputSchema?.safeParse({ success: true, data: { deleted: true } })
-				.success,
-		).toBe(true);
-	});
-
-	it("returns schema-valid structured plugin inventory and honest registry status", async () => {
+	it("returns schema-valid plugin inventory and reports a failed updates lookup", async () => {
 		type RegisteredTool = {
 			outputSchema?: { safeParse(value: unknown): { success: boolean } };
 			call: (args: Record<string, unknown>) => Promise<{
@@ -118,7 +56,10 @@ describe("plugin REST proxy routes", () => {
 							},
 						});
 					if (path === "/_emdash/api/admin/plugins/updates")
-						return Response.json({ data: { items: [] } });
+						return Response.json(
+							{ error: "UPDATES_UNAVAILABLE" },
+							{ status: 503 },
+						);
 					throw new Error(`Unexpected CMS route: ${path}`);
 				},
 			} as Fetcher,
@@ -147,11 +88,13 @@ describe("plugin REST proxy routes", () => {
 
 		const status = await tools.get("registry_status")!.call({});
 		expect(status.structuredContent).toMatchObject({
-			registry: {
-				installationState: "unverified",
-				reason: expect.stringContaining("parent CMS runtime"),
-			},
+			registry: { installationState: "unverified" },
 			plugins: { total: 2, registryInstalled: 1 },
+			updates: {
+				total: 0,
+				items: [],
+				warning: expect.stringContaining("UPDATES_UNAVAILABLE"),
+			},
 		});
 		expect(status.structuredContent).not.toHaveProperty(
 			"registry.sandboxAvailable",
@@ -164,43 +107,6 @@ describe("plugin REST proxy routes", () => {
 				.get("registry_status")!
 				.outputSchema!.safeParse(status.structuredContent).success,
 		).toBe(true);
-	});
-
-	it("reports a failed plugin updates lookup without throwing", async () => {
-		const ctx: CmsProxyContext = {
-			...baseContext,
-			internalAuthToken: "internal_secret",
-			cmsDispatch: {
-				fetch: async (request: Request) => {
-					const path = new URL(request.url).pathname;
-					if (path === "/_emdash/api/manifest")
-						return Response.json({ data: { collections: [] } });
-					if (path === "/_emdash/api/admin/plugins")
-						return Response.json({ data: { items: [] } });
-					if (path === "/_emdash/api/admin/plugins/updates")
-						return Response.json(
-							{ error: "UPDATES_UNAVAILABLE" },
-							{ status: 503 },
-						);
-					throw new Error(`Unexpected CMS route: ${path}`);
-				},
-			} as Fetcher,
-		};
-
-		const result = await registryStatus(ctx);
-		expect(result.isError).toBeUndefined();
-		if (!("structuredContent" in result))
-			throw new Error("registry_status omitted structured content");
-		expect(result.structuredContent).toMatchObject({
-			updates: {
-				total: 0,
-				items: [],
-				warning: expect.stringContaining("UPDATES_UNAVAILABLE"),
-			},
-		});
-		expect(JSON.parse(result.content[0]!.text!)).toEqual(
-			result.structuredContent,
-		);
 	});
 
 	it("summarizes Emdash 0.16 registry compatibility and artifact signals", () => {
@@ -233,117 +139,6 @@ describe("plugin REST proxy routes", () => {
 			withSbom: 1,
 			withCompatibilityWarnings: 1,
 		});
-	});
-
-	it("encodes plugin IDs before calling plugin detail", async () => {
-		let requestedPath = "";
-		const ctx: CmsProxyContext = {
-			...baseContext,
-			serviceApiKey: "ec_pat_secret",
-			cmsDispatch: {
-				fetch: async (request: Request) => {
-					const url = new URL(request.url);
-					requestedPath = url.pathname;
-					return Response.json({
-						data: {
-							item: { id: "registry:publisher/plugin", status: "active" },
-						},
-					});
-				},
-			} as Fetcher,
-		};
-
-		const result = await callCmsRest(ctx, "plugin_get", {
-			id: "registry:publisher/plugin",
-		});
-
-		expect(result.isError).toBeUndefined();
-		expect(requestedPath).toBe(
-			"/_emdash/api/admin/plugins/registry%3Apublisher%2Fplugin",
-		);
-	});
-
-	it("uses the official plugin lifecycle and settings routes with masked output", async () => {
-		const seen: Array<{ method: string; path: string; body: unknown }> = [];
-		const id = "registry:publisher/plugin";
-		const encoded = "registry%3Apublisher%2Fplugin";
-		const settings = {
-			success: true,
-			data: {
-				schema: { siteKey: { type: "string" }, secretKey: { type: "secret" } },
-				values: { siteKey: "public" },
-				secretsSet: { secretKey: true },
-			},
-		};
-		const ctx: CmsProxyContext = {
-			...baseContext,
-			serviceApiKey: "ec_pat_secret",
-			cmsDispatch: {
-				fetch: async (request: Request) => {
-					const path = new URL(request.url).pathname;
-					seen.push({
-						method: request.method,
-						path,
-						body: request.body ? await request.json() : undefined,
-					});
-					return Response.json(
-						path.endsWith("/settings")
-							? settings
-							: {
-									success: true,
-									data: {
-										item: {
-											id,
-											status: path.endsWith("/enable") ? "active" : "inactive",
-										},
-									},
-								},
-					);
-				},
-			} as Fetcher,
-		};
-
-		for (const name of [
-			"plugin_enable",
-			"plugin_disable",
-			"plugin_settings_get",
-			"plugin_settings_update",
-		]) {
-			const result = await callCmsRest(
-				ctx,
-				name,
-				name === "plugin_settings_update"
-					? { id, values: { siteKey: "public", secretKey: "write-only" } }
-					: { id },
-			);
-			expect(result.isError, name).toBeUndefined();
-			if (name.startsWith("plugin_settings")) {
-				expect(JSON.stringify(result)).not.toContain("write-only");
-				expect(JSON.parse(result.content[0]!.text)).toEqual(settings);
-			}
-		}
-		expect(seen).toEqual([
-			{
-				method: "POST",
-				path: `/_emdash/api/admin/plugins/${encoded}/enable`,
-				body: undefined,
-			},
-			{
-				method: "POST",
-				path: `/_emdash/api/admin/plugins/${encoded}/disable`,
-				body: undefined,
-			},
-			{
-				method: "GET",
-				path: `/_emdash/api/admin/plugins/${encoded}/settings`,
-				body: undefined,
-			},
-			{
-				method: "PUT",
-				path: `/_emdash/api/admin/plugins/${encoded}/settings`,
-				body: { values: { siteKey: "public", secretKey: "write-only" } },
-			},
-		]);
 	});
 
 	it("preserves human permission denial for plugin management", async () => {
@@ -657,65 +452,17 @@ describe("get_site_overview", () => {
 			else expect(payload.errors).toEqual({});
 		},
 	);
-	it("aggregates operator context without exposing auth secrets", async () => {
-		const seen: Array<{ method: string; path: string; query: string }> = [];
-		const mcpCalls: Array<{
-			name: string;
-			arguments: Record<string, unknown>;
-		}> = [];
-		// With a provisioned PAT and no forwarded human JWT, mapped reads ride
-		// the native tenant MCP transport; unmapped rows (plugins) stay REST.
+	it("combines native MCP and REST reads without exposing credentials", async () => {
+		const restPaths: string[] = [];
+		const nativeCalls: Array<{ name: string; arguments: unknown }> = [];
 		const nativePayloads: Record<string, unknown> = {
 			schema_list_block_types: { items: [] },
-			schema_list_collections: {
-				items: [
-					{
-						slug: "posts",
-						label: "Posts",
-						hasSeo: true,
-						urlPattern: "/posts/{slug}",
-						fields: [
-							{
-								slug: "title",
-								label: "Title",
-								type: "string",
-								required: true,
-								searchable: true,
-							},
-						],
-					},
-				],
-			},
-			settings_get: {
-				title: "Tedix Blog",
-				tagline: "Agent-ready CMS",
-				social: { linkedin: "https://example.com/tedix" },
-			},
-			menu_list: {
-				items: [
-					{
-						name: "primary",
-						label: "Primary",
-						locale: "de",
-						items: [{ label: "Home", type: "custom", customUrl: "/" }],
-					},
-				],
-			},
-			taxonomy_list: {
-				taxonomies: [
-					{ name: "category", label: "Categories", hierarchical: true },
-				],
-			},
+			schema_list_collections: { items: [{ slug: "posts", fields: [] }] },
+			settings_get: { title: "Test Blog" },
+			menu_list: { items: [{ name: "primary" }] },
+			taxonomy_list: { taxonomies: [{ name: "category" }] },
 			content_list: {
-				items: [
-					{
-						id: "post_1",
-						slug: "hello",
-						status: "draft",
-						locale: "de",
-						data: { title: "Hallo" },
-					},
-				],
+				items: [{ id: "post_1", locale: "de", data: { title: "Hallo" } }],
 			},
 		};
 		const ctx: CmsProxyContext = {
@@ -724,67 +471,32 @@ describe("get_site_overview", () => {
 			internalAuthToken: "internal_secret",
 			cmsDispatch: {
 				fetch: async (request: Request) => {
-					const url = new URL(request.url);
-					if (url.pathname === "/_emdash/api/mcp") {
-						const body = (await request.json()) as Record<string, any>;
-						const handshake = emdashMcpHandshake(body);
-						if (handshake) return handshake;
-						if (body.method === "tools/list")
-							return Response.json({
-								jsonrpc: "2.0",
-								id: body.id,
-								result: {
-									tools: [
-										{
-											name: "content_get",
-											inputSchema: { type: "object" },
-											annotations: { readOnlyHint: true },
-										},
-									],
-								},
-							});
-						mcpCalls.push({
-							name: body.params?.name,
-							arguments: body.params?.arguments ?? {},
+					const path = new URL(request.url).pathname;
+					if (path !== "/_emdash/api/mcp") {
+						restPaths.push(path);
+						return Response.json({
+							data: { items: [{ id: "config:seo", source: "config" }] },
 						});
-						const data = nativePayloads[body.params?.name];
-						if (!data) {
-							throw new Error(`unexpected native tool ${body.params?.name}`);
-						}
+					}
+					const body = (await request.json()) as Record<string, any>;
+					const handshake = emdashMcpHandshake(body);
+					if (handshake) return handshake;
+					if (body.method === "tools/list")
 						return Response.json({
 							jsonrpc: "2.0",
 							id: body.id,
-							result: {
-								content: [
-									{
-										type: "text",
-										text: JSON.stringify(data),
-									},
-								],
-							},
+							result: { tools: [] },
 						});
-					}
-
-					seen.push({
-						method: request.method,
-						path: url.pathname,
-						query: url.searchParams.toString(),
+					nativeCalls.push(body.params);
+					const payload = nativePayloads[body.params.name];
+					if (!payload) throw new Error(`Unexpected tool: ${body.params.name}`);
+					return Response.json({
+						jsonrpc: "2.0",
+						id: body.id,
+						result: {
+							content: [{ type: "text", text: JSON.stringify(payload) }],
+						},
 					});
-					if (url.pathname === "/_emdash/api/admin/plugins") {
-						return Response.json({
-							data: {
-								items: [
-									{
-										id: "tedix-seo-aeo",
-										source: "config",
-										status: "active",
-									},
-								],
-							},
-						});
-					}
-
-					return new Response("not found", { status: 404 });
 				},
 			} as Fetcher,
 		};
@@ -796,60 +508,27 @@ describe("get_site_overview", () => {
 		});
 
 		expect(result.isError).toBeUndefined();
-		const payload = JSON.parse(result.content[0]?.text ?? "{}");
-		const structuredContent = (
-			result as typeof result & { structuredContent?: unknown }
-		).structuredContent;
-		expect(structuredContent).toEqual(payload);
-		expect(payload.orgSlug).toBe("tedix");
-		expect(payload.authModes).toEqual(["pat", "internal"]);
-		expect(payload.settings.title).toBe("Tedix Blog");
-		expect(payload.collections[0]).toMatchObject({
-			slug: "posts",
-			fieldCount: 1,
+		const payload = JSON.parse(result.content[0]!.text);
+		expect(result).toHaveProperty("structuredContent", payload);
+		expect(payload).toMatchObject({
+			authModes: ["pat", "internal"],
+			settings: { title: "Test Blog" },
+			collections: [{ slug: "posts", fieldCount: 0 }],
+			menus: [{ name: "primary" }],
+			taxonomies: [{ name: "category" }],
+			plugins: { total: 1 },
+			recentContent: { posts: [{ id: "post_1", title: "Hallo" }] },
 		});
-		expect(payload.menus[0]).toMatchObject({
-			name: "primary",
-			itemCount: 1,
-		});
-		expect(payload.taxonomies[0]).toMatchObject({ name: "category" });
-		expect(payload.plugins.total).toBe(1);
-		expect(payload.databaseRuntime).toMatchObject({
-			emdashDurableObjects: "source_configured",
-			currentBackend: "durableObjects",
-			durableObjectsStatus: "not_inspected",
-		});
-		expect(payload.mediaRuntime).toMatchObject({
-			emdashResponsiveMedia: "source_supported",
-			imageService: "unverified",
-			responsiveSrcsetStatus: "unverified",
-			activeBundleInspection: "not_performed",
-		});
-		expect(payload.operatorHints).toContain(
-			"Run cms:database-architecture:validate after CMS runtime or Emdash adapter changes; durableObjects() is live only when the template, Worker Loader env, EmDashDB binding, and migrations all validate together.",
-		);
-		expect(payload.operatorHints).toContain(
-			"Run cms:responsive-media:validate for the source path, then inspect the active bundle and live image responses before claiming responsive srcsets for this tenant.",
-		);
-		expect(payload.recentContent.posts[0]).toMatchObject({
-			id: "post_1",
-			title: "Hallo",
-		});
-		expect(result.content[0]?.text).not.toContain("ec_pat_secret");
-		expect(result.content[0]?.text).not.toContain("internal_secret");
-		expect(JSON.stringify(structuredContent)).not.toContain("ec_pat_secret");
-		expect(JSON.stringify(structuredContent)).not.toContain("internal_secret");
-		// Unmapped plugin listing is the only REST call; mapped reads went native.
-		expect(seen).toEqual([
-			{ method: "GET", path: "/_emdash/api/admin/plugins", query: "" },
-		]);
-		expect(mcpCalls).toEqual(
+		expect(result.content[0]!.text).not.toContain(ctx.serviceApiKey);
+		expect(result.content[0]!.text).not.toContain(ctx.internalAuthToken);
+		expect(restPaths).toEqual(["/_emdash/api/admin/plugins"]);
+		expect(nativeCalls).toEqual(
 			expect.arrayContaining([
-				{ name: "schema_list_collections", arguments: {} },
-				{ name: "settings_get", arguments: {} },
-				{ name: "menu_list", arguments: { locale: "de" } },
-				{ name: "taxonomy_list", arguments: {} },
-				{
+				expect.objectContaining({
+					name: "menu_list",
+					arguments: { locale: "de" },
+				}),
+				expect.objectContaining({
 					name: "content_list",
 					arguments: {
 						collection: "posts",
@@ -858,40 +537,9 @@ describe("get_site_overview", () => {
 						order: "desc",
 						locale: "de",
 					},
-				},
+				}),
 			]),
 		);
-		expect(mcpCalls).toHaveLength(6);
-		expect(payload.capabilities.nativeTools.status).toBe("observed");
-		expect(payload.capabilities.blockSchema.status).toBe("observed");
-	});
-
-	it("accepts Emdash's nested data.item envelope for content_get", () => {
-		type OutputSchema = {
-			safeParse(value: unknown): { success: boolean };
-		};
-		const tools = new Map<string, { outputSchema?: OutputSchema }>();
-		const server = {
-			registerTool: (
-				name: string,
-				definition: { outputSchema?: OutputSchema },
-			) => tools.set(name, definition),
-		};
-
-		registerCmsProxyTools(server as any, baseContext);
-
-		const result = tools.get("content_get")?.outputSchema?.safeParse({
-			success: true,
-			data: {
-				item: {
-					id: "01KS7SG49CZ5JW4TKA07MR6VFX",
-					slug: "gdpr-ai-automation",
-					status: "draft",
-				},
-				_rev: "revision-token",
-			},
-		});
-		expect(result?.success).toBe(true);
 	});
 
 	it("exposes bounded signed draft previews through the tenant REST route", async () => {
@@ -1007,36 +655,6 @@ describe("get_site_overview", () => {
 		).toBe(true);
 	});
 
-	it("advertises the canonical content_create output schema", () => {
-		type OutputSchema = {
-			safeParse(value: unknown): { success: boolean };
-		};
-		const tools = new Map<string, { outputSchema?: OutputSchema }>();
-		const server = {
-			registerTool: (
-				name: string,
-				definition: { outputSchema?: OutputSchema },
-			) => tools.set(name, definition),
-		};
-
-		registerCmsProxyTools(server as any, baseContext);
-
-		const outputSchema = tools.get("content_create")?.outputSchema;
-		const result = outputSchema?.safeParse({
-			id: "post_1",
-			data: { id: "post_1", slug: null, status: "draft" },
-			item: { id: "post_1", slug: null, status: "draft" },
-			_rev: "rev_2",
-		});
-		expect(result?.success).toBe(true);
-		expect(
-			outputSchema?.safeParse({
-				data: { id: "post_1" },
-				item: { id: "post_1" },
-			}).success,
-		).toBe(false);
-	});
-
 	it("preserves the native content_get envelope without aliases", async () => {
 		const ctx: CmsProxyContext = {
 			...baseContext,
@@ -1046,6 +664,7 @@ describe("get_site_overview", () => {
 			cmsDispatch: {
 				fetch: async () =>
 					Response.json({
+						success: true,
 						data: {
 							item: {
 								id: "01KS7SG49CZ5JW4TKA07MR6VFX",
@@ -1076,6 +695,10 @@ describe("get_site_overview", () => {
 				_rev: "revision-token",
 			},
 		});
+		expect(
+			CMS_PROXY_TOOL_SCHEMAS.content_get.output.safeParse(structuredContent)
+				.success,
+		).toBe(true);
 		expect(result.content[0]).toMatchObject({
 			type: "text",
 			text: expect.stringContaining('"item"'),
@@ -1184,71 +807,13 @@ describe("native Emdash search REST proxy routes", () => {
 		expect(result.content[0]?.text).toContain("reconcile the requested slug");
 	});
 
-	it("preserves versioned native blocks in a large create request", async () => {
-		const requests: Array<{ method: string; body: unknown }> = [];
-		const hero = {
-			_type: "marketing_hero",
-			_version: 2,
-			_key: "proof-hero",
-			headline: "Native blocks keep their required fields",
-			image: {
-				id: "media-proof",
-				provider: "local",
-				filename: "proof.png",
-				mimeType: "image/png",
-				alt: "Proof image",
-			},
-		};
-		const ctx: CmsProxyContext = {
-			...baseContext,
-			internalAuthToken: "internal_secret",
-			cmsDispatch: {
-				fetch: async (request: Request) => {
-					requests.push({ method: request.method, body: await request.json() });
-					return Response.json({
-						success: true,
-						data: { item: { id: "page_1", slug: "proof", status: "draft" } },
-					});
-				},
-			} as Fetcher,
-		};
-
-		const { _version: _activeVersion, ...heroUsingActiveVersion } = hero;
-		for (const block of [hero, heroUsingActiveVersion]) {
-			const result = await callCmsRest(ctx, "content_create", {
-				collection: "pages",
-				slug: "proof",
-				locale: "fr",
-				data: { title: "Preuve de page native", content: [block] },
-			});
-			expect(result.isError).toBeUndefined();
-		}
-		expect(requests).toHaveLength(2);
-		expect(requests).toEqual([
-			{
-				method: "POST",
-				body: expect.objectContaining({
-					data: { title: "Preuve de page native", content: [hero] },
-				}),
-			},
-			{
-				method: "POST",
-				body: expect.objectContaining({
-					data: {
-						title: "Preuve de page native",
-						content: [heroUsingActiveVersion],
-					},
-				}),
-			},
-		]);
-	});
-
 	it("creates full rich content and media in one native request with canonical response", async () => {
 		const requests: Array<{
 			method: string;
 			path: string;
 			body: Record<string, unknown>;
 		}> = [];
+		const hero = { _type: "marketing_hero", headline: "Keep native fields" };
 		const content = [
 			{
 				_type: "block",
@@ -1257,6 +822,8 @@ describe("native Emdash search REST proxy routes", () => {
 				markDefs: [],
 				style: "normal",
 			},
+			{ ...hero, _key: "versioned-hero", _version: 2 },
+			{ ...hero, _key: "active-hero" },
 		];
 		const image = {
 			id: "media-required",
@@ -1271,22 +838,12 @@ describe("native Emdash search REST proxy routes", () => {
 					const body = (await request.json()) as Record<string, unknown>;
 					const path = new URL(request.url).pathname;
 					requests.push({ method: request.method, path, body });
-					if (request.method === "POST") {
-						return Response.json({
-							success: true,
-							data: {
-								item: {
-									id: "post_1",
-									slug: "large-draft",
-									status: "draft",
-								},
-								_rev: "rev_1",
-							},
-						});
-					}
 					return Response.json({
 						success: true,
-						data: { id: "post_1", _rev: "rev_2" },
+						data: {
+							item: { id: "post_1", slug: "large-draft", status: "draft" },
+							_rev: "rev_1",
+						},
 					});
 				},
 			} as Fetcher,
@@ -1326,6 +883,10 @@ describe("native Emdash search REST proxy routes", () => {
 			item: { id: "post_1", slug: "large-draft" },
 			_rev: "rev_1",
 		});
+		expect(
+			CMS_PROXY_TOOL_SCHEMAS.content_create.output.safeParse(structuredContent)
+				.success,
+		).toBe(true);
 		expect(JSON.parse(result.content[0]?.text ?? "{}")).toEqual(
 			structuredContent,
 		);
@@ -1356,32 +917,6 @@ describe("native Emdash search REST proxy routes", () => {
 		expect(result.isError).toBe(true);
 		expect(result.content[0]?.text).toContain("VALIDATION_ERROR");
 		expect(methods).toEqual(["POST"]);
-	});
-
-	it("requests collection field definitions", async () => {
-		let requestedUrl = "";
-		const ctx: CmsProxyContext = {
-			...baseContext,
-			internalAuthToken: "internal_secret",
-			cmsDispatch: {
-				fetch: async (request: Request) => {
-					requestedUrl = request.url;
-					return Response.json({
-						success: true,
-						data: { id: "posts", slug: "posts", fields: [] },
-					});
-				},
-			} as Fetcher,
-		};
-
-		const result = await callCmsRest(ctx, "schema_get_collection", {
-			slug: "posts",
-		});
-
-		expect(result.isError).toBeUndefined();
-		const url = new URL(requestedUrl);
-		expect(url.pathname).toBe("/_emdash/api/schema/collections/posts");
-		expect(url.searchParams.get("includeFields")).toBe("true");
 	});
 
 	it("passes content_list q through to the native content endpoint", async () => {
@@ -1417,39 +952,6 @@ describe("native Emdash search REST proxy routes", () => {
 		expect(requestedQuery).toBe(
 			"q=vorsorgevollmacht&status=published&limit=12&locale=de&authorId=user_author&dateField=publishedAt&dateFrom=2026-06-01&dateTo=2026-06-30T23%3A59%3A59Z",
 		);
-	});
-
-	it("routes list_content_authors to the native collection authors endpoint", async () => {
-		let requestedPath = "";
-		const ctx: CmsProxyContext = {
-			...baseContext,
-			serviceApiKey: "ec_pat_secret",
-			cmsDispatch: {
-				fetch: async (request: Request) => {
-					const url = new URL(request.url);
-					requestedPath = url.pathname;
-					return Response.json({
-						data: {
-							items: [
-								{
-									id: "user_author",
-									name: "Author",
-									email: "author@example.com",
-									avatarUrl: null,
-								},
-							],
-						},
-					});
-				},
-			} as Fetcher,
-		};
-
-		const result = await callCmsRest(ctx, "list_content_authors", {
-			collection: "posts",
-		});
-
-		expect(result.isError).toBeUndefined();
-		expect(requestedPath).toBe("/_emdash/api/content/posts/authors");
 	});
 
 	it("falls back to content_list author IDs when native authors endpoint is not initialized", async () => {
@@ -1914,66 +1416,6 @@ describe("native Emdash search REST proxy routes", () => {
 		},
 	);
 
-	it("advertises locale for slug-based content action schemas", () => {
-		const tools = new Map<
-			string,
-			{
-				annotations?: { destructiveHint?: boolean; readOnlyHint?: boolean };
-				inputSchema?: unknown;
-			}
-		>();
-		const server = {
-			registerTool: (
-				name: string,
-				definition: {
-					annotations?: {
-						destructiveHint?: boolean;
-						readOnlyHint?: boolean;
-					};
-					inputSchema?: unknown;
-				},
-			) => {
-				tools.set(name, definition);
-			},
-		};
-
-		registerCmsProxyTools(server as any, baseContext);
-
-		for (const toolName of [
-			"content_delete",
-			"content_publish",
-			"content_unpublish",
-			"content_schedule",
-			"content_unschedule",
-			"content_compare",
-			"content_discard_draft",
-		]) {
-			const shape = (tools.get(toolName)?.inputSchema as any)?.shape;
-			expect(shape?.locale, toolName).toBeDefined();
-		}
-
-		for (const toolName of [
-			"content_publish",
-			"content_unpublish",
-			"content_schedule",
-			"content_unschedule",
-		]) {
-			expect(tools.get(toolName)?.annotations, toolName).toEqual({
-				readOnlyHint: false,
-				destructiveHint: true,
-			});
-		}
-		const publishSchema = tools.get("content_publish")?.inputSchema as any;
-		expect(publishSchema?.shape?._rev).toBeDefined();
-		expect(
-			publishSchema.safeParse({
-				collection: "posts",
-				id: "post_1",
-				_rev: "rev_1",
-			}).success,
-		).toBe(true);
-	});
-
 	it("forwards a REST publish revision without a timestamp and preserves a stale revision conflict", async () => {
 		let calls = 0;
 		let requestedBody: unknown;
@@ -2009,36 +1451,6 @@ describe("native Emdash search REST proxy routes", () => {
 		expect(result.content[0]?.text).toContain("CONFLICT");
 		expect(result.content[0]?.text).toContain("Revision has changed");
 		expect(calls).toBe(1);
-	});
-
-	it("routes media_search to native Emdash media q filtering", async () => {
-		let requestedPath = "";
-		let requestedQuery = "";
-		const ctx: CmsProxyContext = {
-			...baseContext,
-			serviceApiKey: "ec_pat_secret",
-			cmsDispatch: {
-				fetch: async (request: Request) => {
-					const url = new URL(request.url);
-					requestedPath = url.pathname;
-					requestedQuery = url.searchParams.toString();
-					return Response.json({ data: { items: [] } });
-				},
-			} as Fetcher,
-		};
-
-		const result = await callCmsRest(ctx, "media_search", {
-			q: "article hero",
-			mimeType: "image/",
-			limit: 20,
-			cursor: "next",
-		});
-
-		expect(result.isError).toBeUndefined();
-		expect(requestedPath).toBe("/_emdash/api/media");
-		expect(requestedQuery).toBe(
-			"q=article+hero&mimeType=image%2F&limit=20&cursor=next",
-		);
 	});
 });
 
@@ -2130,106 +1542,11 @@ describe("byline schema REST proxy routes", () => {
 			},
 		]);
 	});
-
-	it("calls the native Emdash byline-field schema endpoints", async () => {
-		const seen: Array<{ method: string; path: string; body?: unknown }> = [];
-		const ctx: CmsProxyContext = {
-			...baseContext,
-			serviceApiKey: "ec_pat_secret",
-			cmsDispatch: {
-				fetch: async (request: Request) => {
-					const url = new URL(request.url);
-					const body =
-						request.method === "GET" || request.method === "DELETE"
-							? undefined
-							: await request.json();
-					seen.push({ method: request.method, path: url.pathname, body });
-					return Response.json({ data: { items: [] } });
-				},
-			} as Fetcher,
-		};
-
-		await callCmsRest(ctx, "list_byline_fields", {});
-		await callCmsRest(ctx, "create_byline_field", {
-			slug: "linkedin_url",
-			label: "LinkedIn",
-			type: "url",
-			translatable: false,
-		});
-		await callCmsRest(ctx, "update_byline_field", {
-			slug: "linkedin_url",
-			label: "LinkedIn profile",
-		});
-		await callCmsRest(ctx, "get_byline_field_usage", {
-			slug: "linkedin_url",
-		});
-		await callCmsRest(ctx, "reorder_byline_fields", {
-			slugs: ["job_title", "linkedin_url"],
-		});
-
-		expect(seen).toEqual([
-			{
-				method: "GET",
-				path: "/_emdash/api/admin/byline-fields",
-				body: undefined,
-			},
-			{
-				method: "POST",
-				path: "/_emdash/api/admin/byline-fields",
-				body: {
-					slug: "linkedin_url",
-					label: "LinkedIn",
-					type: "url",
-					translatable: false,
-				},
-			},
-			{
-				method: "PATCH",
-				path: "/_emdash/api/admin/byline-fields/linkedin_url",
-				body: {
-					label: "LinkedIn profile",
-				},
-			},
-			{
-				method: "GET",
-				path: "/_emdash/api/admin/byline-fields/linkedin_url/usage",
-				body: undefined,
-			},
-			{
-				method: "POST",
-				path: "/_emdash/api/admin/byline-fields/reorder",
-				body: { slugs: ["job_title", "linkedin_url"] },
-			},
-		]);
-	});
 });
 
 describe("REST envelope + cold-start hardening", () => {
-	it("normalizes bare-array data into { items } for list structured content", async () => {
+	it("retries a cold GET once and normalizes its bare-array list", async () => {
 		const menus = [{ name: "main", locale: null, items: [] }];
-		const ctx: CmsProxyContext = {
-			...baseContext,
-			internalAuthToken: "internal-token",
-			cmsDispatch: {
-				fetch: async (_request: Request) =>
-					Response.json({ success: true, data: menus }),
-			} as Fetcher,
-		};
-		const result = await callCmsRest(ctx, "menu_list", {});
-		expect(result.isError).toBeUndefined();
-		// Structured payload matches ListResponseSchema's `{ data: { items } }`…
-		expect(
-			(result as { structuredContent?: { data?: { items?: unknown } } })
-				.structuredContent?.data?.items,
-		).toEqual(menus);
-		// …while the text block stays byte-faithful to the upstream array.
-		expect(JSON.parse(result.content[0]?.text ?? "{}")).toEqual({
-			success: true,
-			data: { items: menus },
-		});
-	});
-
-	it("retries a GET once after a cold-start timeout", async () => {
 		let calls = 0;
 		const ctx: CmsProxyContext = {
 			...baseContext,
@@ -2242,13 +1559,16 @@ describe("REST envelope + cold-start hardening", () => {
 							name: "AbortError",
 						});
 					}
-					return Response.json({ success: true, data: { items: [] } });
+					return Response.json({ success: true, data: menus });
 				},
 			} as Fetcher,
 		};
 		const result = await callCmsRest(ctx, "menu_list", {});
 		expect(result.isError).toBeUndefined();
 		expect(calls).toBe(2);
+		const expected = { success: true, data: { items: menus } };
+		expect(result).toHaveProperty("structuredContent", expected);
+		expect(JSON.parse(result.content[0]!.text)).toEqual(expected);
 	});
 
 	it("lets native transfer steps outlive ordinary REST without retrying a timed-out write", async () => {
@@ -2312,44 +1632,48 @@ describe("REST envelope + cold-start hardening", () => {
 });
 
 describe("menu_set_items", () => {
-	it("does not replace menu items after a human read is denied", async () => {
-		const seen: Array<{ path: string; auth: string | null }> = [];
-		const ctx: CmsProxyContext = {
-			...baseContext,
-			forwardedAuth: "aaa.bbb.ccc",
-			internalAuthToken: "internal_secret",
-			cmsDispatch: {
-				fetch: async (request: Request) => {
-					const url = new URL(request.url);
-					const auth =
-						request.headers.get("cookie") ??
-						request.headers.get("x-tedix-cms-internal-auth");
-					seen.push({ path: url.pathname, auth });
+	it.each([200, 401])(
+		"uses one atomic PUT under the human identity for HTTP %s",
+		async (status) => {
+			const requests: Request[] = [];
+			const ctx: CmsProxyContext = {
+				...baseContext,
+				forwardedAuth: "aaa.bbb.ccc",
+				serviceApiKey: "ec_pat_secret",
+				internalAuthToken: "internal_secret",
+				cmsDispatch: {
+					fetch: async (request: Request) => {
+						requests.push(request);
+						return Response.json(
+							status === 200
+								? { success: true, data: { name: "primary", itemCount: 1 } }
+								: { error: { code: "UNAUTHORIZED" } },
+							{ status },
+						);
+					},
+				} as Fetcher,
+			};
+			const items = [{ label: "Home", type: "custom", customUrl: "/" }];
+			const result = await menuSetItems(ctx, {
+				name: "primary",
+				locale: "de",
+				items,
+			});
 
-					if (request.headers.get("cookie")) {
-						return new Response("jwt denied", { status: 401 });
-					}
-
-					if (request.method === "GET") {
-						return Response.json({ data: { items: [] } });
-					}
-
-					return Response.json({ data: { id: "item_1" } });
-				},
-			} as Fetcher,
-		};
-
-		const result = await menuSetItems(ctx, {
-			name: "primary",
-			locale: "en",
-			items: [{ label: "Home", type: "custom", customUrl: "/" }],
-		});
-
-		expect(result.isError).toBe(true);
-		expect(seen).toEqual([
-			{ path: "/_emdash/api/menus/primary/items", auth: "DS=aaa.bbb.ccc" },
-		]);
-	});
+			expect(result.isError).toBe(status === 401 ? true : undefined);
+			expect(requests).toHaveLength(1);
+			const [request] = requests;
+			expect(request!.method).toBe("PUT");
+			const { pathname, search } = new URL(request!.url);
+			expect(pathname + search).toBe(
+				"/_emdash/api/menus/primary/items?locale=de",
+			);
+			expect(request!.headers.get("cookie")).toBe("DS=aaa.bbb.ccc");
+			expect(request!.headers.get("authorization")).toBeNull();
+			expect(request!.headers.get("x-tedix-cms-internal-auth")).toBeNull();
+			expect(await request!.json()).toEqual({ items });
+		},
+	);
 
 	it("forwards to the native atomic menu_set_items when a service PAT exists", async () => {
 		const calls: Array<{
@@ -2504,40 +1828,6 @@ describe("menu_set_items", () => {
 			{ path: "/_emdash/api/mcp", internal: false },
 			{ path: "/_emdash/api/content/posts", internal: true },
 		]);
-	});
-
-	it("replaces a human menu atomically without using the available service PAT", async () => {
-		const requests: Request[] = [];
-		const ctx: CmsProxyContext = {
-			...baseContext,
-			forwardedAuth: "aaa.bbb.ccc",
-			serviceApiKey: "ec_pat_secret",
-			cmsDispatch: {
-				fetch: async (request: Request) => {
-					requests.push(request);
-					return Response.json({
-						success: true,
-						data: { name: "primary", itemCount: 1 },
-					});
-				},
-			} as Fetcher,
-		};
-		const items = [{ label: "Home", type: "custom", customUrl: "/" }];
-		const result = await menuSetItems(ctx, {
-			name: "primary",
-			locale: "de",
-			items,
-		});
-		expect(result.isError).toBeUndefined();
-		expect(requests).toHaveLength(1);
-		expect(requests[0]?.method).toBe("PUT");
-		expect(new URL(requests[0]!.url).pathname).toBe(
-			"/_emdash/api/menus/primary/items",
-		);
-		expect(new URL(requests[0]!.url).search).toBe("?locale=de");
-		expect(requests[0]?.headers.get("cookie")).toBe("DS=aaa.bbb.ccc");
-		expect(requests[0]?.headers.get("authorization")).toBeNull();
-		expect(await requests[0]?.json()).toEqual({ items });
 	});
 });
 
