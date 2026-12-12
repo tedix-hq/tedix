@@ -15,7 +15,7 @@ import type { DbClient } from "../../client";
 import { coreStore, jsonRead } from "../../core-store/dialect";
 import { catalogTables } from "./catalog-tables";
 import { resolveDriftReport, saveDriftReport } from "./drift-reports";
-import { checkCatalogIntegrity } from "./mcp-tools";
+import { checkCatalogIntegrity } from "@tedix/db/queries/catalog/catalog-integrity";
 import { syncCatalogToolsToApp } from "./sync-tools-to-app";
 import { shouldProjectCatalogToolsFromBaseApp } from "./tool-source-policy";
 import { checkUpstreamDrift } from "./upstream-drift";

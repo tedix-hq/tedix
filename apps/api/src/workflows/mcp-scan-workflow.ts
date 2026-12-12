@@ -49,8 +49,8 @@ import {
 	syncCatalogMcpPrompts,
 	syncCatalogMcpResources,
 	syncCatalogMcpResourceTemplates,
-	syncCatalogMcpTools,
-} from "@tedix/db/queries/catalog/mcp-tools";
+} from "@tedix/db/queries/catalog/catalog-surface-sync";
+import { syncCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { syncCatalogMcpSkills } from "@tedix/db/queries/catalog/mcp-skills";
 import {
 	syncCatalogToolsToApp,

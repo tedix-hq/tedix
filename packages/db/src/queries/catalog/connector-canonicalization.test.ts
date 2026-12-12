@@ -18,7 +18,7 @@ import {
 	getCatalogAppBySlug,
 	qualifySlugWithDomain,
 } from "./get-app";
-import { checkCatalogIntegrity } from "./mcp-tools";
+import { checkCatalogIntegrity } from "@tedix/db/queries/catalog/catalog-integrity";
 import { mergeCatalogApps } from "./merge";
 import { getCatalogStoreListings } from "./store-listings";
 import { syncCatalogAppFromStore } from "./upsert-sync";

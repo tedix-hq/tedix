@@ -10,10 +10,8 @@ import { jsonWrite } from "../../core-store/dialect";
 import { batchNonEmpty } from "../../utils/batch";
 import { catalogTables } from "./catalog-tables";
 import { getCatalogAppById } from "./get-app";
-import {
-	getCatalogMcpTools,
-	projectCatalogToolsFromBaseApp,
-} from "./mcp-tools";
+import { getCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
+import { projectCatalogToolsFromBaseApp } from "@tedix/db/queries/catalog/catalog-surface-sync";
 import {
 	catalogMcpToolSourceHash,
 	catalogMcpToolSourceRef,

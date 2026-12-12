@@ -24,7 +24,7 @@ import {
 	getLinkedOpenApiCatalogSnapshot,
 	listApiSyncApps,
 } from "@tedix/db/queries/apps";
-import { projectCatalogToolsFromBaseApp } from "@tedix/db/queries/catalog/mcp-tools";
+import { projectCatalogToolsFromBaseApp } from "@tedix/db/queries/catalog/catalog-surface-sync";
 import { reportUnclassifiedWriteCapability } from "@tedix/db/queries/catalog/write-capability";
 import { publishMcpListChangedEvents } from "../lib/mcp-subscriptions";
 import { runGoogleDiscoveryToolImport } from "../services/google-discovery-tool-import";

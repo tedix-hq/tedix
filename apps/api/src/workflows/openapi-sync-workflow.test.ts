@@ -26,7 +26,7 @@ vi.mock("@tedix/db/queries/apps", () => ({
 	listApiSyncApps: mocks.list,
 }));
 vi.mock("@tedix/db/queries/app-records", () => ({ getAppById: mocks.app }));
-vi.mock("@tedix/db/queries/catalog/mcp-tools", () => ({
+vi.mock("@tedix/db/queries/catalog/catalog-surface-sync", () => ({
 	projectCatalogToolsFromBaseApp: mocks.projection,
 }));
 vi.mock("@tedix/db/queries/catalog/write-capability", () => ({

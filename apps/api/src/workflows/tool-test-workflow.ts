@@ -32,7 +32,7 @@ import {
 import type { KernelExecutionAttempt } from "../rpc/routers/kernel/gateway-attribution";
 
 import { getCatalogAppById } from "@tedix/db/queries/catalog/get-app";
-import { getCatalogMcpTools } from "@tedix/db/queries/catalog/mcp-tools";
+import { getCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import {
 	getToolsNeedingTest,
 	insertToolTest,

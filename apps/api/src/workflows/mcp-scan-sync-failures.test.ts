@@ -25,7 +25,7 @@ vi.mock("@tedix/db/queries/catalog/health-metrics", () => ({
 vi.mock("@tedix/db/queries/catalog/health-history", () => ({
 	insertCatalogHealthHistory: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/catalog/mcp-tools", () => ({
+vi.mock("@tedix/db/queries/catalog/catalog-tool-sync", () => ({
 	syncCatalogMcpTools: vi.fn(async () => ({
 		drifts: [],
 		added: 0,

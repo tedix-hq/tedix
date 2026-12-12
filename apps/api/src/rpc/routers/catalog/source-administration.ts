@@ -47,8 +47,8 @@ import {
 	syncCatalogMcpPrompts,
 	syncCatalogMcpResourceTemplates,
 	syncCatalogMcpResources,
-	syncCatalogMcpTools,
-} from "@tedix/db/queries/catalog/mcp-tools";
+} from "@tedix/db/queries/catalog/catalog-surface-sync";
+import { syncCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { propagateTools } from "@tedix/db/queries/catalog/fork-propagation";
 import {
 	publishMcpCatalogInventoryEvents,
@@ -592,7 +592,7 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 			// exactly what this caller submitted; otherwise reject so the caller
 			// retries rather than receiving success for a mixed set.
 			const { getCatalogMcpTools } =
-				await import("@tedix/db/queries/catalog/mcp-tools");
+				await import("@tedix/db/queries/catalog/catalog-tool-sync");
 			const [stored, storedTools] = await Promise.all([
 				getCatalogAppById(db, result.app.id),
 				getCatalogMcpTools(db, result.app.id, { includeRemoved: false }),

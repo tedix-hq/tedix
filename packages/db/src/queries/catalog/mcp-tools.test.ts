@@ -12,12 +12,12 @@ import {
 import { apps } from "../../schema/apps";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
+import { checkCatalogIntegrity } from "@tedix/db/queries/catalog/catalog-integrity";
 import {
-	checkCatalogIntegrity,
 	syncCatalogMcpPrompts,
 	syncCatalogMcpResourceTemplates,
-	syncCatalogMcpTools,
-} from "./mcp-tools";
+} from "@tedix/db/queries/catalog/catalog-surface-sync";
+import { syncCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 
 const CATALOG_APP_ID = "catalog-dataforseo";
 

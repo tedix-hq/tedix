@@ -3,7 +3,7 @@ import { createRouterClient } from "@orpc/server";
 import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/app";
 import { createDbClient } from "@tedix/db/client";
 import { getCatalogAppById } from "@tedix/db/queries/catalog/get-app";
-import { getCatalogMcpTools } from "@tedix/db/queries/catalog/mcp-tools";
+import { getCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { getCatalogStoreListings } from "@tedix/db/queries/catalog/store-listings";
 import * as vendorVariants from "@tedix/db/queries/catalog/vendor-variants";
 import { apps } from "@tedix/db/schema/apps";

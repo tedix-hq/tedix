@@ -5,10 +5,8 @@ import { ErrorCodes, createError } from "../../orpc";
 import { CatalogProxyAppToolMutationError } from "@tedix/db/queries/catalog/tool-source-policy";
 import type { ConnectionCredentialProfile } from "@tedix/api-contract/schemas/connections";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
-import {
-	backfillCatalogToolProvenance,
-	projectCatalogToolsFromBaseApp,
-} from "@tedix/db/queries/catalog/mcp-tools";
+import { backfillCatalogToolProvenance } from "@tedix/db/queries/catalog/catalog-integrity";
+import { projectCatalogToolsFromBaseApp } from "@tedix/db/queries/catalog/catalog-surface-sync";
 import { createAppWithId, updateApp } from "@tedix/db/queries/app-records";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import {

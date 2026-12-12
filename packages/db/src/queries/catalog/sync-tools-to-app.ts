@@ -33,7 +33,7 @@ import type {
 import { batchNonEmpty } from "../../utils/batch";
 import { getConnectionProviderByDescopeAppId } from "../connection-providers";
 import { getCatalogAppById } from "./get-app";
-import { getCatalogMcpTools } from "./mcp-tools";
+import { getCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import {
 	CatalogProxyAppToolMutationError,
 	type ConnectionScope,

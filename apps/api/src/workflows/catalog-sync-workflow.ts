@@ -63,7 +63,7 @@ import { NonRetryableError } from "cloudflare:workflows";
 import type { DbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { withCoreStoreSteps } from "./core-store-step";
-import { syncCatalogMcpTools } from "@tedix/db/queries/catalog/mcp-tools";
+import { syncCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import {
 	getCatalogSnapshotStats,
 	listEnabledCatalogAppsForVectorSync,
