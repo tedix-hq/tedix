@@ -34,6 +34,17 @@ export const TIER_DESCRIPTIONS: Record<RoutingTier, string> = {
 
 export type EffortLevel = NonNullable<RunnerModelChoice["effort"]>;
 
+export const DEFAULT_EFFORT_SENTINEL = "__default__";
+
+export const EFFORT_LABELS: Record<string, string> = {
+	[DEFAULT_EFFORT_SENTINEL]: "Model default",
+	low: "Low",
+	medium: "Medium",
+	high: "High",
+	xhigh: "Extra high",
+	max: "Max",
+};
+
 export function toggleDirectRunner(
 	policy: OrganizationRunnerPolicy,
 	executor: LocalExecutor,

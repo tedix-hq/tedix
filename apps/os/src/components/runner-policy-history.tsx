@@ -1,0 +1,142 @@
+import { ArrowCounterClockwise, ClockCountdown } from "@phosphor-icons/react";
+import type { RunnerPolicyRevision } from "@tedix/api-contract/schemas/runner-policy";
+import type { ReactNode } from "react";
+import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import {
+	SectionDescription,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+	SettingsSection,
+	SettingsSectionContent,
+} from "@/components/kumo/page";
+import { Surface } from "@/components/kumo/surface";
+import { Text } from "@/components/kumo/text";
+import { LoadingArea } from "@/components/loading-area";
+import { diffRunnerPolicies } from "@/lib/runner-policy-diff";
+import { absoluteTime } from "@/lib/time";
+
+export function PolicyHistorySection({
+	revisions,
+	workTitles,
+	editorName,
+	currentRevisionNumber,
+	isPending,
+	loadError,
+	canEdit,
+	busy,
+	onRevert,
+}: {
+	revisions: RunnerPolicyRevision[];
+	workTitles: ReadonlyMap<string, string>;
+	editorName: (userId: string) => string;
+	currentRevisionNumber: number | null;
+	isPending: boolean;
+	loadError: ReactNode;
+	canEdit: boolean;
+	busy: boolean;
+	onRevert: (revision: RunnerPolicyRevision) => void;
+}) {
+	return (
+		<SettingsSection aria-label="Policy history">
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Policy history</SectionTitle>
+					<SectionDescription>
+						Every saved runner policy revision, what changed, and one-click
+						revert.
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
+			<SettingsSectionContent>
+				{loadError}
+				{isPending ? (
+					<LoadingArea className="h-24" label="Loading policy history" />
+				) : revisions.length === 0 ? (
+					!loadError && (
+						<Text as="p" tone="secondary">
+							No policy revisions saved yet.
+						</Text>
+					)
+				) : (
+					<div className="grid gap-2">
+						{revisions.map((rev, index) => {
+							const previous = revisions[index + 1]?.policy ?? null;
+							const diff = diffRunnerPolicies(previous, rev.policy, workTitles);
+							const reason = rev.reason?.replace(
+								/\bWork [\da-f]{8}(?= (?:to|pin on|from) )/gi,
+								"Unknown Work Item",
+							);
+							const isCurrent = rev.revision === currentRevisionNumber;
+							return (
+								<Surface
+									key={rev.revision}
+									className="grid gap-2 rounded-lg border border-kumo-line p-3"
+								>
+									<div className="flex flex-wrap items-center justify-between gap-2">
+										<div className="flex flex-wrap items-center gap-2">
+											<Badge variant={isCurrent ? "primary" : "secondary"}>
+												Revision #{rev.revision}
+												{isCurrent ? " (current)" : ""}
+											</Badge>
+											<Text as="span" role="caption" tone="secondary">
+												<ClockCountdown
+													size={13}
+													className="mr-1 inline align-text-bottom"
+												/>
+												{absoluteTime(rev.updatedAt)} ·{" "}
+												{editorName(rev.updatedBy)}
+											</Text>
+										</div>
+										{canEdit && !isCurrent && (
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={busy}
+												onClick={() => onRevert(rev)}
+											>
+												<ArrowCounterClockwise size={14} />
+												Revert to #{rev.revision}
+											</Button>
+										)}
+									</div>
+
+									{reason && (
+										<Text as="p" role="body">
+											{reason}
+										</Text>
+									)}
+
+									<Collapsible defaultOpen={index < 2}>
+										<CollapsibleDefaultTrigger>
+											{diff.length === 1
+												? "1 change"
+												: `${diff.length} changes`}
+										</CollapsibleDefaultTrigger>
+										<CollapsibleDefaultContent>
+											<ul className="mt-2 grid list-disc gap-1 pl-5">
+												{diff.map((line, index) => (
+													<li key={`${index}:${line}`}>
+														<Text as="span" role="caption" tone="secondary">
+															{line}
+														</Text>
+													</li>
+												))}
+											</ul>
+										</CollapsibleDefaultContent>
+									</Collapsible>
+								</Surface>
+							);
+						})}
+					</div>
+				)}
+			</SettingsSectionContent>
+		</SettingsSection>
+	);
+}
