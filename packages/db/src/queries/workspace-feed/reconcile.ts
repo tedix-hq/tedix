@@ -13,10 +13,10 @@ import { emptyWorkspaceFeedSnapshot, foldSnapshotEvent } from "./snapshot";
 
 export async function snapshotWorkspaceProjection(
 	db: DbQueryClient,
-	workspaceId: string,
+	scope: { organizationId: string; workspaceId: string },
 ): Promise<WorkspaceFeedSnapshot> {
 	const workspaceActivity = coreTable(db, d1WorkspaceActivity);
-	const snapshot = emptyWorkspaceFeedSnapshot(workspaceId);
+	const snapshot = emptyWorkspaceFeedSnapshot(scope.workspaceId);
 	const pageSize = 2_000;
 	let afterSeq = 0;
 	for (;;) {
@@ -30,7 +30,8 @@ export async function snapshotWorkspaceProjection(
 			.from(workspaceActivity)
 			.where(
 				and(
-					eq(workspaceActivity.workspaceId, workspaceId),
+					eq(workspaceActivity.organizationId, scope.organizationId),
+					eq(workspaceActivity.workspaceId, scope.workspaceId),
 					gt(workspaceActivity.seq, afterSeq),
 				),
 			)
@@ -43,7 +44,7 @@ export async function snapshotWorkspaceProjection(
 	// The cursor is the applied position even when the activity list was pruned.
 	snapshot.lastSeq = Math.max(
 		snapshot.lastSeq,
-		await getWorkspaceFeedCursor(db, workspaceId),
+		await getWorkspaceFeedCursor(db, scope),
 	);
 	return snapshot;
 }

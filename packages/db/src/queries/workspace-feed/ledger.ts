@@ -49,7 +49,7 @@ export async function appendWorkspaceFeedLedger(
 	const workspaceFeedLedger = coreTable(db, d1WorkspaceFeedLedger);
 	let lastError: unknown;
 	for (let attempt = 0; attempt < APPEND_ATTEMPTS; attempt += 1) {
-		const seq = (await lastWorkspaceFeedLedgerSeq(db, input.workspaceId)) + 1;
+		const seq = (await lastWorkspaceFeedLedgerSeq(db, input)) + 1;
 		const summary = input.summary ?? {};
 		try {
 			const [row] = await db
@@ -83,7 +83,7 @@ export async function appendWorkspaceFeedLedger(
 
 async function lastWorkspaceFeedLedgerSeq(
 	db: DbQueryClient,
-	workspaceId: string,
+	scope: Pick<WorkspaceChangeInput, "organizationId" | "workspaceId">,
 ): Promise<number> {
 	const workspaceFeedLedger = coreTable(db, d1WorkspaceFeedLedger);
 	const [row] = await db
@@ -91,13 +91,23 @@ async function lastWorkspaceFeedLedgerSeq(
 			lastSeq: sql<number>`COALESCE(MAX(${workspaceFeedLedger.seq}), 0)`,
 		})
 		.from(workspaceFeedLedger)
-		.where(eq(workspaceFeedLedger.workspaceId, workspaceId));
+		.where(
+			and(
+				eq(workspaceFeedLedger.organizationId, scope.organizationId),
+				eq(workspaceFeedLedger.workspaceId, scope.workspaceId),
+			),
+		);
 	return Number(row?.lastSeq ?? 0);
 }
 
 export async function listWorkspaceFeedLedger(
 	db: DbQueryClient,
-	params: { workspaceId: string; fromSeq: number; limit?: number },
+	params: {
+		organizationId: string;
+		workspaceId: string;
+		fromSeq: number;
+		limit?: number;
+	},
 ): Promise<WorkspaceChangeEvent[]> {
 	const workspaceFeedLedger = coreTable(db, d1WorkspaceFeedLedger);
 	const rows = await db
@@ -105,6 +115,7 @@ export async function listWorkspaceFeedLedger(
 		.from(workspaceFeedLedger)
 		.where(
 			and(
+				eq(workspaceFeedLedger.organizationId, params.organizationId),
 				eq(workspaceFeedLedger.workspaceId, params.workspaceId),
 				gte(workspaceFeedLedger.seq, params.fromSeq),
 			),

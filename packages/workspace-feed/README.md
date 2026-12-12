@@ -124,7 +124,7 @@ Projections (all in `packages/db/src/schema/workspace-feed.ts`):
 ```ts
 import { reconcileWorkspaceFeed } from "@tedix/workspace-feed/reconcile";
 
-const report = await reconcileWorkspaceFeed(db, await feed.snapshot());
+const report = await reconcileWorkspaceFeed(db, orgId, await feed.snapshot());
 report.drift; // [] when the projection matches the object
 report.replayFromSeq; // missing tail, or null when ordinary replay cannot repair it
 report.rebuildRequired; // drift below the applied cursor needs a rebuild

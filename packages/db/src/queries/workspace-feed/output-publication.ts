@@ -83,9 +83,10 @@ export async function publishOutputProjection(
 			...(excerpt ? { excerpt } : {}),
 		},
 	});
-	let cursor = await getWorkspaceFeedCursor(db, output.workspaceId);
+	let cursor = await getWorkspaceFeedCursor(db, event);
 	while (cursor < event.seq) {
 		const page = await listWorkspaceFeedLedger(db, {
+			organizationId: event.organizationId,
 			workspaceId: output.workspaceId,
 			fromSeq: cursor + 1,
 			limit: 500,

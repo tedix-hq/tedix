@@ -26,6 +26,7 @@ import { snapshotWorkspaceProjection } from "./reconcile";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const WS = "00000000-0000-4000-8000-000000000002";
+const scope = { organizationId: ORG, workspaceId: WS };
 const OUTPUT = "00000000-0000-4000-8000-000000000010";
 const WORK = "00000000-0000-4000-8000-000000000020";
 const viewer = { userIds: ["user-1"] };
@@ -125,7 +126,7 @@ for (const store of ["d1", "postgres"] as const) {
 				}),
 			]);
 			expect(first.outcomes.get(1)).toBe("applied");
-			expect(await getWorkspaceFeedCursor(db, WS)).toBe(1);
+			expect(await getWorkspaceFeedCursor(db, scope)).toBe(1);
 
 			const library = await listWorkspaceOutputLibrary(db, {
 				organizationId: ORG,
@@ -209,7 +210,7 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(result.lastSeq).toBe(5);
 			const gap = await applyWorkspaceChangeEvents(db, [event(7)]);
 			expect(gap.outcomes.get(7)).toBe("gap");
-			expect(await getWorkspaceFeedCursor(db, WS)).toBe(5);
+			expect(await getWorkspaceFeedCursor(db, scope)).toBe(5);
 			const activity = await listWorkspaceActivity(db, {
 				organizationId: ORG,
 				viewer,
@@ -242,12 +243,12 @@ for (const store of ["d1", "postgres"] as const) {
 			}
 			expect(events.map((row) => row.seq)).toEqual([1, 2, 3, 4]);
 			expect(
-				(
-					await listWorkspaceFeedLedger(db, { workspaceId: WS, fromSeq: 3 })
-				).map((row) => row.seq),
+				(await listWorkspaceFeedLedger(db, { ...scope, fromSeq: 3 })).map(
+					(row) => row.seq,
+				),
 			).toEqual([3, 4]);
 			await applyWorkspaceChangeEvents(db, events);
-			expect(await snapshotWorkspaceProjection(db, WS)).toEqual({
+			expect(await snapshotWorkspaceProjection(db, scope)).toEqual({
 				workspaceId: WS,
 				lastSeq: 4,
 				kinds: {
@@ -265,10 +266,11 @@ for (const store of ["d1", "postgres"] as const) {
 			await expect(
 				applyWorkspaceChangeEvents(db, [
 					event(1),
-					event(2, { organizationId: "missing-org" }),
+					// Fail the second insert after batch ownership validation.
+					Object.assign(event(2), { changeRecordId: null }),
 				]),
 			).rejects.toThrow();
-			expect(await getWorkspaceFeedCursor(db, WS)).toBe(0);
+			expect(await getWorkspaceFeedCursor(db, scope)).toBe(0);
 			expect(await db.select().from(coreTable(db, workspaceActivity))).toEqual(
 				[],
 			);
@@ -309,7 +311,7 @@ for (const store of ["d1", "postgres"] as const) {
 			await applyWorkspaceChangeEvents(db, [
 				event(3, { summary: { workItemIds: [] } }),
 			]);
-			expect(await getWorkspaceFeedCursor(db, WS)).toBe(3);
+			expect(await getWorkspaceFeedCursor(db, scope)).toBe(3);
 		});
 		it("requires the first event before advancing a new projection", async () => {
 			const db = await fixture();
@@ -317,7 +319,7 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(gap.outcomes.get(3)).toBe("gap");
 			expect(gap.lastSeq).toBe(0);
 			await applyWorkspaceChangeEvents(db, [event(1), event(2), event(3)]);
-			expect(await getWorkspaceFeedCursor(db, WS)).toBe(3);
+			expect(await getWorkspaceFeedCursor(db, scope)).toBe(3);
 		});
 
 		it("publishes an action once after a lost reply and catches up earlier file events", async () => {
@@ -345,11 +347,11 @@ for (const store of ["d1", "postgres"] as const) {
 			await publishWorkspaceAction(db, action);
 			await publishWorkspaceAction(db, action);
 			expect(
-				(
-					await listWorkspaceFeedLedger(db, { workspaceId: WS, fromSeq: 1 })
-				).map((row) => row.seq),
+				(await listWorkspaceFeedLedger(db, { ...scope, fromSeq: 1 })).map(
+					(row) => row.seq,
+				),
 			).toEqual([1, 2]);
-			expect(await snapshotWorkspaceProjection(db, WS)).toMatchObject({
+			expect(await snapshotWorkspaceProjection(db, scope)).toMatchObject({
 				lastSeq: 2,
 				kinds: {
 					output: { records: 1, events: 1, latest: { [OUTPUT]: 1 } },
@@ -427,7 +429,7 @@ for (const store of ["d1", "postgres"] as const) {
 		expect(index.filter((row) => row.isCurrent)).toMatchObject([
 			{ revision: 4 },
 		]);
-		expect(await getWorkspaceFeedCursor(db, WS)).toBe(4);
+		expect(await getWorkspaceFeedCursor(db, scope)).toBe(4);
 	});
 
 	it("shows one activity line when the same save is published twice", async () => {
@@ -443,7 +445,7 @@ for (const store of ["d1", "postgres"] as const) {
 				(row) => row.seq,
 			),
 		).toEqual([1, 3]);
-		expect(await getWorkspaceFeedCursor(db, WS)).toBe(3);
+		expect(await getWorkspaceFeedCursor(db, scope)).toBe(3);
 	});
 
 	it("shows a rename, move or archive as one described line", async () => {
@@ -478,7 +480,7 @@ for (const store of ["d1", "postgres"] as const) {
 			[3, "Updated Plan"],
 			[4, "Archived Plan"],
 		]);
-		expect(await getWorkspaceFeedCursor(db, WS)).toBe(5);
+		expect(await getWorkspaceFeedCursor(db, scope)).toBe(5);
 	});
 
 	it("keeps a rename made only in the workspace store", async () => {

@@ -97,7 +97,7 @@ it("reports missing history below the cursor as requiring rebuild, not successfu
 	const db = coreDb();
 	await createWorkspaceFeedConsumer({ db }).consume(asMessages(sent));
 	await db.delete(workspaceActivity);
-	const report = await reconcileWorkspaceFeed(db, await feed.snapshot());
+	const report = await reconcileWorkspaceFeed(db, ORG, await feed.snapshot());
 	expect(report.drift.length).toBeGreaterThan(0);
 	expect(report.rebuildRequired).toBe(true);
 	expect(report.replayFromSeq).toBeNull();

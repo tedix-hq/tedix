@@ -2389,7 +2389,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				for (;;) {
 					const cursor = owner.cursor();
 					const page = await listWorkspaceFeedLedger(db, {
-						workspaceId: scope.workspaceId,
+						...scope,
 						fromSeq: cursor + 1,
 						limit: 500,
 					});
@@ -2403,7 +2403,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					coreQueryDb(this.env),
 					scope,
 				);
-				const coreCursor = await getWorkspaceFeedCursor(db, scope.workspaceId);
+				const coreCursor = await getWorkspaceFeedCursor(db, scope);
 				return owner.readout(startedAt, coreCursor, rows);
 			}),
 		);

@@ -39,9 +39,10 @@ export async function publishWorkspaceAction(
 		.limit(1);
 	const target =
 		existing?.seq ?? (await appendWorkspaceFeedLedger(db, input)).seq;
-	let cursor = await getWorkspaceFeedCursor(db, input.workspaceId);
+	let cursor = await getWorkspaceFeedCursor(db, input);
 	while (cursor < target) {
 		const page = await listWorkspaceFeedLedger(db, {
+			organizationId: input.organizationId,
 			workspaceId: input.workspaceId,
 			fromSeq: cursor + 1,
 			limit: 100,
@@ -89,6 +90,7 @@ export async function hasWorkspaceActionProjection(
 			workspaceFeedLedger,
 			and(
 				eq(workspaceFeedLedger.id, workspaceActivity.id),
+				eq(workspaceFeedLedger.workspaceId, workspaceActivity.workspaceId),
 				eq(
 					workspaceFeedLedger.organizationId,
 					workspaceActivity.organizationId,

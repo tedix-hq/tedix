@@ -100,9 +100,13 @@ export function diffWorkspaceFeedSnapshots(
 
 export async function reconcileWorkspaceFeed(
 	db: DbQueryClient,
+	organizationId: string,
 	object: WorkspaceFeedSnapshot,
 ): Promise<WorkspaceFeedReconcileReport> {
-	const projection = await snapshotWorkspaceProjection(db, object.workspaceId);
+	const projection = await snapshotWorkspaceProjection(db, {
+		organizationId,
+		workspaceId: object.workspaceId,
+	});
 	const drift = diffWorkspaceFeedSnapshots(object, projection);
 	return {
 		workspaceId: object.workspaceId,

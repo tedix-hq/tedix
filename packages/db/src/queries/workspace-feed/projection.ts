@@ -53,14 +53,22 @@ export function searchTextOf(summary: WorkspaceChangeSummary): string | null {
 
 export async function getWorkspaceFeedCursor(
 	db: DbQueryClient,
-	workspaceId: string,
+	scope: Pick<WorkspaceChangeEvent, "organizationId" | "workspaceId">,
 ): Promise<number> {
 	const workspaceFeedCursors = coreTable(db, d1WorkspaceFeedCursors);
 	const [row] = await db
-		.select({ lastSeq: workspaceFeedCursors.lastSeq })
+		.select({
+			organizationId: workspaceFeedCursors.organizationId,
+			lastSeq: workspaceFeedCursors.lastSeq,
+		})
 		.from(workspaceFeedCursors)
-		.where(eq(workspaceFeedCursors.workspaceId, workspaceId))
+		.where(eq(workspaceFeedCursors.workspaceId, scope.workspaceId))
 		.limit(1);
+	// A workspace has a single cursor. Treating a different owner as an empty
+	// feed would let the caller apply events starting at sequence one.
+	if (row && row.organizationId !== scope.organizationId) {
+		throw new Error("WORKSPACE_FEED_OWNER_MISMATCH");
+	}
 	return row?.lastSeq ?? 0;
 }
 
@@ -75,7 +83,10 @@ export async function applyWorkspaceChangeEvents(
 	if (!first) return { outcomes, applied: 0, lastSeq: 0 };
 	const workspaceId = first.workspaceId;
 	for (const event of events) {
-		if (event.workspaceId !== workspaceId) {
+		if (
+			event.workspaceId !== workspaceId ||
+			event.organizationId !== first.organizationId
+		) {
 			throw new Error(
 				"WORKSPACE_FEED_MIXED_BATCH: applyWorkspaceChangeEvents takes one workspace per call",
 			);
@@ -83,7 +94,7 @@ export async function applyWorkspaceChangeEvents(
 	}
 	const appliedAt = options.appliedAt ?? new Date().toISOString();
 	const sorted = [...events].sort((a, b) => a.seq - b.seq);
-	let cursor = await getWorkspaceFeedCursor(db, workspaceId);
+	let cursor = await getWorkspaceFeedCursor(db, first);
 	let expected = cursor + 1;
 	const run: WorkspaceChangeEvent[] = [];
 	for (const event of sorted) {
@@ -123,6 +134,7 @@ export async function applyWorkspaceChangeEvents(
 			})
 			.onConflictDoUpdate({
 				target: workspaceFeedCursors.workspaceId,
+				setWhere: eq(workspaceFeedCursors.organizationId, first.organizationId),
 				set: { lastSeq: last.seq, appliedAt, lastEventAt: last.at },
 			}),
 	);
