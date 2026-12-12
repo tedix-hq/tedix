@@ -212,23 +212,10 @@ export interface ValidateOptions {
 	 */
 	allowTediJwt?: boolean;
 	/**
-	 * Report — but do not enforce — what audience and issuer checking WOULD do
-	 * here.
-	 *
-	 * Audience is the only claim that can confine a token to one surface: every
-	 * Tedix app shares one Descope project, so issuer and signature are
-	 * identical across surfaces and prove nothing about where a token was meant
-	 * to be used. Today only the MCP edge passes an audience at all, so a token
-	 * minted for one surface is accepted by the rest.
-	 *
-	 * Turning enforcement on blind would reject live traffic, so this option
-	 * exists to measure first: set it to the surface name and the audience that
-	 * surface expects. Every validation then emits an observation saying
-	 * whether the token would still have been accepted under a strict
-	 * expected-audience check plus the issuer equality check the CMS session
-	 * boundary already enforces (`iss === projectId`, the form the Descope SDK
-	 * rewrites a validated project token's issuer to). Validation behaviour is
-	 * unchanged while auditing.
+	 * Measure whether a verified token matches this surface's expected
+	 * audience and project issuer. This report never changes acceptance.
+	 * Descope normalizes all issuers to the project ID, so the audit reads
+	 * the original app issuer from the verified JWT.
 	 */
 	auditClaims?: {
 		/** Stable name for the calling surface, e.g. "api:rpc" or "os:session". */
@@ -274,12 +261,9 @@ export interface ClaimsAuditEvent {
 	 * SDK rewrites a validated project token's `iss` to.
 	 */
 	expectedIssuer: string;
-	/** The issuer the validated payload actually carries. */
+	/** The original Descope app issuer or the SDK-normalized project issuer. */
 	actualIssuer: string;
-	/**
-	 * `iss` differs from the required issuer — e.g. an AIH `/v1/apps/` issuer,
-	 * which the SDK passes through unchanged rather than rewriting.
-	 */
+	/** The measured issuer differs from the expected project ID. */
 	wouldRejectIssuer: boolean;
 	/** Headline: either strict check would have rejected this token. */
 	wouldReject: boolean;

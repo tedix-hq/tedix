@@ -248,11 +248,8 @@ function audienceList(raw: unknown): string[] {
 /**
  * Pure: what would audience and issuer enforcement have done for this token?
  *
- * Audience is compared against the surface's declared expectations. Issuer is
- * compared against the bare project ID — the same equality the CMS session
- * boundary enforces in `assertDescopeSessionBoundary` — because the Descope SDK
- * rewrites a validated project token's `iss` to the project ID while AIH
- * `/v1/apps/` issuers pass through unchanged.
+ * Compare the audience to this surface's expectations and the issuer to
+ * the canonical project ID. The caller preserves the original app issuer.
  *
  * A token with no `aud` at all is NOT counted as a rejection — Tedix's own
  * session JWTs are not guaranteed to carry one (that is project-level JWT
@@ -357,8 +354,17 @@ export async function validateToken(
 			// than falling into mapTokenError, which would turn a logging bug into
 			// an auth failure.
 			try {
+				// The SDK replaces even app issuers with the project ID. Recover
+				// only the app issuer from the exact JWT it just verified.
+				const issued = decodeTokenUnsafe(token);
+				const iss =
+					issued && isDescopeAppIssuer(issued.iss) ? issued.iss : result.iss;
 				(options.auditClaims.report ?? reportClaimsAudit)(
-					computeClaimsAudit(options.auditClaims, result, projectId),
+					computeClaimsAudit(
+						options.auditClaims,
+						{ aud: result.aud, iss },
+						projectId,
+					),
 				);
 			} catch {
 				// An audit reporter is diagnostics only — never fail validation for it.
@@ -445,9 +451,14 @@ export function isUserToken(payload: JWTPayload): boolean {
  * Descope SDK rewrites a validated payload's `iss` to the bare project id.
  */
 export function isOAuthClientToken(payload: JWTPayload): boolean {
-	if (payload.client_id || payload.azp) return true;
+	return (
+		!!(payload.client_id || payload.azp) || isDescopeAppIssuer(payload.iss)
+	);
+}
+
+export function isDescopeAppIssuer(issuer: string): boolean {
 	try {
-		return new URL(payload.iss).pathname.startsWith("/v1/apps/");
+		return new URL(issuer).pathname.startsWith("/v1/apps/");
 	} catch {
 		return false;
 	}
