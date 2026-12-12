@@ -1,5 +1,6 @@
 import { RPCHandler } from "@orpc/server/fetch";
 import { tedisContract } from "@tedix/api-contract/contracts/tedis";
+import type { tedisRuntimeInspectionProcedures } from "@tedix/api-contract/contracts/tedis-runtime-inspection";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { tedisContractRouter } from "../tedis";
 import {
@@ -15,11 +16,14 @@ describe("removed automatic runtime recovery", () => {
 	test("the contract and composed router retain explicit administration without auto recovery", () => {
 		expect(Object.hasOwn(tedisContract, "recover")).toBe(false);
 		expect(Object.hasOwn(tedisContractRouter, "recover")).toBe(false);
+		const inspectionOperations = [
+			"inspectAgentMemory",
+			"inspectRuntimeRecovery",
+		] as const satisfies readonly (keyof typeof tedisRuntimeInspectionProcedures)[];
 		for (const operation of [
 			"rebind",
 			"decommission",
-			"inspectAgentMemory",
-			"inspectRuntimeRecovery",
+			...inspectionOperations,
 		] as const) {
 			expect(tedisContract[operation]).toBeDefined();
 			expect(tedisContractRouter[operation]).toBeDefined();
