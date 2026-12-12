@@ -601,7 +601,23 @@ export function CodingModelsApp() {
 			: undefined,
 	});
 
-	const detailsProvider = details.id ? providers[details.id] : undefined;
+	// The details sheet uses the same controls and status as the corresponding row.
+	const rows = ordered.map(([id, provider], index) => {
+		const spend = spendFor(id);
+		return {
+			id,
+			provider,
+			status: providerStatus(provider, summaries.get(id), spend, checkFor(id)),
+			spend,
+			spendState: spendQuery,
+			canEdit,
+			busy: save.isPending,
+			onToggle: (enabled: boolean) =>
+				commit(() => setProviderEnabled(policy, id, enabled, provider)),
+			actions: actionsFor(id, provider, index),
+		};
+	});
+	const selected = rows.find(({ id }) => id === details.id);
 	const limitProvider = limitFor.id ? providers[limitFor.id] : undefined;
 	const removingProvider = removing.id ? providers[removing.id] : undefined;
 	const removalUses =
@@ -700,28 +716,12 @@ export function CodingModelsApp() {
 					>
 						<Surface className="overflow-hidden p-0">
 							<ul aria-label="Providers, in the order they are tried">
-								{ordered.map(([id, provider], index) => (
+								{rows.map(({ id, ...props }, index) => (
 									<ProviderRow
 										key={id}
+										{...props}
 										position={index + 1}
-										provider={provider}
-										status={providerStatus(
-											provider,
-											summaries.get(id),
-											spendFor(id),
-											checkFor(id),
-										)}
-										spend={spendFor(id)}
-										spendState={spendQuery}
 										testing={test?.id === id && test.running}
-										canEdit={canEdit}
-										busy={save.isPending}
-										onToggle={(enabled) =>
-											commit(() =>
-												setProviderEnabled(policy, id, enabled, providers[id]),
-											)
-										}
-										actions={actionsFor(id, provider, index)}
 									/>
 								))}
 							</ul>
@@ -733,81 +733,55 @@ export function CodingModelsApp() {
 				<ProviderHistory currentRevision={current?.revision ?? 0} />
 			</TabsContent>
 			<Sheet
-				open={details.open && Boolean(detailsProvider)}
+				open={details.open && Boolean(selected)}
 				onOpenChange={(open) => setDetails((state) => ({ ...state, open }))}
 			>
 				<SheetContent size="2xl">
-					{details.id && detailsProvider && (
+					{selected && (
 						<ProviderDetails
-							key={details.id}
-							id={details.id}
+							key={selected.id}
+							{...selected}
 							tab={details.tab}
 							onTab={(tab) => setDetails((state) => ({ ...state, tab }))}
-							provider={detailsProvider}
-							live={summaries.get(details.id)}
-							status={providerStatus(
-								detailsProvider,
-								summaries.get(details.id),
-								spendFor(details.id),
-								checkFor(details.id),
-							)}
-							spend={spendFor(details.id)}
-							spendState={spendQuery}
-							hint={hintFor(detailsProvider)}
+							live={summaries.get(selected.id)}
+							hint={hintFor(selected.provider)}
 							catalog={catalogModels.filter(
-								(m) => m.provider === modelsDevProviderFor(detailsProvider),
+								(m) => m.provider === modelsDevProviderFor(selected.provider),
 							)}
 							catalogState={catalogQuery}
-							test={test?.id === details.id ? test : null}
-							canEdit={canEdit}
-							busy={save.isPending}
-							onToggle={(enabled) =>
-								commit(() =>
-									setProviderEnabled(
-										policy,
-										details.id!,
-										enabled,
-										providers[details.id!],
-									),
-								)
-							}
-							actions={actionsFor(
-								details.id,
-								detailsProvider,
-								ordered.findIndex(([id]) => id === details.id),
-							)}
+							test={test?.id === selected.id ? test : null}
 							onHidden={(slugs, hidden) =>
 								commit(() =>
 									slugs.reduce(
 										(next, slug) =>
-											setModelHidden(next, details.id!, slug, hidden),
+											setModelHidden(next, selected.id, slug, hidden),
 										policy,
 									),
 								)
 							}
 							onGoodAt={(slug, line) =>
-								commit(() => setModelGoodAt(policy, details.id!, slug, line))
+								commit(() => setModelGoodAt(policy, selected.id, slug, line))
 							}
 							onEfforts={(efforts) =>
-								commit(() => setProviderEfforts(policy, details.id!, efforts))
+								commit(() => setProviderEfforts(policy, selected.id, efforts))
 							}
 							onLimitsAndPrices={(slug, values) =>
 								commit(() =>
-									setModelLimitsAndPrices(policy, details.id!, slug, values),
+									setModelLimitsAndPrices(policy, selected.id, slug, values),
 								)
 							}
 							onAddModels={(slugs) =>
 								commit(() =>
 									slugs.reduce(
-										(next, slug) => addCustomModel(next, details.id!, slug),
+										(next, slug) => addCustomModel(next, selected.id, slug),
 										policy,
 									),
 								)
 							}
 							onRefreshModels={
-								detailsProvider.gateway ||
-								canListProviderKeyModels(detailsProvider.apiKey?.vendor)
-									? () => refreshModels(details.id!)
+								selected.provider.gateway ||
+								canListProviderKeyModels(selected.provider.apiKey?.vendor)
+									? () => refreshModels(selected.id)
 									: undefined
 							}
 						/>
