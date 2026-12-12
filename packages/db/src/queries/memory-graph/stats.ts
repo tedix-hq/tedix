@@ -63,7 +63,13 @@ export async function getMemoryGraphStats(
 					count: sql<number>`count(*)`.mapWith(Number),
 				})
 				.from(memoryFacts)
-				.innerJoin(memoryDomains, eq(memoryFacts.domainId, memoryDomains.id))
+				.innerJoin(
+					memoryDomains,
+					and(
+						eq(memoryFacts.domainId, memoryDomains.id),
+						eq(memoryFacts.organizationId, memoryDomains.organizationId),
+					),
+				)
 				.where(
 					and(
 						eq(memoryFacts.organizationId, orgId),

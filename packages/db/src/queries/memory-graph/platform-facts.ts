@@ -59,7 +59,13 @@ export async function getTopPlatformFacts(
 				domainName: memoryDomains.name,
 			})
 			.from(memoryFacts)
-			.leftJoin(memoryDomains, eq(memoryFacts.domainId, memoryDomains.id))
+			.leftJoin(
+				memoryDomains,
+				and(
+					eq(memoryFacts.domainId, memoryDomains.id),
+					eq(memoryFacts.organizationId, memoryDomains.organizationId),
+				),
+			)
 			.where(and(...conditions))
 			.orderBy(desc(memoryFacts.confidence), desc(memoryFacts.lastAccessedAt))
 			.limit(limit);

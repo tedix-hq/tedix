@@ -351,12 +351,7 @@ export async function getActiveFacts(
 		);
 	}
 
-	// Explicitly projected, not `.select()`. A star select across this join emits
-	// `id`, `organization_id`, `description`, and `created_at` twice — once per
-	// table — and Drizzle's D1 path rebuilds rows positionally from the object D1
-	// returns (`d1ToRawMapping`), so duplicate keys collapse and every later
-	// column decodes into the wrong field. Naming the domain columns keeps them
-	// distinct from the fact's own.
+	// D1 collapses duplicate column names. Select only the two domain fields we need.
 	return db
 		.select({
 			...getColumns(memoryFacts),
@@ -364,7 +359,13 @@ export async function getActiveFacts(
 			domainDescription: memoryDomains.description,
 		})
 		.from(memoryFacts)
-		.leftJoin(memoryDomains, eq(memoryFacts.domainId, memoryDomains.id))
+		.leftJoin(
+			memoryDomains,
+			and(
+				eq(memoryFacts.domainId, memoryDomains.id),
+				eq(memoryFacts.organizationId, memoryDomains.organizationId),
+			),
+		)
 		.where(and(...conditions));
 }
 

@@ -20,8 +20,8 @@ export const cognitionRelations = (r: D1RelationsBuilder) => ({
 			to: r.tedis.id,
 		}),
 		domain: r.one.memoryDomains({
-			from: r.knowledgeEntries.domainId,
-			to: r.memoryDomains.id,
+			from: [r.knowledgeEntries.organizationId, r.knowledgeEntries.domainId],
+			to: [r.memoryDomains.organizationId, r.memoryDomains.id],
 		}),
 	},
 
@@ -39,8 +39,8 @@ export const cognitionRelations = (r: D1RelationsBuilder) => ({
 			to: r.tedis.id,
 		}),
 		domain: r.one.memoryDomains({
-			from: r.skillEntries.domainId,
-			to: r.memoryDomains.id,
+			from: [r.skillEntries.organizationId, r.skillEntries.domainId],
+			to: [r.memoryDomains.organizationId, r.memoryDomains.id],
 		}),
 		muscleMemory: r.many.tediMuscleMemory({
 			from: r.skillEntries.id,
@@ -102,18 +102,9 @@ export const cognitionRelations = (r: D1RelationsBuilder) => ({
 			from: r.memoryDomains.organizationId,
 			to: r.organizations.id,
 		}),
-		facts: r.many.memoryFacts({
-			from: r.memoryDomains.id,
-			to: r.memoryFacts.domainId,
-		}),
-		knowledgeEntries: r.many.knowledgeEntries({
-			from: r.memoryDomains.id,
-			to: r.knowledgeEntries.domainId,
-		}),
-		skillEntries: r.many.skillEntries({
-			from: r.memoryDomains.id,
-			to: r.skillEntries.domainId,
-		}),
+		facts: r.many.memoryFacts(),
+		knowledgeEntries: r.many.knowledgeEntries(),
+		skillEntries: r.many.skillEntries(),
 		expertise: r.many.tediExpertise({
 			from: r.memoryDomains.id,
 			to: r.tediExpertise.domainId,
@@ -130,8 +121,8 @@ export const cognitionRelations = (r: D1RelationsBuilder) => ({
 			to: r.tedis.id,
 		}),
 		domain: r.one.memoryDomains({
-			from: r.memoryFacts.domainId,
-			to: r.memoryDomains.id,
+			from: [r.memoryFacts.organizationId, r.memoryFacts.domainId],
+			to: [r.memoryDomains.organizationId, r.memoryDomains.id],
 		}),
 		sourceEdges: r.many.memoryEdges({
 			from: r.memoryFacts.id,
