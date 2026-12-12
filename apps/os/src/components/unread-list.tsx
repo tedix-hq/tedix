@@ -1,6 +1,7 @@
 import { CaretDown, Checks } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { WorkspaceUnreadItem } from "@tedix/api-contract/schemas/workspace-unread";
+import { Alert, LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -11,6 +12,7 @@ import {
 import { Empty } from "@/components/kumo/empty";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
+import { toast } from "@/components/kumo/toast";
 import { cn } from "@/lib/utils";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
@@ -122,7 +124,15 @@ function MarkWorkspaceRead({
 			aria-label={`Mark ${workspaceName} as read`}
 			className="ms-auto shrink-0"
 			disabled={mark.isPending}
-			onClick={() => mark.mutate({ workspaceId, target: { type: "all" } })}
+			onClick={() =>
+				mark.mutate(
+					{ workspaceId, target: { type: "all" } },
+					{
+						onError: () =>
+							toast.error(`Could not mark ${workspaceName} as read.`),
+					},
+				)
+			}
 			size="sm"
 			variant="ghost"
 		>
@@ -151,29 +161,48 @@ export function UnreadList({
 				Checking what is new…
 			</Text>
 		);
-	if (list.isError)
+	if (list.isLoadingError)
 		return (
-			<div className="grid justify-items-start gap-2 px-4 py-6">
-				<Text className="m-0" role="label" tone="error">
-					Unread items could not be loaded.
-				</Text>
-				<Button onClick={() => void list.refetch()} size="sm">
-					Try again
-				</Button>
-			</div>
+			<LoadError
+				className="m-4"
+				title="Unread items could not be loaded."
+				onRetry={() => list.refetch()}
+				retrying={list.isFetching}
+			/>
 		);
+	const refreshWarning = list.isRefetchError ? (
+		<Alert
+			className="mx-4 mt-3 mb-2"
+			role="status"
+			variant="warning"
+			description="Unread items could not be refreshed."
+			action={
+				<Button
+					disabled={list.isFetching}
+					onClick={() => void list.refetch()}
+					size="sm"
+					variant="outline"
+				>
+					Retry
+				</Button>
+			}
+		/>
+	) : null;
 	if (list.data.groups.length === 0)
 		return (
-			<Empty
-				appearance="inline"
-				className="px-4! py-6!"
-				icon={<Checks aria-hidden className="text-kumo-subtle" size={24} />}
-				title={page ? "No unread notices" : "You're all caught up"}
-				description="New chat messages, agent results and file changes in workspaces you have opened show up here."
-			/>
+			refreshWarning ?? (
+				<Empty
+					appearance="inline"
+					className="px-4! py-6!"
+					icon={<Checks aria-hidden className="text-kumo-subtle" size={24} />}
+					title={page ? "No unread notices" : "You're all caught up"}
+					description="New chat messages, agent results and file changes in workspaces you have opened show up here."
+				/>
+			)
 		);
 	return (
 		<div className="grid grid-cols-[minmax(0,1fr)]">
+			{refreshWarning}
 			<div
 				className={cn(
 					"flex min-w-0 flex-wrap items-center justify-between gap-2 px-4",
@@ -185,7 +214,14 @@ export function UnreadList({
 				</Text>
 				<Button
 					disabled={markAll.isPending}
-					onClick={() => markAll.mutate({})}
+					onClick={() =>
+						markAll.mutate(
+							{},
+							{
+								onError: () => toast.error("Could not mark all items as read."),
+							},
+						)
+					}
 					size="sm"
 					variant="ghost"
 				>
