@@ -56,7 +56,7 @@ import type {
  * socket costs nothing but the gap.
  *
  * The same event objects come back from the object's ledger for history, so one
- * reducer (`workspace-chat-state.ts`) builds both the replay and the live view.
+ * reducer (`workspace-chat-turn-events.ts`) builds both the replay and the live view.
  *
  * Agreed with the workspace-object session on Work Item d6de51a5; change both
  * ends together.

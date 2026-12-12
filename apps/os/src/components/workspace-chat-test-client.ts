@@ -4,10 +4,8 @@ import type {
 	WorkspaceChatSnapshot,
 } from "@/lib/workspace-chat-client";
 import type { WorkspaceChatLedgerEvent } from "@/lib/workspace-chat-protocol";
-import {
-	applyWorkspaceChatEvents,
-	initialWorkspaceChatState,
-} from "@/lib/workspace-chat-state";
+import { applyWorkspaceChatEvents } from "@/lib/workspace-chat-turn-events";
+import { initialWorkspaceChatState } from "@/lib/workspace-chat-state";
 
 /** Test only: a chat client whose snapshot the test drives by hand. */
 export function fakeWorkspaceChatClient(conversationId: string | null) {

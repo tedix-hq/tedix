@@ -77,8 +77,8 @@ import {
 	activeTurn,
 	pendingApproval,
 	waitingForDecision,
-	type PendingChatFile,
-} from "@/lib/workspace-chat-state";
+} from "@/lib/workspace-chat-selectors";
+import { type PendingChatFile } from "@/lib/workspace-chat-state";
 import { ApprovalTray } from "@/components/workspace-chat-approval-tray";
 import {
 	noteAskedTurn,

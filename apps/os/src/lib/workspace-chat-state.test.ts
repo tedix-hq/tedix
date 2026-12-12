@@ -1,9 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import type { WorkspaceChatLedgerEvent } from "./workspace-chat-protocol";
-import {
-	applyWorkspaceChatEvents,
-	initialWorkspaceChatState,
-} from "./workspace-chat-state";
+import { applyWorkspaceChatEvents } from "./workspace-chat-turn-events";
+import { initialWorkspaceChatState } from "./workspace-chat-state";
 
 const at = (seconds: number) =>
 	new Date(Date.UTC(2026, 10, 7, 12, 0, seconds)).toISOString();

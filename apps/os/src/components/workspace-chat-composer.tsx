@@ -98,8 +98,8 @@ import {
 import { mayPickWorkspaceTedi } from "@tedix/api-contract/utils/workspace-guest-tedi";
 import { useChatMentionPeople } from "@/lib/use-chat-mention-people";
 import type { WorkspaceChatClient } from "@/lib/workspace-chat-client";
+import { activeTurn } from "@/lib/workspace-chat-selectors";
 import {
-	activeTurn,
 	type WorkspaceChatState,
 	messageAccepted,
 	type PendingChatFile,

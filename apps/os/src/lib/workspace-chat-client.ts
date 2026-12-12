@@ -34,8 +34,6 @@ import {
 import {
 	type ApprovalNotice,
 	type ApprovalRun,
-	applyWorkspaceChatEvent,
-	applyWorkspaceChatEvents,
 	initialWorkspaceChatState,
 	markPendingSend,
 	type PendingChatFile,
@@ -44,10 +42,14 @@ import {
 	removeConversation,
 	setConversations,
 	setHasEarlier,
-	setWaitingApprovals,
-	setWorkspaceUsage,
 	type WorkspaceChatState,
 } from "./workspace-chat-state";
+import {
+	applyWorkspaceChatEvent,
+	applyWorkspaceChatEvents,
+} from "./workspace-chat-turn-events";
+import { setWaitingApprovals } from "./workspace-chat-approval-events";
+import { setWorkspaceUsage } from "./workspace-chat-usage";
 
 const WORKSPACE_CHAT_LIVENESS_IDLE_MS = 30_000;
 const WORKSPACE_CHAT_PONG_TIMEOUT_MS = 10_000;

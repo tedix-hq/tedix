@@ -15,10 +15,8 @@ import type {
 	WorkspaceChatSnapshot,
 } from "@/lib/workspace-chat-client";
 import type { WorkspaceChatLedgerEvent } from "@/lib/workspace-chat-protocol";
-import {
-	applyWorkspaceChatEvents,
-	initialWorkspaceChatState,
-} from "@/lib/workspace-chat-state";
+import { applyWorkspaceChatEvents } from "@/lib/workspace-chat-turn-events";
+import { initialWorkspaceChatState } from "@/lib/workspace-chat-state";
 const notifyChatPosted = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/workspace-chat-notify", async (original) => ({
 	...(await original<typeof import("@/lib/workspace-chat-notify")>()),

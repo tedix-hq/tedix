@@ -59,9 +59,8 @@ import {
 	type ChatStep,
 	type ChatToolImage,
 	type ChatTurn,
-	elapsedLabel,
-	turnDetails,
 } from "@/lib/workspace-chat-state";
+import { elapsedLabel, turnDetails } from "@/lib/workspace-chat-selectors";
 import { AddedMessages } from "./workspace-chat-queued";
 import {
 	OpenCreatedApp,
