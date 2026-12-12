@@ -67,31 +67,27 @@ export function SidebarApp({
 	const { app, pending, failed, retry } = useSidebarApp(page);
 	const { width, failureTitle } = SIDEBAR_PAGES[page];
 	return (
-		<Page width={width}>
-			<ConfiguredApp
-				lookup={{
-					installed: app,
-					complete: !pending && !failed,
-					pending,
-					retry,
-				}}
-				fallback={defaultSidebarApps[page]}
-				failureTitle={failureTitle}
-				computers={{
-					section: (section ?? "computers") as ComputersSection,
-					fullOnly: search.full,
-					resourceKey: search.resourceKey,
-					onChange: (view) =>
-						onNavigate(
-							view.section === "computers" ? undefined : view.section,
-							{
-								resourceKey: undefined,
-								agent: undefined,
-								full: view.fullOnly || undefined,
-							},
-						),
-				}}
-			/>
-		</Page>
+		<ConfiguredApp
+			pageWidth={width}
+			lookup={{
+				installed: app,
+				complete: !pending && !failed,
+				pending,
+				retry,
+			}}
+			fallback={defaultSidebarApps[page]}
+			failureTitle={failureTitle}
+			computers={{
+				section: (section ?? "computers") as ComputersSection,
+				fullOnly: search.full,
+				resourceKey: search.resourceKey,
+				onChange: (view) =>
+					onNavigate(view.section === "computers" ? undefined : view.section, {
+						resourceKey: undefined,
+						agent: undefined,
+						full: view.fullOnly || undefined,
+					}),
+			}}
+		/>
 	);
 }

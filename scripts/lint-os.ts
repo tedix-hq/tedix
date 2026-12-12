@@ -599,7 +599,6 @@ const PAGE_FRAME_PIECES = new Set(["PageHeader", "PageTitle"]);
  */
 const PAGE_LAYOUT_BASELINE = new Set([
 	"apps/os/src/components/compute-page.tsx",
-	"apps/os/src/components/computers-app.tsx",
 	"apps/os/src/components/widget-management-page.tsx",
 ]);
 

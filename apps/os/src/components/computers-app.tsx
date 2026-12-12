@@ -2,15 +2,10 @@ import type {
 	ComputersConfig,
 	ComputersSection,
 } from "@tedix/api-contract/schemas/os-session-apps";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { ComputerLimitsPage } from "@/components/computer-limits-page";
 import { ComputersPage } from "@/components/computers-page";
-import {
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-} from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { useDocumentTitle } from "@/lib/use-document-title";
 
@@ -53,49 +48,63 @@ export function ComputersApp({
 		if (navigation) navigation.onChange(next);
 		else setLocal(next);
 	};
-	return (
+	const tabs =
+		sections.length > 1 ? (
+			<KumoTabs
+				aria-label="Computers sections"
+				variant="underline"
+				value={section}
+				onValueChange={(value) =>
+					change({ section: value as ComputersSection })
+				}
+				tabs={sections.map((value) => ({
+					value,
+					label: SECTION_LABELS[value],
+				}))}
+			/>
+		) : null;
+	const content =
+		section === "limits" ? (
+			<ComputerLimitsPage
+				resourceKey={view.resourceKey}
+				fullOnly={view.fullOnly === true}
+				onFullOnlyChange={(fullOnly) =>
+					change({ section: "limits", fullOnly: fullOnly || undefined })
+				}
+			/>
+		) : (
+			<ComputersPage />
+		);
+	return navigation ? (
+		<ComputersPageShell section={section} tabs={tabs}>
+			{content}
+		</ComputersPageShell>
+	) : (
 		<div className="grid min-w-0 gap-4">
-			{navigation ? <ComputersHeading section={section} /> : null}
-			{sections.length > 1 ? (
-				<KumoTabs
-					aria-label="Computers sections"
-					variant="underline"
-					value={section}
-					onValueChange={(value) =>
-						change({ section: value as ComputersSection })
-					}
-					tabs={sections.map((value) => ({
-						value,
-						label: SECTION_LABELS[value],
-					}))}
-				/>
-			) : null}
-			{section === "limits" ? (
-				<ComputerLimitsPage
-					resourceKey={view.resourceKey}
-					fullOnly={view.fullOnly === true}
-					onFullOnlyChange={(fullOnly) =>
-						change({ section: "limits", fullOnly: fullOnly || undefined })
-					}
-				/>
-			) : (
-				<ComputersPage />
-			)}
+			{tabs}
+			{content}
 		</div>
 	);
 }
 
-function ComputersHeading({ section }: { section: ComputersSection }) {
+function ComputersPageShell({
+	section,
+	tabs,
+	children,
+}: {
+	section: ComputersSection;
+	tabs: ReactNode;
+	children: ReactNode;
+}) {
 	useDocumentTitle(section === "limits" ? "Limits · Computers" : "Computers");
 	return (
-		<PageHeader>
-			<PageHeading>
-				<PageTitle>Computers</PageTitle>
-				<PageDescription>
-					The computers your agents run on, what each agent is doing, and how
-					much of each plan is left.
-				</PageDescription>
-			</PageHeading>
-		</PageHeader>
+		<PageShell
+			width="full"
+			title="Computers"
+			description="The computers your agents run on, what each agent is doing, and how much of each plan is left."
+			tabs={tabs}
+		>
+			{children}
+		</PageShell>
 	);
 }

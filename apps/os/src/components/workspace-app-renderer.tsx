@@ -75,10 +75,12 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Card, CardContent } from "@/components/kumo/card";
 import { Button } from "@/components/kumo/button";
+import { Page } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { cardReviewConfigFromManifest } from "@tedix/api-contract/utils/card-review";
-import { lazy, Suspense } from "react";
+import { type ComponentProps, lazy, Suspense } from "react";
 import { AppLoading } from "@/components/app-loading";
+import { WorkListSkeleton } from "@/components/work-surface-primitives";
 import {
 	DEFAULT_KERNEL_TRACE_LIMIT,
 	KERNEL_TRACES_ENTRY,
@@ -272,6 +274,7 @@ export function WorkspaceAppRenderer({
 	gadgetId,
 	activityFeed,
 	computers,
+	pageWidth,
 	sessionControls,
 }: {
 	manifest: OsGadgetManifest;
@@ -281,22 +284,43 @@ export function WorkspaceAppRenderer({
 	gadgetId?: string;
 	activityFeed?: ActivityFeedNavigation;
 	computers?: ComputersNavigation;
+	pageWidth?: ComponentProps<typeof Page>["width"];
 	sessionControls?: boolean;
 }) {
 	if (manifest.entry === BROWSER_VIEW_ENTRY && browserView)
 		return <BrowserViewApp view={browserView} />;
-	return (
+	if (manifest.entry.trim() === COMPUTERS_ENTRY) {
+		const config = ComputersConfigSchema.safeParse(manifest.config);
+		if (config.success) {
+			return (
+				<Suspense
+					fallback={
+						pageWidth ? (
+							<Page width={pageWidth}>
+								<WorkListSkeleton label="Loading computers" />
+							</Page>
+						) : (
+							<AppLoading className="h-60" />
+						)
+					}
+				>
+					<ComputersApp config={config.data} navigation={computers} />
+				</Suspense>
+			);
+		}
+	}
+	const content = (
 		<Suspense fallback={<AppLoading className="h-60" />}>
 			<InstalledApp
 				manifest={manifest}
 				workspaceId={workspaceId}
 				gadgetId={gadgetId}
 				activityFeed={activityFeed}
-				computers={computers}
 				sessionControls={sessionControls}
 			/>
 		</Suspense>
 	);
+	return pageWidth ? <Page width={pageWidth}>{content}</Page> : content;
 }
 
 function InstalledApp({
@@ -304,14 +328,12 @@ function InstalledApp({
 	workspaceId,
 	gadgetId,
 	activityFeed,
-	computers,
 	sessionControls,
 }: {
 	manifest: OsGadgetManifest;
 	workspaceId?: string;
 	gadgetId?: string;
 	activityFeed?: ActivityFeedNavigation;
-	computers?: ComputersNavigation;
 	sessionControls?: boolean;
 }) {
 	const entry = manifest.entry.trim();
@@ -369,11 +391,6 @@ function InstalledApp({
 				}
 			/>
 		);
-	if (entry === COMPUTERS_ENTRY) {
-		const config = ComputersConfigSchema.safeParse(manifest.config);
-		if (config.success)
-			return <ComputersApp config={config.data} navigation={computers} />;
-	}
 	if (
 		entry === "tedix:app/delegated-approval-settings" &&
 		typeof manifest.config?.organizationId === "string"

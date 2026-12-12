@@ -1,10 +1,14 @@
 import { APP_RUNTIME_ENTRY } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-workspaces";
-import { lazy, Suspense } from "react";
+import { type ComponentProps, lazy, type ReactNode, Suspense } from "react";
 import type { ComputersNavigation } from "@/components/computers-app";
+import { Page } from "@/components/kumo/page";
 import { LoadingArea } from "@/components/loading-area";
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
-import { WorkReadFailure } from "@/components/work-surface-primitives";
+import {
+	WorkListSkeleton,
+	WorkReadFailure,
+} from "@/components/work-surface-primitives";
 import type { WorkApp } from "@/lib/use-work-apps";
 
 const AppRuntime = lazy(() =>
@@ -29,25 +33,33 @@ export function ConfiguredApp({
 	lookup,
 	fallback,
 	failureTitle,
+	pageWidth,
 	computers,
 }: {
 	lookup: AppLookup;
 	fallback: OsGadgetManifest;
 	failureTitle: string;
+	pageWidth?: ComponentProps<typeof Page>["width"];
 	computers?: ComputersNavigation;
 }) {
 	const { installed, complete, pending, retry } = lookup;
 	const manifest = installed?.manifest ?? (complete ? fallback : undefined);
-	const render = (source: OsGadgetManifest) => (
+	const render = (
+		source: OsGadgetManifest,
+		width?: ComponentProps<typeof Page>["width"],
+	) => (
 		<WorkspaceAppRenderer
 			key={installed?.gadget.id ?? fallback.entry}
 			manifest={source}
 			workspaceId={installed?.gadget.workspaceId}
+			pageWidth={width}
 			computers={computers}
 		/>
 	);
+	const frame = (content: ReactNode) =>
+		pageWidth ? <Page width={pageWidth}>{content}</Page> : content;
 	if (installed?.revision.manifest.entry === APP_RUNTIME_ENTRY)
-		return (
+		return frame(
 			<Suspense fallback={<LoadingArea />}>
 				<AppRuntime
 					key={installed.revision.id}
@@ -57,9 +69,18 @@ export function ConfiguredApp({
 					renderWork={render}
 					layout="content"
 				/>
-			</Suspense>
+			</Suspense>,
 		);
-	if (manifest) return render(manifest);
-	if (pending) return <LoadingArea />;
-	return <WorkReadFailure title={failureTitle} onRetry={retry} />;
+	if (manifest) return render(manifest, pageWidth);
+	return frame(
+		pending ? (
+			pageWidth ? (
+				<WorkListSkeleton />
+			) : (
+				<LoadingArea />
+			)
+		) : (
+			<WorkReadFailure title={failureTitle} onRetry={retry} />
+		),
+	);
 }
