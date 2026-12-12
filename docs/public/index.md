@@ -2,7 +2,7 @@
 sidebar:
   order: 10
 title: "Tedix documentation"
-description: "Hand off the work. Tedix brings back only the decisions that need you, and handles the rest."
+description: "Try Tedix on a Mac, join your team in Tedix Cloud, or run the demo from source."
 summary: "Public introduction to Tedix and its documentation"
 read_when:
   - Learning what Tedix provides
@@ -13,117 +13,79 @@ visibility: public
 
 # Tedix documentation
 
-**Hand off the work. Tedix brings back only the decisions that need you, and
-handles the rest.**
-
-Tedix is for people who use AI assistants for real work and are tired of
-explaining their company again in every chat, checking on approvals in many
-open windows, and not knowing what an assistant actually did.
-
-With Tedix:
-
-- people and assistants work from one shared list, so nothing is done twice;
-- your company's facts and your preferences reach whichever assistant you use;
-- every piece of work keeps a record of what was used, what came out and who
-  said yes;
-- decisions that need you wait in one short stack, Decisions, and everything
-  else goes to a timeline, Activity.
-
-Tedix's own assistants are called tedis. A tedi has one job, its own memory
-and only the access you give it, and it asks before anything risky.
-
-**Start in five minutes:** [add Tedix to Claude, ChatGPT or
-Codex](./learning-paths/first-plugin.md). Claude chat and Cowork need no
-install, only a connector URL. Then [give a tedi its first
-task](./learning-paths/first-worker.md). Developers who want a terminal can
-[connect the Tedix CLI](./learning-paths/first-connection.md). To try it from
-source without a Cloud account, [run Tedix locally](./getting-started.md).
-Tedix Cloud is an invited beta; [Release status](./release-status.md) lists
-what is available today.
+Tedix is a platform for agents, apps, and work. An agent is an AI assistant
+that can use tools to carry out tasks. Your team and your agents can share
+project instructions, tasks and results under your organization's access
+rules.
 
 ## Choose your path
 
-**Start here**
+- **Try Tedix without an account.** [Install the Mac app](./desktop-app.md)
+  and choose **On this Mac**. Post a task to yourself in a folder and
+  reopen it. You can try this without a terminal or an AI model.
+- **Work with your team.** If you have a Cloud invitation,
+  [connect ChatGPT, Codex or Claude](./learning-paths/first-plugin.md).
+  Check which organization you can see before asking for a task.
+  You can [request an invitation](https://tedix.dev/contact/).
+- **Run the demo from source.** [Start Tedix locally](./getting-started.md)
+  to explore a sample company or create your own workspace. The demo
+  starts with chat off.
 
-| You want to…                                                           | Start with                                                                 |
-| ---------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Get the Mac installer or the CLI                                       | [Download Tedix](./download.md)                                            |
-| Install the Tedix app for Mac                                          | [Desktop app (beta)](./desktop-app.md)                                     |
-| Use Tedix from the assistant you already have (Claude, ChatGPT, Codex) | [Use Tedix in ChatGPT, Codex and Claude](./learning-paths/first-plugin.md) |
-| Give a tedi a task and find its result                                 | [Give an AI assistant a task](./learning-paths/first-worker.md)            |
-
-**For developers and operators**
-
-| You want to…                                     | Start with                                                              |
-| ------------------------------------------------ | ----------------------------------------------------------------------- |
-| Install the Tedix CLI                            | [Install the Tedix CLI](./cli.md)                                       |
-| Connect this computer to a Cloud organization    | [First connection to Tedix Cloud](./learning-paths/first-connection.md) |
-| Run Tedix locally without a Cloud account        | [Getting started locally](./getting-started.md)                         |
-| Start a new agent session with no context        | [Start here as an agent](./agent-start-here.md)                         |
-| Give an agent reliable Tedix context             | [Agent guide](./agent-guide.md)                                         |
-| Build, operate and tune a factory                | [Factory playbook](./build-operate-tune-factory.md)                     |
-| Build or inspect a Workspace factory             | [Factory guide for agents](./factory-agent-guide.md)                    |
-| Keep a factory producing useful work             | [Factory continuity](./factory-continuity.md)                           |
-| Get help as a person or an agent                 | [Get support](./support.md)                                             |
-| Understand credits, plans and usage limits       | [Credits, plans and usage](./credits-and-billing.md)                    |
-| Receive findings from a personal agent           | [Personal-agent findings](./personal-agent-inbound.md)                  |
-| Install or build a workspace app                 | [Build a workspace app](./build-a-workspace-app.md)                     |
-| Connect applications and tools                   | [MCP app platform](./mcp-app-platform.md)                               |
-| Publish public or organization-only product docs | [Documentation sites](./docs-sites.md)                                  |
-| Edit and publish website content                 | [Websites and CMS](./cms.md)                                            |
-| Deploy into your own Cloudflare account          | [Self-hosting and managed service boundary](./self-hosted-boundary.md)  |
-| Review the Worker and database layout            | [Installation manifests](./installation-manifests.md)                   |
-| Understand what a workspace is and records       | [Workspaces](./workspaces.md)                                           |
-| Recover a CLI connection or tedi run             | [Troubleshoot Tedix tasks](./troubleshooting.md)                        |
-
-**Understand Tedix**
-
-| You want to…                                               | Start with                                                                  |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Learn the vocabulary                                       | [Core concepts](./concepts.md)                                              |
-| Understand goals, projects, epics, Work Items and Attempts | [How work is organized](./how-work-is-organized.md)                         |
-| Organize initiatives into projects and factories           | [Factories, Workspaces and Projects](./factories-workspaces-projects.md)    |
-| See which sessions work on which project                   | [Track sessions per project](./sessions-per-project.md)                     |
-| Understand what a tedi may do and who approves             | [What an AI assistant may do and who says yes](./workers-and-governance.md) |
-| Choose between skills, automations, flows, and runs        | [Skills, automations, flows, and runs](./skills-flows-workflows.md)         |
-| Find versioned builds and release notes                    | [Tedix releases](./releases.md)                                             |
-| Check what is available today                              | [Release status](./release-status.md)                                       |
-| Understand the license boundary                            | [Licensing and operator FAQ](./licensing.md)                                |
-
-## Read these docs as an agent
-
-Each documentation site publishes a compact index and a complete Markdown
-corpus:
-
-```text
-https://docs.tedix.dev/llms.txt
-https://docs.tedix.dev/llms-full.txt
-```
-
-Use `llms.txt` to choose pages, then fetch the Markdown linked from it. The
-[agent guide](./agent-guide.md) covers source priority, discovery, and when an
-agent may change things.
-
-## Reference
-
-- [Install the Tedix CLI](./cli.md)
-- [Cloudflare architecture](./cloudflare-architecture.md)
-- [Installation manifests](./installation-manifests.md)
-- [Dependency pins, overrides and patches](./dependency-pins.md)
-- [Coding-agent guide for the source repository](./AGENTS.md)
-- [Telemetry and network contact](./telemetry.md)
+[Download Tedix](./download.md) for the Mac installer or command-line tool.
+Check [release status](./release-status.md) for availability and limits.
 
 ## What teams use it for
 
-Recurring jobs with a clear result, for example:
+Suppose a delivery arrived short. Ask an agent to compare the order with
+the packing list and draft a question for the supplier. A teammate can
+check the figures, review the draft and decide whether to send it.
+If your organization requires approval for an action, Tedix records the
+decision with the work.
 
-- finding public threads where your product could help and drafting a reply
-  for you to post, edit or skip;
-- matching supplier invoices against what arrived and showing only the
-  mismatches;
-- summarizing a critical error report, finding its owner and asking before
-  alerting anyone.
+- [Give a Tedix agent a task and check the result](./learning-paths/first-worker.md)
+- [Keep chats, files and apps together in a workspace](./workspaces.md)
+- [Organize goals, projects and tasks](./how-work-is-organized.md)
+- [See what an agent may do and who approves](./workers-and-governance.md)
+- [Look up Tedix terms](./concepts.md)
 
-Each tedi gets only the tools and permissions its job needs. Its history,
-memory, rules and results belong to the organization that runs it, even when
-you change models or tools.
+## Connect and build
+
+- [Install the CLI](./cli.md) and [check your Cloud connection](./learning-paths/first-connection.md)
+- [Track agent sessions by project](./sessions-per-project.md)
+- [Connect apps and tools through MCP](./mcp-app-platform.md)
+- [Receive findings from a personal agent](./personal-agent-inbound.md)
+- [Build a workspace app](./build-a-workspace-app.md)
+- [Publish documentation](./docs-sites.md) or [manage website content](./cms.md)
+
+## Repeat a task
+
+- [Choose between skills, automations, flows and runs](./skills-flows-workflows.md)
+- [Understand factories, workspaces and projects](./factories-workspaces-projects.md)
+- [Build and operate a factory](./build-operate-tune-factory.md)
+- [Set up a factory as an agent](./factory-agent-guide.md)
+- [Keep a factory running](./factory-continuity.md)
+
+## Get help
+
+- [Troubleshoot a CLI connection or a task](./troubleshooting.md)
+- [Check credits, plans and usage](./credits-and-billing.md)
+- [Contact support](./support.md)
+
+## Read these docs as an agent
+
+[Start here as an agent](./agent-start-here.md). Use
+[llms.txt](https://docs.tedix.dev/llms.txt) to find individual Markdown
+pages or [llms-full.txt](https://docs.tedix.dev/llms-full.txt) for the full
+set. The [agent guide](./agent-guide.md) explains how to check permissions,
+choose tools and verify a result.
+
+## Reference
+
+- [Releases and checksums](./releases.md)
+- [Telemetry and network contact](./telemetry.md)
+- [Licensing and operator FAQ](./licensing.md)
+- [Self-hosting limits](./self-hosted-boundary.md)
+- [Cloudflare architecture](./cloudflare-architecture.md)
+- [Installation manifests](./installation-manifests.md)
+- [Dependency pins, overrides and patches](./dependency-pins.md)
+- [Repository instructions for coding agents](./AGENTS.md)

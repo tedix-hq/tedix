@@ -17,83 +17,38 @@
   <a href="https://github.com/tedix-hq/tedix/discussions">Discussions</a>
 </p>
 
-**A platform for agents, apps, and work.**
+Tedix is a **platform for agents, apps, and work**. An agent is an AI
+assistant that can use tools to carry out a task. People and agents share
+project instructions, tasks and results under your organization's access
+rules.
 
-## What is Tedix?
+## How do I start?
 
-Tedix is a shared place for your team and AI agents to get work done.
-It brings together the information they need, the apps they use, and a record
-of what happened.
-
-You can ask for research, prepare a document, review invoices, or set up a job
-that runs every week. Your team can pick up the result, see how it was made,
-and decide what happens next.
-
-It is easy for people and AI agents to lose shared context and coordination
-when work is split across many tools, chats, and projects.
-
-## Why do I need Tedix?
-
-Using AI at work often means repeating the same instructions, moving answers
-between chats, and checking whether something was actually done.
-
-Tedix gives that work a shared home:
-
-- **Explain things once.** Save your team's facts, instructions, and decisions
-  for assistants to use in later tasks.
-- **See who is doing what.** People and agents share a list of tasks, with an
-  owner, progress, and results for each one.
-- **Keep the result useful.** Put documents, spreadsheets, and apps together
-  in a workspace where your team can find them.
-- **Know when you are needed.** Review requests for your approval in one place
-  and check other updates when it suits you.
-
-Tedix is meant to build trust so people can work alongside agents and see
-what needs attention.
-
-If a quick chat already does everything you need, you may not need Tedix.
-It becomes useful when work involves other people, multiple projects, several
-tools, or a task you want to do again.
+- **Try it on a Mac.** [Download Tedix](docs/public/desktop-app.md), choose
+  **On this Mac** and post a task to yourself in a folder. You can try it
+  without an account, an AI subscription or a terminal.
+- **Join your team.** If you have a Tedix Cloud invitation,
+  [connect ChatGPT, Codex or Claude](docs/public/learning-paths/first-plugin.md).
+  You can also [request access](https://tedix.dev/contact/).
+- **Explore the source.** [Run the demo](#try-it-on-your-computer) to see
+  a sample team's work without signing in.
 
 ## How does it work?
 
-1. **Start by creating your organization.** Bring your agents, such as Claude,
-   ChatGPT, or Codex, and invite your human team members into your shared workspace.
-2. **Describe your projects.** Add relevant information and enable the apps
-   your project needs. You choose what it can access and which actions need approval.
-3. **Coordinate tasks between people and agents.** An agent or human can
-   research, write, use connected tools, or help build an app. A workspace keeps
-   related chats, files, and apps together. Quickly onboard new team members,
-   agents, or tools.
-4. **Review the result.** See the output and the saved record of the task.
-   Decisions waiting for you are clearly visible; other updates appear in
-   an overview.
+Imagine your team checks deliveries every Friday. Keep the order and packing
+list in one workspace. Ask an agent with access to those files to compare
+the quantities and draft a question for the supplier. A teammate can open
+the task, check the numbers against the files and decide what to send.
 
-For example, you could ask: “Review this supplier's documents before our next
-order.” An assistant reads the files you provide, writes a note with links
-to its sources, and points out what needs your attention. You review the note
-before deciding what to do.
+You can save instructions for next Friday, see who owns the task and review
+actions that need approval. A completed task records what the agent reported.
+Check the result yourself and look for confirmation from the service before
+assuming an outside action succeeded. See the [known limits](docs/public/release-status.md#known-limits).
 
 ![Tedix OS decision cards: inspect an engineering incident, read its details, confirm a review, and leave another card for later](docs/public/assets/tedix-os-decision-cards.gif)
 
 _Tedix OS: read the evidence, confirm a review,
 and leave another decision for later._
-
-## What problems does Tedix solve?
-
-| Problems                                                                                  | Solutions                                                                                                                                    |
-| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Agents lack context when moving between tools, or people keep explaining the same things. | Keep project and company information available to the agents, and connect them to the tools they need under the organization's access rules. |
-| It is hard to tell what an agent did or what information it used.                         | Keep a record of its actions, tools, approvals, and results so people can review what happened.                                              |
-| Several agents or chats cause duplicate work and manual copy-and-paste handoffs.          | Give people and agents shared project context, task lists, owners, and a backlog.                                                            |
-| Technical and non-technical work is split between different systems.                      | Bring project work and its context together so people and agents can follow it in one place.                                                 |
-| People cannot continue work when they are away from their usual computer or terminal.     | Let them reach project context and agent tools through supported chat or assistant interfaces.                                               |
-| New agents need repeated explanations about the company and how a person prefers to work. | Keep company knowledge and working instructions available for agents to reuse.                                                               |
-| People spend time responding to routine agent questions and approvals.                    | Help surface requests that need attention, and handle routine steps only within rules the organization has set.                              |
-| Teams with several people and agents need to avoid overlap and track priorities.          | Use shared tasks and project views to show what is assigned, in progress, and completed.                                                     |
-
-Tedix connects agents, company tools, project context, and shared tasks so
-people and AI agents can work together and people can see the latest change.
 
 ## Who is this for?
 
@@ -106,31 +61,16 @@ people and AI agents can work together and people can see the latest change.
 - **Developers building agents and apps** that need to work with a team's
   information, tools, and permissions.
 
-## What stays under your control?
+## Use Tedix Cloud
 
-You choose which tools an assistant may use and what needs someone's approval.
-Your team's saved information and work history stay with your organization
-when you change agents or models.
+Tedix Cloud is available by invitation. The
+[plugin](docs/public/learning-paths/first-plugin.md) and
+[command-line tool](docs/public/cli.md) are public betas. Coding agents
+that support Agent Skills can install the guides with
+`npx skills add tedix-hq/tedix-plugins`. Connecting to a Cloud organization
+also requires signing in and choosing permissions.
 
-AI can still make mistakes. A task marked complete records what the assistant
-reported; it does not prove that the answer is right or an outside action
-succeeded. See the [known limits](docs/public/release-status.md#known-limits).
-
-## How do I start?
-
-### Use Tedix Cloud
-
-Tedix Cloud is the hosted service, currently available by invitation.
-[Request access](https://tedix.dev/contact/), then follow
-[Use Tedix in ChatGPT, Codex and Claude](docs/public/learning-paths/first-plugin.md).
-Any coding agent that reads Agent Skills can add the plugin's skills with
-`npx skills add tedix-hq/tedix-plugins`.
-
-The plugin and command-line tool are public betas. ChatGPT support currently
-requires the desktop app. [Release status](docs/public/release-status.md)
-lists what is available and what is still experimental.
-
-### Try it on your computer
+## Try it on your computer
 
 The source is public, and the local demo needs no account. You need Git, Bun,
 and Node.js 22.23.4+, 24.22+, or 26.12+ within those majors (real Node,
@@ -144,9 +84,12 @@ bun run-local --demo
 
 Open the address printed as `Tedix OS`, normally `http://localhost:3030`.
 The demo lets you explore a fictional company with sample tasks and decisions.
-Data stays on your computer. AI replies are off by default; the
-[local setup guide](docs/public/getting-started.md) explains how to turn them on
-using your own paid Cloudflare account.
+The launcher rebuilds the default demo data when it is more than a week
+old. To keep your own work separate, run `bun run-local` without `--demo`.
+
+Chat is off by default. You can [use a model on your computer](docs/public/getting-started.md#use-a-model-on-your-computer)
+or [use Workers AI](docs/public/getting-started.md#use-workers-ai) billed to
+your Cloudflare account.
 
 Running Tedix in your own cloud account is experimental. See the
 [self-hosting guide](docs/public/self-hosted-boundary.md) before trying it.

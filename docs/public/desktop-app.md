@@ -4,7 +4,7 @@ sidebar:
 title: "Desktop app (beta)"
 topic: "Getting started"
 resource_type: tutorial
-description: "Download the Tedix app for Mac, sign in, and connect your agents without a terminal."
+description: "Try a task in a folder on your Mac without an account, or sign in to work with your team."
 summary: "Download and set up the Tedix app for Mac"
 read_when:
   - Installing Tedix on a Mac
@@ -14,9 +14,9 @@ visibility: public
 
 # Desktop app (beta)
 
-The Tedix app brings your Tedix organization to your Mac and lets your agents
-pick up Tedix tasks on this computer. You set everything up with clicks;
-no terminal is needed.
+Try Tedix in a folder on your Mac without a Tedix account, a terminal or
+an AI subscription. If your team uses Tedix Cloud, you can also
+[sign in and connect your apps](#use-tedix-cloud).
 
 ## Download
 
@@ -35,19 +35,78 @@ to install software from identified developers.
 1. Open the downloaded disk image. In **Tedix Installer**, drag **Tedix** onto **Applications**, wait for the copy to finish, then eject the disk image.
 2. Open **Tedix** from Applications. If macOS shows its standard first-open
    confirmation for an app downloaded from the internet, choose **Open**.
-3. In Tedix, choose **On this Mac** to try Tedix with no account (it shows the AI models
-   and agent apps found on your Mac, and an optional Cloudflare connection for
-   chat), or
-   **Sign in** to use your Tedix account. Finish signing in in your browser
-   and return to Tedix. The app can reuse an existing Tedix CLI sign-in on
-   this Mac. If you enable local tasks, Tedix guides you through any
-   additional permissions needed for the selected organization.
-4. Tedix lists the agent apps it knows in one list: Claude, ChatGPT and
-   Codex, Devin, OpenCode, Cursor, and an optional app that runs several
-   agents side by side. Apps found on your Mac come first. Connect the ones you use, or choose **Continue** without any.
-   Apps that are not installed show **Get** to open their download page.
-   Tedix opens a sign-in page when an app needs one. If you install or open
-   an app now, Tedix finds it when you come back.
+3. Choose **On this Mac** to try a folder, or **Sign in** to
+   [use Tedix Cloud](#use-tedix-cloud).
+
+## Work on a folder on this Mac
+
+1. Choose **Open Tedix on this Mac**, then **Choose a folder**. For a first
+   try, create an empty folder called **Supplier review**, select it and
+   click **Use folder**. The first launch can take a few minutes.
+2. In the **Tasks** app, enter “Check the delivery date before we order again.”
+   Under **Run with**, choose **Me**, then **Post task**.
+3. Look for your task under the form. Choose **Change folder** and open the
+   same folder again. Your task should still be there. You can stop here.
+   Choosing **Me** keeps the task for you, even if an agent is available.
+
+### Try an agent
+
+Enter a second task using these sample facts.
+
+> We ordered 12 boxes and received 9. How many are missing? Draft a one-line
+> question for the supplier. Use only these numbers. Do not send anything
+> or change files.
+
+Check **Run with** before you post. Tedix saves the workspace and tasks on
+your Mac. What the agent can read and where it sends data depends on your
+choice.
+
+- **A model on this Mac** gets the task, folder name and up to 100 visible
+  names from the top of the folder when available. It cannot open the files.
+  Start a chat model in Ollama, LM Studio or another compatible local server
+  and reopen the folder if the model is missing.
+- **Anthropic API key** or **OpenAI API key** sends the same information to
+  the provider, which may charge for the request. Tedix looks for keys
+  already set up on this Mac. Never put a key in the task.
+- **Claude Code**, **Codex** and **OpenCode** can read and edit files in
+  the folder. They use your existing setup and may send the task and file
+  contents to their model provider. Codex can also run commands.
+
+Choose an available agent or model, then **Post task**. Check the task and
+your choice again before you select **Accept task**. Keep the folder open.
+Read the answer under **Latest run**. It should say three boxes are missing
+and include a question about them. Check the numbers even if the run says
+**Succeeded**.
+
+If you only see **Me**, you can still keep a list of tasks here. Open and
+sign in to a supported agent app or start a local model, then reopen the
+folder to see the new choices.
+
+### Other ways to use the folder
+
+- **Chat on this Mac** opens a separate chat with a model running in Ollama
+  or LM Studio.
+- In **On this Mac**, choose **Connect** next to **Claude Code** to give
+  your own Claude Code sessions access to local workspace tools, including
+  tools that can change files. Keep Tedix open and start a new Claude Code
+  session to use the connection. Choose **Remove** on the same screen to
+  remove it.
+- **Connect Cloudflare** enables chat inside the local workspace. Sign in to
+  Cloudflare, pick an account with Workers AI access, and enter your AI
+  Gateway name if you use one. Cloudflare may charge that account for chat
+  requests. Prompts and content used for the reply go to Cloudflare.
+
+Choose **Back to setup** or close the window to return to sign-in.
+
+## Use Tedix Cloud
+
+[Tedix Cloud is available by invitation](./release-status.md). Choose
+**Sign in**, finish in your browser and return to Tedix. The app can reuse
+an existing Tedix CLI sign-in on this Mac.
+
+Connect the agent apps you use, or choose **Continue** to skip this step.
+Installed apps appear first. Choose **Get** to download a missing app.
+If you install or open an app now, Tedix checks again when you return.
 
 If something stops working, choose **Check this Mac** in the menu bar menu,
 the Tedix menu or Settings → General. Tedix checks its command-line tool,
@@ -76,12 +135,12 @@ provider, Tedix uses the Mac app when its coding tool is ready.
   For local hooks, use the **Claude Code** connection. Once the connector is
   signed in, the row shows **Connected**.
 - **Chat in ChatGPT.** The ChatGPT (Chat) row lists three numbered steps.
-  Choose **Copy** and **Open Plugins**. On chatgpt.com, choose **+ → Add
-  custom MCP server**, name it Tedix and paste
-  `https://connect.mcp.tedix.dev/mcp`. Keep OAuth for sign-in, accept the
-  warning, choose **Create as a plugin** and sign in to Tedix. This needs a
-  ChatGPT Business or Enterprise workspace that lets you add custom MCP
-  servers. Once ChatGPT is signed in, the row shows **Connected**.
+  Choose **Open Plugins** and look for Tedix in your ChatGPT workspace.
+  If it is missing and your workspace allows custom MCP servers, choose
+  **Copy** in Tedix. In ChatGPT choose **+ → Add custom MCP server**, name
+  it Tedix and paste `https://connect.mcp.tedix.dev/mcp`. Keep OAuth for
+  sign-in, review the warning and choose **Create as a plugin** if you
+  agree. Sign in to Tedix and check that the row shows **Connected**.
 - **Devin and OpenCode.** Choose **Connect** and finish browser sign-in.
   Tedix checks the connection after sign-in. Choose **Check connection** to
   check an app you already connected.
@@ -100,52 +159,8 @@ kind of task, the rules file and the project folder are under **Advanced**.
 Tasks run only while Tedix is open, so this also turns on **Open at login**
 in **Settings → General**. Switching off the last agent turns it off again.
 
-After the Mac restarts, tasks resume only once someone logs in, because
-Tedix opens at login. If FileVault is on, nothing can run before that: the
-Mac waits at the unlock screen and macOS turns off automatic login. To have
-tasks resume unattended after a crash or power cut, turn off FileVault and
-turn on automatic login in **System Settings → Users & Groups**, and weigh
-that against leaving the disk unencrypted. Otherwise expect someone to log
-in after each restart.
-
-## Work on a folder on this Mac
-
-Choose **Open Tedix on this Mac**, then **Choose a folder** and pick a
-folder or repository. You need no Tedix account. Tedix makes a workspace
-named after the folder, with a **Tasks** app open in front. The workspace,
-its tasks and their results stay on this Mac. A sample workspace is included
-to look around.
-
-1. In **Tasks**, describe what needs doing and pick who runs it under
-   **Run with**:
-   - **Claude Code on this Mac** works in the folder with your own Claude
-     sign-in and subscription. It can read and edit files in the folder but
-     does not run commands or use other connected tools. Claude Code sends
-     the task and the files it reads to Anthropic.
-   - **A model in Ollama, LM Studio or another OpenAI-compatible server**
-     answers on this Mac. It sees the task and the names of the files at the
-     top of the folder, not their contents. Start the app with a chat model
-     before you open the folder.
-2. Choose **Post task**, then **Accept task**. Within a few seconds the
-   agent starts. The task shows the run and its result when it finishes.
-
-Tasks run while Tedix is open. Choose **Change folder** to work on another
-folder; each folder keeps its own workspace. Other agent apps, such as Codex
-and OpenCode, cannot run these tasks yet.
-
-- **Chat on this Mac** opens a separate chat with a model running in Ollama
-  or LM Studio.
-- In **On this Mac**, choose **Connect** next to **Claude Code** to give
-  your own Claude Code sessions access to local workspace tools, including
-  tools that can change files. Keep Tedix open and start a new Claude Code
-  session to use the connection. Choose **Remove** on the same screen to
-  remove it.
-- **Connect Cloudflare** enables chat inside the local workspace. Sign in to
-  Cloudflare, pick an account with Workers AI access, and enter your AI
-  Gateway name if you use one. Cloudflare may charge that account for chat
-  requests. Prompts and content used for the reply go to Cloudflare.
-
-Choose **Back to setup** or close the window to return to sign-in.
+After a restart, sign in to macOS so Tedix can open and pick up tasks.
+If FileVault is on, someone must unlock the Mac first.
 
 ## Run setup again
 
@@ -156,8 +171,9 @@ and open Tedix there. Your current macOS user keeps its local workspaces and sig
 
 ## Quitting and updating
 
-If you quit Tedix while tasks are running on your Mac, they continue where
-they stopped when you open Tedix again.
+Keep Tedix open while a folder task runs. Closing the local window or
+switching folders can stop the run. Reopen the folder and check **Latest
+run** and any file changes before trying again.
 
 Tedix looks for a new version every hour, and again when you come back to
 its window after 15 minutes or more. It downloads a new version by itself.

@@ -4,8 +4,8 @@ sidebar:
 title: "Getting started"
 topic: "Getting started"
 resource_type: tutorial
-description: "Run Tedix locally from source and verify that its local data persists."
-summary: "First local run from a source checkout"
+description: "Try Tedix without an account, save your first task on a Mac or run the local demo from source."
+summary: "Choose a first task on a Mac or run Tedix from source"
 read_when:
   - Running Tedix locally from a source checkout
   - Evaluating Tedix without a Cloud account
@@ -14,19 +14,17 @@ visibility: public
 
 # Getting started
 
-This page runs Tedix on your own computer, so you can look around before
-asking for anything else. You need no account, and nothing leaves your
-machine unless you turn on model calls. In about five minutes you will have
-Tedix open in your browser, a first Workspace saved, and, with `--demo`, a
-fictional company's Decisions and Activity to click through.
+**On a Mac**, [download Tedix](./desktop-app.md) and choose **On this Mac**.
+You can [post a task to yourself](./desktop-app.md#work-on-a-folder-on-this-mac)
+and check that it stays in your folder's workspace. You need no Tedix
+account, terminal or AI model.
 
-On a Mac? [Download the Tedix app (beta)](./desktop-app.md).
+**Joining a team?** Tedix Cloud is available by invitation. Follow the
+[chat setup guide](./learning-paths/first-plugin.md) or
+[connect the CLI](./learning-paths/first-connection.md).
 
-Just want to use the hosted service? [Use Tedix in ChatGPT, Codex and
-Claude](./learning-paths/first-plugin.md). To connect the CLI to an invited
-Cloud organization instead, [connect to Tedix
-Cloud](./learning-paths/first-connection.md): on a Mac the Tedix
-app does it without a terminal.
+**Running from source?** Follow the steps below to save a workspace in
+your browser. The default setup needs no account and makes no model calls.
 
 ## Run Tedix locally
 
@@ -39,12 +37,16 @@ git clone https://github.com/tedix-hq/tedix.git && cd tedix
 bun run-local
 ```
 
-The launcher installs locked dependencies, starts the API on Cloudflare's local
-workerd runtime with a local D1 database, and serves Tedix OS on
-`http://localhost:3030`. Open it and name your local organization. Tedix
-creates the organization, your owner account, and a first tedi through the
-same API contracts Cloud uses. State persists in `.wrangler/run-local`; nothing
-contacts a Cloudflare account.
+Open the address printed as `Tedix OS`, normally `http://localhost:3030`.
+Name your local organization. Tedix creates your owner account and a
+first agent, called a tedi. [Save a workspace](#a-first-offline-task)
+to check that your changes persist.
+
+The launcher installs dependencies, starts the API and saves data in
+`.wrangler/run-local`. To explore a fictional company instead, run
+`bun run-local --demo`. **Use sample data only in the demo.** When its
+default data folder is more than a week old, the next demo launch
+deletes and rebuilds it. The regular local workspace is separate.
 
 Every server answers on this machine only (loopback), so other devices on your
 network cannot reach the local stack.
@@ -61,8 +63,9 @@ network cannot reach the local stack.
 | `--verbose`                           | Streams every server log to the terminal instead of `server.log`.                             |
 | `--help`                              | Lists every option without starting anything.                                                 |
 
-`--demo` includes a sample Decisions (decisions waiting for you, one card at a
-time), Activity (a timeline of what happened) and a saved Today digest.
+In the demo, open **Decisions** to review a sample request or **Activity**
+to see what happened. You can also read a saved **Today** digest.
+
 To run beside another local stack, choose unused ports with
 `TEDIX_LOCAL_API_PORT`, `TEDIX_LOCAL_OS_PORT` and `TEDIX_LOCAL_MCP_PORT`.
 Their defaults are `8790`, `3030` and `3000`. Worker inspectors, including OS
@@ -83,21 +86,19 @@ with your local data; deleting it invalidates sessions and stored secrets.
 The [Tedix CLI](./cli.md) wraps this launcher: `tedix setup` runs it in a
 checkout, or clones the source release matching your CLI version when one is
 published, and `tedix dev` restarts the saved installation later.
-When contributing from a checkout, use `bun run push` to queue, validate, and
-publish your changes safely; repeated gate failures pause for a handoff.
 
 ### A first offline task
 
-Choose **New workspace**, name it **Supplier review**, and describe the
-decision you need to make before your next order. Save it, return to
-**Workspaces**, and reopen it. The name and description remain after a refresh
-or a restart. Drafting text needs model calls, which the next step turns on.
-
-**Expected result:** the workspace still appears with the same name and
-description after you refresh the page. This proves local storage and the local
-API path. It does not prove that a tedi ran.
+In the regular local setup, choose **New workspace**. Name it **Supplier
+review**, describe what you need to check before ordering again and choose
+**Create workspace**. Refresh the page and reopen it from **Workspaces**.
+Check that the name and description are still there. You have saved a
+workspace without calling an AI model.
 
 ### Turn on model calls
+
+Stop the launcher with `Ctrl+C` before restarting with either option.
+If you started with `--demo`, keep that flag to use the same sample company.
 
 #### Use a model on your computer
 
@@ -121,15 +122,16 @@ prefers it when it is available.
 
 #### Use Workers AI
 
-Workers AI model calls are billed to your Cloudflare account. Other data stays
-on your machine.
+Tedix sends prompts and any content used for the reply to Cloudflare.
+Your Cloudflare account pays for these calls.
 
 ```bash
 bunx wrangler login
 bunx wrangler whoami        # shows your 32-character account id
-bun run-local --inference --workers-ai-account=<account-id>
+bun run-local --inference --workers-ai-account=YOUR_ACCOUNT_ID
 ```
 
+Replace `YOUR_ACCOUNT_ID` with the account ID from `whoami`.
 Auto routing checks for your account's existing default gateway at startup
 using the Cloudflare CLI (`cf`) and its current credentials. If the gateway
 can't be verified, including when `cf` is unavailable, the stack uses Workers
@@ -139,30 +141,29 @@ limits and logging.
 Add `--ai-gateway=<gateway-id>` to require a specific gateway in that account,
 or use `--ai-routing=direct` to skip the check. Tedix shows the active route
 in chat. If a request fails, Tedix keeps that route. To change it, restart the
-local stack with different options, then choose **View → Reload** in the Local
-Tedix window. Send a small test prompt to confirm replies come back.
+local stack with different options and refresh the browser. In the Local
+Tedix window, choose **View → Reload**. Send a short message to check
+that chat works.
 
-With inference on, Home can propose local tool actions for your approval, such
+### Use local tools
+
+With model calls on, Home can propose local tool actions for your approval, such
 as saving a document. The launcher also starts the MCP gateway on port 3000, so
 a coding agent can discover local tools. [Install the CLI](./cli.md) first; local
 calls need no login:
 
 ```sh
-TEDIX_MCP_URL=<local-gateway-url> \
+TEDIX_MCP_URL="YOUR_LOCAL_GATEWAY_URL" \
 TEDIX_MCP_BEARER_TOKEN=tedix-local-demo \
 tedix code 'async () => await discover.search({query: "get_os_output", limit: 2})'
 ```
 
-Copy the gateway URL from **Gateways** in Tedix OS. The demo token only works
-locally.
+Replace `YOUR_LOCAL_GATEWAY_URL` with the address from **Gateways** in
+Tedix OS. The demo token only works locally.
 
-Local mode covers onboarding, Tedix OS, workspaces and preferences, the API
-authentication boundary, migrations, and D1 reads and writes. A workspace app
-with server code also runs: the launcher starts the runtime that hosts it, so
-the app opens and its calls answer locally. With inference on in the seeded
-demo, a tedi you pick in workspace chat answers, and the views it shows load.
-Local mode does not run remote tedis, connect outside providers, or deploy
-anything.
+You can also open a workspace app that runs code on the local server.
+In the demo with chat enabled, choose a tedi in workspace chat and ask it
+a question. Local mode does not run remote tedis or deploy anything.
 
 ### Build configuration
 
@@ -190,24 +191,13 @@ tell me its URL and stop.
 
 ## What to try first
 
-- **Local:** create the **Supplier review** workspace from
-  [A first offline task](#a-first-offline-task), refresh, and check that it is
-  still there.
-- **Local:** run the
-  [supplier-review example](https://github.com/tedix-hq/tedix/tree/main/examples/supplier-review)
-  to import a sample supplier folder as a Workspace document.
-- **Local, with model calls:** ask Home to save a short note as a document and
-  approve the action it proposes.
-- **Cloud:** give a tedi one small task with
-  [Give an AI assistant a task](./learning-paths/first-worker.md) and open its run.
-- **Cloud:** ask Home what is in progress with
-  `tedix ask "Summarize the active work and cite its evidence."`, then run
-  `tedix work --help` to see how to list and create Work Items.
+- Import a sample folder as a workspace document with the
+  [supplier review example](https://github.com/tedix-hq/tedix/tree/main/examples/supplier-review).
+- With chat enabled, ask Home to save a short note. Check the proposed
+  action before approving it, then open the saved document.
 
 ## Next
 
-- [Connect to Tedix Cloud](./learning-paths/first-connection.md) to use a live
-  organization and its tedis.
-- Check [release status](./release-status.md) for the current limits of local
-  and Cloud operation.
-- Read [core concepts](./concepts.md) for the product vocabulary.
+- [Give a tedi a task in Tedix Cloud](./learning-paths/first-worker.md).
+- Check [release status](./release-status.md) for local and Cloud limits.
+- Look up unfamiliar names in [core concepts](./concepts.md).

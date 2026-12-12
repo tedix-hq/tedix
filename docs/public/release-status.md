@@ -15,27 +15,29 @@ visibility: public
 
 # Release status
 
-In short: anyone can read the source and run Tedix on their own computer.
-The hosted service, Tedix Cloud, is open by invitation. The plugin for
-Claude, Codex and the ChatGPT desktop app and the `tedix` command-line tool
-are public betas. Running your own copy on your own cloud account is possible
-but experimental, with no upgrade or backup guarantee.
-
-Beta means it works and we use it every day, but things still change and
-rough edges remain. The [known limits](#known-limits) below say plainly what
-Tedix does not check for you.
+You can try Tedix on a Mac or run the source without a Tedix account.
+Tedix Cloud is available by invitation. Beta features can change.
+Check the [known limits](#known-limits) before relying on a result.
 
 ## Available today
 
-| Surface      | Status       | What it means                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------ | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Source       | Public       | [tedix-hq/tedix](https://github.com/tedix-hq/tedix) on GitHub. `main` is the source line; anyone can clone, read and run it.                                                                                                                                                                                                                                                                                                                                                                    |
-| Local mode   | Preview      | From a checkout, `bun run-local` starts OS, onboarding, API/MCP and isolated persistence without model calls. No account is needed.                                                                                                                                                                                                                                                                                                                                                             |
-| Tedix Cloud  | Invited beta | The managed service. Access is by invitation; an approved user can create their own organization. Usage is measured in Tedix credits with monthly limits; past the plan's credits, pay-as-you-go is off by default and an organization owner can turn it on with a monthly cap. See [Credits, plans and usage](./credits-and-billing.md).                                                                                                                                                       |
-| Tedix plugin | Public beta  | Published at [tedix-hq/tedix-plugins](https://github.com/tedix-hq/tedix-plugins) for Claude Code, Codex and the ChatGPT desktop app; Claude chat and Cowork use a custom connector. Set up Devin and OpenCode from the Tedix desktop app in Settings › Agents. Version 0.2.15 is under review for the Claude directory and the OpenAI plugin directory; ChatGPT on the web is not supported until it is listed. See [Use Tedix in ChatGPT, Codex and Claude](./learning-paths/first-plugin.md). |
-| Tedix CLI    | Public beta  | Anyone can download it from [`downloads.tedix.dev`](https://downloads.tedix.dev/latest.json); using it with Cloud needs Cloud access.                                                                                                                                                                                                                                                                                                                                                           |
-| Desktop app  | Beta         | The Tedix app for Mac. [Download it here](./desktop-app.md); it signs in with your Tedix account and installs updates when you click **Update Tedix**.                                                                                                                                                                                                                                                                                                                                          |
-| Self-hosting | Experimental | Deployment tooling exists; current `main` is not certified for a fresh account and has no upgrade or backup guarantee.                                                                                                                                                                                                                                                                                                                                                                          |
+| Product                | Status       | How to start                                                                                                               |
+| ---------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| Desktop app            | Beta         | [Download the Mac app](./desktop-app.md). Choose **On this Mac** to try a folder or **Sign in** to use Cloud.              |
+| Tedix Cloud            | Invited beta | Join a team or, once approved, create an organization. [Check credit limits](./credits-and-billing.md).                    |
+| Tedix plugin           | Public beta  | [Connect Claude Code, Codex or ChatGPT desktop](./learning-paths/first-plugin.md). Claude chat and Cowork use a connector. |
+| Tedix CLI              | Public beta  | [Install the command-line tool](./cli.md). You need an invitation to use it with Cloud.                                    |
+| Source                 | Public       | Clone [tedix-hq/tedix](https://github.com/tedix-hq/tedix) to read or run the code on `main`.                               |
+| Local mode from source | Preview      | [Run `bun run-local`](./getting-started.md) to create a workspace or add `--demo` for sample data.                         |
+| Self-hosting           | Experimental | [Check the limits](./self-hosted-boundary.md). There is no upgrade or backup guarantee.                                    |
+
+Cloud plans have monthly credit limits. Pay-as-you-go is off by default.
+An organization owner can enable it and set a monthly cap.
+
+The [plugin repository](https://github.com/tedix-hq/tedix-plugins) publishes
+the plugin and its skills. A ChatGPT workspace that allows custom MCP
+servers has a [separate connection option](./desktop-app.md#use-tedix-cloud).
+For Devin or OpenCode, use **Settings → Agents** in the Mac app.
 
 To request Cloud access, use the [contact page](https://tedix.dev/contact/).
 Ask questions and share ideas in
@@ -90,7 +92,11 @@ ids do not resolve publicly. Pull requests are currently disabled; see
   declares that artifact. Without either it settles as failed. After success, Work is
   completed by its owner, steward or an organization admin, or by the runner
   on their behalf once it has verified the evidence.
-- Local mode makes no model calls unless you add inference on your own
-  Cloudflare account. It does not configure connectors or deploy anything.
+- The source launcher makes no model calls by default. You can
+  [use a local model](./getting-started.md#use-a-model-on-your-computer)
+  or [pay for Workers AI](./getting-started.md#use-workers-ai) through your
+  own Cloudflare account. Neither option deploys Tedix.
+- [Mac folder tasks](./desktop-app.md#try-an-agent) can send data to a
+  provider depending on the agent or model you select.
 - The own-account deployment path has not been re-validated against the
   current `main`.
