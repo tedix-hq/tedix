@@ -122,6 +122,7 @@ export interface RunOptions {
 	onLine?: (line: string) => void;
 	/** Receives a function that stops the command. */
 	onStart?: (stop: () => void) => void;
+	signal?: AbortSignal;
 	timeoutMs?: number;
 }
 
@@ -137,8 +138,10 @@ export function run(
 		const finish = (ok: boolean, extra = "") => {
 			if (done) return;
 			done = true;
+			options.signal?.removeEventListener("abort", stop);
 			resolve({ ok, output: output || extra });
 		};
+		options.signal?.throwIfAborted();
 		const child = spawn(command, args, {
 			cwd: options.cwd,
 			env: { ...personEnv(), PATH: toolPath(), ...options.env },
@@ -156,7 +159,9 @@ export function run(
 					}, 2000).unref();
 				}, options.timeoutMs)
 			: undefined;
-		options.onStart?.(() => child.kill());
+		const stop = () => child.kill();
+		options.signal?.addEventListener("abort", stop, { once: true });
+		options.onStart?.(stop);
 		const read = (chunk: Buffer) => {
 			const text = chunk.toString("utf8");
 			if (output.length < 4 * 1024 * 1024) output += text;

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { LOCAL_DEMO_TOKEN } from "@tedix/auth/local-demo";
 import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
 import {
@@ -25,7 +26,6 @@ const API = "http://localhost:8790/rpc";
 const ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
 const POLL_MS = 5_000;
 const HEARTBEAT_MS = 60_000;
-const CLAUDE_TIMEOUT_MS = 30 * 60_000;
 const MODEL_TIMEOUT_MS = 10 * 60_000;
 const AGENT_TIMEOUT_MS = 30 * 60_000;
 const SUMMARY_LIMIT = 10_000;
@@ -263,8 +263,8 @@ async function runClaude(
 		],
 		{
 			cwd: folder,
-			timeoutMs: CLAUDE_TIMEOUT_MS,
-			onStart: (stop) => signal.addEventListener("abort", stop, { once: true }),
+			timeoutMs: AGENT_TIMEOUT_MS,
+			signal,
 		},
 	);
 	const line = result.output
@@ -326,8 +326,7 @@ async function runCodex(
 			{
 				cwd: folder,
 				timeoutMs: AGENT_TIMEOUT_MS,
-				onStart: (stop) =>
-					signal.addEventListener("abort", stop, { once: true }),
+				signal,
 			},
 		);
 		const text = (await readFile(reply, "utf8").catch(() => "")).trim();
@@ -436,8 +435,7 @@ async function runOpenCode(
 				cwd: folder,
 				timeoutMs: AGENT_TIMEOUT_MS,
 				env,
-				onStart: (stop) =>
-					signal.addEventListener("abort", stop, { once: true }),
+				signal,
 			},
 		);
 		const text = result.output
@@ -592,6 +590,7 @@ export function runFolderTasks(
 
 	const work = async (source: TaskSource, item: WorkItem) => {
 		const sessionId = await session(source);
+		if (signal.aborted) return;
 		const { attempt } = await call<{ attempt: { id: string } }>(
 			"workItems/startAttempt",
 			{ id: item.id },
@@ -607,6 +606,7 @@ export function runFolderTasks(
 		}, HEARTBEAT_MS);
 		let outcome: { ok: boolean; text: string };
 		try {
+			signal.throwIfAborted();
 			outcome =
 				source.executor === "claude-code"
 					? await runClaude(source, folder, item, signal)
@@ -634,7 +634,7 @@ export function runFolderTasks(
 				attemptId: attempt.id,
 				outcome: stopped ? "cancelled" : outcome.ok ? "succeeded" : "failed",
 				summary: stopped
-					? "Stopped because Tedix on this Mac closed."
+					? "Tedix stopped running tasks in this folder."
 					: outcome.text.trim().slice(0, SUMMARY_LIMIT) || "No reply text.",
 			},
 			sessionId,
@@ -651,6 +651,7 @@ export function runFolderTasks(
 			limit: 50,
 			offset: 0,
 		});
+		if (signal.aborted) return;
 		const now = Date.now();
 		for (const item of data) {
 			const source = sources.find(
@@ -693,17 +694,7 @@ export function runFolderTasks(
 					);
 				}
 			}
-			await new Promise((resolve) => {
-				const timer = setTimeout(resolve, POLL_MS);
-				signal.addEventListener(
-					"abort",
-					() => {
-						clearTimeout(timer);
-						resolve(undefined);
-					},
-					{ once: true },
-				);
-			});
+			await delay(POLL_MS, undefined, { signal }).catch(() => {});
 		}
 	};
 	void loop();
