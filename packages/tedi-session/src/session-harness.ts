@@ -200,6 +200,8 @@ export type TediSessionSummarizer = (
 
 export interface TediSessionCompactOptions {
 	keepRecentTokens?: number;
+	/** Serialized transcript budget, including the previous rolling summary. */
+	maxSummaryInputBytes?: number;
 }
 
 export interface BuildContextOptions {

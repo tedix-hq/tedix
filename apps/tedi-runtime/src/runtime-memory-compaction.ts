@@ -4,6 +4,7 @@ import {
 	DEFAULT_KEEP_RECENT_TOKENS,
 	type TediSessionRepo,
 } from "@tedix/tedi-session/session-repo";
+import { resolveMaxAiRequestBytes } from "./ai-request-guard";
 import { buildCompactionLedgerPayload } from "./compaction-ledger";
 import { sanitizeTurnKey } from "./ledger-mirror";
 import { observerCompletion } from "./observer-llm";
@@ -283,7 +284,13 @@ export async function runCompaction(
 				throw new Error("Compaction source branch changed before commit");
 			return summary;
 		},
-		{ keepRecentTokens: original.input.options.keepRecentTokens },
+		{
+			keepRecentTokens: original.input.options.keepRecentTokens,
+			// Leave room for the system prompt, summary wrappers and provider JSON.
+			// The transport still checks the exact serialized body before dispatch.
+			maxSummaryInputBytes:
+				resolveMaxAiRequestBytes(this.env.TEDI_MAX_AI_REQUEST_BYTES) - 8192,
+		},
 	);
 	// A summarizer that failed before its dispatch guard first passed never
 	// reserved billing or reached a provider, so the pass is a plain skip.

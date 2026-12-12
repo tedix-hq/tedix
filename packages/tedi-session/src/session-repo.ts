@@ -764,6 +764,13 @@ export class TediSessionRepo implements SessionHarnessBackend {
 			const head: TediSessionContextEntry[] = [];
 			let tokensBefore = 0;
 			let started = !prevCutId;
+			const encoder = new TextEncoder();
+			const jsonBytes = (text: string) =>
+				encoder.encode(JSON.stringify(text)).length;
+			let remaining = opts?.maxSummaryInputBytes;
+			if (remaining !== undefined && prevSummary)
+				remaining -= jsonBytes(prevSummary);
+			let turnStart: { id: string; count: number; tokens: number } | undefined;
 			for (const e of branch) {
 				if (e.id === cut.firstKeptId) break;
 				if (!started) {
@@ -772,6 +779,24 @@ export class TediSessionRepo implements SessionHarnessBackend {
 					else continue;
 				}
 				if (e.type === "message") {
+					if (remaining !== undefined) {
+						if (e.role === "user")
+							turnStart = {
+								id: e.id,
+								count: head.length,
+								tokens: tokensBefore,
+							};
+						remaining -= jsonBytes(`${e.role}:\n${e.content}\n\n`);
+						if (remaining < 0) {
+							// The marker and checkpoint must cover only complete turns
+							// the observer actually saw. Leave this turn for a later pass.
+							if (!turnStart) return { compacted: false };
+							cut.firstKeptId = turnStart.id;
+							head.length = turnStart.count;
+							tokensBefore = turnStart.tokens;
+							break;
+						}
+					}
 					head.push({ role: e.role, content: e.content, ts: e.ts });
 				}
 				tokensBefore += estimateTokens(e.content);
