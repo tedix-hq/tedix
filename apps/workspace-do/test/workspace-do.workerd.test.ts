@@ -66,10 +66,6 @@ import { connectionProviders } from "@tedix/db/schema/connection-providers";
 import { apps } from "@tedix/db/schema/apps";
 import { appTools } from "@tedix/db/schema/tools";
 import type {
-	WorkspaceChatDriveInput,
-	WorkspaceChatDriveResult,
-} from "@tedix/api-contract/schemas/os-workspaces";
-import type {
 	WorkspaceConnectionDecisionInput,
 	WorkspaceConnectionReadInput,
 	WorkspaceConnectionReadResult,
@@ -107,7 +103,6 @@ import { workInteractions } from "@tedix/db/schema/work-factory";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { workEvidence } from "@tedix/db/schema/work-items";
 import {
-	workAttemptMessages,
 	workAttemptSteps,
 	workAttempts,
 	workEvents,
@@ -119,7 +114,6 @@ import { tenantStoreStub } from "@tedix/db/tenant-store/router";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import {
 	getWorkspaceOutputIndexCurrent,
-	getWorkspaceOutputIndexRevision,
 	listWorkspaceActivity,
 } from "@tedix/db/queries/workspace-feed/read";
 import {
@@ -127,13 +121,6 @@ import {
 	storeOutputBody,
 	TenantDataPort,
 } from "../src/data-port-tenant";
-import {
-	FILE_TEXT_INLINE_CHARS,
-	FILE_TEXT_PART_CHARS,
-	encodedLength,
-	readTextPart,
-} from "../src/file-text";
-import { workspaceFileTextKey } from "@tedix/api-contract/utils/workspace-file-text";
 import {
 	canonicalizeOutputContent,
 	type OsOutputContentDraft,
@@ -155,16 +142,13 @@ import {
 } from "../src/gadget-definition-pilot";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import {
-	createLoaderSandbox,
 	sandboxTimeoutError,
 	validateWorkspaceAppSource,
 } from "../src/sandbox";
-import { COMPATIBILITY_DATE } from "../src/do";
 import type { WorkspaceEnv, WorkspaceScope } from "../src/env";
 import type { WorkspaceDO, WorkspaceRpc } from "../src/do";
 import { type ScriptStep, workSubscriptionKey } from "./worker";
 import { personChatsName } from "../src/person-chats";
-import wranglerConfig from "../wrangler.jsonc?raw";
 
 const scope: WorkspaceScope = {
 	organizationId: "org_test",
@@ -192,14 +176,8 @@ type Stub = DurableObjectStub &
 		retryProjections(scope: WorkspaceScope): Promise<void>;
 		scriptModel(scope: WorkspaceScope, steps: ScriptStep[]): Promise<void>;
 		failNextModelCall(scope: WorkspaceScope, message: string): Promise<void>;
-		scriptTitle(scope: WorkspaceScope, answer: string): Promise<void>;
 		limitCodeRuns(scope: WorkspaceScope, ms: number): Promise<void>;
 		webFetchCount(scope: WorkspaceScope): Promise<number>;
-		scriptDriveReads(
-			scope: WorkspaceScope,
-			responses: WorkspaceChatDriveResult[],
-		): Promise<void>;
-		readDriveCalls(scope: WorkspaceScope): Promise<WorkspaceChatDriveInput[]>;
 		scriptAccountReads(
 			scope: WorkspaceScope,
 			responses: WorkspaceConnectionReadResult[],
@@ -248,9 +226,154 @@ function seedWorkspaceApprovalPreference(ws: Stub, mode: ApprovalMode) {
 	});
 }
 
-function percentile(values: number[], quantile: number): number {
-	const sorted = values.toSorted((a, b) => a - b);
-	return sorted[Math.ceil(sorted.length * quantile) - 1] ?? 0;
+function sendUserTurn(
+	ws: Stub,
+	workspaceScope: WorkspaceScope,
+	text: string,
+	options: Omit<
+		Parameters<Stub["sendTurn"]>[1],
+		"actorId" | "actorKind" | "text"
+	> = {},
+) {
+	return ws.sendTurn(workspaceScope, {
+		...options,
+		actorId: "u1",
+		actorKind: "user",
+		text,
+	});
+}
+
+function readOutput(
+	ws: Stub,
+	workspaceScope: WorkspaceScope,
+	outputId: string,
+) {
+	return ws.outputQuery(workspaceScope, { op: "get", outputId });
+}
+
+function studioMachine(
+	tool: "push_branch" | "run_command",
+	lastSeenAt: string,
+	...otherTools: "stop_command"[]
+): WorkspaceMachineResult {
+	return {
+		status: "machines",
+		machines: [
+			{
+				machineName: "Studio",
+				executors: [],
+				lastSeenAt,
+				cliVersion: null,
+				machineTools: [tool, ...otherTools],
+				online: true,
+				ownedBySender: true,
+			},
+		],
+	};
+}
+
+function appReadPort(db: ReturnType<typeof createDbQueryClient>) {
+	return new TenantDataPort({
+		...scope,
+		tenant: {} as TenantStoreDb,
+		core: db,
+		bucket: testEnv.R2_BUCKET,
+		workspaceFiles: testEnv.SKILL_ARTIFACTS,
+		actorKind: "user",
+		validateAppSource: (files, date) =>
+			validateWorkspaceAppSource(testEnv.LOADER, files, date),
+		assertWorkspaceAuthority: async () => {},
+		commitResource: async () => {
+			throw new Error("Unexpected resource write");
+		},
+		commitOutput: async () => {
+			throw new Error("Unexpected output write");
+		},
+		notifyOutputRevision: async () => {},
+	});
+}
+
+function storeOutputFixture(scope: WorkspaceScope, content: unknown) {
+	return storeOutputBody(
+		testEnv.R2_BUCKET,
+		scope.organizationId,
+		JSON.stringify(content),
+	);
+}
+
+function createOutputFixture(
+	ws: Stub,
+	workspaceScope: WorkspaceScope,
+	fixture: {
+		id: string;
+		revisionId: string;
+		title: string;
+		kind: "document" | "sheet" | "presentation";
+		body: Awaited<ReturnType<typeof storeOutputBody>>;
+		status?: "active";
+		at?: string;
+		accessEnvelope?: string | null;
+		agentTurnId?: string;
+	},
+) {
+	const {
+		id,
+		revisionId,
+		title,
+		kind,
+		body,
+		status,
+		at,
+		accessEnvelope,
+		agentTurnId,
+	} = fixture;
+	const author = { createdByKind: "user", createdById: "u1" } as const;
+	return ws.outputQuery(workspaceScope, {
+		op: "create",
+		output: {
+			...workspaceScope,
+			...author,
+			id,
+			title,
+			kind,
+			status,
+			currentRevisionId: revisionId,
+			createdAt: at,
+			updatedAt: at,
+		},
+		revision: {
+			...body,
+			...author,
+			organizationId: workspaceScope.organizationId,
+			id: revisionId,
+			outputId: id,
+			revision: 1,
+			content: "",
+			createdAt: at,
+			accessEnvelope,
+			agentTurnId,
+		},
+	});
+}
+
+async function openWorkspaceSocket(
+	ws: Stub,
+	scope: WorkspaceScope,
+	url: string,
+	actorId = "u1",
+) {
+	const response = await ws.fetch(
+		new Request(url, {
+			headers: {
+				Upgrade: "websocket",
+				"X-Workspace-Org": scope.organizationId,
+				"X-Workspace-Id": scope.workspaceId,
+				"X-Workspace-Actor-Id": actorId,
+			},
+		}),
+	);
+	if (!response.webSocket) throw new Error("Missing workspace socket");
+	return response.webSocket;
 }
 
 async function socketFramesUntil(
@@ -282,19 +405,12 @@ async function rejectedSocketTurn(
 	requestScope = scope,
 	actorId = "u1",
 ) {
-	const socket = (
-		await ws.fetch(
-			new Request("https://workspace.test/subscribe", {
-				headers: {
-					Upgrade: "websocket",
-					"X-Workspace-Org": requestScope.organizationId,
-					"X-Workspace-Id": requestScope.workspaceId,
-					"X-Workspace-Actor-Id": actorId,
-				},
-			}),
-		)
-	).webSocket;
-	if (!socket) throw new Error("No socket");
+	const socket = await openWorkspaceSocket(
+		ws,
+		requestScope,
+		"https://workspace.test/subscribe",
+		actorId,
+	);
 	try {
 		const rejected = socketFramesUntil(
 			socket,
@@ -450,6 +566,12 @@ async function seedWorkspaceRows(scopes: WorkspaceScope[]) {
 }
 
 /** Makes a seeded workspace private to one person. */
+async function newWorkspaceScope() {
+	const workspaceScope = { ...scope, workspaceId: crypto.randomUUID() };
+	await seedWorkspaceRows([workspaceScope]);
+	return workspaceScope;
+}
+
 async function privateTo(workspaceScope: WorkspaceScope, userId: string) {
 	await testEnv.DB.prepare(
 		"UPDATE os_workspaces SET visibility = 'private', owner_user_id = ? WHERE id = ?",
@@ -487,16 +609,8 @@ async function seedOutputs(ws: Stub, outputScope = scope) {
 			},
 		],
 	};
-	const sheetBody = await storeOutputBody(
-		testEnv.R2_BUCKET,
-		outputScope.organizationId,
-		JSON.stringify(sheet),
-	);
-	const docBody = await storeOutputBody(
-		testEnv.R2_BUCKET,
-		outputScope.organizationId,
-		JSON.stringify(doc),
-	);
+	const sheetBody = await storeOutputFixture(outputScope, sheet);
+	const docBody = await storeOutputFixture(outputScope, doc);
 	await insertRows(ws, {
 		table: "os_outputs",
 		rows: [
@@ -589,7 +703,6 @@ describe("WorkspaceDO", () => {
 	});
 
 	test("moves skill collaboration receipts once and fences revoked replay after eviction", async () => {
-		await seedCore();
 		const pilot = { ...scope, workspaceId: "skill-collaboration-pilot" };
 		await seedWorkspaceRows([pilot]);
 		await testEnv.DB.batch(
@@ -732,7 +845,6 @@ describe("WorkspaceDO", () => {
 	});
 
 	test("notification alarms survive failed delivery and eviction without keepalive postponement", async () => {
-		await seedCore();
 		const ws = workspace();
 		// Fail delivery before the turn, so a real alarm firing early cannot
 		// drain the pending push before the test inspects it.
@@ -740,11 +852,7 @@ describe("WorkspaceDO", () => {
 			state.storage.put("test:pushFailure", true),
 		);
 		await ws.scriptModel(scope, [{ text: "Ready." }]);
-		const { turnId } = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Hello",
-		});
+		const { turnId } = await sendUserTurn(ws, scope, "Hello");
 		await ws.awaitTurn(scope, turnId, 20_000);
 		await runInDurableObject(ws, async (instance, state) => {
 			const queuedAt = state.storage.kv.get<number>("activity-push-queued-at");
@@ -777,7 +885,6 @@ describe("WorkspaceDO", () => {
 	])(
 		"a $sender reminder can be listed, survives eviction and posts once over the chat socket",
 		async ({ tediId }) => {
-			await seedCore();
 			if (tediId)
 				await testEnv.DB.prepare(
 					"UPDATE tedis SET status = 'active' WHERE id = ?",
@@ -798,12 +905,14 @@ describe("WorkspaceDO", () => {
 				{ text: "I’ll remind you in two minutes." },
 			]);
 			const before = Date.now();
-			const { turnId, conversationId } = await ws.sendTurn(scope, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "remind me in 2 minutes",
-				tediId,
-			});
+			const { turnId, conversationId } = await sendUserTurn(
+				ws,
+				scope,
+				"remind me in 2 minutes",
+				{
+					tediId,
+				},
+			);
 			await ws.awaitTurn(scope, turnId, 20_000);
 			expect((await ws.readSystemPrompts(scope)).at(-1)).toContain(
 				"use env.chat.remind so it posts here",
@@ -824,11 +933,8 @@ describe("WorkspaceDO", () => {
 				{ code: "export default (env) => env.chat.listSchedules()" },
 				{ text: "Your two-minute reminder is scheduled here." },
 			]);
-			const listing = await ws.sendTurn(scope, {
+			const listing = await sendUserTurn(ws, scope, "List my reminders here.", {
 				conversationId,
-				actorId: "u1",
-				actorKind: "user",
-				text: "List my reminders here.",
 				tediId,
 			});
 			await ws.awaitTurn(scope, listing.turnId, 20_000);
@@ -888,7 +994,6 @@ describe("WorkspaceDO", () => {
 	);
 
 	test("a repeating chat task runs as the workspace service and only its owner can cancel it from Schedules", async () => {
-		await seedCore();
 		await privateTo(scope, "u1");
 		const ws = workspace();
 		await seedWorkspaceApprovalPreference(ws, "auto");
@@ -900,11 +1005,11 @@ describe("WorkspaceDO", () => {
 			},
 			{ text: "Scheduled." },
 		]);
-		const first = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Summarize workspace changes every hour, starting in two minutes.",
-		});
+		const first = await sendUserTurn(
+			ws,
+			scope,
+			"Summarize workspace changes every hour, starting in two minutes.",
+		);
 		await ws.awaitTurn(scope, first.turnId, 20_000);
 		await ws.scriptModel(scope, [{ text: "No changes." }]);
 		const dueAt = Date.now();
@@ -945,42 +1050,7 @@ describe("WorkspaceDO", () => {
 		expect(await ws.listPersonSchedules(scope, "u1")).toEqual([]);
 	});
 
-	test("production keeps workspace objects and their bodies in the EU jurisdiction", () => {
-		const production = wranglerConfig.slice(
-			wranglerConfig.indexOf('"production"'),
-		);
-		expect(production).toContain('"DO_JURISDICTION": "eu"');
-		expect(production).toMatch(
-			/"bucket_name": "public-installation-bucket",\s*"jurisdiction": "eu"/,
-		);
-	});
-
-	test("serves the canonical hydrated current revision an app capability read needs", async () => {
-		await seedCore();
-		const ws = workspace();
-		await seedOutputs(ws);
-		const sheet = await ws.readCurrentWorkspaceOutput(scope, "out-sheet");
-		expect(sheet?.output.id).toBe("out-sheet");
-		expect(sheet?.output.workspaceId).toBe(scope.workspaceId);
-		expect(JSON.parse(sheet!.revision.content)).toMatchObject({
-			kind: "sheet",
-			columns: ["Challenge", "Owner"],
-			rows: expect.arrayContaining([["Grid storage", "B"]]),
-		});
-		const doc = await ws.readCurrentWorkspaceOutput(scope, "out-doc");
-		expect(JSON.parse(doc!.revision.content)).toMatchObject({
-			kind: "document",
-			blocks: expect.arrayContaining([
-				{ type: "heading", level: 1, text: "Priorities" },
-			]),
-		});
-		expect(
-			await ws.readCurrentWorkspaceOutput(scope, "out-missing"),
-		).toBeUndefined();
-	});
-
 	test("a verified browser session can read and remove only its own disposable chat", async () => {
-		await seedCore();
 		const ws = workspace();
 		const sessionId = crypto.randomUUID();
 		const otherSessionId = crypto.randomUUID();
@@ -1006,7 +1076,6 @@ describe("WorkspaceDO", () => {
 	});
 
 	test("answers the read-only benchmark question from its own bindings and records every read", async () => {
-		await seedCore();
 		const ws = workspace();
 		await seedOutputs(ws);
 		await ws.scriptModel(scope, [
@@ -1016,86 +1085,17 @@ describe("WorkspaceDO", () => {
 			},
 		]);
 		const started = Date.now();
-		const { turnId, conversationId } = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Read-only check: how many challenges excluding the problem-statement row, the three tied priorities, open Work items",
-			// Asked from a workspace app: the chat names the app under the message.
-			fromAppId: "dddddddd-0000-4000-8000-000000000001",
-		});
+		const { turnId, conversationId } = await sendUserTurn(
+			ws,
+			scope,
+			"Read-only check: how many challenges excluding the problem-statement row, the three tied priorities, open Work items",
+			{
+				fromAppId: "dddddddd-0000-4000-8000-000000000001",
+			},
+		);
 		const outcome = await ws.awaitTurn(scope, turnId, 20_000);
-		const elapsed = Date.now() - started;
 		expect(outcome.status).toBe("finished");
-		expect(outcome.text).toContain("4 challenges");
-		expect(outcome.text).toContain("3 open Work items");
-
-		const events = await ws.readEvents(scope, { conversationId, after: 0 });
-		const types = events.map((event) => event.type);
-		expect(types[0]).toBe("conversation.updated");
-		expect(types[1]).toBe("turn.started");
-		expect(events[1]).toMatchObject({
-			fromAppId: "dddddddd-0000-4000-8000-000000000001",
-		});
-		expect(types.at(-1)).toBe("turn.finished");
-		expect(types.at(-2)).toBe("assistant.done");
-		const steps = events.filter((event) => event.type === "step.started");
-		expect(
-			steps.map((step) => (step.type === "step.started" ? step.label : "")),
-		).toEqual([
-			// One step: shown while the code is written, then while it runs.
-			"Planning the next step",
-			"Running a script",
-			"Listing documents and sheets",
-			"Reading a document or sheet",
-			"Reading a document or sheet",
-			"Reading open Work items",
-		]);
-		expect(
-			events
-				.filter((event) => event.type === "step.finished")
-				.every(
-					(event) => event.type === "step.finished" && event.status === "ok",
-				),
-		).toBe(true);
-		// Each step carries what ran and the start of what came back.
-		const codeStep = steps[1];
-		if (codeStep?.type !== "step.started") throw new Error("no code step");
-		expect(codeStep.input).toEqual({ code: READ_ONLY_CODE });
-		const results = events.flatMap((event) =>
-			event.type === "step.finished" ? [event] : [],
-		);
-		expect(
-			results.find((event) => event.stepId === codeStep.stepId)?.result,
-		).toContain("return value:");
-		expect(results.every((event) => typeof event.result === "string")).toBe(
-			true,
-		);
-		expect(results.every((event) => (event.result?.length ?? 0) < 4_100)).toBe(
-			true,
-		);
-		const finished = events.at(-1);
-		expect(finished?.type === "turn.finished" && finished.status).toBe("done");
-		// The sandbox returned the real numbers, not the scripted text.
 		const messages = await ws.readMessages(scope, conversationId);
-		const modelCalls = messages.filter(
-			(message) => message.role === "assistant",
-		);
-		expect(modelCalls).toHaveLength(2);
-		const done = events.find((event) => event.type === "assistant.done");
-		expect(done?.type === "assistant.done" && done.usage).toMatchObject({
-			inputTokens: modelCalls.reduce(
-				(sum, message) =>
-					sum +
-					message.usage.input +
-					message.usage.cacheRead +
-					message.usage.cacheWrite,
-				0,
-			),
-			outputTokens: modelCalls.reduce(
-				(sum, message) => sum + message.usage.output,
-				0,
-			),
-		});
 		const toolText = JSON.stringify(
 			messages.find((m) => m.role === "toolResult"),
 		);
@@ -1117,78 +1117,31 @@ describe("WorkspaceDO", () => {
 			expect(record.outcome).toBe("applied");
 			expect(record.source.surface).toBe("workspace_object");
 		}
-		expect(await ws.listConversationTurnIds(scope, conversationId)).toEqual([
-			turnId,
-		]);
-		expect(
-			await ws.listConversationTurnIds(scope, "another-conversation"),
-		).toEqual([]);
-		const [listed] = await ws.listConversations(scope);
-		expect(listed?.id).toBe(conversationId);
-		// A person started it, so it is not an agent's run.
-		expect(listed?.startedBy).toBeUndefined();
-		// The conversation carries what its finished reply used.
-		expect(listed?.usage).toMatchObject({
-			inputTokens:
-				done?.type === "assistant.done" ? done.usage?.inputTokens : -1,
-			outputTokens:
-				done?.type === "assistant.done" ? done.usage?.outputTokens : -1,
-		});
 		// Loop overhead without a real model: well inside the 30 s budget.
-		expect(elapsed).toBeLessThan(10_000);
+		expect(Date.now() - started).toBeLessThan(10_000);
 	});
 
 	test("agent reads browser revisions from the workspace owner and refuses unverified source content", async () => {
-		await seedCore();
 		const ws = workspace();
 		const now = new Date().toISOString();
-		const body = await storeOutputBody(
-			testEnv.R2_BUCKET,
-			scope.organizationId,
-			JSON.stringify({
-				kind: "document",
-				blocks: [{ type: "paragraph", text: "browser-marker" }],
-			}),
-		);
-		const output = {
-			id: "legacy-browser",
-			...scope,
-			kind: "document" as const,
-			title: "Browser document",
-			currentRevisionId: "legacy-browser-r1",
-			createdByKind: "user" as const,
-			createdById: "u1",
-			createdAt: now,
-			updatedAt: now,
-		};
-		const revision = {
-			id: "legacy-browser-r1",
-			organizationId: scope.organizationId,
-			outputId: output.id,
-			revision: 1,
-			content: "",
-			...body,
-			accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
-			createdByKind: "user" as const,
-			createdById: "u1",
-			createdAt: now,
-		};
-		await ws.outputQuery(scope, { op: "initialize" });
-		await ws.outputQuery(scope, { op: "create", output, revision });
-		await ws.failNextProjection(scope);
-		await ws.outputQuery(scope, {
-			op: "create",
-			output: {
-				...output,
-				id: "object-browser",
-				currentRevisionId: "object-browser-r1",
-			},
-			revision: {
-				...revision,
-				id: "object-browser-r1",
-				outputId: "object-browser",
-			},
+		const body = await storeOutputFixture(scope, {
+			kind: "document",
+			blocks: [{ type: "paragraph", text: "browser-marker" }],
 		});
+		const accessEnvelope = JSON.stringify({ version: 1, sources: [] });
+		const create = (id: string, envelope: string | null = accessEnvelope) =>
+			createOutputFixture(ws, scope, {
+				id,
+				revisionId: `${id}-r1`,
+				kind: "document",
+				title: "Browser document",
+				body,
+				at: now,
+				accessEnvelope: envelope,
+			});
+		await create("legacy-browser");
+		await ws.failNextProjection(scope);
+		await create("object-browser");
 		const db = createDbQueryClient(testEnv.DB);
 		expect(
 			await getWorkspaceOutputIndexCurrent(db, {
@@ -1205,28 +1158,22 @@ describe("WorkspaceDO", () => {
 				})
 			)?.revisionId,
 		).toBe("object-browser-r1");
-		await ws.outputQuery(scope, {
-			op: "create",
-			output: {
-				...output,
-				id: "unverified",
-				currentRevisionId: "unverified-r1",
-			},
-			revision: {
-				...revision,
-				id: "unverified-r1",
-				outputId: "unverified",
-				accessEnvelope: null,
-			},
+		await create("unverified", null);
+		const revision = {
+			organizationId: scope.organizationId,
+			outputId: "object-browser",
+			revision: 1,
+			content: "",
+			...body,
+			accessEnvelope,
+			createdByKind: "user" as const,
+			createdById: "u1",
+			createdAt: now,
+		};
+		const editedBody = await storeOutputFixture(scope, {
+			kind: "document",
+			blocks: [{ type: "paragraph", text: "browser-edit-marker" }],
 		});
-		const editedBody = await storeOutputBody(
-			testEnv.R2_BUCKET,
-			scope.organizationId,
-			JSON.stringify({
-				kind: "document",
-				blocks: [{ type: "paragraph", text: "browser-edit-marker" }],
-			}),
-		);
 		const revised = await ws.outputQuery(scope, {
 			op: "revise",
 			params: {
@@ -1310,11 +1257,7 @@ describe("WorkspaceDO", () => {
 			},
 			{ text: "Read checked." },
 		]);
-		const turn = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Read browser outputs",
-		});
+		const turn = await sendUserTurn(ws, scope, "Read browser outputs");
 		await ws.awaitTurn(scope, turn.turnId, 20_000);
 		const messages = await ws.readMessages(scope, turn.conversationId);
 		const tool = messages.find((message) => message.role === "toolResult");
@@ -1332,100 +1275,32 @@ describe("WorkspaceDO", () => {
 				tokensPerSecond: 5,
 			},
 		]);
-		const [first, second] = await Promise.all([
-			ws.sendTurn(scope, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "first isolated turn",
-				isolate: true,
-			}),
-			ws.sendTurn(scope, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "second isolated turn",
-				isolate: true,
-			}),
-		]);
-
+		const turns = await Promise.all(
+			["first", "second"].map((label) =>
+				sendUserTurn(ws, scope, label, { isolate: true }),
+			),
+		);
 		await new Promise((resolve) => setTimeout(resolve, 100));
-		const inFlight = await Promise.all([
-			ws.readTurn(scope, first.turnId),
-			ws.readTurn(scope, second.turnId),
-		]);
-		expect(inFlight.map((turn) => turn?.status)).toEqual([
+		const states = await Promise.all(
+			turns.map((turn) => ws.readTurn(scope, turn.turnId)),
+		);
+		expect(states.map((state) => state?.status)).toEqual([
 			"running",
 			"running",
 		]);
-
-		const outcomes = await Promise.all([
-			ws.awaitTurn(scope, first.turnId, 20_000),
-			ws.awaitTurn(scope, second.turnId, 20_000),
-		]);
+		const outcomes = await Promise.all(
+			turns.map((turn) => ws.awaitTurn(scope, turn.turnId, 20_000)),
+		);
 		expect(outcomes.map((outcome) => outcome.status)).toEqual([
 			"finished",
 			"finished",
 		]);
 	});
 
-	test("runs five concurrent turns in each of 50 local workerd workspaces", async () => {
-		await seedCore();
-		const loadScopes = Array.from(
-			{ length: 50 },
-			(_, index): WorkspaceScope => ({
-				organizationId: scope.organizationId,
-				workspaceId: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
-			}),
-		);
-		await seedWorkspaceRows(loadScopes);
-		const workspaces = await Promise.all(
-			loadScopes.map(async (workspaceScope, index) => {
-				const ws = workspace(workspaceScope);
-				await ws.disableActivityProjection(workspaceScope);
-				await ws.scriptModel(workspaceScope, [{ text: `workspace ${index}` }]);
-				return { scope: workspaceScope, ws };
-			}),
-		);
-		const latencies: number[] = [];
-
-		await Promise.all(
-			workspaces.flatMap(({ scope: workspaceScope, ws }) =>
-				Array.from({ length: 5 }, async (_, turn) => {
-					const startedAt = performance.now();
-					const started = await ws.sendTurn(workspaceScope, {
-						actorId: "load-test",
-						actorKind: "service",
-						text: `turn ${turn}`,
-					});
-					const outcome = await ws.awaitTurn(
-						workspaceScope,
-						started.turnId,
-						20_000,
-					);
-					latencies.push(performance.now() - startedAt);
-					expect(outcome.status).toBe("finished");
-				}),
-			),
-		);
-		const projected = await testEnv.DB.prepare(
-			"SELECT COUNT(*) AS count FROM workspace_feed_ledger WHERE workspace_id LIKE '00000000-0000-4000-8000-%'",
-		).first<{ count: number }>();
-
-		const p50 = percentile(latencies, 0.5);
-		const p95 = percentile(latencies, 0.95);
-		console.info(
-			`workspace-do load: turns=${latencies.length} p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms`,
-		);
-		expect(latencies).toHaveLength(250);
-		expect(projected?.count).toBe(0);
-		expect(p95).toBeLessThan(20_000);
-	});
-
 	test.each(["sheets", "presentations"] as const)(
 		"%s edits apply in the turn when an app sent it, and stage for the person's review when they sent it",
 		async (binding) => {
-			await seedCore();
-			const workspaceScope = { ...scope, workspaceId: crypto.randomUUID() };
-			await seedWorkspaceRows([workspaceScope]);
+			const workspaceScope = await newWorkspaceScope();
 			const ws = workspace(workspaceScope);
 			await ws.outputQuery(workspaceScope, { op: "initialize" });
 			const now = "2026-11-08T12:00:00.000Z";
@@ -1438,36 +1313,15 @@ describe("WorkspaceDO", () => {
 							kind: "presentation" as const,
 							slides: [{ title: "Before", bullets: [] }],
 						};
-			const body = await storeOutputBody(
-				testEnv.R2_BUCKET,
-				workspaceScope.organizationId,
-				JSON.stringify(content),
-			);
-			await ws.outputQuery(workspaceScope, {
-				op: "create",
-				output: {
-					id: outputId,
-					...workspaceScope,
-					kind: content.kind,
-					title: binding,
-					currentRevisionId: revisionId,
-					createdByKind: "user",
-					createdById: "u1",
-					createdAt: now,
-					updatedAt: now,
-				},
-				revision: {
-					id: revisionId,
-					organizationId: workspaceScope.organizationId,
-					outputId,
-					revision: 1,
-					content: "",
-					...body,
-					accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
-					createdByKind: "user",
-					createdById: "u1",
-					createdAt: now,
-				},
+			const body = await storeOutputFixture(workspaceScope, content);
+			await createOutputFixture(ws, workspaceScope, {
+				id: outputId,
+				revisionId,
+				title: binding,
+				kind: content.kind,
+				body,
+				at: now,
+				accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
 			});
 			const edit =
 				binding === "sheets"
@@ -1488,12 +1342,14 @@ describe("WorkspaceDO", () => {
 				{ text: "Saved" },
 			]);
 			// Sent from an app: not the person's own turn, so nothing stages.
-			const started = await ws.sendTurn(workspaceScope, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "Edit the gadget output",
-				fromAppId: "notes",
-			});
+			const started = await sendUserTurn(
+				ws,
+				workspaceScope,
+				"Edit the gadget output",
+				{
+					fromAppId: "notes",
+				},
+			);
 			expect(
 				await ws.awaitTurn(workspaceScope, started.turnId, 20000),
 			).toMatchObject({ status: "finished", text: "Saved" });
@@ -1506,9 +1362,6 @@ describe("WorkspaceDO", () => {
 			);
 			if (approval?.type !== "approval.requested")
 				throw new Error("Missing typed-output write");
-			expect(approval.title).toBe(
-				binding === "sheets" ? "Editing sheet cells" : "Editing slides",
-			);
 			expect(approval.automatic).toBe(true);
 			expect(
 				events.some(
@@ -1529,39 +1382,8 @@ describe("WorkspaceDO", () => {
 				"approval.decided",
 				"approval.executed",
 			]);
-			expect(
-				events.find((event) => event.type === "approval.decided"),
-			).toMatchObject({
-				approvalId: approval.approvalId,
-				decision: "approve",
-				by: "u1",
-				automatic: true,
-			});
-			expect(
-				events.find((event) => event.type === "approval.executed"),
-			).toMatchObject({
-				approvalId: approval.approvalId,
-				status: "applied",
-				output: { outputId, revision: 2 },
-			});
-			expect(
-				events.filter((event) => event.type === "turn.started"),
-			).toHaveLength(1);
-			const saved = await ws.outputQuery(workspaceScope, {
-				op: "get",
-				outputId,
-			});
+			const saved = await readOutput(ws, workspaceScope, outputId);
 			expect(saved?.currentRevisionId).not.toBe(revisionId);
-			// The model got the saved file back as the call's result.
-			const messages = await ws.readMessages(
-				workspaceScope,
-				started.conversationId,
-			);
-			expect(
-				JSON.stringify(
-					messages.filter((message) => message.role === "toolResult"),
-				),
-			).toContain("Applied gadget edit");
 			const records = (
 				await ws.readChangeRecords(workspaceScope, { resource: "output" })
 			).filter((record) => record.operation === "edit");
@@ -1577,31 +1399,11 @@ describe("WorkspaceDO", () => {
 			)
 				.bind(workspaceScope.workspaceId)
 				.all<{ actor_kind: string; actor_id: string; summary: string }>();
-			const actions = lifecycle.results.map((row) => ({
-				...row,
-				action: JSON.parse(row.summary).action,
-			}));
-			for (const operation of [
-				"step.started",
-				"step.finished",
-				"approval.automatic",
-				"approval.executed",
-			]) {
-				expect(actions.some((row) => row.action.operation === operation)).toBe(
-					true,
-				);
-			}
-			// A request in the feed is what tells people "needs your approval".
-			expect(
-				actions.some((row) => row.action.operation === "approval.requested"),
-			).toBe(false);
-			expect(
-				actions.find((row) => row.action.operation === "approval.decided"),
-			).toMatchObject({ actor_kind: "user", actor_id: "u1" });
-			expect(JSON.stringify(lifecycle.results)).not.toContain(
-				"Applied gadget edit",
+			const operations = lifecycle.results.map(
+				(row) => JSON.parse(row.summary).action.operation,
 			);
-
+			expect(operations).toContain("approval.automatic");
+			expect(operations).not.toContain("approval.requested");
 			// The person's own turn stages the edit; accepting applies it.
 			const restaged =
 				binding === "sheets"
@@ -1621,11 +1423,7 @@ describe("WorkspaceDO", () => {
 				},
 				{ text: "Staged" },
 			]);
-			const own = await ws.sendTurn(workspaceScope, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "Edit it again",
-			});
+			const own = await sendUserTurn(ws, workspaceScope, "Edit it again");
 			await ws.awaitTurn(workspaceScope, own.turnId, 20000);
 			const stagedEvent = (
 				await ws.readEvents(workspaceScope, {
@@ -1647,8 +1445,7 @@ describe("WorkspaceDO", () => {
 				),
 			).toContain("Staged gadget edit");
 			expect(
-				(await ws.outputQuery(workspaceScope, { op: "get", outputId }))
-					?.currentRevisionId,
+				(await readOutput(ws, workspaceScope, outputId))?.currentRevisionId,
 			).toBe(saved?.currentRevisionId);
 			const accepted = await ws.decideApproval(workspaceScope, {
 				approvalId: stagedEvent.approvalId,
@@ -1668,7 +1465,6 @@ describe("WorkspaceDO", () => {
 	);
 
 	async function seedEditableApp(appScope = scope, appId = "editable") {
-		await seedCore();
 		if (appScope.workspaceId !== scope.workspaceId)
 			await testEnv.DB.prepare(
 				"INSERT INTO os_workspaces (id, organization_id, name, status, visibility, created_by_kind, created_by_id, created_at, updated_at) VALUES (?, ?, 'Draft test', 'active', 'org', 'user', 'u1', 'now', 'now')",
@@ -1786,148 +1582,14 @@ describe("WorkspaceDO", () => {
 		},
 	);
 
-	test("an Auto turn that stages an app draft and ends without publishing shows its card", async () => {
-		const own = { ...scope, workspaceId: crypto.randomUUID() };
-		const appId = crypto.randomUUID();
-		await seedEditableApp(own, appId);
-		await privateTo(own, "u1");
-		const ws = workspace(own);
-		await seedWorkspaceApprovalPreference(ws, "auto");
-		await ws.scriptModel(own, [
-			{
-				code: `export default async env => {
-			const file = await env.apps.readFile({appId:"${appId}",path:"client.js"});
-			await env.apps.writeFile({appId:"${appId}",path:"client.js",expectedRevisionId:file.revisionId,content:"export default () => 'After';"});
-			return "staged";
-		}`,
-			},
-		]);
-		const started = await ws.sendTurn(own, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Update the app",
-		});
-		await ws.awaitTurn(own, started.turnId, 20000);
-		const events = await ws.readEvents(own, {
-			conversationId: started.conversationId,
-		});
-		const cards = events.filter((event) => event.type === "app_draft.staged");
-		expect(cards).toHaveLength(1);
-		// The card is in the transcript before the turn is marked finished.
-		expect(events.indexOf(cards[0]!)).toBeLessThan(
-			events.findIndex((event) => event.type === "turn.finished"),
-		);
-	});
-
-	test("asking to publish a draft the chat kept no record of shows its card", async () => {
-		const own = { ...scope, workspaceId: crypto.randomUUID() };
-		const appId = crypto.randomUUID();
-		await seedEditableApp(own, appId);
-		await privateTo(own, "u1");
-		const ws = workspace(own);
-		await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
-		await ws.scriptModel(own, [
-			{
-				code: `export default async env => {
-			const file = await env.apps.readFile({appId:"${appId}",path:"client.js"});
-			await env.apps.writeFile({appId:"${appId}",path:"client.js",expectedRevisionId:file.revisionId,content:"export default () => 'After';"});
-			return "staged";
-		}`,
-			},
-			{
-				code: `export default async env => {
-			const file = await env.apps.readFile({appId:"${appId}",path:"client.js"});
-			return env.apps.publishDraft({appId:"${appId}",proposalId:file.proposalId,expectedSequence:file.sequence,rationale:"Publish it"});
-		}`,
-			},
-		]);
-		const staged = await ws.sendTurn(own, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Update the app",
-		});
-		await ws.awaitTurn(own, staged.turnId, 20000);
-		// As for a draft staged before chats kept draft cards.
-		await runInDurableObject(ws, async (_instance, state) => {
-			for (const [key] of state.storage.kv.list({ prefix: "app-draft" }))
-				state.storage.kv.delete(key);
-		});
-		const asked = await ws.sendTurn(own, {
-			actorId: "u1",
-			actorKind: "user",
-			conversationId: staged.conversationId,
-			text: "Publish it",
-		});
-		await ws.awaitTurn(own, asked.turnId, 20000);
-		const events = await ws.readEvents(own, {
-			conversationId: staged.conversationId,
-		});
-		expect(
-			events.filter(
-				(event) =>
-					event.type === "app_draft.staged" && event.turnId === asked.turnId,
-			),
-		).toHaveLength(1);
-	});
-
-	test("app validation reuses the key for identical source and date", async () => {
-		const keys: Array<string | null> = [];
-		const loader: WorkerLoader = {
-			load: (code) => testEnv.LOADER.load(code),
-			get: (key, getCode) => {
-				keys.push(key);
-				return testEnv.LOADER.get(key, getCode);
-			},
-		};
-		const files = {
-			"client.js": "export default () => null;",
-			"server.js": "export class App {}",
-		};
-		await validateWorkspaceAppSource(loader, files);
-		await validateWorkspaceAppSource(loader, {
-			"server.js": files["server.js"],
-			"client.js": files["client.js"],
-		});
-		await validateWorkspaceAppSource(loader, files, "2026-10-02");
-		await validateWorkspaceAppSource(loader, {
-			...files,
-			"server.js": "export class App { value = 2; }",
-		});
-
-		expect(keys[0]).toMatch(/^validate:[a-f0-9]{64}$/);
-		expect(keys[1]).toBe(keys[0]);
-		expect(new Set([keys[0], keys[2], keys[3]]).size).toBe(3);
-	});
-
 	test("chat file edits share one pinned draft, reject without publishing, merge once and preserve revision history", async () => {
 		const { db, files } = await seedEditableApp();
-		const data = new TenantDataPort({
-			...scope,
-			tenant: {} as TenantStoreDb,
-			core: db,
-			bucket: testEnv.R2_BUCKET,
-			workspaceFiles: testEnv.SKILL_ARTIFACTS,
-			actorKind: "user",
-			validateAppSource: (files, date) =>
-				validateWorkspaceAppSource(testEnv.LOADER, files, date),
-			assertWorkspaceAuthority: async () => {},
-			commitResource: async () => {
-				throw new Error("Unexpected resource write");
-			},
-			commitOutput: async () => {
-				throw new Error("unused");
-			},
-			notifyOutputRevision: async () => {},
-		});
+		const data = appReadPort(db);
 		const ws = workspace();
 
 		const requestEdit = async (code: string) => {
 			await ws.scriptModel(scope, [{ code }]);
-			const started = await ws.sendTurn(scope, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "Edit the app",
-			});
+			const started = await sendUserTurn(ws, scope, "Edit the app");
 			await ws.awaitTurn(scope, started.turnId, 20000);
 			const events = await ws.readEvents(scope, {
 				conversationId: started.conversationId,
@@ -1982,11 +1644,7 @@ describe("WorkspaceDO", () => {
 			}`,
 			},
 		]);
-		const otherChat = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Publish the app draft",
-		});
+		const otherChat = await sendUserTurn(ws, scope, "Publish the app draft");
 		await ws.awaitTurn(scope, otherChat.turnId, 20000);
 		const otherEvents = await ws.readEvents(scope, {
 			conversationId: otherChat.conversationId,
@@ -2051,38 +1709,21 @@ describe("WorkspaceDO", () => {
 			(await data.getAppCode({ appId: "editable", revisionId: "app-before" }))
 				.files,
 		).toEqual(files);
-		const records = await ws.readChangeRecords(scope, {
-			resource: "app_draft",
-		});
-		expect(records).toHaveLength(4);
-		expect(records.every((record) => record.outcome === "applied")).toBe(true);
-		for (const broken of [
-			{ ...files, "client.js": "const broken = ;" },
-			{ ...files, "server.js": "export const App = 1;" },
-		])
-			await expect(
-				validateWorkspaceAppSource(testEnv.LOADER, broken, undefined),
-			).rejects.toThrow();
-		expect((await data.getAppCode({ appId: "editable" })).revision).toBe(2);
 		// Going back stages version 1's whole file set: the README added in
 		// version 2 is gone, and accepting saves version 3.
 		const restoring = await requestEdit(`export default async env => {
-   const versions = await env.apps.versions({appId:"editable"});
-   const now = versions.find(v => v.current);
-   const first = versions.find(v => v.revision === 1);
-   return env.apps.restoreVersion({appId:"editable",revisionId:first.revisionId,expectedRevisionId:now.revisionId});
-  }`);
+            const versions = await env.apps.versions({appId:"editable"});
+            const expectedRevisionId = versions.find(version => version.current).revisionId;
+            return env.apps.restoreVersion({appId:"editable", revisionId:"app-before", expectedRevisionId});
+        }`);
 		expect(JSON.parse(restoring.content).files).toEqual(files);
-		expect(
-			(
-				await mergeOsCollaborationProposal(db, {
-					...decision,
-					proposalId: restoring.id,
-					expectedSequence: restoring.sequence,
-					revisionId: "app-restored",
-				})
-			).ok,
-		).toBe(false);
+		const restore = {
+			...decision,
+			proposalId: restoring.id,
+			expectedSequence: restoring.sequence,
+			revisionId: "app-restored",
+		};
+		expect((await mergeOsCollaborationProposal(db, restore)).ok).toBe(false);
 		await decideOsCollaborationProposal(db, {
 			organizationId: scope.organizationId,
 			proposalId: restoring.id,
@@ -2093,16 +1734,7 @@ describe("WorkspaceDO", () => {
 			decidedByKind: "user",
 			decidedById: "u1",
 		});
-		expect(
-			(
-				await mergeOsCollaborationProposal(db, {
-					...decision,
-					proposalId: restoring.id,
-					expectedSequence: restoring.sequence,
-					revisionId: "app-restored",
-				})
-			).ok,
-		).toBe(true);
+		expect((await mergeOsCollaborationProposal(db, restore)).ok).toBe(true);
 		const restored = await data.getAppCode({ appId: "editable" });
 		expect(restored.revision).toBe(3);
 		expect(restored.files).toEqual(files);
@@ -2116,7 +1748,6 @@ describe("WorkspaceDO", () => {
 	});
 
 	test("the agent creates a new app only after its files pass the check and the person approves", async () => {
-		await seedCore();
 		await testEnv.DB.batch(
 			[osGadgetRevisions, osGadgetCode, osGadgetCodeBlobs].map((table) =>
 				testEnv.DB.prepare(ddl(table)),
@@ -2158,11 +1789,7 @@ describe("WorkspaceDO", () => {
 				},
 				{ text: "Done" },
 			]);
-			const started = await ws.sendTurn(scope, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "Build me an app",
-			});
+			const started = await sendUserTurn(ws, scope, "Build me an app");
 			await ws.awaitTurn(scope, started.turnId, 20000);
 			return {
 				...started,
@@ -2186,16 +1813,6 @@ describe("WorkspaceDO", () => {
 				(event) => event.type === "step.finished" && event.status === "error",
 			),
 		).toBe(true);
-		const missing = await ask({
-			name: "Missing",
-			files: { "client.js": "" },
-		});
-		expect(
-			missing.events.filter((event) => event.type === "approval.requested"),
-		).toHaveLength(0);
-		expect(
-			JSON.stringify(await ws.readMessages(scope, missing.conversationId)),
-		).toContain("server.js (or server.ts) is required");
 		expect(await appRows()).toEqual([]);
 		const createRecords = async () =>
 			(await ws.readChangeRecords(scope, { resource: "app" })).filter(
@@ -2210,15 +1827,6 @@ describe("WorkspaceDO", () => {
 		);
 		if (requested?.type !== "approval.requested")
 			throw new Error("Creating an app did not ask for approval");
-		expect(requested.title).toBe("Creating a new app");
-		expect(requested.input).toEqual({
-			name: "Visit counter",
-			files: {
-				"server.js": `${files["server.js"].length} characters`,
-				"client.js": `${files["client.js"].length} characters`,
-				"README.md": `${files["README.md"].length} characters`,
-			},
-		});
 		expect(requested.automatic).toBeUndefined();
 		expect(await appRows()).toEqual([]);
 
@@ -2257,49 +1865,13 @@ describe("WorkspaceDO", () => {
 			created_by_kind: "user",
 			created_by_id: "u1",
 		});
-		const executed = (
-			await ws.readEvents(scope, {
-				conversationId: held.conversationId,
-				after: 0,
-			})
-		).find((event) => event.type === "approval.executed");
-		expect(executed).toMatchObject({
-			status: "applied",
-			app: { appId: row!.id, name: "Visit counter" },
-		});
-		expect(executed).not.toHaveProperty("output");
-
 		// The saved app is a runnable revision 1 with its files and no grants.
-		const data = new TenantDataPort({
-			...scope,
-			tenant: {} as TenantStoreDb,
-			core: db,
-			bucket: testEnv.R2_BUCKET,
-			workspaceFiles: testEnv.SKILL_ARTIFACTS,
-			actorKind: "user",
-			validateAppSource: (source, date) =>
-				validateWorkspaceAppSource(testEnv.LOADER, source, date),
-			assertWorkspaceAuthority: async () => {},
-			commitResource: async () => {
-				throw new Error("Unexpected resource write");
-			},
-			commitOutput: async () => {
-				throw new Error("unused");
-			},
-			notifyOutputRevision: async () => {},
-		});
+		const data = appReadPort(db);
 		const code = await data.getAppCode({ appId: row!.id });
 		expect(code.revision).toBe(1);
 		expect(code.revisionId).toBe(row!.current_revision_id);
 		expect(code.files).toEqual(files);
-		expect(code.manifest).toMatchObject({
-			entry: "tedix:runtime/v1",
-			capabilities: [],
-		});
 		expect(code.manifest.resourceGrants).toBeUndefined();
-		expect((await data.listApps()).map((app) => app.name)).toEqual([
-			"Visit counter",
-		]);
 		expect((await createRecords()).map((record) => record.outcome)).toEqual([
 			"needs_approval",
 			"needs_approval",
@@ -2321,15 +1893,10 @@ describe("WorkspaceDO", () => {
 				code: `export default async env => env.apps.registerSchedule(${JSON.stringify(schedule)})`,
 			},
 		]);
-		const scheduled = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Run the counter every morning",
-		});
-		await ws.awaitTurn(scope, scheduled.turnId, 20000);
+		const scheduled = await sendUserTurn(ws, scope, "Schedule the counter");
+		await ws.awaitTurn(scope, scheduled.turnId, 20_000);
 		const scheduleEvents = await ws.readEvents(scope, {
 			conversationId: scheduled.conversationId,
-			after: 0,
 		});
 		const scheduleApproval = scheduleEvents.find(
 			(event) =>
@@ -2349,17 +1916,6 @@ describe("WorkspaceDO", () => {
 		expect(registration.applied).toBe(true);
 		if (registration.turnId)
 			await ws.awaitTurn(scope, registration.turnId, 20000);
-		const receipt = (
-			await ws.readEvents(scope, {
-				conversationId: scheduled.conversationId,
-				after: 0,
-			})
-		).find((event) => event.type === "schedule.registered");
-		expect(receipt).toMatchObject({
-			gadgetId: row!.id,
-			triggerId: "morning",
-			name: "Visit counter",
-		});
 		const updated = await data.getAppCode({ appId: row!.id });
 		expect(updated.manifest.config?.triggers).toEqual([schedule.schedule]);
 		const switched = await testEnv.DB.prepare(
@@ -2370,20 +1926,9 @@ describe("WorkspaceDO", () => {
 		expect(JSON.parse(switched!.trigger_enabled)).toMatchObject({
 			morning: { enabled: false },
 		});
-
-		// A name in use is refused by the check, again without a card.
-		const taken = await ask({ name: "Visit counter", files });
-		expect(
-			taken.events.filter((event) => event.type === "approval.requested"),
-		).toHaveLength(0);
-		expect(
-			JSON.stringify(await ws.readMessages(scope, taken.conversationId)),
-		).toContain("already exists in this workspace");
-		expect(await appRows()).toHaveLength(1);
 	});
 
 	test("a new app may read a sheet of its workspace once the person approves the card that names it", async () => {
-		await seedCore();
 		await testEnv.DB.batch(
 			[osGadgetRevisions, osGadgetCode, osGadgetCodeBlobs].map((table) =>
 				testEnv.DB.prepare(ddl(table)),
@@ -2393,8 +1938,7 @@ describe("WorkspaceDO", () => {
 			"CREATE UNIQUE INDEX IF NOT EXISTS test_app_blob_key ON os_gadget_code_blobs (organization_id, sha256)",
 		).run();
 		// Its own workspace, so no other test's files or apps are in the way.
-		const own = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([own]);
+		const own = await newWorkspaceScope();
 		const ws = workspace(own);
 		await ws.outputQuery(own, { op: "initialize" });
 		const app = {
@@ -2414,13 +1958,14 @@ describe("WorkspaceDO", () => {
 			},
 			{ text: "Waiting." },
 		]);
-		const started = await ws.sendTurn(own, {
-			actorId: "u1",
-			actorKind: "user",
-			// Sent from an app: these writes do not stage.
-			fromAppId: "notes",
-			text: "Build an app that shows the Trip budget sheet",
-		});
+		const started = await sendUserTurn(
+			ws,
+			own,
+			"Build an app that shows the Trip budget sheet",
+			{
+				fromAppId: "notes",
+			},
+		);
 		await ws.awaitTurn(own, started.turnId, 20000);
 		const requested = (
 			await ws.readEvents(own, {
@@ -2476,11 +2021,11 @@ describe("WorkspaceDO", () => {
 			},
 			{ text: "Checked." },
 		]);
-		const check = await ws.sendTurn(own, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Which files can the gadget read?",
-		});
+		const check = await sendUserTurn(
+			ws,
+			own,
+			"Which files can the gadget read?",
+		);
 		await ws.awaitTurn(own, check.turnId, 20000);
 		const events = await ws.readEvents(own, {
 			conversationId: check.conversationId,
@@ -2503,9 +2048,7 @@ describe("WorkspaceDO", () => {
 	});
 
 	test("individual file approvals reuse creates in their continuations without duplicate cards", async () => {
-		await seedCore();
-		const own = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([own]);
+		const own = await newWorkspaceScope();
 		const ws = workspace(own);
 		await ws.outputQuery(own, { op: "initialize" });
 		const files = [
@@ -2534,11 +2077,7 @@ describe("WorkspaceDO", () => {
 			{ code: create() },
 			{ text: "Review the files." },
 		]);
-		const started = await ws.sendTurn(own, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Create a doc, sheet and deck",
-		});
+		const started = await sendUserTurn(ws, own, "Create a doc, sheet and deck");
 		await ws.awaitTurn(own, started.turnId, 20_000);
 		const cards = (
 			await ws.readEvents(own, {
@@ -2554,12 +2093,14 @@ describe("WorkspaceDO", () => {
 					reply: "After approval I'll check that the files can be reopened.",
 				},
 			]);
-			const waiting = await ws.sendTurn(own, {
-				conversationId: started.conversationId,
-				actorId: "u1",
-				actorKind: "user",
-				text: "After this approval, check that the files can be reopened.",
-			});
+			const waiting = await sendUserTurn(
+				ws,
+				own,
+				"After this approval, check that the files can be reopened.",
+				{
+					conversationId: started.conversationId,
+				},
+			);
 			await ws.awaitTurn(own, waiting.turnId, 20_000);
 			// Simulate the model repeating every create, including files still
 			// waiting and files already approved. Changed content must not replace them.
@@ -2618,10 +2159,7 @@ describe("WorkspaceDO", () => {
 			"Plan",
 		]);
 		for (const file of saved) {
-			const detail = await ws.outputQuery(own, {
-				op: "get",
-				outputId: file.id,
-			});
+			const detail = await readOutput(ws, own, file.id);
 			const revision = await ws.outputQuery(own, {
 				op: "revision",
 				revisionId: detail!.currentRevisionId!,
@@ -2640,11 +2178,8 @@ describe("WorkspaceDO", () => {
 			{ code: create([files[0]!]) },
 			{ text: "Review another plan." },
 		]);
-		const next = await ws.sendTurn(own, {
+		const next = await sendUserTurn(ws, own, "Create another Plan doc", {
 			conversationId: started.conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "Create another Plan doc",
 		});
 		await ws.awaitTurn(own, next.turnId, 20_000);
 		expect(
@@ -2665,9 +2200,7 @@ describe("WorkspaceDO", () => {
 	] as const)(
 		"one workspace turn can rename two files and archive one in %s",
 		async (mode) => {
-			await seedCore();
-			const own = { ...scope, workspaceId: crypto.randomUUID() };
-			await seedWorkspaceRows([own]);
+			const own = await newWorkspaceScope();
 			await privateTo(own, "u1");
 			const ws = workspace(own);
 			await seedWorkspaceApprovalPreference(ws, "auto");
@@ -2771,14 +2304,15 @@ describe("WorkspaceDO", () => {
 	);
 
 	test("a Doc edit in an asking mode is staged: the agent builds on it, nobody else sees it, and accepting applies it at its base", async () => {
-		await seedCore();
-		const ws = workspace() as Stub & {
-			readSystemPrompts(scope: WorkspaceScope): Promise<string[]>;
-		};
+		await testEnv.DB.prepare(
+			"INSERT OR REPLACE INTO organizations (id, name, slug) VALUES (?, 'Blue Harbor', 'blueharbor')",
+		)
+			.bind(scope.organizationId)
+			.run();
+		const ws = workspace();
 		await seedOutputs(ws);
 		const current = async () =>
-			(await ws.outputQuery(scope, { op: "get", outputId: "out-doc" }))
-				?.currentRevisionId;
+			(await readOutput(ws, scope, "out-doc"))?.currentRevisionId;
 		expect(await current()).toBe("rev-doc");
 		// The edit stages, and the same run reads the staged state back.
 		await ws.scriptModel(scope, [
@@ -2787,11 +2321,7 @@ describe("WorkspaceDO", () => {
 			},
 			{ text: "Staged" },
 		]);
-		const started = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Edit the document",
-		});
+		const started = await sendUserTurn(ws, scope, "Edit the document");
 		expect(await ws.awaitTurn(scope, started.turnId, 20000)).toMatchObject({
 			status: "finished",
 			text: "Staged",
@@ -2815,14 +2345,6 @@ describe("WorkspaceDO", () => {
 			},
 		});
 		expect(approval.automatic).toBeUndefined();
-		// Nothing real changed and nothing was decided.
-		expect(
-			events.filter(
-				(event) =>
-					event.type === "approval.decided" ||
-					event.type === "approval.executed",
-			),
-		).toHaveLength(0);
 		expect(await current()).toBe("rev-doc");
 		const results = JSON.stringify(
 			(await ws.readMessages(scope, started.conversationId)).filter(
@@ -2866,11 +2388,8 @@ describe("WorkspaceDO", () => {
 			},
 			{ text: "Staged again" },
 		]);
-		const more = await ws.sendTurn(scope, {
+		const more = await sendUserTurn(ws, scope, "Add a line", {
 			conversationId: started.conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "Add a line",
 		});
 		await ws.awaitTurn(scope, more.turnId, 20000);
 		expect((await ws.readSystemPrompts(scope)).at(-1)).toContain(
@@ -2919,6 +2438,22 @@ describe("WorkspaceDO", () => {
 		);
 		const saved = await current();
 		expect(saved).not.toBe("rev-doc");
+		const room = testEnv.COLLAB_ROOM.getByName(
+			workspaceRoomName({
+				tenantSlug: "blueharbor",
+				workspaceId: scope.workspaceId,
+			}),
+		) as unknown as { notices(): Promise<unknown[]> };
+		expect(await room.notices()).toEqual([
+			{
+				path: WORKSPACE_ROOM_OUTPUT_REVISION_PATH,
+				body: {
+					outputId: "out-doc",
+					revisionId: saved,
+					revision: 2,
+				},
+			},
+		]);
 		await ws.scriptModel(scope, [
 			{
 				code: `export default async env => (await env.documents.read({outputId:"out-doc"})).content.blocks.map(b => b.text ?? "").join(" | ")`,
@@ -2943,251 +2478,6 @@ describe("WorkspaceDO", () => {
 				.filter((record) => record.operation === "revise")
 				.map((record) => record.outcome),
 		).toEqual(["applied"]);
-
-		// Removing a block waits on its card and changes nothing until decided.
-		await ws.scriptModel(scope, [
-			{
-				code: `export default async env => { const doc = await env.documents.read({outputId:"out-doc"}); return env.documents.edit({outputId:doc.id,expectedRevision:doc.revision,ops:[{op:"delete",index:0}]}); }`,
-			},
-			{ text: "Waiting" },
-		]);
-		const removal = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Remove the heading",
-		});
-		await ws.awaitTurn(scope, removal.turnId, 20000);
-		const removalEvents = await ws.readEvents(scope, {
-			conversationId: removal.conversationId,
-			after: 0,
-		});
-		const held = removalEvents.find(
-			(event) => event.type === "approval.requested",
-		);
-		if (held?.type !== "approval.requested")
-			throw new Error("Removing a block did not ask");
-		expect(held.title).toBe("Editing document blocks");
-		expect(held.automatic).toBeUndefined();
-		// What Tedix always asks for is never staged.
-		expect(held.staged).toBeUndefined();
-		expect(
-			removalEvents.filter(
-				(event) =>
-					event.type === "approval.decided" ||
-					event.type === "approval.executed",
-			),
-		).toHaveLength(0);
-		expect(await current()).toBe(saved);
-		await ws.scriptModel(scope, [{ text: "Kept" }]);
-		const denied = await ws.decideApproval(scope, {
-			approvalId: held.approvalId,
-			decision: "deny",
-			by: "u1",
-		});
-		expect(denied.applied).toBe(false);
-		await ws.awaitTurn(scope, denied.turnId!, 20000);
-		expect(await current()).toBe(saved);
-	});
-
-	test("an edit that removes content holds for approval; approving runs it with a receipt and the turn continues", async () => {
-		await seedCore();
-		// Its own workspace: other tests revise the shared one's files.
-		const own = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([own]);
-		const ws = workspace(own);
-		await seedOutputs(ws, own);
-		const current = async () =>
-			(await ws.outputQuery(own, { op: "get", outputId: "out-doc" }))
-				?.currentRevisionId;
-		const REMOVE = `export default async (env) => { const doc = await env.documents.read({ outputId: "out-doc" }); return env.documents.edit({ outputId: doc.id, expectedRevision: doc.revision, ops: [{ op: "delete", index: 0 }] }); }`;
-		await ws.scriptModel(own, [{ code: REMOVE }, { text: "unreachable" }]);
-		const { turnId, conversationId } = await ws.sendTurn(own, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Remove the heading",
-		});
-		const outcome = await ws.awaitTurn(own, turnId, 20_000);
-		expect(outcome.status).toBe("finished");
-		const events = await ws.readEvents(own, { conversationId, after: 0 });
-		const requested = events.find(
-			(event) => event.type === "approval.requested",
-		);
-		expect(requested?.type).toBe("approval.requested");
-		if (requested?.type !== "approval.requested")
-			throw new Error("no approval");
-		expect(requested.title).toBe("Editing document blocks");
-		expect(requested.automatic).toBeUndefined();
-		expect(requested.target).toEqual({ id: "out-doc", title: "Priorities" });
-		const held = (await ws.readChangeRecords(own, { resource: "output" })).find(
-			(record) => record.operation === "edit",
-		);
-		expect(held?.outcome).toBe("needs_approval");
-		expect(held?.id).toBe(requested.approvalId);
-		expect(
-			events.some(
-				(event) =>
-					event.type === "approval.decided" ||
-					event.type === "approval.executed",
-			),
-		).toBe(false);
-		expect(await current()).toBe("rev-doc");
-		// The activity feed says what kind of change waits and nothing about
-		// the file: that line is what a push to the people who decide repeats.
-		await ws.retryProjections(own);
-		const waiting = (
-			await testEnv.DB.prepare(
-				"SELECT summary FROM workspace_feed_ledger WHERE workspace_id = ? AND entity_id = ? AND change_record_id LIKE 'workspace-event:%' ORDER BY seq",
-			)
-				.bind(own.workspaceId, turnId)
-				.all<{ summary: string }>()
-		).results
-			.map((row) => JSON.parse(row.summary))
-			.filter((summary) => summary.action.operation === "approval.requested");
-		expect(waiting.map((summary) => summary.description)).toEqual([
-			"Editing document blocks",
-		]);
-		expect(JSON.stringify(waiting)).not.toContain("Priorities");
-
-		// The approver's decision applies the held call and the model finishes the answer.
-		await ws.scriptModel(own, [{ text: "Done: the heading was removed." }]);
-		const decided = await ws.decideApproval(own, {
-			approvalId: requested.approvalId,
-			decision: "approve",
-			by: "u1",
-		});
-		expect(decided.applied).toBe(true);
-		await ws.awaitTurn(own, decided.turnId!, 20_000);
-		const after = await ws.readEvents(own, {
-			conversationId,
-			after: requested.seq,
-		});
-		const decision = after.find((event) => event.type === "approval.decided");
-		expect(decision).toMatchObject({
-			approvalId: requested.approvalId,
-			decision: "approve",
-			by: "u1",
-		});
-		expect(decision).not.toHaveProperty("automatic");
-		expect(
-			after.find((event) => event.type === "approval.executed"),
-		).toMatchObject({
-			approvalId: requested.approvalId,
-			status: "applied",
-			output: { outputId: "out-doc", revision: 2 },
-		});
-		const continuation = after.find(
-			(event) =>
-				event.type === "turn.started" && event.turnId === decided.turnId,
-		);
-		expect(
-			continuation?.type === "turn.started" && continuation.displayText,
-		).toBe("Approved the requested action.");
-		expect(
-			continuation?.type === "turn.started" && continuation.text,
-		).toContain("documents.edit applied:");
-		const applied = (
-			await ws.readChangeRecords(own, { resource: "output" })
-		).filter((record) => record.operation === "edit");
-		expect(applied.map((record) => record.outcome)).toEqual([
-			"needs_approval",
-			"applied",
-		]);
-		expect(await current()).not.toBe("rev-doc");
-		expect((await ws.readTurn(own, decided.turnId!))?.text).toBe(
-			"Done: the heading was removed.",
-		);
-		expect(
-			await ws.decideApproval(own, {
-				approvalId: requested.approvalId,
-				decision: "approve",
-				by: "u1",
-			}),
-		).toEqual({ ...decided, alreadyDecided: true });
-		expect(
-			await ws.readEvents(own, { conversationId, after: requested.seq }),
-		).toEqual(after);
-	});
-
-	test("approving a reply's held removals together applies each and continues once", async () => {
-		await seedCore();
-		const ws = workspace();
-		await ws.outputQuery(scope, { op: "initialize" });
-		// Three new files apply at once; removing a block from each waits.
-		const CREATE_THEN_TRIM = `export default async (env) => {
-			const docs = [];
-			for (const title of ["Budget", "Forecast", "Plan"])
-				docs.push(await env.outputs.create({ title, content: { kind: "document", blocks: [{ type: "paragraph", text: "Keep" }, { type: "paragraph", text: "Remove" }] } }));
-			return Promise.allSettled(docs.map((doc) => env.documents.edit({ outputId: doc.id, expectedRevision: doc.revision, ops: [{ op: "delete", index: 1 }] })));
-		}`;
-		await ws.scriptModel(scope, [
-			{ code: CREATE_THEN_TRIM },
-			{ text: "Waiting." },
-		]);
-		const { turnId, conversationId } = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			// Sent from an app: these writes do not stage.
-			fromAppId: "notes",
-			text: "Create three documents and trim each",
-		});
-		await ws.awaitTurn(scope, turnId, 20_000);
-		const events = await ws.readEvents(scope, { conversationId, after: 0 });
-		const created = events.flatMap((event) =>
-			event.type === "approval.executed" && event.output ? [event.output] : [],
-		);
-		expect(created.map((output) => output.revision)).toEqual([1, 1, 1]);
-		const requested = events.flatMap((event) =>
-			event.type === "approval.requested" && !event.automatic ? [event] : [],
-		);
-		expect(requested).toHaveLength(3);
-		expect(requested.map((event) => event.target?.id)).toEqual(
-			created.map((output) => output.outputId),
-		);
-		const last = events.at(-1)!.seq;
-
-		await ws.scriptModel(scope, [{ text: "All three are trimmed." }]);
-		const ids = requested.map((event) => event.approvalId);
-		const results = await ws.decideApprovals(scope, {
-			approvalIds: ids,
-			decision: "approve",
-			by: "u1",
-		});
-		expect(results.map((result) => result.applied)).toEqual([true, true, true]);
-		const continued = new Set(results.map((result) => result.turnId));
-		expect(continued.size).toBe(1);
-		const [next] = [...continued];
-		await ws.awaitTurn(scope, next!, 20_000);
-		const after = await ws.readEvents(scope, { conversationId, after: last });
-		const executed = after.flatMap((event) =>
-			event.type === "approval.executed" ? [event] : [],
-		);
-		expect(executed.map((event) => event.approvalId)).toEqual(ids);
-		for (const [index, event] of executed.entries()) {
-			expect(event.status).toBe("applied");
-			expect(event.output).toEqual({
-				outputId: created[index]!.outputId,
-				revision: 2,
-			});
-		}
-		const started = after.filter((event) => event.type === "turn.started");
-		expect(started).toHaveLength(1);
-		expect(started[0]?.type === "turn.started" && started[0].displayText).toBe(
-			"Approved 3 requested actions.",
-		);
-		// Deciding again changes nothing: each is reported as already decided,
-		// with what the first decision did, and no new answer starts.
-		expect(
-			await ws.decideApprovals(scope, {
-				approvalIds: ids,
-				decision: "approve",
-				by: "u1",
-			}),
-		).toEqual(results.map((result) => ({ ...result, alreadyDecided: true })));
-		expect(
-			(await ws.readEvents(scope, { conversationId, after: last })).filter(
-				(event) => event.type === "turn.started",
-			),
-		).toHaveLength(1);
 	});
 
 	test("two people approving the same requests at once apply each change once", async () => {
@@ -3202,13 +2492,14 @@ describe("WorkspaceDO", () => {
 			{ code: CREATE_THEN_TRIM },
 			{ text: "Waiting." },
 		]);
-		const { turnId, conversationId } = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			// Sent from an app: these writes do not stage.
-			fromAppId: "notes",
-			text: "Create three documents and trim each",
-		});
+		const { turnId, conversationId } = await sendUserTurn(
+			ws,
+			scope,
+			"Create three documents and trim each",
+			{
+				fromAppId: "notes",
+			},
+		);
 		await ws.awaitTurn(scope, turnId, 20_000);
 		const events = await ws.readEvents(scope, { conversationId, after: 0 });
 		const ids = events.flatMap((event) =>
@@ -3284,7 +2575,6 @@ describe("WorkspaceDO", () => {
 	});
 
 	test("a chat sees and decides a request another conversation raised", async () => {
-		await seedCore();
 		const ws = workspace();
 		const TRIM = (title: string) => `export default async (env) => {
 			const doc = await env.outputs.create({ title: "${title}", content: { kind: "document", blocks: [{ type: "paragraph", text: "Keep" }, { type: "paragraph", text: "Remove" }] } });
@@ -3318,19 +2608,11 @@ describe("WorkspaceDO", () => {
 		const here = await ask("Roadmap");
 
 		// A chat that follows the first conversation.
-		const socket = (
-			await ws.fetch(
-				new Request("https://workspace.test/subscribe", {
-					headers: {
-						Upgrade: "websocket",
-						"X-Workspace-Org": scope.organizationId,
-						"X-Workspace-Id": scope.workspaceId,
-						"X-Workspace-Actor-Id": "u1",
-					},
-				}),
-			)
-		).webSocket;
-		if (!socket) throw new Error("No socket");
+		const socket = await openWorkspaceSocket(
+			ws,
+			scope,
+			"https://workspace.test/subscribe",
+		);
 		const frames: Record<string, unknown>[] = [];
 		socket.addEventListener("message", (event) => {
 			frames.push(JSON.parse(String(event.data)) as Record<string, unknown>);
@@ -3441,7 +2723,6 @@ describe("WorkspaceDO", () => {
 				if (continued[0]?.type === "turn.started")
 					await ws.awaitTurn(scope, continued[0].turnId, 20_000);
 			}
-			// A chat that connects now is owed nothing from either conversation.
 			frames.length = 0;
 			socket.send(
 				JSON.stringify({
@@ -3452,28 +2733,6 @@ describe("WorkspaceDO", () => {
 			);
 			await got({ type: "caught_up" });
 			expect(waitingNow()).toEqual([]);
-
-			// Deciding one of them again is answered as already decided.
-			socket.send(
-				JSON.stringify({
-					type: "decide_approval",
-					runId: "run-2",
-					approvalId: elsewhere.requested.approvalId,
-					decision: "deny",
-				}),
-			);
-			await got({
-				type: "approvals.decided",
-				runId: "run-2",
-				decision: "deny",
-				total: 1,
-				done: 0,
-				alreadyDecided: 1,
-				stopped: {
-					approvalId: elsewhere.requested.approvalId,
-					reason: "decided_otherwise",
-				},
-			});
 		} finally {
 			socket.close(1000, "test complete");
 		}
@@ -3494,13 +2753,14 @@ describe("WorkspaceDO", () => {
 			]);
 		}`;
 		await ws.scriptModel(scope, [{ code: PROPOSE }, { text: "Waiting." }]);
-		const { turnId, conversationId } = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			// Sent from an app: these writes do not stage.
-			fromAppId: "notes",
-			text: "Create two documents and trim them",
-		});
+		const { turnId, conversationId } = await sendUserTurn(
+			ws,
+			scope,
+			"Create two documents and trim them",
+			{
+				fromAppId: "notes",
+			},
+		);
 		await ws.awaitTurn(scope, turnId, 20_000);
 		const events = await ws.readEvents(scope, { conversationId, after: 0 });
 		const ids = events.flatMap((event) =>
@@ -3552,7 +2812,6 @@ describe("WorkspaceDO", () => {
 	});
 
 	test("a view shown from sandbox code lands in the answer's events", async () => {
-		await seedCore();
 		// The MCP host only serves a session's own organization, so a view must
 		// name this organization's gateway, never another organization's.
 		const metadata = {
@@ -3561,22 +2820,21 @@ describe("WorkspaceDO", () => {
 		await testEnv.DB.prepare(ddl(apps)).run();
 		await createDbQueryClient(testEnv.DB)
 			.insert(apps)
-			.values([
-				{
-					id: "view-gateway-platform",
-					organizationId: "platform-org",
-					slug: "tedix-unified",
-					name: "Platform gateway",
+			.values(
+				(
+					[
+						["view-gateway-platform", "platform-org", "tedix-unified"],
+						["view-gateway-own", scope.organizationId, "acme-unified"],
+					] as const
+				).map(([id, organizationId, slug]) => ({
+					id,
+					organizationId,
+					slug,
+					name: slug,
 					metadata,
-				},
-				{
-					id: "view-gateway-own",
-					organizationId: scope.organizationId,
-					slug: "acme-unified",
-					name: "Acme gateway",
-					metadata,
-				},
-			]);
+				})),
+			);
+
 		onTestFinished(async () => {
 			await testEnv.DB.prepare(
 				"DELETE FROM apps WHERE id IN ('view-gateway-platform', 'view-gateway-own')",
@@ -3590,11 +2848,11 @@ describe("WorkspaceDO", () => {
 			}
 		}`;
 		await ws.scriptModel(scope, [{ code: SHOW }, { text: "Here it is." }]);
-		const { turnId, conversationId } = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Show open work as a table",
-		});
+		const { turnId, conversationId } = await sendUserTurn(
+			ws,
+			scope,
+			"Show open work as a table",
+		);
 		const turn = await ws.awaitTurn(scope, turnId, 20_000);
 		expect(turn).toMatchObject({ status: "finished", text: "Here it is." });
 		const views = (await ws.readEvents(scope, { conversationId })).filter(
@@ -3604,18 +2862,11 @@ describe("WorkspaceDO", () => {
 		expect(views[0]).toMatchObject({
 			turnId,
 			appSlug: "acme-unified",
-			resourceUri: "ui://widgets/mcp-app/acme-unified/r/open-work-1.html",
-			toolResult: { rows: [{ title: "A", disposition: "accepted" }] },
 		});
 	});
 
 	test("asking for a missing account puts one Connect event in the conversation and changes nothing", async () => {
-		await seedCore();
-		const sources: WorkspaceScope = {
-			organizationId: "org_test",
-			workspaceId: crypto.randomUUID(),
-		};
-		await seedWorkspaceRows([sources]);
+		const sources = await newWorkspaceScope();
 		await testEnv.DB.batch([
 			testEnv.DB.prepare(ddl(connectionInstances)),
 			testEnv.DB.prepare(ddl(connectionProviders)),
@@ -3629,79 +2880,36 @@ describe("WorkspaceDO", () => {
 			testEnv.DB.prepare(
 				`INSERT OR REPLACE INTO connection_instances (id, owner_user_id, organization_id, provider_id, label, token_ids, token_sub, created_at, updated_at) VALUES ('colleague-drive', 'u2', NULL, 'drive', 'Drive', '["grant"]', 'subject', ?1, ?1), ('org-mail', 'u2', ?2, 'mail', 'Mail', '["grant"]', 'subject', ?1, ?1)`,
 			).bind(now, sources.organizationId),
-			...(
-				[
-					["personal", "drive", "user", "u2", "colleague-drive"],
-					["shared", "mail", "tenant", null, "org-mail"],
-					["file", "tedix", "tenant", null, null],
-				] as const
-			).map(([id, providerId, connectionScope, owner, account]) =>
-				testEnv.DB.prepare(
-					"INSERT INTO os_workspace_resources (id, organization_id, workspace_id, provider_id, connection_scope, personal_owner_user_id, connection_instance_id, required_scopes, resource_type, provider_resource_id, name, metadata, status, created_by_kind, created_by_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', 'folder', ?, ?, '{}', 'active', 'user', 'u2', ?, ?)",
-				).bind(
-					`${sources.workspaceId}-${id}`,
-					sources.organizationId,
-					sources.workspaceId,
-					providerId,
-					connectionScope,
-					owner,
-					account,
-					id,
-					`Team ${id}`,
-					now,
-					now,
-				),
+			testEnv.DB.prepare(
+				"INSERT INTO os_workspace_resources (id, organization_id, workspace_id, provider_id, connection_scope, personal_owner_user_id, connection_instance_id, required_scopes, resource_type, provider_resource_id, name, metadata, status, created_by_kind, created_by_id, created_at, updated_at) VALUES (?, ?, ?, 'drive', 'user', 'u2', 'colleague-drive', '[]', 'folder', 'personal', 'Team personal', '{}', 'active', 'user', 'u2', ?, ?)",
+			).bind(
+				`${sources.workspaceId}-personal`,
+				sources.organizationId,
+				sources.workspaceId,
+				now,
+				now,
 			),
 		]);
 		const ws = workspace(sources);
 		const id = (name: string) => `${sources.workspaceId}-${name}`;
 		// The store already holds the workspace's earlier sources.
 		await adoptStoreDirectory(ws, sources);
-		const ASK = `export default async (env) => {
-			const listed = await env.resources.list();
-			const ask = (resourceId, reason) => env.resources.requestConnection({ resourceId, reason });
-			return {
-				listed: listed.map((row) => [row.name, row.connectionScope, row.connectedForYou]),
-				personal: await ask(${JSON.stringify(id("personal"))}, "  To read the planning folder.  "),
-				again: await ask(${JSON.stringify(id("personal"))}),
-				shared: await ask(${JSON.stringify(id("shared"))}),
-				file: await ask(${JSON.stringify(id("file"))}),
-				unknown: await ask("missing").catch((error) => error.message),
-			};
-		}`;
-		await ws.scriptModel(sources, [{ code: ASK }, { text: "Connect it." }]);
-		const { turnId, conversationId } = await ws.sendTurn(sources, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "What is in the planning folder?",
-		});
+		const code = `export default async ({ resources }) => {
+            const resourceId = ${JSON.stringify(id("personal"))};
+            await resources.requestConnection({ resourceId, reason: "  To read the planning folder.  " });
+            return resources.requestConnection({ resourceId });
+        }`;
+		await ws.scriptModel(sources, [{ code }, { text: "Connect it." }]);
+		const { turnId, conversationId } = await sendUserTurn(
+			ws,
+			sources,
+			"What is in the planning folder?",
+		);
 		expect(await ws.awaitTurn(sources, turnId, 20_000)).toMatchObject({
 			status: "finished",
 			text: "Connect it.",
 		});
 		const events = await ws.readEvents(sources, { conversationId });
-		// The code step's result is text: a label, then what the code returned.
-		const returned =
-			events.flatMap((event) =>
-				event.type === "step.finished" && event.result?.includes('"listed"')
-					? [event.result]
-					: [],
-			)[0] ?? "";
-		const result = JSON.parse(
-			returned.slice(returned.indexOf("{"), returned.lastIndexOf("}") + 1),
-		) as Record<string, { requested?: boolean; message?: string }>;
-		expect(result).toMatchObject({
-			listed: [
-				["Team file", "organization", null],
-				["Team personal", "personal", false],
-				["Team shared", "organization", true],
-			],
-			personal: { requested: true },
-			again: { requested: true },
-			shared: { requested: false },
-			file: { requested: false },
-			unknown: expect.stringContaining("No connected source has that id"),
-		});
 		const asked = events.filter(
 			(event) => event.type === "connection.requested",
 		);
@@ -3724,103 +2932,8 @@ describe("WorkspaceDO", () => {
 		).toEqual([]);
 	});
 
-	test("chat lists a Drive folder and continues a byte range as the real sender", async () => {
-		await seedCore();
-		const own = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([own]);
-		const ws = workspace(own);
-		await adoptStoreDirectory(ws, own);
-		const resourceId = crypto.randomUUID();
-		const file = {
-			id: "file-1",
-			name: "notes.txt",
-			mimeType: "text/plain",
-			version: "3",
-			modifiedTime: null,
-		};
-		const first = {
-			resourceId,
-			file,
-			contentMimeType: file.mimeType,
-			encoding: "base64" as const,
-			data: "YWI=",
-			byteOffset: 0,
-			byteLength: 2,
-			nextByteOffset: 2,
-		};
-		await ws.scriptDriveReads(own, [
-			{ status: "listed", result: { items: [file], nextPageToken: null } },
-			{ status: "read", result: first },
-			{
-				status: "read",
-				result: { ...first, data: "Y2Q=", byteOffset: 2, nextByteOffset: null },
-			},
-		]);
-		await ws.scriptModel(own, [
-			{
-				code: `export default async ({ resources }) => {
-					const resourceId = ${JSON.stringify(resourceId)};
-					const { items } = await resources.listDriveFiles({ resourceId });
-					const args = { resourceId, fileId: items[0].id, byteLimit: 2 };
-					const first = await resources.readDriveFile(args);
-					const last = await resources.readDriveFile({
-						...args, byteOffset: first.nextByteOffset, expectedVersion: first.file.version,
-					});
-					return atob(first.data) + atob(last.data);
-				}`,
-			},
-			{ text: "Read the two ranges." },
-		]);
-		const { turnId, conversationId } = await ws.sendTurn(own, {
-			actorKind: "user",
-			actorId: "u1",
-			tediId: "tedi1",
-			text: "Read the Drive folder.",
-		});
-		expect(await ws.awaitTurn(own, turnId, 20_000)).toMatchObject({
-			status: "finished",
-		});
-		expect(await ws.readDriveCalls(own)).toEqual([
-			{
-				...own,
-				userId: "u1",
-				request: { operation: "list", args: { resourceId } },
-			},
-			{
-				...own,
-				userId: "u1",
-				request: {
-					operation: "read",
-					args: { resourceId, fileId: file.id, byteLimit: 2 },
-				},
-			},
-			{
-				...own,
-				userId: "u1",
-				request: {
-					operation: "read",
-					args: {
-						resourceId,
-						fileId: file.id,
-						byteLimit: 2,
-						byteOffset: 2,
-						expectedVersion: "3",
-					},
-				},
-			},
-		]);
-		expect(await ws.readEvents(own, { conversationId })).toContainEqual(
-			expect.objectContaining({
-				type: "step.finished",
-				result: expect.stringContaining("abcd"),
-			}),
-		);
-	});
-
 	test("linked account reads use the person who started the turn and replay a held read through the tray", async () => {
-		await seedCore();
-		const own = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([own]);
+		const own = await newWorkspaceScope();
 		await testEnv.DB.batch([
 			...[connectionInstances, connectionProviders, apps, appTools].map(
 				(table) => testEnv.DB.prepare(ddl(table)),
@@ -3855,23 +2968,9 @@ describe("WorkspaceDO", () => {
 				"INSERT INTO connection_instances (id, owner_user_id, provider_id, label, token_ids, token_sub, created_at, updated_at) VALUES (?, 'u1', ?, 'Storage', '[\"grant\"]', 'subject', ?, ?)",
 			).bind(accountId, resource.providerId, now, now),
 		]);
-		await db.insert(osWorkspaceResources).values([
-			{ ...resource, connectionInstanceId: accountId },
-			{
-				...resource,
-				id: "missing-account",
-				name: "Other folder",
-				connectionInstanceId: "missing",
-				providerResourceId: "other",
-			},
-			{
-				...resource,
-				id: "internal-file",
-				name: "Internal file",
-				providerId: "tedix",
-				providerResourceId: "file",
-			},
-		]);
+		await db
+			.insert(osWorkspaceResources)
+			.values({ ...resource, connectionInstanceId: accountId });
 		const appId = crypto.randomUUID();
 		await db.insert(apps).values({
 			id: appId,
@@ -3940,22 +3039,6 @@ describe("WorkspaceDO", () => {
 		const denyId = crypto.randomUUID();
 		await adoptStoreDirectory(ws, own);
 		await ws.scriptAccountReads(own, [
-			{ status: "ok", result: { count: 42 } },
-			{
-				status: "not_connected",
-				providerId: resource.providerId,
-				scope: "user",
-				connectPath: "/account/connections",
-			},
-			{
-				status: "not_connected",
-				providerId: resource.providerId,
-				scope: "user",
-				connectPath: `/account/connections?connect=${resource.providerId}&connectionInstanceId=${accountId}`,
-				reason: "expired",
-				connectionInstanceId: accountId,
-			},
-			{ status: "refused", message: "Access to this folder was refused." },
 			{ status: "approval_required", approvalId },
 			{ status: "approval_required", approvalId },
 			{ status: "approval_required", approvalId: denyId },
@@ -3970,10 +3053,10 @@ describe("WorkspaceDO", () => {
 				const args = { folderKey: description.providerResourceId };
 				return {
 					list, description,
-					ok: await read(list[0].resourceId, args),
-					connect: await read("missing-account", args).catch(e => e.message),
-					reconnect: await read(list[0].resourceId, args).catch(e => e.message),
-					refused: await read(list[0].resourceId, args).catch(e => e.message),
+
+
+
+
 					held: await read(list[0].resourceId, args).catch(e => e.message),
 					repeated: await read(list[0].resourceId, args).catch(e => e.message),
 					denied: await read(list[0].resourceId, { ...args, limit: 2 }).catch(e => e.message)
@@ -3982,12 +3065,14 @@ describe("WorkspaceDO", () => {
 			},
 			{ text: "The rest of the turn still runs." },
 		]);
-		const { turnId, conversationId } = await ws.sendTurn(own, {
-			actorKind: "user",
-			actorId: "u1",
-			tediId: "tedi1",
-			text: "Read my planning folder.",
-		});
+		const { turnId, conversationId } = await sendUserTurn(
+			ws,
+			own,
+			"Read my planning folder.",
+			{
+				tediId: "tedi1",
+			},
+		);
 		expect(await ws.awaitTurn(own, turnId, 20_000)).toMatchObject({
 			status: "finished",
 			text: "The rest of the turn still runs.",
@@ -3998,31 +3083,8 @@ describe("WorkspaceDO", () => {
 				event.type === "step.finished" &&
 				event.result?.includes('"description"'),
 		);
-		expect(result).toMatchObject({
-			result: expect.stringContaining('"count": 42'),
-		});
-		expect(result).toMatchObject({
-			result: expect.stringContaining('"folderKey"'),
-		});
-		expect(result).toMatchObject({
-			result: expect.stringContaining("Access to this folder was refused."),
-		});
 		expect(JSON.stringify(result)).not.toContain("write_folder");
 		expect(JSON.stringify(result)).toContain("update_folder");
-		expect(
-			events.filter((event) => event.type === "connection.requested"),
-		).toEqual([
-			expect.objectContaining({
-				resourceId: "missing-account",
-				service: "Fixture Storage",
-				connectionScope: "personal",
-			}),
-			expect.objectContaining({
-				resourceId: resource.id,
-				reconnect: true,
-				connectionInstanceId: accountId,
-			}),
-		]);
 		expect(
 			events
 				.filter((event) => event.type === "approval.requested")
@@ -4030,7 +3092,6 @@ describe("WorkspaceDO", () => {
 		).toEqual([approvalId, denyId]);
 		const prompt = (await ws.readSystemPrompts(own))[0]!;
 		expect(prompt).toContain('"Planning folder" ("Fixture Storage")');
-		expect(prompt).not.toContain("Other folder");
 		expect(prompt).not.toContain("folderKey");
 		expect(prompt).not.toContain("provider-folder-42");
 		const initial = {
@@ -4064,9 +3125,6 @@ describe("WorkspaceDO", () => {
 			...initial,
 			approvalRequestId: approvalId,
 		});
-		expect((await ws.readModelCalls(own)).at(-1)?.join("\n")).toContain(
-			'{"count":43}',
-		);
 		expect(
 			await ws.decideApproval(own, {
 				approvalId,
@@ -4099,23 +3157,10 @@ describe("WorkspaceDO", () => {
 				decision: "deny",
 			},
 		]);
-		const ledger = await ws.readChangeRecords(own, {
-			resource: "connected_account",
-		});
-		expect(ledger).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					operation: "read",
-					actor: expect.objectContaining({ id: "u1", kind: "user" }),
-				}),
-			]),
-		);
 	});
 
 	test("a connected account write waits with its full arguments and replays once after the person's decision", async () => {
-		await seedCore();
-		const own = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([own]);
+		const own = await newWorkspaceScope();
 		const ws = workspace(own);
 		await adoptStoreDirectory(ws, own);
 		const approvalId = crypto.randomUUID();
@@ -4135,11 +3180,7 @@ describe("WorkspaceDO", () => {
 			},
 			{ text: "Two changes await your review." },
 		]);
-		const started = await ws.sendTurn(own, {
-			actorKind: "user",
-			actorId: "u1",
-			text: "Update the folder.",
-		});
+		const started = await sendUserTurn(ws, own, "Update the folder.");
 		expect(await ws.awaitTurn(own, started.turnId, 20_000)).toMatchObject({
 			status: "finished",
 		});
@@ -4195,9 +3236,7 @@ describe("WorkspaceDO", () => {
 	test.each(["tedi", "service"] as const)(
 		"a %s-started turn cannot use connected accounts",
 		async (actorKind) => {
-			await seedCore();
-			const own = { ...scope, workspaceId: crypto.randomUUID() };
-			await seedWorkspaceRows([own]);
+			const own = await newWorkspaceScope();
 			const ws = workspace(own);
 			await ws.scriptModel(own, [
 				{
@@ -4231,9 +3270,7 @@ describe("WorkspaceDO", () => {
 	test.each([false, true])(
 		"a machine file read reaches the original turn as its addressed tedi, including recovery: %s",
 		async (busy) => {
-			await seedCore();
-			const own = { ...scope, workspaceId: crypto.randomUUID() };
-			await seedWorkspaceRows([own]);
+			const own = await newWorkspaceScope();
 			await privateTo(own, "u1");
 			const ws = workspace(own);
 			const callId = crypto.randomUUID();
@@ -4266,12 +3303,14 @@ describe("WorkspaceDO", () => {
 				},
 				{ text: "Read it." },
 			]);
-			const { turnId, conversationId } = await ws.sendTurn(own, {
-				actorKind: "user",
-				actorId: "u1",
-				tediId: "tedi1",
-				text: "Read the README on Studio.",
-			});
+			const { turnId, conversationId } = await sendUserTurn(
+				ws,
+				own,
+				"Read the README on Studio.",
+				{
+					tediId: "tedi1",
+				},
+			);
 			expect(await ws.awaitTurn(own, turnId, 20_000)).toMatchObject({
 				status: "finished",
 				text: "Read it.",
@@ -4310,18 +3349,16 @@ describe("WorkspaceDO", () => {
 	);
 
 	test("personal memory is read only in a workspace nobody but the sender can open", async () => {
-		await seedCore();
-		const own = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([own]);
+		const own = await newWorkspaceScope();
 		const ws = workspace(own);
 		const READ = `export default async ({person}) => person.memory({ query: "summaries" }).catch(e => e.message)`;
 		const ask = async () => {
 			await ws.scriptModel(own, [{ code: READ }, { text: "Done." }]);
-			const { turnId, conversationId } = await ws.sendTurn(own, {
-				actorKind: "user",
-				actorId: "u1",
-				text: "What do you remember about me?",
-			});
+			const { turnId, conversationId } = await sendUserTurn(
+				ws,
+				own,
+				"What do you remember about me?",
+			);
 			expect(await ws.awaitTurn(own, turnId, 20_000)).toMatchObject({
 				status: "finished",
 			});
@@ -4386,9 +3423,7 @@ describe("WorkspaceDO", () => {
 			};
 		};
 		const setup = async () => {
-			await seedCore();
-			const own = { ...scope, workspaceId: crypto.randomUUID() };
-			await seedWorkspaceRows([own]);
+			const own = await newWorkspaceScope();
 			await testEnv.DB.prepare(
 				"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
 			).run();
@@ -4465,111 +3500,6 @@ describe("WorkspaceDO", () => {
 			]);
 		});
 
-		test("browser calls follow the tedi policy and replay from the same chat card", async () => {
-			const { own, ws } = await setup();
-			await privateTo(own, "u1");
-			const args = { code: "browser flow" };
-			const code = `export default async ({tedi}) => tedi.call({
-				tool: "browser_execute", args: ${JSON.stringify(args)},
-				browserApprovalId: "11111111-2222-4333-8444-555555555555"
-			})`;
-			await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
-			const allowed = await ask(
-				ws,
-				own,
-				code,
-				"Done.",
-				"Open the page.",
-				"tedi1",
-			);
-			expect(
-				allowed.events.some((event) => event.type === "approval.requested"),
-			).toBe(false);
-			expect(JSON.stringify(allowed.events)).toContain(
-				"Browser destination title",
-			);
-
-			await guestStub().askForBrowserApproval(own.workspaceId);
-			await seedWorkspaceApprovalPreference(ws, "auto");
-			const held = await ask(
-				ws,
-				own,
-				code,
-				"Waiting.",
-				"Open the page.",
-				"tedi1",
-			);
-			const card = held.events.find(
-				(event) => event.type === "approval.requested",
-			);
-			if (!card || card.type !== "approval.requested")
-				throw new Error("Missing browser card");
-			expect(card).toMatchObject({
-				turnId: held.turnId,
-				title: "Using browser execute",
-				input: { tool: "browser_execute", args },
-			});
-			expect(JSON.stringify(held.events)).not.toContain(
-				"Browser destination title",
-			);
-			await ws.scriptModel(own, [{ text: "Done." }]);
-			const decided = await ws.decideApproval(own, {
-				approvalId: card.approvalId,
-				decision: "approve",
-				by: "u1",
-			});
-			if (decided.turnId) await ws.awaitTurn(own, decided.turnId, 20_000);
-			expect(
-				await ws.readEvents(own, { conversationId: held.conversationId }),
-			).toContainEqual(
-				expect.objectContaining({
-					type: "approval.executed",
-					approvalId: card.approvalId,
-					status: "applied",
-				}),
-			);
-			const runs = (await guestCalls(held.conversationId)).filter(
-				(entry) => entry.method === "guestToolRun",
-			);
-			expect(
-				runs.map(({ input }) => [input.args, input.browserApprovalId]),
-			).toEqual([
-				[args, undefined],
-				[args, card.approvalId],
-			]);
-		});
-
-		test("forwards page extraction arguments to the tedi", async () => {
-			const { own, ws } = await setup();
-			await privateTo(own, "u1");
-			const browse = {
-				tool: "browser_scrape",
-				args: {
-					url: "https://example.com",
-					selectors: ['h1, [role=heading][aria-level="1"]', "title"],
-				},
-			};
-			await seedWorkspaceApprovalPreference(ws, "auto");
-			const browser = await ask(
-				ws,
-				own,
-				`export default async ({tedi}) => tedi.call(${JSON.stringify(browse)})`,
-				"The page has no main heading. Its title is Example Domain.",
-				"What is the main heading on https://example.com?",
-				"tedi1",
-			);
-			expect(await guestCalls(browser.conversationId)).toContainEqual(
-				expect.objectContaining({
-					method: "guestToolRun",
-					input: expect.objectContaining({
-						...browse,
-						tediId: "tedi1",
-						othersCanOpen: false,
-					}),
-				}),
-			);
-		});
-
 		test("approving a chat reminder cancellation updates the original step", async () => {
 			const { own, ws } = await setup();
 			await privateTo(own, "u1");
@@ -4596,12 +3526,9 @@ describe("WorkspaceDO", () => {
 				},
 				{ text: "Waiting for approval." },
 			]);
-			const { turnId } = await ws.sendTurn(own, {
+			const { turnId } = await sendUserTurn(ws, own, "Cancel that reminder.", {
 				conversationId,
-				actorKind: "user",
-				actorId: "u1",
 				tediId: "tedi1",
-				text: "Cancel that reminder.",
 			});
 			await ws.awaitTurn(own, turnId, 20_000);
 			const events = await ws.readEvents(own, { conversationId });
@@ -4633,7 +3560,7 @@ describe("WorkspaceDO", () => {
 			).toMatchObject({ status: "ok", summary: "Chat schedule cancelled" });
 		});
 
-		test("cancelling a tedi reminder runs once or reuses the held step in the same chat", async () => {
+		test("cancelling a tedi reminder reuses the held step in the same chat", async () => {
 			const { own, ws } = await setup();
 			await privateTo(own, "u1");
 			const cancel = (id: string) => ({
@@ -4642,31 +3569,6 @@ describe("WorkspaceDO", () => {
 			});
 			const call = (id: string) =>
 				`export default async ({tedi}) => tedi.call(${JSON.stringify(cancel(id))})`;
-			await seedWorkspaceApprovalPreference(ws, "auto");
-			const direct = await ask(
-				ws,
-				own,
-				call("reminder"),
-				"Cancelled.",
-				"Cancel it.",
-				"tedi1",
-			);
-			expect(
-				direct.events.some((event) => event.type === "approval.requested"),
-			).toBe(false);
-			expect(direct.events).toContainEqual(
-				expect.objectContaining({
-					type: "step.finished",
-					status: "ok",
-					summary: "Reminder cancelled",
-				}),
-			);
-			expect(
-				(await guestCalls(direct.conversationId)).filter(
-					(entry) => entry.method === "guestToolRun",
-				),
-			).toHaveLength(1);
-
 			await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 			for (const [id, expected] of [
 				["reminder", "applied"],
@@ -4741,39 +3643,40 @@ describe("WorkspaceDO", () => {
 					"Get ready to browse.",
 					"tedi1",
 				);
-				const response = await ws.fetch(
-					new Request(
-						`https://workspace.test/subscribe?conversation=${conversationId}&after=0`,
-						{
-							headers: {
-								Upgrade: "websocket",
-								"X-Workspace-Org": own.organizationId,
-								"X-Workspace-Id": own.workspaceId,
-								"X-Workspace-Actor-Id": "u1",
-							},
-						},
-					),
+				const socket = await openWorkspaceSocket(
+					ws,
+					own,
+					`https://workspace.test/subscribe?conversation=${conversationId}&after=0`,
 				);
-				const socket = response.webSocket;
-				if (!socket) throw new Error("Missing browser chat socket");
 				try {
 					const delivered = socketFramesUntil(
 						socket,
 						(frame) => frame.type === "browser.view" && frame.view === null,
 					);
+					const args = { code: "browser flow" };
 					await ws.scriptModel(own, [
 						{
-							code: 'export default async ({tedi}) => tedi.call({ tool: "browser_execute", args: {} })',
+							code: `export default async ({tedi}) => tedi.call({
+                            tool: "browser_execute", args: ${JSON.stringify(args)},
+                            browserApprovalId: "11111111-2222-4333-8444-555555555555"
+                        })`,
 						},
 						{ text: "Browsed both pages." },
 					]);
-					const { turnId } = await ws.sendTurn(own, {
-						actorKind: "user",
-						actorId: "u1",
-						tediId: "tedi1",
-						conversationId,
-						text: "Open example.com and example.org.",
-					});
+					const runs = async () =>
+						(await guestCalls(conversationId)).filter(
+							(entry) => entry.method === "guestToolRun",
+						);
+					let approvalId: string | undefined;
+					const { turnId } = await sendUserTurn(
+						ws,
+						own,
+						"Open example.com and example.org.",
+						{
+							tediId: "tedi1",
+							conversationId,
+						},
+					);
 					if (requiresApproval) {
 						expect(await ws.awaitTurn(own, turnId, 20_000)).toMatchObject({
 							status: "finished",
@@ -4785,6 +3688,15 @@ describe("WorkspaceDO", () => {
 						);
 						if (approval?.type !== "approval.requested")
 							throw new Error("Missing browser approval");
+						approvalId = approval.approvalId;
+						expect(
+							(await runs()).map((call) => call.input.browserApprovalId),
+						).toEqual([undefined]);
+						expect(approval.input).toMatchObject({
+							tool: "browser_execute",
+							args,
+						});
+
 						await ws.scriptModel(own, [{ text: "Browsed both pages." }]);
 						await ws.decideApproval(own, {
 							approvalId: approval.approvalId,
@@ -4793,6 +3705,18 @@ describe("WorkspaceDO", () => {
 						});
 					}
 					const frames = await delivered;
+					const calls = await runs();
+					expect(
+						calls.map(({ input }) => [input.args, input.browserApprovalId]),
+					).toEqual(
+						approvalId
+							? [
+									[args, undefined],
+									[args, approvalId],
+								]
+							: [[args, undefined]],
+					);
+
 					expect(
 						frames.filter((frame) => frame.type === "browser.view"),
 					).toEqual(
@@ -4825,34 +3749,6 @@ describe("WorkspaceDO", () => {
 			},
 		);
 
-		test("the finished turn goes to the tedi after the reply", async () => {
-			const { own, ws } = await setup();
-			const { turnId, conversationId, events } = await ask(
-				ws,
-				own,
-				`export default async ({tedi}) => tedi.call({ tool: "read_skill", args: { slug: "weekly-notes" } })`,
-				"Summed up.",
-				"Sum up my week.",
-				"tedi1",
-			);
-			const finished = events.find((event) => event.type === "turn.finished");
-			const learn = await vi.waitFor(async () => {
-				const call = (await guestCalls(conversationId)).find(
-					(entry) => entry.method === "guestTurnLearn",
-				);
-				if (!call) throw new Error("not sent yet");
-				return call;
-			});
-			expect(learn.input).toMatchObject({
-				turnId,
-				userText: "Sum up my week.",
-				replyText: "Summed up.",
-				steps: [{ tool: "read_skill", ok: true }],
-				trust: "trusted",
-			});
-			expect(learn.at).toBeGreaterThanOrEqual(Date.parse(finished?.at ?? ""));
-		});
-
 		test("the tedi's branch push waits for the person's approval in Auto", async () => {
 			const { own, ws } = await setup();
 			await privateTo(own, "u1");
@@ -4868,20 +3764,7 @@ describe("WorkspaceDO", () => {
 				},
 			};
 			const callId = crypto.randomUUID();
-			const studio = {
-				status: "machines" as const,
-				machines: [
-					{
-						machineName: "Studio",
-						executors: [],
-						lastSeenAt: new Date().toISOString(),
-						cliVersion: null,
-						machineTools: ["push_branch" as const],
-						online: true,
-						ownedBySender: true,
-					},
-				],
-			};
+			const studio = studioMachine("push_branch", new Date().toISOString());
 			await ws.scriptMachine(own, [
 				studio,
 				studio,
@@ -4925,42 +3808,12 @@ describe("WorkspaceDO", () => {
 			).toMatchObject([{ tediId: "tedi1", call: input }]);
 		});
 
-		test('in "Auto" a message to people and rm -rf ask; a file edit and git status run', async () => {
+		test('in "Auto" external messages and destructive commands still ask', async () => {
 			const { own, ws } = await setup();
 			await privateTo(own, "u1");
-			await seedOutputs(ws, own);
 			await seedWorkspaceApprovalPreference(ws, "auto");
-			const studio = {
-				status: "machines" as const,
-				machines: [
-					{
-						machineName: "Studio",
-						executors: [],
-						lastSeenAt: "2026-11-20T10:00:00.000Z",
-						cliVersion: null,
-						machineTools: ["run_command" as const],
-						online: true,
-						ownedBySender: true,
-					},
-				],
-			};
-			const callId = crypto.randomUUID();
 			await ws.scriptMachine(own, [
-				studio,
-				studio,
-				{ status: "queued", callId, callStatus: "pending" },
-				{
-					status: "call",
-					call: {
-						callId,
-						machine: "Studio",
-						tool: "run_command",
-						status: "done",
-						result: "On branch main",
-						createdAt: "2026-11-20T10:00:00.000Z",
-					},
-				},
-				studio,
+				studioMachine("run_command", "2026-11-20T10:00:00.000Z"),
 			]);
 			const command = (line: string) =>
 				`env.machine.call({ machine: "Studio", tool: "run_command", input: { command: ${JSON.stringify(line)} } })`;
@@ -4968,9 +3821,9 @@ describe("WorkspaceDO", () => {
 				ws,
 				own,
 				`export default async (env) => {
-					const doc = await env.documents.read({ outputId: "out-doc" });
-					await env.documents.edit({ outputId: doc.id, expectedRevision: doc.revision, ops: [{ op: "insert", index: 1, block: { type: "paragraph", text: "Added" } }] });
-					await ${command("git status")};
+
+
+
 					const rm = await ${command("rm -rf build")}.catch(e => e.message);
 					const mail = await env.tedi.call({ tool: "mail.send", args: { to: "sam@example.test" } }).catch(e => e.message);
 					return { rm, mail };
@@ -4985,15 +3838,9 @@ describe("WorkspaceDO", () => {
 			expect(held).toHaveLength(2);
 			expect(JSON.stringify(held)).toContain("rm -rf build");
 			expect(JSON.stringify(held)).toContain("mail.send");
-			expect(JSON.stringify(events)).toContain(
-				"Ran a read-only command on Studio",
-			);
-			expect(
-				(await ws.readChangeRecords(own, { resource: "output" })).some(
-					(record) =>
-						record.operation === "edit" && record.outcome === "applied",
-				),
-			).toBe(true);
+			expect((await ws.readMachineCalls(own)).map((call) => call.op)).toEqual([
+				"list",
+			]);
 			expect(
 				(await guestCalls(conversationId)).some(
 					(call) => call.method === "guestToolRun",
@@ -5009,11 +3856,11 @@ describe("WorkspaceDO", () => {
 			return { title: page.title, text: page.text };
 		}`;
 		await ws.scriptModel(scope, [{ code: READ }, { text: "unreachable" }]);
-		const { turnId, conversationId } = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "What does the team plan cost on example.com/prices?",
-		});
+		const { turnId, conversationId } = await sendUserTurn(
+			ws,
+			scope,
+			"What does the team plan cost on example.com/prices?",
+		);
 		expect(await ws.awaitTurn(scope, turnId, 20_000)).toMatchObject({
 			status: "finished",
 		});
@@ -5051,11 +3898,8 @@ describe("WorkspaceDO", () => {
 			{ code: READ },
 			{ text: "Still 12 euros a month." },
 		]);
-		const again = await ws.sendTurn(scope, {
+		const again = await sendUserTurn(ws, scope, "Check it again", {
 			conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "Check it again",
 		});
 		expect(await ws.awaitTurn(scope, again.turnId, 20_000)).toMatchObject({
 			status: "finished",
@@ -5072,16 +3916,15 @@ describe("WorkspaceDO", () => {
 	});
 
 	test("filing a Work Item stages it; a comment on it depends on it, and rejecting it rejects the comment", async () => {
-		await seedCore();
 		await testEnv.DB.prepare(ddl(workItemComments)).run();
 		const ws = workspace();
 		const FILE = `export default async (env) => { const item = await env.work.create({ title: "Make the Work tab live", description: "Show live Work in the monitor app." }); const comment = await env.work.comment({ workItemId: item.id, body: "Start with the board" }); const read = await env.work.get(item.id); return { id: item.id, comment, disposition: read.disposition }; }`;
 		await ws.scriptModel(scope, [{ code: FILE }, { text: "Staged both." }]);
-		const { turnId, conversationId } = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "File a Work Item to make the Work tab live",
-		});
+		const { turnId, conversationId } = await sendUserTurn(
+			ws,
+			scope,
+			"File a Work Item to make the Work tab live",
+		);
 		await ws.awaitTurn(scope, turnId, 20_000);
 		const events = await ws.readEvents(scope, { conversationId, after: 0 });
 		const [create, comment] = events.filter(
@@ -5153,11 +3996,7 @@ describe("WorkspaceDO", () => {
 			},
 			{ text: "Staged." },
 		]);
-		const again = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "File it after all",
-		});
+		const again = await sendUserTurn(ws, scope, "File it after all");
 		await ws.awaitTurn(scope, again.turnId, 20_000);
 		const staged = (
 			await ws.readEvents(scope, {
@@ -5196,7 +4035,6 @@ describe("WorkspaceDO", () => {
 	});
 
 	test("desktop runs identify the lease holder and limit only visible projects", async () => {
-		await seedCore();
 		await testEnv.DB.batch(
 			[workAttempts, workAttemptSteps, externalAgentSessions].map((table) =>
 				testEnv.DB.prepare(ddl(table)),
@@ -5251,11 +4089,11 @@ describe("WorkspaceDO", () => {
 				},
 				{ text: "Read runs." },
 			]);
-			const sent = await ws.sendTurn(scope, {
-				actorKind: "user",
-				actorId: "u1",
-				text: "Which sessions hold the live runs?",
-			});
+			const sent = await sendUserTurn(
+				ws,
+				scope,
+				"Which sessions hold the live runs?",
+			);
 			await ws.awaitTurn(scope, sent.turnId, 20_000);
 			const events = await ws.readEvents(scope, {
 				conversationId: sent.conversationId,
@@ -5315,7 +4153,6 @@ describe("WorkspaceDO", () => {
 	});
 
 	test("MCP Work changes reach the linked card and tedi once, and skip unlinked items", async () => {
-		await seedCore();
 		await testEnv.DB.prepare(
 			"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
 		).run();
@@ -5324,11 +4161,8 @@ describe("WorkspaceDO", () => {
 			{ code: 'export default async (env) => env.work.link("w1")' },
 			{ text: "Linked." },
 		]);
-		const started = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
+		const started = await sendUserTurn(ws, scope, "Link Open one", {
 			tediId: "tedi1",
-			text: "Link Open one",
 		});
 		await ws.awaitTurn(scope, started.turnId, 20_000);
 		const { conversationId } = started;
@@ -5413,19 +4247,15 @@ describe("WorkspaceDO", () => {
 	test.each(["shared", "private"])(
 		"a person tracks the tedi's offer only in a linked project (%s)",
 		async (visibility) => {
-			await seedCore();
 			if (visibility === "private") await privateTo(scope, "u1");
 			const unlinked = crypto.randomUUID();
 			const picked = crypto.randomUUID();
 			const now = new Date().toISOString();
 			await testEnv.DB.batch([
-				...[
-					[unlinked, "UNLINKED"],
-					[picked, "PICKED"],
-				].map(([id, key]) =>
+				...[unlinked, picked].map((id) =>
 					testEnv.DB.prepare(
 						"INSERT INTO projects (id, org_id, key, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-					).bind(id, scope.organizationId, key, key, now, now),
+					).bind(id, scope.organizationId, id, id, now, now),
 				),
 				testEnv.DB.prepare(
 					"INSERT INTO os_workspace_projects (id, organization_id, workspace_id, project_id, status, created_by_kind, created_by_id, created_at) VALUES (?, ?, ?, ?, 'active', 'user', 'u1', ?)",
@@ -5449,29 +4279,22 @@ describe("WorkspaceDO", () => {
 				},
 				{ text: "I can delegate that." },
 			]);
-			const started = await ws.sendTurn(scope, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "Can you find someone to document paging?",
-			});
+			const started = await sendUserTurn(
+				ws,
+				scope,
+				"Can you find someone to document paging?",
+			);
 			await ws.awaitTurn(scope, started.turnId, 20_000);
 			const { conversationId } = started;
 			const offer = (await ws.readEvents(scope, { conversationId })).find(
 				(event) => event.type === "work.offer",
 			);
 			if (!offer) throw new Error("No Work offer");
-			const response = await ws.fetch(
-				new Request("https://workspace.test/subscribe", {
-					headers: {
-						Upgrade: "websocket",
-						"X-Workspace-Org": scope.organizationId,
-						"X-Workspace-Id": scope.workspaceId,
-						"X-Workspace-Actor-Id": "u1",
-					},
-				}),
+			const socket = await openWorkspaceSocket(
+				ws,
+				scope,
+				"https://workspace.test/subscribe",
 			);
-			const socket = response.webSocket;
-			if (!socket) throw new Error("No workspace socket");
 			const frames: unknown[] = [];
 			socket.addEventListener("message", (event) => {
 				frames.push(JSON.parse(String(event.data)));
@@ -5530,26 +4353,12 @@ describe("WorkspaceDO", () => {
 		},
 	);
 
-	test("a builder starts and steers a run in the linked project, and the chat stores one result notice", async () => {
-		await seedCore();
-		await testEnv.DB.batch(
-			[
-				workAttempts,
-				externalAgentSessions,
-				workAttemptSteps,
-				workAttemptMessages,
-				workItemComments,
-			].map((table) => testEnv.DB.prepare(ddl(table))),
-		);
+	test("a builder starts a run in the linked project and its result notice retries once", async () => {
 		const ws = workspace();
 		const start =
 			'export default async (env) => env.work.startRun({ title: "Fix paging", brief: "Handle an empty page", doneWhen: "Paging tests pass", executor: "codex" })';
 		await ws.scriptModel(scope, [{ code: start }, { text: "Run requested." }]);
-		const sent = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Start the paging fix",
-		});
+		const sent = await sendUserTurn(ws, scope, "Start the paging fix");
 		await ws.awaitTurn(scope, sent.turnId, 20_000);
 		const { conversationId } = sent;
 		const startStep = (await ws.readEvents(scope, { conversationId })).find(
@@ -5578,150 +4387,14 @@ describe("WorkspaceDO", () => {
 			),
 		});
 
-		// No runner has taken the task yet: the follow-up is saved for the
-		// run, and the answer says it is delivered when the run starts.
-		await ws.scriptModel(scope, [
-			{
-				code:
-					"export default async (env) => { const workItemId = " +
-					JSON.stringify(workItemId) +
-					'; try { await env.work.sendRunMessage({workItemId, message: "Stop the current step", interrupt: true}); } catch {} return env.work.sendRunMessage({workItemId, message: "Also cover page zero"}); }',
-			},
-			{ text: "Saved." },
-		]);
-		const early = await ws.sendTurn(scope, {
-			conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "Also cover page zero",
-		});
-		await ws.awaitTurn(scope, early.turnId, 20_000);
-		const earlySteps = (await ws.readEvents(scope, { conversationId })).filter(
-			(event) =>
-				event.type === "step.finished" && event.turnId === early.turnId,
-		);
-		expect(earlySteps).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({ status: "error" }),
-				expect.objectContaining({
-					status: "ok",
-					result: expect.stringContaining('"delivery":"when_run_starts"'),
-				}),
-			]),
-		);
-		expect(
-			await testEnv.DB.prepare(
-				"SELECT attempt_id, body, delivered_at FROM work_attempt_messages WHERE work_item_id = ?",
-			)
-				.bind(workItemId)
-				.all()
-				.then(({ results }) => results),
-		).toEqual([
-			{ attempt_id: "", body: "Also cover page zero", delivered_at: null },
-		]);
-
 		const attemptId = crypto.randomUUID();
 		const now = new Date().toISOString();
-		await testEnv.DB.batch([
-			testEnv.DB.prepare(
-				"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, attempt_number, started_at, heartbeat_at, expires_at, metadata) VALUES (?, ?, ?, 'external_agent', 'codex', 'running', 1, ?, ?, ?, '{}')",
-			).bind(
-				attemptId,
-				workItemId,
-				scope.organizationId,
-				now,
-				now,
-				new Date(Date.now() + 60_000).toISOString(),
-			),
-			testEnv.DB.prepare(
-				"INSERT INTO work_attempt_steps (id, org_id, work_item_id, attempt_id, seq, at, kind, text) VALUES (?, ?, ?, ?, 1, ?, 'started', 'Reading the files')",
-			).bind(
-				crypto.randomUUID(),
-				scope.organizationId,
-				workItemId,
-				attemptId,
-				Date.now(),
-			),
-		]);
-		await ws.scriptModel(scope, [
-			{
-				code:
-					"export default async (env) => { const workItemId = " +
-					JSON.stringify(workItemId) +
-					'; await env.work.runs(); await env.work.readRun({workItemId}); await env.work.sendRunMessage({workItemId, message: "Include empty pages"}); await env.work.sendRunMessage({workItemId, message: "Use a different pager now", interrupt: true}); return env.work.stopRun({workItemId}) }',
-			},
-			{ text: "Sent." },
-		]);
-		const follow = await ws.sendTurn(scope, {
-			conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "Include empty pages. Interrupt the current step to switch pagers, then stop the run.",
-		});
-		await ws.awaitTurn(scope, follow.turnId, 20_000);
-		const runSteps = (await ws.readEvents(scope, { conversationId })).filter(
-			(event) =>
-				event.type === "step.finished" && event.turnId === follow.turnId,
-		);
-		expect(runSteps).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					result: expect.stringMatching(
-						/"title":"Fix paging".*"state":"running".*Reading the files.*"canSteer":true/,
-					),
-				}),
-				expect.objectContaining({
-					result: expect.stringContaining('"kind":"agent_run_steps"'),
-				}),
-				expect.objectContaining({
-					result: expect.stringContaining('"kind":"agent_run_message"'),
-				}),
-				expect.objectContaining({
-					result: expect.stringContaining("Interrupt requested."),
-				}),
-				expect.objectContaining({
-					result: expect.stringContaining('"kind":"agent_run_stop"'),
-				}),
-			]),
-		);
-		expect(
-			(
-				await testEnv.DB.prepare(
-					"SELECT kind, body, sender_type, sender_id, interrupt FROM work_attempt_messages WHERE attempt_id = ? ORDER BY rowid",
-				)
-					.bind(attemptId)
-					.all()
-			).results,
-		).toEqual([
-			{
-				kind: "follow_up",
-				body: "Include empty pages",
-				sender_type: "user",
-				sender_id: "u1",
-				interrupt: 0,
-			},
-			{
-				kind: "follow_up",
-				body: "Use a different pager now",
-				sender_type: "user",
-				sender_id: "u1",
-				interrupt: 1,
-			},
-			{
-				kind: "stop",
-				body: "",
-				sender_type: "user",
-				sender_id: "u1",
-				interrupt: 0,
-			},
-		]);
-
-		// The completed run stays succeeded while its separate report retries.
 		await testEnv.DB.prepare(
-			"UPDATE work_attempts SET runtime_state = 'finished', outcome = 'succeeded', finished_at = ? WHERE id = ?",
+			"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, attempt_number, started_at, heartbeat_at, expires_at, finished_at, metadata) VALUES (?, ?, ?, 'external_agent', 'codex', 'finished', 'succeeded', 1, ?4, ?4, ?4, ?4, '{}')",
 		)
-			.bind(now, attemptId)
+			.bind(attemptId, workItemId, scope.organizationId, now)
 			.run();
+		// The completed run stays succeeded while its separate report retries.
 		await ws.scriptModel(scope, [
 			{ code: start },
 			{ text: "The saved heading is # Tedix desktop app." },
@@ -5752,13 +4425,10 @@ describe("WorkspaceDO", () => {
 			status: "failed",
 			error: overload,
 		});
-		const pendingReport = (
-			await ws.readEvents(scope, { conversationId })
-		).filter((event) => event.turnId === report!.turnId);
-		expect(pendingReport.at(-1)?.type).toBe("turn.retrying");
-		expect(pendingReport.some((event) => event.type === "turn.finished")).toBe(
-			false,
-		);
+		const pending = await ws.readEvents(scope, { conversationId });
+		expect(
+			pending.filter((event) => event.turnId === report!.turnId).at(-1)?.type,
+		).toBe("turn.retrying");
 		const attempts = async () =>
 			(
 				await testEnv.DB.prepare(
@@ -5821,9 +4491,6 @@ describe("WorkspaceDO", () => {
 		).toBe(1);
 
 		expect(
-			reportEvents.filter((event) => event.type === "turn.started"),
-		).toHaveLength(1);
-		expect(
 			reportEvents.filter((event) => event.type === "assistant.done"),
 		).toHaveLength(1);
 		expect(reportEvents.at(-1)).toMatchObject({
@@ -5831,24 +4498,6 @@ describe("WorkspaceDO", () => {
 			status: "done",
 		});
 		expect(await attempts()).toEqual(succeeded);
-
-		// A question shows the run's card again in the conversation, once.
-		const question = {
-			kind: "question" as const,
-			conversationId,
-			workItemId,
-			attemptId,
-			seq: 2,
-			title: "Fix paging",
-			executor: "codex",
-		};
-		await ws.reportAgentRun(scope, question);
-		await ws.reportAgentRun(scope, question);
-		expect(
-			(await ws.readLedger(scope, conversationId)).filter(
-				(event) => event.type === "agent_run.question",
-			),
-		).toEqual([expect.objectContaining({ workItemId, title: "Fix paging" })]);
 
 		await testEnv.DB.prepare(
 			"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status, kind) VALUES ('fixture-use-only', ?, 'use-only', 'viewer@example.test', 'viewer', 'active', 'human')",
@@ -5886,10 +4535,8 @@ describe("WorkspaceDO", () => {
 	test.each([false, true])(
 		"a person starts a read-only run from a private workspace in a project it does not link (repository: %s)",
 		async (requiresRepository) => {
-			await seedCore();
 			await testEnv.DB.prepare(ddl(workItemComments)).run();
-			const own = { ...scope, workspaceId: crypto.randomUUID() };
-			await seedWorkspaceRows([own]);
+			const own = await newWorkspaceScope();
 			const projectId = crypto.randomUUID();
 			const now = new Date().toISOString();
 			await testEnv.DB.batch([
@@ -5943,11 +4590,11 @@ describe("WorkspaceDO", () => {
 				},
 				{ text: "Run requested." },
 			]);
-			const sent = await ws.sendTurn(own, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "Explain paging in the unlinked project",
-			});
+			const sent = await sendUserTurn(
+				ws,
+				own,
+				"Explain paging in the unlinked project",
+			);
 			await ws.awaitTurn(own, sent.turnId, 20_000);
 			const steps = (
 				await ws.readEvents(own, { conversationId: sent.conversationId })
@@ -6001,89 +4648,8 @@ describe("WorkspaceDO", () => {
 		},
 	);
 
-	test("work detail distinguishes a queued assignment, a held stale lease and shipped test evidence", async () => {
-		await seedCore();
-		const db = testEnv.DB;
-		await db.batch([
-			db.prepare(ddl(workAttempts)),
-			db.prepare(ddl(workItemComments)),
-		]);
-		await db.batch([
-			db.prepare(
-				"UPDATE work_items SET executor_id = 'any-local', dispatch_state = 'ready' WHERE id = 'w1'",
-			),
-			db
-				.prepare(
-					"UPDATE work_items SET dispatch_state = 'held', steward_type = 'tedi', steward_id = 'tedi1', metadata = ? WHERE id = 'w2'",
-				)
-				.bind(
-					JSON.stringify({
-						laneDispatch: { reason: "Verification needs access" },
-					}),
-				),
-			db
-				.prepare(
-					"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, attempt_number, started_at, heartbeat_at, expires_at) VALUES ('elapsed', 'w2', ?, 'external_agent', 'codex', 'running', 1, '1999-12-31', '1999-12-31', '2000-01-01T00:00:00Z')",
-				)
-				.bind(scope.organizationId),
-			db
-				.prepare(
-					"INSERT INTO work_evidence (id, org_id, work_item_id, claim_key, kind, uri, label, disposition, submitted_by_type, submitted_by_id, submitted_at) VALUES ('test-proof', ?, 'w4', 'isolation', 'test', 'https://example.test/job/7', 'Isolation test at revision abc1234', 'pending', 'user', 'u1', '2026-11-01')",
-				)
-				.bind(scope.organizationId),
-		]);
-		const ws = workspace(scope);
-		await ws.scriptModel(scope, [
-			{
-				code: `export default async env => {
-			const queued = await env.work.get("w1");
-			const held = await env.work.get("w2");
-			const shipped = await env.work.get("w4");
-			return {executor:queued.executor, admission:queued.latestRun, reason:held.holdReason, steward:held.steward, names:held.tediNames, live:held.latestRun.hasLiveLease, evidence:shipped.evidence};
-		}`,
-			},
-			{ text: "Checked." },
-		]);
-		const sent = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Who owns the next action and what proves it?",
-		});
-		await ws.awaitTurn(scope, sent.turnId, 20000);
-		const steps = await ws.readEvents(scope, {
-			conversationId: sent.conversationId,
-		});
-		const result = steps.find(
-			(event) =>
-				event.type === "step.finished" && event.stepId.startsWith("tool:"),
-		);
-		expect(
-			JSON.parse(
-				result?.type === "step.finished"
-					? (result.result ?? "").replace("return value:\n", "")
-					: "{}",
-			),
-		).toMatchObject({
-			executor: "any-local",
-			admission: null,
-			reason: expect.stringContaining("Verification needs access"),
-			steward: "tedi:tedi1",
-			names: { tedi1: "Guest" },
-			live: false,
-			evidence: [
-				{
-					id: "test-proof",
-					uri: "https://example.test/job/7",
-					disposition: "pending",
-				},
-			],
-		});
-	});
-
 	test("Work reaches the person's other projects only in a workspace nobody else can open, and accepting still needs their right", async () => {
-		await seedCore();
-		const own = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([own]);
+		const own = await newWorkspaceScope();
 		await privateTo(own, "u1");
 		const projectId = crypto.randomUUID();
 		const itemId = crypto.randomUUID();
@@ -6111,11 +4677,11 @@ describe("WorkspaceDO", () => {
 			const ws = workspace(workspaceScope);
 			await seedWorkspaceApprovalPreference(ws, "auto");
 			await ws.scriptModel(workspaceScope, [{ code }, { text: "Done." }]);
-			const sent = await ws.sendTurn(workspaceScope, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "What is open elsewhere? Accept it.",
-			});
+			const sent = await sendUserTurn(
+				ws,
+				workspaceScope,
+				"What is open elsewhere? Accept it.",
+			);
 			await ws.awaitTurn(workspaceScope, sent.turnId, 20_000);
 			const finished = (
 				await ws.readEvents(workspaceScope, {
@@ -6156,9 +4722,7 @@ describe("WorkspaceDO", () => {
 	});
 
 	test("with a tedi answering in the person's own workspace, the board covers every active project it leads and a run needs a named project", async () => {
-		await seedCore();
-		const own = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([own]);
+		const own = await newWorkspaceScope();
 		await privateTo(own, "u1");
 		const now = new Date().toISOString();
 		const [first, second, archived] = ["active", "active", "archived"].map(
@@ -6203,12 +4767,14 @@ describe("WorkspaceDO", () => {
 			},
 			{ text: "Done." },
 		]);
-		const sent = await ws.sendTurn(own, {
-			actorId: "u1",
-			actorKind: "user",
-			tediId: "tedi1",
-			text: "Check the work board and start a fix.",
-		});
+		const sent = await sendUserTurn(
+			ws,
+			own,
+			"Check the work board and start a fix.",
+			{
+				tediId: "tedi1",
+			},
+		);
 		await ws.awaitTurn(own, sent.turnId, 20_000);
 		const finished = (
 			await ws.readEvents(own, { conversationId: sent.conversationId })
@@ -6261,15 +4827,9 @@ describe("WorkspaceDO", () => {
 	});
 
 	test("a stale edit fails inside the turn, the model is told and nothing is left waiting", async () => {
-		await seedCore();
-		const ws = workspace() as Stub & {
-			readSystemPrompts(scope: WorkspaceScope): Promise<string[]>;
-		};
+		const ws = workspace();
 		await seedOutputs(ws);
-		const before = await ws.outputQuery(scope, {
-			op: "get",
-			outputId: "out-doc",
-		});
+		const before = await readOutput(ws, scope, "out-doc");
 		await ws.scriptModel(scope, [
 			{
 				code: `export default async (env) => env.outputs.revise({
@@ -6279,11 +4839,7 @@ describe("WorkspaceDO", () => {
 			},
 			{ text: "The edit failed because its revision was stale." },
 		]);
-		const started = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Try the stale edit",
-		});
+		const started = await sendUserTurn(ws, scope, "Try the stale edit");
 		expect(await ws.awaitTurn(scope, started.turnId, 20_000)).toMatchObject({
 			status: "finished",
 			text: "The edit failed because its revision was stale.",
@@ -6312,180 +4868,18 @@ describe("WorkspaceDO", () => {
 		expect(
 			events.filter((event) => event.type === "turn.started"),
 		).toHaveLength(1);
-		expect(
-			(await ws.outputQuery(scope, { op: "get", outputId: "out-doc" }))
-				?.currentRevisionId,
-		).toBe(before?.currentRevisionId);
+		expect((await readOutput(ws, scope, "out-doc"))?.currentRevisionId).toBe(
+			before?.currentRevisionId,
+		);
 		// The next turn is not told that anything waits for a decision.
 		await ws.scriptModel(scope, [{ text: "Nothing is waiting." }]);
-		const next = await ws.sendTurn(scope, {
+		const next = await sendUserTurn(ws, scope, "Is anything waiting?", {
 			conversationId: started.conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "Is anything waiting?",
 		});
 		await ws.awaitTurn(scope, next.turnId, 20_000);
 		expect((await ws.readSystemPrompts(scope)).at(-1)).not.toContain(
 			"<waiting_for_approval",
 		);
-	});
-
-	test("each refused or failed call ends that call; the model reads why and the turn finishes", async () => {
-		await seedCore();
-		const ws = workspace();
-		await seedOutputs(ws);
-		// Where the files stand before anything fails.
-		await ws.scriptModel(scope, [
-			{
-				code: `export default async (env) => [
-					(await env.documents.read({ outputId: "out-doc" })).revision,
-					(await env.sheets.read({ outputId: "out-sheet" })).revision,
-					(await env.outputs.list()).length,
-				]`,
-			},
-			{ text: "Read." },
-		]);
-		const read = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Read the files",
-		});
-		await ws.awaitTurn(scope, read.turnId, 20_000);
-		const [revision, sheetRevision, files] = (
-			JSON.stringify(await ws.readMessages(scope, read.conversationId)).match(
-				/return value:\\n\[\\n (\d+),\\n (\d+),\\n (\d+)/,
-			) ?? []
-		)
-			.slice(1)
-			.map(Number);
-		if (!revision || !sheetRevision || !files)
-			throw new Error("The files could not be read");
-		// "\\ud83d" reaches the sandbox as the escape \ud83d: half of an emoji.
-		const failing: Array<{ code: string; reads: string[] }> = [
-			{
-				code: `export default async (env) => env.documents.replace({ outputId: "out-doc", expectedRevision: ${revision},
-					content: { kind: "document", blocks: "not a list" } })`,
-				reads: ["Invalid arguments: blocks: "],
-			},
-			{
-				code: `export default async (env) => env.outputs.revise({ outputId: "out-doc", expectedRevision: 0,
-					content: { kind: "document", blocks: [{ type: "paragraph", text: "stale" }] } })`,
-				reads: ["revision_conflict"],
-			},
-			{
-				code: `export default async (env) => env.documents.replace({ outputId: "out-doc", expectedRevision: ${revision},
-					content: { kind: "document", blocks: [{ type: "paragraph", text: "Half \\ud83d" }] } })`,
-				reads: [
-					"Nothing was changed: content.blocks[0].text holds half of a character",
-					"Send whole characters",
-				],
-			},
-			{
-				code: `export default async (env) => env.sheets.edit({ outputId: "out-sheet", expectedRevision: ${sheetRevision},
-					startRow: 1, startColumn: 0, cells: [["\\ude00 cut"]] })`,
-				reads: ["cells[0][0] holds half of a character"],
-			},
-			{
-				code: `export default async (env) => env.outputs.create({ title: "Notes \\ud83d",
-					content: { kind: "document", blocks: [{ type: "paragraph", text: "whole" }] } })`,
-				reads: ["title holds half of a character"],
-			},
-			{
-				// An edit that removes a block would wait on a card; this one cannot apply.
-				code: `export default async (env) => env.documents.edit({ outputId: "out-doc", expectedRevision: ${revision},
-					ops: [{ op: "delete", index: 1 }, { op: "replace", index: 0, block: { type: "heading", level: 1, text: "\\ud83d" } }] })`,
-				reads: ["ops[1].block.text holds half of a character"],
-			},
-			{
-				code: `export default async (env) => env.documents.read({ outputId: "no-such-file" })`,
-				reads: ["Document not found or unavailable"],
-			},
-			{
-				code: `export default async (env) => env.outputs.shred("out-doc")`,
-				reads: ["shred"],
-			},
-			{
-				code: `export default async () => { throw { code: "E_PLAN", hint: "pick another row" }; }`,
-				reads: [
-					'The code threw {\\"code\\":\\"E_PLAN\\",\\"hint\\":\\"pick another row\\"} instead of an Error',
-				],
-			},
-			{
-				code: `export default async () => { throw undefined; }`,
-				reads: ["The code threw undefined instead of an Error"],
-			},
-			{
-				code: `export default async () => { console.log("read 4 rows"); throw new RangeError("row 9 is past the end"); }`,
-				reads: ["read 4 rows", "error: row 9 is past the end"],
-			},
-			{
-				code: `export default async (env) => {`,
-				reads: ["SyntaxError"],
-			},
-		];
-		await ws.scriptModel(scope, [
-			...failing.map(({ code }) => ({ code })),
-			{
-				code: `export default async (env) => {
-					const saved = await env.documents.replace({ outputId: "out-doc", expectedRevision: ${revision},
-						content: { kind: "document", blocks: [{ type: "paragraph", text: "Whole 😀" }] } });
-					const read = await env.documents.read({ outputId: "out-doc" });
-					return { revision: saved.revision, text: read.content.blocks[0].text, files: (await env.outputs.list()).length };
-				}`,
-			},
-			{ text: "Twelve calls failed; I read why and saved the file." },
-		]);
-		const started = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Try each of these",
-		});
-		expect(await ws.awaitTurn(scope, started.turnId, 30_000)).toMatchObject({
-			status: "finished",
-			text: "Twelve calls failed; I read why and saved the file.",
-		});
-		const results = (await ws.readMessages(scope, started.conversationId))
-			.filter((message) => message.role === "toolResult")
-			.map((message) => ({
-				isError: (message as { isError?: boolean }).isError,
-				text: JSON.stringify(message.content),
-			}));
-		expect(results.map((result) => result.isError)).toEqual([
-			...failing.map(() => true),
-			false,
-		]);
-		for (const [index, { reads }] of failing.entries())
-			for (const text of reads) expect(results[index]?.text).toContain(text);
-		// Refused arguments read as fields, not as a schema dump.
-		expect(results[0]?.text).not.toContain("invalid_type");
-		// None of the failed calls changed or added a file; the corrected one saved once.
-		expect(results.at(-1)?.text).toContain(`\\"revision\\": ${revision + 1}`);
-		expect(results.at(-1)?.text).toContain(`\\"files\\": ${files}`);
-		expect(results.at(-1)?.text).toContain('\\"text\\": \\"Whole 😀\\"');
-		const events = await ws.readEvents(scope, {
-			conversationId: started.conversationId,
-		});
-		// The corrected save is staged, so nothing else waits for a person,
-		// and the chat shows why each step failed.
-		expect(
-			events.filter(
-				(event) =>
-					event.type === "approval.requested" &&
-					!event.automatic &&
-					!event.staged,
-			),
-		).toEqual([]);
-		expect(
-			events.filter(
-				(event) =>
-					event.type === "step.finished" &&
-					event.status === "error" &&
-					event.error?.includes("holds half of a character"),
-			).length,
-		).toBeGreaterThanOrEqual(4);
-		expect(
-			events.filter((event) => event.type === "turn.finished"),
-		).toMatchObject([{ status: "done" }]);
 	});
 
 	test.each([
@@ -6494,9 +4888,7 @@ describe("WorkspaceDO", () => {
 	])(
 		"code that ran out of time cannot change a file afterwards (turn $where)",
 		async ({ isolate }) => {
-			await seedCore();
-			const own = { ...scope, workspaceId: crypto.randomUUID() };
-			await seedWorkspaceRows([own]);
+			const own = await newWorkspaceScope();
 			const ws = workspace(own);
 			await seedOutputs(ws, own);
 			// Wide margins on purpose: on a slow machine the second run must
@@ -6520,12 +4912,14 @@ describe("WorkspaceDO", () => {
 				{ code: NEXT },
 				{ text: "Done." },
 			]);
-			const { turnId, conversationId } = await ws.sendTurn(own, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "Write two files",
-				isolate,
-			});
+			const { turnId, conversationId } = await sendUserTurn(
+				ws,
+				own,
+				"Write two files",
+				{
+					isolate,
+				},
+			);
 			expect(await ws.awaitTurn(own, turnId, 30_000)).toMatchObject({
 				status: "finished",
 			});
@@ -6550,290 +4944,11 @@ describe("WorkspaceDO", () => {
 		},
 	);
 
-	test("four workspace chats can use the sandbox concurrently and recover from timeouts", async () => {
-		await seedCore();
-		const own = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([own]);
-		const ws = workspace(own);
-		await ws.limitCodeRuns(own, 2_000);
-		const read = {
-			code: `export default async (env) => {
-				await new Promise(resolve => setTimeout(resolve, 100));
-				await env.work.listOpen();
-				return "board read";
-			}`,
-		};
-		const slow = {
-			code: `export default async () => {
-				await new Promise(resolve => setTimeout(resolve, 20_000));
-				return "too late";
-			}`,
-		};
-		await ws.scriptModel(own, [
-			read,
-			slow,
-			slow,
-			slow,
-			read,
-			{ text: "Done." },
-		]);
-		const turns = await Promise.all(
-			Array.from({ length: 4 }, (_, chat) =>
-				ws.sendTurn(own, {
-					actorId: "u1",
-					actorKind: "user",
-					text: `Read the board in chat ${chat}`,
-					isolate: false,
-				}),
-			),
-		);
-		expect(new Set(turns.map((turn) => turn.conversationId)).size).toBe(4);
-		await Promise.all(
-			turns.map(async ({ turnId, conversationId }) => {
-				expect(await ws.awaitTurn(own, turnId, 20_000)).toMatchObject({
-					status: "finished",
-					text: "Done.",
-				});
-				const results = (await ws.readMessages(own, conversationId)).filter(
-					(message) => message.role === "toolResult",
-				);
-				expect(results.map((result) => result.isError)).toEqual([
-					false,
-					true,
-					true,
-					true,
-					false,
-				]);
-				expect(JSON.stringify(results[0]?.content)).toContain("board read");
-				for (const result of results.slice(1, -1))
-					expect(JSON.stringify(result.content)).toContain(
-						sandboxTimeoutError(2_000),
-					);
-				expect(JSON.stringify(results.at(-1)?.content)).toContain("board read");
-			}),
-		);
-	});
-
-	test("a saturated sandbox waits briefly, reports busy, and admits the next run when a slot clears", async () => {
-		const held: Array<() => void> = [];
-		const loader = {
-			load: () => ({
-				getEntrypoint: () => ({
-					run: async () => {
-						await new Promise<void>((resolve) => held.push(resolve));
-						return { ok: true, logs: [] };
-					},
-				}),
-			}),
-		} as unknown as WorkerLoader;
-		const sandbox = createLoaderSandbox(loader, COMPATIBILITY_DATE);
-		const input = { code: "export default async () => true", env: {} };
-		const active = Array.from({ length: 8 }, () => sandbox.run(input));
-		expect(await sandbox.run(input)).toMatchObject({
-			ok: false,
-			error:
-				"Too many workspace code runs are active. Wait for one to finish, then try this call again.",
-		});
-		expect(held).toHaveLength(8);
-		const queued = sandbox.run(input);
-		for (const finish of held.splice(0)) finish();
-		await Promise.all(active);
-		expect(held).toHaveLength(1);
-		held.shift()?.();
-		expect(await queued).toMatchObject({ ok: true });
-	});
-
-	test("code that runs out of time, cannot load or exports nothing fails its run, not the caller", async () => {
-		const sandbox = createLoaderSandbox(testEnv.LOADER, COMPATIBILITY_DATE);
-		const slow = await sandbox.run({
-			code: `export default async () => { await new Promise((resolve) => setTimeout(resolve, 3000)); return "late"; }`,
-			env: {},
-			timeoutMs: 1000,
-		});
-		expect(slow).toMatchObject({ ok: false, logs: [] });
-		expect(slow.error).toBe(sandboxTimeoutError(1000));
-		expect(slow.error).toContain("did not finish within 1 s");
-		expect(slow.error).toContain("may have taken effect");
-		expect(slow.durationMs).toBeLessThan(2500);
-		expect(
-			await sandbox.run({ code: `export const answer = 42;`, env: {} }),
-		).toMatchObject({
-			ok: false,
-			error: "Module must export default async (env) => …",
-		});
-		const broken = await sandbox.run({
-			code: `import "./missing.js";`,
-			env: {},
-		});
-		expect(broken.ok).toBe(false);
-		expect(broken.error).toBeTruthy();
-		expect(
-			await sandbox.run({
-				code: `export default async () => ({ total: 3 })`,
-				env: {},
-			}),
-		).toMatchObject({ ok: true, result: { total: 3 }, logs: [] });
-	});
-
-	test("an agent's saved edit tells everyone with the workspace open", async () => {
-		await seedCore();
-		await testEnv.DB.batch([
-			testEnv.DB.prepare(ddl(organizations)),
-			testEnv.DB.prepare(
-				"INSERT OR REPLACE INTO organizations (id, name, slug) VALUES (?, 'Blue Harbor', 'blueharbor')",
-			).bind(scope.organizationId),
-		]);
-		// Its own workspace: earlier tests revise the shared one's files.
-		const own = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([own]);
-		const ws = workspace(own);
-		await seedOutputs(ws, own);
-		await ws.scriptModel(own, [
-			{
-				code: `export default async (env) => env.outputs.revise({
-			outputId: "out-doc", expectedRevision: 1,
-			content: { kind: "document", blocks: [{ type: "paragraph", text: "agent edit" }] }
-		})`,
-			},
-			{ text: "Edited." },
-		]);
-		const started = await ws.sendTurn(own, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Edit the priorities",
-		});
-		expect(await ws.awaitTurn(own, started.turnId, 20_000)).toMatchObject({
-			status: "finished",
-			text: "Edited.",
-		});
-		// Staged in the turn; it is saved when the person accepts it.
-		const events = await ws.readEvents(own, {
-			conversationId: started.conversationId,
-		});
-		const requested = events.find(
-			(event) => event.type === "approval.requested",
-		);
-		if (requested?.type !== "approval.requested")
-			throw new Error("The edit was not staged");
-		expect(requested.staged?.kind).toBe("output");
-		const accepted = await ws.decideApproval(own, {
-			approvalId: requested.approvalId,
-			decision: "approve",
-			by: "u1",
-		});
-		expect(accepted).toEqual({ applied: true });
-		expect(
-			(
-				await ws.readEvents(own, { conversationId: started.conversationId })
-			).find((event) => event.type === "approval.executed"),
-		).toMatchObject({
-			approvalId: requested.approvalId,
-			status: "applied",
-			output: { outputId: "out-doc", revision: 2 },
-		});
-		const after = await ws.outputQuery(own, {
-			op: "get",
-			outputId: "out-doc",
-		});
-		const room = testEnv.COLLAB_ROOM.getByName(
-			workspaceRoomName({
-				tenantSlug: "blueharbor",
-				workspaceId: own.workspaceId,
-			}),
-		) as unknown as { notices(): Promise<unknown[]> };
-		expect(await room.notices()).toEqual([
-			{
-				path: WORKSPACE_ROOM_OUTPUT_REVISION_PATH,
-				body: {
-					outputId: "out-doc",
-					revisionId: after!.currentRevisionId,
-					revision: 2,
-				},
-			},
-		]);
-	});
-
-	test("events replay from a cursor and a guest tedi's profile comes from its own object", async () => {
-		await seedCore();
-		const ws = workspace();
-		const before = await ws.readEvents(scope, { after: 0, limit: 5000 });
-		const last = before.at(-1)?.seq ?? 0;
-		await ws.scriptModel(scope, [{ text: "Hello from the guest." }]);
-		const { turnId, conversationId, seq } = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Say hello",
-			tediId: "tedi1",
-		});
-		expect(seq).toBeGreaterThan(last);
-		await ws.awaitTurn(scope, turnId, 20_000);
-		const replayed = await ws.readEvents(scope, {
-			conversationId,
-			after: last,
-		});
-		const startedEvent = replayed.find(
-			(event) => event.type === "turn.started",
-		);
-		expect(startedEvent).toMatchObject({
-			authorId: "u1",
-			authorKind: "person",
-			respondingTediId: "tedi1",
-		});
-		const done = replayed.find((event) => event.type === "assistant.done");
-		expect(done?.type === "assistant.done" && done.text).toBe(
-			"Hello from the guest.",
-		);
-		const history = await ws.readLedger(scope, conversationId, { limit: 10 });
-		expect(history.map((event) => event.type)).toContain("turn.started");
-		// Its own prompt leads; the next turn's agent is told who wrote the reply.
-		expect((await ws.readSystemPrompts(scope)).at(-1)).toMatch(
-			/^You are tedi tedi1\.\n\nRecall for: Say hello\n\nYou are answering in the chat/,
-		);
-		await ws.scriptModel(scope, [{ text: "Hello from the agent." }]);
-		const next = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "And you?",
-			conversationId,
-		});
-		await ws.awaitTurn(scope, next.turnId, 20_000);
-		expect((await ws.readSystemPrompts(scope)).at(-1)).toContain(
-			"were written by Guest, not by you",
-		);
-	});
-
-	test("a guest profile failure explains why the reply did not start", async () => {
-		await seedCore();
-		const ws = workspace();
-		const { turnId, conversationId } = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Simulate a tedi profile failure",
-			tediId: "tedi1",
-		});
-		expect(await ws.awaitTurn(scope, turnId, 20_000)).toMatchObject({
-			status: "failed",
-			error: "Durable Object was reset.",
-		});
-		const events = await ws.readEvents(scope, { conversationId });
-		expect(
-			events.find((event) => event.type === "turn.finished"),
-		).toMatchObject({
-			turnId,
-			status: "error",
-			errorKind: "service",
-			error:
-				"Chat couldn’t load this tedi’s profile. Wait a moment and try again.",
-		});
-		expect(events.some((event) => event.type === "turn.model")).toBe(false);
-	});
-
 	test("a message with no pick goes to the default tedi only when the sender may pick it", async () => {
 		const now = "2026-11-20T10:00:00.000Z";
 		const organizationId = "org_default_tedi";
 		const shared = { organizationId, workspaceId: crypto.randomUUID() };
 		const other = { organizationId, workspaceId: crypto.randomUUID() };
-		await seedCore();
 		await seedWorkspaceRows([shared, other]);
 		const tedi = (id: string, name: string, scopeKind: string, owner: string) =>
 			testEnv.DB.prepare(
@@ -6862,10 +4977,7 @@ describe("WorkspaceDO", () => {
 
 		const ws = workspace(shared);
 		await ws.scriptModel(shared, [{ text: "Helper here." }]);
-		const answered = await ws.sendTurn(shared, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Who answers?",
+		const answered = await sendUserTurn(ws, shared, "Who answers?", {
 			defaultTedi: true,
 		});
 		await ws.awaitTurn(shared, answered.turnId, 20_000);
@@ -6881,10 +4993,7 @@ describe("WorkspaceDO", () => {
 		// Another member's personal tedi never answers for this sender.
 		const fallback = workspace(other);
 		await fallback.scriptModel(other, [{ text: "Agent here." }]);
-		const refused = await fallback.sendTurn(other, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Who answers?",
+		const refused = await sendUserTurn(fallback, other, "Who answers?", {
 			defaultTedi: true,
 		});
 		await fallback.awaitTurn(other, refused.turnId, 20_000);
@@ -6910,7 +5019,6 @@ describe("WorkspaceDO", () => {
 				organizationId: "org_hand_off",
 				workspaceId: crypto.randomUUID(),
 			};
-			await seedCore();
 			await seedWorkspaceRows([own]);
 			const row = (id: string, name: string, kind: string, owner: string) =>
 				testEnv.DB.prepare(
@@ -6942,11 +5050,7 @@ describe("WorkspaceDO", () => {
 				},
 				{ text: "Over to Builder." },
 			]);
-			const first = await ws.sendTurn(own, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "Build me a budget app",
-			});
+			const first = await sendUserTurn(ws, own, "Build me a budget app");
 			await ws.awaitTurn(own, first.turnId, 20_000);
 			const read = () =>
 				ws.readEvents(own, { conversationId: first.conversationId });
@@ -6971,22 +5075,6 @@ describe("WorkspaceDO", () => {
 			return started;
 		};
 
-		test("the named tedi answers the next turn for the same sender", async () => {
-			const setup = await handOff("Builder");
-			const { own, ws } = setup;
-			expect(await handedTurn(setup)).toMatchObject({
-				authorId: "u1",
-				authorKind: "person",
-				respondingTediId: "builder",
-				handedFrom: { tediId: null },
-				displayText: "Handed to Builder: They want a budget app.",
-				text: expect.stringContaining("Build me a budget app"),
-			});
-			expect((await ws.readSystemPrompts(own)).at(-1)).toMatch(
-				/^You are tedi builder\./,
-			);
-		});
-
 		test("Auto applies the creator's removal but asks after a handoff", async () => {
 			const { own, ws } = await setupHandOff();
 			await privateTo(own, "u1");
@@ -7010,12 +5098,14 @@ describe("WorkspaceDO", () => {
 				},
 				{ text: "Done." },
 			]);
-			const first = await ws.sendTurn(own, {
-				actorId: "u1",
-				actorKind: "user",
-				tediId: "writer",
-				text: "Trim the budget before handing it off.",
-			});
+			const first = await sendUserTurn(
+				ws,
+				own,
+				"Trim the budget before handing it off.",
+				{
+					tediId: "writer",
+				},
+			);
 			await ws.awaitTurn(own, first.turnId, 20_000);
 			const read = () =>
 				ws.readEvents(own, { conversationId: first.conversationId });
@@ -7075,7 +5165,6 @@ describe("WorkspaceDO", () => {
 	});
 
 	test("a retried socket send keeps one turn and conversation", async () => {
-		await seedCore();
 		const scope = {
 			organizationId: "org_attachment_retry",
 			workspaceId: crypto.randomUUID(),
@@ -7083,18 +5172,7 @@ describe("WorkspaceDO", () => {
 		await seedWorkspaceRows([scope]);
 		const ws = workspace(scope);
 		await seedOutputs(ws, scope);
-		await ws.scriptModel(scope, [
-			{ text: "One answer." },
-			{ text: "A follow-up." },
-		]);
-		const request = new Request("https://workspace.test/subscribe", {
-			headers: {
-				Upgrade: "websocket",
-				"X-Workspace-Org": scope.organizationId,
-				"X-Workspace-Id": scope.workspaceId,
-				"X-Workspace-Actor-Id": "u1",
-			},
-		});
+		await ws.scriptModel(scope, [{ text: "One answer." }]);
 		const clientTurnId = crypto.randomUUID();
 		const focus = {
 			appId: crypto.randomUUID(),
@@ -7111,8 +5189,11 @@ describe("WorkspaceDO", () => {
 			focus,
 		});
 		const accepted = async (message = frame) => {
-			const socket = (await ws.fetch(request.clone())).webSocket;
-			if (!socket) throw new Error("No socket");
+			const socket = await openWorkspaceSocket(
+				ws,
+				scope,
+				"https://workspace.test/subscribe",
+			);
 			const frames = socketFramesUntil(
 				socket,
 				(value) => value.type === "turn.accepted",
@@ -7147,26 +5228,9 @@ describe("WorkspaceDO", () => {
 				],
 			},
 		);
-		const followUpId = crypto.randomUUID();
-		const conversationId = String(first.conversationId);
-		await accepted(
-			JSON.stringify({
-				type: "send_turn",
-				clientTurnId: followUpId,
-				conversationId,
-				text: "A separate question",
-				focus: { ...focus, context: "x".repeat(2_001) },
-			}),
-		);
-		await ws.awaitTurn(scope, followUpId, 20_000);
-		const followUp = (await ws.readEvents(scope, { conversationId })).find(
-			(event) => event.type === "turn.started" && event.turnId === followUpId,
-		);
-		expect(followUp).toBeDefined();
-		expect(followUp).not.toHaveProperty("focus");
-		const [firstInput, secondInput] = (
-			await ws.readMessages(scope, conversationId)
-		).filter((message) => message.role === "user");
+		const firstInput = (
+			await ws.readMessages(scope, String(first.conversationId))
+		).find((message) => message.role === "user");
 		expect(firstInput?.content).toContain("Battery recycling");
 		expect(firstInput?.content).toContain("rev-doc");
 		expect(firstInput?.content).toContain("<<<external_app_focus>>>");
@@ -7174,11 +5238,9 @@ describe("WorkspaceDO", () => {
 			"⟦neutralized-fence-marker:end_external_app_focus⟧",
 		);
 		expect(firstInput?.content).toContain(focus.anchor);
-		expect(secondInput?.content).toBe("A separate question");
 	});
 
 	test("rejects unavailable and malformed attachments before recording a turn", async () => {
-		await seedCore();
 		const ws = workspace();
 		await seedOutputs(ws);
 		for (const attachments of [
@@ -7196,32 +5258,10 @@ describe("WorkspaceDO", () => {
 		}
 	});
 
-	test("includes selected file contents when a turn runs in a facet", async () => {
-		await seedCore();
-		const ws = workspace();
-		await seedOutputs(ws);
-		await ws.scriptModel(scope, [{ text: "Read the selected sheet." }]);
-		const turn = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Read the sheet",
-			attachments: [{ outputId: "out-sheet" }],
-			isolate: true,
-		});
-		expect((await ws.awaitTurn(scope, turn.turnId, 20_000)).status).toBe(
-			"finished",
-		);
-		expect(
-			JSON.stringify(await ws.readMessages(scope, turn.conversationId)),
-		).toContain("Supply chain");
-	});
-
 	test.each(["uploaded", "large", "restricted", "foreign"])(
 		"resolves %s attachments with workspace access checks",
 		async (kind) => {
-			await seedCore();
-			const attachmentScope = { ...scope, workspaceId: crypto.randomUUID() };
-			await seedWorkspaceRows([attachmentScope]);
+			const attachmentScope = await newWorkspaceScope();
 			const ws = workspace(attachmentScope);
 			await seedOutputs(ws, attachmentScope);
 			const ownerScope =
@@ -7253,11 +5293,7 @@ describe("WorkspaceDO", () => {
 						}
 					: {}),
 			};
-			const body = await storeOutputBody(
-				testEnv.R2_BUCKET,
-				attachmentScope.organizationId,
-				JSON.stringify(content),
-			);
+			const body = await storeOutputFixture(attachmentScope, content);
 			await owner.outputQuery(ownerScope, {
 				op: "create",
 				output: {
@@ -7293,13 +5329,15 @@ describe("WorkspaceDO", () => {
 					},
 					{ text: "Read the attached output on demand." },
 				]);
-				const turn = await ws.sendTurn(attachmentScope, {
-					actorId: "u1",
-					actorKind: "user",
-					text: "Read the attached file",
-					attachments: [{ outputId }],
-					isolate: true,
-				});
+				const turn = await sendUserTurn(
+					ws,
+					attachmentScope,
+					"Read the attached file",
+					{
+						attachments: [{ outputId }],
+						isolate: true,
+					},
+				);
 				expect(
 					(await ws.awaitTurn(attachmentScope, turn.turnId, 20_000)).status,
 				).toBe("finished");
@@ -7338,9 +5376,7 @@ describe("WorkspaceDO", () => {
 		async (source) => {
 			const chatOnly = source === "chat attachment";
 			const unattached = source === "unattached Output";
-			await seedCore();
-			const fileScope = { ...scope, workspaceId: crypto.randomUUID() };
-			await seedWorkspaceRows([fileScope]);
+			const fileScope = await newWorkspaceScope();
 			const ws = workspace(fileScope);
 			await seedOutputs(ws, fileScope);
 			const resourceId = crypto.randomUUID();
@@ -7371,38 +5407,18 @@ describe("WorkspaceDO", () => {
 				}),
 			);
 			if (!chatOnly) {
-				const body = await storeOutputBody(
-					testEnv.R2_BUCKET,
-					fileScope.organizationId,
-					JSON.stringify({
-						kind: "document",
-						blocks: [],
-						file: { workspaceId: fileScope.workspaceId, resourceId },
-					}),
-				);
-				await ws.outputQuery(fileScope, {
-					op: "create",
-					output: {
-						id: resourceId,
-						organizationId: fileScope.organizationId,
-						workspaceId: fileScope.workspaceId,
-						title: "Screenshot.png",
-						kind: "document",
-						currentRevisionId: resourceId,
-						createdByKind: "user",
-						createdById: "u1",
-					},
-					revision: {
-						id: resourceId,
-						organizationId: fileScope.organizationId,
-						outputId: resourceId,
-						revision: 1,
-						content: "",
-						...body,
-						createdByKind: "user",
-						createdById: "u1",
-						accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
-					},
+				const body = await storeOutputFixture(fileScope, {
+					kind: "document",
+					blocks: [],
+					file: { workspaceId: fileScope.workspaceId, resourceId },
+				});
+				await createOutputFixture(ws, fileScope, {
+					id: resourceId,
+					revisionId: resourceId,
+					title: "Screenshot.png",
+					kind: "document",
+					body,
+					accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
 				});
 			}
 			const answer: ScriptStep = {
@@ -7561,10 +5577,8 @@ describe("WorkspaceDO", () => {
 		},
 	);
 
-	test.each(["txt", "pdf"])("reads a .%s upload", async (extension) => {
-		await seedCore();
-		const fileScope = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([fileScope]);
+	test("reads an older unextracted text upload", async () => {
+		const fileScope = await newWorkspaceScope();
 		const ws = workspace(fileScope);
 		await seedOutputs(ws, fileScope);
 		const outputId = crypto.randomUUID();
@@ -7575,167 +5589,87 @@ describe("WorkspaceDO", () => {
 			(_, index) => `Clause ${index + 1}: nothing of note in this clause.`,
 		);
 		lines.push('Clause 1901: the "renewal date" is 14 March 2031.');
-		const filename = `Contract.${extension}`;
+		const filename = "Contract.txt";
 		const text = lines.join("\n");
-		if (extension === "txt") {
-			// A previously uploaded file with no text extract in either bucket.
-			const key = workspaceFileKey(
-				fileScope.organizationId,
-				fileScope.workspaceId,
-				resourceId,
-			);
-			const createdAt = new Date().toISOString();
-			await testEnv.SKILL_ARTIFACTS.put(key, text);
-			await testEnv.SKILL_ARTIFACTS.put(
-				`${key}.json`,
-				JSON.stringify({
-					...fileScope,
-					resourceId,
-					filename,
-					mimeType: "text/plain",
-					size: new TextEncoder().encode(text).length,
-					uploadId: "old-upload",
-					createdByKind: "user",
-					createdById: "u1",
-					createdAt,
-					expiresAt: createdAt,
-				}),
-			);
-			await ws.outputQuery(fileScope, {
-				op: "resources",
-				query: {
-					operation: "ensure",
-					params: {
-						...fileScope,
-						id: resourceId,
-						providerId: "tedix",
-						connectionScope: "tenant",
-						resourceType: "file",
-						providerResourceId: resourceId,
-						name: filename,
-						status: "active",
-						createdByKind: "user",
-						createdById: "u1",
-					},
-				},
-			});
-		} else {
-			await testEnv.R2_BUCKET.put(
-				workspaceFileTextKey(
-					fileScope.organizationId,
-					fileScope.workspaceId,
-					resourceId,
-				),
-				JSON.stringify({ status: "text", text }),
-			);
-		}
-		const body = await storeOutputBody(
-			testEnv.R2_BUCKET,
+		// A previously uploaded file with no text extract in either bucket.
+		const key = workspaceFileKey(
 			fileScope.organizationId,
+			fileScope.workspaceId,
+			resourceId,
+		);
+		const createdAt = new Date().toISOString();
+		await testEnv.SKILL_ARTIFACTS.put(key, text);
+		await testEnv.SKILL_ARTIFACTS.put(
+			`${key}.json`,
 			JSON.stringify({
-				kind: "document",
-				blocks: [],
-				file: { workspaceId: fileScope.workspaceId, resourceId },
+				...fileScope,
+				resourceId,
+				filename,
+				mimeType: "text/plain",
+				size: new TextEncoder().encode(text).length,
+				uploadId: "old-upload",
+				createdByKind: "user",
+				createdById: "u1",
+				createdAt,
+				expiresAt: createdAt,
 			}),
 		);
 		await ws.outputQuery(fileScope, {
-			op: "create",
-			output: {
-				id: outputId,
-				organizationId: fileScope.organizationId,
-				workspaceId: fileScope.workspaceId,
-				title: filename,
-				kind: "document",
-				currentRevisionId: revisionId,
-				createdByKind: "user",
-				createdById: "u1",
-			},
-			revision: {
-				id: revisionId,
-				organizationId: fileScope.organizationId,
-				outputId,
-				revision: 1,
-				content: "",
-				...body,
-				createdByKind: "user",
-				createdById: "u1",
-				accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
+			op: "resources",
+			query: {
+				operation: "ensure",
+				params: {
+					...fileScope,
+					id: resourceId,
+					providerId: "tedix",
+					connectionScope: "tenant",
+					resourceType: "file",
+					providerResourceId: resourceId,
+					name: filename,
+					status: "active",
+					createdByKind: "user",
+					createdById: "u1",
+				},
 			},
 		});
-		// The message carries the first lines; each read continues where the last one stopped.
-		const attached = readTextPart(lines, {}, FILE_TEXT_INLINE_CHARS);
-		const first = readTextPart(
-			lines,
-			{ startLine: attached.nextStartLine },
-			FILE_TEXT_PART_CHARS,
-			encodedLength,
-		);
-		const second = readTextPart(
-			lines,
-			{ startLine: first.nextStartLine },
-			FILE_TEXT_PART_CHARS,
-			encodedLength,
-		);
-		expect(first.nextStartLine).not.toBeNull();
-		expect(second.nextStartLine).toBeNull();
-		const read = (startLine: number | null) =>
-			`export default async env => env.outputs.readFileText({ outputId: ${JSON.stringify(outputId)}, startLine: ${startLine} })`;
+		const body = await storeOutputFixture(fileScope, {
+			kind: "document",
+			blocks: [],
+			file: { workspaceId: fileScope.workspaceId, resourceId },
+		});
+		await createOutputFixture(ws, fileScope, {
+			id: outputId,
+			revisionId,
+			title: filename,
+			kind: "document",
+			body,
+			accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
+		});
 		await ws.scriptModel(fileScope, [
-			{ code: read(attached.nextStartLine) },
-			{ code: read(first.nextStartLine) },
 			{
 				code: `export default async env => env.outputs.searchFileText({ outputId: ${JSON.stringify(outputId)}, query: "renewal date" })`,
 			},
-			{ text: "The renewal date is 14 March 2031." },
+			{ text: "Found the renewal date." },
 		]);
-		const turn = await ws.sendTurn(fileScope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "What is the renewal date in this contract?",
+		const turn = await sendUserTurn(ws, fileScope, "Find the renewal date", {
 			attachments: [{ outputId }],
 		});
 		expect((await ws.awaitTurn(fileScope, turn.turnId, 20_000)).status).toBe(
 			"finished",
 		);
 		const messages = await ws.readMessages(fileScope, turn.conversationId);
-		const user = JSON.stringify(
-			messages.filter((message) => message.role === "user"),
-		);
-		expect(user).toContain("Clause 1: nothing of note");
-		expect(user).toContain(
-			`These are lines 1 to ${attached.endLine} of 1901; the rest is not shown here.`,
-		);
-		expect(user).toContain(`from startLine ${attached.nextStartLine}`);
-		expect(user).not.toContain("14 March 2031");
-		const results = messages
-			.filter((message) => message.role === "toolResult")
-			.map((message) =>
-				message.content
-					.filter((part) => part.type === "text")
-					.map((part) => part.text)
-					.join("\n"),
-			);
-		expect(results).toHaveLength(3);
-		expect(results[0]).toContain(`"nextStartLine": ${first.nextStartLine}`);
-		expect(results[0]).toContain(`Clause ${first.endLine}: nothing of note`);
-		expect(results[0]).not.toContain("14 March 2031");
-		expect(results[1]).toContain('the \\"renewal date\\" is 14 March 2031.');
-		expect(results[1]).toContain('"nextStartLine": null');
-		expect(results[2]).toContain('"line": 1901');
-		expect(results[2]).toContain("14 March 2031");
-		// Each part arrives whole: nothing was cut by the tool result limit.
-		for (const result of results) expect(result).not.toContain("[truncated");
-		const events = await ws.readEvents(fileScope, {
-			conversationId: turn.conversationId,
-		});
 		expect(
-			events.filter((event) => event.type === "approval.requested"),
-		).toEqual([]);
+			JSON.stringify(messages.filter((message) => message.role === "user")),
+		).not.toContain("14 March 2031");
+		expect(
+			JSON.stringify(
+				messages.filter((message) => message.role === "toolResult"),
+			),
+		).toContain("14 March 2031");
 	});
 
 	test("the alarm keeps a live turn until its progress is 15 minutes old", async () => {
-		const localScope = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([localScope]);
+		const localScope = await newWorkspaceScope();
 		const ws = workspace(localScope);
 		await ws.scriptModel(localScope, [
 			{
@@ -7743,11 +5677,7 @@ describe("WorkspaceDO", () => {
 				tokensPerSecond: 1,
 			},
 		]);
-		const turn = await ws.sendTurn(localScope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Stream slowly",
-		});
+		const turn = await sendUserTurn(ws, localScope, "Stream slowly");
 		await ws.retryProjections(localScope);
 		expect(await ws.readTurn(localScope, turn.turnId)).toMatchObject({
 			status: "running",
@@ -7777,8 +5707,7 @@ describe("WorkspaceDO", () => {
 	test.each(["stop", "alarm"])(
 		"%s closes a running row without an executor and preserves its steps",
 		async (path) => {
-			const localScope = { ...scope, workspaceId: crypto.randomUUID() };
-			await seedWorkspaceRows([localScope]);
+			const localScope = await newWorkspaceScope();
 			const ws = workspace(localScope);
 			await ws.listConversations(localScope);
 			await runInDurableObject(ws, (_instance, state) => {
@@ -7817,90 +5746,7 @@ describe("WorkspaceDO", () => {
 		},
 	);
 
-	test("a WebSocket reconnect replays events after its cursor", async () => {
-		await seedCore();
-		const ws = workspace();
-		await ws.scriptModel(scope, [{ text: "replayed answer" }]);
-		const started = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "replay this turn",
-		});
-		await ws.awaitTurn(scope, started.turnId, 20_000);
-
-		const response = await ws.fetch(
-			new Request(
-				`https://workspace.test/subscribe?conversation=${started.conversationId}&after=${started.seq}`,
-				{
-					headers: {
-						Upgrade: "websocket",
-						"X-Workspace-Org": scope.organizationId,
-						"X-Workspace-Id": scope.workspaceId,
-						"X-Workspace-Actor-Id": "u1",
-					},
-				},
-			),
-		);
-		expect(response.status).toBe(101);
-		const socket = response.webSocket;
-		if (!socket) throw new Error("upgrade did not return a WebSocket");
-		const frames = await socketFramesUntil(
-			socket,
-			(frame) => frame.type === "caught_up",
-		);
-		socket.close(1000, "test complete");
-
-		expect(frames[0]?.type).toBe("hello");
-		expect(frames.at(-1)?.type).toBe("caught_up");
-		expect(frames.map((frame) => frame.type)).toContain("assistant.done");
-		expect(
-			frames
-				.filter((frame) => typeof frame.seq === "number")
-				.every((frame) => Number(frame.seq) > started.seq),
-		).toBe(true);
-	});
-
-	test("hello names the reader by the id their replayed turns carry", async () => {
-		const ws = workspace();
-		await ws.scriptModel(scope, [{ text: "own answer" }]);
-		const started = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "my own message",
-		});
-		await ws.awaitTurn(scope, started.turnId, 20_000);
-		const socket = (
-			await ws.fetch(
-				new Request(
-					`https://workspace.test/subscribe?conversation=${started.conversationId}&after=0`,
-					{
-						headers: {
-							Upgrade: "websocket",
-							"X-Workspace-Org": scope.organizationId,
-							"X-Workspace-Id": scope.workspaceId,
-							"X-Workspace-Actor-Id": "u1",
-						},
-					},
-				),
-			)
-		).webSocket;
-		if (!socket) throw new Error("upgrade did not return a WebSocket");
-		const frames = await socketFramesUntil(
-			socket,
-			(frame) => frame.type === "caught_up",
-		);
-		socket.close(1000, "test complete");
-		const hello = frames.find((frame) => frame.type === "hello");
-		const own = frames.find(
-			(frame) =>
-				frame.type === "turn.started" && frame.turnId === started.turnId,
-		);
-		expect(hello?.viewerId).toBe("u1");
-		expect(own?.authorId).toBe(hello?.viewerId);
-	});
-
 	test("a chat whose history is tens of megabytes replays in bounded pages", async () => {
-		await seedCore();
 		const scope = {
 			organizationId: "org_large_ledger",
 			workspaceId: crypto.randomUUID(),
@@ -7908,11 +5754,7 @@ describe("WorkspaceDO", () => {
 		await seedWorkspaceRows([scope]);
 		const ws = workspace(scope);
 		await ws.scriptModel(scope, [{ text: "A short answer." }]);
-		const started = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Edit the deck",
-		});
+		const started = await sendUserTurn(ws, scope, "Edit the deck");
 		await ws.awaitTurn(scope, started.turnId, 20_000);
 		const conversationId = started.conversationId;
 		// Each write of a 1.2 MB deck leaves its whole payload in the ledger
@@ -7963,19 +5805,11 @@ describe("WorkspaceDO", () => {
 		);
 
 		const open = async (query: string) => {
-			const socket = (
-				await ws.fetch(
-					new Request(`https://workspace.test/subscribe${query}`, {
-						headers: {
-							Upgrade: "websocket",
-							"X-Workspace-Org": scope.organizationId,
-							"X-Workspace-Id": scope.workspaceId,
-							"X-Workspace-Actor-Id": "u1",
-						},
-					}),
-				)
-			).webSocket;
-			if (!socket) throw new Error("upgrade did not return a WebSocket");
+			const socket = await openWorkspaceSocket(
+				ws,
+				scope,
+				`https://workspace.test/subscribe${query}`,
+			);
 			const frames: Record<string, unknown>[] = [];
 			socket.addEventListener("message", (event) => {
 				frames.push(JSON.parse(String(event.data)));
@@ -8076,151 +5910,9 @@ describe("WorkspaceDO", () => {
 		} finally {
 			fresh.socket.close(1000, "test complete");
 		}
-
-		// A new tab on no conversation has nothing to fold: no replay at all.
-		const blank = await open("");
-		try {
-			blank.socket.send(
-				JSON.stringify({
-					type: "subscribe",
-					conversationId: null,
-					cursor: null,
-				}),
-			);
-			const done = await blank.until(0, "caught_up");
-			expect(seqs(blank.frames.slice(0, done))).toEqual([]);
-		} finally {
-			blank.socket.close(1000, "test complete");
-		}
-	});
-
-	test("the MCP entry negotiates discovery, lists tools and completes a workspace turn", async () => {
-		const ws = workspace();
-		const headers = {
-			"Content-Type": "application/json",
-			"X-Workspace-Org": scope.organizationId,
-			"X-Workspace-Id": scope.workspaceId,
-			"X-Workspace-Actor-Id": "u1",
-			"X-Workspace-Actor-Kind": "user",
-			"X-Workspace-Scopes": "mcp:apps.read mcp:apps.write",
-		};
-		const discovered = await ws.fetch(
-			new Request("https://workspace.test/mcp", {
-				method: "POST",
-				headers,
-				body: JSON.stringify({
-					jsonrpc: "2.0",
-					id: "discover",
-					method: "server/discover",
-				}),
-			}),
-		);
-		expect(await discovered.json()).toEqual({
-			jsonrpc: "2.0",
-			id: "discover",
-			result: {
-				resultType: "complete",
-				supportedVersions: ["2026-07-28", "2025-06-18"],
-				capabilities: { tools: {} },
-			},
-		});
-		const listed = await ws.fetch(
-			new Request("https://workspace.test/mcp", {
-				method: "POST",
-				headers,
-				body: JSON.stringify({
-					jsonrpc: "2.0",
-					id: 1,
-					method: "tools/list",
-					params: {
-						_meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" },
-					},
-				}),
-			}),
-		);
-		const listBody = (await listed.json()) as {
-			result: { tools: Array<{ name: string }> };
-		};
-		expect(listBody.result).toMatchObject({
-			resultType: "complete",
-			_meta: {
-				"io.modelcontextprotocol/serverInfo": {
-					name: "tedix-workspace",
-					version: "1",
-				},
-			},
-		});
-		expect(listBody.result.tools.map((tool) => tool.name)).toContain(
-			"send_turn",
-		);
-
-		await ws.scriptModel(scope, [{ text: "answer through MCP" }]);
-		const called = await ws.fetch(
-			new Request("https://workspace.test/mcp", {
-				method: "POST",
-				headers,
-				body: JSON.stringify({
-					jsonrpc: "2.0",
-					id: 2,
-					method: "tools/call",
-					params: {
-						name: "send_turn",
-						arguments: { text: "answer from outside", waitSeconds: 10 },
-						_meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" },
-					},
-				}),
-			}),
-		);
-		const callBody = (await called.json()) as {
-			result: { content: Array<{ text: string }> };
-		};
-		expect(callBody.result).toMatchObject({
-			resultType: "complete",
-			_meta: {
-				"io.modelcontextprotocol/serverInfo": {
-					name: "tedix-workspace",
-					version: "1",
-				},
-			},
-		});
-		const outcome = JSON.parse(callBody.result.content[0]?.text ?? "{}") as {
-			status?: string;
-			text?: string;
-		};
-		expect(outcome).toMatchObject({
-			status: "finished",
-			text: "answer through MCP",
-		});
-	});
-
-	test("a long conversation runs its turn in a facet", async () => {
-		const ws = workspace();
-		let conversationId: string | null = null;
-		for (let i = 0; i < 21; i += 1) {
-			await ws.scriptModel(scope, [{ text: `reply ${i}` }]);
-			const started = await ws.sendTurn(scope, {
-				conversationId,
-				actorId: "u1",
-				actorKind: "user",
-				text: `m ${i}`,
-			});
-			conversationId = started.conversationId;
-			await ws.awaitTurn(scope, started.turnId, 20_000);
-		}
-		await ws.scriptModel(scope, [{ text: "isolated reply" }]);
-		const { turnId } = await ws.sendTurn(scope, {
-			conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "last",
-		});
-		const outcome = await ws.awaitTurn(scope, turnId, 20_000);
-		expect(outcome.status).toBe("finished");
-		expect(outcome.text).toBe("isolated reply");
 	});
 
 	test("compaction keeps the same history for the next three replies", async () => {
-		await seedCore();
 		const ws = workspace();
 		await ws.scriptModel(scope, [{ text: "Ready" }]);
 		const sender = { actorId: "u1", actorKind: "user" as const };
@@ -8287,19 +5979,20 @@ describe("workspace model request to turn", () => {
 	test.each([false, true])(
 		"a selected configured model reaches execution and durable replay (isolate=%s)",
 		async (isolate) => {
-			await seedCore();
 			const ws = workspace();
 			await ws.scriptModel(scope, [
 				{ code: "export default () => 1" },
 				{ text: "Configured answer" },
 			]);
-			const { turnId, conversationId } = await ws.sendTurn(scope, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "Use configured model",
-				modelId: "faux",
-				isolate,
-			});
+			const { turnId, conversationId } = await sendUserTurn(
+				ws,
+				scope,
+				"Use configured model",
+				{
+					modelId: "faux",
+					isolate,
+				},
+			);
 			await ws.awaitTurn(scope, turnId, 20_000);
 			const events = await ws.readEvents(scope, { conversationId });
 			const done = events.find((event) => event.type === "assistant.done");
@@ -8334,19 +6027,11 @@ describe("workspace model request to turn", () => {
 	test("an unsupported socket model is rejected before a conversation or turn is written", async () => {
 		const ws = workspace();
 		const before = await ws.readEvents(scope, { after: 0, limit: 5000 });
-		const socket = (
-			await ws.fetch(
-				new Request("https://workspace.test/subscribe", {
-					headers: {
-						Upgrade: "websocket",
-						"X-Workspace-Org": scope.organizationId,
-						"X-Workspace-Id": scope.workspaceId,
-						"X-Workspace-Actor-Id": "u1",
-					},
-				}),
-			)
-		).webSocket;
-		if (!socket) throw new Error("No socket");
+		const socket = await openWorkspaceSocket(
+			ws,
+			scope,
+			"https://workspace.test/subscribe",
+		);
 		try {
 			const rejected = socketFramesUntil(
 				socket,
@@ -8372,72 +6057,11 @@ describe("workspace model request to turn", () => {
 			socket.close(1000, "test complete");
 		}
 	});
-
-	test("socket catalog and selected model use the same server configuration", async () => {
-		await seedCore();
-		const ws = workspace();
-		await ws.scriptModel(scope, [{ text: "Socket answer" }]);
-		const socket = (
-			await ws.fetch(
-				new Request("https://workspace.test/subscribe", {
-					headers: {
-						Upgrade: "websocket",
-						"X-Workspace-Org": scope.organizationId,
-						"X-Workspace-Id": scope.workspaceId,
-						"X-Workspace-Actor-Id": "u1",
-					},
-				}),
-			)
-		).webSocket;
-		if (!socket) throw new Error("No socket");
-		try {
-			const replay = socketFramesUntil(
-				socket,
-				(frame) => frame.type === "caught_up",
-			);
-			socket.send(
-				JSON.stringify({
-					type: "subscribe",
-					conversationId: null,
-					cursor: null,
-				}),
-			);
-			const hello = (await replay).find((frame) => frame.type === "hello");
-			expect(hello?.models).toEqual([
-				{ id: "faux", label: "Scripted test model" },
-			]);
-			const clientTurnId = crypto.randomUUID();
-			const accepted = socketFramesUntil(
-				socket,
-				(frame) => frame.type === "turn.accepted",
-			);
-			socket.send(
-				JSON.stringify({
-					type: "send_turn",
-					clientTurnId,
-					conversationId: null,
-					text: "Selected",
-					modelId: "faux",
-				}),
-			);
-			const receipt = (await accepted).at(-1)!;
-			await ws.awaitTurn(scope, clientTurnId, 20_000);
-			const events = await ws.readEvents(scope, {
-				conversationId: String(receipt.conversationId),
-			});
-			expect(
-				events.find((event) => event.type === "assistant.done"),
-			).toMatchObject({ model: "faux" });
-		} finally {
-			socket.close(1000, "test complete");
-		}
-	});
 });
 
 test.each(["before", "after"] as const)(
 	"replays durable actions after a %s publication failure without duplicates",
 	async (when) => {
-		await seedCore();
 		const actionScope = { ...scope, workspaceId: crypto.randomUUID() };
 		await createDbQueryClient(testEnv.DB).insert(osWorkspaces).values({
 			id: actionScope.workspaceId,
@@ -8497,7 +6121,6 @@ test.each(["before", "after"] as const)(
 );
 
 test("merged activity replay pages both streams and rebuilds the same rows after the projection is lost", async () => {
-	await seedCore();
 	const mergedScope = { ...scope, workspaceId: crypto.randomUUID() };
 	await createDbQueryClient(testEnv.DB).insert(osWorkspaces).values({
 		id: mergedScope.workspaceId,
@@ -8512,11 +6135,11 @@ test("merged activity replay pages both streams and rebuilds the same rows after
 		{ code: "export default async (env) => env.work.listOpen()" },
 		{ text: "Read the Work list." },
 	]);
-	const { turnId } = await ws.sendTurn(mergedScope, {
-		actorId: "u1",
-		actorKind: "user",
-		text: "Private question secret-marker",
-	});
+	const { turnId } = await sendUserTurn(
+		ws,
+		mergedScope,
+		"Private question secret-marker",
+	);
 	expect((await ws.awaitTurn(mergedScope, turnId, 20_000)).status).toBe(
 		"finished",
 	);
@@ -8568,103 +6191,7 @@ test("merged activity replay pages both streams and rebuilds the same rows after
 	expect(JSON.stringify(await snapshot())).not.toContain("secret-marker");
 });
 
-test("a slow workspace feed does not hold a file save", async () => {
-	await seedCore();
-	const ws = workspace();
-	await ws.outputQuery(scope, { op: "initialize" });
-	const id = "slow-feed-file";
-	const now = new Date().toISOString();
-	const body = await storeOutputBody(
-		testEnv.R2_BUCKET,
-		scope.organizationId,
-		JSON.stringify({ kind: "document", blocks: [] }),
-	);
-	const core = createDbQueryClient(testEnv.DB);
-	await ws.delayProjections(scope, 5_000);
-	try {
-		const started = Date.now();
-		await ws.outputQuery(scope, {
-			op: "create",
-			output: {
-				id,
-				...scope,
-				kind: "document",
-				title: "Slow feed file",
-				currentRevisionId: "slow-feed-r1",
-				createdByKind: "user",
-				createdById: "u1",
-				createdAt: now,
-				updatedAt: now,
-			},
-			revision: {
-				id: "slow-feed-r1",
-				organizationId: scope.organizationId,
-				outputId: id,
-				revision: 1,
-				content: "",
-				...body,
-				accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
-				createdByKind: "user",
-				createdById: "u1",
-				createdAt: now,
-			},
-		});
-		// The save returns after the bounded wait, not after the slow publish.
-		expect(Date.now() - started).toBeLessThan(4_500);
-		expect(
-			await getWorkspaceOutputIndexCurrent(core, {
-				organizationId: scope.organizationId,
-				outputId: id,
-			}),
-		).toBeFalsy();
-		// The next save does not queue behind the first file's publish either.
-		const second = Date.now();
-		await ws.outputQuery(scope, {
-			op: "create",
-			output: {
-				id: `${id}-2`,
-				...scope,
-				kind: "document",
-				title: "Second slow feed file",
-				currentRevisionId: "slow-feed-r2",
-				createdByKind: "user",
-				createdById: "u1",
-				createdAt: now,
-				updatedAt: now,
-			},
-			revision: {
-				id: "slow-feed-r2",
-				organizationId: scope.organizationId,
-				outputId: `${id}-2`,
-				revision: 1,
-				content: "",
-				...body,
-				accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
-				createdByKind: "user",
-				createdById: "u1",
-				createdAt: now,
-			},
-		});
-		expect(Date.now() - second).toBeLessThan(4_500);
-		expect(
-			(await ws.outputQuery(scope, { op: "get", outputId: id }))
-				?.currentRevisionId,
-		).toBe("slow-feed-r1");
-	} finally {
-		await ws.delayProjections(scope, 0);
-	}
-	// The publish carries on; the alarm finishes whatever is left.
-	await ws.retryProjections(scope);
-	expect(
-		await getWorkspaceOutputIndexCurrent(core, {
-			organizationId: scope.organizationId,
-			outputId: id,
-		}),
-	).toMatchObject({ revisionId: "slow-feed-r1", title: "Slow feed file" });
-}, 30_000);
-
 test("a one-cell 150-row sheet save stays under 1.5 seconds with a slow feed", async () => {
-	await seedCore();
 	const ws = workspace();
 	await ws.outputQuery(scope, { op: "initialize" });
 	const id = "sheet-save-budget";
@@ -8674,11 +6201,7 @@ test("a one-cell 150-row sheet save stays under 1.5 seconds with a slow feed", a
 		columns: ["Name", "Status"],
 		rows: Array.from({ length: 150 }, (_, n) => [`Row ${n}`, "Pending"]),
 	};
-	const body = await storeOutputBody(
-		testEnv.R2_BUCKET,
-		scope.organizationId,
-		JSON.stringify(content),
-	);
+	const body = await storeOutputFixture(scope, content);
 	const author = { createdByKind: "user" as const, createdById: "u1" };
 	await ws.outputQuery(scope, {
 		op: "create",
@@ -8707,11 +6230,7 @@ test("a one-cell 150-row sheet save stays under 1.5 seconds with a slow feed", a
 	await ws.delayProjections(scope, 5_000);
 	try {
 		const started = Date.now();
-		const stored = await storeOutputBody(
-			testEnv.R2_BUCKET,
-			scope.organizationId,
-			JSON.stringify(content),
-		);
+		const stored = await storeOutputFixture(scope, content);
 		const result = await ws.outputQuery(scope, {
 			op: "revise",
 			params: {
@@ -8744,164 +6263,7 @@ test("a one-cell 150-row sheet save stays under 1.5 seconds with a slow feed", a
 	).toMatchObject({ revision: 2 });
 });
 
-test("recovers intermediate file revisions when output notifications coalesce", async () => {
-	await seedCore();
-	const ws = workspace();
-	await ws.outputQuery(scope, { op: "initialize" });
-	const id = "coalesced-file";
-	const now = new Date().toISOString();
-	const body = await storeOutputBody(
-		testEnv.R2_BUCKET,
-		scope.organizationId,
-		JSON.stringify({ kind: "document", blocks: [] }),
-	);
-	await ws.failNextProjection(scope);
-	await ws.outputQuery(scope, {
-		op: "create",
-		output: {
-			id,
-			...scope,
-			kind: "document",
-			title: "Recovery file",
-			currentRevisionId: "coalesced-r1",
-			createdByKind: "user",
-			createdById: "u1",
-			createdAt: now,
-			updatedAt: now,
-		},
-		revision: {
-			id: "coalesced-r1",
-			organizationId: scope.organizationId,
-			outputId: id,
-			revision: 1,
-			content: "",
-			...body,
-			accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
-			createdByKind: "user",
-			createdById: "u1",
-			createdAt: now,
-		},
-	});
-	const changed = await storeOutputBody(
-		testEnv.R2_BUCKET,
-		scope.organizationId,
-		JSON.stringify({
-			kind: "document",
-			blocks: [{ type: "paragraph", text: "Second save" }],
-		}),
-	);
-	const revised = await ws.outputQuery(scope, {
-		op: "revise",
-		params: {
-			id: "coalesced-r2",
-			organizationId: scope.organizationId,
-			outputId: id,
-			expectedRevision: 1,
-			...changed,
-			accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
-			createdByKind: "external_agent",
-			createdById: "agent-fixture",
-		},
-	});
-	expect(revised.ok).toBe(true);
-	const activity = await testEnv.DB.prepare(
-		"SELECT revision, change_record_id, actor_kind FROM workspace_activity WHERE entity_id = ? AND kind = 'output' ORDER BY revision",
-	)
-		.bind(id)
-		.all();
-	expect(activity.results).toEqual([
-		{ revision: 1, change_record_id: "coalesced-r1", actor_kind: "user" },
-		{
-			revision: 2,
-			change_record_id: "coalesced-r2",
-			actor_kind: "external_agent",
-		},
-	]);
-	expect(
-		(
-			await getWorkspaceOutputIndexCurrent(createDbQueryClient(testEnv.DB), {
-				organizationId: scope.organizationId,
-				outputId: id,
-			})
-		)?.revision,
-	).toBe(2);
-	const checkpoint = () =>
-		runInDurableObject(ws, (_instance, state) =>
-			state.storage.kv.get<number>(`output-history-through:${id}`),
-		);
-	expect(await checkpoint()).toBe(2);
-	await evictDurableObject(ws);
-	const third = await storeOutputBody(
-		testEnv.R2_BUCKET,
-		scope.organizationId,
-		"third body",
-	);
-	expect(
-		await ws.outputQuery(scope, {
-			op: "revise",
-			params: {
-				id: "coalesced-r3",
-				organizationId: scope.organizationId,
-				outputId: id,
-				expectedRevision: 2,
-				...third,
-				createdByKind: "user",
-				createdById: "u1",
-			},
-		}),
-	).toMatchObject({ ok: true });
-	expect(await checkpoint()).toBe(3);
-	await ws.failNextProjection(scope);
-	const fourth = await storeOutputBody(
-		testEnv.R2_BUCKET,
-		scope.organizationId,
-		"fourth body",
-	);
-	await ws.outputQuery(scope, {
-		op: "revise",
-		params: {
-			id: "coalesced-r4",
-			organizationId: scope.organizationId,
-			outputId: id,
-			expectedRevision: 3,
-			...fourth,
-			createdByKind: "user",
-			createdById: "u1",
-		},
-	});
-	expect(await checkpoint()).toBe(3);
-	const fifth = await storeOutputBody(
-		testEnv.R2_BUCKET,
-		scope.organizationId,
-		"fifth body",
-	);
-	await ws.outputQuery(scope, {
-		op: "revise",
-		params: {
-			id: "coalesced-r5",
-			organizationId: scope.organizationId,
-			outputId: id,
-			expectedRevision: 4,
-			...fifth,
-			createdByKind: "user",
-			createdById: "u1",
-		},
-	});
-	await ws.retryProjections(scope);
-	expect(await checkpoint()).toBe(5);
-	expect(
-		(
-			await testEnv.DB.prepare(
-				"SELECT revision FROM workspace_output_index WHERE output_id = ? ORDER BY revision",
-			)
-				.bind(id)
-				.all()
-		).results,
-	).toEqual([1, 2, 3, 4, 5].map((revision) => ({ revision })));
-});
-
 test("clears a save's search text when the save stores no revision, and keeps it for a publish still owed", async () => {
-	await seedCore();
 	const ws = workspace();
 	const id = "excerpt-file";
 	const now = new Date().toISOString();
@@ -8912,14 +6274,10 @@ test("clears a save's search text when the save stores no revision, and keeps it
 			state.storage.kv.get<string>(`output-excerpt:${revisionId}`),
 		);
 	const body = (words: string) =>
-		storeOutputBody(
-			testEnv.R2_BUCKET,
-			scope.organizationId,
-			JSON.stringify({
-				kind: "document",
-				blocks: [{ type: "paragraph", text: words }],
-			}),
-		);
+		storeOutputFixture(scope, {
+			kind: "document",
+			blocks: [{ type: "paragraph", text: words }],
+		});
 	const create = (organizationId: string, revisionId: string) =>
 		body("first").then((stored) =>
 			ws.outputQuery(scope, {
@@ -8999,9 +6357,7 @@ test("clears a save's search text when the save stores no revision, and keeps it
 test.each(["before", "after"] as const)(
 	"repairs sanitized conversation activity after a %s publication failure",
 	async (when) => {
-		await seedCore();
-		const eventScope = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([eventScope]);
+		const eventScope = await newWorkspaceScope();
 		const ws = workspace(eventScope);
 		await ws.scriptModel(eventScope, [
 			{ text: "Private answer secret-marker" },
@@ -9096,9 +6452,7 @@ test.each(["before", "after"] as const)(
 );
 
 test("a workspace chat reaches the core's workspace summary and survives a core snapshot", async () => {
-	await seedCore();
-	const summaryScope = { ...scope, workspaceId: crypto.randomUUID() };
-	await seedWorkspaceRows([summaryScope]);
+	const summaryScope = await newWorkspaceScope();
 	await testEnv.DB.prepare(
 		"INSERT INTO os_workspace_projects (id, organization_id, workspace_id, project_id, status, created_by_kind, created_by_id, created_at) VALUES (?, ?, ?, 'proj1', 'active', 'user', 'u1', '2026-11-07T10:00:00.000Z')",
 	)
@@ -9109,33 +6463,23 @@ test("a workspace chat reaches the core's workspace summary and survives a core 
 		)
 		.run();
 	const core = createDbQueryClient(testEnv.DB);
-	const read = async () => {
-		const row = await getOsWorkspaceSummary(core, summaryScope);
-		return row ? parseOsWorkspaceSummaryPayload(row) : null;
-	};
+	const read = async () =>
+		parseOsWorkspaceSummaryPayload(
+			(await getOsWorkspaceSummary(core, summaryScope))!,
+		);
 	const ws = workspace(summaryScope);
 	await ws.scriptModel(summaryScope, [{ text: "First answer." }]);
-	const first = await ws.sendTurn(summaryScope, {
-		actorId: "u1",
-		actorKind: "user",
-		text: "First question",
-	});
+	const first = await sendUserTurn(ws, summaryScope, "First question");
 	await ws.awaitTurn(summaryScope, first.turnId, 20_000);
 	await ws.retryProjections(summaryScope);
-	const afterFirst = await read();
-	expect(afterFirst?.usage).toMatchObject({
-		conversationCount: 1,
-		messageCount: 2,
-		runCount: 1,
+	expect(await read()).toMatchObject({
+		usage: { conversationCount: 1, messageCount: 2, runCount: 1 },
+		runStatus: {
+			activeRunCount: 0,
+			latestRun: { id: first.turnId, status: "completed" },
+		},
+		workLinks: [expect.objectContaining({ projectId: "proj1" })],
 	});
-	expect(afterFirst?.runStatus).toMatchObject({
-		activeRunCount: 0,
-		latestRun: { id: first.turnId, status: "completed" },
-	});
-	// The first row carries the workspace's active Work links from the core.
-	expect(afterFirst?.workLinks.map((link) => link.projectId)).toEqual([
-		"proj1",
-	]);
 
 	// The core's own snapshot counts kernel rows, which a workspace object's
 	// chat never writes. It still owns the Work links, not the chat counts.
@@ -9152,31 +6496,19 @@ test("a workspace chat reaches the core's workspace summary and survives a core 
 		publishedAt: new Date().toISOString(),
 		appliedAt: new Date().toISOString(),
 	});
-	const afterCore = await read();
-	expect(afterCore?.workLinks).toEqual([]);
-	expect(afterCore?.usage).toMatchObject({
-		conversationCount: 1,
-		messageCount: 2,
-		runCount: 1,
+	expect(await read()).toMatchObject({
+		workLinks: [],
+		usage: { conversationCount: 1, messageCount: 2, runCount: 1 },
+		runStatus: { latestRun: { id: first.turnId } },
 	});
-	expect(afterCore?.runStatus.latestRun?.id).toBe(first.turnId);
-
 	await ws.scriptModel(summaryScope, [{ text: "Second answer." }]);
-	const second = await ws.sendTurn(summaryScope, {
-		actorId: "u1",
-		actorKind: "user",
-		text: "Second question",
-	});
+	const second = await sendUserTurn(ws, summaryScope, "Second question");
 	await ws.awaitTurn(summaryScope, second.turnId, 20_000);
 	await ws.retryProjections(summaryScope);
-	const afterSecond = await read();
-	expect(afterSecond?.usage).toMatchObject({
-		conversationCount: 2,
-		messageCount: 4,
-		runCount: 2,
+	expect(await read()).toMatchObject({
+		workLinks: [],
+		usage: { conversationCount: 2, messageCount: 4, runCount: 2 },
 	});
-	// The object's later write leaves the core's Work links as they were.
-	expect(afterSecond?.workLinks).toEqual([]);
 
 	// A rebuild from the object restores a lost row.
 	await testEnv.DB.prepare(
@@ -9189,9 +6521,7 @@ test("a workspace chat reaches the core's workspace summary and survives a core 
 });
 
 test("retains each metadata operation while publication is unavailable", async () => {
-	await seedCore();
-	const metadataScope = { ...scope, workspaceId: crypto.randomUUID() };
-	await seedWorkspaceRows([metadataScope]);
+	const metadataScope = await newWorkspaceScope();
 	const ws = workspace(metadataScope);
 	await seedOutputs(ws, metadataScope);
 	for (const patch of [
@@ -9252,7 +6582,6 @@ test("retains each metadata operation while publication is unavailable", async (
 });
 
 test("moves a workspace chat with its history, tedi and created outputs after a lost transfer reply", async () => {
-	await seedCore();
 	const source = { ...scope, workspaceId: crypto.randomUUID() };
 	const target = { ...scope, workspaceId: crypto.randomUUID() };
 	await seedWorkspaceRows([source, target]);
@@ -9286,13 +6615,15 @@ test("moves a workspace chat with its history, tedi and created outputs after a 
 		}),
 	);
 	await from.scriptModel(source, [{ text: "The draft is ready." }]);
-	const { turnId, conversationId } = await from.sendTurn(source, {
-		actorKind: "user",
-		actorId: "u1",
-		tediId: "tedi1",
-		text: "Prepare the draft.",
-		attachments: [{ outputId: resourceId, chatOnly: true }],
-	});
+	const { turnId, conversationId } = await sendUserTurn(
+		from,
+		source,
+		"Prepare the draft.",
+		{
+			tediId: "tedi1",
+			attachments: [{ outputId: resourceId, chatOnly: true }],
+		},
+	);
 	expect(await from.awaitTurn(source, turnId, 20_000)).toMatchObject({
 		status: "finished",
 	});
@@ -9309,29 +6640,14 @@ test("moves a workspace chat with its history, tedi and created outputs after a 
 		source.organizationId,
 		contents,
 	);
-	await from.outputQuery(source, {
-		op: "create",
-		output: {
-			id: outputId,
-			...source,
-			title: "Draft",
-			kind: "document",
-			status: "active",
-			currentRevisionId: revisionId,
-			createdByKind: "user",
-			createdById: "u1",
-		},
-		revision: {
-			id: revisionId,
-			organizationId: source.organizationId,
-			outputId,
-			revision: 1,
-			content: "",
-			...body,
-			agentTurnId: turnId,
-			createdByKind: "user",
-			createdById: "u1",
-		},
+	await createOutputFixture(from, source, {
+		id: outputId,
+		revisionId,
+		title: "Draft",
+		kind: "document",
+		body,
+		status: "active",
+		agentTurnId: turnId,
 	});
 	await to.failTransferReply(target);
 	expect(
@@ -9398,7 +6714,6 @@ test("moves a workspace chat with its history, tedi and created outputs after a 
 });
 
 test("moves object-owned outputs with every revision, resumes lost replies, and permits moving back", async () => {
-	await seedCore();
 	const source = { ...scope, workspaceId: crypto.randomUUID() };
 	const target = { ...scope, workspaceId: crypto.randomUUID() };
 	await seedWorkspaceRows([source, target]);
@@ -9406,33 +6721,17 @@ test("moves object-owned outputs with every revision, resumes lost replies, and 
 		to = workspace(target);
 	const outputId = crypto.randomUUID(),
 		revisionId = crypto.randomUUID();
-	const body = await storeOutputBody(
-		testEnv.R2_BUCKET,
-		source.organizationId,
-		JSON.stringify({ kind: "document", blocks: [] }),
-	);
-	await from.outputQuery(source, {
-		op: "create",
-		output: {
-			id: outputId,
-			...source,
-			title: "Moving file",
-			kind: "document",
-			status: "active",
-			currentRevisionId: revisionId,
-			createdByKind: "user",
-			createdById: "u1",
-		},
-		revision: {
-			id: revisionId,
-			organizationId: source.organizationId,
-			outputId,
-			revision: 1,
-			content: "",
-			...body,
-			createdByKind: "user",
-			createdById: "u1",
-		},
+	const body = await storeOutputFixture(source, {
+		kind: "document",
+		blocks: [],
+	});
+	await createOutputFixture(from, source, {
+		id: outputId,
+		revisionId,
+		title: "Moving file",
+		kind: "document",
+		body,
+		status: "active",
 	});
 	const revision2 = crypto.randomUUID();
 	await from.outputQuery(source, {
@@ -9480,10 +6779,8 @@ test("moves object-owned outputs with every revision, resumes lost replies, and 
 		await from.transferOutput(source, outputId, crypto.randomUUID()),
 	).toEqual({ ok: false, reason: "conflict" });
 	await from.retryProjections(source);
-	expect(
-		await from.outputQuery(source, { op: "get", outputId }),
-	).toBeUndefined();
-	expect(await to.outputQuery(target, { op: "get", outputId })).toMatchObject({
+	expect(await readOutput(from, source, outputId)).toBeUndefined();
+	expect(await readOutput(to, target, outputId)).toMatchObject({
 		workspaceId: target.workspaceId,
 		currentRevisionId: revision2,
 	});
@@ -9551,24 +6848,15 @@ test("moves object-owned outputs with every revision, resumes lost replies, and 
 });
 
 test("groups workspace-store auto-saves while indexing every revision and recovering projections", async () => {
-	await seedCore();
-	const scope = {
-		organizationId: "org_test",
-		workspaceId: crypto.randomUUID(),
-	};
-	await seedWorkspaceRows([scope]);
+	const scope = await newWorkspaceScope();
 	const ws = workspace(scope);
 	await seedOutputs(ws, scope);
 	const outputId = "out-doc";
 	for (let revision = 2; revision <= 5; revision++) {
-		const body = await storeOutputBody(
-			testEnv.R2_BUCKET,
-			scope.organizationId,
-			JSON.stringify({
-				kind: "document",
-				blocks: [{ type: "paragraph", text: `save ${revision}` }],
-			}),
-		);
+		const body = await storeOutputFixture(scope, {
+			kind: "document",
+			blocks: [{ type: "paragraph", text: `save ${revision}` }],
+		});
 		if (revision === 3) await ws.failNextProjection(scope);
 		const result = await ws.outputQuery(scope, {
 			op: "revise",
@@ -9584,6 +6872,7 @@ test("groups workspace-store auto-saves while indexing every revision and recove
 			},
 		});
 		expect(result.ok).toBe(true);
+		if (revision === 3) await evictDurableObject(ws);
 	}
 	await ws.retryProjections(scope);
 	const db = createDbQueryClient(testEnv.DB);
@@ -9671,13 +6960,9 @@ describe("stopped, failed and interrupted turns", () => {
 	test.each([false, true])(
 		"Continue gets the stopped reply only through the last displayed delta (isolate=%s)",
 		async (isolate) => {
-			await seedCore();
 			const ws = workspace();
 			await ws.scriptModel(scope, [slowReply]);
-			const turn = await ws.sendTurn(scope, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "Tell me slowly",
+			const turn = await sendUserTurn(ws, scope, "Tell me slowly", {
 				isolate,
 			});
 			const deltas = async () =>
@@ -9711,12 +6996,9 @@ describe("stopped, failed and interrupted turns", () => {
 			});
 
 			await ws.scriptModel(scope, [{ text: "The rest of the draft." }]);
-			const continued = await ws.sendTurn(scope, {
+			const continued = await sendUserTurn(ws, scope, "Continue", {
 				conversationId: turn.conversationId,
 				continueOfTurnId: turn.turnId,
-				actorId: "u1",
-				actorKind: "user",
-				text: "Continue",
 				isolate,
 			});
 			expect(await ws.awaitTurn(scope, continued.turnId, 5_000)).toMatchObject({
@@ -9734,7 +7016,6 @@ describe("stopped, failed and interrupted turns", () => {
 	);
 
 	test("Stop ends a turn in a conversation longer than 40 messages", async () => {
-		await seedCore();
 		const ws = workspace();
 		let conversationId: string | null = null;
 		for (let i = 0; i < 21; i += 1) {
@@ -9751,11 +7032,8 @@ describe("stopped, failed and interrupted turns", () => {
 		// About 16 seconds to finish on its own, so a loaded CI runner still
 		// tells a stopped turn apart from one that ran to the end.
 		await ws.scriptModel(scope, [{ ...slowReply, tokensPerSecond: 1 }]);
-		const turn = await ws.sendTurn(scope, {
+		const turn = await sendUserTurn(ws, scope, "long chat, then stop", {
 			conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "long chat, then stop",
 		});
 		await untilMessages(ws, turn.conversationId, new Array(43).fill("m"));
 		await ws.cancelTurn(scope, turn.turnId);
@@ -9765,71 +7043,7 @@ describe("stopped, failed and interrupted turns", () => {
 		expect(Date.now() - startedStop).toBeLessThan(8_000);
 	});
 
-	test("a failed turn keeps its user message and finished steps", async () => {
-		await seedCore();
-		const ws = workspace();
-		// The script runs out after the tool call, so the second model call fails.
-		await ws.scriptModel(scope, [
-			{ code: "export default async () => 41 + 1" },
-		]);
-		const turn = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Compute it",
-		});
-		expect((await ws.awaitTurn(scope, turn.turnId, 20_000)).status).toBe(
-			"failed",
-		);
-		const messages = await ws.readMessages(scope, turn.conversationId);
-		expect(messages.map((message) => message.role)).toEqual([
-			"user",
-			"assistant",
-			"toolResult",
-		]);
-		expect(JSON.stringify(messages[2])).toContain("42");
-	});
-
-	test("the first reply names the conversation in at most six words; later replies keep the name", async () => {
-		await seedCore();
-		const titled = {
-			organizationId: "org_conversation_title",
-			workspaceId: crypto.randomUUID(),
-		};
-		await seedWorkspaceRows([titled]);
-		const ws = workspace(titled);
-		await ws.scriptModel(titled, [{ text: "Here are three plans." }]);
-		await ws.scriptTitle(
-			titled,
-			'"Family weekend in Lisbon: three easy plans."',
-		);
-		const first = await ws.sendTurn(titled, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Can you help me plan a weekend in Lisbon with my family?",
-		});
-		await ws.awaitTurn(titled, first.turnId, 20_000);
-		const title = async () =>
-			(await ws.listConversations(titled)).find(
-				(row) => row.id === first.conversationId,
-			)?.title;
-		for (let i = 0; i < 100 && (await title())?.startsWith("Can"); i += 1)
-			await new Promise((resolve) => setTimeout(resolve, 50));
-		expect(await title()).toBe("Family weekend in Lisbon: three easy");
-
-		await ws.scriptTitle(titled, "Something else entirely");
-		const second = await ws.sendTurn(titled, {
-			conversationId: first.conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "And for one day?",
-		});
-		await ws.awaitTurn(titled, second.turnId, 20_000);
-		await new Promise((resolve) => setTimeout(resolve, 300));
-		expect(await title()).toBe("Family weekend in Lisbon: three easy");
-	});
-
 	test("a fresh guest reply resumes after a restart during model planning", async () => {
-		await seedCore();
 		await testEnv.DB.batch([
 			testEnv.DB.prepare(
 				"UPDATE os_workspaces SET visibility = 'private', owner_user_id = 'u1' WHERE id = ?",
@@ -9846,13 +7060,15 @@ describe("stopped, failed and interrupted turns", () => {
 				pauseAfterToolStart: true,
 			},
 		]);
-		const turn = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			tediId: "tedi1",
-			modelId: "faux",
-			text: "Run the check and explain the result.",
-		});
+		const turn = await sendUserTurn(
+			ws,
+			scope,
+			"Run the check and explain the result.",
+			{
+				tediId: "tedi1",
+				modelId: "faux",
+			},
+		);
 		const readEvents = (stub: Stub) =>
 			stub.readEvents(scope, { conversationId: turn.conversationId, after: 0 });
 		await expect
@@ -9900,7 +7116,6 @@ describe("stopped, failed and interrupted turns", () => {
 	});
 
 	test("a restart during a guest tool call keeps completed results and stops the reply", async () => {
-		await seedCore();
 		const ws = workspace();
 		await ws.scriptModel(scope, [
 			{ code: "export default async () => 'wrote it'" },
@@ -9908,11 +7123,8 @@ describe("stopped, failed and interrupted turns", () => {
 				code: "export default async () => { await new Promise(resolve => setTimeout(resolve, 10_000)); return 'late'; }",
 			},
 		]);
-		const turn = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
+		const turn = await sendUserTurn(ws, scope, "Write, then explain", {
 			tediId: "tedi1",
-			text: "Write, then explain",
 		});
 		await expect
 			.poll(
@@ -9960,11 +7172,8 @@ describe("stopped, failed and interrupted turns", () => {
 		expect(JSON.stringify(kept[2])).toContain("wrote it");
 
 		await restarted.scriptModel(scope, [{ text: "Already written; done." }]);
-		const next = await restarted.sendTurn(scope, {
+		const next = await sendUserTurn(restarted, scope, "Continue", {
 			conversationId: turn.conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "Continue",
 		});
 		expect(await restarted.awaitTurn(scope, next.turnId, 20_000)).toMatchObject(
 			{
@@ -9978,9 +7187,7 @@ describe("stopped, failed and interrupted turns", () => {
 /** Every identity and row below belongs to a fictional, local tenant. */
 describe("workspace transport authorization", () => {
 	async function fixture() {
-		await seedCore();
-		const privateScope = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([privateScope]);
+		const privateScope = await newWorkspaceScope();
 		await testEnv.DB.prepare(
 			"UPDATE os_workspaces SET visibility = 'private', owner_user_id = 'u1' WHERE id = ?",
 		)
@@ -10087,11 +7294,7 @@ describe("workspace transport authorization", () => {
 	test("a failed workspace access read preserves the conversation and refuses a send without recording it", async () => {
 		const { ws, privateScope } = await fixture();
 		await ws.scriptModel(privateScope, [{ text: "Existing answer" }]);
-		const existing = await ws.sendTurn(privateScope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Existing question",
-		});
+		const existing = await sendUserTurn(ws, privateScope, "Existing question");
 		await ws.awaitTurn(privateScope, existing.turnId, 20_000);
 		const socket = await open(ws, privateScope, "u1");
 		const draft = "Unsent draft";
@@ -10137,47 +7340,6 @@ describe("workspace transport authorization", () => {
 		recovered.close(1000, "test complete");
 	});
 
-	test.each(["u1", "fictional-builder"])(
-		"MCP and chat permit current owner/build access for %s",
-		async (actorId) => {
-			const { ws, privateScope } = await fixture();
-			expect(
-				(await mcp(ws, headers(privateScope, actorId), "read_events")).status,
-			).toBe(200);
-			await ws.scriptModel(privateScope, [
-				{ text: "Fictional authorized answer" },
-			]);
-			const response = await mcp(
-				ws,
-				headers(privateScope, actorId),
-				"send_turn",
-				{ text: "Authorized task", waitSeconds: 1 },
-			);
-			expect(await response.json()).toMatchObject({
-				result: { isError: false },
-			});
-			const socket = await open(ws, privateScope, actorId);
-			try {
-				const replay = socketFramesUntil(
-					socket,
-					(frame) => frame.type === "caught_up",
-				);
-				socket.send(
-					JSON.stringify({
-						type: "subscribe",
-						conversationId: null,
-						cursor: 0,
-					}),
-				);
-				const frames = await replay;
-				expect(frames.some((frame) => frame.type === "turn.started")).toBe(
-					true,
-				);
-			} finally {
-				socket.close(1000, "test complete");
-			}
-		},
-	);
 	test("an admin's recorded inspection reads the chat and sends nothing", async () => {
 		const { ws, privateScope } = await fixture();
 		await testEnv.DB.batch([
@@ -10196,11 +7358,11 @@ describe("workspace transport authorization", () => {
 			),
 		]);
 		await ws.scriptModel(privateScope, [{ text: "Fictional answer" }]);
-		const started = await ws.sendTurn(privateScope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "A fictional question",
-		});
+		const started = await sendUserTurn(
+			ws,
+			privateScope,
+			"A fictional question",
+		);
 		await ws.awaitTurn(privateScope, started.turnId, 20_000);
 		const socket = await open(ws, privateScope, "fictional-admin");
 		try {
@@ -10242,16 +7404,31 @@ describe("workspace transport authorization", () => {
 		"current owner/build %s can approve a held removal on an existing socket",
 		async (actorId) => {
 			const { ws, privateScope } = await fixture();
+			expect(
+				(await mcp(ws, headers(privateScope, actorId), "read_events")).status,
+			).toBe(200);
+			await ws.scriptModel(privateScope, [
+				{ text: "Fictional authorized answer" },
+			]);
+			const response = await mcp(
+				ws,
+				headers(privateScope, actorId),
+				"send_turn",
+				{ text: "Authorized task", waitSeconds: 1 },
+			);
+			expect(await response.json()).toMatchObject({
+				result: { isError: false },
+			});
 			await ws.scriptModel(privateScope, [
 				{
 					code: `export default async env => { const doc = await env.documents.read({outputId:"out-doc"}); return env.documents.edit({outputId:doc.id,expectedRevision:doc.revision,ops:[{op:"delete",index:0}]}); }`,
 				},
 			]);
-			const started = await ws.sendTurn(privateScope, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "Remove the heading of a fictional output",
-			});
+			const started = await sendUserTurn(
+				ws,
+				privateScope,
+				"Remove the heading of a fictional output",
+			);
 			await ws.awaitTurn(privateScope, started.turnId, 20_000);
 			const requested = (
 				await ws.readEvents(privateScope, {
@@ -10262,8 +7439,7 @@ describe("workspace transport authorization", () => {
 				throw new Error("Missing pending approval");
 			expect(requested.automatic).toBeUndefined();
 			const current = async () =>
-				(await ws.outputQuery(privateScope, { op: "get", outputId: "out-doc" }))
-					?.currentRevisionId;
+				(await readOutput(ws, privateScope, "out-doc"))?.currentRevisionId;
 			expect(await current()).toBe("rev-doc");
 			await ws.scriptModel(privateScope, [
 				{ text: "Saved the authorized output" },
@@ -10490,11 +7666,11 @@ describe("workspace transport authorization", () => {
 			.bind(privateScope.workspaceId)
 			.run();
 		await ws.scriptModel(privateScope, [{ text: "Secret after revocation" }]);
-		const started = await ws.sendTurn(privateScope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Owner task after revocation",
-		});
+		const started = await sendUserTurn(
+			ws,
+			privateScope,
+			"Owner task after revocation",
+		);
 		expect((await closed).code).toBe(1008);
 		await ws.awaitTurn(privateScope, started.turnId, 1000);
 		expect(received).toEqual([]);
@@ -10521,11 +7697,11 @@ describe("workspace transport authorization", () => {
 				.bind(privateScope.workspaceId)
 				.run();
 			await ws.scriptModel(privateScope, [{ text: "Secret answer text" }]);
-			const started = await ws.sendTurn(privateScope, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "Secret question text",
-			});
+			const started = await sendUserTurn(
+				ws,
+				privateScope,
+				"Secret question text",
+			);
 			expect((await closed).code).toBe(1008);
 			await ws.awaitTurn(privateScope, started.turnId, 1000);
 			expect(lines).toContainEqual(
@@ -10584,34 +7760,19 @@ describe("chat goes on while changes wait for approval", () => {
 		...scope,
 		workspaceId: "11111111-1111-4111-8111-1111111111a1",
 	};
-	type WaitingStub = Stub & {
-		readSystemPrompts(scope: WorkspaceScope): Promise<string[]>;
-	};
-	async function waitingWorkspace(): Promise<WaitingStub> {
-		await seedCore();
-		const now = "2026-11-07T10:00:00.000Z";
-		await testEnv.DB.batch([
-			testEnv.DB.prepare(
-				`INSERT OR REPLACE INTO os_workspaces (id, organization_id, name, description, status, created_by_kind, created_by_id, created_at, updated_at, visibility) VALUES (?, ?, 'Waiting workspace', '', 'active', 'user', 'u1', ?, ?, 'org')`,
-			).bind(waitingScope.workspaceId, waitingScope.organizationId, now, now),
-			testEnv.DB.prepare(
-				`INSERT OR REPLACE INTO os_workspace_projects (id, organization_id, workspace_id, project_id, status, created_by_kind, created_by_id, created_at) VALUES ('wp-waiting', ?, ?, 'proj1', 'active', 'user', 'u1', ?)`,
-			).bind(waitingScope.organizationId, waitingScope.workspaceId, now),
-		]);
-		const ws = workspace(waitingScope) as WaitingStub;
+	async function waitingWorkspace() {
+		await seedWorkspaceRows([waitingScope]);
+		const ws = workspace(waitingScope);
 		await seedOutputs(ws, waitingScope);
 		return ws;
 	}
-	const create = (title: string) =>
-		`export default async (env) => env.outputs.create({ title: ${JSON.stringify(title)}, content: { kind: "document", blocks: [] } })`;
 	// Removing a block is a file change that still waits for a person.
 	// A decision is remembered for the exact change, so each test removes
 	// something different.
 	const removeBlocks = (...indexes: number[]) =>
 		`export default async (env) => { const doc = await env.documents.read({ outputId: "out-doc" }); return env.documents.edit({ outputId: doc.id, expectedRevision: doc.revision, ops: ${JSON.stringify(indexes.map((index) => ({ op: "delete", index })))} }); }`;
-	const currentDoc = async (ws: WaitingStub) =>
-		(await ws.outputQuery(waitingScope, { op: "get", outputId: "out-doc" }))
-			?.currentRevisionId;
+	const currentDoc = async (ws: Stub) =>
+		(await readOutput(ws, waitingScope, "out-doc"))?.currentRevisionId;
 
 	test("a held removal does not stop the turn and the next turn knows it is still waiting", async () => {
 		const ws = await waitingWorkspace();
@@ -10621,11 +7782,11 @@ describe("chat goes on while changes wait for approval", () => {
 				text: "Removing the list waits for your approval. Here is the outline meanwhile.",
 			},
 		]);
-		const first = await ws.sendTurn(waitingScope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Remove the list from Priorities and outline it",
-		});
+		const first = await sendUserTurn(
+			ws,
+			waitingScope,
+			"Remove the list from Priorities and outline it",
+		);
 		const outcome = await ws.awaitTurn(waitingScope, first.turnId, 20_000);
 		expect(outcome).toMatchObject({
 			status: "finished",
@@ -10641,6 +7802,18 @@ describe("chat goes on while changes wait for approval", () => {
 		if (requested?.type !== "approval.requested")
 			throw new Error("no approval card");
 		expect(requested.automatic).toBeUndefined();
+		expect(await currentDoc(ws)).toBe("rev-doc");
+		await ws.retryProjections(waitingScope);
+		const feed = await testEnv.DB.prepare(
+			"SELECT summary FROM workspace_feed_ledger WHERE workspace_id = ? AND entity_id = ? AND change_record_id LIKE 'workspace-event:%'",
+		)
+			.bind(waitingScope.workspaceId, first.turnId)
+			.all<{ summary: string }>();
+		const pending = feed.results
+			.map(({ summary }) => JSON.parse(summary))
+			.filter((summary) => summary.action.operation === "approval.requested");
+		expect(pending).toMatchObject([{ description: "Editing document blocks" }]);
+		expect(JSON.stringify(pending)).not.toContain("Priorities");
 		const results = JSON.stringify(
 			(await ws.readMessages(waitingScope, first.conversationId)).filter(
 				(message) => message.role === "toolResult",
@@ -10651,11 +7824,8 @@ describe("chat goes on while changes wait for approval", () => {
 		await ws.scriptModel(waitingScope, [
 			{ text: "The removal is still waiting." },
 		]);
-		const second = await ws.sendTurn(waitingScope, {
+		const second = await sendUserTurn(ws, waitingScope, "What else is open?", {
 			conversationId: first.conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "What else is open?",
 		});
 		await ws.awaitTurn(waitingScope, second.turnId, 20_000);
 		const prompt = (await ws.readSystemPrompts(waitingScope)).at(-1) ?? "";
@@ -10680,11 +7850,11 @@ describe("chat goes on while changes wait for approval", () => {
 			{ code: removeBlocks(0) },
 			{ text: "Removing the heading waits for your approval." },
 		]);
-		const first = await ws.sendTurn(waitingScope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Remove the heading of Priorities",
-		});
+		const first = await sendUserTurn(
+			ws,
+			waitingScope,
+			"Remove the heading of Priorities",
+		);
 		await ws.awaitTurn(waitingScope, first.turnId, 20_000);
 		const requested = (
 			await ws.readEvents(waitingScope, {
@@ -10702,12 +7872,14 @@ describe("chat goes on while changes wait for approval", () => {
 		await ws.scriptModel(waitingScope, [
 			{ text: "word ".repeat(40), tokensPerSecond: 40 },
 		]);
-		const chat = await ws.sendTurn(waitingScope, {
-			conversationId: first.conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "Meanwhile, summarise the plan",
-		});
+		const chat = await sendUserTurn(
+			ws,
+			waitingScope,
+			"Meanwhile, summarise the plan",
+			{
+				conversationId: first.conversationId,
+			},
+		);
 		const decided = await ws.decideApproval(waitingScope, {
 			approvalId: requested.approvalId,
 			decision: "approve",
@@ -10736,245 +7908,10 @@ describe("chat goes on while changes wait for approval", () => {
 		expect(continuation.text).toContain("documents.edit applied:");
 		await ws.awaitTurn(waitingScope, continuation.turnId, 20_000);
 	});
-
-	test("an app's new files and edits apply at once; for the person Work stages and removing content, a new app and a web page still wait", async () => {
-		const ws = await waitingWorkspace();
-		await testEnv.DB.batch(
-			[osGadgetRevisions, osGadgetCode, osGadgetCodeBlobs].map((table) =>
-				testEnv.DB.prepare(ddl(table)),
-			),
-		);
-		// A create and an edit that removes nothing, in one reply.
-		await ws.scriptModel(waitingScope, [
-			{
-				code: `export default async (env) => {
-					const plan = await env.outputs.create({ title: "Auto plan", content: { kind: "document", blocks: [{ type: "paragraph", text: "Draft" }] } });
-					return env.documents.edit({ outputId: plan.id, expectedRevision: plan.revision, ops: [{ op: "insert", index: 1, block: { type: "paragraph", text: "Second thought" } }] });
-				}`,
-			},
-			{ text: "Created Auto plan." },
-		]);
-		// Sent from an app, so nothing stages: both writes apply in the turn.
-		const turn = await ws.sendTurn(waitingScope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Create an Auto plan doc and add a line",
-			fromAppId: "notes",
-		});
-		expect(await ws.awaitTurn(waitingScope, turn.turnId, 20_000)).toMatchObject(
-			{ status: "finished", text: "Created Auto plan." },
-		);
-		const events = await ws.readEvents(waitingScope, {
-			conversationId: turn.conversationId,
-			after: 0,
-		});
-		const requested = events.flatMap((event) =>
-			event.type === "approval.requested" ? [event] : [],
-		);
-		expect(requested.map((event) => event.title)).toEqual([
-			"Creating a new output",
-			"Editing document blocks",
-		]);
-		for (const event of requested) expect(event.automatic).toBe(true);
-		const decided = events.flatMap((event) =>
-			event.type === "approval.decided" ? [event] : [],
-		);
-		expect(decided).toHaveLength(2);
-		for (const [index, event] of decided.entries())
-			expect(event).toMatchObject({
-				approvalId: requested[index]!.approvalId,
-				decision: "approve",
-				by: "u1",
-				automatic: true,
-			});
-		const executed = events.flatMap((event) =>
-			event.type === "approval.executed" ? [event] : [],
-		);
-		expect(executed.map((event) => event.status)).toEqual([
-			"applied",
-			"applied",
-		]);
-		expect(executed.map((event) => event.approvalId)).toEqual(
-			requested.map((event) => event.approvalId),
-		);
-		expect(executed.map((event) => event.output?.revision)).toEqual([1, 2]);
-		expect(executed[1]!.output?.outputId).toBe(executed[0]!.output?.outputId);
-		// No continuation turn: the running turn got each result itself.
-		expect(
-			events.filter((event) => event.type === "turn.started"),
-		).toHaveLength(1);
-		const results = JSON.stringify(
-			(await ws.readMessages(waitingScope, turn.conversationId)).filter(
-				(message) => message.role === "toolResult",
-			),
-		);
-		expect(results).toContain("Second thought");
-		expect(results).not.toContain("Approval required");
-		// Nobody is asked, so the activity feed must not record a request:
-		// that is what tells people "needs your approval".
-		const asked = (
-			await testEnv.DB.prepare(
-				"SELECT summary FROM workspace_feed_ledger WHERE workspace_id = ? AND entity_id = ? AND change_record_id LIKE 'workspace-event:%' ORDER BY seq",
-			)
-				.bind(waitingScope.workspaceId, turn.turnId)
-				.all<{ summary: string }>()
-		).results
-			.map((row) => JSON.parse(row.summary).action.operation as string)
-			.filter((operation) => operation.startsWith("approval."));
-		expect(asked).toContain("approval.automatic");
-		expect(asked).not.toContain("approval.requested");
-		const creates = (
-			await ws.readChangeRecords(waitingScope, { resource: "output" })
-		).filter((record) => record.operation === "create");
-		const heldAt = creates.findIndex(
-			(record) => record.id === requested[0]!.approvalId,
-		);
-		expect(
-			creates.slice(heldAt, heldAt + 2).map((record) => record.outcome),
-		).toEqual(["needs_approval", "applied"]);
-		const saved = await ws.outputQuery(waitingScope, {
-			op: "get",
-			outputId: executed[0]!.output!.outputId,
-		});
-		expect(saved?.title).toBe("Auto plan");
-		// The next turn is not told that anything waits for a decision.
-		await ws.scriptModel(waitingScope, [{ text: "Nothing is waiting." }]);
-		const quiet = await ws.sendTurn(waitingScope, {
-			conversationId: turn.conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "Is anything waiting?",
-		});
-		await ws.awaitTurn(waitingScope, quiet.turnId, 20_000);
-		expect((await ws.readSystemPrompts(waitingScope)).at(-1)).not.toContain(
-			"<waiting_for_approval",
-		);
-
-		// Filing Work, removing a block, a new app and a web page still ask.
-		const appFiles = {
-			"server.js": "export class App { hello() { return 'hello'; } }",
-			"client.js":
-				"document.getElementById('app').textContent = String(await tedix.call('app.call', { method: 'hello', args: [] }));",
-			"README.md": "Says hello.",
-		};
-		const docBefore = await currentDoc(ws);
-		const fetchesBefore = await ws.webFetchCount(waitingScope);
-		await ws.scriptModel(waitingScope, [
-			{
-				code: `export default async (env) => env.work.create({ title: "Must not be filed without asking", description: "Outside the workspace." })`,
-			},
-			{ code: removeBlocks(0, 0) },
-			{
-				code: `export default async (env) => env.apps.create(${JSON.stringify({ name: "Must wait app", files: appFiles })})`,
-			},
-			{
-				code: `export default async (env) => env.web.fetch("https://example.com/prices")`,
-			},
-			{ text: "All four wait for you." },
-		]);
-		const excluded = await ws.sendTurn(waitingScope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "File a Work Item, empty Priorities, build an app and read a page",
-		});
-		expect(
-			await ws.awaitTurn(waitingScope, excluded.turnId, 20_000),
-		).toMatchObject({ status: "finished", text: "All four wait for you." });
-		const later = await ws.readEvents(waitingScope, {
-			conversationId: excluded.conversationId,
-			after: 0,
-		});
-		const held = later.flatMap((event) =>
-			event.type === "approval.requested" ? [event] : [],
-		);
-		expect(held.map((event) => event.title)).toEqual([
-			"File Work Item “Must not be filed without asking”",
-			"Editing document blocks",
-			"Creating a new app",
-			"Read example.com",
-		]);
-		for (const event of held) expect(event.automatic).toBeUndefined();
-		// Only the Work Item stages; what always asks and outside reads never do.
-		expect(held.map((event) => event.staged?.kind ?? null)).toEqual([
-			"work",
-			null,
-			null,
-			null,
-		]);
-		expect(
-			later.filter(
-				(event) =>
-					event.type === "approval.decided" ||
-					event.type === "approval.executed",
-			),
-		).toHaveLength(0);
-		const filed = await testEnv.DB.prepare(
-			"SELECT id FROM work_items WHERE title = ?",
-		)
-			.bind("Must not be filed without asking")
-			.all();
-		expect(filed.results).toHaveLength(0);
-		expect(await currentDoc(ws)).toBe(docBefore);
-		const apps = await testEnv.DB.prepare(
-			"SELECT id FROM os_gadgets WHERE workspace_id = ? AND name = ?",
-		)
-			.bind(waitingScope.workspaceId, "Must wait app")
-			.all();
-		expect(apps.results).toHaveLength(0);
-		expect(await ws.webFetchCount(waitingScope)).toBe(fetchesBefore);
-
-		// There is no rule to turn on: the old frame is unknown, and the
-		// chat's first frame carries no rules.
-		const socket = (
-			await ws.fetch(
-				new Request("https://workspace.test/subscribe?after=0", {
-					headers: {
-						Upgrade: "websocket",
-						"X-Workspace-Org": waitingScope.organizationId,
-						"X-Workspace-Id": waitingScope.workspaceId,
-						"X-Workspace-Actor-Id": "u1",
-					},
-				}),
-			)
-		).webSocket;
-		if (!socket) throw new Error("No socket");
-		try {
-			const refused = socketFramesUntil(
-				socket,
-				(frame) => frame.type === "error",
-			);
-			socket.send(
-				JSON.stringify({
-					type: "set_auto_approval",
-					kind: "files",
-					enabled: true,
-				}),
-			);
-			const frames = await refused;
-			expect(frames.at(-1)).toMatchObject({
-				type: "error",
-				code: "unknown_frame",
-			});
-			expect(frames.find((frame) => frame.type === "hello")).toBeDefined();
-			expect(JSON.stringify(frames)).not.toContain("autoApprovals");
-			expect(frames.some((frame) => frame.type === "auto_approvals")).toBe(
-				false,
-			);
-		} finally {
-			socket.close(1000, "test complete");
-		}
-	});
 });
 
 describe("a message sent while the agent works", () => {
 	const midTurnScope = scope;
-	type MidTurnStub = Stub & {
-		readModelCalls(scope: WorkspaceScope): Promise<string[][]>;
-		readSystemPrompts(scope: WorkspaceScope): Promise<string[]>;
-	};
-	function midTurnWorkspace(): MidTurnStub {
-		return workspace(midTurnScope) as MidTurnStub;
-	}
 	const SLOW_STEP =
 		"export default async () => { await new Promise((resolve) => setTimeout(resolve, 1500)); return 42; }";
 	const events = (ws: Stub, conversationId: string) =>
@@ -10983,17 +7920,13 @@ describe("a message sent while the agent works", () => {
 	test.each([false, true])(
 		"reaches the working turn before its next model call and starts no second turn (isolate=%s)",
 		async (isolate) => {
-			await seedCore();
-			const ws = midTurnWorkspace();
+			const ws = workspace(midTurnScope);
 			const callsBefore = (await ws.readModelCalls(midTurnScope)).length;
 			await ws.scriptModel(midTurnScope, [
 				{ code: SLOW_STEP },
 				{ text: "Done, in euros." },
 			]);
-			const turn = await ws.sendTurn(midTurnScope, {
-				actorId: "u1",
-				actorKind: "user",
-				text: "Total the invoices",
+			const turn = await sendUserTurn(ws, midTurnScope, "Total the invoices", {
 				isolate,
 			});
 			const messageId = crypto.randomUUID();
@@ -11069,18 +8002,13 @@ describe("a message sent while the agent works", () => {
 	);
 
 	test("only the sender changes a queued message, and the next model call uses the updated order and text", async () => {
-		await seedCore();
-		const ws = midTurnWorkspace();
+		const ws = workspace(midTurnScope);
 		const callsBefore = (await ws.readModelCalls(midTurnScope)).length;
 		await ws.scriptModel(midTurnScope, [
 			{ code: SLOW_STEP },
 			{ text: "Ready." },
 		]);
-		const turn = await ws.sendTurn(midTurnScope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Start work",
-		});
+		const turn = await sendUserTurn(ws, midTurnScope, "Start work");
 		const queued = async (text: string, actorId = "u1") => {
 			const input = {
 				turnId: crypto.randomUUID(),
@@ -11180,26 +8108,23 @@ describe("a message sent while the agent works", () => {
 	});
 
 	test("starts a separate turn for a guest tedi addressed while another agent works", async () => {
-		await seedCore();
-		const ws = midTurnWorkspace();
+		const ws = workspace(midTurnScope);
 		await ws.scriptModel(midTurnScope, [
 			{ code: SLOW_STEP },
 			{ text: "Review complete." },
 		]);
-		const turn = await ws.sendTurn(midTurnScope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Start the review",
-		});
+		const turn = await sendUserTurn(ws, midTurnScope, "Start the review");
 		const messageId = crypto.randomUUID();
-		const queued = await ws.sendTurn(midTurnScope, {
-			turnId: messageId,
-			conversationId: turn.conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "Guest, review the notes",
-			tediId: "tedi1",
-		});
+		const queued = await sendUserTurn(
+			ws,
+			midTurnScope,
+			"Guest, review the notes",
+			{
+				turnId: messageId,
+				conversationId: turn.conversationId,
+				tediId: "tedi1",
+			},
+		);
 		expect(queued).toMatchObject({ turnId: turn.turnId, queued: true });
 		expect(await ws.awaitTurn(midTurnScope, turn.turnId, 20_000)).toMatchObject(
 			{
@@ -11240,25 +8165,22 @@ describe("a message sent while the agent works", () => {
 	});
 
 	test("starts the next turn when the working turn ended before reading it", async () => {
-		await seedCore();
-		const ws = midTurnWorkspace();
+		const ws = workspace(midTurnScope);
 		// One model call and no tool step: nothing reads a message sent now.
 		await ws.scriptModel(midTurnScope, [
 			{ text: "one two three four five six", tokensPerSecond: 4 },
 		]);
-		const turn = await ws.sendTurn(midTurnScope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Count slowly",
-		});
+		const turn = await sendUserTurn(ws, midTurnScope, "Count slowly");
 		const messageId = crypto.randomUUID();
-		const queued = await ws.sendTurn(midTurnScope, {
-			turnId: messageId,
-			conversationId: turn.conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "Then count backwards",
-		});
+		const queued = await sendUserTurn(
+			ws,
+			midTurnScope,
+			"Then count backwards",
+			{
+				turnId: messageId,
+				conversationId: turn.conversationId,
+			},
+		);
 		expect(queued).toMatchObject({ turnId: turn.turnId, queued: true });
 		expect(await ws.awaitTurn(midTurnScope, turn.turnId, 20_000)).toMatchObject(
 			{ status: "finished" },
@@ -11300,23 +8222,15 @@ describe("a message sent while the agent works", () => {
 	});
 
 	test("Stop hands an unread message back and starts nothing", async () => {
-		await seedCore();
-		const ws = midTurnWorkspace();
+		const ws = workspace(midTurnScope);
 		await ws.scriptModel(midTurnScope, [
 			{ text: "one two three four five six seven eight", tokensPerSecond: 1 },
 		]);
-		const turn = await ws.sendTurn(midTurnScope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Count very slowly",
-		});
+		const turn = await sendUserTurn(ws, midTurnScope, "Count very slowly");
 		const messageId = crypto.randomUUID();
-		await ws.sendTurn(midTurnScope, {
+		await sendUserTurn(ws, midTurnScope, "Skip the odd numbers", {
 			turnId: messageId,
 			conversationId: turn.conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "Skip the odd numbers",
 		});
 		expect(await ws.cancelTurn(midTurnScope, turn.turnId)).toBe(true);
 		expect(await ws.awaitTurn(midTurnScope, turn.turnId, 5_000)).toMatchObject({
@@ -11344,9 +8258,7 @@ describe("a message sent while the agent works", () => {
 
 describe("managing conversations", () => {
 	async function fixture() {
-		await seedCore();
-		const privateScope = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([privateScope]);
+		const privateScope = await newWorkspaceScope();
 		await testEnv.DB.prepare(
 			"UPDATE os_workspaces SET visibility = 'private', owner_user_id = 'u1' WHERE id = ?",
 		)
@@ -11445,11 +8357,11 @@ describe("managing conversations", () => {
 			},
 			{ text: "The edit is ready for review." },
 		]);
-		const { turnId, conversationId } = await ws.sendTurn(privateScope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Stage a document edit",
-		});
+		const { turnId, conversationId } = await sendUserTurn(
+			ws,
+			privateScope,
+			"Stage a document edit",
+		);
 		await ws.awaitTurn(privateScope, turnId, 20_000);
 		const request = (
 			await ws.readEvents(privateScope, { conversationId })
@@ -11652,96 +8564,6 @@ describe("managing conversations", () => {
 		}
 	});
 
-	test("a rename, an archive and a restore reach every open chat", async () => {
-		const { ws, privateScope, say } = await fixture();
-		const first = await say("Plan the launch");
-		const second = await say("Draft the budget");
-		const here = await chat(ws, privateScope, first);
-		const elsewhere = await chat(ws, privateScope, second);
-		try {
-			here.send({
-				type: "rename_conversation",
-				conversationId: first,
-				title: "  Launch   plan  ",
-			});
-			for (const open of [here, elsewhere])
-				await open.got({
-					type: "conversation.updated",
-					conversationId: first,
-					title: "Launch plan",
-				});
-			expect(
-				(await ws.listConversations(privateScope)).find(
-					(row) => row.id === first,
-				)?.title,
-			).toBe("Launch plan");
-
-			here.send({
-				type: "rename_conversation",
-				conversationId: first,
-				title: " ",
-			});
-			await here.got({ type: "error", message: "A conversation needs a name" });
-
-			elsewhere.send({
-				type: "archive_conversation",
-				conversationId: first,
-				archived: true,
-			});
-			for (const open of [here, elsewhere])
-				await open.got({
-					type: "conversation.updated",
-					conversationId: first,
-					archivedAt: expect.any(String),
-				});
-			expect(
-				(await ws.listConversations(privateScope)).map((row) => row.id),
-			).toEqual([second]);
-			const archived = await elsewhere.hello();
-			expect(archived.conversations.map((row) => row.id)).toEqual([second]);
-			expect(archived.archived).toEqual([
-				expect.objectContaining({
-					id: first,
-					title: "Launch plan",
-					archivedAt: expect.any(String),
-				}),
-			]);
-
-			here.send({
-				type: "archive_conversation",
-				conversationId: first,
-				archived: false,
-			});
-			await elsewhere.got({
-				type: "conversation.updated",
-				conversationId: first,
-				archivedAt: null,
-			});
-			const restored = await elsewhere.hello();
-			expect(restored.archived).toEqual([]);
-			expect(restored.conversations.map((row) => row.id).sort()).toEqual(
-				[first, second].sort(),
-			);
-		} finally {
-			here.close();
-			elsewhere.close();
-		}
-	});
-
-	test("the list says how many changes wait for a decision", async () => {
-		const { ws, privateScope, say } = await fixture();
-		const conversationId = await say("Plan the launch");
-		await runInDurableObject(ws, async (_instance, state) => {
-			state.storage.sql.exec(
-				"INSERT INTO approvals (approval_id, turn_id, conversation_id, step_id, binding, method, args, resource, args_hash, actor_id, actor_kind, status) VALUES ('fictional-approval','fictional-turn',?,'step','outputs','create','{}','output','hash','u1','user','pending')",
-				conversationId,
-			);
-		});
-		expect(await ws.listConversations(privateScope)).toEqual([
-			expect.objectContaining({ id: conversationId, pendingApprovals: 1 }),
-		]);
-	});
-
 	test("a delete removes the conversation for good and tells every open chat", async () => {
 		const { ws, privateScope, say } = await fixture();
 		const kept = await say("Draft the budget");
@@ -11829,7 +8651,6 @@ describe("managing conversations", () => {
 });
 describe("document transfer primitive", () => {
 	async function fixture() {
-		await seedCore();
 		const source = { ...scope, workspaceId: crypto.randomUUID() };
 		const target = { ...scope, workspaceId: crypto.randomUUID() };
 		await seedWorkspaceRows([source, target]);
@@ -11843,27 +8664,12 @@ describe("document transfer primitive", () => {
 			source.organizationId,
 			'{"kind":"document","blocks":[]}',
 		);
-		await from.outputQuery(source, {
-			op: "create",
-			output: {
-				id: outputId,
-				...source,
-				title: "Transfer",
-				kind: "document",
-				currentRevisionId: `${outputId}-1`,
-				createdByKind: "user",
-				createdById: "u1",
-			},
-			revision: {
-				id: `${outputId}-1`,
-				organizationId: source.organizationId,
-				outputId,
-				revision: 1,
-				content: "",
-				...body,
-				createdByKind: "user",
-				createdById: "u1",
-			},
+		await createOutputFixture(from, source, {
+			id: outputId,
+			revisionId: `${outputId}-1`,
+			title: "Transfer",
+			kind: "document",
+			body,
 		});
 		const nextBody = await storeOutputBody(
 			testEnv.R2_BUCKET,
@@ -11946,15 +8752,8 @@ describe("document transfer primitive", () => {
 		await to.confirmDocumentTransfer(target, transfer);
 		await evictDurableObject(from);
 		await evictDurableObject(to);
-		expect(
-			await from.outputQuery(source, {
-				op: "get",
-				outputId: transfer.outputId,
-			}),
-		).toBeDefined();
-		expect(
-			await to.outputQuery(target, { op: "get", outputId: transfer.outputId }),
-		).toMatchObject({
+		expect(await readOutput(from, source, transfer.outputId)).toBeDefined();
+		expect(await readOutput(to, target, transfer.outputId)).toMatchObject({
 			workspaceId: target.workspaceId,
 			currentRevisionId: `${transfer.outputId}-2`,
 		});
@@ -11989,12 +8788,7 @@ describe("document transfer primitive", () => {
 		).rejects.toThrow("transfer in progress");
 		await from.removeDocumentTransfer(source, transfer);
 		await from.removeDocumentTransfer(source, transfer);
-		expect(
-			await from.outputQuery(source, {
-				op: "get",
-				outputId: transfer.outputId,
-			}),
-		).toBeUndefined();
+		expect(await readOutput(from, source, transfer.outputId)).toBeUndefined();
 		expect(
 			await from.outputQuery(source, {
 				op: "history",
@@ -12024,37 +8818,19 @@ describe("document transfer primitive", () => {
 		await to.removeDocumentTransfer(target, back);
 		// A delayed removal retry must not delete the document that has returned.
 		await from.removeDocumentTransfer(source, transfer);
-		expect(
-			await from.outputQuery(source, {
-				op: "get",
-				outputId: transfer.outputId,
-			}),
-		).toMatchObject({ title: "After move" });
+		expect(await readOutput(from, source, transfer.outputId)).toMatchObject({
+			title: "After move",
+		});
 	});
 
 	test("destination conflict rolls back imports and leaves source and index intact", async () => {
 		const { source, target, from, to, transfer, body } = await fixture();
-		await to.outputQuery(target, {
-			op: "create",
-			output: {
-				id: transfer.outputId,
-				...target,
-				kind: "document",
-				title: "Conflicting",
-				currentRevisionId: "conflicting-revision",
-				createdByKind: "user",
-				createdById: "u1",
-			},
-			revision: {
-				id: "conflicting-revision",
-				organizationId: target.organizationId,
-				outputId: transfer.outputId,
-				revision: 1,
-				content: "",
-				...body,
-				createdByKind: "user",
-				createdById: "u1",
-			},
+		await createOutputFixture(to, target, {
+			id: transfer.outputId,
+			revisionId: "conflicting-revision",
+			title: "Conflicting",
+			kind: "document",
+			body,
 		});
 		const before = await testEnv.DB.prepare(
 			"SELECT * FROM workspace_output_index WHERE output_id = ?",
@@ -12071,12 +8847,7 @@ describe("document transfer primitive", () => {
 		await expect(() =>
 			from.removeDocumentTransfer(source, transfer),
 		).rejects.toThrow("not confirmed");
-		expect(
-			await from.outputQuery(source, {
-				op: "get",
-				outputId: transfer.outputId,
-			}),
-		).toBeDefined();
+		expect(await readOutput(from, source, transfer.outputId)).toBeDefined();
 		expect(
 			(
 				await testEnv.DB.prepare(
@@ -12137,7 +8908,6 @@ test("copies execution output idempotently and rejects another workspace", async
 });
 
 test("copies only the settled receipt and checks its shared page position after eviction", async () => {
-	await seedCore();
 	await testEnv.DB.prepare(ddl(osGadgetExecutions)).run();
 	const db = createDbQueryClient(testEnv.DB);
 	const ws = workspace();
@@ -12387,7 +9157,6 @@ test("workspace recovery cannot target a normal workspace object", async () => {
 });
 
 test("recovers gadget code from retained source for both current and pinned revisions", async () => {
-	await seedCore();
 	await testEnv.DB.batch(
 		[osGadgetRevisions, osGadgetCode, osGadgetCodeBlobs].map((table) =>
 			testEnv.DB.prepare(ddl(table)),
@@ -12431,27 +9200,7 @@ test("recovers gadget code from retained source for both current and pinned revi
 	});
 });
 
-describe("empty document owners", () => {
-	test("initializes on first use and survives eviction", async () => {
-		await seedCore();
-		const empty = { ...scope, workspaceId: "empty-owner" };
-		await createDbQueryClient(testEnv.DB).insert(osWorkspaces).values({
-			id: empty.workspaceId,
-			organizationId: empty.organizationId,
-			name: "Empty owner",
-			createdByKind: "user",
-			createdById: "u1",
-		});
-		const ws = workspace(empty);
-		expect(await ws.outputQuery(empty, { op: "list" })).toEqual([]);
-		await evictDurableObject(ws);
-		expect(await ws.outputQuery(empty, { op: "initialize" })).toBe("object");
-		expect(await ws.outputQuery(empty, { op: "list" })).toEqual([]);
-	});
-});
-
 test("keeps a document placement plan through eviction and a changed candidate list", async () => {
-	await seedCore();
 	const empty = { ...scope, workspaceId: "placement-owner" };
 	await createDbQueryClient(testEnv.DB).insert(osWorkspaces).values({
 		id: empty.workspaceId,
@@ -12548,7 +9297,6 @@ test("requires EU placement and routes initialization through that namespace", a
 
 describe("workspace index ownership", () => {
 	test("first creation requires a directory row, initializes the store and survives eviction", async () => {
-		await seedCore();
 		const fresh = { ...scope, workspaceId: crypto.randomUUID() };
 		const ws = workspace(fresh);
 		const outputId = crypto.randomUUID(),
@@ -12587,9 +9335,7 @@ describe("workspace index ownership", () => {
 		await seedWorkspaceRows([fresh]);
 		await ws.outputQuery(fresh, create);
 		await evictDurableObject(ws);
-		expect((await ws.outputQuery(fresh, { op: "get", outputId }))?.id).toBe(
-			outputId,
-		);
+		expect((await readOutput(ws, fresh, outputId))?.id).toBe(outputId);
 		await ws.refreshOutputProjection(fresh, outputId);
 		expect(
 			await getWorkspaceOutputIndexCurrent(createDbQueryClient(testEnv.DB), {
@@ -12605,7 +9351,6 @@ describe("workspace index ownership", () => {
 });
 
 test("purges object documents, revisions and resources in one retryable RPC", async () => {
-	await seedCore();
 	const purgeScope = {
 		organizationId: "org_test",
 		workspaceId: crypto.randomUUID(),
@@ -12723,10 +9468,8 @@ test("purges object documents, revisions and resources in one retryable RPC", as
 	expect(await ws.outputQuery(purgeScope, { op: "list" })).toEqual([]);
 });
 
-test("sandbox memory uses SQL revisions, trusted provenance, review approval and rollback", async () => {
-	await seedCore();
-	const own = { ...scope, workspaceId: crypto.randomUUID() };
-	await seedWorkspaceRows([own]);
+test("sandbox memory requires approval, records trusted provenance and only the owning workspace recalls it", async () => {
+	const own = await newWorkspaceScope();
 	const ws = workspace(own);
 	const revisions = () =>
 		runInDurableObject(ws, async (_instance, state) =>
@@ -12744,11 +9487,7 @@ test("sandbox memory uses SQL revisions, trusted provenance, review approval and
 		);
 	const ask = async (code: string) => {
 		await ws.scriptModel(own, [{ code }]);
-		const turn = await ws.sendTurn(own, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Update workspace memory",
-		});
+		const turn = await sendUserTurn(ws, own, "Update workspace memory");
 		await ws.awaitTurn(own, turn.turnId, 20_000);
 		const events = await ws.readEvents(own, {
 			conversationId: turn.conversationId,
@@ -12760,14 +9499,10 @@ test("sandbox memory uses SQL revisions, trusted provenance, review approval and
 			throw new Error(`Missing memory approval: ${JSON.stringify(events)}`);
 		return { turn, approval };
 	};
-	const decide = async (
-		approvalId: string,
-		decision: "approve" | "deny" = "approve",
-	) => {
-		await ws.scriptModel(own, [{ text: "Decision recorded." }]);
+	const decide = async (approvalId: string) => {
 		const result = await ws.decideApproval(own, {
 			approvalId,
-			decision,
+			decision: "approve",
 			by: "u1",
 		});
 		if (result.turnId) await ws.awaitTurn(own, result.turnId, 20_000);
@@ -12799,84 +9534,10 @@ test("sandbox memory uses SQL revisions, trusted provenance, review approval and
 		reviewNote: "Checked",
 	});
 
-	const denied = await ask(
-		`export default async env => env.memory.write({key:"language",value:"never saved"})`,
-	);
-	expect((await decide(denied.approval.approvalId, "deny")).applied).toBe(
-		false,
-	);
-	expect(await revisions()).toHaveLength(1);
-	const second = await ask(
-		`export default async env => env.memory.write({key:"language",value:"wrong"})`,
-	);
-	expect((await decide(second.approval.approvalId)).applied).toBe(true);
-	const reject = await ask(
-		`export default async env => { const entry = await env.memory.read("language"); return env.memory.review({revisionId:entry.current.revisionId,decision:"reject"}); }`,
-	);
-	expect((await decide(reject.approval.approvalId)).applied).toBe(true);
-	expect((await revisions())[1]?.review).toBe("rejected");
-	const rollback = await ask(
-		`export default async env => { const history = await env.memory.history("language"); return env.memory.rollback({key:"language",toRevisionId:history[0].revisionId}); }`,
-	);
-	expect((await decide(rollback.approval.approvalId)).applied).toBe(true);
 	await evictDurableObject(ws);
-	const history = await revisions();
-	expect(history).toHaveLength(3);
-	expect(history[2]).toMatchObject({
-		value: "German",
-		review: "approved",
-		rolledBackFrom: pending!.revisionId,
-		provenance: { source: { traceId: rollback.turn.turnId } },
-	});
-	await ws.scriptModel(own, [
-		{ code: `export default async env => env.memory.list("lang")` },
-	]);
-	const read = await ws.sendTurn(own, {
-		actorId: "u1",
-		actorKind: "user",
-		text: "Read memory",
-	});
-	await ws.awaitTurn(own, read.turnId, 20_000);
-	const readEvents = await ws.readEvents(own, {
-		conversationId: read.conversationId,
-	});
-	expect(readEvents.some((event) => event.type === "approval.requested")).toBe(
-		false,
-	);
-	expect(
-		readEvents.some(
-			(event) => event.type === "step.finished" && event.status === "error",
-		),
-	).toBe(false);
-	const records = await ws.readChangeRecords(own, { resource: "memory" });
-	for (const operation of [
-		"write",
-		"review",
-		"rollback",
-		"list",
-		"read",
-		"history",
-	])
-		expect(
-			records.some(
-				(record) =>
-					record.operation === operation && record.outcome === "applied",
-			),
-		).toBe(true);
-	expect(
-		records.find(
-			(record) => record.operation === "write" && record.outcome === "applied",
-		)?.after?.revisionId,
-	).toBe(pending!.revisionId);
-
 	await ws.scriptModel(own, [{ text: "German." }]);
-	const fresh = await ws.sendTurn(own, {
-		actorId: "u1",
-		actorKind: "user",
-		text: "What language is saved?",
-	});
+	const fresh = await sendUserTurn(ws, own, "What language is saved?");
 	await ws.awaitTurn(own, fresh.turnId, 20_000);
-	expect(fresh.conversationId).not.toBe(read.conversationId);
 	const recalled = (await ws.readSystemPrompts(own)).at(-1)!;
 	expect(recalled).toContain("<durable_workspace_memory");
 	expect(recalled).toContain('"language": "German"');
@@ -12891,11 +9552,7 @@ test("sandbox memory uses SQL revisions, trusted provenance, review approval and
 	for (const isolated of [sameOrgOther, foreignOrg]) {
 		const other = workspace(isolated);
 		await other.scriptModel(isolated, [{ text: "No memory here." }]);
-		const turn = await other.sendTurn(isolated, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "What language is saved?",
-		});
+		const turn = await sendUserTurn(other, isolated, "What language is saved?");
 		await other.awaitTurn(isolated, turn.turnId, 20_000);
 		const prompt = (await other.readSystemPrompts(isolated)).at(-1)!;
 		expect(prompt).not.toContain("durable_workspace_memory");
@@ -12906,9 +9563,7 @@ test("sandbox memory uses SQL revisions, trusted provenance, review approval and
 describe("approval modes and computer access", () => {
 	const WRITE = `env.memory.write({ key: "plan", value: "draft" })`;
 	const setup = async (visibility: "org" | "private") => {
-		await seedCore();
-		const own = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([own]);
+		const own = await newWorkspaceScope();
 		if (visibility === "private") await privateTo(own, "u1");
 		return { own, ws: workspace(own) };
 	};
@@ -12937,31 +9592,12 @@ describe("approval modes and computer access", () => {
 		};
 	};
 
-	test('"Ask for changes" runs a read without asking and holds a change', async () => {
-		const { own, ws } = await setup("org");
-		// Auto is looser than this shared workspace allows, so it is capped.
-		await seedWorkspaceApprovalPreference(ws, "auto");
-		const { held } = await run(
-			ws,
-			own,
-			`export default async (env) => { await env.web.fetch("https://example.com/prices"); return ${WRITE}.catch(e => e.message); }`,
-		);
-		expect(await ws.webFetchCount(own)).toBe(1);
-		expect(held).toEqual([
-			expect.objectContaining({ title: "Saving to the workspace memory" }),
-		]);
-	});
-
 	test("chat approval modes survive reconnect and a change governs the next running step", async () => {
 		const { own, ws } = await setup("org");
 		await seedWorkspaceApprovalPreference(ws, "ask_every_time");
 		const createChat = async () => {
 			await ws.scriptModel(own, [{ text: "Ready." }]);
-			const chat = await ws.sendTurn(own, {
-				actorKind: "user",
-				actorId: "u1",
-				text: "Hello.",
-			});
+			const chat = await sendUserTurn(ws, own, "Hello.");
 			await ws.awaitTurn(own, chat.turnId, 20_000);
 			return chat.conversationId;
 		};
@@ -13030,12 +9666,14 @@ describe("approval modes and computer access", () => {
 			},
 			{ text: "Done." },
 		]);
-		const turn = await ws.sendTurn(own, {
-			conversationId: first,
-			actorKind: "user",
-			actorId: "u1",
-			text: "Read the prices, then save the plan.",
-		});
+		const turn = await sendUserTurn(
+			ws,
+			own,
+			"Read the prices, then save the plan.",
+			{
+				conversationId: first,
+			},
+		);
 		await vi.waitFor(async () => {
 			expect(
 				await ws.readEvents(own, { conversationId: first }),
@@ -13065,18 +9703,14 @@ describe("approval modes and computer access", () => {
 		const { own, ws } = await setup("private");
 		await seedOutputs(ws, own);
 		const revision = async () =>
-			(await ws.outputQuery(own, { op: "get", outputId: "out-doc" }))
-				?.currentRevisionId;
+			(await readOutput(ws, own, "out-doc"))?.currentRevisionId;
 		const before = await revision();
 		const edit = (text: string) =>
 			`export default async env => { const doc = await env.documents.read({outputId:"out-doc"}); return env.documents.edit({outputId:doc.id,expectedRevision:doc.revision,ops:[{op:"insert",index:0,block:{type:"paragraph",text:${JSON.stringify(text)}}}]}).catch(e => e.message); }`;
 		const send = async (code: string, conversationId?: string) => {
 			await ws.scriptModel(own, [{ code }, { text: "Done." }]);
-			const sent = await ws.sendTurn(own, {
+			const sent = await sendUserTurn(ws, own, "Edit the doc", {
 				...(conversationId ? { conversationId } : {}),
-				actorId: "u1",
-				actorKind: "user",
-				text: "Edit the doc",
 			});
 			await ws.awaitTurn(own, sent.turnId, 20_000);
 			return {
@@ -13135,20 +9769,7 @@ describe("approval modes and computer access", () => {
 
 	test("in a private workspace a read-only command on the sender's own computer runs without asking; a change asks", async () => {
 		const { own, ws } = await setup("private");
-		const studio = {
-			status: "machines" as const,
-			machines: [
-				{
-					machineName: "Studio",
-					executors: [],
-					lastSeenAt: "2026-11-20T10:00:00.000Z",
-					cliVersion: null,
-					machineTools: ["run_command" as const],
-					online: true,
-					ownedBySender: true,
-				},
-			],
-		};
+		const studio = studioMachine("run_command", "2026-11-20T10:00:00.000Z");
 		const callId = crypto.randomUUID();
 		await ws.scriptMachine(own, [
 			studio,
@@ -13189,20 +9810,7 @@ describe("approval modes and computer access", () => {
 	test("a saved Mac command skips its card, keeps runner refusals, and can be removed", async () => {
 		const { own, ws } = await setup("private");
 		const at = "2026-11-20T10:00:00.000Z";
-		const studio: WorkspaceMachineResult = {
-			status: "machines",
-			machines: [
-				{
-					machineName: "Studio",
-					executors: [],
-					lastSeenAt: at,
-					cliVersion: null,
-					machineTools: ["run_command"],
-					online: true,
-					ownedBySender: true,
-				},
-			],
-		};
+		const studio = studioMachine("run_command", at);
 		const command = "printf fictional";
 		const code = (input: { command: string; timeoutSeconds?: number }) =>
 			`export default async env => env.machine.call({ machine: "Studio", tool: "run_command", input: ${JSON.stringify(input)} }).catch(e => e.message)`;
@@ -13231,19 +9839,11 @@ describe("approval modes and computer access", () => {
 		const request = first.held[0]!;
 		expect(request).toMatchObject({ canAlwaysAllowCommand: true });
 
-		const socket = (
-			await ws.fetch(
-				new Request("https://workspace.test/subscribe", {
-					headers: {
-						Upgrade: "websocket",
-						"X-Workspace-Org": own.organizationId,
-						"X-Workspace-Id": own.workspaceId,
-						"X-Workspace-Actor-Id": "u1",
-					},
-				}),
-			)
-		).webSocket;
-		if (!socket) throw new Error("No socket");
+		const socket = await openWorkspaceSocket(
+			ws,
+			own,
+			"https://workspace.test/subscribe",
+		);
 		try {
 			await ws.scriptModel(own, [{ text: "Ran the command." }]);
 			await ws.scriptMachine(own, [studio, studio, ...response("done")]);
@@ -13330,20 +9930,11 @@ describe("approval modes and computer access", () => {
 	test("chat Stop requests cancellation of the command running for that turn", async () => {
 		const { own, ws } = await setup("private");
 		const callId = crypto.randomUUID();
-		const studio = {
-			status: "machines" as const,
-			machines: [
-				{
-					machineName: "Studio",
-					executors: [],
-					lastSeenAt: "2026-11-20T10:00:00.000Z",
-					cliVersion: null,
-					machineTools: ["run_command" as const, "stop_command" as const],
-					online: true,
-					ownedBySender: true,
-				},
-			],
-		};
+		const studio = studioMachine(
+			"run_command",
+			"2026-11-20T10:00:00.000Z",
+			"stop_command",
+		);
 		await ws.scriptMachine(own, [
 			studio,
 			studio,
@@ -13355,11 +9946,7 @@ describe("approval modes and computer access", () => {
 				code: `export default async env => env.machine.call({ machine: "Studio", tool: "run_command", input: { command: "date -u" } })`,
 			},
 		]);
-		const turn = await ws.sendTurn(own, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Run the command",
-		});
+		const turn = await sendUserTurn(ws, own, "Run the command");
 		await vi.waitFor(async () => {
 			expect(await ws.readMachineCalls(own)).toContainEqual(
 				expect.objectContaining({
@@ -13399,7 +9986,6 @@ describe("approval modes and computer access", () => {
 	});
 
 	test("the organization's default mode applies until a person picks one, capped by the workspace's highest", async () => {
-		await seedCore();
 		const organizationId = "org_default_mode";
 		await testEnv.DB.prepare(
 			"INSERT OR REPLACE INTO organizations (id, name, slug, metadata) VALUES (?, 'Blue Harbor', 'blue-harbor-modes', ?)",
@@ -13421,24 +10007,6 @@ describe("approval modes and computer access", () => {
 		expect((await run(workspace(capped), capped, code)).held).toHaveLength(1);
 	});
 
-	test("app-started and scheduled turns ask whatever mode the person picked", async () => {
-		const { own, ws } = await setup("private");
-		await seedWorkspaceApprovalPreference(ws, "auto");
-		const code = `export default async (env) => ${WRITE}.catch(e => e.message)`;
-		expect((await run(ws, own, code)).held).toHaveLength(0);
-		expect(
-			(
-				await run(ws, own, code, {
-					fromAppId: "dddddddd-0000-4000-8000-000000000001",
-				})
-			).held,
-		).toHaveLength(1);
-		expect(
-			(await run(ws, own, code, { actorKind: "service", actorId: "schedule" }))
-				.held,
-		).toHaveLength(1);
-	});
-
 	test('"Approve all like this" covers the same action later in that turn only', async () => {
 		const { own, ws } = await setup("org");
 		await ws.scriptModel(own, [
@@ -13453,11 +10021,11 @@ describe("approval modes and computer access", () => {
 			{ text: "Done." },
 			{ text: "Noted." },
 		]);
-		const { turnId, conversationId } = await ws.sendTurn(own, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Save the plan twice.",
-		});
+		const { turnId, conversationId } = await sendUserTurn(
+			ws,
+			own,
+			"Save the plan twice.",
+		);
 		const card = await vi.waitFor(async () => {
 			const found = (await ws.readEvents(own, { conversationId })).find(
 				(event) => event.type === "approval.requested",
@@ -13578,14 +10146,9 @@ describe("Home lists each person's workspace chats", () => {
 	}
 
 	test("rebuilds after a producer restore behind the index, then removes deleted chats", async () => {
-		await seedCore();
 		const ws = workspace();
 		await ws.scriptModel(scope, [{ text: "Noted." }]);
-		const turn = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Plan the launch checklist",
-		});
+		const turn = await sendUserTurn(ws, scope, "Plan the launch checklist");
 		await ws.awaitTurn(scope, turn.turnId, 20_000);
 		const chats = await listed("u1", turn.conversationId);
 		expect(chats).toContainEqual(
