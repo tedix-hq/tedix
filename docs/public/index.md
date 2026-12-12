@@ -69,6 +69,7 @@ decision with the work.
 
 - [Troubleshoot a CLI connection or a task](./troubleshooting.md)
 - [Check credits, plans and usage](./credits-and-billing.md)
+- [Add your own model keys, gateways and spend limits](./providers.md)
 - [Contact support](./support.md)
 
 ## Read these docs as an agent

@@ -112,6 +112,8 @@ An owner can switch off all AI that Tedix runs and bills to your credits. Open
 **Settings > Providers** in Tedix OS and turn **Tedix credits** off. The page also
 lists your sources in the order they are tried, and you can move them up or
 down.
+[Providers](./providers.md) explains everything else on that page: your own
+keys and gateways, which models chat offers, spend limits and coding Work.
 
 While Tedix credits are off:
 

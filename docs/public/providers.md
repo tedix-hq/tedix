@@ -1,0 +1,215 @@
+---
+title: "Providers: your own keys, gateways and models"
+description: "Choose which AI providers and models your organization uses for chat and coding, add your own keys and gateways, and set spend limits."
+summary: "Settings > Providers for organization owners and admins: Tedix credits, own keys and gateways, model lists, spend limits, the background model and coding Work"
+read_when:
+  - Adding your organization's own model key or AI gateway
+  - Deciding between Tedix credits and your own key
+  - Setting a monthly spend limit on a key or gateway
+  - Hiding a model from chat and coding
+  - Choosing what agents use for coding Work
+visibility: public
+---
+
+# Providers: your own keys, gateways and models
+
+A provider is a place Tedix gets AI models from. Chat, tedis and coding agents
+send their model calls to a provider, and that provider bills for them. Tedix
+itself is one provider, paid with your Tedix credits. You can add your own:
+a key from a model vendor such as Anthropic or Google, your own AI gateway,
+a Codex or Claude plan signed in on a runner, or a model on your own machines.
+
+To see your providers, open **Settings > Providers** in Tedix OS. Organization
+owners can change everything on the page. Admins can add a new key; other
+changes need an owner. Everyone else can look but not change anything.
+
+## What the page shows
+
+From the top:
+
+- **Tedix credits**: a switch for all AI that Tedix runs and bills to your
+  credits.
+- **Background model**: the model Tedix uses for small jobs, such as chat
+  titles, default routing and conversation summaries.
+- **Providers**: every provider, in the order Tedix tries them. Each row
+  shows its kind, its status, a switch to turn it on or off and, for your own
+  keys and gateways, what it has cost this month.
+
+The kinds are:
+
+| Kind                    | What it is                                                                                            | Who bills you           |
+| ----------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------- |
+| **Included with Tedix** | Models Tedix runs for you                                                                             | Tedix, in credits       |
+| **Own API key**         | Your key from Amazon Bedrock, Anthropic, OpenAI, Azure OpenAI, Google Gemini or Cloudflare Workers AI | The vendor              |
+| **Own AI gateway**      | Your Cloudflare AI Gateway, OpenRouter, LiteLLM or Portkey                                            | Your gateway            |
+| **Plan on a runner**    | A Codex, Claude, Devin or Antigravity plan signed in on a runner machine                              | Your plan               |
+| **On your machines**    | OpenCode with a model server on your own computers                                                    | Nobody; it runs locally |
+
+The status next to each provider says whether it works: **Working**,
+**Error**, **Not ready**, **Off**, or **Check pending** while Tedix waits
+for its scheduled connection check. Hover over the status to see what it is
+based on.
+
+Chat and coding use only providers that are on and models that are not
+hidden. When more than one provider can serve a call, Tedix tries them from
+the top. To change the order, open a provider's **⋯** menu and choose
+**Move up** or **Move down**.
+
+The **History** tab lists every saved change to this page: who made it,
+when, and what changed.
+
+## Tedix credits or your own key
+
+With **Tedix credits** on, Tedix may run AI for your organization and bill
+it to your credits. See [Credits, plans and usage](./credits-and-billing.md)
+for what that costs.
+
+With your own key or gateway, the vendor or gateway bills you directly. Tedix
+adds no fee and no credits move. Tedix still estimates what each call costs,
+so it can show your spend and enforce your spend limit.
+
+You can use both: keep Tedix credits on and add your own keys, and Tedix
+tries the providers in the order the page shows.
+
+An owner can turn **Tedix credits** off to stop all AI that Tedix bills to
+your credits. Then:
+
+- Chat answers through Claude Code signed in on the sender's own computer.
+  That computer needs the Tedix runner and a signed-in Claude Code. While it
+  is offline, chat waits.
+- Everything else, such as tedi runs and Home, uses your own keys and
+  gateways. Where you have none, the call is refused with a message that
+  says so.
+
+## Add your own key
+
+1. Open **Settings > Providers** and choose **Add provider > Your key**.
+2. Pick the **Vendor**, for example **Anthropic**.
+3. Give it a name your team will recognize, for example `Team Anthropic`.
+4. Fill in what the vendor needs:
+   - **Anthropic**, **OpenAI** or **Google Gemini**: the **API key**.
+   - **Amazon Bedrock**: the **Access key id**, the **Secret access key** and,
+     if you like, a **Region** such as `us-east-1` and a test model or
+     inference profile.
+   - **Azure OpenAI**: the **Endpoint**, the **Deployment**, and the
+     **API key**. Add the **Base model ID** if it differs from the deployment
+     name.
+   - **Cloudflare Workers AI**: the **Account id** and an **API token**. Tedix
+     tests this key, but chat does not use Workers AI keys yet.
+5. Save. Tedix stores the key encrypted and makes one short test call.
+
+If the test call passes, the key is saved and on, and the model that answered
+joins your chat model list. If it fails, the key is saved but off, with the
+vendor's reason. Fix the problem, then choose **Test connection** from the
+key's **⋯** menu.
+
+Tedix never shows the key again, only its last four characters. To change it,
+choose **Replace key** from the **⋯** menu.
+
+Gemini models run only on your own Google Gemini key; Tedix has no Google
+account of its own. Get a key from Google AI Studio.
+
+## Add your own gateway
+
+Only owners can add a gateway.
+
+1. Choose **Add provider > Your gateway**.
+2. Pick the gateway type:
+   - **OpenAI-compatible URL (OpenRouter, LiteLLM, Portkey)**: enter a
+     **Name**, the **Address** (for example `https://openrouter.ai/api/v1`)
+     and its **API key**.
+   - **Cloudflare AI Gateway**: enter your **Account id**, **Gateway id** and a
+     Cloudflare **API token** that may run AI Gateway.
+3. If your gateway needs extra HTTP headers, add them under
+   **Extra headers (optional)**, one `Name: value` per line.
+4. Save. Tedix lists the gateway's models and makes one short test call.
+5. Pick the models chat should offer and choose **Offer _n_ in chat**, for
+   example **Offer 3 in chat**. You can add more models by id later.
+
+Chat calls go straight to your gateway with your key, so they also show in
+your gateway's own logs. If you already use OpenCode, choose
+**Add provider > Import from OpenCode** and paste your `opencode.json` to add
+its gateways and models in one step.
+
+## Turn models on and off
+
+Open a provider by clicking its row. The **Models** tab lists every model it
+offers and shows how many are on.
+
+- To hide models, select them and choose **Turn off**. Hidden models do not
+  appear in chat and coding agents do not use them.
+- To show them again, select them and choose **Turn on**.
+- To add a model the list does not have, type its id in **Add a model by id**,
+  for example `gemini-3.8-flash` on a Gemini key or
+  `us.amazon.nova-micro-v1:0` on a Bedrock key.
+- On keys and gateways that can list their models, **Refresh models** adds
+  new ones. They start hidden, so nothing new reaches chat until you turn it
+  on.
+
+Watch for two warnings. **No tool calls** means the model cannot call tools,
+so coding Work cannot use it; turn it off. **Retired?** means the public
+[models.dev](https://models.dev) list no longer has it, so calls may fail.
+
+Each model can also carry a short "good at" line. Clef, which picks a model
+for each coding task, reads it. A model with a line shows **Recommended**.
+
+## Set a spend limit
+
+Each of your own keys and gateways can have a monthly spend limit in US
+dollars.
+
+1. Open the provider's **⋯** menu and choose **Set spend limit…**.
+2. Enter an amount, for example `200`, and choose **Save limit**.
+
+Once this month's estimated spend reaches the limit, Tedix stops sending
+calls to that provider until next month. To remove the limit, clear the field
+and choose **Remove limit**. Chat calls and coding Work on the same key count
+toward one limit.
+
+The row shows this month's spend against the limit. The
+provider's **Usage** tab breaks it down by day and by model. Tedix estimates
+the cost from public prices, so your vendor's bill is the final figure.
+
+## Choose the background model
+
+**Background model** picks the model for small jobs: chat titles, default
+routing and conversation summaries. Leave it at **Platform default** to let
+Tedix choose. Only models from providers that are on appear in the list.
+Anthropic and OpenAI models appear only when you have your own key for them.
+With Tedix credits off, the same holds for Amazon Bedrock, Azure OpenAI and
+Workers AI models.
+
+## What agents use for coding Work
+
+Coding Work runs on a runner machine, not in Tedix. The agent there uses one
+of these:
+
+- **A plan on the runner**, such as Codex or Claude. Add it with
+  **Add provider > Subscription**. Someone signs in to the plan on that
+  machine; Tedix never holds the login. The provider's **Overview** tab shows
+  which machines are ready and how to sign in on one that is not.
+- **A model on your own machines**, through OpenCode. Add it with
+  **Add provider > Local**.
+- **Your own key or gateway**. An Amazon Bedrock, Anthropic, OpenAI, Google
+  Gemini or Azure OpenAI key, or any of your gateways, can serve coding Work.
+  Each run gets a short-lived credential for that run only; your key stays in
+  Tedix.
+
+By default, each coding run that wants your key or gateway asks you to approve
+its credential. To decide once, choose **Use for coding Work** from the
+provider's **⋯** menu and confirm. Runners then get the credential without
+asking, as long as the provider is on, lists the model and is under its spend
+limit. Choose **Use for coding Work** again to turn it off.
+
+A Work Item reaches a provider through a route or a model pin, for example
+executor `opencode` with model `key/google/gemini-3.8-flash`. The
+[credits page](./credits-and-billing.md#run-coding-work-on-your-own-bedrock-key)
+has the details for each kind of key.
+
+## Remove a provider
+
+Choose **Remove…** from the provider's **⋯** menu. Tedix first lists what
+still uses it, such as chat models, Work routes or machines, and asks you to
+confirm each one. Removing your own key or gateway also deletes its stored key.
+Providers that Tedix lists for every organization cannot be removed; turn
+them off instead.
