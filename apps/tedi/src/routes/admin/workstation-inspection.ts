@@ -1,7 +1,7 @@
 import { RepositoryInspectionRequestSchema } from "@tedix/api-contract/schemas/workstation";
 
 import { coreDb } from "@tedix/db/core-store/scope";
-import { getWorkstationInspectionAuthority } from "@tedix/db/queries/workstations";
+import { getWorkstationInspectionAuthority } from "@tedix/db/queries/workstation-lease-bundle";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import type { Context } from "hono";
 import type { AppEnv } from "../../types";

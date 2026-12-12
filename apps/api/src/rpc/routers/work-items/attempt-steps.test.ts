@@ -24,7 +24,7 @@ const native = vi.hoisted(() => ({
 	steer: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/workstations", async (original) => ({
+vi.mock("@tedix/db/queries/workstation-lease-bundle", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	getWorkstationInspectionAuthority: native.lease,
 }));

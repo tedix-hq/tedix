@@ -16,7 +16,7 @@ import { createD1Facade } from "../test/d1-facade";
 import {
 	listReapableWorkstationBodies,
 	recordWorkstationLeaseBodyInstance,
-} from "./workstations";
+} from "@tedix/db/queries/workstation-readiness";
 
 const DDL = `
 CREATE TABLE workstation_leases (

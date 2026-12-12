@@ -73,7 +73,7 @@ import { resolveWebSearchAccess } from "@tedix/api-contract/schemas/web-search";
 import {
 	getWorkstationReadinessByTedi,
 	type WorkstationReadiness,
-} from "@tedix/db/queries/workstations";
+} from "@tedix/db/queries/workstation-readiness";
 import type { App } from "@tedix/db/schema/apps";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import {

@@ -6,16 +6,16 @@ import type {
 } from "@tedix/api-contract/schemas/workstation";
 import {
 	getWorkstationLeaseBundle as getWorkstationLeaseRowBundle,
-	joinWorkstationLease as joinWorkstationLeaseRows,
-	releaseWorkstationLease as releaseWorkstationLeaseRows,
 	upsertWorkstationLeaseBundle as upsertWorkstationLeaseRowBundle,
-} from "@tedix/db/queries/workstations";
+} from "@tedix/db/queries/workstation-lease-bundle";
+import { joinWorkstationLease as joinWorkstationLeaseRows } from "@tedix/db/queries/workstation-participants";
+import { releaseWorkstationLease as releaseWorkstationLeaseRows } from "@tedix/db/queries/workstation-release";
 import { toJsonRecord } from "@tedix/db/utils/json";
 
 export type {
 	WorkstationJoinContext,
 	WorkstationJoinSeat,
-} from "@tedix/db/queries/workstations";
+} from "@tedix/db/queries/workstation-participants";
 
 import type {
 	WorkstationLeaseRow,

@@ -611,7 +611,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		this.#requirePilot(input.orgId);
 		const sql = this.#store(input.orgId);
 		const { readWorkstationLeasePayload } =
-			await import("@tedix/db/queries/workstations");
+			await import("@tedix/db/queries/workstation-lease-payload");
 		await this.#serialized(() =>
 			this.#withShared(async (db) => {
 				const lease = await readWorkstationLeasePayload(db, input);

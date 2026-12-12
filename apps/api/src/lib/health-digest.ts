@@ -570,7 +570,7 @@ async function collectHealthConditions(
 	// check above.
 	try {
 		const { WORKSTATION_LEASE_IDLE_EXPIRY_HOURS, countStaleWorkstationLeases } =
-			await import("@tedix/db/queries/workstations");
+			await import("@tedix/db/queries/workstation-readiness");
 		// One full idle window of slack past the threshold, so a lease that only
 		// just aged out does not page before the next tick can claim it.
 		const graceHours = WORKSTATION_LEASE_IDLE_EXPIRY_HOURS * 2;

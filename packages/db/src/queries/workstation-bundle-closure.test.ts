@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
-import { closeTerminalLeaseBundles } from "./workstations";
+import { closeTerminalLeaseBundles } from "@tedix/db/queries/workstation-readiness";
 
 const NOW = "2026-08-05T12:00:00.000Z";
 const LEASE_ENDED = "2026-08-01T09:00:00.000Z";

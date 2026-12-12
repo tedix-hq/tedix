@@ -9,7 +9,7 @@ const listWorkstationLeaseComputeWindows = vi.hoisted(() => vi.fn());
 vi.mock("@tedix/db/queries/billing/provider-usage", () => ({
 	recordBillingProviderUsage,
 }));
-vi.mock("@tedix/db/queries/workstations", () => ({
+vi.mock("@tedix/db/queries/workstation-readiness", () => ({
 	listWorkstationLeaseComputeWindows,
 }));
 

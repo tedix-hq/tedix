@@ -9,16 +9,16 @@ import type {
 	WorkstationLeaseRow,
 	WorkstationParticipantRow,
 } from "../schema/workstations";
+import { appendParticipantsToLeaseBundle } from "@tedix/db/queries/workstation-participants";
 import {
-	appendParticipantsToLeaseBundle,
 	bindWorkstationLeaseRepositoryAuthority,
 	getWorkstationInspectionAuthority,
 	getWorkstationLeaseBundle,
-	getWorkstationReadinessByTedi,
-	releaseWorkstationLeaseBundle,
 	upsertWorkstationLeaseBundle,
 	type WorkstationLeaseRowBundle,
-} from "./workstations";
+} from "@tedix/db/queries/workstation-lease-bundle";
+import { getWorkstationReadinessByTedi } from "@tedix/db/queries/workstation-readiness";
+import { releaseWorkstationLeaseBundle } from "@tedix/db/queries/workstation-release";
 
 function fkFixture() {
 	const sqlite = new DatabaseSync(":memory:");

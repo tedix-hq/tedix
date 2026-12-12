@@ -22,9 +22,9 @@ import { upsertWorkstationLeaseBundle } from "../../../workstation/persistence";
 import {
 	getWorkstationLeaseBundle as getWorkstationLeaseRowBundle,
 	bindWorkstationLeaseRepositoryAuthority,
-	updateWorkstationLeaseBodyGeneration,
-	recordWorkstationLeaseBodyInstance,
-} from "@tedix/db/queries/workstations";
+} from "@tedix/db/queries/workstation-lease-bundle";
+import { updateWorkstationLeaseBodyGeneration } from "@tedix/db/queries/workstation-release";
+import { recordWorkstationLeaseBodyInstance } from "@tedix/db/queries/workstation-readiness";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 import {

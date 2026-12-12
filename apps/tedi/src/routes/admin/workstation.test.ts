@@ -97,16 +97,20 @@ vi.mock("@tedix/db/queries/work-items/attempts", () => ({
 	getAuthoritativeWorkItemAttempt:
 		authorityMocks.getAuthoritativeWorkItemAttempt,
 }));
-vi.mock("@tedix/db/queries/workstations", () => ({
+vi.mock("@tedix/db/queries/workstation-lease-bundle", () => ({
 	bindWorkstationLeaseRepositoryAuthority:
 		authorityMocks.bindWorkstationLeaseRepositoryAuthority,
 	getWorkstationLeaseBundle: authorityMocks.getWorkstationLeaseRowBundle,
-	recordWorkstationLeaseBodyInstance:
-		authorityMocks.recordWorkstationLeaseBodyInstance,
-	updateWorkstationLeaseBodyGeneration:
-		authorityMocks.updateWorkstationLeaseBodyGeneration,
 	updateWorkstationSessionMetadata:
 		authorityMocks.updateWorkstationSessionMetadata,
+}));
+vi.mock("@tedix/db/queries/workstation-readiness", () => ({
+	recordWorkstationLeaseBodyInstance:
+		authorityMocks.recordWorkstationLeaseBodyInstance,
+}));
+vi.mock("@tedix/db/queries/workstation-release", () => ({
+	updateWorkstationLeaseBodyGeneration:
+		authorityMocks.updateWorkstationLeaseBodyGeneration,
 }));
 vi.mock("../../workstation/persistence", () => ({
 	getWorkstationLeaseBundle: dbMocks.getWorkstationLeaseBundle,

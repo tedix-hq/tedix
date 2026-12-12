@@ -38,7 +38,7 @@
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { DbClient } from "@tedix/db/client";
 import { recordBillingProviderUsage } from "@tedix/db/queries/billing/provider-usage";
-import { listWorkstationLeaseComputeWindows } from "@tedix/db/queries/workstations";
+import { listWorkstationLeaseComputeWindows } from "@tedix/db/queries/workstation-readiness";
 import type { BillingSettlementBindings } from "../lib/billing-settlement-mode";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";
 

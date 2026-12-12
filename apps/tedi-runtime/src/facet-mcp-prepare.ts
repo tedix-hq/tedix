@@ -552,7 +552,7 @@ export const facetMcpPrepare = {
 						{ getWorkstationInspectionAuthority },
 					] = await Promise.all([
 						import("@tedix/db/queries/work-items/attempts"),
-						import("@tedix/db/queries/workstations"),
+						import("@tedix/db/queries/workstation-lease-bundle"),
 					]);
 					const [attempt, authority] = await Promise.all([
 						getAuthoritativeWorkItemAttempt(db, {

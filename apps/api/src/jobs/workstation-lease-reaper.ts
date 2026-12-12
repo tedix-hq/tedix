@@ -35,7 +35,7 @@ import {
 	WORKSTATION_LEASE_IDLE_EXPIRY_HOURS,
 	closeTerminalLeaseBundles,
 	expireIdleWorkstationLeases,
-} from "@tedix/db/queries/workstations";
+} from "@tedix/db/queries/workstation-readiness";
 import type { BillingSettlementBindings } from "../lib/billing-settlement-mode";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";
 

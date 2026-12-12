@@ -1,6 +1,6 @@
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { RepositoryInspectionResultSchema } from "@tedix/api-contract/schemas/workstation";
-import { getWorkstationInspectionAuthority } from "@tedix/db/queries/workstations";
+import { getWorkstationInspectionAuthority } from "@tedix/db/queries/workstation-lease-bundle";
 import {
 	getAuthoritativeWorkItemAttempt,
 	getRecordedWorkItemAttempt,

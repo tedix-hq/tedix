@@ -26,7 +26,7 @@ vi.mock("@tedix/db/queries/work-items/attempts", () => ({
 	getAuthoritativeWorkItemAttempt: mocks.attempt,
 	getRecordedWorkItemAttempt: mocks.recorded,
 }));
-vi.mock("@tedix/db/queries/workstations", () => ({
+vi.mock("@tedix/db/queries/workstation-lease-bundle", () => ({
 	getWorkstationInspectionAuthority: mocks.authority,
 }));
 vi.mock("@tedix/db/queries/tedis", () => ({

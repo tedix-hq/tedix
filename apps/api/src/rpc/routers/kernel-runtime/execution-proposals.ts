@@ -90,7 +90,7 @@ import {
 	getApprovalRequestById,
 	resolveApprovalRequest,
 } from "@tedix/db/queries/approvals";
-import { getWorkstationCapableTediIds } from "@tedix/db/queries/workstations";
+import { getWorkstationCapableTediIds } from "@tedix/db/queries/workstation-readiness";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import {
 	claimKernelExecutionPolicy,

@@ -2,7 +2,7 @@ import type { RunSteeringMessage } from "@tedix/api-contract/schemas/kernel-runt
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { findKernelRuntimeRunByChild } from "@tedix/db/queries/kernel-runtime-runs";
 import { recordWorkAttemptMessageDelivery } from "@tedix/db/queries/work-items/attempt-steps";
-import { getWorkstationInspectionAuthority } from "@tedix/db/queries/workstations";
+import { getWorkstationInspectionAuthority } from "@tedix/db/queries/workstation-lease-bundle";
 import type { WorkAttemptMessageRow } from "@tedix/db/schema/work-items";
 import { type BaseContext } from "../../orpc";
 import { userHoldsPermission } from "../../orpc-authorization";

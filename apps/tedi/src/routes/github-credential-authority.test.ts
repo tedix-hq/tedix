@@ -20,7 +20,7 @@ vi.mock("@tedix/db/queries/tedis", () => ({
 vi.mock("@tedix/db/queries/work-items/attempts", () => ({
 	getAuthoritativeWorkItemAttempt: mocks.getAttempt,
 }));
-vi.mock("@tedix/db/queries/workstations", () => ({
+vi.mock("@tedix/db/queries/workstation-lease-bundle", () => ({
 	getWorkstationLeaseBundle: mocks.getLease,
 }));
 

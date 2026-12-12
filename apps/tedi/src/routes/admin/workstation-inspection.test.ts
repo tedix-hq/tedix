@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tedix/db/client", () => ({
 	createDbClient: () => mocks.fakeDb,
 }));
-vi.mock("@tedix/db/queries/workstations", () => ({
+vi.mock("@tedix/db/queries/workstation-lease-bundle", () => ({
 	getWorkstationInspectionAuthority: mocks.getAuthority,
 }));
 vi.mock("@tedix/db/queries/work-items/attempts", () => ({

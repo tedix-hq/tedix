@@ -16,7 +16,7 @@
  */
 
 import { coreDb } from "@tedix/db/core-store/scope";
-import { listReapableWorkstationBodies } from "@tedix/db/queries/workstations";
+import { listReapableWorkstationBodies } from "@tedix/db/queries/workstation-readiness";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { Hono } from "hono";
