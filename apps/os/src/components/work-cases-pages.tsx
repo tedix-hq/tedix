@@ -8,7 +8,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useContext, useMemo, useState } from "react";
+import { useContext, useMemo, useRef, useState } from "react";
 import { WorkActorOwnerContext } from "@/components/work-actor-avatar";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import * as z from "zod";
@@ -17,12 +17,13 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { DateOnlyPicker } from "@/components/kumo/date-picker";
 import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/kumo/card";
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { Input } from "@/components/kumo/input";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
@@ -56,6 +57,7 @@ import {
 	Collection,
 	PageBack,
 	PageSection,
+	SectionActions,
 	SectionDescription,
 	SectionHeader,
 	SectionHeading,
@@ -241,7 +243,7 @@ function EpicDelivery({
 				<FormField
 					form={form}
 					name="proofRef"
-					label="Proof of delivery"
+					label="Delivery evidence"
 					optional
 				>
 					{(field, meta) => (
@@ -303,7 +305,7 @@ function MoveEpicToProject({
 			open={open}
 			onOpenChange={onOpenChange}
 			title="Move to project"
-			description="Linked Work Items keep their own projects and history. The epic takes the new project's objective."
+			description="The work group takes the new project's objective. Linked Work Items keep their own projects and history."
 			confirmLabel="Move"
 			pendingLabel="Moving…"
 			isPending={isPending}
@@ -311,7 +313,7 @@ function MoveEpicToProject({
 			error={
 				conflict
 					? new Error(
-							"This epic changed since you opened it. It has been reloaded; pick the project again.",
+							"This work group changed and has been reloaded. Choose the project again.",
 						)
 					: error
 			}
@@ -742,7 +744,7 @@ function EpicProgress({
 				</Text>
 				{pace && <Badge variant={pace.variant}>{pace.label}</Badge>}
 			</div>
-			<Meter label="Group progress" hideLabel value={percent} />
+			<Meter label="Work group progress" hideLabel value={percent} />
 		</PageSection>
 	);
 }
@@ -764,10 +766,10 @@ function EpicTimeline({ waves }: { waves: readonly WorkWave[] }) {
 	);
 	const now = useNow(ongoing, 60_000);
 	return (
-		<PageSection aria-label="Wave timeline">
+		<PageSection aria-label="Work Item timeline">
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Wave timeline</SectionTitle>
+					<SectionTitle>Work Item timeline</SectionTitle>
 				</SectionHeading>
 			</SectionHeader>
 			{waves.some((wave) => wave.startedAt) ? (
@@ -779,7 +781,7 @@ function EpicTimeline({ waves }: { waves: readonly WorkWave[] }) {
 				/>
 			) : (
 				<Text tone="secondary">
-					Bars appear when linked Work starts its first Attempt.
+					The timeline shows linked Work Items once they start.
 				</Text>
 			)}
 		</PageSection>
@@ -843,6 +845,8 @@ export function WorkCasePage({
 	);
 	const taskDetails = useTaskTitles(attachedIds);
 	const taskStates = useTaskStates(taskDetails);
+	const [attachOpen, setAttachOpen] = useState(false);
+	const attachTrigger = useRef<HTMLButtonElement>(null);
 	const [taskSearch, setTaskSearch] = useState("");
 	const [taskId, setTaskId] = useState("");
 	const [taskLabel, setTaskLabel] = useState("");
@@ -895,11 +899,9 @@ export function WorkCasePage({
 				...(rationale.trim() ? { rationale: rationale.trim() } : {}),
 			}),
 		onSuccess: async () => {
-			setTaskId("");
-			setTaskLabel("");
-			setRationale("");
 			itemPaging.reset();
 			await refresh();
+			setAttachOpen(false);
 		},
 	});
 	const authority = useOsOperationalContext().data?.authority;
@@ -1046,7 +1048,7 @@ export function WorkCasePage({
 						setRemoveOpen(true);
 					}}
 				>
-					Remove from group
+					Remove from work group
 				</DropdownMenuItem>
 			) : null}
 		</>
@@ -1127,9 +1129,9 @@ export function WorkCasePage({
 							"No target date yet"
 						)}
 					</DetailFact>
-					<DetailFact label="Proof of delivery">
+					<DetailFact label="Delivery evidence">
 						{!record.proofRef ? (
-							"No proof yet"
+							"No evidence yet"
 						) : /^https?:\/\//i.test(record.proofRef) ? (
 							<Link href={record.proofRef}>{record.proofRef}</Link>
 						) : (
@@ -1175,7 +1177,7 @@ export function WorkCasePage({
 							<SectionHeading>
 								<SectionTitle>Stage</SectionTitle>
 								<SectionDescription>
-									Work Items keep their own status when a group closes.
+									Work Items keep their own status when a work group closes.
 								</SectionDescription>
 							</SectionHeading>
 						</SectionHeader>
@@ -1183,8 +1185,8 @@ export function WorkCasePage({
 							<div className="flex flex-wrap items-center gap-3">
 								<Text tone="secondary">
 									{canMove
-										? "This group is closed."
-										: "This group is closed. Only an owner or admin can reopen it."}
+										? "This work group is closed."
+										: "This work group is closed. Only an owner or admin can reopen it."}
 								</Text>
 								{canMove ? (
 									<Button
@@ -1225,129 +1227,94 @@ export function WorkCasePage({
 					<MutationError error={reopen.error} />
 				</>
 			) : tab === "items" ? (
-				<>
-					<Card>
-						<CardHeader>
-							<CardTitle>Add a Work Item</CardTitle>
-							<CardDescription>
-								Search by title. Without a search you see this project&apos;s
-								Work Items.
-							</CardDescription>
-						</CardHeader>
-						<CardContent>
-							<form
-								className="grid gap-3"
-								data-attach-task-form
-								onSubmit={(event) => {
-									event.preventDefault();
-									if (taskId && !attach.isPending) attach.mutate();
+				<PageSection aria-label="Work Items in this work group">
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle>Work Items ({itemRows.length})</SectionTitle>
+						</SectionHeading>
+						<SectionActions>
+							<Button
+								ref={attachTrigger}
+								aria-haspopup="dialog"
+								onClick={() => {
+									setTaskSearch("");
+									setTaskId("");
+									setTaskLabel("");
+									setRationale("");
+									attach.reset();
+									setAttachOpen(true);
 								}}
 							>
-								<OperationPicker
-									label="Choose a Work Item"
-									options={taskOptions}
-									value={taskId}
-									selectedLabel={taskLabel}
-									onSearch={setTaskSearch}
-									onSelect={(id) => {
-										setTaskId(id);
-										setTaskLabel(
-											taskOptions.find((option) => option.value === id)
-												?.label ?? "",
-										);
-									}}
-								/>
-								<Input
-									aria-label="Why it belongs here (optional)"
-									placeholder="Why it belongs here (optional)"
-									value={rationale}
-									onChange={(event) => setRationale(event.target.value)}
-								/>
-								<Button type="submit" disabled={!taskId || attach.isPending}>
-									{attach.isPending ? "Adding…" : "Add Work Item"}
-								</Button>
-								<MutationError error={attach.error} />
-							</form>
-						</CardContent>
-					</Card>
-					<PageSection aria-label="Work Items in this group">
-						<SectionHeader>
-							<SectionHeading>
-								<SectionTitle>Work Items ({itemRows.length})</SectionTitle>
-								<SectionDescription>
-									Work Items in this group and why each belongs here.
-								</SectionDescription>
-							</SectionHeading>
-						</SectionHeader>
-						<DataTable
-							data={itemRows}
-							columns={itemColumns}
-							rowKey="id"
-							emptyTitle="No Work Items yet"
-							emptyMessage="Use Add a Work Item above to link the first one."
-							scrollLabel="Work Items in this group"
-							tableClassName="table-fixed min-w-[36rem]"
-							rowActions={itemActions}
-							rowActionsLabel={(row) => `Actions for ${row.title}`}
-							collectionLabel="Work Items in this group"
-							collectionItem={(row) => (
-								<li className="flex min-w-0 items-start" data-case-task>
-									<Link
-										variant="collection"
-										href={`/work/items/${row.workItemId}`}
-										className="min-w-0 flex-1 flex-col items-start! gap-1 py-3 ps-4 pe-2"
-									>
-										<span className="font-medium wrap-anywhere">
-											{row.title}
-										</span>
-										{row.state ? (
-											<span className="flex flex-wrap items-center gap-2">
-												<Badge
-													variant={WORK_ITEM_STATE_VARIANTS[row.state]}
-													data-work-item-state={row.state}
-												>
-													{WORK_ITEM_STATE_LABELS[row.state]}
-												</Badge>
-											</span>
-										) : null}
-										{row.rationale ? (
-											<Text
-												as="span"
-												role="label"
-												tone="secondary"
-												className="wrap-anywhere"
+								Add a Work Item
+							</Button>
+						</SectionActions>
+					</SectionHeader>
+					<DataTable
+						data={itemRows}
+						columns={itemColumns}
+						rowKey="id"
+						emptyTitle="No Work Items yet"
+						emptyMessage="Use Add a Work Item above to link the first one."
+						scrollLabel="Work Items in this work group"
+						tableClassName="table-fixed min-w-[36rem]"
+						rowActions={itemActions}
+						rowActionsLabel={(row) => `Actions for ${row.title}`}
+						collectionLabel="Work Items in this work group"
+						collectionItem={(row) => (
+							<li className="flex min-w-0 items-start" data-case-task>
+								<Link
+									variant="collection"
+									href={`/work/items/${row.workItemId}`}
+									className="min-w-0 flex-1 flex-col items-start! gap-1 py-3 ps-4 pe-2"
+								>
+									<span className="font-medium wrap-anywhere">{row.title}</span>
+									{row.state ? (
+										<span className="flex flex-wrap items-center gap-2">
+											<Badge
+												variant={WORK_ITEM_STATE_VARIANTS[row.state]}
+												data-work-item-state={row.state}
 											>
-												{row.rationale}
-											</Text>
-										) : null}
-									</Link>
-									<span className="shrink-0 pe-2 pt-3">
-										<RowActionsMenu label={`Actions for ${row.title}`}>
-											{itemActions(row)}
-										</RowActionsMenu>
-									</span>
-								</li>
-							)}
-						/>
-						<PageControls
-							hasPrevious={itemPaging.hasPrevious}
-							hasNext={Boolean(query.data.items.nextCursor)}
-							onPrevious={itemPaging.reset}
-							onBack={itemPaging.previous}
-							onNext={() => {
-								if (query.data.items.nextCursor)
-									itemPaging.next(query.data.items.nextCursor);
-							}}
-						/>
-					</PageSection>
-				</>
+												{WORK_ITEM_STATE_LABELS[row.state]}
+											</Badge>
+										</span>
+									) : null}
+									{row.rationale ? (
+										<Text
+											as="span"
+											role="label"
+											tone="secondary"
+											className="wrap-anywhere"
+										>
+											{row.rationale}
+										</Text>
+									) : null}
+								</Link>
+								<span className="shrink-0 pe-2 pt-3">
+									<RowActionsMenu label={`Actions for ${row.title}`}>
+										{itemActions(row)}
+									</RowActionsMenu>
+								</span>
+							</li>
+						)}
+					/>
+					<PageControls
+						hasPrevious={itemPaging.hasPrevious}
+						hasNext={Boolean(query.data.items.nextCursor)}
+						onPrevious={itemPaging.reset}
+						onBack={itemPaging.previous}
+						onNext={() => {
+							if (query.data.items.nextCursor)
+								itemPaging.next(query.data.items.nextCursor);
+						}}
+					/>
+				</PageSection>
 			) : (
 				<PageSection aria-label="Comments" data-epic-comments>
 					<SectionHeader>
 						<SectionHeading>
 							<SectionTitle>Comments</SectionTitle>
 							<SectionDescription>
-								Decisions and notes about this group as a whole.
+								Decisions and notes about this work group.
 							</SectionDescription>
 						</SectionHeading>
 					</SectionHeader>
@@ -1420,6 +1387,64 @@ export function WorkCasePage({
 					)}
 				</PageSection>
 			)}
+			<Dialog
+				open={attachOpen}
+				onOpenChange={(open) => {
+					if (!attach.isPending) setAttachOpen(open);
+				}}
+			>
+				<DialogContent size="sm" finalFocus={attachTrigger}>
+					<DialogHeader>
+						<DialogTitle>Add a Work Item</DialogTitle>
+						<DialogDescription>
+							Choose a Work Item from this project or search by title.
+						</DialogDescription>
+					</DialogHeader>
+					<form
+						className="grid gap-3"
+						data-attach-task-form
+						onSubmit={(event) => {
+							event.preventDefault();
+							if (taskId && !attach.isPending) attach.mutate();
+						}}
+					>
+						<OperationPicker
+							label="Choose a Work Item"
+							options={taskOptions}
+							value={taskId}
+							selectedLabel={taskLabel}
+							onSearch={setTaskSearch}
+							onSelect={(id) => {
+								setTaskId(id);
+								setTaskLabel(
+									taskOptions.find((option) => option.value === id)?.label ??
+										"",
+								);
+							}}
+						/>
+						<Input
+							aria-label="Why it belongs here (optional)"
+							placeholder="Why it belongs here (optional)"
+							value={rationale}
+							onChange={(event) => setRationale(event.target.value)}
+						/>
+						<MutationError error={attach.error} />
+						<DialogFooter>
+							<Button
+								type="button"
+								variant="outline"
+								disabled={attach.isPending}
+								onClick={() => setAttachOpen(false)}
+							>
+								Cancel
+							</Button>
+							<Button type="submit" disabled={!taskId || attach.isPending}>
+								{attach.isPending ? "Adding…" : "Add Work Item"}
+							</Button>
+						</DialogFooter>
+					</form>
+				</DialogContent>
+			</Dialog>
 			<MoveEpicToProject
 				open={moveOpen}
 				onOpenChange={setMoveOpen}
@@ -1434,8 +1459,8 @@ export function WorkCasePage({
 			<ConfirmDialog
 				open={removeOpen}
 				onOpenChange={setRemoveOpen}
-				title="Remove from group"
-				description={`Remove "${removeTarget?.title ?? "this Work Item"}" from this group? The Work Item and its history stay; only the link to this group is removed.`}
+				title="Remove from work group"
+				description={`Remove "${removeTarget?.title ?? "this Work Item"}" from this work group? The Work Item and its history stay.`}
 				confirmLabel="Remove"
 				pendingLabel="Removing…"
 				destructive
