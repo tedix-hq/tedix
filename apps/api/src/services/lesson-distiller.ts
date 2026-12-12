@@ -13,6 +13,8 @@
  */
 
 const DISTILL_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+/** Follows long instructions and cites well; 128k context. */
+export const MAP_REDUCE_MODEL = "@cf/openai/gpt-oss-120b";
 const DISTILL_TIMEOUT_MS = 25_000;
 const MAX_RULES = 8;
 const MAX_REPLIES = 120;

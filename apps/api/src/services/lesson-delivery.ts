@@ -14,7 +14,7 @@
  * lesson's corrections with and without it can be compared
  * (`lesson-effectiveness.ts`).
  *
- * Subjects are the distiller's (`lesson-map-reduce.ts` SUBJECTS). A lesson's
+ * Subjects are the distiller's (`lesson-map.ts` SUBJECTS). A lesson's
  * subjects and a correction's subjects are read the same deterministic way
  * (its subject tag, else keywords), so a correction counts against a lesson
  * only when it is about what the lesson teaches.
@@ -23,7 +23,7 @@
 import type { AgentSessionLesson } from "@tedix/api-contract/schemas/agent-session-lessons";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { LearningInteractionEventRow } from "@tedix/db/schema/learning-feedback";
-import type { Subject } from "./lesson-map-reduce";
+import type { Subject } from "./lesson-map";
 
 export const LESSON_DELIVERY_SURFACE = "lesson_delivery";
 export const LESSON_DELIVERY_SCHEMA = "tedix.lesson-delivery.v1";

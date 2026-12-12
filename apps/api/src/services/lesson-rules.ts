@@ -13,7 +13,7 @@
  */
 
 import { words } from "./lesson-distiller";
-import type { RuleCandidate, Subject } from "./lesson-map-reduce";
+import type { RuleCandidate, Subject } from "./lesson-map";
 
 const SAME_RULE = 0.5;
 /** Revoked rules kept as history per person. */

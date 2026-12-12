@@ -61,7 +61,7 @@ const LESSON_TEXT_LIMIT = 600;
 const LINE_OVERHEAD = 16;
 /** The learning feed's slug for "no specific value": matches any session. */
 const ANY = "general";
-/** The miner's answer-style subject (`lesson-map-reduce` SUBJECTS). */
+/** The miner's answer-style subject (`lesson-map` SUBJECTS). */
 const ANSWER_TOPIC = "communication";
 
 /** `git@github.com:a/b.git`, `https://github.com/a/b` → `github.com/a/b`. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { lastingRules, type RuleCandidate } from "./lesson-map-reduce";
+import type { RuleCandidate } from "./lesson-map";
+import { lastingRules } from "./lesson-reduce";
 
 function candidate(over: Partial<RuleCandidate>): RuleCandidate {
 	return {
