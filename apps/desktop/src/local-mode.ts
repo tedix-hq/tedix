@@ -124,15 +124,20 @@ async function showHome() {
 		showPage(`<main><h1>Tedix on this Mac</h1><p>Choose a folder or repository to work on, with no Tedix account. Post tasks in its workspace, and agents on this Mac do them: Claude Code, Codex or OpenCode with your own sign-ins, an Anthropic or OpenAI API key already on this Mac, or an AI model running in Ollama, LM Studio or another OpenAI-compatible server. The workspace and its tasks stay on this Mac. A sample workspace is included to look around.</p>
 		<p>${folder ? `Folder: <strong>${escape(folder)}</strong>` : "No folder chosen yet."}</p>
 		<p role="status">${escape(message)}</p>
-		<div class="actions">${folder ? action("start", `Open ${escape(basename(folder) || folder)}`, true) : ""}${action("folder", folder ? "Choose another folder" : "Choose a folder", !folder)}${action("models", "Chat on this Mac")}${action("cloudflare", "Connect Cloudflare")}${action("back", "Back to setup")}</div></main>`);
+		<div class="actions">${folder ? action("start", `Open ${escape(basename(folder) || folder)}`, true) : ""}${action("folder", folder ? "Choose another folder" : "Choose a folder", !folder)}${action("models", "Chat on this Mac")}${action("choose", "Check again")}${action("cloudflare", "Connect Cloudflare")}${action("back", "Back to setup")}</div></main>`);
 	render("Looking for agents and models on this Mac…");
 	const page = setupPage;
-	const sources = await taskSources();
+	const server = await findModelServer();
+	const sources = await taskSources(server);
 	if (window !== owner || setupPage !== page) return;
+	const unavailable = !server && settings().localModels?.modelKey;
 	render(
-		sources.length
-			? `Tasks can run with ${sources.map(({ label }) => label).join(" or ")}.`
-			: "No agent found yet. Install Claude Code, Codex or OpenCode and sign in, set an API key, or start Ollama, LM Studio or another OpenAI-compatible server with a chat model.",
+		(unavailable
+			? "Your last model is unavailable. Choose a model in Chat on this Mac, then check again. "
+			: "") +
+			(sources.length
+				? `Tasks can run with ${sources.map(({ label }) => label).join(" or ")}.`
+				: "Choose Me to save a task for yourself. To see more choices, open an agent app and sign in or start a local model."),
 	);
 }
 
@@ -214,7 +219,8 @@ async function findModelServer() {
 	const preferredServer = servers.find(({ provider, port, ids }) =>
 		ids.some((id) => `${provider}:${port}:${id}` === preferred),
 	);
-	const server = preferredServer ?? servers[0];
+	// Accepted local-model tasks must not switch servers when a saved model disappears.
+	const server = preferred ? preferredServer : servers[0];
 	if (!server) return null;
 	const { port, provider, label, ids } = server;
 	const first = ids.find((id) => `${provider}:${port}:${id}` === preferred);
@@ -230,31 +236,10 @@ async function findModelServer() {
 }
 
 /** The agents on this Mac that can run the folder's tasks. */
-async function taskSources(): Promise<TaskSource[]> {
+async function taskSources(
+	server: Awaited<ReturnType<typeof findModelServer>>,
+): Promise<TaskSource[]> {
 	const sources: TaskSource[] = [];
-	const { command } = harnessTarget("claude");
-	if (command)
-		sources.push({
-			executor: "claude-code",
-			label: "Claude Code on this Mac",
-			command,
-		});
-	const codex = harnessTarget("codex").command;
-	if (codex)
-		sources.push({
-			executor: "codex",
-			label: "Codex on this Mac",
-			command: codex,
-		});
-	const opencode = harnessTarget("opencode").command;
-	if (opencode)
-		sources.push({
-			executor: "opencode",
-			label: "OpenCode on this Mac",
-			command: opencode,
-		});
-	sources.push(...(await findApiKeySources()));
-	const server = await findModelServer();
 	const model = server?.ids[0];
 	if (server && model)
 		sources.push({
@@ -264,6 +249,16 @@ async function taskSources(): Promise<TaskSource[]> {
 			port: server.port,
 			model,
 		});
+	for (const [host, executor, label] of [
+		["claude", "claude-code", "Claude Code"],
+		["codex", "codex", "Codex"],
+		["opencode", "opencode", "OpenCode"],
+	] as const) {
+		const { command } = harnessTarget(host);
+		if (command)
+			sources.push({ executor, label: `${label} on this Mac`, command });
+	}
+	sources.push(...(await findApiKeySources()));
 	return sources;
 }
 
@@ -291,7 +286,7 @@ async function openWorkspace(cloudflare: DemoCloudflare | null) {
 			cloudflare ?? (server && { port: server.port, ids: server.ids }),
 		);
 		progress(`Opening the workspace for ${basename(folder) || folder}`);
-		const sources = await taskSources();
+		const sources = await taskSources(server);
 		const saved = settings().localFolders?.[folder];
 		const target = await openFolderWorkspace(folder, sources, saved);
 		saveSettings({
