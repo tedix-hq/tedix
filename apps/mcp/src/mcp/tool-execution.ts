@@ -60,6 +60,12 @@ import { toolRiskAuditMetadata } from "./tool-risk-policy";
  * @module @tedix/mcp/mcp/tool-execution
  */
 
+function getReceiptOrigin(env: ServerContext["env"]): string {
+	return env.ENVIRONMENT === "production"
+		? "https://os.tedix.dev"
+		: "https://os.tedix.tech";
+}
+
 /**
  * Execute a tool using the handler registry.
  *
@@ -173,6 +179,7 @@ export async function executeTool(
 		return traceToolExecution(agent, tool, undefined, () =>
 			executeWithHandler(
 				executeTool,
+				getReceiptOrigin,
 				agent,
 				tool,
 				(toolConfig ?? {}) as unknown as ToolConfig,
@@ -226,6 +233,7 @@ export async function executeTool(
 			() =>
 				executeWithHandler(
 					executeTool,
+					getReceiptOrigin,
 					agent,
 					tool,
 					(toolConfig ?? {}) as unknown as ToolConfig,

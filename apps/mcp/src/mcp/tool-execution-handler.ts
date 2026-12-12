@@ -127,6 +127,7 @@ const log = createMcpLogger("mcp.tool_execution");
  */
 export async function executeWithHandler(
 	executeTool: typeof executeToolEntry,
+	getReceiptOrigin: (env: ServerContext["env"]) => string,
 	agent: ServerContext,
 	tool: AppTool,
 	toolConfig: ToolConfig,
@@ -270,6 +271,7 @@ export async function executeWithHandler(
 			saveTimings,
 			saveLap,
 			executeTool,
+			getReceiptOrigin,
 		});
 	} catch (error) {
 		return shapeToolError(
@@ -574,6 +576,7 @@ async function shapeToolResult(input: {
 	saveTimings: Record<string, number>;
 	saveLap: (stage: string) => void;
 	executeTool: typeof executeToolEntry;
+	getReceiptOrigin: (env: ServerContext["env"]) => string;
 }) {
 	const {
 		agent,
@@ -591,6 +594,7 @@ async function shapeToolResult(input: {
 		saveTimings,
 		saveLap,
 		executeTool,
+		getReceiptOrigin,
 	} = input;
 	const { config: toolConfig, executionId, clientSupportsTasks, signal } = ctx;
 	// Code Mode uses CMS source as file data. Keep it out of the text
@@ -770,10 +774,7 @@ async function shapeToolResult(input: {
 							: agent.callerIdentity?.userId
 								? `user:${agent.callerIdentity.userId}`
 								: "authenticated service",
-					origin:
-						agent.env.ENVIRONMENT === "production"
-							? "https://os.tedix.dev"
-							: "https://os.tedix.tech",
+					origin: getReceiptOrigin(agent.env),
 					read: async (name, input, endpoint) => {
 						const namespaces = agent.appMetadata?.mcpConfig
 							?.codeModeNamespaces as Record<string, string> | undefined;
