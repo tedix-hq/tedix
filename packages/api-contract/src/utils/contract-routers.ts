@@ -1,6 +1,5 @@
 /**
- * Single source for the camelCase router → oRPC contract map used by the
- * schema-drift tooling (sync-tool-schemas, ToolSchemaSyncWorkflow).
+ * Unprefixed contracts shared by typed clients and tool projection.
  *
  * Endpoint shape: `<router>[/<sub-router>...]/<proc>`. Path is walked
  * segment-by-segment, so nested routers like `memoryGraph.gaps.detect` are
@@ -129,7 +128,7 @@ import { isRecord } from "./is-record";
  * Top-level oRPC routers, keyed by the camelCase name used in
  * `app_tools.config.endpoint` (`<router>/<...>/<proc>`).
  */
-export const ROUTERS: Record<string, unknown> = {
+export const ROUTERS = {
 	tenantBehavioralEvals: tenantBehavioralEvalsContract,
 	adapterBindings: adapterBindingsContract,
 	analytics: analyticsContract,
@@ -270,22 +269,6 @@ export interface ResolvedContractEndpoint {
 }
 
 /**
- * Walk a nested oRPC router by `endpoint` path. Returns null when:
- *   - endpoint has no `/`
- *   - first segment is not in {@link ROUTERS}
- *   - any intermediate segment is missing
- *   - leaf is not an oRPC procedure (no `~orpc` property at all)
- *
- * A procedure with no `.input()` is still resolved (inputSchema=undefined).
- * Per MCP 2025-11-25 spec § Tool, a tool with no parameters is valid — it
- * just expresses an empty object schema on the wire. Drift checkers and
- * regenerators should treat undefined inputSchema as the "no params" form,
- * not as a missing contract.
- *
- * Crucially, this walks segment-by-segment instead of splitting only once,
- * so `memoryGraph/optimize/scan` resolves to `memoryGraphContract.optimize.scan`.
- */
-/**
  * The procedure's OpenAPI metadata with its router prefix already joined into
  * `path`.
  *
@@ -312,31 +295,36 @@ function resolveEffectiveRoute(
 	return { ...rest, path: joined } as ResolvedContractEndpoint["route"];
 }
 
+/**
+ * Walk a nested oRPC router by `endpoint` path. Returns null when:
+ *   - endpoint has no `/`
+ *   - first segment is not in {@link ROUTERS}
+ *   - any intermediate segment is missing
+ *   - leaf is not an oRPC procedure (no `~orpc` property at all)
+ *
+ * A procedure with no `.input()` is still resolved (inputSchema=undefined).
+ * Per MCP 2025-11-25 spec § Tool, a tool with no parameters is valid — it
+ * just expresses an empty object schema on the wire. Drift checkers and
+ * regenerators should treat undefined inputSchema as the "no params" form,
+ * not as a missing contract.
+ *
+ * Crucially, this walks segment-by-segment instead of splitting only once,
+ * so `memoryGraph/optimize/scan` resolves to `memoryGraphContract.optimize.scan`.
+ */
 export function resolveContractEndpoint(
 	endpoint: string,
 ): ResolvedContractEndpoint | null {
 	const segments = endpoint.split("/").filter(Boolean);
-	if (segments.length < 2) return null;
-	const router = segments[0];
-	const rest = segments.slice(1);
-	if (!router || rest.length === 0) return null;
-	const root = ROUTERS[router];
-	if (!root) return null;
+	const [router, ...rest] = segments;
+	const proc = rest.at(-1);
+	if (!router || !proc) return null;
 
-	let node: unknown = root;
-	for (const seg of rest) {
-		if (!node || typeof node !== "object") return null;
-		node = (node as Record<string, unknown>)[seg];
-		if (node === undefined) return null;
+	let node: unknown = ROUTERS;
+	for (const segment of segments) {
+		if (!isRecord(node) || !Object.hasOwn(node, segment)) return null;
+		node = node[segment];
 	}
-	// oRPC v2 removed `route` from the procedure definition — HTTP metadata moved
-	// behind OpenAPI meta plugins — and turned the schemas into arrays. Presence
-	// of `~orpc` is still what marks a procedure, but every field now comes from a
-	// supported accessor rather than the private definition.
 	if (!isRecord(node) || !("~orpc" in node)) return null;
-
-	const proc = rest[rest.length - 1];
-	if (!proc) return null;
 
 	return {
 		router,

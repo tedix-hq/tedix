@@ -26,15 +26,6 @@ function zodToJsonSchema(
 	return withoutDialect(jsonSchema);
 }
 
-function withHoistedDefs(
-	schema: JsonObject,
-	rawSchema: JsonObject,
-): JsonObject {
-	const defs = rawSchema.$defs;
-	if (!isRecord(defs) || "$defs" in schema) return schema;
-	return { ...schema, $defs: defs };
-}
-
 function dataEnvelope(schema: JsonObject): JsonObject {
 	return {
 		type: "object",
@@ -96,8 +87,7 @@ export function zodToStructuredOutputJsonSchema(
 ): ToolJsonSchema | null {
 	if (!schema) return null;
 	const jsonSchema = zodToJsonSchema(schema, { unrepresentable: "any" });
-	const projected = withHoistedDefs(jsonSchema, jsonSchema);
-	const { $defs, ...rootSchema } = projected;
+	const { $defs, ...rootSchema } = jsonSchema;
 
 	// MCP permits any JSON value here, but the shared SDK ToolHandler exposes
 	// every non-object API result as `{ data: value }`. Project that same shape
