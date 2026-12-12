@@ -3,7 +3,10 @@ import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { CLOUDFLARE_AUTO_MODEL_REF } from "@tedix/api-contract/schemas/model-catalog";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { admitPersonalRequest } from "../../../services/personal-request-authority";
-import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import {
+	getKernelRuntimeRun,
+	getKernelRuntimeRunOrganizationId,
+} from "@tedix/db/queries/kernel-runtime-runs";
 import { requireUnrestrictedModelEgress } from "../../../services/unrouted-model-egress";
 import { createVoiceBilling } from "../../../services/voice-billing";
 import { isLocalDemoProject } from "@tedix/auth/local-demo";
@@ -213,6 +216,16 @@ export const enqueueMessageRoute = authed.enqueueMessage
 			);
 		}
 		const runId = input.idempotencyKey ?? crypto.randomUUID();
+		// The key becomes a global run id. Later writes address the run by id
+		// alone, so a key another organization's run already holds is refused.
+		if (input.idempotencyKey) {
+			const holder = await getKernelRuntimeRunOrganizationId(context.db, runId);
+			if (holder && holder !== organizationId)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"idempotencyKey is already in use; choose a different key",
+				);
+		}
 		const kernelRequestId = await captureHomeKernelRequest(context, {
 			organizationId,
 			runId,

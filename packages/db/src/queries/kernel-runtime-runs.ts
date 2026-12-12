@@ -226,6 +226,21 @@ export async function getKernelRuntimeRun(
 	return row;
 }
 
+/** The organization that holds a run id, from any organization. Run ids are
+ * global, so a caller-chosen id must be checked before it is reused. */
+export async function getKernelRuntimeRunOrganizationId(
+	db: DbClient,
+	id: string,
+): Promise<string | null> {
+	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
+	const [row] = await db
+		.select({ organizationId: kernelRuntimeRuns.organizationId })
+		.from(kernelRuntimeRuns)
+		.where(eq(kernelRuntimeRuns.id, id))
+		.limit(1);
+	return row?.organizationId ?? null;
+}
+
 export async function insertKernelRuntimeRunIfAbsent(
 	db: DbClient,
 	value: NewKernelRuntimeRun,
