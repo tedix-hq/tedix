@@ -725,7 +725,7 @@ function retentionCleanupSteps(
 				const { settleLapsedLowRiskReviews } =
 					await import("@tedix/db/queries/work-items/low-risk-review-settlement");
 				const { triageHeldWorkQuestions } =
-					await import("../rpc/routers/agent-turn-triage");
+					await import("../rpc/routers/agent-turn-attention");
 				const stewardNow = scheduledDate.toISOString();
 				const orgIds = await listOrgIdsWithOpenWorkItems(db, { limit: 100 });
 				let dupLinks = 0;

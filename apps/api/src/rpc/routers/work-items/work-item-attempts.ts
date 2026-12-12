@@ -630,7 +630,7 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 				block.interactionId === null
 			) {
 				context.waitUntil(
-					import("../agent-turn-triage")
+					import("../agent-turn-attention")
 						.then(({ triageHeldWorkQuestions }) =>
 							triageHeldWorkQuestions(context, {
 								orgId: workItem.orgId,

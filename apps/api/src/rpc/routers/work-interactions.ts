@@ -681,7 +681,7 @@ const createProcedure = writeOs.create.handler(async ({ input, context }) => {
 			input.metadata?.schema === "tedix.decision-capture.v1"
 		)
 			context.waitUntil(
-				import("./agent-turn-triage")
+				import("./agent-turn-attention")
 					.then(({ annotateAgentTurnAttention }) =>
 						annotateAgentTurnAttention(context, created),
 					)

@@ -36,12 +36,14 @@ import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import {
-	agentTurnTriageContractRouter,
 	annotateAgentTurnAttention,
 	judgeHeldWorkQuestion,
+} from "./agent-turn-attention";
+import {
 	nextReplyDraftAttempt,
 	REPLY_DRAFT_OWNER_TIMEOUT_S,
-} from "./agent-turn-triage";
+} from "./agent-turn-reply-draft-dispatch";
+import { agentTurnTriageContractRouter } from "./agent-turn-triage";
 
 // Descope's AIH clients on the unified gateway, which may narrow a tedi's scopes.
 const descopeClients = vi.hoisted(() => ({

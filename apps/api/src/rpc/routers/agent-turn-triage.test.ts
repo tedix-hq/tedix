@@ -44,9 +44,9 @@ import { executeJevJudgment } from "../../services/jev-judgment";
 import { JevOffMenuError } from "@tedix/workers-ai/jev";
 import {
 	AGENT_TURN_TRIAGE_NAMESPACE,
-	agentTurnTriageContractRouter,
 	saysNothingNeeded,
-} from "./agent-turn-triage";
+} from "./agent-turn-attention";
+import { agentTurnTriageContractRouter } from "./agent-turn-triage";
 
 const ORG_1 = "00000000-0000-4000-8000-000000000001";
 
