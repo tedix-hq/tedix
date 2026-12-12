@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { BaseContext } from "./orpc";
 import { userContext } from "./test-context";
-import appsSource from "./routers/apps.ts?raw";
+import appsUpdateSource from "./routers/apps-update.ts?raw";
 import organizationsSource from "./routers/organizations.ts?raw";
 import organizationsLifecycleSource from "./routers/organizations-lifecycle.ts?raw";
 import organizationsApiKeysSource from "./routers/organizations-api-keys.ts?raw";
@@ -109,7 +109,7 @@ describe("step-up wiring on gated procedures", () => {
 	});
 
 	it.each([
-		["apps.delete", appsSource, "deleteAppProcedure"],
+		["apps.delete", appsUpdateSource, "deleteAppProcedure"],
 		["tedis.delete", tedisDeleteSource, "deleteTediProcedure"],
 	] as const)(
 		"uses ordinary authorization for %s",

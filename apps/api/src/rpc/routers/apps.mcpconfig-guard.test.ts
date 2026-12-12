@@ -4,7 +4,7 @@ import type { BaseContext } from "../orpc";
 // The guard resolves `getAppById` from `@tedix/db/queries/app-records`,
 // `getAppBySlug` from `@tedix/db/queries/apps` and `getOrganizationById` from
 // `@tedix/db/queries/organizations`. Override only those functions via
-// importOriginal so apps.ts's many other imports from those modules keep
+// importOriginal so apps-create.ts's many other imports from those modules keep
 // their real (pure) implementations. The privileged-key and platform-bypass
 // paths never reach the db, so those tests are mock-agnostic.
 const mocks = vi.hoisted(() => ({
@@ -33,7 +33,7 @@ vi.mock("@tedix/db/queries/organizations", async (importOriginal) => {
 	return { ...actual, getOrganizationById: mocks.getOrganizationById };
 });
 
-import { assertTenantMcpConfigAllowed } from "./apps";
+import { assertTenantMcpConfigAllowed } from "./apps-create";
 
 const CALLER_ORG = "org-caller";
 const TEDIX_ORG = "org-tedix-uuid";
