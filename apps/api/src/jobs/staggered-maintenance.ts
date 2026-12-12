@@ -23,6 +23,7 @@ export const MAINTENANCE_CRONS = {
 	"platform-health-digest": "13 8 * * *",
 	"cost-anomaly-check": "13 9 * * *",
 	"models-dev-sync": "29 3 * * *",
+	"provider-connection-checks": "33 * * * *",
 	"tedi-mcp-access-health": "25 */6 * * *",
 	"d1-retention": "11,27,41,57 * * * *",
 	"identity-routing-cache-expiry": "9,39 * * * *",

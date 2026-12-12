@@ -8,17 +8,30 @@ const env = {
 };
 const SECRET = "sk-secret-value";
 
-const run = () =>
+const run = (connectionOnly = false) =>
 	testProviderKey({
 		env,
 		organizationId: "org_1",
 		apiKey: { vendor: "openai" as const, secretRef: "OPENAI_KEY" },
 		secret: SECRET,
+		connectionOnly,
 	});
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("testProviderKey", () => {
+	it("uses a single model list request for a scheduled check when available", async () => {
+		const fetch = vi.fn(async () =>
+			Response.json({ data: [{ id: "gpt-4o-mini" }] }),
+		);
+		vi.stubGlobal("fetch", fetch);
+		expect(await run(true)).toMatchObject({ ok: true, models: [] });
+		expect(fetch).toHaveBeenCalledExactlyOnceWith(
+			expect.stringMatching(/\/models$/),
+			expect.objectContaining({ redirect: "manual" }),
+		);
+	});
+
 	it("reports a refused key without echoing it", async () => {
 		vi.stubGlobal(
 			"fetch",

@@ -72,7 +72,12 @@ it("names the chat default and requires confirmation of every use before removal
 				},
 			],
 		},
-		"dispatcherHealth.getProviderKeySpend": { providers: [] },
+		"dispatcherHealth.getProviderKeySpend": {
+			providers: [],
+			checks: [
+				{ providerId, checkedAt: "2026-12-02T00:33:00.000Z", ok: false },
+			],
+		},
 		"modelCatalog.listProviderModels": { models: [] },
 		"modelCatalog.list": {
 			personChatModelRef: modelRef,
@@ -139,6 +144,13 @@ it("names the chat default and requires confirmation of every use before removal
 				</QueryClientProvider>,
 			),
 		);
+		await vi.waitFor(() => {
+			const row = 'ul[aria-label="Providers, in the order they are tried"] li';
+			expect(element(`${row} time`)?.getAttribute("datetime")).toBe(
+				"2026-12-02T00:33:00.000Z",
+			);
+			expect(element(row)?.textContent).toContain("Error");
+		});
 		await click('button[aria-label="Actions for Example gateway"]');
 		await click('[role="menuitem"]', "Remove…");
 		const remove = await vi.waitFor(() => {

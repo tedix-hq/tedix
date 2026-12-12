@@ -9,6 +9,12 @@ const PROBE_TIMEOUT_MS = 20_000;
 
 type Status = GatewayProbeResult["status"];
 
+const tinyChat = (model: string) => ({
+	model,
+	messages: [{ role: "user", content: "Reply with the word ok." }],
+	max_tokens: 16,
+});
+
 /** 401/403 mean the key is refused; anything else that fails means no usable answer. */
 const failedStatus = (http: number): Status =>
 	http === 401 || http === 403 ? "auth_failed" : "unreachable";
@@ -38,6 +44,35 @@ async function send(
 		headers,
 		...(body === undefined ? {} : { body: JSON.stringify(body) }),
 	});
+}
+
+/** A scheduled check makes one request using the saved gateway's chat headers. */
+export async function probeGatewayConnection(input: {
+	baseUrl: string;
+	apiKey: string;
+	extraHeaders: Readonly<Record<string, string>>;
+	model?: string;
+	fetchImpl?: typeof fetch;
+}): Promise<boolean> {
+	const { baseUrl, apiKey, model, fetchImpl = fetch } = input;
+	if (modelRouteTargetBlockReason(baseUrl)) return false;
+	try {
+		const response = await send(
+			fetchImpl,
+			model ? `${baseUrl}/chat/completions` : `${baseUrl}/models`,
+			apiKey,
+			input.extraHeaders,
+			model ? tinyChat(model) : undefined,
+		);
+		if (response.ok && !model) {
+			const body = (await response.json()) as { data?: unknown };
+			return Array.isArray(body.data) && body.data.length > 0;
+		}
+		await response.body?.cancel();
+		return response.ok;
+	} catch {
+		return false;
+	}
 }
 
 /**
@@ -112,11 +147,7 @@ export async function probeGateway(input: {
 			`${input.baseUrl}/chat/completions`,
 			input.apiKey,
 			input.extraHeaders ?? {},
-			{
-				model,
-				messages: [{ role: "user", content: "Reply with the word ok." }],
-				max_tokens: 16,
-			},
+			tinyChat(model),
 		);
 		const latencyMs = Date.now() - started;
 		if (!response.ok)

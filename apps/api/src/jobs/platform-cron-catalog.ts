@@ -65,6 +65,7 @@ export const PLATFORM_CRON_IDS = [
 	"platform-health-digest",
 	"cost-anomaly-check",
 	"models-dev-sync",
+	"provider-connection-checks",
 	"external-agent-mcp-client-reaper",
 	"recurring-work",
 	"tedi-access-key-rotation",
@@ -303,6 +304,11 @@ export const PLATFORM_CRON_DEFINITIONS: readonly PlatformCronDefinition[] = [
 		id: "models-dev-sync",
 		cron: MAINTENANCE_CRONS["models-dev-sync"],
 		intervalMinutes: 1_440,
+	},
+	{
+		id: "provider-connection-checks",
+		cron: MAINTENANCE_CRONS["provider-connection-checks"],
+		intervalMinutes: 60,
 	},
 	{
 		id: "external-agent-mcp-client-reaper",

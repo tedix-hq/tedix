@@ -338,6 +338,7 @@
 		"./queries/cms-deprovision-operations": "./src/queries/cms-deprovision-operations.ts",
 		"./queries/deletion-inventory": "./src/queries/deletion-inventory.ts",
 		"./queries/runner-policy": "./src/queries/runner-policy.ts",
+		"./queries/provider-connection-checks": "./src/queries/provider-connection-checks.ts",
 		"./queries/runner-throughput": "./src/queries/runner-throughput.ts",
 		"./queries/routing-mode": "./src/queries/routing-mode.ts",
 		"./queries/log-partitions": "./src/queries/log-partitions.ts",

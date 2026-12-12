@@ -12,6 +12,7 @@ import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule
 const catchup = vi.hoisted(() => ({
 	sessionEvents: vi.fn().mockResolvedValue({ queued: 0 }),
 	providerEvents: vi.fn().mockResolvedValue({ dispatched: 0 }),
+	providerConnectionChecks: vi.fn().mockResolvedValue({ working: 1 }),
 	commitment: vi.fn().mockResolvedValue({ observed: 0, dispatched: 0 }),
 	billing: vi.fn(),
 	retune: vi.fn().mockResolvedValue({ orgs: 0 }),
@@ -31,6 +32,9 @@ vi.mock("./agent-session-event-drain", () => ({
 }));
 vi.mock("./provider-events", () => ({
 	maintainProviderEvents: catchup.providerEvents,
+}));
+vi.mock("./provider-connection-checks", () => ({
+	runProviderConnectionChecks: catchup.providerConnectionChecks,
 }));
 vi.mock("./tedi-memory-reflection", () => ({
 	dispatchTediMemoryReflection: vi.fn().mockResolvedValue({}),
@@ -181,6 +185,7 @@ describe("scheduled dispatch under disabled fleet authority", () => {
 				id === "routing-retune" ||
 				id === "factory-weight-update" ||
 				id === "identity-routing-cache-expiry" ||
+				id === "provider-connection-checks" ||
 				id === "models-dev-sync"
 			)
 				continue;
@@ -197,6 +202,20 @@ describe("scheduled dispatch under disabled fleet authority", () => {
 			);
 		}
 		expect(accessed).toEqual([]);
+	});
+
+	it("runs provider connection checks even with fleet authority disabled", async () => {
+		const scheduledTime = Date.UTC(2026, 11, 12, 0, 33);
+		const env = { TEDIX_FLEET_AUTHORITY_MODE: "disabled" } as CloudflareEnv;
+		await scheduled(
+			{ cron: MAINTENANCE_TRIGGER, scheduledTime, noRetry: () => {} },
+			env,
+			{} as ExecutionContext,
+		);
+		expect(catchup.providerConnectionChecks).toHaveBeenCalledWith(
+			env,
+			scheduledTime,
+		);
 	});
 
 	it("runs identity cache expiry on an installation maintenance slot", async () => {

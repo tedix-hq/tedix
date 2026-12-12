@@ -413,6 +413,8 @@ export function CodingModelsApp() {
 		spendQuery.isSuccess
 			? spendQuery.data.providers.find((p) => p.providerId === id)
 			: undefined;
+	const checkFor = (id: string) =>
+		spendQuery.data?.checks?.find((check) => check.providerId === id);
 	const hintFor = (provider: RunnerProvider) => {
 		const name = providerSecret(provider);
 		return name ? (secrets.find((s) => s.name === name)?.hint ?? null) : null;
@@ -826,6 +828,7 @@ export function CodingModelsApp() {
 											provider,
 											summaries.get(id),
 											spendFor(id),
+											checkFor(id),
 										)}
 										spend={spendFor(id)}
 										spendState={spendQuery}
@@ -865,6 +868,7 @@ export function CodingModelsApp() {
 								detailsProvider,
 								summaries.get(details.id),
 								spendFor(details.id),
+								checkFor(details.id),
 							)}
 							spend={spendFor(details.id)}
 							spendState={spendQuery}
@@ -1247,22 +1251,29 @@ type ProviderStatus = {
 	variant: StatusVariant;
 	/** One plain sentence on what the status is based on. */
 	detail: string;
+	checkedAt?: string;
 };
 
-/**
- * Working, Error or Off from the newest evidence: this month's calls through
- * your own key or gateway, then what runners report.
- */
 function providerStatus(
 	provider: RunnerProvider,
 	live: ProviderSummary | undefined,
 	spend: ProviderSpend | undefined,
+	check: { checkedAt: string; ok: boolean } | undefined,
 ): ProviderStatus {
 	if (!provider.enabled)
 		return {
 			label: "Off",
 			variant: "secondary",
 			detail: "Chat and coding skip this provider.",
+		};
+	if (check)
+		return {
+			label: check.ok ? "Working" : "Error",
+			variant: check.ok ? "success" : "error",
+			detail: check.ok
+				? "The scheduled connection check passed."
+				: "The scheduled connection check failed.",
+			checkedAt: check.checkedAt,
 		};
 	if (
 		spend?.lastErrorAt &&
@@ -1285,6 +1296,12 @@ function providerStatus(
 		return { label: "Working", variant: "success", detail: live.statusLabel };
 	if (live?.connected === false)
 		return { label: "Not ready", variant: "warning", detail: live.statusLabel };
+	if (hasOwnCredential(provider))
+		return {
+			label: "Check pending",
+			variant: "secondary",
+			detail: "Waiting for a scheduled connection check.",
+		};
 	return {
 		label: "Not checked",
 		variant: "secondary",
@@ -1294,13 +1311,20 @@ function providerStatus(
 
 function StatusBadge({ status }: { status: ProviderStatus }) {
 	return (
-		<WithTooltip label={status.detail}>
-			<span className="inline-flex cursor-default">
-				<Badge appearance="dot" variant={status.variant}>
-					{status.label}
-				</Badge>
-			</span>
-		</WithTooltip>
+		<span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
+			<WithTooltip label={status.detail}>
+				<span className="inline-flex cursor-default">
+					<Badge appearance="dot" variant={status.variant}>
+						{status.label}
+					</Badge>
+				</span>
+			</WithTooltip>
+			{status.checkedAt && (
+				<time dateTime={status.checkedAt} className="text-xs text-kumo-subtle">
+					Checked {absoluteTime(status.checkedAt)}
+				</time>
+			)}
+		</span>
 	);
 }
 

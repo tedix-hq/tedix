@@ -516,6 +516,17 @@ const dispatchScheduled = async (
 			);
 		}
 
+		if (maintenanceIsDue("provider-connection-checks", event)) {
+			const { runProviderConnectionChecks } =
+				await import("./provider-connection-checks");
+			await trackPlatformCronPath(
+				env,
+				event,
+				"provider-connection-checks",
+				() => runProviderConnectionChecks(env, event.scheduledTime),
+			);
+		}
+
 		if (maintenanceIsDue("models-dev-sync", event)) {
 			const { runModelsDevSync } = await import("./models-dev-sync");
 			await trackPlatformCronPath(env, event, "models-dev-sync", () =>

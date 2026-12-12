@@ -14,6 +14,7 @@ import {
 	getOrgSecret,
 	listOrgSecrets,
 } from "@tedix/db/queries/organization-secrets";
+import { listProviderConnectionChecks } from "@tedix/db/queries/provider-connection-checks";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import {
 	decryptSecret,
@@ -649,9 +650,9 @@ const getProviderKeySpend = os.getProviderKeySpend
 				return [];
 			},
 		);
-		return {
-			since,
-			providers: await Promise.all(
+		const [checks, spend] = await Promise.all([
+			listProviderConnectionChecks(context.db, organizationId),
+			Promise.all(
 				keyed.map(async ({ providerId, ...attribution }) => {
 					const usage = await listProviderKeyUsage(context.db, {
 						organizationId,
@@ -696,7 +697,8 @@ const getProviderKeySpend = os.getProviderKeySpend
 					};
 				}),
 			),
-		};
+		]);
+		return { since, checks, providers: spend };
 	});
 
 export const listDispatcherHealthProcedure = os.list

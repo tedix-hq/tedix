@@ -157,6 +157,7 @@ export async function testProviderKey(input: {
 	apiKey: RunnerProviderApiKey;
 	secret: string;
 	model?: string;
+	connectionOnly?: boolean;
 	fetchImpl?: typeof fetch;
 }): Promise<ProviderKeyTestResult> {
 	const { apiKey, secret } = input;
@@ -194,9 +195,14 @@ export async function testProviderKey(input: {
 						messages: [{ role: "user", content: PROMPT }],
 						max_tokens: 8,
 					}),
+					redirect: "manual",
 					signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
 				},
 			);
+			if (input.connectionOnly) {
+				await response.body?.cancel();
+				return done({ ok: response.ok });
+			}
 			return response.ok
 				? done({ ok: true })
 				: done({ ok: false, ...(await failure(response, secrets)) });
@@ -212,7 +218,9 @@ export async function testProviderKey(input: {
 			return done({ ok: false, error: "Tedix's AI Gateway is not configured" });
 		const metadata = JSON.stringify({
 			orgId: input.organizationId,
-			source: "provider-key-test",
+			source: input.connectionOnly
+				? "provider-connection-check"
+				: "provider-key-test",
 		});
 		const gatewayHeaders = {
 			"cf-aig-authorization": `Bearer ${transport.authorization}`,
@@ -241,6 +249,7 @@ export async function testProviderKey(input: {
 			} catch {
 				// Listing failure still allows the inference test on a known model.
 			}
+			if (input.connectionOnly && models.length > 0) return done({ ok: true });
 			if (!input.model && listed)
 				model = pickSmallModel(apiKey.vendor, models) ?? model;
 		}
@@ -363,6 +372,10 @@ export async function testProviderKey(input: {
 			signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
 		});
 		const account = accountId ? { accountId } : {};
+		if (input.connectionOnly) {
+			await response.body?.cancel();
+			return done({ ok: response.ok, ...account });
+		}
 		if (!response.ok)
 			return done({
 				ok: false,

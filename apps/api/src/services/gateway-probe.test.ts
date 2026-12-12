@@ -1,8 +1,37 @@
-import { describe, expect, it } from "vite-plus/test";
-import { probeGateway } from "./gateway-probe";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { probeGateway, probeGatewayConnection } from "./gateway-probe";
 
 const json = (body: unknown, status = 200) =>
 	new Response(JSON.stringify(body), { status });
+
+it("uses a single authenticated request per scheduled gateway check", async () => {
+	const fetchImpl = vi.fn<typeof fetch>(async () =>
+		json({ data: [{ id: "m" }] }),
+	);
+	const input = {
+		baseUrl: "https://llm.example.com/v1",
+		apiKey: "test-key",
+		extraHeaders: { "x-gateway-team": "test-team" },
+		fetchImpl,
+	};
+	expect(await probeGatewayConnection(input)).toBe(true);
+	expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
+		"https://llm.example.com/v1/models",
+		expect.objectContaining({ method: "GET", redirect: "manual" }),
+	);
+	expect(
+		new Headers(fetchImpl.mock.calls[0]?.[1]?.headers).get("authorization"),
+	).toBe("Bearer test-key");
+	expect(
+		new Headers(fetchImpl.mock.calls[0]?.[1]?.headers).get("x-gateway-team"),
+	).toBe("test-team");
+	fetchImpl.mockClear().mockResolvedValueOnce(json({}, 401));
+	expect(await probeGatewayConnection({ ...input, model: "m" })).toBe(false);
+	expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
+		"https://llm.example.com/v1/chat/completions",
+		expect.objectContaining({ method: "POST" }),
+	);
+});
 
 describe("probeGateway", () => {
 	it("never echoes the key", async () => {

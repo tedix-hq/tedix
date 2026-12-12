@@ -1420,6 +1420,13 @@ export const listProviderKeyModelsResultSchema = z.strictObject({
 /** Estimated spend this month of each own-key provider whose usage Tedix can attribute. */
 export const providerKeySpendResultSchema = z.strictObject({
 	since: z.iso.datetime(),
+	checks: z.array(
+		z.strictObject({
+			providerId: z.string(),
+			checkedAt: z.iso.datetime(),
+			ok: z.boolean(),
+		}),
+	),
 	providers: z.array(
 		z.strictObject({
 			providerId: z.string(),
