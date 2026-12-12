@@ -17,7 +17,8 @@ import {
 	type ToolAnnotations,
 } from "@tedix/api-contract/schemas/tools";
 import { clientSupportsTasks } from "@tedix/mcp-shared/tasks";
-import { isApprovedReplayCall, textToolRequestBinding } from "./governance";
+import { isApprovedReplayCall } from "./owner-tool-approval";
+import { textToolRequestBinding } from "./destructive-approval";
 import {
 	type ToolCallback,
 	wrapToolCallTelemetry,

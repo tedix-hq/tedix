@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { builtinToolPolicyMetadata } from "@tedix/api-contract/utils/approval-policy";
-import {
-	callToolResultText,
-	requireDestructiveToolApproval,
-} from "./governance";
+import { callToolResultText } from "./governance";
+import { requireDestructiveToolApproval } from "./destructive-approval";
 import type { ServerContext } from "./server-context";
 import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 

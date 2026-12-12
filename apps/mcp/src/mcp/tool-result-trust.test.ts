@@ -1,10 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { SensitiveDataLatch } from "@tedix/api-contract/schemas/sensitive-data-latch";
 import { TOOL_TRUST_META_KEY } from "@tedix/mcp-shared/content-sanitize";
-import {
-	callToolResultText,
-	requireDestructiveToolApproval,
-} from "./governance";
+import { callToolResultText } from "./governance";
+import { requireDestructiveToolApproval } from "./destructive-approval";
 import { resetSensitiveDataLatchCaches } from "./sensitive-data-latch";
 import type { AppTool, ServerContext } from "./server-context";
 import { executeTool } from "./tool-execution";

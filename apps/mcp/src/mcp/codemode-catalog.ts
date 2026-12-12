@@ -55,7 +55,7 @@ import { hasNoFundsRestriction, isNoFundsToolDenied } from "./no-funds-policy";
 import { recordFrom, UI_NAMESPACE, UI_CATALOG_TOOLS } from "./codemode-ui";
 import { getToolPaymentPolicy } from "./payments-policy";
 import { evaluateMcpToolScopeAuthorization } from "./codemode-auth";
-import { withDestructiveApprovalSchema } from "./governance";
+import { withDestructiveApprovalSchema } from "./destructive-approval";
 import { resolveWireAnnotations } from "./tool-registration-policy";
 import { toolApprovalMetadata } from "./tool-risk-policy";
 import { FLOW_NAMESPACE, FLOW_CATALOG_TOOLS } from "./codemode-flow";

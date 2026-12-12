@@ -23,9 +23,12 @@
 
 import {
 	createRequestStateCodec,
+	type CallToolResult,
 	type RequestStateCodec,
 	type ServerContext as SdkServerContext,
 } from "@modelcontextprotocol/server";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import type { ApprovalContext, ApprovalTool } from "./governance";
 
 /** `_meta` marker a tool result sets to request a sync-MRTR input round. */
 export const INPUT_REQUIRED_META_KEY = "tedix/inputRequired" as const;
@@ -203,6 +206,69 @@ export function buildApprovalInputRequest(displayName: string): {
 					},
 				},
 				required: ["reason"],
+			},
+		},
+	};
+}
+
+/** Pull the agent's echoed input responses + requestState off the retry envelope. */
+export function readInputResponses(
+	extra: { _meta?: Record<string, unknown> } | undefined,
+): { requestState?: unknown; content?: Record<string, unknown> } | null {
+	const raw = extra?._meta?.[INPUT_RESPONSES_META_KEY];
+	if (!isRecord(raw)) return null;
+	const inputResponses = isRecord(raw.inputResponses)
+		? raw.inputResponses
+		: undefined;
+	const canonicalContent = inputResponses
+		? (inputResponses.approval ?? Object.values(inputResponses)[0])
+		: undefined;
+	return {
+		requestState: raw.requestState,
+		content: isRecord(raw.content)
+			? raw.content
+			: isRecord(canonicalContent)
+				? canonicalContent
+				: undefined,
+	};
+}
+
+/**
+ * Build the sync-MRTR `input_required` result for an agent caller. The marker is
+ * rewritten by index.ts's resultTransform into a protocol-native
+ * `resultType: "input_required"` with `inputRequests` + `requestState`.
+ */
+export async function buildInputRequiredResult(
+	agent: ApprovalContext,
+	tool: ApprovalTool,
+	displayName: string,
+	requestBinding?: string,
+): Promise<CallToolResult> {
+	const organizationId = agent.app?.organizationId ?? "";
+	const requestState = await signRequestState({
+		toolId: tool.toolId,
+		organizationId,
+		subjectUserId: agent.callerIdentity?.userId,
+		requestBinding,
+		signingKey: resolveRequestStateKey(
+			agent.env as { PLATFORM_SERVICE_TOKEN?: string } | undefined,
+		),
+	});
+	const inputRequest = buildApprovalInputRequest(displayName);
+	return {
+		content: [
+			{
+				type: "text",
+				text: `Approval required for destructive action "${tool.toolId}". Provide a reason and retry with inputResponses + requestState.`,
+			},
+		],
+		// No operation has run. Skip the SDK's completed-output validation until
+		// the wire transform turns this internal marker into input_required.
+		isError: true,
+		_meta: {
+			[INPUT_REQUIRED_META_KEY]: {
+				requestState,
+				inputRequests: { approval: inputRequest },
 			},
 		},
 	};

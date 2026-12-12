@@ -10,9 +10,12 @@ import {
 	type ResultStrategy,
 } from "@tedix/api-contract/schemas/tools";
 import * as z from "zod";
-import { withDestructiveApprovalSchema } from "./governance";
+import {
+	textToolRequestBinding,
+	withDestructiveApprovalSchema,
+} from "./destructive-approval";
 import { guardGatewayCall } from "./gateway-adapters";
-import { isApprovedReplayCall, textToolRequestBinding } from "./governance";
+import { isApprovedReplayCall } from "./owner-tool-approval";
 import type { AppTool, ServerContext } from "./server-context";
 import { executeTool } from "./tool-execution";
 import type { ToolGatewayRouteState } from "./tool-gateway";

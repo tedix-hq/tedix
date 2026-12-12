@@ -87,7 +87,7 @@ export function mcpToolsListResultTransform(
 
 	return ({ request, response }) => {
 		// `tools/call` result rewrites (transport.ts intentionally untouched):
-		//  - `tedix/inputRequired` (sync-MRTR agent approval, governance.ts) →
+		//  - `tedix/inputRequired` (sync-MRTR agent approval, mrtr.ts) →
 		//    protocol-native `resultType: "input_required"` + inputRequests +
 		//    requestState, so the calling agent resolves it and retries.
 		//  - `tedix/genericTask` (async task, tool-execution.ts) →
@@ -242,7 +242,7 @@ type McpJsonRpcMessage = Parameters<McpResultTransform>[0]["response"];
 
 /**
  * Rewrite a `tools/call` result carrying the `tedix/inputRequired` _meta marker
- * (sync-MRTR agent approval, governance.ts) into a protocol-native
+ * (sync-MRTR agent approval, mrtr.ts) into a protocol-native
  * `resultType: "input_required"` result. The calling agent resolves the
  * `inputRequests` and retries the same call echoing `inputResponses` +
  * `requestState` (under `_meta`). Non-marker results pass through unchanged.

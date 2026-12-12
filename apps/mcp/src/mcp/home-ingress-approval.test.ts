@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import { MCP_CLIENT_CAPABILITIES_META_KEY } from "@tedix/mcp-shared/protocol";
-import { requireDestructiveToolApproval } from "./governance";
+import { requireDestructiveToolApproval } from "./destructive-approval";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import type { ServerContext } from "./server-context";
 import { resolveWireAnnotations } from "./tool-registration-policy";

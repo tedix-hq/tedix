@@ -138,7 +138,7 @@ function parseToolAnnotations(
  *
  * `app_tools.write_capability` is a D1 column, but every gate that classifies a
  * tool — the Kernel write planner's `isWriteCapable`, `requireDestructiveToolApproval`
- * in governance.ts, Code Mode's side-effect serializer — reads MCP `annotations`
+ * in destructive-approval.ts, Code Mode's side-effect serializer — reads MCP `annotations`
  * off the wire. Without this projection a declared tool whose upstream server
  * sends no annotations would still arrive unclassified at all three.
  *

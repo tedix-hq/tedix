@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { requireDestructiveToolApproval } from "./governance";
+import { requireDestructiveToolApproval } from "./destructive-approval";
 import type { AppTool, ServerContext } from "./server-context";
 import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 

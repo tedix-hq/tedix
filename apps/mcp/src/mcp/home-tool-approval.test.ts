@@ -2,7 +2,7 @@ import type { ChangeRecordInput as LedgerInput } from "@tedix/agent-governance/t
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import { hashValue } from "@tedix/agent-governance/hash";
-import { requireDestructiveToolApproval } from "./governance";
+import { requireDestructiveToolApproval } from "./destructive-approval";
 import * as analytics from "./utils/analytics";
 import type { ServerContext } from "./server-context";
 import { registerTextOnlyTool } from "./text-tool-registration";

@@ -2,10 +2,8 @@ import { resolveCodeModeInnerToolScopes } from "./codemode-auth";
 import { resolveWireAnnotations } from "./tool-registration-policy";
 import { toolApprovalMetadata } from "./tool-risk-policy";
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-	callToolResultText,
-	requireDestructiveToolApproval,
-} from "./governance";
+import { callToolResultText } from "./governance";
+import { requireDestructiveToolApproval } from "./destructive-approval";
 import type { AppTool, ServerContext } from "./server-context";
 import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 function context() {

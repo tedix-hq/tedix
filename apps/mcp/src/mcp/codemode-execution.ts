@@ -77,11 +77,9 @@ import {
 	parseAdapterScope,
 	type ResultStrategy,
 } from "@tedix/api-contract/schemas/tools";
-import {
-	callToolResultText,
-	isApprovedReplayCall,
-	withDestructiveApprovalSchema,
-} from "./governance";
+import { callToolResultText } from "./governance";
+import { isApprovedReplayCall } from "./owner-tool-approval";
+import { withDestructiveApprovalSchema } from "./destructive-approval";
 import { isModernMcpRequest } from "@tedix/mcp-shared/protocol";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { hashArguments } from "@tedix/agent-governance/hash";

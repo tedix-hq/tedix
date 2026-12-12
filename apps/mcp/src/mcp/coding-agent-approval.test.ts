@@ -4,7 +4,7 @@ import {
 	withDerivedToolOperationalRiskPolicy,
 } from "@tedix/api-contract/schemas/tools";
 import { assertCodeModeInnerToolAuthorized } from "./codemode-auth";
-import { requireDestructiveToolApproval } from "./governance";
+import { requireDestructiveToolApproval } from "./destructive-approval";
 import type { AppTool, ServerContext } from "./server-context";
 import {
 	agentTransportPolicy,

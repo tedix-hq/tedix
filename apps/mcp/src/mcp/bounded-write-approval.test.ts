@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { requireDestructiveToolApproval } from "./governance";
+import { requireDestructiveToolApproval } from "./destructive-approval";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import type { ServerContext } from "./server-context";
 import {

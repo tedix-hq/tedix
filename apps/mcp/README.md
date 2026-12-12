@@ -34,8 +34,8 @@ The handler owns dispatch and internal RPC/REST calls. External REST, upstream
 MCP and stored JavaScript execute in `handler-external-transport.ts`,
 `handler-mcp-transport.ts` and `handler-code-transport.ts` beside it; credential
 resolution stays in `handler-connection-credentials.ts`.
-Destructive approvals remain in `src/mcp/governance.ts` and payment policy in
-`src/mcp/payments.ts`; these extractions do not change those boundaries.
+Destructive approval starts in `src/mcp/destructive-approval.ts`. Payment
+policy lives in `src/mcp/payments.ts`.
 
 ## What a tool is
 

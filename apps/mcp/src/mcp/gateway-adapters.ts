@@ -58,12 +58,12 @@ import {
 	CallRefusedError,
 	guardedCall,
 } from "@tedix/agent-governance/wrap-binding";
+import { enforceExpectedAnnotations } from "./annotation-enforcement";
 import {
-	enforceExpectedAnnotations,
 	requireDestructiveToolApproval,
 	stripDestructiveApprovalArgs,
-	type DestructiveApprovalOptions,
-} from "./governance";
+} from "./destructive-approval";
+import type { DestructiveApprovalOptions } from "./governance";
 import {
 	declaresSkipAppliedChangeRecord,
 	needsChangeRecord,

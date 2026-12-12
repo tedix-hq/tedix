@@ -81,7 +81,7 @@ export const READ_ONLY: ToolAnnotations = { readOnlyHint: true };
 export const MUTATING: ToolAnnotations = { readOnlyHint: false };
 /**
  * Run-terminating writes (e.g. bridged `cancel_home_run`) carry
- * `destructiveHint:true` so `requireDestructiveToolApproval` (governance.ts)
+ * `destructiveHint:true` so `requireDestructiveToolApproval` (destructive-approval.ts)
  * trips the destructive elicitation gate before the side effect runs. Without
  * this tier the hint is always unset and a cancel bypasses the approval gate.
  */
