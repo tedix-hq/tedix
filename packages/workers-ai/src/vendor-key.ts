@@ -1,4 +1,5 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
+import { createGoogle } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { defaultSettingsMiddleware, wrapLanguageModel } from "ai";
 import {
@@ -12,35 +13,46 @@ import {
 	type ProviderBeforeDispatch,
 } from "./gateway-transport";
 
-/**
- * A chat model at Anthropic or OpenAI, reached through Tedix's AI Gateway.
- * Tedix holds no account with either vendor: admission hands out the
- * organization's own key (Settings > Providers) for each call, and refuses
- * the call when the organization has none.
- */
+export const VENDOR_KEY_MODEL_PROVIDERS = [
+	"anthropic",
+	"openai",
+	"google",
+] as const;
+export type VendorKeyModelProvider =
+	(typeof VENDOR_KEY_MODEL_PROVIDERS)[number];
+
+export function isVendorKeyModelProvider(
+	provider: string,
+): provider is VendorKeyModelProvider {
+	return VENDOR_KEY_MODEL_PROVIDERS.some((vendor) => vendor === provider);
+}
+
+/** Admission supplies the organization's own key for each call through AI Gateway. */
 export function vendorKeyGatewayRoute(
 	env: AiGatewayTransportEnv & { AI_GATEWAY_LLM_ID?: string },
-	provider: "anthropic" | "openai",
+	provider: VendorKeyModelProvider,
 	model: string,
 ) {
 	const gatewayId = env.AI_GATEWAY_LLM_ID?.trim();
 	const gatewayAccountId = env.AI_GATEWAY_ACCOUNT_ID?.trim();
 	if (!gatewayId || !gatewayAccountId) return null;
-	const transport = resolveAiGatewayTransport(env, gatewayId, provider);
+	// Gemini places the model in the request path, so accept only one model name.
+	if (provider === "google" && !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(model))
+		return null;
+	const vendor = provider === "google" ? "google-ai-studio" : provider;
+	const transport = resolveAiGatewayTransport(env, gatewayId, vendor);
 	if (!transport) return null;
 	const execution = vendorKeyExecutionIdentity({
-		provider,
+		provider: vendor,
 		model,
 		gatewayAccountId,
 		gatewayId,
 		transportKind: transport.kind,
 	});
-	// The gateway's anthropic root is api.anthropic.com; its openai root is
-	// api.openai.com/v1.
+	// The gateway already includes /v1 for OpenAI.
 	const baseURL =
-		provider === "anthropic"
-			? `${transport.providerRoot}/v1`
-			: transport.providerRoot;
+		transport.providerRoot +
+		(provider === "google" ? "/v1beta" : provider === "anthropic" ? "/v1" : "");
 	return { provider, transport, execution, baseURL };
 }
 
@@ -62,14 +74,24 @@ export function vendorKeyGatewayModel(
 ) {
 	const { provider, baseURL, execution, transport } = route;
 	const model = execution.requestModel;
-	const expected = `${baseURL}/${provider === "anthropic" ? "messages" : "responses"}`;
+	const endpoints =
+		provider === "google"
+			? [
+					`${baseURL}/models/${model}:generateContent`,
+					`${baseURL}/models/${model}:streamGenerateContent?alt=sse`,
+				]
+			: [`${baseURL}/${provider === "anthropic" ? "messages" : "responses"}`];
 	const fetchImpl: typeof fetch = async (input, init) => {
 		const url = String(input);
 		const body = init?.body;
-		if (url !== expected || init?.method !== "POST" || typeof body !== "string")
+		if (
+			!endpoints.includes(url) ||
+			init?.method !== "POST" ||
+			typeof body !== "string"
+		)
 			throw new Error(`Unexpected ${provider} SDK request`);
 		const payload = JSON.parse(body);
-		if (payload.model !== model)
+		if (provider !== "google" && payload.model !== model)
 			throw new Error(`${provider} request does not match its execution model`);
 		// models.dev rates cover standard inference and five-minute cache writes.
 		if (
@@ -106,7 +128,9 @@ export function vendorKeyGatewayModel(
 	const languageModel =
 		provider === "anthropic"
 			? createAnthropic(options)(model)
-			: createOpenAI({ ...options, name: "openai" }).responses(model);
+			: provider === "google"
+				? createGoogle(options).chat(model)
+				: createOpenAI({ ...options, name: "openai" }).responses(model);
 	return wrapLanguageModel({
 		model: languageModel,
 		middleware: defaultSettingsMiddleware({
