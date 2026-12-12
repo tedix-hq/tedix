@@ -374,6 +374,10 @@ function cancelLocalProposal(id: string) {
 	};
 }
 
+const LOCAL_HEALTH_JUDGMENTS: Array<
+	Record<string, unknown> & { projectId: string }
+> = [];
+
 export const workHandlers: Record<string, (input: never) => unknown> = {
 	"decisionGraph/getContext": (input: { cardId: string }) =>
 		decisionGraphFixture(input.cardId),
@@ -1553,7 +1557,27 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 	}),
 	"projects/listHealthJudgments": (input: { id: string }) => {
 		localProject(input.id);
-		return [];
+		return LOCAL_HEALTH_JUDGMENTS.filter((row) => row.projectId === input.id);
+	},
+	"projects/recordHealthJudgment": (input: {
+		id: string;
+		health: string;
+		summary: string;
+	}) => {
+		const project = localProject(input.id);
+		const row = {
+			id: crypto.randomUUID(),
+			orgId: project.orgId,
+			projectId: input.id,
+			health: input.health,
+			summary: input.summary,
+			judgedByType: "user",
+			judgedById: "local-user",
+			observedAt: new Date().toISOString(),
+			targetAt: null,
+		};
+		LOCAL_HEALTH_JUDGMENTS.unshift(row);
+		return row;
 	},
 
 	// --- work graph diagnostics ---

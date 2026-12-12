@@ -6,6 +6,10 @@ import {
 	WorkItemsTable,
 } from "@/components/work-factory-pages";
 import { ProjectEpics } from "@/components/work-project-epics";
+import {
+	ProjectFactoryHealth,
+	ProjectHealth,
+} from "@/components/work-project-health";
 import { WorkProjectContributors } from "@/components/work-project-contributors";
 import { WorkProjectTriage } from "@/components/work-project-triage";
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
@@ -75,6 +79,11 @@ export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 				targetDate={project.data.targetDate}
 				projectId={projectId}
 			/>
+			<ProjectHealth
+				projectId={projectId}
+				organizationId={project.data.orgId}
+			/>
+			<ProjectFactoryHealth projectId={projectId} />
 			{project.data.status === "active" && project.data.leadTediId ? (
 				<WorkProjectTriage
 					projectId={projectId}

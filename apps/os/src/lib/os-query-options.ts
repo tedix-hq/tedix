@@ -2170,6 +2170,20 @@ export const factoryScoreboardQueryOptions = () =>
 		refetchOnWindowFocus: false,
 	});
 
+/** A project's recorded health judgments, newest first. */
+export const projectHealthJudgmentsQueryOptions = (id: string) =>
+	osQuery.projects.listHealthJudgments.queryOptions({
+		input: { id, limit: 20 },
+	});
+
+/** Every factory's verdict; callers keep the ones in their project. */
+export const factoryHealthQueryOptions = () =>
+	osQuery.projects.inspectFactoryHealth.queryOptions({
+		input: {},
+		staleTime: 30_000,
+		refetchOnWindowFocus: false,
+	});
+
 export const projectDetailQueryOptions = (id: string) =>
 	osQuery.projects.get.queryOptions({ input: { id } });
 
