@@ -37,7 +37,7 @@ type HumanMcpSelectionConfig = {
 /**
  * Accept only a human token for this one resource, then resolve its signed
  * selected tenant IDs through the API's live consent and membership check.
- * Successful checks may be reused for up to ten seconds, including discovery.
+ * The gateway discards the decision as soon as the check succeeds.
  */
 export async function validateHumanMcpSelection(
 	payload: JWTPayload,
@@ -73,7 +73,9 @@ export function humanMcpGrantFailureResponse(
 					error: "human_mcp_grant_unavailable",
 					reason: result.reason,
 					message:
-						"Access could not be verified right now. Retry shortly; reconnecting is not needed.",
+						result.reason === "provider_unavailable"
+							? "The access check could not verify your consent or organization membership. Retry in 5 seconds. You can stay signed in."
+							: "The Tedix access check did not return a decision. Retry in 5 seconds. You can stay signed in.",
 				}
 			: {
 					error: "human_mcp_grant_invalid",

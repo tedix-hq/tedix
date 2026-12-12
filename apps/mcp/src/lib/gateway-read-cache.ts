@@ -77,7 +77,7 @@ export function gatewayReadBinding(binding: FetcherLike): FetcherLike {
 				const pending = Promise.resolve()
 					.then(async (): Promise<CachedResponse> => {
 						const response = await binding.fetch(request);
-						const body = await response.clone().text();
+						const body = await response.text();
 						const ttlMs = retention(path, response.status, body);
 						return {
 							body,
@@ -90,7 +90,12 @@ export function gatewayReadBinding(binding: FetcherLike): FetcherLike {
 						const current = entries.get(key);
 						if (current?.pending === pending) {
 							if (response.ttlMs <= 0) entries.delete(key);
-							else current.expiresAt = started + response.ttlMs;
+							// A provider timeout can take ten seconds. Give the unavailable
+							// answer its retry window after it arrives. Authority reads
+							// still expire from request start and grants are never retained.
+							else
+								current.expiresAt =
+									(path === GRANT_PATH ? Date.now() : started) + response.ttlMs;
 						}
 						return response;
 					})
