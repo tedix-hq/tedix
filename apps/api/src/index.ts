@@ -76,6 +76,9 @@ const loadApp = (): Promise<AppModule> => {
 };
 
 function requestCorePoolSize(env: CloudflareEnv, pathname: string): 1 | 3 {
+	// Let independent usage reads overlap instead of making them all wait
+	// behind the same aggregate query on a single connection.
+	if (pathname === "/rpc/billing/getAgentUsage") return 3;
 	return env.CORE_ATTENTION_POOL_CANARY === "1" &&
 		pathname.startsWith("/rpc/attention/")
 		? 3

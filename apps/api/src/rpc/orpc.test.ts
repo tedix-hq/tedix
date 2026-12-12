@@ -1134,6 +1134,23 @@ describe("logProcedureCall", () => {
 		});
 		expect(JSON.stringify(log.mock.calls)).not.toContain("secret SQL");
 	});
+	it("classifies a Postgres pool wait timeout as unavailable", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		await expect(
+			logProcedureCall({
+				context,
+				path: ["billing", "getAgentUsage"],
+				next: async () => {
+					throw new Error("Failed query: select 1", {
+						cause: new Error("timeout exceeded when trying to connect"),
+					});
+				},
+			}),
+		).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+			message: "Database temporarily unavailable; retry shortly",
+		});
+	});
 	it("samples successful procedure cost and logs every failure without SQL or payloads", async () => {
 		vi.spyOn(Math, "random").mockReturnValue(0);
 		const log = vi.spyOn(console, "log").mockImplementation(() => {});

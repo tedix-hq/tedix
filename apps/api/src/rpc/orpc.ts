@@ -7,6 +7,7 @@
 
 import {
 	D1ReadTimeoutError,
+	isPostgresWaitTimeout,
 	isTransientD1ReadError,
 } from "@tedix/db/utils/d1-retry";
 import { ORPCError, os } from "@orpc/server";
@@ -239,17 +240,20 @@ export async function logProcedureCall(options: {
 		const message = `[oRPC] ${route} - Failed in ${duration}ms:`;
 		const isClientError =
 			error instanceof ORPCError && CLIENT_ERROR_CODES.has(error.code);
+		const databaseUnavailable =
+			error instanceof D1ReadTimeoutError ||
+			isTransientD1ReadError(error) ||
+			(route === "billing.getAgentUsage" && isPostgresWaitTimeout(error));
 		const metadata = {
 			...(await safeErrorMetadata(error)),
 			...validationIssuePaths(error),
 			...metrics(),
 			status: "error",
-			code:
-				error instanceof D1ReadTimeoutError || isTransientD1ReadError(error)
-					? ErrorCodes.SERVICE_UNAVAILABLE
-					: error instanceof ORPCError
-						? error.code
-						: ErrorCodes.INTERNAL_SERVER_ERROR,
+			code: databaseUnavailable
+				? ErrorCodes.SERVICE_UNAVAILABLE
+				: error instanceof ORPCError
+					? error.code
+					: ErrorCodes.INTERNAL_SERVER_ERROR,
 			sampleRate: 1,
 		};
 		if (isClientError) {
@@ -257,7 +261,7 @@ export async function logProcedureCall(options: {
 		} else {
 			console.error(message, metadata);
 		}
-		if (error instanceof D1ReadTimeoutError || isTransientD1ReadError(error))
+		if (databaseUnavailable)
 			throw createError(
 				ErrorCodes.SERVICE_UNAVAILABLE,
 				"Database temporarily unavailable; retry shortly",

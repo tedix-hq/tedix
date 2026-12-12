@@ -1,6 +1,6 @@
 import { hasLoggedQueryFailure, logQueryFailure } from "./query-failure";
 
-function errorMessage(value: unknown): string {
+function errorMessages(value: unknown): string[] {
 	const seen = new Set<unknown>();
 	const messages: string[] = [];
 	for (
@@ -13,7 +13,7 @@ function errorMessage(value: unknown): string {
 		if (typeof error.message === "string") messages.push(error.message);
 		value = error.cause;
 	}
-	return messages.join(" ");
+	return messages;
 }
 
 export class D1ReadTimeoutError extends Error {
@@ -23,10 +23,24 @@ export class D1ReadTimeoutError extends Error {
 	}
 }
 
+// Match a driver error, never a substring of Drizzle's SQL or parameters.
+export function isPostgresWaitTimeout(value: unknown): boolean {
+	try {
+		return errorMessages(value).some(
+			(message) =>
+				message === "timeout exceeded when trying to connect" ||
+				message === "Connection terminated due to connection timeout" ||
+				message === "canceling statement due to statement timeout",
+		);
+	} catch {
+		return false;
+	}
+}
+
 export function isTransientD1ReadError(value: unknown): boolean {
 	let message: string;
 	try {
-		message = errorMessage(value);
+		message = errorMessages(value).join(" ");
 	} catch {
 		// An unreadable error is not evidence that retrying is safe.
 		return false;
