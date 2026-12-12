@@ -1,7 +1,7 @@
 import { LoadingArea } from "@/components/loading-area";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { Skeleton } from "@/components/kumo/skeleton";
-import { Page, PageHeader } from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
 
 /**
  * Match the workbench's single mobile pane below 960px and its 420px chat
@@ -51,9 +51,10 @@ export function CanvasStagePending() {
 
 export function DetailPending() {
 	return (
-		<Page aria-busy>
-			<DetailSkeleton />
-		</Page>
+		<PageShell aria-busy isPending>
+			<ListSkeleton rows={1} rowClassName="h-20" />
+			<ListSkeleton rows={3} />
+		</PageShell>
 	);
 }
 
@@ -79,16 +80,11 @@ function DetailSkeleton() {
 	);
 }
 
-/** List surfaces: a header line over a run of equal rows. */
+/** List surfaces: the page's skeleton header over a run of equal rows. */
 export function ListPending() {
 	return (
-		<Page aria-busy>
-			<PageHeader>
-				<div className="w-full max-w-sm">
-					<ListSkeleton rows={1} rowClassName="h-9" />
-				</div>
-			</PageHeader>
+		<PageShell aria-busy isPending>
 			<ListSkeleton rows={6} />
-		</Page>
+		</PageShell>
 	);
 }

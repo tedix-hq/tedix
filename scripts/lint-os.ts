@@ -611,7 +611,6 @@ const PAGE_LAYOUT_BASELINE = new Set([
 	"apps/os/src/components/work-agents-page.tsx",
 	"apps/os/src/components/work-office-page.tsx",
 	"apps/os/src/components/work-surface-primitives.tsx",
-	"apps/os/src/routes/-pending.tsx",
 ]);
 
 /** Lines of value imports that hand-build a page header. */

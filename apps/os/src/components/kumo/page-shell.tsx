@@ -18,6 +18,8 @@ import { cn } from "@/lib/utils";
 /**
  * The one frame for a top-level OS page: an optional trail above, a title with
  * a short description and the main action, then tabs, then the page body.
+ * While the page's data loads, `isPending` draws the header as a skeleton of
+ * the same shape so the layout holds still when the title arrives.
  */
 function PageShell({
 	title,
@@ -28,12 +30,13 @@ function PageShell({
 	above,
 	tabs,
 	divided = false,
+	isPending = false,
 	width = "xl",
 	className,
 	children,
 	...props
 }: Omit<ComponentProps<typeof Page>, "title"> & {
-	title: ReactNode;
+	title?: ReactNode;
 	description?: ReactNode;
 	descriptionClassName?: string;
 	announceDescription?: boolean;
@@ -44,26 +47,41 @@ function PageShell({
 	/** Tabs that switch what the page shows, under the title. */
 	tabs?: ReactNode;
 	divided?: boolean;
+	/** Draw the header as a skeleton while the page loads. */
+	isPending?: boolean;
 }) {
 	return (
 		<Page width={width} className={className} {...props}>
 			{above}
-			<PageHeader divided={divided}>
-				<PageHeading>
-					<PageTitle>{title}</PageTitle>
-					{description ? (
-						<PageDescription
-							aria-live={announceDescription ? "polite" : undefined}
-							className={descriptionClassName}
-						>
-							{description}
-						</PageDescription>
+			{isPending ? (
+				<PageHeader divided={divided}>
+					<div
+						data-slot="page-header-skeleton"
+						aria-hidden
+						className="grid min-w-0 gap-2"
+					>
+						<Skeleton className="h-7 w-56 max-w-full" />
+						<Skeleton className="h-5 w-80 max-w-full" />
+					</div>
+				</PageHeader>
+			) : (
+				<PageHeader divided={divided}>
+					<PageHeading>
+						<PageTitle>{title}</PageTitle>
+						{description ? (
+							<PageDescription
+								aria-live={announceDescription ? "polite" : undefined}
+								className={descriptionClassName}
+							>
+								{description}
+							</PageDescription>
+						) : null}
+					</PageHeading>
+					{actions ? (
+						<PageActions className="max-sm:ms-0">{actions}</PageActions>
 					) : null}
-				</PageHeading>
-				{actions ? (
-					<PageActions className="max-sm:ms-0">{actions}</PageActions>
-				) : null}
-			</PageHeader>
+				</PageHeader>
+			)}
 			{tabs}
 			{children}
 		</Page>
