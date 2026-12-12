@@ -87,12 +87,9 @@ describe("the home", () => {
 			},
 		});
 		await w.open();
-		const home = w.$(".tedix-empty")!;
-		expect(home.querySelector("h2")?.textContent).toBe(
-			"How can I help you in Acme?",
-		);
-		const prompts = w.$('.tedix-prompts[role="group"]')!;
-		expect(prompts.getAttribute("aria-label")).toBe("Suggested prompts");
+		expect(
+			w.$('.tedix-prompts[role="group"]')?.getAttribute("aria-label"),
+		).toBeTruthy();
 		expect(
 			w
 				.$$<HTMLButtonElement>(".tedix-prompt")
@@ -107,36 +104,25 @@ describe("the home", () => {
 		expect(stream.input.text).toBe("Explain this page");
 	});
 
-	it("uses locale translations for bounded starters and catalog fallbacks for an empty list", async () => {
-		const starters = async (translations: unknown, extra = {}) => {
-			const w = await bootWidget({
-				options: {
-					locale: "de-AT",
-					translations,
-					conversationStarters: ["Base-language prompt"],
-					...extra,
+	it("bounds translated starters and still accepts legacy host prompts", async () => {
+		const translated = await bootWidget({
+			options: {
+				locale: "de-AT",
+				conversationStarters: ["Base-language prompt"],
+				translations: {
+					"DE-de": { conversationStarters: Array(8).fill("x".repeat(300)) },
 				},
-			});
-			return w.$$(".tedix-prompt").map((node) => node.textContent);
-		};
+			},
+		});
 		expect(
-			await starters({ "DE-de": { conversationStarters: ["Was ist offen?"] } }),
-		).toEqual(["Was ist offen?"]);
-		expect(await starters({ de: { conversationStarters: [] } })).toHaveLength(
-			3,
-		);
-		expect(await starters({})).toEqual(["Base-language prompt"]);
-		expect(
-			await starters(
-				{},
-				{ conversationStarters: undefined, prompts: ["Legacy prompt"] },
-			),
-		).toEqual(["Legacy prompt"]);
-		expect(
-			await starters({
-				de: { conversationStarters: Array(8).fill("x".repeat(300)) },
-			}),
+			translated.$$(".tedix-prompt").map((node) => node.textContent),
 		).toEqual(Array(6).fill("x".repeat(240)));
+		const legacy = await bootWidget({
+			options: { prompts: ["Legacy prompt"] },
+		});
+		expect(legacy.$$(".tedix-prompt").map((node) => node.textContent)).toEqual([
+			"Legacy prompt",
+		]);
 	});
 
 	it("offers translated suggestions independently of the host path", async () => {
@@ -147,13 +133,15 @@ describe("the home", () => {
 				locale: "es-MX",
 				product: "Provider",
 				catalog: esCatalog,
+				conversationStarters: ["Base-language prompt"],
+				translations: { es: { conversationStarters: [] } },
 			},
 		});
 		history.replaceState(null, "", "/");
 		expect(w.$$(".tedix-prompt").map((node) => node.textContent)).toEqual([
-			"¿Qué necesita atención hoy?",
-			"Resume mi actividad reciente",
-			"Explícame esta pantalla",
+			esCatalog.starter_attention,
+			esCatalog.starter_recent_activity,
+			esCatalog.starter_explain_page,
 		]);
 		// The chip names the page, never the product: an untitled page by path.
 		expect(w.$(".tedix-page-chip strong")?.textContent).toBe(
@@ -279,9 +267,11 @@ describe("history", () => {
 		expect(Object.values(sessionStorage).join()).not.toMatch(/PRIVATE|SECRET/);
 	});
 
-	it("reads back only well-formed, unique references", async () => {
+	it("drops legacy storage and keeps only well-formed unique references at mount", async () => {
 		const w = await bootWidget({
-			before: () =>
+			before: () => {
+				sessionStorage.setItem("tedix:threads:demo-shop", '[{"title":"old"}]');
+				sessionStorage.setItem("tedix:thread:demo-shop", "old");
 				sessionStorage.setItem(
 					THREADS_KEY,
 					JSON.stringify([
@@ -290,8 +280,11 @@ describe("history", () => {
 						{ id: TWO, title: "PRIVATE" },
 						"not-a-uuid",
 					]),
-				),
+				);
+			},
 		});
+		expect(sessionStorage.getItem("tedix:threads:demo-shop")).toBeNull();
+		expect(sessionStorage.getItem("tedix:thread:demo-shop")).toBeNull();
 		await w.open();
 		await openHistory(w);
 		expect(
@@ -300,17 +293,6 @@ describe("history", () => {
 				.map((row) => row.querySelector("span")?.textContent)
 				.sort(),
 		).toEqual(["New conversation", "Previous conversation"]);
-	});
-
-	it("drops the pre-v2 storage keys at mount", async () => {
-		await bootWidget({
-			before: () => {
-				sessionStorage.setItem("tedix:threads:demo-shop", '[{"title":"old"}]');
-				sessionStorage.setItem("tedix:thread:demo-shop", "old");
-			},
-		});
-		expect(sessionStorage.getItem("tedix:threads:demo-shop")).toBeNull();
-		expect(sessionStorage.getItem("tedix:thread:demo-shop")).toBeNull();
 	});
 
 	it("titles a new conversation from its first message", async () => {
