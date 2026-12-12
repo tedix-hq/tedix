@@ -1,3 +1,4 @@
+import type { SelectedConversationModelIdentity } from "./turn-model-attribution";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { SystemModelMessage } from "ai";
 
@@ -56,16 +57,9 @@ export interface ExplicitPromptCacheConfig {
 	};
 }
 
-export function supportsExplicitPromptCache(input: {
-	provider:
-		| "azure-openai"
-		| "aws-bedrock"
-		| "workers-ai"
-		| "anthropic"
-		| "openai"
-		| "gateway";
-	model: string;
-}): boolean {
+export function supportsExplicitPromptCache(
+	input: SelectedConversationModelIdentity,
+): boolean {
 	return (
 		input.provider === "azure-openai" &&
 		/^gpt-(?:5\.6|[6-9])(?:[-.]|$)/.test(input.model)
@@ -76,19 +70,13 @@ export function supportsExplicitPromptCache(input: {
  * Split only a proven parent-stamped prefix. The dynamic suffix — MCP tools,
  * consent, runtime capabilities, and turn-specific guidance — remains uncached.
  */
-export function explicitPromptCacheConfig(input: {
-	provider:
-		| "azure-openai"
-		| "aws-bedrock"
-		| "workers-ai"
-		| "anthropic"
-		| "openai"
-		| "gateway";
-	model: string;
-	system: string;
-	stableSystemPrefix: string | null;
-	cacheKey: string | null;
-}): ExplicitPromptCacheConfig | null {
+export function explicitPromptCacheConfig(
+	input: SelectedConversationModelIdentity & {
+		system: string;
+		stableSystemPrefix: string | null;
+		cacheKey: string | null;
+	},
+): ExplicitPromptCacheConfig | null {
 	if (
 		!supportsExplicitPromptCache(input) ||
 		!input.stableSystemPrefix ||

@@ -1,10 +1,11 @@
+import type { VendorKeyModelProvider } from "@tedix/workers-ai/vendor-key";
+
 export interface SelectedConversationModelIdentity {
 	provider:
 		| "azure-openai"
 		| "aws-bedrock"
 		| "workers-ai"
-		| "anthropic"
-		| "openai"
+		| VendorKeyModelProvider
 		| "gateway";
 	model: string;
 }

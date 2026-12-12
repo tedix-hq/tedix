@@ -1,3 +1,4 @@
+import { isVendorKeyModelProvider } from "@tedix/workers-ai/vendor-key";
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 /**
  * Per-turn model selection + the final-step stop rule.
@@ -118,7 +119,7 @@ export function selectChatModelForTurn(
 		: useWorkersAI
 			? `workers-ai/${workersAiId}`
 			: overrideRef &&
-				  /^(?:aws-bedrock|anthropic|openai|gateway)\//.test(overrideRef)
+				  /^(?:aws-bedrock|anthropic|openai|google|gateway)\//.test(overrideRef)
 				? overrideRef
 				: `azure-openai/${deployment}`;
 	const route = resolveModelRoute(env, primaryRef, catalog?.entries);
@@ -137,8 +138,7 @@ export function selectChatModelForTurn(
 		: useWorkersAI
 			? ({ provider: "workers-ai", model: workersAiId } as const)
 			: route.apiType === "aws-bedrock" ||
-				  route.apiType === "anthropic" ||
-				  route.apiType === "openai"
+				  isVendorKeyModelProvider(route.apiType)
 				? ({ provider: route.apiType, model: route.modelId } as const)
 				: route.apiType === "gateway"
 					? ({ provider: "gateway", model: route.modelRef } as const)

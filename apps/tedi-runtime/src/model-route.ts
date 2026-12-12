@@ -12,6 +12,8 @@ import {
 } from "@tedix/workers-ai/bedrock";
 import type { ProviderBeforeDispatch } from "@tedix/workers-ai/gateway-transport";
 import {
+	isVendorKeyModelProvider,
+	type VendorKeyModelProvider,
 	vendorKeyGatewayModel,
 	vendorKeyGatewayRoute,
 } from "@tedix/workers-ai/vendor-key";
@@ -50,8 +52,7 @@ export interface ResolvedModelRoute {
 		| "aws-bedrock"
 		| "workers-ai"
 		| "cloudflare-auto"
-		| "anthropic"
-		| "openai"
+		| VendorKeyModelProvider
 		| "gateway";
 	baseUrl: string;
 	auth:
@@ -107,7 +108,7 @@ export function resolveModelRoute(
 			environment,
 		};
 	}
-	if (parsed.provider === "anthropic" || parsed.provider === "openai") {
+	if (isVendorKeyModelProvider(parsed.provider)) {
 		const route = vendorKeyGatewayRoute(
 			environment,
 			parsed.provider,
@@ -217,7 +218,7 @@ export function modelForRoute(
 			},
 		);
 	}
-	if (route.apiType === "anthropic" || route.apiType === "openai") {
+	if (isVendorKeyModelProvider(route.apiType)) {
 		const env = route.environment;
 		return vendorKeyGatewayModel(
 			vendorKeyGatewayRoute(env, route.apiType, route.modelId)!,
