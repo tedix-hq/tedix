@@ -30,6 +30,8 @@ const SAFE_EXCEPTION_TYPES = new Set([
 	"EvalError",
 	"DOMException",
 	"DrizzleQueryError",
+	"CommitmentWakeTimeoutError",
+	"D1ReadTimeoutError",
 	"NullThrown",
 	"FunctionThrown",
 	"ObjectThrown",

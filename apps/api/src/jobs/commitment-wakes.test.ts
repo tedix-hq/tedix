@@ -379,6 +379,23 @@ describe("commitment wake coalescing", () => {
 		},
 	);
 
+	it("defers instead of failing when the run-state read is unavailable", async () => {
+		const f = await setup();
+		const prepare = f.binding.prepare.bind(f.binding);
+		vi.spyOn(f.binding, "prepare").mockImplementation((query: string) => {
+			if (/from "tedi_runtime_events"/.test(query))
+				throw new Error("D1_ERROR: D1 DB is overloaded. Too many requests");
+			return prepare(query);
+		});
+		expect(await dispatchCommitmentWakes(f.env, now)).toMatchObject({
+			deferred: 1,
+			runStateUnavailable: 1,
+			failed: 0,
+		});
+		expect(f.fetch).not.toHaveBeenCalled();
+		expect(await lastCommitmentWakeCheckpoint(f.db)).toBe(after);
+	});
+
 	it.each([{ organizationId: "org-2" }])(
 		"ignores unrelated terminal evidence %j",
 		async (override) => {

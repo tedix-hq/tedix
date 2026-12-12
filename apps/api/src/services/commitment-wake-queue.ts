@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import {
+	safeErrorClassification,
+	safeExceptionTopology,
+} from "../lib/safe-log-metadata";
 
 import { coreDb } from "@tedix/db/core-store/scope";
 import {
@@ -55,7 +58,7 @@ export async function handleCommitmentWakeMessage(
 	const parsed = CommitmentWakeQueueSchema.safeParse(body);
 	if (!parsed.success) return "ack";
 	const db = coreDb(env);
-	const { processCommitmentWakePage } =
+	const { processCommitmentWakePage, CommitmentWakeStepError } =
 		await import("../jobs/commitment-wakes");
 	try {
 		if (parsed.data.kind === "commitment_wake_catchup") {
@@ -93,9 +96,19 @@ export async function handleCommitmentWakeMessage(
 		});
 		return outcome;
 	} catch (error) {
+		// The aggregate's cause is its first failure, so its topology only shows
+		// a circular reference. Log the first failure's step and cause instead.
+		const first = error instanceof AggregateError ? error.errors[0] : error;
+		const cause =
+			first instanceof CommitmentWakeStepError ? first.cause : first;
 		console.warn("commitment.wake.failed", {
 			...parsed.data,
-			error: safeExceptionTopology(error),
+			failures: error instanceof AggregateError ? error.errors.length : 1,
+			step: first instanceof CommitmentWakeStepError ? first.step : undefined,
+			cause: {
+				...safeExceptionTopology(cause),
+				...safeErrorClassification(cause),
+			},
 		});
 		return "retry";
 	}

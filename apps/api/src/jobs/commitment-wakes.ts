@@ -8,6 +8,7 @@ import {
 	buildTediConversationId,
 } from "@tedix/api-contract/utils/runtime-identity";
 import { coreDb } from "@tedix/db/core-store/scope";
+import { isTransientD1ReadError } from "@tedix/db/utils/d1-retry";
 import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/cognitive-runtime";
 import { listTediRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
 import { ensureCommitmentFollowup } from "../services/tedi-context-wake";
@@ -40,6 +41,31 @@ const MAX_COMMITMENT_CHANGES_PER_RUN = 25;
 const RUN_BUDGET_MS = 40_000;
 const DELIVERY_TIMEOUT_MS = 15_000;
 const OPERATION_TIMEOUT_MS = 5_000;
+
+class CommitmentWakeTimeoutError extends Error {
+	constructor() {
+		super("Commitment wake timed out");
+		this.name = "CommitmentWakeTimeoutError";
+	}
+}
+
+type CommitmentWakeStep =
+	| "run_state"
+	| "followup"
+	| "delivery"
+	| "reminders_route"
+	| "reminders_close";
+
+/** Names the delivery step that failed; the cause keeps the original error. */
+export class CommitmentWakeStepError extends Error {
+	constructor(
+		readonly step: CommitmentWakeStep,
+		cause: unknown,
+	) {
+		super(`Commitment wake ${step} failed`, { cause });
+		this.name = "CommitmentWakeStepError";
+	}
+}
 
 function commitmentWakeWindows(
 	checkpoint: string | null,
@@ -100,7 +126,7 @@ export async function processCommitmentWakePage(
 				new Promise<never>((_, reject) => {
 					timer = setTimeout(
 						() => {
-							reject(new Error("Commitment wake timed out"));
+							reject(new CommitmentWakeTimeoutError());
 							controller.abort();
 						},
 						Math.max(1, Math.min(timeoutMs, until - Date.now())),
@@ -112,6 +138,48 @@ export async function processCommitmentWakePage(
 		}
 	}
 	const source = options.source;
+	// Only terminal evidence releases a prior wake; its age does not prove it
+	// stopped. Orphan reconciliation owns genuinely abandoned runs.
+	async function commitmentSessionBusy(
+		first: CommitmentChange,
+		deliveryBoundary: string,
+	): Promise<boolean> {
+		const [started] = await bounded(() =>
+			listTediRuntimeEventsForRouter(db, {
+				organizationId: first.orgId,
+				tediId: first.tediId,
+				conversationId: buildTediConversationId({
+					tediRef: first.slug,
+					sessionKey: `commitments:${first.tediId}`,
+				}),
+				kind: "run.started",
+				order: "desc",
+				limit: 1,
+			}),
+		);
+		const activeRunId = started?.runId;
+		if (
+			started?.organizationId !== first.orgId ||
+			!activeRunId ||
+			activeRunId ===
+				buildRuntimeRunId({
+					tediId: first.tediId,
+					surface: "mcp",
+					turnKey: `commitments:${first.orgId}:${first.tediId}:${deliveryBoundary}`,
+				})
+		)
+			return false;
+		const terminal = await bounded(() =>
+			listTediRuntimeEvents(db, {
+				organizationId: first.orgId,
+				tediId: first.tediId,
+				runId: activeRunId,
+				kinds: ["run.completed", "run.failed", "run.canceled"],
+				limit: 1,
+			}),
+		);
+		return !terminal.length;
+	}
 	const checkpoint = source
 		? null
 		: await bounded(() => lastCommitmentWakeCheckpoint(db));
@@ -119,6 +187,7 @@ export async function processCommitmentWakePage(
 	let dispatched = 0;
 	let deduplicated = 0;
 	let deferred = 0;
+	let runStateUnavailable = 0;
 	let retried = 0;
 	let failed = 0;
 	let windowsSkippedMaxAge = 0;
@@ -132,6 +201,7 @@ export async function processCommitmentWakePage(
 		dispatched,
 		deduplicated,
 		deferred,
+		runStateUnavailable,
 		retried,
 		failed,
 		windowsSkippedMaxAge,
@@ -180,7 +250,7 @@ export async function processCommitmentWakePage(
 		try {
 			await bounded(() => routeEngineeringCommitmentReminders(db));
 		} catch (error) {
-			failures.push(error);
+			failures.push(new CommitmentWakeStepError("reminders_route", error));
 		}
 		// A reminder whose Work moved on since it was filed no longer needs anyone.
 		try {
@@ -192,7 +262,7 @@ export async function processCommitmentWakePage(
 				)
 			).length;
 		} catch (error) {
-			failures.push(error);
+			failures.push(new CommitmentWakeStepError("reminders_close", error));
 		}
 	}
 	let pagesRead = 0;
@@ -262,48 +332,28 @@ export async function processCommitmentWakePage(
 				: cursor || changes.length === limit
 					? `${window.through}:${JSON.stringify([changes[0]!.key, changes.at(-1)!.key, changes.at(-1)!.tediId])}`
 					: window.through;
+			let step: CommitmentWakeStep = "run_state";
 			try {
-				const [started] = await bounded(() =>
-					listTediRuntimeEventsForRouter(db, {
-						organizationId: first.orgId,
-						tediId: first.tediId,
-						conversationId: buildTediConversationId({
-							tediRef: first.slug,
-							sessionKey: `commitments:${first.tediId}`,
-						}),
-						kind: "run.started",
-						order: "desc",
-						limit: 1,
-					}),
-				);
-				const activeRunId = started?.runId;
-				// Only terminal evidence releases a prior wake; its age does not prove
-				// it stopped. Orphan reconciliation owns genuinely abandoned runs.
-				if (
-					started?.organizationId === first.orgId &&
-					activeRunId &&
-					activeRunId !==
-						buildRuntimeRunId({
-							tediId: first.tediId,
-							surface: "mcp",
-							turnKey: `commitments:${first.orgId}:${first.tediId}:${deliveryBoundary}`,
-						})
-				) {
-					const terminal = await bounded(() =>
-						listTediRuntimeEvents(db, {
-							organizationId: first.orgId,
-							tediId: first.tediId,
-							runId: activeRunId,
-							kinds: ["run.completed", "run.failed", "run.canceled"],
-							limit: 1,
-						}),
-					);
-					if (!terminal.length) {
-						deferred++;
-						pageDeferred = true;
-						return;
-					}
+				let busy: boolean;
+				try {
+					busy = await commitmentSessionBusy(first, deliveryBoundary);
+				} catch (error) {
+					// A slow or reset runtime-event read cannot show the session is idle.
+					// Treat it like a busy session: keep the page and retry later.
+					if (
+						!(error instanceof CommitmentWakeTimeoutError) &&
+						!isTransientD1ReadError(error)
+					)
+						throw error;
+					runStateUnavailable++;
+					busy = true;
 				}
+				if (busy) {
+					deferred++;
+					pageDeferred = true;
+					return;
+				}
+				step = "followup";
 				for (const change of batch)
 					await bounded(() =>
 						ensureCommitmentFollowup(
@@ -312,6 +362,7 @@ export async function processCommitmentWakePage(
 							new Date(scheduledTime).toISOString(),
 						),
 					);
+				step = "delivery";
 				const deliver = () =>
 					bounded(
 						(signal) =>
@@ -341,7 +392,7 @@ export async function processCommitmentWakePage(
 				else dispatched++;
 			} catch (error) {
 				failed++;
-				failures.push(error);
+				failures.push(new CommitmentWakeStepError(step, error));
 			}
 		};
 		const pendingBatches = batches.values();
