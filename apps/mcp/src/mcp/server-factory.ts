@@ -58,12 +58,10 @@ import {
 import { enrichToolsWithSkills } from "./skill-tool-enrichment";
 import { registerAppPrompts } from "./prompt-registration";
 import { registerAppSkills } from "./skill-registration";
-import { registerAppTools } from "./app-tool-registration";
 import {
 	registerBootstrapResources,
 	registerBootstrapTools,
 } from "./registration/bootstrap";
-import { registerDynamicTool } from "./widget-tool-registration";
 import { registerGenUiAuthoringTools } from "./genui-tool-registration";
 import type { McpApp, OpenAiWidgetCSP } from "./types";
 import { registerAccountProfile } from "./registration/account-profile";
@@ -1080,6 +1078,8 @@ export async function buildMcpServer(
 		codeModeActive = await registerCodeModeTools(server, serverCtx);
 	}
 
+	// Compact handshakes never build a server or need the tool execution graph.
+	const { registerDynamicTool } = await import("./widget-tool-registration");
 	if (codeModeActive) {
 		registerAccountProfile(serverCtx);
 		registerGetInfoTool(serverCtx, cachedData.tools);
@@ -1148,7 +1148,10 @@ export async function buildMcpServer(
 				serverCtx.loadedTools.set(full.toolId, full);
 				await registerDynamicTool(serverCtx, full);
 			}
-		} else await registerAppTools(serverCtx);
+		} else {
+			const { registerAppTools } = await import("./app-tool-registration");
+			await registerAppTools(serverCtx);
+		}
 		// Skill-discovery tools (`list_skills` / `read_skill` registered by
 		// registerAppSkills) collide with the cognitive D1 `list_skills`
 		// app_tools row on the tedix admin app. For service callers we
