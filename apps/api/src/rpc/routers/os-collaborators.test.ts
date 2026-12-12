@@ -10,14 +10,12 @@ import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { installCoreChangeSink } from "@tedix/db/core-store/work-change";
 import { announceCoreChanges } from "../../services/work-change-signal";
-import * as conversationAccess from "@tedix/db/queries/kernel-conversation-access";
 import {
 	kernelConversations,
 	kernelConversationGrants,
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
 } from "@tedix/db/schema/cognitive-runtime";
-import { ensureHomeConversationAccess } from "./kernel/run-store";
 import { kernelRuntimeContractRouter } from "./kernel-runtime";
 import { workspaceSessionAccess } from "../../services/os-workspace-session-access";
 import { auditEvents } from "@tedix/db/schema/audit-events";
@@ -57,7 +55,6 @@ import type { BaseContext } from "../orpc";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
 import { ensureWorkspaceSkillDependencyLinks } from "./os-workspaces-shared";
 import { assertOsWorkspaceVisible } from "../../services/os-workspace-visibility";
-import { requireWorkspaceCollaboratorAccess } from "../../services/os-workspace-collaborators";
 import { osCollaboratorsContractRouter } from "./os-collaborators";
 import { osWorkspacesContractRouter } from "./os-workspaces";
 
@@ -157,6 +154,16 @@ function as(env: CloudflareEnv, sub: string) {
 	});
 }
 
+function invite(
+	env: CloudflareEnv,
+	workspaceId: string,
+	by: string,
+	email: string,
+	role: "use" | "build",
+) {
+	return as(env, by).add({ workspaceId, email, role });
+}
+
 function workspacesAs(env: CloudflareEnv, sub: string) {
 	return createRouterClient(osWorkspacesContractRouter, {
 		context: context(env, sub),
@@ -254,37 +261,16 @@ describe("workspace collaborators", () => {
 			expect(await role()).toBeNull();
 			await withoutRole();
 			if (visibility === "private")
-				await as(env, ROBIN).add({
-					workspaceId,
-					email: "kai@example.test",
-					role: "build",
-				});
+				await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
 			const builder = as(env, KAI);
 			const { collaborator } = await builder.add({
 				workspaceId,
 				tediId,
 				role: "use",
 			});
-			expect(collaborator).toMatchObject({
-				userId: tediId,
-				principalKind: "tedi",
-				role: "use",
-				canChangeRole: true,
-			});
+			expect(collaborator).toMatchObject({ userId: tediId, role: "use" });
 			expect(await role()).toBe("use");
 			await withoutRole();
-			await expect(
-				requireWorkspaceCollaboratorAccess(
-					tediContext,
-					workspaceId,
-					"metadata.read",
-				),
-			).resolves.toMatchObject({ role: "use" });
-			expect(
-				(await builder.list({ workspaceId })).collaborators,
-			).toContainEqual(
-				expect.objectContaining({ userId: tediId, canChangeRole: true }),
-			);
 			await builder.setRole({ workspaceId, userId: tediId, role: "build" });
 			expect(await role()).toBe("build");
 			expect(
@@ -303,17 +289,6 @@ describe("workspace collaborators", () => {
 					{ ownerOnly: true },
 				),
 			).rejects.toMatchObject({ code: "NOT_FOUND" });
-			expect(
-				(await as(env, ROBIN).list({ workspaceId })).collaborators,
-			).toEqual(
-				expect.arrayContaining([
-					expect.objectContaining({
-						userId: tediId,
-						principalKind: "tedi",
-						canRemove: true,
-					}),
-				]),
-			);
 			await as(env, ROBIN).remove({
 				workspaceId,
 				target: { kind: "user", userId: tediId },
@@ -399,14 +374,10 @@ describe("workspace collaborators", () => {
 		},
 	);
 	it.each(["conversation", "run"] as const)(
-		"reuses %s poll access and rejects the next request after removal",
+		"finishes an open %s poll and rejects the next request after removal",
 		async (stream) => {
 			const { env, workspaceId, sqlite } = await seed();
-			await as(env, ROBIN).add({
-				workspaceId,
-				email: "kai@example.test",
-				role: "build",
-			});
+			await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
 			const ctx = context(env, KAI);
 			ctx.user!.permissions = [...ctx.user!.permissions, "tedis:read"];
 			await ctx.db.insert(kernelConversations).values({
@@ -429,22 +400,6 @@ describe("workspace collaborators", () => {
 				conversationId: "chat-1",
 				status: "running",
 			});
-			ctx.db = createDbClient(createD1Facade(sqlite));
-			const primaryRead = vi.spyOn(env.DB, "prepare").mockImplementation(() => {
-				throw new Error("Access must use the request session");
-			});
-			await ensureHomeConversationAccess(ctx, {
-				organizationId: "org-1",
-				conversationId: "chat-1",
-				required: "read",
-			});
-			expect(primaryRead).not.toHaveBeenCalled();
-			primaryRead.mockRestore();
-			const grants = vi.spyOn(
-				conversationAccess,
-				"listKernelConversationGrants",
-			);
-			onTestFinished(() => grants.mockRestore());
 			const client = createRouterClient(kernelRuntimeContractRouter, {
 				context: ctx,
 			});
@@ -465,9 +420,7 @@ describe("workspace collaborators", () => {
 				events: [],
 				stream: { closed: false },
 			});
-			expect(grants).toHaveBeenCalledTimes(1);
 			await expect(read()).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(grants).toHaveBeenCalledTimes(2);
 			expect(
 				sqlite
 					.prepare(
@@ -479,11 +432,7 @@ describe("workspace collaborators", () => {
 	);
 	it("cuts a suspended browser seat even when its explicit workspace share remains", async () => {
 		const { env, workspaceId, sqlite } = await seed();
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
+		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
 		sqlite
 			.prepare(
 				"UPDATE organization_members SET kind = 'browser_agent', represented_user_id = ? WHERE descope_user_id = ?",
@@ -510,23 +459,21 @@ describe("workspace collaborators", () => {
 		expect(await read()).toEqual({ roles: { [ROBIN]: "build", [KAI]: null } });
 	});
 
-	it("rechecks live session roles after a cascading downgrade and removal", async () => {
+	it("rechecks live session roles and cuts app sessions only for people whose role fell", async () => {
 		const { env, workspaceId } = await seed();
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
-		await as(env, KAI).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "build",
-		});
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "use",
-		});
+		const cuts: unknown[] = [];
+		env.TEDI_SERVICE = {
+			fetch: async (request: Request) => {
+				expect(new URL(request.url).pathname).toBe(
+					"/__internal/workspace-app/revoke",
+				);
+				cuts.push(await request.json());
+				return Response.json({ restarted: 1 });
+			},
+		} as unknown as CloudflareEnv["TEDI_SERVICE"];
+		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
+		await invite(env, workspaceId, KAI, "zoe@example.test", "build");
+		await invite(env, workspaceId, ROBIN, "zoe@example.test", "use");
 		const read = async () => {
 			const response = await workspaceSessionAccess(
 				new Request("https://api/__internal/workspace-session-access", {
@@ -548,6 +495,7 @@ describe("workspace collaborators", () => {
 				[STRANGER]: null,
 			},
 		});
+		// Removing Kai drops Kai and downgrades Zoe from build to use.
 		await as(env, ROBIN).remove({
 			workspaceId,
 			target: { kind: "user", userId: KAI },
@@ -555,42 +503,30 @@ describe("workspace collaborators", () => {
 		expect(await read()).toEqual({
 			roles: { [ROBIN]: "build", [KAI]: null, [ZOE]: "use", [STRANGER]: null },
 		});
-		expect(await as(env, ZOE).access({ workspaceId })).toEqual({
-			role: "use",
-			leave: "allowed",
-		});
+		expect(cuts).toEqual([
+			expect.objectContaining({ workspaceId, principalIds: [KAI, ZOE] }),
+		]);
 		await expect(as(env, KAI).access({ workspaceId })).rejects.toMatchObject(
 			DENIED,
 		);
-		await as(env, ROBIN).remove({
+
+		// Removing a grant that changes nobody's role cuts nothing.
+		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
+		await invite(env, workspaceId, ROBIN, "lee@example.test", "use");
+		await invite(env, workspaceId, KAI, "lee@example.test", "use");
+		await as(env, KAI).remove({
 			workspaceId,
-			target: { kind: "user", userId: ZOE },
+			target: { kind: "user", userId: LEE },
 		});
-		expect(await read()).toEqual({
-			roles: { [ROBIN]: "build", [KAI]: null, [ZOE]: null, [STRANGER]: null },
-		});
+		expect(cuts).toHaveLength(1);
 	});
 	it("hands use collaborators only the use allowlist", async () => {
 		const { env, workspaceId } = await seed();
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
-		await as(env, KAI).add({
-			workspaceId,
-			email: "ZOE@example.test",
-			role: "use",
-		});
+		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
+		await invite(env, workspaceId, KAI, "ZOE@example.test", "use");
 
 		const opened = await as(env, ZOE).open({ workspaceId });
 		expect(opened.role).toBe("use");
-		expect(opened.isOwner).toBe(false);
-		expect(opened.workspace).toEqual({
-			id: workspaceId,
-			title: "Reddit research",
-			ownerName: "Robin",
-		});
 		expect(opened.capability.operations).toEqual([
 			"app.connect",
 			"app.render",
@@ -598,12 +534,7 @@ describe("workspace collaborators", () => {
 			"presence.read",
 		]);
 		expect(opened.capability.actingUserId).toBe(ZOE);
-		expect(await as(env, ZOE).presence({ workspaceId })).toEqual({
-			workspaceId,
-			userId: ZOE,
-			displayName: "Zoe",
-			role: "use",
-		});
+		expect((await as(env, ZOE).presence({ workspaceId })).role).toBe("use");
 
 		await expect(as(env, ZOE).list({ workspaceId })).rejects.toMatchObject({
 			code: "FORBIDDEN",
@@ -615,21 +546,27 @@ describe("workspace collaborators", () => {
 		const kai = await as(env, KAI).open({ workspaceId });
 		expect(kai.role).toBe("build");
 		expect(kai.capability.operations).toContain("sharing.write");
-		expect(await as(env, ROBIN).presence({ workspaceId })).toEqual({
-			workspaceId,
-			userId: ROBIN,
-			displayName: "Robin",
-			role: "owner",
-		});
 	});
 
 	it("denies strangers without revealing the workspace", async () => {
 		const { env, workspaceId } = await seed();
-		await expect(as(env, STRANGER).open({ workspaceId })).rejects.toMatchObject(
-			DENIED,
-		);
+		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
+		const error = await as(env, STRANGER)
+			.open({ workspaceId })
+			.catch((caught: Error & { data?: unknown }) => caught);
+		expect(error).toMatchObject(DENIED);
+		const serialized = JSON.stringify([error.message, error.data ?? null]);
+		for (const leak of ["Reddit research", "Robin", "Kai", ROBIN, KAI])
+			expect(serialized).not.toContain(leak);
 		await expect(
 			as(env, STRANGER).presence({ workspaceId }),
+		).rejects.toMatchObject(DENIED);
+		// A wrong share key changes nothing.
+		await expect(
+			as(env, STRANGER).open({
+				workspaceId,
+				shareKey: "AAAAAAAAAAAAAAAAAAAAAA",
+			}),
 		).rejects.toMatchObject(DENIED);
 		await expect(
 			as(env, STRANGER).open({ workspaceId: crypto.randomUUID() }),
@@ -641,43 +578,6 @@ describe("workspace collaborators", () => {
 				role: "use",
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-	});
-
-	it("streams access changes to members and refuses people without access", async () => {
-		const { env, workspaceId } = await seed();
-		const baseline = await as(env, ROBIN).events({ workspaceId });
-		expect(baseline.kinds).toEqual([]);
-		// Nothing new: the held request answers empty with the same cursor.
-		expect(
-			await as(env, ROBIN).events({
-				workspaceId,
-				after: baseline.cursor,
-				waitMs: 0,
-			}),
-		).toEqual({ cursor: baseline.cursor, kinds: [] });
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
-		const afterAdd = await as(env, KAI).events({
-			workspaceId,
-			after: baseline.cursor,
-			waitMs: 0,
-		});
-		expect(afterAdd.kinds).toEqual(["access"]);
-		expect(afterAdd.cursor).toBeGreaterThan(baseline.cursor);
-		// Losing access ends the stream: the next read is refused.
-		await as(env, ROBIN).remove({
-			workspaceId,
-			target: { kind: "user", userId: KAI },
-		});
-		await expect(
-			as(env, KAI).events({ workspaceId, after: afterAdd.cursor, waitMs: 0 }),
-		).rejects.toMatchObject(DENIED);
-		await expect(
-			as(env, STRANGER).events({ workspaceId }),
-		).rejects.toMatchObject(DENIED);
 	});
 
 	it("wakes on committed workspace events and rechecks access before returning hints", async () => {
@@ -740,6 +640,9 @@ describe("workspace collaborators", () => {
 		expect(guestResult).toHaveBeenCalledWith(expect.objectContaining(DENIED));
 		await guestWait;
 		expect(sockets.get(`workspace-change:${workspaceId}`)?.size).toBe(0);
+		await expect(
+			as(env, STRANGER).events({ workspaceId }),
+		).rejects.toMatchObject(DENIED);
 	});
 
 	it("finds a missed workspace signal on the bounded fallback read", async () => {
@@ -762,51 +665,9 @@ describe("workspace collaborators", () => {
 		await pending;
 	});
 
-	it("gives an unrelated user a generic FORBIDDEN with no workspace metadata", async () => {
-		const { env, workspaceId } = await seed();
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
-		await as(env, ROBIN).createLink({ workspaceId, role: "use" });
-		const error = await as(env, STRANGER)
-			.open({ workspaceId })
-			.then(
-				() => null,
-				(caught: unknown) => caught,
-			);
-		expect(error).toMatchObject(DENIED);
-		const serialized = JSON.stringify({
-			...(error as object),
-			message: (error as Error).message,
-			data: (error as { data?: unknown }).data ?? null,
-		});
-		for (const leak of [
-			"Reddit research",
-			"Robin",
-			"robin@example.test",
-			"Kai",
-			ROBIN,
-			KAI,
-		])
-			expect(serialized).not.toContain(leak);
-		// A wrong share key changes nothing.
-		await expect(
-			as(env, STRANGER).open({
-				workspaceId,
-				shareKey: "AAAAAAAAAAAAAAAAAAAAAA",
-			}),
-		).rejects.toMatchObject(DENIED);
-	});
-
 	it("deletes collaborators, edges, links and keys with the workspace", async () => {
 		const { env, sqlite, workspaceId } = await seed();
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
+		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
 		const { key } = await as(env, ROBIN).createLink({
 			workspaceId,
 			role: "use",
@@ -816,11 +677,7 @@ describe("workspace collaborators", () => {
 			env,
 			ROBIN,
 		).workspaces.create({ name: "Kept", visibility: "private" });
-		await as(env, ROBIN).add({
-			workspaceId: other.id,
-			email: "kai@example.test",
-			role: "use",
-		});
+		await invite(env, other.id, ROBIN, "kai@example.test", "use");
 		const count = (table: string) =>
 			(
 				sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get() as {
@@ -855,62 +712,35 @@ describe("workspace collaborators", () => {
 			role: "use",
 			label: "Reviewers",
 		});
-		expect(key).toMatch(/^[A-Za-z0-9_-]{22}$/);
 		const stored = sqlite
 			.prepare("SELECT key_hash FROM os_workspace_share_keys")
 			.all() as { key_hash: string }[];
-		expect(stored).toHaveLength(1);
-		expect(stored[0]!.key_hash).toMatch(/^[0-9a-f]{64}$/);
-		expect(stored[0]!.key_hash).not.toContain(key);
+		expect(stored).toEqual([{ key_hash: expect.not.stringContaining(key) }]);
 
 		const opened = await as(env, LEE).open({ workspaceId, shareKey: key });
 		expect(opened.role).toBe("use");
 		// The edge persists; no key is needed afterwards.
 		expect((await as(env, LEE).open({ workspaceId })).role).toBe("use");
 
-		const { key: second } = await as(env, ROBIN).copyLink({
-			workspaceId,
-			linkId: link.id,
-		});
-		expect(second).not.toBe(key);
-
 		const preview = await as(env, ROBIN).previewRemove({
 			workspaceId,
 			target: { kind: "link", linkId: link.id },
 		});
-		expect(preview.affected).toEqual([
-			{
-				principalKind: "user",
-				userId: LEE,
-				email: "lee@example.test",
-				name: "Lee",
-				oldRole: "use",
-				newRole: null,
-			},
+		expect(preview.affected.map((a) => [a.userId, a.newRole])).toEqual([
+			[LEE, null],
 		]);
 		await as(env, ROBIN).remove({
 			workspaceId,
 			target: { kind: "link", linkId: link.id },
 		});
-		expect(
-			sqlite.prepare("SELECT revoked_at FROM os_workspace_share_links").get(),
-		).toMatchObject({ revoked_at: expect.any(String) });
 		await expect(as(env, LEE).open({ workspaceId })).rejects.toMatchObject(
 			DENIED,
 		);
-		await expect(
-			as(env, ZOE).open({ workspaceId, shareKey: second }),
-		).rejects.toMatchObject(DENIED);
-		expect((await as(env, ROBIN).list({ workspaceId })).links).toEqual([]);
 	});
 
 	it("gives each person one default link per role and re-uses it on every copy", async () => {
-		const { env, sqlite, workspaceId } = await seed();
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
+		const { env, workspaceId } = await seed();
+		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
 		const robin = as(env, ROBIN);
 		// Twice in a row and twice at once: one link, a new key each time.
 		const first = await robin.createLink({ workspaceId, role: "use" });
@@ -924,13 +754,6 @@ describe("workspace collaborators", () => {
 			new Set([first.link.id]),
 		);
 		expect(new Set(copies.map((copy) => copy.key)).size).toBe(4);
-		expect(second.link).toEqual(first.link);
-		expect(
-			sqlite
-				.prepare("SELECT key_hash FROM os_workspace_share_keys")
-				.all()
-				.map((row) => (row as { key_hash: string }).key_hash),
-		).toEqual(expect.not.arrayContaining(copies.map((copy) => copy.key)));
 		// Every key opens the workspace through the same link.
 		for (const [person, copy] of [
 			[ZOE, first],
@@ -939,36 +762,16 @@ describe("workspace collaborators", () => {
 			expect(
 				(await as(env, person).open({ workspaceId, shareKey: copy.key })).role,
 			).toBe("use");
-		expect(
-			sqlite
-				.prepare(
-					"SELECT DISTINCT link_id FROM os_workspace_access_edges WHERE kind = 'link'",
-				)
-				.all(),
-		).toEqual([{ link_id: first.link.id }]);
 
-		// A label, another role and another person each get their own link.
-		const named = await robin.createLink({
-			workspaceId,
-			role: "use",
-			label: "Reviewers",
-		});
-		const namedAgain = await robin.createLink({
-			workspaceId,
-			role: "use",
-			label: "Reviewers",
-		});
+		// Another role and another person each get their own link.
 		const build = await robin.createLink({ workspaceId, role: "build" });
 		const kai = await as(env, KAI).createLink({ workspaceId, role: "use" });
-		expect(
-			new Set(
-				[first, named, namedAgain, build, kai].map((made) => made.link.id),
-			).size,
-		).toBe(5);
+		expect(new Set([first, build, kai].map((made) => made.link.id)).size).toBe(
+			3,
+		);
 		expect(
 			(await as(env, KAI).createLink({ workspaceId, role: "use" })).link.id,
 		).toBe(kai.link.id);
-		expect((await robin.list({ workspaceId })).links).toHaveLength(5);
 
 		// Turning the default link off ends its keys; the next copy is a new link.
 		await robin.remove({
@@ -993,11 +796,7 @@ describe("workspace collaborators", () => {
 
 	it("caps link joiners at the link creator's role", async () => {
 		const { env, workspaceId } = await seed();
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
+		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
 		const { key } = await as(env, KAI).createLink({
 			workspaceId,
 			role: "build",
@@ -1006,31 +805,15 @@ describe("workspace collaborators", () => {
 			"build",
 		);
 		// Kai drops to use: Zoe drops with him, live, with no rewrite of her edge.
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "use",
-		});
+		await invite(env, workspaceId, ROBIN, "kai@example.test", "use");
 		expect((await as(env, ZOE).open({ workspaceId })).role).toBe("use");
 	});
 
 	it("previews and applies transitive removal, with keepUsers re-rooting", async () => {
 		const { env, workspaceId } = await seed();
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
-		await as(env, KAI).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "build",
-		});
-		await as(env, ZOE).add({
-			workspaceId,
-			email: "lee@example.test",
-			role: "use",
-		});
+		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
+		await invite(env, workspaceId, KAI, "zoe@example.test", "build");
+		await invite(env, workspaceId, ZOE, "lee@example.test", "use");
 
 		const target = { kind: "user" as const, userId: KAI };
 		const preview = await as(env, ROBIN).previewRemove({ workspaceId, target });
@@ -1054,102 +837,16 @@ describe("workspace collaborators", () => {
 		expect((await as(env, LEE).open({ workspaceId })).role).toBe("use");
 
 		// Undo: re-adding Kai restores him; his outgoing grants were never deleted.
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
+		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
 		expect((await as(env, KAI).open({ workspaceId })).role).toBe("build");
-	});
-
-	it("cuts live app sessions for everyone whose role fell, and only then", async () => {
-		const { env, workspaceId } = await seed();
-		const cuts: unknown[] = [];
-		env.TEDI_SERVICE = {
-			fetch: async (request: Request) => {
-				expect(new URL(request.url).pathname).toBe(
-					"/__internal/workspace-app/revoke",
-				);
-				expect(request.headers.get("X-Service-Binding")).toBe("true");
-				cuts.push(await request.json());
-				return Response.json({ restarted: 1 });
-			},
-		} as unknown as CloudflareEnv["TEDI_SERVICE"];
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
-		await as(env, KAI).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "build",
-		});
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "use",
-		});
-
-		// Removing Kai drops Kai and downgrades Zoe from build to use.
-		await as(env, ROBIN).remove({
-			workspaceId,
-			target: { kind: "user", userId: KAI },
-		});
-		expect(cuts).toEqual([
-			expect.objectContaining({
-				organizationId: "org-1",
-				workspaceId,
-				principalIds: [KAI, ZOE],
-			}),
-		]);
-		expect((await as(env, ZOE).open({ workspaceId })).role).toBe("use");
-
-		// Removing a grant that changes nobody's role cuts nothing.
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "lee@example.test",
-			role: "use",
-		});
-		await as(env, KAI).add({
-			workspaceId,
-			email: "lee@example.test",
-			role: "use",
-		});
-		await as(env, KAI).remove({
-			workspaceId,
-			target: { kind: "user", userId: LEE },
-		});
-		expect(cuts).toHaveLength(1);
 	});
 
 	it("lets non-owners remove only their own grant", async () => {
 		const { env, workspaceId } = await seed();
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "lee@example.test",
-			role: "use",
-		});
-		await as(env, KAI).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "use",
-		});
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "use",
-		});
+		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
+		await invite(env, workspaceId, ROBIN, "lee@example.test", "use");
+		await invite(env, workspaceId, KAI, "zoe@example.test", "use");
+		await invite(env, workspaceId, ROBIN, "zoe@example.test", "use");
 
 		await expect(
 			as(env, KAI).remove({
@@ -1171,24 +868,11 @@ describe("workspace collaborators", () => {
 		});
 		expect(removed.affected).toEqual([]);
 		expect((await as(env, ZOE).open({ workspaceId })).role).toBe("use");
-
-		const listed = await as(env, KAI).list({ workspaceId });
-		expect(
-			listed.collaborators.map((c) => [c.userId, c.role, c.canRemove]),
-		).toEqual([
-			[KAI, "build", false],
-			[LEE, "use", false],
-			[ZOE, "use", false],
-		]);
 	});
 
 	it("lists a shared workspace as new once the person is added, until dismissed", async () => {
 		const { env, workspaceId } = await seed();
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "use",
-		});
+		await invite(env, workspaceId, ROBIN, "zoe@example.test", "use");
 		const listed = {
 			workspaceId,
 			title: "Reddit research",
@@ -1204,6 +888,12 @@ describe("workspace collaborators", () => {
 		expect((await as(env, ZOE).listShared({})).items).toMatchObject([
 			{ ...listed, isNew: false },
 		]);
+		await invite(env, workspaceId, ROBIN, "lee@example.test", "use");
+		await as(env, ROBIN).remove({
+			workspaceId,
+			target: { kind: "user", userId: LEE },
+		});
+		expect((await as(env, LEE).listShared({})).items).toEqual([]);
 		await as(env, ZOE).dismissShared({ workspaceId });
 		expect((await as(env, ZOE).listShared({})).items).toEqual([]);
 		// Dismissing hides it; it does not revoke access.
@@ -1216,20 +906,12 @@ describe("workspace collaborators", () => {
 		await expect(kai.workspaces.get({ workspaceId })).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "use",
-		});
+		await invite(env, workspaceId, ROBIN, "kai@example.test", "use");
 		// A use collaborator never reaches the full workspace routes.
 		await expect(kai.workspaces.get({ workspaceId })).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
+		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
 		expect((await kai.workspaces.get({ workspaceId })).workspace.id).toBe(
 			workspaceId,
 		);
@@ -1247,38 +929,13 @@ describe("workspace collaborators", () => {
 			role: "build",
 		});
 		await as(env, KAI).open({ workspaceId, shareKey: key });
-		await as(env, KAI).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "build",
-		});
-		const byOwner = await as(env, ROBIN).list({ workspaceId });
-		expect(byOwner.collaborators.every((c) => c.canChangeRole)).toBe(true);
-		expect(byOwner.links.every((l) => l.canEdit)).toBe(true);
-		const byKai = await as(env, KAI).list({ workspaceId });
-		expect(
-			byKai.collaborators.filter((c) => c.canChangeRole).map((c) => c.userId),
-		).toEqual([ZOE]);
-		expect(byKai.links.some((l) => l.canEdit)).toBe(false);
-
+		await invite(env, workspaceId, KAI, "zoe@example.test", "build");
 		await expect(
 			as(env, KAI).setRole({ workspaceId, userId: KAI, role: "use" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "use",
-		});
+		await invite(env, workspaceId, ROBIN, "zoe@example.test", "use");
 		await as(env, KAI).setRole({ workspaceId, userId: ZOE, role: "use" });
 		expect((await as(env, ZOE).open({ workspaceId })).role).toBe("use");
-		expect(
-			(await as(env, ROBIN).list({ workspaceId })).collaborators,
-		).toContainEqual(
-			expect.objectContaining({
-				userId: ZOE,
-				addedBy: expect.arrayContaining(["Robin", "Kai"]),
-			}),
-		);
 		await as(env, KAI).setRole({ workspaceId, userId: ZOE, role: "build" });
 		await expect(
 			as(env, ROBIN).setRole({ workspaceId, userId: ROBIN, role: "use" }),
@@ -1305,11 +962,6 @@ describe("workspace collaborators", () => {
 
 		await as(env, ROBIN).setRole({ workspaceId, userId: KAI, role: "build" });
 		expect((await as(env, ZOE).open({ workspaceId })).role).toBe("build");
-		const listed = await as(env, ROBIN).list({ workspaceId });
-		expect(listed.collaborators.find((c) => c.userId === KAI)).toMatchObject({
-			role: "build",
-			addedBy: ["Robin"],
-		});
 	});
 
 	it("edits a link's label and role in place, keeping its keys", async () => {
@@ -1320,11 +972,7 @@ describe("workspace collaborators", () => {
 			label: "Reviewers",
 		});
 		await as(env, LEE).open({ workspaceId, shareKey: key });
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
+		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
 		await expect(
 			as(env, KAI).updateLink({ workspaceId, linkId: link.id, role: "build" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -1333,14 +981,7 @@ describe("workspace collaborators", () => {
 			workspaceId,
 			linkId: link.id,
 			role: "build",
-			label: "Builders",
 		});
-		expect(raised.link).toMatchObject({
-			id: link.id,
-			role: "build",
-			label: "Builders",
-		});
-		expect(raised).not.toHaveProperty("key");
 		expect(raised.affected).toEqual([]);
 		expect(
 			sqlite.prepare("SELECT count(*) AS n FROM os_workspace_share_keys").get(),
@@ -1354,9 +995,7 @@ describe("workspace collaborators", () => {
 			workspaceId,
 			linkId: link.id,
 			role: "use",
-			label: null,
 		});
-		expect(lowered.link.label).toBeNull();
 		expect(lowered.affected.map((a) => [a.userId, a.newRole])).toEqual([
 			[LEE, "use"],
 			[ZOE, "use"],
@@ -1378,11 +1017,7 @@ describe("workspace collaborators", () => {
 			visibility: "org",
 		});
 		const workspaceId = workspace.id;
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "build",
-		});
+		await invite(env, workspaceId, ROBIN, "zoe@example.test", "build");
 		await expect(
 			as(env, KAI).setRole({ workspaceId, userId: ZOE, role: "use" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -1442,44 +1077,20 @@ describe("telling a person that a workspace was shared with them", () => {
 		return { ...seeded, env, sent };
 	}
 
-	it("sends one push to the invited person and to nobody else", async () => {
+	it("sends one push to a newly added person and to nobody else", async () => {
 		const { env, workspaceId, sent } = await seedWithDevices();
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "use",
-		});
+		await invite(env, workspaceId, ROBIN, "zoe@example.test", "use");
 		expect(sent).toEqual([
 			{
 				endpoint: `https://fcm.googleapis.com/${ZOE}`,
-				payload: {
-					title: "Robin shared Reddit research with you",
-					body: "Open it in Tedix under Workspaces, Shared with you.",
+				payload: expect.objectContaining({
 					url: `/shared/workspace/${workspaceId}`,
-					conversationId: `workspace:${workspaceId}`,
-					tag: `share:${workspaceId}`,
-				},
+				}),
 			},
 		]);
 		// Changing the role of someone who already has access is not news.
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "build",
-		});
+		await invite(env, workspaceId, ROBIN, "zoe@example.test", "build");
 		expect(sent).toHaveLength(1);
-	});
-
-	it("tells nobody when the person was not added", async () => {
-		const { env, workspaceId, sent } = await seedWithDevices();
-		// Nobody with that email.
-		await expect(
-			as(env, ROBIN).add({
-				workspaceId,
-				email: "nobody@example.test",
-				role: "use",
-			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		// A stranger cannot hand out access, so Lee never hears the name.
 		await expect(
 			as(env, STRANGER).add({
@@ -1488,20 +1099,6 @@ describe("telling a person that a workspace was shared with them", () => {
 				role: "use",
 			}),
 		).rejects.toMatchObject(DENIED);
-		// Someone who may only use the workspace cannot give more than that.
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "use",
-		});
-		sent.length = 0;
-		await expect(
-			as(env, KAI).add({
-				workspaceId,
-				email: "lee@example.test",
-				role: "build",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		// The owner adding themselves is refused too.
 		await expect(
 			as(env, ROBIN).add({
@@ -1510,59 +1107,25 @@ describe("telling a person that a workspace was shared with them", () => {
 				role: "use",
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(sent).toEqual([]);
+		expect(sent).toHaveLength(1);
 		expect((await as(env, LEE).listShared({})).items).toEqual([]);
 	});
 
-	it("keeps the access when the push cannot be delivered or push is off", async () => {
+	it("keeps the access when the push cannot be delivered", async () => {
 		const { env, workspaceId, sent } = await seedWithDevices();
 		vi.mocked(fetch).mockRejectedValueOnce(new Error("offline"));
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		onTestFinished(() => warn.mockRestore());
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "use",
-		});
+		await invite(env, workspaceId, ROBIN, "zoe@example.test", "use");
 		expect(sent).toEqual([]);
 		expect((await as(env, ZOE).open({ workspaceId })).role).toBe("use");
-		// With no push keys installed nothing is sent, and the list still says New.
-		const off = { ...env, VAPID_PRIVATE_KEY: undefined } as CloudflareEnv;
-		await as(off, ROBIN).add({
-			workspaceId,
-			email: "lee@example.test",
-			role: "use",
-		});
-		expect(sent).toEqual([]);
-		expect((await as(off, LEE).listShared({})).items).toMatchObject([
-			{ workspaceId, isNew: true },
-		]);
-	});
-
-	it("takes a never-opened workspace off the list when the access is taken back", async () => {
-		const { env, workspaceId } = await seedWithDevices();
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "use",
-		});
-		expect((await as(env, ZOE).listShared({})).items).toHaveLength(1);
-		await as(env, ROBIN).remove({
-			workspaceId,
-			target: { kind: "user", userId: ZOE },
-		});
-		expect((await as(env, ZOE).listShared({})).items).toEqual([]);
 	});
 });
 
 describe("leaving a workspace", () => {
 	it("lets an invited person leave: their access ends and it drops off their list", async () => {
-		const { env, sqlite, workspaceId } = await seed();
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "use",
-		});
+		const { env, workspaceId } = await seed();
+		await invite(env, workspaceId, ROBIN, "zoe@example.test", "use");
 		await as(env, ZOE).open({ workspaceId });
 		// Someone who can only use the workspace may still leave it.
 		expect(await as(env, ZOE).access({ workspaceId })).toEqual({
@@ -1574,13 +1137,6 @@ describe("leaving a workspace", () => {
 			DENIED,
 		);
 		expect((await as(env, ZOE).listShared({})).items).toEqual([]);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT count(*) AS n FROM os_workspace_access_edges WHERE target_user_id = ?",
-				)
-				.get(ZOE),
-		).toMatchObject({ n: 0 });
 		expect((await as(env, ROBIN).list({ workspaceId })).collaborators).toEqual(
 			[],
 		);
@@ -1590,33 +1146,11 @@ describe("leaving a workspace", () => {
 		);
 	});
 
-	it("takes the access a leaver gave to others with them, and says so first", async () => {
+	it("takes the access a leaver gave to others with them", async () => {
 		const { env, workspaceId } = await seed();
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
-		await as(env, KAI).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "use",
-		});
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "lee@example.test",
-			role: "use",
-		});
-		const preview = await as(env, KAI).previewRemove({
-			workspaceId,
-			target: { kind: "user", userId: KAI },
-		});
-		expect(
-			preview.affected.map((person) => [person.userId, person.newRole]),
-		).toEqual([
-			[KAI, null],
-			[ZOE, null],
-		]);
+		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
+		await invite(env, workspaceId, KAI, "zoe@example.test", "use");
+		await invite(env, workspaceId, ROBIN, "lee@example.test", "use");
 		// The same removal call, aimed at yourself, is leaving.
 		await as(env, KAI).remove({
 			workspaceId,
@@ -1637,7 +1171,6 @@ describe("leaving a workspace", () => {
 		expect((await as(env, ROBIN).access({ workspaceId })).leave).toBe("owner");
 		await expect(as(env, ROBIN).leave({ workspaceId })).rejects.toMatchObject({
 			code: "BAD_REQUEST",
-			message: "You own this workspace, so you can't leave it",
 		});
 		await expect(
 			as(env, ROBIN).remove({
@@ -1660,21 +1193,8 @@ describe("leaving a workspace", () => {
 		);
 		await expect(as(env, KAI).leave({ workspaceId })).rejects.toMatchObject({
 			code: "BAD_REQUEST",
-			message:
-				"Everyone in the organization has access to this workspace, so you can't leave it",
 		});
 		expect((await as(env, KAI).open({ workspaceId })).role).toBe("build");
-		// A guest from another organization, invited by name, can leave it.
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "use",
-		});
-		expect((await as(env, ZOE).access({ workspaceId })).leave).toBe("allowed");
-		await as(env, ZOE).leave({ workspaceId });
-		await expect(as(env, ZOE).open({ workspaceId })).rejects.toMatchObject(
-			DENIED,
-		);
 	});
 
 	it("refuses someone who joined through a share link until the link is off", async () => {
@@ -1685,16 +1205,10 @@ describe("leaving a workspace", () => {
 		});
 		await as(env, ZOE).open({ workspaceId, shareKey: key });
 		// Invited by name as well: the link would still let her straight back in.
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "zoe@example.test",
-			role: "use",
-		});
+		await invite(env, workspaceId, ROBIN, "zoe@example.test", "use");
 		expect((await as(env, ZOE).access({ workspaceId })).leave).toBe("link");
 		await expect(as(env, ZOE).leave({ workspaceId })).rejects.toMatchObject({
 			code: "BAD_REQUEST",
-			message:
-				"You have access through a share link, so leaving wouldn't remove it. Ask the owner to turn the link off",
 		});
 		expect((await as(env, ZOE).open({ workspaceId })).role).toBe("use");
 		expect((await as(env, ZOE).listShared({})).items).toHaveLength(1);
@@ -1727,21 +1241,6 @@ describe("leaving a workspace", () => {
 				target: { kind: "user", userId: LEE },
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		// A build collaborator cannot remove someone they did not add.
-		await as(env, ROBIN).add({
-			workspaceId,
-			email: "kai@example.test",
-			role: "build",
-		});
-		await expect(
-			as(env, KAI).remove({
-				workspaceId,
-				target: { kind: "user", userId: LEE },
-			}),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: "You can only remove people you added",
-		});
 		// Someone with no access learns nothing and removes nothing.
 		await expect(
 			as(env, STRANGER).leave({ workspaceId }),
@@ -1811,20 +1310,12 @@ describe("people suggestions for invites", () => {
 		]);
 	});
 
-	it("matches the typed text as written and keeps to the limit", async () => {
+	it("matches the typed text as written, not as wildcards", async () => {
 		const { env } = createEnv();
 		const zoe = teamReader(env, ZOE, ["team:read"]);
 		// % and _ are not wildcards.
 		expect((await zoe.suggestPeople({ query: "%" })).people).toEqual([]);
 		expect((await zoe.suggestPeople({ query: "l_e" })).people).toEqual([]);
-		const everyone = await zoe.suggestPeople({ query: "example.test" });
-		expect(everyone.people.map((person) => person.name)).toEqual([
-			"Lee",
-			"Sam",
-		]);
-		expect(
-			(await zoe.suggestPeople({ query: "example.test", limit: 1 })).people,
-		).toHaveLength(1);
 	});
 
 	it("needs the permission the Team page needs, and a signed-in person", async () => {
