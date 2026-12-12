@@ -1,0 +1,93 @@
+import type {
+	OsRichTextDocument,
+	OsRichTextNode,
+} from "@tedix/api-contract/schemas/os-workspaces";
+import { richTextToMarkdown } from "../lib/rich-text-markdown";
+import type { DocClientBridge } from "./doc-client";
+import type { Editor } from "./doc-engine";
+
+export function createDocExport(context: {
+	bridge: DocClientBridge;
+	slot: string;
+	editor: Editor | undefined;
+	loaded:
+		| { output: { title: string }; revision: { revision: number } }
+		| undefined;
+	available: boolean;
+	destroyed: boolean;
+	dirty: boolean;
+	visitor: boolean;
+	save: (asked?: boolean) => Promise<void>;
+	say: (text: string, error?: boolean) => void;
+	reason: (error: unknown, fallback: string) => string;
+}) {
+	const { bridge, slot, visitor, save, say, reason } = context;
+	async function exportAs(
+		format: string,
+		name: string,
+		revisionHeader = false,
+	) {
+		if (!context.loaded || !context.available) return;
+		await save(false);
+		if (context.destroyed) return;
+		try {
+			if (format === "md") {
+				const richText = context.editor!.getJSON() as OsRichTextDocument;
+				// A picture stored with the file is written into the Markdown itself.
+				const stored = new Map<string, string>();
+				const collect = (nodes: OsRichTextNode[] = []) => {
+					for (const node of nodes) {
+						const src = node.type === "image" && node.attrs?.src;
+						if (typeof src === "string" && src.startsWith("tedix-asset:"))
+							stored.set(src, "");
+						collect(node.content);
+					}
+				};
+				collect(richText.content);
+				await Promise.all(
+					[...stored.keys()].map((url) =>
+						bridge
+							.call<{ dataUrl: string }>("outputs.image", { slot, url })
+							.then(
+								(image) => stored.set(url, image.dataUrl),
+								() => undefined,
+							),
+					),
+				);
+				await bridge.call("app.download", {
+					filename:
+						(context.loaded.output.title || "Document").replace(
+							/[\\/:*?"<>|]/g,
+							"_",
+						) + ".md",
+					mimeType: "text/markdown",
+					text: richTextToMarkdown(richText, (source) =>
+						stored.has(source) ? stored.get(source) : source,
+					),
+				});
+			} else
+				await bridge.call("app.exportOutput", {
+					slot,
+					format,
+					...(revisionHeader ? { revisionHeader: true } : {}),
+					expectedRevision: context.loaded.revision.revision,
+				});
+			say(
+				`Exported as ${name}.${format === "md" ? " Colours, sizes and alignment are not part of Markdown." : context.dirty ? " Your newest changes are not in it yet." : ""}`,
+			);
+		} catch (error) {
+			say(reason(error, "Export failed"), true);
+		}
+	}
+	const exports = (
+		[
+			["md", "Markdown"],
+			["docx", "Word"],
+			["pdf", "PDF"],
+			["pdf", "PDF with title and revision", true],
+			["html", "HTML"],
+			["png", "PNG"],
+		] as const
+	).filter(([format]) => !visitor || format === "md");
+	return { exportAs, exports };
+}
