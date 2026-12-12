@@ -34,6 +34,7 @@ import {
 	toolApprovalMetadata,
 } from "./tool-risk-policy";
 import {
+	deferTaskHandleOutputValidation,
 	projectNativeOutputEvidence,
 	type ToolInputStandardSchema,
 } from "./utils/schema";
@@ -287,6 +288,14 @@ export async function registerTextOnlyTool(
 		return guarded.failure ?? guarded.result!;
 	};
 
+	const telemetryCb = wrapToolCallTelemetry(tool.toolId, agent, cb, tool);
+	const outputCb: ToolCallback = async (args, ctx) =>
+		deferTaskHandleOutputValidation(
+			await telemetryCb(args, ctx),
+			clientSupportsTasks(
+				resolveToolRequestMeta(ctx.mcpReq?._meta, agent.requestMeta),
+			),
+		);
 	const registeredTool = agent.server.registerTool(
 		tool.toolId,
 		{
@@ -298,12 +307,9 @@ export async function registerTextOnlyTool(
 			...(annotations && { annotations }),
 			...(Object.keys(meta).length > 0 && { _meta: meta }),
 		},
-		wrapToolCallTelemetry(
-			tool.toolId,
-			agent,
-			cb,
-			tool,
-		) as unknown as Parameters<typeof agent.server.registerTool>[2],
+		(outputSchema ? outputCb : telemetryCb) as unknown as Parameters<
+			typeof agent.server.registerTool
+		>[2],
 	);
 
 	agent.registeredTools.set(tool.toolId, registeredTool);

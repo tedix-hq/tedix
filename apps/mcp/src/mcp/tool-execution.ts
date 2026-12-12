@@ -1309,6 +1309,22 @@ async function executeWithHandler(
 				: undefined;
 		const isErrorResult =
 			typeof resultStatus === "number" && resultStatus >= 400;
+		// Proxied upstream CreateTaskResult: handler-mcp-transport persists the
+		// gateway→upstream routing row and returns the internal marker beside
+		// (never inside) the result data. Its data is a task handle, not the
+		// operation's output, so it skips completed-output checks below.
+		const upstreamTaskMarker = (() => {
+			if (
+				isErrorResult ||
+				executionId ||
+				clientSupportsTasks !== true ||
+				!result.upstreamTask ||
+				!result.upstreamTask.taskId.startsWith(UPSTREAM_TASK_PREFIX)
+			) {
+				return null;
+			}
+			return result.upstreamTask;
+		})();
 		const annotations = resolveToolAnnotations({
 			annotations: tool.annotations,
 			writeCapability: tool.writeCapability ?? null,
@@ -1322,6 +1338,7 @@ async function executeWithHandler(
 		});
 		const verifiedReceipt =
 			!isErrorResult &&
+			!upstreamTaskMarker &&
 			annotations?.readOnlyHint === false &&
 			outcome.status === "succeeded"
 				? await verifyAction({
@@ -1451,11 +1468,12 @@ async function executeWithHandler(
 				: rawHomeAckText;
 
 		if (!isErrorResult) {
-			validateStructuredContentAgainstOutputSchema(
-				workReadSourceOutputSchema(tool),
-				structuredContent,
-				tool.toolId,
-			);
+			if (!upstreamTaskMarker)
+				validateStructuredContentAgainstOutputSchema(
+					workReadSourceOutputSchema(tool),
+					structuredContent,
+					tool.toolId,
+				);
 			saveLap("validationMs");
 
 			// ── Inventory list_changed nudges ──
@@ -1640,21 +1658,6 @@ async function executeWithHandler(
 				return null;
 			}
 			return task;
-		})();
-		// Proxied upstream CreateTaskResult: handler-mcp-transport persists the
-		// gateway→upstream routing row and returns the internal marker beside
-		// (never inside) the result data, like the gadget marker above.
-		const upstreamTaskMarker = (() => {
-			if (
-				isErrorResult ||
-				executionId ||
-				clientSupportsTasks !== true ||
-				!result.upstreamTask ||
-				!result.upstreamTask.taskId.startsWith(UPSTREAM_TASK_PREFIX)
-			) {
-				return null;
-			}
-			return result.upstreamTask;
 		})();
 
 		const outputTemplate =

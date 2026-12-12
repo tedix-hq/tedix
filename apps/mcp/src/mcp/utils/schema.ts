@@ -274,6 +274,25 @@ export function projectNativeOutputEvidence(
 	};
 }
 
+/**
+ * The SDK validates every non-error result as completed output. A task handle
+ * the gateway created for a caller that negotiated Tasks is not that output:
+ * like the input_required marker, flag it so the SDK skips validation; the
+ * tools/call result transform replaces it with the `resultType: "task"` envelope.
+ */
+export function deferTaskHandleOutputValidation<T>(
+	result: T,
+	tasksNegotiated: boolean,
+): T {
+	if (!tasksNegotiated || !isRecord(result) || result.isError === true)
+		return result;
+	const marker = isRecord(result._meta)
+		? result._meta["tedix/genericTask"]
+		: undefined;
+	if (!isRecord(marker) || typeof marker.taskId !== "string") return result;
+	return { ...result, isError: true };
+}
+
 function hasObjectRoot(jsonSchema: ToolJsonSchema): boolean {
 	return jsonSchema.type === "object" || isRecord(jsonSchema.properties);
 }
