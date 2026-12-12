@@ -1,6 +1,6 @@
 {
 	"type": "diff",
-	"version": "9",
+	"version": "10",
 	"dialect": "postgres",
 	"id": "50bcc629-1d0e-4e53-8d70-f16d93bf6c3c",
 	"prevIds": ["e4a9b1c2-3d4e-4f5a-8b6c-7d8e9f0a1b2c"],
@@ -104,7 +104,6 @@
 				"where": "\"delegated_owner_id\" IS NOT NULL",
 				"with": "",
 				"method": "btree",
-				"concurrently": false,
 				"entityType": "indexes"
 			}
 		},
@@ -128,7 +127,6 @@
 				"where": "\"status\" = 'pending'",
 				"with": "",
 				"method": "btree",
-				"concurrently": false,
 				"entityType": "indexes"
 			}
 		},
@@ -159,7 +157,6 @@
 				"where": "\"status\" = 'approved' AND \"action_type\" = 'mcp.tool_call' AND \"execution_status\" IN ('queued', 'running', 'failed') AND \"execution_dismissed_at\" IS NULL",
 				"with": "",
 				"method": "btree",
-				"concurrently": false,
 				"entityType": "indexes"
 			}
 		}

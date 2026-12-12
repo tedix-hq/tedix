@@ -1,6 +1,6 @@
 {
 	"type": "diff",
-	"version": "9",
+	"version": "10",
 	"dialect": "postgres",
 	"id": "4ed20ae8-8aba-4384-b37a-88cefca9b74d",
 	"prevIds": ["39c993e7-9181-4706-b896-352926671189"],
@@ -63,7 +63,6 @@
 				"where": "((\"manifest\"::jsonb #>> '{entry}') IN ('tedix:app/card-review', 'tedix:app/decision-deck') OR ((\"manifest\"::jsonb #>> '{entry}') = 'tedix:runtime/v1' AND (\"manifest\"::jsonb #>> '{config,settings,workView}') = 'deck'))",
 				"with": "",
 				"method": "btree",
-				"concurrently": false,
 				"entityType": "indexes"
 			}
 		}

@@ -1,6 +1,6 @@
 {
 	"type": "diff",
-	"version": "9",
+	"version": "10",
 	"dialect": "postgres",
 	"id": "6f9c2a74-4b7e-4c1a-9d3e-2f8a5b6c7d8e",
 	"prevIds": ["3821f6aa-a8a2-4687-b339-e4072f9011c8"],
@@ -55,7 +55,6 @@
 				"where": "\"delegation_root_id\" IS NOT NULL",
 				"with": "",
 				"method": "btree",
-				"concurrently": false,
 				"entityType": "indexes"
 			}
 		}
