@@ -1,12 +1,8 @@
 import { CaretDown, Check, DotsThree, Info, Plus } from "@phosphor-icons/react";
-import {
-	type RunnerProvider,
-	type RunnerProviderKind,
-} from "@tedix/api-contract/schemas/runner-policy";
+import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-policy";
 import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
 import { modelsDevProviderFor } from "@tedix/api-contract/utils/models-dev";
 import { useState } from "react";
-import { AppLogo } from "@/components/app-logo";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -67,80 +63,7 @@ import { OverviewTab } from "./coding-models-overview-tab";
 import { ModelsTab } from "./coding-models-models-tab";
 import { UsageTab } from "./coding-models-usage-tab";
 import { type ProviderStatus, StatusBadge } from "./coding-models-status";
-
-/** Short kind labels for the compact rows. */
-const KIND_LABELS: Record<RunnerProviderKind, string> = {
-	tedix_included: "Included",
-	api_key: "Your key",
-	gateway: "Your gateway",
-	subscription: "Subscription",
-	local: "This Mac",
-};
-
-const LOGO_DOMAINS: Record<string, string> = {
-	anthropic: "anthropic.com",
-	openai: "openai.com",
-	"azure-openai": "azure.microsoft.com",
-	azure: "azure.microsoft.com",
-	"aws-bedrock": "aws.amazon.com",
-	"amazon-bedrock": "aws.amazon.com",
-	"workers-ai": "cloudflare.com",
-	cloudflare: "cloudflare.com",
-	google: "gemini.google.com",
-	"google-vertex": "cloud.google.com",
-	codex: "openai.com",
-	"claude-code": "claude.ai",
-	claude: "claude.ai",
-	devin: "devin.ai",
-	antigravity: "antigravity.google",
-	cursor: "cursor.com",
-	opencode: "opencode.ai",
-	openrouter: "openrouter.ai",
-};
-
-/** The website whose icon stands for a provider, when one is known. */
-function providerDomain(provider: RunnerProvider): string | null {
-	if (provider.gateway?.type === "cloudflare-ai-gateway")
-		return "cloudflare.com";
-	if (provider.gateway?.type === "openai-compatible") {
-		try {
-			return new URL(provider.gateway.baseUrl).hostname
-				.split(".")
-				.slice(-2)
-				.join(".");
-		} catch {
-			return null;
-		}
-	}
-	for (const key of [
-		provider.apiKey?.vendor,
-		provider.executor === "opencode" ? undefined : provider.executor,
-		provider.vendor,
-		provider.priceList?.provider,
-		provider.executor,
-	])
-		if (key && LOGO_DOMAINS[key]) return LOGO_DOMAINS[key];
-	return null;
-}
-
-function ProviderLogo({
-	provider,
-	className,
-}: {
-	provider: RunnerProvider;
-	className?: string;
-}) {
-	return (
-		<AppLogo
-			id={provider.name}
-			name={provider.name}
-			domain={providerDomain(provider)}
-			size="sm"
-			decorative
-			className={className}
-		/>
-	);
-}
+import { KIND_LABELS, ProviderLogo } from "./coding-models-identity";
 
 /**
  * The organization's switch for AI Tedix pays for. Off, Tedix runs no AI it
