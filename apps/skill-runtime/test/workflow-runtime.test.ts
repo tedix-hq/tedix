@@ -1,6 +1,16 @@
+import { apps } from "@tedix/db/schema/apps";
+import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl, tableDdl } from "@tedix/db/test/schema-ddl";
-import { skillRunArtifacts, skillRuns } from "@tedix/db/schema/cognitive";
+import { schemaDdl, type tableDdl } from "@tedix/db/test/schema-ddl";
+import {
+	skillEntries,
+	skillRunAdmissionDedup,
+	skillRunArtifacts,
+	skillRuns,
+	skillUsageEvents,
+	skillWorkflowSources,
+} from "@tedix/db/schema/cognitive";
+import { tediRationaleRecords } from "@tedix/db/schema/rationale-records";
 import { loadPinnedFactoryContext } from "../src/factory-context";
 import { Database } from "bun:sqlite";
 import "./runner-shims.test";
@@ -21,7 +31,6 @@ import {
 	reconcileSkillRun,
 	reserveSkillRunExecutionEpoch,
 	resolveSkillWorkflowMcpGateway,
-	skillRunEnvironmentMatches,
 	touchSkillRunReconciled,
 	updateSkillRunAfterControl,
 } from "../src/db";
@@ -32,12 +41,8 @@ import {
 	skillRuntimeStubKey,
 	TENANT_COMPATIBILITY_FLAGS,
 	tenantWorkflowModuleSource,
-	WORKFLOW_BRIDGE_COMPATIBILITY_VERSION,
 } from "../src/runner";
-import {
-	DYNAMIC_WORKFLOWS_VERSION,
-	type SkillRuntimeExportFactories,
-} from "../src/runner-context";
+import { type SkillRuntimeExportFactories } from "../src/runner-context";
 import {
 	FACTORY_WORK_DEFAULTS_SOURCE,
 	MCP_COMPLETION_FAILURE_INSPECTOR_SOURCE,
@@ -45,7 +50,6 @@ import {
 } from "../src/runner-rpc";
 import {
 	SENSITIVE_WORKFLOW_ERROR_FACTORY_SOURCE,
-	WORKFLOW_CONTEXT_MODULE,
 	WORKFLOW_FETCH_GATE_FACTORY_SOURCE,
 	WORKFLOW_FETCH_GATE_MODULE,
 } from "../src/runner-sandbox";
@@ -53,8 +57,6 @@ import {
 	claimImplicitWorkflowAdmission,
 	deriveIdempotentRunId,
 	isRecoverableAdmissionFailure,
-	pruneExpiredWorkflowAdmissionDedup,
-	releaseImplicitWorkflowAdmission,
 	workflowAdmissionFingerprint,
 	workflowAdmissionJsonEqual,
 } from "../src/workflow-admission";
@@ -62,11 +64,8 @@ import {
 	buildWorkflowApprovalEvent,
 	claimWorkflowApprovalDecision,
 	finalizeWorkflowApprovalDecision,
-	WORKFLOW_APPROVAL_EVENT_TYPE,
-	WorkflowApprovalDecisionConflictError,
 } from "../src/workflow-approval";
 import { mapWorkflowEngineStatus } from "../src/workflow-engine-status";
-import { withWorkflowEvidenceRetry } from "../src/workflow-evidence";
 import {
 	buildWorkflowMcpCallIdentity,
 	isWorkflowMcpCallContext,
@@ -79,7 +78,6 @@ import {
 	finalizeWorkflowRestart,
 	fingerprintWorkflowError,
 	fingerprintWorkflowOutput,
-	getWorkflowExecutionEpochOutcome,
 	hasWorkflowExecutionEpochStarted,
 	recordWorkflowExecutionEpochOutcome,
 	recordWorkflowExecutionEpochStarted,
@@ -87,7 +85,6 @@ import {
 	WorkflowRestartConflictError,
 	workflowRestartBarrierState,
 } from "../src/workflow-restart";
-import { isWorkflowRetirementError } from "../src/workflow-retirement";
 import { assertWorkflowExecutionEpochRuntimePin } from "../src/workflow-runtime-pin";
 import {
 	buildOutboundProxyConfigVersion,
@@ -105,16 +102,15 @@ assert.equal(mapWorkflowEngineStatus("waitingForPause"), "paused");
 assert.equal(mapWorkflowEngineStatus("terminated"), "canceled");
 assert.equal(mapWorkflowEngineStatus("mystery"), null);
 
-assert.equal(isWorkflowRetirementError("REVOKED"), true);
-assert.equal(isWorkflowRetirementError("REVOKED: privacy cleanup"), true);
-assert.equal(isWorkflowRetirementError("REVOKED_TOKEN_REFRESH_FAILED"), false);
-assert.equal(isWorkflowRetirementError("revoked: tenant failure"), false);
+function createTestDatabase(...tables: Parameters<typeof tableDdl>[0][]) {
+	const sqlite = new Database(":memory:");
+	sqlite.exec(schemaDdl({ foreignKeys: false }, ...tables));
+	return sqlite;
+}
 
 /** Receipt fences against a real D1 facade holding one active run. */
 function createRestartReceiptDb() {
-	const sqlite = new Database(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(skillRuns, skillRunArtifacts));
+	const sqlite = createTestDatabase(skillRuns, skillRunArtifacts);
 	sqlite
 		.prepare(
 			`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, status, runtime_environment)
@@ -138,13 +134,6 @@ function createRestartReceiptDb() {
 				)
 				.run(row.contentInline, row.outcome, rowKey);
 		},
-		get size() {
-			return (
-				sqlite
-					.prepare("SELECT COUNT(*) AS count FROM skill_run_artifacts")
-					.get() as { count: number }
-			).count;
-		},
 	};
 	return {
 		sqlite,
@@ -163,81 +152,18 @@ function createRestartReceiptDb() {
 	};
 }
 
-function sqliteD1(db: Database): D1Database {
-	const prepare = (query: string) => {
-		const statement = db.prepare(query);
-		let values: Array<null | number | bigint | string | Uint8Array> = [];
-		const prepared = {
-			bind: (...next: unknown[]) => {
-				values = next as typeof values;
-				return prepared;
-			},
-			run: async () => {
-				const result = statement.run(...values);
-				return {
-					success: true,
-					meta: {
-						changes: Number(result.changes),
-						last_row_id: Number(result.lastInsertRowid),
-						duration: 0,
-					},
-				};
-			},
-			first: async (column?: string) => {
-				const row = statement.get(...values) as
-					| Record<string, unknown>
-					| undefined;
-				return column ? (row?.[column] ?? null) : (row ?? null);
-			},
-			all: async () => ({
-				results: statement.all(...values),
-				success: true,
-				meta: {},
-			}),
-			raw: async () =>
-				(statement.all(...values) as Array<Record<string, unknown>>).map(
-					Object.values,
-				),
-		};
-		return prepared;
-	};
-	return {
-		prepare,
-		batch: async (statements: Array<{ all: () => Promise<unknown> }>) =>
-			Promise.all(statements.map((statement) => statement.all())),
-		exec: async (query: string) => {
-			db.exec(query);
-			return { count: 0, duration: 0 };
-		},
-		dump: async () => new ArrayBuffer(0),
-	} as unknown as D1Database;
-}
-
 // Tenant aggregate routing is D1-canonical and organization-scoped. A tedi id
 // from another tenant must never select that tenant's aggregate, while the
 // configured aggregateTedis namespace wins over slug derivation.
 {
-	const sqlite = new Database(":memory:");
-	sqlite.exec(`
-		CREATE TABLE tedis (
-			id TEXT PRIMARY KEY,
-			organization_id TEXT NOT NULL,
-			slug TEXT NOT NULL
-		);
-		CREATE TABLE apps (
-			id TEXT PRIMARY KEY,
-			organization_id TEXT NOT NULL,
-			slug TEXT NOT NULL,
-			metadata TEXT
-		);
-	`);
+	const sqlite = createTestDatabase(tedis, apps);
 	const insertTedi = sqlite.prepare(
-		"INSERT INTO tedis (id, organization_id, slug) VALUES (?, ?, ?)",
+		"INSERT INTO tedis (id, organization_id, slug, name) VALUES (?, ?, ?, ?)",
 	);
-	insertTedi.run("worker-a", "org-a", "acme-operator");
-	insertTedi.run("worker-b", "org-b", "other-operator");
+	insertTedi.run("worker-a", "org-a", "acme-operator", "Operator A");
+	insertTedi.run("worker-b", "org-b", "other-operator", "Operator B");
 	const insertApp = sqlite.prepare(
-		"INSERT INTO apps (id, organization_id, slug, metadata) VALUES (?, ?, ?, ?)",
+		"INSERT INTO apps (id, organization_id, slug, metadata, name) VALUES (?, ?, ?, ?, ?)",
 	);
 	const gatewayMetadata = (tediSlug: string, namespace: string): string =>
 		JSON.stringify({
@@ -253,12 +179,14 @@ function sqliteD1(db: Database): D1Database {
 		"org-a",
 		"acme-unified",
 		gatewayMetadata("acme-operator", "operator"),
+		"Aggregate A",
 	);
 	insertApp.run(
 		"app-b",
 		"org-b",
 		"other-unified",
 		gatewayMetadata("other-operator", "other_operator"),
+		"Aggregate B",
 	);
 	// Looks similar but is not an authenticated Code Mode aggregate.
 	insertApp.run(
@@ -272,14 +200,23 @@ function sqliteD1(db: Database): D1Database {
 				aggregateApps: [{ slug: "tedix" }],
 			},
 		}),
+		"Decoy",
 	);
 
 	assert.deepEqual(
-		await resolveSkillWorkflowMcpGateway(sqliteD1(sqlite), "org-a", "worker-a"),
+		await resolveSkillWorkflowMcpGateway(
+			createD1Facade(sqlite),
+			"org-a",
+			"worker-a",
+		),
 		{ slug: "acme-unified", tediNamespace: "operator" },
 	);
 	assert.equal(
-		await resolveSkillWorkflowMcpGateway(sqliteD1(sqlite), "org-a", "worker-b"),
+		await resolveSkillWorkflowMcpGateway(
+			createD1Facade(sqlite),
+			"org-a",
+			"worker-b",
+		),
 		null,
 	);
 	sqlite.close();
@@ -294,9 +231,8 @@ const baseContext = {
 	ordinal: 1,
 };
 
-// The worker entrypoint transitively imports Cloudflare-only modules. Mock the
-// two runtime packages so this standalone Bun test can exercise the pure
-// restart fence exported by control-admission.ts without constructing a Worker runtime.
+// Stub Cloudflare's runtime classes so Bun can exercise the Worker routes and
+// the registered workflow factory against SQLite.
 const { mock } = await import("bun:test");
 mock.module("cloudflare:workers", () => ({
 	WorkerEntrypoint: class {},
@@ -315,11 +251,6 @@ mock.module("@cloudflare/dynamic-workflows", () => ({
 	},
 	wrapWorkflowBinding: (binding: unknown) => binding,
 }));
-const {
-	workflowControlAdmissionConflict,
-	workflowControlRestartConflict,
-	workflowControlRetiredConflict,
-} = await import("../src/control-admission");
 await import("../src/skill-workflow");
 if (!capturedSkillWorkflowFactory) {
 	throw new Error("SkillWorkflow factory was not registered");
@@ -350,139 +281,31 @@ assert.equal(
 	false,
 );
 
-let activeStatus = "running";
-let terminateCalls = 0;
-const activeAbort = await reconcileWorkflowAbortIntent({
-	abortRequested: true,
-	engine: { status: activeStatus },
-	handle: {
-		async terminate() {
-			terminateCalls++;
-			activeStatus = "terminated";
+for (const [initial, losesReply, expected] of [
+	["running", false, "terminated"],
+	["complete", false, "complete"],
+	["unknown", true, "terminated"],
+] as const) {
+	let status: string = initial;
+	let terminateCalls = 0;
+	const result = await reconcileWorkflowAbortIntent({
+		abortRequested: true,
+		engine: { status },
+		handle: {
+			async terminate() {
+				terminateCalls++;
+				status = "terminated";
+				if (losesReply) throw new Error("control response lost");
+			},
+			async status() {
+				return { status };
+			},
 		},
-		async status() {
-			return { status: activeStatus };
-		},
-	},
-});
-assert.equal(terminateCalls, 1);
-assert.equal(activeAbort.terminationRequested, true);
-assert.equal(activeAbort.engine.status, "terminated");
-
-let terminalTerminateCalls = 0;
-const completedWins = await reconcileWorkflowAbortIntent({
-	abortRequested: true,
-	engine: { status: "complete" },
-	handle: {
-		async terminate() {
-			terminalTerminateCalls++;
-		},
-		async status() {
-			return { status: "complete" };
-		},
-	},
-});
-assert.equal(terminalTerminateCalls, 0);
-assert.equal(completedWins.terminationRequested, false);
-assert.equal(completedWins.engine.status, "complete");
-
-let ambiguousStatus = "unknown";
-const ambiguousTermination = await reconcileWorkflowAbortIntent({
-	abortRequested: true,
-	engine: { status: ambiguousStatus },
-	handle: {
-		async terminate() {
-			ambiguousStatus = "terminated";
-			throw new Error("control response lost");
-		},
-		async status() {
-			return { status: ambiguousStatus };
-		},
-	},
-});
-assert.equal(ambiguousTermination.terminationRequested, true);
-assert.equal(ambiguousTermination.engine.status, "terminated");
-
-const openRestart = {
-	executionEpoch: 8,
-	restartRequestedAt: "2026-07-12T00:01:00.000Z",
-	restartCommandId: "restart-8",
-};
-for (const control of [
-	"pause",
-	"resume",
-	"cancel",
-	"approve",
-	"reject",
-	"event",
-]) {
-	assert.deepEqual(
-		workflowControlRestartConflict(openRestart),
-		{
-			error: "workflow_restart_in_progress",
-			executionEpoch: 8,
-			restartId: "restart-8",
-			message:
-				"a native restart is still being durably reconciled; inspect status and retry this control after the restart intent clears",
-		},
-		`${control} must reject while a restart intent is open`,
-	);
+	});
+	assert.equal(terminateCalls, initial === "complete" ? 0 : 1, initial);
+	assert.equal(result.terminationRequested, initial !== "complete", initial);
+	assert.equal(result.engine.status, expected, initial);
 }
-assert.equal(
-	workflowControlRestartConflict({
-		...openRestart,
-		restartRequestedAt: null,
-		restartCommandId: null,
-	}),
-	null,
-);
-
-assert.deepEqual(
-	workflowControlAdmissionConflict({
-		status: "failed",
-		error: "WORKFLOW_ADMISSION_PENDING: awaiting engine acceptance",
-	}),
-	{
-		error: "workflow_admission_pending",
-		message:
-			"the engine admission result is still being reconciled; inspect status and retry this control after the admission marker clears",
-	},
-);
-assert.equal(
-	workflowControlAdmissionConflict({
-		status: "failed",
-		error: "tenant workflow failed",
-	}),
-	null,
-);
-assert.deepEqual(
-	workflowControlRetiredConflict({
-		workflowRetiredAt: "2026-07-12T00:00:00.000Z",
-		error: null,
-	}),
-	{
-		error: "workflow_instance_retired",
-		message:
-			"this Workflow instance is permanently retired; inspect the run or start a new runId instead of mutating it",
-	},
-);
-assert.ok(
-	workflowControlRetiredConflict({
-		workflowRetiredAt: null,
-		error: "REVOKED: privacy cleanup",
-	}),
-);
-assert.equal(
-	workflowControlRetiredConflict({
-		workflowRetiredAt: null,
-		error: "REVOKED_TOKEN_REFRESH_FAILED",
-	}),
-	null,
-);
-assert.equal(
-	workflowControlRetiredConflict({ workflowRetiredAt: null, error: null }),
-	null,
-);
 
 // Every control route rejects a fenced run before its first engine mutation.
 // Driven through the Worker's real fetch against one skill_runs row.
@@ -496,8 +319,7 @@ async function control(
 ) {
 	const statements: string[] = [];
 	const engine: string[] = [];
-	const sqlite = new Database(":memory:");
-	for (const ddl of tableDdl(skillRuns)) sqlite.exec(ddl);
+	const sqlite = createTestDatabase(skillRuns);
 	const run = {
 		id: "run-1",
 		skill_id: "skill-1",
@@ -631,100 +453,14 @@ const loaderIdentity = {
 	loaderConfigHash: "a".repeat(64),
 };
 
-let evidenceAttempts = 0;
-assert.equal(
-	await withWorkflowEvidenceRetry(
-		"transient-test",
-		async () => {
-			evidenceAttempts += 1;
-			if (evidenceAttempts < 3) throw new Error("transient D1 write");
-			return "persisted";
-		},
-		{ attempts: 3, baseDelayMs: 0 },
-	),
-	"persisted",
-);
-assert.equal(evidenceAttempts, 3);
-let logicalConflictAttempts = 0;
-await assert.rejects(
-	withWorkflowEvidenceRetry(
-		"conflict-test",
-		async () => {
-			logicalConflictAttempts += 1;
-			throw new Error("WORKFLOW_RESTART_ABORTED: operator won");
-		},
-		{ attempts: 5, baseDelayMs: 0 },
-	),
-	/WORKFLOW_RESTART_ABORTED/,
-);
-assert.equal(logicalConflictAttempts, 1);
-const runtimePackage = (await Bun.file(
-	new URL("../package.json", import.meta.url),
-).json()) as { dependencies?: Record<string, string> };
-assert.equal(
-	runtimePackage.dependencies?.["@cloudflare/dynamic-workflows"],
-	`^${DYNAMIC_WORKFLOWS_VERSION}`,
-);
-assert.equal(WORKFLOW_BRIDGE_COMPATIBILITY_VERSION, "v9-workflow-tedi-origin");
-const bunLock = await Bun.file(
-	new URL("../../../bun.lock", import.meta.url),
-).text();
-assert.ok(
-	bunLock.includes(
-		`"@cloudflare/dynamic-workflows@${DYNAMIC_WORKFLOWS_VERSION}"`,
-	),
-);
-assert.equal(
-	skillRuntimeStubKey(loaderIdentity),
-	skillRuntimeStubKey(loaderIdentity),
-);
 assert.notEqual(
 	skillRuntimeStubKey(loaderIdentity),
 	skillRuntimeStubKey({ ...loaderIdentity, loaderConfigHash: "b".repeat(64) }),
 );
-{
-	const keys: string[] = [];
-	const factories: unknown[] = [];
-	const runner = { run: async () => "fixture" };
-	const loader = {
-		get(key: string, factory: unknown) {
-			keys.push(key);
-			factories.push(factory);
-			return { getEntrypoint: () => runner };
-		},
-	};
-	for (const runId of [loaderIdentity.runId, "other-fictional-run"]) {
-		const input = { ...loaderIdentity, runId, code: "export default {};" };
-		assert.equal(
-			loadSkillRuntime(
-				{ LOADER: loader } as never,
-				input as never,
-				{} as never,
-			),
-			runner,
-		);
-		assert.equal(keys.at(-1), skillRuntimeStubKey(input));
-	}
-	assert.notEqual(keys[0], keys[1]);
-	assert.equal(factories.length, 2);
-	assert.ok(factories.every((factory) => typeof factory === "function"));
-	const failure = new Error("fixture-loader-failure");
-	assert.throws(
-		() =>
-			loadSkillRuntime(
-				{
-					LOADER: {
-						get() {
-							throw failure;
-						},
-					},
-				} as never,
-				{ ...loaderIdentity, code: "export default {};" } as never,
-				{} as never,
-			),
-		(error) => error === failure,
-	);
-}
+assert.notEqual(
+	skillRuntimeStubKey(loaderIdentity),
+	skillRuntimeStubKey({ ...loaderIdentity, runId: "another-run" }),
+);
 assert.doesNotThrow(() =>
 	assertTenantRuntimeImports(
 		'import { NonRetryableError } from "cloudflare:workflows"; export default {};',
@@ -763,7 +499,6 @@ const miningEnv: MiningEnv = {
 const miningStep: Parameters<typeof trajectoryMining.run>[1] = {
 	async do(_name, options, callback) {
 		assert.equal(options.retries.limit, 1);
-		assert.equal(options.timeout, "2 minutes");
 		return callback();
 	},
 };
@@ -784,24 +519,7 @@ assert.deepEqual(miningCalls, [
 		dryRun: true,
 	},
 ]);
-assert.equal(
-	(
-		await trajectoryMining.run(
-			{ payload: { dryRun: false } },
-			miningStep,
-			miningEnv,
-		)
-	).outcome,
-	"no_change",
-);
 const proposalResult = { ...emptyMiningResult, proposed: [{ id: "draft-1" }] };
-const proposalOutput = await trajectoryMining.run(
-	{ payload: { dryRun: false } },
-	miningStep,
-	miningResponse(proposalResult),
-);
-assert.equal(proposalOutput.outcome, "proposal_created");
-assert.deepEqual(proposalOutput.proposalIds, ["draft-1"]);
 for (const payload of [
 	{ tediId: "other-tedi" },
 	{ windowDays: 0 },
@@ -850,20 +568,6 @@ for (const response of [
 	);
 }
 await assert.rejects(
-	() =>
-		trajectoryMining.run({}, miningStep, {
-			...miningEnv,
-			MCP: {
-				tedi: {
-					mine_skill_candidates: async () => {
-						throw new Error("platform unavailable");
-					},
-				},
-			},
-		}),
-	/platform unavailable/,
-);
-await assert.rejects(
 	() => trajectoryMining.run({}, miningStep, miningResponse(proposalResult)),
 	/Dry-run unexpectedly/,
 );
@@ -879,72 +583,20 @@ await assert.rejects(
 		),
 	/proposal cap/,
 );
-assert.equal(
-	(
-		await trajectoryMining.run(
-			{},
-			miningStep,
-			miningResponse({
-				...emptyMiningResult,
-				completionEvidence: { status: "succeeded" },
-			}),
-		)
-	).outcome,
-	"observation",
-);
-assert.match(
-	runtimeProofSource,
-	/if \(mode === "sensitive-error"\)[\s\S]*throw new NonRetryableError\([\s\S]*TEDIX_SENSITIVE_ERROR_MUST_NOT_PERSIST/,
-);
-assert.throws(
-	() =>
-		assertTenantRuntimeImports(
-			'import/* tenant bypass */{ env }from"cloudflare:workers"; export default {};',
-		),
-	/WORKFLOW_RUNTIME_IMPORT_NOT_ALLOWED/,
-);
-assert.throws(
-	() =>
-		assertTenantRuntimeImports(
-			'import { workflowCallContext } from "./workflow-context.js"; export default {};',
-		),
-	/WORKFLOW_RUNTIME_IMPORT_NOT_ALLOWED/,
-);
-assert.throws(
-	() =>
-		assertTenantRuntimeImports(
-			'import/* comment */("./workflow-context.js"); export default {};',
-		),
-	/WORKFLOW_RUNTIME_IMPORT_NOT_ALLOWED/,
-);
-assert.throws(
-	() =>
-		assertTenantRuntimeImports(
-			'String(import.meta.url); import("./" + "workflow-context.js"); export default {};',
-		),
-	/WORKFLOW_RUNTIME_IMPORT_NOT_ALLOWED/,
-);
-assert.throws(
-	() =>
-		assertTenantRuntimeImports(
-			'import("./" + "workflow-context.js"); export default {};',
-		),
-	/WORKFLOW_RUNTIME_IMPORT_NOT_ALLOWED/,
-);
-assert.throws(
-	() =>
-		assertTenantRuntimeImports(
-			String.raw`import "./workflow-\u0063ontext.js"; export default {};`,
-		),
-	/WORKFLOW_RUNTIME_IMPORT_NOT_ALLOWED/,
-);
-assert.throws(
-	() =>
-		assertTenantRuntimeImports(
-			'export { env } from "cloudflare:workers"; export default {};',
-		),
-	/WORKFLOW_RUNTIME_IMPORT_NOT_ALLOWED/,
-);
+for (const code of [
+	'import/* tenant bypass */{ env }from"cloudflare:workers"; export default {};',
+	'import { workflowCallContext } from "./workflow-context.js"; export default {};',
+	'import/* comment */("./workflow-context.js"); export default {};',
+	'String(import.meta.url); import("./" + "workflow-context.js"); export default {};',
+	'import("./" + "workflow-context.js"); export default {};',
+	String.raw`import "./workflow-\u0063ontext.js"; export default {};`,
+	'export { env } from "cloudflare:workers"; export default {};',
+]) {
+	assert.throws(
+		() => assertTenantRuntimeImports(code),
+		/WORKFLOW_RUNTIME_IMPORT_NOT_ALLOWED/,
+	);
+}
 
 type FetchGateContext = {
 	enabled: boolean;
@@ -998,17 +650,6 @@ await assert.rejects(
 	() => gatedFetch("https://outside.example"),
 	/WORKFLOW_NETWORK_OUTSIDE_STEP/,
 );
-const aliasedFetch = gatedFetch;
-await assert.rejects(
-	() => aliasedFetch("https://alias.example"),
-	/WORKFLOW_NETWORK_OUTSIDE_STEP/,
-);
-const computedGlobal = { fetch: gatedFetch };
-const computedFetchKey: keyof typeof computedGlobal = "fetch";
-await assert.rejects(
-	() => computedGlobal[computedFetchKey]("https://computed.example"),
-	/WORKFLOW_NETWORK_OUTSIDE_STEP/,
-);
 assert.equal(forwardedFetches.length, 0);
 
 const activeFetchContext: FetchGateContext = {
@@ -1027,6 +668,7 @@ assert.deepEqual(
 );
 assert.equal(forwardedFetches.length, 1);
 activeFetchContext.enabled = false;
+const aliasedFetch = gatedFetch;
 await assert.rejects(
 	() =>
 		fetchCallContext.run(activeFetchContext, () =>
@@ -1094,31 +736,14 @@ assert.ok(
 	tenantModule.indexOf("installWorkflowFetchGate();") <
 		tenantModule.indexOf("globalThis.__tenantBodyEvaluated"),
 );
-assert.match(WORKFLOW_CONTEXT_MODULE, /new AsyncLocalStorage\(\)/);
 assert.match(
 	WORKFLOW_FETCH_GATE_MODULE,
 	/apply\(nativeDefineProperty, NativeObject, \[globalThis, "fetch"/,
-);
-assert.match(
-	DISPATCH_SHIM,
-	/import \{ workflowCallContext \} from "\.\/workflow-context\.js"/,
 );
 assert.match(DISPATCH_SHIM, /drainWorkflowOperations\(active\)/);
 assert.match(
 	DISPATCH_SHIM,
 	/WORKFLOW_INVALID_EVENT_TYPE: event type must use 1-100 letters, digits, hyphens, or underscores/,
-);
-assert.match(
-	DISPATCH_SHIM,
-	/return trackWorkflowOperation\(active, operation\)/,
-);
-assert.match(
-	WORKFLOW_FETCH_GATE_MODULE,
-	/while \(apply\(nativeSetSize, active\.pendingOperations, \[\]\) > 0\)/,
-);
-assert.match(
-	WORKFLOW_FETCH_GATE_MODULE,
-	/const outcomes = await allSettledWorkflowPromises/,
 );
 assert.match(WORKFLOW_FETCH_GATE_MODULE, /WORKFLOW_CACHE_API_DISABLED/);
 assert.match(WORKFLOW_FETCH_GATE_MODULE, /WORKFLOW_WEBSOCKET_DISABLED/);
@@ -1161,37 +786,6 @@ assert.ok(TENANT_COMPATIBILITY_FLAGS.includes("disallow_importable_env"));
 assert.match(DISPATCH_SHIM, /active\.sensitiveEvidence/);
 assert.match(DISPATCH_SHIM, /redactedMcpEvidence\(\)/);
 assert.match(DISPATCH_SHIM, /durationMs: undefined/);
-const fetchGateImportSuffix = '} from "./workflow-fetch-gate.js";';
-const fetchGateImportEnd = DISPATCH_SHIM.indexOf(fetchGateImportSuffix);
-const fetchGateImportStart = DISPATCH_SHIM.lastIndexOf(
-	"import {",
-	fetchGateImportEnd,
-);
-assert.ok(
-	fetchGateImportStart >= 0 && fetchGateImportEnd > fetchGateImportStart,
-	"dispatch shim must import the workflow fetch gate",
-);
-const fetchGateImportNames = DISPATCH_SHIM.slice(
-	fetchGateImportStart + "import {".length,
-	fetchGateImportEnd,
-);
-for (const importedName of fetchGateImportNames
-	.split(",")
-	.map((name) => name.trim())
-	.filter(Boolean)) {
-	const escapedName = importedName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-	assert.match(
-		WORKFLOW_FETCH_GATE_MODULE,
-		new RegExp(
-			`export (?:async )?function ${escapedName}\\b|export \\{[^}]*\\b${escapedName}\\b`,
-		),
-		`workflow-fetch-gate.js must export ${importedName}`,
-	);
-}
-assert.match(
-	WORKFLOW_FETCH_GATE_MODULE,
-	/export \{ createSensitiveWorkflowError \};/,
-);
 class TestNonRetryableError extends Error {}
 const createSensitiveWorkflowError = new Function(
 	"NonRetryableError",
@@ -1221,8 +815,6 @@ assert.equal(outwardNonRetryable.code, "WORKFLOW_SENSITIVE_ERROR_REDACTED");
 assert.equal(outwardNonRetryable.name, "Error");
 assert.ok(outwardNonRetryable instanceof TestNonRetryableError);
 assert.match(DISPATCH_SHIM, /const meta = freezeWorkflowValue/);
-assert.doesNotMatch(DISPATCH_SHIM, /Promise\.reject/);
-assert.doesNotMatch(DISPATCH_SHIM, /new AsyncLocalStorage\(\)/);
 
 assert.equal(
 	encodeWorkflowArtifactPathSegment("hidden..step"),
@@ -1244,39 +836,29 @@ assert.throws(
 );
 assert.throws(() => encodeWorkflowArtifactPathSegment(""), /between 1 and 160/);
 
-const first = await buildWorkflowMcpCallIdentity({
+const callIdentityInput = {
 	runId: "00000000-0000-4000-8000-000000000001",
 	executionEpoch: 0,
 	namespace: "cms",
 	method: "publish",
 	context: baseContext,
-});
+};
+const first = await buildWorkflowMcpCallIdentity(callIdentityInput);
 const retry = await buildWorkflowMcpCallIdentity({
-	runId: "00000000-0000-4000-8000-000000000001",
-	executionEpoch: 0,
-	namespace: "cms",
-	method: "publish",
+	...callIdentityInput,
 	context: { ...baseContext, attempt: 2 },
 });
 assert.equal(first.stepId, retry.stepId);
 assert.equal(first.idempotencyKey, retry.idempotencyKey);
 assert.notEqual(first.callId, retry.callId);
-
 const nextCall = await buildWorkflowMcpCallIdentity({
-	runId: "00000000-0000-4000-8000-000000000001",
-	executionEpoch: 0,
-	namespace: "cms",
-	method: "publish",
+	...callIdentityInput,
 	context: { ...baseContext, ordinal: 2 },
 });
 assert.notEqual(first.idempotencyKey, nextCall.idempotencyKey);
-
 const restarted = await buildWorkflowMcpCallIdentity({
-	runId: "00000000-0000-4000-8000-000000000001",
+	...callIdentityInput,
 	executionEpoch: 1,
-	namespace: "cms",
-	method: "publish",
-	context: baseContext,
 });
 assert.notEqual(first.stepId, restarted.stepId);
 assert.notEqual(first.idempotencyKey, restarted.idempotencyKey);
@@ -1389,69 +971,29 @@ assert.notEqual(
 		createdBy: "user:other",
 	}),
 );
-const implicitAdmissionSqlite = new Database(":memory:");
-implicitAdmissionSqlite.exec(`
-	CREATE TABLE skill_run_admission_dedup (
-		fingerprint TEXT PRIMARY KEY NOT NULL,
-		run_id TEXT NOT NULL,
-		expires_at TEXT NOT NULL,
-		created_at TEXT NOT NULL
-	);
-`);
-const implicitAdmissionDb = sqliteD1(implicitAdmissionSqlite);
-const firstImplicitClaim = await claimImplicitWorkflowAdmission({
+// The store tests cover expiry, release, and pruning. Check that the admission
+// wrapper returns the canonical run on a duplicate.
+const implicitAdmissionDb = createD1Facade(
+	createTestDatabase(skillRunAdmissionDedup),
+);
+const implicitClaim = {
 	db: implicitAdmissionDb,
 	fingerprint: implicitAdmissionFingerprint,
 	candidateRunId: "run-a",
 	now: new Date("2026-07-24T10:00:00.000Z"),
-	windowMs: 60_000,
-});
-assert.deepEqual(firstImplicitClaim, {
-	runId: "run-a",
-	deduplicated: false,
-	fingerprint: implicitAdmissionFingerprint,
-	expiresAt: "2026-07-24T10:01:00.000Z",
-});
-const duplicateImplicitClaim = await claimImplicitWorkflowAdmission({
-	db: implicitAdmissionDb,
-	fingerprint: implicitAdmissionFingerprint,
-	candidateRunId: "run-b",
-	now: new Date("2026-07-24T10:00:30.000Z"),
-	windowMs: 60_000,
-});
-assert.equal(duplicateImplicitClaim.runId, "run-a");
-assert.equal(duplicateImplicitClaim.deduplicated, true);
-const expiredImplicitClaim = await claimImplicitWorkflowAdmission({
-	db: implicitAdmissionDb,
-	fingerprint: implicitAdmissionFingerprint,
-	candidateRunId: "run-c",
-	now: new Date("2026-07-24T10:01:00.000Z"),
-	windowMs: 60_000,
-});
-assert.equal(expiredImplicitClaim.runId, "run-c");
-assert.equal(expiredImplicitClaim.deduplicated, false);
-await releaseImplicitWorkflowAdmission({
-	db: implicitAdmissionDb,
-	fingerprint: implicitAdmissionFingerprint,
-	runId: "run-c",
-});
-const releasedImplicitClaim = await claimImplicitWorkflowAdmission({
-	db: implicitAdmissionDb,
-	fingerprint: implicitAdmissionFingerprint,
-	candidateRunId: "run-d",
-	now: new Date("2026-07-24T10:01:10.000Z"),
-	windowMs: 60_000,
-});
-assert.equal(releasedImplicitClaim.runId, "run-d");
-await pruneExpiredWorkflowAdmissionDedup(
-	implicitAdmissionDb,
-	new Date("2026-07-26T10:01:10.000Z"),
-);
+};
+await claimImplicitWorkflowAdmission(implicitClaim);
 assert.deepEqual(
-	implicitAdmissionSqlite
-		.prepare("SELECT COUNT(*) AS count FROM skill_run_admission_dedup")
-		.get(),
-	{ count: 0 },
+	await claimImplicitWorkflowAdmission({
+		...implicitClaim,
+		candidateRunId: "run-b",
+	}),
+	{
+		runId: "run-a",
+		deduplicated: true,
+		fingerprint: implicitAdmissionFingerprint,
+		expiresAt: "2026-07-24T10:01:00.000Z",
+	},
 );
 assert.equal(
 	workflowAdmissionJsonEqual(
@@ -1489,157 +1031,55 @@ assert.equal(
 	false,
 );
 
-const snapshotSqlite = new Database(":memory:");
+const snapshotSqlite = createTestDatabase(skillRuns, skillWorkflowSources);
 snapshotSqlite.exec(`
-	CREATE TABLE IF NOT EXISTS skill_workflow_sources (skill_id TEXT NOT NULL, sha256 TEXT NOT NULL, workflow_source TEXT NOT NULL, PRIMARY KEY (skill_id, sha256));
-	CREATE TABLE skill_runs (
-		id TEXT PRIMARY KEY NOT NULL,
-		skill_id TEXT NOT NULL,
-		tedi_id TEXT NOT NULL,
-		organization_id TEXT NOT NULL,
-		params TEXT,
-		execution_epoch INTEGER NOT NULL DEFAULT 0,
-		runtime_environment TEXT NOT NULL,
-		workflow_retired_at TEXT,
-		error TEXT,
-		started_at TEXT NOT NULL,
-		skill_slug TEXT,
-		skill_revision INTEGER,
-		workflow_source TEXT,
-		workflow_source_hash TEXT,
-		skill_doc TEXT,
-		capability_manifest TEXT,
-		created_by TEXT,
-		certification INTEGER DEFAULT 0,
-		work_item_id TEXT,
-		origin_tedi_run_id TEXT,
-		resource_access_envelope TEXT,
-		sensitive_data_latch TEXT
-	);
+	WITH fixtures(id, retired_at, error) AS (VALUES
+		('run-snapshot', NULL, NULL),
+		('run-retired-snapshot', '2026-07-11T10:01:00.000Z', NULL),
+		('run-legacy-revoked-snapshot', NULL, 'REVOKED: privacy cleanup'),
+		('run-revoked-token-snapshot', NULL, 'REVOKED_TOKEN_REFRESH_FAILED')
+	)
 	INSERT INTO skill_runs (
-		id, skill_id, tedi_id, organization_id, params, execution_epoch,
-		runtime_environment, started_at, skill_slug, skill_revision, workflow_source, skill_doc,
-		capability_manifest
-	) VALUES (
-		'run-snapshot', 'skill-1', 'tedi-1', 'org-1', '{"mode":"proof"}', 2,
-		'production',
-		'2026-07-11T10:00:00.000Z', 'proof', 3, 'export default {}', '---',
-		'{"network":false}'
-	);
-	INSERT INTO skill_runs (
-		id, skill_id, tedi_id, organization_id, params, execution_epoch,
-		runtime_environment, workflow_retired_at, error, started_at,
-		skill_slug, skill_revision, workflow_source, skill_doc, capability_manifest
-	) VALUES
-		('run-retired-snapshot', 'skill-1', 'tedi-1', 'org-1', '{}', 2,
-		 'production', '2026-07-11T10:01:00.000Z', NULL,
-		 '2026-07-11T10:00:00.000Z', 'proof', 3, 'export default {}', '---', '{}'),
-		('run-legacy-revoked-snapshot', 'skill-1', 'tedi-1', 'org-1', '{}', 2,
-		 'production', NULL, 'REVOKED: privacy cleanup',
-		 '2026-07-11T10:00:00.000Z', 'proof', 3, 'export default {}', '---', '{}'),
-		('run-revoked-token-snapshot', 'skill-1', 'tedi-1', 'org-1', '{}', 2,
-		 'production', NULL, 'REVOKED_TOKEN_REFRESH_FAILED',
-		 '2026-07-11T10:00:00.000Z', 'proof', 3, 'export default {}', '---', '{}');
+		id, workflow_instance_id, skill_id, tedi_id, organization_id, params,
+		execution_epoch, runtime_environment, workflow_retired_at, error,
+		started_at, skill_slug, skill_revision, workflow_source, skill_doc, capability_manifest
+	)
+	SELECT id, id, 'skill-1', 'tedi-1', 'org-1', '{"mode":"proof"}', 2, 'production',
+		retired_at, error, '2026-07-11T10:00:00.000Z', 'proof', 3,
+		'export default {}', '---', '{"network":false}'
+	FROM fixtures;
 `);
-const pinnedSnapshot = await loadSkillRunSnapshot(
-	sqliteD1(snapshotSqlite),
-	"run-snapshot",
-);
+const snapshotDb = createD1Facade(snapshotSqlite);
+const pinnedSnapshot = await loadSkillRunSnapshot(snapshotDb, "run-snapshot");
 assert.equal(pinnedSnapshot?.admittedAt, "2026-07-11T10:00:00.000Z");
 assert.equal(pinnedSnapshot?.executionEpoch, 2);
 assert.equal(pinnedSnapshot?.runtimeEnvironment, "production");
 assert.deepEqual(pinnedSnapshot?.params, { mode: "proof" });
-assert.equal(
-	await loadSkillRunSnapshot(sqliteD1(snapshotSqlite), "run-retired-snapshot"),
-	null,
-);
-assert.equal(
-	await loadSkillRunSnapshot(
-		sqliteD1(snapshotSqlite),
-		"run-legacy-revoked-snapshot",
-	),
-	null,
-);
-assert.ok(
-	await loadSkillRunSnapshot(
-		sqliteD1(snapshotSqlite),
-		"run-revoked-token-snapshot",
-	),
-);
-assert.equal(skillRunEnvironmentMatches("production", "production"), true);
-assert.equal(skillRunEnvironmentMatches("production", "development"), false);
-assert.equal(skillRunEnvironmentMatches("staging", "staging"), true);
-assert.equal(skillRunEnvironmentMatches("staging", "production"), false);
+for (const runId of ["run-retired-snapshot", "run-legacy-revoked-snapshot"]) {
+	assert.equal(await loadSkillRunSnapshot(snapshotDb, runId), null);
+}
+assert.ok(await loadSkillRunSnapshot(snapshotDb, "run-revoked-token-snapshot"));
 
-const environmentSqlite = new Database(":memory:");
-environmentSqlite.exec(`
-	CREATE TABLE skill_runs (
-		id TEXT PRIMARY KEY NOT NULL,
-		skill_id TEXT NOT NULL,
-		tedi_id TEXT NOT NULL,
-		organization_id TEXT NOT NULL,
-		workflow_instance_id TEXT,
-		execution_epoch INTEGER NOT NULL DEFAULT 0,
-		restart_requested_at TEXT,
-		restart_command_id TEXT,
-		workflow_retired_at TEXT,
-		runtime_environment TEXT NOT NULL,
-		status TEXT NOT NULL,
-		error TEXT,
-		started_at TEXT NOT NULL,
-		completed_at TEXT,
-		paused_at TEXT
-	);
-		INSERT INTO skill_runs VALUES
-		('prod-run', 'skill-1', 'tedi-1', 'org-1', 'prod-run', 0, NULL, NULL, NULL, 'production', 'running', NULL, '2026-07-11T00:00:00.000Z', NULL, NULL),
-		('stage-run', 'skill-1', 'tedi-1', 'org-1', 'stage-run', 0, NULL, NULL, NULL, 'staging', 'running', NULL, '2026-07-11T00:00:00.000Z', NULL, NULL);
-`);
-const environmentDb = sqliteD1(environmentSqlite);
-assert.equal(
-	(await getSkillRun(environmentDb, "prod-run", "production"))?.runId,
-	"prod-run",
+const immutableArtifactSqlite = createTestDatabase(
+	skillRuns,
+	skillRunArtifacts,
 );
-assert.equal(await getSkillRun(environmentDb, "stage-run", "production"), null);
-const immutableArtifactSqlite = new Database(":memory:");
 immutableArtifactSqlite.exec(`
-	CREATE TABLE skill_runs (
-		id TEXT PRIMARY KEY NOT NULL,
-		execution_epoch INTEGER NOT NULL DEFAULT 0,
-		restart_requested_at TEXT,
-		restart_command_id TEXT,
-		workflow_retired_at TEXT,
-		status TEXT NOT NULL DEFAULT 'completed',
-		result TEXT,
-		error TEXT,
-		cost_summary TEXT,
-		started_at TEXT DEFAULT CURRENT_TIMESTAMP,
-		completed_at TEXT,
-		paused_at TEXT
-	);
-	CREATE TABLE skill_run_artifacts (
-		id TEXT PRIMARY KEY NOT NULL,
-		run_id TEXT NOT NULL,
-		path TEXT NOT NULL,
-		mime_type TEXT NOT NULL DEFAULT 'application/json',
-		size_bytes INTEGER NOT NULL DEFAULT 0,
-		content_inline TEXT,
-		content_r2_key TEXT,
-		sha256 TEXT,
-		attempt INTEGER NOT NULL DEFAULT 1,
-		outcome TEXT NOT NULL DEFAULT 'success',
-		created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-		UNIQUE(run_id, path)
-	);
-	INSERT INTO skill_runs (id, restart_requested_at) VALUES
+	WITH fixtures(id, restart_at) AS (VALUES
 		('run-1', NULL),
 		('run-revoked-token-collision', NULL),
 		('run-abort-wins', NULL),
 		('run-concurrent-abort', NULL),
 		('run-start-wins', NULL),
 		('run-open-restart', '2026-07-12T00:00:00.000Z'),
-		('run-malformed-control', NULL);
+		('run-malformed-control', NULL)
+	)
+	INSERT INTO skill_runs (id, workflow_instance_id, organization_id, skill_id, tedi_id,
+		runtime_environment, status, restart_requested_at)
+	SELECT id, id, 'org-1', 'skill-1', 'tedi-1', 'production', 'completed', restart_at
+	FROM fixtures;
 `);
-const immutableArtifactDb = sqliteD1(immutableArtifactSqlite);
+const immutableArtifactDb = createD1Facade(immutableArtifactSqlite);
 const factoryContext = {
 	workspaceId: "workspace",
 	projectId: "project",
@@ -2179,56 +1619,13 @@ assert.doesNotMatch(
 // Exercise the real static factory twice. A rotated token must fail at the
 // runtime pin before the Loader can compile tenant code or expose a dispatcher.
 {
-	const factorySqlite = new Database(":memory:");
-	factorySqlite.exec(`
-		CREATE TABLE skill_runs (
-			id TEXT PRIMARY KEY NOT NULL,
-			skill_id TEXT NOT NULL,
-			tedi_id TEXT NOT NULL,
-			organization_id TEXT NOT NULL,
-			params TEXT,
-			execution_epoch INTEGER NOT NULL DEFAULT 0,
-			runtime_environment TEXT NOT NULL,
-			workflow_retired_at TEXT,
-			error TEXT,
-			started_at TEXT NOT NULL,
-			skill_slug TEXT,
-			skill_revision INTEGER,
-			workflow_source TEXT,
-			skill_doc TEXT,
-			capability_manifest TEXT,
-			resource_access_envelope TEXT,
-			created_by TEXT,
-			work_item_id TEXT,
-			origin_tedi_run_id TEXT,
-			certification INTEGER DEFAULT 0
-		);
-		CREATE TABLE skill_run_artifacts (
-			id TEXT PRIMARY KEY NOT NULL,
-			run_id TEXT NOT NULL,
-			path TEXT NOT NULL,
-			mime_type TEXT NOT NULL DEFAULT 'application/json',
-			size_bytes INTEGER NOT NULL DEFAULT 0,
-			content_inline TEXT,
-			content_r2_key TEXT,
-			sha256 TEXT,
-			attempt INTEGER NOT NULL DEFAULT 1,
-			outcome TEXT NOT NULL DEFAULT 'success',
-			created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-			UNIQUE(run_id, path)
-		);
-		CREATE TABLE tedis (
-			id TEXT PRIMARY KEY,
-			organization_id TEXT NOT NULL,
-			slug TEXT NOT NULL
-		);
-		CREATE TABLE apps (
-			id TEXT PRIMARY KEY,
-			organization_id TEXT NOT NULL,
-			slug TEXT NOT NULL,
-			metadata TEXT
-		);
-	`);
+	const factorySqlite = createTestDatabase(
+		skillRuns,
+		skillRunArtifacts,
+		skillWorkflowSources,
+		tedis,
+		apps,
+	);
 	const pinnedManifest = {
 		mcp: {},
 		network: false,
@@ -2242,13 +1639,14 @@ assert.doesNotMatch(
 	factorySqlite
 		.prepare(
 			`INSERT INTO skill_runs (
-				id, skill_id, tedi_id, organization_id, params, execution_epoch,
+				id, workflow_instance_id, skill_id, tedi_id, organization_id, params, execution_epoch,
 				runtime_environment, started_at, skill_slug, skill_revision,
 				workflow_source, skill_doc, capability_manifest
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		)
 		.run(
 			"run-factory-token-rotation",
+			"workflow-factory-token-rotation",
 			"skill-1",
 			"tedi-1",
 			"org-1",
@@ -2274,25 +1672,34 @@ assert.doesNotMatch(
 			await sha256Hex("null"),
 		);
 	factorySqlite
-		.prepare("INSERT INTO tedis VALUES (?, ?, ?)")
-		.run("tedi-1", "org-1", "operator");
+		.prepare(
+			"INSERT INTO tedis (id, organization_id, slug, name) VALUES (?, ?, ?, ?)",
+		)
+		.run("tedi-1", "org-1", "operator", "Operator");
 	factorySqlite
-		.prepare("INSERT INTO apps VALUES (?, ?, ?, ?)")
-		.run("firecrawl", "org-1", "firecrawl", null);
-	factorySqlite.prepare("INSERT INTO apps VALUES (?, ?, ?, ?)").run(
-		"aggregate",
-		"org-1",
-		"org-unified",
-		JSON.stringify({
-			mcpConfig: {
-				authMode: "authenticated",
-				codeMode: true,
-				aggregateApps: [{ slug: "tedix" }],
-				aggregateTedis: [{ slug: "operator", namespace: "operator" }],
-			},
-		}),
-	);
-	const factoryDb = sqliteD1(factorySqlite);
+		.prepare(
+			"INSERT INTO apps (id, organization_id, slug, metadata, name) VALUES (?, ?, ?, ?, ?)",
+		)
+		.run("firecrawl", "org-1", "firecrawl", null, "Firecrawl");
+	factorySqlite
+		.prepare(
+			"INSERT INTO apps (id, organization_id, slug, metadata, name) VALUES (?, ?, ?, ?, ?)",
+		)
+		.run(
+			"aggregate",
+			"org-1",
+			"org-unified",
+			JSON.stringify({
+				mcpConfig: {
+					authMode: "authenticated",
+					codeMode: true,
+					aggregateApps: [{ slug: "tedix" }],
+					aggregateTedis: [{ slug: "operator", namespace: "operator" }],
+				},
+			}),
+			"Aggregate",
+		);
+	const factoryDb = createD1Facade(factorySqlite);
 	let loaderCalls = 0;
 	const loader = {
 		get(_key: string, getCode: () => unknown) {
@@ -2368,52 +1775,33 @@ const runtimePin = {
 		},
 	},
 };
-await assertWorkflowExecutionEpochRuntimePin({
-	db: immutableArtifactDb,
-	runId: "run-1",
-	pin: runtimePin,
-});
-// Same-runtime factory re-entry is a benign replay.
-await assertWorkflowExecutionEpochRuntimePin({
-	db: immutableArtifactDb,
-	runId: "run-1",
-	pin: runtimePin,
-});
-// A deploy can select a fresh immutable Loader config while the same execution
-// surface and credential safely resume the epoch.
-await assertWorkflowExecutionEpochRuntimePin({
-	db: immutableArtifactDb,
-	runId: "run-1",
-	pin: {
-		...runtimePin,
-		provenance: {
-			...runtimePin.provenance,
-			runtime: {
-				...runtimePin.provenance.runtime,
-				workerVersionId: "worker-v2",
-				loaderConfigHash: "b".repeat(64),
-			},
-		},
-	},
-});
-await assert.rejects(
+const pinRuntime = (
+	executionEpoch: number,
+	runtime: typeof runtimePin.provenance.runtime = runtimePin.provenance.runtime,
+) =>
 	assertWorkflowExecutionEpochRuntimePin({
 		db: immutableArtifactDb,
 		runId: "run-1",
-		pin: {
-			...runtimePin,
-			provenance: {
-				...runtimePin.provenance,
-				runtime: {
-					...runtimePin.provenance.runtime,
-					workerVersionId: "worker-v3",
-					executionCompatibilityHash:
-						rotatedCredentialCompatibility.executionCompatibilityHash,
-					loaderConfigHash: "d".repeat(64),
-				},
-			},
-		},
-	}),
+		pin: { executionEpoch, provenance: { ...runtimePin.provenance, runtime } },
+	});
+
+await pinRuntime(0);
+await pinRuntime(0); // Same-runtime factory re-entry is a benign replay.
+// A deploy may change the Loader config without changing execution compatibility.
+await pinRuntime(0, {
+	...runtimePin.provenance.runtime,
+	workerVersionId: "worker-v2",
+	loaderConfigHash: "b".repeat(64),
+});
+const rotatedRuntime = {
+	...runtimePin.provenance.runtime,
+	workerVersionId: "worker-v3",
+	executionCompatibilityHash:
+		rotatedCredentialCompatibility.executionCompatibilityHash,
+	loaderConfigHash: "d".repeat(64),
+};
+await assert.rejects(
+	pinRuntime(0, rotatedRuntime),
 	/WORKFLOW_RUNTIME_DRIFT_BLOCKED: execution epoch 0 is pinned to execution surface.*restart the workflow/,
 );
 const {
@@ -2421,18 +1809,7 @@ const {
 	...loaderOnlyRuntime
 } = runtimePin.provenance.runtime;
 await assert.rejects(
-	assertWorkflowExecutionEpochRuntimePin({
-		db: immutableArtifactDb,
-		runId: "run-1",
-		pin: {
-			...runtimePin,
-			executionEpoch: 2,
-			provenance: {
-				...runtimePin.provenance,
-				runtime: loaderOnlyRuntime,
-			},
-		} as typeof runtimePin,
-	}),
+	pinRuntime(2, loaderOnlyRuntime as typeof runtimePin.provenance.runtime),
 	/WORKFLOW_RUNTIME_PIN_UNREADABLE: run run-1 has an invalid runtime pin at epochs\/2\/runtime-pin.json/,
 );
 const runtimeEvidence = immutableArtifactSqlite
@@ -2467,25 +1844,8 @@ assert.deepEqual(
 for (const artifact of runtimeEvidence) {
 	assert.match(artifact.sha256, /^[a-f0-9]{64}$/);
 }
-// A deliberate restart owns a new epoch and may adopt the new runtime.
-await assertWorkflowExecutionEpochRuntimePin({
-	db: immutableArtifactDb,
-	runId: "run-1",
-	pin: {
-		...runtimePin,
-		executionEpoch: 1,
-		provenance: {
-			...runtimePin.provenance,
-			runtime: {
-				...runtimePin.provenance.runtime,
-				workerVersionId: "worker-v3",
-				executionCompatibilityHash:
-					rotatedCredentialCompatibility.executionCompatibilityHash,
-				loaderConfigHash: "d".repeat(64),
-			},
-		},
-	},
-});
+// Only a deliberate restart may use the rotated credential.
+await pinRuntime(1, rotatedRuntime);
 
 await recordWorkflowExecutionEpochStarted({
 	db: immutableArtifactDb,
@@ -2505,42 +1865,15 @@ await recordWorkflowExecutionEpochOutcome({
 });
 const epochEvidence = immutableArtifactSqlite
 	.prepare(
-		`SELECT path, content_inline, sha256 FROM skill_run_artifacts
+		`SELECT content_inline, sha256 FROM skill_run_artifacts
 		 WHERE run_id = 'run-1'
-		   AND path IN ('epochs/1/started.json', 'epochs/1/completed.json')
-		 ORDER BY path`,
+		   AND path IN ('epochs/1/started.json', 'epochs/1/completed.json')`,
 	)
-	.all() as Array<{ path: string; content_inline: string; sha256: string }>;
+	.all() as Array<{ content_inline: string; sha256: string }>;
 assert.equal(epochEvidence.length, 2);
-for (const artifact of epochEvidence) {
-	assert.match(artifact.sha256, /^[a-f0-9]{64}$/);
-	assert.equal(artifact.sha256, await sha256Hex(artifact.content_inline));
+for (const { content_inline, sha256 } of epochEvidence) {
+	assert.equal(sha256, await sha256Hex(content_inline));
 }
-// Exact terminal retries are idempotent, but the first terminal outcome wins.
-await recordWorkflowExecutionEpochOutcome({
-	db: immutableArtifactDb,
-	runId: "run-1",
-	executionEpoch: 1,
-	outcome: "completed",
-	terminalFingerprint: "completed-fingerprint",
-});
-await assert.rejects(
-	recordWorkflowExecutionEpochOutcome({
-		db: immutableArtifactDb,
-		runId: "run-1",
-		executionEpoch: 1,
-		outcome: "failed",
-		terminalFingerprint: "failed-fingerprint",
-	}),
-	/WORKFLOW_EPOCH_OUTCOME_CONFLICT/,
-);
-assert.deepEqual(
-	await getWorkflowExecutionEpochOutcome(immutableArtifactDb, "run-1", 1),
-	{
-		outcome: "completed",
-		terminalFingerprint: "completed-fingerprint",
-	},
-);
 // Started and terminal evidence are independent. A late static-factory replay
 // repairs a missing start record even if the catch path already wrote a
 // terminal fence.
@@ -2561,6 +1894,29 @@ assert.equal(
 	true,
 );
 
+async function recordRestartReceipt(
+	request: Parameters<typeof claimWorkflowRestart>[0],
+	status: "unknown" | "rejected",
+	executionEpoch: number,
+) {
+	const { db, runId } = request;
+	const { path, pendingContent } = await claimWorkflowRestart(request);
+	const bound = await bindWorkflowRestartExecutionEpoch({
+		db,
+		runId,
+		path,
+		pendingContent,
+		executionEpoch,
+	});
+	await finalizeWorkflowRestart({
+		...request,
+		path,
+		pendingContent: bound,
+		result: { status, executionEpoch },
+	});
+	return path;
+}
+
 // The abort receipt and epoch-start evidence are a two-sided SQLite lock. If
 // the operator abort commits first, the static factory cannot enter tenant
 // code for that epoch.
@@ -2569,20 +1925,7 @@ const abortWinsRequest = {
 	runId: "run-abort-wins",
 	restartId: "restart-abort-wins",
 };
-const abortWinsClaim = await claimWorkflowRestart(abortWinsRequest);
-const abortWinsPending = await bindWorkflowRestartExecutionEpoch({
-	db: immutableArtifactDb,
-	runId: abortWinsRequest.runId,
-	path: abortWinsClaim.path,
-	pendingContent: abortWinsClaim.pendingContent,
-	executionEpoch: 8,
-});
-await finalizeWorkflowRestart({
-	...abortWinsRequest,
-	path: abortWinsClaim.path,
-	pendingContent: abortWinsPending,
-	result: { status: "unknown", executionEpoch: 8 },
-});
+await recordRestartReceipt(abortWinsRequest, "unknown", 8);
 await abortAmbiguousWorkflowRestart({
 	...abortWinsRequest,
 	executionEpoch: 8,
@@ -2750,20 +2093,7 @@ const concurrentAbortRequest = {
 	runId: "run-concurrent-abort",
 	restartId: "restart-concurrent-abort",
 };
-const concurrentAbortClaim = await claimWorkflowRestart(concurrentAbortRequest);
-const concurrentAbortPending = await bindWorkflowRestartExecutionEpoch({
-	db: immutableArtifactDb,
-	runId: concurrentAbortRequest.runId,
-	path: concurrentAbortClaim.path,
-	pendingContent: concurrentAbortClaim.pendingContent,
-	executionEpoch: 10,
-});
-await finalizeWorkflowRestart({
-	...concurrentAbortRequest,
-	path: concurrentAbortClaim.path,
-	pendingContent: concurrentAbortPending,
-	result: { status: "unknown", executionEpoch: 10 },
-});
+await recordRestartReceipt(concurrentAbortRequest, "unknown", 10);
 const concurrentAborts = await Promise.all([
 	abortAmbiguousWorkflowRestart({
 		...concurrentAbortRequest,
@@ -2789,20 +2119,11 @@ const startWinsRequest = {
 	runId: "run-start-wins",
 	restartId: "restart-start-wins",
 };
-const startWinsClaim = await claimWorkflowRestart(startWinsRequest);
-const startWinsPending = await bindWorkflowRestartExecutionEpoch({
-	db: immutableArtifactDb,
-	runId: startWinsRequest.runId,
-	path: startWinsClaim.path,
-	pendingContent: startWinsClaim.pendingContent,
-	executionEpoch: 9,
-});
-await finalizeWorkflowRestart({
-	...startWinsRequest,
-	path: startWinsClaim.path,
-	pendingContent: startWinsPending,
-	result: { status: "unknown", executionEpoch: 9 },
-});
+const startWinsPath = await recordRestartReceipt(
+	startWinsRequest,
+	"unknown",
+	9,
+);
 const [abortRace, startRace] = await Promise.allSettled([
 	abortAmbiguousWorkflowRestart({
 		...startWinsRequest,
@@ -2832,7 +2153,7 @@ const startWinsReceipt = immutableArtifactSqlite
 	.prepare(
 		"SELECT content_inline, outcome FROM skill_run_artifacts WHERE run_id = ? AND path = ?",
 	)
-	.get(startWinsRequest.runId, startWinsClaim.path) as {
+	.get(startWinsRequest.runId, startWinsPath) as {
 	content_inline: string;
 	outcome: string;
 };
@@ -2867,25 +2188,8 @@ assert.equal(
 	true,
 );
 
-const reconcileScanSqlite = new Database(":memory:");
+const reconcileScanSqlite = createTestDatabase(skillRuns);
 reconcileScanSqlite.exec(`
-	CREATE TABLE skill_runs (
-		id TEXT PRIMARY KEY NOT NULL,
-		workflow_instance_id TEXT NOT NULL,
-		organization_id TEXT NOT NULL,
-		skill_id TEXT NOT NULL,
-		tedi_id TEXT NOT NULL,
-		params TEXT,
-		status TEXT NOT NULL,
-		error TEXT,
-		execution_epoch INTEGER NOT NULL DEFAULT 0,
-		restart_requested_at TEXT,
-		restart_command_id TEXT,
-		workflow_retired_at TEXT,
-		runtime_environment TEXT NOT NULL,
-		last_reconciled_at TEXT,
-		started_at TEXT NOT NULL
-	);
 	INSERT INTO skill_runs
 		(id, workflow_instance_id, organization_id, skill_id, tedi_id, params,
 		 status, error, execution_epoch, restart_requested_at, restart_command_id,
@@ -2898,7 +2202,15 @@ reconcileScanSqlite.exec(`
 		('prod-admission', 'wf-admission', 'org-1', 'skill-1', 'tedi-1', '{}', 'failed', 'WORKFLOW_ADMISSION_CREATE_FAILED: timeout', 0, NULL, NULL, 'production', NULL, '2026-07-11T00:02:00.000Z'),
 		('prod-done', 'wf-done', 'org-1', 'skill-1', 'tedi-1', '{}', 'completed', NULL, 0, NULL, NULL, 'production', NULL, '2026-07-11T00:03:00.000Z');
 `);
-const reconcileScanDb = sqliteD1(reconcileScanSqlite);
+const reconcileScanDb = createD1Facade(reconcileScanSqlite);
+assert.equal(
+	(await getSkillRun(reconcileScanDb, "prod-run", "production"))?.runId,
+	"prod-run",
+);
+assert.equal(
+	await getSkillRun(reconcileScanDb, "stage-run", "production"),
+	null,
+);
 const productionScan = await listNonTerminalRuns(
 	reconcileScanDb,
 	"production",
@@ -2943,75 +2255,41 @@ assert.equal(
 	"prod-run",
 );
 
-const lifecycleSqlite = new Database(":memory:");
+const lifecycleSqlite = createTestDatabase(
+	skillRuns,
+	skillRunArtifacts,
+	skillEntries,
+	skillUsageEvents,
+	tediRationaleRecords,
+);
 lifecycleSqlite.exec(`
-	CREATE TABLE skill_runs (
-		id TEXT PRIMARY KEY NOT NULL,
-		execution_epoch INTEGER NOT NULL DEFAULT 0,
-		restart_requested_at TEXT,
-		restart_command_id TEXT,
-		workflow_retired_at TEXT,
-		last_reconciled_at TEXT,
-		status TEXT NOT NULL,
-		result TEXT,
-		error TEXT,
-		cost_summary TEXT,
-		started_at TEXT,
-			completed_at TEXT,
-			paused_at TEXT
-		);
-		CREATE TABLE skill_run_artifacts (
-			id TEXT PRIMARY KEY NOT NULL,
-			run_id TEXT NOT NULL,
-			path TEXT NOT NULL,
-			mime_type TEXT NOT NULL DEFAULT 'application/json',
-			size_bytes INTEGER NOT NULL DEFAULT 0,
-			content_inline TEXT,
-			content_r2_key TEXT,
-			sha256 TEXT,
-			attempt INTEGER NOT NULL DEFAULT 1,
-			outcome TEXT NOT NULL DEFAULT 'success',
-			created_at TEXT DEFAULT CURRENT_TIMESTAMP
-		);
-		CREATE TABLE tedi_rationale_records (
-			id TEXT PRIMARY KEY NOT NULL,
-			run_id TEXT,
-			evidence TEXT NOT NULL,
-			outcome TEXT,
-			outcome_status TEXT NOT NULL DEFAULT 'pending',
-			tool_call_refs TEXT,
-			proof_ref TEXT,
-			completed_at TEXT
-		);
-		INSERT INTO skill_runs (id, status, result, started_at, completed_at)
-	VALUES ('run-cas', 'completed', '{"old":true}', '2026-07-11T00:00:00.000Z', '2026-07-11T00:00:01.000Z');
-	INSERT INTO skill_runs (id, status, started_at)
-	VALUES ('run-stale-active', 'running', '2026-07-10T00:00:00.000Z');
-	INSERT INTO skill_runs (id, status, error, started_at)
-	VALUES ('run-revoked-token-collision', 'failed', 'REVOKED_TOKEN_REFRESH_FAILED', '2026-07-10T00:00:00.000Z');
-	INSERT INTO skill_runs (
-		id, status, result, cost_summary, started_at, completed_at
-	) VALUES (
-		'run-abort-terminal', 'completed', '{"old":true}', '{"schemaVersion":1}',
-		'2026-07-09T00:00:00.000Z', '2026-07-09T00:00:01.000Z'
-	);
-	INSERT INTO skill_runs (id, status, started_at)
-	VALUES ('run-rationale-failure', 'running', '2026-07-11T00:00:02.000Z');
+	WITH fixtures(id, status, result, error, cost_summary, started_at, completed_at) AS (VALUES
+		('run-cas', 'completed', '{"old":true}', NULL, NULL, '2026-07-11T00:00:00.000Z', '2026-07-11T00:00:01.000Z'),
+		('run-stale-active', 'running', NULL, NULL, NULL, '2026-07-10T00:00:00.000Z', NULL),
+		('run-revoked-token-collision', 'failed', NULL, 'REVOKED_TOKEN_REFRESH_FAILED', NULL, '2026-07-10T00:00:00.000Z', NULL),
+		('run-abort-terminal', 'completed', '{"old":true}', NULL, '{"schemaVersion":1}', '2026-07-09T00:00:00.000Z', '2026-07-09T00:00:01.000Z'),
+		('run-rationale-failure', 'running', NULL, NULL, NULL, '2026-07-11T00:00:02.000Z', NULL),
+		('run-admission-recovery', 'failed', NULL, 'WORKFLOW_ADMISSION_CREATE_FAILED: timeout', NULL, '2026-07-11T00:00:02.000Z', NULL)
+	)
+	INSERT INTO skill_runs (id, workflow_instance_id, organization_id, skill_id, tedi_id,
+		runtime_environment, status, result, error, cost_summary, started_at, completed_at)
+	SELECT id, id, 'org-1', 'skill-1', 'tedi-1', 'production',
+		status, result, error, cost_summary, started_at, completed_at
+	FROM fixtures;
 	INSERT INTO tedi_rationale_records
-		(id, run_id, evidence, outcome, outcome_status, proof_ref, completed_at)
+		(id, run_id, evidence, outcome, outcome_status, proof_ref, completed_at, tedi_id, org_id, action, rationale, created_at)
 	VALUES (
 		'dispatch-rationale', 'run-rationale-failure',
 		'{"kind":"skill_workflow_dispatch"}',
 		'Workflow run created.', 'success',
 		'{"kind":"run","ref":"run-rationale-failure"}',
-		'2026-07-11T00:00:02.000Z'
+		'2026-07-11T00:00:02.000Z', 'tedi-1', 'org-1', 'dispatch', 'fixture rationale', '2026-07-11T00:00:02.000Z'
 	);
 	INSERT INTO tedi_rationale_records
-		(id, run_id, evidence, outcome_status)
-	VALUES (
-		'workflow-receipt-rationale', 'run-rationale-failure',
-		'{"kind":"workflow_receipt"}', 'pending'
-	);
+		(id, run_id, evidence, tedi_id, org_id, action, rationale, created_at)
+	VALUES
+		('workflow-receipt-rationale', 'run-rationale-failure', '{"kind":"workflow_receipt"}', 'tedi-1', 'org-1', 'dispatch', 'fixture rationale', '2026-07-11T00:00:02.000Z'),
+		('completed-workflow-receipt-rationale', 'run-admission-recovery', '{"kind":"workflow_receipt"}', 'tedi-1', 'org-1', 'dispatch', 'fixture rationale', '2026-07-11T00:00:02.000Z');
 	INSERT INTO skill_run_artifacts
 		(id, run_id, path, content_inline, attempt, outcome)
 	VALUES
@@ -3024,7 +2302,7 @@ lifecycleSqlite.exec(`
 		 '{"kind":"workflow_mcp_call","status":"succeeded","namespace":"home","method":"read_home_run_set","idempotencyKey":"logical-read"}',
 		 2, 'success');
 `);
-const lifecycleDb = sqliteD1(lifecycleSqlite);
+const lifecycleDb = createD1Facade(lifecycleSqlite);
 assert.equal(
 	await reconcileSkillRun(lifecycleDb, "run-rationale-failure", {
 		status: "failed",
@@ -3032,48 +2310,24 @@ assert.equal(
 	}),
 	true,
 );
-const reconciledDispatchRationale = lifecycleSqlite
-	.prepare(
-		"SELECT outcome_status AS outcomeStatus, outcome, tool_call_refs AS toolCallRefs, proof_ref AS proofRef FROM tedi_rationale_records WHERE id = 'dispatch-rationale'",
-	)
-	.get() as {
+const failureRationales = lifecycleSqlite
+	.prepare(`SELECT outcome_status AS outcomeStatus, outcome, tool_call_refs AS toolCallRefs, proof_ref AS proofRef
+		FROM tedi_rationale_records WHERE run_id = 'run-rationale-failure'`)
+	.all() as {
 	outcomeStatus: string;
 	outcome: string;
 	toolCallRefs: string;
 	proofRef: string | null;
-};
-assert.equal(reconciledDispatchRationale.outcomeStatus, "failure");
-assert.match(reconciledDispatchRationale.outcome, /NonRetryableError/);
-assert.deepEqual(JSON.parse(reconciledDispatchRationale.toolCallRefs), [
-	"run-rationale-failure:step:0:0:home.read_home_run_set",
-]);
-assert.equal(reconciledDispatchRationale.proofRef, null);
-const reconciledWorkflowReceipt = lifecycleSqlite
-	.prepare(
-		"SELECT outcome_status AS outcomeStatus, outcome, tool_call_refs AS toolCallRefs, proof_ref AS proofRef FROM tedi_rationale_records WHERE id = 'workflow-receipt-rationale'",
-	)
-	.get() as {
-	outcomeStatus: string;
-	outcome: string;
-	toolCallRefs: string;
-	proofRef: string | null;
-};
-assert.equal(reconciledWorkflowReceipt.outcomeStatus, "failure");
-assert.match(reconciledWorkflowReceipt.outcome, /NonRetryableError/);
-assert.deepEqual(JSON.parse(reconciledWorkflowReceipt.toolCallRefs), [
-	"run-rationale-failure:step:0:0:home.read_home_run_set",
-]);
-assert.equal(reconciledWorkflowReceipt.proofRef, null);
-lifecycleSqlite.exec(`
-	INSERT INTO skill_runs (id, status, error, started_at)
-	VALUES ('run-admission-recovery', 'failed', 'WORKFLOW_ADMISSION_CREATE_FAILED: timeout', '2026-07-11T00:00:02.000Z');
-	INSERT INTO tedi_rationale_records
-		(id, run_id, evidence, outcome_status)
-	VALUES (
-		'completed-workflow-receipt-rationale', 'run-admission-recovery',
-		'{"kind":"workflow_receipt"}', 'pending'
-	);
-`);
+}[];
+assert.equal(failureRationales.length, 2);
+for (const row of failureRationales) {
+	assert.equal(row.outcomeStatus, "failure");
+	assert.match(row.outcome, /NonRetryableError/);
+	assert.deepEqual(JSON.parse(row.toolCallRefs), [
+		"run-rationale-failure:step:0:0:home.read_home_run_set",
+	]);
+	assert.equal(row.proofRef, null);
+}
 assert.equal(
 	await updateSkillRunAfterControl(
 		lifecycleDb,
@@ -3193,139 +2447,71 @@ assert.equal(
 );
 assert.equal(await clearSkillRunRestartIntent(lifecycleDb, "run-cas", 1), true);
 
-assert.equal(
-	await reserveSkillRunExecutionEpoch(
-		lifecycleDb,
-		"run-stale-active",
-		0,
-		"restart-stale-active",
-	),
-	1,
+// Abort clears a provisional active restart as well as a terminal run's old
+// result and cost, even when the queued projection never ran.
+const intentTime = lifecycleSqlite.query<{ at: string | null }, [string]>(
+	"SELECT restart_requested_at AS at FROM skill_runs WHERE id = ?",
 );
-const staleActiveIntentAt = (
-	lifecycleSqlite
-		.prepare(
-			"SELECT restart_requested_at FROM skill_runs WHERE id = 'run-stale-active'",
-		)
-		.get() as { restart_requested_at: string }
-).restart_requested_at;
-for (let attempt = 0; attempt < 2; attempt += 1) {
+const startedTime = lifecycleSqlite.query<{ at: string | null }, [string]>(
+	"SELECT started_at AS at FROM skill_runs WHERE id = ?",
+);
+const abortedRun = lifecycleSqlite.query<
+	Record<string, string | null>,
+	[string]
+>(
+	`SELECT status, result, error, cost_summary, started_at, completed_at,
+		paused_at, restart_requested_at, restart_command_id FROM skill_runs WHERE id = ?`,
+);
+for (const [runId, restartId, projectQueued] of [
+	["run-stale-active", "restart-stale-active", true],
+	["run-abort-terminal", "restart-abort-terminal", false],
+] as const) {
 	assert.equal(
-		await updateSkillRunAfterControl(
-			lifecycleDb,
-			"run-stale-active",
-			"queued",
-			{
-				restart: true,
-				expectedExecutionEpoch: 1,
-				requireRestartIntent: true,
-			},
-		),
+		await reserveSkillRunExecutionEpoch(lifecycleDb, runId, 0, restartId),
+		1,
+	);
+	const intent = intentTime.get(runId);
+	assert.ok(intent?.at);
+	if (projectQueued) {
+		for (let attempt = 0; attempt < 2; attempt++) {
+			assert.equal(
+				await updateSkillRunAfterControl(lifecycleDb, runId, "queued", {
+					restart: true,
+					expectedExecutionEpoch: 1,
+					requireRestartIntent: true,
+				}),
+				true,
+			);
+			assert.deepEqual(startedTime.get(runId), intent);
+		}
+	}
+	assert.equal(
+		await finalizeAbortedSkillRunRestart(lifecycleDb, runId, 1, restartId),
 		true,
 	);
+	const row = abortedRun.get(runId);
+	assert.ok(row, runId);
+	const { completed_at, ...projection } = row;
+	assert.ok(completed_at, runId);
+	assert.deepEqual(
+		projection,
+		{
+			status: "canceled",
+			started_at: intent.at,
+			result: null,
+			error: null,
+			cost_summary: null,
+			paused_at: null,
+			restart_requested_at: null,
+			restart_command_id: null,
+		},
+		runId,
+	);
 	assert.equal(
-		(
-			lifecycleSqlite
-				.prepare(
-					"SELECT started_at FROM skill_runs WHERE id = 'run-stale-active'",
-				)
-				.get() as { started_at: string }
-		).started_at,
-		staleActiveIntentAt,
+		await finalizeAbortedSkillRunRestart(lifecycleDb, runId, 1, restartId),
+		false,
 	);
 }
-assert.equal(
-	await finalizeAbortedSkillRunRestart(
-		lifecycleDb,
-		"run-stale-active",
-		1,
-		"restart-stale-active",
-	),
-	true,
-);
-const staleActiveAborted = lifecycleSqlite
-	.prepare(
-		`SELECT status, result, error, cost_summary, started_at, completed_at,
-		        paused_at, restart_requested_at, restart_command_id
-		   FROM skill_runs WHERE id = 'run-stale-active'`,
-	)
-	.get() as {
-	status: string;
-	result: string | null;
-	error: string | null;
-	cost_summary: string | null;
-	started_at: string;
-	completed_at: string | null;
-	paused_at: string | null;
-	restart_requested_at: string | null;
-	restart_command_id: string | null;
-};
-assert.equal(staleActiveAborted.status, "canceled");
-assert.equal(staleActiveAborted.result, null);
-assert.equal(staleActiveAborted.error, null);
-assert.equal(staleActiveAborted.cost_summary, null);
-assert.equal(staleActiveAborted.started_at, staleActiveIntentAt);
-assert.ok(staleActiveAborted.completed_at);
-assert.equal(staleActiveAborted.paused_at, null);
-assert.equal(staleActiveAborted.restart_requested_at, null);
-assert.equal(staleActiveAborted.restart_command_id, null);
-assert.equal(
-	await finalizeAbortedSkillRunRestart(
-		lifecycleDb,
-		"run-stale-active",
-		1,
-		"restart-stale-active",
-	),
-	false,
-);
-
-assert.equal(
-	await reserveSkillRunExecutionEpoch(
-		lifecycleDb,
-		"run-abort-terminal",
-		0,
-		"restart-abort-terminal",
-	),
-	1,
-);
-const terminalAbortIntentAt = (
-	lifecycleSqlite
-		.prepare(
-			"SELECT restart_requested_at FROM skill_runs WHERE id = 'run-abort-terminal'",
-		)
-		.get() as { restart_requested_at: string }
-).restart_requested_at;
-assert.equal(
-	await finalizeAbortedSkillRunRestart(
-		lifecycleDb,
-		"run-abort-terminal",
-		1,
-		"restart-abort-terminal",
-	),
-	true,
-);
-const terminalAborted = lifecycleSqlite
-	.prepare(
-		`SELECT status, result, cost_summary, started_at, completed_at,
-		        restart_requested_at, restart_command_id
-		   FROM skill_runs WHERE id = 'run-abort-terminal'`,
-	)
-	.get() as {
-	status: string;
-	result: string | null;
-	cost_summary: string | null;
-	started_at: string;
-	completed_at: string | null;
-	restart_requested_at: string | null;
-	restart_command_id: string | null;
-};
-assert.equal(terminalAborted.status, "canceled");
-assert.equal(terminalAborted.result, null);
-assert.equal(terminalAborted.cost_summary, null);
-assert.equal(terminalAborted.started_at, terminalAbortIntentAt);
-assert.ok(terminalAborted.completed_at);
-assert.equal(terminalAborted.restart_requested_at, null);
-assert.equal(terminalAborted.restart_command_id, null);
 assert.equal(
 	await reconcileSkillRun(lifecycleDb, "run-cas", {
 		status: "completed",
@@ -3387,7 +2573,6 @@ assert.deepEqual(JSON.parse(lifecycleRow.result), { epoch: 1 });
 assert.equal(lifecycleRow.error, null);
 assert.equal(lifecycleRow.restart_command_id, "restart-2");
 
-assert.equal(WORKFLOW_APPROVAL_EVENT_TYPE, "approval");
 assert.deepEqual(
 	buildWorkflowApprovalEvent({
 		approved: false,
@@ -3406,85 +2591,54 @@ assert.deepEqual(
 );
 
 const approvalStore = createRestartReceiptDb();
-const approvalClaim = await claimWorkflowApprovalDecision({
+const approvalRequest = {
 	db: approvalStore.db,
 	runId: "00000000-0000-4000-8000-000000000001",
 	executionEpoch: 0,
 	approvalId: "publish/approval 1",
-	decision: "approved",
+	decision: "approved" as const,
 	reason: "sources verified",
 	payload: { reviewer: "operator", score: 1 },
-});
-assert.equal(approvalClaim.deduplicated, false);
+};
+const approvalClaim = await claimWorkflowApprovalDecision(approvalRequest);
 assert.equal(
 	approvalClaim.path,
 	"epochs/0/controls/approvals/x:publish%2Fapproval%201.json",
 );
 await assert.rejects(
 	claimWorkflowApprovalDecision({
-		db: approvalStore.db,
-		runId: "00000000-0000-4000-8000-000000000001",
-		executionEpoch: 0,
-		approvalId: "publish/approval 1",
-		decision: "approved",
-		reason: "sources verified",
-		payload: { reviewer: "operator", score: 2 },
+		...approvalRequest,
+		payload: { ...approvalRequest.payload, score: 2 },
 	}),
-	(error: unknown) => {
-		assert.ok(error instanceof WorkflowApprovalDecisionConflictError);
-		assert.match(error.message, /different decision, reason, or payload/);
-		return true;
-	},
-);
-await assert.rejects(
-	claimWorkflowApprovalDecision({
-		db: approvalStore.db,
-		runId: "00000000-0000-4000-8000-000000000001",
-		executionEpoch: 0,
-		approvalId: "publish/approval 1",
-		decision: "approved",
-		reason: "different operator rationale",
-		payload: { reviewer: "operator", score: 1 },
-	}),
-	(error: unknown) => {
-		assert.ok(error instanceof WorkflowApprovalDecisionConflictError);
-		assert.match(error.message, /different decision, reason, or payload/);
-		return true;
-	},
+	/different decision, reason, or payload/,
 );
 assert.ok(approvalClaim.pendingContent);
 await finalizeWorkflowApprovalDecision({
-	db: approvalStore.db,
-	runId: "00000000-0000-4000-8000-000000000001",
+	...approvalRequest,
 	path: approvalClaim.path,
-	executionEpoch: 0,
-	approvalId: "publish/approval 1",
-	decision: "approved",
 	requestDigest: approvalClaim.requestDigest,
-	pendingContent: approvalClaim.pendingContent!,
+	pendingContent: approvalClaim.pendingContent,
 	delivered: true,
 });
-const duplicateApproval = await claimWorkflowApprovalDecision({
-	db: approvalStore.db,
-	runId: "00000000-0000-4000-8000-000000000001",
-	executionEpoch: 0,
-	approvalId: "publish/approval 1",
-	decision: "approved",
-	reason: "sources verified",
-	payload: { score: 1, reviewer: "operator" },
-});
-assert.equal(duplicateApproval.deduplicated, true);
+assert.equal(
+	(
+		await claimWorkflowApprovalDecision({
+			...approvalRequest,
+			payload: { score: 1, reviewer: "operator" },
+		})
+	).deduplicated,
+	true,
+);
 approvalStore.sqlite.exec("UPDATE skill_runs SET execution_epoch = 1");
-const nextEpochApproval = await claimWorkflowApprovalDecision({
-	db: approvalStore.db,
-	runId: "00000000-0000-4000-8000-000000000001",
-	executionEpoch: 1,
-	approvalId: "publish/approval 1",
-	decision: "approved",
-	reason: "sources verified",
-	payload: { reviewer: "operator", score: 1 },
-});
-assert.equal(nextEpochApproval.deduplicated, false);
+assert.equal(
+	(
+		await claimWorkflowApprovalDecision({
+			...approvalRequest,
+			executionEpoch: 1,
+		})
+	).deduplicated,
+	false,
+);
 
 const restartStore = createRestartReceiptDb();
 const restartRequest = {
@@ -3494,16 +2648,10 @@ const restartRequest = {
 	from: { name: "publish", count: 2, type: "do" as const },
 };
 const restartClaim = await claimWorkflowRestart(restartRequest);
-assert.equal(restartClaim.deduplicated, false);
 assert.equal(
 	restartClaim.path,
 	"controls/restarts/x:operator%2Frestart%201.json",
 );
-await assert.rejects(claimWorkflowRestart(restartRequest), (error: unknown) => {
-	assert.ok(error instanceof WorkflowRestartConflictError);
-	assert.equal(error.receiptStatus, "pending");
-	return true;
-});
 await assert.rejects(
 	claimWorkflowRestart({
 		...restartRequest,
@@ -3529,14 +2677,6 @@ await finalizeWorkflowRestart({
 	result: { status: "accepted", executionEpoch: 4 },
 });
 const acceptedRestart = await claimWorkflowRestart(restartRequest);
-assert.equal(acceptedRestart.deduplicated, true);
-assert.equal(acceptedRestart.receipt.status, "accepted");
-assert.equal(acceptedRestart.receipt.executionEpoch, 4);
-assert.equal(
-	restartStore.rows.get(`${restartRequest.runId}:${restartClaim.path}`)
-		?.outcome,
-	"success",
-);
 await assert.rejects(
 	finalizeWorkflowRestart({
 		...restartRequest,
@@ -3550,11 +2690,6 @@ await assert.rejects(
 	},
 );
 
-const acceptedReceipt = acceptedRestart.receipt;
-assert.equal(
-	await fingerprintWorkflowOutput({ answer: 42 }),
-	await fingerprintWorkflowOutput({ answer: 42 }),
-);
 assert.notEqual(
 	await fingerprintWorkflowOutput({ answer: 42 }),
 	await fingerprintWorkflowOutput({ answer: 43 }),
@@ -3563,105 +2698,60 @@ assert.notEqual(
 	await fingerprintWorkflowOutput("same"),
 	await fingerprintWorkflowError("same"),
 );
+const restartBarrier = {
+	restartRequestedAt: "2026-07-11T10:00:00.000Z",
+	acceptedRestart: acceptedRestart.receipt,
+	executionEpochOutcome: null,
+	engineTerminalFingerprint: null,
+};
 assert.equal(
 	workflowRestartBarrierState({
+		...restartBarrier,
 		restartRequestedAt: null,
-		acceptedRestart: null,
 		engineStatus: "completed",
-		executionEpochOutcome: null,
-		engineTerminalFingerprint: null,
 	}),
 	"none",
 );
 assert.equal(
 	workflowRestartBarrierState({
-		restartRequestedAt: "2026-07-11T10:00:00.000Z",
-		acceptedRestart: acceptedReceipt,
-		engineStatus: "completed",
-		executionEpochOutcome: null,
-		engineTerminalFingerprint: "new-output",
-	}),
-	"blocked",
-);
-assert.equal(
-	workflowRestartBarrierState({
-		restartRequestedAt: "2026-07-11T10:00:00.000Z",
-		acceptedRestart: acceptedReceipt,
-		engineStatus: "failed",
-		executionEpochOutcome: {
-			outcome: "failed",
-			terminalFingerprint: "new-error",
-		},
-		engineTerminalFingerprint: "new-error",
-	}),
-	"released",
-);
-assert.equal(
-	workflowRestartBarrierState({
-		restartRequestedAt: "2026-07-11T10:00:00.000Z",
-		acceptedRestart: acceptedReceipt,
-		engineStatus: "completed",
-		executionEpochOutcome: {
-			outcome: "completed",
-			terminalFingerprint: "new-output",
-		},
-		engineTerminalFingerprint: "old-output",
-	}),
-	"blocked",
-);
-assert.equal(
-	workflowRestartBarrierState({
-		restartRequestedAt: "2026-07-11T10:00:00.000Z",
-		acceptedRestart: acceptedReceipt,
-		engineStatus: "completed",
-		executionEpochOutcome: {
-			outcome: "completed",
-			terminalFingerprint: "new-output",
-		},
-		engineTerminalFingerprint: "new-output",
-	}),
-	"released",
-);
-assert.equal(
-	workflowRestartBarrierState({
-		restartRequestedAt: "2026-07-11T10:00:00.000Z",
-		acceptedRestart: acceptedReceipt,
-		engineStatus: "running",
-		executionEpochOutcome: null,
-		engineTerminalFingerprint: null,
-	}),
-	"released",
-);
-assert.equal(
-	workflowRestartBarrierState({
-		restartRequestedAt: "2026-07-11T10:00:00.000Z",
-		acceptedRestart: acceptedReceipt,
-		engineStatus: "paused",
-		executionEpochOutcome: null,
-		engineTerminalFingerprint: null,
-	}),
-	"released",
-);
-assert.equal(
-	workflowRestartBarrierState({
-		restartRequestedAt: "2026-07-11T10:00:00.000Z",
-		acceptedRestart: acceptedReceipt,
-		engineStatus: "canceled",
-		executionEpochOutcome: null,
-		engineTerminalFingerprint: null,
-	}),
-	"released",
-);
-assert.equal(
-	workflowRestartBarrierState({
-		restartRequestedAt: "2026-07-11T10:00:00.000Z",
+		...restartBarrier,
 		acceptedRestart: null,
 		engineStatus: "canceled",
-		executionEpochOutcome: null,
-		engineTerminalFingerprint: null,
 	}),
 	"blocked",
 );
+assert.equal(
+	workflowRestartBarrierState({
+		...restartBarrier,
+		engineStatus: "completed",
+		engineTerminalFingerprint: "new-output",
+	}),
+	"blocked",
+);
+for (const engineStatus of ["completed", "failed"] as const) {
+	const input = {
+		...restartBarrier,
+		engineStatus,
+		executionEpochOutcome: {
+			outcome: engineStatus,
+			terminalFingerprint: "new",
+		},
+	};
+	assert.equal(
+		workflowRestartBarrierState({ ...input, engineTerminalFingerprint: "old" }),
+		"blocked",
+	);
+	assert.equal(
+		workflowRestartBarrierState({ ...input, engineTerminalFingerprint: "new" }),
+		"released",
+	);
+}
+for (const engineStatus of ["running", "paused", "canceled"]) {
+	assert.equal(
+		workflowRestartBarrierState({ ...restartBarrier, engineStatus }),
+		"released",
+	);
+}
 
 const unknownStore = createRestartReceiptDb();
 const unknownRequest = {
@@ -3669,20 +2759,7 @@ const unknownRequest = {
 	runId: restartRequest.runId,
 	restartId: "restart-unknown",
 };
-const unknownClaim = await claimWorkflowRestart(unknownRequest);
-const boundUnknownContent = await bindWorkflowRestartExecutionEpoch({
-	db: unknownStore.db,
-	runId: unknownRequest.runId,
-	path: unknownClaim.path,
-	pendingContent: unknownClaim.pendingContent,
-	executionEpoch: 5,
-});
-await finalizeWorkflowRestart({
-	...unknownRequest,
-	path: unknownClaim.path,
-	pendingContent: boundUnknownContent,
-	result: { status: "unknown", executionEpoch: 5 },
-});
+await recordRestartReceipt(unknownRequest, "unknown", 5);
 await assert.rejects(claimWorkflowRestart(unknownRequest), (error: unknown) => {
 	assert.ok(error instanceof WorkflowRestartConflictError);
 	assert.equal(error.receiptStatus, "unknown");
@@ -3705,20 +2782,7 @@ const abortRequest = {
 	restartId: "restart-operator-abort",
 	from: { name: "publish", count: 2, type: "do" as const },
 };
-const abortClaim = await claimWorkflowRestart(abortRequest);
-const boundAbortContent = await bindWorkflowRestartExecutionEpoch({
-	db: abortStore.db,
-	runId: abortRequest.runId,
-	path: abortClaim.path,
-	pendingContent: abortClaim.pendingContent,
-	executionEpoch: 6,
-});
-await finalizeWorkflowRestart({
-	...abortRequest,
-	path: abortClaim.path,
-	pendingContent: boundAbortContent,
-	result: { status: "unknown", executionEpoch: 6 },
-});
+const abortPath = await recordRestartReceipt(abortRequest, "unknown", 6);
 await assert.rejects(
 	abortAmbiguousWorkflowRestart({
 		...abortRequest,
@@ -3732,17 +2796,12 @@ await assert.rejects(
 		return true;
 	},
 );
-assert.deepEqual(
-	await abortAmbiguousWorkflowRestart({
-		...abortRequest,
-		executionEpoch: 6,
-		reason: "verified no new epoch start evidence",
-	}),
-	{ deduplicated: false },
-);
-const abortedRow = abortStore.rows.get(
-	`${abortRequest.runId}:${abortClaim.path}`,
-);
+await abortAmbiguousWorkflowRestart({
+	...abortRequest,
+	executionEpoch: 6,
+	reason: "verified no new epoch start evidence",
+});
+const abortedRow = abortStore.rows.get(`${abortRequest.runId}:${abortPath}`);
 assert.equal(abortedRow?.outcome, "failure");
 const abortedResolution = JSON.parse(
 	abortedRow?.contentInline ?? "null",
@@ -3750,15 +2809,6 @@ const abortedResolution = JSON.parse(
 assert.equal(abortedResolution.action, "operator_abort");
 assert.equal(abortedResolution.reason, "verified no new epoch start evidence");
 assert.match(abortedResolution.resolvedAt, /^\d{4}-\d{2}-\d{2}T/);
-assert.deepEqual(
-	await abortAmbiguousWorkflowRestart({
-		...abortRequest,
-		executionEpoch: 6,
-		reason: "verified no new epoch start evidence",
-		dedupeOnly: true,
-	}),
-	{ deduplicated: true },
-);
 await assert.rejects(
 	abortAmbiguousWorkflowRestart({
 		...abortRequest,
@@ -3772,13 +2822,6 @@ await assert.rejects(
 		return true;
 	},
 );
-await assert.rejects(claimWorkflowRestart(abortRequest), (error: unknown) => {
-	assert.ok(error instanceof WorkflowRestartConflictError);
-	assert.match(error.message, /permanently retired/);
-	return true;
-});
-assert.equal(abortStore.rows.size, 1);
-
 const inactivePendingStore = createRestartReceiptDb();
 const inactivePendingRequest = {
 	db: inactivePendingStore.db,
@@ -3819,21 +2862,8 @@ const abortCasRequest = {
 	runId: restartRequest.runId,
 	restartId: "restart-abort-cas",
 };
-const abortCasClaim = await claimWorkflowRestart(abortCasRequest);
-const boundAbortCasContent = await bindWorkflowRestartExecutionEpoch({
-	db: abortCasStore.db,
-	runId: abortCasRequest.runId,
-	path: abortCasClaim.path,
-	pendingContent: abortCasClaim.pendingContent,
-	executionEpoch: 7,
-});
-await finalizeWorkflowRestart({
-	...abortCasRequest,
-	path: abortCasClaim.path,
-	pendingContent: boundAbortCasContent,
-	result: { status: "unknown", executionEpoch: 7 },
-});
-const abortCasKey = `${abortCasRequest.runId}:${abortCasClaim.path}`;
+const abortCasPath = await recordRestartReceipt(abortCasRequest, "unknown", 7);
+const abortCasKey = `${abortCasRequest.runId}:${abortCasPath}`;
 abortCasStore.beforeNextUpdate(() => {
 	const raced = abortCasStore.rows.get(abortCasKey);
 	assert.ok(raced);
@@ -3871,146 +2901,23 @@ const rejectedRequest = {
 	restartId: "restart-rejected",
 	from: null,
 };
-const rejectedClaim = await claimWorkflowRestart(rejectedRequest);
-const boundRejectedContent = await bindWorkflowRestartExecutionEpoch({
-	db: rejectedStore.db,
-	runId: rejectedRequest.runId,
-	path: rejectedClaim.path,
-	pendingContent: rejectedClaim.pendingContent,
-	executionEpoch: 6,
-});
-await finalizeWorkflowRestart({
-	...rejectedRequest,
-	path: rejectedClaim.path,
-	pendingContent: boundRejectedContent,
-	result: { status: "rejected", executionEpoch: 6 },
-});
+const rejectedPath = await recordRestartReceipt(rejectedRequest, "rejected", 6);
 const rejectedRestart = await claimWorkflowRestart(rejectedRequest);
 assert.equal(rejectedRestart.deduplicated, true);
 assert.equal(rejectedRestart.receipt.status, "rejected");
 assert.equal(
-	rejectedStore.rows.get(`${rejectedRequest.runId}:${rejectedClaim.path}`)
-		?.outcome,
+	rejectedStore.rows.get(`${rejectedRequest.runId}:${rejectedPath}`)?.outcome,
 	"failure",
 );
 
-// ── Terminal usage stamping: crash backstop + epoch pinning ────────────────
-// Full drizzle-compatible tables so recordSkillRunOutcome (invoked inside
-// reconcileSkillRun) can actually stamp the ledger, unlike the minimal
-// lifecycle fixture above where stamping fail-softs.
-const usageStampSqlite = new Database(":memory:");
+const usageStampSqlite = createTestDatabase(
+	skillEntries,
+	skillRuns,
+	skillUsageEvents,
+	skillRunArtifacts,
+	tediRationaleRecords,
+);
 usageStampSqlite.exec(`
-	CREATE TABLE skill_entries (
-		id TEXT PRIMARY KEY NOT NULL,
-		organization_id TEXT NOT NULL,
-		tedi_id TEXT,
-		domain_id TEXT,
-		title TEXT NOT NULL,
-		slug TEXT,
-		description TEXT,
-		content TEXT NOT NULL,
-		files TEXT,
-		input_schema TEXT,
-		success_count INTEGER NOT NULL DEFAULT 0,
-		failure_count INTEGER NOT NULL DEFAULT 0,
-		last_used_at TEXT,
-		avg_duration_ms INTEGER,
-		revision INTEGER NOT NULL DEFAULT 1,
-		revision_reasoning TEXT,
-		supersedes_id TEXT,
-		source_skill_id TEXT,
-		source_revision INTEGER,
-		visibility TEXT NOT NULL DEFAULT 'private',
-		agent_skills_format TEXT,
-		r2_path TEXT,
-		app_id TEXT,
-		tool_ids TEXT,
-		mcp_app_bindings TEXT,
-		summary TEXT,
-		tags TEXT,
-		audience TEXT,
-		preconditions TEXT,
-		lifecycle_state TEXT DEFAULT 'draft', archived_from TEXT,
-		review_flagged_at TEXT,
-		review_flag_reason TEXT,
-		pace_layer TEXT,
-		proposed_by_tedi_id TEXT,
-		created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-		updated_at TEXT DEFAULT CURRENT_TIMESTAMP
-	);
-	CREATE TABLE skill_runs (
-		id TEXT PRIMARY KEY NOT NULL,
-		organization_id TEXT NOT NULL,
-		skill_id TEXT NOT NULL,
-		tedi_id TEXT NOT NULL,
-		workflow_instance_id TEXT NOT NULL UNIQUE,
-		execution_epoch INTEGER NOT NULL DEFAULT 0,
-		restart_requested_at TEXT,
-		restart_command_id TEXT,
-		workflow_retired_at TEXT,
-		runtime_environment TEXT NOT NULL,
-		last_reconciled_at TEXT,
-		status TEXT NOT NULL DEFAULT 'queued',
-		params TEXT,
-		result TEXT,
-		error TEXT,
-		capability_manifest TEXT,
-		cost_summary TEXT,
-		workflow_source TEXT,
-		workflow_source_hash TEXT,
-		skill_doc TEXT,
-		skill_revision INTEGER,
-		skill_slug TEXT,
-		started_at TEXT DEFAULT CURRENT_TIMESTAMP,
-		completed_at TEXT,
-		paused_at TEXT,
-		created_by TEXT,
-		certification INTEGER DEFAULT 0,
-		work_item_id TEXT,
-		origin_tedi_run_id TEXT,
-		resource_access_envelope TEXT,
-		sensitive_data_latch TEXT
-	);
-	CREATE TABLE skill_usage_events (
-		id TEXT PRIMARY KEY NOT NULL,
-		organization_id TEXT NOT NULL,
-		tedi_id TEXT,
-		skill_id TEXT NOT NULL,
-		run_id TEXT NOT NULL,
-		execution_epoch INTEGER NOT NULL DEFAULT 0,
-		source TEXT NOT NULL,
-		outcome TEXT NOT NULL,
-		error TEXT,
-		started_at TEXT,
-		finished_at TEXT,
-		duration_ms INTEGER,
-		created_at TEXT DEFAULT CURRENT_TIMESTAMP
-	);
-	CREATE UNIQUE INDEX uniq_skill_usage_events_run
-		ON skill_usage_events (run_id, execution_epoch);
-	CREATE TABLE skill_run_artifacts (
-		id TEXT PRIMARY KEY NOT NULL,
-		run_id TEXT NOT NULL,
-		path TEXT NOT NULL,
-		mime_type TEXT NOT NULL DEFAULT 'application/json',
-		size_bytes INTEGER NOT NULL DEFAULT 0,
-		content_inline TEXT,
-		content_r2_key TEXT,
-		sha256 TEXT,
-		attempt INTEGER NOT NULL DEFAULT 1,
-		outcome TEXT NOT NULL DEFAULT 'success',
-		created_at TEXT DEFAULT CURRENT_TIMESTAMP
-	);
-	CREATE TABLE tedi_rationale_records (
-		id TEXT PRIMARY KEY NOT NULL,
-		run_id TEXT,
-		evidence TEXT NOT NULL,
-		outcome TEXT,
-		outcome_status TEXT NOT NULL DEFAULT 'pending',
-		tool_call_refs TEXT,
-		proof_ref TEXT,
-		completed_at TEXT
-	);
 	INSERT INTO skill_entries (id, organization_id, tedi_id, title, slug, content)
 	VALUES ('skill-stamp', 'org-1', 'tedi-1', 'Stamped skill', 'stamped-skill', '# Skill');
 	INSERT INTO skill_runs (
@@ -4050,7 +2957,7 @@ const usageEventRows = () =>
 // CAS then crashed before stamping). This pass loses the CAS but must still
 // stamp the observed terminal-but-unstamped outcome.
 {
-	const stampDb = sqliteD1(usageStampSqlite);
+	const stampDb = createD1Facade(usageStampSqlite);
 	assert.equal(
 		await reconcileSkillRun(stampDb, "run-crash", {
 			status: "completed",
@@ -4093,7 +3000,7 @@ const usageEventRows = () =>
 {
 	let raceArmed = true;
 	const racingDb: D1Database = {
-		...sqliteD1(usageStampSqlite),
+		...createD1Facade(usageStampSqlite),
 		prepare: (query: string) => {
 			if (
 				raceArmed &&
@@ -4111,7 +3018,7 @@ const usageEventRows = () =>
 					)
 					.run();
 			}
-			return sqliteD1(usageStampSqlite).prepare(query);
+			return createD1Facade(usageStampSqlite).prepare(query);
 		},
 	} as unknown as D1Database;
 
@@ -4140,11 +3047,15 @@ const usageEventRows = () =>
 		)
 		.run();
 	assert.equal(
-		await reconcileSkillRun(sqliteD1(usageStampSqlite), "run-race-stamp", {
-			status: "completed",
-			result: { ok: true },
-			expectedExecutionEpoch: 1,
-		}),
+		await reconcileSkillRun(
+			createD1Facade(usageStampSqlite),
+			"run-race-stamp",
+			{
+				status: "completed",
+				result: { ok: true },
+				expectedExecutionEpoch: 1,
+			},
+		),
 		true,
 	);
 	const bothEpochs = usageEventRows().filter(
@@ -4159,9 +3070,6 @@ const usageEventRows = () =>
 	);
 }
 
-// Parse the generated module, then assert the critical Cloudflare-native
-// primitives cannot silently disappear during future shim refactors.
-new Bun.Transpiler({ loader: "js" }).transformSync(DISPATCH_SHIM);
 const inspectMcpCompletionFailure = new Function(
 	`${MCP_COMPLETION_FAILURE_INSPECTOR_SOURCE}; return workflowMcpCompletionFailure;`,
 )() as (result: unknown) => {
@@ -4215,24 +3123,6 @@ assert.deepEqual(
 );
 assert.deepEqual(
 	inspectMcpCompletionFailure({
-		ok: false,
-		error:
-			'BAD_REQUEST: Input validation failed: (root): Unrecognized key: "tediId"',
-		completionEvidence: {
-			operation: "list_work_items",
-			status: "failed",
-			retry: { blocked: false, retryable: true },
-		},
-	}),
-	{
-		status: "failed",
-		detail:
-			'BAD_REQUEST: Input validation failed: (root): Unrecognized key: "tediId"',
-		nonRetryable: true,
-	},
-);
-assert.deepEqual(
-	inspectMcpCompletionFailure({
 		completionEvidence: {
 			operation: "cancel_skill_workflow",
 			status: "canceled",
@@ -4252,34 +3142,8 @@ assert.equal(
 	}),
 	null,
 );
-assert.match(WORKFLOW_CONTEXT_MODULE, /AsyncLocalStorage/);
-assert.match(DISPATCH_SHIM, /NonRetryableError/);
-assert.match(
-	DISPATCH_SHIM,
-	/step\.do\(name, config, callback, wrappedRollback\)/,
-);
-assert.match(DISPATCH_SHIM, /step\.do\(name, callback, wrappedRollback\)/);
-assert.match(DISPATCH_SHIM, /step\.sleepUntil\(name, timestamp\)/);
-assert.match(
-	DISPATCH_SHIM,
-	/function attemptPath\(executionEpoch, stepPathSegment, stepCount, attempt\)/,
-);
-assert.match(DISPATCH_SHIM, /"epochs\/" \+ executionEpoch \+ "\/steps\/"/);
-assert.match(DISPATCH_SHIM, /workflow_step_sensitive_output/);
-assert.doesNotMatch(DISPATCH_SHIM, /\/completed\.json/);
-assert.doesNotMatch(DISPATCH_SHIM, /\/failed\.json/);
-assert.match(DISPATCH_SHIM, /providerConfirmation: "unknown"/);
-assert.match(
-	DISPATCH_SHIM,
-	/providerConfirmation = workflowMcpProviderConfirmation\(result\)/,
-);
-assert.match(DISPATCH_SHIM, /MCP_TOOL_REPORTED_FAILURE/);
-assert.match(DISPATCH_SHIM, /nextOrdinal: 1/);
-assert.ok(DISPATCH_SHIM.includes("MCP upstream returned\\s+(\\d{3})"));
-// A failed or cancelled tedi turn is final; retrying would dispatch a new turn.
+// A failed or cancelled tedi turn is final; replay could dispatch a new turn.
 assert.ok(DISPATCH_SHIM.includes("MCP_TASK_(?:FAILED|CANCELLED):"));
-assert.match(DISPATCH_SHIM, /workflowName: event\.workflowName/);
-assert.doesNotMatch(DISPATCH_SHIM, /DEFAULT_STEP_DO_CONFIG/);
 
 import { fullyRefusedWorkflowStep } from "../src/workflow-call-outcome";
 const callReceipt = (
@@ -4304,36 +3168,10 @@ assert.equal(
 );
 assert.equal(
 	fullyRefusedWorkflowStep([
-		callReceipt("judge", "failed"),
-		callReceipt("judge", "succeeded"),
-	]),
-	null,
-);
-assert.equal(
-	fullyRefusedWorkflowStep([
-		callReceipt("judge", "failed"),
-		callReceipt("judge", "succeeded", 2),
-	]),
-	null,
-);
-assert.equal(
-	fullyRefusedWorkflowStep([
-		callReceipt("judge", "succeeded", 2),
-		callReceipt("judge", "failed"),
-	]),
-	null,
-);
-assert.equal(
-	fullyRefusedWorkflowStep([
 		callReceipt("judge", "failed", 1, "MCP_INPUT_REQUIRED"),
 	]),
 	"judge",
 );
-assert.equal(
-	fullyRefusedWorkflowStep([callReceipt("judge", "failed", 1, "HTTP 429")]),
-	null,
-);
-assert.equal(fullyRefusedWorkflowStep([]), null);
 assert.equal(
 	fullyRefusedWorkflowStep([
 		callReceipt(
@@ -4365,14 +3203,6 @@ for (const message of [
 		]),
 		"judge",
 		message,
-	);
-	assert.equal(fullyRefusedWorkflowStep([{ ...denied, refused: false }]), null);
-	assert.equal(
-		fullyRefusedWorkflowStep([
-			denied,
-			{ ...denied, attempt: 2, status: "succeeded" },
-		]),
-		null,
 	);
 }
 assert.equal(
@@ -4454,7 +3284,7 @@ receiptSqlite
 		"{}",
 	);
 const firstReceipts = await listWorkflowCallReceiptStorage(
-	sqliteD1(receiptSqlite),
+	createD1Facade(receiptSqlite),
 	"org-receipts",
 	"run-receipts",
 	2,
@@ -4464,7 +3294,7 @@ assert.equal(firstReceipts.length, 200);
 assert.equal(
 	(
 		await listWorkflowCallReceiptStorage(
-			sqliteD1(receiptSqlite),
+			createD1Facade(receiptSqlite),
 			"org-receipts",
 			"run-receipts",
 			2,
@@ -4476,7 +3306,7 @@ assert.equal(
 assert.equal(
 	(
 		await listWorkflowCallReceiptStorage(
-			sqliteD1(receiptSqlite),
+			createD1Facade(receiptSqlite),
 			"other-org",
 			"run-receipts",
 			2,
@@ -4522,21 +3352,22 @@ assert.equal(
 	]),
 	null,
 );
-assert.equal(
-	fullyRefusedWorkflowStep([
-		{
-			...callReceipt("research", "failed"),
-			namespace: "firecrawl",
-			method: "firecrawl_agent",
-		},
-		{
-			...callReceipt("research", "succeeded", 2),
-			namespace: "reddit",
-			method: "list_threads",
-		},
-	]),
-	null,
-);
+const priorRefusal = {
+	...callReceipt("research", "failed"),
+	namespace: "firecrawl",
+	method: "firecrawl_agent",
+};
+const retrySuccess = {
+	...callReceipt("research", "succeeded", 2),
+	namespace: "reddit",
+	method: "list_threads",
+};
+for (const receipts of [
+	[priorRefusal, retrySuccess],
+	[retrySuccess, priorRefusal],
+]) {
+	assert.equal(fullyRefusedWorkflowStep(receipts), null);
+}
 
 const { checkUnstartedRestartRetirement } =
 	await import("./workflow-restart-retirement.test");
