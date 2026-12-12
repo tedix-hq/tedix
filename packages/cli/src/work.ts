@@ -288,6 +288,14 @@ export function workUsage(): string {
 
 Usage: tedix work <verb> [args] [options]
 
+Find and inspect Work Items:
+  list                  Browse Work Items
+  find <query>          Search by title, description or ID prefix
+  show <id>             Read the brief, latest Attempt and readiness (also: context <id>)
+  readiness <id>        See what is blocking a start
+  get <id>              Read the underlying record
+  Add --json for machine-readable output.
+
 Lifecycle:
   create "<title>" --kind <kind> (--parent <id> | --project <id> | --epic <id> | --objective <id> | --class <class> --expires <duration>)
               [--project <id>] [--desc|--description <text>] [--owner tedi:<id>] [--executor <exec|local:tedi>] [--model <provider/model>]
@@ -296,7 +304,6 @@ Lifecycle:
   accept <id> --done-when "<what done looks like>" [--executor <exec>] [--owner <type>:<id>] [--priority low|normal|high|urgent]
               [--review-policy none|check|review|approval] [--approval-reviewer <user-id>]
   priority <id> <low|normal|high|urgent>
-  readiness <id>
   start <id> [--lane] [--worktree [--worktree-root <path>]]
   handoff <id> --host codex|claude [--to codex:<chat-id>] [--launch]
           (policy-checked bounded context; the receiving host must verify its own
@@ -336,7 +343,6 @@ Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
                 [--changed-since <iso>] [--changed-until <iso>] [--readiness ready|not-ready]
            · find <query> [--project <id>] [--disposition <value>] [--kind <kind>] [--limit <n>]
            · portfolio [--json] (health and open and ready Work counts by area)
-           · get <id> · context <id>
            · health [--project <id>] [--json] (show Work graph findings)
            · scorecard [--json] (tedi and runner activity over the last 24 hours)
            In a terminal, list and find shorten titles to fit the width; piped output keeps
@@ -522,7 +528,8 @@ const VERBS: Record<string, VerbHandler> = {
 	"not-before": (ctx, id, text) => workNotBefore(ctx, id, text),
 	priority: (ctx, id, text) => workPriority(ctx, id, text),
 	delegate: (ctx, id, text) => workDelegate(ctx, text ? `${id} ${text}` : id),
-	context: (ctx, id) => workContext(ctx, id),
+	context: workContext,
+	show: workContext,
 	evidence: (ctx, id) => workEvidence(ctx, id),
 	attempts: (ctx, id) => workAttempts(ctx, id),
 	events: (ctx, id) => workEvents(ctx, id),
@@ -603,21 +610,11 @@ export async function runWork(args: string, ctx: WorkContext): Promise<number> {
 	}
 	const [id, text] = firstToken(rest);
 	ctx.errorWorkItemId = /^[0-9a-f-]{36}$/i.test(id) ? id : undefined;
-	const handler = VERBS[verb];
+	const handler = Object.hasOwn(VERBS, verb) ? VERBS[verb] : undefined;
 	if (!handler) {
-		// Nearest-verb guidance instead of the full verb dump: an agent that
-		// typed `hearbeat` needs "did you mean heartbeat", not another --help
-		// page in its context window.
 		const nearest = nearestWorkVerbs(verb);
-		const hint =
-			verb === "show"
-				? `Use: tedix work context ${rest || "<id>"} or tedix work readiness ${rest || "<id>"}.`
-				: nearest.length > 0
-					? `Did you mean: ${nearest.join(", ")}?`
-					: `Verbs: ${workVerbNames().join(", ")}`;
-		throw new Error(
-			`Unknown work verb "${verb}". ${hint} (\`tedix work --help\` for details)`,
-		);
+		const hint = nearest.length ? ` Did you mean ${nearest.join(", ")}?` : "";
+		throw new Error(`Unknown work verb "${verb}".${hint}`);
 	}
 	if (ctx.work.repoKey !== undefined && verb !== "claim-files")
 		throw new Error("--repo-key is only valid with work claim-files");

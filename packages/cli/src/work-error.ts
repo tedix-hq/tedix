@@ -21,12 +21,7 @@ export function workErrorDetails(error: BoardError, id?: string) {
 		nextCommands = ["tedix agent status --json", "tedix agent start --help"];
 	} else if (error.message.includes("Epics are listed with:")) {
 		nextCommands = ["tedix work epics"];
-	} else if (/Unknown work verb "show"/.test(error.message)) {
-		nextCommands = [
-			`tedix work context ${id ?? "<id>"}`,
-			`tedix work readiness ${id ?? "<id>"}`,
-		];
-	} else if (!id) {
+	} else if (!id || error.message.startsWith("Unknown work verb")) {
 		nextCommands = ["tedix work --help"];
 	} else if (
 		/stale_attempt|invalid_lease|attempt_expired|attempt_not_cached/i.test(

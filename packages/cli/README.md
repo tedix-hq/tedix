@@ -594,6 +594,10 @@ Add `--json` to any of these commands to print the structured report.
 
 ## Native Work commands
 
+Use `tedix work find <query>` to find a task. Run `tedix work show <id>`
+to read its brief, latest Attempt and readiness. `tedix work context <id>`
+shows the same information. Add `--json` to either command for scripts.
+
 `tedix work` resolves typed operations through the authenticated gateway's native
 bootstrap and the built-in native catalog every Code Mode organization gateway
 offers. Missing, denied, stale, ambiguous, or non-native catalog entries refuse

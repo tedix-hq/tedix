@@ -1136,7 +1136,10 @@ export async function workContext(
 	ctx: WorkContext,
 	id: string,
 ): Promise<number> {
-	if (!id) throw new Error("work context requires a work item id");
+	if (!id)
+		throw new Error(
+			"Provide a Work Item ID. Use `tedix work find <query>` to find one.",
+		);
 	id = await resolveWorkItemId(ctx, id);
 	const call = await getWorkItem(ctx, id);
 	if (call.error) {
