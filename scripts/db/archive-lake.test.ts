@@ -22,7 +22,7 @@ test("archive lake reconciles UTC partitions and publishes receipts only after v
 			__rowid: 42,
 			organization_id: "org-a",
 			action: "read",
-			timestamp: 1767311999,
+			timestamp: 1767311999.856,
 		},
 		{
 			id: "iso",

@@ -120,12 +120,15 @@ function historyTable(name: string): HistoryTable {
 	return table;
 }
 
-/** Convert D1 epoch seconds and legacy epoch milliseconds or ISO datetimes. */
+/** Convert epoch seconds (including Postgres fractions), integer milliseconds, or ISO datetimes. */
 export function auditTimestampSeconds(value: unknown): number | null {
 	let ms: number;
-	if (typeof value === "number" && Number.isSafeInteger(value)) {
+	if (typeof value === "number") {
 		// Current-era epoch seconds have 10 digits and milliseconds have 13.
-		ms = Math.abs(value) >= 100_000_000_000 ? value : value * 1000;
+		const milliseconds = Math.abs(value) >= 100_000_000_000;
+		const integral = milliseconds ? value : Math.floor(value);
+		if (!Number.isSafeInteger(integral)) return null;
+		ms = milliseconds ? integral : integral * 1000;
 	} else if (typeof value === "string") {
 		const match =
 			/^(\d{4}-\d{2}-\d{2})[T ](?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(Z|[+-]\d{2}:\d{2})?$/.exec(

@@ -364,8 +364,22 @@ export async function archiveChunk(
 	correlationId?: string,
 ) {
 	bucket = fencedOrganizationBucket(bucket, organizationId);
-	// Strip the internal cursor and delete guard from the stored row.
-	const ndjson = `${rows.map(({ __fingerprint: _, __timestamp: _timestamp, ...row }) => JSON.stringify(row)).join("\n")}\n`;
+	const lines = rows.map(({ __fingerprint: _, __timestamp, ...row }) => {
+		// Keep Postgres subsecond precision in the archive's ISO representation.
+		// The LOGS_DB copy still uses numeric seconds for its timestamp column.
+		if (
+			tableSpec.tableName === "audit_events" &&
+			typeof row.timestamp === "number" &&
+			!Number.isInteger(row.timestamp) &&
+			typeof __timestamp === "string"
+		) {
+			row.timestamp = __timestamp
+				.replace(" ", "T")
+				.replace(/([+-]\d{2})$/, "$1:00");
+		}
+		return JSON.stringify(row);
+	});
+	const ndjson = `${lines.join("\n")}\n`;
 	const body = await gzipNdjson(ndjson);
 	const digest = await sha256Hex(body);
 	const key = d1ArchiveObjectKey(tableSpec, organizationId, rows, digest);

@@ -56,6 +56,7 @@ import {
 	settleUnbilledGatewayCosts,
 } from "../jobs/billing-metering";
 import {
+	archiveChunk,
 	archiveSettledOrgCallCosts,
 	runD1Retention,
 } from "./d1-retention-archive";
@@ -249,6 +250,31 @@ async function gunzipLines(bytes: Uint8Array): Promise<string[]> {
 	).text();
 	return text.trim().split("\n");
 }
+
+it("archives PostgreSQL audit timestamps without losing fractional seconds", async () => {
+	const bucket = new MemoryBucket();
+	const row = {
+		id: "audit-fractional",
+		organization_id: "fictional-lighthouse",
+		timestamp: 1780272000.123456,
+	};
+	const receipt = await archiveChunk(
+		bucket as unknown as R2Bucket,
+		row.organization_id,
+		D1_RETENTION_TABLES.audit_events!,
+		[
+			{
+				...row,
+				__timestamp: "2026-06-01 00:00:00.123456+00",
+				__fingerprint: "[]",
+			},
+		],
+	);
+	const lines = await gunzipLines(bucket.objects.get(receipt.objectKey)!);
+	expect(lines.map((line) => JSON.parse(line))).toEqual([
+		{ ...row, timestamp: "2026-06-01T00:00:00.123456+00:00" },
+	]);
+});
 
 it.each(["d1", "postgres"])(
 	"replays an interrupted settled-call archive on %s without changing the ledger or invoice meter",
