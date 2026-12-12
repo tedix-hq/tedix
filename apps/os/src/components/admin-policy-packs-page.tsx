@@ -12,22 +12,28 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PolicyPack } from "@tedix/api-contract/schemas/control-plane";
 import { useState } from "react";
-import { ArchiveDefinitionButton } from "@/components/archive-definition-button";
+import { ArchiveDefinitionDialog } from "@/components/archive-definition-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DefinitionRevisionDialog } from "@/components/definition-revision-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
-	Page,
-	PageActions,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageSection,
-	PageTitle,
-} from "@/components/kumo/page";
+	DataTable,
+	RowActionsMenu,
+	type TableColumn,
+} from "@/components/kumo/data-table";
+import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import { Radio } from "@/components/kumo/radio";
+import { SearchInput } from "@/components/kumo/search-input";
+import {
+	Sheet,
+	SheetContent,
+	SheetDescription,
+	SheetHeader,
+	SheetTitle,
+} from "@/components/kumo/sheet";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
@@ -39,7 +45,7 @@ import {
 	policyPacksQueryOptions,
 	tediRosterQueryOptions,
 } from "@/lib/os-query-options";
-import { absoluteTime, relativeTime } from "@/lib/time";
+import { absoluteTime, normalizeD1Timestamp, relativeTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 /** What a finished activation tells the admin; it can apply yet not verify. */
@@ -254,29 +260,125 @@ export function PolicyPackRevisions({ pack }: { pack: PolicyPack }) {
 	);
 }
 
+function PolicyPackIdentity({ pack }: { pack: PolicyPack }) {
+	return (
+		<span className="grid min-w-0 gap-0.5">
+			<Text as="strong" role="body" tone="strong" weight="medium">
+				{pack.name}
+			</Text>
+			{pack.description ? (
+				<Text as="span" role="label" tone="secondary">
+					{pack.description}
+				</Text>
+			) : null}
+		</span>
+	);
+}
+
+function PolicyPackStatus({ pack }: { pack: PolicyPack }) {
+	return pack.status === "active" ? (
+		<Badge variant="secondary">Active</Badge>
+	) : (
+		<Badge variant="outline">Archived</Badge>
+	);
+}
+
+function PolicyPackOwner({ pack }: { pack: PolicyPack }) {
+	return pack.scope === "system" ? "Shared by Tedix" : "This organization";
+}
+
+function PolicyPackLastPublished({ pack }: { pack: PolicyPack }) {
+	const published = pack.publishedAt ?? pack.updatedAt;
+	if (!published) return null;
+	const time = normalizeD1Timestamp(published);
+	return (
+		<time dateTime={time} title={absoluteTime(time)}>
+			{relativeTime(time)}
+		</time>
+	);
+}
+
+const policyPackColumns: TableColumn<PolicyPack>[] = [
+	{
+		header: "Policy pack",
+		accessor: (pack) => <PolicyPackIdentity pack={pack} />,
+	},
+	{ header: "Status", accessor: (pack) => <PolicyPackStatus pack={pack} /> },
+	{
+		header: "Owner",
+		cellClassName: "text-kumo-subtle",
+		accessor: (pack) => <PolicyPackOwner pack={pack} />,
+	},
+	{
+		header: "Version",
+		align: "right",
+		accessor: (pack) => formatCount(pack.version),
+	},
+	{
+		header: "Last published",
+		align: "right",
+		cellClassName: "text-kumo-subtle",
+		accessor: (pack) => <PolicyPackLastPublished pack={pack} />,
+	},
+];
+
 export function AdminPolicyPacksPage() {
 	const packs = useQuery(policyPacksQueryOptions());
-	const [openId, setOpenId] = useState<string | null>(null);
 	const [creating, setCreating] = useState(false);
 	const [publishing, setPublishing] = useState<PolicyPack | null>(null);
-	const list = packs.data?.data ?? [];
+	const [versionsPack, setVersionsPack] = useState<PolicyPack | null>(null);
+	const [versionsOpen, setVersionsOpen] = useState(false);
+	const [archivePack, setArchivePack] = useState<PolicyPack | null>(null);
+	const [archiveOpen, setArchiveOpen] = useState(false);
+	const [query, setQuery] = useState("");
+	const all = packs.data?.data ?? [];
+	const needle = query.trim().toLowerCase();
+	const list = all.filter((pack) =>
+		[pack.name, pack.description ?? "", pack.slug].some((value) =>
+			value.toLowerCase().includes(needle),
+		),
+	);
+
+	const rowActions = (pack: PolicyPack) => {
+		const editable = pack.scope !== "system" && pack.status === "active";
+		return (
+			<>
+				<DropdownMenuItem
+					onClick={() => {
+						setVersionsPack(pack);
+						setVersionsOpen(true);
+					}}
+				>
+					View versions
+				</DropdownMenuItem>
+				{editable ? (
+					<DropdownMenuItem onClick={() => setPublishing(pack)}>
+						Publish version
+					</DropdownMenuItem>
+				) : null}
+				{editable ? (
+					<DropdownMenuItem
+						onClick={() => {
+							setArchivePack(pack);
+							setArchiveOpen(true);
+						}}
+					>
+						Archive
+					</DropdownMenuItem>
+				) : null}
+			</>
+		);
+	};
 
 	return (
-		<Page width="md">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>Policy packs</PageTitle>
-					<PageDescription>
-						The saved rules that decide what a tedi may do. Create a pack,
-						publish a new version, and activate a version for a tedi.
-					</PageDescription>
-				</PageHeading>
-				<PageActions>
-					<Button size="sm" onClick={() => setCreating(true)}>
-						New policy pack
-					</Button>
-				</PageActions>
-			</PageHeader>
+		<PageShell
+			width="bleed"
+			title="Policy packs"
+			description="The saved rules that decide what a tedi may do. Create a pack, publish a new version, and activate a version for a tedi."
+			actions={
+				<Button onClick={() => setCreating(true)}>New policy pack</Button>
+			}
+		>
 			<DefinitionRevisionDialog
 				open={creating}
 				noun="policy pack"
@@ -304,113 +406,102 @@ export function AdminPolicyPacksPage() {
 					}}
 					onClose={() => setPublishing(null)}
 					submit={(draft) =>
-						osApi.controlPlane
-							.publishPolicyPackRevision({
-								id: publishing.id,
-								expectedVersion: publishing.version,
-								changeSummary: draft.changeSummary || undefined,
-								name: draft.name,
-								description: draft.description || null,
-								definition: draft.body,
-								status: draft.archive ? "archived" : undefined,
-								acknowledgeDependents: draft.acknowledgeDependents,
-							})
-							.then((revision) => {
-								// The new version has a new id; keep its versions open.
-								if (openId === publishing.id) setOpenId(revision.id);
-								return revision;
-							})
+						osApi.controlPlane.publishPolicyPackRevision({
+							id: publishing.id,
+							expectedVersion: publishing.version,
+							changeSummary: draft.changeSummary || undefined,
+							name: draft.name,
+							description: draft.description || null,
+							definition: draft.body,
+							status: draft.archive ? "archived" : undefined,
+							acknowledgeDependents: draft.acknowledgeDependents,
+						})
 					}
 				/>
 			)}
-			<PageSection>
-				{packs.isPending ? (
-					<div role="status" aria-label="Loading policy packs">
-						<ListSkeleton rows={3} />
+			<ArchiveDefinitionDialog
+				open={archiveOpen}
+				onOpenChange={setArchiveOpen}
+				noun="policy pack"
+				name={archivePack?.name ?? ""}
+				archive={(acknowledgeDependents) =>
+					osApi.controlPlane.deletePolicyPack({
+						id: archivePack?.id ?? "",
+						acknowledgeDependents,
+					})
+				}
+			/>
+			<Sheet open={versionsOpen} onOpenChange={setVersionsOpen}>
+				<SheetContent size="lg">
+					<SheetHeader className="border-b border-kumo-line pe-16 sm:pe-16">
+						<SheetTitle className="wrap-anywhere">
+							{versionsPack?.name}
+						</SheetTitle>
+						<SheetDescription>
+							Saved versions, newest first. Activate one for a tedi.
+						</SheetDescription>
+					</SheetHeader>
+					<div className="grid gap-3 px-4 py-4 sm:px-6 sm:py-5">
+						{versionsPack ? <PolicyPackRevisions pack={versionsPack} /> : null}
 					</div>
-				) : packs.isError ? (
+				</SheetContent>
+			</Sheet>
+			<ListLayout
+				toolbar={
+					<SearchInput
+						aria-label="Search policy packs"
+						placeholder="Search by name"
+						value={query}
+						onChange={(event) => setQuery(event.target.value)}
+						containerClassName="w-full lg:max-w-md"
+					/>
+				}
+			>
+				{packs.isError && !packs.data ? (
 					<LoadError
 						title="The policy packs could not be loaded"
 						error={packs.error}
 						onRetry={() => void packs.refetch()}
 						retrying={packs.isFetching}
 					/>
-				) : list.length === 0 ? (
-					<Text as="span" role="label" tone="secondary">
-						This organization has no policy packs yet.
-					</Text>
 				) : (
-					<ul
-						className="m-0 grid list-none gap-2 p-0"
-						aria-label="Policy packs"
-					>
-						{list.map((pack) => (
-							<Surface
-								key={pack.id}
-								className="grid min-w-0 gap-2 px-3 py-2.5"
-								render={<li />}
-							>
-								<span className="flex min-w-0 items-center gap-2">
-									<span className="grid min-w-0 flex-1 gap-0.5">
-										<span className="flex min-w-0 flex-wrap items-center gap-1.5">
-											<Text
-												as="strong"
-												role="body"
-												tone="strong"
-												weight="medium"
-											>
-												{pack.name}
-											</Text>
-											{pack.scope === "system" && (
-												<Badge variant="outline">Shared by Tedix</Badge>
-											)}
-											{pack.status !== "active" && (
-												<Badge variant="outline">Archived</Badge>
-											)}
+					<DataTable
+						data={list}
+						columns={policyPackColumns}
+						rowKey="id"
+						scrollLabel="Policy packs"
+						isLoading={packs.isPending}
+						emptyTitle={
+							all.length ? "No matching policy packs" : "No policy packs yet"
+						}
+						emptyMessage={
+							all.length
+								? "Try another name."
+								: "Choose New policy pack to create the first one."
+						}
+						rowActions={rowActions}
+						rowActionsLabel={(pack) => `More actions for ${pack.name}`}
+						collectionItem={(pack) => (
+							<li className="flex items-start gap-2 p-3">
+								<div className="grid min-w-0 flex-1 gap-2">
+									<PolicyPackIdentity pack={pack} />
+									<div className="flex flex-wrap items-center gap-2 type-tedix-caption text-kumo-subtle">
+										<PolicyPackStatus pack={pack} />
+										<span>Version {formatCount(pack.version)}</span>
+										<span>
+											<PolicyPackOwner pack={pack} />
 										</span>
-										<Text as="span" role="label" tone="secondary">
-											Version {formatCount(pack.version)}
-											{pack.description ? ` · ${pack.description}` : ""}
-										</Text>
-									</span>
-									<Button
-										size="sm"
-										variant="outline"
-										aria-expanded={openId === pack.id}
-										onClick={() =>
-											setOpenId(openId === pack.id ? null : pack.id)
-										}
-									>
-										{openId === pack.id ? "Hide versions" : "Versions"}
-									</Button>
-									{pack.scope !== "system" && pack.status === "active" && (
-										<Button
-											size="sm"
-											variant="outline"
-											onClick={() => setPublishing(pack)}
-										>
-											Publish version
-										</Button>
-									)}
-									{pack.scope !== "system" && pack.status === "active" && (
-										<ArchiveDefinitionButton
-											noun="policy pack"
-											name={pack.name}
-											archive={(acknowledgeDependents) =>
-												osApi.controlPlane.deletePolicyPack({
-													id: pack.id,
-													acknowledgeDependents,
-												})
-											}
-										/>
-									)}
-								</span>
-								{openId === pack.id && <PolicyPackRevisions pack={pack} />}
-							</Surface>
-						))}
-					</ul>
+										<PolicyPackLastPublished pack={pack} />
+									</div>
+								</div>
+								<RowActionsMenu label={`More actions for ${pack.name}`}>
+									{rowActions(pack)}
+								</RowActionsMenu>
+							</li>
+						)}
+					/>
 				)}
-			</PageSection>
-		</Page>
+			</ListLayout>
+		</PageShell>
 	);
 }
