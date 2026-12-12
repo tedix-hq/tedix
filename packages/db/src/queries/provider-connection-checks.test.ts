@@ -1,4 +1,7 @@
 import { expect, it } from "vite-plus/test";
+import { organizations, organizationSecrets } from "../schema-pg/core";
+import { runnerPolicyRevisions } from "../schema-pg/runner-policy";
+import { pgTableDdl } from "../test/pg-schema-ddl";
 import { createPGliteFacade } from "../test/pglite-facade";
 import {
 	listDueProviderConnectionChecks,
@@ -11,27 +14,31 @@ it("keeps daily results scoped to the enabled provider and current credential", 
 	const first = "2026-12-12T00:33:00.000Z";
 	const next = "2026-12-13T00:33:00.000Z";
 	try {
+		for (const table of [
+			organizations,
+			organizationSecrets,
+			runnerPolicyRevisions,
+		]) {
+			for (const ddl of pgTableDdl(table)) await engine.exec(ddl);
+		}
 		await engine.exec(`
-			CREATE TABLE organizations (id text PRIMARY KEY, metadata jsonb);
-			CREATE TABLE organization_secrets (
-				id text, organization_id text, name text, key_version bigint, updated_at text
-			);
-			CREATE TABLE runner_policy_revisions (
-				organization_id text, revision integer, policy jsonb
-			);
-			INSERT INTO organizations VALUES ('test', '{"otherSetting":true}'), ('neighbor', NULL);
-			INSERT INTO organization_secrets VALUES
-				('s1', 'test', 'OPENAI_KEY', 1, '${first}'),
-				('s2', 'test', 'GATEWAY_KEY', 1, '${first}'),
-				('s3', 'test', 'GATEWAY_TEAM', 1, '${first}');
-			INSERT INTO runner_policy_revisions VALUES
-				('test', 1, '{"providers":{"old":{"enabled":true,"kind":"api_key","apiKey":{"secretRef":"OPENAI_KEY"}}}}'),
+			INSERT INTO organizations (id, name, slug, metadata) VALUES
+				('test', 'Test', 'test', '{"otherSetting":true}'),
+				('neighbor', 'Neighbor', 'neighbor', NULL);
+			INSERT INTO organization_secrets
+				(id, organization_id, name, encrypted_value, created_at, updated_at) VALUES
+				('s1', 'test', 'OPENAI_KEY', 'fixture', '${first}', '${first}'),
+				('s2', 'test', 'GATEWAY_KEY', 'fixture', '${first}', '${first}'),
+				('s3', 'test', 'GATEWAY_TEAM', 'fixture', '${first}', '${first}');
+			INSERT INTO runner_policy_revisions
+				(organization_id, revision, policy, updated_at, updated_by) VALUES
+				('test', 1, '{"providers":{"old":{"enabled":true,"kind":"api_key","apiKey":{"secretRef":"OPENAI_KEY"}}}}', '${first}', 'fixture'),
 				('test', 2, '{"providers":{
 					"key/openai":{"enabled":true,"kind":"api_key","apiKey":{"secretRef":"OPENAI_KEY"}},
 					"gateway/acme":{"enabled":true,"kind":"gateway","gateway":{"keySecretRef":"GATEWAY_KEY","headerSecretRefs":{"x-team":"GATEWAY_TEAM"}}},
 					"gateway/off":{"enabled":false,"kind":"gateway","gateway":{"keySecretRef":"OFF_KEY"}}
-				}}'),
-				('neighbor', 1, '{}');
+				}}', '${first}', 'fixture'),
+				('neighbor', 1, '{}', '${first}', 'fixture');
 		`);
 		const due = await listDueProviderConnectionChecks(db, first, 10);
 		expect(due.map((provider) => provider.providerId)).toEqual([
