@@ -8,10 +8,10 @@ import {
 	type EventCallerCredential,
 } from "./interaction-event-auth";
 import {
-	InteractionEventError,
 	INTERACTION_REPLY_EVENT,
 	interactionReplyEventDefinition,
 } from "./interaction-events";
+import { InteractionEventError } from "./mcp-events-errors";
 
 /**
  * Poll-mode MCP Events (SEP-3415) over the canonical Work and skill-run

@@ -6,7 +6,6 @@ import {
 	unsubscribeEventWebhook,
 } from "./event-webhooks";
 import {
-	InteractionEventError,
 	interactionEventShard,
 	interactionEventTarget,
 	interactionReplyEventDefinition,
@@ -33,6 +32,11 @@ import {
 	validateModernFastPathRequest,
 } from "./json-rpc-envelope";
 
+import {
+	eventErrorPayload,
+	InteractionEventError,
+	webhookEventErrorCode,
+} from "./mcp-events-errors";
 import { getAllowedMcpOrigins, normalizeOrigin } from "./mcp-origin";
 /**
  * MCP event surfaces the Worker answers before building a server: the
@@ -144,8 +148,20 @@ export async function maybeHandleInteractionEvents(
 	resource.pathname = "/mcp";
 	resource.search = "";
 	resource.hash = "";
-	if (envelope.body.method === "events/list") {
-		try {
+	const method = envelope.body.method;
+	const unsubscribing = method === "events/unsubscribe";
+	const webhookMethod = unsubscribing || method === "events/subscribe";
+	const errorResponse = (error: unknown, source?: "subscriptionObject") => {
+		const { code, message, data } = eventErrorPayload(error, source);
+		return jsonRpcEnvelopeErrorResponse(
+			envelope,
+			webhookMethod ? webhookEventErrorCode(request, code) : code,
+			message,
+			data,
+		);
+	};
+	try {
+		if (method === "events/list") {
 			return jsonRpcEnvelopeResponse(envelope, {
 				resultType: "complete",
 				events: [
@@ -170,26 +186,14 @@ export async function maybeHandleInteractionEvents(
 					)),
 				],
 			});
-		} catch (error) {
-			return jsonRpcEnvelopeErrorResponse(
-				envelope,
-				error instanceof InteractionEventError ? error.code : -32603,
-				error instanceof InteractionEventError
-					? error.message
-					: "Event operation unavailable",
-				error instanceof InteractionEventError ? error.data : undefined,
-			);
 		}
-	}
-	if (envelope.body.method === "events/stream") {
-		const binding = (env as McpSubscriptionBindingEnv).MCP_SUBSCRIPTIONS;
-		if (!binding || !resolvedApp)
-			return jsonRpcEnvelopeErrorResponse(
-				envelope,
-				-32601,
-				"Method not found: events/stream is not configured for this MCP Worker",
-			);
-		try {
+		if (method === "events/stream") {
+			const binding = (env as McpSubscriptionBindingEnv).MCP_SUBSCRIPTIONS;
+			if (!binding || !resolvedApp)
+				throw new InteractionEventError(
+					-32601,
+					"Method not found: events/stream is not configured for this MCP Worker",
+				);
 			if (!authorization?.startsWith("Bearer "))
 				throw new InteractionEventError(-32024, "Human OAuth required");
 			const subscriptions = eventStreamSubscriptions(params.subscriptions);
@@ -236,19 +240,8 @@ export async function maybeHandleInteractionEvents(
 					corsOrigin,
 				}),
 			});
-		} catch (error) {
-			return jsonRpcEnvelopeErrorResponse(
-				envelope,
-				error instanceof InteractionEventError ? error.code : -32603,
-				error instanceof InteractionEventError
-					? error.message
-					: "Event operation unavailable",
-				error instanceof InteractionEventError ? error.data : undefined,
-			);
 		}
-	}
-	if (envelope.body.method === "events/poll") {
-		try {
+		if (method === "events/poll") {
 			if (!authorization?.startsWith("Bearer "))
 				throw new InteractionEventError(-32024, "Human OAuth required");
 			return jsonRpcEnvelopeResponse(envelope, {
@@ -259,101 +252,55 @@ export async function maybeHandleInteractionEvents(
 					params,
 				)),
 			});
-		} catch (error) {
-			return jsonRpcEnvelopeErrorResponse(
-				envelope,
-				error instanceof InteractionEventError ? error.code : -32603,
-				error instanceof InteractionEventError
-					? error.message
-					: "Event operation unavailable",
-				error instanceof InteractionEventError ? error.data : undefined,
-			);
 		}
-	}
-	const unsubscribing = envelope.body.method === "events/unsubscribe";
-	if (
-		params.name !== interactionReplyEventDefinition.name &&
-		isPollableEvent(params.name) &&
-		(webhooksEnabled || unsubscribing)
-	) {
-		try {
-			if (!authorization?.startsWith("Bearer "))
-				throw new InteractionEventError(-32024, "Human OAuth required");
-			const caller = { authorization, mcpUrl: resource.toString() };
+		const name = params.name;
+		if (typeof name !== "string" || name.trim().length === 0)
+			throw new InteractionEventError(-32602, "Event name is required");
+		if (!isPollableEvent(name)) throw InteractionEventError.unknownEvent();
+		const interaction = name === interactionReplyEventDefinition.name;
+		// Ledger subscriptions can still be removed after the app disables delivery.
+		if (
+			name === "lane.requested" ||
+			(!interaction && !webhooksEnabled && !unsubscribing)
+		)
+			throw InteractionEventError.webhookUnsupported();
+		if (!authorization?.startsWith("Bearer "))
+			throw new InteractionEventError(-32024, "Human OAuth required");
+		const caller = { authorization, mcpUrl: resource.toString() };
+		if (!interaction)
 			return jsonRpcEnvelopeResponse(envelope, {
 				resultType: "complete",
 				...(unsubscribing
 					? await unsubscribeEventWebhook(env, caller, params)
 					: await subscribeEventWebhook(env, caller, params)),
 			});
-		} catch (error) {
-			return jsonRpcEnvelopeErrorResponse(
-				envelope,
-				error instanceof InteractionEventError ? error.code : -32603,
-				error instanceof InteractionEventError
-					? error.message
-					: "Event operation unavailable",
-				error instanceof InteractionEventError ? error.data : undefined,
-			);
-		}
-	}
-	if (
-		params.name !== interactionReplyEventDefinition.name &&
-		isPollableEvent(params.name)
-	)
-		return jsonRpcEnvelopeErrorResponse(
-			envelope,
-			-32026,
-			"This event is delivered by events/poll only",
-			{ feature: "deliveryMode", value: "webhook" },
-		);
-	try {
-		const unsubscribe = envelope.body.method === "events/unsubscribe";
 		const target = interactionEventTarget(params.arguments);
-		if (!authorization?.startsWith("Bearer "))
-			throw new InteractionEventError(-32003, "Human OAuth required");
-		const credential = {
-			authorization,
-			mcpUrl: resource.toString(),
-			...target,
-		};
 		const binding = (env as McpSubscriptionBindingEnv).MCP_SUBSCRIPTIONS!;
 		const response = await durableObjectStubByName(
 			binding,
 			env,
 			interactionEventShard(target.organizationId, target.requestId),
 		).fetch(
-			`https://mcp-subscriptions.internal/events/${unsubscribe ? "unsubscribe" : "subscribe"}`,
+			"https://mcp-subscriptions.internal/events/" +
+				(unsubscribing ? "unsubscribe" : "subscribe"),
 			{
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(
-					unsubscribe ? { credential, params } : { credential, params },
-				),
+				body: JSON.stringify({ credential: { ...caller, ...target }, params }),
 			},
 		);
-		const result = (await response.json()) as Record<string, unknown>;
-		if (isRecord(result.error))
-			return jsonRpcEnvelopeErrorResponse(
-				envelope,
-				typeof result.error.code === "number" ? result.error.code : -32603,
-				typeof result.error.message === "string"
-					? result.error.message
-					: "Event operation unavailable",
-				isRecord(result.error.data) ? result.error.data : undefined,
-			);
+		if (!response.ok) throw new Error("Subscription object unavailable");
+		const result: unknown = await response.json();
+		if (!isRecord(result))
+			throw new Error("Invalid subscription object response");
+		if ("error" in result)
+			return errorResponse(result.error, "subscriptionObject");
 		return jsonRpcEnvelopeResponse(envelope, {
 			resultType: "complete",
 			...result,
 		});
 	} catch (error) {
-		return jsonRpcEnvelopeErrorResponse(
-			envelope,
-			error instanceof InteractionEventError ? error.code : -32603,
-			error instanceof InteractionEventError
-				? error.message
-				: "Event operation unavailable",
-		);
+		return errorResponse(error);
 	}
 }
 

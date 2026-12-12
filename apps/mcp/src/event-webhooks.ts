@@ -7,11 +7,11 @@ import {
 } from "./interaction-event-auth";
 import {
 	INTERACTION_REPLY_EVENT,
-	InteractionEventError,
 	sendInteractionWebhook,
 	verifyWebhookCallback,
 	webhookDeliveryTarget,
 } from "./interaction-events";
+import { InteractionEventError } from "./mcp-events-errors";
 import {
 	assertEventCursor,
 	eventArguments,
@@ -189,13 +189,18 @@ type LedgerWebhookEventName = Exclude<
 >;
 
 function eventName(params: Record<string, unknown>): LedgerWebhookEventName {
-	if (
-		!isPollableEvent(params.name) ||
-		params.name === INTERACTION_REPLY_EVENT ||
-		params.name === "lane.requested"
-	)
-		throw new InteractionEventError(-32023, "Unknown event", { kind: "event" });
+	if (!isPollableEvent(params.name) || params.name === INTERACTION_REPLY_EVENT)
+		throw InteractionEventError.unknownEvent();
+	if (params.name === "lane.requested")
+		throw InteractionEventError.webhookUnsupported();
 	return params.name;
+}
+
+function isWebhookStorageDenied(error: unknown): boolean {
+	return (
+		isRecord(error) &&
+		(error.code === "FORBIDDEN" || error.code === "UNAUTHORIZED")
+	);
 }
 
 async function authorizeSubscriber(
@@ -277,7 +282,7 @@ export async function subscribeEventWebhook(
 	);
 	if (expiresAt <= now + 1000)
 		throw new InteractionEventError(
-			-32003,
+			-32024,
 			"Credential expires too soon; reconnect",
 		);
 	const id = await subscriptionIdFor(authority.owner, caller, name, args, url);
@@ -305,14 +310,9 @@ export async function subscribeEventWebhook(
 			expiresAt: new Date(expiresAt).toISOString(),
 		});
 	} catch (error) {
-		const code =
-			isRecord(error) && typeof error.code === "string" ? error.code : "";
-		if (code === "TOO_MANY_REQUESTS")
-			throw new InteractionEventError(
-				-32000,
-				"Event subscription limit reached",
-			);
-		if (code === "FORBIDDEN" || code === "UNAUTHORIZED")
+		if (isRecord(error) && error.code === "TOO_MANY_REQUESTS")
+			throw InteractionEventError.subscriptionLimit();
+		if (isWebhookStorageDenied(error))
 			throw new InteractionEventError(-32024, "Forbidden");
 		throw new InteractionEventError(-32603, "Event subscription unavailable");
 	}
@@ -348,7 +348,9 @@ export async function unsubscribeEventWebhook(
 		await (authority.client.mcpEvents as EventsApi).deleteWebhookSubscription({
 			id,
 		});
-	} catch {
+	} catch (error) {
+		if (isWebhookStorageDenied(error))
+			throw new InteractionEventError(-32024, "Forbidden");
 		throw new InteractionEventError(-32603, "Event subscription unavailable");
 	}
 	return {};

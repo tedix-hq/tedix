@@ -2,10 +2,8 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { handleToolCallCounts } from "./tool-call-counts";
 import { BillingWallet } from "./billing-wallet";
 import { contentFreeMcpException, createMcpLogger } from "./log";
-import {
-	InteractionEventSubscriptions,
-	InteractionEventError,
-} from "./interaction-events";
+import { InteractionEventSubscriptions } from "./interaction-events";
+import { eventErrorPayload } from "./mcp-events-errors";
 import { pollEvent } from "./work-events";
 
 const log = createMcpLogger("mcp.subscription.poller");
@@ -419,18 +417,7 @@ export class McpSubscriptionDurableObject {
 					},
 				);
 			} catch (error) {
-				return Response.json({
-					error: {
-						code: error instanceof InteractionEventError ? error.code : -32603,
-						message:
-							error instanceof InteractionEventError
-								? error.message
-								: "Event operation unavailable",
-						...(error instanceof InteractionEventError && error.data
-							? { data: error.data }
-							: {}),
-					},
-				});
+				return Response.json({ error: eventErrorPayload(error) });
 			}
 		}
 		let input: SubscriptionRequest;

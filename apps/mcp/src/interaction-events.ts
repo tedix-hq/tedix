@@ -1,9 +1,10 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { guardedFetch, validateUrl } from "@tedix/ssrf-guard";
+import { guardedFetch, SsrfBlockedError, validateUrl } from "@tedix/ssrf-guard";
 import {
 	authorizeInteractionEvent,
 	type InteractionEventCredential,
 } from "./interaction-event-auth";
+import { InteractionEventError } from "./mcp-events-errors";
 
 export const INTERACTION_REPLY_EVENT = "work.interaction.responded";
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -44,16 +45,6 @@ export const interactionReplyEventDefinition = {
 		additionalProperties: false,
 	},
 };
-
-export class InteractionEventError extends Error {
-	constructor(
-		readonly code: number,
-		message: string,
-		readonly data?: Record<string, unknown>,
-	) {
-		super(message);
-	}
-}
 
 export function interactionEventTarget(value: unknown): {
 	organizationId: string;
@@ -203,8 +194,9 @@ export async function verifyWebhookCallback(
 	previousSecret?: string,
 ): Promise<void> {
 	const challenge = crypto.randomUUID();
+	let response: Response;
 	try {
-		const response = await send(
+		response = await send(
 			url,
 			secret,
 			subscriptionId,
@@ -212,18 +204,45 @@ export async function verifyWebhookCallback(
 			{ type: "verification", challenge },
 			previousSecret,
 		);
-		const reply = response.ok ? await boundedChallengeReply(response) : null;
-		if (
-			!isRecord(reply) ||
-			typeof reply.challenge !== "string" ||
-			!constantTimeEqual(reply.challenge, challenge)
-		)
-			throw new Error("challenge");
-	} catch {
-		throw new InteractionEventError(-32015, "Callback verification failed", {
-			reason: "challenge_failed",
-		});
+	} catch (error) {
+		if (isWebhookTimeout(error))
+			throw InteractionEventError.callbackFailed("timeout");
+		throw InteractionEventError.callbackFailed(
+			error instanceof SsrfBlockedError
+				? "challenge_failed"
+				: "connection_refused",
+		);
 	}
+	if (!response.ok)
+		throw InteractionEventError.callbackFailed(
+			response.status >= 500 && response.status < 600
+				? "http_5xx"
+				: response.status >= 400 && response.status < 500
+					? "http_4xx"
+					: "challenge_failed",
+		);
+	let reply: unknown;
+	try {
+		reply = await boundedChallengeReply(response);
+	} catch (error) {
+		throw InteractionEventError.callbackFailed(
+			isWebhookTimeout(error) ? "timeout" : "challenge_failed",
+		);
+	}
+	if (
+		!isRecord(reply) ||
+		typeof reply.challenge !== "string" ||
+		!constantTimeEqual(reply.challenge, challenge)
+	)
+		throw InteractionEventError.callbackFailed("challenge_failed");
+}
+
+function isWebhookTimeout(error: unknown): boolean {
+	// The verification fetch uses a timeout signal as its only abort source.
+	return (
+		isRecord(error) &&
+		(error.name === "TimeoutError" || error.name === "AbortError")
+	);
 }
 
 type Subscription = InteractionEventCredential & {
@@ -273,10 +292,12 @@ export class InteractionEventSubscriptions {
 		params: Record<string, unknown>;
 	}): Promise<Record<string, unknown>> {
 		const { credential, params } = input;
-		if (params.name !== INTERACTION_REPLY_EVENT || params.cursor != null)
+		if (params.name !== INTERACTION_REPLY_EVENT)
+			throw InteractionEventError.unknownEvent();
+		if (params.cursor != null)
 			throw new InteractionEventError(
 				-32602,
-				"Unknown event or unsupported cursor; this event is non-replayable",
+				"This event does not accept a replay cursor",
 			);
 		const target = interactionEventTarget(params.arguments);
 		if (
@@ -299,7 +320,7 @@ export class InteractionEventSubscriptions {
 			authority = await this.dependencies.authorize(this.env, credential);
 		} catch {
 			throw new InteractionEventError(
-				-32003,
+				-32024,
 				"Current human OAuth access to this Interaction is required",
 			);
 		}
@@ -310,7 +331,7 @@ export class InteractionEventSubscriptions {
 		);
 		if (expiresAt <= Date.now() + 1000)
 			throw new InteractionEventError(
-				-32003,
+				-32024,
 				"Credential expires too soon; reconnect",
 			);
 		const id = await subscriptionId(
@@ -330,10 +351,7 @@ export class InteractionEventSubscriptions {
 			[...subscriptions.values()].filter((s) => s.expiresAt > Date.now())
 				.length >= MAX_SUBSCRIPTIONS
 		)
-			throw new InteractionEventError(
-				-32000,
-				"Interaction subscription limit reached",
-			);
+			throw InteractionEventError.subscriptionLimit();
 		// Idempotent renewal does not produce another callback challenge unless
 		// the callback/secret changed or the previous lease expired.
 		if (
@@ -362,10 +380,7 @@ export class InteractionEventSubscriptions {
 					current.delete(key);
 				}
 			if (!current.has(`sub:${id}`) && current.size >= MAX_SUBSCRIPTIONS)
-				throw new InteractionEventError(
-					-32000,
-					"Interaction subscription limit reached",
-				);
+				throw InteractionEventError.subscriptionLimit();
 			await transaction.put(`sub:${id}`, {
 				...credential,
 				id,
@@ -409,9 +424,10 @@ export class InteractionEventSubscriptions {
 		credential: InteractionEventCredential;
 		params: Record<string, unknown>;
 	}): Promise<Record<string, unknown>> {
+		if (input.params.name !== INTERACTION_REPLY_EVENT)
+			throw InteractionEventError.unknownEvent();
 		const target = interactionEventTarget(input.params.arguments);
 		if (
-			input.params.name !== INTERACTION_REPLY_EVENT ||
 			target.organizationId !== input.credential.organizationId ||
 			target.requestId !== input.credential.requestId
 		)
@@ -424,7 +440,7 @@ export class InteractionEventSubscriptions {
 			authority = await this.dependencies.authorize(this.env, input.credential);
 		} catch {
 			throw new InteractionEventError(
-				-32003,
+				-32024,
 				"Current human OAuth access required",
 			);
 		}
@@ -442,7 +458,7 @@ export class InteractionEventSubscriptions {
 				sub.requestId !== input.credential.requestId)
 		)
 			throw new InteractionEventError(
-				-32003,
+				-32024,
 				"Subscription belongs to another caller or resource",
 			);
 		await this.storage.delete(`sub:${id}`);
@@ -474,7 +490,7 @@ export class InteractionEventSubscriptions {
 					!pending.has(`reply:${sub.id}:${event.responseId}`),
 			);
 			if (pending.size + additions.length > MAX_PENDING)
-				throw new InteractionEventError(-32000, "Delivery capacity reached");
+				throw new Error("Delivery capacity reached");
 			for (const sub of additions)
 				await transaction.put(`reply:${sub.id}:${event.responseId}`, {
 					subscriptionId: sub.id,
@@ -646,7 +662,7 @@ async function boundedChallengeReply(response: Response): Promise<unknown> {
 			chunks.push(chunk.value);
 		}
 	} finally {
-		await reader.cancel();
+		await reader.cancel().catch(() => undefined);
 	}
 	const bytes = new Uint8Array(length);
 	let offset = 0;
