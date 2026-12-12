@@ -9415,7 +9415,10 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					receipt.note = `The final answer has an unreadable TEDIX_LANE_RESULT declaration. ${formatted.slice(0, 400)} Attempt evidence decides settlement. ${receipt.note}`;
 				}
 				if (isCheck)
-					validateCheckResult(declaration, item.metadata?.reviewVersion);
+					declaration = validateCheckResult(
+						declaration,
+						item.metadata?.reviewVersion,
+					);
 				const result =
 					declaration &&
 					reconcileLaneResultFence(declaration, fence, (warning) => {
@@ -10649,7 +10652,10 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				admitted,
 			);
 			if (isCheck)
-				validateCheckResult(declaration, item.metadata?.reviewVersion);
+				declaration = validateCheckResult(
+					declaration,
+					item.metadata?.reviewVersion,
+				);
 		} catch (error) {
 			const formatted = formatLaneResultValidationError(error);
 			receipt.resultFormatError = true;

@@ -165,6 +165,50 @@ describe("structured lane results", () => {
 		}
 	});
 
+	it("uses the runner's delivery version for omitted and equivalent Check versions", () => {
+		const first = "a".repeat(40);
+		const second = "b".repeat(40);
+		const single = `commits ${first}`;
+		const multiple = `commits ${first}, ${second}`;
+		const attempt = "attempt 4f90bb5c-17d1-43c0-802a-089f8a78736c";
+		const { workItemId, workVersion, contractVersion, outcomeText } = wait;
+		const result = {
+			workItemId,
+			workVersion,
+			contractVersion,
+			outcomeText,
+			outcome: "review_verdict",
+			verdict: "pass",
+		} as const;
+		for (const [coversVersion, reviewVersion] of [
+			[undefined, single],
+			[null, attempt],
+			[first, single],
+			[`COMMITS ${second.toUpperCase()},${first}`, multiple],
+		] as const) {
+			const parsed = parseCodexLaneResult(
+				JSON.stringify({ ...result, coversVersion }),
+			);
+			expect(validateCheckResult(parsed, reviewVersion)).toEqual({
+				...result,
+				coversVersion: reviewVersion,
+			});
+		}
+		for (const coversVersion of [
+			second,
+			multiple,
+			first.slice(0, 7),
+			attempt,
+		]) {
+			const parsed = parseCodexLaneResult(
+				JSON.stringify({ ...result, coversVersion }),
+			);
+			expect(() => validateCheckResult(parsed, single)).toThrow(
+				"Invalid Check result",
+			);
+		}
+	});
+
 	it("shows a valid result example for each Check reply format", () => {
 		const { workItemId, workVersion, contractVersion, outcomeText } = wait;
 		const fence = { workItemId, workVersion, contractVersion, outcomeText };

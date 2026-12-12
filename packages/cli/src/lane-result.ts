@@ -284,15 +284,22 @@ function normalizeResultField(
 }
 
 function normalizeCheckVersion(value: unknown): unknown {
-	if (!Array.isArray(value) || value.length === 0) return value;
+	const commits =
+		typeof value === "string"
+			? value
+					.trim()
+					.replace(/^commits\s+/i, "")
+					.split(/\s*,\s*|\s+/)
+			: value;
+	if (!Array.isArray(commits) || commits.length === 0) return value;
 	if (
-		!value.every(
+		!commits.every(
 			(sha) => typeof sha === "string" && /^[a-f0-9]{40}$/i.test(sha),
 		)
 	)
 		return value;
 	// Tedix records the delivery as a sorted list of commit SHAs.
-	return `commits ${value
+	return `commits ${commits
 		.map((sha) => sha.toLowerCase())
 		.sort()
 		.join(", ")}`;
@@ -926,7 +933,7 @@ export async function verifyRepositoryLaneResult(
 
 function checkVerdictRequirement(reviewVersion: unknown) {
 	return typeof reviewVersion === "string" && reviewVersion
-		? `Return outcome="review_verdict", verdict="pass", "fail" or "cannot_judge", and coversVersion=${JSON.stringify(reviewVersion)}.`
+		? `Return outcome="review_verdict" and verdict="pass", "fail" or "cannot_judge". The runner fills in coversVersion. If you include it, it must identify ${JSON.stringify(reviewVersion)}.`
 		: 'Return outcome="review_verdict" and verdict="pass", "fail" or "cannot_judge". Copy the delivery version into "coversVersion" if the Check names one.';
 }
 
@@ -938,11 +945,16 @@ export function validateCheckResult(
 		result?.outcome !== "review_verdict" ||
 		(typeof reviewVersion === "string" &&
 			reviewVersion &&
-			result.coversVersion !== reviewVersion)
+			result.coversVersion !== undefined &&
+			normalizeCheckVersion(result.coversVersion) !==
+				normalizeCheckVersion(reviewVersion))
 	)
 		throw new Error(
 			`Invalid Check result. ${checkVerdictRequirement(reviewVersion)}`,
 		);
+	return typeof reviewVersion === "string" && reviewVersion
+		? { ...result, coversVersion: reviewVersion }
+		: result;
 }
 
 export function reviewCheckResultInstruction(
