@@ -110,7 +110,7 @@ export function plainDecisionText(text: string): string {
 }
 
 /**
- * Notes agents leave for each other ("Then dispatch this Work to a lane…"),
+ * Notes about how agents should pass tasks to each other,
  * sentences built on variable names (guestSkillReadSlots, actor_scope), and
  * instructions a person cannot follow ("click Reply on this Needs-you card").
  */

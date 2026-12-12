@@ -582,7 +582,7 @@ const ENGLISH_COPY = {
 			sessionPolicyDeny:
 				"This conversation is set to ask before this kind of work starts.",
 			workstationCold: (tedi: string) =>
-				`${tedi}'s workstation is not running yet; approving starts it and the work.`,
+				`Approve to start ${tedi}'s workstation and begin the work.`,
 			workstationWarming: (tedi: string) =>
 				`${tedi}'s workstation is still setting up; approving sends the work as soon as it is ready.`,
 			targetInactive: (tedi: string) =>

@@ -51,7 +51,7 @@ function LearningRoute() {
 						capabilities: [],
 						config: { version: 1 },
 					}}
-					failureTitle="Kernel traces could not be loaded"
+					failureTitle="Could not load Home run records"
 				/>
 			)}
 		</>

@@ -287,7 +287,9 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 		onSuccess: async () => {
 			await invalidateTedi();
 			setRetireOpen(false);
-			toast.success("Tedi retired; cognitive history was retained");
+			toast.success(
+				"Tedi retired. Its memory and past decisions are still available.",
+			);
 			navigate({ to: "/team", search: { tab: "tedis", page: 1 } });
 		},
 		onError: (error) =>

@@ -1205,10 +1205,11 @@ export function approvalsForAuthority(
 	});
 }
 
-/**
- * Plain-English "why a person decides" for a held delegation. The policy code
- * stays on the card's tooltip; unknown codes fall back to the generic reason.
- */
+// Match the reason stored on existing delegation proposals.
+const WORKSTATION_NOT_STARTED_REASON =
+	"embodied work for an isolate with a cold workstation";
+
+/** Explain why a delegation needs approval. */
 function delegationHoldReason(code: string, tediName: string): string {
 	const copy = OS_COPY.approvalCard;
 	const reserved = /^human-reserved:\s*(.+)$/.exec(code);
@@ -1240,7 +1241,7 @@ function delegationHoldReason(code: string, tediName: string): string {
 	if (denied?.[1] === "org") return holds.orgPolicyDeny;
 	if (denied?.[1] === "tedi") return holds.tediPolicyDeny(tediName);
 	if (denied?.[1] === "session") return holds.sessionPolicyDeny;
-	if (code.startsWith("embodied work for an isolate with a cold workstation"))
+	if (code.startsWith(WORKSTATION_NOT_STARTED_REASON))
 		return holds.workstationCold(tediName);
 	if (code.startsWith("workstation warming"))
 		return holds.workstationWarming(tediName);
@@ -1312,13 +1313,16 @@ export function approvalsFromRunSet(
 		const targetLabel = asString(workOrder?.targetTediLabel);
 		const tediName =
 			targetLabel ?? (targetTediId ? (tediNames[targetTediId] ?? null) : null);
-		const reasonCode = asString(decision.reason) ?? null;
+		const reason = asString(decision.reason) ?? "";
+		const reasonCode = reason.startsWith(WORKSTATION_NOT_STARTED_REASON)
+			? null
+			: reason || null;
 		const request = OS_COPY.approvalCard.delegationRequest(
 			tediName ?? "the selected worker",
 		);
 		const holdReason = [
 			request,
-			delegationHoldReason(reasonCode ?? "", tediName ?? "This worker"),
+			delegationHoldReason(reason, tediName ?? "This worker"),
 		].join(" ");
 		// The hold is placed when the run is created; later run updates (the
 		// decision itself) must not move "asked".

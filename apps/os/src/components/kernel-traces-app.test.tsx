@@ -35,7 +35,7 @@ it("shows run, time, size and outcome to admins and hides cached traces from mem
 			</QueryClientProvider>,
 		);
 	const html = app();
-	expect(html).toContain('aria-label="Recent Home kernel trace bundles"');
+	expect(html).toContain('aria-label="Recent Home run records"');
 	expect(html).toContain("home-run-1");
 	expect(html).toContain('dateTime="2026-12-11T09:00:00Z"');
 	expect(html).toContain("2 KB");

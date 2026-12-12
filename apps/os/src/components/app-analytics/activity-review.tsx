@@ -243,6 +243,7 @@ function ActivityReviewRow({ group }: { group: ActivityReviewGroup }) {
 	const warning = coverageLabel(group.identityCoverage);
 	const traceProof = traceEvidenceLabel(group.traceEvidence.status);
 	const cognition = group.traceEvidence.cognition;
+	// The API sends this placeholder when there is no summary to display.
 	const showCognition = cognition.summary !== "No cognitive evidence linked.";
 	const denied = group.securityPosture.deniedEvents > 0;
 	return (
@@ -444,7 +445,7 @@ function traceEvidenceLabel(
 		case "retrieval_decision_linked":
 			return "retrieval+decision proof";
 		case "cognitive_linked":
-			return "cognitive proof";
+			return "memory and decision records";
 		case "runtime_linked":
 			return "runtime proof";
 		case "mcp_linked":

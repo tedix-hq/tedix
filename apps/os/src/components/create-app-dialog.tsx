@@ -94,7 +94,7 @@ const supervisorStarter: AppStarter = {
 	id: RUNNER_SUPERVISOR_ENTRY,
 	name: "Supervisor",
 	description:
-		"Watch runner admission, provider status, routing and Work as they change.",
+		"See when runners pick up Work, where it goes, and how providers are doing.",
 	app: {
 		name: "Supervisor",
 		manifest: {

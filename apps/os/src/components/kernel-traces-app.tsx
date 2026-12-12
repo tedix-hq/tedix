@@ -47,9 +47,9 @@ export function KernelTracesApp({ limit }: { limit: number }) {
 	useOsFormattingPreferences();
 
 	return (
-		<PageSection aria-label="Home kernel traces">
+		<PageSection aria-label="Home run records">
 			<SectionHeader>
-				<SectionTitle>Home kernel traces</SectionTitle>
+				<SectionTitle>Home run records</SectionTitle>
 			</SectionHeader>
 			{authority.isPending ? (
 				<ListSkeleton rows={2} />
@@ -66,19 +66,16 @@ export function KernelTracesApp({ limit }: { limit: number }) {
 				<ListSkeleton rows={2} />
 			) : traces.isError ? (
 				<LoadError
-					title="Kernel traces could not be loaded"
+					title="Could not load Home run records"
 					error={traces.error}
 					onRetry={() => void traces.refetch()}
 					retrying={traces.isFetching}
 				/>
 			) : traces.data.bundles.length === 0 ? (
-				<Text>No Home kernel trace bundles have been recorded yet.</Text>
+				<Text>No Home runs have been recorded yet.</Text>
 			) : (
 				<>
-					<Table
-						aria-label="Recent Home kernel trace bundles"
-						mobileLayout="stacked"
-					>
+					<Table aria-label="Recent Home run records" mobileLayout="stacked">
 						<TableHeader>
 							<TableRow>
 								<TableHead scope="col">Run</TableHead>

@@ -535,7 +535,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 			!unknownSubjectRevision
 		) {
 			setError(
-				"Choose the current revision for this subject before recovering the old fence.",
+				"Choose the current rule for this account or machine before replacing the deleted rule.",
 			);
 			return;
 		}

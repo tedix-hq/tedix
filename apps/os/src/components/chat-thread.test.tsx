@@ -101,6 +101,7 @@ describe("nextSessionAutoApproval", () => {
 describe("terminal delegation proposal gates", () => {
 	function cards(
 		status: "completed" | "failed" | "canceled" | "requires_approval",
+		reason = "target not active",
 	) {
 		return approvalsFromRunSet({
 			runs: [
@@ -112,7 +113,7 @@ describe("terminal delegation proposal gates", () => {
 					createdAt: "2026-10-05T10:00:00.000Z",
 					metadata: {
 						homeDelegation: {
-							decision: { mode: "needs_approval", reason: "target not active" },
+							decision: { mode: "needs_approval", reason },
 							workOrder: { targetTediId: "cto", status: "draft" },
 						},
 					},
@@ -132,6 +133,15 @@ describe("terminal delegation proposal gates", () => {
 			).toBeNull();
 		},
 	);
+	it("shows the workstation approval action without exposing the stored reason in the tooltip", () => {
+		const [card] = cards(
+			"requires_approval",
+			"embodied work for an isolate with a cold workstation lease; approve to dispatch",
+		);
+		expect(card?.detail).toContain("Approve to start");
+		expect(card?.detail).toContain("workstation and begin the work.");
+		expect(card?.reasonCode).toBeNull();
+	});
 	it("rejects no-action and expired cards even if a session scope is present", () => {
 		const pending = cards("requires_approval")[0]!;
 		for (const card of [
