@@ -789,11 +789,30 @@ export const withAuth = base.middleware(async (options, input) => {
 						if (
 							apiKeyError instanceof D1ReadTimeoutError ||
 							isTransientD1ReadError(apiKeyError)
-						)
+						) {
+							if (
+								options.path.join(".") ===
+								"tedis.getEmbeddedProviderAvailability"
+							) {
+								console.warn(
+									"[Auth] Embedded provider availability could not verify the API key",
+									{
+										event: "tedix.embedded_provider_availability.unavailable",
+										exception: safeExceptionTopology(apiKeyError),
+									},
+								);
+								// No provider data is disclosed when identity cannot be
+								// verified; the host gets a typed, fail-closed answer.
+								return {
+									output: { enabled: false, unavailable: true },
+									context,
+								};
+							}
 							throw createError(
 								ErrorCodes.SERVICE_UNAVAILABLE,
 								"Database temporarily unavailable; retry shortly",
 							);
+						}
 						// All strategies failed
 						const details = {
 							userJwt:

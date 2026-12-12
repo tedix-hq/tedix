@@ -1207,7 +1207,17 @@ export const tedisContract = oc
 					hostUserId: z.string().trim().min(1).max(200),
 				}),
 			)
-			.output(z.object({ enabled: z.boolean() })),
+			.output(
+				z.object({
+					enabled: z.boolean(),
+					unavailable: z
+						.literal(true)
+						.optional()
+						.describe(
+							"Present when API-key identity could not be checked; enabled is false.",
+						),
+				}),
+			),
 
 		resolveEmbeddedHostDelegation: oc
 			.route({

@@ -322,11 +322,18 @@ describe("user authentication infrastructure failures", () => {
 });
 
 describe("API key lookup failures", () => {
-	it("answers a database outage as unavailable, not as a bad key", async () => {
+	it("returns a typed fail-closed answer for embedded availability", async () => {
+		const handler = vi.fn(async () => ({ enabled: true }));
 		const guarded = os
 			.$context<BaseContext>()
 			.use(withAuth)
-			.handler(() => "ok");
+			.output(
+				z.object({
+					enabled: z.boolean(),
+					unavailable: z.literal(true).optional(),
+				}),
+			)
+			.handler(handler);
 		const ctx = {
 			url: new URL("https://api/rpc/tedis/getEmbeddedProviderAvailability"),
 			env: { ENVIRONMENT: "production" },
@@ -342,7 +349,38 @@ describe("API key lookup failures", () => {
 			},
 		} as unknown as BaseContext;
 		await expect(
-			call(guarded, undefined, { context: ctx }),
+			call(guarded, undefined, {
+				context: ctx,
+				path: ["tedis", "getEmbeddedProviderAvailability"],
+			}),
+		).resolves.toEqual({ enabled: false, unavailable: true });
+		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it("keeps other API-key lookup outages unavailable errors", async () => {
+		const guarded = os
+			.$context<BaseContext>()
+			.use(withAuth)
+			.handler(() => "ok");
+		const ctx = {
+			url: new URL("https://api/rpc/tedis/getStatus"),
+			env: { ENVIRONMENT: "production" },
+			headers: new Headers({ "X-API-Key": "sk_live_provider" }),
+			db: {
+				query: {
+					apiKeys: {
+						findFirst: async () => {
+							throw new Error("D1_ERROR: Network connection lost.");
+						},
+					},
+				},
+			},
+		} as unknown as BaseContext;
+		await expect(
+			call(guarded, undefined, {
+				context: ctx,
+				path: ["tedis", "getStatus"],
+			}),
 		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
 	});
 });
