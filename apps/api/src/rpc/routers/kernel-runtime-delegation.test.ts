@@ -1,7 +1,7 @@
 import "./__tests__/kernel-runtime-work-mocks";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import * as admissions from "@tedix/db/queries/work-items/admission-record";
-import * as attempts from "@tedix/db/queries/work-items/attempts";
+import * as attempts from "@tedix/db/queries/work-items/attempt-repository";
 import * as childEvidence from "./kernel/child-run-reads";
 import {
 	retryDelegationWorkItem,

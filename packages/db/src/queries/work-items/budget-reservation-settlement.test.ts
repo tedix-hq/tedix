@@ -24,8 +24,8 @@ import {
 	heartbeatWorkItemAttempt,
 	settleWorkItemAttempt,
 	startWorkItemAttempt,
-	sweepElapsedWorkAttempts,
 } from "./attempts";
+import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import { listWorkBudgetEnvelopes } from "./budgets";
 
 const ORG = "org-1";

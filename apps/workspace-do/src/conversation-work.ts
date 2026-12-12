@@ -9,7 +9,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { WorkItem } from "@tedix/db/schema/work-items";
-import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { readWorkChatQuestion } from "@tedix/db/queries/work-items/interactions";
 import type { z } from "zod";
 

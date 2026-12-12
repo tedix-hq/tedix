@@ -3,7 +3,7 @@ import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
 } from "@tedix/api-contract/schemas/work-items";
-import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import type { WorkAttempt } from "@tedix/db/schema/work-items";
 import type { BaseContext } from "../../orpc";
 

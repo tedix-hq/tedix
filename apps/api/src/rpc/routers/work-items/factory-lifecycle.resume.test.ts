@@ -19,11 +19,19 @@ vi.mock("../work-items-principal", async (importOriginal) => ({
 	verifiedExternalAgent: mocks.external,
 	assertTediAccess: mocks.tediAccess,
 }));
+vi.mock(
+	"@tedix/db/queries/work-items/attempt-reads",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/attempt-reads")
+		>()),
+		listWorkItemAttempts: mocks.attempts,
+	}),
+);
 vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/work-items/attempts")
 	>()),
-	listWorkItemAttempts: mocks.attempts,
 	startWorkItemAttempt: mocks.start,
 }));
 vi.mock("./attempt-admission", () => ({ admitWorkAttempt: mocks.admit }));

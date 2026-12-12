@@ -1,4 +1,4 @@
-import { recordWorkAttemptRepositoryCandidate } from "@tedix/db/queries/work-items/attempts";
+import { recordWorkAttemptRepositoryCandidate } from "@tedix/db/queries/work-items/attempt-repository";
 import {
 	hydrateRepositoryCandidate,
 	liveRepositoryCandidateScope,

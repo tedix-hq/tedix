@@ -20,7 +20,7 @@ import { resolveGatewayHeaders } from "./provider-key-admission";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
-import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { ACTIVE_ATTEMPT_STATES } from "@tedix/db/queries/work-items/factory-state";
 import type { NewTediCallCost } from "@tedix/db/schema/tedis";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";

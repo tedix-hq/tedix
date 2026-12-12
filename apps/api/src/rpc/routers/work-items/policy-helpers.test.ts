@@ -5,9 +5,13 @@ import type { BaseContext } from "../../orpc";
 const attempts = vi.hoisted(() => ({ list: vi.fn(), admission: vi.fn() }));
 vi.mock("@tedix/db/queries/work-items/attempts", () => ({
 	attemptSessionEditedWork: vi.fn().mockResolvedValue(false),
+}));
+vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 	listWorkItemAttempts: attempts.list,
-	getWorkAttemptRepositoryAdmission: attempts.admission,
 	getRecordedWorkItemAttempt: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/work-items/attempt-repository", () => ({
+	getWorkAttemptRepositoryAdmission: attempts.admission,
 }));
 
 const artifact = vi.hoisted(() => ({

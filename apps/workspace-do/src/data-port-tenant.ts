@@ -117,7 +117,7 @@ import {
 	listLatestWorkAttemptSummaries,
 	listLiveWorkAttemptHolders,
 	listWorkItemAttempts,
-} from "@tedix/db/queries/work-items/attempts";
+} from "@tedix/db/queries/work-items/attempt-reads";
 import {
 	getDispatcherHealthSettings,
 	listDispatcherHealthReports,

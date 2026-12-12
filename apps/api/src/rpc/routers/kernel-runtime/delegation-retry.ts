@@ -19,10 +19,10 @@ import {
 } from "../kernel/runtime-shared";
 import {
 	startWorkItemAttempt,
-	getWorkAttemptRepositoryAdmission,
-	listWorkItemAttempts,
 	settleWorkItemAttempt,
 } from "@tedix/db/queries/work-items/attempts";
+import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import {

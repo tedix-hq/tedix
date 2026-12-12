@@ -24,6 +24,8 @@ vi.mock("./policy-helpers", async (original) => ({
 }));
 vi.mock("@tedix/db/queries/work-items/attempts", () => ({
 	getAuthoritativeWorkItemAttempt: mocks.attempt,
+}));
+vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 	getRecordedWorkItemAttempt: mocks.recorded,
 }));
 vi.mock("@tedix/db/queries/workstation-lease-bundle", () => ({

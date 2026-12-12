@@ -4,7 +4,7 @@ import type {
 	HomeChildRunTree,
 	HomeChildRunTreeNode,
 } from "@tedix/api-contract/schemas/kernel-runtime";
-import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { nonNullRecord, stringFromPayload } from "../kernel/runtime-shared";
 import { delegationRetryState } from "./delegation-retry";

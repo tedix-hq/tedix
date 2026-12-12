@@ -27,11 +27,11 @@ import { addWorkItemComment } from "./comments";
 import { evaluateAndRecordWorkAdmission } from "./admission-record";
 import {
 	heartbeatWorkItemAttempt,
-	listWorkItemAttempts,
 	settleWorkItemAttempt,
 	startWorkItemAttempt,
-	sweepElapsedWorkAttempts,
 } from "./attempts";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
+import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import { completeWorkItem } from "./crud";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
 import { landedAndUnverified } from "./dependency-readiness";

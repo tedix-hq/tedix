@@ -5,11 +5,8 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { workAttemptOutcomes } from "../../schema/work-items";
-import {
-	settleWorkItemAttempt,
-	startWorkItemAttempt,
-	sweepElapsedWorkAttempts,
-} from "./attempts";
+import { settleWorkItemAttempt, startWorkItemAttempt } from "./attempts";
+import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import {
 	readRunnerUsage,
 	summarizeRoutingOutcomes,

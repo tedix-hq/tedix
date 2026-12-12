@@ -22,7 +22,7 @@ import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import {
 	findAgentApprovalWork,
 	getRecordedWorkItemAttempt,
-} from "@tedix/db/queries/work-items/attempts";
+} from "@tedix/db/queries/work-items/attempt-reads";
 import { getScopedWorkItem } from "@tedix/db/queries/work-items/factory-state";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getRunSensitiveDataLatch } from "@tedix/db/queries/sensitive-data-latch";

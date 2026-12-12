@@ -1,8 +1,8 @@
+import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import {
-	getRecordedWorkItemAttempt,
 	recordWorkAttemptRepositoryCandidatePublication,
 	claimWorkAttemptRepositoryCandidatePublication,
-} from "@tedix/db/queries/work-items/attempts";
+} from "@tedix/db/queries/work-items/attempt-repository";
 import {
 	recordRepositoryCandidatePublicationObservation,
 	getRepositoryCandidatePublicationEffect,

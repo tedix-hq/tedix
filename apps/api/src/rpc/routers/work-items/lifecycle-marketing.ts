@@ -2,7 +2,7 @@ import {
 	isSameCanonicalParty,
 	resolveCanonicalWorkParties,
 } from "@tedix/db/queries/external-agent-identity/canonical-party";
-import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import {
 	recordWorkConfirmation,
 	addWorkItemComment,

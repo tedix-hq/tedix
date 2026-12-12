@@ -51,7 +51,7 @@ import {
 import {
 	listLiveWorkAttemptHolders,
 	listLatestWorkAttemptSummaries,
-} from "@tedix/db/queries/work-items/attempts";
+} from "@tedix/db/queries/work-items/attempt-reads";
 import { listWorkItemComments } from "@tedix/db/queries/work-items/comments";
 import { createWorkItem } from "@tedix/db/queries/work-items/crud";
 import {

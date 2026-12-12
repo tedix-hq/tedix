@@ -25,11 +25,9 @@ import type { WorkAttempt, WorkItem } from "@tedix/db/schema/work-items";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { workItemCreatedByActor } from "@tedix/db/queries/work-items/specification-access";
-import {
-	attemptSessionEditedWork,
-	getWorkAttemptRepositoryAdmission,
-	listWorkItemAttempts,
-} from "@tedix/db/queries/work-items/attempts";
+import { attemptSessionEditedWork } from "@tedix/db/queries/work-items/attempts";
+import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/work-review-policy";
 import { getRunnerChecks } from "@tedix/db/queries/runner-policy";
 import { requireOrgId } from "../../org-scope";

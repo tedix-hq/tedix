@@ -38,8 +38,8 @@ import {
 	heartbeatWorkItemAttempt,
 	startWorkItemAttempt,
 	settleWorkItemAttempt,
-	sweepElapsedWorkAttempts,
 } from "./attempts";
+import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import {
 	createWorkBudgetEnvelope,
 	creditBudgetCardCurrent,

@@ -21,11 +21,19 @@ vi.mock(
 		getWorkItemBySourceIntentId: mocks.getWorkItemBySourceIntentId,
 	}),
 );
+vi.mock(
+	"@tedix/db/queries/work-items/attempt-reads",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/attempt-reads")
+		>()),
+		listWorkItemAttempts: mocks.listWorkItemAttempts,
+	}),
+);
 vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/work-items/attempts")
 	>()),
-	listWorkItemAttempts: mocks.listWorkItemAttempts,
 	startWorkItemAttempt: mocks.startWorkItemAttempt,
 }));
 vi.mock("../work-items/attempt-admission", async (importOriginal) => ({

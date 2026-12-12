@@ -13,8 +13,10 @@ vi.mock("@tedix/db/queries/work-items/work-item-reads", async (original) => ({
 	>()),
 	listWorkItemsPage: mocks.listPage,
 }));
-vi.mock("@tedix/db/queries/work-items/attempts", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/work-items/attempts")>()),
+vi.mock("@tedix/db/queries/work-items/attempt-reads", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/work-items/attempt-reads")
+	>()),
 	listLiveWorkAttemptHolders: mocks.listHolders,
 	listLatestWorkAttemptSummaries: mocks.listLatest,
 }));

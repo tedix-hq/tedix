@@ -7,7 +7,7 @@ import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation
 import { withoutNegatedClauses } from "@tedix/api-contract/utils/work-instructions";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { findWorkImplementationPushes } from "@tedix/db/queries/repository-observer";
-import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import type { BaseContext } from "../../orpc";
 import { verifiedActiveWorkActor } from "../work-items-principal";

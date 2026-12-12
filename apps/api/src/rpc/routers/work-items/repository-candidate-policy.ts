@@ -7,10 +7,8 @@ import {
 	repositoryCandidateContentDigest,
 	repositoryCandidateContentError,
 } from "@tedix/api-contract/utils/repository-candidate";
-import {
-	getAuthoritativeWorkItemAttempt,
-	getRecordedWorkItemAttempt,
-} from "@tedix/db/queries/work-items/attempts";
+import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { assertRepositoryCandidateAdmission } from "../../../services/work-repository-candidate-access";
 import { RepositoryCandidateError } from "../../../services/work-repository-draft";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";

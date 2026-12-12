@@ -7,10 +7,8 @@ import {
 	type KernelRuntimeRun,
 	updateKernelRuntimeRunForOrg,
 } from "@tedix/db/queries/kernel-runtime-runs";
-import {
-	listWorkItemAttempts,
-	startWorkItemAttempt,
-} from "@tedix/db/queries/work-items/attempts";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
+import { startWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import {
 	addWorkItemCommentIfAbsent,
 	listWorkItemComments,

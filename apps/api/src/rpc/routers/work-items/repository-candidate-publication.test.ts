@@ -20,7 +20,11 @@ vi.mock("../work-items-principal", () => ({
 }));
 vi.mock("@tedix/db/queries/work-items/attempts", () => ({
 	getAuthoritativeWorkItemAttempt: mocks.authoritative,
+}));
+vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 	getRecordedWorkItemAttempt: mocks.recorded,
+}));
+vi.mock("@tedix/db/queries/work-items/attempt-repository", () => ({
 	recordWorkAttemptRepositoryCandidatePublication: vi.fn(),
 	claimWorkAttemptRepositoryCandidatePublication: vi.fn(),
 }));

@@ -8,10 +8,8 @@ import {
 	getMemberAccessByUserId,
 	getMemberByCanonicalUserId,
 } from "@tedix/db/queries/organization-members";
-import {
-	getRecordedWorkItemAttempt,
-	getWorkAttemptRepositoryAdmission,
-} from "@tedix/db/queries/work-items/attempts";
+import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
+import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { WorkAttempt, WorkItem } from "@tedix/db/schema/work-items";
 import { assertAgentSessionEntry } from "./organization-interactions";

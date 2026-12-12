@@ -22,7 +22,11 @@ vi.mock("../work-items-principal", () => ({
 }));
 vi.mock("@tedix/db/queries/work-items/attempts", () => ({
 	getAuthoritativeWorkItemAttempt: mocks.attempt,
+}));
+vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 	getRecordedWorkItemAttempt: mocks.attempt,
+}));
+vi.mock("@tedix/db/queries/work-items/attempt-repository", () => ({
 	recordWorkAttemptRepositoryCandidate: mocks.record,
 }));
 vi.mock("../../../services/work-repository-candidate-access", () => ({

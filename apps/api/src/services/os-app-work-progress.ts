@@ -1,4 +1,4 @@
-import { listLiveWorkAttemptHolders } from "@tedix/db/queries/work-items/attempts";
+import { listLiveWorkAttemptHolders } from "@tedix/db/queries/work-items/attempt-reads";
 import { readWorkMapSnapshot } from "@tedix/db/queries/work-items/map";
 import { readWorkProgress } from "@tedix/db/queries/work-items/progress";
 import type { DbQueryClient } from "@tedix/db/query-client";

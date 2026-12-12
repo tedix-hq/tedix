@@ -3,10 +3,8 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { workAttempts } from "../../schema/work-items";
-import {
-	getAuthoritativeWorkItemAttempt,
-	getRecordedWorkItemAttempt,
-} from "./attempts";
+import { getAuthoritativeWorkItemAttempt } from "./attempts";
+import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 
 describe("historical Attempt reads", () => {
 	it("reads a settled external Attempt without conferring live authority and keeps tenant and Work fences", async () => {

@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../work-items-principal", () => ({
 	verifiedActiveWorkActor: mocks.actor,
 }));
-vi.mock("@tedix/db/queries/work-items/attempts", () => ({
+vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 	listWorkItemAttempts: mocks.attempts,
 }));
 vi.mock("@tedix/db/queries/repository-observer", () => ({

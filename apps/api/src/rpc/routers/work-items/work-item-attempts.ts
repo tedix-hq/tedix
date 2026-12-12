@@ -21,14 +21,16 @@ import {
 } from "@tedix/api-contract/schemas/work-items";
 import {
 	getAuthoritativeWorkItemAttempt,
-	getRecordedWorkItemAttempt,
 	heartbeatWorkItemAttempt,
-	listWorkItemAttemptPages,
-	listWorkItemAttempts,
-	recordWorkAttemptRepository,
 	settleWorkItemAttempt,
 	startWorkItemAttempt,
 } from "@tedix/db/queries/work-items/attempts";
+import {
+	getRecordedWorkItemAttempt,
+	listWorkItemAttemptPages,
+	listWorkItemAttempts,
+} from "@tedix/db/queries/work-items/attempt-reads";
+import { recordWorkAttemptRepository } from "@tedix/db/queries/work-items/attempt-repository";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";

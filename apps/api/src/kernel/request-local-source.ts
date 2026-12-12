@@ -13,7 +13,7 @@ import {
 	publishLocalKernelRequestReport,
 } from "@tedix/db/queries/kernel-requests";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import type { BaseContext } from "../rpc/orpc";
 import { applyKernelRequestEvent, driveKernelRequest } from "./request-driver";
 import { receivedKernelRequest, kernelWorkOrder } from "./request-coordinator";

@@ -36,11 +36,13 @@ import {
 } from "./attempt-steps";
 import {
 	heartbeatWorkItemAttempt,
-	listLiveWorkAttemptHolders,
-	listWorkItemAttempts,
 	settleWorkItemAttempt,
 	startWorkItemAttempt,
 } from "./attempts";
+import {
+	listLiveWorkAttemptHolders,
+	listWorkItemAttempts,
+} from "@tedix/db/queries/work-items/attempt-reads";
 import {
 	createWorkBudgetEnvelope,
 	getWorkBudgetEnvelopeByScope,

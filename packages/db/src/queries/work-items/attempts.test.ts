@@ -7,13 +7,15 @@ import { createPGliteFacade } from "../../test/pglite-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	buildWorkAttemptSettlementMetadata,
-	listLatestWorkAttemptSummaries,
+	workAttemptCallerMetadata,
+} from "./attempts";
+import { listLatestWorkAttemptSummaries } from "@tedix/db/queries/work-items/attempt-reads";
+import {
 	recordWorkAttemptRepository,
 	recordWorkAttemptRepositoryCandidate,
-	workAttemptCallerMetadata,
 	recordWorkAttemptRepositoryCandidatePublication,
 	claimWorkAttemptRepositoryCandidatePublication,
-} from "./attempts";
+} from "@tedix/db/queries/work-items/attempt-repository";
 
 const NOW = "2026-10-01T00:00:00.000Z";
 const IDS = {

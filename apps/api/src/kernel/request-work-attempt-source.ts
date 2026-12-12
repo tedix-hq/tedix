@@ -22,7 +22,7 @@ import { completeWorkItem } from "@tedix/db/queries/work-items/crud";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { getActiveOrganizationPolicyPack } from "@tedix/db/queries/kernel-runtime-support";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
-import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
 import { proposeWorkDeliveryRepair } from "@tedix/db/queries/work-items/delivery-repair";
 import type { KernelRequestRow } from "@tedix/db/schema/kernel-requests";

@@ -11,7 +11,7 @@ import {
 	readLaneState,
 } from "./lane-lifecycle";
 import { agentSessionRequests } from "../../schema/agent-session-requests";
-import { sweepElapsedWorkAttempts } from "./attempts";
+import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import { laneRetryBackoff, workAttemptLimitAvailable } from "./attempt-limit";
 import { grantLaneAttempt } from "./lane-attempt-grants";
 import { listReadyWork } from "./scheduler";

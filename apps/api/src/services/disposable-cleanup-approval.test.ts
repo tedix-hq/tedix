@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({ get: vi.fn(), attempts: vi.fn() }));
 vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: mocks.get,
 }));
-vi.mock("@tedix/db/queries/work-items/attempts", () => ({
+vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 	listWorkItemAttempts: mocks.attempts,
 }));
 import { disposableCleanupApprover } from "./disposable-cleanup-approval";

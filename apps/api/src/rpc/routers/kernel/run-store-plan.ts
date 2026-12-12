@@ -11,10 +11,8 @@ import {
 	updateKernelRuntimeRunForOrg,
 } from "@tedix/db/queries/kernel-runtime-runs";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
-import {
-	listWorkItemAttempts,
-	settleWorkItemAttempt,
-} from "@tedix/db/queries/work-items/attempts";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
+import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { type BaseContext } from "../../orpc";
 import { cognitiveRuntimeContractRouter } from "../cognitive-runtime";

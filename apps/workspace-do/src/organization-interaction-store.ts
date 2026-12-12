@@ -255,7 +255,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 			if (held && held.state === "active" && leaseHoldsSlot(held, input.now)) {
 				// Another path may have ended or reaped the Attempt already.
 				const { getRecordedWorkItemAttempt } =
-					await import("@tedix/db/queries/work-items/attempts");
+					await import("@tedix/db/queries/work-items/attempt-reads");
 				const { ACTIVE_ATTEMPT_STATES } =
 					await import("@tedix/db/queries/work-items/factory-state");
 				const recorded = await getRecordedWorkItemAttempt(db, {
@@ -371,7 +371,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		const lease = readLease(sql, input.workItemId);
 		if (!lease || lease.attempt_id !== input.attemptId) return null;
 		const { getRecordedWorkItemAttempt } =
-			await import("@tedix/db/queries/work-items/attempts");
+			await import("@tedix/db/queries/work-items/attempt-reads");
 		const recorded = await getRecordedWorkItemAttempt(db, {
 			orgId: input.orgId,
 			workItemId: input.workItemId,

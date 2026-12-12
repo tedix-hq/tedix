@@ -12,7 +12,7 @@ vi.mock("./policy-helpers", async (original) => ({
 	assertWorkItemAccess: mocks.access,
 	requireOwnerAdminWorkItemAuthor: mocks.author,
 }));
-vi.mock("@tedix/db/queries/work-items/attempts", () => ({
+vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 	getRecordedWorkItemAttempt: mocks.attempt,
 }));
 

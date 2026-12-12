@@ -7,10 +7,8 @@ import {
 } from "@tedix/db/queries/work-items/delegation-autonomy";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
-import {
-	listWorkItemAttempts,
-	settleWorkItemAttempt,
-} from "@tedix/db/queries/work-items/attempts";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
+import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
 import {
 	cancelWorkItem,

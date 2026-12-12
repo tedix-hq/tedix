@@ -7,7 +7,7 @@ import {
 import { getWorkAdmissionSpecification } from "@tedix/db/queries/work-items/admission-specifications";
 import { ensureWorkCostAlertEnvelope } from "@tedix/db/queries/work-items/budgets";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import {
 	readFactoryCycle,
 	requireFactoryAcceptance,

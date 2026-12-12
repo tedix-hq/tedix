@@ -9,7 +9,7 @@ import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { getOsOutput } from "../services/workspace-output-storage";
 import {
 	getOsWorkspace,

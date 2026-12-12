@@ -29,11 +29,19 @@ vi.mock("@tedix/db/queries/work-items/relations", async (importOriginal) => ({
 	findWorkItemsBlockedBy: mocks.findWorkItemsBlockedBy,
 }));
 
+vi.mock(
+	"@tedix/db/queries/work-items/attempt-reads",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/attempt-reads")
+		>()),
+		listWorkItemAttempts: mocks.listWorkItemAttempts,
+	}),
+);
 vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/work-items/attempts")
 	>()),
-	listWorkItemAttempts: mocks.listWorkItemAttempts,
 	settleWorkItemAttempt: mocks.settleWorkItemAttempt,
 }));
 vi.mock("@tedix/db/queries/work-items/comments", async (importOriginal) => ({

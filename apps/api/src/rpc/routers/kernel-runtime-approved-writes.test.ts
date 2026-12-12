@@ -75,6 +75,28 @@ vi.mock(
 	},
 );
 
+vi.mock(
+	"@tedix/db/queries/work-items/attempt-repository",
+	async (importOriginal) => {
+		const original =
+			await importOriginal<
+				typeof import("@tedix/db/queries/work-items/attempt-repository")
+			>();
+		return {
+			...original,
+			getWorkAttemptRepositoryAdmission: vi.fn(async (_db, attempt) => {
+				const receipt = recoveryAdmissionRows.get(attempt.admissionId);
+				return receipt &&
+					receipt.orgId === attempt.orgId &&
+					receipt.workItemId === attempt.workItemId &&
+					receipt.executorType === attempt.executorType &&
+					receipt.executorId === attempt.executorId
+					? structuredClone(receipt)
+					: null;
+			}),
+		};
+	},
+);
 vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => {
 	const original =
 		await importOriginal<
@@ -82,16 +104,6 @@ vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => {
 		>();
 	return {
 		...original,
-		getWorkAttemptRepositoryAdmission: vi.fn(async (_db, attempt) => {
-			const receipt = recoveryAdmissionRows.get(attempt.admissionId);
-			return receipt &&
-				receipt.orgId === attempt.orgId &&
-				receipt.workItemId === attempt.workItemId &&
-				receipt.executorType === attempt.executorType &&
-				receipt.executorId === attempt.executorId
-				? structuredClone(receipt)
-				: null;
-		}),
 		startWorkItemAttempt: vi.fn(
 			async (
 				db: unknown,

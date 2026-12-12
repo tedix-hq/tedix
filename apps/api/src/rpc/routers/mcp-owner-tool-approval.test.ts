@@ -30,7 +30,7 @@ vi.mock(
 		resolveAuthorizedExternalAgentMcpSession: mocks.agent,
 	}),
 );
-vi.mock("@tedix/db/queries/work-items/attempts", async (load) => ({
+vi.mock("@tedix/db/queries/work-items/attempt-reads", async (load) => ({
 	...(await load<object>()),
 	findAgentApprovalWork: mocks.agentWork,
 }));

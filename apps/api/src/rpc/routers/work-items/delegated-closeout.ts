@@ -28,7 +28,7 @@ import {
 } from "@tedix/api-contract/utils/delegated-work-closeout";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
-import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { completeWorkItem } from "@tedix/db/queries/work-items/crud";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";

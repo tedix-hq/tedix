@@ -30,7 +30,7 @@ vi.mock("@tedix/db/queries/organization-members", () => ({
 vi.mock("@tedix/db/queries/tedis", () => ({
 	getTediByIdForOrganization: mocks.tedi,
 }));
-vi.mock("@tedix/db/queries/work-items/attempts", () => ({
+vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 	listWorkItemAttempts: mocks.attempts,
 }));
 vi.mock("@tedix/db/queries/cognitive-runtime", () => ({

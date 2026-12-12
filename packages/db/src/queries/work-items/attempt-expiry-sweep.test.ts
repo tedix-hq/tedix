@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { sweepElapsedWorkAttempts } from "./attempts";
+import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 
 const ORG = "org-1";
 const NOW = "2026-08-25T12:00:00.000Z";

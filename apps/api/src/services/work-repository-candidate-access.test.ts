@@ -20,8 +20,10 @@ vi.mock("@tedix/db/queries/tedis", () => ({ getTediById: mocks.tedi }));
 vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: mocks.work,
 }));
-vi.mock("@tedix/db/queries/work-items/attempts", () => ({
+vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 	getRecordedWorkItemAttempt: mocks.attempt,
+}));
+vi.mock("@tedix/db/queries/work-items/attempt-repository", () => ({
 	getWorkAttemptRepositoryAdmission: mocks.admission,
 }));
 vi.mock("@tedix/db/queries/organization-members", () => ({

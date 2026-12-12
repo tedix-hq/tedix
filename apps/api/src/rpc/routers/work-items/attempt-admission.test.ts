@@ -8,7 +8,7 @@ import {
 import preset from "../../../services/agent-surface-assurance.fixture.json";
 import { admitWorkAttempt, previewWorkAttempt } from "./attempt-admission";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { WorkAdmissionError } from "@tedix/db/queries/work-items/admissions";
 import {
 	prepareWorkAdmission,
@@ -19,7 +19,7 @@ import { getWorkAdmissionSpecification } from "@tedix/db/queries/work-items/admi
 vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/work-items/attempts", () => ({
+vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 	listWorkItemAttempts: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/work-items/budgets", () => ({

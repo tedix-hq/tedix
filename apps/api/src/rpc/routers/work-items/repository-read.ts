@@ -1,5 +1,5 @@
 import { WorkAttemptRepositorySchema } from "@tedix/api-contract/schemas/work-items";
-import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import {
 	readWorkAttemptRepository,
 	WorkAttemptRepositoryReadError,

@@ -21,7 +21,7 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
  */
 
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { createError, ErrorCodes } from "../../orpc";
 import { predictAgentRunId } from "./runtime-shared";
 import {
