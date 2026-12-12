@@ -677,6 +677,27 @@ test.each([
 describe("work comment mutations", () => {
 	const commentId = "existing-comment";
 
+	test("rejects evidence on a keyed comment before looking up the Work Item", async () => {
+		const { options } = parseOptions([
+			"work",
+			"comment",
+			ITEM.slice(0, 8),
+			"x",
+			"--evidence",
+			"https://example.com/evidence",
+			"--idempotency-key",
+			"k",
+		]);
+		const fixture = makeContext({
+			evidence: options.workEvidence,
+			idempotencyKey: options.idempotencyKey,
+		});
+		await expect(capture(options.prompt ?? "", fixture.ctx)).rejects.toThrow(
+			"--evidence and --idempotency-key cannot be used together. Drop --idempotency-key to post with evidence, or drop --evidence to keep the key.",
+		);
+		expect(fixture.nativeCalls).toEqual([]);
+	});
+
 	test.each([
 		[
 			"--edit",

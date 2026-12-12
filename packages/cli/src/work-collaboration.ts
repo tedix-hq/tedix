@@ -120,8 +120,14 @@ export async function workComment(
 	if (!id || !text.trim()) {
 		throw new Error("work comment requires a work item id and comment text");
 	}
+	const evidence = ctx.work.evidence?.trim();
+	const idempotencyKey = ctx.work.idempotencyKey?.trim();
+	if (evidence && idempotencyKey)
+		throw new Error(
+			"--evidence and --idempotency-key cannot be used together. Drop --idempotency-key to post with evidence, or drop --evidence to keep the key.",
+		);
 	id = await resolveWorkItemId(ctx, id);
-	if (ctx.work.contradicts && !ctx.work.evidence?.trim())
+	if (ctx.work.contradicts && !evidence)
 		throw new Error("work comment --contradicts requires --evidence <ref>");
 	const call = await boardCall(
 		ctx,
@@ -132,13 +138,11 @@ export async function workComment(
 			...(process.env.TEDIX_CLI_COMPONENT === "dispatcher"
 				? { metadata: { source: "tedix-dispatcher" } }
 				: {}),
-			...(ctx.work.idempotencyKey?.trim()
-				? { idempotencyKey: ctx.work.idempotencyKey.trim() }
-				: {}),
-			...(ctx.work.evidence?.trim()
+			...(idempotencyKey ? { idempotencyKey } : {}),
+			...(evidence
 				? {
 						observation: {
-							evidenceRef: ctx.work.evidence.trim(),
+							evidenceRef: evidence,
 							stance: ctx.work.contradicts ? "contradicts" : "corroborates",
 						},
 					}
