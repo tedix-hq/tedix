@@ -1,5 +1,5 @@
-import { Loader } from "@/components/kumo/loader";
-import { PageTitle } from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { useCallback, useRef, useState, type ReactNode, type Ref } from "react";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
@@ -44,46 +44,66 @@ export function IdentityJourneyFrame({
 	if (kind === "cli") {
 		return (
 			<main className="cli-authorize" aria-busy={loading || undefined}>
-				<Surface
-					tier="panel"
-					variant="raised"
-					className="flex w-full max-w-110 flex-col gap-1 p-7 sm:p-10"
-				>
-					<div className="mb-5">
-						<TedixBrandMark />
-					</div>
-					{eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
-					<PageTitle ref={titleRef} tabIndex={titleRef ? -1 : undefined}>
-						{title}
-					</PageTitle>
-					<Text role="body" tone="secondary" className="mt-2">
-						{description}
-					</Text>
-					{children}
-					{status ? (
-						<Text role="control" tone="secondary" aria-live="polite">
-							{status}
-						</Text>
-					) : null}
-					{error ? (
-						<div role="alert">
-							<Text role="control" tone="error">
-								{error}
-							</Text>
+				<Surface tier="panel" variant="raised" className="w-full max-w-110">
+					<PageShell
+						width="bleed"
+						title={title}
+						titleRef={titleRef}
+						description={description}
+						above={
+							<div className="grid gap-5">
+								<TedixBrandMark />
+								{eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
+							</div>
+						}
+					>
+						<div className="flex min-w-0 flex-col gap-1">
+							{children}
+							{status ? (
+								<Text role="control" tone="secondary" aria-live="polite">
+									{status}
+								</Text>
+							) : null}
+							{error ? (
+								<div role="alert">
+									<Text role="control" tone="error">
+										{error}
+									</Text>
+								</div>
+							) : null}
 						</div>
-					) : null}
+					</PageShell>
 				</Surface>
 			</main>
 		);
 	}
 
+	const above = (
+		<>
+			<TedixBrandLogo />
+			{eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
+		</>
+	);
 	return (
 		<>
 			{loading ? (
-				<main className="centered-state" aria-busy="true">
-					<TedixBrandLogo />
-					<Loader size="base" />
-					<p>{loadingLabel}</p>
+				<main className="product-login-page" aria-busy="true">
+					<PageShell
+						width="bleed"
+						className="product-login-panel"
+						title={title}
+						description={description}
+						above={above}
+					>
+						<div className="grid gap-3">
+							<Skeleton className="h-10 w-full" />
+							<Skeleton className="h-10 w-full" />
+							<Skeleton className="h-10 w-full" />
+						</div>
+						<Text role="control" tone="secondary" aria-live="polite">
+							{loadingLabel}
+						</Text>
+					</PageShell>
 				</main>
 			) : null}
 			<main
@@ -91,15 +111,19 @@ export function IdentityJourneyFrame({
 				aria-hidden={loading || undefined}
 				style={loading ? HIDDEN_WHILE_LOADING : undefined}
 			>
-				<section className="product-login-panel" aria-label={title}>
-					<TedixBrandLogo />
-					{eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
-					<PageTitle>{title}</PageTitle>
-					<p className="type-tedix-body">{description}</p>
+				<PageShell
+					width="bleed"
+					className="product-login-panel"
+					aria-label={title}
+					title={title}
+					titleRef={titleRef}
+					description={description}
+					above={above}
+				>
 					{children}
 					{status ? <p aria-live="polite">{status}</p> : null}
 					{error ? <p role="alert">{error}</p> : null}
-				</section>
+				</PageShell>
 			</main>
 		</>
 	);

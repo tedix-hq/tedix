@@ -833,17 +833,17 @@ html:has(.canvas-route-shell) {
 	 * contract duration. The centered state's own copy carries the status. */
 }
 
+/* The panel is a `PageShell`, so `Page` supplies the gutters around it. */
 .product-login-page {
 	display: grid;
 	min-height: var(--viewport-tedix-height);
 	place-items: center;
-	padding: 24px;
 	background: var(--background);
 }
 
 .product-login-panel {
 	display: grid;
-	width: min(100%, 420px);
+	width: min(100%, calc(420px + 2 * var(--spacing-tedix-gutter)));
 	gap: 14px;
 }
 

@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactNode, Ref } from "react";
 
 import { InlineCopyText } from "@/components/kumo/clipboard-text";
 import { RowActionsMenu } from "@/components/kumo/data-table";
@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
  */
 function PageShell({
 	title,
+	titleRef,
 	description,
 	descriptionClassName,
 	announceDescription,
@@ -37,6 +38,8 @@ function PageShell({
 	...props
 }: Omit<ComponentProps<typeof Page>, "title"> & {
 	title?: ReactNode;
+	/** Makes the title focusable so a step change can move focus to it. */
+	titleRef?: Ref<HTMLHeadingElement>;
 	description?: ReactNode;
 	descriptionClassName?: string;
 	announceDescription?: boolean;
@@ -67,7 +70,9 @@ function PageShell({
 			) : (
 				<PageHeader divided={divided}>
 					<PageHeading>
-						<PageTitle>{title}</PageTitle>
+						<PageTitle ref={titleRef} tabIndex={titleRef ? -1 : undefined}>
+							{title}
+						</PageTitle>
 						{description ? (
 							<PageDescription
 								aria-live={announceDescription ? "polite" : undefined}
