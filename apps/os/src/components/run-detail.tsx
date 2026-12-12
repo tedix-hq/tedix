@@ -1,4 +1,3 @@
-import { LoadingArea } from "@/components/loading-area";
 import {
 	ArrowCounterClockwise,
 	Check,
@@ -36,16 +35,15 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/kumo/card";
+import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import { Empty } from "@/components/kumo/empty";
 import { Input } from "@/components/kumo/input";
+import { PageBack } from "@/components/kumo/page";
 import {
-	Page,
-	PageActions,
-	PageBack,
-	PageHeader,
-	PageHeading,
-	PageMeta,
-	PageTitle,
-} from "@/components/kumo/page";
+	DetailFact,
+	DetailFacts,
+	DetailLayout,
+} from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { partitionEventGates } from "@/components/run-trace";
 import {
@@ -82,7 +80,7 @@ import {
 	workflowRetryCandidatesQueryOptions,
 	workflowRunInspectQueryOptions,
 } from "@/lib/os-query-options";
-import { errorMessage } from "@/lib/orpc-error";
+import { errorMessage, isNotFoundError } from "@/lib/orpc-error";
 import { absoluteTime } from "@/lib/time";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { useTediNames } from "@/lib/use-tedi-names";
@@ -108,6 +106,7 @@ export function RunDetailPage() {
 		from: "/_session/_tenant/work/runs/$runId",
 	});
 	const queryClient = useQueryClient();
+	const [cancelOpen, setCancelOpen] = useState(false);
 
 	// Read-only WebMCP scope bound to this run: an in-page browser agent can
 	// explain what this run did through the same canonical reads this page uses.
@@ -294,9 +293,37 @@ export function RunDetailPage() {
 		sendEvent,
 	].find((mutation) => mutation.isError)?.error;
 
+	const readError = inspect.isError ? (
+		<DetailUnavailable
+			resource="Run"
+			error={inspect.error}
+			onRetry={() => inspect.refetch()}
+			retrying={inspect.isFetching}
+		/>
+	) : null;
+
+	if (!inspect.data || !run)
+		return (
+			<DetailLayout
+				back={<PageBack render={<Link to="/" />}>Activity</PageBack>}
+				isPending={inspect.isPending}
+				error={
+					inspect.error == null || isNotFoundError(inspect.error) ? (
+						<Empty
+							title="Run not found"
+							description="Open Activity to find another run."
+							contents={<Button render={<Link to="/" />}>Open Activity</Button>}
+						/>
+					) : (
+						readError
+					)
+				}
+			/>
+		);
+
 	return (
-		<Page width="lg">
-			{run ? (
+		<DetailLayout
+			back={
 				<PageBack
 					render={
 						<Link
@@ -307,221 +334,194 @@ export function RunDetailPage() {
 				>
 					Run history
 				</PageBack>
-			) : (
-				<PageBack render={<Link to="/" />}>Activity</PageBack>
+			}
+			title={
+				inspect.data.revision.skillSlug
+					? readableField(inspect.data.revision.skillSlug)
+					: "Workflow run"
+			}
+			status={<RunStatusChip status={run.status} />}
+			meta={
+				<li>
+					{run.createdBy === "schedule"
+						? "Scheduled run"
+						: "Started on request"}
+				</li>
+			}
+			actions={
+				run.status === "failed" ? (
+					<AlertDialog>
+						<AlertDialogTrigger
+							render={
+								<Button
+									variant="outline"
+									icon={<ArrowCounterClockwise size={15} />}
+									disabled={!retryCandidate || retryRun.isPending}
+									title={
+										retryCandidate
+											? "Retry in a new run"
+											: "No engine-verified retry candidate"
+									}
+								/>
+							}
+						>
+							Retry
+						</AlertDialogTrigger>
+						<AlertDialogContent>
+							<AlertDialogHeader>
+								<AlertDialogTitle>Retry this failed run?</AlertDialogTitle>
+								<AlertDialogDescription>
+									This uses the engine-verified retry token and starts a new
+									run. It does not generically restart an arbitrary run.
+								</AlertDialogDescription>
+							</AlertDialogHeader>
+							<AlertDialogFooter>
+								<AlertDialogCancel>Keep failed</AlertDialogCancel>
+								<AlertDialogAction
+									onClick={() =>
+										retryCandidate && retryRun.mutate(retryCandidate.restartId)
+									}
+								>
+									Retry run
+								</AlertDialogAction>
+							</AlertDialogFooter>
+						</AlertDialogContent>
+					</AlertDialog>
+				) : run.status === "running" || run.status === "paused" ? (
+					<SkillRunPauseResume
+						status={run.status}
+						pending={pauseRun.isPending || resumeRun.isPending}
+						onPause={() => pauseRun.mutate()}
+						onResume={() => resumeRun.mutate()}
+					/>
+				) : null
+			}
+			menuLabel="More run actions"
+			menu={
+				cancelable ? (
+					<DropdownMenuItem
+						variant="destructive"
+						icon={<Prohibit size={15} />}
+						disabled={cancelRun.isPending}
+						onClick={() => setCancelOpen(true)}
+					>
+						Cancel run
+					</DropdownMenuItem>
+				) : null
+			}
+			summary={
+				<DetailFacts>
+					<DetailFact label="Assistant">
+						{tediNames[run.tediId] ?? "Assistant"}
+					</DetailFact>
+					{run.startedAt && (
+						<DetailFact label="Started">
+							<time dateTime={run.startedAt}>
+								{absoluteTime(run.startedAt)}
+							</time>
+						</DetailFact>
+					)}
+					{run.completedAt && (
+						<DetailFact label="Finished">
+							<time dateTime={run.completedAt}>
+								{absoluteTime(run.completedAt)}
+							</time>
+						</DetailFact>
+					)}
+					{run.workItemId && (
+						<DetailFact label="Work item">
+							<RunWorkItemLink workItemId={run.workItemId} />
+						</DetailFact>
+					)}
+				</DetailFacts>
+			}
+			summaryLabel="Run summary"
+		>
+			<AlertDialog open={cancelable && cancelOpen} onOpenChange={setCancelOpen}>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle>Cancel this run?</AlertDialogTitle>
+						<AlertDialogDescription>
+							The automation will be asked to stop. Its final terminal status
+							may take a moment to arrive.
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel>Keep running</AlertDialogCancel>
+						<AlertDialogAction
+							variant="destructive"
+							onClick={() => cancelRun.mutate()}
+						>
+							Cancel run
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
+			{readError}
+
+			{mutationError != null && (
+				<Alert variant="destructive">
+					<AlertDescription>
+						{errorMessage(
+							mutationError,
+							"The run action could not be completed.",
+						)}
+					</AlertDescription>
+				</Alert>
 			)}
 
-			{inspect.isPending && (
-				<LoadingArea className="h-64" label="Loading run" />
+			{run.error && <RunErrorAlert error={run.error} />}
+
+			{connectionGate && (
+				<ConnectionRecoveryNotice
+					gate={connectionGate}
+					checking={sendEvent.isPending}
+					onContinue={() =>
+						sendEvent.mutate({
+							type: connectionGate.eventType,
+							payload: {},
+						})
+					}
+				/>
 			)}
-			{/* The not-found verdict for this route lives here, not in a loader:
-			    only a settled NOT_FOUND says the run is gone. */}
-			{inspect.isError && (
-				<DetailUnavailable
-					resource="Run"
-					error={inspect.error}
-					onRetry={() => inspect.refetch()}
-					retrying={inspect.isFetching}
+			{waitingGates[0] && !connectionGate && (
+				<RunWaitingGate
+					gate={waitingGates[0]}
+					approveRun={approveRun}
+					rejectRun={rejectRun}
+					sendEvent={sendEvent}
 				/>
 			)}
 
-			{inspect.data && run && (
-				<>
-					<PageHeader>
-						<PageHeading>
-							<PageTitle>
-								{inspect.data.revision.skillSlug
-									? readableField(inspect.data.revision.skillSlug)
-									: "Workflow run"}
-							</PageTitle>
-							<PageMeta className="gap-x-5">
-								<li>
-									<RunStatusChip status={run.status} />
-								</li>
-								<li>
-									{run.createdBy === "schedule"
-										? "Scheduled run"
-										: "Started on request"}{" "}
-									· <strong>{tediNames[run.tediId] ?? "Assistant"}</strong>
-								</li>
-								{run.startedAt && (
-									<li>
-										Started{" "}
-										<strong>
-											<time dateTime={run.startedAt}>
-												{absoluteTime(run.startedAt)}
-											</time>
-										</strong>
-									</li>
-								)}
-								{run.completedAt && (
-									<li>
-										Finished{" "}
-										<strong>
-											<time dateTime={run.completedAt}>
-												{absoluteTime(run.completedAt)}
-											</time>
-										</strong>
-									</li>
-								)}
-								{run.workItemId && (
-									<li>
-										<RunWorkItemLink workItemId={run.workItemId} />
-									</li>
-								)}
-							</PageMeta>
-						</PageHeading>
-						<PageActions>
-							<SkillRunPauseResume
-								status={run.status}
-								pending={pauseRun.isPending || resumeRun.isPending}
-								onPause={() => pauseRun.mutate()}
-								onResume={() => resumeRun.mutate()}
-							/>
-							{run.status === "failed" && (
-								<AlertDialog>
-									<AlertDialogTrigger
-										render={
-											<Button
-												variant="outline"
-												icon={<ArrowCounterClockwise size={15} />}
-												disabled={!retryCandidate || retryRun.isPending}
-												title={
-													retryCandidate
-														? "Retry in a new run"
-														: "No engine-verified retry candidate"
-												}
-											/>
-										}
-									>
-										Retry
-									</AlertDialogTrigger>
-									<AlertDialogContent>
-										<AlertDialogHeader>
-											<AlertDialogTitle>
-												Retry this failed run?
-											</AlertDialogTitle>
-											<AlertDialogDescription>
-												This uses the engine-verified retry token and starts a
-												new run. It does not generically restart an arbitrary
-												run.
-											</AlertDialogDescription>
-										</AlertDialogHeader>
-										<AlertDialogFooter>
-											<AlertDialogCancel>Keep failed</AlertDialogCancel>
-											<AlertDialogAction
-												onClick={() =>
-													retryCandidate &&
-													retryRun.mutate(retryCandidate.restartId)
-												}
-											>
-												Retry run
-											</AlertDialogAction>
-										</AlertDialogFooter>
-									</AlertDialogContent>
-								</AlertDialog>
-							)}
-							{cancelable && (
-								<AlertDialog>
-									<AlertDialogTrigger
-										render={
-											<Button
-												variant="destructive"
-												icon={<Prohibit size={15} />}
-												disabled={cancelRun.isPending}
-											/>
-										}
-									>
-										Cancel
-									</AlertDialogTrigger>
-									<AlertDialogContent>
-										<AlertDialogHeader>
-											<AlertDialogTitle>Cancel this run?</AlertDialogTitle>
-											<AlertDialogDescription>
-												The automation will be asked to stop. Its final terminal
-												status may take a moment to arrive.
-											</AlertDialogDescription>
-										</AlertDialogHeader>
-										<AlertDialogFooter>
-											<AlertDialogCancel>Keep running</AlertDialogCancel>
-											<AlertDialogAction
-												variant="destructive"
-												onClick={() => cancelRun.mutate()}
-											>
-												Cancel run
-											</AlertDialogAction>
-										</AlertDialogFooter>
-									</AlertDialogContent>
-								</AlertDialog>
-							)}
-						</PageActions>
-					</PageHeader>
+			<RunRecordingNotes warnings={inspect.data.warnings} />
 
-					{mutationError != null && (
-						<Alert variant="destructive">
-							<AlertDescription>
-								{errorMessage(
-									mutationError,
-									"The run action could not be completed.",
-								)}
-							</AlertDescription>
-						</Alert>
-					)}
-
-					{run.error && <RunErrorAlert error={run.error} />}
-
-					{connectionGate && (
-						<ConnectionRecoveryNotice
-							gate={connectionGate}
-							checking={sendEvent.isPending}
-							onContinue={() =>
-								sendEvent.mutate({
-									type: connectionGate.eventType,
-									payload: {},
-								})
-							}
+			<SkillRunStepsSection
+				steps={inspect.data.steps}
+				toolCalls={inspect.data.toolCalls}
+				wallMs={run.costSummary?.wallMs}
+				cost={runCostReading(run.id, costs).reading}
+				failureItem={failureItem}
+			/>
+			<SkillRunStepRecordsSection runId={runId} />
+			<SkillRunUsefulnessSection runId={runId} />
+			<RunTimeline runId={runId} />
+			<Collapsible>
+				<CollapsibleDefaultTrigger>
+					Tool receipts and supporting records
+				</CollapsibleDefaultTrigger>
+				<CollapsibleDefaultContent>
+					<div className="grid gap-6">
+						<RunEvidenceSections
+							inspection={inspect.data}
+							artifacts={artifacts}
+							rationale={rationale}
 						/>
-					)}
-					{waitingGates[0] && !connectionGate && (
-						<RunWaitingGate
-							gate={waitingGates[0]}
-							approveRun={approveRun}
-							rejectRun={rejectRun}
-							sendEvent={sendEvent}
-						/>
-					)}
-
-					<RunRecordingNotes warnings={inspect.data.warnings} />
-
-					<SkillRunStepsSection
-						steps={inspect.data.steps}
-						toolCalls={inspect.data.toolCalls}
-						wallMs={run.costSummary?.wallMs}
-						cost={runCostReading(run.id, costs).reading}
-						failureItem={failureItem}
-					/>
-					<SkillRunStepRecordsSection runId={runId} />
-					<SkillRunUsefulnessSection runId={runId} />
-					<RunTimeline runId={runId} />
-					<Collapsible>
-						<CollapsibleDefaultTrigger>
-							Tool receipts and supporting records
-						</CollapsibleDefaultTrigger>
-						<CollapsibleDefaultContent>
-							<div className="grid gap-6">
-								<RunEvidenceSections
-									inspection={inspect.data}
-									artifacts={artifacts}
-									rationale={rationale}
-								/>
-							</div>
-						</CollapsibleDefaultContent>
-					</Collapsible>
-					<RunCostsSection run={run} costs={costs} />
-					<RunTechnicalSection run={run} definitionHealth={definitionHealth} />
-				</>
-			)}
-		</Page>
+					</div>
+				</CollapsibleDefaultContent>
+			</Collapsible>
+			<RunCostsSection run={run} costs={costs} />
+			<RunTechnicalSection run={run} definitionHealth={definitionHealth} />
+		</DetailLayout>
 	);
 }
 
