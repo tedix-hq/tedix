@@ -4,7 +4,8 @@ import {
 	resolveToolAnnotations,
 	type ToolConfig,
 } from "@tedix/api-contract/schemas/tools";
-import { checkSecretEgress, type ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler";
+import { checkSecretEgress } from "./handler-egress";
 import { parseConnectedCollectionRead } from "@tedix/mcp-shared/read-observation-receipt";
 import type { AppTool, ServerContext } from "./server-context";
 import type { OpenAiWidgetMeta } from "./types";
