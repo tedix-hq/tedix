@@ -45,3 +45,79 @@ it("shows organization names and notes while selecting by the original ref", asy
 		host.remove();
 	}
 });
+
+it("filters rows by typed text and shows context and price where known", async () => {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const models = [
+		{
+			ref: "anthropic/claude-a",
+			provider: "anthropic" as const,
+			modelId: "claude-a",
+			label: "Claude A",
+		},
+		{
+			ref: "openai/gpt-b",
+			provider: "openai" as const,
+			modelId: "gpt-b",
+			label: "GPT B",
+		},
+	];
+	const catalog = [
+		{
+			provider: "anthropic" as const,
+			modelId: "claude-a",
+			name: "Claude A",
+			contextTokens: 200_000,
+			outputTokens: 8_000,
+			imageInput: true,
+			reasoning: false,
+			toolCall: true,
+			fileInput: true,
+			reasoningEfforts: [],
+			inputUsdPerMillion: 3,
+			outputUsdPerMillion: 15,
+			cacheReadUsdPerMillion: null,
+			cacheWriteUsdPerMillion: null,
+		},
+	];
+	try {
+		await act(async () =>
+			root.render(
+				<ChatModelPicker
+					models={models}
+					choices={models}
+					catalog={catalog}
+					selectedRef={null}
+					onSelect={vi.fn()}
+				/>,
+			),
+		);
+		await act(async () => host.querySelector("button")!.click());
+		const rows = () =>
+			[...document.querySelectorAll('[role="menuitemradio"]')].map(
+				(row) => row.textContent,
+			);
+		expect(rows()).toHaveLength(2);
+		expect(rows()[0]).toContain("200K context");
+		expect(rows()[0]).toContain("$3 in / $15 out per 1M tokens");
+		expect(rows()[1]).not.toContain("context");
+
+		const input = document.querySelector<HTMLInputElement>(
+			'input[aria-label="Search models"]',
+		)!;
+		await act(async () => {
+			const set = Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!;
+			set.call(input, "gpt");
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		expect(rows()).toEqual(["GPT B"]);
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+	}
+});

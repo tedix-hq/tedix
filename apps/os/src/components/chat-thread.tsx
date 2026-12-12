@@ -619,6 +619,10 @@ export function ChatThread({
 		...modelCatalogQueryOptions(),
 		staleTime: 60_000,
 	});
+	const modelsDevCatalog = useQuery({
+		...osQuery.modelCatalog.listProviderModels.queryOptions({ input: {} }),
+		staleTime: 5 * 60_000,
+	});
 	const resolvableModels = useMemo(
 		() => modelCatalog.data?.models.filter((model) => model.allowed) ?? [],
 		[modelCatalog.data],
@@ -3062,6 +3066,7 @@ export function ChatThread({
 								<ChatModelPicker
 									models={resolvableModels}
 									choices={selectableModels}
+									catalog={modelsDevCatalog.data?.models}
 									unavailable={unavailableModels}
 									selectedRef={selectedModelRef}
 									favorites={favoriteModels.favorites}
