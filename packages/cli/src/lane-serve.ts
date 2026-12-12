@@ -1,3 +1,4 @@
+import { DispatcherRouting } from "./lane-dispatch-policy";
 import { RunMaintenance } from "./lane-run-maintenance";
 import { DispatcherLog } from "./lane-dispatch-log";
 import { DispatcherRules } from "./lane-dispatch-rules";
@@ -121,7 +122,6 @@ import {
 	executorName,
 	policyExecutors,
 	localExecutors,
-	parseRoutingPolicy,
 	readRoutingPolicy,
 	openCodeProviderFailureNote,
 	PROVIDER_AUTH_FAILURE_NOTE,
@@ -136,9 +136,6 @@ import {
 } from "./lane-routing";
 import { routeLocalWork, type LocalModelServers } from "./lane-local-routing";
 import {
-	withDiscoveredDirectRoutes,
-	withDiscoveredT3Routes,
-	type NativeModelCatalog,
 	routeOffer,
 	routePool,
 	ruleFor,
@@ -158,7 +155,7 @@ import {
 	type AttemptQuotaSample,
 	type ExecutorBudgets,
 } from "./lane-usage-pace";
-import { hostedAgentAdapters, loadT3, type T3Status } from "./t3";
+import { hostedAgentAdapters, loadT3 } from "./t3";
 import { BOOTSTRAP_AWAITING_APPROVAL } from "./external-agent";
 import {
 	cachedExecutorProbe,
@@ -166,11 +163,7 @@ import {
 	probeTediLane,
 } from "./lane-executor-probe";
 import { toolAvailability } from "./lane-routing-command";
-import {
-	parseRunnerPolicyResult,
-	runnerOnMenu,
-	type EffectiveRunnerPolicy,
-} from "./runner-policy-client";
+import { runnerOnMenu } from "./runner-policy-client";
 import { cachedExecutorPreflight } from "./lane-executor-preflight";
 import { AgentRuntime } from "./agent-runtime";
 import { AgentTurnUnconfirmedError } from "./lane-session";
@@ -260,7 +253,6 @@ import {
 	recordDispatcherCompletion,
 	recordDispatcherNextCheck,
 	recordDispatcherReliability,
-	recordDispatcherRoutingRevision,
 	writeDispatcherHealthSource,
 	type LocalDispatcherHealth,
 } from "./dispatcher-health";
@@ -652,17 +644,19 @@ export class LaneDispatcher {
 	private sendSteps: ReturnType<typeof createLaneStepSender>;
 	private pollMessages: ReturnType<typeof createLaneStepSender>;
 	private reportInspection: ReturnType<typeof createLaneInspectionReporter>;
-	private policy: RoutingPolicy;
-	private policyRaw?: string;
-	private organizationPolicy?: EffectiveRunnerPolicy;
-	private organizationPolicyError?: string;
+	private readonly routing: DispatcherRouting;
+	private get policy() {
+		return this.routing.policy;
+	}
+	private get organizationPolicy() {
+		return this.routing.organizationPolicy;
+	}
 	private get isCoordinated(): boolean {
 		return (
 			this.options.coordinated ||
 			this.organizationPolicy?.policy.coordinated === true
 		);
 	}
-	private lastPolicyError?: string;
 	private budgets: ExecutorBudgets = {};
 	private weeklySubscriptionReads = new Map<
 		string,
@@ -741,31 +735,15 @@ export class LaneDispatcher {
 			worker && !deps.createInspectionReporter
 				? worker.reportInspection
 				: this.deps.createInspectionReporter(options.scope);
-		if (options.routingConfig) {
-			const raw = readFileSync(options.routingConfig, "utf8");
-			this.policy = parseRoutingPolicy(raw);
-			this.policyRaw = raw;
-			this.log(
-				"routing-config-override",
-				undefined,
-				`Routing file: ${options.routingConfig}`,
-			);
-		} else {
-			// lane-routing.json caches the last organization policy the dispatcher
-			// applied, so a restart keeps routing while the policy is unreachable.
-			this.policy = readRoutingPolicy(undefined);
-			const cache = join(directory, "lane-routing.json");
-			try {
-				const raw = readFileSync(cache, "utf8");
-				this.policy = parseRoutingPolicy(raw);
-				this.log(
-					"routing-cache-loaded",
-					undefined,
-					`Routing cached policy: ${cache}`,
-				);
-			} catch {}
-		}
-		if (options.tedi) this.policy.tedi = options.tedi;
+		this.routing = new DispatcherRouting(
+			directory,
+			options,
+			this.log,
+			() => this.call(["work", "runner-policy-get"]),
+			this.deps,
+			this.availability,
+			() => this.tediStatus(),
+		);
 		this.availability.tedi = this.tediStatus();
 		const budgetPath = join(directory, "budgets.state");
 		if (existsSync(budgetPath))
@@ -1331,7 +1309,7 @@ export class LaneDispatcher {
 					);
 					return true;
 				}
-				await this.refreshRoutingPolicy();
+				await this.routing.refresh();
 				if (this.policy.startupCredits)
 					this.refreshCreditSpend(receipts, Date.now());
 				if ((await this.selectAuto(item, record)) !== undefined) return true;
@@ -1460,7 +1438,7 @@ export class LaneDispatcher {
 			return;
 		}
 		await this.rules.declare();
-		await this.refreshRoutingPolicy();
+		await this.routing.refresh();
 		this.events.idleItems.clear();
 		this.peerIdentityApprovals = peerDispatcherIdentityApprovals(
 			this.directory,
@@ -1516,7 +1494,7 @@ export class LaneDispatcher {
 				}
 				// Discovered models are offered, and preflighted, like configured ones.
 				if (traits.modelCatalog && probe.available)
-					await this.readModelCatalog(executor);
+					await this.routing.readModelCatalog(executor);
 				if (
 					this.options.executor === executor ||
 					this.options.executor === "any-local"
@@ -3201,171 +3179,6 @@ export class LaneDispatcher {
 		return null;
 	}
 
-	private async refreshRoutingPolicy() {
-		try {
-			const current = parseRunnerPolicyResult(
-				await this.call(["work", "runner-policy-get"]),
-			);
-			const previous = this.organizationPolicy;
-			const inherits = current?.revision === 0;
-			if (
-				current &&
-				!(inherits && this.options.routingConfig) &&
-				(!previous ||
-					current.revision > previous.revision ||
-					(inherits &&
-						previous.revision === 0 &&
-						JSON.stringify(current.policy.routing) !==
-							JSON.stringify(previous.policy.routing)))
-			) {
-				this.organizationPolicy = current;
-				this.policy = this.mergeOrganizationRouting(this.policy);
-				this.writeRoutingCache();
-				recordDispatcherRoutingRevision(this.directory, current.revision);
-				const source = inherits
-					? "inherited platform default"
-					: `organization revision ${current.revision}`;
-				const menu = inherits ? "local enrollment" : source;
-				this.log(
-					"runner-policy-reloaded",
-					undefined,
-					`Runner menu: ${menu}; routing: ${source} (cached ${this.routingCachePath()})`,
-				);
-			}
-			this.organizationPolicyError = undefined;
-		} catch (error) {
-			const detail = String(error);
-			if (this.organizationPolicyError !== detail)
-				this.log(
-					"runner-policy-unavailable",
-					undefined,
-					`Keeping current routing policy: ${detail}`,
-				);
-			this.organizationPolicyError = detail;
-		}
-		this.reloadRoutingPolicy();
-	}
-
-	/** The routing file: an explicit --routing-config path or the lane's cache. */
-	private routingCachePath() {
-		return (
-			this.options.routingConfig ?? join(this.directory, "lane-routing.json")
-		);
-	}
-
-	/**
-	 * A saved organization policy supplies shared routing and pricing while
-	 * keeping machine-local executor definitions, budget files and local
-	 * pricing overrides. An inherited policy applies only without an explicit
-	 * routing file.
-	 */
-	private mergeOrganizationRouting(
-		local: Pick<
-			RoutingPolicy,
-			| "executorDefinitions"
-			| "budgetFiles"
-			| "attemptPricing"
-			| "startupCredits"
-		>,
-	): RoutingPolicy {
-		const routing = this.organizationPolicy?.policy.routing;
-		if (!routing) return local as RoutingPolicy;
-		const attemptPricing = this.options.routingConfig
-			? routing.attemptPricing || local.attemptPricing
-				? { ...routing.attemptPricing, ...local.attemptPricing }
-				: undefined
-			: routing.attemptPricing;
-		const startupCredits =
-			this.options.routingConfig && local.startupCredits
-				? { ...routing.startupCredits, ...local.startupCredits }
-				: routing.startupCredits;
-		return {
-			...routing,
-			executorDefinitions: local.executorDefinitions,
-			budgetFiles: local.budgetFiles ?? {},
-			...(attemptPricing ? { attemptPricing } : {}),
-			...(startupCredits ? { startupCredits } : {}),
-			tedi: this.options.tedi ?? routing.tedi,
-		};
-	}
-
-	/** Persist the effective policy so a restart routes while offline. */
-	private writeRoutingCache() {
-		const path = this.routingCachePath();
-		try {
-			const raw = `${JSON.stringify(this.policy)}\n`;
-			if (existsSync(path) && readFileSync(path, "utf8") === raw) return;
-			const temporary = `${path}.tmp`;
-			writeFileSync(temporary, raw, { mode: 0o600 });
-			renameSync(temporary, path);
-			if (path === this.options.routingConfig) this.policyRaw = raw;
-			this.log(
-				"runner-policy-cached",
-				undefined,
-				`Routing policy cached at ${path}`,
-			);
-		} catch (error) {
-			this.log(
-				"runner-policy-cache-failed",
-				undefined,
-				`Could not cache routing policy at ${path}: ${String(error)}`,
-			);
-		}
-	}
-
-	/**
-	 * Reload the configured routing file before new dispatch decisions.
-	 * Partial, unreadable, or schema-invalid writes keep the last valid policy
-	 * so active work and subsequent admissions are not disrupted.
-	 */
-	private reloadRoutingPolicy(): RoutingPolicy {
-		const path = this.options.routingConfig;
-		if (!path) return this.policy;
-		let raw: string;
-		try {
-			raw = readFileSync(path, "utf8");
-		} catch (error) {
-			const detail = `Could not read routing config ${path}; keeping last valid configuration (${String(error)})`;
-			if (this.lastPolicyError !== detail) {
-				this.lastPolicyError = detail;
-				this.log("routing-config-invalid", undefined, detail);
-			}
-			return this.policy;
-		}
-		if (raw === this.policyRaw) {
-			this.lastPolicyError = undefined;
-			return this.policy;
-		}
-		try {
-			const file = parseRoutingPolicy(raw);
-			// The file is a cache of the organization policy plus machine-local
-			// executor definitions; organization routing fields stay governed.
-			const next = this.mergeOrganizationRouting(file);
-			if (this.options.tedi) next.tedi = this.options.tedi;
-			for (const id of Object.keys(this.policy.executorDefinitions ?? {})) {
-				const previous = configuredExecutor(this.policy, id);
-				const current = configuredExecutor(next, id);
-				if (previous?.command[0] !== current?.command[0])
-					delete this.availability[id as LocalExecutor];
-			}
-			this.policy = next;
-			this.policyRaw = raw;
-			this.lastPolicyError = undefined;
-			this.availability.tedi = this.tediStatus();
-			this.log(
-				"routing-config-reloaded",
-				undefined,
-				`Reloaded routing policy from ${path}`,
-			);
-		} catch (error) {
-			const detail = `Invalid routing config ${path}; keeping last valid configuration (${String(error)})`;
-			if (this.lastPolicyError !== detail) {
-				this.lastPolicyError = detail;
-				this.log("routing-config-invalid", undefined, detail);
-			}
-		}
-		return this.policy;
-	}
 	private reviewExcludedLane(item: DispatchItem) {
 		const differentModel =
 			this.organizationPolicy?.policy.checks?.differentModel ??
@@ -3518,72 +3331,6 @@ export class LaneDispatcher {
 			},
 		);
 	}
-	/**
-	 * Offer each configured model through every provider a harness can run
-	 * it on now: the T3 runner’s provider instances and each direct
-	 * harness's own model list. Recomputed from the configured policy on each
-	 * probe, so a provider that disappears stops being offered.
-	 */
-	private addDiscoveredRoutes() {
-		const base =
-			this.discoveredRoutes && this.policy === this.discoveredRoutes.to
-				? this.discoveredRoutes.from
-				: this.policy;
-		let to = this.t3Providers
-			? withDiscoveredT3Routes(base, this.t3Providers)
-			: base;
-		for (const [executor, { catalog }] of this.modelCatalogs)
-			if (catalog) to = withDiscoveredDirectRoutes(to, executor, catalog);
-		const counts = (policy: RoutingPolicy) => {
-			const count: Record<string, number> = {};
-			for (const rule of policy.rules)
-				for (const route of rule.routes)
-					count[route.executor] = (count[route.executor] ?? 0) + 1;
-			for (const [executor, tool] of Object.entries(policy.tools ?? {}))
-				count[executor] = (count[executor] ?? 0) + (tool?.menu?.length ?? 0);
-			return count;
-		};
-		const before = counts(base);
-		const added = Object.entries(counts(to))
-			.map(([executor, count]) => [executor, count - (before[executor] ?? 0)])
-			.filter(([, count]) => count)
-			.map(([executor, count]) => `${count} ${executor}`)
-			.join(", ");
-		if (added !== (this.discoveredRoutes?.added ?? ""))
-			this.log(
-				"routes-discovered",
-				undefined,
-				added
-					? `Offering discovered routes and menu choices through other providers: ${added}`
-					: "No other provider serves a configured model",
-			);
-		this.policy = to;
-		this.discoveredRoutes = { from: base, to, added };
-	}
-	private discoveredRoutes?: {
-		from: RoutingPolicy;
-		to: RoutingPolicy;
-		added: string;
-	};
-	private t3Providers?: T3Status["providers"];
-	private modelCatalogs = new Map<
-		LocalExecutor,
-		{ at: number; catalog?: NativeModelCatalog }
-	>();
-	/** Read a direct harness's model list at most every five minutes. */
-	private async readModelCatalog(executor: LocalExecutor) {
-		const cached = this.modelCatalogs.get(executor);
-		if (cached && Date.now() - cached.at < 5 * 60_000) return;
-		const catalog = await this.deps
-			.modelCatalog(executor)
-			.catch(() => undefined);
-		// A failed read keeps the last list instead of withdrawing its routes.
-		this.modelCatalogs.set(executor, {
-			at: Date.now(),
-			catalog: catalog ?? cached?.catalog,
-		});
-		this.addDiscoveredRoutes();
-	}
 	private async t3Availability(
 		executor: LocalExecutor,
 	): Promise<ExecutorAvailability> {
@@ -3601,8 +3348,7 @@ export class LaneDispatcher {
 			const t3Status = await this.deps.t3Probe();
 			recordT3Problem(this.directory);
 			recordT3Name(this.directory, t3Status.productName);
-			this.t3Providers = t3Status.providers;
-			this.addDiscoveredRoutes();
+			this.routing.updateProviders(t3Status.providers);
 			const ledgers = new Map(
 				policyExecutors(this.policy).flatMap((id) => {
 					const traits = agentTraits(id);
@@ -5314,7 +5060,7 @@ export class LaneDispatcher {
 					"Full Work read returned no valid acceptance contract version",
 				);
 			const fence = { ...admittedLaneFence(item), contractVersion };
-			const policy = this.reloadRoutingPolicy();
+			const policy = this.routing.reload();
 			if (requestedRun.getStore()?.direct) {
 				await Promise.all(
 					policyExecutors(policy).map(async (executor) => {
