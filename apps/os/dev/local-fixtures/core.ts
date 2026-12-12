@@ -13,7 +13,7 @@ import type {
 import type { AppRuntimeFiles } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { Organization } from "@tedix/api-contract/schemas/organization";
 import type { OsUserPreferences } from "@tedix/api-contract/schemas/user-settings";
-import type { OsBlueprintWithVisibility as OsBlueprint } from "@tedix/api-contract/contracts/os-workspaces";
+import type { OsBlueprintWithVisibility as OsBlueprint } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import type { OsBlueprintRevision } from "@tedix/api-contract/schemas/os-blueprints";
 import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
 import type {

@@ -11,7 +11,7 @@ import {
 import type { QueryClient } from "@tanstack/react-query";
 // The contract module is pure zod/oRPC metadata — safe at module scope (the
 // import-inertness rule bans only the app-bootstrap modules).
-import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
+import { outputsContract } from "@tedix/api-contract/contracts/os-workspaces-outputs";
 import type {
 	OsDocumentBlock,
 	OsOutputContent,
@@ -502,8 +502,6 @@ const DOCUMENT_BLOCK_SCHEMA = {
 // remapped fields (markdown `content`, the simplified op unions) stay
 // hand-written extras because they are tool-surface projections, not contract
 // shapes.
-
-const outputsContract = osWorkspacesContract.outputs;
 
 const REVISE_OUTPUT_SCHEMA = deriveToolSchema(
 	contractInputSchema(outputsContract.revise),

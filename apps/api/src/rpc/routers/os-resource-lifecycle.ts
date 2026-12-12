@@ -1,8 +1,6 @@
 import { implement } from "@orpc/server";
-import {
-	type OsBlueprintWithVisibility,
-	osWorkspacesContract,
-} from "@tedix/api-contract/contracts/os-workspaces";
+import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
+import type { OsBlueprintWithVisibility } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import {
 	deleteOsBlueprint,

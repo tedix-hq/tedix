@@ -2,7 +2,7 @@ import { DownloadSimple, Trash } from "@phosphor-icons/react";
 import type {
 	OsBlueprintVisibility,
 	OsBlueprintWithVisibility,
-} from "@tedix/api-contract/contracts/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import type {
 	OsBlueprintDefinition,
 	OsBlueprintStatus,

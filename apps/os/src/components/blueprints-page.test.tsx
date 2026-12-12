@@ -1,4 +1,4 @@
-import type { OsBlueprintWithVisibility } from "@tedix/api-contract/contracts/os-workspaces";
+import type { OsBlueprintWithVisibility } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import type {
 	OsBlueprintDefinition,
 	OsBlueprintRevision,

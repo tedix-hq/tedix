@@ -5,7 +5,7 @@ import {
 	type WorkflowOutputOperation,
 } from "../../services/os-workflow-output-access";
 import type { ORPCError } from "@orpc/server";
-import type { OsBlueprintWithVisibility } from "@tedix/api-contract/contracts/os-workspaces";
+import type { OsBlueprintWithVisibility } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import {
 	type OsBlueprintPreflight,
 	type OsBlueprintRevision,

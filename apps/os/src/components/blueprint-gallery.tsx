@@ -1,4 +1,4 @@
-import type { OsBlueprintGalleryItem } from "@tedix/api-contract/contracts/os-workspaces";
+import type { OsBlueprintGalleryItem } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useState } from "react";

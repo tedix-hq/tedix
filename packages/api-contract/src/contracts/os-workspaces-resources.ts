@@ -1,0 +1,339 @@
+import "@orpc/openapi/extensions/route";
+import {
+	AvailableWorkspaceConnectionSchema,
+	LinkWorkspaceConnectionsInputSchema,
+	LinkWorkspaceConnectionsResultSchema,
+} from "../schemas/workspace-available-connections";
+import { oc } from "@orpc/contract";
+import * as z from "zod";
+import {
+	WorkspaceFileMetadataSchema,
+	WorkspaceChatFileInputSchema,
+	WorkspaceChatFileLocationSchema,
+	WorkspaceFileReferenceSchema,
+	WorkspaceFilePartSchema,
+} from "../schemas/workspace-files";
+import { ExecutionRequirementSchema } from "../schemas/execution-evidence";
+import {
+	OsWorkspacePdfReadSchema,
+	OsWorkspaceDriveFileInputSchema,
+	OsWorkspaceDriveListInputSchema,
+	OsWorkspaceDriveListResultSchema,
+	OsWorkspaceDriveReadSchema,
+	OsWorkspaceResourceSchema,
+	OsWorkspaceResourceSelectionSchema,
+	OsWorkspaceResourceSlotSchema,
+	OsWorkspaceResourceStatusSchema,
+} from "@tedix/api-contract/schemas/os-workspace-resources";
+import {
+	listLimitSchema,
+	workspaceIdInput,
+	nameSchema,
+} from "@tedix/api-contract/schemas/os-workspace-procedure-schemas";
+
+export const resourcesContract = oc.router({
+	availableConnections: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/resources/available-connections",
+			summary: "List the signed-in person's connection choices",
+		})
+		.input(workspaceIdInput)
+		.output(z.array(AvailableWorkspaceConnectionSchema)),
+	linkConnections: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/resources/link-connections",
+			summary: "Add selected connected accounts to a workspace",
+		})
+		.input(LinkWorkspaceConnectionsInputSchema)
+		.output(LinkWorkspaceConnectionsResultSchema),
+	requestFileUpload: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/files/upload",
+			summary: "Request a workspace file upload",
+			description:
+				"Request signed upload URLs (15 min) for up to 200 MiB. Each successful PUT returns a JSON receipt with partNumber and etag. Pass those receipts in order to confirmFileUpload or confirmChatFileUpload for chatOnly.",
+		})
+		.input(
+			WorkspaceFileMetadataSchema.extend({
+				workspaceId: z.uuid(),
+				chatOnly: z.literal(true).optional(),
+			}),
+		)
+		.output(
+			z.object({
+				resourceId: z.uuid(),
+				expiresAt: z.iso.datetime(),
+				partSize: z.number(),
+				parts: z.array(
+					z.object({
+						partNumber: z.number(),
+						url: z.url(),
+						size: z.number(),
+					}),
+				),
+			}),
+		),
+	confirmFileUpload: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/files/confirm",
+			summary: "Confirm a workspace file upload",
+			description:
+				"Confirm with the resourceId from requestFileUpload and the ordered partNumber and etag receipts from the successful PUT responses. Set document to also create a previewable Output. Safe to retry with the same resourceId and receipts.",
+		})
+		.input(
+			WorkspaceFileReferenceSchema.extend({
+				parts: z.array(WorkspaceFilePartSchema).min(1).max(25),
+				document: z
+					.boolean()
+					.optional()
+					.describe("Also publish a document preview in Files"),
+			}),
+		)
+		.output(
+			z.object({
+				resource: OsWorkspaceResourceSchema,
+				outputId: z.uuid().optional(),
+			}),
+		),
+	confirmChatFileUpload: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/chat-files/confirm",
+			summary: "Confirm an upload for a workspace chat",
+		})
+		.input(
+			WorkspaceFileReferenceSchema.extend({
+				parts: z.array(WorkspaceFilePartSchema).min(1).max(25),
+			}),
+		)
+		.output(WorkspaceFileMetadataSchema.extend({ resourceId: z.uuid() })),
+	saveChatFile: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/chat-files/save",
+			summary: "Save a chat attachment to workspace Files",
+		})
+		.input(WorkspaceChatFileInputSchema)
+		.output(z.object({ outputId: z.uuid() })),
+	getFile: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/files/{resourceId}",
+			summary: "Get an authenticated workspace file preview",
+			description:
+				"Get a 5-minute preview URL. Requests still require the caller's credential and workspace access.",
+		})
+		.input(
+			WorkspaceFileReferenceSchema.extend({
+				chat: WorkspaceChatFileLocationSchema.optional(),
+			}),
+		)
+		.output(
+			WorkspaceFileMetadataSchema.extend({
+				url: z.string(),
+				expiresAt: z.iso.datetime(),
+			}),
+		),
+	list: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/resources",
+			summary: "List external resources selected for a Workspace",
+			description: "List workspace resources without credentials.",
+		})
+		.input(
+			workspaceIdInput.extend({
+				status: OsWorkspaceResourceStatusSchema.optional().describe(
+					"Omit for active and removed resources",
+				),
+				limit: listLimitSchema,
+			}),
+		)
+		.output(
+			z.object({
+				items: z.array(OsWorkspaceResourceSchema),
+				truncated: z.boolean(),
+			}),
+		),
+	create: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/resources",
+			summary: "Add a concrete external resource to a Workspace",
+			description: "Attach a provider reference using an existing connection.",
+		})
+		.input(
+			workspaceIdInput.extend({
+				selection: OsWorkspaceResourceSelectionSchema,
+				slot: OsWorkspaceResourceSlotSchema.optional().describe(
+					"Omit to leave the workspace slot unassigned",
+				),
+			}),
+		)
+		.output(z.object({ resource: OsWorkspaceResourceSchema })),
+	listDriveFiles: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/resources/{resourceId}/drive-files",
+			summary: "List files directly inside a connected Drive folder",
+			description:
+				"List direct children of an attached Drive folder with access rechecked.",
+		})
+		.input(OsWorkspaceDriveListInputSchema.extend(workspaceIdInput.shape))
+		.output(OsWorkspaceDriveListResultSchema),
+	readDriveFile: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/resources/{resourceId}/drive-file",
+			summary: "Read a byte range of a connected Drive file",
+			description:
+				"Read up to 8192 bytes (base64) from an attached Drive file or direct child. Native files are exported. Send expectedVersion on later ranges.",
+		})
+		.input(OsWorkspaceDriveFileInputSchema.extend(workspaceIdInput.shape))
+		.output(z.object({ read: OsWorkspaceDriveReadSchema })),
+	readPdf: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/resources/{resourceId}/pdf",
+			summary: "Read pages from an exact Workspace-bound PDF",
+			description:
+				"Read bounded, page-numbered PDF text and a content hash through the authorized connection.",
+		})
+		.input(
+			workspaceIdInput.extend({
+				resourceId: z.string().uuid(),
+				pageStart: z.number().int().min(1).max(1000).default(1),
+				pageLimit: z.number().int().min(1).max(2).default(1),
+				charOffset: z.number().int().min(0).max(200000).default(0),
+			}),
+		)
+		.output(z.object({ pdf: OsWorkspacePdfReadSchema })),
+	get: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/resources/{resourceId}",
+			summary: "Get a workspace resource",
+		})
+		.input(workspaceIdInput.extend({ resourceId: z.string().uuid() }))
+		.output(z.object({ resource: OsWorkspaceResourceSchema })),
+	startRepositoryWork: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/resources/{resourceId}/repository-work",
+			summary: "Prepare governed work for a Workspace repository",
+			description:
+				"Creates or reuses one accepted canonical Work Item linked to an active Workspace project. The returned dispatch is submitted through Home/kernel; repository credentials remain in the canonical connection and GitHub App authorities.",
+		})
+		.input(
+			workspaceIdInput
+				.extend({
+					resourceId: z.string().uuid(),
+					expectedUpdatedAt: z.string().min(1),
+					projectId: z.string().uuid(),
+					tediId: z.string().uuid(),
+					task: z.string().trim().min(1).max(200),
+					outcome: z.string().trim().min(1).max(2000),
+					idempotencyKey: z.string().uuid(),
+				})
+				.strict(),
+		)
+		.output(
+			z
+				.object({
+					workItemId: z.string().uuid(),
+					dispatch: z
+						.object({
+							content: z.string(),
+							delegateToTediId: z.string().uuid(),
+							idempotencyKey: z.string().uuid(),
+							metadata: z
+								.object({
+									executionRequirement: ExecutionRequirementSchema,
+									needsEmbodiedSurface: z.literal(true),
+									repository: z
+										.object({
+											repositoryId: z.number().int().positive(),
+											fullName: z.string(),
+											installationId: z.number().int().positive(),
+											providerId: z.literal("github"),
+											resourceId: z.string().uuid(),
+										})
+										.strict(),
+									workItemId: z.string().uuid(),
+								})
+								.strict(),
+						})
+						.strict(),
+				})
+				.strict(),
+		),
+	rebind: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/resources/{resourceId}/rebind",
+			summary: "Change the connection requirement for one Workspace resource",
+			description:
+				"Preserves the Workspace resource ID and exact provider object while changing its personal or organization connection requirement. Uses expectedUpdatedAt to reject stale edits. Does not move or copy a credential.",
+		})
+		.input(
+			workspaceIdInput.extend({
+				resourceId: z.string().uuid(),
+				expectedUpdatedAt: z.string(),
+				connectionScope: z.enum(["tenant", "user"]),
+				providerAccess: z
+					.object({ canRead: z.literal(true), canWrite: z.boolean() })
+					.strict()
+					.optional(),
+				connectionInstanceId: z.string().uuid().optional(),
+				requiredScopes: z
+					.array(z.string().trim().min(1).max(300))
+					.max(50)
+					.optional()
+					.describe("Omit to retain the current required scopes"),
+			}),
+		)
+		.output(z.object({ resource: OsWorkspaceResourceSchema })),
+	rename: oc
+		.route({
+			method: "PATCH",
+			path: "/workspaces/{workspaceId}/resources/{resourceId}",
+			summary: "Update a Workspace resource name or slot",
+			description:
+				"Changes the name, slot, or both at the observed revision. Omit slot to preserve it; null clears it. Slots use lower snake_case and are unique within the Workspace, including removed references.",
+		})
+		.input(
+			workspaceIdInput
+				.extend({
+					resourceId: z.string().uuid(),
+					name: nameSchema.optional(),
+					slot: OsWorkspaceResourceSlotSchema.nullable().optional(),
+					expectedUpdatedAt: z.string(),
+				})
+				.refine(
+					(value) => value.name !== undefined || value.slot !== undefined,
+					{
+						message: "Provide a name or slot to update",
+					},
+				),
+		)
+		.output(z.object({ resource: OsWorkspaceResourceSchema })),
+	remove: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/resources/{resourceId}/remove",
+			summary: "Remove a Workspace resource without revoking its connection",
+			description:
+				"Remove a resource reference without revoking its connection.",
+		})
+		.input(
+			workspaceIdInput.extend({
+				resourceId: z.string().uuid(),
+				expectedUpdatedAt: z.string(),
+			}),
+		)
+		.output(z.object({ resource: OsWorkspaceResourceSchema })),
+});

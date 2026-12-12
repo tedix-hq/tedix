@@ -1,5 +1,5 @@
 import { Plus, UploadSimple } from "@phosphor-icons/react";
-import type { OsBlueprintWithVisibility } from "@tedix/api-contract/contracts/os-workspaces";
+import type { OsBlueprintWithVisibility } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getOsSurface } from "@/lib/os-navigation";
 import { useState } from "react";

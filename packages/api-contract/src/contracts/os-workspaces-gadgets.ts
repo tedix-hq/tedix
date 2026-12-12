@@ -1,0 +1,445 @@
+import "@orpc/openapi/extensions/route";
+import { oc } from "@orpc/contract";
+import * as z from "zod";
+import {
+	AcknowledgeDependentsSchema,
+	JsonValueSchema,
+} from "../schemas/common";
+import {
+	AppRuntimeCodeSchema,
+	AppRuntimeFilesSha256Schema,
+	AppRuntimeFilesSchema,
+} from "../schemas/os-app-runtime";
+import {
+	OsGadgetExecutionSchema,
+	OsGadgetExecutionStatusSchema,
+	OsGadgetExecutionOutputCopySchema,
+	OsGadgetExecutionOutputCutoverSchema,
+	OsGadgetExportDescriptorSchema,
+	OsGadgetManifestWriteSchema,
+	OsGadgetRevisionSchema,
+	OsGadgetSchema,
+	OsSidebarPageSchema,
+	OsGadgetStatusSchema,
+	OsWorkspaceAppSearchItemSchema,
+} from "@tedix/api-contract/schemas/os-gadgets";
+import {
+	revisionConflictErrors,
+	listLimitSchema,
+	workspaceIdInput,
+	gadgetIdInput,
+	nameSchema,
+	descriptionSchema,
+} from "@tedix/api-contract/schemas/os-workspace-procedure-schemas";
+
+const executionIdInput = gadgetIdInput.extend({
+	executionId: z.string().uuid(),
+});
+
+export const gadgetsContract = oc.router({
+	installOutputEditor: oc
+		.route({
+			method: "POST",
+			summary: "Attach or explicitly upgrade a workspace output editor app",
+		})
+		.input(
+			z.strictObject({
+				workspaceId: z.string().uuid(),
+				outputId: z.string().uuid(),
+				kind: z.enum(["document", "sheet", "presentation"]),
+				upgradeFromRevisionId: z
+					.string()
+					.uuid()
+					.optional()
+					.describe(
+						"Explicitly replace the editor program only if this app revision is still current. Document content and history are preserved.",
+					),
+			}),
+		)
+		.output(z.object({ gadget: OsGadgetSchema })),
+	installDocument: oc
+		.route({
+			method: "POST",
+			summary: "Attach a Doc blueprint app to an existing workspace document",
+		})
+		.input(
+			z.strictObject({
+				workspaceId: z.string().uuid(),
+				outputId: z.string().uuid(),
+			}),
+		)
+		.output(z.object({ gadget: OsGadgetSchema })),
+	installWorkDefaults: oc
+		.route({
+			method: "POST",
+			summary: "Install the default Activity and Decisions apps",
+		})
+		.input(z.strictObject({}))
+		.output(z.object({ workspaceId: z.string().uuid() })),
+	workApps: oc
+		.route({ method: "GET" })
+		.input(
+			z.strictObject({
+				limit: listLimitSchema,
+				entry: z
+					.string()
+					.trim()
+					.min(1)
+					.max(200)
+					.optional()
+					.describe(
+						"Only installed apps with this manifest entry, oldest first",
+					),
+				sidebar: OsSidebarPageSchema.optional().describe(
+					"Only apps placed on this sidebar page, oldest first",
+				),
+				projectDashboardsInWorkspace: z
+					.uuid()
+					.optional()
+					.describe("Only project dashboard copies in this workspace."),
+			}),
+		)
+		.output(
+			z.object({
+				items: z.array(
+					z.object({
+						gadget: OsGadgetSchema,
+						currentRevision: OsGadgetRevisionSchema,
+					}),
+				),
+				truncated: z.boolean(),
+			}),
+		),
+	search: oc
+		.route({ method: "GET", summary: "Search apps in visible workspaces" })
+		.input(
+			z.strictObject({
+				query: z
+					.string()
+					.trim()
+					.min(1)
+					.max(200)
+					.refine(
+						(value) => value.split(/\s+/).length <= 12,
+						"Use at most 12 search terms",
+					),
+				limit: listLimitSchema,
+			}),
+		)
+		.output(z.object({ items: z.array(OsWorkspaceAppSearchItemSchema) })),
+	list: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/gadgets",
+			summary: "List apps in a Tedix OS workspace",
+		})
+		.input(
+			workspaceIdInput.extend({
+				status: OsGadgetStatusSchema.optional().describe(
+					"Filter by lifecycle status; omitted returns all statuses",
+				),
+				limit: listLimitSchema,
+				offset: z.number().int().nonnegative().optional(),
+			}),
+		)
+		.output(
+			z.object({
+				items: z.array(OsGadgetSchema),
+				/** True when more rows exist beyond `limit`. */
+				truncated: z.boolean(),
+				nextOffset: z.number().int().nonnegative().nullable().optional(),
+			}),
+		),
+	create: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/gadgets",
+			summary: "Create a Tedix OS app",
+			description:
+				"Creates the app record only; the first `gadgets.revise` call records revision 1 and sets currentRevisionId.",
+		})
+		.input(
+			workspaceIdInput.extend({
+				name: nameSchema,
+				description: descriptionSchema,
+			}),
+		)
+		.output(z.object({ gadget: OsGadgetSchema })),
+	get: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/gadgets/{gadgetId}",
+			summary: "Get a Tedix OS app with its current revision",
+		})
+		.input(gadgetIdInput)
+		.output(
+			z.object({
+				gadget: OsGadgetSchema,
+				currentRevision: OsGadgetRevisionSchema.nullable().describe(
+					"Null until the first revision is recorded",
+				),
+			}),
+		),
+	revise: oc
+		.errors(revisionConflictErrors)
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/gadgets/{gadgetId}/revisions",
+			summary: "Record a new Tedix OS app revision",
+			description:
+				"Appends the next revision (max+1) and advances currentRevisionId in one D1 batch. With expectedRevision set, a concurrent revision write fails as the typed CONFLICT error instead of double-writing.",
+		})
+		.input(
+			gadgetIdInput.extend({
+				manifest: OsGadgetManifestWriteSchema,
+				files: AppRuntimeFilesSchema.optional().describe(
+					"Source files of a runtime app (entry tedix:runtime/v1); required for that entry, refused for every other",
+				),
+				sourceArtifactRef: z
+					.string()
+					.min(1)
+					.max(512)
+					.optional()
+					.describe(
+						"Reference to the built artifact this revision was recorded from; omit for manifest-only revisions",
+					),
+				expectedRevision: z
+					.number()
+					.int()
+					.nonnegative()
+					.optional()
+					.describe(
+						"Optimistic-concurrency guard: the current revision number the caller last read (0 for an app with no revisions). Omitted writes append unconditionally.",
+					),
+			}),
+		)
+		.output(
+			z.object({
+				gadget: OsGadgetSchema,
+				revision: OsGadgetRevisionSchema,
+			}),
+		),
+	getCode: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/gadgets/{gadgetId}/code",
+			summary: "Read the source files of a runtime app revision",
+			description:
+				"Returns the files recorded with the current revision (or the named one) of an app whose entry is tedix:runtime/v1; null when that revision carries no code.",
+		})
+		.input(
+			gadgetIdInput.extend({
+				revisionId: z
+					.string()
+					.uuid()
+					.optional()
+					.describe("A past revision; omitted reads the current one"),
+				knownFilesSha256: z
+					.array(AppRuntimeFilesSha256Schema)
+					.max(32)
+					.optional()
+					.describe(
+						"Hashes of files the caller already holds. When the revision's files match one, the answer carries the hash without the files.",
+					),
+			}),
+		)
+		.output(z.object({ code: AppRuntimeCodeSchema.nullable() })),
+	archive: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/gadgets/{gadgetId}/archive",
+			summary: "Archive a Tedix OS app",
+			description:
+				"Archiving is refused while share links, skill read grants, open collaboration proposals or live executions still point at the app; acknowledgeDependents confirms that list.",
+		})
+		.input(
+			gadgetIdInput.extend({
+				acknowledgeDependents: AcknowledgeDependentsSchema,
+			}),
+		)
+		.output(z.object({ gadget: OsGadgetSchema })),
+	restore: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/gadgets/{gadgetId}/restore",
+			summary: "Restore an archived Tedix OS app",
+			description:
+				"Returns an archived app to active, with its current revision, state, share links and grants as they were. Restoring an active app returns it unchanged.",
+		})
+		.input(gadgetIdInput)
+		.output(z.object({ gadget: OsGadgetSchema })),
+	rename: oc
+		.route({
+			method: "PATCH",
+			path: "/workspaces/{workspaceId}/gadgets/{gadgetId}",
+			summary: "Rename a Tedix OS app",
+			description:
+				"Updates only the app's display name; revisions, manifest, and status remain unchanged.",
+		})
+		.input(gadgetIdInput.extend({ name: nameSchema }))
+		.output(z.object({ gadget: OsGadgetSchema })),
+	run: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/gadgets/{gadgetId}/executions",
+			summary: "Run a Tedix OS app under policy admission",
+			description:
+				"Dispatches a governed execution against the app's current revision and records the receipt: actor, executing tedi, pinned revision, granted capabilities, policy decision, and runtime lineage. Requested capabilities must be a subset of the revision manifest's declared capabilities; an archived app, an app with no revision, or an undeclared capability records a denied receipt instead of executing. The manifest's governed skill (skillSlug, or entry when it is a skill slug) executes through skill-runtime after capability/policy preflight and inference-budget admission. A missing/non-executable skill, blocked preflight, or budget denial records a denied receipt with reasons. Policy-required approval, or an explicit approvalMode of required, parks the receipt awaiting_approval with a human approval request; otherwise the receipt pins the dispatched run lineage and the runtime settles it. Callers never self-report execution completion.",
+		})
+		.input(
+			gadgetIdInput.extend({
+				input: JsonValueSchema.optional().describe(
+					"Execution input recorded on the receipt and passed to the dispatched skill as params; omit when the run takes none",
+				),
+				capabilities: z
+					.array(z.string().min(1).max(200))
+					.max(100)
+					.optional()
+					.describe(
+						"Capabilities requested for this run; defaults to every capability the current revision declares",
+					),
+				tediId: z
+					.string()
+					.uuid()
+					.describe(
+						"The organization-owned tedi that executes this governed run",
+					),
+				approvalMode: z
+					.enum(["policy", "required"])
+					.default("policy")
+					.describe(
+						"policy follows the active tenant policy; required is a one-way stricter caller posture that always parks for explicit human approval and can never bypass a policy approval",
+					),
+				workItemId: z
+					.string()
+					.uuid()
+					.optional()
+					.describe(
+						"Work Item to admit with the dispatched run; recorded on the receipt lineage",
+					),
+				resourceDelegationIds: z.array(z.string().uuid()).max(20).default([]),
+				idempotencyKey: z
+					.string()
+					.min(1)
+					.max(128)
+					.optional()
+					.describe(
+						"Stable caller key: repeats derive the same execution id, so a duplicate returns the already-recorded receipt instead of admitting twice. Defaults to a random key (no dedupe)",
+					),
+			}),
+		)
+		.output(
+			z.object({
+				execution: OsGadgetExecutionSchema.describe(
+					"The runtime-owned receipt: denied when admission refused it, awaiting_approval when parked for a human decision, or queued/running/completed/failed/canceled from governed runtime evidence",
+				),
+			}),
+		),
+	delete: oc
+		.route({
+			method: "DELETE",
+			path: "/workspaces/{workspaceId}/gadgets/{gadgetId}",
+			summary: "Permanently delete an archived Tedix OS app",
+			description:
+				"Requires os:admin, an already-archived App, and no unrevoked share links. Deletes its immutable revision rows; execution and audit evidence deliberately survive by stable id.",
+		})
+		.input(
+			gadgetIdInput.extend({
+				acknowledgeDependents: AcknowledgeDependentsSchema.describe(
+					"Deleting is refused while share links, skill read grants, open collaboration proposals or live executions still point at the app; acknowledgeDependents confirms that list.",
+				),
+			}),
+		)
+		.output(z.object({ deleted: z.literal(true) })),
+});
+
+export const executionsContract = oc.router({
+	list: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/gadgets/{gadgetId}/executions",
+			summary: "List Tedix OS app execution receipts",
+		})
+		.input(
+			gadgetIdInput.extend({
+				status: OsGadgetExecutionStatusSchema.optional().describe(
+					"Filter by receipt status; omitted returns all statuses",
+				),
+				callId: z
+					.uuid()
+					.optional()
+					.describe("Return runtime traces for this app call"),
+				includeTraces: z.boolean().optional(),
+				limit: listLimitSchema,
+			}),
+		)
+		.output(
+			z.object({
+				items: z.array(OsGadgetExecutionSchema),
+				/** True when more rows exist beyond `limit`. */
+				truncated: z.boolean(),
+			}),
+		),
+	get: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/gadgets/{gadgetId}/executions/{executionId}",
+			summary: "Get a Tedix OS app execution receipt",
+		})
+		.input(executionIdInput)
+		.output(z.object({ execution: OsGadgetExecutionSchema })),
+	copyOutput: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/gadgets/{gadgetId}/executions/{executionId}/output-copy",
+			summary:
+				"Copy and verify one completed direct app call output in its workspace",
+			description:
+				"Requires a machine agent session. By default copies and verifies the output. An explicit matching digest may publish the workspace copy for reads or clear the redundant source after publication.",
+		})
+		.input(
+			executionIdInput.extend({
+				cutover: OsGadgetExecutionOutputCutoverSchema.optional(),
+			}),
+		)
+		.output(OsGadgetExecutionOutputCopySchema),
+	archiveDetachedOutputs: oc
+		.route({
+			method: "POST",
+			path: "/gadget-executions/archive-detached-outputs",
+			summary:
+				"Archive completed direct app outputs for archived private or missing workspaces",
+			description:
+				"Requires a machine app-admin scope and a current Work attempt. Verifies each archived copy before clearing its inline body. Returns only the verified execution IDs.",
+		})
+		.input(
+			z.object({
+				workItemId: z.uuid(),
+				attemptId: z.uuid(),
+				executionIds: z.array(z.uuid()).min(1).max(10),
+			}),
+		)
+		.output(z.object({ verifiedExecutionIds: z.array(z.uuid()) })),
+	export: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/gadgets/{gadgetId}/executions/{executionId}/exports",
+			summary: "Download a declared app execution export",
+			description:
+				"Resolves the descriptor from the exact app revision pinned by the completed execution, verifies the successful skill-run artifact and its declared media type, and mints a short-lived attachment URL. Source-derived executions are refused because a bearer URL cannot carry viewer-time source authorization.",
+		})
+		.input(
+			executionIdInput.extend({
+				exportId: OsGadgetExportDescriptorSchema.shape.id,
+			}),
+		)
+		.output(
+			z.object({
+				descriptor: OsGadgetExportDescriptorSchema,
+				fileName: z.string(),
+				sizeBytes: z.number().int().nonnegative(),
+				url: z.string().url(),
+				urlExpiresAt: z.string(),
+			}),
+		),
+});

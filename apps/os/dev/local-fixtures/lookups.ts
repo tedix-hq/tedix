@@ -9,7 +9,7 @@ import type {
 	HomeConversation,
 	HomeRun,
 } from "@tedix/api-contract/schemas/kernel-runtime";
-import type { OsBlueprintWithVisibility as OsBlueprint } from "@tedix/api-contract/contracts/os-workspaces";
+import type { OsBlueprintWithVisibility as OsBlueprint } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import type {
 	OsBlueprintPreflight,
 	OsBlueprintRevision,

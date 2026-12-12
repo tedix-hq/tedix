@@ -1,4 +1,4 @@
-import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
+import { outputsContract } from "@tedix/api-contract/contracts/os-workspaces-outputs";
 import { OsDocumentPatchOpSchema } from "@tedix/api-contract/schemas/os-output-content";
 import type { WebMcpToolDef } from "@tedix/webmcp-core/model-context";
 import { expect, it } from "vite-plus/test";
@@ -53,7 +53,6 @@ function asZodObject(schema: unknown): z.ZodObject<z.ZodRawShape> {
 }
 
 it("every CAS write tool requires expectedRevision the contract keeps optional", () => {
-	const outputsContract = osWorkspacesContract.outputs;
 	const pairs: Array<[string, ContractProcedure]> = [
 		["revise_output", outputsContract.revise],
 		["patch_document", outputsContract.patchDocument],

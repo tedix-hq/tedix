@@ -596,7 +596,12 @@ async function collect(): Promise<ContractProcedureInput[]> {
 	const files = readdirSync(CONTRACTS_DIR)
 		.filter((f) => f.endsWith(".ts") && !f.includes(".test."))
 		.sort();
-	const entries: ContractProcedureInput[] = [];
+	const entries: (ContractProcedureInput & {
+		inputSchemas: unknown;
+		outputSchemas: unknown;
+		routePath?: string;
+		prefix?: string;
+	})[] = [];
 	for (const file of files) {
 		const mod = (await import(join(CONTRACTS_DIR, file))) as Record<
 			string,
@@ -611,19 +616,29 @@ async function collect(): Promise<ContractProcedureInput[]> {
 			): void => {
 				if (depth > 8) return;
 				const orpc = node["~orpc"] as
-					| { inputSchemas?: unknown; meta?: Record<string, unknown> }
+					| {
+							inputSchemas?: unknown;
+							outputSchemas?: unknown;
+							meta?: Record<string, unknown>;
+					  }
 					| undefined;
 				if (orpc?.inputSchemas) {
 					const schemas = orpc.inputSchemas;
 					const schema = Array.isArray(schemas) ? schemas[0] : schemas;
 					const openapi = (orpc.meta?.["~openapi"] ?? {}) as {
 						method?: string;
+						path?: string;
+						prefix?: string;
 					};
 					entries.push({
 						file,
 						procedure: path,
 						method: openapi.method ?? "?",
 						strictness: classify(schema),
+						inputSchemas: schemas,
+						outputSchemas: orpc.outputSchemas,
+						routePath: openapi.path,
+						prefix: openapi.prefix,
 					});
 					return;
 				}
@@ -641,7 +656,35 @@ async function collect(): Promise<ContractProcedureInput[]> {
 			walk(exported as Record<string, unknown>, exportName, 0);
 		}
 	}
-	return entries;
+	// oRPC adds the router prefix when mounting a group but keeps the schema
+	// arrays. Count a fragment at its mounted location, where the baseline
+	// already tracks it. Standalone exports and distinct mounts still count.
+	const mounted = new Map<unknown, (typeof entries)[number][]>();
+	for (const entry of entries) {
+		if (!entry.prefix) continue;
+		const matches = mounted.get(entry.inputSchemas) ?? [];
+		matches.push(entry);
+		mounted.set(entry.inputSchemas, matches);
+	}
+	return entries.filter((entry) => {
+		if (entry.prefix || !entry.routePath) return true;
+		const [exportName, ...path] = entry.procedure.split(".");
+		if (!exportName?.endsWith("Contract")) return true;
+		const groupPath = [exportName.slice(0, -"Contract".length), ...path].join(
+			".",
+		);
+		return !mounted
+			.get(entry.inputSchemas)
+			?.some(
+				(parent) =>
+					entry.file.startsWith(parent.file.slice(0, -".ts".length) + "-") &&
+					parent.procedure.slice(parent.procedure.indexOf(".") + 1) ===
+						groupPath &&
+					parent.routePath === entry.routePath &&
+					parent.method === entry.method &&
+					parent.outputSchemas === entry.outputSchemas,
+			);
+	});
 }
 
 async function strictnessMain(): Promise<number> {

@@ -1,4 +1,4 @@
-import type { OsBlueprintPublicPage } from "@tedix/api-contract/contracts/os-workspaces";
+import type { OsBlueprintPublicPage } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import { useEffect, useState } from "react";
 import { LoadingArea } from "@/components/loading-area";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";

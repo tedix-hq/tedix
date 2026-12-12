@@ -10,7 +10,7 @@ import {
 import type {
 	OsBlueprintGalleryStarter,
 	OsBlueprintWithVisibility,
-} from "@tedix/api-contract/contracts/os-workspaces";
+} from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import {
 	RUNNER_SUPERVISOR_ENTRY,
 	RunnerSupervisorConfigSchema,
