@@ -1,4 +1,5 @@
 import { SUPERVISOR_RELOAD_EXIT_CODE } from "@tedix/api-contract/utils/desktop-shell";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_IDENTITY_ENV } from "./shared";
 import { startRetention } from "./storage";
@@ -35,7 +36,7 @@ import {
 import { installNewerRelease } from "./update";
 
 /** How often the supervisor looks for a new stable CLI release. */
-const CLI_UPDATE_INTERVAL_MS = 60_000;
+const CLI_UPDATE_INTERVAL_MS = 60 * 60_000;
 
 export const superviseUsage = `Deliver late tedi auto replies and your undelivered Tedix OS answers to agent sessions (macOS and Linux)
 
@@ -298,8 +299,8 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 }
 
 /**
- * Install each new stable CLI release in the background, so runner machines
- * need no `tedix update` by hand. A runner restarts onto the newer binary
+ * Install the latest stable release each hour. An explicit `tedix update`
+ * can install an urgent release immediately. A runner restarts onto the newer binary
  * after its current pass, and its running tasks continue under the new
  * runner. A launchd supervisor also reloads onto the new binary, and one the
  * Tedix app started exits for the app to start it again.
@@ -310,13 +311,29 @@ function startCliUpdates(
 	installed: () => void,
 ): () => void {
 	if (env.TEDIX_AUTO_UPDATE === "0") return () => {};
-	let running = false;
+	// A successful install restarts this process. Keep the next check due at
+	// the same time even if the app restarts the supervisor in between.
+	const stamp = join(configDir(env), "supervisor-update-check");
+	let delay = 0;
+	try {
+		const age = Date.now() - Number(readFileSync(stamp, "utf8"));
+		if (age >= 0 && age < CLI_UPDATE_INTERVAL_MS)
+			delay = CLI_UPDATE_INTERVAL_MS - age;
+	} catch {
+		// First check, or no usable record of the previous check.
+	}
+	let stopped = false;
 	let lastSkip = "";
 	const check = async () => {
-		if (running) return;
-		running = true;
 		try {
 			const result = await installNewerRelease();
+			if (result.outcome !== "skipped") {
+				try {
+					writeFileSync(stamp, String(Date.now()), { mode: 0o600 });
+				} catch (error) {
+					supervisorLog(env, `update: could not save check time: ${error}`);
+				}
+			}
 			if (result.outcome === "installed") {
 				supervisorLog(
 					env,
@@ -333,10 +350,12 @@ function startCliUpdates(
 				`update: check failed: ${String((error as Error).message ?? error).slice(0, 200)}`,
 			);
 		} finally {
-			running = false;
+			if (!stopped) timer = setTimeout(check, CLI_UPDATE_INTERVAL_MS);
 		}
 	};
-	const timer = setInterval(() => void check(), CLI_UPDATE_INTERVAL_MS);
-	void check();
-	return () => clearInterval(timer);
+	let timer = setTimeout(check, delay);
+	return () => {
+		stopped = true;
+		clearTimeout(timer);
+	};
 }
