@@ -1,3 +1,4 @@
+import { createWorkspacePersonChats } from "./workspace-person-chats";
 import { createWorkspaceOutputTransfers } from "./workspace-output-transfers";
 import type {
 	ActivityPageInput,
@@ -206,15 +207,9 @@ import type {
 	PersonalHomeOwner,
 	PersonalHomeRows,
 } from "@tedix/db/queries/durable-sqlite/personal-home-rpc";
-import { refreshPersonalHomePage } from "./personal-home-state";
+
 import {
-	applyPersonChats,
 	conversationParticipants,
-	forgetPersonChatWorkspace,
-	listPersonChats,
-	PERSON_CHATS_SCHEMA,
-	personChatsIn,
-	personChatsName,
 	type PersonChat,
 	type PersonChatsOwner,
 	type PersonChatsSnapshot,
@@ -961,6 +956,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	readonly #transfers: ReturnType<typeof createWorkspaceOutputTransfers>;
 
+	readonly #personChats: ReturnType<typeof createWorkspacePersonChats>;
+
 	constructor(ctx: DurableObjectState, env: WorkspaceEnv) {
 		super(ctx, env, tenantStoreDefinition);
 		this.#store = sqlStorage(ctx.storage);
@@ -993,7 +990,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				event.type === "turn.finished" ||
 				event.type === "conversation.updated";
 			if (listed)
-				this.#markPersonChats(
+				this.#personChats.markPersonChats(
 					conversationParticipants(this.#store, event.conversationId),
 				);
 			this.#pushSerial = this.#pushSerial.then(() => this.#push(event));
@@ -1010,7 +1007,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				event.type === "reminder.posted"
 			)
 				trackWorkspaceWaitUntil(this.ctx, this.#flushActivity());
-			else if (listed) this.#flushPersonChatsSoon();
+			else if (listed) this.#personChats.flushPersonChatsSoon();
 		});
 		const productSha = this.env.GIT_SHA;
 		this.#ledger = new SqlAccountabilityAdapter(
@@ -1024,6 +1021,14 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			writesNeedApproval: true,
 		});
 		this.#staged = new StagedChanges(this.#store);
+		this.#personChats = createWorkspacePersonChats({
+			ctx,
+			store: this.#store,
+			env,
+			bindScope: this.bindScope.bind(this),
+			serializeActivity: (...args) => this.#serializeActivity(...args),
+			conversationTediId: this.#conversationTediId.bind(this),
+		});
 		this.#transfers = createWorkspaceOutputTransfers({
 			store: this.#store,
 			env,
@@ -2754,175 +2759,39 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			}));
 	}
 
-	/**
-	 * The person-chats object for `owner`: a Home index, never a workspace
-	 * store, and only ever for the one person it was first written for.
-	 */
-	#personChatsStore(owner: PersonChatsOwner) {
-		if (this.ctx.id.name !== personChatsName(owner))
-			throw new Error("Chat index owner does not match this object");
-		if (this.#storeIdentity())
-			throw new Error("A workspace store is not a chat index");
-		const kept = this.#store.get<PersonChatsOwner>("person-chats-owner");
-		if (
-			kept &&
-			(kept.organizationId !== owner.organizationId ||
-				kept.userId !== owner.userId)
-		)
-			throw new Error("Chat index owner does not match the stored owner");
-		if (!kept)
-			this.#store.put("person-chats-owner", {
-				organizationId: owner.organizationId,
-				userId: owner.userId,
-			});
-		this.#store.run(PERSON_CHATS_SCHEMA);
-		return this.#store;
-	}
-
 	refreshPersonalHomePage<Kind extends keyof PersonalHomeRows>(
 		owner: PersonalHomeOwner,
 		kind: Kind,
 		key: string,
 		rows: PersonalHomeRows[Kind],
 	): PersonalHomeRows[Kind] {
-		if (this.env.ORGANIZATION_INTERACTION_PILOT !== owner.organizationId)
-			throw new Error("Personal Home pilot is unavailable");
-		this.#personChatsStore(owner);
-		return refreshPersonalHomePage(this.ctx.storage, kind, key, rows);
+		return this.#personChats.refreshPersonalHomePage(owner, kind, key, rows);
 	}
 
-	/** A workspace store sends one person's chats there; see person-chats.ts. */
 	recordPersonChats(
 		owner: PersonChatsOwner,
 		snapshot: PersonChatsSnapshot,
 	): boolean {
-		const store = this.#personChatsStore(owner);
-		let applied = false;
-		this.ctx.storage.transactionSync(() => {
-			applied = applyPersonChats(store, snapshot);
-		});
-		return applied;
+		return this.#personChats.recordPersonChats(owner, snapshot);
 	}
 
-	/** One person's chats across workspaces, newest first; readers check access. */
 	listPersonChats(owner: PersonChatsOwner, limit = 100): PersonChat[] {
-		return listPersonChats(
-			this.#personChatsStore(owner),
-			Math.max(1, Math.min(limit, 200)),
-		);
+		return this.#personChats.listPersonChats(owner, limit);
 	}
 
-	/** Drops a workspace the person can no longer open. */
 	forgetPersonChatWorkspace(owner: PersonChatsOwner, workspaceId: string) {
-		forgetPersonChatWorkspace(this.#personChatsStore(owner), workspaceId);
+		return this.#personChats.forgetPersonChatWorkspace(owner, workspaceId);
 	}
 
 	personChatSequence(owner: PersonChatsOwner, workspaceId: string): number {
-		return (
-			this.#personChatsStore(owner).exec<{ seq: number }>(
-				"SELECT seq FROM person_chat_workspaces WHERE workspace_id = ?",
-				workspaceId,
-			)[0]?.seq ?? 0
-		);
+		return this.#personChats.personChatSequence(owner, workspaceId);
 	}
 
-	/** After restore, include pre-restore participants whose chats are now absent. */
-	async rebuildPersonChats(
+	rebuildPersonChats(
 		scope: WorkspaceScope,
 		previousUserIds: string[] = [],
 	): Promise<void> {
-		this.bindScope(scope);
-		const users = this.#store
-			.exec<{ actor_id: string }>(
-				"SELECT DISTINCT actor_id FROM turns WHERE actor_kind = 'user'",
-			)
-			.map((row) => row.actor_id);
-		this.#markPersonChats([...new Set([...users, ...previousUserIds])]);
-		await this.#serializeActivity(() => this.#flushPersonChats());
-	}
-
-	/** Queues these people's chat lists for Home; `#flushPersonChats` sends them. */
-	#markPersonChats(userIds: readonly string[]) {
-		if (!userIds.length) return;
-		const pending =
-			this.#store.get<Record<string, number>>("person-chats-pending") ?? {};
-		let mark = this.#store.get<number>("person-chats-mark") ?? 0;
-		for (const userId of userIds) pending[userId] = ++mark;
-		this.#store.put("person-chats-mark", mark);
-		this.#store.put("person-chats-pending", pending);
-	}
-
-	/** The workspace this store serves, once it has been bound. */
-	#storeIdentity(): WorkspaceScope | undefined {
-		const [row] = this.#store.exec<{
-			organization_id: string;
-			workspace_id: string;
-		}>(
-			"SELECT organization_id, workspace_id FROM tenant_store_identity WHERE slot = 1",
-		);
-		return row
-			? { organizationId: row.organization_id, workspaceId: row.workspace_id }
-			: undefined;
-	}
-
-	/** Sends queued chat lists now, in line with the activity flushes. */
-	#flushPersonChatsSoon() {
-		trackWorkspaceWaitUntil(
-			this.ctx,
-			this.#serializeActivity(() => this.#flushPersonChats()).catch(() => {}),
-		);
-	}
-
-	/**
-	 * Sends each queued person a fresh snapshot of their chats here. A failed
-	 * send stays queued for the next flush; a person queued again while a send
-	 * was out stays queued, so the newer list goes too.
-	 */
-	async #flushPersonChats(): Promise<void> {
-		const pending =
-			this.#store.get<Record<string, number>>("person-chats-pending") ?? {};
-		if (!Object.keys(pending).length) return;
-		const identity = this.#storeIdentity();
-		if (!identity) return;
-		for (const [userId, mark] of Object.entries(pending)) {
-			const owner = { organizationId: identity.organizationId, userId };
-			try {
-				const index = durableObjectStubByName(
-					this.env.WORKSPACE,
-					this.env,
-					personChatsName(owner),
-				) as unknown as WorkspaceRpc;
-				// Read the consumer's floor before building a fresh snapshot. A
-				// restored producer may be behind; never renumber an old payload.
-				const kept = await index.personChatSequence(
-					owner,
-					identity.workspaceId,
-				);
-				const seq =
-					Math.max(kept, this.#store.get<number>("person-chats-seq") ?? 0) + 1;
-				this.#store.put("person-chats-seq", seq);
-				const applied = await index.recordPersonChats(owner, {
-					workspaceId: identity.workspaceId,
-					seq,
-					chats: personChatsIn(this.#store, userId).map((chat) => {
-						const tediId = this.#conversationTediId(chat.conversationId);
-						return tediId ? { ...chat, tediId } : chat;
-					}),
-				});
-				if (!applied) continue;
-				const left =
-					this.#store.get<Record<string, number>>("person-chats-pending") ?? {};
-				if (left[userId] === mark) {
-					delete left[userId];
-					this.#store.put("person-chats-pending", left);
-				}
-			} catch (error) {
-				workspaceLog.warn("Home chat list update queued for retry", {
-					event: "workspace.person_chats_retry",
-					error,
-				});
-			}
-		}
+		return this.#personChats.rebuildPersonChats(scope, previousUserIds);
 	}
 
 	conversationRedirect(
@@ -3159,8 +3028,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			if (compaction) this.#store.put(`compaction:${id}`, compaction);
 			this.#store.put(key, true);
 		});
-		this.#markPersonChats(conversationParticipants(this.#store, id));
-		this.#flushPersonChatsSoon();
+		this.#personChats.markPersonChats(
+			conversationParticipants(this.#store, id),
+		);
+		this.#personChats.flushPersonChatsSoon();
 		this.#announceConversation(
 			this.#events.append(id, {
 				type: "conversation.updated",
@@ -4292,8 +4163,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				);
 			}
 		});
-		this.#markPersonChats(participants);
-		this.#flushPersonChatsSoon();
+		this.#personChats.markPersonChats(participants);
+		this.#personChats.flushPersonChatsSoon();
 		workspaceLog.info("Workspace conversation deleted", {
 			event: "workspace.conversation_deleted",
 			...this.#diagnostics(),
@@ -5263,7 +5134,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		}
 		// Let the recent-chats read see the change after this response. Failed
 		// index writes stay queued in the workspace's existing retry path.
-		await this.#serializeActivity(() => this.#flushPersonChats());
+		await this.#serializeActivity(() => this.#personChats.flushPersonChats());
 		return new Response(null, { status: 204 });
 	}
 
@@ -6026,7 +5897,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	#flushActivity(): Promise<void> {
 		return this.#serializeActivity(async () => {
-			await this.#flushPersonChats();
+			await this.#personChats.flushPersonChats();
 			const scope = this.#store.get<WorkspaceScope>("activity-scope");
 			if (!scope) return;
 			const records = await this.#ledger.list({
@@ -6839,8 +6710,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		});
 		// Refresh Home's chat list after sending the conversation's opening frames.
 		if (viewerId) {
-			this.#markPersonChats([viewerId]);
-			this.#flushPersonChatsSoon();
+			this.#personChats.markPersonChats([viewerId]);
+			this.#personChats.flushPersonChatsSoon();
 		}
 	}
 
