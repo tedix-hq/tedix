@@ -66,7 +66,6 @@ import {
 	notInArray,
 	or,
 	sql,
-	type SQL,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
@@ -1000,25 +999,29 @@ export async function listWorkItemsPage(
 	// to run the same scan as two statements (each read ~34,000 rows per call
 	// on Postgres, 29 Nov 2026). The windowed form reads the set once; only an
 	// out-of-range page returns no row to carry it and pays a second count.
-	const stored = selectedStoredColumns(db, workItems, workItemStoredColumns);
-	const pageQuery = (
-		selection: typeof stored | (typeof stored & { filteredTotal: SQL<number> }),
-	) =>
-		db
-			.select(selection)
-			.from(storeWorkItems)
-			.where(where)
-			.orderBy(...listOrder)
-			.limit(limit)
-			.offset(offset);
-	const rows: Array<
-		WorkItem & { reviewerLeaseExpiresAt?: unknown; filteredTotal?: number }
-	> = filtered
-		? await pageQuery({
-				...stored,
-				filteredTotal: sql<number>`count(*) over ()`.mapWith(Number),
-			})
-		: await pageQuery(stored);
+	// Keep descriptions, metadata and contracts out of the window and sort.
+	// Fetch the stored columns only for the IDs on this page.
+	const page = db
+		.select({
+			id: storeWorkItems.id,
+			filteredTotal: (filtered ? sql<number>`count(*) over ()` : sql<number>`0`)
+				.mapWith(Number)
+				.as("filtered_total"),
+		})
+		.from(storeWorkItems)
+		.where(where)
+		.orderBy(...listOrder)
+		.limit(limit)
+		.offset(offset)
+		.as("page");
+	const rows = await db
+		.select({
+			...selectedStoredColumns(db, workItems, workItemStoredColumns),
+			filteredTotal: page.filteredTotal,
+		})
+		.from(page)
+		.innerJoin(storeWorkItems, eq(storeWorkItems.id, page.id))
+		.orderBy(...listOrder);
 	let total: number;
 	if (!filtered) {
 		// With no filter the total is the organization's whole Work, which
