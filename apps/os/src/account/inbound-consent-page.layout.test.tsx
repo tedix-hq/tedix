@@ -94,10 +94,8 @@ function sessionJwt(subject: string, tenant?: string): string {
 	return `header.${payload}.signature`;
 }
 
-import {
-	INBOUND_CONSENT_AUTHORIZE_INTERACTION,
-	InboundConsentPage,
-} from "./inbound-consent-page";
+import { INBOUND_CONSENT_AUTHORIZE_INTERACTION } from "./grouped-consent-screen";
+import { InboundConsentPage } from "./inbound-consent-page";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

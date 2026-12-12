@@ -3,10 +3,12 @@ import {
 	consentForm,
 	defaultConsentOrganizationIds,
 	selectedConsentPermissions,
+} from "./inbound-consent-scopes";
+import {
 	inboundConsentCallbackUrl,
 	inboundConsentResourceUrl,
 	inboundConsentRecoveryUrl,
-} from "./inbound-consent-page";
+} from "./inbound-consent-urls";
 import { normalizeConsentPermissions } from "@/shared/consent-permissions";
 
 describe("inbound consent BYOS contract", () => {
