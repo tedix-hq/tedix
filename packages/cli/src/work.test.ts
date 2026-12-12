@@ -699,6 +699,63 @@ describe("work comment mutations", () => {
 	});
 
 	test.each([
+		{ kind: "progress", ownAttempt: true, stance: undefined },
+		{ kind: "corroboration", ownAttempt: false, stance: "corroborates" },
+		{ kind: "contradiction", ownAttempt: true, stance: "contradicts" },
+	])("posts evidence as $kind", async ({ ownAttempt, stance }) => {
+		const session = "codex:33333333-3333-4333-8333-333333333333";
+		const evidenceRef = "https://example.com/report";
+		const time = "2026-10-07T12:00:00Z";
+		const fixture = makeContext(
+			{ session, evidence: evidenceRef, contradicts: stance === "contradicts" },
+			undefined,
+			(source) =>
+				source.startsWith("work.list_work_attempt_cli_rows(")
+					? {
+							data: [
+								{
+									id: ATTEMPT,
+									attemptNumber: 1,
+									executorType: "external_agent",
+									executorId: "fixture-agent",
+									externalSessionKey: ownAttempt ? session : "codex:other",
+									runtimeState: "running",
+									outcome: null,
+									startedAt: time,
+									heartbeatAt: time,
+									expiresAt: "2026-10-07T12:05:00Z",
+									finishedAt: null,
+									summary: null,
+								},
+							],
+							nextCursor: null,
+						}
+					: { id: commentId },
+			{ json: false, authSource: "external-agent:fixture" },
+		);
+		const result = await capture(`comment ${ITEM} Test results`, fixture.ctx);
+		expect(result.code).toBe(0);
+		const writes = fixture.nativeCalls.filter(
+			({ name }) => name === "configured_work__add_work_item_comment",
+		);
+		expect(writes.map(({ args }) => args)).toEqual([
+			{
+				id: ITEM,
+				body: stance
+					? "Test results"
+					: `Test results\n\nEvidence: ${evidenceRef}`,
+				metadata: expect.objectContaining({ agentSession: session }),
+				...(stance ? { observation: { evidenceRef, stance } } : {}),
+			},
+		]);
+		if (!stance) {
+			expect(result.out).toEqual([
+				`Posted a progress comment with the evidence link on ${ITEM}.`,
+			]);
+		}
+	});
+
+	test.each([
 		[
 			"--edit",
 			["New comment text"],

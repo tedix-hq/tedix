@@ -120,30 +120,57 @@ export async function workComment(
 	if (!id || !text.trim()) {
 		throw new Error("work comment requires a work item id and comment text");
 	}
-	const evidence = ctx.work.evidence?.trim();
+	const { contradicts } = ctx.work;
+	const evidenceRef = ctx.work.evidence?.trim();
 	const idempotencyKey = ctx.work.idempotencyKey?.trim();
-	if (evidence && idempotencyKey)
+	if (evidenceRef && idempotencyKey)
 		throw new Error(
 			"--evidence and --idempotency-key cannot be used together. Drop --idempotency-key to post with evidence, or drop --evidence to keep the key.",
 		);
 	id = await resolveWorkItemId(ctx, id);
-	if (ctx.work.contradicts && !evidence)
+	if (contradicts && !evidenceRef)
 		throw new Error("work comment --contradicts requires --evidence <ref>");
+	const callable = mutationCallable(ctx.work.as, "work.add_work_item_comment");
+	const session = resolveAgentSession(ctx.work.session);
+	assertUnambiguousSession(session);
+	let asProgress = false;
+	if (
+		evidenceRef &&
+		!contradicts &&
+		ctx.authSource?.startsWith("external-agent:") &&
+		session &&
+		!session.derived
+	) {
+		const attempts = await boardCall(ctx, "work.list_work_attempt_cli_rows", {
+			id,
+			limit: 1,
+		});
+		const [latest] = itemsFromList(attempts.value);
+		asProgress =
+			!attempts.error &&
+			latest?.executorType === "external_agent" &&
+			latest.externalSessionKey === session.session &&
+			["queued", "running", "waiting", "retrying"].includes(
+				String(latest.runtimeState),
+			);
+	}
 	const call = await boardCall(
 		ctx,
-		mutationCallable(ctx.work.as, "work.add_work_item_comment"),
+		callable,
 		withSession(ctx, {
 			id,
-			body: text.trim(),
+			body: asProgress
+				? `${text.trim()}\n\nEvidence: ${evidenceRef}`
+				: text.trim(),
 			...(process.env.TEDIX_CLI_COMPONENT === "dispatcher"
 				? { metadata: { source: "tedix-dispatcher" } }
 				: {}),
 			...(idempotencyKey ? { idempotencyKey } : {}),
-			...(evidence
+			...(evidenceRef && !asProgress
 				? {
 						observation: {
-							evidenceRef: evidence,
-							stance: ctx.work.contradicts ? "contradicts" : "corroborates",
+							evidenceRef,
+							stance: contradicts ? "contradicts" : "corroborates",
 						},
 					}
 				: {}),
@@ -154,7 +181,7 @@ export async function workComment(
 		call.error &&
 		/not.?found/i.test(`${call.error.code} ${call.error.message}`)
 	) {
-		if (ctx.work.evidence?.trim())
+		if (evidenceRef)
 			throw new Error("Epic comments take no --evidence observation");
 		const epic = await boardCall(
 			ctx,
@@ -174,7 +201,11 @@ export async function workComment(
 		);
 	}
 	return ok(ctx, call.value, () =>
-		console.log(`${green("Commented", ctx.color)} on ${id}.`),
+		console.log(
+			asProgress
+				? `${green("Posted", ctx.color)} a progress comment with the evidence link on ${id}.`
+				: `${green("Commented", ctx.color)} on ${id}.`,
+		),
 	);
 }
 

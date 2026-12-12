@@ -372,6 +372,7 @@ Collaboration: comment <id> [text] [--body|--message|--text <text>]
                comment <id> --edit <comment-id> <text>  (edit your own comment)
                comment <id> --delete <comment-id>       (delete your own comment)
                comment <id> <text> --evidence <ref> [--contradicts]
+                 An active executor's own evidence link is posted as progress unless --contradicts is set.
                comment <id> <text> --idempotency-key <key>  (one comment per key on the item)
                comment <epic-id> <text>  (an epic id posts to the epic's own comment list)
 Run in progress (owner or steward only; --json prints the stored message):
