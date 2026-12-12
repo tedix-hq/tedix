@@ -25,7 +25,7 @@ import {
 	type McpTaskStatus,
 } from "@tedix/mcp-shared/tasks";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 export const GENERIC_TASK_PREFIX = "generic-";
 
@@ -232,6 +232,38 @@ export async function setGenericTaskWorkflowId(
 		.update(mcpTasks)
 		.set({ workflowId, updatedAt: new Date().toISOString() })
 		.where(eq(mcpTasks.id, rows[0]!.id));
+}
+
+/**
+ * Fail a row whose workflow handoff was never confirmed. Only a `working` row
+ * with no recorded workflow id moves, so a row an executor already claimed or
+ * settled keeps its state. A late-starting workflow instance then sees the
+ * terminal row and exits before dispatch.
+ */
+export async function failUnlaunchedGenericTask(
+	env: CoreStoreEnv,
+	taskId: string,
+	orgId: string,
+	message: string,
+): Promise<void> {
+	const db = coreDb(env);
+	const mcpTasks = coreTable(db, taskTable);
+	const rows = await selectOrgTaskRows(db, taskId, orgId);
+	if (rows.length !== 1) return;
+	await db
+		.update(mcpTasks)
+		.set({
+			status: "failed",
+			error: { code: -32_603, message },
+			updatedAt: new Date().toISOString(),
+		})
+		.where(
+			and(
+				eq(mcpTasks.id, rows[0]!.id),
+				eq(mcpTasks.status, "working"),
+				isNull(mcpTasks.workflowId),
+			),
+		);
 }
 
 /**
