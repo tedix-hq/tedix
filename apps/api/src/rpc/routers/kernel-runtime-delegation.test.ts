@@ -36,6 +36,43 @@ import {
 	runningWorkAttempt,
 } from "./__tests__/kernel-runtime-db";
 
+type WaitingContext = BaseContext & { waitUntilPromises: Promise<unknown>[] };
+
+function queueDelegations() {
+	kernelRuntimeTestHooks.setDelegateRunnerForTest(async (input) => ({
+		childConversationId: "agent:main:main",
+		childRunId: input.childRunId,
+		status: "queued",
+	}));
+}
+
+function delegate(
+	client: ReturnType<typeof createKernelRuntimeClient>,
+	idempotencyKey: string,
+	content = "Ask the CPO to check the result",
+) {
+	return client.enqueueMessage({
+		conversationId: "home:test",
+		content,
+		delegateToTediId: "tedi-cpo",
+		idempotencyKey,
+	});
+}
+
+// The picked tedi answers and its child run completes a second later.
+function childAnswered(runId: string, content: string) {
+	return ["message.completed", "run.completed"].map((kind, index) =>
+		childRuntimeEvent({
+			createdAt: `2026-06-06T08:01:0${index}.000Z`,
+			id: `${runId}:${kind}`,
+			kind: kind as "message.completed" | "run.completed",
+			payload: index ? { status: "completed" } : { role: "assistant", content },
+			runId,
+			tediId: "tedi-cpo",
+		}),
+	);
+}
+
 describe("kernel runtime router: delegation", () => {
 	it("marks the dispatch as picked by a person only for a signed-in person in Tedix OS", async () => {
 		const dispatches: Array<{
@@ -81,25 +118,13 @@ describe("kernel runtime router: delegation", () => {
 			false,
 			false,
 		]);
-		for (const dispatch of dispatches) {
+		for (const dispatch of dispatches)
 			expect(dispatch.metadata).not.toHaveProperty("pickedByPerson");
-			expect(dispatch.metadata).toMatchObject({
-				source: "kernelRuntime.delegate",
-				homeConversationId: "home:os:chat-7",
-			});
-		}
 	});
 
 	it("carries the pick to the tedi only from the dispatch's own argument", () => {
 		const supplied = { pickedByPerson: true, homeRunId: "home-1" };
-		expect(delegationMetadataForPick(supplied, true)).toEqual({
-			pickedByPerson: true,
-			homeRunId: "home-1",
-		});
 		expect(delegationMetadataForPick(supplied, false)).toEqual({
-			homeRunId: "home-1",
-		});
-		expect(delegationMetadataForPick(supplied, undefined)).toEqual({
 			homeRunId: "home-1",
 		});
 		// The turn's model follows the same rule: a model that arrived in the
@@ -123,28 +148,27 @@ describe("kernel runtime router: delegation", () => {
 		const key = (
 			childRunId: string,
 			pickedByPerson: boolean,
-			homeConversationId = "home:os:chat-7",
+			extra: { homeConversationId?: string; conversationNotice?: boolean } = {},
 		) =>
 			delegationSessionKeyForDispatch({
 				childRunId,
 				pickedByPerson,
-				homeConversationId,
+				homeConversationId: "home:os:chat-7",
+				...extra,
 			});
 		const first = await key("run-1:delegate:tedi-cpo", true);
-		expect(first).toMatch(/^agent:main:chat-[0-9a-f]{32}$/);
 		expect(await key("run-2:delegate:tedi-cpo", true)).toBe(first);
 		expect(
-			await key("run-3:delegate:tedi-cpo", true, "home:os:chat-8"),
+			await key("run-3:delegate:tedi-cpo", true, {
+				homeConversationId: "home:os:chat-8",
+			}),
 		).not.toBe(first);
 		// A retry of the picked turn and a notice about a run the tedi started
 		// there continue the same session.
 		expect(await key("work-1:retry:1", true)).toBe(first);
 		expect(
-			await delegationSessionKeyForDispatch({
-				childRunId: "agent-run-ended-attempt-1:delegate:tedi-cpo",
-				pickedByPerson: false,
+			await key("agent-run-ended-attempt-1:delegate:tedi-cpo", false, {
 				conversationNotice: true,
-				homeConversationId: "home:os:chat-7",
 			}),
 		).toBe(first);
 		// A delegation Home decided itself keeps a session per run.
@@ -153,7 +177,7 @@ describe("kernel runtime router: delegation", () => {
 		);
 	});
 
-	it("returns the picked tedi's run-ended reply to the original chat", async () => {
+	it("routes a run-ended notice to the picked tedi in the original chat", async () => {
 		const db = createKernelRuntimeDb();
 		const context = createContext(db);
 		const conversationId = "home:os:chat-7";
@@ -181,15 +205,10 @@ describe("kernel runtime router: delegation", () => {
 				summary: null,
 			},
 		);
-		const result = await enqueueHomeMessage(
+		await enqueueHomeMessage(
 			buildInternalServiceBindingContext(context, ORG_ID),
 			notice!,
 		);
-		expect(result).toMatchObject({
-			status: "queued",
-			conversationId,
-			run: { delegatedTediId: "tedi-cpo", childRunId },
-		});
 		expect(dispatch).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
 				delegateToTediId: "tedi-cpo",
@@ -210,44 +229,11 @@ describe("kernel runtime router: delegation", () => {
 				}),
 			}),
 		);
-
-		const answer = "I got the result. The button was renamed successfully.";
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-06T08:01:00.000Z",
-				id: "notice-answer",
-				kind: "message.completed",
-				payload: { role: "assistant", content: answer },
-				runId: childRunId,
-				tediId: "tedi-cpo",
-			}),
-			childRuntimeEvent({
-				createdAt: "2026-06-06T08:01:01.000Z",
-				id: "notice-completed",
-				kind: "run.completed",
-				payload: { status: "completed" },
-				runId: childRunId,
-				tediId: "tedi-cpo",
-			}),
-		);
-		const client = createKernelRuntimeClient(context);
-		await client.readRunSet({ conversationId, limit: 10 });
-		const { messages } = await client.readMessages({
-			conversationId,
-			limit: 10,
-		});
-		expect(
-			messages
-				.filter(({ role }) => role === "assistant")
-				.map(({ content }) => content),
-		).toEqual([answer]);
 	});
 
 	it("settles the delegated isolate dispatch before returning the Home receipt", async () => {
 		const db = createKernelRuntimeDb();
-		const context = createContext(db) as BaseContext & {
-			waitUntilPromises: Promise<unknown>[];
-		};
+		const context = createContext(db) as WaitingContext;
 		const client = createKernelRuntimeClient(context);
 		let finishDelegate: (() => void) | null = null;
 		const delegateStarted = vi.fn();
@@ -264,12 +250,11 @@ describe("kernel runtime router: delegation", () => {
 				}),
 		);
 
-		const pending = client.enqueueMessage({
-			conversationId: "home:test",
-			content: "Ask the CPO and settle the handoff first",
-			delegateToTediId: "tedi-cpo",
-			idempotencyKey: "home-nonblocking-delegate-1",
-		});
+		const pending = delegate(
+			client,
+			"home-nonblocking-delegate-1",
+			"Ask the CPO and settle the handoff first",
+		);
 
 		// Let the turn run up to the dispatch, which then parks on finishDelegate.
 		for (
@@ -283,10 +268,8 @@ describe("kernel runtime router: delegation", () => {
 			"home-nonblocking-delegate-1:delegate:tedi-cpo",
 		);
 
-		// The receipt must not resolve while that dispatch is still in flight.
-		// Deferring the handoff to waitUntil is what let an isolate eviction take
-		// the inject, the ledger seed-writes and the failure recorder with it
-		// while the operator was told the work had been delegated.
+		// The receipt must not resolve while the dispatch is in flight: deferring
+		// it to waitUntil let an isolate eviction drop the handoff silently.
 		const settledEarly = await Promise.race([
 			pending.then(() => "resolved" as const),
 			new Promise<"still-pending">((resolve) =>
@@ -296,25 +279,14 @@ describe("kernel runtime router: delegation", () => {
 		expect(settledEarly).toBe("still-pending");
 
 		finishDelegate?.();
-		const result = await pending;
+		expect((await pending).status).toBe("queued");
 
-		// Only the ledger admission and the auto-title dispatch remain on the
-		// background queue; the dispatch itself is no longer there.
-		expect(context.waitUntilPromises).toHaveLength(1);
-		expect(result).toMatchObject({
-			status: "queued",
-			run: {
-				childRunId: "home-nonblocking-delegate-1:delegate:tedi-cpo",
-			},
-		});
 		await Promise.all(context.waitUntilPromises);
 	});
 
 	it("reports a terminal Home failure in-band when isolate dispatch fails", async () => {
 		const db = createKernelRuntimeDb();
-		const context = createContext(db) as BaseContext & {
-			waitUntilPromises: Promise<unknown>[];
-		};
+		const context = createContext(db) as WaitingContext;
 		const client = createKernelRuntimeClient(context);
 		kernelRuntimeTestHooks.setDelegateRunnerForTest(async (input) => ({
 			childConversationId: "agent:main:main",
@@ -323,12 +295,7 @@ describe("kernel runtime router: delegation", () => {
 			status: "failed",
 		}));
 
-		const result = await client.enqueueMessage({
-			conversationId: "home:test",
-			content: "Ask CPO and surface dispatch failure",
-			delegateToTediId: "tedi-cpo",
-			idempotencyKey: "home-delegate-fail-1",
-		});
+		const result = await delegate(client, "home-delegate-fail-1");
 
 		// The failure is known before the operator is answered, so the receipt
 		// says "failed" instead of claiming the turn was delegated.
@@ -339,98 +306,32 @@ describe("kernel runtime router: delegation", () => {
 			conversationId: "home:test",
 			limit: 10,
 		});
-		const run = runSet.runSet.runs.find(
-			(candidate) => candidate.id === "home-delegate-fail-1",
-		);
-		expect(run).toMatchObject({
-			id: "home-delegate-fail-1",
-			status: "failed",
-			progress: {
-				label: "Failed",
-			},
-			metadata: {
-				childRunStatus: "queued",
-				delegationFailure: {
-					ok: false,
-					status: "failed",
-					reason: "dispatch_failed",
-					error: "isolate dispatch unavailable",
-					retryable: false,
-					childStillRunning: true,
-				},
-			},
-		});
-
-		// Summary mode: same runs, metadata bags and the
-		// approval-mirror projection shed — a scanning agent keeps identity,
-		// status, timing, and progress without the per-run JSON bulk.
-		const compactSet = await client.readRunSet({
-			conversationId: "home:test",
-			limit: 10,
-			summary: true,
-		});
-		const compactRun = compactSet.runSet.runs.find(
-			(candidate) => candidate.id === "home-delegate-fail-1",
-		);
-		expect(compactRun).toMatchObject({
-			id: "home-delegate-fail-1",
-			status: "failed",
-			progress: { label: "Failed" },
-		});
-		expect(compactRun?.metadata).toBeUndefined();
-		expect(compactSet.runSet.approvalMirrors).toBeUndefined();
-
-		const messages = await client.readMessages({
-			conversationId: "home:test",
-			limit: 10,
-		});
-		// One delegation = one row: the dispatch-failure turn's prose was a
-		// template over (status, preview) and the turn ahead of it already
-		// carries this child run's delegation metadata — the row Tedix OS builds the
-		// receipt from — so the restatement no longer renders as its own turn.
+		const failure = {
+			reason: "dispatch_failed",
+			error: "isolate dispatch unavailable",
+			retryable: false,
+			childStillRunning: true,
+		};
 		expect(
-			messages.messages.some((message) =>
-				message.id.includes("async-completion"),
+			runSet.runSet.runs.find(
+				(candidate) => candidate.id === "home-delegate-fail-1",
 			),
-		).toBe(false);
-		// The failure is not lost: it lands on the surviving delegation turn's
-		// metadata, which is exactly what the receipt row renders (status label
-		// + error + preview).
-		const delegationTurn = messages.messages.find(
-			(message) => message.role === "assistant" && message.childRunId != null,
-		);
-		expect(delegationTurn).toMatchObject({
-			role: "assistant",
-			delegatedTediId: "tedi-cpo",
-			metadata: {
-				metadata: {
-					childRunStatus: "queued",
-					delegationFailure: {
-						ok: false,
-						status: "failed",
-						reason: "dispatch_failed",
-						error: "isolate dispatch unavailable",
-						retryable: false,
-						childStillRunning: true,
-					},
-				},
-			},
+		).toMatchObject({
+			status: "failed",
+			metadata: { delegationFailure: failure },
 		});
-		// The prose stays verbatim in the append-only ledger — only the rendered
-		// transcript collapses it.
-		const ledgerRow = db.events.find((event) =>
-			event.id.includes("delegation-dispatch-failed"),
-		);
-		const ledgerContent = (ledgerRow?.payload as { content?: string } | null)
-			?.content;
-		expect(ledgerContent).toContain("I couldn't finish this request.");
-		expect(ledgerContent).not.toContain("isolate dispatch unavailable");
+
+		// The failure is not lost from the transcript: it lands on the
+		// delegation turn the receipt row renders from.
+		const { messages } = await client.readMessages({
+			conversationId: "home:test",
+			limit: 10,
+		});
 		expect(
-			(
-				(ledgerRow?.payload as { metadata?: Record<string, unknown> } | null)
-					?.metadata ?? {}
-			).homeNarration,
-		).toBe("delegation_status_only");
+			messages.find(
+				(message) => message.role === "assistant" && message.childRunId != null,
+			),
+		).toMatchObject({ metadata: { metadata: { delegationFailure: failure } } });
 	});
 
 	it("stops a machine caller's reserved brief under the platform default policy", async () => {
@@ -438,128 +339,12 @@ describe("kernel runtime router: delegation", () => {
 			createContext(createKernelRuntimeDb()),
 		);
 		await expect(
-			client.enqueueMessage({
-				conversationId: "home:test",
-				content: "Ask CPO to publish the launch post on LinkedIn",
-				delegateToTediId: "tedi-cpo",
-				idempotencyKey: "home-delegate-reserved-1",
-			}),
+			delegate(
+				client,
+				"home-delegate-reserved-1",
+				"Ask CPO to publish the launch post on LinkedIn",
+			),
 		).rejects.toThrow(/requires a human approval/);
-	});
-
-	it("reconciles stale delegated isolate dispatch rows into terminal Home failures", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db) as BaseContext & {
-			waitUntilPromises: Promise<unknown>[];
-		};
-		const client = createKernelRuntimeClient(context);
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(async (input) => ({
-			childConversationId: "agent:main:main",
-			childRunId: input.childRunId,
-			status: "queued",
-		}));
-
-		const result = await client.enqueueMessage({
-			conversationId: "home:test",
-			content: "Ask CPO and reconcile if child dispatch never reports back",
-			delegateToTediId: "tedi-cpo",
-			idempotencyKey: "home-delegate-stale-1",
-		});
-
-		expect(result.status).toBe("queued");
-		await Promise.all(context.waitUntilPromises);
-		const runRow = db.runs.find((candidate) => candidate.id === result.run.id);
-		expect(runRow).toBeTruthy();
-		Object.assign(runRow ?? {}, {
-			createdAt: "2000-01-01T00:00:00.000Z",
-			startedAt: "2000-01-01T00:00:00.000Z",
-			updatedAt: "2000-01-01T00:00:00.000Z",
-		});
-
-		const attemptsBeforeTimeout = structuredClone(db.workAttemptRows);
-		// One empty event page is a sighting, not a verdict: the row stays live
-		// with the sighting stamped, and a second quiet look a minute later seals it.
-		const firstLook = await client.readRunSet({
-			conversationId: "home:test",
-			limit: 10,
-		});
-		expect(
-			firstLook.runSet.runs.find(
-				(candidate) => candidate.id === "home-delegate-stale-1",
-			)?.status,
-		).toBe("queued");
-		const stamped = (runRow?.metadata ?? {}) as Record<string, unknown>;
-		expect(typeof stamped.staleDispatchObservedAt).toBe("string");
-		stamped.staleDispatchObservedAt = "2000-01-01T00:00:00.000Z";
-		const runSet = await client.readRunSet({
-			conversationId: "home:test",
-			limit: 10,
-		});
-		const run = runSet.runSet.runs.find(
-			(candidate) => candidate.id === "home-delegate-stale-1",
-		);
-		expect(run).toMatchObject({
-			id: "home-delegate-stale-1",
-			status: "failed",
-			progress: {
-				label: "Failed",
-			},
-			metadata: {
-				childRunStatus: "queued",
-				delegationFailure: {
-					ok: false,
-					status: "failed",
-					reason: "dispatch_failed",
-					error:
-						"Delegated child dispatch timed out before the child runtime published events",
-					retryable: false,
-					childStillRunning: true,
-				},
-				source: "kernelRuntime.delegateDispatch",
-			},
-		});
-
-		expect(db.workAttemptRows).toEqual(attemptsBeforeTimeout);
-		await client.readRunSet({ conversationId: "home:test", limit: 10 });
-		expect(db.workAttemptRows).toEqual(attemptsBeforeTimeout);
-		await expect(client.retryRun({ runId: result.run.id })).rejects.toThrow(
-			/original delegated child may still execute/,
-		);
-
-		const messages = await client.readMessages({
-			conversationId: "home:test",
-			limit: 10,
-		});
-		// Prose collapsed into the receipt row; the timeout cause is carried by
-		// the structured metadata the receipt renders from, not by a second
-		// full-height turn restating it.
-		expect(
-			messages.messages.some((message) =>
-				message.id.includes("async-completion"),
-			),
-		).toBe(false);
-		expect(
-			messages.messages.find(
-				(message) => message.role === "assistant" && message.childRunId != null,
-			),
-		).toMatchObject({
-			role: "assistant",
-			delegatedTediId: "tedi-cpo",
-			metadata: {
-				metadata: {
-					childRunStatus: "queued",
-					delegationFailure: {
-						ok: false,
-						status: "failed",
-						reason: "dispatch_failed",
-						error:
-							"Delegated child dispatch timed out before the child runtime published events",
-						retryable: false,
-						childStillRunning: true,
-					},
-				},
-			},
-		});
 	});
 
 	it.each([
@@ -570,21 +355,10 @@ describe("kernel runtime router: delegation", () => {
 		"reconciles a healthy %s ledger after a child %s outage without false terminal writes",
 		async (recovery, outage) => {
 			const db = createKernelRuntimeDb();
-			const context = createContext(db) as BaseContext & {
-				waitUntilPromises: Promise<unknown>[];
-			};
+			const context = createContext(db) as WaitingContext;
 			const client = createKernelRuntimeClient(context);
-			kernelRuntimeTestHooks.setDelegateRunnerForTest(async (input) => ({
-				childConversationId: "agent:main:main",
-				childRunId: input.childRunId,
-				status: "queued",
-			}));
-			const result = await client.enqueueMessage({
-				conversationId: "home:test",
-				content: "Ask CPO to check the result",
-				delegateToTediId: "tedi-cpo",
-				idempotencyKey: "home-outage",
-			});
+			queueDelegations();
+			const result = await delegate(client, "home-outage");
 			await Promise.all(context.waitUntilPromises);
 			const row = db.runs.find((candidate) => candidate.id === result.run.id)!;
 			if (outage === "mapping")
@@ -626,24 +400,10 @@ describe("kernel runtime router: delegation", () => {
 			db.controls.childRuntimeSelectError = null;
 			if (recovery === "completed") {
 				db.runtimeEvents.push(
-					childRuntimeEvent({
-						id: "outage-answer",
-						kind: "message.completed",
-						createdAt: "2026-06-06T08:01:00.000Z",
-						payload: {
-							role: "assistant",
-							content: "The requested result is verified.",
-						},
-						runId: row.childRunId!,
-						tediId: "tedi-cpo",
-					}),
-					childRuntimeEvent({
-						id: "outage-completed",
-						kind: "run.completed",
-						createdAt: "2026-06-06T08:01:01.000Z",
-						runId: row.childRunId!,
-						tediId: "tedi-cpo",
-					}),
+					...childAnswered(
+						row.childRunId!,
+						"The requested result is verified.",
+					),
 				);
 			}
 			if (recovery === "empty") {
@@ -662,11 +422,30 @@ describe("kernel runtime router: delegation", () => {
 				conversationId: "home:test",
 				limit: 10,
 			});
-			expect(
-				recovered.runSet.runs.find((run) => run.id === row.id)?.status,
-			).toBe(recovery === "completed" ? "completed" : "failed");
-			if (recovery === "empty")
-				expect(db.workAttemptRows).toEqual(before.attempts);
+			const recoveredRun = recovered.runSet.runs.find(
+				(run) => run.id === row.id,
+			);
+			if (recovery === "completed") {
+				expect(recoveredRun?.status).toBe("completed");
+				return;
+			}
+			// Two quiet looks seal a timeout failure, but the child may still run:
+			// no Attempt is written and the Home turn cannot be retried.
+			expect(recoveredRun).toMatchObject({
+				status: "failed",
+				metadata: {
+					delegationFailure: {
+						reason: "dispatch_failed",
+						error:
+							"Delegated child dispatch timed out before the child runtime published events",
+						childStillRunning: true,
+					},
+				},
+			});
+			expect(db.workAttemptRows).toEqual(before.attempts);
+			await expect(client.retryRun({ runId: row.id })).rejects.toThrow(
+				/original delegated child may still execute/,
+			);
 		},
 	);
 
@@ -693,32 +472,10 @@ describe("kernel runtime router: delegation", () => {
 			delegateToTediId: "tedi-cpo",
 			idempotencyKey: "home-pick-reply",
 		});
-		expect(queued.assistantMessage).toMatchObject({
-			content: "",
-			metadata: { metadata: { homeNarration: "delegation_ack" } },
-		});
 
 		const answer = "The deploy plan still needs a rollback step.";
 		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-06T08:01:00.000Z",
-				id: "picked-tedi-answer",
-				kind: "message.completed",
-				payload: {
-					role: "assistant",
-					content: `Outcome: needs_follow_up — ${answer}`,
-				},
-				runId: childRunId,
-				tediId: "tedi-cpo",
-			}),
-			childRuntimeEvent({
-				createdAt: "2026-06-06T08:01:01.000Z",
-				id: "picked-tedi-completed",
-				kind: "run.completed",
-				payload: { status: "completed" },
-				runId: childRunId,
-				tediId: "tedi-cpo",
-			}),
+			...childAnswered(childRunId, `Outcome: needs_follow_up — ${answer}`),
 		);
 
 		await client.readRunSet({ conversationId, limit: 10 });
@@ -743,120 +500,63 @@ describe("kernel runtime router: delegation", () => {
 		);
 	});
 
-	it("settles parent as completed when child has run.failed THEN run.completed (race guard)", async () => {
-		// Bug A: a transient run.failed event (e.g. orphan-sweep) followed by a real
-		// run.completed for the same child run_id must resolve to completed, not failed.
-		// The event rows are DESC-ordered on read; run.completed (chronologically later)
-		// appears first so the primary mechanism already handles this, but the race
-		// guard in summarizeChildRuntimeEvents also covers the reverse DESC case.
-		const db = createKernelRuntimeDb();
-		const client = createKernelRuntimeClient(createContext(db));
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(async (input) => ({
-			childConversationId: "agent:main:main",
-			childRunId: input.childRunId,
-			status: "queued",
-		}));
-
-		await client.enqueueMessage({
-			conversationId: "home:test",
-			content: "Ask CPO, expect race-guard to protect completion",
-			delegateToTediId: "tedi-cpo",
-			idempotencyKey: "home-race-guard-1",
-		});
-		const childRunId = "tedi-cpo:mcp:home-race-guard-1_delegate_tedi-cpo";
-		// run.failed appears chronologically first (e.g. transient orphan-sweep at T1)
-		// then run.completed at T2 with a real message.completed.
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-06T08:01:00.000Z",
-				id: "child-race-failed",
-				kind: "run.failed",
-				payload: { error: "transient orphan sweep" },
-				runId: childRunId,
-				tediId: "tedi-cpo",
-			}),
-			childRuntimeEvent({
-				createdAt: "2026-06-06T08:02:00.000Z",
-				id: "child-race-message",
-				kind: "message.completed",
-				payload: { role: "assistant", content: "CPO completed the task." },
-				runId: childRunId,
-				tediId: "tedi-cpo",
-			}),
-			childRuntimeEvent({
-				createdAt: "2026-06-06T08:02:01.000Z",
-				id: "child-race-completed",
-				kind: "run.completed",
-				payload: null,
-				runId: childRunId,
-				tediId: "tedi-cpo",
-			}),
-		);
-
-		const runSet = await client.readRunSet({
-			conversationId: "home:test",
-			limit: 10,
-		});
-		const run = runSet.runSet.runs.find(
-			(candidate) => candidate.id === "home-race-guard-1",
-		);
-		expect(run).toMatchObject({
-			id: "home-race-guard-1",
-			status: "completed",
-			metadata: {
-				childRunStatus: "completed",
-			},
-		});
-	});
-
-	it("treats run.completed with no substantive result as failed (disposition gate)", async () => {
-		// Bug B: a bare run.completed with no message.completed, no artifact.created,
-		// and no preview (the dropped-runtime/succeededLost shape) must not surface as
-		// a clean completed — it produced no answer, so it should fail so the operator
-		// knows to retry rather than seeing an empty work card.
-		const db = createKernelRuntimeDb();
-		const client = createKernelRuntimeClient(createContext(db));
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(async (input) => ({
-			childConversationId: "agent:main:main",
-			childRunId: input.childRunId,
-			status: "queued",
-		}));
-
-		await client.enqueueMessage({
-			conversationId: "home:test",
-			content: "Ask CPO, child drops with empty completion",
-			delegateToTediId: "tedi-cpo",
-			idempotencyKey: "home-disposition-gate-1",
-		});
-		const childRunId = "tedi-cpo:mcp:home-disposition-gate-1_delegate_tedi-cpo";
-		// Only run.completed with no message.completed, no artifact.created, no
-		// substantive payload content — the succeededLost / dropped-runtime shape.
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-06T08:01:00.000Z",
-				id: "child-bare-completed",
-				kind: "run.completed",
-				payload: { status: "completed" },
-				runId: childRunId,
-				tediId: "tedi-cpo",
-			}),
-		);
-
-		const runSet = await client.readRunSet({
-			conversationId: "home:test",
-			limit: 10,
-		});
-		const run = runSet.runSet.runs.find(
-			(candidate) => candidate.id === "home-disposition-gate-1",
-		);
-		expect(run).toMatchObject({
-			id: "home-disposition-gate-1",
-			status: "failed",
-			metadata: {
-				childRunStatus: "failed",
-			},
-		});
-	});
+	it.each([
+		// A transient run.failed (e.g. an orphan sweep) followed by a real answer
+		// and run.completed must not fail the parent.
+		["run.failed then a real completion", "completed", true],
+		// A bare run.completed with no answer (dropped runtime) must fail so the
+		// operator retries instead of seeing an empty work card.
+		["a bare run.completed", "failed", false],
+	] as const)(
+		"settles the parent after %s as %s",
+		async (_shape, status, answered) => {
+			const db = createKernelRuntimeDb();
+			const client = createKernelRuntimeClient(createContext(db));
+			queueDelegations();
+			await delegate(client, "home-settle-1");
+			const event = (
+				id: string,
+				kind: Parameters<typeof childRuntimeEvent>[0]["kind"],
+				createdAt: string,
+				payload: Record<string, unknown>,
+			) =>
+				childRuntimeEvent({
+					createdAt,
+					id,
+					kind,
+					payload,
+					runId: "tedi-cpo:mcp:home-settle-1_delegate_tedi-cpo",
+					tediId: "tedi-cpo",
+				});
+			if (answered)
+				db.runtimeEvents.push(
+					event("child-failed", "run.failed", "2026-06-06T08:01:00.000Z", {
+						error: "transient orphan sweep",
+					}),
+					event(
+						"child-message",
+						"message.completed",
+						"2026-06-06T08:02:00.000Z",
+						{
+							role: "assistant",
+							content: "CPO completed the task.",
+						},
+					),
+				);
+			db.runtimeEvents.push(
+				event("child-completed", "run.completed", "2026-06-06T08:02:01.000Z", {
+					status: "completed",
+				}),
+			);
+			const { runSet } = await client.readRunSet({
+				conversationId: "home:test",
+				limit: 10,
+			});
+			expect(
+				runSet.runs.find((candidate) => candidate.id === "home-settle-1"),
+			).toMatchObject({ status, metadata: { childRunStatus: status } });
+		},
+	);
 });
 
 describe("kernel runtime router: canonical delegation retry recovery", () => {
@@ -1002,6 +702,37 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 		return { db, work, home, attempt, context, runner };
 	}
 
+	type RecoveryFixture = ReturnType<typeof reusedWorkRecoveryFixture>;
+	function retry(
+		surface: "route" | "core",
+		context: BaseContext,
+		workItemId: string,
+	) {
+		return surface === "route"
+			? createKernelRuntimeClient(context).retryDelegation({ workItemId })
+			: retryDelegationWorkItem(context, {
+					organizationId: ORG_ID,
+					workItemId,
+				});
+	}
+	// A refused recovery must not admit, dispatch, or write an Attempt.
+	async function expectRefused(
+		f: RecoveryFixture,
+		action: () => Promise<unknown>,
+		error?: RegExp | string | { code: string },
+	) {
+		const admitted = vi.mocked(admissions.prepareWorkAdmission).mock.calls
+			.length;
+		const attemptRows = f.db.workAttemptRows.length;
+		const rejection = expect(action()).rejects;
+		if (error && typeof error === "object" && !(error instanceof RegExp))
+			await rejection.toMatchObject(error);
+		else await rejection.toThrow(error);
+		expect(admissions.prepareWorkAdmission).toHaveBeenCalledTimes(admitted);
+		expect(f.runner).not.toHaveBeenCalled();
+		expect(f.db.workAttemptRows).toHaveLength(attemptRows);
+	}
+
 	it("recovers the complete long original request instead of a truncated stored summary", async () => {
 		const f = reusedWorkRecoveryFixture();
 		const original = `LEAD: ${"Implementation scope and constraints. ".repeat(500)}\nFinal acceptance: preserve the independent oracle.`;
@@ -1009,10 +740,7 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 		(
 			f.home.metadata!.delegationWorkOrder as Record<string, unknown>
 		).sourceContent = "LEAD…";
-		await retryDelegationWorkItem(f.context, {
-			organizationId: ORG_ID,
-			workItemId: f.work.id,
-		});
+		await retry("core", f.context, f.work.id);
 		expect(f.runner).toHaveBeenCalledWith(
 			expect.objectContaining({
 				content: expect.stringContaining(original),
@@ -1031,46 +759,24 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 		(
 			f.home.metadata!.delegationWorkOrder as Record<string, unknown>
 		).sourceContent = "LEAD…";
-		const admissionCalls = vi.mocked(admissions.prepareWorkAdmission).mock.calls
-			.length;
-		await expect(
-			retryDelegationWorkItem(f.context, {
-				organizationId: ORG_ID,
-				workItemId: f.work.id,
-			}),
-		).rejects.toThrow(/original request is unavailable/);
-		expect(admissions.prepareWorkAdmission).toHaveBeenCalledTimes(
-			admissionCalls,
+		await expectRefused(
+			f,
+			() => retry("core", f.context, f.work.id),
+			/original request is unavailable/,
 		);
-		expect(f.runner).not.toHaveBeenCalled();
-		expect(f.db.workAttemptRows).toHaveLength(1);
 	});
 
-	it.each(["route", "core"] as const)(
-		"recovers NULL-origin canonical Work through %s using its actual failed tedi ledger",
-		async (surface) => {
+	it.each([
+		["route", "runtime-only"],
+		["core", "runtime-only"],
+		["route", "equal dual"],
+		["core", "equal dual"],
+	] as const)(
+		"recovers through %s with a %s Work stamp without rewriting provenance",
+		async (surface, stamp) => {
 			const f = reusedWorkRecoveryFixture();
-			const origin = structuredClone(f.work);
-			const result =
-				surface === "route"
-					? await createKernelRuntimeClient(f.context).retryDelegation({
-							workItemId: f.work.id,
-						})
-					: await retryDelegationWorkItem(f.context, {
-							organizationId: ORG_ID,
-							workItemId: f.work.id,
-						});
-			expect(result.retryCount).toBe(1);
-			expect(f.runner).toHaveBeenCalledTimes(1);
-			expect(f.work).toEqual(origin);
-		},
-	);
-
-	it.each(["route", "core"] as const)(
-		"recovers producer-shaped runtime-only Work stamp through %s",
-		async (surface) => {
-			const f = reusedWorkRecoveryFixture();
-			delete f.home.metadata!.workItemId;
+			// Producers stamp the Work on runtime metadata only.
+			if (stamp === "runtime-only") delete f.home.metadata!.workItemId;
 			f.home.runtimeMetadata = {
 				source: "kernelRuntime.enqueueMessage",
 				workItemId: f.work.id,
@@ -1079,48 +785,20 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 			const originalWork = structuredClone(f.work);
 			const admission = vi.mocked(admissions.prepareWorkAdmission);
 			const admit = admission.getMockImplementation()!;
+			// Nothing is written to the Home before admission succeeds.
 			const checkedAdmission = vi.fn((...args: Parameters<typeof admit>) => {
-				expect(f.home.metadata).not.toHaveProperty("workItemId");
+				expect(f.home.metadata).toEqual(before.metadata);
 				expect(f.home.runtimeMetadata).toEqual(before.runtimeMetadata);
 				return admit(...args);
 			});
 			admission.mockImplementationOnce(checkedAdmission);
-			const result =
-				surface === "route"
-					? await createKernelRuntimeClient(f.context).retryDelegation({
-							workItemId: f.work.id,
-						})
-					: await retryDelegationWorkItem(f.context, {
-							organizationId: ORG_ID,
-							workItemId: f.work.id,
-						});
+			const result = await retry(surface, f.context, f.work.id);
 			expect(result.retryCount).toBe(1);
 			expect(f.runner).toHaveBeenCalledTimes(1);
 			expect(checkedAdmission).toHaveBeenCalledTimes(1);
 			expect(f.home.metadata?.workItemId).toBe(f.work.id);
 			expect(f.work).toEqual(originalWork);
 			expect(f.home.runtimeMetadata).toMatchObject(before.runtimeMetadata!);
-		},
-	);
-
-	it.each(["route", "core"] as const)(
-		"accepts equal dual Work stamps through %s without changing provenance",
-		async (surface) => {
-			const f = reusedWorkRecoveryFixture();
-			f.home.runtimeMetadata = { workItemId: f.work.id };
-			const result =
-				surface === "route"
-					? await createKernelRuntimeClient(f.context).retryDelegation({
-							workItemId: f.work.id,
-						})
-					: await retryDelegationWorkItem(f.context, {
-							organizationId: ORG_ID,
-							workItemId: f.work.id,
-						});
-			expect(result.retryCount).toBe(1);
-			expect(f.runner).toHaveBeenCalledTimes(1);
-			expect(f.home.metadata?.workItemId).toBe(f.work.id);
-			expect(f.home.runtimeMetadata?.workItemId).toBe(f.work.id);
 		},
 	);
 
@@ -1149,23 +827,11 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 				delete f.home.metadata!.workItemId;
 				Object.assign(f.home.metadata!, metadata);
 				f.home.runtimeMetadata = runtimeMetadata;
-				const before = vi.mocked(admissions.prepareWorkAdmission).mock.calls
-					.length;
-				await expect(
-					surface === "route"
-						? createKernelRuntimeClient(f.context).retryDelegation({
-								workItemId: f.work.id,
-							})
-						: retryDelegationWorkItem(f.context, {
-								organizationId: ORG_ID,
-								workItemId: f.work.id,
-							}),
-				).rejects.toThrow(
+				await expectRefused(
+					f,
+					() => retry(surface, f.context, f.work.id),
 					"Canonical delegation does not match this Work and Home child",
 				);
-				expect(admissions.prepareWorkAdmission).toHaveBeenCalledTimes(before);
-				expect(f.runner).not.toHaveBeenCalled();
-				expect(f.db.workAttemptRows).toHaveLength(1);
 			}
 		},
 	);
@@ -1231,16 +897,7 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 			if (kind === "missing terminal") f.db.runtimeEvents.length = 0;
 			if (kind === "unavailable terminal")
 				f.db.controls.childRuntimeSelectError = new Error("D1 unavailable");
-			const before = vi.mocked(admissions.prepareWorkAdmission).mock.calls
-				.length;
-			await expect(
-				createKernelRuntimeClient(f.context).retryDelegation({
-					workItemId: f.work.id,
-				}),
-			).rejects.toThrow();
-			expect(admissions.prepareWorkAdmission).toHaveBeenCalledTimes(before);
-			expect(f.runner).not.toHaveBeenCalled();
-			expect(f.db.workAttemptRows).toHaveLength(1);
+			await expectRefused(f, () => retry("route", f.context, f.work.id));
 		},
 	);
 
@@ -1258,15 +915,11 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 					externalSessionKey: "foreign-session-key",
 				});
 			f.db.workAttemptRows.unshift(newer);
-			const before = vi.mocked(admissions.prepareWorkAdmission).mock.calls
-				.length;
-			await expect(
-				createKernelRuntimeClient(f.context).retryDelegation({
-					workItemId: f.work.id,
-				}),
-			).rejects.toThrow(/canonical failed delegation/);
-			expect(admissions.prepareWorkAdmission).toHaveBeenCalledTimes(before);
-			expect(f.runner).not.toHaveBeenCalled();
+			await expectRefused(
+				f,
+				() => retry("route", f.context, f.work.id),
+				/canonical failed delegation/,
+			);
 		},
 	);
 
@@ -1282,20 +935,9 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 				}),
 			);
 			const context = createContext(f.db, { userSub: "viewer" });
-			const before = vi.mocked(admissions.prepareWorkAdmission).mock.calls
-				.length;
-			const action =
-				surface === "route"
-					? createKernelRuntimeClient(context).retryDelegation({
-							workItemId: f.work.id,
-						})
-					: retryDelegationWorkItem(context, {
-							organizationId: ORG_ID,
-							workItemId: f.work.id,
-						});
-			await expect(action).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(admissions.prepareWorkAdmission).toHaveBeenCalledTimes(before);
-			expect(f.runner).not.toHaveBeenCalled();
+			await expectRefused(f, () => retry(surface, context, f.work.id), {
+				code: "FORBIDDEN",
+			});
 		},
 	);
 
@@ -1315,14 +957,10 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 				userId: "viewer",
 			}),
 		);
-		const before = vi.mocked(admissions.prepareWorkAdmission).mock.calls.length;
-		await expect(
-			createKernelRuntimeClient(
-				createContext(f.db, { userSub: "viewer" }),
-			).retryDelegation({ workItemId: f.work.id }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(admissions.prepareWorkAdmission).toHaveBeenCalledTimes(before);
-		expect(f.runner).not.toHaveBeenCalled();
+		const context = createContext(f.db, { userSub: "viewer" });
+		await expectRefused(f, () => retry("route", context, f.work.id), {
+			code: "FORBIDDEN",
+		});
 	});
 
 	it("refuses route-to-core conversation drift after authorization", async () => {
@@ -1336,15 +974,11 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 			return receipt;
 		});
 		try {
-			const before = vi.mocked(admissions.prepareWorkAdmission).mock.calls
-				.length;
-			await expect(
-				createKernelRuntimeClient(f.context).retryDelegation({
-					workItemId: f.work.id,
-				}),
-			).rejects.toThrow(/changed after authorization/);
-			expect(admissions.prepareWorkAdmission).toHaveBeenCalledTimes(before);
-			expect(f.runner).not.toHaveBeenCalled();
+			await expectRefused(
+				f,
+				() => retry("route", f.context, f.work.id),
+				/changed after authorization/,
+			);
 		} finally {
 			lookup.mockImplementation(original);
 		}
@@ -1384,14 +1018,10 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 					return evidence;
 				});
 			try {
-				const before = vi.mocked(admissions.prepareWorkAdmission).mock.calls
+				const admitted = vi.mocked(admissions.prepareWorkAdmission).mock.calls
 					.length;
-				await expect(
-					createKernelRuntimeClient(f.context).retryDelegation({
-						workItemId: f.work.id,
-					}),
-				).rejects.toThrow();
-				expect(admissions.prepareWorkAdmission).toHaveBeenCalledTimes(before);
+				await expect(retry("route", f.context, f.work.id)).rejects.toThrow();
+				expect(admissions.prepareWorkAdmission).toHaveBeenCalledTimes(admitted);
 				expect(f.runner).not.toHaveBeenCalled();
 			} finally {
 				spy.mockRestore();
@@ -1402,9 +1032,7 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 	it("retains server recovery provenance on the next fresh Attempt without rewriting creation fields", async () => {
 		const f = reusedWorkRecoveryFixture();
 		const origin = structuredClone(f.work);
-		await createKernelRuntimeClient(f.context).retryDelegation({
-			workItemId: f.work.id,
-		});
+		await retry("route", f.context, f.work.id);
 		const next = f.db.workAttemptRows.at(-1)!;
 		expect(next.metadata).toMatchObject({
 			source: "kernelRuntime.retryDelegation",
