@@ -1,5 +1,7 @@
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { workflowRunIsTerminal } from "./workflow-run-liveness";
+import { readNativeWorkflowStatus } from "./workflow-status";
+import { releaseOnExit } from "./rpc-lifetime";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { SessionHarness } from "@tedix/tedi-session/session-harness";
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
@@ -433,6 +435,7 @@ export const runtimeWorkflow = {
 			);
 		}
 
+		using _status = releaseOnExit(nativeStatus);
 		const terminalError =
 			nativeStatus?.error?.message ??
 			context.latestAttemptError ??
@@ -733,12 +736,12 @@ export const runtimeWorkflow = {
 
 		let status = "unknown";
 		try {
-			status = (
-				await this.getWorkflowStatus(
-					"CHAT_TURN_WORKFLOW",
-					input.workflowInstanceId,
-				)
-			).status;
+			const observation = await this.getWorkflowStatus(
+				"CHAT_TURN_WORKFLOW",
+				input.workflowInstanceId,
+			);
+			using _status = releaseOnExit(observation);
+			status = observation.status;
 		} catch (e) {
 			console.warn(
 				`[isolate.workflow] start watchdog status failed id=${input.workflowInstanceId}`,
@@ -1006,8 +1009,8 @@ export const runtimeWorkflow = {
 				});
 			},
 			bucket: () => this.env.TEDI_STORAGE,
-			nativeStatus: async (id) =>
-				(await (await this.env.CHAT_TURN_WORKFLOW.get(id)).status()).status,
+			nativeStatus: (id) =>
+				readNativeWorkflowStatus(this.env.CHAT_TURN_WORKFLOW, id),
 			canceled: (runId) => this.isWorkflowRunCanceled(runId),
 			scheduleRetry: async (input) => {
 				const row = await this.ctx.storage.get<WorkflowImageCleanupObligation>(

@@ -1,4 +1,5 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { releaseOnExit } from "./rpc-lifetime";
 import { durableObjectIdFromName } from "@tedix/worker-kit/durable-objects";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { type HarnessLoopPolicy } from "@tedix/context-core/harness-version";
@@ -256,6 +257,7 @@ export const runtimeParentTurns = {
 							try {
 								const childInstance =
 									await workflowBinding.get(childInstanceId);
+								using _child = releaseOnExit(childInstance);
 								await childInstance.terminate();
 								terminated.push(childRunId);
 							} catch (err) {

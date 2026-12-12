@@ -3,6 +3,7 @@ import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-ident
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import type { ChatTurnParams } from "./chat-turn-input";
 import { isDuplicateWorkflowInstanceError } from "./durable-messages-send";
+import { readNativeWorkflowStatus } from "./workflow-status";
 import { type FacetWorkflowTurnInput } from "./delegated-work-lease";
 import { buildRunId } from "./ledger-mirror";
 import {
@@ -270,7 +271,7 @@ export const parentTurnAdmission = {
 		// for an earlier dispatch whose outcome this journal did not record.
 		const nativeInstanceExists = async () => {
 			try {
-				await (await this.env[binding].get(options.id)).status();
+				await readNativeWorkflowStatus(this.env[binding], options.id);
 				return true;
 			} catch {
 				return false;

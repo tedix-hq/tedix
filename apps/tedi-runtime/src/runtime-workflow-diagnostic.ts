@@ -1,4 +1,5 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { readNativeWorkflowStatus } from "./workflow-status";
 import {
 	buildRuntimeWorkflowInstanceId,
 	buildRuntimeRunId,
@@ -120,9 +121,10 @@ export async function readOwnedRuntimeWorkflow(input: {
 			errorCode: "NATIVE_BINDING_UNAVAILABLE",
 		};
 	try {
-		const instance = await input.env.CHAT_TURN_WORKFLOW.get(record.id);
-		const observation = await instance.status();
-		const status = observation.status;
+		const status = await readNativeWorkflowStatus(
+			input.env.CHAT_TURN_WORKFLOW,
+			record.id,
+		);
 		if (
 			![
 				"queued",

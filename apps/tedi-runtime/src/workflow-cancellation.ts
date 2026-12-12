@@ -1,3 +1,9 @@
+import { releaseOnExit } from "./rpc-lifetime";
+import {
+	readInstanceStatus,
+	readNativeWorkflowStatus,
+} from "./workflow-status";
+
 type Instance = Pick<WorkflowInstance, "status" | "terminate">;
 interface Binding {
 	get(id: string): Promise<Instance>;
@@ -9,7 +15,7 @@ const missing = (error: unknown) =>
 /** Read-only proof: an unknown status or lookup error must never authorize cleanup. */
 export async function settledWorkflow(binding: Binding, id: string) {
 	try {
-		const status = (await (await binding.get(id)).status()).status;
+		const status = await readNativeWorkflowStatus(binding, id);
 		if (terminal.has(status)) return "already_settled";
 		if (
 			![
@@ -33,13 +39,14 @@ export async function settledWorkflow(binding: Binding, id: string) {
 export async function terminateWorkflow(binding: Binding, id: string) {
 	try {
 		const instance = await binding.get(id);
-		if (terminal.has((await instance.status()).status))
+		using _instance = releaseOnExit(instance);
+		if (terminal.has(await readInstanceStatus(instance)))
 			return { detail: "already_settled" };
 		try {
 			await instance.terminate();
 		} catch (error) {
 			// Completion may win the race between status and termination.
-			if (terminal.has((await instance.status()).status))
+			if (terminal.has(await readInstanceStatus(instance)))
 				return { detail: "already_settled" };
 			throw error;
 		}

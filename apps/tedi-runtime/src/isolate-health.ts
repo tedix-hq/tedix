@@ -1,7 +1,7 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { readRuntimeReplicaFirst } from "./runtime-core-store";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
+import { releaseOnExit } from "./rpc-lifetime";
 import { verifyTediBodyGenerationToken } from "@tedix/auth/tedi-identity";
 import {
 	getTediRuntimeBodyGeneration,
@@ -16,17 +16,6 @@ import {
 
 const BODY_GENERATION_ID_HEADER = "X-Tedix-Body-Generation-Id";
 const BODY_GENERATION_TOKEN_HEADER = "X-Tedix-Body-Generation-Token";
-
-function disposeRpcValue(value: unknown): void {
-	try {
-		// A string-keyed "dispose" lookup on a DO binding can create a remote call.
-		(value as Partial<Disposable> | null | undefined)?.[Symbol.dispose]?.();
-	} catch (error) {
-		console.warn("[isolate.rpc] failed to dispose RPC value", {
-			exception: exceptionTopology(error),
-		});
-	}
-}
 
 // ---------------------------------------------------------------------------
 // D1 tedi resolution
@@ -51,11 +40,8 @@ export async function fetchIsolateDo(
 		env,
 		tedi.isolateAgentId,
 	);
-	try {
-		return await stub.fetch(request);
-	} finally {
-		disposeRpcValue(stub);
-	}
+	using _stub = releaseOnExit(stub);
+	return await stub.fetch(request);
 }
 
 export async function probeAgentHealth(
