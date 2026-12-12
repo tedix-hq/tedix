@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { serializeGovernanceValue } from "@tedix/agent-governance/hash";
 import { type ToolJsonSchema } from "@tedix/api-contract/schemas/tools";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { isDelegatedWorkTool } from "@tedix/auth/delegated-mcp-token";
@@ -45,7 +47,7 @@ export function mcpToolsListResultTransform(
 	}>,
 	mcpConfig: Record<string, unknown> | undefined,
 	requestHeaders: Headers,
-	catalogVersion?: string,
+	catalogVersionScope?: Record<string, unknown>,
 ): McpResultTransform {
 	const modern =
 		requestHeaders.get(MCP_PROTOCOL_VERSION_HEADER)?.trim() ===
@@ -153,6 +155,20 @@ export function mcpToolsListResultTransform(
 		// without this clients see cache-busting tool-list permutations.
 		sortToolsDeterministically(transformed);
 
+		// Hash the complete authorized wire view before pagination, so Apps
+		// metadata, protocol projection and caller visibility all move the
+		// version while every page of one stable view carries the same value.
+		const catalogVersion = catalogVersionScope
+			? createHash("sha256")
+					.update(
+						serializeGovernanceValue({
+							...catalogVersionScope,
+							config: mcpConfig,
+							tools: transformed,
+						}),
+					)
+					.digest("hex")
+			: undefined;
 		const unchanged =
 			catalogVersion !== undefined &&
 			isRecord(request.params) &&

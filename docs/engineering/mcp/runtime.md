@@ -180,7 +180,10 @@ Only these numeric `Server-Timing` entries from the trusted binding are copied;
 HTTPS fallback and caller headers cannot supply them.
 
 `tools/list` replies include `_meta["com.tedix/catalogVersion"]`, a hash of the
-resolved source tool rows, configuration, caller scopes, and deployment. A
+complete sorted tool descriptors this caller sees on the wire (after Apps,
+protocol-version and credential-mode visibility are applied, before
+pagination), configuration, caller scopes, and deployment. Every page of one
+stable view carries the same version. A
 first-page request may echo that key in its `_meta`. A matching version returns
 an empty `tools` array and `_meta["com.tedix/catalogUnchanged"]: true`, without
 a continuation cursor. Ordinary clients still receive the paginated catalog.

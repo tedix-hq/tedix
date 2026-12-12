@@ -5,7 +5,6 @@
  */
 import type { PersonalAgentVisitor } from "@tedix/api-contract/schemas/personal-agent-session";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { hashValue } from "@tedix/agent-governance/hash";
 import { requestPhaseTimings } from "./mcp/phase-timings";
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import {
@@ -1144,16 +1143,9 @@ export async function handleMcpRequest(
 	const hasSubscriptionStream = Boolean(
 		(env as McpSubscriptionBindingEnv).MCP_SUBSCRIPTIONS,
 	);
-	const catalogVersion =
+	const catalogVersionScope =
 		requestBody?.method === "tools/list"
-			? await hashValue({
-					deployment: env.GIT_SHA,
-					tools: [...cachedData.tools].sort((a, b) =>
-						a.toolId.localeCompare(b.toolId),
-					),
-					config: cachedData.metadata?.mcpConfig,
-					scopes: callerIdentity?.scopes,
-				})
+			? { deployment: env.GIT_SHA, scopes: callerIdentity?.scopes }
 			: undefined;
 	phaseTimings.add("catalogResolution", catalogStartedAt);
 	const listTransform = mcpToolsListResultTransform(
@@ -1162,7 +1154,7 @@ export async function handleMcpRequest(
 			: cachedData.tools,
 		cachedData.metadata?.mcpConfig as Record<string, unknown> | undefined,
 		request.headers,
-		catalogVersion,
+		catalogVersionScope,
 	);
 	const response = await mountMcp(server, request, {
 		toolResponseTimeoutMs: (name) =>
