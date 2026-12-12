@@ -12,7 +12,16 @@ import {
 	formatAdjacencyRefusal,
 	scoreSkillAdjacency,
 } from "@tedix/context-core/skill-adjacency";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import {
+	getAppBySlugForOrg,
+	listAppReferenceMetadataBySlugs,
+} from "@tedix/db/queries/apps";
+import {
+	getAggregateAllowedSourceOrganizationIds,
+	getAppById,
+	isAggregateSourceAllowed,
+} from "@tedix/db/queries/app-records";
+import { requireOrgId } from "../org-scope";
 import { createSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import {
 	listSkillUsers,
@@ -175,23 +184,41 @@ export function mergeToolSlugsFromInputAndMetadata(input: {
 
 /**
  * Resolve appId from `input.appId` or `input.appSlug` (slug → UUID lookup).
- * Throws BAD_REQUEST if appSlug is given but unresolvable, or if both differ.
+ * The app must be the organization's own or an aggregate source it may use;
+ * any other app reads as not found. A slug resolves to the organization's own
+ * app first, because slugs repeat across organizations.
  */
 export async function resolveAppId(
 	context: BaseContext,
 	input: { appId?: string; appSlug?: string },
 ): Promise<string | null> {
-	if (input.appId) return input.appId;
-	if (input.appSlug) {
-		const app = await getAppBySlug(context.db, input.appSlug);
-		if (!app)
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				`appSlug "${input.appSlug}" not found`,
-			);
-		return app.id;
+	if (!input.appId && !input.appSlug) return null;
+	const orgId = requireOrgId(context);
+	if (input.appId) {
+		const app = await getAppById(context.db, input.appId);
+		if (
+			app &&
+			(await isAggregateSourceAllowed(context.db, orgId, app.organizationId))
+		)
+			return app.id;
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			`appId "${input.appId}" not found`,
+		);
 	}
-	return null;
+	const slug = input.appSlug as string;
+	const own = await getAppBySlugForOrg(context.db, slug, orgId);
+	if (own) return own.id;
+	const rows = await listAppReferenceMetadataBySlugs(context.db, [slug]);
+	const allowed = await getAggregateAllowedSourceOrganizationIds(
+		context.db,
+		orgId,
+		rows.map((row) => row.organizationId),
+	);
+	const app = rows.find((row) => allowed.has(row.organizationId));
+	if (!app)
+		throw createError(ErrorCodes.BAD_REQUEST, `appSlug "${slug}" not found`);
+	return app.id;
 }
 
 /**
