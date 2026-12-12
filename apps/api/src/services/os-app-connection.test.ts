@@ -112,7 +112,7 @@ vi.mock("../lib/first-party-mcp", () => ({
 }));
 // Load the real governance router during test collection so the first case
 // measures the adapter call without Vite's cold transform of the router graph.
-import { mcpGovernanceContractRouter } from "../rpc/routers/mcp-governance";
+import { requestOwnerToolApproval } from "../rpc/routers/mcp-governance-owner-approval";
 import { callWorkspaceAppConnection } from "./os-app-connection";
 import {
 	decideLinkedWorkspaceAccountApproval,
@@ -835,7 +835,7 @@ describe("workspace agent linked account reads", () => {
 		expect(await decide()).toEqual({ status: "approved" });
 		mocks.gateway.mockImplementation(async (_transport, _method, wire) => {
 			const approval = await call(
-				mcpGovernanceContractRouter.requestOwnerToolApproval,
+				requestOwnerToolApproval,
 				{
 					organizationId: request.organizationId,
 					userId: "user-2",

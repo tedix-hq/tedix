@@ -29,7 +29,15 @@ vi.mock("@tedix/db/queries/tenant-tool-policy", async (load) => ({
 	createProviderIdentityProfile: mocks.create,
 	getProviderIdentityProfile: mocks.get,
 }));
-import { mcpGovernanceContractRouter } from "./mcp-governance";
+import {
+	createProviderIdentityProfile,
+	prepareProviderIdentityProfile,
+} from "./mcp-governance-profile-mount";
+
+const procedures = {
+	createProviderIdentityProfile,
+	prepareProviderIdentityProfile,
+};
 
 const descriptor = {
 	version: 1 as const,
@@ -70,7 +78,7 @@ function ownerClient() {
 			descriptorDigest: await canonicalDigest(value),
 		});
 	};
-	return createRouterClient(mcpGovernanceContractRouter, {
+	return createRouterClient(procedures, {
 		context: userContext({
 			organizationId: "org-1",
 			userId: "owner",

@@ -55,7 +55,17 @@ vi.mock("./connections/policy-resolution", async (load) => ({
 	...(await load<object>()),
 	resolveCredentialChain: mocks.credential,
 }));
-import { mcpGovernanceContractRouter } from "./mcp-governance";
+import {
+	createTenantToolPolicy,
+	prepareTenantToolPolicy,
+	resolveTenantToolPolicy,
+} from "./mcp-governance-tenant-policy";
+
+const procedures = {
+	createTenantToolPolicy,
+	prepareTenantToolPolicy,
+	resolveTenantToolPolicy,
+};
 
 const descriptor = {
 	version: 1 as const,
@@ -209,7 +219,7 @@ function useNativeRevision(row: Awaited<ReturnType<typeof revision>>) {
 }
 
 function serviceClient() {
-	return createRouterClient(mcpGovernanceContractRouter, {
+	return createRouterClient(procedures, {
 		context: {
 			authType: "service-binding",
 			organizationId: "org-1",
@@ -226,7 +236,7 @@ function serviceClient() {
 }
 
 function ownerClient(fetch: (request: Request) => Promise<Response>) {
-	return createRouterClient(mcpGovernanceContractRouter, {
+	return createRouterClient(procedures, {
 		context: userContext({
 			organizationId: "org-1",
 			userId: "owner",

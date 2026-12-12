@@ -30,7 +30,7 @@ vi.mock("@tedix/db/queries/kernel-runtime-runs", async (load) => ({
 	...(await load<object>()),
 	getKernelRuntimeRun: mocks.run,
 }));
-import { mcpGovernanceContractRouter } from "./mcp-governance";
+import * as procedures from "./mcp-governance-owner-approval";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 
 /** A consumed receipt: who approved it and a hash of what the tray showed. */
@@ -83,7 +83,7 @@ const run = {
 	},
 };
 function client(authType = "service-binding") {
-	return createRouterClient(mcpGovernanceContractRouter, {
+	return createRouterClient(procedures, {
 		context: {
 			authType,
 			organizationId: "org-1",

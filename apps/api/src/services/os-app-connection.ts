@@ -422,8 +422,8 @@ export async function callWorkspaceResourceConnection(
 			ErrorCodes.SERVICE_UNAVAILABLE,
 			"MCP service unavailable",
 		);
-	const { mcpGovernanceContractRouter } =
-		await import("../rpc/routers/mcp-governance");
+	const { requestOwnerToolApproval } =
+		await import("../rpc/routers/mcp-governance-owner-approval");
 	const configHash = await sha256Hex(JSON.stringify(effectiveConfig));
 	const target = {
 		transport: config.transport ?? "",
@@ -446,7 +446,7 @@ export async function callWorkspaceResourceConnection(
 		writing && args.approvalRequestId
 			? undefined
 			: await call(
-					mcpGovernanceContractRouter.requestOwnerToolApproval,
+					requestOwnerToolApproval,
 					{
 						organizationId: resource.organizationId,
 						...(actingUserId ? { userId: actingUserId } : {}),

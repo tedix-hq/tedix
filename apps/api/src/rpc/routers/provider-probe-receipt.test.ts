@@ -43,7 +43,23 @@ vi.mock("@tedix/db/queries/provider-probe-receipts", async (load) => ({
 	createMachineProviderProbeAuthorization: mocks.machineAuthIssue,
 	consumeMachineProviderProbeAuthorization: mocks.machineAuthRedeem,
 }));
-import { mcpGovernanceContractRouter } from "./mcp-governance";
+import {
+	listMachineProviderProbes,
+	prepareMachineIdentityProbe,
+	probeProviderIdentityProfile,
+	recordMachineProviderProbe,
+	redeemMachineIdentityProbe,
+	redeemProviderIdentityProbe,
+} from "./mcp-governance-profile-mount";
+
+const procedures = {
+	listMachineProviderProbes,
+	prepareMachineIdentityProbe,
+	probeProviderIdentityProfile,
+	recordMachineProviderProbe,
+	redeemMachineIdentityProbe,
+	redeemProviderIdentityProbe,
+};
 
 const mount = {
 	version: 1 as const,
@@ -134,7 +150,7 @@ function ownerClient(
 		} as unknown as CloudflareEnv,
 	});
 	if (scopeSource === "oidc") context.oidcScopes = scopes;
-	return createRouterClient(mcpGovernanceContractRouter, {
+	return createRouterClient(procedures, {
 		context,
 	});
 }
@@ -160,7 +176,7 @@ describe("provider identity probe receipts", () => {
 			url: new URL("https://api.test/rpc"),
 			rateLimiter: { limit: async () => ({ success: true }) },
 		} as BaseContext;
-		const client = createRouterClient(mcpGovernanceContractRouter, { context });
+		const client = createRouterClient(procedures, { context });
 		mocks.machineAuthRedeem
 			.mockResolvedValueOnce(receipt)
 			.mockResolvedValueOnce(receipt)
@@ -188,7 +204,7 @@ describe("provider identity probe receipts", () => {
 	it("requires a machine scope and active matching credential before initiating a probe", async () => {
 		// Identity arrives only as the gateway's headers, as in production.
 		const machine = (scopes: string) =>
-			createRouterClient(mcpGovernanceContractRouter, {
+			createRouterClient(procedures, {
 				context: () =>
 					({
 						organizationId: "org-1",
@@ -279,7 +295,7 @@ describe("provider identity probe receipts", () => {
 		};
 		// Identity arrives only as the gateway's headers, as in production.
 		const machine = (principalId: string) =>
-			createRouterClient(mcpGovernanceContractRouter, {
+			createRouterClient(procedures, {
 				context: () =>
 					({
 						organizationId: "org-1",
@@ -383,7 +399,7 @@ describe("provider identity probe receipts", () => {
 			profileId: "profile",
 			profileDigest: row.profileDigest,
 		});
-		const client = createRouterClient(mcpGovernanceContractRouter, {
+		const client = createRouterClient(procedures, {
 			context: {
 				authType: "service-binding",
 				organizationId: "org-1",

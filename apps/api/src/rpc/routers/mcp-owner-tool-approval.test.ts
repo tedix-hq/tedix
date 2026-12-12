@@ -80,7 +80,7 @@ vi.mock(
 		listExternalAgentPrincipals: mocks.agentPrincipals,
 	}),
 );
-import { mcpGovernanceContractRouter } from "./mcp-governance";
+import * as procedures from "./mcp-governance-owner-approval";
 vi.mock("@tedix/db/queries/sensitive-data-latch", async (load) => ({
 	...(await load<object>()),
 	getRunSensitiveDataLatch: mocks.latch,
@@ -95,7 +95,7 @@ const input = {
 };
 let fixture: ReturnType<typeof createApiSqliteFixture>;
 function client(authType = "service-binding") {
-	return createRouterClient(mcpGovernanceContractRouter, {
+	return createRouterClient(procedures, {
 		context: {
 			authType,
 			organizationId: "org-1",
@@ -632,7 +632,7 @@ describe("owner gateway approvals", () => {
 	// Live 24 Oct 2026: withServiceAuth leaves context.organizationId unset, so
 	// every production request was refused as an organization mismatch.
 	function headerOnlyClient(orgHeader: string) {
-		return createRouterClient(mcpGovernanceContractRouter, {
+		return createRouterClient(procedures, {
 			context: {
 				authType: "service-binding",
 				db: fixture.db,

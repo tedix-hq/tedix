@@ -8,10 +8,10 @@ vi.mock("@tedix/db/queries/approvals", async (load) => ({
 	createApprovalRequestWithAudit: mocks.create,
 	getApprovalAnchor: mocks.anchor,
 }));
-import { mcpGovernanceContractRouter } from "./mcp-governance";
+import * as procedures from "./mcp-governance-owner-approval";
 
 function client() {
-	return createRouterClient(mcpGovernanceContractRouter, {
+	return createRouterClient(procedures, {
 		context: {
 			authType: "service-binding",
 			organizationId: "example-org",
