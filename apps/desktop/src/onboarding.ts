@@ -338,7 +338,7 @@ function localScreen(now: PanelState): Screen {
 				key: "local-keys",
 				icon: "shield",
 				title: "Use your own API key",
-				sub: "Tedix looks for Anthropic and OpenAI keys already set up on this Mac. Choosing a key sends the task and folder listing to that provider, which may charge you. Never paste a key into a task.",
+				sub: "Tedix checks which models your existing Anthropic or OpenAI key can use. Running a task with that key sends the task, folder name and top-level file names to the provider, which may charge you. Never paste a key into a task.",
 			}),
 			heading("Cloudflare (optional)"),
 			row({

@@ -153,15 +153,33 @@ export async function askApiKeyModel(
 			signal,
 		},
 	);
+	// Provider errors may echo key fragments. Only our own text goes into task history.
+	if (!response.ok) {
+		const provider = anthropic ? "Anthropic" : "OpenAI";
+		switch (response.status) {
+			case 401:
+			case 403:
+				throw new Error(
+					`${provider} denied access. Check that the API key on this Mac can use this model, then reopen the folder.`,
+				);
+			case 404:
+				throw new Error(
+					`${provider} couldn’t find this model. Check your model choice or use a different agent.`,
+				);
+			case 429:
+				throw new Error(
+					`${provider} reached a usage limit. Check your account limits or try again later.`,
+				);
+			default:
+				throw new Error(
+					`${provider} couldn’t complete the task (error ${response.status}). Try again later or choose another agent.`,
+				);
+		}
+	}
 	const body = (await response.json().catch(() => ({}))) as {
 		content?: { type?: string; text?: unknown }[];
 		choices?: { message?: { content?: unknown } }[];
-		error?: { message?: unknown };
 	};
-	if (!response.ok)
-		throw new Error(
-			`The ${anthropic ? "Anthropic" : "OpenAI"} API answered ${response.status}: ${text(body.error?.message).slice(0, 500) || "no details"}`,
-		);
 	const reply = anthropic
 		? (body.content ?? [])
 				.filter((part) => part.type === "text")
