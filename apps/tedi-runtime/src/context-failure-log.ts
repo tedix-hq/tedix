@@ -24,6 +24,7 @@ type ContextOperation =
 	| "query"
 	| "persist_influence"
 	| "emit_influence"
+	| "record"
 	| "check_influence"
 	| "compile"
 	| "audit"

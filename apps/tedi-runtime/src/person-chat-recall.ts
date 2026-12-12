@@ -33,6 +33,7 @@ const STORE_KEY = "memory:person-chat-recall";
 interface StoredRecall {
 	at: number;
 	recall: string;
+	factIds?: string[];
 	state: TurnMemory;
 }
 
@@ -90,6 +91,7 @@ export async function personChatMemoryAddendum(
 			outcome: "reused",
 			durationMs: Math.round(performance.now() - started),
 			factCount: 0,
+			factIds: previous.factIds ?? [],
 		});
 		// Tasks the new message names are still read live.
 		state =
@@ -113,7 +115,7 @@ export async function personChatMemoryAddendum(
 		if (state && report.outcome === "completed")
 			kv.put(STORE_KEY, {
 				...recent,
-				[sessionKey]: { at: now, recall, state },
+				[sessionKey]: { at: now, recall, factIds: report.factIds, state },
 			});
 	}
 	return [digest, recall, renderTurnMemory(state)].filter(Boolean).join("\n\n");

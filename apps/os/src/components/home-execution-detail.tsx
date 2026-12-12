@@ -525,6 +525,20 @@ export function HomeExecutionDetailView({
 			}),
 		),
 	];
+	const recalledFactIds = [
+		...new Set(
+			(events ?? []).flatMap((event) => {
+				const payload = asRecord(event.payload);
+				return event.kind === "context.injected" &&
+					payload?.source === "memory-recall" &&
+					Array.isArray(payload.factIds)
+					? payload.factIds.filter(
+							(id): id is string => typeof id === "string" && id !== "",
+						)
+					: [];
+			}),
+		),
+	];
 	const workers = [
 		...new Set(
 			trace.branches.map((branch) => nameOfTedi(branch.delegatedTediId)),
@@ -591,6 +605,31 @@ export function HomeExecutionDetailView({
 							{notice}
 						</Text>
 					))}
+				</PageSection>
+			) : null}
+			{recalledFactIds.length ? (
+				<PageSection aria-label="Memory used">
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle>Memory used</SectionTitle>
+							<SectionDescription>
+								Memory recalled for this run.
+							</SectionDescription>
+						</SectionHeading>
+						<Badge variant="secondary">{recalledFactIds.length}</Badge>
+					</SectionHeader>
+					<Collection aria-label="Memory facts recalled for this run">
+						{recalledFactIds.map((factId) => (
+							<li key={factId} className="min-w-0 px-3 py-2">
+								<Link
+									href={`/brain?tab=observations&detail=${encodeURIComponent(factId)}`}
+									className="[overflow-wrap:anywhere]"
+								>
+									Memory fact {factId.slice(0, 8)}
+								</Link>
+							</li>
+						))}
+					</Collection>
 				</PageSection>
 			) : null}
 			<PageSection aria-label="Response summary">

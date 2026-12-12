@@ -55,6 +55,36 @@ type SkillRetrievalTelemetryPayload = {
 	}>;
 };
 
+/**
+ * Stamp which long-term memory facts were recalled into this turn's prompt as
+ * a `context.injected` event, so the run detail can show "Memory used".
+ * Fail-soft: a telemetry failure never breaks the turn.
+ */
+async function recordMemoryRecall(
+	host: RuntimeMemoryHost,
+	factIds: string[],
+	binding?: ActiveTurnBinding | null,
+): Promise<void> {
+	const ctx = await host.resolveTurnTelemetry({ binding });
+	if (!ctx) return;
+	const createdAt = new Date().toISOString();
+	await host.eventOutbox.publish({
+		id: `${ctx.runId}:memory-recall:${createdAt}`,
+		tediId: ctx.tediId,
+		kind: "context.injected",
+		conversationId: ctx.conversationId,
+		runId: ctx.runId,
+		payload: {
+			source: "memory-recall",
+			phase: "pre-turn-injection",
+			matched: factIds.length,
+			factIds,
+		},
+		runtime: { backend: "cloudflare-agents" },
+		createdAt,
+	});
+}
+
 /** Lazy-load the cached brain digest from DO SQLite (once per instance). */
 export async function ensureBrainDigestLoaded(
 	this: RuntimeMemoryHost,
@@ -498,6 +528,11 @@ export async function cognitiveAddenda(
 	personChat = false,
 ): Promise<string> {
 	let memoryRecall: MemoryRecallReport | null = null;
+	const recalledFactIds: string[] = [];
+	const noteRecall = (report: MemoryRecallReport) => {
+		memoryRecall = report;
+		recalledFactIds.push(...report.factIds);
+	};
 	let readOnlyCatalog: Promise<SkillSearchEntry[] | null> | undefined;
 	let readOnlyCorpus: RetrievableSkill[] | undefined;
 	const catalogForTurn = () =>
@@ -554,7 +589,7 @@ export async function cognitiveAddenda(
 			corpus,
 		);
 	};
-	return await composeCognitiveAddenda({
+	const addenda = await composeCognitiveAddenda({
 		sessionKey,
 		runId: telemetryBinding?.runId ?? this.activeTurnBinding?.runId ?? null,
 		homeWorkOrder,
@@ -573,15 +608,11 @@ export async function cognitiveAddenda(
 							userText,
 							sessionKey,
 							learningDisabled,
-							onRecall: (report) => {
-								memoryRecall = report;
-							},
+							onRecall: noteRecall,
 						})
 					: this.brainDigestAddendum(
 							userText,
-							(report) => {
-								memoryRecall = report;
-							},
+							noteRecall,
 							sessionKey,
 							learningDisabled,
 							homeWorkOrder,
@@ -603,4 +634,11 @@ export async function cognitiveAddenda(
 		onComposition: (report) =>
 			console.log({ event: "tedi.context.addenda", ...report, memoryRecall }),
 	});
+	if (recalledFactIds.length > 0)
+		void recordMemoryRecall(
+			this,
+			[...new Set(recalledFactIds)],
+			telemetryBinding ?? this.activeTurnBinding,
+		).catch((err) => logTediSourceFailure("memory_recall", "record", err));
+	return addenda;
 }
