@@ -377,21 +377,26 @@ function screenFor(id: StepId, now: PanelState): Screen {
 	if (id === "local") return localScreen(now);
 
 	if (app.state !== "in") {
-		const waiting = app.state === "out" && app.waiting;
+		const attempt = now.setup.steps["app-sign-in"];
+		const instructions =
+			attempt?.working ??
+			attempt?.error ??
+			(app.waiting
+				? "In your browser, confirm your account, choose Continue, then choose Open the Tedix app."
+				: "Tedix will check for a saved sign-in on this Mac, then open your browser if needed.");
 		return {
 			headline: "Sign in to Tedix",
 			centre: {
 				mark: appIcon(),
-				lines: [
-					el(
-						"p",
-						"",
-						"Finish signing in in your browser, then return to Tedix.",
-					),
-				],
+				lines: [el("p", "", instructions)],
 			},
 			primary: {
-				label: waiting ? "Open browser again" : "Sign in",
+				label: attempt?.error
+					? "Try again"
+					: app.waiting
+						? "Open browser again"
+						: "Sign in",
+				disabled: Boolean(attempt?.working),
 				click: () => act("app-sign-in"),
 			},
 		};

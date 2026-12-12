@@ -1016,11 +1016,22 @@ async function signInWithBrowser(): Promise<void> {
 	const page = new URL("/auth/desktop/sign-in", pending.origin);
 	page.searchParams.set("key", pending.publicKey);
 	if (isolatedDesktop) page.searchParams.set("channel", desktopChannel);
-	await shell.openExternal(page.href);
-	void readAppSignIn();
+	try {
+		await shell.openExternal(page.href);
+	} catch {
+		// Never log the sign-in link or pass it to the renderer.
+		const message =
+			"Tedix could not open your browser. Check your default browser and try again.";
+		if (setupWindow && setupState().steps["app-sign-in"]?.working)
+			throw new Error(message);
+		return signInFailed("browser did not open", message);
+	}
+	appSignIn = { ...appSignIn, waiting: true };
+	setAppSignIn(appSignIn);
 }
 
 async function signIn(): Promise<void> {
+	if (pendingBrowserSignIn()) return signInWithBrowser();
 	const pending = await prepareSignIn();
 	let code: string;
 	try {
@@ -1029,7 +1040,7 @@ async function signIn(): Promise<void> {
 		log(`sign-in: command-line login not used (${(error as Error).message})`);
 		return signInWithBrowser();
 	}
-	log("sign-in: signed in with the command-line tool's login");
+	log("sign-in: received a code from the command-line tool");
 	await finishBrowserSignIn(code);
 }
 

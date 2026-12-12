@@ -2161,7 +2161,12 @@ export async function setupAction(
 	if (!ACTIONS.includes(action)) return;
 	const tool = TOOLS.find((item) => item.id === id);
 	if (action === "check") return refreshSetup(true);
-	if (action === "app-sign-in") return signInToApp();
+	if (action === "app-sign-in")
+		return step(action, async (say) => {
+			say(appSignIn.waiting ? "Opening your browser…" : "Starting sign-in…");
+			await signInToApp();
+			return "Sign-in started.";
+		});
 	if (action === "open-sign-in") {
 		const pending = ["account", DESKTOP_LINK_TOOL, "run", "vault"].some(
 			(kind) => id.startsWith(`${kind}:`),
