@@ -312,6 +312,8 @@ export interface ObserverCallOptions {
 	images?: string[];
 	temperature?: number;
 	maxCompletionTokens?: number;
+	/** Response mode. Defaults to `json`; `text` is for prose such as the Brain digest. */
+	responseFormat?: "json" | "text";
 	signal?: AbortSignal;
 	metadata?: AigMetadata;
 	/** Private verified caller guard; never part of prompt or attribution. */
@@ -346,8 +348,9 @@ export async function observerCompletion(
 ): Promise<string> {
 	const deployment = opts.deployment || opts.env.AZURE_OBSERVER_DEPLOYMENT;
 	const url = azureChatUrl(opts.env, deployment);
+	const json = opts.responseFormat !== "text";
 	const messages: Array<{ role: string; content: unknown }> = [
-		...withJsonInstruction(opts.messages),
+		...(json ? withJsonInstruction(opts.messages) : opts.messages),
 	];
 	if (opts.images?.length) {
 		const lastUser = messages.findLastIndex((m) => m.role === "user");
@@ -368,7 +371,7 @@ export async function observerCompletion(
 		// GPT-5 reasoning deployments reject `temperature`. Observer quality is
 		// schema-constrained, so use the provider default across Azure models.
 		max_completion_tokens: opts.maxCompletionTokens ?? 4000,
-		response_format: { type: "json_object" },
+		...(json ? { response_format: { type: "json_object" } } : {}),
 	});
 	assertAiRequestSize(body, opts.env.TEDI_MAX_AI_REQUEST_BYTES);
 	const requestGuard = requestInferenceOriginGuard(opts.beforeDispatch);

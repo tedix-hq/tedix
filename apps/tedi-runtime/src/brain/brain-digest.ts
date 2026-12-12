@@ -39,6 +39,12 @@ const MAX_FACTS = 30;
 const MAX_FACT_CHARS = 800;
 const MAX_DIGEST_TOKENS = 3000;
 const MAX_PARALLEL_MEMORY_SEARCHES = 2;
+/**
+ * Inference deadline for the digest distill call. Successful production
+ * compiles of ~20 facts take ~8 s on the observer deployment, so the former
+ * 10 s deadline failed whenever the provider ran slightly slower.
+ */
+export const BRAIN_DIGEST_INFERENCE_TIMEOUT_MS = 45_000;
 
 export interface CompileBrainDigestOptions {
 	/** LLM client used to distill the grouped facts into a reference digest. */
@@ -312,6 +318,8 @@ async function llmDigest(
 		? AbortSignal.any([options.signal, controller.signal])
 		: controller.signal;
 	let timeout: ReturnType<typeof setTimeout> | undefined;
+	let timedOut = false;
+	const startedAt = Date.now();
 	try {
 		signal.throwIfAborted();
 		const response = await Promise.race([
@@ -326,13 +334,16 @@ async function llmDigest(
 				],
 				temperature: 0.1,
 				maxCompletionTokens: 4000,
+				// The digest is markdown; JSON mode makes the model wrap it in an object.
+				responseFormatJson: false,
 				signal,
 			}),
 			new Promise<never>((_, reject) => {
 				timeout = setTimeout(() => {
+					timedOut = true;
 					controller.abort();
 					reject(new Error("Brain digest inference timed out"));
-				}, 10_000);
+				}, BRAIN_DIGEST_INFERENCE_TIMEOUT_MS);
 			}),
 		]);
 		const content = response.content;
@@ -340,12 +351,32 @@ async function llmDigest(
 		return content;
 	} catch (err) {
 		console.error("[brain-bridge] Brain digest LLM error", {
+			model: options.model,
+			reason: timedOut
+				? "timeout"
+				: options.signal?.aborted
+					? "aborted"
+					: "provider",
+			status: providerStatus(err),
+			errorName: err instanceof Error ? err.name.slice(0, 64) : typeof err,
+			elapsedMs: Date.now() - startedAt,
 			exception: exceptionTopology(err),
 		});
 		return null;
 	} finally {
 		if (timeout) clearTimeout(timeout);
 	}
+}
+
+/** HTTP status of a provider failure, read from a `status` field or the transport's message prefix. */
+function providerStatus(err: unknown): number | undefined {
+	if (typeof err !== "object" || err === null) return undefined;
+	const status = (err as { status?: unknown }).status;
+	if (typeof status === "number") return status;
+	const message = (err as { message?: unknown }).message;
+	const match =
+		typeof message === "string" ? /: ([1-5]\d\d)\b/.exec(message) : null;
+	return match ? Number(match[1]) : undefined;
 }
 
 function fallbackDigest(

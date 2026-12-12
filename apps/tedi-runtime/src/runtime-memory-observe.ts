@@ -156,6 +156,7 @@ export function getObserverLlmClient(
 					messages: params.messages,
 					signal: params.signal,
 					maxCompletionTokens: params.maxCompletionTokens ?? 2000,
+					responseFormat: params.responseFormatJson === false ? "text" : "json",
 				}),
 			};
 		},

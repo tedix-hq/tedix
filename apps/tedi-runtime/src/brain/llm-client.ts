@@ -13,7 +13,7 @@ export interface LlmChatParams {
 	messages: LlmChatMessage[];
 	temperature?: number;
 	maxCompletionTokens?: number;
-	/** Hint that we want a JSON object back. Implementations may ignore this. */
+	/** JSON object response (the observer default). `false` asks for plain text. */
 	responseFormatJson?: boolean;
 	/** Abort signal forwarded to the underlying transport. */
 	signal?: AbortSignal;

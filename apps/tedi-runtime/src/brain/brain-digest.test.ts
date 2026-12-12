@@ -136,6 +136,43 @@ describe("coverage guarantee (defect 1 — silent fact drop)", () => {
 		expect(digest!.summary.toLowerCase()).toContain("alpha fact");
 	});
 
+	it("requests plain text and logs model, status and error name on failure", async () => {
+		const platform = makePlatform(allFacts);
+		let jsonMode: boolean | undefined;
+		const llm: LlmClient = {
+			chat: async (params) => {
+				jsonMode = params.responseFormatJson;
+				throw new Error(
+					"Azure OpenAI observer obs-mini: 429 Too Many Requests",
+				);
+			},
+		};
+		const logged: unknown[] = [];
+		const original = console.error;
+		console.error = (...args: unknown[]) => logged.push(args);
+		try {
+			const digest = await compileBrainDigest(platform, {
+				llm,
+				model: "obs-mini",
+			});
+			expect(digest?.summary).toContain("## Knowledge Digest");
+		} finally {
+			console.error = original;
+		}
+		expect(jsonMode).toBe(false);
+		expect(logged).toEqual([
+			[
+				"[brain-bridge] Brain digest LLM error",
+				expect.objectContaining({
+					model: "obs-mini",
+					reason: "provider",
+					status: 429,
+					errorName: "Error",
+				}),
+			],
+		]);
+	});
+
 	it("reuses an unchanged digest without another inference call", async () => {
 		const platform = makePlatform(
 			allFacts,

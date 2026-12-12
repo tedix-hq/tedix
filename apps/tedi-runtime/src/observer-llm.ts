@@ -49,7 +49,7 @@ async function observerViaLanguageModel(
 		),
 		temperature: opts.temperature ?? 0.3,
 		maxOutputTokens: opts.maxCompletionTokens ?? 4000,
-		responseFormat: { type: "json" },
+		responseFormat: { type: opts.responseFormat === "text" ? "text" : "json" },
 		abortSignal: opts.signal,
 	} as never);
 	return result.content
@@ -72,7 +72,9 @@ async function observerViaWorkersAi(
 			messages: opts.messages,
 			temperature: opts.temperature ?? 0.3,
 			max_tokens: opts.maxCompletionTokens ?? 4000,
-			response_format: { type: "json_object" },
+			...(opts.responseFormat === "text"
+				? {}
+				: { response_format: { type: "json_object" as const } }),
 			signal: opts.signal,
 			attribution: aigMetadataRecord(opts.metadata) ?? undefined,
 		},

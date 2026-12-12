@@ -78,7 +78,7 @@ export async function onAuditCorpus(
  *
  * Makes a platform read (`getDomains` + per-domain `memorySearch`) plus one
  * LLM distill call via {@link getObserverLlmClient}. Both the platform reads
- * and the LLM call have a 20s overall ceiling and a 10s inference deadline so a hung
+ * and the LLM call have a 60s overall ceiling and a 45s inference deadline so a hung
  * upstream cannot wedge the DO alarm. Returns `null` until the corpus has 3+
  * facts, so young tedis simply get no digest (the addendum stays empty).
  * Failures propagate to the owning maintenance operation; the prior cached
@@ -112,7 +112,7 @@ export async function onCompileBrainDigest(
 			timeout = setTimeout(() => {
 				controller.abort();
 				reject(new Error("compileBrainDigest timed out"));
-			}, 20_000);
+			}, 60_000);
 		}),
 	]).finally(() => {
 		if (timeout) clearTimeout(timeout);
