@@ -11,7 +11,7 @@ import { resolveCodeResult } from "./code-result";
 import { fileDiscoveryCache } from "./discovery-cache";
 import { TedixHomeClient } from "./home-client";
 import { boundLaneResultMessage } from "./lane-result";
-import { machineWriteUnavailable } from "./lane-machine-tools";
+import { machineWriteUnavailable } from "./machine-tools-identity";
 import { machineWorkspaceFolder } from "./lane-machine-workspaces";
 import { parseOptions } from "./options";
 import {

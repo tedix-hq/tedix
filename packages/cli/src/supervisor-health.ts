@@ -5,7 +5,7 @@ import {
 	type LocalDispatcherHealth,
 } from "./dispatcher-health";
 import { machineAdmission } from "./lane-machine-admission";
-import { reportedMachineToolsIdentity } from "./lane-machine-tools";
+import { reportedMachineToolsIdentity } from "./machine-tools-identity";
 import { retryRead } from "./read-retry";
 import type { SuperviseDeps } from "./supervise";
 import { configDir } from "./supervise-drivers";

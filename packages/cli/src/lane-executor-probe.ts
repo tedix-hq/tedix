@@ -2,7 +2,7 @@ import { laneCommand } from "./lane-command";
 import { laneChildEnv } from "./lane-child-env";
 import { agentTraits } from "./agent-traits";
 import type { ExecutorAvailability, LocalExecutor } from "./lane-routing";
-import { machineWriteUnavailable } from "./lane-machine-tools";
+import { machineWriteUnavailable } from "./machine-tools-identity";
 
 /** The first `<binary> --version` probe gets this long before it is tried again. */
 export const EXECUTOR_PROBE_TIMEOUT_MS = 5_000;

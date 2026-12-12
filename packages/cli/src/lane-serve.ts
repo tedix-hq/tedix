@@ -211,7 +211,8 @@ import {
 } from "./lane-heartbeat";
 import { inspectLaneRepository } from "./lane-repository-inspection";
 import { childLaneWorker, createLeaseWatch } from "./lane-leases";
-import { machineToolsIdentity, serveMachineTools } from "./lane-machine-tools";
+import { serveMachineTools } from "./lane-machine-tools";
+import { machineToolsIdentity } from "./machine-tools-identity";
 import {
 	adoptMachineWorkspace,
 	releaseMachineWorkspace,

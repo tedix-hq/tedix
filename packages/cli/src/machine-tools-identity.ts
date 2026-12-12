@@ -1,0 +1,185 @@
+import { readFileSync } from "node:fs";
+import { homedir, hostname } from "node:os";
+import { join } from "node:path";
+import {
+	isMachineWriteTool,
+	MACHINE_CHAT_TURN_TOOL,
+	MACHINE_HOME_TOOL_NAMES,
+	MACHINE_LOCAL_CHAT_TURN_TOOL,
+	MACHINE_READ_TOOL_NAMES,
+	MACHINE_WRITE_TOOL_NAMES,
+	type StoredMachineToolName,
+} from "@tedix/api-contract/schemas/machines";
+import { agentTraits } from "./agent-traits";
+import { supportsMachineImageRead } from "./lane-machine-home";
+import { claudeInstalled } from "./machine-chat-turn";
+import {
+	readRunnerDuties,
+	runnerKey,
+	type RunnerDuty,
+} from "./supervise-runners";
+
+/**
+ * With a connection open, calls arrive over it. The machine still asks once a
+ * minute, which picks up a call the server could not push.
+ */
+export const MACHINE_TOOL_CONNECTED_MS = 60_000;
+
+export function alive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code !== "ESRCH";
+	}
+}
+
+export interface MachineToolsIdentity {
+	machineName: string;
+	/** The tools this machine accepts; empty when no saved runner serves them. */
+	machineTools: StoredMachineToolName[];
+	/** True when the owner switched the write tools on for this machine. */
+	write: boolean;
+	approvedFolders?: Readonly<Record<string, string>>;
+	/** The saved runner that serves machine tools, when one does. */
+	serving?: { key: string; workspace: string; organization: string };
+}
+
+/**
+ * Who this machine is to a tedi, from the saved runner settings. Machine
+ * tools are served under one runner's settings and sign-in, by a process of
+ * their own: the codex runner's when one is enabled, else the first enabled
+ * runner's in the saved list.
+ */
+export function machineToolsIdentity(
+	env: NodeJS.ProcessEnv,
+	duties?: RunnerDuty[],
+): MachineToolsIdentity {
+	let saved = duties;
+	if (!saved)
+		try {
+			saved = readRunnerDuties(env);
+		} catch {
+			saved = [];
+		}
+	const enabled = saved.filter((duty) => duty.enabled);
+	const duty =
+		enabled.find((entry) => agentTraits(entry.executor).prefersMachineTools) ??
+		enabled[0];
+	const name =
+		duty?.machineName ??
+		enabled.find(
+			(entry) => entry.organization === duty?.organization && entry.machineName,
+		)?.machineName;
+	return {
+		machineName:
+			(name ?? hostname().split(".")[0] ?? "").trim().slice(0, 100) ||
+			"machine",
+		machineTools: duty
+			? [
+					...MACHINE_READ_TOOL_NAMES,
+					MACHINE_LOCAL_CHAT_TURN_TOOL,
+					// Chat turns of the owner's organization while it has Tedix credits off.
+					...(claudeInstalled(env) ? [MACHINE_CHAT_TURN_TOOL] : []),
+					...(duty.machineWriteMode === "allow"
+						? [
+								...MACHINE_HOME_TOOL_NAMES.filter(
+									(name) => name !== "read_image" || supportsMachineImageRead,
+								),
+								...MACHINE_WRITE_TOOL_NAMES,
+							]
+						: []),
+				]
+			: [],
+		write: duty?.machineWriteMode === "allow",
+		...(duty
+			? {
+					serving: {
+						key: runnerKey(duty),
+						workspace: duty.workspace,
+						organization: duty.organization,
+					},
+					...(duty.machineFolders
+						? { approvedFolders: duty.machineFolders }
+						: {}),
+				}
+			: {}),
+	};
+}
+
+export function machineServingPath(env: NodeJS.ProcessEnv) {
+	return join(
+		env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix"),
+		"machine-tools",
+		"serving.json",
+	);
+}
+
+export type MachineWritePolicy = "allow" | "off" | "unavailable";
+
+function servingWritePolicy(
+	env: NodeJS.ProcessEnv,
+	identity: MachineToolsIdentity,
+	now: number,
+): MachineWritePolicy | undefined {
+	try {
+		const status = JSON.parse(readFileSync(machineServingPath(env), "utf8"));
+		if (
+			status.identity === JSON.stringify(identity) &&
+			Number.isSafeInteger(status.pid) &&
+			status.pid > 0 &&
+			now - status.at <= MACHINE_TOOL_CONNECTED_MS + 30_000 &&
+			alive(status.pid) &&
+			(status.writePolicy === "allow" ||
+				status.writePolicy === "off" ||
+				status.writePolicy === "unavailable")
+		)
+			return status.writePolicy;
+	} catch {}
+}
+
+/** Advertise writes only when the serving process has checked the organization policy. */
+export function reportedMachineToolsIdentity(
+	env: NodeJS.ProcessEnv,
+	now = Date.now(),
+) {
+	const identity = machineToolsIdentity(env);
+	if (!identity.write || servingWritePolicy(env, identity, now) === "allow")
+		return identity;
+	return {
+		...identity,
+		write: false,
+		machineTools: identity.machineTools.filter(
+			(tool) => !isMachineWriteTool(tool),
+		),
+	};
+}
+
+export function machineWriteUnavailable(
+	env: NodeJS.ProcessEnv,
+	scope?: { workspace: string; organization: string },
+	now = Date.now(),
+): string | undefined {
+	const identity = machineToolsIdentity(env);
+	if (!identity.write)
+		return 'Set machineWriteMode to "allow" on the runner that serves machine tools';
+	if (
+		scope &&
+		(identity.serving?.organization !== scope.organization ||
+			identity.serving?.workspace !== scope.workspace)
+	)
+		return "Machine tools are serving a different workspace or organization";
+	const policy = servingWritePolicy(env, identity, now);
+	return policy
+		? machineWritePolicyReason(policy)
+		: "The machine-tools connection is not serving";
+}
+
+export function machineWritePolicyReason(
+	policy: MachineWritePolicy,
+): string | undefined {
+	if (policy === "off")
+		return "Machine write tools are disabled by the organization runner policy";
+	if (policy === "unavailable")
+		return "The organization runner policy could not be read";
+}

@@ -9,15 +9,17 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { machineToolHandlers } from "./machine-tool-handlers";
 import {
-	answerMachineToolCall,
-	createMachineToolsLoop,
-	machineToolHandlers,
 	machineToolsIdentity,
 	machineWriteUnavailable,
 	reportedMachineToolsIdentity,
+} from "./machine-tools-identity";
+import {
+	answerMachineToolCall,
+	createMachineToolsLoop,
 	type MachineToolClaimInput,
-} from "./lane-machine-tools";
+} from "./machine-tools-loop";
 import { RUNNERS_FILE } from "./supervise-runners";
 
 const roots: string[] = [];

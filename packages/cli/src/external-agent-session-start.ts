@@ -518,7 +518,7 @@ async function startExternalAgentSessionLocked(
 			// Auto approval rule can recognize enrollment from a machine that
 			// already runs the owner's lanes.
 			const machineName = (
-				await import("./lane-machine-tools")
+				await import("./machine-tools-identity")
 			).machineToolsIdentity(process.env).machineName;
 			const createPrincipalInput = {
 				organizationId: organization.id,
