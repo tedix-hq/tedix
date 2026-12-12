@@ -72,7 +72,7 @@ import {
 	requireLifecycleOverrideAuthority,
 	updateSkillEntryGated,
 	WORKFLOW_IMPROVEMENT_TAG,
-} from "./cognitive-skill-governance";
+} from "./skill-governance-checks";
 import {
 	applyValidationGate,
 	coerceArray,

@@ -45,20 +45,26 @@ import {
 } from "./cognitive-skill-catalog";
 import {
 	skillsActivateWorkflowImprovement,
-	skillsRequestDraftPromotion,
-	skillsApplyWorkshop,
-	skillsAuditToolCoverage,
 	skillsInspectWorkflowImprovement,
-	skillsInspectWorkshop,
-	skillsMineCandidates,
-	skillsPortfolioBalance,
 	skillsProposeWorkflowImprovement,
-	skillsProposeWorkshop,
+} from "./skill-workflow-improvement";
+import { skillsRequestDraftPromotion } from "./skill-draft-promotion";
+import {
+	skillsApplyWorkshop,
+	skillsInspectWorkshop,
 	skillsQuarantineWorkshop,
 	skillsRejectWorkshop,
 	skillsReviseWorkshop,
+} from "./skill-workshop";
+import {
+	skillsAuditToolCoverage,
 	skillsValidate,
 } from "./cognitive-skill-governance";
+import {
+	skillsMineCandidates,
+	skillsPortfolioBalance,
+	skillsProposeWorkshop,
+} from "./skill-mining";
 import {
 	skillsApproveWorkflow,
 	skillsPauseWorkflow,

@@ -17,7 +17,7 @@ import { resolveToolCatalogApprovalRequest } from "@tedix/db/queries/tool-review
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { SKILL_DRAFT_PROMOTION_ACTION } from "@tedix/api-contract/schemas/cognitive";
-import { settleApprovedSkillDraftPromotion } from "./cognitive-skill-governance";
+import { settleApprovedSkillDraftPromotion } from "./skill-draft-promotion";
 import type { TediApprovalRequest as DbApprovalRequest } from "@tedix/db/schema/approvals";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { publishMcpListChangedEventsSoon } from "../../lib/mcp-subscriptions";

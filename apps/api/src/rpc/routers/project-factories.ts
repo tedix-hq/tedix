@@ -53,7 +53,7 @@ import {
 	ensureWorkspaceProjectLink,
 	ensureWorkspaceSkillLink,
 } from "./os-workspaces-shared";
-import { updateSkillEntryGated } from "./cognitive-skill-governance";
+import { updateSkillEntryGated } from "./skill-governance-checks";
 import {
 	createSkillFromInput,
 	syncSkillScheduleProjection,

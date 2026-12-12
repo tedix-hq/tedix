@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { isSkillContentMutation } from "./cognitive-skill-governance";
+import { isSkillContentMutation } from "./skill-governance-checks";
 import {
 	assertScheduleEditAuthority,
 	isLifecycleOverrideAuthority,

@@ -137,7 +137,7 @@ vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
 import {
 	isHumanSkillActivator,
 	workflowCertificationPassed,
-} from "./cognitive-skill-governance";
+} from "./skill-governance-checks";
 import { skillsContractRouter } from "./cognitive";
 
 const RUN: SkillRun = {
