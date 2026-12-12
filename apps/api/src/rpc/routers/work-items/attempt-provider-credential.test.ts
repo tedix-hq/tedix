@@ -47,6 +47,7 @@ const attempt = "44444444-4444-4444-8444-444444444444";
 const databases: DatabaseSync[] = [];
 afterEach(() => {
 	for (const db of databases.splice(0)) db.close();
+	vi.unstubAllGlobals();
 	vi.resetAllMocks();
 });
 
@@ -95,11 +96,11 @@ function fixture(routing: Record<string, string>) {
 		}) as unknown as BaseContext;
 }
 
-const call = (context: BaseContext) =>
+const call = (context: BaseContext, provider = "key/aws-bedrock") =>
 	Promise.resolve().then(() =>
 		issueAttemptProviderCredentialProcedure["~orpc"].handler!({
 			context,
-			input: { id: work, attemptId: attempt, provider: "key/aws-bedrock" },
+			input: { id: work, attemptId: attempt, provider },
 			path: [],
 			procedure: issueAttemptProviderCredentialProcedure,
 			signal: undefined,
@@ -148,6 +149,135 @@ describe("own-key credentials for an Attempt", () => {
 		expect(mocks.session).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		{
+			vendor: "anthropic",
+			model: "claude-sonnet-4-6",
+			path: "/messages",
+			header: "x-api-key",
+			events: [
+				{
+					type: "message_start",
+					message: {
+						usage: {
+							input_tokens: 60,
+							cache_read_input_tokens: 40,
+							output_tokens: 1,
+						},
+					},
+				},
+				{ type: "message_delta", usage: { output_tokens: 20 } },
+			],
+		},
+		{
+			vendor: "openai",
+			model: "gpt-5.4",
+			path: "/responses",
+			header: "authorization",
+			events: [
+				{
+					type: "response.completed",
+					response: {
+						usage: {
+							input_tokens: 100,
+							output_tokens: 20,
+							input_tokens_details: { cached_tokens: 40 },
+						},
+					},
+				},
+			],
+		},
+	])(
+		"relays $vendor on the admitted model and meters its native stream",
+		async ({ vendor, model, path, header, events }) => {
+			const provider = `key/${vendor}`;
+			const context = fixture({ modelProvider: provider, model })("runner");
+			const entry = {
+				name: vendor,
+				kind: "api_key",
+				enabled: true,
+				useForCodingWork: true,
+				billing: "Your own key",
+				apiKey: { vendor, secretRef: "NATIVE_PROVIDER_KEY" },
+				efforts: [],
+				models: { [model]: {} },
+			};
+			mocks.providers.mockResolvedValue({ [provider]: entry });
+			const env = {
+				SECRETS_MASTER_KEY: "master",
+				PLATFORM_SERVICE_TOKEN: "platform-token",
+				API_URL: "https://api.example.com",
+			};
+			Object.assign(context, { env });
+			const credential = await call(context, provider);
+			if (credential.vendor === "aws-bedrock")
+				throw new Error("Expected relay credential");
+			const secret = "FICTIONALKEYID0001:example-secret-access-key-value";
+			expect(credential.vendor).toBe(vendor);
+			expect(credential.apiKey).not.toContain(secret);
+			expect(mocks.secret).not.toHaveBeenCalled();
+			const stream = events
+				.map((event) => `data: ${JSON.stringify(event)}\n\n`)
+				.join("");
+			const upstream = vi.fn(
+				async (_url: string, _init: RequestInit) =>
+					new Response(stream, {
+						headers: { "content-type": "text/event-stream" },
+					}),
+			);
+			vi.stubGlobal("fetch", upstream);
+			const pending: Promise<unknown>[] = [];
+			const relay = (requested = model, now = Date.now()) =>
+				handleAttemptGatewayRequest(
+					new Request(`${credential.baseUrl}${path}`, {
+						method: "POST",
+						headers: {
+							[header]:
+								vendor === "anthropic"
+									? credential.apiKey
+									: `Bearer ${credential.apiKey}`,
+						},
+						body: JSON.stringify({ model: requested, stream: true }),
+					}),
+					env,
+					(work) => pending.push(work),
+					now,
+					context.db,
+				);
+			const answered = await relay();
+			expect(await answered.text()).toBe(stream);
+			await Promise.all(pending);
+			expect(upstream.mock.calls[0]![0]).toBe(
+				`https://api.${vendor}.com/v1${path}`,
+			);
+			expect(new Headers(upstream.mock.calls[0]![1].headers).get(header)).toBe(
+				vendor === "anthropic" ? secret : `Bearer ${secret}`,
+			);
+			await expect(
+				listProviderKeyUsage(context.db, {
+					organizationId: org,
+					provider: vendor as "anthropic" | "openai",
+					providerResource: null,
+					since: new Date(Date.now() - 3_600_000).toISOString(),
+				}),
+			).resolves.toMatchObject([{ model, calls: 1, tokens: 120 }]);
+			expect((await relay("another-model")).status).toBe(400);
+			expect((await relay(model, Date.now() + 600_000)).status).toBe(403);
+			databases
+				.at(-1)!
+				.exec("UPDATE tedi_call_costs SET estimated_cost_usd = 1");
+			mocks.providers.mockResolvedValue({
+				[provider]: { ...entry, monthlySpendLimitUsd: 0.5 },
+			});
+			expect((await relay()).status).toBe(429);
+			mocks.providers.mockResolvedValue({
+				[provider]: { ...entry, useForCodingWork: false },
+			});
+			expect((await relay()).status).toBe(403);
+			expect(upstream).toHaveBeenCalledTimes(1);
+		},
+	);
+
 	it("relays a gateway Attempt's calls with the organization's key only while the Attempt is live", async () => {
 		const as = fixture({
 			modelProvider: "gateway/acme",
@@ -177,16 +307,9 @@ describe("own-key credentials for an Attempt", () => {
 			API_URL: "https://api.example.com",
 		};
 		Object.assign(context, { env });
-		const credential = await Promise.resolve().then(() =>
-			issueAttemptProviderCredentialProcedure["~orpc"].handler!({
-				context,
-				input: { id: work, attemptId: attempt, provider: "gateway/acme" },
-				path: [],
-				procedure: issueAttemptProviderCredentialProcedure,
-				signal: undefined,
-				lastEventId: undefined,
-			} as never),
-		);
+		const credential = await call(context, "gateway/acme");
+		if (credential.vendor === "aws-bedrock")
+			throw new Error("Expected relay credential");
 		expect(credential).toMatchObject({
 			vendor: "gateway",
 			model: "openai/gpt-6-mini",

@@ -220,10 +220,7 @@ export interface AgentTraits {
 	ownKeys?: OwnKeyHarness;
 }
 
-/**
- * Temporary credentials of an organization's own key or gateway, issued for
- * one Attempt. A gateway credential is a key for Tedix's relay to it.
- */
+/** Temporary credentials issued for one Attempt. */
 export type OwnKeyCredential =
 	| {
 			vendor: "aws-bedrock";
@@ -232,25 +229,65 @@ export type OwnKeyCredential =
 			secretAccessKey: string;
 			sessionToken: string;
 	  }
-	| { vendor: "gateway"; model: string; baseUrl: string; apiKey: string };
+	| RelayCredential;
+
+export type RelayCredential = {
+	vendor: "gateway" | "anthropic" | "openai";
+	model: string;
+	baseUrl: string;
+	apiKey: string;
+};
+
+type OwnKeySetupRoute =
+	| { vendor: "aws-bedrock"; region: string }
+	| Pick<RelayCredential, "vendor" | "model">;
 
 /** An agent that can run a route on an organization's own key or gateway. */
 export interface OwnKeyHarness {
-	/** The agent's own provider id for each key vendor it can use, and for "gateway". */
-	providers: Partial<Record<string, string>>;
-	/** Environment that makes the turn use only this credential; held in memory. */
+	providers: Partial<Record<OwnKeyCredential["vendor"], string>>;
+	/** Some agents take a bare model rather than a provider-qualified one. */
+	bareModel?: true;
+	/** A long-lived setup process needs a local relay before admission. */
+	setupRelay?: true;
 	env(credential: OwnKeyCredential): NodeJS.ProcessEnv;
-	/**
-	 * Environment that turns the provider on for session setup, which runs
-	 * before admission and so before the Attempt's credential exists. It holds
-	 * no usable credential; setup sends no model request.
-	 */
-	setupEnv(
-		route:
-			| { vendor: "aws-bedrock"; region: string }
-			| { vendor: "gateway"; model: string },
-	): NodeJS.ProcessEnv;
+	/** Configure the provider for setup without giving it a usable key. */
+	setupEnv?(route: OwnKeySetupRoute): NodeJS.ProcessEnv;
 }
+
+function claudeRelayEnv(credential: RelayCredential): NodeJS.ProcessEnv {
+	return {
+		ANTHROPIC_API_KEY: credential.apiKey,
+		ANTHROPIC_BASE_URL: credential.baseUrl.replace(/\/v1\/?$/, ""),
+		ANTHROPIC_AUTH_TOKEN: undefined,
+		CLAUDE_CODE_USE_BEDROCK: undefined,
+		CLAUDE_CODE_USE_VERTEX: undefined,
+		CLAUDE_CODE_USE_FOUNDRY: undefined,
+	};
+}
+
+function openCodeOwnKeyEnv(credential: OwnKeyCredential): NodeJS.ProcessEnv {
+	if (credential.vendor === "aws-bedrock")
+		return openCodeBedrockEnv(credential);
+	if (credential.vendor === "gateway") return openCodeGatewayEnv(credential);
+	const keyName =
+		credential.vendor === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
+	return {
+		[keyName]: credential.apiKey,
+		OPENCODE_CONFIG_CONTENT: JSON.stringify({
+			providers: {
+				[credential.vendor]: {
+					settings: { baseURL: credential.baseUrl, apiKey: credential.apiKey },
+					models: { [credential.model]: { modelID: credential.model } },
+				},
+			},
+		}),
+	};
+}
+
+const SETUP_RELAY = {
+	baseUrl: "https://gateway-relay.invalid/v1",
+	apiKey: "tedix-session-setup",
+};
 
 /** Static credentials outrank any AWS profile in the user's OpenCode config. */
 function openCodeBedrockEnv(
@@ -279,9 +316,7 @@ function openCodeBedrockEnv(
 const OPENCODE_GATEWAY_PROVIDER = "tedix-gateway";
 
 /** An OpenCode provider that reaches one gateway model through Tedix's relay. */
-function openCodeGatewayEnv(
-	credential: Extract<OwnKeyCredential, { vendor: "gateway" }>,
-): NodeJS.ProcessEnv {
+function openCodeGatewayEnv(credential: RelayCredential): NodeJS.ProcessEnv {
 	return {
 		OPENCODE_CONFIG_CONTENT: JSON.stringify({
 			providers: {
@@ -393,6 +428,18 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		transcripts: true,
 		subscriptionUsageLedger: "cumulative",
 		usageLimits: true,
+		ownKeys: {
+			providers: { openai: "tedix-attempt" },
+			bareModel: true,
+			setupRelay: true,
+			env: (credential) =>
+				credential.vendor === "openai"
+					? {
+							OPENAI_API_KEY: credential.apiKey,
+							TEDIX_CODEX_ATTEMPT_RELAY_URL: credential.baseUrl,
+						}
+					: {},
+		},
 	},
 	"claude-code": {
 		program: { resolve: () => "claude", nativeAdapter: true },
@@ -425,6 +472,16 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		usageLimits: true,
 		claudeStream: true,
 		subscriptionUsageLedger: "messages",
+		ownKeys: {
+			providers: { anthropic: "anthropic" },
+			bareModel: true,
+			env: (credential) =>
+				credential.vendor === "anthropic" ? claudeRelayEnv(credential) : {},
+			setupEnv: (route) =>
+				route.vendor === "anthropic"
+					? claudeRelayEnv({ ...route, ...SETUP_RELAY })
+					: {},
+		},
 	},
 	devin: {
 		program: { resolve: () => "devin" },
@@ -585,29 +642,22 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 			providers: {
 				"aws-bedrock": "amazon-bedrock",
 				gateway: OPENCODE_GATEWAY_PROVIDER,
+				anthropic: "anthropic",
+				openai: "openai",
 			},
-			env: (credential) =>
-				credential.vendor === "gateway"
-					? openCodeGatewayEnv(credential)
-					: openCodeBedrockEnv(credential),
-			// OpenCode lists Bedrock models only when it sees an AWS credential, so
-			// on a Mac with no AWS profile setup could not select the key's model;
-			// a gateway model exists only in config the turn carries.
+			env: openCodeOwnKeyEnv,
+			// Setup needs a configured provider to select the model before admission.
 			setupEnv: (route) =>
-				route.vendor === "gateway"
-					? openCodeGatewayEnv({
-							vendor: "gateway",
-							model: route.model,
-							baseUrl: "https://gateway-relay.invalid/v1",
-							apiKey: "tedix-session-setup",
-						})
-					: openCodeBedrockEnv({
-							vendor: "aws-bedrock",
-							region: route.region,
-							accessKeyId: "tedix-session-setup",
-							secretAccessKey: "tedix-session-setup",
-							sessionToken: "tedix-session-setup",
-						}),
+				openCodeOwnKeyEnv(
+					route.vendor === "aws-bedrock"
+						? {
+								...route,
+								accessKeyId: "tedix-session-setup",
+								secretAccessKey: "tedix-session-setup",
+								sessionToken: "tedix-session-setup",
+							}
+						: { ...route, ...SETUP_RELAY },
+				),
 		},
 	},
 	tedi: {

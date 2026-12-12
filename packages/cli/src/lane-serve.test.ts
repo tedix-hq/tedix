@@ -1048,6 +1048,93 @@ it("runs a route on the organization's own Bedrock key with the Attempt's tempor
 	expect(written(f.dir).join("\n")).not.toContain("temporary-secret");
 });
 
+it("passes an Anthropic relay credential to Claude Code after admitting the pinned route", async () => {
+	const executor = "claude-code";
+	const f = fixture({ executor });
+	f.items.splice(1);
+	const model = "claude-sonnet-4-6";
+	const provider = "key/anthropic";
+	const pin = `${provider}/${model}`;
+	f.items[0]!.metadata = {
+		executor,
+		laneDispatch: { state: "ready", executor, model: pin },
+	};
+	const policy = {
+		...platformRunnerPolicy,
+		providers: {
+			...platformRunnerPolicy.providers,
+			[provider]: {
+				name: "Anthropic key",
+				kind: "api_key",
+				enabled: true,
+				billing: "Your own Anthropic account",
+				apiKey: { vendor: "anthropic", secretRef: "PROVIDER_ANTHROPIC_KEY" },
+				efforts: [],
+				models: { [model]: {} },
+			},
+		},
+	};
+	const requests: unknown[] = [];
+	const cli = f.deps.cli!;
+	f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+		if (args[5] === "runner-policy-get")
+			return {
+				current: {
+					revision: 3,
+					updatedAt: "2026-12-10T00:00:00.000Z",
+					updatedBy: "owner",
+					policy,
+				},
+			} as T;
+		if (args[5] === "provider-credential") {
+			expect(
+				f.events.some(
+					(event) => event.args[4] === "work" && event.verb === "start",
+				),
+			).toBe(true);
+			requests.push(JSON.parse(args[args.indexOf("--input") + 1]!));
+			return {
+				vendor: "anthropic",
+				model,
+				apiKey: "fictional-relay-key",
+				baseUrl: "https://relay.example.com/relay/v1",
+			} as T;
+		}
+		return cli<T>(args, env);
+	};
+	const prepare = f.deps.thread!;
+	f.deps.thread = async (repo, harness, requested, ...rest) => {
+		expect(requested).toBe(model);
+		expect(rest[1]?.ANTHROPIC_API_KEY).toBe("tedix-session-setup");
+		return {
+			...(await prepare(repo, harness, requested, ...rest)),
+			model,
+			modelProvider: "anthropic",
+		};
+	};
+	const launch = f.deps.launch!;
+	f.deps.launch = async (args, deps) => {
+		expect(args[args.indexOf("--model") + 1]).toBe(model);
+		expect(deps?.providerEnv).toMatchObject({
+			ANTHROPIC_API_KEY: "fictional-relay-key",
+			ANTHROPIC_BASE_URL: "https://relay.example.com/relay",
+		});
+		return launch(args, deps);
+	};
+	const dispatcher = f.restart();
+	await dispatcher.tick();
+	await until(() => f.releases.length === 1);
+	f.releases[0]!();
+	await dispatcher.drain();
+	expect(requests).toEqual([{ attemptId: "fictional-attempt", provider }]);
+	const start = f.events.find(
+		(event) => event.args[4] === "work" && event.verb === "start",
+	);
+	expect(start?.input?.metadata).toMatchObject({
+		routing: { model, modelProvider: provider },
+	});
+});
+
 it("runs a route on the organization's own gateway through Tedix's relay with the Attempt's key", async () => {
 	const f = fixture({ executor: "opencode" });
 	f.items.splice(1);

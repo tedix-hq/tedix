@@ -27,6 +27,7 @@ import {
 import {
 	effectiveProviders,
 	gatewayProviderId,
+	isCodingKeyVendor,
 	orderedProviders,
 	providerKeySecretName,
 	tedixCreditsOff,
@@ -895,11 +896,12 @@ function hasOwnCredential(provider: RunnerProvider) {
 	);
 }
 
-/** Gateways and Bedrock keys can hand runners a temporary credential. */
 function offersCodingWork(provider: RunnerProvider) {
 	return Boolean(
 		provider.gateway ||
-		(provider.kind === "api_key" && provider.apiKey?.vendor === "aws-bedrock"),
+		(provider.kind === "api_key" &&
+			provider.apiKey &&
+			isCodingKeyVendor(provider.apiKey.vendor)),
 	);
 }
 

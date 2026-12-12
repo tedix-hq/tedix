@@ -29,6 +29,7 @@ export function codexAppServer(
 	settings: LaneExecutionSettings,
 	requestTimeoutMs = 15_000,
 ) {
+	const relay = env.TEDIX_CODEX_ATTEMPT_RELAY_URL;
 	const child = spawn(
 		executable,
 		[
@@ -36,6 +37,14 @@ export function codexAppServer(
 			"--stdio",
 			"-c",
 			CODEX_LANE_CONFIG_ARG,
+			...(relay
+				? [
+						"-c",
+						'model_provider="tedix-attempt"',
+						"-c",
+						`model_providers.tedix-attempt={name="Tedix Attempt",base_url=${JSON.stringify(relay)},env_key="OPENAI_API_KEY",wire_api="responses"}`,
+					]
+				: []),
 			...executionFlags("codex", settings),
 		],
 		{

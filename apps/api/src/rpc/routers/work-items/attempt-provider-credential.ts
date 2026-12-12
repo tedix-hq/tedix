@@ -78,30 +78,32 @@ export const issueAttemptProviderCredentialProcedure =
 					ErrorCodes.FORBIDDEN,
 					`${chosen.name} is not turned on for coding Work. An organization owner can turn on "Use for coding Work" for it on Settings > Providers.`,
 				);
-			if (input.provider.startsWith("gateway/")) {
-				const gateway = gatewayCodingRoute(
-					providers,
-					`${input.provider}/${routing.model}`,
+			const ref = `${input.provider}/${routing.model}`;
+			const gateway = gatewayCodingRoute(providers, ref);
+			const route =
+				gateway && !("problem" in gateway)
+					? { ...gateway, vendor: "gateway" as const }
+					: (gateway ?? ownKeyCodingRoute(providers, ref));
+			if (!route || "problem" in route)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					route?.problem ?? `${input.provider} cannot run this Attempt`,
 				);
-				if (!gateway || "problem" in gateway)
-					throw createError(
-						ErrorCodes.CONFLICT,
-						gateway?.problem ?? `${input.provider} cannot run this Attempt`,
-					);
-				const { gatewaySpendLimitProblem, mintAttemptGatewayKey } =
+			if (route.vendor !== "aws-bedrock") {
+				const { relaySpendLimitProblem, mintAttemptGatewayKey } =
 					await import("../../../services/attempt-gateway-relay");
-				const limited = await gatewaySpendLimitProblem(
+				const limited = await relaySpendLimitProblem(
 					context.db,
 					workItem.orgId,
-					gateway,
+					route,
 				);
 				if (limited) throw createError(ErrorCodes.CONFLICT, limited);
 				const minted = await mintAttemptGatewayKey(context.env, {
 					orgId: workItem.orgId,
 					workItemId: workItem.id,
 					attemptId: attempt.id,
-					provider: gateway.providerId,
-					model: gateway.model,
+					provider: route.providerId,
+					model: route.model,
 				}).catch((error: unknown) => {
 					throw createError(
 						ErrorCodes.SERVICE_UNAVAILABLE,
@@ -109,28 +111,18 @@ export const issueAttemptProviderCredentialProcedure =
 					);
 				});
 				return {
-					provider: gateway.providerId,
-					vendor: "gateway" as const,
-					model: gateway.model,
+					provider: route.providerId,
+					vendor: route.vendor,
+					model: route.model,
 					...minted,
 				};
 			}
-			const route = ownKeyCodingRoute(
-				providers,
-				`${input.provider}/${routing.model}`,
-			);
-			if (!route || "problem" in route)
-				throw createError(
-					ErrorCodes.CONFLICT,
-					route?.problem ?? `${input.provider} cannot run this Attempt`,
-				);
 			const limit = route.provider.monthlySpendLimitUsd;
 			if (limit !== undefined) {
 				const since = providerKeySpendMonthStart();
 				const spent = await sumProviderKeySpend(context.db, {
 					organizationId: workItem.orgId,
-					provider:
-						route.vendor === "google" ? "google-ai-studio" : route.vendor,
+					provider: route.vendor,
 					providerResource: route.accountId,
 					since,
 				});

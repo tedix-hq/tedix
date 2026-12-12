@@ -3,6 +3,7 @@ import {
 	storedExecutorName,
 } from "@tedix/api-contract/utils/legacy-executor-name";
 import { agentTraits, type OwnKeyCredential } from "./agent-traits";
+import { openCodingAttemptLocalRelay } from "./coding-attempt-local-relay";
 import {
 	configuredExecutor,
 	configuredModelAllowed,
@@ -1627,7 +1628,10 @@ class RestartResumeFallback extends Error {
 class ModelPinMismatchError extends Error {}
 
 /** The own-key credential the API issued for an Attempt, checked before use. */
-function ownKeyCredential(value: unknown, vendor: string): OwnKeyCredential {
+function ownKeyCredential(
+	value: unknown,
+	vendor: OwnKeyCredential["vendor"],
+): OwnKeyCredential {
 	const field = (name: string) => {
 		const text = isRecord(value) ? value[name] : undefined;
 		if (typeof text !== "string" || !text)
@@ -1636,9 +1640,9 @@ function ownKeyCredential(value: unknown, vendor: string): OwnKeyCredential {
 	};
 	if (field("vendor") !== vendor)
 		throw new Error(`The own-key credential is not for ${vendor}`);
-	if (vendor === "gateway")
+	if (vendor !== "aws-bedrock")
 		return {
-			vendor: "gateway",
+			vendor,
 			model: field("model"),
 			baseUrl: field("baseUrl"),
 			apiKey: field("apiKey"),
@@ -10498,6 +10502,7 @@ export class LaneDispatcher {
 		let killTimer: ReturnType<typeof setTimeout> | undefined;
 		let stepLog: ReturnType<typeof createRunStepLog> | undefined;
 		let nativeAgent: LaneAgent | undefined;
+		let ownKeyRelay: ReturnType<typeof openCodingAttemptLocalRelay> | undefined;
 		const acp: AcpLaneState = {};
 		let providerRequests: LaneProviderRequestBridge | undefined;
 		let stepTimer: ReturnType<typeof setInterval> | undefined;
@@ -10696,10 +10701,8 @@ export class LaneDispatcher {
 			if (executorTraits.finishBeforeCliUpdate)
 				this.runsBlockingCliUpdate.add(reservation);
 			const definition = configuredExecutor(policy, executor);
-			// A route on the organization's own key ("key/aws-bedrock/<model>")
-			// or gateway ("gateway/<name>/<model>") runs the agent on its own
-			// provider for that vendor, or on one that reaches Tedix's relay to the
-			// gateway, with temporary credentials issued for the admitted Attempt.
+			// An own-key or gateway route uses the selected provider with
+			// temporary credentials issued for the admitted Attempt.
 			const ownProviders = effectiveProviders(this.organizationPolicy?.policy);
 			const gatewayRoute = gatewayCodingRoute(ownProviders, selection.model);
 			const keyRoute =
@@ -10735,7 +10738,9 @@ export class LaneDispatcher {
 			const ownKey = keyRoute
 				? {
 						...keyRoute,
-						harnessModel: `${keyHarnessProvider}/${keyRoute.model}`,
+						harnessModel: executorTraits.ownKeys!.bareModel
+							? keyRoute.model
+							: `${keyHarnessProvider}/${keyRoute.model}`,
 					}
 				: undefined;
 			if (
@@ -11329,6 +11334,11 @@ export class LaneDispatcher {
 				Boolean(hosted) ||
 				(this.deps.thread === defaultDeps.thread &&
 					Boolean(laneAgentExecutable(executor)));
+			if (ownKey && executorTraits.ownKeys!.setupRelay)
+				ownKeyRelay = openCodingAttemptLocalRelay(ownKey.model);
+			const ownKeySetupEnv = ownKeyRelay
+				? executorTraits.ownKeys!.env(ownKeyRelay.local)
+				: ownKey && executorTraits.ownKeys!.setupEnv?.(ownKey);
 			const prepareThread = (
 				resume?: string,
 			): ReturnType<DispatcherDeps["thread"]> =>
@@ -11341,7 +11351,7 @@ export class LaneDispatcher {
 			const prepareThreadOnce = async (
 				resume?: string,
 			): ReturnType<DispatcherDeps["thread"]> => {
-				if (executorTraits.requiresConfiguredModelMenu) {
+				if (executorTraits.requiresConfiguredModelMenu && !ownKey) {
 					const menu = policy.tools?.[executor]?.menu;
 					if (menu && !menu.some((choice) => choice.model === selection.model))
 						throw new LocalExecutorPreflightError(
@@ -11407,19 +11417,25 @@ export class LaneDispatcher {
 									: {}),
 								TEDIX_LANE_LABEL: item.title,
 								TEDIX_LANE_LOG: "1",
-								...(ownKey &&
-									executorTraits.ownKeys!.setupEnv(
-										ownKey.vendor === "gateway"
-											? { vendor: "gateway", model: ownKey.model }
-											: { vendor: "aws-bedrock", region: ownKey.region },
-									)),
+								...ownKeySetupEnv,
 							},
 							selection,
 							this.deps.prepareRetryWait,
 							this.deps.agentSetup,
 						);
-				// The session reports the key as its provider, so admission,
-				// the Attempt and its pin name the key rather than the vendor.
+				if (ownKey) {
+					if (
+						thread.modelProvider !== keyHarnessProvider ||
+						thread.model !== ownKey.model
+					) {
+						await thread.agent?.close();
+						throw new ModelPinMismatchError(
+							`${executor} resolved ${thread.modelProvider}/${thread.model} for ${selection.model}; no model turn launched`,
+						);
+					}
+					// Admission and the Attempt record the organization key's route.
+					thread = { ...thread, modelProvider: ownKey.providerId };
+				}
 				if (ownKey) thread = { ...thread, modelProvider: ownKey.providerId };
 				if (
 					pinnedModel &&
@@ -12535,28 +12551,37 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				!receipt.approvalWait &&
 				!receipt.interrupted &&
 				!this.stopping;
-			// Kept in memory for this Attempt's turns only; never written to disk.
-			const ownKeyEnv = ownKey
-				? executorTraits.ownKeys!.env(
-						ownKeyCredential(
-							await this.call<unknown>(
-								[
-									"work",
-									"provider-credential",
-									item.id,
-									"--input",
-									JSON.stringify({
-										attemptId: receipt.attemptId,
-										provider: ownKey.providerId,
-									}),
-								],
-								receipt.session,
-								receipt.executorKey,
-							),
-							ownKey.vendor,
-						),
-					)
-				: undefined;
+			// Kept in memory for this Attempt's turns only.
+			let ownKeyEnv: NodeJS.ProcessEnv | undefined;
+			if (ownKey) {
+				const credential = ownKeyCredential(
+					await this.call<unknown>(
+						[
+							"work",
+							"provider-credential",
+							item.id,
+							"--input",
+							JSON.stringify({
+								attemptId: receipt.attemptId,
+								provider: ownKey.providerId,
+							}),
+						],
+						receipt.session,
+						receipt.executorKey,
+					),
+					ownKey.vendor,
+				);
+				if (
+					credential.vendor !== "aws-bedrock" &&
+					credential.model !== ownKey.model
+				)
+					throw new Error(
+						"The own-key credential does not match the Attempt's model",
+					);
+				if (ownKeyRelay && credential.vendor !== "aws-bedrock")
+					ownKeyRelay.bind(credential);
+				else ownKeyEnv = executorTraits.ownKeys!.env(credential);
+			}
 			const launchTurn = (turnBrief: string, command: string[]) => {
 				if (receipt.firstTurnPending) {
 					if (this.stopping) throw new DispatcherStoppingError();
@@ -13589,6 +13614,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			);
 		} finally {
 			providerRequests?.close("attempt_ended");
+			ownKeyRelay?.close();
 			await nativeAgent?.close();
 			await closeAcpLaneState(acp);
 			adoptedLease?.();

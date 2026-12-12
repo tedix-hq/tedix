@@ -1,7 +1,12 @@
 import { modelRouteTargetBlockReason } from "@tedix/api-contract/schemas/model-route";
 import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";
 import type { RunnerProviders } from "@tedix/api-contract/schemas/runner-policy";
-import { gatewayCodingRoute } from "@tedix/api-contract/utils/runner-providers";
+import { VENDOR_KEY_ORIGINS } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	gatewayCodingRoute,
+	ownKeyCodingRoute,
+	type CodingRelayVendor,
+} from "@tedix/api-contract/utils/runner-providers";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
 import type { DbClient } from "@tedix/db/client";
@@ -94,11 +99,15 @@ async function verifyAttemptGatewayKey(
 
 const usd = (value: number) => `$${value.toFixed(2)}`;
 
-/** Why the gateway's monthly spend limit refuses another call, or null. */
-export async function gatewaySpendLimitProblem(
+/** Why the provider's monthly spend limit refuses another call, or null. */
+export async function relaySpendLimitProblem(
 	db: DbClient,
 	orgId: string,
-	route: { providerId: string; provider: RunnerProviders[string] },
+	route: {
+		providerId: string;
+		provider: RunnerProviders[string];
+		vendor: "gateway" | CodingRelayVendor;
+	},
 	now = new Date(),
 ) {
 	const limit = route.provider.monthlySpendLimitUsd;
@@ -106,9 +115,9 @@ export async function gatewaySpendLimitProblem(
 	const since = providerKeySpendMonthStart(now);
 	const spent = await sumProviderKeySpend(db, {
 		organizationId: orgId,
-		provider: "tenant",
+		provider: route.vendor === "gateway" ? "tenant" : route.vendor,
 		providerResource: null,
-		gatewayProviderId: route.providerId,
+		...(route.vendor === "gateway" && { gatewayProviderId: route.providerId }),
 		since,
 	});
 	return spent.costUsd >= limit
@@ -123,8 +132,8 @@ const error = (status: number, message: string) =>
 	);
 
 /**
- * OpenAI Chat Completions for a runner Attempt routed to one of the
- * organization's gateways. The bearer key `issueAttemptProviderCredential`
+ * Native Messages, Responses and Chat Completions for an Attempt routed to an
+ * organization's key or gateway. The bearer key `issueAttemptProviderCredential`
  * minted must be unexpired, and on every call the Attempt must still be live
  * and routed to this gateway and model, the gateway on, listing the model and
  * under its monthly spend limit. The call goes to the gateway with the
@@ -139,21 +148,14 @@ export async function handleAttemptGatewayRequest(
 	db: DbClient = coreDb(env),
 ): Promise<Response> {
 	const path = new URL(request.url).pathname.slice(ATTEMPT_GATEWAY_PATH.length);
-	const bearer = /^Bearer\s+(\S+)$/i.exec(
-		request.headers.get("authorization") ?? "",
-	)?.[1];
+	const bearer =
+		request.headers.get("x-api-key") ??
+		/^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
 	const claims = bearer
 		? await verifyAttemptGatewayKey(env, bearer, now)
 		: null;
 	if (!claims)
 		return error(401, "The Attempt gateway key is missing, wrong or expired");
-	if (path === "/models" && request.method === "GET")
-		return Response.json({
-			object: "list",
-			data: [{ id: claims.model, object: "model", owned_by: claims.provider }],
-		});
-	if (path !== "/chat/completions" || request.method !== "POST")
-		return error(404, "The relay answers POST /chat/completions only");
 	const attempt = await getRecordedWorkItemAttempt(db, claims);
 	const routing = attempt?.metadata?.routing as
 		| { modelProvider?: unknown; model?: unknown }
@@ -170,25 +172,50 @@ export async function handleAttemptGatewayRequest(
 	)
 		return error(403, "This Attempt is no longer live on this gateway");
 	const providers = await getOrganizationProviders(db, claims.orgId);
-	const route = gatewayCodingRoute(
-		providers,
-		`${claims.provider}/${claims.model}`,
-	);
-	if (!route || "problem" in route)
+	const ref = `${claims.provider}/${claims.model}`;
+	const gateway = gatewayCodingRoute(providers, ref);
+	const route =
+		gateway && !("problem" in gateway)
+			? { ...gateway, vendor: "gateway" as const }
+			: (gateway ?? ownKeyCodingRoute(providers, ref));
+	if (!route || "problem" in route || route.vendor === "aws-bedrock")
+		return error(409, `${claims.provider} cannot run this Attempt`);
+	// Recheck the organization's authorization after minting before using its key.
+	if (route.provider.useForCodingWork !== true)
 		return error(
-			409,
-			route?.problem ?? `${claims.provider} cannot run this Attempt`,
+			403,
+			`${route.provider.name} is not turned on for coding Work`,
 		);
-	const target = `${route.baseUrl}/chat/completions`;
-	const blocked = modelRouteTargetBlockReason(target);
-	if (blocked) return error(409, blocked);
-	const limited = await gatewaySpendLimitProblem(
+	const limited = await relaySpendLimitProblem(
 		db,
 		claims.orgId,
 		route,
 		new Date(now),
 	);
 	if (limited) return error(429, limited);
+	if (path === "/models" && request.method === "GET")
+		return Response.json({
+			object: "list",
+			data: [{ id: claims.model, object: "model", owned_by: claims.provider }],
+		});
+	const vendor = route.vendor;
+	const allowed =
+		vendor === "anthropic"
+			? path === "/messages" || path === "/messages/count_tokens"
+			: path === "/chat/completions" ||
+				(vendor === "openai" && path === "/responses");
+	if (!allowed || request.method !== "POST")
+		return error(
+			404,
+			"This endpoint is unavailable for the Attempt's provider",
+		);
+	const baseUrl =
+		route.vendor === "gateway"
+			? route.baseUrl
+			: `${VENDOR_KEY_ORIGINS[route.vendor]}/v1`;
+	const target = `${baseUrl}${path}`;
+	const blocked = modelRouteTargetBlockReason(target);
+	if (blocked) return error(409, blocked);
 	let body: Record<string, unknown>;
 	try {
 		const parsed: unknown = await request.json();
@@ -201,14 +228,23 @@ export async function handleAttemptGatewayRequest(
 	if (body.model !== claims.model)
 		return error(400, `This Attempt runs ${claims.model} only`);
 	// A stream reports its usage only when asked; the ledger needs it.
-	if (body.stream === true)
+	if (body.background === true)
+		return error(
+			400,
+			"Background responses are unavailable for a Work Attempt",
+		);
+	if (path === "/chat/completions" && body.stream === true)
 		body.stream_options = {
 			...(body.stream_options && typeof body.stream_options === "object"
 				? body.stream_options
 				: {}),
 			include_usage: true,
 		};
-	const secret = await getOrgSecret(db, claims.orgId, route.secretRef);
+	const secretRef =
+		route.vendor === "gateway"
+			? route.secretRef
+			: route.provider.apiKey!.secretRef;
+	const secret = await getOrgSecret(db, claims.orgId, secretRef);
 	const apiKey =
 		secret && env.SECRETS_MASTER_KEY
 			? (
@@ -222,26 +258,38 @@ export async function handleAttemptGatewayRequest(
 	if (apiKey.length < 8)
 		return error(
 			409,
-			`The ${route.provider.name} gateway key is missing or unreadable. Replace it on Settings > Providers.`,
+			`The ${route.provider.name} key is missing or unreadable. Replace it on Settings > Providers.`,
 		);
-	const { applyGatewayKey, tapGatewayUsage } =
+	const { applyGatewayKey, nativeProviderUsage, tapGatewayUsage } =
 		await import("@tedix/workers-ai/customer-gateway");
 	const headers = new Headers({
 		"content-type": "application/json",
 		accept: request.headers.get("accept") ?? "application/json",
 	});
-	const extra = await resolveGatewayHeaders(
-		db,
-		env.SECRETS_MASTER_KEY!,
-		claims.orgId,
-		route.headerSecretRefs,
-	);
-	if (!extra.ok)
-		return error(
-			409,
-			`The ${route.provider.name} gateway header ${extra.missing} is missing or unreadable. Replace its secret on Settings > Providers.`,
+	if (route.vendor === "gateway") {
+		const extra = await resolveGatewayHeaders(
+			db,
+			env.SECRETS_MASTER_KEY!,
+			claims.orgId,
+			route.headerSecretRefs,
 		);
-	applyGatewayKey(headers, target, apiKey, extra.headers);
+		if (!extra.ok)
+			return error(
+				409,
+				`The ${route.provider.name} gateway header ${extra.missing} is missing or unreadable. Replace its secret on Settings > Providers.`,
+			);
+		applyGatewayKey(headers, target, apiKey, extra.headers);
+	} else if (vendor === "anthropic") {
+		headers.set("x-api-key", apiKey);
+		headers.set(
+			"anthropic-version",
+			request.headers.get("anthropic-version") ?? "2023-06-01",
+		);
+		const beta = request.headers.get("anthropic-beta");
+		if (beta) headers.set("anthropic-beta", beta);
+	} else {
+		headers.set("authorization", `Bearer ${apiKey}`);
+	}
 	const upstream = await fetch(target, {
 		method: "POST",
 		headers,
@@ -251,24 +299,35 @@ export async function handleAttemptGatewayRequest(
 		redirect: "manual",
 	}).catch(() => null);
 	if (!upstream) return error(502, `${route.provider.name} did not answer`);
-	if (!upstream.ok) return upstream;
-	return tapGatewayUsage(upstream, (usage) => {
-		if (!usage) return;
-		waitUntil(
-			recordAttemptGatewayCall(env, db, claims, route.baseUrl, {
-				inputTokens: usage.inputTokens ?? 0,
-				outputTokens: usage.outputTokens ?? 0,
-				cacheReadTokens: usage.cacheReadTokens ?? 0,
-				cacheWriteTokens: usage.cacheWriteTokens ?? 0,
-			}).catch((cause: unknown) =>
-				console.warn("Attempt gateway ledger row failed", {
-					workItemId: claims.workItemId,
-					attemptId: claims.attemptId,
-					message: String(cause).slice(0, 200),
-				}),
-			),
+	if (vendor !== "gateway" && !upstream.ok)
+		return error(
+			upstream.status >= 400 ? upstream.status : 502,
+			`${route.provider.name} refused the request (${upstream.status})`,
 		);
-	});
+	if (!upstream.ok || path === "/messages/count_tokens") return upstream;
+	return tapGatewayUsage(
+		upstream,
+		(usage) => {
+			if (!usage) return;
+			waitUntil(
+				recordAttemptGatewayCall(env, db, claims, baseUrl, vendor, {
+					inputTokens: usage.inputTokens ?? 0,
+					outputTokens: usage.outputTokens ?? 0,
+					cacheReadTokens: usage.cacheReadTokens ?? 0,
+					cacheWriteTokens: usage.cacheWriteTokens ?? 0,
+				}).catch((cause: unknown) =>
+					console.warn("Attempt gateway ledger row failed", {
+						workItemId: claims.workItemId,
+						attemptId: claims.attemptId,
+						message: String(cause).slice(0, 200),
+					}),
+				),
+			);
+		},
+		path !== "/chat/completions" && vendor !== "gateway"
+			? (body, previous) => nativeProviderUsage(vendor, body, previous)
+			: undefined,
+	);
 }
 
 /**
@@ -276,11 +335,12 @@ export async function handleAttemptGatewayRequest(
  * price of the gateway's model, no execution so no Tedix credits move, and
  * counted against the gateway's monthly spend limit.
  */
-export async function recordAttemptGatewayCall(
+async function recordAttemptGatewayCall(
 	env: RelayEnv,
 	db: DbClient,
 	claims: AttemptGatewayClaims,
 	baseUrl: string,
+	vendor: "gateway" | CodingRelayVendor,
 	usage: {
 		inputTokens: number;
 		outputTokens: number;
@@ -292,7 +352,9 @@ export async function recordAttemptGatewayCall(
 	const providerOrigin = new URL(baseUrl).origin;
 	const estimate = await estimateModelsDevCost(
 		db,
-		gatewayCallPricing(providerOrigin, claims.model),
+		vendor === "gateway"
+			? gatewayCallPricing(providerOrigin, claims.model)
+			: { providerOrigin, modelId: claims.model },
 		usage,
 	).catch(() => null);
 	const row: NewTediCallCost = {
@@ -302,8 +364,11 @@ export async function recordAttemptGatewayCall(
 		gatewayLogId: `${OWN_KEY_ATTEMPT_GATEWAY_ID}:${claims.attemptId}:${crypto.randomUUID()}`,
 		gatewayId: OWN_KEY_ATTEMPT_GATEWAY_ID,
 		snapshotAt: new Date().toISOString(),
-		model: `${claims.provider}/${claims.model}`,
-		provider: "tenant",
+		model:
+			vendor === "gateway"
+				? `${claims.provider}/${claims.model}`
+				: claims.model,
+		provider: vendor === "gateway" ? "tenant" : vendor,
 		providerResource: null,
 		providerBaseUrl: providerOrigin,
 		deployment: claims.model,

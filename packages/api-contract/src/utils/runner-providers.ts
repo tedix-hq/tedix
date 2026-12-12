@@ -444,7 +444,15 @@ export function providerKeyFor(
 }
 
 /** Vendors whose own key a coding agent on a runner can use. */
-const CODING_KEY_VENDORS: ReadonlySet<ApiKeyVendor> = new Set(["aws-bedrock"]);
+const CODING_KEY_VENDORS = ["aws-bedrock", "anthropic", "openai"] as const;
+type CodingKeyVendor = (typeof CODING_KEY_VENDORS)[number];
+export type CodingRelayVendor = Exclude<CodingKeyVendor, "aws-bedrock">;
+
+export function isCodingKeyVendor(
+	vendor: ApiKeyVendor,
+): vendor is CodingKeyVendor {
+	return CODING_KEY_VENDORS.some((supported) => supported === vendor);
+}
 
 /**
  * The own-key provider a coding route runs on, from a route model written as
@@ -456,14 +464,14 @@ export function ownKeyCodingRoute(
 	providers: RunnerProviders,
 	model: string | null | undefined,
 ):
-	| {
+	| ({
 			providerId: string;
 			provider: RunnerProvider;
-			vendor: ApiKeyVendor;
 			model: string;
-			region: string;
-			accountId: string;
-	  }
+	  } & (
+			| { vendor: "aws-bedrock"; region: string; accountId: string }
+			| { vendor: CodingRelayVendor }
+	  ))
 	| { problem: string }
 	| null {
 	const match = /^(key\/[a-z0-9-]+)\/(.+)$/.exec(model ?? "");
@@ -475,21 +483,21 @@ export function ownKeyCodingRoute(
 	if (!provider || !key)
 		return { problem: `${providerId} is not one of the organization's keys` };
 	if (!provider.enabled) return { problem: `${provider.name} is turned off` };
-	if (!CODING_KEY_VENDORS.has(key.vendor))
+	if (!isCodingKeyVendor(key.vendor))
 		return {
-			problem: `Coding agents cannot run on a ${provider.name} key yet; only Amazon Bedrock keys`,
+			problem: `Coding agents cannot run on a ${provider.name} key yet`,
 		};
 	if (!Object.hasOwn(provider.models, slug) || provider.models[slug]?.hidden)
 		return { problem: `${provider.name} does not list ${slug}` };
+	const route = { providerId, provider, model: slug };
+	if (key.vendor !== "aws-bedrock") return { ...route, vendor: key.vendor };
 	if (!key.region || !key.accountId)
 		return {
 			problem: `Test the ${provider.name} key on Settings > Providers first`,
 		};
 	return {
-		providerId,
-		provider,
+		...route,
 		vendor: key.vendor,
-		model: slug,
 		region: key.region,
 		accountId: key.accountId,
 	};

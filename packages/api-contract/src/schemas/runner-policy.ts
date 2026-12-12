@@ -1428,11 +1428,9 @@ export const issueAttemptProviderCredentialInputSchema = z.strictObject({
 });
 /**
  * A credential for one Attempt that expires on its own; the organization's key
- * itself never leaves Tedix. A Bedrock key gives temporary AWS session
- * credentials made from it. A gateway gives an Attempt-scoped key for Tedix's
- * relay to that gateway (OpenAI Chat Completions at `baseUrl`), which works
- * only for the Attempt's model while the Attempt is live and the gateway is
- * under its monthly spend limit.
+ * itself never leaves Tedix. Bedrock uses temporary AWS session credentials.
+ * Anthropic, OpenAI and gateways use the relay at `baseUrl` while the Attempt
+ * is live, for its routed model and within the provider's spend limit.
  */
 export const issueAttemptProviderCredentialResultSchema = z.discriminatedUnion(
 	"vendor",
@@ -1449,7 +1447,7 @@ export const issueAttemptProviderCredentialResultSchema = z.discriminatedUnion(
 		}),
 		z.strictObject({
 			provider: z.string(),
-			vendor: z.literal("gateway"),
+			vendor: z.enum(["gateway", "anthropic", "openai"]),
 			model: z.string(),
 			baseUrl: z.url(),
 			apiKey: z.string(),

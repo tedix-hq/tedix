@@ -62,7 +62,7 @@ function directCallsWhere(
 	cost: ReturnType<typeof coreTable<typeof schemaTediCallCosts>>,
 	params: ProviderKeySpendParams,
 ) {
-	// Direct runners and relayed own gateways have no provider execution.
+	// Runner calls through the Attempt relay and direct Bedrock calls have no provider execution.
 	const runnerGateway = eq(cost.gatewayId, OWN_KEY_ATTEMPT_GATEWAY_ID);
 	const directGateways =
 		params.provider === "aws-bedrock" && !params.gatewayProviderId
@@ -75,12 +75,17 @@ function directCallsWhere(
 		eq(cost.provider, params.provider),
 		params.gatewayProviderId
 			? like(cost.model, `${params.gatewayProviderId}/%`)
-			: eq(cost.providerResource, params.providerResource!),
+			: params.providerResource === null
+				? isNull(cost.providerResource)
+				: eq(cost.providerResource, params.providerResource),
 	);
 }
 
 const hasDirectCalls = (params: ProviderKeySpendParams) =>
-	params.providerResource !== null || Boolean(params.gatewayProviderId);
+	params.providerResource !== null ||
+	Boolean(params.gatewayProviderId) ||
+	params.provider === "anthropic" ||
+	params.provider === "openai";
 
 export type ProviderKeyUsageRow = {
 	/** UTC day, `YYYY-MM-DD`. */

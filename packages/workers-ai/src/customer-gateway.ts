@@ -77,6 +77,44 @@ export function chatCompletionsUsage(body: unknown): GatewayCallUsage | null {
 	};
 }
 
+/** Native Messages and Responses report usage in their message or response events. */
+export function nativeProviderUsage(
+	vendor: "anthropic" | "openai",
+	body: unknown,
+	previous: GatewayCallUsage | null,
+): GatewayCallUsage | null {
+	if (!body || typeof body !== "object") return previous;
+	const event = body as {
+		usage?: unknown;
+		message?: { usage?: unknown };
+		response?: { usage?: unknown };
+	};
+	const raw = event.usage ?? event.message?.usage ?? event.response?.usage;
+	if (!raw || typeof raw !== "object") return previous;
+	const usage = raw as Record<string, unknown>;
+	const input = count(usage.input_tokens);
+	const details = usage.input_tokens_details as
+		| Record<string, unknown>
+		| undefined;
+	const cacheRead =
+		vendor === "anthropic"
+			? (count(usage.cache_read_input_tokens) ?? previous?.cacheReadTokens ?? 0)
+			: (count(details?.cached_tokens) ?? 0);
+	const cacheWrite =
+		count(usage.cache_creation_input_tokens) ?? previous?.cacheWriteTokens ?? 0;
+	return {
+		inputTokens:
+			input === null
+				? (previous?.inputTokens ?? null)
+				: vendor === "anthropic"
+					? input + cacheRead + cacheWrite
+					: input,
+		outputTokens: count(usage.output_tokens) ?? previous?.outputTokens ?? null,
+		cacheReadTokens: cacheRead,
+		cacheWriteTokens: cacheWrite,
+	};
+}
+
 /**
  * The same response, read once more on the way through for its usage: the
  * last `usage` of an event stream, or the usage of a JSON body. `onDone` runs
@@ -85,6 +123,10 @@ export function chatCompletionsUsage(body: unknown): GatewayCallUsage | null {
 export function tapGatewayUsage(
 	response: Response,
 	onDone: (usage: GatewayCallUsage | null) => void,
+	readUsage: (
+		body: unknown,
+		previous: GatewayCallUsage | null,
+	) => GatewayCallUsage | null = chatCompletionsUsage,
 ): Response {
 	if (!response.body) {
 		onDone(null);
@@ -100,7 +142,7 @@ export function tapGatewayUsage(
 		const data = stream ? /^data:\s*(.*)$/.exec(line)?.[1] : line;
 		if (!data || data === "[DONE]") return;
 		try {
-			usage = chatCompletionsUsage(JSON.parse(data)) ?? usage;
+			usage = readUsage(JSON.parse(data), usage) ?? usage;
 		} catch {
 			// Not a JSON event; the reply passes on unchanged.
 		}

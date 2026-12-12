@@ -13,8 +13,7 @@ export function registerMachineRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 	});
 
 	/**
-	 * A runner Attempt routed to one of the organization's gateways calls its
-	 * model here, as OpenAI Chat Completions.
+	 * An Attempt calls its assigned model through the organization's key or gateway.
 	 */
 	// authz: public the handler accepts only a signed Attempt gateway key and checks the live Attempt on every call
 	app.all("/work-attempts/gateway/v1/*", async (c) => {

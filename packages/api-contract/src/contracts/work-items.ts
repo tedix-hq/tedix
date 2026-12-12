@@ -1876,7 +1876,7 @@ export const workItemsContract = oc
 				path: "/{id}/attempts/{attemptId}/provider-credential",
 				summary: "Issue an Attempt's own-key or gateway provider credential",
 				description:
-					"Called by the runner holding the Attempt when its route runs on one of the organization's own keys or gateways. Returns a credential for this Attempt that expires on its own: temporary credentials made from a Bedrock key, or an Attempt-scoped key for Tedix's relay to a gateway. The key itself is never returned. Refused for an Attempt routed elsewhere, a key or gateway that is off, or one over its monthly spend limit.",
+					"Called by the runner holding the Attempt when its route runs on one of the organization's own keys or gateways. Returns a credential for this Attempt that expires on its own: temporary AWS credentials for Bedrock or an Attempt-scoped relay key for Anthropic, OpenAI or a gateway. The key itself is never returned. Refused for an Attempt routed elsewhere, a key or gateway that is off, or one over its monthly spend limit.",
 			})
 			.input(issueAttemptProviderCredentialInputSchema)
 			.output(issueAttemptProviderCredentialResultSchema),
