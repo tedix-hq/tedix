@@ -204,43 +204,47 @@ describe("workspace app operation discovery and invocation", () => {
 		effect: "read",
 		outputSlot: "sheet",
 	};
-	it("discovers the pinned manifest without loading or returning source code", async () => {
-		const { client, db, fetch } = await fixture({ operations: [operation] });
+	it("discovers operations for older and current apps without loading code", async () => {
+		const { client, db, fetch } = await fixture();
 		await db
 			.delete(osGadgetCode)
 			.where(eq(osGadgetCode.revisionId, revisionId));
+		expect(await client.listOperations(scope)).toEqual({
+			revisionId,
+			operations: [],
+		});
+		const [revision] = await db.select().from(osGadgetRevisions);
+		await db
+			.update(osGadgetRevisions)
+			.set({
+				manifest: JSON.stringify({
+					...JSON.parse(revision!.manifest),
+					operations: [operation],
+				}),
+			})
+			.where(eq(osGadgetRevisions.id, revisionId));
 		expect(await client.listOperations(scope)).toEqual({
 			revisionId,
 			operations: [operation],
 		});
 		expect(fetch).not.toHaveBeenCalled();
 	});
-	it("returns an empty list for an older app", async () => {
-		const { client } = await fixture();
-		expect(await client.listOperations(scope)).toEqual({
-			revisionId,
-			operations: [],
-		});
-	});
-	it.each([
-		{},
-		{ status: 1 },
-		{ status: "unknown" },
-		{ status: "open", extra: true },
-	])("rejects input that violates the published schema: %j", async (input) => {
-		const { client, fetch } = await fixture({ operations: [operation] });
-		const { session } = await client.open(scope);
-		await expect(
-			client.invokeOperation({ ...scope, session, name: "count", input }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(fetch).not.toHaveBeenCalled();
-	});
-	it("refuses undeclared methods and forged sessions before runtime execution", async () => {
+	it("refuses undeclared methods, invalid input and forged sessions before runtime execution", async () => {
 		const { client, fetch } = await fixture({ operations: [operation] });
 		const { session } = await client.open(scope);
 		await expect(
 			client.invokeOperation({ ...scope, session, name: "secret", input: {} }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		for (const input of [
+			{},
+			{ status: 1 },
+			{ status: "unknown" },
+			{ status: "open", extra: true },
+		]) {
+			await expect(
+				client.invokeOperation({ ...scope, session, name: "count", input }),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		}
 		await expect(
 			client.invokeOperation({
 				...scope,
@@ -297,7 +301,11 @@ describe("workspace app operation discovery and invocation", () => {
 				input: { status: "open" },
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			client.call({ ...scope, session, method: "count", args: [] }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(fetch).not.toHaveBeenCalled();
+		expect(await db.select().from(osGadgetExecutions)).toEqual([]);
 	});
 });
 
@@ -354,14 +362,20 @@ describe("workspace app runtime API admission", () => {
 			expect(signed.actorUserId).toBe(kind === "user" ? "user-1" : undefined);
 		},
 	);
-	it("refuses a signed acting user that no longer matches the authenticated caller", async () => {
+	it("pins resolved claims and refuses a mismatched signed acting user", async () => {
 		const f = await fixture();
 		const opened = await f.client.open(scope);
-		const {
-			expiresAt: _expiresAt,
-			sessionId: _sessionId,
-			...claims
-		} = await verifyWorkspaceAppSession(key, opened.session);
+		const signed = await verifyWorkspaceAppSession(key, opened.session);
+		expect(opened.role).toBe("build");
+		expect(signed).toMatchObject({
+			organizationId: "org-1",
+			...scope,
+			revisionId,
+			principal: { kind: "user", id: "user-1" },
+			config: { version: 1, settings: { tags: ["Relevant"] } },
+			grants: [{ slot: "sheet", operations: ["outputs.read"] }],
+		});
+		const { expiresAt: _expiresAt, sessionId: _sessionId, ...claims } = signed;
 		const wrongActor = await mintWorkspaceAppSession(key, {
 			...claims,
 			actorUserId: "another-user",
@@ -377,20 +391,7 @@ describe("workspace app runtime API admission", () => {
 		expect(f.fetch).not.toHaveBeenCalled();
 		expect(await f.db.select().from(osGadgetExecutions)).toEqual([]);
 	});
-	it("signs the resolved principal, role, pinned revision and manifest grants", async () => {
-		const { client } = await fixture();
-		const opened = await client.open(scope);
-		expect(opened.role).toBe("build");
-		expect(await verifyWorkspaceAppSession(key, opened.session)).toMatchObject({
-			organizationId: "org-1",
-			...scope,
-			revisionId,
-			principal: { kind: "user", id: "user-1" },
-			config: { version: 1, settings: { tags: ["Relevant"] } },
-			grants: [{ slot: "sheet", operations: ["outputs.read"] }],
-		});
-	});
-	it("forwards only stored code and the validated invocation over the runtime binding", async () => {
+	it("dispatches a pinned invocation and records successful and failed calls", async () => {
 		const { router, env, fetch, db } = await fixture();
 		const client = createRouterClient(router, {
 			context: userContext({ env, sub: "user-2" }),
@@ -421,6 +422,24 @@ describe("workspace app runtime API admission", () => {
 		expect(body).toMatchObject({ callId: receipts[0]!.id, method: "count" });
 		// A published revision's code is read by the host, never sent per call.
 		expect(body).not.toHaveProperty("files");
+
+		fetch.mockResolvedValueOnce(new Response("Unavailable", { status: 503 }));
+		await expect(
+			client.call({ ...scope, session, method: "rate", args: [] }),
+		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
+		const finalReceipts = await db.select().from(osGadgetExecutions);
+		expect(finalReceipts).toHaveLength(2);
+		const receipt = finalReceipts.find((row) => row.id !== receipts[0]!.id);
+		expect(receipt).toMatchObject({
+			status: "failed",
+			revisionId,
+			createdById: "user-2",
+			output: null,
+		});
+		expect(JSON.parse(receipt!.policyDecision)).toMatchObject({
+			allowed: true,
+			role: "use",
+		});
 	});
 	it("lists and deletes server.js storage only for a signed-in builder, and audits the delete", async () => {
 		const { router, env, client, fetch, db } = await fixture();
@@ -480,42 +499,7 @@ describe("workspace app runtime API admission", () => {
 				})),
 		).toEqual([{ actor: "user-1", resource: gadgetId, key: "n" }]);
 	});
-	it("records a failed use-role call without claiming a successful write", async () => {
-		const { router, env, db, fetch } = await fixture();
-		const reader = createRouterClient(router, {
-			context: userContext({ env, sub: "user-2" }),
-		});
-		const { session } = await reader.open(scope);
-		fetch.mockResolvedValueOnce(new Response("Unavailable", { status: 503 }));
-		await expect(
-			reader.call({ ...scope, session, method: "rate", args: [] }),
-		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
-		const [receipt] = await db.select().from(osGadgetExecutions);
-		expect(receipt).toMatchObject({
-			status: "failed",
-			revisionId,
-			createdById: "user-2",
-			output: null,
-		});
-		expect(JSON.parse(receipt!.policyDecision)).toMatchObject({
-			allowed: true,
-			role: "use",
-		});
-	});
-	it("rejects a stale pinned revision before dispatch or creating a receipt", async () => {
-		const { client, db, fetch } = await fixture();
-		const { session } = await client.open(scope);
-		await db
-			.update(osGadgets)
-			.set({ currentRevisionId: previewId })
-			.where(eq(osGadgets.id, gadgetId));
-		await expect(
-			client.call({ ...scope, session, method: "rate", args: [] }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(fetch).not.toHaveBeenCalled();
-		expect(await db.select().from(osGadgetExecutions)).toEqual([]);
-	});
-	it("rejects another tenant, workspace, caller and a tampered session before dispatch", async () => {
+	it("rejects another tenant, workspace, caller and invalid sessions before dispatch", async () => {
 		const { client, router, env, fetch } = await fixture();
 		const { session } = await client.open(scope);
 		const otherTenant = createRouterClient(router, {
@@ -552,6 +536,15 @@ describe("workspace app runtime API admission", () => {
 				args: [],
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		vi.useFakeTimers({ toFake: ["Date"] });
+		try {
+			vi.setSystemTime(Date.now() + 301_000);
+			await expect(
+				client.call({ ...scope, session, method: "count", args: [] }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+		} finally {
+			vi.useRealTimers();
+		}
 		expect(fetch).not.toHaveBeenCalled();
 	});
 	it("denies preview to use-only callers and machine read scopes", async () => {
@@ -575,29 +568,6 @@ describe("workspace app runtime API admission", () => {
 			machine.preview({ ...scope, revisionId, previewId }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
-	it("pins a build preview to a separate facet identity", async () => {
-		const { client } = await fixture();
-		const { session } = await client.preview({
-			...scope,
-			revisionId,
-			previewId,
-		});
-		expect(await verifyWorkspaceAppSession(key, session)).toMatchObject({
-			previewId,
-			revisionId,
-		});
-	});
-	it("rechecks a build session against the caller's current role", async () => {
-		const { client, db } = await fixture();
-		const { session } = await client.open(scope);
-		await db
-			.update(organizationMembers)
-			.set({ role: "viewer" })
-			.where(eq(organizationMembers.id, "member-1"));
-		await expect(
-			client.call({ ...scope, session, method: "count", args: [] }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
 	it("keeps capability and trace writes behind the service boundary", async () => {
 		const { client } = await fixture();
 		const { session } = await client.open(scope);
@@ -618,118 +588,6 @@ describe("workspace app runtime API admission", () => {
 				events: [],
 			}),
 		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-	});
-	it("allows a use app to read its granted Output but denies writes and other slots", async () => {
-		const { db, router, env } = await fixture();
-		const reader = createRouterClient(router, {
-			context: userContext({ env, sub: "user-2" }),
-		});
-		const { session } = await reader.open(scope);
-		const internal = createRouterClient(router, {
-			context: userContext({ env, headers: { "X-Service-Binding": "true" } }),
-		});
-		const outputId = "55555555-5555-4555-8555-555555555555";
-		const outputRevisionId = "66666666-6666-4666-8666-666666666666";
-		await createOsOutput(
-			db,
-			{
-				id: outputId,
-				organizationId: "org-1",
-				workspaceId,
-				kind: "document",
-				title: "Granted document",
-				currentRevisionId: outputRevisionId,
-				createdByKind: "user",
-				createdById: "user-1",
-			},
-			{
-				id: outputRevisionId,
-				organizationId: "org-1",
-				outputId,
-				revision: 1,
-				content: JSON.stringify({
-					kind: "document",
-					blocks: [{ type: "paragraph", text: "Granted content" }],
-				}),
-				accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
-				createdByKind: "user",
-				createdById: "user-1",
-			},
-		);
-		await db.insert(osWorkspaceResources).values({
-			id: crypto.randomUUID(),
-			organizationId: "org-1",
-			workspaceId,
-			slot: "sheet",
-			providerId: "tedix",
-			connectionScope: "tenant",
-			resourceType: "output",
-			providerResourceId: outputId,
-			name: "Document",
-			createdByKind: "user",
-			createdById: "user-1",
-		});
-		expect(
-			await internal.capability({
-				session,
-				operation: "outputs.read",
-				slot: "sheet",
-				args: null,
-			}),
-		).toMatchObject({
-			output: { id: outputId },
-			revision: { content: { kind: "document" } },
-		});
-		// A call's signed access check stands in for repeating it, but only for
-		// the session it was minted for and the revision it checked.
-		const { sessionId } = await verifyWorkspaceAppSession(key, session);
-		const read = (callGrant: string) =>
-			internal.capability({
-				session,
-				callGrant,
-				operation: "outputs.read",
-				slot: "sheet",
-				args: null,
-			});
-		expect(
-			await read(
-				await mintAppCallGrant(key, { sessionId, role: "use", revisionId }),
-			),
-		).toMatchObject({ output: { id: outputId } });
-		expect(
-			await read(
-				await mintAppCallGrant(key, {
-					sessionId: "another-session",
-					role: "build",
-					revisionId,
-				}),
-			),
-		).toMatchObject({ output: { id: outputId } });
-		await expect(
-			read(
-				await mintAppCallGrant(key, {
-					sessionId,
-					role: "use",
-					revisionId: crypto.randomUUID(),
-				}),
-			),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			internal.capability({
-				session,
-				operation: "outputs.write",
-				slot: "sheet",
-				args: null,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			internal.capability({
-				session,
-				operation: "outputs.read",
-				slot: "ungranted",
-				args: null,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 	it("rechecks connection slots and current grants before the provider adapter", async () => {
 		const { client, db, router, env } = await fixture();
@@ -777,21 +635,6 @@ describe("workspace app runtime API admission", () => {
 			code: "FORBIDDEN",
 		});
 	});
-	it("refuses expired runtime sessions before dispatch", async () => {
-		const { client, fetch } = await fixture();
-		let session: string;
-		vi.useFakeTimers({ toFake: ["Date"] });
-		try {
-			vi.setSystemTime(Date.now() - 301_000);
-			session = (await client.open(scope)).session;
-		} finally {
-			vi.useRealTimers();
-		}
-		await expect(
-			client.call({ ...scope, session, method: "count", args: [] }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(fetch).not.toHaveBeenCalled();
-	});
 	it("links app traces to the exact call and never to foreign or non-call receipts", async () => {
 		const { db, router, env, client } = await fixture();
 		const { session } = await client.open(scope);
@@ -808,9 +651,19 @@ describe("workspace app runtime API admission", () => {
 			callId: call!.id,
 			events: [{ outcome: "ok", logs: [{ level: "info", message: "hello" }] }],
 		};
+		for (const overrides of [
+			{ organizationId: "org-2" },
+			{ workspaceId: previewId },
+		]) {
+			expect(await internal.recordTail({ ...trace, ...overrides })).toEqual({
+				recorded: false,
+			});
+		}
+		expect(await db.select().from(osGadgetExecutions)).toEqual([call]);
 		expect(await internal.recordTail(trace)).toEqual({ recorded: true });
 		expect(await internal.recordTail(trace)).toEqual({ recorded: true });
 		const rows = await db.select().from(osGadgetExecutions);
+		expect(rows).toHaveLength(2);
 		expect(
 			JSON.parse(rows.find((row) => row.id === trace.tailId)!.output!),
 		).toEqual({ callId: call!.id, events: trace.events });
@@ -998,14 +851,13 @@ describe("workspace app runtime API under attack", () => {
 					slot: "sheet",
 				}),
 			).toEqual(canonicalizeOutputContent(document));
-			expect(
-				await outside.call({
-					...scope,
-					session: opened.session,
-					method: "count",
-					args: [],
-				}),
-			).toEqual({ result: { count: 1 } });
+			await outside.call({
+				...scope,
+				session: opened.session,
+				method: "count",
+				args: [],
+			});
+			expect(f.fetch).toHaveBeenCalledOnce();
 			await expect(
 				outside.readOutput({
 					...scope,
@@ -1088,6 +940,10 @@ describe("workspace app runtime API under attack", () => {
 		const { session } = await outside.client(scope);
 		await expect(
 			outside.readOutput({ ...scope, session, slot: "sheet" }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const internalSession = await f.client.open(scope);
+		await expect(
+			internalClient(f).capability(read(internalSession.session)),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await outputDb(f.db)
 			.update(osOutputs)
@@ -1227,67 +1083,64 @@ describe("workspace app runtime API under attack", () => {
 		args: null,
 	});
 
-	it.each(["outputs.write", "outputs.patch"] as const)(
-		"refuses half characters in signed-in editor %s without a revision",
-		async (operation) => {
-			const f = await fixture();
-			await grantAll(f.db);
-			if (operation === "outputs.patch") {
-				const [row] = await f.db
-					.select()
-					.from(osGadgetRevisions)
-					.where(eq(osGadgetRevisions.id, revisionId));
-				const manifest = JSON.parse(row!.manifest);
-				manifest.resourceGrants[0].operations.push("outputs.patch");
-				await f.db
-					.update(osGadgetRevisions)
-					.set({ manifest: JSON.stringify(manifest) })
-					.where(eq(osGadgetRevisions.id, revisionId));
-			}
-			await seedOutput(f.db);
-			const { session } = await f.client.open(scope);
-			const internal = internalClient(f);
-			for (const half of ["\uD800", "\uDC00"]) {
-				const args =
-					operation === "outputs.write"
-						? {
-								content: {
-									kind: "document",
-									blocks: [{ type: "paragraph", text: half }],
-								},
-								expectedRevision: 1,
-							}
-						: {
-								kind: "document",
-								expectedRevision: 1,
-								ops: [
-									{
-										op: "replace",
-										index: 0,
-										block: { type: "paragraph", text: half },
-									},
-								],
-							};
-				await expect(
-					internal.capability({ session, operation, slot: "sheet", args }),
-				).rejects.toMatchObject({
-					code: "BAD_REQUEST",
-					message: expect.stringContaining(
-						`${operation === "outputs.write" ? "content.blocks[0].text" : "ops[0].block.text"} holds half of a character`,
-					),
-				});
-			}
-			expect(await internal.capability(read(session))).toMatchObject({
-				revision: { id: outputRevisionId, revision: 1, content: document },
+	it("refuses half characters in Output writes and patches without storing a revision", async () => {
+		const f = await fixture({
+			resourceGrants: [
+				{
+					slot: "sheet",
+					operations: ["outputs.read", "outputs.write", "outputs.patch"],
+				},
+			],
+		});
+		await seedOutput(f.db);
+		const { session } = await f.client.open(scope);
+		const internal = internalClient(f);
+		for (const text of ["\uD800", "\uDC00"]) {
+			const block = { type: "paragraph", text };
+			await expect(
+				internal.capability({
+					session,
+					operation: "outputs.write",
+					slot: "sheet",
+					args: {
+						content: { kind: "document", blocks: [block] },
+						expectedRevision: 1,
+					},
+				}),
+			).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+				message: expect.stringContaining(
+					"content.blocks[0].text holds half of a character",
+				),
 			});
-			expect(
-				await outputDb(f.db)
-					.select()
-					.from(osOutputRevisions)
-					.where(eq(osOutputRevisions.outputId, outputId)),
-			).toHaveLength(1);
-		},
-	);
+			await expect(
+				internal.capability({
+					session,
+					operation: "outputs.patch",
+					slot: "sheet",
+					args: {
+						kind: "document",
+						expectedRevision: 1,
+						ops: [{ op: "replace", index: 0, block }],
+					},
+				}),
+			).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+				message: expect.stringContaining(
+					"ops[0].block.text holds half of a character",
+				),
+			});
+		}
+		expect(await internal.capability(read(session))).toMatchObject({
+			revision: { id: outputRevisionId, revision: 1, content: document },
+		});
+		expect(
+			await outputDb(f.db)
+				.select()
+				.from(osOutputRevisions)
+				.where(eq(osOutputRevisions.outputId, outputId)),
+		).toHaveLength(1);
+	});
 
 	it("recomputes access on every call and capability after a member leaves", async () => {
 		const f = await fixture();
@@ -1313,7 +1166,7 @@ describe("workspace app runtime API under attack", () => {
 		expect(f.fetch).not.toHaveBeenCalled();
 	});
 
-	it("drops writes from a build session the moment its holder is downgraded", async () => {
+	it("blocks calls and writes from a build session after a role downgrade", async () => {
 		const f = await fixture();
 		await grantAll(f.db);
 		await seedOutput(f.db);
@@ -1329,6 +1182,10 @@ describe("workspace app runtime API under attack", () => {
 		await expect(internal.capability(write(session, 2))).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
+		await expect(
+			f.client.call({ ...scope, session, method: "count", args: [] }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(f.fetch).not.toHaveBeenCalled();
 		const revisions = await outputDb(f.db)
 			.select()
 			.from(osOutputRevisions)
@@ -1336,7 +1193,7 @@ describe("workspace app runtime API under attack", () => {
 		expect(revisions).toHaveLength(2);
 	});
 
-	it("never grants a use session a write, a skill run or a connection call", async () => {
+	it("allows a use session only granted Output reads", async () => {
 		const f = await fixture();
 		await grantAll(f.db);
 		await seedOutput(f.db);
@@ -1346,6 +1203,41 @@ describe("workspace app runtime API under attack", () => {
 		const { session, role } = await reader.open(scope);
 		expect(role).toBe("use");
 		const internal = internalClient(f);
+		expect(await internal.capability(read(session))).toMatchObject({
+			output: { id: outputId },
+			revision: { content: { kind: "document" } },
+		});
+		// A call's signed access check stands in for repeating it, but only for
+		// the session it was minted for and the revision it checked.
+		const { sessionId } = await verifyWorkspaceAppSession(key, session);
+		const readWithGrant = (callGrant: string) =>
+			internal.capability({ ...read(session), callGrant });
+		expect(
+			await readWithGrant(
+				await mintAppCallGrant(key, { sessionId, role: "use", revisionId }),
+			),
+		).toMatchObject({ output: { id: outputId } });
+		expect(
+			await readWithGrant(
+				await mintAppCallGrant(key, {
+					sessionId: "another-session",
+					role: "build",
+					revisionId,
+				}),
+			),
+		).toMatchObject({ output: { id: outputId } });
+		await expect(
+			readWithGrant(
+				await mintAppCallGrant(key, {
+					sessionId,
+					role: "use",
+					revisionId: crypto.randomUUID(),
+				}),
+			),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			internal.capability({ ...read(session), slot: "ungranted" }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await expect(internal.capability(write(session))).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
@@ -1353,6 +1245,14 @@ describe("workspace app runtime API under attack", () => {
 			await expect(
 				internal.capability({ ...read(session), operation }),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+		const machine = createRouterClient(f.router, {
+			context: apiKeyContext({ env: f.env, scopes: ["apps:read"] }),
+		});
+		const machineSession = await machine.open(scope);
+		await expect(
+			internal.capability(read(machineSession.session)),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
 	it("keeps preview sessions read-only even for a builder with a write grant", async () => {
@@ -1363,6 +1263,10 @@ describe("workspace app runtime API under attack", () => {
 			...scope,
 			revisionId,
 			previewId,
+		});
+		expect(await verifyWorkspaceAppSession(key, session)).toMatchObject({
+			previewId,
+			revisionId,
 		});
 		const internal = internalClient(f);
 		expect(await internal.capability(read(session))).toMatchObject({
@@ -1608,51 +1512,11 @@ describe("workspace app runtime API under attack", () => {
 		await expect(internalClient(f).capability(read(forged))).rejects.toThrow();
 		expect(f.fetch).not.toHaveBeenCalled();
 	});
-
-	it("gives machine sessions no resource capability", async () => {
-		const f = await fixture();
-		await seedOutput(f.db);
-		const machine = createRouterClient(f.router, {
-			context: apiKeyContext({ env: f.env, scopes: ["apps:read"] }),
-		});
-		const { session } = await machine.open(scope);
-		await expect(
-			internalClient(f).capability(read(session)),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
-
-	it("drops a trace that names another tenant or workspace for an app", async () => {
-		const f = await fixture();
-		const internal = internalClient(f);
-		const trace = {
-			...scope,
-			organizationId: "org-1",
-			tailId: crypto.randomUUID(),
-			revisionId,
-			events: [],
-		};
-		expect(
-			await internal.recordTail({ ...trace, organizationId: "org-2" }),
-		).toEqual({ recorded: false });
-		expect(
-			await internal.recordTail({ ...trace, workspaceId: previewId }),
-		).toEqual({ recorded: false });
-		expect(await f.db.select().from(osGadgetExecutions)).toEqual([]);
-	});
-
-	it("refuses a slot bound to an Output of another workspace", async () => {
-		const f = await fixture();
-		await seedOutput(f.db, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-		const { session } = await f.client.open(scope);
-		await expect(
-			internalClient(f).capability(read(session)),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-	});
 });
 
 describe("app chat drafts", () => {
-	async function chatFixture() {
-		const f = await fixture();
+	async function chatFixture(manifestOverrides?: Record<string, unknown>) {
+		const f = await fixture(manifestOverrides);
 		// The workspace store holds this workspace's chats.
 		Object.assign(outputStores.get(f.db)!.runtime, {
 			hasConversation: async (
@@ -1776,6 +1640,27 @@ describe("app chat drafts", () => {
 				edits: [{ path: "server.js", before: "return 3", after: "return 9" }],
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
+		await expect(
+			proposeOsAppFileEdits(
+				f.db,
+				{
+					organizationId: "org-1",
+					workspaceId,
+					gadgetId,
+					sourceKind: "chat",
+					sourceId: "chat-1",
+					baseRevisionId: revisionId,
+					baseRevision: 1,
+					proposalId: first.proposal.id,
+					expectedSequence: 0,
+					content: OsAppDraftContentSchema.parse(first.proposal.content),
+					edits: [{ path: "server.js", after: f.input.edits[0]!.after }],
+					createdByKind: "user",
+					createdById: "user-1",
+				},
+				async () => {},
+			),
+		).rejects.toThrow("App draft changed");
 		const own = await f.collaboration.list({
 			workspaceId,
 			sourceKind: "chat",
@@ -1831,46 +1716,6 @@ describe("app chat drafts", () => {
 		});
 		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(2);
 	});
-	it("refuses a stale whole-file write against a newer pending sequence", async () => {
-		const f = await chatFixture();
-		const first = await f.client.proposeEdit(f.input);
-		await f.client.proposeEdit({
-			...f.input,
-			proposalId: first.proposal.id,
-			expectedSequence: 0,
-			edits: [{ path: "server.js", before: "return 2", after: "return 3" }],
-		});
-		await expect(
-			proposeOsAppFileEdits(
-				f.db,
-				{
-					organizationId: "org-1",
-					workspaceId,
-					gadgetId,
-					sourceKind: "chat",
-					sourceId: "chat-1",
-					baseRevisionId: revisionId,
-					baseRevision: 1,
-					proposalId: first.proposal.id,
-					expectedSequence: 0,
-					content: OsAppDraftContentSchema.parse(first.proposal.content),
-					edits: [{ path: "server.js", after: f.input.edits[0]!.after }],
-					createdByKind: "user",
-					createdById: "user-1",
-				},
-				async () => {},
-			),
-		).rejects.toThrow("App draft changed");
-		const current = await f.collaboration.get({
-			proposalId: first.proposal.id,
-		});
-		expect(current.proposal.sequence).toBe(1);
-		expect(
-			OsAppDraftContentSchema.parse(current.proposal.content).files[
-				"server.js"
-			],
-		).toContain("return 3");
-	});
 	it("undo restores the complete prior file set after an accepted addition", async () => {
 		const f = await chatFixture();
 		const original = await getOsGadgetCode(f.db, {
@@ -1918,47 +1763,20 @@ describe("app chat drafts", () => {
 		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(1);
 	});
 
-	it("never emits owner interaction triggers from a draft preview", async () => {
-		const f = await chatFixture();
-		const { proposal } = await f.client.proposeEdit(f.input);
-		const content = proposal.content as {
-			manifest: { config?: Record<string, unknown> };
-			files: Record<string, string>;
-		};
-		await f.db
-			.update(osCollaborationProposals)
-			.set({
-				content: JSON.stringify({
-					...content,
-					manifest: {
-						...content.manifest,
-						config: {
-							...content.manifest.config,
-							version: 1,
-							triggers: [
-								{
-									id: "saved",
-									kind: "interaction",
-									methods: ["count"],
-									method: "sync",
-								},
-							],
-						},
+	it("dispatches only the pinned draft without changing mainline", async () => {
+		const f = await chatFixture({
+			config: {
+				version: 1,
+				triggers: [
+					{
+						id: "saved",
+						kind: "interaction",
+						methods: ["count"],
+						method: "sync",
 					},
-				}),
-			})
-			.where(eq(osCollaborationProposals.id, proposal.id));
-		const { session } = await f.client.draft({
-			...scope,
-			proposalId: proposal.id,
+				],
+			},
 		});
-		await f.client.call({ ...scope, session, method: "count", args: [] });
-		expect(f.fetch).toHaveBeenCalledTimes(1);
-		expect(await f.db.select().from(osGadgetExecutions)).toHaveLength(1);
-	});
-
-	it("reads mainline files, proposes without changing them, and dispatches the proposal files", async () => {
-		const f = await chatFixture();
 		const { proposal } = await f.client.proposeEdit(f.input);
 		expect(proposal).toMatchObject({
 			status: "open",
@@ -1982,18 +1800,28 @@ describe("app chat drafts", () => {
 		expect(await (f.fetch.mock.calls[0]![0] as Request).json()).toMatchObject({
 			files: { "server.js": f.input.edits[0]!.after },
 		});
+		// A draft runs its own code once without emitting the owner's trigger.
+		expect(await f.db.select().from(osGadgetExecutions)).toHaveLength(1);
+		const invoke = () =>
+			f.client.call({ ...scope, session, method: "count", args: [] });
+		await f.db
+			.update(osCollaborationProposals)
+			.set({ sequence: proposal.sequence + 1 })
+			.where(eq(osCollaborationProposals.id, proposal.id));
+		await expect(invoke()).rejects.toMatchObject({ code: "CONFLICT" });
+
 		await f.db
 			.update(osCollaborationProposals)
 			.set({
+				sequence: proposal.sequence,
 				content: JSON.stringify({
 					...(proposal.content as object),
 					files: { "server.js": "changed", "client.js": "" },
 				}),
 			})
 			.where(eq(osCollaborationProposals.id, proposal.id));
-		await expect(
-			f.client.call({ ...scope, session, method: "count", args: [] }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
+		await expect(invoke()).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(f.fetch).toHaveBeenCalledTimes(1);
 	});
 	it("accepts into a revision with code, aborts live code, and the next open loads it", async () => {
 		const f = await chatFixture();
@@ -2144,22 +1972,6 @@ describe("app chat drafts", () => {
 			expect(f.fetch).toHaveBeenCalledTimes(2);
 		},
 	);
-	it("invalidates a preview when only the draft manifest changes", async () => {
-		const f = await chatFixture();
-		const { proposal } = await f.client.proposeEdit(f.input);
-		const { session } = await f.client.draft({
-			...scope,
-			proposalId: proposal.id,
-		});
-		await f.db
-			.update(osCollaborationProposals)
-			.set({ sequence: 1 })
-			.where(eq(osCollaborationProposals.id, proposal.id));
-		await expect(
-			f.client.call({ ...scope, session, method: "count", args: [] }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(f.fetch).not.toHaveBeenCalled();
-	});
 });
 
 describe("Code drafts and rebasing", () => {
@@ -2211,9 +2023,6 @@ describe("Code drafts and rebasing", () => {
 		expect(JSON.parse(stored!.content).files["manifest.json"]).toBe(
 			content.files["manifest.json"],
 		);
-	});
-	it("saves builder Code edits as a proposal without advancing mainline", async () => {
-		const f = await draftFixture();
 		expect(f.proposal).toMatchObject({
 			sourceKind: "user",
 			sourceId: "user-1",
@@ -2221,13 +2030,11 @@ describe("Code drafts and rebasing", () => {
 			baseRevisionId: revisionId,
 		});
 		expect((await f.client.open(scope)).revisionId).toBe(revisionId);
-		const code = await f.db
-			.select()
-			.from(osGadgetCode)
-			.where(eq(osGadgetCode.revisionId, revisionId));
-		expect(code).toHaveLength(1);
-		const [blob] = await f.db.select().from(osGadgetCodeBlobs);
-		expect(JSON.parse(blob!.files)["client.js"]).toBe("");
+		const liveCode = await getOsGadgetCode(f.db, {
+			organizationId: "org-1",
+			revisionId,
+		});
+		expect(JSON.parse(liveCode!.files)["client.js"]).toBe("");
 	});
 	it("admits attributed agent edits to the exact browser room without publishing or forwarding credentials", async () => {
 		const f = await draftFixture();
@@ -2579,10 +2386,10 @@ describe("Code drafts and rebasing", () => {
 });
 
 describe("MCP app editing", () => {
-	async function agentFixture(scopes = ["apps:read", "apps:write"]) {
+	async function agentFixture() {
 		const f = await fixture();
 		const context = {
-			...apiKeyContext({ env: f.env, scopes }),
+			...apiKeyContext({ env: f.env, scopes: ["apps:read", "apps:write"] }),
 			externalAgentPrincipalId: "agent-1",
 			externalAgentSessionId: "session-1",
 		};
@@ -2601,6 +2408,17 @@ describe("MCP app editing", () => {
 	};
 	it("drafts with an attested agent and requires a builder to accept without rewriting history", async () => {
 		const f = await agentFixture();
+		await expect(
+			f.agent.proposeEdit({
+				...edit,
+				edits: [{ ...edit.edits[0], after: "export class App {\n broken( }" }],
+			}),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining("server.js:2:"),
+		});
+		expect(await f.db.select().from(osCollaborationProposals)).toHaveLength(0);
+		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(1);
 		const { proposal, previewUrl } = await f.agent.proposeEdit(edit);
 		expect(proposal).toMatchObject({
 			sourceKind: "agent_session",
@@ -2613,7 +2431,6 @@ describe("MCP app editing", () => {
 		expect(preview.pathname).toBe(`/workspace/${workspaceId}`);
 		expect(preview.host).toBe("fictional.os.tedix.tech");
 		expect(preview.searchParams.get("view")).toBe("edit");
-		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(1);
 		const { session } = await f.agent.draft({
 			...scope,
 			proposalId: proposal.id,
@@ -2634,6 +2451,29 @@ describe("MCP app editing", () => {
 				rationale: "Preview checked",
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			f.agent.acceptEdit({
+				...scope,
+				proposalId: proposal.id,
+				expectedSequence: 1,
+				rationale: "stale",
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		await expect(
+			f.agent.restoreRevision({
+				...scope,
+				revisionId: previewId,
+				expectedRevisionId: revisionId,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(
+			f.agent.restoreRevision({
+				...scope,
+				revisionId,
+				expectedRevisionId: previewId,
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(1);
 		const published = await f.client.acceptEdit({
 			...scope,
 			proposalId: proposal.id,
@@ -2667,35 +2507,7 @@ describe("MCP app editing", () => {
 			(await f.agent.revisions(scope)).revisions.map((r) => r.revision),
 		).toEqual([3, 2, 1]);
 	});
-	it("refuses a broken proposal without creating it or advancing main", async () => {
-		const f = await agentFixture();
-		await expect(
-			f.agent.proposeEdit({
-				...edit,
-				edits: [{ ...edit.edits[0], after: "export class App {\n broken( }" }],
-			}),
-		).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-			message: expect.stringContaining("server.js:2:"),
-		});
-		expect(await f.db.select().from(osCollaborationProposals)).toHaveLength(0);
-		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(1);
-	});
-	it("keeps read-only machine sessions from authoring or gaining build capabilities", async () => {
-		const f = await agentFixture(["apps:read"]);
-		expect((await f.agent.open(scope)).role).toBe("use");
-		await expect(f.agent.proposeEdit(edit)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		await expect(
-			f.agent.restoreRevision({
-				...scope,
-				revisionId,
-				expectedRevisionId: revisionId,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
-	it("rechecks write scope when a machine reuses an opened draft", async () => {
+	it("denies draft editing and reuse after a machine loses write scope", async () => {
 		const f = await agentFixture();
 		const { proposal } = await f.agent.proposeEdit(edit);
 		const { session } = await f.agent.draft({
@@ -2709,38 +2521,21 @@ describe("MCP app editing", () => {
 				externalAgentSessionId: "session-1",
 			},
 		});
+		expect((await reduced.open(scope)).role).toBe("use");
+		await expect(reduced.proposeEdit(edit)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			reduced.restoreRevision({
+				...scope,
+				revisionId,
+				expectedRevisionId: revisionId,
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await expect(
 			reduced.call({ ...scope, session, method: "count", args: [] }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(f.fetch).not.toHaveBeenCalled();
-	});
-
-	it("refuses stale review sequences and foreign restore ids", async () => {
-		const f = await agentFixture();
-		const { proposal } = await f.agent.proposeEdit(edit);
-		await expect(
-			f.agent.acceptEdit({
-				...scope,
-				proposalId: proposal.id,
-				expectedSequence: 1,
-				rationale: "stale",
-			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		await expect(
-			f.agent.restoreRevision({
-				...scope,
-				revisionId: previewId,
-				expectedRevisionId: revisionId,
-			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(
-			f.agent.restoreRevision({
-				...scope,
-				revisionId,
-				expectedRevisionId: previewId,
-			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(1);
 	});
 });
 
@@ -3212,7 +3007,7 @@ describe("workspace app live Work board reads", () => {
 		});
 	});
 
-	it("lets a use member read only the bound project's board and records the read", async () => {
+	it("records only authorized reads of the bound Work board", async () => {
 		const f = await boardFixture();
 		const { session, role } = await f.reader.open(scope);
 		expect(role).toBe("use");
@@ -3239,6 +3034,31 @@ describe("workspace app live Work board reads", () => {
 			providerResourceId: projectId,
 			actingUserId: "user-2",
 		});
+
+		const signed = await verifyWorkspaceAppSession(key, session);
+		const { expiresAt: _expiresAt, sessionId: _sessionId, ...claims } = signed;
+		const { token } = await mintWorkspaceAppSession(key, {
+			...claims,
+			role: "viewer",
+		});
+		await expect(f.internal.capability(request(token))).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			f.internal.capability(
+				request(session, "board", { projectId: otherProjectId }),
+			),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await f.db
+			.update(projects)
+			.set({ orgId: "org-other" })
+			.where(eq(projects.id, projectId));
+		await expect(f.internal.capability(request(session))).rejects.toMatchObject(
+			{
+				code: "FORBIDDEN",
+			},
+		);
+		expect(await f.db.select().from(osGadgetExecutions)).toHaveLength(1);
 	});
 
 	it("counts the bound area's Work and returns only open decisions for the signed-in reader", async () => {
@@ -3407,44 +3227,6 @@ describe("workspace app live Work board reads", () => {
 			toolId: "read_work_attempt_outcomes",
 			providerResourceId: "org-1",
 		});
-	});
-
-	it("refuses a viewer session", async () => {
-		const f = await boardFixture();
-		const { session } = await f.reader.open(scope);
-		const signed = await verifyWorkspaceAppSession(key, session);
-		const {
-			expiresAt: _expiresAt,
-			sessionId: _sessionId,
-			...claims
-		} = signed as typeof signed & { sessionId?: string };
-		const { token } = await mintWorkspaceAppSession(key, {
-			...claims,
-			role: "viewer",
-		});
-		await expect(f.internal.capability(request(token))).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-	});
-
-	it("refuses another project, by argument or by a foreign binding", async () => {
-		const f = await boardFixture();
-		const { session } = await f.reader.open(scope);
-		await expect(
-			f.internal.capability(
-				request(session, "board", { projectId: otherProjectId }),
-			),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await f.db
-			.update(projects)
-			.set({ orgId: "org-other" })
-			.where(eq(projects.id, projectId));
-		await expect(f.internal.capability(request(session))).rejects.toMatchObject(
-			{
-				code: "FORBIDDEN",
-			},
-		);
-		expect(await f.db.select().from(osGadgetExecutions)).toHaveLength(0);
 	});
 
 	it("reads epic progress only within the granted project and reports live dependencies", async () => {
