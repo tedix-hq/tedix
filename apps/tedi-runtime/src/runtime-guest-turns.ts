@@ -11,7 +11,7 @@ import {
 	type GuestToolRunInput,
 	type GuestTurnLearnInput,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
-import { guestReminderCron } from "./runtime-cron";
+import { guestReminderCron } from "./cron-tool";
 import { runtimeToolAuthority } from "./runtime-tool-authority";
 import { createPoppyAgentAiTools } from "./poppy-agent-tools";
 import { coreMemoryPromptBlock } from "./tedi-memory-tools";

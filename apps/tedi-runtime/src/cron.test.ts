@@ -44,7 +44,8 @@ import {
 	writeConversationalSchedule,
 } from "./cron";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
-import { guestReminderCron, type RuntimeCronHost } from "./runtime-cron";
+import { guestReminderCron } from "./cron-tool";
+import { type RuntimeCronHost } from "./runtime-cron";
 
 {
 	const session = "workspace-reminder:own-chat";
