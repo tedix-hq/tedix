@@ -94,6 +94,17 @@ export function workReadProjection(tool: AppTool) {
 		return workReads[endpoint];
 }
 
+/** A comments view exists to return comments, so the compact default keeps them. */
+export function workReadFields(
+	projection: { fields: string[] },
+	endpoint: unknown,
+	args: Record<string, unknown>,
+): string[] {
+	return endpoint === "workItems/getById" && args.view === "comments"
+		? [...projection.fields, "comments"]
+		: projection.fields;
+}
+
 const projectedTools = new WeakMap<AppTool, AppTool>();
 const sourceOutputSchemas = new WeakMap<ToolJsonSchema, ToolJsonSchema>();
 const detailSchema = {

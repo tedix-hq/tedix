@@ -14,6 +14,7 @@ import {
 } from "./field-selection";
 import {
 	readWorkDetail,
+	workReadFields,
 	workReadProjection,
 	workReadSourceOutputSchema,
 } from "./work-read-detail";
@@ -1107,7 +1108,8 @@ async function executeWithHandler(
 			(workDetail === "full" ||
 			(workDetail === undefined && (cliFullRead || embeddedWorkList))
 				? undefined
-				: workRead?.fields);
+				: workRead &&
+					workReadFields(workRead, toolConfig.endpoint, effectiveArgs));
 		const saveTimings: Record<string, number> = {};
 		let saveMark = performance.now();
 		const saveLap = (stage: string) => {
