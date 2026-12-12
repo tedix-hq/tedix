@@ -139,6 +139,8 @@ export const TOOL_ID_RENAMES: Record<string, string> = {
 	"workItems/settleAttempt": "settle_work_item_attempt",
 	// The generated name; the CLI and the tedi aggregate call wait_work_item.
 	"workItems/wait": "wait_work_items",
+	// The generated name; dispatchers call list_work_queue_readiness.
+	"workItems/listReadinessProjection": "list_readiness_projection",
 };
 
 export const SITE_TOOL_ID_OVERRIDES: Record<string, string> = {
