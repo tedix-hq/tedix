@@ -1,9 +1,4 @@
-import {
-	ArrowSquareOut,
-	Desktop,
-	DownloadSimple,
-	TerminalWindow,
-} from "@phosphor-icons/react";
+import { ArrowSquareOut, Desktop, DownloadSimple } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
@@ -13,29 +8,19 @@ import {
 	type MacDownload,
 	thisComputer,
 } from "@/lib/this-computer";
-import { Alert } from "@/components/kumo/alert";
+import { LoadError } from "@/components/kumo/alert";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { Badge } from "@/components/kumo/badge";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/kumo/card";
-import {
-	Page,
-	PageDescription,
-	PageHeader,
-	PageHeading,
 	PageSection,
-	PageTitle,
 	SectionDescription,
 	SectionHeader,
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 
 const CLI_INSTALL = "curl -fsSL https://downloads.tedix.dev/install.sh | sh";
@@ -59,7 +44,7 @@ function Step({
 	command?: string;
 }) {
 	return (
-		<div className="grid gap-2 border-t border-kumo-line py-4 first:border-t-0 first:pt-0 last:pb-0">
+		<div className="grid min-w-0 gap-2 border-t border-kumo-line py-4 first:border-t-0 first:pt-0 last:pb-0">
 			<div className="flex items-center gap-2">
 				<Badge variant="outline">{number}</Badge>
 				<Text role="label" className="font-medium">
@@ -108,54 +93,44 @@ function TerminalSteps() {
 						</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>
-				<Card>
-					<CardHeader>
-						<TerminalWindow size={20} aria-hidden="true" />
-						<CardTitle>Tedix CLI</CardTitle>
-						<CardDescription>
-							Use Tedix commands from this computer.
-						</CardDescription>
-					</CardHeader>
-					<CardContent>
-						<Step number={1} title="Install" command={CLI_INSTALL}>
-							The installer verifies the release checksum and adds Tedix to your
-							PATH. Open a new terminal after it finishes.
-						</Step>
-						<Step number={2} title="Sign in" command="tedix login">
-							Select the organization this terminal should use and approve its
-							requested access in the browser.
-						</Step>
-						<Step number={3} title="Verify" command="tedix auth status">
-							Confirm the workspace, credential source, and gateway, then use
-							<code> -w &lt;workspace&gt;</code> for a task-specific target.
-						</Step>
-						<Step
-							number={4}
-							title="Set up coding agents"
-							command="tedix setup agents"
-						>
-							The CLI detects Codex and Claude Code, asks before installing the
-							Tedix plugin, and verifies the result. Skills and opt-in hooks
-							come with the plugin; complete each host's login and hook review
-							below.
-						</Step>
-						<Step
-							number={5}
-							title="Check or update"
-							command="tedix setup agents --status"
-						>
-							See plugin, marketplace, and connection steps separately. Run
-							<code> tedix setup agents --update --dry-run</code> to preview a
-							plugin refresh, then <code>tedix setup agents --update</code> to
-							apply it. Local marketplaces keep their current source.
-						</Step>
-						<p className="pt-4 text-kumo-subtle type-tedix-label">
-							<GuideLink href="https://docs.tedix.dev/cli">
-								CLI installation guide
-							</GuideLink>
-						</p>
-					</CardContent>
-				</Card>
+				<div className="min-w-0">
+					<Step number={1} title="Install" command={CLI_INSTALL}>
+						The installer verifies the release checksum and adds Tedix to your
+						PATH. Open a new terminal after it finishes.
+					</Step>
+					<Step number={2} title="Sign in" command="tedix login">
+						Select the organization this terminal should use and approve its
+						requested access in the browser.
+					</Step>
+					<Step number={3} title="Verify" command="tedix auth status">
+						Confirm the workspace, credential source, and gateway, then use
+						<code> -w &lt;workspace&gt;</code> for a task-specific target.
+					</Step>
+					<Step
+						number={4}
+						title="Set up coding agents"
+						command="tedix setup agents"
+					>
+						The CLI detects Codex and Claude Code, asks before installing the
+						Tedix plugin, and verifies the result. Skills and opt-in hooks come
+						with the plugin; complete each host's login and hook review below.
+					</Step>
+					<Step
+						number={5}
+						title="Check or update"
+						command="tedix setup agents --status"
+					>
+						See plugin, marketplace, and connection steps separately. Run
+						<code> tedix setup agents --update --dry-run</code> to preview a
+						plugin refresh, then <code>tedix setup agents --update</code> to
+						apply it. Local marketplaces keep their current source.
+					</Step>
+					<p className="pt-4 text-kumo-subtle type-tedix-label">
+						<GuideLink href="https://docs.tedix.dev/cli">
+							CLI installation guide
+						</GuideLink>
+					</p>
+				</div>
 			</PageSection>
 
 			<PageSection>
@@ -169,15 +144,17 @@ function TerminalSteps() {
 						</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>
-				<div className="grid gap-4 lg:grid-cols-2">
-					<Card>
-						<CardHeader>
-							<CardTitle>Codex and ChatGPT Work</CardTitle>
-							<CardDescription>
+				<div className="grid min-w-0 gap-6 lg:grid-cols-2">
+					<section className="grid min-w-0 content-start gap-3">
+						<header className="space-y-1">
+							<h3 className="font-semibold text-kumo-strong type-tedix-body">
+								Codex and ChatGPT Work
+							</h3>
+							<SectionDescription>
 								Add the Tedix repository marketplace, then enable its plugin.
-							</CardDescription>
-						</CardHeader>
-						<CardContent>
+							</SectionDescription>
+						</header>
+						<div className="min-w-0">
 							<Step
 								number={1}
 								title="Install in Codex"
@@ -207,17 +184,19 @@ function TerminalSteps() {
 									Codex and ChatGPT Work guide
 								</GuideLink>
 							</p>
-						</CardContent>
-					</Card>
+						</div>
+					</section>
 
-					<Card>
-						<CardHeader>
-							<CardTitle>Claude Code</CardTitle>
-							<CardDescription>
+					<section className="grid min-w-0 content-start gap-3">
+						<header className="space-y-1">
+							<h3 className="font-semibold text-kumo-strong type-tedix-body">
+								Claude Code
+							</h3>
+							<SectionDescription>
 								Install the plugin and sign in to Tedix.
-							</CardDescription>
-						</CardHeader>
-						<CardContent>
+							</SectionDescription>
+						</header>
+						<div className="min-w-0">
 							<Step
 								number={1}
 								title="Add the marketplace"
@@ -245,16 +224,18 @@ function TerminalSteps() {
 									Claude Code guide
 								</GuideLink>
 							</p>
-						</CardContent>
-					</Card>
-					<Card>
-						<CardHeader>
-							<CardTitle>Devin CLI</CardTitle>
-							<CardDescription>
+						</div>
+					</section>
+					<section className="grid min-w-0 content-start gap-3">
+						<header className="space-y-1">
+							<h3 className="font-semibold text-kumo-strong type-tedix-body">
+								Devin CLI
+							</h3>
+							<SectionDescription>
 								Connect Devin to your Tedix workspace.
-							</CardDescription>
-						</CardHeader>
-						<CardContent>
+							</SectionDescription>
+						</header>
+						<div className="min-w-0">
 							<Step
 								number={1}
 								title="Sign in to Devin"
@@ -284,8 +265,8 @@ function TerminalSteps() {
 							<GuideLink href="https://docs.tedix.dev/cli/#devin-cli">
 								Devin setup guide
 							</GuideLink>
-						</CardContent>
-					</Card>
+						</div>
+					</section>
 				</div>
 			</PageSection>
 
@@ -299,24 +280,22 @@ function TerminalSteps() {
 						</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>
-				<Card>
-					<CardContent>
-						<Step number={1} title="Review and trust">
-							Open <code>/hooks</code> in Codex or Claude Code and inspect the
-							bundled SessionStart command before enabling it. A web plugin
-							install cannot place or approve a local hook.
-						</Step>
-						<Step
-							number={2}
-							title="Opt in"
-							command="export TEDIX_PLUGIN_PREFLIGHT=1"
-						>
-							Set this in the terminal before starting the agent. Optionally set
-							<code> TEDIX_WORKSPACE</code> and <code>TEDIX_WORK_ITEM_ID</code>{" "}
-							for one read-only context summary.
-						</Step>
-					</CardContent>
-				</Card>
+				<div className="min-w-0">
+					<Step number={1} title="Review and trust">
+						Open <code>/hooks</code> in Codex or Claude Code and inspect the
+						bundled SessionStart command before enabling it. A web plugin
+						install cannot place or approve a local hook.
+					</Step>
+					<Step
+						number={2}
+						title="Opt in"
+						command="export TEDIX_PLUGIN_PREFLIGHT=1"
+					>
+						Set this in the terminal before starting the agent. Optionally set
+						<code> TEDIX_WORKSPACE</code> and <code>TEDIX_WORK_ITEM_ID</code>{" "}
+						for one read-only context summary.
+					</Step>
+				</div>
 			</PageSection>
 		</>
 	);
@@ -333,18 +312,18 @@ function SetupHero({
 	children: ReactNode;
 }) {
 	return (
-		<Card tone="raised" render={<section />} aria-label={title}>
-			<CardHeader className="flex flex-row items-start gap-3">
+		<PageSection>
+			<SectionHeader className="flex-nowrap gap-3">
 				<IconFrame>
 					<Desktop size={20} aria-hidden="true" />
 				</IconFrame>
-				<div className="min-w-0 space-y-1">
-					<CardTitle>{title}</CardTitle>
-					<CardDescription>{lead}</CardDescription>
-				</div>
-			</CardHeader>
-			<CardContent className="space-y-4">{children}</CardContent>
-		</Card>
+				<SectionHeading>
+					<SectionTitle>{title}</SectionTitle>
+					<SectionDescription>{lead}</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
+			{children}
+		</PageSection>
 	);
 }
 
@@ -372,24 +351,14 @@ function MacDownloadHero() {
 		>
 			<div className="flex flex-wrap items-center gap-2">
 				{failed ? (
-					<Alert
+					<LoadError
 						className="w-full"
-						variant="destructive"
 						title="Could not find the Mac download"
-						description="Check your connection and try again."
-						action={
-							<Button
-								variant="outline"
-								onClick={() => setAttempt((count) => count + 1)}
-							>
-								Try again
-							</Button>
-						}
+						help="Check your connection and try again."
+						onRetry={() => setAttempt((count) => count + 1)}
 					/>
 				) : download === null ? (
-					<Button disabled loading size="lg">
-						Download the Tedix app for Mac
-					</Button>
+					<Skeleton className="h-11 w-64 max-w-full" aria-hidden="true" />
 				) : download.forThisMac ? (
 					<Button
 						onClick={start}
@@ -453,17 +422,16 @@ function DesktopAppHero() {
 export function AgentInstallPage() {
 	const computer = thisComputer();
 	return (
-		<Page width="lg">
-			<PageHeader divided>
-				<PageHeading>
-					<PageTitle>Set up this computer</PageTitle>
-					<PageDescription>
-						{computer === "other"
-							? "Connect Tedix to your coding tools from a terminal."
-							: "Use Tedix Desktop to connect apps and run tasks on your Mac."}
-					</PageDescription>
-				</PageHeading>
-			</PageHeader>
+		<PageShell
+			width="lg"
+			divided
+			title="Set up this computer"
+			description={
+				computer === "other"
+					? "Connect Tedix to your coding tools from a terminal."
+					: "Use Tedix Desktop to connect apps and run tasks on your Mac."
+			}
+		>
 			{computer === "other" ? (
 				<TerminalSteps />
 			) : computer === "desktop-app" ? (
@@ -471,6 +439,6 @@ export function AgentInstallPage() {
 			) : (
 				<MacDownloadHero />
 			)}
-		</Page>
+		</PageShell>
 	);
 }
