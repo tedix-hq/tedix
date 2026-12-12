@@ -582,7 +582,7 @@ export async function executeTool(
 interface GenericTasksWorkflowBinding {
 	create(opts: {
 		id?: string;
-		params: { taskId: string; taskRowId?: string };
+		params: { taskId: string; taskRowId: string; orgId: string };
 	}): Promise<{ id: string }>;
 	get?(id: string): Promise<{ id: string }>;
 }
@@ -641,7 +641,10 @@ async function handOffGenericTask(input: {
 		// The task handle is the instance id, so a create that failed after the
 		// platform accepted it can be confirmed below and never starts twice.
 		instanceId = (
-			await workflow.create({ id: taskId, params: { taskId, taskRowId } })
+			await workflow.create({
+				id: taskId,
+				params: { taskId, taskRowId, orgId },
+			})
 		).id;
 	} catch (createError) {
 		try {

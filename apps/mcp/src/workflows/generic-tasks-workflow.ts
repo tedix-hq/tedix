@@ -62,9 +62,12 @@ import { coreTable } from "@tedix/db/core-store/client";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { mcpTasks as taskTable } from "@tedix/db/schema/mcp-tasks";
 import { toJsonRecord, toJsonValue } from "@tedix/db/utils/json";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { callApiRpc } from "../lib/rpc";
-import { getGenericTaskState } from "../mcp/generic-task-store";
+import {
+	genericTaskMatch,
+	getGenericTaskState,
+} from "../mcp/generic-task-store";
 import { getByPath } from "../mcp/handlers/path-utils";
 import { buildQueryString } from "../mcp/utils/query-params";
 import { materializeRestRoute } from "../mcp/utils/rest-route";
@@ -74,14 +77,9 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 export interface GenericTasksWorkflowParams {
 	/** Public MCP task id (`generic-<uuid>`) — the protocol handle. */
 	taskId: string;
-	/**
-	 * Internal `mcp_tasks.id` of the exact row this run drives. `task_id` is a
-	 * public handle that can repeat across rows (the unique constraint never
-	 * existed on D1 and was dropped on Postgres), so new runs bind the row id.
-	 * Runs created before this field resolve the handle instead and proceed
-	 * only when it names exactly one row — ambiguous ownership fails closed.
-	 */
+	/** Older instances carry only the public handle, or the handle and row id. */
 	taskRowId?: string;
+	orgId?: string;
 }
 
 interface JsonRpcErrorObject {
@@ -121,10 +119,10 @@ const MISSING_CONFIG_ERROR: JsonRpcErrorObject = {
 		"Generic async task is missing the execution-config snapshot; cannot dispatch out-of-band.",
 };
 
-const MISSING_ORG_ERROR: JsonRpcErrorObject = {
+const TASK_ORG_ERROR: JsonRpcErrorObject = {
 	code: -32_603,
 	message:
-		"Generic async task is missing the caller org boundary; refusing to dispatch out-of-band (fail closed).",
+		"The background task and caller must belong to the same organization.",
 };
 
 const AUTHORITY_REVOKED_ERROR: JsonRpcErrorObject = {
@@ -280,7 +278,7 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 		event: WorkflowEvent<GenericTasksWorkflowParams>,
 		step: WorkflowStep,
 	): Promise<void> {
-		const { taskId, taskRowId } = event.payload;
+		const { taskId, taskRowId, orgId: requestedOrg } = event.payload;
 
 		// Step 1 — load the task lifecycle scalars (Serializable across the step
 		// boundary). The exec-config + caller snapshots (JSON objects) are re-read
@@ -297,25 +295,16 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 					orgId: mcpTasks.orgId,
 					appId: mcpTasks.appId,
 				};
-				if (taskRowId) {
-					// Row-bound run: the caller pinned the exact row at create time.
-					// It must still be the row the public handle names.
-					const rows = await db
-						.select(columns)
-						.from(mcpTasks)
-						.where(eq(mcpTasks.id, taskRowId))
-						.limit(1);
-					const row = rows[0];
-					return row && row.taskId === taskId ? row : null;
-				}
-				// Legacy handle-only run (params written before taskRowId): the
-				// handle resolves a row only when it names exactly one — a repeated
-				// task_id makes ownership ambiguous, so fail closed rather than
-				// dispatch under an arbitrary row's org.
+				// Legacy handle-only runs may proceed only if the handle is unique.
+				const conditions = [eq(mcpTasks.taskId, taskId)];
+				if (requestedOrg !== undefined)
+					conditions.push(eq(mcpTasks.orgId, requestedOrg));
+				if (taskRowId !== undefined)
+					conditions.push(eq(mcpTasks.id, taskRowId));
 				const rows = await db
 					.select(columns)
 					.from(mcpTasks)
-					.where(eq(mcpTasks.taskId, taskId))
+					.where(and(...conditions))
 					.limit(2);
 				if (rows.length > 1) {
 					console.warn(
@@ -355,7 +344,7 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 							status: "cancelled",
 							updatedAt: new Date().toISOString(),
 						})
-						.where(eq(mcpTasks.id, task.id));
+						.where(genericTaskMatch(mcpTasks, task));
 				}),
 			);
 			await this.publishCurrentTaskState(taskId, task.orgId, task.appId);
@@ -384,7 +373,7 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 						inputRequests: mcpTasks.inputRequests,
 					})
 					.from(mcpTasks)
-					.where(eq(mcpTasks.id, task.id))
+					.where(genericTaskMatch(mcpTasks, task))
 					.limit(1);
 				const row = current[0];
 				// Row vanished (deleted/expired) — terminal no-op, do not write.
@@ -411,26 +400,26 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 				const caller = isRecord(snapshot.caller)
 					? (snapshot.caller as CapturedCallerSnapshot)
 					: undefined;
-				// Caller org reference, else the row's org. Used for the org boundary.
-				const orgId = caller?.organizationId ?? row.orgId;
+				const orgId = row.orgId;
 				const toolName =
 					typeof row.toolName === "string" ? row.toolName : undefined;
 
-				// FAIL CLOSED — no caller org boundary means we cannot scope the
-				// dispatch; refuse before fetch (and record the fail-closed decision so
-				// it is observable, not silent).
-				if (!orgId) {
+				if (
+					!orgId ||
+					(caller?.organizationId !== undefined &&
+						caller.organizationId !== orgId)
+				) {
 					emitDispatchAudit("terminal", {
 						taskId,
 						toolName,
-						orgId: caller?.organizationId ?? "",
+						orgId,
 						caller,
 						outcome: "failed",
-						errorCode: MISSING_ORG_ERROR.code,
+						errorCode: TASK_ORG_ERROR.code,
 					});
 					return {
 						kind: "failed",
-						error: MISSING_ORG_ERROR,
+						error: TASK_ORG_ERROR,
 					} as DispatchOutcome;
 				}
 
@@ -482,7 +471,7 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 					await db
 						.update(mcpTasks)
 						.set({ status: "cancelled", updatedAt: now })
-						.where(eq(mcpTasks.id, task.id));
+						.where(genericTaskMatch(mcpTasks, task));
 					return;
 				}
 				// A dispatch ran (completed/failed). Re-read the cancel marker here
@@ -493,13 +482,13 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 				const fresh = await db
 					.select({ cancelRequestedAt: mcpTasks.cancelRequestedAt })
 					.from(mcpTasks)
-					.where(eq(mcpTasks.id, task.id))
+					.where(genericTaskMatch(mcpTasks, task))
 					.limit(1);
 				if (fresh[0]?.cancelRequestedAt) {
 					await db
 						.update(mcpTasks)
 						.set({ status: "cancelled", updatedAt: now })
-						.where(eq(mcpTasks.id, task.id));
+						.where(genericTaskMatch(mcpTasks, task));
 					return;
 				}
 				if (outcome.kind === "completed") {
@@ -510,7 +499,7 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 							result: toJsonRecord(outcome.result),
 							updatedAt: now,
 						})
-						.where(eq(mcpTasks.id, task.id));
+						.where(genericTaskMatch(mcpTasks, task));
 					return;
 				}
 				await db
@@ -526,7 +515,7 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 						},
 						updatedAt: now,
 					})
-					.where(eq(mcpTasks.id, task.id));
+					.where(genericTaskMatch(mcpTasks, task));
 			}),
 		);
 		if (outcome.kind !== "noop") {
