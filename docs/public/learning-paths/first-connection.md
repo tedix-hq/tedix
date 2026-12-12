@@ -67,9 +67,17 @@ sign-in yourself. Never share a password, token or browser cookie.
 tedix login
 ```
 
-Choose the [permissions you need](./first-plugin.md#2-sign-in-and-choose-your-organization).
-For a first read, choose **Read only**. Select your organizations, review
-the request and choose **Authorize**.
+On **Choose CLI permissions**, choose **Read only** for the check below.
+Choose **Run tasks** if you need to run tasks or use connected apps, or
+**Custom** to pick individual permissions. **All** includes organization
+admin permissions. If you're setting up a chat app, follow its
+[permission and consent steps](./first-plugin.md#2-sign-in-and-choose-your-organization).
+
+Select **Choose organizations**, pick the organizations you need, then
+select **Review access for 1 organization** (or the button showing your
+selected count). Check the organizations and permissions on **Review CLI
+access**, then choose **Continue sign-in**. When the browser says you're
+signed in, return to your terminal.
 
 The CLI prints the granted permissions, saved workspace name and gateway
 address. A **CLI workspace** is a connection profile on this computer.
