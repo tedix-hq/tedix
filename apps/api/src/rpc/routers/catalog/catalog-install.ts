@@ -6,7 +6,7 @@ import type {
 	InstallTenantMcpAppsOutput,
 	UninstallTenantMcpAppInput,
 	UninstallTenantMcpAppOutput,
-} from "@tedix/api-contract/schemas/catalog";
+} from "@tedix/api-contract/schemas/catalog-install";
 import type { McpConfig } from "@tedix/db/schema/apps";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { episodeTraceId } from "../../episode-trace";

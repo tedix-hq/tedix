@@ -14,7 +14,7 @@ import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organization-members";
 import { getAppById } from "@tedix/db/queries/app-records";
 import { installFromCatalog } from "@tedix/db/queries/catalog/install";
-import { InstallTenantMcpAppInputSchema } from "@tedix/api-contract/schemas/catalog";
+import { InstallTenantMcpAppInputSchema } from "@tedix/api-contract/schemas/catalog-install";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { requireCatalogOperatorAccess } from "../catalog-operator-access";
 import {

@@ -15,7 +15,7 @@ import { isLocalSession } from "@/lib/local-inference";
 import { LocalCapabilityNotice } from "@/components/local-capability-notice";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@/components/kumo/link";
-import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog";
+import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog-apps";
 import { Code, Globe, Stack, Wrench } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import {

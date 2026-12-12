@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { InstallTenantMcpAppInputSchema } from "./catalog";
+import { InstallTenantMcpAppInputSchema } from "@tedix/api-contract/schemas/catalog-install";
 
 describe("InstallTenantMcpAppInputSchema", () => {
 	it("rejects platform-admin scope for tenant installs", () => {

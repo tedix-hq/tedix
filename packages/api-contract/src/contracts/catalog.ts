@@ -19,10 +19,28 @@ import {
 } from "../schemas/catalog-snapshot";
 import * as z from "zod";
 import {
+	CatalogStatsSchema,
+	GetAppChangelogInputSchema,
+	GetAppChangelogOutputSchema,
+	GetCategoriesOutputSchema,
+	GetRecentChangesInputSchema,
+	GetRecentChangesOutputSchema,
+	HealthSummarySchema,
+} from "../schemas/catalog";
+import {
+	CatalogAppDetailSchema,
+	ListCatalogAppsInputSchema,
+	ListCatalogAppsOutputSchema,
+} from "@tedix/api-contract/schemas/catalog-apps";
+import {
+	GetDriftReportsInputSchema,
+	GetDriftReportsOutputSchema,
+	InstallFromCatalogInputSchema,
+	InstallFromCatalogOutputSchema,
+} from "@tedix/api-contract/schemas/catalog-install";
+import {
 	BackfillCatalogToolProvenanceInputSchema,
 	BackfillCatalogToolProvenanceOutputSchema,
-	CatalogAppDetailSchema,
-	CatalogStatsSchema,
 	CheckCatalogIntegrityInputSchema,
 	CheckCatalogIntegrityOutputSchema,
 	CreateBaseAppFromCatalogInputSchema,
@@ -33,24 +51,10 @@ import {
 	CreateTenantOpenApiMcpAppOutputSchema,
 	DeleteCatalogAppInputSchema,
 	DeleteCatalogAppOutputSchema,
-	GetAppChangelogInputSchema,
-	GetAppChangelogOutputSchema,
-	GetCategoriesOutputSchema,
-	GetDriftReportsInputSchema,
-	GetDriftReportsOutputSchema,
-	GetRecentChangesInputSchema,
-	GetRecentChangesOutputSchema,
 	CopyCatalogHistoryInputSchema,
 	CopyCatalogHistoryOutputSchema,
 	GetSyncLogsInputSchema,
 	GetSyncLogsOutputSchema,
-	GetToolTestsInputSchema,
-	GetToolTestsOutputSchema,
-	HealthSummarySchema,
-	InstallFromCatalogInputSchema,
-	InstallFromCatalogOutputSchema,
-	ListCatalogAppsInputSchema,
-	ListCatalogAppsOutputSchema,
 	MergeCatalogAppsInputSchema,
 	MergeCatalogAppsOutputSchema,
 	OpenApiImportInputSchema,
@@ -63,6 +67,14 @@ import {
 	ReconcileCatalogAppOutputSchema,
 	SyncCatalogToolsToAppInputSchema,
 	SyncCatalogToolsToAppOutputSchema,
+	UpdateCatalogAppInputSchema,
+	UpdateCatalogAppOutputSchema,
+	UpdateCatalogStoreListingInputSchema,
+	UpdateCatalogStoreListingOutputSchema,
+} from "@tedix/api-contract/schemas/catalog-maintenance";
+import {
+	GetToolTestsInputSchema,
+	GetToolTestsOutputSchema,
 	SyncClaudeRegistryInputSchema,
 	SyncClaudeRegistryOutputSchema,
 	ToolTestStatsSchema,
@@ -72,11 +84,7 @@ import {
 	TriggerSyncOutputSchema,
 	TriggerToolTestInputSchema,
 	TriggerToolTestOutputSchema,
-	UpdateCatalogAppInputSchema,
-	UpdateCatalogAppOutputSchema,
-	UpdateCatalogStoreListingInputSchema,
-	UpdateCatalogStoreListingOutputSchema,
-} from "../schemas/catalog";
+} from "@tedix/api-contract/schemas/catalog-workflows";
 
 /**
  * Catalog Contract

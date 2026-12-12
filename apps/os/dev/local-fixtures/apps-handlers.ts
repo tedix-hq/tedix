@@ -3,7 +3,7 @@
  * content procedures.
  */
 
-import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog";
+import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog-apps";
 import type {
 	ConnectionAllowedResources,
 	ConnectionConsumerGrants,

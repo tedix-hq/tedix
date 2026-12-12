@@ -14,7 +14,7 @@ import {
 } from "./discovery-sync";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { ErrorCodes, createError, skipOutputValidation } from "../../orpc";
-import type { ReconcileCatalogAppStage } from "@tedix/api-contract/schemas/catalog";
+import type { ReconcileCatalogAppStage } from "@tedix/api-contract/schemas/catalog-maintenance";
 import { createBaseAppFromCatalog } from "@tedix/db/queries/catalog/create-base-app";
 import { validateUrl } from "@tedix/ssrf-guard";
 import {

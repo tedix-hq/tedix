@@ -1,4 +1,4 @@
-import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog";
+import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog-apps";
 
 export const CATALOG_PAGE_SIZE = 30;
 

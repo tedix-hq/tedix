@@ -14,7 +14,7 @@ import {
 } from "@/lib/app-runtime-code-store";
 import type { BillingUsageWindow } from "@tedix/api-contract/schemas/billing";
 import type { AppRuntimeCode } from "@tedix/api-contract/schemas/os-app-runtime";
-import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog";
+import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog-apps";
 import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-gadgets";
 import type { LearningSubjectKind } from "@tedix/api-contract/schemas/learning-feedback";
 import type { KernelTraceBundleFileNameSchema } from "@tedix/api-contract/contracts/harness";

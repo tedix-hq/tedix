@@ -13,7 +13,7 @@ import {
 import type {
 	OpenApiImportInput,
 	OpenApiImportResult,
-} from "@tedix/api-contract/schemas/catalog";
+} from "@tedix/api-contract/schemas/catalog-maintenance";
 
 import type { DbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";

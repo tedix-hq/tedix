@@ -11,7 +11,7 @@ import {
 	CatalogMcpPromptSchema,
 	CatalogMcpResourceSchema,
 	CatalogMcpResourceTemplateSchema,
-} from "./catalog";
+} from "@tedix/api-contract/schemas/catalog-mcp-surface";
 import { JsonValueSchema } from "./common";
 import { AppToolCspDomainSchema } from "./config";
 import { ConnectionCredentialProfileSchema } from "./connections";

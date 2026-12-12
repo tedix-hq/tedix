@@ -2,7 +2,7 @@ import type {
 	CatalogAppDetail,
 	ListCatalogAppsInput,
 	ListCatalogAppsOutput,
-} from "@tedix/api-contract/schemas/catalog";
+} from "@tedix/api-contract/schemas/catalog-apps";
 import type { BaseContext } from "../rpc/context";
 
 type CatalogCacheContext = Pick<BaseContext, "env" | "waitUntil">;

@@ -4,7 +4,7 @@ import { type ConnectionProviderConfig } from "@tedix/auth/connection-providers"
 import type {
 	CreateTenantOpenApiMcpAppInput,
 	OpenApiImportInput,
-} from "@tedix/api-contract/schemas/catalog";
+} from "@tedix/api-contract/schemas/catalog-maintenance";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { getTrustedMcpHostAppContext } from "../../mcp-host-context";

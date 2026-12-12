@@ -8,11 +8,13 @@ import {
 	InstallTenantMcpAppOutputSchema,
 	InstallTenantMcpAppsInputSchema,
 	InstallTenantMcpAppsOutputSchema,
-	OpenApiImportInputSchema,
-	OpenApiImportResultSchema,
 	UninstallTenantMcpAppInputSchema,
 	UninstallTenantMcpAppOutputSchema,
-} from "../schemas/catalog";
+} from "@tedix/api-contract/schemas/catalog-install";
+import {
+	OpenApiImportInputSchema,
+	OpenApiImportResultSchema,
+} from "@tedix/api-contract/schemas/catalog-maintenance";
 
 /** Tenant-owned catalog utilities that do not exercise fleet curation. */
 export const tenantCatalogContract = oc

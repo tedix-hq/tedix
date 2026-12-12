@@ -5,15 +5,19 @@ import {
 	withFleetAuthority,
 } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
+import type { Source } from "@tedix/api-contract/schemas/catalog";
 import type {
 	CatalogInstallability,
 	CatalogQuality,
+} from "@tedix/api-contract/schemas/catalog-apps";
+import type {
 	InstallTenantMcpAppInput,
 	InstallTenantMcpAppOutput,
+} from "@tedix/api-contract/schemas/catalog-install";
+import type {
 	OpenApiImportInput,
 	ReconcileCatalogAppStage,
-	Source,
-} from "@tedix/api-contract/schemas/catalog";
+} from "@tedix/api-contract/schemas/catalog-maintenance";
 import {
 	EMPTY_TOOL_INPUT_SCHEMA,
 	type ToolInputJsonSchema,

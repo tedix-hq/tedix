@@ -34,10 +34,10 @@ import {
 	listCatalogVendorVariants,
 } from "@tedix/db/queries/catalog/vendor-variants";
 import {
-	type CatalogAppVariant,
 	CatalogSearchObservationSchema,
 	SourceSchema,
 } from "@tedix/api-contract/schemas/catalog";
+import { type CatalogAppVariant } from "@tedix/api-contract/schemas/catalog-apps";
 import { semanticSearchCatalogApps } from "@tedix/db/queries/catalog/semantic-search";
 import { requireCatalogOperatorAccess } from "../catalog-operator-access";
 import {

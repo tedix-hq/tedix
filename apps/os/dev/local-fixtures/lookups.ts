@@ -4,7 +4,7 @@
  */
 
 import { documentBlockText } from "@tedix/api-contract/utils/os-document";
-import type { CatalogAppDetail } from "@tedix/api-contract/schemas/catalog";
+import type { CatalogAppDetail } from "@tedix/api-contract/schemas/catalog-apps";
 import type {
 	HomeConversation,
 	HomeRun,

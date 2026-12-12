@@ -7,10 +7,8 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import type {
-	CatalogAppDetail,
-	CatalogMcpToolWithMetrics,
-} from "@tedix/api-contract/schemas/catalog";
+import type { CatalogAppDetail } from "@tedix/api-contract/schemas/catalog-apps";
+import type { CatalogMcpToolWithMetrics } from "@tedix/api-contract/schemas/catalog-mcp-surface";
 import {
 	ArrowSquareOut,
 	Code,

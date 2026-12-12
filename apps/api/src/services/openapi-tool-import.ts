@@ -2,7 +2,7 @@ import { declaredToolClass } from "@tedix/api-contract/utils/tool-declared-class
 import type {
 	OpenApiImportInput,
 	OpenApiImportResult,
-} from "@tedix/api-contract/schemas/catalog";
+} from "@tedix/api-contract/schemas/catalog-maintenance";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { DbClient } from "@tedix/db/client";
 import {

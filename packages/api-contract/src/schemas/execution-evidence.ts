@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { asRecord } from "../utils/is-record";
-import { CatalogAppDetailSchema } from "./catalog";
+import { CatalogAppDetailSchema } from "@tedix/api-contract/schemas/catalog-apps";
 import { TediSchema } from "./tedi";
 
 export const ExecutionCapabilitySchema = z.enum([
