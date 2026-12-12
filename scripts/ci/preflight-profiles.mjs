@@ -26,6 +26,9 @@ export function procedureParityGates(files) {
 		/^apps\/api\/src\/(rpc\/(?:routers\/|orpc\.|os-audit|fleet-authority-guards)|services\/tool-schema-(?:sync|overrides|projection))/;
 	const nativeMcp =
 		/^apps\/mcp\/src\/mcp\/(?:home-surface-tools|aggregate-tedis|aggregate-tedi-catalog)/;
+	// The generated catalog embeds contract input schemas, so any schema or
+	// util change can make it stale.
+	const contractSchemas = /^packages\/api-contract\/src\/(?:schemas|utils)\//;
 	return [
 		{
 			name: "procedure parity API registries and MCP scope coverage",
@@ -58,7 +61,7 @@ export function procedureParityGates(files) {
 		{
 			name: "procedure parity MCP tools resolve to contract procedures",
 			workspace: "apps/mcp",
-			inputs: [nativeMcp],
+			inputs: [nativeMcp, contractSchemas],
 			script: "test:run",
 			tests: [
 				"src/mcp/aggregate-contract-parity.test.ts",

@@ -13,8 +13,9 @@ test("procedure parity runs the checks whose inputs changed", () => {
 		["packages/api-contract/src/utils/contract-routers.ts", all],
 		[
 			"packages/api-contract/src/schemas/mcp-capability-scopes.ts",
-			[api, reviewed, capability],
+			[api, reviewed, capability, native],
 		],
+		["packages/api-contract/src/schemas/runner-policy.ts", [native]],
 		[
 			"packages/mcp-shared/src/auth/reviewed-rpc-endpoint-scopes.ts",
 			[api, reviewed],
