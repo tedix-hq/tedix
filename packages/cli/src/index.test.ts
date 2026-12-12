@@ -1,5 +1,32 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readMcpAuthHeaders } from "./auth-resolve";
+import { topLevelHelp } from "./command-registry";
+import { parseOptions } from "./options";
+
+test("Work help shows the requested verb's section when available", () => {
+	const help = (...args: string[]) => {
+		const { command, options } = parseOptions([
+			"-w",
+			"connect",
+			"work",
+			...args,
+		]);
+		expect(options.help).toBe(true);
+		return topLevelHelp(command, options.positionals?.[0]);
+	};
+	const comment = help("comment", "--help");
+	expect(comment).toStartWith("Usage: tedix work comment ");
+	expect(comment).toContain("--evidence <ref>");
+	expect(comment).toContain("Example:\n  tedix -w connect work comment ");
+	expect(comment).not.toContain("Lifecycle:");
+	const epicGet = help("epic-get", "-h");
+	expect(epicGet).toStartWith("Usage: tedix work epic-get ");
+	expect(epicGet).toContain("Example:\n  tedix -w connect work epic-get ");
+	expect(epicGet).not.toContain("Lifecycle:");
+	const overview = help("--help");
+	expect(overview).toContain("Lifecycle:");
+	expect(help("trailers", "--help")).toBe(overview);
+});
 
 describe("readMcpAuthHeaders", () => {
 	let savedBearer: string | undefined;

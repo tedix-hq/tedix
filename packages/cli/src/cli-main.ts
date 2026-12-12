@@ -222,7 +222,7 @@ export async function main() {
 						machineHelp(options.commandExplicit ? command : undefined),
 					)
 				: options.commandExplicit
-					? topLevelHelp(command)
+					? topLevelHelp(command, options.positionals?.[0])
 					: rootHelp(),
 		);
 		return;

@@ -283,7 +283,30 @@ function firstToken(text: string): [string, string] {
 	return match ? [match[1] ?? "", (match[2] ?? "").trim()] : ["", ""];
 }
 
-export function workUsage(): string {
+export function workUsage(verb?: string): string {
+	if (verb === "comment") {
+		return `Usage: tedix work comment <id> <text> [--json]
+       tedix work comment <id> --body|--message|--text <text>
+       tedix work comment <id> --edit <comment-id> <text>
+       tedix work comment <id> --delete <comment-id>
+
+Use a Work Item or epic ID when posting. You can edit or delete your own comments.
+When posting, use --evidence <ref> [--contradicts] to attach evidence or
+--idempotency-key <key> to post at most once per key on the item.
+
+Example:
+  tedix -w connect work comment 11111111-1111-4111-8111-111111111111 "The focused checks passed."
+`;
+	}
+	if (verb === "epic-get") {
+		return `Usage: tedix work epic-get <epic-id> [--input <json|@path>] [--json]
+
+Read an epic by ID. With --input, you can supply caseId in the JSON instead.
+
+Example:
+  tedix -w connect work epic-get 11111111-1111-4111-8111-111111111111
+`;
+	}
 	return `tedix work — create, start and finish Work Items
 
 Usage: tedix work <verb> [args] [options]

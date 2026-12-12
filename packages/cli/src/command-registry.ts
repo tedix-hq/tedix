@@ -953,7 +953,8 @@ Use \`tedix help --json [command]\` for command-scoped exit-code metadata.
 `;
 }
 
-export function topLevelHelp(name: string): string {
+export function topLevelHelp(name: string, verb?: string): string {
+	if (name === "work") return workUsage(verb);
 	const topLevel = findTopLevelCommand(name);
 	if (topLevel?.help) return topLevel.help();
 	const direct = COMMANDS.find(
