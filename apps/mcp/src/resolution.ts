@@ -67,9 +67,11 @@ interface CachedResolvedApp {
 	value: ResolvedApp | null;
 	expiresAt: number;
 	epoch: string | null;
+	epochCheckedUntil?: number;
 }
 
 const APP_RESOLUTION_TTL_MS = 60_000;
+const APP_RESOLUTION_EPOCH_TTL_MS = 5_000;
 const APP_RESOLUTION_NEGATIVE_TTL_MS = 5_000;
 const MAX_APP_RESOLUTION_CACHE_ENTRIES = 500;
 const appResolutionCache = new Map<string, CachedResolvedApp>();
@@ -301,19 +303,6 @@ async function writeAppResolutionR2(
 	}
 }
 
-function getCachedResolvedApp(
-	key: string,
-	epoch: string | null,
-): ResolvedApp | null | undefined {
-	const cached = appResolutionCache.get(key);
-	if (!cached) return undefined;
-	if (Date.now() > cached.expiresAt || cached.epoch !== epoch) {
-		appResolutionCache.delete(key);
-		return undefined;
-	}
-	return cached.value;
-}
-
 function setCachedResolvedApp(
 	key: string,
 	value: ResolvedApp | null,
@@ -384,11 +373,25 @@ export async function resolveAppFromHostname(
 		hostnameInfo.type === "subdomain"
 			? `mcp-subdomain:${hostnameInfo.appSlug ?? "unknown"}`
 			: `custom:${hostnameInfo.customDomain ?? "unknown"}`;
+	// Recheck a newly loaded app before reusing its epoch. A load can outlast
+	// a purge. Only a completed probe of this exact entry buys a short window,
+	// measured from the start of the probe and never renewed by local hits.
+	const started = Date.now();
+	const cached = appResolutionCache.get(cacheKey);
+	if (
+		cached?.value &&
+		cached.expiresAt > started &&
+		(cached.epochCheckedUntil ?? 0) > started
+	)
+		return cached.value;
 	const epoch = await readAppResolutionEpoch(env, cacheKey);
 	const canUseCache = epoch !== undefined;
-	if (canUseCache) {
-		const cached = getCachedResolvedApp(cacheKey, epoch);
-		if (cached !== undefined) return cached;
+	if (canUseCache && cached && appResolutionCache.get(cacheKey) === cached) {
+		if (Date.now() < cached.expiresAt && cached.epoch === epoch) {
+			cached.epochCheckedUntil = started + APP_RESOLUTION_EPOCH_TTL_MS;
+			return cached.value;
+		}
+		appResolutionCache.delete(cacheKey);
 	}
 	const loadKey = canUseCache
 		? `${cacheKey}\nepoch:${epoch ?? "legacy"}`
