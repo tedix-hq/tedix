@@ -1,0 +1,450 @@
+import type { TurnRow, QueuedMessageRow } from "./workspace-chat-rows";
+import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
+import type {
+	WorkspaceImageAttachment,
+	WorkspaceUserMessage,
+} from "./attachments";
+import type { SqlEventLedger } from "./event-ledger";
+import type { ActorKind, TurnRequest, WorkspaceScope } from "./env";
+import type { WorkspaceSession } from "./session-access";
+import { workspaceLog, type WorkspaceLogFields } from "./log";
+import type { WorkspaceStorage } from "./runtime";
+import type { AddedMessage } from "./turn-loop";
+import type { ClientFrame, WireEventBody } from "./wire";
+import type { WorkspaceDO } from "./do";
+
+/** What a queued message needs to start a turn of its own. */
+export interface QueuedRequest {
+	input: TurnRequest;
+	imageAttachments?: WorkspaceImageAttachment[];
+	displayText?: string;
+	shown: Pick<
+		Extract<WireEventBody, { type: "message.queued" }>,
+		| "text"
+		| "displayText"
+		| "attachments"
+		| "authorId"
+		| "authorKind"
+		| "fromAppId"
+	>;
+}
+
+/** Results of decisions the person made while a turn was still working. */
+export interface DecisionNote {
+	by: string;
+	tediId: string | null;
+	originTurnIds?: string[];
+	/** What the model reads: each decision and the call's result. */
+	text: string;
+	/** What the chat shows, e.g. "Approved the requested action." */
+	displayText: string;
+}
+
+/** What `sendTurn` answers for a message held for the working turn. */
+export function queuedReceipt(message: QueuedMessageRow) {
+	return {
+		turnId: message.turn_id,
+		conversationId: message.conversation_id,
+		seq: message.seq,
+		queued: true as const,
+	};
+}
+
+interface Host {
+	readonly store: WorkspaceStorage;
+	readonly events: SqlEventLedger;
+	readonly ctx: DurableObjectState;
+	bindScope(scope: WorkspaceScope): void;
+	turn(turnId: string): TurnRow | undefined;
+	diagnostics(): Partial<WorkspaceLogFields>;
+	runningTurnIn(conversationId: string): TurnRow | undefined;
+	sendTurn: WorkspaceDO["sendTurn"];
+}
+
+export function createWorkspaceMessageQueue(host: Host) {
+	/** A message held for a working turn; not one that became a turn itself. */
+	function queuedMessage(messageId: string): QueuedMessageRow | undefined {
+		return host.store.exec<QueuedMessageRow>(
+			"SELECT * FROM queued_messages WHERE message_id = ? AND status != 'started'",
+			messageId,
+		)[0];
+	}
+
+	/** Messages no turn has read yet, with the selected next message first. */
+	function queuedMessages(conversationId: string): QueuedMessageRow[] {
+		return host.store.exec<QueuedMessageRow>(
+			"SELECT * FROM queued_messages WHERE conversation_id = ? AND status IN ('queued', 'next') ORDER BY (status = 'next') DESC, rowid ASC",
+			conversationId,
+		);
+	}
+
+	/** Hold a message for the turn that is working, and show it as waiting. */
+	function queueMessage(
+		working: TurnRow,
+		messageId: string,
+		now: string,
+		message: {
+			actorId: string;
+			actorKind: ActorKind;
+			modelText: string;
+			request: QueuedRequest;
+		},
+	): QueuedMessageRow {
+		const row: QueuedMessageRow = {
+			message_id: messageId,
+			conversation_id: working.conversation_id,
+			at: now,
+			status: "queued",
+			turn_id: working.turn_id,
+			seq: 0,
+			actor_id: message.actorId,
+			actor_kind: message.actorKind,
+			model_text: message.modelText,
+			request: JSON.stringify(message.request),
+		};
+		// The row comes first: the activity feed names the sender from it.
+		host.store.run(
+			"INSERT OR REPLACE INTO queued_messages (message_id, conversation_id, at, status, turn_id, seq, actor_id, actor_kind, model_text, request) VALUES (?, ?, ?, 'queued', ?, 0, ?, ?, ?, ?)",
+			row.message_id,
+			row.conversation_id,
+			row.at,
+			row.turn_id,
+			row.actor_id,
+			row.actor_kind,
+			row.model_text,
+			row.request,
+		);
+		row.seq = host.events.append(working.conversation_id, {
+			type: "message.queued",
+			turnId: working.turn_id,
+			messageId,
+			...message.request.shown,
+		}).seq;
+		host.store.run(
+			"UPDATE queued_messages SET seq = ? WHERE message_id = ?",
+			row.seq,
+			messageId,
+		);
+		host.store.run(
+			"UPDATE conversations SET updated_at = ?, last_turn_at = ? WHERE id = ?",
+			now,
+			now,
+			working.conversation_id,
+		);
+		return row;
+	}
+
+	function returnQueuedMessage(message: QueuedMessageRow) {
+		host.store.run(
+			"UPDATE queued_messages SET status = 'returned' WHERE message_id = ?",
+			message.message_id,
+		);
+		host.events.append(message.conversation_id, {
+			type: "message.returned",
+			turnId: message.turn_id,
+			messageId: message.message_id,
+			...(JSON.parse(message.request) as QueuedRequest).shown,
+		});
+	}
+
+	function publishQueuedChange(
+		message: QueuedMessageRow,
+		request: QueuedRequest,
+		status: "queued" | "next" | "editing",
+	) {
+		host.events.append(message.conversation_id, {
+			type: "message.queue_updated",
+			turnId: message.turn_id,
+			messageId: message.message_id,
+			queuedAt: message.at,
+			queuedSeq: message.seq,
+			next: status === "next",
+			...(status === "editing" ? { editing: true } : {}),
+			...request.shown,
+		});
+	}
+
+	function changeQueuedMessage(
+		session: WorkspaceSession,
+		frame: Extract<ClientFrame, { type: "change_queued_message" }>,
+	): boolean {
+		if (typeof frame.messageId !== "string" || session.actorKind !== "user")
+			throw new Error("You can only change a message you sent");
+		return host.ctx.storage.transactionSync(() => {
+			const [message] = host.store.exec<QueuedMessageRow>(
+				"SELECT * FROM queued_messages WHERE message_id = ?",
+				frame.messageId,
+			);
+			if (
+				!message ||
+				message.conversation_id !== frame.conversationId ||
+				message.actor_kind !== "user" ||
+				message.actor_id !== session.actorId
+			)
+				throw new Error(
+					"You can only change a message you sent in this conversation",
+				);
+			if (message.status === "removed" && frame.action === "remove")
+				return false;
+			if (message.status === "editing") {
+				if (frame.action === "begin_edit") return false;
+				if (frame.action !== "save_edit" && frame.action !== "cancel_edit")
+					throw new Error("This message is being edited");
+			} else if (message.status !== "queued" && message.status !== "next") {
+				throw new Error("This message has already left the queue");
+			} else if (
+				frame.action === "save_edit" ||
+				frame.action === "cancel_edit"
+			) {
+				throw new Error("This message is no longer being edited");
+			}
+
+			switch (frame.action) {
+				case "begin_edit":
+				case "cancel_edit": {
+					const status = frame.action === "begin_edit" ? "editing" : "queued";
+					host.store.run(
+						"UPDATE queued_messages SET status = ? WHERE message_id = ?",
+						status,
+						message.message_id,
+					);
+					publishQueuedChange(message, JSON.parse(message.request), status);
+					return status === "queued";
+				}
+				case "edit":
+				case "save_edit": {
+					const text = typeof frame.text === "string" ? frame.text.trim() : "";
+					if (!text) throw new Error("A message needs text");
+					if (!text.isWellFormed())
+						throw new Error("The edited text has an incomplete character");
+					const request = JSON.parse(message.request) as QueuedRequest;
+					let modelText = message.model_text;
+					if (text !== (request.shown.displayText ?? request.shown.text)) {
+						modelText =
+							text + modelText.slice(request.input.text.trim().length);
+						request.input.text = text;
+						request.shown.text = text;
+						delete request.displayText;
+						delete request.shown.displayText;
+					}
+					const status = message.status === "next" ? "next" : "queued";
+					host.store.run(
+						"UPDATE queued_messages SET status = ?, model_text = ?, request = ? WHERE message_id = ?",
+						status,
+						modelText,
+						JSON.stringify(request),
+						message.message_id,
+					);
+					publishQueuedChange(message, request, status);
+					return frame.action === "save_edit";
+				}
+				case "remove":
+					// Keep the receipt so a replay of the original send cannot recreate it.
+					host.store.run(
+						"UPDATE queued_messages SET status = 'removed' WHERE message_id = ?",
+						message.message_id,
+					);
+					host.events.append(message.conversation_id, {
+						type: "message.queue_removed",
+						turnId: message.turn_id,
+						messageId: message.message_id,
+					});
+					return false;
+				case "send_next": {
+					if (message.status === "next") return false;
+					const [previous] = host.store.exec<QueuedMessageRow>(
+						"SELECT * FROM queued_messages WHERE conversation_id = ? AND status = 'next'",
+						message.conversation_id,
+					);
+					if (previous) {
+						host.store.run(
+							"UPDATE queued_messages SET status = 'queued' WHERE message_id = ?",
+							previous.message_id,
+						);
+						publishQueuedChange(
+							previous,
+							JSON.parse(previous.request),
+							"queued",
+						);
+					}
+					host.store.run(
+						"UPDATE queued_messages SET status = 'next' WHERE message_id = ?",
+						message.message_id,
+					);
+					publishQueuedChange(message, JSON.parse(message.request), "next");
+					return false;
+				}
+				default:
+					throw new Error("Unknown queued message action");
+			}
+		});
+	}
+
+	/**
+	 * Hand a working turn the messages sent since its last model call. Each
+	 * joins the conversation as the person's message, in this turn, and the
+	 * chat stops showing it as unread. Also the facet's callback.
+	 */
+	function takeQueuedMessages(
+		scope: WorkspaceScope,
+		turnId: string,
+	): AddedMessage[] {
+		host.bindScope(scope);
+		const turn = host.turn(turnId);
+		if (!turn || turn.status !== "running") return [];
+		const taken: AddedMessage[] = [];
+		for (const message of queuedMessages(turn.conversation_id)) {
+			const request = JSON.parse(message.request) as QueuedRequest;
+			// Keep an explicitly local message out of another model's context.
+			if (isLocalChatModelId(request.input.modelId)) break;
+			// A message addressed to someone else needs their own turn: another
+			// tedi, or the workspace agent while a picked tedi answers.
+			const addressed = request.input.tediId ?? null;
+			if (
+				addressed
+					? addressed !== turn.tedi_id
+					: request.input.actorKind === "user" && turn.tedi_id
+			)
+				break;
+			const now = new Date().toISOString();
+			host.store.run(
+				"UPDATE queued_messages SET status = 'read', turn_id = ? WHERE message_id = ?",
+				turnId,
+				message.message_id,
+			);
+			const images = request.imageAttachments?.length
+				? { imageAttachments: request.imageAttachments }
+				: {};
+			host.store.run(
+				"INSERT INTO messages (conversation_id, turn_id, at, message) VALUES (?, ?, ?, ?)",
+				turn.conversation_id,
+				turnId,
+				now,
+				JSON.stringify({
+					role: "user",
+					content: message.model_text,
+					timestamp: Date.parse(now),
+					...images,
+				} satisfies WorkspaceUserMessage),
+			);
+			host.events.append(turn.conversation_id, {
+				type: "message.read",
+				turnId,
+				messageId: message.message_id,
+				...request.shown,
+			});
+			taken.push({
+				id: message.message_id,
+				text: message.model_text,
+				...images,
+			});
+		}
+		return taken;
+	}
+
+	/**
+	 * A turn ended before it read everything sent to it: the oldest unread
+	 * message starts the next turn, and that turn reads the rest. True when a
+	 * turn started.
+	 */
+	async function startQueuedMessage(
+		scope: WorkspaceScope,
+		conversationId: string,
+	): Promise<boolean> {
+		if (host.runningTurnIn(conversationId)) return false;
+		const [next] = queuedMessages(conversationId);
+		if (!next) return false;
+		const request = JSON.parse(next.request) as QueuedRequest;
+		host.store.run(
+			"UPDATE queued_messages SET status = 'started' WHERE message_id = ?",
+			next.message_id,
+		);
+		try {
+			await host.sendTurn(
+				scope,
+				{ ...request.input, turnId: next.message_id, conversationId },
+				request.displayText,
+			);
+			return true;
+		} catch (error) {
+			// It cannot start a turn (its model is gone, say). Hand it back so
+			// the chat does not show it as unread for ever.
+			workspaceLog.warn("A queued message did not start a turn", {
+				event: "workspace.queued_message_not_started",
+				error,
+				...host.diagnostics(),
+			});
+			if (!host.turn(next.message_id)) returnQueuedMessage(next);
+			return false;
+		}
+	}
+
+	function queueDecisionNote(conversationId: string, note: DecisionNote) {
+		const key = `decision-notes:${conversationId}`;
+		host.store.put(key, [...(host.store.get<DecisionNote[]>(key) ?? []), note]);
+	}
+
+	/** Decisions made while a turn was working, taken once. */
+	function takeDecisionNotes(conversationId: string): DecisionNote[] {
+		const key = `decision-notes:${conversationId}`;
+		const notes = host.store.get<DecisionNote[]>(key) ?? [];
+		if (notes.length) host.store.delete(key);
+		return notes;
+	}
+
+	/**
+	 * After a turn finishes, answer the decisions the person made while it
+	 * worked, in one turn. A stopped or failed turn leaves them for the
+	 * person's next message, so nothing starts on its own after a Stop.
+	 */
+	async function continueAfterDecisions(
+		scope: WorkspaceScope,
+		conversationId: string,
+	) {
+		if (host.runningTurnIn(conversationId)) return;
+		const notes = takeDecisionNotes(conversationId);
+		if (notes.length) await sendDecisionNotes(scope, conversationId, notes);
+	}
+
+	function createOrigins(turnId: string): string[] {
+		return host.store.get<string[]>(`create-origins:${turnId}`) ?? [turnId];
+	}
+
+	async function sendDecisionNotes(
+		scope: WorkspaceScope,
+		conversationId: string,
+		notes: DecisionNote[],
+	) {
+		const last = notes.at(-1)!;
+		const turnId = crypto.randomUUID();
+		host.store.put(`create-origins:${turnId}`, [
+			...new Set(notes.flatMap((note) => note.originTurnIds ?? [])),
+		]);
+		return host.sendTurn(
+			scope,
+			{
+				turnId,
+				conversationId,
+				actorId: last.by,
+				actorKind: "user",
+				text: notes.map((note) => note.text).join("\n"),
+				...(notes[0]?.tediId ? { tediId: notes[0].tediId } : {}),
+			},
+			notes.map((note) => note.displayText).join(" "),
+		);
+	}
+	return {
+		queuedMessage,
+		queuedMessages,
+		queueMessage,
+		returnQueuedMessage,
+		changeQueuedMessage,
+		takeQueuedMessages,
+		startQueuedMessage,
+		queueDecisionNote,
+		takeDecisionNotes,
+		continueAfterDecisions,
+		createOrigins,
+		sendDecisionNotes,
+	};
+}
