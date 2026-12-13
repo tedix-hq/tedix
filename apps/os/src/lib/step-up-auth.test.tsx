@@ -1,4 +1,5 @@
 import { act } from "react";
+import { LOCAL_DEMO_TOKEN } from "@tedix/auth/local-demo";
 import { createRoot, type Root } from "react-dom/client";
 import {
 	afterEach,
@@ -14,6 +15,23 @@ const descope = vi.hoisted(() => ({
 	flowProps: null as Record<string, unknown> | null,
 }));
 const host = vi.hoisted(() => ({ kind: "tenant" }));
+
+vi.mock("@/lib/local-inference", () => ({ isLocalSession: () => true }));
+vi.mock("@/components/confirm-dialog", () => ({
+	ConfirmDialog: ({
+		open,
+		onConfirm,
+		onOpenChange,
+	}: React.ComponentProps<
+		typeof import("@/components/confirm-dialog").ConfirmDialog
+	>) =>
+		open ? (
+			<>
+				<button type="button" data-cancel onClick={() => onOpenChange(false)} />
+				<button type="button" data-confirm onClick={onConfirm} />
+			</>
+		) : null,
+}));
 
 vi.mock("@descope/react-sdk/flows", () => ({
 	AuthProvider: (props: Record<string, unknown>) => {
@@ -108,7 +126,7 @@ function clickGuarded() {
 }
 
 describe("useStepUpAuth", () => {
-	it("fails closed on the zero-account local lane without mounting Descope", () => {
+	it("runs the local action only after confirmation and never mounts Descope", () => {
 		host.kind = "local";
 		const onToken = vi.fn();
 		const onFailure = vi.fn();
@@ -117,12 +135,18 @@ describe("useStepUpAuth", () => {
 		});
 
 		clickGuarded();
-
-		expect(onToken).not.toHaveBeenCalled();
-		expect(onFailure).toHaveBeenCalledTimes(1);
-		expect(container.querySelector('[data-testid="step-up-dialog"]')).toBe(
-			null,
+		act(() =>
+			container.querySelector<HTMLButtonElement>("[data-cancel]")!.click(),
 		);
+		expect(onToken).not.toHaveBeenCalled();
+		clickGuarded();
+		expect(onToken).not.toHaveBeenCalled();
+		act(() =>
+			container.querySelector<HTMLButtonElement>("[data-confirm]")!.click(),
+		);
+		expect(onToken).toHaveBeenCalledExactlyOnceWith(LOCAL_DEMO_TOKEN);
+		expect(container.querySelector("[data-confirm]")).toBeNull();
+		expect(onFailure).not.toHaveBeenCalled();
 		expect(descope.authProviderProps).toBeNull();
 		expect(descope.flowProps).toBeNull();
 	});

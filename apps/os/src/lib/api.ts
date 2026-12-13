@@ -1,5 +1,9 @@
 import { withBearerToken } from "@tedix/api-client/adapters";
 import {
+	LOCAL_CONFIRMATION_HEADER,
+	LOCAL_DEMO_TOKEN,
+} from "@tedix/auth/local-demo";
+import {
 	getApiClient,
 	createLink,
 	createORPCClient,
@@ -173,7 +177,7 @@ export function createOsInspectionApi(
  * Ordinary product reads and writes must use the same-origin `osApi` singleton
  * above.
  *
- * This client goes DIRECTLY to the API origin (`__API_URL__`), not through
+ * In Cloud this client goes DIRECTLY to the API origin (`__API_URL__`), not through
  * the same-origin `/api` proxy: the OS worker strips Authorization on the
  * proxy path, and the stepped-up session JWT — the only token carrying
  * `su: true` — must reach the API intact. `*.os.tedix.dev` origins are
@@ -186,6 +190,18 @@ export function createOsInspectionApi(
 export function getAuthenticatedOsApi(
 	token: string,
 ): RouterContractClient<ApiContract> {
+	// The local Worker supplies the owner identity. Only the confirmed
+	// mutation gets the header, never the shared client or a Cloud request.
+	if (useLocalDemo && token === LOCAL_DEMO_TOKEN) {
+		return getApiClient<ApiContract>(OS_API_URL, {
+			bookmarkSession: osBookmarkSession,
+			timeoutMs: OS_API_REQUEST_TIMEOUT_MS,
+			getHeaders: async () => ({
+				...(await osProductHeaders()),
+				[LOCAL_CONFIRMATION_HEADER]: "true",
+			}),
+		});
+	}
 	return getApiClient<ApiContract>(__API_URL__, {
 		bookmarkSession: osBookmarkSession,
 		timeoutMs: OS_API_REQUEST_TIMEOUT_MS,

@@ -1,9 +1,9 @@
 /**
  * Step-up re-authentication for destructive operations.
  *
- * Runs Descope's step-up flow before sensitive actions (delete org, delete
- * tedi, rotate secrets, ...) and hands the caller the **stepped-up session
- * token** it produced.
+ * Cloud runs Descope's step-up flow before sensitive actions and hands the
+ * caller the stepped-up session token. Local Tedix asks for confirmation
+ * and uses the existing local owner identity for that one action.
  *
  * Requires a "step-up" flow in Descope Console → Flows. The Tedix project ships
  * one (id `step-up`, enabled), built on the `step-up` flow action.
@@ -20,11 +20,7 @@
  * `getAuthenticatedOsApi(token)` (@/lib/api) — the same-origin `/api` proxy
  * strips Authorization, so the su-JWT must travel directly to the API origin.
  *
- * FAILS CLOSED. A step-up that errors does not run the action. There is no
- * confirm() fallback: a security control a user can click past is not one.
- * The zero-account local lane has no Descope, so step-up fails closed there
- * too — `requireStepUp` refuses before the dialog opens (and the boundary
- * would render nothing even if it did).
+ * A failed Cloud challenge never falls back to local confirmation.
  *
  * SURVIVES A NAVIGATION. A step-up execution that reaches a redirect step
  * leaves the SPA and returns with Descope's continuation parameters on the URL.
@@ -44,6 +40,9 @@
  */
 
 import { Descope } from "@descope/react-sdk/flows";
+import { LOCAL_DEMO_TOKEN } from "@tedix/auth/local-demo";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { isLocalSession } from "@/lib/local-inference";
 import { createElement, useCallback, useEffect, useRef, useState } from "react";
 import { DescopeSdkBoundary, isLocalOsHost } from "@/shared/descope-provider";
 import {
@@ -100,6 +99,8 @@ export interface StepUpOptions {
 	tenantId?: string;
 	/** Title shown in the step-up dialog. Defaults to "Confirm your identity". */
 	title?: string;
+	/** Local prompt when the Cloud title refers to identity verification. */
+	localTitle?: string;
 	/** Description shown below the title. */
 	description?: string;
 	/**
@@ -128,18 +129,14 @@ export interface StepUpOptions {
 }
 
 /**
- * Receives the session JWT minted by the step-up flow. Send it with the
- * guarded mutation — it is the only token that carries `su: true`. Nothing
- * ambient can stand in for it: the non-persisting SDK writes no `DS` cookie
- * on the OS origin at all.
+ * Pass the Cloud session JWT or confirmed local owner token to
+ * getAuthenticatedOsApi for the guarded mutation.
  */
 export type StepUpCallback = (steppedUpToken: string) => void;
 
 export interface StepUpAuthResult {
 	/**
-	 * Call this before executing a destructive action. Opens the re-auth dialog
-	 * and invokes `onSuccess` with the stepped-up session token — only after the
-	 * flow actually succeeds.
+	 * Invokes `onSuccess` only after Cloud step-up or local confirmation.
 	 *
 	 * `intent` is the non-secret input of the guarded operation. It is persisted
 	 * only when the hook was given an `intentKey`, and only so the operation can
@@ -180,8 +177,7 @@ interface StepUpSuccessDetail {
  *
  * const handleDelete = () => {
  *   requireStepUp((steppedUpToken) => {
- *     // Only called after a successful step-up. Forward the token — the
- *     // server rejects the mutation without the `su` claim it carries.
+ *     // Forward the token with the guarded mutation.
  *     performDelete(steppedUpToken);
  *   });
  * };
@@ -218,19 +214,16 @@ export function useStepUpAuth(options: StepUpOptions = {}): StepUpAuthResult {
 	const theme = useDescopeTheme();
 	const pendingCallbackRef = useRef<StepUpCallback | null>(null);
 
+	const local = isLocalOsHost();
 	const requireStepUp = useCallback(
 		(onSuccess: StepUpCallback, intent?: unknown) => {
-			// Zero-account local lane: no Descope may mount, so no step-up proof
-			// can exist. Fail closed instead of opening an empty dialog.
-			if (isLocalOsHost()) {
-				onFailure?.(
-					"Re-authentication is not available in the local workspace.",
-				);
+			if (local && !isLocalSession()) {
+				onFailure?.("Start Local Tedix to confirm this action.");
 				return;
 			}
 			// Persisted BEFORE the dialog opens: a redirecting flow can leave the
 			// document on its first frame, so there is no later safe moment.
-			if (intentKey !== undefined && intent !== undefined) {
+			if (!local && intentKey !== undefined && intent !== undefined) {
 				writeStepUpIntent(window.sessionStorage, {
 					key: intentKey,
 					payload: intent,
@@ -240,7 +233,7 @@ export function useStepUpAuth(options: StepUpOptions = {}): StepUpAuthResult {
 			pendingCallbackRef.current = onSuccess;
 			setIsOpen(true);
 		},
-		[intentKey, onFailure],
+		[intentKey, local, onFailure],
 	);
 
 	const fail = useCallback(
@@ -294,15 +287,18 @@ export function useStepUpAuth(options: StepUpOptions = {}): StepUpAuthResult {
 		[fail],
 	);
 
-	const handleOpenChange = useCallback((open: boolean) => {
-		// Dismissing the dialog abandons the guarded action — and its intent.
-		if (!open) {
-			clearStepUpIntent(window.sessionStorage);
-			pendingCallbackRef.current = null;
-		}
-		setIsOpen(open);
-		if (!open) setOtpScreen(null);
-	}, []);
+	const handleOpenChange = useCallback(
+		(open: boolean) => {
+			// Dismissing the dialog abandons the guarded action — and its intent.
+			if (!open) {
+				if (!local) clearStepUpIntent(window.sessionStorage);
+				pendingCallbackRef.current = null;
+				setOtpScreen(null);
+			}
+			setIsOpen(open);
+		},
+		[local],
+	);
 
 	// Keep the caller's latest handlers reachable from the resume effects
 	// without making the effects re-run on every render.
@@ -392,8 +388,24 @@ export function useStepUpAuth(options: StepUpOptions = {}): StepUpAuthResult {
 	const dialogRendererRef = useRef<() => React.ReactElement>(() =>
 		createElement("div"),
 	);
-	dialogRendererRef.current = () =>
-		createElement(
+	dialogRendererRef.current = () => {
+		if (local) {
+			return createElement(ConfirmDialog, {
+				open: isOpen,
+				onOpenChange: handleOpenChange,
+				title: options.localTitle ?? options.title ?? "Confirm this action?",
+				description: "This change applies to your local workspace.",
+				confirmLabel: "Confirm",
+				pendingLabel: "Confirming…",
+				isPending: false,
+				onConfirm: () => {
+					const callback = pendingCallbackRef.current;
+					handleOpenChange(false);
+					callback?.(LOCAL_DEMO_TOKEN);
+				},
+			});
+		}
+		return createElement(
 			Dialog,
 			{ open: isOpen, onOpenChange: handleOpenChange },
 			createElement(
@@ -441,6 +453,7 @@ export function useStepUpAuth(options: StepUpOptions = {}): StepUpAuthResult {
 				),
 			),
 		);
+	};
 	const StepUpDialog = useCallback<React.FC>(
 		() => dialogRendererRef.current(),
 		[],

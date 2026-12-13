@@ -604,6 +604,7 @@ function AdminApiKeysBody({
 	const { requireStepUp, StepUpDialog } = useStepUpAuth({
 		tenantId: descopeTenantId,
 		title: "Confirm your identity",
+		localTitle: "Rotate this API key?",
 		description:
 			"Rotating an API key issues a new live credential. Please re-authenticate to continue.",
 		onFailure: (message) => setActionFailure(message),
@@ -1024,6 +1025,7 @@ function CreateKeyDialog({
 	const { requireStepUp, StepUpDialog } = useStepUpAuth({
 		tenantId: descopeTenantId,
 		description: "Creating an API key requires re-authentication to proceed.",
+		localTitle: "Create this API key?",
 		onFailure: (message) => setStepUpFailure(message),
 		intentKey: CREATE_API_KEY_STEP_UP_INTENT,
 		autoResume: resume !== null,

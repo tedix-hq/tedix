@@ -2,6 +2,7 @@ import type { JWTPayload } from "./types";
 
 export const LOCAL_DEMO_PROJECT_ID = "local-development-disabled";
 export const LOCAL_DEMO_TOKEN = "tedix-local-demo";
+export const LOCAL_CONFIRMATION_HEADER = "X-Tedix-Local-Confirmation";
 export const LOCAL_DEMO_ISSUER = "http://localhost/tedix-local-demo";
 export const LOCAL_DEMO_USER_ID = "local-demo-owner";
 export const LOCAL_DEMO_USER_EMAIL = "owner@localhost.invalid";

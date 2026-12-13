@@ -17,6 +17,12 @@
  * is a security check that will disagree with itself.
  */
 
+import {
+	isLocalDemoProject,
+	LOCAL_CONFIRMATION_HEADER,
+	LOCAL_DEMO_ISSUER,
+	LOCAL_DEMO_USER_ID,
+} from "@tedix/auth/local-demo";
 import { hasStepUpClaim } from "@tedix/auth/types";
 import { type BaseContext, createError, ErrorCodes } from "./orpc";
 
@@ -35,6 +41,16 @@ import { type BaseContext, createError, ErrorCodes } from "./orpc";
 export function requireStepUp(context: BaseContext, action: string): void {
 	if (!context.user) return;
 	if (hasStepUpClaim(context.user)) return;
+	// Only the authenticated, single-user local installation has no identity
+	// provider. Require an explicit confirmation on this request even there.
+	if (
+		context.env.ENVIRONMENT === "development" &&
+		isLocalDemoProject(context.env.DESCOPE_PROJECT_ID) &&
+		context.user.iss === LOCAL_DEMO_ISSUER &&
+		context.user.sub === LOCAL_DEMO_USER_ID &&
+		context.headers.get(LOCAL_CONFIRMATION_HEADER) === "true"
+	)
+		return;
 
 	throw createError(
 		ErrorCodes.FORBIDDEN,

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import {
+	createLocalDemoUserPayload,
+	LOCAL_CONFIRMATION_HEADER,
+	LOCAL_DEMO_PROJECT_ID,
+} from "@tedix/auth/local-demo";
 import type { BaseContext } from "./orpc";
 import { userContext } from "./test-context";
 import appsUpdateSource from "./routers/apps-update.ts?raw";
@@ -11,6 +16,32 @@ import tedisAccessKeySource from "./routers/tedis/access-key.ts?raw";
 import { requireStepUp } from "./step-up";
 
 describe("requireStepUp", () => {
+	it("accepts confirmation only for the local owner on a development installation", () => {
+		const env = {
+			ENVIRONMENT: "development",
+			DESCOPE_PROJECT_ID: LOCAL_DEMO_PROJECT_ID,
+		} as CloudflareEnv;
+		const local = userContext({ env, claims: createLocalDemoUserPayload() });
+		const action = "Rotating an API key";
+		expect(() => requireStepUp(local, action)).toThrow();
+		local.headers.set(LOCAL_CONFIRMATION_HEADER, "true");
+		expect(() => requireStepUp(local, action)).not.toThrow();
+		expect(() =>
+			requireStepUp(userContext({ env, headers: local.headers }), action),
+		).toThrow();
+		for (const override of [
+			{ ENVIRONMENT: "production" },
+			{ DESCOPE_PROJECT_ID: "cloud-project" },
+		]) {
+			expect(() =>
+				requireStepUp(
+					{ ...local, env: { ...env, ...override } as CloudflareEnv },
+					action,
+				),
+			).toThrow(/requires re-authentication/);
+		}
+	});
+
 	it("rejects an interactive caller without the claim", () => {
 		expect(() => requireStepUp(userContext(), "Deleting an app")).toThrowError(
 			/Deleting an app requires re-authentication/,

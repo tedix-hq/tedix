@@ -58,6 +58,7 @@ export function DangerZone({
 	const [steppedUpToken, setSteppedUpToken] = useState<string | null>(null);
 	const { requireStepUp, StepUpDialog } = useStepUpAuth({
 		title: "Confirm your identity",
+		localTitle: "Continue to organization deletion?",
 		description:
 			"Everyone will lose access to this organization. Verify your identity again to continue.",
 		onFailure: (message) => setFailure(message),
