@@ -77,7 +77,7 @@ function temp() {
 }
 
 describe("Devin lane credential handoff", () => {
-	test("the lane store carries one session token and no enrollment secret", async () => {
+	test("auth and lane handoff select the admitted principal from two bindings", async () => {
 		const host = temp();
 		const lane = join(temp(), "tedix-agent");
 		process.env.TEDIX_CONFIG_DIR = host;
@@ -93,6 +93,14 @@ describe("Devin lane credential handoff", () => {
 			},
 		});
 		const stored = readExternalAgentProfile("connect")!;
+		writeExternalAgentProfile("connect@principal-other", {
+			...profile,
+			principalId: "other-principal",
+			key: "local-other",
+			sessions: {
+				[sessionKey]: { ...profile.sessions[sessionKey]!, id: "other-binding" },
+			},
+		});
 		writeExternalAgentCredential(
 			"connect",
 			stored,
@@ -100,14 +108,32 @@ describe("Devin lane credential handoff", () => {
 			"lane-session-token",
 			Date.now() + 200_000,
 		);
-
-		const result = await writeLaneExternalAgentCredential({
+		const authOptions = {
 			workspace: "connect",
+			organization: profile.organizationId,
 			sessionKey,
-			storeDir: lane,
 			fetch: () => {
 				throw new Error("a fresh cache needs no exchange");
 			},
+		};
+		const hostAuth = await resolveExternalAgentAuth({
+			...authOptions,
+			selector: profile.key,
+		});
+		expect(hostAuth.source).toBe("external-agent:devin-local-ada:session-id");
+		expect(hostAuth.headers).toEqual({
+			Authorization: "Bearer lane-session-token",
+		});
+		for (const selector of ["1", "unknown-principal"]) {
+			await expect(
+				resolveExternalAgentAuth({ ...authOptions, selector }),
+			).rejects.toThrow("ambiguous principal bindings");
+		}
+
+		const result = await writeLaneExternalAgentCredential({
+			...authOptions,
+			principalKey: profile.key,
+			storeDir: lane,
 		});
 		expect(result.principalKey).toBe("devin-local-ada");
 		expect(existsSync(join(host, "external-agent-credentials.json"))).toBe(

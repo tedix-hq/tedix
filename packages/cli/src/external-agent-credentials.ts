@@ -77,6 +77,7 @@ export function sessionProfile(
 	workspace: string,
 	sessionKey: string | undefined,
 	organization?: string,
+	principalKey?: string,
 ): {
 	slot: string;
 	profile: StoredExternalAgentProfile | null;
@@ -84,6 +85,7 @@ export function sessionProfile(
 } {
 	const slot = externalAgentProfileSlot(workspace, sessionKey, {
 		organization,
+		principalKey,
 	});
 	if (sessionKey)
 		for (const candidate of new Set([slot, workspace])) {
@@ -102,6 +104,7 @@ export function currentSessionContext(
 	workspace: string,
 	sessionKey?: string,
 	organization?: string,
+	principalKey?: string,
 ): {
 	slot: string;
 	profile: StoredExternalAgentProfile;
@@ -112,6 +115,7 @@ export function currentSessionContext(
 		workspace,
 		current.session,
 		organization,
+		principalKey,
 	);
 	if (!profile) throw new Error("No external-agent profile is configured.");
 	if (!session || (sessionKey && session.externalSessionKey !== sessionKey)) {
@@ -140,14 +144,15 @@ export async function resolveExternalAgentAuth(options: {
 		(pending ??= resolveExternalAgentCredential(options).finally(() => {
 			pending = undefined;
 		}));
-	const credential = await resolveExternalAgentCredential(options);
-	const { slot, profile, session } = currentSessionContext(
-		options.workspace,
-		options.sessionKey,
-		options.organization,
+	const { slot, profile, stored: session } = selectedSessionContext(options);
+	const credential = await issueSessionCredential(
+		slot,
+		profile,
+		session,
+		options,
 	);
 	return {
-		headers: credential,
+		headers: { Authorization: `Bearer ${credential.accessToken}` },
 		credentialProvider,
 		discardCredential: () =>
 			discardExternalAgentCredential(
@@ -167,6 +172,8 @@ export async function resolveExternalAgentAuth(options: {
 function selectedSessionContext(
 	options: Parameters<typeof resolveExternalAgentAuth>[0],
 ) {
+	const selector = options.selector.trim();
+	const principalKey = /^(1|true)$/i.test(selector) ? undefined : selector;
 	const {
 		slot,
 		profile,
@@ -175,6 +182,7 @@ function selectedSessionContext(
 		options.workspace,
 		options.sessionKey,
 		options.organization,
+		principalKey,
 	);
 	if (
 		options.organization &&
@@ -184,8 +192,7 @@ function selectedSessionContext(
 			`This external-agent profile belongs to organization ${profile.organizationId}. Use --organization ${profile.organizationId} to select it.`,
 		);
 	}
-	const selector = options.selector.trim();
-	if (!/^(1|true)$/i.test(selector) && selector !== profile.key) {
+	if (principalKey !== undefined && principalKey !== profile.key) {
 		throw new Error(
 			`TEDIX_EXTERNAL_AGENT selects "${selector}", but this workspace is bound to "${profile.key}".`,
 		);
@@ -307,6 +314,7 @@ export async function writeLaneExternalAgentCredential(options: {
 	workspace: string;
 	organization?: string;
 	sessionKey: string;
+	principalKey?: string;
 	storeDir: string;
 	fetch?: FetchLike;
 }): Promise<{ principalKey: string; expiresAt: number }> {
@@ -314,10 +322,15 @@ export async function writeLaneExternalAgentCredential(options: {
 		options.workspace,
 		options.sessionKey,
 		options.organization,
+		options.principalKey,
 	);
 	if (!profile || session?.externalSessionKey !== options.sessionKey)
 		throw new Error(
 			`Agent-Session "${options.sessionKey}" has not been started.`,
+		);
+	if (options.principalKey && profile.key !== options.principalKey)
+		throw new Error(
+			`Agent-Session "${options.sessionKey}" is not bound to the admitted principal "${options.principalKey}".`,
 		);
 	// A renewal may wait out one exchange rate-limit window; the remaining
 	// lifetime it requires covers that wait.

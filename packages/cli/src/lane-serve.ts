@@ -6845,6 +6845,7 @@ ${message.body}`,
 						workspace: childScope.workspace,
 						organization: childScope.organization,
 						sessionKey: receipt.session!,
+						principalKey: receipt.executorKey,
 						storeDir: attemptAgentStore,
 					})
 					.then(({ expiresAt }) => {

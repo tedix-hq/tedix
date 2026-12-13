@@ -700,7 +700,7 @@ export function storedSessionByKey(
 export function externalAgentProfileSlot(
 	workspace: string,
 	sessionKey?: string,
-	options?: ExternalAgentStoreOptions,
+	options?: ExternalAgentStoreOptions & { principalKey?: string },
 ): string {
 	const store = readStore(options);
 	const { organization } = resolveCliSelectors({
@@ -728,10 +728,15 @@ export function externalAgentProfileSlot(
 				sessionKey,
 	);
 	const recorded = exact.length ? exact : matching;
-	if (recorded.length > 1)
+	if (recorded.length > 1) {
+		const selected = recorded.filter(
+			([, profile]) => profile.key === options?.principalKey,
+		);
+		if (selected.length === 1) return selected[0]![0];
 		throw new Error(
 			"Agent-Session has ambiguous principal bindings; existing identities were preserved.",
 		);
+	}
 	if (recorded.length === 1) return recorded[0]![0];
 	const shared = store.workspaces[workspace];
 	if (

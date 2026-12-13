@@ -416,8 +416,11 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 				}
 				return response as T;
 			},
-			writeLaneCredential: async ({ sessionKey }) => {
-				if (sessionKey !== control.admittedSession)
+			writeLaneCredential: async ({ sessionKey, principalKey }) => {
+				if (
+					sessionKey !== control.admittedSession ||
+					principalKey !== "local-acme"
+				)
 					throw new Error("Credential issued before admission");
 				return { principalKey: "local-acme", expiresAt: Date.now() + 120_000 };
 			},
