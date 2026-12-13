@@ -1,3 +1,5 @@
+export class ResponseSelectionError extends Error {}
+
 export function readResponseFields(
 	input: Record<string, unknown>,
 ): string[] | undefined {
@@ -16,7 +18,7 @@ export function readResponseFields(
 					),
 		)
 	) {
-		throw new Error(
+		throw new ResponseSelectionError(
 			"_fields must be an array of non-empty dotted response paths without prototype keys",
 		);
 	}

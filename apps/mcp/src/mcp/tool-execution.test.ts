@@ -166,6 +166,78 @@ function makeAgent(result: FakeRpcResult): ServerContext {
 	} as unknown as ServerContext;
 }
 
+describe("Work tool handler errors", () => {
+	const options = {
+		adapterScope: "all",
+		resultStrategy: "first_success",
+		executionId: "code-execution",
+	} as const;
+
+	it("rejects invalid Work detail before dispatch with a caller error", async () => {
+		const agent = makeAgent({ status: 200, data: {} });
+		const tool: AppTool = {
+			...makeTool(),
+			toolId: "tedix__list_work_item_events",
+			config: { transport: "rpc", endpoint: "workItems/listEvents" },
+		};
+
+		const result = await executeTool(
+			agent,
+			tool,
+			{ detail: "summary" },
+			options,
+		);
+
+		expect(result).toMatchObject({
+			isError: true,
+			structuredContent: { error: 'detail must be "compact" or "full"' },
+			_meta: {
+				"tedix/error": {
+					code: "INVALID_RESPONSE_SELECTION",
+					status: 400,
+					retryable: false,
+				},
+			},
+		});
+		expect(agent.toolHandler.execute).not.toHaveBeenCalled();
+	});
+
+	it("reports a response from a newer Work RPC against a stale schema without redispatching", async () => {
+		const agent = makeAgent({
+			status: 200,
+			data: { data: [{ cancelledItemCount: 1 }], nextCursor: null },
+		});
+		const tool: AppTool = {
+			...makeTool(),
+			toolId: "tedix__list_work_cases",
+			config: { transport: "rpc", endpoint: "workItems/listCases" },
+			outputSchema: {
+				type: "object",
+				properties: {
+					data: {
+						type: "array",
+						items: { type: "object", additionalProperties: false },
+					},
+				},
+			},
+		};
+
+		const result = await executeTool(agent, tool, {}, options);
+
+		expect(result).toMatchObject({
+			isError: true,
+			_meta: {
+				"tedix/error": {
+					code: "OUTPUT_SCHEMA_MISMATCH",
+					status: 502,
+					retryable: false,
+				},
+			},
+		});
+		expect(agent.toolHandler.execute).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe("secret-egress preflight", () => {
 	it("returns the structured denial before a downstream handler can run", async () => {
 		const agent = {

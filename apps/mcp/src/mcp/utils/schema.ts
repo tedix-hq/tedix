@@ -341,6 +341,8 @@ export function selectNativeStructuredContent(
 	};
 }
 
+export class ToolOutputSchemaMismatchError extends Error {}
+
 /**
  * Validate the full gateway result against the stored outputSchema.
  * Runs for every output schema, including non-object roots that never reach
@@ -370,7 +372,7 @@ export function validateStructuredContentAgainstOutputSchema(
 		validate(structuredContent.data).valid
 	)
 		return;
-	throw new Error(
-		`Tool "${toolId}" returned structuredContent that does not match outputSchema: ${result.errorMessage ?? "validation failed"}`,
+	throw new ToolOutputSchemaMismatchError(
+		`Tool "${toolId}" returned a response that does not match its advertised output schema.`,
 	);
 }

@@ -5,7 +5,11 @@ import {
 	HookWorkBoundaryInputSchema,
 } from "@tedix/api-contract/schemas/hook-context";
 import { requestPhaseTimings } from "./phase-timings";
-import { readResponseFields, selectResponseFields } from "./field-selection";
+import {
+	readResponseFields,
+	ResponseSelectionError,
+	selectResponseFields,
+} from "./field-selection";
 import {
 	readWorkDetail,
 	workReadFields,
@@ -75,6 +79,7 @@ import { getWidgetVersion } from "./utils/register-widget";
 import { resolveToolWidgetRoute } from "./utils/render-widget";
 import {
 	selectNativeStructuredContent,
+	ToolOutputSchemaMismatchError,
 	validateStructuredContentAgainstOutputSchema,
 } from "./utils/schema";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -1210,12 +1215,26 @@ function shapeToolError(
 	personalDataRedacted: boolean,
 	error: unknown,
 ) {
+	const invalidSelection = error instanceof ResponseSelectionError;
+	const outputMismatch = error instanceof ToolOutputSchemaMismatchError;
+	const errorDetail = invalidSelection
+		? { code: "INVALID_RESPONSE_SELECTION", status: 400, retryable: false }
+		: outputMismatch
+			? { code: "OUTPUT_SCHEMA_MISMATCH", status: 502, retryable: false }
+			: undefined;
 	log.error("Tool handler execution failed", {
 		event: "tool_execution.handler_failed",
 		appId: agent.appId,
 		toolName: tool.toolId,
 		traceId: agent.traceId,
-		outcome: "unavailable",
+		outcome: invalidSelection
+			? "invalid"
+			: outputMismatch
+				? "misconfigured"
+				: "unavailable",
+		...(errorDetail
+			? { reason: errorDetail.code, status: errorDetail.status }
+			: {}),
 		error: contentFreeMcpException(error),
 	});
 
@@ -1251,6 +1270,7 @@ function shapeToolError(
 		// look like normal returns to anything downstream.
 		isError: true,
 		_meta: {
+			...(errorDetail ? { "tedix/error": errorDetail } : {}),
 			[TOOL_TRUST_META_KEY]: trustLabel,
 			...(personalDataRedacted
 				? { "tedix/personalDataRedaction": { masked: true } }

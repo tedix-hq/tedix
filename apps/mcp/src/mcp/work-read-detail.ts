@@ -1,4 +1,5 @@
 import type { ToolJsonSchema } from "@tedix/api-contract/schemas/tools";
+import { ResponseSelectionError } from "./field-selection";
 import type { AppTool } from "./server-context";
 
 const item = [
@@ -124,7 +125,7 @@ export function readWorkDetail(
 ): "compact" | "full" | undefined {
 	if (detail === undefined || detail === "compact" || detail === "full")
 		return detail;
-	throw new Error('detail must be "compact" or "full"');
+	throw new ResponseSelectionError('detail must be "compact" or "full"');
 }
 
 /** Advertise the gateway argument and both result shapes without editing stored tool rows. */
