@@ -141,6 +141,22 @@ describe("native Pi provider and durable storage", () => {
 			await expect(
 				accounting.assertComplete({ recoverInterrupted: true }),
 			).rejects.toThrow("Inference ended without a durable usage receipt");
+			const checkpoint = await accounting.inspect(runId);
+			// A reset can also leave a prepared row before the reservation RPC.
+			await ctx.storage.put(`pi-accounting:${runId}`, {
+				...checkpoint,
+				attempts: [
+					...checkpoint.attempts,
+					{
+						id: "interrupted-before-reservation",
+						estimatedTokens: 50,
+						phase: "prepared",
+						usage: null,
+						acknowledged: false,
+						effectsStarted: false,
+					},
+				],
+			});
 			await ctx.storage.delete(`facet-submission-result:${runId}`);
 			await ctx.storage.put("pi-facet-pending-submission", {
 				configuration,
@@ -159,6 +175,9 @@ describe("native Pi provider and durable storage", () => {
 		expect(after.requests).toEqual(before.requests);
 		expect(after.effects).toBe(before.effects);
 		expect(after.budget.usedTokens).toBe(before.budget.usedTokens + 25);
+		expect(after.checkpoint.attempts).toHaveLength(
+			before.checkpoint.attempts.length + 1,
+		);
 		expect(
 			after.checkpoint.attempts.find(({ id }) => id === attemptId),
 		).toMatchObject({

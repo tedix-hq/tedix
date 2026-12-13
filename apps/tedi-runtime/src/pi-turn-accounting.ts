@@ -632,7 +632,17 @@ export class PiTurnAccounting {
 		const checkpoint = await this.current();
 		this.assertHealthy(checkpoint);
 		if (recoverInterrupted) {
-			let recovered = false;
+			// A prepared attempt never reached the provider. Retire its intent
+			// once Pi has an owned answer. A budget reservation already made for
+			// it remains in the separate budget ledger.
+			const attempts = checkpoint.attempts.filter(
+				(attempt) =>
+					attempt.phase !== "prepared" ||
+					attempt.effectsStarted ||
+					attempt.acknowledged,
+			);
+			let recovered = attempts.length !== checkpoint.attempts.length;
+			checkpoint.attempts = attempts;
 			for (const attempt of checkpoint.attempts) {
 				if (
 					(attempt.phase !== "started" && attempt.phase !== "unknown") ||
