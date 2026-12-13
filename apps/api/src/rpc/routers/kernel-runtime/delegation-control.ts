@@ -857,7 +857,7 @@ export const retryRunRoute = authed.retryRun
 				idempotencyKey: `route-retry:${existingRun.id}`,
 				metadata: { retriedFromRunId: existingRun.id },
 			});
-			const { enqueueMessageRoute } = await import("./execution-proposals");
+			const { enqueueMessageRoute } = await import("./message-enqueue");
 			const enqueue = createRouterClient(enqueueMessageRoute, { context });
 			const queued = await enqueue(replay).catch(async (error: unknown) => {
 				if (!(error instanceof ORPCError) || error.code !== "CONFLICT")

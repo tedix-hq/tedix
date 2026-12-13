@@ -71,7 +71,7 @@ export type ProposalStartActions = {
 const defaultActions: ProposalStartActions = {
 	async delegate(context, input) {
 		const { enqueueMessageRoute } =
-			await import("../kernel-runtime/execution-proposals");
+			await import("../kernel-runtime/message-enqueue");
 		const result = await call(
 			enqueueMessageRoute,
 			{

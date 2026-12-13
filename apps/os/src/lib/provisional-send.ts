@@ -11,7 +11,7 @@
  * ---------------------------------------------------------------------------
  * WHY IT RECONCILES EXACTLY ONCE
  * ---------------------------------------------------------------------------
- * `apps/api/src/rpc/routers/kernel-runtime/execution-proposals.ts` opens with
+ * Home message input checks and target routing assign these IDs
  *
  *     const runId = input.idempotencyKey ?? crypto.randomUUID();
  *     const userMessageId = `${runId}:input`;

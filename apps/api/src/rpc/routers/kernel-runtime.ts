@@ -44,8 +44,8 @@ import {
 	steerRunRoute,
 	controlRunSteeringRoute,
 } from "./kernel-runtime/delegation-control";
+import { enqueueMessageRoute } from "./kernel-runtime/message-enqueue";
 import {
-	enqueueMessageRoute,
 	getRepoCommitApprovalStatusRoute,
 	proposeCodemodeExecuteRoute,
 	proposeRepoCommitRoute,

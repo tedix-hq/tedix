@@ -12,8 +12,8 @@ import {
 	vi,
 } from "vite-plus/test";
 import { userContext } from "../../test-context";
+import { enqueueMessageRoute } from "./message-enqueue";
 import {
-	enqueueMessageRoute,
 	getRepoCommitApprovalStatusRoute,
 	proposeCodemodeExecuteRoute,
 	proposeRepoCommitRoute,
