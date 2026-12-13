@@ -18,7 +18,7 @@ import {
 	insertKernelRuntimeEventIfAbsent,
 	type NewKernelRuntimeEvent,
 } from "@tedix/db/queries/kernel-runtime-events";
-import type { OpenKernelRuntimeTurnParams } from "@tedix/db/queries/kernel-runtime-runs";
+import type { OpenKernelRuntimeTurnParams } from "@tedix/db/queries/kernel-run-turns";
 import { getTediSubmissionInputEvent } from "@tedix/db/queries/runtime-submission-bridge";
 import { admitSubmission } from "@tedix/db/queries/runtime-submissions/admission";
 import {

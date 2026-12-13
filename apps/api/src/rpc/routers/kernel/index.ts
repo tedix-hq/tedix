@@ -112,7 +112,7 @@ import {
 } from "./route-decision";
 import type { KernelRouteDecision } from "./route-schema";
 import { readOrgDispatchPolicyLayer } from "./tedi-capabilities";
-import { countActiveDelegatedRunsByTedi } from "@tedix/db/queries/kernel-runtime-runs";
+import { countActiveDelegatedRunsByTedi } from "@tedix/db/queries/kernel-run-reads";
 import {
 	DELEGATION_LOAD_WINDOW_MS,
 	delegationCapacity,

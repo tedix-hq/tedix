@@ -4,11 +4,9 @@ import { createDbClient } from "../client";
 import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import {
-	compareAndTouchKernelRuntimeRun,
-	getKernelRuntimeRun,
-	transitionKernelRuntimeRunStatus,
-} from "./kernel-runtime-runs";
+import { getKernelRuntimeRun } from "./kernel-run-reads";
+import { transitionKernelRuntimeRunStatus } from "./kernel-run-updates";
+import { compareAndTouchKernelRuntimeRun } from "./kernel-run-turns";
 
 const READ_AT = "2026-09-26T10:00:01.000Z";
 

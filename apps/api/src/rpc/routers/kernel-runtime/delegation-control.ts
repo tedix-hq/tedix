@@ -18,12 +18,12 @@ import {
 	agentReviewIsPending,
 	readHomeDelegationAgentReview,
 } from "../kernel/delegation-approver";
+import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
-	type KernelRuntimeRun,
 	findKernelRuntimeRunByChild,
 	getKernelRuntimeRun,
 	getKernelRuntimeRunStatus,
-} from "@tedix/db/queries/kernel-runtime-runs";
+} from "@tedix/db/queries/kernel-run-reads";
 import {
 	countTediRuntimeEvents,
 	listKernelRuntimeEvents,

@@ -5,11 +5,9 @@ import {
 	type CodemodeExecuteWritePayload,
 	parseCodemodeExecuteWritePayload,
 } from "@tedix/api-contract/schemas/codemode-execute-write";
-import {
-	type KernelRuntimeRun,
-	getDurableKernelRuntimeRun,
-	updateKernelRuntimeRunForOrg,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { getDurableKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
+import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
+import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
 	REPO_COMMIT_FINGERPRINT_RE,
 	REPO_COMMIT_WRITE_KIND,

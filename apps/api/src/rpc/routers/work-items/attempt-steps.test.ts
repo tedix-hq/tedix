@@ -28,7 +28,7 @@ vi.mock("@tedix/db/queries/workstation-lease-bundle", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	getWorkstationInspectionAuthority: native.lease,
 }));
-vi.mock("@tedix/db/queries/kernel-runtime-runs", async (original) => ({
+vi.mock("@tedix/db/queries/kernel-run-reads", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	findKernelRuntimeRunByChild: native.findRun,
 }));

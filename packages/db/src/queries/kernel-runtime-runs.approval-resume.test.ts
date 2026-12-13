@@ -10,19 +10,21 @@ import { workItems, workAttempts } from "../schema/work-items";
 import { runtimeSubmissions } from "../schema/runtime-submissions";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { getKernelRuntimeRun } from "./kernel-run-reads";
+import {
+	updateKernelRuntimeRun,
+	transitionKernelRuntimeRunStatus,
+} from "./kernel-run-updates";
 import {
 	beginApprovedHomeDelegationResumeDispatch,
 	recordApprovedHomeDelegationResumeDispatch,
 	claimApprovedHomeDelegationResume,
 	compareAndTouchKernelRuntimeRun,
-	getKernelRuntimeRun,
-	updateKernelRuntimeRun,
-	transitionKernelRuntimeRunStatus,
 	markHomeDelegationResolutionAdmissionFailed,
 	parseApprovedHomeDelegationResumeScope,
 	recordApprovedHomeDelegationResumeStopOutcome,
 	type ClaimApprovedHomeDelegationResumeParams,
-} from "./kernel-runtime-runs";
+} from "./kernel-run-turns";
 
 const oldStartedAt = "2026-11-03T09:00:00.000Z";
 

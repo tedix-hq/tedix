@@ -1210,7 +1210,7 @@ describe("kernel runtime router: core", () => {
 			},
 		});
 		const { transitionKernelRuntimeRunStatus } =
-			await import("@tedix/db/queries/kernel-runtime-runs");
+			await import("@tedix/db/queries/kernel-run-updates");
 		await transitionKernelRuntimeRunStatus(context.db, {
 			id: result.run.id,
 			organizationId: result.run.organizationId,

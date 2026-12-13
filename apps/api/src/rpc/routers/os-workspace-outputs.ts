@@ -1,6 +1,6 @@
 import { requireSavableText } from "../../lib/savable-text";
 import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
-import { findKernelRuntimeRunForOutputRevision } from "@tedix/db/queries/kernel-runtime-runs";
+import { findKernelRuntimeRunForOutputRevision } from "@tedix/db/queries/kernel-run-turns";
 import { resolveKernelConversationAccess } from "../../kernel/conversation-access";
 import { implement, ORPCError } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";

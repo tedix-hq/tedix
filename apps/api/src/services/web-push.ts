@@ -12,10 +12,8 @@ import {
 	hasVisiblePushConversation,
 	listPushConfigs,
 } from "@tedix/db/queries/web-push";
-import {
-	getKernelRuntimeRun,
-	recordKernelRunWakeNotification,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
+import { recordKernelRunWakeNotification } from "@tedix/db/queries/kernel-run-updates";
 import { getKernelConversation } from "@tedix/db/queries/kernel-conversations";
 import { listOsWorkspaceProjects } from "@tedix/db/queries/os-workspaces/projects";
 import {

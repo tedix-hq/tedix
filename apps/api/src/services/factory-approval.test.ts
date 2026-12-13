@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
 const mocks = vi.hoisted(() => ({ get: vi.fn(), run: vi.fn() }));
-vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
+vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 	getKernelRuntimeRun: mocks.run,
 }));
 vi.mock("@tedix/db/queries/approval-reads", () => ({

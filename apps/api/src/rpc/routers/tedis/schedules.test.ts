@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 	registerSubscription: vi.fn(),
 	getRun: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
+vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 	getKernelRuntimeRun: mocks.getRun,
 }));
 

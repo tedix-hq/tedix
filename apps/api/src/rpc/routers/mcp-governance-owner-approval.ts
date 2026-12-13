@@ -10,7 +10,7 @@ import {
 } from "@tedix/db/queries/owner-tool-approval-execution";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import {
 	approvingUserId,
 	parseHomeToolWritePayload,

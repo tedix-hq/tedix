@@ -5,10 +5,8 @@ import {
 import { reviewWorkstationDelegationAutonomy } from "./delegation-autonomy-workstation-policy";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
-import {
-	getKernelRuntimeRun,
-	updateKernelRuntimeRunForOrg,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
+import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
 import {
 	errorMessage,

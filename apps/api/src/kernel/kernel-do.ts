@@ -100,7 +100,7 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 		return withStore(this.env, this.ctx, async () => {
 			if (input.action === "enqueue") {
 				const { getKernelRuntimeRun } =
-					await import("@tedix/db/queries/kernel-runtime-runs");
+					await import("@tedix/db/queries/kernel-run-reads");
 				const context = await this.turnContext();
 				const organizationId = this.state.organizationId ?? this.ctx.id.name;
 				if (!organizationId)

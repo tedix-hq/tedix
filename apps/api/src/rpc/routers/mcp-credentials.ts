@@ -36,7 +36,7 @@ import { getAppBySlug, getAppsByOrganization } from "@tedix/db/queries/apps";
 import { getCatalogAppByMcpEndpointHash } from "@tedix/db/queries/catalog/endpoint-normalization";
 import { getAllTediSecrets } from "@tedix/db/queries/tedi-secrets";
 import { getTediByGlobalSlug, getTediById } from "@tedix/db/queries/tedis";
-import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { decryptTediSecret } from "@tedix/db/utils/secrets-encryption";
 import {
 	getCachedAihToken,

@@ -50,7 +50,7 @@ import {
 	getOsWorkspaceResource,
 	listOsWorkspaceResources,
 } from "@tedix/db/queries/os-workspaces/resources";
-import { findKernelRuntimeRunForOutputRevision } from "@tedix/db/queries/kernel-runtime-runs";
+import { findKernelRuntimeRunForOutputRevision } from "@tedix/db/queries/kernel-run-turns";
 import { getRunSensitiveDataLatch } from "@tedix/db/queries/sensitive-data-latch";
 
 import type {

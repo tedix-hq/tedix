@@ -9,7 +9,7 @@ import {
 	getKernelRuntimeRun,
 	listKernelRuntimeRuns,
 	listPendingDelegationRuns,
-} from "@tedix/db/queries/kernel-runtime-runs";
+} from "@tedix/db/queries/kernel-run-reads";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";

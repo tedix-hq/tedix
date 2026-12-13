@@ -9,10 +9,8 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
-import {
-	getKernelRuntimeRun,
-	transitionKernelRuntimeRunStatus,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
+import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-run-updates";
 import { settleKernelSubmission } from "../../../kernel/runtime-submission-bridge";
 import { type KernelEnv, configuredKernelModel } from "./llm";
 import {

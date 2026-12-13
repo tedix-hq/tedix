@@ -19,7 +19,7 @@ import type {
 import { listProviderEventSubscriptions } from "@tedix/db/queries/provider-events";
 import { listAppsReferencingConnectionProvider } from "@tedix/db/queries/app-reference-maintenance";
 import { listConnectionInstances } from "@tedix/db/queries/connection-instances";
-import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { readAppMcpConfig } from "@tedix/db/queries/catalog/tool-source-policy";
 import { listSkillSchedules } from "@tedix/db/queries/skill-schedules";

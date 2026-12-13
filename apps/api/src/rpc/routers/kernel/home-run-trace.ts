@@ -10,10 +10,8 @@ import {
 	listHomeRunWorkstationReferences,
 } from "@tedix/db/queries/kernel-home-run-trace";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
-import {
-	type KernelRuntimeRun,
-	listKernelRuntimeRuns,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { listKernelRuntimeRuns } from "@tedix/db/queries/kernel-run-reads";
 import { listHarnessSubjectTraceBundles } from "../../../services/harness-persistence";
 import { readPersonalHomePage } from "../../../kernel/personal-home-pilot";
 import type { BaseContext } from "../../orpc";

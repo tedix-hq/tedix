@@ -16,10 +16,8 @@ import {
 	projectKernelRequestOnHomeRun,
 } from "@tedix/db/queries/kernel-requests";
 import type { KernelRequestRow } from "@tedix/db/schema/kernel-requests";
-import {
-	getKernelRuntimeRun,
-	type KernelRuntimeRun,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { getActivePolicyPackDefinition } from "@tedix/db/queries/kernel-runtime-support";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";

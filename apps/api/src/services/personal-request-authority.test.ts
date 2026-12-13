@@ -31,7 +31,7 @@ vi.mock("../rpc/routers/connections/consumer-grant-resolution", () => ({
 vi.mock("@tedix/db/queries/personal-request-consent", () => ({
 	getPersonalRequestConsent: mocks.consent,
 }));
-vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
+vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 	getKernelRuntimeRun: mocks.home,
 }));
 vi.mock("@tedix/db/queries/runtime-submissions/read-models", () => ({

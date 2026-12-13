@@ -13,7 +13,7 @@ import {
 	readOrgDispatchPolicyLayer,
 } from "../kernel/tedi-capabilities";
 import { nonNullRecord } from "../kernel/runtime-shared";
-import { countActiveDelegatedRunsByTedi } from "@tedix/db/queries/kernel-runtime-runs";
+import { countActiveDelegatedRunsByTedi } from "@tedix/db/queries/kernel-run-reads";
 import {
 	DELEGATION_LOAD_WINDOW_MS,
 	delegationCapacity,

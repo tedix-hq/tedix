@@ -6,7 +6,7 @@ import { implement } from "@orpc/server";
 import { kernelRuntimeContract } from "@tedix/api-contract/contracts/kernel-runtime";
 import { hasOperatorRecordPlan } from "@tedix/api-contract/schemas/operator-records";
 import { DelegationWorkOrderSchema } from "@tedix/api-contract/schemas/kernel-runtime";
-import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { getPersonalRequestConsent } from "@tedix/db/queries/personal-request-consent";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";

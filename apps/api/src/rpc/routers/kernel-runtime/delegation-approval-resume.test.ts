@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-run-turns";
 import type { KernelRuntimeEvent } from "@tedix/db/queries/kernel-runtime-events";
 import type { BaseContext } from "../../orpc";
 import {
@@ -18,7 +18,7 @@ const effects = vi.hoisted(() => ({
 vi.mock("@tedix/db/queries/kernel-runtime-events", () => ({
 	listKernelRuntimeEvents: effects.events,
 }));
-vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
+vi.mock("@tedix/db/queries/kernel-run-turns", () => ({
 	claimApprovedHomeDelegationResume: effects.claim,
 }));
 vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({

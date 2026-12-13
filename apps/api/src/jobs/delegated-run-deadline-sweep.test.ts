@@ -5,7 +5,7 @@ const readChildRunStatusesForRunRows = vi.fn();
 const reconcileHomeRunRowsFromChildStatus = vi.fn();
 
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({ kind: "db" }) }));
-vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
+vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 	listQuietDelegatedRuns: (...args: unknown[]) =>
 		listQuietDelegatedRuns(...args),
 }));

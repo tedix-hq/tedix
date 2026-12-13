@@ -50,11 +50,11 @@ import {
 	transitionKernelRequests,
 	wakeRepositoryKernelRequests,
 } from "./kernel-requests";
+import { getKernelRuntimeRun } from "./kernel-run-reads";
 import {
-	getKernelRuntimeRun,
 	recordKernelRunWakeNotification,
 	updateKernelRuntimeRunForOrg,
-} from "./kernel-runtime-runs";
+} from "./kernel-run-updates";
 import {
 	getActiveOrganizationPolicyPack,
 	getActivePolicyPackDefinition,

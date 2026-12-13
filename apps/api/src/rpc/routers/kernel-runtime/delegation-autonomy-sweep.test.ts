@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tedix/db/queries/organization-members", () => ({
 	getMemberByUserId: mocks.member,
 }));
-vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
+vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 	listPendingDelegationRuns: vi.fn(async () =>
 		mocks.rows.filter((row) => row.status === "requires_approval"),
 	),

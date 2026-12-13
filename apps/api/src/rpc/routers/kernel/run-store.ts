@@ -19,16 +19,19 @@ import {
 	listKernelRuntimeEvents,
 	type NewKernelRuntimeEvent,
 } from "@tedix/db/queries/kernel-runtime-events";
+import { insertKernelRuntimeRunIfAbsent, type NewKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
 	findKernelRuntimeRunByChild,
-	insertKernelRuntimeRunIfAbsent,
 	listKernelRuntimeRuns,
-	type NewKernelRuntimeRun,
-	openKernelRuntimeTurn,
-	settleKernelRuntimeTurn,
+} from "@tedix/db/queries/kernel-run-reads";
+import {
 	type TransitionKernelRuntimeRunStatusParams,
 	updateKernelRuntimeRunForOrg,
-} from "@tedix/db/queries/kernel-runtime-runs";
+} from "@tedix/db/queries/kernel-run-updates";
+import {
+	openKernelRuntimeTurn,
+	settleKernelRuntimeTurn,
+} from "@tedix/db/queries/kernel-run-turns";
 import type { RuntimeSubmission } from "@tedix/db/queries/runtime-submissions/read-models";
 import { getKernelConversation } from "@tedix/db/queries/kernel-conversations";
 import { requireWorkspaceCollaboratorAccess } from "../../../services/os-workspace-collaborators";

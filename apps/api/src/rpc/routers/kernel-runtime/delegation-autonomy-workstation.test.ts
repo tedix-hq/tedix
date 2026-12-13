@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 	fyi: vi.fn(),
 	resolve: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
+vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 	getKernelRuntimeRun: vi.fn(async () => ({
 		id: "home",
 		organizationId: "org",

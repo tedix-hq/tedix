@@ -1,7 +1,7 @@
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { admitPersonalRequest } from "../../../services/personal-request-authority";
-import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { callerCanReadWorkItems } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { resolveApprovalTtlHours } from "@tedix/api-contract/utils/kernel-write-approval";

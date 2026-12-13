@@ -10,17 +10,20 @@ import {
 } from "./workstation-dispatch";
 
 const resumeEffects = vi.hoisted(() => ({ begin: vi.fn(), record: vi.fn() }));
-vi.mock("@tedix/db/queries/kernel-runtime-runs", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/kernel-runtime-runs")>()),
+vi.mock("@tedix/db/queries/kernel-run-turns", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/kernel-run-turns")>()),
 	beginApprovedHomeDelegationResumeDispatch: resumeEffects.begin,
 	recordApprovedHomeDelegationResumeDispatch: resumeEffects.record,
+}));
+vi.mock("@tedix/db/queries/kernel-run-updates", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/kernel-run-updates")>()),
 	// These tests own the adapter/query contract; real D1 marker preservation is tested by the query owner.
 	updateKernelRuntimeRunForOrg: async (
 		db: BaseContext["db"],
 		{
 			patch,
 		}: Parameters<
-			typeof import("@tedix/db/queries/kernel-runtime-runs").updateKernelRuntimeRunForOrg
+			typeof import("@tedix/db/queries/kernel-run-updates").updateKernelRuntimeRunForOrg
 		>[1],
 	) => {
 		await db.update(kernelRuntimeRuns).set(patch).where(undefined);

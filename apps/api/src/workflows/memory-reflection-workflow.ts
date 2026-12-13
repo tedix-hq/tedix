@@ -35,7 +35,7 @@ import {
 	upsertTediLearnedCapability,
 } from "@tedix/db/queries/cognitive/learned-capabilities";
 import { listTediSelectionCapabilityEvidence } from "@tedix/db/queries/harness-version/subjects";
-import { listKernelRuntimeRunObjectiveSourcesByIds } from "@tedix/db/queries/kernel-runtime-runs";
+import { listKernelRuntimeRunObjectiveSourcesByIds } from "@tedix/db/queries/kernel-run-reads";
 import { autoLinkFactsWithJev } from "../services/jev-graph-auto-linking";
 import {
 	createEdge,

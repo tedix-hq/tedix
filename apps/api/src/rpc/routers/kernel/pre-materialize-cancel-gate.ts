@@ -8,7 +8,7 @@ import type {
 	HomePlan,
 	HomeRun,
 } from "@tedix/api-contract/schemas/kernel-runtime";
-import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-runtime-runs";
+import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-run-updates";
 import { settleKernelSubmission } from "../../../kernel/runtime-submission-bridge";
 import { type AutoDelegationDispatchResult } from "./auto-dispatch";
 import { homeNarrationMetadata } from "./home-narration";

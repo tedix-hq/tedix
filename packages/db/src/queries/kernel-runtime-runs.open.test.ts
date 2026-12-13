@@ -17,10 +17,8 @@ import {
 	KernelRuntimeEventConflictError,
 	listKernelRuntimeEvents,
 } from "./kernel-runtime-events";
-import {
-	getKernelRuntimeRun,
-	openKernelRuntimeTurn,
-} from "./kernel-runtime-runs";
+import { getKernelRuntimeRun } from "./kernel-run-reads";
+import { openKernelRuntimeTurn } from "./kernel-run-turns";
 import { admitSubmission } from "./runtime-submissions/admission";
 import { startAttempt } from "./runtime-submissions/attempts";
 import { getSubmissionById } from "./runtime-submissions/read-models";

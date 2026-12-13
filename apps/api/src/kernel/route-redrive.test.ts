@@ -6,7 +6,7 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { organizations } from "@tedix/db/schema/organizations";
 import { tedis } from "@tedix/db/schema/tedis";
 import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
-import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-context";
 
 vi.mock("@cloudflare/ai-chat", () => ({ AIChatAgent: class {} }));

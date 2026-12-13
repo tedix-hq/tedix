@@ -38,7 +38,7 @@ export async function sweepDelegatedRunDeadlines(
 	};
 	const { coreDb } = await import("@tedix/db/core-store/scope");
 	const { listQuietDelegatedRuns } =
-		await import("@tedix/db/queries/kernel-runtime-runs");
+		await import("@tedix/db/queries/kernel-run-reads");
 	const { KERNEL_DELEGATE_FIRST_EVENT_TIMEOUT_MS } =
 		await import("../rpc/routers/kernel/delegation-dispatch-staleness");
 	const { readChildRunStatusesForRunRows } =

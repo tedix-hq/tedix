@@ -29,7 +29,7 @@ vi.mock("@orpc/server", async (original) => ({
 	createRouterClient: () => ({ resolveAgentTransportPolicy: mocks.policy }),
 }));
 vi.mock("../mcp-governance", () => ({ mcpGovernanceContractRouter: {} }));
-vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
+vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 	getKernelRuntimeRun: mocks.home,
 }));
 vi.mock("@tedix/db/queries/organization-members", () => ({

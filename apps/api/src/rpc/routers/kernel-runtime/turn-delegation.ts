@@ -20,11 +20,9 @@ import type {
 	HomePlanAssignmentApprovalResult,
 	HomeRun,
 } from "@tedix/api-contract/schemas/kernel-runtime";
-import {
-	type KernelRuntimeRun,
-	getKernelRuntimeRun,
-	updateKernelRuntimeRunForOrg,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
+import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
+import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import type {
 	KernelTurnWorkDeps,
 	KernelTurnWorkInput,

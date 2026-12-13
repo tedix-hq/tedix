@@ -6,10 +6,8 @@ import {
 	homeRuntimeEventId,
 	subagentOutcomeEventKind,
 } from "@tedix/api-contract/utils/runtime-events";
-import {
-	type KernelRuntimeRun,
-	updateKernelRuntimeRunForOrg,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { type BaseContext } from "../../orpc";
 import {

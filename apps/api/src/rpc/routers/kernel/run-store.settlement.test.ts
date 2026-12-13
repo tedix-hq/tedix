@@ -19,8 +19,8 @@ vi.mock("@tedix/db/queries/kernel-runtime-events", async (original) => ({
 	insertKernelRuntimeEventIfAbsent: mocks.insert,
 }));
 vi.mock("../../../services/web-push", () => ({ deliverWebPush: mocks.push }));
-vi.mock("@tedix/db/queries/kernel-runtime-runs", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/kernel-runtime-runs")>()),
+vi.mock("@tedix/db/queries/kernel-run-turns", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/kernel-run-turns")>()),
 	settleKernelRuntimeTurn: mocks.settle,
 }));
 vi.mock("./conversation-index", async (original) => ({

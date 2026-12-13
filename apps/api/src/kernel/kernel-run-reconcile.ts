@@ -101,8 +101,10 @@ export const kernelRecovery = {
 	): Promise<boolean> {
 		return withStore(this["env"], this["ctx"], async () => {
 			const context = await this["turnContext"]();
-			const { getKernelRuntimeRun, transitionKernelRuntimeRunStatus } =
-				await import("@tedix/db/queries/kernel-runtime-runs");
+			const { getKernelRuntimeRun } =
+				await import("@tedix/db/queries/kernel-run-reads");
+			const { transitionKernelRuntimeRunStatus } =
+				await import("@tedix/db/queries/kernel-run-updates");
 			const run = await getKernelRuntimeRun(context.db, {
 				id: input.runId,
 				organizationId: input.organizationId,

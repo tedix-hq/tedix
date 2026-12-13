@@ -1,9 +1,7 @@
 import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-request";
 import type { KernelRequestRow } from "@tedix/db/schema/kernel-requests";
-import {
-	getKernelRuntimeRun,
-	type KernelRuntimeRun,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
 import {
 	listSubmissionsByRun,

@@ -10,7 +10,7 @@ import {
 	resolveApprovalTtlHours,
 	resolveKernelFanOutCap,
 } from "@tedix/api-contract/utils/kernel-write-approval";
-import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import {
 	type AutoDelegationDispatchResult,
 	shouldAutoDispatch,

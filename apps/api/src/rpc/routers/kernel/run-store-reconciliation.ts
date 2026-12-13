@@ -4,13 +4,15 @@ import type {
 } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { TediRuntimeEventKindSchema } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
 	getKernelRuntimeRun,
 	hasUnacceptedChatDispatch,
-	type KernelRuntimeRun,
+} from "@tedix/db/queries/kernel-run-reads";
+import {
 	transitionKernelRuntimeRunStatus,
 	updateKernelRuntimeRunForOrg,
-} from "@tedix/db/queries/kernel-runtime-runs";
+} from "@tedix/db/queries/kernel-run-updates";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	kernelRunStatusToSubmissionOutcome,

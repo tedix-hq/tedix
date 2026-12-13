@@ -12,12 +12,12 @@ import {
 import { summarizeChildRuntimeEvents } from "../kernel/child-run-events";
 import type { HomeChildRunEvidence } from "@tedix/api-contract/schemas/kernel-runtime";
 import { listHomeRunFinishedEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
-	type KernelRuntimeRun,
 	findKernelRuntimeRunByChild,
 	getKernelRuntimeRun,
 	listKernelRuntimeRuns,
-} from "@tedix/db/queries/kernel-runtime-runs";
+} from "@tedix/db/queries/kernel-run-reads";
 import { assembleHomeRunTrace } from "../kernel/home-run-trace";
 import {
 	childRunStatusFromSummary,

@@ -29,12 +29,12 @@ import {
 	recordApprovalExecutionReceipt,
 } from "@tedix/db/queries/approval-simulations";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import {
-	getKernelRuntimeRun,
 	saveApprovedKernelWriteResultReference,
 	transitionKernelRuntimeRunStatus,
 	updateKernelRuntimeRunForOrg,
-} from "@tedix/db/queries/kernel-runtime-runs";
+} from "@tedix/db/queries/kernel-run-updates";
 import { getTedisByOrganization } from "@tedix/db/queries/tedis";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principals";

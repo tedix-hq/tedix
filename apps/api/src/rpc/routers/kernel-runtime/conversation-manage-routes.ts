@@ -1,10 +1,8 @@
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { HOME_MAIN_CONVERSATION_ID } from "../kernel/conversation-index";
-import {
-	type KernelRuntimeRun,
-	listKernelRuntimeRuns,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { listKernelRuntimeRuns } from "@tedix/db/queries/kernel-run-reads";
 import { auditActor } from "../../audit-helpers";
 import {
 	isActiveHomeRunStatus,

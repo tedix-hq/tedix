@@ -2,10 +2,8 @@ import { controlHomeRunSteering } from "./run-steering";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
 import { releaseCanceledDelegationWorkItem } from "../kernel/delegation-disposal";
-import {
-	getKernelRuntimeRun,
-	updateKernelRuntimeRunForOrg,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
+import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { auditActor } from "../../audit-helpers";
 import {

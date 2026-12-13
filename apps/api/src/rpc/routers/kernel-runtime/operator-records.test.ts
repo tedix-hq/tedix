@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tedix/db/queries/memory-graph/platform-facts", () => ({
 	getTopPlatformFacts: mocks.memory,
 }));
-vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
+vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 	getKernelRuntimeRun: mocks.home,
 }));
 vi.mock("@tedix/db/queries/personal-request-consent", () => ({

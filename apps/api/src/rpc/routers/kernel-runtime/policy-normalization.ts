@@ -38,11 +38,11 @@ import type {
 	TediRuntimeEventRow,
 } from "@tedix/db/queries/kernel-runtime-events";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
-	type KernelRuntimeRun,
 	getKernelRuntimeRun,
 	listKernelRuntimeRunMetadata,
-} from "@tedix/db/queries/kernel-runtime-runs";
+} from "@tedix/db/queries/kernel-run-reads";
 import type {
 	TediArtifact,
 	TediMessageRole,

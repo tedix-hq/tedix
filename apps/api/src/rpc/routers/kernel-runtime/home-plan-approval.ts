@@ -13,10 +13,8 @@ import {
 	NEEDS_PROJECT_METADATA,
 	NEEDS_PROJECT_NOTE,
 } from "../kernel/delegation-work-item";
-import {
-	getKernelRuntimeRun,
-	updateKernelRuntimeRunForOrg,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
+import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import { addWorkItemComment } from "@tedix/db/queries/work-items/comments";
 import {
 	addWorkItemRelation,

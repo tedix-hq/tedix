@@ -8,11 +8,11 @@ import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { listKernelRuntimeEvents } from "./kernel-runtime-events";
+import { getKernelRuntimeRun } from "./kernel-run-reads";
 import {
-	getKernelRuntimeRun,
 	type SettleKernelRuntimeTurnParams,
 	settleKernelRuntimeTurn,
-} from "./kernel-runtime-runs";
+} from "./kernel-run-turns";
 
 const SETTLED_AT = "2026-10-09T10:00:05.000Z";
 

@@ -12,9 +12,9 @@ vi.mock("../kernel/run-store", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../kernel/run-store")>()),
 	ensureHomeConversationAccess: mocks.access,
 }));
-vi.mock("@tedix/db/queries/kernel-runtime-runs", async (importOriginal) => ({
+vi.mock("@tedix/db/queries/kernel-run-reads", async (importOriginal) => ({
 	...(await importOriginal<
-		typeof import("@tedix/db/queries/kernel-runtime-runs")
+		typeof import("@tedix/db/queries/kernel-run-reads")
 	>()),
 	listKernelRuntimeRuns: mocks.listRuns,
 }));

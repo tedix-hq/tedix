@@ -30,10 +30,8 @@ import { buildBodyExecutionResult } from "@tedix/api-contract/utils/body-executi
 import { traceBundleId as buildTraceBundleId } from "@tedix/context-core/harness-version";
 import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import {
-	getKernelRuntimeRun,
-	transitionKernelRuntimeRunStatus,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
+import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-run-updates";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { priceKernelUsage } from "../../../services/provider-model-pricing";
 import {

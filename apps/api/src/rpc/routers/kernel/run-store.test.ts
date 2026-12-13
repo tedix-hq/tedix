@@ -4,7 +4,8 @@ import type {
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import type { kernelRuntimeRuns } from "@tedix/db/schema";
-import * as runQueries from "@tedix/db/queries/kernel-runtime-runs";
+import * as runReads from "@tedix/db/queries/kernel-run-reads";
+import * as runUpdates from "@tedix/db/queries/kernel-run-updates";
 import type { BaseContext } from "../../orpc";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { asyncCompletionAssistantMessageId } from "./run-store";
@@ -269,10 +270,10 @@ describe("normalizeHomeRunRecord", () => {
 		const row = makeRunRow({ delegatedTediId: "worker", childRunId: "child" });
 		const settled = { ...row, status: "failed", completedAt: NOW };
 		const transition = vi
-			.spyOn(runQueries, "transitionKernelRuntimeRunStatus")
+			.spyOn(runUpdates, "transitionKernelRuntimeRunStatus")
 			.mockResolvedValue(false);
 		const read = vi
-			.spyOn(runQueries, "getKernelRuntimeRun")
+			.spyOn(runReads, "getKernelRuntimeRun")
 			.mockResolvedValue(settled);
 		try {
 			const result = await reconcileHomeRunRowsFromChildStatus(

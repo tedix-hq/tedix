@@ -6,7 +6,7 @@ import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
 import { getConnectionProviderById } from "@tedix/db/queries/connection-providers";
 import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
-import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";

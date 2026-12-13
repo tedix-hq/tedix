@@ -4,7 +4,7 @@ import { createDbClient } from "../client";
 import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { countActiveDelegatedRunsByTedi } from "./kernel-runtime-runs";
+import { countActiveDelegatedRunsByTedi } from "./kernel-run-reads";
 
 describe("live delegated load", () => {
 	it("counts only fresh queued or running delegations in the organization", async () => {

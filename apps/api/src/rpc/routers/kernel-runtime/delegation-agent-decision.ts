@@ -12,10 +12,8 @@ import {
 	isStaleDelegationResolutionClaim,
 	readResolvingDelegationClaim,
 } from "@tedix/api-contract/utils/delegation-resolution-claim";
-import {
-	getKernelRuntimeRun,
-	transitionKernelRuntimeRunStatus,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
+import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-run-updates";
 import { cancelWorkItem } from "@tedix/db/queries/work-items/crud";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../../orpc";

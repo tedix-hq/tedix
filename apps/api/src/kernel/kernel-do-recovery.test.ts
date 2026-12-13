@@ -32,8 +32,10 @@ vi.mock("@cloudflare/ai-chat", () => ({
 }));
 vi.mock("agents", () => ({ isDurableObjectMemoryLimitReset: () => false }));
 vi.mock("@tedix/db/queries/kernel-do-storage", () => wakeStorage);
-vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
+vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 	getKernelRuntimeRun: wakeStorage.getKernelRunForRecovery,
+}));
+vi.mock("@tedix/db/queries/kernel-run-updates", () => ({
 	transitionKernelRuntimeRunStatus: transitionRun,
 }));
 vi.mock("@tedix/db/queries/kernel-runtime-events", () => ({

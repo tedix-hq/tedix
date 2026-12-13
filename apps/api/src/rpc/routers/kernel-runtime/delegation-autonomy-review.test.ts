@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
-import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 
 const mocks = vi.hoisted(() => ({ policy: vi.fn() }));
 vi.mock("../kernel/tedi-capabilities", () => ({
@@ -21,7 +21,7 @@ vi.mock("../kernel/delegation-dispatch", () => ({
 	}),
 	homeDelegationWordingIsHighRisk: () => false,
 }));
-vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
+vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 	countActiveDelegatedRunsByTedi: async () => new Map(),
 }));
 vi.mock("./delegation-autonomy-workstation-policy", () => ({

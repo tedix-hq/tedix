@@ -29,7 +29,7 @@ vi.mock(
 		getExternalAgentPrincipal: mocks.principal,
 	}),
 );
-vi.mock("@tedix/db/queries/kernel-runtime-runs", async (load) => ({
+vi.mock("@tedix/db/queries/kernel-run-reads", async (load) => ({
 	...(await load<object>()),
 	getKernelRuntimeRun: mocks.run,
 }));

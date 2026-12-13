@@ -15,32 +15,36 @@ import { workItems } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
+import { insertKernelRuntimeRunIfAbsent } from "./kernel-runtime-runs";
 import {
-	beginApprovedHomeDelegationResumeDispatch,
-	claimApprovedHomeDelegationResume,
-	compareAndTouchKernelRuntimeRun,
 	countActiveDelegatedRunsByTedi,
 	findKernelRuntimeRunByChild,
-	findKernelRuntimeRunForOutputRevision,
 	getDurableKernelRuntimeRun,
 	getKernelRuntimeRun,
 	getKernelRuntimeRunStatus,
 	hasUnacceptedChatDispatch,
-	insertKernelRuntimeRunIfAbsent,
 	listKernelRuntimeRunMetadata,
 	listKernelRuntimeRunObjectiveSourcesByIds,
 	listKernelRuntimeRuns,
 	listPendingDelegationRuns,
 	listQuietDelegatedRuns,
+} from "./kernel-run-reads";
+import {
+	transitionKernelRuntimeRunStatus,
+	updateKernelRuntimeRun,
+	updateKernelRuntimeRunForOrg,
+} from "./kernel-run-updates";
+import {
+	beginApprovedHomeDelegationResumeDispatch,
+	claimApprovedHomeDelegationResume,
+	compareAndTouchKernelRuntimeRun,
+	findKernelRuntimeRunForOutputRevision,
 	readLatestRunAwaitingDelegationApproval,
 	readPendingWorkflowHint,
 	recordApprovedHomeDelegationResumeDispatch,
 	recordApprovedHomeDelegationResumeStopOutcome,
-	transitionKernelRuntimeRunStatus,
-	updateKernelRuntimeRun,
-	updateKernelRuntimeRunForOrg,
 	type ClaimApprovedHomeDelegationResumeParams,
-} from "./kernel-runtime-runs";
+} from "./kernel-run-turns";
 
 const at = "2026-11-20T12:00:00.000Z";
 const later = "2026-11-20T12:05:00.000Z";

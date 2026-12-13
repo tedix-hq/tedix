@@ -1,4 +1,4 @@
-import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-runtime-runs";
+import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-run-updates";
 import { settleKernelSubmission } from "../../../kernel/runtime-submission-bridge";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";

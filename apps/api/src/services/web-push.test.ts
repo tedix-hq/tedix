@@ -18,8 +18,10 @@ const mocks = vi.hoisted(() => ({
 	remove: vi.fn(),
 	build: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
+vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 	getKernelRuntimeRun: mocks.run,
+}));
+vi.mock("@tedix/db/queries/kernel-run-updates", () => ({
 	recordKernelRunWakeNotification: mocks.recordNotification,
 }));
 vi.mock("@tedix/db/queries/kernel-conversations", () => ({

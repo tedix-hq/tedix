@@ -30,12 +30,9 @@ import {
 	listTediRuntimeEvents,
 	updateKernelRuntimeEventMetadata,
 } from "@tedix/db/queries/kernel-runtime-events";
-import {
-	type KernelRuntimeRun,
-	getKernelRuntimeRun,
-	listKernelRuntimeRuns,
-	updateKernelRuntimeRunForOrg,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun, listKernelRuntimeRuns } from "@tedix/db/queries/kernel-run-reads";
+import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
+import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import type { KernelTurnWorkResult } from "../kernel/turn-work";
 import type { RuntimeStreamReadOutput } from "@tedix/api-contract/schemas/runtime-submissions";
 import type { Tedi } from "@tedix/db/schema/tedis";

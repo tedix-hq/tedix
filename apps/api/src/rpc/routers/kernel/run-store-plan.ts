@@ -6,10 +6,8 @@ import type {
 import { TediRuntimeEventKindSchema } from "@tedix/api-contract/schemas/cognitive-runtime";
 import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
-import {
-	type KernelRuntimeRun,
-	updateKernelRuntimeRunForOrg,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";

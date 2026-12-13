@@ -26,7 +26,7 @@ import {
 	closeoutRequiresHuman,
 	delegatedCloseoutProjects,
 } from "@tedix/api-contract/utils/delegated-work-closeout";
-import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { completeWorkItem } from "@tedix/db/queries/work-items/crud";

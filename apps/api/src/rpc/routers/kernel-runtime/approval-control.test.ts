@@ -1,14 +1,14 @@
 import type { KernelGovernancePolicy } from "@tedix/api-contract/utils/kernel-write-approval";
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import {
 	kernelRuntimeRuns,
 	kernelRuntimeEvents,
 } from "@tedix/db/schema/cognitive-runtime";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { eq } from "drizzle-orm";
-import * as runQueries from "@tedix/db/queries/kernel-runtime-runs";
+import * as runQueries from "@tedix/db/queries/kernel-run-turns";
 import { workstationDispatchIdentity } from "../kernel/workstation-dispatch";
 import { predictAgentRunId } from "../kernel/runtime-shared";
 import { workItems, workAttempts } from "@tedix/db/schema/work-items";
@@ -1229,15 +1229,13 @@ describe("workstation attach approvals of a canceled Home run", () => {
 			updatedAt: AT,
 			metadata,
 		});
-		await context.db
-			.insert(kernelRuntimeRuns)
-			.values([
-				heldRun(staleRunId, { approvalRequestId: staleId }),
-				heldRun(validRunId, {
-					approvalRequestId: validId,
-					workItemId: "wi-attach",
-				}),
-			]);
+		await context.db.insert(kernelRuntimeRuns).values([
+			heldRun(staleRunId, { approvalRequestId: staleId }),
+			heldRun(validRunId, {
+				approvalRequestId: validId,
+				workItemId: "wi-attach",
+			}),
+		]);
 		const kernel = createRouterClient(
 			{ respondApproval: respondApprovalRoute, cancelRun: cancelRunRoute },
 			{ context },

@@ -1,8 +1,6 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import {
-	countActiveDelegatedRunsByTedi,
-	type KernelRuntimeRun,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { countActiveDelegatedRunsByTedi } from "@tedix/db/queries/kernel-run-reads";
 import { isCapacityDeferredDelegation } from "../../../kernel/delegation-deferral";
 import type { BaseContext } from "../../orpc";
 import {

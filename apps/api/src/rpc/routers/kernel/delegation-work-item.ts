@@ -4,11 +4,9 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { HOME_DELEGATION_PURPOSE_CONTEXT } from "@tedix/api-contract/schemas/work-purpose-context";
 import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-evidence";
 import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";
-import {
-	getKernelRuntimeRun,
-	type KernelRuntimeRun,
-	updateKernelRuntimeRunForOrg,
-} from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
+import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
+import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { startWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import {

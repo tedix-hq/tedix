@@ -1,5 +1,5 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { getKernelRuntimeRunOrganizationId } from "@tedix/db/queries/kernel-runtime-runs";
+import { getKernelRuntimeRunOrganizationId } from "@tedix/db/queries/kernel-run-reads";
 import { requireUnrestrictedModelEgress } from "../../../services/unrouted-model-egress";
 import { createVoiceBilling } from "../../../services/voice-billing";
 import { isLocalDemoProject } from "@tedix/auth/local-demo";

@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import type { BaseContext } from "../../orpc";
 
 const mocks = vi.hoisted(() => ({
 	load: vi.fn(),
 	respond: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
+vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 	countActiveDelegatedRunsByTedi: mocks.load,
 }));
 vi.mock("../kernel/tedi-capabilities", () => ({

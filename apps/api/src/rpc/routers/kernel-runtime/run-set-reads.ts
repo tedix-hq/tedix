@@ -1,11 +1,11 @@
 import { AUTHZ } from "../../orpc-authorization";
 import { type BaseContext } from "../../orpc";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
+import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
-	type KernelRuntimeRun,
 	listKernelRuntimeRuns,
 	listPendingDelegationRuns,
-} from "@tedix/db/queries/kernel-runtime-runs";
+} from "@tedix/db/queries/kernel-run-reads";
 import {
 	errorMessage,
 	isActiveHomeRunStatus,
