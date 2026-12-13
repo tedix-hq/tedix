@@ -46,6 +46,28 @@ close the group, record the result there, for example with a link to what shippe
 An Attempt is the Work-side record of a try. A run is the saved record of one
 tedi turn or skill run. One Attempt can point at several runs.
 
+## Work run glossary
+
+These are proposed names. You may still see the current names in commands
+and activity history. Imagine you ask an agent to check a page in a browser.
+
+- **Chat router** (kernel) answers your message or passes it to a tedi.
+- **Scheduler** would bring together five decisions about running Work
+  for your organization. Today several parts of Tedix make these decisions.
+  - **Admission** checks whether the task can start now.
+  - **Placement** (Work router) chooses an agent tool, a provider, a model
+    and how much effort to use. That combination is a **route**. In this
+    example the route needs the ability to use a browser, a **capability**.
+  - **Pacing** helps an allowance last until it resets.
+  - **Priority** decides which task goes first when two need the same computer.
+  - **Lifecycle** decides when to start, pause, resume, move or stop a task.
+- **Host agent** (supervisor) keeps the programs on one computer running.
+- **Runner** (dispatcher) starts the assigned work on that computer and
+  regularly tells Tedix it is still running.
+- **Session** (lane run) is the time one agent spends on one try.
+- **Attempt** is the saved record of that try. If the browser stops and
+  you start a new Attempt, you can still look up what happened the first time.
+
 ## Triage: sort new work before accepting it
 
 A new Work Item starts as `proposed`. A proposed Work Item is in triage: nobody
