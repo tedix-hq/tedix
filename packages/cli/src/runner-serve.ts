@@ -132,7 +132,6 @@ import { ruleFor } from "./lane-route-pool";
 import {
 	executorBackoff,
 	describePace,
-	allowanceForRouting,
 	nearLimitFor,
 	withPreviousUsage,
 	type AttemptQuotaSample,
@@ -226,14 +225,12 @@ import {
 	observeDispatcherSkip,
 	recordDispatcherSkips,
 	type DispatcherSkipObservation,
-	dispatcherReporterId,
 	recordDispatcherCompletion,
 	recordDispatcherNextCheck,
 	recordDispatcherReliability,
 	writeDispatcherHealthSource,
 	type LocalDispatcherHealth,
 } from "./dispatcher-health";
-import { type ToolLoad } from "./lane-tool-load";
 import {
 	observeUnavailableRunners,
 	idleReason,
@@ -317,7 +314,6 @@ import {
 } from "./lane-dispatch-calls";
 import { type RunnerDeps, defaultDeps } from "./runner-deps";
 import {
-	MIN_FREE_DISK_BYTES,
 	alive,
 	retainedCheckout,
 	retainedLaneWorktree,
@@ -335,6 +331,11 @@ import { RunnerToolChoice } from "./runner-placement";
 import { RunnerOffers } from "./runner-offers";
 import { RunnerLeases, leaseWritesStopped } from "./runner-leases";
 import { RunnerSettlement, settlementKey } from "./runner-settlement";
+import {
+	RunnerAdmission,
+	WorkRevisedDuringPreparationError,
+	RunnerStoppingError,
+} from "./runner-admission";
 
 class RunnerIdentityApprovalError extends Error {}
 
@@ -376,35 +377,6 @@ export function followUpRefusal(
 	)
 		return;
 	return "Follow-up not applied: it needs the owner's own message";
-}
-/**
- * The owner revised the Work, or another runner moved it to another tool,
- * while this runner prepared it. Not an execution failure: the next poll
- * admits the new revision on whichever tool it is assigned to.
- */
-class WorkRevisedDuringPreparationError extends Error {
-	constructor(prepared: number, current: unknown) {
-		super(
-			`Work revised from ${prepared} to ${String(current)} while this runner prepared it; the new revision is admitted next. No model turn launched`,
-		);
-	}
-}
-/**
- * Reassignment keeps the Work version, so a version check alone misses it;
- * on 2 Dec 2026 a Work moved to codex still started on claude-code.
- */
-class WorkReassignedDuringPreparationError extends WorkRevisedDuringPreparationError {
-	constructor(prepared: unknown, current: unknown) {
-		super(0, 0);
-		this.message = `Work moved from ${String(prepared)} to ${String(current)} while this runner prepared it; its assigned tool admits it next. No model turn launched`;
-	}
-}
-
-/** A stopping runner hands prepared Work back instead of launching it. */
-class RunnerStoppingError extends Error {
-	constructor() {
-		super("The runner stopped during Work preparation. No model turn launched");
-	}
 }
 /**
  * A native session reported a different model than the exact one pinned for
@@ -659,6 +631,7 @@ export class WorkRunner {
 			this.budgets = JSON.parse(readFileSync(budgetPath, "utf8"));
 		this.leases = new RunnerLeases(this.leasesHost());
 		this.settlement = new RunnerSettlement(this.settlementHost());
+		this.admission = new RunnerAdmission(this.admissionHost());
 		this.placement = new RunnerToolChoice(this.placementHost());
 	}
 	stop = () => {
@@ -809,42 +782,35 @@ export class WorkRunner {
 	private logSkipped(item: DispatchItem, reason: string) {
 		this.log("skipped", item.id, reason, undefined, item.version);
 	}
-
-	private attemptLimitHolds = new Map<
-		string,
-		{ version: number; grantCount: number; reason: string }
-	>();
-
-	private attemptLimitHold(item: DispatchItem) {
-		const hold = this.attemptLimitHolds.get(item.id);
-		if (
-			hold?.version === item.version &&
-			hold.grantCount === item.attemptGrantCount
-		)
-			return hold.reason;
-	}
-
-	private rememberAttemptLimit(item: DispatchItem, readiness: QueueReadiness) {
-		if (readiness.ready || !readiness.attemptLimitReached) return false;
-		// Older servers omit the grant count. Keep checking in that case so
-		// their owner-granted retries still work.
-		const hold = this.attemptLimitHolds.get(item.id);
-		if (
-			item.attemptGrantCount !== undefined &&
-			(!hold ||
-				hold.version < item.version ||
-				(hold.version === item.version &&
-					hold.grantCount < item.attemptGrantCount))
-		) {
-			const reason = readiness.reasons[0]?.detail ?? "Attempt limit reached";
-			this.attemptLimitHolds.set(item.id, {
-				version: item.version,
-				grantCount: item.attemptGrantCount,
-				reason,
-			});
-			this.log("attempt-limit-read", item.id, reason, undefined, item.version);
-		}
-		return true;
+	private readonly admission: RunnerAdmission;
+	private admissionHost() {
+		const runner = this;
+		return {
+			log: this.log,
+			get policy() {
+				return runner.policy;
+			},
+			budgets: this.budgets,
+			availability: this.availability,
+			identityApproval: this.identityApproval.bind(this),
+			get unavailable() {
+				return runner.unavailable;
+			},
+			deps: this.deps,
+			directory: this.directory,
+			get admissionClosed() {
+				return runner.admissionClosed;
+			},
+			maintenance: this.maintenance,
+			path: this.path.bind(this),
+			events: this.events,
+			preparing: this.preparing,
+			prepareAndRun: this.prepareAndRun.bind(this),
+			finishPreparation: this.finishPreparation.bind(this),
+			call: this.call,
+			ownerEnv: this.ownerEnv,
+			save: this.save.bind(this),
+		};
 	}
 
 	private itemFailureHolds = new Map<string, number>();
@@ -1140,7 +1106,7 @@ export class WorkRunner {
 								(row) => row.id === workItemId,
 							)
 						: undefined;
-				const cachedLimit = item && this.attemptLimitHold(item);
+				const cachedLimit = item && this.admission.attemptLimitHold(item);
 				const skip =
 					cachedLimit ??
 					(!item
@@ -1152,7 +1118,7 @@ export class WorkRunner {
 								? "A maintenance task for it is running here"
 								: record && !neverSent
 									? "This runner already has a record of this revision"
-									: (this.diskHoldReason() ??
+									: (this.admission.diskHoldReason() ??
 										dispatchSkip(
 											item,
 											[],
@@ -1177,7 +1143,8 @@ export class WorkRunner {
 					return true;
 				if (leaving()) return false;
 				this.log("requested", item.id, "Started ahead of the pass");
-				const task = this.execute(item, record)
+				const task = this.admission
+					.execute(item, record)
 					.catch((error) => this.log("failed", item.id, String(error)))
 					.finally(() => {
 						if (this.running.get(item.id) === task)
@@ -1434,7 +1401,7 @@ export class WorkRunner {
 					reason: tool.description,
 				};
 		}
-		const diskHold = this.diskHoldReason();
+		const diskHold = this.admission.diskHoldReason();
 		if (diskHold) this.log("disk-low", undefined, diskHold);
 		let offset = 0;
 		this.settlementChecked.clear();
@@ -1785,18 +1752,19 @@ export class WorkRunner {
 			const reads = pollWorkReads(
 				new Map(
 					page.data
-						.filter((item) => !this.attemptLimitHold(item))
+						.filter((item) => !this.admission.attemptLimitHold(item))
 						.map((item) => [item.id, item]),
 				),
 				this.call,
-				(item, readiness) => this.rememberAttemptLimit(item, readiness),
+				(item, readiness) =>
+					this.admission.rememberAttemptLimit(item, readiness),
 			);
 			for (let item of page.data) {
 				if (this.admissionClosed) break;
 				if (!recheckRound && listed.has(item.id)) continue;
 				listed.add(item.id);
 				this.coordinatorSample.skips.delete(item.id);
-				const attemptLimit = this.attemptLimitHold(item);
+				const attemptLimit = this.admission.attemptLimitHold(item);
 				if (attemptLimit) {
 					observeSkip(item, attemptLimit);
 					continue;
@@ -2055,7 +2023,7 @@ export class WorkRunner {
 						);
 						if (!readiness) continue;
 						if (!readiness.ready) {
-							this.rememberAttemptLimit(item, readiness);
+							this.admission.rememberAttemptLimit(item, readiness);
 							observeSkip(
 								item,
 								readiness.reasons[0]?.detail ?? "Deferred Work is not ready",
@@ -2165,7 +2133,7 @@ export class WorkRunner {
 							});
 							if (!readiness) continue;
 							if (!readiness.ready) {
-								this.rememberAttemptLimit(item, readiness);
+								this.admission.rememberAttemptLimit(item, readiness);
 								previous.recheckAt = Date.now() + 60_000;
 								this.save(this.path(item), previous);
 								continue;
@@ -2372,7 +2340,10 @@ export class WorkRunner {
 						).catch((error) =>
 							deferItemRead(item, "retained-readiness-deferred", error),
 						);
-						if (!readiness || this.rememberAttemptLimit(item, readiness))
+						if (
+							!readiness ||
+							this.admission.rememberAttemptLimit(item, readiness)
+						)
 							continue;
 						const missing =
 							readiness.ready === false &&
@@ -2389,7 +2360,8 @@ export class WorkRunner {
 							continue;
 						}
 					}
-					const task = this.execute(item, previous, undefined, reads)
+					const task = this.admission
+						.execute(item, previous, undefined, reads)
 						.catch((error) => this.log("failed", item.id, String(error)))
 						.finally(() => {
 							if (this.running.get(item.id) === task)
@@ -2593,7 +2565,10 @@ export class WorkRunner {
 			return;
 		const now = Date.now();
 		this.takeoverCheckedAt = now;
-		if (!this.hasToolCapacity(executor, this.offers.toolLoad(now), now)) return;
+		if (
+			!this.admission.hasToolCapacity(executor, this.offers.toolLoad(now), now)
+		)
+			return;
 		for (const [donor, unavailable] of this.unavailable) {
 			const minutes = this.options.idleTakeoverMinutes ?? 15;
 			if (
@@ -2990,7 +2965,7 @@ export class WorkRunner {
 				new Map([[item.id, item]]),
 				this.call,
 				(readItem, nextReadiness) =>
-					this.rememberAttemptLimit(readItem, nextReadiness),
+					this.admission.rememberAttemptLimit(readItem, nextReadiness),
 			)
 		).readiness(item);
 		const purpose = readiness.gates?.find(
@@ -3063,7 +3038,7 @@ export class WorkRunner {
 			const now = Date.now();
 			const load = this.offers.toolLoad(now);
 			const roomy = eligible.filter((executor) =>
-				this.hasToolCapacity(executor, load, now),
+				this.admission.hasToolCapacity(executor, load, now),
 			);
 			if (!roomy.length) {
 				this.log(
@@ -3235,50 +3210,6 @@ export class WorkRunner {
 		} catch {}
 		return false;
 	}
-	/**
-	 * The one check that decides whether an executor may take a new run now.
-	 * Returns the first refusal reason, or undefined when it has capacity.
-	 */
-	private capacityRefusal(
-		executor: LocalExecutor,
-		load: Record<LocalExecutor, ToolLoad>,
-		now: number,
-	): string | undefined {
-		const tool = this.policy.tools?.[executor];
-		const budget = this.budgets[executor];
-		const allowance = allowanceForRouting(this.policy, executor, budget, now);
-		if (this.availability[executor]?.available !== true)
-			return (
-				this.availability[executor]?.reason ?? `${executor} is not available`
-			);
-		if (this.identityApproval(executor))
-			return `${executor} is waiting for identity approval`;
-		if ((budget?.backoffUntil ?? 0) > now)
-			return `${executor} is in backoff until ${new Date(budget!.backoffUntil!).toISOString()}`;
-		if (this.unavailable.has(executor)) return `${executor} is unavailable`;
-		if (
-			tool?.maxRunning !== undefined &&
-			(load[executor]?.running ?? 0) >= tool.maxRunning
-		)
-			return `${executor} is at its run limit (${tool.maxRunning})`;
-		if (allowance.pace?.floorReached)
-			return `${executor} has reached its usage pace floor`;
-		if (
-			budget &&
-			now - budget.observedAt <= this.policy.signalMaxAgeMs &&
-			(allowance.nearLimitLeft ?? Infinity) <=
-				nearLimitFor(this.policy, executor)
-		)
-			return `${executor} is near its usage limit`;
-		return undefined;
-	}
-	private hasToolCapacity(
-		executor: LocalExecutor,
-		load: Record<LocalExecutor, ToolLoad>,
-		now: number,
-	): boolean {
-		return this.capacityRefusal(executor, load, now) === undefined;
-	}
 	private readonly placement: RunnerToolChoice;
 	private placementHost() {
 		const runner = this;
@@ -3291,7 +3222,7 @@ export class WorkRunner {
 			deps: this.deps,
 			ownerEnv: this.ownerEnv,
 			directory: this.directory,
-			hasToolCapacity: this.hasToolCapacity.bind(this),
+			hasToolCapacity: this.admission.hasToolCapacity.bind(this.admission),
 			budgets: this.budgets,
 			call: this.call,
 			log: this.log,
@@ -3533,7 +3464,7 @@ export class WorkRunner {
 				}
 				// Resumes skip the start queue: they are work in progress, not new Work.
 				return requestedRun.run({ direct: true }, () =>
-					this.execute(workItem, row, attempt),
+					this.admission.execute(workItem, row, attempt),
 				);
 			})
 			.catch((error) =>
@@ -3574,7 +3505,7 @@ export class WorkRunner {
 					return;
 				}
 				return requestedRun.run({ direct: true }, () =>
-					this.execute(workItem, row, attempt),
+					this.admission.execute(workItem, row, attempt),
 				);
 			})
 			.catch((error) =>
@@ -3585,48 +3516,6 @@ export class WorkRunner {
 					this.running.delete(row.itemId);
 			});
 		this.running.set(row.itemId, task);
-	}
-	private diskHoldReason() {
-		const freeBytes = this.deps.freeDiskBytes(this.directory);
-		if (freeBytes < MIN_FREE_DISK_BYTES)
-			return `At least ${MIN_FREE_DISK_BYTES / 1e9} GB of free disk space is required (${(freeBytes / 1e9).toFixed(1)} GB available); new runs are held`;
-	}
-	private async execute(
-		candidate: DispatchItem,
-		previous?: Receipt,
-		adopt?: WorkAttempt,
-		reads?: PollWorkReads,
-	) {
-		if ((!adopt && this.admissionClosed) || this.maintenance.has(candidate.id))
-			return;
-		const diskHold = !adopt && this.diskHoldReason();
-		if (diskHold) {
-			this.log("disk-low", candidate.id, diskHold);
-			return;
-		}
-		const reservation = this.deps.machineAdmission.reserve(
-			this.path(candidate),
-			!!adopt,
-		);
-		if (!reservation.release) {
-			const reason = reservation.status.holdReason!;
-			this.events.admissionErrors.set("runner", reason);
-			this.log(
-				"scheduler-admission-held",
-				candidate.id,
-				reason,
-				undefined,
-				candidate.version,
-			);
-			return;
-		}
-		this.preparing.add(candidate.id);
-		try {
-			await this.prepareAndRun(candidate, reservation, previous, adopt, reads);
-		} finally {
-			this.finishPreparation(candidate.id);
-			reservation.release();
-		}
 	}
 	private async prepareAndRun(
 		candidate: DispatchItem,
@@ -4250,7 +4139,7 @@ export class WorkRunner {
 				const readiness = reads
 					? await reads.readiness(item)
 					: await this.call<QueueReadiness>(["work", "readiness", item.id]);
-				if (this.rememberAttemptLimit(candidate, readiness)) {
+				if (this.admission.rememberAttemptLimit(candidate, readiness)) {
 					preflightPaused = true;
 					return;
 				}
@@ -5083,17 +4972,7 @@ export class WorkRunner {
 				throw new RestartResumeFallback(
 					`its session now verifies as ${receipt.executorKey}, not ${adopted.executorKey}`,
 				);
-			let started:
-				| {
-						attempt: {
-							id: string;
-							expiresAt: string;
-							executorId: string;
-							startedAt?: string;
-						};
-						workItem: WorkItem;
-				  }
-				| undefined;
+			let started: Awaited<ReturnType<RunnerAdmission["startAttempt"]>>;
 			let leaseExpiry: number;
 			if (adopted) {
 				// Already admitted: the adopted Attempt keeps its fence and lease.
@@ -5111,129 +4990,25 @@ export class WorkRunner {
 					if (savedResult) return;
 				} else leaseExpiry = adoptedExpiry!;
 			} else {
-				const readiness = await this.call<QueueReadiness>(
-					["work", "readiness", item.id],
-					receipt.session,
-					receipt.executorKey,
-				);
-				if (readiness.ready !== true) {
-					this.rememberAttemptLimit(candidate, readiness);
-					receipt.sharedDeferral = readiness.reasons.some((reason) =>
-						isSharedDeferral(reason.detail),
-					);
-					if (
-						readiness.reasons.length > 0 &&
-						readiness.reasons.every((reason) => reason.code === "not_before")
-					)
-						receipt.notBeforeDeferred = true;
-					throw new Error(
-						`Admission not ready: ${JSON.stringify(readiness.reasons)}`,
-					);
-				}
-				// Preparation can take minutes. Admission fences the revision current
-				// at start, so an edit meanwhile would admit a revision this brief was
-				// not built from. Re-read and stop before any Attempt exists.
-				const current = await this.call<{ workItem?: DispatchItem }>([
-					"work",
-					"get",
-					item.id,
-					"--input",
-					'{"detail":"full","view":"item"}',
-				]);
-				if (current.workItem?.version !== item.version)
-					throw new WorkRevisedDuringPreparationError(
-						item.version,
-						current.workItem?.version,
-					);
-				if (
-					assignedExecutor(current.workItem) !== assignedExecutor(item) ||
-					current.workItem.executorType !== item.executorType
-				)
-					throw new WorkReassignedDuringPreparationError(
-						assignedExecutor(item),
-						assignedExecutor(current.workItem),
-					);
-				if (
-					requiredRepository(current.workItem)?.toLowerCase() !==
-					required?.toLowerCase()
-				)
-					throw new Error("Work repository changed before admission");
-				if (this.admissionClosed) throw new RunnerStoppingError();
-				const health = this.availability[executor];
-				if (health?.preflightFailed)
-					throw new LocalExecutorPreflightError(health.reason);
-				const machine = this.deps.machineAdmission.status(path);
-				const hold = this.diskHoldReason() ?? machine.holdReason;
-				if (hold) {
-					preflightPaused = true;
-					receipt.note = hold;
-					this.events.admissionErrors.set("runner", hold);
-					this.log("scheduler-admission-held", item.id, hold);
-					return;
-				}
-				started = await this.call<{
-					attempt: {
-						id: string;
-						expiresAt: string;
-						executorId: string;
-						startedAt?: string;
-					};
-					workItem: WorkItem;
-				}>(
-					[
-						"work",
-						"start",
-						item.id,
-						"--lane",
-						"--input",
-						JSON.stringify({
-							metadata: {
-								dispatchVersion: item.version,
-								checkoutRepository: checkoutName,
-								routing: receipt.routing,
-								...(executorTraits.recordsHostThreadId
-									? { t3ThreadId: thread.thread.id }
-									: {}),
-								machineName: machineToolsIdentity(process.env).machineName,
-								machineReporterId: dispatcherReporterId(this.ownerEnv),
-								...(thread.thread.cliVersion
-									? { harnessVersion: thread.thread.cliVersion }
-									: {}),
-								runnerRulesVersion: rules.runnerRulesVersion,
-								...(rules.rulesId
-									? {
-											rulesId: rules.rulesId,
-											rulesRevision: rules.rulesRevision,
-										}
-									: {}),
-							},
-						}),
-					],
-					receipt.session,
-					receipt.executorKey,
-					() => {
-						// An update can arrive while this start waits in the call queue.
-						if (this.admissionClosed) throw new RunnerStoppingError();
-						receipt.admissionState = "unknown";
-						receipt.firstTurnPending = true;
-						this.save(path, receipt);
+				started = await this.admission.startAttempt({
+					item,
+					candidate,
+					receipt,
+					path,
+					required,
+					executor,
+					checkoutName,
+					thread,
+					rules,
+					onHold: () => {
+						preflightPaused = true;
+					},
+					onSent: () => {
 						admissionSent = true;
 					},
-				).catch((error: unknown) => {
-					// Moved after the re-read: admission refused this tool's session
-					// before creating an Attempt.
-					const moved =
-						/Work is assigned to ([\w-]+); the verified session/.exec(
-							String(error),
-						);
-					if (!moved) throw error;
-					receipt.admissionState = "rejected";
-					throw new WorkReassignedDuringPreparationError(
-						assignedExecutor(item),
-						moved[1],
-					);
 				});
-				if (typeof started.attempt?.id !== "string")
+				if (preflightPaused) return;
+				if (typeof started?.attempt?.id !== "string")
 					throw new Error("Admission returned no Attempt");
 				admitted = true;
 				receipt.admissionState = "admitted";
