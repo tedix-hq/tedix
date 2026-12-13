@@ -6,6 +6,7 @@ import type {
 	StoredBrowserSession,
 } from "agents/browser";
 import { z } from "zod";
+import { BrowserBudgetExceededError } from "./browser-budget-store-do";
 import {
 	BROWSER_EXECUTE_USAGE_HEADING,
 	BROWSER_RESTARTED_NOTE,
@@ -305,6 +306,27 @@ assert.equal(
 		}),
 		/browser_budget_exhausted/,
 	);
+	{
+		const seen: string[] = [];
+		const result = (await call({
+			consumeBudget: () => {
+				throw new BrowserBudgetExceededError({
+					day: "2026-12-13",
+					limit: 50,
+					remaining: 0,
+					used: 50,
+				});
+			},
+			onBudgetExhausted: (name, usage) =>
+				void seen.push(`${name}:${usage.used}/${usage.limit}`),
+		})) as Record<string, unknown>;
+		assert.equal(result.status, "browser_budget_exhausted");
+		assert.equal(result.budget, "tedi_daily_browser_calls");
+		assert.equal(result.cause, "daily_limit_spent");
+		assert.equal(result.resetsAt, "2026-12-14T00:00:00.000Z");
+		assert.deepEqual(seen, ["browser_execute:50/50"]);
+		assert.equal(run.created(), 1);
+	}
 	await assert.rejects(
 		call({
 			enforceTakeover: async () => {

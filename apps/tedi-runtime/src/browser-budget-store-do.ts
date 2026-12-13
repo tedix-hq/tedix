@@ -19,6 +19,34 @@ export class BrowserBudgetExceededError extends Error {
 	}
 }
 
+/**
+ * The result an agent gets instead of a thrown error when the per-tedi daily
+ * Browser Run budget is spent, so it can switch sources or tell the user.
+ */
+export function browserBudgetExhaustedResult(
+	toolName: string,
+	usage: BrowserBudgetUsage,
+) {
+	const disabled = usage.limit === 0;
+	return {
+		status: "browser_budget_exhausted" as const,
+		tool: toolName,
+		budget: "tedi_daily_browser_calls" as const,
+		scope: "this tedi, per UTC day, shared by all of its turns",
+		cause: disabled ? "browser_calls_not_allowed" : "daily_limit_spent",
+		day: usage.day,
+		limit: usage.limit,
+		used: usage.used,
+		remaining: 0,
+		resetsAt: new Date(
+			Date.parse(`${usage.day}T00:00:00.000Z`) + 86_400_000,
+		).toISOString(),
+		instruction: disabled
+			? "This tedi's daily browser budget is 0, so browser tools are off. Do not retry them. Answer without a browser or use another tool, and tell the user an operator must raise browserBudgetDaily to enable browsing."
+			: "No browser calls remain for this tedi today. Do not retry browser tools before resetsAt. Use another source such as a search or MCP tool, or answer from what you already have, and tell the user the page could not be read because the daily browser budget is used up.",
+	};
+}
+
 export function browserBudgetDay(now = new Date()): string {
 	return now.toISOString().slice(0, 10);
 }

@@ -8,6 +8,7 @@ import { getTediRuntimeApproval } from "@tedix/db/queries/tedi-runtime-bootstrap
 import { withDynamicWorkerLoaderDiagnostics } from "@tedix/tedi-codemode-core/model-authored-code-loader";
 import { type ToolSet } from "ai";
 import { isBrowserInteractionTool } from "./browser-interaction-tools";
+import type { BrowserBudgetUsage } from "./browser-budget-store-do";
 import {
 	browserSessionRuntimeEvent,
 	browserSessionSignature,
@@ -55,6 +56,28 @@ import { createPoppyAgentAiTools } from "./poppy-agent-tools";
 import { withTimeout } from "./with-timeout";
 import { createWorkApprovalAiTools as workAiTools } from "./work-approval-tools";
 type ActiveTurnBinding = NonNullable<AgentTediDO["activeTurnBinding"]>;
+
+/** Name the budget that ran out; the tool itself returns a result, not an error. */
+function logBrowserBudgetExhausted(
+	toolName: string,
+	usage: BrowserBudgetUsage,
+	tediId: unknown,
+	binding: ActiveTurnBinding | null,
+): void {
+	console.warn({
+		component: "tedi-runtime",
+		event: "tedi.browser.budget_exhausted",
+		tool: toolName.slice(0, 128),
+		budget: "tedi_daily_browser_calls",
+		cause:
+			usage.limit === 0 ? "browser_calls_not_allowed" : "daily_limit_spent",
+		day: usage.day,
+		limit: usage.limit,
+		used: usage.used,
+		...(typeof tediId === "string" ? { tediId } : {}),
+		...(binding?.runId ? { runId: binding.runId } : {}),
+	});
+}
 /** Keep operator context useful without persisting auth codes or query secrets. */
 function browserPageOrigin(value: string | undefined): string | null {
 	if (!value) return null;
@@ -469,6 +492,8 @@ export const runtimeToolAuthority = {
 				onEgressDenied: (name, egress) =>
 					this.recordBrowserEgressDenial(name, egress, binding),
 				consumeBudget: () => this.getBrowserBudgetStore().consume(limit),
+				onBudgetExhausted: (name, usage) =>
+					logBrowserBudgetExhausted(name, usage, this.state.tediId, binding),
 			},
 			budgetStatus: () => ({
 				...this.getBrowserBudgetStore().status(limit),

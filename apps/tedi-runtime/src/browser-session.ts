@@ -21,6 +21,11 @@ import { browserTool } from "agents/browser/ai-sdk";
 import { type ToolSet, tool } from "ai";
 import { z } from "zod";
 import {
+	BrowserBudgetExceededError,
+	browserBudgetExhaustedResult,
+	type BrowserBudgetUsage,
+} from "./browser-budget-store-do";
+import {
 	browserInteractionTools,
 	isBrowserInteractionTool,
 } from "./browser-interaction-tools";
@@ -480,8 +485,13 @@ export interface BrowserToolGates {
 		toolName: string,
 		decision: Extract<BrowserEgressDecision, { decision: "deny" }>,
 	): Promise<void>;
-	/** Throws once the daily budget is spent. */
+	/** Throws {@link BrowserBudgetExceededError} once the daily budget is spent. */
 	consumeBudget(): void;
+	/** Records an exhausted budget; the tool then returns a result, not an error. */
+	onBudgetExhausted?(
+		toolName: string,
+		usage: BrowserBudgetUsage,
+	): void | Promise<void>;
 	/** Retains quick action results. Interactive tools project their own results. */
 	retain(result: unknown): Promise<unknown>;
 }
@@ -530,7 +540,13 @@ export function governBrowserTools(
 									`Browser egress denied (${egress.reason}${egress.hostname ? `: ${egress.hostname}` : ""})`,
 								);
 							}
-							gates.consumeBudget();
+							try {
+								gates.consumeBudget();
+							} catch (error) {
+								if (!(error instanceof BrowserBudgetExceededError)) throw error;
+								await gates.onBudgetExhausted?.(name, error.usage);
+								return browserBudgetExhaustedResult(name, error.usage);
+							}
 							const result = await execute(input as never, options as never);
 							return interactive ? result : gates.retain(result);
 						},
