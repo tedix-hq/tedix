@@ -18,7 +18,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import * as z from "zod";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { resolveContractEndpoint } from "@tedix/api-contract/utils/contract-routers";
-import { PLATFORM_OPERATOR_TOOL_DEFINITIONS } from "./platform-operator-tools";
 import { createNativeDescriptorLookup } from "./registration/bootstrap";
 import { enforceNativeToolScopeGate } from "./tool-registration-policy";
 

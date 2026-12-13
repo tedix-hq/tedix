@@ -1,0 +1,75 @@
+export const EXECUTION_TOOLS = [
+	{
+		toolId: "list_os_gadget_executions",
+		endpoint: "osWorkspaces/executions/list",
+		kind: "read",
+	},
+	{
+		toolId: "copy_os_gadget_execution_output",
+		endpoint: "osWorkspaces/executions/copyOutput",
+		kind: "write",
+	},
+	{
+		toolId: "archive_detached_os_gadget_execution_outputs",
+		endpoint: "osWorkspaces/executions/archiveDetachedOutputs",
+		kind: "write",
+	},
+	{
+		toolId: "get_os_gadget_execution",
+		endpoint: "osWorkspaces/executions/get",
+		kind: "read",
+	},
+] as const;
+
+export const OUTPUT_TOOLS = [
+	{
+		toolId: "list_os_outputs",
+		endpoint: "osWorkspaces/outputs/list",
+		kind: "read",
+	},
+	{
+		toolId: "create_os_output",
+		endpoint: "osWorkspaces/outputs/create",
+		kind: "write",
+	},
+	{
+		toolId: "get_os_output",
+		endpoint: "osWorkspaces/outputs/get",
+		kind: "read",
+	},
+	{
+		toolId: "revise_os_output",
+		endpoint: "osWorkspaces/outputs/revise",
+		kind: "write",
+	},
+	{
+		toolId: "patch_os_document",
+		endpoint: "osWorkspaces/outputs/patchDocument",
+		kind: "write",
+	},
+	{
+		toolId: "patch_os_slides",
+		endpoint: "osWorkspaces/outputs/patchSlides",
+		kind: "write",
+	},
+	{
+		toolId: "set_os_sheet_range",
+		endpoint: "osWorkspaces/outputs/setSheetRange",
+		kind: "write",
+	},
+	{
+		toolId: "export_os_output",
+		endpoint: "osWorkspaces/outputs/export",
+		kind: "write",
+	},
+	{
+		toolId: "archive_os_output",
+		endpoint: "osWorkspaces/outputs/archive",
+		kind: "write",
+	},
+	{
+		toolId: "restore_os_output",
+		endpoint: "osWorkspaces/outputs/restore",
+		kind: "write",
+	},
+] as const;
