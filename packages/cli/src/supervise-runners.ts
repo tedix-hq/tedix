@@ -13,6 +13,7 @@ import {
 	openSync,
 	readFileSync,
 	readdirSync,
+	readlinkSync,
 	readSync,
 	renameSync,
 	rmSync,
@@ -30,7 +31,9 @@ import {
 	RunnerPolicyCache,
 } from "./runner-policy-client";
 import { laneChildEnv } from "./lane-child-env";
-import { selfCommand } from "./shared";
+import { fileLockOwnerPid } from "./local-file-lock";
+import { kernelProcessTable } from "./process-facts";
+import { CLI_VERSION, selfCommand } from "./shared";
 import { alive, configDir, supervisorLog } from "./supervise-drivers";
 import {
 	readDutyStatuses,
@@ -158,6 +161,8 @@ export function readRunnerLockWait(
 	}
 }
 
+const LANE_SERVE_COMMAND = /\slane serve(\s|$)/;
+
 /**
  * True when `pid` is a `tedix lane serve` process, so a reused pid is never
  * killed. Read with `ps`: the kernel argument read returns nothing for the
@@ -169,7 +174,71 @@ function runnerProcess(pid: number): boolean {
 		timeout: 2000,
 		killSignal: "SIGKILL",
 	});
-	return listed.status === 0 && /\slane serve(\s|$)/.test(listed.stdout);
+	return listed.status === 0 && LANE_SERVE_COMMAND.test(listed.stdout);
+}
+
+/**
+ * Older supervisors could forget an outliving child when they replaced its
+ * record. The inherited stderr file still ties that process to this exact
+ * config directory and dispatcher key. Descendants can inherit it too, so
+ * callers must separately verify that a writer is a lane serve process.
+ */
+function runnerLogOwners(logs: string[]): Map<string, number[]> | undefined {
+	const owners = new Map<string, number[]>();
+	const paths = new Set(logs.filter((log) => existsSync(log)));
+	if (!paths.size) return owners;
+	const record = (path: string, pid: number) => {
+		if (!paths.has(path)) return;
+		const pids = owners.get(path) ?? [];
+		pids.push(pid);
+		owners.set(path, pids);
+	};
+	if (process.platform === "linux") {
+		const processes = kernelProcessTable();
+		if (!processes) return;
+		for (const { pid, pgid, args } of processes) {
+			if (pid <= 1 || pid !== pgid || !LANE_SERVE_COMMAND.test(args)) continue;
+			try {
+				record(readlinkSync(`/proc/${pid}/fd/2`), pid);
+			} catch {
+				/* Exited or owned by another user. */
+			}
+		}
+		return owners;
+	}
+	// Narrow lsof to process-group leaders running lane serve. A whole-machine
+	// descriptor scan can expire during a busy supervisor restart.
+	const listed = spawnSync("ps", ["-axww", "-o", "pid=,pgid=,command="], {
+		encoding: "utf8",
+		timeout: 2000,
+		killSignal: "SIGKILL",
+	});
+	if (listed.status !== 0) return;
+	const candidates = listed.stdout.split("\n").flatMap((line) => {
+		const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+		return match && match[1] === match[2] && LANE_SERVE_COMMAND.test(match[3]!)
+			? [match[1]!]
+			: [];
+	});
+	if (!candidates.length) return owners;
+	const result = spawnSync(
+		process.platform === "darwin" ? "/usr/sbin/lsof" : "lsof",
+		["-w", "-a", "-p", candidates.join(","), "-d", "2", "-Fpn", "--", ...paths],
+		{
+			encoding: "utf8",
+			timeout: 5000,
+			killSignal: "SIGKILL",
+		},
+	);
+	if (result.error || result.signal) return;
+	let pid = 0;
+	for (const field of result.stdout?.split("\n") ?? []) {
+		if (field.startsWith("p")) pid = Number(field.slice(1));
+		if (!field.startsWith("n") || !Number.isSafeInteger(pid) || pid <= 1)
+			continue;
+		record(field.slice(1), pid);
+	}
+	return owners;
 }
 
 /** A longer gap between checks means this machine slept; passes restart from waking. */
@@ -644,11 +713,17 @@ export interface RunnerDutiesDeps {
 	runnerProcess?: (pid: number) => boolean;
 	/** Kills a runner's process group; tests record the call. */
 	kill?: (pid: number) => void;
+	runnerLogOwners?: typeof runnerLogOwners;
+	signalRunner?: (pid: number, signal: NodeJS.Signals) => void;
 }
 
 /** Keeps the configured dispatchers running; one instance per supervisor. */
 export class RunnerDuties {
 	private readonly running = new Map<string, Running>();
+	private readonly retiring = new Map<
+		string,
+		Map<number, { identity: string; since: number }>
+	>();
 	private readonly exits = new Map<string, number[]>();
 	private readonly restartAt = new Map<string, number>();
 	private configError: string | undefined;
@@ -812,6 +887,11 @@ export class RunnerDuties {
 				},
 				now,
 			);
+		const logOwners = (this.deps.runnerLogOwners ?? runnerLogOwners)(
+			[...wanted].flatMap(([key, runner]) =>
+				this.running.has(key) ? [] : [runnerLogPath(this.deps.env, runner)],
+			),
+		);
 		for (const [key, runner] of wanted) {
 			const entry = this.running.get(key);
 			if (
@@ -853,8 +933,21 @@ export class RunnerDuties {
 				this.noteExit(key, runner, null, now);
 			}
 			if (!this.running.has(key)) {
-				const adopted = this.adopt(key, runner, now);
-				if (adopted) continue;
+				const logPath = runnerLogPath(this.deps.env, runner);
+				if (!logOwners && existsSync(logPath)) {
+					this.record(
+						runner,
+						{
+							state: "waiting",
+							lastProblem:
+								"Could not check the runner log for earlier processes",
+						},
+						now,
+					);
+					continue;
+				}
+				if (this.reconcile(key, runner, now, logOwners?.get(logPath) ?? []))
+					continue;
 				const due = this.restartAt.get(key) ?? 0;
 				if (due > now) {
 					this.record(
@@ -880,55 +973,135 @@ export class RunnerDuties {
 			this.log(`runner ${entry.runner.executor} now on ${entry.version}`);
 	}
 
-	private adopt(key: string, runner: RunnerDuty, now: number): boolean {
+	/** Adopt a current runner or wait for confirmed predecessors to exit. */
+	private reconcile(
+		key: string,
+		runner: RunnerDuty,
+		now: number,
+		logPids: number[],
+	): boolean {
+		let retained: {
+			pid?: number;
+			startedAt?: number;
+			identity?: string;
+			stopRequestedAt?: number;
+		} = {};
 		try {
-			const state = JSON.parse(readFileSync(this.childPath(runner), "utf8"));
+			retained = JSON.parse(readFileSync(this.childPath(runner), "utf8")) ?? {};
+		} catch {
+			/* No usable child record. */
+		}
+		const pending = this.retiring.get(key);
+		const predecessors = new Map<number, string>();
+		for (const [pid, previous] of pending ?? []) {
+			if (this.identity(pid, runner) === previous.identity)
+				predecessors.set(pid, previous.identity);
+		}
+		for (const pid of logPids) {
+			if (predecessors.has(pid)) continue;
+			if (!(this.deps.runnerProcess ?? runnerProcess)(pid)) continue;
+			const identity = this.identity(pid, runner);
+			if (identity) predecessors.set(pid, identity);
+		}
+		const pid = retained.pid;
+		const startedAt = retained.startedAt;
+		const liveRecord =
+			pid !== undefined && Number.isSafeInteger(pid) && pid > 1 && alive(pid);
+		const identity = liveRecord ? this.identity(pid, runner) : undefined;
+		const verified =
+			liveRecord &&
+			startedAt !== undefined &&
+			Number.isFinite(startedAt) &&
+			startedAt > 0 &&
+			identity &&
+			identity === retained.identity;
+		if (verified) {
+			const directory = join(configDir(this.deps.env), "dispatchers", key);
 			if (
-				Number.isSafeInteger(state.pid) &&
-				state.pid > 0 &&
-				alive(state.pid)
+				!retained.stopRequestedAt &&
+				!pending &&
+				(predecessors.size === 0 ||
+					(predecessors.size === 1 && predecessors.has(pid))) &&
+				dispatcherCliVersion(directory, pid) === CLI_VERSION &&
+				fileLockOwnerPid(join(directory, "lock")) === pid
 			) {
-				const identity = this.identity(state.pid, runner);
-				if (
-					!state.identity ||
-					identity !== state.identity ||
-					!Number.isFinite(state.startedAt) ||
-					state.startedAt <= 0
-				) {
-					this.record(
-						runner,
-						{
-							state: "unknown",
-							lastProblem:
-								"A retained process is alive but its identity could not be verified; waiting for it to exit",
-						},
-						now,
-					);
-					return true;
-				}
-				this.running.set(key, {
-					runner,
-					pid: state.pid,
-					startedAt: state.startedAt,
-					identity,
-				});
+				this.running.set(key, { runner, pid, startedAt, identity });
 				this.record(
 					runner,
 					{
 						state: "running",
-						lastRunAt: new Date(state.startedAt).toISOString(),
+						lastRunAt: new Date(startedAt).toISOString(),
 						lastExecutor: runner.executor,
 						retryAt: null,
 					},
 					now,
 				);
-				this.log(`${runner.executor} adopted (pid ${state.pid})`);
+				this.log(`${runner.executor} adopted (pid ${pid})`);
 				return true;
 			}
-		} catch {
-			/* No child file. */
+			predecessors.set(pid, identity);
+		}
+		const retiring = new Map<number, { identity: string; since: number }>();
+		for (const [pid, identity] of predecessors) {
+			const previous = pending?.get(pid);
+			const stopRequestedAt =
+				verified && pid === retained.pid ? retained.stopRequestedAt : undefined;
+			const since =
+				previous?.identity === identity
+					? previous.since
+					: stopRequestedAt !== undefined &&
+						  Number.isFinite(stopRequestedAt) &&
+						  stopRequestedAt <= now
+						? stopRequestedAt
+						: undefined;
+			retiring.set(pid, { identity, since: since ?? now });
+			if (since === undefined) {
+				this.log(`${runner.executor} stopping earlier runner pid ${pid}`);
+				this.signal(pid, "SIGTERM");
+			} else if (
+				now - since >=
+				RUNNER_STOP_DRAIN_MS + RUNNER_PREDECESSOR_GRACE_MS
+			) {
+				this.log(
+					`${runner.executor} earlier runner pid ${pid} did not exit; sending SIGKILL`,
+				);
+				this.signal(pid, "SIGKILL");
+			}
+		}
+		if (retiring.size) {
+			this.retiring.set(key, retiring);
+			this.record(
+				runner,
+				{
+					state: "waiting",
+					lastProblem: "Waiting for earlier runner processes to exit",
+				},
+				now,
+			);
+			return true;
+		}
+		this.retiring.delete(key);
+		if (liveRecord) {
+			this.record(
+				runner,
+				{
+					state: "unknown",
+					lastProblem:
+						"A retained process is alive but its identity could not be verified; waiting for it to exit",
+				},
+				now,
+			);
+			return true;
 		}
 		return false;
+	}
+
+	private signal(pid: number, signal: NodeJS.Signals) {
+		try {
+			(this.deps.signalRunner ?? process.kill)(pid, signal);
+		} catch {
+			/* The process may have exited after its identity was checked. */
+		}
 	}
 
 	private start(key: string, runner: RunnerDuty, now: number): void {
@@ -966,23 +1139,7 @@ export class RunnerDuties {
 			identity: this.identity(child.pid, runner),
 		};
 		this.running.set(key, entry);
-		try {
-			mkdirSync(join(configDir(this.deps.env), ...RUNNER_RECORDS_DIR), {
-				recursive: true,
-				mode: 0o700,
-			});
-			writeFileSync(
-				this.childPath(runner),
-				JSON.stringify({
-					pid: child.pid,
-					startedAt: now,
-					identity: entry.identity,
-				}),
-				{ mode: 0o600 },
-			);
-		} catch {
-			/* The child runs; the record only helps a later supervisor adopt it. */
-		}
+		this.writeChildRecord(entry);
 		this.log(`${runner.executor} started (pid ${child.pid})`);
 		this.record(
 			runner,
@@ -1130,20 +1287,36 @@ export class RunnerDuties {
 		);
 	}
 
+	private writeChildRecord(entry: Running, stopRequestedAt?: number) {
+		const path = this.childPath(entry.runner);
+		try {
+			mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 });
+			writeFileSync(
+				`${path}.tmp`,
+				JSON.stringify({
+					pid: entry.pid,
+					startedAt: entry.startedAt,
+					identity: entry.identity,
+					stopRequestedAt,
+				}),
+				{ mode: 0o600 },
+			);
+			renameSync(`${path}.tmp`, path);
+		} catch {
+			/* The inherited log still identifies the lane if the record is lost. */
+		}
+	}
+
 	private stopOne(key: string, entry: Running) {
 		this.running.delete(key);
+		this.writeChildRecord(entry, this.now());
 		if (entry.child) entry.child.stop("SIGTERM");
 		else if (
 			entry.identity &&
 			this.identity(entry.pid, entry.runner) === entry.identity
 		) {
-			try {
-				process.kill(entry.pid, "SIGTERM");
-			} catch {
-				/* Already gone. */
-			}
+			this.signal(entry.pid, "SIGTERM");
 		}
-		rmSync(this.childPath(entry.runner), { force: true });
 		this.record(entry.runner, {
 			state: "unknown",
 			lastProblem: "Stop requested; active Work may still be draining",

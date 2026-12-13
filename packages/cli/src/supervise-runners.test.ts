@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { writeDispatcherHealthSource } from "./dispatcher-health";
 import { beginFileLock } from "./local-file-lock";
 import { buildStatusReport, renderStatusReport } from "./status";
 import { listRunners } from "./supervise-runners-command";
@@ -23,6 +24,8 @@ import {
 	type RunnerDuty,
 	runnerKey,
 	runnerLogPath,
+	runnerServeArgs,
+	type RunnerDutiesDeps,
 } from "./supervise-runners";
 const runner = (extra: Partial<RunnerDuty> = {}): RunnerDuty => ({
 	workspace: "fixture",
@@ -48,7 +51,7 @@ describe("running the dispatchers", () => {
 		exit: (code: number) => void;
 		signal?: string;
 	};
-	function setup(identity = (_pid: number) => "fixture-process-identity") {
+	function setup(overrides: Partial<RunnerDutiesDeps> = {}) {
 		const env = { TEDIX_CONFIG_DIR: config };
 		let now = 1_000_000;
 		let nextPid = 100;
@@ -57,7 +60,7 @@ describe("running the dispatchers", () => {
 		const killed: number[] = [];
 		const duties = new RunnerDuties({
 			env,
-			identity,
+			identity: () => "fixture-process-identity",
 			runnerProcess: () => true,
 			kill: (pid) => killed.push(pid),
 			now: () => now,
@@ -80,6 +83,7 @@ describe("running the dispatchers", () => {
 				spawned.push(child);
 				return child;
 			},
+			...overrides,
 		});
 		const write = (runners: RunnerDuty[]) =>
 			writeFileSync(
@@ -215,6 +219,18 @@ describe("running the dispatchers", () => {
 		]);
 	});
 
+	function reportVersion(duty: RunnerDuty, pid: number, version?: string) {
+		const directory = join(config, "dispatchers", runnerKey(duty));
+		mkdirSync(directory, { recursive: true });
+		writeDispatcherHealthSource(
+			directory,
+			{ scope: runnerServeArgs(duty), executor: duty.executor },
+			pid,
+			undefined,
+			version,
+		);
+	}
+
 	test("adopts a child that outlived the previous supervisor instead of starting a second one", () => {
 		const f = setup();
 		f.write([runner()]);
@@ -229,10 +245,110 @@ describe("running the dispatchers", () => {
 			}),
 		);
 		expect(hasRetainedRunners(f.env)).toBe(true);
+		reportVersion(runner(), process.pid);
+		const lock = beginFileLock(
+			join(config, "dispatchers", runnerKey(runner()), "lock"),
+		);
+		try {
+			f.duties.tick();
+			expect(f.spawned).toHaveLength(0);
+			expect(f.lines[0]).toContain(`codex adopted (pid ${process.pid})`);
+			expect(f.duties.status()[0]!.pid).toBe(process.pid);
+		} finally {
+			lock.release();
+		}
+	});
+
+	test("retires a stale recorded runner and an unrecorded log owner before starting the current CLI", () => {
+		const duty = runner();
+		const orphan = 100_000;
+		const signals: [number, NodeJS.Signals][] = [];
+		const live = new Set([process.pid, orphan]);
+		const f = setup({
+			identity: (pid) => (live.has(pid) ? `birth-${pid}` : undefined),
+			runnerLogOwners: () =>
+				new Map([
+					[runnerLogPath(f.env, duty), live.has(orphan) ? [orphan] : []],
+				]),
+			signalRunner: (pid, signal) => {
+				signals.push([pid, signal]);
+				if (signal === "SIGKILL") live.delete(pid);
+			},
+		});
+		f.write([duty]);
+		mkdirSync(join(config, "supervisor", "runners"), { recursive: true });
+		writeFileSync(
+			f.childFile(duty),
+			JSON.stringify({
+				pid: process.pid,
+				startedAt: 1,
+				identity: `birth-${process.pid}`,
+			}),
+		);
+		reportVersion(duty, process.pid, "0.1.0");
 		f.duties.tick();
+		expect(signals).toEqual([
+			[orphan, "SIGTERM"],
+			[process.pid, "SIGTERM"],
+		]);
 		expect(f.spawned).toHaveLength(0);
-		expect(f.lines[0]).toContain(`codex adopted (pid ${process.pid})`);
-		expect(f.duties.status()[0]!.pid).toBe(process.pid);
+
+		// The recorded runner drains; the forgotten runner ignores SIGTERM.
+		live.delete(process.pid);
+		rmSync(f.childFile(duty));
+		f.advance(39_999);
+		f.duties.tick();
+		expect(signals).toHaveLength(2);
+		expect(f.spawned).toHaveLength(0);
+
+		f.advance(1);
+		f.duties.tick();
+		expect(signals.at(-1)).toEqual([orphan, "SIGKILL"]);
+		expect(f.spawned).toHaveLength(0);
+
+		f.duties.tick();
+		f.duties.tick();
+		expect(f.spawned).toHaveLength(1);
+		expect(f.spawned[0]?.args).toEqual(runnerServeArgs(duty));
+	});
+
+	test("a supervisor stop leaves a durable stop request for its replacement", () => {
+		const signals: [number, NodeJS.Signals][] = [];
+		const duty = runner();
+		const f = setup({
+			signalRunner: (pid, signal) => signals.push([pid, signal]),
+		});
+		f.write([duty]);
+		mkdirSync(join(config, "supervisor", "runners"), { recursive: true });
+		writeFileSync(
+			f.childFile(duty),
+			JSON.stringify({
+				pid: process.pid,
+				startedAt: 1,
+				identity: "fixture-process-identity",
+			}),
+		);
+		reportVersion(duty, process.pid);
+		const lock = beginFileLock(
+			join(config, "dispatchers", runnerKey(duty), "lock"),
+		);
+		try {
+			f.duties.tick();
+			f.duties.stop();
+		} finally {
+			lock.release();
+		}
+		expect(signals).toEqual([[process.pid, "SIGTERM"]]);
+		expect(
+			JSON.parse(readFileSync(f.childFile(duty), "utf8")).stopRequestedAt,
+		).toBe(f.now());
+		const replacement = setup({
+			signalRunner: (pid, signal) => signals.push([pid, signal]),
+		});
+		replacement.duties.tick();
+		expect(replacement.duties.status()).toEqual([]);
+		expect(replacement.spawned).toHaveLength(0);
+		expect(signals).toHaveLength(1);
 	});
 
 	test("a live legacy or reused PID is held as unknown, never adopted or stopped", () => {

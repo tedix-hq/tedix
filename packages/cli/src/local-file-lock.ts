@@ -26,6 +26,47 @@ function alive(pid: number): boolean {
 	}
 }
 
+function readClaims(directory: string): Array<{ name: string; claim: Claim }> {
+	const result: Array<{ name: string; claim: Claim }> = [];
+	for (const name of readdirSync(directory)) {
+		if (!name.endsWith(".json")) continue;
+		const claimPath = join(directory, name);
+		let claim: Claim;
+		try {
+			claim = JSON.parse(readFileSync(claimPath, "utf8"));
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+			throw error;
+		}
+		if (
+			!Number.isSafeInteger(claim.pid) ||
+			claim.pid <= 0 ||
+			!Number.isSafeInteger(claim.ticket) ||
+			claim.ticket < 0
+		)
+			throw new Error("Invalid credential lock claim");
+		if (!alive(claim.pid)) {
+			rmSync(claimPath, { force: true });
+			continue;
+		}
+		result.push({ name, claim });
+	}
+	return result;
+}
+
+/** The live owner of a settled lock queue, if one can be established. */
+export function fileLockOwnerPid(directory: string): number | undefined {
+	try {
+		const claims = readClaims(directory);
+		if (claims.some(({ claim }) => claim.ticket === 0)) return;
+		return claims.sort(
+			(a, b) => a.claim.ticket - b.claim.ticket || (a.name < b.name ? -1 : 1),
+		)[0]?.claim.pid;
+	} catch {
+		// Missing or unreadable claims cannot establish ownership.
+	}
+}
+
 /** Lamport bakery mutex: every contender owns a unique claim, so neither
  * crash recovery nor release can unlink a successor's lock. Ticket zero marks
  * choosing; contenders wait until that owner publishes its ordered ticket.
@@ -51,33 +92,6 @@ export function beginFileLock(directory: string): {
 			rmSync(temp, { force: true });
 		}
 	};
-	const claims = (): Array<{ name: string; claim: Claim }> => {
-		const result: Array<{ name: string; claim: Claim }> = [];
-		for (const name of readdirSync(directory)) {
-			if (!name.endsWith(".json")) continue;
-			const claimPath = join(directory, name);
-			let claim: Claim;
-			try {
-				claim = JSON.parse(readFileSync(claimPath, "utf8"));
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-				throw error;
-			}
-			if (
-				!Number.isSafeInteger(claim.pid) ||
-				claim.pid <= 0 ||
-				!Number.isSafeInteger(claim.ticket) ||
-				claim.ticket < 0
-			)
-				throw new Error("Invalid credential lock claim");
-			if (!alive(claim.pid)) {
-				rmSync(claimPath, { force: true });
-				continue;
-			}
-			result.push({ name, claim });
-		}
-		return result;
-	};
 	let released = false;
 	const release = () => {
 		if (!released) {
@@ -88,10 +102,11 @@ export function beginFileLock(directory: string): {
 	try {
 		publish(0);
 		const ticket =
-			Math.max(0, ...claims().map(({ claim }) => claim.ticket)) + 1;
+			Math.max(0, ...readClaims(directory).map(({ claim }) => claim.ticket)) +
+			1;
 		publish(ticket);
 		const blockers = () =>
-			claims().filter(
+			readClaims(directory).filter(
 				({ name, claim }) =>
 					name !== `${id}.json` &&
 					(claim.ticket === 0 ||
