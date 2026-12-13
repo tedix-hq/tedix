@@ -356,17 +356,21 @@ describe("embedded session tenant fence", () => {
 describe("sendMessage receipt", () => {
 	it("returns a contract-valid receipt for a pending durable turn", () => {
 		// The runtime's sync inject answers this shape until the workflow settles.
-		const response = toSendMessageResponse({
-			success: true,
-			run_id: "run-one",
-			session_key: "agent:main:main",
-			assistant: null,
-			pending: true,
-		});
+		const response = toSendMessageResponse(
+			{
+				success: true,
+				run_id: "run-one",
+				session_key: "agent:main:main",
+				assistant: null,
+				pending: true,
+			},
+			"cto",
+		);
 		expect(TediSendMessageResponseSchema.parse(response)).toEqual({
 			success: true,
 			runId: "run-one",
 			sessionKey: "agent:main:main",
+			conversationId: "cto:agent:main:main",
 			pending: true,
 		});
 	});

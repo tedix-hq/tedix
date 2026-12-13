@@ -1232,7 +1232,13 @@ export const TediSendMessageResponseSchema = z.object({
 		.boolean()
 		.optional()
 		.describe(
-			"True when the turn was accepted but has not settled yet; read the run by runId for the reply.",
+			"True when the turn was accepted but has not settled yet; read the reply with read_messages on conversationId.",
+		),
+	conversationId: z
+		.string()
+		.optional()
+		.describe(
+			"The tedi conversation this turn landed in. read_messages with this id returns the reply once the run settles; list_cognitive_runtime_events with runId shows its progress.",
 		),
 	assistant: z
 		.object({

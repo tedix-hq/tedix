@@ -8,6 +8,7 @@ import type {
 } from "@tedix/api-contract/schemas/embedded-widget-access";
 import type { HostDelegation } from "@tedix/api-contract/schemas/host-delegation";
 import type { TediSendMessageResponse } from "@tedix/api-contract/schemas/tedi";
+import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 /**
  * Tedis Router - runtime messaging.
  */
@@ -45,12 +46,21 @@ import {
 
 export function toSendMessageResponse(
 	result: Awaited<ReturnType<typeof injectAgentMessage>>,
+	tediRef?: string,
 ): TediSendMessageResponse {
 	return {
 		success: result.success,
 		...(result.error ? { error: result.error } : {}),
 		...(result.run_id ? { runId: result.run_id } : {}),
 		...(result.session_key ? { sessionKey: result.session_key } : {}),
+		...(result.session_key && tediRef
+			? {
+					conversationId: buildTediConversationId({
+						tediRef,
+						sessionKey: result.session_key,
+					}),
+				}
+			: {}),
 		...(result.pending || (result.accepted && !result.assistant)
 			? { pending: true }
 			: {}),
@@ -75,7 +85,7 @@ export const sendMessageProcedure = authedTedisOs.sendMessage
 				message: input.message,
 				session: input.session,
 			});
-			return toSendMessageResponse(result);
+			return toSendMessageResponse(result, tedi.slug || tedi.id);
 		} catch (error) {
 			throw createError(
 				ErrorCodes.SERVICE_UNAVAILABLE,
