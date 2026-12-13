@@ -89,6 +89,7 @@ import {
 } from "./runtime-tool-authority";
 import { runtimeTrace, type RuntimeTraceHost } from "./runtime-trace";
 import { runtimeWorkflow, type RuntimeWorkflowHost } from "./runtime-workflow";
+import { runtimeWorkflowImages } from "./runtime-workflow-images";
 import {
 	runtimeWorkstation,
 	type RuntimeWorkstationHost,
@@ -3030,14 +3031,14 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 
 	private workflowImageCleanup?: WorkflowImageCleanup;
 	private imageCleanupJournal(): WorkflowImageCleanup {
-		return runtimeWorkflow.imageCleanupJournal.call(this.workflowHost());
+		return runtimeWorkflowImages.imageCleanupJournal.call(this.workflowHost());
 	}
 	private async prepareNativeConversationImages(
 		input: Parameters<
-			typeof runtimeWorkflow.prepareNativeConversationImages
+			typeof runtimeWorkflowImages.prepareNativeConversationImages
 		>[0],
 	) {
-		return runtimeWorkflow.prepareNativeConversationImages.call(
+		return runtimeWorkflowImages.prepareNativeConversationImages.call(
 			this.workflowHost(),
 			input,
 		);
@@ -3048,7 +3049,7 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		images: TurnImagePart[],
 		sessionKey: string,
 	): Promise<WorkflowImageRef[]> {
-		return runtimeWorkflow.prepareWorkflowImages.call(
+		return runtimeWorkflowImages.prepareWorkflowImages.call(
 			this.workflowHost(),
 			runId,
 			workflowInstanceId,
@@ -3057,12 +3058,14 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		);
 	}
 	async cleanupChatWorkflowImages(
-		input: Parameters<typeof runtimeWorkflow.cleanupChatWorkflowImages>[0],
+		input: Parameters<
+			typeof runtimeWorkflowImages.cleanupChatWorkflowImages
+		>[0],
 	): Promise<void> {
 		return withCoreStore(
 			this.env,
 			() =>
-				runtimeWorkflow.cleanupChatWorkflowImages.call(
+				runtimeWorkflowImages.cleanupChatWorkflowImages.call(
 					this.workflowHost(),
 					input,
 				),
