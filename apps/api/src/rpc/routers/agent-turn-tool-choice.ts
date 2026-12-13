@@ -467,8 +467,13 @@ async function decideTool(
 					: subscription
 						? 10_080
 						: undefined;
+			// Direct providers can report failures without a quota. Keep the
+			// runner's allowance and reset together for direct routes.
+			const direct = tool.executor !== "t3" ? tool.load : undefined;
 			const reading =
-				capacity ?? (tool.executor !== "t3" ? tool.load : undefined);
+				direct?.resetsAt && direct.allowanceLeftPercent !== null
+					? direct
+					: capacity;
 			const pace =
 				windowMinutes &&
 				reading?.resetsAt &&

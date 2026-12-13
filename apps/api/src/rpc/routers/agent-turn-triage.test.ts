@@ -1017,6 +1017,57 @@ it("keeps routes without computer use out of the draw, even on the same tool", a
 	});
 });
 
+it.each([
+	["claude-code", "anthropic", "codex"],
+	["codex", "openai", "claude-code"],
+] as const)(
+	"paces direct %s when its provider reports failures but no quota",
+	async (executor, provider, alternative) => {
+		const { env, sqlite } = createEnv(async () => null);
+		sqlite.exec("PRAGMA foreign_keys=OFF");
+		const context = apiKeyContext(env, ["mcp:messaging.read"]);
+		await context.db.insert(workAttemptOutcomes).values({
+			...outcome("direct", "example", null, "succeeded"),
+			tool: executor,
+		});
+		const result = await client(context).chooseTool({
+			title: "Implement an example",
+			workItemId: "weekly-task",
+			workKind: "coding",
+			tools: [
+				{
+					executor,
+					strengths: "Coding",
+					load: {
+						running: 0,
+						waiting: 0,
+						recent: null,
+						allowanceLeftPercent: 1,
+						resetsAt: new Date(Date.now() + 1.4 * 86_400_000).toISOString(),
+						providerCapacity: [
+							{
+								provider,
+								allowanceLeftPercent: null,
+								resetsAt: null,
+								backoffUntil: null,
+								recentAttempts: 2,
+								fastOrLimitFailureShare: 0.5,
+							},
+						],
+					},
+				},
+				{ executor: alternative, strengths: "Coding" },
+			],
+		});
+		expect(result).toMatchObject({
+			executor: alternative,
+			reason: expect.stringContaining(
+				"paced: 1% left with 20% of the week to go",
+			),
+		});
+	},
+);
+
 it("seeds a new route from its family and paces its shared subscription", async ({
 	onTestFinished,
 }) => {
