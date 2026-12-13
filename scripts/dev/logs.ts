@@ -156,7 +156,8 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 		event: source.event ?? source._tr ?? source.eventType,
 		level: source.level,
 		outcome: source.outcome,
-		...(source.event === "tool_execution.handler_failed"
+		...(source.event === "tool_execution.handler_failed" ||
+		source.event === "jwt.validation_failed"
 			? { reason: source.reason }
 			: {}),
 		phase: source.phase,

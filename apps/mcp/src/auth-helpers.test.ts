@@ -215,6 +215,43 @@ describe("validateAuth audience enforcement", () => {
 		DESCOPE_PROJECT_ID: "project-id",
 	} as unknown as CloudflareEnv;
 
+	it("logs bounded failure reasons without token or error details", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const malformed = Object.assign(new Error("secret token"), {
+			name: "JWTInvalid",
+		});
+		for (const [error, reason] of [
+			[new TokenValidationError("expired", "TOKEN_EXPIRED"), "expired"],
+			[
+				new TokenValidationError(
+					"audience mismatch",
+					"CLAIM_VALIDATION_FAILED",
+				),
+				"audience",
+			],
+			[
+				new TokenValidationError("issuer mismatch", "CLAIM_VALIDATION_FAILED"),
+				"issuer",
+			],
+			[
+				new TokenValidationError("bad signature", "SIGNATURE_INVALID"),
+				"signature",
+			],
+			[
+				new TokenValidationError("bad token", "VALIDATION_FAILED", malformed),
+				"malformed",
+			],
+			[new Error("secret token"), "unknown"],
+		] as const) {
+			validateTokenMock.mockRejectedValueOnce(error);
+			await validateAuth(request, env, { expectedAudience });
+			const event = warn.mock.calls.at(-1)?.[0];
+			expect(event).toMatchObject({ event: "jwt.validation_failed", reason });
+			expect(JSON.stringify(event)).not.toContain("secret token");
+			expect(JSON.stringify(event)).not.toContain("eyJ.test.token");
+		}
+	});
+
 	it("rejects a token that the validator reports for an unrelated audience", async () => {
 		validateTokenMock.mockRejectedValue(
 			new TokenValidationError("Audience mismatch", "CLAIM_VALIDATION_FAILED"),

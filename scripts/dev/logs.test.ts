@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import { buildQuery, compactRow, filterGatewayEvents } from "./logs.ts";
 
+test("keeps JWT failure reason in compact logs", () => {
+	const source = { event: "jwt.validation_failed", reason: "expired" };
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
+		source,
+	);
+});
+
 test("keeps the step name so cache budget errors can be counted by step", () => {
 	const source = {
 		event: "step_budget.exceeded",

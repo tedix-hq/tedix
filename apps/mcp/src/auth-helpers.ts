@@ -46,6 +46,25 @@ import { extractRequiredScopes } from "./mcp-tool-scopes";
 const authLog = createMcpLogger("mcp.auth.jwt");
 const BROWSER_CAPABILITY_SCOPES = new Set<string>(CAPABILITY_SCOPES);
 
+function jwtFailureReason(error: unknown): string {
+	if (!(error instanceof TokenValidationError)) return "unknown";
+	if (error.code === "TOKEN_EXPIRED") return "expired";
+	if (error.code === "SIGNATURE_INVALID") return "signature";
+	if (error.code === "KEYS_UNAVAILABLE") return "keys_unavailable";
+	const cause = error.cause;
+	const claim =
+		cause && typeof cause === "object" && "claim" in cause
+			? cause.claim
+			: undefined;
+	if (claim === "aud" || /audience|"aud" claim/i.test(error.message))
+		return "audience";
+	if (claim === "iss" || /issuer|"iss" claim/i.test(error.message))
+		return "issuer";
+	if (cause instanceof Error && /^(JWTInvalid|JWSInvalid)$/.test(cause.name))
+		return "malformed";
+	return "unknown";
+}
+
 // =============================================================================
 // TYPES
 // =============================================================================
@@ -397,15 +416,11 @@ export async function validateAuth(
 			authLog.warn("JWT validation failed", {
 				event: "jwt.validation_failed",
 				outcome: "denied",
-				reason:
-					error instanceof TokenValidationError
-						? error.code
-						: "validation_error",
+				reason: jwtFailureReason(error),
 				...(m2mIssuerShape === "legacy"
 					? { unverifiedIssuerShape: m2mIssuerShape }
 					: {}),
 				...(requiredScopes ? { requiredScopes } : {}),
-				error,
 			});
 
 			// The token was never judged: answer retryable, not "sign in again".
