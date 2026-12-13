@@ -11,22 +11,23 @@ import {
 	vi,
 } from "vite-plus/test";
 
-const { getApiClient, listByApp, getRunArtifact } = await vi.hoisted(
-	async () => {
+const { getApiClient, listByApp, listSummariesByApps, getRunArtifact } =
+	await vi.hoisted(async () => {
 		const { createGatewayLedgerApi } =
 			await import("../../test/gateway-ledger");
 		const listByApp = vi.fn();
+		const listSummariesByApps = vi.fn();
 		const getRunArtifact = vi.fn();
 		return {
 			listByApp,
+			listSummariesByApps,
 			getRunArtifact,
 			getApiClient: vi.fn(() => ({
 				audit: createGatewayLedgerApi(),
-				skills: { listByApp, getRunArtifact },
+				skills: { listByApp, listSummariesByApps, getRunArtifact },
 			})),
 		};
-	},
-);
+	});
 
 vi.mock("./code-run-admission", () => ({
 	admitCodeModeRun: vi.fn(async () => ({ allowed: true })),
@@ -247,6 +248,83 @@ function catalogRow(
 		...overrides,
 	} as import("./server-context").AppTool;
 }
+
+it("defers shard-backed skill enrichment until code calls discovery", async () => {
+	const cached = createCachedData();
+	const sourceApp = "fixture-skill-source";
+	const tool = catalogRow({
+		id: "fixture-shard-tool",
+		toolId: "fixture__get_item",
+		description: "Get the fixture item.",
+		config: {
+			transport: "rpc",
+			endpoint: "apps/getBySlugWithTools",
+			_aggregateNamespace: "fixture",
+			_sourceAppId: sourceApp,
+			_discoveryShard: true,
+		},
+	});
+	cached.tools = [tool];
+	cached.metadata = {
+		mcpConfig: {
+			authMode: "authenticated",
+			capabilities: [],
+			enforcePolicies: false,
+			codeMode: true,
+			toolScopes: { fixture: ["mcp:apps.read"] },
+		},
+	};
+	listSummariesByApps.mockReset();
+	listSummariesByApps.mockResolvedValue({
+		summariesByApp: {
+			[sourceApp]: [{ ...SKILL_ROW, toolIds: [tool.id] }],
+		},
+	});
+	const server = await buildMcpServer(
+		cached,
+		{ authType: "oauth", scopes: ["mcp:apps.read"] },
+		{ ...createEnv(), LOADER: {} } as CloudflareEnv,
+		createExecutionContext(),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		"code",
+		undefined,
+		undefined,
+		undefined,
+		false,
+		async (row) => row,
+	);
+	const { request } = await connectLegacyClient(server);
+	const invoke = (callable: string, args: Record<string, unknown> = {}) =>
+		request("tools/call", {
+			name: "code",
+			arguments: { invocation: { callable, args } },
+		});
+	expect(
+		(await invoke("codemode.__runtime")).result?.structuredContent,
+	).toMatchObject({ result: { mode: "stateless" } });
+	expect(listSummariesByApps).not.toHaveBeenCalled();
+
+	const discovered = await invoke("discover.search", {
+		namespace: "fixture",
+		detail: "full",
+	});
+	expect(discovered.result?.structuredContent).toMatchObject({
+		result: {
+			results: [
+				expect.objectContaining({
+					callable: "fixture.get_item",
+					description: expect.stringContaining(SKILL_ROW.title),
+				}),
+			],
+		},
+	});
+	expect(listSummariesByApps).toHaveBeenCalledOnce();
+	expect(tool.description).toBe("Get the fixture item.");
+	await server.close();
+});
 
 it("keeps interleaved factory-built caller catalogs isolated on the shared handler", async () => {
 	const { McpServer } = await import("@modelcontextprotocol/server");

@@ -36,8 +36,20 @@ export function resolveLazyCatalogProvider(
 	namespaceOverrides: Record<string, string> | undefined,
 	executionRefs: CodeModeExecutionRefs,
 	collisionKeys: ReadonlySet<string>,
+	enrichDiscovery?: () => Promise<void>,
 ): ResolvedProvider {
-	let resolved: ResolvedProvider | undefined;
+	let resolving: Promise<ResolvedProvider> | undefined;
+	const resolveCatalog = async () => {
+		await enrichDiscovery?.();
+		return resolveProvider(
+			buildCatalogProvider(
+				serverCtx,
+				namespaceOverrides,
+				executionRefs,
+				collisionKeys,
+			),
+		);
+	};
 	return {
 		name: "discover",
 		fns: Object.fromEntries(
@@ -51,14 +63,7 @@ export function resolveLazyCatalogProvider(
 			].map((name) => [
 				name,
 				async (...args: unknown[]) => {
-					resolved ??= resolveProvider(
-						buildCatalogProvider(
-							serverCtx,
-							namespaceOverrides,
-							executionRefs,
-							collisionKeys,
-						),
-					);
+					const resolved = await (resolving ??= resolveCatalog());
 					const result = await resolved.fns[name]!(...args);
 					// Token telemetry: discovery output stays in the sandbox, but its
 					// size is what a direct client would have read. read_result pages

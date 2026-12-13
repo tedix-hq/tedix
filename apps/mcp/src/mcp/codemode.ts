@@ -207,6 +207,7 @@ function createExecutionRefs(): CodeModeExecutionRefs {
 export async function registerCodeModeTools(
 	server: McpServer,
 	serverCtx: ServerContext,
+	enrichDiscovery?: () => Promise<void>,
 ): Promise<boolean> {
 	const env = serverCtx.env;
 
@@ -653,6 +654,7 @@ export async function registerCodeModeTools(
 				namespaceOverrides,
 				executionRefs,
 				collisionKeys,
+				enrichDiscovery,
 			);
 			const resolvedUiProvider = resolveProvider(buildUiProvider(serverCtx));
 			for (const name of [

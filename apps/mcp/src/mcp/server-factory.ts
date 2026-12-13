@@ -1032,19 +1032,20 @@ export async function buildMcpServer(
 			? new Set([requestedToolName])
 			: null;
 
+	// Count owners before applying caller filters. An opted-in name must identify
+	// one hydrated row even when the other owner would not be exposed.
+	const seenToolIds = new Set<string>();
+	const duplicateToolIds = new Set<string>();
+	for (const { toolId } of cachedData.tools) {
+		if (seenToolIds.has(toolId)) duplicateToolIds.add(toolId);
+		else seenToolIds.add(toolId);
+	}
 	for (const tool of cachedData.tools) {
-		// An opted-in name must identify exactly one hydrated owner before Map insertion.
-		if (
-			tool.config?.nativeDirect === true &&
-			cachedData.tools.filter((candidate) => candidate.toolId === tool.toolId)
-				.length !== 1
-		)
-			continue;
+		const duplicate = duplicateToolIds.has(tool.toolId);
+		if (tool.config?.nativeDirect === true && duplicate) continue;
 		if (
 			tool.config?.transport === "catalog" &&
-			(!isConfiguredCatalogTool(tool) ||
-				cachedData.tools.filter((candidate) => candidate.toolId === tool.toolId)
-					.length !== 1)
+			(!isConfiguredCatalogTool(tool) || duplicate)
 		)
 			continue;
 		if (allowSet && !allowSet.has(tool.toolId)) continue;
@@ -1063,9 +1064,12 @@ export async function buildMcpServer(
 		);
 	}
 
-	// Enrich aggregated tools with skills from their source apps (before Code Mode
-	// catalog build, which snapshots descriptions statically)
-	if (!skipCodeMode || directCatalog) await enrichToolsWithSkills(serverCtx);
+	// A named shard-backed Code Mode call needs skill descriptions only if its
+	// program opens discovery. Keep that lookup off the normal execution path.
+	const shardCodeCall =
+		requestedToolName === "code" && codeModeRequested && !!loadDiscoveryTool;
+	if ((!skipCodeMode || directCatalog) && !shardCodeCall)
+		await enrichToolsWithSkills(serverCtx);
 
 	// Register tools — Code Mode or standard
 	// Programmatic callers get compact Code Mode for discovery and outer Code
@@ -1075,12 +1079,19 @@ export async function buildMcpServer(
 	if (codeModeRequested && !skipCodeMode) {
 		// Compact handshakes and direct native calls do not need this execution graph.
 		const { registerCodeModeTools } = await import("./codemode");
-		codeModeActive = await registerCodeModeTools(server, serverCtx);
+		codeModeActive = await registerCodeModeTools(
+			server,
+			serverCtx,
+			shardCodeCall ? () => enrichToolsWithSkills(serverCtx) : undefined,
+		);
+		if (!codeModeActive && shardCodeCall)
+			await enrichToolsWithSkills(serverCtx);
 	}
 
-	// Compact handshakes never build a server or need the tool execution graph.
-	const { registerDynamicTool } = await import("./widget-tool-registration");
-	if (codeModeActive) {
+	// This shard-backed request contains only the named Code Mode call. It
+	// cannot invoke a native tool or read a widget from this server.
+	if (codeModeActive && !shardCodeCall) {
+		const { registerDynamicTool } = await import("./widget-tool-registration");
 		registerAccountProfile(serverCtx);
 		registerGetInfoTool(serverCtx, cachedData.tools);
 		// Code Mode is the compact agent surface: `code` for discovery/execution and
@@ -1122,7 +1133,8 @@ export async function buildMcpServer(
 				});
 			}
 		}
-	} else {
+	} else if (!codeModeActive) {
+		const { registerDynamicTool } = await import("./widget-tool-registration");
 		// Standard mode: register all tools individually
 		// Internal service callers skip bootstrap tools/resources entirely:
 		//   • get_info / __track_widget_analytics are chat-client helpers.
@@ -1164,7 +1176,7 @@ export async function buildMcpServer(
 	}
 
 	console.log(
-		`[MCP] Built server "${serverName}" v${serverVersion} with ${serverCtx.registeredTools.size} tools in ${Date.now() - startTime}ms`,
+		`[MCP] Built server "${serverName}" v${serverVersion} with ${serverCtx.registeredTools.size + Number(codeModeActive)} tools in ${Date.now() - startTime}ms`,
 	);
 
 	trackMcpEvent(env, {
