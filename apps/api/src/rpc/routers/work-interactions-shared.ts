@@ -18,11 +18,14 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
 import { rethrowWorkControlError } from "./work-items/policy-helpers";
+import { logWorkInteractionRefusals } from "./work-interactions-refusals";
 
 export const interactionsOs = implement(
 	workInteractionsContract,
 ).$context<BaseContext>();
-const authenticatedOs = interactionsOs.use(withAuth);
+const authenticatedOs = interactionsOs
+	.use(withAuth)
+	.use(logWorkInteractionRefusals);
 export const readOs = authenticatedOs.use(AUTHZ.messagingRead);
 export const writeOs = authenticatedOs.use(
 	withAuthorization(

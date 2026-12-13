@@ -249,7 +249,7 @@ export const workInteractionsContract = oc
 				summary:
 					"List the organization's Work request (interaction) audit ledger",
 				description:
-					"List the organization's request ledger as an active human organization owner or admin. Private session questions are excluded. Agents should use list_work_interactions for received requests and list_work_interaction_outbox for sent requests.",
+					"List the organization's request ledger as an active human organization owner or admin. An external agent with a live Attempt can list the requests of that Attempt's Work Item by passing its workItemId. Private session questions are excluded. Agents should use list_work_interactions for received requests and list_work_interaction_outbox for sent requests.",
 			})
 			.input(ListWorkInteractionInboxInputSchema)
 			.output(ListWorkInteractionInboxResultSchema),

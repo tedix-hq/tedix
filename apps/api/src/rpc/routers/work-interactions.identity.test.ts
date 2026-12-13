@@ -844,8 +844,41 @@ describe("Work interaction canonical actor projections", () => {
 					code: "FORBIDDEN",
 				});
 			}
+			const warn = vi.spyOn(console, "warn");
 			await expect(
 				runner(otherSessionId).get({ requestId: request.id }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			expect(warn).toHaveBeenCalledWith(
+				"[workInteractions] refused",
+				expect.objectContaining({
+					event: "work_interaction.refused",
+					procedure: "get",
+					callerType: "external_agent",
+					callerRelation: "none",
+					idSource: "work_unscoped_caller",
+				}),
+			);
+			warn.mockRestore();
+			const audited = await active.listAudit({
+				workItemId: WORK_ITEM_ID,
+				limit: 50,
+			});
+			expect(audited.data.map((row) => row.request.id)).toContain(request.id);
+			expect(audited.data.map((row) => row.request.id)).not.toContain(
+				privateQuestion.id,
+			);
+			for (const input of [
+				{ limit: 50 },
+				{ workItemId: otherWorkId, limit: 50 },
+			])
+				await expect(active.listAudit(input)).rejects.toMatchObject({
+					code: "FORBIDDEN",
+				});
+			await expect(
+				runner(otherSessionId).listAudit({
+					workItemId: WORK_ITEM_ID,
+					limit: 50,
+				}),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 			vi.setSystemTime(new Date(expires));
 			await expect(active.get({ requestId: request.id })).rejects.toMatchObject(

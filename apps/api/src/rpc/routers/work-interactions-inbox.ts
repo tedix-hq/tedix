@@ -39,6 +39,7 @@ import {
 	verifiedActiveWorkActor,
 } from "./work-items-principal";
 import { requireOwnerAdminWorkReader } from "./work-items/policy-helpers";
+import { hasAuthoritativeExternalWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import {
 	readOs,
 	writeOs,
@@ -487,14 +488,40 @@ export const listOutboxProcedure = readOs.listOutbox.handler(
 	},
 );
 
+/**
+ * The same executor rule as reading one request: an external agent with the
+ * live Attempt on a Work Item reads that Work's requests.
+ */
+async function isLiveExecutorOfWork(
+	context: BaseContext,
+	orgId: string,
+	workItemId: string,
+): Promise<boolean> {
+	const actor = await verifiedActiveWorkActor(context, orgId).catch(() => null);
+	return (
+		actor?.type === "external_agent" &&
+		(await hasAuthoritativeExternalWorkItemAttempt(context.db, {
+			orgId,
+			workItemId,
+			executorId: actor.id,
+			sessionId: actor.sessionId,
+			externalSessionKey: actor.externalSessionKey,
+		}))
+	);
+}
+
 export const listAuditProcedure = readOs.listAudit.handler(
 	async ({ input, context }) => {
 		const orgId = requireOrgId(context);
-		await requireOwnerAdminWorkReader(
-			context,
-			orgId,
-			"Use your request inbox for requests addressed to you or your outbox for requests you created. Reading the organization-wide Work request audit",
-		);
+		if (
+			!input.workItemId ||
+			!(await isLiveExecutorOfWork(context, orgId, input.workItemId))
+		)
+			await requireOwnerAdminWorkReader(
+				context,
+				orgId,
+				"Use your request inbox for requests addressed to you or your outbox for requests you created. Reading the organization-wide Work request audit",
+			);
 		const observedAt = new Date().toISOString();
 		const page = await listWorkInteractionInbox(context.db, {
 			orgId,
