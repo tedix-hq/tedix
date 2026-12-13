@@ -19,6 +19,10 @@ const { getTediById } = vi.hoisted(() => ({ getTediById: vi.fn() }));
 vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedis")>()),
 	getTediById,
+	getTediByIdForOrganization: async (db: unknown, id: string, org: string) => {
+		const tedi = await getTediById(db, id);
+		return tedi?.organizationId === org ? tedi : null;
+	},
 }));
 const target = { id: "customer-worker", organizationId: "customer-org" };
 function context(overrides: Partial<BaseContext> = {}): BaseContext {
@@ -167,7 +171,7 @@ const EXPECTED: Record<TediAccessCaseName, TediAccessOutcome> = {
 	"cross-org m2m with platform:admin": "allow",
 	"system service binding": "FORBIDDEN",
 	"verified MCP edge identity lookup": "allow",
-	"missing sibling tedi": "NOT_FOUND",
+	"missing sibling tedi": "FORBIDDEN",
 	"system organization on a user call": "FORBIDDEN",
 	"cross-org service binding": "FORBIDDEN",
 	"tenant tedi forwarded by verified MCP binding": "FORBIDDEN",
@@ -185,8 +189,8 @@ const EXPECTED: Record<TediAccessCaseName, TediAccessOutcome> = {
 	"user without organization": "FORBIDDEN",
 	"platform-admin user without organization": "FORBIDDEN",
 	"platform api key without organization": "FORBIDDEN",
-	"missing tedi for a same-org user": "NOT_FOUND",
-	"missing tedi for a cross-org user": "NOT_FOUND",
+	"missing tedi for a same-org user": "FORBIDDEN",
+	"missing tedi for a cross-org user": "FORBIDDEN",
 	"missing tedi for a user without organization": "FORBIDDEN",
 	"missing tedi for a platform api key without organization": "FORBIDDEN",
 };

@@ -155,9 +155,17 @@ export async function requireTediAccess(
 		return tedi;
 	}
 
-	const tedi = await getTediById(context.db, tediId);
-	if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
-	if (tedi.organizationId === callerOrgId || identityResolve || platform)
+	if (identityResolve || platform) {
+		const tedi = await getTediById(context.db, tediId);
+		if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
 		return tedi;
-	throw createError(ErrorCodes.FORBIDDEN, "Access denied to this tedi");
+	}
+	// The tenant read carries the caller's organization, so a foreign id is
+	// indistinguishable from a missing one.
+	const tedi = callerOrgId
+		? await getTediByIdForOrganization(context.db, tediId, callerOrgId)
+		: undefined;
+	if (!tedi)
+		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this tedi");
+	return tedi;
 }

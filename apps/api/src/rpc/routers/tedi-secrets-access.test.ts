@@ -5,6 +5,7 @@ import {
 	type TediAccessCaseName,
 	type TediAccessOutcome,
 	lookupTediAccessTarget,
+	lookupTediAccessTargetForOrganization,
 	tediAccessContext,
 } from "../tedi-access-test-cases";
 import { requireTediAccess } from "../tedi-access";
@@ -13,6 +14,7 @@ import { TEDI_SECRETS_TEDI_ACCESS } from "./tedi-secrets";
 vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedis")>()),
 	getTediById: lookupTediAccessTarget,
+	getTediByIdForOrganization: lookupTediAccessTargetForOrganization,
 }));
 
 /**
@@ -31,7 +33,7 @@ const EXPECTED: Record<TediAccessCaseName, TediAccessOutcome> = {
 	"cross-org m2m with platform:admin": "FORBIDDEN",
 	"system service binding": "FORBIDDEN",
 	"verified MCP edge identity lookup": "FORBIDDEN",
-	"missing sibling tedi": "NOT_FOUND",
+	"missing sibling tedi": "FORBIDDEN",
 	"system organization on a user call": "FORBIDDEN",
 	"cross-org service binding": "FORBIDDEN",
 	"tenant tedi forwarded by verified MCP binding": "FORBIDDEN",
@@ -49,8 +51,8 @@ const EXPECTED: Record<TediAccessCaseName, TediAccessOutcome> = {
 	"user without organization": "FORBIDDEN",
 	"platform-admin user without organization": "FORBIDDEN",
 	"platform api key without organization": "FORBIDDEN",
-	"missing tedi for a same-org user": "NOT_FOUND",
-	"missing tedi for a cross-org user": "NOT_FOUND",
+	"missing tedi for a same-org user": "FORBIDDEN",
+	"missing tedi for a cross-org user": "FORBIDDEN",
 	"missing tedi for a user without organization": "FORBIDDEN",
 	"missing tedi for a platform api key without organization": "FORBIDDEN",
 };

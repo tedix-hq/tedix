@@ -10,6 +10,7 @@ import {
 	type TediAccessCaseName,
 	type TediAccessOutcome,
 	lookupTediAccessTarget,
+	lookupTediAccessTargetForOrganization,
 	tediAccessContext,
 } from "../../tedi-access-test-cases";
 import { requireTediAccess } from "./events-policy";
@@ -17,10 +18,7 @@ import { requireTediAccess } from "./events-policy";
 vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedis")>()),
 	getTediById: lookupTediAccessTarget,
-	getTediByIdForOrganization: async (db: unknown, id: string, org: string) =>
-		org === TEDI_ACCESS_TARGET.organizationId
-			? lookupTediAccessTarget(db, id)
-			: null,
+	getTediByIdForOrganization: lookupTediAccessTargetForOrganization,
 }));
 
 /** Caller scope precedes lookup; inaccessible and absent tenant rows are FORBIDDEN. */

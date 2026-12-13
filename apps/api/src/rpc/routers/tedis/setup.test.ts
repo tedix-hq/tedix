@@ -15,6 +15,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tedix/db/queries/tedis", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/tedis")>()),
 	getTediById: mocks.tedi,
+	getTediByIdForOrganization: async (db: unknown, id: string, org: string) => {
+		const tedi = await mocks.tedi(db, id);
+		return tedi?.organizationId === org ? tedi : null;
+	},
 }));
 vi.mock("@tedix/db/queries/apps", () => ({
 	getAppsByOrganization: mocks.apps,

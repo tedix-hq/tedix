@@ -299,3 +299,14 @@ export async function lookupTediAccessTarget(
 ): Promise<typeof TEDI_ACCESS_TARGET | null> {
 	return tediId === TEDI_ACCESS_TARGET.id ? TEDI_ACCESS_TARGET : null;
 }
+
+/** `getTediByIdForOrganization` stand-in: the target exists only in its own org. */
+export async function lookupTediAccessTargetForOrganization(
+	db: unknown,
+	tediId: string,
+	organizationId: string,
+): Promise<typeof TEDI_ACCESS_TARGET | null> {
+	return organizationId === TEDI_ACCESS_TARGET.organizationId
+		? lookupTediAccessTarget(db, tediId)
+		: null;
+}
