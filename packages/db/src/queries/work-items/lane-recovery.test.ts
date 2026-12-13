@@ -7,6 +7,7 @@ import {
 	CHECK_VERDICT_HOLD_REASON,
 	grantLaneAttempt,
 } from "./lane-attempt-grants";
+import { listWorkInteractionInbox } from "./interaction-inbox";
 import { recoverStuckLaneWork } from "./lane-recovery";
 import { readWorkItemReadiness } from "./readiness";
 
@@ -62,6 +63,9 @@ it("asks the owner once after the automatic retry and clears the hold with one o
 		laneFailureQuestions: 0,
 	});
 	attempt(3, now, "The build failed.");
+	sqlite.exec(`INSERT INTO work_interactions
+		(id, org_id, work_item_id, project_id, kind, subject, prompt, creator_type, creator_id, target_type, target_id, created_at, metadata)
+		VALUES ('lane-failure-limit:work:3', 'org-acme', 'work', 'project', 'question', 'Old question', 'Should it run again?', 'system', 'tedix', 'user', 'owner', '${old}', '{"source":"lane-failure-limit"}')`);
 	expect(await recoverStuckLaneWork(db, now)).toMatchObject({
 		laneRerouted: 0,
 		laneFailureQuestions: 1,
@@ -69,9 +73,30 @@ it("asks the owner once after the automatic retry and clears the hold with one o
 	expect(await recoverStuckLaneWork(db, now)).toMatchObject({
 		laneFailureQuestions: 0,
 	});
-	expect(
-		sqlite.prepare("SELECT target_id, kind FROM work_interactions").all(),
-	).toEqual([{ target_id: "owner", kind: "question" }]);
+	const inbox = (targetId: string) =>
+		listWorkInteractionInbox(db, {
+			orgId: "org-acme",
+			targetType: "user",
+			targetId,
+			states: ["open"],
+			observedAt: now,
+		});
+	expect((await inbox("owner")).data).toMatchObject([
+		{
+			request: {
+				targetId: "owner",
+				metadata: {
+					decisionCard: { kind: "decision" },
+					laneRetry: {
+						attemptId: "attempt-3",
+						summary: "The build failed.",
+						workItemVersion: 3,
+					},
+				},
+			},
+		},
+	]);
+	expect((await inbox("someone-else")).data).toEqual([]);
 	const read = async () =>
 		(
 			await readWorkItemReadiness(db, {
@@ -95,6 +120,7 @@ it("asks the owner once after the automatic retry and clears the hold with one o
 		attemptId: "attempt-3",
 		expectedWorkItemVersion: 3,
 		requireFailureLimit: true,
+		requireAccountableOwner: true,
 		actor: { type: "user", id: "owner" } as const,
 		reason: "Allow one more run",
 		now,
@@ -102,14 +128,20 @@ it("asks the owner once after the automatic retry and clears the hold with one o
 	await expect(
 		grantLaneAttempt(db, { ...retry, expectedWorkItemVersion: 2 }),
 	).rejects.toMatchObject({ code: "CONFLICT" });
+	await expect(
+		grantLaneAttempt(db, {
+			...retry,
+			actor: { type: "user", id: "someone-else" },
+		}),
+	).rejects.toMatchObject({ code: "CONFLICT" });
 	await grantLaneAttempt(db, retry);
 	await expect(grantLaneAttempt(db, retry)).rejects.toMatchObject({
 		code: "CONFLICT",
 	});
 	expect(await read()).toMatchObject({ ready: true });
-	expect(sqlite.prepare("SELECT status FROM work_interactions").get()).toEqual({
-		status: "cancelled",
-	});
+	expect(
+		sqlite.prepare("SELECT status FROM work_interactions ORDER BY id").all(),
+	).toEqual([{ status: "cancelled" }, { status: "cancelled" }]);
 });
 
 it("recovers an already recorded Check grant only for the latest run of the held version", async () => {
@@ -144,13 +176,30 @@ it("recovers an already recorded Check grant only for the latest run of the held
 	]);
 });
 
-it("leaves high-risk Work alone", async () => {
-	const { db, attempt } = fixture("high");
+it("asks on high-risk Work without automatically retrying and retires the decision after revision", async () => {
+	const { sqlite, db, attempt } = fixture("high");
 	attempt(1);
 	attempt(2);
+	sqlite.exec("UPDATE organization_members SET status='deactivated'");
+	expect((await recoverStuckLaneWork(db, now)).laneFailureQuestions).toBe(0);
+	sqlite.exec("UPDATE organization_members SET status='active'");
 	expect(await recoverStuckLaneWork(db, now)).toMatchObject({
 		laneRerouted: 0,
+		laneFailureQuestions: 1,
 	});
+	await db.update(workItems).set({ version: 4 });
+	const inbox = await listWorkInteractionInbox(db, {
+		orgId: "org-acme",
+		targetType: "user",
+		targetId: "owner",
+		states: ["open"],
+		observedAt: now,
+	});
+	expect(inbox.data).toEqual([]);
+	expect((await recoverStuckLaneWork(db, now)).laneFailureQuestions).toBe(0);
+	expect(sqlite.prepare("SELECT status FROM work_interactions").all()).toEqual([
+		{ status: "cancelled" },
+	]);
 });
 
 it("releases a reasonless plan hold after 24 hours but keeps one with a reason", async () => {

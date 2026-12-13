@@ -3,6 +3,7 @@ import {
 	eq,
 	exists,
 	inArray,
+	isNotNull,
 	ne,
 	notExists,
 	notInArray,
@@ -97,10 +98,12 @@ export function buildReleaseGrantedCheckVerdictHold(
 		.returning({ id: items.id });
 }
 
-export const laneFailureQuestionId = (id: string, version: number) =>
-	`lane-failure-limit:${id}:${version}`;
+export const LANE_FAILURE_DECISION_SOURCE = "lane-failure-limit";
 
-function laneFailureRetry(db: DbQueryClient, now: string) {
+export const laneFailureDecisionId = (id: string, version: number) =>
+	`lane-failure-decision:${id}:${version}`;
+
+export function laneFailureRetry(db: DbQueryClient, now: string) {
 	const items = coreTable(db, d1WorkItems);
 	const attempts = coreTable(db, d1WorkAttempts);
 	return and(
@@ -108,7 +111,7 @@ function laneFailureRetry(db: DbQueryClient, now: string) {
 		eq(items.executorType, "external_agent"),
 		eq(items.dispatchState, "ready"),
 		eq(attempts.id, laneLatestTaskFailure(db)),
-		eq(attempts.outcome, "failed"),
+		inArray(attempts.outcome, ["failed", "rejected"]).inlineParams(),
 		sql`${jsonType(db, items.metadata, ["factoryCycle"])} IS NULL`,
 		sql`(${items.maxAttempts} IS NULL OR ${items.maxAttempts} BETWEEN 1 AND 20)`,
 		sql`NOT ${workAttemptLimitAvailable(db)}`,
@@ -124,6 +127,43 @@ function laneFailureRetry(db: DbQueryClient, now: string) {
 			AND prior_grant.event_type = ${LANE_ATTEMPT_GRANTED}
 		)`,
 	);
+}
+
+/** The inbox hides stale decisions immediately, even before the recovery job closes them. */
+export function staleLaneFailureDecision(db: DbQueryClient, now: string) {
+	const requests = coreTable(db, d1WorkInteractions);
+	const items = coreTable(db, d1WorkItems);
+	const attempts = coreTable(db, d1WorkAttempts);
+	return and(
+		isNotNull(requests.source),
+		eq(requests.source, LANE_FAILURE_DECISION_SOURCE).inlineParams(),
+		eq(requests.creatorType, "system").inlineParams(),
+		notExists(
+			db
+				.select({ one: sql`1` })
+				.from(items)
+				.innerJoin(
+					attempts,
+					and(
+						eq(attempts.orgId, items.orgId),
+						eq(attempts.workItemId, items.id),
+					),
+				)
+				.where(
+					and(
+						eq(items.orgId, requests.orgId),
+						eq(items.id, requests.workItemId),
+						eq(items.accountableOwnerType, requests.targetType),
+						eq(items.accountableOwnerId, requests.targetId),
+						eq(
+							requests.id,
+							sql`'lane-failure-decision:' || ${items.id} || ':' || ${items.version}`,
+						),
+						laneFailureRetry(db, now),
+					),
+				),
+		),
+	)!;
 }
 
 export async function readLaneFailureRetry(
@@ -176,6 +216,7 @@ export async function grantLaneAttempt(
 			| { type: "external_agent"; id: string; sessionId: string };
 		expectedWorkItemVersion: number;
 		requireFailureLimit?: boolean;
+		requireAccountableOwner?: boolean;
 		reason: string;
 		now: string;
 	},
@@ -227,6 +268,12 @@ export async function grantLaneAttempt(
 						eq(workAttempts.id, p.attemptId),
 						eq(workItems.version, p.expectedWorkItemVersion),
 						p.requireFailureLimit ? laneFailureRetry(db, p.now) : undefined,
+						p.requireAccountableOwner
+							? and(
+									eq(workItems.accountableOwnerType, "user"),
+									eq(workItems.accountableOwnerId, p.actor.id),
+								)
+							: undefined,
 						p.actor.type === "external_agent"
 							? or(
 									ne(workAttempts.executorType, "external_agent"),
@@ -265,60 +312,51 @@ export async function grantLaneAttempt(
 			occurredAt: workEvents.occurredAt,
 		});
 	const interactions = coreTable(db, d1WorkInteractions);
-	// The click answers only Tedix's question about this failure limit.
-	const [grant] = p.requireFailureLimit
-		? (
-				await db.batch([
-					insertGrant,
-					db
-						.update(interactions)
-						.set({
-							status: "cancelled",
-							cancelledAt: p.now,
-							resolutionFence: grantId,
-							version: sql`${interactions.version} + 1`,
-						})
-						.where(
-							and(
-								eq(interactions.orgId, p.orgId),
-								eq(interactions.workItemId, p.workItemId),
-								eq(
-									interactions.id,
-									laneFailureQuestionId(
-										p.workItemId,
-										p.expectedWorkItemVersion,
-									),
-								),
-								eq(interactions.creatorType, "system"),
-								eq(interactions.status, "open"),
-								exists(
-									db
-										.select({ one: sql`1` })
-										.from(workEvents)
-										.where(
-											and(
-												eq(workEvents.orgId, p.orgId),
-												eq(workEvents.id, grantId),
-												eq(workEvents.occurredAt, p.now),
-											),
-										),
+	// Close the same decision whether the grant came from the card, Work page, or LEAD.
+	const [grants] = await db.batch([
+		insertGrant,
+		db
+			.update(interactions)
+			.set({
+				status: "cancelled",
+				cancelledAt: p.now,
+				resolutionFence: grantId,
+				version: sql`${interactions.version} + 1`,
+			})
+			.where(
+				and(
+					eq(interactions.orgId, p.orgId),
+					eq(interactions.workItemId, p.workItemId),
+					eq(
+						interactions.id,
+						laneFailureDecisionId(p.workItemId, p.expectedWorkItemVersion),
+					),
+					eq(interactions.creatorType, "system"),
+					eq(interactions.status, "open"),
+					staleLaneFailureDecision(db, p.now),
+					exists(
+						db
+							.select({ one: sql`1` })
+							.from(workEvents)
+							.where(
+								and(
+									eq(workEvents.orgId, p.orgId),
+									eq(workEvents.id, grantId),
+									eq(workEvents.occurredAt, p.now),
 								),
 							),
-						),
-				])
-			)[0]
-		: (
-				await db.batch([
-					insertGrant,
-					buildReleaseGrantedCheckVerdictHold(
-						db,
-						p.orgId,
-						p.workItemId,
-						p.now,
-						grantId,
 					),
-				])
-			)[0];
+				),
+			),
+		buildReleaseGrantedCheckVerdictHold(
+			db,
+			p.orgId,
+			p.workItemId,
+			p.now,
+			grantId,
+		),
+	]);
+	const [grant] = grants;
 	if (!grant)
 		throw new WorkControlError(
 			"CONFLICT",

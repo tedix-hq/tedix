@@ -229,7 +229,7 @@ export const workItemAdmissionProcedures = {
 			path: "/{id}/lane-attempt-grants",
 			summary: "Grant one extra lane Attempt",
 			description:
-				"An organization owner or admin can replace a failed, rejected or expired Attempt on open Work once. The owner's designated LEAD can grant a retry on accepted coding Work for another executor's Attempt. The grant records the actor, agent session when present, and reason.",
+				"The accountable human owner can grant one more run at the lane failure limit by supplying the current Work version. An organization owner or admin can also replace a failed, rejected or expired Attempt on open Work once. The organization's designated LEAD can grant a retry on accepted coding Work for another executor's Attempt. The grant records the actor, agent session when present, and reason.",
 		})
 		.input(LaneAttemptGrantInputSchema)
 		.output(LaneAttemptGrantSchema),

@@ -54,6 +54,7 @@ import {
 	type InteractionActor,
 	type WorkInteractionAttentionRow,
 } from "@tedix/db/queries/work-items/interactions";
+import { staleLaneFailureDecision } from "./lane-attempt-grants";
 import { staleLaneReminder } from "@tedix/db/queries/work-items/interaction-expiry";
 
 export type WorkInteractionUrgency = "now" | "later";
@@ -140,7 +141,7 @@ export async function listWorkInteractionInbox(
 					p.excludeSessionCapture
 						? sql`${jsonRead(db, workInteractions.metadata, ["schema"])} ${coreStore(db) === "postgres" ? sql`IS DISTINCT FROM` : sql`IS NOT`} 'tedix.decision-capture.v1'`
 						: undefined,
-					sql`(${workInteractions.status}<>'open' OR NOT ${staleLaneReminder(db, p.observedAt)})`,
+					sql`(${workInteractions.status}<>'open' OR (NOT ${staleLaneReminder(db, p.observedAt)} AND NOT ${staleLaneFailureDecision(db, p.observedAt)}))`,
 					sql`(${workInteractions.status}<>'open' OR ${workInteractions.id} NOT IN (
 						SELECT ${jsonRead(db, sql`review.metadata`, ["replacesDecisionId"])} FROM work_interactions review
 						WHERE review.org_id=${p.orgId}

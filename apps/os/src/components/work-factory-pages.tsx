@@ -481,6 +481,11 @@ export function WorkItemPage({
 									key={readiness.data.laneRetry.attemptId}
 									itemId={item.id}
 									retry={readiness.data.laneRetry}
+									ownerId={
+										item.accountableOwnerType === "user"
+											? item.accountableOwnerId
+											: undefined
+									}
 								/>
 							) : null
 						}

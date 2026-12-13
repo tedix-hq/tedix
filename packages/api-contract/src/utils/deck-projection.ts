@@ -308,6 +308,7 @@ export function interactionDeckRoute(
 		/** Who is asked: `requestedFromType` on API rows, `targetType` on D1 rows. */
 		requestedFromType?: string | null;
 		targetType?: string | null;
+		creatorType?: string | null;
 		metadata: Record<string, unknown>;
 	},
 	model: DecisionLearningModel | undefined,
@@ -360,6 +361,17 @@ export function interactionDeckRoute(
 		routing,
 		now,
 	);
+	if (
+		r.creatorType === "system" &&
+		m.source === "lane-failure-limit" &&
+		(r.requestedFromType ?? r.targetType) === "user"
+	)
+		return {
+			decision,
+			kind,
+			route: { ...route, destination: "deck" as const, reason: "person_ask" },
+			heldFrom: null,
+		};
 	if (
 		route.destination === "feed" &&
 		(r.requestedFromType ?? r.targetType) === "user" &&

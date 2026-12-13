@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import {
@@ -27,12 +27,14 @@ import {
 	buildReleaseGrantedCheckVerdictHold,
 	grantedCheckVerdictHold,
 	LANE_ATTEMPT_GRANTED,
-	laneFailureQuestionId,
+	laneFailureDecisionId,
+	laneFailureRetry,
+	staleLaneFailureDecision,
+	LANE_FAILURE_DECISION_SOURCE,
 } from "./lane-attempt-grants";
 
 /** Source written on the grant and on the question, so each can be told apart. */
 const LANE_REROUTE_SOURCE = "lane-failure-reroute";
-const LANE_FAILURE_QUESTION_SOURCE = "lane-failure-limit";
 
 /** A plan hold with no reason and no activity for this long releases itself. */
 const REASONLESS_PLAN_HOLD_MS = 24 * 3_600_000;
@@ -52,8 +54,7 @@ const PER_TICK = 25;
  * - Low and medium risk Work that used up its task failures gets one more run
  *   on this Work version. The runner's routing model (Clef) picks the route for
  *   that run and writes its reason on the Work.
- * - If that run also fails, one plain question goes to the Work's owner
- *   instead of a silent hold.
+ * - If Work remains at its failure limit, its human owner gets a retry decision.
  * - A dispatch-plan hold with no reason and no activity for 24 hours is
  *   released.
  * - A dispatch-plan hold with no reason whose coordinator session has ended,
@@ -66,7 +67,8 @@ export async function recoverStuckLaneWork(
 	limit = PER_TICK,
 ) {
 	const rerouted = await rerouteAfterFailureLimit(db, now, limit);
-	const asked = await askAfterSecondFailure(db, now, limit);
+	await closeStaleLaneFailureDecisions(db, now, limit);
+	const asked = await askLaneFailureDecision(db, now, limit);
 	const released =
 		(await releaseOrphanedPlanHolds(db, now, limit)) +
 		(await releaseReasonlessPlanHolds(db, now, limit));
@@ -219,78 +221,135 @@ async function rerouteAfterFailureLimit(
 	return done;
 }
 
-async function askAfterSecondFailure(
+async function closeStaleLaneFailureDecisions(
+	db: DbQueryClient,
+	now: string,
+	limit: number,
+) {
+	const interactions = coreTable(db, d1WorkInteractions);
+	const stale = and(
+		eq(interactions.status, "open"),
+		staleLaneFailureDecision(db, now),
+	);
+	const closed = await db
+		.update(interactions)
+		.set({
+			status: "cancelled",
+			cancelledAt: now,
+			resolutionFence: crypto.randomUUID(),
+			version: sql`${interactions.version} + 1`,
+		})
+		.where(
+			and(
+				stale,
+				inArray(
+					interactions.id,
+					db
+						.select({ id: interactions.id })
+						.from(interactions)
+						.where(stale)
+						.orderBy(asc(interactions.orgId), asc(interactions.createdAt))
+						.limit(limit),
+				),
+			),
+		)
+		.returning({
+			orgId: interactions.orgId,
+			workItemId: interactions.workItemId,
+		});
+	for (const row of closed) noteWorkItemChange(row.orgId, row.workItemId);
+}
+
+async function askLaneFailureDecision(
 	db: DbQueryClient,
 	now: string,
 	limit: number,
 ) {
 	const items = coreTable(db, d1WorkItems);
+	const attempts = coreTable(db, d1WorkAttempts);
 	const interactions = coreTable(db, d1WorkInteractions);
+	const failedAttempt = and(
+		eq(items.orgId, attempts.orgId),
+		eq(items.id, attempts.workItemId),
+	);
+	const eligible = and(
+		laneFailureRetry(db, now),
+		eq(items.accountableOwnerType, "user"),
+		sql`EXISTS (SELECT 1 FROM organization_members AS owner
+			WHERE owner.organization_id = ${items.orgId} AND owner.user_id = ${items.accountableOwnerId}
+			AND owner.status = 'active' AND owner.kind = 'human')`,
+	);
+	const decisionId = sql`'lane-failure-decision:' || ${items.id} || ':' || ${items.version}`;
+	const needsDecision = sql`NOT EXISTS (
+		SELECT 1 FROM work_interactions existing
+		WHERE existing.id = ${decisionId}
+	)`;
 	const rows = await db
 		.select({
 			orgId: items.orgId,
 			id: items.id,
 			version: items.version,
 			title: items.title,
+			attemptId: sql<string>`${attempts.id}`.as("retry_attempt_id"),
+			summary: attempts.summary,
 		})
 		.from(items)
-		.where(
-			and(
-				exhaustedLaneWork(db, now),
-				sql`${laneRetryGrants(db)} >= 1`,
-				sql`${items.accountableOwnerType} IN ('user', 'tedi') AND ${items.accountableOwnerId} IS NOT NULL`,
-			),
-		)
+		.innerJoin(attempts, failedAttempt)
+		.where(and(eligible, needsDecision))
 		.orderBy(asc(items.id))
 		.limit(limit);
+
 	let done = 0;
 	for (const row of rows) {
+		const lastFailure =
+			row.summary?.trim().slice(0, 4000) || "No failure summary was recorded.";
+		const subject = `Allow one more run of “${row.title}”`.slice(0, 300);
+		const prompt = `This Work reached its run failure limit. Last failure: ${lastFailure}`;
+		const metadata = jsonParameter(db, {
+			source: LANE_FAILURE_DECISION_SOURCE,
+			decisionCard: { kind: "decision" },
+			laneRetry: {
+				workItemVersion: row.version,
+				attemptId: row.attemptId,
+				summary: lastFailure,
+			},
+			evidenceRefs: [`/work/items/${row.id}`],
+		});
 		const [created] = await db
 			.insert(interactions)
 			.select(
 				db
 					.select({
-						// One question per Work version, however often this runs.
-						id: sql<string>`${laneFailureQuestionId(row.id, row.version)}`.as(
+						id: sql<string>`${laneFailureDecisionId(row.id, row.version)}`.as(
 							"id",
 						),
 						orgId: items.orgId,
 						workItemId: sql<string>`${items.id}`.as("work_item_id"),
 						projectId: items.projectId,
 						kind: sql<"question">`'question'`.as("kind"),
-						subject:
-							sql<string>`${`Work keeps failing: ${row.title}`.slice(0, 200)}`.as(
-								"subject",
-							),
-						prompt:
-							sql<string>`'This Work failed again after Tedix tried it on another tool. Should Tedix try it once more as it is, should its description change first, or should it be cancelled?'`.as(
-								"prompt",
-							),
+						subject: sql<string>`${subject}`.as("subject"),
+						prompt: sql<string>`${prompt}`.as("prompt"),
 						creatorType: sql<"system">`'system'`.as("creator_type"),
 						creatorId: sql<string>`'tedix'`.as("creator_id"),
-						targetType: sql<"user" | "tedi">`${items.accountableOwnerType}`.as(
-							"target_type",
-						),
+						targetType: sql<"user">`'user'`.as("target_type"),
 						targetId: sql<string>`${items.accountableOwnerId}`.as("target_id"),
 						createdAt: sql<string>`${now}`.as("created_at"),
-						metadata: sql<string>`${jsonParameter(db, {
-							source: LANE_FAILURE_QUESTION_SOURCE,
-							evidenceRefs: [`/work/items/${row.id}`],
-						})}`.as("metadata"),
+						metadata: sql<string>`${metadata}`.as("metadata"),
 					})
 					.from(items)
+					.innerJoin(attempts, failedAttempt)
 					.where(
 						and(
+							eligible,
+							needsDecision,
 							eq(items.orgId, row.orgId),
 							eq(items.id, row.id),
 							eq(items.version, row.version),
-							// An owner may have granted a retry since the sweep found this row.
-							exhaustedLaneWork(db, now),
-							sql`${items.accountableOwnerType} IN ('user', 'tedi') AND ${items.accountableOwnerId} IS NOT NULL`,
+							eq(attempts.id, row.attemptId),
 						),
 					),
 			)
-			.onConflictDoNothing()
+			.onConflictDoNothing({ target: interactions.id })
 			.returning({ id: interactions.id });
 		if (created) {
 			done++;

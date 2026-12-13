@@ -1,3 +1,5 @@
+import { WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-readiness";
+import { WorkItemLaneRetry } from "./work-item-status";
 import { DecisionOutputSources } from "./cited-output";
 import { errorMessage } from "@/lib/orpc-error";
 import { OptimisticDeckDecisionContext } from "@/lib/optimistic-deck-decision";
@@ -444,6 +446,42 @@ export function WorkInteractionDecisionCard({
 		);
 	if (!detail) return readNotice;
 	const { request, effectiveState, canRespond, canCancel, responses } = detail;
+	if (
+		request.creatorType === "system" &&
+		request.metadata.source === "lane-failure-limit"
+	) {
+		const retry = WorkItemReadinessSchema.shape.laneRetry.safeParse(
+			request.metadata.laneRetry,
+		).data;
+		return (
+			<CardFaceContext.Provider value={null}>
+				{readNotice}
+				<WorkDecisionCard
+					kind="decision"
+					title={interactionSubject(request)}
+					askedBy="Tedix"
+					allowEdits={false}
+					at={request.requestedAt}
+					content={
+						request.workItemId && retry ? (
+							<WorkItemLaneRetry
+								key={retry.attemptId}
+								itemId={request.workItemId}
+								retry={retry}
+								canDecide={effectiveState === "open" && canRespond}
+							/>
+						) : (
+							<DecisionProposalBody body={request.prompt} />
+						)
+					}
+					actions={[]}
+					onDecision={(feedback) => respond.mutateAsync(feedback)}
+					onNext={onNext}
+					onPrevious={onPrevious}
+				/>
+			</CardFaceContext.Provider>
+		);
+	}
 	const ownershipRoute = z
 		.object({ recipientName: z.string().nullable() })
 		.safeParse(request.metadata.ownershipRoute).data;

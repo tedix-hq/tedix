@@ -31,6 +31,7 @@ const workControlError = (code: string, message: string) =>
 const mocks = vi.hoisted(() => ({
 	access: vi.fn(),
 	ownerAdmin: vi.fn(),
+	activeMember: vi.fn(),
 	external: vi.fn(),
 	tediAccess: vi.fn(),
 	start: vi.fn(),
@@ -51,6 +52,7 @@ vi.mock("./policy-helpers", async (importOriginal) => ({
 vi.mock("../work-items-principal", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../work-items-principal")>()),
 	verifiedExternalAgent: mocks.external,
+	verifiedActiveUserMembership: mocks.activeMember,
 	assertTediAccess: mocks.tediAccess,
 }));
 vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => ({
@@ -75,9 +77,15 @@ vi.mock(
 		replaceWorkAdmissionSpecification: mocks.replace,
 	}),
 );
-vi.mock("@tedix/db/queries/work-items/lane-attempt-grants", () => ({
-	grantLaneAttempt: mocks.grant,
-}));
+vi.mock(
+	"@tedix/db/queries/work-items/lane-attempt-grants",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/lane-attempt-grants")
+		>()),
+		grantLaneAttempt: mocks.grant,
+	}),
+);
 vi.mock("@tedix/db/queries/work-items/readiness", async (importOriginal) => ({
 	hasLaneResultHold: (
 		await importOriginal<
@@ -468,9 +476,17 @@ describe("replaceAdmissionSpecification rejections", () => {
 
 describe("grantLaneAttempt", () => {
 	const attemptId = "22222222-2222-4222-8222-222222222222";
-	function grant(context: Partial<BaseContext>) {
+	function grant(
+		context: Partial<BaseContext>,
+		expectedWorkItemVersion?: number,
+	) {
 		return grantLaneAttemptProcedure["~orpc"].handler!({
-			input: { id: workItem.id, attemptId, reason: "Wasted rerun" },
+			input: {
+				id: workItem.id,
+				attemptId,
+				reason: "Wasted rerun",
+				expectedWorkItemVersion,
+			},
 			context: { db: {}, userId: "user-1", ...context } as BaseContext,
 			path: ["workItems", "grantLaneAttempt"],
 			procedure: grantLaneAttemptProcedure,
@@ -525,6 +541,35 @@ describe("grantLaneAttempt", () => {
 		sqlite.exec("UPDATE organization_members SET role='member'");
 		await expect(grant({ db })).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.grant).toHaveBeenCalledTimes(1);
+	});
+
+	it("allows an active member to grant a version-bound retry on their own Work only", async () => {
+		mocks.access.mockResolvedValue({
+			...workItem,
+			accountableOwnerType: "user",
+			accountableOwnerId: "work-owner",
+		});
+		mocks.activeMember.mockResolvedValueOnce({
+			role: "member",
+			userId: "other-member",
+		});
+		await expect(grant({}, workItem.version)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(mocks.grant).not.toHaveBeenCalled();
+		mocks.activeMember.mockResolvedValueOnce({
+			role: "member",
+			userId: "work-owner",
+		});
+		await grant({}, workItem.version);
+		expect(mocks.grant).toHaveBeenCalledWith(
+			{},
+			expect.objectContaining({
+				actor: { type: "user", id: "work-owner" },
+				requireFailureLimit: true,
+				requireAccountableOwner: true,
+			}),
+		);
 	});
 
 	it("records the owner as the grantor of the named Attempt", async () => {

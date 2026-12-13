@@ -6,8 +6,9 @@ import {
 	type WorkItem,
 } from "@tedix/api-contract/schemas/work-items";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import * as z from "zod";
+import { WorkActorOwnerContext } from "@/components/work-actor-avatar";
 import { WorkHandInSendBack } from "@/components/work-hand-in-send-back";
 import { OS_COPY } from "@/shared/os-copy";
 import { WORK_CHECK_STATE_LABEL, workCheckState } from "@/lib/work-check-state";
@@ -331,13 +332,23 @@ export function WorkItemAcceptance({ item }: { item: WorkItem }) {
 export function WorkItemLaneRetry({
 	itemId,
 	retry,
+	ownerId,
+	canDecide,
 }: {
 	itemId: string;
 	retry: NonNullable<
 		Awaited<ReturnType<typeof osApi.workItems.getReadiness>>["laneRetry"]
 	>;
+	ownerId?: string | null;
+	canDecide?: boolean;
 }) {
 	const role = useOsOperationalContext().data?.authority?.role;
+	const currentUserId = useContext(WorkActorOwnerContext);
+	const allowed =
+		canDecide ??
+		(role === "owner" ||
+			role === "admin" ||
+			Boolean(ownerId && currentUserId === ownerId));
 	const client = useQueryClient();
 	const grant = useMutation({
 		mutationFn: () =>
@@ -345,7 +356,9 @@ export function WorkItemLaneRetry({
 				id: itemId,
 				attemptId: retry.attemptId,
 				expectedWorkItemVersion: retry.workItemVersion,
-				reason: "Allowed one more run from the Work Item page.",
+				reason: canDecide
+					? "Allowed one more run from Needs you."
+					: "Allowed one more run from the Work Item page.",
 			}),
 		onSuccess: () =>
 			Promise.all([
@@ -369,14 +382,18 @@ export function WorkItemLaneRetry({
 					retry.summary?.trim() || "No failure summary was recorded.",
 				)}
 			</Text>
-			{role === "owner" || role === "admin" ? (
+			{allowed ? (
 				<Button
 					size="sm"
 					className="justify-self-start"
-					disabled={grant.isPending}
+					disabled={grant.isPending || grant.isSuccess}
 					onClick={() => grant.mutate()}
 				>
-					{grant.isPending ? "Allowing one more run…" : "Allow one more run"}
+					{grant.isSuccess
+						? "Run allowed"
+						: grant.isPending
+							? "Allowing one more run…"
+							: "Allow one more run"}
 				</Button>
 			) : null}
 			{grant.isError ? (

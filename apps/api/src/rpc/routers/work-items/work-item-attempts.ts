@@ -311,7 +311,7 @@ export const grantLaneAttemptProcedure = authOs
 		withAuthorization(
 			{
 				handlerOwnedUserAuthorization:
-					"Only an owner, admin or verified designated LEAD can grant a retry",
+					"Only an accountable Work owner, organization owner, admin or verified designated LEAD can grant a retry",
 			},
 			"mcp:work.write",
 		),
@@ -337,19 +337,43 @@ export const grantLaneAttemptProcedure = authOs
 				ErrorCodes.FORBIDDEN,
 				"Only the organization's designated LEAD can grant an agent retry on accepted coding Work within the owner's delegation",
 			);
-		const actor = external?.executor ?? {
-			type: "user" as const,
-			id: await requireOwnerAdminWorkItemAuthor(
-				context,
-				workItem.orgId,
-				"Granting a lane Attempt",
-			),
-		};
-		if (external && input.expectedWorkItemVersion !== undefined)
+		const failureLimit = input.expectedWorkItemVersion !== undefined;
+		if (external && failureLimit)
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"Only an organization owner or admin can act on this hold",
+				"Only a person can act on this hold",
 			);
+		let requireAccountableOwner = false;
+		let actor: Parameters<typeof grantLaneAttempt>[1]["actor"];
+		if (external) {
+			actor = external.executor;
+		} else if (failureLimit) {
+			const member = await verifiedActiveUserMembership(
+				context,
+				workItem.orgId,
+			);
+			requireAccountableOwner =
+				member.role !== "owner" && member.role !== "admin";
+			if (
+				requireAccountableOwner &&
+				(workItem.accountableOwnerType !== "user" ||
+					workItem.accountableOwnerId !== member.userId)
+			)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Only the Work owner or an organization owner or admin can act on this hold",
+				);
+			actor = { type: "user", id: member.userId };
+		} else {
+			actor = {
+				type: "user",
+				id: await requireOwnerAdminWorkItemAuthor(
+					context,
+					workItem.orgId,
+					"Granting a lane Attempt",
+				),
+			};
+		}
 		try {
 			return await grantLaneAttempt(context.db, {
 				orgId: workItem.orgId,
@@ -358,7 +382,8 @@ export const grantLaneAttemptProcedure = authOs
 				actor,
 				expectedWorkItemVersion:
 					input.expectedWorkItemVersion ?? workItem.version,
-				requireFailureLimit: input.expectedWorkItemVersion !== undefined,
+				requireFailureLimit: failureLimit,
+				requireAccountableOwner,
 				reason: input.reason,
 				now: new Date().toISOString(),
 			});

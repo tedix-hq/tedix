@@ -11,6 +11,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
+import { LANE_FAILURE_DECISION_SOURCE } from "./lane-attempt-grants";
 import { jsonRead } from "../../core-store/dialect";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
@@ -48,6 +49,13 @@ export function workHasUnresolvedHumanInteraction(
 						"handoff",
 					]).inlineParams(),
 					eq(request.status, "open").inlineParams(),
+					// The Attempt limit already gates this Work version.
+					not(
+						and(
+							eq(source, LANE_FAILURE_DECISION_SOURCE),
+							eq(request.creatorType, "system"),
+						)!,
+					).inlineParams(),
 					or(
 						ne(source, "work-run-block").inlineParams(),
 						and(

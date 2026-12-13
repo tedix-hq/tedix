@@ -280,6 +280,9 @@ function DecisionDeckContent({
 		active: !waitingMode && Boolean(selected ?? focusedFactoryCard),
 	};
 	const drafts = useRef(new Map<string, DeckCardDraft>());
+	const laneFailureDecision =
+		selected?.row?.request.creatorType === "system" &&
+		selected.row.request.metadata.source === "lane-failure-limit";
 	const selectedCardKey = selected
 		? `${mode}:${selected.id}:${selected.row?.request.version ?? 0}`
 		: focusedFactoryCard && focusCard
@@ -621,6 +624,7 @@ function DecisionDeckContent({
 								value={
 									mode === "decide" &&
 									!practiceMode &&
+									!laneFailureDecision &&
 									selected.row?.request ? (
 										<DeckNotUseful
 											key={`${selected.row.request.id}:${selected.row.request.version}`}
@@ -634,6 +638,7 @@ function DecisionDeckContent({
 									value={
 										<>
 											{mode === "decide" &&
+												!laneFailureDecision &&
 												selected?.row?.request.kind === "question" &&
 												selected.row.request.metadata.approvalOperation ===
 													undefined && (
@@ -650,19 +655,21 @@ function DecisionDeckContent({
 														}}
 													/>
 												)}
-											{mode === "decide" && selected?.row && (
-												<CardSnooze
-													key={`snooze:${selected.row.request.id}:${selected.row.request.version}`}
-													request={selected.row.request}
-													onSnoozed={async () => {
-														clearFocusCard();
-														setIndex(0);
-														await client.invalidateQueries({
-															queryKey: osQuery.workInteractions.key(),
-														});
-													}}
-												/>
-											)}
+											{mode === "decide" &&
+												!laneFailureDecision &&
+												selected?.row && (
+													<CardSnooze
+														key={`snooze:${selected.row.request.id}:${selected.row.request.version}`}
+														request={selected.row.request}
+														onSnoozed={async () => {
+															clearFocusCard();
+															setIndex(0);
+															await client.invalidateQueries({
+																queryKey: osQuery.workInteractions.key(),
+															});
+														}}
+													/>
+												)}
 											{mode !== "history" &&
 												!current?.options.some(
 													(option) => option.intent === "later",

@@ -1,3 +1,4 @@
+import { LANE_FAILURE_DECISION_SOURCE } from "./lane-attempt-grants";
 import { answersAsTarget } from "./delegated-approvals";
 import { isFactsChangedReview } from "@tedix/api-contract/utils/deck-action-boundary";
 import { auditWriteTable } from "../audit-delivery";
@@ -476,6 +477,15 @@ export async function respondToWorkInteraction(
 		throw new WorkControlError(
 			"INVALID_PRINCIPAL",
 			"Responder is not the request target",
+		);
+	if (
+		request.creatorType === "system" &&
+		request.targetType === "user" &&
+		request.metadata.source === LANE_FAILURE_DECISION_SOURCE
+	)
+		throw new WorkControlError(
+			"INVALID_TRANSITION",
+			"Use Allow one more run to grant a lane retry.",
 		);
 	// A resolved question takes only the asked user's correction of a tedi's
 	// auto reply; the trigger mirrors this.
