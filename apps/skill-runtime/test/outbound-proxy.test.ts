@@ -4,8 +4,12 @@ mock.module("cloudflare:workers", () => ({
 	WorkerEntrypoint: class {},
 }));
 
-const { OutboundProxy, fetchHttpOnly, hostMatches, videoAssetKey } =
-	await import("../src/outbound-proxy");
+const { OutboundProxy } = await import("../src/outbound-proxy");
+import {
+	fetchHttpOnly,
+	hostMatches,
+	videoAssetKey,
+} from "../src/outbound-helpers";
 
 type Props = {
 	geminiApiKey?: string | null;
