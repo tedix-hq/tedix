@@ -1,7 +1,7 @@
 /**
  * JSON-RPC envelope reader for the Site Builder MCP endpoint.
  *
- * `apps/cms/src/index.ts` serves `/mcp` through `mountMcp()`, which runs the
+ * `apps/cms/src/cms-mcp.ts` serves `/mcp` through `mountMcp()`, which runs the
  * SDK v2 `createMcpHandler` with `responseMode: "auto"`. The wire format is
  * therefore NEGOTIATED, not fixed: the same POST answers with
  * `application/json` or upgrades to `text/event-stream` the moment the handler

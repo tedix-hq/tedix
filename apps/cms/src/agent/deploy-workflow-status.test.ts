@@ -28,7 +28,7 @@ vi.mock("@tedix/provisioning/cms", () => ({
 	deprovisionCms: vi.fn(),
 	listTenantBundleVersions: bundles,
 }));
-import { mapWorkflowStatus } from "../index";
+import { mapWorkflowStatus } from "../cms-deploy-status";
 function fixture(active: number, etag = "published", history: unknown[] = []) {
 	bundles.mockResolvedValue([{ version: active, etag, isActive: true }]);
 	return {

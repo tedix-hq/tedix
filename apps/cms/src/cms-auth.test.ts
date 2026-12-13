@@ -44,7 +44,8 @@ vi.mock("@tedix/auth/jwt", async (importOriginal) => ({
 	...jwt,
 }));
 
-import app, { authenticateRequest } from "./index";
+import { authenticateRequest } from "./cms-auth";
+import app from "./index";
 
 const env = { PLATFORM_SERVICE_TOKEN: "service-secret" } as never;
 const tediHeaders = {

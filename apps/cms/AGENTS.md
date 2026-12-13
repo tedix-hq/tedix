@@ -74,12 +74,12 @@ under the CMS write lock. Keep activation and rollback on this query path.
   `X-Tedix-CMS-Internal-Auth`, never a non-Emdash `Authorization` bearer —
   Emdash's bearer middleware rejects unknown token formats before the external
   auth provider can run (`src/agent/cms-proxy-runtime.ts`).
-- **Tenant membership cache** (`isUserMemberOfTenant`, `src/index.ts`): a
+- **Tenant membership cache** (`isUserMemberOfTenant`, `src/cms-auth.ts`): a
   `null` from Descope means "couldn't determine" — fail closed and do **not**
   cache it, so the next request retries. The cache is bounded; keep it that
   way.
 - **No per-tenant `cms:<slug>` Descope scopes** (the `resolveAuthorizedOrg`
-  docstring in `src/index.ts`): the AIH policy registry is Console-only, so
+  docstring in `src/cms-auth.ts`): the AIH policy registry is Console-only, so
   per-tenant scopes
   need manual clicks per customer and do not scale. Tenant authorization is
   runtime membership resolution.

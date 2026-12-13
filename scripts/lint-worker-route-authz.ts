@@ -209,7 +209,7 @@ export const WORKER_APPS: WorkerAppConfig[] = [
 	},
 	{
 		app: "apps/cms",
-		honoFiles: ["apps/cms/src/index.ts"],
+		honoFiles: ["apps/cms/src/index.ts", "apps/cms/src/cms-mcp.ts"],
 		guards: {
 			"\\bhandleMcpRequest\\s*\\(":
 				"CMS MCP dispatch authenticates the caller and authorizes the selected organization before constructing tools.",
