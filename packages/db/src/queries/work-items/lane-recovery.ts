@@ -242,6 +242,7 @@ async function closeStaleLaneFailureDecisions(
 		.where(
 			and(
 				stale,
+				// bound-params: SQL subquery returns IDs without binding a parameter per row.
 				inArray(
 					interactions.id,
 					db
