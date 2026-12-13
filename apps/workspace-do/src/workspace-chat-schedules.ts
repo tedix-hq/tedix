@@ -1,0 +1,164 @@
+import type { ChatScheduleRow } from "./chat-schedules";
+import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
+import type { SqlEventLedger } from "./event-ledger";
+import { workspaceLog, type WorkspaceLogFields } from "./log";
+import type { WorkspaceStorage } from "./runtime";
+import { workspaceSessionAccess } from "./session-access";
+import type { TurnRow } from "./workspace-chat-rows";
+import type { WorkspaceDO } from "./do";
+
+interface Host {
+	readonly env: WorkspaceEnv;
+	readonly ctx: DurableObjectState;
+	readonly store: WorkspaceStorage;
+	readonly events: SqlEventLedger;
+	readonly keepaliveMs: number;
+	bindScope(scope: WorkspaceScope): void;
+	diagnostics(): Partial<WorkspaceLogFields>;
+	runningTurnIn(conversationId: string): TurnRow | undefined;
+	conversationRow(conversationId: string): unknown;
+	scheduleAlarm(due: number): Promise<void>;
+	sendTurn: WorkspaceDO["sendTurn"];
+}
+
+/** Reminders and recurring tasks set in a chat: listing, cancelling and delivering them when due. */
+export function createWorkspaceChatSchedules(host: Host) {
+	function listPersonSchedules(scope: WorkspaceScope, userId: string) {
+		host.bindScope(scope);
+		return host.store
+			.exec<Pick<ChatScheduleRow, "id" | "kind" | "text" | "due_at">>(
+				"SELECT id, kind, text, due_at FROM chat_schedules WHERE actor_id = ? ORDER BY due_at, id",
+				userId,
+			)
+			.map((row) => ({
+				id: row.id,
+				kind: row.kind,
+				text: row.text,
+				nextRunAt: new Date(row.due_at).toISOString(),
+			}));
+	}
+
+	function cancelPersonSchedule(
+		scope: WorkspaceScope,
+		userId: string,
+		id: string,
+	) {
+		host.bindScope(scope);
+		const [row] = host.store.exec<{ id: string }>(
+			"DELETE FROM chat_schedules WHERE id = ? AND actor_id = ? RETURNING id",
+			id,
+			userId,
+		);
+		return { removed: Boolean(row) };
+	}
+
+	function assertChatTaskPending(
+		conversationId: string,
+		task: NonNullable<TurnRequest["scheduledTask"]>,
+	) {
+		host.conversationRow(conversationId);
+		if (
+			!host.store.exec<{ id: string }>(
+				"SELECT id FROM chat_schedules WHERE id = ? AND conversation_id = ? AND due_at = ?",
+				task.id,
+				conversationId,
+				task.dueAt,
+			).length
+		)
+			throw new Error("This chat task is no longer scheduled");
+	}
+
+	async function deliverChatSchedules(scope: WorkspaceScope) {
+		const now = Date.now();
+		const due = host.store.exec<ChatScheduleRow>(
+			`SELECT * FROM chat_schedules WHERE due_at <= ?
+			 ORDER BY CASE kind WHEN 'reminder' THEN 0 ELSE 1 END, due_at LIMIT 50`,
+			now,
+		);
+		for (const schedule of due) {
+			if (host.store.get(`conversation-transfer:${schedule.conversation_id}`))
+				continue;
+			const access = await workspaceSessionAccess(
+				host.env,
+				{
+					scope,
+					actorId: schedule.actor_id,
+					actorKind: "user",
+					scopes: null,
+				},
+				true,
+			);
+			if (access === "unknown") continue;
+			const active = () =>
+				!host.store.get(`conversation-transfer:${schedule.conversation_id}`) &&
+				host.store.exec<{ id: string }>(
+					"SELECT id FROM chat_schedules WHERE id = ? AND due_at = ?",
+					schedule.id,
+					schedule.due_at,
+				).length > 0;
+			if (!active()) continue;
+			const turnId = `chat-schedule:${schedule.id}:${schedule.due_at}`;
+			if (access === "allowed" && schedule.kind === "task") {
+				if (host.runningTurnIn(schedule.conversation_id)) continue;
+				try {
+					await host.sendTurn(
+						scope,
+						{
+							conversationId: schedule.conversation_id,
+							actorId: "workspace_object",
+							actorKind: "service",
+							turnId,
+							text: schedule.text,
+							scheduledTask: { id: schedule.id, dueAt: schedule.due_at },
+						},
+						`Scheduled task: ${schedule.text}`,
+					);
+				} catch (error) {
+					workspaceLog.warn("Scheduled chat task has not started yet", {
+						event: "workspace.chat_task_deferred",
+						error,
+						...host.diagnostics(),
+					});
+					continue;
+				}
+			}
+			host.ctx.storage.transactionSync(() => {
+				if (!active()) return;
+				if (access === "allowed" && schedule.kind === "reminder")
+					host.events.append(schedule.conversation_id, {
+						type: "reminder.posted",
+						turnId,
+						text: schedule.text,
+					});
+				if (access === "allowed" && schedule.repeat_ms > 0) {
+					const periods =
+						Math.floor((Date.now() - schedule.due_at) / schedule.repeat_ms) + 1;
+					host.store.run(
+						"UPDATE chat_schedules SET due_at = ? WHERE id = ?",
+						schedule.due_at + periods * schedule.repeat_ms,
+						schedule.id,
+					);
+				} else {
+					host.store.run(
+						"DELETE FROM chat_schedules WHERE id = ?",
+						schedule.id,
+					);
+				}
+			});
+		}
+		const [next] = host.store.exec<{ at: number | null }>(
+			"SELECT min(due_at) AS at FROM chat_schedules",
+		);
+		if (next?.at != null)
+			await host.scheduleAlarm(
+				next.at <= Date.now() ? Date.now() + host.keepaliveMs : next.at,
+			);
+	}
+
+	return {
+		listPersonSchedules,
+		cancelPersonSchedule,
+		assertChatTaskPending,
+		deliverChatSchedules,
+	};
+}

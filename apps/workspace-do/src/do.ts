@@ -10,6 +10,7 @@ import { createWorkspaceConversationMove } from "./workspace-conversation-move";
 import { createWorkspaceConversations } from "./workspace-conversations";
 import { createWorkspaceConversationWork } from "./workspace-conversation-work";
 import { createWorkspaceRunReports } from "./workspace-run-reports";
+import { createWorkspaceChatSchedules } from "./workspace-chat-schedules";
 import {
 	createWorkspaceMessageQueue,
 	type QueuedRequest,
@@ -164,7 +165,6 @@ import type { MachineService } from "./machine";
 import { type RunnerTurnPort } from "./runner-model";
 import type { PersonService } from "./person";
 import type { ChatDestinationService } from "./chat";
-import type { ChatScheduleRow } from "./chat-schedules";
 import { type TediGuestService } from "./tedi";
 import {
 	type GuestBrowserViewer,
@@ -195,7 +195,6 @@ import type {
 	WorkspaceEnv,
 	WorkspaceScope,
 } from "./env";
-import { workspaceSessionAccess } from "./session-access";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import { defaultWorkspaceModelId, type ModelPort } from "./model";
 import type { WorkspaceStorage } from "./runtime";
@@ -313,6 +312,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	readonly #runReports: ReturnType<typeof createWorkspaceRunReports>;
 
+	readonly #chatSchedules: ReturnType<typeof createWorkspaceChatSchedules>;
+
 	readonly #conversationWork: ReturnType<
 		typeof createWorkspaceConversationWork
 	>;
@@ -413,6 +414,19 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			store: this.#store,
 			bindScope: this.bindScope.bind(this),
 		};
+		this.#chatSchedules = createWorkspaceChatSchedules({
+			env,
+			ctx,
+			store: this.#store,
+			events: this.#events,
+			keepaliveMs: KEEPALIVE_MS,
+			bindScope: this.bindScope.bind(this),
+			diagnostics: this.#diagnostics.bind(this),
+			runningTurnIn: this.#runningTurnIn.bind(this),
+			conversationRow: this.#conversations.conversationRow,
+			scheduleAlarm: this.#scheduleAlarm.bind(this),
+			sendTurn: this.sendTurn.bind(this),
+		});
 		this.#runReports = createWorkspaceRunReports({
 			ctx,
 			store: this.#store,
@@ -1439,7 +1453,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			)
 				throw new Error("This test chat was already deleted");
 			if (input.scheduledTask && input.conversationId)
-				this.#assertChatTaskPending(input.conversationId, input.scheduledTask);
+				this.#chatSchedules.assertChatTaskPending(
+					input.conversationId,
+					input.scheduledTask,
+				);
 			if (input.conversationId)
 				this.#conversations.assertConversationWritable(input.conversationId);
 			const conversationId = this.#conversations.ensureConversation(
@@ -1642,28 +1659,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	listPersonSchedules(scope: WorkspaceScope, userId: string) {
-		this.bindScope(scope);
-		return this.#store
-			.exec<Pick<ChatScheduleRow, "id" | "kind" | "text" | "due_at">>(
-				"SELECT id, kind, text, due_at FROM chat_schedules WHERE actor_id = ? ORDER BY due_at, id",
-				userId,
-			)
-			.map((row) => ({
-				id: row.id,
-				kind: row.kind,
-				text: row.text,
-				nextRunAt: new Date(row.due_at).toISOString(),
-			}));
+		return this.#chatSchedules.listPersonSchedules(scope, userId);
 	}
 
 	cancelPersonSchedule(scope: WorkspaceScope, userId: string, id: string) {
-		this.bindScope(scope);
-		const [row] = this.#store.exec<{ id: string }>(
-			"DELETE FROM chat_schedules WHERE id = ? AND actor_id = ? RETURNING id",
-			id,
-			userId,
-		);
-		return { removed: Boolean(row) };
+		return this.#chatSchedules.cancelPersonSchedule(scope, userId, id);
 	}
 
 	/**
@@ -2288,7 +2288,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				"SELECT DISTINCT conversation_id FROM queued_messages WHERE status IN ('queued', 'next')",
 			))
 				await this.#queue.startQueuedMessage(scope, row.conversation_id);
-		if (scope) await this.#deliverChatSchedules(scope);
+		if (scope) await this.#chatSchedules.deliverChatSchedules(scope);
 		if (scope) this.#runReports.retryRunReports(scope);
 		const pendingWorkReports =
 			scope &&
@@ -2348,109 +2348,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	// ------------------------------------------------------------- internals
-
-	#assertChatTaskPending(
-		conversationId: string,
-		task: NonNullable<TurnRequest["scheduledTask"]>,
-	) {
-		this.#conversations.conversationRow(conversationId);
-		if (
-			!this.#store.exec<{ id: string }>(
-				"SELECT id FROM chat_schedules WHERE id = ? AND conversation_id = ? AND due_at = ?",
-				task.id,
-				conversationId,
-				task.dueAt,
-			).length
-		)
-			throw new Error("This chat task is no longer scheduled");
-	}
-
-	async #deliverChatSchedules(scope: WorkspaceScope) {
-		const now = Date.now();
-		const due = this.#store.exec<ChatScheduleRow>(
-			`SELECT * FROM chat_schedules WHERE due_at <= ?
-			 ORDER BY CASE kind WHEN 'reminder' THEN 0 ELSE 1 END, due_at LIMIT 50`,
-			now,
-		);
-		for (const schedule of due) {
-			if (this.#store.get(`conversation-transfer:${schedule.conversation_id}`))
-				continue;
-			const access = await workspaceSessionAccess(
-				this.env,
-				{
-					scope,
-					actorId: schedule.actor_id,
-					actorKind: "user",
-					scopes: null,
-				},
-				true,
-			);
-			if (access === "unknown") continue;
-			const active = () =>
-				!this.#store.get(`conversation-transfer:${schedule.conversation_id}`) &&
-				this.#store.exec<{ id: string }>(
-					"SELECT id FROM chat_schedules WHERE id = ? AND due_at = ?",
-					schedule.id,
-					schedule.due_at,
-				).length > 0;
-			if (!active()) continue;
-			const turnId = `chat-schedule:${schedule.id}:${schedule.due_at}`;
-			if (access === "allowed" && schedule.kind === "task") {
-				if (this.#runningTurnIn(schedule.conversation_id)) continue;
-				try {
-					await this.sendTurn(
-						scope,
-						{
-							conversationId: schedule.conversation_id,
-							actorId: "workspace_object",
-							actorKind: "service",
-							turnId,
-							text: schedule.text,
-							scheduledTask: { id: schedule.id, dueAt: schedule.due_at },
-						},
-						`Scheduled task: ${schedule.text}`,
-					);
-				} catch (error) {
-					workspaceLog.warn("Scheduled chat task has not started yet", {
-						event: "workspace.chat_task_deferred",
-						error,
-						...this.#diagnostics(),
-					});
-					continue;
-				}
-			}
-			this.ctx.storage.transactionSync(() => {
-				if (!active()) return;
-				if (access === "allowed" && schedule.kind === "reminder")
-					this.#events.append(schedule.conversation_id, {
-						type: "reminder.posted",
-						turnId,
-						text: schedule.text,
-					});
-				if (access === "allowed" && schedule.repeat_ms > 0) {
-					const periods =
-						Math.floor((Date.now() - schedule.due_at) / schedule.repeat_ms) + 1;
-					this.#store.run(
-						"UPDATE chat_schedules SET due_at = ? WHERE id = ?",
-						schedule.due_at + periods * schedule.repeat_ms,
-						schedule.id,
-					);
-				} else {
-					this.#store.run(
-						"DELETE FROM chat_schedules WHERE id = ?",
-						schedule.id,
-					);
-				}
-			});
-		}
-		const [next] = this.#store.exec<{ at: number | null }>(
-			"SELECT min(due_at) AS at FROM chat_schedules",
-		);
-		if (next?.at != null)
-			await this.#scheduleAlarm(
-				next.at <= Date.now() ? Date.now() + KEEPALIVE_MS : next.at,
-			);
-	}
 
 	async #scheduleAlarm(due: number) {
 		await this.ctx.storage.transaction(async (storage) => {
