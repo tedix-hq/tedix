@@ -21,15 +21,18 @@ Check the [known limits](#known-limits) before relying on a result.
 
 ## Available today
 
-| Product                | Status       | How to start                                                                                                               |
-| ---------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| Desktop app            | Beta         | [Download the Mac app](./desktop-app.md). Choose **On this Mac** to try a folder or **Sign in** to use Cloud.              |
-| Tedix Cloud            | Invited beta | Join a team or, once approved, create an organization. [Check credit limits](./credits-and-billing.md).                    |
-| Tedix plugin           | Public beta  | [Connect Claude Code, Codex or ChatGPT desktop](./learning-paths/first-plugin.md). Claude chat and Cowork use a connector. |
-| Tedix CLI              | Public beta  | [Install the command-line tool](./cli.md). You need an invitation to use it with Cloud.                                    |
-| Source                 | Public       | Clone [tedix-hq/tedix](https://github.com/tedix-hq/tedix) to read or run the code on `main`.                               |
-| Local mode from source | Preview      | [Run `bun run-local`](./getting-started.md) to create a workspace or add `--demo` for sample data.                         |
-| Self-hosting           | Experimental | [Check the limits](./self-hosted-boundary.md). There is no upgrade or backup guarantee.                                    |
+| Product                | Status       | How to start                                                                                                                                                                                                                       |
+| ---------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Desktop app            | Beta         | [Download the Mac app](./desktop-app.md). Choose **On this Mac** to try a folder or **Sign in** to use Cloud.                                                                                                                      |
+| Tedix Cloud            | Invited beta | Join a team or, once approved, create an organization. [Check credit limits](./credits-and-billing.md).                                                                                                                            |
+| Providers              | Available    | Owners open **Settings > Providers** to choose Tedix credits, add your own key or gateway, or set a spend limit. [Read the guide](./providers.md). A **Plan on a runner** (Codex or Claude) needs your own plan for that provider. |
+| Computers              | Available    | Open **Computers** to see each Mac's agents, what they are doing, and shared limits. Adding a Mac uses the [Desktop app (beta)](./desktop-app.md). [Read the guide](./computers.md).                                               |
+| Needs you              | Available    | Open **Work → Needs you** to answer questions, review approvals and proposed work. [Read the guide](./needs-you.md).                                                                                                               |
+| Tedix plugin           | Public beta  | [Connect Claude Code, Codex or ChatGPT desktop](./learning-paths/first-plugin.md). Claude chat and Cowork use a connector.                                                                                                         |
+| Tedix CLI              | Public beta  | [Install the command-line tool](./cli.md). You need an invitation to use it with Cloud.                                                                                                                                            |
+| Source                 | Public       | Clone [tedix-hq/tedix](https://github.com/tedix-hq/tedix) to read or run the code on `main`.                                                                                                                                       |
+| Local mode from source | Preview      | [Run `bun run-local`](./getting-started.md) to create a workspace or add `--demo` for sample data.                                                                                                                                 |
+| Self-hosting           | Experimental | [Check the limits](./self-hosted-boundary.md). There is no upgrade or backup guarantee.                                                                                                                                            |
 
 Cloud plans have monthly credit limits. Pay-as-you-go is off by default.
 An organization owner can enable it and set a monthly cap.
