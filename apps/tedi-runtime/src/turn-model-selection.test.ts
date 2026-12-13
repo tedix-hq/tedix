@@ -61,20 +61,19 @@ assert.deepEqual(
 );
 
 const bedrockRef = "aws-bedrock/anthropic.claude-opus-5-5";
-const bedrockChat = selectChatModelForTurn(
-	{
-		...azureEnv,
-		AWS_BEDROCK_ACCOUNT_ID: "000000000000",
-		AWS_BEDROCK_REGION: "us-east-1",
-	},
-	{ modelRef: bedrockRef },
-);
+// An organization's own key brings its AWS account and region, so the
+// platform's own Bedrock settings are not needed to route the turn.
+const bedrockChat = selectChatModelForTurn(azureEnv, { modelRef: bedrockRef });
 assert.deepEqual(bedrockChat.identity, {
 	provider: "aws-bedrock",
 	model: "anthropic.claude-opus-5-5",
 });
 assert.throws(
-	() => selectChatModelForTurn(azureEnv, { modelRef: bedrockRef }),
+	() =>
+		selectChatModelForTurn(
+			{ ...azureEnv, AI_GATEWAY_LLM_ID: undefined },
+			{ modelRef: bedrockRef },
+		),
 	/Bedrock requires authenticated/,
 );
 

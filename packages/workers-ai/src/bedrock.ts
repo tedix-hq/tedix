@@ -9,24 +9,45 @@ import {
 } from "@tedix/api-contract/schemas/provider-execution";
 import {
 	assertProviderDispatchReady,
+	resolveAiGatewayTransport,
 	resolveBedrockGateway,
 	type BedrockEnv,
 	type ProviderBeforeDispatch,
 } from "./gateway-transport";
 
+/**
+ * The Bedrock route through Tedix's AI Gateway. Only the gateway transport is
+ * required: an organization's own key brings its AWS account and region, and
+ * admission swaps them in. The platform account and region describe only
+ * Tedix-paid Bedrock, so their absence never refuses an own-key call.
+ */
 export function bedrockGatewayRoute(env: BedrockEnv, model: string) {
-	const gateway = resolveBedrockGateway(env);
-	if (!gateway) return null;
-	const { transport, region, ...identity } = gateway;
+	const gatewayId = env.AI_GATEWAY_LLM_ID?.trim();
+	const gatewayAccountId = env.AI_GATEWAY_ACCOUNT_ID?.trim();
+	const transport =
+		gatewayId && gatewayAccountId
+			? resolveAiGatewayTransport(env, gatewayId, "aws-bedrock")
+			: null;
+	if (!transport || !gatewayId || !gatewayAccountId) return null;
+	const platform = resolveBedrockGateway(env);
+	const region = platform?.region ?? "us-east-1";
 	const execution = bedrockExecutionIdentity({
-		...identity,
+		gatewayId,
+		gatewayAccountId,
+		account: platform?.account ?? "000000000000",
 		region,
 		model,
 		transportKind: transport.kind,
 	});
 	const messages = execution.apiKind === "bedrock-messages";
 	const baseURL = `${transport.providerRoot}/${messages ? `bedrock-mantle/${region}/anthropic/v1` : `bedrock-runtime/${region}`}`;
-	return { transport, execution, messages, baseURL };
+	return {
+		transport,
+		execution,
+		messages,
+		baseURL,
+		tedixPaid: platform !== null,
+	};
 }
 
 /** The organization's own AWS key and the execution admission chose for it. */
@@ -127,6 +148,10 @@ export function bedrockGatewayModel(
 		headers.delete("x-api-key");
 		headers.delete("api-key");
 		let target = url;
+		if (!admitted.ownKey && !route.tedixPaid)
+			throw new Error(
+				"Amazon Bedrock runs here only on the organization's own key; add one on Settings > Providers",
+			);
 		if (admitted.ownKey) {
 			const own = await signBedrockOwnKey({
 				providerRoot: transport.providerRoot,
