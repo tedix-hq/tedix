@@ -94,6 +94,10 @@ export class RunMaintenance {
 	pending() {
 		return this.tasks.values();
 	}
+	/** Resolves once no cleanup holds this Work, whatever its result. */
+	async settled(itemId: string) {
+		for (let task; (task = this.tasks.get(itemId));) await task.catch(() => {});
+	}
 	receiptChanged(itemId: string) {
 		this.runsSweepChanged?.add(itemId);
 	}

@@ -464,6 +464,8 @@ export class WorkRunner {
 	private running = new Map<string, Promise<void>>();
 	private identityReads = new Set<Promise<void>>();
 	private preparing = new Set<string>();
+	/** Runs waiting for a cleanup of their Work's retained run folder. */
+	private awaitingCleanup = new Set<string>();
 	private readonly events: RunnerLog;
 	private readonly log: RunnerLog["log"];
 	private readonly rules: DispatcherRules;
@@ -808,6 +810,10 @@ export class WorkRunner {
 				return runner.admissionClosed;
 			},
 			maintenance: this.maintenance,
+			awaitingCleanup: this.awaitingCleanup,
+			get stopping() {
+				return runner.stopping;
+			},
 			path: this.path.bind(this),
 			events: this.events,
 			preparing: this.preparing,
@@ -1048,19 +1054,17 @@ export class WorkRunner {
 							"Not in this runner's list of accepted Work that is ready to start"
 						: this.running.has(item.id)
 							? "Already running here"
-							: this.maintenance.has(item.id)
-								? "A maintenance task for it is running here"
-								: record && !neverSent
-									? "This runner already has a record of this revision"
-									: (this.admission.diskHoldReason() ??
-										dispatchSkip(
-											item,
-											[],
-											this.options.executor,
-											this.isCoordinated,
-											await this.availableRepository(item),
-											this.options.project,
-										)));
+							: record && !neverSent
+								? "This runner already has a record of this revision"
+								: (this.admission.diskHoldReason() ??
+									dispatchSkip(
+										item,
+										[],
+										this.options.executor,
+										this.isCoordinated,
+										await this.availableRepository(item),
+										this.options.project,
+									)));
 				if (!item || skip) {
 					this.log(
 						"request-skipped",
@@ -2142,12 +2146,27 @@ export class WorkRunner {
 					) {
 						previous.phase = "deferred";
 					}
-					if (this.running.has(item.id) || this.maintenance.has(item.id)) {
+					if (
+						this.running.has(item.id) ||
+						this.awaitingCleanup.has(item.id) ||
+						this.preparing.has(item.id)
+					) {
 						// A newer revision waits for this runner's in-flight preparation,
 						// which re-reads the Work and stops before admission.
-						const reason = "Already preparing or running here";
+						const held = await this.heldRunState(
+							item.id,
+							retained
+								.filter((row) => row.itemId === item.id && row.attemptId)
+								.sort((a, b) => b.version - a.version)[0],
+						).catch((error) => ({
+							released: false,
+							state: `Attempt state unread: ${String(error).slice(0, 200)}`,
+						}));
+						const reason = held.released
+							? "Its ended run was released; a fresh Attempt can start on the next pass"
+							: "Already preparing or running here";
 						observeSkip(item, reason);
-						this.logSkipped(item, reason);
+						this.logSkipped(item, `${reason} (${held.state})`);
 						continue;
 					}
 					if (
@@ -2199,8 +2218,7 @@ export class WorkRunner {
 							selected.version !== item.version ||
 							assignedExecutor(selected) !== this.options.executor ||
 							this.stopping ||
-							this.running.has(item.id) ||
-							this.maintenance.has(item.id)
+							this.running.has(item.id)
 						)
 							continue;
 						item = selected;
@@ -3262,6 +3280,67 @@ export class WorkRunner {
 	}
 	private resumeAfterRestart(row: Receipt, attempt: WorkAttempt) {
 		return this.recovery.resumeAfterRestart(row, attempt);
+	}
+	/**
+	 * Describes what holds Work in this runner for the pickup skip log, and
+	 * releases a run whose Attempt ended on the server and whose agent process
+	 * is gone. On 13 Dec 2026 such entries kept ready Work skipped as "Already
+	 * preparing or running here" long after their Attempts expired. A released
+	 * run's receipt is recovered like an orphan, so a fresh Attempt can start.
+	 */
+	private async heldRunState(
+		itemId: string,
+		latest: Receipt | undefined,
+	): Promise<{ released: boolean; state: string }> {
+		const held = (state: string) => ({ released: false, state });
+		if (this.awaitingCleanup.has(itemId))
+			return held("waiting for the cleanup of its retained run folder");
+		if (this.preparing.has(itemId) || !latest?.attemptId)
+			return held("preparing; no Attempt admitted yet");
+		const local = `Attempt ${latest.attemptId} ${latest.phase}${latest.outcome ? ` ${latest.outcome}` : ""}`;
+		if (latest.pid && alive(latest.pid))
+			return held(`${local}, process ${latest.pid} alive`);
+		const key = `held:${itemId}:${latest.attemptId}`;
+		// The first sighting only starts the clock: a run that is settling its
+		// own Attempt gets a full recheck window to finish before any release.
+		const due = this.recheckAfter.get(key);
+		if (due === undefined || Date.now() < due) {
+			if (due === undefined)
+				this.recheckAfter.set(key, Date.now() + 5 * 60_000);
+			return held(local);
+		}
+		this.recheckAfter.set(key, Date.now() + 5 * 60_000);
+		const history = await this.call<{
+			data: WorkAttempt[];
+			nextCursor: string | null;
+		}>(["work", "attempts", itemId, "--input", JSON.stringify({ limit: 100 })]);
+		const attempt = history.data.find((row) => row.id === latest.attemptId);
+		if (!attempt) return held(`${local}; not on the server's first page`);
+		const server = `server ${attempt.outcome ?? attempt.runtimeState}${attempt.expiresAt ? `, lease until ${attempt.expiresAt}` : ""}`;
+		if (!attemptEnded(attempt) || !this.running.has(itemId))
+			return held(`${local}; ${server}`);
+		const path = this.path({ id: itemId, version: latest.version });
+		const row = existsSync(path) ? readReceipt(path) : undefined;
+		if (
+			row?.attemptId !== latest.attemptId ||
+			hasSettledOutcome(row) ||
+			row.pendingCommitProof !== undefined ||
+			row.pendingObservation !== undefined ||
+			row.completionPending === true ||
+			(row.pid && alive(row.pid)) ||
+			(row.t3Turn && !(await this.stopExpiredT3(row)))
+		)
+			return held(`${local}; ${server}; its run could still be active`);
+		this.log(
+			"ended-run-released",
+			itemId,
+			`${local}; ${server}; no local process. Recovering its receipt so a fresh Attempt can start`,
+		);
+		row.note = orphanStopNote(row);
+		await this.recoverOrphan(row, history);
+		this.releasedAttempts.set(row.attemptId, row);
+		this.running.delete(itemId);
+		return { released: true, state: `${local}; ${server}` };
 	}
 	private turnEndRetryDelayMs(retry: number): number {
 		return this.recovery.turnEndRetryDelayMs(retry);

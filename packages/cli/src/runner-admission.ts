@@ -167,11 +167,24 @@ export class RunnerAdmission {
 		adopt?: WorkAttempt,
 		reads?: PollWorkReads,
 	) {
-		if (
-			(!adopt && this.host.admissionClosed) ||
-			this.host.maintenance.has(candidate.id)
-		)
-			return;
+		if (!adopt && this.host.admissionClosed) return;
+		if (this.host.maintenance.has(candidate.id)) {
+			// The cleanup can be removing the checkout this run provisions; a
+			// multi-GB removal took 15 minutes on 13 Dec 2026 and every pass
+			// skipped the Work meanwhile. Wait for it instead of losing the turn.
+			this.host.log(
+				"cleanup-wait",
+				candidate.id,
+				"Waiting for the cleanup of this Work's retained run folder",
+			);
+			this.host.awaitingCleanup.add(candidate.id);
+			try {
+				await this.host.maintenance.settled(candidate.id);
+			} finally {
+				this.host.awaitingCleanup.delete(candidate.id);
+			}
+			if (this.host.stopping || (!adopt && this.host.admissionClosed)) return;
+		}
 		const diskHold = !adopt && this.diskHoldReason();
 		if (diskHold) {
 			this.host.log("disk-low", candidate.id, diskHold);
