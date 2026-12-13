@@ -442,11 +442,12 @@ const EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	rotate_api_key: "mcp:settings",
 	revoke_api_key: "mcp:settings",
 	delete_api_key: "mcp:settings",
-	// External-agent principal creation is governed Work administration rather
-	// than platform scope.
+	// Runner enrollment uses Work write. The gateway still requires its
+	// enrollment approval and the API checks the caller's governance authority.
 	create_external_agent_principal: "mcp:work",
 	rename_external_agent_principal: "mcp:work",
 	set_external_agent_work_management: "mcp:work",
+	set_runner_policy: "mcp:work",
 	// Agents checking the Connected agents controls; the API accepts only a
 	// verified agent session and only principals marked as verification fixtures.
 	list_external_agent_verification_fixtures: "mcp:work",
@@ -863,9 +864,9 @@ const ACCESS_LEVEL_OVERRIDES: Record<string, ToolAccessLevel> = {
 	delete_tedi_app_assignments: "write",
 	list_all_mine: "read",
 	create_api_key: "admin",
-	create_external_agent_principal: "admin",
 	rename_external_agent_principal: "admin",
 	set_external_agent_work_management: "admin",
+	set_runner_policy: "admin",
 	// "status" would otherwise classify this change as a read.
 	set_external_agent_verification_fixture_status: "write",
 	apply_skill_proposal: "write",

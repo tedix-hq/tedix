@@ -54,3 +54,55 @@ it("admits Work approval requests with Work write without granting decision auth
 	}
 	expect(resolve("decide_work_approval")).toEqual(["mcp:work.admin"]);
 });
+
+it("allows runner enrollment with Work read and write while requiring admin for runner policy edits", () => {
+	const readWrite = {
+		authType: "oauth",
+		scopes: ["mcp:work.read", "mcp:work.write"],
+	};
+	const enrollment = {
+		toolId: "external__create_external_agent_principal",
+		toolTypeId: "rpc",
+		config: {
+			transport: "rpc",
+			endpoint: "externalAgentIdentity/createPrincipal",
+		},
+		authRequired: true,
+	};
+	const setPolicy = {
+		toolId: "dispatcher__set_runner_policy",
+		toolTypeId: "rpc",
+		config: { transport: "rpc", endpoint: "dispatcherHealth/setRunnerPolicy" },
+		authRequired: true,
+	};
+
+	expect(
+		isMcpToolVisibleToCaller(
+			enrollment,
+			"external",
+			tenantAggregateConfig,
+			readWrite,
+		),
+	).toBe(true);
+	expect(
+		isMcpToolVisibleToCaller(enrollment, "external", tenantAggregateConfig, {
+			...readWrite,
+			scopes: ["mcp:work.read"],
+		}),
+	).toBe(false);
+	expect(
+		resolveMcpToolRequiredScopes(
+			setPolicy,
+			"dispatcher",
+			tenantAggregateConfig,
+		),
+	).toEqual(["mcp:work.admin"]);
+	expect(
+		isMcpToolVisibleToCaller(
+			setPolicy,
+			"dispatcher",
+			tenantAggregateConfig,
+			readWrite,
+		),
+	).toBe(false);
+});
