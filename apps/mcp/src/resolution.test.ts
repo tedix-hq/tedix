@@ -91,3 +91,45 @@ it("returns while the cache write is pending and rejects its old epoch after a p
 	expect(getBySlugWithTools).toHaveBeenCalledTimes(2);
 	expect(readEpochBody).not.toHaveBeenCalled();
 });
+
+it("shares one epoch read across concurrent requests and drops it on purge", async () => {
+	const host = { type: "subdomain", appSlug: "shared-fence" } as const;
+	const epochKey = "app-resolution-epoch/v1/mcp-subdomain%3Ashared-fence";
+	let release = () => {};
+	const get = vi.fn(async (key: string) => {
+		if (key !== epochKey) return null;
+		await new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		return null;
+	});
+	const env = {
+		AGGREGATE_CACHE: { get, put: vi.fn(), delete: vi.fn() },
+	} as unknown as CloudflareEnv;
+	getBySlugWithTools.mockResolvedValue({ app: { id: "app" } });
+
+	const first = resolveAppFromHostname(host, env);
+	const second = resolveAppFromHostname(host, env);
+	await Promise.resolve();
+	release();
+	await expect(Promise.all([first, second])).resolves.toMatchObject([
+		{ app: { id: "app" } },
+		{ app: { id: "app" } },
+	]);
+	expect(get.mock.calls.filter(([key]) => key === epochKey)).toHaveLength(1);
+
+	get.mockClear();
+	vi.useFakeTimers();
+	vi.setSystemTime(Date.now() + 6_000);
+	const beforePurge = resolveAppFromHostname(host, env);
+	await vi.advanceTimersByTimeAsync(0);
+	const releaseBeforePurge = release;
+	await purgeAppResolutionCacheKeys(env, ["mcp-subdomain:shared-fence"]);
+	const afterPurge = resolveAppFromHostname(host, env);
+	await vi.advanceTimersByTimeAsync(0);
+	releaseBeforePurge();
+	release();
+	await vi.advanceTimersByTimeAsync(200);
+	await Promise.all([beforePurge, afterPurge]);
+	expect(get.mock.calls.filter(([key]) => key === epochKey)).toHaveLength(2);
+});

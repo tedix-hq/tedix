@@ -76,6 +76,12 @@ const APP_RESOLUTION_NEGATIVE_TTL_MS = 5_000;
 const MAX_APP_RESOLUTION_CACHE_ENTRIES = 500;
 const appResolutionCache = new Map<string, CachedResolvedApp>();
 const appResolutionInFlight = new Map<string, Promise<ResolvedApp | null>>();
+// Concurrent requests for one hot app join one epoch read instead of each
+// opening an R2 GET. Entries live only while the read is pending.
+const appResolutionEpochProbes = new Map<
+	string,
+	{ startedAt: number; epoch: Promise<string | null | undefined> }
+>();
 
 // ── L2: durable GLOBAL app-resolution cache (R2 bucket AGGREGATE_CACHE) ──
 //
@@ -192,6 +198,49 @@ async function readAppResolutionEpoch(
 }
 
 /**
+ * Join this isolate's pending epoch read for the key or start one. A joiner
+ * keeps its own probe budget and its reuse window starts at the shared read,
+ * so it never sees an older fence than one taken when the read began.
+ */
+async function probeAppResolutionEpoch(
+	env: CloudflareEnv,
+	cacheKey: string,
+	reason: "cold" | "expired" | "unchecked",
+): Promise<{ startedAt: number; epoch: string | null | undefined }> {
+	const pending = appResolutionEpochProbes.get(cacheKey);
+	if (!pending) {
+		const probe = {
+			startedAt: Date.now(),
+			epoch: readAppResolutionEpoch(env, cacheKey, reason),
+		};
+		appResolutionEpochProbes.set(cacheKey, probe);
+		void probe.epoch.finally(() => {
+			if (appResolutionEpochProbes.get(cacheKey) === probe)
+				appResolutionEpochProbes.delete(cacheKey);
+		});
+		return { startedAt: probe.startedAt, epoch: await probe.epoch };
+	}
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		const epoch = await Promise.race([
+			pending.epoch,
+			new Promise<undefined>((resolve) => {
+				timer = setTimeout(
+					() => resolve(undefined),
+					Math.max(
+						1,
+						pending.startedAt + APP_RESOLUTION_EPOCH_PROBE_MS - Date.now(),
+					),
+				);
+			}),
+		]);
+		return { startedAt: pending.startedAt, epoch };
+	} finally {
+		if (timer) clearTimeout(timer);
+	}
+}
+
+/**
  * Remove the exact L1/L2 app-resolution entries affected by an app metadata
  * update. Discovery documents are cache-tagged separately, but their contents
  * are built from this resolution cache first; purging only Workers Cache left
@@ -226,6 +275,8 @@ export async function purgeAppResolutionCacheKeys(
 			),
 		);
 	}
+	// A read that started before the new fence must not serve a later caller.
+	for (const key of keys) appResolutionEpochProbes.delete(key);
 	await Promise.allSettled(
 		keys.flatMap((key) =>
 			[...appResolutionInFlight.entries()]
@@ -409,15 +460,16 @@ export async function resolveAppFromHostname(
 		(cached.epochCheckedUntil ?? 0) > started
 	)
 		return cached.value;
-	const epoch = await readAppResolutionEpoch(
+	const probe = await probeAppResolutionEpoch(
 		env,
 		cacheKey,
 		!cached ? "cold" : cached.expiresAt <= started ? "expired" : "unchecked",
 	);
+	const epoch = probe.epoch;
 	const canUseCache = epoch !== undefined;
 	if (canUseCache && cached && appResolutionCache.get(cacheKey) === cached) {
 		if (Date.now() < cached.expiresAt && cached.epoch === epoch) {
-			cached.epochCheckedUntil = started + APP_RESOLUTION_EPOCH_TTL_MS;
+			cached.epochCheckedUntil = probe.startedAt + APP_RESOLUTION_EPOCH_TTL_MS;
 			return cached.value;
 		}
 		appResolutionCache.delete(cacheKey);
