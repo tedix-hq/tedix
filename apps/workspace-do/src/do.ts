@@ -1,3 +1,4 @@
+import { createWorkspaceTurnReads } from "./workspace-turn-reads";
 import { createWorkspaceAlarm } from "./workspace-alarm";
 import { createWorkspaceDataPorts } from "./workspace-data-ports";
 import { createWorkspaceBindings } from "./workspace-bindings";
@@ -22,7 +23,7 @@ import {
 	createWorkspaceActivity,
 	type WorkspaceUsage,
 } from "./workspace-activity";
-import { type TurnRow, respondingTediId } from "./workspace-chat-rows";
+import type { TurnRow } from "./workspace-chat-rows";
 import { createWorkspacePersonChats } from "./workspace-person-chats";
 import { createWorkspaceOutputTransfers } from "./workspace-output-transfers";
 import type { ActivityPageInput, ApprovalResult } from "./workspace-rpc";
@@ -277,6 +278,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	readonly #socket: ReturnType<typeof createWorkspaceSocket>;
 	readonly #policy: ReturnType<typeof createWorkspaceTurnPolicy>;
+	readonly #turnReads: ReturnType<typeof createWorkspaceTurnReads>;
 	readonly #turnIntake: ReturnType<typeof createWorkspaceTurnIntake>;
 	readonly #turnPlanning: ReturnType<typeof createWorkspacePlan>;
 	readonly #turnExecution: ReturnType<typeof createWorkspaceTurnExecution>;
@@ -578,6 +580,16 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			approvals: this.#approvals,
 			keepaliveMs: KEEPALIVE_MS,
 		});
+		this.#turnReads = createWorkspaceTurnReads({
+			...workspace,
+			events: this.#events,
+			queue: this.#queue,
+			conversations: this.#conversations,
+			waiters: this.#waiters,
+			turn: this.#turn.bind(this),
+			sendTurn: this.sendTurn.bind(this),
+			listConversationTurnIds: this.listConversationTurnIds.bind(this),
+		});
 		this.#socket = createWorkspaceSocket({
 			diagnostics: this.#diagnostics.bind(this),
 			renameConversation: this.renameConversation.bind(this),
@@ -605,7 +617,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			scheduleAlarm: this.#scheduleAlarm.bind(this),
 			projection: this.#projection,
 			events: this.#events,
-			withTurnAuthors: this.#withTurnAuthors.bind(this),
+			withTurnAuthors: this.#turnReads.withTurnAuthors,
 			setApprovalMode: this.setApprovalMode.bind(this),
 			approvalDefaults: this.#approvalDefaults.bind(this),
 			localChatModels: this.#localChatModels.bind(this),
@@ -1149,10 +1161,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			limit?: number;
 		} = {},
 	): WireEvent[] {
-		this.bindScope(scope);
-		return this.#events
-			.replay(input.after ?? 0, input.conversationId ?? null, input.limit)
-			.map((event) => this.#withTurnAuthors(event));
+		return this.#turnReads.readEvents(scope, input);
 	}
 
 	/** History paging for one conversation: the newest events before a cursor. */
@@ -1161,23 +1170,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		conversationId: string,
 		input: { before?: number | null; limit?: number } = {},
 	): WireEvent[] {
-		this.bindScope(scope);
-		return this.#events
-			.history(conversationId, input.before ?? null, input.limit)
-			.map((event) => this.#withTurnAuthors(event));
-	}
-
-	#withTurnAuthors(event: WireEvent): WireEvent {
-		if (event.type !== "turn.started") return event;
-		const turn = this.#turn(event.turnId);
-		if (!turn) return event;
-		const authors = {
-			authorId: turn.actor_id,
-			authorKind:
-				turn.actor_kind === "tedi" ? ("tedi" as const) : ("person" as const),
-			respondingTediId: respondingTediId(turn),
-		};
-		return { ...event, ...authors };
+		return this.#turnReads.readLedger(scope, conversationId, input);
 	}
 
 	listConversations(scope: WorkspaceScope): ConversationSummary[] {
@@ -1319,22 +1312,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	readTurn(scope: WorkspaceScope, turnId: string) {
-		this.bindScope(scope);
-		const row = this.#turn(turnId);
-		if (!row) return null;
-		const model = this.#events.ofTurn(turnId, "turn.model").at(-1);
-		return {
-			turnId,
-			conversationId: row.conversation_id,
-			status: row.status,
-			text: row.text,
-			error: row.error,
-			startedAt: row.started_at,
-			finishedAt: row.finished_at,
-			firstSeq: row.first_seq,
-			actorKind: row.actor_kind,
-			model: model?.type === "turn.model" ? model.model : null,
-		};
+		return this.#turnReads.readTurn(scope, turnId);
 	}
 
 	async agentBrowserChat(
@@ -1342,73 +1320,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		sessionId: string,
 		operation: AgentBrowserChatOperation,
 	): ReturnType<AgentBrowserChatRuntime["agentBrowserChat"]> {
-		this.bindScope(scope);
-		const actorId = `external-agent-session:${sessionId}`;
-		const { turnId } = operation;
-		const deletedKey = `agent-browser-chat-deleted:${actorId}:${turnId}`;
-		const owned = (turn: TurnRow | undefined): turn is TurnRow =>
-			turn?.actor_kind === "external_agent" && turn.actor_id === actorId;
-		let turn = this.#turn(turnId);
-		if (!turn && this.#store.get(deletedKey))
-			return operation.type === "delete" ? "deleted" : null;
-		const modelKey = `agent-browser-chat-model:${actorId}:${turnId}`;
-		if (!turn && operation.type === "send") {
-			// The same check a person's pick passes: only a model the
-			// organization offers in chat is accepted.
-			await this.sendTurn(scope, {
-				turnId,
-				actorId,
-				actorKind: "external_agent",
-				text: operation.text,
-				...(operation.modelId ? { modelId: operation.modelId } : {}),
-			});
-			turn = this.#turn(turnId);
-			if (operation.modelId && turn)
-				this.#store.put(modelKey, operation.modelId);
-		}
-		if (!owned(turn)) return null;
-		if (operation.type === "delete") {
-			// A browser check owns exactly one turn. Refuse a chat that a
-			// different caller continued or that still has a reply in progress.
-			if (
-				turn.status === "running" ||
-				this.#queue.queuedMessages(turn.conversation_id).length ||
-				this.listConversationTurnIds(scope, turn.conversation_id).length !== 1
-			)
-				return "busy";
-			this.#conversations.conversationRow(turn.conversation_id);
-			this.#conversations.removeConversation(turn.conversation_id, {
-				deletedKey,
-			});
-			return "deleted";
-		}
-		return {
-			turnId,
-			conversationId: turn.conversation_id,
-			status: turn.status,
-			reply: turn.text?.slice(0, 4000) ?? null,
-			error: turn.error?.slice(0, 1000) ?? null,
-			model: this.#store.get<string>(modelKey) ?? null,
-		};
+		return this.#turnReads.agentBrowserChat(scope, sessionId, operation);
 	}
 
 	/** Resolve when the turn is no longer running, or after `timeoutMs`. */
 	async awaitTurn(scope: WorkspaceScope, turnId: string, timeoutMs: number) {
-		this.bindScope(scope);
-		const row = this.#turn(turnId);
-		if (!row) throw new Error("Unknown turn");
-		if (row.status !== "running" || timeoutMs <= 0)
-			return this.#turnOutcome(row);
-		await new Promise<void>((resolve) => {
-			const timer = setTimeout(resolve, timeoutMs);
-			const waiters = this.#waiters.get(turnId) ?? [];
-			waiters.push(() => {
-				clearTimeout(timer);
-				resolve();
-			});
-			this.#waiters.set(turnId, waiters);
-		});
-		return this.#turnOutcome(this.#turn(turnId) ?? row);
+		return this.#turnReads.awaitTurn(scope, turnId, timeoutMs);
 	}
 
 	exportChangeRecords(
@@ -1702,15 +1619,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			"SELECT * FROM turns WHERE turn_id = ?",
 			turnId,
 		)[0];
-	}
-
-	#turnOutcome(row: TurnRow) {
-		return {
-			status: row.status,
-			conversationId: row.conversation_id,
-			...(row.text !== null ? { text: row.text } : {}),
-			...(row.error !== null ? { error: row.error } : {}),
-		};
 	}
 
 	#history(conversationId: string, limit: number): Message[] {
