@@ -106,13 +106,7 @@ function resolveWriteOrgId(
 	requestedOrgId: string,
 ): string {
 	if (isPlatformPrincipal(context)) return requestedOrgId;
-	const orgId = context.organizationId;
-	if (!orgId) {
-		throw createError(
-			ErrorCodes.BAD_REQUEST,
-			"Organization context required. Use an org-scoped token.",
-		);
-	}
+	const orgId = requireOrgId(context);
 	if (requestedOrgId !== orgId) {
 		throw createError(
 			ErrorCodes.FORBIDDEN,
@@ -129,13 +123,7 @@ function resolveWriteOrgId(
  */
 function orgScopeForRead(context: BaseContext): string | undefined {
 	if (isPlatformPrincipal(context)) return undefined;
-	const orgId = context.organizationId;
-	if (!orgId) {
-		throw createError(
-			ErrorCodes.BAD_REQUEST,
-			"Organization context required. Use an org-scoped token.",
-		);
-	}
+	const orgId = requireOrgId(context);
 	return orgId;
 }
 

@@ -169,13 +169,13 @@ describe("rationaleRecords.complete cross-tenant guard (A2)", () => {
 				outcome: "x",
 				outcomeStatus: "success",
 			}),
-		).rejects.toThrow(/Organization context required/);
-		await expect(client.getById({ id: RECORD_ID })).rejects.toThrow(
-			/Organization context required/,
-		);
-		await expect(client.delete({ id: RECORD_ID })).rejects.toThrow(
-			/Organization context required/,
-		);
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(client.getById({ id: RECORD_ID })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(client.delete({ id: RECORD_ID })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 		expect(mocks.completeRationaleRecord).not.toHaveBeenCalled();
 	});
 });
