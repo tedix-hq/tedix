@@ -2,7 +2,7 @@ import { isHostSessionId } from "@tedix/api-contract/utils/host-session-id";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { AgentContextOptions, AgentContextResult } from "./agent-context";
-import { normalizeGitOrigin, type Repo } from "./agent-context-git";
+import type { Repo } from "./agent-context-git";
 import {
 	pinnedDefault,
 	readStore,
@@ -380,8 +380,7 @@ export function defaultContext(
 }
 
 /** `host/owner` of a normalized origin `host/owner/repo`, or undefined. */
-function originOwner(origin: string): string | undefined {
-	const normalized = normalizeGitOrigin(origin);
+function originOwner(normalized: string): string | undefined {
 	const cut = normalized.lastIndexOf("/");
 	return cut > 0 && normalized.indexOf("/") < cut
 		? normalized.slice(0, cut)
@@ -397,16 +396,18 @@ function originOwner(origin: string): string | undefined {
 export function ownerTarget(
 	store: Store,
 	repo: Repo,
+	normalizeOrigin: (origin: string) => string,
 	options?: AgentContextOptions,
-	selectors?: { workspace?: string; organization?: string },
 ): Omit<ContextTarget, "projectId"> | undefined {
-	const owner = repo.origin ? originOwner(repo.origin) : undefined;
+	const owner = repo.origin
+		? originOwner(normalizeOrigin(repo.origin))
+		: undefined;
 	if (!owner) return undefined;
 	const siblings = store.repositories.filter(
 		(row) =>
 			typeof row.origin === "string" &&
 			row.origin &&
-			originOwner(row.origin) === owner,
+			originOwner(normalizeOrigin(row.origin)) === owner,
 	);
 	const keys = new Set(
 		siblings.map((row) =>

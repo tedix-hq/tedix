@@ -10,7 +10,7 @@ import { providerEventsUsage } from "./provider-events";
 import { rolesUsage } from "./roles";
 import { decideUsage } from "./decide";
 import { COMMANDS, interactiveSlashCommands } from "./commands";
-import { agentContextUsage } from "./agent-context";
+import { agentContextUsage } from "./agent-context-command";
 import { HUMAN_CONNECT_CONSENT_SCOPES } from "@tedix/mcp-shared/auth/consent-scopes";
 import { flowUsage } from "./flow";
 import { hooksUsage } from "./hooks/command";

@@ -161,7 +161,9 @@ export async function runLocalInstallation(
 	args: string[],
 ): Promise<number> {
 	if (command === "setup" && args[0] === "agents" && args[1] === "context")
-		return (await import("./agent-context")).runAgentContext(args.slice(2));
+		return (await import("./agent-context-command")).runAgentContext(
+			args.slice(2),
+		);
 	if (command === "setup" && args[0] === "agents")
 		return (await import("./agent-host-setup")).runAgentHostSetup(
 			args.slice(1),
