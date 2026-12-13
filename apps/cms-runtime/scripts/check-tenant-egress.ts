@@ -6,7 +6,7 @@ import { tenantEgressDecision } from "../src/tenant-egress-policy";
 
 const repoRoot = new URL("../../..", import.meta.url).pathname;
 const runtimeSource = readFileSync(
-	join(repoRoot, "apps/cms-runtime/src/index.ts"),
+	join(repoRoot, "apps/cms-runtime/src/tenant-entrypoint.ts"),
 	"utf8",
 );
 const proxySource = readFileSync(

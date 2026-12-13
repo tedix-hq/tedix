@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 
-import { tenantRuntimeEntrypointModule } from "./index";
+import { tenantRuntimeEntrypointModule } from "./tenant-bundles";
 
 function scheduledTenant(source: string) {
 	const loader = (env as unknown as { LOADER: WorkerLoader }).LOADER;

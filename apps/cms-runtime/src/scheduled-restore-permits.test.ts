@@ -14,7 +14,8 @@ import {
 	runScheduledTenantWithPermit as runScheduledTenant,
 	withScheduledCmsRestorePermit as withScheduledPermit,
 } from "./scheduled-restore-permits";
-import cmsRuntime, { tenantRuntimeEntrypointModule } from "./index";
+import cmsRuntime from "./index";
+import { tenantRuntimeEntrypointModule } from "./tenant-bundles";
 import { sweepCmsRestorePermitLeases } from "./cms-restore-permit-leases";
 import { PublicRestorePermits } from "./public-restore-permits";
 import { runScheduledFanout } from "./scheduled-fanout";

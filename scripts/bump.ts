@@ -260,7 +260,7 @@ function stalePatches() {
 function emdashEncryptionWired() {
 	const manifestPath = join(root, "apps/cms-runtime/package.json");
 	if (!existsSync(manifestPath)) return true;
-	const entryPath = join(root, "apps/cms-runtime/src/index.ts");
+	const entryPath = join(root, "apps/cms-runtime/src/tenant-entrypoint.ts");
 	const configPath = join(root, "apps/cms-runtime/cloudflare.config.ts");
 	const examplePath = join(root, "apps/cms-runtime/.env.example");
 	// The deployed modes declare the key as a Worker secret; cf deletes any live

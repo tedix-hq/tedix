@@ -118,7 +118,7 @@ const ALLOWLIST_ENTRIES: readonly AllowlistEntry[] = [
 		runsModelAuthoredCode: true,
 	},
 	{
-		file: "apps/cms-runtime/src/index.ts",
+		file: "apps/cms-runtime/src/tenant-entrypoint.ts",
 		reason:
 			"The CMS runtime loads a per-tenant Astro bundle from R2 with tenant-scoped EmDashDB/R2/session entrypoint stubs built from ctx.exports, which no shared constructor signature covers.",
 		runsModelAuthoredCode: false,

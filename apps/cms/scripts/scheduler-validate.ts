@@ -50,6 +50,7 @@ const RUNTIME_CONFIG = "apps/cms-runtime/cloudflare.config.ts";
 const SITE_BUILDER_CONFIG = "apps/cms/cloudflare.config.ts";
 const [
 	runtimeSource,
+	bundleSource,
 	runtimeProduction,
 	runtimeDevelopment,
 	runtimePackage,
@@ -61,6 +62,7 @@ const [
 	templateSnapshot,
 ] = await Promise.all([
 	read("apps/cms-runtime/src/index.ts"),
+	read("apps/cms-runtime/src/tenant-bundles.ts"),
 	loadCloudflareConfigWorker(RUNTIME_CONFIG, "production"),
 	loadCloudflareConfigWorker(RUNTIME_CONFIG, "development"),
 	read("apps/cms-runtime/package.json"),
@@ -83,12 +85,12 @@ const checks: Check[] = [
 		ok:
 			runtimeSource.includes("async scheduled(") &&
 			runtimeSource.includes("listActiveBundles(env)") &&
-			runtimeSource.includes(
+			bundleSource.includes(
 				"TenantRuntimeEntrypoint extends WorkerEntrypoint",
 			) &&
 			/tenantEntrypoint\.scheduled!?\(/.test(runtimeSource),
 		detail:
-			"apps/cms-runtime/src/index.ts should wrap tenant bundles and fan out scheduled events.",
+			"apps/cms-runtime should wrap tenant bundles and fan out scheduled events.",
 	},
 	{
 		name: "runtime cron triggers",

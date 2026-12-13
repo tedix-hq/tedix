@@ -6,7 +6,7 @@ import { createDialect } from "@emdash-cms/cloudflare/db/do-sql";
 import { Kysely, sql } from "../../cms/templates/tedix/node_modules/kysely";
 
 import { EmDashDB } from "./emdash-db";
-import { TenantEmDashDB } from "./index";
+import { TenantEmDashDB } from "./tenant-storage";
 
 const input = {
 	action: "fence" as const,

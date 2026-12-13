@@ -105,7 +105,14 @@ const starterConfigs = [
 	["marketing", "cms.config.mjs"],
 ] as const;
 const RUNTIME_CONFIG = "apps/cms-runtime/cloudflare.config.ts";
-const [starters, runtimeImages, runtimeSource, cmsDoc] = await Promise.all([
+const [
+	starters,
+	runtimeImages,
+	siteFetchSource,
+	envSource,
+	mediaSource,
+	cmsDoc,
+] = await Promise.all([
 	Promise.all(
 		starterConfigs.map(async ([slug, configPath]) => {
 			const base = `apps/cms/templates/${slug}`;
@@ -133,7 +140,9 @@ const [starters, runtimeImages, runtimeSource, cmsDoc] = await Promise.all([
 		}),
 	),
 	inspectCloudflareConfigImagesBinding(RUNTIME_CONFIG),
-	read("apps/cms-runtime/src/index.ts"),
+	read("apps/cms-runtime/src/cms-site-fetch.ts"),
+	read("apps/cms-runtime/src/env.ts"),
+	read("apps/cms-runtime/src/tenant-media.ts"),
 	read("docs/engineering/emdash/cms.md"),
 ]);
 // Both questions below are answered per scope: every cf mode of the runtime,
@@ -150,16 +159,14 @@ const runtimeDeclaresImagesBinding =
 const starterDeclaresImagesBinding = starterImages.some(
 	({ report }) => report.parseErrors.length > 0 || report.declaredAnywhere,
 );
-const runtimeTypesImagesBinding =
-	runtimeSource.includes("IMAGES") && runtimeSource.includes("ImagesBinding");
+const runtimeTypesImagesBinding = envSource.includes("IMAGES: ImagesBinding");
 // Native bindings (R2/KV, and now Images) can't be forwarded into a Worker
 // Loader-dispatched tenant isolate — see TenantR2 in
-// apps/cms-runtime/src/index.ts. Images transforms are instead intercepted
+// apps/cms-runtime/src/tenant-storage.ts. Images transforms are instead intercepted
 // and served directly by the parent Worker, before Worker Loader dispatch.
 const runtimeInterceptsImageRoute =
-	runtimeSource.includes("imageTransformResponse") &&
-	runtimeSource.includes('IMAGE_ENDPOINT_ROUTE = "/_image"') &&
-	runtimeSource.includes("await imageTransformResponse(");
+	mediaSource.includes('IMAGE_ENDPOINT_ROUTE = "/_image"') &&
+	siteFetchSource.includes("await imageTransformResponse(");
 const responsiveMediaEnabled = starters.every(
 	(starter) => starter.mode === "cloudflare-binding" && starter.imagesEnabled,
 );
@@ -197,7 +204,7 @@ const checks: Check[] = [
 			(runtimeDeclaresImagesBinding &&
 				runtimeTypesImagesBinding &&
 				runtimeInterceptsImageRoute),
-		detail: `cloudflare-binding requires cms-runtime to declare a native IMAGES binding on itself in every deployable scope and intercept /_image transform requests before Worker Loader dispatch (see imageTransformResponse() in apps/cms-runtime/src/index.ts) — the binding cannot be forwarded into the dispatched tenant isolate.${describeBindingScopes(RUNTIME_CONFIG, runtimeImages)}`,
+		detail: `cloudflare-binding requires cms-runtime to declare a native IMAGES binding on itself in every deployable scope and intercept /_image transform requests before Worker Loader dispatch (see imageTransformResponse() in apps/cms-runtime/src/cms-site-fetch.ts) — the binding cannot be forwarded into the dispatched tenant isolate.${describeBindingScopes(RUNTIME_CONFIG, runtimeImages)}`,
 	},
 	{
 		name: "tenant starters do not declare an images binding",

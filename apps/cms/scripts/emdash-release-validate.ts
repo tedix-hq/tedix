@@ -12,7 +12,7 @@ type Check = {
 const TEMPLATE_PACKAGE = "apps/cms/templates/tedix/package.json";
 const MARKETING_TEMPLATE_PACKAGE = "apps/cms/templates/marketing/package.json";
 const CMS_RUNTIME_PACKAGE = "apps/cms-runtime/package.json";
-const CMS_RUNTIME_ENTRY = "apps/cms-runtime/src/index.ts";
+const CMS_RUNTIME_STORAGE = "apps/cms-runtime/src/tenant-storage.ts";
 const CMS_RUNTIME_MEDIA = "apps/cms-runtime/src/tenant-media.ts";
 const TEMPLATE_CONTENT_URL = "apps/cms/templates/tedix/src/lib/content-url.ts";
 const TEMPLATE_ASTRO_CONFIG = "apps/cms/templates/tedix/astro.config.mjs";
@@ -164,7 +164,7 @@ const [
 	marketingDoSqlDescriptor,
 	templateDoSqlAdapter,
 	marketingDoSqlAdapter,
-	cmsRuntimeEntry,
+	cmsRuntimeStorage,
 	cmsRuntimeMedia,
 	networkPluginRuntimes,
 	lockfile,
@@ -188,7 +188,7 @@ const [
 	read(MARKETING_DO_SQL_DESCRIPTOR),
 	read(TEMPLATE_DO_SQL_ADAPTER),
 	read(MARKETING_DO_SQL_ADAPTER),
-	read(CMS_RUNTIME_ENTRY),
+	read(CMS_RUNTIME_STORAGE),
 	read(CMS_RUNTIME_MEDIA),
 	Promise.all(NETWORK_PLUGIN_RUNTIMES.map(read)),
 	read("bun.lock"),
@@ -334,7 +334,7 @@ const checks: Check[] = [
 						"getBinding(config).executeCollectionDeletionGuard(input)",
 					),
 			) &&
-			cmsRuntimeEntry.includes(
+			cmsRuntimeStorage.includes(
 				"this.stub().executeCollectionDeletionGuardWithRestorePermit(",
 			),
 		detail:

@@ -20,7 +20,7 @@ import {
 
 import { EmDashDB, type EmDashDBStub } from "./emdash-db";
 import { publishedFallback } from "./published-fallback";
-import { TenantEmDashDB, TenantR2, TenantSession } from "./index";
+import { TenantEmDashDB, TenantR2, TenantSession } from "./tenant-storage";
 import {
 	CmsRestoreFenceUnavailableError,
 	leasedCmsRestorePermitQueries,

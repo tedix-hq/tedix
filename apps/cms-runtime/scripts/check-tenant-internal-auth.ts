@@ -19,7 +19,11 @@ import {
 
 const repoRoot = new URL("../../..", import.meta.url).pathname;
 const runtimeSource = readFileSync(
-	join(repoRoot, "apps/cms-runtime/src/index.ts"),
+	join(repoRoot, "apps/cms-runtime/src/cms-site-fetch.ts"),
+	"utf8",
+);
+const entrypointSource = readFileSync(
+	join(repoRoot, "apps/cms-runtime/src/tenant-entrypoint.ts"),
 	"utf8",
 );
 
@@ -173,18 +177,18 @@ assert.ok(
 
 // ── isolate env map ───────────────────────────────────────────────────
 
-const factoryStart = runtimeSource.indexOf(
+const factoryStart = entrypointSource.indexOf(
 	"const handle = withDynamicWorkerLoaderDiagnostics(env.LOADER, loaderHost).get(",
 );
-const factoryEnd = runtimeSource.indexOf(
+const factoryEnd = entrypointSource.indexOf(
 	"return handle.getEntrypoint();",
 	factoryStart,
 );
 assert.ok(
 	factoryStart !== -1 && factoryEnd > factoryStart,
-	"could not locate the Worker Loader manifest factory in apps/cms-runtime/src/index.ts — this check must be repointed, not deleted",
+	"could not locate the Worker Loader manifest factory in apps/cms-runtime/src/tenant-entrypoint.ts — this check must be repointed, not deleted",
 );
-const loaderEnvMap = runtimeSource.slice(factoryStart, factoryEnd);
+const loaderEnvMap = entrypointSource.slice(factoryStart, factoryEnd);
 
 for (const secret of [
 	"CMS_INTERNAL_AUTH_TOKEN",

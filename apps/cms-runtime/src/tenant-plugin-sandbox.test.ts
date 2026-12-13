@@ -21,7 +21,7 @@ import {
 	type SerializedRequest,
 } from "emdash";
 import type { EmDashDB } from "./emdash-db";
-import { tenantPluginCanaryEnabled } from "./index";
+import { tenantPluginCanaryEnabled } from "./tenant-entrypoint";
 import {
 	TenantPluginKvBridge,
 	type PluginHostResult,

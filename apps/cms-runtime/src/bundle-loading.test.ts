@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vite-plus/test";
-import { loadBundleModules } from "./index";
+import { loadBundleModules } from "./tenant-bundles";
 
 const prefix = "acme/v1/";
 const key = `${prefix}__tedix_packed_bundle.json.gz`;

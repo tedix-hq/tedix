@@ -333,6 +333,8 @@ const [
 	starterWrangler,
 	runtimeWorker,
 	runtimeSource,
+	tenantEntrypointSource,
+	siteFetchSource,
 	runtimeAdminSource,
 	cmsProxySource,
 	cmsDoc,
@@ -345,6 +347,8 @@ const [
 		"production",
 	),
 	read("apps/cms-runtime/src/index.ts"),
+	read("apps/cms-runtime/src/tenant-entrypoint.ts"),
+	read("apps/cms-runtime/src/cms-site-fetch.ts"),
 	read("apps/cms-runtime/src/internal-admin-http.ts"),
 	read("apps/cms/src/agent/cms-proxy-inspection.ts"),
 	read("docs/engineering/emdash/cms.md"),
@@ -375,12 +379,12 @@ const starterDeclaresDurableObject =
 	/"new_sqlite_classes"\s*:/.test(starterWrangler);
 const runtimeExposesDiagnostic =
 	runtimeAdminSource.includes("/_tedix/internal/database-runtime") &&
-	runtimeSource.includes("databaseRuntimeAdminResponse") &&
-	runtimeSource.includes("detectBundleDatabaseAdapter");
+	siteFetchSource.includes("databaseRuntimeAdminResponse") &&
+	tenantEntrypointSource.includes("detectBundleDatabaseAdapter");
 const runtimeSupportsDurableObjects =
 	runtimeSource.includes("EmDashDB") &&
 	runtimeSource.includes("TenantEmDashDB") &&
-	runtimeSource.includes("DB_DO: tenantEmDashDB") &&
+	tenantEntrypointSource.includes("DB_DO: tenantEmDashDB") &&
 	runtimeDeclaresDurableObject &&
 	starterDeclaresDurableObject &&
 	runtimeUsesDeployableCompatibilityFlags;
@@ -406,7 +410,7 @@ const checks: Check[] = [
 		name: "cms-runtime database diagnostic",
 		ok: runtimeExposesDiagnostic,
 		detail:
-			"apps/cms-runtime/src/index.ts and internal-admin-http.ts should expose the protected database-runtime diagnostic that reports the active bundle's database adapter.",
+			"apps/cms-runtime should expose the protected database-runtime diagnostic that reports the active bundle's database adapter.",
 	},
 	{
 		name: "operator overview exposes database runtime",

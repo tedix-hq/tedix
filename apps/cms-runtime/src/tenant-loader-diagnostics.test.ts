@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
-import { getTenantEntrypoint } from "./index";
+import { getTenantEntrypoint } from "./tenant-entrypoint";
 import { tenantRuntimeCacheKey } from "./tenant-cache-key";
 
 afterEach(() => vi.restoreAllMocks());

@@ -17,14 +17,17 @@ import {
 	releaseCmsRestoreFence,
 } from "@tedix/db/queries/cms-restore-fences";
 
-import cmsRuntime, {
-	TenantEmDashDB,
-	TenantRuntimeFailureTail,
-	databaseRuntimeAdminResponse,
+import cmsRuntime from "./index";
+import { TenantEmDashDB } from "./tenant-storage";
+import { TenantRuntimeFailureTail } from "./tenant-failure-tail";
+import {
 	lookupUniqueRecoveryBundle,
 	detectBundleDatabaseAdapter,
+} from "./tenant-bundles";
+import {
+	databaseRuntimeAdminResponse,
 	type DatabaseRuntimeAdminDependencies,
-} from "./index";
+} from "./tenant-entrypoint";
 import {
 	databaseContentRowsAdminResponse,
 	databaseDeprovisionAdminResponse,

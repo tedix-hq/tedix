@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { R2Storage } from "@emdash-cms/cloudflare/storage/r2";
 
-import { TenantR2 } from "./index";
+import { TenantR2 } from "./tenant-storage";
 
 const props = {
 	accountId: "account",
