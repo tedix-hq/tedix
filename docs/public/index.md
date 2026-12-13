@@ -60,6 +60,7 @@ decision with the work.
 - [Connect apps and tools through MCP](./mcp-app-platform.md)
 - [Receive findings from a personal agent](./personal-agent-inbound.md)
 - [Build a workspace app](./build-a-workspace-app.md)
+- [Manage sites, Search Console and agent readiness](./sites.md)
 - [Publish documentation](./docs-sites.md) or [manage website content](./cms.md)
 
 ## Repeat a task
