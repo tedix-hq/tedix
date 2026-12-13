@@ -2467,7 +2467,7 @@ export class LaneDispatcher {
 						rechecks.push(item);
 						continue;
 					}
-					const selected = await this.selectAuto(item, previous);
+					const selected = await this.selectAuto(item, previous, reads);
 					if (selected === null) continue;
 					if (selected) {
 						if (
@@ -3156,12 +3156,33 @@ export class LaneDispatcher {
 	private async selectAuto(
 		item: DispatchItem,
 		previous?: Receipt,
+		reads?: PollWorkReads,
 	): Promise<DispatchItem | null | undefined> {
-		if (
-			!this.isCoordinated ||
-			this.options.executor === "any-local" ||
-			assignedExecutor(item) !== "any-local"
-		)
+		if (assignedExecutor(item) !== "any-local") return undefined;
+		const readiness = await (
+			reads ?? pollWorkReads([item.id], this.call)
+		).readiness(item);
+		const purpose = readiness.gates?.find(
+			(gate) => gate.gate === "purpose" && gate.evaluation === "failed",
+		);
+		if (purpose) {
+			this.save(this.path(item), {
+				...previous,
+				itemId: item.id,
+				version: item.version,
+				phase: "deferred",
+				admissionState: previous?.admissionState ?? "not_sent",
+				held: true,
+				note: purpose.detail,
+			});
+			this.log(
+				"auto-selection-purpose-blocked",
+				item.id,
+				`Work version ${item.version}: ${purpose.detail}`,
+			);
+			return null;
+		}
+		if (!this.isCoordinated || this.options.executor === "any-local")
 			return undefined;
 		const scope = this.options.scope;
 		const duties = runnersForWork(

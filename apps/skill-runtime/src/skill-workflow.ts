@@ -15,7 +15,11 @@
  */
 
 import { coreDb } from "@tedix/db/core-store/scope";
-import { resolveFactoryRunContext } from "@tedix/db/queries/factories";
+import {
+	renewFactoryHealthPurpose,
+	resolveFactoryRunContext,
+} from "@tedix/db/queries/factories";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { loadPinnedFactoryContext } from "./factory-context";
 import type { WorkflowStep } from "cloudflare:workers";
 import { createDynamicWorkflowEntrypoint } from "@cloudflare/dynamic-workflows";
@@ -180,12 +184,26 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 					const factory = await withWorkflowEvidenceRetry(
 						"factory.context",
 						() =>
-							loadPinnedFactoryContext(env.DB, meta.runId!, () =>
-								resolveFactoryRunContext(coreDb(env), {
+							loadPinnedFactoryContext(env.DB, meta.runId!, async () => {
+								const db = coreDb(env);
+								const lane = {
 									orgId: snapshot.orgId,
 									skillId: snapshot.skillId,
-								}),
-							),
+								};
+								const context = await resolveFactoryRunContext(db, lane);
+								if (
+									context?.healthWorkItemId &&
+									snapshot.createdBy === "schedule" &&
+									!(isRecord(snapshot.params) && snapshot.params.probe)
+								) {
+									await renewFactoryHealthPurpose(db, {
+										...lane,
+										healthWorkItemId: context.healthWorkItemId,
+										now: new Date().toISOString(),
+									});
+								}
+								return context;
+							}),
 					);
 					const manifest = readPinnedCapabilityManifest(
 						snapshot.capabilityManifest,

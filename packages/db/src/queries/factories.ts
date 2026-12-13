@@ -20,8 +20,11 @@ import {
 	and,
 	desc,
 	eq,
+	exists,
 	inArray,
 	isNotNull,
+	isNull,
+	lte,
 	like,
 	ne,
 	or,
@@ -43,7 +46,9 @@ import { osWorkspaces as d1OsWorkspaces } from "../schema/os-workspaces";
 import { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../schema/workspace-feed";
 import { projects as d1Projects } from "../schema/projects";
 import { tedis as d1Tedis } from "../schema/tedis";
+import { tediObjectives as d1Objectives } from "../schema/tedi-objectives";
 import {
+	workAttempts as d1WorkAttempts,
 	workItemComments as d1WorkItemComments,
 	workItems as d1WorkItems,
 } from "../schema/work-items";
@@ -154,6 +159,74 @@ export function factoryBindingMetadata(
 /** Idempotency key of a factory's standing health Work Item. */
 export function factoryHealthIntentId(slug: string): string {
 	return `factory:${slug}:health`;
+}
+
+/** Older factories filed their objective ID without declaring objective work. */
+export async function renewFactoryHealthPurpose(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		skillId: string;
+		healthWorkItemId: string;
+		now: string;
+	},
+): Promise<void> {
+	const projects = coreTable(db, d1Projects);
+	const items = coreTable(db, d1WorkItems);
+	const attempts = coreTable(db, d1WorkAttempts);
+	const objectives = coreTable(db, d1Objectives);
+	const binding = (key: string) =>
+		jsonRead(db, projects.metadata, ["factory", key]);
+	const objectiveId = sql<string>`coalesce(${projects.objectiveId}, ${binding("objectiveId")})`;
+	await db
+		.update(items)
+		.set({
+			workClass: "objective",
+			objectiveId,
+			purposeExceptionExpiresAt: null,
+			admissionSpecRevision: crypto.randomUUID(),
+			version: sql`${items.version} + 1`,
+			updatedAt: params.now,
+		})
+		.from(projects)
+		.where(
+			and(
+				eq(projects.orgId, params.orgId),
+				eq(projects.status, "active"),
+				eq(binding("skillId"), params.skillId),
+				eq(items.orgId, params.orgId),
+				eq(items.id, params.healthWorkItemId),
+				eq(items.projectId, projects.id),
+				eq(items.id, binding("healthWorkItemId")),
+				eq(
+					items.sourceIntentId,
+					sql`'factory:' || ${binding("slug")} || ':health'`,
+				),
+				isNull(items.parentWorkItemId),
+				sql`NOT EXISTS (SELECT 1 FROM ${attempts}
+			WHERE ${attempts.orgId} = ${params.orgId} AND ${attempts.workItemId} = ${items.id}
+			AND ${attempts.runtimeState} IN ('queued','running','waiting','retrying')
+			AND (${attempts.expiresAt} IS NULL OR ${attempts.expiresAt} > ${params.now}))`,
+				inArray(items.disposition, ["proposed", "accepted"]),
+				or(isNull(items.objectiveId), eq(items.objectiveId, objectiveId)),
+				or(
+					isNull(items.workClass),
+					lte(items.purposeExceptionExpiresAt, params.now),
+				),
+				exists(
+					db
+						.select({ id: objectives.id })
+						.from(objectives)
+						.where(
+							and(
+								eq(objectives.id, objectiveId),
+								eq(objectives.orgId, params.orgId),
+								eq(objectives.status, "active"),
+							),
+						),
+				),
+			),
+		);
 }
 
 /** Non-secret inputs resolved from the owning project, skill and Workspace. */

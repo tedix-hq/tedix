@@ -86,6 +86,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 		preflightFailures: {} as Partial<Record<LocalExecutor, string>>,
 		modelCatalogs: {} as Partial<Record<LocalExecutor, NativeModelCatalog>>,
 		toolChoices: [] as ReturnType<typeof ChooseWorkToolInputSchema.parse>[],
+		purposeBlocked: false,
 		message: "Verified",
 		nativeError: undefined as Error | undefined,
 		workError: undefined as Error | undefined,
@@ -354,7 +355,18 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 							: {
 									data: workItemIds.map((id) => ({
 										workItem: itemById(id),
-										readiness: { ready: true },
+										readiness: control.purposeBlocked
+											? {
+													ready: false,
+													gates: [
+														{
+															gate: "purpose",
+															evaluation: "failed",
+															detail: "Missing purpose",
+														},
+													],
+												}
+											: { ready: true },
 									})),
 								};
 				}
@@ -633,6 +645,20 @@ it("reaps only canonically expired dead runs before resuming their retained work
 	await pass(dispatcher);
 	expect(control.threads[0]?.resume).toBe(session.slice("codex:".length));
 	expect(JSON.parse(readFileSync(receiptPath, "utf8")).repo).toBe(repo);
+});
+it("checks purpose once per Auto revision, including after a restart", async () => {
+	const f = fixture();
+	f.control.purposeBlocked = true;
+	await pass(f.create());
+	await pass(f.create());
+	expect(
+		f.control.events.filter((event) => event === "readiness-projection"),
+	).toHaveLength(1);
+	expect(f.control.toolChoices).toHaveLength(0);
+	f.item.version++;
+	f.control.purposeBlocked = false;
+	await pass(f.create());
+	expect(f.control.toolChoices.length).toBeGreaterThan(0);
 });
 it("re-reads Work whose executor changed before reassignment instead of holding it", async () => {
 	const refusal = new Error(

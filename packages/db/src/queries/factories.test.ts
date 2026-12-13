@@ -14,6 +14,7 @@ import {
 	factoryVerdict,
 	listFactoryHealth,
 	loadFactoryBuildState,
+	renewFactoryHealthPurpose,
 	resolveFactoryRunContext,
 } from "./factories";
 
@@ -81,6 +82,28 @@ function seed() {
 	`);
 	return createDbClient(createD1Facade(sqlite));
 }
+
+it("repairs the bound health item's missing purpose once across scheduled runs", async () => {
+	const db = seed();
+	await db.run(sql`INSERT INTO tedi_objectives (id, org_id, accountable_owner_type, accountable_owner_id, title, created_at)
+		VALUES ('obj-docs', ${ORG}, 'tedi', 'tedi-nova', 'Docs', ${NOW.toISOString()})`);
+	await db.run(
+		sql`UPDATE work_items SET objective_id = 'obj-docs' WHERE id = 'wi-docs-health'`,
+	);
+	const params = {
+		orgId: ORG,
+		skillId: "sk-docs",
+		healthWorkItemId: "wi-docs-health",
+		now: NOW.toISOString(),
+	};
+	await renewFactoryHealthPurpose(db, params);
+	await renewFactoryHealthPurpose(db, params);
+	const repaired = await db
+		.select({ id: workItems.id, version: workItems.version })
+		.from(workItems)
+		.where(sql`${workItems.workClass} = 'objective'`);
+	expect(repaired).toEqual([{ id: "wi-docs-health", version: 2 }]);
+});
 
 describe("listFactoryHealth", () => {
 	it.each(["off_slot", "skipped"])(

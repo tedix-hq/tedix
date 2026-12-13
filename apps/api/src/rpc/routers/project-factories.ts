@@ -223,6 +223,7 @@ function factoryStore(context: BaseContext, orgId: string): FactoryStore {
 				accountableOwnerType: "tedi",
 				accountableOwnerId: params.ownerTediId,
 				objectiveId: params.objectiveId,
+				workClass: "objective",
 				projectId: params.projectId,
 				sourceIntentId: params.sourceIntentId,
 				metadata: { factory: params.slug, role: "health" },
