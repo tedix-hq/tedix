@@ -2,6 +2,7 @@ import { resolveServiceBinding } from "./service-binding";
 import { normalizeCallerIdentity } from "./caller-identity";
 import { isTedixManagedMcpUrl } from "./managed-mcp-auth";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { WebsiteWorkActionSchema } from "@tedix/api-contract/schemas/mcp-governance";
 import type { ApprovalContext, ApprovalTool } from "./governance";
 
 /**
@@ -268,10 +269,10 @@ export async function resolveWorkItemAuthorization(
 		isRecord(config) && typeof config._aggregateConnectionLabel === "string"
 			? config._aggregateConnectionLabel
 			: agent.connectionLabel;
-	const action = config?.mcpToolName;
+	const action = WebsiteWorkActionSchema.safeParse(config?.mcpToolName);
 	const websiteCall =
 		site &&
-		(action === "theme_deploy" || action === "content_publish") &&
+		action.success &&
 		config?.transport === "mcp" &&
 		typeof config.mcpServerUrl === "string" &&
 		config.tenantMcpEndpointRequired !== true &&
@@ -284,7 +285,7 @@ export async function resolveWorkItemAuthorization(
 		callerIdentity.organizationId === organizationId
 			? ({
 					site,
-					action,
+					action: action.data,
 					sessionId: callerIdentity.externalAgentSessionId,
 				} as const)
 			: undefined;

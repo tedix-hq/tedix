@@ -5,6 +5,10 @@ import {
 	type ExternalAgentSession,
 } from "@tedix/api-contract/schemas/external-agent-identity";
 import { verifyExchangedToken } from "@tedix/auth/token-exchange";
+import type {
+	ResolveWorkItemAuthorizationInput,
+	WebsiteWorkReadToolSchema,
+} from "@tedix/api-contract/schemas/mcp-governance";
 
 export const CMS_AGENT_SCOPES = [
 	"mcp:content.read",
@@ -19,6 +23,39 @@ export interface CmsExternalAgent {
 	sessionId: string;
 	/** CMS scopes held by the token, the live session and the principal ceiling. */
 	scopes: CmsAgentScope[];
+}
+
+export async function authorizeCmsWorkRead(
+	apiService: Fetcher,
+	agent: CmsExternalAgent,
+	site: string,
+	toolId: (typeof WebsiteWorkReadToolSchema.options)[number],
+): Promise<boolean> {
+	try {
+		const input: ResolveWorkItemAuthorizationInput = {
+			organizationId: agent.organizationId,
+			subjectId: agent.principalId,
+			appSlug: "cms",
+			toolId,
+			args: {},
+			websiteCall: { sessionId: agent.sessionId, site, action: toolId },
+		};
+		const result = await callRpc<{ approved: boolean }>(
+			"mcpGovernance/resolveWorkItemAuthorization",
+			input,
+			{
+				apiUrl: "https://api",
+				fetch: serviceBindingFetch(apiService),
+				headers: {
+					"X-Service-Binding": "true",
+					"X-Tedix-Org-Id": agent.organizationId,
+				},
+			},
+		);
+		return result.approved === true;
+	} catch {
+		return false;
+	}
 }
 
 /** Called only on the platform-authenticated MCP hop, after edge audience validation. */

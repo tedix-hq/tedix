@@ -159,6 +159,7 @@ describe("CMS external-agent site tools", () => {
 	const adminScope = "mcp:content.admin";
 	const headCommit = "a".repeat(40);
 	let liveScopes: string[] = [readScope];
+	let websiteReadApproved = false;
 	const dispatch = vi.fn(async (_request: Request) =>
 		Response.json({ success: true, data: { id: "home" } }),
 	);
@@ -185,6 +186,7 @@ describe("CMS external-agent site tools", () => {
 		dispatch.mockClear();
 		artifactsGet.mockClear();
 		liveScopes = [readScope];
+		websiteReadApproved = false;
 		jwt.validateToken.mockReset().mockRejectedValue(new Error("Invalid token"));
 		vi.mocked(getCmsTemplateSelection).mockImplementation(
 			async (_db, slug) => ({
@@ -196,17 +198,20 @@ describe("CMS external-agent site tools", () => {
 				metaTemplateSlug: null,
 			}),
 		);
-		apiFetch.mockReset().mockImplementation(async (request) =>
-			new URL(request.url).pathname.endsWith("/createEvent")
-				? Response.json({ json: { success: true } })
-				: Response.json({
-						json: {
-							principal: { id: principalId, organizationId, metadata: {} },
-							session: { id: sessionId },
-							credentialScopes: liveScopes,
-						},
-					}),
-		);
+		apiFetch.mockReset().mockImplementation(async (request) => {
+			const path = new URL(request.url).pathname;
+			if (path.endsWith("/createEvent"))
+				return Response.json({ json: { success: true } });
+			if (path.endsWith("/resolveWorkItemAuthorization"))
+				return Response.json({ json: { approved: websiteReadApproved } });
+			return Response.json({
+				json: {
+					principal: { id: principalId, organizationId, metadata: {} },
+					session: { id: sessionId },
+					credentialScopes: liveScopes,
+				},
+			});
+		});
 	});
 
 	async function issue(secret = "service-secret", scopes = [readScope]) {
@@ -337,6 +342,46 @@ describe("CMS external-agent site tools", () => {
 				}),
 			]),
 		);
+	});
+
+	it("requires website Work authorization before reading block schemas or media", async () => {
+		const { token } = await issue();
+		for (const [tool, args, path] of [
+			["schema_list_block_types", {}, "/schema/block-types"],
+			["schema_get_block_type", { slug: "hero" }, "/schema/block-types/hero"],
+			["media_list", { limit: 3 }, "/media?limit=3"],
+			["media_get", { id: "image-1" }, "/media/image-1"],
+		] as const) {
+			websiteReadApproved = false;
+			dispatch.mockClear();
+			expect(await (await call(token, { tool, args })).json()).toMatchObject({
+				result: { isError: true },
+			});
+			expect(dispatch).not.toHaveBeenCalled();
+
+			websiteReadApproved = true;
+			expect(await (await call(token, { tool, args })).json()).toMatchObject({
+				result: { structuredContent: { success: true } },
+			});
+			expect(dispatched()).toEqual([
+				{
+					method: "GET",
+					url: `https://landing.cms.tedix.dev/_emdash/api${path}`,
+				},
+			]);
+			const authorization = apiFetch.mock.calls
+				.map(([request]) => request)
+				.findLast((request) =>
+					request.url.endsWith("/resolveWorkItemAuthorization"),
+				);
+			expect(await authorization!.clone().json()).toMatchObject({
+				json: {
+					organizationId,
+					subjectId: principalId,
+					websiteCall: { site: "landing", action: tool, sessionId },
+				},
+			});
+		}
 	});
 
 	it("reads settings, collection schema, redirects and the 404 log on fixed routes with content read", async () => {

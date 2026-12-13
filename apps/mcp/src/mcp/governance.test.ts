@@ -331,53 +331,65 @@ describe("destructive tool approval — Work Item authorization", () => {
 	};
 	const publishArgs = { collection: "posts", id: "post-1" };
 
-	it("checks a scoped CMS deploy using the server's site and verified runner session", async () => {
-		const resolve = vi.fn(async () => authorized);
-		const elicitInput = vi.fn();
-		const ctx = {
-			...grantApprovalContext({
-				elicitInput,
-				resolveWorkItemAuthorization: resolve,
-			}),
-			env: { CMS: {} } as CloudflareEnv,
-			callerIdentity: {
-				authType: "external_agent" as const,
-				organizationId: "org-1",
-				externalAgentPrincipalId: "agent",
-				externalAgentSessionId: "session",
-			},
-		};
-		const args = { sourceCommit: "a".repeat(40) };
-		const result = await requireDestructiveToolApproval(
-			ctx,
-			{
-				toolId: "cms_example__theme_deploy",
-				title: "Deploy theme",
-				config: {
-					transport: "mcp",
-					mcpServerUrl: "https://builder.tedix.dev/mcp",
-					mcpToolName: "theme_deploy",
-					_aggregateConnectionLabel: "example",
-					approvalPolicies: { "shop:cms_example__theme_deploy": "work_item" },
+	it.each(["theme_deploy", "stage_theme", "get_theme_candidate", "media_list"])(
+		"checks a scoped CMS %s using the server's site and verified runner session",
+		async (action) => {
+			const resolve = vi.fn(async () => authorized);
+			const elicitInput = vi.fn();
+			const ctx = {
+				...grantApprovalContext({
+					elicitInput,
+					resolveWorkItemAuthorization: resolve,
+				}),
+				env: { CMS: {} } as CloudflareEnv,
+				callerIdentity: {
+					authType: "external_agent" as const,
+					organizationId: "org-1",
+					externalAgentPrincipalId: "agent",
+					externalAgentSessionId: "session",
 				},
-			},
-			{ destructiveHint: true },
-			{ args },
-		);
-		expect(result).toBeNull();
-		expect(resolve).toHaveBeenCalledWith(
-			expect.objectContaining({
-				args,
-				subjectId: "agent",
-				websiteCall: {
-					site: "example",
-					sessionId: "session",
-					action: "theme_deploy",
+			};
+			const args =
+				action === "get_theme_candidate"
+					? {
+							candidateId: `cms-12345678-1234-1234-1234-123456789012-e0-v1-s${"a".repeat(40)}`,
+						}
+					: action === "media_list"
+						? {}
+						: { sourceCommit: "a".repeat(40) };
+			const result = await requireDestructiveToolApproval(
+				ctx,
+				{
+					toolId: `cms_example__${action}`,
+					title: action,
+					config: {
+						transport: "mcp",
+						mcpServerUrl: "https://builder.tedix.dev/mcp",
+						mcpToolName: action,
+						_aggregateConnectionLabel: "example",
+						approvalPolicies: { [`shop:cms_example__${action}`]: "work_item" },
+					},
 				},
-			}),
-		);
-		expect(elicitInput).not.toHaveBeenCalled();
-	});
+				action === "media_list" || action === "get_theme_candidate"
+					? { readOnlyHint: true }
+					: { destructiveHint: action === "theme_deploy" },
+				{ args },
+			);
+			expect(result).toBeNull();
+			expect(resolve).toHaveBeenCalledWith(
+				expect.objectContaining({
+					args,
+					subjectId: "agent",
+					websiteCall: {
+						site: "example",
+						sessionId: "session",
+						action,
+					},
+				}),
+			);
+			expect(elicitInput).not.toHaveBeenCalled();
+		},
+	);
 
 	it("denies before agent auto-confirm when the receipt is absent", async () => {
 		const elicitInput = vi.fn();

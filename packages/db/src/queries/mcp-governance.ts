@@ -12,6 +12,7 @@ import { coreTable } from "../core-store/client";
 import {
 	OwnedChannelAuthorizationReceiptSchema,
 	WebsiteAuthorizationSchema,
+	WebsiteWorkReadToolSchema,
 	type WebsiteAuthorization,
 	type ResolveWorkItemAuthorizationInput,
 } from "@tedix/api-contract/schemas/mcp-governance";
@@ -902,9 +903,12 @@ export interface ResolveWorkItemAuthorizationResult {
 
 function matchesWebsiteAction(
 	scope: WebsiteAuthorization,
-	action: "theme_deploy" | "content_publish",
+	action: NonNullable<
+		ResolveWorkItemAuthorizationInput["websiteCall"]
+	>["action"],
 	args: Record<string, unknown>,
 ) {
+	if (WebsiteWorkReadToolSchema.safeParse(action).success) return true;
 	if (action === "content_publish") {
 		return (
 			!args.overrideLock &&
@@ -918,9 +922,13 @@ function matchesWebsiteAction(
 			)
 		);
 	}
-	if (args.candidateId === undefined)
+	if (
+		action === "stage_theme" ||
+		(action === "theme_deploy" && args.candidateId === undefined)
+	)
 		return (
 			scope.candidateId === undefined &&
+			args.candidateId === undefined &&
 			args.sourceCommit === scope.sourceCommit
 		);
 	// CMS creates the candidate under a job id containing the full source SHA

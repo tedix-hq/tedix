@@ -808,6 +808,36 @@ it.each(["d1", "postgres"] as const)(
 			(await resolve({ args: { candidateId: candidateId.replace(/a$/, "b") } }))
 				.approved,
 		).toBe(false);
+		const stage = { ...call.websiteCall, action: "stage_theme" as const };
+		const preview = {
+			...call.websiteCall,
+			action: "get_theme_candidate" as const,
+		};
+		expect((await resolve({ websiteCall: stage })).approved).toBe(true);
+		expect(
+			(
+				await resolve({
+					websiteCall: stage,
+					args: { sourceCommit: "b".repeat(40) },
+				})
+			).approved,
+		).toBe(false);
+		expect(
+			(await resolve({ websiteCall: preview, args: { candidateId } })).approved,
+		).toBe(true);
+		expect((await resolve({ websiteCall: preview })).approved).toBe(false);
+		expect(
+			(
+				await resolve({
+					websiteCall: preview,
+					args: { candidateId: candidateId.replace(/a$/, "b") },
+				})
+			).approved,
+		).toBe(false);
+		const read = { ...call.websiteCall, action: "media_list" as const };
+		expect((await resolve({ websiteCall: read, args: {} })).approved).toBe(
+			true,
+		);
 		const publish = { ...call.websiteCall, action: "content_publish" as const };
 		expect((await resolve({ websiteCall: publish, args: page })).approved).toBe(
 			true,
@@ -839,6 +869,9 @@ it.each(["d1", "postgres"] as const)(
 			.set({ runtimeState: "finished", outcome: "succeeded", finishedAt: NOW })
 			.where(eq(attempts.id, "attempt"));
 		expect((await resolve()).approved).toBe(false);
+		expect((await resolve({ websiteCall: read, args: {} })).approved).toBe(
+			false,
+		);
 	},
 	120000,
 );

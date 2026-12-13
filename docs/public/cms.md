@@ -77,8 +77,11 @@ proposed coding Work through `workItems/accept`. Name the CMS site in `site`
 and the full theme commit in `sourceCommit`. If the theme is already staged,
 include `candidateId` to authorize only that candidate. To include draft
 publication, list each item's `collection`, `id`, `_rev` and, when applicable,
-`locale` in `content`. The runner can then make the matching calls during its
-admitted Attempt without a separate card. The authorization expires after
+`locale` in `content`. Configure `work_item` for `stage_theme` and
+`get_theme_candidate` to let a runner stage the approved commit and open its
+private preview during an admitted Attempt. The runner can also list or read
+the authorized site's block types and media with the CMS content read scope.
+The authorization expires after
 seven days at the latest. Editing the Work specification or ending the Work
 invalidates it; accepting Work without this field grants no website authority.
 

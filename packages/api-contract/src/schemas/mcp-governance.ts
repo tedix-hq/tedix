@@ -336,6 +336,20 @@ export const WebsiteAuthorizationSchema = z
 	);
 export type WebsiteAuthorization = z.infer<typeof WebsiteAuthorizationSchema>;
 
+export const WebsiteWorkReadToolSchema = z.enum([
+	"schema_list_block_types",
+	"schema_get_block_type",
+	"media_list",
+	"media_get",
+]);
+export const WebsiteWorkActionSchema = z.enum([
+	"theme_deploy",
+	"content_publish",
+	"stage_theme",
+	"get_theme_candidate",
+	...WebsiteWorkReadToolSchema.options,
+]);
+
 export const ResolveWorkItemAuthorizationInputSchema = z.object({
 	organizationId: z.string().min(1),
 	/** Normalized caller actor id — see `normalizeCallerIdentity` in apps/mcp. */
@@ -344,7 +358,7 @@ export const ResolveWorkItemAuthorizationInputSchema = z.object({
 		.strictObject({
 			sessionId: z.string().min(1),
 			site: WebsiteAuthorizationSchema.shape.site,
-			action: z.enum(["theme_deploy", "content_publish"]),
+			action: WebsiteWorkActionSchema,
 		})
 		.optional(),
 	appSlug: z.string().min(1),

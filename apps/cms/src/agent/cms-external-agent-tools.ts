@@ -1,6 +1,11 @@
 import { createRedirectBody, updateRedirectBody } from "emdash/api/schemas";
 import type { McpServer } from "@tedix/mcp-shared/server";
-import type { CmsAgentScope } from "./cms-external-agent-auth";
+import { WebsiteWorkReadToolSchema } from "@tedix/api-contract/schemas/mcp-governance";
+import {
+	authorizeCmsWorkRead,
+	type CmsAgentScope,
+	type CmsExternalAgent,
+} from "./cms-external-agent-auth";
 import { callCmsAgentRoute, isCmsPathSegment } from "./cms-proxy-rest";
 import { REST_ROUTES } from "./cms-proxy-rest-routes";
 import { CMS_PROXY_TOOL_SCHEMAS } from "./cms-proxy-schemas";
@@ -11,7 +16,9 @@ import { registerThemeArtifactTools } from "./tools-theme-artifact";
 import type { SiteBuilderToolContext } from "./tools-shared";
 import { registerThemeFleetStatusTool } from "./tools-template-sync";
 
-type CmsAgentEnv = Parameters<typeof callCmsAgentRoute>[0];
+type CmsAgentEnv = Parameters<typeof callCmsAgentRoute>[0] & {
+	API_SERVICE: Fetcher;
+};
 
 /**
  * Sandbox-free Artifacts theme and workflow-backed candidate tools exposed to
@@ -74,13 +81,43 @@ export function registerCmsExternalAgentTools(
 	server: McpServer,
 	env: CmsAgentEnv,
 	orgSlug: string,
-	scopes: readonly CmsAgentScope[],
+	agent: CmsExternalAgent,
 	siteBuilderCtx?: SiteBuilderToolContext,
 ): void {
 	const call = (request: Parameters<typeof callCmsAgentRoute>[2]) =>
 		callCmsAgentRoute(env, orgSlug, request);
+	const { scopes } = agent;
 
 	if (scopes.includes("mcp:content.read")) {
+		for (const name of WebsiteWorkReadToolSchema.options) {
+			const route = REST_ROUTES[name]!;
+			server.registerTool(
+				name,
+				{
+					inputSchema: CMS_PROXY_TOOL_SCHEMAS[name].input,
+					annotations: { readOnlyHint: true },
+				},
+				async (args: Record<string, unknown>) => {
+					if (
+						(name === "media_get" && !isCmsPathSegment(args.id)) ||
+						(name === "schema_get_block_type" && !isCmsPathSegment(args.slug))
+					)
+						return invalid("A valid media ID or block type slug is required");
+					if (
+						!(await authorizeCmsWorkRead(env.API_SERVICE, agent, orgSlug, name))
+					)
+						return tenantMcpError(
+							"UNAUTHORIZED",
+							"This CMS read requires current website authorization on your active Work Item.",
+						);
+					return call({
+						method: "GET",
+						path: route.path(args),
+						query: route.query?.(args),
+					});
+				},
+			);
+		}
 		server.registerTool(
 			"content_get",
 			{

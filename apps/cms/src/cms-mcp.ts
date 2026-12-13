@@ -294,7 +294,7 @@ async function handleMcpRequest(c: {
 			server,
 			c.env,
 			orgSlug,
-			externalAgent.scopes,
+			externalAgent,
 			siteBuilderCtx,
 		);
 		return mountMcp(server, c.req.raw, {
