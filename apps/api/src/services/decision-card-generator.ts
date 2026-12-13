@@ -37,9 +37,11 @@ const MAX_WRITING_CONTEXT_CHARS = 3000;
 const RECOMMENDATION_REPAIR =
 	"Start recommendation with the recommended action, such as Yes, No or a verb like Record or Keep, then a short reason. A fact on its own is not a recommendation.";
 const RAW_IDENTIFIER = new RegExp(copySpec.rawIdentifierPattern, "i");
+const FACE_WORD_TARGET = 36;
 const FACE_COPY_LIMITS = [
-	`Return title (at most ${copySpec.fields.title.maxLength} characters), context (at most ${copySpec.contextMaxLength}), body (at most ${copySpec.fields.body.maxLength}), and recommendation (at most ${copySpec.fields.recommendation.maxLength}) as single lines. Aim for 100 characters in body so dates and names fit. Use just the concrete consequence and any known cost.`,
-	`Count whitespace-separated words across title, story, whyMe, recommendation, stakes and every actionLabels value. Context and body are excluded when story is present. The hard limit is ${copySpec.faceWordLimit - copySpec.faceChromeWords} displayed words with context, after reserving ${copySpec.faceChromeWords} for controls. Aim for 40 total, including buttons. Budget roughly 7 for title, 15 for story, 6 for whyMe, 8 for recommendation and 4 for labels.`,
+	`Return title (at most ${copySpec.fields.title.maxLength} characters), context (at most ${copySpec.contextMaxLength}), body (at most ${copySpec.fields.body.maxLength}), and recommendation (at most ${copySpec.fields.recommendation.maxLength}) as single lines. Use just the concrete consequence and any known cost in body.`,
+	`Use at most ${copySpec.faceWordLimit - copySpec.faceChromeWords} whitespace-separated words including buttons. Aim for ${FACE_WORD_TARGET} total. Allow 6 for title, 6 for context, 8 for body, 5 for whyMe, 7 for recommendation and 4 for all actionLabels combined. The card joins context and body into the displayed story. Do not return a separate story.`,
+	"Start English recommendations with an explicit answer like 'Yes:', 'No:' or 'Wait:', or the offered action itself. Follow with a specific reason of at least three words. Choose the answer from the source, never from an example.",
 	"Omit optional stakes if the face is too long. Count again before returning the JSON. Keep the decision, consequence, why this reader is needed and the recommended action distinct.",
 ].join("\n");
 
@@ -50,17 +52,23 @@ function trimFaceCopy(copy: Parameters<typeof checkDecisionCardCopy>[0]) {
 		delete copy.stakes;
 		issues = checkDecisionCardCopy(copy);
 	}
-	if (!issues.includes("face_word_limit") || issues.includes("story"))
-		return issues;
+	if (!issues.includes("face_word_limit")) return issues;
 
 	// Keep the required two full sentences and any distinct consequence or caveat.
 	const sentences = copy.story?.match(/[^.!?。！？]+[.!?。！？]+(?:\s|$)/gu);
-	if (sentences?.length !== 3 || sentences.join("") !== copy.story)
-		return issues;
-	const distinct = [...new Set(sentences.map((sentence) => sentence.trim()))];
-	if (distinct.length !== 2) return issues;
-	copy.story = distinct.join(" ");
-	return checkDecisionCardCopy(copy);
+	if (sentences?.length === 3 && sentences.join("") === copy.story) {
+		const distinct = [...new Set(sentences.map((sentence) => sentence.trim()))];
+		if (distinct.length === 2) {
+			copy.story = distinct.join(" ");
+			issues = checkDecisionCardCopy(copy);
+		}
+	}
+	// The original choices have their own labels. Never cut a consequence to fit overrides.
+	if (issues.includes("face_word_limit") && copy.actionLabels) {
+		delete copy.actionLabels;
+		issues = checkDecisionCardCopy(copy);
+	}
+	return issues;
 }
 
 export function decisionCardProducerContext(
@@ -163,6 +171,16 @@ function copyRepairFeedback(
 		: text;
 	const wordLimit =
 		copySpec.faceWordLimit - (record.context ? copySpec.faceChromeWords : 0);
+	if (failures.includes("overlap"))
+		instructions = [
+			...instructions,
+			"Name the choice in title, the effect in body and a different reason in recommendation. Avoid repeating the same nouns and verbs.",
+		];
+	if (failures.includes("banned_words"))
+		instructions = [
+			...instructions,
+			"Replace each bannedTerms entry with its everyday meaning throughout the card, including button labels.",
+		];
 	return JSON.stringify({
 		failedChecks: failures,
 		instructions: instructions.length ? instructions : undefined,
@@ -189,8 +207,9 @@ function copyRepairFeedback(
 		wordBudget: {
 			actual: (displayed.match(/\S+/gu) ?? []).length,
 			limit: wordLimit,
-			target: wordLimit - 6,
-			instruction: `Rewrite the complete card below the target total across title, ${record.story ? "story, whyMe" : "context, body"}, recommendation, stakes and supplied action labels. Shorten phrasing without dropping the actual consequence, essential numbers or source-supported reason. Omit optional stakes and unoffered action labels before dropping facts.`,
+			target: FACE_WORD_TARGET,
+			instruction:
+				"Rewrite below the target across title, context, body, whyMe, recommendation and supplied action labels. Omit story and stakes. Keep the actual consequence, essential numbers and source-supported reason.",
 		},
 		lengths: Object.fromEntries(
 			Object.entries(copySpec.fields).map(([field, rule]) => [
@@ -426,6 +445,8 @@ export async function generateDecisionCard(
 				return null;
 			}
 			if (draft && typeof draft === "object" && !Array.isArray(draft)) {
+				// A click only records the step. Validate the real consequence, never the model's guess.
+				if (nextStep) draft.body = NEXT_STEP_BODY[nextStep];
 				for (const field of [
 					"stakes",
 					"actionLabels",
@@ -457,6 +478,22 @@ export async function generateDecisionCard(
 						new RegExp(`^\\s*(?:${rule.prefixes.join("|")})\\s*:\\s*`, "i"),
 						"",
 					);
+			}
+			// Remove only a conversational lead-in to an explicit action. Never infer an answer from a fact.
+			if (
+				typeof draft?.recommendation === "string" &&
+				(!readerLanguage || /^en(?:-|$)/i.test(readerLanguage))
+			) {
+				const action = draft.recommendation.replace(
+					/^\s*(?:I would|I['’]d|we should|you should|I recommend|we recommend)\s+/i,
+					"",
+				);
+				if (
+					action !== draft.recommendation &&
+					!recommendationIssues({ recommendation: action }).length
+				)
+					draft.recommendation =
+						action.charAt(0).toUpperCase() + action.slice(1);
 			}
 			const parsed = DecisionCardPresentationSchema.options[1].safeParse({
 				version: copySpec.version,
@@ -497,20 +534,22 @@ export async function generateDecisionCard(
 				continue;
 			}
 			if (parsed.success && parsed.data.version === 2) {
-				// Who is affected and what a click does are never model-written.
+				let opening = parsed.data.context;
 				if (subject?.sensitive) {
 					const line = subjectLine(subject);
 					const rest = (parsed.data.context ?? "").replace(line, "").trim();
 					parsed.data.context = rest ? `${line} ${rest}` : line;
+					// The fixed next step already uses two of the three allowed sentences.
+					opening =
+						nextStep && rest
+							? `${line.slice(0, -1)} — ${rest}`
+							: parsed.data.context;
 				}
-				if (nextStep) {
-					parsed.data.body = NEXT_STEP_BODY[nextStep];
-					if (parsed.data.story) {
-						const context = parsed.data.context
-							?.replace(/[.!?。！？]+$/, "")
-							.trim();
-						parsed.data.story = `${context ? `${context}. ` : ""}${parsed.data.body}`;
-					}
+				const { body, whyMe, story } = parsed.data;
+				if (opening && (nextStep || (!story && whyMe))) {
+					parsed.data.story = [opening, body]
+						.map((line) => (/[.!?。！？]$/u.test(line) ? line : `${line}.`))
+						.join(" ");
 				}
 			}
 			if (parsed.success) {
@@ -599,6 +638,8 @@ export async function generateDecisionCard(
 					"title",
 					"context",
 					"body",
+					"story",
+					"whyMe",
 					"recommendation",
 					"stakes",
 				] as const) {

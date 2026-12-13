@@ -78,3 +78,74 @@ it("fits an over-budget story by removing a repeated sentence before repair", as
 	expect(mocks.model).toHaveBeenCalledTimes(1);
 	expect(onFailure).not.toHaveBeenCalled();
 });
+
+it("fits a wordy recommendation without changing the answer or losing either cost", async () => {
+	const draft = {
+		...copy,
+		title: "Book the room for the annual team planning meeting?",
+		context: "Waiting until Friday adds a $20 booking fee.",
+		body: "Booking would cost $300 for the full day.",
+		whyMe: "Only you control the budget.",
+		recommendation: "I would decline because the team can still meet online.",
+		recommendedIntent: "reject",
+		actionLabels: {
+			approve: "Book the meeting room",
+			reject: "Leave the room free",
+		},
+	};
+	mocks.model.mockResolvedValue(JSON.stringify(draft));
+	const onFailure = vi.fn();
+	const result = await generateDecisionCard(
+		{ db: {}, env: {} } as never,
+		{
+			...request,
+			subject: draft.title,
+			prompt: "The team can meet online. You control the budget.",
+			metadata: {
+				decisionDeck: {
+					costOfWaiting: draft.context,
+					options: [{ intent: "approve", cost: "$300" }, { intent: "reject" }],
+				},
+			},
+		},
+		onFailure,
+		{ requireStory: true },
+	);
+	expect(result).toMatchObject({
+		story: `${draft.context} ${draft.body}`,
+		recommendation: "Decline because the team can still meet online.",
+		recommendedIntent: "reject",
+		actionLabels: draft.actionLabels,
+	});
+	expect(onFailure).not.toHaveBeenCalled();
+});
+
+it("keeps the affected person and actual click effect on a consent card", async () => {
+	mocks.model.mockResolvedValue(
+		JSON.stringify({
+			title: "Review Morgan’s account access?",
+			context: "Morgan needs help signing in.",
+			body: "Grants access immediately. ".repeat(6),
+			whyMe: "Only you can give consent.",
+			recommendation: "Wait: the scope is unclear.",
+		}),
+	);
+	const result = await generateDecisionCard(
+		{ db: {}, env: {} } as never,
+		{
+			...request,
+			subject: "Review access for Morgan",
+			prompt:
+				"Review Morgan’s account access and give consent. The scope is unclear.",
+			metadata: {
+				cardSubject: { name: "Morgan", isReader: false },
+				protectedEffects: ["consent"],
+			},
+		},
+		undefined,
+		{ requireStory: true },
+	);
+	expect(result?.story).toContain("Affects Morgan, not you");
+	expect(result?.story).toContain("This card gives no access.");
+	expect(result?.body).not.toContain("Grants access");
+});
