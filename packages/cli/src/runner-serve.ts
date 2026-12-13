@@ -6,9 +6,9 @@ import {
 import { LaneResultProof, admittedLaneFence } from "./lane-result-proof";
 import { RunnerPlacement } from "./lane-dispatch-policy";
 import { RunMaintenance } from "./lane-run-maintenance";
-import { RunnerLog, runnerLogFields } from "./runner-log";
+import { RunnerLog } from "./runner-log";
 import { DispatcherRules } from "./lane-dispatch-rules";
-import { parseServeOptions, type ServeOptions } from "./lane-serve-options";
+import { type ServeOptions } from "./lane-serve-options";
 import { currentSessionKey } from "@tedix/api-contract/utils/retained-session-migration";
 import { agentTraits, type OwnKeyCredential } from "./agent-traits";
 import { openCodingAttemptLocalRelay } from "./coding-attempt-local-relay";
@@ -86,7 +86,6 @@ import {
 } from "./lane-result";
 import { createHash, randomUUID } from "node:crypto";
 import {
-	appendFileSync,
 	existsSync,
 	mkdirSync,
 	readFileSync,
@@ -94,14 +93,10 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { homedir, hostname } from "node:os";
+import { hostname } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { antigravityCommand } from "./antigravity-config";
-import {
-	dispatchRequestsDirectory,
-	requestLocalDispatch,
-	serveDispatchRequests,
-} from "./lane-dispatch-wake";
+import { requestLocalDispatch } from "./lane-dispatch-wake";
 import { laneReservedActions, userPresenceStep } from "./lane-reserved-actions";
 import { freshPlanReading, runnerPlanUsage } from "./lane-budget";
 import {
@@ -113,7 +108,6 @@ import {
 	executorName,
 	policyExecutors,
 	localExecutors,
-	readRoutingPolicy,
 	openCodeProviderFailureNote,
 	PROVIDER_AUTH_FAILURE_NOTE,
 	PROVIDER_ROUTE_FAILURE_NOTE,
@@ -153,20 +147,11 @@ import { createDevinWorkBridge } from "./devin-work-bridge";
 import { laneChildEnv } from "./lane-child-env";
 import { reapLaneProcess } from "./lane-process-recovery";
 import type { MachineRunReservation } from "./scheduler-admission";
-import { beginFileLock } from "./local-file-lock";
 import {
-	workspacelessRunnerKey,
-	readRunnerDuties,
 	runnersForWork,
 	RUN_HEARTBEAT_FILE,
 	RUNNER_STOP_DRAIN_MS,
-	runnerKey,
-	RUNNER_UPDATE_EXIT_CODE,
-	readRunnerLockWait,
-	writeRunnerLockWait,
 } from "./supervise-runners";
-import { supervisorLog } from "./supervise-drivers";
-import { moveDispatcherLane } from "./storage-migrate";
 import { newerInstalledVersion } from "./update";
 import { closeAcpLaneState, type AcpLaneState } from "./acp-lane-session";
 import { hasUsageLimits, withTaskBudget } from "./lane-limits";
@@ -178,7 +163,6 @@ import {
 import { inspectLaneRepository } from "./lane-repository-inspection";
 import { isMissingAgentSession } from "./lease-renewer";
 import { childLaneWorker, createLeaseWatch } from "./lane-leases";
-import { serveMachineTools } from "./lane-machine-tools";
 import { machineToolsIdentity } from "./machine-tools-identity";
 import {
 	createLaneProviderRequestBridge,
@@ -194,10 +178,8 @@ import {
 } from "./lane-steps";
 import type { LaneObservation } from "./lane-telemetry";
 import { WorkAttemptRunnerSampleSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
-import { CLI_VERSION } from "./shared";
 import { readWorkspaceCredentials } from "./credential-store";
 import { resolveCliSelectors } from "./organization-target";
-import { installLaneService } from "./lane-service";
 import { CliReadError } from "./hooks/hook-io";
 import { acquireCredentialLock } from "./credential-lock";
 import { storedLoginHealth } from "./stored-login-health";
@@ -220,7 +202,6 @@ import {
 	type DispatcherSkipObservation,
 	recordDispatcherNextCheck,
 	recordDispatcherReliability,
-	writeDispatcherHealthSource,
 	type LocalDispatcherHealth,
 } from "./dispatcher-health";
 import {
@@ -328,6 +309,10 @@ import {
 import { runSessionTurn } from "./runner-session";
 import { createLaneStorage } from "./lane-storage";
 import { createLaneRecovery } from "./lane-recovery";
+import {
+	createLaneServeLifecycle,
+	runServeLifecycle,
+} from "./lane-serve-lifecycle";
 
 class RunnerIdentityApprovalError extends Error {}
 
@@ -343,10 +328,6 @@ const HELD_ITEM_RECHECK_MS = 5 * 60_000;
 const PASS_ITEM_FAILURE_LIMIT = 3;
 /** When an item whose check failed is checked again; later passes skip it until then. */
 const ITEM_FAILURE_RECHECK_MS = 60_000;
-/** Spreads dispatchers that wake on the same cooldown end. */
-const COOLDOWN_WAKE_JITTER_MS = 5_000;
-/** Leave time for the bounded stop and supervisor restart within five minutes. */
-const RESTART_GRACE_MS = 4 * 60_000;
 /** A deferred wait with no declared recheck time is revisited after this delay. */
 const DEFERRED_RETRY_MS = 60 * 60_000;
 /**
@@ -414,6 +395,24 @@ function runsPinnedModel(model: string, pin: string) {
 export class WorkRunner {
 	private static antigravityPathLogged = false;
 
+	private readonly lifecycle: ReturnType<typeof createLaneServeLifecycle>;
+	private lifecycleHost() {
+		return {
+			bridgedLeases: this.bridgedLeases,
+			running: this.running,
+			settlements: this.settlements,
+			leases: this.leases,
+			options: this.options,
+			log: this.log,
+			deps: this.deps,
+			identityReads: this.identityReads,
+			maintenance: this.maintenance,
+		};
+	}
+	private get stopping() {
+		return this.lifecycle.stopping;
+	}
+
 	private readonly recovery: ReturnType<typeof createLaneRecovery>;
 	private recoveryHost() {
 		const runner = this;
@@ -462,7 +461,6 @@ export class WorkRunner {
 	}
 
 	private running = new Map<string, Promise<void>>();
-	private restartDeadline?: number;
 	private identityReads = new Set<Promise<void>>();
 	private preparing = new Set<string>();
 	private readonly events: RunnerLog;
@@ -482,7 +480,6 @@ export class WorkRunner {
 	private queue = serialCalls(() =>
 		Math.min(16, Math.max(3, Math.ceil(this.running.size / 4))),
 	);
-	private stopping = false;
 	private proposalsSweptAt = 0;
 	private ticking = false;
 	private delegationRequests = new Map<string, string>();
@@ -670,50 +667,19 @@ export class WorkRunner {
 		this.placement = new RunnerToolChoice(this.placementHost());
 		this.storage = createLaneStorage(this.storageHost());
 		this.recovery = createLaneRecovery(this.recoveryHost());
+		this.lifecycle = createLaneServeLifecycle(this.lifecycleHost());
 	}
 	stop = () => {
-		this.stopping = true;
-		for (const stop of this.bridgedLeases.values()) stop();
-		this.bridgedLeases.clear();
+		return this.lifecycle.stop();
 	};
 	private get admissionClosed() {
-		return this.stopping || this.restartDeadline !== undefined;
+		return this.lifecycle.admissionClosed;
 	}
 	get hasActiveRuns() {
-		return (
-			this.running.size > 0 ||
-			this.bridgedLeases.size > 0 ||
-			this.settlements.size > 0
-		);
+		return this.lifecycle.hasActiveRuns;
 	}
-	/** Keep leases and settlement running, but leave new starts for the replacement. */
 	canRestart(version: string | undefined, requested: boolean): boolean {
-		if (!version && !requested) {
-			this.restartDeadline = undefined;
-			return false;
-		}
-		const now = performance.now();
-		// A superseding release shares the deadline of the first one detected.
-		if (this.restartDeadline === undefined) {
-			this.restartDeadline = now + RESTART_GRACE_MS;
-			// A second update can arrive before the first recovery pass.
-			// Keep renewing inherited Attempts while the supervisor waits.
-			if (!this.bridgedLeases.size) void this.leases.bridgeLeftLeases();
-			if (this.hasActiveRuns) {
-				const reason = version ? `CLI ${version}` : "a requested restart";
-				const message = `${this.options.executor} (pid ${process.pid}) paused new starts for ${reason}, waiting up to four minutes for active runs`;
-				this.log(
-					version ? "cli-update-wait" : "restart-wait",
-					undefined,
-					message,
-				);
-				supervisorLog(
-					process.env,
-					`${version ? "update" : "restart"}: ${message}`,
-				);
-			}
-		}
-		return !this.hasActiveRuns || now >= this.restartDeadline;
+		return this.lifecycle.canRestart(version, requested);
 	}
 	/**
 	 * A spawn can be reported before exec shows the session in argv on a busy
@@ -949,21 +915,10 @@ export class WorkRunner {
 		);
 	}
 	private cooldownUntil() {
-		const scope = this.options.scope;
-		const at = scope.indexOf("--workspace");
-		return this.deps.gatewayCooldownUntil(at < 0 ? undefined : scope[at + 1]);
+		return this.lifecycle.cooldownUntil();
 	}
-	/** How long the serve loop waits before its next tick. */
 	nextTickDelayMs(now = Date.now()) {
-		if (this.restartDeadline !== undefined)
-			return Math.max(
-				0,
-				Math.min(30_000, this.restartDeadline - performance.now()),
-			);
-		const remaining = this.cooldownUntil() - now;
-		return remaining > 30_000
-			? remaining + Math.round(Math.random() * COOLDOWN_WAKE_JITTER_MS)
-			: 30_000;
+		return this.lifecycle.nextTickDelayMs(now);
 	}
 	async tick() {
 		if (this.admissionClosed) return;
@@ -7026,35 +6981,11 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 	private retrySettlement(receipt: Receipt) {
 		return this.recovery.retrySettlement(receipt);
 	}
-	/**
-	 * Waits for in-flight work, at most `deadlineMs`. Returns false when work was
-	 * still running at the deadline: its detached lane processes keep running and
-	 * the next runner recovers them as orphans, so a stop never holds this
-	 * executor's lock for a whole model turn.
-	 */
-	async drain(deadlineMs = Number.POSITIVE_INFINITY): Promise<boolean> {
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const deadline = new Promise<false>((done) => {
-			if (Number.isFinite(deadlineMs))
-				timer = setTimeout(() => done(false), deadlineMs);
-		});
-		try {
-			return await Promise.race([
-				(async () => {
-					await Promise.all(this.running.values());
-					await Promise.all(this.identityReads);
-					await Promise.all(this.maintenance.pending());
-					return true as const;
-				})(),
-				deadline,
-			]);
-		} finally {
-			clearTimeout(timer);
-		}
+	drain(deadlineMs = Number.POSITIVE_INFINITY): Promise<boolean> {
+		return this.lifecycle.drain(deadlineMs);
 	}
-	/** Work items still in flight, for the stop message. */
 	inFlight(): string[] {
-		return [...this.running.keys(), ...this.maintenance.keys()];
+		return this.lifecycle.inFlight();
 	}
 }
 
@@ -7065,17 +6996,6 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
  */
 export const LANE_STOP_DRAIN_MS = RUNNER_STOP_DRAIN_MS;
 
-/** True when the supervisor's runner list has this runner enabled, so it is started again after it exits. */
-function supervised(key: string): boolean {
-	try {
-		return readRunnerDuties(process.env).some(
-			(duty) => duty.enabled && runnerKey(duty) === key,
-		);
-	} catch {
-		return false;
-	}
-}
-
 export async function serveWork(
 	args: string[],
 	installedVersion: () =>
@@ -7084,214 +7004,5 @@ export async function serveWork(
 		| Promise<string | undefined> = newerInstalledVersion(),
 	deps?: Partial<RunnerDeps>,
 ): Promise<number> {
-	const options = parseServeOptions(args);
-	if (options.install) return installLaneService(options);
-	if (options.machineToolsOnly)
-		return serveMachineTools(options, installedVersion);
-	const org = options.scope[options.scope.indexOf("--organization") + 1]!;
-	const workspace = options.scope[options.scope.indexOf("--workspace") + 1]!;
-	// An any-local runner limited to a project or a repo serves only that slice
-	// of Work; it keys, locks and reports under its scope so it runs beside the
-	// per-executor runners instead of waiting to replace them.
-	const scoped =
-		options.executor === "any-local" &&
-		(options.project !== undefined || options.repoSpecified === true);
-	const lane = {
-		organization: org,
-		executor: options.executor,
-		project: options.project,
-		repo: scoped ? options.repo : undefined,
-	};
-	const key = runnerKey({ ...lane, workspace });
-	const configDirectory =
-		process.env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");
-	// A lane enrolled before the workspace joined its key keeps its runs,
-	// receipts and lock by moving them to the new folder name.
-	const moved: string[] = [];
-	try {
-		moveDispatcherLane(
-			configDirectory,
-			workspacelessRunnerKey(lane),
-			key,
-			(line) => moved.push(line),
-		);
-	} catch {
-		// A lane that cannot move its old folder starts beside it.
-	}
-	const directory = join(configDirectory, "dispatchers", key);
-	mkdirSync(directory, { recursive: true, mode: 0o700 });
-	for (const line of moved)
-		try {
-			appendFileSync(
-				join(directory, "dispatcher.log"),
-				`${JSON.stringify({
-					at: new Date().toISOString(),
-					...runnerLogFields("runner-directory-moved"),
-					reason: line,
-				})}\n`,
-				{ mode: 0o600 },
-			);
-		} catch {}
-	const locks: ReturnType<typeof beginFileLock>[] = [];
-	let dispatcher: WorkRunner | undefined;
-	let stopping = false;
-	let abandoned = false;
-	let updating = false;
-	let updateTimer: ReturnType<typeof setInterval> | undefined;
-	const stopWaiting = new AbortController();
-	const stop = () => {
-		stopping = true;
-		stopWaiting.abort();
-		dispatcher?.stop();
-	};
-	let stopSignal: NodeJS.Signals | undefined;
-	const stopBySignal = (signal: NodeJS.Signals) => {
-		stopSignal ??= signal;
-		stop();
-	};
-	let restartRequested = false;
-	const checkRestart = (version?: string) => {
-		if (stopping || !dispatcher?.canRestart(version, restartRequested)) return;
-		const reason = dispatcher.hasActiveRuns
-			? "wait ended with unfinished runs"
-			: "no active runs left";
-		supervisorLog(
-			process.env,
-			`${version ? "update" : "restart"}: ${options.executor} (pid ${process.pid}) ${reason}, restarting from CLI ${CLI_VERSION}${version ? ` onto ${version}` : ""}`,
-		);
-		updating = true;
-		stop();
-	};
-	const requestRestart = () => {
-		restartRequested = true;
-		checkRestart();
-	};
-	process.on("SIGUSR2", requestRestart);
-	process.on("SIGTERM", stopBySignal);
-	process.on("SIGINT", stopBySignal);
-	try {
-		// The supervisor reads this record: a runner that waits has not missed
-		// its pass, and an earlier runner that outlives its drain time is hung.
-		const waiting = new Map<number, number>();
-		const recordWait = () =>
-			writeRunnerLockWait(directory, {
-				pid: process.pid,
-				waiting: [...waiting].map(([pid, since]) => ({ pid, since })),
-			});
-		// Acquire in the same order so overlapping any-local runners cannot deadlock.
-		for (const lockKey of options.executor === "any-local" && !scoped
-			? [
-					...policyExecutors(readRoutingPolicy(options.routingConfig)),
-					"any-local" as const,
-				].map((executor) =>
-					runnerKey({ organization: org, workspace, executor }),
-				)
-			: [key]) {
-			const lock = beginFileLock(join(directory, "..", lockKey, "lock"));
-			locks.push(lock);
-			while (!stopping && !lock.ready()) {
-				const blocking = lock.blockingPids();
-				let changed = false;
-				for (const pid of blocking) {
-					if (waiting.has(pid)) continue;
-					waiting.set(pid, Date.now());
-					changed = true;
-					process.stderr.write(
-						`Dispatcher waiting for ${pid} to finish draining\n`,
-					);
-					try {
-						appendFileSync(
-							join(directory, "dispatcher.log"),
-							`${JSON.stringify({
-								at: new Date().toISOString(),
-								event: "lock-wait",
-								reason: `Runner pid ${process.pid} waits for the earlier runner pid ${pid} to exit before it serves`,
-							})}\n`,
-							{ mode: 0o600 },
-						);
-					} catch {}
-				}
-				for (const pid of [...waiting.keys()])
-					if (!blocking.includes(pid)) {
-						waiting.delete(pid);
-						changed = true;
-					}
-				if (changed) recordWait();
-				await new Promise<void>((done) => setTimeout(done, 250));
-			}
-			if (stopping) return 0;
-		}
-		writeRunnerLockWait(directory, undefined);
-		writeDispatcherHealthSource(directory, options);
-		// The first pass is due from now, not from the start of the wait.
-		recordDispatcherNextCheck(directory, new Date().toISOString());
-		const lane = new WorkRunner(options, directory, deps);
-		dispatcher = lane;
-		// A backlog pass or gateway cooldown can last longer than the update
-		// window. Close admission independently of the pickup clock.
-		let checking = false;
-		const checkUpdate = async () => {
-			if (checking || stopping) return;
-			checking = true;
-			try {
-				const newer = await installedVersion();
-				checkRestart(newer && supervised(key) ? newer : undefined);
-			} finally {
-				checking = false;
-			}
-		};
-		if (!options.once) await checkUpdate();
-		if (!options.once && !stopping) {
-			updateTimer = setInterval(() => void checkUpdate(), 5_000);
-			lane.reportThroughput(stopWaiting.signal);
-			const requests = dispatchRequestsDirectory(directory);
-			mkdirSync(requests, { recursive: true, mode: 0o700 });
-			// Requests are read all the time, not between passes: a pass over a
-			// long backlog takes minutes.
-			void serveDispatchRequests(requests, stopWaiting.signal, (workItemId) =>
-				lane.startRequested(workItemId),
-			);
-		}
-		do {
-			try {
-				await lane.tick();
-			} catch (error) {
-				process.stderr.write(`Dispatcher deferred: ${String(error)}\n`);
-			}
-			if (options.once || stopping) break;
-			await checkUpdate();
-			if (stopping) break;
-			const delay = dispatcher.nextTickDelayMs();
-			recordDispatcherNextCheck(
-				directory,
-				new Date(Date.now() + delay).toISOString(),
-			);
-			await sleep(delay, undefined, { signal: stopWaiting.signal }).catch(
-				() => {},
-			);
-		} while (!stopping);
-		if (options.once) {
-			await dispatcher.drain();
-			return 0;
-		}
-		abandoned = !(await dispatcher.drain(LANE_STOP_DRAIN_MS));
-		if (abandoned)
-			process.stderr.write(
-				`Dispatcher stopped after draining ${LANE_STOP_DRAIN_MS / 1000}s; left ${dispatcher.inFlight().join(", ")} running for the next runner to continue\n`,
-			);
-		return updating ? RUNNER_UPDATE_EXIT_CODE : 0;
-	} finally {
-		clearInterval(updateTimer);
-		process.off("SIGUSR2", requestRestart);
-		process.off("SIGTERM", stopBySignal);
-		process.off("SIGINT", stopBySignal);
-		if (readRunnerLockWait(directory, process.pid))
-			writeRunnerLockWait(directory, undefined);
-		for (const lock of locks) lock.release();
-		// Let the parent observe the original signal after the runner has drained.
-		if (stopSignal) process.kill(process.pid, stopSignal);
-		// Lease and heartbeat timers of abandoned work would keep this process,
-		// and its stale heartbeats, alive after the lock is released.
-		if (abandoned) process.exit(updating ? RUNNER_UPDATE_EXIT_CODE : 0);
-	}
+	return runServeLifecycle(WorkRunner, args, installedVersion, deps);
 }
