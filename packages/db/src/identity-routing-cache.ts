@@ -35,7 +35,10 @@ const storageReads = new WeakMap<object, Map<string, number>>();
 const cacheFills = new WeakMap<IdentityRoutingKv, Map<string, FillState>>();
 const FILL_COOLDOWN_MS = 60_000;
 const TTL_SECONDS = 300;
-const STORAGE_READ_TTL_MS = 15_000;
+// A purge deletes KV entries six minutes after its fence starts
+// (organization-storage-purge.ts), so a KV read reuses a fence check for at
+// most a sixth of that grace.
+const STORAGE_READ_TTL_MS = 60_000;
 const MAX_STORAGE_READ_ENTRIES = 1_024;
 const snapshots = new AsyncLocalStorage<{
 	db: DbQueryClient;

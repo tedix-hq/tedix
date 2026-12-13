@@ -236,8 +236,11 @@ it("reuses primary storage reads briefly and rejects KV hits once the purge fenc
 	await read();
 	expect(ledgerPrepare).not.toHaveBeenCalled();
 	expect(load).not.toHaveBeenCalled();
+	vi.setSystemTime(Date.now() + 30_000);
+	await read();
+	expect(ledgerPrepare).not.toHaveBeenCalled();
 
-	vi.setSystemTime(Date.now() + 16_000);
+	vi.setSystemTime(Date.now() + 31_000);
 	const requestDb = newCoreClient();
 	configureIdentityRoutingCache(requestDb, kv, newLedgerClient());
 	const readInRequest = () =>
