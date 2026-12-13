@@ -365,9 +365,13 @@ describe("commitment wake coalescing", () => {
 			expect(f.fetch).not.toHaveBeenCalled();
 			expect(await lastCommitmentWakeCheckpoint(f.db)).toBe(after);
 			expect(await getCommitmentWakeCursor(f.db, after)).toBeNull();
-			await f.db
-				.insert(tediRuntimeEvents)
-				.values({ ...f.started, id: "active-end", kind: "run.completed" });
+			// A SQLite-form terminal timestamp still ends the run that started at an ISO time.
+			await f.db.insert(tediRuntimeEvents).values({
+				...f.started,
+				id: "active-end",
+				kind: "run.completed",
+				createdAt: `${changedAt.slice(0, 10)} ${changedAt.slice(11, 19)}`,
+			});
 			expect(await dispatchCommitmentWakes(f.env, now)).toMatchObject({
 				deferred: 0,
 				dispatched: 1,

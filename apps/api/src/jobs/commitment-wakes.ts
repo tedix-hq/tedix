@@ -101,6 +101,18 @@ function buildCommitmentWakeRequest(
 	});
 }
 
+/**
+ * A run ends after it starts, so its terminal event cannot sit in a log
+ * partition sealed before then. Compare dates only, a day early: timestamps
+ * mix ISO and SQLite text forms, and writers' clocks can differ slightly.
+ */
+export function terminalEventsSince(startedAt: string): string | undefined {
+	const day = Date.parse(startedAt.slice(0, 10));
+	return Number.isFinite(day)
+		? new Date(day - 86_400_000).toISOString().slice(0, 10)
+		: undefined;
+}
+
 export async function processCommitmentWakePage(
 	env: CloudflareEnv,
 	scheduledTime: number,
@@ -175,6 +187,7 @@ export async function processCommitmentWakePage(
 				tediId: first.tediId,
 				runId: activeRunId,
 				kinds: ["run.completed", "run.failed", "run.canceled"],
+				since: terminalEventsSince(started.createdAt),
 				limit: 1,
 			}),
 		);

@@ -6,6 +6,7 @@ import {
 	desc,
 	eq,
 	getColumns,
+	gte,
 	inArray,
 	isNull,
 	lt,
@@ -358,6 +359,8 @@ export async function listTediRuntimeEvents(
 		runIds?: string[];
 		runIdPrefix?: string;
 		kinds?: readonly TediRuntimeEventKind[];
+		/** Only events created at or after this time; also skips older log partitions. */
+		since?: string;
 		order?: "asc" | "desc";
 		limit?: number;
 		offset?: number;
@@ -367,15 +370,18 @@ export async function listTediRuntimeEvents(
 	input = { ...input, ...normalizeTenantScope(input) };
 	if (input.kinds?.length === 0) return [];
 	if (input.runIds?.length === 0) return [];
-	const pages = await readLogStores(db, (store) =>
-		listTediRuntimeEvents(store, {
-			...input,
-			limit:
-				input.limit === undefined
-					? undefined
-					: input.limit + (input.offset ?? 0),
-			offset: undefined,
-		}),
+	const pages = await readLogStores(
+		db,
+		(store) =>
+			listTediRuntimeEvents(store, {
+				...input,
+				limit:
+					input.limit === undefined
+						? undefined
+						: input.limit + (input.offset ?? 0),
+				offset: undefined,
+			}),
+		{ from: input.since },
 	);
 	if (pages)
 		return mergeLogStoreRows(pages, {
@@ -413,6 +419,7 @@ export async function listTediRuntimeEvents(
 							inArray(tediRuntimeEvents.kind, input.kinds),
 				]
 			: []),
+		...(input.since ? [gte(tediRuntimeEvents.createdAt, input.since)] : []),
 	];
 	const source = useRunKindIndex
 		? sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_run_kind_created`
