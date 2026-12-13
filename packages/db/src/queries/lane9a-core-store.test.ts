@@ -230,7 +230,12 @@ for (const store of stores) {
 				preview: "ignored",
 			});
 			expect(
-				(await getKernelRuntimeRun(db, { id: "run-ifabsent" }))?.preview,
+				(
+					await getKernelRuntimeRun(db, {
+						id: "run-ifabsent",
+						organizationId: "org",
+					})
+				)?.preview,
 			).toBeNull();
 
 			await updateKernelRuntimeRun(db, "run-ifabsent", {

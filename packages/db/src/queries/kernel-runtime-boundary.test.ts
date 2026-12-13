@@ -33,7 +33,7 @@ import {
 	getKernelRuntimeRun,
 	listKernelRuntimeRunMetadata,
 	listKernelRuntimeRuns,
-	updateKernelRuntimeRun,
+	updateKernelRuntimeRunForOrg,
 } from "./kernel-runtime-runs";
 
 function fixture(): { db: DbClient; sqlite: DatabaseSync } {
@@ -273,12 +273,18 @@ describe("kernel runtime query boundary", () => {
 			}),
 		).resolves.toMatchObject({ id: "run-old" });
 
-		await updateKernelRuntimeRun(db, "run-old", {
-			status: "completed",
-			preview: "done",
+		await updateKernelRuntimeRunForOrg(db, {
+			id: "run-old",
+			organizationId: "org-1",
+			patch: { status: "completed", preview: "done" },
+		});
+		await updateKernelRuntimeRunForOrg(db, {
+			id: "run-old",
+			organizationId: "org-2",
+			patch: { preview: "wrong tenant" },
 		});
 		await expect(
-			getKernelRuntimeRun(db, { id: "run-old" }),
+			getKernelRuntimeRun(db, { id: "run-old", organizationId: "org-1" }),
 		).resolves.toMatchObject({
 			status: "completed",
 			preview: "done",

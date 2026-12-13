@@ -58,6 +58,7 @@ function store() {
 	);
 	return {
 		binding,
+		sqlite,
 		db: createDbClient(binding),
 		tedi: (
 			id: string,
@@ -97,6 +98,11 @@ function store() {
 function split() {
 	const main = store();
 	const logs = store();
+	main.sqlite.exec(`
+		CREATE TABLE skill_runs (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL);
+		CREATE TABLE os_gadget_executions (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, workspace_id TEXT NOT NULL);
+	`);
+	main.sqlite.prepare("INSERT INTO skill_runs VALUES ('run-1', ?)").run(ORG);
 	logs.tedi("e1", "2026-09-01T00:00:00.000Z");
 	logs.tedi("e2", "2026-09-02T00:00:00.000Z");
 	logs.tedi("e3", "2026-09-03T00:00:00.000Z"); // mid-move: in both stores

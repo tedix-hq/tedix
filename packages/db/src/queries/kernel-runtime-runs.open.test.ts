@@ -135,9 +135,10 @@ describe("openKernelRuntimeTurn", () => {
 			["message.received", null],
 			["run.started", "evt-received"],
 		]);
-		expect((await getKernelRuntimeRun(db, { id: "run-1" }))?.status).toBe(
-			"running",
-		);
+		expect(
+			(await getKernelRuntimeRun(db, { id: "run-1", organizationId: "org-1" }))
+				?.status,
+		).toBe("running");
 		const conversation = await getKernelConversation(db, {
 			organizationId: "org-1",
 			conversationId: "home:topic",

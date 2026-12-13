@@ -5,7 +5,7 @@ import { KERNEL_DELEGATE_ENQUEUE_BUDGET_MS } from "../kernel/delegation-work-ite
 import {
 	type KernelRuntimeRun,
 	getKernelRuntimeRun,
-	updateKernelRuntimeRun,
+	updateKernelRuntimeRunForOrg,
 } from "@tedix/db/queries/kernel-runtime-runs";
 import {
 	renderDelegationWorkOrderMessage,
@@ -313,32 +313,36 @@ async function retryKernelRunCore(
 		});
 	} else {
 		// Update the new run row with the actual child run id from dispatch.
-		await updateKernelRuntimeRun(context.db, newRunId, {
-			status: "queued",
-			childRunId: childResult.childRunId,
-			childConversationId: childResult.childConversationId ?? null,
-			progressValue: 24,
-			progressLabel: "Dispatched",
-			progressDetail: "Retry work order delivered to the target tedi",
-			latestEventKind: "run.started",
-			latestEventAt: retriedAt,
-			preview:
-				"Retry dispatched to the target tedi; progress will stream into this work card.",
-			completedAt: null,
-			startedAt: retriedAt,
-			updatedAt: retriedAt,
-			metadata: toJsonRecord({
-				...retryMetadata,
+		await updateKernelRuntimeRunForOrg(context.db, {
+			id: newRunId,
+			organizationId,
+			patch: {
+				status: "queued",
 				childRunId: childResult.childRunId,
 				childConversationId: childResult.childConversationId ?? null,
-				delegationStatus: "queued",
-				homeRetryDispatch: {
+				progressValue: 24,
+				progressLabel: "Dispatched",
+				progressDetail: "Retry work order delivered to the target tedi",
+				latestEventKind: "run.started",
+				latestEventAt: retriedAt,
+				preview:
+					"Retry dispatched to the target tedi; progress will stream into this work card.",
+				completedAt: null,
+				startedAt: retriedAt,
+				updatedAt: retriedAt,
+				metadata: toJsonRecord({
+					...retryMetadata,
 					childRunId: childResult.childRunId,
-					dispatchedAt: retriedAt,
-					retriedFromRunId: existingRun.id,
-					source: "kernelRuntime.retryRun",
-				},
-			}),
+					childConversationId: childResult.childConversationId ?? null,
+					delegationStatus: "queued",
+					homeRetryDispatch: {
+						childRunId: childResult.childRunId,
+						dispatchedAt: retriedAt,
+						retriedFromRunId: existingRun.id,
+						source: "kernelRuntime.retryRun",
+					},
+				}),
+			},
 		});
 	}
 
@@ -453,6 +457,7 @@ async function retryKernelRunCore(
 	}
 	const updatedRun = await getKernelRuntimeRun(context.db, {
 		id: newRunId,
+		organizationId,
 	});
 	if (!updatedRun) {
 		throw createError(

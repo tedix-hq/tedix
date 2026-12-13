@@ -34,7 +34,7 @@ import {
 	type KernelRuntimeRun,
 	getKernelRuntimeRun,
 	listKernelRuntimeRuns,
-	updateKernelRuntimeRun,
+	updateKernelRuntimeRunForOrg,
 } from "@tedix/db/queries/kernel-runtime-runs";
 import type { KernelTurnWorkResult } from "../kernel/turn-work";
 import type { RuntimeStreamReadOutput } from "@tedix/api-contract/schemas/runtime-submissions";
@@ -1387,6 +1387,7 @@ export async function ensureKernelHarnessStampOnResult(
 		});
 		const currentRun = await getKernelRuntimeRun(context.db, {
 			id: result.run.id,
+			organizationId: result.run.organizationId,
 		});
 		const currentRunMetadata = recordOrNull(currentRun?.metadata);
 		const stampedRunMetadata = stampKernelHarnessMetadata(
@@ -1398,8 +1399,12 @@ export async function ensureKernelHarnessStampOnResult(
 				: resultMetadata,
 			version,
 		);
-		await updateKernelRuntimeRun(context.db, result.run.id, {
-			metadata: toJsonRecord(stampedRunMetadata),
+		await updateKernelRuntimeRunForOrg(context.db, {
+			id: result.run.id,
+			organizationId: result.run.organizationId,
+			patch: {
+				metadata: toJsonRecord(stampedRunMetadata),
+			},
 		});
 		const events = await listKernelRuntimeEvents(context.db, {
 			organizationId: result.run.organizationId,

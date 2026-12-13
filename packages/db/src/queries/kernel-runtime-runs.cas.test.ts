@@ -47,9 +47,10 @@ describe("guarded Home run transitions", () => {
 				patch: { status: "failed" },
 			}),
 		).toBe(false);
-		expect((await getKernelRuntimeRun(db, { id: "run-1" }))?.status).toBe(
-			"requires_approval",
-		);
+		expect(
+			(await getKernelRuntimeRun(db, { id: "run-1", organizationId: "org-1" }))
+				?.status,
+		).toBe("requires_approval");
 	});
 	it("closes the matching snapshot once and keeps the organization boundary", async () => {
 		const db = await setup();
@@ -77,9 +78,10 @@ describe("guarded Home run transitions", () => {
 			});
 		expect(await claim("2026-09-26T10:00:02.000Z")).toBe(true);
 		expect(await claim("2026-09-26T10:00:03.000Z")).toBe(false);
-		expect((await getKernelRuntimeRun(db, { id: "run-1" }))?.updatedAt).toBe(
-			"2026-09-26T10:00:02.000Z",
-		);
+		expect(
+			(await getKernelRuntimeRun(db, { id: "run-1", organizationId: "org-1" }))
+				?.updatedAt,
+		).toBe("2026-09-26T10:00:02.000Z");
 	});
 
 	it("refuses a run whose status or organization changed", async () => {

@@ -23,7 +23,7 @@ import type {
 import {
 	type KernelRuntimeRun,
 	getKernelRuntimeRun,
-	updateKernelRuntimeRun,
+	updateKernelRuntimeRunForOrg,
 } from "@tedix/db/queries/kernel-runtime-runs";
 import type {
 	KernelTurnWorkDeps,
@@ -741,17 +741,21 @@ export async function rejectKernelPlanAssignmentsCore(
 		homePlanRejectionNote: input.note ?? null,
 		progress: nextProgress,
 	};
-	await updateKernelRuntimeRun(context.db, input.homeRunId, {
-		status: nextRunStatus,
-		progressValue: nextProgress.current,
-		progressLabel: nextProgress.label,
-		progressDetail: nextProgress.detail,
-		latestEventKind: "decision.recorded",
-		latestEventAt: rejectedAt,
-		preview: `Rejected ${assignmentResults.length} Home plan assignment${assignmentResults.length === 1 ? "" : "s"}.`,
-		completedAt: rejectedAt,
-		updatedAt: rejectedAt,
-		metadata: nextMetadata,
+	await updateKernelRuntimeRunForOrg(context.db, {
+		id: input.homeRunId,
+		organizationId: input.organizationId,
+		patch: {
+			status: nextRunStatus,
+			progressValue: nextProgress.current,
+			progressLabel: nextProgress.label,
+			progressDetail: nextProgress.detail,
+			latestEventKind: "decision.recorded",
+			latestEventAt: rejectedAt,
+			preview: `Rejected ${assignmentResults.length} Home plan assignment${assignmentResults.length === 1 ? "" : "s"}.`,
+			completedAt: rejectedAt,
+			updatedAt: rejectedAt,
+			metadata: nextMetadata,
+		},
 	});
 	await insertKernelRuntimeEvent(context, {
 		id: [
@@ -781,6 +785,7 @@ export async function rejectKernelPlanAssignmentsCore(
 	});
 	const updatedRun = await getKernelRuntimeRun(context.db, {
 		id: input.homeRunId,
+		organizationId: input.organizationId,
 	});
 	return {
 		run: normalizeHomeRunRecord(updatedRun ?? existingRun),
@@ -915,6 +920,7 @@ async function respondKernelToolWriteApprovalCore(
 	});
 	const updatedRun = await getKernelRuntimeRun(context.db, {
 		id: input.run.id,
+		organizationId: input.organizationId,
 	});
 	return {
 		run: normalizeHomeRunRecord(updatedRun ?? input.run),
@@ -1050,47 +1056,53 @@ export async function respondDurableCodemodeApprovalCore(
 		const resolvedAt = nowIso();
 		const latest = await getKernelRuntimeRun(context.db, {
 			id: input.run.id,
+			organizationId: input.organizationId,
 		});
 		const metadata = nonNullRecord(latest?.metadata) ?? {};
 		const durableResultPreview =
 			input.decision === "reject"
 				? `Rejected ${input.payload.connector}.${input.payload.method} in durable execution ${input.payload.executionId}.`
 				: `Completed ${input.payload.connector}.${input.payload.method} in durable execution ${input.payload.executionId}.`;
-		await updateKernelRuntimeRun(context.db, input.run.id, {
-			status: input.decision === "reject" ? "canceled" : "completed",
-			progressValue: 100,
-			progressLabel: input.decision === "reject" ? "Rejected" : "Complete",
-			progressDetail:
-				input.decision === "reject"
-					? "Durable execution rejected by operator"
-					: "Durable execution approved and completed",
-			latestEventKind:
-				input.decision === "reject" ? "run.canceled" : "run.completed",
-			latestEventAt: resolvedAt,
-			completedAt: resolvedAt,
-			preview: durableResultPreview,
-			updatedAt: resolvedAt,
-			metadata: toJsonRecord({
-				...metadata,
-				durableCodeResult: {
-					executionId: input.payload.executionId,
-					connector: input.payload.connector,
-					method: input.payload.method,
-					seq: input.payload.pendingSeq,
-					status: input.decision === "reject" ? "rejected" : runtimeStatus,
-					resolvedAt,
-				},
-				durableCodeApproval: {
-					...nonNullRecord(metadata.durableCodeApproval),
-					status,
-					resolvedAt,
-					resolvedBy,
-				},
-			}),
+		await updateKernelRuntimeRunForOrg(context.db, {
+			id: input.run.id,
+			organizationId: input.organizationId,
+			patch: {
+				status: input.decision === "reject" ? "canceled" : "completed",
+				progressValue: 100,
+				progressLabel: input.decision === "reject" ? "Rejected" : "Complete",
+				progressDetail:
+					input.decision === "reject"
+						? "Durable execution rejected by operator"
+						: "Durable execution approved and completed",
+				latestEventKind:
+					input.decision === "reject" ? "run.canceled" : "run.completed",
+				latestEventAt: resolvedAt,
+				completedAt: resolvedAt,
+				preview: durableResultPreview,
+				updatedAt: resolvedAt,
+				metadata: toJsonRecord({
+					...metadata,
+					durableCodeResult: {
+						executionId: input.payload.executionId,
+						connector: input.payload.connector,
+						method: input.payload.method,
+						seq: input.payload.pendingSeq,
+						status: input.decision === "reject" ? "rejected" : runtimeStatus,
+						resolvedAt,
+					},
+					durableCodeApproval: {
+						...nonNullRecord(metadata.durableCodeApproval),
+						status,
+						resolvedAt,
+						resolvedBy,
+					},
+				}),
+			},
 		});
 	}
 	const updatedRun = await getKernelRuntimeRun(context.db, {
 		id: input.run.id,
+		organizationId: input.organizationId,
 	});
 	return {
 		run: normalizeHomeRunRecord(updatedRun ?? input.run),

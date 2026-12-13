@@ -150,6 +150,29 @@ for (const store of stores) {
 			).toBeNull();
 		});
 
+		it("scopes artifact creation, replacement, reads and deletion to the run owner", async () => {
+			const other = { organizationId: "other" };
+			const artifact = {
+				runId: "run-1",
+				path: "tenant-check.json",
+				value: { owner: true },
+			};
+			await expect(recordRunArtifact(db, other, artifact)).rejects.toThrow(
+				"outside the tenant scope",
+			);
+			const saved = await recordRunArtifact(db, scope, artifact);
+			await expect(
+				recordRunArtifact(db, other, { ...artifact, value: null }),
+			).rejects.toThrow("outside the tenant scope");
+			expect(
+				await getRunArtifact(db, other, artifact.runId, artifact.path),
+			).toBeNull();
+			expect(await deleteRunArtifacts(db, other, artifact.runId)).toBe(0);
+			expect(
+				await getRunArtifact(db, scope, artifact.runId, artifact.path),
+			).toEqual(saved);
+		});
+
 		it("lists, pages and filters step and call artifacts", async () => {
 			await recordRunArtifact(db, scope, {
 				runId: "run-2",

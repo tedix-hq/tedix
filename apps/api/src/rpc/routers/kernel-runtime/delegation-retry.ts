@@ -5,7 +5,7 @@ import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
 import { KERNEL_DELEGATE_ENQUEUE_BUDGET_MS } from "../kernel/delegation-work-item";
 import {
 	getKernelRuntimeRun,
-	updateKernelRuntimeRun,
+	updateKernelRuntimeRunForOrg,
 } from "@tedix/db/queries/kernel-runtime-runs";
 import { auditActor } from "../../audit-helpers";
 import {
@@ -482,34 +482,38 @@ async function retryDelegationWorkItem(
 			? { reroutedFromTediId: previousTediId }
 			: {}),
 	};
-	await updateKernelRuntimeRun(context.db, homeRunId, {
-		status: "queued",
-		delegatedTediId,
-		childRunId: predictedChildRunId,
-		childConversationId: recoveryConversationId,
-		progressValue: 24,
-		progressLabel: "Dispatching",
-		progressDetail: "Recovery admitted; awaiting dispatch acknowledgement",
-		latestEventKind: "submission.admitted",
-		latestEventAt: dispatchedAt,
-		preview: "Recovery admitted; dispatch acknowledgement is pending.",
-		completedAt: null,
-		startedAt: dispatchedAt,
-		updatedAt: dispatchedAt,
-		runtimeMetadata: {
-			...nonNullRecord(homeRun.runtimeMetadata),
-			childRunId: predictedChildRunId,
-			childConversationId: recoveryConversationId,
-		},
-		metadata: {
-			...recoveryMetadata,
-			childRunId: predictedChildRunId,
-			childConversationId: recoveryConversationId,
+	await updateKernelRuntimeRunForOrg(context.db, {
+		id: homeRunId,
+		organizationId,
+		patch: {
+			status: "queued",
 			delegatedTediId,
-			workItemId,
-			retryCount: nextRetryCount,
-			delegationStatus: "queued",
-			homeRecoveryDispatch: recoveryDispatch,
+			childRunId: predictedChildRunId,
+			childConversationId: recoveryConversationId,
+			progressValue: 24,
+			progressLabel: "Dispatching",
+			progressDetail: "Recovery admitted; awaiting dispatch acknowledgement",
+			latestEventKind: "submission.admitted",
+			latestEventAt: dispatchedAt,
+			preview: "Recovery admitted; dispatch acknowledgement is pending.",
+			completedAt: null,
+			startedAt: dispatchedAt,
+			updatedAt: dispatchedAt,
+			runtimeMetadata: {
+				...nonNullRecord(homeRun.runtimeMetadata),
+				childRunId: predictedChildRunId,
+				childConversationId: recoveryConversationId,
+			},
+			metadata: {
+				...recoveryMetadata,
+				childRunId: predictedChildRunId,
+				childConversationId: recoveryConversationId,
+				delegatedTediId,
+				workItemId,
+				retryCount: nextRetryCount,
+				delegationStatus: "queued",
+				homeRecoveryDispatch: recoveryDispatch,
+			},
 		},
 	});
 
@@ -591,37 +595,41 @@ async function retryDelegationWorkItem(
 			},
 		});
 	} else {
-		await updateKernelRuntimeRun(context.db, homeRunId, {
-			status: "queued",
-			delegatedTediId,
-			childRunId: childResult.childRunId,
-			childConversationId: childResult.childConversationId ?? null,
-			progressValue: 24,
-			progressLabel: "Dispatched",
-			progressDetail: "Recovery work order delivered to the target tedi",
-			latestEventKind: "run.started",
-			latestEventAt: dispatchedAt,
-			preview:
-				"Recovery dispatched to the target tedi; progress will stream into this work card.",
-			completedAt: null,
-			startedAt: dispatchedAt,
-			updatedAt: dispatchedAt,
-			runtimeMetadata: {
-				...nonNullRecord(homeRun.runtimeMetadata),
-				childRunId: childResult.childRunId,
-				childConversationId: childResult.childConversationId ?? null,
-			},
-			metadata: {
-				...recoveryMetadata,
-				childRunId: childResult.childRunId,
-				childConversationId: childResult.childConversationId ?? null,
+		await updateKernelRuntimeRunForOrg(context.db, {
+			id: homeRunId,
+			organizationId,
+			patch: {
+				status: "queued",
 				delegatedTediId,
-				workItemId,
-				retryCount: nextRetryCount,
-				delegationStatus: "queued",
-				homeRecoveryDispatch: {
-					...recoveryDispatch,
+				childRunId: childResult.childRunId,
+				childConversationId: childResult.childConversationId ?? null,
+				progressValue: 24,
+				progressLabel: "Dispatched",
+				progressDetail: "Recovery work order delivered to the target tedi",
+				latestEventKind: "run.started",
+				latestEventAt: dispatchedAt,
+				preview:
+					"Recovery dispatched to the target tedi; progress will stream into this work card.",
+				completedAt: null,
+				startedAt: dispatchedAt,
+				updatedAt: dispatchedAt,
+				runtimeMetadata: {
+					...nonNullRecord(homeRun.runtimeMetadata),
 					childRunId: childResult.childRunId,
+					childConversationId: childResult.childConversationId ?? null,
+				},
+				metadata: {
+					...recoveryMetadata,
+					childRunId: childResult.childRunId,
+					childConversationId: childResult.childConversationId ?? null,
+					delegatedTediId,
+					workItemId,
+					retryCount: nextRetryCount,
+					delegationStatus: "queued",
+					homeRecoveryDispatch: {
+						...recoveryDispatch,
+						childRunId: childResult.childRunId,
+					},
 				},
 			},
 		});
@@ -655,6 +663,7 @@ async function retryDelegationWorkItem(
 	});
 	const updatedHomeRun = await getKernelRuntimeRun(context.db, {
 		id: homeRunId,
+		organizationId,
 	});
 	return {
 		run: normalizeHomeRunRecord(updatedHomeRun ?? homeRun),

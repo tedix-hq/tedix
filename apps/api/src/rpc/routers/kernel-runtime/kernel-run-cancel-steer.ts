@@ -4,7 +4,7 @@ import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
 import { releaseCanceledDelegationWorkItem } from "../kernel/delegation-disposal";
 import {
 	getKernelRuntimeRun,
-	updateKernelRuntimeRun,
+	updateKernelRuntimeRunForOrg,
 } from "@tedix/db/queries/kernel-runtime-runs";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { auditActor } from "../../audit-helpers";
@@ -210,17 +210,21 @@ async function cancelKernelRunCore(
 			canceledAt,
 		})),
 	};
-	await updateKernelRuntimeRun(context.db, input.homeRunId, {
-		status: "canceled",
-		latestEventKind: "run.canceled",
-		latestEventAt: canceledAt,
-		preview,
-		progressValue: progress.current,
-		progressLabel: progress.label,
-		progressDetail: progress.detail,
-		completedAt: canceledAt,
-		updatedAt: canceledAt,
-		metadata: toJsonRecord(nextMetadata),
+	await updateKernelRuntimeRunForOrg(context.db, {
+		id: input.homeRunId,
+		organizationId,
+		patch: {
+			status: "canceled",
+			latestEventKind: "run.canceled",
+			latestEventAt: canceledAt,
+			preview,
+			progressValue: progress.current,
+			progressLabel: progress.label,
+			progressDetail: progress.detail,
+			completedAt: canceledAt,
+			updatedAt: canceledAt,
+			metadata: toJsonRecord(nextMetadata),
+		},
 	});
 
 	// The parent is durably canceled. Settle its exact Work Item attempt now;
@@ -355,6 +359,7 @@ async function cancelKernelRunCore(
 	});
 	const updatedRun = await getKernelRuntimeRun(context.db, {
 		id: input.homeRunId,
+		organizationId,
 	});
 	return {
 		run: normalizeHomeRunRecord(updatedRun ?? existingRun),
@@ -486,12 +491,16 @@ export async function steerKernelRunCore(
 			: null,
 	};
 	const preview = `You added: ${instruction.slice(0, 180)}`;
-	await updateKernelRuntimeRun(context.db, input.homeRunId, {
-		latestEventKind: "message.received",
-		latestEventAt: steeredAt,
-		preview,
-		updatedAt: steeredAt,
-		metadata: toJsonRecord(nextMetadata),
+	await updateKernelRuntimeRunForOrg(context.db, {
+		id: input.homeRunId,
+		organizationId,
+		patch: {
+			latestEventKind: "message.received",
+			latestEventAt: steeredAt,
+			preview,
+			updatedAt: steeredAt,
+			metadata: toJsonRecord(nextMetadata),
+		},
 	});
 	await insertKernelRuntimeEvent(context, {
 		id: [
@@ -568,6 +577,7 @@ export async function steerKernelRunCore(
 	});
 	const updatedRun = await getKernelRuntimeRun(context.db, {
 		id: input.homeRunId,
+		organizationId,
 	});
 	return {
 		run: normalizeHomeRunRecord(updatedRun ?? existingRun),

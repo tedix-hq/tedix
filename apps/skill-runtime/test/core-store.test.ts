@@ -19,6 +19,7 @@ import { isSkillRunWorkflowRetired } from "@tedix/db/queries/skill-runtime-fence
 import { listSkillRunsForOrg } from "@tedix/db/queries/skill-runs";
 import { and, eq } from "drizzle-orm";
 import { apps } from "@tedix/db/schema/apps";
+import { osGadgetExecutions } from "@tedix/db/schema/os-workspaces";
 import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
@@ -103,6 +104,7 @@ for (const store of ["d1", "postgres"] as const) {
 					skillRuns,
 					skillWorkflowSources,
 					skillRunArtifacts,
+					osGadgetExecutions,
 					skillRunAdmissionDedup,
 				]) {
 					for (const ddl of tableDdl(table)) sqlite.exec(ddl);
@@ -118,6 +120,7 @@ for (const store of ["d1", "postgres"] as const) {
 				for (const table of [
 					skillRuns,
 					skillRunArtifacts,
+					osGadgetExecutions,
 					skillWorkflowSources,
 				]) {
 					for (const ddl of tableDdl(table)) legacySqlite.exec(ddl);

@@ -25,7 +25,7 @@ import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads
 import { createError, ErrorCodes } from "../../orpc";
 import { predictAgentRunId } from "./runtime-shared";
 import {
-	updateKernelRuntimeRun,
+	updateKernelRuntimeRunForOrg,
 	parseApprovedHomeDelegationResumeScope,
 	beginApprovedHomeDelegationResumeDispatch,
 	recordApprovedHomeDelegationResumeDispatch,
@@ -429,27 +429,31 @@ export async function dispatchWorkstationWorkOrder(
 	};
 
 	try {
-		await updateKernelRuntimeRun(deps.db, input.runId, {
-			// Reconciliation takes over from here — the run stays queued until
-			// the workstation-backed child publishes terminal events.
-			status: "queued",
-			delegatedTediId: input.targetTediId,
-			childRunId: acknowledgedChildRunId,
-			childConversationId,
-			progressValue: 24,
-			progressLabel: "Dispatched",
-			progressDetail: "Work order delivered to the workstation-backed tedi",
-			latestEventKind: "run.started",
-			latestEventAt: dispatchedAt,
-			preview,
-			completedAt: null,
-			// Stale-dispatch detection measures from startedAt — anchor it to the
-			// DISPATCH moment, not the original enqueue (a human may approve the
-			// work order minutes/hours after the run row was created).
-			startedAt: dispatchedAt,
-			updatedAt: dispatchedAt,
-			metadata: nextMetadata,
-			runtimeMetadata: nextRuntimeMetadata,
+		await updateKernelRuntimeRunForOrg(deps.db, {
+			id: input.runId,
+			organizationId: input.organizationId,
+			patch: {
+				// Reconciliation takes over from here — the run stays queued until
+				// the workstation-backed child publishes terminal events.
+				status: "queued",
+				delegatedTediId: input.targetTediId,
+				childRunId: acknowledgedChildRunId,
+				childConversationId,
+				progressValue: 24,
+				progressLabel: "Dispatched",
+				progressDetail: "Work order delivered to the workstation-backed tedi",
+				latestEventKind: "run.started",
+				latestEventAt: dispatchedAt,
+				preview,
+				completedAt: null,
+				// Stale-dispatch detection measures from startedAt — anchor it to the
+				// DISPATCH moment, not the original enqueue (a human may approve the
+				// work order minutes/hours after the run row was created).
+				startedAt: dispatchedAt,
+				updatedAt: dispatchedAt,
+				metadata: nextMetadata,
+				runtimeMetadata: nextRuntimeMetadata,
+			},
 		});
 	} catch (error) {
 		// The runtime HAS the work order at this point — do not mark the run

@@ -101,6 +101,9 @@ beforeAll(async () => {
 		`CREATE TABLE IF NOT EXISTS skill_runs(id TEXT PRIMARY KEY,skill_id TEXT,tedi_id TEXT,organization_id TEXT,workflow_instance_id TEXT,params TEXT,status TEXT,error TEXT,started_at TEXT,workflow_source TEXT,workflow_source_hash TEXT,skill_doc TEXT,skill_revision INTEGER,skill_slug TEXT,capability_manifest TEXT,runtime_environment TEXT,created_by TEXT, certification INTEGER DEFAULT 0,work_item_id TEXT,origin_tedi_run_id TEXT,resource_access_envelope TEXT,execution_epoch INTEGER DEFAULT 0,workflow_retired_at TEXT,restart_requested_at TEXT,restart_command_id TEXT,last_reconciled_at TEXT,result TEXT,cost_summary TEXT,completed_at TEXT,paused_at TEXT,sensitive_data_latch TEXT)`,
 	);
 	await db.exec(
+		"CREATE TABLE IF NOT EXISTS os_gadget_executions (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, workspace_id TEXT NOT NULL)",
+	);
+	await db.exec(
 		"CREATE TABLE IF NOT EXISTS skill_workflow_sources(skill_id TEXT NOT NULL, sha256 TEXT NOT NULL, workflow_source TEXT NOT NULL, PRIMARY KEY(skill_id, sha256))",
 	);
 });
@@ -179,6 +182,11 @@ describe("skill production Loader isolation", () => {
 					}),
 			};
 			const input = skillInput(network);
+			await env.DB.prepare(
+				"INSERT INTO skill_runs (id, organization_id) VALUES (?, ?)",
+			)
+				.bind(input.runId, input.orgId)
+				.run();
 			const runner = loadSkillRuntime(
 				{
 					LOADER: loader,
@@ -407,10 +415,15 @@ it("copies and restores one retired run and sealed artifact through the runtime 
 it("stores step timeline receipts inline as compact schema 2 with a digest", async () => {
 	const db = (env as unknown as { DB: D1Database }).DB;
 	const runId = crypto.randomUUID();
+	const organizationId = "org-test";
+	await db
+		.prepare("INSERT INTO skill_runs (id, organization_id) VALUES (?, ?)")
+		.bind(runId, organizationId)
+		.run();
 	const bridge = (
 		exports as unknown as SkillRuntimeExportFactories
 	).ArtifactBridge({
-		props: { runId, organizationId: "org-test" },
+		props: { runId, organizationId },
 	}) as unknown as {
 		record(payload: unknown): Promise<true>;
 	};

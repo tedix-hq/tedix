@@ -8,7 +8,7 @@ import {
 import {
 	type KernelRuntimeRun,
 	getDurableKernelRuntimeRun,
-	updateKernelRuntimeRun,
+	updateKernelRuntimeRunForOrg,
 } from "@tedix/db/queries/kernel-runtime-runs";
 import {
 	REPO_COMMIT_FINGERPRINT_RE,
@@ -168,27 +168,31 @@ export async function proposeCodemodeExecuteImpl(
 	) {
 		const homeRun = durableHomeRun!;
 		const metadata = nonNullRecord(homeRun.metadata) ?? {};
-		await updateKernelRuntimeRun(context.db, homeRun.id, {
-			status: "requires_approval",
-			progressLabel: "Approval required",
-			progressDetail: `${input.connector}.${input.method} is paused in durable execution ${input.executionId}`,
-			latestEventKind: "approval.requested",
-			latestEventAt: createdAt,
-			completedAt: null,
-			updatedAt: createdAt,
-			metadata: toJsonRecord({
-				...metadata,
-				approvalRequestId,
-				durableCodeApproval: {
+		await updateKernelRuntimeRunForOrg(context.db, {
+			id: homeRun.id,
+			organizationId: input.orgId,
+			patch: {
+				status: "requires_approval",
+				progressLabel: "Approval required",
+				progressDetail: `${input.connector}.${input.method} is paused in durable execution ${input.executionId}`,
+				latestEventKind: "approval.requested",
+				latestEventAt: createdAt,
+				completedAt: null,
+				updatedAt: createdAt,
+				metadata: toJsonRecord({
+					...metadata,
 					approvalRequestId,
-					executionId: input.executionId,
-					childRunId: input.childRunId,
-					connector: input.connector,
-					method: input.method,
-					seq: input.pendingSeq,
-					status: "pending",
-				},
-			}),
+					durableCodeApproval: {
+						approvalRequestId,
+						executionId: input.executionId,
+						childRunId: input.childRunId,
+						connector: input.connector,
+						method: input.method,
+						seq: input.pendingSeq,
+						status: "pending",
+					},
+				}),
+			},
 		});
 	}
 	if (!existingApproval)

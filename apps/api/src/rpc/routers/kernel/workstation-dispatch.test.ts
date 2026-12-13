@@ -15,10 +15,13 @@ vi.mock("@tedix/db/queries/kernel-runtime-runs", async (original) => ({
 	beginApprovedHomeDelegationResumeDispatch: resumeEffects.begin,
 	recordApprovedHomeDelegationResumeDispatch: resumeEffects.record,
 	// These tests own the adapter/query contract; real D1 marker preservation is tested by the query owner.
-	updateKernelRuntimeRun: async (
+	updateKernelRuntimeRunForOrg: async (
 		db: BaseContext["db"],
-		_id: string,
-		patch: Record<string, unknown>,
+		{
+			patch,
+		}: Parameters<
+			typeof import("@tedix/db/queries/kernel-runtime-runs").updateKernelRuntimeRunForOrg
+		>[1],
 	) => {
 		await db.update(kernelRuntimeRuns).set(patch).where(undefined);
 	},

@@ -18,6 +18,11 @@ import { sha256Hex } from "@tedix/worker-kit/crypto";
 function fixture(onPrepare?: (query: string) => void) {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(`
+		CREATE TABLE skill_runs (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL);
+		INSERT INTO skill_runs VALUES ('run-1', 'org-1'), ('other-run', 'org-1');
+		CREATE TABLE os_gadget_executions (
+			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, workspace_id TEXT NOT NULL
+		);
 		CREATE TABLE skill_run_artifacts (
 			id TEXT PRIMARY KEY NOT NULL,
 			run_id TEXT NOT NULL,
@@ -77,7 +82,8 @@ describe("skill run artifact overload recovery", () => {
 		vi.useFakeTimers();
 		let reads = 0;
 		const { db } = fixture((query) => {
-			if (/^select/i.test(query) && ++reads === 1) throw overload();
+			if (query.includes('from "skill_run_artifacts"') && ++reads === 1)
+				throw overload();
 		});
 		const put = vi.fn(async () => null);
 		const result = recordRunArtifact(
@@ -538,6 +544,28 @@ describe("compact timeline artifact reads", () => {
 });
 
 describe("artifact reads across retention stores", () => {
+	it("uses the core gadget workspace to scope archived artifact reads", async () => {
+		const main = fixture();
+		const logs = fixture();
+		main.sqlite.exec(
+			"INSERT INTO os_gadget_executions VALUES ('run-1', 'org-1', 'workspace-1')",
+		);
+		logs.sqlite.exec("DROP TABLE skill_runs; DROP TABLE os_gadget_executions");
+		logs.insert.run("saved", "timeline.json", 1, "2026-01-01");
+		configureLogStore(main.db, { LOGS_DB: logs.binding });
+
+		const read = (organizationId: string, workspaceId: string) =>
+			getRunArtifact(
+				main.db,
+				{ organizationId, workspaceId },
+				"run-1",
+				"timeline.json",
+			);
+		expect(await read("org-1", "workspace-2")).toBeNull();
+		expect(await read("org-2", "workspace-1")).toBeNull();
+		expect((await read("org-1", "workspace-1"))?.id).toBe("saved");
+	});
+
 	it.each([
 		{ timing: "same second", order: [0, 1, 2, 3, 4, 5] },
 		{ timing: "crosses a second boundary", order: [0, 1, 5, 2, 3, 4] },

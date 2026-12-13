@@ -208,19 +208,17 @@ function instantSeconds(db: StoreDb, value: SQL): SQL {
 
 export async function getKernelRuntimeRun(
 	db: DbClient,
-	input: { id: string; organizationId?: string },
+	input: { id: string; organizationId: string },
 ): Promise<KernelRuntimeRun | undefined> {
 	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const [row] = await db
 		.select(kernelRunStoredColumns(db))
 		.from(kernelRuntimeRuns)
 		.where(
-			input.organizationId
-				? and(
-						eq(kernelRuntimeRuns.id, input.id),
-						eq(kernelRuntimeRuns.organizationId, input.organizationId),
-					)
-				: eq(kernelRuntimeRuns.id, input.id),
+			and(
+				eq(kernelRuntimeRuns.id, input.id),
+				eq(kernelRuntimeRuns.organizationId, input.organizationId),
+			),
 		)
 		.limit(1);
 	return row;

@@ -7,7 +7,7 @@ import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
 import {
 	getKernelRuntimeRun,
-	updateKernelRuntimeRun,
+	updateKernelRuntimeRunForOrg,
 } from "@tedix/db/queries/kernel-runtime-runs";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
 import {
@@ -161,17 +161,21 @@ export async function resolveKernelWorkstationAttachWorkOrder(
 			: {}),
 		progress,
 	};
-	await updateKernelRuntimeRun(context.db, payload.homeRunId, {
-		status: nextRunStatus,
-		progressValue: progress.current,
-		progressLabel: progress.label,
-		progressDetail: progress.detail,
-		latestEventKind: "approval.resolved",
-		latestEventAt: resolvedAt,
-		preview,
-		completedAt: input.status === "rejected" ? resolvedAt : null,
-		updatedAt: resolvedAt,
-		metadata: nextMetadata,
+	await updateKernelRuntimeRunForOrg(context.db, {
+		id: payload.homeRunId,
+		organizationId: input.organizationId,
+		patch: {
+			status: nextRunStatus,
+			progressValue: progress.current,
+			progressLabel: progress.label,
+			progressDetail: progress.detail,
+			latestEventKind: "approval.resolved",
+			latestEventAt: resolvedAt,
+			preview,
+			completedAt: input.status === "rejected" ? resolvedAt : null,
+			updatedAt: resolvedAt,
+			metadata: nextMetadata,
+		},
 	});
 	await insertKernelRuntimeEvent(context, {
 		id: [
@@ -255,6 +259,7 @@ export async function resolveKernelWorkstationAttachWorkOrder(
 	}
 	const updatedRun = await getKernelRuntimeRun(context.db, {
 		id: payload.homeRunId,
+		organizationId: input.organizationId,
 	});
 	return {
 		run: normalizeHomeRunRecord(updatedRun ?? existingRun),

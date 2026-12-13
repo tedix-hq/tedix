@@ -29,7 +29,7 @@ import {
 	recordApprovedHomeDelegationResumeDispatch,
 	recordApprovedHomeDelegationResumeStopOutcome,
 	getKernelRuntimeRun,
-	updateKernelRuntimeRun,
+	updateKernelRuntimeRunForOrg,
 	transitionKernelRuntimeRunStatus,
 } from "@tedix/db/queries/kernel-runtime-runs";
 import { renderDelegationWorkOrderMessage } from "../kernel/delegation-work-order";
@@ -429,23 +429,28 @@ export async function respondKernelDelegationRecommendationApprovalCore(
 		}
 	};
 	if (input.decision === "reject") {
-		await updateKernelRuntimeRun(context.db, input.run.id, {
-			status: "canceled",
-			progressValue: 100,
-			progressLabel: "Rejected",
-			progressDetail: "Delegation rejected by operator",
-			latestEventKind: "approval.resolved",
-			latestEventAt: resolvedAt,
-			preview: "Delegation rejected by operator.",
-			completedAt: resolvedAt,
-			updatedAt: resolvedAt,
-			metadata: toJsonRecord({
-				...pending.metadata,
-				homeDelegation: nextDelegation,
-			}),
+		await updateKernelRuntimeRunForOrg(context.db, {
+			id: input.run.id,
+			organizationId: input.organizationId,
+			patch: {
+				status: "canceled",
+				progressValue: 100,
+				progressLabel: "Rejected",
+				progressDetail: "Delegation rejected by operator",
+				latestEventKind: "approval.resolved",
+				latestEventAt: resolvedAt,
+				preview: "Delegation rejected by operator.",
+				completedAt: resolvedAt,
+				updatedAt: resolvedAt,
+				metadata: toJsonRecord({
+					...pending.metadata,
+					homeDelegation: nextDelegation,
+				}),
+			},
 		});
 		const updatedRun = await getKernelRuntimeRun(context.db, {
 			id: input.run.id,
+			organizationId: input.organizationId,
 		});
 		return {
 			run: normalizeHomeRunRecord(updatedRun ?? input.run),
@@ -657,6 +662,7 @@ export async function respondKernelDelegationRecommendationApprovalCore(
 		);
 		const updatedRun = await getKernelRuntimeRun(context.db, {
 			id: input.run.id,
+			organizationId: input.organizationId,
 		});
 		return {
 			run: normalizeHomeRunRecord(updatedRun ?? input.run),
@@ -893,42 +899,47 @@ export async function respondKernelDelegationRecommendationApprovalCore(
 			runId: input.run.id,
 		});
 	} else {
-		await updateKernelRuntimeRun(context.db, input.run.id, {
-			status: "queued",
-			delegatedTediId: pending.targetTediId,
-			childRunId: childResult.childRunId,
-			childConversationId: childResult.childConversationId ?? null,
-			progressValue: 24,
-			progressLabel: "Dispatched",
-			progressDetail: "Delegation work order delivered to the target tedi",
-			latestEventKind: "run.started",
-			latestEventAt: resolvedAt,
-			preview:
-				"Delegation work order dispatched to the target tedi; progress will stream into this work card.",
-			completedAt: null,
-			startedAt: resolvedAt,
-			updatedAt: resolvedAt,
-			metadata: toJsonRecord({
-				...approvedDispatchMetadata,
-				childConversationId: childResult.childConversationId ?? null,
-				childRunId: childResult.childRunId,
+		await updateKernelRuntimeRunForOrg(context.db, {
+			id: input.run.id,
+			organizationId: input.organizationId,
+			patch: {
+				status: "queued",
 				delegatedTediId: pending.targetTediId,
-				delegationStatus: "queued",
-				homeApprovedDispatch: {
+				childRunId: childResult.childRunId,
+				childConversationId: childResult.childConversationId ?? null,
+				progressValue: 24,
+				progressLabel: "Dispatched",
+				progressDetail: "Delegation work order delivered to the target tedi",
+				latestEventKind: "run.started",
+				latestEventAt: resolvedAt,
+				preview:
+					"Delegation work order dispatched to the target tedi; progress will stream into this work card.",
+				completedAt: null,
+				startedAt: resolvedAt,
+				updatedAt: resolvedAt,
+				metadata: toJsonRecord({
+					...approvedDispatchMetadata,
+					childConversationId: childResult.childConversationId ?? null,
 					childRunId: childResult.childRunId,
-					dispatchedAt: resolvedAt,
-					source: "kernelRuntime.respondApproval",
-					...(delegationWorkItemId
-						? {
-								workItemId: delegationWorkItemId,
-							}
-						: {}),
-				},
-			}),
+					delegatedTediId: pending.targetTediId,
+					delegationStatus: "queued",
+					homeApprovedDispatch: {
+						childRunId: childResult.childRunId,
+						dispatchedAt: resolvedAt,
+						source: "kernelRuntime.respondApproval",
+						...(delegationWorkItemId
+							? {
+									workItemId: delegationWorkItemId,
+								}
+							: {}),
+					},
+				}),
+			},
 		});
 	}
 	const updatedRun = await getKernelRuntimeRun(context.db, {
 		id: input.run.id,
+		organizationId: input.organizationId,
 	});
 	return {
 		run: normalizeHomeRunRecord(updatedRun ?? input.run),

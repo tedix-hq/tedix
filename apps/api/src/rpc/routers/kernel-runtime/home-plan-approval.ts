@@ -15,7 +15,7 @@ import {
 } from "../kernel/delegation-work-item";
 import {
 	getKernelRuntimeRun,
-	updateKernelRuntimeRun,
+	updateKernelRuntimeRunForOrg,
 } from "@tedix/db/queries/kernel-runtime-runs";
 import { addWorkItemComment } from "@tedix/db/queries/work-items/comments";
 import {
@@ -562,16 +562,20 @@ async function approveHomePlanAssignmentsCore(
 		homePlanApprovalNote: input.approvalNote ?? null,
 		progress: nextProgress,
 	};
-	await updateKernelRuntimeRun(context.db, input.homeRunId, {
-		status: input.dispatch ? "queued" : "requires_approval",
-		progressValue: nextProgress.current,
-		progressLabel: nextProgress.label,
-		progressDetail: nextProgress.detail,
-		latestEventKind: input.dispatch ? "run.started" : "decision.recorded",
-		latestEventAt: approvedAt,
-		preview: `Approved ${approvalResults.length} Home plan assignment${approvalResults.length === 1 ? "" : "s"}.`,
-		updatedAt: approvedAt,
-		metadata: nextMetadata,
+	await updateKernelRuntimeRunForOrg(context.db, {
+		id: input.homeRunId,
+		organizationId,
+		patch: {
+			status: input.dispatch ? "queued" : "requires_approval",
+			progressValue: nextProgress.current,
+			progressLabel: nextProgress.label,
+			progressDetail: nextProgress.detail,
+			latestEventKind: input.dispatch ? "run.started" : "decision.recorded",
+			latestEventAt: approvedAt,
+			preview: `Approved ${approvalResults.length} Home plan assignment${approvalResults.length === 1 ? "" : "s"}.`,
+			updatedAt: approvedAt,
+			metadata: nextMetadata,
+		},
 	});
 	await insertKernelRuntimeEvent(context, {
 		id: [
@@ -606,6 +610,7 @@ async function approveHomePlanAssignmentsCore(
 
 	const updatedRun = await getKernelRuntimeRun(context.db, {
 		id: input.homeRunId,
+		organizationId,
 	});
 	return {
 		run: normalizeHomeRunRecord(updatedRun ?? existingRun),

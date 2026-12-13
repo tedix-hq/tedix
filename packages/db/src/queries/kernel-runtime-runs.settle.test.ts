@@ -71,9 +71,10 @@ describe("settleKernelRuntimeTurn", () => {
 			"message.completed",
 			"run.completed",
 		]);
-		expect((await getKernelRuntimeRun(db, { id: "run-1" }))?.status).toBe(
-			"completed",
-		);
+		expect(
+			(await getKernelRuntimeRun(db, { id: "run-1", organizationId: "org-1" }))
+				?.status,
+		).toBe("completed");
 		const rows = await listKernelRuntimeEvents(db, {
 			organizationId: "org-1",
 			runId: "run-1",
@@ -111,9 +112,14 @@ describe("settleKernelRuntimeTurn", () => {
 					})),
 				}),
 			).rejects.toThrow();
-			expect((await getKernelRuntimeRun(db, { id: "run-1" }))?.status).toBe(
-				"requires_approval",
-			);
+			expect(
+				(
+					await getKernelRuntimeRun(db, {
+						id: "run-1",
+						organizationId: "org-1",
+					})
+				)?.status,
+			).toBe("requires_approval");
 			expect(
 				await listKernelRuntimeEvents(db, {
 					organizationId: "org-1",
@@ -127,9 +133,10 @@ describe("settleKernelRuntimeTurn", () => {
 		const db = await setup("canceled");
 		const result = await settleKernelRuntimeTurn(db, turnParams());
 		expect(result.runTransitioned).toBe(false);
-		expect((await getKernelRuntimeRun(db, { id: "run-1" }))?.status).toBe(
-			"canceled",
-		);
+		expect(
+			(await getKernelRuntimeRun(db, { id: "run-1", organizationId: "org-1" }))
+				?.status,
+		).toBe("canceled");
 		expect(
 			(
 				await listKernelRuntimeEvents(db, {
@@ -218,9 +225,10 @@ describe("direct policy write durability", () => {
 	it("admits once without parking, then atomically records the run, transcript and execution receipt", async () => {
 		const { db, admission, receipt } = await setupAuto();
 		expect(await admitKernelAutoWrite(db, admission)).toBe(true);
-		expect((await getKernelRuntimeRun(db, { id: "run-1" }))?.status).toBe(
-			"running",
-		);
+		expect(
+			(await getKernelRuntimeRun(db, { id: "run-1", organizationId: "org-1" }))
+				?.status,
+		).toBe("running");
 		expect(await db.select().from(auditEvents)).toHaveLength(2);
 		expect((await db.select().from(tediApprovalRequests))[0]).toMatchObject({
 			status: "approved",
@@ -232,9 +240,10 @@ describe("direct policy write durability", () => {
 			...turnParams(),
 			approvalReceipt: receipt,
 		});
-		expect((await getKernelRuntimeRun(db, { id: "run-1" }))?.status).toBe(
-			"completed",
-		);
+		expect(
+			(await getKernelRuntimeRun(db, { id: "run-1", organizationId: "org-1" }))
+				?.status,
+		).toBe("completed");
 		expect(await db.select().from(tediApprovalExecutionReceipts)).toHaveLength(
 			1,
 		);
@@ -248,7 +257,8 @@ describe("direct policy write durability", () => {
 		expect(await db.select().from(tediApprovalRequests)).toHaveLength(0);
 		expect(await db.select().from(auditEvents)).toHaveLength(0);
 		expect(
-			(await getKernelRuntimeRun(db, { id: "run-1" }))?.metadata ?? {},
+			(await getKernelRuntimeRun(db, { id: "run-1", organizationId: "org-1" }))
+				?.metadata ?? {},
 		).not.toHaveProperty("kernelWriteExecutedAt");
 	});
 	it.each(["canceled", "completed"] as const)(
@@ -257,9 +267,14 @@ describe("direct policy write durability", () => {
 			const { db, admission } = await setupAuto();
 			await db.update(kernelRuntimeRuns).set({ status });
 			expect(await admitKernelAutoWrite(db, admission)).toBe(false);
-			expect((await getKernelRuntimeRun(db, { id: "run-1" }))?.status).toBe(
-				status,
-			);
+			expect(
+				(
+					await getKernelRuntimeRun(db, {
+						id: "run-1",
+						organizationId: "org-1",
+					})
+				)?.status,
+			).toBe(status);
 		},
 	);
 	it("cannot admit a run owned by another organization", async () => {
@@ -271,7 +286,8 @@ describe("direct policy write durability", () => {
 			}),
 		).toBe(false);
 		expect(
-			(await getKernelRuntimeRun(db, { id: "run-1" }))?.metadata ?? {},
+			(await getKernelRuntimeRun(db, { id: "run-1", organizationId: "org-1" }))
+				?.metadata ?? {},
 		).not.toHaveProperty("kernelWriteExecutedAt");
 	});
 	it("never admits an expired approval", async () => {
@@ -293,9 +309,10 @@ describe("direct policy write durability", () => {
 				approvalReceipt: { ...receipt, organizationId: "org-2" },
 			}),
 		).rejects.toThrow();
-		expect((await getKernelRuntimeRun(db, { id: "run-1" }))?.status).toBe(
-			"running",
-		);
+		expect(
+			(await getKernelRuntimeRun(db, { id: "run-1", organizationId: "org-1" }))
+				?.status,
+		).toBe("running");
 		expect(
 			await listKernelRuntimeEvents(db, {
 				organizationId: "org-1",
@@ -315,9 +332,10 @@ describe("direct policy write durability", () => {
 				approvalReceipt: receipt,
 			}),
 		).rejects.toThrow();
-		expect((await getKernelRuntimeRun(db, { id: "run-1" }))?.status).toBe(
-			"running",
-		);
+		expect(
+			(await getKernelRuntimeRun(db, { id: "run-1", organizationId: "org-1" }))
+				?.status,
+		).toBe("running");
 		expect(
 			await listKernelRuntimeEvents(db, {
 				organizationId: "org-1",
