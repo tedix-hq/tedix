@@ -184,10 +184,6 @@ import { childLaneWorker, createLeaseWatch } from "./lane-leases";
 import { serveMachineTools } from "./lane-machine-tools";
 import { machineToolsIdentity } from "./machine-tools-identity";
 import {
-	adoptMachineWorkspace,
-	releaseMachineWorkspace,
-} from "./lane-machine-workspaces";
-import {
 	createLaneProviderRequestBridge,
 	type InteractionLookupResult,
 	type LaneProviderRequestBridge,
@@ -201,7 +197,7 @@ import {
 } from "./lane-steps";
 import type { LaneObservation } from "./lane-telemetry";
 import { WorkAttemptRunnerSampleSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
-import { CLI_VERSION, selfCommand } from "./shared";
+import { CLI_VERSION } from "./shared";
 import { readWorkspaceCredentials } from "./credential-store";
 import { resolveCliSelectors } from "./organization-target";
 import { installLaneService } from "./lane-service";
@@ -336,6 +332,7 @@ import {
 	WorkRevisedDuringPreparationError,
 	RunnerStoppingError,
 } from "./runner-admission";
+import { runSessionTurn } from "./runner-session";
 
 class RunnerIdentityApprovalError extends Error {}
 
@@ -5720,420 +5717,337 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					ownKeyRelay.bind(credential);
 				else ownKeyEnv = executorTraits.ownKeys!.env(credential);
 			}
-			const launchTurn = (turnBrief: string, command: string[]) => {
-				if (leaseWritesStopped(receipt))
-					throw new Error("Run has no active session or lease");
-				if (receipt.firstTurnPending) {
-					if (this.stopping) throw new RunnerStoppingError();
-					delete receipt.firstTurnPending;
-					this.save(path, receipt);
-				}
-				return this.deps.launch(
-					[
-						"run",
-						...this.options.scope,
-						"--executor",
-						executor,
-						"--project",
-						item.projectId!,
-						"--work-item",
-						item.id,
-						"--brief",
-						turnBrief,
-						...[
-							"--model",
-							ownKey
-								? ownKey.harnessModel
-								: executorTraits.providerPrefixedModel || hosted
-									? `${thread.modelProvider}/${thread.model}`
-									: thread.model,
-						],
-						...(executorTraits.supportsModelOptions && selection.options
-							? ["--model-options", JSON.stringify(selection.options)]
-							: []),
-						...(selection.effort ? ["--reasoning", selection.effort] : []),
-						...(receipt.pricing?.basis === "metered_rate"
-							? ["--rate-scope", receipt.pricing.rateScope]
-							: []),
-						...(selection.permission
-							? ["--permission", JSON.stringify(selection.permission)]
-							: []),
-						...(thread.thread.path ? ["--transcript", thread.thread.path] : []),
-						"--",
-						...command,
-					],
-					{
-						sessionKey: thread.thread.id,
-						usageSince: receipt.inheritedProviderSession
-							? receipt.limitState?.startedAt
-							: undefined,
-						label: item.title,
-						cwd: repo,
-						childScope,
-						detachedChild: true,
-						detachedOutputDirectory: outputDirectory,
-						forwardSignals: false,
-						admitted: true,
-						agentIdentity,
-						...(ownKeyEnv ? { providerEnv: ownKeyEnv } : {}),
-						...(definition
-							? {
-									configured: {
-										storeDir: attemptAgentStore!,
-										provider: definition.provider,
-										renewCredential: renewAttemptCredential,
-									},
-								}
-							: {}),
-						limits: receipt.limits,
-						limitState: receipt.limitState,
-						onLimitState: (state) => {
-							receipt.limitState = state;
-							syncLeaseCost();
-							this.save(path, receipt);
-						},
-						canStart: canStartTurn,
-						bindAcpSession: (id) => {
-							if (
-								!canStartTurn() ||
-								!receipt.attemptId ||
-								this.releasedAttempts.has(receipt.attemptId)
-							)
-								throw new Error("ACP turn is no longer admitted");
-							if (receipt.acpSessionId === id) return;
-							if (receipt.acpSessionId)
-								throw new Error(
-									"ACP cannot replace a session already bound to this Attempt",
-								);
-							// The Attempt fence and credentials keep their registered external session key.
-							this.save(path, { ...receipt, acpSessionId: id });
-							receipt.acpSessionId = id;
-						},
-						managedSession: thread.openSession
-							? {
-									open: thread.openSession,
-									pending: resumeT3Turn && {
-										marker: resumeT3Turn.marker,
-										turnId: resumeT3Turn.runId,
-									},
-									beforeSend: renewAttemptCredential,
-									checkpoint: (turn) => {
-										receipt.t3Turn = {
-											marker: turn.marker,
-											runId: turn.turnId,
-										};
-										receipt.phase = "running";
-										this.save(path, receipt);
-									},
-									onTurnStarted: () => {
-										resumeT3Turn = undefined;
-										run.turnRunning = true;
-										lease?.update({ spawned: true });
-										onTurnStarted();
-									},
-									shouldStop: () =>
-										!!(run.stop || receipt.approvalWait || receipt.interrupted),
-								}
-							: undefined,
-						devinWorkBridge: executorTraits.sandboxedWorkBridge
-							? createDevinWorkBridge(
-									{
-										orgId: started?.workItem.orgId ?? adopt!.orgId,
-										workItemId: item.id,
-										workVersion: item.version,
-										attemptId: receipt.attemptId!,
-										executorId:
-											started?.attempt.executorId ?? adopt!.executorId,
-										externalSessionKey: receipt.session!,
-									},
-									{
-										read: async () => {
-											const current = await this.call<{
-												workItem: WorkItem;
-												comments: WorkItemComment[];
-											}>(
-												[
-													"work",
-													"get",
-													item.id,
-													"--input",
-													'{"detail":"full"}',
-												],
-												receipt.session,
-												receipt.executorKey,
-											);
-											const latest = await this.call<{
-												data: WorkAttempt[];
-											}>(
-												["work", "attempts", item.id, "--input", '{"limit":1}'],
-												receipt.session,
-												receipt.executorKey,
-											);
-											return { ...current, attempt: latest.data?.[0] };
-										},
-										post: (note) =>
-											this.call(
-												["work", "comment", item.id, "--body", note],
-												receipt.session,
-												receipt.executorKey,
-											),
-									},
-								)
-							: undefined,
-						report: (input, scope) =>
-							this.queue(
-								() =>
-									this.deps.observe(input, scope).then((observed) => {
-										const costUsd =
-											isRecord(observed) &&
-											isRecord(observed.session) &&
-											isRecord(observed.session.telemetry)
-												? observed.session.telemetry.estimatedCostUsd
-												: undefined;
-										if (
-											typeof costUsd === "number" &&
-											Number.isFinite(costUsd) &&
-											costUsd >= 0
-										) {
-											receipt.estimatedCostUsd = costUsd;
-											syncLeaseCost();
-											this.save(path, receipt);
-										}
-										return observed;
-									}),
-								input.state !== "working",
-							).catch((error) => {
-								if (input.state !== "working") {
-									receipt.pendingObservation = input;
-									receipt.reportRetryAt = Date.now() + 60_000;
-									this.save(path, receipt);
-								}
-								throw error;
-							}),
-						acp,
-						nativeAgent: nativeAgent
-							? {
-									agent: nativeAgent,
-									outputSchema: nativeAgent.structuredResult
-										? CodexLaneResultJsonSchema
-										: undefined,
-									outputPath: nativeAgent.structuredResult ? last : undefined,
-									pending: resumeNativeTurn?.terminal
-										? undefined
-										: resumeNativeTurn,
-									terminal: resumeNativeTurn?.terminal,
-									checkpoint: (snapshot) => {
-										if (!snapshot.pending) return;
-										receipt.nativeAgentTurn = {
-											...snapshot.pending,
-											outputPath: last,
-										};
-										receipt.phase = "running";
-										this.save(path, receipt);
-									},
-									onTurnStarted,
-									// The terminal record replaces the marker in one save:
-									// a restart from here replays this result.
-									onTerminal: (result) => {
-										resumeNativeTurn = undefined;
-										receipt.nativeAgentTurn = {
-											marker: result.marker,
-											turnId: result.event.turnId,
-											outputPath: last,
-											terminal: result,
-										};
-										this.save(path, receipt);
-									},
-									onProviderRequest: providerRequests
-										? (request) => {
-												const parsed = parseCodexProviderApprovalRequest(
-													request.method,
-													request.params,
-												);
-												if (!parsed) return false;
-												void providerRequests!.register({
-													providerRequestId: String(request.id),
-													method: request.method,
-													summary: parsed.summary,
-													respond: (decision) =>
-														request.respond(parsed.toCodexResult(decision)),
-													abort: (reason) => {
-														request.respond(parsed.toCodexResult("decline"));
-														this.log(
-															"provider-approval-closed",
-															item.id,
-															`${String(request.id)}: ${reason}`,
-														);
-													},
-												});
-												return true;
-											}
-										: undefined,
-								}
-							: undefined,
-						onSpawn: (pid, awaitingTurn) => {
-							if (receipt.pid !== pid || !receipt.processIdentity) {
-								receipt.pid = pid;
-								receipt.processIdentity = undefined;
-								this.captureIdentityLater(path, receipt, pid, repo);
-							}
-							receipt.phase = "running";
-							lease?.update({ spawned: true });
-							run.turnRunning = true;
-							this.save(path, receipt);
-							if (!awaitingTurn) onTurnStarted();
-							if (run.stop || receipt.approvalWait || receipt.leaseRejected)
-								stopAgent();
-						},
-						onAgentStep: (step) => {
-							if (step.kind === "question") run.askedQuestion = true;
-							return steps.add(step.kind, step.text);
-						},
-						onFailure: (error, step) => {
-							if (
-								error instanceof CliReadError &&
-								error.code === "WORK_WRITE_CLIENT_BUG"
-							) {
-								preflightPaused = true;
-								this.log("work-write-client-bug", item.id, error.message);
-								return;
-							}
-							receipt.failure = runnerFailure(
-								error,
-								step,
-								typeof receipt.routing?.configuredModel === "string"
-									? receipt.routing.configuredModel
-									: undefined,
-							);
-							this.save(path, receipt);
-						},
-						onRunnerSample: sampleRunner,
-						onTelemetry: (telemetry) => {
-							sampleRunner(telemetry);
-							receipt.telemetry = telemetry;
-							this.save(path, receipt);
-						},
-						onAgentEvent: () => {
-							if (hosted && !attemptCredentialRenewal)
-								void renewAttemptCredential().catch((error) =>
-									this.log(
-										"t3-credential-renewal-failed",
-										item.id,
-										String(error),
-									),
-								);
-						},
-						onNativeActivity: (activity) => {
-							receipt.nativeActivity = activity;
-							if (activity.state === "provider_stall_warning") {
-								this.log(
-									"provider-stall-warning",
-									item.id,
-									activity.observedAt,
-								);
-								void this.call(
-									[
-										"work",
-										"comment",
-										item.id,
-										"--body",
-										`The ${executor} runner sees sustained silence and no open agent work. It will keep watching before it considers stopping this turn.`,
-									],
-									receipt.session,
-									receipt.executorKey,
-								).catch((error) =>
-									this.log(
-										"provider-stall-comment-failed",
-										item.id,
-										String(error),
-									),
-								);
-							}
-							if (activity.state === "provider_stalled")
-								receipt.providerRecovery = {
-									reason: "provider_stall",
-									observedAt: activity.observedAt,
-									safeToRetry: true,
-								};
-							this.save(path, receipt);
-						},
-					},
-				);
-			};
-			const runTurn = async (turnBrief: string) => {
-				if (nativeAgent) {
-					const result = await launchTurn(turnBrief, []);
-					resumeNativeTurn = undefined;
-					return result;
-				}
-				if (thread.openSession) return launchTurn(turnBrief, []);
-				if (definition) {
-					await renewAttemptCredential();
-					return launchTurn(turnBrief, [
-						...definition.command,
-						...(definition.modelFlag
-							? [definition.modelFlag, thread.model]
-							: []),
-						...(definition.effortFlag &&
-						selection.effort &&
-						selection.effort !== "model-default"
-							? [definition.effortFlag, selection.effort]
-							: []),
-					]);
-				}
-				if (!executorTraits.remoteTurn)
-					return launchTurn(
-						turnBrief,
-						executorTraits.launch?.turnCommand(thread.thread.id) ?? [],
-					);
-				const status = this.offers.tediStatus();
-				if (!status.available) throw new Error(status.reason);
-				const configDir =
-					this.ownerEnv.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");
-				const [executable, prefix] = selfCommand();
-				const priorTurn = receipt.tediTurn;
-				const workspace = await adoptMachineWorkspace(
-					configDir,
+			const runTurn = (turnBrief: string) =>
+				runSessionTurn(turnBrief, {
+					receipt,
+					item,
+					selection,
+					thread,
+					definition,
+					nativeAgent: !!nativeAgent,
+					hosted: !!hosted,
+					ownKey,
 					repo,
-					priorTurn?.followUpTurns === run.followUpTurns
-						? priorTurn.workspace
-						: undefined,
-				);
-				try {
-					delete receipt.telemetry;
-					receipt.tediTurn = {
-						followUpTurns: run.followUpTurns,
-						workspace,
-						messageIds: run.launching,
-					};
-					this.save(path, receipt);
-					return await launchTurn(turnBrief, [
-						executable,
-						...prefix,
-						...this.options.scope,
-						"lane",
-						"tedi-turn",
-						"--request-id",
-						`${receipt.attemptId}:${basename(turnBrief)}`,
-						"--tedi",
-						thread.model,
-						"--session",
-						thread.thread.id,
-						"--workspace",
-						workspace,
-						"--machine",
-						machineName,
-					]);
-				} finally {
-					await releaseMachineWorkspace(configDir, workspace).catch((error) =>
-						this.log(
-							"machine-workspace-release-failed",
-							item.id,
-							String(error),
-						),
-					);
-				}
-			};
+					machineName,
+					run,
+					renewAttemptCredential,
+					scope: this.options.scope,
+					ownerEnv: this.ownerEnv,
+					stopping: () => this.stopping,
+					save: () => this.save(path, receipt),
+					onNativeReturn: () => {
+						resumeNativeTurn = undefined;
+					},
+					tediStatus: () => this.offers.tediStatus(),
+					log: this.log.bind(this),
+					launch: (args) =>
+						this.deps.launch(args, {
+							sessionKey: thread.thread.id,
+							usageSince: receipt.inheritedProviderSession
+								? receipt.limitState?.startedAt
+								: undefined,
+							label: item.title,
+							cwd: repo,
+							childScope,
+							detachedChild: true,
+							detachedOutputDirectory: outputDirectory,
+							forwardSignals: false,
+							admitted: true,
+							agentIdentity,
+							...(ownKeyEnv ? { providerEnv: ownKeyEnv } : {}),
+							...(definition
+								? {
+										configured: {
+											storeDir: attemptAgentStore!,
+											provider: definition.provider,
+											renewCredential: renewAttemptCredential,
+										},
+									}
+								: {}),
+							limits: receipt.limits,
+							limitState: receipt.limitState,
+							onLimitState: (state) => {
+								receipt.limitState = state;
+								syncLeaseCost();
+								this.save(path, receipt);
+							},
+							canStart: canStartTurn,
+							bindAcpSession: (id) => {
+								if (
+									!canStartTurn() ||
+									!receipt.attemptId ||
+									this.releasedAttempts.has(receipt.attemptId)
+								)
+									throw new Error("ACP turn is no longer admitted");
+								if (receipt.acpSessionId === id) return;
+								if (receipt.acpSessionId)
+									throw new Error(
+										"ACP cannot replace a session already bound to this Attempt",
+									);
+								// The Attempt fence and credentials keep their registered external session key.
+								this.save(path, { ...receipt, acpSessionId: id });
+								receipt.acpSessionId = id;
+							},
+							managedSession: thread.openSession
+								? {
+										open: thread.openSession,
+										pending: resumeT3Turn && {
+											marker: resumeT3Turn.marker,
+											turnId: resumeT3Turn.runId,
+										},
+										beforeSend: renewAttemptCredential,
+										checkpoint: (turn) => {
+											receipt.t3Turn = {
+												marker: turn.marker,
+												runId: turn.turnId,
+											};
+											receipt.phase = "running";
+											this.save(path, receipt);
+										},
+										onTurnStarted: () => {
+											resumeT3Turn = undefined;
+											run.turnRunning = true;
+											lease?.update({ spawned: true });
+											onTurnStarted();
+										},
+										shouldStop: () =>
+											!!(
+												run.stop ||
+												receipt.approvalWait ||
+												receipt.interrupted
+											),
+									}
+								: undefined,
+							devinWorkBridge: executorTraits.sandboxedWorkBridge
+								? createDevinWorkBridge(
+										{
+											orgId: started?.workItem.orgId ?? adopt!.orgId,
+											workItemId: item.id,
+											workVersion: item.version,
+											attemptId: receipt.attemptId!,
+											executorId:
+												started?.attempt.executorId ?? adopt!.executorId,
+											externalSessionKey: receipt.session!,
+										},
+										{
+											read: async () => {
+												const current = await this.call<{
+													workItem: WorkItem;
+													comments: WorkItemComment[];
+												}>(
+													[
+														"work",
+														"get",
+														item.id,
+														"--input",
+														'{"detail":"full"}',
+													],
+													receipt.session,
+													receipt.executorKey,
+												);
+												const latest = await this.call<{
+													data: WorkAttempt[];
+												}>(
+													[
+														"work",
+														"attempts",
+														item.id,
+														"--input",
+														'{"limit":1}',
+													],
+													receipt.session,
+													receipt.executorKey,
+												);
+												return { ...current, attempt: latest.data?.[0] };
+											},
+											post: (note) =>
+												this.call(
+													["work", "comment", item.id, "--body", note],
+													receipt.session,
+													receipt.executorKey,
+												),
+										},
+									)
+								: undefined,
+							report: (input, scope) =>
+								this.queue(
+									() =>
+										this.deps.observe(input, scope).then((observed) => {
+											const costUsd =
+												isRecord(observed) &&
+												isRecord(observed.session) &&
+												isRecord(observed.session.telemetry)
+													? observed.session.telemetry.estimatedCostUsd
+													: undefined;
+											if (
+												typeof costUsd === "number" &&
+												Number.isFinite(costUsd) &&
+												costUsd >= 0
+											) {
+												receipt.estimatedCostUsd = costUsd;
+												syncLeaseCost();
+												this.save(path, receipt);
+											}
+											return observed;
+										}),
+									input.state !== "working",
+								).catch((error) => {
+									if (input.state !== "working") {
+										receipt.pendingObservation = input;
+										receipt.reportRetryAt = Date.now() + 60_000;
+										this.save(path, receipt);
+									}
+									throw error;
+								}),
+							acp,
+							nativeAgent: nativeAgent
+								? {
+										agent: nativeAgent,
+										outputSchema: nativeAgent.structuredResult
+											? CodexLaneResultJsonSchema
+											: undefined,
+										outputPath: nativeAgent.structuredResult ? last : undefined,
+										pending: resumeNativeTurn?.terminal
+											? undefined
+											: resumeNativeTurn,
+										terminal: resumeNativeTurn?.terminal,
+										checkpoint: (snapshot) => {
+											if (!snapshot.pending) return;
+											receipt.nativeAgentTurn = {
+												...snapshot.pending,
+												outputPath: last,
+											};
+											receipt.phase = "running";
+											this.save(path, receipt);
+										},
+										onTurnStarted,
+										// The terminal record replaces the marker in one save:
+										// a restart from here replays this result.
+										onTerminal: (result) => {
+											resumeNativeTurn = undefined;
+											receipt.nativeAgentTurn = {
+												marker: result.marker,
+												turnId: result.event.turnId,
+												outputPath: last,
+												terminal: result,
+											};
+											this.save(path, receipt);
+										},
+										onProviderRequest: providerRequests
+											? (request) => {
+													const parsed = parseCodexProviderApprovalRequest(
+														request.method,
+														request.params,
+													);
+													if (!parsed) return false;
+													void providerRequests!.register({
+														providerRequestId: String(request.id),
+														method: request.method,
+														summary: parsed.summary,
+														respond: (decision) =>
+															request.respond(parsed.toCodexResult(decision)),
+														abort: (reason) => {
+															request.respond(parsed.toCodexResult("decline"));
+															this.log(
+																"provider-approval-closed",
+																item.id,
+																`${String(request.id)}: ${reason}`,
+															);
+														},
+													});
+													return true;
+												}
+											: undefined,
+									}
+								: undefined,
+							onSpawn: (pid, awaitingTurn) => {
+								if (receipt.pid !== pid || !receipt.processIdentity) {
+									receipt.pid = pid;
+									receipt.processIdentity = undefined;
+									this.captureIdentityLater(path, receipt, pid, repo);
+								}
+								receipt.phase = "running";
+								lease?.update({ spawned: true });
+								run.turnRunning = true;
+								this.save(path, receipt);
+								if (!awaitingTurn) onTurnStarted();
+								if (run.stop || receipt.approvalWait || receipt.leaseRejected)
+									stopAgent();
+							},
+							onAgentStep: (step) => {
+								if (step.kind === "question") run.askedQuestion = true;
+								return steps.add(step.kind, step.text);
+							},
+							onFailure: (error, step) => {
+								if (
+									error instanceof CliReadError &&
+									error.code === "WORK_WRITE_CLIENT_BUG"
+								) {
+									preflightPaused = true;
+									this.log("work-write-client-bug", item.id, error.message);
+									return;
+								}
+								receipt.failure = runnerFailure(
+									error,
+									step,
+									typeof receipt.routing?.configuredModel === "string"
+										? receipt.routing.configuredModel
+										: undefined,
+								);
+								this.save(path, receipt);
+							},
+							onRunnerSample: sampleRunner,
+							onTelemetry: (telemetry) => {
+								sampleRunner(telemetry);
+								receipt.telemetry = telemetry;
+								this.save(path, receipt);
+							},
+							onAgentEvent: () => {
+								if (hosted && !attemptCredentialRenewal)
+									void renewAttemptCredential().catch((error) =>
+										this.log(
+											"t3-credential-renewal-failed",
+											item.id,
+											String(error),
+										),
+									);
+							},
+							onNativeActivity: (activity) => {
+								receipt.nativeActivity = activity;
+								if (activity.state === "provider_stall_warning") {
+									this.log(
+										"provider-stall-warning",
+										item.id,
+										activity.observedAt,
+									);
+									void this.call(
+										[
+											"work",
+											"comment",
+											item.id,
+											"--body",
+											`The ${executor} runner sees sustained silence and no open agent work. It will keep watching before it considers stopping this turn.`,
+										],
+										receipt.session,
+										receipt.executorKey,
+									).catch((error) =>
+										this.log(
+											"provider-stall-comment-failed",
+											item.id,
+											String(error),
+										),
+									);
+								}
+								if (activity.state === "provider_stalled")
+									receipt.providerRecovery = {
+										reason: "provider_stall",
+										observedAt: activity.observedAt,
+										safeToRetry: true,
+									};
+								this.save(path, receipt);
+							},
+						}),
+				});
 			// A stop that arrived during preparation starts no turn at all.
 			failureStep = "execution";
 			let exit: number;

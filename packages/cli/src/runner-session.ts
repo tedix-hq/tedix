@@ -1,0 +1,169 @@
+import { agentTraits } from "./agent-traits";
+import type { configuredExecutor } from "@tedix/api-contract/schemas/runner-routing";
+import { homedir } from "node:os";
+import { basename, join } from "node:path";
+import {
+	adoptMachineWorkspace,
+	releaseMachineWorkspace,
+} from "./lane-machine-workspaces";
+import { selfCommand } from "./shared";
+import { type Receipt } from "./lane-receipts";
+import { type DispatchItem } from "./lane-dispatch-skips";
+import { type RunnerDeps } from "./runner-deps";
+import type { RunnerOffers } from "./runner-offers";
+import { leaseWritesStopped } from "./runner-leases";
+import { RunnerStoppingError } from "./runner-admission";
+
+interface SessionTurn {
+	receipt: Receipt;
+	item: Pick<DispatchItem, "projectId" | "id">;
+	selection: Pick<
+		ReturnType<RunnerOffers["route"]>,
+		"executor" | "options" | "effort" | "permission"
+	>;
+	thread: Awaited<ReturnType<RunnerDeps["thread"]>>;
+	definition: ReturnType<typeof configuredExecutor>;
+	nativeAgent: boolean;
+	hosted: boolean;
+	ownKey?: { harnessModel: string };
+	scope: readonly string[];
+	repo: string;
+	machineName: string;
+	run: { followUpTurns: number; launching?: string[] };
+	ownerEnv: NodeJS.ProcessEnv;
+	stopping: () => boolean;
+	save: () => void;
+	launch: (args: string[]) => ReturnType<RunnerDeps["launch"]>;
+	renewAttemptCredential: () => Promise<void>;
+	onNativeReturn: () => void;
+	tediStatus: RunnerOffers["tediStatus"];
+	log: (event: string, id: string, reason: string) => void;
+}
+
+// Both the initial turn and every follow-up use the same lease and launch checks.
+export async function runSessionTurn(turnBrief: string, input: SessionTurn) {
+	const {
+		receipt,
+		item,
+		selection,
+		thread,
+		definition,
+		nativeAgent,
+		hosted,
+		ownKey,
+		repo,
+		machineName,
+		run,
+		renewAttemptCredential,
+	} = input;
+	const executor = selection.executor;
+	const executorTraits = agentTraits(executor);
+	const launchTurn = (turnBrief: string, command: string[]) => {
+		if (leaseWritesStopped(receipt))
+			throw new Error("Run has no active session or lease");
+		if (receipt.firstTurnPending) {
+			if (input.stopping()) throw new RunnerStoppingError();
+			delete receipt.firstTurnPending;
+			input.save();
+		}
+		return input.launch([
+			"run",
+			...input.scope,
+			"--executor",
+			executor,
+			"--project",
+			item.projectId!,
+			"--work-item",
+			item.id,
+			"--brief",
+			turnBrief,
+			...[
+				"--model",
+				ownKey
+					? ownKey.harnessModel
+					: executorTraits.providerPrefixedModel || hosted
+						? `${thread.modelProvider}/${thread.model}`
+						: thread.model,
+			],
+			...(executorTraits.supportsModelOptions && selection.options
+				? ["--model-options", JSON.stringify(selection.options)]
+				: []),
+			...(selection.effort ? ["--reasoning", selection.effort] : []),
+			...(receipt.pricing?.basis === "metered_rate"
+				? ["--rate-scope", receipt.pricing.rateScope]
+				: []),
+			...(selection.permission
+				? ["--permission", JSON.stringify(selection.permission)]
+				: []),
+			...(thread.thread.path ? ["--transcript", thread.thread.path] : []),
+			"--",
+			...command,
+		]);
+	};
+	if (nativeAgent) {
+		const result = await launchTurn(turnBrief, []);
+		input.onNativeReturn();
+		return result;
+	}
+	if (thread.openSession) return launchTurn(turnBrief, []);
+	if (definition) {
+		await renewAttemptCredential();
+		return launchTurn(turnBrief, [
+			...definition.command,
+			...(definition.modelFlag ? [definition.modelFlag, thread.model] : []),
+			...(definition.effortFlag &&
+			selection.effort &&
+			selection.effort !== "model-default"
+				? [definition.effortFlag, selection.effort]
+				: []),
+		]);
+	}
+	if (!executorTraits.remoteTurn)
+		return launchTurn(
+			turnBrief,
+			executorTraits.launch?.turnCommand(thread.thread.id) ?? [],
+		);
+	const status = input.tediStatus();
+	if (!status.available) throw new Error(status.reason);
+	const configDir =
+		input.ownerEnv.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");
+	const [executable, prefix] = selfCommand();
+	const priorTurn = receipt.tediTurn;
+	const workspace = await adoptMachineWorkspace(
+		configDir,
+		repo,
+		priorTurn?.followUpTurns === run.followUpTurns
+			? priorTurn.workspace
+			: undefined,
+	);
+	try {
+		delete receipt.telemetry;
+		receipt.tediTurn = {
+			followUpTurns: run.followUpTurns,
+			workspace,
+			messageIds: run.launching,
+		};
+		input.save();
+		return await launchTurn(turnBrief, [
+			executable,
+			...prefix,
+			...input.scope,
+			"lane",
+			"tedi-turn",
+			"--request-id",
+			`${receipt.attemptId}:${basename(turnBrief)}`,
+			"--tedi",
+			thread.model,
+			"--session",
+			thread.thread.id,
+			"--workspace",
+			workspace,
+			"--machine",
+			machineName,
+		]);
+	} finally {
+		await releaseMachineWorkspace(configDir, workspace).catch((error) =>
+			input.log("machine-workspace-release-failed", item.id, String(error)),
+		);
+	}
+}
