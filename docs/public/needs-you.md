@@ -1,0 +1,70 @@
+---
+sidebar:
+  order: 32
+title: "Answer what needs you"
+topic: "Platform"
+resource_type: guide
+description: "Use Needs you in Tedix OS to answer questions, review approvals, snooze a card or hand a decision to your organization's agent."
+summary: "What waits for you in Work, how to respond, and where to check what happened next"
+read_when:
+  - An agent is waiting for your decision
+  - Finding a request again from the Inbox
+visibility: public
+---
+
+# Answer what needs you
+
+Open **Work → Needs you** (`/work?tab=needs-you`) in your organization's
+Tedix OS. **Everything** lists what is waiting for you. Open a title under
+**What**, or use the **Show** filter to focus on one kind of request:
+
+- **Decisions:** Choose a next step or review a result from scheduled work.
+  This view shows decision cards.
+- **Approvals:** Review a specific action an agent wants to take, or a
+  request to start work that requires approval. Check what you would allow
+  before you approve or decline.
+- **Questions:** An agent or teammate needs information from you. Start with
+  **Assigned to me** and open the question.
+- **Proposed work:** Owners and admins review suggested tasks before anyone
+  starts them. They can accept a proposal and say what done looks like,
+  decline it, mark it as a duplicate or snooze it.
+
+If you see **Nothing needs you**, open **In progress** to see work that's
+already moving.
+
+## Answer a card
+
+1. Read the question, who asked it and what your choice will do. Open the
+   linked task or source if you need more context. For example, if an agent
+   drafted a message about a short delivery, check whether it is asking
+   you to confirm the missing quantity or to approve sending the message.
+2. Choose the option that matches your decision. On a question with a text
+   box, pick a suggested answer or write your own, then submit it. Selecting
+   a suggestion fills the box; you can edit it before sending.
+3. If **Confirm decision** appears, read the consequence and choose
+   **Confirm** to proceed. If Tedix shows a newer note on the task, read it
+   before answering again.
+
+## Leave it for later or hand it off
+
+In **Decisions**, choose **Snooze…** on a card that offers it. Select
+**Until tomorrow**, or pick a future date and time and choose **Until chosen
+time**. The card leaves the queue until then; the question stays open.
+
+If your organization has designated an agent to decide routine questions,
+choose **Let the CTO tedi decide** on an eligible question (look under
+**More actions**). That agent receives the question and answers in its own
+name. Requests for your consent or sign-in still need you.
+
+## Check what happened after your answer
+
+Tedix saves your answer with the request and routes it back to the agent
+that asked. The agent can then take the next step its permissions allow and
+record what it did on the linked Work Item. A coding agent may receive the
+answer at its next prompt. To see whether it acted, open the Work Item and
+look for the resulting action or evidence, such as the sent message.
+
+You can also start from **Inbox**. Its **Needs you** section links to
+individual cards; **Open Decisions** takes you to the decision queue.
+**Unread notices** lists updates such as new messages and changed files.
+Marking a notice as read clears the notification without answering the card.
