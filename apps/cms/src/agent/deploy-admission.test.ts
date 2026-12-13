@@ -336,6 +336,35 @@ describe("CMS deploy workflow admission", () => {
 		}
 	});
 
+	it("releases a staging slot held by a build superseded by a shipped build", async () => {
+		const { sqlite, db } = fixture();
+		try {
+			const flow = workflow("running");
+			const first = await startCmsDeployWorkflow({
+				workflow: flow,
+				db,
+				orgSlug: "acme",
+				sourceCommit: "a".repeat(40),
+				stageOnly: true,
+			});
+			sqlite.exec(
+				"INSERT INTO tenant_bundles (slug,version,is_active,source_revision) VALUES ('acme', 2, 1, 'artifacts-commit:abc')",
+			);
+			const second = await startCmsDeployWorkflow({
+				workflow: flow,
+				db,
+				orgSlug: "acme",
+				sourceCommit: "b".repeat(40),
+				stageOnly: true,
+			});
+			expect(second.jobId).toBe(`cms-${SITE_ONE}-e0-v3-s${"b".repeat(40)}`);
+			expect(second.jobId).not.toBe(first.jobId);
+			expect(second.reused).toBe(false);
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("admits the next generation only after a terminal workflow", async () => {
 		const { sqlite, db } = fixture();
 		try {

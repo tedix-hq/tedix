@@ -171,7 +171,15 @@ export async function startCmsDeployWorkflow(input: {
 				recoverCreation = true;
 				nextVersion = previousVersion;
 			}
-			if (["complete", "errored", "terminated"].includes(status.status)) {
+			// A build older than the active bundle was superseded by a shipped
+			// build, so its reservation no longer guards anything and is released.
+			const superseded =
+				generation.activeVersion !== null &&
+				previousVersion < generation.activeVersion;
+			if (
+				["complete", "errored", "terminated"].includes(status.status) ||
+				superseded
+			) {
 				// Never restart an old instance: its terminal status could race a
 				// second caller before restart becomes visible at the provider.
 				nextVersion = Math.max(nextVersion, previousVersion + 1);
