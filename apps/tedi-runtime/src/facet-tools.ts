@@ -22,7 +22,7 @@ import {
 } from "./facet-registry-rebuild";
 import { mcpTurnSurfaceTrust } from "./mcp-caller-trust";
 import { digestObserverToolResult } from "./observer-execution-evidence";
-import { logTediRuntimeFailure } from "./runtime-failure-log";
+import { logTediProxiedToolFailure } from "./runtime-failure-log";
 import { markFacetToolDispatch } from "./runtime-latency-markers";
 import {
 	RuntimeAdmissionDO,
@@ -313,7 +313,7 @@ export const facetTools = {
 				executeMs = Date.now() - executedAt;
 				finishReason = "facet-tool-error";
 				const message = error instanceof Error ? error.message : String(error);
-				logTediRuntimeFailure("tedi.facet.proxied_tool_failed", error, "error");
+				logTediProxiedToolFailure(input.tool, error);
 				result = { error: `Tool "${input.tool}" failed: ${message}` };
 			}
 			// Persist only a terminal marker, not the tool result. If this write

@@ -7,6 +7,7 @@ import type {
 import {
 	logTediConversationTurnFailure,
 	logTediFacetBudgetStop,
+	logTediProxiedToolFailure,
 	logTediPiReport,
 	logTediRuntimeDiagnostic,
 	logTediRuntimeFailure,
@@ -158,6 +159,25 @@ try {
 		{
 			component: "tedi-runtime",
 			event: "tedi.computer.wake_context_unavailable",
+		},
+	]);
+	class UpstreamToolError extends Error {}
+	logTediProxiedToolFailure(
+		"browser_markdown",
+		Object.assign(new UpstreamToolError(privateText), {
+			name: `Private ${privateText}`,
+			cause: Object.assign(new Error("timed out"), { status: 504 }),
+		}),
+	);
+	assert.deepEqual(errors.pop(), [
+		{
+			component: "tedi-runtime",
+			event: "tedi.facet.proxied_tool_failed",
+			tool: "browser_markdown",
+			errorName: "UpstreamToolError",
+			status: 504,
+			exception: { type: "UnknownThrown", cause: { type: "Error" } },
+			messageClass: ["timed out"],
 		},
 	]);
 	logTediFacetBudgetStop("sse", "step_ceiling");
