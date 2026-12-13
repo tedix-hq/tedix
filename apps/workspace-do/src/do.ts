@@ -11,6 +11,7 @@ import { createWorkspaceConversations } from "./workspace-conversations";
 import { createWorkspaceConversationWork } from "./workspace-conversation-work";
 import { createWorkspaceRunReports } from "./workspace-run-reports";
 import { createWorkspaceChatSchedules } from "./workspace-chat-schedules";
+import { createWorkspaceOwnerStorePilots } from "./workspace-owner-store-pilots";
 import {
 	createWorkspaceMessageQueue,
 	type QueuedRequest,
@@ -76,18 +77,7 @@ import type {
 	WorkspaceRecoveryDrillPhase,
 } from "./workspace-recovery-drill";
 import type { Message } from "@earendil-works/pi-ai";
-import { getKernelConversation } from "@tedix/db/queries/kernel-conversations";
-import { listConversationArtifactPins } from "@tedix/db/queries/conversation-artifact-pins";
-import { listKernelConversationGrants } from "@tedix/db/queries/kernel-conversation-access";
-import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
-import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
-import { listConversationCapabilities } from "@tedix/db/queries/conversation-capabilities";
-import { listConversationSessionPolicies } from "@tedix/db/queries/conversation-session-policies";
-import {
-	dropConversationPolicyProjection,
-	storeConversationProjection,
-	type ConversationProjection,
-} from "./conversation-projection";
+import type { ConversationProjection } from "./conversation-projection";
 import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
 import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
 import {
@@ -123,16 +113,8 @@ import {
 	findOsWorkspaceTenantResource,
 } from "@tedix/db/queries/os-workspaces/resources";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organization-members";
-import { listWorkspaceOutputIndexCurrent } from "@tedix/db/queries/workspace-feed/read";
-import { listWorkspaceFeedLedger } from "@tedix/db/queries/workspace-feed/ledger";
-import { getWorkspaceFeedCursor } from "@tedix/db/queries/workspace-feed/projection";
-import { FeedOwnerStore, type FeedOwnerReadout } from "./feed-owner-store";
-import {
-	CalendarOwnerStore,
-	type CalendarOwnerReadout,
-} from "./calendar-owner-store";
-import { listCalendarCoordinators } from "@tedix/db/queries/calendar-coordinator";
-import { listWorkspacePersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
+import type { FeedOwnerReadout } from "./feed-owner-store";
+import type { CalendarOwnerReadout } from "./calendar-owner-store";
 import { unreferencedObjectOutputRevisions } from "@tedix/db/queries/os-workspaces/output-revision-thinning";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import {
@@ -314,6 +296,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	readonly #chatSchedules: ReturnType<typeof createWorkspaceChatSchedules>;
 
+	readonly #ownerStorePilots: ReturnType<
+		typeof createWorkspaceOwnerStorePilots
+	>;
+
 	readonly #conversationWork: ReturnType<
 		typeof createWorkspaceConversationWork
 	>;
@@ -490,6 +476,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			...workspace,
 			serializeActivity: this.#activity.serializeActivity,
 			conversationTediId: this.#conversations.conversationTediId,
+		});
+		this.#ownerStorePilots = createWorkspaceOwnerStorePilots({
+			...workspace,
+			writeOutputs: this.#projection.writeOutputs,
 		});
 		this.#transfers = createWorkspaceOutputTransfers({
 			...workspace,
@@ -1666,112 +1656,19 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return this.#chatSchedules.cancelPersonSchedule(scope, userId, id);
 	}
 
-	/**
-	 * Pilot: bring this workspace's own feed cursor and output index up to the
-	 * retained core ledger, resuming from its own cursor (an empty store after
-	 * a restore replays from the start), and report how it compares with the
-	 * core projection that search still reads.
-	 */
-	async syncFeedOwnerStore(
+	syncFeedOwnerStore(
 		scope: WorkspaceScope,
 	): Promise<FeedOwnerReadout | "disabled"> {
-		if (
-			this.env.WORKSPACE_FEED_PILOT !==
-			JSON.stringify([scope.organizationId, scope.workspaceId])
-		)
-			return "disabled";
-		return withWorkspaceCoreStore(this.env, this.ctx, () =>
-			this.#projection.writeOutputs(async () => {
-				this.bindScope(scope);
-				const db = coreDb(this.env);
-				const owner = new FeedOwnerStore(this.#store);
-				const startedAt = owner.cursor();
-				for (;;) {
-					const cursor = owner.cursor();
-					const page = await listWorkspaceFeedLedger(db, {
-						...scope,
-						fromSeq: cursor + 1,
-						limit: 500,
-					});
-					if (page.length === 0) break;
-					const { lastSeq } = this.ctx.storage.transactionSync(() =>
-						owner.apply(page),
-					);
-					if (lastSeq <= cursor) break;
-				}
-				const rows = await listWorkspaceOutputIndexCurrent(
-					coreQueryDb(this.env),
-					scope,
-				);
-				const coreCursor = await getWorkspaceFeedCursor(db, scope);
-				return owner.readout(startedAt, coreCursor, rows);
-			}),
-		);
+		return this.#ownerStorePilots.syncFeedOwnerStore(scope);
 	}
 
-	/**
-	 * Pilot: copy this workspace's calendar coordinator configurations and
-	 * personal delegations from core into the owner store (replay-safe, a
-	 * stored revocation stays) and report parity. Core stays authoritative.
-	 */
-	async syncCalendarOwnerStore(
+	syncCalendarOwnerStore(
 		scope: WorkspaceScope,
 	): Promise<CalendarOwnerReadout | "disabled"> {
-		if (
-			this.env.WORKSPACE_CALENDAR_PILOT !==
-			JSON.stringify([scope.organizationId, scope.workspaceId])
-		)
-			return "disabled";
-		return withWorkspaceCoreStore(this.env, this.ctx, () =>
-			this.#projection.writeOutputs(async () => {
-				this.bindScope(scope);
-				const db = coreQueryDb(this.env);
-				const configurations = await listCalendarCoordinators(
-					db,
-					scope.organizationId,
-					scope.workspaceId,
-				);
-				const delegations = await listWorkspacePersonalResourceDelegations(
-					db,
-					scope,
-				);
-				const owner = new CalendarOwnerStore(this.#store);
-				this.ctx.storage.transactionSync(() => {
-					for (const c of configurations)
-						owner.putConfiguration({
-							id: c.id,
-							ownerUserId: c.ownerUserId,
-							revision: c.revision,
-							mode: c.mode,
-							configuration: c.configuration,
-							updatedAt: c.updatedAt,
-						});
-					for (const d of delegations)
-						owner.putDelegation({
-							id: d.id,
-							ownerUserId: d.ownerUserId,
-							tediId: d.tediId,
-							skillId: d.skillId,
-							resourceId: d.resourceId,
-							operations: d.operations,
-							expiresAt: d.expiresAt,
-							revokedAt: d.revokedAt,
-						});
-				});
-				return owner.readout(
-					configurations,
-					delegations.map((d) => ({
-						id: d.id,
-						ownerUserId: d.ownerUserId,
-						revokedAt: d.revokedAt,
-						expiresAt: d.expiresAt,
-					})),
-				);
-			}),
-		);
+		return this.#ownerStorePilots.syncCalendarOwnerStore(scope);
 	}
 
-	async readKernelConversationProjection(
+	readKernelConversationProjection(
 		scope: WorkspaceScope,
 		input: {
 			conversationId: string;
@@ -1780,75 +1677,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			includePolicy?: boolean;
 		},
 	): Promise<ConversationProjection | "disabled" | null> {
-		if (
-			this.env.WORKSPACE_CONVERSATION_PILOT !==
-			JSON.stringify([scope.organizationId, scope.workspaceId])
-		)
-			return "disabled";
-		return withWorkspaceCoreStore(this.env, this.ctx, () =>
-			this.#projection.writeOutputs(async () => {
-				this.bindScope(scope);
-				const db = coreDb(this.env);
-				const key = {
-					organizationId: scope.organizationId,
-					conversationId: input.conversationId,
-				};
-				const conversation = await getKernelConversation(db, key);
-				if (
-					conversation?.workspaceId !== scope.workspaceId ||
-					conversation.deletedAt
-				) {
-					dropConversationPolicyProjection(this.#store, input.conversationId);
-					return null;
-				}
-				const pins = input.includePins
-					? await listConversationArtifactPins(db, { ...key, limit: 201 })
-					: undefined;
-				const grants = await listKernelConversationGrants(db, {
-					...key,
-					limit: 50,
-				});
-				if (
-					!input.userId ||
-					(grants.length &&
-						!grants.some(
-							(grant) => grant.granteeDescopeUserId === input.userId,
-						))
-				) {
-					dropConversationPolicyProjection(this.#store, input.conversationId);
-					return null;
-				}
-				const role = await readWorkspaceRuntimeRole(
-					coreQueryDb(this.env),
-					scope,
-					{ actorKind: "user", actorId: input.userId },
-				);
-				if (!operationAllowed(role, "app.chat")) {
-					dropConversationPolicyProjection(this.#store, input.conversationId);
-					return null;
-				}
-				// Capabilities and session policies are read only after grant and role
-				// passed, from the same authoritative rows the API reads.
-				const policy = input.includePolicy
-					? {
-							capabilities: await listConversationCapabilities(db, key),
-							sessionPolicies: await listConversationSessionPolicies(db, key),
-						}
-					: undefined;
-				if (
-					pins &&
-					(pins.length > 200 ||
-						new TextEncoder().encode(JSON.stringify(pins)).length > 100_000)
-				)
-					throw new Error("Conversation pins exceed the workspace pilot limit");
-				return this.ctx.storage.transactionSync(() =>
-					storeConversationProjection(this.#store, {
-						conversation,
-						pins,
-						policy,
-					}),
-				);
-			}),
+		return this.#ownerStorePilots.readKernelConversationProjection(
+			scope,
+			input,
 		);
 	}
 
