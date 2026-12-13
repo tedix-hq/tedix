@@ -1,39 +1,39 @@
 ---
 title: "How Work runs"
-summary: "Current Work execution paths, proposed names and ownership, and the boundary between organization settings and shared code"
+summary: "Current Work execution paths, names and ownership, and the boundary between organization settings and shared code"
 read_when:
   - Changing how Work gets selected, placed or run
-  - Mapping an old CLI or log name to the proposed architecture
+  - Mapping an old CLI or log name to the Work run glossary
 ---
 
 # How Work runs
 
-**Proposal, pending owner approval.** Use the current names below to find
-code and read existing records. No command, event or API has been renamed.
+**Names approved.** Use the previous names below to find code and read
+existing records during the staged rename. Stored keys stay unchanged.
 See the [plain-language glossary](../../public/how-work-is-organized.md#work-run-glossary).
 
 ## Follow one task today
 
-Suppose someone asks Home to check a page in a browser. The kernel can
+Suppose someone asks Home to check a page in a browser. The chat router can
 answer or send the request to a tedi. If the task becomes a Work Item, the
 accepted outcome stays with that item. Chat routing ends before the choice
 of coding tool. A Work Item created directly can skip chat altogether.
 
-For automatically routed Work, the CLI dispatcher builds a menu from the
+For automatically routed Work, the CLI runner builds a menu from the
 policy and what this machine can run. The API filters and scores the offers
 and records the decision. A preference or a winning score cannot open an
 Attempt. At start, admission checks the actual executor and current Work
-state. The dispatcher keeps the lease alive while the agent runs, then
+state. The runner keeps the lease alive while the agent runs, then
 records the result. A later retry gets its own Attempt.
 
 ## Where a decision belongs
 
-The proposed **Scheduler** would own Work scheduling for one organization.
+The **Scheduler** describes five decisions about Work for one organization.
 Today the ready list is advisory and the decisions are spread across the
-API, database queries and CLI. Keep the current names as aliases in their
+API, database queries and CLI. Keep the previous names as aliases in their
 original contexts. There is no single old name for the whole Scheduler.
 
-| Proposed name         | Current name or alias to keep                     | One responsibility                                                                                 | Where to look today                                                                                                                                                                  |
+| Approved name         | Previous name or alias to keep                    | One responsibility                                                                                 | Where to look today                                                                                                                                                                  |
 | --------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Scheduler · Admission | Work readiness, admission, machine admission      | Decide whether this executor may start now, including capacity, memory, rate and allowance limits. | `packages/db/src/queries/work-items/admission-evaluate.ts` and `packages/cli/src/lane-machine-admission.ts`                                                                          |
 | Scheduler · Placement | Work router, `chooseWorkTool`, `choose_work_tool` | Select a capable harness, provider, model and effort.                                              | `packages/cli/src/lane-local-routing.ts`, `chooseTool` in `apps/api/src/rpc/routers/agent-turn-tool-choice.ts` and `pickRoute` in `packages/api-contract/src/utils/routing-score.ts` |
@@ -46,7 +46,7 @@ original contexts. There is no single old name for the whole Scheduler.
 | Attempt               | Attempt (unchanged)                               | Preserve the record of one admitted try, its executor, lease and outcome.                          | `packages/db/src/schema/work-items.ts` and `packages/db/src/queries/work-items/attempts.ts`                                                                                          |
 | Chat router           | kernel, Home kernel                               | Handle a chat message by answering or routing it to a tedi.                                        | `apps/api/src/kernel/`, especially `kernel-process-turn.ts`                                                                                                                          |
 
-Today a dispatcher can be keyed by executor and workspace. Some harnesses
+Today a runner can be keyed by executor and workspace. Some harnesses
 already use one per project. The target is one Host agent per machine
 and one Runner per project on that machine. The Host agent reports capacity
 and waits for a safe point before restarting for an update. Lifecycle owns
@@ -78,8 +78,8 @@ not portable policy settings.
 
 ## Rename in stages
 
-1. Publish this map and glossary and ask the owner to approve the names. Keep
-   code and current interfaces unchanged until that decision.
+1. The owner approved the map and glossary. The names describe responsibilities
+   and do not require a change to the runner policy.
 2. After approval, teach readers the old and new names first. Map each old
    command, flag, API name, log event and routing record to the same behavior.
    Keep stored IDs, event keys and historical records intact.

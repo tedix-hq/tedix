@@ -211,7 +211,7 @@ function Lanes({
 }) {
 	return (
 		<section aria-labelledby="work-map-lanes" className="grid gap-2">
-			<SectionTitle id="work-map-lanes">Runners and supervisor</SectionTitle>
+			<SectionTitle id="work-map-lanes">Runners and host agent</SectionTitle>
 			{lanes.length === 0 ? (
 				<Text tone="secondary">No runner has reported yet.</Text>
 			) : (
@@ -220,7 +220,7 @@ function Lanes({
 						<Surface key={lane.id} render={<li />} className="grid gap-1 p-3">
 							<div className="flex flex-wrap items-center gap-2">
 								<Badge variant={LANE_VARIANT[lane.state]}>
-									{lane.kind === "supervisor" ? "Supervisor" : "Runner"}{" "}
+									{lane.kind === "supervisor" ? "Host agent" : "Runner"}{" "}
 									{LANE_LABEL[lane.state].toLowerCase()}
 								</Badge>
 								<Text weight="medium">

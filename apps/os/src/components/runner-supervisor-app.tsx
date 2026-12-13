@@ -664,9 +664,9 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 	const accepted = backlog.data?.pagination.total;
 	return (
 		<PageShell
-			aria-label="Supervisor"
+			aria-label="Host agent"
 			width="full"
-			title="Supervisor"
+			title="Host agent"
 			actions={
 				<Badge variant={live === "live" ? "success" : "warning"}>
 					{live === "live"
@@ -781,7 +781,7 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 				</>
 			)}
 			<TableSection
-				title="Live runs"
+				title="Live sessions"
 				columns={[
 					"Status",
 					"Work",
@@ -789,10 +789,12 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 					"Elapsed",
 					"Provider",
 					"Model",
-					"Routing decision",
+					"Placement",
 					"Activity",
 				]}
-				empty={runs.isPending ? "Reading runs…" : "No active runs reported."}
+				empty={
+					runs.isPending ? "Reading sessions…" : "No active sessions reported."
+				}
 				rows={active.map((row) => ({
 					id: row.attempt.id,
 					cells: [

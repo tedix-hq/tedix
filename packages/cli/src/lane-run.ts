@@ -62,7 +62,8 @@ import {
 } from "./lane-run-observations";
 import { readLaneOptions, type LaneRunDeps } from "./lane-run-options";
 
-export const laneRunUsage = `tedix lane run --executor codex|claude-code|cursor|antigravity|opencode|devin|t3|tedi|skill --brief <file> --project <id>
+export const laneRunUsage = `Run one session or import a saved transcript.
+tedix lane run --executor codex|claude-code|cursor|antigravity|opencode|devin|t3|tedi|skill --brief <file> --project <id>
   [--model <id>] [--reasoning <effort>] [--permission <json>] [--rate-scope <scope>] [--work-item <id>]
   [--transcript <file>] [--telemetry <file>] [-- <command> [args...]]
 tedix lane import --executor codex|claude-code|antigravity --transcript <file> --project <id> [--apply]

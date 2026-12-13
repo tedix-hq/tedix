@@ -42,7 +42,7 @@ import { installNewerRelease, newerInstalledVersion } from "./update";
 const CLI_UPDATE_INTERVAL_MS = 60 * 60_000;
 const CLI_UPDATE_RETRY_MS = 5 * 60_000;
 
-export const superviseUsage = `Deliver late tedi auto replies and your undelivered Tedix OS answers to agent sessions (macOS and Linux)
+export const superviseUsage = `Run the host agent on macOS or Linux to keep runners active and deliver replies.
 
   tedix supervise             Check every 30 seconds until stopped
   tedix supervise --once      Run one check and exit
@@ -54,13 +54,13 @@ open and removes the LaunchAgent; install is for Macs without the app.
   tedix supervise runners [--json]
                               List the runners it keeps running (table in a terminal)
   tedix supervise runners disable|enable|remove|restart <key>
-                              Change one runner; the supervisor applies it at its next check
+                              Change one runner; the host agent applies it at its next check
   tedix supervise activity [--json]
                               Show today's live deployments and recent routing decisions
 
 A Codex session's await-input hook waits 90 seconds for a tedi auto reply. When
 one arrives later for a Codex chat still waiting on its question, the
-supervisor queues it with codex queue (an open window acts on it) or, with no
+host agent queues it with codex queue (an open window acts on it) or, with no
 window open, resumes the session headless with codex exec resume. It sends only
 tedi drafts the server marked for automatic delivery, once per question and at
 most three in a row, the same rules as the hooks. Claude Code sessions keep
@@ -73,12 +73,12 @@ directory (a session open in a terminal never is; its hooks deliver there), a
 Codex session gets codex queue or codex exec resume. Devin uses devin -p -r
 and OpenCode uses opencode run --session, preserving the native session ID.
 Working sessions are left to their hooks. Missing or unavailable
-sessions leave the answer undelivered for its originating chat. The supervisor
+sessions leave the answer undelivered for its originating chat. The host agent
 never creates a Work Item or chooses another chat; delegation remains explicit.
 Enable the optional Lead duty in ~/.tedix/supervisor-lead.json with document
 references and existing executor sessions in fallback order, including the T3 runner. It defaults to
 20 minutes; --once waits for a due pass. See the CLI guide for configuration.
-The supervisor also runs every runner listed in
+The host agent also runs every runner listed in
 ~/.tedix/supervisor-runners.json (written by tedix lane serve --install) as a
 child it restarts and stops; tedix supervise runners lists them.
 Requires decision capture for answer delivery. Log: ~/.tedix/supervisor.log.

@@ -198,7 +198,7 @@ async function sendHomeMessage(
 	);
 	if (output.status === "failed" || output.run.status === "failed") {
 		return webMcpError(
-			output.error ?? "The kernel could not accept the message.",
+			output.error ?? "The chat router could not accept the message.",
 		);
 	}
 	// The enqueue contract also uses needs_delegation for terminal Home turns.
@@ -336,7 +336,7 @@ export function buildChatWebMcpTools(
 				consequentialHint: true,
 			},
 			description:
-				"Send a message into a Tedix Home chat conversation — the org's kernel routes it, and the human sees the conversation update live in the Chat page. Omit conversationId to start a new conversation; tedis (the org's durable agents) can be targeted via delegateToTediId.",
+				"Send a message into a Tedix Home chat conversation — the chat router handles it, and the human sees the conversation update live in the Chat page. Omit conversationId to start a new conversation; tedis (the org's durable agents) can be targeted via delegateToTediId.",
 			inputSchema: SEND_CHAT_MESSAGE_SCHEMA,
 			execute: async (args, executeOptions) => {
 				try {

@@ -30,7 +30,7 @@ tool work → result → continued context.
 | Inspect the result            | Home exposes the parent run and any delegated branches; a recorded completion is an execution outcome, not independent validation.                           | `apps/api/src/rpc/routers/kernel/home-run-trace.ts`                                                          |
 | Continue                      | The next turn assembles bounded conversation history and eligible context. Persistent conversation records are distinct from selected organizational memory. | `apps/api/src/rpc/routers/kernel/context-assembly.ts`, `packages/db/src/queries/kernel-conversations.ts`     |
 
-OS and CLI conversations use Home/kernel in `apps/api`. When work is delegated,
+OS and CLI conversations use the Home chat router in `apps/api`. When work is delegated,
 the tedi runs in `apps/tedi-runtime`. The embedded widget instead uses that
 runtime's conversation path directly. Not every request passes through all
 these services: simple Home answers need no delegation or MCP tool call.

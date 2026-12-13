@@ -48,11 +48,13 @@ export async function prefixLaneBrief(
 	}
 }
 
-export const laneUsage = `tedix lane serve --executor codex|claude-code|opencode|devin|t3|tedi|any-local [--tedi <slug>] [--project <id>] [--coordinated] [--accept-proposed] [--rules <skill-id|slug>] [--repo <path>] [--routing-config <file>] [--idle-takeover-minutes N] [--checkout-cap-gb N] [--install]
+export const laneUsage = `Start a runner to pick up Work, or run one agent session.
+
+tedix lane serve --executor codex|claude-code|opencode|devin|t3|tedi|any-local [--tedi <slug>] [--project <id>] [--coordinated] [--accept-proposed] [--rules <skill-id|slug>] [--repo <path>] [--routing-config <file>] [--idle-takeover-minutes N] [--checkout-cap-gb N] [--install]
 
 ${laneRunUsage}
 
-tedix lane routing [--routing-config <file>] [--json]  # which agent takes which tasks, in plain words
+tedix lane routing [--routing-config <file>] [--json]  # Scheduler placement rules for choosing an agent
 
 tedix lane remote-job send|receive|inspect --input <file> --workspace <profile> --organization <org>
 
@@ -60,11 +62,11 @@ tedix lane start "<title>" --project <id> [--work-item <id>]
 tedix lane brief <brief-file> [--host codex|claude]  # enriched brief for launchers
 tedix lane done|fail "<note>" [--commit <sha> ...]
 
-Run inside the lane's own Codex/Claude session after tedix agent start.
+Register from inside the agent session after tedix agent start.
 Uses normal Work admission and a session-scoped pointer; never inherits a launcher's
 Attempt. --work-item attaches an existing accepted item. Report liveness with
 lane heartbeat while working; capture-stop also reports it. Tedix detects stale
-and expired lanes on its server tick, independently of this local session.
+and expired Attempts on its server tick, independently of this local session.
 Workspace and organization must stay the same on start and settlement.`;
 
 export function laneSession(env: NodeJS.ProcessEnv): string {

@@ -39,7 +39,7 @@ import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 const HEALTH_FIELDS = [
 	[
 		"staleAfterMinutes",
-		"Dispatcher quiet time (minutes)",
+		"Runner quiet time (minutes)",
 		"Alert when Work is waiting and a runner pickup or Work tracker update is overdue. The default is 45 minutes.",
 	],
 	[

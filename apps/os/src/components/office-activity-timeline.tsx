@@ -167,7 +167,7 @@ function officeTimelineRows(
 const SOURCES = {
 	all: "Every source",
 	hook: "Agent hooks",
-	supervisor: "Supervisor",
+	supervisor: "Host agent",
 	reply: "Reply receipts",
 	work: "Work events",
 };
@@ -258,7 +258,7 @@ export function OfficeActivityTimeline() {
 					<SectionTitle id="office-timeline-title">What happened</SectionTitle>
 					<SectionDescription>
 						Newest first, in your local time, from the last 24 hours: agent hook
-						and supervisor reports, up to 50 reply receipts and up to 100 Work
+						and host agent reports, up to 50 reply receipts and up to 100 Work
 						events. Repeated reports from one session are combined into one row
 						with a count. Unobserved history is unknown.
 					</SectionDescription>

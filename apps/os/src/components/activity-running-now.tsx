@@ -256,7 +256,7 @@ function RunnerProblems({
 				</Badge>
 			))}
 			{supervisorSilent && (
-				<Badge variant="warning">Supervisor not reporting</Badge>
+				<Badge variant="warning">Host agent not reporting</Badge>
 			)}
 			{silentSince && (
 				<Badge variant="warning">

@@ -45,7 +45,7 @@ explains how to set them up.
 | Project     | A standing area of work with no end date, or an engagement with an end date that is archived when it ends. Each has one owner, a brief and a goal.                                                                                                                                                                              |
 | Work group  | Links Work Items around a deliverable, investigation, or incident. It can span projects and has its own owner, stage, target date, and proof. The API calls it a case.                                                                                                                                                          |
 | Document    | A saved file in a Workspace: a document, sheet, presentation or video. Every save is an append-only revision; the Document points at its current one. Tools and the API call it an Output.                                                                                                                                      |
-| Runner      | The process on a machine that picks up Work for one executor and runs it as Attempts. The supervisor starts and updates runners; see [CLI](./cli.md). "Run" means a saved record of one tedi turn or skill execution, never a runner.                                                                                           |
+| Runner      | A process that picks up Work, keeps the Attempt lease active while the agent runs and records the result. The host agent starts and updates runners on this machine. See the [Work run glossary](./how-work-is-organized.md#work-run-glossary).                                                                                 |
 | Task        | Handle for asynchronous work. Having a task id does not mean the work finished.                                                                                                                                                                                                                                                 |
 | Request     | A question, a request for input, a handoff or a coordination note addressed to a person; the API calls it an interaction. The Decisions page shows open requests as cards. An answer given in Tedix OS reaches the session that asked; a tedi may answer in its own name, and a later human answer is recorded as a correction. |
 | Delegation  | A lead session's hand-off of work to a subagent or another session, registered as an accepted Work Item and completed with a recorded outcome.                                                                                                                                                                                  |
@@ -75,7 +75,7 @@ explains how to set them up.
 | Rationale          | The recorded explanation for a decision or run. It explains; it does not show the result is right.                                           |
 | Artifact           | Addressable output such as a report, file, or patch.                                                                                         |
 | Settlement         | The result a tedi records when a run or Work Item finishes. It is the tedi's report, not a check.                                            |
-| Attempt            | One try at a Work Item by one person or agent. A Work Item can have several Attempts over time.                                              |
+| Attempt            | The saved record of one try at a Work Item. You can read it after the agent session ends.                                                    |
 | Admission          | The check that a Work Item is ready and that this agent may start it, done before an Attempt begins.                                         |
 | Lease              | The time-limited hold a running Attempt keeps by sending heartbeats. If the agent stops, the lease expires and the Attempt can be restarted. |
 | Provider reference | The outside system's own id for an action it performed, such as a sent message id.                                                           |
@@ -89,7 +89,7 @@ individual runs and runtime changes, while permissions stay limited per action.
 | -------------- | ------------------------ | -------------------------------------------------------------- |
 | Attempt        | Run                      | One recorded try at a task.                                    |
 | Executor       | Run with                 | The person, agent, or tool chosen to do the task.              |
-| Lane           | Runner                   | The process that picks up tasks on a connected machine.        |
+| Dispatcher     | Runner                   | The process that picks up tasks on a connected machine.        |
 | Disposition    | Status                   | Whether a task is proposed, accepted, completed, or cancelled. |
 | Evidence       | Supporting records       | Links, files, or reports people can review to check a result.  |
 

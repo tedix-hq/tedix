@@ -227,8 +227,7 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		argHint:
 			"[--once|install|uninstall|logs [--app] [--follow]|activity [--json]]",
 		surface: "mixed",
-		summary:
-			"Run the local supervisor or read the organization's runner activity",
+		summary: "Run the host agent or check runner activity",
 		mutability: "mixed",
 		output: HUMAN_JSON,
 		help: () => superviseUsage,
@@ -361,7 +360,7 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		name: "lane",
 		argHint: "start|done|fail",
 		surface: "gateway-recipe",
-		summary: "Register and heartbeat this local lane",
+		summary: "Start a runner or manage a local agent session",
 		mutability: "write",
 		output: HUMAN_JSON,
 		help: () => laneUsage,

@@ -94,11 +94,11 @@ export type AppStarter = {
 
 const supervisorStarter: AppStarter = {
 	id: RUNNER_SUPERVISOR_ENTRY,
-	name: "Supervisor",
+	name: "Host agent",
 	description:
 		"See when runners pick up Work, where it goes, and how providers are doing.",
 	app: {
-		name: "Supervisor",
+		name: "Host agent",
 		manifest: {
 			entry: RUNNER_SUPERVISOR_ENTRY,
 			capabilities: [],
@@ -563,7 +563,7 @@ export function CreateAppDialog({
 						disabled={pending}
 						onClick={() => create.mutate(supervisorStarter)}
 					>
-						Add Supervisor
+						Add Host agent
 					</Button>
 				</div>
 				<WorkDefaultsStarter onClose={onClose} />

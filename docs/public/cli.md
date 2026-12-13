@@ -120,7 +120,7 @@ provider. The default window is seven days; pass a number from 1 to 31 after
 `check`, and use `--limit` to bound chats per host.
 
 A tedi auto reply that lands after a Codex session's `await-draft` stopped
-waiting reaches nobody, so the session idles. `tedix supervise` checks every
+waiting reaches nobody, so the session idles. The host agent (`tedix supervise`) checks every
 30 seconds and delivers such a reply: through `codex queue` to an open Codex
 window, or, with none open, by resuming the session headless with
 `codex exec resume`. It sends only drafts the server marked for automatic
@@ -131,13 +131,13 @@ next.
 
 Each answer you give in Tedix OS to a session's question is recorded as
 saved, delivered, acknowledged (the session ran a turn on it) or handed off,
-and the question page shows which. The supervisor also delivers answers no
+and the question page shows which. The host agent also delivers answers no
 hook delivered: a closed Claude Code session is resumed headless with
 `claude -p --resume` in its directory (a session open in a terminal never is;
 its hooks deliver there), and a Codex session gets `codex queue` or
 `codex exec resume`. An answer still undelivered after two hours becomes a
 delegated Work Item for your lead session, the one that registers
-delegations with `tedix work delegate`. The supervisor reads a session's
+delegations with `tedix work delegate`. The host agent reads a session's
 context in that session's checkout without changing its own working
 directory, and when a read fails its log names the exit code or signal and
 the end of the child's error output. A session with no status update for 12
@@ -146,25 +146,25 @@ status files untouched for 7 days. `tedix supervise --once` runs one check;
 `tedix supervise install` runs it at login as a user LaunchAgent on macOS
 (no `sudo`) and reinstalls over a loaded agent by waiting for the old job to
 unload and confirming the new one, and `tedix supervise uninstall` removes
-it. Activity goes to `~/.tedix/supervisor.log`. On macOS the supervisor skips a
+it. Activity goes to `~/.tedix/supervisor.log`. On macOS the host agent skips a
 headless resume in a folder it cannot read and logs why: macOS keeps
 background programs out of Documents, Desktop and Downloads, so keep checkouts
 somewhere else, for example `~/Developer`.
 
-The supervisor also runs your runners: the processes on this machine that
+The [host agent](./how-work-is-organized.md#work-run-glossary) keeps runners active on this machine. They
 pick up accepted Work for one executor in one workspace each (Codex, Claude
 Code, Cursor, Antigravity, OpenCode, Devin or a tedi) and carry it out. `tedix lane serve --install` no longer
 creates a background service of its own; it adds the runner to
-`~/.tedix/supervisor-runners.json`, and the supervisor starts it within a
+`~/.tedix/supervisor-runners.json`, and the host agent starts it within a
 minute, restarts it when it exits (waiting a minute, then longer after
 repeated exits, at most 15 minutes), stops it when you remove it from the
 file, and leaves a runner alone that is still running from before a
-supervisor restart. One `tedix supervise install` is the only background
+host agent restart. One `tedix supervise install` is the only background
 service you need on a machine; it also takes over runners that were installed
 as their own services earlier and removes those. `tedix supervise runners`
 lists the runners with their project, state, process id, log file and any
 problem as a table in a terminal, or as JSON when piped or with `--json`.
-On macOS the supervisor starts each runner under a utility QoS clamp
+On macOS the host agent starts each runner under a utility QoS clamp
 (`taskpolicy -c utility`), which every process the runner starts inherits.
 Runners and their type-checks and test runs still use every core on an idle
 Mac, but system processes come first when it is busy.
@@ -172,40 +172,40 @@ Mac, but system processes come first when it is busy.
 runner. Use the key from the list or a unique prefix. For a restart, the
 runner pauses new starts and waits up to four minutes for active runs.
 Older runners that lack this feature receive a stop signal immediately.
-The supervisor starts the replacement at its next check. An unknown key
+The host agent starts the replacement at its next check. An unknown key
 is an error. Each runner writes stderr to `~/.tedix/dev.tedix.lane-serve.<id>.log`
 and stdout to the adjacent `.log.stdout` file. When a signal stops the runner,
 `tedix status` and `tedix supervise runners` show the signal and the last
-stderr line. When a log passes 8 MB, the supervisor keeps the newest lines
+stderr line. When a log passes 8 MB, the host agent keeps the newest lines
 and marks where it dropped older ones. An unchanged skip or wait reason is
 logged once an hour instead of on every check, so a busy board's log stays
 small; a changed reason is logged right away.
 
-The supervisor checks `latest.json` once an hour, even across restarts.
+The host agent checks `latest.json` once an hour, even across restarts.
 It downloads, verifies and installs the newest stable release if it is newer
 than the installed binary, skipping intermediate releases. It allows up to
 a minute for the version check and logs a short preview of the output on
-failure. The supervisor retries failed checks after five minutes. For an urgent
-release, run `tedix update` to install it immediately. The supervisor skips
+failure. The host agent retries failed checks after five minutes. For an urgent
+release, run `tedix update` to install it immediately. The host agent skips
 Homebrew installs and the Tedix app's copy, which their own updaters own. Set
-`TEDIX_AUTO_UPDATE=0` for the supervisor to update only by hand. After an
-install the supervisor restarts onto the new version too: the Tedix app starts
-it again, and a login service reloads it. A supervisor started by an older
+`TEDIX_AUTO_UPDATE=0` for the host agent to update only by hand. After an
+install the host agent restarts onto the new version too: the Tedix app starts
+it again, and a login service reloads it. A host agent started by an older
 CLI that lacks this keeps its version until you choose Restart Runners.
 
 When a runner detects a newer CLI, it pauses new starts and keeps renewing
 active Attempts for up to four minutes while they finish. Requests made in
-chat stay queued. The supervisor waits up to five minutes for runners to
+chat stay queued. The host agent waits up to five minutes for runners to
 exit before it reloads. See `~/.tedix/supervisor.log` for the wait and restart.
 If time runs out, the replacement runner can continue unfinished Work from
 its saved state under the same Attempt. A stopping runner waits up to
-10 seconds for remaining tasks. The supervisor normally waits 5 seconds
+10 seconds for remaining tasks. The host agent normally waits 5 seconds
 before restarting an exited runner, doubling the wait for repeated exits
-within an hour up to 15 minutes. An update skips that wait, and the supervisor
+within an hour up to 15 minutes. An update skips that wait, and the host agent
 logs `runner <executor> now on <version>` when the replacement starts.
 
-The same command includes saved duty status from `~/.tedix/supervisor-duties-status.json`: last start and exit, exit code when observed, executor, retry time and recent exits. This history survives supervisor restarts. A retained process whose identity cannot be verified stays unknown; the supervisor neither adopts nor stops it by its process number alone.
-When three consecutive passes admit no Work and encounter admission or preparation errors, the supervisor records the most common reason as the runner's problem, even if its process is still running. Deferred retries count too. `tedix status` shows fresh problems for the selected organization and workspace, and the existing health report carries one current entry per runner. An admission or a complete pass without errors clears the problem.
+The same command includes saved duty status from `~/.tedix/supervisor-duties-status.json`: last start and exit, exit code when observed, executor, retry time and recent exits. This history survives host agent restarts. A retained process whose identity cannot be verified stays unknown; the host agent neither adopts nor stops it by its process number alone.
+When three consecutive passes admit no Work and encounter admission or preparation errors, the host agent records the most common reason as the runner's problem, even if its process is still running. Deferred retries count too. `tedix status` shows fresh problems for the selected organization and workspace, and the existing health report carries one current entry per runner. An admission or a complete pass without errors clears the problem.
 After a reinstall, a new runner checks every 250 ms for its predecessor's lock to clear and logs one waiting notice per process while the predecessor finishes active Work.
 
 To run a recurring Lead pass, create `~/.tedix/supervisor-lead.json` with
@@ -215,26 +215,26 @@ such as `[{"executor":"codex","session":"your-thread-id"}]`.
 Each entry names an existing conversation in `codex`, `claude-code` or
 `opencode`. Enroll that exact conversation as an external-agent session first.
 An owner or admin must explicitly grant its principal the required Work
-management actions; the grant and changes to it are audited. The supervisor
+management actions; the grant and changes to it are audited. The host agent
 checks the agent connection before launch and passes that identity to the Lead.
 Missing or invalid sessions stop the pass. Cloud `devin` sessions are refused
 because this launcher cannot deliver the local agent credential to them.
 Lead writes name the agent. Management grants do not authorize owner-only
 Attempt grants, budget or capacity changes, or reserved approvals.
 Set `intervalMinutes` to change
-the default 20-minute cadence. The existing supervisor clock runs one pass,
+the default 20-minute cadence. The host agent runs one pass,
 waits for its result, and tries the next executor if it fails or cannot sign
 in; it never signs in for you. It keeps handling replies while the pass runs,
 prevents overlapping passes, and remembers the last start across restarts.
 `tedix supervise --once` waits for a due Lead pass and exits with an error if
 every executor fails. The executor used
-and any fallback appear in `supervisor.log` and dispatcher health under
+and any fallback appear in `supervisor.log` and runner health under
 the duty's reported task identity. A finished pass means the executor exited successfully;
 review its recorded result to assess its judgement. Set `enabled: false` to
 disable the duty.
 
-Work Capacity shows the executors and duties each supervisor reports. The
-supervisor sends these health reports every two minutes, one runner at a
+Work Capacity shows the executors and duties each host agent reports. The
+host agent sends these health reports every two minutes, one runner at a
 time, and tries a report again when it times out. A report that still fails
 is logged with how long it took and how many tries it had. Current
 Work links, task-specific waits, known next checks and the last confirmed Work
@@ -247,13 +247,13 @@ neither proves that its result is correct.
 To hand accepted Work to an existing Codex chat, run
 `tedix work handoff <id> --host codex --to codex:<chat-id> --launch`. The chat
 must be bound to the same profile, organization and Work project; the
-supervisor delivers the item once the chat is idle and the Work is ready.
+host agent delivers the item once the chat is idle and the Work is ready.
 Repeating the command keeps the delivery receipt. The chat still starts its
 own Attempt; a handoff completes nothing.
 
 ### Answer delivery
 
-The hooks and the supervisor use four `tedix work` verbs, which you can also
+The hooks and the host agent use four `tedix work` verbs, which you can also
 run yourself:
 
 - `tedix work interaction-undelivered`: lists your answers that have not yet
@@ -362,7 +362,7 @@ project only when your sessions show one (its Work, its key, or a repository
 path it names). Then the open loops you left, with the session to resume or
 the commit; repeated tasks Tedix could take over as a skill or a scheduled
 factory; the people and customers you work with; and how you like to work. It reads
-every local transcript in full, sub-agents and supervisor runs included, and
+every local transcript in full, sub-agents and host agent runs included, and
 your local `claude` (haiku, else `codex`) summarises each session, then each
 body of work, then you. Summaries are cached, so a re-run only reads new
 sessions. A workstream keeps its name and its place in the document across
@@ -453,7 +453,7 @@ curl -fsSL https://downloads.tedix.dev/install.sh |
   TEDIX_CLI_VERSION="VERSION_FROM_MANIFEST" sh
 ```
 
-Only the supervisor updates the CLI in the background (see
+Only the host agent updates the CLI in the background (see
 [Set up Codex and Claude Code](#set-up-codex-and-claude-code)); set `TEDIX_AUTO_UPDATE=0` for it to stop.
 Otherwise, for an installer-managed binary, use the explicit lifecycle
 commands:
@@ -854,7 +854,7 @@ with a project in your selected organization:
 tedix lane run --executor devin --brief packages/cli/examples/devin-smoke.txt --project <project-id>
 ```
 
-The smoke test uses a model turn and reports lane telemetry. It asks Devin to
+The smoke test uses a model turn and reports session telemetry. It asks Devin to
 read its MCP profile and selected organization, without changing Work or files.
 Check for `DEVIN_TEDIX_SMOKE_OK`; a successful process exit alone does not prove
 the MCP read succeeded. Source development can substitute
@@ -866,7 +866,7 @@ Devin with `TEDIX_PLUGIN_PREFLIGHT=1`. Decision capture and status keep their
 existing explicit opt-ins; setup alone does not enable uploads.
 
 Plugin hooks defer to matching setup hooks marked `tedix-managed-devin-hook`
-and to governed lane hooks. This requires a CLI with Devin plugin support;
+and to governed session hooks. This requires a CLI with Devin plugin support;
 older CLIs fail open for plugin hooks. Setup remains a local fallback so it
 does not change your personal Devin Cloud plugin scope.
 
@@ -908,7 +908,7 @@ MCP settings; account sign-in and consent remain yours.
 read your Tedix profile. A configured server alone does not prove sign-in.
 Use `--dry-run` to preview setup, or `--status` to inspect configuration.
 
-Run Work with `tedix lane serve --executor antigravity`. Lanes use a Gemini
+Run Work with `tedix lane serve --executor antigravity`. Sessions use a Gemini
 model by default; `--model` overrides it. They create a native conversation
 before admission without a model call, then run `agy` in headless mode and
 read its result event. Antigravity exposes no scriptable remaining quota,

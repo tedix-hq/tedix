@@ -69,7 +69,7 @@ below means that file.
   `tedix supervise`, the background service for runner machines. Once an
   hour it reads `latest.json` with a plain `GET` and installs a newer
   stable release. It retries failed checks after five minutes. Set
-  `TEDIX_AUTO_UPDATE=0` for the supervisor to turn this off.
+  `TEDIX_AUTO_UPDATE=0` for the host agent to turn this off.
 
 ## How we measure adoption without telemetry
 
@@ -105,7 +105,7 @@ infrastructure, override them:
 | CLI       | `https://tedix-unified.mcp.tedix.dev/mcp`                   | Your chat turns and bearer token       | `--url` or a saved workspace                  |
 | CLI       | `https://api.tedix.dev` (workspace lookup)                  | Your token                             | `TEDIX_API_URL`                               |
 | CLI       | `https://os.tedix.dev/cli/login`                            | Browser login                          | `TEDIX_LOGIN_URL`                             |
-| CLI       | `https://downloads.tedix.dev` (`tedix update`, supervisor)  | A plain `GET` for release metadata     | `TEDIX_CLI_BASE_URL`                          |
+| CLI       | `https://downloads.tedix.dev` (`tedix update`, host agent)  | A plain `GET` for release metadata     | `TEDIX_CLI_BASE_URL`                          |
 | CLI       | `https://downloads.tedix.dev` (`tedix setup`)               | A plain `GET` for the release manifest | None yet                                      |
 | Widget    | `https://api.tedix.dev/widget/branding/<tenant>`            | Tenant id and locale                   | `data-tedix-api-origin`, or `branding: false` |
 | Widget    | `https://mcp-ui.tedix.dev` (MCP app frames)                 | Frame loads for MCP app widgets        | None yet                                      |

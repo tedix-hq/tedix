@@ -87,7 +87,7 @@ Independent local sessions register with `tedix lane start "<title>"
 --project <project-id>` after bootstrapping their own agent identity. Registration
 uses ordinary Work admission and a bounded heartbeat; `lane done` or `lane fail`
 settles that same session's Attempt. A host's subagents share its Attempt.
-Transcript-reported lanes without registration appear as unconfirmed activity,
+Transcript-reported sessions without registration appear as unconfirmed activity,
 not as admitted or running sessions.
 
 For an optional scheduled document, install the repository's
@@ -102,7 +102,7 @@ create or activate a scheduled skill.
 
 With decision capture enabled, `capture-reply` uploads the message you type
 and `capture-stop` uploads the assistant's turn text, delegated reports and a
-bounded digest of tool failures and lane activity. Events also carry the host
+bounded digest of tool failures and session activity. Events also carry the host
 session id, repository name and timestamp. Prompt text is bounded to 8,000
 characters and activity to 4,000; assistant turns include the full redacted
 turn text. This is content upload, not anonymous telemetry.
@@ -112,7 +112,7 @@ credential patterns and applies the decision-capture redaction rules. Redaction
 is best effort: ordinary prose can contain private information. A failed upload
 stays in a private local outbox for a later hook to retry. No capture occurs for
 unattended runs. This includes `claude -p`, Claude Agent SDK runs, `codex exec`,
-Codex side threads, dispatcher lanes and headless Devin runs. Devin cloud
+Codex side threads, runner-managed sessions and headless Devin runs. Devin cloud
 sessions never run the local plugin hooks. ChatGPT Work, Claude chat and Cowork
 with only an MCP connector also have no local capture hooks. These session types
 are skipped by design; `tedix learn import-sessions` is a separate learning
@@ -127,7 +127,7 @@ not activate hooks or retry uploads.
 
 Uploaded message text, derived request text, session summaries and proposed
 recovery lessons are private to you in the selected organization. Other members,
-including organization admins, can see project lane titles, attention states
+including organization admins, can see project session titles, attention states
 and explicit shared Work records, but cannot read your private message text or
 summaries through Contributors, Attention or the request-ledger APIs. A failed
 turn classification never copies the turn into a shared Work comment.
@@ -201,7 +201,7 @@ Related: [Factories, Workspaces and Projects](./factories-workspaces-projects.md
 
 Attention combines local Claude and Codex sessions, cloud tedi turns, factory
 and skill runs, and scheduled skill coordinators. Its two-hour timeline ends
-at each lane's latest confirmed heartbeat. Elapsed timers keep ticking while
+at each session's latest confirmed heartbeat. Elapsed timers keep ticking while
 work is open; finished work keeps its final duration. A fading dot and a
 "no heartbeat" label distinguish silent work from fresh reports. A silent
 local session may mean a closed laptop; silence alone does not prove that.

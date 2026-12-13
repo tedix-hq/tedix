@@ -30,7 +30,7 @@ const EXECUTOR_LABELS: Record<string, string> = {
 	antigravity: "Antigravity",
 	tedi: "Tedi",
 	"any-local": "Any agent",
-	supervisor: "Background helper",
+	supervisor: "Host agent",
 };
 
 export function runnerExecutorName(executor: string): string {
