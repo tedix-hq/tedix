@@ -47,6 +47,7 @@ decision with the work.
 - [Organize goals, projects and tasks](./how-work-is-organized.md)
 - [Answer questions and review decisions in Needs you](./needs-you.md)
 - [Add and manage tedis on the Team page](./team.md)
+- [See what your agents know in Brain](./brain.md)
 - [See what an agent may do and who approves](./workers-and-governance.md)
 - [Look up Tedix terms](./concepts.md)
 

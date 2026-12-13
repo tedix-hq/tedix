@@ -1,0 +1,135 @@
+---
+sidebar:
+  order: 33
+title: "Use Brain to see what your agents know"
+topic: "Working with agents"
+resource_type: guide
+description: "Read what your organization's agents have learned, ask Brain a question, check its cited facts, and correct or remove a fact."
+summary: "A guide for members using Brain in Tedix OS"
+read_when:
+  - Checking what your organization's agents have learned
+  - Asking Brain a question and reading its citations
+  - Correcting or removing a fact that Brain should not use
+visibility: public
+---
+
+# Use Brain to see what your agents know
+
+Open **Brain** in Tedix OS (`/brain`) to see what your organization's agents
+have learned. Brain keeps the **facts** that agents recorded while they worked,
+the **rules** your team wrote for them, and the **shared knowledge** that tedis
+(your organization's named agents) use across tasks. Each fact points back to
+where it came from, so you can check it before you rely on it.
+
+A fact is one short statement that an agent kept, such as a customer's delivery
+window or a step that fixed a recurring error. Brain is a record of what agents
+kept. It does not prove that a fact is true.
+
+## What Brain shows
+
+The top of the page summarizes the whole organization, as of now:
+
+- **Facts** and **Connections**: how many facts Brain holds and how they link.
+- **Topics** and **Average confidence**: how the facts group and how sure the
+  agents were.
+- **Open questions**, **To review**, **Conflicts** and **To explore**: facts or
+  gaps that need attention. Select a tile to open its tab. **To review** only
+  appears when some facts have not been used recently.
+
+Below the summary, the **Fact lifecycle** chart counts facts in three stages:
+**Probation** (new facts that are still being checked), **Active** (facts in
+use), and **Gold** (facts that have been confirmed as reliable). The producer
+table shows which tedis add facts, how many of their facts are kept, retrieved,
+cited, and how much feedback they receive.
+
+## Where the facts come from
+
+Facts come from agent work. As a tedi works, it can keep a fact it learned.
+Each fact keeps:
+
+- **Source quotes**: the exact text an agent cited. If none were recorded,
+  Brain says **No source quotes recorded.**
+- **Supporting records and history**: when the fact was created and last
+  verified, linked facts, and any earlier revisions.
+
+Your organization's **Rules** tab holds rules you write in plain words. A team
+rule from a member waits for an owner or admin to approve it. A personal rule
+applies only to you.
+
+## Ask Brain a question
+
+1. Open **Brain**. At the top, type your question in **Ask memory**. For
+   example: _What is our return window for wholesale orders?_
+2. Select **Ask**. Brain shows **Looking for an answer…** while it searches.
+3. Read the answer. If Brain has no evidence, it says **Memory doesn’t have
+   enough evidence to answer.** Ask a narrower question or check the
+   **Knowledge** tab yourself.
+
+Questions are limited to 2,000 characters.
+
+## Read the citations
+
+Under the answer, **Cited facts** lists each fact the answer relies on, with
+the excerpt Brain used. Before you act on an answer:
+
+1. Check that each excerpt says what the answer says.
+2. Open the fact in the tab that holds it (**What we know**, **Rules**, or
+   **Knowledge**) to see its source quotes and history.
+3. If the excerpt is old or wrong, correct or remove the fact (see below)
+   before you rely on the answer again.
+
+An answer with no cited facts is a plain reply, not a sourced one.
+
+## Browse and filter facts
+
+Brain's tabs group facts by what you need:
+
+| Tab                 | Use it to                                                                                                            |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **What we know**    | Read facts and their details. Search, filter by topic, source, or confidence, and sort by newest or confidence.      |
+| **Rules**           | Read, add, edit, retire, or restore team and personal rules.                                                         |
+| **Knowledge**       | Read the knowledge entries built from several facts. Each entry lists its source fact IDs.                           |
+| **Decisions**       | Read decisions that agents recorded and what came of them.                                                           |
+| **Conflicts**       | See facts that disagree with each other.                                                                             |
+| **Open questions**  | See gaps where agents lacked an answer.                                                                              |
+| **Not used lately** | Review facts that have not been retrieved recently.                                                                  |
+| **To explore**      | See what Brain plans to examine next.                                                                                |
+| **Health**          | See the health checks that flag problems, and select **Why do we believe this?** for the reasoning behind a finding. |
+
+Select a row to open its details in a side panel.
+
+## Correct or remove a fact
+
+Brain does not have a delete button for a single fact. Use the option that
+fits the problem:
+
+- **Wrong wording or an old version:** If you can manage tedis, open the fact
+  and find **Revisions**. Select **Restore revision N** on an earlier version,
+  then confirm. Brain makes that text current again, and the restored revision
+  starts unreviewed, so someone should check it.
+- **A rule that should no longer apply:** Open **Rules** and select **Retire**.
+  Select **Restore** to bring a retired rule back.
+- **A duplicate or conflicting entity:** In **Entity proposals**, select
+  **Accept** or **Reject**. Add a note to explain why.
+- **Something you cannot change yourself:** Tell an owner or admin which fact
+  and which tab it appears in, and link the Work Item where it came from.
+
+After you change a fact, ask the question again to check the new answer.
+
+## Know the limits
+
+- Brain shows what agents recorded. If a source was never recorded, Brain
+  cannot check it for you.
+- Confidence is the agent's own estimate. Treat a low score as a reason to
+  check the source.
+- Brain changes as new work finishes. A count you read today may differ later,
+  and the summary shows its own timing.
+- Your permissions decide what you can change. If an action is missing for you,
+  the page does not offer it.
+
+## Related guides
+
+- [Answer what needs you](./needs-you.md) for requests that wait for your
+  decision.
+- [Manage tedis on the Team page](./team.md) for tedi settings and permissions.
+- [See what an agent may do and who approves](./workers-and-governance.md).
