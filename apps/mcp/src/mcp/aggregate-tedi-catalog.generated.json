@@ -8284,6 +8284,146 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 100
+									},
+									"machineEvents": {
+										"type": "object",
+										"properties": {
+											"observedAt": {
+												"type": "string",
+												"format": "date-time",
+												"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+											},
+											"windowStartedAt": {
+												"type": "string",
+												"format": "date-time",
+												"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+											},
+											"counts": {
+												"type": "object",
+												"propertyNames": {
+													"type": "string",
+													"enum": [
+														"watchdog_kill",
+														"runner_exit",
+														"supervisor_start",
+														"supervisor_stop",
+														"health_report_failed",
+														"cli_update"
+													]
+												},
+												"additionalProperties": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 100000
+												},
+												"required": [
+													"watchdog_kill",
+													"runner_exit",
+													"supervisor_start",
+													"supervisor_stop",
+													"health_report_failed",
+													"cli_update"
+												]
+											},
+											"recent": {
+												"maxItems": 20,
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"at": {
+															"type": "string",
+															"format": "date-time",
+															"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+														},
+														"kind": {
+															"type": "string",
+															"enum": [
+																"watchdog_kill",
+																"runner_exit",
+																"supervisor_start",
+																"supervisor_stop",
+																"health_report_failed",
+																"cli_update"
+															]
+														},
+														"runner": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 64
+														},
+														"text": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 300
+														}
+													},
+													"required": ["at", "kind", "text"]
+												}
+											},
+											"pushQueues": {
+												"maxItems": 10,
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"repo": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 64
+														},
+														"waiting": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 10000
+														},
+														"holderSince": {
+															"anyOf": [
+																{
+																	"type": "string",
+																	"format": "date-time",
+																	"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"lastTrainFinishedAt": {
+															"anyOf": [
+																{
+																	"type": "string",
+																	"format": "date-time",
+																	"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"failedGatesLastHour": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 10000
+														}
+													},
+													"required": [
+														"repo",
+														"waiting",
+														"holderSince",
+														"lastTrainFinishedAt",
+														"failedGatesLastHour"
+													]
+												}
+											}
+										},
+										"required": [
+											"observedAt",
+											"windowStartedAt",
+											"counts",
+											"recent",
+											"pushQueues"
+										]
 									}
 								},
 								"required": [

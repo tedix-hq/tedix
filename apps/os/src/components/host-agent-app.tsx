@@ -464,7 +464,10 @@ export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 		const machine = fresh.find(
 			(report) => report.running && report.duty?.admission,
 		)?.duty?.admission;
-		const lanes = fresh.filter((report) => report.duty?.kind === "service");
+		const lanes = fresh.filter(
+			(report) =>
+				report.duty?.kind === "service" && report.executor !== "supervisor",
+		);
 		for (const report of lanes) {
 			for (const stamp of report.duty?.recentRestarts ?? []) {
 				events.push({

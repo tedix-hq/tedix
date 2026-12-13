@@ -285,7 +285,10 @@ async function readRunnerActivity(context: BaseContext) {
 		context,
 	});
 	const lanes = health.data
-		.filter(({ stale, duty }) => !stale && duty?.kind === "service")
+		.filter(
+			({ stale, duty, executor }) =>
+				!stale && duty?.kind === "service" && executor !== "supervisor",
+		)
 		.map(({ executor, lane, machineName, running, lastAdmissionAt, duty }) => ({
 			executor,
 			lane,

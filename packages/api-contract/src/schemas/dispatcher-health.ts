@@ -307,6 +307,53 @@ export type MachineAdmissionHealth = z.infer<
 	typeof MachineAdmissionHealthSchema
 >;
 
+export const SUPERVISOR_MACHINE_EVENT_KINDS = [
+	"watchdog_kill",
+	"runner_exit",
+	"supervisor_start",
+	"supervisor_stop",
+	"health_report_failed",
+	"cli_update",
+] as const;
+
+/**
+ * Machine-wide supervisor observations that otherwise live only in local log
+ * files. Only organization-neutral events are reported, because one
+ * supervisor serves several organizations.
+ */
+export const SupervisorMachineEventsSchema = z.object({
+	observedAt: z.iso.datetime(),
+	windowStartedAt: z.iso.datetime(),
+	counts: z.record(
+		z.enum(SUPERVISOR_MACHINE_EVENT_KINDS),
+		z.number().int().min(0).max(100_000),
+	),
+	recent: z
+		.array(
+			z.object({
+				at: z.iso.datetime(),
+				kind: z.enum(SUPERVISOR_MACHINE_EVENT_KINDS),
+				runner: z.string().trim().min(1).max(64).optional(),
+				text: z.string().min(1).max(300),
+			}),
+		)
+		.max(20),
+	pushQueues: z
+		.array(
+			z.object({
+				repo: z.string().trim().min(1).max(64),
+				waiting: z.number().int().min(0).max(10_000),
+				holderSince: z.iso.datetime().nullable(),
+				lastTrainFinishedAt: z.iso.datetime().nullable(),
+				failedGatesLastHour: z.number().int().min(0).max(10_000),
+			}),
+		)
+		.max(10),
+});
+export type SupervisorMachineEvents = z.infer<
+	typeof SupervisorMachineEventsSchema
+>;
+
 export const SupervisorDutyHealthSchema = z.object({
 	id: z.string().trim().min(1).max(256),
 	kind: z.enum(["service", "task"]),
@@ -336,6 +383,8 @@ export const SupervisorDutyHealthSchema = z.object({
 		.optional(),
 	/** The host app's own name, reported by a lane that runs an agent host. */
 	hostAppName: HostAppNameSchema.optional(),
+	/** Sent on the supervisor's own heartbeat row. */
+	machineEvents: SupervisorMachineEventsSchema.optional(),
 });
 export type SupervisorDutyHealth = z.infer<typeof SupervisorDutyHealthSchema>;
 

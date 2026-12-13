@@ -9,6 +9,7 @@ import { reportedMachineToolsIdentity } from "./machine-tools-identity";
 import { retryRead } from "./read-retry";
 import type { HostAgentDeps } from "./host-agent";
 import { configDir } from "./supervise-drivers";
+import { supervisorMachineEvents } from "./supervisor-machine-events";
 
 export const LIVE_HEALTH_INTERVAL_MS = 4_000;
 const LIVE_MEMORY_INTERVAL_MS = 20_000;
@@ -181,10 +182,32 @@ export async function beat(state: SupervisorHealthState): Promise<void> {
 	if (state.beating) return;
 	state.beating = true;
 	try {
-		for (const { workspace, organization, ...report } of collectSupervisorBeats(
-			state.deps.env,
-			state.now(),
-		)) {
+		const now = state.now();
+		const machineEvents = supervisorMachineEvents(state.deps.env, now);
+		for (const {
+			workspace,
+			organization,
+			...beatReport
+		} of collectSupervisorBeats(state.deps.env, now)) {
+			const report = machineEvents
+				? {
+						...beatReport,
+						duty: {
+							id: beatReport.lane,
+							kind: "service" as const,
+							state: "running" as const,
+							observedAt: beatReport.observedAt,
+							lastRunAt: null,
+							lastExitAt: null,
+							lastExitCode: null,
+							lastExecutor: null,
+							restartsLastHour: 0,
+							retryAt: null,
+							lastProblem: null,
+							machineEvents,
+						},
+					}
+				: beatReport;
 			try {
 				await state.deps.read(
 					[

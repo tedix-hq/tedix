@@ -53,6 +53,8 @@ export const dispatcherHealthContract = oc
 				method: "GET",
 				path: "/reports",
 				summary: "List current dispatcher lane health",
+				description:
+					"Each runner lane's latest report, with stale and ageSeconds for missed heartbeats. The supervisor row (executor `supervisor`) carries duty.machineEvents: counts and recent watchdog kills, runner exits, supervisor restarts, failed health reports and CLI updates, plus each runner checkout's push queue depth.",
 			})
 			.output(ListDispatcherHealthResultSchema),
 		watchSupervisor: oc
