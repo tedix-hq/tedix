@@ -72,7 +72,6 @@ import * as z from "zod";
 import {
 	LaneResultSchema,
 	CodexLaneResultJsonSchema,
-	LaneOutcomeReadError,
 	reviewCheckResultInstruction,
 	laneResultKeyInstruction,
 	validateCheckResult,
@@ -80,10 +79,8 @@ import {
 	parseLaneResult,
 	parseCodexLaneResult,
 	reconcileLaneResultFence,
-	LaneResultWorkMismatchError,
 	laneWaitResponse,
 	laneWaitTerminal,
-	type LaneResult,
 	type LaneResultDeclaration,
 	type LaneWait,
 } from "./lane-result";
@@ -221,7 +218,6 @@ import {
 	observeDispatcherSkip,
 	recordDispatcherSkips,
 	type DispatcherSkipObservation,
-	recordDispatcherCompletion,
 	recordDispatcherNextCheck,
 	recordDispatcherReliability,
 	writeDispatcherHealthSource,
@@ -261,13 +257,11 @@ import {
 	retainsInterruptedWork,
 	isSettlementOutcome,
 	receiptCostMicros,
-	undeclaredResultClaimsScopeDone,
 	type OpenCodeTerminalEvidence,
 	readOpenCodeTerminalEvidence,
 	attemptEnded,
 	resumableAfterRestart,
 	receiptSessionExecutor,
-	needsLeaseAfterRestart,
 	hasRetiredQuestion,
 	nativePreparationTimedOut,
 	orphanStopNote,
@@ -333,6 +327,7 @@ import {
 } from "./runner-admission";
 import { runSessionTurn } from "./runner-session";
 import { createLaneStorage } from "./lane-storage";
+import { createLaneRecovery } from "./lane-recovery";
 
 class RunnerIdentityApprovalError extends Error {}
 
@@ -418,6 +413,39 @@ function runsPinnedModel(model: string, pin: string) {
 
 export class WorkRunner {
 	private static antigravityPathLogged = false;
+
+	private readonly recovery: ReturnType<typeof createLaneRecovery>;
+	private recoveryHost() {
+		const runner = this;
+		return {
+			log: this.log,
+			get budgets() {
+				return runner.budgets;
+			},
+			call: this.call,
+			admission: this.admission,
+			running: this.running,
+			deps: this.deps,
+			leases: this.leases,
+			save: this.save.bind(this),
+			path: this.path.bind(this),
+			maintenance: this.maintenance,
+			recordTurnRefusal: this.recordTurnRefusal.bind(this),
+			recordUnpushedCommits: this.recordUnpushedCommits.bind(this),
+			settlement: this.settlement,
+			proof: this.proof,
+			get stopping() {
+				return runner.stopping;
+			},
+			availability: this.availability,
+			preparing: this.preparing,
+			directory: this.directory,
+			refusedBridges: this.refusedBridges,
+			settlementChecked: this.settlementChecked,
+			queue: this.queue,
+			options: this.options,
+		};
+	}
 
 	private readonly storage: ReturnType<typeof createLaneStorage>;
 	private storageHost() {
@@ -641,6 +669,7 @@ export class WorkRunner {
 		this.admission = new RunnerAdmission(this.admissionHost());
 		this.placement = new RunnerToolChoice(this.placementHost());
 		this.storage = createLaneStorage(this.storageHost());
+		this.recovery = createLaneRecovery(this.recoveryHost());
 	}
 	stop = () => {
 		this.stopping = true;
@@ -2783,78 +2812,11 @@ export class WorkRunner {
 		}
 		return true;
 	}
-	private async reconcileRetained(
+	private reconcileRetained(
 		row: Receipt,
 		essentialOnly = false,
 	): Promise<boolean> {
-		if (
-			row.leaseRejected ||
-			this.running.has(row.itemId) ||
-			this.maintenance.has(row.itemId)
-		)
-			return false;
-		if (
-			row.admissionState === "unknown" &&
-			!row.attemptId &&
-			row.session &&
-			row.executorKey
-		) {
-			if (Date.now() < (row.recheckAt ?? 0)) return false;
-			await this.resolveUnknownAdmission(row);
-			return true;
-		}
-
-		if (!this.running.has(row.itemId) && (!row.pid || !alive(row.pid))) {
-			if (["running", "admitted"].includes(row.phase) && row.attemptId) {
-				await this.recoverOrphan(row);
-				return true;
-			}
-		}
-
-		if (
-			(row.phase === "settling" ||
-				(row.phase === "failed" &&
-					row.outcome === "succeeded" &&
-					!!row.attemptId)) &&
-			!this.running.has(row.itemId) &&
-			!this.settlementChecked.has(
-				this.path({ id: row.itemId, version: row.version }),
-			) &&
-			(!row.pid || !alive(row.pid)) &&
-			Date.now() >= (row.recheckAt ?? 0)
-		) {
-			await this.retrySettlement(row);
-			return true;
-		}
-		if (
-			row.completionPending &&
-			!this.running.has(row.itemId) &&
-			Date.now() >= (row.completionRetryAt ?? 0)
-		) {
-			await this.settlement.complete(row);
-			return true;
-		}
-		if (
-			!essentialOnly &&
-			row.pendingObservation &&
-			!this.running.has(row.itemId) &&
-			(row.reportRetries ?? 0) < 5 &&
-			Date.now() >= (row.reportRetryAt ?? 0)
-		) {
-			row.reportRetries = (row.reportRetries ?? 0) + 1;
-			row.reportRetryAt = Date.now() + 60_000;
-			try {
-				await this.queue(() =>
-					this.deps.observe(row.pendingObservation!, this.options.scope),
-				);
-				delete row.pendingObservation;
-			} catch (error) {
-				this.log("telemetry-retained", row.itemId, String(error));
-			}
-			this.save(join(this.directory, `${row.itemId}-${row.version}.json`), row);
-			return true;
-		}
-		return false;
+		return this.recovery.reconcileRetained(row, essentialOnly);
 	}
 
 	/**
@@ -3338,131 +3300,17 @@ export class WorkRunner {
 		)
 			await this.placement.noteAllAtLimits(item);
 	}
-	/**
-	 * True once the process recorded for a run left by a stopped runner is gone.
-	 * A process still running is stopped only when its launch identity matches:
-	 * its output has no reader, and the resumed session continues its work.
-	 */
-	private async stopForResume(row: Receipt): Promise<boolean> {
-		if (!row.pid || !alive(row.pid)) return true;
-		if (
-			!row.processIdentity ||
-			!(await reapLaneProcess(
-				row.pid,
-				row.session!,
-				row.processIdentity,
-				row.repo,
-			))
-		)
-			return false;
-		const pid = row.pid;
-		for (let waited = 0; waited < 10_000 && alive(pid); waited += 250)
-			await new Promise((done) => setTimeout(done, 250));
-		if (alive(pid))
-			try {
-				process.kill(-pid, "SIGKILL");
-			} catch {}
-		this.log(
-			"restart-resume-stopped",
-			row.itemId,
-			`Stopped process ${pid} left by the previous runner; its session ${row.session} continues under Attempt ${row.attemptId}`,
-		);
-		return !alive(pid);
+	private stopForResume(row: Receipt): Promise<boolean> {
+		return this.recovery.stopForResume(row);
 	}
 	private resumeAfterRestart(row: Receipt, attempt: WorkAttempt) {
-		// An executor still in backoff — for example after a provider sign-in
-		// rejection — is not resumed yet; the receipt stays admitted and a
-		// later pass tries again.
-		const resumeExecutor = receiptSessionExecutor(row.session) as
-			| LocalExecutor
-			| undefined;
-		const backoffUntil = resumeExecutor
-			? (this.budgets[resumeExecutor]?.backoffUntil ?? 0)
-			: 0;
-		if (backoffUntil > Date.now()) {
-			this.log(
-				"restart-resume-paused",
-				row.itemId,
-				`${resumeExecutor} is in backoff until ${new Date(backoffUntil).toISOString()}`,
-			);
-			return;
-		}
-		this.log(
-			"restart-resume",
-			row.itemId,
-			`Continuing ${row.session} under Attempt ${row.attemptId} in ${row.repo} after the runner restarted`,
-		);
-		const task = this.call<{ workItem?: DispatchItem }>([
-			"work",
-			"get",
-			row.itemId,
-			"--input",
-			'{"detail":"full"}',
-		])
-			.then(({ workItem }) => {
-				if (!workItem) throw new Error("Work read returned no item");
-				if (workItem.version !== row.version) {
-					this.log(
-						"restart-resume-fallback",
-						row.itemId,
-						`The Work changed to revision ${workItem.version} while revision ${row.version} ran; Attempt ${row.attemptId} is not continued and the new revision starts again`,
-					);
-					return;
-				}
-				// Resumes skip the start queue: they are work in progress, not new Work.
-				return requestedRun.run({ direct: true }, () =>
-					this.admission.execute(workItem, row, attempt),
-				);
-			})
-			.catch((error) =>
-				this.log("restart-resume-failed", row.itemId, String(error)),
-			)
-			.finally(() => {
-				if (this.running.get(row.itemId) === task)
-					this.running.delete(row.itemId);
-			});
-		this.running.set(row.itemId, task);
+		return this.recovery.resumeAfterRestart(row, attempt);
 	}
 	private turnEndRetryDelayMs(retry: number): number {
-		return this.deps.turnEndRetryMs
-			? this.deps.turnEndRetryMs(retry)
-			: Math.min(5 * 60_000, 15_000 * 2 ** Math.min(retry - 1, 5));
+		return this.recovery.turnEndRetryDelayMs(retry);
 	}
 	private recoverPendingTurnEnd(row: Receipt, attempt: WorkAttempt) {
-		this.log(
-			"turn-end-read-recovery",
-			row.itemId,
-			`Retrying turn-end follow-up read for ${row.session} under Attempt ${row.attemptId} (retry ${row.pendingTurnEnd?.retries ?? 1}/${MAX_TURN_END_READ_RETRIES})`,
-		);
-		const task = this.call<{ workItem?: DispatchItem }>([
-			"work",
-			"get",
-			row.itemId,
-			"--input",
-			'{"detail":"full"}',
-		])
-			.then(({ workItem }) => {
-				if (!workItem) throw new Error("Work read returned no item");
-				if (workItem.version !== row.version) {
-					this.log(
-						"turn-end-read-recovery-aborted",
-						row.itemId,
-						`The Work changed to revision ${workItem.version} while revision ${row.version} ran; Attempt ${row.attemptId} is not continued`,
-					);
-					return;
-				}
-				return requestedRun.run({ direct: true }, () =>
-					this.admission.execute(workItem, row, attempt),
-				);
-			})
-			.catch((error) =>
-				this.log("turn-end-read-recovery-failed", row.itemId, String(error)),
-			)
-			.finally(() => {
-				if (this.running.get(row.itemId) === task)
-					this.running.delete(row.itemId);
-			});
-		this.running.set(row.itemId, task);
+		return this.recovery.recoverPendingTurnEnd(row, attempt);
 	}
 	private async prepareAndRun(
 		candidate: DispatchItem,
@@ -7127,136 +6975,15 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			? "This computer has no project folder; code tasks need one"
 			: undefined;
 	}
-	/**
-	 * A finished run without a valid declaration is not automatically a
-	 * failure: a commit already landed under this Attempt's custody or its
-	 * session left a result comment proves the delivery itself. When recovery
-	 * finds landed commits without a valid declaration, it settles
-	 * landed_unverified and leaves the Work open unless the Attempt's last note
-	 * or result clearly says the scope is done. Only then does the dispatcher
-	 * write the recovered outcome under the admitted fence; the ordinary
-	 * settlement proof still runs after it.
-	 */
-	private async recoverUndeclaredResult(receipt: Receipt) {
-		let detail: { workItem?: DispatchItem; comments?: WorkItemComment[] };
-		try {
-			detail = await this.call(
-				["work", "get", receipt.itemId, "--input", '{"detail":"full"}'],
-				receipt.session,
-				receipt.executorKey,
-			);
-		} catch (error) {
-			throw new LaneOutcomeReadError(String(error));
-		}
-		const comment = (detail.comments ?? [])
-			.filter(
-				(row) =>
-					row.authorType === "external_agent" &&
-					row.authorId === receipt.executorKey &&
-					isRecord(row.metadata) &&
-					row.metadata.agentSession === receipt.session,
-			)
-			.at(-1);
-		const evidence = [
-			receipt.commits?.length
-				? `${receipt.commits.length} landed commit${receipt.commits.length === 1 ? "" : "s"}`
-				: undefined,
-			comment ? `result comment ${comment.id}` : undefined,
-		].filter(Boolean);
-		const contract = detail.workItem?.acceptanceContract;
-		if (
-			!evidence.length ||
-			detail.workItem?.id !== receipt.itemId ||
-			detail.workItem.version !== receipt.version ||
-			detail.workItem.disposition !== "accepted" ||
-			!contract ||
-			!Number.isInteger(contract.version) ||
-			contract.version < 1 ||
-			typeof contract.doneLooksLike !== "string" ||
-			!contract.doneLooksLike
-		) {
-			receipt.outcome = "failed";
-			receipt.note = `Accepted outcome was not explicitly declared completed and no landed commit or session result comment proves this Attempt delivered. Work remains open. ${receipt.note}`;
-			return;
-		}
-		if (
-			receipt.commits?.length &&
-			!undeclaredResultClaimsScopeDone(
-				receipt.pendingCommitProof,
-				comment?.body,
-			)
-		) {
-			receipt.laneResult = {
-				outcome: "landed_unverified",
-				workItemId: receipt.itemId,
-				workVersion: receipt.version,
-				contractVersion: contract.version,
-				outcomeText: contract.doneLooksLike,
-				unverified:
-					"Attempt landed commits without a result declaration confirming the scope is done; verification is required.",
-			};
-			await this.proof.checkResultFence(receipt);
-			receipt.outcome = "landed_unverified";
-			receipt.note = `Result declaration recovered as landed_unverified from Attempt evidence (${evidence.join(", ")}); Work remains open for verification. ${receipt.note}`;
-			return;
-		}
-		receipt.laneResult = {
-			outcome: "completed",
-			workItemId: receipt.itemId,
-			workVersion: receipt.version,
-			contractVersion: contract.version,
-			outcomeText: contract.doneLooksLike,
-		};
-		await this.proof.checkResultFence(receipt);
-		receipt.note = `Result declaration recovered from Attempt evidence (${evidence.join(", ")}). ${receipt.note}`;
+	private recoverUndeclaredResult(receipt: Receipt) {
+		return this.recovery.recoverUndeclaredResult(receipt);
 	}
 	private archiveEndedRun(
 		receipt: Receipt,
 		attempt: WorkAttempt,
 		ownRun = false,
 	) {
-		this.leases.stopBridge(attempt.id);
-		delete receipt.pendingCommitProof;
-		delete receipt.pendingTurnEnd;
-		delete receipt.sessionRecovery;
-		if (
-			!attempt.outcome ||
-			attempt.outcome === "expired" ||
-			(attempt.outcome === "failed" && receipt.outcome === "expired")
-		) {
-			receipt.leaseRejected = true;
-			this.leases.releaseExpired(receipt, ownRun);
-			return;
-		}
-		// The canonical Attempt's outcome wins over the local claim, so a
-		// contradicting receipt stops retrying settlement instead of looping.
-		const mismatched = attempt.outcome !== receipt.outcome;
-		if (mismatched) receipt.outcome = attempt.outcome;
-
-		receipt.phase =
-			["failed", "expired"].includes(attempt.outcome) ||
-			(attempt.outcome === "cancelled" &&
-				!receipt.laneResult &&
-				!receipt.held) ||
-			(!mismatched &&
-				(receipt.laneResult?.outcome === "deferred" ||
-					receipt.laneResult?.outcome === "blocked"))
-				? "deferred"
-				: "settled";
-		if (
-			receipt.phase === "deferred" &&
-			receipt.laneResult?.outcome === "deferred"
-		)
-			receipt.recheckAt = laneDeferralAt(receipt.laneResult);
-		else delete receipt.recheckAt;
-		if (receipt.outcome === "succeeded") receipt.completionPending ??= true;
-		this.save(
-			this.path({ id: receipt.itemId, version: receipt.version }),
-			receipt,
-		);
-		this.log("settlement-reconciled", receipt.itemId, attempt.outcome);
-
-		this.maintenance.scheduleCleanup(receipt, ownRun);
+		return this.recovery.archiveEndedRun(receipt, attempt, ownRun);
 	}
 	private readonly settlement: RunnerSettlement;
 	private settlementHost() {
@@ -7277,510 +7004,27 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			path: this.path.bind(this),
 		};
 	}
-
-	private async reconcileOpenCodeTerminalEvidence(
+	private reconcileOpenCodeTerminalEvidence(
 		receipt: Receipt,
 		evidence: Extract<
 			OpenCodeTerminalEvidence,
 			{ kind: "terminal_result" | "terminal_error" }
 		>,
 	) {
-		const path = this.path({ id: receipt.itemId, version: receipt.version });
-		if (evidence.kind === "terminal_error") {
-			receipt.phase = "settling";
-			receipt.outcome = "failed";
-			const providerFailure = openCodeProviderFailureNote(evidence.message);
-			const executor = LocalExecutorSchema.safeParse(
-				receipt.session?.split(":")[0],
-			).data;
-			const cause = evidence.staleReceipt
-				? "stale_receipt"
-				: executor &&
-					this.recordTurnRefusal(executor, evidence.message, providerFailure);
-			if (cause) {
-				receipt.failure = {
-					category: cause,
-					source: "runner",
-					step: "execution_recovery",
-				};
-				receipt.note = evidence.staleReceipt
-					? evidence.message
-					: `${providerFailure ?? "Provider limit reached"}. Work can retry after backoff.`;
-			} else {
-				receipt.note = activityOutcomeText(evidence.message).slice(0, 1800);
-			}
-			await this.recordUnpushedCommits(receipt);
-			this.save(path, receipt);
-			this.log(
-				"terminal-evidence-reconciled",
-				receipt.itemId,
-				`OpenCode terminal error observed for ${receipt.attemptId}; settling failed`,
-			);
-			await this.settlement.settle(receipt);
-			return;
-		}
-		const detail = await this.call<{ workItem?: DispatchItem }>([
-			"work",
-			"get",
-			receipt.itemId,
-			"--input",
-			'{"detail":"full"}',
-		]);
-		const item = detail.workItem;
-		if (item?.id !== receipt.itemId)
-			throw new LaneOutcomeReadError(
-				"Structured result retained: current Work is unavailable",
-			);
-		const isCheck = item.metadata?.reviewStep === "check";
-		const admitted = admittedLaneFence({ ...item, version: receipt.version });
-		receipt.outcome = "succeeded";
-		receipt.note =
-			receipt.answerBeforeResultCorrection ??
-			activityOutcomeText(evidence.finalMessage).slice(0, 1800);
-		receipt.pendingCommitProof = evidence.finalMessage;
-		let declaration: LaneResultDeclaration | undefined;
-		try {
-			declaration = parseLaneResult(
-				evidence.finalMessage,
-				(warning) =>
-					this.log("session-result-warning", receipt.itemId, warning),
-				admitted,
-			);
-			if (isCheck)
-				declaration = validateCheckResult(
-					declaration,
-					item.metadata?.reviewVersion,
-				);
-		} catch (error) {
-			const formatted = formatLaneResultValidationError(error);
-			receipt.resultFormatError = true;
-			if (
-				isCheck ||
-				(error instanceof z.ZodError &&
-					error.issues.some((issue) => issue.path[0] === "outcome"))
-			) {
-				receipt.outcome = "failed";
-				receipt.failure = runnerFailure(error, "result_validation");
-				receipt.note = formatted.slice(0, 1800);
-			} else {
-				receipt.note = `${formatted.slice(0, 400)} ${receipt.note}`;
-			}
-		}
-		if (receipt.outcome === "succeeded") {
-			if (!declaration)
-				receipt.note = `The final answer carried no valid result declaration; Attempt evidence decides settlement. ${receipt.note}`;
-			let mismatch: Error | undefined;
-			let result: LaneResult | undefined;
-			if (declaration) {
-				try {
-					result = reconcileLaneResultFence(
-						declaration,
-						admitted,
-						(warning) => {
-							this.log("session-result-warning", receipt.itemId, warning);
-							receipt.note = `${warning.slice(0, 600)} ${receipt.note}`;
-						},
-					);
-				} catch (error) {
-					if (!(error instanceof LaneResultWorkMismatchError)) throw error;
-					mismatch = error;
-				}
-			}
-			if (mismatch) {
-				receipt.outcome = "failed";
-				receipt.failure = runnerFailure(mismatch, "result_validation");
-				receipt.note = mismatch.message.slice(0, 1800);
-			} else {
-				receipt.laneResult = result;
-				if (result?.outcome === "waiting_on_user") {
-					receipt.outcome = "waiting_on_user";
-					receipt.note = `Waiting on existing Interaction ${result.interactionId}; Work remains open.`;
-				}
-				if (result?.outcome === "blocked") {
-					receipt.outcome = "cancelled";
-					receipt.note = `Waiting on a ${result.blocked.kind} blocker. Work remains open.`;
-				}
-				if (result?.outcome === "deferred") {
-					receipt.outcome = "cancelled";
-					receipt.note = `Deferred: ${result.reason}. Work remains open.`;
-				}
-				if (result?.outcome === "landed_unverified")
-					receipt.note = `Landed, result not confirmed: ${result.unverified}. ${receipt.note}`;
-				if (result?.outcome === "incomplete") {
-					receipt.outcome = "failed";
-					receipt.note = `Accepted outcome incomplete: ${result.remaining}. ${receipt.note}`;
-				}
-			}
-		}
-		receipt.phase = "settling";
-		await this.recordUnpushedCommits(receipt);
-		this.save(path, receipt);
-		this.log(
-			"terminal-evidence-reconciled",
-			receipt.itemId,
-			`OpenCode terminal result observed for ${receipt.attemptId}; settling ${receipt.outcome}`,
-		);
-		await this.settlement.settle(receipt);
+		return this.recovery.reconcileOpenCodeTerminalEvidence(receipt, evidence);
 	}
 	private readonly settlements = new Map<string, Promise<void>>();
-	/**
-	 * A lost admission response leaves the receipt "unknown". Canonical
-	 * Attempts decide it: adopt this session's Attempt, or re-admit when none
-	 * exists. Admission itself re-checks history, so no second live Attempt.
-	 */
-	private async resolveUnknownAdmission(receipt: Receipt) {
-		const path = this.path({ id: receipt.itemId, version: receipt.version });
-		let history: { data: WorkAttempt[]; nextCursor: string | null };
-		try {
-			history = await this.proof.admissionHistory(receipt.itemId);
-		} catch (error) {
-			receipt.admissionCheckFailures =
-				(receipt.admissionCheckFailures ?? 0) + 1;
-			receipt.recheckAt =
-				Date.now() +
-				Math.min(
-					15 * 60_000,
-					60_000 * 2 ** (receipt.admissionCheckFailures - 1),
-				);
-			this.save(path, receipt);
-			this.log("admission-check-deferred", receipt.itemId, String(error));
-			return;
-		}
-		delete receipt.admissionCheckFailures;
-		// The ledger is newest first. An earlier Attempt in the same native
-		// thread is not evidence that the retry's admission reached the board.
-		const earlier = receipt.retainedAttemptId
-			? history.data.findIndex(
-					(attempt) => attempt.id === receipt.retainedAttemptId,
-				)
-			: history.data.length;
-		const candidates = history.data.slice(0, Math.max(0, earlier));
-		if (
-			candidates.some(
-				(attempt) =>
-					attempt.externalSessionKey === receipt.session &&
-					attempt.metadata?.dispatchVersion === receipt.version,
-			)
-		) {
-			await this.recoverOrphan(receipt, { ...history, data: candidates });
-			return;
-		}
-		receipt.admissionState = "not_sent";
-		delete receipt.recheckAt;
-		this.save(path, receipt);
-		this.log(
-			"admission-not-recorded",
-			receipt.itemId,
-			"No canonical Attempt for this session; revision may be re-admitted",
-		);
+	private resolveUnknownAdmission(receipt: Receipt) {
+		return this.recovery.resolveUnknownAdmission(receipt);
 	}
-	private async recoverOrphan(
+	private recoverOrphan(
 		receipt: Receipt,
 		known?: { data: WorkAttempt[]; nextCursor: string | null },
 	) {
-		const history =
-			known ??
-			(await this.call<{
-				data: WorkAttempt[];
-				nextCursor: string | null;
-			}>([
-				"work",
-				"attempts",
-				receipt.itemId,
-				"--input",
-				JSON.stringify({ limit: 100 }),
-			]));
-		const attempt = history.data.find((row) =>
-			receipt.attemptId
-				? row.id === receipt.attemptId
-				: row.externalSessionKey === receipt.session &&
-					row.metadata?.dispatchVersion === receipt.version,
-		);
-		const foreign = !!attempt && attempt.externalSessionKey !== receipt.session;
-		if (
-			(!attempt && history.nextCursor !== null) ||
-			(foreign && !attempt.outcome && leaseMayBeLive(attempt))
-		) {
-			this.log(
-				"orphan-held",
-				receipt.itemId,
-				"Canonical Attempt fence unavailable",
-			);
-			return;
-		}
-		if (!attempt || foreign) {
-			// The complete ledger has no Attempt for this receipt, or the Attempt
-			// already terminated under another session. The orphan can never
-			// write under that fence again, so release it for fresh admission
-			// instead of holding the revision until someone deletes the receipt.
-			receipt.phase = "deferred";
-			delete receipt.recheckAt;
-			receipt.outcome = attempt?.outcome ?? "expired";
-			await this.recordUnpushedCommits(receipt);
-			this.save(
-				this.path({ id: receipt.itemId, version: receipt.version }),
-				receipt,
-			);
-			this.log(
-				"orphan-released",
-				receipt.itemId,
-				attempt
-					? `Attempt ${attempt.id} ended ${attempt.outcome ?? "expired"} under another session`
-					: "No canonical Attempt matches the retained receipt",
-			);
-			return;
-		}
-		if (!receipt.attemptId) {
-			receipt.attemptId = attempt.id;
-			delete receipt.retainedAttemptId;
-			receipt.admissionState = "admitted";
-			receipt.phase = "admitted";
-			this.save(
-				this.path({ id: receipt.itemId, version: receipt.version }),
-				receipt,
-			);
-		}
-		if (!attemptEnded(attempt)) {
-			if (!attempt.expiresAt || !(Date.parse(attempt.expiresAt) > Date.now()))
-				return;
-			if ((receipt.pid && alive(receipt.pid)) || !receipt.executorKey) return;
-			const evidence = readOpenCodeTerminalEvidence(receipt);
-			if (
-				evidence.kind === "terminal_result" ||
-				evidence.kind === "terminal_error"
-			) {
-				await this.reconcileOpenCodeTerminalEvidence(receipt, evidence);
-				return;
-			}
-			if (resumableAfterRestart(receipt, attempt) && !this.stopping) {
-				const resumeExecutor = receiptSessionExecutor(receipt.session) as
-					| LocalExecutor
-					| undefined;
-				if (
-					resumeExecutor &&
-					this.availability[resumeExecutor]?.preflightFailed
-				) {
-					this.log(
-						"restart-resume-paused",
-						receipt.itemId,
-						this.availability[resumeExecutor]?.reason ??
-							"The executor preflight check failed",
-					);
-					return;
-				}
-				if (
-					!this.running.has(receipt.itemId) &&
-					!this.preparing.has(receipt.itemId)
-				) {
-					this.resumeAfterRestart(receipt, attempt);
-					return;
-				}
-			}
-			const note = `Attempt recovered without an agent process; retry after failed or interrupted start. ${receipt.note ?? ""}`;
-			receipt.phase = "settling";
-			receipt.outcome = "failed";
-			receipt.note = note;
-			receipt.failure ??= {
-				category: "runner_error",
-				step: "process_recovery",
-				source: "runner",
-			};
-			await this.recordUnpushedCommits(receipt);
-			await this.settlement.settle(receipt);
-			return;
-		}
-		this.archiveEndedRun(receipt, attempt);
-		await this.settlement.complete(receipt, true);
+		return this.recovery.recoverOrphan(receipt, known);
 	}
-	/** A failed fence read must not abort the pass; retry it with backoff. */
-	private async retrySettlement(receipt: Receipt) {
-		try {
-			if (receipt.leaseRejected) return;
-			await this.recoverSettlement(receipt);
-		} catch (error) {
-			if (receipt.leaseRejected) {
-				this.leases.releaseExpired(receipt);
-				return;
-			}
-			if (receipt.sessionRecovery === "pending") return;
-			receipt.settlementCheckFailures =
-				(receipt.settlementCheckFailures ?? 0) + 1;
-			receipt.recheckAt =
-				Date.now() +
-				Math.min(
-					2 * 60_000,
-					60_000 * 2 ** (receipt.settlementCheckFailures - 1),
-				);
-			this.save(
-				this.path({ id: receipt.itemId, version: receipt.version }),
-				receipt,
-			);
-			this.log("settlement-check-deferred", receipt.itemId, String(error));
-		} finally {
-			if (receipt.attemptId && !needsLeaseAfterRestart(receipt))
-				this.leases.stopBridge(receipt.attemptId);
-		}
-	}
-	private async recoverSettlement(receipt: Receipt) {
-		if (receipt.phase === "failed")
-			receipt.recheckAt = Date.now() + 15 * 60_000;
-		const path = this.path({ id: receipt.itemId, version: receipt.version });
-		// A Work that already ended has nothing left to settle; reconcile the
-		// receipt once instead of retrying a write that can never land.
-		const detail = await this.call<{
-			workItem?: {
-				id: string;
-				disposition: string;
-				completedAt?: string | null;
-			};
-		}>(["work", "get", receipt.itemId, "--input", '{"detail":"full"}']);
-		if (
-			["completed", "cancelled"].includes(detail.workItem?.disposition ?? "")
-		) {
-			receipt.phase = "settled";
-			receipt.outcome ??= "expired";
-			receipt.completionPending = false;
-			const work = detail.workItem;
-			if (
-				work?.id === receipt.itemId &&
-				work.disposition === "completed" &&
-				work.completedAt
-			)
-				recordDispatcherCompletion(
-					this.directory,
-					receipt.itemId,
-					work.completedAt,
-				);
-			this.save(path, receipt);
-			this.log(
-				"settlement-stopped",
-				receipt.itemId,
-				`Work is ${detail.workItem!.disposition}; no settlement write attempted`,
-			);
-			return;
-		}
-		const history = await this.call<{
-			data: WorkAttempt[];
-			nextCursor: string | null;
-		}>([
-			"work",
-			"attempts",
-			receipt.itemId,
-			"--input",
-			JSON.stringify({ limit: 100 }),
-		]);
-		const attempt = history.data.find((row) => row.id === receipt.attemptId);
-		const fenceLost =
-			(!attempt && history.nextCursor === null) ||
-			(!!attempt &&
-				attempt.externalSessionKey !== receipt.session &&
-				(!!attempt.outcome || !leaseMayBeLive(attempt)));
-		if (fenceLost) {
-			// The Attempt is absent from the complete ledger or already ended
-			// under another session: the retained claim can never be fenced, so
-			// release the revision for fresh admission like an elapsed lease.
-			receipt.outcome = attempt?.outcome ?? "expired";
-			receipt.phase = "deferred";
-			delete receipt.recheckAt;
-			await this.recordUnpushedCommits(receipt);
-			this.save(path, receipt);
-			this.log(
-				"settlement-expired",
-				receipt.itemId,
-				"Canonical Attempt fence is gone; fresh admission required",
-			);
-			return;
-		}
-		if (!attempt || attempt.externalSessionKey !== receipt.session)
-			throw new Error(
-				"Retained settlement fence is unavailable; no write attempted",
-			);
-		if (attemptEnded(attempt)) {
-			this.archiveEndedRun(receipt, attempt);
-			await this.settlement.complete(receipt, true);
-		} else if (
-			attempt.expiresAt &&
-			Date.parse(attempt.expiresAt) > Date.now()
-		) {
-			if (this.refusedBridges.has(attempt.id)) return;
-			if (receipt.sessionRecovery === "pending") {
-				if (
-					!this.stopping &&
-					!this.running.has(receipt.itemId) &&
-					!this.preparing.has(receipt.itemId)
-				)
-					this.resumeAfterRestart(receipt, attempt);
-				return;
-			}
-			if (!isSettlementOutcome(receipt.outcome)) {
-				const evidence = readOpenCodeTerminalEvidence(receipt);
-				if (
-					evidence.kind === "terminal_result" ||
-					evidence.kind === "terminal_error"
-				) {
-					await this.reconcileOpenCodeTerminalEvidence(receipt, evidence);
-					this.maintenance.scheduleCleanup(receipt);
-					return;
-				}
-				if (resumableAfterRestart(receipt, attempt) && !this.stopping) {
-					const resumeExecutor = receiptSessionExecutor(receipt.session) as
-						| LocalExecutor
-						| undefined;
-					if (
-						resumeExecutor &&
-						this.availability[resumeExecutor]?.preflightFailed
-					) {
-						receipt.phase = "admitted";
-						delete receipt.outcome;
-						this.save(path, receipt);
-						this.log(
-							"restart-resume-paused",
-							receipt.itemId,
-							this.availability[resumeExecutor]?.reason ??
-								"The executor preflight check failed",
-						);
-						return;
-					}
-					if (
-						!this.running.has(receipt.itemId) &&
-						!this.preparing.has(receipt.itemId) &&
-						(await this.stopForResume(receipt))
-					) {
-						receipt.phase = "admitted";
-						delete receipt.outcome;
-						this.save(path, receipt);
-						this.resumeAfterRestart(receipt, attempt);
-						return;
-					}
-				}
-				receipt.outcome = "failed";
-				receipt.failure ??= {
-					category: "runner_error",
-					step: "process_recovery",
-					source: "runner",
-				};
-				receipt.note =
-					receipt.note ||
-					"Interrupted run had no terminal outcome; local work retained";
-				await this.recordUnpushedCommits(receipt);
-				this.save(path, receipt);
-			}
-			if (receipt.pendingCommitProof === undefined)
-				await this.leases.renewRun(receipt);
-			await this.settlement.settle(receipt);
-			this.maintenance.scheduleCleanup(receipt);
-		} else {
-			receipt.recheckAt = Math.max(
-				receipt.recheckAt ?? 0,
-				Date.now() + 15 * 60_000,
-			);
-			this.save(path, receipt);
-			this.log(
-				"settlement-expired",
-				receipt.itemId,
-				"The exact Attempt is no longer live; no write attempted",
-			);
-		}
+	private retrySettlement(receipt: Receipt) {
+		return this.recovery.retrySettlement(receipt);
 	}
 	/**
 	 * Waits for in-flight work, at most `deadlineMs`. Returns false when work was
