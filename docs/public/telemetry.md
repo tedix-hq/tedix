@@ -68,8 +68,8 @@ below means that file.
   `tedix update --check`, or `tedix setup`. The one background check is
   `tedix supervise`, the background service for runner machines. Once an
   hour it reads `latest.json` with a plain `GET` and installs a newer
-  stable release. Set `TEDIX_AUTO_UPDATE=0` for the supervisor to turn this
-  off.
+  stable release. It retries failed checks after five minutes. Set
+  `TEDIX_AUTO_UPDATE=0` for the supervisor to turn this off.
 
 ## How we measure adoption without telemetry
 

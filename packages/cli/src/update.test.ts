@@ -13,8 +13,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test, vi } from "bun:test";
+import { startCliUpdates } from "./supervise-command";
 import {
+	installNewerRelease,
 	runRollbackCommand,
 	runUpdateCommand,
 	type UpdateRuntime,
@@ -178,6 +180,65 @@ function fixture(options?: {
 }
 
 describe("CLI update lifecycle", () => {
+	test("the supervisor retries a failed check after five minutes, then resumes hourly checks", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "tedix-supervisor-update-"));
+		const stamp = join(dir, "supervisor-update-check");
+		let checks = 0;
+		vi.useFakeTimers();
+		const stop = startCliUpdates(
+			{ TEDIX_CONFIG_DIR: dir },
+			() => {},
+			async () => {
+				if (++checks === 1) throw new Error("version smoke test failed");
+				return { outcome: "current", version: NEXT_VERSION };
+			},
+		);
+		try {
+			vi.advanceTimersByTime(0);
+			await Promise.resolve();
+			expect(checks).toBe(1);
+			expect(existsSync(stamp)).toBe(false);
+			vi.advanceTimersByTime(5 * 60_000 - 1);
+			expect(checks).toBe(1);
+			vi.advanceTimersByTime(1);
+			await Promise.resolve();
+			expect(checks).toBe(2);
+			expect(existsSync(stamp)).toBe(true);
+			vi.advanceTimersByTime(60 * 60_000 - 1);
+			expect(checks).toBe(2);
+			vi.advanceTimersByTime(1);
+			await Promise.resolve();
+			expect(checks).toBe(3);
+		} finally {
+			stop();
+			vi.useRealTimers();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("a stalled release probe reports partial output and leaves the installed version intact", async () => {
+		const test = fixture();
+		const pending = Promise.withResolvers<number>();
+		test.runtime.versionTimeoutMs = 10;
+		test.runtime.spawnVersionProbe = (path) => {
+			const installed = path === test.installPath;
+			return {
+				exited: installed ? Promise.resolve(0) : pending.promise,
+				kill: () => pending.resolve(137),
+				stdout: new Response(installed ? "0.1.0" : NEXT_VERSION).body!,
+				stderr: new Response("starting\nstill busy").body!,
+			};
+		};
+		try {
+			await expect(installNewerRelease(test.runtime)).rejects.toThrow(
+				/timed out.*stdout="99\.0\.0".*stderr="starting\\nstill busy"/,
+			);
+			expect(readFileSync(test.installPath, "utf8")).toBe(script("0.1.0"));
+		} finally {
+			test.close();
+		}
+	});
+
 	test("installs and rolls back while retaining an atomic previous point", async () => {
 		const test = fixture();
 		const previous = `${test.installPath}.previous`;

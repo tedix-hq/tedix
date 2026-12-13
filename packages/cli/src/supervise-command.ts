@@ -37,6 +37,7 @@ import { installNewerRelease } from "./update";
 
 /** How often the supervisor looks for a new stable CLI release. */
 const CLI_UPDATE_INTERVAL_MS = 60 * 60_000;
+const CLI_UPDATE_RETRY_MS = 5 * 60_000;
 
 export const superviseUsage = `Deliver late tedi auto replies and your undelivered Tedix OS answers to agent sessions (macOS and Linux)
 
@@ -306,9 +307,10 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
  * Tedix app started exits for the app to start it again.
  * Set TEDIX_AUTO_UPDATE=0 to turn this off.
  */
-function startCliUpdates(
+export function startCliUpdates(
 	env: NodeJS.ProcessEnv,
 	installed: () => void,
+	update = installNewerRelease,
 ): () => void {
 	if (env.TEDIX_AUTO_UPDATE === "0") return () => {};
 	// A successful install restarts this process. Keep the next check due at
@@ -325,8 +327,9 @@ function startCliUpdates(
 	let stopped = false;
 	let lastSkip = "";
 	const check = async () => {
+		let nextDelay = CLI_UPDATE_INTERVAL_MS;
 		try {
-			const result = await installNewerRelease();
+			const result = await update();
 			if (result.outcome !== "skipped") {
 				try {
 					writeFileSync(stamp, String(Date.now()), { mode: 0o600 });
@@ -345,12 +348,13 @@ function startCliUpdates(
 				supervisorLog(env, `update: automatic updates off: ${result.reason}`);
 			}
 		} catch (error) {
+			nextDelay = CLI_UPDATE_RETRY_MS;
 			supervisorLog(
 				env,
-				`update: check failed: ${String((error as Error).message ?? error).slice(0, 200)}`,
+				`update: check failed: ${String(error instanceof Error ? error.message : error).slice(0, 2048)}. Retrying in ${nextDelay / 60_000} minutes.`,
 			);
 		} finally {
-			if (!stopped) timer = setTimeout(check, CLI_UPDATE_INTERVAL_MS);
+			if (!stopped) timer = setTimeout(check, nextDelay);
 		}
 	};
 	let timer = setTimeout(check, delay);

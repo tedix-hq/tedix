@@ -181,7 +181,9 @@ small; a changed reason is logged right away.
 
 The supervisor checks `latest.json` once an hour, even across restarts.
 It downloads, verifies and installs the newest stable release if it is newer
-than the installed binary, skipping intermediate releases. For an urgent
+than the installed binary, skipping intermediate releases. It allows up to
+a minute for the version check and logs a short preview of the output on
+failure. The supervisor retries failed checks after five minutes. For an urgent
 release, run `tedix update` to install it immediately. The supervisor skips
 Homebrew installs and the Tedix app's copy, which their own updaters own. Set
 `TEDIX_AUTO_UPDATE=0` for the supervisor to update only by hand. After an

@@ -32,6 +32,8 @@ const ARTIFACT_LIMIT_BYTES = 512 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 30_000;
 const ARTIFACT_TIMEOUT_MS = 30 * 60_000;
 const VERSION_TIMEOUT_MS = 10_000;
+// A freshly downloaded executable can take longer to start on a busy Mac.
+const SMOKE_TIMEOUT_MS = 60_000;
 const VERSION_OUTPUT_LIMIT_BYTES = 64 * 1024;
 
 interface SemVer {
@@ -808,7 +810,7 @@ function spawnVersionProbe(path: string): VersionProbe {
 /**
  * Run `<binary> --version` with the time and output bounded by this code, not
  * by the process: a probe that is still running at the deadline or that has
- * emitted more than the output limit is killed, and its output is discarded.
+ * emitted more than the output limit is killed. Keep a short diagnostic on failure.
  */
 async function smokeVersion(
 	path: string,
@@ -816,15 +818,16 @@ async function smokeVersion(
 	expected?: string,
 ): Promise<string> {
 	const probe = (runtime.spawnVersionProbe ?? spawnVersionProbe)(path);
-	let terminated = false;
-	const terminate = () => {
-		if (terminated) return;
-		terminated = true;
+	let failure: string | undefined;
+	const terminate = (reason: string) => {
+		if (failure) return;
+		failure = reason;
 		probe.kill();
 	};
+	const timeout = runtime.versionTimeoutMs ?? SMOKE_TIMEOUT_MS;
 	const timer = setTimeout(
-		terminate,
-		runtime.versionTimeoutMs ?? VERSION_TIMEOUT_MS,
+		() => terminate(`timed out after ${timeout} ms`),
+		timeout,
 	);
 	let received = 0;
 	const collect = async (
@@ -836,19 +839,22 @@ async function smokeVersion(
 			for (;;) {
 				const { done, value } = await reader.read();
 				if (done) break;
+				const remaining = VERSION_OUTPUT_LIMIT_BYTES - received;
+				if (remaining > 0) chunks.push(value.subarray(0, remaining));
 				received += value.byteLength;
-				if (received > VERSION_OUTPUT_LIMIT_BYTES) terminate();
-				else chunks.push(value);
+				if (received > VERSION_OUTPUT_LIMIT_BYTES)
+					terminate(`output exceeded ${VERSION_OUTPUT_LIMIT_BYTES} bytes`);
 			}
 		} finally {
 			reader.releaseLock();
 		}
-		return terminated ? "" : Buffer.concat(chunks).toString("utf8");
+		return Buffer.concat(chunks).toString("utf8");
 	};
 	let exitCode: number | null;
 	let stdout: string;
+	let stderr: string;
 	try {
-		[exitCode, stdout] = await Promise.all([
+		[exitCode, stdout, stderr] = await Promise.all([
 			probe.exited,
 			collect(probe.stdout),
 			collect(probe.stderr),
@@ -859,20 +865,22 @@ async function smokeVersion(
 	const version = stdout.trim();
 	// Release builds print their source commit as build metadata, e.g. 0.37.26+76cb730bc.
 	const release = version.replace(/\+.*$/, "");
-	if (
-		terminated ||
-		exitCode !== 0 ||
-		received > VERSION_OUTPUT_LIMIT_BYTES ||
-		(expected !== undefined && release !== expected)
-	) {
-		throw new Error(
-			expected
-				? `Downloaded artifact failed the version smoke test (expected ${expected}; time and output are bounded)`
-				: "Previous binary failed its version smoke test (time and output are bounded)",
-		);
+	if (!failure && exitCode !== 0) failure = `exit code ${exitCode}`;
+	if (!failure && expected !== undefined && release !== expected)
+		failure = "version mismatch";
+	if (!failure) {
+		try {
+			parseSemVer(version);
+			return version;
+		} catch {
+			failure = "invalid version";
+		}
 	}
-	parseSemVer(version);
-	return version;
+	const subject = expected ? "Downloaded artifact" : "Local binary";
+	const preview = (text: string) => JSON.stringify(text.trim().slice(0, 128));
+	throw new Error(
+		`${subject} failed the version smoke test (${failure}${expected ? `, expected ${expected}` : ""}, stdout=${preview(stdout)}, stderr=${preview(stderr)})`,
+	);
 }
 
 function durableCopy(source: string, destination: string): void {
