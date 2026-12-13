@@ -120,11 +120,6 @@ export class RunnerToolChoice {
 			: this.routingRule(item, policy).routes;
 	}
 
-	/** The offer real picks use; shadow mode runs on the rules. */
-	liveOffer(policy = this.host.policy): "rules" | "all" {
-		return routeOffer(policy) === "all" ? "all" : "rules";
-	}
-
 	private routeMenuChoice(
 		item: DispatchItem,
 		executor: LocalExecutor,
@@ -141,7 +136,7 @@ export class RunnerToolChoice {
 		)
 			return undefined;
 		try {
-			const route = this.host.route(item, executor, policy, {
+			const route = this.host.offers.route(item, executor, policy, {
 				stick: true,
 				modelChoice,
 				paceFallbackMenu,
@@ -158,7 +153,7 @@ export class RunnerToolChoice {
 		item: DispatchItem,
 		policy: RoutingPolicy,
 		executor: LocalExecutor,
-		offer = this.liveOffer(policy),
+		offer = this.host.offers.liveOffer(policy),
 	) {
 		return (
 			policy.tools?.[executor]?.menu ??
@@ -207,7 +202,7 @@ export class RunnerToolChoice {
 				choice.model === pick.model &&
 				(runnerChoiceEffort(choice) ?? null) === pick.effort,
 		);
-		const load = this.host.toolLoad(Date.now());
+		const load = this.host.offers.toolLoad(Date.now());
 		let route =
 			(settings || (pick.model === null && menu.length === 0)) &&
 			this.routeMenuChoice(
@@ -335,7 +330,7 @@ export class RunnerToolChoice {
 		};
 		const difficulty = taskDifficulty(labels);
 		const now = Date.now();
-		const load = this.host.toolLoad(now);
+		const load = this.host.offers.toolLoad(now);
 		const pressure = ({
 			pace,
 			creditPace,
@@ -469,7 +464,7 @@ export class RunnerToolChoice {
 				}),
 			};
 		};
-		const live = buildOffer(this.liveOffer());
+		const live = buildOffer(this.host.offers.liveOffer());
 		const { offered, candidates } = live;
 		const menu =
 			refusedMove?.menu ??
@@ -731,7 +726,7 @@ export class RunnerToolChoice {
 								item.id,
 								`${detail}; already moved from ${from} to ${executor}`,
 							);
-							this.host.recordPick(item, executor);
+							this.host.offers.recordPick(item, executor);
 							remember(pick);
 							return fresh;
 						}
@@ -796,7 +791,7 @@ export class RunnerToolChoice {
 			item.id,
 			updated ? `${detail}; moved from ${from}` : detail,
 		);
-		this.host.recordPick(item, executor);
+		this.host.offers.recordPick(item, executor);
 		remember(pick);
 		return updated ?? false;
 	}
@@ -907,7 +902,7 @@ export class RunnerToolChoice {
 
 	/** Says why the task waits when every tool its rule offers is unavailable. */
 	private toolsUnavailable(item: DispatchItem) {
-		const offer = this.liveOffer();
+		const offer = this.host.offers.liveOffer();
 		const now = Date.now();
 		const tools = this.routingRoutes(item, this.host.policy, offer).map(
 			(route) => ({

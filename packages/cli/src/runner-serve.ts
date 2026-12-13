@@ -28,8 +28,6 @@ import {
 	effortSchema,
 	t3OptionsSchema,
 	laneLimitsSchema,
-	type RunnerModelChoice,
-	runnerCapabilitiesSchema,
 } from "@tedix/api-contract/schemas/runner-routing";
 import { RouteReasonSchema } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { ResolvedRoutingModeSchema } from "@tedix/api-contract/schemas/routing-mode";
@@ -113,7 +111,6 @@ import {
 import { setTimeout as sleep } from "node:timers/promises";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import type { ReportedProviderStatus } from "@tedix/api-contract/schemas/dispatcher-health";
 import { antigravityCommand } from "./antigravity-config";
 import {
 	dispatchRequestsDirectory,
@@ -124,7 +121,6 @@ import { laneReservedActions, userPresenceStep } from "./lane-reserved-actions";
 import { freshPlanReading, runnerPlanUsage } from "./lane-budget";
 import {
 	estimateSubscriptionShare,
-	estimateWeeklySubscriptionUse,
 	measureSubscriptionUsage,
 	subscriptionWindowTokens,
 } from "./lane-attempt-pricing";
@@ -143,11 +139,7 @@ import {
 	type LocalExecutor,
 	type ExecutorAvailability,
 } from "./lane-routing";
-import {
-	offersLocalModel,
-	routeLocalWork,
-	type LocalModelServers,
-} from "./scheduler-placement";
+import { offersLocalModel, routeLocalWork } from "./scheduler-placement";
 import { ruleFor } from "./lane-route-pool";
 import {
 	executorBackoff,
@@ -155,10 +147,6 @@ import {
 	allowanceForRouting,
 	nearLimitFor,
 	withPreviousUsage,
-	weeklyPace,
-	freshWeeklySubscriptionUse,
-	startupCreditKey,
-	type BudgetSnapshot,
 	type AttemptQuotaSample,
 	type ExecutorBudgets,
 } from "./scheduler-pacing";
@@ -167,7 +155,6 @@ import { BOOTSTRAP_AWAITING_APPROVAL } from "./external-agent-gateway";
 import {
 	cachedExecutorProbe,
 	probeExecutorVersion,
-	probeTediLane,
 } from "./lane-executor-probe";
 import { toolAvailability } from "./scheduler-placement-command";
 import { runnerOnMenu } from "./runner-policy-client";
@@ -178,7 +165,6 @@ import { laneAgentExecutable, type LaneAgent } from "./lane-agent";
 import { AgentUnavailable, whileAgentUnavailable } from "./agent-unavailable";
 import { UUID_RE } from "./work-identity";
 import { devinAvailability, isDevinSessionBusy } from "./devin-lane-thread";
-import { configuredLocalServers } from "./local-model-servers";
 import { createDevinWorkBridge } from "./devin-work-bridge";
 import { laneChildEnv } from "./lane-child-env";
 import { reapLaneProcess } from "./lane-process-recovery";
@@ -251,7 +237,6 @@ import {
 	peerDispatcherIdentityApprovals,
 	readDispatcherIdentityApprovals,
 	recordDispatcherIdentityApprovals,
-	recordDispatcherProviders,
 	recordT3Name,
 	recordT3Problem,
 	observeDispatcherSkip,
@@ -264,7 +249,7 @@ import {
 	writeDispatcherHealthSource,
 	type LocalDispatcherHealth,
 } from "./dispatcher-health";
-import { readToolLoad, recordToolPick, type ToolLoad } from "./lane-tool-load";
+import { type ToolLoad } from "./lane-tool-load";
 import {
 	observeUnavailableRunners,
 	idleReason,
@@ -369,6 +354,7 @@ import {
 	LaneCommitFetchError,
 } from "./lane-landing";
 import { RunnerToolChoice } from "./runner-placement";
+import { RunnerOffers } from "./runner-offers";
 
 class RunnerIdentityApprovalError extends Error {}
 
@@ -609,16 +595,7 @@ export class WorkRunner {
 		);
 	}
 	private budgets: ExecutorBudgets = {};
-	private weeklySubscriptionReads = new Map<
-		string,
-		{
-			startedAt: number;
-			plan: BudgetSnapshot["plan"];
-			use?: BudgetSnapshot["subscriptionUse"];
-		}
-	>();
 	private attemptQuota = new Map<string, AttemptQuotaSample[]>();
-	private creditDailySpendUsd = new Map<string, number>();
 	private configuredProbes = cachedExecutorProbe<string>(probeExecutorVersion);
 	private availability = Object.fromEntries(
 		localExecutors.map((key) => [key, { available: true }]),
@@ -709,9 +686,10 @@ export class WorkRunner {
 			() => this.call(["work", "runner-policy-get"]),
 			this.deps,
 			this.availability,
-			() => this.tediStatus(),
+			() => this.offers.tediStatus(),
 		);
-		this.availability.tedi = this.tediStatus();
+		this.offers = new RunnerOffers(this.offersHost());
+		this.availability.tedi = this.offers.tediStatus();
 		const budgetPath = join(directory, "budgets.state");
 		if (existsSync(budgetPath))
 			this.budgets = JSON.parse(readFileSync(budgetPath, "utf8"));
@@ -795,7 +773,7 @@ export class WorkRunner {
 		const path = join(this.directory, "budgets.state");
 		writeFileSync(`${path}.tmp`, JSON.stringify(this.budgets), { mode: 0o600 });
 		renameSync(`${path}.tmp`, path);
-		this.reportProviderAllowances();
+		this.offers.reportProviderAllowances();
 	}
 	private recordLimit(
 		executor: LocalExecutor,
@@ -1295,7 +1273,7 @@ export class WorkRunner {
 				}
 				await this.routing.refresh();
 				if (this.policy.startupCredits)
-					this.refreshCreditSpend(receipts, Date.now());
+					this.offers.refreshCreditSpend(receipts, Date.now());
 				if ((await this.selectAuto(item, record)) !== undefined) return true;
 				if ((await this.placement.chooseTool(item, record)) !== false)
 					return true;
@@ -1457,7 +1435,7 @@ export class WorkRunner {
 					traits.probeKind === "hosted"
 						? await this.t3Availability(executor)
 						: traits.probeKind === "remote-workspace"
-							? this.tediStatus()
+							? this.offers.tediStatus()
 							: definition
 								? await this.configuredProbes(definition.command[0])
 								: await this.deps.available(executor);
@@ -1484,7 +1462,7 @@ export class WorkRunner {
 					this.options.executor === executor ||
 					this.options.executor === "any-local"
 				) {
-					probe = await this.checkPreflight(executor, probe);
+					probe = await this.offers.checkPreflight(executor, probe);
 				}
 				this.availability[executor] = probe;
 				const prior = this.budgets[executor];
@@ -1507,7 +1485,7 @@ export class WorkRunner {
 				this.budgets[executor] = {
 					...reading!,
 					subscriptionUse: probe.available
-						? this.weeklySubscriptionUse(
+						? this.offers.weeklySubscriptionUse(
 								executor,
 								traits.subscriptionUsageLedger,
 								reading,
@@ -1565,7 +1543,7 @@ export class WorkRunner {
 		const { receipts: retained, blockers } = this.scanReceipts();
 		this.attemptQuota.clear();
 		const now = Date.now();
-		this.refreshCreditSpend(retained, now);
+		this.offers.refreshCreditSpend(retained, now);
 		const recent = now - 7 * 86_400_000;
 		for (const row of retained) {
 			const model = row.routing?.configuredModel;
@@ -2449,7 +2427,7 @@ export class WorkRunner {
 							return this.placement.canChooseSettings(item, this.policy)
 								? this.placement.routeWithPick(item, this.policy, previous)
 										.route
-								: this.route(item, undefined, this.policy, {
+								: this.offers.route(item, undefined, this.policy, {
 										stick: true,
 									});
 						} catch (error) {
@@ -2715,7 +2693,7 @@ export class WorkRunner {
 			return;
 		const now = Date.now();
 		this.takeoverCheckedAt = now;
-		if (!this.hasToolCapacity(executor, this.toolLoad(now), now)) return;
+		if (!this.hasToolCapacity(executor, this.offers.toolLoad(now), now)) return;
 		for (const [donor, unavailable] of this.unavailable) {
 			const minutes = this.options.idleTakeoverMinutes ?? 15;
 			if (
@@ -3087,7 +3065,7 @@ export class WorkRunner {
 			if (
 				typeof assigned === "string" &&
 				agentTraits(assigned).probeKind === "remote-workspace" &&
-				!this.tediStatus().available
+				!this.offers.tediStatus().available
 			)
 				continue;
 			const done = proposedAcceptance(item, this.options.executor);
@@ -3168,7 +3146,7 @@ export class WorkRunner {
 				eligible.map(async (executor) => {
 					const available = this.availability[executor];
 					if (!available) return;
-					this.availability[executor] = await this.checkPreflight(
+					this.availability[executor] = await this.offers.checkPreflight(
 						executor,
 						available,
 					);
@@ -3183,7 +3161,7 @@ export class WorkRunner {
 				}),
 			);
 			const now = Date.now();
-			const load = this.toolLoad(now);
+			const load = this.offers.toolLoad(now);
 			const roomy = eligible.filter((executor) =>
 				this.hasToolCapacity(executor, load, now),
 			);
@@ -3233,161 +3211,32 @@ export class WorkRunner {
 			defaultRunnerChecks.differentModel;
 		return differentModel ? item.metadata?.reviewExcludedLane : undefined;
 	}
-
-	private refreshCreditSpend(receipts: readonly Receipt[], now: number) {
-		this.creditDailySpendUsd.clear();
-		if (!this.policy.startupCredits) return;
-		const counted = new Set<string>();
-		for (const receipt of receipts) {
-			const executor = receipt.routing?.executor;
-			const model = receipt.routing?.configuredModel;
-			const finishedAt = Date.parse(receipt.telemetry?.finishedAt ?? "");
-			if (
-				receipt.phase !== "settled" ||
-				!receipt.attemptId ||
-				counted.has(receipt.attemptId) ||
-				!(finishedAt > now - 86_400_000 && finishedAt <= now) ||
-				typeof executor !== "string" ||
-				receipt.pricing?.basis === "subscription_share"
-			)
-				continue;
-			const key = startupCreditKey(
-				executor,
-				typeof model === "string" ? model : undefined,
-			);
-			const costMicros = receiptCostMicros(receipt);
-			if (costMicros === undefined) continue;
-			const previous = this.creditDailySpendUsd.get(key) ?? 0;
-			this.creditDailySpendUsd.set(key, previous + costMicros / 1_000_000);
-			counted.add(receipt.attemptId);
-		}
-	}
-
-	private route(
-		item: DispatchItem,
-		executor = String(assignedExecutor(item)),
-		policy = this.policy,
-		options?: {
-			stick?: boolean;
-			modelChoice?: RunnerModelChoice;
-			paceFallbackMenu?: readonly RunnerModelChoice[];
-			retry?: ReturnType<typeof failedRoute>;
-			load?: Record<LocalExecutor, ToolLoad>;
-			offer?: "rules" | "all";
-		},
-	) {
-		const metadata = item.metadata ?? {};
-		const excludedLane = this.reviewExcludedLane(item);
-		const block = metadata.runBlock;
-		const capabilityBlock =
-			isRecord(block) &&
-			block.kind === "capability" &&
-			block.version === item.version
-				? block
-				: undefined;
-		const capabilities = Array.isArray(metadata.runnerCapabilities)
-			? metadata.runnerCapabilities.filter(
-					(capability): capability is string => typeof capability === "string",
-				)
-			: [];
-		// Send the full offer so the API can explain refusals. Check again
-		// when launching a saved pick or running without a placement request.
-		if (!options?.offer && metadata.requiredCapabilities !== undefined)
-			capabilities.push(
-				...runnerCapabilitiesSchema.parse(metadata.requiredCapabilities),
-			);
-		if (typeof capabilityBlock?.capability === "string")
-			capabilities.push(capabilityBlock.capability);
-		const excludedExecutors = Array.isArray(capabilityBlock?.excludedExecutors)
-			? capabilityBlock.excludedExecutors.filter(
-					(excluded): excluded is string => typeof excluded === "string",
-				)
-			: undefined;
-		const reviewPolicy = {
-			...policy,
-			rules: policy.rules.map((rule) => {
-				let routes = rule.routes;
-				if (
-					typeof excludedLane === "string" &&
-					excludedLane !== "any-local" &&
-					excludedLane !== executor
-				) {
-					const other = routes.filter(
-						(route) => route.executor !== excludedLane,
-					);
-					if (other.length) routes = other;
-				}
-				return { ...rule, routes };
-			}),
+	private readonly offers: RunnerOffers;
+	private offersHost() {
+		const runner = this;
+		return {
+			get policy() {
+				return runner.policy;
+			},
+			reviewExcludedLane: this.reviewExcludedLane.bind(this),
+			availability: this.availability,
+			identityApproval: this.identityApproval.bind(this),
+			ownerEnv: this.ownerEnv,
+			deps: this.deps,
+			options: this.options,
+			get budgets() {
+				return runner.budgets;
+			},
+			attemptQuota: this.attemptQuota,
+			get organizationPolicy() {
+				return runner.organizationPolicy;
+			},
+			directory: this.directory,
+			preflight: this.preflight,
+			log: this.log,
 		};
-		const load = options?.load ?? this.toolLoad(Date.now());
-		const availability = { ...this.availability };
-		if (!options?.stick) {
-			for (const executor of policyExecutors(policy)) {
-				const reason = this.identityApproval(executor);
-				if (reason) availability[executor] = { available: false, reason };
-			}
-		}
-		return routeLocalWork(
-			{
-				executor,
-				id: item.id,
-				required: laneDispatchModelRequirement(metadata.laneDispatch),
-				tags: Array.isArray(metadata.tags)
-					? metadata.tags.filter(
-							(tag): tag is string => typeof tag === "string",
-						)
-					: [],
-				size: typeof metadata.size === "string" ? metadata.size : undefined,
-				...routingLabels(item),
-				deadline: item.deadline ?? item.dueDate ?? undefined,
-				capabilities,
-				// Before claiming Auto, match the route's declared capabilities.
-				// Already-assigned Work uses the principal's server-side grants.
-				requiredCapabilities:
-					assignedExecutor(item) === "any-local"
-						? item.requiredCapabilities
-						: undefined,
-				excludedExecutors,
-				machine: machineToolsIdentity(this.ownerEnv).machineName,
-				requiresBrowser: item.workKind === "browser",
-				requiresRepository:
-					Boolean(requiredRepository(item)) ||
-					((item.workKind !== "research" ||
-						metadata.requiresRepository !== false) &&
-						this.deps.hasRepository(this.options.repo)),
-				keepsTool: keepsItsTool(item),
-			},
-			reviewPolicy,
-			availability,
-			this.budgets,
-			Date.now(),
-			{
-				modelChoice: options?.modelChoice,
-				paceFallbackMenu: options?.paceFallbackMenu,
-				retry: options?.retry,
-				// Auto Work routed here without Clef keeps its rule's routes.
-				offer:
-					options?.offer ??
-					(executor === "any-local"
-						? "rules"
-						: this.placement.liveOffer(policy)),
-				attemptSamples: (executor, model) =>
-					this.attemptQuota.get(JSON.stringify([executor, model])) ?? [],
-				creditDailySpendUsd: this.creditDailySpendUsd,
-				localModels: this.localModelRoutes(),
-				providerPicks: load["t3"]?.providerPicks,
-				providerRecent: (executor, provider) =>
-					load[executor]?.providerRecent?.[provider],
-				picks:
-					executor === "any-local"
-						? Object.fromEntries(
-								Object.entries(load).map(([id, row]) => [id, row.picks]),
-							)
-						: undefined,
-			},
-		);
 	}
+
 	private async t3Availability(
 		executor: LocalExecutor,
 	): Promise<ExecutorAvailability> {
@@ -3436,7 +3285,7 @@ export class WorkRunner {
 							)
 						)
 							return provider;
-						const use = this.weeklySubscriptionUse(
+						const use = this.offers.weeklySubscriptionUse(
 							`host:${provider.id}`,
 							ledger,
 							provider.quota(""),
@@ -3462,240 +3311,6 @@ export class WorkRunner {
 			return { available: false, preflightFailed: true, reason };
 		}
 	}
-	private weeklySubscriptionUse(
-		key: string,
-		ledger: Parameters<typeof estimateWeeklySubscriptionUse>[0] | undefined,
-		reading: BudgetSnapshot | undefined,
-	) {
-		const now = Date.now();
-		if (
-			!ledger ||
-			reading?.source !== "native" ||
-			!reading.readingSource ||
-			reading.observedAt > now ||
-			now - reading.observedAt > this.policy.signalMaxAgeMs
-		)
-			return;
-		const existing = this.weeklySubscriptionReads.get(key);
-		const previous = existing?.plan === reading.plan ? existing : undefined;
-		if (previous && now - previous.startedAt < 30 * 60_000) return previous.use;
-		const sample = { startedAt: now, plan: reading.plan, use: previous?.use };
-		this.weeklySubscriptionReads.set(key, sample);
-		void estimateWeeklySubscriptionUse(ledger, this.ownerEnv, reading).then(
-			(use) => {
-				sample.use = use;
-			},
-		);
-		return sample.use;
-	}
-
-	private localModelServers: ReportedProviderStatus[] = [];
-	private localModelServersAt = 0;
-	private refreshLocalModelServers() {
-		if (Date.now() - this.localModelServersAt < 60_000) return;
-		this.localModelServersAt = Date.now();
-		void this.deps
-			.discoverLocalModelServers(process.env)
-			.then((servers) => {
-				this.localModelServers = servers;
-				this.recordProviderAllowances();
-			})
-			.catch(() => {});
-	}
-	/**
-	 * Every model server this machine probes or the organization lists as
-	 * local, whether the organization switched it on, and the models it is
-	 * serving here now. Routing leaves a local model to the machine serving it.
-	 */
-	private localModelRoutes(): LocalModelServers {
-		const providers = effectiveProviders(this.organizationPolicy?.policy);
-		const keys = new Set([
-			...configuredLocalServers(process.env).map(({ id }) => `opencode/${id}`),
-			...Object.entries(providers)
-				.filter(([, provider]) => provider.kind === "local")
-				.map(([id]) => id),
-		]);
-		return new Map(
-			[...keys].map((key) => [
-				key,
-				{
-					enabled: providers[key]?.enabled === true,
-					models: (
-						this.localModelServers.find(({ id }) => id === key)?.models ?? []
-					).map(({ id }) => id),
-					contexts: new Map(
-						(
-							this.localModelServers.find(({ id }) => id === key)?.models ?? []
-						).flatMap(({ id, contextLength }) =>
-							contextLength ? [[id, contextLength] as const] : [],
-						),
-					),
-				},
-			]),
-		);
-	}
-
-	private reportProviderAllowances() {
-		try {
-			this.recordProviderAllowances();
-			this.refreshLocalModelServers();
-		} catch {
-			// A provider that cannot report telemetry can still run Work.
-		}
-	}
-
-	private recordProviderAllowances() {
-		const now = Date.now();
-		const recent = readToolLoad(
-			this.directory,
-			now,
-			true,
-			policyExecutors(this.policy),
-		);
-		const reportBackoff = (
-			budget?: BudgetSnapshot,
-			failures?: NonNullable<ToolLoad["providerRecent"]>[string],
-		) => {
-			const fast =
-				(failures?.fastFailureBackoffUntil ?? 0) > (budget?.backoffUntil ?? 0);
-			const end = fast
-				? failures?.fastFailureBackoffUntil
-				: budget?.backoffUntil;
-			const start = fast
-				? failures?.fastFailureBackoffStartedAt
-				: budget?.backoffStartedAt;
-			return {
-				backoffUntil: end ? new Date(end).toISOString() : null,
-				backoffStartedAt: start ? new Date(start).toISOString() : undefined,
-				backoffKind: end
-					? fast
-						? ("fast-failures" as const)
-						: (budget?.backoffKind ?? ("budget" as const))
-					: null,
-			};
-		};
-		const reportSubscriptionUse = (use: BudgetSnapshot["subscriptionUse"]) =>
-			use && {
-				interactivePercent: use.interactivePercent,
-				runnerPercent: use.runnerPercent,
-			};
-		const reportPace = (pace: ReturnType<typeof weeklyPace>) =>
-			pace
-				? {
-						ahead: pace.ahead || pace.forecastAhead || pace.floorReached,
-						usedPercent: Math.min(100, Math.max(0, pace.usedPercent)),
-						allowedPercent: pace.allowedPercent,
-						reservePercent: pace.reservePercent,
-						subscriptionUse: reportSubscriptionUse(pace.subscriptionUse),
-						burnPercentPerHour: pace.burnPercentPerHour,
-						floorAt:
-							pace.forecastAhead && pace.hoursToFloor !== undefined
-								? new Date(now + pace.hoursToFloor * 3_600_000).toISOString()
-								: undefined,
-						resetsAt: new Date(pace.resetAt).toISOString(),
-					}
-				: null;
-		const host = policyExecutors(this.policy).find(
-			(executor) => agentTraits(executor).hostedMultiProvider,
-		);
-		const backoffs = host ? this.budgets[host]?.providerBackoffs : undefined;
-		const hosted = host ? (this.availability[host]?.t3?.providers ?? []) : [];
-		const direct = policyExecutors(this.policy).flatMap((executor) => {
-			const availability = this.availability[executor];
-			if (!availability || executor === host) return [];
-			const id = agentTraits(executor).planLimits?.driver ?? executor;
-			const budget = this.budgets[executor];
-			const pace = weeklyPace(this.policy, executor, budget, now);
-			const quota = runnerPlanUsage(budget);
-			const window = quota?.windows
-				.filter(
-					(window) =>
-						window.usedPercent !== undefined &&
-						(!window.resetAt || window.resetAt > now),
-				)
-				.sort((a, b) => b.usedPercent! - a.usedPercent!)[0];
-			const failures = Object.values(
-				recent[executor]?.providerRecent ?? {},
-			).reduce(
-				(total, sample) => ({
-					attempts: total.attempts + sample.attempts,
-					fastFailures: total.fastFailures + sample.fastFailures,
-				}),
-				{ attempts: 0, fastFailures: 0 },
-			);
-			return [
-				{
-					id,
-					executor,
-					name: executorName(executor, this.policy),
-					connected: availability.available,
-					allowanceLeftPercent: window
-						? 100 - window.usedPercent!
-						: pace
-							? 100 - pace.usedPercent
-							: null,
-					resetsAt: window?.resetAt
-						? new Date(window.resetAt).toISOString()
-						: !window && pace
-							? new Date(pace.resetAt).toISOString()
-							: null,
-					...reportBackoff(budget),
-					recentFailures: failures,
-					subscriptionUse: reportSubscriptionUse(
-						freshWeeklySubscriptionUse(budget, now),
-					),
-					pace: reportPace(pace),
-				},
-			];
-		});
-		recordDispatcherProviders(this.directory, [
-			...hosted.map((provider) => {
-				const quota = provider.quota?.("");
-				const window = (quota?.windows ?? [])
-					.filter(
-						(window) =>
-							typeof window.usedPercent === "number" &&
-							(!window.resetAt || window.resetAt > now),
-					)
-					.sort((a, b) => b.usedPercent! - a.usedPercent!)[0];
-				const failures = host
-					? recent[host]?.providerRecent?.[provider.id]
-					: undefined;
-				const pace = weeklyPace(this.policy, provider.id, quota, now, host);
-				return {
-					id: provider.id,
-					executor: host,
-					name: provider.name ?? provider.id,
-					connected: provider.available,
-					planUsage: runnerPlanUsage(provider.planQuota?.()),
-					...(provider.status ? { status: provider.status } : {}),
-					...(provider.version ? { version: provider.version } : {}),
-					...(provider.account ? { account: provider.account } : {}),
-					...(provider.versionIssue
-						? { versionIssue: provider.versionIssue }
-						: {}),
-					...(provider.recommendedVersion
-						? { recommendedVersion: provider.recommendedVersion }
-						: {}),
-					allowanceLeftPercent: window
-						? Math.max(0, Math.min(100, 100 - window.usedPercent!))
-						: null,
-					resetsAt: window?.resetAt
-						? new Date(window.resetAt).toISOString()
-						: null,
-					...reportBackoff(backoffs?.[provider.id], failures),
-					recentFailures: failures ?? { attempts: 0, fastFailures: 0 },
-					subscriptionUse: reportSubscriptionUse(
-						freshWeeklySubscriptionUse(quota, now),
-					),
-					pace: reportPace(pace),
-					...(provider.models ? { models: provider.models } : {}),
-				};
-			}),
-			...direct,
-			...this.localModelServers,
-		]);
-	}
 
 	private async stopExpiredT3(row: Receipt): Promise<boolean> {
 		const key = row.session && currentSessionKey(row.session);
@@ -3719,82 +3334,6 @@ export class WorkRunner {
 			}
 		} catch {}
 		return false;
-	}
-	private async checkPreflight(
-		executor: LocalExecutor,
-		available: ExecutorAvailability,
-	): Promise<ExecutorAvailability> {
-		const traits = agentTraits(executor);
-		const models = new Set<string | undefined>();
-		if (traits.skipsLocalPreflight) return available;
-		if (traits.preflightPerModel) {
-			for (const rule of this.policy.rules) {
-				for (const route of rule.routes) {
-					if (route.executor === executor)
-						models.add(this.policy.opencodeModel ?? route.model);
-				}
-			}
-		}
-		if (!models.size)
-			models.add(
-				traits.preflightPerModel ? this.policy.opencodeModel : undefined,
-			);
-		if (traits.preflightPerModel)
-			for (const choice of this.policy.tools?.[executor]?.menu ?? [])
-				models.add(choice.model);
-		const modelFailures = new Map<string | undefined, string>();
-		for (const model of models) {
-			const failure = await this.preflight(executor, model);
-			if (failure) modelFailures.set(model, failure);
-		}
-		if (modelFailures.size === models.size)
-			return {
-				available: false,
-				preflightFailed: true,
-				reason: [...new Set(modelFailures.values())].join("; "),
-			};
-		return modelFailures.size ? { ...available, modelFailures } : available;
-	}
-	private tediStatus() {
-		const scope = this.options.scope;
-		return probeTediLane(this.policy.tedi, this.ownerEnv, {
-			workspace: scope[scope.indexOf("--workspace") + 1]!,
-			organization: scope[scope.indexOf("--organization") + 1]!,
-		});
-	}
-	// Every runner on this Mac keeps its records beside this one.
-	private toolLoad(now: number) {
-		return readToolLoad(
-			basename(dirname(this.directory)) === "dispatchers"
-				? dirname(this.directory)
-				: this.directory,
-			now,
-			basename(dirname(this.directory)) !== "dispatchers",
-			policyExecutors(this.policy),
-		);
-	}
-	private recordPick(
-		item: DispatchItem,
-		executor: LocalExecutor,
-		provider?: string,
-		tier?: string,
-	) {
-		try {
-			recordToolPick(
-				basename(dirname(this.directory)) === "dispatchers"
-					? dirname(this.directory)
-					: this.directory,
-				item.id,
-				item.version,
-				executor,
-				Date.now(),
-				provider && tier
-					? { provider, tier, workKind: item.workKind }
-					: undefined,
-			);
-		} catch (error) {
-			this.log("tool-pick-record-failed", item.id, String(error));
-		}
 	}
 	/**
 	 * The one check that decides whether an executor may take a new run now.
@@ -3847,8 +3386,7 @@ export class WorkRunner {
 			get policy() {
 				return runner.policy;
 			},
-			route: this.route.bind(this),
-			toolLoad: this.toolLoad.bind(this),
+			offers: this.offers,
 			options: this.options,
 			deps: this.deps,
 			ownerEnv: this.ownerEnv,
@@ -3857,7 +3395,6 @@ export class WorkRunner {
 			budgets: this.budgets,
 			call: this.call,
 			log: this.log,
-			recordPick: this.recordPick.bind(this),
 			wakeRunner: this.wakeRunner.bind(this),
 			postedChoices: this.postedChoices,
 			availability: this.availability,
@@ -4376,7 +3913,7 @@ export class WorkRunner {
 					}),
 				);
 			}
-			const tediStatus = this.tediStatus();
+			const tediStatus = this.offers.tediStatus();
 			if (!tediStatus.available || requestedRun.getStore()?.direct)
 				this.availability.tedi = tediStatus;
 			const adoptedExecutor = receiptSessionExecutor(adopted?.session) as
@@ -4471,7 +4008,7 @@ export class WorkRunner {
 						try {
 							// A resumed session cannot change harness; its Attempt and
 							// lease stay bound to the adopted executor.
-							return this.route(item, adoptedExecutor, policy, {
+							return this.offers.route(item, adoptedExecutor, policy, {
 								stick: true,
 							});
 						} catch (error) {
@@ -4515,7 +4052,7 @@ export class WorkRunner {
 						}
 					})()
 				: (chosen.route ??
-					this.route(item, undefined, policy, {
+					this.offers.route(item, undefined, policy, {
 						retry,
 						stick: true,
 					}));
@@ -5244,7 +4781,7 @@ export class WorkRunner {
 						offersLocalModel(
 							executor,
 							selection.model,
-							this.localModelRoutes(),
+							this.offers.localModelRoutes(),
 						);
 					if (
 						menu &&
@@ -5487,7 +5024,12 @@ export class WorkRunner {
 				} satisfies RouteIdentity;
 			}
 			if (!adopted)
-				this.recordPick(item, executor, selectedProvider, selection.tier);
+				this.offers.recordPick(
+					item,
+					executor,
+					selectedProvider,
+					selection.tier,
+				);
 			if (!adopted && previousSession && previousSession !== heldThread)
 				receipt.inheritedProviderSession = thread.thread.id === previousSession;
 			receipt.pricing ??= resolveAttemptPricing(
@@ -6325,11 +5867,13 @@ ${message.body}`,
 				item.workKind === "research" &&
 				!isCheck &&
 				!executorTraits.schemaResult &&
-				this.localModelRoutes().has(
-					hosted
-						? t3ProviderKey(thread.modelProvider, thread.model)
-						: `${executor}/${thread.modelProvider}`,
-				);
+				this.offers
+					.localModelRoutes()
+					.has(
+						hosted
+							? t3ProviderKey(thread.modelProvider, thread.model)
+							: `${executor}/${thread.modelProvider}`,
+					);
 			const localResultInstruction = `Write your answer first. End your final answer with exactly one TEDIX_LANE_RESULT JSON line without backticks. A successful reply has this layout:
 
 [Your actual answer to the task]
@@ -6865,7 +6409,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 						turnBrief,
 						executorTraits.launch?.turnCommand(thread.thread.id) ?? [],
 					);
-				const status = this.tediStatus();
+				const status = this.offers.tediStatus();
 				if (!status.available) throw new Error(status.reason);
 				const configDir =
 					this.ownerEnv.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");
@@ -9292,7 +8836,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			);
 		}
 		this.save(path, receipt);
-		if (settled) this.reportProviderAllowances();
+		if (settled) this.offers.reportProviderAllowances();
 	}
 	/**
 	 * Answers, as this run's own session, the owner updates the agent never
