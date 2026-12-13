@@ -249,22 +249,23 @@ export const listRecoveryProjectionProcedure =
 export const getAgentScorecardProcedure =
 	workReadProjectionOs.getAgentScorecard.handler(async ({ context, input }) => {
 		const now = Date.now();
-		const activity = await readAgentScorecardActivity(context.db, {
+		const scope = {
 			orgId: requireOrgId(context),
 			projectId: input.projectId,
 			projectIds: input.projectIds,
 			viewerUserId: context.authType === "user" ? context.user?.sub : undefined,
-			since: new Date(now - 24 * 60 * 60 * 1000).toISOString(),
 			now: new Date(now).toISOString(),
-		});
-		const facts = await readAgentScorecardHistory(context.db, {
-			orgId: requireOrgId(context),
-			projectId: input.projectId,
-			projectIds: input.projectIds,
-			viewerUserId: context.authType === "user" ? context.user?.sub : undefined,
-			since: new Date(now - 30 * 86_400_000).toISOString(),
-			now: new Date(now).toISOString(),
-		});
+		};
+		const [activity, facts] = await Promise.all([
+			readAgentScorecardActivity(context.db, {
+				...scope,
+				since: new Date(now - 24 * 60 * 60 * 1000).toISOString(),
+			}),
+			readAgentScorecardHistory(context.db, {
+				...scope,
+				since: new Date(now - 30 * 86_400_000).toISOString(),
+			}),
+		]);
 		const tedis = summarizeTediScorecard(activity, now);
 		const daily = [
 			...summarizeDailyRunnerScorecard(facts, now),
