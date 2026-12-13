@@ -103,7 +103,12 @@ export async function changePendingWorkReviewPolicy(
 			"Only a person can change a pending Work review",
 		);
 	policy = normalizeWorkReviewPolicy(policy);
-	if (policy === normalizeWorkReviewPolicy(item.reviewPolicy)) return item;
+	const priorPolicy = normalizeWorkReviewPolicy(item.reviewPolicy);
+	const queuesCheck =
+		policy === "check" &&
+		(priorPolicy === "approval" ||
+			(!item.reviewWorkItemId && item.reviewRound === 0));
+	if (policy === priorPolicy && !queuesCheck) return item;
 	if (workReviewPolicy({ ...item, reviewPolicy: policy }) !== policy)
 		throw new WorkFactoryError(
 			"NOT_READY",
@@ -113,9 +118,8 @@ export async function changePendingWorkReviewPolicy(
 	const checks = await getRunnerChecks(db, item.orgId);
 	const items = coreTable(db, d1WorkItems);
 	const attempts = coreTable(db, d1WorkAttempts);
-	const switchToCheck = item.reviewPolicy === "approval" && policy === "check";
 	const completes = policy === "none";
-	const replacementId = switchToCheck ? crypto.randomUUID() : null;
+	const replacementId = queuesCheck ? crypto.randomUUID() : null;
 	const verification =
 		policy === "none" || !item.handedInAttemptId
 			? settlementVerification(undefined)
@@ -140,7 +144,7 @@ export async function changePendingWorkReviewPolicy(
 		policy === "approval" || completes
 			? null
 			: (replacementId ?? item.reviewWorkItemId);
-	const [delivery] = switchToCheck
+	const [delivery] = queuesCheck
 		? await db
 				.select({
 					sessionId: attempts.executorSessionId,
@@ -156,7 +160,7 @@ export async function changePendingWorkReviewPolicy(
 				)
 				.limit(1)
 		: [];
-	if (switchToCheck && !delivery)
+	if (queuesCheck && !delivery)
 		throw new WorkFactoryError(
 			"NOT_READY",
 			"The original hand-in Attempt could not be found",
@@ -169,7 +173,7 @@ export async function changePendingWorkReviewPolicy(
 			reviewerType: reviewerId ? "user" : null,
 			reviewerId,
 			reviewWorkItemId,
-			...(switchToCheck
+			...(queuesCheck
 				? { metadata: { ...item.metadata, reviewMaxRounds: checks.maxRounds } }
 				: {}),
 			reviewDueAt: completes ? null : reviewDue(at, checks),
@@ -185,7 +189,7 @@ export async function changePendingWorkReviewPolicy(
 				eq(items.version, item.version),
 				eq(items.disposition, "accepted"),
 				// Never point the original at a second check while one is open.
-				switchToCheck ? noOpenCheck(db, item) : undefined,
+				queuesCheck ? noOpenCheck(db, item) : undefined,
 			),
 		)
 		.returning({ id: items.id });
@@ -197,14 +201,16 @@ export async function changePendingWorkReviewPolicy(
 			actorId: actor.id,
 			at,
 			after: changed,
-			event: completes ? "work.completed" : "work.review_policy_changed",
+			event: completes
+				? "work.completed"
+				: priorPolicy === policy
+					? "work.review_queued"
+					: "work.review_policy_changed",
 			payload: {
 				priorReviewPolicy: item.reviewPolicy,
 				reviewPolicy: policy,
 				...(completes ? verification : {}),
-				...(completes && replacementId
-					? { reviewWorkItemId: replacementId }
-					: {}),
+				...(replacementId ? { reviewWorkItemId: replacementId } : {}),
 			},
 		}),
 		...(replacementId
@@ -217,7 +223,7 @@ export async function changePendingWorkReviewPolicy(
 							checks,
 							step: "check",
 							at,
-							after: changed,
+							after: sql`${items.reviewWorkItemId} = ${replacementId}`,
 							excludedSession: delivery,
 							excludedLane:
 								item.executorType === "external_agent"

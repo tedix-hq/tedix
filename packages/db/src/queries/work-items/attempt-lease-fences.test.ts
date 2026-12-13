@@ -1813,6 +1813,63 @@ describe("Work review on hand-in", () => {
 		});
 	});
 
+	it("shows a missing Check in readiness and queues it once when requested", async () => {
+		const { db } = await fixture();
+		await db.update(workItems).set({
+			reviewPolicy: "approval",
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner",
+		});
+		await settleWorkItemAttempt(db, {
+			...caller,
+			outcome: "succeeded",
+			settledAt: at,
+		});
+		const [unassigned] = await db
+			.update(workItems)
+			.set({ reviewPolicy: "check", reviewDueAt: null })
+			.where(eq(workItems.id, "work"))
+			.returning();
+		const requestedAt = "2026-10-01T00:02:00.000Z";
+		const readiness = await readWorkItemReadiness(db, {
+			orgId: "org",
+			workItemId: "work",
+			derivedAt: requestedAt,
+		});
+		expect(readiness?.readiness.reasons[0]?.detail).toBe(
+			"Handed in. Waiting for an independent Check to be assigned.",
+		);
+
+		const actor = { type: "user", id: "owner" };
+		const changed = await changePendingWorkReviewPolicy(
+			db,
+			unassigned!,
+			"check",
+			actor,
+			requestedAt,
+		);
+		expect(changed.reviewDueAt).toBeTruthy();
+		const retried = await changePendingWorkReviewPolicy(
+			db,
+			changed,
+			"check",
+			actor,
+			requestedAt,
+		);
+		expect(retried.reviewWorkItemId).toBe(changed.reviewWorkItemId);
+		expect(
+			await db
+				.select()
+				.from(workItems)
+				.where(eq(workItems.reviewOfWorkItemId, "work")),
+		).toMatchObject([
+			{
+				id: changed.reviewWorkItemId,
+				metadata: { reviewStep: "check", reviewExcludedSessionId: "session" },
+			},
+		]);
+	});
+
 	it("honors an explicit Check after self-verification and records a lead's closeout on both items", async () => {
 		const { db } = await fixture();
 		await db.update(projects).set({ metadata: {} });

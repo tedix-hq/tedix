@@ -1182,6 +1182,8 @@ export function workReviewWaitDetail(
 		return `Handed in. Waiting on ${item.reviewerId} for approval by ${item.reviewDueAt}.`;
 	if (awaitsEscalatedReviewDecision(item))
 		return `Handed in. The check after a rethink failed. The accountable owner can run tedix work decide-review ${item.id} close --reason "<reason>" or use recheck in place of close.`;
+	if (!item.reviewWorkItemId || !item.reviewDueAt)
+		return "Handed in. Waiting for an independent Check to be assigned.";
 	if (checkWait && !checkExecutorId)
 		return `Handed in. Check ${item.reviewWorkItemId}: ${checkWait}.`;
 	return checkExecutorId
