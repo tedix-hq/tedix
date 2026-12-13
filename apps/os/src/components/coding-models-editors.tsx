@@ -197,8 +197,8 @@ export function GoodAtPopover({
 				onChange={(event) => setLine(event.target.value)}
 			/>
 			<Text role="caption" tone="secondary">
-				A model with this line shows as Recommended, and Clef reads it when it
-				picks a model.
+				Tedix shows it as Recommended and uses it when choosing a model for a
+				task.
 			</Text>
 		</ModelEditorPopover>
 	);
