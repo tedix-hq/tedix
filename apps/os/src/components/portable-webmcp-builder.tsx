@@ -137,17 +137,18 @@ export function PortableWebMcpBuilder({
 					tone="strong"
 					id="portable-webmcp-heading"
 				>
-					Portable Layer 2 routes
+					Portable page tools
 				</Text>
 				<p className="text-kumo-subtle">
-					Build route tools from the installation’s admitted read-only catalog.
-					Each tenant publishes and rolls back independently.
+					Page tools let an assistant use selected tools on matching pages.
+					Publish to the selected site, choose other sites below to include
+					them, or restore an earlier revision to undo a release.
 				</p>
 			</div>
 			{query.isPending && <LoadingArea className="h-36" />}
 			{query.isError && (
 				<LoadError
-					title="Route configuration unavailable"
+					title="Page tool configuration unavailable"
 					error={query.error}
 					onRetry={() => {
 						void query.refetch();
@@ -158,24 +159,24 @@ export function PortableWebMcpBuilder({
 			)}
 			{query.data?.length === 0 && (
 				<Alert>
-					<AlertTitle>Create a tenant installation first</AlertTitle>
+					<AlertTitle>Add a site installation first</AlertTitle>
 					<AlertDescription>
-						Route tools are published to a signed installation, never an unbound
-						browser.
+						Tools are available only on pages opened from a signed site
+						installation.
 					</AlertDescription>
 				</Alert>
 			)}
 			{selected && (
 				<>
 					<Label className="grid gap-1">
-						Tenant installation
+						Site installation
 						<Select
 							value={selected.installationId}
 							onValueChange={(value) => value && setSelectedId(value)}
 						>
-							<SelectTrigger aria-label="Tenant installation">
+							<SelectTrigger aria-label="Site installation">
 								<SelectValue>
-									{`Tenant ${selected.externalTenantId} · revision ${selected.revision}`}
+									{`Site ${selected.externalTenantId} · revision ${selected.revision}`}
 								</SelectValue>
 							</SelectTrigger>
 							<SelectContent>
@@ -184,7 +185,7 @@ export function PortableWebMcpBuilder({
 										key={item.installationId}
 										value={item.installationId}
 									>
-										Tenant {item.externalTenantId} · revision {item.revision}
+										Site {item.externalTenantId} · revision {item.revision}
 									</SelectItem>
 								))}
 							</SelectContent>
@@ -213,7 +214,7 @@ function InstallationEditor({
 	const [profile, setProfile] = useState<PortableWebMcpProfile>(
 		configuration.profile ?? fallbackProfile ?? { version: 1, routes: [] },
 	);
-	const [changeSummary, setChangeSummary] = useState("Update route tools");
+	const [changeSummary, setChangeSummary] = useState("Update page tools");
 	const [actionDrafts, setActionDrafts] = useState<
 		Record<string, { prepareCallable?: string; convergeCallable?: string }>
 	>({});
@@ -265,9 +266,9 @@ function InstallationEditor({
 		<Surface tier="panel" className="grid gap-4 p-4">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div>
-					<p className="font-medium">Tenant {configuration.externalTenantId}</p>
+					<p className="font-medium">Site {configuration.externalTenantId}</p>
 					<p className="text-kumo-subtle type-tedix-label">
-						{configuration.hostTenantNamespace} · revision{" "}
+						{configuration.hostTenantNamespace} tool prefix · revision{" "}
 						{configuration.revision}
 					</p>
 				</div>
@@ -281,7 +282,7 @@ function InstallationEditor({
 					}
 				>
 					{configuration.activation.status === "ready"
-						? `${configuration.activation.routeCount} routes · ${configuration.activation.admittedToolCount} tools ready`
+						? `${configuration.activation.routeCount} page rules · ${configuration.activation.admittedToolCount} tools ready`
 						: configuration.activation.status === "blocked"
 							? `Blocked · ${configuration.activation.reasonCodes.join(", ")}`
 							: "Profile not published"}
@@ -477,7 +478,7 @@ function InstallationEditor({
 			<Label className="grid gap-1">
 				Change summary
 				<Input
-					aria-label="Route profile change summary"
+					aria-label="Page tool change summary"
 					value={changeSummary}
 					onChange={(event) => setChangeSummary(event.target.value)}
 				/>
@@ -485,15 +486,15 @@ function InstallationEditor({
 			{rolloutTargets.length > 0 && (
 				<p className="text-kumo-subtle type-tedix-label">
 					This revision will also be published to {rolloutTargets.length}{" "}
-					selected tenant{rolloutTargets.length === 1 ? "" : "s"} using each
-					tenant’s current revision fence.
+					selected {rolloutTargets.length === 1 ? "site" : "sites"}. Each site
+					is checked against its current revision before publishing.
 				</p>
 			)}
 			<Surface className="grid gap-2 p-3">
-				<p className="font-medium">Roll out to other tenants</p>
+				<p className="font-medium">Publish to other sites</p>
 				<p className="text-kumo-subtle type-tedix-label">
-					Choose installations explicitly. A stale tenant stops the rollout and
-					is not overwritten.
+					Choose sites to update. If a site’s revision changed since you loaded
+					it, publishing stops without overwriting that site.
 				</p>
 				{(
 					client.getQueryData<Configuration[]>(
@@ -506,7 +507,7 @@ function InstallationEditor({
 					.map((item) => (
 						<Checkbox
 							key={item.installationId}
-							label={`Tenant ${item.externalTenantId} · revision ${item.revision}`}
+							label={`Site ${item.externalTenantId} · revision ${item.revision}`}
 							checked={rolloutIds.includes(item.installationId)}
 							onCheckedChange={(checked) =>
 								setRolloutIds((current) =>
@@ -527,7 +528,7 @@ function InstallationEditor({
 					}
 					onClick={() => mutation.mutate(profile)}
 				>
-					Publish route revision
+					Publish changes
 				</Button>
 				<Button
 					loading={rollout.isPending}
@@ -539,7 +540,7 @@ function InstallationEditor({
 					}
 					onClick={() => rollout.mutate()}
 				>
-					Publish to selected tenants
+					Publish to selected sites
 				</Button>
 				{configuration.history
 					.slice()
@@ -551,7 +552,7 @@ function InstallationEditor({
 							variant="secondary"
 							disabled={mutation.isPending}
 							onClick={() => {
-								setChangeSummary(`Rollback to revision ${revision.revision}`);
+								setChangeSummary(`Restore revision ${revision.revision}`);
 								mutation.mutate(revision.profile);
 							}}
 						>
@@ -561,8 +562,8 @@ function InstallationEditor({
 				{mutation.isSuccess && <Badge variant="success">Published</Badge>}
 				{mutation.isError && (
 					<span role="alert" className="text-kumo-danger">
-						The route revision could not be published. Refresh if another editor
-						published first.
+						The page tool changes could not be published. Refresh if another
+						editor published first.
 					</span>
 				)}
 				{rollout.isSuccess && (
@@ -570,8 +571,8 @@ function InstallationEditor({
 				)}
 				{rollout.isError && (
 					<span role="alert" className="text-kumo-danger">
-						Rollout stopped. Refresh to see tenants published before the stale
-						or unavailable installation.
+						Publishing stopped. Refresh to see which sites were updated before a
+						site was out of date or unavailable.
 					</span>
 				)}
 			</div>
