@@ -9,6 +9,8 @@
 		"./client-manager": "./src/client-manager.ts",
 		"./elicitation-resolver": "./src/elicitation-resolver.ts",
 		"./runtime": "./src/runtime.ts",
+		"./runtime-credential-bound": "./src/runtime-credential-bound.ts",
+		"./runtime-result-retention": "./src/runtime-result-retention.ts",
 		"./tool-liveness": "./src/tool-liveness.ts",
 		"./types": "./src/types.ts"
 	},

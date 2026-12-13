@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { extractCredentialBoundCallables } from "../src/runtime";
+import { extractCredentialBoundCallables } from "../src/runtime-credential-bound";
 
 describe("extractCredentialBoundCallables", () => {
 	it("returns only callables authorized for the resolved credential", () => {
