@@ -6,6 +6,10 @@ import { dispatcherReporterId } from "./dispatcher-health";
 import { beginFileLock } from "./local-file-lock";
 import { machineToolHandlers } from "./machine-tool-handlers";
 import {
+	appendMachineToolAudit,
+	machineToolAuditPath,
+} from "./machine-tools-audit";
+import {
 	MACHINE_TOOL_CONNECTED_MS,
 	machineServingPath,
 	machineToolsIdentity,
@@ -116,6 +120,8 @@ export async function serveMachineTools(
 		writeUnavailable: () =>
 			identity.write ? machineWritePolicyReason(writePolicy) : undefined,
 		log,
+		audit: (record) =>
+			appendMachineToolAudit(machineToolAuditPath(configDir), record),
 		openSocket: openMachineSocket,
 		onConnectionClosed: () => wake(),
 		onCommandStarted: () => wake(),

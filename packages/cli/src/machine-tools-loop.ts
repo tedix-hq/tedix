@@ -18,6 +18,10 @@ import type { MachineCommandContext } from "./lane-machine-workspaces";
 import { type MachineToolHandler, parseJson } from "./machine-tool-handlers";
 import { MACHINE_TOOL_CONNECTED_MS } from "./machine-tools-identity";
 import { fileNativeBootstrapCache } from "./native-bootstrap-cache";
+import {
+	type MachineToolAuditRecord,
+	machineToolInputHash,
+} from "./machine-tools-audit";
 import { parseOptions } from "./options";
 import { resolveCliSelectors, resolveCliTarget } from "./organization-target";
 import { transientReadFailure } from "./read-retry";
@@ -176,6 +180,8 @@ export function createMachineToolsLoop(options: {
 	writeUnavailable?: () => string | undefined;
 	/** Tool name and outcome only: never an input or an answer. */
 	log: (event: string, reason: string) => void;
+	/** Records each answered call on this machine. */
+	audit?: (record: MachineToolAuditRecord) => void;
 	/** Opens the connection; without it the loop only polls. */
 	openSocket?: (url: string, ticket: string) => MachineSocket;
 	/** Called when the connection closes, so the next poll need not wait. */
@@ -223,6 +229,7 @@ export function createMachineToolsLoop(options: {
 			pendingChatText.set(callId, update);
 		};
 		lastCallAt = Date.now();
+		const startedAt = lastCallAt;
 		const tool = String(call.tool);
 		const unavailable =
 			isMachineWriteTool(tool) && options.writeUnavailable?.();
@@ -253,6 +260,16 @@ export function createMachineToolsLoop(options: {
 				"machine-tool-answered",
 				`${String(call.tool).slice(0, 40)} ${outcome.ok ? "ok" : "failed"}`,
 			);
+			options.audit?.({
+				callId,
+				tool: tool.slice(0, 40),
+				inputSha256: machineToolInputHash(call.input),
+				write: isMachineWriteTool(tool),
+				ok: outcome.ok,
+				startedAt: new Date(startedAt).toISOString(),
+				durationMs: Date.now() - startedAt,
+				...(outcome.ok ? {} : { error: outcome.error.slice(0, 300) }),
+			});
 			running.delete(work);
 			commands.delete(callId);
 		});
