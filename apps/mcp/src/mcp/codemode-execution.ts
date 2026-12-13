@@ -79,7 +79,7 @@ import {
 } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { callToolResultText } from "./governance";
 import { isApprovedReplayCall } from "./owner-tool-approval";
-import { withDestructiveApprovalSchema } from "./destructive-approval";
+import { withDestructiveApprovalSchema } from "./destructive-approval-schema";
 import { isModernMcpRequest } from "@tedix/mcp-shared/protocol";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { hashArguments } from "@tedix/agent-governance/hash";

@@ -2,10 +2,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import * as analytics from "./utils/analytics";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { callToolResultText } from "./governance";
-import {
-	requireDestructiveToolApproval,
-	textToolRequestBinding,
-} from "./destructive-approval";
+import { requireDestructiveToolApproval } from "./destructive-approval";
+import { textToolRequestBinding } from "./destructive-approval-schema";
 import { buildApprovalInputRequest } from "./mrtr";
 import { resolveWireAnnotations } from "./tool-registration-policy";
 import type { AppTool } from "./server-context";

@@ -13,7 +13,7 @@ import * as z from "zod";
 import {
 	textToolRequestBinding,
 	withDestructiveApprovalSchema,
-} from "./destructive-approval";
+} from "./destructive-approval-schema";
 import { guardGatewayCall } from "./gateway-adapters";
 import { isApprovedReplayCall } from "./owner-tool-approval";
 import type { AppTool, ServerContext } from "./server-context";

@@ -43,7 +43,7 @@ import { createNativeDescriptorLookup } from "./registration/bootstrap";
 import { UI_NAMESPACE, UI_CATALOG_TOOLS } from "./codemode-ui";
 import { recordFrom } from "./codemode-ui-normalize";
 import { getToolPaymentPolicy } from "./payments-policy";
-import { withDestructiveApprovalSchema } from "./destructive-approval";
+import { withDestructiveApprovalSchema } from "./destructive-approval-schema";
 import { resolveWireAnnotations } from "./tool-registration-policy";
 import { toolApprovalMetadata } from "./tool-risk-policy";
 import { FLOW_NAMESPACE, FLOW_CATALOG_TOOLS } from "./codemode-flow";

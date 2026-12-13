@@ -59,10 +59,8 @@ import {
 	guardedCall,
 } from "@tedix/agent-governance/wrap-binding";
 import { enforceExpectedAnnotations } from "./annotation-enforcement";
-import {
-	requireDestructiveToolApproval,
-	stripDestructiveApprovalArgs,
-} from "./destructive-approval";
+import { requireDestructiveToolApproval } from "./destructive-approval";
+import { stripDestructiveApprovalArgs } from "./destructive-approval-schema";
 import type { DestructiveApprovalOptions } from "./governance";
 import {
 	declaresSkipAppliedChangeRecord,
