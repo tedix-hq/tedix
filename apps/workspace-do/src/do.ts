@@ -9,6 +9,7 @@ import type {
 import { createWorkspaceConversationMove } from "./workspace-conversation-move";
 import { createWorkspaceConversations } from "./workspace-conversations";
 import { createWorkspaceConversationWork } from "./workspace-conversation-work";
+import { createWorkspaceRunReports } from "./workspace-run-reports";
 import {
 	createWorkspaceMessageQueue,
 	type QueuedRequest,
@@ -28,7 +29,6 @@ import type {
 	AgentBrowserChatRuntime,
 } from "@tedix/api-contract/schemas/agent-browser-chat";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
-import { workLinkKey } from "./conversation-work";
 import type {
 	WorkspaceFileActionResult,
 	WorkspaceFileRequest,
@@ -205,13 +205,7 @@ import {
 	validateWorkspaceAppSource,
 } from "./sandbox";
 import { type AddedMessage, type TurnProgress } from "./turn-loop";
-import {
-	type AgentRunReport,
-	isRunReportOverload,
-	RUN_OUTCOME_LINE,
-	runEndedNotice,
-	runReportPrompt,
-} from "./run-report";
+import type { AgentRunReport } from "./run-report";
 import {
 	type ConversationSummary,
 	type WaitingApproval,
@@ -219,7 +213,6 @@ import {
 	turnFailure,
 	type WireControlFrame,
 	type WireEvent,
-	type WireEventBody,
 } from "./wire";
 import { createWorkspaceSocket } from "./workspace-socket";
 import {
@@ -240,9 +233,6 @@ import {
 	createWorkspaceTurnExecution,
 } from "./workspace-turn-execute";
 const KEEPALIVE_MS = 60_000;
-// D1 can refuse requests for the remainder of its ten-second resource window.
-const RUN_REPORT_RETRY_MS = 11_000;
-const RUN_REPORT_RETRIES_KEY = "run-report-retries";
 const TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
 
 /** Thin `WorkspaceStorage` over the object's synchronous SQLite and KV. */
@@ -320,6 +310,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	readonly #moves: ReturnType<typeof createWorkspaceConversationMove>;
 
 	readonly #conversations: ReturnType<typeof createWorkspaceConversations>;
+
+	readonly #runReports: ReturnType<typeof createWorkspaceRunReports>;
 
 	readonly #conversationWork: ReturnType<
 		typeof createWorkspaceConversationWork
@@ -421,6 +413,22 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			store: this.#store,
 			bindScope: this.bindScope.bind(this),
 		};
+		this.#runReports = createWorkspaceRunReports({
+			ctx,
+			store: this.#store,
+			events: this.#events,
+			running: this.#running,
+			bindScope: this.bindScope.bind(this),
+			diagnostics: this.#diagnostics.bind(this),
+			turn: this.#turn.bind(this),
+			runningTurnIn: this.#runningTurnIn.bind(this),
+			ensureConversation: this.#conversations.ensureConversation,
+			scheduleAlarm: this.#scheduleAlarm.bind(this),
+			sendTurn: this.sendTurn.bind(this),
+			execute: this.#execute.bind(this),
+			configuredModels: () => this.configuredModels(),
+			personChatModelRef: () => this.personChatModelRef(),
+		});
 		this.#conversationWork = createWorkspaceConversationWork({
 			...workspace,
 			events: this.#events,
@@ -652,7 +660,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			showOpenAppDrafts: this.#showOpenAppDrafts.bind(this),
 			nameConversation: this.#conversations.nameConversation,
 			learnFromTurn: this.#learnFromTurn.bind(this),
-			queueRunReportRetry: this.#queueRunReportRetry.bind(this),
+			queueRunReportRetry: this.#runReports.queueRunReportRetry,
 			forgetBrowserView: this.#forgetBrowserView.bind(this),
 			stagedReceipts: this.#stagedReceipts,
 			codeRuns: this.#codeRuns,
@@ -1578,178 +1586,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		await api.subscribeConversationToWork(link);
 	}
 
-	/**
-	 * The API reports on a run started from a conversation here. When the run
-	 * ended, whoever started it (that tedi, else the workspace agent) replies
-	 * in that conversation, in a turn of the person who started it; the turn
-	 * only writes the reply. A conversation that is working, or a run whose
-	 * starting turn is gone, gets a plain notice instead. A question shows the
-	 * run's card again at the end of the conversation, where the person
-	 * answers it. Each report is posted once.
-	 */
-	async reportAgentRun(
+	/** The API reports on a run started from a conversation here. */
+	reportAgentRun(
 		scope: WorkspaceScope,
 		report: AgentRunReport,
 	): Promise<{ turnId: string } | null> {
-		this.bindScope(scope);
-		if (
-			report.kind === "ended" &&
-			this.#store.get(workLinkKey(report.conversationId, report.workItemId))
-		) {
-			// The MCP event subscription reports this settlement to the same tedi.
-			return null;
-		}
-		const noticeId =
-			report.kind === "question"
-				? `agent-run-question:${report.attemptId}:${report.seq}`
-				: `agent-run-ended:${report.attemptId}`;
-		if (this.#store.get(noticeId)) return null;
-		this.#store.put(noticeId, true);
-		this.#store.put("activity-scope", scope);
-		const notice = (event: WireEventBody) =>
-			this.ctx.storage.transactionSync(() => {
-				this.#conversations.ensureConversation(
-					report.conversationId,
-					"",
-					new Date().toISOString(),
-				);
-				this.#events.append(report.conversationId, event);
-			});
-		if (report.kind === "question") {
-			notice({
-				type: "agent_run.question",
-				turnId: noticeId,
-				workItemId: report.workItemId,
-				title: report.title,
-				executor: report.executor,
-			});
-			return null;
-		}
-		const source = report.sourceTurnId
-			? this.#turn(report.sourceTurnId)
-			: undefined;
-		const plain = () =>
-			notice({
-				type: "agent_run.ended",
-				turnId: noticeId,
-				text: runEndedNotice(report),
-				workItemId: report.workItemId,
-				title: report.title,
-			});
-		if (
-			source?.conversation_id !== report.conversationId ||
-			source.actor_kind !== "user" ||
-			this.#runningTurnIn(report.conversationId)
-		) {
-			plain();
-			return null;
-		}
-		try {
-			const started = await this.sendTurn(
-				scope,
-				{
-					conversationId: report.conversationId,
-					actorId: source.actor_id,
-					actorKind: "user",
-					...(source.tedi_id ? { tediId: source.tedi_id } : {}),
-					text: runReportPrompt(report),
-					runReport: { workItemId: report.workItemId, title: report.title },
-				},
-				`${RUN_OUTCOME_LINE[report.outcome]}: ${report.title}`,
-			);
-			return { turnId: started.turnId };
-		} catch (error) {
-			workspaceLog.warn("The run report did not start a turn", {
-				event: "workspace.run_report_failed",
-				error,
-				...this.#diagnostics(),
-			});
-			plain();
-			return null;
-		}
-	}
-
-	/** Whether a turn reports on a run: it writes a reply and runs no code. */
-	#reportsRun(turnId: string): boolean {
-		const [started] = this.#events.ofTurn(turnId, "turn.started");
-		return started?.type === "turn.started" && Boolean(started.runReport);
-	}
-
-	#runReportRetries() {
-		return (
-			this.#store.get<Record<string, number>>(RUN_REPORT_RETRIES_KEY) ?? {}
-		);
-	}
-
-	async #queueRunReportRetry(turn: TurnRow): Promise<boolean> {
-		const turnId = turn.turn_id;
-		const pending = this.#runReportRetries();
-		if (
-			pending[turnId] !== undefined ||
-			this.#store.get(`run-report-retried:${turnId}`)
-		)
-			return false;
-		const due = Date.now() + RUN_REPORT_RETRY_MS;
-		this.ctx.storage.transactionSync(() => {
-			this.#store.put(RUN_REPORT_RETRIES_KEY, { ...pending, [turnId]: due });
-			this.#events.append(turn.conversation_id, {
-				type: "turn.retrying",
-				turnId,
-			});
-		});
-		await this.#scheduleAlarm(due);
-		return true;
-	}
-
-	#retryRunReports(scope: WorkspaceScope) {
-		const pending = this.#runReportRetries();
-		const now = Date.now();
-		for (const [turnId, due] of Object.entries(pending)) {
-			if (due > now) continue;
-			const turn = this.#turn(turnId);
-			const [started] = this.#events.ofTurn(turnId, "turn.started");
-			if (
-				turn?.status !== "failed" ||
-				!isRunReportOverload(turn.error) ||
-				started?.type !== "turn.started" ||
-				!started.runReport
-			) {
-				delete pending[turnId];
-				continue;
-			}
-			if (this.#runningTurnIn(turn.conversation_id)) {
-				pending[turnId] = now + RUN_REPORT_RETRY_MS;
-				continue;
-			}
-			delete pending[turnId];
-			this.#store.put(`run-report-retried:${turnId}`, true);
-			this.#store.run(
-				"UPDATE turns SET status = 'running', error = NULL, finished_at = NULL WHERE turn_id = ?",
-				turnId,
-			);
-			const controller = new AbortController();
-			this.#running.set(turnId, controller);
-			this.ctx.waitUntil(
-				this.#execute(
-					scope,
-					turnId,
-					turn.conversation_id,
-					{
-						actorId: turn.actor_id,
-						actorKind: "user",
-						...(turn.tedi_id ? { tediId: turn.tedi_id } : {}),
-						modelId: defaultWorkspaceModelId(
-							this.configuredModels(),
-							this.personChatModelRef(),
-						),
-						text: started.text,
-						runReport: started.runReport,
-					},
-					controller,
-				),
-			);
-		}
-		this.#store.put(RUN_REPORT_RETRIES_KEY, pending);
+		return this.#runReports.reportAgentRun(scope, report);
 	}
 
 	/** Live replay: events after a cursor, one conversation or the whole object. */
@@ -2333,7 +2175,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		if (turn && isAgentBrowserTurn(turn.actor_kind, turn.actor_id))
 			throw new Error("This test chat can only write a reply.");
 		// A run's report carries the run's own words: it may not act on them.
-		if (this.#reportsRun(turnId))
+		if (this.#runReports.reportsRun(turnId))
 			throw new Error(
 				"This reply only reports on the run: it cannot run code. Write the report.",
 			);
@@ -2447,7 +2289,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			))
 				await this.#queue.startQueuedMessage(scope, row.conversation_id);
 		if (scope) await this.#deliverChatSchedules(scope);
-		if (scope) this.#retryRunReports(scope);
+		if (scope) this.#runReports.retryRunReports(scope);
 		const pendingWorkReports =
 			scope &&
 			(await this.#conversationWork
@@ -2475,7 +2317,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		await this.#activity.flushActivity();
 		await this.#activity.flushActivityPush();
 		const nextReportRetry = Math.min(
-			...Object.values(this.#runReportRetries()),
+			...Object.values(this.#runReports.runReportRetries()),
 		);
 		if (
 			pendingWorkReports ||
