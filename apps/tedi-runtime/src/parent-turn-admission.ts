@@ -5,6 +5,7 @@ import type { ChatTurnParams } from "./chat-turn-input";
 import {
 	isDuplicateWorkflowInstanceError,
 	WorkflowDispatchError,
+	workflowDispatchDiagnostics,
 } from "./durable-messages-send";
 import { readNativeWorkflowStatus } from "./workflow-status";
 import { type FacetWorkflowTurnInput } from "./delegated-work-lease";
@@ -278,42 +279,73 @@ export const parentTurnAdmission = {
 				);
 			}
 		};
+		// Storage failures carry the journal stage they could not write, so a
+		// reset DO no longer surfaces as an unclassified dispatch failure.
+		const journal = async <T>(
+			stage: "dispatching" | "dispatched",
+			write: () => Promise<T>,
+		) => {
+			try {
+				return await write();
+			} catch (error) {
+				if (error instanceof WorkflowDispatchError) throw error;
+				throw new WorkflowDispatchError(
+					error instanceof Error ? error.message : "Dispatch journal failed",
+					"journal_write_failed",
+					{ stage },
+					{ cause: error },
+				);
+			}
+		};
 		await assertAdmitted("before_journal");
 		// The journal also binds evaluation evidence when admission is not configured.
-		const dispatch = await this.ctx.storage.transaction(async (storage) => {
-			const prior = await storage.get<{
-				params: typeof params;
-				id: string;
-				stage: string;
-			}>(key);
-			if (prior) {
-				const changedFields = changedDispatchFields(prior, {
+		const dispatch = await journal("dispatching", () =>
+			this.ctx.storage.transaction(async (storage) => {
+				const prior = await storage.get<{
+					params: typeof params;
+					id: string;
+					stage: string;
+				}>(key);
+				if (prior) {
+					const changedFields = changedDispatchFields(prior, {
+						params,
+						id: options.id,
+					});
+					if (changedFields.length)
+						throw new WorkflowDispatchError(
+							"Original admitted workflow dispatch changed",
+							"original_dispatch_changed",
+							{ changedFields },
+						);
+				}
+				if (prior?.stage === "dispatched") return "done";
+				if (prior) return "uncertain";
+				await storage.put(key, {
 					params,
 					id: options.id,
+					stage: "dispatching",
 				});
-				if (changedFields.length)
-					throw new WorkflowDispatchError(
-						"Original admitted workflow dispatch changed",
-						"original_dispatch_changed",
-						{ changedFields },
-					);
-			}
-			if (prior?.stage === "dispatched") return "done";
-			if (prior) return "uncertain";
-			await storage.put(key, {
-				params,
-				id: options.id,
-				stage: "dispatching",
-			});
-			return "dispatch";
-		});
+				return "dispatch";
+			}),
+		);
 		if (dispatch === "done") return;
-		const markDispatched = () =>
-			this.ctx.storage.put(key, {
-				params,
-				id: options.id,
-				stage: "dispatched",
-			});
+		// After a confirmed start the native instance is the receipt; a lost
+		// journal write is recovered by the next delivery's receipt lookup.
+		const recordStarted = async () => {
+			try {
+				await journal("dispatched", () =>
+					this.ctx.storage.put(key, {
+						params,
+						id: options.id,
+						stage: "dispatched",
+					}),
+				);
+			} catch (error) {
+				console.warn("[isolate.do] workflow dispatch journal write failed", {
+					...workflowDispatchDiagnostics(error),
+				});
+			}
+		};
 		// The instance id is deterministic, so the native service is the receipt
 		// for an earlier dispatch whose outcome this journal did not record.
 		const nativeReceipt = async () => {
@@ -328,14 +360,20 @@ export const parentTurnAdmission = {
 		};
 		if (dispatch === "uncertain") {
 			const receipt = await nativeReceipt();
-			if (receipt !== "exists")
+			if (receipt === "exists") {
+				await recordStarted();
+				return;
+			}
+			// Only a failed lookup stays uncertain. A missing instance was never
+			// started (an interrupted or rejected start), so it starts now under
+			// the same deterministic id; a concurrent start surfaces as a
+			// duplicate instance, which callers already treat as accepted.
+			if (receipt === "lookup_failed")
 				throw new WorkflowDispatchError(
 					"Original native workflow dispatch remains uncertain",
 					"native_receipt_unconfirmed",
 					{ receipt },
 				);
-			await markDispatched();
-			return;
 		}
 		await assertAdmitted("before_start");
 		try {
@@ -345,14 +383,14 @@ export const parentTurnAdmission = {
 				? undefined
 				: await nativeReceipt();
 			if (receipt === "exists") {
-				await markDispatched();
+				await recordStarted();
 				return;
 			}
-			await this.ctx.storage.put(key, {
-				params,
-				id: options.id,
-				stage: "uncertain",
-			});
+			// The "dispatching" journal already reads as uncertain on redelivery,
+			// so a failed write here must not replace the start failure.
+			await this.ctx.storage
+				.put(key, { params, id: options.id, stage: "uncertain" })
+				.catch(() => undefined);
 			throw new WorkflowDispatchError(
 				error instanceof Error ? error.message : "Native workflow start failed",
 				"native_start_failed",
@@ -360,7 +398,7 @@ export const parentTurnAdmission = {
 				{ cause: error },
 			);
 		}
-		await markDispatched();
+		await recordStarted();
 	},
 	async acceptRuntimeTurn(
 		this: RuntimeParentTurnsHost,

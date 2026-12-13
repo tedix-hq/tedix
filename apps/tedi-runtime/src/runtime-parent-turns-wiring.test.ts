@@ -108,7 +108,10 @@ for (const failure of [
 			agentBinding: "TEDI_AGENT",
 		}),
 		failure === "storage"
-			? /storage/
+			? dispatchFailure({
+					dispatchFailure: "journal_write_failed",
+					stage: "dispatching",
+				})
 			: dispatchFailure(
 					failure === "dispatch"
 						? { dispatchFailure: "native_start_failed", receipt: "not_found" }
@@ -133,6 +136,8 @@ for (const failure of [
 				? "dispatching"
 				: undefined,
 	);
+	// A start the native service never received is retried on redelivery
+	// under the same id instead of failing as uncertain forever.
 	if (failure === "dispatch") {
 		await assert.rejects(
 			agent.dispatchAdmittedChatWorkflow("CHAT_TURN_WORKFLOW", params, {
@@ -140,10 +145,26 @@ for (const failure of [
 				agentBinding: "TEDI_AGENT",
 			}),
 			dispatchFailure({
-				dispatchFailure: "native_receipt_unconfirmed",
+				dispatchFailure: "native_start_failed",
 				receipt: "not_found",
 			}),
 		);
+		assert.equal(dispatches, 2);
+	}
+	// An interrupted start left "dispatching"; redelivery re-checks admission
+	// and starts the run.
+	if (failure === "admission-after") {
+		await assert.rejects(
+			agent.dispatchAdmittedChatWorkflow("CHAT_TURN_WORKFLOW", params, {
+				id: "workflow",
+				agentBinding: "TEDI_AGENT",
+			}),
+			dispatchFailure({
+				dispatchFailure: "native_start_failed",
+				receipt: "not_found",
+			}),
+		);
+		assert.equal(checks, 4);
 		assert.equal(dispatches, 1);
 	}
 }

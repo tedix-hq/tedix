@@ -139,11 +139,13 @@ export type WorkflowDispatchFailure =
 	| "admission_denied"
 	| "original_dispatch_changed"
 	| "native_receipt_unconfirmed"
-	| "native_start_failed";
+	| "native_start_failed"
+	| "journal_write_failed";
 
 type WorkflowDispatchDetail = {
 	phase?: "before_journal" | "before_start";
 	receipt?: "not_found" | "lookup_failed";
+	stage?: "dispatching" | "dispatched";
 	changedFields?: string[];
 };
 

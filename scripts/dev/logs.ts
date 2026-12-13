@@ -229,7 +229,12 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 		...(typeof source.dispatchFailure === "string"
 			? {
 					dispatchFailure: source.dispatchFailure,
+					phase: source.phase,
 					receipt: source.receipt,
+					journalStage:
+						source.dispatchFailure === "journal_write_failed"
+							? source.stage
+							: undefined,
 					changedFields: source.changedFields,
 				}
 			: {}),
