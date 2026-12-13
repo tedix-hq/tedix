@@ -6,7 +6,7 @@ import {
 import {
 	MCP_SUPPORTED_PROTOCOL_VERSIONS,
 	validateModernProtocolHeaders,
-} from "@tedix/mcp-shared/transport";
+} from "@tedix/mcp-shared/transport-protocol";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { MCP_REQUEST_BODY_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import type { ResolvedApp } from "./resolution";

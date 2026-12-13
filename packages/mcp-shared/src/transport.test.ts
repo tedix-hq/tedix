@@ -9,7 +9,8 @@ import {
 	MCP_PROTOCOL_VERSION_META_KEY,
 } from "./protocol";
 import { createMcpServer } from "./server";
-import { enforceSupportedMcpProtocol, mountMcp } from "./transport";
+import { enforceSupportedMcpProtocol } from "./transport-protocol";
+import { mountMcp } from "./transport";
 
 const URL_OK = "https://test.local/mcp";
 const ACCEPT_BOTH = "application/json, text/event-stream";

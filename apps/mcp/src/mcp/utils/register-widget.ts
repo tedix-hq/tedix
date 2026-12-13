@@ -27,7 +27,7 @@ import {
 	type McpAppPermissions,
 } from "@tedix/api-contract/schemas/widget";
 import { clientSupportsTasks } from "@tedix/mcp-shared/tasks";
-import { MCP_RESULT_CACHE_HINT_META_KEY } from "@tedix/mcp-shared/transport";
+import { MCP_RESULT_CACHE_HINT_META_KEY } from "@tedix/mcp-shared/transport-post";
 import { createMcpLogger } from "../../log";
 import {
 	type ToolCallback,

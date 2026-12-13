@@ -16,7 +16,7 @@ import {
 	DURABLE_CODE_DELEGATION_HEADER,
 } from "@tedix/mcp-shared/auth/durable-code-delegation";
 import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";
-import { validateModernProtocolHeaders } from "@tedix/mcp-shared/transport";
+import { validateModernProtocolHeaders } from "@tedix/mcp-shared/transport-protocol";
 
 const { lookup, membership, fetcher } = vi.hoisted(() => ({
 	lookup: vi.fn(),

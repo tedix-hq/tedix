@@ -40,9 +40,9 @@ import type { McpTaskHandlers } from "@tedix/mcp-shared/tasks";
 import {
 	type McpCompletionRequest,
 	type McpCompletionResult,
-	enforceSupportedMcpProtocol,
 	mountMcp,
 } from "@tedix/mcp-shared/transport";
+import { enforceSupportedMcpProtocol } from "@tedix/mcp-shared/transport-protocol";
 import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
 import { registerCodeModeTools } from "@tedix/tedi-codemode-core/register-codemode-tools";
 import type { CodeModeExtras } from "@tedix/tedi-codemode-core/types";

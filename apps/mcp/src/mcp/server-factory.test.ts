@@ -39,7 +39,7 @@ vi.mock("./code-run-admission", () => ({
 
 vi.mock("../lib/api-client", () => ({ getApiClient }));
 
-import { MCP_RESULT_CACHE_HINT_META_KEY } from "@tedix/mcp-shared/transport";
+import { MCP_RESULT_CACHE_HINT_META_KEY } from "@tedix/mcp-shared/transport-post";
 import {
 	buildMcpServer,
 	buildServerContext,

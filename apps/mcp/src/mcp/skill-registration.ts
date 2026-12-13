@@ -11,11 +11,11 @@ import {
 	type McpSkillEntry,
 } from "@tedix/mcp-shared/skills";
 import {
-	MCP_RESULT_CACHE_HINT_META_KEY,
 	type McpCompletionRequest,
 	type McpCompletionResult,
 	type McpDirectoryReadHandler,
 } from "@tedix/mcp-shared/transport";
+import { MCP_RESULT_CACHE_HINT_META_KEY } from "@tedix/mcp-shared/transport-post";
 import * as z from "zod";
 import { buildSkillCompletionHandler } from "./completions";
 import {

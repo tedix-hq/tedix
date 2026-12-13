@@ -1,9 +1,9 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { mountMcp } from "@tedix/mcp-shared/transport";
 import {
 	enforceSupportedMcpProtocol,
-	mountMcp,
 	validateModernProtocolHeaders,
-} from "@tedix/mcp-shared/transport";
+} from "@tedix/mcp-shared/transport-protocol";
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import { resolveInboundTraceId } from "@tedix/mcp-shared/trace-context";
 import {

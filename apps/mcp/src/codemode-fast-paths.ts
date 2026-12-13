@@ -26,10 +26,8 @@ import {
 	MCP_PROTOCOL_VERSION_HEADER,
 	MCP_TASKS_EXTENSION,
 } from "@tedix/mcp-shared/protocol";
-import {
-	DEFAULT_MCP_CACHE_HINT,
-	MCP_SUPPORTED_PROTOCOL_VERSIONS,
-} from "@tedix/mcp-shared/transport";
+import { DEFAULT_MCP_CACHE_HINT } from "@tedix/mcp-shared/transport";
+import { MCP_SUPPORTED_PROTOCOL_VERSIONS } from "@tedix/mcp-shared/transport-protocol";
 import {
 	codeModeSecurityMeta,
 	codeModeToolMeta,

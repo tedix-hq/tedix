@@ -91,12 +91,12 @@ import {
 	resolveInboundTracestate,
 } from "@tedix/mcp-shared/trace-context";
 import {
-	MCP_SUPPORTED_PROTOCOL_VERSIONS,
 	mountMcp,
 	type McpCompletionRequest,
 	type McpCompletionResult,
 	type McpDirectoryReadHandler,
 } from "@tedix/mcp-shared/transport";
+import { MCP_SUPPORTED_PROTOCOL_VERSIONS } from "@tedix/mcp-shared/transport-protocol";
 import { type MultiOrgMcpSelection } from "./human-mcp-grant";
 import {
 	defaultConnectOrganization,

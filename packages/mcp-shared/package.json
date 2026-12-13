@@ -38,6 +38,8 @@
 		"./tasks": "./src/tasks.ts",
 		"./tool-result": "./src/tool-result.ts",
 		"./trace-context": "./src/observability/trace-context.ts",
+		"./transport-post": "./src/transport-post.ts",
+		"./transport-protocol": "./src/transport-protocol.ts",
 		"./transport": "./src/transport.ts",
 		"./well-known": "./src/well-known/protected-resource.ts",
 		"./well-known/oauth": "./src/well-known/oauth.ts"

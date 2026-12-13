@@ -18,7 +18,7 @@ import {
 	getDescopeAuthServerUrl,
 	getDescopeDiscoveryUrl,
 } from "@tedix/mcp-shared/well-known/oauth";
-import { MCP_SUPPORTED_PROTOCOL_VERSIONS } from "@tedix/mcp-shared/transport";
+import { MCP_SUPPORTED_PROTOCOL_VERSIONS } from "@tedix/mcp-shared/transport-protocol";
 import { extractAppFromHostname, type HostnameInfo } from "./hostname";
 import { getApiClient } from "./lib/api-client";
 import { createMcpLogger } from "./log";

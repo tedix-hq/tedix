@@ -11,7 +11,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
  * plain-safe HTTP field values are carried as `=?base64?{data}?=`.
  *
  * This is the client-side counterpart to the inbound SEP-2243 request-binding
- * validation ladder in `./transport.ts` (`validateModernProtocolHeaders`,
+ * validation ladder in `./transport-protocol.ts` (`validateModernProtocolHeaders`,
  * `Mcp-Method`/`Mcp-Name`). Consumers: `@tedix/mcp-client-core`'s stateless
  * client manager and `apps/mcp`'s upstream MCP proxy (2026-07-28-negotiated
  * upstreams only — legacy upstreams get no `Mcp-Param-*` headers).

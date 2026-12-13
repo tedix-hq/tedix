@@ -1,4 +1,4 @@
-import { MCP_RESULT_CACHE_HINT_META_KEY } from "@tedix/mcp-shared/transport";
+import { MCP_RESULT_CACHE_HINT_META_KEY } from "@tedix/mcp-shared/transport-post";
 import type { AppTool, ServerContext } from "./server-context";
 import {
 	buildResourceUris,

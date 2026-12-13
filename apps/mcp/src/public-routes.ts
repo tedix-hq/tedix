@@ -1,5 +1,5 @@
 import { MCP_PROTOCOL_VERSION_HEADER } from "@tedix/mcp-shared/protocol";
-import { MCP_SUPPORTED_PROTOCOL_VERSIONS } from "@tedix/mcp-shared/transport";
+import { MCP_SUPPORTED_PROTOCOL_VERSIONS } from "@tedix/mcp-shared/transport-protocol";
 import { installHonoErrorHandlers } from "@tedix/worker-kit/errors";
 import { Hono } from "hono";
 import { cors } from "hono/cors";

@@ -1,7 +1,5 @@
-import {
-	enforceSupportedMcpProtocol,
-	mountMcp,
-} from "@tedix/mcp-shared/transport";
+import { mountMcp } from "@tedix/mcp-shared/transport";
+import { enforceSupportedMcpProtocol } from "@tedix/mcp-shared/transport-protocol";
 import {
 	MCP_CORS_EXPOSE_HEADERS,
 	MCP_CORS_HEADERS,
