@@ -1,5 +1,8 @@
 import { strict as assert } from "node:assert";
-import { deriveTediPromptDescriptors, registerTediPrompts } from "./mcp-mount";
+import {
+	deriveTediPromptDescriptors,
+	registerTediPrompts,
+} from "./mcp-prompts";
 
 assert.deepEqual(
 	deriveTediPromptDescriptors({

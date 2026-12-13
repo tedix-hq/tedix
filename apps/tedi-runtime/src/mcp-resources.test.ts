@@ -4,7 +4,7 @@ import {
 	deriveTediArtifactResourceDescriptors,
 	readTediArtifactResource,
 	registerTediArtifactResources,
-} from "./mcp-mount";
+} from "./mcp-artifact-resources";
 
 // --- artifactResourceMimeType: path → mime ---------------------------------
 
