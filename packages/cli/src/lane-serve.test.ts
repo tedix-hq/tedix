@@ -35,6 +35,7 @@ import {
 } from "./supervise-runners";
 import { laneChildEnv } from "./lane-child-env";
 import { dispatchRequestsDirectory } from "./lane-dispatch-wake";
+import { dispatcherRestartSignal } from "./dispatcher-health";
 import { writeWorkspaceCredentials } from "./credential-store";
 import { CliReadError } from "./hooks/hook-io";
 import { beginFileLock } from "./local-file-lock";
@@ -798,9 +799,13 @@ it("waits for the predecessor to drain before taking over the dispatcher lock", 
 	}
 });
 
-it.each(["codex", "claude-code"] as const)(
-	"pauses queued and direct pickup during a CLI update until %s settles or the deadline passes",
-	async (executor) => {
+it.each([
+	["codex", "update"],
+	["claude-code", "update"],
+	["claude-code", "restart"],
+] as const)(
+	"pauses queued and direct pickup until %s settles or the deadline passes on %s",
+	async (executor, action) => {
 		await using f = fixture({ executor, autoCleanup: false });
 		f.items.splice(1);
 		f.control.checkpointNative = executor === "codex";
@@ -837,10 +842,16 @@ it.each(["codex", "claude-code"] as const)(
 				if (!f.releases.length && !elapsed) return;
 				if (++updateChecks === 1) {
 					f.items.push({ ...item(2), metadata: { executor } });
+					if (action === "restart") {
+						const signal = dispatcherRestartSignal(directory, process.pid);
+						expect(signal).toBe("SIGUSR2");
+						process.emit(signal, signal);
+						return;
+					}
 					return "999.0.0";
 				}
 				if (updateChecks === 2) await resumeUpdateCheck.promise;
-				return "999.0.1";
+				return action === "update" ? "999.0.1" : undefined;
 			},
 			f.deps,
 		).finally(() => {
@@ -854,7 +865,11 @@ it.each(["codex", "claude-code"] as const)(
 			await until(() => updateChecks === 2);
 			expect(exited).toBe(false);
 			const log = join(directory, "dispatcher.log");
-			expect(readFileSync(log, "utf8")).toContain('"event":"cli-update-wait"');
+			expect(readFileSync(log, "utf8")).toContain(
+				action === "update"
+					? '"event":"cli-update-wait"'
+					: '"event":"restart-wait"',
+			);
 			const supervisor = join(f.dir, "supervisor.log");
 			expect(readFileSync(supervisor, "utf8")).toContain(
 				"waiting up to four minutes",
@@ -1032,6 +1047,80 @@ describe("dispatcher admission", () => {
 			await tick.catch(() => {});
 		}
 	});
+	it.each(["running", "settled"] as const)(
+		"recovers saved commit proof during slow startup when the Attempt is %s",
+		async (state) => {
+			const f = fixture();
+			f.items.splice(1);
+			const id = item().id;
+			const attemptId = "fictional-proof-attempt";
+			const session = "codex:proof-session";
+			writeFileSync(
+				join(f.dir, `${id}-2.json`),
+				JSON.stringify({
+					itemId: id,
+					version: 2,
+					phase: "settling",
+					admissionState: "admitted",
+					attemptId,
+					session,
+					executorKey: "local-acme",
+					repo: f.dir,
+					outcome: "succeeded",
+					pendingCommitProof: "Finished work",
+					laneResult: completedResult(),
+				}),
+			);
+			f.control.history.data = [
+				{
+					id: attemptId,
+					externalSessionKey: session,
+					expiresAt: new Date(Date.now() + 300_000).toISOString(),
+					outcome: state === "settled" ? "succeeded" : null,
+				},
+			];
+			if (state === "settled") {
+				// A lost settlement reply can leave proof on disk after the server accepted it.
+				const heartbeat = f.deps.createHeartbeat!;
+				f.deps.createHeartbeat = (scope) => async (receipt) => {
+					await heartbeat(scope)(receipt);
+					throw new CliReadError("STALE_ATTEMPT", "CONFLICT", 409);
+				};
+			}
+			const reading = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			f.deps.budgets = async () => {
+				reading.resolve();
+				await release.promise;
+				return {};
+			};
+			const replacement = f.restart();
+			const pass = replacement.tick();
+			try {
+				await reading.promise;
+				expect(
+					f.events.some(
+						(e) =>
+							e.verb === "heartbeat" && e.env.TEDIX_AGENT_SESSION === session,
+					),
+				).toBe(true);
+			} finally {
+				release.resolve();
+				await pass;
+			}
+			expect(f.briefs).toHaveLength(0);
+			expect(f.events.filter((e) => e.verb === "settle")).toHaveLength(
+				state === "settled" ? 0 : 1,
+			);
+			expect(
+				JSON.parse(readFileSync(join(f.dir, `${id}-2.json`), "utf8")),
+			).toMatchObject({
+				phase: "settled",
+				outcome: "succeeded",
+			});
+			expect(replacement.hasActiveRuns).toBe(false);
+		},
+	);
 	describe("unknown admission after a transient error", () => {
 		const stuck = (f: ReturnType<typeof fixture>) => {
 			const path = join(f.dir, `${item(1).id}-2.json`);

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { dispatcherRestartSignal } from "./dispatcher-health";
 import { laneProcessIdentity } from "./lane-process-recovery";
 import { configDir } from "./supervise-drivers";
 import {
@@ -137,8 +138,7 @@ export function listRunners(
 /**
  * `tedix supervise runners disable|enable|remove|restart <key>`. The file is
  * edited under its lock; the running supervisor reads it at each check and
- * starts or stops that runner. Restart ends the runner process, and the
- * supervisor starts it again.
+ * starts or stops that runner. Restart asks the current runner to drain.
  */
 export function changeRunner(
 	env: NodeJS.ProcessEnv,
@@ -168,9 +168,15 @@ export function changeRunner(
 				);
 				return 0;
 			}
-			process.kill(pid, "SIGTERM");
+			const signal = dispatcherRestartSignal(
+				join(configDir(env), "dispatchers", full),
+				pid,
+			);
+			process.kill(pid, signal);
 			console.log(
-				`Stopped runner ${full} (pid ${pid}); the supervisor starts it again at its next check.`,
+				signal === "SIGUSR2"
+					? `Requested restart of runner ${full} (pid ${pid}). It will wait up to four minutes for active runs.`
+					: `Sent a stop request to older runner ${full} (pid ${pid}). The supervisor starts it again at its next check.`,
 			);
 			return 0;
 		}

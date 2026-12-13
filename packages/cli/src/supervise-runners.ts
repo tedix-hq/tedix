@@ -96,7 +96,7 @@ export const RUNNER_RESTART_MAX_MS = 15 * 60_000;
  */
 export const RUNNER_PASS_GRACE_MS = 3.5 * 60_000;
 /**
- * A runner exits with this code once its runs finish or the update wait ends.
+ * A runner exits with this code once its runs finish or the restart wait ends.
  * A settled runner skips the usual crash backoff.
  */
 export const RUNNER_UPDATE_EXIT_CODE = 75;
@@ -1169,7 +1169,7 @@ export class RunnerDuties {
 				code === RUNNER_UPDATE_EXIT_CODE &&
 				at - entry.startedAt >= RUNNER_SETTLED_AFTER_MS
 			) {
-				this.log(`${runner.executor} exited for the updated CLI`);
+				this.log(`${runner.executor} exited for a planned restart`);
 				this.record(runner, { state: "waiting", retryAt: null }, at);
 				return;
 			}

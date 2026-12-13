@@ -939,23 +939,31 @@ export function receiptSessionExecutor(
 	return session && currentSessionKey(session).split(":", 1)[0];
 }
 
-/** A run a previous runner left that a later runner continues under its Attempt. */
-export function resumableReceipt(row: Receipt): boolean {
+/** A saved result still needs a lease for proof and settlement, never another turn. */
+export function needsLeaseAfterRestart(row: Receipt): boolean {
 	const executor = receiptSessionExecutor(row.session);
 	return (
 		(row.phase === "admitted" ||
 			row.phase === "running" ||
-			(row.phase === "settling" && !isSettlementOutcome(row.outcome))) &&
+			row.phase === "settling") &&
 		row.admissionState === "admitted" &&
+		!row.leaseRejected &&
+		row.outcome !== "expired" &&
 		!!row.repo &&
 		!!row.executorKey &&
 		(localExecutors as readonly string[]).includes(executor ?? "") &&
 		!row.interrupted &&
 		!row.approvalWait &&
 		!row.pendingTurnEnd &&
-		row.pendingCommitProof === undefined &&
 		!row.completionPending &&
 		!!row.attemptId
+	);
+}
+function resumableReceipt(row: Receipt): boolean {
+	return (
+		needsLeaseAfterRestart(row) &&
+		row.pendingCommitProof === undefined &&
+		(row.phase !== "settling" || !isSettlementOutcome(row.outcome))
 	);
 }
 /** Old unanswered receipts must not silently restart when their creation path is retired. */

@@ -169,9 +169,11 @@ On macOS the supervisor starts each runner under a utility QoS clamp
 Runners and their type-checks and test runs still use every core on an idle
 Mac, but system processes come first when it is busy.
 `tedix supervise runners disable|enable|remove|restart <key>` changes one
-runner (the key, or a unique start of it, from the list); the running
-supervisor stops or starts it at its next check, and an unknown key is an
-error. Each runner writes stderr to `~/.tedix/dev.tedix.lane-serve.<id>.log`
+runner. Use the key from the list or a unique prefix. For a restart, the
+runner pauses new starts and waits up to four minutes for active runs.
+Older runners that lack this feature receive a stop signal immediately.
+The supervisor starts the replacement at its next check. An unknown key
+is an error. Each runner writes stderr to `~/.tedix/dev.tedix.lane-serve.<id>.log`
 and stdout to the adjacent `.log.stdout` file. When a signal stops the runner,
 `tedix status` and `tedix supervise runners` show the signal and the last
 stderr line. When a log passes 8 MB, the supervisor keeps the newest lines

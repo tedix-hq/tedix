@@ -318,7 +318,7 @@ import {
 	readOpenCodeTerminalEvidence,
 	resumableAfterRestart,
 	receiptSessionExecutor,
-	resumableReceipt,
+	needsLeaseAfterRestart,
 	hasRetiredQuestion,
 	nativePreparationTimedOut,
 	orphanStopNote,
@@ -406,7 +406,7 @@ type RoutingHold = {
 /** Spreads dispatchers that wake on the same cooldown end. */
 const COOLDOWN_WAKE_JITTER_MS = 5_000;
 /** Leave time for the bounded stop and supervisor restart within five minutes. */
-const CLI_UPDATE_GRACE_MS = 4 * 60_000;
+const RESTART_GRACE_MS = 4 * 60_000;
 /** A deferred wait with no declared recheck time is revisited after this delay. */
 const DEFERRED_RETRY_MS = 60 * 60_000;
 /**
@@ -535,7 +535,7 @@ function runsPinnedModel(model: string, pin: string) {
 export class LaneDispatcher {
 	private static antigravityPathLogged = false;
 	private running = new Map<string, Promise<void>>();
-	private cliUpdateDeadline?: number;
+	private restartDeadline?: number;
 	private identityReads = new Set<Promise<void>>();
 	private preparing = new Set<string>();
 	private readonly events: DispatcherLog;
@@ -627,6 +627,7 @@ export class LaneDispatcher {
 	private readonly startedAt = Date.now();
 	/** Lease renewals for runs a previous runner left, by Attempt ID. */
 	private bridgedLeases = new Map<string, () => void>();
+	private refusedBridges = new Set<string>();
 	private sendSteps: ReturnType<typeof createLaneStepSender>;
 	private pollMessages: ReturnType<typeof createLaneStepSender>;
 	private reportInspection: ReturnType<typeof createLaneInspectionReporter>;
@@ -752,31 +753,43 @@ export class LaneDispatcher {
 		this.bridgedLeases.clear();
 	};
 	private get admissionClosed() {
-		return this.stopping || this.cliUpdateDeadline !== undefined;
+		return this.stopping || this.restartDeadline !== undefined;
 	}
-	get activeForUpdate() {
-		return this.running.size + this.bridgedLeases.size;
+	get hasActiveRuns() {
+		return (
+			this.running.size > 0 ||
+			this.bridgedLeases.size > 0 ||
+			this.settlements.size > 0
+		);
 	}
 	/** Keep leases and settlement running, but leave new starts for the replacement. */
-	canRestartForCliUpdate(version?: string): boolean {
-		if (!version) {
-			this.cliUpdateDeadline = undefined;
+	canRestart(version: string | undefined, requested: boolean): boolean {
+		if (!version && !requested) {
+			this.restartDeadline = undefined;
 			return false;
 		}
 		const now = performance.now();
 		// A superseding release shares the deadline of the first one detected.
-		if (this.cliUpdateDeadline === undefined) {
-			this.cliUpdateDeadline = now + CLI_UPDATE_GRACE_MS;
+		if (this.restartDeadline === undefined) {
+			this.restartDeadline = now + RESTART_GRACE_MS;
 			// A second update can arrive before the first recovery pass.
 			// Keep renewing inherited Attempts while the supervisor waits.
 			if (!this.bridgedLeases.size) this.bridgeLeftLeases();
-			if (this.activeForUpdate) {
-				const message = `${this.options.executor} (pid ${process.pid}) paused new starts for CLI ${version}, waiting up to four minutes for active runs (${this.activeForUpdate})`;
-				this.log("cli-update-wait", undefined, message);
-				supervisorLog(process.env, `update: ${message}`);
+			if (this.hasActiveRuns) {
+				const reason = version ? `CLI ${version}` : "a requested restart";
+				const message = `${this.options.executor} (pid ${process.pid}) paused new starts for ${reason}, waiting up to four minutes for active runs`;
+				this.log(
+					version ? "cli-update-wait" : "restart-wait",
+					undefined,
+					message,
+				);
+				supervisorLog(
+					process.env,
+					`${version ? "update" : "restart"}: ${message}`,
+				);
 			}
 		}
-		return !this.activeForUpdate || now >= this.cliUpdateDeadline;
+		return !this.hasActiveRuns || now >= this.restartDeadline;
 	}
 	/**
 	 * A spawn can be reported before exec shows the session in argv on a busy
@@ -939,28 +952,42 @@ export class LaneDispatcher {
 				const attemptId = row.attemptId;
 				if (
 					!attemptId ||
-					!resumableReceipt(row) ||
+					!needsLeaseAfterRestart(row) ||
+					this.refusedBridges.has(attemptId) ||
+					this.settlements.has(this.settlementKey(row)) ||
 					this.running.has(row.itemId) ||
 					this.preparing.has(row.itemId)
 				)
 					continue;
 				wanted.add(attemptId);
 				if (this.bridgedLeases.has(attemptId)) continue;
-				this.renewRun(row).catch((error) =>
-					this.log("lease-bridge-failed", row.itemId, String(error)),
-				);
-				this.bridgedLeases.set(attemptId, this.keepLease(row));
+				const lost = () => {
+					if (this.bridgedLeases.get(attemptId) !== stop) return;
+					// The previous runner may have settled and lost the reply.
+					// Let recovery read the outcome before changing its receipt.
+					if (row.phase === "settling" && isSettlementOutcome(row.outcome)) {
+						this.refusedBridges.add(attemptId);
+						this.stopBridge(attemptId);
+					} else this.rejectLease(row);
+				};
+				const stop = this.keepLease(row, lost);
+				this.bridgedLeases.set(attemptId, stop);
+				this.renewLease(this.leaseIdentity(row)).catch((error) => {
+					if (isAttemptRefusal(error, "heartbeat")) lost();
+					this.log("lease-bridge-failed", row.itemId, String(error));
+				});
 				this.log(
 					"lease-bridged",
 					row.itemId,
 					`Renewing Attempt ${attemptId} until this runner continues ${row.session}`,
 				);
 			}
-		for (const [attemptId, stop] of this.bridgedLeases)
-			if (!wanted.has(attemptId)) {
-				stop();
-				this.bridgedLeases.delete(attemptId);
-			}
+		for (const attemptId of this.bridgedLeases.keys())
+			if (!wanted.has(attemptId)) this.stopBridge(attemptId);
+	}
+	private stopBridge(attemptId: string) {
+		this.bridgedLeases.get(attemptId)?.();
+		this.bridgedLeases.delete(attemptId);
 	}
 	private scanReceipts() {
 		const scan = readLaneReceipts(this.directory, this.receipts);
@@ -1033,10 +1060,10 @@ export class LaneDispatcher {
 	}
 	/** How long the serve loop waits before its next tick. */
 	nextTickDelayMs(now = Date.now()) {
-		if (this.cliUpdateDeadline !== undefined)
+		if (this.restartDeadline !== undefined)
 			return Math.max(
 				0,
-				Math.min(30_000, this.cliUpdateDeadline - performance.now()),
+				Math.min(30_000, this.restartDeadline - performance.now()),
 			);
 		const remaining = this.cooldownUntil() - now;
 		return remaining > 30_000
@@ -4937,8 +4964,7 @@ export class LaneDispatcher {
 		try {
 			let adoptedExpiry: number | undefined;
 			if (adopted) {
-				this.bridgedLeases.get(adopt!.id)?.();
-				this.bridgedLeases.delete(adopt!.id);
+				this.stopBridge(adopt!.id);
 				if (adopted.leaseRejected) {
 					receipt.leaseRejected = true;
 					return;
@@ -8583,10 +8609,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		receipt.leaseRejected = true;
 		receipt.interrupted = true;
 		receipt.outcome = "expired";
-		if (receipt.attemptId) {
-			this.bridgedLeases.get(receipt.attemptId)?.();
-			this.bridgedLeases.delete(receipt.attemptId);
-		}
+		if (receipt.attemptId) this.stopBridge(receipt.attemptId);
 		this.save(
 			this.path({ id: receipt.itemId, version: receipt.version }),
 			receipt,
@@ -8629,12 +8652,15 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 	 * renewal for half the lease, recorded the run as stopped and took the task
 	 * off the ready list.
 	 */
-	private keepLease(receipt: Receipt): () => void {
+	private keepLease(
+		receipt: Receipt,
+		lost = () => this.rejectLease(receipt),
+	): () => void {
 		if (receipt.leaseRejected) return () => {};
 		return this.watchLease(
 			{ receipt: this.leaseIdentity(receipt) },
 			(event) => {
-				if (event.kind === "lost") this.rejectLease(receipt);
+				if (event.kind === "lost") lost();
 				else if (event.kind === "log")
 					this.log(event.event, receipt.itemId, event.detail);
 			},
@@ -8833,17 +8859,21 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		await this.settle(receipt);
 	}
 	private readonly settlements = new Map<string, Promise<void>>();
-	private settle(receipt: Receipt) {
-		if (!receipt.attemptId) return this.settleOnce(receipt);
+	private settlementKey(receipt: Receipt) {
 		// A recovery pass can encounter the receipt while the run is closing.
 		// Only join a settlement under the same Work and executor fence.
-		const key = JSON.stringify([
+		return JSON.stringify([
 			receipt.itemId,
 			receipt.version,
 			receipt.attemptId,
 			receipt.session,
 			receipt.executorKey,
 		]);
+	}
+	private settle(receipt: Receipt) {
+		if (!receipt.attemptId) return this.settleOnce(receipt);
+		this.stopBridge(receipt.attemptId);
+		const key = this.settlementKey(receipt);
 		const pending = this.settlements.get(key);
 		if (pending) return pending;
 		const settlement = this.settleOnce(receipt).finally(() => {
@@ -10092,6 +10122,9 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				receipt,
 			);
 			this.log("settlement-check-deferred", receipt.itemId, String(error));
+		} finally {
+			if (receipt.attemptId && !needsLeaseAfterRestart(receipt))
+				this.stopBridge(receipt.attemptId);
 		}
 	}
 	private async recoverSettlement(receipt: Receipt) {
@@ -10219,6 +10252,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			attempt.expiresAt &&
 			Date.parse(attempt.expiresAt) > Date.now()
 		) {
+			if (this.refusedBridges.has(attempt.id)) return;
 			if (!isSettlementOutcome(receipt.outcome)) {
 				const evidence = readOpenCodeTerminalEvidence(receipt);
 				if (
@@ -10418,6 +10452,24 @@ export async function runLaneServe(
 		stopSignal ??= signal;
 		stop();
 	};
+	let restartRequested = false;
+	const checkRestart = (version?: string) => {
+		if (stopping || !dispatcher?.canRestart(version, restartRequested)) return;
+		const reason = dispatcher.hasActiveRuns
+			? "wait ended with unfinished runs"
+			: "no active runs left";
+		supervisorLog(
+			process.env,
+			`${version ? "update" : "restart"}: ${options.executor} (pid ${process.pid}) ${reason}, restarting from CLI ${CLI_VERSION}${version ? ` onto ${version}` : ""}`,
+		);
+		updating = true;
+		stop();
+	};
+	const requestRestart = () => {
+		restartRequested = true;
+		checkRestart();
+	};
+	process.on("SIGUSR2", requestRestart);
 	process.on("SIGTERM", stopBySignal);
 	process.on("SIGINT", stopBySignal);
 	try {
@@ -10486,22 +10538,7 @@ export async function runLaneServe(
 			checking = true;
 			try {
 				const newer = await installedVersion();
-				if (
-					stopping ||
-					!lane.canRestartForCliUpdate(
-						newer && supervised(key) ? newer : undefined,
-					)
-				)
-					return;
-				const reason = lane.activeForUpdate
-					? "wait ended with unfinished runs"
-					: "no active runs left";
-				supervisorLog(
-					process.env,
-					`update: ${options.executor} (pid ${process.pid}) ${reason}, restarting from CLI ${CLI_VERSION} onto ${newer}`,
-				);
-				updating = true;
-				stop();
+				checkRestart(newer && supervised(key) ? newer : undefined);
 			} finally {
 				checking = false;
 			}
@@ -10548,6 +10585,7 @@ export async function runLaneServe(
 		return updating ? RUNNER_UPDATE_EXIT_CODE : 0;
 	} finally {
 		clearInterval(updateTimer);
+		process.off("SIGUSR2", requestRestart);
 		process.off("SIGTERM", stopBySignal);
 		process.off("SIGINT", stopBySignal);
 		if (readRunnerLockWait(directory, process.pid))

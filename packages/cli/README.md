@@ -827,11 +827,11 @@ Shell commands run with the machine runner's account permissions.
 If the folder is a Git checkout, the tedi can request a push to a branch on
 its configured origin. The chat card shows the branch, destination, and
 commit and asks for approval even in Auto mode.
-After `tedix update`, or after the supervisor installed a new stable release
-by itself, a listed runner that finds a newer installed binary stops
-admitting Work, lets Work in progress finish and exits with code 75. The
-supervisor restarts it on its next check without backoff and logs
-`runner <executor> now on <version>`. No Attempt is cancelled.
+When a runner detects a newer CLI or receives a restart request from
+`tedix supervise runners restart <key>`, it pauses new starts and waits up
+to four minutes for active runs before exiting with code 75. The supervisor
+logs the wait in `~/.tedix/supervisor.log`. The replacement renews leases
+for unfinished runs, including those still checking a result before settlement.
 When a lane settles, commits already on `origin/main` count as its proof,
 including one landed earlier by another admitted Attempt on the same Work.
 A commit the dispatcher will not count is logged as `custody-rejected` with

@@ -83,6 +83,8 @@ export interface DispatcherHealthSource {
 	startedAt: string;
 	/** The CLI version this dispatcher process runs. */
 	cliVersion?: string;
+	/** Older runners have no handler for a cooperative restart. */
+	restartSignal?: "SIGUSR2";
 	lastAdmissionAt?: string;
 	nextCheckAt?: string;
 	lastCompleted?: { id: string; completedAt: string };
@@ -156,6 +158,7 @@ export function writeDispatcherHealthSource(
 		pid,
 		startedAt,
 		cliVersion,
+		restartSignal: "SIGUSR2",
 		reliability: { coverageStartedAt: startedAt, events: [] },
 	};
 	if (
@@ -566,6 +569,13 @@ export function dispatcherCliVersion(
 	const source = readSource(join(directory, SOURCE_FILE));
 	if (source?.pid !== pid || typeof source.cliVersion !== "string") return;
 	return source.cliVersion;
+}
+
+export function dispatcherRestartSignal(directory: string, pid: number) {
+	const source = readSource(join(directory, SOURCE_FILE));
+	return source?.pid === pid && source.restartSignal === "SIGUSR2"
+		? "SIGUSR2"
+		: "SIGTERM";
 }
 
 export function recordDispatcherCompletion(
