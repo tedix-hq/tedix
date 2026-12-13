@@ -49,7 +49,7 @@ import {
 	type SupervisorPickupState,
 } from "./supervisor-pickup";
 
-export const SUPERVISE_INTERVAL_MS = 30_000;
+export const HOST_AGENT_INTERVAL_MS = 30_000;
 /** After `await-input` gave up, with a minute of grace for its last read. */
 export const CODEX_IDLE_MS = AWAIT_DRAFT_MAX_MS + 60_000;
 /** How long an open Codex window gets to take the queued message. */
@@ -60,7 +60,7 @@ const RECHECK_MAX_MS = 10 * 60 * 1000;
 const PRUNE_EVERY_MS = 60 * 60 * 1000;
 
 /** Binding reads are local: avoid a full CLI child startup inside their 5 s budget. */
-export const supervisorRead: ReadJson = async (
+export const hostAgentRead: ReadJson = async (
 	args,
 	timeoutMs,
 	input,
@@ -83,7 +83,7 @@ export const supervisorRead: ReadJson = async (
 	});
 };
 
-export interface SuperviseDeps {
+export interface HostAgentDeps {
 	env: NodeJS.ProcessEnv;
 	read: ReadJson;
 	codex: CodexDriver;
@@ -97,7 +97,7 @@ export interface SuperviseDeps {
 }
 
 /** One pass with per-question backoff; `supervise --once` runs a fresh one. */
-export class Supervisor {
+export class HostAgent {
 	private readonly recheck = new Map<string, { at: number; delay: number }>();
 	private readonly logged = new Set<string>();
 	private prunedAt = Number.NEGATIVE_INFINITY;
@@ -106,7 +106,7 @@ export class Supervisor {
 	private readonly answers: SupervisorAnswersState;
 
 	private readonly lead: LeadDuty;
-	constructor(private readonly deps: SuperviseDeps) {
+	constructor(private readonly deps: HostAgentDeps) {
 		this.lead = new LeadDuty({ ...deps, run: deps.leadRun });
 		const now = () => this.now();
 		const log = (line: string) => this.log(line);
@@ -194,7 +194,7 @@ export class Supervisor {
 				}
 				if (!sent) {
 					const delay = Math.min(
-						(backoff?.delay ?? SUPERVISE_INTERVAL_MS / 2) * 2,
+						(backoff?.delay ?? HOST_AGENT_INTERVAL_MS / 2) * 2,
 						RECHECK_MAX_MS,
 					);
 					this.recheck.set(candidate.requestId, { at: now + delay, delay });

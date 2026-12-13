@@ -60,9 +60,9 @@ import {
 	reportLaneObservation,
 	reportSavedLaneObservation,
 } from "./lane-run-observations";
-import { readLaneOptions, type LaneRunDeps } from "./lane-run-options";
+import { readSessionOptions, type SessionRunDeps } from "./session-run-options";
 
-export const laneRunUsage = `Run one session or import a saved transcript.
+export const sessionRunUsage = `Run one session or import a saved transcript.
 tedix session run --executor codex|claude-code|cursor|antigravity|opencode|devin|t3|tedi|skill --brief <file> --project <id>
   [--model <id>] [--reasoning <effort>] [--permission <json>] [--rate-scope <scope>] [--work-item <id>]
   [--transcript <file>] [--telemetry <file>] [-- <command> [args...]]
@@ -81,12 +81,12 @@ tedix session report --input-file <receipt> [--session-transcript <file>]`;
 export const LANE_HEARTBEAT_MS = 120_000;
 /** Lane credentials live at least two minutes, so a missed renewal still overlaps. */
 const LANE_CREDENTIAL_RENEW_MS = 60_000;
-async function runLaneProcessWithReporter(
+async function runSessionProcessWithReporter(
 	args: string[],
-	deps: LaneRunDeps = {},
+	deps: SessionRunDeps = {},
 ): Promise<number> {
 	const sendReport = deps.report ?? reportLaneObservation;
-	const { command, options, scope, apply, target } = readLaneOptions(
+	const { command, options, scope, apply, target } = readSessionOptions(
 		args,
 		deps.childScope,
 	);
@@ -121,7 +121,7 @@ async function runLaneProcessWithReporter(
 			deps,
 			sendReport,
 			scope,
-			laneRunUsage,
+			sessionRunUsage,
 		);
 	const settings = configured
 		? {
@@ -203,7 +203,7 @@ async function runLaneProcessWithReporter(
 			report,
 		);
 	if ((!command.length && !nativeAgent && !acpRow) || !options.has("--brief"))
-		throw new Error(laneRunUsage);
+		throw new Error(sessionRunUsage);
 	LaneTelemetryInputSchema.parse(telemetry);
 	// An admitted Attempt already records the running Work. Optional telemetry
 	// must not delay its child; heartbeats and the final report carry it later.
@@ -850,15 +850,15 @@ async function runLaneProcessWithReporter(
 	return exitCode;
 }
 
-export async function runLaneProcess(
+export async function runSessionProcess(
 	args: string[],
-	deps: Parameters<typeof runLaneProcessWithReporter>[1] = {},
+	deps: Parameters<typeof runSessionProcessWithReporter>[1] = {},
 ): Promise<number> {
 	const reporter = deps.report
 		? undefined
 		: (await import("./lane-reporter")).createLaneReporter();
 	try {
-		return await runLaneProcessWithReporter(args, {
+		return await runSessionProcessWithReporter(args, {
 			...deps,
 			report: deps.report ?? reporter!.report,
 		});

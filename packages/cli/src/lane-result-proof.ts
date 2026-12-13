@@ -1,5 +1,5 @@
 import type { DispatcherCall } from "./lane-dispatch-gateway";
-import type { DispatcherLog } from "./lane-dispatch-log";
+import type { RunnerLog } from "./runner-log";
 import { type WorkEventSchema } from "@tedix/api-contract/schemas/work-activity";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
@@ -48,7 +48,7 @@ export function admittedLaneFence(
 export class LaneResultProof {
 	constructor(
 		private readonly call: DispatcherCall,
-		private readonly log: DispatcherLog["log"],
+		private readonly log: RunnerLog["log"],
 	) {}
 	async skillRevisionProof(
 		receipt: Receipt,

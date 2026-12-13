@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { quotaSnapshot } from "../../native-plan-limits";
-import { withPreviousUsage, type BudgetSnapshot } from "../../lane-usage-pace";
+import { withPreviousUsage, type BudgetSnapshot } from "../../scheduler-pacing";
 import type { T3Config, T3ThreadState } from "./t3-schemas";
 
 export const usageWindow = z.object({

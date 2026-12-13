@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { laneSession } from "./lane";
-import { readLaneOptions } from "./lane-run-options";
+import { sessionKeyForHost } from "./lane";
+import { readSessionOptions } from "./session-run-options";
 
 it("keeps the transcript alias inside the session and leaves the child command untouched", () => {
 	const command = ["tool", "--session-transcript", "child.json", "--help"];
-	const { options, command: child } = readLaneOptions(
+	const { options, command: child } = readSessionOptions(
 		[
 			"run",
 			"-w",
@@ -23,14 +23,17 @@ it("keeps the transcript alias inside the session and leaves the child command u
 describe("lane attribution and dispatch", () => {
 	it("uses the child identity instead of its launcher's inherited Claude id", () => {
 		expect(
-			laneSession({ CODEX_THREAD_ID: "child", CLAUDE_CODE_SESSION_ID: "lead" }),
+			sessionKeyForHost({
+				CODEX_THREAD_ID: "child",
+				CLAUDE_CODE_SESSION_ID: "lead",
+			}),
 		).toBe("codex:child");
 		expect(
-			laneSession({
+			sessionKeyForHost({
 				TEDIX_AGENT_SESSION: "claude-code:explicit",
 				CODEX_THREAD_ID: "child",
 			}),
 		).toBe("claude-code:explicit");
-		expect(() => laneSession({})).toThrow("own host session");
+		expect(() => sessionKeyForHost({})).toThrow("own host session");
 	});
 });

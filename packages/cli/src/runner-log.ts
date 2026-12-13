@@ -8,7 +8,7 @@ import {
 	recordDispatcherAdmissionPass,
 } from "./dispatcher-health";
 import { idleReason } from "./lane-idle";
-import { type DispatcherDeps } from "./lane-dispatcher-deps";
+import { type RunnerDeps } from "./runner-deps";
 
 /**
  * `dispatcher.log` rotates to `dispatcher.log.1` past this size. The runner's
@@ -56,7 +56,7 @@ export function runnerLogFields(event: string) {
 	return diagnosticNames.get(event) ?? { event };
 }
 
-export class DispatcherLog {
+export class RunnerLog {
 	constructor(
 		private readonly directory: string,
 		private readonly scope: string[],
@@ -75,7 +75,7 @@ export class DispatcherLog {
 	reportThroughput(
 		signal: AbortSignal,
 		machineName: string,
-		darkWake: DispatcherDeps["darkWake"],
+		darkWake: RunnerDeps["darkWake"],
 	) {
 		this.throughput = new RunnerThroughput();
 		startRunnerThroughput(

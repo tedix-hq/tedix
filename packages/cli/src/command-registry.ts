@@ -16,7 +16,7 @@ import { flowUsage } from "./flow";
 import { hooksUsage } from "./hooks/command";
 import { learnUsage } from "./learn-import";
 import { skillUsage } from "./skill";
-import { superviseUsage } from "./supervise-command";
+import { hostAgentUsage } from "./supervise-command";
 import { storageUsage } from "./storage";
 import { localInstallationUsage } from "./local-installation";
 import { observerUsage } from "./repository-observer";
@@ -231,7 +231,7 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		summary: "Run the host agent or check runner activity",
 		mutability: "mixed",
 		output: HUMAN_JSON,
-		help: () => superviseUsage,
+		help: () => hostAgentUsage,
 	},
 	{
 		name: "learn",

@@ -8,8 +8,8 @@ import {
 	ChooseWorkToolInputSchema,
 	ChooseWorkToolResultSchema,
 } from "@tedix/api-contract/schemas/agent-turn-triage";
-import { runLaneProcess } from "./lane-run";
-import { machineAdmission } from "./lane-machine-admission";
+import { runSessionProcess } from "./session-run";
+import { machineAdmission } from "./scheduler-admission";
 import { afterEach, expect, it } from "bun:test";
 import {
 	mkdtempSync,
@@ -20,10 +20,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LaneDispatcher } from "./lane-serve";
+import { WorkRunner } from "./runner-serve";
 import type { ServeOptions } from "./lane-serve-options";
 import type { DispatchItem } from "./lane-dispatch-skips";
-import type { ExecutorBudgets } from "./lane-usage-pace";
+import type { ExecutorBudgets } from "./scheduler-pacing";
 import type { LocalExecutor } from "./lane-routing";
 import type { NativeModelCatalog } from "./lane-route-pool";
 import type { RunnerDuty } from "./supervise-runners";
@@ -143,7 +143,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			directoryOverride ??
 			(overrides.executor ? join(dir, overrides.executor) : dir);
 		mkdirSync(directory, { recursive: true });
-		return new LaneDispatcher(config, directory, {
+		return new WorkRunner(config, directory, {
 			machineAdmission: machineAdmission({
 				directory: join(dir, "machine-admission"),
 				configRoot: dir,
@@ -439,7 +439,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			launch: async (args, deps) => {
 				control.events.push("launch");
 				control.launches.push(args);
-				if (deps?.configured) return runLaneProcess(args, deps);
+				if (deps?.configured) return runSessionProcess(args, deps);
 				const workItemId = args[args.indexOf("--work-item") + 1]!;
 				await control.onLaunch?.(workItemId, args);
 				const target = itemById(workItemId);

@@ -14,7 +14,7 @@ import type {
 } from "./otel-lane-telemetry";
 import type { executionSettings } from "@tedix/api-contract/schemas/runner-routing";
 import type { AgentTraits } from "./agent-traits";
-import type { LaneRunDeps } from "./lane-run-options";
+import type { SessionRunDeps } from "./session-run-options";
 import type { LaneObservation, laneTranscriptReader } from "./lane-telemetry";
 
 export async function reportLaneObservation(
@@ -87,7 +87,7 @@ export function createLaneObservation({
 }: {
 	executor: LaneObservation["executor"];
 	options: Map<string, string>;
-	deps: LaneRunDeps;
+	deps: SessionRunDeps;
 	traits: AgentTraits;
 	nativeThread:
 		| { model?: string | null; modelProvider?: string | null }
@@ -222,7 +222,7 @@ export async function finishLaneUsage(
 	otlpBefore: OtlpLaneSnapshot | undefined,
 	acpState: AcpLaneState | undefined,
 	configured: boolean,
-	deps: LaneRunDeps,
+	deps: SessionRunDeps,
 	claudeResultUsage: LaneObservation["usage"],
 	codexStreamUsage: LaneObservation["usage"],
 	codexStreamSamples: NonNullable<LaneObservation["usageSamples"]>,
@@ -273,7 +273,7 @@ export async function finishLaneUsage(
 }
 
 export function createLaneHeartbeat(
-	deps: LaneRunDeps,
+	deps: SessionRunDeps,
 	report: ReturnType<typeof createLaneObservation>["report"],
 	sessionKey: string,
 ) {
@@ -304,7 +304,7 @@ export function createLaneHeartbeat(
 }
 
 export function createUsageSampler(
-	deps: LaneRunDeps,
+	deps: SessionRunDeps,
 	otlpServer: LoopbackOtlpServer | undefined,
 	otlpBefore: OtlpLaneSnapshot | undefined,
 	useTranscript: boolean,

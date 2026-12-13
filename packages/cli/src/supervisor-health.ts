@@ -4,10 +4,10 @@ import {
 	collectSupervisorBeats,
 	type LocalDispatcherHealth,
 } from "./dispatcher-health";
-import { machineAdmission } from "./lane-machine-admission";
+import { machineAdmission } from "./scheduler-admission";
 import { reportedMachineToolsIdentity } from "./machine-tools-identity";
 import { retryRead } from "./read-retry";
-import type { SuperviseDeps } from "./supervise";
+import type { HostAgentDeps } from "./host-agent";
 import { configDir } from "./supervise-drivers";
 
 export const LIVE_HEALTH_INTERVAL_MS = 4_000;
@@ -19,7 +19,7 @@ const HEALTH_REPORT_BUDGET_MS = 45_000;
 const DETAIL_TIMEOUT_MS = 15_000;
 
 export interface SupervisorHealthState {
-	deps: Pick<SuperviseDeps, "env" | "read" | "now" | "sleep">;
+	deps: Pick<HostAgentDeps, "env" | "read" | "now" | "sleep">;
 	now: () => number;
 	log: (line: string) => void;
 	healthReportedAt: number;

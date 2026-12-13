@@ -56,7 +56,7 @@ const MISSING_CLI_REPORT = Symbol();
 const MISSING_CLI_REPORT_TOOLTIP =
 	"this machine runs an older CLI that does not report this";
 
-type SupervisorEvent = {
+type HostAgentEvent = {
 	id: string;
 	at: string;
 	label: string;
@@ -64,9 +64,9 @@ type SupervisorEvent = {
 	workItemId?: string;
 };
 
-function groupRecentEvents(events: SupervisorEvent[]) {
+function groupRecentEvents(events: HostAgentEvent[]) {
 	const groups: {
-		event: SupervisorEvent;
+		event: HostAgentEvent;
 		oldestAt: string;
 		count: number;
 		workItemIds: Set<string>;
@@ -107,7 +107,7 @@ function resetsIn(iso: string, now: number) {
 	return `in ${formatNumber(Math.round(ahead / DAY_MS))} d`;
 }
 
-function useSupervisorUpdates(refresh: () => Promise<unknown>) {
+function useHostAgentUpdates(refresh: () => Promise<unknown>) {
 	const [state, setState] = useState<"connecting" | "live" | "reconnecting">(
 		"connecting",
 	);
@@ -234,7 +234,7 @@ function TableSection({
 	);
 }
 
-function supervisorRoute(attempt: z.infer<typeof WorkAttemptSchema>) {
+function attemptPlacement(attempt: z.infer<typeof WorkAttemptSchema>) {
 	const routing = isRecord(attempt.metadata.routing)
 		? attempt.metadata.routing
 		: {};
@@ -348,7 +348,7 @@ function reporting(reports: DispatcherHealthReport[], now: number) {
 	);
 }
 
-export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
+export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 	useOsFormattingPreferences();
 	const now = useNow(true, 5_000);
 	const [eventLimit, setEventLimit] = useState(EVENT_PAGE);
@@ -399,7 +399,7 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 		activity,
 		landings,
 	];
-	const live = useSupervisorUpdates(() =>
+	const live = useHostAgentUpdates(() =>
 		Promise.all(
 			queries.map((query) => query.refetch({ cancelRefetch: false })),
 		),
@@ -413,7 +413,7 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 		.map(({ workItem, attempt }) => ({
 			workItem,
 			attempt,
-			...supervisorRoute(attempt),
+			...attemptPlacement(attempt),
 		}));
 	const runningAccepted = new Set(
 		active
@@ -432,7 +432,7 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 		rows.push(report);
 		machines.set(report.reporterId, rows);
 	}
-	const events: SupervisorEvent[] = [];
+	const events: HostAgentEvent[] = [];
 	const throughputMachines: { name: string; lastSeen: string }[] = [];
 	const machinesRows = [...machines].map<TableSectionRow>(([id, rows]) => {
 		const sorted = rows.sort((a, b) =>

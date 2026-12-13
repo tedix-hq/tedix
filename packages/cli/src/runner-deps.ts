@@ -16,7 +16,7 @@ import type {
 	RoutingPolicy,
 } from "./lane-routing";
 import type { NativeModelCatalog } from "./lane-route-pool";
-import type { ExecutorBudgets } from "./lane-usage-pace";
+import type { ExecutorBudgets } from "./scheduler-pacing";
 import { hostedAgentAdapters, loadT3, type T3Status } from "./t3";
 import { writeLaneExternalAgentCredential } from "./external-agent-credentials";
 import { cachedExecutorProbe, executorBinary } from "./lane-executor-probe";
@@ -35,10 +35,10 @@ import { waitForLaneProcessIdentity } from "./lane-process-recovery";
 import { createRestorePoint, tedixConfigDir } from "./lane-retention";
 import { unpushedLaneCommits } from "./lane-unpushed";
 import { diskUsage, StorageBlocks } from "./storage-blocks";
-import { machineAdmission } from "./lane-machine-admission";
+import { machineAdmission } from "./scheduler-admission";
 import { readRunnerDuties } from "./supervise-runners";
 import { inDarkWake } from "./stored-session-renewal";
-import { runLaneProcess } from "./lane-run";
+import { runSessionProcess } from "./session-run";
 import { reportLaneObservation } from "./lane-run-observations";
 import {
 	createLaneHeartbeat,
@@ -76,7 +76,7 @@ function gatewayCooldownUntil(workspace: string | undefined): number {
 	return url ? fileGatewayCooldown().read(url) : 0;
 }
 
-export interface DispatcherDeps {
+export interface RunnerDeps {
 	/** Whether the runner's folder is a Git repository it can make checkouts of. */
 	hasRepository: (folder: string) => boolean;
 	/** GitHub owner/name of the runner checkout's origin, when it has one. */
@@ -134,7 +134,7 @@ export interface DispatcherDeps {
 		model: string;
 		modelProvider: string;
 	}>;
-	launch: typeof runLaneProcess;
+	launch: typeof runSessionProcess;
 	writeLaneCredential: typeof writeLaneExternalAgentCredential;
 	waitForIdentity: typeof waitForLaneProcessIdentity;
 	darkWake: () => boolean | Promise<boolean>;
@@ -188,7 +188,7 @@ export interface DispatcherDeps {
 	/** Test clock for the lease renewer's wait; production leaves it unset. */
 	leaseTiming?: { now?: () => number; wait?: (ms: number) => Promise<void> };
 }
-export const defaultDeps: DispatcherDeps = {
+export const defaultDeps: RunnerDeps = {
 	machineAdmission: {
 		status: (receipt) => machineAdmission().status(receipt),
 		reserve: (receipt, continuing) =>
@@ -287,7 +287,7 @@ export const defaultDeps: DispatcherDeps = {
 			timeoutMs: agentSetup?.timeoutMs,
 		});
 	},
-	launch: runLaneProcess,
+	launch: runSessionProcess,
 	writeLaneCredential: writeLaneExternalAgentCredential,
 	waitForIdentity: waitForLaneProcessIdentity,
 	darkWake: inDarkWake,

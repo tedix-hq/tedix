@@ -6,7 +6,7 @@
  * records delivery once (`work interaction-ack`). The hooks hand a session all
  * of its pending answers at once, not only the newest question's, then record
  * them; the next turn end of that session records them acknowledged. The
- * supervisor delivers the rest (`supervise.ts`).
+ * host agent delivers the rest (`host-agent.ts`).
  */
 import { ListUndeliveredWorkInteractionResponsesResultSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { markdownLineToPlainText } from "@tedix/api-contract/utils/markdown-plain-text";

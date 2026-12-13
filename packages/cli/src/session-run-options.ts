@@ -12,7 +12,7 @@ import type { LaneStep } from "./lane-step-text";
 import type { reportLaneObservation } from "./lane-run-observations";
 import { resolveCliSelectors } from "./organization-target";
 
-export interface LaneRunDeps {
+export interface SessionRunDeps {
 	report?: typeof reportLaneObservation;
 	heartbeatMs?: number;
 	limits?: LaneLimits;
@@ -86,9 +86,9 @@ export interface LaneRunDeps {
 	}) => Promise<boolean>;
 }
 
-export function readLaneOptions(
+export function readSessionOptions(
 	args: string[],
-	childScope: LaneRunDeps["childScope"],
+	childScope: SessionRunDeps["childScope"],
 ) {
 	const separator = args.indexOf("--");
 	const before = separator < 0 ? args : args.slice(0, separator);

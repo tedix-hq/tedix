@@ -21,7 +21,7 @@ import {
 } from "./hooks/decision-capture";
 import type { ReadJson } from "./hooks/hook-io";
 import { CLI_VERSION } from "./shared";
-import type { SuperviseDeps } from "./supervise";
+import type { HostAgentDeps } from "./host-agent";
 import {
 	protectedResumeReason,
 	type LeadDelivery,
@@ -39,7 +39,7 @@ export const DETAIL_TIMEOUT_MS = 15_000;
 export const DELIVERY_RETRY_MS = 10 * 60 * 1000;
 const BINDING_TTL_MS = 10 * 60 * 1000;
 
-type SessionReadDeps = Pick<SuperviseDeps, "env" | "read">;
+type SessionReadDeps = Pick<HostAgentDeps, "env" | "read">;
 
 export interface SupervisorAnswersState {
 	deps: SessionReadDeps;

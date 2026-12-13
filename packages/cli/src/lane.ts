@@ -1,5 +1,5 @@
 import { executorForHost } from "./agent-traits";
-import { runLaneProcess, laneRunUsage } from "./lane-run";
+import { runSessionProcess, sessionRunUsage } from "./session-run";
 import { createHash } from "node:crypto";
 import { briefRepository } from "@tedix/context-core/situational-recall";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
@@ -62,7 +62,7 @@ tedix scheduler placement [--placement-config <file>] [--json]
 
 The previous command tedix lane routing and flag --routing-config still work.`;
 
-export const sessionUsage = `${laneRunUsage}
+export const sessionUsage = `${sessionRunUsage}
 
 tedix session start "<title>" --project <id> [--work-item <id>]
 tedix session brief <brief-file> [--host codex|claude]  # enriched brief for launchers
@@ -86,7 +86,7 @@ ${schedulerUsage}
 
 ${sessionUsage}`;
 
-export function laneSession(env: NodeJS.ProcessEnv): string {
+export function sessionKeyForHost(env: NodeJS.ProcessEnv): string {
 	if (env.TEDIX_AGENT_SESSION) return env.TEDIX_AGENT_SESSION;
 	// A Codex child can inherit the launcher's Claude id.
 	if (env.DEVIN_SESSION_ID) return `devin:${env.DEVIN_SESSION_ID}`;
@@ -137,7 +137,7 @@ function work(args: string[], lane: Pick<Lane, "scope" | "session">) {
 	return JSON.parse(result.stdout) as Record<string, unknown>;
 }
 
-export async function runLane(
+export async function runWorkCommandGroup(
 	args: string[],
 	options: {
 		json?: boolean;
@@ -180,13 +180,14 @@ export async function runLane(
 		]);
 	}
 	if (action === "routing" || action === "placement") {
-		const { runLaneRouting } = await import("./lane-routing-command");
+		const { showSchedulerPlacement } =
+			await import("./scheduler-placement-command");
 		const { parseOptions } = await import("./options");
 		const { options: scope } = parseOptions([
 			...args.slice(0, verbIndex),
 			"code",
 		]);
-		return runLaneRouting(args.slice(verbIndex + 1), {
+		return showSchedulerPlacement(args.slice(verbIndex + 1), {
 			...options,
 			workspace: scope.workspace,
 			organization: scope.organization,
@@ -197,14 +198,14 @@ export async function runLane(
 		return runTediLaneTurn(args.slice(0, verbIndex), args.slice(verbIndex + 1));
 	}
 	if (action === "serve") {
-		const { runLaneServe } = await import("./lane-serve");
-		return runLaneServe([
+		const { serveWork } = await import("./runner-serve");
+		return serveWork([
 			...args.slice(0, verbIndex),
 			...args.slice(verbIndex + 1),
 		]);
 	}
 	if (["run", "import", "report"].includes(action))
-		return runLaneProcess([
+		return runSessionProcess([
 			action,
 			...args.slice(0, verbIndex),
 			...args.slice(verbIndex + 1),
@@ -243,7 +244,7 @@ export async function runLane(
 			throw new Error(`Unknown lane option ${arg}`);
 		else positional.push(arg);
 	}
-	const session = laneSession(process.env);
+	const session = sessionKeyForHost(process.env);
 	// Include environment selectors in the pointer fence, including calls from hooks.
 	const selectors = new Map<string, string>();
 	for (let i = 0; i < scope.length; i += 2)

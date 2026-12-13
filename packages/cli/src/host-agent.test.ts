@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { workToolCall } from "./hooks/decision-capture";
 import type { JsonObject } from "./hooks/hook-io";
-import { Supervisor } from "./supervise";
+import { HostAgent } from "./host-agent";
 import { leadRunner } from "./supervise-lead";
 import { type CodexDriver } from "./supervise-drivers";
 import { answerAction } from "./supervise-questions";
@@ -93,7 +93,7 @@ function supervisor(details: unknown[], fake: Partial<Fake> = {}) {
 		},
 	};
 	let clock = Date.now();
-	const runner = new Supervisor({
+	const runner = new HostAgent({
 		env: { TEDIX_CONFIG_DIR: config },
 		codex,
 		now: () => clock,

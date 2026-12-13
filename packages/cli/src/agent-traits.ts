@@ -218,7 +218,7 @@ export interface AgentTraits {
 	commitAttributionNote?: string;
 	/** Ignores transport-disconnect patterns in finalMessage text. */
 	ignoresTransportDisconnectText: boolean;
-	/** Non-adapter session and turn launch used by lane-serve.ts. */
+	/** Non-adapter session and turn launch used by runner-serve.ts. */
 	launch?: AgentLaunchHooks;
 	/** Headless resume of an existing native session by the supervisor. */
 	supervisorResume?: SupervisorResume;

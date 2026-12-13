@@ -314,7 +314,7 @@ the exact unsupported requirement when a compatible CLI workflow is needed.
   approved lessons and memory for semantic duplicates; each candidate stays
   proposed until reviewed through the existing learning pipeline.
 
-- **Host agent** (`supervise.ts`) — `tedix host-agent` delivers a tedi
+- **Host agent** (`host-agent.ts`) — `tedix host-agent` delivers a tedi
   auto reply that arrives after a Codex session's `await-input` stopped waiting:
   `codex queue` for an open window (confirmed in the session transcript), else a
   headless `codex exec resume` whose thread ID must match. Same delivery rules

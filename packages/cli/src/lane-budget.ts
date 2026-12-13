@@ -27,7 +27,7 @@ import {
 	withPreviousUsage,
 	type BudgetSnapshot,
 	type ExecutorBudgets,
-} from "./lane-usage-pace";
+} from "./scheduler-pacing";
 
 function configDir(env: NodeJS.ProcessEnv): string {
 	return env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");

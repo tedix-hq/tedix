@@ -4,7 +4,7 @@ import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed";
 import { AgentRuntime } from "./agent-runtime";
 import { runSessionTurn } from "./lane-session";
 import type { hostedAgentAdapters } from "./t3";
-import type { LaneRunDeps } from "./lane-run-options";
+import type { SessionRunDeps } from "./session-run-options";
 import type { LaneObservation, laneTranscriptReader } from "./lane-telemetry";
 import type { reportLaneObservation } from "./lane-run-observations";
 
@@ -14,10 +14,10 @@ export async function runHostedLane(
 	args: string[],
 	command: string[],
 	options: Map<string, string>,
-	deps: LaneRunDeps,
+	deps: SessionRunDeps,
 	sendReport: typeof reportLaneObservation,
 	scope: string[],
-	laneRunUsage: string,
+	sessionRunUsage: string,
 ) {
 	const projectId = options.get("--project");
 	const briefPath = options.get("--brief");
@@ -30,7 +30,7 @@ export async function runHostedLane(
 		options.has("--reasoning") ||
 		options.has("--permission")
 	)
-		throw new Error(laneRunUsage);
+		throw new Error(sessionRunUsage);
 	if (
 		workItemId &&
 		(!deps.admitted || !deps.managedSession || !deps.sessionKey)

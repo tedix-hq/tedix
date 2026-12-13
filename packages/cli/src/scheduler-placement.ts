@@ -52,7 +52,7 @@ import {
 	type BudgetSnapshot,
 	type ExecutorBudgets,
 	type WeeklyPace,
-} from "./lane-usage-pace";
+} from "./scheduler-pacing";
 
 /**
  * Model servers that run on one machine, by provider key ("opencode/lmstudio"):

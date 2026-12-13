@@ -45,7 +45,7 @@ import {
 import { runnerPlanUsage } from "./lane-budget";
 import type { SubscriptionUsage } from "./lane-attempt-pricing";
 import { localExecutors } from "./lane-routing";
-import type { BudgetSnapshot } from "./lane-usage-pace";
+import type { BudgetSnapshot } from "./scheduler-pacing";
 import type { T3TurnReceipt } from "./t3";
 import type { AgentSessionSnapshot } from "./agent-adapter";
 import type { LaneAgentTurnResult } from "./lane-agent";

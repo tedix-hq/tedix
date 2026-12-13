@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
-import { runLaneProcess } from "./lane-run";
+import { runSessionProcess } from "./session-run";
 import { codexTranscript } from "./lane-transcript-parsers";
 
 const dirs: string[] = [];
@@ -46,7 +46,7 @@ describe("lane launcher", () => {
 	it("does not launch the child when registration fails", async () => {
 		const { args, out } = fixture();
 		await expect(
-			runLaneProcess(args, {
+			runSessionProcess(args, {
 				report: async () => {
 					throw new Error("unavailable");
 				},
@@ -58,7 +58,7 @@ describe("lane launcher", () => {
 		const { args, out } = fixture();
 		let calls = 0;
 		expect(
-			await runLaneProcess(args, {
+			await runSessionProcess(args, {
 				report: async () => {
 					if (++calls > 1) throw new Error("unavailable");
 					return {};
@@ -72,7 +72,7 @@ describe("lane launcher", () => {
 		expect(saved.telemetry.outcome).toBe("succeeded");
 		let retry: Record<string, unknown> | undefined;
 		expect(
-			await runLaneProcess(["report", "--input-file", child.receipt], {
+			await runSessionProcess(["report", "--input-file", child.receipt], {
 				report: async (input) => {
 					retry = input;
 					return {};

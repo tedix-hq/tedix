@@ -19,7 +19,7 @@ import {
 } from "./runner-policy-client";
 import { stripControlChars } from "./terminal";
 import { resolveStoredCliTarget } from "./organization-target";
-import { machineAdmission } from "./lane-machine-admission";
+import { machineAdmission } from "./scheduler-admission";
 import {
 	describeRoutingPolicy,
 	executorName,
@@ -34,7 +34,7 @@ import {
 	nearUsageLimit,
 	type BudgetSnapshot,
 	type ExecutorBudgets,
-} from "./lane-usage-pace";
+} from "./scheduler-pacing";
 
 /**
  * Each tool's availability as this Mac's runners last saw it, from the
@@ -117,7 +117,7 @@ function routingProfileRouteName(route: RoutingRouteRef | null): string {
 		: "None (first offered route)";
 }
 
-export async function runLaneRouting(
+export async function showSchedulerPlacement(
 	args: string[],
 	options: { json?: boolean; workspace?: string; organization?: string } = {},
 ): Promise<number> {

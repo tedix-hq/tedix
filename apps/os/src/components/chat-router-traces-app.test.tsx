@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
-import { KernelTracesApp } from "./kernel-traces-app";
+import { ChatRouterTracesApp } from "./chat-router-traces-app";
 
 const session = vi.hoisted(() => ({ role: "admin" }));
 vi.mock("@/lib/use-os-preferences", () => ({
@@ -31,7 +31,7 @@ it("shows run, time, size and outcome to admins and hides cached traces from mem
 	const app = () =>
 		renderToStaticMarkup(
 			<QueryClientProvider client={client}>
-				<KernelTracesApp limit={10} />
+				<ChatRouterTracesApp limit={10} />
 			</QueryClientProvider>,
 		);
 	const html = app();

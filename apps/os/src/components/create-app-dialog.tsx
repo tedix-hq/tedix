@@ -92,7 +92,7 @@ export type AppStarter = {
 	slots: OsAppStarterSlot[];
 };
 
-const supervisorStarter: AppStarter = {
+const hostAgentStarter: AppStarter = {
 	id: RUNNER_SUPERVISOR_ENTRY,
 	name: "Host agent",
 	description:
@@ -558,10 +558,10 @@ export function CreateAppDialog({
 				</Button>
 				{fromOpenApi && <CreateOpenApiAppView onClose={onClose} />}
 				<div className="flex flex-wrap items-center justify-between gap-3">
-					<Text>{supervisorStarter.description}</Text>
+					<Text>{hostAgentStarter.description}</Text>
 					<Button
 						disabled={pending}
-						onClick={() => create.mutate(supervisorStarter)}
+						onClick={() => create.mutate(hostAgentStarter)}
 					>
 						Add Host agent
 					</Button>

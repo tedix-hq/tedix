@@ -10,9 +10,9 @@ import {
 	LaneResultRevisionError,
 	LaneResultRefusedError,
 } from "./lane-result-proof";
-import { DispatcherRouting } from "./lane-dispatch-policy";
+import { RunnerPlacement } from "./lane-dispatch-policy";
 import { RunMaintenance } from "./lane-run-maintenance";
-import { DispatcherLog, runnerLogFields } from "./lane-dispatch-log";
+import { RunnerLog, runnerLogFields } from "./runner-log";
 import { DispatcherRules } from "./lane-dispatch-rules";
 import { parseServeOptions, type ServeOptions } from "./lane-serve-options";
 import { currentSessionKey } from "@tedix/api-contract/utils/retained-session-migration";
@@ -155,7 +155,7 @@ import {
 	offersLocalModel,
 	routeLocalWork,
 	type LocalModelServers,
-} from "./lane-local-routing";
+} from "./scheduler-placement";
 import {
 	routeOffer,
 	routePool,
@@ -175,7 +175,7 @@ import {
 	type BudgetSnapshot,
 	type AttemptQuotaSample,
 	type ExecutorBudgets,
-} from "./lane-usage-pace";
+} from "./scheduler-pacing";
 import { hostedAgentAdapters, loadT3 } from "./t3";
 import { BOOTSTRAP_AWAITING_APPROVAL } from "./external-agent-gateway";
 import {
@@ -183,7 +183,7 @@ import {
 	probeExecutorVersion,
 	probeTediLane,
 } from "./lane-executor-probe";
-import { toolAvailability } from "./lane-routing-command";
+import { toolAvailability } from "./scheduler-placement-command";
 import { runnerOnMenu } from "./runner-policy-client";
 import { cachedExecutorPreflight } from "./lane-executor-preflight";
 import { AgentRuntime } from "./agent-runtime";
@@ -196,7 +196,7 @@ import { configuredLocalServers } from "./local-model-servers";
 import { createDevinWorkBridge } from "./devin-work-bridge";
 import { laneChildEnv } from "./lane-child-env";
 import { reapLaneProcess } from "./lane-process-recovery";
-import type { MachineRunReservation } from "./lane-machine-admission";
+import type { MachineRunReservation } from "./scheduler-admission";
 import { beginFileLock } from "./local-file-lock";
 import {
 	workspacelessRunnerKey,
@@ -364,7 +364,7 @@ import {
 	READ_CEILING_MS,
 	latestLeaseAttempt,
 } from "./lane-dispatch-calls";
-import { type DispatcherDeps, defaultDeps } from "./lane-dispatcher-deps";
+import { type RunnerDeps, defaultDeps } from "./runner-deps";
 import {
 	MIN_FREE_DISK_BYTES,
 	alive,
@@ -493,7 +493,7 @@ function leaseWritesStopped(receipt: Receipt) {
 }
 
 /** A stopping runner hands prepared Work back instead of launching it. */
-class DispatcherStoppingError extends Error {
+class RunnerStoppingError extends Error {
 	constructor() {
 		super("The runner stopped during Work preparation. No model turn launched");
 	}
@@ -539,14 +539,14 @@ function runsPinnedModel(model: string, pin: string) {
 	return model === pin || model.slice(model.indexOf("/") + 1) === pin;
 }
 
-export class LaneDispatcher {
+export class WorkRunner {
 	private static antigravityPathLogged = false;
 	private running = new Map<string, Promise<void>>();
 	private restartDeadline?: number;
 	private identityReads = new Set<Promise<void>>();
 	private preparing = new Set<string>();
-	private readonly events: DispatcherLog;
-	private readonly log: DispatcherLog["log"];
+	private readonly events: RunnerLog;
+	private readonly log: RunnerLog["log"];
 	private readonly rules: DispatcherRules;
 	private readonly proof: LaneResultProof;
 	private readonly call: DispatcherCall;
@@ -630,7 +630,7 @@ export class LaneDispatcher {
 		expiresAt: number;
 		byName: Promise<Map<string, string>>;
 	};
-	private deps: DispatcherDeps;
+	private deps: RunnerDeps;
 	private preflight: ReturnType<typeof cachedExecutorPreflight>;
 	private renewLease: ReturnType<typeof createLaneHeartbeat>;
 	private latestAttempt: ReturnType<typeof latestLeaseAttempt>;
@@ -642,7 +642,7 @@ export class LaneDispatcher {
 	private sendSteps: ReturnType<typeof createLaneStepSender>;
 	private pollMessages: ReturnType<typeof createLaneStepSender>;
 	private reportInspection: ReturnType<typeof createLaneInspectionReporter>;
-	private readonly routing: DispatcherRouting;
+	private readonly routing: RunnerPlacement;
 	private get policy() {
 		return this.routing.policy;
 	}
@@ -673,10 +673,10 @@ export class LaneDispatcher {
 	constructor(
 		private options: ServeOptions,
 		private directory: string,
-		deps: Partial<DispatcherDeps> = {},
+		deps: Partial<RunnerDeps> = {},
 	) {
 		this.deps = { ...defaultDeps, ...deps };
-		this.events = new DispatcherLog(directory, options.scope);
+		this.events = new RunnerLog(directory, options.scope);
 		this.log = this.events.log.bind(this.events);
 		this.call = createDispatcherCall({
 			scope: options.scope,
@@ -709,8 +709,8 @@ export class LaneDispatcher {
 			this.log,
 		);
 		const antigravity = antigravityCommand();
-		if (antigravity && !LaneDispatcher.antigravityPathLogged) {
-			LaneDispatcher.antigravityPathLogged = true;
+		if (antigravity && !WorkRunner.antigravityPathLogged) {
+			WorkRunner.antigravityPathLogged = true;
 			this.log("antigravity-path-resolved", undefined, antigravity);
 		}
 		this.identityApprovals = readDispatcherIdentityApprovals(directory);
@@ -749,7 +749,7 @@ export class LaneDispatcher {
 			worker && !deps.createInspectionReporter
 				? worker.reportInspection
 				: this.deps.createInspectionReporter(options.scope);
-		this.routing = new DispatcherRouting(
+		this.routing = new RunnerPlacement(
 			directory,
 			options,
 			this.log,
@@ -6054,7 +6054,7 @@ export class LaneDispatcher {
 				: ownKey && executorTraits.ownKeys!.setupEnv?.(ownKey);
 			const prepareThread = (
 				resume?: string,
-			): ReturnType<DispatcherDeps["thread"]> =>
+			): ReturnType<RunnerDeps["thread"]> =>
 				runtimeRetries
 					? prepareThreadOnce(resume)
 					: whileAgentUnavailable(
@@ -6063,7 +6063,7 @@ export class LaneDispatcher {
 						);
 			const prepareThreadOnce = async (
 				resume?: string,
-			): ReturnType<DispatcherDeps["thread"]> => {
+			): ReturnType<RunnerDeps["thread"]> => {
 				if (executorTraits.requiresConfiguredModelMenu && !ownKey) {
 					const menu = policy.tools?.[executor]?.menu;
 					const pinnedLocal =
@@ -6108,7 +6108,7 @@ export class LaneDispatcher {
 					};
 				}
 				const hostedSettings = selection.options ?? {};
-				let thread: Awaited<ReturnType<DispatcherDeps["thread"]>> = hosted
+				let thread: Awaited<ReturnType<RunnerDeps["thread"]>> = hosted
 					? await this.deps.prepareHostedSession(
 							executor,
 							{
@@ -6447,7 +6447,7 @@ export class LaneDispatcher {
 							throw new RestartResumeFallback(
 								`${executor}'s CLI version or model changed for the admitted session`,
 							);
-						if (this.stopping) throw new DispatcherStoppingError();
+						if (this.stopping) throw new RunnerStoppingError();
 						// The permission policy and Work bridge both bind to the native ID.
 						// Allocate a new native session without changing the old identity.
 						const replacement = await fresh();
@@ -6542,7 +6542,7 @@ export class LaneDispatcher {
 					required?.toLowerCase()
 				)
 					throw new Error("Work repository changed before admission");
-				if (this.admissionClosed) throw new DispatcherStoppingError();
+				if (this.admissionClosed) throw new RunnerStoppingError();
 				const health = this.availability[executor];
 				if (health?.preflightFailed)
 					throw new LocalExecutorPreflightError(health.reason);
@@ -6597,7 +6597,7 @@ export class LaneDispatcher {
 					receipt.executorKey,
 					() => {
 						// An update can arrive while this start waits in the call queue.
-						if (this.admissionClosed) throw new DispatcherStoppingError();
+						if (this.admissionClosed) throw new RunnerStoppingError();
 						receipt.admissionState = "unknown";
 						receipt.firstTurnPending = true;
 						this.save(path, receipt);
@@ -7202,7 +7202,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				);
 			// A stop that arrived during preparation must not start a model turn
 			// the drain deadline would then abandon to the next runner.
-			if (this.stopping) throw new DispatcherStoppingError();
+			if (this.stopping) throw new RunnerStoppingError();
 			if (
 				(resumed && resumingInterrupted) ||
 				(adopted && !adopted.firstTurnPending && !pendingTurnEnd)
@@ -7327,7 +7327,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				if (leaseWritesStopped(receipt))
 					throw new Error("Run has no active session or lease");
 				if (receipt.firstTurnPending) {
-					if (this.stopping) throw new DispatcherStoppingError();
+					if (this.stopping) throw new RunnerStoppingError();
 					delete receipt.firstTurnPending;
 					this.save(path, receipt);
 				}
@@ -8255,7 +8255,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				this.rejectLease(receipt);
 				return;
 			}
-			if (error instanceof DispatcherStoppingError && admitted) {
+			if (error instanceof RunnerStoppingError && admitted) {
 				// Leave the live fence and checkout for the replacement runner.
 				preflightPaused = true;
 				this.log(
@@ -8312,7 +8312,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			receipt.outcome = receipt.interrupted
 				? "expired"
 				: error instanceof WorkRevisedDuringPreparationError ||
-					  error instanceof DispatcherStoppingError
+					  error instanceof RunnerStoppingError
 					? "cancelled"
 					: "failed";
 			if (
@@ -8345,7 +8345,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					receipt.routing?.tier && error instanceof LocalExecutorCapacityError
 				) &&
 				!(error instanceof WorkRevisedDuringPreparationError) &&
-				!(error instanceof DispatcherStoppingError)
+				!(error instanceof RunnerStoppingError)
 			) {
 				const count =
 					previous?.preparationFailure?.message === receipt.note
@@ -8375,7 +8375,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				!admitted &&
 				!receipt.notBeforeDeferred &&
 				!(error instanceof WorkRevisedDuringPreparationError) &&
-				!(error instanceof DispatcherStoppingError) &&
+				!(error instanceof RunnerStoppingError) &&
 				!(error instanceof RestartResumeFallback)
 			)
 				this.events.admissionErrors.set(
@@ -8384,7 +8384,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				);
 			this.log(
 				error instanceof WorkRevisedDuringPreparationError ||
-					error instanceof DispatcherStoppingError
+					error instanceof RunnerStoppingError
 					? "superseded"
 					: error instanceof RestartResumeFallback
 						? "restart-resume-fallback"
@@ -10738,13 +10738,13 @@ function supervised(key: string): boolean {
 	}
 }
 
-export async function runLaneServe(
+export async function serveWork(
 	args: string[],
 	installedVersion: () =>
 		| string
 		| undefined
 		| Promise<string | undefined> = newerInstalledVersion(),
-	deps?: Partial<DispatcherDeps>,
+	deps?: Partial<RunnerDeps>,
 ): Promise<number> {
 	const options = parseServeOptions(args);
 	if (options.install) return installLaneService(options);
@@ -10795,7 +10795,7 @@ export async function runLaneServe(
 			);
 		} catch {}
 	const locks: ReturnType<typeof beginFileLock>[] = [];
-	let dispatcher: LaneDispatcher | undefined;
+	let dispatcher: WorkRunner | undefined;
 	let stopping = false;
 	let abandoned = false;
 	let updating = false;
@@ -10887,7 +10887,7 @@ export async function runLaneServe(
 		writeDispatcherHealthSource(directory, options);
 		// The first pass is due from now, not from the start of the wait.
 		recordDispatcherNextCheck(directory, new Date().toISOString());
-		const lane = new LaneDispatcher(options, directory, deps);
+		const lane = new WorkRunner(options, directory, deps);
 		dispatcher = lane;
 		// A backlog pass or gateway cooldown can last longer than the update
 		// window. Close admission independently of the pickup clock.

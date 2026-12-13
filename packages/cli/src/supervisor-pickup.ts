@@ -19,7 +19,7 @@ import {
 	peek,
 	recordDraftDelivered,
 } from "./hooks/decision-capture";
-import type { Supervisor } from "./supervise";
+import type { HostAgent } from "./host-agent";
 import {
 	answerAction,
 	type Candidate,
@@ -37,7 +37,7 @@ import {
 export interface SupervisorPickupState {
 	answers: SupervisorAnswersState;
 	now: () => number;
-	toCodex: Supervisor["toCodex"];
+	toCodex: HostAgent["toCodex"];
 	logged: Set<string>;
 }
 

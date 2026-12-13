@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { AGENT_IDENTITY_ENV, IS_STANDALONE_BUILD } from "./shared";
 import { startRetention } from "./storage";
 import { migrateStorage } from "./storage-migrate";
-import { Supervisor, SUPERVISE_INTERVAL_MS, supervisorRead } from "./supervise";
+import { HostAgent, HOST_AGENT_INTERVAL_MS, hostAgentRead } from "./host-agent";
 import { holdAwake } from "./supervise-awake";
 import {
 	codexDriver,
@@ -42,7 +42,7 @@ import { installNewerRelease, newerInstalledVersion } from "./update";
 const CLI_UPDATE_INTERVAL_MS = 60 * 60_000;
 const CLI_UPDATE_RETRY_MS = 5 * 60_000;
 
-export const superviseUsage = `Run the host agent on macOS or Linux to keep runners active and deliver replies.
+export const hostAgentUsage = `Run the host agent on macOS or Linux to keep runners active and deliver replies.
 The previous command, tedix supervise, still works.
 
   tedix host-agent             Check every 30 seconds until stopped
@@ -89,10 +89,10 @@ tedix host-agent logs [--app] [--follow|-f] [-n <lines>]
   supervisor.app.log (the Desktop app's output) with --app. --follow keeps
   printing new lines and survives the file being rotated or not yet created.`;
 
-export async function runSuperviseCommand(args: string[]): Promise<number> {
+export async function runHostAgentCommand(args: string[]): Promise<number> {
 	const [first] = args;
 	if (first === "--help" || first === "-h") {
-		console.log(superviseUsage);
+		console.log(hostAgentUsage);
 		return 0;
 	}
 	const env = { ...process.env };
@@ -156,19 +156,19 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		});
 	const runners = once ? undefined : new RunnerDuties({ env });
 	const machineTools = once ? undefined : new MachineToolsDuty({ env });
-	const supervisor = new Supervisor({
+	const hostAgent = new HostAgent({
 		env,
-		read: supervisorRead,
+		read: hostAgentRead,
 		codex: codexDriver(env),
 	});
 	try {
 		if (once) {
-			const delivered = await supervisor.tick(true);
-			const { checked, failed } = supervisor.lastPass;
+			const delivered = await hostAgent.tick(true);
+			const { checked, failed } = hostAgent.lastPass;
 			console.log(
 				`Checked ${checked} waiting question${checked === 1 ? "" : "s"} (${failed} failed); ${delivered} draft${delivered === 1 ? "" : "s"} delivered. Log: ${join(configDir(env), "supervisor.log")}`,
 			);
-			return supervisor.leadFailed ? 1 : 0;
+			return hostAgent.leadFailed ? 1 : 0;
 		}
 		supervisorLog(env, `supervisor started (pid ${process.pid})`);
 		const releaseAwake = holdAwake((message) => supervisorLog(env, message));
@@ -269,18 +269,18 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 			}
 		};
 		checkRunners();
-		const runnerTimer = setInterval(checkRunners, SUPERVISE_INTERVAL_MS);
+		const runnerTimer = setInterval(checkRunners, HOST_AGENT_INTERVAL_MS);
 		const healthTimer = setInterval(
-			() => supervisor.refreshHealth(true),
+			() => hostAgent.refreshHealth(true),
 			LIVE_HEALTH_INTERVAL_MS,
 		);
-		const stopRetention = startRetention(env, SUPERVISE_INTERVAL_MS);
+		const stopRetention = startRetention(env, HOST_AGENT_INTERVAL_MS);
 		const stopUpdates = startCliUpdates(env, requestReload);
 		const beatTimer = setInterval(
-			() => void supervisor.beat(),
+			() => void hostAgent.beat(),
 			SUPERVISOR_BEAT_INTERVAL_MS,
 		);
-		void supervisor.beat();
+		void hostAgent.beat();
 		// The runners stop at once, not after a slow question pass ends: the
 		// Tedix app waits for this process when it quits.
 		let halt = () => {};
@@ -304,10 +304,10 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		process.once("SIGINT", stop);
 		while (!stopped) {
 			// A question pass can take minutes; a stop does not wait for it.
-			await Promise.race([supervisor.tick(), halted]);
+			await Promise.race([hostAgent.tick(), halted]);
 			for (
 				let waited = 0;
-				waited < SUPERVISE_INTERVAL_MS && !stopped;
+				waited < HOST_AGENT_INTERVAL_MS && !stopped;
 				waited += 1000
 			) {
 				if (orphaned()) {

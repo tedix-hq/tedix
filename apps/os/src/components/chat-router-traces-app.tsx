@@ -36,7 +36,7 @@ const outcomes = {
 	unknown: "Unknown",
 };
 
-export function KernelTracesApp({ limit }: { limit: number }) {
+export function ChatRouterTracesApp({ limit }: { limit: number }) {
 	const authority = useOsOperationalContext();
 	const admin = canViewKernelTraces(authority.data?.authority?.role);
 	const traces = useQuery({
@@ -123,7 +123,7 @@ export function KernelTracesApp({ limit }: { limit: number }) {
 						</TableBody>
 					</Table>
 					{openRunId && authority.data?.organization.id && (
-						<KernelTraceFiles
+						<ChatRouterTraceFiles
 							key={openRunId}
 							organizationId={authority.data.organization.id}
 							runId={openRunId}
@@ -135,7 +135,7 @@ export function KernelTracesApp({ limit }: { limit: number }) {
 	);
 }
 
-function KernelTraceFiles({
+function ChatRouterTraceFiles({
 	organizationId,
 	runId,
 }: {
@@ -162,7 +162,7 @@ function KernelTraceFiles({
 				))}
 			</div>
 			{fileName && (
-				<KernelTraceFileContent
+				<ChatRouterTraceFileContent
 					organizationId={organizationId}
 					runId={runId}
 					fileName={fileName}
@@ -172,7 +172,7 @@ function KernelTraceFiles({
 	);
 }
 
-function KernelTraceFileContent({
+function ChatRouterTraceFileContent({
 	organizationId,
 	runId,
 	fileName,

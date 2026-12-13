@@ -2,7 +2,7 @@ import * as z from "zod";
 import { readFileSync } from "node:fs";
 import type { T3Status } from "./t3";
 import type { ProviderRecent } from "./lane-tool-load";
-import type { BudgetSnapshot } from "./lane-usage-pace";
+import type { BudgetSnapshot } from "./scheduler-pacing";
 import { agentTraits } from "./agent-traits";
 import type {
 	BuiltInLocalExecutorSchema,

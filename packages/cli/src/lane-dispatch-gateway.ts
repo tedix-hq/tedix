@@ -1,4 +1,4 @@
-import type { DispatcherLog } from "./lane-dispatch-log";
+import type { RunnerLog } from "./runner-log";
 import {
 	CLI_ATTEMPT_BATCH_SIZE,
 	type ListWorkAttemptCliProjectionResultSchema,
@@ -20,7 +20,7 @@ import {
 	type serialCalls,
 	READ_BUDGET_MS,
 } from "./lane-dispatch-calls";
-import type { DispatcherDeps } from "./lane-dispatcher-deps";
+import type { RunnerDeps } from "./runner-deps";
 
 export type DispatcherCall = ReturnType<typeof createDispatcherCall>;
 
@@ -36,12 +36,12 @@ export function createDispatcherCall({
 }: {
 	scope: string[];
 	ownerEnv: NodeJS.ProcessEnv;
-	deps: Pick<DispatcherDeps, "cli">;
+	deps: Pick<RunnerDeps, "cli">;
 	running: ReadonlyMap<string, Promise<void>>;
 	queue: ReturnType<typeof serialCalls>;
 	cooldownUntil: () => number;
 	notePassProgress: () => void;
-	log: DispatcherLog["log"];
+	log: RunnerLog["log"];
 }) {
 	return function call<T = unknown>(
 		args: string[],

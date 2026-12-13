@@ -94,8 +94,10 @@ const SkillWorkshop = lazy(() =>
 	import("./skill-workshop").then((m) => ({ default: m.SkillWorkshop })),
 );
 
-const KernelTracesApp = lazy(() =>
-	import("./kernel-traces-app").then((m) => ({ default: m.KernelTracesApp })),
+const ChatRouterTracesApp = lazy(() =>
+	import("./chat-router-traces-app").then((m) => ({
+		default: m.ChatRouterTracesApp,
+	})),
 );
 
 const SkillLowQualityReview = lazy(() =>
@@ -220,9 +222,9 @@ const OrganizationDomainApp = lazy(() =>
 	})),
 );
 
-const RunnerSupervisorApp = lazy(() =>
-	import("./runner-supervisor-app").then((m) => ({
-		default: m.RunnerSupervisorApp,
+const HostAgentApp = lazy(() =>
+	import("./host-agent-app").then((m) => ({
+		default: m.HostAgentApp,
 	})),
 );
 
@@ -459,7 +461,7 @@ function InstalledApp({
 	if (entry === RUNNER_SUPERVISOR_ENTRY) {
 		const config = RunnerSupervisorConfigSchema.safeParse(manifest.config);
 		if (config.success)
-			return <RunnerSupervisorApp dailyGoal={config.data.dailyGoal} />;
+			return <HostAgentApp dailyGoal={config.data.dailyGoal} />;
 	}
 	if (
 		entry === "tedix:app/portfolio" ||
@@ -533,7 +535,7 @@ function InstalledApp({
 		const config = KernelTracesConfigSchema.safeParse(manifest.config);
 		if (config.success)
 			return (
-				<KernelTracesApp
+				<ChatRouterTracesApp
 					limit={config.data.limit ?? DEFAULT_KERNEL_TRACE_LIMIT}
 				/>
 			);

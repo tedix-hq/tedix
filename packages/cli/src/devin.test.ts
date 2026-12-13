@@ -12,7 +12,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { devinCliCommand, devinPermissionProfile } from "./devin-config";
 import { withTaskBudget, type LaneLimitState } from "./lane-limits";
-import { runLaneProcess } from "./lane-run";
+import { runSessionProcess } from "./session-run";
 import { devinPermissionBlock } from "./hooks/devin-permission";
 
 const directories: string[] = [];
@@ -202,7 +202,7 @@ test("an ACP response from a different native session fails settlement", async (
 	const brief = join(dir, "brief.txt");
 	writeFileSync(brief, "Read-only smoke");
 	const reports: Record<string, unknown>[] = [];
-	const result = await runLaneProcess(
+	const result = await runSessionProcess(
 		[
 			"run",
 			"--executor",
@@ -249,7 +249,7 @@ test.each([
 			tokens: 50,
 		};
 		const reports: Record<string, unknown>[] = [];
-		const result = await runLaneProcess(
+		const result = await runSessionProcess(
 			[
 				"run",
 				"--executor",

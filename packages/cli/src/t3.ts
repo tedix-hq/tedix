@@ -3,7 +3,7 @@ import {
 	parseT3Model,
 	t3OptionsSchema,
 } from "@tedix/api-contract/schemas/runner-routing";
-import type { BudgetSnapshot } from "./lane-usage-pace";
+import type { BudgetSnapshot } from "./scheduler-pacing";
 import type { AgentAdapter, AgentProbe } from "./agent-adapter";
 
 export interface T3TurnReceipt {

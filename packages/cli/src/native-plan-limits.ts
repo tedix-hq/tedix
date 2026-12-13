@@ -10,7 +10,7 @@ import {
 	parseBudgetSignal,
 	type BudgetSnapshot,
 	type UsageWindow,
-} from "./lane-usage-pace";
+} from "./scheduler-pacing";
 
 function resetTime(value: unknown): number | undefined {
 	const at =

@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
 import { TooltipProvider } from "./kumo/tooltip";
-import { RunnerSupervisorApp } from "./runner-supervisor-app";
+import { HostAgentApp } from "./host-agent-app";
 
 vi.mock("@/lib/api", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/api")>()),
@@ -28,7 +28,7 @@ it("offers setup links once the machine reports have loaded empty", async () => 
 		await act(async () =>
 			root.render(
 				<QueryClientProvider client={client}>
-					<RunnerSupervisorApp dailyGoal={7} />
+					<HostAgentApp dailyGoal={7} />
 				</QueryClientProvider>,
 			),
 		);
@@ -95,7 +95,7 @@ it("keeps a machine visible as its latest report ages from online to offline", a
 			root.render(
 				<QueryClientProvider client={client}>
 					<TooltipProvider>
-						<RunnerSupervisorApp dailyGoal={7} />
+						<HostAgentApp dailyGoal={7} />
 					</TooltipProvider>
 				</QueryClientProvider>,
 			),
@@ -172,7 +172,7 @@ it("folds a full run before filtering or paginating recent events", async () => 
 			root.render(
 				<QueryClientProvider client={client}>
 					<TooltipProvider>
-						<RunnerSupervisorApp dailyGoal={7} />
+						<HostAgentApp dailyGoal={7} />
 					</TooltipProvider>
 				</QueryClientProvider>,
 			),

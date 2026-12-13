@@ -18,7 +18,7 @@ import {
 	type LocalExecutor,
 	type RoutingPolicy,
 } from "./lane-routing";
-import { backoffEta } from "./lane-usage-pace";
+import { backoffEta } from "./scheduler-pacing";
 import type { ToolLoad } from "./lane-tool-load";
 import type { WorkAttempt, Receipt } from "./lane-receipts";
 import type { ServeOptions } from "./lane-serve-options";

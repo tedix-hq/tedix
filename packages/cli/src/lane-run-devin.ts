@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { LaneRunDeps } from "./lane-run-options";
+import type { SessionRunDeps } from "./session-run-options";
 import type { resolveCliSelectors } from "./organization-target";
 import { transientReadFailure } from "./read-retry";
 import type { LaneObservation, laneTranscriptReader } from "./lane-telemetry";
@@ -41,7 +41,7 @@ export async function prepareDevinLane(
 	sessionKey: string,
 	options: Map<string, string>,
 	target: ReturnType<typeof resolveCliSelectors>,
-	deps: LaneRunDeps,
+	deps: SessionRunDeps,
 	sandboxedWorkBridge: boolean,
 	reusingAcp: boolean,
 ) {
@@ -110,7 +110,7 @@ export async function prepareDevinLane(
 }
 
 export async function deliverDevinTurn(
-	deps: LaneRunDeps,
+	deps: SessionRunDeps,
 	telemetry: LaneObservation,
 	exitCode: number,
 ) {
@@ -132,11 +132,11 @@ export async function deliverDevinTurn(
 	return exitCode;
 }
 
-export function createDevinExchange(dir: string, deps: LaneRunDeps) {
+export function createDevinExchange(dir: string, deps: SessionRunDeps) {
 	let devinDeclaration = "";
 	let devinDelivery = "";
 	return async (
-		bridge: NonNullable<LaneRunDeps["devinWorkBridge"]>,
+		bridge: NonNullable<SessionRunDeps["devinWorkBridge"]>,
 		turn: number,
 		telemetry: LaneObservation,
 		exitCode: number,

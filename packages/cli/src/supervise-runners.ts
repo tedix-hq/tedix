@@ -283,7 +283,7 @@ const fileSchema = z.object({
 });
 export type RunnerDuty = z.infer<typeof runnerSchema>;
 
-/** The parsed `lane serve` options this module needs; `lane-serve.ts` owns the parser. */
+/** The options this module needs from the runner serve parser in `lane-serve-options.ts`. */
 export interface ServeLike {
 	executor: RunnerDuty["executor"];
 	coordinated: boolean;

@@ -1,4 +1,4 @@
-import type { DispatcherLog } from "./lane-dispatch-log";
+import type { RunnerLog } from "./runner-log";
 import { type ServeOptions } from "./lane-serve-options";
 import { configuredExecutor } from "@tedix/api-contract/schemas/runner-routing";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -21,9 +21,9 @@ import {
 	type EffectiveRunnerPolicy,
 } from "./runner-policy-client";
 import { recordDispatcherRoutingRevision } from "./dispatcher-health";
-import { type DispatcherDeps } from "./lane-dispatcher-deps";
+import { type RunnerDeps } from "./runner-deps";
 
-export class DispatcherRouting {
+export class RunnerPlacement {
 	policy: RoutingPolicy;
 	private policyRaw?: string;
 	organizationPolicy?: EffectiveRunnerPolicy;
@@ -33,9 +33,9 @@ export class DispatcherRouting {
 	constructor(
 		private readonly directory: string,
 		private readonly options: ServeOptions,
-		private readonly log: DispatcherLog["log"],
+		private readonly log: RunnerLog["log"],
 		private readonly loadPolicy: () => Promise<unknown>,
-		private readonly deps: Pick<DispatcherDeps, "modelCatalog">,
+		private readonly deps: Pick<RunnerDeps, "modelCatalog">,
 		private readonly availability: Record<LocalExecutor, ExecutorAvailability>,
 		private readonly tediStatus: () => ExecutorAvailability,
 	) {

@@ -24,7 +24,7 @@ import type { LaneObservation, laneTranscriptReader } from "./lane-telemetry";
 import { toolUsageLabel, type prepareDevinLane } from "./lane-run-devin";
 import type { AgentEvent } from "./agent-adapter";
 import { stepText, type LaneStep } from "./lane-step-text";
-import type { LaneRunDeps } from "./lane-run-options";
+import type { SessionRunDeps } from "./session-run-options";
 import type { LoopbackOtlpServer } from "./otel-lane-telemetry";
 import type { resolveCliSelectors } from "./organization-target";
 
@@ -40,7 +40,7 @@ export async function prepareNativeLane(
 	args: string[],
 	command: string[],
 	options: Map<string, string>,
-	deps: LaneRunDeps,
+	deps: SessionRunDeps,
 	executor: LaneObservation["executor"],
 	target: LaneTarget,
 	traits: AgentTraits,
@@ -122,7 +122,7 @@ export function nativeLaneEnv({
 	receipt,
 	rateScope,
 }: {
-	deps: LaneRunDeps;
+	deps: SessionRunDeps;
 	traits: AgentTraits;
 	target: LaneTarget;
 	configured: boolean;
@@ -183,7 +183,7 @@ export function nativeLaneEnv({
 	};
 }
 
-export function createNativeActivityObserver(deps: LaneRunDeps) {
+export function createNativeActivityObserver(deps: SessionRunDeps) {
 	return (state: NativeProviderActivity["state"], tool?: string) => {
 		const activity: NativeProviderActivity = {
 			state,
@@ -195,7 +195,7 @@ export function createNativeActivityObserver(deps: LaneRunDeps) {
 }
 
 export function createLaneCredentialRenewer(
-	deps: LaneRunDeps,
+	deps: SessionRunDeps,
 	laneAgent: LaneAgentCredential,
 ) {
 	return async () => {
@@ -261,7 +261,7 @@ export function receiveNativeStdout({
 }: {
 	chunk: Buffer;
 	stream: NativeStreamState;
-	deps: LaneRunDeps;
+	deps: SessionRunDeps;
 	traits: AgentTraits;
 	nativeName: NativeLaneName;
 	env: NodeJS.ProcessEnv;
@@ -375,7 +375,7 @@ export function receiveNativeStdout({
 
 export function createStepLogReader(
 	stepLogPath: string | undefined,
-	deps: LaneRunDeps,
+	deps: SessionRunDeps,
 	traits: AgentTraits,
 	nativeName: NativeLaneName,
 	stream: NativeStreamState,
@@ -424,7 +424,7 @@ export function createStepLogReader(
 export function observeNativeNotification(
 	method: string,
 	params: Record<string, unknown>,
-	deps: LaneRunDeps,
+	deps: SessionRunDeps,
 	env: NodeJS.ProcessEnv,
 	nativeName: NativeLaneName,
 	telemetry: LaneObservation,
@@ -499,7 +499,7 @@ export async function readNativeTurnTelemetry({
 }: {
 	telemetry: LaneObservation;
 	exitCode: number;
-	deps: LaneRunDeps;
+	deps: SessionRunDeps;
 	traits: AgentTraits;
 	nativeName: NativeLaneName;
 	turnEmittedMessage: boolean;
@@ -592,7 +592,7 @@ export async function readNativeTurnTelemetry({
 }
 
 export function createAcpEventReceiver(
-	deps: LaneRunDeps,
+	deps: SessionRunDeps,
 	stream: NativeStreamState,
 	stepLogPath: string | undefined,
 	getTelemetry: () => LaneObservation,

@@ -1,4 +1,4 @@
-import type { DispatcherLog } from "./lane-dispatch-log";
+import type { RunnerLog } from "./runner-log";
 import type { ServeOptions } from "./lane-serve-options";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
@@ -22,7 +22,7 @@ import {
 	isSettlementOutcome,
 	hasRetiredQuestion,
 } from "./lane-receipts";
-import type { DispatcherDeps } from "./lane-dispatcher-deps";
+import type { RunnerDeps } from "./runner-deps";
 import {
 	DEFAULT_LANE_CHECKOUT_CAP_BYTES,
 	RUN_CHECKOUT_NAME,
@@ -63,10 +63,10 @@ export class RunMaintenance {
 		private readonly directory: string,
 		private readonly options: Pick<ServeOptions, "repo" | "checkoutCapBytes">,
 		private readonly deps: Pick<
-			DispatcherDeps,
+			RunnerDeps,
 			"cleanup" | "directoryBytes" | "freeDiskBytes"
 		>,
-		private readonly log: DispatcherLog["log"],
+		private readonly log: RunnerLog["log"],
 		private readonly runs: {
 			running: ReadonlyMap<string, Promise<void>>;
 			preparing: ReadonlySet<string>;

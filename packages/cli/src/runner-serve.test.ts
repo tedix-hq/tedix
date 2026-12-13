@@ -17,10 +17,10 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { laneTurnOutputPaths } from "./lane-output";
-import { machineAdmission } from "./lane-machine-admission";
-import { LaneDispatcher, followUpRefusal, runLaneServe } from "./lane-serve";
+import { machineAdmission } from "./scheduler-admission";
+import { WorkRunner, followUpRefusal, serveWork } from "./runner-serve";
 import { parseServeOptions, type ServeOptions } from "./lane-serve-options";
-import { defaultDeps } from "./lane-dispatcher-deps";
+import { defaultDeps } from "./runner-deps";
 import {
 	canPushRetainedLane,
 	checkoutRepository,
@@ -169,7 +169,7 @@ function fixture({
 	let cleaning = false;
 	const config = { ...options, executor, checkoutCapBytes: capBytes };
 	const readiness = { ready: true, reasons: [] };
-	const deps: NonNullable<ConstructorParameters<typeof LaneDispatcher>[2]> = {
+	const deps: NonNullable<ConstructorParameters<typeof WorkRunner>[2]> = {
 		machineAdmission: machineAdmission({
 			directory: join(dir, "machine-admission"),
 			configRoot: dir,
@@ -492,9 +492,9 @@ function fixture({
 			return control.exitCode;
 		},
 	};
-	const dispatchers: LaneDispatcher[] = [];
+	const dispatchers: WorkRunner[] = [];
 	const restart = (directory = dir) => {
-		const dispatcher = new LaneDispatcher(config, directory, deps);
+		const dispatcher = new WorkRunner(config, directory, deps);
 		dispatchers.push(dispatcher);
 		return dispatcher;
 	};
@@ -770,7 +770,7 @@ it("waits for the predecessor to drain before taking over the dispatcher lock", 
 		"lock",
 	);
 	const predecessor = beginFileLock(lockDirectory);
-	const tick = spyOn(LaneDispatcher.prototype, "tick").mockResolvedValue();
+	const tick = spyOn(WorkRunner.prototype, "tick").mockResolvedValue();
 	const stderr = spyOn(process.stderr, "write").mockReturnValue(true);
 	let polls = 0;
 	const schedule = globalThis.setTimeout;
@@ -787,7 +787,7 @@ it("waits for the predecessor to drain before taking over the dispatcher lock", 
 		process.listenerCount("SIGTERM"),
 		process.listenerCount("SIGINT"),
 	] as const;
-	const running = runLaneServe([
+	const running = serveWork([
 		"--executor",
 		"codex",
 		"--once",
@@ -831,19 +831,19 @@ it.each([
 		const duty = runnerDutyFromServeOptions(f.config);
 		const directory = join(f.dir, "dispatchers", runnerKey(duty));
 		const delay = spyOn(
-			LaneDispatcher.prototype,
+			WorkRunner.prototype,
 			"nextTickDelayMs",
 		).mockReturnValue(5);
 		const throughput = spyOn(
-			LaneDispatcher.prototype,
+			WorkRunner.prototype,
 			"reportThroughput",
 		).mockImplementation(() => {});
 		let elapsed = 0;
 		const clock = spyOn(performance, "now").mockImplementation(() => elapsed);
 		const resumeUpdateCheck = Promise.withResolvers<void>();
-		const originalDrain = LaneDispatcher.prototype.drain;
-		const drain = spyOn(LaneDispatcher.prototype, "drain").mockImplementation(
-			function (this: LaneDispatcher, deadline) {
+		const originalDrain = WorkRunner.prototype.drain;
+		const drain = spyOn(WorkRunner.prototype, "drain").mockImplementation(
+			function (this: WorkRunner, deadline) {
 				// Let the fixture exits finish once the serve loop has chosen to restart.
 				for (const release of f.releases) release();
 				return originalDrain.call(this, deadline);
@@ -852,7 +852,7 @@ it.each([
 		let updateChecks = 0;
 		let exited = false;
 		writeRunnerDuty(process.env, duty);
-		const running = runLaneServe(
+		const running = serveWork(
 			[...runnerServeArgs(duty).slice(6), ...options.scope],
 			async () => {
 				if (!f.releases.length && !elapsed) return;

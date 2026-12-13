@@ -1,4 +1,4 @@
-import type { DispatcherLog } from "./lane-dispatch-log";
+import type { RunnerLog } from "./runner-log";
 import type { DispatcherCall } from "./lane-dispatch-gateway";
 import { UUID_RE } from "./work-identity";
 import { recordDispatcherRules } from "./dispatcher-health";
@@ -32,7 +32,7 @@ export class DispatcherRules {
 		private readonly directory: string,
 		private readonly skillName: () => string | undefined,
 		private readonly call: DispatcherCall,
-		private readonly log: DispatcherLog["log"],
+		private readonly log: RunnerLog["log"],
 	) {}
 	beginPass() {
 		this.passRules = undefined;

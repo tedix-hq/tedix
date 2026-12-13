@@ -224,14 +224,14 @@ async function main() {
 		group === "session" ||
 		group === "scheduler"
 	) {
-		const { runLane } = await import("./lane");
+		const { runWorkCommandGroup } = await import("./lane");
 		const laneArgs = [
 			...process.argv.slice(2, commandIndex),
 			...process.argv.slice(commandIndex + 1),
 		];
 		const separator = laneArgs.indexOf("--");
 		const flags = separator < 0 ? laneArgs : laneArgs.slice(0, separator);
-		process.exitCode = await runLane(withoutJsonFlag(laneArgs), {
+		process.exitCode = await runWorkCommandGroup(withoutJsonFlag(laneArgs), {
 			group,
 			json: flags.includes("--json"),
 		});
@@ -284,8 +284,8 @@ async function main() {
 		return;
 	}
 	if (localCommand === "host-agent" && hostAction !== "activity") {
-		const { runSuperviseCommand } = await import("./supervise-command");
-		process.exitCode = await runSuperviseCommand(argv.slice(1));
+		const { runHostAgentCommand } = await import("./supervise-command");
+		process.exitCode = await runHostAgentCommand(argv.slice(1));
 		return;
 	}
 	if (localCommand === "storage") {
