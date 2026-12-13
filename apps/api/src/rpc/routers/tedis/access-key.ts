@@ -12,9 +12,9 @@ import {
 	createError,
 	ErrorCodes,
 	getProvisioningConfig,
-	requireOrganizationId,
 	requireTediAccess,
 } from "./helpers";
+import { requireOrgId } from "../../org-scope";
 import {
 	storeEncryptedTediSecret,
 	refreshTediRuntimeSecrets,
@@ -112,7 +112,7 @@ export const rotateAccessKeyProcedure = authedTedisOs.rotateAccessKey
 
 		const { actorId, actorType } = auditActor(context);
 		await emitAuditEvent(context.db, {
-			organizationId: requireOrganizationId(context),
+			organizationId: requireOrgId(context),
 			actorId,
 			actorType,
 			action: "tedi.auth.rotate_access_key",

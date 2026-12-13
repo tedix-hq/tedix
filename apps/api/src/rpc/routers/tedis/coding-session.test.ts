@@ -133,7 +133,7 @@ describe("isPlatformPrincipal — coding session auth gate", () => {
 	});
 
 	test("service binding counts as trusted (authType=service-binding)", () => {
-		// service-binding bypasses the requireOrganizationId check in requireTediAccess;
+		// service-binding bypasses the requireOrgId check in requireTediAccess;
 		// isPlatformPrincipal does NOT count service-binding alone as platform principal —
 		// that's by design (binding trust is structural, not permission-based).
 		const ctx = { authType: "service-binding" };

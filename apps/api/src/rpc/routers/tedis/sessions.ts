@@ -14,9 +14,9 @@ import {
 	type BaseContext,
 	createError,
 	ErrorCodes,
-	requireOrganizationId,
 	requireTediAccess,
 } from "./helpers";
+import { requireOrgId } from "../../org-scope";
 
 function sessionActorId(context: BaseContext): string {
 	if (context.user?.sub) return `user:${context.user.sub}`;
@@ -39,7 +39,7 @@ export const listSessionStatesProcedure = authedTedisOs.listSessionStates
 	.use(AUTHZ.tedisAppsRead)
 	.handler(async ({ input, context }) => {
 		const tedi = await requireTediAccess(context, input.tediId);
-		const organizationId = requireOrganizationId(context);
+		const organizationId = requireOrgId(context);
 		const userId = sessionActorId(context);
 
 		const states = await listTediSessionStates(context.db, {
@@ -54,7 +54,7 @@ export const updateSessionStateProcedure = authedTedisOs.updateSessionState
 	.use(AUTHZ.tedisAppsRead)
 	.handler(async ({ input, context }) => {
 		const tedi = await requireTediAccess(context, input.tediId);
-		const organizationId = requireOrganizationId(context);
+		const organizationId = requireOrgId(context);
 		const userId = sessionActorId(context);
 
 		const state = await upsertTediSessionState(context.db, {
@@ -81,7 +81,7 @@ export const deleteSessionProcedure = authedTedisOs.deleteSession
 	.use(AUTHZ.tedisAppsWrite)
 	.handler(async ({ input, context }) => {
 		const tedi = await requireTediAccess(context, input.tediId);
-		const organizationId = requireOrganizationId(context);
+		const organizationId = requireOrgId(context);
 		const userId = sessionActorId(context);
 		const runtimeResult = await deleteRuntimeSessionForTedi({
 			env: context.env,
@@ -149,7 +149,7 @@ export const deleteSessionsProcedure = authedTedisOs.deleteSessions
 	.use(AUTHZ.tedisAppsWrite)
 	.handler(async ({ input, context }) => {
 		const tedi = await requireTediAccess(context, input.tediId);
-		const organizationId = requireOrganizationId(context);
+		const organizationId = requireOrgId(context);
 		const userId = sessionActorId(context);
 
 		// Resolve the target session keys: an explicit list wins; otherwise

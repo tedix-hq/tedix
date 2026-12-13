@@ -17,8 +17,8 @@ import {
 	type BaseContext,
 	createError,
 	ErrorCodes,
-	requireOrganizationId,
 } from "./helpers";
+import { requireOrgId } from "../../org-scope";
 
 /**
  * One structured outcome row from a tedi teardown sub-cleanup. `ok: false` never
@@ -190,7 +190,7 @@ export async function requireTediDeleteAccess(
 	context: BaseContext,
 	tediId: string,
 ) {
-	const callerOrgId = requireOrganizationId(context);
+	const callerOrgId = requireOrgId(context);
 	const tedi = await getTediById(context.db, tediId);
 	if (!tedi) {
 		throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");

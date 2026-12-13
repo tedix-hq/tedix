@@ -19,10 +19,10 @@ import {
 	createError,
 	ErrorCodes,
 	getProvisioningConfig,
-	requireOrganizationId,
 	requireTediAccess,
 	toTediDto,
 } from "./helpers";
+import { requireOrgId } from "../../org-scope";
 import { materializeManagedAppAssignments } from "./identity-provisioning";
 import { writePilotTelegramToken } from "./telegram-secret-pilot";
 import {
@@ -287,7 +287,7 @@ export const updateTediProcedure = authedTedisOs.update
 
 		// Emit audit event for config change
 		await emitAuditEvent(context.db, {
-			organizationId: requireOrganizationId(context),
+			organizationId: requireOrgId(context),
 			actorId,
 			actorType,
 			action: "tedi.config_change",

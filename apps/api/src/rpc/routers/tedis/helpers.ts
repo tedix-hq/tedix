@@ -177,14 +177,6 @@ export function isLocalTediRuntimeUnavailable(
 	);
 }
 
-export function requireOrganizationId(context: BaseContext): string {
-	const orgId = context.organizationId;
-	if (!orgId) {
-		throw createError(ErrorCodes.UNAUTHORIZED, "Organization context required");
-	}
-	return orgId;
-}
-
 export function getPlatformDomain(env: CloudflareEnv): string {
 	return platformDomain(env);
 }

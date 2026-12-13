@@ -20,9 +20,9 @@ import {
 	type BaseContext,
 	createError,
 	ErrorCodes,
-	requireOrganizationId,
 	withAuthorization,
 } from "./helpers";
+import { requireOrgId } from "../../org-scope";
 
 function nextAfterId(
 	rows: Array<{ id: string }>,
@@ -47,7 +47,7 @@ export async function readPortableSnapshotPage(
 	}
 	return readPortableSnapshotPageForOrganization(
 		context.db,
-		requireOrganizationId(context),
+		requireOrgId(context),
 		input,
 	);
 }

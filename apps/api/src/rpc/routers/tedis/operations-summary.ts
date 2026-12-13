@@ -14,19 +14,14 @@ import { listOptimizationSignals } from "@tedix/db/queries/memory-graph/optimiza
 import { listRationaleRecords } from "@tedix/db/queries/rationale-records";
 import { listObjectives } from "@tedix/db/queries/tedi-objectives";
 import { getTedisByOrganization } from "@tedix/db/queries/tedis";
-import {
-	AUTHZ,
-	authedTedisOs,
-	createError,
-	ErrorCodes,
-	requireOrganizationId,
-} from "./helpers";
+import { AUTHZ, authedTedisOs, createError, ErrorCodes } from "./helpers";
+import { requireOrgId } from "../../org-scope";
 
 export const listOperationsSummariesProcedure =
 	authedTedisOs.listOperationsSummaries
 		.use(AUTHZ.tedisRead)
 		.handler(async ({ input, context }) => {
-			const orgId = requireOrganizationId(context);
+			const orgId = requireOrgId(context);
 			const visibleTedis = (
 				await getTedisByOrganization(context.db, orgId)
 			).filter(

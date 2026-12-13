@@ -37,9 +37,9 @@ import {
 	createError,
 	ErrorCodes,
 	generateSlug,
-	requireOrganizationId,
 	toTediDto,
 } from "./helpers";
+import { requireOrgId } from "../../org-scope";
 import {
 	storeEncryptedTediSecret,
 	materializeManagedAppAssignments,
@@ -167,7 +167,7 @@ async function createTediResources(
 	portableImport = false,
 	standardProfile = false,
 ) {
-	const callerOrgId = requireOrganizationId(context);
+	const callerOrgId = requireOrgId(context);
 	const { orgId, forbidden } = resolveTediCreateOrg({
 		callerOrgId,
 		requestedOrgId: input.organizationId,

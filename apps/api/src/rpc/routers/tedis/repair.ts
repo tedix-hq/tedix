@@ -14,9 +14,9 @@ import {
 	authedTedisOs,
 	createError,
 	ErrorCodes,
-	requireOrganizationId,
 	requireTediAccess,
 } from "./helpers";
+import { requireOrgId } from "../../org-scope";
 import {
 	storeEncryptedTediSecret,
 	registerTediAihMcpServer,
@@ -181,7 +181,7 @@ export const repairTediProcedure = authedTedisOs.repair
 		// Emit audit event
 		const { actorId, actorType } = auditActor(context);
 		await emitAuditEvent(context.db, {
-			organizationId: requireOrganizationId(context),
+			organizationId: requireOrgId(context),
 			actorId,
 			actorType,
 			action: "tedi.repair",

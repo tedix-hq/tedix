@@ -22,10 +22,10 @@ import {
 	fetchLiveTediRuntime,
 	isLocalTediRuntimeUnavailable,
 	getProvisioningConfig,
-	requireOrganizationId,
 	requireTediAccess,
 	sanitizeProvisioningError,
 } from "./helpers";
+import { requireOrgId } from "../../org-scope";
 
 // =============================================================================
 // RUNTIME OPERATIONS
@@ -115,7 +115,7 @@ export const wake = authedTedisOs.wake
 			? ("user" as const)
 			: ("service" as const);
 		emitAuditEvent(context.db, {
-			organizationId: requireOrganizationId(context),
+			organizationId: requireOrgId(context),
 			actorId,
 			actorType,
 			action: "tedi.wake",

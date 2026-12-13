@@ -8,10 +8,10 @@ import {
 	AUTHZ,
 	authedTedisOs,
 	fetchLiveTediRuntime,
-	requireOrganizationId,
 	requireTediAccess,
 	toTediDto,
 } from "./helpers";
+import { requireOrgId } from "../../org-scope";
 
 // =============================================================================
 // CRUD procedures
@@ -43,7 +43,7 @@ async function readPrimaryModels(db: DbClient, tedis: Tedi[]) {
 export const listTedis = authedTedisOs.list
 	.use(AUTHZ.tedisAppsRead)
 	.handler(async ({ input, context }) => {
-		const orgId = requireOrganizationId(context);
+		const orgId = requireOrgId(context);
 		const {
 			limit = 20,
 			offset = 0,

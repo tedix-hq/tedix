@@ -10,8 +10,8 @@ import {
 	type BaseContext,
 	createError,
 	ErrorCodes,
-	requireOrganizationId,
 } from "./helpers";
+import { requireOrgId } from "../../org-scope";
 
 const READ_TOKEN_TTL_SECONDS = 3_600;
 
@@ -108,7 +108,7 @@ export async function issuePortableGitReadAccess(
 			"Portable Git export requires an interactive organization user",
 		);
 	}
-	const organizationId = requireOrganizationId(context);
+	const organizationId = requireOrgId(context);
 	const tedi = await getTediByIdForOrganization(
 		context.db,
 		tediId,

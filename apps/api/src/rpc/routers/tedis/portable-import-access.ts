@@ -13,8 +13,8 @@ import {
 	type BaseContext,
 	createError,
 	ErrorCodes,
-	requireOrganizationId,
 } from "./helpers";
+import { requireOrgId } from "../../org-scope";
 
 const WRITE_TOKEN_TTL_SECONDS = 3_600;
 
@@ -29,7 +29,7 @@ export async function beginPortableTediImport(
 			"Portable import requires an interactive organization user",
 		);
 	}
-	const organizationId = requireOrganizationId(context);
+	const organizationId = requireOrgId(context);
 	const manifest = verifyPortableTediManifest(input.manifest);
 	const identity = manifest.identity;
 	const destination = await createTediForPortableImport(
