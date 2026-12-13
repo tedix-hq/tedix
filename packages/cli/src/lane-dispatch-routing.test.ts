@@ -3,6 +3,7 @@ import {
 	type RunnerPolicyRevision,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { type LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-routing";
+import type { ReportedProviderStatus } from "@tedix/api-contract/schemas/dispatcher-health";
 import {
 	ChooseWorkToolInputSchema,
 	ChooseWorkToolResultSchema,
@@ -77,6 +78,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 	};
 	const control = {
 		budgets: {} as ExecutorBudgets,
+		localModelServers: [] as ReportedProviderStatus[],
 		inherited: undefined as OrganizationRunnerPolicy | undefined,
 		policy: undefined as
 			| ((organization: string) => RunnerPolicyRevision | null)
@@ -163,6 +165,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			freeDiskBytes: () => Number.MAX_SAFE_INTEGER,
 			available: () => ({ available: true }),
 			preflight: async (executor) => control.preflightFailures[executor],
+			discoverLocalModelServers: async () => control.localModelServers,
 			modelCatalog: async (executor) => control.modelCatalogs[executor],
 			devinAvailability: () => ({ available: true }),
 			budgets: () => control.budgets,
@@ -207,7 +210,9 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 				if (control.nativeError) throw control.nativeError;
 				const reported =
 					control.threadModel?.(model, resume) ??
-					model?.split("/").at(-1) ??
+					(executor === "opencode"
+						? model?.slice(model.indexOf("/") + 1)
+						: model?.split("/").at(-1)) ??
 					"test-model";
 				control.threads.push({ executor, resume, settings, model: reported });
 				if (resume && control.missing) throw new Error("rollout not found");
@@ -221,7 +226,10 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 						cliVersion: "1.2.3",
 					},
 					model: reported,
-					modelProvider: executor === "opencode" ? "example" : "test-provider",
+					modelProvider:
+						executor === "opencode"
+							? (model?.split("/")[0] ?? "example")
+							: "test-provider",
 					...(executor === "codex"
 						? {
 								agent: {
@@ -466,6 +474,69 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 	};
 	return { dir, item, control, create, receiptPath, retry, duties, options };
 }
+
+it("admits a pinned OpenCode local model outside the menu only where it is offered", async () => {
+	const { item, control, dir, create, receiptPath } = fixture(false);
+	const slug = "qwen/example-4b";
+	const model = `lmstudio/${slug}`;
+	item.metadata = {
+		...item.metadata,
+		laneDispatch: { executor: "opencode", model },
+	};
+	control.policy = () => ({
+		revision: 1,
+		updatedAt: "2026-11-30T12:20:00.000Z",
+		updatedBy: "owner",
+		policy: {
+			routing: {
+				version: 1,
+				nearLimitPercent: testRoutingPolicy.nearLimitPercent,
+				signalMaxAgeMs: testRoutingPolicy.signalMaxAgeMs,
+				rules: testRoutingPolicy.rules,
+				tools: {
+					opencode: {
+						strengths: "Coding",
+						menu: [{ model: "example/general" }],
+					},
+				},
+			},
+			providers: {
+				"opencode/lmstudio": {
+					name: "LM Studio",
+					kind: "local",
+					enabled: true,
+					billing: "Local",
+					efforts: [],
+					models: {},
+				},
+			},
+			runners: ["any-local"],
+		},
+	});
+
+	await pass(create({}, join(dir, "without-model")));
+	expect(control.threads).toHaveLength(0);
+	expect(control.admittedSession).toBeUndefined();
+
+	control.localModelServers = [
+		{
+			id: "opencode/lmstudio",
+			name: "LM Studio",
+			connected: true,
+			models: [{ id: slug, contextLength: 32_768 }],
+		},
+	];
+	control.completeOnSettle = true;
+	await pass(create());
+	expect(control.threads).toHaveLength(1);
+	expect(control.admittedSession).toStartWith("opencode:");
+	expect(JSON.parse(readFileSync(receiptPath, "utf8")).routing).toMatchObject({
+		configuredModel: model,
+		executor: "opencode",
+		modelProvider: "lmstudio",
+		model: slug,
+	});
+});
 
 it("applies an organization policy edit on the next poll without crossing organizations", async () => {
 	const f = fixture(false);

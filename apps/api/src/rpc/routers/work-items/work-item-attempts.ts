@@ -15,6 +15,7 @@ import {
 	assertNativeStewardCloseout,
 } from "./delegated-closeout";
 import {
+	WorkAttemptCliRouteSchema,
 	WorkAttemptCliRowSchema,
 	ListWorkAttemptCliProjectionResultSchema,
 } from "@tedix/api-contract/schemas/work-cli-projections";
@@ -768,6 +769,8 @@ export const listAttemptCliProjectionProcedure =
 					WorkAttemptCliRowSchema.strip().parse({
 						...row,
 						runnerMetrics: row.metadata.runnerMetrics,
+						route: WorkAttemptCliRouteSchema.safeParse(row.metadata.routing)
+							.data,
 						metadata: await canonicalSettlementMetadata(resolver, row.metadata),
 					}),
 				),

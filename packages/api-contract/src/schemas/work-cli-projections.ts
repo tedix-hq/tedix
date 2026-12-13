@@ -136,6 +136,12 @@ export const WorkCheckpointProjectionSchema = WorkItemSchema.pick({
 export const WorkCheckpointProjectionInputSchema = z.strictObject({
 	id: z.uuid(),
 });
+export const WorkAttemptCliRouteSchema = z.object({
+	executor: z.string().min(1).max(64),
+	modelProvider: z.string().min(1).max(200),
+	model: z.string().min(1).max(512),
+});
+
 export const WorkAttemptCliRowSchema = WorkAttemptSchema.pick({
 	id: true,
 	attemptNumber: true,
@@ -150,7 +156,10 @@ export const WorkAttemptCliRowSchema = WorkAttemptSchema.pick({
 	finishedAt: true,
 	summary: true,
 })
-	.extend({ runnerMetrics: JsonRecordSchema.optional() })
+	.extend({
+		runnerMetrics: JsonRecordSchema.optional(),
+		route: WorkAttemptCliRouteSchema.optional(),
+	})
 	.strict();
 export const WorkEvidenceCliRowSchema = WorkEvidenceSchema.pick({
 	id: true,

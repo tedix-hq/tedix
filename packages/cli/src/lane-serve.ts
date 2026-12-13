@@ -150,7 +150,11 @@ import {
 	type ExecutorAvailability,
 	type RoutingPolicy,
 } from "./lane-routing";
-import { routeLocalWork, type LocalModelServers } from "./lane-local-routing";
+import {
+	offersLocalModel,
+	routeLocalWork,
+	type LocalModelServers,
+} from "./lane-local-routing";
 import {
 	routeOffer,
 	routePool,
@@ -187,10 +191,7 @@ import { laneAgentExecutable, type LaneAgent } from "./lane-agent";
 import { AgentUnavailable, whileAgentUnavailable } from "./agent-unavailable";
 import { UUID_RE } from "./work-identity";
 import { devinAvailability, isDevinSessionBusy } from "./devin-lane-thread";
-import {
-	configuredLocalServers,
-	discoverLocalModelServers,
-} from "./local-model-servers";
+import { configuredLocalServers } from "./local-model-servers";
 import { createDevinWorkBridge } from "./devin-work-bridge";
 import { laneChildEnv } from "./lane-child-env";
 import { reapLaneProcess } from "./lane-process-recovery";
@@ -3366,7 +3367,8 @@ export class LaneDispatcher {
 	private refreshLocalModelServers() {
 		if (Date.now() - this.localModelServersAt < 60_000) return;
 		this.localModelServersAt = Date.now();
-		void discoverLocalModelServers(process.env)
+		void this.deps
+			.discoverLocalModelServers(process.env)
 			.then((servers) => {
 				this.localModelServers = servers;
 				this.recordProviderAllowances();
@@ -5810,7 +5812,19 @@ export class LaneDispatcher {
 			): ReturnType<DispatcherDeps["thread"]> => {
 				if (executorTraits.requiresConfiguredModelMenu && !ownKey) {
 					const menu = policy.tools?.[executor]?.menu;
-					if (menu && !menu.some((choice) => choice.model === selection.model))
+					const pinnedLocal =
+						declaredPin?.executor === executor &&
+						declaredPin.model === selection.model &&
+						offersLocalModel(
+							executor,
+							selection.model,
+							this.localModelRoutes(),
+						);
+					if (
+						menu &&
+						!pinnedLocal &&
+						!menu.some((choice) => choice.model === selection.model)
+					)
 						throw new LocalExecutorPreflightError(
 							"OpenCode requires a model from the configured runner menu or route",
 						);

@@ -70,16 +70,14 @@ export type LocalModelServers = ReadonlyMap<
 >;
 
 /**
- * Why this machine cannot run a route on a local model server, or undefined
- * when it can or the route uses none. A hosted OpenCode model
- * ("opencode/lmstudio/qwen3") and a direct OpenCode model ("lmstudio/qwen3")
- * both name the server as their namespace.
+ * A hosted OpenCode model ("opencode/lmstudio/qwen3") and a direct OpenCode
+ * model ("lmstudio/qwen3") both name the server as their namespace.
  */
-export function localModelGap(
+function localModelServer(
 	executor: string,
 	model: string | undefined,
 	servers: LocalModelServers | undefined,
-): string | undefined {
+) {
 	if (!servers?.size || !model) return undefined;
 	const traits = agentTraits(executor);
 	const instance = traits.hostedMultiProvider
@@ -94,16 +92,31 @@ export function localModelGap(
 	if (!instance || slash <= 0) return undefined;
 	const key = `${instance}/${rest.slice(0, slash)}`;
 	const server = servers.get(key);
-	if (!server) return undefined;
+	return server && { key, server, id: rest.slice(slash + 1) };
+}
+
+function localModelGap({
+	key,
+	server,
+	id,
+}: NonNullable<ReturnType<typeof localModelServer>>): string | undefined {
 	if (!server.enabled)
 		return `${key}: this local model server is switched off for the organization`;
-	const id = rest.slice(slash + 1);
 	if (!server.models.includes(id))
 		return `${key}: ${id} is not running on this machine`;
 	const context = server.contexts?.get(id);
 	return context !== undefined && context < LANE_PROMPT_CONTEXT_TOKENS
 		? `${key}/${id}: its context of ${context.toLocaleString("en-US")} tokens is too small for the lane prompt (needs ${LANE_PROMPT_CONTEXT_TOKENS.toLocaleString("en-US")}); load it with a larger context or use a larger model`
 		: undefined;
+}
+
+export function offersLocalModel(
+	executor: string,
+	model: string | undefined,
+	servers: LocalModelServers,
+): boolean {
+	const local = localModelServer(executor, model, servers);
+	return local !== undefined && !localModelGap(local);
 }
 
 /**
@@ -428,7 +441,8 @@ export function routeLocalWork(
 			return;
 		}
 		// Another machine may serve this local model; this one leaves it there.
-		const localGap = localModelGap(route.executor, model, options?.localModels);
+		const local = localModelServer(route.executor, model, options?.localModels);
+		const localGap = local && localModelGap(local);
 		if (localGap) {
 			capacityPaused = true;
 			rejected.push(localGap);

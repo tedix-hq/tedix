@@ -1391,6 +1391,15 @@ describe("bounded CLI projections", () => {
 		const id = "00000000-0000-4000-8000-000000000010";
 		seed({ id });
 		const at = "2026-10-07T00:00:00.000Z";
+		const route = {
+			executor: "opencode",
+			modelProvider: "lmstudio",
+			model: "qwen/example-4b",
+		};
+		const metadata = {
+			detail: "internal",
+			routing: { ...route, rule: "fixture" },
+		};
 		allowDirectAttemptSeeds();
 		for (let i = 1; i <= 2; i++) {
 			const rowId = `00000000-0000-4000-8000-${String(i + 10).padStart(12, "0")}`;
@@ -1398,7 +1407,7 @@ describe("bounded CLI projections", () => {
 			const state = i === 1 ? "failed" : "running";
 			sqlite
 				.prepare(`INSERT INTO work_attempts (id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,finished_at,attempt_number,started_at,heartbeat_at,metadata)
-				VALUES (?,?,?,'tedi','actor',?,?,?,?,?,?,'{"detail":"internal"}')`)
+				VALUES (?,?,?,'tedi','actor',?,?,?,?,?,?,?)`)
 				.run(
 					rowId,
 					id,
@@ -1409,6 +1418,7 @@ describe("bounded CLI projections", () => {
 					i,
 					at,
 					at,
+					JSON.stringify(i === 2 ? metadata : { detail: "internal" }),
 				);
 			sqlite
 				.prepare(`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at)
@@ -1423,6 +1433,7 @@ describe("bounded CLI projections", () => {
 		const a = await c.listAttemptCliProjection({ id, limit: 1 });
 		expect(a.data).toHaveLength(1);
 		expect(a.data[0]).not.toHaveProperty("metadata");
+		expect(a.data[0]?.route).toEqual(route);
 		expect(a.nextCursor).not.toBeNull();
 		const other = "00000000-0000-4000-8000-000000000022";
 		seed({ id: other });
@@ -1438,7 +1449,7 @@ describe("bounded CLI projections", () => {
 			},
 			{ workItemId: other, data: [], nextCursor: null },
 		]);
-		expect(batch.pages[0]?.data[0]?.metadata).toEqual({ detail: "internal" });
+		expect(batch.pages[0]?.data[0]?.metadata).toEqual(metadata);
 		await expect(
 			c.listAttemptCliProjection({ id, limit: 1, cursor: a.nextCursor! }),
 		).resolves.toMatchObject({ nextCursor: null });

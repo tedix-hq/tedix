@@ -1,4 +1,5 @@
 import { agentTraits } from "./agent-traits";
+import { discoverLocalModelServers } from "./local-model-servers";
 import type { LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-routing";
 import { localBranchProof } from "./lane-local-branch-proof";
 import {
@@ -99,6 +100,7 @@ export interface DispatcherDeps {
 		executor: LocalExecutor,
 	) => Promise<NativeModelCatalog | undefined>;
 	preflight?: Parameters<typeof cachedExecutorPreflight>[2];
+	discoverLocalModelServers: typeof discoverLocalModelServers;
 	t3Probe: () => Promise<T3Status>;
 	prepareHostedSession: (
 		executor: LocalExecutor,
@@ -204,6 +206,7 @@ export const defaultDeps: DispatcherDeps = {
 	confirmLogin: confirmStoredAccess,
 	gatewayCooldownUntil,
 	devinAvailability,
+	discoverLocalModelServers,
 	modelCatalog: async (executor) => {
 		const kind = agentTraits(executor).modelCatalog;
 		return kind === "opencode-models"

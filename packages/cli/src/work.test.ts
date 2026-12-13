@@ -638,9 +638,14 @@ test.each([
 ] as const)(
 	"work context renders runner metrics with cost %s",
 	async (cost, label) => {
+		const route = {
+			executor: "opencode",
+			modelProvider: "lmstudio",
+			model: "qwen/example-4b",
+		};
 		const runnerMetrics = {
-			harness: "codex",
-			modelId: "gpt-6.1",
+			harness: "opencode",
+			modelId: "lmstudio/qwen/example-4b",
 			tokensIn: 706_000,
 			tokensOut: 4_200,
 			estimatedCostUsd: cost,
@@ -665,6 +670,7 @@ test.each([
 							expiresAt: null,
 							finishedAt: time,
 							summary: null,
+							route,
 							runnerMetrics,
 						},
 					],
@@ -676,18 +682,22 @@ test.each([
 		const human = makeContext({}, undefined, respond, { json: false });
 		const humanResult = await capture(`context ${ITEM}`, human.ctx);
 		expect(humanResult.code).toBe(0);
+		expect(humanResult.out).toContain(
+			"  Attempt route: opencode · lmstudio/qwen/example-4b",
+		);
 		expect(
 			humanResult.out.filter((line) => line.includes("Runner metrics:")),
 		).toEqual([
-			`  Runner metrics: Codex gpt-6.1 · 706k in / 4.2k out · ${label} · 2 h 10 m`,
+			`  Runner metrics: Opencode lmstudio/qwen/example-4b · 706k in / 4.2k out · ${label} · 2 h 10 m`,
 		]);
 
 		const json = makeContext({}, undefined, respond);
 		const jsonResult = await capture(`context ${ITEM}`, json.ctx);
 		expect(jsonResult.code).toBe(0);
-		expect(
-			JSON.parse(jsonResult.out.join("\n")).lastAttempt.runnerMetrics,
-		).toEqual(runnerMetrics);
+		expect(JSON.parse(jsonResult.out.join("\n")).lastAttempt).toMatchObject({
+			route,
+			runnerMetrics,
+		});
 	},
 );
 

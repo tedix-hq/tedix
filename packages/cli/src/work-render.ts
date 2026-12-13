@@ -1,4 +1,5 @@
 import { ListWorkItemRelationsResultSchema } from "@tedix/api-contract/schemas/work-items";
+import { WorkAttemptCliRouteSchema } from "@tedix/api-contract/schemas/work-cli-projections";
 import { cyan, dim, green, red, yellow } from "./format";
 import { type ColorMode, stripControlChars } from "./terminal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -258,6 +259,12 @@ export function renderContextBrief(
 		console.log(
 			`\n${dim("Last attempt:", color)} ${last.outcome}${last.summary ? ` — ${last.summary}` : ""}`,
 		);
+		if (last.route) {
+			const { executor, modelProvider, model } = last.route;
+			console.log(
+				`  Attempt route: ${metricLabel(executor)} · ${metricLabel(modelProvider)}/${metricLabel(model)}`,
+			);
+		}
 		if (last.runnerMetrics)
 			console.log(
 				`  Runner metrics: ${formatRunnerMetrics(last.runnerMetrics)}`,
@@ -343,11 +350,14 @@ function formatRunnerMetrics(metrics: Record<string, unknown>): string {
 function lastAttemptBrief(attempt: unknown): {
 	outcome: string;
 	summary: string | null;
+	route?: ReturnType<typeof WorkAttemptCliRouteSchema.parse>;
 	runnerMetrics?: Record<string, unknown>;
 } | null {
 	if (!isRecord(attempt)) return null;
+	const route = WorkAttemptCliRouteSchema.safeParse(attempt.route).data;
 	return {
 		outcome: String(attempt.outcome ?? attempt.runtimeState ?? "—"),
+		...(route ? { route } : {}),
 		...(isRecord(attempt.runnerMetrics)
 			? { runnerMetrics: attempt.runnerMetrics }
 			: {}),
