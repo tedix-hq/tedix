@@ -18,12 +18,13 @@ import {
 	getCallCosts,
 	getCallCostTotals,
 } from "@tedix/db/queries/tedi-usage";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { getUserToolCallMetrics } from "../../lib/analytics-engine";
 import { hasAEConfig } from "../../lib/analytics-engine-query";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
+import { requireOrgId } from "../org-scope";
 
 // =============================================================================
 // HELPERS
@@ -223,6 +224,20 @@ function aggregateSourceCosts(
 const tediUsageOs = implement(tediUsageContract).$context<BaseContext>();
 const authedOs = tediUsageOs.use(withAuth);
 
+/** Usage is tenant data: a caller without an organization reads none of it. */
+async function requireTediForOrganization(
+	context: BaseContext,
+	tediId: string,
+) {
+	const tedi = await getTediByIdForOrganization(
+		context.db,
+		tediId,
+		requireOrgId(context),
+	);
+	if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
+	return tedi;
+}
+
 // =============================================================================
 // PROCEDURES
 // =============================================================================
@@ -233,18 +248,7 @@ const getTediUsageProcedure = authedOs.getTediUsage
 		const { db } = context;
 		const { tediId, period, includeRecommendations } = input;
 
-		const tedi = await getTediById(db, tediId);
-		if (!tedi) {
-			throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
-		}
-
-		// If caller has orgId context, verify ownership
-		if (
-			context.organizationId &&
-			tedi.organizationId !== context.organizationId
-		) {
-			throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
-		}
+		const tedi = await requireTediForOrganization(context, tediId);
 
 		const now = new Date();
 		const daysMap = { live: 1, "24h": 1, "7d": 7, "30d": 30 } as const;
@@ -397,17 +401,7 @@ const getCallCostsProcedure = authedOs.getCallCosts
 		const { db } = context;
 		const { tediId, period, model } = input;
 
-		const tedi = await getTediById(db, tediId);
-		if (!tedi) {
-			throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
-		}
-
-		if (
-			context.organizationId &&
-			tedi.organizationId !== context.organizationId
-		) {
-			throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
-		}
+		await requireTediForOrganization(context, tediId);
 
 		const daysMap = { "24h": 1, "7d": 7, "30d": 30 } as const;
 		const days = daysMap[period];
