@@ -614,7 +614,10 @@ async function currentReviewExecutor(
 	if (!item.reviewWorkItemId || item.disposition !== "accepted") return;
 	const attempts = coreTable(db, d1WorkAttempts);
 	const [active] = await db
-		.select({ executorId: attempts.executorId })
+		.select({
+			executorId: attempts.executorId,
+			runtimeState: attempts.runtimeState,
+		})
 		.from(attempts)
 		.where(
 			and(
@@ -625,6 +628,14 @@ async function currentReviewExecutor(
 			),
 		)
 		.limit(1);
+	// An Attempt still queued after the Check's due time never started, so the
+	// Check is open to any other eligible executor again.
+	if (
+		active?.runtimeState === "queued" &&
+		item.reviewDueAt &&
+		item.reviewDueAt < at
+	)
+		return;
 	return active?.executorId;
 }
 
