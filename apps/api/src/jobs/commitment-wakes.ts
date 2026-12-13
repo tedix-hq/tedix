@@ -102,12 +102,12 @@ function buildCommitmentWakeRequest(
 }
 
 /**
- * A run ends after it starts, so its terminal event cannot sit in a log
- * partition sealed before then. Compare dates only, a day early: timestamps
- * mix ISO and SQLite text forms, and writers' clocks can differ slightly.
+ * A `since` bound that lets runtime-event reads skip log partitions sealed
+ * before `at`. Compare dates only, a day early: timestamps mix ISO and SQLite
+ * text forms, and writers' clocks can differ slightly.
  */
-export function terminalEventsSince(startedAt: string): string | undefined {
-	const day = Date.parse(startedAt.slice(0, 10));
+export function eventsSinceDayBefore(at: string): string | undefined {
+	const day = Date.parse(at.slice(0, 10));
 	return Number.isFinite(day)
 		? new Date(day - 86_400_000).toISOString().slice(0, 10)
 		: undefined;
@@ -156,19 +156,28 @@ export async function processCommitmentWakePage(
 		first: CommitmentChange,
 		deliveryBoundary: string,
 	): Promise<boolean> {
-		const [started] = await bounded(() =>
-			listTediRuntimeEventsForRouter(db, {
-				organizationId: first.orgId,
-				tediId: first.tediId,
-				conversationId: buildTediConversationId({
-					tediRef: first.slug,
-					sessionKey: `commitments:${first.tediId}`,
-				}),
-				kind: "run.started",
-				order: "desc",
-				limit: 1,
-			}),
-		);
+		const latestStart = async (since?: string) =>
+			(
+				await bounded(() =>
+					listTediRuntimeEventsForRouter(db, {
+						organizationId: first.orgId,
+						tediId: first.tediId,
+						conversationId: buildTediConversationId({
+							tediRef: first.slug,
+							sessionKey: `commitments:${first.tediId}`,
+						}),
+						kind: "run.started",
+						since,
+						order: "desc",
+						limit: 1,
+					}),
+				)
+			)[0];
+		// A recent start is newer than anything in a partition sealed before it,
+		// so only a session idle for days needs every log partition.
+		const started =
+			(await latestStart(eventsSinceDayBefore(new Date().toISOString()))) ??
+			(await latestStart());
 		const activeRunId = started?.runId;
 		if (
 			started?.organizationId !== first.orgId ||
@@ -187,7 +196,8 @@ export async function processCommitmentWakePage(
 				tediId: first.tediId,
 				runId: activeRunId,
 				kinds: ["run.completed", "run.failed", "run.canceled"],
-				since: terminalEventsSince(started.createdAt),
+				// A run ends after it starts.
+				since: eventsSinceDayBefore(started.createdAt),
 				limit: 1,
 			}),
 		);

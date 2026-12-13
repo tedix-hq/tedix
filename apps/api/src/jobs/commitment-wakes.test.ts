@@ -352,16 +352,30 @@ describe("commitment wake coalescing", () => {
 		return { ...f, started, fetch, env };
 	}
 
-	it.each([1])(
-		"retains the checkpoint and page cursor for %i unwaked changes",
-		async (total) => {
+	// A recent start is found in recent stores; an old one needs every store.
+	it.each([
+		["an old", changedAt],
+		["a recent", new Date().toISOString()],
+	])(
+		"retains the checkpoint and page cursor behind %s unfinished run",
+		async (_age, startedAt) => {
+			const total = 1;
 			const f = await setup(total);
+			f.started.createdAt = startedAt;
 			await f.db.insert(tediRuntimeEvents).values(f.started);
+			const prepare = vi.spyOn(f.binding, "prepare");
 			expect(await dispatchCommitmentWakes(f.env, now)).toMatchObject({
 				deferred: 1,
 				dispatched: 0,
 				failed: 0,
 			});
+			// Start (twice when it is old) plus the terminal read.
+			expect(
+				prepare.mock.calls.filter(([query]) =>
+					/from "tedi_runtime_events"/.test(query),
+				),
+			).toHaveLength(startedAt === changedAt ? 3 : 2);
+			prepare.mockRestore();
 			expect(f.fetch).not.toHaveBeenCalled();
 			expect(await lastCommitmentWakeCheckpoint(f.db)).toBe(after);
 			expect(await getCommitmentWakeCursor(f.db, after)).toBeNull();
@@ -370,7 +384,7 @@ describe("commitment wake coalescing", () => {
 				...f.started,
 				id: "active-end",
 				kind: "run.completed",
-				createdAt: `${changedAt.slice(0, 10)} ${changedAt.slice(11, 19)}`,
+				createdAt: `${startedAt.slice(0, 10)} ${startedAt.slice(11, 19)}`,
 			});
 			expect(await dispatchCommitmentWakes(f.env, now)).toMatchObject({
 				deferred: 0,
