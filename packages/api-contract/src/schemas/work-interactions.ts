@@ -672,6 +672,12 @@ export const WorkInteractionInboxRowSchema = z.strictObject({
 		.describe(
 			"Null when the interaction is case- or project-scoped rather than Work Item-scoped.",
 		),
+	blockedWorkItems: z
+		.array(z.strictObject({ id: z.uuid(), title: z.string() }))
+		.optional()
+		.describe(
+			"Accepted Work held by this open question through its Work Item or active dependency edges.",
+		),
 	lastRelatedDecision: LastRelatedDecisionSchema.nullable().optional(),
 	responseCount: z.number().int().nonnegative(),
 	creatorHarness: z.string().nullable().optional(),

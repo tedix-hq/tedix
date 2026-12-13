@@ -217,6 +217,70 @@ describe("Work interaction canonical actor projections", () => {
 		}
 	});
 
+	it("shows the Work held by an open question and its active dependency edges", async () => {
+		const { sqlite, owner, target, other } = fixture();
+		try {
+			const request = await createTargetedInteraction(owner);
+			const active = crypto.randomUUID();
+			const finished = crypto.randomUUID();
+			const reference = crypto.randomUUID();
+			const contract = '{"version":1,"doneLooksLike":"Finish the Work"}';
+			sqlite
+				.prepare(
+					"UPDATE work_items SET disposition='accepted', acceptance_contract=? WHERE id=?",
+				)
+				.run(contract, WORK_ITEM_ID);
+			const insertWork = sqlite.prepare(
+				"INSERT INTO work_items (id,org_id,title,disposition,acceptance_contract,created_at,admission_spec_revision) VALUES (?,?,?,?,?,?,'test')",
+			);
+			for (const [id, title, disposition, relation] of [
+				[active, "Dependent Work", "accepted", "blocks"],
+				[finished, "Completed Work", "completed", "blocks"],
+				[reference, "Referenced Work", "accepted", "references"],
+			] as const) {
+				insertWork.run(
+					id,
+					ORG_ID,
+					title,
+					disposition,
+					contract,
+					request.requestedAt,
+				);
+				sqlite
+					.prepare(
+						"INSERT INTO work_item_relations (id,org_id,from_work_item_id,to_work_item_id,relation_type,created_at) VALUES (?,?,?,?,?,?)",
+					)
+					.run(
+						crypto.randomUUID(),
+						ORG_ID,
+						WORK_ITEM_ID,
+						id,
+						relation,
+						request.requestedAt,
+					);
+			}
+
+			const read = async () =>
+				(await target.listInbox({ states: ["open"] })).data.find(
+					(row) => row.request.id === request.id,
+				)?.blockedWorkItems;
+			expect(await read()).toEqual([
+				{ id: WORK_ITEM_ID, title: "Targeted interaction" },
+				{ id: active, title: "Dependent Work" },
+			]);
+			expect((await other.listInbox({ states: ["open"] })).data).toEqual([]);
+
+			sqlite
+				.prepare("UPDATE work_items SET handed_in_at=? WHERE id=?")
+				.run(request.requestedAt, WORK_ITEM_ID);
+			expect(await read()).toEqual([
+				{ id: WORK_ITEM_ID, title: "Targeted interaction" },
+			]);
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("lists cards without writing when a blocker condition has cleared", async () => {
 		const { sqlite, owner, target } = fixture();
 		try {

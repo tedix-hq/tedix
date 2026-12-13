@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { deckInteractionKind } from "@tedix/api-contract/utils/deck-projection";
-import { lazy, type ReactNode, Suspense, useMemo } from "react";
+import { lazy, type ReactNode, Suspense, useMemo, useState } from "react";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Link } from "@/components/kumo/link";
 import { ListLayout } from "@/components/kumo/page-shell";
@@ -82,7 +82,10 @@ type NeedsYouRow = {
 	detail: string | null;
 	at: string | null;
 	href: string;
+	blockedWorkItems?: { id: string; title: string }[];
 };
+
+const SORT_LABELS = { recent: "Most recent", blocked: "Most Work blocked" };
 
 /**
  * Everything that waits for the signed-in person, as one list: the Decisions
@@ -128,6 +131,7 @@ export function useNeedsYouList() {
 				detail: project ?? (row.askedBy ? plainAskerName(row.askedBy) : null),
 				at: row.request.requestedAt,
 				href: `/work/interactions/${row.request.id}`,
+				blockedWorkItems: row.blockedWorkItems,
 			});
 		}
 		for (const row of queue.work)
@@ -226,8 +230,21 @@ export function useNeedsYouList() {
 	};
 }
 
-function NeedsYouTable({ list }: { list: ReturnType<typeof useNeedsYouList> }) {
-	const { rows } = list;
+function NeedsYouTable({
+	list,
+	sort,
+}: {
+	list: ReturnType<typeof useNeedsYouList>;
+	sort: keyof typeof SORT_LABELS;
+}) {
+	const rows =
+		sort === "blocked"
+			? list.rows.toSorted(
+					(a, b) =>
+						(b.blockedWorkItems?.length ?? 0) -
+						(a.blockedWorkItems?.length ?? 0),
+				)
+			: list.rows;
 	return (
 		<ListState
 			query={{
@@ -271,6 +288,25 @@ function NeedsYouTable({ list }: { list: ReturnType<typeof useNeedsYouList> }) {
 											{row.detail}
 										</Text>
 									) : null}
+									{row.blockedWorkItems ? (
+										<div className="mt-1">
+											<Text as="p" role="caption" tone="secondary">
+												Blocks {row.blockedWorkItems.length} Work{" "}
+												{row.blockedWorkItems.length === 1 ? "Item" : "Items"}
+											</Text>
+											{row.blockedWorkItems.length > 0 ? (
+												<ul className="list-disc ps-4 text-sm">
+													{row.blockedWorkItems.map((item) => (
+														<li key={item.id}>
+															<Link href={`/work/items/${item.id}`}>
+																{item.title}
+															</Link>
+														</li>
+													))}
+												</ul>
+											) : null}
+										</div>
+									) : null}
 								</div>
 							</TableCell>
 							<TableCell label="Type">
@@ -305,6 +341,7 @@ export function WorkNeedsYou({
 	toolbarLead?: ReactNode;
 }) {
 	const type = search.type;
+	const [sort, setSort] = useState<keyof typeof SORT_LABELS>("recent");
 	const count = (value: number, more = false) =>
 		list.ready ? ` ${value}${more ? "+" : ""}` : "";
 	const types: Record<NeedsYouType | "all", string> = {
@@ -323,32 +360,51 @@ export function WorkNeedsYou({
 			}}
 			filters={toolbarLead}
 			toolbar={
-				<Select
-					value={type ?? "all"}
-					items={types}
-					onValueChange={(value) =>
-						navigate({
-							tab: "needs-you",
-							...(!value || value === "all"
-								? {}
-								: { type: value as NeedsYouType }),
-						})
-					}
-				>
-					<SelectTrigger
-						aria-label="Show"
-						className="w-full lg:ms-auto lg:w-52"
+				<>
+					<Select
+						value={type ?? "all"}
+						items={types}
+						onValueChange={(value) =>
+							navigate({
+								tab: "needs-you",
+								...(!value || value === "all"
+									? {}
+									: { type: value as NeedsYouType }),
+							})
+						}
 					>
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						{Object.entries(types).map(([value, label]) => (
-							<SelectItem key={value} value={value}>
-								{label}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
+						<SelectTrigger
+							aria-label="Show"
+							className="w-full lg:ms-auto lg:w-52"
+						>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{Object.entries(types).map(([value, label]) => (
+								<SelectItem key={value} value={value}>
+									{label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+					{!type ? (
+						<Select
+							value={sort}
+							items={SORT_LABELS}
+							onValueChange={(value) => {
+								if (value) setSort(value);
+							}}
+						>
+							<SelectTrigger aria-label="Sort" className="w-full lg:w-48">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="recent">{SORT_LABELS.recent}</SelectItem>
+								<SelectItem value="blocked">{SORT_LABELS.blocked}</SelectItem>
+							</SelectContent>
+						</Select>
+					) : null}
+				</>
 			}
 		>
 			{type === "decisions" ? (
@@ -400,7 +456,7 @@ export function WorkNeedsYou({
 					/>
 				</Suspense>
 			) : (
-				<NeedsYouTable list={list} />
+				<NeedsYouTable list={list} sort={sort} />
 			)}
 		</ListLayout>
 	);

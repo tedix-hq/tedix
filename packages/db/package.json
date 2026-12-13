@@ -636,6 +636,7 @@
 		"./queries/work-items/interaction-ci-alerts": "./src/queries/work-items/interaction-ci-alerts.ts",
 		"./queries/work-items/interaction-conditions": "./src/queries/work-items/interaction-conditions.ts",
 		"./queries/work-items/interaction-expiry": "./src/queries/work-items/interaction-expiry.ts",
+		"./queries/work-items/human-wait": "./src/queries/work-items/human-wait.ts",
 		"./queries/work-items/interaction-inbox": "./src/queries/work-items/interaction-inbox.ts",
 		"./queries/work-items/interaction-support-drafts": "./src/queries/work-items/interaction-support-drafts.ts",
 		"./queries/work-items/interaction-sync": "./src/queries/work-items/interaction-sync.ts",

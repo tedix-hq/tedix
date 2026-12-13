@@ -7,6 +7,8 @@ import {
 	WORK_PROPOSAL_SCHEMA,
 	WorkInteractionInboxRowSchema,
 } from "@tedix/api-contract/schemas/work-interactions";
+import { deckInteractionKind } from "@tedix/api-contract/utils/deck-projection";
+import { listWorkBlockedByInteractions } from "@tedix/db/queries/work-items/human-wait";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type * as z from "zod";
 import type { DeckSourceWorkFacts } from "@tedix/api-contract/schemas/deck-priority";
@@ -256,7 +258,22 @@ export async function readInteractionInbox(
 			[...cardWork.values()].filter((id): id is string => Boolean(id)),
 		),
 	];
-	const [extraReferences, workEnrichment] = await Promise.all([
+	const openQuestionIds = new Set(
+		requests.flatMap((request, index) =>
+			recipient.type === "user" &&
+			page.data[index]?.effectiveState === "open" &&
+			deckInteractionKind(request.kind, request.metadata) === "question"
+				? [request.id]
+				: [],
+		),
+	);
+	const [blockedWork, extraReferences, workEnrichment] = await Promise.all([
+		listWorkBlockedByInteractions(
+			context.db,
+			orgId,
+			[...openQuestionIds],
+			observedAt,
+		),
 		extraShortIds.length
 			? listWorkItemTitlesByShortIds(context.db, {
 					orgId,
@@ -333,6 +350,13 @@ export async function readInteractionInbox(
 						}
 					: null,
 				workItem: row.workItem?.id ? row.workItem : null,
+				...(openQuestionIds.has(request.id)
+					? {
+							blockedWorkItems: [
+								...(blockedWork.get(request.id)?.values() ?? []),
+							],
+						}
+					: {}),
 				lastRelatedDecision: lastRelatedDecision ?? null,
 				responseCount: row.responseCount,
 				askedBy: askedBy(request, recipient.id, tediNames, sessionHarnesses),
