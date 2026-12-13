@@ -45,6 +45,7 @@ import { laneProcessIdentity } from "./lane-process-recovery";
 import {
 	dispatcherCliVersion,
 	dispatcherNextCheckAt,
+	dispatcherRestartSignal,
 	dispatcherAdmissionProblem,
 } from "./dispatcher-health";
 
@@ -88,12 +89,7 @@ export const RUNNER_RESTART_BASE_MS = 5_000;
 /** A runner that has run this long counts as started cleanly. */
 export const RUNNER_SETTLED_AFTER_MS = 60_000;
 export const RUNNER_RESTART_MAX_MS = 15 * 60_000;
-/**
- * A runner that misses its scheduled pass by this much is hung and restarted.
- * Passes run every 30 seconds, so this restarts a hung lane about four minutes
- * after its last pass. A stopping runner drains for at most ten seconds, so its
- * replacement passes well inside this window.
- */
+/** How long an overdue runner must also be silent before we request a restart. */
 export const RUNNER_PASS_GRACE_MS = 3.5 * 60_000;
 /**
  * A runner exits with this code once its runs finish or the restart wait ends.
@@ -109,6 +105,7 @@ export const RUNNER_STOP_DRAIN_MS = 10_000;
 /** A stopping runner still alive this long after its drain time is hung. */
 export const RUNNER_PREDECESSOR_GRACE_MS = 30_000;
 const LOCK_WAIT_FILE = "lock-wait.state";
+export const RUN_HEARTBEAT_FILE = "run-heartbeat.state";
 
 /** The runners a starting runner waits for, and since when, before it may serve. */
 export interface RunnerLockWait {
@@ -133,7 +130,7 @@ export function writeRunnerLockWait(
 		writeFileSync(`${path}.tmp`, JSON.stringify(wait), { mode: 0o600 });
 		renameSync(`${path}.tmp`, path);
 	} catch {
-		// Without the record the supervisor falls back to the missed-pass check.
+		// Without the record the supervisor falls back to the activity check.
 	}
 }
 
@@ -701,6 +698,7 @@ interface Running {
 	identity?: string;
 	/** The CLI version the runner reported, once logged. */
 	version?: string;
+	restartRequested?: boolean;
 	/** Set for children this supervisor spawned; an adopted child is only watched by pid. */
 	child?: RunnerChild;
 }
@@ -1111,8 +1109,10 @@ export class RunnerDuties {
 	private signal(pid: number, signal: NodeJS.Signals) {
 		try {
 			(this.deps.signalRunner ?? process.kill)(pid, signal);
+			return true;
 		} catch {
 			/* The process may have exited after its identity was checked. */
+			return false;
 		}
 	}
 
@@ -1227,32 +1227,33 @@ export class RunnerDuties {
 		return blockers.length > 0;
 	}
 
-	/**
-	 * Kills and restarts a runner that missed its scheduled pass. SIGKILL,
-	 * because a hung pass never reaches the SIGTERM drain. Lane processes run
-	 * in their own process groups, so the replacement recovers them as orphans.
-	 */
+	/** Ask once and keep tracking the runner until it exits, as for a CLI update. */
 	private restartIfHung(key: string, entry: Running, now: number): boolean {
+		if (entry.restartRequested) return true;
 		const directory = join(configDir(this.deps.env), "dispatchers", key);
 		if (this.waitingForPredecessor(directory, entry, now)) return false;
-		const due = Math.max(
-			dispatcherNextCheckAt(directory, entry.pid) ?? entry.startedAt,
-			this.awakeAt,
-		);
-		if (now - due <= RUNNER_PASS_GRACE_MS) return false;
-		const reason = `${entry.runner.executor} missed its lane pass due ${new Date(due).toISOString()} by ${Math.round((now - due) / 1000)}s; killing pid ${entry.pid} and restarting`;
-		this.log(reason);
-		this.running.delete(key);
-		if (entry.child) entry.child.stop("SIGKILL");
-		else
-			try {
-				process.kill(-entry.pid, "SIGKILL");
-			} catch {
-				/* Already gone. */
+		const cutoff = now - RUNNER_PASS_GRACE_MS;
+		if (Math.max(entry.startedAt, this.awakeAt) >= cutoff) return false;
+		const due = dispatcherNextCheckAt(directory, entry.pid);
+		if (due !== undefined && due >= cutoff) return false;
+		try {
+			for (const file of ["dispatcher.log", RUN_HEARTBEAT_FILE]) {
+				const activity = statSync(join(directory, file), {
+					throwIfNoEntry: false,
+				});
+				if (activity && activity.mtimeMs >= cutoff) return false;
 			}
-		rmSync(this.childPath(entry.runner), { force: true });
+		} catch {
+			// A file access error cannot establish that the runner is silent.
+			return false;
+		}
+
+		const signal = dispatcherRestartSignal(directory, entry.pid);
+		if (!this.signal(entry.pid, signal)) return false;
+		entry.restartRequested = true;
+		const reason = `${entry.runner.executor} (pid ${entry.pid}) overdue with no recent dispatcher log writes or run heartbeats; requested restart (${signal})`;
+		this.log(reason);
 		this.record(entry.runner, { lastProblem: reason }, now);
-		this.start(key, entry.runner, now);
 		return true;
 	}
 

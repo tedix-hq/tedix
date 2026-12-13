@@ -202,6 +202,7 @@ import {
 	workspacelessRunnerKey,
 	readRunnerDuties,
 	runnersForWork,
+	RUN_HEARTBEAT_FILE,
 	RUNNER_STOP_DRAIN_MS,
 	runnerKey,
 	RUNNER_UPDATE_EXIT_CODE,
@@ -1166,14 +1167,8 @@ export class WorkRunner {
 		if (requested) requested.direct = false;
 	}
 	/**
-	 * A pass walks its items one call at a time, so with slow reads it can
-	 * outlast the supervisor's pass grace while still progressing; the
-	 * supervisor then killed it mid-dispatch and the restart began again at the
-	 * top of the list. The start of a pass and the start and end of every call
-	 * move the due time to one read ceiling ahead, so only a pass that neither
-	 * starts nor finishes a call for that long counts as hung. Before this also
-	 * covered the start, a first call slower than the grace was measured from
-	 * the process start and the runner was killed during its own startup.
+	 * A pass walks items one call at a time. Allow a full read at the start
+	 * of the pass and around each call, even when there are no runs to renew.
 	 */
 	private notePassProgress() {
 		if (!this.ticking || this.stopping) return;
@@ -6702,7 +6697,11 @@ export class WorkRunner {
 				else activeLeaseReceipt.costMicros = costMicros;
 			};
 			lease = this.watchLease(
-				{ receipt: activeLeaseReceipt, expiry: leaseExpiry },
+				{
+					receipt: activeLeaseReceipt,
+					expiry: leaseExpiry,
+					heartbeatPath: join(this.directory, RUN_HEARTBEAT_FILE),
+				},
 				(event) => {
 					if (event.kind === "lost") stopExpiredChild(event.missingSession);
 					else if (event.kind === "log") {
@@ -9071,7 +9070,10 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 	): () => void {
 		if (leaseWritesStopped(receipt)) return () => {};
 		return this.watchLease(
-			{ receipt: this.leaseIdentity(receipt) },
+			{
+				receipt: this.leaseIdentity(receipt),
+				heartbeatPath: join(this.directory, RUN_HEARTBEAT_FILE),
+			},
 			(event) => {
 				if (event.kind === "lost") lost(event.missingSession);
 				else if (event.kind === "log")

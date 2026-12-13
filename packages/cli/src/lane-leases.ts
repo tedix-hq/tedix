@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import type { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
 import type { infer as Infer } from "zod";
 import type {
@@ -20,6 +21,7 @@ import {
 type LeaseReceipt = Parameters<ReturnType<typeof createLaneHeartbeat>>[0];
 type LeaseState = {
 	receipt: LeaseReceipt;
+	heartbeatPath?: string;
 	expiry?: number;
 	spawned?: boolean;
 };
@@ -79,7 +81,22 @@ export function createLeaseWatch(
 		let stopped = false;
 		let retryDelayMs = INITIAL_HEARTBEAT_RETRY_MS;
 		const emit: Notify = (event) => {
-			if (!stopped) notify(event);
+			if (stopped) return;
+			// The runner can be too busy to read IPC. Publish successful renewals
+			// here so the supervisor sees them even while the runner is blocked.
+			if (
+				leaseState.heartbeatPath &&
+				(event.kind === "renewed" || event.kind === "confirmed")
+			) {
+				try {
+					writeFileSync(leaseState.heartbeatPath, String(now()), {
+						mode: 0o600,
+					});
+				} catch {
+					// Reporting must never interrupt a lease.
+				}
+			}
+			notify(event);
 		};
 		const log = (event: string, detail: string) =>
 			emit({ kind: "log", event, detail });
