@@ -104,7 +104,9 @@ export async function listWorkspaceReadMarkers(
 				eq(userConfigs.namespace, markerNamespace(scope.organizationId)),
 			),
 		)
-		.orderBy(asc(userConfigs.key))
+		// Past the limit, keep the workspaces the person read most recently,
+		// not whichever ids happen to sort first.
+		.orderBy(desc(userConfigs.updatedAt), asc(userConfigs.key))
 		.limit(WORKSPACE_READ_MARKER_LIMIT);
 	return new Map(
 		rows.map((row) => [row.key, parseWorkspaceReadMarker(row.value)]),

@@ -17,6 +17,7 @@ import {
 	listWorkspaceUnreadFeeds,
 	parseWorkspaceReadMarker,
 	saveWorkspaceReadMarker,
+	WORKSPACE_READ_MARKER_LIMIT,
 } from "./workspace-unread";
 
 function setup() {
@@ -115,6 +116,27 @@ describe("workspace read markers", () => {
 				}
 			).n,
 		).toBe(2);
+		sqlite.close();
+	});
+
+	it("keeps the most recently read workspaces past the marker limit", async () => {
+		const { sqlite, db } = setup();
+		const a = { organizationId: "org-a", userId: "person-a" };
+		const marker = { floor: 1, chat: 1, chats: {}, files: {} };
+		for (let i = 0; i < WORKSPACE_READ_MARKER_LIMIT; i++)
+			await saveWorkspaceReadMarker(
+				db,
+				a,
+				`ws-${String(i).padStart(3, "0")}`,
+				marker,
+			);
+		sqlite.exec(
+			"UPDATE user_configs SET updated_at = '2026-01-01T00:00:00.000Z'",
+		);
+		await saveWorkspaceReadMarker(db, a, "zz-read-today", marker);
+		const markers = await listWorkspaceReadMarkers(db, a);
+		expect(markers.size).toBe(WORKSPACE_READ_MARKER_LIMIT);
+		expect(markers.has("zz-read-today")).toBe(true);
 		sqlite.close();
 	});
 
