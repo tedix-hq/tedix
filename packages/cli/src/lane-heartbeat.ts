@@ -161,7 +161,7 @@ export function createLaneHeartbeat(
 		if (
 			result.error &&
 			!receipt.leaseRejected &&
-			!isAttemptRefusal(result.error) &&
+			!isAttemptRefusal(result.error, "heartbeat") &&
 			auth.discardCredential &&
 			isHeartbeatCredentialRejected(result.error)
 		) {
@@ -282,7 +282,7 @@ export function createLaneStepSender(
 		// step sequence numbers per Attempt, so replay the same batch and IDs.
 		if (
 			result.error &&
-			!isAttemptRefusal(result.error) &&
+			!isAttemptRefusal(result.error, "step") &&
 			/Native call deadline elapsed|Work native command deadline exceeded/i.test(
 				result.error.message,
 			) &&

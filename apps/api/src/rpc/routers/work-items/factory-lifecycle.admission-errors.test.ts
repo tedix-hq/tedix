@@ -16,6 +16,7 @@ import {
 	WorkAdmissionSpecificationError,
 } from "@tedix/db/queries/work-items/admissions";
 import type { BaseContext } from "../../orpc";
+import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -33,6 +34,7 @@ const mocks = vi.hoisted(() => ({
 	external: vi.fn(),
 	tediAccess: vi.fn(),
 	start: vi.fn(),
+	heartbeat: vi.fn(),
 	admit: vi.fn(),
 	releaseHolds: vi.fn(),
 	replace: vi.fn(),
@@ -56,6 +58,7 @@ vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/work-items/attempts")
 	>()),
 	startWorkItemAttempt: mocks.start,
+	heartbeatWorkItemAttempt: mocks.heartbeat,
 }));
 vi.mock("@tedix/db/queries/work-items/resources", async (importOriginal) => ({
 	...(await importOriginal<
@@ -94,6 +97,7 @@ vi.mock("./attempt-admission", () => ({
 
 import {
 	grantLaneAttemptProcedure,
+	heartbeatAttemptProcedure,
 	startAttemptProcedure,
 } from "./work-item-attempts";
 import { replaceAdmissionSpecificationProcedure } from "./factory-lifecycle";
@@ -193,6 +197,27 @@ function readiness(context: Partial<BaseContext> = {}) {
 		lastEventId: undefined,
 	});
 }
+
+it("returns a terminal conflict for the exact stale heartbeat", async () => {
+	const attemptId = "22222222-2222-4222-8222-222222222222";
+	mocks.heartbeat.mockRejectedValue(
+		new WorkFactoryError("STALE_ATTEMPT", "expired"),
+	);
+	await expect(
+		heartbeatAttemptProcedure["~orpc"].handler!({
+			input: { id: workItem.id, attemptId },
+			context: { db: {}, env: {}, tediId: "tedi-1" } as BaseContext,
+			path: ["workItems", "heartbeatAttempt"],
+			procedure: heartbeatAttemptProcedure,
+			signal: undefined,
+			lastEventId: undefined,
+		}),
+	).rejects.toMatchObject({
+		code: "CONFLICT",
+		data: { reason: "STALE_ATTEMPT", attemptId, retryable: false },
+		message: expect.stringMatching(/no longer current.*stop.*do not retry/i),
+	});
+});
 
 describe("verified executor readiness", () => {
 	it("previews the credential-derived external session without accepting caller facts", async () => {

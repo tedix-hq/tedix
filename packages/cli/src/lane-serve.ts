@@ -8580,7 +8580,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		try {
 			return await this.renewLease(this.leaseIdentity(receipt));
 		} catch (error) {
-			if (isAttemptRefusal(error)) this.rejectLease(receipt);
+			if (isAttemptRefusal(error, "heartbeat")) this.rejectLease(receipt);
 			throw error;
 		}
 	}

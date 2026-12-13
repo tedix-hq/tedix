@@ -1164,7 +1164,11 @@ async function shapeToolResult(input: {
 									: undefined,
 							status: resultStatus,
 							retryable:
-								isRecord(result.data) && result.data.retryable === false
+								isRecord(result.data) &&
+								(result.data.retryable === false ||
+									(toolConfig.transport === "rpc" &&
+										isRecord(result.data.data) &&
+										result.data.data.retryable === false))
 									? false
 									: undefined,
 						},

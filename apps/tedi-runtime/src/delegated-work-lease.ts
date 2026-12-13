@@ -207,11 +207,13 @@ function isStaleBoundHeartbeat(error: unknown, bound: Binding): boolean {
 		return false;
 	try {
 		const detail = JSON.parse(error.detail);
-		return (
-			detail?.json?.code === "CONFLICT" &&
-			detail.json.message ===
-				`STALE_ATTEMPT: Attempt ${bound.attemptId} is no longer authoritative`
-		);
+		if (detail?.json?.code !== "CONFLICT") return false;
+		const { data, message } = detail.json;
+		// Older APIs identified the rejected Attempt only in the message.
+		return data === undefined
+			? message ===
+					`STALE_ATTEMPT: Attempt ${bound.attemptId} is no longer authoritative`
+			: data?.reason === "STALE_ATTEMPT" && data.attemptId === bound.attemptId;
 	} catch {
 		return false;
 	}

@@ -1,20 +1,33 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
-/** Only for fenced heartbeat and step writes. MCP can flatten a refusal into text. */
-export function isAttemptRefusal(error: unknown): boolean {
+/** MCP can flatten the heartbeat's conflict code into an error string. */
+export function isAttemptConflict(
+	error: unknown,
+	operation: "heartbeat" | "step" = "heartbeat",
+): boolean {
 	const failure = isRecord(error) ? error : {};
 	const message =
 		typeof failure.message === "string" ? failure.message : String(error);
 	if (failure.code === "STALE_ATTEMPT" || /\bSTALE_ATTEMPT\b/.test(message))
 		return true;
-	if (failure.code === "INVALID_LEASE" || failure.code === "NOT_FOUND")
-		return true;
+	if (operation === "step" && failure.retryable === true) return false;
 	return (
-		failure.retryable !== true &&
-		(failure.code === "CONFLICT" ||
-			failure.status === 409 ||
-			/\bCONFLICT:/.test(message))
+		failure.code === "CONFLICT" ||
+		failure.status === 409 ||
+		/\bCONFLICT\b/.test(message)
+	);
+}
+
+/** Only for fenced heartbeat and step writes. */
+export function isAttemptRefusal(
+	error: unknown,
+	operation: "heartbeat" | "step",
+): boolean {
+	return (
+		isAttemptConflict(error, operation) ||
+		(isRecord(error) &&
+			(error.code === "INVALID_LEASE" || error.code === "NOT_FOUND"))
 	);
 }
 

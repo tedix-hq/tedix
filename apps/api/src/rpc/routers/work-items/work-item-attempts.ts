@@ -32,7 +32,8 @@ import {
 } from "@tedix/db/queries/work-items/attempt-reads";
 import { recordWorkAttemptRepository } from "@tedix/db/queries/work-items/attempt-repository";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import { createError, ErrorCodes } from "../../orpc";
+import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
+import { createError, createErrorWithData, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import {
 	assertTediAccess,
@@ -392,6 +393,12 @@ export const heartbeatAttemptProcedure = factoryOs.heartbeatAttempt.handler(
 					)
 				: await heartbeatWorkItemAttempt(context.db, heartbeat);
 		} catch (error) {
+			if (error instanceof WorkFactoryError && error.code === "STALE_ATTEMPT")
+				throw createErrorWithData(
+					ErrorCodes.CONFLICT,
+					`STALE_ATTEMPT: Attempt ${input.attemptId} is no longer current. Stop this run and do not retry the heartbeat. Check the Work Item before requesting a new Attempt.`,
+					{ reason: error.code, attemptId: input.attemptId, retryable: false },
+				);
 			rethrowWorkItemWriteError(error);
 		}
 	},

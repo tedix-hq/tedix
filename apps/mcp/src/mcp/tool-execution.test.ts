@@ -173,6 +173,33 @@ describe("Work tool handler errors", () => {
 		executionId: "code-execution",
 	} as const;
 
+	it("passes a heartbeat refusal from oRPC to the Code Mode retry budget", async () => {
+		const agent = makeAgent({
+			status: 409,
+			data: {
+				code: "CONFLICT",
+				message: "STALE_ATTEMPT",
+				data: { retryable: false },
+			},
+		});
+		const result = await executeTool(
+			agent,
+			{
+				...makeTool(),
+				toolId: "tedix__heartbeat_work_attempt",
+				config: { transport: "rpc", endpoint: "workItems/heartbeatAttempt" },
+			},
+			{},
+			options,
+		);
+		expect(result).toMatchObject({
+			isError: true,
+			_meta: {
+				"tedix/error": { code: "CONFLICT", status: 409, retryable: false },
+			},
+		});
+	});
+
 	it("rejects invalid Work detail before dispatch with a caller error", async () => {
 		const agent = makeAgent({ status: 200, data: {} });
 		const tool: AppTool = {

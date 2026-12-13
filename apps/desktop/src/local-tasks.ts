@@ -597,26 +597,45 @@ export function runFolderTasks(
 			sessionId,
 		);
 		log(`local tasks: ${source.executor} started task ${item.id}`);
+		const rejected = new AbortController();
+		const taskSignal = AbortSignal.any([signal, rejected.signal]);
+		let pending: Promise<void> | undefined;
 		const heartbeat = setInterval(() => {
-			void call(
+			if (pending || taskSignal.aborted) return;
+			pending = call<void>(
 				"workItems/heartbeatAttempt",
 				{ id: item.id, attemptId: attempt.id },
 				sessionId,
-			).catch(() => {});
+			)
+				.catch((error: unknown) => {
+					if (
+						!(error instanceof LocalApiError) ||
+						!["CONFLICT", "409", "STALE_ATTEMPT"].includes(error.code)
+					)
+						return;
+					clearInterval(heartbeat);
+					rejected.abort();
+					log(
+						`local tasks: stopped task ${item.id} because Attempt ${attempt.id} is no longer current`,
+					);
+				})
+				.finally(() => {
+					pending = undefined;
+				});
 		}, HEARTBEAT_MS);
 		let outcome: { ok: boolean; text: string };
 		try {
-			signal.throwIfAborted();
+			taskSignal.throwIfAborted();
 			outcome =
 				source.executor === "claude-code"
-					? await runClaude(source, folder, item, signal)
+					? await runClaude(source, folder, item, taskSignal)
 					: source.executor === "codex"
-						? await runCodex(source, folder, item, signal)
+						? await runCodex(source, folder, item, taskSignal)
 						: source.executor === "opencode"
-							? await runOpenCode(source, folder, item, signal)
+							? await runOpenCode(source, folder, item, taskSignal)
 							: source.executor === "local-model"
-								? await runModel(source, folder, item, signal)
-								: await runApiKey(source, folder, item, signal);
+								? await runModel(source, folder, item, taskSignal)
+								: await runApiKey(source, folder, item, taskSignal);
 		} catch (error) {
 			outcome = {
 				ok: false,
@@ -626,6 +645,8 @@ export function runFolderTasks(
 		} finally {
 			clearInterval(heartbeat);
 		}
+		await pending;
+		if (rejected.signal.aborted) return;
 		const stopped = signal.aborted;
 		await call(
 			"workItems/settleAttempt",

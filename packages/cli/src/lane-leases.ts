@@ -187,7 +187,7 @@ export function createLeaseWatch(
 				} catch (error) {
 					// A refused fence is final even after a timeout, during wake or
 					// while a run is preparing or collecting proof without a child.
-					const refused = isAttemptRefusal(error);
+					const refused = isAttemptRefusal(error, "heartbeat");
 					if (!refused && (await darkWake()))
 						return { kind: "retry", delayMs: 60_000 };
 					log("heartbeat-failed", String(error));
@@ -311,7 +311,7 @@ function serveRunCalls(calls: {
 						run.appliedMessageIds,
 					);
 				} catch (error) {
-					if (isAttemptRefusal(error)) receipt.leaseRejected = true;
+					if (isAttemptRefusal(error, "step")) receipt.leaseRejected = true;
 					throw error;
 				}
 			});
@@ -375,7 +375,7 @@ export function serveLeaseWatches(
 					(value) => reply({ value }),
 					(error) => {
 						reply({ error: callError(error) });
-						if (message.run.kind === "steps" && isAttemptRefusal(error))
+						if (message.run.kind === "steps" && isAttemptRefusal(error, "step"))
 							for (const [id, entry] of watches)
 								if (entry.receipt.attemptId === message.run.receipt.attemptId)
 									lost(id);

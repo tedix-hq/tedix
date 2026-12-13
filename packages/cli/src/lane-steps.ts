@@ -166,7 +166,7 @@ export function createRunStepLog(options: {
 					"run-steps-unavailable",
 					`This run goes on without a step log: ${error.message}`,
 				);
-			} else if (isAttemptRefusal(error)) {
+			} else if (isAttemptRefusal(error, "step")) {
 				const notify = !finished;
 				stop();
 				if (notify) options.onLeaseLost?.();

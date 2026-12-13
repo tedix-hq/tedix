@@ -612,13 +612,6 @@ export function buildNamespaceGroups(
 				return binding(args);
 			}
 			const retryKey = buildIdenticalCallKey(ownerKey, args);
-			const retryState = executionRefs.failureBudget.state(retryKey);
-			if (retryState.blocked) {
-				await refuse(args, "budget", "identical_call_blocked");
-				throw new Error(
-					"Identical call blocked after repeated failures. Change the arguments or execution plan.",
-				);
-			}
 			let actionReceipt: ActionReceipt | undefined;
 			let admitted = false;
 			const declaredAnnotations = resolveWireAnnotations(tool);
@@ -960,6 +953,14 @@ export function buildNamespaceGroups(
 				}
 			};
 			const runWithEvidence = async () => {
+				// Queued writes must see the preceding call's verdict before dispatch.
+				const retryState = executionRefs.failureBudget.state(retryKey);
+				if (retryState.blocked) {
+					await refuse(args, "budget", "identical_call_blocked");
+					throw new Error(
+						"Identical call blocked after failure. Stop retrying and check the original error.",
+					);
+				}
 				try {
 					const result = await runTool();
 					const evidence = buildCompletionEvidence({

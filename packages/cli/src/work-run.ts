@@ -1,8 +1,13 @@
 import { spawn } from "node:child_process";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { errorText } from "./format";
-import { createLeaseRenewer } from "./lease-renewer";
-import { cachedAttemptId, withSession, WORK_EXIT_FAIL } from "./work-identity";
+import { createLeaseRenewer, isAttemptConflict } from "./lease-renewer";
+import {
+	cachedAttemptId,
+	withSession,
+	workAttemptKey,
+	WORK_EXIT_FAIL,
+} from "./work-identity";
 import { workComplete, workSettle, workStart } from "./work-lifecycle";
 import { boardCall, nativeCommands } from "./work-native";
 import { resolveWorkItemId } from "./work-list-queries";
@@ -39,7 +44,7 @@ export async function workRun(ctx: WorkContext, id: string): Promise<number> {
 	};
 	const loseLease = (reason: string) => {
 		failure = reason;
-		stop("SIGKILL");
+		if (!finished) stop("SIGKILL");
 	};
 	const resetDeadline = () => {
 		// Each renewal and settlement gets its own bounded transport budget.
@@ -65,9 +70,14 @@ export async function workRun(ctx: WorkContext, id: string): Promise<number> {
 					"work.heartbeat_work_attempt",
 					withSession(ctx, { id, attemptId }),
 				);
-				if (finished || interrupted || failure) return { kind: "stop" };
+				// A conflict arriving after the child exits still rules out settlement.
+				const conflict = result.error && isAttemptConflict(result.error);
+				if (!conflict && (finished || interrupted || failure))
+					return { kind: "stop" };
 				if (result.error) {
 					loseLease(`Attempt renewal refused: ${result.error.message}`);
+					if (conflict)
+						ctx.attemptStore.remove(workAttemptKey(ctx, id), attemptId);
 					return { kind: "stop" };
 				}
 				const renewedExpiry =

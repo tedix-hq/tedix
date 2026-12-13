@@ -904,6 +904,24 @@ async function lostAuthorityCase(options: {
 	return reads;
 }
 
+const typedConflict = (attemptId: string) =>
+	staleHeartbeat({
+		detail: JSON.stringify({
+			json: {
+				code: "CONFLICT",
+				data: { reason: "STALE_ATTEMPT", attemptId, retryable: false },
+			},
+		}),
+	});
+assert.equal(
+	await lostAuthorityCase({
+		error: typedConflict("attempt-1"),
+		terminal: true,
+	}),
+	1,
+);
+assert.equal(await lostAuthorityCase({ error: typedConflict("other") }), 0);
+
 for (const runtimeState of ["finished", "failed", "expired", "cancelled"]) {
 	assert.equal(
 		await lostAuthorityCase({ row: { runtimeState }, terminal: true }),

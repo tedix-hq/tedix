@@ -33,7 +33,11 @@ import {
 	workExecutorArg,
 	workExecutorReferenceArg,
 } from "./work-identity";
-import { createLeaseRenewer, isAttemptRefusal } from "./lease-renewer";
+import {
+	createLeaseRenewer,
+	isAttemptConflict,
+	isAttemptRefusal,
+} from "./lease-renewer";
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-render";
 import { expiresToIso, workOwnerArgs } from "./work-queries";
@@ -269,7 +273,10 @@ export async function workHeartbeat(
 			try {
 				const touch = await boardCall(ctx, callable, { id, attemptId });
 				if (touch.error) {
-					if (isAttemptRefusal(touch.error)) {
+					if (isAttemptRefusal(touch.error, "heartbeat")) {
+						// A later hook must not send another heartbeat for this Attempt.
+						if (isAttemptConflict(touch.error))
+							ctx.attemptStore.remove(workAttemptKey(ctx, id), attemptId);
 						result = fail(
 							ctx,
 							touch.error,

@@ -173,14 +173,11 @@ vi.mock("@cloudflare/codemode", async () => {
 					const provider = providers.find((entry) => entry.name === "test");
 					const tool = provider?.fns.soft_fail;
 					if (!tool) throw new Error("test.soft_fail missing");
-					const result = [];
-					for (let i = 0; i < 3; i++) {
-						try {
-							await tool({ value: "same" });
-						} catch (error) {
-							result.push((error as Error).message);
-						}
-					}
+					const result = await Promise.all(
+						Array.from({ length: 4 }, () =>
+							tool({ value: "same" }).catch((error: Error) => error.message),
+						),
+					);
 					return { result, logs: [] };
 				}
 				const provider = providers.find((entry) => entry.name === "test");
@@ -340,6 +337,32 @@ describe("Code Mode tail telemetry", () => {
 		logSpy.mockRestore();
 		executeToolMock.mockReset();
 		preflightSecretEgressMock.mockReset();
+	});
+
+	it("stops queued identical writes after the first non-retryable conflict", async () => {
+		executeToolMock.mockResolvedValue({
+			content: [{ type: "text", text: "CONFLICT: STALE_ATTEMPT" }],
+			structuredContent: null,
+			_meta: {
+				"tedix/error": { code: "CONFLICT", status: 409, retryable: false },
+			},
+			isError: true,
+		});
+		const registered = new Map<string, (args: unknown) => Promise<unknown>>();
+		await registerCodeModeTools(
+			{
+				registerTool: (
+					name: string,
+					_config: unknown,
+					handler: (args: unknown) => Promise<unknown>,
+				) => registered.set(name, handler),
+			} as never,
+			makeServerCtx(),
+		);
+		await registered.get("code")!({
+			code: "async () => test.soft_fail({}) /* repeated_soft_fail */",
+		});
+		expect(executeToolMock).toHaveBeenCalledTimes(1);
 	});
 
 	it("does not dispatch a structured call denied by the current capability scope", async () => {

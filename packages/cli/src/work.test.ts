@@ -947,6 +947,17 @@ describe("canonical work lifecycle", () => {
 		for (const source of sources)
 			expect(source).toContain(`"attemptId":"${ATTEMPT}"`);
 	});
+	test("a rejected heartbeat stops the watch and later hooks cannot resend it", async () => {
+		const { ctx, sources } = makeContext({ watch: 60 }, ATTEMPT, () => ({
+			ok: false,
+			error: "MCP tool error: CONFLICT",
+		}));
+		expect((await capture(`heartbeat ${ITEM}`, ctx)).code).toBe(WORK_EXIT_FAIL);
+		delete ctx.work.watch;
+		expect((await capture(`heartbeat ${ITEM}`, ctx)).code).toBe(WORK_EXIT_FAIL);
+		expect(sources).toHaveLength(1);
+	});
+
 	test("repeated stale settlement responses remain failures, never local success", async () => {
 		const { ctx, sources } = makeContext(
 			{ outcome: "succeeded" },
@@ -1111,12 +1122,12 @@ describe("native Work transport", () => {
 			const watch = createLeaseWatch(
 				async () => {
 					if (++calls === 1) throw new Error("Heartbeat reply timed out");
-					if (!spawned)
-						throw new Error(
-							"MCP tool error: CONFLICT: STALE_ATTEMPT: Attempt is no longer authoritative",
-						);
-					throw Object.assign(new Error("Attempt is no longer authoritative"), {
-						code: "STALE_ATTEMPT",
+					if (calls > 2)
+						return { expiresAt: new Date(now + 60_000).toISOString() };
+					if (!spawned) throw new Error("MCP tool error: CONFLICT");
+					throw Object.assign(new Error("Attempt is no longer current"), {
+						code: "CONFLICT",
+						retryable: true,
 					});
 				},
 				async () => ({
@@ -1422,6 +1433,26 @@ describe("work run command lifecycle", () => {
 				workItemId: ITEM,
 			}),
 		).toBe("replacement");
+	});
+
+	test("a late heartbeat conflict prevents settlement and preserves a replacement Attempt", async () => {
+		const fixture = commandFixture("await Bun.sleep(300)", async (source) => {
+			if (!source.includes("heartbeat_work_attempt")) return { id: ITEM };
+			fixture.attemptStore.set(key, "replacement");
+			await Bun.sleep(250);
+			return { code: "CONFLICT", status: 409, message: "stale attempt" };
+		});
+		const key = {
+			workspace: "test",
+			actor: "credential",
+			agentSession: fixture.ctx.work.session!,
+			workItemId: ITEM,
+		};
+		expect((await capture(`run ${ITEM}`, fixture.ctx)).code).toBe(
+			WORK_EXIT_FAIL,
+		);
+		expect(fixture.sources.join(" ")).not.toContain("settle_work_attempt");
+		expect(fixture.attemptStore.get(key)).toBe("replacement");
 	});
 
 	test("stale renewal kills the command before it can write its result", async () => {
