@@ -178,9 +178,9 @@ it("folds a full run before filtering or paginating recent events", async () => 
 			),
 		);
 		expect(eventLabels()).toEqual([
-			"Clef chose codex ×41",
+			"Tedix chose codex ×41",
 			"Went live",
-			"Clef chose codex",
+			"Tedix chose codex",
 		]);
 		const [groupedRow] = eventRows();
 		if (!groupedRow) throw new Error("Missing grouped recent-events row");
@@ -193,11 +193,14 @@ it("folds a full run before filtering or paginating recent events", async () => 
 			),
 		).toEqual([`/work/items/${firstWork}`, `/work/items/${secondWork}`]);
 		const filter = Array.from(container.querySelectorAll("button")).find(
-			(button) => button.textContent === "Clef chose codex",
+			(button) => button.textContent === "Tedix chose codex",
 		);
 		expect(filter).toBeDefined();
 		await act(async () => filter?.click());
-		expect(eventLabels()).toEqual(["Clef chose codex ×41", "Clef chose codex"]);
+		expect(eventLabels()).toEqual([
+			"Tedix chose codex ×41",
+			"Tedix chose codex",
+		]);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

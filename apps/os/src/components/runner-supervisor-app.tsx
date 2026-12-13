@@ -16,6 +16,10 @@ import {
 	formatPercent,
 	useOsFormattingPreferences,
 } from "@/lib/format";
+import {
+	plainRoutingText,
+	routingDeciderName,
+} from "@/lib/routing-decider-names";
 import { groupRunnerProblems } from "@/lib/runner-skip-reasons";
 import { isAgentLane } from "@/lib/computer-agent-rows";
 import { absoluteTime, formatDurationMs } from "@/lib/time";
@@ -613,9 +617,9 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 		};
 	});
 	for (const event of activity.data?.routing ?? []) {
-		const decider = event.decisionModel.toLowerCase().includes("jev")
-			? "Jev"
-			: "Clef";
+		const decider = routingDeciderName(
+			event.decisionModel.toLowerCase().includes("jev") ? "Jev" : "Clef",
+		);
 		events.push({
 			id: event.id,
 			at: event.at,
@@ -624,8 +628,8 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 				: `${decider} returned no eligible route`,
 			description:
 				event.likelihood === null
-					? event.title
-					: `${event.title} · ${formatPercent(event.likelihood, 0)} likelihood`,
+					? plainRoutingText(event.title)
+					: `${plainRoutingText(event.title)} · ${formatPercent(event.likelihood, 0)} confidence`,
 			workItemId: event.workItemId,
 		});
 	}

@@ -32,6 +32,10 @@ import {
 	sentenceCase,
 } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
+import {
+	plainRoutingText,
+	routingDeciderName,
+} from "@/lib/routing-decider-names";
 import { absoluteTime } from "@/lib/time";
 
 type Decision = RoutingHistoryResult["data"][number];
@@ -126,8 +130,8 @@ function RoutingHistoryList({ workItemId }: { workItemId?: string }) {
 						onValueChange={(value) => setDecider(value ?? "all")}
 					>
 						<KumoSelect.Option value="all">All deciders</KumoSelect.Option>
-						<KumoSelect.Option value="Clef">Clef</KumoSelect.Option>
-						<KumoSelect.Option value="Jev">Jev</KumoSelect.Option>
+						<KumoSelect.Option value="Clef">Tedix</KumoSelect.Option>
+						<KumoSelect.Option value="Jev">Second opinion</KumoSelect.Option>
 					</KumoSelect>
 					<KumoSelect<Decision["status"] | "all">
 						label="Status"
@@ -207,8 +211,10 @@ function RoutingDecision({
 		<details className="rounded-lg border border-kumo-line p-3">
 			<summary className="type-tedix-control cursor-pointer">
 				{showWork && decision.workTitle && `${decision.workTitle} · `}
-				{decision.decider ?? decision.model} · {route || "Unavailable"} ·{" "}
-				{absoluteTime(decision.at)}
+				{decision.decider
+					? routingDeciderName(decision.decider)
+					: decision.model}{" "}
+				· {route || "Unavailable"} · {absoluteTime(decision.at)}
 				{decision.repeatCount > 1 &&
 					` · ${decision.repeatCount} identical decisions`}
 			</summary>
@@ -230,11 +236,15 @@ function RoutingDecision({
 					{decision.workVersion !== null &&
 						` · Work revision ${decision.workVersion}`}
 				</Text>
-				{decision.reason && <Text as="p">{decision.reason}</Text>}
+				{decision.reason && (
+					<Text as="p">{plainRoutingText(decision.reason)}</Text>
+				)}
 				{detail?.jev && (
 					<Text as="p">
-						{detail.jev.called ? "Jev was asked" : "Jev was not asked"} ·
-						Shortlist for Jev:{" "}
+						{detail.jev.called
+							? "Second opinion was asked"
+							: "Second opinion was not asked"}{" "}
+						· Shortlist for second opinion:{" "}
 						{detail.jev.shortlist.length
 							? detail.jev.shortlist
 									.map(({ executor, model, effort }) =>
@@ -280,7 +290,7 @@ function RoutingDecision({
 								<TableHead>Measured success</TableHead>
 								<TableHead>Results</TableHead>
 								{decision.decider === "Jev" && (
-									<TableHead>Jev probability</TableHead>
+									<TableHead>Confidence</TableHead>
 								)}
 								<TableHead>Expected cost</TableHead>
 							</TableRow>
