@@ -8,6 +8,7 @@ import type {
 } from "./workspace-binding-call";
 import { createWorkspaceConversationMove } from "./workspace-conversation-move";
 import { createWorkspaceConversations } from "./workspace-conversations";
+import { createWorkspaceConversationWork } from "./workspace-conversation-work";
 import {
 	createWorkspaceMessageQueue,
 	type QueuedRequest,
@@ -26,19 +27,8 @@ import type {
 	AgentBrowserChatOperation,
 	AgentBrowserChatRuntime,
 } from "@tedix/api-contract/schemas/agent-browser-chat";
-import {
-	TrackWorkDraftSchema,
-	type ConversationWorkLink,
-	type ConversationWorkCard,
-	type TrackWorkDraft,
-} from "@tedix/api-contract/schemas/workspace-work-chat";
-import { readWorkStateChanges } from "@tedix/db/queries/work-items/events";
-import {
-	conversationWorkReport,
-	readConversationWorkCard,
-	type WorkReportDetails,
-	workLinkKey,
-} from "./conversation-work";
+import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
+import { workLinkKey } from "./conversation-work";
 import type {
 	WorkspaceFileActionResult,
 	WorkspaceFileRequest,
@@ -132,7 +122,6 @@ import {
 	findOsWorkspaceTenantResource,
 } from "@tedix/db/queries/os-workspaces/resources";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organization-members";
-import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access";
 import { listWorkspaceOutputIndexCurrent } from "@tedix/db/queries/workspace-feed/read";
 import { listWorkspaceFeedLedger } from "@tedix/db/queries/workspace-feed/ledger";
 import { getWorkspaceFeedCursor } from "@tedix/db/queries/workspace-feed/projection";
@@ -183,7 +172,7 @@ import {
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { SqlMemoryAdapter } from "./memory-adapter";
 import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
-import { callFailureText, unsavableTextError } from "./call-failure";
+import { callFailureText } from "./call-failure";
 import type { CreatedApp } from "./data-port";
 import { type FetchFn } from "./web";
 import {
@@ -224,7 +213,6 @@ import {
 	runReportPrompt,
 } from "./run-report";
 import {
-	type ClientFrame,
 	type ConversationSummary,
 	type WaitingApproval,
 	stepFailure,
@@ -255,19 +243,6 @@ const KEEPALIVE_MS = 60_000;
 // D1 can refuse requests for the remainder of its ten-second resource window.
 const RUN_REPORT_RETRY_MS = 11_000;
 const RUN_REPORT_RETRIES_KEY = "run-report-retries";
-type StoredWorkLink = ConversationWorkLink & {
-	turnId: string;
-	cursor: number;
-	card: ConversationWorkCard;
-	details?: WorkReportDetails;
-};
-
-type PendingWorkReport = {
-	conversationId: string;
-	sourceTurnId: string;
-	message: string;
-	card: ConversationWorkCard;
-};
 const TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
 
 /** Thin `WorkspaceStorage` over the object's synchronous SQLite and KV. */
@@ -345,6 +320,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	readonly #moves: ReturnType<typeof createWorkspaceConversationMove>;
 
 	readonly #conversations: ReturnType<typeof createWorkspaceConversations>;
+
+	readonly #conversationWork: ReturnType<
+		typeof createWorkspaceConversationWork
+	>;
 
 	readonly #approvals: ReturnType<typeof createWorkspaceApprovals>;
 
@@ -442,6 +421,19 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			store: this.#store,
 			bindScope: this.bindScope.bind(this),
 		};
+		this.#conversationWork = createWorkspaceConversationWork({
+			...workspace,
+			events: this.#events,
+			turn: this.#turn.bind(this),
+			runningTurnIn: this.#runningTurnIn.bind(this),
+			conversationRow: this.#conversations.conversationRow,
+			onlyOpenableBy: this.#onlyOpenableBy.bind(this),
+			tenantDataPort: this.#tenantDataPort.bind(this),
+			scheduleAlarm: this.#scheduleAlarm.bind(this),
+			subscribeConversationToWork: (link) =>
+				this.subscribeConversationToWork(link),
+			sendTurn: this.sendTurn.bind(this),
+		});
 		this.#projection = createWorkspaceOutputProjection({
 			...workspace,
 			scheduleAlarm: this.#scheduleAlarm.bind(this),
@@ -558,7 +550,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			followFile: this.#followFile.bind(this),
 			memory: this.#memory,
 			workspaceFileAction: this.workspaceFileAction.bind(this),
-			linkConversationWork: this.#linkConversationWork.bind(this),
+			linkConversationWork: this.#conversationWork.linkConversationWork,
 			turnConnections: this.#turnConnections.bind(this),
 			accountService: this.accountService.bind(this),
 			onlyOpenableBy: this.#onlyOpenableBy.bind(this),
@@ -604,7 +596,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			approvals: this.#approvals,
 			decideApprovals: this.decideApprovals.bind(this),
 			sendCommandRules: this.#sendCommandRules.bind(this),
-			trackWork: this.#trackWork.bind(this),
+			trackWork: this.#conversationWork.trackWork,
 			cancelTurn: this.cancelTurn.bind(this),
 			queue: this.#queue,
 			runningTurnIn: this.#runningTurnIn.bind(this),
@@ -672,7 +664,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			startHandOff: this.#startHandOff.bind(this),
 			queue: this.#queue,
 			runningTurnIn: this.#runningTurnIn.bind(this),
-			hasPendingWorkReports: this.#hasPendingWorkReports.bind(this),
+			hasPendingWorkReports: this.#conversationWork.hasPendingWorkReports,
 			scheduleAlarm: this.#scheduleAlarm.bind(this),
 		});
 		this.#turnPlanning = createWorkspacePlan({
@@ -1570,150 +1562,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		this.#waiters.delete(turn.turn_id);
 	}
 
-	async #linkConversationWork(
-		scope: WorkspaceScope,
-		turn: { conversationId: string; turnId: string },
-		workItemId: string,
-	) {
-		const link = { ...scope, conversationId: turn.conversationId, workItemId };
-		const key = workLinkKey(link.conversationId, workItemId);
-		if (this.#store.get(key)) return { workItemId };
-		const source = this.#turn(turn.turnId);
-		if (
-			source?.actor_kind !== "user" ||
-			source.conversation_id !== link.conversationId
-		)
-			throw new Error("A person must ask to link Work from this conversation");
-		const privateChat = await this.#onlyOpenableBy(scope, source.actor_id);
-		const core = coreQueryDb(this.env);
-		const { afterSequence: cursor } = await readWorkStateChanges(core, {
-			orgId: scope.organizationId,
-			limit: 1,
-		});
-		const port = this.#tenantDataPort(scope, "user", turn, {
-			shared: !privateChat,
-		});
-		const item = await port.workForChat(workItemId);
-		if (!item)
-			throw new Error("No Work Item with this id is reachable from this chat");
-		const { card, details } = await readConversationWorkCard(
-			core,
-			item,
-			privateChat ? source.actor_id : null,
-		);
-		this.#conversations.conversationRow(link.conversationId);
-		if (!this.#store.get(key)) {
-			this.ctx.storage.transactionSync(() => {
-				this.#store.put<StoredWorkLink>(key, {
-					...link,
-					turnId: turn.turnId,
-					cursor,
-					card,
-					details,
-				});
-				this.#store.put(
-					`work-subscribe:${link.conversationId}:${workItemId}`,
-					link,
-				);
-				this.#events.append(link.conversationId, {
-					type: "work.card",
-					turnId: turn.turnId,
-					card,
-				});
-			});
-		}
-		await this.#scheduleAlarm(Date.now());
-		return { workItemId };
-	}
-
 	/** Called by the Work change signal object for an exact, registered link. */
-	async deliverConversationWorkChanges(
+	deliverConversationWorkChanges(
 		link: ConversationWorkLink,
 	): Promise<"linked" | "more" | "gone"> {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			this.bindScope(link);
-			const key = workLinkKey(link.conversationId, link.workItemId);
-			const stored = this.#store.get<StoredWorkLink>(key);
-			if (!stored) return "gone";
-			const source = this.#turn(stored.turnId);
-			if (!source || source.conversation_id !== link.conversationId)
-				return "gone";
-			const session = {
-				scope: link,
-				actorId: source.actor_id,
-				actorKind: "user",
-				scopes: null,
-			};
-			const access = await workspaceSessionAccess(this.env, session, true);
-			if (access === "unknown")
-				throw new Error("Cannot verify conversation access");
-			if (access === "denied") return "gone";
-			const privateChat = await this.#onlyOpenableBy(link, source.actor_id);
-			const port = this.#tenantDataPort(
-				link,
-				"user",
-				{
-					turnId: stored.turnId,
-					conversationId: link.conversationId,
-				},
-				{ shared: !privateChat },
-			);
-			const item = await port.workForChat(link.workItemId);
-			if (!item) return "gone";
-
-			const core = coreQueryDb(this.env);
-			const page = await readWorkStateChanges(core, {
-				orgId: link.organizationId,
-				workItemId: link.workItemId,
-				afterSequence: stored.cursor,
-				limit: 30,
-			});
-			const { card, details } = await readConversationWorkCard(
-				core,
-				item,
-				privateChat ? source.actor_id : null,
-			);
-			const changed = JSON.stringify(card) !== JSON.stringify(stored.card);
-			// A repeated wake after a retry only advances or displays a new state once.
-			const current = this.#store.get<StoredWorkLink>(key);
-			if (!current) return "gone";
-			if (
-				current.cursor !== stored.cursor ||
-				JSON.stringify(current.card) !== JSON.stringify(stored.card)
-			)
-				return "more";
-			if (page.events.length || changed) {
-				const id = crypto.randomUUID();
-				const report: PendingWorkReport = {
-					conversationId: link.conversationId,
-					sourceTurnId: source.turn_id,
-					message: conversationWorkReport(page.events, current, {
-						card,
-						details,
-					}),
-					card,
-				};
-				this.ctx.storage.transactionSync(() => {
-					this.#store.put(key, {
-						...current,
-						cursor: page.afterSequence,
-						card,
-						details,
-					});
-					this.#store.put(
-						`work-report:${link.conversationId}:${String(this.#events.latestSeq()).padStart(16, "0")}:${id}`,
-						report,
-					);
-					this.#events.append(link.conversationId, {
-						type: "work.card",
-						turnId: stored.turnId,
-						card,
-					});
-				});
-			}
-			if (this.#hasPendingWorkReports()) await this.#scheduleAlarm(Date.now());
-			return page.hasMore ? "more" : "linked";
-		});
+		return this.#conversationWork.deliverConversationWorkChanges(link);
 	}
 
 	protected async subscribeConversationToWork(
@@ -1723,114 +1576,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			subscribeConversationToWork(link: ConversationWorkLink): Promise<void>;
 		};
 		await api.subscribeConversationToWork(link);
-	}
-
-	#hasPendingWorkReports(conversationId?: string): boolean {
-		const prefix = conversationId
-			? `work-report:${conversationId}:`
-			: "work-report:";
-		return !this.ctx.storage.kv
-			.list({ prefix, limit: 1 })
-			[Symbol.iterator]()
-			.next().done;
-	}
-
-	async #flushConversationWork(scope: WorkspaceScope) {
-		const storage = this.ctx.storage.kv;
-		for (const [key, link] of storage.list<ConversationWorkLink>({
-			prefix: "work-subscribe:",
-		})) {
-			await this.subscribeConversationToWork(link);
-			storage.delete(key);
-		}
-		for (const [key, report] of storage.list<PendingWorkReport>({
-			prefix: "work-report:",
-		})) {
-			const source = this.#turn(report.sourceTurnId);
-			if (!source) {
-				storage.delete(key);
-				continue;
-			}
-			if (this.#runningTurnIn(report.conversationId)) continue;
-			const session = {
-				scope,
-				actorId: source.actor_id,
-				actorKind: "user",
-				scopes: null,
-			};
-			const access = await workspaceSessionAccess(this.env, session, true);
-			if (access === "unknown")
-				throw new Error("Cannot verify Work update recipient");
-			const tediId = source.tedi_id ?? undefined;
-			if (
-				access === "allowed" &&
-				(!tediId ||
-					(await isWorkspaceGuestTediAllowed(
-						coreQueryDb(this.env),
-						scope.organizationId,
-						session,
-						tediId,
-					)))
-			) {
-				try {
-					await this.sendTurn(
-						scope,
-						{
-							turnId: key,
-							conversationId: report.conversationId,
-							actorId: source.actor_id,
-							actorKind: "user",
-							tediId,
-							text: report.message,
-							runReport: {
-								workItemId: report.card.workItemId,
-								title: report.card.title,
-							},
-						},
-						"Work update",
-					);
-				} catch (error) {
-					if (this.#runningTurnIn(report.conversationId)) continue;
-					throw error;
-				}
-			}
-			storage.delete(key);
-		}
-		return this.#hasPendingWorkReports();
-	}
-
-	async #trackWork(
-		scope: WorkspaceScope,
-		frame: Extract<ClientFrame, { type: "track_work" }>,
-		userId: string,
-	) {
-		const offer = this.#store.get<{ turnId: string; draft: TrackWorkDraft }>(
-			`work-offer:${frame.conversationId}:${frame.offerId}`,
-		);
-		const source = offer && this.#turn(offer.turnId);
-		if (
-			!offer ||
-			!source ||
-			source.actor_id !== userId ||
-			source.actor_kind !== "user"
-		)
-			throw new Error("This Work offer belongs to the person who asked");
-		this.#conversations.conversationRow(frame.conversationId);
-		const draft = TrackWorkDraftSchema.parse({
-			...offer.draft,
-			doneWhen: frame.doneWhen,
-			...(typeof frame.projectId === "string"
-				? { projectId: frame.projectId }
-				: {}),
-		});
-		const textError = unsavableTextError([draft]);
-		if (textError) throw new Error(textError);
-		const turn = { conversationId: frame.conversationId, turnId: offer.turnId };
-		if (this.#store.get(workLinkKey(turn.conversationId, frame.offerId)))
-			return;
-		const port = this.#tenantDataPort(scope, "user", turn);
-		const item = await port.trackWork(frame.offerId, draft, userId);
-		await this.#linkConversationWork(scope, turn, item.id);
 	}
 
 	/**
@@ -2705,14 +2450,16 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		if (scope) this.#retryRunReports(scope);
 		const pendingWorkReports =
 			scope &&
-			(await this.#flushConversationWork(scope).catch((error: unknown) => {
-				workspaceLog.warn("Work updates are still queued", {
-					event: "workspace.work_updates_pending",
-					error,
-					...this.#diagnostics(),
-				});
-				return true;
-			}));
+			(await this.#conversationWork
+				.flushConversationWork(scope)
+				.catch((error: unknown) => {
+					workspaceLog.warn("Work updates are still queued", {
+						event: "workspace.work_updates_pending",
+						error,
+						...this.#diagnostics(),
+					});
+					return true;
+				}));
 		for (const [outputId, pending] of Object.entries(
 			this.#transfers.outputTransfers(),
 		)) {
