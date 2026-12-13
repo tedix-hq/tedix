@@ -28,6 +28,34 @@ const STATE_LOG_EVENTS = new Set([
 	"admission-rechecked",
 ]);
 
+// Local diagnostics only. The watchdog, throughput and restart recovery use
+// the original lifecycle events. Emit one row even when both names are known.
+const diagnosticNames = new Map<
+	string,
+	{ event: string; legacyEvent: string }
+>();
+for (const [legacyEvent, event] of Object.entries({
+	"machine-admission-held": "scheduler-admission-held",
+	"routing-cache-loaded": "placement-cache-loaded",
+	"routing-config-invalid": "placement-config-invalid",
+	"routing-config-override": "placement-config-override",
+	"routing-config-reloaded": "placement-config-reloaded",
+	"routing-hold-note-failed": "placement-hold-note-failed",
+	"routing-hold-save-failed": "placement-hold-save-failed",
+	"routing-escalated": "placement-escalated",
+	"routing-failover": "placement-failover",
+	"lane-result-warning": "session-result-warning",
+	"lane-moved": "runner-directory-moved",
+})) {
+	const names = { event, legacyEvent };
+	diagnosticNames.set(event, names);
+	diagnosticNames.set(legacyEvent, names);
+}
+
+export function runnerLogFields(event: string) {
+	return diagnosticNames.get(event) ?? { event };
+}
+
 export class DispatcherLog {
 	constructor(
 		private readonly directory: string,
@@ -162,7 +190,7 @@ export class DispatcherLog {
 			this.throughput?.record(now, event, reason, admission);
 		const line = JSON.stringify({
 			at,
-			event,
+			...runnerLogFields(event),
 			organization: this.scope[this.scope.indexOf("--organization") + 1],
 			itemId,
 			workVersion,

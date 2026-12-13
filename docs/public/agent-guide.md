@@ -1118,6 +1118,27 @@ These Work records are retained for at least 30 days;
 rotating the local runner log does not delete them. Runs made before the
 runner update may have no routing receipt.
 
+For local diagnostics, check `event` and `legacyEvent` on the same line of
+`dispatcher.log`. Older files have only `event`. Count a matching line once.
+The runner also writes these names to standard error.
+
+| Event                        | Previous name              |
+| ---------------------------- | -------------------------- |
+| `scheduler-admission-held`   | `machine-admission-held`   |
+| `placement-cache-loaded`     | `routing-cache-loaded`     |
+| `placement-config-invalid`   | `routing-config-invalid`   |
+| `placement-config-override`  | `routing-config-override`  |
+| `placement-config-reloaded`  | `routing-config-reloaded`  |
+| `placement-hold-note-failed` | `routing-hold-note-failed` |
+| `placement-hold-save-failed` | `routing-hold-save-failed` |
+| `placement-escalated`        | `routing-escalated`        |
+| `placement-failover`         | `routing-failover`         |
+| `session-result-warning`     | `lane-result-warning`      |
+| `runner-directory-moved`     | `lane-moved`               |
+
+Lease, throughput and recovery events such as `admitted`, `settled` and
+`skipped` keep their names. The Work event ledger is unchanged.
+
 If admission fails three times in a row for the same reason on the same Work
 revision, the runner stops retrying, posts one comment explaining why and
 holds that Work until its revision changes. The hold survives a restart. Edit

@@ -12,7 +12,7 @@ import {
 } from "./lane-result-proof";
 import { DispatcherRouting } from "./lane-dispatch-policy";
 import { RunMaintenance } from "./lane-run-maintenance";
-import { DispatcherLog } from "./lane-dispatch-log";
+import { DispatcherLog, runnerLogFields } from "./lane-dispatch-log";
 import { DispatcherRules } from "./lane-dispatch-rules";
 import { parseServeOptions, type ServeOptions } from "./lane-serve-options";
 import { currentSessionKey } from "@tedix/api-contract/utils/retained-session-migration";
@@ -1246,7 +1246,7 @@ export class LaneDispatcher {
 				const machine = this.deps.machineAdmission.status();
 				if (machine.holdReason) {
 					this.log(
-						"machine-admission-held",
+						"scheduler-admission-held",
 						workItemId,
 						JSON.stringify(machine),
 					);
@@ -1899,7 +1899,7 @@ export class LaneDispatcher {
 		}
 		const machine = this.deps.machineAdmission.status();
 		if (machine.holdReason)
-			this.log("machine-admission-held", undefined, JSON.stringify(machine));
+			this.log("scheduler-admission-held", undefined, JSON.stringify(machine));
 		const preflightFailed =
 			this.options.executor !== "any-local" &&
 			this.availability[this.options.executor]?.preflightFailed;
@@ -4637,7 +4637,7 @@ export class LaneDispatcher {
 					hold.noted = true;
 				}
 			} catch (error) {
-				this.log("routing-hold-note-failed", item.id, String(error));
+				this.log("placement-hold-note-failed", item.id, String(error));
 			}
 		}
 		try {
@@ -4646,7 +4646,7 @@ export class LaneDispatcher {
 			writeFileSync(temporary, JSON.stringify([...holds]), { mode: 0o600 });
 			renameSync(temporary, path);
 		} catch (error) {
-			this.log("routing-hold-save-failed", item.id, String(error));
+			this.log("placement-hold-save-failed", item.id, String(error));
 		}
 	}
 	/**
@@ -5019,7 +5019,7 @@ export class LaneDispatcher {
 			const reason = reservation.status.holdReason!;
 			this.events.admissionErrors.set("runner", reason);
 			this.log(
-				"machine-admission-held",
+				"scheduler-admission-held",
 				candidate.id,
 				JSON.stringify(reservation.status),
 			);
@@ -5764,8 +5764,8 @@ export class LaneDispatcher {
 				)
 					this.log(
 						retry && !retry.capacityRefused && !retry.environmentFailure
-							? "routing-escalated"
-							: "routing-failover",
+							? "placement-escalated"
+							: "placement-failover",
 						item.id,
 						`${retry ? `${retry.provider ?? "prior provider"} (${retry.tier}) → ` : ""}${selection.model ?? executor} (${selection.tier ?? "direct runner"})${selection.skipped.length ? `; skipped ${selection.skipped.join("; ")}` : ""}`,
 					);
@@ -5779,7 +5779,7 @@ export class LaneDispatcher {
 				const hold = reservation.claimExecutor(executor, maxRunning);
 				if (hold) {
 					preflightPaused = true;
-					this.log("machine-admission-held", item.id, hold);
+					this.log("scheduler-admission-held", item.id, hold);
 					return;
 				}
 			}
@@ -6552,7 +6552,7 @@ export class LaneDispatcher {
 					preflightPaused = true;
 					receipt.note = hold;
 					this.events.admissionErrors.set("runner", hold);
-					this.log("machine-admission-held", item.id, hold);
+					this.log("scheduler-admission-held", item.id, hold);
 					return;
 				}
 				started = await this.call<{
@@ -8171,7 +8171,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				let declaration: LaneResultDeclaration | undefined;
 				try {
 					declaration = readDeclaration(finalMessage, (warning) =>
-						this.log("lane-result-warning", item.id, warning),
+						this.log("session-result-warning", item.id, warning),
 					);
 					if (executorTraits.schemaResult)
 						receipt.pendingCommitProof = `${finalMessage}\n${JSON.stringify(declaration)}`;
@@ -8201,7 +8201,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				const result =
 					declaration &&
 					reconcileLaneResultFence(declaration, fence, (warning) => {
-						this.log("lane-result-warning", item.id, warning);
+						this.log("session-result-warning", item.id, warning);
 						receipt.note = `${warning.slice(0, 600)} ${receipt.note}`;
 					});
 				receipt.laneResult = result;
@@ -9192,7 +9192,8 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		try {
 			declaration = parseLaneResult(
 				evidence.finalMessage,
-				(warning) => this.log("lane-result-warning", receipt.itemId, warning),
+				(warning) =>
+					this.log("session-result-warning", receipt.itemId, warning),
 				admitted,
 			);
 			if (isCheck)
@@ -9226,7 +9227,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 						declaration,
 						admitted,
 						(warning) => {
-							this.log("lane-result-warning", receipt.itemId, warning);
+							this.log("session-result-warning", receipt.itemId, warning);
 							receipt.note = `${warning.slice(0, 600)} ${receipt.note}`;
 						},
 					);
@@ -10787,7 +10788,7 @@ export async function runLaneServe(
 				join(directory, "dispatcher.log"),
 				`${JSON.stringify({
 					at: new Date().toISOString(),
-					event: "lane-moved",
+					...runnerLogFields("runner-directory-moved"),
 					reason: line,
 				})}\n`,
 				{ mode: 0o600 },
