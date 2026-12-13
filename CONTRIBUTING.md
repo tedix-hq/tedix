@@ -146,8 +146,9 @@ a CLI change reaches a supervised Mac within about ten minutes of its push.
 Canonical pushes read Tedix Work and the newest Attempt before validation and
 again before sending refs. Every pushed commit must name an accepted Work
 with an unexpired running Attempt matching its session and the authenticated
-external-agent principal and current session. Push trains group only tickets
-from the same session. Merge and bot commits have the same requirement.
+external-agent principal and current session. Detached runners can share a
+push train across sessions when each authorizes its own single commit. Other
+trains require the same session. Merge and bot commits have the same requirement.
 
 Set `tedix.pushOrganization` and `tedix.pushWorkspace` in local Git config,
 or supply `TEDIX_PUSH_ORGANIZATION` and `TEDIX_PUSH_WORKSPACE`. The guard runs

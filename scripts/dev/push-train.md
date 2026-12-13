@@ -7,9 +7,12 @@ integration worktree under the repository's `.worktrees/`. Recovery
 journals stay in the common Git directory. Commits are cherry-picked in arrival
 order, retaining their messages, authors and provenance trailers.
 
-Only tickets from the same `TEDIX_AGENT_SESSION` share a train, because the
-holder runs the hook and its push authorization under its own session. A
-ticket pushed without `TEDIX_AGENT_SESSION` always pushes alone.
+Clean, detached runner worktrees with one commit can share a train across
+sessions. Each waiting process checks its own cherry-pick and authorizes it
+through its own CLI before and after the shared gates. The hook contacts it
+over a private local socket. Credentials stay with the submitting process.
+Other tickets need the same known session as the holder. A ticket without a
+known session pushes alone.
 
 Each intermediate commit gets the existing secret scan, including private
 rules for the canonical remote. The final normal Git push runs the full hook
@@ -20,8 +23,10 @@ checks. Formatter selection conservatively uses a full check for multiple trees.
 A train takes at most 12 lanes (`MAX_TRAIN_LANES`). A lane whose commits
 conflict or fail the per-commit secret scan is left out of the candidate. The
 others are gated together; conflicting lanes retry alone on the new main, while
-scan-rejected lanes fail without repeating the same scan. A failed gate
-splits the candidate into arrival-ordered halves, each rebuilt from fresh main
+scan-rejected lanes fail without repeating the same scan. If authorization
+rejects one specific commit, its lane fails and the remaining lanes form a
+fresh candidate that runs all applicable checks. Other change failures
+split the candidate into arrival-ordered halves, each rebuilt from fresh main
 and gated again; batches of three or fewer go lane by lane. One red lane among
 n therefore costs about 1 + 2·log2(n) gate runs instead of 1 + n. Each lane
 receives its own result and published SHA; failed lanes do not stop later
@@ -30,11 +35,13 @@ with the same two retries as the single-lane queue.
 
 Tickets pin clean checkouts. Dirty checkouts, merge histories, old queue tickets
 and differing dry-run modes are skipped when a train forms and keep their place
-for the single-lane path. No holder edits another lane's checkout. A successful lane updates its own branch
-only if its original branch, HEAD and clean state still match its ticket.
+for the single-lane path. No holder edits another lane's checkout. A successful
+lane updates its own checkout only if its branch or detached state, HEAD and
+clean state still match its ticket.
 
 A queue process that dies before selection loses its ticket. After selection,
-its pinned commits can still land and the result stays under
+a runner must stay available for both authorization passes. Once authorized,
+its pinned commit can still land and the result stays under
 `<git-common-dir>/push-results/`. If the holder dies
 after publication, a later holder verifies the prepared candidate is on main
 and restores the exact per-lane SHA receipts from its journal. Living train

@@ -23,9 +23,11 @@ export type Lane = {
 	cwd: string;
 	head: string;
 	base: string;
-	branch: string;
+	/** null pins a detached HEAD, as used by dispatcher worktrees. */
+	branch: string | null;
 	dryRun: boolean;
 	agentSession?: string;
+	authSocket?: string;
 };
 export type TrainTicket = { file: string; result: string; lane: Lane };
 export type TrainResult = { code: number; sha?: string; message: string };
@@ -35,34 +37,46 @@ export type RetryHooks = {
 	onPass: (cwd: string) => void;
 };
 
-function git(cwd: string, args: string[], ranges?: string[]) {
+function git(
+	cwd: string,
+	args: string[],
+	ranges?: string[],
+	peers?: Record<string, string>,
+) {
 	const result = spawnSync("git", args, {
 		cwd,
 		env: {
 			...detachedGitEnv(),
 			TEDIX_PUSH_TRAIN_RANGES: JSON.stringify(ranges ?? []),
+			TEDIX_PUSH_TRAIN_PEERS:
+				peers && Object.keys(peers).length ? JSON.stringify(peers) : "",
 		},
 		encoding: "utf8",
 		maxBuffer: 16 * 1024 * 1024,
 	});
 	return {
 		ok: result.status === 0,
+		status: result.status,
 		out: result.stdout?.trim() ?? "",
 		err: result.stderr?.trim() ?? "",
 	};
 }
 
+function checkoutBranch(cwd: string) {
+	const branch = git(cwd, ["symbolic-ref", "-q", "HEAD"]);
+	return branch.ok ? branch.out : branch.status === 1 ? null : undefined;
+}
+
+function clean(cwd: string) {
+	const status = git(cwd, ["--no-optional-locks", "status", "--porcelain"]);
+	return status.ok && !status.out;
+}
+
 export function snapshotLane(cwd: string, dryRun: boolean): Lane | null {
 	const head = git(cwd, ["rev-parse", "HEAD"]);
 	const base = git(cwd, ["merge-base", "HEAD", "origin/main"]);
-	const branch = git(cwd, ["symbolic-ref", "-q", "HEAD"]);
-	if (
-		!head.ok ||
-		!base.ok ||
-		!branch.ok ||
-		git(cwd, ["status", "--porcelain"]).out
-	)
-		return null;
+	const branch = checkoutBranch(cwd);
+	if (!head.ok || !base.ok || branch === undefined || !clean(cwd)) return null;
 	// Keep merge histories on the established single-lane rebase path.
 	const merges = git(cwd, ["rev-list", "--merges", `${base.out}..${head.out}`]);
 	if (!merges.ok || merges.out) return null;
@@ -71,7 +85,7 @@ export function snapshotLane(cwd: string, dryRun: boolean): Lane | null {
 		cwd,
 		head: head.out,
 		base: base.out,
-		branch: branch.out,
+		branch,
 		dryRun,
 		agentSession: process.env.TEDIX_AGENT_SESSION?.trim() || undefined,
 	};
@@ -84,7 +98,10 @@ export function readLane(file: string): Lane | null {
 			typeof lane.cwd === "string" &&
 			/^[a-f0-9]{40}$/.test(lane.head) &&
 			/^[a-f0-9]{40}$/.test(lane.base) &&
-			typeof lane.branch === "string" &&
+			(lane.branch === null || typeof lane.branch === "string") &&
+			(lane.agentSession === undefined ||
+				typeof lane.agentSession === "string") &&
+			(lane.authSocket === undefined || typeof lane.authSocket === "string") &&
 			typeof lane.dryRun === "boolean"
 			? lane
 			: null;
@@ -96,8 +113,8 @@ export function readLane(file: string): Lane | null {
 export function laneUnchanged(lane: Lane): boolean {
 	return (
 		git(lane.cwd, ["rev-parse", "HEAD"]).out === lane.head &&
-		git(lane.cwd, ["symbolic-ref", "-q", "HEAD"]).out === lane.branch &&
-		git(lane.cwd, ["status", "--porcelain"]).out === ""
+		checkoutBranch(lane.cwd) === lane.branch &&
+		clean(lane.cwd)
 	);
 }
 
@@ -190,6 +207,7 @@ type Attempt = {
 	pushed: boolean;
 	accepted: { ticket: TrainTicket; sha: string }[];
 	skipped: Skip[];
+	denied?: TrainTicket;
 	/** Null: preflight never loaded, so no gate judged the candidate. */
 	verdict?: GateVerdict | null;
 };
@@ -319,6 +337,7 @@ export function runTrain(
 				accepted = [];
 				skipped = [];
 				const ranges: string[] = [];
+				const peers: Record<string, string> = {};
 				for (const ticket of batch) {
 					const applied = apply(ticket);
 					const { reason } = applied;
@@ -329,6 +348,13 @@ export function runTrain(
 						skipped.push({ ticket, reason });
 						continue;
 					}
+					// A dropped patch has no commit of its own to authorize.
+					if (
+						ticket !== tickets[0] &&
+						ticket.lane.authSocket &&
+						applied.head !== (accepted.at(-1)?.sha ?? base)
+					)
+						peers[applied.head] = basename(ticket.file);
 					accepted.push({
 						ticket,
 						sha: applied.head,
@@ -353,6 +379,7 @@ export function runTrain(
 					integration,
 					["push", ...(dryRun ? ["--dry-run"] : []), "origin", "HEAD:main"],
 					ranges,
+					peers,
 				);
 				if (push.out) console.log(push.out);
 				if (push.err) console.error(push.err);
@@ -372,6 +399,20 @@ export function runTrain(
 					return { pushed: true, accepted, skipped };
 				}
 				rmSync(journal, { force: true });
+				// The hook already isolated this commit. Do not rediscover it
+				// by making the same failed authorization on each half.
+				const deniedSha = push.err.match(
+					/^pre-push: authorization failed for ([a-f0-9]{40}):/m,
+				)?.[1];
+				const denied = accepted.find(({ sha }) => sha === deniedSha)?.ticket;
+				if (denied)
+					return {
+						pushed: false,
+						accepted,
+						skipped,
+						denied,
+						verdict: { kind: "change", gate: "Work authorization" },
+					};
 				verdict = pushRejection(`${push.out}\n${push.err}`);
 				if (
 					!git(integration, ["fetch", "--quiet", "origin", "main"]).ok ||
@@ -402,6 +443,17 @@ export function runTrain(
 				return;
 			}
 			const verdict = outcome.verdict ?? UNJUDGED;
+			if (outcome.denied) {
+				complete(outcome.denied, {
+					code: 1,
+					message: rejectLane(retryHooks, outcome.denied.lane.cwd, verdict),
+				});
+				const remaining = rejected.filter(
+					(ticket) => ticket !== outcome.denied,
+				);
+				if (remaining.length) run(remaining);
+				return;
+			}
 			// A gate that main fails too rejects every part of the candidate
 			// alike: splitting would re-run it for nothing, and no lane is charged.
 			if (verdict.kind === "main") {

@@ -51,6 +51,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { runCurrentQueue } from "./push-bootstrap";
+import { serveLaneAuthorization } from "./push-authorization";
 import { fetchPushMain } from "./push-fetch";
 import {
 	pushRejection,
@@ -105,9 +106,8 @@ export type RetryRecord = {
  * Waiting tickets that can join this train, oldest first, up to `max`.
  * Incompatible tickets (no lane snapshot, other dry-run mode, changed
  * checkout) are skipped rather than ending the train; they keep their place
- * and take the lock themselves next. The holder runs every lane's hook under
- * its own session, so a lane without a known agent session always pushes
- * alone rather than being matched with another unknown one.
+ * and take the lock themselves next. Only runners that can each authorize
+ * their own commit can share a train across sessions.
  */
 export function selectTrain<T extends { lane: Lane | null }>(
 	waiting: T[],
@@ -120,9 +120,17 @@ export function selectTrain<T extends { lane: Lane | null }>(
 		if (train.length >= max) break;
 		const lane = entry.lane;
 		if (!lane || lane.dryRun !== dryRun || !unchanged(lane)) continue;
+		const first = train[0]?.lane;
+		const independent =
+			first?.branch === null &&
+			lane.branch === null &&
+			first.authSocket &&
+			lane.authSocket;
 		if (
-			train.length &&
-			(!lane.agentSession || lane.agentSession !== train[0]!.lane.agentSession)
+			first &&
+			(!lane.agentSession ||
+				!first.agentSession ||
+				(lane.agentSession !== first.agentSession && !independent))
 		)
 			continue;
 		train.push({ ...entry, lane });
@@ -471,7 +479,9 @@ async function main() {
 	const retryFile = join(commonDir, "push-queue-retries.jsonl");
 	const key = ticketKey(process.cwd());
 	const resultTicket = join(resultsDir, ticket.slice(queueDir.length + 1));
-	writeFileSync(ticket, lane ? JSON.stringify(lane) : "");
+	if (lane?.branch === null)
+		serveLaneAuthorization(lane, basename(ticket), lockFile);
+	writeFileSync(ticket, lane ? JSON.stringify(lane) : "", { mode: 0o600 });
 
 	const historyFile = join(commonDir, "push-queue-history.jsonl");
 	const ticketName = ticket.slice(queueDir.length + 1);

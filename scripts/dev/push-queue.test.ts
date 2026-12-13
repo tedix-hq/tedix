@@ -56,6 +56,7 @@ test("a killed push caller leaves its queued commit to rebase and land", async (
 		git("config", "user.email", "test@example.com");
 		git("config", "core.hooksPath", ".git/hooks");
 		for (const file of [
+			"dev/push-authorization.ts",
 			"dev/push-bootstrap.ts",
 			"dev/push-fetch.ts",
 			"dev/push-gate-failure.ts",
