@@ -213,7 +213,15 @@ export async function readAgentScorecardHistory(
 				inWindow(interactions.createdAt),
 			),
 		);
-	const [attemptRows, observations, asks] = await Promise.all([
+	const noSession = {
+		sessionId: null,
+		telemetryStartedAt: null,
+		model: null,
+		inputTokens: null,
+		outputTokens: null,
+		costUsd: null,
+	};
+	const [rows, observations, asks] = await Promise.all([
 		db
 			.select({
 				id: attempts.id,
@@ -250,39 +258,34 @@ export async function readAgentScorecardHistory(
 						? personalWorkFeedPredicate(db, input.viewerUserId)
 						: undefined,
 				),
-			),
+			)
+			// Read the sessions while the quality evidence reads are still running.
+			.then(async (attemptRows) => {
+				const byWork = await readSessionsForWork(
+					db,
+					input.orgId,
+					attemptRows.map((row) => row.workItemId),
+				);
+				return attemptRows.flatMap((attempt) => {
+					const matches = sessionsForAttempt(byWork, attempt, {
+						startedAt: attempt.startedAt,
+						finishedAt: attempt.finishedAt ?? input.now,
+					});
+					if (!matches.length) return [{ ...attempt, ...noSession }];
+					return matches.map((session) => ({
+						...attempt,
+						sessionId: session.sessionId as string | null,
+						telemetryStartedAt: session.telemetryStartedAt,
+						model: session.model,
+						inputTokens: session.inputTokens,
+						outputTokens: session.outputTokens,
+						costUsd: session.costUsd,
+					}));
+				});
+			}),
 		qualityEvidence ? observationQuery : [],
 		qualityEvidence ? askQuery : [],
 	]);
-	const byWork = await readSessionsForWork(
-		db,
-		input.orgId,
-		attemptRows.map((row) => row.workItemId),
-	);
-	const noSession = {
-		sessionId: null,
-		telemetryStartedAt: null,
-		model: null,
-		inputTokens: null,
-		outputTokens: null,
-		costUsd: null,
-	};
-	const rows = attemptRows.flatMap((attempt) => {
-		const matches = sessionsForAttempt(byWork, attempt, {
-			startedAt: attempt.startedAt,
-			finishedAt: attempt.finishedAt ?? input.now,
-		});
-		if (!matches.length) return [{ ...attempt, ...noSession }];
-		return matches.map((session) => ({
-			...attempt,
-			sessionId: session.sessionId as string | null,
-			telemetryStartedAt: session.telemetryStartedAt,
-			model: session.model,
-			inputTokens: session.inputTokens,
-			outputTokens: session.outputTokens,
-			costUsd: session.costUsd,
-		}));
-	});
 	return { rows, observations, interactions: asks };
 }
 
@@ -343,7 +346,7 @@ export async function readAgentScorecardActivity(
 		machineCalls,
 		usage,
 		ledger,
-		localAttempts,
+		localMetrics,
 	] = await Promise.all([
 		db
 			.select({
@@ -479,22 +482,24 @@ export async function readAgentScorecardActivity(
 					window(attempts.startedAt),
 					visibleWork(attempts.workItemId),
 				),
-			),
+			)
+			.then(async (localAttempts) => {
+				const byWork = await readSessionsForWork(
+					db,
+					input.orgId,
+					localAttempts.map((attempt) => attempt.workItemId),
+				);
+				return localAttempts.flatMap((attempt) =>
+					sessionsForAttempt(byWork, attempt).map((session) => ({
+						attemptId: attempt.attemptId,
+						telemetryStartedAt: session.telemetryStartedAt,
+						inputTokens: session.inputTokens,
+						outputTokens: session.outputTokens,
+						costUsd: session.costUsd,
+					})),
+				);
+			}),
 	]);
-	const byWork = await readSessionsForWork(
-		db,
-		input.orgId,
-		localAttempts.map((attempt) => attempt.workItemId),
-	);
-	const localMetrics = localAttempts.flatMap((attempt) =>
-		sessionsForAttempt(byWork, attempt).map((session) => ({
-			attemptId: attempt.attemptId,
-			telemetryStartedAt: session.telemetryStartedAt,
-			inputTokens: session.inputTokens,
-			outputTokens: session.outputTokens,
-			costUsd: session.costUsd,
-		})),
-	);
 	return {
 		agents,
 		homeRuns,
