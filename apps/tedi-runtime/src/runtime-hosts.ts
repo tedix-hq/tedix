@@ -503,6 +503,9 @@ export const runtimeHosts = {
 			get activeFacetTurnConversations() {
 				return parent["activeFacetTurnConversations"];
 			},
+			get activeEmailReplyRecipients() {
+				return parent["activeEmailReplyRecipients"];
+			},
 			get nativeToolLedger() {
 				return parent["nativeToolLedger"];
 			},

@@ -24,7 +24,6 @@ import {
 	ModelFallbackStepSchema,
 	type ModelFallbackStep,
 } from "@tedix/api-contract/schemas/model-fallback";
-import { nativeToolAutonomy } from "./native-tool-autonomy";
 import {
 	type GuestBrowserViewer,
 	type GuestToolCatalogInput,
@@ -125,10 +124,6 @@ import {
 import { ActionReceiptJournal } from "./action-receipts";
 import type { BridgeTurnInput, RecentTurn } from "./bridge-turn-input";
 import { FacetDispatchJournal } from "./facet-dispatch-journal";
-import {
-	awaitRebuiltFacetRegistry,
-	FACET_REGISTRY_REBUILD_WAIT_MS,
-} from "./facet-registry-rebuild";
 import { type FacetHistoryInput } from "./facet-history-context";
 import { InertRuntimeDO, requiresInertReceiver } from "./inert-runtime-do";
 import { censusLegacyObject, type LegacyObjectCensus } from "./legacy-census";
@@ -2525,69 +2520,16 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
-	async facetToolApprovalDecision(input: {
-		runId: string;
-		toolCallId: string;
-		tool: string;
-		args: unknown;
-	}): Promise<{ autoApprove: boolean; critical: boolean }> {
+	async facetToolApprovalDecision(
+		input: Parameters<typeof runtimeFacetTurns.facetToolApprovalDecision>[0],
+	): Promise<{ autoApprove: boolean; critical: boolean }> {
 		return withCoreStore(
 			this.env,
-			async () => {
-				await this.assertChatTurnActive(input.runId);
-				await runtimeFacetTurns.restoreFacetTurnTools.call(
+			() =>
+				runtimeFacetTurns.facetToolApprovalDecision.call(
 					this.facetTurnsHost(),
-					input.runId,
-				);
-				const tools = await awaitRebuiltFacetRegistry(
-					() => this.activeFacetTurnTools.get(input.runId),
-					{
-						waitMs:
-							this.facetRegistryRebuildWaitMs ?? FACET_REGISTRY_REBUILD_WAIT_MS,
-					},
-				);
-				const conversationId = this.activeFacetTurnConversations.get(
-					input.runId,
-				);
-				if (!conversationId || !tools?.[input.tool]?.execute)
-					return { autoApprove: false, critical: true };
-				try {
-					const replyRecipient =
-						input.tool === "reply_to_email"
-							? this.activeEmailReplyRecipients.get(input.runId)
-							: undefined;
-					const decision = await nativeToolAutonomy({
-						api: this.env.API_SERVICE,
-						organizationId: this.state.orgId,
-						tediId: this.state.tediId,
-						tool: input.tool,
-						args: input.args,
-						...(replyRecipient
-							? { emailRecipients: { to: [replyRecipient] } }
-							: {}),
-					});
-					if (!decision.autoApprove) return decision;
-					await this.eventOutbox.publish({
-						id: `${input.runId}:autonomy:${input.toolCallId}`,
-						tediId: this.state.tediId,
-						kind: "approval.resolved",
-						conversationId,
-						runId: input.runId,
-						payload: {
-							resolvedBy: "policy",
-							policyVersion: 1,
-							toolCallId: input.toolCallId,
-							tool: input.tool,
-							reason: decision.reason,
-						},
-						runtime: { backend: "cloudflare-agents" },
-						createdAt: new Date().toISOString(),
-					});
-					return decision;
-				} catch {
-					return { autoApprove: false, critical: true };
-				}
-			},
+					input,
+				),
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}

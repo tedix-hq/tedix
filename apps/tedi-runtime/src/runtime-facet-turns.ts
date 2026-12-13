@@ -71,6 +71,7 @@ export interface RuntimeFacetTurnsHost {
 	activeFacetTurnAuthorities: AgentTediDO["activeFacetTurnAuthorities"];
 	eventOutbox: AgentTediDO["eventOutbox"];
 	activeFacetTurnConversations: AgentTediDO["activeFacetTurnConversations"];
+	activeEmailReplyRecipients: AgentTediDO["activeEmailReplyRecipients"];
 	nativeToolLedger: AgentTediDO["nativeToolLedger"];
 	completeFacetToolCall: AgentTediDO["completeFacetToolCall"];
 	cronAiTool: AgentTediDO["cronAiTool"];

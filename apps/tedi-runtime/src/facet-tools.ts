@@ -21,6 +21,7 @@ import {
 	FACET_REGISTRY_REBUILD_WAIT_MS,
 } from "./facet-registry-rebuild";
 import { mcpTurnSurfaceTrust } from "./mcp-caller-trust";
+import { nativeToolAutonomy } from "./native-tool-autonomy";
 import { digestObserverToolResult } from "./observer-execution-evidence";
 import { logTediProxiedToolFailure } from "./runtime-failure-log";
 import { markFacetToolDispatch } from "./runtime-latency-markers";
@@ -175,6 +176,65 @@ export const facetTools = {
 				},
 			);
 		});
+	},
+	/** Policy auto-approval for one facet tool call; any doubt asks a person. */
+	async facetToolApprovalDecision(
+		this: RuntimeFacetTurnsHost,
+		input: {
+			runId: string;
+			toolCallId: string;
+			tool: string;
+			args: unknown;
+		},
+	): Promise<{ autoApprove: boolean; critical: boolean }> {
+		await this.assertChatTurnActive(input.runId);
+		await facetTools.restoreFacetTurnTools.call(this, input.runId);
+		const tools = await awaitRebuiltFacetRegistry(
+			() => this.activeFacetTurnTools.get(input.runId),
+			{
+				waitMs:
+					this.facetRegistryRebuildWaitMs ?? FACET_REGISTRY_REBUILD_WAIT_MS,
+			},
+		);
+		const conversationId = this.activeFacetTurnConversations.get(input.runId);
+		if (!conversationId || !tools?.[input.tool]?.execute)
+			return { autoApprove: false, critical: true };
+		try {
+			const replyRecipient =
+				input.tool === "reply_to_email"
+					? this.activeEmailReplyRecipients.get(input.runId)
+					: undefined;
+			const decision = await nativeToolAutonomy({
+				api: this.env.API_SERVICE,
+				organizationId: this.state.orgId,
+				tediId: this.state.tediId,
+				tool: input.tool,
+				args: input.args,
+				...(replyRecipient
+					? { emailRecipients: { to: [replyRecipient] } }
+					: {}),
+			});
+			if (!decision.autoApprove) return decision;
+			await this.eventOutbox.publish({
+				id: `${input.runId}:autonomy:${input.toolCallId}`,
+				tediId: this.state.tediId,
+				kind: "approval.resolved",
+				conversationId,
+				runId: input.runId,
+				payload: {
+					resolvedBy: "policy",
+					policyVersion: 1,
+					toolCallId: input.toolCallId,
+					tool: input.tool,
+					reason: decision.reason,
+				},
+				runtime: { backend: "cloudflare-agents" },
+				createdAt: new Date().toISOString(),
+			});
+			return decision;
+		} catch {
+			return { autoApprove: false, critical: true };
+		}
 	},
 	/** Facet tool proxy: authorize, dispatch, and record one live tool call. */
 	async executeFacetTool(
