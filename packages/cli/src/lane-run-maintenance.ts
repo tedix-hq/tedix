@@ -790,6 +790,7 @@ export class RunMaintenance {
 		return (
 			["settled", "deferred", "failed"].includes(receipt.phase) &&
 			(retained ||
+				(receipt.leaseRejected && receipt.outcome === "expired") ||
 				(!awaitsRetry(receipt) &&
 					((receipt.outcome === "expired" && !receipt.transportInterrupted) ||
 						(!retainsInterruptedWork(receipt) &&

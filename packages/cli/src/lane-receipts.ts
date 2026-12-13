@@ -241,6 +241,8 @@ export interface Receipt {
 	model?: string;
 	routing?: Record<string, unknown>;
 	interrupted?: boolean;
+	/** The server rejected this Attempt. Never renew or replay its writes. */
+	leaseRejected?: boolean;
 	transportInterrupted?: boolean;
 	approvalWait?: { id: string; expiresAt: string };
 	nativeResumeCount?: number;
@@ -600,6 +602,8 @@ export function readLaneReceipts(
 				(row.nativeResumeCount !== undefined &&
 					(!Number.isSafeInteger(row.nativeResumeCount) ||
 						Number(row.nativeResumeCount) < 0)) ||
+				(row.leaseRejected !== undefined &&
+					typeof row.leaseRejected !== "boolean") ||
 				(row.transportInterrupted !== undefined &&
 					typeof row.transportInterrupted !== "boolean") ||
 				[

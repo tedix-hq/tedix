@@ -210,6 +210,7 @@ import {
 	createLaneStepSender,
 } from "./lane-heartbeat";
 import { inspectLaneRepository } from "./lane-repository-inspection";
+import { isAttemptRefusal } from "./lease-renewer";
 import { childLaneWorker, createLeaseWatch } from "./lane-leases";
 import { serveMachineTools } from "./lane-machine-tools";
 import { machineToolsIdentity } from "./machine-tools-identity";
@@ -930,7 +931,7 @@ export class LaneDispatcher {
 					continue;
 				wanted.add(attemptId);
 				if (this.bridgedLeases.has(attemptId)) continue;
-				this.renewLease(this.leaseIdentity(row)).catch((error) =>
+				this.renewRun(row).catch((error) =>
 					this.log("lease-bridge-failed", row.itemId, String(error)),
 				);
 				this.bridgedLeases.set(attemptId, this.keepLease(row));
@@ -1493,6 +1494,19 @@ export class LaneDispatcher {
 		};
 		for (const row of retained) {
 			if (hasSettledOutcome(row)) continue;
+			if (row.leaseRejected && row.phase !== "deferred") {
+				if (this.running.has(row.itemId) || this.preparing.has(row.itemId))
+					continue;
+				if (
+					(row.t3Turn && !(await this.stopExpiredT3(row))) ||
+					!(await this.stopForResume(row))
+				) {
+					holdOrphan(row, "Cannot confirm the expired run stopped");
+					continue;
+				}
+				this.releaseExpired(row);
+				continue;
+			}
 			if (
 				row.admissionState === "unknown" &&
 				row.pid &&
@@ -1530,7 +1544,7 @@ export class LaneDispatcher {
 					"--input",
 					JSON.stringify({ limit: 100 }),
 				]).catch((error) => holdOrphan(row, error));
-				if (!history) continue;
+				if (!history || row.leaseRejected) continue;
 				const attempt = history.data.find(
 					(attempt) => attempt.id === row.attemptId,
 				);
@@ -1547,13 +1561,14 @@ export class LaneDispatcher {
 				) {
 					if (Date.now() < row.pendingTurnEnd.retryAt) {
 						if (Date.parse(attempt.expiresAt) - Date.now() < 5 * 60_000)
-							await this.renewLease(this.leaseIdentity(row)).catch((error) =>
+							await this.renewRun(row).catch((error) =>
 								this.log(
 									"turn-end-lease-renew-failed",
 									row.itemId,
 									String(error).slice(0, 300),
 								),
 							);
+						if (row.leaseRejected) this.releaseExpired(row);
 						continue;
 					}
 					if (!this.stopping) {
@@ -2831,7 +2846,11 @@ export class LaneDispatcher {
 		row: Receipt,
 		essentialOnly = false,
 	): Promise<boolean> {
-		if (this.running.has(row.itemId) || this.maintenance.has(row.itemId))
+		if (
+			row.leaseRejected ||
+			this.running.has(row.itemId) ||
+			this.maintenance.has(row.itemId)
+		)
 			return false;
 		if (
 			row.admissionState === "unknown" &&
@@ -4885,8 +4904,14 @@ export class LaneDispatcher {
 		try {
 			let adoptedExpiry: number | undefined;
 			if (adopted) {
+				this.bridgedLeases.get(adopt!.id)?.();
+				this.bridgedLeases.delete(adopt!.id);
+				if (adopted.leaseRejected) {
+					receipt.leaseRejected = true;
+					return;
+				}
 				this.save(path, receipt);
-				const renewed = await this.renewLease(this.leaseIdentity(receipt));
+				const renewed = await this.renewRun(receipt);
 				const renewedExpiry = Date.parse(renewed.expiresAt);
 				adoptedExpiry = Number.isFinite(renewedExpiry)
 					? renewedExpiry
@@ -6261,30 +6286,15 @@ export class LaneDispatcher {
 			}
 			if (!Number.isFinite(leaseExpiry) || leaseExpiry <= Date.now())
 				throw new Error("Admission returned no live lease");
-			let leaseContactFailed = false;
+			if (receipt.leaseRejected) return;
 			const stopExpiredChild = () => {
-				if (
-					childFinished ||
-					receipt.interrupted ||
-					(!receipt.pid && !hosted && !acp.session)
-				)
-					return;
-				receipt.interrupted = true;
-				receipt.outcome = "expired";
-				if (leaseContactFailed) {
-					receipt.transportInterrupted = true;
-					receipt.note =
-						"Runner lost contact. The checkout is retained for automatic retry.";
-				}
-				this.save(path, receipt);
-				lease?.stop();
-				this.log(
-					"lease-expired",
-					item.id,
-					leaseContactFailed
-						? receipt.note!
-						: "Stopping the child; the Attempt lease is no longer confirmed live",
-				);
+				if (receipt.leaseRejected || receipt.phase === "settled") return;
+				lease?.stop(true);
+				stepLog?.stop();
+				if (stepTimer) clearInterval(stepTimer);
+				this.rejectLease(receipt);
+				if (childFinished) return;
+				if (nativeAgent) void nativeAgent.interrupt().catch(() => {});
 				if (acp.session) {
 					void acp.session.cancel();
 					return;
@@ -6336,21 +6346,14 @@ export class LaneDispatcher {
 				(event) => {
 					if (event.kind === "lost") stopExpiredChild();
 					else if (event.kind === "log") {
-						if (
-							event.event === "heartbeat-failed" ||
-							event.event === "lease-check-failed"
-						)
-							leaseContactFailed = true;
 						this.log(event.event, item.id, event.detail);
 					} else if (event.kind === "confirmed") {
-						leaseContactFailed = false;
 						this.log(
 							"lease-confirmed",
 							item.id,
 							`Lease live until ${new Date(event.expiry).toISOString()}`,
 						);
 					} else if (!childFinished && !recordingCommits) {
-						leaseContactFailed = false;
 						recordingCommits = this.recordUnpushedCommits(receipt).finally(
 							() => {
 								recordingCommits = undefined;
@@ -6572,6 +6575,7 @@ ${message.body}`,
 				queued: pendingTurnEnd?.queuedSteps,
 				send: (batch, applied) => this.sendSteps(receipt, batch, applied),
 				poll: (applied) => this.pollMessages(receipt, [], applied),
+				onLeaseLost: stopExpiredChild,
 				onReply: (result) => {
 					const claims =
 						AppendWorkAttemptStepsResultSchema.shape.inspections.safeParse(
@@ -6622,6 +6626,7 @@ ${message.body}`,
 				},
 			});
 			stepLog = steps;
+			if (receipt.leaseRejected) return;
 			const approvalTargetUserId =
 				(item.accountableOwnerType === "user" && item.accountableOwnerId) ||
 				this.operatorUserId(item);
@@ -6958,6 +6963,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				else ownKeyEnv = executorTraits.ownKeys!.env(credential);
 			}
 			const launchTurn = (turnBrief: string, command: string[]) => {
+				if (receipt.leaseRejected) throw new Error("Attempt lease expired");
 				if (receipt.firstTurnPending) {
 					if (this.stopping) throw new DispatcherStoppingError();
 					delete receipt.firstTurnPending;
@@ -7217,7 +7223,8 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 							run.turnRunning = true;
 							this.save(path, receipt);
 							if (!awaitingTurn) onTurnStarted();
-							if (run.stop || receipt.approvalWait) stopAgent();
+							if (run.stop || receipt.approvalWait || receipt.leaseRejected)
+								stopAgent();
 						},
 						onAgentStep: (step) => {
 							if (step.kind === "question") run.askedQuestion = true;
@@ -7745,18 +7752,15 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			) {
 				receipt.missingResultPush = "pending";
 			}
-			const lostContact = receipt.interrupted && leaseContactFailed;
 			receipt.transportInterrupted =
-				lostContact ||
-				(exit !== 0 &&
-					!executorTraits.ignoresTransportDisconnectText &&
-					/\b(?:stream disconnected before completion|broken pipe|connection reset by peer|socket hang up|ECONNRESET|EPIPE)\b/i.test(
-						finalMessage,
-					));
-			if (!lostContact)
-				receipt.note =
-					receipt.answerBeforeResultCorrection ??
-					activityOutcomeText(finalMessage).slice(0, 1800);
+				exit !== 0 &&
+				!executorTraits.ignoresTransportDisconnectText &&
+				/\b(?:stream disconnected before completion|broken pipe|connection reset by peer|socket hang up|ECONNRESET|EPIPE)\b/i.test(
+					finalMessage,
+				);
+			receipt.note =
+				receipt.answerBeforeResultCorrection ??
+				activityOutcomeText(finalMessage).slice(0, 1800);
 			if (providerFault && providerFailure) {
 				receipt.note = `${providerFailure}. Work can retry after backoff.`;
 			}
@@ -8015,7 +8019,13 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					? this.keepLease(receipt)
 					: undefined);
 			try {
-				if (admitted && stepLog && !preflightPaused && !turnEndDeferred) {
+				if (
+					admitted &&
+					stepLog &&
+					!receipt.leaseRejected &&
+					!preflightPaused &&
+					!turnEndDeferred
+				) {
 					stepLog.add("finished", `Agent run ended: ${receipt.outcome}`);
 					// The turn-end message check is complete. A best-effort progress
 					// write must never hold the terminal receipt or its settlement.
@@ -8034,6 +8044,10 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					await this.recordUnpushedCommits(receipt);
 			} finally {
 				stop?.();
+			}
+			if (receipt.leaseRejected) {
+				this.releaseExpired(receipt, true);
+				return;
 			}
 			if (admitted && !preflightPaused && !turnEndDeferred) {
 				if (!isSettlementOutcome(receipt.outcome)) {
@@ -8524,6 +8538,46 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		await this.proof.checkResultFence(receipt);
 		receipt.note = `Result declaration recovered from Attempt evidence (${evidence.join(", ")}). ${receipt.note}`;
 	}
+	private rejectLease(receipt: Receipt) {
+		if (receipt.leaseRejected) return;
+		receipt.leaseRejected = true;
+		receipt.interrupted = true;
+		receipt.outcome = "expired";
+		if (receipt.attemptId) this.bridgedLeases.get(receipt.attemptId)?.();
+		this.save(
+			this.path({ id: receipt.itemId, version: receipt.version }),
+			receipt,
+		);
+		this.log(
+			"lease-expired",
+			receipt.itemId,
+			"Attempt is no longer authoritative. Stopping this run.",
+		);
+	}
+	/** Only after the child has stopped. A rejected Attempt cannot settle remotely. */
+	private releaseExpired(receipt: Receipt, ownRun = false) {
+		receipt.phase = "deferred";
+		receipt.outcome = "expired";
+		receipt.interrupted = true;
+		delete receipt.transportInterrupted;
+		delete receipt.pendingTurnEnd;
+		delete receipt.pendingCommitProof;
+		delete receipt.recheckAt;
+		this.save(
+			this.path({ id: receipt.itemId, version: receipt.version }),
+			receipt,
+		);
+		this.maintenance.scheduleCleanup(receipt, ownRun);
+	}
+	private async renewRun(receipt: Receipt) {
+		if (receipt.leaseRejected) throw new Error("Attempt lease expired");
+		try {
+			return await this.renewLease(this.leaseIdentity(receipt));
+		} catch (error) {
+			if (isAttemptRefusal(error)) this.rejectLease(receipt);
+			throw error;
+		}
+	}
 	/**
 	 * Renews the Attempt's lease every minute until the returned function is
 	 * called. The run's own renewal ends with its child process, while the
@@ -8533,10 +8587,12 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 	 * off the ready list.
 	 */
 	private keepLease(receipt: Receipt): () => void {
+		if (receipt.leaseRejected) return () => {};
 		return this.watchLease(
 			{ receipt: this.leaseIdentity(receipt) },
 			(event) => {
-				if (event.kind === "log")
+				if (event.kind === "lost") this.rejectLease(receipt);
+				else if (event.kind === "log")
 					this.log(event.event, receipt.itemId, event.detail);
 			},
 		).stop;
@@ -8794,9 +8850,11 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			await this.settleRun(receipt, lease);
 		} finally {
 			lease.stop();
+			if (receipt.leaseRejected) this.releaseExpired(receipt);
 		}
 	}
 	private async settleRun(receipt: Receipt, lease: { stop: () => void }) {
+		if (receipt.leaseRejected) return;
 		if (await this.deps.darkWake()) {
 			this.log("settlement-deferred", receipt.itemId, "macOS dark wake");
 			return;
@@ -8823,9 +8881,10 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		if (receipt.pendingCommitProof !== undefined) {
 			this.save(path, receipt);
 			try {
-				await this.renewLease(this.leaseIdentity(receipt));
+				await this.renewRun(receipt);
 			} catch (error) {
-				this.log("proof-heartbeat-retained", receipt.itemId, String(error));
+				if (!receipt.leaseRejected)
+					this.log("proof-heartbeat-retained", receipt.itemId, String(error));
 				return;
 			}
 			lease.stop = this.keepLease(receipt);
@@ -9282,6 +9341,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		}
 		// A renewal already waiting is sent before the settlement; none follows it.
 		lease.stop();
+		if (receipt.leaseRejected) return;
 		if (!isSettlementOutcome(receipt.outcome)) {
 			this.log(
 				"settlement-missing-outcome",
@@ -9969,8 +10029,13 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 	/** A failed fence read must not abort the pass; retry it with backoff. */
 	private async retrySettlement(receipt: Receipt) {
 		try {
+			if (receipt.leaseRejected) return;
 			await this.recoverSettlement(receipt);
 		} catch (error) {
+			if (receipt.leaseRejected) {
+				this.releaseExpired(receipt);
+				return;
+			}
 			receipt.settlementCheckFailures =
 				(receipt.settlementCheckFailures ?? 0) + 1;
 			receipt.recheckAt =
@@ -10165,7 +10230,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				this.save(path, receipt);
 			}
 			if (receipt.pendingCommitProof === undefined)
-				await this.renewLease(this.leaseIdentity(receipt));
+				await this.renewRun(receipt);
 			await this.settle(receipt);
 			this.maintenance.scheduleCleanup(receipt);
 		} else {

@@ -1,4 +1,22 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+
+/** Only for fenced heartbeat and step writes. MCP can flatten a refusal into text. */
+export function isAttemptRefusal(error: unknown): boolean {
+	const failure = isRecord(error) ? error : {};
+	const message =
+		typeof failure.message === "string" ? failure.message : String(error);
+	if (failure.code === "STALE_ATTEMPT" || /\bSTALE_ATTEMPT\b/.test(message))
+		return true;
+	if (failure.code === "INVALID_LEASE" || failure.code === "NOT_FOUND")
+		return true;
+	return (
+		failure.retryable !== true &&
+		(failure.code === "CONFLICT" ||
+			failure.status === 409 ||
+			/\bCONFLICT:/.test(message))
+	);
+}
 
 /**
  * The one lease-renewal cadence every path shares: wait a third of the

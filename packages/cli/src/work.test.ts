@@ -1100,9 +1100,9 @@ describe("native Work transport", () => {
 		}
 	});
 
-	test.each(["renewed", "lost"] as const)(
-		"reports %s after checking who owns a lease rejected following a lost reply",
-		async (outcome) => {
+	test.each([true, false])(
+		"stops after a stale heartbeat following a lost reply (spawned: %s)",
+		async (spawned) => {
 			const start = Date.now();
 			let now = start;
 			let calls = 0;
@@ -1111,12 +1111,16 @@ describe("native Work transport", () => {
 			const watch = createLeaseWatch(
 				async () => {
 					if (++calls === 1) throw new Error("Heartbeat reply timed out");
+					if (!spawned)
+						throw new Error(
+							"MCP tool error: CONFLICT: STALE_ATTEMPT: Attempt is no longer authoritative",
+						);
 					throw Object.assign(new Error("Attempt is no longer authoritative"), {
 						code: "STALE_ATTEMPT",
 					});
 				},
 				async () => ({
-					id: outcome === "renewed" ? ATTEMPT : ITEM,
+					id: ATTEMPT,
 					externalSessionKey: session,
 					runtimeState: "running",
 					expiresAt: new Date(start + 300_000).toISOString(),
@@ -1134,14 +1138,14 @@ describe("native Work transport", () => {
 				{
 					receipt: { itemId: ITEM, attemptId: ATTEMPT, session },
 					expiry: start + 36_000,
-					spawned: true,
+					spawned,
 				},
 				(event) => {
 					if (event.kind !== "log") resolve(event.kind);
 				},
 			);
 			try {
-				expect(await promise).toBe(outcome);
+				expect(await promise).toBe("lost");
 				expect(calls).toBe(2);
 			} finally {
 				watcher.stop();

@@ -12,11 +12,13 @@ import {
 	RUN_STEP_SEND_BUDGET_MS,
 	RunStepsUnavailableError,
 } from "./lane-steps";
+import { isAttemptRefusal } from "./lease-renewer";
 import { isHeartbeatCredentialRejected } from "./work-lifecycle";
 import { boardCall, nativeCommands } from "./work-native";
 import type { NativeToolContext } from "./work";
 
 interface LeaseReceipt {
+	leaseRejected?: boolean;
 	itemId: string;
 	attemptId?: string;
 	session?: string;
@@ -144,6 +146,8 @@ export function createLaneHeartbeat(
 			timeoutMs,
 			"Heartbeat gateway connection timed out",
 		);
+		if (receipt.leaseRejected)
+			throw new CliReadError("Attempt lease expired", "INVALID_LEASE");
 		const { auth } = connection;
 		const costMicros = leaseCostMicros(receipt);
 		const touch = () =>
@@ -156,6 +160,8 @@ export function createLaneHeartbeat(
 		let result = await touch();
 		if (
 			result.error &&
+			!receipt.leaseRejected &&
+			!isAttemptRefusal(result.error) &&
 			auth.discardCredential &&
 			isHeartbeatCredentialRejected(result.error)
 		) {
@@ -249,6 +255,8 @@ export function createLaneStepSender(
 				executorKey,
 				deadlineAt,
 			);
+			if (receipt.leaseRejected)
+				throw new CliReadError("Attempt lease expired", "INVALID_LEASE");
 			const result = await boardCall(
 				ctx,
 				"work.append_work_attempt_steps",
@@ -274,6 +282,7 @@ export function createLaneStepSender(
 		// step sequence numbers per Attempt, so replay the same batch and IDs.
 		if (
 			result.error &&
+			!isAttemptRefusal(result.error) &&
 			/Native call deadline elapsed|Work native command deadline exceeded/i.test(
 				result.error.message,
 			) &&

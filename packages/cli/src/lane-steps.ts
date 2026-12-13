@@ -1,6 +1,7 @@
 import type { WorkAttemptStepKind } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { scrubText } from "@tedix/context-core/trace-safety";
+import { isAttemptRefusal } from "./lease-renewer";
 import { agentTraits } from "./agent-traits";
 import { STEP_TEXT_LIMIT, stepText, type LaneStep } from "./lane-step-text";
 
@@ -107,6 +108,7 @@ export function createRunStepLog(options: {
 	queued?: RunStepQueue;
 	send: SendRunSteps;
 	poll?: (appliedMessageIds: string[]) => Promise<unknown>;
+	onLeaseLost?: () => void;
 	onReply?: (result: unknown) => void;
 	onSeq?: (seq: number) => void;
 	onMessage: (message: RunMessage) => void;
@@ -130,6 +132,12 @@ export function createRunStepLog(options: {
 	let quietUntil = Number.NEGATIVE_INFINITY;
 	let inFlight: Promise<boolean> | undefined;
 	const seen = new Set(applied);
+	const stop = () => {
+		finished = true;
+		unavailable = true;
+		buffer = [];
+		applied.clear();
+	};
 	const sendOnce = async (pollOnly = false): Promise<boolean> => {
 		const steps = pollOnly ? [] : buffer.slice(0, STEP_BATCH);
 		const ids = [...applied].slice(0, STEP_BATCH);
@@ -142,10 +150,12 @@ export function createRunStepLog(options: {
 				pollOnly && options.poll
 					? await options.poll(ids)
 					: await options.send(steps, ids);
+			if (unavailable) return true;
 			if (!isRecord(result) || !Array.isArray(result.pending))
 				throw new Error("Run step reply omitted pending messages");
 			if (!finished) options.onReply?.(result);
 		} catch (error) {
+			if (unavailable) return true;
 			const errorDetail = String(error).slice(0, 400);
 			lastError = errorDetail;
 			if (error instanceof RunStepsUnavailableError) {
@@ -156,11 +166,10 @@ export function createRunStepLog(options: {
 					"run-steps-unavailable",
 					`This run goes on without a step log: ${error.message}`,
 				);
-			} else if (/\bSTALE_ATTEMPT\b/.test(String(error))) {
-				// The Attempt is no longer this run's; the lease check ends the run.
-				unavailable = true;
-				buffer = [];
-				applied.clear();
+			} else if (isAttemptRefusal(error)) {
+				const notify = !finished;
+				stop();
+				if (notify) options.onLeaseLost?.();
 				options.log(
 					"run-steps-stopped",
 					"The Attempt is stale; this run sends no more steps",
@@ -239,6 +248,7 @@ export function createRunStepLog(options: {
 			inFlight = undefined;
 		}));
 	return {
+		stop,
 		add(kind: LaneStep["kind"], text: string, choices?: string[]) {
 			const bounded = stepText(text);
 			if (!bounded) return;

@@ -33,7 +33,7 @@ import {
 	workExecutorArg,
 	workExecutorReferenceArg,
 } from "./work-identity";
-import { createLeaseRenewer } from "./lease-renewer";
+import { createLeaseRenewer, isAttemptRefusal } from "./lease-renewer";
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-render";
 import { expiresToIso, workOwnerArgs } from "./work-queries";
@@ -269,6 +269,14 @@ export async function workHeartbeat(
 			try {
 				const touch = await boardCall(ctx, callable, { id, attemptId });
 				if (touch.error) {
+					if (isAttemptRefusal(touch.error)) {
+						result = fail(
+							ctx,
+							touch.error,
+							`Could not heartbeat ${id}: ${touch.error.message}`,
+						);
+						return { kind: "stop" };
+					}
 					const { status } = touch.error;
 					// The gateway can revoke a credential before its cached expiry. Drop it
 					// once so the next call exchanges a fresh one for the same session and
@@ -328,8 +336,6 @@ export async function workHeartbeat(
 						);
 						return { kind: "retry", delayMs: delay };
 					}
-					// A stale response can be a concurrent-write conflict, not a dead lease.
-					// Keep the lookup pointer; every retry still revalidates server authority.
 					result = fail(
 						ctx,
 						touch.error,

@@ -10,7 +10,11 @@ import { CliReadError } from "./hooks/hook-io";
 import { RUN_CALL_TIMEOUT_MS, RunStepsUnavailableError } from "./lane-steps";
 import { inDarkWake } from "./stored-session-renewal";
 import { LEASE_WORKER_ENV, selfCommand } from "./shared";
-import { createLeaseRenewer, type LeaseRenewer } from "./lease-renewer";
+import {
+	createLeaseRenewer,
+	isAttemptRefusal,
+	type LeaseRenewer,
+} from "./lease-renewer";
 
 type LeaseReceipt = Parameters<ReturnType<typeof createLaneHeartbeat>>[0];
 type LeaseState = {
@@ -36,7 +40,7 @@ type LeaseWatch = (
 	notify: Notify,
 ) => {
 	update: (state: LeaseUpdate) => void;
-	stop: () => void;
+	stop: (rejected?: boolean) => void;
 };
 
 const HEARTBEAT_CALL_BUDGET_MS = 15_000;
@@ -79,7 +83,6 @@ export function createLeaseWatch(
 		const log = (event: string, detail: string) =>
 			emit({ kind: "log", event, detail });
 		const leaseLost = () => {
-			if (!spawned) return;
 			emit({ kind: "lost" });
 			stop();
 		};
@@ -152,15 +155,14 @@ export function createLeaseWatch(
 				expiry = expiresAt;
 				emit({ kind: "renewed", expiry });
 			},
-			// Before the run's child exists a lost lease kills nothing; keep
-			// probing on the old cadence like the fixed heartbeat did.
-			onLost: () => (spawned ? (leaseLost(), undefined) : 60_000),
+			onLost: leaseLost,
 			// An expired lease is not proof the Attempt ended: a dark wake
 			// defers the check, and otherwise the renewal call lets the
 			// server arbitrate before the watcher reports a loss.
 			onExpired: async () => ((await darkWake()) ? 60_000 : "step"),
 			step: async () => {
 				if (await darkWake()) return { kind: "retry", delayMs: 60_000 };
+				if (stopped) return { kind: "stop" };
 				const startedAt = now();
 				const remaining = (expiry ?? startedAt) - startedAt;
 				// Leave room for another request inside the last confirmed lease.
@@ -183,31 +185,13 @@ export function createLeaseWatch(
 								: now() + 60_000,
 					};
 				} catch (error) {
-					if (await darkWake()) return { kind: "retry", delayMs: 60_000 };
+					// A refused fence is final even after a timeout, during wake or
+					// while a run is preparing or collecting proof without a child.
+					const refused = isAttemptRefusal(error);
+					if (!refused && (await darkWake()))
+						return { kind: "retry", delayMs: 60_000 };
 					log("heartbeat-failed", String(error));
-					if (
-						error instanceof Error &&
-						"code" in error &&
-						typeof error.code === "string" &&
-						(["STALE_ATTEMPT", "NOT_FOUND", "INVALID_LEASE"].includes(
-							error.code,
-						) ||
-							(error.code === "CONFLICT" &&
-								error.message.includes("STALE_ATTEMPT")))
-					) {
-						if (retryDelayMs === INITIAL_HEARTBEAT_RETRY_MS)
-							return { kind: "lost", reason: String(error) };
-						// A timed-out request can commit out of order. Check that the
-						// same Attempt still holds a lease before stopping its child.
-						try {
-							const confirmed = await confirmAttempt();
-							return confirmed === undefined
-								? { kind: "lost", reason: String(error) }
-								: { kind: "renewed", expiresAt: confirmed };
-						} catch (probeError) {
-							log("lease-check-failed", String(probeError));
-						}
-					}
+					if (refused) return { kind: "lost", reason: String(error) };
 					const retryAt = now();
 					const timeLeft = (expiry ?? retryAt) - retryAt;
 					const delayMs =
@@ -260,7 +244,7 @@ type CallError = {
 type WatchCommand =
 	| { id: number; watch: LeaseState }
 	| { id: number; update: LeaseUpdate }
-	| { id: number; stop: true }
+	| { id: number; stop: true; rejected?: boolean }
 	| { call: number; run: RunCall };
 
 type WorkerMessage =
@@ -302,24 +286,35 @@ function serveRunCalls(calls: {
 			if (now - entry.at <= RUN_CONNECTION_IDLE_MS) break;
 			receipts.delete(oldest);
 		}
-		const receipt = receipts.get(key)?.receipt ?? { ...identity };
+		const receipt: LeaseReceipt = receipts.get(key)?.receipt ?? { ...identity };
 		receipts.delete(key);
 		receipts.set(key, { receipt, at: now });
 		return receipt;
 	};
-	return async (run: RunCall): Promise<unknown> => {
+	const reject = (identity: RunIdentity) => {
+		receiptFor(keyFor(identity), identity).leaseRejected = true;
+	};
+	const runCall = async (run: RunCall): Promise<unknown> => {
 		const key = keyFor(run.receipt);
 		if (run.kind === "inspection")
 			return calls.reportInspection(receiptFor(key, run.receipt), run.input);
 		const send = (stepSends.get(key) ?? Promise.resolve())
 			.catch(() => {})
-			.then(() =>
-				calls.sendSteps(
-					receiptFor(key, run.receipt),
-					run.steps,
-					run.appliedMessageIds,
-				),
-			);
+			.then(async () => {
+				const receipt = receiptFor(key, run.receipt);
+				if (receipt.leaseRejected)
+					throw new CliReadError("Attempt lease expired", "INVALID_LEASE");
+				try {
+					return await calls.sendSteps(
+						receipt,
+						run.steps,
+						run.appliedMessageIds,
+					);
+				} catch (error) {
+					if (isAttemptRefusal(error)) receipt.leaseRejected = true;
+					throw error;
+				}
+			});
 		stepSends.set(key, send);
 		try {
 			return await send;
@@ -327,6 +322,7 @@ function serveRunCalls(calls: {
 			if (stepSends.get(key) === send) stepSends.delete(key);
 		}
 	};
+	return { runCall, reject };
 }
 
 function callError(error: unknown): CallError {
@@ -352,35 +348,56 @@ export function serveLeaseWatches(
 	watch: LeaseWatch,
 	calls?: { sendSteps: SendSteps; reportInspection: ReportInspection },
 ) {
-	const watches = new Map<number, ReturnType<LeaseWatch>>();
-	const runCall = calls ? serveRunCalls(calls) : undefined;
+	const watches = new Map<
+		number,
+		{ receipt: LeaseReceipt; watch: ReturnType<LeaseWatch> }
+	>();
+	const runs = calls ? serveRunCalls(calls) : undefined;
+	const lost = (id: number) => {
+		const entry = watches.get(id);
+		if (!entry) return;
+		watches.delete(id);
+		entry.receipt.leaseRejected = true;
+		entry.watch.stop();
+		runs?.reject(entry.receipt);
+		if (process.connected) process.send?.({ id, event: { kind: "lost" } });
+	};
 	process.on("message", (message: WatchCommand) => {
 		if ("call" in message) {
 			const reply = (result: { value?: unknown; error?: CallError }) => {
 				if (process.connected)
 					process.send?.({ call: message.call, ...result });
 			};
-			if (!runCall)
+			if (!runs)
 				reply({ error: { message: "This lane worker runs no run calls" } });
 			else
-				runCall(message.run).then(
+				runs.runCall(message.run).then(
 					(value) => reply({ value }),
-					(error) => reply({ error: callError(error) }),
+					(error) => {
+						reply({ error: callError(error) });
+						if (message.run.kind === "steps" && isAttemptRefusal(error))
+							for (const [id, entry] of watches)
+								if (entry.receipt.attemptId === message.run.receipt.attemptId)
+									lost(id);
+					},
 				);
 			return;
 		}
 		const { id } = message;
 		if ("watch" in message) {
-			watches.set(
-				id,
-				watch(message.watch, (event) => {
-					if (process.connected) process.send?.({ id, event });
+			watches.set(id, {
+				receipt: message.watch.receipt,
+				watch: watch(message.watch, (event) => {
+					if (event.kind === "lost") lost(id);
+					else if (process.connected) process.send?.({ id, event });
 				}),
-			);
+			});
 		} else if ("update" in message) {
-			watches.get(id)?.update(message.update);
+			watches.get(id)?.watch.update(message.update);
+		} else if (message.rejected) {
+			lost(id);
 		} else {
-			watches.get(id)?.stop();
+			watches.get(id)?.watch.stop();
 			watches.delete(id);
 		}
 	});
@@ -476,6 +493,17 @@ export function childLaneWorker(
 			worker.disconnect();
 		}
 	};
+	const rejectCalls = (attemptId: string | undefined) => {
+		// A worker restart must not replay pending batches for a lost lease.
+		for (const [call, pending] of calls) {
+			if (pending.run.receipt.attemptId !== attemptId) continue;
+			calls.delete(call);
+			pending.reject(
+				new CliReadError("Attempt lease expired", "INVALID_LEASE"),
+			);
+		}
+		settleCountdown();
+	};
 	const restart = (worker: ChildProcess, error: Error) => {
 		if (child !== worker) return;
 		child = undefined;
@@ -536,7 +564,11 @@ export function childLaneWorker(
 				Number.isFinite(event.expiry)
 			)
 				entry.state.expiry = event.expiry;
-			if (event.kind === "lost") watches.delete(id);
+			if (event.kind === "lost") {
+				watches.delete(id);
+				rejectCalls(entry.state.receipt.attemptId);
+				release();
+			}
 			entry.notify(event);
 		});
 		worker.on("error", (error) =>
@@ -580,9 +612,10 @@ export function childLaneWorker(
 					applyLeaseUpdate(state, update);
 					send({ id, update });
 				},
-				stop: () => {
-					watches.delete(id);
-					send({ id, stop: true });
+				stop: (rejected) => {
+					if (!watches.delete(id)) return;
+					if (rejected) rejectCalls(state.receipt.attemptId);
+					send({ id, stop: true, rejected });
 					release();
 				},
 			};
