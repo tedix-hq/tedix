@@ -329,7 +329,10 @@ describe("outputs", () => {
 		await db
 			.delete(osWorkspaceAccessEdges)
 			.where(eq(osWorkspaceAccessEdges.targetUserId, tediId));
-		await expect(read()).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(read()).rejects.toMatchObject({
+			code: "NOT_FOUND",
+			message: expect.stringContaining("list_os_outputs"),
+		});
 	});
 
 	it("inherits a governed run's server-recorded resource access envelope", async () => {

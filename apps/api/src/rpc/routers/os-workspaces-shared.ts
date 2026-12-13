@@ -537,6 +537,15 @@ export async function requireBlueprint(
 	return blueprint;
 }
 
+/**
+ * One message for an Output that is missing, archived out of reach, moved to a
+ * workspace the caller cannot read, or unreadable. It is deliberately the same
+ * for all of them: a different message would let a caller probe which Output
+ * ids exist in workspaces they cannot see.
+ */
+export const OS_OUTPUT_NOT_FOUND_MESSAGE =
+	"OS output not found. It may be archived, moved to a workspace you cannot read, or never have existed in this organization; the server does not say which. Call list_os_outputs with a workspaceId to list the Outputs you can read, and use an id from that result rather than one from an earlier run.";
+
 /** Fetch an output with the caller's organization bound into the predicate. */
 export async function requireOutput(
 	context: BaseContext,
@@ -550,7 +559,7 @@ export async function requireOutput(
 		workspaceId: context.workspaceFileSourceId,
 	});
 	if (!output) {
-		throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
+		throw createError(ErrorCodes.NOT_FOUND, OS_OUTPUT_NOT_FOUND_MESSAGE);
 	}
 	if (operation && (await authorizeWorkflowOutput(context, output, operation)))
 		return output;
@@ -558,7 +567,7 @@ export async function requireOutput(
 		context,
 		organizationId,
 		output.workspaceId,
-		"OS output not found",
+		OS_OUTPUT_NOT_FOUND_MESSAGE,
 	);
 	return output;
 }

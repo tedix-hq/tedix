@@ -20,7 +20,11 @@ import {
 import { EMPTY_OUTPUT_ACCESS_ENVELOPE } from "../../services/os-output-patch";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { queryDb, resolveProducer } from "./os-workspaces-shared";
+import {
+	OS_OUTPUT_NOT_FOUND_MESSAGE,
+	queryDb,
+	resolveProducer,
+} from "./os-workspaces-shared";
 
 const EMPTY_ACCESS_ENVELOPE = EMPTY_OUTPUT_ACCESS_ENVELOPE;
 
@@ -140,7 +144,7 @@ export async function readVisibleOutputRevision(
 	indexedRevision?: OsOutputRevisionMetadataRow,
 ) {
 	if (output.organizationId !== requireOrgId(context) || !output.workspaceId)
-		throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
+		throw createError(ErrorCodes.NOT_FOUND, OS_OUTPUT_NOT_FOUND_MESSAGE);
 	if (
 		indexedRevision &&
 		indexedRevision.organizationId === output.organizationId &&
