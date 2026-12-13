@@ -267,7 +267,8 @@ function fixture({
 							(!input.dispatchReadyOnly ||
 								(row.metadata?.laneDispatch as { state?: string })?.state !==
 									"held") &&
-							(!input.idPrefix || row.id === input.idPrefix),
+							(!input.idPrefix || row.id === input.idPrefix) &&
+							(!input.projectId || row.projectId === input.projectId),
 					),
 					pagination: { hasMore: false },
 				};
@@ -1249,6 +1250,53 @@ describe("dispatcher admission", () => {
 			clock.mockRestore();
 		}
 	}, 15_000);
+	it.each(["poll", "direct"])(
+		"admits only matching cross-project repository Work through %s",
+		async (entry) => {
+			await using f = fixture({ autoCleanup: false });
+			const repository = "example/product";
+			const otherProject = "44444444-4444-4444-8444-444444444444";
+			const provenance = { githubFullName: repository };
+			const otherRepositoryPin = {
+				...item(3).metadata,
+				laneDispatch: { repository: "example/ops" },
+			};
+			const rows = [
+				{ ...item(1), projectId: otherProject, provenance },
+				{
+					...item(2),
+					projectId: otherProject,
+					metadata: { ...item(2).metadata, laneDispatch: { repository } },
+				},
+				{
+					...item(3),
+					projectId: otherProject,
+					metadata: otherRepositoryPin,
+					provenance,
+				},
+				{ ...item(4), projectId: otherProject },
+				item(5),
+			];
+			f.items.splice(0, f.items.length, ...rows);
+			f.deps.repository = async () => repository;
+			f.control.releaseTurnsImmediately = true;
+			const dispatcher = f.restart();
+
+			if (entry === "poll") await dispatcher.tick();
+			else for (const row of rows) await dispatcher.startRequested(row.id);
+			await dispatcher.drain();
+
+			const starts = f.events.filter(
+				(event) => event.args[4] === "work" && event.verb === "start",
+			);
+			expect(starts.map((event) => event.args[6]).sort()).toEqual([
+				rows[0]!.id,
+				rows[1]!.id,
+				rows[4]!.id,
+			]);
+		},
+	);
+
 	it("starts each ready item once under its native session and persists settlement", async () => {
 		const { dispatcher, events, releases, dir, items } = fixture();
 		const readyIds = items.map(({ id }) => id);

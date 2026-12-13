@@ -921,6 +921,13 @@ export class LaneDispatcher {
 			.repository(this.options.repo)
 			.catch(() => undefined));
 	}
+	/** Project-only runners can keep the server filter. Repository runners
+	 * check the Work's target after listing, including across projects. */
+	private async acceptedProject() {
+		return this.options.project && !(await this.runnerRepository())
+			? this.options.project
+			: undefined;
+	}
 	private async pollRevisionSkip(item: DispatchItem) {
 		const cached = this.revisionSkips.get(item.id);
 		if (cached?.version === item.version) return cached.reason;
@@ -929,6 +936,7 @@ export class LaneDispatcher {
 			this.options.executor,
 			this.isCoordinated,
 			await this.runnerRepository(),
+			this.options.project,
 		);
 		if (reason)
 			this.revisionSkips.set(item.id, { version: item.version, reason });
@@ -1124,6 +1132,7 @@ export class LaneDispatcher {
 					);
 					return true;
 				}
+				const acceptedProject = await this.acceptedProject();
 				const readTarget = (dispatchReadyOnly: boolean) =>
 					this.call<{ data: DispatchItem[] }>([
 						"work",
@@ -1144,9 +1153,7 @@ export class LaneDispatcher {
 											: this.options.executor,
 									}),
 							dispatchReadyOnly,
-							...(this.options.project
-								? { projectId: this.options.project }
-								: {}),
+							projectId: acceptedProject,
 							idPrefix: workItemId,
 							limit: 1,
 							offset: 0,
@@ -1209,6 +1216,7 @@ export class LaneDispatcher {
 										this.options.executor,
 										this.isCoordinated,
 										await this.runnerRepository(),
+										this.options.project,
 									));
 				if (!item || skip) {
 					this.log(
@@ -1783,6 +1791,7 @@ export class LaneDispatcher {
 		let recheckRound = false;
 		const listed = new Set<string>();
 		let itemFailures = 0;
+		const acceptedProject = await this.acceptedProject();
 		while (!this.admissionClosed && (admissionPause ? healthSource : true)) {
 			const page = recheckRound
 				? { data: rechecks.splice(0), pagination: { hasMore: false } }
@@ -1808,9 +1817,7 @@ export class LaneDispatcher {
 											: this.options.executor,
 									}),
 							dispatchReadyOnly: true,
-							...(this.options.project
-								? { projectId: this.options.project }
-								: {}),
+							projectId: acceptedProject,
 							limit: 100,
 							offset,
 						}),
@@ -1903,6 +1910,7 @@ export class LaneDispatcher {
 							this.options.executor,
 							this.isCoordinated,
 							await this.runnerRepository(),
+							this.options.project,
 						);
 						if (reason) this.holdRecheck(heldKey);
 						else {
@@ -2533,6 +2541,7 @@ export class LaneDispatcher {
 				complete: false,
 			};
 			try {
+				const acceptedProject = await this.acceptedProject();
 				for (let offset = 0; offset < 1000; offset += 100) {
 					const page = await this.call<{
 						data: DispatchItem[];
@@ -2550,9 +2559,7 @@ export class LaneDispatcher {
 								this.options.executor === "any-local"
 									? [...policyExecutors(this.policy), "any-local"]
 									: this.options.executor,
-							...(this.options.project
-								? { projectId: this.options.project }
-								: {}),
+							projectId: acceptedProject,
 							limit: 100,
 							offset,
 						}),
@@ -2569,6 +2576,7 @@ export class LaneDispatcher {
 							this.options.executor,
 							this.isCoordinated,
 							await this.runnerRepository(),
+							this.options.project,
 						);
 						if (
 							reason &&
@@ -2637,6 +2645,7 @@ export class LaneDispatcher {
 				Date.now() - unavailable.since < minutes * 60_000
 			)
 				continue;
+			const acceptedProject = await this.acceptedProject();
 			const page = await this.call<{
 				data: DispatchItem[];
 				pagination: { hasMore: boolean };
@@ -2651,7 +2660,7 @@ export class LaneDispatcher {
 					disposition: "accepted",
 					executor: donor,
 					dispatchReadyOnly: true,
-					...(this.options.project ? { projectId: this.options.project } : {}),
+					projectId: acceptedProject,
 					limit: 25,
 					offset: this.takeoverOffset.get(donor) ?? 0,
 				}),
@@ -2668,7 +2677,16 @@ export class LaneDispatcher {
 					: 0,
 			);
 			for (const item of page.data) {
-				if (dispatchSkip(item, [], donor, true, await this.runnerRepository()))
+				if (
+					dispatchSkip(
+						item,
+						[],
+						donor,
+						true,
+						await this.runnerRepository(),
+						this.options.project,
+					)
+				)
 					continue;
 				// Work the server refused to move stays refused for this revision;
 				// asking again each minute only floods the log and hides other Work.
@@ -3020,6 +3038,7 @@ export class LaneDispatcher {
 			scope[scope.indexOf("--organization") + 1]!,
 			item.projectId!,
 			scope[scope.indexOf("--workspace") + 1]!,
+			requiredRepository(item) ? this.options.repo : undefined,
 		);
 		const usable = duties.filter(
 			(duty) =>
@@ -5347,6 +5366,7 @@ export class LaneDispatcher {
 						this.options.executor,
 						this.isCoordinated,
 						await this.runnerRepository(),
+						this.options.project,
 					));
 			if (reason) throw new Error(reason);
 			if (

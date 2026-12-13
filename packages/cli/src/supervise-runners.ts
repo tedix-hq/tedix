@@ -22,7 +22,7 @@ import {
 	writeSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { z } from "zod";
 import {
@@ -340,20 +340,25 @@ export function workspacelessRunnerKey(
 	return laneHash(`${runner.organization}:${laneScope(runner)}`);
 }
 
-/** A project-specific duty takes precedence over organization-wide duties. */
+/** Repository Work can use duties sharing the matching checkout. Otherwise a
+ * project-specific duty takes precedence over organization-wide duties. */
 export function runnersForWork(
 	duties: RunnerDuty[],
 	organization: string,
 	projectId: string,
 	workspace?: string,
+	checkout?: string,
 ): RunnerDuty[] {
 	const candidates = duties.filter(
 		(duty) =>
 			duty.enabled &&
 			duty.organization === organization &&
 			(!workspace || duty.workspace === workspace) &&
-			(!duty.project || duty.project === projectId),
+			(checkout
+				? resolve(duty.repo) === resolve(checkout)
+				: !duty.project || duty.project === projectId),
 	);
+	if (checkout) return candidates;
 	const scoped = candidates.filter((duty) => duty.project === projectId);
 	return scoped.length ? scoped : candidates;
 }

@@ -263,6 +263,7 @@ export function revisionDispatchSkip(
 	executor: ServeOptions["executor"],
 	coordinated: boolean,
 	repository?: string,
+	project?: string,
 ): string | undefined {
 	if (item.disposition !== "accepted") return "Work is not accepted";
 	if (
@@ -271,13 +272,15 @@ export function revisionDispatchSkip(
 	)
 		return `Work is not assigned to ${executor}`;
 	if (!item.projectId) return "Work has no project";
+	const required = requiredRepository(item);
+	if (required && required !== repository)
+		return `Work requires the ${required} repository`;
+	if (project && item.projectId !== project && !required)
+		return "Work outside the runner project must name a matching repository";
 	if (coordinated) {
 		const skip = coordinatorSkip(item);
 		if (skip) return skip;
 	}
-	const required = requiredRepository(item);
-	if (required && required !== repository)
-		return `Work requires the ${required} repository`;
 	// A declared exact executor+model pins this Work to one harness: another
 	// named lane cannot claim it (an any-local lane narrows at route time).
 	const modelPin = laneDispatchModelRequirement(item.metadata?.laneDispatch);
@@ -291,9 +294,10 @@ export function dispatchSkip(
 	executor: ServeOptions["executor"] = "codex",
 	coordinated = false,
 	repository?: string,
+	project?: string,
 ): string | undefined {
 	return (
-		revisionDispatchSkip(item, executor, coordinated, repository) ??
+		revisionDispatchSkip(item, executor, coordinated, repository, project) ??
 		liveDispatchSkip(item, comments)
 	);
 }
