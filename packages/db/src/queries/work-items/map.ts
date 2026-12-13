@@ -219,6 +219,8 @@ export async function readWorkMapSnapshot(
 				subject: workInteractions.subject,
 				targetType: workInteractions.targetType,
 				targetId: workInteractions.targetId,
+				creatorType: workInteractions.creatorType,
+				creatorId: workInteractions.creatorId,
 				createdAt: workInteractions.createdAt,
 			})
 			.from(workInteractions)

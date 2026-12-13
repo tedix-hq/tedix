@@ -945,6 +945,21 @@ export async function handleMcpRequest(
 		}
 	}
 
+	// Tedis can read their inbox and outbox. The audit requires a human
+	// owner/admin or an external agent holding the filtered Work's Attempt.
+	if (
+		callerIdentity?.tediId &&
+		(callerIdentity.authType === "tedi" ||
+			callerIdentity.authType === "service")
+	) {
+		cachedData = {
+			...cachedData,
+			tools: cachedData.tools.filter(
+				(tool) => tool.config?.endpoint !== "workInteractions/listAudit",
+			),
+		};
+	}
+
 	// connectionLabel: header takes precedence, then mcpConfig fallback for
 	// forked D1 tools that inherit app-level connection routing.
 	const connectionLabel = headerConnectionLabel ?? mcpConnectionLabel;

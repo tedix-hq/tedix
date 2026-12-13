@@ -165,7 +165,12 @@ const HELD_COMMENT = /held|holds? /i;
 
 export function buildWorkMap(
 	snapshot: WorkMapSnapshot,
-	p: { organizationId: string; now: number; stalledAfterHours: number },
+	p: {
+		organizationId: string;
+		now: number;
+		stalledAfterHours: number;
+		viewerTediId?: string;
+	},
 ): WorkMap {
 	const { now } = p;
 	// Withheld rows (a private review project) must not leak through a kept
@@ -243,14 +248,21 @@ export function buildWorkMap(
 			iso(row.lastEventAt) ?? iso(row.acceptedAt) ?? iso(row.createdAt);
 		const quiet = lastAt ? now - Date.parse(lastAt) >= stalledMs : false;
 
-		for (const ask of waiting.get(row.id) ?? [])
+		for (const ask of waiting.get(row.id) ?? []) {
+			const canOpen =
+				!p.viewerTediId ||
+				(ask.targetType === "tedi" && ask.targetId === p.viewerTediId) ||
+				(ask.creatorType === "tedi" && ask.creatorId === p.viewerTediId);
 			signals.push({
 				kind: "waiting_on_person",
-				reason: `Waiting for an answer to “${ask.subject.slice(0, 200)}”.`,
+				reason: canOpen
+					? `Waiting for an answer to “${ask.subject.slice(0, 200)}”.`
+					: "Waiting for an answer to a Work request.",
 				since: iso(ask.createdAt),
 				actor: principal(ask.targetType, ask.targetId) ?? owner,
-				interactionId: ask.id,
+				...(canOpen ? { interactionId: ask.id } : {}),
 			});
+		}
 		const heldNote =
 			row.laneState === "held" || row.laneState === "blocked"
 				? ((row.lastComment && HELD_COMMENT.test(row.lastComment)

@@ -514,6 +514,84 @@ describe("human MCP consent scope ceiling", () => {
 	});
 });
 
+it("keeps the Work request audit out of a tedi's MCP tool list", async () => {
+	const tools = (
+		[
+			["list_work_interaction_audit", "listAudit"],
+			["list_work_interactions", "listInbox"],
+		] as const
+	).map(([toolId, procedure]) => ({
+		...NATIVE_CATALOG_TOOLS[0]!,
+		id: toolId,
+		toolId,
+		title: toolId,
+		description: toolId,
+		enabled: true,
+		authRequired: true,
+		toolTypeId: "rpc",
+		inputSchema: { type: "object" as const, properties: {} },
+		config: { transport: "rpc", endpoint: `workInteractions/${procedure}` },
+	}));
+	const app: Parameters<typeof handleMcpRequest>[1] = {
+		app: {
+			id: "request-tools",
+			slug: "requests",
+			name: "Requests",
+			domain: null,
+		},
+		metadata: {
+			mcpConfig: {
+				authMode: "authenticated",
+				capabilities: [],
+				enforcePolicies: false,
+			},
+		},
+		tools,
+	};
+	for (const tedi of [true, false]) {
+		const response = await handleMcpRequest(
+			new Request("https://requests.example.test/mcp", {
+				method: "POST",
+				headers: {
+					Accept: "application/json, text/event-stream",
+					"Content-Type": "application/json",
+					"MCP-Protocol-Version": "2026-07-28",
+					"Mcp-Method": "tools/list",
+					"x-tedix-auth-type": tedi ? "service" : "oauth",
+					"x-tedix-auth-user-id": tedi ? "tedi-id" : "owner-id",
+					"x-tedix-auth-scopes": "mcp:messaging.read",
+					...(tedi ? { "x-tedix-auth-tedi-id": "tedi-id" } : {}),
+				},
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					id: 1,
+					method: "tools/list",
+					params: {
+						_meta: {
+							"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+							"io.modelcontextprotocol/clientCapabilities": {},
+						},
+					},
+				}),
+			}),
+			app,
+			createEnv({
+				API_SERVICE: {
+					fetch: async () => Response.json({ json: { skills: [] } }),
+				},
+			}),
+			{ waitUntil: vi.fn() } as unknown as ExecutionContext,
+		);
+		expect(response.status, await response.clone().text()).toBe(200);
+		const { result } = await response.json<{
+			result: { tools: { name: string }[] };
+		}>();
+		const names = result.tools.map((tool) => tool.name);
+		expect(names).toContain("list_work_interactions");
+		expect(names.includes("list_work_interaction_audit")).toBe(!tedi);
+	}
+});
+
 describe("Connect compact protocol organization routing", () => {
 	const organization = {
 		organizationId: "org-id",

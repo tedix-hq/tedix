@@ -100,6 +100,69 @@ describe("buildWorkMap", () => {
 		},
 	);
 
+	it("links only requests the viewing tedi can open while keeping waiting signals", () => {
+		const request = {
+			createdAt: at(3600),
+			targetType: "user" as const,
+			targetId: "u-owner",
+			creatorType: "system" as const,
+			creatorId: "tedix",
+		};
+		const map = buildWorkMap(
+			{
+				...empty,
+				items: [item("a"), item("b"), item("c")],
+				interactions: [
+					{
+						...request,
+						id: "other",
+						subject: "Owner question",
+						workItemId: "a",
+					},
+					{
+						...request,
+						id: "received",
+						subject: "Received",
+						workItemId: "b",
+						targetType: "tedi",
+						targetId: "tedi-viewer",
+					},
+					{
+						...request,
+						id: "sent",
+						subject: "Sent",
+						workItemId: "c",
+						creatorType: "tedi",
+						creatorId: "tedi-viewer",
+					},
+				],
+			},
+			{
+				organizationId: "org_a",
+				now: NOW,
+				stalledAfterHours: 12,
+				viewerTediId: "tedi-viewer",
+			},
+		);
+		expect(map.items.find(({ id }) => id === "a")?.signals[0]).toMatchObject({
+			kind: "waiting_on_person",
+			reason: "Waiting for an answer to a Work request.",
+		});
+		expect(JSON.stringify(map)).not.toContain("Owner question");
+		expect(
+			map.notMoving.map(({ workItemId, interactionId }) => [
+				workItemId,
+				interactionId,
+			]),
+		).toEqual(
+			expect.arrayContaining([
+				["a", undefined],
+				["b", "received"],
+				["c", "sent"],
+			]),
+		);
+	});
+
 	it("detaches kept rows from a withheld parent instead of leaking its id", () => {
 		const map = buildWorkMap(
 			{
