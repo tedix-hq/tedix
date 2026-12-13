@@ -103,6 +103,8 @@ it("keeps a machine visible as its latest report ages from online to offline", a
 		expect(table()?.querySelector("th")?.textContent).toBe("Status");
 		expect(firstCell()?.textContent).toContain("Online");
 		expect(firstCell()?.nextElementSibling?.textContent).toContain("Build Mac");
+		expect(table()?.textContent).toContain("No current report on new runs");
+		expect(container.textContent).not.toMatch(/unknown|admission/i);
 
 		await act(async () => vi.advanceTimersByTimeAsync(120_000));
 		expect(firstCell()?.textContent).toContain("Stale");

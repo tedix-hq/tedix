@@ -7,6 +7,7 @@ import type {
 	WorkMapNotMoving,
 	WorkMapSignal,
 } from "@tedix/api-contract/schemas/work-map";
+import { runnerProblemDetail } from "@tedix/api-contract/utils/runner-problem";
 import type { WorkMapSnapshot } from "@tedix/db/queries/work-items/map";
 
 /** The supervisor's own heartbeat row (CLI 0.19.9+), reported every 20 s. */
@@ -93,7 +94,7 @@ function buildWorkMapLanes(
 			lane: SUPERVISOR_LANE,
 			state: supervisorDown ? "down" : supervisorLate ? "late" : "up",
 			reason: supervisorDown
-				? "No heartbeat: the supervisor stopped or its sign-in failed. Sign-in state is unknown until it reports again; check the machine and run tedix auth status."
+				? "No heartbeat: the supervisor may have stopped or lost its sign-in. Check the machine and run tedix auth status."
 				: supervisorLate
 					? "One heartbeat missed; it is marked down if the next one does not arrive."
 					: fast
@@ -110,9 +111,9 @@ function buildWorkMapLanes(
 			const duty = row.lane.startsWith("task-");
 			const problem =
 				row.topReason && row.topReasonCount
-					? ` Last problem: ${row.topReason} (${row.topReasonCount}× in 30 min).`
+					? ` Last problem: ${runnerProblemDetail(row.topReason)} (${row.topReasonCount}× in 30 min).`
 					: row.duty?.lastProblem
-						? ` Last problem: ${row.duty.lastProblem}`
+						? ` Last problem: ${runnerProblemDetail(row.duty.lastProblem)}`
 						: "";
 			// A runner reported by the supervisor's own sweep: it cannot be fresher
 			// than the supervisor, and its last report is old news once that stops.
@@ -134,7 +135,7 @@ function buildWorkMapLanes(
 				state,
 				reason:
 					(state === "unknown"
-						? "The supervisor is down, so this runner's state is unknown."
+						? "The supervisor is down and cannot report on this runner."
 						: state === "down"
 							? "No report for this runner."
 							: state === "stopped"
@@ -267,7 +268,7 @@ export function buildWorkMap(
 		if (heldNote)
 			signals.push({
 				kind: "held",
-				reason: heldNote,
+				reason: runnerProblemDetail(heldNote),
 				since: lastAt,
 				actor: owner,
 			});

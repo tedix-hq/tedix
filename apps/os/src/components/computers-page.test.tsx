@@ -78,7 +78,8 @@ it("flags a computer after a policy change until its dispatcher reports the new 
 				"Routing out of date · current revision 1",
 			),
 		);
-		expect(machine("legacy-mac")).toContain("Routing revision unknown");
+		expect(machine("legacy-mac")).toContain("Legacy Mac");
+		expect(machine("legacy-mac")).not.toContain("Routing revision");
 		expect(machine("legacy-mac")).not.toContain("Routing out of date");
 
 		await act(async () => {

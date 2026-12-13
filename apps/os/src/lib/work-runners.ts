@@ -231,7 +231,7 @@ export function groupRunnersByMachine(
 		);
 		const machineName =
 			machineReports.find((report) => report.machineName)?.machineName ??
-			"Unknown machine";
+			reporterId;
 		const cliVersion = machineReports.find(
 			(report) => report.cliVersion,
 		)?.cliVersion;

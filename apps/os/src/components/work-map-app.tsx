@@ -67,7 +67,7 @@ const LANE_LABEL: Record<WorkMapLane["state"], string> = {
 	late: "Late",
 	down: "Down",
 	stopped: "Stopped",
-	unknown: "Unknown",
+	unknown: "Not reporting",
 };
 
 const since = (iso: string | null, now: number) =>
@@ -213,10 +213,7 @@ function Lanes({
 		<section aria-labelledby="work-map-lanes" className="grid gap-2">
 			<SectionTitle id="work-map-lanes">Runners and supervisor</SectionTitle>
 			{lanes.length === 0 ? (
-				<Text tone="secondary">
-					No supervisor has ever reported for this organization, so runner state
-					is unknown.
-				</Text>
+				<Text tone="secondary">No runner has reported yet.</Text>
 			) : (
 				<ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2 xl:grid-cols-3">
 					{lanes.map((lane) => (
@@ -464,7 +461,7 @@ function PurposeTree({ map, now }: { map: WorkMap; now: number }) {
 			),
 		};
 	}, [map]);
-	const projectName = new Map(
+	const projects = new Map(
 		map.projects.map((project) => [project.id, project]),
 	);
 	const objectiveTitle = new Map(map.objectives.map((o) => [o.id, o.title]));
@@ -472,14 +469,13 @@ function PurposeTree({ map, now }: { map: WorkMap; now: number }) {
 		(epic) => !epic.parentId || !tree.epicIds.has(epic.parentId),
 	);
 	const byPurpose = group(roots, (epic) => {
-		const objective =
-			epic.objectiveId ??
-			(epic.projectId ? projectName.get(epic.projectId)?.objectiveId : null);
-		return objective
-			? `objective:${objective}`
-			: epic.projectId
-				? `project:${epic.projectId}`
-				: "none";
+		const project = epic.projectId ? projects.get(epic.projectId) : undefined;
+		const objective = epic.objectiveId ?? project?.objectiveId;
+		if (objective && objectiveTitle.get(objective))
+			return `objective:${objective}`;
+		if (project?.name) return `project:${project.id}`;
+		if (objective) return `objective:${objective}`;
+		return epic.projectId ? `project:${epic.projectId}` : "none";
 	});
 	const loose = map.items.filter(
 		(item) => !item.parentId && !tree.epicIds.has(item.id),
@@ -494,16 +490,20 @@ function PurposeTree({ map, now }: { map: WorkMap; now: number }) {
 				<Text tone="secondary">No open Work Items have subtasks.</Text>
 			) : (
 				[...byPurpose].map(([key, epics]) => {
-					const [kind, id] = key.split(":");
+					const [kind, id = ""] = key.split(":");
+					const title = objectiveTitle.get(id);
+					const name = projects.get(id)?.name;
 					const label =
-						kind === "objective"
-							? `Objective: ${objectiveTitle.get(id!) ?? "Unknown objective"}`
-							: kind === "project"
-								? `Project: ${projectName.get(id!)?.name ?? "Unknown project"}`
-								: "No objective or project";
+						kind === "objective" && title
+							? `Objective: ${title}`
+							: kind === "project" && name
+								? `Project: ${name}`
+								: kind === "none"
+									? "No objective or project"
+									: null;
 					return (
 						<div key={key} className="grid gap-2">
-							<Text weight="semibold">{label}</Text>
+							{label ? <Text weight="semibold">{label}</Text> : null}
 							<ul className="m-0 grid list-none gap-2 p-0">
 								{epics.map((epic) => (
 									<EpicNode

@@ -52,6 +52,54 @@ const empty: WorkMapSnapshot = {
 };
 
 describe("buildWorkMap", () => {
+	it.each([
+		[
+			'This Work revision has a retained receipt or retry deadline: Error: Admission not ready: [{"code":"dependencies_blocked","detail":"A blocking dependency is non-terminal"}]',
+			"A blocking dependency is non-terminal",
+		],
+		[
+			"Error: Admission returned no live lease",
+			"The runner did not report details that can be shown here.",
+		],
+	])(
+		"shows plain runner diagnostics when the machine stops reporting (%s)",
+		(topReason, detail) => {
+			const reportedAt = at(600);
+			const map = buildWorkMap(
+				{
+					...empty,
+					heartbeats: [
+						{
+							orgId: "org_a",
+							reporterId: "build-mac",
+							executor: "codex",
+							lane: "primary",
+							running: true,
+							observedAt: reportedAt,
+							reportedAt,
+							lastAdmissionAt: null,
+							topReason,
+							topReasonCount: 3,
+							duty: null,
+							machineName: "Build Mac",
+							cliVersion: null,
+							machineTools: null,
+							reportedBy: null,
+							rulesSkillId: null,
+						},
+					],
+				},
+				{ organizationId: "org_a", now: NOW, stalledAfterHours: 12 },
+			);
+			expect(map.lanes.map((lane) => lane.reason).join(" ")).not.toMatch(
+				/unknown|admission/i,
+			);
+			expect(
+				map.lanes.find((lane) => lane.kind === "runner")?.reason,
+			).toContain(`${detail} (3× in 30 min)`);
+		},
+	);
+
 	it("detaches kept rows from a withheld parent instead of leaking its id", () => {
 		const map = buildWorkMap(
 			{

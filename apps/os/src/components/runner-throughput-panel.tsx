@@ -13,7 +13,12 @@ import {
 } from "./kumo/table";
 import { Text } from "./kumo/text";
 
-const COLUMNS = ["Machine", "Admissions · 12 h", "Commits · 12 h", "Last seen"];
+const COLUMNS = [
+	"Machine",
+	"Runs accepted · 12 h",
+	"Commits · 12 h",
+	"Last seen",
+];
 
 /** Admissions and landed commits each machine reported over the last 12 hours. */
 export function RunnerThroughputPanel({

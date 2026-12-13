@@ -1,5 +1,8 @@
 import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
-import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
+import {
+	runnerProblemDetail,
+	sharedRunnerProblem,
+} from "@tedix/api-contract/utils/runner-problem";
 import { runnerDisplayName } from "./runner-names";
 import { isStaleRunnerReport, runnerStatus } from "./work-runners";
 
@@ -42,47 +45,25 @@ export type RunnerProblemGroup = {
 	count: number;
 };
 
-/**
- * Extracts human-readable text from Admission-not-ready JSON payloads if present.
- */
-function extractAdmissionDetail(reason: string): string {
-	const jsonStart = reason.indexOf("[{");
-	if (jsonStart === -1) return reason;
-	try {
-		const parsed = JSON.parse(reason.slice(jsonStart)) as Array<{
-			code?: string;
-			detail?: string;
-		}>;
-		const details = parsed
-			.map((entry) => entry.detail?.trim())
-			.filter((detail): detail is string => Boolean(detail));
-		if (details.length > 0) return details.join(" · ");
-	} catch {
-		// Truncated JSON from a 500-char cap: pull out the detail field if visible.
-		const detailMatch = /"detail"\s*:\s*"([^"]+)/.exec(reason);
-		if (detailMatch?.[1]) return detailMatch[1];
-	}
-	return reason;
-}
-
 export function parseSkipReason(reason: string): ParsedSkipReason {
 	const trimmed = reason.trim();
 	if (/not_before/i.test(trimmed)) {
 		return {
 			category: "parked",
 			badgeLabel: "Parked",
-			detail: extractAdmissionDetail(trimmed),
+			detail: runnerProblemDetail(trimmed),
 		};
 	}
 
 	// Explicit coordinator hold (added in commit 6871ce4f8c)
 	if (/^Coordinator hold\b/i.test(trimmed)) {
 		const explicit = trimmed.replace(/^Coordinator hold\s*:?\s*/i, "").trim();
+		const detail = explicit ? runnerProblemDetail(explicit) : undefined;
 		return {
 			category: "coordinator_hold",
 			badgeLabel: "Paused",
-			detail: explicit || "Paused until Tedix assigns it",
-			explicitHoldReason: explicit || undefined,
+			detail: detail ?? "Paused until Tedix assigns it",
+			explicitHoldReason: detail,
 		};
 	}
 
@@ -90,7 +71,7 @@ export function parseSkipReason(reason: string): ParsedSkipReason {
 		return {
 			category: "held",
 			badgeLabel: "Paused",
-			detail: extractAdmissionDetail(trimmed),
+			detail: runnerProblemDetail(trimmed),
 		};
 	}
 
@@ -102,7 +83,7 @@ export function parseSkipReason(reason: string): ParsedSkipReason {
 		return {
 			category: "waiting_on_person",
 			badgeLabel: "Waiting for you",
-			detail: extractAdmissionDetail(trimmed),
+			detail: runnerProblemDetail(trimmed),
 		};
 	}
 
@@ -114,7 +95,7 @@ export function parseSkipReason(reason: string): ParsedSkipReason {
 		return {
 			category: "approval",
 			badgeLabel: "Approval required",
-			detail: extractAdmissionDetail(trimmed),
+			detail: runnerProblemDetail(trimmed),
 		};
 	}
 
@@ -124,7 +105,7 @@ export function parseSkipReason(reason: string): ParsedSkipReason {
 		return {
 			category: "quota",
 			badgeLabel: "Usage limit",
-			detail: extractAdmissionDetail(trimmed),
+			detail: runnerProblemDetail(trimmed),
 		};
 	}
 
@@ -132,7 +113,7 @@ export function parseSkipReason(reason: string): ParsedSkipReason {
 		return {
 			category: "parked",
 			badgeLabel: "Parked",
-			detail: extractAdmissionDetail(trimmed),
+			detail: runnerProblemDetail(trimmed),
 		};
 	}
 
@@ -144,7 +125,7 @@ export function parseSkipReason(reason: string): ParsedSkipReason {
 		return {
 			category: "access",
 			badgeLabel: "Access check",
-			detail: extractAdmissionDetail(trimmed),
+			detail: runnerProblemDetail(trimmed),
 		};
 	}
 
@@ -159,7 +140,7 @@ export function parseSkipReason(reason: string): ParsedSkipReason {
 	return {
 		category: "other",
 		badgeLabel: "Passed on",
-		detail: extractAdmissionDetail(trimmed),
+		detail: runnerProblemDetail(trimmed),
 	};
 }
 
@@ -278,8 +259,7 @@ export function groupRunnerProblems(
 				id: "stale_runners",
 				variant: "alert",
 				title: "No computers have reported recently",
-				description:
-					"What your agents are doing is unknown until a computer reports back.",
+				description: "Agent activity will update when a computer reports back.",
 				actionLabel: "Check setup",
 				actionHref: "/install",
 				count: reports.length,
@@ -297,8 +277,9 @@ export function groupRunnerProblems(
 			sharedRunnerProblem(report.topReason?.reason ?? "");
 		if (!cause) continue;
 		const group = shared.get(cause) ?? { runners: [], since: null };
+		const runner = runnerDisplayName(report);
 		group.runners.push(
-			`${runnerDisplayName(report)} (${report.machineName || "Unknown machine"})`,
+			report.machineName ? `${runner} (${report.machineName})` : runner,
 		);
 		const since = report.duty?.problemSince;
 		if (since && (!group.since || Date.parse(since) < Date.parse(group.since)))
@@ -313,7 +294,7 @@ export function groupRunnerProblems(
 				cause === "server"
 					? "A Tedix server problem is stopping agents"
 					: "Agents need to sign in again",
-			description: `${group.runners.join(", ")}. ${group.since ? `Started ${group.since}.` : "Start time unknown."}`,
+			description: `${group.runners.join(", ")}.${group.since ? ` Started ${group.since}.` : ""}`,
 			actionLabel: cause === "server" ? "See details" : "Check sign-in",
 			actionHref: cause === "server" ? "/work?tab=in-progress" : "/install",
 			count: group.runners.length,
@@ -331,7 +312,7 @@ export function groupRunnerProblems(
 			(!report.duty && report.lane === "supervisor-lead");
 		if (isTask) {
 			if (report.duty?.lastProblem) {
-				scheduledProblems.add(report.duty.lastProblem);
+				scheduledProblems.add(runnerProblemDetail(report.duty.lastProblem));
 			}
 			continue;
 		}
@@ -342,7 +323,7 @@ export function groupRunnerProblems(
 		) {
 			downRunners.push(runnerDisplayName(report));
 			if (report.duty?.lastProblem) {
-				downDetails.add(extractAdmissionDetail(report.duty.lastProblem));
+				downDetails.add(runnerProblemDetail(report.duty.lastProblem));
 			}
 		}
 	}

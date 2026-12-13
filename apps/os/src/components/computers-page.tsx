@@ -891,11 +891,11 @@ function ComputerCard({
 								Tedix CLI {group.cliVersion}
 							</Text>
 						) : null}
-						<Text role="caption" tone="secondary">
-							{routingRevisions.length === 0
-								? "Routing revision unknown"
-								: `Routing revision${routingRevisions.length === 1 ? "" : "s"} ${routingRevisions.join(", ")}`}
-						</Text>
+						{routingRevisions.length > 0 ? (
+							<Text role="caption" tone="secondary">
+								{`Routing revision${routingRevisions.length === 1 ? "" : "s"} ${routingRevisions.join(", ")}`}
+							</Text>
+						) : null}
 						{routingBehind ? (
 							<Badge variant="warning">
 								Routing out of date · current revision {currentRoutingRevision}

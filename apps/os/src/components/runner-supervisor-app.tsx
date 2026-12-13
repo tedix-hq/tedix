@@ -8,6 +8,7 @@ import {
 import type { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-items";
 import { RoutingScoreSchema } from "@tedix/api-contract/schemas/routing-mode";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { runnerProblemDetail } from "@tedix/api-contract/utils/runner-problem";
 import type { z } from "zod";
 import { osSupervisorStream } from "@/lib/api";
 import {
@@ -89,7 +90,7 @@ function groupRecentEvents(events: SupervisorEvent[]) {
 
 function memory(bytes: number | undefined) {
 	return bytes === undefined
-		? "Unknown"
+		? null
 		: `${formatNumber(bytes / 1024 ** 3, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GiB`;
 }
 
@@ -503,7 +504,7 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 				name,
 				lanes.length
 					? `${lanes.filter((lane) => lane.running).length}/${lanes.length} runners running`
-					: "No runner status",
+					: "No runner has reported recently",
 				cliVersion ?? MISSING_CLI_REPORT,
 				<time dateTime={lastReport}>{absoluteTime(lastReport)}</time>,
 				writeEnabled == null ? MISSING_CLI_REPORT : writeEnabled ? "On" : "Off",
@@ -511,17 +512,17 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 				memory(machine?.minAvailableMemoryBytes),
 				machine?.holdReason || laneHolds.length ? (
 					<div className="grid gap-1">
-						<Badge variant="warning">Holding admissions</Badge>
+						<Badge variant="warning">New runs paused</Badge>
 						{[...new Set([machine?.holdReason, ...laneHolds])]
-							.filter(Boolean)
+							.filter((reason): reason is string => Boolean(reason))
 							.map((reason) => (
-								<span key={reason!}>{reason}</span>
+								<span key={reason}>{runnerProblemDetail(reason)}</span>
 							))}
 					</div>
 				) : machine ? (
-					"Open"
+					"Can start new runs"
 				) : (
-					"No live admission report"
+					"No current report on new runs"
 				),
 			],
 		};
@@ -580,7 +581,7 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 				provider.name,
 				report.machineName ?? report.reporterId,
 				provider.allowanceLeftPercent == null || !quotaValid
-					? "Unknown"
+					? null
 					: formatPercent(provider.allowanceLeftPercent / 100, 0),
 				quotaValid && provider.resetsAt ? (
 					<time
@@ -753,8 +754,8 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 							"Last report",
 							"Write tools",
 							"Available RAM",
-							"Admission floor",
-							"Admission",
+							"Minimum free RAM",
+							"New runs",
 						]}
 						rows={machinesRows}
 					/>
