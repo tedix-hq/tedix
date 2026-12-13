@@ -37,6 +37,7 @@ import {
 	resolveProviderRouteAssertion,
 } from "../../../services/portable-webmcp-profile";
 import { AUTHZ, authedTedisOs, createError, ErrorCodes } from "./helpers";
+import { requireOrgId } from "../../org-scope";
 
 const exchangeEmbeddedInstallation =
 	authedTedisOs.createEmbeddedProviderSession.use(
@@ -251,11 +252,8 @@ export const validatePortableWebMcpProfileProcedure =
 	authedTedisOs.validatePortableWebMcpProfile
 		.use(AUTHZ.appsRead)
 		.handler(async ({ input, context }) => {
-			if (!context.organizationId) {
-				throw createError(ErrorCodes.UNAUTHORIZED, "No organization");
-			}
 			const installation = await getProviderInstallationById(context.db, {
-				organizationId: context.organizationId,
+				organizationId: requireOrgId(context),
 				installationId: input.installationId,
 			});
 			if (!installation) {
@@ -287,11 +285,9 @@ export const listPortableWebMcpConfigurationsProcedure =
 	authedTedisOs.listPortableWebMcpConfigurations
 		.use(AUTHZ.appsRead)
 		.handler(async ({ context }) => {
-			if (!context.organizationId)
-				throw createError(ErrorCodes.UNAUTHORIZED, "No organization");
 			const configurations = await listProviderPortableWebMcpConfigurations(
 				context.db,
-				context.organizationId,
+				requireOrgId(context),
 			);
 			return await Promise.all(
 				configurations.map(async (configuration) => {
@@ -350,10 +346,9 @@ export const publishPortableWebMcpProfileProcedure =
 	authedTedisOs.publishPortableWebMcpProfile
 		.use(AUTHZ.appsWrite)
 		.handler(async ({ input, context }) => {
-			if (!context.organizationId)
-				throw createError(ErrorCodes.UNAUTHORIZED, "No organization");
+			const organizationId = requireOrgId(context);
 			const installation = await getProviderInstallationById(context.db, {
-				organizationId: context.organizationId,
+				organizationId,
 				installationId: input.installationId,
 			});
 			if (!installation)
@@ -375,7 +370,7 @@ export const publishPortableWebMcpProfileProcedure =
 					"Portable WebMCP profile contains tools that are not admitted",
 				);
 			const result = await publishProviderPortableWebMcpProfile(context.db, {
-				providerOrganizationId: context.organizationId,
+				providerOrganizationId: organizationId,
 				installationId: input.installationId,
 				expectedRevision: input.expectedRevision,
 				profile: input.profile,

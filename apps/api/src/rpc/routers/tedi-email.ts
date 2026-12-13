@@ -219,7 +219,7 @@ function assertOrganizationAccess(
 		if (hasEmailProvisioningAuthority(context)) {
 			return;
 		}
-		throw createError(ErrorCodes.UNAUTHORIZED, "Organization context required");
+		throw createError(ErrorCodes.FORBIDDEN, "Organization context required");
 	}
 	if (
 		context.organizationId !== ownerOrganizationId &&
