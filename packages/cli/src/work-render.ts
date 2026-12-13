@@ -1,5 +1,8 @@
+import {
+	WorkAttemptCheckoutRepositorySchema,
+	WorkAttemptCliRouteSchema,
+} from "@tedix/api-contract/schemas/work-cli-projections";
 import { ListWorkItemRelationsResultSchema } from "@tedix/api-contract/schemas/work-items";
-import { WorkAttemptCliRouteSchema } from "@tedix/api-contract/schemas/work-cli-projections";
 import { cyan, dim, green, red, yellow } from "./format";
 import { type ColorMode, stripControlChars } from "./terminal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -265,6 +268,8 @@ export function renderContextBrief(
 				`  Attempt route: ${metricLabel(executor)} · ${metricLabel(modelProvider)}/${metricLabel(model)}`,
 			);
 		}
+		if (last.checkoutRepository)
+			console.log(`  Lane checkout: ${last.checkoutRepository}`);
 		if (last.runnerMetrics)
 			console.log(
 				`  Runner metrics: ${formatRunnerMetrics(last.runnerMetrics)}`,
@@ -352,12 +357,16 @@ function lastAttemptBrief(attempt: unknown): {
 	summary: string | null;
 	route?: ReturnType<typeof WorkAttemptCliRouteSchema.parse>;
 	runnerMetrics?: Record<string, unknown>;
+	checkoutRepository?: string;
 } | null {
 	if (!isRecord(attempt)) return null;
 	const route = WorkAttemptCliRouteSchema.safeParse(attempt.route).data;
 	return {
 		outcome: String(attempt.outcome ?? attempt.runtimeState ?? "—"),
 		...(route ? { route } : {}),
+		checkoutRepository: WorkAttemptCheckoutRepositorySchema.safeParse(
+			attempt.checkoutRepository,
+		).data,
 		...(isRecord(attempt.runnerMetrics)
 			? { runnerMetrics: attempt.runnerMetrics }
 			: {}),

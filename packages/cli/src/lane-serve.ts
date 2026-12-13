@@ -626,7 +626,10 @@ export class LaneDispatcher {
 		}
 	>();
 	private ownerEnv = laneChildEnv();
-	private repositoryPromise?: Promise<string | undefined>;
+	private repositorySources?: {
+		expiresAt: number;
+		byName: Promise<Map<string, string>>;
+	};
 	private deps: DispatcherDeps;
 	private preflight: ReturnType<typeof cachedExecutorPreflight>;
 	private renewLease: ReturnType<typeof createLaneHeartbeat>;
@@ -927,30 +930,59 @@ export class LaneDispatcher {
 			Math.min(until ?? Number.POSITIVE_INFINITY, now + HELD_ITEM_RECHECK_MS),
 		);
 	}
-	/** GitHub owner/name of this runner's checkout origin, resolved once. */
-	private runnerRepository() {
-		return (this.repositoryPromise ??= this.deps
-			.repository(this.options.repo)
-			.catch(() => undefined));
+	/** Refresh local registrations so a new source can unblock an unchanged Work revision. */
+	private registeredSources(): Promise<Map<string, string>> {
+		const now = Date.now();
+		if (!this.repositorySources || this.repositorySources.expiresAt <= now) {
+			const folders = [
+				this.options.repo,
+				...this.deps.sourceFolders(this.ownerEnv),
+			];
+			this.repositorySources = {
+				expiresAt: now + 30_000,
+				byName: Promise.all(
+					[...new Set(folders)].map(async (folder) => ({
+						folder,
+						name: await this.deps.repository(folder).catch(() => undefined),
+					})),
+				).then((sources) => {
+					const byName = new Map<string, string>();
+					for (const { folder, name } of sources)
+						if (name && !byName.has(name.toLowerCase()))
+							byName.set(name.toLowerCase(), folder);
+					return byName;
+				}),
+			};
+		}
+		return this.repositorySources.byName;
+	}
+	private async sourceFor(required: string) {
+		return (await this.registeredSources()).get(required.toLowerCase());
+	}
+	private async availableRepository(item: DispatchItem) {
+		const required = requiredRepository(item);
+		return required && (await this.sourceFor(required)) ? required : undefined;
 	}
 	/** Project-only runners can keep the server filter. Repository runners
 	 * check the Work's target after listing, including across projects. */
 	private async acceptedProject() {
-		return this.options.project && !(await this.runnerRepository())
+		return this.options.project && !(await this.registeredSources()).size
 			? this.options.project
 			: undefined;
 	}
 	private async pollRevisionSkip(item: DispatchItem) {
 		const cached = this.revisionSkips.get(item.id);
-		if (cached?.version === item.version) return cached.reason;
+		const repository = await this.availableRepository(item);
+		const canCache = !requiredRepository(item);
+		if (canCache && cached?.version === item.version) return cached.reason;
 		const reason = revisionDispatchSkip(
 			item,
 			this.options.executor,
 			this.isCoordinated,
-			await this.runnerRepository(),
+			repository,
 			this.options.project,
 		);
-		if (reason)
+		if (reason && canCache)
 			this.revisionSkips.set(item.id, { version: item.version, reason });
 		else this.revisionSkips.delete(item.id);
 		return reason;
@@ -1266,7 +1298,7 @@ export class LaneDispatcher {
 										[],
 										this.options.executor,
 										this.isCoordinated,
-										await this.runnerRepository(),
+										await this.availableRepository(item),
 										this.options.project,
 									));
 				if (!item || skip) {
@@ -1961,7 +1993,7 @@ export class LaneDispatcher {
 							detail.comments ?? [],
 							this.options.executor,
 							this.isCoordinated,
-							await this.runnerRepository(),
+							await this.availableRepository(current),
 							this.options.project,
 						);
 						if (reason) this.holdRecheck(heldKey);
@@ -2627,7 +2659,7 @@ export class LaneDispatcher {
 							[],
 							this.options.executor,
 							this.isCoordinated,
-							await this.runnerRepository(),
+							await this.availableRepository(item),
 							this.options.project,
 						);
 						if (
@@ -2735,7 +2767,7 @@ export class LaneDispatcher {
 						[],
 						donor,
 						true,
-						await this.runnerRepository(),
+						await this.availableRepository(item),
 						this.options.project,
 					)
 				)
@@ -3299,9 +3331,10 @@ export class LaneDispatcher {
 				machine: machineToolsIdentity(this.ownerEnv).machineName,
 				requiresBrowser: item.workKind === "browser",
 				requiresRepository:
-					(item.workKind !== "research" ||
+					Boolean(requiredRepository(item)) ||
+					((item.workKind !== "research" ||
 						metadata.requiresRepository !== false) &&
-					this.deps.hasRepository(this.options.repo),
+						this.deps.hasRepository(this.options.repo)),
 				keepsTool: keepsItsTool(item),
 			},
 			reviewPolicy,
@@ -4995,6 +5028,7 @@ export class LaneDispatcher {
 								}
 							: {}),
 						repo: adopted.repo,
+						sourceRepo: adopted.sourceRepo,
 						baseCommit: adopted.baseCommit,
 						unpushedCommits: adopted.unpushedCommits,
 						unpushedReason: adopted.unpushedReason,
@@ -5153,6 +5187,13 @@ export class LaneDispatcher {
 				!adopted && latest?.metadata?.dispatchVersion === item.version
 					? latest
 					: undefined;
+			const required = requiredRepository(item);
+			const source = adopted
+				? (adopted.sourceRepo ?? this.options.repo)
+				: required
+					? await this.sourceFor(required)
+					: this.options.repo;
+			if (!source) throw new Error(`Work requires the ${required} repository`);
 			const retry = failedRoute(current);
 			const identityApproval = this.identityApproval(
 				String(assignedExecutor(item)),
@@ -5453,7 +5494,7 @@ export class LaneDispatcher {
 						detail.comments ?? [],
 						this.options.executor,
 						this.isCoordinated,
-						await this.runnerRepository(),
+						required,
 						this.options.project,
 					));
 			if (reason) throw new Error(reason);
@@ -5591,6 +5632,7 @@ export class LaneDispatcher {
 					if (interrupted) {
 						Object.assign(receipt, {
 							repo: interrupted.repo,
+							sourceRepo: interrupted.sourceRepo,
 							baseCommit: interrupted.baseCommit,
 							session: interrupted.session,
 							executorKey: interrupted.executorKey,
@@ -5670,7 +5712,11 @@ export class LaneDispatcher {
 			mkdirSync(dir, { recursive: true, mode: 0o700 });
 			// A checkout evicted to free disk left its work under a Git ref.
 			const evicted: string[] = [];
-			const missing: Array<{ repo: string; attemptId: string }> = [];
+			const missing: Array<{
+				repo: string;
+				attemptId: string;
+				sourceRepo?: string;
+			}> = [];
 			// Checkouts from before main's history was replaced; never resumed.
 			const replaced: string[] = [];
 			if (
@@ -5686,19 +5732,25 @@ export class LaneDispatcher {
 						this.directory,
 						item.id,
 						history.data,
-						(repo, attemptId) => {
-							missing.push({ repo, attemptId });
+						(repo, attemptId, sourceRepo) => {
+							missing.push({ repo, attemptId, sourceRepo });
 						},
 						this.deps.hasRepository,
 					);
+			const sameSource =
+				!foundLane?.repo ||
+				foundLane.repoFree ||
+				(foundLane.sourceRepo ?? this.options.repo) === source;
 			if (
 				!adopted &&
+				sameSource &&
 				foundLane?.repo &&
 				!foundLane.repoFree &&
 				!(await sharesHistoryWithMain(foundLane.repo))
 			)
 				replaced.push(foundLane.repo);
-			const retainedLane = replaced.length ? undefined : foundLane;
+			const retainedLane =
+				sameSource && !replaced.length ? foundLane : undefined;
 			if (
 				!adopted &&
 				retainedLane?.t3Turn &&
@@ -5708,9 +5760,10 @@ export class LaneDispatcher {
 					"Prior T3 turn could still be using the retained checkout",
 				);
 			const wantsRepoFree =
-				!this.deps.hasRepository(this.options.repo) ||
-				(item.workKind === "research" &&
-					item.metadata?.requiresRepository === false);
+				!required &&
+				(!this.deps.hasRepository(source) ||
+					(item.workKind === "research" &&
+						item.metadata?.requiresRepository === false));
 			if (executorTraits.requiresRepository && wantsRepoFree)
 				throw new LocalExecutorCapacityError(
 					"T3 Work requires a registered repository",
@@ -5733,9 +5786,13 @@ export class LaneDispatcher {
 					item.id,
 					`Retained run checkout ${previousLane?.repo} stopped inside an unfinished Git operation and is left untouched; provisioning a fresh worktree`,
 				);
-			for (const { repo, attemptId } of missing) {
-				if (basename(repo) === "task") continue;
-				const ref = await this.deps.evictedWork(this.options.repo, repo);
+			for (const { repo, attemptId, sourceRepo } of missing) {
+				if (
+					basename(repo) === "task" ||
+					(sourceRepo ?? this.options.repo) !== source
+				)
+					continue;
+				const ref = await this.deps.evictedWork(source, repo);
 				if (ref) evicted.push(ref);
 				// A preparation that stops before launch leaves the receipt naming
 				// the same gone checkout; each later try is not a new loss.
@@ -5800,9 +5857,19 @@ export class LaneDispatcher {
 				(!wedgedLane ? previousLane?.repo : undefined) ??
 				(receipt.repoFree
 					? join(dir, "task")
-					: await this.deps.provision(this.options.repo, join(dir, "repo")));
+					: await this.deps.provision(source, join(dir, "repo")));
 			if (receipt.repoFree) mkdirSync(repo, { recursive: true, mode: 0o700 });
 			receipt.repo = repo;
+			receipt.sourceRepo = receipt.repoFree ? undefined : source;
+			const checkoutName =
+				required && !receipt.repoFree
+					? await this.deps.repository(repo)
+					: undefined;
+			if (required && checkoutName?.toLowerCase() !== required.toLowerCase()) {
+				const mismatch = `The lane checkout does not match the required repository ${required}`;
+				if (adopted) throw new RestartResumeFallback(mismatch);
+				throw new Error(mismatch);
+			}
 			// Until admission the receipt names the earlier Attempt whose checkout
 			// it reuses, so a preparation that fails before admission (a read
 			// error, a refusal) leaves the next try that same checkout.
@@ -5816,7 +5883,7 @@ export class LaneDispatcher {
 			receipt.unpushedReason = previousLane?.unpushedReason;
 			const refreshedBase =
 				!adopted && !receipt.repoFree && !wedgedLane && previousLane?.repo
-					? await this.deps.refreshRetainedCheckout(this.options.repo, repo)
+					? await this.deps.refreshRetainedCheckout(source, repo)
 					: undefined;
 			receipt.baseCommit = receipt.repoFree
 				? undefined
@@ -5871,6 +5938,7 @@ export class LaneDispatcher {
 				executorTraits.reusesUnstartedSession &&
 				!adopted &&
 				previous?.itemId === candidate.id &&
+				(previous.repo === repo || (!required && !previous.repo)) &&
 				previous.version === candidate.version &&
 				!previous.attemptId &&
 				!previous.t3Turn &&
@@ -6393,6 +6461,11 @@ export class LaneDispatcher {
 						assignedExecutor(item),
 						assignedExecutor(current.workItem),
 					);
+				if (
+					requiredRepository(current.workItem)?.toLowerCase() !==
+					required?.toLowerCase()
+				)
+					throw new Error("Work repository changed before admission");
 				if (this.admissionClosed) throw new DispatcherStoppingError();
 				const health = this.availability[executor];
 				if (health?.preflightFailed)
@@ -6424,6 +6497,7 @@ export class LaneDispatcher {
 						JSON.stringify({
 							metadata: {
 								dispatchVersion: item.version,
+								checkoutRepository: checkoutName,
 								routing: receipt.routing,
 								...(executorTraits.recordsHostThreadId
 									? { t3ThreadId: thread.thread.id }
@@ -8344,6 +8418,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					// Keep correlation only; a fresh admission still owns the next lease and PID.
 					Object.assign(receipt, {
 						repo: interrupted.repo,
+						sourceRepo: interrupted.sourceRepo,
 						baseCommit: interrupted.baseCommit,
 						session: interrupted.session,
 						executorKey: interrupted.executorKey,
@@ -8683,7 +8758,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			const signature = JSON.stringify([receipt.repo, commits]);
 			if (!commits.length || receipt.unpushedCommented === signature) return;
 			const ref = evictedLaneRef(receipt.repo);
-			const fetchArgs = [this.options.repo, ref]
+			const fetchArgs = [receipt.sourceRepo ?? this.options.repo, ref]
 				.map((arg) => `'${arg.replaceAll("'", "'\\''")}'`)
 				.join(" ");
 			await this.call(
@@ -8708,6 +8783,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 	 */
 	private needsProjectFolder(item: DispatchItem): string | undefined {
 		return item.workKind === "coding" &&
+			!requiredRepository(item) &&
 			!this.deps.hasRepository(this.options.repo)
 			? "This computer has no project folder; code tasks need one"
 			: undefined;
@@ -9540,7 +9616,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					const workCommitsRepo =
 						receipt.repo && existsSync(receipt.repo)
 							? receipt.repo
-							: this.options.repo;
+							: (receipt.sourceRepo ?? this.options.repo);
 					landed = await this.deps.workCommits(
 						workCommitsRepo,
 						receipt.itemId,
@@ -9665,7 +9741,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		const statsRepo =
 			receipt.repo && existsSync(receipt.repo)
 				? receipt.repo
-				: this.options.repo;
+				: (receipt.sourceRepo ?? this.options.repo);
 		const runnerChanges = statsRepo
 			? await laneCommitChanges(statsRepo, receipt.commits ?? [])
 			: null;

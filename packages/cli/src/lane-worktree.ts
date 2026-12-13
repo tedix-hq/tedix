@@ -141,7 +141,7 @@ export function retainedLaneWorktree(
 		externalSessionKey?: string | null;
 		metadata?: Record<string, unknown> | null;
 	}>,
-	onMissing?: (repo: string, attemptId: string) => void,
+	onMissing?: (repo: string, attemptId: string, sourceRepo?: string) => void,
 	hasRepository = (repo: string) => existsSync(join(repo, ".git")),
 ) {
 	// A rejected Attempt is a run that ended incomplete (its push refused, a
@@ -181,7 +181,7 @@ export function retainedLaneWorktree(
 				!existsSync(row.repo) ||
 				(!row.repoFree && !hasRepository(row.repo))
 			) {
-				onMissing?.(row.repo, attemptId);
+				onMissing?.(row.repo, attemptId, row.sourceRepo);
 				return false;
 			}
 			return true;
@@ -549,6 +549,18 @@ export async function cleanupLaneWorktree(
 			return undefined;
 		}
 	};
+	// A checkout with no receipt can still belong to a secondary source.
+	// Use its common directory so removal works without its run-local gitdir.
+	if (existsSync(join(destination, ".git"))) {
+		const paths = await run(destination, [
+			"rev-parse",
+			"--path-format=absolute",
+			"--git-common-dir",
+			"--git-dir",
+		]);
+		const [common, gitDir] = paths?.stdout.trimEnd().split("\n") ?? [];
+		if (common && gitDir && common !== gitDir) source = common;
+	}
 	const registration = async () => {
 		const list = await run(source, ["worktree", "list", "--porcelain", "-z"]);
 		if (!list) return undefined;
@@ -1084,6 +1096,10 @@ export async function provisionLaneWorktree(
 			await lockLaneWorktree(source, destination);
 			return destination;
 		}
+	}
+	// A prior run may have used a different source. Leave its Git
+	// registration and working files where they are.
+	if (isRegistered(destination) || existsSync(join(destination, ".git"))) {
 		let next = 2;
 		while (
 			isRegistered(`${destination}-${next}`) ||

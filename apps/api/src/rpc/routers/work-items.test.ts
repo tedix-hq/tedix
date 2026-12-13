@@ -1398,6 +1398,7 @@ describe("bounded CLI projections", () => {
 		};
 		const metadata = {
 			detail: "internal",
+			checkoutRepository: "example/web",
 			routing: { ...route, rule: "fixture" },
 		};
 		allowDirectAttemptSeeds();
@@ -1434,6 +1435,7 @@ describe("bounded CLI projections", () => {
 		expect(a.data).toHaveLength(1);
 		expect(a.data[0]).not.toHaveProperty("metadata");
 		expect(a.data[0]?.route).toEqual(route);
+		expect(a.data[0]?.checkoutRepository).toBe("example/web");
 		expect(a.nextCursor).not.toBeNull();
 		const other = "00000000-0000-4000-8000-000000000022";
 		seed({ id: other });

@@ -7,7 +7,7 @@ import {
 	verifyRepositoryLaneResult,
 } from "./lane-result";
 import { setImmediate } from "node:timers/promises";
-import { existsSync, statfsSync } from "node:fs";
+import { existsSync, readdirSync, statfsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { cachedExecutorBudgets, readExecutorBudgets } from "./lane-budget";
 import type {
@@ -81,6 +81,7 @@ export interface DispatcherDeps {
 	hasRepository: (folder: string) => boolean;
 	/** GitHub owner/name of the runner checkout's origin, when it has one. */
 	repository: (folder: string) => Promise<string | undefined>;
+	sourceFolders: (env: NodeJS.ProcessEnv) => string[];
 	runners: typeof readRunnerDuties;
 	health: typeof collectDispatcherHealth;
 	cli: typeof cli;
@@ -196,6 +197,19 @@ export const defaultDeps: DispatcherDeps = {
 	hasRepository: (folder) =>
 		existsSync(join(folder, ".git")) || existsSync(join(folder, "HEAD")),
 	repository: checkoutRepository,
+	sourceFolders: (env) => {
+		const root = join(tedixConfigDir(env), "runner-repos");
+		try {
+			return readdirSync(root, { withFileTypes: true })
+				.filter((entry) => entry.isDirectory())
+				.map(({ name }) => join(root, name))
+				.filter((folder) => existsSync(join(folder, ".git")))
+				.sort();
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+			throw error;
+		}
+	},
 	runners: readRunnerDuties,
 	health: collectDispatcherHealth,
 	cli,

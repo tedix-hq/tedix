@@ -281,6 +281,8 @@ export interface Receipt {
 	notBeforeDeferred?: boolean;
 	admissionState?: "not_sent" | "unknown" | "rejected" | "admitted";
 	repo?: string;
+	/** Local source checkout whose Git registration and refs this run uses. */
+	sourceRepo?: string;
 	repoFree?: boolean;
 	baseCommit?: string;
 	commits?: string[];

@@ -16,6 +16,7 @@ import {
 } from "./delegated-closeout";
 import {
 	WorkAttemptCliRouteSchema,
+	WorkAttemptCheckoutRepositorySchema,
 	WorkAttemptCliRowSchema,
 	ListWorkAttemptCliProjectionResultSchema,
 } from "@tedix/api-contract/schemas/work-cli-projections";
@@ -771,6 +772,9 @@ export const listAttemptCliProjectionProcedure =
 						runnerMetrics: row.metadata.runnerMetrics,
 						route: WorkAttemptCliRouteSchema.safeParse(row.metadata.routing)
 							.data,
+						checkoutRepository: WorkAttemptCheckoutRepositorySchema.safeParse(
+							row.metadata.checkoutRepository,
+						).data,
 						metadata: await canonicalSettlementMetadata(resolver, row.metadata),
 					}),
 				),

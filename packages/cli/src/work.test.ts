@@ -671,6 +671,7 @@ test.each([
 							finishedAt: time,
 							summary: null,
 							route,
+							checkoutRepository: "example/web",
 							runnerMetrics,
 						},
 					],
@@ -680,11 +681,12 @@ test.each([
 			return { workItem: { id: ITEM, title: "Metrics example" } };
 		};
 		const human = makeContext({}, undefined, respond, { json: false });
-		const humanResult = await capture(`context ${ITEM}`, human.ctx);
+		const humanResult = await capture(`show ${ITEM}`, human.ctx);
 		expect(humanResult.code).toBe(0);
 		expect(humanResult.out).toContain(
 			"  Attempt route: opencode · lmstudio/qwen/example-4b",
 		);
+		expect(humanResult.out).toContain("  Lane checkout: example/web");
 		expect(
 			humanResult.out.filter((line) => line.includes("Runner metrics:")),
 		).toEqual([
@@ -696,6 +698,7 @@ test.each([
 		expect(jsonResult.code).toBe(0);
 		expect(JSON.parse(jsonResult.out.join("\n")).lastAttempt).toMatchObject({
 			route,
+			checkoutRepository: "example/web",
 			runnerMetrics,
 		});
 	},

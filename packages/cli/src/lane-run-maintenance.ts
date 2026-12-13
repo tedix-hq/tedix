@@ -839,7 +839,7 @@ export class RunMaintenance {
 		const freeBefore = present ? this.deps.freeDiskBytes(this.directory) : 0;
 		if (
 			await this.deps.cleanup(
-				this.options.repo,
+				receipt.sourceRepo ?? this.options.repo,
 				receipt.repo!,
 				isSettlementOutcome(receipt.outcome) ? "terminal" : retained,
 				this.noteRefusal(receipt.repo!, refused),

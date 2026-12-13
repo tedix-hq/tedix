@@ -141,6 +141,9 @@ export const WorkAttemptCliRouteSchema = z.object({
 	modelProvider: z.string().min(1).max(200),
 	model: z.string().min(1).max(512),
 });
+export const WorkAttemptCheckoutRepositorySchema = z
+	.string()
+	.regex(/^[\w.-]+\/[\w.-]+$/);
 
 export const WorkAttemptCliRowSchema = WorkAttemptSchema.pick({
 	id: true,
@@ -159,6 +162,7 @@ export const WorkAttemptCliRowSchema = WorkAttemptSchema.pick({
 	.extend({
 		runnerMetrics: JsonRecordSchema.optional(),
 		route: WorkAttemptCliRouteSchema.optional(),
+		checkoutRepository: WorkAttemptCheckoutRepositorySchema.optional(),
 	})
 	.strict();
 export const WorkEvidenceCliRowSchema = WorkEvidenceSchema.pick({

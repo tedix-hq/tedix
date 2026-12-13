@@ -194,11 +194,8 @@ export function coordinatorSkip(item: DispatchItem): string | undefined {
 }
 
 /**
- * The GitHub owner/name a local runner checkout must match before it may
- * claim this Work: an explicit coordinator pin on the dispatch plan wins,
- * then the repository identity repository-bound Work carries in provenance.
- * Both are read leniently so malformed stored data fails closed — the Work
- * is skipped everywhere — instead of silently dropping the requirement.
+ * The GitHub owner/name a runner needs as a source to claim this Work.
+ * An explicit coordinator pin wins over the repository in Work provenance.
  */
 export function requiredRepository(item: DispatchItem): string | undefined {
 	const plan = item.metadata?.laneDispatch;

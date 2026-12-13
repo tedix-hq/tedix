@@ -20,8 +20,14 @@ import { laneTurnOutputPaths } from "./lane-output";
 import { machineAdmission } from "./lane-machine-admission";
 import { LaneDispatcher, followUpRefusal, runLaneServe } from "./lane-serve";
 import { parseServeOptions, type ServeOptions } from "./lane-serve-options";
-import { canPushRetainedLane, landedDeployments } from "./lane-landing";
+import { defaultDeps } from "./lane-dispatcher-deps";
 import {
+	canPushRetainedLane,
+	checkoutRepository,
+	landedDeployments,
+} from "./lane-landing";
+import {
+	cleanupLaneWorktree,
 	provisionLaneWorktree,
 	refreshRetainedLaneWorktree,
 } from "./lane-worktree";
@@ -1664,11 +1670,11 @@ it("keeps the selected organization and workspace when dropping inherited identi
 	).toEqual(env);
 });
 
-function gitFixture() {
+function gitFixture(sourceDirectory = "source") {
 	const root = mkdtempSync(join(tmpdir(), "lane-git-test-"));
 	dirs.push(root);
-	const repo = join(root, "source");
-	mkdirSync(repo);
+	const repo = join(root, sourceDirectory);
+	mkdirSync(repo, { recursive: true });
 	const git = (args: string[], cwd = repo) => {
 		const result = spawnSync("git", args, { cwd, encoding: "utf8" });
 		if (result.status !== 0) throw new Error(result.stderr);
@@ -1794,6 +1800,56 @@ it("keeps a registered worktree holding unlanded commits and provisions beside i
 		`${destination}-2`,
 	);
 	expect(git(["rev-parse", "HEAD"], destination)).toBe(local);
+}, 30_000);
+
+it("claims repository-bound Work from a registered secondary source", async () => {
+	const secondary = gitFixture("runner-repos/web-local");
+	const remote = "https://github.com/example/web.git";
+	secondary.git([
+		"config",
+		`url.${join(secondary.root, "origin.git")}.insteadOf`,
+		remote,
+	]);
+	secondary.git(["remote", "set-url", "origin", remote]);
+	const f = fixture();
+	f.items.splice(2);
+	f.items[0]!.projectId = "44444444-4444-4444-8444-444444444444";
+	f.items[0]!.metadata = {
+		executor: "codex",
+		laneDispatch: { repository: "Example/Web" },
+	};
+	f.items[0]!.provenance = { githubFullName: "example/other" };
+	f.items[1]!.provenance = { githubFullName: "example/other" };
+	f.deps.hasRepository = defaultDeps.hasRepository;
+	f.deps.sourceFolders = () =>
+		defaultDeps.sourceFolders({ TEDIX_CONFIG_DIR: secondary.root });
+	f.deps.repository = checkoutRepository;
+	f.deps.provision = provisionLaneWorktree;
+	f.control.declareCompleted = false;
+	f.control.exitCode = 1;
+	f.control.releaseTurnsImmediately = true;
+	const runner = f.restart();
+
+	await runner.tick();
+	await runner.drain();
+	const starts = f.events.filter(
+		(event) => event.verb === "start" && event.input,
+	);
+	expect(starts).toHaveLength(1);
+	expect(starts[0]!.args).toContain(f.items[0]!.id);
+	expect(starts[0]!.input?.metadata).toMatchObject({
+		checkoutRepository: "example/web",
+	});
+	const receipt = JSON.parse(
+		readFileSync(join(f.dir, `${f.items[0]!.id}-2.json`), "utf8"),
+	);
+	expect(receipt.sourceRepo).toBe(secondary.repo);
+	expect(await checkoutRepository(receipt.repo)).toBe("example/web");
+	expect(secondary.git(["worktree", "list"])).toContain(receipt.repo);
+	expect(
+		await cleanupLaneWorktree(f.config.repo, receipt.repo, () => false),
+	).toBe(true);
+	expect(secondary.git(["worktree", "list"])).not.toContain(receipt.repo);
 }, 30_000);
 
 it("reuses and refreshes the same checkout after a failed Attempt", async () => {
