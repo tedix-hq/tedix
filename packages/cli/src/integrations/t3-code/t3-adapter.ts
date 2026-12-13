@@ -379,6 +379,30 @@ function t3Session(
 		async isIdle() {
 			return t3Idle((await readT3Thread(snapshot.sessionId, 0)).thread);
 		},
+		async isTurnStopped() {
+			try {
+				const { thread: current } = await showT3Thread(snapshot.sessionId, 0);
+				if (!t3Idle(current)) return false;
+				// Let the watcher deliver any recorded terminal result for this turn.
+				if (
+					watching &&
+					((current.latestRunId === watching && current.status !== "idle") ||
+						t3LaterRun(current, watching))
+				)
+					await watchDone;
+				return true;
+			} catch (error) {
+				if (
+					error instanceof Error &&
+					!(error instanceof T3Unavailable) &&
+					error.message.startsWith(
+						`Thread ${snapshot.sessionId} is no longer available`,
+					)
+				)
+					return true;
+				throw error;
+			}
+		},
 		async confirmStallSafe() {
 			if (!watching || !liveness || liveness.busy) return false;
 			const { progress } = liveness;

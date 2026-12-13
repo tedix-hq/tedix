@@ -146,6 +146,8 @@ export interface AgentSession {
 		link?: string;
 	};
 	isIdle?(): Promise<boolean>;
+	/** Read once. True when the observed turn is no longer running or the session is gone. */
+	isTurnStopped?(): Promise<boolean>;
 	startTurn(turn: AgentTurn): Promise<void>;
 	steer?(turn: AgentTurn): Promise<boolean>;
 	interrupt?(): Promise<void>;

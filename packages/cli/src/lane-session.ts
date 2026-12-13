@@ -68,18 +68,44 @@ export async function runSessionTurn(
 	let stalled = false;
 	let waiting = false;
 	let message = "";
+	let finalMessage: string | undefined;
 	let stopTimer: ReturnType<typeof setTimeout> | undefined;
+	let stopPoll: ReturnType<typeof setInterval> | undefined;
 	let checkTimer: ReturnType<typeof setInterval> | undefined;
 	let turnTimer: ReturnType<typeof setTimeout> | undefined;
-	let stopUnconfirmed = false;
+	const stopConfirmation = Promise.withResolvers<boolean>();
 	let closing: Promise<void> | undefined;
 	const close = () => (closing ??= session.close());
+	const clearStopTimers = () => {
+		clearTimeout(stopTimer);
+		clearInterval(stopPoll);
+		stopTimer = undefined;
+	};
+	const finishStop = (confirmed: boolean) => {
+		if (stopTimer === undefined) return;
+		clearStopTimers();
+		stopConfirmation.resolve(confirmed);
+		void close().catch(() => {});
+	};
 	const startStopTimer = () => {
+		if (stopped) return;
 		stopped = true;
-		stopTimer = setTimeout(() => {
-			stopUnconfirmed = true;
-			void close().catch(() => {});
-		}, 30_000);
+		stopTimer = setTimeout(() => finishStop(false), 30_000);
+		const readStopped = session.isTurnStopped;
+		if (readStopped) {
+			let reading = false;
+			stopPoll = setInterval(async () => {
+				if (reading) return;
+				reading = true;
+				try {
+					if (await readStopped.call(session)) finishStop(true);
+				} catch {
+					// A missed state read does not confirm that the turn ended.
+				} finally {
+					reading = false;
+				}
+			}, 1000);
+		}
 	};
 	const stop = () => {
 		if (stopped) return;
@@ -163,13 +189,42 @@ export async function runSessionTurn(
 		checkTimer = setInterval(checkStop, 1000);
 		if (stopAt !== undefined)
 			turnTimer = setTimeout(stop, Math.max(0, stopAt - Date.now()));
+		const finishTurn = (succeeded: boolean, resultMessage: string) => {
+			state.turns =
+				baseTurns + Math.max(succeeded ? 1 : 0, telemetry?.turns ?? 0);
+			const reason = checkLimits(false);
+			if (!reason && succeeded) options.onLimitState?.({ ...state });
+			return {
+				...telemetry,
+				exit: reason ? 1 : waiting ? 2 : succeeded ? 0 : 1,
+				message:
+					reason ??
+					(waiting
+						? "Agent is waiting for a provider request in its session"
+						: stalled && !succeeded
+							? `The dispatcher stopped the turn after a stall warning. ${resultMessage}`
+							: resultMessage),
+			};
+		};
+		const finishInterrupted = () => {
+			const answer = stopped ? finalMessage : undefined;
+			return finishTurn(!!answer, answer || "Agent turn interrupted");
+		};
 		const events = session.events[Symbol.asyncIterator]();
 		for (;;) {
 			const { value: event, done } = await events.next();
-			if (stopUnconfirmed)
-				throw new Error("Agent run stop could not be confirmed");
-			if (done)
-				throw new Error("Agent observation ended before the turn settled");
+			if (done) {
+				if (!stopped)
+					throw new Error("Agent observation ended before the turn settled");
+				break;
+			}
+			if (
+				stopped &&
+				!closing &&
+				event.type === "session_status" &&
+				event.status === "closed"
+			)
+				return finishInterrupted();
 			if (!("turnId" in event) || event.turnId !== turnId) continue;
 			if (event.type === "turn_snapshot") {
 				options.onAgentEvent?.(Date.now());
@@ -187,34 +242,26 @@ export async function runSessionTurn(
 				stop();
 			} else if (event.type === "message" && event.role === "assistant") {
 				message = event.text;
+				if (event.phase === "final" || /^TEDIX_LANE_RESULT /m.test(message))
+					finalMessage = message;
 			} else if (event.type === "turn_observation_lost") {
-				throw new Error(event.message);
+				if (!stopped) throw new Error(event.message);
+				break;
 			} else if (event.type === "turn_terminal") {
-				const succeeded = event.status === "completed";
-				state.turns =
-					baseTurns + Math.max(succeeded ? 1 : 0, telemetry?.turns ?? 0);
-				if (event.status === "failed") message = event.failure.message;
-				if (event.status === "interrupted") message = "Agent turn interrupted";
-				if (stalled && !succeeded)
-					message = `The dispatcher stopped the turn after a stall warning. ${message}`;
-				const reason = checkLimits(false);
-				if (!reason && succeeded) options.onLimitState?.({ ...state });
-				return {
-					...telemetry,
-					exit: reason ? 1 : waiting ? 2 : succeeded ? 0 : 1,
-					message:
-						reason ??
-						(waiting
-							? "Agent is waiting for a provider request in its session"
-							: message),
-				};
+				if (event.status === "interrupted") return finishInterrupted();
+				if (event.status === "failed")
+					return finishTurn(false, event.failure.message);
+				return finishTurn(true, message);
 			}
 		}
+		if (!(await stopConfirmation.promise))
+			throw new Error("Agent run stop could not be confirmed");
+		return finishInterrupted();
 	} catch (error) {
 		if (pending) throw new AgentTurnUnconfirmedError(String(error));
 		throw error;
 	} finally {
-		clearTimeout(stopTimer);
+		clearStopTimers();
 		clearTimeout(turnTimer);
 		clearInterval(checkTimer);
 		await close();

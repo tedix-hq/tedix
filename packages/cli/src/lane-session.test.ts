@@ -1,7 +1,30 @@
-import { expect, test } from "bun:test";
+import { expect, test, vi } from "bun:test";
 import type { AgentSession, AgentSessionSnapshot } from "./agent-adapter";
 import { AgentEvents, AgentRuntime } from "./agent-runtime";
 import { runSessionTurn } from "./lane-session";
+
+async function manage(session: AgentSession) {
+	const runtime = new AgentRuntime({
+		capabilities: () => ({
+			resume: "native",
+			interrupt: true,
+			steering: false,
+			longLivedProcess: true,
+			pushesStatus: true,
+			terminalStatusQuality: "strong",
+			approvals: false,
+		}),
+		probe: async () => ({
+			installed: true,
+			signedIn: null,
+			models: null,
+			quota: null,
+		}),
+		openSession: async () => session,
+	});
+	const managed = await runtime.openSession({ cwd: "/test", settings: {} });
+	return { runtime, session: managed };
+}
 
 test.each(["idle", "cancelled"] as const)(
 	"waits for a busy session and handles %s before sending",
@@ -48,27 +71,9 @@ test.each(["idle", "cancelled"] as const)(
 				events.end();
 			},
 		};
-		const runtime = new AgentRuntime({
-			capabilities: () => ({
-				resume: "native",
-				interrupt: true,
-				steering: false,
-				longLivedProcess: true,
-				pushesStatus: true,
-				terminalStatusQuality: "strong",
-				approvals: false,
-			}),
-			probe: async () => ({
-				installed: true,
-				signedIn: null,
-				models: null,
-				quota: null,
-			}),
-			openSession: async () => session,
-		});
-		const managed = await runtime.openSession({ cwd: "/test", settings: {} });
+		const managed = await manage(session);
 		const result = await runSessionTurn(
-			{ runtime, session: managed },
+			managed,
 			"brief",
 			{
 				async beforeSend() {
@@ -83,5 +88,91 @@ test.each(["idle", "cancelled"] as const)(
 				? ["busy", "idle", "beforeSend", "send", "close"]
 				: ["busy", "close"],
 		);
+	},
+);
+
+test.each(["answered", "interrupted", "unconfirmed"] as const)(
+	"stopping the session settles as %s",
+	async (outcome) => {
+		const events = new AgentEvents();
+		const result = 'TEDIX_LANE_RESULT {"outcome":"completed"}';
+		const turnId = "stopping-turn";
+		let pending: AgentSessionSnapshot["pending"];
+		let stopping = false;
+		let reads = 0;
+		let closes = 0;
+		const interruptRequested = Promise.withResolvers<void>();
+		const managed = await manage({
+			events,
+			async startTurn({ marker }) {
+				pending = { marker, turnId };
+				events.push({
+					type: "message",
+					turnId,
+					role: "assistant",
+					text: outcome === "answered" ? result : "Still working",
+				});
+			},
+			async interrupt() {
+				interruptRequested.resolve();
+				if (outcome === "unconfirmed") return;
+				events.push({
+					type: "turn_observation_lost",
+					turnId,
+					message: "Session disappeared while stopping",
+				});
+				throw new Error(
+					"Session disappeared before interrupt was acknowledged",
+				);
+			},
+			async isTurnStopped() {
+				reads++;
+				return outcome !== "unconfirmed" && reads === 2;
+			},
+			async recover() {
+				throw new Error("Unexpected recovery");
+			},
+			snapshot: () => ({
+				version: 1,
+				sessionId: "test",
+				cwd: "/test",
+				settings: {},
+				pending,
+			}),
+			async close() {
+				closes++;
+				events.push({ type: "session_status", status: "closed" });
+				events.end();
+			},
+		});
+		vi.useFakeTimers();
+		try {
+			const run = runSessionTurn(managed, "brief", {
+				onTurnStarted: () => {
+					stopping = true;
+				},
+				shouldStop: () => stopping,
+			});
+			await interruptRequested.promise;
+			if (outcome === "unconfirmed") {
+				vi.advanceTimersByTime(30_000);
+				await expect(run).rejects.toThrow(
+					"Agent run stop could not be confirmed",
+				);
+			} else {
+				vi.advanceTimersByTime(1000);
+				await Promise.resolve();
+				vi.advanceTimersByTime(1000);
+				expect(await run).toEqual(
+					outcome === "answered"
+						? { exit: 0, message: result }
+						: { exit: 1, message: "Agent turn interrupted" },
+				);
+				expect(reads).toBe(2);
+			}
+		} finally {
+			vi.useRealTimers();
+		}
+		expect(closes).toBe(1);
 	},
 );
