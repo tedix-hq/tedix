@@ -628,6 +628,46 @@ describe("Work interaction canonical actor projections", () => {
 		},
 	);
 
+	it("keeps a replacement review card out of the asking session's delivery feed", async () => {
+		const { sqlite, other, target } = fixture();
+		const request = await other.create({
+			workItemId: WORK_ITEM_ID,
+			kind: "question",
+			subject: "Delete the paused copy?",
+			prompt: "Delete before it resumes?",
+			reason: "Deletion needs a decision.",
+			requestedFrom: { type: "user", id: "target-id" },
+			metadata: {
+				sessionId: "00000000-0000-4000-8000-000000000009",
+				decisionSources: [
+					{ kind: "work", id: WORK_ITEM_ID, version: 1, commentCount: 0 },
+				],
+			},
+		});
+		await target.respond({
+			requestId: request.id,
+			expectedRequestVersion: request.version,
+			responseKind: "answer",
+			body: "Yes: Delete",
+			resolvesRequest: true,
+		});
+		sqlite
+			.prepare("UPDATE work_items SET disposition='completed' WHERE id=?")
+			.run(WORK_ITEM_ID);
+
+		const pending = await other.listUndelivered({});
+		expect(pending.data).toHaveLength(1);
+		const [review] = (await target.listInbox({ states: ["cancelled"] })).data;
+		expect(review?.request.metadata.replacesDecisionId).toBe(request.id);
+		expect(pending.data[0]?.body).toContain("Do not act on the earlier answer");
+		expect(pending.data[0]?.body).not.toContain(review!.request.id);
+		await expect(
+			other.get({ requestId: review!.request.id }),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+	});
+
 	it("learns the canonical Work project while keeping the decision personal", async () => {
 		const { sqlite, owner, target } = fixture();
 		const projectId = "00000000-0000-4000-8000-000000000004";

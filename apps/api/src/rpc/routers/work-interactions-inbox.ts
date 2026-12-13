@@ -543,8 +543,15 @@ export const listUndeliveredProcedure = readOs.listUndelivered.handler(
 			const changed =
 				request &&
 				(await recheckDecisionAction(context.db, request, observedAt));
-			if (changed)
-				row.body = `Do not act on the earlier answer. ${changed.change} Review the fresh card ${changed.requestId}.`;
+			if (!changed) continue;
+			// A replacement belongs to the person asked. The change description
+			// can also contain a card ID addressed to that person.
+			const detail =
+				changed.requestId &&
+				(caller.type !== "user" || caller.id !== request?.targetId)
+					? "The facts behind the decision have changed."
+					: changed.change;
+			row.body = `Do not act on the earlier answer. ${detail}`;
 		}
 		return {
 			data: rows.flatMap((row) =>
