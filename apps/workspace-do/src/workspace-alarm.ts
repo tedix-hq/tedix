@@ -1,0 +1,242 @@
+import type { SqlActivityRecords } from "./activity-records";
+import type { SqlAccountabilityAdapter } from "./adapters";
+import { withWorkspaceCoreStore } from "./core-store";
+import type { WorkspaceEnv, WorkspaceScope } from "./env";
+import type { SqlEventLedger } from "./event-ledger";
+import { workspaceLog, type WorkspaceLogFields } from "./log";
+import type { WorkspaceStorage } from "./runtime";
+import { turnFailure } from "./wire";
+import type { createWorkspaceActivity } from "./workspace-activity";
+import type { TurnPolicy, WorkspaceCodeRun } from "./workspace-binding-call";
+import type { TurnRow } from "./workspace-chat-rows";
+import type { createWorkspaceChatSchedules } from "./workspace-chat-schedules";
+import type { createWorkspaceConversationWork } from "./workspace-conversation-work";
+import type { createWorkspaceMessageQueue } from "./workspace-message-queue";
+import type { createWorkspaceOutputProjection } from "./workspace-output-projection";
+import type { createWorkspaceOutputTransfers } from "./workspace-output-transfers";
+import type { createWorkspaceRunReports } from "./workspace-run-reports";
+
+const TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
+
+interface Host {
+	readonly env: WorkspaceEnv;
+	readonly ctx: DurableObjectState;
+	readonly store: WorkspaceStorage;
+	readonly events: Pick<SqlEventLedger, "append" | "trim">;
+	readonly running: Map<string, AbortController>;
+	readonly codeRuns: Map<string, WorkspaceCodeRun>;
+	readonly turnPolicies: Map<string, TurnPolicy>;
+	readonly waiters: Map<string, Array<() => void>>;
+	readonly activity: Pick<
+		ReturnType<typeof createWorkspaceActivity>,
+		"flushActivity" | "flushActivityPush" | "usageUnpublished"
+	>;
+	readonly activityRecords: Pick<SqlActivityRecords, "list">;
+	readonly chatSchedules: Pick<
+		ReturnType<typeof createWorkspaceChatSchedules>,
+		"deliverChatSchedules"
+	>;
+	readonly conversationWork: Pick<
+		ReturnType<typeof createWorkspaceConversationWork>,
+		"flushConversationWork"
+	>;
+	readonly ledger: Pick<SqlAccountabilityAdapter, "list">;
+	readonly projection: Pick<
+		ReturnType<typeof createWorkspaceOutputProjection>,
+		"serializePublish" | "flushOutputProjections" | "pendingOutputProjections"
+	>;
+	readonly queue: Pick<
+		ReturnType<typeof createWorkspaceMessageQueue>,
+		"startQueuedMessage" | "queuedMessages" | "returnQueuedMessage"
+	>;
+	readonly runReports: Pick<
+		ReturnType<typeof createWorkspaceRunReports>,
+		"retryRunReports" | "runReportRetries"
+	>;
+	readonly transfers: Pick<
+		ReturnType<typeof createWorkspaceOutputTransfers>,
+		"outputTransfers" | "runOutputTransfer"
+	>;
+	readonly keepaliveMs: number;
+	bindScope(scope: WorkspaceScope): void;
+	diagnostics(): Partial<WorkspaceLogFields>;
+	forgetBrowserView(conversationId: string, turnId: string): void;
+	forgetTurnConnections(turnId: string): void;
+	showOpenAppDrafts(conversationId: string, turnId: string): void;
+	scheduleAlarm(due: number): Promise<void>;
+	turn(turnId: string): TurnRow | undefined;
+}
+
+export function createWorkspaceAlarm(host: Host) {
+	async function alarm(alarmInfo?: AlarmInvocationInfo) {
+		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
+			try {
+				await runAlarm();
+			} catch (error) {
+				workspaceLog.error("Workspace alarm failed; the runtime retries it", {
+					event: "workspace.alarm_failed",
+					error,
+					retryCount: alarmInfo?.retryCount ?? 0,
+					...host.diagnostics(),
+				});
+				throw error;
+			}
+		});
+	}
+
+	async function runAlarm() {
+		for (const turn of host.store.exec<TurnRow>(
+			"SELECT * FROM turns WHERE status = 'running'",
+		)) {
+			const [last] = host.store.exec<{ at: string | null }>(
+				"SELECT max(at) AS at FROM events WHERE turn_id = ?",
+				turn.turn_id,
+			);
+			const reason = !host.running.has(turn.turn_id)
+				? "no_executor"
+				: Date.now() - Date.parse(last?.at ?? turn.started_at) >=
+					  TURN_IDLE_TIMEOUT_MS
+					? "idle"
+					: null;
+			if (!reason) continue;
+			workspaceLog.warn("Workspace alarm stopped a turn", {
+				event: "workspace.turn_stopped",
+				reason,
+				...host.diagnostics(),
+			});
+			stopTurn(
+				turn,
+				reason === "idle"
+					? "Stopped: no progress for 15 minutes."
+					: "Stopped: no live executor for this turn.",
+				"failed",
+			);
+		}
+		// A turn that failed or was cut off left its unread messages behind.
+		const scope = host.store.get<WorkspaceScope>("activity-scope");
+		if (scope)
+			for (const row of host.store.exec<{ conversation_id: string }>(
+				"SELECT DISTINCT conversation_id FROM queued_messages WHERE status IN ('queued', 'next')",
+			))
+				await host.queue.startQueuedMessage(scope, row.conversation_id);
+		if (scope) await host.chatSchedules.deliverChatSchedules(scope);
+		if (scope) host.runReports.retryRunReports(scope);
+		const pendingWorkReports =
+			scope &&
+			(await host.conversationWork
+				.flushConversationWork(scope)
+				.catch((error: unknown) => {
+					workspaceLog.warn("Work updates are still queued", {
+						event: "workspace.work_updates_pending",
+						error,
+						...host.diagnostics(),
+					});
+					return true;
+				}));
+		for (const [outputId, pending] of Object.entries(
+			host.transfers.outputTransfers(),
+		)) {
+			try {
+				await host.transfers.runOutputTransfer(outputId, pending);
+			} catch (error) {
+				console.error("Workspace output transfer pending", error);
+			}
+		}
+		await host.projection.serializePublish(() =>
+			host.projection.flushOutputProjections(),
+		);
+		await host.activity.flushActivity();
+		await host.activity.flushActivityPush();
+		const nextReportRetry = Math.min(
+			...Object.values(host.runReports.runReportRetries()),
+		);
+		if (
+			pendingWorkReports ||
+			Number.isFinite(nextReportRetry) ||
+			host.store.get<string>("pending-activity-push") ||
+			host.running.size > 0 ||
+			Object.keys(host.transfers.outputTransfers()).length > 0 ||
+			Object.keys(host.projection.pendingOutputProjections()).length > 0 ||
+			(
+				await host.ledger.list({
+					afterSequence: host.store.get<number>("activity-sequence") ?? 0,
+					limit: 1,
+				})
+			).length > 0 ||
+			host.activityRecords.list({
+				afterSequence: host.store.get<number>("event-activity-sequence") ?? 0,
+				limit: 1,
+			}).length > 0 ||
+			host.activity.usageUnpublished()
+		) {
+			await host.scheduleAlarm(
+				Math.min(nextReportRetry, Date.now() + host.keepaliveMs),
+			);
+			return;
+		}
+		if (!host.store.get<string[]>("conversation-transfers")?.length)
+			host.events.trim();
+	}
+
+	async function cancelTurn(
+		scope: WorkspaceScope,
+		turnId: string,
+		replyThroughSeq?: number,
+	): Promise<boolean> {
+		host.bindScope(scope);
+		const turn = host.turn(turnId);
+		if (!turn || turn.status !== "running") return false;
+		stopTurn(turn, "cancelled by user", "cancelled", replyThroughSeq);
+		return true;
+	}
+
+	function stopTurn(
+		turn: TurnRow,
+		reason: string,
+		status: "failed" | "cancelled",
+		replyThroughSeq?: number,
+	) {
+		host.running.get(turn.turn_id)?.abort(new Error(reason));
+		const now = new Date().toISOString();
+		host.store.run(
+			"UPDATE turns SET status = ?, error = ?, finished_at = ? WHERE turn_id = ? AND status = 'running'",
+			status,
+			reason,
+			now,
+			turn.turn_id,
+		);
+		// Stop also takes back what the agent has not read; the chat puts the
+		// text back for the person. A failed turn leaves it for the next turn.
+		if (status === "cancelled")
+			for (const message of host.queue.queuedMessages(turn.conversation_id))
+				host.queue.returnQueuedMessage(message);
+		host.showOpenAppDrafts(turn.conversation_id, turn.turn_id);
+		if (status === "failed") {
+			workspaceLog.warn(`Workspace turn was stopped (${turn.turn_id})`, {
+				event: "workspace.turn_failed",
+				traceId: turn.turn_id,
+				reason: turnFailure(reason).errorKind,
+				...host.diagnostics(),
+			});
+		}
+		host.events.append(turn.conversation_id, {
+			type: "turn.finished",
+			turnId: turn.turn_id,
+			status: status === "failed" ? "error" : "cancelled",
+			...(status === "failed" ? turnFailure(reason) : { error: reason }),
+			...(replyThroughSeq !== undefined ? { replyThroughSeq } : {}),
+			durationMs: Math.max(0, Date.parse(now) - Date.parse(turn.started_at)),
+		});
+		host.running.delete(turn.turn_id);
+		host.forgetBrowserView(turn.conversation_id, turn.turn_id);
+		host.codeRuns.delete(turn.turn_id);
+		host.forgetTurnConnections(turn.turn_id);
+		host.turnPolicies.delete(turn.turn_id);
+		host.store.delete(`turn-checkpoint:${turn.turn_id}`);
+		host.store.delete(`approve-all:${turn.turn_id}`);
+		for (const wake of host.waiters.get(turn.turn_id) ?? []) wake();
+		host.waiters.delete(turn.turn_id);
+	}
+
+	return { alarm, cancelTurn, stopTurn };
+}

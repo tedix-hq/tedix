@@ -1,3 +1,4 @@
+import { createWorkspaceAlarm } from "./workspace-alarm";
 import { createWorkspaceDataPorts } from "./workspace-data-ports";
 import { createWorkspaceBindings } from "./workspace-bindings";
 import { createWorkspaceStagedCalls } from "./workspace-staged-calls";
@@ -159,7 +160,6 @@ import {
 	type ConversationSummary,
 	type WaitingApproval,
 	stepFailure,
-	turnFailure,
 	type WireControlFrame,
 	type WireEvent,
 } from "./wire";
@@ -180,7 +180,6 @@ import {
 	createWorkspaceTurnExecution,
 } from "./workspace-turn-execute";
 const KEEPALIVE_MS = 60_000;
-const TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
 
 /** Thin `WorkspaceStorage` over the object's synchronous SQLite and KV. */
 function sqlStorage(storage: DurableObjectStorage): WorkspaceStorage {
@@ -240,6 +239,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	#viewApp: { organizationId: string; slug: string } | null = null;
 	readonly #waiters = new Map<string, Array<() => void>>();
 
+	readonly #alarm: ReturnType<typeof createWorkspaceAlarm>;
 	readonly #dataPorts: ReturnType<typeof createWorkspaceDataPorts>;
 	readonly #transfers: ReturnType<typeof createWorkspaceOutputTransfers>;
 
@@ -709,6 +709,30 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			scheduleAlarm: this.#scheduleAlarm.bind(this),
 			execute: this.#execute.bind(this),
 		});
+		this.#alarm = createWorkspaceAlarm({
+			...workspace,
+			events: this.#events,
+			running: this.#running,
+			codeRuns: this.#codeRuns,
+			turnPolicies: this.#turnPolicies,
+			waiters: this.#waiters,
+			activity: this.#activity,
+			activityRecords: this.#activityRecords,
+			chatSchedules: this.#chatSchedules,
+			conversationWork: this.#conversationWork,
+			ledger: this.#ledger,
+			projection: this.#projection,
+			queue: this.#queue,
+			runReports: this.#runReports,
+			transfers: this.#transfers,
+			keepaliveMs: KEEPALIVE_MS,
+			diagnostics: this.#diagnostics.bind(this),
+			forgetBrowserView: this.#forgetBrowserView.bind(this),
+			forgetTurnConnections: this.#dataPorts.forgetTurnConnections,
+			showOpenAppDrafts: this.#dataPorts.showOpenAppDrafts,
+			scheduleAlarm: this.#scheduleAlarm.bind(this),
+			turn: this.#turn.bind(this),
+		});
 		const scope = this.#store.get<WorkspaceScope>("activity-scope");
 		let interrupted = 0;
 		for (const row of this.#store.exec<TurnRow>(
@@ -716,7 +740,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		)) {
 			interrupted += 1;
 			if (!scope || !this.#resumeInterruptedTurn(scope, row))
-				this.#stopTurn(row, "interrupted", "failed");
+				this.#alarm.stopTurn(row, "interrupted", "failed");
 		}
 		// Repeated wakes with sockets attached and no line after them mean the
 		// object is being reset rather than hibernated.
@@ -1089,59 +1113,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		turnId: string,
 		replyThroughSeq?: number,
 	): Promise<boolean> {
-		this.bindScope(scope);
-		const turn = this.#turn(turnId);
-		if (!turn || turn.status !== "running") return false;
-		this.#stopTurn(turn, "cancelled by user", "cancelled", replyThroughSeq);
-		return true;
-	}
-
-	#stopTurn(
-		turn: TurnRow,
-		reason: string,
-		status: "failed" | "cancelled",
-		replyThroughSeq?: number,
-	) {
-		this.#running.get(turn.turn_id)?.abort(new Error(reason));
-		const now = new Date().toISOString();
-		this.#store.run(
-			"UPDATE turns SET status = ?, error = ?, finished_at = ? WHERE turn_id = ? AND status = 'running'",
-			status,
-			reason,
-			now,
-			turn.turn_id,
-		);
-		// Stop also takes back what the agent has not read; the chat puts the
-		// text back for the person. A failed turn leaves it for the next turn.
-		if (status === "cancelled")
-			for (const message of this.#queue.queuedMessages(turn.conversation_id))
-				this.#queue.returnQueuedMessage(message);
-		this.#dataPorts.showOpenAppDrafts(turn.conversation_id, turn.turn_id);
-		if (status === "failed") {
-			workspaceLog.warn(`Workspace turn was stopped (${turn.turn_id})`, {
-				event: "workspace.turn_failed",
-				traceId: turn.turn_id,
-				reason: turnFailure(reason).errorKind,
-				...this.#diagnostics(),
-			});
-		}
-		this.#events.append(turn.conversation_id, {
-			type: "turn.finished",
-			turnId: turn.turn_id,
-			status: status === "failed" ? "error" : "cancelled",
-			...(status === "failed" ? turnFailure(reason) : { error: reason }),
-			...(replyThroughSeq !== undefined ? { replyThroughSeq } : {}),
-			durationMs: Math.max(0, Date.parse(now) - Date.parse(turn.started_at)),
-		});
-		this.#running.delete(turn.turn_id);
-		this.#forgetBrowserView(turn.conversation_id, turn.turn_id);
-		this.#codeRuns.delete(turn.turn_id);
-		this.#dataPorts.forgetTurnConnections(turn.turn_id);
-		this.#turnPolicies.delete(turn.turn_id);
-		this.#store.delete(`turn-checkpoint:${turn.turn_id}`);
-		this.#store.delete(`approve-all:${turn.turn_id}`);
-		for (const wake of this.#waiters.get(turn.turn_id) ?? []) wake();
-		this.#waiters.delete(turn.turn_id);
+		return this.#alarm.cancelTurn(scope, turnId, replyThroughSeq);
 	}
 
 	/** Called by the Work change signal object for an exact, registered link. */
@@ -1636,113 +1608,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	override async alarm(alarmInfo?: AlarmInvocationInfo) {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			try {
-				await this.#runAlarm();
-			} catch (error) {
-				workspaceLog.error("Workspace alarm failed; the runtime retries it", {
-					event: "workspace.alarm_failed",
-					error,
-					retryCount: alarmInfo?.retryCount ?? 0,
-					...this.#diagnostics(),
-				});
-				throw error;
-			}
-		});
-	}
-
-	async #runAlarm() {
-		for (const turn of this.#store.exec<TurnRow>(
-			"SELECT * FROM turns WHERE status = 'running'",
-		)) {
-			const [last] = this.#store.exec<{ at: string | null }>(
-				"SELECT max(at) AS at FROM events WHERE turn_id = ?",
-				turn.turn_id,
-			);
-			const reason = !this.#running.has(turn.turn_id)
-				? "no_executor"
-				: Date.now() - Date.parse(last?.at ?? turn.started_at) >=
-					  TURN_IDLE_TIMEOUT_MS
-					? "idle"
-					: null;
-			if (!reason) continue;
-			workspaceLog.warn("Workspace alarm stopped a turn", {
-				event: "workspace.turn_stopped",
-				reason,
-				...this.#diagnostics(),
-			});
-			this.#stopTurn(
-				turn,
-				reason === "idle"
-					? "Stopped: no progress for 15 minutes."
-					: "Stopped: no live executor for this turn.",
-				"failed",
-			);
-		}
-		// A turn that failed or was cut off left its unread messages behind.
-		const scope = this.#store.get<WorkspaceScope>("activity-scope");
-		if (scope)
-			for (const row of this.#store.exec<{ conversation_id: string }>(
-				"SELECT DISTINCT conversation_id FROM queued_messages WHERE status IN ('queued', 'next')",
-			))
-				await this.#queue.startQueuedMessage(scope, row.conversation_id);
-		if (scope) await this.#chatSchedules.deliverChatSchedules(scope);
-		if (scope) this.#runReports.retryRunReports(scope);
-		const pendingWorkReports =
-			scope &&
-			(await this.#conversationWork
-				.flushConversationWork(scope)
-				.catch((error: unknown) => {
-					workspaceLog.warn("Work updates are still queued", {
-						event: "workspace.work_updates_pending",
-						error,
-						...this.#diagnostics(),
-					});
-					return true;
-				}));
-		for (const [outputId, pending] of Object.entries(
-			this.#transfers.outputTransfers(),
-		)) {
-			try {
-				await this.#transfers.runOutputTransfer(outputId, pending);
-			} catch (error) {
-				console.error("Workspace output transfer pending", error);
-			}
-		}
-		await this.#projection.serializePublish(() =>
-			this.#projection.flushOutputProjections(),
-		);
-		await this.#activity.flushActivity();
-		await this.#activity.flushActivityPush();
-		const nextReportRetry = Math.min(
-			...Object.values(this.#runReports.runReportRetries()),
-		);
-		if (
-			pendingWorkReports ||
-			Number.isFinite(nextReportRetry) ||
-			this.#store.get<string>("pending-activity-push") ||
-			this.#running.size > 0 ||
-			Object.keys(this.#transfers.outputTransfers()).length > 0 ||
-			Object.keys(this.#projection.pendingOutputProjections()).length > 0 ||
-			(
-				await this.#ledger.list({
-					afterSequence: this.#store.get<number>("activity-sequence") ?? 0,
-					limit: 1,
-				})
-			).length > 0 ||
-			this.#activityRecords.list({
-				afterSequence: this.#store.get<number>("event-activity-sequence") ?? 0,
-				limit: 1,
-			}).length > 0 ||
-			this.#activity.usageUnpublished()
-		) {
-			await this.#scheduleAlarm(
-				Math.min(nextReportRetry, Date.now() + KEEPALIVE_MS),
-			);
-			return;
-		}
-		if (!this.#store.get<string[]>("conversation-transfers")?.length)
-			this.#events.trim();
+		return this.#alarm.alarm(alarmInfo);
 	}
 
 	// ------------------------------------------------------------- internals
