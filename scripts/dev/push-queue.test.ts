@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { detachedGitEnv } from "../oss/git-env";
-import { sharesHistoryWithMain, tryAcquire } from "./push-queue";
+import { selectTrain, sharesHistoryWithMain, tryAcquire } from "./push-queue";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "push-queue-"));
 
@@ -140,6 +140,27 @@ describe("push queue lock", () => {
 		expect(JSON.parse(readFileSync(file, "utf8")).pid).toBe(process.pid);
 		expect(tryAcquire(file, 2000, () => true)).toBe(false);
 	});
+});
+
+test("only lanes with the same known agent session share a train", () => {
+	const lane = (n: number, agentSession?: string) => ({
+		lane: {
+			version: 1 as const,
+			cwd: `/lane-${n}`,
+			head: "a".repeat(40),
+			base: "b".repeat(40),
+			branch: "refs/heads/main",
+			dryRun: false,
+			agentSession,
+		},
+	});
+	const cwds = (waiting: ReturnType<typeof lane>[]) =>
+		selectTrain(waiting, false, () => true).map((entry) => entry.lane.cwd);
+	expect(cwds([lane(1), lane(2), lane(3, "codex:x")])).toEqual(["/lane-1"]);
+	expect(cwds([lane(1, "codex:x"), lane(2), lane(3, "codex:x")])).toEqual([
+		"/lane-1",
+		"/lane-3",
+	]);
 });
 
 describe("a checkout from before main's history was replaced", () => {

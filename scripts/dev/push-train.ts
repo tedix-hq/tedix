@@ -73,7 +73,7 @@ export function snapshotLane(cwd: string, dryRun: boolean): Lane | null {
 		base: base.out,
 		branch: branch.out,
 		dryRun,
-		agentSession: process.env.TEDIX_AGENT_SESSION,
+		agentSession: process.env.TEDIX_AGENT_SESSION?.trim() || undefined,
 	};
 }
 

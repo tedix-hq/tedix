@@ -7,6 +7,10 @@ integration worktree under the repository's `.worktrees/`. Recovery
 journals stay in the common Git directory. Commits are cherry-picked in arrival
 order, retaining their messages, authors and provenance trailers.
 
+Only tickets from the same `TEDIX_AGENT_SESSION` share a train, because the
+holder runs the hook and its push authorization under its own session. A
+ticket pushed without `TEDIX_AGENT_SESSION` always pushes alone.
+
 Each intermediate commit gets the existing secret scan, including private
 rules for the canonical remote. The final normal Git push runs the full hook
 once. Its preflight combines the actual pushed range with every original lane

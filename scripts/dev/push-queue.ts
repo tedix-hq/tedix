@@ -105,7 +105,9 @@ export type RetryRecord = {
  * Waiting tickets that can join this train, oldest first, up to `max`.
  * Incompatible tickets (no lane snapshot, other dry-run mode, changed
  * checkout) are skipped rather than ending the train; they keep their place
- * and take the lock themselves next.
+ * and take the lock themselves next. The holder runs every lane's hook under
+ * its own session, so a lane without a known agent session always pushes
+ * alone rather than being matched with another unknown one.
  */
 export function selectTrain<T extends { lane: Lane | null }>(
 	waiting: T[],
@@ -118,7 +120,10 @@ export function selectTrain<T extends { lane: Lane | null }>(
 		if (train.length >= max) break;
 		const lane = entry.lane;
 		if (!lane || lane.dryRun !== dryRun || !unchanged(lane)) continue;
-		if (train.length && lane.agentSession !== train[0]!.lane.agentSession)
+		if (
+			train.length &&
+			(!lane.agentSession || lane.agentSession !== train[0]!.lane.agentSession)
+		)
 			continue;
 		train.push({ ...entry, lane });
 	}
