@@ -5,6 +5,7 @@ import { appsContractRouter } from "./apps";
 
 const gatewayMocks = vi.hoisted(() => ({
 	appById: vi.fn(),
+	appByDomain: vi.fn(),
 	records: vi.fn(),
 	gateways: vi.fn(),
 	bundleSummary: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock("@tedix/db/queries/tenant-bundles", async (original) => ({
 vi.mock("@tedix/db/queries/app-records", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	getAppById: gatewayMocks.appById,
+	getAppByDomain: gatewayMocks.appByDomain,
 	setAppGatewayMembership: gatewayMocks.write,
 	upsertCmsGatewayMember: gatewayMocks.update,
 }));
@@ -47,6 +49,57 @@ const APP_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
 
 const { userContext, apiKeyContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/apps",
+});
+
+describe("app hostname routing", () => {
+	it("resolves domains only for the MCP routing service", async () => {
+		const domain = "mcp.other.example";
+		const app = {
+			id: APP_ID,
+			organizationId: "org-other",
+			name: "Other app",
+			slug: "other-app",
+			visibility: "private",
+			domain: "other.example",
+		};
+		gatewayMocks.appByDomain.mockReset().mockResolvedValueOnce({
+			...app,
+			primaryDomain: app.domain,
+		});
+		const binding = {
+			...userContext({
+				organizationId: "system",
+				headers: {
+					"X-Service-Binding": "true",
+					"X-Tedix-Tedi-Scopes": "apps:read",
+				},
+			}),
+			user: undefined,
+		};
+		for (const context of [
+			userContext({ userRole: "member", permissions: ["apps:read"] }),
+			binding,
+			{
+				...binding,
+				serviceBindingPrincipal: "mcp-edge" as const,
+				tediId: "forwarded-tedi",
+			},
+		]) {
+			const client = createRouterClient(appsContractRouter, { context });
+			await expect(client.getByDomain({ domain })).rejects.toMatchObject({
+				code: "NOT_FOUND",
+			});
+		}
+		expect(gatewayMocks.appByDomain).not.toHaveBeenCalled();
+
+		const client = createRouterClient(appsContractRouter, {
+			context: { ...binding, serviceBindingPrincipal: "mcp-edge" },
+		});
+		await expect(client.getByDomain({ domain })).resolves.toEqual({ app });
+		await expect(
+			client.getByDomain({ domain: "missing.example" }),
+		).resolves.toEqual({ app: null });
+	});
 });
 
 describe("apps authorization-plane composition", () => {

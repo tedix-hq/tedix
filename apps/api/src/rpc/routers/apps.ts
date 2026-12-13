@@ -40,6 +40,7 @@ import { requireAppForOrg } from "../app-scope";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ, hasRequiredScope } from "../orpc-authorization";
 import {
+	base,
 	type BaseContext,
 	createError,
 	ErrorCodes,
@@ -92,7 +93,7 @@ const authedAppsOs = appsOs.use(withAuth);
 /**
  * MCP-compatible implementer - accepts service token OR regular auth
  * Used for endpoints called by MCP for routing/lookup:
- * - getByDomain, getBySlugWithTools, getByIdWithTools
+ * - getBySlugWithTools, getByIdWithTools
  */
 const mcpAppsOs = appsOs.use(withAuth).use(AUTHZ.appsRead);
 
@@ -247,16 +248,24 @@ export const isSlugAvailableProcedure = authedAppsOs.isSlugAvailable
 // MCP-SPECIFIC ENDPOINTS
 // =============================================================================
 
-/**
- * Get app by domain (for MCP server domain routing)
- * Used to lookup apps by customMcpDomain or primaryDomain
- */
-export const getByDomainProcedure = mcpAppsOs.getByDomain.handler(
-	async ({ input, context }) => {
-		const { db } = context;
-		const { domain } = input;
+const withMcpRoutingBinding = base.middleware(async ({ context, next }) => {
+	if (context.serviceBindingPrincipal !== "mcp-edge") {
+		throw createError(ErrorCodes.NOT_FOUND, "App not found");
+	}
+	return next({ context });
+});
 
-		const app = await getAppByDomain(db, domain);
+/** Global hostname lookup for the MCP edge before it knows the tenant. */
+export const getByDomainProcedure = appsOs.getByDomain
+	.use(withMcpRoutingBinding)
+	.use(withAuth)
+	.use(AUTHZ.appsRead)
+	.handler(async ({ input, context }) => {
+		if (!isUnattributedAppDiscoveryBinding(context)) {
+			throw createError(ErrorCodes.NOT_FOUND, "App not found");
+		}
+
+		const app = await getAppByDomain(context.db, input.domain);
 
 		if (!app) {
 			return { app: null };
@@ -272,19 +281,23 @@ export const getByDomainProcedure = mcpAppsOs.getByDomain.handler(
 				domain: app.primaryDomain,
 			},
 		};
-	},
-);
+	});
+
+function isUnattributedAppDiscoveryBinding(context: BaseContext): boolean {
+	return (
+		context.authType === "service-binding" &&
+		!context.user &&
+		!context.descopeUserId &&
+		!context.gatewayEndUserId &&
+		!context.tediId &&
+		!context.externalAgentPrincipalId &&
+		!context.exchangedToken
+	);
+}
 
 function hasUnscopedAppDiscoveryAuthority(context: BaseContext): boolean {
 	return (
-		isPlatformPrincipal(context) ||
-		(context.authType === "service-binding" &&
-			!context.user &&
-			!context.descopeUserId &&
-			!context.gatewayEndUserId &&
-			!context.tediId &&
-			!context.externalAgentPrincipalId &&
-			!context.exchangedToken)
+		isPlatformPrincipal(context) || isUnattributedAppDiscoveryBinding(context)
 	);
 }
 
