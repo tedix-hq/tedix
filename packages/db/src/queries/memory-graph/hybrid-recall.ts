@@ -14,7 +14,11 @@ import {
 	alias as sqliteAlias,
 	union as sqliteUnion,
 } from "drizzle-orm/sqlite-core";
-import { alias as pgAlias, union as pgUnion } from "drizzle-orm/pg-core";
+import {
+	alias as pgAlias,
+	union as pgUnion,
+	unionAll as pgUnionAll,
+} from "drizzle-orm/pg-core";
 import { coreTable } from "../../core-store/client";
 import { coreStore, anyIds, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
@@ -355,8 +359,7 @@ export async function lexicalRecall(
 			// entity-name match, so candidates come from two bounded arms instead of
 			// ranking every organization fact: the GIN content index, and entity
 			// names resolved entity-first through idx_memory_entities_recall_name_gin.
-			// ts_rank still uses the unchanged combined vector, so scores and order
-			// are identical; eligibility and the tenant fence apply once, outside.
+			// The outer query checks full eligibility and ranks the combined hits.
 			const mention = coreTable(db, d1MemoryEntityMentions);
 			const resolution = coreTable(db, d1MemoryEntityResolutions);
 			const entity = coreTable(db, d1MemoryEntities);
@@ -394,9 +397,14 @@ export async function lexicalRecall(
 						sql`to_tsvector('simple', ${entity.displayName}) @@ ${match}`,
 					),
 				);
-			const union = pgUnion as unknown as typeof sqliteUnion;
+			// ANY tests membership, so duplicate IDs in the bounded arms need
+			// no sort or hash. Keep the unbounded historical array distinct.
+			const union = (fullIndex
+				? pgUnion
+				: pgUnionAll) as unknown as typeof sqliteUnion;
 			let candidates;
 			let density;
+			let entityHits;
 			if (fullIndex) {
 				// Graph-anchor and explicit-clock searches keep the complete corpus.
 				candidates = union(
@@ -463,24 +471,41 @@ export async function lexicalRecall(
 						mention.id,
 					)
 					.limit(LEXICAL_RECALL_ARM_CANDIDATES);
+				// For an OR of simple words, a name can affect ts_rank only if
+				// it matched this arm. Compound terms can split into phrases
+				// whose individual lexemes still contribute to the score.
+				if (terms.every((term) => /^[\p{L}\p{N}]+$/u.test(term)))
+					entityHits = db.$with("entity_hits").as(entityArm);
+				const entityIds = entityHits
+					? db.select({ factId: entityHits.factId }).from(entityHits)
+					: entityArm;
 				candidates =
 					sampledDense === undefined
-						? union(sparseArm, denseArm, entityArm)
+						? union(sparseArm, denseArm, entityIds)
 						: sampledDense
-							? union(denseArm, entityArm)
-							: union(sparseArm, entityArm);
+							? union(denseArm, entityIds)
+							: union(sparseArm, entityIds);
 			}
-			// The entity-name subquery runs once per eligible candidate: it sits in
-			// the select list and the sort reuses the lexical_score alias. Outer
-			// columns are spelled out: with a CTE Drizzle leaves selected columns
-			// unqualified, which the joined tables would make ambiguous.
-			const score = sql<number>`ts_rank(${contentVector} || setweight(to_tsvector('simple', coalesce((
+			// Qualify outer references in the name lookup. Drizzle can leave
+			// selected columns unqualified when the query includes a CTE.
+			const combinedScore = sql<number>`ts_rank(${contentVector} || setweight(to_tsvector('simple', coalesce((
 			SELECT string_agg(ent.display_name, ' ') FROM memory_entity_mentions m
 			JOIN memory_entity_resolutions r ON r.mention_id = m.id AND r.organization_id = memory_facts.organization_id AND r.status = 'active' AND r.valid_to IS NULL
 			JOIN memory_entities ent ON ent.id = r.entity_id AND ent.organization_id = memory_facts.organization_id AND ent.status = 'active'
 			WHERE m.source_fact_id = memory_facts.id AND m.organization_id = memory_facts.organization_id
 		), '')), 'A'), ${match})`;
-			const ranked = (density ? db.with(density) : db)
+			// A full arm may have omitted matches. Otherwise skip the per-fact
+			// mention, resolution and name reads for content-only candidates.
+			const score = entityHits
+				? sql<number>`CASE WHEN (SELECT count(*) FROM ${entityHits}) >= ${LEXICAL_RECALL_ARM_CANDIDATES}
+					OR ${memoryFacts.id} IN (SELECT fact_id FROM ${entityHits})
+					THEN ${combinedScore} ELSE ts_rank(${contentVector}, ${match}) END`
+				: combinedScore;
+			const ranked = db
+				.with(
+					...(density ? [density] : []),
+					...(entityHits ? [entityHits] : []),
+				)
 				.select({ factId: memoryFacts.id, score: score.as("lexical_score") })
 				.from(memoryFacts)
 				.where(
