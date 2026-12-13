@@ -3,6 +3,7 @@ import {
 	findMissingCapability,
 } from "@tedix/api-contract/utils/capability-match";
 import { workRunBlockWait } from "./run-block";
+import { hasRunnerPlacement } from "./idle-reassignment";
 import { workUndatedDeferralWait } from "./deferral";
 import { isReviewExcludedSession, workReviewWaitDetail } from "./hand-in";
 import {
@@ -403,7 +404,12 @@ async function checkSpecification(
 					)[0]
 				: undefined;
 		const harness = session?.harness;
-		if (assignedHarness && harness !== assignedHarness)
+		if (
+			assignedHarness &&
+			harness !== assignedHarness &&
+			(!LocalExecutorSchema.safeParse(harness).success ||
+				!(await hasRunnerPlacement(db, item)))
+		)
 			return {
 				...empty,
 				rejection: {

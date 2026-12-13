@@ -23,10 +23,12 @@ import {
 import {
 	workAttemptSteps,
 	workAttempts,
+	workEvents,
 	workItemComments,
 	workItems,
 } from "../../schema/work-items";
 import { getWorkApprovalProposal } from "./approvals";
+import { reassignIdleWork } from "./idle-reassignment";
 import { prepareWorkAdmission, previewWorkAdmission } from "./admission-record";
 import { deriveWorkItemReadiness } from "./readiness";
 import {
@@ -495,25 +497,25 @@ for (const store of ["d1", "postgres"] as const)
 			).toBeUndefined();
 		});
 
-		it("fences reassignment and admits a T3 session on a stored legacy model pin", async () => {
-			const principalId = "assignment-runner";
-			const workItemId = "assigned-lane";
+		async function assignedLane(kind: string) {
+			const principalId = `assignment-runner-${kind}`;
+			const workItemId = `assigned-lane-${kind}`;
 			await db.insert(coreTable(db, externalAgentPrincipals)).values({
 				id: principalId,
 				organizationId: "orchard",
 				key: principalId,
 				displayName: "Runner",
 				credentialBindingType: "api_key",
-				credentialBindingId: "assignment-binding",
+				credentialBindingId: principalId,
 				createdByType: "user",
 				createdById: "person",
 			});
 			await db.insert(coreTable(db, externalAgentSessions)).values(
 				["claude-code", "codex", "t3"].map((harness) => ({
-					id: `${harness}-assignment`,
+					id: `${harness}-${principalId}`,
 					organizationId: "orchard",
 					principalId,
-					externalSessionKey: `${harness}:assignment`,
+					externalSessionKey: `${harness}:${principalId}`,
 					harness,
 					harnessVersion: "1.0.0",
 					modelProvider: "fixture",
@@ -529,6 +531,7 @@ for (const store of ["d1", "postgres"] as const)
 				orgId: "orchard",
 				projectId: "trees",
 				title: "Assigned lane",
+				acceptanceContract: { version: 1, doneLooksLike: "Check the trees" },
 				disposition: "accepted",
 				admissionSpecRevision: "assigned-to-codex",
 				executorType: "external_agent",
@@ -550,8 +553,8 @@ for (const store of ["d1", "postgres"] as const)
 					expectedAdmissionSpecRevision,
 					executorType: "external_agent",
 					executorId: principalId,
-					executorSessionId: `${harness}-assignment`,
-					externalSessionKey: `${harness}:assignment`,
+					executorSessionId: `${harness}-${principalId}`,
+					externalSessionKey: `${harness}:${principalId}`,
 					now: at,
 					leaseTtlMs: 300_000,
 				});
@@ -565,16 +568,27 @@ for (const store of ["d1", "postgres"] as const)
 					admissionId: admission.id,
 					admission,
 					executor: { type: "external_agent", id: principalId },
-					sessionId: `${harness}-assignment`,
-					externalSessionKey: `${harness}:assignment`,
+					sessionId: `${harness}-${principalId}`,
+					externalSessionKey: `${harness}:${principalId}`,
 					startedAt: at,
 					expiresAt: admission.expiresAt,
 				});
+			return {
+				principalId,
+				workItemId,
+				prepare,
+				start,
+				items: coreTable(db, workItems),
+			};
+		}
+
+		it("keeps personal pins and admits a T3 session on a stored legacy model pin", async () => {
+			const { principalId, workItemId, prepare, start, items } =
+				await assignedLane("pin");
 			await expect(prepare("claude-code", "assigned-to-codex")).rejects.toThrow(
 				"Work is assigned to codex; the verified session reports claude-code",
 			);
 			const stale = await prepare("codex", "assigned-to-codex");
-			const items = coreTable(db, workItems);
 			await db
 				.update(items)
 				.set({
@@ -592,7 +606,72 @@ for (const store of ["d1", "postgres"] as const)
 			await expect(start("codex", stale)).rejects.toThrow();
 			const started = await start("t3", await prepare("t3", "reassigned-spec"));
 			expect(started.attempt.attemptNumber).toBe(1);
-			expect(started.attempt.executorSessionId).toBe("t3-assignment");
+			expect(started.attempt.executorSessionId).toBe(`t3-${principalId}`);
+		});
+
+		it("releases a Placement pick only when another verified harness wins a later Attempt", async () => {
+			const { principalId, workItemId, prepare, start, items } =
+				await assignedLane("placement");
+			const stale = await prepare("codex", "assigned-to-codex");
+			const moved = await reassignIdleWork(db, {
+				orgId: "orchard",
+				workItemId,
+				expectedVersion: 1,
+				fromExecutor: "codex",
+				executor: "t3",
+				reason: "chosen",
+				now: at,
+				unavailableSince: at,
+				minimumIdleMinutes: 1,
+				routingPick: {
+					executor: "t3",
+					model: "fixture",
+					effort: null,
+					decider: "Clef",
+					reason: "Available",
+				},
+			});
+			await expect(start("codex", stale)).rejects.toThrow();
+			const revision = moved.admissionSpecRevision;
+			await db
+				.update(items)
+				.set({ metadata: { ...moved.metadata, onlyExecutor: true } })
+				.where(eq(items.id, workItemId));
+			await expect(prepare("codex", revision)).rejects.toThrow(
+				`Work is assigned to ${moved.executorId}; the verified session reports codex`,
+			);
+			await db
+				.update(items)
+				.set({ metadata: moved.metadata })
+				.where(eq(items.id, workItemId));
+			const prior = await start("t3", await prepare("t3", revision));
+			await expect(prepare("codex", revision)).rejects.toThrow(
+				/active attempt/i,
+			);
+			await settleWorkItemAttempt(db, {
+				orgId: "orchard",
+				workItemId,
+				attemptId: prior.attempt.id,
+				executor: { type: "external_agent", id: principalId },
+				sessionId: `t3-${principalId}`,
+				externalSessionKey: `t3:${principalId}`,
+				outcome: "cancelled",
+				settledAt: at,
+			});
+			const started = await start("codex", await prepare("codex", revision));
+			expect(started.workItem.executorId).toBe("any-local");
+			expect(started.attempt.executorSessionId).toBe(`codex-${principalId}`);
+			const events = coreTable(db, workEvents);
+			const rows = await db
+				.select({ payload: events.payload })
+				.from(events)
+				.where(eq(events.attemptId, started.attempt.id));
+			expect(rows).toContainEqual({
+				payload: expect.objectContaining({
+					previousExecutor: { type: "external_agent", id: "t3" },
+					harness: "codex",
+				}),
+			});
 		});
 
 		it("holds dispatch when queuing a stop but lets the runner renew its lease", async () => {

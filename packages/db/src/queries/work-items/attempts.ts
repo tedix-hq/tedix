@@ -4,6 +4,7 @@ import {
 	findTimedOutAttempt,
 } from "@tedix/db/queries/work-items/attempt-expiry";
 import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
+import { placementReleaseStatements } from "./idle-reassignment";
 import { buildWorkRunBlockStatements, workRunBlockWait } from "./run-block";
 import { workUndatedDeferralWait } from "./deferral";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
@@ -373,6 +374,18 @@ export async function startWorkItemAttempt(
 		);
 	const rootWork = (await workDelegationAncestors(db, currentWork)).at(-1)!;
 	const attemptId = crypto.randomUUID();
+	const releasePlacement =
+		params.executor.type === "external_agent" &&
+		params.sessionId &&
+		params.externalSessionKey
+			? await placementReleaseStatements(db, currentWork, {
+					attemptId,
+					startedAt,
+					principalId: params.executor.id,
+					sessionId: params.sessionId,
+					externalSessionKey: params.externalSessionKey,
+				})
+			: [];
 	// The lease this admission reaps, resolved before the batch so the retirement
 	// is fenced to an exact row and version. `expiresAt` is immutable for the
 	// life of a lease, so evaluating the boundary against the same `startedAt`
@@ -549,6 +562,7 @@ export async function startWorkItemAttempt(
 			...admissionStatements,
 			insertAttempt,
 			requiredStartEvent,
+			...releasePlacement,
 			// Reads the reservations settled above; fenced to the expired row.
 			expiryOutcome,
 			// Marks earlier settled Attempts reworked only when this batch's
