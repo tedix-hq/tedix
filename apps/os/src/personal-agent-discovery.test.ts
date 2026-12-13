@@ -1,10 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vite-plus/test";
-import {
-	handleOsRequest,
-	type OsRouterEnv,
-	type TenantResolver,
-} from "./worker";
+import { handleOsRequest, type OsRouterEnv } from "./worker";
+import type { TenantResolver } from "./os-worker-tenant-resolution";
 
 const document = {
 	protocol_version: "1.0",

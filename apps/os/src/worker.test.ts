@@ -12,12 +12,9 @@ import {
 	CLI_BROKER_SESSION_COOKIE,
 	OS_BROKER_SESSION_COOKIE,
 } from "./auth/session-broker";
-import {
-	authenticateWidgetBridge,
-	handleOsRequest,
-	type OsRouterEnv,
-	type TenantResolver,
-} from "./worker";
+import { handleOsRequest, type OsRouterEnv } from "./worker";
+import type { TenantResolver } from "./os-worker-tenant-resolution";
+import { authenticateWidgetBridge } from "./os-worker-mcp-bridge";
 
 function assetsReturning(body: string, status = 200): OsRouterEnv {
 	return {

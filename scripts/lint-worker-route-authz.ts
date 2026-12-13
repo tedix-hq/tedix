@@ -255,6 +255,10 @@ export const WORKER_APPS: WorkerAppConfig[] = [
 		app: "apps/os",
 		pathnameFiles: [
 			"apps/os/src/worker.ts",
+			"apps/os/src/os-worker-api.ts",
+			"apps/os/src/os-worker-assets.ts",
+			"apps/os/src/os-worker-mcp-bridge.ts",
+			"apps/os/src/os-worker-upgrades.ts",
 			"apps/os/src/auth/session-broker.ts",
 		],
 		guards: {

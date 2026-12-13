@@ -1,10 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vite-plus/test";
-import {
-	handleOsRequest,
-	type OsRouterEnv,
-	type TenantResolver,
-} from "./worker";
+import { handleOsRequest, type OsRouterEnv } from "./worker";
+import type { TenantResolver } from "./os-worker-tenant-resolution";
 
 const workspaceId = "11111111-1111-4111-8111-111111111111";
 const organizationId = "22222222-2222-4222-8222-222222222222";
