@@ -5,6 +5,7 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { workAttemptOutcomes } from "../../schema/work-items";
+import { listWorkItemAttempts } from "./attempt-reads";
 import { settleWorkItemAttempt, startWorkItemAttempt } from "./attempts";
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import {
@@ -761,6 +762,39 @@ describe("attempt outcome records", () => {
 			cacheWriteTokens: 120,
 			tools: { read_file: 6, run_command: 2 },
 		});
+	});
+
+	it("lists the settlement outcome as the reason for a newly rejected Attempt", async () => {
+		const { sqlite, db } = fixture();
+		const workItemId = "incomplete";
+		seed(sqlite, workItemId);
+		const { attempt } = await start(db, workItemId, "a1", NOW);
+		const reason =
+			"Accepted outcome incomplete: production verification is pending.";
+		await settleWorkItemAttempt(db, {
+			orgId: "org",
+			workItemId,
+			attemptId: attempt.id,
+			executor: { type: "tedi", id: "worker" },
+			outcome: "rejected",
+			summary: `Result:\n${reason}\nSee the run log.`,
+			settledAt: "2026-10-01T13:00:00.000Z",
+		});
+
+		const { data } = await listWorkItemAttempts(db, {
+			orgId: "org",
+			workItemId,
+		});
+		expect(data).toMatchObject([
+			{
+				id: attempt.id,
+				outcome: "rejected",
+				summary: expect.stringMatching(
+					/^Failed: Accepted outcome incomplete: production verification is pending\.\n/,
+				),
+				metadata: { failureReason: reason },
+			},
+		]);
 	});
 
 	it("learns from model failures but excludes interrupted and refused Attempts", async () => {

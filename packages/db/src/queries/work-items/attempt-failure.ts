@@ -13,10 +13,12 @@ export function workAttemptFailureReason(
 			.map((line) => line.trim())
 			.filter(Boolean) ?? [];
 	return (
-		lines.find((line) =>
-			/\b(?:block(?:ed|er)|error|reason|failed|gated|timed out|timeout|denied|unavailable)\b/i.test(
-				line,
-			),
+		lines.find(
+			(line) =>
+				line.startsWith("Accepted outcome incomplete:") ||
+				/\b(?:block(?:ed|er)|error|reason|failed|gated|timed out|timeout|denied|unavailable)\b/i.test(
+					line,
+				),
 		) ?? "Attempt failed without a reported reason; inspect its run history."
 	);
 }
