@@ -111,7 +111,8 @@ installCoreChangeSink((changes) =>
 	relayCoreChanges(workerEnv.API_SERVICE, changes, waitUntil),
 );
 
-export { TurnFacet, WorkspaceBindingLoopback, WorkspaceDO } from "./do";
+export { WorkspaceDO } from "./do";
+export { TurnFacet, WorkspaceBindingLoopback } from "./workspace-turn-execute";
 export { OrganizationLogStore } from "./organization-log";
 export { OrganizationInteractionStore } from "./organization-interaction-store";
 

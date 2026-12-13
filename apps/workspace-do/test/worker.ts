@@ -23,11 +23,9 @@ import {
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import type { Message } from "@earendil-works/pi-ai";
-import {
-	TurnFacet as ProductionTurnFacet,
-	type TurnPlan,
-	WorkspaceDO as ProductionWorkspaceDO,
-} from "../src/do";
+import { WorkspaceDO as ProductionWorkspaceDO } from "../src/do";
+import { TurnFacet as ProductionTurnFacet } from "../src/workspace-turn-execute";
+import type { TurnPlan } from "../src/workspace-plan";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
 import type { WorkspaceEnv, WorkspaceScope } from "../src/env";
@@ -51,7 +49,7 @@ import type {
 	WorkspaceConnectionReadResult,
 } from "@tedix/api-contract/schemas/workspace-connection-read";
 
-export { WorkspaceBindingLoopback } from "../src/do";
+export { WorkspaceBindingLoopback } from "../src/workspace-turn-execute";
 export { OrganizationLogStore } from "../src/organization-log";
 export { OrganizationInteractionStore } from "../src/organization-interaction-store";
 
