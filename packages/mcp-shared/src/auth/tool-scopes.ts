@@ -16,6 +16,23 @@ import {
 const CAPABILITY_FAMILY_SCOPE_RE =
 	/^mcp:(tedis|apps|memory|skills|content|catalog|observe|messaging|settings|work)$/;
 
+/**
+ * Read-only Work projections whose API procedures need no Work write: Work
+ * Item ledgers, recovery signals, agent runs, contributors and request audit.
+ * `machines/requestToolCall` stays write-gated: one procedure queues both
+ * read and write machine tools.
+ */
+const WORK_READ_PROJECTION_ENDPOINTS: ReadonlySet<string> = new Set([
+	"workItems/listCliProjection",
+	"workItems/listAttemptCliProjection",
+	"workItems/listEventCliProjection",
+	"workItems/listEvidenceCliProjection",
+	"workItems/listRecoveryProjection",
+	"workItems/listAgentRuns",
+	"workAgentSessions/contributors",
+	"workInteractions/listAudit",
+]);
+
 const RESOURCE_BOUND_DURABLE_CODE_TOOLS: Record<
 	string,
 	{ endpoint: string; scope: string }
@@ -1064,13 +1081,15 @@ export function resolveMcpToolRequiredScopes(
 				!isDangerousTool(tool))
 		) {
 			// Unified gateways put both Work tiers on the namespace for the
-			// operator bridge. The list projection's API contract only needs read.
+			// operator bridge. These read-only projections' API contracts need
+			// only Work read, so a Work reader can see them.
 			const scopes =
 				key === "work" &&
 				namespace === "work" &&
 				tool.toolTypeId === "rpc" &&
 				tool.config?.transport === "rpc" &&
-				tool.config.endpoint === "workItems/listCliProjection" &&
+				typeof tool.config.endpoint === "string" &&
+				WORK_READ_PROJECTION_ENDPOINTS.has(tool.config.endpoint) &&
 				configuredScopes.includes("mcp:work.read")
 					? configuredScopes.filter((scope) => scope !== "mcp:work.write")
 					: configuredScopes;
