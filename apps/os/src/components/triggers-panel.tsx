@@ -541,8 +541,8 @@ export function TriggersPanel({
 			{runNow.isSuccess && (
 				<p className="m-0 text-kumo-subtle text-sm" role="status">
 					{runNow.data.deduplicated
-						? "A run was already in flight — nothing new was dispatched."
-						: "Run dispatched — track it in Activity."}
+						? "This run is already going; nothing new started."
+						: "Run started. Follow it in Activity."}
 				</p>
 			)}
 			{update.isError && (
