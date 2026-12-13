@@ -1,0 +1,937 @@
+import { agentTraits } from "./agent-traits";
+import {
+	type RunnerCapability,
+	type RunnerModelChoice,
+	type RunnerRoutingPick,
+	runnerChoiceEffort,
+	runnerRoutingPickSchema,
+} from "@tedix/api-contract/schemas/runner-routing";
+import { type ChooseWorkToolResult } from "@tedix/api-contract/schemas/agent-turn-triage";
+import {
+	localWorkExecutorReference,
+	laneDispatchModelRequirement,
+} from "@tedix/api-contract/schemas/work-execution";
+import { type WorkItemComment } from "@tedix/api-contract/schemas/work-items";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { createHash } from "node:crypto";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+	executorName,
+	policyExecutors,
+	type LocalExecutor,
+	type RoutingPolicy,
+} from "./lane-routing";
+import { routeLocalWork } from "./scheduler-placement";
+import {
+	routeOffer,
+	routePool,
+	ruleFor,
+	taskDifficulty,
+} from "./lane-route-pool";
+import { backoffEta } from "./scheduler-pacing";
+import { runnersForWork } from "./supervise-runners";
+import { type ToolLoad } from "./lane-tool-load";
+import { type Receipt } from "./lane-receipts";
+import {
+	type DispatchItem,
+	routingLabels,
+	failedRoutingAttempt,
+	likelyPercent,
+	toolChoiceKey,
+	assignedExecutor,
+	keepsItsTool,
+	loadNote,
+} from "./lane-dispatch-skips";
+import type { WorkRunner } from "./runner-serve";
+
+const ROUTING_RETRY_MINUTES = [5, 15, 60] as const;
+
+type RoutingHold = {
+	menu: string;
+	failures: number;
+	retryAt: number;
+	noted: boolean;
+};
+
+/**
+ * What Clef would pick if offered every route that can run now, recorded on
+ * the Runner choice beside the live pick from the rules while the runner
+ * policy's routeOffer is "shadow".
+ */
+type RoutingShadow = {
+	offer: "all";
+	/** Choices the rules offered, and choices from every route. */
+	liveChoices: number;
+	choices: number;
+	sameOffer: boolean;
+	agrees: boolean;
+	status?: "ok" | "unavailable" | "failed";
+	selected?: {
+		executor: LocalExecutor;
+		model: string | null;
+		effort: string | null;
+	} | null;
+	reason?: string;
+};
+
+export class RunnerToolChoice {
+	constructor(private readonly host: ReturnType<WorkRunner["placementHost"]>) {}
+
+	/** Work revisions whose tool was already decided by Clef or the rules. */
+	private toolChoices?: Map<string, unknown>;
+
+	private routingHolds?: Map<string, RoutingHold>;
+
+	/** Work revisions already told that every tool for them is unavailable. */
+	private limitNotes?: Set<string>;
+
+	canChooseSettings(item: DispatchItem, policy: RoutingPolicy) {
+		return (
+			!laneDispatchModelRequirement(item.metadata?.laneDispatch) &&
+			!policy.workModels?.some((pin) => pin.workItemId === item.id)
+		);
+	}
+
+	private routingWork(item: DispatchItem) {
+		const { tags, size } = item.metadata ?? {};
+		return {
+			...routingLabels(item),
+			tags: Array.isArray(tags)
+				? tags.filter((tag): tag is string => typeof tag === "string")
+				: [],
+			size: typeof size === "string" ? size : undefined,
+			deadline: item.deadline ?? item.dueDate ?? undefined,
+		};
+	}
+
+	private routingRule(item: DispatchItem, policy: RoutingPolicy) {
+		return ruleFor(this.routingWork(item), policy);
+	}
+
+	/** The routes a pick may come from: the matching rule's, or all. */
+	private routingRoutes(
+		item: DispatchItem,
+		policy: RoutingPolicy,
+		offer: "rules" | "all",
+	) {
+		return offer === "all"
+			? routePool(this.routingWork(item), policy).routes
+			: this.routingRule(item, policy).routes;
+	}
+
+	/** The offer real picks use; shadow mode runs on the rules. */
+	liveOffer(policy = this.host.policy): "rules" | "all" {
+		return routeOffer(policy) === "all" ? "all" : "rules";
+	}
+
+	private routeMenuChoice(
+		item: DispatchItem,
+		executor: LocalExecutor,
+		modelChoice: RunnerModelChoice | undefined,
+		policy: RoutingPolicy,
+		paceFallbackMenu?: readonly RunnerModelChoice[],
+		load?: Record<LocalExecutor, ToolLoad>,
+		offer?: "rules" | "all",
+	) {
+		if (
+			agentTraits(executor).requiresPolicyWorkspaceModel &&
+			modelChoice &&
+			modelChoice.model !== policy.tedi
+		)
+			return undefined;
+		try {
+			const route = this.host.route(item, executor, policy, {
+				stick: true,
+				modelChoice,
+				paceFallbackMenu,
+				load,
+				offer,
+			});
+			return route.executor === executor ? route : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+
+	private clefMenu(
+		item: DispatchItem,
+		policy: RoutingPolicy,
+		executor: LocalExecutor,
+		offer = this.liveOffer(policy),
+	) {
+		return (
+			policy.tools?.[executor]?.menu ??
+			this.routingRoutes(item, policy, offer).flatMap(
+				(route): RunnerModelChoice[] =>
+					route.executor === executor && route.model
+						? [
+								{
+									model: route.model,
+									effort: route.effort,
+									options: route.options,
+									difficulty: route.tier,
+								},
+							]
+						: [],
+			)
+		);
+	}
+
+	routeWithPick(
+		item: DispatchItem,
+		policy: RoutingPolicy,
+		previous?: Receipt,
+		failedAttemptId = failedRoutingAttempt(previous),
+	) {
+		if (!this.canChooseSettings(item, policy)) return {};
+		const reassignment = item.metadata?.idleReassignment;
+		const key = toolChoiceKey(item, failedAttemptId);
+		const saved = this.toolChoices?.has(key)
+			? this.toolChoices.get(key)
+			: !failedAttemptId &&
+				  isRecord(reassignment) &&
+				  reassignment.version === item.version &&
+				  reassignment.reason === "chosen" &&
+				  typeof reassignment.to === "string" &&
+				  reassignment.to === assignedExecutor(item)
+				? reassignment.routingPick
+				: undefined;
+		const parsed = runnerRoutingPickSchema.safeParse(saved);
+		if (!parsed.success || parsed.data.executor !== assignedExecutor(item))
+			return {};
+		const pick = parsed.data;
+		const menu = this.clefMenu(item, policy, pick.executor);
+		const settings = menu.find(
+			(choice) =>
+				choice.model === pick.model &&
+				(runnerChoiceEffort(choice) ?? null) === pick.effort,
+		);
+		const load = this.host.toolLoad(Date.now());
+		let route =
+			(settings || (pick.model === null && menu.length === 0)) &&
+			this.routeMenuChoice(
+				item,
+				pick.executor,
+				settings,
+				policy,
+				undefined,
+				load,
+			);
+		if (
+			route &&
+			route.paceFallbackChoice &&
+			route.paceFallbackChoice !== settings
+		)
+			route = undefined;
+		if (!route && settings && agentTraits(pick.executor).hostedMultiProvider) {
+			// A picked lower tier can still be eligible through its higher tier.
+			for (const choice of menu) {
+				if (choice === settings) continue;
+				const fallback = this.routeMenuChoice(
+					item,
+					pick.executor,
+					choice,
+					policy,
+					menu,
+					load,
+				);
+				if (fallback?.paceFallbackChoice === settings) {
+					route = fallback;
+					break;
+				}
+			}
+		}
+		return route ? { route, pick } : {};
+	}
+
+	/**
+	 * The executors with a runner on this machine for the Work's project, when
+	 * the project has runners of its own (such as an ops checkout); undefined
+	 * when any runner may take it. On 12 Dec 2026 Clef moved ops Work to Codex,
+	 * whose runner uses the source checkout; it moved back every 5 minutes and
+	 * never started. A project-scoped any-local runner names no executor.
+	 */
+	private projectRunnerExecutors(
+		item: DispatchItem,
+	): ReadonlySet<string> | undefined {
+		if (!item.projectId) return undefined;
+		const scope = this.host.options.scope;
+		const workspace = scope.indexOf("--workspace");
+		let duties: ReturnType<typeof runnersForWork>;
+		try {
+			duties = runnersForWork(
+				this.host.deps.runners(this.host.ownerEnv),
+				scope[scope.indexOf("--organization") + 1]!,
+				item.projectId,
+				workspace < 0 ? undefined : scope[workspace + 1],
+			);
+		} catch {
+			return undefined;
+		}
+		const named = duties.filter(
+			(duty) =>
+				duty.project === item.projectId && duty.executor !== "any-local",
+		);
+		return named.length
+			? new Set(named.map((duty) => duty.executor))
+			: undefined;
+	}
+
+	/**
+	 * The server picks a tool and model from the routes available now. A saved
+	 * choice is reused while eligible, until the Work retries. Returns the
+	 * updated Work when it moved to another tool, false when it can start on
+	 * its current tool, and null when it must wait for a later pass.
+	 */
+	async chooseTool(
+		item: DispatchItem,
+		previous?: Receipt,
+		eligible: readonly LocalExecutor[] = policyExecutors(this.host.policy),
+		failedAttemptId = failedRoutingAttempt(previous),
+		refusedMove?: { menu: string; reason: string },
+	): Promise<DispatchItem | false | null> {
+		const from = String(assignedExecutor(item));
+		if (!this.canChooseSettings(item, this.host.policy)) return false;
+		const served = this.projectRunnerExecutors(item);
+		if (served) eligible = eligible.filter((executor) => served.has(executor));
+		const key = toolChoiceKey(item, failedAttemptId);
+		const file = join(this.host.directory, "tool-choices.state");
+		if (!this.toolChoices) {
+			try {
+				const saved = JSON.parse(readFileSync(file, "utf8")) as Array<
+					string | [string, RunnerRoutingPick | null]
+				>;
+				this.toolChoices = new Map(
+					saved.map((entry) =>
+						typeof entry === "string" ? [entry, null] : entry,
+					),
+				);
+			} catch {
+				this.toolChoices = new Map();
+			}
+		}
+		const saved = this.routeWithPick(
+			item,
+			this.host.policy,
+			previous,
+			failedAttemptId,
+		);
+		if (saved.route && eligible.includes(saved.route.executor)) return false;
+		const remember = (pick: RunnerRoutingPick) => {
+			this.toolChoices!.set(key, pick);
+			writeFileSync(file, JSON.stringify([...this.toolChoices!].slice(-1000)), {
+				mode: 0o600,
+			});
+		};
+		const metadata = item.metadata ?? {};
+		const labels = {
+			size: typeof metadata.size === "string" ? metadata.size : undefined,
+			...routingLabels(item),
+			tags: Array.isArray(metadata.tags)
+				? metadata.tags.filter((tag): tag is string => typeof tag === "string")
+				: [],
+			deadline: item.deadline ?? item.dueDate ?? undefined,
+		};
+		const difficulty = taskDifficulty(labels);
+		const now = Date.now();
+		const load = this.host.toolLoad(now);
+		const pressure = ({
+			pace,
+			creditPace,
+		}: ReturnType<typeof routeLocalWork>) =>
+			creditPace?.ahead
+				? 1
+				: pace && pace.allowedPercent > 0
+					? Math.min(
+							1,
+							Math.max(0, (pace.usedPercent / pace.allowedPercent - 0.7) / 0.3),
+						)
+					: 0;
+		/** The routes that can run now, from the matching rule or every rule. */
+		const buildOffer = (offer: "rules" | "all") => {
+			const eligibleExecutors = new Set(
+				this.routingRoutes(item, this.host.policy, offer).map(
+					(route) => route.executor,
+				),
+			);
+			const menus = new Map<
+				LocalExecutor,
+				readonly (RunnerModelChoice | undefined)[]
+			>();
+			const toolCapabilities = new Map<LocalExecutor, RunnerCapability[]>();
+			const pacePressure = new Map<LocalExecutor, number[]>();
+			const providerCapacity = new Map<
+				LocalExecutor,
+				(NonNullable<
+					ReturnType<typeof routeLocalWork>["providerCapacity"]
+				> | null)[]
+			>();
+			for (const executor of new Set(eligible)) {
+				if (keepsItsTool(item) && executor !== from) continue;
+				if (!eligibleExecutors.has(executor) && executor !== from) continue;
+				const tool = this.host.policy.tools?.[executor];
+				if (!this.host.hasToolCapacity(executor, load, now)) continue;
+				const menu = this.clefMenu(item, this.host.policy, executor, offer);
+				const choices = new Map<
+					RunnerModelChoice,
+					ReturnType<typeof routeLocalWork>
+				>();
+				for (const settings of menu) {
+					const route = this.routeMenuChoice(
+						item,
+						executor,
+						settings,
+						this.host.policy,
+						menu,
+						load,
+						offer,
+					);
+					if (route) choices.set(route.paceFallbackChoice ?? settings, route);
+				}
+				if (choices.size) {
+					menus.set(
+						executor,
+						[...choices].map(([settings, route]) => ({
+							...settings,
+							capabilities: route.placementCapabilities,
+						})),
+					);
+					const routes = [...choices.values()];
+					const pressures = routes.map(pressure);
+					if (routes.some((route) => route.providerCapacity))
+						providerCapacity.set(
+							executor,
+							routes.map((route) => route.providerCapacity ?? null),
+						);
+					if (pressures.some((value) => value > 0))
+						pacePressure.set(executor, pressures);
+				} else if (
+					!tool?.menu &&
+					!menu.length &&
+					!agentTraits(executor).hostedMultiProvider
+				) {
+					const route = this.routeMenuChoice(
+						item,
+						executor,
+						undefined,
+						this.host.policy,
+						undefined,
+						load,
+						offer,
+					);
+					if (!route) continue;
+					menus.set(executor, [undefined]);
+					toolCapabilities.set(executor, route.placementCapabilities);
+					if (route.providerCapacity)
+						providerCapacity.set(executor, [route.providerCapacity]);
+					const value = pressure(route);
+					if (value > 0) pacePressure.set(executor, [value]);
+				}
+			}
+			const offered = [...menus.keys()];
+			return {
+				offered,
+				candidates: [...menus].flatMap(([executor, menu]) =>
+					menu.map((settings) => ({ executor, settings })),
+				),
+				tools: offered.map((executor) => {
+					const budget = this.host.budgets[executor];
+					const toolLoad = load[executor];
+					return {
+						executor,
+						capabilities: toolCapabilities.get(executor),
+						menu: menus.get(executor)?.[0] ? menus.get(executor) : undefined,
+						strengths:
+							this.host.policy.tools?.[executor]?.strengths ??
+							executorName(executor, this.host.policy),
+						examples: this.host.policy.tools?.[executor]?.examples ?? [],
+						load: {
+							running: toolLoad?.running ?? 0,
+							waiting: toolLoad?.waiting ?? 0,
+							allowanceLeftPercent:
+								budget?.remainingPercent !== undefined
+									? Math.max(0, Math.min(100, budget.remainingPercent))
+									: null,
+							resetsAt:
+								budget?.resetAt && budget.resetAt > now
+									? new Date(budget.resetAt).toISOString()
+									: null,
+							...(pacePressure.has(executor)
+								? { pacePressure: pacePressure.get(executor) }
+								: {}),
+							...(providerCapacity.has(executor)
+								? { providerCapacity: providerCapacity.get(executor) }
+								: {}),
+							recent: toolLoad?.recent.total ? toolLoad.recent : null,
+						},
+					};
+				}),
+			};
+		};
+		const live = buildOffer(this.liveOffer());
+		const { offered, candidates } = live;
+		const menu =
+			refusedMove?.menu ??
+			createHash("sha256")
+				.update(
+					JSON.stringify(
+						candidates
+							.map(({ executor, settings }) =>
+								JSON.stringify([executor, settings]),
+							)
+							.sort(),
+					),
+				)
+				.digest("hex");
+		const hold = this.routingHold(item);
+		if (!refusedMove && hold?.menu === menu && now < hold.retryAt) return null;
+		if (candidates.length === 0) {
+			const reason =
+				(!refusedMove && this.toolsUnavailable(item)?.text) ||
+				(item.workKind === "browser"
+					? "No browser-capable route with eligible model settings and available capacity was offered."
+					: "No route with eligible model settings and available capacity was offered.");
+			await this.holdRouting(
+				item,
+				menu,
+				refusedMove ? `${refusedMove.reason} ${reason}` : reason,
+			);
+			return null;
+		}
+		const ask = async ({ tools = live.tools, shadow = false } = {}) => {
+			try {
+				return await this.host.call<ChooseWorkToolResult>([
+					"work",
+					"choose-tool",
+					"--input",
+					JSON.stringify({
+						workItemId: item.id,
+						workVersion: item.version,
+						...(failedAttemptId ? { afterAttemptId: failedAttemptId } : {}),
+						title: item.title.slice(0, 500),
+						description: (item.description ?? "").slice(0, 4_000),
+						workKind: item.workKind,
+						riskLevel: routingLabels(item).risk,
+						priority: item.priority,
+						size: typeof metadata.size === "string" ? metadata.size : undefined,
+						tags: Array.isArray(metadata.tags)
+							? metadata.tags
+									.filter((tag): tag is string => typeof tag === "string")
+									.slice(0, 20)
+							: [],
+						tools,
+						...(shadow ? { shadow: true } : {}),
+					}),
+				]);
+			} catch (error) {
+				this.host.log(
+					"tool-choice",
+					item.id,
+					`${shadow ? "Shadow " : ""}Clef request failed: ${String(error).slice(0, 120)}`,
+				);
+				return undefined;
+			}
+		};
+		const matchIn = (
+			offer: typeof candidates,
+			answer: ChooseWorkToolResult | undefined,
+		) =>
+			answer?.status === "ok"
+				? offer.find(
+						({ executor, settings }) =>
+							executor === answer.executor &&
+							(settings
+								? settings.model === answer.selectedModel &&
+									(runnerChoiceEffort(settings) ?? null) === answer.effort
+								: answer.selectedModel === undefined &&
+									answer.effort === undefined),
+					)
+				: undefined;
+		const match = (answer: ChooseWorkToolResult | undefined) =>
+			matchIn(candidates, answer);
+		let answer = await ask();
+		let target = match(answer);
+		if (!target && answer?.status === "ok") {
+			this.host.log(
+				"tool-choice",
+				item.id,
+				"Clef picked outside the offered menu; asking again with the same menu",
+			);
+			answer = await ask();
+			target = match(answer);
+		}
+		if (!target || !answer) {
+			const reason = [
+				refusedMove
+					? `${refusedMove.reason} Clef returned no eligible route for the assigned executor.`
+					: "Clef returned no eligible route.",
+				answer?.reason ?? answer?.scoring?.summary,
+			]
+				.filter(Boolean)
+				.join(" ");
+			await this.holdRouting(item, menu, reason);
+			return null;
+		}
+		const hostedChoices: string[] = [];
+		const shadow =
+			!refusedMove && routeOffer(this.host.policy) === "shadow"
+				? await (async (): Promise<RoutingShadow> => {
+						const all = buildOffer("all");
+						for (const { executor, settings } of all.candidates) {
+							if (!settings || !agentTraits(executor).hostedMultiProvider)
+								continue;
+							const effort = runnerChoiceEffort(settings);
+							hostedChoices.push(
+								`${executor}/${settings.model}${effort ? ` (${effort})` : ""}`,
+							);
+						}
+						const keys = (offer: typeof candidates) =>
+							JSON.stringify(
+								offer
+									.map(({ executor, settings }) =>
+										JSON.stringify([
+											executor,
+											settings?.model ?? null,
+											settings ? (runnerChoiceEffort(settings) ?? null) : null,
+										]),
+									)
+									.sort(),
+							);
+						const base = {
+							offer: "all" as const,
+							liveChoices: candidates.length,
+							choices: all.candidates.length,
+						};
+						// The same offer gets the same pick; only a wider one is asked.
+						if (keys(all.candidates) === keys(candidates))
+							return { ...base, sameOffer: true, agrees: true };
+						const reply = all.candidates.length
+							? await ask({ tools: all.tools, shadow: true })
+							: undefined;
+						const picked = matchIn(all.candidates, reply);
+						const selected = picked
+							? {
+									executor: picked.executor,
+									model: picked.settings?.model ?? null,
+									effort: picked.settings
+										? (runnerChoiceEffort(picked.settings) ?? null)
+										: null,
+								}
+							: null;
+						return {
+							...base,
+							sameOffer: false,
+							status: reply?.status ?? "failed",
+							selected,
+							agrees:
+								!!picked &&
+								picked.executor === target!.executor &&
+								selected!.model === (target!.settings?.model ?? null) &&
+								selected!.effort ===
+									(target!.settings
+										? (runnerChoiceEffort(target!.settings) ?? null)
+										: null),
+							reason: (
+								(reply?.status === "ok" ? reply.reason : undefined) ??
+								reply?.scoring?.summary ??
+								reply?.reason ??
+								"Shadow request failed"
+							).slice(0, 300),
+						};
+					})()
+				: undefined;
+		if (shadow) {
+			const summary = shadow.sameOffer
+				? `All routes offer the same ${shadow.choices} choices as the rules`
+				: `All routes offer ${shadow.choices} choices (rules: ${shadow.liveChoices}); Clef would pick ${shadow.selected ? `${shadow.selected.executor}${shadow.selected.model ? ` on ${shadow.selected.model}` : ""}` : "nothing"} (${shadow.agrees ? "same as" : "differs from"} the live pick)`;
+			this.host.log(
+				"tool-choice-shadow",
+				item.id,
+				hostedChoices.length
+					? `${summary}; hosted choices: ${hostedChoices.join(", ")}`
+					: summary,
+			);
+		}
+		const decider =
+			answer.decider ?? (answer.model.includes("jev") ? "Jev" : "Clef");
+		const { executor, settings } = target;
+		const name = `${executorName(executor, this.host.policy)}${settings ? ` on ${settings.model} at ${runnerChoiceEffort(settings) ?? "default"} effort` : ""}`;
+		const likely =
+			answer.selectionConfidence ??
+			answer.probabilities?.[executor] ??
+			answer.confidence;
+		const confidence =
+			likely === null ? "" : `, ${likelyPercent(likely)}% likely`;
+		const reason = (
+			answer.reason ||
+			answer.evidence ||
+			this.host.policy.tools?.[executor]?.strengths ||
+			"Selected from the eligible routes"
+		).slice(0, 500);
+		const detail = `${decider} chose ${name}${confidence}: ${reason}${loadNote(executor, offered, load, this.host.policy)}`;
+		const receiptLine = `Routing model ${answer.model}, ${answer.latencyMs} ms.`;
+		const pick: RunnerRoutingPick = {
+			...(answer.decisionId ? { decisionId: answer.decisionId } : {}),
+			executor,
+			model: settings?.model ?? null,
+			effort: settings ? (runnerChoiceEffort(settings) ?? null) : null,
+			decider,
+			reason,
+		};
+		const receipt = {
+			workVersion: item.version,
+			...(failedAttemptId ? { afterAttemptId: failedAttemptId } : {}),
+			at: new Date(now).toISOString(),
+			decider,
+			difficulty,
+			modelRecommendation: { executor, model: answer.model },
+			offered,
+			selected: pick,
+			reason,
+			...(shadow ? { shadow } : {}),
+		};
+		let updated: DispatchItem | undefined;
+		if (executor !== from) {
+			const move = (current: DispatchItem) =>
+				this.host.call<DispatchItem>([
+					"work",
+					"edit",
+					item.id,
+					"--input",
+					JSON.stringify({
+						executorReference: localWorkExecutorReference(executor),
+						expectedWorkItemVersion: current.version,
+						idleReassignment: {
+							fromExecutor:
+								current.executorId ?? String(assignedExecutor(current)),
+							unavailableSince: new Date(now).toISOString(),
+							minimumIdleMinutes: 1,
+							reason: "chosen",
+							detail: `${detail} ${receiptLine}`.slice(0, 300),
+							routingPick: pick,
+						},
+					}),
+				]);
+			try {
+				updated = await move(item);
+			} catch (first) {
+				let error = first;
+				// The listing can trail another pass that already moved the Work:
+				// on 11 Dec 2026 18 Work items each logged this refusal and held
+				// routing although their executor had changed seconds earlier.
+				if (/Work executor changed before reassignment/i.test(String(first))) {
+					try {
+						const { workItem: fresh } = await this.host.call<{
+							workItem?: DispatchItem;
+						}>(["work", "get", item.id]);
+						if (fresh && assignedExecutor(fresh) === executor) {
+							this.host.log(
+								"tool-choice",
+								item.id,
+								`${detail}; already moved from ${from} to ${executor}`,
+							);
+							this.host.recordPick(item, executor);
+							remember(pick);
+							return fresh;
+						}
+						if (fresh) updated = await move(fresh);
+					} catch (retry) {
+						error = retry;
+					}
+				}
+				if (!updated) {
+					const refusal = `Reassignment from ${from} to ${executor} was refused. ${String(error).slice(0, 500)}`;
+					if (!/not startable|\bNOT_READY\b/i.test(String(error))) {
+						this.host.log("tool-choice-deferred", item.id, refusal);
+						return null;
+					}
+					const assigned = eligible.find((executor) => executor === from);
+					if (assigned) {
+						this.host.log("tool-choice-deferred", item.id, refusal);
+						return this.chooseTool(
+							item,
+							previous,
+							[assigned],
+							failedAttemptId,
+							{ menu, reason: refusal },
+						);
+					}
+					// holdRouting logs the refusal with its retry time.
+					await this.holdRouting(item, menu, refusal);
+					return null;
+				}
+			}
+			if (!updated) return null;
+			await this.host.wakeRunner(item, executor);
+		}
+
+		const note = `${detail} ${receiptLine}${refusedMove ? ` ${refusedMove.reason}` : ""}`;
+		const full = `${note}\nRunner choice: ${JSON.stringify({ ...answer, ...receipt })}`;
+		// Before admission there is no Attempt to preserve oversized comment text.
+		const body =
+			full.length <= 10_000
+				? full
+				: `${note}\nRunner choice: ${JSON.stringify({
+						...receipt,
+						routingMode: answer.routingMode,
+						routeReason: answer.routeReason,
+						features: answer.features,
+						confidence: answer.confidence,
+						selectionConfidence: answer.selectionConfidence,
+					})}`;
+		this.host.postedChoices.delete(item.id);
+		this.host.postedChoices.set(item.id, { body, createdAt: receipt.at });
+		if (this.host.postedChoices.size > 200)
+			this.host.postedChoices.delete(
+				this.host.postedChoices.keys().next().value!,
+			);
+		await this.host
+			.call(["work", "comment", item.id, "--body", body])
+			.catch((error) =>
+				this.host.log("pick-note-failed", item.id, String(error)),
+			);
+		this.host.log(
+			"tool-choice",
+			item.id,
+			updated ? `${detail}; moved from ${from}` : detail,
+		);
+		this.host.recordPick(item, executor);
+		remember(pick);
+		return updated ?? false;
+	}
+
+	private routingHold(item: DispatchItem): RoutingHold | undefined {
+		if (!this.routingHolds) {
+			try {
+				this.routingHolds = new Map(
+					JSON.parse(
+						readFileSync(
+							join(this.host.directory, "routing-holds.state"),
+							"utf8",
+						),
+					),
+				);
+			} catch {
+				this.routingHolds = new Map();
+			}
+		}
+		return this.routingHolds.get(toolChoiceKey(item));
+	}
+
+	private async holdRouting(item: DispatchItem, menu: string, reason: string) {
+		const previous = this.routingHold(item);
+		const key = toolChoiceKey(item);
+		const failures = Math.min(
+			(previous?.failures ?? 0) + 1,
+			ROUTING_RETRY_MINUTES.length,
+		);
+		const retryAt = Date.now() + ROUTING_RETRY_MINUTES[failures - 1]! * 60_000;
+		const hold = { menu, failures, retryAt, noted: previous?.noted ?? false };
+		const holds = this.routingHolds!;
+		holds.delete(key);
+		holds.set(key, hold);
+		if (holds.size > 1000) holds.delete(holds.keys().next().value!);
+		const prefix = `Routing hold for revision ${item.version}.`;
+		const body = `${prefix} ${reason.slice(0, 1_500)} Routing will retry at ${new Date(retryAt).toISOString()} or sooner when the available routes change. The hold lifts when an eligible route is selected.`;
+		this.host.log("tool-choice-deferred", item.id, body);
+		if (!hold.noted) {
+			try {
+				const detail = await this.host.call<{
+					workItem?: DispatchItem;
+					comments?: WorkItemComment[];
+				}>(["work", "get", item.id, "--input", '{"detail":"full"}']);
+				if (detail.workItem?.version === item.version) {
+					// The server keeps one comment per key, so dispatchers that race
+					// past this read still leave a single note for the revision.
+					if (
+						!detail.comments?.some((comment) => comment.body.startsWith(prefix))
+					)
+						await this.host.call([
+							"work",
+							"comment",
+							item.id,
+							"--idempotency-key",
+							`routing-hold:${item.version}`,
+							"--body",
+							body,
+						]);
+					hold.noted = true;
+				}
+			} catch (error) {
+				this.host.log("placement-hold-note-failed", item.id, String(error));
+			}
+		}
+		try {
+			const path = join(this.host.directory, "routing-holds.state");
+			const temporary = `${path}.tmp`;
+			writeFileSync(temporary, JSON.stringify([...holds]), { mode: 0o600 });
+			renameSync(temporary, path);
+		} catch (error) {
+			this.host.log("placement-hold-save-failed", item.id, String(error));
+		}
+	}
+
+	/**
+	 * When every tool in a task's rule is unavailable, the task waits: it is
+	 * not failed and not retried in a loop. Say so on the task once per
+	 * revision and expected return, with the first tool due back.
+	 */
+	async noteAllAtLimits(item: DispatchItem) {
+		const unavailable = this.toolsUnavailable(item);
+		if (!unavailable) return;
+		const { next } = unavailable;
+		const key = `${item.id}:${item.version}:${next ? Math.floor(next.until / 600_000) : "none"}`;
+		const file = join(this.host.directory, "limit-notes.state");
+		if (!this.limitNotes) {
+			try {
+				this.limitNotes = new Set(JSON.parse(readFileSync(file, "utf8")));
+			} catch {
+				this.limitNotes = new Set();
+			}
+		}
+		if (this.limitNotes.has(key)) return;
+		const body = `${unavailable.text} The task waits and starts by itself when a tool is back; nothing is failed or retried meanwhile.`;
+		this.host.log("all-tools-unavailable", item.id, body);
+		try {
+			await this.host.call(["work", "comment", item.id, "--body", body]);
+		} catch (error) {
+			this.host.log("limit-note-failed", item.id, String(error));
+			return;
+		}
+		this.limitNotes.add(key);
+		writeFileSync(file, JSON.stringify([...this.limitNotes].slice(-500)), {
+			mode: 0o600,
+		});
+	}
+
+	/** Says why the task waits when every tool its rule offers is unavailable. */
+	private toolsUnavailable(item: DispatchItem) {
+		const offer = this.liveOffer();
+		const now = Date.now();
+		const tools = this.routingRoutes(item, this.host.policy, offer).map(
+			(route) => ({
+				executor: route.executor,
+				until: this.host.budgets[route.executor]?.backoffUntil ?? 0,
+			}),
+		);
+		if (
+			!tools.length ||
+			tools.some(
+				(tool) =>
+					tool.until <= now && this.host.availability[tool.executor]?.available,
+			)
+		)
+			return;
+		const next = tools
+			.filter((tool) => tool.until > now)
+			.sort((a, b) => a.until - b.until)[0];
+		const rule = this.routingRule(item, this.host.policy);
+		const text = `${offer === "all" ? "All configured tools" : `All tools for this kind of task (the “${rule.name}” routing rule)`} are unavailable right now${
+			next
+				? `; next back: ${executorName(next.executor, this.host.policy)} at ${backoffEta(next.until)}`
+				: ""
+		}.`;
+		return { text, next };
+	}
+}
