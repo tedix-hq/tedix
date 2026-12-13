@@ -18,6 +18,26 @@ test("keeps the step name so cache budget errors can be counted by step", () => 
 	);
 });
 
+test("uses the thrown error as the title for Worker exceptions", () => {
+	const resetMessage =
+		"Durable Object's isolate exceeded its memory limit and was reset.";
+	const row = JSON.parse(
+		compactRow(
+			{
+				source: {
+					message:
+						"Sun Dec 13 2026 17:27:26 GMT+0000 (Coordinated Universal Time)",
+				},
+				timestamp: 0,
+				$workers: { outcome: "exception" },
+			},
+			{ errorName: "Error", errorMessage: resetMessage },
+		),
+	);
+	expect(row.message).toBe(resetMessage);
+	expect(row.errorMessage).toBe(resetMessage);
+});
+
 test("narrows the gateway results by case-insensitive literal text", () => {
 	const { query, gatewayText } = buildQuery([
 		"--gateway",

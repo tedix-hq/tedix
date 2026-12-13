@@ -252,9 +252,11 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 			: {}),
 		httpStatus: event.$workers?.event?.response?.status,
 		message:
-			typeof source.message === "string"
-				? source.message.replace(/\x1b\[[0-9;]*m/g, "")
-				: undefined,
+			event.$workers?.outcome === "exception" && error
+				? error.errorMessage
+				: typeof source.message === "string"
+					? source.message.replace(/\x1b\[[0-9;]*m/g, "")
+					: undefined,
 		tool: source.toolName ?? source.tool,
 		...timing,
 		wallTimeMs: event.$workers?.wallTimeMs,

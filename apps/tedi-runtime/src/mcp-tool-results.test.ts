@@ -54,12 +54,27 @@ const assertMiss = async (run: Promise<unknown>) =>
 	await assertMiss(store.read({ resultId: retained.resultId }));
 }
 
-await rejects(
-	new McpToolResultStore(memoryWorkspace().workspace).retain(
-		"x".repeat(1_000_001),
-	),
-	/exceeds retention limit/,
-);
+{
+	const memory = memoryWorkspace();
+	let visitedAfterOversize = false;
+	const result = {
+		body: "x".repeat(1_000_001),
+		get afterOversize() {
+			visitedAfterOversize = true;
+			throw new Error("oversized result should stop before this field");
+		},
+	};
+	await rejects(
+		new McpToolResultStore(memory.workspace).retain(result),
+		/exceeds retention limit/,
+	);
+	assert.equal(
+		visitedAfterOversize,
+		false,
+		"oversized result is rejected before later fields are traversed",
+	);
+	assert.equal(memory.files.size, 0, "oversized result is not retained");
+}
 
 {
 	const memory = memoryWorkspace();

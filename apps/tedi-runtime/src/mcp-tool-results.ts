@@ -8,6 +8,8 @@ const MAX_RESULTS = 20;
 const MAX_TOTAL_CHARS = 2_000_000;
 const MAX_RESULT_CHARS = 1_000_000;
 const MAX_PAGE_CHARS = 50_000;
+const MAX_RESULT_NODES = 100_000;
+const MAX_RESULT_DEPTH = 64;
 
 interface Entry {
 	id: string;
@@ -17,6 +19,109 @@ interface Entry {
 
 function serialize(value: unknown): string {
 	return JSON.stringify({ value });
+}
+
+/**
+ * Estimate the JSON character count before JSON.stringify allocates a second,
+ * potentially unbounded copy of a remote MCP result. Results are JSON-shaped;
+ * values that are unusually deep or large are refused rather than traversed
+ * without a bound.
+ */
+function boundedJsonChars(value: unknown): number | undefined {
+	let chars = 0;
+	let nodes = 0;
+	const ancestors = new WeakSet<object>();
+
+	const add = (count: number): boolean => {
+		chars += count;
+		return chars <= MAX_RESULT_CHARS;
+	};
+
+	const quotedChars = (text: string): number | undefined => {
+		let count = 2;
+		for (let index = 0; index < text.length; index++) {
+			const code = text.charCodeAt(index);
+			if (code === 0x22 || code === 0x5c) count += 2;
+			else if (code < 0x20)
+				count +=
+					code === 8 || code === 9 || code === 10 || code === 12 || code === 13
+						? 2
+						: 6;
+			else if (code >= 0xd800 && code <= 0xdbff) {
+				const next = text.charCodeAt(index + 1);
+				if (next >= 0xdc00 && next <= 0xdfff) {
+					count += 2;
+					index++;
+				} else count += 6;
+			} else if (code >= 0xdc00 && code <= 0xdfff) count += 6;
+			else count++;
+			if (chars + count > MAX_RESULT_CHARS) return undefined;
+		}
+		return count;
+	};
+
+	const visit = (part: unknown, arrayItem = false, depth = 0): boolean => {
+		if (++nodes > MAX_RESULT_NODES || depth > MAX_RESULT_DEPTH) return false;
+		if (part === null) return add(4);
+		if (typeof part === "string") {
+			const count = quotedChars(part);
+			return count !== undefined && add(count);
+		}
+		if (typeof part === "boolean") return add(part ? 4 : 5);
+		if (typeof part === "number")
+			return add(Number.isFinite(part) ? String(part).length : 4);
+		if (
+			part === undefined ||
+			typeof part === "function" ||
+			typeof part === "symbol"
+		)
+			return arrayItem ? add(4) : true;
+		if (typeof part === "bigint") return false;
+		if (typeof part !== "object") return false;
+		if (ancestors.has(part)) return false;
+		if (typeof (part as { toJSON?: unknown }).toJSON === "function")
+			return false;
+
+		ancestors.add(part);
+		try {
+			if (Array.isArray(part)) {
+				if (!add(1)) return false;
+				for (let index = 0; index < part.length; index++) {
+					if (index > 0 && !add(1)) return false;
+					if (!visit(part[index], true, depth + 1)) return false;
+				}
+				return add(1);
+			}
+
+			if (!add(1)) return false;
+			let first = true;
+			for (const key in part) {
+				if (!Object.prototype.hasOwnProperty.call(part, key)) continue;
+				const nested = (part as Record<string, unknown>)[key];
+				if (
+					nested === undefined ||
+					typeof nested === "function" ||
+					typeof nested === "symbol"
+				)
+					continue;
+				const keyChars = quotedChars(key);
+				if (
+					keyChars === undefined ||
+					(!first && !add(1)) ||
+					!add(keyChars) ||
+					!add(1) ||
+					!visit(nested, false, depth + 1)
+				)
+					return false;
+				first = false;
+			}
+			return add(1);
+		} finally {
+			ancestors.delete(part);
+		}
+	};
+
+	return visit({ value }) ? chars : undefined;
 }
 
 export class McpToolResultStore {
@@ -80,6 +185,10 @@ export class McpToolResultStore {
 		});
 		await prior;
 		try {
+			if (boundedJsonChars(result) === undefined)
+				throw new Error(
+					`Result exceeds retention limit (${MAX_RESULT_CHARS} characters)`,
+				);
 			const content = serialize(result);
 			if (content.length > MAX_RESULT_CHARS)
 				throw new Error(
