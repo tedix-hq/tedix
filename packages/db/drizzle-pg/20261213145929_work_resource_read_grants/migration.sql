@@ -1,0 +1,1 @@
+ALTER TABLE "work_items" ADD COLUMN "resource_read_grants" jsonb;

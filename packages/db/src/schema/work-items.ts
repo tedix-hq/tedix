@@ -6,6 +6,7 @@
  */
 
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
+import type { WorkResourceReadGrant } from "@tedix/api-contract/schemas/work-readiness";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { TaskContractTerms } from "@tedix/api-contract/schemas/task-contract-terms";
 import { getColumns, sql } from "drizzle-orm";
@@ -263,6 +264,9 @@ export const workItems = sqliteTable(
 		admissionSpecRevision: text("admission_spec_revision")
 			.notNull()
 			.default("legacy"),
+		resourceReadGrants: text("resource_read_grants", { mode: "json" }).$type<
+			WorkResourceReadGrant[]
+		>(),
 		// Retained so adding priority_level cannot cascade-delete Work history in D1.
 		legacyPriority: text("priority").notNull().default("medium"),
 		priority: text("priority_level", { enum: WORK_ITEM_PRIORITY_VALUES })
@@ -547,6 +551,7 @@ export const {
 	metadataExecutor: _metadataExecutor,
 	metadataSource: _metadataSource,
 	delegationRootId: _delegationRootId,
+	resourceReadGrants: _resourceReadGrants,
 	...workItemStoredColumns
 } = getColumns(workItems);
 
@@ -560,6 +565,7 @@ export type WorkItem = Omit<
 	| "metadataExecutor"
 	| "metadataSource"
 	| "delegationRootId"
+	| "resourceReadGrants"
 >;
 export type NewWorkItem = Omit<
 	typeof workItems.$inferInsert,

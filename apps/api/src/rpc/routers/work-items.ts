@@ -54,6 +54,7 @@ import {
 	stopAttemptProcedure,
 } from "./work-items/attempt-steps";
 import { issueAttemptProviderCredentialProcedure } from "./work-items/attempt-provider-credential";
+import { readAttemptResourceProcedure } from "./work-items/resource-read-grants";
 import {
 	acceptProcedure,
 	cancelFactoryWorkItemProcedure,
@@ -185,6 +186,7 @@ export const workItemsContractRouter = workItemsOs.router({
 	replaceAdmissionSpecification: replaceAdmissionSpecificationProcedure,
 	grantLaneAttempt: grantLaneAttemptProcedure,
 	getAdmissionSpecification: getAdmissionSpecificationProcedure,
+	readAttemptResource: readAttemptResourceProcedure,
 	putResourcePool: putResourcePoolProcedure,
 	putBudgetEnvelope: putBudgetEnvelopeProcedure,
 	listResourcePools: listResourcePoolsProcedure,

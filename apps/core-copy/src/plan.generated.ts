@@ -6502,6 +6502,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"required_capabilities": "json",
 			"required_authorities": "json",
 			"admission_spec_revision": "value",
+			"resource_read_grants": "json",
 			"priority": "value",
 			"priority_level": "value",
 			"accountable_owner_type": "value",

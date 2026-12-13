@@ -89,8 +89,27 @@ export const WorkItemReadinessSchema = z.object({
 	),
 });
 
+export const WorkResourceReadGrantSchema = z.strictObject({
+	kind: z.enum(["skill", "workspace", "skill_run"]),
+	id: z.uuid(),
+});
+export type WorkResourceReadGrant = z.infer<typeof WorkResourceReadGrantSchema>;
+
+const WorkResourceReadGrantsSchema = z
+	.array(WorkResourceReadGrantSchema)
+	.max(25)
+	.refine(
+		(grants) =>
+			new Set(grants.map(({ kind, id }) => `${kind}:${id}`)).size ===
+			grants.length,
+		"Each resource can be granted only once",
+	);
+
 export const WorkAdmissionSpecificationSchema = z
 	.object({
+		readGrants: WorkResourceReadGrantsSchema.optional().describe(
+			"Resources approved for reading by a live, admitted runner on this Work. Omit to keep existing grants or pass an empty list to revoke them.",
+		),
 		resources: z
 			.array(
 				z
@@ -126,6 +145,7 @@ export const WorkAdmissionSpecificationReceiptSchema = z
 		admissionSpecRevision: z.string().trim().min(1).max(200),
 		resources: WorkAdmissionSpecificationSchema.shape.resources,
 		budget: WorkAdmissionSpecificationSchema.shape.budget,
+		readGrants: WorkResourceReadGrantsSchema.optional(),
 	})
 	.strict();
 

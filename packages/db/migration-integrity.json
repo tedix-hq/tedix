@@ -2456,6 +2456,10 @@
 		{
 			"name": "20261213130929_provider_event_mcp_protocol_version/migration.sql",
 			"sha256": "31566a3192a21b7589549df23e1ced0293e4eb8f9d25387b90fe5372150f384e"
+		},
+		{
+			"name": "20261213141639_work_resource_read_grants/migration.sql",
+			"sha256": "a09ac08690f9e74090eaa150a52d144f7e41ef2c05e569712e95f4989becb77d"
 		}
 	]
 }

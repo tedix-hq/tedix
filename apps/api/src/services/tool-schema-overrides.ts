@@ -932,6 +932,7 @@ export const WORK_HIERARCHY_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"workItems/replaceAdmissionSpecification":
 		"replace_work_admission_specification",
 	"workItems/getAdmissionSpecification": "get_work_admission_specification",
+	"workItems/readAttemptResource": "read_work_attempt_resource",
 	"workItems/grantLaneAttempt": "grant_work_lane_attempt",
 	"workItems/putResourcePool": "put_work_resource_pool",
 	"workItems/listResourcePools": "list_work_resource_pools",
@@ -1109,6 +1110,7 @@ export const WORK_HIERARCHY_KIND_OVERRIDES: Record<
 	"workItems/openHistoricalCheck": "write",
 	"workItems/replaceAdmissionSpecification": "write",
 	"workItems/getAdmissionSpecification": "read",
+	"workItems/readAttemptResource": "read",
 	"workItems/grantLaneAttempt": "write",
 	"workItems/putResourcePool": "write",
 	"workItems/listResourcePools": "read",

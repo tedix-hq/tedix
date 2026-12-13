@@ -406,6 +406,7 @@ const EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	put_work_budget_envelope: "mcp:settings",
 	list_work_budget_envelopes: "mcp:settings",
 	get_work_admission_specification: "mcp:work",
+	read_work_attempt_resource: "mcp:work",
 	replace_work_admission_specification: "mcp:work",
 	grant_work_lane_attempt: "mcp:work",
 	// Tenant self-service connection management — org-scoped credential/provider
@@ -782,6 +783,7 @@ const ACCESS_LEVEL_OVERRIDES: Record<string, ToolAccessLevel> = {
 	// "record" matches no verb regex; it stores session events.
 	record_agent_session_events: "write",
 	get_work_admission_specification: "read",
+	read_work_attempt_resource: "read",
 	replace_work_admission_specification: "admin",
 	grant_work_lane_attempt: "write",
 	run_tedi_turn: "write",

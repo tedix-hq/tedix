@@ -20,7 +20,13 @@ import {
 	WorkBudgetEnvelopeSchema,
 	WorkResourcePoolProjectionSchema,
 	WorkResourcePoolSchema,
+	WorkResourceReadGrantSchema,
 } from "@tedix/api-contract/schemas/work-readiness";
+import {
+	SkillEntrySchema,
+	SkillRunSchema,
+} from "@tedix/api-contract/schemas/cognitive";
+import { OsWorkspaceSchema } from "@tedix/api-contract/schemas/os-workspaces";
 import { WorkEvidenceKindSchema } from "@tedix/api-contract/schemas/work-evidence";
 import {
 	WorkItemClassSchema,
@@ -236,6 +242,32 @@ export const workItemAdmissionProcedures = {
 		})
 		.input(z.object({ id: z.uuid() }).strict())
 		.output(WorkAdmissionSpecificationReceiptSchema),
+
+	readAttemptResource: oc
+		.route({
+			method: "POST",
+			path: "/{id}/attempts/{attemptId}/read-resource",
+			summary: "Read a resource granted to a Work Attempt",
+			description:
+				"Read one exact skill, skill run, or workspace record granted by the Work admission specification. Requires the runner session and its live Attempt. Get the approved IDs from get_work_admission_specification.",
+		})
+		.input(
+			z.strictObject({
+				id: z.uuid(),
+				attemptId: z.uuid(),
+				resource: WorkResourceReadGrantSchema,
+			}),
+		)
+		.output(
+			z.discriminatedUnion("kind", [
+				z.object({ kind: z.literal("skill"), skill: SkillEntrySchema }),
+				z.object({ kind: z.literal("skill_run"), run: SkillRunSchema }),
+				z.object({
+					kind: z.literal("workspace"),
+					workspace: OsWorkspaceSchema,
+				}),
+			]),
+		),
 
 	putResourcePool: oc
 		.route({

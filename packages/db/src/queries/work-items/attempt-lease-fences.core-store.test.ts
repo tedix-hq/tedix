@@ -18,6 +18,7 @@ import {
 } from "../../schema/external-agent-identity";
 import { organizationMembers } from "../../schema/organization-members";
 import { addWorkItemComment } from "./comments";
+import { replaceWorkAdmissionSpecification } from "./admission-specifications";
 import { settleWorkItemAttempt } from "./attempts";
 import { completeWorkItem } from "./crud";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
@@ -86,6 +87,28 @@ describe("Work completion attempt fence on postgres", () => {
 		});
 		return attemptId;
 	};
+
+	it("round-trips approved resource grants as a Postgres JSON array", async () => {
+		const id = "work-with-read-grants";
+		await seed(id);
+		const before = await getWorkItemById(db, id, "org");
+		expect(before).toBeDefined();
+		const readGrants = [
+			{
+				kind: "workspace" as const,
+				id: "87e374e8-a3ff-477c-a1ac-bca08b66164f",
+			},
+		];
+		const receipt = await replaceWorkAdmissionSpecification(db, {
+			orgId: "org",
+			workItemId: id,
+			expectedWorkItemVersion: before!.version,
+			expectedAdmissionSpecRevision: before!.admissionSpecRevision,
+			specification: { resources: [], budget: null, readGrants },
+			now: at,
+		});
+		expect(receipt.readGrants).toEqual(readGrants);
+	});
 
 	it("requires an owner-comment acknowledgment through the postgres query path", async () => {
 		const id = "owner-update";

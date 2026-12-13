@@ -55,6 +55,7 @@ import {
 } from "./policy-helpers";
 import { requireFactoryAcceptance } from "../../../services/factory-cycle";
 import { workTriageAuthority } from "./triage-policy";
+import { assertWorkResourceReadGrants } from "./resource-read-grants";
 
 /**
  * A project move keeps the Work's purpose truthful: objective Work takes the
@@ -804,6 +805,24 @@ export const replaceAdmissionSpecificationProcedure =
 				workItem.orgId,
 				"Work admission specification replacement",
 			);
+			const grants = input.specification.readGrants;
+			if (grants !== undefined) {
+				if (
+					context.externalAgentPrincipalId ||
+					context.ownerHostSessionId ||
+					context.browserAgentSeat
+				)
+					throw createError(
+						ErrorCodes.FORBIDDEN,
+						"Changing Work resource read grants requires a human owner or admin",
+					);
+				if (grants.length && workItem.disposition !== "accepted")
+					throw createError(
+						ErrorCodes.CONFLICT,
+						"Accept the Work before granting resource access",
+					);
+				await assertWorkResourceReadGrants(context, workItem.orgId, grants);
+			}
 			try {
 				return await replaceWorkAdmissionSpecification(context.db, {
 					orgId: workItem.orgId,

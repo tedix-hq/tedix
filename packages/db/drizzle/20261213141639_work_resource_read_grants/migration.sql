@@ -1,0 +1,1 @@
+ALTER TABLE `work_items` ADD `resource_read_grants` text;

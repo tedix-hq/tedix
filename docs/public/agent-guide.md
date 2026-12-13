@@ -366,6 +366,20 @@ from the full response, even when those fields are outside the compact view.
 await work.get_work_items_by_id({ id, detail: "full" });
 ```
 
+### Read resources granted to a Work Attempt
+
+A person who owns or administers the organization can add `readGrants` to
+accepted Work with `replace_work_admission_specification`. First read the
+current specification and keep its existing capacity requirements and budget.
+Name each resource by its ID and kind (`skill`, `skill_run`, or `workspace`).
+Use an empty list to remove the grants.
+
+The admitted runner can fetch the approved IDs with
+`get_work_admission_specification` and pass one at a time to
+`read_work_attempt_resource` with its Work and Attempt IDs. A workspace grant
+opens its record. Files, app sessions and sharing still use their own access
+rules. When the Attempt ends, its runner loses access through these grants.
+
 ## Source priority
 
 For public product questions, use this order:

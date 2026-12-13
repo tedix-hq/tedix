@@ -1,0 +1,42 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "5feed931-8650-40fa-897d-2fe1f5623992",
+	"prevIds": ["a9717c8b-49b9-4bcf-b155-b6bb024d7432"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"work_items",
+				"resource_read_grants"
+			],
+			"writes": [
+				"s|col|public.work_items.resource_read_grants",
+				"n|col|public.work_items.resource_read_grants",
+				"e|col|public.work_items.resource_read_grants"
+			],
+			"reads": ["n|tbl|public.work_items", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_items",
+				"name": "resource_read_grants",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

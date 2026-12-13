@@ -26,6 +26,10 @@ import {
 import { addWorkItemComment } from "./comments";
 import { evaluateAndRecordWorkAdmission } from "./admission-record";
 import {
+	hasWorkAttemptReadGrant,
+	replaceWorkAdmissionSpecification,
+} from "./admission-specifications";
+import {
 	heartbeatWorkItemAttempt,
 	settleWorkItemAttempt,
 	startWorkItemAttempt,
@@ -183,6 +187,62 @@ async function fixture() {
 	});
 	return { db, sqlite };
 }
+
+it("limits resource reads to the approved targets on the live admitted revision and session", async () => {
+	const { db } = await fixture();
+	const skill = {
+		kind: "skill" as const,
+		id: "602e99cd-0da1-44db-ac33-58faf5af5d56",
+	};
+	const run = {
+		kind: "skill_run" as const,
+		id: "777bf619-16bd-4551-83ee-48a94631587c",
+	};
+	const request = {
+		orgId: caller.orgId,
+		workItemId: caller.workItemId,
+		attemptId: caller.attemptId,
+		principalId: caller.executor.id,
+		sessionId: caller.sessionId,
+		resource: skill,
+		now: start,
+	};
+	expect(await hasWorkAttemptReadGrant(db, request)).toBe(false);
+	await db.update(workItems).set({ resourceReadGrants: [skill, run] });
+	expect(await hasWorkAttemptReadGrant(db, request)).toBe(true);
+	expect(await hasWorkAttemptReadGrant(db, { ...request, resource: run })).toBe(
+		true,
+	);
+	expect(
+		await hasWorkAttemptReadGrant(db, {
+			...request,
+			resource: { ...skill, kind: "workspace" },
+		}),
+	).toBe(false);
+	expect(
+		await hasWorkAttemptReadGrant(db, {
+			...request,
+			sessionId: "other-session",
+		}),
+	).toBe(false);
+	expect(
+		await hasWorkAttemptReadGrant(db, { ...request, orgId: "other-org" }),
+	).toBe(false);
+	expect(await hasWorkAttemptReadGrant(db, { ...request, now: expiry })).toBe(
+		false,
+	);
+
+	const replaced = await replaceWorkAdmissionSpecification(db, {
+		orgId: caller.orgId,
+		workItemId: caller.workItemId,
+		expectedWorkItemVersion: 1,
+		expectedAdmissionSpecRevision: "original",
+		specification: { resources: [], budget: null, readGrants: [skill] },
+		now: start,
+	});
+	expect(replaced.readGrants).toEqual([skill]);
+	expect(await hasWorkAttemptReadGrant(db, request)).toBe(false);
+});
 
 it.each(["session", "other-session"])(
 	"fences settlement after a Work edit by %s",

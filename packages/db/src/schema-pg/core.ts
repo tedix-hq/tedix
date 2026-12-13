@@ -13659,6 +13659,7 @@ export const workItems = pgTable(
 		admissionSpecRevision: text("admission_spec_revision")
 			.notNull()
 			.default("legacy"),
+		resourceReadGrants: jsonb("resource_read_grants"),
 		legacyPriority: text("priority").notNull().default("medium"),
 		priority: text("priority_level").notNull().default("normal"),
 		accountableOwnerType: text("accountable_owner_type"),
