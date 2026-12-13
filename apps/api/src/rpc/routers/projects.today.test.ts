@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@tedix/db/queries/projects", async (original) => ({
 	...(await original<Record<string, unknown>>()),
-	getProjectById: mocks.getProjectById,
+	getProjectByIdForOrganization: mocks.getProjectById,
 }));
 vi.mock("./work-items-principal", async (original) => ({
 	...(await original<Record<string, unknown>>()),
@@ -60,11 +60,11 @@ function client(overrides: Partial<BaseContext> = {}) {
 }
 beforeEach(() => {
 	vi.clearAllMocks();
-	mocks.getProjectById.mockResolvedValue({
-		id,
-		orgId: "fictional-orchard",
-		objectiveId: null,
-	});
+	mocks.getProjectById.mockImplementation(async (_db, orgId: string) =>
+		orgId === "fictional-orchard"
+			? { id, orgId, objectiveId: null }
+			: undefined,
+	);
 	mocks.verifiedActiveWorkActor.mockResolvedValue({
 		type: "user",
 		id: "river",
@@ -163,7 +163,7 @@ it("reads only Work counts for an area and keeps the project access check", asyn
 	await expect(
 		client({ organizationId: "other-org" }).getTodayTotals(work),
 	).rejects.toMatchObject({
-		code: "FORBIDDEN",
+		code: "NOT_FOUND",
 	});
 	expect(mocks.getTodayProjectWorkCounts).toHaveBeenCalledTimes(1);
 });

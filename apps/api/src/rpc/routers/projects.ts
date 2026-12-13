@@ -37,7 +37,7 @@ import {
 	archiveProject,
 	restoreProject,
 	createProject,
-	getProjectById,
+	getProjectByIdForOrganization,
 	getProjectByKey,
 	getProjectRollup,
 	listProjectPortfolio,
@@ -91,13 +91,13 @@ async function assertProjectAccess(
 	context: BaseContext,
 	projectId: string,
 ): Promise<Project> {
-	const project = await getProjectById(context.db, projectId);
+	const project = await getProjectByIdForOrganization(
+		context.db,
+		requireOrgIdOrInput(context),
+		projectId,
+	);
 	if (!project) {
 		throw createError(ErrorCodes.NOT_FOUND, "Project not found");
-	}
-	const orgId = requireOrgIdOrInput(context);
-	if (project.orgId !== orgId) {
-		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this project");
 	}
 	return project;
 }

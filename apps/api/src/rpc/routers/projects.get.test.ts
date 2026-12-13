@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@tedix/db/queries/projects", async (original) => ({
 	...(await original<Record<string, unknown>>()),
-	getProjectById: mocks.getProjectById,
+	getProjectByIdForOrganization: mocks.getProjectById,
 }));
 
 vi.mock("@tedix/db/queries/tedi-objectives", async (original) => ({
@@ -91,10 +91,15 @@ it.each([
 	},
 );
 
-it("checks project access before reading its objective", async () => {
-	mocks.getProjectById.mockResolvedValue({ ...project, orgId: "another-org" });
+it("reads the project only inside the caller's organization", async () => {
+	mocks.getProjectById.mockResolvedValue(undefined);
 	await expect(client.get({ id: projectId })).rejects.toMatchObject({
-		code: "FORBIDDEN",
+		code: "NOT_FOUND",
 	});
+	expect(mocks.getProjectById).toHaveBeenCalledWith(
+		context.db,
+		orgId,
+		projectId,
+	);
 	expect(mocks.getObjectiveById).not.toHaveBeenCalled();
 });
