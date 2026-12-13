@@ -1,6 +1,8 @@
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import { copyCatalogTool } from "./catalog-projection";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
+import { ChooseWorkToolResultSchema } from "@tedix/api-contract/schemas/agent-turn-triage";
+import { zodToStructuredOutputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
 import { createGatewayLedgerApi } from "../../test/gateway-ledger";
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import { extractMcpTraceMeta } from "@tedix/mcp-shared/trace-context";
@@ -200,8 +202,14 @@ describe("Work tool handler errors", () => {
 		});
 	});
 
-	it("rejects invalid Work detail before dispatch with a caller error", async () => {
-		const agent = makeAgent({ status: 200, data: {} });
+	it("returns compact Work events for summary detail", async () => {
+		const agent = makeAgent({
+			status: 200,
+			data: {
+				events: [{ id: "event-1", payload: { summary: "Work started" } }],
+				nextSequence: null,
+			},
+		});
 		const tool: AppTool = {
 			...makeTool(),
 			toolId: "tedix__list_work_item_events",
@@ -215,9 +223,32 @@ describe("Work tool handler errors", () => {
 			options,
 		);
 
+		expect(result.structuredContent).toEqual({
+			events: [{ id: "event-1" }],
+			nextSequence: null,
+		});
+	});
+
+	it("rejects invalid Work detail before dispatch with a caller error", async () => {
+		const agent = makeAgent({ status: 200, data: {} });
+		const tool: AppTool = {
+			...makeTool(),
+			toolId: "tedix__list_work_item_events",
+			config: { transport: "rpc", endpoint: "workItems/listEvents" },
+		};
+
+		const result = await executeTool(
+			agent,
+			tool,
+			{ detail: "unknown" },
+			options,
+		);
+
 		expect(result).toMatchObject({
 			isError: true,
-			structuredContent: { error: 'detail must be "compact" or "full"' },
+			structuredContent: {
+				error: 'detail must be "compact", "summary", or "full"',
+			},
 			_meta: {
 				"tedix/error": {
 					code: "INVALID_RESPONSE_SELECTION",
@@ -228,6 +259,46 @@ describe("Work tool handler errors", () => {
 		});
 		expect(agent.toolHandler.execute).not.toHaveBeenCalled();
 	});
+
+	it.each([false, true])(
+		"returns a routing decision in the advertised shape (features declared: %s)",
+		async (featuresDeclared) => {
+			const decision = {
+				status: "ok",
+				executor: "codex",
+				confidence: null,
+				probabilities: null,
+				model: "tedix/measured-v1",
+				latencyMs: 10,
+				reason: "Prior results",
+			};
+			const features = {
+				difficulty: null,
+				area: "mcp-gateway",
+				size: "medium",
+			};
+			const agent = makeAgent({ status: 200, data: { ...decision, features } });
+			const tool: AppTool = {
+				...makeTool(),
+				toolId: "tedix__choose_work_tool",
+				config: { transport: "rpc", endpoint: "agentTurnTriage/chooseTool" },
+				schemaSource: "orpc",
+				outputSchema: zodToStructuredOutputJsonSchema(
+					featuresDeclared
+						? ChooseWorkToolResultSchema
+						: ChooseWorkToolResultSchema.omit({ features: true }),
+				),
+			};
+
+			const result = await executeTool(agent, tool, {}, options);
+
+			expect(result.structuredContent).toMatchObject(decision);
+			if (featuresDeclared)
+				expect(result.structuredContent).toHaveProperty("features", features);
+			else expect(result.structuredContent).not.toHaveProperty("features");
+			expect(agent.toolHandler.execute).toHaveBeenCalledTimes(1);
+		},
+	);
 
 	it("reports a response from a newer Work RPC against a stale schema without redispatching", async () => {
 		const agent = makeAgent({

@@ -624,6 +624,23 @@ async function shapeToolResult(input: {
 	if (personalDataRedacted) {
 		result.data = redactPersonalDataValue(result.data);
 	}
+	// An in-flight call may still hold the closed schema from before the API
+	// added task features. Reply in the shape this call advertised, without
+	// replaying the routing decision or relaxing validation of its other fields.
+	if (
+		toolConfig.endpoint === "agentTurnTriage/chooseTool" &&
+		toolConfig.transport === "rpc" &&
+		result.status < 400 &&
+		tool.schemaSource === "orpc" &&
+		tool.outputSchema?.additionalProperties === false &&
+		tool.outputSchema.properties &&
+		!Object.hasOwn(tool.outputSchema.properties, "features") &&
+		isRecord(result.data) &&
+		Object.hasOwn(result.data, "features")
+	) {
+		const { features: _features, ...advertisedResult } = result.data;
+		result.data = advertisedResult;
+	}
 	let structuredContent: unknown = handler.buildStructuredContent(
 		themeSource !== undefined && isRecord(result.data)
 			? { ...result, data: { ...result.data, content: themeSource } }

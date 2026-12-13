@@ -6,6 +6,7 @@ import { normalizeOpenApiExternalArgs } from "./openapi-args";
 import { applyInputSchemaDefaults } from "@tedix/mcp-shared/schema-normalization";
 import {
 	jsonSchemaToInputSchema,
+	ToolOutputSchemaMismatchError,
 	validateStructuredContentAgainstOutputSchema,
 } from "./schema";
 
@@ -41,7 +42,7 @@ describe("validateStructuredContentAgainstOutputSchema", () => {
 				},
 				"invalid_tool",
 			),
-		).toThrow(/invalid_tool.*outputSchema/);
+		).toThrow(ToolOutputSchemaMismatchError);
 	});
 });
 
