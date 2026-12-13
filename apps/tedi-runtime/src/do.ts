@@ -8,15 +8,14 @@ import { withOrganizationStorageWrite } from "@tedix/db/queries/deletion-invento
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { dailyLogHasWork } from "./runtime-memory-effects";
 import {
-	recordEvaluationEvidence,
-	recordEvaluationOutcome,
 	type EvaluationOutcome,
 	type EvaluationDispatchEvidence,
 } from "./evaluation-evidence";
 import {
-	assertEvaluationAuthority,
-	assertEvaluationWorkflow,
-} from "./evaluation-context";
+	recordEvaluationContext,
+	recordEvaluationModelReceipt,
+	type EvaluationRecordingHost,
+} from "./evaluation-recording";
 import { recordMaintenanceScheduleError } from "./runtime-diagnostics";
 import { createObjectStoreTools } from "./object-store-tools";
 import { PageToolBroker } from "@tedix/chat-transport/page-tool-broker";
@@ -2267,45 +2266,7 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 	): Promise<void> {
 		return withCoreStore(
 			this.env,
-			async () => {
-				await this.assertChatTurnActive(input.runId);
-				const dispatch = await this.ctx.storage.get<{ params: ChatTurnParams }>(
-					`runtime-admission-workflow:${input.runId}`,
-				);
-				const platform = await this.getPlatformClient();
-				if (!platform)
-					throw new Error("Evaluation evidence store is unavailable");
-				if (!dispatch?.params.evaluation)
-					throw new Error("Evaluation admission is missing");
-				const instructionsObservation = await assertEvaluationWorkflow(
-					this.env,
-					this.state.orgId,
-					this.state.tediId,
-					dispatch.params.evaluation,
-				);
-				const attestation = await recordEvaluationEvidence(input, {
-					tediId: this.state.tediId,
-					slug: this.state.slug,
-					admitted: dispatch?.params.evaluation,
-					userText: dispatch?.params.userText,
-					runtimeSource: this.env.GIT_SHA,
-					instructionsObservation,
-					platform,
-				});
-				await this.ctx.storage.put(
-					`evaluation-context:${input.runId}:${input.providerAttempt.attemptId}`,
-					{
-						...attestation,
-						conversationId: dispatch.params.conversationId,
-					},
-				);
-				await assertEvaluationAuthority(
-					this.env,
-					this.state.orgId,
-					this.state.tediId,
-					dispatch.params.evaluation,
-				);
-			},
+			() => recordEvaluationContext(this.evaluationRecordingHost(), input),
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
@@ -2313,18 +2274,19 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 	async recordEvaluationModelReceipt(input: EvaluationOutcome): Promise<void> {
 		return withCoreStore(
 			this.env,
-			async () => {
-				const platform = await this.getPlatformClient();
-				if (!platform)
-					throw new Error("Evaluation receipt store is unavailable");
-				await recordEvaluationOutcome(input, {
-					storage: this.ctx.storage,
-					platform,
-					tediId: this.state.tediId,
-				});
-			},
+			() => recordEvaluationModelReceipt(this.evaluationRecordingHost(), input),
 			(promise) => this.ctx.waitUntil(promise),
 		);
+	}
+
+	private evaluationRecordingHost(): EvaluationRecordingHost {
+		return {
+			env: this.env,
+			state: this.state,
+			storage: this.ctx.storage,
+			assertChatTurnActive: (runId) => this.assertChatTurnActive(runId),
+			getPlatformClient: () => this.getPlatformClient(),
+		};
 	}
 
 	async recordFacetModelStep(
