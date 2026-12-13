@@ -173,22 +173,6 @@ const worker = {
 			return handleWorkspaceAppRevoke(request, env);
 		}
 
-		// authz: public — liveness + deployed-sha probe; serves no tenant data.
-		if (url.pathname === "/" || url.pathname === "/health") {
-			return Response.json({
-				status: "ok",
-				service: "tedi-runtime",
-				// The release SHA this Worker is running. Every other Worker in the
-				// fleet reports one (apps/tedi, apps/api, apps/mcp); this was the
-				// only surface where "is the runtime carrying commit X?" could not
-				// be answered without inferring it from behaviour. `wrangler types`
-				// generates a LITERAL type from the wrangler.jsonc placeholder while
-				// --var replaces it at deploy time, so String() widens it.
-				deployedSha: String(env.GIT_SHA || "unknown"),
-				timestamp: new Date().toISOString(),
-			});
-		}
-
 		// Fleet-scoped: answers for this Worker, not a tedi, so it sits before
 		// slug resolution. A public caller falls through to the ordinary 404.
 		if (
@@ -1116,9 +1100,19 @@ export default {
 		);
 	},
 	async fetch(inbound: Request, env: Cloudflare.Env): Promise<Response> {
+		const { pathname } = new URL(inbound.url);
+		// authz: public — liveness and release SHA require no tenant or store access.
+		if (pathname === "/" || pathname === "/health") {
+			return Response.json({
+				status: "ok",
+				service: "tedi-runtime",
+				deployedSha: String(env.GIT_SHA || "unknown"),
+				timestamp: new Date().toISOString(),
+			});
+		}
 		const { withCoreStore } = await import("@tedix/db/core-store/scope");
 		return withD1Ledger(
-			`${inbound.method} ${new URL(inbound.url).pathname}`,
+			`${inbound.method} ${pathname}`,
 			() => withCoreStore(env, () => worker.fetch(inbound, env)),
 			{ analytics: { sink: env.D1_REQUESTS, worker: "tedix-tedi-runtime" } },
 		);

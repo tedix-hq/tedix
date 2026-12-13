@@ -30,6 +30,31 @@ afterEach(() => {
 	fixtures.sweepOrphanRuns.mockReset();
 });
 
+it("bounds concurrent fleet health probes and checks every tedi", async () => {
+	const tedis = Array.from({ length: 13 }, (_, index) => ({
+		slug: `fixture-${index}`,
+	}));
+	fixtures.getAlwaysOnTedis.mockResolvedValue(tedis);
+	let active = 0;
+	let peak = 0;
+	const fetch = vi.fn(async () => {
+		active += 1;
+		peak = Math.max(peak, active);
+		await Promise.resolve();
+		active -= 1;
+		return Response.json({ status: "ok" });
+	});
+	const waitUntil = vi.fn();
+	await runAlwaysOnKeepalive(
+		{ DB: {}, TEDI_SERVICE: { fetch } } as unknown as CloudflareEnv,
+		{ waitUntil } as unknown as ExecutionContext,
+	);
+
+	expect(fetch).toHaveBeenCalledTimes(tedis.length);
+	expect(peak).toBeLessThanOrEqual(6);
+	expect(waitUntil).not.toHaveBeenCalled();
+});
+
 it("logs wake status and exception topology without the response or thrown text", async () => {
 	fixtures.getAlwaysOnTedis.mockResolvedValue([{ slug: "cto" }]);
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

@@ -194,43 +194,43 @@ export async function runAlwaysOnKeepalive(
 			console.log(
 				`[Scheduled] alwaysOn-keepalive: probing ${alwaysOn.length} tedis (${alwaysOn.map((t) => t.slug).join(",")})`,
 			);
-			// Probe health synchronously (fast: ~hundreds of ms each).
-			const probes = await Promise.allSettled(
-				alwaysOn.map(async (t) => {
-					const probeRes = await tediSvc
-						.fetch(
-							new Request(`https://${tediHost(env, t.slug)}/health`, {
-								method: "GET",
-								headers: {
-									"X-Tedix-Host": tediHost(env, t.slug),
-									"X-Service-Binding": "true",
-								},
-							}),
-						)
-						.catch(() => null);
-					const healthy =
-						probeRes?.status === 200 &&
-						(
-							(await probeRes
-								.clone()
-								.json()
-								.catch(() => ({}))) as {
-								status?: string;
-							}
-						).status === "ok";
-					return { slug: t.slug, healthy };
-				}),
-			);
-			const unreachable = probes
-				.filter(
-					(
-						r,
-					): r is PromiseFulfilledResult<{
-						slug: string;
-						healthy: boolean;
-					}> => r.status === "fulfilled" && !r.value.healthy,
-				)
-				.map((r) => r.value.slug);
+			// Each edge probe makes a runtime service-binding call with its own deadline.
+			// Keep the full fleet from opening all of those calls at once.
+			const probeBatchSize = 6;
+			const unreachable: string[] = [];
+			for (let offset = 0; offset < alwaysOn.length; offset += probeBatchSize) {
+				const batch = alwaysOn.slice(offset, offset + probeBatchSize);
+				const probes = await Promise.allSettled(
+					batch.map(async (t) => {
+						const probeRes = await tediSvc
+							.fetch(
+								new Request(`https://${tediHost(env, t.slug)}/health`, {
+									method: "GET",
+									headers: {
+										"X-Tedix-Host": tediHost(env, t.slug),
+										"X-Service-Binding": "true",
+									},
+								}),
+							)
+							.catch(() => null);
+						const healthy =
+							probeRes?.status === 200 &&
+							(
+								(await probeRes
+									.clone()
+									.json()
+									.catch(() => ({}))) as {
+									status?: string;
+								}
+							).status === "ok";
+						return { slug: t.slug, healthy };
+					}),
+				);
+				for (const probe of probes) {
+					if (probe.status === "fulfilled" && !probe.value.healthy)
+						unreachable.push(probe.value.slug);
+				}
+			}
 
 			// Fire wake calls fire-and-forget via ctx.waitUntil. Wake takes ~25-30s
 			// for cold boot (R2 mount + plugin runtime + gateway). The scheduled

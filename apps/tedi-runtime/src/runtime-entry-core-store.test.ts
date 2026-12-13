@@ -5,6 +5,32 @@ import {
 } from "@tedix/db/core-store/scope";
 import { tediDo } from "../test/tedi-do";
 
+import runtimeWorker from "./index";
+
+const livenessEnv = {
+	GIT_SHA: "fixture-release",
+	get CORE_STORE() {
+		throw new Error("Liveness accessed the core store");
+	},
+	get D1_REQUESTS() {
+		throw new Error("Liveness accessed the D1 ledger");
+	},
+} as unknown as Cloudflare.Env;
+for (const path of ["/", "/health"]) {
+	const response = await runtimeWorker.fetch(
+		new Request(`http://tedi-runtime${path}`),
+		livenessEnv,
+	);
+	assert.equal(response.status, 200);
+	const body = (await response.json()) as { timestamp: string };
+	assert.deepEqual(body, {
+		status: "ok",
+		service: "tedi-runtime",
+		deployedSha: "fixture-release",
+		timestamp: new Date(body.timestamp).toISOString(),
+	});
+}
+
 // Exercise the real entry methods and scope. Database and provider execution
 // remain the DB session's integration check; postgres.js opens lazily here.
 const originalSetTimeout = globalThis.setTimeout;
