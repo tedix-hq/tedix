@@ -116,11 +116,8 @@ import {
 	getWorkspaceOutputIndexCurrent,
 	listWorkspaceActivity,
 } from "@tedix/db/queries/workspace-feed/read";
-import {
-	readOutputBody,
-	storeOutputBody,
-	TenantDataPort,
-} from "../src/data-port-tenant";
+import { readOutputBody, storeOutputBody } from "../src/data-port-outputs";
+import { TenantDataPort } from "../src/data-port-tenant";
 import {
 	canonicalizeOutputContent,
 	type OsOutputContentDraft,

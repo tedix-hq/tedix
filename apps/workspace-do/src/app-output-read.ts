@@ -11,7 +11,7 @@ import {
 	readStoredBody,
 	storeOutputBody,
 	type OutputBodyBucket,
-} from "./data-port-tenant";
+} from "./data-port-outputs";
 import type { WorkspaceScope } from "./env";
 import { fencedOutputBodyBucket } from "./output-storage-fence";
 

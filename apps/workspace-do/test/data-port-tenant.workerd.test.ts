@@ -39,7 +39,8 @@ import {
 import { getTableColumns, getTableName } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { storeOutputBody, TenantDataPort } from "../src/data-port-tenant";
+import { storeOutputBody } from "../src/data-port-outputs";
+import { TenantDataPort } from "../src/data-port-tenant";
 import type { WorkspaceEnv } from "../src/env";
 import { beginOrganizationStorageDeletion } from "@tedix/db/queries/deletion-inventory";
 

@@ -31,7 +31,7 @@ import {
 	readOutputBody,
 	storeOutputBody,
 	type OutputBodyBucket,
-} from "./data-port-tenant";
+} from "./data-port-outputs";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import {
 	CHANGE_HINT_PILOT_LIMIT,
