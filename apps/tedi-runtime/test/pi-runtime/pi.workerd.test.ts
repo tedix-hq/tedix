@@ -1051,6 +1051,7 @@ describe("native daily-log settlement", () => {
 						CF_ACCOUNT_ID: "fixture",
 						ARTIFACTS: {
 							get: async () => ({
+								[Symbol.dispose]() {},
 								createToken: async () => ({ plaintext: "synthetic-token" }),
 							}),
 						},

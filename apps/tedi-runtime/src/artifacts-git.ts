@@ -5,10 +5,8 @@
  * skills) to a per-tedi Artifacts repo with `isomorphic-git` + an in-memory FS
  * from the Worker.
  *
- * The CF Artifacts Workers binding (`env.ARTIFACTS: Artifacts`) only manages
- * repos and tokens — it has no file-level API. Actual reads/writes go through
- * the standard HTTPS Git protocol against `repo.remote` with Basic-auth using
- * a freshly-minted write token.
+ * The repository RPC stub is needed only to mint a token. Release it before
+ * reading or writing files over HTTPS Git with that token.
  *
  * Repo identity is name = tediId, namespace `tedix-prod` in the binding.
  *
@@ -181,13 +179,14 @@ async function getReadyExistingRepoToken(
 ): Promise<RepoToken | null> {
 	const name = artifactsRepoNameForTediId(tediId);
 	await assertReady();
-	let repo: ArtifactsRepo;
+	let handle: ArtifactsRepo;
 	try {
-		repo = await artifacts.get(name);
+		handle = await artifacts.get(name);
 	} catch (error) {
 		if (isArtifactsErrorCode(error, "NOT_FOUND")) return null;
 		throw error;
 	}
+	using repo = handle;
 	await assertReady();
 	const token = await repo.createToken(
 		"read",
@@ -237,7 +236,7 @@ async function getExistingRepoToken(
 		plaintext.split("?expires=")[0] ?? "";
 
 	try {
-		const repo = await artifacts.get(name);
+		using repo = await artifacts.get(name);
 		const token = await repo.createToken(
 			"read",
 			TEDIX_ARTIFACTS_WRITE_TOKEN_TTL_SECONDS,
@@ -275,15 +274,19 @@ async function getOrCreateRepoToken(
 	const tokenSecretFrom = (plaintext: string): string =>
 		plaintext.split("?expires=")[0] ?? "";
 
-	try {
+	const existingWriteToken = async () => {
 		await assertReady();
-		const repo = await artifacts.get(name);
+		using repo = await artifacts.get(name);
 		await assertReady();
 		const token = await repo.createToken(
 			"write",
 			TEDIX_ARTIFACTS_WRITE_TOKEN_TTL_SECONDS,
 		);
 		return { remote, tokenSecret: tokenSecretFrom(token.plaintext) };
+	};
+
+	try {
+		return await existingWriteToken();
 	} catch (err) {
 		if (!isArtifactsErrorCode(err, "NOT_FOUND")) throw err;
 	}
@@ -300,14 +303,7 @@ async function getOrCreateRepoToken(
 	} catch (err) {
 		// Racing creates land on ALREADY_EXISTS — retry the get path.
 		if (!isArtifactsErrorCode(err, "ALREADY_EXISTS")) throw err;
-		await assertReady();
-		const repo = await artifacts.get(name);
-		await assertReady();
-		const token = await repo.createToken(
-			"write",
-			TEDIX_ARTIFACTS_WRITE_TOKEN_TTL_SECONDS,
-		);
-		return { remote, tokenSecret: tokenSecretFrom(token.plaintext) };
+		return existingWriteToken();
 	}
 }
 

@@ -83,6 +83,7 @@ assert.equal(
 	const {
 		commitDailyLogs,
 		createArtifactsGitHttp,
+		readFileFromExistingRepo,
 		readFileFromRepo,
 		commitPrefixSnapshot,
 	} = await import("./artifacts-git");
@@ -99,6 +100,7 @@ assert.equal(
 		"0000";
 	let active = true,
 		gets = 0,
+		disposals = 0,
 		tokens = 0,
 		creates = 0,
 		requests = 0,
@@ -110,6 +112,9 @@ assert.equal(
 		get: async () => {
 			gets++;
 			return {
+				[Symbol.dispose]() {
+					disposals++;
+				},
 				createToken: async () => {
 					tokens++;
 					return { plaintext: "secret?expires=123" };
@@ -135,6 +140,7 @@ assert.equal(
 	};
 	try {
 		globalThis.fetch = (async (input: any, init: any) => {
+			assert.equal(disposals, gets, "release the repo before Git I/O");
 			requests++;
 			const url = String(input);
 			if (init?.method === "POST") {
@@ -296,12 +302,7 @@ assert.equal(
 		const revoked = {
 			get: async () => {
 				active = false;
-				return {
-					createToken: async () => {
-						tokens++;
-						return { plaintext: "secret" };
-					},
-				};
+				return artifacts.get(args.tediId);
 			},
 		} as unknown as Artifacts;
 		await assert.rejects(
@@ -309,7 +310,33 @@ assert.equal(
 			/held/,
 		);
 		assert.equal(tokens, priorTokens);
-		assert.ok(gets > 0);
+		assert.equal(
+			disposals,
+			gets,
+			"release the repo even when admission changes",
+		);
+		let released = false;
+		const denied = {
+			get: async () => ({
+				[Symbol.dispose]() {
+					released = true;
+				},
+				async createToken() {
+					throw new Error("read token denied");
+				},
+			}),
+		} as unknown as Artifacts;
+		await assert.rejects(
+			readFileFromExistingRepo(
+				denied,
+				"account",
+				"namespace",
+				"tedi",
+				"MEMORY.md",
+			),
+			/read token denied/,
+		);
+		assert.equal(released, true);
 	} finally {
 		globalThis.fetch = originalFetch;
 	}
