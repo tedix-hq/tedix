@@ -9,6 +9,10 @@ export async function readInstanceStatus(instance: StatusReader) {
 	return result.status;
 }
 
+export function isMissingWorkflowInstanceError(error: unknown): boolean {
+	return error instanceof Error && /not[_ .]?found/i.test(error.message);
+}
+
 export async function readNativeWorkflowStatus(
 	binding: { get(id: string): Promise<StatusReader> },
 	id: string,

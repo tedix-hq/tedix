@@ -215,6 +215,50 @@ for (const failure of [
 	);
 	assert.equal(dispatches, 1);
 }
+// The start watchdog starts a missing instance from its admitted journal;
+// restarting an instance that was never created can only fail.
+{
+	const params = { runId: "run", sessionKey: "chat:fixture" };
+	const storage = memoryStorage({
+		"runtime-admission-workflow:run": {
+			params,
+			id: "workflow",
+			stage: "dispatched",
+		},
+		"wfctx:workflow": { ...params, restartCount: 0, admittedAt: 1 },
+	});
+	const missing = async () => {
+		throw new Error("instance.not_found");
+	};
+	const started: unknown[] = [];
+	const agent = tediDo({
+		ctx: { storage },
+		runtimeAdmission: () => null,
+		env: { CHAT_TURN_WORKFLOW: { get: missing } },
+		getPlatformClient: async () => ({
+			listRuntimeEvents: async () => ({ events: [] }),
+		}),
+		getWorkflowStatus: missing,
+		assertChatTurnActive: async () => {},
+		restartWorkflow: async () => assert.fail("restarted a missing instance"),
+		runWorkflow: async (_binding: string, input: unknown, options: unknown) => {
+			started.push({ input, options });
+		},
+		schedule: async () => {},
+	});
+	await agent.reconcileChatWorkflowStart({
+		workflowInstanceId: "workflow",
+		attempt: 0,
+	});
+	assert.deepEqual(started, [
+		{ input: params, options: { id: "workflow", agentBinding: "TEDI_AGENT" } },
+	]);
+	assert.equal(
+		(await storage.get<{ stage: string }>("runtime-admission-workflow:run"))
+			?.stage,
+		"dispatched",
+	);
+}
 // An unmirrored local row has no canonical run/outcome evidence.
 {
 	const agent = tediDo({

@@ -1,6 +1,9 @@
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { workflowRunIsTerminal } from "./workflow-run-liveness";
-import { readNativeWorkflowStatus } from "./workflow-status";
+import {
+	isMissingWorkflowInstanceError,
+	readNativeWorkflowStatus,
+} from "./workflow-status";
 import { releaseOnExit } from "./rpc-lifetime";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { SessionHarness } from "@tedix/tedi-session/session-harness";
@@ -24,6 +27,7 @@ import {
 import { summarizeCronTurnTransitions } from "./cron";
 import { cronSuppressionReason } from "./cron-budget-control";
 import { finishCronTask } from "./cron-pacing";
+import { workflowDispatchDiagnostics } from "./durable-messages-send";
 import {
 	delegatedWorkLeaseTerminalKey,
 	type FacetWorkflowTurnInput,
@@ -198,7 +202,11 @@ export interface RuntimeWorkflowHost {
 	dispatchAdmittedChatWorkflow(
 		binding: "CHAT_TURN_WORKFLOW",
 		params: ChatTurnParams & Pick<FacetWorkflowTurnInput, "operatorConsent">,
-		options: { id: string; agentBinding: "TEDI_AGENT" },
+		options: {
+			id: string;
+			agentBinding: "TEDI_AGENT";
+			reconfirmStarted?: boolean;
+		},
 	): Promise<void>;
 	name: string;
 	sessionHarness: SessionHarness;
@@ -741,6 +749,7 @@ export const runtimeWorkflow = {
 		}
 
 		let status = "unknown";
+		let instanceMissing = false;
 		try {
 			const observation = await this.getWorkflowStatus(
 				"CHAT_TURN_WORKFLOW",
@@ -749,9 +758,13 @@ export const runtimeWorkflow = {
 			using _status = releaseOnExit(observation);
 			status = observation.status;
 		} catch (e) {
+			instanceMissing = isMissingWorkflowInstanceError(e);
 			console.warn(
 				`[isolate.workflow] start watchdog status failed id=${input.workflowInstanceId}`,
-				{ exception: exceptionTopology(e) },
+				{
+					exception: exceptionTopology(e),
+					statusLookup: instanceMissing ? "not_found" : "lookup_failed",
+				},
 			);
 		}
 
@@ -769,18 +782,48 @@ export const runtimeWorkflow = {
 			...context,
 			restartCount: decision.nextRestartCount,
 		});
+		// Restart needs an existing instance. A missing one was never created,
+		// so start it from the admitted journal under the same id.
+		const admitted = instanceMissing
+			? await this.ctx.storage
+					.get<{
+						params: Parameters<
+							RuntimeWorkflowHost["dispatchAdmittedChatWorkflow"]
+						>[1];
+						id: string;
+					}>(`runtime-admission-workflow:${context.runId}`)
+					.catch(() => undefined)
+			: undefined;
 		try {
 			await this.assertChatTurnActive(context.runId);
-			await this.restartWorkflow(input.workflowInstanceId, {
-				resetTracking: false,
-			});
-			console.warn(
-				`[isolate.workflow] restarted unstarted workflow id=${input.workflowInstanceId} attempt=${decision.nextRestartCount} priorStatus=${status}`,
-			);
+			if (admitted?.id === input.workflowInstanceId) {
+				await this.dispatchAdmittedChatWorkflow(
+					"CHAT_TURN_WORKFLOW",
+					admitted.params,
+					{
+						id: input.workflowInstanceId,
+						agentBinding: "TEDI_AGENT",
+						reconfirmStarted: true,
+					},
+				);
+				console.warn(
+					`[isolate.workflow] started missing workflow id=${input.workflowInstanceId} attempt=${decision.nextRestartCount}`,
+				);
+			} else {
+				await this.restartWorkflow(input.workflowInstanceId, {
+					resetTracking: false,
+				});
+				console.warn(
+					`[isolate.workflow] restarted unstarted workflow id=${input.workflowInstanceId} attempt=${decision.nextRestartCount} priorStatus=${status}`,
+				);
+			}
 		} catch (e) {
 			console.warn(
 				`[isolate.workflow] start watchdog restart failed id=${input.workflowInstanceId}`,
-				{ exception: exceptionTopology(e) },
+				{
+					exception: exceptionTopology(e),
+					...(admitted ? workflowDispatchDiagnostics(e) : {}),
+				},
 			);
 		}
 		await this.schedule(

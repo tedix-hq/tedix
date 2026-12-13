@@ -7,7 +7,10 @@ import {
 	WorkflowDispatchError,
 	workflowDispatchDiagnostics,
 } from "./durable-messages-send";
-import { readNativeWorkflowStatus } from "./workflow-status";
+import {
+	isMissingWorkflowInstanceError,
+	readNativeWorkflowStatus,
+} from "./workflow-status";
 import { type FacetWorkflowTurnInput } from "./delegated-work-lease";
 import { buildRunId } from "./ledger-mirror";
 import {
@@ -45,10 +48,6 @@ function changedDispatchFields(
 	return changed
 		.map((field) => (DISPATCH_FIELD.test(field) ? field : "unnamed"))
 		.slice(0, 12);
-}
-
-function isMissingWorkflowInstanceError(error: unknown): boolean {
-	return error instanceof Error && /not[_ .]?found/i.test(error.message);
 }
 
 export const parentTurnAdmission = {
@@ -260,7 +259,12 @@ export const parentTurnAdmission = {
 		this: RuntimeParentTurnsHost,
 		binding: "CHAT_TURN_WORKFLOW",
 		params: ChatTurnParams & Pick<FacetWorkflowTurnInput, "operatorConsent">,
-		options: { id: string; agentBinding: "TEDI_AGENT" },
+		options: {
+			id: string;
+			agentBinding: "TEDI_AGENT";
+			/** The start watchdog saw no native instance: recheck a recorded start. */
+			reconfirmStarted?: boolean;
+		},
 	): Promise<void> {
 		const admission = this.runtimeAdmission();
 		const key = `runtime-admission-workflow:${params.runId}`;
@@ -318,7 +322,8 @@ export const parentTurnAdmission = {
 							{ changedFields },
 						);
 				}
-				if (prior?.stage === "dispatched") return "done";
+				if (prior?.stage === "dispatched" && !options.reconfirmStarted)
+					return "done";
 				if (prior) return "uncertain";
 				await storage.put(key, {
 					params,
@@ -377,7 +382,10 @@ export const parentTurnAdmission = {
 		}
 		await assertAdmitted("before_start");
 		try {
-			await this.runWorkflow(binding, params, options);
+			await this.runWorkflow(binding, params, {
+				id: options.id,
+				agentBinding: options.agentBinding,
+			});
 		} catch (error) {
 			const receipt = isDuplicateWorkflowInstanceError(error)
 				? undefined
