@@ -353,8 +353,9 @@ export function TeamRolesPanel() {
 			</Card>
 
 			<Text className="leading-relaxed" role="label" tone="secondary">
-				Provider-level tenant administration and Tedix platform authority are
-				separate from organization membership and cannot be assigned here.
+				Organization roles don’t grant permission to manage the organization
+				with the identity provider or to administer the Tedix platform. You
+				can’t grant those permissions here.
 			</Text>
 		</div>
 	);

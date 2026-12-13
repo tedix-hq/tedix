@@ -209,8 +209,8 @@ export function ArtifactReleaseReview({
 					<Alert variant="destructive">
 						<AlertTitle>Owner verification unavailable</AlertTitle>
 						<AlertDescription>
-							The organization authentication tenant could not be resolved.
-							Release decisions remain disabled.
+							Tedix couldn’t identify the organization for sign-in. Release
+							decisions remain disabled.
 						</AlertDescription>
 					</Alert>
 				) : null}

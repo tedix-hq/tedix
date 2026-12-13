@@ -428,8 +428,8 @@ export function SharedResourceView({
 						Open authenticated Canvas <ArrowRight size={14} />
 					</Button>
 					<Text as="p" role="label" tone="secondary" className="mt-1">
-						Tedix rechecks your tenant membership and authoring permission
-						before every write.
+						Before saving each change, Tedix checks that you still belong to the
+						organization and have permission to edit.
 					</Text>
 				</div>
 			)}

@@ -59,7 +59,7 @@ export function DangerZone({
 	const { requireStepUp, StepUpDialog } = useStepUpAuth({
 		title: "Confirm your identity",
 		description:
-			"Retiring an organization removes tenant access. Please re-authenticate to continue.",
+			"Everyone will lose access to this organization. Verify your identity again to continue.",
 		onFailure: (message) => setFailure(message),
 	});
 
@@ -137,7 +137,7 @@ export function DangerZone({
 					open={isOpen}
 					onOpenChange={handleOpenChange}
 					title="Retire organization?"
-					description="This removes tenant access, disables its apps, and retires its tedis. Their durable memory is retained."
+					description="Everyone will lose access to this organization. Tedix will disable its apps and retire its tedis, but keep their saved memory."
 					expectedName={organizationName}
 					nameLabel="Organization name"
 					confirmLabel="Retire organization"
