@@ -187,15 +187,18 @@ function AttemptOutcomesPanel({
 	const strip = attemptStrip(outcomes.data?.rows ?? []);
 
 	return (
-		<section aria-label="Attempt outcomes" className="grid min-w-0 gap-2">
+		<section aria-label="Run results" className="grid min-w-0 gap-2">
 			<Text as="h3" role="label">
-				Attempt outcomes
+				Run results
+			</Text>
+			<Text role="caption" tone="secondary">
+				How agent runs that finished in this window ended.
 			</Text>
 			{outcomes.isPending ? (
-				<WorkListSkeleton rows={1} label="Loading attempt outcomes" />
+				<WorkListSkeleton rows={1} label="Loading run results" />
 			) : outcomes.isError ? (
 				<WorkReadFailure
-					title="Attempt outcomes could not be loaded"
+					title="Run results could not be loaded"
 					error={outcomes.error}
 					onRetry={() => outcomes.refetch()}
 					retrying={outcomes.isFetching}
