@@ -158,6 +158,8 @@ To let an agent work on your Tedix tasks from this Mac, switch it on in
 kind of task, the rules file and the project folder are under **Advanced**.
 Tasks run only while Tedix is open, so this also turns on **Open at login**
 in **Settings → General**. Switching off the last agent turns it off again.
+To see this Mac's agents and what they are doing, open
+[Computers and shared limits](./computers.md).
 
 After a restart, sign in to macOS so Tedix can open and pick up tasks.
 If FileVault is on, someone must unlock the Mac first.
