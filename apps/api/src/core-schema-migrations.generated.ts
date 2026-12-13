@@ -111,4 +111,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261212120323_os_workspace_event_owner",
 	"20261212215607_work-event-scope",
 	"20261213131018_provider_event_mcp_protocol_version",
+	"20261213140558_work-id-prefix-index",
 ];

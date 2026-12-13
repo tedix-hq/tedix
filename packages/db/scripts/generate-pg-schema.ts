@@ -218,6 +218,13 @@ const pgOnlyIndexes: Record<
 	work_approval_decisions: [
 		() => `index("idx_work_approval_decisions_sequence").on(t["sequence"]),`,
 	],
+	work_items: [
+		(keys) => {
+			const orgId = columnKey(keys, "work_items", "org_id");
+			const id = columnKey(keys, "work_items", "id");
+			return `index("idx_work_items_org_id_prefix").on(t[${orgId}], sql\`\${t[${id}]} COLLATE "C"\`),`;
+		},
+	],
 	work_interaction_responses: [
 		() => `index("idx_work_interaction_responses_sequence").on(t["sequence"]),`,
 	],

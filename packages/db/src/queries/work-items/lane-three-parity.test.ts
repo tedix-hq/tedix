@@ -67,6 +67,7 @@ import {
 	getWorkItemById,
 	getWorkItemsByIds,
 	getWorkItemBySourceIntentId,
+	listWorkItemTitlesByShortIds,
 	listWorkItems,
 	listWorkItemsPage,
 	listOpenWorkItemsAcrossProjects,
@@ -1143,5 +1144,34 @@ for (const store of ["d1", "postgres"] as const)
 				...blocked,
 				detail: expect.stringContaining(blocked.note),
 			});
+		});
+
+		it("finds a Work ID prefix ending in 9 under locale collation", async () => {
+			// PGlite's default byte ordering would hide the production failure.
+			if (store === "postgres") {
+				await db.run(
+					sql`ALTER TABLE work_items ALTER COLUMN id TYPE text COLLATE "und-x-icu"`,
+				);
+			}
+			const shortId = "abc12349";
+			const id = `${shortId}-0000-4000-8000-000000000001`;
+			const orgId = "orchard";
+			const title = "Prefix lookup fixture";
+			await db.insert(coreTable(db, workItems)).values([
+				{ id, orgId, title, createdAt: at, admissionSpecRevision: id },
+				{
+					id: `${shortId}-0000-4000-8000-000000000002`,
+					orgId: "river",
+					title: "Same prefix in another organization",
+					createdAt: at,
+					admissionSpecRevision: "other",
+				},
+			]);
+			const page = await listWorkItemsPage(db, { orgId, idPrefix: shortId });
+			expect(page.total).toBe(1);
+			expect(page.data.map((item) => item.id)).toEqual([id]);
+			expect(
+				await listWorkItemTitlesByShortIds(db, { orgId, shortIds: [shortId] }),
+			).toEqual([{ shortId, title }]);
 		});
 	});

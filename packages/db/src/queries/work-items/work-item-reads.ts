@@ -4,6 +4,7 @@ import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { coreTable } from "../../core-store/client";
 import {
 	anyIds,
+	byteOrderedText,
 	containsText,
 	coreStore,
 	jsonRead,
@@ -159,15 +160,12 @@ export async function listWorkItems(
 	return rows.map(normalizeWorkItemRow);
 }
 
-/**
- * Exclusive upper bound for a BINARY-collation prefix scan: the prefix with its
- * final code unit incremented. `id >= prefix AND id < successor` is exactly
- * `id LIKE 'prefix%'` for a TEXT PRIMARY KEY, and — unlike LIKE — SQLite can
- * satisfy it from the primary-key index instead of scanning the whole org.
- */
-function prefixUpperBound(prefix: string): string {
+function workItemIdStartsWith(db: DbQueryClient, prefix: string) {
+	const id = byteOrderedText(db, coreTable(db, workItems).id);
+	// This range requires byte ordering. A locale can sort ':' before '9'.
 	const last = prefix.charCodeAt(prefix.length - 1);
-	return prefix.slice(0, -1) + String.fromCharCode(last + 1);
+	const end = prefix.slice(0, -1) + String.fromCharCode(last + 1);
+	return and(gte(id, prefix), lt(id, end));
 }
 
 const FULL_UUID_PATTERN =
@@ -192,14 +190,7 @@ export function buildWorkItemTitlesByShortIdsStatement(
 		.where(
 			and(
 				eq(storeWorkItems.orgId, params.orgId),
-				or(
-					...params.shortIds.map((id) =>
-						and(
-							gte(storeWorkItems.id, id),
-							lt(storeWorkItems.id, prefixUpperBound(id)),
-						),
-					),
-				),
+				or(...params.shortIds.map((id) => workItemIdStartsWith(db, id))),
 			),
 		)
 		.limit(params.shortIds.length * 2);
@@ -570,10 +561,7 @@ export async function listWorkItemsPage(
 		idPrefix
 			? FULL_UUID_PATTERN.test(idPrefix)
 				? eq(storeWorkItems.id, idPrefix)
-				: and(
-						gte(storeWorkItems.id, idPrefix),
-						lt(storeWorkItems.id, prefixUpperBound(idPrefix)),
-					)
+				: workItemIdStartsWith(db, idPrefix)
 			: undefined,
 		titleSubstringFilter(db, titleContains),
 		workTextFilter(db, options.searchText),
