@@ -327,6 +327,7 @@ describe("provider embedded session exchange", () => {
 			id: PROVIDER_ORG,
 			metadata: null,
 		});
+		mocks.providerApp.mockResolvedValue({ name: "Example app" });
 		mocks.issue.mockResolvedValue({
 			token: "browser-token",
 			expiresAt: 1_800_000_000_000,
@@ -383,6 +384,7 @@ describe("provider embedded session exchange", () => {
 				hostTenantArgument: "companyId",
 				hostTenantNamespace: "acme_staging",
 				providerAppId: "88888888-8888-4888-8888-888888888888",
+				providerAppName: "Example app",
 				providerInstallationId: INSTALLATION,
 			}),
 		);

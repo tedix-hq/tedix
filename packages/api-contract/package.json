@@ -554,6 +554,7 @@
 		"./utils/trace-bundle": "./src/utils/trace-bundle.ts",
 		"./utils/portable-tedi": "./src/utils/portable-tedi.ts",
 		"./schemas/embedded-contact": "./src/schemas/embedded-contact.ts",
+		"./schemas/embedded-usage-attribution": "./src/schemas/embedded-usage-attribution.ts",
 		"./schemas/embedded-widget-access": "./src/schemas/embedded-widget-access.ts",
 		"./schemas/provider-model-pricing": "./src/schemas/provider-model-pricing.ts",
 		"./schemas/provider-execution": "./src/schemas/provider-execution.ts",

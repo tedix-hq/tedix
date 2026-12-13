@@ -1,3 +1,4 @@
+import { EmbeddedUsageAttributionSchema } from "../schemas/embedded-usage-attribution";
 import { ProviderCostEvidenceProjectionSchema } from "../schemas/provider-cost-evidence";
 import {
 	ReviewedProviderCostSummarySchema,
@@ -262,6 +263,7 @@ const CostDrilldownRowSchema = z.object({
 	runId: z.string().nullable(),
 	workItemId: z.string().nullable(),
 	sessionKeyHash: z.string().nullable(),
+	embeddedAttribution: EmbeddedUsageAttributionSchema.nullable(),
 	sessionType: z.enum(["tedi", "tedi_observer", "kernel", "unattributed"]),
 	source: z.string(),
 	inputTokens: z.number(),

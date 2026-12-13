@@ -64,6 +64,7 @@ export interface GatewayBrowserTokenInput {
 	hostUserId?: string;
 	hostUserLabel?: string;
 	providerAppId?: string;
+	providerAppName?: string;
 	providerInstallationId?: string;
 	hostDelegation?: HostDelegation;
 	portableWebMcpCallables?: string[];
@@ -142,6 +143,7 @@ export interface GatewayBrowserTokenClaims {
 	hostUserId?: string;
 	hostUserLabel?: string;
 	providerAppId?: string;
+	providerAppName?: string;
 	providerInstallationId?: string;
 	hostDelegation?: HostDelegation;
 	portableWebMcpCallables?: string[];
@@ -201,6 +203,7 @@ export async function issueGatewayBrowserToken(
 	if (input.hostUserId) payload.hostUserId = input.hostUserId;
 	if (input.hostUserLabel) payload.hostUserLabel = input.hostUserLabel;
 	if (input.providerAppId) payload.providerAppId = input.providerAppId;
+	if (input.providerAppName) payload.providerAppName = input.providerAppName;
 	if (input.providerInstallationId)
 		payload.providerInstallationId = input.providerInstallationId;
 	if (input.portableWebMcpCallables?.length)
@@ -388,6 +391,9 @@ function normalizeGatewayBrowserClaims(
 			: {}),
 		...(typeof payload.providerAppId === "string"
 			? { providerAppId: payload.providerAppId }
+			: {}),
+		...(typeof payload.providerAppName === "string"
+			? { providerAppName: payload.providerAppName }
 			: {}),
 		...(typeof payload.providerInstallationId === "string"
 			? { providerInstallationId: payload.providerInstallationId }

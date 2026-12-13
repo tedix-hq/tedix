@@ -1,3 +1,4 @@
+import type { EmbeddedUsageAttribution } from "@tedix/api-contract/schemas/embedded-usage-attribution";
 import { requestInferenceOriginGuard } from "./runtime-inference-origin";
 import { azureExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
 /**
@@ -121,6 +122,8 @@ export interface AigMetadata {
 	 * Absent for scheduled and autonomous turns.
 	 */
 	actingUserId?: string;
+	/** Internal usage attribution. Excluded from provider headers. */
+	embeddedAttribution?: EmbeddedUsageAttribution;
 }
 
 /** OpenAI-shaped token usage (final SSE chunk / JSON body). */
@@ -259,7 +262,11 @@ export function aigMetadataRecord(
 	metadata?: AigMetadata,
 ): Record<string, string> | null {
 	if (!metadata) return null;
-	const { actingUserId: _admissionOnly, ...gatewayMetadata } = metadata;
+	const {
+		actingUserId: _member,
+		embeddedAttribution: _embedded,
+		...gatewayMetadata
+	} = metadata;
 	const entries = Object.entries(gatewayMetadata).filter(
 		([, v]) => typeof v === "string" && v.length > 0,
 	);

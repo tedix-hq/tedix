@@ -2460,6 +2460,10 @@
 		{
 			"name": "20261213141639_work_resource_read_grants/migration.sql",
 			"sha256": "a09ac08690f9e74090eaa150a52d144f7e41ef2c05e569712e95f4989becb77d"
+		},
+		{
+			"name": "20261213154854_embedded_usage_attribution/migration.sql",
+			"sha256": "51f7f07c16547737110d777a753f8e2a14a2c974f16954db341c99dad762bec5"
 		}
 	]
 }

@@ -1,3 +1,4 @@
+import type { EmbeddedUsageAttribution } from "@tedix/api-contract/schemas/embedded-usage-attribution";
 import { releaseOnExit } from "./rpc-lifetime";
 import {
 	assertOriginalExecutionRestriction,
@@ -426,6 +427,7 @@ export const facetConversationTurns = {
 			source?: string;
 			modelRefOverride?: string;
 			maxOutputTokensOverride?: number;
+			embeddedAttribution?: EmbeddedUsageAttribution;
 			/** Explicit per-turn thinking effort, already checked at the edge against
 			 * the chosen model's declared reasoning capability. */
 			reasoningEffortOverride?: "none" | "low" | "medium" | "high";
@@ -520,10 +522,13 @@ export const facetConversationTurns = {
 					this.runtimeConfigCache.modelPolicy,
 					"chat",
 				),
-				aigMetadata: this.tediAigMetadata(source, {
-					runId: input.runId,
-					sessionKey: input.sessionKey,
-				}),
+				aigMetadata: {
+					...this.tediAigMetadata(source, {
+						runId: input.runId,
+						sessionKey: input.sessionKey,
+					}),
+					embeddedAttribution: input.embeddedAttribution,
+				},
 				maxSteps: input.maxSteps,
 				maxOutputTokens: input.maxOutputTokensOverride,
 				// The facet applies short-turn defaults against its admitted catalog.

@@ -122,6 +122,7 @@ export async function recordGatewayUsage(
 			runId: execution.runId,
 			workItemId: execution.workItemId,
 			executionId: execution.id,
+			embeddedAttribution: execution.embeddedAttribution,
 			requestModel: execution.requestModel,
 			upstreamModelId: execution.deployment,
 			providerOrigin: execution.providerOrigin,

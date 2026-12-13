@@ -27,6 +27,7 @@ export interface NormalizedLedgerRow {
 	runId: string | null;
 	workItemId: string | null;
 	sessionKeyHash: string | null;
+	embeddedAttribution: OrgCallCostLedgerRow["embeddedAttribution"];
 	sessionType: LedgerSessionType;
 	source: string;
 	inputTokens: number;
@@ -386,6 +387,7 @@ export function normalizeLedgerRows(
 			runId,
 			workItemId,
 			sessionKeyHash,
+			embeddedAttribution: row.embeddedAttribution ?? null,
 			sessionType,
 			source: row.source,
 			inputTokens: row.inputTokens,
@@ -505,6 +507,7 @@ export function rollupLedgerRows(
 			runId: null,
 			workItemId: null,
 			sessionKeyHash: null,
+			embeddedAttribution: null,
 			sessionType,
 			source: grain.source,
 			inputTokens: suffix === detailOn ? grain.inputTokens : 0,

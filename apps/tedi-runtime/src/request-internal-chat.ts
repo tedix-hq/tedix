@@ -68,7 +68,10 @@ export async function streamChat(
 		embeddedQuota: embeddedTurnQuotaFromPayload(payload.embedded_quota),
 		// Only a widget turn on an embedded session may carry page tools.
 		...(isEmbeddedSessionKey(sessionKey)
-			? { pageTools: normalizePageToolDescriptors(payload.page_tools) }
+			? {
+					pageTools: normalizePageToolDescriptors(payload.page_tools),
+					embeddedAttribution: payload.embedded_attribution,
+				}
 			: {}),
 		// `/__internal/*` is reachable only from this Worker's own edge, which
 		// resolves a model choice against the tedi's model-catalog roster

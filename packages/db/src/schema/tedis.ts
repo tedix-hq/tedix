@@ -1,3 +1,4 @@
+import type { EmbeddedUsageAttribution } from "@tedix/api-contract/schemas/embedded-usage-attribution";
 /**
  * Tedis Schema
  * Tedi instances managed by the platform
@@ -603,6 +604,9 @@ export const tediCallCosts = sqliteTable(
 		deployment: text("deployment"),
 
 		// Attribution
+		embeddedAttribution: text("embedded_attribution", {
+			mode: "json",
+		}).$type<EmbeddedUsageAttribution>(),
 		runId: text("run_id"),
 		workItemId: text("work_item_id"),
 		billingReservationId: text("billing_reservation_id"),

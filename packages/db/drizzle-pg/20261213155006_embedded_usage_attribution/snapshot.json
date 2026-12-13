@@ -1,0 +1,73 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "afd62328-c4e0-4eb6-8532-2ec35253f9da",
+	"prevIds": ["5feed931-8650-40fa-897d-2fe1f5623992"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"provider_execution_attempts",
+				"embedded_attribution"
+			],
+			"writes": [
+				"s|col|public.provider_execution_attempts.embedded_attribution",
+				"n|col|public.provider_execution_attempts.embedded_attribution",
+				"e|col|public.provider_execution_attempts.embedded_attribution"
+			],
+			"reads": ["n|tbl|public.provider_execution_attempts", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"tedi_call_costs",
+				"embedded_attribution"
+			],
+			"writes": [
+				"s|col|public.tedi_call_costs.embedded_attribution",
+				"n|col|public.tedi_call_costs.embedded_attribution",
+				"e|col|public.tedi_call_costs.embedded_attribution"
+			],
+			"reads": ["n|tbl|public.tedi_call_costs", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "provider_execution_attempts",
+				"name": "embedded_attribution",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_call_costs",
+				"name": "embedded_attribution",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

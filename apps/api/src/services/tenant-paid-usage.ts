@@ -42,6 +42,7 @@ export function buildTenantPaidCallRow(input: {
 	runId: string | null;
 	workItemId: string | null;
 	executionId: string;
+	embeddedAttribution?: NewTediCallCost["embeddedAttribution"];
 	requestModel: string;
 	upstreamModelId: string;
 	providerOrigin: string;
@@ -81,6 +82,9 @@ export function buildTenantPaidCallRow(input: {
 		estimatedCostUsd: input.estimate?.costUsd ?? 0,
 		rateVersionId: input.estimate?.rateVersionId ?? null,
 		executionId: input.executionId,
+		...(input.embeddedAttribution
+			? { embeddedAttribution: input.embeddedAttribution }
+			: {}),
 		callDurationMs: input.callDurationMs,
 		costBasis: "governed_estimate",
 		costReason:

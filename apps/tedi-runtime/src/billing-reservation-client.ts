@@ -395,6 +395,9 @@ export async function authorizeInferenceEntitlement(
 		metadata: {
 			source: input.metadata?.source ?? "system",
 			residencyModality: modelInputModality(input.body),
+			...(input.metadata?.embeddedAttribution
+				? { embeddedAttribution: input.metadata.embeddedAttribution }
+				: {}),
 		},
 	};
 	const mark = (outcome: "authorized" | "denied" | "error", rpcMs: number) =>

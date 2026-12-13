@@ -1,3 +1,4 @@
+import type { EmbeddedUsageAttribution } from "@tedix/api-contract/schemas/embedded-usage-attribution";
 import type {
 	ProviderExecutionOrigin,
 	ProviderExecutionPolicy,
@@ -22,6 +23,9 @@ export const providerExecutionAttempts = sqliteTable(
 		runId: text("run_id"),
 		workItemId: text("work_item_id"),
 		traceId: text("trace_id"),
+		embeddedAttribution: text("embedded_attribution", {
+			mode: "json",
+		}).$type<EmbeddedUsageAttribution>(),
 		idempotencyKey: text("idempotency_key").notNull(),
 		settlementMode: text("settlement_mode", {
 			enum: ["managed", "external", "disabled"],

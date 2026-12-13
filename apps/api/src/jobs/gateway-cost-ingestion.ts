@@ -551,6 +551,7 @@ export function mapRowToCallCost(
 		totalTokens,
 		estimatedCostUsd,
 		executionId: execution?.id ?? null,
+		embeddedAttribution: execution?.embeddedAttribution ?? null,
 		rawReportedCostUsd:
 			typeof row.cost === "number" && Number.isFinite(row.cost)
 				? row.cost

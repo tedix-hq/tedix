@@ -426,6 +426,7 @@ export async function issueEmbeddedSession(
 		hostUserId: string;
 		hostUserLabel?: string;
 		providerAppId?: string;
+		providerAppName?: string;
 		providerInstallationId?: string;
 		hostConversationContext?: {
 			kind: string;
@@ -546,6 +547,7 @@ export async function issueEmbeddedSession(
 		hostUserId: input.hostUserId,
 		hostUserLabel: input.hostUserLabel,
 		providerAppId: input.providerAppId,
+		providerAppName: input.providerAppName,
 		providerInstallationId: input.providerInstallationId,
 		defaultModelRef: input.defaultModelRef,
 		portableWebMcpCallables: portableCallables.portable,

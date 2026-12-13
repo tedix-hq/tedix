@@ -130,12 +130,17 @@ export const createEmbeddedProviderSessionProcedure =
 				"Worker does not belong to this installation organization",
 			);
 
-		const [workspace, providerOrganization] = await Promise.all([
+		const [workspace, providerOrganization, providerApp] = await Promise.all([
 			getOsWorkspace(context.db, {
 				organizationId: installation.customerOrganizationId,
 				workspaceId: installation.primaryWorkspaceId,
 			}),
 			getOrganizationById(context.db, installation.providerOrganizationId),
+			getAppByIdForOrganization(
+				context.db,
+				installation.providerAppId,
+				installation.providerOrganizationId,
+			),
 		]);
 		const webMcpProfile =
 			(
@@ -199,6 +204,7 @@ export const createEmbeddedProviderSessionProcedure =
 			hostUserId: input.hostUserId,
 			hostUserLabel: input.hostUserLabel,
 			providerAppId: installation.providerAppId,
+			providerAppName: providerApp?.name.trim().slice(0, 200) || undefined,
 			providerInstallationId: installation.id,
 			webMcpProfile:
 				selectedPortableRoute?.profile ?? portableAdmission.profile,

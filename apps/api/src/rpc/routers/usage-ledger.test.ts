@@ -48,6 +48,7 @@ function row(
 		runId: overrides.runId ?? null,
 		workItemId: overrides.workItemId ?? null,
 		sessionKeyHash: null,
+		embeddedAttribution: overrides.embeddedAttribution ?? null,
 		sessionType: overrides.sessionType,
 		source: overrides.source ?? "ai-gateway-log",
 		inputTokens: overrides.inputTokens ?? Math.floor(overrides.totalTokens / 2),

@@ -86,6 +86,7 @@ export async function recordProviderKeyUsage(input: {
 		totalTokens: tokens.inputTokens + tokens.outputTokens,
 		estimatedCostUsd: price.costUsd,
 		executionId: execution.id,
+		embeddedAttribution: execution.embeddedAttribution,
 		callDurationMs: request.callDurationMs ?? null,
 		rateVersionId: price.rateVersionId,
 		costBasis: price.costUsd === null ? "unknown" : "governed_estimate",

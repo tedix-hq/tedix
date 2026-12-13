@@ -113,4 +113,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261213131018_provider_event_mcp_protocol_version",
 	"20261213140558_work-id-prefix-index",
 	"20261213145929_work_resource_read_grants",
+	"20261213155006_embedded_usage_attribution",
 ];

@@ -51,6 +51,12 @@ const full: AigMetadata = {
 	sessionKeyHash: "abcd1234",
 	source: "cron:daily",
 	attribution: '{"v":1}',
+	embeddedAttribution: {
+		appId: "33333333-3333-4333-8333-333333333333",
+		appName: "Example app",
+		userId: "opaque-user",
+		conversationId: "tedi:example:embed:session",
+	},
 };
 assert.deepEqual(aigMetadataRecord(full), {
 	tediId: "tedi-1",

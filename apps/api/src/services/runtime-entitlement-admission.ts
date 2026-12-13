@@ -1,3 +1,4 @@
+import { EmbeddedUsageAttributionSchema } from "@tedix/api-contract/schemas/embedded-usage-attribution";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
 import {
@@ -332,6 +333,11 @@ export async function authorizeRuntimeInference(
 			runId: input.request.runId ?? null,
 			workItemId: input.request.workItemId,
 			traceId: input.request.traceId ?? null,
+			embeddedAttribution: origin
+				? (EmbeddedUsageAttributionSchema.safeParse(
+						input.request.metadata?.embeddedAttribution,
+					).data ?? null)
+				: null,
 			idempotencyKey: input.request.idempotencyKey,
 			settlementMode: tenantPaid ? "external" : mode,
 			billingReservationId:
@@ -390,16 +396,20 @@ export async function authorizeRuntimeInference(
 			execution: _identity,
 			workItemId: _workItem,
 			originToken: _originToken,
+			metadata,
 			...budget
 		} = input.request as Omit<AuthorizeRuntimeInferenceInput, "originToken"> & {
 			originToken?: string;
 		};
+		const { embeddedAttribution: _embedded, ...budgetMetadata } =
+			metadata ?? {};
 		enterPhase("budget_admission");
 		const decision = await authorizeRuntimeBudget({
 			...input,
 			tenantPaid,
 			request: {
 				...budget,
+				metadata: metadata ? budgetMetadata : undefined,
 				provider: identity.provider,
 				model: identity.requestModel,
 			},

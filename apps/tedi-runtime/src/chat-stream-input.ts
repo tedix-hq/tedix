@@ -1,3 +1,4 @@
+import type { EmbeddedUsageAttribution } from "@tedix/api-contract/schemas/embedded-usage-attribution";
 import type { AudioAttachment } from "@tedix/voice/stt";
 import type { AdaptiveLearningMode } from "./adaptive-learning";
 import type { InternalEmbeddedQuotaPayload } from "./embedded-turn-quota";
@@ -38,6 +39,8 @@ export interface InternalChatStreamPayload {
 	context_policy?: ChatContextPolicy;
 	/** Set by the runtime edge for embedded turns; see `embedded-turn-quota.ts`. */
 	embedded_quota?: InternalEmbeddedQuotaPayload;
+	/** From the runtime edge’s verified provider session. */
+	embedded_attribution?: EmbeddedUsageAttribution;
 	/** Host page tools for this embedded turn only; see `page-tool-broker.ts`. */
 	page_tools?: unknown;
 }
@@ -68,6 +71,7 @@ export interface StreamChatTurnInput {
 	 * still counts the visitor at the platform default.
 	 */
 	embeddedQuota?: EmbeddedTurnQuota;
+	embeddedAttribution?: EmbeddedUsageAttribution;
 	/**
 	 * Whether the turn's author is verified. Absent means trusted: the OS
 	 * operator WebSocket and service-binding paths authenticate their caller.

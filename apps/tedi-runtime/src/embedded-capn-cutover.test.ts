@@ -6,6 +6,7 @@
  * the capability adapter the edge mounts is captured and exercised directly.
  */
 import assert from "node:assert/strict";
+import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { EmbeddedSession } from "@tedix/chat-transport/embedded-capability";
 import { chatTurnProbe, tediDo } from "../test/tedi-do";
 import { EDGE_TEDI, edgeFetch, tediRequest } from "../test/tedi-edge";
@@ -226,10 +227,33 @@ async function streamedTurn(
 	};
 }
 {
+	const appId = "33333333-3333-4333-8333-333333333333";
+	const { body } = await streamedTurn(
+		{
+			providerAppId: appId,
+			providerAppName: "Example app",
+			providerInstallationId: "install-1",
+		},
+		{ embeddedAttribution: { appId: "spoofed" } },
+		{ "tedis/authorizeEmbeddedWidgetAccess": () => ({ allowed: true }) },
+	);
+	assert.deepEqual(body.embedded_attribution, {
+		appId,
+		appName: "Example app",
+		userId: "host-user-1",
+		conversationId: buildTediConversationId({
+			tediRef: EDGE_TEDI.slug,
+			sessionKey: "embed:shop:1",
+		}),
+	});
+}
+
+{
 	const { body, rpcs } = await streamedTurn({}, {});
 	assert.equal(body.client_request_id, "turn-1");
 	assert.equal(body.session_key, "embed:shop:1");
 	assert.equal(body.context_policy, "session_only");
+	assert.equal(body.embedded_attribution, undefined);
 	assert.ok(body.text.startsWith(embeddedUserText("What is overdue?")));
 	assert.match(
 		body.text,

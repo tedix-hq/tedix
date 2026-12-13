@@ -806,6 +806,7 @@ export const runtimeChannels = {
 								? { reasoningEffortOverride: input.reasoningEffortOverride }
 								: {}),
 							maxOutputTokensOverride: contextPolicy.maxOutputTokens,
+							embeddedAttribution: input.embeddedAttribution,
 						});
 						if (facetTurn.turnError) {
 							throw new Error(facetTurn.turnError);

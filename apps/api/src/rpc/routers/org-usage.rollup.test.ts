@@ -11,6 +11,13 @@ import {
 } from "vite-plus/test";
 import { createDbClient, type DbClient } from "@tedix/db/client";
 import { listOrgCallCostLedger } from "@tedix/db/queries/usage-ledger";
+import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	buildProviderExecutionInsertStatement,
+	getProviderExecutionsByIds,
+} from "@tedix/db/queries/provider-executions";
+import { providerExecutionAttempts } from "@tedix/db/schema/provider-executions";
+import { mapRowToCallCost } from "../../jobs/gateway-cost-ingestion";
 import { billingProviderCostEvidenceVersions as evidence } from "@tedix/db/schema/billing";
 import { organizations } from "@tedix/db/schema/organizations";
 import {
@@ -102,7 +109,9 @@ async function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(migration("20261007112224_provider_cost_evidence"));
 	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(organizations, tedis, tediCallCosts));
+	sqlite.exec(
+		schemaDdl(organizations, tedis, tediCallCosts, providerExecutionAttempts),
+	);
 	sqlite.exec(migration("20261022003703_billing_cost_rollups"));
 	const db = createDbClient(createD1Facade(sqlite));
 	await db
@@ -567,6 +576,82 @@ describe("organization usage from daily rollups", () => {
 		expectSameMoney(fromRollups.result.totals, raw.result.totals);
 		expect(raw.rawRows).toBeLessThan(rawOnly / 5);
 		expect(fromRollups.rawRows).toBeLessThan(rawOnly / 5);
+	});
+
+	it("exports embedded attribution from the admitted execution with its usage and cost", async () => {
+		const { db, call } = await fixture();
+		const embeddedAttribution = {
+			appId: "33333333-3333-4333-8333-333333333333",
+			appName: "Example app",
+			userId: "opaque-user",
+			conversationId: "tedi:ledger:embed:session",
+		};
+		const identity = {
+			provider: "azure-openai",
+			requestModel: "model-a",
+			gatewayAccountId: "account",
+			gatewayId: "gateway",
+			transportKind: "gateway-https",
+			apiKind: "azure-chat",
+			providerResource: "example",
+			providerOrigin: "https://example.openai.azure.com",
+			deployment: "model-a",
+		} as const;
+		await buildProviderExecutionInsertStatement(db, {
+			...identity,
+			deploymentScope: providerDeploymentScope(identity),
+			id: "embedded-execution",
+			organizationId: ORG,
+			tediId: "tedi-a",
+			source: "operator",
+			runId: "embedded-run",
+			idempotencyKey: "embedded-execution",
+			settlementMode: "managed",
+			billingReservationId: "embedded-reservation",
+			authorizedAt: NOW.toISOString(),
+			sendBefore: new Date(NOW.getTime() + 60_000).toISOString(),
+			embeddedAttribution,
+		});
+		const [execution] = await getProviderExecutionsByIds(db, [
+			"embedded-execution",
+		]);
+		expect(execution).toBeDefined();
+		const usage = mapRowToCallCost(
+			{
+				id: "embedded-gateway-log",
+				created_at: NOW.toISOString(),
+				provider: "azure-openai",
+				model: "model-a",
+				success: true,
+				cached: false,
+				cost: 0.125,
+				tokens_in: 100,
+				tokens_out: 50,
+				usage_metadata: null,
+				metadata: null,
+			},
+			"gateway",
+			{
+				execution: execution!,
+				costUsd: 0.125,
+				rateVersionId: "example-rate",
+				reason: null,
+			},
+		);
+		await call(usage);
+		await call({ id: "ordinary", estimatedCostUsd: 0.25 });
+		const ledger = await createRouterClient(orgUsageContractRouter, {
+			context: context(db),
+		}).getBillingLedger({ organizationId: ORG, period: "24h" });
+		expect(ledger.rows.find((row) => row.id === usage.id)).toMatchObject({
+			embeddedAttribution,
+			executionId: "embedded-execution",
+			runId: "embedded-run",
+			estimatedCostUsd: 0.125,
+		});
+		expect(
+			ledger.rows.find((row) => row.id === "ordinary")?.embeddedAttribution,
+		).toBeNull();
 	});
 
 	it("filters by the provider deployment id as well as the model", async () => {

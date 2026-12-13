@@ -1,3 +1,5 @@
+import { EmbeddedUsageAttributionSchema } from "@tedix/api-contract/schemas/embedded-usage-attribution";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import type { EmbeddedCapabilityAdapter } from "@tedix/chat-transport/embedded-capability";
 import type {
@@ -300,6 +302,26 @@ export function createEmbeddedCapabilityAdapter(
 					exception: exceptionTopology(error),
 				});
 			}
+			const embeddedAttribution =
+				claims.providerAppId && claims.hostUserId && claims.sessionKey
+					? EmbeddedUsageAttributionSchema.safeParse({
+							appId: claims.providerAppId,
+							appName: claims.providerAppName ?? null,
+							userId: /^[A-Za-z0-9_-]{1,200}$/.test(claims.hostUserId)
+								? claims.hostUserId
+								: await sha256Hex(
+										JSON.stringify([
+											claims.providerAppId,
+											claims.hostOrganizationId,
+											claims.hostUserId,
+										]),
+									),
+							conversationId: buildTediConversationId({
+								tediRef: tedi.slug || tedi.id,
+								sessionKey: claims.sessionKey,
+							}),
+						}).data
+					: undefined;
 			return internalRequest("/__internal/chat/stream", claims, {
 				method: "POST",
 				headers,
@@ -315,6 +337,7 @@ export function createEmbeddedCapabilityAdapter(
 					client_request_id: input.turnKey,
 					...(input.pageTools?.length ? { page_tools: input.pageTools } : {}),
 					session_key: claims.sessionKey,
+					embedded_attribution: embeddedAttribution,
 					// Host-scoped recall is not available: keep embedded context session-only.
 					context_policy: "session_only",
 					// Hourly ceilings the API signed into the session; the DO counts
