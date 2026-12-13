@@ -231,6 +231,8 @@ async function outcomes(
 			viewerUserId: context.authType === "user" ? context.user?.sub : undefined,
 			since: new Date(now - 30 * DAY).toISOString(),
 			now: new Date(now).toISOString(),
+			// Only attempt counts, success and cost are read, not reverts or red CI.
+			qualityEvidence: false,
 		}),
 		now,
 	);

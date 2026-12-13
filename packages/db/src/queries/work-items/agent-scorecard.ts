@@ -49,11 +49,17 @@ export async function readAgentScorecardHistory(
 		viewerUserId?: string;
 		since: string;
 		now: string;
+		/**
+		 * Read repository observations and Work asks too. A caller that reads
+		 * neither reverts, red CI nor human interventions can turn them off.
+		 */
+		qualityEvidence?: boolean;
 	},
 ) {
 	const attempts = coreTable(db, d1Attempts);
 	const work = coreTable(db, d1Work);
 	const sessions = coreTable(db, d1Sessions);
+	const qualityEvidence = input.qualityEvidence ?? true;
 	const inWindow = (at: SQLWrapper) =>
 		and(
 			gte(at, input.since.slice(0, 10)),
@@ -61,6 +67,46 @@ export async function readAgentScorecardHistory(
 			lte(unixTime(db, at), Math.floor(Date.parse(input.now) / 1000)),
 		);
 	const interactions = coreTable(db, d1Interactions);
+	// Observers may belong to a different project than the commit's Work.
+	const observationQuery = db
+		.select({
+			createdAt: work.createdAt,
+			kind: jsonRead(db, work.metadata, ["event", "kind"]),
+			repository: jsonRead(db, work.metadata, ["event", "repository"]),
+			branch: jsonRead(db, work.metadata, ["event", "branch"]),
+			sha: jsonRead(db, work.metadata, ["event", "sha"]),
+			workItemId: jsonRead(db, work.metadata, ["event", "workItemId"]),
+			occurredAt: jsonRead(db, work.metadata, ["event", "occurredAt"]),
+			commits: jsonRead(
+				db,
+				work.metadata,
+				["event", "commits"],
+				"json",
+			).mapWith(parseJsonValue),
+		})
+		.from(work)
+		.where(
+			and(
+				eq(work.orgId, input.orgId),
+				eq(work.repositoryObserver, 1),
+				inWindow(work.createdAt),
+			),
+		);
+	// Human interventions: asks a person had to answer, counted per Work
+	// item by the scorecard service against its Attempt windows.
+	const askQuery = db
+		.select({
+			id: interactions.id,
+			workItemId: interactions.workItemId,
+			createdAt: interactions.createdAt,
+		})
+		.from(interactions)
+		.where(
+			and(
+				eq(interactions.orgId, input.orgId),
+				inWindow(interactions.createdAt),
+			),
+		);
 	const [rows, observations, asks] = await Promise.all([
 		db
 			.select({
@@ -150,46 +196,8 @@ export async function readAgentScorecardHistory(
 						: undefined,
 				),
 			),
-		// Observers may belong to a different project than the commit's Work.
-		db
-			.select({
-				createdAt: work.createdAt,
-				kind: jsonRead(db, work.metadata, ["event", "kind"]),
-				repository: jsonRead(db, work.metadata, ["event", "repository"]),
-				branch: jsonRead(db, work.metadata, ["event", "branch"]),
-				sha: jsonRead(db, work.metadata, ["event", "sha"]),
-				workItemId: jsonRead(db, work.metadata, ["event", "workItemId"]),
-				occurredAt: jsonRead(db, work.metadata, ["event", "occurredAt"]),
-				commits: jsonRead(
-					db,
-					work.metadata,
-					["event", "commits"],
-					"json",
-				).mapWith(parseJsonValue),
-			})
-			.from(work)
-			.where(
-				and(
-					eq(work.orgId, input.orgId),
-					eq(work.repositoryObserver, 1),
-					inWindow(work.createdAt),
-				),
-			),
-		// Human interventions: asks a person had to answer, counted per Work
-		// item by the scorecard service against its Attempt windows.
-		db
-			.select({
-				id: interactions.id,
-				workItemId: interactions.workItemId,
-				createdAt: interactions.createdAt,
-			})
-			.from(interactions)
-			.where(
-				and(
-					eq(interactions.orgId, input.orgId),
-					inWindow(interactions.createdAt),
-				),
-			),
+		qualityEvidence ? observationQuery : [],
+		qualityEvidence ? askQuery : [],
 	]);
 	return { rows, observations, interactions: asks };
 }
