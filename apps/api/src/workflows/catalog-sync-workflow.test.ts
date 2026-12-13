@@ -1,10 +1,6 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { SyncCatalogAppInput } from "@tedix/db/queries/catalog/upsert-sync";
-import { CatalogSyncWorkflow } from "./catalog-sync-workflow";
-
-vi.mock("cloudflare:workflows", () => ({
-	NonRetryableError: class NonRetryableError extends Error {},
-}));
+import { normalizeCatalogAssetsForInput } from "./catalog-assets";
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -51,9 +47,7 @@ it("reuses unavailable snapshot logos and favicons across runs and tries a chang
 		logoUrl: missingLogo,
 	} satisfies SyncCatalogAppInput;
 	const normalize = (input: SyncCatalogAppInput) =>
-		new CatalogSyncWorkflow({} as ExecutionContext, env)[
-			"normalizeCatalogAssetsForInput"
-		](input);
+		normalizeCatalogAssetsForInput(env, input);
 
 	expect((await normalize(app)).logoUrl).toBeNull();
 	expect((await normalize(app)).logoUrl).toBeNull();
