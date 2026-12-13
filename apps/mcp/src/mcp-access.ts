@@ -1,4 +1,4 @@
-import { isDelegatedWorkTool } from "@tedix/auth/delegated-mcp-token";
+import { delegatedWorkToolDenied } from "@tedix/auth/delegated-mcp-token";
 import { gatewayAuthError } from "./gateway-auth-error";
 import { hasScope, toolToScope } from "@tedix/mcp-shared/auth/scopes";
 import { collectAdvertisedScopes } from "@tedix/api-contract/utils/mcp-scope-catalog";
@@ -114,7 +114,8 @@ export async function enforceMcpAccess(params: {
 					)
 				: (requested.split("__")[0] ?? "");
 			if (
-				isDelegatedWorkTool(
+				delegatedWorkToolDenied(
+					request.headers.get("x-tedix-auth-scopes")?.split(" "),
 					requested,
 					namespace,
 					tool?.config,

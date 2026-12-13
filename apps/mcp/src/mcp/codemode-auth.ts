@@ -5,7 +5,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { connectedProviderId } from "@tedix/mcp-shared/auth/tool-scopes";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import { tediToolCeilingDenial } from "../tedi-tool-ceiling";
-import { isDelegatedWorkTool } from "@tedix/auth/delegated-mcp-token";
+import { delegatedWorkToolDenied } from "@tedix/auth/delegated-mcp-token";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import {
 	resolveMcpToolRequiredScopes,
@@ -163,7 +163,13 @@ export function evaluateMcpToolScopeAuthorization(
 		};
 	if (
 		serverCtx.callerIdentity?.credentialMode === "delegated-mcp" &&
-		isDelegatedWorkTool(tool.toolId, namespace, tool.config, tool.toolTypeId)
+		delegatedWorkToolDenied(
+			serverCtx.callerIdentity?.scopes,
+			tool.toolId,
+			namespace,
+			tool.config,
+			tool.toolTypeId,
+		)
 	) {
 		return {
 			authorized: false,

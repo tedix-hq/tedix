@@ -202,6 +202,12 @@ export const ToolPolicySchema = z.object({
 	webSearch: TediWebSearchPolicySchema.optional(),
 	github: z.enum(["always-allow", "always-approve"]).default("always-allow"),
 	deploy: z.enum(["always-allow", "always-approve"]).default("always-approve"),
+	/**
+	 * `write` lets this tedi's delegated runs use Work tools with the Work
+	 * scopes of its capability profile, for a tedi that supervises Work. Unset
+	 * keeps delegated runs to Work reads.
+	 */
+	delegatedWork: z.enum(["read", "write"]).optional(),
 });
 export type ToolPolicy = z.infer<typeof ToolPolicySchema>;
 

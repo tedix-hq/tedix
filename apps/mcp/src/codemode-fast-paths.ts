@@ -19,7 +19,7 @@ import {
 	nativeCatalogToolMeta,
 } from "./mcp/registration/bootstrap";
 import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
-import { isDelegatedWorkTool } from "@tedix/auth/delegated-mcp-token";
+import { delegatedWorkToolDenied } from "@tedix/auth/delegated-mcp-token";
 import { CODE_MODE_TOOL_ANNOTATIONS } from "@tedix/mcp-shared/codemode";
 import {
 	MCP_MODERN_PROTOCOL_VERSION,
@@ -329,7 +329,8 @@ export function compactCodeModeTools(
 		if (!visible) continue;
 		if (
 			requestHeaders.get("x-tedix-auth-credential-mode") === "delegated-mcp" &&
-			isDelegatedWorkTool(
+			delegatedWorkToolDenied(
+				caller.scopes,
 				tool.toolId,
 				resolveMcpToolNamespace(tool, overrides),
 				tool.config,

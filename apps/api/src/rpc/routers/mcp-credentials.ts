@@ -53,12 +53,18 @@ import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 const JWT_CACHE_MARGIN = 0.8;
 const SLOW_MCP_CREDENTIALS_CALL_MS = 5_000;
 
-/** Preserve the live tedi profile's authority, with delegated Work read-only. */
+/**
+ * Preserve the live tedi profile's authority. Delegated Work stays read-only
+ * unless the tedi's tool policy, which only a person can set, allows writes.
+ */
 export function delegatedMcpScopes(
 	profile: string | null | undefined,
+	toolPolicy?: { delegatedWork?: "read" | "write" } | null,
 ): string[] {
+	const workWrite = toolPolicy?.delegatedWork === "write";
 	return resolveTediScopes(profile).filter(
-		(scope) => !scope.startsWith("mcp:work.") || scope === "mcp:work.read",
+		(scope) =>
+			workWrite || !scope.startsWith("mcp:work.") || scope === "mcp:work.read",
 	);
 }
 
@@ -639,7 +645,10 @@ export const resolve = os.resolve
 					{ ...emptyResult, appSlug },
 					{ outcome: "empty", reason: "delegated_audience_missing" },
 				);
-			const scopes = delegatedMcpScopes(requestingTedi!.mcpCapabilityProfile);
+			const scopes = delegatedMcpScopes(
+				requestingTedi!.mcpCapabilityProfile,
+				requestingTedi!.toolPolicy,
+			);
 			const issued = await issueDelegatedMcpToken({
 				secret,
 				audience,

@@ -97,6 +97,7 @@ export interface ToolPolicy {
 	webSearch?: "inherit" | "off";
 	github?: "always-allow" | "always-approve";
 	deploy?: "always-allow" | "always-approve";
+	delegatedWork?: "read" | "write";
 }
 
 export type BrowserSessionPolicy =

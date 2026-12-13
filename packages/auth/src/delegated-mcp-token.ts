@@ -39,12 +39,7 @@ function assertClaims(value: Record<string, unknown>): DelegatedMcpClaims {
 		!Array.isArray(scopes) ||
 		scopes.length > 64 ||
 		!scopes.every((scope) => nonempty(scope)) ||
-		scopes.some(
-			(scope) =>
-				scope === "*" ||
-				scope === "mcp:*" ||
-				(scope.startsWith("mcp:work.") && scope !== "mcp:work.read"),
-		)
+		scopes.some((scope) => scope === "*" || scope === "mcp:*")
 	)
 		throw new Error("Invalid delegated MCP claims");
 	return {
@@ -113,6 +108,26 @@ export function isDelegatedMcpToken(token: string): boolean {
 	} catch {
 		return false;
 	}
+}
+
+/**
+ * Whether a delegated run is refused this tool. A run whose signed ceiling
+ * carries `mcp:work.write` (a supervisor tedi whose tool policy allows
+ * delegated Work writes) may use Work tools, each still gated by its own
+ * scope and the API's owner and steward checks. Home and kernel stay closed
+ * so a delegated run cannot start further delegations.
+ */
+export function delegatedWorkToolDenied(
+	scopes: readonly string[] | undefined,
+	toolId: string,
+	namespace: string,
+	config?: Record<string, unknown> | null,
+	toolTypeId?: string | null,
+): boolean {
+	if (!isDelegatedWorkTool(toolId, namespace, config, toolTypeId)) return false;
+	if (!scopes?.includes("mcp:work.write")) return true;
+	const ns = namespace.toLowerCase();
+	return ns === "home" || ns === "kernel";
 }
 
 /** Defense in depth when a D1 tool's configured scope is accidentally broad. */

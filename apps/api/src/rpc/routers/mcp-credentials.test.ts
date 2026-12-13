@@ -67,6 +67,14 @@ describe("delegated MCP credential issuer fence", () => {
 		expect(scopes).not.toContain("mcp:work.admin");
 		expect(scopes).not.toContain("platform:admin");
 	});
+	it("keeps the profile's Work writes only when the tool policy allows delegated Work writes", () => {
+		const scopes = delegatedMcpScopes("org_admin", { delegatedWork: "write" });
+		expect(scopes).toContain("mcp:work.write");
+		expect(scopes).toContain("mcp:work.admin");
+		expect(
+			delegatedMcpScopes("org_admin", { delegatedWork: "read" }),
+		).not.toContain("mcp:work.write");
+	});
 	it("retains explicit platform authority only from the existing platform admin profile", () => {
 		const scopes = delegatedMcpScopes("platform_admin");
 		expect(scopes).toContain("platform:admin");

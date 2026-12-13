@@ -43,15 +43,16 @@ describe("delegated MCP token", () => {
 		).rejects.toThrow();
 	});
 
-	it("allows Work read while refusing Work mutation and wildcard authority", async () => {
+	it("carries the issuer's Work scopes while refusing wildcard authority", async () => {
 		const { token } = await issueDelegatedMcpToken({
 			...input,
-			scopes: ["mcp:work.read"],
+			scopes: ["mcp:work.read", "mcp:work.write"],
 		});
 		expect((await verifyDelegatedMcpToken(token, input)).scopes).toEqual([
 			"mcp:work.read",
+			"mcp:work.write",
 		]);
-		for (const scope of ["mcp:work.write", "mcp:work.admin", "mcp:*", "*"]) {
+		for (const scope of ["mcp:*", "*"]) {
 			await expect(
 				issueDelegatedMcpToken({ ...input, scopes: [scope] }),
 			).rejects.toThrow();

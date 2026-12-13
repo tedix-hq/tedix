@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { serializeGovernanceValue } from "@tedix/agent-governance/hash";
 import { type ToolJsonSchema } from "@tedix/api-contract/schemas/tools";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { isDelegatedWorkTool } from "@tedix/auth/delegated-mcp-token";
+import { delegatedWorkToolDenied } from "@tedix/auth/delegated-mcp-token";
 import {
 	isMcpToolVisibleToCaller,
 	resolveMcpToolNamespace,
@@ -69,7 +69,8 @@ export function mcpToolsListResultTransform(
 				(tool) =>
 					(requestHeaders.get("x-tedix-auth-credential-mode") !==
 						"delegated-mcp" ||
-						!isDelegatedWorkTool(
+						!delegatedWorkToolDenied(
+							caller.scopes,
 							tool.toolId,
 							resolveMcpToolNamespace(tool, namespaceOverrides),
 							tool.config,
