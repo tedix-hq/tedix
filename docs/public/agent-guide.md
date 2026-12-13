@@ -1096,6 +1096,7 @@ results exist. Otherwise, or when Clef could not read the features (timeout,
 error or malformed answer), routing continues and scores on every result for
 this kind of Work, as it did before. The routing decision records which basis was
 used: `features`, `all-outcomes` or `no-features`.
+
 Admission and settlement are Work events; tool calls and run failures are
 Attempt steps. Read them through `workItems/listAttempts`, `workItems/listEvents`
 and `workItems/listAttemptSteps`, respectively.

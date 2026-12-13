@@ -4322,6 +4322,7 @@ export class LaneDispatcher {
 						...receipt,
 						routingMode: answer.routingMode,
 						routeReason: answer.routeReason,
+						features: answer.features,
 						confidence: answer.confidence,
 						selectionConfidence: answer.selectionConfidence,
 					})}`;
