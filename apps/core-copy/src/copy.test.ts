@@ -36,20 +36,21 @@ import { CORE_COPY_MIGRATIONS } from "./migrations.generated.ts";
 import { backfillMemoryRecallVector } from "./memory-recall-backfill.ts";
 import {
 	ACTIVE_DDL_QUERY_PATTERN,
-	API_KEY_JSONB_GUARDS_MIGRATION,
-	DEFERRED_BUNDLED_MIGRATIONS,
-	classifyStatement,
 	inspectSchemaRolloutLock,
-	MEMORY_RECALL_VECTOR_MIGRATION,
-	migrationSha256,
 	parseSchemaLockReleaseBody,
-	parseSchemaRequestBody,
 	releaseSchemaRolloutLock,
-	RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
-	RolloutError,
 	SCHEMA_LOCK_NAME,
 	withSchemaRolloutLock,
+} from "./schema-rollout-lock.ts";
+import {
+	API_KEY_JSONB_GUARDS_MIGRATION,
+	DEFERRED_BUNDLED_MIGRATIONS,
+	MEMORY_RECALL_VECTOR_MIGRATION,
+	parseSchemaRequestBody,
+	RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
+	RolloutError,
 } from "./schema-rollout.ts";
+import { classifyStatement, migrationSha256 } from "./schema-statements.ts";
 
 function memoryStore(): CheckpointStore {
 	const map = new Map<string, string>();

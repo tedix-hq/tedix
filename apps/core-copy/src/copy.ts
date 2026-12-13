@@ -22,14 +22,10 @@ import {
 	type DeltaPhase,
 	type DeltaProgress,
 } from "./store.ts";
-import {
-	applySchemaScoped,
-	DEFERRED_BUNDLED_MIGRATIONS,
-	migrationSha256,
-	RolloutError,
-	withSchemaRolloutLock,
-	type RolloutOptions,
-} from "./schema-rollout.ts";
+import { applySchemaScoped, type RolloutOptions } from "./schema-apply.ts";
+import { DEFERRED_BUNDLED_MIGRATIONS, RolloutError } from "./schema-rollout.ts";
+import { migrationSha256 } from "./schema-statements.ts";
+import { withSchemaRolloutLock } from "./schema-rollout-lock.ts";
 
 type Row = Record<string, unknown>;
 type Scalar = string | number | null;
@@ -104,7 +100,7 @@ export function isD1Overloaded(error: unknown): boolean {
  * unless explicitly authorized via `allowDeferred`.
  *
  * With `only`, the call instead takes the guarded additive route in
- * schema-rollout.ts: only explicitly reviewed migrations bound to immutable
+ * schema-apply.ts: only explicitly reviewed migrations bound to immutable
  * SHA-256 digests, serialized, catalog-validated on both apply and replay, and
  * the ledger records just the names actually applied.
  */
@@ -217,9 +213,7 @@ export async function applySchema(
 				heldDeferred = pending
 					.filter((m) => Boolean(DEFERRED_BUNDLED_MIGRATIONS[m.name]))
 					.map((m) => m.name);
-				pending = pending.filter(
-					(m) => !DEFERRED_BUNDLED_MIGRATIONS[m.name],
-				);
+				pending = pending.filter((m) => !DEFERRED_BUNDLED_MIGRATIONS[m.name]);
 			}
 
 			const blockedDeferred = pending.filter(

@@ -9,11 +9,13 @@ import { backfillMemoryRecallVector } from "./memory-recall-backfill.ts";
 import {
 	inspectSchemaRolloutLock,
 	parseSchemaLockReleaseBody,
-	parseSchemaRequestBody,
 	releaseSchemaRolloutLock,
+	type SchemaLockReleaseOptions,
+} from "./schema-rollout-lock.ts";
+import {
+	parseSchemaRequestBody,
 	RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
 	RolloutError,
-	type SchemaLockReleaseOptions,
 	type SchemaRequestOptions,
 } from "./schema-rollout.ts";
 import {
