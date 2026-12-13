@@ -108,6 +108,15 @@ function fixture({
 	const briefs: string[] = [];
 	const releases: Array<() => void> = [];
 	const control = {
+		projectionReadiness: new Map<
+			string,
+			{
+				ready: boolean;
+				attemptLimitReached?: true;
+				reasons: { detail: string }[];
+				gates?: unknown[];
+			}
+		>(),
 		spawnPid: undefined as number | undefined,
 		uniqueAttempts: false,
 		telemetryOutcome: "succeeded" as "succeeded" | "stopped" | "failed",
@@ -347,7 +356,7 @@ function fixture({
 				response = {
 					data: (input.workItemIds as string[]).map((id) => ({
 						workItem: items.find((row) => row.id === id),
-						readiness,
+						readiness: control.projectionReadiness.get(id) ?? readiness,
 					})),
 				};
 			} else if (verb === "attempts") {
@@ -1615,6 +1624,75 @@ describe("dispatcher admission", () => {
 		await replacement.drain();
 		expect(f.events.filter((e) => e.verb === "settle")).toHaveLength(1);
 	});
+	it("reads the Attempt limit once per Work version and checks again after a grant", async () => {
+		const { dispatcher, items, events, dir, control } = fixture();
+		items.splice(2);
+		const [held, other] = items as [DispatchItem, DispatchItem];
+		held.attemptGrantCount = 0;
+		control.releaseTurnsImmediately = true;
+		control.projectionReadiness.set(held.id, {
+			ready: false,
+			attemptLimitReached: true,
+			reasons: [{ detail: "Attempt retry limit exhausted" }],
+		});
+		control.projectionReadiness.set(other.id, {
+			ready: false,
+			reasons: [{ detail: "Waiting for a dependency" }],
+			gates: [
+				{
+					gate: "dependencies",
+					evaluation: "failed",
+					detail: "Waiting for a dependency",
+				},
+			],
+		});
+		const reads = () =>
+			events
+				.filter((event) => event.verb === "readiness-projection")
+				.map((event) => event.input?.workItemIds);
+		const poll = async () => {
+			await dispatcher.tick();
+			await dispatcher.drain();
+		};
+		const now = Date.now();
+		const clock = spyOn(Date, "now");
+		try {
+			for (const minutes of [0, 5, 30, 60]) {
+				clock.mockReturnValue(now + minutes * 60_000);
+				await poll();
+			}
+			expect(reads()).toEqual([
+				[held.id, other.id],
+				[other.id],
+				[other.id],
+				[other.id],
+			]);
+			expect(events.filter((event) => event.verb === "start")).toHaveLength(0);
+
+			held.version++;
+			await poll();
+			await poll();
+			expect(reads().slice(-2)).toEqual([[held.id, other.id], [other.id]]);
+
+			held.attemptGrantCount++;
+			control.projectionReadiness.delete(held.id);
+			await poll();
+			expect(reads().at(-1)).toEqual([held.id, other.id]);
+			expect(
+				events
+					.filter((event) => event.verb === "start" && event.args[4] === "work")
+					.map((event) => event.args[6]),
+			).toEqual([held.id]);
+			const limitReads = readFileSync(join(dir, "dispatcher.log"), "utf8")
+				.split("\n")
+				.filter((line) => line.includes('"event":"attempt-limit-read"'))
+				.map((line) => JSON.parse(line).workVersion);
+			expect(limitReads).toEqual([held.version - 1, held.version]);
+		} finally {
+			clock.mockRestore();
+		}
+	}, 15_000);
+
 	it("shares poll projections and retains each fence when settlement fails", async () => {
 		const { dispatcher, releases, dir, events, control } = fixture();
 		control.settlementError = new Error("Transient settlement failure");

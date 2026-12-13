@@ -9,7 +9,12 @@ import { randomUUID } from "node:crypto";
 import { UUID_RE } from "./work-identity";
 import { readBudgetMs, retryRead } from "./read-retry";
 import { SETTLE_SEND_BUDGET_MS } from "./shared";
-import { pollProjection, type PollWorkReads } from "./lane-dispatch-skips";
+import {
+	pollProjection,
+	type DispatchItem,
+	type PollWorkReads,
+	type QueueReadiness,
+} from "./lane-dispatch-skips";
 import {
 	requestedRun,
 	type serialCalls,
@@ -142,9 +147,11 @@ export function createDispatcherCall({
 }
 
 export function pollWorkReads(
-	ids: string[],
+	items: ReadonlyMap<string, DispatchItem>,
 	call: DispatcherCall,
+	onReadiness: (item: DispatchItem, readiness: QueueReadiness) => void,
 ): PollWorkReads {
+	const ids = [...items.keys()];
 	const attempts = pollProjection(
 		ids,
 		CLI_ATTEMPT_BATCH_SIZE,
@@ -170,6 +177,11 @@ export function pollWorkReads(
 			"--input",
 			JSON.stringify({ workItemIds, limit: workItemIds.length }),
 		]);
+		for (const row of data) {
+			const item = items.get(row.workItem.id);
+			if (item && item.version === row.workItem.version)
+				onReadiness(item, row.readiness);
+		}
 		return new Map(data.map((row) => [row.workItem.id, row]));
 	});
 	return {

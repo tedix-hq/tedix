@@ -2749,6 +2749,7 @@ describe("atomic admission and Attempt start", () => {
 			});
 			expect(projection.data[0]!.readiness).toMatchObject({
 				ready: false,
+				attemptLimitReached: true,
 				reasons: [{ detail: preview.rejection!.reason }],
 			});
 			const hold = {

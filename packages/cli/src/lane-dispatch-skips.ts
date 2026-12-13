@@ -69,6 +69,7 @@ export type DispatchItem = Pick<
 	| "accountableOwnerId"
 > & {
 	activeAttempt?: unknown;
+	attemptGrantCount?: number;
 	handedInAt?: WorkItem["handedInAt"];
 	provenance?: WorkItem["provenance"];
 	riskLevel?: WorkItem["riskLevel"];

@@ -262,9 +262,9 @@ describe("server lane lifecycle", () => {
 				attemptLimitBlockers: [],
 			});
 			expect((await dispatch(expiry)).data).toEqual([]);
-			expect((await dispatch(now)).data.map((item) => item.id)).toEqual([
-				"item",
-			]);
+			expect(await dispatch(now)).toMatchObject({
+				data: [{ id: "item", version: 3, attemptGrantCount: 0 }],
+			});
 
 			await sweepElapsedWorkAttempts(db, { now });
 			expect((await dispatch(now)).data.map((item) => item.id)).toEqual([
@@ -295,6 +295,9 @@ describe("server lane lifecycle", () => {
 			});
 			expect((await read()).data).toEqual([]);
 			sqlite.exec("UPDATE work_items SET dispatch_state='ready'");
+			expect(await dispatch(now)).toMatchObject({
+				data: [{ id: "item", version: 3, attemptGrantCount: 1 }],
+			});
 			expect(await read()).toMatchObject({
 				data: [{ workItem: { id: "item" } }],
 				attemptLimitBlockers: [],

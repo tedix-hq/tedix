@@ -912,6 +912,43 @@ export class LaneDispatcher {
 		this.log("skipped", item.id, reason, undefined, item.version);
 	}
 
+	private attemptLimitHolds = new Map<
+		string,
+		{ version: number; grantCount: number; reason: string }
+	>();
+
+	private attemptLimitHold(item: DispatchItem) {
+		const hold = this.attemptLimitHolds.get(item.id);
+		if (
+			hold?.version === item.version &&
+			hold.grantCount === item.attemptGrantCount
+		)
+			return hold.reason;
+	}
+
+	private rememberAttemptLimit(item: DispatchItem, readiness: QueueReadiness) {
+		if (readiness.ready || !readiness.attemptLimitReached) return false;
+		// Older servers omit the grant count. Keep checking in that case so
+		// their owner-granted retries still work.
+		const hold = this.attemptLimitHolds.get(item.id);
+		if (
+			item.attemptGrantCount !== undefined &&
+			(!hold ||
+				hold.version < item.version ||
+				(hold.version === item.version &&
+					hold.grantCount < item.attemptGrantCount))
+		) {
+			const reason = readiness.reasons[0]?.detail ?? "Attempt limit reached";
+			this.attemptLimitHolds.set(item.id, {
+				version: item.version,
+				grantCount: item.attemptGrantCount,
+				reason,
+			});
+			this.log("attempt-limit-read", item.id, reason, undefined, item.version);
+		}
+		return true;
+	}
+
 	private itemFailureHolds = new Map<string, number>();
 	private holdFailedItem(key: string, until: number) {
 		const now = Date.now();
@@ -1283,24 +1320,27 @@ export class LaneDispatcher {
 								(row) => row.id === workItemId,
 							)
 						: undefined;
-				const skip = !item
-					? (excluded && coordinatorSkip(excluded)) ||
-						"Not in this runner's list of accepted Work that is ready to start"
-					: this.running.has(item.id)
-						? "Already running here"
-						: this.maintenance.has(item.id)
-							? "A maintenance task for it is running here"
-							: record && !neverSent
-								? "This runner already has a record of this revision"
-								: (this.diskHoldReason() ??
-									dispatchSkip(
-										item,
-										[],
-										this.options.executor,
-										this.isCoordinated,
-										await this.availableRepository(item),
-										this.options.project,
-									));
+				const cachedLimit = item && this.attemptLimitHold(item);
+				const skip =
+					cachedLimit ??
+					(!item
+						? (excluded && coordinatorSkip(excluded)) ||
+							"Not in this runner's list of accepted Work that is ready to start"
+						: this.running.has(item.id)
+							? "Already running here"
+							: this.maintenance.has(item.id)
+								? "A maintenance task for it is running here"
+								: record && !neverSent
+									? "This runner already has a record of this revision"
+									: (this.diskHoldReason() ??
+										dispatchSkip(
+											item,
+											[],
+											this.options.executor,
+											this.isCoordinated,
+											await this.availableRepository(item),
+											this.options.project,
+										)));
 				if (!item || skip) {
 					this.log(
 						"request-skipped",
@@ -1920,14 +1960,24 @@ export class LaneDispatcher {
 			if (!admissionPause && offset === 0 && !recheckRound)
 				recordDispatcherAdmissionPoll(this.directory);
 			const reads = pollWorkReads(
-				[...new Set(page.data.map(({ id }) => id))],
+				new Map(
+					page.data
+						.filter((item) => !this.attemptLimitHold(item))
+						.map((item) => [item.id, item]),
+				),
 				this.call,
+				(item, readiness) => this.rememberAttemptLimit(item, readiness),
 			);
 			for (let item of page.data) {
 				if (this.admissionClosed) break;
 				if (!recheckRound && listed.has(item.id)) continue;
 				listed.add(item.id);
 				this.coordinatorSample.skips.delete(item.id);
+				const attemptLimit = this.attemptLimitHold(item);
+				if (attemptLimit) {
+					observeSkip(item, attemptLimit);
+					continue;
+				}
 				const failedUntil =
 					this.itemFailureHolds.get(`${item.id}:${item.version}`) ?? 0;
 				if (Date.now() < failedUntil) {
@@ -2168,10 +2218,7 @@ export class LaneDispatcher {
 							continue;
 						}
 						this.holdRecheck(key);
-						const readiness = await this.call<{
-							ready: boolean;
-							reasons: Array<{ detail: string }>;
-						}>(
+						const readiness = await this.call<QueueReadiness>(
 							["work", "readiness", item.id],
 							previous.session,
 							previous.executorKey,
@@ -2185,6 +2232,7 @@ export class LaneDispatcher {
 						);
 						if (!readiness) continue;
 						if (!readiness.ready) {
+							this.rememberAttemptLimit(item, readiness);
 							observeSkip(
 								item,
 								readiness.reasons[0]?.detail ?? "Deferred Work is not ready",
@@ -2279,7 +2327,7 @@ export class LaneDispatcher {
 								)
 							)
 								continue;
-							const readiness = await this.call<{ ready: boolean }>(
+							const readiness = await this.call<QueueReadiness>(
 								["work", "readiness", item.id],
 								previous.session,
 								previous.executorKey,
@@ -2294,6 +2342,7 @@ export class LaneDispatcher {
 							});
 							if (!readiness) continue;
 							if (!readiness.ready) {
+								this.rememberAttemptLimit(item, readiness);
 								previous.recheckAt = Date.now() + 60_000;
 								this.save(this.path(item), previous);
 								continue;
@@ -2491,17 +2540,15 @@ export class LaneDispatcher {
 					) {
 						// The link belongs to the principal. Recheck it without opening
 						// a new thread, after fresh candidates across all pages.
-						const readiness = await this.call<{
-							ready: boolean;
-							reasons: unknown[];
-						}>(
+						const readiness = await this.call<QueueReadiness>(
 							["work", "readiness", item.id],
 							previous.session,
 							previous.executorKey,
 						).catch((error) =>
 							deferItemRead(item, "retained-readiness-deferred", error),
 						);
-						if (!readiness) continue;
+						if (!readiness || this.rememberAttemptLimit(item, readiness))
+							continue;
 						const missing =
 							readiness.ready === false &&
 							Array.isArray(readiness.reasons) &&
@@ -5573,6 +5620,10 @@ export class LaneDispatcher {
 				const readiness = reads
 					? await reads.readiness(item)
 					: await this.call<QueueReadiness>(["work", "readiness", item.id]);
+				if (this.rememberAttemptLimit(candidate, readiness)) {
+					preflightPaused = true;
+					return;
+				}
 				const renewal = ownerRenewalNote(readiness.gates);
 				if (renewal) {
 					// Held until the Work changes: the owner's renewal is a new revision.
@@ -6417,15 +6468,13 @@ export class LaneDispatcher {
 					if (savedResult) return;
 				} else leaseExpiry = adoptedExpiry!;
 			} else {
-				const readiness = await this.call<{
-					ready: boolean;
-					reasons: Array<{ code?: string; detail: string }>;
-				}>(
+				const readiness = await this.call<QueueReadiness>(
 					["work", "readiness", item.id],
 					receipt.session,
 					receipt.executorKey,
 				);
 				if (readiness.ready !== true) {
+					this.rememberAttemptLimit(candidate, readiness);
 					receipt.sharedDeferral = readiness.reasons.some((reason) =>
 						isSharedDeferral(reason.detail),
 					);

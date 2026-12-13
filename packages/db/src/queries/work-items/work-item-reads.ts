@@ -12,6 +12,7 @@ import {
 import {
 	laneDispatchHasNoSettledResult,
 	laneRetryBackoff,
+	laneRetryGrants,
 	workAttemptLimitAvailable,
 } from "./attempt-limit";
 import { dependencyBlocks, landedResultHolds } from "./dependency-readiness";
@@ -276,7 +277,7 @@ export interface ListWorkItemsPageOptions {
 }
 
 export interface ListWorkItemsPageResult {
-	data: WorkItem[];
+	data: Array<WorkItem & { attemptGrantCount?: number }>;
 	/** Exact `COUNT(*)` over the filtered set — never a window size. */
 	total: number;
 }
@@ -694,6 +695,13 @@ export async function listWorkItemsPage(
 		.select({
 			...selectedStoredColumns(db, workItems, workItemStoredColumns),
 			pageTotal: page.pageTotal,
+			...(options.dispatchReadyOnly
+				? {
+						attemptGrantCount: laneRetryGrants(db)
+							.mapWith(Number)
+							.as("attempt_grant_count"),
+					}
+				: {}),
 		})
 		.from(page)
 		.innerJoin(storeWorkItems, eq(storeWorkItems.id, page.id))
@@ -710,12 +718,19 @@ export async function listWorkItemsPage(
 	}
 	return {
 		data: rows.map((row) => {
-			const { pageTotal: _pageTotal, ...item } = row;
-			return normalizeWorkItemRow(
-				defaultLane && !item.executorType && !item.executorId
-					? { ...item, executorType: "external_agent", executorId: "any-local" }
-					: item,
-			);
+			const { pageTotal: _pageTotal, attemptGrantCount, ...item } = row;
+			return {
+				...normalizeWorkItemRow(
+					defaultLane && !item.executorType && !item.executorId
+						? {
+								...item,
+								executorType: "external_agent",
+								executorId: "any-local",
+							}
+						: item,
+				),
+				...(attemptGrantCount === undefined ? {} : { attemptGrantCount }),
+			};
 		}),
 		total,
 	};

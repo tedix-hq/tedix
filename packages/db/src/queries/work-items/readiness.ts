@@ -110,6 +110,7 @@ export interface WorkItemReadinessResult {
 	reasons: WorkItemReadinessReason[];
 	/** Distinguishes list summary reasons that share a readiness state. */
 	listReason?: string;
+	attemptLimitReached?: true;
 	derivedAt: string;
 	gates: WorkItemReadinessGate[];
 }
@@ -598,6 +599,7 @@ function evaluateWorkItemReadiness(
 		state,
 		ready: state === "ready",
 		listReason,
+		...(listReason === "failure_limit" ? { attemptLimitReached: true } : {}),
 		reasons,
 		derivedAt,
 		gates,
