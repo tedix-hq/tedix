@@ -30,8 +30,8 @@ const repositoryProof = {
 				.regex(/^[\w.-]+\/[\w.-]+$/)
 				.max(300),
 			commitSha: z.string().regex(/^[a-f0-9]{40}$/),
-			runId: z.number().int().positive(),
-			workflowName: z.string().min(1).max(300),
+			runId: z.number().int().positive().optional(),
+			workflowName: z.string().min(1).max(300).optional(),
 		})
 		.optional(),
 };
@@ -852,41 +852,53 @@ export async function verifyRepositoryLaneResult(
 	)
 		throw new Error("Repository proof must target an allowed GitHub owner");
 
+	const { commitSha, runId, workflowName } = repositoryProof;
+	const readGitHub = async (path: string): Promise<unknown> =>
+		JSON.parse(await run("gh", ["api", `repos/${target}/${path}`]));
 	let proof: z.infer<typeof ciRunSchema>;
 	let latest: z.infer<typeof ciRunSchema>;
 	let main: string;
 	try {
-		proof = ciRunSchema.parse(
-			JSON.parse(
-				await run("gh", [
-					"api",
-					`repos/${target}/actions/runs/${repositoryProof.runId}`,
-				]),
-			),
-		);
+		if (runId === undefined) {
+			const { workflow_runs } = z
+				.object({ workflow_runs: z.array(ciRunSchema) })
+				.parse(
+					await readGitHub(
+						`actions/runs?branch=main&head_sha=${commitSha}&status=success&per_page=100`,
+					),
+				);
+			const discovered = workflow_runs.find(
+				(candidate) =>
+					candidate.head_sha === commitSha &&
+					candidate.head_branch === "main" &&
+					candidate.status === "completed" &&
+					candidate.conclusion === "success" &&
+					(workflowName === undefined || candidate.name === workflowName),
+			);
+			if (!discovered)
+				throw new Error(
+					`No successful main workflow run found for ${commitSha}`,
+				);
+			proof = discovered;
+		} else {
+			proof = ciRunSchema.parse(await readGitHub(`actions/runs/${runId}`));
+		}
 		latest = z
 			.object({ workflow_runs: z.array(ciRunSchema).length(1) })
 			.parse(
-				JSON.parse(
-					await run("gh", [
-						"api",
-						`repos/${target}/actions/workflows/${proof.workflow_id}/runs?branch=main&per_page=1`,
-					]),
+				await readGitHub(
+					`actions/workflows/${proof.workflow_id}/runs?branch=main&per_page=1`,
 				),
 			).workflow_runs[0]!;
 		main = z
 			.object({ object: z.object({ sha: z.string().regex(/^[a-f0-9]{40}$/) }) })
-			.parse(
-				JSON.parse(
-					await run("gh", ["api", `repos/${target}/git/ref/heads/main`]),
-				),
-			).object.sha;
+			.parse(await readGitHub("git/ref/heads/main")).object.sha;
 	} catch (error) {
 		throw new LaneOutcomeReadError(String(error));
 	}
 	if (
-		proof.id !== repositoryProof.runId ||
-		proof.name !== repositoryProof.workflowName ||
+		(runId !== undefined && proof.id !== runId) ||
+		(workflowName !== undefined && proof.name !== workflowName) ||
 		proof.status !== "completed" ||
 		proof.conclusion !== "success" ||
 		proof.head_branch !== "main" ||
@@ -900,7 +912,7 @@ export async function verifyRepositoryLaneResult(
 			"Repository proof is not the latest successful main workflow run",
 		);
 	for (const [ancestor, descendant] of [
-		[repositoryProof.commitSha, proof.head_sha],
+		[commitSha, proof.head_sha],
 		[proof.head_sha, main],
 	]) {
 		try {
@@ -923,7 +935,7 @@ export async function verifyRepositoryLaneResult(
 	return {
 		mode: "repository_commit" as const,
 		repository: target,
-		commitSha: repositoryProof.commitSha,
+		commitSha,
 		runId: proof.id,
 		runAttempt: proof.run_attempt,
 		runCommitSha: proof.head_sha,

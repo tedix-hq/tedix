@@ -393,6 +393,10 @@ function repositoryFixture() {
 			if (executable === "git") return "git@github.com:example/product.git";
 			const path = args[1]!;
 			if (path.includes("/actions/runs/")) return JSON.stringify(proof);
+			if (
+				path.includes(`/actions/runs?branch=main&head_sha=${proof.head_sha}&`)
+			)
+				return JSON.stringify({ workflow_runs: [proof] });
 			if (path.includes("/actions/workflows/")) return JSON.stringify(latest);
 			if (path.includes("/git/ref/heads/main"))
 				return JSON.stringify({ object: { sha: "d".repeat(40) } });
@@ -405,7 +409,10 @@ function repositoryFixture() {
 
 describe("target repository results", () => {
 	const result = {
-		...existing,
+		workItemId: wait.workItemId,
+		workVersion: 2,
+		contractVersion: 1,
+		outcomeText: "Land the fix in the operations repository",
 		outcome: "completed" as const,
 		repositoryProof: {
 			repository: "example/operations",
@@ -414,6 +421,43 @@ describe("target repository results", () => {
 			workflowName: "Deploy tests",
 		},
 	};
+	it.each([
+		{},
+		{ workflowName: "Deploy tests" },
+		{ runId: 123 },
+		{ runId: null, workflowName: null },
+	])(
+		"verifies the landed commit with optional CI fields %j",
+		async (fields) => {
+			const f = repositoryFixture();
+			const declaration = {
+				...result,
+				repositoryProof: {
+					repository: result.repositoryProof.repository,
+					commitSha: f.proof.head_sha,
+					...fields,
+				},
+			};
+			const parsed = parseCodexLaneResult(JSON.stringify(declaration));
+			if (
+				parsed.outcome !== "completed" ||
+				parsed.contractVersion === undefined
+			)
+				throw new Error("Expected a complete declaration");
+			await expect(
+				verifyRepositoryLaneResult(
+					"/fictional",
+					{ ...parsed, contractVersion: parsed.contractVersion },
+					f.run.bind(f),
+				),
+			).resolves.toMatchObject({
+				mode: "repository_commit",
+				commitSha: f.proof.head_sha,
+				runId: f.proof.id,
+				evidenceUri: "https://github.com/example/operations/actions/runs/123",
+			});
+		},
+	);
 	it("rejects repositories outside the checkout owner and non-ancestral commits", async () => {
 		const f = repositoryFixture();
 		await expect(
